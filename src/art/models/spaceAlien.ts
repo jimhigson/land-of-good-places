@@ -2,10 +2,10 @@ import { Bone, BufferAttribute, Color, Float32BufferAttribute, Group, InstancedM
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { TAU, lerp, smoothstep } from '../../core/mathUtils';
-import { modelBytes } from '../../core/modelFile';
-import spaceAlienUrl from '../assets/spaceAlien.glb?url';
+import { modelPart } from '../../core/modelFile';
+import spaceAlienUrl from '../assets/spaceAlien.glb?later&url';
 import { FACE_FILL_INSET, type Expression } from '../style/faces';
-import { readGlbParts } from '../style/glb';
+import { readGlbParts, type GlbPart } from '../style/glb';
 import { GLOW, disposeTree, markShared, solid, toonMaterial } from '../style/materials';
 import { sharedBakedFace } from '../style/sharedFace';
 import { SPACE_ALIEN_COLOURS } from './spaceAlienColours';
@@ -25,7 +25,12 @@ import { SPACE_ALIEN_COLOURS } from './spaceAlienColours';
  */
 
 type Part = keyof typeof SPACE_ALIEN_COLOURS;
-const file = readGlbParts(modelBytes(spaceAlienUrl));
+/**
+ * **Its model, fetched after the park has opened**: nobody meets it before the
+ * wheel is up in space (`FerrisWheelRide.ts`) or a book has it in a picture.
+ * Loaded before {@link createSpaceAlien}, or that throws.
+ */
+export const SPACE_ALIEN_GLB = modelPart('the alien in space', spaceAlienUrl);
 
 /** How much light of its own it has: up there is only starlight to see it by. */
 const SHINE = 0.8;
@@ -48,7 +53,7 @@ const ARM = 3;
 const FACE_ROUND = 1.95;
 const FACE_DOWN = 1.75;
 
-function shape(name: Part): BufferGeometry {
+function shape(file: ReadonlyMap<string, GlbPart>, name: Part): BufferGeometry {
   const part = file.get(name);
   if (!part) throw new Error(`spaceAlien: spaceAlien.glb has no part '${name}': run \`pnpm run sculpt:space-alien\``);
   const geometry = part.geometry.clone();
@@ -119,8 +124,8 @@ function boned(geometry: BufferGeometry, part: Part): BufferGeometry {
 }
 
 /** The head with its face on its own skin: a triangle wholly in the window shows the picture, and any other its plain corner. */
-function headWithFace(): BufferGeometry {
-  const head = shape('head').toNonIndexed();
+function headWithFace(whole: BufferGeometry): BufferGeometry {
+  const head = whole.toNonIndexed();
   head.computeBoundingBox();
   const middle = head.boundingBox!.getCenter(new Vector3());
   const half = head.boundingBox!.getSize(new Vector3()).multiplyScalar(0.5);
@@ -144,13 +149,16 @@ function headWithFace(): BufferGeometry {
 let kit: { readonly saucer: BufferGeometry; readonly figure: BufferGeometry; readonly head: BufferGeometry; readonly lamp: BufferGeometry } | null = null;
 function shapes(): NonNullable<typeof kit> {
   if (kit) return kit;
-  const hand = shape('hand');
-  const cuff = shape('cuff');
-  const figure: [BufferGeometry, Part][] = [[shape('suit'), 'suit'], [shape('collar'), 'collar'], [cuff, 'cuff'], [mirrored(cuff), 'cuff'], [hand, 'hand'], [mirrored(hand), 'hand'], [shape('ears'), 'ears'], [shape('stalks'), 'stalks'], [shape('bobbles'), 'bobbles']];
+  if (!SPACE_ALIEN_GLB.loaded) throw new Error('spaceAlien: made before SPACE_ALIEN_GLB was loaded');
+  const file = readGlbParts(SPACE_ALIEN_GLB.loaded.bytes());
+  const of = (name: Part): BufferGeometry => shape(file, name);
+  const hand = of('hand');
+  const cuff = of('cuff');
+  const figure: [BufferGeometry, Part][] = [[of('suit'), 'suit'], [of('collar'), 'collar'], [cuff, 'cuff'], [mirrored(cuff), 'cuff'], [hand, 'hand'], [mirrored(hand), 'hand'], [of('ears'), 'ears'], [of('stalks'), 'stalks'], [of('bobbles'), 'bobbles']];
   kit = {
-    saucer: joined((['hull', 'belly', 'lip'] as const).map((part) => painted(shape(part), part))),
+    saucer: joined((['hull', 'belly', 'lip'] as const).map((part) => painted(of(part), part))),
     figure: joined(figure.map(([geometry, part]) => boned(geometry, part))),
-    head: headWithFace(),
+    head: headWithFace(of('head')),
     // Their undersides are in the saucer.
     lamp: new SphereGeometry(0.15, 10, 4, 0, TAU, 0, Math.PI * 0.62),
   };

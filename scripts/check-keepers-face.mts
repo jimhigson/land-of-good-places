@@ -360,7 +360,7 @@ for (const face of faces) {
   say(!hit && points.length > 60 && hands > 5 && from.length > 0, `${nameOf(face)}: turned ${right.toFixed(2)} to ${left.toFixed(2)} at most and the neck past that, to ${FURTHEST_ROUND.toFixed(2)}, ${points.length} points of them (${hands} on the hands) against ${from.length} triangles: ${hit || 'touches nothing'}`);
 }
 
-say(offered.length === 8, `${offered.length} of them hold a hand out as they hand a thing over (8: the mall's and chips)`);
+say(offered.length === 9, `${offered.length} of them hold a hand out as they hand a thing over (9: the mall's, chips and the ferris wheel's)`);
 
 // The balloon seller's bunch: every string from the fist, nothing through the stall, still when the air is, and cheap.
 {
