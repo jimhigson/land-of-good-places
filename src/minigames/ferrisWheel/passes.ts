@@ -12,7 +12,7 @@ import { SPACE_FROM } from './flight';
  * nearer and goes: it never grows.
  *
  * `check:ferris-sights` measures them, looking straight ahead: at their nearest
- * more than two thirds of the screen's shorter side across.
+ * seven tenths of the screen's shorter side across, for four seconds.
  */
 
 /**
@@ -24,18 +24,20 @@ type Key = readonly [at: number, bearing: number, up: number, away: number, turn
 
 /** A little under the middle of the picture as she sits, clear of the words at the top of it. */
 const MID = -0.14;
+/** RiPika is the tallest: lower by its ears. */
+const RIPIKA_MID = -0.15;
 
-/** Where RiPika waits while the others are by: over them on an upright screen, beside them on a wide one. */
-const UPRIGHT_REST = [6, 0.53] as const;
-const WIDE_REST = [27, 0.12] as const;
+/** Where RiPika waits while the others are by, and how far off: on an upright screen between them and the words over them, beside them on a wide one. */
+const UPRIGHT_REST = [6, 0.31, 22] as const;
+const WIDE_REST = [27, 0.12, 16] as const;
 
-const ripika = ([bearing, up]: readonly [number, number]): readonly Key[] => [
+const ripika = ([bearing, up, away]: readonly [number, number, number]): readonly Key[] => [
   [-1.5, -40, 0.25, 90, 0.5],
-  [1.2, -2, MID, 4.85, 0.1],
-  [4, 0, MID, 4.7, 0],
-  [6.8, 1, MID, 4.85, -0.1],
-  [9.6, bearing, up, 16, 0],
-  [30, bearing + 1, up, 16, 0],
+  [1.2, -2, RIPIKA_MID, 4.6, 0.1],
+  [4, 0, RIPIKA_MID, 4.6, 0],
+  [6.8, 1, RIPIKA_MID, 4.6, -0.1],
+  [9.6, bearing, up, away, 0],
+  [30, bearing + 1, up, away, 0],
   [34, bearing + 45, up + 0.2, 22, 0.6],
   [40, bearing + 70, up + 0.3, 160, 0.6],
 ];
@@ -66,6 +68,8 @@ const OTHERS: Readonly<Record<Exclude<FriendId, 'ripika'>, readonly Key[]>> = {
     [39, -115, 0.3, 160, -2.4],
   ],
 };
+/** An upright screen is narrow: there each stays this much further off, so that its sides are in the picture too. */
+const UPRIGHT_FURTHER = 1.13;
 const UPRIGHT = ripika(UPRIGHT_REST);
 const WIDE = ripika(WIDE_REST);
 
@@ -110,7 +114,7 @@ export function placeFriend(id: FriendId, clock: number, upright: boolean, into:
   let i = 0;
   while (i + 2 < keys.length && keys[i + 1]![0] <= t) i += 1;
   const bearing = (through(keys, i, t, 1) * Math.PI) / 180;
-  const away = through(keys, i, t, 3);
+  const away = through(keys, i, t, 3) * (upright ? UPRIGHT_FURTHER : 1);
   into.set(GONDOLA_EYE.x - Math.sin(bearing) * away, GONDOLA_EYE.y + through(keys, i, t, 2) * away, GONDOLA_EYE.z - Math.cos(bearing) * away);
   return bearing + through(keys, i, t, 4);
 }

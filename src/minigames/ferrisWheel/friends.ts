@@ -407,9 +407,9 @@ export function createSpaceRipika(): SpaceFriend {
       spinRate = damp(spinRate, 0, 0.6, dt);
       spun += spinRate * dt;
       if (!excited) spun = damp(spun, Math.round(spun / TAU) * TAU, 0.35, dt);
-      tumbler.rotation.y = spun + Math.sin(elapsed * 0.45) * 0.35;
-      tumbler.rotation.z = Math.sin(elapsed * 0.7) * 0.24;
-      tumbler.rotation.x = Math.sin(elapsed * 0.5 + 1.2) * 0.16;
+      tumbler.rotation.y = spun + Math.sin(elapsed * 0.45) * 0.3;
+      tumbler.rotation.z = Math.sin(elapsed * 0.7) * 0.14;
+      tumbler.rotation.x = Math.sin(elapsed * 0.5 + 1.2) * 0.1;
 
       // Paddling: there is nothing to walk on, so the legs and arms drift, and
       // both arms go up when it is being waved at.

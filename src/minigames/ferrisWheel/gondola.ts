@@ -1,6 +1,6 @@
 import { Group, Mesh, Vector3, type Material, type MeshToonMaterial, type Object3D } from 'three';
 import { angleDelta, clamp, clamp01 } from '../../core/mathUtils';
-import { GLOW, disposeTree, showMap, solid, toonMaterial } from '../../art/style/materials';
+import { GLOW, cloneMaterial, disposeTree, isShared, showMap, solid, toonMaterial } from '../../art/style/materials';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
 import { visibleTop } from '../../art/style/measure';
 import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
@@ -359,7 +359,9 @@ function ownPaint(root: Object3D): OwnPaint[] {
     const was = node.material as MeshToonMaterial;
     let paint = own.get(was);
     if (!paint) {
-      paint = { was, mine: was.clone() };
+      paint = { was, mine: cloneMaterial(was) };
+      // It takes over the pictures too, so that they go when it goes: nothing wears `was` any more.
+      if (!isShared(was)) paint.mine.userData = { ...was.userData };
       paint.mine.defines = { ...was.defines, TOON_GLOW: '' };
       own.set(was, paint);
     }

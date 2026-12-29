@@ -31,10 +31,12 @@ import { gameStore } from '../src/state/index.ts';
 import type { Player } from '../src/entities/Player.ts';
 import type { FrameContext } from '../src/core/types.ts';
 
+/** Where the words are on each, as the browser lays them out; a second line is this much more. */
+const A_LINE = 29;
 const SCREENS = [
-  { name: '390x844', width: 390, height: 844, a_letter: 12.2 },
-  { name: '1440x900', width: 1440, height: 900, a_letter: 10.7 },
-  { name: '844x390', width: 844, height: 390, a_letter: 11.4 },
+  { name: '390x844', width: 390, height: 844, a_letter: 12.2, words: { top: 110, foot: 166 } },
+  { name: '1440x900', width: 1440, height: 900, a_letter: 12.8, words: { top: 27, foot: 88 } },
+  { name: '844x390', width: 844, height: 390, a_letter: 12.2, words: { top: 11, foot: 68 } },
 ] as const;
 /** The two the live ride was measured on. */
 const MEASURED_BEFORE = SCREENS.slice(0, 2);
@@ -50,7 +52,7 @@ type Item = (typeof ITEMS)[number];
 /** A turn of the head to who sits beside her, radians. */
 const PET_TURN = 1.3;
 /** Rays across an item, each way. */
-const ACROSS = 13;
+const ACROSS = 21;
 
 /** As much of her as the ride asks for. */
 const rider = (endRide: () => void = () => {}): Player =>
@@ -81,6 +83,9 @@ const NAMED: readonly (readonly [RegExp, Item])[] = [[/saucer|alien/i, 'alien'],
 
 /** Every word said of a thing, and how much of the thing was in the front window as it was said. */
 let captions: { text: string; item: Item; screen: string; share: number }[] = [];
+
+/** The most of RiPika that the words have covered while it waits, by screen. */
+const hidden = new Map<string, number>();
 
 /** `words`: only what is said, on this one screen, which is what the ride goes by. */
 function sights(car: string | undefined, screens: readonly (typeof SCREENS)[number][] = SCREENS, onlyWords = false): Map<string, Seen> {
@@ -202,15 +207,20 @@ function sights(car: string | undefined, screens: readonly (typeof SCREENS)[numb
         setViewport(screen.width, screen.height);
         ride.rideView.resize(screen.width, screen.height);
         const reads = now < wordsUntil;
-        const half = (46 + words.length * screen.a_letter) / 2;
+        const long = 46 + words.length * screen.a_letter;
+        const half = Math.min(long, screen.width - 20) / 2;
+        const foot = screen.words.foot + (long > screen.width - 20 ? A_LINE : 0);
+        let behind = 0;
         let there = 0;
         let [left, side, low, high] = [Infinity, -Infinity, Infinity, -Infinity];
         for (const way of open) {
           const at = to.copy(eye).addScaledVector(way, 10).project(camera);
           if (at.z > 1 || Math.abs(at.x) > 1 || Math.abs(at.y) > 1) continue;
           const [x, y] = [(at.x * screen.width) / 2, screen.height * (0.5 - at.y / 2)];
-          const foot = screen.width < screen.height ? 142 : screen.height < 500 ? 80 : 74;
-          if (reads && Math.abs(x) < half && y < foot && y > foot - 54) continue;
+          if (reads && Math.abs(x) < half && y < foot && y > screen.words.top) {
+            behind += 1;
+            continue;
+          }
           there += 1;
           [left, side, low, high] = [Math.min(left, x), Math.max(side, x), Math.min(low, y), Math.max(high, y)];
         }
@@ -220,6 +230,8 @@ function sights(car: string | undefined, screens: readonly (typeof SCREENS)[numb
           it.most = Math.max(it.most, fills);
           if (fills >= BIG) it.big += LOOK;
         }
+        // Waiting to one side while the others are by, it is not behind what is said of them.
+        if (item === 'ripika' && now > SPACE_FROM + 9.6 && now < SPACE_FROM + 30) hidden.set(screen.name, Math.max(hidden.get(screen.name) ?? 0, behind / ways.length));
         if (looking) add(`${item} ${screen.name}`, there / ways.length);
         for (const { item: of, text } of named) if (of === item) captions.push({ text, item, screen: screen.name, share: there / ways.length });
       }
@@ -253,7 +265,13 @@ const say = (ok: boolean, line: string): void => {
 };
 
 for (const kind of CAR_KINDS) {
-  const seen = sights(kind);
+  hidden.clear();
+  // Upright and wide by turns: the friends keep to different ways past.
+  const seen = sights(kind, SCREENS.filter(({ width, height }) => width < height));
+  for (const [key, wide] of sights(kind, SCREENS.filter(({ width, height }) => width > height))) {
+    const tall = seen.get(key);
+    if (!tall || wide.ahead / wide.looks < tall.ahead / tall.looks) seen.set(key, wide);
+  }
   console.log(`\n${kind}: seconds of the whole of it, straight ahead (as it was before)`);
   for (const item of ITEMS) {
     const [phone, laptop, turned] = MEASURED_BEFORE.map(({ name }) => seen.get(`${item} ${name}`)?.ahead ?? 0).concat(meanOf(seen, item)) as [number, number, number];
@@ -270,6 +288,7 @@ for (const kind of CAR_KINDS) {
       `${item.padEnd(9)} fills ${BIG * 100}% of the shorter side, whole, for ${each.map(({ name, big, most }) => `${big.toFixed(1)} s at ${name} (at most ${(most * 100).toFixed(0)}%)`).join(', ')}; ${BIG_FOR} s is the least`,
     );
   }
+  say(hidden.size === SCREENS.length && [...hidden.values()].every((share) => share < 0.03), `ripika    waits clear of the words: they cover at most ${[...hidden].map(([name, share]) => `${(share * 100).toFixed(0)}% at ${name}`).join(', ')}`);
   for (const screen of SCREENS) {
     captions = [];
     sights(kind, [screen], true);
