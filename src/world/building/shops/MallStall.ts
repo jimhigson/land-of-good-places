@@ -11,12 +11,15 @@ import type { FrameContext } from '../../../core/types';
 import type { Player } from '../../../entities/Player';
 import type { ZoneAction } from '../../interact';
 import { turnBetween } from '../../shotPose';
-import { StallView, type StallThing } from '../../StallView';
+import { StallView, type StallNews, type StallThing } from '../../StallView';
+import { catalogueThing, queueIconWarm, thingIcon } from '../../../ui/thingIcon';
 import type { StallLook } from '../../StallCamera';
+import { PALETTE } from '../../../core/palette';
 import { COUNTER_STAND_OFF, GOOD_SEEN, herParts, herSize, pastHer, type SheHas } from '../../stallParts';
 import { boxPart, type ShotPart } from '../../stallShot';
 import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
 import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
+import { RainbowNews } from './rainbowNews';
 import { boxOf, joinedGood, ownedTick } from './goods';
 import { BALLOON_ROWS, COUNTER_DEPTH, COUNTER_TOP as BOARD_TOP, COUNTER_Z, GRASS, GRASS_AT, HAT_BLOCK, HAT_STEPS, ICE_BOX, TOY_BOX } from './stallSizes';
 import type { StallPiece } from '../../../art/models/mallStalls';
@@ -62,7 +65,8 @@ const ROWS: Readonly<Record<ShopId, readonly Row[]>> = {
   ],
   // On their strings, so it is the balloons that fill the picture.
   balloon: BALLOON_ROWS.map(({ x, z, apart, top }) => ({ count: 2, x, y: top, z, apart, tallest: STRING_LENGTH + 0.92, widest: 0.64 })),
-  candyFloss: [{ count: 3, x: -0.73, y: BOARD_TOP, z: COUNTER_Z + 0.06, apart: 0.61, tallest: 0.8, widest: 0.56 }],
+  // The third is not there every day, and must not stand before the shopkeeper's face as they tell of it.
+  candyFloss: [{ count: 3, x: -0.85, y: BOARD_TOP, z: COUNTER_Z - 0.1, apart: 0.58, tallest: 0.8, widest: 0.56 }],
   // Two and two, as the toys: in one row the last is behind the third.
   iceCream: [
     { count: 2, x: -0.86, y: BOARD_TOP, z: COUNTER_Z + 0.2, apart: 0.7, tallest: 0.72, widest: 0.5 },
@@ -102,6 +106,8 @@ const PRIZE_SECONDS = 1.5;
 /** A fresh one comes up in the gap. */
 const RESTOCK_SECONDS = 0.35;
 const SHAKE_SECONDS = 0.4;
+
+const RAINBOW = 'floss.rainbow';
 
 interface Good extends StallThing {
   readonly item: ShopItem;
@@ -240,6 +246,7 @@ export class MallStall {
           return floor.worldToLocal(keeper.root.localToWorld(this.scratch.set(0, keeper.seen.to, 0)));
         },
       },
+      ...(this.goods.some(({ item }) => item.id === RAINBOW) && { news: this.rainbowNews() }),
       looks: {
         yawDegrees: unit.yaw / DEG,
         key: (look) => (look === 'hello' ? '' : `${look === 'given' ? this.giving : ''} ${herSize(this.player)}`),
@@ -366,6 +373,24 @@ export class MallStall {
   }
 
   // -------------------------------------------------------------- internals
+
+  /** Of the rainbow candy floss, here or not. */
+  private rainbowNews(): StallNews {
+    const news = new RainbowNews();
+    const { item } = this.goods.find((good) => good.item.id === RAINBOW)!;
+    const here = (): boolean => this.server()?.onSale(item) ?? false;
+    const thing = catalogueThing(RAINBOW);
+    if (thing) queueIconWarm([thing]);
+    return {
+      newVisit: () => news.newVisit(),
+      next: () => news.next(here()),
+      get here() {
+        return here();
+      },
+      colour: PALETTE.markerPink,
+      picture: () => thingIcon(thing, item.icon),
+    };
+  }
 
   /** The camera goes to where `item` will be. */
   private give(item: ShopItem): void {
