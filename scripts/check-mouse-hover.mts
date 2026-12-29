@@ -297,6 +297,7 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
   // for 15 frames, and at a point with the park under the mouse, not its button.
   const aimed = (await pointAt(page, id)) ?? on;
   const middle = (await things(page, id)).find((one) => one.id === id);
+  // flat-ok: pixels on the screen
   const round = [middle ? { x: aimed.x - middle.x, y: aimed.y - middle.y } : { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: -14 }, { x: 0, y: -34 }, { x: 18, y: -18 }, { x: -18, y: -18 }];
   const frames = (count: number): Promise<void> =>
     page.evaluate((count) => new Promise<void>((done) => {
@@ -309,6 +310,7 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
     const was = await place();
     await frames(15);
     const at = await place();
+    // flat-ok: pixels on the screen
     if (!was || !at || Math.hypot(at.x - was.x, at.y - was.y) > 1) continue;
     const by = round[go % round.length]!;
     await page.mouse.move(at.x + by.x, at.y + by.y);
