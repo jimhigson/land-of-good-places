@@ -5259,24 +5259,49 @@ const PLATFORM_TRACK_LEVEL = 0.05;
 const PLATFORM_PUSHES = 16;
 /** The station's platform nodes: out over the wall by design, so not held to the edge line. */
 const PLATFORM_NODE = /^rail-race-station-platform/;
+/** Every flight's treads and every landing of the Rail Race's station. */
+function railRaceSteps(station: Object3D): Mesh[] {
+  const steps: Mesh[] = [];
+  station.traverse((object) => {
+    if (object instanceof Mesh && /^rail-race-station-(flight|landing)-\d+$/.test(object.name)) steps.push(object);
+  });
+  return steps;
+}
+
+/** Every vertex of `meshes` in the drawing's own flat frame. */
+function eachUnwarped(meshes: readonly Mesh[], visit: (local: Vector3) => void): void {
+  const local = new Vector3();
+  for (const mesh of meshes) {
+    const position = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) visit(unwarpFromSphere(local.fromBufferAttribute(position, i), local));
+  }
+}
+
+/** The lawn where she takes the first step up to the Rail Race, or `further` metres out from it; null with no stairs. */
+function railRaceStairFoot(facts: ParkFacts, further = 0): Vector3 | null {
+  const station = facts.world.railRace.group.getObjectByName('railRace:station');
+  if (!station) return null;
+  station.updateMatrixWorld(true);
+  let [front, sumX, count] = [-Infinity, 0, 0];
+  eachUnwarped(railRaceSteps(station), (local) => {
+    front = Math.max(front, local.z);
+    if (Math.abs(local.y - RAIL_RACE_STATION_RISER) < 0.01) {
+      sumX += local.x;
+      count += 1;
+    }
+  });
+  return count === 0 ? null : warpToSphere({ x: sumX / count, y: 0, z: front + 0.8 + further }, new Vector3()).applyMatrix4(station.matrixWorld);
+}
+
 const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   const complaints: string[] = [];
   const station = facts.world.railRace.group.getObjectByName('railRace:station');
   if (!station) return ["the built park has no 'railRace:station' — the Rail Race has no stairs up to its platform"];
   station.updateMatrixWorld(true);
   // The tower's walking surfaces: every flight's treads and every landing.
-  const steps: Mesh[] = [];
-  station.traverse((object) => {
-    if (object instanceof Mesh && /^rail-race-station-(flight|landing)-\d+$/.test(object.name)) steps.push(object);
-  });
+  const steps = railRaceSteps(station);
   if (steps.length === 0) return ["the Rail Race station has no flights or landings to measure"];
-  const eachStepVertex = (visit: (local: Vector3) => void): void => {
-    const local = new Vector3();
-    for (const mesh of steps) {
-      const position = mesh.geometry.getAttribute('position');
-      for (let i = 0; i < position.count; i += 1) visit(unwarpFromSphere(local.fromBufferAttribute(position, i), local));
-    }
-  };
+  const eachStepVertex = (visit: (local: Vector3) => void): void => eachUnwarped(steps, visit);
   const physics = facts.world.physics;
   physics.flush();
   const R = physics.R;
@@ -5478,18 +5503,9 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   }
 
   // 3. The foot of the stairs: the lawn in front of the first tread.
-  let front = -Infinity;
-  let sumX = 0;
-  let count = 0;
-  eachStepVertex((local) => {
-    front = Math.max(front, local.z);
-    if (Math.abs(local.y - RAIL_RACE_STATION_RISER) < 0.01) {
-      sumX += local.x;
-      count += 1;
-    }
-  });
-  if (count === 0) return [...complaints, `the Rail Race stairs have no first tread ${RAIL_RACE_STATION_RISER} m up to measure the foot from`];
-  const foot = warpToSphere({ x: sumX / count, y: 0, z: front + 0.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
+  const foot = railRaceStairFoot(facts);
+  const ahead = railRaceStairFoot(facts, 1);
+  if (!foot || !ahead) return [...complaints, `the Rail Race stairs have no first tread ${RAIL_RACE_STATION_RISER} m up to measure the foot from`];
   const footAt = `(${foot.x.toFixed(1)}, ${foot.z.toFixed(1)})`;
   if (!facts.reachableFromEntrance(foot.x, foot.z)) {
     complaints.push(`the foot of the Rail Race stairs at ${footAt} cannot be walked to from the park entrance`);
@@ -5497,7 +5513,6 @@ const railRaceStationStairsMeetThePath: Invariant = (facts) => {
   // 4. The path arrives there: the ride's node, on the line out from the first step.
   const exit = facts.exits.find((node) => node.id === 'exit-railRace');
   if (!exit) return [...complaints, "the built path graph has no 'exit-railRace' node — no path arrives at the Rail Race's stairs"];
-  const ahead = warpToSphere({ x: sumX / count, y: 0, z: front + 1.8 }, new Vector3()).applyMatrix4(station.matrixWorld);
   const outLength = Math.hypot(ahead.x - foot.x, ahead.z - foot.z);
   const outX = (ahead.x - foot.x) / outLength;
   const outZ = (ahead.z - foot.z) / outLength;
@@ -15553,15 +15568,8 @@ function pathUses(facts: ParkFacts): PathUse[] {
   let root: Object3D = facts.world.garden.group;
   while (root.parent) root = root.parent;
   root.updateMatrixWorld(true);
-  const flight = root.getObjectByName('rail-race-station-flight-1');
-  if (flight) {
-    const foot = { up: Infinity, x: 0, z: 0 };
-    eachDrawnVertex(flight, null, (vertex) => {
-      const up = altitudeAt(vertex.x, vertex.y, vertex.z);
-      if (up < foot.up) Object.assign(foot, { up, x: vertex.x, z: vertex.z });
-    });
-    uses.push({ id: "the Rail Race's stairs", x: foot.x, z: foot.z });
-  }
+  const foot = railRaceStairFoot(facts);
+  if (foot) uses.push({ id: "the Rail Race's stairs", x: foot.x, z: foot.z });
   // The balloon's stones lead on from the paving across the lawn.
   const stones = root.getObjectByName('hotAirBalloon:stones');
   if (stones instanceof InstancedMesh) {
