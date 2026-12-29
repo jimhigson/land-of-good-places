@@ -9,8 +9,8 @@ import { createEye } from '../shots';
 import { KEEB_KERB_SIZE } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { createAir, flyIn, morsel, type Way } from '../swallow';
-import { ease, LINED_UP, swell, through } from '../timetable';
-import { AT, flights, IN_THE_BOX, OVER_THE_BOX, sneezed, TOYS } from './script';
+import { ease, LINED_UP, swell, through, talking } from '../timetable';
+import { AT, LINES, flights, IN_THE_BOX, OVER_THE_BOX, sneezed, TOYS } from './script';
 import { TIDY_SHOTS } from './shots';
 
 /** Where they stand, and where she goes to put one away. */
@@ -115,7 +115,7 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
         : at < AT.sock ? 'surprised'
         : at < AT.oops ? 'shy'
         : 'gleeful',
-      open: openTo ?? Math.max(breath * (0.9 + 0.1 * stuffed), ah * 0.62, choo),
+      open: openTo ?? Math.max(breath * (0.9 + 0.1 * stuffed), ah * 0.62, choo, talking(at, LINES)),
       left: [UP, Math.max(swell(at, AT.help, AT.pick - 0.2, 0.3), proud * 0.8)],
       right: at < AT.oops ? [UP_R, Math.max(swell(at, AT.help, AT.pick - 0.2, 0.3), proud * 0.8)] : [OUT_R, ease(at, AT.oops, AT.oops + 0.5)],
     };
@@ -265,7 +265,6 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
     if (at > AT.choo + 0.9) crown.y += 0.55;
     eye.aim(at);
     eye.camera.updateMatrixWorld();
-    him.seenFrom(eye.camera.position);
   };
 
   const cues: readonly Cue[] = [

@@ -21,7 +21,7 @@
  * `look.ts`.
  *
  * **A power's colours have this one table** (review of #795): its badge, her
- * checks, ears and boots in it. Every value is a `PALETTE` name, as the
+ * quarters, ears and boots in it. Every value is a `PALETTE` name, as the
  * Artist's accents are; `outfits.ts` and the Artist's figure read her palette
  * from here, never their own.
  */
@@ -45,7 +45,7 @@ export interface AbilityInfo {
   /** Main and accent colours, for the accessory, the hint on the creature, the dropped star and the effects. */
   readonly colour: number;
   readonly accent: number;
-  /** Her checks, ears and boots while she wears it. */
+  /** Her quarters, ears and boots while she wears it. */
   readonly palette: KeebKerbPalette;
   /** One line said when she gains it, at a keyboard. */
   readonly tip: string;
@@ -64,8 +64,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: PALETTE.keebBubble,
     accent: PALETTE.keebBubblePale,
     palette: {
-      checkA: PALETTE.keebBubbleCheckA,
-      checkB: PALETTE.keebBubbleCheckB,
+      quarters: [PALETTE.keebBubbleA, PALETTE.keebBubbleB, PALETTE.keebBubbleC, PALETTE.keebBubbleD],
       ear: PALETTE.keebBubbleEar,
       earInner: PALETTE.keebBubbleEarInner,
       boot: PALETTE.keebBubbleBoot,
@@ -83,8 +82,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: PALETTE.keebSpark,
     accent: PALETTE.keebSparkPale,
     palette: {
-      checkA: PALETTE.keebSparkYellow,
-      checkB: PALETTE.keebSparkBlue,
+      quarters: [PALETTE.keebSparkYellow, PALETTE.keebSparkBlue, PALETTE.keebSparkAmber, PALETTE.keebSparkSky],
       ear: PALETTE.keebSparkEar,
       earInner: PALETTE.keebSparkBlue,
       boot: PALETTE.keebSparkBoot,
@@ -102,8 +100,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: PALETTE.keebLeaf,
     accent: PALETTE.keebLeafPale,
     palette: {
-      checkA: PALETTE.keebLeafLight,
-      checkB: PALETTE.keebLeafDeep,
+      quarters: [PALETTE.keebLeafLight, PALETTE.keebLeafDeep, PALETTE.keebLeafLime, PALETTE.keebLeafForest],
       ear: PALETTE.keebLeafEar,
       earInner: PALETTE.keebLeafLight,
       boot: PALETTE.keebLeafBoot,
@@ -121,8 +118,7 @@ export const ABILITY: Readonly<Record<Ability, AbilityInfo>> = {
     colour: PALETTE.keebBoing,
     accent: PALETTE.keebBoingPale,
     palette: {
-      checkA: PALETTE.keebBoingCheckA,
-      checkB: PALETTE.keebBoingCheckB,
+      quarters: [PALETTE.keebBoingA, PALETTE.keebBoingB, PALETTE.keebBoingC, PALETTE.keebBoingD],
       ear: PALETTE.keebBoingEar,
       earInner: PALETTE.keebBoingEarInner,
       boot: PALETTE.keebBoingBoot,

@@ -7,9 +7,9 @@ import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
 import { KEEB_KERB_SIZE } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
-import { ease, swell } from '../timetable';
+import { ease, swell, talking } from '../timetable';
 import { bakePie, inPie, satUp } from './pie';
-import { AT, FINDS } from './script';
+import { AT, FINDS, LINES } from './script';
 import { HIDE_SHOTS, NAP, NAP_RIGHT, NAP_ROUND } from './shots';
 
 const HER = [-1.15, 0.35] as const;
@@ -90,6 +90,7 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
         grin: 1,
         earRaise: [glad * 0.35, glad * 0.35],
         expression: 'gleeful',
+        open: talking(at, LINES),
         left: [UP_L, glad],
         right: [UP_R, glad],
       };
@@ -222,7 +223,6 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
     else her.crown(crown);
     eye.aim(at);
     eye.camera.updateMatrixWorld();
-    him.seenFrom(eye.camera.position);
   };
 
   const cues: readonly Cue[] = [

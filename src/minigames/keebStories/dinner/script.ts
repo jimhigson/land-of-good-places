@@ -62,7 +62,7 @@ export const LINES: readonly Line[] = [
   { from: AT.feast + 0.2, to: AT.hungry, says: "It's all for you!" },
   { from: AT.eyeing + 0.2, to: AT.taste, says: 'Just one little taste...' },
   { from: AT.mmm + 0.2, to: AT.breathe, says: 'Mmm! Yummy!' },
-  { from: AT.burp, to: AT.plate - 0.2, says: 'BURP!' },
+  { from: AT.burp, to: AT.plate - 0.2, says: 'BURP!', still: true },
   { from: AT.oops, to: AT.hidden - 0.1, says: 'Oh no! I ate it all.' },
   { from: AT.hidden + 0.2, to: AT.snap + 0.2, says: 'But I hid a biscuit!' },
   { from: AT.share, to: AT.caught, says: 'Half for you!', withPets: { says: 'Some for everyone!' } },
@@ -100,5 +100,5 @@ export function mouthOpen(at: number, going: readonly Flight[]): number {
   };
   going.forEach((flight, k) => wide(flight, mouthFor(k, going.length)));
   wide(CLOTH_FLIGHT, 1);
-  return Math.max(open, 0.55 * swell(at, AT.burp, AT.burp + 0.55, 0.08, 0.2));
+  return Math.max(open, 0.55 * swell(at, AT.burp, AT.burp + 0.55, 0.12, 0.2));
 }

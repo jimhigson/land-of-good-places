@@ -10,8 +10,8 @@ import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
 import { KEEB_KERB_SIZE, SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
-import { ease, swell } from '../timetable';
-import { AT, HICS } from './script';
+import { ease, swell, talking } from '../timetable';
+import { AT, LINES, HICS } from './script';
 import { HICCUPS_SHOTS, HOUSE_SIZE, OUTSIDE_X } from './shots';
 
 const HER_X = -1.28;
@@ -133,7 +133,7 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
         : at < AT.boo ? 'shy' as const
         : at < AT.boo + 1.4 ? 'surprised' as const
         : 'gleeful' as const,
-      open: Math.max(hic * 0.75, startled * 0.8),
+      open: Math.max(hic * 0.75, startled * 0.8, talking(at, LINES)),
       left: held > 0 ? [HUSH_L, held] as const : [UP_L, Math.max(glad, startled)] as const,
       right: held > 0 ? [HUSH_R, held] as const : [UP_R, Math.max(glad, startled)] as const,
     };
@@ -248,7 +248,6 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
     else him.crown(crown);
     eye.aim(at);
     eye.camera.updateMatrixWorld();
-    him.seenFrom(eye.camera.position);
   };
 
   const hicSound = (big: number): void => {

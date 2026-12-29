@@ -196,7 +196,7 @@ question asked is whether the bytes still match.
 | `slideSteps.glb` | `pnpm run sculpt:slide-steps` (Sculta) | 44 KB | the steps up to the ginormous slide's start (#59): stringers, platform, rails, a tread, a baluster, a pole and its foot — 7 nodes |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
-| `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
+| `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 85 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 16 nodes, 2 536 triangles; fetched when she is near |
 | `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
 | `spaceAlien.glb` | `pnpm run sculpt:space-alien` (Sculta) | 75 KB | the alien of the Space Ferris Wheel and its flying saucer: suit, one hand and cuff (the game mirrors them), head, ears, feelers, hull — 11 nodes; bent on bones by `src/art/models/spaceAlien.ts` |
 | `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 93 KB | the chips stall and the carton she eats from — 1 788 and 172 triangles; fetched with the park |
@@ -893,11 +893,13 @@ Budgets 240 KB and 340 KB.
 Jim, 2 December 2026: *"keeb-kirb's arms look like just rounded cylinders - are
 you modelling from primatives again instead of using blender? ... new models in
 blender that are expressive and not geometric shapes, for the character with
-copy abilities too"*. Keeb-Kerb is our own puffball: yellow and pink checks, a
+copy abilities too"*. Keeb-Kerb is our own puffball: four quarters, pink,
+yellow, red and green clockwise from the top left (Jim, 29 December 2026;
+yellow and pink checks until then, re-cut by `pnpm run quarter:keeb-kerb`), a
 cream face, long pink ears, a green sprout, mint boots. She is the game's hero
 in the arcade and the pet. She is modelled here as continuous soft forms:
 
-- a pear-shaped body with its checks and face oval cut into one topology;
+- a pear-shaped body with its quarters and face oval cut into one topology;
 - swept, cupped ears that arch off the head and hang;
 - stubby mitten arms, added so the ears never read as arms;
 - lofted boots and a two-leaf sprout.
@@ -929,7 +931,15 @@ rewritten by every export from the file it has just read back.
 - **Rig**: a skinned ear chain per side, `body` → `middle` →
   `ear-{L,R}-0..3` → `ear-*-tip`, every rest rotation the identity, so the
   game can ragdoll the ears.
-- **Morphs**: `cheekPuff` and `inhale` on the body and every ear mesh.
+- **Morphs**: `cheekPuff`, `inhale` and `mouthOpen` on the body and every ear mesh.
+- **Mouth** (Jim, 29 December 2026: *"use mesh deformation here"*): a real slit
+  along his smile, with a hollow and a tongue in the body's own mesh, opened by
+  `mouthOpen` from 0 to 1. The face, cheeks and chin move with it. Sculta has no
+  shape keys, so `pnpm run quarter:keeb-kerb` makes it, with
+  `scripts/lib/keebMouth.mts`; its shape is `src/minigames/keebKerb/mouth.ts`.
+  Body, eyes and mouth are 3,266 triangles in the big file and 622 in the small
+  one; the files are 1,084 KB and 248 KB. `check:keeb-kerb` holds that no line
+  crosses his face and nothing cuts through anything, shut to wide open.
 - **Colour**: COLOR_0 carries slot keys, which the game paints from
   `look.ts` and `outfits.ts`.
 - **Face**: separate eyes and mouth primitives in one embedded atlas, with
@@ -1756,8 +1766,8 @@ house scene should be a non-interactive scripted event that happens inside"*.
 - **Inside**: `art/sculta/keeb_dinner.sculta`, sizes in
   `src/minigames/keebStories/sizes.ts`. The dishes are its own: the banquet's are
   in the castle's chunk, which dinner does not otherwise need.
-- **His mouth** is painted on his own body by the shader (`bigMouth.ts`), and
-  opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
+- **His mouth** is his own (the shape key `mouthOpen`, entry 46), and opens as
+  wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
   every dish goes in through it, and that her biscuit is in her palms.
 
 ## The mall's stalls (`src/art/models/mallStalls.ts`, `src/world/building/shops/`)

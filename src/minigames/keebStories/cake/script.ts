@@ -52,7 +52,7 @@ export const LINES: readonly Line[] = [
   { from: VISITS[0].here, to: VISITS[0].away, says: 'Hello! I am Mister Moustache.' },
   { from: VISITS[1].here, to: VISITS[1].away, says: 'I am a lamp.' },
   { from: VISITS[2].here, to: VISITS[2].away, says: 'I am a plant.' },
-  { from: AT.burp, to: AT.me - 0.3, says: 'BURP!' },
+  { from: AT.burp, to: AT.me - 0.3, says: 'BURP!', still: true },
   { from: AT.me, to: AT.saved - 0.2, says: 'Oops! It was me!' },
   { from: AT.saved, to: AT.cherry - 0.2, says: 'I saved you some!', withPets: { says: 'I saved some for everyone!' } },
   { from: AT.cherry, to: AT.end - 0.6, says: 'You have the cherry!', withPets: { to: PETS_EAT - 0.05 } },

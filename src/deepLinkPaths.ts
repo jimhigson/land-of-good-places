@@ -164,6 +164,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // Keeb-Kerb's stories: dinner, `/keeb-story?story=tidy` for any one of them
   // (`minigames/keebStories/names.ts`; none named, the next she has to see),
   // and the doormat of his house (Jim, 26 and 29 Dec 2026).
+  // `/keeb-dinner?mouth`: only him, large, his mouth opening and shutting slowly.
   '/keeb-dinner': 'keebHouse',
   '/keeb-story': 'keebHouse',
   '/keeb-house': 'keebHouseDoor',

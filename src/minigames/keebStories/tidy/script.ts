@@ -27,8 +27,8 @@ export const LINES: readonly Line[] = [
   { from: AT.help, to: AT.pick - 0.2, says: 'Help me tidy up!' },
   { from: AT.faster, to: AT.breathe - 0.2, says: 'I know a faster way!' },
   { from: AT.tidy + 0.3, to: AT.tickle - 0.3, says: 'All tidy!' },
-  { from: AT.nose, to: AT.choo - 0.1, says: 'Ah... ah...' },
-  { from: AT.choo, to: AT.sock - 0.3, says: 'ACHOO!' },
+  { from: AT.nose, to: AT.choo - 0.1, says: 'Ah... ah...', still: true },
+  { from: AT.choo, to: AT.sock - 0.3, says: 'ACHOO!', still: true },
   { from: AT.oops + 0.2, to: AT.end - 0.6, says: "Let's do it together!" },
 ];
 

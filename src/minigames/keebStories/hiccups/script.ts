@@ -40,15 +40,15 @@ export const HICS: readonly { readonly at: number; readonly big: number }[] = [
 
 export const LINES: readonly Line[] = [
   { from: AT.juice, to: AT.hic - 0.4, says: 'I love fizzy juice!' },
-  { from: AT.hic, to: AT.hic + 1.3, says: 'Hic!' },
-  { from: AT.hic2, to: AT.hic2 + 1.3, says: 'HIC!' },
+  { from: AT.hic, to: AT.hic + 1.3, says: 'Hic!', still: true },
+  { from: AT.hic2, to: AT.hic2 + 1.3, says: 'HIC!', still: true },
   { from: AT.hold, to: AT.outside - 0.1, says: 'I will hold my breath!' },
-  { from: AT.hic3, to: AT.stop - 0.3, says: 'HIC!' },
+  { from: AT.hic3, to: AT.stop - 0.3, says: 'HIC!', still: true },
   { from: AT.stop, to: AT.hide - 0.1, says: "I can't stop!" },
-  { from: AT.hic5, to: AT.hic5 + 1.1, says: 'HIC!' },
+  { from: AT.hic5, to: AT.hic5 + 1.1, says: 'HIC!', still: true },
   { from: AT.boo, to: AT.boo + 1.5, says: 'BOO!' },
   { from: AT.gone, to: AT.thanks - 0.2, says: 'My hiccups are gone!' },
   { from: AT.thanks, to: AT.quiet - 0.2, says: 'Thank you!' },
-  { from: AT.houseHic, to: AT.door - 0.1, says: 'HIC!' },
+  { from: AT.houseHic, to: AT.door - 0.1, says: 'HIC!', still: true },
   { from: AT.bless, to: AT.end - 0.6, says: 'Bless you, house!' },
 ];

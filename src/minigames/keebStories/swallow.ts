@@ -1,6 +1,6 @@
 import { ConeGeometry, Group, InstancedMesh, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { toonMaterial } from '../../art/style/materials';
-import type { BigMouth } from './bigMouth';
+import type { KeebKerbMouth } from '../keebKerb/mouth';
 import { boxOf, cornersOf } from './fits';
 import type { Room } from './room';
 import { LINED_UP, through, type Flight } from './timetable';
@@ -46,7 +46,7 @@ export interface Way {
 }
 
 /** Up off where it lies, round in front of his mouth, and straight in. */
-export function flyIn(one: Morsel, mouth: BigMouth, flight: Flight, at: number, turn: number, way?: Way): void {
+export function flyIn(one: Morsel, mouth: KeebKerbMouth, flight: Flight, at: number, turn: number, way?: Way): void {
   const u = through(flight, at);
   const { thing, home, size, small, middle, deep } = one;
   thing.visible = u < 1;
@@ -82,7 +82,7 @@ export interface Air {
   dispose(): void;
 }
 
-export function createAir(room: Room, mouth: BigMouth): Air {
+export function createAir(room: Room, mouth: KeebKerbMouth): Air {
   const streaks = new InstancedMesh(room.own(new ConeGeometry(0.011, 1, 5)), room.own(toonMaterial(0xffffff, { glow: 0.85 })), STREAKS);
   streaks.frustumCulled = false;
   room.scene.add(streaks);

@@ -2,18 +2,18 @@ import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { KidHandle } from '../../../art/models/kid';
 import type { Expression } from '../../../art/style/faces';
 import { EAT_BITES, playBite, playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playSurpriseChime } from '../../../ui/chime';
-import { openBigMouth, type BigMouth } from '../bigMouth';
+import type { KeebKerbMouth } from '../../keebKerb/mouth';
 import { biggestThatFits } from '../fits';
 import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
 import { KEEB_KERB_SIZE, SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { createAir, flyIn, morsel, type Morsel, type Way } from '../swallow';
-import { LINED_UP, swell, type Flight } from '../timetable';
+import { LINED_UP, swell, talking, type Flight } from '../timetable';
 import { reachOut } from '../reach';
 import { endOnPets, shareOut } from '../share';
 import { holdOut, shouldersOf } from './hands';
-import { AT, BITES, PET_BITES, PETS_EAT, CLOTH_FLIGHT, flights, type Menu, mouthFor, mouthOpen } from './script';
+import { AT, BITES, LINES, PET_BITES, PETS_EAT, CLOTH_FLIGHT, flights, type Menu, mouthFor, mouthOpen } from './script';
 import { DINNER_SHOTS } from './shots';
 
 /**
@@ -48,7 +48,7 @@ export interface DinnerCast extends Cast {
 }
 
 export interface DinnerStage extends StoryStage {
-  readonly mouth: BigMouth;
+  readonly mouth: KeebKerbMouth;
   readonly flights: readonly Flight[];
   /** All he eats and when, in order, the tablecloth last. */
   readonly eaten: readonly { readonly thing: Group; readonly flight: Flight; readonly small: number }[];
@@ -100,7 +100,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   him.root.position.set(HIS_X, STOOL_HEIGHT + 0.05, 0);
   him.root.rotation.y = -Math.PI / 2 + TO_CAMERA;
   scene.add(him.root);
-  const mouth = openBigMouth(him.root);
+  const { mouth } = him;
   const hisArm = him.root.getObjectByName('keebKerb-arm-L')!;
   const hisHand = him.root.getObjectByName('keebKerb-hand-L')!;
   const hisArmAtRest = hisArm.quaternion.clone();
@@ -157,12 +157,12 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   };
 
   /** Him, `at` seconds in, and where that puts his mouth. */
-  const poseHim = (at: number, dt: number, open = mouthOpen(at, going)): void => {
+  const poseHim = (at: number, dt: number, open = Math.max(mouthOpen(at, going) + swell(at, AT.munch - 0.2, AT.cheer, 0.1) * 0.5 * Math.abs(Math.cos((at - AT.munch) * 5)), talking(at, LINES))): void => {
     const breath = Math.max(swell(at, AT.taste - 0.1, AT.taste + 0.95, 0.25, 0.1), swell(at, AT.breathe, CLOTH_FLIGHT.to, 0.5, 0.12));
     const stuffed = MathUtils.smoothstep(at, AT.breathe, AT.full) * (1 - 0.45 * MathUtils.smoothstep(at, AT.burp, AT.oops));
     const gulp = going.reduce((most, flight) => Math.max(most, swell(at, flight.to, flight.to + 0.16, 0.06, 0.1)), swell(at, CLOTH_FLIGHT.to, CLOTH_FLIGHT.to + 0.3, 0.08, 0.2));
     const pleased = swell(at, AT.tada, AT.hungry, 0.3) + swell(at, AT.hidden, AFTER, 0.3) * (1 - swell(at, AT.lift, AT.cheer, 0.2));
-    const burp = swell(at, AT.burp, AT.burp + 0.5, 0.08, 0.3);
+    const burp = swell(at, AT.burp, AT.burp + 0.5, 0.12, 0.3);
     const munching = swell(at, AT.munch, AT.cheer, 0.2);
     him.setSize(KEEB_KERB_SIZE * (1 + GROWS * stuffed));
     him.root.position.y = STOOL_HEIGHT + 0.05 + pleased * Math.abs(Math.sin(at * 5.2)) * 0.12;
@@ -173,6 +173,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
       dt,
       stride: 0,
       inhale: Math.max(breath, burp),
+      mouthOpen: open,
       full: Math.min(1, stuffed + munching * Math.abs(Math.sin(at * 9)) * 0.5),
       puff: stuffed * 0.55 * (1 - burp * 0.6),
       squash: gulp * 0.4 + burp,
@@ -196,7 +197,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     const toMouth = swell(at, AT.lift, AT.cheer + 0.3, AT.munch - AT.lift, 0.3);
     reachOut(hisArm, hisHand, hisArmAtRest, at3.lerpVectors(HELD_UP, TO_HIS_MOUTH, toMouth), holding);
     him.root.updateMatrixWorld(true);
-    mouth.place(open);
+    mouth.place();
   };
 
   // How big each may be to go through his mouth, as it will be when it gets there.
@@ -297,7 +298,6 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     air.pose(at, breath);
     eye.aim(at);
     eye.camera.updateMatrixWorld();
-    mouth.open(mouthOpen(at, going) + swell(at, AT.munch - 0.2, AT.cheer, 0.1) * 0.5 * Math.abs(Math.cos((at - AT.munch) * 5)), eye.camera.position);
   };
 
   pose(0, 0);
@@ -324,7 +324,6 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     pose,
     resize: eye.resize,
     dispose() {
-      mouth.dispose();
       him.dispose();
       her.dispose?.();
       guests.dispose();

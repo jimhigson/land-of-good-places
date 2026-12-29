@@ -10,6 +10,7 @@ import { PET_SPOTS } from './room';
 import { addWayOut, createSayBubble } from './say';
 import { STORIES } from './stories';
 import { linesFor } from './timetable';
+import { stageMouth } from './tryMouth';
 
 /**
  * **Keeb-Kerb's stories**: scenes she watches inside his house. Each is a
@@ -26,7 +27,9 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     .slice(0, PET_SPOTS.length);
   const [kit] = await Promise.all([FIGURE_KIT.load(), story.fetch?.(), ...out.map((item) => shopItem(item.id)?.body?.load())]);
   const asset = await kit.loadKeebKerbAsset('hero');
-  const stage = story.stage({
+  // A link to look at his mouth by: `/keeb-dinner?mouth`.
+  const mouthOnly = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mouth');
+  const stage = (mouthOnly ? stageMouth : story.stage)({
     him: kit.createKeebKerbGlbFigure(asset, { outlines: true, earPhysics: kit.TUNING }),
     her: createKidWithLook(kidLookOf(state), { wheelchair: story.afoot && state.player.wheelchair }),
     guests: out.flatMap((item) => {
@@ -56,6 +59,10 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
       addWayOut(given.overlay, story.leave, given.leave);
     },
     update({ dt, elapsed }: MiniGameFrame) {
+      if (mouthOnly) {
+        stage.pose(elapsed, dt);
+        return;
+      }
       const at = Math.min(elapsed, story.end + 3);
       for (const [when, play] of stage.cues) if (last < when && at >= when) play();
       if (counts && last < 0) beganStory(name);

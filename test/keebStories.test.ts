@@ -8,10 +8,9 @@ import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
 import { AT as CAKE_AT, PET_BITES as CAKE_BITES } from '../src/minigames/keebStories/cake/script.ts';
 import { AT as DINNER_AT, PET_BITES as DINNER_BITES } from '../src/minigames/keebStories/dinner/script.ts';
-import { openBigMouth } from '../src/minigames/keebStories/bigMouth.ts';
 import { createKeebStory } from '../src/minigames/keebStories/KeebStories.ts';
 import { askForStory, nextStory, STORY_NAMES, takeStory } from '../src/minigames/keebStories/names.ts';
-import { linesFor } from '../src/minigames/keebStories/timetable.ts';
+import { linesFor, talking } from '../src/minigames/keebStories/timetable.ts';
 import { STORIES } from '../src/minigames/keebStories/stories.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import type { SaveFile } from '../src/state/save.ts';
@@ -77,6 +76,35 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     stage.dispose();
   });
 
+  it('opens and shuts his mouth over a moment, and only so far to talk', async () => {
+    await story.fetch?.();
+    const him = createKeebKerbGlbFigure(asset);
+    /** How wide he is asked to open it: a smile that shows his mouth is a little open to begin with. */
+    let amount = 0;
+    const { pose } = him;
+    him.pose = (how) => {
+      amount = Math.max(how.mouthOpen ?? 0, how.inhale ?? 0);
+      pose(how);
+    };
+    const stage = story.stage({ him, her: createKid(), guests: [], calm: false });
+    const [frame, snaps] = [1 / 60, [] as string[]];
+    let [was, widest, words] = [0, 0, 0];
+    for (let at = 0; at < story.end; at += frame) {
+      stage.pose(at, frame);
+      // All the way in a tenth of a second at the quickest.
+      if (Math.abs(amount - was) > frame / 0.1 + 0.001) snaps.push(`${at.toFixed(2)} s: ${was.toFixed(2)} to ${amount.toFixed(2)}`);
+      was = amount;
+      widest = Math.max(widest, amount);
+      const said = talking(at, story.lines);
+      if (said > 0 && Math.abs(said - amount) < 0.01) words = Math.max(words, amount);
+    }
+    stage.dispose();
+    expect(snaps).toEqual([]);
+    expect(widest).toBeGreaterThan(name === 'hide' ? 0.2 : 0.7);
+    expect(words, 'talking').toBeGreaterThan(0.15);
+    expect(words, 'talking').toBeLessThan(0.35);
+  });
+
   // The dinner has another menu each time it is laid, three in all.
   const times: [boolean, number][] = [[false, 1], ...(story.afoot ? [[true, 1] as [boolean, number]] : []), ...(name === 'dinner' ? [[false, 2], [false, 3]] as [boolean, number][] : [])];
   it.each(times)('has nobody and nothing going through anybody, the furniture, the toy box or the door frame (wheelchair: %s, time %i)', async (wheelchair) => {
@@ -88,7 +116,7 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
       return item.model();
     }));
     const stage = story.stage({ him, her, guests: pets, calm: false });
-    const mouth = openBigMouth(him.root);
+    const { mouth } = him;
     const hands = ['hand-l', 'hand-r'].map((name) => her.root.getObjectByName(name)!);
     const others: Object3D[] = [him.root, ...pets.map((pet) => pet.root)];
     const furniture: Object3D[] = [];
@@ -116,7 +144,7 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     for (let at = 0; at < story.end; at += STEP) {
       stage.pose(at, STEP);
       stage.scene.updateMatrixWorld(true);
-      mouth.place(1);
+      mouth.place();
       const drawn = (one: Object3D): Shape | null => {
         let shown = one.visible;
         one.traverseAncestors((above) => (shown &&= above.visible));

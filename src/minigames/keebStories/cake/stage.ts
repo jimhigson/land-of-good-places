@@ -8,8 +8,8 @@ import { endOnPets, shareOut } from '../share';
 import { createEye } from '../shots';
 import { KEEB_KERB_SIZE, STOOL_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
-import { ease, swell } from '../timetable';
-import { AT, PET_BITES, PETS_EAT, VISITS, type Visit } from './script';
+import { ease, swell, talking } from '../timetable';
+import { AT, LINES, PET_BITES, PETS_EAT, VISITS, type Visit } from './script';
 import { CAKE_SHOTS } from './shots';
 
 const HER = [-1.15, 0.35] as const;
@@ -124,7 +124,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
         : at < AT.me ? 'surprised'
         : at < AT.saved ? 'shy'
         : 'gleeful',
-      open: Math.max(wide, burp * 0.7, nibble * 0.6),
+      open: Math.max(wide, burp * 0.7, nibble * 0.6, chewing * 0.16 * Math.abs(Math.sin(at * 10)), talking(at, LINES)),
       left: at < AT.gone ? [UP_L, swell(at, AT.guard, AT.someone, 0.3)] : [SHY_L, shy],
       right: at < AT.gone ? [UP_R, Math.max(swell(at, AT.guard, AT.someone, 0.3), swell(at, VISITS[0].here, VISITS[0].here + 1.4, 0.25) * (0.75 + 0.25 * Math.sin(at * 12)))] : [OUT_R, holding],
     };
@@ -180,9 +180,8 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     pot.visible = at >= AT.plant - 0.2;
     leaves.visible = pot.visible;
     if (moustache.visible) {
-      // Between his mouth and his eyes, a little higher as it opens; and it wiggles as he chews.
-      const open = how.open ?? 0;
-      at3.copy(mouth.middle).addScaledVector(mouth.up, mouth.half.up * open + (0.03 * Math.min(1, open * 3) - 0.002) * width).addScaledVector(mouth.out, 0.008 * width);
+      // Between his mouth and his eyes, on his lip as it opens; and it wiggles as he chews.
+      at3.copy(mouth.middle).addScaledVector(mouth.up, mouth.half.up * mouth.amount + 0.034 * width).addScaledVector(mouth.out, 0.008 * width);
       moustache.position.copy(at3);
       moustache.quaternion.setFromRotationMatrix(basis.makeBasis(mouth.across, mouth.up, mouth.out));
       moustache.rotateZ(Math.sin(at * 11) * 0.07 * (how.full ?? 0));
@@ -258,7 +257,6 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     }
     eye.aim(at);
     eye.camera.updateMatrixWorld();
-    him.seenFrom(eye.camera.position);
   };
 
   const cues: readonly Cue[] = [
