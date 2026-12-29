@@ -82,8 +82,8 @@ function reaction(take: number, u: number, eye: Vector3, aim: Vector3): number {
       return 46;
     case 1:
       // Her, and her pets in front of her.
-      eye.set(lerp(-0.1, 0.1, u), 1.85, 2.95);
-      aim.set(-0.25, 1.2, 1.0);
+      eye.set(lerp(-0.45, -0.25, u), 1.85, 3.1);
+      aim.set(-0.6, 1.25, 1.0);
       return 62;
     case 2:
       // Along the front row, low.

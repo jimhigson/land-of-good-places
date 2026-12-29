@@ -139,7 +139,7 @@ for (const hour of [8, 12, 17.7, 18.5]) {
   if (show.saying !== BY_DAY) fail(`at ${hour} o'clock she was told ${show.saying ?? 'nothing'}, not "${BY_DAY}"`);
   if (!(day.timeOfDay > hour / 24)) fail(`at ${hour} o'clock, refused, the clock stopped`);
   run(5);
-  if (show.saying !== null) fail('what the tables say by day is never taken away');
+  if (show.saying !== null) fail('what the sign says by day is never taken away');
 }
 for (const [when, hour, leaves] of [['at nightfall, stopped early', 19, true], ['at ten, to its end', 22, false], ['just before dawn, to its end', 5.6, false]] as const) {
   day.setTimeOfDay(hour / 24);

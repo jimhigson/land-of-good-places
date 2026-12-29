@@ -44,10 +44,10 @@ import type { WatchingCrowd } from './WatchingCrowd';
  * from her press until then.
  */
 
-/** What she is told by day, over the tables. */
+/** What she is told by day, by the sign: over the tables it would be over her. */
 export const BY_DAY = 'Come back at night time!';
 const BY_DAY_SECONDS = 1.6 + BY_DAY.length * 0.07;
-const BY_DAY_HEIGHT = 2.6;
+const BY_DAY_HEIGHT = 2.7;
 const ZONE = 'fireworks-picnic';
 /** Under a night sky the park's haze closes at fifty metres; the show's cameras are further off than that. */
 const FOG_NEAR = 130;
@@ -146,8 +146,9 @@ export class FireworksShow implements GameSystem, RainAudience {
     this.stage.name = 'fireworks:stage';
     this.stage.visible = false;
     this.group.add(this.area.group, this.stage, this.bubble.sprite);
-    this.bubble.anchorAt(site.x, this.area.herSeat.y + BY_DAY_HEIGHT, site.z);
     this.frame = this.area.frame();
+    const says = new Vector3(site.layout.sign.x, BY_DAY_HEIGHT, site.layout.sign.z).applyMatrix4(this.frame);
+    this.bubble.anchorAt(says.x, says.y, says.z);
     this.look.from.set(SKY_MIDDLE.x, SKY_MIDDLE.y, SKY_MIDDLE.z).transformDirection(this.frame);
     this.park = groundPoint(0, 0).applyMatrix4(this.frame.clone().invert());
     this.camera.name = 'fireworks:camera';
@@ -183,7 +184,7 @@ export class FireworksShow implements GameSystem, RainAudience {
     return [this.bubble];
   }
 
-  /** What the tables are saying, or null: for the checks, which cannot read a sprite. */
+  /** What the sign is saying, or null: for the checks, which cannot read a sprite. */
   get saying(): string | null {
     return this.bubbleFor > 0 ? BY_DAY : null;
   }

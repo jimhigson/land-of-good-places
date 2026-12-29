@@ -62,7 +62,7 @@ export const FORMED = 1.4;
 const SHINES = 2.3;
 /** The air's hold on a picture's sparks, a second; and their weight, metres a second a second, for her and for her who has asked for less motion. */
 const HOLD = 1;
-const WEIGHT = 8;
+const WEIGHT = 11;
 const WEIGHT_CALM = 4;
 /** When the middle of a picture is at the top of its flight, seconds from the burst. */
 const TOP_AT = 1.15;
