@@ -64,8 +64,8 @@
 /* One of her T-shirts, its drawing on it. */
 .draw-small {
   position: relative;
-  width: 92%;
-  aspect-ratio: 396 / 186;
+  width: 82%;
+  aspect-ratio: 344 / 340;
 }
 
 .draw-shirt .draw-tab {
@@ -97,6 +97,11 @@
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+/* A square is as wide as it is high: 308 of them across, 306 down (`state/shirtDrawing.ts`). */
+:is(.draw-cloth, .draw-small) > canvas {
+  height: auto;
 }
 
 .draw-pen {

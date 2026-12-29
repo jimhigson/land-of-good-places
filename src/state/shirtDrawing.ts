@@ -7,7 +7,7 @@
  * `art/models/drawnShirt.ts`. It imports nothing, so the store, the checks and
  * the drawing screen share it.
  *
- * A packed picture is `2` (this format) and then base64 of one byte saying how,
+ * A packed picture is `3` (this format) and then base64 of one byte saying how,
  * and the squares, row by row, the front's and then the back's:
  *
  * - `0`: five bits each. The most one can ever take: {@link MOST_PACKED}.
@@ -16,16 +16,16 @@
  *   bytes, seven bits in each. A child's drawing is mostly this, one to four
  *   thousand characters.
  *
- * One that begins with `1` is from when only {@link CHEST_SQUARES} of the front
- * was drawn on, packed the same way. It is read, and never written.
+ * One that begins with `1` is from when only her chest was drawn on,
+ * {@link CHEST_SQUARES} of it, packed the same way. It is read, and never written.
  */
-/** The whole shirt from the front, sleeves and all; its back is as big. */
-export const DRAWING_W = 396;
-export const SIDE_H = 186;
+/** The whole shirt laid flat, sleeves and all, from the front (`art/models/shirtCut.ts`); its back is as big. */
+export const DRAWING_W = 308;
+export const SIDE_H = 306;
 /** The front, and the back under it. */
 export const DRAWING_H = SIDE_H * 2;
-/** The part of the front there was at first: `1`'s own size, and where it is. */
-export const CHEST_SQUARES = { x: 94, y: 44, w: 208, h: 104 } as const;
+/** The size of `1`. */
+export const CHEST_SQUARES = { w: 208, h: 104 } as const;
 
 /** Nothing drawn here: her shirt shows. */
 export const BARE = 0;
@@ -33,7 +33,7 @@ export const BARE = 0;
 export const MOST_COLOURS = 30;
 const AS_ABOVE = 31;
 
-const FORMAT = '2';
+const FORMAT = '3';
 const FORMAT_CHEST = '1';
 const flatBytes = (squares: number): number => 1 + Math.ceil((squares * 5) / 8);
 const SQUARES = DRAWING_W * DRAWING_H;
@@ -49,8 +49,6 @@ export type Drawing = Uint8Array;
 
 export const blankDrawing = (): Drawing => new Uint8Array(SQUARES);
 export const isBlank = (drawing: Drawing): boolean => drawing.every((square) => square === BARE);
-/** Is there anything on its back? */
-export const hasBack = (drawing: Drawing): boolean => !isBlank(drawing.subarray(DRAWING_W * SIDE_H));
 
 function runs(drawing: Drawing): number[] {
   const bytes = [1];
@@ -94,17 +92,19 @@ export function packDrawing(drawing: Drawing): string {
   return FORMAT + btoa(text);
 }
 
+/** A picture out of a save: the whole shirt, or from `1` only the {@link chest}. */
+export interface ReadDrawing {
+  readonly squares: Drawing;
+  readonly chest: boolean;
+}
+
 /** Back again. `null` for anything {@link packDrawing} did not write whole: never half a picture, never a throw. */
-export function unpackDrawing(packed: unknown): Drawing | null {
+export function readDrawing(packed: unknown): ReadDrawing | null {
   if (typeof packed !== 'string' || packed.length > MOST_PACKED) return null;
-  if (packed[0] === FORMAT) return readSquares(packed, DRAWING_W, DRAWING_H);
-  if (packed[0] !== FORMAT_CHEST) return null;
-  const { x, y, w, h } = CHEST_SQUARES;
-  const chest = readSquares(packed, w, h);
-  if (!chest) return null;
-  const drawing = blankDrawing();
-  for (let row = 0; row < h; row += 1) drawing.set(chest.subarray(row * w, (row + 1) * w), (y + row) * DRAWING_W + x);
-  return drawing;
+  const chest = packed[0] === FORMAT_CHEST;
+  if (!chest && packed[0] !== FORMAT) return null;
+  const squares = chest ? readSquares(packed, CHEST_SQUARES.w, CHEST_SQUARES.h) : readSquares(packed, DRAWING_W, DRAWING_H);
+  return squares && { squares, chest };
 }
 
 /** The squares in a packed picture, after the first letter of it. */
@@ -153,5 +153,5 @@ function readSquares(packed: string, wide: number, high: number): Uint8Array | n
 /** Her pictures as a save has them: one that cannot be read is an empty one, and the rest are kept. */
 export function readDesigns(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  return Array.from({ length: DESIGN_COUNT }, (_, i) => (unpackDrawing(value[i]) ? (value[i] as string) : ''));
+  return Array.from({ length: DESIGN_COUNT }, (_, i) => (readDrawing(value[i]) ? (value[i] as string) : ''));
 }

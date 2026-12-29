@@ -1,10 +1,11 @@
 import { BufferGeometry, CanvasTexture, Group, Matrix4, Mesh, PlaneGeometry, SRGBColorSpace } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CHEST, drawingCanvas, DRAWN_SCALE } from '../../../art/models/drawnShirt';
+import { CHEST, drawingCanvas, DRAWN_SCALE, WORN } from '../../../art/models/drawnShirt';
 import { stallShape } from '../../../art/models/mallStalls';
 import { toonMaterial } from '../../../art/style/materials';
 import { paintedTexture } from '../../../core/paintedTexture';
-import { CHEST_SQUARES, unpackDrawing, type Drawing } from '../../../state/shirtDrawing';
+import { CHEST_SQUARES } from '../../../state/shirtDrawing';
+import { WORN_CHEST, wornDrawing } from '../../../art/models/shirtCut';
 import { onEasel, onRail } from './shirtPlaces';
 import { SHIRT_DRAWINGS } from './shirtDrawings';
 import { SHIRT_THICK } from './stallSizes';
@@ -30,7 +31,7 @@ const PROUD = 0.008;
 export function shirtsOnShow(): ShirtsOnShow {
   const group = new Group();
   group.name = 'shirts-on-show';
-  let hers: Drawing | null = null;
+  let hers: ReturnType<typeof wornDrawing> = null;
   const wide = CHEST_SQUARES.w * FINE;
   const high = CHEST_SQUARES.h * FINE;
   const texture: CanvasTexture = paintedTexture(() => {
@@ -39,11 +40,12 @@ export function shirtsOnShow(): ShirtsOnShow {
     canvas.height = high * 2;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('shirtsOnShow: no 2D canvas');
-    [...SHIRT_DRAWINGS.map(unpackDrawing), hers].forEach((drawing, i) => {
+    [...SHIRT_DRAWINGS.map(wornDrawing), hers].forEach((drawing, i) => {
       if (!drawing) return;
       // These hang in the shop's own cut: her chest is what is seen of them.
-      const whole = drawingCanvas(drawing, 0);
-      const { x, y, w, h } = CHEST_SQUARES;
+      const whole = drawingCanvas([drawing[0]!], WORN);
+      const { x, y } = WORN_CHEST;
+      const { w, h } = CHEST_SQUARES;
       ctx.drawImage(whole, x * DRAWN_SCALE, y * DRAWN_SCALE, w * DRAWN_SCALE, h * DRAWN_SCALE, (i % 2) * wide, Math.floor(i / 2) * high, wide, high);
       whole.width = 0;
     });
@@ -75,7 +77,7 @@ export function shirtsOnShow(): ShirtsOnShow {
     group,
     setHers: (packed, colour) => {
       cloth.color.set(colour);
-      hers = unpackDrawing(packed);
+      hers = wornDrawing(packed);
       texture.needsUpdate = true;
     },
   };

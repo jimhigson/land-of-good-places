@@ -1,10 +1,10 @@
 import { CanvasTexture, Color, Matrix4, SRGBColorSpace, Vector4, type MeshToonMaterial, type Texture } from 'three';
 import { paintedTexture } from '../../core/paintedTexture';
 import { FOOTBALL_KITS, type FootballKit, type ShirtKind } from '../../state/types';
-import { DRAWING_W, hasBack, SIDE_H, unpackDrawing } from '../../state/shirtDrawing';
 import { ART } from '../style/artPalette';
 import { markShared, ownTextures, toonMaterial } from '../style/materials';
-import { DRAWN, drawingCanvas, paintShirt } from './drawnShirt';
+import { DRAWN, drawingCanvas, sideOf, WHOLE, WORN } from './drawnShirt';
+import { FLAT, FLAT_LINE, FLAT_RIM, openDrawing, wornDrawing } from './shirtCut';
 import { CELL_H, CELL_W, EDGE_COLOUR, EDGE_WIDTH, INK_LINE, SHIRT_PICTURES, type ShirtPicture } from './shirtPictures';
 
 /**
@@ -441,10 +441,10 @@ export type ShirtClothes = CrowdClothes & { readonly drawing?: string };
 export function createShirt(colour: number, clothes: ShirtClothes): Shirt {
   const football = footballColours(clothes);
   let name = clothes.name;
-  const drawing = clothes.shirt === 'mine' ? unpackDrawing(clothes.drawing) : null;
+  const drawing = clothes.shirt === 'mine' ? wornDrawing(clothes.drawing) : null;
   if (drawing) {
-    const picture = printTexture(() => drawingCanvas(drawing));
-    const back = hasBack(drawing);
+    const picture = printTexture(() => drawingCanvas(drawing, WORN));
+    const back = drawing.length > 1;
     const code = MINE + (back ? 1 : 0);
     const mine = printed(toonMaterial(colour), code + (clothes.skirt === null ? 0 : SKIRT_STEP), picture);
     ownTextures(mine, [picture]);
@@ -482,23 +482,8 @@ export function createShirt(colour: number, clothes: ShirtClothes): Shirt {
   };
 }
 
-/**
- * The shirt laid flat for {@link shirtFront}, in a box this big: its body, one
- * sleeve (the other is its mirror) with the seam between them, and its neck.
- */
-const FLAT = {
-  wide: 344,
-  high: 340,
-  body: 'M112 10Q172 58 232 10L294 34V326Q172 342 50 326V34z',
-  sleeve: 'M54 33Q20 46 4 128L54 144z',
-  seam: 'M50 34V138',
-  neck: 'M112 10Q172 58 232 10',
-} as const;
 /** The body's own left and right, which a football shirt's front fills. */
 const FLAT_BODY = { left: 50, right: 294 } as const;
-/** The lines inside it; the one round it is every picture's (`ui/inkOutline.ts`). */
-const FLAT_LINE = 6;
-const FLAT_RIM = 26;
 
 /** The shade of the rim and hem of a shirt of `colour` that is not a football shirt. */
 export const shirtTrim = (colour: number): number => new Color(colour).multiplyScalar(0.82).getHex();
@@ -527,16 +512,6 @@ export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawin
   const kit = kitOf(clothes);
   const scale = px / FLAT.wide;
   const [canvas, ctx] = canvasOf(px, Math.round(FLAT.high * scale));
-  if (kind === 'mine') {
-    // Her own is drawn as it is on her, for her drawing goes over all of it.
-    const drawing = unpackDrawing(clothes.drawing);
-    const one = px / DRAWING_W;
-    ctx.translate(0, (canvas.height - SIDE_H * one) / 2);
-    ctx.scale(one, one);
-    paintShirt(ctx, drawing && drawingCanvas(drawing, 0), { cloth: css(colour), sleeves: css(sleeves), trim: css(shirtTrim(colour)) });
-    return canvas;
-  }
-  ctx.scale(scale, scale);
   const body = new Path2D(FLAT.body);
   const sleeve = new Path2D(FLAT.sleeve);
   const seam = new Path2D(FLAT.seam);
@@ -554,7 +529,7 @@ export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawin
   ctx.fill(body);
   ctx.save();
   ctx.clip(body);
-  if (kind !== 'plain') {
+  if (kind !== 'plain' && kind !== 'mine') {
     ctx.save();
     // A football shirt's trim runs from side to side; a picture is as big as the body holds.
     const cell = football ? (FLAT_BODY.right - FLAT_BODY.left) / (CELL_W * 0.86) : 0.92;
@@ -572,6 +547,17 @@ export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawin
   ctx.lineWidth = FLAT_RIM * 2;
   ctx.stroke(neck);
   ctx.restore();
+  // Her own drawing goes over all of it, rim and sleeves too.
+  const hers = kind === 'mine' ? openDrawing(clothes.drawing) : null;
+  if (hers) {
+    ctx.save();
+    const on = new Path2D(FLAT.body);
+    on.addPath(sleeve);
+    on.addPath(sleeve, new DOMMatrix([-1, 0, 0, 1, FLAT.wide, 0]));
+    ctx.clip(on);
+    ctx.drawImage(drawingCanvas([sideOf(hers, 0)], WHOLE), 0, 0, FLAT.wide, (WHOLE.h / WHOLE.w) * FLAT.wide);
+    ctx.restore();
+  }
   ctx.strokeStyle = INK_LINE.colour;
   ctx.lineWidth = FLAT_LINE;
   ctx.lineCap = 'round';

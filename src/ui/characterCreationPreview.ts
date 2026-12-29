@@ -18,7 +18,7 @@ import { renderInked } from '../core/inkPass';
 import { PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
-import { CHEST } from '../art/models/drawnShirt';
+import { DRAWN } from '../art/models/drawnShirt';
 import { isFootball, TORSO } from '../art/models/shirts';
 import { createKid, type KidClothes, type KidHandle } from '../art/models/kid';
 import { WHEELCHAIR_GLB } from '../art/models/wheelchair';
@@ -972,7 +972,7 @@ export class PreviewStage {
         if (focus === 'drawing' && torso) {
           box = this.atRest((drawn) => {
             for (const side of [-1, 1]) {
-              for (const y of [CHEST.top, CHEST.top - CHEST.high]) drawn.expandByPoint(torso.localToWorld(new Vector3((side * CHEST.wide) / 2 / TORSO.x, y - TORSO.y, CHEST.front)));
+              for (const y of [DRAWN.top, DRAWN.top - DRAWN.high]) drawn.expandByPoint(torso.localToWorld(new Vector3((side * DRAWN.wide) / 2 / TORSO.x, y - TORSO.y, DRAWN.front)));
             }
           });
           this.boxes.set(focus, box);

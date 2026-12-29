@@ -2,9 +2,10 @@ import './drawShirt.css';
 import { screens, workedBy } from '../core/input/Screens';
 import { hexToCss } from '../core/palette';
 import { iconSvg } from '../core/icons';
-import { DRAWN_SCALE, drawingCanvas, drawingColours, paintDrawing, SHIRT_LINE, SHIRT_PATHS, WHOLE, type Patch } from '../art/models/drawnShirt';
-import { BARE, DESIGN_COUNT, DRAWING_W, packDrawing, SIDE_H, unpackDrawing } from '../state/shirtDrawing';
+import { DRAWN_SCALE, drawingCanvas, drawingColours, paintDrawing, sideOf, WHOLE, type Patch } from '../art/models/drawnShirt';
+import { BARE, DESIGN_COUNT, DRAWING_W, packDrawing, SIDE_H } from '../state/shirtDrawing';
 import { shirtTrim } from '../art/models/shirts';
+import { FLAT, FLAT_LINE, FLAT_RIM, openDrawing } from '../art/models/shirtCut';
 import { CharacterPreview, type PreviewChoice } from '../ui/characterCreationPreview';
 import { fitShirt } from './fit';
 import { bucket, CLEAN, DONE, MIRROR, REDO, RUBBER, shirtIcon, STAMP, TURN, UNDO } from './pictures';
@@ -118,7 +119,7 @@ export class DrawShirt {
   constructor(container: HTMLElement, options: DrawShirtOptions) {
     this.options = options;
     this.packed = Array.from({ length: DESIGN_COUNT }, (_, i) => options.designs[i] ?? '');
-    this.sketches = this.packed.map((design) => new Sketch(unpackDrawing(design)));
+    this.sketches = this.packed.map((design) => new Sketch(openDrawing(design)));
     this.worn = options.worn;
     this.cloth = options.cloth;
     this.colour = standsOutOn(this.cloth);
@@ -131,7 +132,7 @@ export class DrawShirt {
     // ---- the shirt
     this.stage.className = 'draw-stage';
     this.shirt.className = 'draw-cloth';
-    this.shirt.innerHTML = HER_SHADE + SHIRT_CLOTH;
+    this.shirt.innerHTML = SHIRT_CLOTH;
     this.canvas.className = 'draw-canvas';
     this.canvas.width = DRAWING_W * DRAWN_SCALE;
     this.canvas.height = SIDE_H * DRAWN_SCALE;
@@ -567,7 +568,7 @@ export class DrawShirt {
   // ------------------------------------------------------------- on the screen
 
   private paint(patch: Patch): void {
-    paintDrawing(this.ctx, this.sketch.drawing, this.sketch.side, patch);
+    paintDrawing(this.ctx, this.sketch.squares, WHOLE, patch);
   }
 
   private repaint(): void {
@@ -590,7 +591,7 @@ export class DrawShirt {
     ctx.clearRect(0, 0, DRAWING_W, SIDE_H);
     if (which === this.worn && sketch.side === 0) ctx.drawImage(this.canvas, 0, 0, DRAWING_W, SIDE_H);
     else {
-      const big = drawingCanvas(sketch.drawing, 0);
+      const big = drawingCanvas([sideOf(sketch.drawing, 0)], WHOLE);
       ctx.drawImage(big, 0, 0, DRAWING_W, SIDE_H);
       big.width = 0;
     }
@@ -634,13 +635,18 @@ function row(name: string): HTMLElement {
   return element;
 }
 
-/** Her shirt in the colour chosen, for the drawing to go on; and its lines, to go over that. */
-const picture = (inside: string): string => `<svg viewBox="0 0 ${DRAWING_W} ${SIDE_H}" aria-hidden="true">${inside}</svg>`;
-const paths = (all: readonly string[]): string => all.map((path) => `<path d="${path}"/>`).join('');
-const { body, sleeves, trim, lines } = SHIRT_PATHS;
-const SHIRT_CLOTH = picture(`<g fill="var(--cloth)">${paths([...sleeves, body])}</g><g fill="var(--trim)">${paths(trim)}</g>`);
-const SHIRT_LINES = picture(`<g fill="none" stroke="var(--lgp-ink, #4a3a52)" stroke-width="${SHIRT_LINE}" stroke-linejoin="round" stroke-linecap="round">${paths([...sleeves, body, ...lines])}</g>`);
-/** Her shade behind it, where she is in it (the numbers are off her, in squares): so it is a shirt somebody wears, with its sleeves down. */
-const HER_SHADE = picture(
-  '<g fill="#cfe6f4"><ellipse cx="198" cy="-134" rx="196" ry="146"/><circle cx="46" cy="166" r="54"/><circle cx="350" cy="166" r="54"/><ellipse cx="198" cy="196" rx="96" ry="42"/><ellipse cx="136" cy="248" rx="68" ry="50"/><ellipse cx="260" cy="248" rx="68" ry="50"/></g>',
+/**
+ * The T-shirt laid flat, as on its own button (`shirtFront`): in the colour
+ * chosen, for the drawing to go on; and its lines, to go over that.
+ */
+const picture = (inside: string): string => `<svg viewBox="0 0 ${FLAT.wide} ${FLAT.high}" aria-hidden="true">${inside}</svg>`;
+const both = (path: string): string => `${path}<g transform="matrix(-1 0 0 1 ${FLAT.wide} 0)">${path}</g>`;
+const OUTLINE = both(`<path d="${FLAT.sleeve}"/>`) + `<path d="${FLAT.body}"/>`;
+const stroke = `stroke="var(--lgp-ink, #4a3a52)" stroke-linejoin="round" stroke-linecap="round"`;
+const SHIRT_CLOTH = picture(
+  `<clipPath id="draw-body"><path d="${FLAT.body}"/></clipPath><g fill="var(--cloth)">${OUTLINE}</g>` +
+    `<path clip-path="url(#draw-body)" d="${FLAT.neck}" fill="none" stroke="var(--trim)" stroke-width="${FLAT_RIM * 2}"/>`,
 );
+/** Under the neck's rim, `FLAT_RIM` from it. */
+const RIM = 'M98 30Q172 90 246 30';
+const SHIRT_LINES = picture(`<g fill="none" ${stroke} stroke-width="${FLAT_LINE}">${both(`<path d="${FLAT.sleeveLine}"/>`)}<path d="${FLAT.body}"/><path d="${RIM}" stroke-width="${FLAT_LINE / 2}" opacity="0.35"/></g>`);

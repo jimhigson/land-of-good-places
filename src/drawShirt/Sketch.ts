@@ -1,5 +1,6 @@
 import { BARE, blankDrawing, DRAWING_W, isBlank, SIDE_H, type Drawing } from '../state/shirtDrawing';
-import { PAINT_REACH, shirtSquares, WHOLE, type Patch, type Side } from '../art/models/drawnShirt';
+import { PAINT_REACH, sideOf, WHOLE, type Patch, type Side } from '../art/models/drawnShirt';
+import { shirtSquares } from '../art/models/shirtCut';
 
 /** A little picture to press on to the drawing: a colour number for each square, {@link BARE} where there is none of it. */
 export interface Stamp {
@@ -8,7 +9,7 @@ export interface Stamp {
   readonly squares: Uint8Array;
 }
 
-/** How far back she can go. A drawing is 147 kB, so this is six megabytes. */
+/** How far back she can go. A drawing is 188 kB, so this is under eight megabytes. */
 const MOST_PAST = 40;
 
 /**
@@ -39,8 +40,8 @@ export class Sketch {
   }
 
   /** The squares of the side she is looking at. */
-  private get squares(): Uint8Array {
-    return this.drawing.subarray(this.side * SIDE_H * DRAWING_W, (this.side + 1) * SIDE_H * DRAWING_W);
+  get squares(): Uint8Array {
+    return sideOf(this.drawing, this.side);
   }
 
   begin(): void {

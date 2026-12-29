@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Sketch } from '../../src/drawShirt/Sketch.ts';
 import { SHIRT_DRAWINGS } from '../../src/world/building/shops/shirtDrawings.ts';
-import { CHEST, shirtSquares } from '../../src/art/models/drawnShirt.ts';
+import { onHer, openDrawing, shirtSquares } from '../../src/art/models/shirtCut.ts';
 import { drawingColours } from '../../src/art/models/drawnShirt.ts';
 import { apart, STANDS_OUT, standsOutOn } from '../../src/drawShirt/standsOut.ts';
 import {
-  BARE, blankDrawing, CHEST_SQUARES, DRAWING_H, DRAWING_W, hasBack, isBlank, MOST_COLOURS, MOST_PACKED, packDrawing, readDesigns, SIDE_H, unpackDrawing, type Drawing,
+  BARE, blankDrawing, DRAWING_H, DRAWING_W, isBlank, MOST_COLOURS, MOST_PACKED, packDrawing, readDesigns, readDrawing, SIDE_H, type Drawing,
 } from '../../src/state/shirtDrawing.ts';
 
 const at = (drawing: Drawing, x: number, y: number): number => drawing[y * DRAWING_W + x]!;
@@ -36,8 +36,8 @@ describe('drawing on a T-shirt', () => {
   it('goes over all of the shirt, sleeve to sleeve, and nowhere else', () => {
     const sketch = new Sketch(null);
     expect(sketch.line(-50, -50, -30, -40, 4, 3)).toBeNull();
-    sketch.line(-20, 70, 420, 70, 4, 3);
-    expect([at(sketch.drawing, 6, 70), at(sketch.drawing, 65, 70), at(sketch.drawing, CX, 70), at(sketch.drawing, 389, 70)]).toEqual([3, 3, 3, 3]);
+    sketch.line(-20, 106, 420, 106, 4, 3);
+    expect([7, 65, CX, 300].map((x) => at(sketch.drawing, x, 106))).toEqual([3, 3, 3, 3]);
     // Between a sleeve and the hem there is no shirt, and in a corner of the drawing there is none.
     sketch.line(30, 140, 30, 140, 3, 3);
     sketch.line(0, 0, 0, 0, 5, 3);
@@ -56,7 +56,7 @@ describe('drawing on a T-shirt', () => {
     // Sleeves, rim and hem and all.
     sketch.fill(CX, CY, 9);
     for (let i = 0; i < SHIRT.length; i += 1) if ((sketch.drawing[i] !== BARE) !== (SHIRT[i] === 1)) throw new Error(`square ${i % DRAWING_W}, ${Math.floor(i / DRAWING_W)}`);
-    expect(hasBack(sketch.drawing)).toBe(false);
+    expect(onHer(sketch.drawing)).toHaveLength(1);
   });
   it('a stamp leaves what is round its picture, and what is off the shirt', () => {
     const sketch = new Sketch(null);
@@ -75,7 +75,7 @@ describe('drawing on a T-shirt', () => {
     sketch.line(20, 60, 20, 60, 9, 6);
     sketch.end();
     expect([at(sketch.drawing, 20, 60), at(sketch.drawing, 20, 60 + SIDE_H), at(sketch.drawing, CX, CY)]).toEqual([BARE, 6, 4]);
-    expect(hasBack(sketch.drawing)).toBe(true);
+    expect(onHer(sketch.drawing)).toHaveLength(2);
     // Back a step from the front: she is turned to where it was.
     sketch.side = 0;
     sketch.undo();
@@ -143,47 +143,36 @@ describe('a drawing packed for the save', () => {
     for (const drawing of [sketch.drawing, noise(), new Sketch(sketch.drawing).drawing.fill(3)]) {
       const packed = packDrawing(drawing);
       expect(packed.length).toBeLessThanOrEqual(MOST_PACKED);
-      expect(unpackDrawing(packed)).toEqual(drawing);
+      expect(readDrawing(packed)).toEqual({ squares: drawing, chest: false });
     }
     expect(packDrawing(sketch.drawing).length).toBeLessThan(16_000);
     expect(packDrawing(noise()).length).toBe(MOST_PACKED);
   });
   it('is nothing at all when nothing is drawn', () => {
     expect(packDrawing(blankDrawing())).toBe('');
-    expect(unpackDrawing('')).toBeNull();
+    expect(readDrawing('')).toBeNull();
   });
   it('is no drawing when it is damaged, and never an error', () => {
     const sketch = new Sketch(null);
     sketch.line(20, 60, 280, 130, 6, 5);
     const good = packDrawing(sketch.drawing);
     const bad = [good.slice(0, -5), good.slice(1), `9${good.slice(1)}`, `${good.slice(0, 40)}!!${good.slice(42)}`, good + good, 'x'.repeat(MOST_PACKED * 20), null, 7, {}, []];
-    for (const each of bad) expect(unpackDrawing(each)).toBeNull();
+    for (const each of bad) expect(readDrawing(each)).toBeNull();
     for (let i = 1; i < good.length; i += 1) {
-      const nudged = unpackDrawing(good.slice(0, i) + (good[i] === 'A' ? 'B' : 'A') + good.slice(i + 1));
+      const nudged = readDrawing(good.slice(0, i) + (good[i] === 'A' ? 'B' : 'A') + good.slice(i + 1))?.squares;
       if (nudged) expect([nudged.length, nudged.every((square) => square <= MOST_COLOURS)]).toEqual([DRAWING_W * DRAWING_H, true]);
     }
     expect(readDesigns([bad[0], good, 7, good])).toEqual(['', good, '']);
     expect(readDesigns('nonsense')).toBeUndefined();
   });
-  it('from when only her chest was drawn on is where it was', () => {
+  it('from when only her chest was drawn on is kept, and drawn on again as the whole shirt', () => {
     const [old] = SHIRT_DRAWINGS;
     expect(old![0]).toBe('1');
-    const drawing = unpackDrawing(old)!;
-    const { x, y, w, h } = CHEST_SQUARES;
-    let drawn = 0;
-    drawing.forEach((square, i) => {
-      if (square === BARE) return;
-      drawn += 1;
-      const [column, row] = [i % DRAWING_W, Math.floor(i / DRAWING_W)];
-      expect(column >= x && column < x + w && row >= y && row < y + h).toBe(true);
-      expect(SHIRT[i]).toBe(1);
-    });
-    expect(drawn).toBeGreaterThan(500);
-    // As it is on her: its corner is where it was printed when it was all there was.
-    expect([CHEST.top, CHEST.high, CHEST.wide]).toEqual([expect.closeTo(0.705, 9), expect.closeTo(0.26, 9), expect.closeTo(0.52, 9)]);
-    // …and it is kept, as whatever it is saved as next.
     expect(readDesigns([old])).toEqual([old, '', '']);
-    expect(unpackDrawing(packDrawing(drawing))).toEqual(drawing);
+    const drawing = openDrawing(old)!;
+    expect(isBlank(drawing)).toBe(false);
+    drawing.forEach((square, i) => square !== BARE && expect(SHIRT[i]).toBe(1));
+    expect(openDrawing(packDrawing(drawing))).toEqual(drawing);
   });
 });
 
