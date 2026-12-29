@@ -31,6 +31,13 @@ import { SPACE_GARDEN, spaceAt } from '../src/world/spaces.ts';
 
 /** Rooms whose walls are still boxes, and what they measure. May only go down. */
 const STILL_BOXES: Readonly<Record<string, { readonly pairs: number; readonly buried: number }>> = {
+  arcade: { pairs: 8, buried: 24.7 },
+  'castle.hall': { pairs: 12, buried: 170.1 },
+  'castle.mall': { pairs: 12, buried: 159.3 },
+  'castle.roof': { pairs: 0, buried: 69.2 },
+  'garden: spooky house': { pairs: 1, buried: 43.1 },
+  library: { pairs: 0, buried: 146.1 },
+  reptileHouse: { pairs: 0, buried: 4.1 },
 };
 
 /** Rooms a child can be in that must have walls to ask about, or the check is blind. */

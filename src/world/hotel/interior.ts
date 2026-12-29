@@ -6677,8 +6677,10 @@ class RoomWalls {
 
 /**
  * **The rainbow round the suite's walls** — "the room is rainbow coloured, only
- * for the top room": six stripes of `ART.rainbow`, the game's own, proud of the
- * walls and part of them, turning the corners with them.
+ * for the top room": six stripes of `ART.rainbow`, the game's own, one on top
+ * of the next, proud of the walls and part of them, turning the corners with
+ * them. (With a groove between each, every wall that met them had a comb cut in
+ * it: 916 triangles for the suite's walls, not 484.)
  *
  * The north run stops either side of each window, worked out from
  * `SUITE.windows`, so moving a window moves the gap in the rainbow. The west
@@ -6693,10 +6695,11 @@ function suiteRainbow(): WallBlock[] {
     { along: 'z', at: SUITE.halfX, inward: -1, end: SUITE.halfZ, gaps: [] },
   ] as const;
   return ART.rainbow.flatMap((colour, index) => {
-    const middle = 0.6 + index * 0.42;
+    const bottom = index === 0 ? 0.43 : 0.39 + index * 0.42;
+    const top = index === ART.rainbow.length - 1 ? 2.87 : 0.81 + index * 0.42;
     return runs.flatMap(({ along, at, inward, end, gaps: cut }) =>
       // From the wall's middle to the stripe's face.
-      wallRun({ along, at: at + (inward * SUITE_RAINBOW_FACE) / 2, half: SUITE_RAINBOW_FACE / 2, from: -end, to: end, gaps: cut, bottom: middle - 0.17, top: middle + 0.17, colour }));
+      wallRun({ along, at: at + (inward * SUITE_RAINBOW_FACE) / 2, half: SUITE_RAINBOW_FACE / 2, from: -end, to: end, gaps: cut, bottom, top, colour }));
   });
 }
 
