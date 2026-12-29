@@ -6,6 +6,7 @@ import { cameraFocusLift } from '../../core/IsoCamera';
 import { screens } from '../../core/input/Screens';
 import { clamp, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
+import { saveFlags } from '../../state/flags';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { solve, type Actor, type Shot } from '../petInvite/shot';
 import { blendPose, turnBetween, type ShotPose } from '../shotPose';
@@ -23,6 +24,9 @@ import { QUESTION, type AskCar, type TalkStage } from './boothTalk';
  * 3. **talk**: {@link LINES}, each moved on by a tap, a key or a button;
  * 4. **choose**: the cars, with the two of them still in the picture;
  * 5. **home**: the camera goes back and she has her controls.
+ *
+ * Once she has heard it as far as the cars, 3 is left out (Jim: *"shorter
+ * version after the first time"*).
  *
  * The cross, Escape or B is the way out at any point, and leaves her standing
  * at the booth. Nothing here waits on something that may never come.
@@ -78,6 +82,8 @@ interface Aside {
 export class KeeperTalk {
   private readonly stage: TalkStage;
   private readonly ask: AskCar;
+  /** She has heard it all before: straight to the question. */
+  private readonly short: boolean;
   private readonly bubble = new SpeechBubble({ id: 'keeper-talk', item: '', kind: 'actionFeedback' }, PALETTE.markerSky, { overScenery: true });
 
   private phaseNow: Phase = 'run';
@@ -111,8 +117,9 @@ export class KeeperTalk {
   private asideAge = 0;
   private waved = 0;
 
-  constructor(stage: TalkStage, ask: AskCar) {
+  constructor(stage: TalkStage, ask: AskCar, short: boolean) {
     this.stage = stage;
+    this.short = short;
     this.ask = ask;
     const { camera, player, scene, labels, talker, spot } = stage;
     const { root } = talker.keeper;
@@ -188,7 +195,7 @@ export class KeeperTalk {
           this.shot = null;
           this.finding = this.find(player.position);
         }
-        if ((facing && this.shot && this.cameraAge >= DOWN * 0.7) || this.age > TURN_MOST) this.next('talk');
+        if ((facing && this.shot && this.cameraAge >= DOWN * 0.7) || this.age > TURN_MOST) this.next(this.short ? 'choose' : 'talk');
         break;
       }
       case 'home':
@@ -410,6 +417,10 @@ export class KeeperTalk {
     }
     if (phase === 'choose') {
       this.hideLayer();
+      if (!saveFlags.ferrisTalkHeard) {
+        saveFlags.markFerrisTalkHeard();
+        stage.save();
+      }
       this.putCarsAway = this.ask(() => this.next('home'));
       this.makeWay();
     }
@@ -435,7 +446,8 @@ export class KeeperTalk {
     close.className = 'shop-close keeper-talk-close';
     close.setAttribute('aria-label', 'Never mind');
     close.textContent = '✕';
-    layer.append(on, close);
+    if (!this.short) layer.append(on);
+    layer.append(close);
     layer.addEventListener('click', (event) => {
       if (event.target === close) this.leave();
       else this.onwards();

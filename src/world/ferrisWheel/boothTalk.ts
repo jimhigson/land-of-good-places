@@ -2,6 +2,7 @@ import type { Vector3 } from 'three';
 import type { KeeperHandle } from '../../art/models/keeper';
 import type { InviteStage } from '../petInvite/invites';
 import { PET_INVITE } from '../petInvite/invites';
+import { saveFlags } from '../../state/flags';
 import { FaceLight } from '../flume/faceLight';
 import type { KeeperTalk } from './keeperTalk';
 
@@ -63,6 +64,9 @@ export class BoothTalk {
   /** The window looks away from the sun for much of the day. */
   private readonly faces = new FaceLight(FACES_LIT, 0.6, 0.6);
 
+  /** `/ferris?talk=full` or `short`: that one, whatever she has heard. */
+  only: 'full' | 'short' | null = null;
+
   constructor(stage: TalkStage) {
     this.stage = stage;
   }
@@ -93,7 +97,7 @@ export class BoothTalk {
     };
     PET_INVITE.load().then((kit) => {
       this.fetching = false;
-      if (asked === this.asked && !this.stage.player.riding) this.scene = new kit.KeeperTalk(this.stage, ask);
+      if (asked === this.asked && !this.stage.player.riding) this.scene = new kit.KeeperTalk(this.stage, ask, this.only ? this.only === 'short' : saveFlags.ferrisTalkHeard);
       // No talk to be had (the file did not come): the cars, as before.
     }, straight);
   }

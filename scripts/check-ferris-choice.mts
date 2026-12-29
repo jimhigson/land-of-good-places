@@ -11,14 +11,21 @@
  * moved on by one press; then come the four cars, all of each on the
  * screen and big enough for a finger; backing out leaves her standing at the
  * wheel with her controls; and each kind chosen is the kind that comes round to
- * the launch pad and that she then sits in. Leaving in the middle of the talk
+ * the launch pad and that she then sits in. Once she has heard the keeper as
+ * far as the cars, every later ride goes from the run straight to the question
+ * (*"shorter version after the first time"*), a reload later too; left early, or
+ * in a save from before, she hears it all; and `?talk=full` and `?talk=short`
+ * give either. Leaving in the middle of the talk
  * gives her and the camera back; a tap elsewhere as she runs calls it off; held
  * up on the way, they talk all the same. `/ferris?car=moon` does not ask.
  */
-import { chromium, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { CAR_KINDS, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { uncovered } from './lib/drawing.mts';
+import { SAVE_KEY } from '../src/state/slots.ts';
+
+type State = Awaited<ReturnType<BrowserContext['storageState']>>;
 
 const BASE = (process.env.CHECK_FERRIS_CHOICE_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const BOOT_MS = 240_000;
@@ -168,12 +175,12 @@ const talking = (page: Page): Promise<Talking> =>
     const { x, z } = game.player.position;
     return { phase: talk?.phase ?? null, line: talk?.line ?? -1, words: saying, seen: talk?.picture?.seen ?? 0, heads, at: [x, z], held: game.boothTalk.active, camera: game.camera.targetZoom } as const;
   });
-const until = (page: Page, phase: string): Promise<boolean> =>
-  page.waitForFunction((to) => (window as unknown as { game: any }).game.boothTalk.playing?.phase === to, phase, { timeout: WAIT_MS }).then(() => true, () => false);
+const until = (page: Page, ...phases: string[]): Promise<boolean> =>
+  page.waitForFunction((any) => any.includes((window as unknown as { game: any }).game.boothTalk.playing?.phase), phases, { timeout: WAIT_MS }).then(() => true, () => false);
 /** Through all that is said, to the cars. Returns what the keeper said. */
 const hearOut = async (page: Page, way: Way): Promise<string[]> => {
   const heard: string[] = [];
-  await until(page, 'talk');
+  await until(page, 'talk', 'choose');
   for (let i = 0; i < 12; i += 1) {
     await looked(page);
     const { phase, line, words } = await talking(page);
@@ -188,11 +195,12 @@ const hearOut = async (page: Page, way: Way): Promise<string[]> => {
   return heard;
 };
 
-const ask = async (page: Page, way: Way): Promise<void> => {
+const ask = async (page: Page, way: Way): Promise<string[]> => {
   await page.evaluate(() => void (window as unknown as { game: any }).game.world.ferrisWheel.requestBoard());
-  await hearOut(page, way);
+  const heard = await hearOut(page, way);
   await page.waitForSelector('.picture-choice', { timeout: WAIT_MS });
   await looked(page);
+  return heard;
 };
 
 const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true, args: ['--mute-audio'] });
@@ -289,8 +297,9 @@ try {
     const left = await now(page);
     say(!left.up && !left.riding && !left.held, `${name}: backing out leaves her standing`);
 
+    let again = 0;
     for (const kind of CAR_KINDS) {
-      await ask(page, WAYS[way]);
+      again += (await ask(page, WAYS[way])).length;
       await WAYS[way].choose(page, kind);
       const sat = await page
         .waitForFunction(() => {
@@ -299,12 +308,63 @@ try {
         }, null, { timeout: WAIT_MS })
         .then(() => true, () => false);
       const { car } = await now(page);
+      if (!sat) console.log(await page.evaluate(() => {
+        const { game } = window as unknown as { game: any };
+        const { x, z } = game.player.position;
+        return JSON.stringify({ x, z, coming: game.world.ferrisWheel.coming, bringing: game.world.anchorPlots.bringingFerrisCar, talk: game.boothTalk.playing?.phase ?? null, card: document.querySelector('.picture-choice') !== null, paused: game.world.parkAway });
+      }));
       say(sat && carKindAt(car) === kind, `${name}: chose the ${kind}, sat in ${sat ? `the ${carKindAt(car)}` : 'nothing'}`);
       await page.evaluate(() => (window as unknown as { game: any }).game.world.ferrisWheel.endRide());
       await page.waitForFunction(() => !(window as unknown as { game: any }).game.player.riding, null, { timeout: WAIT_MS });
       await uncovered(page, WAIT_MS);
     }
+    say(again === 0, `${name}: after the first time the keeper only asks which car (${again} other things said over ${CAR_KINDS.length} rides)`);
     await context.close();
+  }
+
+  // What she has heard, kept with her: how many things are said before the cars.
+  {
+    const hears = async (path: string, state: State | null, leave = false): Promise<{ said: number; state: State }> => {
+      const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...(state && { storageState: state }) });
+      const page = await context.newPage();
+      await page.goto(`${BASE}${path}`);
+      await page.waitForFunction(() => (window as unknown as { game?: any }).game?.boothTalk?.active, null, { timeout: BOOT_MS });
+      await until(page, 'talk', 'choose');
+      let said = 0;
+      if (leave) {
+        await WAYS.mouse.leave(page);
+        said = -1;
+      } else {
+        said = (await hearOut(page, WAYS.mouse)).length;
+        await page.waitForSelector('.picture-choice', { timeout: WAIT_MS });
+      }
+      await page.evaluate(() => (window as unknown as { game: any }).game.saveSystem.flush());
+      const after = await context.storageState();
+      await context.close();
+      return { said, state: after };
+    };
+    const flagless = (state: State): State => ({
+      ...state,
+      origins: state.origins.map((origin) => ({
+        ...origin,
+        localStorage: origin.localStorage.map(({ name, value }) => {
+          if (name !== SAVE_KEY) return { name, value };
+          const save = JSON.parse(value) as { flags: Record<string, unknown> };
+          delete save.flags.ferrisTalkHeard;
+          return { name, value: JSON.stringify(save) };
+        }),
+      })),
+    });
+    const early = await hears('/ferris', null, true);
+    const first = await hears('/ferris', early.state);
+    say(first.said >= 3, `left early, she hears it all the next time (${first.said} things)`);
+    const later = await hears('/ferris', first.state);
+    say(later.said === 0, `heard out, after a reload the keeper only asks which car (${later.said} other things)`);
+    const old = await hears('/ferris', flagless(later.state));
+    say(old.said >= 3, `in a save from before it, she hears it all once (${old.said} things)`);
+    const full = await hears('/ferris?talk=full', later.state);
+    const short = await hears('/ferris?talk=short', null);
+    say(full.said >= 3 && short.said === 0, `/ferris?talk=full says ${full.said} things though she has heard them, /ferris?talk=short ${short.said} though she has not`);
   }
 
   // Called off, and held up.

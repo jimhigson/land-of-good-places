@@ -1947,6 +1947,9 @@ async function finishLaunch(
         if (deepLink.stallId === 'spaceFerrisWheel' && car !== null && !game.world.ferrisWheel.askForCar(car)) {
           console.error(`Land of Good Places: /ferris?car=${car}: the wheel has no such car.`);
         }
+        // `/ferris?talk=full` or `short`: all the keeper has to say, or only the question.
+        const talk = new URLSearchParams(location.search).get('talk');
+        if (game.boothTalk && (talk === 'full' || talk === 'short')) game.boothTalk.only = talk;
         // The keeper tells her about it first; with a car asked for, she is by the wheel.
         if (deepLink.stallId === 'spaceFerrisWheel') {
           if (car === null) game.world.ferrisWheel.requestWalkUp();
