@@ -969,7 +969,7 @@ export function reachWith(arm: Object3D, to: Readonly<Vector3>, on: number, hand
 }
 
 /** How far a bag hangs down off a football shirt, metres. */
-const FOOTBALL_BAG_DROP = 0.13;
+const FOOTBALL_BAG_DROP = 0.18;
 
 export function createKid(options: KidOptions = {}): KidHandle {
   const {

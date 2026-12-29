@@ -232,7 +232,7 @@ const FRAGMENT = `#include <common>
 varying vec3 vShirtAt;
 varying float vShirtCode;
 uniform sampler2D shirtSheet;
-#ifndef USE_INSTANCING_COLOR
+#ifndef SHIRT_CROWD
 uniform sampler2D shirtBack;
 #endif`;
 const FRAGMENT_COLOUR = `#include <color_fragment>
@@ -260,7 +260,7 @@ const FRAGMENT_COLOUR = `#include <color_fragment>
       vec2 on = vec2(${f(FRONT.wide / BACK.wide)}, ${f(FRONT.high / BACK.high)});
       vec2 uv = vec2(0.5 - shirtAt.x / ${f(BACK.wide)}, (${f(BACK.top)} - shirtAt.y) / ${f(BACK.high)});
       if (uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-        #ifdef USE_INSTANCING_COLOR
+        #ifdef SHIRT_CROWD
         if (named > 0.5) {
           vec2 size = vec2(${f(NAME_W / SHEET)}, ${f(NAME_H / SHEET)});
           vec2 cell = vec2(mod(named - 1.0, ${f(NAMES_ACROSS)}), floor((named - 1.0) / ${f(NAMES_ACROSS)}));
@@ -288,7 +288,12 @@ function printed(material: MeshToonMaterial, code: number, back: Texture): MeshT
 }
 
 /** The one shirt material of a whole crowd, white: each child's instance colour says the rest. */
-export const crowdShirtMaterial = (): MeshToonMaterial => printed(toonMaterial(0xffffff), 0, shirtSheet());
+export function crowdShirtMaterial(): MeshToonMaterial {
+  const material = printed(toonMaterial(0xffffff), 0, shirtSheet());
+  // three.js tells only the vertex half of a shader that it draws a crowd.
+  material.defines = { ...material.defines, SHIRT_CROWD: '' };
+  return material;
+}
 
 export interface Shirt {
   readonly material: MeshToonMaterial;
