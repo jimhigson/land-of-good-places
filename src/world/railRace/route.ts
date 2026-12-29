@@ -2,6 +2,9 @@ import { Vector3 } from 'three';
 import { TAU } from '../../core/mathUtils';
 import { planetRadiusAt, terrainHeight, upAt } from '../terrain';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
+import { PARK_LAYOUT } from '../parkLayout';
+import { RAIL_RACE_STATION_DECK } from '../../art/models/railRaceStation';
+import { RAIL_RACE_STATION_PLOT_ID } from './stationPlot';
 import { laneState, leaperAt, type LaneState } from './laneSwaps';
 import { RingPath, type RingSample } from './ringPath';
 import {
@@ -378,6 +381,8 @@ export class RailRaceRoute {
       (_unused, lane) => (lane - (LANE_COUNT - 1) / 2) * this.laneSpacing,
     );
     this.laneSpan = (LANE_COUNT - 1) * this.laneSpacing;
+    this.startDistance = arch.at;
+    this.archDecidedBy = arch.decidedBy;
 
     // How far the hills stand over the ball under the ring, sampled across the
     // full width of the *widest* ring, not just the centre line and not just
@@ -394,6 +399,18 @@ export class RailRaceRoute {
       }
       return highest;
     });
+    // …and where it passes its station it is up at the platform's own height
+    // over the station's ground, or the bridge out to it could not reach
+    // (`station.ts` ramps it a metre at most).
+    const station = PARK_LAYOUT.entries.get(RAIL_RACE_STATION_PLOT_ID);
+    if (station) {
+      const foot = planetRadiusAt(station.x, terrainHeight(station.x, station.z), station.z) - GROUND_SPHERE_RADIUS;
+      const along = RING_PATH.distanceNear(station.x, station.z);
+      const beside = Math.round((along / RING_PATH.length) * BASE_SAMPLES) % BASE_SAMPLES;
+      // The innermost lane is the one at the platform, on its own hump or in its own dip.
+      const level = foot + RAIL_RACE_STATION_DECK.top - undulation(0, this.phaseAt(along));
+      proud[beside] = Math.max(proud[beside] as number, level - BASE_HEIGHT);
+    }
     // The ring rides over the hills as a railway over a valley: never nearer
     // the ground than {@link BASE_HEIGHT}, and never following a bump. Each
     // place takes the highest ground within reach of it, and that is eased.
@@ -407,8 +424,6 @@ export class RailRaceRoute {
     this.clearances = over(over(highest, mean), mean).map((h) => h + BASE_HEIGHT);
     this.clearance = Math.max(...this.clearances);
 
-    this.startDistance = arch.at;
-    this.archDecidedBy = arch.decidedBy;
   }
 
 
