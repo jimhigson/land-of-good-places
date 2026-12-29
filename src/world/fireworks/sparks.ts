@@ -97,9 +97,9 @@ function pictureOf(kind: PictureKind, shell: Shell, rng: Rng, calm: boolean, out
   if (funnel) {
     for (let t = 0.8; t < HANG_SECONDS; t += PUFF_EVERY) {
       const from = burst.clone().add(place(start(funnel[0], true) + drift * t, funnel[1] * shell.size));
-      for (let i = 0; i < 9; i += 1) {
-        const velocity = place(rng.range(-4.5, -0.5), rng.range(3, 7.5));
-        out.push({ origin: from, velocity, birth: shell.at + t + rng.range(0, 0.1), life: rng.range(0.9, 1.5), drag: 1.6, gravity: 1, colour: new Color(0xfff0d8), second: gold, width: 0.5, tail: 0.05, twinkle: 0 });
+      for (let i = 0; i < 8; i += 1) {
+        const velocity = place(rng.range(-9, -1), rng.range(4, 11));
+        out.push({ origin: from, velocity, birth: shell.at + t + rng.range(0, 0.1), life: rng.range(1.1, 1.8), drag: 1.7, gravity: 0.6, colour: new Color(0xffc98a), second: gold, width: 0.8, tail: 0, twinkle: 0 });
       }
     }
   }
