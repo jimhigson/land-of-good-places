@@ -425,10 +425,10 @@ export function isNightAt(time: number): boolean {
 }
 const _nightSun = new Vector3();
 
-/** Dims `colour` to be no brighter than `most`, keeping its hue. */
+/** Dims `colour` to be no brighter than `most`, and the more it has to, the more of that one's own hue it takes. */
 function noLighterThan(colour: Color, most: number): void {
-  const [bright, limit] = [brightness(colour), brightness(MIX_B.setHex(most))];
-  if (bright > limit) colour.multiplyScalar(limit / bright);
+  const share = brightness(MIX_B.setHex(most)) / brightness(colour);
+  if (share < 1) colour.multiplyScalar(share).lerp(MIX_B, (1 - share) * 0.7);
 }
 
 function brightness({ r, g, b }: Color): number {
