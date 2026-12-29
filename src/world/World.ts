@@ -1,4 +1,4 @@
-import { Vector3, Box3, InstancedMesh, Matrix4, Mesh, Sphere, type Material, type Object3D, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer } from 'three';
+import { Vector3, Box3, Mesh, Sphere, type Material, type Object3D, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
@@ -142,11 +142,9 @@ function weatherKit(): typeof import('./weather/show') {
   return WEATHER_PART.loaded;
 }
 
-/** How far a ride's track, a gondola, and a bulb on a string, hide what is behind them, metres round ({@link World.seenNotSolid}). */
+/** How far a ride's track, and a bulb on a string, hide what is behind them, metres round ({@link World.seenNotSolid}). */
 const TRACK_HIDES = 0.9;
 const BULB_HIDES = 0.3;
-const GONDOLA_HIDES = 1.6;
-const GONDOLA = new Matrix4();
 
 /** The rides got onto at a ticket booth: their picture on the park map, and the booth's zone. */
 const BOOTH_ON_THE_MAP: Readonly<Record<string, string>> = {
@@ -1606,23 +1604,14 @@ export class World implements GameSystem {
 
   /**
    * **What a camera cannot see her past and no solid stands for**, a ball round each piece, in the world: leaves,
-   * bushes, the rides' tracks, the big wheel's gondolas, the strings of lights. For whoever plans a camera's way (`selfie/Selfie.ts`).
+   * bushes, the rides' tracks, the big wheel and its cars, the strings of lights. For whoever plans a camera's way (`selfie/Selfie.ts`).
    */
   seenNotSolid(): { readonly at: Vector3; readonly radius: number }[] {
     const { scenery, coaster } = this;
     const tracks = this.thrillRides.flatMap((ride) => ride.sweep(1.2).map(({ position }) => position));
     for (let along = 0; along < coaster.route.length; along += 1.2) tracks.push(coaster.route.pointAt(along, new Vector3()));
-    const gondolas = this.anchorPlots.getGroup('ferrisWheel')?.getObjectByName('gondolas');
-    const hung: { at: Vector3; radius: number }[] = [];
-    if (gondolas instanceof InstancedMesh) {
-      gondolas.updateWorldMatrix(true, false);
-      for (let i = 0; i < gondolas.count; i += 1) {
-        gondolas.getMatrixAt(i, GONDOLA);
-        hung.push({ at: new Vector3().setFromMatrixPosition(GONDOLA).applyMatrix4(gondolas.matrixWorld), radius: GONDOLA_HIDES });
-      }
-    }
     return [
-      ...hung,
+      ...this.anchorPlots.ferrisWheelHides(),
       ...scenery.foliageOccluders.map(({ x, centreY, z, radius }) => ({ at: new Vector3(x, centreY, z), radius })),
       ...scenery.bushes.map((_, i) => {
         const { center, radius } = scenery.bushBounds(i, new Sphere());

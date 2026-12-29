@@ -445,13 +445,28 @@ export class Selfie {
   /** At how many looks along `swing` something hides her face or the phone; no more than `most` are counted. */
   private hiddenBy(swing: Swing, hiding: readonly Ball[], most: number): number {
     let hidden = 0;
-    for (let step = 3; step < LOOKS && hidden < most; step += 1) {
+    for (let step = 4; step < LOOKS && hidden < most; step += 1) {
       const along = step / LOOKS;
       this.viewAt(along, swing);
-      if (this.hides(this.face, hiding)) hidden += 1;
-      if (along > ARM_OUT * 0.6 && this.hides(this.lens.position, hiding)) hidden += 1;
+      if (this.mostlyHides(this.face, ROUND_HER_FACE, hiding)) hidden += 1;
+      if (along > ARM_OUT * 0.6 && this.mostlyHides(this.lens.position, ROUND_THE_LENS, hiding)) hidden += 1;
     }
     return hidden;
+  }
+
+  /** Whether more than half of what is `round` a spot is out of the camera's sight: a roof's edge across her chin still leaves her in the picture. */
+  private mostlyHides(middle: Readonly<Vector3>, round: readonly (readonly [number, number])[], balls: readonly Ball[]): boolean {
+    if (!this.hides(middle, balls)) return false;
+    ASIDE.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    // Only what is by that line can be by the ones beside it.
+    const near = balls.filter(({ at, radius }) => besideLine(at, this.camera.position, middle) < radius + 1);
+    const most = (round.length + 1) / 2;
+    let hidden = 1;
+    for (const [i, [across, higher]] of round.entries()) {
+      if (hidden > most || hidden + round.length - i <= most) break;
+      if (this.hides(SPOT.copy(middle).addScaledVector(ASIDE, across).addScaledVector(this.up, higher), near)) hidden += 1;
+    }
+    return hidden > most;
   }
 
   /** Whether anything drawn is between the camera as it is and `target`. */
@@ -614,18 +629,40 @@ function jumpUp(t: number): number {
 }
 
 /** How often along the way in it is asked whether anything hides her. */
-const LOOKS = 24;
+const LOOKS = 36;
 /** How thick a line of sight is, metres either side, and how much of it at her end is hers. */
-const SIGHT = 0.18;
+const SIGHT = 0.06;
 const HER_OWN = 0.3;
 /** What is further from her than this is small on the screen before the camera is past it, metres. */
 const FAR_OFF = 40;
 /** How much worse a view may be than the best, and how many are tried, for a clear way in to it. */
 const NEARLY_AS_GOOD = 1.6;
 const MOST_VIEWS = 4;
-const PLAINER = SWINGS.slice(0, 16);
+const PLAINER = SWINGS.filter(({ otherWay }) => !otherWay);
 const SIGHT_FROM = new Vector3();
 const SIGHT_TO = new Vector3();
+/** Her head from her chin to the top of her hat, as evenly as it is drawn, from the middle of her face: across and up, metres. */
+const ROUND_HER_FACE: readonly (readonly [number, number])[] = [
+  [-0.25, -0.25],
+  [0.25, -0.25],
+  [-0.35, 0],
+  [0.35, 0],
+  [-0.25, 0.35],
+  [0, 0.35],
+  [0.25, 0.35],
+  [-0.12, 0.65],
+  [0.12, 0.65],
+  [0, 0.95],
+];
+/** The phone's edges, from its lens. */
+const ROUND_THE_LENS: readonly (readonly [number, number])[] = [
+  [-0.08, 0],
+  [0.08, 0],
+  [0, 0.12],
+  [0, -0.12],
+];
+const ASIDE = new Vector3();
+const SPOT = new Vector3();
 const TURN = new Quaternion();
 const AT = new Vector3();
 const LOOK = new Matrix4();
