@@ -68,6 +68,7 @@ import {
   SHIRT_KINDS,
   BOTTOM_KINDS,
 } from './types';
+import { DESIGN_COUNT, readDesigns } from './shirtDrawing';
 import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
 
 /**
@@ -249,6 +250,9 @@ export interface SavedPlayer {
   readonly shirtKind?: ShirtKind;
   readonly bottomKind?: BottomKind;
   readonly skirtColour?: number;
+  /** What she has drawn on her own T-shirts, and which she wears (`shirtDrawing.ts`). At most {@link DESIGN_COUNT} of {@link MOST_PACKED} characters. */
+  readonly shirtDesigns?: readonly string[];
+  readonly shirtDesign?: number;
   readonly eyeColour?: number;
   readonly backpackKind?: BackpackKind;
   readonly backpackColour?: number;
@@ -434,7 +438,7 @@ export function writeSave(file: SaveFile): boolean {
   if (sessionUnsavable) return false;
   try {
     const slot = activeSlot();
-    window.localStorage.setItem(saveKeyFor(slot), JSON.stringify(file));
+    store(saveKeyFor(slot), file);
     // The slot written last is the slot played last: the one the picker marks
     // and a deep link plays. Recorded here, at the one place the game writes,
     // so "last played" can never name a different game from the newest save —
@@ -445,6 +449,29 @@ export function writeSave(file: SaveFile): boolean {
     // A full quota or a disabled store is not something the park can fix, and
     // it is certainly not worth interrupting a six-year-old about.
     return false;
+  }
+}
+
+/**
+ * Writes the file, and where there is no room for it, the file without her
+ * newest drawings: they are the only large thing in it, and must never be why
+ * the rest of her game stops being saved. The drawings already saved are kept
+ * if they fit, and she still has the new ones on until the page closes.
+ */
+function store(key: string, file: SaveFile): void {
+  const { localStorage } = window;
+  try {
+    localStorage.setItem(key, JSON.stringify(file));
+  } catch (full) {
+    const player = file.game.player;
+    if (!player?.shirtDesigns?.some((design) => design !== '')) throw full;
+    const drawn = (shirtDesigns: readonly string[]): string =>
+      JSON.stringify({ ...file, game: { ...file.game, player: { ...player, shirtDesigns } } });
+    try {
+      localStorage.setItem(key, drawn(loadSave()?.game.player?.shirtDesigns ?? []));
+    } catch {
+      localStorage.setItem(key, drawn([]));
+    }
   }
 }
 
@@ -604,6 +631,9 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'shirtKind', readMember(value['shirtKind'], SHIRT_KINDS));
   put(player, 'bottomKind', readMember(value['bottomKind'], BOTTOM_KINDS));
   put(player, 'skirtColour', readColour(value['skirtColour']));
+  put(player, 'shirtDesigns', readDesigns(value['shirtDesigns']));
+  const design = readNumber(value['shirtDesign']);
+  if (design !== undefined && Number.isInteger(design) && design >= 0 && design < DESIGN_COUNT) player.shirtDesign = design;
   put(player, 'eyeColour', readColour(value['eyeColour']));
   put(player, 'backpackKind', readMember(value['backpackKind'], BACKPACK_KINDS));
   put(player, 'backpackColour', readColour(value['backpackColour']));

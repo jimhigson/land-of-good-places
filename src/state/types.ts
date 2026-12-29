@@ -107,9 +107,10 @@ export type ShoeKind = (typeof SHOE_KINDS)[number];
 /**
  * What is printed on her shirt (Jim, 29 Dec 2026): nothing, one of three
  * pictures in the shirt colour she chose, or a football shirt in its own
- * colours with her name on the back. `art/models/shirts.ts` prints them.
+ * colours with her name on the back. `art/models/shirts.ts` prints them. `mine`
+ * is the one she has drawn herself, and only she wears it.
  */
-export const SHIRT_KINDS = ['plain', 'keebKerb', 'ripika', 'castle', 'ferris', 'arsenal', 'lionesses'] as const;
+export const SHIRT_KINDS = ['plain', 'keebKerb', 'ripika', 'castle', 'ferris', 'arsenal', 'lionesses', 'mine'] as const;
 export type ShirtKind = (typeof SHIRT_KINDS)[number];
 
 /** What she wears below her shirt: its own flared hem, or a skirt. */
@@ -403,6 +404,9 @@ export interface PlayerState {
   /** What she wears below it, and the colour of her skirt, kept while she wears none. */
   bottomKind: BottomKind;
   skirtColour: number;
+  /** The pictures she has drawn for her own T-shirts, packed (`shirtDrawing.ts`), empty for one not drawn yet; and which of them is on `mine`. */
+  shirtDesigns: readonly string[];
+  shirtDesign: number;
   /** Iris colour, chosen in the character creator. Defaults to the game's violet. */
   eyeColour: number;
   /** Which bag she wears — see `BackpackKind`. Chosen in the character creator. */

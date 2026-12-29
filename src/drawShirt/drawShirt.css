@@ -1,0 +1,242 @@
+/* Drawing her own T-shirt (`DrawShirt.ts`), fetched with it. */
+.draw-shirt {
+  --b: clamp(40px, 10.4vmin, 76px);
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  gap: 0.375rem;
+  padding: calc(0.375rem + env(safe-area-inset-top)) calc(0.5rem + env(safe-area-inset-right)) calc(0.375rem + env(safe-area-inset-bottom))
+    calc(0.5rem + env(safe-area-inset-left));
+  background: var(--lgp-cream);
+  pointer-events: auto;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  grid-template: 'top' auto 'stage' minmax(0, 1fr) 'tools' auto 'sizes' auto 'stamps' auto 'palette' auto / minmax(0, 1fr);
+  justify-items: center;
+}
+
+.draw-top {
+  grid-area: top;
+  justify-self: stretch;
+  display: flex;
+  gap: 0.375rem;
+}
+
+.draw-gap {
+  flex: 1;
+}
+
+.draw-shirt button {
+  appearance: none;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--b);
+  height: var(--b);
+  padding: 0;
+  border: 0.1875rem solid transparent;
+  border-radius: 0.9rem;
+  background: #fff;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.16);
+  font-size: max(1rem, calc(var(--b) * 0.68));
+  line-height: 0;
+  touch-action: manipulation;
+}
+
+.draw-shirt button[aria-pressed='true'] {
+  border-color: var(--lgp-pink-deep);
+  background: #ffe3f0;
+}
+
+.draw-shirt button[aria-disabled='true'] {
+  opacity: 0.4;
+}
+
+.draw-shirt .draw-done {
+  width: calc(var(--b) * 1.5);
+}
+
+/* One of her T-shirts, its drawing on it. */
+.draw-tab > canvas {
+  position: absolute;
+  left: 32%;
+  top: 38%;
+  width: 36%;
+}
+
+.draw-shirt .draw-tab {
+  width: calc(var(--b) * 1.2);
+  font-size: max(1rem, calc(var(--b) * 0.98));
+}
+
+.draw-stage {
+  grid-area: stage;
+  position: relative;
+  justify-self: stretch;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  background: #e9f6ff;
+  outline: none;
+  cursor: none;
+  touch-action: none;
+}
+
+.draw-cloth {
+  position: relative;
+  flex: none;
+}
+
+.draw-cloth > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.draw-canvas {
+  position: absolute;
+}
+
+.draw-pen {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 0.75rem;
+  min-height: 0.75rem;
+  border: 0.125rem solid #fffdf8;
+  border-radius: 50%;
+  box-shadow: 0 0 0 0.125rem var(--lgp-ink, #4a3a52);
+  background: color-mix(in srgb, var(--paint) 45%, transparent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+/* A finger needs no ring to say where it is. */
+@media (hover: none) {
+  .draw-shirt:not([data-keys]) .draw-pen {
+    visibility: hidden;
+  }
+}
+
+.draw-shirt[data-tool='cloth'] .draw-pen {
+  visibility: hidden;
+}
+
+.draw-glass {
+  position: absolute;
+  inset: 0;
+  background: #e9f6ff;
+}
+
+.draw-glass > canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.draw-tools {
+  grid-area: tools;
+  display: grid;
+  grid-template-columns: repeat(8, auto);
+  gap: 0.3125rem;
+}
+
+.draw-sizes {
+  grid-area: sizes;
+  display: flex;
+  gap: 0.75rem;
+}
+
+.draw-shirt:is([data-tool='fill'], [data-tool='cloth']) .draw-sizes {
+  visibility: hidden;
+}
+
+.draw-dot {
+  width: calc(var(--dot) * var(--b) * 0.8);
+  height: calc(var(--dot) * var(--b) * 0.8);
+  border-radius: 50%;
+  background: var(--paint);
+  box-shadow: 0 0 0 0.125rem var(--lgp-ink, #4a3a52);
+}
+
+.draw-stamps {
+  grid-area: stamps;
+  display: flex;
+  gap: 0.375rem;
+  max-width: 100%;
+  padding: 0.25rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+.draw-stamps > button {
+  flex: none;
+  touch-action: pan-x;
+}
+
+.draw-stamps canvas {
+  width: 86%;
+  height: 86%;
+}
+
+.draw-shirt:not([data-tool='stamp']) .draw-stamps {
+  display: none;
+}
+
+.draw-palette {
+  grid-area: palette;
+  display: grid;
+  grid-template-columns: repeat(7, auto);
+  gap: 0.3125rem;
+}
+
+.draw-shirt .draw-colour {
+  width: calc(var(--b) * 1.12);
+  height: calc(var(--b) * 0.92);
+  border-color: #fff;
+  background: var(--colour);
+}
+
+.draw-shirt .draw-colour[aria-pressed='true'] {
+  border-color: #fff;
+  background: var(--colour);
+  box-shadow: 0 0 0 0.1875rem var(--lgp-ink, #4a3a52);
+  transform: scale(0.94);
+}
+
+@media (orientation: landscape) {
+  .draw-shirt {
+    --b: clamp(36px, 11vh, 76px);
+    grid-template:
+      'top top palette' auto
+      'tools stage palette' minmax(0, 1fr)
+      'sizes stage palette' auto
+      'sizes stamps palette' auto / auto minmax(0, 1fr) auto;
+  }
+
+  .draw-tools {
+    grid-template-columns: repeat(2, auto);
+    align-self: start;
+  }
+
+  .draw-sizes {
+    gap: 0.25rem;
+    align-self: end;
+  }
+
+  .draw-shirt .draw-sizes > button {
+    width: calc(var(--b) * 0.68);
+  }
+
+  .draw-palette {
+    grid-template-columns: repeat(4, auto);
+    align-self: center;
+  }
+}

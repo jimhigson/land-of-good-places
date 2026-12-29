@@ -1,8 +1,10 @@
 import { CanvasTexture, Color, SRGBColorSpace, type MeshToonMaterial, type Texture } from 'three';
 import { paintedTexture } from '../../core/paintedTexture';
 import type { ShirtKind } from '../../state/types';
+import { unpackDrawing } from '../../state/shirtDrawing';
 import { ART } from '../style/artPalette';
 import { markShared, ownTextures, toonMaterial } from '../style/materials';
+import { DRAWN, drawingCanvas } from './drawnShirt';
 import { CELL_H, CELL_W, EDGE_COLOUR, EDGE_WIDTH, INK_LINE, SHIRT_PICTURES, type ShirtPicture } from './shirtPictures';
 
 /**
@@ -42,6 +44,8 @@ export const isFootball = (kind: ShirtKind): boolean => FOOTBALL[kind] !== undef
 export const HER_NUMBER = 10;
 
 const PICTURES = Object.keys(SHIRT_PICTURES) as (keyof typeof SHIRT_PICTURES)[];
+/** Her own drawing, after them all: it is on no sheet, and no crowd wears it. */
+const MINE = PICTURES.length + 1;
 const FIRST_FOOTBALL = PICTURES.indexOf('arsenal') + 1;
 
 /** The front of the shirt a cell covers, in body metres: this wide, from here down. */
@@ -74,7 +78,8 @@ function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRend
   return [canvas, ctx];
 }
 
-function drawPicture(ctx: CanvasRenderingContext2D, picture: ShirtPicture): void {
+/** Also the drawing screen's stamps (`src/drawShirt/stamps.ts`). */
+export function drawPicture(ctx: CanvasRenderingContext2D, picture: ShirtPicture): void {
   ctx.lineJoin = ctx.lineCap = 'round';
   const marks = picture.marks.map((mark) => ({ ...mark, path: new Path2D(mark.d), wide: mark.width ?? INK_LINE.width }));
   if (picture.edge) {
@@ -187,6 +192,10 @@ function nameCell(kind: ShirtKind, name: string, number: number): number {
   return crowdNames.length;
 }
 
+/** Which picture on the sheet, from 1; 0 for none. */
+const pictureOf = (shirt: ShirtKind): number => (PICTURES as readonly ShirtKind[]).indexOf(shirt) + 1;
+
+/** More than {@link MINE}. */
 const NAME_STEP = 8;
 const SKIRT_STEP = 128;
 
@@ -202,7 +211,7 @@ export interface CrowdClothes {
 
 /** A shirt as one whole number: which picture, whose name, and whether shorts show under it. */
 export function shirtCode(clothes: CrowdClothes): number {
-  const picture = clothes.shirt === 'plain' ? 0 : PICTURES.indexOf(clothes.shirt) + 1;
+  const picture = pictureOf(clothes.shirt);
   const name = isFootball(clothes.shirt) ? nameCell(clothes.shirt, clothes.name, clothes.number) : 0;
   return picture + name * NAME_STEP + (clothes.skirt === null ? 0 : SKIRT_STEP);
 }
@@ -253,6 +262,13 @@ const FRAGMENT_COLOUR = `#include <color_fragment>
   if (printed > 0.5 && shirtUv.y > 0.0 && shirtUv.y < 1.0 && shirtUv.x > 0.0 && shirtUv.x < 1.0) {
     bool behind = vShirtAt.z < 0.0;
     vec4 print = vec4(0.0);
+    #ifndef SHIRT_CROWD
+    if (printed > ${f(MINE - 0.5)}) {
+      vec2 on = vec2(${f(FRONT.wide / DRAWN.wide)}, ${f(FRONT.high / DRAWN.high)});
+      vec2 uv = vec2(shirtAt.x / ${f(DRAWN.wide)} + 0.5, (${f(DRAWN.top)} - shirtAt.y) / ${f(DRAWN.high)});
+      if (!behind && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) print = textureGrad(shirtBack, uv, shirtDx * on, shirtDy * on);
+    } else
+    #endif
     // A football shirt's collar and sides go all the way round.
     if (!behind || (printed > ${f(FIRST_FOOTBALL - 0.5)} && (shirtUv.y < ${f(56 / CELL_H)} || abs(shirtUv.x - 0.5) > 0.3))) {
       vec2 cell = vec2(mod(printed - 1.0, 2.0), floor((printed - 1.0) * 0.5));
@@ -303,10 +319,20 @@ export interface Shirt {
   setName(name: string): void;
 }
 
+/** {@link CrowdClothes}, and what she has drawn for her own T-shirt, packed (`state/shirtDrawing.ts`). */
+export type ShirtClothes = CrowdClothes & { readonly drawing?: string };
+
 /** One child's own shirt, `colour` where nothing is printed. */
-export function createShirt(colour: number, clothes: CrowdClothes): Shirt {
+export function createShirt(colour: number, clothes: ShirtClothes): Shirt {
   const football = FOOTBALL[clothes.shirt];
   let name = clothes.name;
+  const drawing = clothes.shirt === 'mine' ? unpackDrawing(clothes.drawing) : null;
+  if (drawing) {
+    const picture = printTexture(() => drawingCanvas(drawing));
+    const mine = printed(toonMaterial(colour), MINE + (clothes.skirt === null ? 0 : SKIRT_STEP), picture);
+    ownTextures(mine, [picture]);
+    return { material: mine, setName: () => {} };
+  }
   const back = football
     ? printTexture(() => {
         const [canvas, ctx] = canvasOf(OWN_W, OWN_H);
@@ -314,7 +340,7 @@ export function createShirt(colour: number, clothes: CrowdClothes): Shirt {
         return canvas;
       })
     : null;
-  const picture = clothes.shirt === 'plain' ? 0 : PICTURES.indexOf(clothes.shirt) + 1;
+  const picture = pictureOf(clothes.shirt);
   const code = picture + (back ? NAME_STEP : 0) + (clothes.skirt === null ? 0 : SKIRT_STEP);
   const material = printed(toonMaterial(colour), code, back ?? shirtSheet());
   if (back) ownTextures(material, [back]);

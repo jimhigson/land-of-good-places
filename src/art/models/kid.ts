@@ -25,7 +25,7 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
-import { createShirt, FOOTBALL, HER_NUMBER, type CrowdClothes } from './shirts';
+import { createShirt, FOOTBALL, HER_NUMBER, type ShirtClothes } from './shirts';
 import { buildSkirt, hangSkirt } from './skirt';
 import { lerp } from '../../core/mathUtils';
 import { closeUp, HEAD_CLOSE, sphere } from '../../core/detail';
@@ -614,8 +614,8 @@ function sideTag(side: -1 | 1): 'l' | 'r' {
   return side < 0 ? 'l' : 'r';
 }
 
-/** {@link CrowdClothes}, for one child: the number is {@link HER_NUMBER} unless told. */
-export type KidClothes = Omit<CrowdClothes, 'number'> & { readonly number?: number };
+/** {@link ShirtClothes}, for one child: the number is {@link HER_NUMBER} unless told. */
+export type KidClothes = Omit<ShirtClothes, 'number'> & { readonly number?: number };
 
 const PLAIN_CLOTHES: KidClothes = { shirt: 'plain', name: '', skirt: null };
 

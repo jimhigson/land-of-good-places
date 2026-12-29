@@ -104,6 +104,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // same per-seed hunt as the keychain stall. Shows the designs as pictures of
   // a painted face (`ui/thingIcon.ts`).
   '/face-paint': 'facePaintStall',
+  // Drawing her own T-shirt (`drawShirt/DrawShirt.ts`), over the park; done, she has it on.
+  '/draw-shirt': 'drawShirt',
   // A guest-floor bathroom (#281, every floor gets one) — same QA problem
   // again, and worse: reaching one on foot means the lobby, the stairs *and*
   // the corridor first. Drops her at the floor's own "Use" stand spot,

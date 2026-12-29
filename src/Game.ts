@@ -1,5 +1,7 @@
 import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { OverlayPause } from './core/overlayPause';
+import { openDrawShirt } from './drawShirt/openDrawShirt';
+import { playerLook } from './world/FacePaintStall';
 import { foods } from './entities/food';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { DEG, lerp, smoothstep } from './core/mathUtils';
@@ -1857,6 +1859,7 @@ export class Game {
       // castle — so these two ids exist only for its deep links, which is the
       // difference between QA testing the ride and QA testing the stairs.
       if (stallId === 'ginormousSlide') return this.world.building.requestBoardSlide(false);
+      if (stallId === 'drawShirt') return this.openShirtDrawing();
       if (stallId === 'slideSteps') return this.world.building.requestSlideSteps();
       if (stallId === 'ginormousSlideWithGrownUp') {
         return this.world.building.requestBoardSlide(true);
@@ -2371,6 +2374,7 @@ export class Game {
       this.cuteODex.isOpen ||
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
+      this.shirtDrawing !== null ||
       this.miniGames.frozen ||
       this.invites.holds
     );
@@ -2420,10 +2424,42 @@ export class Game {
   private selfie: import('./selfie/Selfie').Selfie | null = null;
   private readonly selfiePause = new OverlayPause();
 
+  /** Her own T-shirt being drawn, over everything (`drawShirt/DrawShirt.ts`). */
+  private shirtDrawing: import('./drawShirt/DrawShirt').DrawShirt | null = null;
+  private readonly shirtPause = new OverlayPause();
+
+  /** Opens the drawing screen; done, she has the T-shirt on and turns about in it. False if anything has her or the screen. */
+  openShirtDrawing(): boolean {
+    if (!this.selfieMayStart()) return false;
+    const { outfitColour } = gameStore.get().player;
+    void openDrawShirt(this.uiRoot, {
+      cloth: outfitColour,
+      look: playerLook,
+      mayOpen: () => this.selfieMayStart(),
+      onDone: (cloth) => {
+        this.shirtDrawing = null;
+        this.shirtPause.sync(false);
+        gameStore.setClothes({ shirtKind: 'mine', ...(cloth === outfitColour ? {} : { outfitColour: cloth, outfitArmsColour: cloth }) });
+        this.rebuildPlayer();
+        this.saveSystem.flush();
+        this.player.turnAbout();
+      },
+    }).then((screen) => {
+      if (!screen?.isOpen) return;
+      this.parkMap.close();
+      this.petMenu.close();
+      this.tapNavigator.cancel();
+      this.shirtDrawing = screen;
+      this.shirtPause.sync(true);
+    });
+    return true;
+  }
+
   private selfieMayStart(): boolean {
     const { arrival } = this.world.entrance;
     return !(
       this.selfie ||
+      this.shirtDrawing ||
       this.screenIsBusy() ||
       this.dressUp ||
       this.cameraOverride ||
@@ -2632,6 +2668,7 @@ export class Game {
     return !(
       // Not before the pet has said yes.
       !this.invites.cardMayShow ||
+      this.shirtDrawing !== null ||
       this.whatsNew.isOpen ||
       this.bookReader.isOpen ||
       this.parkMap.isOpen ||
@@ -2732,6 +2769,7 @@ export class Game {
       // Her controls are the menu's while it is open, so a chip would lie.
       this.petMenu.isOpen ||
       this.selfie !== null ||
+      this.shirtDrawing !== null ||
       gameStore.get().paused
     );
   }
@@ -2903,6 +2941,11 @@ export class Game {
     if (this.player.riding || this.treeClimbing.playerClimbing) return;
 
     gameStore.changeClothes(choice);
+    this.rebuildPlayer();
+  }
+
+  /** Her as the store has her now, and everything that hangs off her told. */
+  private rebuildPlayer(): void {
     this.player.replaceModel(gameStore.get().player);
 
     this.wornFlower.rebind();
@@ -3417,6 +3460,7 @@ export class Game {
     this.bookReader.update(tick.dt);
 
     this.selfiePause.sync(this.selfie !== null);
+    this.shirtPause.sync(this.shirtDrawing !== null);
     const paused = gameStore.get().paused || this.miniGames.frozen;
     this.world.dayNight.setPaused(paused);
 
@@ -4568,6 +4612,8 @@ export class Game {
   }
 
   private draw(camera: Camera): void {
+    // Covered from edge to edge: the canvas keeps its last picture.
+    if (this.shirtDrawing) return;
     const renderer = this.engine.renderer;
     // The suite telly's picture, into its own target, before anything is
     // drawn to the screen — so it is this frame's picture on the glass.
