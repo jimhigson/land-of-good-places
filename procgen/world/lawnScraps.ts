@@ -7,14 +7,17 @@ const CELL = 0.2;
 
 type Spot = readonly [number, number];
 
+/** Does something built stand here? */
+type SolidAt = (x: number, z: number) => boolean;
+
 /** The most discs one scrap is worth. */
 const MOST_DISCS = 6;
 
 /**
  * Discs that take in the whole of a scrap, kerbs and all, and otherwise lie on
- * paving; the fewest a greedy choice finds, or null.
+ * paving, clear of everything built; the fewest a greedy choice finds, or null.
  */
-function coverOf(patch: readonly Spot[]): PavedScrap[] | null {
+function coverOf(patch: readonly Spot[], solidAt: SolidAt): PavedScrap[] | null {
   const rim = Array.from({ length: 32 }, (_, i) => (i * Math.PI) / 16);
   const inPatch = (x: number, z: number): boolean => patch.some(([px, pz]) => Math.hypot(px - x, pz - z) < CELL);
   // Its own kerb falls on paint too, or its rim would bulge past a path's edge into the kerb there.
@@ -22,7 +25,7 @@ function coverOf(patch: readonly Spot[]): PavedScrap[] | null {
     rim.every((a) =>
       [radius, radius + PATH_KERB_OVERHANG].every((far) => {
         const [rx, rz] = [x + Math.cos(a) * far, z + Math.sin(a) * far];
-        return distanceToPath(rx, rz) <= PATH_KERB_OVERHANG || inPatch(rx, rz);
+        return (distanceToPath(rx, rz) <= PATH_KERB_OVERHANG || inPatch(rx, rz)) && !solidAt(rx, rz);
       }),
     );
   const xs = patch.map(([x]) => x);
@@ -63,9 +66,11 @@ function coverOf(patch: readonly Spot[]): PavedScrap[] | null {
  * A slit between two paths laid side by side is not one: discs along it would
  * bulge past the paths' kerbs. It is left, and counted in `slits`.
  *
+ * Nor is one with a booth or a building in it: nothing is paved under those.
+ *
  * `kept`: the width of the smallest enclosed lawn left as it is, metres.
  */
-export function lawnScraps(): { fills: PavedScrap[]; kept: number; slits: number } {
+export function lawnScraps(solidAt: SolidAt): { fills: PavedScrap[]; kept: number; slits: number } {
   const reach = GARDEN_PLAY_BOUNDARY.maxRadius + 2;
   const side = Math.ceil((reach * 2) / CELL);
   const at = (i: number): number => -reach + i * CELL;
@@ -112,7 +117,7 @@ export function lawnScraps(): { fills: PavedScrap[]; kept: number; slits: number
       kept = Math.min(kept, best.room * 2);
       continue;
     }
-    const discs = coverOf(patch.map((k): Spot => [at(k % side), at((k / side) | 0)]));
+    const discs = coverOf(patch.map((k): Spot => [at(k % side), at((k / side) | 0)]), solidAt);
     if (discs) fills.push(...discs);
     else slits += 1;
   }

@@ -175,14 +175,15 @@ const STREET_PROBE_RADIUS = 0.05;
  * asks the finished park the same question.
  */
 function streetUnderASolid(physics: Physics, route: RouteDefinition): string | null {
-  const found: { what: string | null } = { what: null };
-  firstDrawnFootprint(drawnSamplesFor([route]), (x, z) => {
-    const solid = physics.groundBlockers(x, z, STREET_PROBE_RADIUS, KID_HEIGHT)?.find((c) => !c.isSensor());
-    if (!solid) return false;
-    found.what = physics.infoOf(solid)?.what ?? 'an unnamed solid';
-    return true;
-  });
-  return found.what;
+  let what: string | null = null;
+  firstDrawnFootprint(drawnSamplesFor([route]), (x, z) => (what = solidOver(physics, x, z)) !== null);
+  return what;
+}
+
+/** The solid body a child would walk into at a spot, by name, or `null`. */
+function solidOver(physics: Physics, x: number, z: number): string | null {
+  const solid = physics.groundBlockers(x, z, STREET_PROBE_RADIUS, KID_HEIGHT)?.find((c) => !c.isSensor());
+  return solid ? (physics.infoOf(solid)?.what ?? 'an unnamed solid') : null;
 }
 
 
@@ -366,11 +367,11 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
     edges.splice(0, edges.length, ...all.filter((edge) => !names.includes(edge.route.name)));
     lay(edges, [...lifted, ...names]);
   }).concat(lifted);
-  const { fills, kept, slits } = lawnScraps();
+  const { fills, kept, slits } = lawnScraps((x, z) => solidOver(view.physics, x, z) !== null);
   layDesireStreets(edges, fills, lifted);
   view.relay();
   nodeProcess?.stderr?.write(
-    `desire-paths: ${lifted.length} needless path(s) lifted (${lifted.join(', ') || 'none'}); ${fills.length} disc(s) laid over scraps of lawn, ` +
+    `desire-paths: ${lifted.length} needless path(s) lifted (${lifted.join(', ') || 'none'}); ${fills.length} disc(s) laid over scraps of lawn (${fills.map((d) => `${d.radius.toFixed(2)} m at ${d.x.toFixed(1)}, ${d.z.toFixed(1)}`).join('; ')}), ` +
       `${slits} slit(s) between paths left; the smallest lawn left is ${kept.toFixed(2)} m wide\n`,
   );
   return recordBuilt('desirePaths', { edges, lattice: latticeStateSnapshot(), fills, lifted });
