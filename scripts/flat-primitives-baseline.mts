@@ -251,8 +251,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/world/building/parts.ts::FLAT_DISC::geometry.rotateX(-Math.PI / 2)": { count: 1, rule: 'FLAT_DISC' },
   "src/world/building/roofClouds.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/world/building/roofMeadow.ts::FLAT_DISC::mouthGeometry.rotateX(-Math.PI / 2)": { count: 1, rule: 'FLAT_DISC' },
-  "src/world/building/roofMeadow.ts::FLAT_DISC::turfGeometry.rotateX(-Math.PI / 2)": { count: 1, rule: 'FLAT_DISC' },
-  "src/world/building/roofMeadow.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/world/coaster/Coaster.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/world/coaster/clearance.ts::AXIS_ALIGNED_BOX::box.max.y": { count: 1, rule: 'AXIS_ALIGNED_BOX' },
   "procgen/world/coaster/pylons.ts::Y_OVER_GROUND::point.y - ground": { count: 1, rule: 'Y_OVER_GROUND' },
