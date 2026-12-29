@@ -5,7 +5,7 @@ import { gameStore, walksInParade } from '../../state';
 import { shopItem } from '../../world/building/shops/catalogue';
 import { KEEB_KERB_PET } from '../../world/building/shops/keebKerbPet';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
-import { sawStory, type Showing } from './names';
+import { beganStory, sawStory, type Showing } from './names';
 import { PET_SPOTS } from './room';
 import { addWayOut, createSayBubble } from './say';
 import { STORIES } from './stories';
@@ -56,7 +56,7 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     update({ dt, elapsed }: MiniGameFrame) {
       const at = Math.min(elapsed, story.end + 3);
       for (const [when, play] of stage.cues) if (last < when && at >= when) play();
-      // Seen, once it is over: left sooner, it is still to come.
+      if (counts && last < 0) beganStory(name);
       if (counts && last < story.end && at >= story.end) sawStory(name);
       last = at;
       stage.pose(at, dt);
