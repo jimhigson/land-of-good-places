@@ -133,6 +133,37 @@ blanket_mint = _blanket | cut(_stripes)
 blanket_yellow = _blanket | intersect(_stripes)
 blanket_cream = drape(0.05) | cut(drape(0)) | intersect(below_chin(-0.16)) | cut(below_chin(-0.27)) | intersect(_above)
 
+# The pie he hides in, in his own widths, its origin the floor under its middle.
+# He lies on his back in it: `lain` is where (hide/pie.ts has the same three
+# numbers, and test/keebPie.test.ts holds them to each other), `stood_up` is back
+# from there to him on his feet.
+LAIN = 72
+LAIN_Y = 0.39
+LAIN_Z = 0.55
+def lain(m) = m | rot(-LAIN, 0, 0) | move(0, -LAIN_Z, LAIN_Y)
+def stood_up(m) = m | move(0, LAIN_Z, -LAIN_Y) | rot(LAIN, 0, 0)
+def oval(a, b, n, wave) = [((a + wave * cos(pi * i)) * cos(2 * pi * i / n), 0.5 + (b + wave * cos(pi * i)) * sin(2 * pi * i / n)) for i in range(n)]
+def through(p) = extrude2d(p, 0.05, 1.2) | rot(90, 0, 0)
+# The crust, puffed up over him; and how far out of him it is, this high up his face.
+def puffed(x, y) = 0.62 + (0.36 + 0.09 * y) * (1 - ((x * x + y * y) / 0.94) * ((x * x + y * y) / 0.94) * ((x * x + y * y) / 0.94))
+def crust_at(z) = 0.553 - 0.228 * z
+def rounded(u, v) = 0.97 * u / 5 * sqrt(1 - v * v / 50)
+_lid = sheet([[(rounded(u, v), rounded(v, u), puffed(rounded(u, v), rounded(v, u))) for u in range(-5, 6)] for v in range(-5, 6)], t=0.035)
+_mouth = lain(through(oval(0.36, 0.265, 24, 0)))
+_dough = [(0.043 * cos(2 * pi * i / 5), 0.043 * sin(2 * pi * i / 5)) for i in range(5)]
+_edge = lain(sweep(_dough, [((0.385 + 0.014 * cos(pi * i)) * cos(2 * pi * i / 24), 0 - crust_at(0.5 + 0.29 * sin(2 * pi * i / 24)), 0.5 + (0.29 + 0.014 * cos(pi * i)) * sin(2 * pi * i / 24)) for i in range(24)], closed=true))
+_berries = union([sphere(0.09, segs=7, rings=4) | move(0.85 * cos(a * pi / 180), 0.85 * sin(a * pi / 180), 0.02 + puffed(0.85 * cos(a * pi / 180), 0.85 * sin(a * pi / 180))) for a in [-17, 19, 62, 118, 161, 197]])
+_crust = _lid | cut(_mouth) | add(_edge) | vcolor(color=paint_bun)
+_tin = revolve([(0, 0), (0.8, 0), (1, 0.6), (0.94, 0.62), (0.76, 0.05), (0, 0.05)], segs=20) | vcolor(color=paint_mint)
+_crimp = sweep(_dough, [((0.975 + 0.02 * cos(pi * i)) * cos(2 * pi * i / 36), (0.975 + 0.02 * cos(pi * i)) * sin(2 * pi * i / 36), 0.63) for i in range(36)], closed=true) | vcolor(color=paint_bun)
+def baked(crust) = _tin | add(crust) | add(_crimp) | add(_berries | vcolor(color=paint_red))
+facepie_mixed = baked(_crust)
+# Broken open round him as he sits up, and what he then wears.
+openpie_mixed = baked(_crust | cut(lain(through(oval(0.73, 0.54, 26, 0.03))) | vcolor(color=paint_cream)))
+piebonnet_mixed = stood_up(_crust | intersect(lain(through(oval(0.7, 0.51, 26, 0.03))) | vcolor(color=paint_cream)))
+# What it is full of, up to the crust.
+piefill_red = revolve([(0, 0.5), (0.88, 0.5), (0.9, 0.62), (0.76, 0.8), (0.5, 0.88), (0, 0.9)], segs=20)
+
 # ---- Hiccups: a glass of something fizzy.
 juice_mint = revolve([(0, 0), (0.13, 0), (0.18, 0.42), (0.15, 0.42), (0.14, 0.3), (0, 0.3)], segs=12)
 juice_yellow = cyl(0.145, 0.04, segs=12, z0=0.32)

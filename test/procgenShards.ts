@@ -110,6 +110,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/spookyJumpscare.test.ts',
     'test/keebDinner.test.ts',
     'test/keebDinnerFits.test.ts',
+    'test/keebPie.test.ts',
     'test/keebStories.test.ts',
     'test/pickBox.test.ts',
     // A drawn solid is where its mesh is, on the physics world and the bare planet: milliseconds.

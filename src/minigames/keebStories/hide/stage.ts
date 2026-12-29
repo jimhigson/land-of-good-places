@@ -5,9 +5,10 @@ import { blinking, createHer, type HerPose } from '../her';
 import { createHim, type HimPose } from '../him';
 import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
-import { KEEB_KERB_SIZE, STOOL_HEIGHT } from '../sizes';
+import { KEEB_KERB_SIZE } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { ease, swell } from '../timetable';
+import { bakePie, inPie, satUp } from './pie';
 import { AT, FINDS } from './script';
 import { HIDE_SHOTS, NAP, NAP_RIGHT, NAP_ROUND } from './shots';
 
@@ -16,16 +17,19 @@ const HIS = [1.05, 0.2] as const;
 /** Asleep: how wide he is, and how far back he lies, radians; the blanket is modelled to fit. */
 const NAP_WIDTH = 1.24;
 const LAIN_BACK = 0.55;
+/** In the pie he sits up this long after she sees it. */
+const POPS = FINDS + 0.7;
 /** How high the blanket is swung over him. */
 const LIFTED = 0.85;
 /** How far to his side she sits. */
 const BESIDE = 1.62;
 /** The rug's thickness, and a little. */
 const ON_THE_RUG = 0.05;
-/** The stools his pies stand on, made low. */
-const STAND = 0.42;
 const UP_L: Readonly<Vector3> = new Vector3(0.62, 0.78, 0.2);
 const UP_R: Readonly<Vector3> = new Vector3(-0.62, 0.78, 0.2);
+/** Up behind the crust that is round his face. */
+const CLEAR_L: Readonly<Vector3> = new Vector3(0.7, 0.7, -0.35);
+const CLEAR_R: Readonly<Vector3> = new Vector3(-0.7, 0.7, -0.35);
 /** Holding a book up in front of his eyes. */
 const BOOK_L: Readonly<Vector3> = new Vector3(-0.1, 0.42, 0.9);
 const BOOK_R: Readonly<Vector3> = new Vector3(0.1, 0.42, 0.9);
@@ -50,14 +54,8 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
   during(AT.cushion, AT.pie, put('cushiona', 0.2, 0, 1.05, 0.4), 1.15);
   during(AT.cushion, AT.pie, put('cushionb', 1.75, 0, 1.15, -0.3), 1.15);
   during(AT.cushion, AT.pie, put('cushiona', 1.72, 0.3, 1.1, 0.5), 1.1);
-  const stands = [[0.02, 0.75], [HIS[0], HIS[1]], [1.85, 0.95]].map(([x, z]) => during(AT.pie, AT.lost, put('stool', x!, 0, z!)));
-  // Their tops overlap: the big one's is a little under the others'.
-  stands.forEach((stand, k) => stand.scale.set(k === 1 ? 1.7 : 1, k === 1 ? STAND * 0.9 : STAND, k === 1 ? 1.7 : 1));
-  const shelfTop = STOOL_HEIGHT * STAND + 0.02;
-  during(AT.pie, AT.lost, put('pie', 0.02, shelfTop, 0.75), 1.15);
-  during(AT.pie, AT.lost, put('pie', 1.85, shelfTop, 0.95), 1.15);
-  const bigPie = during(AT.pie, AT.lost, put('pie', HIS[0], shelfTop - 0.03, HIS[1]));
-  bigPie.scale.set(2.2, 1.5, 2.2);
+  const pie = bakePie(room);
+  for (const thing of pie.things) during(AT.pie, AT.lost, thing, KEEB_KERB_SIZE);
   const box = during(AT.lost, Infinity, put('toybox', 0.3, 0, 1.17, 0.12), 1.35);
   const teddy = during(AT.lost, Infinity, put('teddy', 0, 0, 0), 0.9);
   const pillow = during(AT.asleep, Infinity, put('cushiona', 0, 0, 0), 1.7);
@@ -107,7 +105,17 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
     }
     if (at < AT.lost) {
       const found = foundIn(at, AT.pie, AT.lost);
-      return { x: HIS[0], y: shelfTop + 0.16 + found * hop * 0.14, z: HIS[1], yaw: -0.15 - 0.3 * ease(at, AT.pie + 0.9, AT.pie + 1.3), width: KEEB_KERB_SIZE * 0.98, grin: found, earRaise: [found * 0.4, found * 0.4], expression: found > 0 ? 'gleeful' : 'calm', left: [UP_L, found], right: [UP_R, found] };
+      const up = satUp(at, AT.pie + POPS);
+      return {
+        ...inPie(up, found * hop * 0.12 * up),
+        earsBack: 1 - ease(up, 0.5, 1),
+        grin: found,
+        earRaise: [found * 0.4 * up, found * 0.4 * up],
+        // Up to her when she comes, as if there were nothing to see.
+        expression: found > 0 ? 'gleeful' : 'calm',
+        left: [CLEAR_L, ease(at, AT.pie + POPS + 0.45, AT.pie + POPS + 0.75)],
+        right: [CLEAR_R, ease(at, AT.pie + POPS + 0.45, AT.pie + POPS + 0.75)],
+      };
     }
     const breath = 0.5 + 0.5 * Math.sin(at * 2.1);
     return {
@@ -186,7 +194,7 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
       him.crown(onTop.position, -0.22 + (how.squash ?? 0) * -0.1);
       onTop.rotation.set(0, figure.root.rotation.y + 0.5, 0.06);
     }
-    if (bigPie.visible) bigPie.position.y = shelfTop - 0.03 + (how.y! - shelfTop - 0.16) * 0.4;
+    pie.pose(at >= AT.pie + POPS, figure.root);
     if (teddy.visible) {
       // In his arms.
       teddy.position.copy(figure.root.position).addScaledVector(at3.set(-NAP_RIGHT[0], 0, -NAP_RIGHT[1]), 0.75);

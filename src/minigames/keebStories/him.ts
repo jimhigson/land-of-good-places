@@ -1,4 +1,4 @@
-import { Vector3, type Quaternion } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import type { KeebKerbPose } from '../keebKerb/figure';
 import type { KeebKerbGlbFigure } from '../keebKerb/glbFigure';
 import { KEEB_KERB_LOOK as LOOK } from '../keebKerb/look';
@@ -27,6 +27,8 @@ export interface HimPose extends KeebKerbPose {
   /** Where each hand is held, out from its own shoulder, in his frame, and how far on its way, 0 to 1. */
   readonly left?: readonly [to: Readonly<Vector3>, amount: number];
   readonly right?: readonly [to: Readonly<Vector3>, amount: number];
+  /** His ears, laid back behind him, 0 to 1. */
+  readonly earsBack?: number;
 }
 
 export interface Him {
@@ -42,16 +44,24 @@ export interface Him {
   dispose(): void;
 }
 
+const STRAIGHT = new Quaternion();
+
 export function createHim(figure: KeebKerbGlbFigure, room: Room): Him {
   const { root } = figure;
   room.scene.add(root);
   const mouth = openBigMouth(root);
   const arm = (side: 'L' | 'R') => {
     const joint = root.getObjectByName(`keebKerb-arm-${side}`)!;
-    return { joint, hand: root.getObjectByName(`keebKerb-hand-${side}`)!, rest: joint.quaternion.clone() as Quaternion, at: new Vector3() };
+    return { joint, hand: root.getObjectByName(`keebKerb-hand-${side}`)!, rest: joint.quaternion.clone(), at: new Vector3() };
   };
   const left = arm('L');
   const right = arm('R');
+  // Each a chain of bones, straight out behind him from where it grows.
+  const ears = (['L', 'R'] as const).map((side) => {
+    const bones = [0, 1, 2, 3].map((k) => root.getObjectByName(`ear-${side}-${k}`)!);
+    const along = root.getObjectByName(`ear-${side}-1`)!.position.clone().normalize();
+    return { bones, laid: new Quaternion().setFromUnitVectors(along, new Vector3(side === 'L' ? 0.5 : -0.5, -0.25, -0.8).normalize()) };
+  });
   let opened = 0;
   /** How much taller he stands puffed up. */
   let risen = 1;
@@ -67,6 +77,9 @@ export function createHim(figure: KeebKerbGlbFigure, room: Room): Him {
       for (const [side, reach] of [[left, how.left], [right, how.right]] as const) {
         if (reach) reachOut(side.joint, side.hand, side.rest, reach[0], reach[1]);
         else side.joint.quaternion.copy(side.rest);
+      }
+      if (how.earsBack) {
+        for (const { bones, laid } of ears) for (const [k, bone] of bones.entries()) bone.quaternion.slerp(k === 0 ? laid : STRAIGHT, how.earsBack);
       }
       root.updateMatrixWorld(true);
       left.hand.getWorldPosition(left.at);

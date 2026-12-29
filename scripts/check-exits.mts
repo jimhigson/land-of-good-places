@@ -1334,7 +1334,7 @@ const COME_TO_REST = 0.6;
  * holds the search to this, and `EXITS_PROVE=count-falling` counts the falls
  * again.
  */
-function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
+function bodyReaches(from: Vector3, door: { x: number; z: number }, jumps: readonly boolean[] = [false, true]): number {
   const dt = 1 / 30;
   const hold = (input: typeof still, seconds: number): void => {
     for (let t = 0; t < seconds; t += dt) {
@@ -1356,7 +1356,7 @@ function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
     const at = open.shift()!;
     places += 1;
     for (let k = 0; k < 8 && best > REACHED; k += 1) {
-      for (const jump of [false, true]) {
+      for (const jump of jumps) {
         const stick = stickAlong(Math.sin((k * Math.PI) / 4), Math.cos((k * Math.PI) / 4));
         player.position.copy(at);
         player.previousPosition.copy(at);
@@ -2894,7 +2894,8 @@ if (inPart('rides')) {
     for (const [what, from, to] of [['from the path to the doormat', path, mat], ['from the doormat to the door', mat, door], ['from the doormat to the path', mat, path]] as const) {
       player.position.copy(from);
       player.previousPosition.copy(from);
-      const near = bodyReaches(from.clone(), to);
+      // On foot: she could always hop over him.
+      const near = bodyReaches(from.clone(), to, [false]);
       said.push(`${what} to ${f2(near)} m`);
       if (near > REACHED + 0.1) fail(`Keeb-Kerb at his door: ${what} her body gets no nearer than ${f2(near)} m, with him ${f2(his.distanceTo(to))} m from it`);
     }
