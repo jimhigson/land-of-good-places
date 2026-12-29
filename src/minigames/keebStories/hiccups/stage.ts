@@ -12,16 +12,22 @@ import { SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { ease, swell } from '../timetable';
 import { AT, HICS } from './script';
-import { HICCUPS_SHOTS, OUTSIDE_X } from './shots';
+import { HICCUPS_SHOTS, HOUSE_SIZE, OUTSIDE_X } from './shots';
 
 const HER_X = -1.28;
-const HIS_X = 1.22;
+const HIS_X = 1.42;
 const HIS_WIDTH = 1.2;
 /** The table, smaller than for a feast. */
 const TABLE = [0.54, 0.92, 0.54] as const;
 /** Behind him, where she cannot be seen; and up at his elbow. */
-const BEHIND = [1.25, -1.15] as const;
-const BOO = [0.1, -1] as const;
+const BEHIND = [1.45, -1.65] as const;
+const BOO = [0.15, -1.3] as const;
+/** Beside her chair, where she lands off it, and away. */
+const DOWN = [-1.95, 0.8] as const;
+const AWAY = [-3, 1.4] as const;
+/** Out on the grass, and how high his doorstep is. */
+const OUT_Z = 7.7;
+const STEP = 0.07 * HOUSE_SIZE;
 const AFTER = AT.end + 9;
 const UP_L: Readonly<Vector3> = new Vector3(0.62, 0.78, 0.2);
 const UP_R: Readonly<Vector3> = new Vector3(-0.62, 0.78, 0.2);
@@ -34,6 +40,10 @@ function hop(at: number, from: number, long = 0.55): number {
   const u = (at - from) / long;
   if (u <= 0 || u >= 1.6) return 0;
   return u < 1 ? 4 * u * (1 - u) : (u - 1) * (1.6 - u) * 2.2;
+}
+
+function stepAt(z: number): number {
+  return STEP * (1 - ease(z, 5.4, 5.8));
 }
 
 export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast): StoryStage {
@@ -52,12 +62,14 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
   const table = put('table', 0, 0, 0);
   table.scale.set(...TABLE);
   // In her own wheelchair she needs none of his.
-  const chair = kid.wheelchair ? null : put('chair', HER_X, 0, 0, 0.85);
+  const chair = kid.wheelchair ? null : put('chair', HER_X - 0.14, 0, -0.12, 0.85);
   const stool = put('stool', HIS_X, 0, 0);
   const top = TABLE_HEIGHT * TABLE[1];
+  // Higher up its beam: she jumps for joy under it with a hat on.
+  lamp.position.y += 0.4;
   const laid = [
     ['juice', -0.5, 0.3, 1.15],
-    ['juice', 0.52, 0.3, 1.15],
+    ['juice', 0.4, 0.38, 1.15],
     ['berries', 0, -0.12, 0.95],
     ['plate', -0.36, -0.36, 0.6],
     ['plate', 0.4, -0.36, 0.6],
@@ -72,6 +84,7 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
   const outdoors = new Color(PALETTE.skyDayBottom);
   const outside = new Group();
   outside.position.x = OUTSIDE_X;
+  outside.scale.setScalar(HOUSE_SIZE);
   scene.add(outside);
   const house = model.createKeebHouseExterior();
   const grass = own(toonMaterial(PALETTE.grass));
@@ -126,9 +139,10 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
       right: held > 0 ? [HUSH_R, held] as const : [UP_R, Math.max(glad, startled)] as const,
     };
     if (at >= AT.quiet) {
-      // Out of the door together, to see what that was.
+      // Out of the door, he first and she after him, to see what that was.
       const out = ease(at, AT.door + 0.15, AT.bless + 0.3);
-      return { ...pose, x: OUTSIDE_X + 0.72, y: bounce, z: MathUtils.lerp(2.6, 5.7, out), yaw: -0.2, walk: at * 2.6, stride: out > 0 && out < 1 ? 1 : 0 };
+      const z = MathUtils.lerp(4.7, OUT_Z, out);
+      return { ...pose, x: OUTSIDE_X + 0.15 + 0.6 * ease(z, 6.2, OUT_Z), y: bounce + stepAt(z), z, yaw: -0.2, walk: at * 2.6, stride: out > 0 && out < 1 ? 1 : 0 };
     }
     // To and fro, looking for her.
     const seek = swell(at, AT.hide + 1, AT.boo, 0.4, 0.1);
@@ -150,9 +164,10 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
   const howSheIs = (at: number): HerPose => {
     const face = herFace(at);
     if (at >= AT.quiet) {
-      const out = ease(at, AT.door + 0.3, AT.bless + 0.45);
-      const laugh = swell(at, AT.bless + 0.7, AFTER, 0.3);
-      return { x: OUTSIDE_X - 0.72, z: MathUtils.lerp(2.6, 5.7, out), yaw: 0.25, walking: out > 0 && out < 1 ? 1 : 0, walked: out * 3.1, lift: laugh * Math.abs(Math.sin(at * 6)) * 0.08, cheer: laugh * 0.6, face };
+      const out = ease(at, AT.door + 0.5, AT.bless + 0.7);
+      const z = MathUtils.lerp(3.8, OUT_Z, out);
+      const laugh = swell(at, AT.bless + 0.8, AFTER, 0.3);
+      return { x: OUTSIDE_X - 0.1 - 0.65 * ease(z, 6.4, OUT_Z), z, yaw: 0.25, walking: out > 0 && out < 1 ? 1 : 0, walked: out * 3.8, lift: stepAt(z) + laugh * Math.abs(Math.sin(at * 6)) * 0.08, cheer: laugh * 0.6, face };
     }
     if (at >= AT.hide + 0.9) {
       const boo = ease(at, AT.boo - 0.12, AT.boo + 0.16);
@@ -167,16 +182,18 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
         face,
       };
     }
-    // At the table; then an idea, and down on tiptoe and away.
-    const down = ease(at, AT.hide - 0.2, AT.hide + 0.3);
-    const going = ease(at, AT.hide + 0.2, AT.hide + 1);
+    // At the table; then an idea, up, off the side of her chair, and away.
+    const up = ease(at, AT.hide - 0.3, AT.hide);
+    const off = ease(at, AT.hide - 0.05, AT.hide + 0.4);
+    const down = ease(at, AT.hide + 0.2, AT.hide + 0.45);
+    const going = ease(at, AT.hide + 0.35, AT.hide + 1);
     return {
-      x: HER_X - going * 0.9,
-      z: -going * 0.9,
-      yaw: MathUtils.lerp(0.85, -2, ease(at, AT.hide, AT.hide + 0.4)),
-      sit: 1 - down,
-      lift: kid.wheelchair ? shaken(at) : (SEAT_HEIGHT - 0.01) * (1 - down) + shaken(at) * 1.15,
-      walking: swell(at, AT.hide + 0.2, AT.hide + 1, 0.1),
+      x: MathUtils.lerp(MathUtils.lerp(HER_X, DOWN[0], off), AWAY[0], going),
+      z: MathUtils.lerp(DOWN[1] * off, AWAY[1], going),
+      yaw: MathUtils.lerp(0.85, -1, ease(at, AT.hide - 0.05, AT.hide + 0.4)),
+      sit: 1 - up,
+      lift: kid.wheelchair ? shaken(at) : SEAT_HEIGHT * (1 - down) + Math.sin(off * Math.PI) * 0.15 + shaken(at) * 1.15,
+      walking: swell(at, AT.hide + (kid.wheelchair ? 0 : 0.35), AT.hide + 1, 0.1),
       walked: going * 1.3,
       nod: -0.06 * swell(at, AT.hic2, AT.hold, 0.3),
       cheer: swell(at, AT.stop + 1.1, AT.hide + 0.1, 0.2) * 0.5,
@@ -190,7 +207,7 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
     her.pose(at, dt, howSheIs(at));
     scene.background = out ? outdoors : indoors;
     // Not until the door opens: a house in the air has no feet under it.
-    figure.root.visible = kid.root.visible = at < AT.quiet || at > AT.door - 0.1;
+    figure.root.visible = kid.root.visible = at < AT.quiet || at >= AT.door + 0.3;
     outside.visible = out;
 
     // ---- all that hops
@@ -201,7 +218,7 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
     if (chair) {
       chair.position.y = floor;
       const back = ease(at, AT.hide, AT.hide + 0.4);
-      chair.position.x = HER_X - back * 0.1;
+      chair.position.x = HER_X - 0.14 - back * 0.1;
     }
     for (const { thing, k, yaw } of laid) {
       // Each its own way, and higher than the table.
@@ -227,8 +244,8 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
 
     const speaking = at >= AT.boo - 0.1 && at < AT.boo + 1.6;
     if (speaking) her.crown(crown);
-    else if (at >= AT.bless) crown.set(OUTSIDE_X, 2.75, 5.7);
-    else if (out && at < AT.door) crown.set(OUTSIDE_X + 0.4, 5.6, 0);
+    else if (at >= AT.bless) crown.set(OUTSIDE_X, 2.75, OUT_Z);
+    else if (out && at < AT.door) crown.set(OUTSIDE_X + 0.4 * HOUSE_SIZE, 5.6 * HOUSE_SIZE, 0);
     else him.crown(crown);
     eye.aim(at);
     eye.camera.updateMatrixWorld();

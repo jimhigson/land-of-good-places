@@ -14,7 +14,7 @@ import { TIDY_SHOTS } from './shots';
 
 /** Where they stand, and where she goes to put one away. */
 const HER = [-1.2, 0.4] as const;
-const AT_THE_BOX = [-1.02, -0.6] as const;
+const AT_THE_BOX = [-1.22, -0.6] as const;
 const HIS_X = 1.12;
 const HIS_WIDTH = 1.3;
 /** As round as he gets, on top of his own puffing up. */
@@ -23,7 +23,7 @@ const AFTER = AT.end + 9;
 /** His hands: up in the air, and out in front with something in one of them. */
 const UP: Readonly<Vector3> = new Vector3(0.62, 0.78, 0.2);
 const UP_R: Readonly<Vector3> = new Vector3(-0.62, 0.78, 0.2);
-const OUT_R: Readonly<Vector3> = new Vector3(-0.8, 0.1, 0.6);
+const OUT_R: Readonly<Vector3> = new Vector3(-0.8, 0.05, 0.95);
 
 export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): StoryStage {
   const room = createRoom();
@@ -68,6 +68,9 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
   const turn = new Quaternion();
   const upright = new Quaternion();
 
+  /** Held in her two hands: this far out from them, and up. */
+  const inFront = (out: number, up: number): Vector3 => to.copy(her.hands).add(from.set(Math.sin(kid.root.rotation.y) * out, up, Math.cos(kid.root.rotation.y) * out));
+
   const breathOf = (at: number): number => swell(at, AT.breathe, AT.box + 0.95, 0.5, 0.12);
   const howHeIs = (at: number, openTo?: number): HimPose => {
     const breath = breathOf(at);
@@ -81,7 +84,7 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
     const hop = Math.abs(Math.sin(at * 5.2)) * 0.12;
     const look = ease(at, AT.pick, AT.pick + 0.4) * (1 - ease(at, AT.drop + 0.6, AT.faster));
     return {
-      x: HIS_X + stuffed * 0.2 + choo * 0.25,
+      x: HIS_X + stuffed * 0.32 + choo * 0.25,
       y: glad * hop,
       z: 0.1,
       yaw: -0.35 - look * 0.75 - 0.35 * swell(at, AT.breathe - 0.2, AT.tidy, 0.6) - 0.3 * choo,
@@ -176,7 +179,7 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
       if (!thing.visible) continue;
       to.copy(one.land);
       turn.copy(one.landed);
-      if (one === teddy) him.crown(to, -0.06);
+      if (one === teddy) him.crown(to, 0.08);
       if (one === hoop) to.set(figure.root.position.x, 0.34, figure.root.position.z);
       from.copy(him.mouth.middle).addScaledVector(him.mouth.out, 0.2);
       thing.position.lerpVectors(from, to, u);
@@ -191,8 +194,10 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
       const { thing, home } = teddy.one;
       const up = ease(at, AT.pick + 0.1, AT.carry);
       const down = ease(at, AT.drop, AT.drop + 0.45);
-      thing.position.copy(teddy.lies).lerp(to.copy(her.hands).setY(her.hands.y - 0.34), up).lerp(home, down);
-      thing.position.y += Math.sin(down * Math.PI) * 0.5;
+      thing.position.copy(teddy.lies).lerp(inFront(0.26, -0.34), up);
+      // Across, over the edge of it, and then down.
+      const high = MathUtils.lerp(thing.position.y, home.y, down ** 3) + Math.sin(down * Math.PI) * 0.12;
+      thing.position.lerp(home, down).setY(high);
       thing.rotation.set(0, 0.3 + kid.root.rotation.y * up * (1 - down), 0);
     }
     // ---- what the sneeze puts on her
@@ -209,7 +214,7 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
     // ---- and one each, to start again with
     const again = ease(at, AT.oops, AT.oops + 0.6);
     if (again > 0) {
-      duck.one.thing.position.lerp(to.copy(her.hands).setY(her.hands.y - 0.12), again);
+      duck.one.thing.position.lerp(inFront(0.28, -0.3), again);
       block.one.thing.position.lerp(to.copy(him.rightHand).setY(him.rightHand.y + 0.08), again);
     }
 

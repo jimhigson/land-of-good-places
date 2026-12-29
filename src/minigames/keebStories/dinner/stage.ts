@@ -23,7 +23,7 @@ import { DINNER_SHOTS } from './shots';
 
 /** She sits on one side of the table, he stands on his stool at the other, both turned a little to the camera. */
 const HER_X = -2.15;
-const HIS_X = 2.05;
+const HIS_X = 2.12;
 const TO_CAMERA = 0.4;
 /** How wide he is, metres, before dinner, and how much bigger after. */
 const HIS_WIDTH = 1.4;
@@ -62,7 +62,8 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
 
   // ---- the room
   put('table', 0, 0, 0);
-  put('chair', HER_X - 0.05, 0, 0, Math.PI / 2 - TO_CAMERA);
+  // Its back clear of the back of her head.
+  put('chair', HER_X - 0.22, 0, -0.07, Math.PI / 2 - TO_CAMERA);
   put('stool', HIS_X, 0, 0);
 
   // ---- the feast

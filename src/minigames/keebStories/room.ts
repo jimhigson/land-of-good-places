@@ -4,7 +4,7 @@ import type { Expression } from '../../art/style/faces';
 import { toonMaterial } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import { createHouseProps } from './props';
-import { STOOL_HEIGHT } from './sizes';
+import { STOOL_TOP } from './sizes';
 
 /**
  * **Keeb-Kerb's round room**, the set every story is played on: its walls,
@@ -14,8 +14,8 @@ import { STOOL_HEIGHT } from './sizes';
 export const ROOM_RADIUS = 5.6;
 /** Room for this many of her pets, at the back where they are seen. */
 export const PET_SPOTS = [
-  [-1.15, -2.15],
-  [0.35, -2.4],
+  [-1.25, -2.3],
+  [0.1, -2.95],
   [-2.75, -1.75],
 ] as const;
 
@@ -113,7 +113,7 @@ export function seatGuests(room: Room, pets: readonly AssetHandle[]): Guests {
       for (const [i, guest] of guests.entries()) {
         const { root } = guest.handle;
         guest.stool.position.y = lift;
-        root.position.set(guest.x + wind * 0.12, STOOL_HEIGHT + lift + Math.abs(Math.sin(at * 5 + i)) * 0.09 * hop, guest.z);
+        root.position.set(guest.x + wind * 0.12, STOOL_TOP + lift + Math.abs(Math.sin(at * 5 + i)) * 0.09 * hop, guest.z);
         root.rotation.set(0, Math.atan2(look[0] - guest.x, look[1] - guest.z), -wind * 0.16);
         if (hasWalk(guest.handle) && guest.face !== face) guest.handle.setExpression((guest.face = face));
         guest.handle.update?.(dt, at);

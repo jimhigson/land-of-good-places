@@ -17,6 +17,10 @@ const HIS_WIDTH = 1.3;
 /** Asleep: how wide he is, and how far back he lies, radians; the blanket is modelled to fit. */
 const NAP_WIDTH = 1.24;
 const LAIN_BACK = 0.55;
+/** How high the blanket is swung over him. */
+const LIFTED = 0.85;
+/** How far to his side she sits. */
+const BESIDE = 1.52;
 /** The rug's thickness, and a little. */
 const ON_THE_RUG = 0.05;
 /** The stools his pies stand on, made low. */
@@ -54,13 +58,13 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
   during(AT.pie, AT.lost, put('pie', 1.85, shelfTop, 0.95), 1.15);
   const bigPie = during(AT.pie, AT.lost, put('pie', HIS[0], shelfTop, HIS[1]));
   bigPie.scale.set(2.2, 1.5, 2.2);
-  const box = during(AT.lost, Infinity, put('toybox', 0.3, 0, 1, 0.12), 1.35);
+  const box = during(AT.lost, Infinity, put('toybox', 0.3, 0, 1.1, 0.12), 1.35);
   const teddy = during(AT.lost, Infinity, put('teddy', 0, 0, 0), 0.9);
   const pillow = during(AT.asleep, Infinity, put('cushiona', 0, 0, 0), 1.7);
   const blanket = during(AT.blanket, Infinity, put('blanket', 0, 0, 0));
   // Its star to the front, its toys in it.
-  const duck = during(AT.lost, Infinity, put('duck', 0.05, 0.42, 1, 2), 1.1);
-  const ball = during(AT.lost, Infinity, put('ball', 0.62, 0.4, 0.98), 0.9);
+  const duck = during(AT.lost, Infinity, put('duck', 0.05, 0.42, 1.1, 2), 1.1);
+  const ball = during(AT.lost, Infinity, put('ball', 0.62, 0.4, 1.08), 0.9);
   void [box, duck, ball];
 
   const crown = new Vector3();
@@ -144,12 +148,12 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
       const look = at - AT.lost;
       return { x: HER[0], z: 0.5, yaw: 0.35 + Math.sin(look * 1.9) * 0.55, turn: Math.sin(look * 1.9) * 0.6, nod: Math.sin(look * 3.1) * 0.18, face };
     }
+    // From the front of the room, clear of the oven, to his side.
     const come = ease(at, AT.asleep + 1.7, AT.blanket + 0.7);
-    const far = MathUtils.lerp(3.1, 1.15, come);
     const sit = ease(at, AT.sit, AT.sit + 0.7);
     return {
-      x: NAP[0] + NAP_RIGHT[0] * far,
-      z: NAP[1] + NAP_RIGHT[1] * far,
+      x: MathUtils.lerp(3.1, NAP[0] + NAP_RIGHT[0] * BESIDE, come),
+      z: MathUtils.lerp(-1.3, NAP[1] + NAP_RIGHT[1] * BESIDE, come),
       yaw: -NAP_ROUND - 1.1 * (1 - sit),
       walking: swell(at, AT.asleep + 1.7, AT.blanket + 0.8, 0.1, 0.3) * 0.8,
       walked: come * 2.1,
@@ -157,7 +161,7 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
       lean: 0.25 * swell(at, AT.blanket + 0.6, AT.sit, 0.3),
       sit,
       // Her head down on his.
-      tilt: 0.28 * ease(at, AT.sit + 1.6, AT.sit + 2.8),
+      tilt: 0.36 * ease(at, AT.sit + 1.6, AT.sit + 2.8),
       nod: 0.12 * ease(at, AT.sit + 1.6, AT.sit + 2.8),
       face,
     };
@@ -167,6 +171,8 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
     const how = howHeIs(at);
     him.pose(at, dt, how);
     her.pose(at, dt, howSheIs(at));
+    // Not in the room while he snores: she comes in with the next picture.
+    kid.root.visible = at < AT.asleep || at >= AT.blanket;
     for (const { thing, from, to } of only) thing.visible = at >= from && at < to;
     const { mouth } = him;
     if (book.visible) {
@@ -177,28 +183,30 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
       book.position.copy(mouth.middle).addScaledVector(mouth.up, 0.3 - found * 0.52).addScaledVector(mouth.out, 0.2);
     }
     if (onTop.visible) {
-      him.crown(onTop.position, -0.32 + (how.squash ?? 0) * -0.1);
+      him.crown(onTop.position, -0.22 + (how.squash ?? 0) * -0.1);
       onTop.rotation.set(0, figure.root.rotation.y + 0.5, 0.06);
     }
     if (bigPie.visible) bigPie.position.y = shelfTop + (how.y! - shelfTop - 0.16) * 0.4;
     if (teddy.visible) {
       // In his arms.
-      teddy.position.copy(figure.root.position).addScaledVector(at3.set(-NAP_RIGHT[0], 0, -NAP_RIGHT[1]), 0.72);
+      teddy.position.copy(figure.root.position).addScaledVector(at3.set(-NAP_RIGHT[0], 0, -NAP_RIGHT[1]), 0.82);
       teddy.position.x += 0.25;
       teddy.rotation.y = -NAP_ROUND + 0.2;
     }
     if (pillow.visible) {
       // Behind his back.
       const [rx, rz] = [Math.cos(NAP_ROUND), Math.sin(NAP_ROUND)];
-      pillow.position.set(NAP[0] - -rz * 0.8, 0.12, NAP[1] - rx * 0.8);
+      pillow.position.set(NAP[0] - -rz * 1.1, 0.28, NAP[1] - rx * 1.1);
       pillow.rotation.set(0.75, -NAP_ROUND, 0, 'YXZ');
     }
     if (blanket.visible) {
-      const laid = ease(at, AT.blanket + 0.8, AT.sit);
-      blanket.scale.setScalar(MathUtils.lerp(0.42, NAP_WIDTH, laid));
-      blanket.position.copy(at3.copy(her.hands).setY(her.hands.y - 0.05)).lerp(back.set(NAP[0], ON_THE_RUG, NAP[1]), laid);
-      blanket.position.y += Math.sin(laid * Math.PI) * 0.75;
-      blanket.rotation.y = -NAP_ROUND + (1 - laid) * 1.2;
+      // Spread out over him first, and then down.
+      const over = ease(at, AT.blanket + 0.7, AT.blanket + 1.3);
+      const laid = ease(at, AT.blanket + 1.1, AT.sit + 0.1);
+      blanket.scale.setScalar(MathUtils.lerp(0.42, NAP_WIDTH, over));
+      blanket.position.copy(at3.copy(her.hands).add(back.set(Math.sin(kid.root.rotation.y) * 0.35, -0.2, Math.cos(kid.root.rotation.y) * 0.35))).lerp(back.set(NAP[0], at3.y, NAP[1]), over);
+      blanket.position.y = MathUtils.lerp(MathUtils.lerp(blanket.position.y, LIFTED, ease(at, AT.blanket + 0.55, AT.blanket + 0.95)), ON_THE_RUG, laid);
+      blanket.rotation.y = -NAP_ROUND + (1 - over) * 1.2;
     }
     guests.pose(at, dt, { face: herFace(at), look: at < AT.asleep ? [figure.root.position.x, 1.8] : [NAP[0], NAP[1]], hop: [AT.book, AT.cushion, AT.pie].reduce((most, from, k) => Math.max(most, at < [AT.cushion, AT.pie, AT.lost][k]! ? foundIn(at, from, AT.lost) : 0), 0) });
     lamp.rotation.z = Math.sin(at * 1.3) * 0.03;

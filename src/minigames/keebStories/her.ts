@@ -94,7 +94,7 @@ export function createHer(kid: KidHandle, room: Room, seat: 'chair' | 'afoot'): 
         kid.setWalkPhase(phase % 1, walking);
         limbs.leftLeg.rotation.x = MathUtils.lerp(limbs.leftLeg.rotation.x, -1.45, sit);
         limbs.rightLeg.rotation.x = MathUtils.lerp(limbs.rightLeg.rotation.x, -1.45, sit);
-        root.position.y -= sit * (hips - 0.13);
+        root.position.y -= sit * (hips - 0.19);
       }
       body.rotation.x = (how.lean ?? 0) + breath;
       head.rotation.set(how.nod ?? 0, how.turn ?? 0, -(how.tilt ?? 0));

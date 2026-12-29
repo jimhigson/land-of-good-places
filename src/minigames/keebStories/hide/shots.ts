@@ -2,7 +2,7 @@ import type { Shot, View } from '../shots';
 import { AT, FINDS } from './script';
 
 /** Where he falls asleep, and from which side that is seen. */
-export const NAP = [0.5, -0.6] as const;
+export const NAP = [0.5, -0.32] as const;
 export const NAP_ROUND = -1.1;
 /** To the right on the screen from there, as (x, z). */
 export const NAP_RIGHT = [Math.cos(NAP_ROUND), Math.sin(NAP_ROUND)] as const;

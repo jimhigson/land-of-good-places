@@ -12,19 +12,19 @@ import { AT, VISITS, type Visit } from './script';
 import { CAKE_SHOTS } from './shots';
 
 const HER = [-1.15, 0.35] as const;
-const CAKE_AT = [0.12, 0.25] as const;
-const CAKE_SIZE = 1.12;
+const CAKE_AT = [0.02, 0.25] as const;
+const CAKE_SIZE = 1;
 /** The stool it stands on, made low, so that she and he both see over it. */
 const STAND = 0.42;
 /** Where he stands by the cake, and out of sight. */
-const HIS_X = 1.38;
+const HIS_X = 1.55;
 const OFF_X = 4.4;
 const HIS_WIDTH = 1.3;
 const AFTER = AT.end + 9;
 const UP_L: Readonly<Vector3> = new Vector3(0.62, 0.78, 0.2);
 const UP_R: Readonly<Vector3> = new Vector3(-0.62, 0.78, 0.2);
 /** His hand nearer to her, out with the slice. */
-const OUT_R: Readonly<Vector3> = new Vector3(-0.75, 0.2, 0.65);
+const OUT_R: Readonly<Vector3> = new Vector3(-0.75, 0.15, 0.85);
 /** Over his mouth. */
 const SHY_L: Readonly<Vector3> = new Vector3(-0.45, 0.25, 0.9);
 
@@ -39,7 +39,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
 
   // ---- the cake, and what is left of it after each bite
   const top = STOOL_HEIGHT * STAND + 0.02;
-  put('stool', CAKE_AT[0], 0, CAKE_AT[1]).scale.set(1.4, STAND, 1.4);
+  put('stool', CAKE_AT[0], 0, CAKE_AT[1]).scale.set(1.2, STAND, 1.2);
   const cakes = ['bigcake', 'bigcakeb', 'bigcakec', 'bigcaked'].map((name) => {
     const cake = put(name, CAKE_AT[0], top, CAKE_AT[1]);
     cake.scale.setScalar(CAKE_SIZE);
@@ -91,11 +91,11 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     // Too good to be true, whenever she looks.
     const innocent = visit && at > visit.back && at < AT.gone;
     return {
-      x: MathUtils.lerp(HIS_X, OFF_X, off) - lunge * 0.5,
-      y: hopping + glad * Math.abs(Math.sin(at * 5.2)) * 0.12,
+      x: MathUtils.lerp(HIS_X, OFF_X, off) - lunge * 0.3,
+      y: hopping + lunge * 0.09 + swell(at, AT.saved - 0.35, AT.saved + 0.25, 0.25) * 0.75 + glad * Math.abs(Math.sin(at * 5.2)) * 0.12,
       z: 0.2 + lunge * 0.05,
       yaw: MathUtils.lerp(-0.55 - lunge * 0.55, 1.35, leaving) - 0.2 * swell(at, AT.burp, AT.me, 0.3),
-      tilt: lunge * 0.22,
+      tilt: lunge * 0.4,
       tip: moving && !dressed ? Math.sin(at * 13) * 0.08 : 0,
       width: HIS_WIDTH * (1 + bittenBy(at) * 0.03),
       walk: at * 2.6,
@@ -189,17 +189,20 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     if (pot.visible) {
       const fallen = ease(at, AT.saved - 0.3, AT.saved + 0.2);
       pot.position.copy(root.position);
-      pot.quaternion.copy(turn);
+      // It stands still when he leans out of it.
+      pot.rotation.set(0, root.rotation.y, 0);
       pot.scale.set(width * 1.02, width * 0.62, width * 1.02);
-      pot.visible = fallen < 1;
-      pot.position.y -= fallen * 0.6;
+      // He hops up out of it, and it is left behind him.
+      pot.position.y = at < AT.gone && visit && at < visit.here ? root.position.y : 0;
+      pot.position.x += fallen * 0.75;
+      pot.position.z -= fallen * 1.35;
       him.crown(leaves.position, -0.1 * width);
       leaves.quaternion.copy(turn);
       leaves.scale.setScalar(width * 1.05);
       // The burp blows it off, over and over, down to the floor behind him.
       const blown = MathUtils.clamp((at - AT.burp - 0.05) / 1, 0, 1);
       if (blown > 0) {
-        leaves.position.lerp(at3.set(1, 0.12, 1.25), blown);
+        leaves.position.lerp(at3.set(1.1, 0.6, 1.35), blown);
         leaves.position.y += Math.sin(blown * Math.PI) * 1.3;
         leaves.rotateX(blown * (Math.PI * 2 + 1.5));
       }
@@ -214,7 +217,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     cherry.position.set(CAKE_AT[0] - 0.15, top + 0.66 * CAKE_SIZE, CAKE_AT[1] - 0.08);
     if (slice.visible) {
       const over = ease(at, AT.give, AT.give + 0.8);
-      slice.position.copy(him.rightHand).lerp(inHand.copy(her.hands).add(at3.set(0.3, -0.02, 0.24)), over);
+      slice.position.copy(him.rightHand).lerp(inHand.copy(her.hands).add(at3.set(0.42, -0.06, 0.36)), over);
       slice.position.y += 0.05 + Math.sin(over * Math.PI) * 0.4;
       slice.rotation.set(0.12, 1.05, 0);
       slice.scale.setScalar(1.45 * shown);

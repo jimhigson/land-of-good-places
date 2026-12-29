@@ -24,8 +24,7 @@ const things: ReadonlyMap<string, Thing> = (() => {
   const glowing = new Map<string, BufferGeometry[]>();
   const painted = new Set<BufferGeometry>();
   const moves: [BufferGeometry, Matrix4][] = [];
-  const dinner = readGlbParts(modelBytes(keebDinnerUrl));
-  for (const [name, part] of [...dinner, ...readGlbParts(modelBytes(keebStoriesUrl))]) {
+  for (const [name, part] of [...readGlbParts(modelBytes(keebDinnerUrl)), ...readGlbParts(modelBytes(keebStoriesUrl))]) {
     const [thing, word] = name.split('_') as [string, HouseColour];
     const value = HOUSE_COLOURS[word];
     if (value === undefined) throw new Error(`keebDinner.glb, keebStories.glb: '${name}' names no colour in keebStories/colours.ts`);
@@ -34,10 +33,7 @@ const things: ReadonlyMap<string, Thing> = (() => {
     // each has corners and colours of its own here.
     const geometry = painted.has(part.geometry) ? part.geometry.clone() : part.geometry;
     painted.add(part.geometry);
-    // The dinner's are left where they have always been drawn: ten of them
-    // (the rug's cream middle, the stool's yellow seat…) are not where they
-    // were modelled, and that is for Jim to choose.
-    if (!dinner.has(name)) moves.push([geometry, new Matrix4().compose(part.position, part.quaternion, part.scale)]);
+    moves.push([geometry, new Matrix4().compose(part.position, part.quaternion, part.scale)]);
     const count = geometry.getAttribute('position').count;
     const colours = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) colour.toArray(colours, i * 3);
