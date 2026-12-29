@@ -24,11 +24,15 @@ import { SUITE, SUITE_WARDROBE, SUITE_WARDROBE_APRON, SUITE_WARDROBE_DOOR_REACH,
 
 /** How long a door takes to swing, seconds: open before her camera has set off towards it. */
 export const WARDROBE_SWING_SECONDS = 0.45;
-/** How far outside the walk-in band's front, and to the side of the case, she is as they open. */
-const COMES_WITHIN = 1.6;
-const SIDE_WITHIN = 1.1;
+/**
+ * How far outside the walk-in band's front, and to the side of the case, she is
+ * as they open. No further: her bedroom's south wall is 1.5 m from that band,
+ * and past `LEAVES_BY` more she must have somewhere to be, or they never shut.
+ */
+const COMES_WITHIN = 0.8;
+const SIDE_WITHIN = 0.5;
 /** They shut once she is this much further off than that. */
-const LEAVES_BY = 0.5;
+const LEAVES_BY = 0.25;
 /** Room left round a door's sweep. */
 const CLEAR = 0.1;
 

@@ -6868,12 +6868,18 @@ const peopleAway = (() => {
       };
       const walk = (dz: number, seconds: number, sprint: boolean): number => {
         let deep = -Infinity;
-        const input = { moveX: dz * trapCamera.right.z, moveY: dz * trapCamera.forward.z, isDown: (key: string) => sprint && key === 'sprint', justPressed: () => false };
         for (let t = 0; t < seconds; t += 1 / 60) {
+          const input = { moveX: dz * trapCamera.right.z, moveY: dz * trapCamera.forward.z, isDown: (key: string) => sprint && key === 'sprint', justPressed: () => false };
           trapClock += 1 / 60;
           trapBody.update({ dt: 1 / 60, elapsed: trapClock, input } as never);
           if (!dead) doors.update(1 / 60, trapBody.position);
           physics.step(1 / 60);
+          // As the game does (`Game.openWardrobe`): walked in, she is stood where she is dressed.
+          if (walkedIntoWardrobe(trapBody)) {
+            const spot = world2(SUITE_WARDROBE_DRESSING_SPOT.x, SUITE_WARDROBE_DRESSING_SPOT.z);
+            standBody(spot.x, floorY, spot.z);
+            dz = 0;
+          }
           deep = Math.max(deep, leafInto());
         }
         return deep;
@@ -6907,9 +6913,7 @@ const peopleAway = (() => {
           deep = Math.max(deep, walk(1, 2.5, sprint));
           const outAt = trapBody.position.z - SUITE.originZ;
           if (outAt < foot.maxZ) faults.push(`${how}, she came out only to local z ${outAt.toFixed(2)}`);
-          standBody(stand.x - 6, floorY, stand.z);
-          walk(0, 1, false);
-          if (doors.open !== 0) faults.push(`${how}, a second after she has gone its doors stand ${doors.open.toFixed(2)} open`);
+          if (doors.open !== 0) faults.push(`${how}, once she is across her room from it its doors stand ${doors.open.toFixed(2)} open`);
           nearest = Math.max(nearest, deep);
           if (deep > GIVE) faults.push(`${how}, a door came ${(deep * 100).toFixed(1)} cm into her`);
         }
