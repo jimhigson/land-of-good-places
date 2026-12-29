@@ -17,7 +17,7 @@ export const BALLOON_SHAPE = {
   /** What bumps into things: the skin, and most of a helmet's brim. */
   bump: 0.31,
   /** The top of each animal, as modelled (the build script measures it). */
-  top: { pup: 0.83, corgi: 0.83, chicken: 0.82, snake: 1.006, keebKerb: 0.085 },
+  top: { pup: 0.83, corgi: 0.83, chicken: 0.82, snake: 1.01, keebKerb: 0.085 },
 } as const;
 
 /**

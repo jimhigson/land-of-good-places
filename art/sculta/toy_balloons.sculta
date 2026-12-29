@@ -75,7 +75,7 @@ shine = sphere(1, segs=8, rings=3) | scale(0.05, 0.028, 0.02) | rot(0, 0, 62) | 
 # It is turned straight, its bands with it, and then bent along its spine; so it is one
 # closed skin from the lip of the knot to the nose, and a band is a colour of that skin and
 # not a ring round it. `along` below is how far up the straight tube, from the lip.
-_spine = nurbs([(0, 0, -0.06), (0, 0, 0), (0.001, -0.005, 0.08), (0.011, -0.021, 0.157), (0.053, -0.04, 0.216), (0.11, -0.037, 0.251), (0.155, -0.008, 0.283), (0.177, 0.039, 0.315), (0.172, 0.096, 0.347), (0.141, 0.152, 0.379), (0.095, 0.198, 0.411), (0.041, 0.227, 0.442), (-0.013, 0.23, 0.474), (-0.059, 0.206, 0.512), (-0.082, 0.165, 0.564), (-0.084, 0.121, 0.628), (-0.073, 0.07, 0.689), (-0.067, 0.006, 0.737), (-0.066, -0.067, 0.77), (-0.066, -0.142, 0.797), (-0.066, -0.218, 0.822), (-0.066, -0.294, 0.848)], degree=3, segs=72)
+_spine = nurbs([(0, 0, -0.06), (0, 0, 0), (0.001, -0.005, 0.08), (0.011, -0.021, 0.157), (0.053, -0.04, 0.216), (0.11, -0.037, 0.251), (0.155, -0.008, 0.283), (0.177, 0.039, 0.315), (0.172, 0.096, 0.347), (0.141, 0.152, 0.379), (0.095, 0.198, 0.411), (0.041, 0.227, 0.442), (-0.013, 0.23, 0.474), (-0.059, 0.206, 0.512), (-0.082, 0.165, 0.564), (-0.084, 0.121, 0.628), (-0.073, 0.07, 0.689), (-0.067, 0.006, 0.737), (-0.066, -0.067, 0.77), (-0.066, -0.142, 0.797), (-0.066, -0.218, 0.822), (-0.066, -0.339, 0.863)], degree=3, segs=72)
 AROUND = 12
 FIRST = 0.262       # the first band starts here,
 EVERY = 0.215       # the next this much further on,
@@ -86,7 +86,7 @@ def band(k) = blown(FIRST + EVERY * k, FIRST + EVERY * k + BAND, 2) | mat("snake
 def plump(k) = blown(FIRST + EVERY * k + BAND, FIRST + EVERY * (k + 1), 3) | mat("snake_skin", color=SNAKE)
 _foot = revolve([(0, 0.01), (0.052, 0.0), (0.046, 0.022), (0.016, 0.056), (0.036, 0.084), (0.028, 0.11), (0.05, 0.14), (0.095, 0.19), (fat(FIRST), FIRST), (0, FIRST)], segs=AROUND) | mat("snake_skin", color=SNAKE)
 NAPE = FIRST + EVERY * 3 + BAND
-_head = revolve([(0, NAPE), (fat(NAPE), NAPE), (0.105, NAPE + 0.07), (0.1, NAPE + 0.12), (0.13, NAPE + 0.165), (0.178, NAPE + 0.22), (0.21, NAPE + 0.285), (0.22, NAPE + 0.355), (0.206, NAPE + 0.425), (0.165, NAPE + 0.49), (0.095, NAPE + 0.535), (0, NAPE + 0.55)], segs=16) | mat("snake_skin", color=SNAKE)
+_head = revolve([(0, NAPE), (fat(NAPE), NAPE), (0.105, NAPE + 0.07), (0.1, NAPE + 0.12), (0.13, NAPE + 0.165), (0.178, NAPE + 0.22), (0.21, NAPE + 0.285), (0.22, NAPE + 0.355), (0.206, NAPE + 0.454), (0.165, NAPE + 0.522), (0.095, NAPE + 0.575), (0, NAPE + 0.597)], segs=16) | mat("snake_skin", color=SNAKE)
 _wound = _foot | add(band(0)) | add(plump(0)) | add(band(1)) | add(plump(1)) | add(band(2)) | add(plump(2)) | add(band(3)) | add(_head) | deform("curve", path=_spine, axis=z, subdivs=1) | decimate(faces=840)
 # On its head, square to the way it looks: a forked tongue out of its smile, and the shine.
 def on_head(m) = m | rot(0 - LOOKS_UP / DEG, 0, 0) | move(HEAD_X, 0 - HEAD_Z, HEAD_Y)
