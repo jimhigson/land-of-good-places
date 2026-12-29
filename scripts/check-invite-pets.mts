@@ -342,7 +342,7 @@ async function bookPress(page: Page, device: Device): Promise<() => Promise<void
 }
 
 /** To where she can ask one, and the press that does. */
-async function ask(page: Page, source: (typeof SOURCES)[number], zoomed: (before: number) => void): Promise<boolean> {
+async function ask(page: Page, source: (typeof SOURCES)[number], zoomed?: (before: number) => void): Promise<boolean> {
   await page.goto(`${BASE}/invite?ask=${source.ask}&seed=${CANONICAL_PARK_SEED}${source.chair ? '&wheelchair=1' : ''}`);
   const label = source.ask === 'nursery' ? 'Invite a snake' : source.ask === 'stall' ? 'See the pets!' : source.ask === 'toys' ? 'See the toys!' : 'Invite to join';
   const until = Date.now() + BOOT_TIMEOUT_MS;
@@ -366,7 +366,7 @@ async function ask(page: Page, source: (typeof SOURCES)[number], zoomed: (before
       return answer;
     };
   }, LATE_FRAME_MS);
-  zoomed((await state(page)).zoom);
+  zoomed?.((await state(page)).zoom);
   const openBook = await bookPress(page, source.device);
   const second = asked.then(openBook);
   while (Date.now() < until && !(await state(page)).asking) {

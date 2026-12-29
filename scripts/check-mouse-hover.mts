@@ -293,16 +293,37 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
   }
   if (off?.hand) problems.push(`${name}: no corner of the screen without a hand, so leaving ${id} was not tried`);
 
-  // Followed, as a hand does, if it walks (her pet does): clicked only once it is lit under the mouse again.
-  let aimed: Awaited<ReturnType<typeof pointAt>> = null;
-  for (let go = 0; go < 6 && !aimed; go += 1) aimed = await pointAt(page, id);
-  if (!aimed) {
-    problems.push(`${name}: ${id} never lit up under the mouse a second time, so no click on it was tried`);
+  // Her pet walks about, and its button with it. Clicked where it stands: once it has kept its place on the screen
+  // for 15 frames, and at a point with the park under the mouse, not its button.
+  const aimed = (await pointAt(page, id)) ?? on;
+  const middle = (await things(page, id)).find((one) => one.id === id);
+  const round = [middle ? { x: aimed.x - middle.x, y: aimed.y - middle.y } : { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: -14 }, { x: 0, y: -34 }, { x: 18, y: -18 }, { x: -18, y: -18 }];
+  const frames = (count: number): Promise<void> =>
+    page.evaluate((count) => new Promise<void>((done) => {
+      const next = (left: number): void => void (left > 0 ? requestAnimationFrame(() => next(left - 1)) : done());
+      next(count);
+    }), count);
+  const place = async () => (await things(page, id)).find((one) => one.id === id);
+  let clicked = false;
+  for (let go = 0; go < 120 && !clicked; go += 1) {
+    const was = await place();
+    await frames(15);
+    const at = await place();
+    if (!was || !at || Math.hypot(at.x - was.x, at.y - was.y) > 1) continue;
+    const by = round[go % round.length]!;
+    await page.mouse.move(at.x + by.x, at.y + by.y);
+    await frames(2);
+    const lit = await shown(page);
+    const park = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.id === 'game-canvas', [at.x + by.x, at.y + by.y]);
+    if (lit.selected !== id || !lit.hand || !park) continue;
+    await page.mouse.click(at.x + by.x, at.y + by.y);
+    clicked = true;
+  }
+  if (!clicked) {
+    problems.push(`${name}: ${id} never stood still and lit under the mouse a second time, so no click on it was tried`);
     await page.context().close();
     return;
   }
-  on = aimed;
-  await page.mouse.click(on.x, on.y);
   const now = await until(page, (one) => one.ran.length > 0, WALK_MS);
   if (now.ran[0] !== id) problems.push(`${name}: a click on ${id} did ${now.ran.join() || 'nothing'}`);
   notes.push(`${name}: ${id}, "${on.now.wants}"`);
