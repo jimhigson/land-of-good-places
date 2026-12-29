@@ -229,7 +229,7 @@ export class Shops {
       detail.name = `shop-detail:${unit.id}`;
 
       const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
-      const keeper = createKeeper({ look: KEEPER_LOOKS[unit.id as ShopId], leftHandUp: skin.holdsBunch ?? false, ...(worn && { hat: joinedGood(worn.model().root) }) });
+      const keeper = createKeeper({ look: KEEPER_LOOKS[unit.id as ShopId], speaks: true, leftHandUp: skin.holdsBunch ?? false, ...(worn && { hat: joinedGood(worn.model().root) }) });
       const at = keeperAt(unit.id);
       keeper.root.position.copy(at);
       // They are in metres, and their stall is not.
@@ -250,6 +250,7 @@ export class Shops {
           serving: () => stall.view.isOpen,
           handing: () => stall.busy,
           helloAge: () => stall.view.helloAge,
+          saying: () => stall.view.saying,
           towardsCamera: () => stall.towardsCamera,
         }),
       );

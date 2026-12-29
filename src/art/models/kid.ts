@@ -1,9 +1,11 @@
 import { Color, Group, type BufferGeometry, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
+import { smoothstep } from '../../core/mathUtils';
 import { isChristmas } from '../../core/season';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import {
   createBakedFace,
+  flushedSkin,
   remapSphereFaceUv,
   type BakedFace,
   type Expression,
@@ -374,6 +376,7 @@ export const KID_FACE = {
   mouthDrop: 0.215,
 } as const;
 
+const flushedEar = /* @__PURE__ */ new Color();
 let closeSkull: BufferGeometry | null = null;
 
 /**
@@ -829,6 +832,8 @@ export interface KidHandle extends CreatureHandle {
    * the default layout a separate overlay decal had to assume.
    */
   setFacePaint(design: FacePaintDesign | null): void;
+  /** Her face and ears red, from the chin up to `up` of the way, as strongly as `strength`: 0 and she is as she was. */
+  flush(up: number, strength: number): void;
   setHairColour(colour: number): void;
   /**
    * Recolours the outfit. `armsColour` defaults to `colour` — a plain,
@@ -980,6 +985,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
   root.add(body);
 
   const skinMat = toonMaterial(skin);
+  // Her ears go red with her face, and her hands do not.
+  const earMat = options.facePatch ? skinMat : toonMaterial(skin);
   // A child nobody chose clothes for (a race rider, a shopkeeper) has a material like
   // any other, so she can be drawn in one with the rest of her (`world/staticBatch.ts`).
   const shirt = options.clothes ? createShirt(outfit, { number: HER_NUMBER, ...clothes }) : null;
@@ -1240,8 +1247,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
   });
 
   for (const side of [-1, 1] as const) {
-    const ear = part(`ear-${sideTag(side)}`, skinMat, decal, () => {
-      const mesh = blob(0.085 * HEAD, skinMat, [0.55, 1, 0.85]);
+    const ear = part(`ear-${sideTag(side)}`, earMat, decal, () => {
+      const mesh = blob(0.085 * HEAD, earMat, [0.55, 1, 0.85]);
       mesh.position.set(side * 0.42 * HEAD, -0.04 * HEAD, 0.02 * HEAD);
       return mesh;
     });
@@ -1389,9 +1396,16 @@ export function createKid(options: KidOptions = {}): KidHandle {
       // *is* the skin. `setFill` no-ops when the colour has not changed, so the
       // creator repainting on every tap costs nothing when only hair moved.
       skinMat.color.setHex(colour);
+      earMat.color.setHex(colour);
       bakedFace?.setFill(colour);
     },
     setFacePaint: (design: FacePaintDesign | null) => bakedFace?.setFacePaint(design),
+    flush: (up: number, strength: number) => {
+      if (!bakedFace) return;
+      bakedFace.flush(up, strength);
+      // They are halfway up her.
+      earMat.color.copy(skinMat.color).lerp(flushedSkin(skinMat.color, flushedEar), strength * smoothstep(0.45, 0.8, up));
+    },
     setHairColour: (colour: number) => {
       hairMat.color.setHex(colour);
       hairDarkMat.color.copy(new Color(colour).multiplyScalar(0.86));

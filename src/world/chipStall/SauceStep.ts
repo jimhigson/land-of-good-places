@@ -1,22 +1,22 @@
 import { CylinderGeometry, Group, Mesh, Vector3, type Box3, type BufferGeometry, type Material, type Object3D } from 'three';
 import { SAUCE_COLOURS } from '../../art/models/chipStallStyles';
-import { BOTTLE_HIGH, SAUCES, type Sauce, type Squeezes } from '../../art/models/saucePlan';
+import { BOTTLE_HIGH, type Squeezes, type Topping } from '../../art/models/saucePlan';
 import { dripLength, dripOf, DRIPS, sauceAt, SauceShape } from '../../art/models/sauceShape';
 import { oneColour } from '../../art/style/joinedParts';
 import { solid } from '../../art/style/materials';
 import type { IconName } from '../../core/icons';
-import { playSquirt } from '../../ui/chime';
+import { playShake, playSquirt } from '../../ui/chime';
 import { highlightObject } from '../highlight';
 import type { StallThing } from '../StallView';
 
 /**
- * **Putting the sauce on**: three bottles beside her open carton. Each press
- * has one hop over it, be squeezed, and go back; what comes out is
+ * **Putting the sauce on, and the salt**: three bottles and a shaker, each in
+ * its place on the counter beside her open carton. Each press has one hop over it, be squeezed, and go back; what comes out is
  * `art/models/sauceShape.ts`'s. Every press counts at once, and never waits
  * for the one before to be seen: the more there are to come, the faster they go.
  */
-export const SAUCE_NAMES = { ketchup: 'Ketchup', mayo: 'Mayo', spicy: 'Spicy Sauce' } as const satisfies Record<Sauce, string>;
-export const SAUCE_ICONS = { ketchup: 'ketchup', mayo: 'mayo', spicy: 'spicySauce' } as const satisfies Record<Sauce, IconName>;
+export const SAUCE_NAMES = { ketchup: 'Ketchup', mayo: 'Mayo', spicy: 'Spicy Sauce', salt: 'Salt' } as const satisfies Record<Topping, string>;
+export const SAUCE_ICONS = { ketchup: 'ketchup', mayo: 'mayo', spicy: 'spicySauce', salt: 'salt' } as const satisfies Record<Topping, IconName>;
 
 /** Seconds: a bottle's way over or back, and a squeeze of it. */
 const HOP = 0.26;
@@ -24,61 +24,71 @@ const SQUEEZE = 0.6;
 /** How much faster for each still to come, and the fastest. */
 const HURRY = 0.8;
 const FASTEST = 14;
-/** Up from under the counter, one after another. */
-const RISE = 0.34;
-const RISE_APART = 0.09;
 const HOP_HIGH = 0.22;
+/** From the end of one squeeze to the start of the next, metres a second. */
+const ALONG = 5;
 /** Upside down, and its foot away over its own side; the end of its nozzle over the chips. */
 const TIPPED = 2.55;
 const NOZZLE_OVER = 0.07;
+/** Salt, from higher, up and down as often as this. */
+const SALT_OVER = 0.24;
+const SHAKEN = 3;
+const SALT_AT: Readonly<Vector3> = new Vector3(0, 0.33, 0); // flat-ok: the carton's own frame
 /** A drip: how it runs, metres a second a second, and how the sauce drags at it. */
 const HEAVY = 1.6;
 const DRAG = 9;
 
 /** Where each stands, and its box there, in the stall's frame. */
 export interface BottlePlace {
-  readonly sauce: Sauce;
+  readonly sauce: Topping;
   readonly at: Readonly<Vector3>;
 }
 export interface Bottle extends StallThing {
-  readonly sauce: Sauce;
+  readonly sauce: Topping;
   readonly drawn: Mesh;
   /** It, as it stands at home, to be chosen by: never drawn. */
   readonly home: Mesh;
   /** 0 at home, 1 over the carton. */
   over: number;
+  /** What its nozzle is over, or was last: it goes home from there. */
+  readonly aim: Vector3;
+  /** Just picked up: it has been over nothing yet. */
+  fresh: boolean;
 }
 
 export class SauceStep {
   /** Beside the carton, in the stall's own frame. */
   readonly group = new Group();
-  bottles: readonly Bottle[] = [];
+  readonly bottles: readonly Bottle[];
   /** What she has put on, in order. */
-  private put: Sauce[] = [];
+  private put: Topping[] = [];
   /** How many of them are on the chips. */
   private done = 0;
   /** How much of the next is out of its bottle, 0 to 1. */
   private coming = 0;
   private readonly runs: number[] = new Array<number>(DRIPS).fill(0);
   private readonly speeds: number[] = new Array<number>(DRIPS).fill(0);
-  private risen = 0;
   private opened = false;
   private readonly sauce: Mesh;
   private readonly shape = new SauceShape();
   /** From the nozzle to the chips. */
   private readonly thread: Mesh;
-  private threadOf: Sauce | null = null;
+  private threadOf: Topping | null = null;
   private readonly target = new Vector3();
   private readonly aside = new Vector3();
   /** The carton she has: its sauce goes on {@link drawn}. */
   private readonly root: Object3D;
   private readonly drawn: Object3D;
-  private readonly paint: Material;
 
-  constructor(carton: { readonly root: Object3D; readonly drawn: Object3D }, paint: Material) {
+  constructor(
+    carton: { readonly root: Object3D; readonly drawn: Object3D },
+    paint: Material,
+    shapeOf: (sauce: Topping) => BufferGeometry,
+    places: readonly BottlePlace[],
+    thing: (place: BottlePlace, root: Group, box: Box3) => StallThing,
+  ) {
     this.root = carton.root;
     this.drawn = carton.drawn;
-    this.paint = paint;
     this.group.name = 'chips-sauces';
     this.sauce = new Mesh(this.shape.geometry, paint);
     this.sauce.name = 'chips-sauce';
@@ -87,52 +97,49 @@ export class SauceStep {
     this.thread.name = 'chips-sauce-thread';
     this.thread.visible = false;
     this.group.add(this.thread);
-  }
-
-  /** The bottles, once their shapes are here. */
-  stand(shapeOf: (sauce: Sauce) => BufferGeometry, places: readonly BottlePlace[], thing: (place: BottlePlace, root: Group, box: Box3) => StallThing): void {
-    if (this.bottles.length > 0) return;
     this.bottles = places.map((place) => {
       const shape = shapeOf(place.sauce);
       shape.computeBoundingBox();
-      const drawn = solid(new Mesh(shape, this.paint));
+      const drawn = solid(new Mesh(shape, paint));
       const root = new Group();
       root.name = `sauce:${place.sauce}`;
       root.position.copy(place.at);
       root.add(drawn);
-      const home = new Mesh(shape, this.paint);
+      const home = new Mesh(shape, paint);
       home.visible = false;
       home.position.copy(place.at);
       this.group.add(root, home);
-      return { ...thing(place, root, shape.boundingBox!), sauce: place.sauce, drawn, home, pickAt: highlightObject(home), over: 0 };
+      return { ...thing(place, root, shape.boundingBox!), sauce: place.sauce, drawn, home, pickAt: highlightObject(home), over: 0, aim: new Vector3(), fresh: true };
     });
-    this.show();
   }
 
-  /** The bottles come up, and the carton is bare. */
+  /** The same bottles, with their labels. */
+  dress(shapeOf: (sauce: Topping) => BufferGeometry): void {
+    for (const { sauce, drawn, home } of this.bottles) drawn.geometry = home.geometry = shapeOf(sauce);
+  }
+
+  /** The carton is bare. */
   begin(): void {
     this.opened = true;
-    this.risen = 0;
     this.put = [];
     this.done = this.coming = 0;
     this.runs.fill(0);
     this.speeds.fill(0);
     this.drawn.add(this.sauce);
     this.shape.lay([]);
-    for (const bottle of this.bottles) bottle.over = 0;
-    this.show();
   }
 
-  /** The bottles go; the sauce with them, until the next carton. */
+  /** What is in the air goes back to its place, and the sauce goes, until the next carton. */
   end(): void {
     this.opened = false;
+    this.put = [];
+    this.done = this.coming = 0;
     this.sauce.removeFromParent();
-    this.show();
   }
 
-  /** They are up, and may be chosen. */
-  get ready(): boolean {
-    return this.opened && this.bottles.length > 0 && this.risen >= RISE + RISE_APART * (SAUCES.length - 1);
+  /** Each bottle is where it lives. */
+  get settled(): boolean {
+    return this.bottles.every(({ over }) => over === 0);
   }
 
   get squeezes(): Squeezes {
@@ -144,7 +151,7 @@ export class SauceStep {
     return this.shape.triangles;
   }
 
-  squeeze(sauce: Sauce): void {
+  squeeze(sauce: Topping): void {
     if (this.opened) this.put.push(sauce);
   }
 
@@ -159,8 +166,6 @@ export class SauceStep {
 
   /** `turned`: the way the bottles look, as the cartons do. */
   update(dt: number, turned: number): void {
-    if (!this.opened || this.bottles.length === 0) return;
-    this.risen += dt;
     const waiting = this.put.length - this.done;
     const speed = Math.min(FASTEST, 1 + Math.max(0, waiting - 1) * HURRY);
     let changed = this.run(dt);
@@ -169,26 +174,34 @@ export class SauceStep {
       const next = this.put[this.done]!;
       const bottle = this.bottles.find(({ sauce }) => sauce === next)!;
       if (bottle.over < 1) {
+        if (bottle.over === 0) bottle.fresh = true;
         const step = Math.min(left, (1 - bottle.over) * HOP);
         bottle.over = Math.min(1, bottle.over + step / HOP + 1e-6);
         left -= step;
         continue;
       }
-      if (this.coming === 0) playSquirt();
+      if (this.coming === 0) (next === 'salt' ? playShake : playSquirt)();
       const step = Math.min(left, (1 - this.coming) * SQUEEZE);
       this.coming += step / SQUEEZE + 1e-6;
       left -= step;
       changed = true;
       if (this.coming < 1) continue;
       this.coming = 0;
-      this.fall(this.done);
+      if (next !== 'salt') this.fall(this.saucesTo(this.done));
       this.done += 1;
     }
     const now = this.put[this.done];
     for (const bottle of this.bottles) if (bottle.sauce !== now) bottle.over = Math.max(0, bottle.over - (dt * speed) / HOP);
     // Once a frame, however many came out in it.
     if (changed) this.shape.lay(this.put.slice(0, this.done + (this.coming > 0 ? 1 : 0)), { last: Math.min(1, this.coming || 1), runs: this.runs });
-    this.pose(turned);
+    this.pose(turned, dt * speed);
+  }
+
+  /** How many of the first `n` are sauce: a rope each. */
+  private saucesTo(n: number): number {
+    let many = 0;
+    for (let i = 0; i < n; i += 1) if (this.put[i] !== 'salt') many += 1;
+    return many;
   }
 
   /** A new one starts where the last one there did. */
@@ -213,44 +226,44 @@ export class SauceStep {
     return moved;
   }
 
-  private pose(turned: number): void {
+  private pose(turned: number, dt: number): void {
     const squeezing = this.coming > 0 && this.done < this.put.length;
-    const last = squeezing || this.done < this.put.length ? this.done : Math.max(0, this.done - 1);
-    sauceAt(last, squeezing ? Math.min(1, this.coming) : 0, this.target);
+    const now = this.put[this.done];
+    if (now === 'salt') this.target.copy(SALT_AT);
+    else sauceAt(this.saucesTo(this.done), squeezing ? Math.min(1, this.coming) : 0, this.target);
     this.drawn.updateMatrix();
     this.target.applyMatrix4(this.drawn.matrix).add(this.root.position);
     let from: Bottle | null = null;
-    this.bottles.forEach((bottle, i) => {
-      const { drawn, over, sauce } = bottle;
-      const up = Math.min(1, Math.max(0, (this.risen - i * RISE_APART) / RISE));
+    for (const bottle of this.bottles) {
+      const { drawn, over, sauce, aim } = bottle;
+      if (sauce === now) {
+        aim.lerp(this.target, bottle.fresh ? 1 : Math.min(1, (ALONG * dt) / Math.max(1e-6, aim.distanceTo(this.target))));
+        bottle.fresh = false;
+      }
       const t = over * over * (3 - 2 * over);
       const tip = -Math.sign(this.root.position.x - bottle.root.position.x || 1) * TIPPED * t;
       const high = BOTTLE_HIGH[sauce];
       // Its nozzle over the chips, wherever its foot has to go for that.
       this.aside.set(-Math.sin(tip) * high, Math.cos(tip) * high, 0);
-      drawn.position.copy(this.target).sub(bottle.root.position).sub(this.aside);
-      drawn.position.y += NOZZLE_OVER; // flat-ok: the stall's own frame
+      drawn.position.copy(aim).sub(bottle.root.position).sub(this.aside);
+      const mine = squeezing && sauce === now;
+      drawn.position.y += sauce === 'salt' ? SALT_OVER + (mine ? Math.sin(this.coming * Math.PI * 2 * SHAKEN) * 0.05 : 0) : NOZZLE_OVER; // flat-ok: the stall's own frame
       drawn.position.multiplyScalar(t);
-      // Up past its place and back, from under the counter.
-      drawn.position.y += Math.sin(over * Math.PI) * HOP_HIGH + (Math.sin(up * Math.PI * 0.72) / Math.sin(Math.PI * 0.72) - 1) * high; // flat-ok: the stall's own frame
+      drawn.position.y += Math.sin(over * Math.PI) * HOP_HIGH; // flat-ok: the stall's own frame
       drawn.rotation.set(0, turned * (1 - t), tip);
-      const pressed = squeezing && sauce === this.put[this.done] ? Math.sin(Math.min(1, this.coming * 1.15) * Math.PI) : 0;
+      const pressed = mine && sauce !== 'salt' ? Math.sin(Math.min(1, this.coming * 1.15) * Math.PI) : 0;
       drawn.scale.set(1 - 0.16 * pressed, 1, 1 - 0.16 * pressed);
-      if (squeezing && sauce === this.put[this.done]) from = bottle;
-    });
+      if (mine && sauce !== 'salt') from = bottle;
+    }
     this.thread.visible = from !== null;
     if (!from) return;
     const { sauce } = from as Bottle;
-    if (this.threadOf !== sauce) {
+    if (sauce !== 'salt' && this.threadOf !== sauce) {
       this.threadOf = sauce;
       this.thread.geometry.setAttribute('color', oneColour(this.thread.geometry.getAttribute('position').count, SAUCE_COLOURS[sauce]));
     }
-    this.thread.position.copy(this.target);
+    this.thread.position.copy((from as Bottle).aim);
     this.thread.position.y += NOZZLE_OVER / 2; // flat-ok: the stall's own frame
     this.thread.scale.y = NOZZLE_OVER + 0.02;
-  }
-
-  private show(): void {
-    this.group.visible = this.opened;
   }
 }

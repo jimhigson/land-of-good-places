@@ -1,5 +1,5 @@
 import { Euler, Quaternion, Vector3, type BufferGeometry, type Object3D } from 'three';
-import { CHIP, CHIP_HALF } from '../art/models/chipsPlan';
+import { CARTON_IN_HAND, CHIP, CHIP_HALF } from '../art/models/chipsPlan';
 import { KID_HEAD_HEIGHT, reachWith } from '../art/models/kid';
 import { lerp, smoothstep } from '../core/mathUtils';
 import { handAt, newMeal, PUTS_IT_AWAY, solveBite, TAKES_IT, type EatingRig, type Meal } from './eatingPose';
@@ -21,9 +21,11 @@ const SWALLOW = 0.16;
 
 /** Her right hand under the carton's side, and the carton's foot from there. */
 const HOLDS: Readonly<Vector3> = new Vector3(0.235, 0.41, 0.24);
-const CARTON: Readonly<Vector3> = new Vector3(-0.265, -0.1, 0.12);
+const CARTON: Readonly<Vector3> = new Vector3(-0.265, -0.1, 0.19);
 /** Her left hand once a chip is out. */
 const CLEAR: Readonly<Vector3> = new Vector3(-0.34, 0.78, 0.28);
+/** Where she takes hold of one in the carton: so much of the way down it. */
+const GRIP = 0.3;
 /** From the middle of her fist to the end of the chip in it. */
 const HELD = 0.03;
 /** Her arm for each bite, as if it were her right: the second is lower: there is less of it. */
@@ -67,7 +69,7 @@ export function chipsAt(food: Food, picks: Picks, t: number, meal: ChipMeal): vo
   meal.away = eating ? 0 : smoothstep(0, PUTS_IT_AWAY, u);
   meal.on = smoothstep(0, TAKES_IT, t) * (1 - meal.away);
   meal.shape = meal.away > 0.55 ? null : (food.stages[chip + (taken ? 1 : 0)] ?? null);
-  meal.held = !taken || u >= second ? null : u >= first ? picks.bitten : picks.whole;
+  meal.held = !taken || u >= second ? null : (u >= first ? picks.bitten : picks.whole)[chip]!;
 }
 
 interface Raised {
@@ -82,7 +84,7 @@ export function chipBites(): readonly Raised[] {
   return (raised ??= [CHIP.long, CHIP_HALF].map((long, i) => {
     const arm = RAISED[i]!;
     const hand = handAt(arm.x, arm.z, new Vector3());
-    const { tip, head } = solveBite({ size: 1, lift: HELD }, { at: [0, long, 0], from: [0, 0, 1] }, arm);
+    const { tip, head } = solveBite({ size: CARTON_IN_HAND, lift: HELD }, { at: [0, long, 0], from: [0, 0, 1] }, arm);
     const out = Math.hypot(hand.x, hand.z); // flat-ok: her own body's frame
     const along = new Vector3((hand.x / out) * Math.sin(tip), Math.cos(tip), (hand.z / out) * Math.sin(tip));
     hand.x *= -1;
@@ -93,7 +95,10 @@ export function chipBites(): readonly Raised[] {
 
 const FULL: Readonly<Vector3> = new Vector3(0, 1, 0); // flat-ok: her own body's frame
 const AHEAD: Readonly<Vector3> = new Vector3(-0.35, 0.1, 1);
-const DOWN: Readonly<Vector3> = new Vector3(0.12, -1, 0.3).normalize();
+/** Clear of the carton, its lower end in her fist. */
+const OUTWARD: Readonly<Vector3> = new Vector3(-0.35, 0.75, 0.55).normalize();
+/** The carton leans to whoever looks at her, so that what is on top of the chips is seen. */
+const LEANS = /* @__PURE__ */ new Quaternion().setFromEuler(new Euler(0.5, 0, 0));
 /** Looking at what is in the carton. */
 const LOOKS = /* @__PURE__ */ new Quaternion().setFromEuler(new Euler(0.14, -0.1, 0, 'YXZ'));
 
@@ -103,6 +108,7 @@ const carton = new Vector3();
 const along = new Vector3();
 const from = new Vector3();
 const back = new Quaternion();
+const stood = new Quaternion();
 const headTurn = new Quaternion();
 
 /** Where the carton and the chip in her other hand go, in her body's frame. */
@@ -115,13 +121,13 @@ export interface ChipPlaces {
 export const newChipPlaces = (): ChipPlaces => ({ at: new Vector3(), turn: new Quaternion(), chipAt: new Vector3(), chipTurn: new Quaternion() });
 
 /** Lays `meal` over whatever posed her. */
-export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: ChipPlaces): void {
+export function poseChips(rig: EatingRig, { picks, size }: Food, meal: ChipMeal, out: ChipPlaces): void {
   const { on, chip, u, away } = meal;
-  const { places } = picks;
+  const { places } = picks!;
   reachWith(rig.rightArm, HOLDS, on, carton);
   rig.rightArm.rotation.x += Math.sin(away * Math.PI) * 0.7;
   out.at.copy(carton.add(CARTON));
-  out.turn.identity();
+  out.turn.copy(LEANS);
 
   const bites = chipBites();
   const place = places[Math.min(chip, places.length - 1)]!;
@@ -129,7 +135,8 @@ export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: Chi
   const first = lifted + UP;
 
   // Her hand: from the last bite, or her side, to the chip, clear of the carton, and up.
-  goal.set(...place.at).add(out.at);
+  // Under the sauce, not in it.
+  goal.set(...place.at).lerp(way.set(...place.to), GRIP).multiplyScalar(size).applyQuaternion(out.turn).add(out.at);
   // Out round her chin on every way past it.
   let aside = 0;
   if (u < TAKEN) {
@@ -152,10 +159,12 @@ export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: Chi
   goal.x -= aside;
   reachWith(rig.leftArm, chip < places.length ? goal : CLEAR, on, from);
 
-  // The chip: as it stood, hanging, and round to her mouth.
-  along.set(...place.to).sub(way.set(...place.at)).normalize();
+  // The chip: as it stood, out through her fist till she has its lower end, and round to her mouth.
+  along.set(...place.at).sub(way.set(...place.to)).normalize();
+  stood.setFromUnitVectors(FULL, along).premultiply(out.turn);
+  along.applyQuaternion(out.turn);
   const hanging = smoothstep(TAKEN, lifted, u);
-  along.lerp(DOWN, hanging);
+  along.lerp(OUTWARD, hanging);
   if (u >= lifted) {
     const t = smoothstep(lifted, first, u);
     const s = 1 - t;
@@ -166,7 +175,10 @@ export function poseChips(rig: EatingRig, picks: Picks, meal: ChipMeal, out: Chi
   along.normalize();
   out.chipTurn.setFromUnitVectors(FULL, along);
   out.chipAt.copy(from).addScaledVector(along, HELD);
-  if (hanging < 1) out.chipAt.lerp(way.set(...place.at).add(out.at), 1 - hanging);
+  if (hanging < 1) {
+    out.chipTurn.slerp(stood, 1 - hanging);
+    out.chipAt.lerp(way.set(...place.to).multiplyScalar(size).applyQuaternion(out.turn).add(out.at), 1 - hanging);
+  }
 
   const nearer = smoothstep(first + BITE + 0.05, first + BITE + CHEW - 0.05, u);
   headTurn.copy(LOOKS).slerp(back.copy(bites[0]!.head).slerp(bites[1]!.head, nearer), meal.up);

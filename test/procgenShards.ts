@@ -56,6 +56,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/entities/chipStallRoom.test.ts',
     'test/entities/chipSauces.test.ts',
     'test/entities/eating.test.ts',
+    // Her face after spicy sauce, a dozen meals at thirty frames a second: seconds.
+    'test/entities/spicyFace.test.ts',
     'test/deterministicMath.test.ts',
     'test/core/rayMeets.test.ts',
     'test/core/outOfSight.test.ts',
@@ -85,6 +87,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/selfie/phoneArm.test.ts',
     // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
     'test/input/any-press.test.ts',
+    // The sauces' keys, claimed and given back: milliseconds.
+    'test/input/claimed-keys.test.ts',
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',
@@ -170,6 +174,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/ui/petMenu.test.ts',
     // What the mouse points at, and what a click on it does: milliseconds.
     'test/ui/mousePointing.test.ts',
+    'test/ui/keepersTalk.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
