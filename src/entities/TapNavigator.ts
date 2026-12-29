@@ -453,6 +453,7 @@ export class TapNavigator implements GameSystem {
     if (lift) this.target.set(lift.x, lift.y, lift.z);
 
     this.active = true;
+    this.journeys += 1;
     this.running = point.doubleTap;
     this.replansLeft = REPLAN_ATTEMPTS;
     this.hopTries = 0;
@@ -517,6 +518,16 @@ export class TapNavigator implements GameSystem {
     else this.walkOn(near.x, terrainHeight(near.x, near.z), near.z);
   }
 
+  /** {@link navigateTo}, at a run, as a double-tap goes. */
+  runTo(x: number, y: number, z: number): void {
+    if (this.player.riding || this.handsOff) return;
+    this.running = true;
+    this.walkOn(x, y, z);
+  }
+
+  /** Counts the places she has been sent, by a tap or by the game: whoever sent her can tell that somebody else has since. */
+  journeys = 0;
+
   /** The spot {@link navigateNear} was asked for, until she sets off for it. */
   private near: { readonly x: number; readonly z: number; waited: number } | null = null;
 
@@ -529,6 +540,7 @@ export class TapNavigator implements GameSystem {
     if (lift) this.target.set(lift.x, lift.y, lift.z);
     else this.target.set(x, y, z);
     this.active = true;
+    this.journeys += 1;
     this.replansLeft = REPLAN_ATTEMPTS;
     this.hopTries = 0;
 

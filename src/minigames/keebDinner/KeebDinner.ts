@@ -64,6 +64,8 @@ export async function createKeebDinner(): Promise<MiniGame> {
   ];
 
 
+  // A link to look at his mouth by: `/keeb-dinner?mouth`.
+  const mouthOnly = new URLSearchParams(location.search).has('mouth');
   let context: MiniGameContext | null = null;
   let say: ReturnType<typeof createSayBubble> | null = null;
   let last = -1;
@@ -79,6 +81,10 @@ export async function createKeebDinner(): Promise<MiniGame> {
       addWayOut(given.overlay, given.leave);
     },
     update({ dt, elapsed }: MiniGameFrame) {
+      if (mouthOnly) {
+        stage.tryMouth(elapsed, dt);
+        return;
+      }
       const at = Math.min(elapsed, AT.end + 3);
       for (const [when, play] of cues) if (last < when && at >= when) play();
       last = at;

@@ -188,6 +188,8 @@ export interface SavedFlags {
   readonly hotelKey?: boolean;
   /** The every-library-book-read celebration has fired (#717) — `dexPrizeSeen`'s twin. */
   readonly bookPrizeSeen?: boolean;
+  /** The Space Ferris Wheel's keeper has told her all about it; absent, not yet. */
+  readonly ferrisTalkHeard?: boolean;
   /**
    * The furthest level of The Adventures of Keeb-Kerb she may play (#791), a
    * 0-based index — `saveFlags.keebKerbReached`. Absent means the first level.
@@ -800,6 +802,7 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'dexPrizeSeen', readBoolean(value['dexPrizeSeen']));
   put(flags, 'hotelKey', readBoolean(value['hotelKey']));
   put(flags, 'bookPrizeSeen', readBoolean(value['bookPrizeSeen']));
+  put(flags, 'ferrisTalkHeard', readBoolean(value['ferrisTalkHeard']));
   put(flags, 'whatsNewSeenId', readNumber(value['whatsNewSeenId']));
   put(flags, 'keebKerbReached', readNumber(value['keebKerbReached']));
   put(flags, 'reptileBabiesFound', readIndexList(value['reptileBabiesFound']));
