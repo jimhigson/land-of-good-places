@@ -107,6 +107,18 @@ export class CloseUp {
     return true;
   }
 
+  /** Makes them as {@link update} does and leaves her as she was built, for a shot still to come: when it does, she is smooth from its first frame. */
+  prepare(root: Object3D, ms = EACH_FRAME): boolean {
+    if (this.ended) return true;
+    if (this.before.size > 0) this.putBack();
+    const until = performance.now() + ms;
+    let all = true;
+    root.traverseVisible((node) => {
+      if (all && node instanceof Mesh && !(node instanceof InstancedMesh)) all = this.make(this.want(node as Mesh), until);
+    });
+    return all;
+  }
+
   /** Her all smooth, worked out between frames while something else is on the screen: a curtain, or the shot before. */
   async ready(root: Object3D): Promise<void> {
     while (!this.update(root)) await new Promise((next) => setTimeout(next, 0));

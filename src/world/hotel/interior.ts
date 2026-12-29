@@ -19,6 +19,7 @@ import { addCeiling } from '../ceilings';
 import { lineSeconds } from '../../ui/speechTiming';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { IRIS_OPEN_SECONDS, PLAYER_RADIUS } from '../../core/constants';
+import { CloseUp } from '../../art/closeUp';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { terrainHeight } from '../terrain';
 import { hexToCss, PALETTE } from '../../core/palette';
@@ -1293,6 +1294,8 @@ export class HotelInterior {
    * features drive it and none of them owns it.
    */
   private readonly cine: HotelCinematic;
+  /** Her smooth edges, while the breakfast shot pushes in on her. */
+  private closeUp: CloseUp | null = null;
   /** Set by `Game`; the seam that hands a camera to `Game.cameraOverride`. */
   onCinematic: ((camera: PerspectiveCamera | null) => void) | null = null;
   /**
@@ -1636,6 +1639,7 @@ export class HotelInterior {
    */
   private updateCinematic(dt: number): void {
     const camera = this.cine.update(dt);
+    if (this.closeUp && this.player) this.closeUp.update(this.player.model.root);
     const on = camera !== null;
     if (on !== this.cineOn) {
       this.cineOn = on;
@@ -3131,7 +3135,10 @@ export class HotelInterior {
     petBowl.visible = true;
 
     this.moment = 'food';
+    this.closeUp = new CloseUp();
     this.cine.play(this.foodShotFor(chair), () => {
+      this.closeUp?.end();
+      this.closeUp = null;
       this.moment = null;
     });
   }

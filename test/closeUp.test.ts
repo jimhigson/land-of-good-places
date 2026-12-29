@@ -104,6 +104,22 @@ describe('her smooth shapes for a close-up', () => {
     disposeTree(kid.root);
   });
 
+  it('makes her ready for a cut without changing her, and has her smooth in the first frame of it', () => {
+    const kid = createKid({ seasonalHat: false });
+    const meshes = drawn(kid);
+    const built = meshes.map((mesh) => mesh.geometry);
+    const asBuilt = (): boolean => meshes.every((mesh, i) => mesh.geometry === built[i]);
+    const closeUp = new CloseUp();
+    while (!closeUp.prepare(kid.root, 0)) expect(asBuilt()).toBe(true);
+    expect(asBuilt()).toBe(true);
+    expect(closeUp.update(kid.root, 0)).toBe(true);
+    expect(asBuilt()).toBe(false);
+    closeUp.prepare(kid.root);
+    expect(asBuilt()).toBe(true);
+    closeUp.end();
+    disposeTree(kid.root);
+  });
+
   it('frees what it made when the last scene ends, and not before', () => {
     const kid = createKid({ seasonalHat: false });
     const [one, two] = [new CloseUp(CLOSE_UP_OFF), new CloseUp(CLOSE_UP_OFF)];
