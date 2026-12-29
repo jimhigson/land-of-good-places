@@ -229,6 +229,10 @@ export class PetWander {
       }
       this.going = null;
       this.looking = null;
+    } else if (around.onStage && this.state === 'walk' && this.crosses(around.onStage, feet, this.spot.x, this.spot.z, radius)) {
+      // Off it now, by another way than it set out for, and what is left of
+      // that walk goes back over it: somewhere else, from here.
+      this.settle(feet, 0);
     }
     if (this.state === 'walk') {
       if (Math.hypot(this.spot.x - feet.x, this.spot.z - feet.z) > 0.18 && this.wait > 0) return;

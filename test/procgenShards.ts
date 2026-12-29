@@ -94,6 +94,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/parade/herWay.test.ts',
     // A pet with nothing to do stands still, whatever the frame rate: a second or so.
     'test/parade/petsStandStill.test.ts',
+    'test/parade/offTheStage.test.ts',
     'test/input/text-entry-guard.test.ts',
     'test/input/tilt-question.test.ts',
     'test/input/wheel-zoom.test.ts',
