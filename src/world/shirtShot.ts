@@ -60,7 +60,7 @@ export class ShirtShot {
     return this.phase === 'close';
   }
 
-  /** `over` is called as the camera leaves her: `seen` if she let it run. */
+  /** `over` is called once the picture is the park's again: `seen` if she let it run. */
   begin(over: (seen: boolean) => void): void {
     const { camera, player } = this.stage;
     if (!this.active) this.zoomBefore = camera.targetZoom;
@@ -82,12 +82,11 @@ export class ShirtShot {
       this.age += dt;
       if (this.age > SHIRT_HOLD) {
         if (this.stage.still()) return this.end(true);
-        this.leave(true);
         this.phase = 'back';
         this.age = 0;
       }
     } else this.age += dt;
-    if (this.phase === 'back' && this.age >= BACK) return this.end();
+    if (this.phase === 'back' && this.age >= BACK) return this.end(true);
     const now = this.phase === 'back' ? blendPose(this.shot!, this.home(), smoothstep(0, 1, this.age / BACK), this.focus) : this.shot!;
     this.focus.copy(now.focus);
     camera.snapShotOverride(now.yawDegrees, now.pitchDegrees, now.distance);
@@ -122,23 +121,19 @@ export class ShirtShot {
     };
   }
 
-  private leave(seen: boolean): void {
-    this.stage.keepOff(null);
-    this.over(seen);
-    this.over = () => {};
-  }
-
   /** Straight to the park's own picture. */
   private end(seen = false): null {
     const { camera, player } = this.stage;
-    this.leave(seen);
+    const { over } = this;
     this.phase = 'off';
+    this.stage.keepOff(null);
     this.torso = this.shot = null;
     camera.snapShotOverride(CAMERA_YAW_DEGREES, CAMERA_PITCH_DEGREES);
     camera.clearPoseOverride();
     camera.snapZoomTarget(this.zoomBefore);
     camera.clearFocusOverride();
     camera.snapToPlayer(player.position);
+    over(seen);
     return null;
   }
 }
