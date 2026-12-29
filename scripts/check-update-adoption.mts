@@ -65,6 +65,12 @@
  *    build, on the same link, in her game — never "which game?" or the
  *    creator.
  *
+ * 7. **A host that is half way through a release.** For some minutes parts of
+ *    it still have the old build and answer a new file's name with the page
+ *    (29 Dec 2026). She is playing: the new worker must not install, and her
+ *    game must go on and still have its own files. She reloads: the park she
+ *    has must open. The host whole again: the next look offers her the new one.
+ *
  * The measurement throughout is the same one #341 quotes: the `src` of the
  * module script the page is actually executing, read off the page — plus the
  * game's own "park seed" boot line, to know whether the old park started, and
@@ -495,6 +501,27 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
       assert(end === 'open', `1. ${what} was answered with the page once, and she is left with ${end === 'card' ? 'the card' : 'the splash'}: nothing tried again`);
     });
   }
+  await visit('the physics engine answered with the page as she sets off with somebody she has just made', async (page, opened) => {
+    server.pageInstead = (asked) => asked === wrong['the physics engine'] && opened() <= 1;
+    await page.goto(PAGE, { waitUntil: 'commit' });
+    await page.fill('.charcreate-name-input', 'Zed');
+    await page.click('.charcreate-go');
+    const until = Date.now() + OPEN_WITHIN_MS;
+    while (opened() < 2 && Date.now() < until) await page.waitForTimeout(250);
+    assert(opened() > 1, '1. the park she set off for never asked for the engine again');
+    const carriedOn = (): Promise<string> =>
+      page
+        .evaluate(() =>
+          document.querySelector('.charcreate, .slot-picker, .boot-again, .problem') ? 'asked again' : document.querySelector('#boot-splash.hidden') ? (/"name":"([^"]*)"/.exec(sessionStorage.getItem('lgp:slotIntent') ?? '')?.[1] ?? 'the park is here') : 'not yet',
+        )
+        .catch(() => 'not yet');
+    let end = await carriedOn();
+    while (end === 'not yet' && Date.now() < until) {
+      await page.waitForTimeout(100);
+      end = await carriedOn();
+    }
+    assert(end === 'Zed', `1. she made Zed, a file did not come, and the page opened itself again: ${end}`);
+  });
   const file = wrong["the models' script"];
   await visit("the models' script answered with the page every time", async (page, opened) => {
     server.pageInstead = (asked) => asked === file;
@@ -579,7 +606,7 @@ async function launch(engine: string, profile: string): Promise<BrowserContext> 
  * Phase 1 is the returning player every other phase stands on, so it always
  * runs.
  */
-const ALL_PHASES = [1, 2, 3, 4, 5, 6] as const;
+const ALL_PHASES = [1, 2, 3, 4, 5, 6, 7] as const;
 type Phase = (typeof ALL_PHASES)[number];
 function phasesAsked(): ReadonlySet<Phase> {
   const asked = process.env.UPDATE_ADOPTION_PHASES;
@@ -943,6 +970,56 @@ async function runEngine(
       current = to;
     }
 
+    // ---- 7. A host that is half way through a release.
+    if (phases.has(7)) {
+      await drawn();
+      const playingAt = await startPlaying();
+      const to = deploy(false, '7. deploy, a host half way through it');
+      let given = 0;
+      server.pageInstead = (asked) => asked === `/assets/${to.entry}` && ++given > 0;
+      const triedAndGaveUp = async (what: string, from: number): Promise<Reading> => {
+        const until = Date.now() + 60_000;
+        while (given <= from && Date.now() < until) await page.waitForTimeout(100);
+        assert(given > from, `7. ${what}: the new worker never asked for ${to.entry}, so a half-released host was not exercised`);
+        await page.waitForTimeout(3_000);
+        const reading = await read(page);
+        line(`7. ${what}`, reading, `navigations=${since(seen.navigations, playingAt)}`);
+        assert(!reading.waiting && !reading.installing && reading.entry === current.entry, `7. ${what}: a new build with a wrong file in it was taken: ${JSON.stringify(reading)}`);
+        return reading;
+      };
+      await poll();
+      const playing = await triedAndGaveUp('playing, half the host is old', 0);
+      assert(playing.gate === 'down' && since(seen.navigations, playingAt) === 0, `7. her game was disturbed: ${JSON.stringify(playing)}`);
+      // The host has none of the build she is playing any more: her worker does.
+      const hers = fs.readdirSync(path.join(current.dir, 'assets')).filter((name) => name.endsWith('.js') && !fs.existsSync(path.join(to.dir, 'assets', name)));
+      const lost = await page.evaluate(async (names) => {
+        const gone: string[] = [];
+        for (const name of names) if (!(await fetch(`/assets/${name}`)).headers.get('content-type')?.includes('javascript')) gone.push(name);
+        return gone;
+      }, hers);
+      assert(hers.length > 0 && lost.length === 0, `7. ${lost.length} of the ${hers.length} scripts only her build has are gone from under her: ${lost.join(', ')}`);
+
+      const before = given;
+      const reloadedAt = Date.now();
+      await page.reload({ waitUntil: 'load' });
+      const bound = FETCH_NEW_BUILD_WITHIN_MS + 15_000;
+      while (since(seen.boots, reloadedAt) === 0 && Date.now() < reloadedAt + bound) await page.waitForTimeout(100);
+      assert(since(seen.boots, reloadedAt) === 1, `7. she reloaded while the host was half way through a release, and in ${bound / 1000}s no park opened`);
+      const again = await triedAndGaveUp('reloaded, half the host is old', before);
+      assert(again.gate === 'down', `7. her park opened under a gate that is "${again.gate}"`);
+
+      server.pageInstead = null;
+      const onceMoreAt = await startPlaying();
+      await poll();
+      const offered = await until(ADOPT_TIMEOUT_MS, (r) => r.gate === 'asking');
+      line('7. the host whole again', offered);
+      assert(offered.gate === 'asking' && since(seen.navigations, onceMoreAt) === 0, `7. every file is right again, and she is not offered the new build: ${JSON.stringify(offered)}`);
+      await page.click('.update-gate-go');
+      const taken = await until(ADOPT_TIMEOUT_MS, (r) => r.entry === to.entry);
+      assert(taken.entry === to.entry && taken.controller === 'sw.js', `7. she took the new build and is on ${JSON.stringify(taken)}`);
+      current = to;
+    }
+
     // ---- 4. A reload that lands while the new build is still downloading.
     if (phases.has(4)) {
       const playingAt = await startPlaying();
@@ -1157,6 +1234,7 @@ async function main(): Promise<void> {
     3: 'a deploy mid-play asked first and its button worked',
     4: 'a reload that landed mid-download reached the new build too',
     5: `a stalled download fell back to the build she had after ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s, then asked`,
+    7: 'a host half way through a release left her game as it was, and offered the new build once it was whole',
     6: `a link her build could not answer waited past ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s for the new build, kept the link, and opened her game with no picker or creator`,
   };
   process.stdout.write(
