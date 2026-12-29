@@ -23,7 +23,7 @@ import type { Ability } from './abilities';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
 import { KEEB_KERB_MOTION as MOTION, type KeebKerbExpression, type KeebKerbFigure, type KeebKerbPalette, type KeebKerbPose, type KeebKerbRig } from './figure';
 import type { KeebKerbAsset } from './glbAsset';
-import { KEEB_KERB_LOOK as LOOK } from './look';
+import { KEEB_KERB_LOOK as LOOK, QUARTERS } from './look';
 
 /**
  * **Keeb-Kerb as the 3D Artist made her**: the figure built from
@@ -326,8 +326,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   let persona = TABLES.personas.base;
   let palette: KeebKerbPalette | null = null;
   const approved: KeebKerbPalette = {
-    checkA: LOOK.checkA,
-    checkB: LOOK.checkB,
+    quarters: LOOK.quarters,
     ear: LOOK.bodyShade,
     earInner: LOOK.earInner,
     boot: LOOK.boot,
@@ -335,11 +334,9 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   };
   const colour = new Color();
   const slotColour = (name: string, with_: KeebKerbPalette): number => {
+    const quarter = (QUARTERS as readonly string[]).indexOf(name);
+    if (quarter >= 0) return with_.quarters[quarter]!;
     switch (name) {
-      case 'checkA':
-        return with_.checkA;
-      case 'checkB':
-        return with_.checkB;
       case 'ear':
         return with_.ear;
       case 'earInner':

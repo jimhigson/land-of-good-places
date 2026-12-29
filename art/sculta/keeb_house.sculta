@@ -31,13 +31,16 @@ hall = _back
 _arch = extrude2d(arched(ARCH_X, ARCH_H, -SKIRT, 14), HALL_Z + 0.2, ARCH_Z) | bevel(top_rim, 0.24, segs=3)
 arch = stood(_arch, 0) | cut(_way_in | move(0, -0.03, 0))
 
-# ---- a stubby chimney with a wide checked top
+# ---- a stubby chimney with a wide top in his four quarters, as he wears them
 CAP = TOP_Y - 0.62
 chimney = cyl(0.6, CAP - 1.6, segs=14, z0=1.7) | move(CHIM_X, -CHIM_Z, 0)
-def wedge(i) = extrude2d([(0.3 * cos(2 * pi * i / 14), 0.3 * sin(2 * pi * i / 14)), (1.02 * cos(2 * pi * i / 14), 1.02 * sin(2 * pi * i / 14)), (1.02 * cos(2 * pi * (i + 1) / 14), 1.02 * sin(2 * pi * (i + 1) / 14)), (0.3 * cos(2 * pi * (i + 1) / 14), 0.3 * sin(2 * pi * (i + 1) / 14))], 0, 0.31)
-def cap(odd) = [wedge(2 * i + odd) | move(0, 0, CAP) for i in range(7)] + [wedge(2 * i + 1 - odd) | move(0, 0, CAP + 0.31) for i in range(7)]
-cap_a = union(cap(0)) | move(CHIM_X, -CHIM_Z, 0)
-cap_b = union(cap(1)) | move(CHIM_X, -CHIM_Z, 0)
+def around(r, i) = (r * sin(pi * i / 7), -r * cos(pi * i / 7))
+# Half the top's ring, on the `side` (-1 left, 1 right) as you face the house.
+def half(side, z) = extrude2d([around(1.02, side * i) for i in range(8)] + [around(0.3, side * (7 - i)) for i in range(8)], 0, 0.31) | move(CHIM_X, -CHIM_Z, z)
+cap_topLeft = half(-1, CAP + 0.31)
+cap_topRight = half(1, CAP + 0.31)
+cap_bottomRight = half(1, CAP)
+cap_bottomLeft = half(-1, CAP)
 
 # ---- an arched window in the dome's right cheek, leant back with it
 WX = 0.82

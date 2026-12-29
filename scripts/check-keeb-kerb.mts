@@ -113,7 +113,7 @@ import { TUNING } from '../src/minigames/keebKerb/tuning.ts';
 import { createHero, type HeroPose } from '../src/minigames/keebKerb/hero.ts';
 import type { KeebKerbExpression } from '../src/minigames/keebKerb/figure.ts';
 import { type Look, PERSONA_REST as LOOK_REST } from '../src/minigames/keebKerb/personas.ts';
-import { KEEB_KERB_LOOK } from '../src/minigames/keebKerb/look.ts';
+import { KEEB_KERB_LOOK, QUARTERS, quarterAt } from '../src/minigames/keebKerb/look.ts';
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { EarChain, type EarBody, sinkInto } from '../src/minigames/keebKerb/earChain.ts';
 import { HERO_WIDTH } from '../src/minigames/keebKerb/sim.ts';
@@ -121,6 +121,7 @@ import { type BufferGeometry, Color, Euler, type Material, Matrix4, Mesh, type O
 import { readFileSync } from 'node:fs';
 import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
+import { createKeebKerbFigure } from '../src/minigames/keebKerb/figure.ts';
 import PERSONAS from '../src/art/assets/keebKerbPersonas.json' with { type: 'json' };
 import { PALETTE } from '../src/core/palette.ts';
 
@@ -670,7 +671,7 @@ for (const [index, definition] of LEVELS.entries()) {
   const hex = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
   const point = new Vector3();
   const colour = new Color();
-  /** Wears `ability` (past its spin), then reads the checks' colours and the front silhouette. */
+  /** Wears `ability` (past its spin), then reads the quarters' colours and the front silhouette. */
   const look = (ability: Ability | null): { checks: string; cells: Set<string> } => {
     for (let i = 0; i < 90; i++) hero.pose({ ...still, ability, time: 2 + i / 60, dt: 1 / 60 });
     hero.pose({ ...still, ability });
@@ -687,7 +688,7 @@ for (const [index, definition] of LEVELS.entries()) {
       }
       const paint = object.geometry.getAttribute('color');
       const slots = ARTIST_SLOTS.get(object.name);
-      if (paint && slots) for (let i = 0; i < paint.count; i++) if (slots[i] === 'checkA' || slots[i] === 'checkB') checks.add(hex(colour.fromBufferAttribute(paint, i).getHex()));
+      if (paint && slots) for (let i = 0; i < paint.count; i++) if ((QUARTERS as readonly string[]).includes(slots[i]!)) checks.add(hex(colour.fromBufferAttribute(paint, i).getHex()));
     });
     return { checks: [...checks].sort().join(' '), cells };
   };
@@ -696,9 +697,9 @@ for (const [index, definition] of LEVELS.entries()) {
     for (const cell of a) if (b.has(cell)) shared++;
     return 1 - shared / (a.size + b.size - shared);
   };
-  const approved = [hex(KEEB_KERB_LOOK.checkA), hex(KEEB_KERB_LOOK.checkB)].sort().join(' ');
+  const approved = KEEB_KERB_LOOK.quarters.map(hex).sort().join(' ');
   const plain = look(null);
-  if (plain.checks !== approved) fail(`the whole of her: with no power her checks are ${plain.checks}, not the approved ${approved}`);
+  if (plain.checks !== approved) fail(`the whole of her: with no power her quarters are ${plain.checks}, not the approved ${approved}`);
   const looks = new Map<string, { checks: string; cells: Set<string> }>([['no power', plain]]);
   for (const ability of ABILITIES) looks.set(ability, look(ability));
   const names = [...looks.keys()];
@@ -706,7 +707,7 @@ for (const [index, definition] of LEVELS.entries()) {
     for (const b of names.slice(i + 1)) {
       const one = looks.get(a)!;
       const other = looks.get(b)!;
-      if (one.checks === other.checks) fail(`the whole of her: ${a} and ${b} paint her checks the same (${one.checks})`);
+      if (one.checks === other.checks) fail(`the whole of her: ${a} and ${b} paint her quarters the same (${one.checks})`);
       const difference = change(one.cells, other.cells);
       if (difference < MIN_SILHOUETTE_CHANGE) {
         fail(`the whole of her: ${a} and ${b} look alike as the game draws her: silhouettes differ by ${difference.toFixed(2)} (${one.cells.size} and ${other.cells.size} cells), need ${MIN_SILHOUETTE_CHANGE}`);
@@ -714,14 +715,69 @@ for (const [index, definition] of LEVELS.entries()) {
     }
   }
   const back = look(null);
-  if (back.checks !== approved) fail(`the whole of her: after losing Boing her checks are ${back.checks}, not the approved ${approved}`);
+  if (back.checks !== approved) fail(`the whole of her: after losing Boing her quarters are ${back.checks}, not the approved ${approved}`);
   const left = change(back.cells, plain.cells);
   if (left > 0) fail(`the whole of her: after losing Boing her silhouette is ${left.toFixed(2)} off her own (${back.cells.size} cells, was ${plain.cells.size})`);
   hero.dispose();
   const closest = Math.min(...names.flatMap((a, i) => names.slice(i + 1).map((b) => change(looks.get(a)!.cells, looks.get(b)!.cells))));
   console.log(
-    `${failures.length === before ? 'ok  ' : '    '} the whole of her (the Artist's figure, as the game draws her): each power repaints her checks and changes her silhouette (closest pair ${closest.toFixed(2)}, need ${MIN_SILHOUETTE_CHANGE}); losing it puts her back exactly`,
+    `${failures.length === before ? 'ok  ' : '    '} the whole of her (the Artist's figure, as the game draws her): each power repaints her quarters and changes her silhouette (closest pair ${closest.toFixed(2)}, need ${MIN_SILHOUETTE_CHANGE}); losing it puts her back exactly`,
   );
+}
+
+// ------------------------------------------------------ his four quarters
+// Pink, yellow, red, green, clockwise from the top left as you face him, cut
+// dead straight: on both of the Artist's files and on the figure the keychain,
+// the balloon and the copy powers' fallback are made of.
+{
+  const before = failures.length;
+  const seen: string[] = [];
+  for (const [what, figure] of [
+    ['the hero', createKeebKerbGlbFigure(ARTIST_HERO, { outlines: false })],
+    ['the pet', createKeebKerbGlbFigure(ARTIST_PET, { outlines: false })],
+    ['the keychain', createKeebKerbFigure({ detail: 'low', outlines: false })],
+    ["the primitive hero's bean", createKeebKerbFigure({ expressive: true, outlines: false })],
+  ] as const) {
+    const paints = KEEB_KERB_LOOK.quarters.map((hex) => new Color(hex));
+    /** Each quarter's box, `[left, right, bottom, top]`, and how much of him it covers from straight in front. */
+    const boxes = paints.map(() => [Infinity, -Infinity, Infinity, -Infinity]);
+    const covers = paints.map(() => 0);
+    figure.root.traverse((object) => {
+      if (!(object instanceof Mesh) || !(object.name === 'keebKerb:ball' || object.name.startsWith('keebKerb-body') || object.parent?.name.startsWith('keebKerb-body'))) return;
+      const at = object.geometry.getAttribute('position');
+      const colour = object.geometry.getAttribute('color');
+      const index = object.geometry.getIndex();
+      const corner = (i: number): number => index?.getX(i) ?? i;
+      for (let t = 0; t < (index?.count ?? at.count); t += 3) {
+        const v = [corner(t), corner(t + 1), corner(t + 2)] as const;
+        const quarters = v.map((i) => paints.findIndex((paint) => Math.abs(paint.r - colour.getX(i)) + Math.abs(paint.g - colour.getY(i)) + Math.abs(paint.b - colour.getZ(i)) < 1e-3));
+        if (quarters[0]! < 0) continue; // the face
+        if (quarters.some((q) => q !== quarters[0])) fail(`his quarters: ${what} has a triangle in two of them (${quarters.join(', ')})`);
+        const box = boxes[quarters[0]!]!;
+        for (const i of v) {
+          box[0] = Math.min(box[0]!, at.getX(i));
+          box[1] = Math.max(box[1]!, at.getX(i));
+          box[2] = Math.min(box[2]!, at.getY(i));
+          box[3] = Math.max(box[3]!, at.getY(i));
+        }
+        const [a, b, c] = v;
+        const facing = ((at.getX(b) - at.getX(a)) * (at.getY(c) - at.getY(a)) - (at.getX(c) - at.getX(a)) * (at.getY(b) - at.getY(a))) / 2;
+        covers[quarters[0]!]! += Math.max(0, facing);
+      }
+    });
+    const level = boxes[0]![2]!;
+    const all = covers.reduce((sum, cover) => sum + cover, 0);
+    for (const [k, box] of boxes.entries()) {
+      const [left, right, bottom, top] = box as [number, number, number, number];
+      const name = QUARTERS[k]!;
+      const straight = (k === 0 || k === 3 ? right : left) ** 2 < 1e-8 && Math.abs((k < 2 ? bottom : top) - level) < 1e-4;
+      if (!straight || quarterAt(left + right, bottom + top - 2 * level) !== k) fail(`his quarters: ${what}'s ${name} runs x ${left.toFixed(4)} to ${right.toFixed(4)}, y ${bottom.toFixed(4)} to ${top.toFixed(4)}, not up to straight cuts at x 0 and y ${level.toFixed(4)}`);
+      if (Math.abs(covers[k]! / all - 0.25) > 0.05) fail(`his quarters: ${what}'s ${name} is ${((100 * covers[k]!) / all).toFixed(0)} % of him from in front, not a quarter`);
+    }
+    seen.push(`${what} ${covers.map((cover) => `${((100 * cover) / all).toFixed(0)} %`).join('/')}`);
+    figure.dispose();
+  }
+  console.log(`${failures.length === before ? 'ok  ' : '    '} his four quarters are cut straight, clockwise from the top left (${seen.join('; ')} of him from in front)`);
 }
 
 // ------------------------------------------------------ the ragdoll ears
@@ -1280,7 +1336,7 @@ for (const [index, definition] of LEVELS.entries()) {
       return best;
     };
     const L = KEEB_KERB_LOOK;
-    const base: Record<string, number> = { checkA: L.checkA, checkB: L.checkB, face: 0xffffff, ear: L.bodyShade, earInner: L.earInner, boot: L.boot, cuff: L.bootCuff, stem: L.sproutStem, leaf: L.sproutLeaf, paw: L.face };
+    const base: Record<string, number> = { ...Object.fromEntries(QUARTERS.map((name, k) => [name, L.quarters[k]!])), face: 0xffffff, ear: L.bodyShade, earInner: L.earInner, boot: L.boot, cuff: L.bootCuff, stem: L.sproutStem, leaf: L.sproutLeaf, paw: L.face };
     const want = new Color();
     let painted = 0;
     let wrong = 0;
