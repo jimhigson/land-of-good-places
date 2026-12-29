@@ -46,6 +46,23 @@ import { decal, toonMaterial } from '../style/materials';
  */
 const POOL_SIZE = 16;
 
+/** What sets one kind of puff apart from another. Dust is {@link DUST}; steam is `entities/EarSteam.ts`. */
+export interface PuffLook {
+  readonly name: string;
+  readonly count: number;
+  readonly colour: number;
+  readonly opacity: number;
+  /** Seconds. */
+  readonly life: number;
+  /** How far it goes the way it was sent, and up, metres. */
+  readonly along: number;
+  readonly up: number;
+  /** Its size as it is born and as it goes, of 22 cm; and how flat it is. */
+  readonly start: number;
+  readonly end: number;
+  readonly flat: number;
+}
+
 /** Seconds. Short: dust behind a runner settles almost at once. */
 const LIFETIME = 0.55;
 
@@ -57,6 +74,19 @@ const DRIFT_UP = 0.34;
 const START_SCALE = 0.42;
 const END_SCALE = 1.35;
 
+const DUST: PuffLook = {
+  name: 'effect.dustPuffs',
+  count: POOL_SIZE,
+  colour: PALETTE.pathSand,
+  opacity: 0.75,
+  life: LIFETIME,
+  along: DRIFT_BACK,
+  up: DRIFT_UP,
+  start: START_SCALE,
+  end: END_SCALE,
+  flat: 0.62,
+};
+
 export interface DustPuffs {
   /**
    * The group to add to the world. Puffs are positioned in its parent's
@@ -65,9 +95,10 @@ export interface DustPuffs {
   readonly root: Group;
   /**
    * Drops one puff at a world point, drifting along (`backX`, `backZ`) —
-   * which should point *behind* the runner, normalised.
+   * which should point *behind* the runner, normalised. `backY` where it is
+   * not sent along the ground; `strength` is its share of the size and the way.
    */
-  puff(x: number, y: number, z: number, backX: number, backZ: number): void;
+  puff(x: number, y: number, z: number, backX: number, backZ: number, backY?: number, strength?: number): void;
   /** Advances every live puff. Free to call when none are alive. */
   update(dt: number): void;
   dispose(): void;
@@ -82,24 +113,26 @@ interface Puff {
   originZ: number;
   backX: number;
   backZ: number;
-  /** Seconds lived, or `LIFETIME` when the slot is idle. */
+  backY: number;
+  strength: number;
+  /** Seconds lived, or its whole life when the slot is idle. */
   age: number;
 }
 
-export function createDustPuffs(): DustPuffs {
+export function createDustPuffs({ name, count, colour, opacity, life, along, up, start, end, flat }: PuffLook = DUST): DustPuffs {
   const root = new Group();
-  root.name = 'effect.dustPuffs';
+  root.name = name;
 
   // One low-poly blob, shared by every slot. Squashed on Y so it reads as
   // something settling on the ground rather than a ball bouncing off it.
   const geometry = new SphereGeometry(0.22, 8, 5);
 
   const puffs: Puff[] = [];
-  for (let i = 0; i < POOL_SIZE; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     // One material per slot rather than a shared one: per-puff opacity is the
     // whole animation, and a pool of twelve is far too small for the draw-call
     // saving of sharing to be worth losing that.
-    const material = toonMaterial(PALETTE.pathSand, { transparent: true, opacity: 0, glow: 0.5 });
+    const material = toonMaterial(colour, { transparent: true, opacity: 0, glow: 0.5 });
     const mesh = decal(new Mesh(geometry, material));
     mesh.visible = false;
     // Above the ground and the path decals, below the hop rainbow.
@@ -113,39 +146,43 @@ export function createDustPuffs(): DustPuffs {
       originZ: 0,
       backX: 0,
       backZ: 0,
-      age: LIFETIME,
+      backY: 0,
+      strength: 1,
+      age: life,
     });
   }
 
   let next = 0;
   let alive = 0;
 
-  function puff(x: number, y: number, z: number, backX: number, backZ: number): void {
+  function puff(x: number, y: number, z: number, backX: number, backZ: number, backY = 0, strength = 1): void {
     const slot = puffs[next % puffs.length];
     next += 1;
     if (!slot) return;
-    if (slot.age >= LIFETIME) alive += 1;
+    if (slot.age >= life) alive += 1;
 
     slot.originX = x;
     slot.originY = y;
     slot.originZ = z;
     slot.backX = backX;
     slot.backZ = backZ;
+    slot.backY = backY;
+    slot.strength = strength;
     slot.age = 0;
     slot.mesh.position.set(x, y, z);
-    slot.mesh.scale.set(START_SCALE, START_SCALE * 0.62, START_SCALE);
+    slot.mesh.scale.set(start * strength, start * strength * flat, start * strength);
     slot.mesh.visible = true;
-    slot.material.opacity = 0.75;
+    slot.material.opacity = opacity;
   }
 
   function update(dt: number): void {
     if (alive === 0) return;
     for (const slot of puffs) {
-      if (slot.age >= LIFETIME) continue;
+      if (slot.age >= life) continue;
       slot.age += dt;
-      const t = clamp01(slot.age / LIFETIME);
+      const t = clamp01(slot.age / life);
       if (t >= 1) {
-        slot.age = LIFETIME;
+        slot.age = life;
         slot.mesh.visible = false;
         alive -= 1;
         continue;
@@ -155,15 +192,15 @@ export function createDustPuffs(): DustPuffs {
       // dust actually does — most of the travel is in the first third.
       const ease = smoothstep(0, 1, t);
       slot.mesh.position.set(
-        slot.originX + slot.backX * DRIFT_BACK * ease,
-        slot.originY + DRIFT_UP * ease,
-        slot.originZ + slot.backZ * DRIFT_BACK * ease,
+        slot.originX + slot.backX * along * slot.strength * ease,
+        slot.originY + slot.backY * along * slot.strength * ease + up * slot.strength * ease,
+        slot.originZ + slot.backZ * along * slot.strength * ease,
       );
 
-      const scale = START_SCALE + (END_SCALE - START_SCALE) * ease;
-      slot.mesh.scale.set(scale, scale * 0.62, scale);
+      const scale = (start + (end - start) * ease) * slot.strength;
+      slot.mesh.scale.set(scale, scale * flat, scale);
       // Holds for the first third, then goes. Linear reads as switched off.
-      slot.material.opacity = 0.75 * (1 - smoothstep(0.33, 1, t));
+      slot.material.opacity = opacity * (1 - smoothstep(0.33, 1, t));
     }
   }
 

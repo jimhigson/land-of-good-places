@@ -64,6 +64,7 @@ import { screenBasis3D, screenRightOf, screenUpOf, type ScreenBasis3D } from '..
 import { screenBasis3DAt } from '../src/world/up.ts';
 import { screenDistance } from '../src/core/contentFrame.ts';
 import { PHONE_VIEWPORT, TAP_FINGER_METRES, TAP_FINGER_PIXELS } from '../src/world/tapSpacing.ts';
+import { Player } from '../src/entities/Player.ts';
 import { STALL_PLACEMENTS } from '../src/minigames/stallPlacement.ts';
 
 const problems: string[] = [];
@@ -358,6 +359,34 @@ for (const viewport of VIEWPORTS) {
   );
 }
 
+// One keyring and the visit is over (Jim, 28 December 2026), whichever way: had, taken off, put on again.
+{
+  shop.closeView();
+  shop.attachPlayer(quietly(() => new Player(world.physics, new IsoCamera(), new Vector3())));
+  let elapsed = 1000;
+  const run = (seconds: number, each = (): void => undefined): void => {
+    for (let t = 0; t < seconds; t += 1 / 30) {
+      elapsed += 1 / 30;
+      shop.update({ dt: 1 / 30, elapsed } as unknown as Parameters<typeof shop.update>[0]);
+      each();
+    }
+  };
+  const id = zones[0]!.id;
+  for (const act of ['Collect', 'Take off', 'Wear']) {
+    shop.openView();
+    run(1);
+    const action = shop.interactZones().find((zone) => zone.id === id)?.actions?.()[0];
+    if (!action?.label.startsWith(act)) problems.push(`a visit to ${act}: the first keyring offers "${action?.label ?? 'nothing'}"`);
+    action?.run();
+    let offered = 0;
+    run(8, () => {
+      offered += shop.interactZones().filter((zone) => zone.id !== 'stall:keychain').length;
+    });
+    if (shop.interactZones()[0]?.id !== 'stall:keychain') problems.push(`a visit to ${act}: 8 s after it she is still at the cart`);
+    if (offered > 0) problems.push(`a visit to ${act}: more keyrings were on offer before it ended`);
+  }
+  notes.push('collected, taken off, put on: each ended the visit');
+}
 shop.closeView();
 
 for (const note of notes) console.log(`  ${note}`);

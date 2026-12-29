@@ -560,7 +560,7 @@ export class KeychainShop implements GameSystem {
       standRadius: REACH,
       highlight: highlightObject(this.group),
       actions: () =>
-        !this.player || this.player.riding
+        !this.player || this.player.riding || this.view.resting
           ? []
           : pressAction('See the keyrings!', () => this.beginView(), 'key', firstKeyring()),
     };
@@ -606,6 +606,7 @@ export class KeychainShop implements GameSystem {
     const existing = state.inventory.find((item) => item.id === keyring.id);
     if (existing) {
       gameStore.setWornKeychain(existing.uid);
+      gameStore.tellAgain(keyring.id);
       this.view.show();
       return;
     }
@@ -627,6 +628,7 @@ export class KeychainShop implements GameSystem {
   private takeOff(): void {
     gameStore.setWornKeychain(null);
     playOpenChime();
+    this.view.show();
   }
 
   /**
