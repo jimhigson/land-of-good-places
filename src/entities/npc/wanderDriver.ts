@@ -309,6 +309,14 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     this.journey.abandon();
   }
 
+  /** Put down somewhere to be met (`NpcSystem.bringToMeet`): stand here, looking that way, then go on as ever. */
+  waitHere(seconds: number, lookYaw: number): void {
+    this.journey.abandon();
+    this.pausing = true;
+    this.pauseRemaining = this.lookRemaining = seconds;
+    this.lookYaw = lookYaw;
+  }
+
   /**
    * Which space this child is *heading for* — not where they are.
    *

@@ -13,6 +13,7 @@ import {
   crowdHair,
 } from '../../art/models/kidLooks';
 import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpacks';
+import type { CrowdClothes } from '../../art/models/shirts';
 import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
 import { Rng, TAU } from '../../core/mathUtils';
 import type { FrameContext, GameSystem } from '../../core/types';
@@ -33,7 +34,7 @@ import { NameLabel } from '../../ui/NameLabel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { InstancedCrowd, type CrowdMember } from './InstancedCrowd';
-import { BLUE_EYE_VARIANT, EYE_VARIANT_COUNT, KidCrowd, type KidColours } from './kidCrowd';
+import { BLUE_EYE_VARIANT, BROWN_EYE_VARIANT, EYE_VARIANT_COUNT, KidCrowd, type KidColours } from './kidCrowd';
 import { NpcCharacter } from './NpcCharacter';
 import type { CharacterDriver } from './driver';
 import { characterModelAvatar, type NpcAvatar } from './npcAvatar';
@@ -223,6 +224,10 @@ export const PLAYER_SEPARATION = CHILD_FOOTPRINT / 2 + PLAYER_RADIUS;
  */
 const EVERY_FRAME_NEAR_PLAYER = CHAT_GIVEUP_RADIUS + 2;
 
+/** `/spawn?meet=`: how far in front of her the child is put, metres, and how long they wait there. */
+const MEET_DISTANCE = 2.6;
+const MEET_SECONDS = 20;
+
 /** How far behind its child a pet trails, in metres. */
 const PET_TRAIL = 1.15;
 
@@ -345,6 +350,12 @@ interface PinnedKidSpec {
   readonly outfit?: number;
   readonly shoe?: number;
   readonly bag?: number;
+  /** Crowd-only: the shirt, with this child's own name on the back of a football one. Plain without. */
+  readonly clothes?: Omit<CrowdClothes, 'name'>;
+  /** Crowd-only: which pair of shoes. */
+  readonly shoes?: ShoeKind;
+  /** How tall, as a share of the model's own height. */
+  readonly scale?: number;
   /** Crowd-only: which baked face variant to use. See {@link BLUE_EYE_VARIANT}. */
   readonly eyeVariant?: number;
   /** Individual-model-only: a literal eye colour. Defaults to `ART.kidEye`. */
@@ -403,12 +414,31 @@ const RUMI: PinnedKidSpec = {
 };
 
 /**
+ * Eli (Jim, 29 December 2026): brown hair, light skin and the red-and-white
+ * football kit. Everything that shows is said here, nothing rolled, because
+ * the slot, and so its rolls, moves when the player has a pinned child's name.
+ */
+const ELI: PinnedKidSpec = {
+  name: 'Eli',
+  hair: PALETTE.hair,
+  hairStyle: 'short',
+  // 'Fair' (`KID_SKIN_TONES[1]`).
+  skin: ART.kidSkin,
+  eyeVariant: BROWN_EYE_VARIANT,
+  clothes: { shirt: 'football', kit: 'redWhite', number: 7, skirt: null },
+  outfit: ART.kitRed,
+  shoe: PALETTE.shoe,
+  shoes: 'plain',
+  scale: 0.96,
+};
+
+/**
  * The whole pinned cast. Order does not matter — see `pinnedSlots` below,
  * which assigns fixed slot indices at construction time, not here — but
  * names must never repeat, including against {@link KID_NAMES}'s general
  * pool: `pickNames` filters every one of these out before drawing.
  */
-const PINNED_KIDS: readonly PinnedKidSpec[] = [ETHAN, ELERI, RUMI];
+const PINNED_KIDS: readonly PinnedKidSpec[] = [ETHAN, ELERI, RUMI, ELI];
 
 /**
  * Whether a pinned kid's look exceeds what the shared instanced crowd can
@@ -810,6 +840,7 @@ export class NpcSystem implements GameSystem {
             outfit: pinned.outfit ?? rolledColours.outfit,
             shoe: pinned.shoe ?? rolledColours.shoe,
             bag: pinned.bag ?? rolledColours.bag,
+            ...(pinned.clothes ? { clothes: { ...pinned.clothes, name } } : {}),
           }
         : { ...rolledColours, clothes: crowdClothes(i, name) };
 
@@ -830,8 +861,10 @@ export class NpcSystem implements GameSystem {
 
       const backpack =
         CROWD_BACKPACK_KINDS[bagRng.int(0, CROWD_BACKPACK_KINDS.length - 1)] ?? 'satchel';
-      const shoes = CROWD_SHOE_KINDS[shoeRng.int(0, CROWD_SHOE_KINDS.length - 1)] ?? 'plain';
-      const scale = rng.range(0.86, 1.04);
+      const rolledShoes = CROWD_SHOE_KINDS[shoeRng.int(0, CROWD_SHOE_KINDS.length - 1)] ?? 'plain';
+      const shoes = pinned?.shoes ?? rolledShoes;
+      const rolledScale = rng.range(0.86, 1.04);
+      const scale = pinned?.scale ?? rolledScale;
 
       // A pinned kid is somebody the family asked for, as they asked: never
       // handed a chair nobody asked for.
@@ -1048,6 +1081,21 @@ export class NpcSystem implements GameSystem {
    */
   get children(): readonly NpcCharacter[] {
     return this.crowdChildren;
+  }
+
+  /**
+   * **`/spawn?meet=eli`**: that child of the crowd put down in front of
+   * somebody standing at `at` and facing `facing`, turned to them, to wait
+   * there {@link MEET_SECONDS}. Whether there is such a child.
+   */
+  bringToMeet(name: string, at: Readonly<Vector3>, facing: number): boolean {
+    const index = this.crowdChildren.findIndex((child) => child.name.toLowerCase() === name.toLowerCase());
+    const child = this.crowdChildren[index];
+    if (!child) return false;
+    const back = facing + Math.PI;
+    child.stepThroughDoor(at.x + Math.sin(facing) * MEET_DISTANCE, at.y, at.z + Math.cos(facing) * MEET_DISTANCE, back);
+    this.wanderDrivers[index]?.waitHere(MEET_SECONDS, back);
+    return true;
   }
 
   /**

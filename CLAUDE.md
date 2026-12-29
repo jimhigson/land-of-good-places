@@ -943,6 +943,9 @@ given co-ordinate."*
 - **`facing=deg`** — the same yaw `Player.facing` keeps, in degrees: `0` looks
   along +Z, `90` along +X. Optional; omitted, she turns to look at the middle
   of the park, so a URL with no bearing in it still opens on something.
+- **`meet=eli`** — that child of the crowd, by name, put down in front of her
+  and facing her for about twenty seconds, then off about the park as ever.
+  Optional; for anybody in `PINNED_KIDS` (`NpcSystem.ts`), or the rest.
 - **Works on a fresh profile and on a returning save**, exactly as the ride
   deep links do — the welcome-back prompt is skipped either way, because
   there is nobody to ask. On a returning save it deliberately ignores

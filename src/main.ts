@@ -828,6 +828,8 @@ interface DebugSpawnParams {
  *   look at the middle of the park, so a URL with no bearing in it still opens
  *   on something.
  * - **`timeOfDay`** is `HH:MM`, the hour it opens at. Optional.
+ * - **`meet`** is a child of the crowd by name, put in front of her and facing
+ *   her: `/spawn?pos=0,14&facing=180&meet=eli` (`Game.meetChild`). Optional.
  *
  * **Nothing here throws on a hand-typed URL** — the same promise
  * {@link parseVector3} makes, and for the same reason: these are typed by
@@ -2034,6 +2036,12 @@ async function finishLaunch(
             deepLink.spawn.facing,
             deepLink.spawn.timeOfDay,
           );
+        }
+        {
+          const meet = new URLSearchParams(location.search).get('meet');
+          if (meet !== null && !game.meetChild(meet)) {
+            console.warn(`Land of Good Places: /spawn?meet=${meet}: no child of that name is in this park.`);
+          }
         }
         break;
       case 'map':
