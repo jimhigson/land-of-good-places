@@ -13,27 +13,15 @@
  * `modulepreload` that is dropped is remembered as a module that failed, for as
  * long as the page lives: `import('./main')` then fails though every file is
  * there, and she gets "The park could not open". A `preload` that is dropped is
- * only fetched again. `check:boot-chunk` holds the built page to it.
+ * only fetched again. The first script's own files can be dropped too: the page
+ * opens itself again for those (`index.html`). `check:boot-chunk` holds the built
+ * page to both.
  */
 import { BOOT_DYNAMIC } from './modelFilesPlugin.mjs';
 
 /** Rapier's own module and its engine, which `src/physics/rapier.ts` imports. */
 const PHYSICS = /@dimforge[\\/]rapier3d-compat[\\/]/;
 const ENGINE = /rapier_wasm3d_bg.*\.wasm$/;
-
-/**
- * **A page whose first script never ran loads again, once.** The entry and what
- * it imports can be dropped the same way, and then nothing of the game's is
- * running to say so: she would sit at the splash for ever (4 to 11 boots in a
- * thousand on CI). The script's own error is the only sign, so it is heard here,
- * in the page. Once a minute at most, and not with no connection and no worker
- * to load it from.
- */
-const LOAD_AGAIN =
-  "addEventListener('error',function(e){var s=e.target;if(!s||s.tagName!=='SCRIPT'||s.type!=='module')return;" +
-  "if(!navigator.onLine&&!(navigator.serviceWorker&&navigator.serviceWorker.controller))return;" +
-  "try{var k='lgp:loaded-again';if(Date.now()-Number(sessionStorage.getItem(k))<60000)return;sessionStorage.setItem(k,String(Date.now()))}catch(x){return}" +
-  'location.reload()},true)';
 
 /** @returns {import('vite').Plugin} */
 export function earlyGamePlugin() {
@@ -62,7 +50,6 @@ export function earlyGamePlugin() {
         const engine = Object.keys(bundle).find((name) => ENGINE.test(name));
         if (!engine || wanted.size < facades.size) throw new Error('early-game: the game or its physics engine is not in the build under the name this looks for');
         const tags = [
-          { tag: 'script', children: process.env.PROBE_OLD ? '' : LOAD_AGAIN, injectTo: /** @type {const} */ ('head-prepend') },
           ...[...wanted]
             .filter((name) => !html.includes(name))
             .map((name) => ({ tag: 'link', attrs: { rel: 'preload', as: 'script', crossorigin: true, href: `/${name}` }, injectTo: /** @type {const} */ ('head') })),

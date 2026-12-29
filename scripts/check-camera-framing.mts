@@ -451,6 +451,21 @@ async function install(page: Page): Promise<void> {
       w2.__selectedInstead = id;
       return false;
     };
+    // The mouse's click, which does the thing it is on where a tap only chooses it (27 Dec 2026): walked
+    // through, it must not be begun at all, or she walks to the ride it landed on and gets on.
+    const click = g.selection.handleClick;
+    g.selection.handleClick = function (this: any, x: number, y: number) {
+      this.ndc.set(x, y);
+      const id = this.pointedAt(this.deps.zones())?.id;
+      if (id === undefined || !w2.__walkThroughSelection) {
+        const did = click.call(this, x, y);
+        if (did) w2.__taps.push(`something a click does (${id})`);
+        return did;
+      }
+      w2.__taps.push(`something a click does (${id}), walked anyway`);
+      w2.__selectedInstead = id;
+      return false;
+    };
     const navigate = g.tapNavigator.handleTap;
     g.tapNavigator.handleTap = function (this: unknown, ...args: unknown[]) {
       w2.__taps.push('the navigator');

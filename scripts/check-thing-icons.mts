@@ -27,6 +27,11 @@
  * (asks for the colour form), the keycap combiner U+20E3, regional-indicator
  * flags, and a numeric entity (`&#x1F511;`) that spells any of them.
  *
+ * One character of that set is let through: a bare ©. A licence asks for that
+ * exact mark on the page (`readerWords.ts`), it is a Latin-1 letter every text
+ * font has, and no device paints it as a picture unless U+FE0F asks for that,
+ * which still fails here.
+ *
  * ## What it reads
  *
  * - every `.ts` under `src/`, through the syntax tree: a string, a template's
@@ -45,7 +50,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { forEachNode, lineIndex, parseTypeScript, type Node } from './ts-ast.mts';
 
-const EMOJI = /\p{Extended_Pictographic}|️|⃣|\p{Regional_Indicator}/u;
+const EMOJI = /(?!©(?!\uFE0F))\p{Extended_Pictographic}|️|⃣|\p{Regional_Indicator}/u;
 const EMOJI_EACH = new RegExp(EMOJI.source, 'gu');
 
 /** `&#x1F511;` and `&#128273;` spelled out, so an entity cannot smuggle one in. */
