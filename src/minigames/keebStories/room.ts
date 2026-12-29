@@ -3,6 +3,7 @@ import { hasWalk, type AssetHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
 import { toonMaterial } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
+import { chewNod } from '../../entities/parade/chew';
 import { createHouseProps } from './props';
 import { STOOL_TOP } from './sizes';
 
@@ -92,6 +93,8 @@ export interface GuestsPose {
   readonly wind?: number;
   /** Metres they and their stools are off the floor. */
   readonly lift?: number;
+  /** How much they are chewing, 0 to 1. */
+  readonly chew?: number;
 }
 
 export interface Guests {
@@ -106,17 +109,21 @@ export function seatGuests(room: Room, pets: readonly AssetHandle[]): Guests {
     handle.root.position.set(x, 0, z);
     const stool = room.put('stool', x, 0, z);
     room.scene.add(handle.root);
-    return { handle, stool, x, z, face: null as Expression | null };
+    return { handle, stool, x, z, face: null as Expression | null, nod: hasWalk(handle) ? handle.head.rotation.x : 0 };
   });
   return {
-    pose(at, dt, { face, look, hop, wind = 0, lift = 0 }) {
+    pose(at, dt, { face, look, hop, wind = 0, lift = 0, chew = 0 }) {
       for (const [i, guest] of guests.entries()) {
         const { root } = guest.handle;
         guest.stool.position.y = lift;
         root.position.set(guest.x + wind * 0.12, STOOL_TOP + lift + Math.abs(Math.sin(at * 5 + i)) * 0.09 * hop, guest.z);
         root.rotation.set(0, Math.atan2(look[0] - guest.x, look[1] - guest.z), -wind * 0.16);
         if (hasWalk(guest.handle) && guest.face !== face) guest.handle.setExpression((guest.face = face));
+        // Some put their heads where they want them in `update`, and some never touch them.
+        const head = hasWalk(guest.handle) ? guest.handle.head : null;
+        if (head) head.rotation.x = guest.nod;
         guest.handle.update?.(dt, at);
+        if (head) head.rotation.x += chewNod(at + i) * chew;
       }
     },
     dispose() {

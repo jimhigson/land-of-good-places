@@ -4,11 +4,12 @@ import { playBite, playBreathIn, playBurp, playGulp, playLiftDing, playOpenChime
 import { blinking, createHer, type HerPose } from '../her';
 import { createHim, type HimPose } from '../him';
 import { createRoom, seatGuests } from '../room';
+import { shareOut } from '../share';
 import { createEye } from '../shots';
 import { KEEB_KERB_SIZE, STOOL_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { ease, swell } from '../timetable';
-import { AT, VISITS, type Visit } from './script';
+import { AT, PET_BITES, VISITS, type Visit } from './script';
 import { CAKE_SHOTS } from './shots';
 
 const HER = [-1.15, 0.35] as const;
@@ -48,6 +49,14 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
   });
   const cherry = put('bigcherry', 0, 0, 0);
   const slice = put('slice', 0, 0, 0);
+  // Hers to look at a while yet: her pets do not wait.
+  const shared = shareOut(room, pets, {
+    name: 'petcake',
+    size: 1.1,
+    flight: (i) => ({ from: AT.saved + 0.7 + i * 0.16, to: AT.saved + 1.9 + i * 0.16 }),
+    bites: PET_BITES,
+    tipped: 0.35,
+  });
 
   // ---- who he says he is
   const moustache = put('moustache', 0, 0, 0);
@@ -231,7 +240,10 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     }
 
     const glad = swell(at, AT.saved, AFTER, 0.3);
-    guests.pose(at, dt, { face: herFace(at), look: [figure.root.position.x, 1.6], hop: glad });
+    const chew = shared.chewing(at);
+    guests.pose(at, dt, { face: herFace(at), look: [figure.root.position.x, 1.6], hop: glad * (1 - 0.8 * chew), chew });
+    // Out from behind the slice.
+    shared.pose(at, (into, turned) => turned.copy(slice.quaternion) && into.copy(him.rightHand).add(at3.set(0, 0.2, -0.05)), at > AT.saved + 0.7 ? ease(at, AT.saved + 0.7, AT.saved + 0.9) : 0);
     lamp.rotation.z = Math.sin(at * 1.3) * 0.03;
     if (at >= AT.cherry - 0.1) her.crown(crown);
     else {
@@ -255,6 +267,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     [AT.burp, playBurp],
     [AT.saved + 0.1, playOpenChime],
     [AT.pop, playYum],
+    ...(pets.length > 0 ? PET_BITES.map((bite): Cue => [bite, playBite]) : []),
   ];
   pose(0, 0);
   return {

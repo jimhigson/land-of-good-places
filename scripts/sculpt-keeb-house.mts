@@ -73,7 +73,7 @@ sculta(['render', '--scene', '--view', process.argv[2] ?? 'iso', '--size', '1000
 holdToBudget(glbPath);
 
 // Everything on the table and in the room, set out in rows.
-const parts = [...dinnerSource.matchAll(/^([a-z]+)_([a-z]+) = /gm)].map(([, thing, colour]) => ({ thing: thing!, colour: colour! }));
+const parts = [...dinnerSource.matchAll(/^([a-z]+)_([a-z]+) = /gm)].map(([, thing, colour]) => ({ thing: thing!, colour: colour! })).filter(({ thing }) => thing !== 'paint');
 const things = [...new Set(parts.map(({ thing }) => thing))];
 const rows = parts
   .map(({ thing, colour }) => {

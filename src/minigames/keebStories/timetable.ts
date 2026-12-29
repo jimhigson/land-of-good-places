@@ -8,6 +8,8 @@ export interface Line {
   readonly from: number;
   readonly to: number;
   readonly says: string;
+  /** Instead, when she has brought a pet. */
+  readonly withPets?: string;
 }
 
 /** Something on its way from one place to another. */

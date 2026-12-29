@@ -70,6 +70,13 @@ export function clashOf(a: Shape, b: Shape, least = 0, may: (x: number, y: numbe
   return other ?? one;
 }
 
+/** From the corners of one to the skin of the other, metres, at the nearest. */
+export function nearest(from: Shape, into: Shape): number {
+  let best = Infinity;
+  for (let i = 0; i < from.corners.length; i += 3) best = Math.min(best, distanceTo(into, from.corners[i]!, from.corners[i + 1]!, from.corners[i + 2]!, 0));
+  return best;
+}
+
 function deepest(from: Shape, into: Shape, least: number, may: (x: number, y: number, z: number) => boolean): Clash | null {
   const { corners } = from;
   const { low, high } = into;

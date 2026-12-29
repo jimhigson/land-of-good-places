@@ -11,6 +11,7 @@ import { PET_CLOTHES, loadPetClothes, measurePetFit, needsPetClothes, outfitToDr
 import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
 import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../../core/constants';
+import { chewNod } from './chew';
 import { HerWay, type WayPoint } from './herWay';
 import type { Interest } from './interests';
 import type { ShopItem } from '../../world/building/shops/catalogue';
@@ -365,7 +366,7 @@ const BROWSE_NOD = 0.08;
 const TABLE_ARRIVE_RADIUS = 0.55;
 
 /**
- * How far a pet's head dips into its bowl, in radians, and how much it chews.
+ * How far a pet's head dips into its bowl, in radians; `chew.ts` is how much it chews.
  *
  * Positive is down — the parade's idle look-up is negative (see {@link pose}).
  * The head is the only joint that moves: a pet standing at a bowl with its
@@ -373,7 +374,6 @@ const TABLE_ARRIVE_RADIUS = 0.55;
  * what makes it read as *stopped to eat* rather than as walking on the spot.
  */
 const TABLE_HEAD_DIP = 0.45;
-const TABLE_CHEW = 0.09;
 
 
 /** A body's own left-right axis, which a recline turns about. */
@@ -2621,7 +2621,7 @@ export class ParadeMember {
         creature.head.rotation.x = this.eating
           ? this.table?.browse
             ? BROWSE_HEAD_LIFT + Math.sin(elapsed * 2.6) * BROWSE_NOD
-            : TABLE_HEAD_DIP + Math.sin(elapsed * 6.1) * TABLE_CHEW
+            : TABLE_HEAD_DIP + chewNod(elapsed)
           : // Stopped to look at something of its own: nose down in a flower, up at a tree or at her.
             this.wander.looking && !this.wander.inLine && this.gait < 0.3
             ? lookPitch(this.wander.looking.kind, elapsed)

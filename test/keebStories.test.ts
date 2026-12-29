@@ -6,6 +6,8 @@ import keebKerbUrl from '../src/art/assets/keebKerb.glb?url';
 import { modelBytes } from '../src/core/modelFile.ts';
 import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
+import { AT as CAKE_AT, PET_BITES as CAKE_BITES } from '../src/minigames/keebStories/cake/script.ts';
+import { AT as DINNER_AT, BITES as DINNER_BITES } from '../src/minigames/keebStories/dinner/script.ts';
 import { openBigMouth } from '../src/minigames/keebStories/bigMouth.ts';
 import { createKeebStory } from '../src/minigames/keebStories/KeebStories.ts';
 import { askForStory, nextStory, STORY_NAMES, takeStory } from '../src/minigames/keebStories/names.ts';
@@ -15,7 +17,7 @@ import type { SaveFile } from '../src/state/save.ts';
 import { KEEB_STORIES_SECRET } from '../src/state/secrets.ts';
 import { gameStore } from '../src/state/store.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
-import { clashOf, shapeOf, type Shape } from './support/clashes.ts';
+import { clashOf, nearest, shapeOf, type Shape } from './support/clashes.ts';
 
 /** Every story Keeb-Kerb has holds together, and she sees them all before one comes round again. */
 const asset = await readKeebKerbAsset('hero', modelBytes(keebKerbUrl), { images: false });
@@ -50,10 +52,11 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
   });
 
   it('gives her time to read each thing that is said, one at a time', () => {
-    story.lines.forEach(({ from, to, says }, i) => {
+    const lines = story.lines.flatMap(({ withPets, ...line }) => [line, { ...line, says: withPets ?? line.says }]);
+    lines.forEach(({ from, to, says }, i) => {
       // Half a second to see it, and four words a second.
       expect(to - from, says).toBeGreaterThanOrEqual(0.5 + says.split(' ').length / 4);
-      expect(from, says).toBeGreaterThanOrEqual(story.lines[i - 1]?.to ?? 0);
+      expect(from, says).toBeGreaterThanOrEqual(story.lines[(i >> 1) - 1]?.to ?? 0);
       expect(says.length, says).toBeLessThanOrEqual(36);
     });
     expect(story.lines.at(-1)!.to).toBeLessThanOrEqual(story.end);
@@ -140,6 +143,64 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     stage.dispose();
     expect(measured).toBeGreaterThan(500);
     expect(Object.fromEntries(clashes)).toEqual({});
+  }, 120_000);
+});
+
+describe.each([
+  ['dinner', 'petbit', DINNER_BITES, DINNER_AT.share],
+  ['cake', 'petcake', CAKE_BITES, CAKE_AT.saved],
+] as const)('the food he shares at the end of %s', (name, bit, bites, shares) => {
+  // One of every body there is, and three at once.
+  const lines = [['pet.bunny'], ['pet.ripika', 'pet.mouse', 'pet.snakeMint'], ['pet.puff', 'pet.axolotl', 'pet.kitten'], ['pet.snakeRainbow', 'pet.ripikaWild', 'pet.puff']];
+  beforeEach(() => {
+    // Trilla's notes are painted as she is made.
+    const ink: object = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ink }) });
+  });
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it.each(lines.flatMap((ids) => (STORIES[name].afoot ? [false, true] : [false]).map((wheelchair) => [ids.join(', '), wheelchair, ids] as const)))('gives %s a bit each, up to the mouth and less after each bite (wheelchair: %s)', async (_, wheelchair, ids) => {
+    const pets = await Promise.all(ids.map(async (id) => {
+      const item = shopItem(id)!;
+      await item.body?.load();
+      return item.model();
+    }));
+    const [her, him] = [createKid({ wheelchair }), createKeebKerbGlbFigure(asset)];
+    const stage = STORIES[name].stage({ him, her, guests: pets, calm: false });
+    const bits: Object3D[] = [];
+    const solid: Object3D[] = [];
+    stage.scene.traverse((object) => {
+      const what = /^keebHouse:(.+)/.exec(object.name)?.[1];
+      if (what === bit) bits.push(object);
+      else if (what && (FURNITURE.test(what) || /^bigcake/.test(what))) solid.push(object);
+    });
+    expect(bits).toHaveLength(ids.length);
+    const sizes: number[][] = ids.map(() => []);
+    for (let at = shares; at < STORIES[name].end; at += STEP) {
+      stage.pose(at, STEP);
+      stage.scene.updateMatrixWorld(true);
+      const bitten = bites.filter((bite) => at >= bite).length;
+      for (const [i, one] of bits.entries()) {
+        expect(one.visible, `${ids[i]}'s at ${at.toFixed(1)} s`).toBe(bitten < bites.length && (one.visible || at > bites[0]! - 1));
+        if (!one.visible) continue;
+        const piece = shapeOf('bit', [one])!;
+        const what = `${ids[i]}'s at ${at.toFixed(2)} s`;
+        for (const other of [her.root, him.root, ...pets.map(({ root }) => root), ...solid]) {
+          if (!other.visible || (other === him.root && at < shares + 1.5)) continue;
+          // His own hand has it until it goes; nobody else is touched, and its own pet no deeper than its lips.
+          const clash = clashOf(piece, shapeOf(other.name, [other])!, 0.02);
+          expect(clash && `${other.name} ${(clash.deep * 100).toFixed(1)} cm`, what).toBeNull();
+        }
+        if (at < bites[0]! - 0.05) continue;
+        // On its mouth: as near its face as makes no odds.
+        const face = shapeOf('pet', [pets[i]!.root])!;
+        const gap = Math.min(nearest(piece, face), nearest(face, piece));
+        expect(gap, `${what}: from its face`).toBeLessThan(0.03);
+        sizes[i]!.push(one.scale.x);
+      }
+    }
+    for (const each of sizes) expect(new Set(each).size, 'sizes it is seen at').toBe(bites.length);
+    stage.dispose();
   }, 120_000);
 });
 

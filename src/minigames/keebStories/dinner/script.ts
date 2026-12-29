@@ -4,6 +4,7 @@
  * function of the seconds since the curtain opened, so a pause or a hidden tab
  * leaves nothing to put right. `stage.ts` draws it.
  */
+import { biteAt, EAT_BITES } from '../../../ui/chime';
 import { LINED_UP, swell, type Flight, type Line } from '../timetable';
 
 export type Dish = 'burger' | 'pizza' | 'pie' | 'cake' | 'jelly' | 'roast' | 'noodles' | 'berries' | 'melon' | 'corn' | 'loaf' | 'sundae';
@@ -48,6 +49,9 @@ export const AT = {
   end: 35,
 } as const;
 
+/** When she, he and her pets bite. */
+export const BITES: readonly number[] = Array.from({ length: EAT_BITES }, (_, n) => AT.munch + biteAt(n));
+
 /** All he says. */
 export const LINES: readonly Line[] = [
   { from: AT.tada, to: AT.feast - 0.1, says: 'Ta-da! I made dinner!' },
@@ -57,7 +61,7 @@ export const LINES: readonly Line[] = [
   { from: AT.burp, to: AT.plate - 0.2, says: 'BURP!' },
   { from: AT.oops, to: AT.hidden - 0.1, says: 'Oh no! I ate it all.' },
   { from: AT.hidden + 0.2, to: AT.snap + 0.2, says: 'But I hid a biscuit!' },
-  { from: AT.share, to: AT.caught, says: 'Half for you!' },
+  { from: AT.share, to: AT.caught, says: 'Half for you!', withPets: 'Some for everyone!' },
 ];
 
 /**

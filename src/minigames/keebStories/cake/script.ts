@@ -24,6 +24,9 @@ export const AT = {
   end: 34,
 } as const;
 
+/** Her pets' bites of theirs. */
+export const PET_BITES: readonly number[] = [0.2, 0.8, 1.4].map((later) => AT.cherry + later);
+
 /** Each time he comes: in, what he says, she looks away, the bite, she looks back, and off again. */
 export interface Visit {
   readonly from: number;
@@ -49,6 +52,6 @@ export const LINES: readonly Line[] = [
   { from: VISITS[2].here, to: VISITS[2].away, says: 'I am a plant.' },
   { from: AT.burp, to: AT.me - 0.3, says: 'BURP!' },
   { from: AT.me, to: AT.saved - 0.2, says: 'Oops! It was me!' },
-  { from: AT.saved, to: AT.cherry - 0.2, says: 'I saved you some!' },
+  { from: AT.saved, to: AT.cherry - 0.2, says: 'I saved you some!', withPets: 'I saved some for everyone!' },
   { from: AT.cherry, to: AT.end - 0.6, says: 'You have the cherry!' },
 ];

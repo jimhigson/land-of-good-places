@@ -61,7 +61,7 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
       last = at;
       stage.pose(at, dt);
       const line = story.lines.find(({ from, to }) => at >= from && at < to);
-      say?.show(line?.says ?? null, stage.crown, stage.camera);
+      say?.show((out.length > 0 ? line?.withPets : undefined) ?? line?.says ?? null, stage.crown, stage.camera);
       if (elapsed >= story.end) context?.finish({ id: 'keebHouse', outcome: 'finished', seconds: elapsed });
     },
     resize: stage.resize,

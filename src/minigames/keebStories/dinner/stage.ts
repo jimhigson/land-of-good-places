@@ -1,7 +1,7 @@
 import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { KidHandle } from '../../../art/models/kid';
 import type { Expression } from '../../../art/style/faces';
-import { biteAt, EAT_BITES, playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playSurpriseChime } from '../../../ui/chime';
+import { EAT_BITES, playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playSurpriseChime } from '../../../ui/chime';
 import { openBigMouth, type BigMouth } from '../bigMouth';
 import { biggestThatFits } from '../fits';
 import { createRoom, seatGuests } from '../room';
@@ -11,8 +11,9 @@ import type { Cast, Cue, StoryStage } from '../story';
 import { createAir, flyIn, morsel, type Morsel } from '../swallow';
 import { LINED_UP, swell, type Flight } from '../timetable';
 import { reachOut } from '../reach';
+import { shareOut } from '../share';
 import { holdOut, shouldersOf } from './hands';
-import { AT, CLOTH_FLIGHT, flights, type Menu, mouthFor, mouthOpen } from './script';
+import { AT, BITES, CLOTH_FLIGHT, flights, type Menu, mouthFor, mouthOpen } from './script';
 import { DINNER_SHOTS } from './shots';
 
 /**
@@ -37,6 +38,8 @@ const BUNCHED: Readonly<Vector3> = new Vector3(0.36, 1.3, 0.4);
 /** Where his hand goes from his shoulder, in his own frame: out with the biscuit, and to his mouth. */
 const HELD_UP: Readonly<Vector3> = new Vector3(0.6, 0.3, 0.74);
 const TO_HIS_MOUTH: Readonly<Vector3> = new Vector3(-0.5, 0.32, 0.9);
+/** Where her pets' bit was in his half. */
+const END_OF_HIS: Readonly<Vector3> = new Vector3(0.11, 0.04, 0.21);
 /** After it is all over: the last of it is held until the curtain is down. */
 const AFTER = AT.end + 9;
 
@@ -120,7 +123,16 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     return half;
   };
   const left = biscuit('lefthalf');
-  const right = biscuit('righthalf');
+  // Her pets have the end of his.
+  const right = pets.length === 0 ? biscuit('righthalf') : put('rightshort', 0, 0, 0);
+  if (pets.length > 0) right.add(room.make('righthalf2'), room.make('righthalf3'));
+  const shared = shareOut(room, pets, {
+    name: 'petbit',
+    size: 1.15,
+    flight: (i) => ({ from: AT.share + 0.15 + i * 0.16, to: AT.share + 1.35 + i * 0.16 }),
+    bites: BITES,
+    tipped: 1.15,
+  });
   const air = createAir(room, mouth);
 
   const crown = new Vector3();
@@ -132,14 +144,13 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   const across = new Matrix4();
   const inward = new Vector3();
 
-  const bites = Array.from({ length: EAT_BITES }, (_, n) => AT.munch + biteAt(n));
   const faceOf = (at: number): Expression => {
     const blinking = at % 3.3 > 3.18;
     if (at < AT.taste) return blinking ? 'blink' : at > AT.tada ? 'happy' : 'neutral';
     if (at < AT.full + 1) return 'surprised';
     if (at < AT.hidden) return blinking ? 'blink' : 'sad';
     // A big open mouth for each bite.
-    if (bites.some((bite) => at > bite - 0.22 && at < bite + 0.06)) return 'surprised';
+    if (BITES.some((bite) => at > bite - 0.22 && at < bite + 0.06)) return 'surprised';
     return blinking ? 'blink' : 'happy';
   };
 
@@ -222,8 +233,8 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     const catching = MathUtils.smootherstep(at, AT.share, AT.caught) * (1 - MathUtils.smoothstep(at, AT.cheer, AT.cheer + 0.4));
     const lift = MathUtils.smootherstep(at, AT.lift, AT.munch - 0.25);
     // The less there is left, the higher her hands come up with it.
-    const last = bites.reduce((sum, bite, n) => sum + [0, 0.4, 0.6][n]! * MathUtils.smoothstep(at, bite - 0.35, bite - 0.05), 0);
-    const biting = bites.reduce((most, bite) => Math.max(most, swell(at, bite - 0.2, bite + 0.2, 0.18)), 0);
+    const last = BITES.reduce((sum, bite, n) => sum + [0, 0.4, 0.6][n]! * MathUtils.smoothstep(at, bite - 0.35, bite - 0.05), 0);
+    const biting = BITES.reduce((most, bite) => Math.max(most, swell(at, bite - 0.2, bite + 0.2, 0.18)), 0);
     const looking = swell(at, AT.caught - 0.2, AT.lift + 0.2, 0.3);
     her.root.position.set(HER_X + wind * 0.1, herSeat + eager * Math.abs(Math.sin(at * 7)) * 0.05, 0);
     her.body.rotation.x = wind * 0.14 + Math.sin(at * 1.7) * 0.012;
@@ -244,7 +255,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     // ---- the biscuit: out from behind him and up in his hand, snapped, and
     // her half over to her two hands; then each to its own mouth.
     const found = MathUtils.smootherstep(at, AT.hidden, AT.hidden + 0.7);
-    const bitten = at < AT.munch ? 0 : bites.filter((bite) => at >= bite).length;
+    const bitten = at < AT.munch ? 0 : BITES.filter((bite) => at >= bite).length;
     left.visible = right.visible = found > 0 && bitten < EAT_BITES;
     if (left.visible) {
       const parted = MathUtils.smoothstep(at, AT.snap, AT.snap + 0.25);
@@ -270,7 +281,9 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     }
 
     // ---- her pets, watching it go, and sliding a little towards him
-    guests.pose(at, dt, { face, look: [HIS_X * 0.4, 2.6], hop: eager + swell(at, AT.share, AFTER, 0.3), wind });
+    const chew = shared.chewing(at);
+    guests.pose(at, dt, { face, look: [HIS_X * 0.4, 2.6], hop: eager + swell(at, AT.share, AFTER, 0.3) * (1 - 0.8 * chew), wind, chew });
+    shared.pose(at, (into, turned) => right.getWorldQuaternion(turned) && right.localToWorld(into.copy(END_OF_HIS)), found);
     lamp.rotation.z = Math.sin(at * 1.3) * 0.03 - wind * 0.3;
 
     // ---- the air

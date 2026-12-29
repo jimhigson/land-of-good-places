@@ -32,7 +32,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'displayBook.glb': 200,
   'doorframes.glb': 400,
   // Its rug is one shape, and carries its two colours in its corners.
-  'keebDinner.glb': 330,
+  'keebDinner.glb': 345,
   'keebHouse.glb': 100,
   // What his other stories are told with: some 25 small things, each a few parts.
   'keebStories.glb': 480,
