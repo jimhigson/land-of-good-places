@@ -8,8 +8,8 @@ import { readGlbParts } from '../style/glb';
  * built by `scripts/build-flower-crown.mts`): primroses and daisies with real
  * petals on a twined green band, all one mesh and drawn in one go.
  *
- * It is in the hats' own head units, its origin the middle of the band. The
- * file is painted in tags, and {@link flowerCrownGeometry} turns those into the
+ * It is in the hats' own head units, ten times over ({@link OVER_SIZE}), its
+ * origin the middle of the band. The file is painted in tags, and {@link flowerCrownGeometry} turns those into the
  * colours a crown is wanted in.
  */
 export interface FlowerCrownColours {
@@ -19,10 +19,13 @@ export interface FlowerCrownColours {
   readonly leaf: number;
 }
 
+/** `flower_crown.sculta` works ten times over size, so its small faces survive the joining. */
+const OVER_SIZE = 10;
+
 const part = readGlbParts(modelBytes(flowerCrownUrl)).get('crown');
 if (!part) throw new Error("flowerCrown: flowerCrown.glb has no part 'crown'. Re-run scripts/build-flower-crown.mts.");
 // One corner per triangle corner, so a colour stops dead where a petal meets its centre.
-const tagged = part.geometry.toNonIndexed();
+const tagged = part.geometry.toNonIndexed().scale(1 / OVER_SIZE, 1 / OVER_SIZE, 1 / OVER_SIZE);
 
 /** What each triangle is part of, by the most of its three corners' paint. */
 const ORDER = ['primrose', 'daisy', 'centre'] as const;

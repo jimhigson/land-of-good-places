@@ -667,11 +667,12 @@ function createCap(main: number): AssetHandle {
 
 function createFlowerCrown(main: number): AssetHandle {
   const { root, fit } = hatGroups('hat.flower');
-  // The small flowers in a paler shade of hers, or a darker one where hers is nearly white.
-  const pale = new Color(main).lerp(new Color(0xffffff), 0.6).getHex();
+  // The small flowers in a much paler shade of hers, or a darker one where hers is nearly white.
+  const { l } = new Color(main).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+  const daisy = l > 0.9 ? hatShade(main) : new Color(main).lerp(new Color(0xffffff), 0.75).getHex();
   const geometry = flowerCrownGeometry({
     primrose: main,
-    daisy: hatTrim(main, pale),
+    daisy,
     centre: hatTrim(main, PALETTE.flowerYellow),
     leaf: hatTrim(main, PALETTE.leafMid),
   });
