@@ -9,7 +9,7 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { crowdShirtMaterial, FOOTBALL, isFootball, shirtCode, type CrowdClothes } from '../../art/models/shirts';
+import { crowdShirtMaterial, FOOTBALL, isFootball, shirtCode, shirtTrim, type CrowdClothes } from '../../art/models/shirts';
 import { hangSkirt, SKIRT_HANGER } from '../../art/models/skirt';
 import { createKid } from '../../art/models/kid';
 import { wheelchairRoller } from '../../art/models/wheelchair';
@@ -55,7 +55,7 @@ const SENTINEL_BAG = 0xff00ff;
 
 /** The two shades `kid.ts` derives, computed exactly as it computes them. */
 const SENTINEL_HAIR_DARK = new Color(SENTINEL_HAIR).multiplyScalar(0.86).getHex();
-const SENTINEL_OUTFIT_DARK = new Color(SENTINEL_OUTFIT).multiplyScalar(0.82).getHex();
+const SENTINEL_OUTFIT_DARK = shirtTrim(SENTINEL_OUTFIT);
 const SENTINEL_BAG_DARK = new Color(SENTINEL_BAG).multiplyScalar(0.82).getHex();
 
 export type ColourRole =
@@ -668,11 +668,11 @@ export class KidCrowd {
         return colours.clothes?.skirt ?? colours.outfit;
       case 'collar':
         if (football) return football.collar;
-        return new Color(colours.outfit).multiplyScalar(0.82).getHex();
+        return shirtTrim(colours.outfit);
       case 'outfitDark':
         // The hem: a football shirt's is its own colour.
         if (football) return football.body;
-        return new Color(colours.outfit).multiplyScalar(0.82).getHex();
+        return shirtTrim(colours.outfit);
       case 'shoe':
         return colours.shoe;
       case 'bag':
