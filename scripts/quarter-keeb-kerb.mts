@@ -21,6 +21,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { QUARTERS, quarterAt } from '../src/minigames/keebKerb/look.ts';
+import { MOUTH_MORPH } from '../src/minigames/keebKerb/mouth.ts';
+import { type Corner, opening, type Triangle, WIDE, withMouth } from './lib/keebMouth.mts';
 
 /** The last commit with the checkerboard in the files. */
 const FROM = '6c8ee81ec';
@@ -32,6 +34,10 @@ const KEYS = [
   [0, 1, 0],
   [0.5, 0, 0],
 ] as const;
+/** The hollow of his mouth, and his tongue. */
+const INSIDE = { mouth: [0.5, 0, 0.5], tongue: [0, 0.5, 0.5] } as const;
+/** A body triangle's slot, by its part (`lib/keebMouth.mts`). */
+const keyOf = (part: number): readonly number[] => (part === 6 ? INSIDE.mouth : part === 7 ? INSIDE.tongue : KEYS[part]!);
 /** How far the game's thinned body may be off the Artist's, body widths. */
 const THIN = 0.0012;
 /** The pet's body and face: how many triangles, no more than its own had; and how far apart the kept points of its face's edge are. */
@@ -57,7 +63,7 @@ interface Primitive {
 }
 interface Gltf {
   nodes: { name: string; mesh?: number; translation?: number[] }[];
-  meshes: { name: string; primitives: Primitive[] }[];
+  meshes: { name: string; primitives: Primitive[]; extras: { targetNames: string[] }; weights: number[] }[];
   accessors: Accessor[];
   bufferViews: { buffer: number; byteOffset?: number; byteLength: number; target?: number }[];
   buffers: { byteLength: number }[];
@@ -74,15 +80,8 @@ function reals(bin: Uint8Array, start: number, count: number, componentType: num
 
 await MeshoptSimplifier.ready;
 
-/** A corner of a triangle: everything the file says of it, one after another ({@link FIELDS}). */
-type Corner = Float32Array;
-const FIELDS = [['POSITION', 3], ['NORMAL', 3], ['TEXCOORD_0', 2], ['cheekPuff', 3], ['cheekPuffNormal', 3], ['inhale', 3], ['inhaleNormal', 3]] as const;
-const WIDE = 20;
-/** `part`: a quarter (0 to 3), or 4 and 5, the eyes' and the mouth's halves of his face. */
-interface Triangle {
-  readonly corners: readonly [Corner, Corner, Corner];
-  readonly part: number;
-}
+/** A {@link Corner}'s numbers, one after another. */
+const FIELDS = [['POSITION', 3], ['NORMAL', 3], ['TEXCOORD_0', 2], ['cheekPuff', 3], ['cheekPuffNormal', 3], ['inhale', 3], ['inhaleNormal', 3], [MOUTH_MORPH, 3], ['mouthOpenNormal', 3]] as const;
 const at = (corner: Corner): string => `${corner[0]!.toFixed(5)},${corner[1]!.toFixed(5)},${corner[2]!.toFixed(5)}`;
 const edge = (a: Corner, b: Corner): string => [at(a), at(b)].sort().join('|');
 
@@ -163,9 +162,9 @@ function thinned(triangles: readonly Triangle[], off: number, target: number, ke
   }
   const places = Float32Array.from(corners.flatMap(({ corner }) => [...corner.subarray(0, 3)]));
   // Minding its shading, and how its cheeks and mouth move.
-  const minded = Float32Array.from(corners.flatMap(({ corner }) => [...corner.subarray(3, 6), ...corner.subarray(8, 11), ...corner.subarray(14, 17)]));
+  const minded = Float32Array.from(corners.flatMap(({ corner }) => [...corner.subarray(3, 6), ...corner.subarray(8, 11), ...corner.subarray(14, 17), ...corner.subarray(20, 23)]));
   const locks = Uint8Array.from(corners, ({ corner }) => (keep.has(at(corner)) ? 1 : 0));
-  const [thin] = MeshoptSimplifier.simplifyWithAttributes(index, places, 3, minded, 9, [0.02, 0.02, 0.02, 1, 1, 1, 1, 1, 1], locks, target * 3, off, ['LockBorder', 'ErrorAbsolute']);
+  const [thin] = MeshoptSimplifier.simplifyWithAttributes(index, places, 3, minded, 12, [0.02, 0.02, 0.02, 1, 1, 1, 1, 1, 1, 1, 1, 1], locks, target * 3, off, ['LockBorder', 'ErrorAbsolute']);
   return Array.from({ length: thin.length / 3 }, (_, t) => {
     const [a, b, c] = [corners[thin[t * 3]!]!, corners[thin[t * 3 + 1]!]!, corners[thin[t * 3 + 2]!]!];
     return { corners: [a.corner, b.corner, c.corner], part: a.part };
@@ -195,8 +194,11 @@ let whole: Triangle[] = [];
 
 // The slots' keys, with the four quarters in place of the two checks.
 const personas = `${DIR}/keebKerbPersonas.json`;
-const rows = QUARTERS.map((name, k) => `    "${name}": [\n${KEYS[k]!.map((v) => `      ${v.toFixed(1)}`).join(',\n')}\n    ],\n`).join('');
-writeFileSync(personas, readFileSync(personas, 'utf8').replace(/ {4}"checkA": \[[^\]]*\],\n {4}"checkB": \[[^\]]*\],\n/, rows));
+const row = (name: string, key: readonly number[]): string => `    "${name}": [\n${key.map((v) => `      ${v.toFixed(1)}`).join(',\n')}\n    ],\n`;
+const rows = QUARTERS.map((name, k) => row(name, KEYS[k]!)).join('');
+const inside = Object.entries(INSIDE).map(([name, key]) => row(name, key)).join('');
+const table = readFileSync(personas, 'utf8').replace(/ {4}"checkA": \[[^\]]*\],\n {4}"checkB": \[[^\]]*\],\n/, rows);
+writeFileSync(personas, table.includes('"tongue": [') ? table : table.replace('    "face": [\n', `${inside}    "face": [\n`));
 
 for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
   const bytes = new Uint8Array(execFileSync('git', ['show', `${FROM}:${DIR}/${file}`], { maxBuffer: 1 << 26 }));
@@ -222,7 +224,7 @@ for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
   const fresh = new Map<number, Reals>();
 
   const paintSlot = (colours: Reals, vertex: number, quarter: number): void => {
-    for (const [c, v] of KEYS[quarter]!.entries()) colours[vertex * 4 + c] = Math.round(v * 65535);
+    for (const [c, v] of keyOf(quarter).entries()) colours[vertex * 4 + c] = Math.round(v * 65535);
   };
 
   // The arms: each whole sleeve is the quarter its root is in.
@@ -237,6 +239,14 @@ for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
     fresh.set(attributes.COLOR_0!, colours);
   }
 
+  // Room for the shape key his mouth opens by.
+  const body = json.meshes.find((mesh) => mesh.name.startsWith('keebKerb-body'))!;
+  body.extras.targetNames.push(MOUTH_MORPH);
+  body.weights.push(0);
+  for (const { targets } of body.primitives) {
+    const made = [{ min: [0, 0, 0], max: [0, 0, 0] }, {}].map((bounds) => json.accessors.push({ componentType: 5126, count: 0, type: 'VEC3', ...bounds }) - 1);
+    targets!.push({ POSITION: made[0]!, NORMAL: made[1]! });
+  }
   // The body, and his face in it.
   const primitives = json.meshes.find((mesh) => mesh.name.startsWith('keebKerb-body'))!.primitives;
   const fieldsOf = ({ attributes, targets }: Primitive): number[] =>
@@ -247,19 +257,21 @@ for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
       return Array.from(read(primitive.indices), (i) => {
         const corner = new Float32Array(WIDE);
         let k = 0;
-        for (const [f, [, width]] of FIELDS.entries()) for (let c = 0; c < width; c++) corner[k++] = fields[f]![i * width + c]!;
+        for (const [f, [, width]] of FIELDS.entries()) for (let c = 0; c < width; c++) corner[k++] = fields[f]![i * width + c] ?? 0;
         return corner;
       });
     });
     whole = cut(soups[0]!, soups.slice(1), json.nodes.find(({ name }) => name === 'middle')!.translation![1]!);
   }
+  const opened = opening(whole, file === 'keebKerb.glb');
+  for (const { corners } of whole) for (const corner of corners) opened.move(corner);
   const before = primitives.map(({ indices }) => json.accessors[indices]!.count / 3);
   const triangles =
     file === 'keebKerb.glb'
-      ? [...thinned(whole.filter(({ part }) => part < 4), THIN, 0, new Set()), ...whole.filter(({ part }) => part >= 4)]
-      : thinned(whole, 1, PET_TRIANGLES, faceEdge(whole, PET_FACE_EDGE));
+      ? withMouth([...thinned(whole.filter(({ part }) => part < 4), THIN, 0, new Set()), ...whole.filter(({ part }) => part >= 4)], opened, 32, [0.35, 0.7], 0.04)
+      : withMouth(thinned(whole, 1, PET_TRIANGLES, faceEdge(whole, PET_FACE_EDGE)), opened, 12, [0.5], 0.09);
   const after = primitives.map((primitive, p) => {
-    const mine = triangles.filter(({ part }) => (p === 0 ? part < 4 : part === 3 + p));
+    const mine = triangles.filter(({ part }) => (p === 0 ? part < 4 || part > 5 : part === 3 + p));
     const known = new Map<string, number>();
     const corners: { corner: Corner; part: number }[] = [];
     const index: number[] = [];

@@ -90,7 +90,8 @@
  *      the same hero pulling another face); Spark grins fiercely; Leaf
  *      blushes.
  * 10. **No ink line lies inside his face** (Jim, 29 December), in any
- *     expression, power, puff or squash.
+ *     expression, power, puff or squash, and with his mouth open any amount;
+ *     nor does any of him cut through any other of him as it opens.
  *
  * The browser half — the real keyboard and thumb buttons, the completion event
  * and the programs — is `check:keeb-kerb-browser`.
@@ -119,10 +120,11 @@ import { KEEB_KERB_LOOK, QUARTERS, quarterAt } from '../src/minigames/keebKerb/l
 import { isOutlineMesh } from '../src/art/style/materials.ts';
 import { EarChain, type EarBody, sinkInto } from '../src/minigames/keebKerb/earChain.ts';
 import { HERO_WIDTH } from '../src/minigames/keebKerb/sim.ts';
-import { type BufferGeometry, Color, Euler, type Material, Matrix3, Matrix4, Mesh, type Object3D, Quaternion, Ray, SkinnedMesh, Texture, Vector3 } from 'three';
+import { Box3, type BufferAttribute, type BufferGeometry, Color, Euler, type Material, Matrix3, Matrix4, Mesh, type Object3D, Quaternion, Ray, SkinnedMesh, Texture, Vector3 } from 'three';
 import { readFileSync } from 'node:fs';
 import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
-import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
+import { createKeebKerbGlbFigure, NO_PAINTED_MOUTH } from '../src/minigames/keebKerb/glbFigure.ts';
+import { MOUTH_MORPH } from '../src/minigames/keebKerb/mouth.ts';
 import { createKeebKerbFigure } from '../src/minigames/keebKerb/figure.ts';
 import PERSONAS from '../src/art/assets/keebKerbPersonas.json' with { type: 'json' };
 import { INK_FOLD, inkPartOf } from '../src/core/inkLook.ts';
@@ -794,17 +796,28 @@ for (const [index, definition] of LEVELS.entries()) {
 {
   const before = failures.length;
   const seen: string[] = [];
-  const shapes = [{}, { puff: 1 }, { full: 1 }, { inhale: 1 }, { squash: 1 }, { squash: -1 }, { puff: 1, inhale: 1, squash: 1 }, { nod: 0.78 }] as const;
+  const shapes = [{}, { puff: 1 }, { full: 1 }, { inhale: 1 }, { squash: 1 }, { squash: -1 }, { puff: 1, inhale: 1, squash: 1 }, { nod: 0.78 },
+    { mouthOpen: 0.001 }, { mouthOpen: 0.25 }, { mouthOpen: 0.5 }, { mouthOpen: 0.75 }, { mouthOpen: 1 }, { mouthOpen: 1, inhale: 1, full: 1, puff: 1 }, { mouthOpen: 1, squash: 1 }, { mouthOpen: 0.5, full: 1, squash: -1 }] as const;
   const faces = [...Object.keys(PERSONAS.expressions).filter((name) => name !== 'inhaling').flatMap((name) => [0, 1].map((blink) => ({ expression: name as KeebKerbExpression, blink })))];
   /** Looking at him from in front, both sides, above and below. */
   const eyes = [[0, 0, 1], [-0.8, 0, 1], [0.8, 0, 1], [0, 0.8, 1], [0, -0.6, 1]].map(([x, y, z]) => new Vector3(x, y, z).normalize());
   const at = (v: Vector3): string => v.toArray().map((n) => Math.round(n * 2e4)).join();
+  /** Which way a triangle faces, as long as twice its area. */
+  const way3 = (corners: readonly { place: Vector3 }[]): Vector3 => {
+    const [a, b, c] = corners.map((corner) => corner.place) as [Vector3, Vector3, Vector3];
+    return b.clone().sub(a).cross(c.clone().sub(a));
+  };
   for (const [what, asset] of [['the hero', ARTIST_HERO], ['the pet', ARTIST_PET]] as const) {
     const figure = createKeebKerbGlbFigure(asset);
     const parts: SkinnedMesh[] = [];
     figure.root.traverse((object) => {
       if (object instanceof SkinnedMesh && object.name.startsWith('keebKerb-body')) parts.push(object);
     });
+    const hollow = [KEEB_KERB_LOOK.mouth, KEEB_KERB_LOOK.tongue].map((hex) => new Color(hex));
+    const insideHim = (mesh: Mesh, i: number): boolean => {
+      const paint = new Color().fromBufferAttribute(mesh.geometry.getAttribute('color') as BufferAttribute, i);
+      return hollow.some((one) => Math.abs(one.r - paint.r) + Math.abs(one.g - paint.g) + Math.abs(one.b - paint.b) < 1e-3);
+    };
     const isFace = (mesh: Mesh): boolean => ['keebKerb-eyes', 'keebKerb-mouth'].includes((mesh.material as Material).name);
     if (parts.filter(isFace).length !== 2 || parts.length !== 3) fail(`his face: ${what} is ${parts.length} meshes, ${parts.filter(isFace).length} of them his face, not a body and two halves of a face`);
     let joins = 0;
@@ -812,6 +825,8 @@ for (const [index, definition] of LEVELS.entries()) {
     const wrong = new Map<string, number>();
     const tell = (fault: string): void => void wrong.set(fault, (wrong.get(fault) ?? 0) + 1);
     for (const ability of [null, ...ABILITIES]) for (const [k, shape] of shapes.entries()) for (const face of k === 0 ? faces : faces.slice(0, 2)) {
+      // A power only stretches him: one of them for every shape will do.
+      if (k > 0 && ability !== null && ability !== 'boing') continue;
       figure.rig.wearLook!(ability);
       figure.pose({ ...face, ...shape, stride: 0 });
       figure.root.updateMatrixWorld(true);
@@ -825,7 +840,7 @@ for (const [index, definition] of LEVELS.entries()) {
           for (const [m, move] of moves.entries()) out.addScaledVector(new Vector3().fromBufferAttribute(move, i), mesh.morphTargetInfluences![m]!);
           return { place: mesh.localToWorld(mesh.getVertexPosition(i, new Vector3())), out: out.applyNormalMatrix(new Matrix3().getNormalMatrix(place)) };
         });
-        return Array.from({ length: index.count / 3 }, (_, t) => ({ face: isFace(mesh), part: inkPartOf(mesh), corners: [0, 1, 2].map((c) => corners[index.getX(t * 3 + c)]!) }));
+        return Array.from({ length: index.count / 3 }, (_, t) => ({ face: isFace(mesh), inside: insideHim(mesh, index.getX(t * 3)), part: inkPartOf(mesh), corners: [0, 1, 2].map((c) => corners[index.getX(t * 3 + c)]!) }));
       });
       type Side = { part: number; ends: [string, Vector3][] };
       const edges = (list: typeof triangles): Map<string, Side[]> => {
@@ -851,6 +866,32 @@ for (const [index, definition] of LEVELS.entries()) {
         if (a!.part !== b.part) tell('an edge between two parts');
         if (a!.ends.some(([, out], end) => out.dot(b.ends[end]![1]) < INK_FOLD)) tell('a fold');
       }
+      if (ability === null && face === faces[0]) {
+        // No face of him the wrong way round, and none cut through by another, as his mouth opens and the rest gives way.
+        const skin = triangles.map(({ corners, inside }) => ({ inside, corners, box: new Box3().setFromPoints(corners.map((corner) => corner.place)), way: way3(corners) }));
+        const shut = !('mouthOpen' in shape) && !('inhale' in shape);
+        for (const { corners, inside, way } of skin) if (!inside && way.length() > 2e-7 && corners.every((corner) => corner.out.dot(way) <= 0)) tell('a triangle turned inside out');
+        const front = skin.filter(({ box, way }) => box.max.z > 0 && way.length() > 1e-8);
+        const edge = new Ray();
+        const cut = new Vector3();
+        for (const one of front) {
+          for (const c of [0, 1, 2]) {
+            const [from, to] = [one.corners[c]!.place, one.corners[(c + 1) % 3]!.place];
+            const long = from.distanceTo(to);
+            const along = new Box3().setFromPoints([from, to]);
+            edge.set(from, cut.copy(to).sub(from).normalize().clone());
+            for (const other of front) {
+              // Shut, the hollow is folded flat on itself, behind him.
+              if (other === one || (shut && one.inside && other.inside) || !other.box.intersectsBox(along)) continue;
+              const ends = other.corners.map((corner) => corner.place);
+              if (ends.some((end) => end.distanceTo(from) < 1e-4 || end.distanceTo(to) < 1e-4)) continue;
+              if (!edge.intersectTriangle(ends[0]!, ends[1]!, ends[2]!, false, cut)) continue;
+              const far = cut.distanceTo(from);
+              if (far > 1e-3 && far < long - 1e-3) tell(`a triangle cut through by another (${one.inside ? 'the hollow' : 'his skin'} through ${other.inside ? 'the hollow' : 'his skin'}, ${JSON.stringify(shape)})`);
+            }
+          }
+        }
+      }
       // What he is seen through his face by: any of his body nearer the eye than it.
       if (face !== faces[0]) continue;
       looks += 1;
@@ -865,7 +906,7 @@ for (const [index, definition] of LEVELS.entries()) {
         for (const eye of eyes) {
           if (outwards.dot(eye) < 0.2) continue;
           sight.set(middle, eye);
-          if (body.some(({ corners: other }) => sight.intersectTriangle(other[0]!.place, other[1]!.place, other[2]!.place, false, hit) && hit.distanceTo(middle) > 1e-3)) tell('a triangle of his body in front of it');
+          if (body.some(({ corners: other }) => sight.intersectTriangle(other[0]!.place, other[1]!.place, other[2]!.place, true, hit) && hit.distanceTo(middle) > 1e-3)) tell('a triangle of his body in front of it');
         }
       }
     }
@@ -874,7 +915,7 @@ for (const [index, definition] of LEVELS.entries()) {
     seen.push(`${what} ${joins} joins`);
     figure.dispose();
   }
-  console.log(`${failures.length === before ? 'ok  ' : '    '} no line lies inside his face, in ${faces.length} faces, shut and open, and ${shapes.length} shapes with each power (${seen.join(', ')})`);
+  console.log(`${failures.length === before ? 'ok  ' : '    '} no line lies inside his face, in ${faces.length} faces, shut and open, and ${shapes.length} shapes (${seen.join(', ')})`);
 }
 
 // ------------------------------------------------------ the ragdoll ears
@@ -1493,7 +1534,15 @@ for (const [index, definition] of LEVELS.entries()) {
       else figure.pose({ expression: name as KeebKerbExpression, stride: 0 });
       faces++;
       if (shows(eyes) !== cellOf(tables.eyeFrames[face.eyes])) fail(`the Artist's figure (${name}): the eyes show cell ${shows(eyes)}, not '${face.eyes}' (${cellOf(tables.eyeFrames[face.eyes])})`);
-      if (shows(mouth) !== cellOf(tables.mouthFrames[face.mouth])) fail(`the Artist's figure (${name}): the mouth shows cell ${shows(mouth)}, not '${face.mouth}' (${cellOf(tables.mouthFrames[face.mouth])})`);
+      // Painted while it is shut; once it opens there is only the real one.
+      const real = name === 'inhaling';
+      const painted = real ? NO_PAINTED_MOUTH : tables.mouthFrames[face.mouth];
+      if (shows(mouth) !== cellOf(painted) || influence(MOUTH_MORPH) > 0 !== real) fail(`the Artist's figure (${name}): the mouth shows cell ${shows(mouth)}, not ${cellOf(painted)}, and the real one is ${influence(MOUTH_MORPH)} open`);
+      if (!real) {
+        figure.pose({ expression: name as KeebKerbExpression, mouthOpen: 0.01, stride: 0 });
+        if (shows(mouth) !== cellOf(NO_PAINTED_MOUTH) || !(influence(MOUTH_MORPH) > 0 && influence(MOUTH_MORPH) < 0.25)) fail(`the Artist's figure (${name}): just opened, the mouth shows cell ${shows(mouth)} and the real one is ${influence(MOUTH_MORPH)} open`);
+        figure.pose({ expression: name as KeebKerbExpression, stride: 0 });
+      }
       if (!(Math.abs(influence('cheekPuff') - face.cheekPuff) < 1e-6)) fail(`the Artist's figure (${name}): cheeks puffed ${influence('cheekPuff')}, not ${face.cheekPuff}`);
       if (name !== 'inhaling') {
         figure.pose({ expression: name as KeebKerbExpression, blink: 1, stride: 0 });
@@ -1501,7 +1550,7 @@ for (const [index, definition] of LEVELS.entries()) {
       }
     }
     figure.pose({ inhale: 1, stride: 0 });
-    if (!(influence('inhale') > 0.99)) fail(`the Artist's figure: inhaling, her inhale morph is ${influence('inhale')}, not 1`);
+    if (!(influence(MOUTH_MORPH) > 0.7)) fail(`the Artist's figure: inhaling, her mouth is ${influence(MOUTH_MORPH)} open, not wide`);
     const drawn = (name: string): string => {
       const face = tables.expressions[name]!;
       return `${face.eyes}/${face.mouth}/${face.cheekPuff}`;

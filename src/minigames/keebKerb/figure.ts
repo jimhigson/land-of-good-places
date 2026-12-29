@@ -114,8 +114,10 @@ export interface KeebKerbPose {
   readonly onGround?: boolean;
   /** 0..1: how puffed up it is, to float. */
   readonly puff?: number;
-  /** 0..1: how wide the mouth is open, to inhale. */
+  /** 0..1: breathing in. It opens the mouth too, and pulls the face after it. */
   readonly inhale?: number;
+  /** 0..1: how wide the mouth is open, whatever for (`mouth.ts`). The Artist's figure only. */
+  readonly mouthOpen?: number;
   /** 0..1: cheeks full of a swallowed friend. */
   readonly full?: number;
   /** 0..1: a happy squash, after a landing or for a dance. */
