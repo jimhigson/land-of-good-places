@@ -7,9 +7,9 @@ import { CHILD_FOOTPRINT, KID_SKIN_TONES } from '../../art/models/kid';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
 import {
   BAG_COLOURS,
-  HAIR_COLOURS,
   OUTFIT_COLOURS,
   SHOE_COLOURS,
+  crowdHair,
 } from '../../art/models/kidLooks';
 import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpacks';
 import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
@@ -801,7 +801,7 @@ export class NpcSystem implements GameSystem {
       const pinned = pinnedSlots.get(i);
       const name = pinned ? pinned.name : (otherNames[nameCursor++] ?? 'Friend');
 
-      const rolledColours = pickColours(rng);
+      const rolledColours = pickColours(rng, i);
       const colours: KidColours = pinned
         ? {
             skin: pinned.skin ?? rolledColours.skin,
@@ -2037,10 +2037,10 @@ function pickNames(rng: Rng, count: number): string[] {
   return picked;
 }
 
-function pickColours(rng: Rng): KidColours {
+function pickColours(rng: Rng, index: number): KidColours {
   return {
     skin: rng.pick(KID_SKIN_TONES).colour,
-    hair: rng.pick(HAIR_COLOURS),
+    hair: crowdHair(index, rng.unit()),
     outfit: rng.pick(OUTFIT_COLOURS),
     shoe: rng.pick(SHOE_COLOURS),
     bag: rng.pick(BAG_COLOURS),
