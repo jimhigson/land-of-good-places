@@ -29,7 +29,7 @@ function carAtBottom(angle: number): number {
   return ((Math.round((-angle / TAU) * CAR_COUNT) % CAR_COUNT) + CAR_COUNT) % CAR_COUNT;
 }
 
-const FETCH_STEADY = 14;
+const FETCH_STEADY = 20;
 
 export interface ParkTurn {
   /** Its own clock, which the cars swing by. It only ever goes on. */

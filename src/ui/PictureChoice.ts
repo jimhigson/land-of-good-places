@@ -10,6 +10,10 @@ import { thingIcon, type IconThing } from './thingIcon';
 export interface PictureChoiceOptions<T extends string> {
   /** What is being chosen, for a screen reader. */
   readonly label: string;
+  /** The question, on the card over the pictures. Absent: only {@link label}. */
+  readonly question?: string;
+  /** What is behind the card is part of it: the card keeps to one side, and nothing is dimmed. */
+  readonly aside?: boolean;
   readonly choices: readonly { readonly id: T; readonly name: string; readonly thing: IconThing; readonly fallback: IconName }[];
   /** The one that is lit to start with: her last. */
   readonly start?: T | null;
@@ -22,6 +26,7 @@ export function askWhich<T extends string>(over: HTMLElement, options: PictureCh
   const root = document.createElement('div');
   root.className = 'shop-panel picture-choice';
   root.dataset.open = 'true';
+  if (options.aside) root.dataset.aside = 'true';
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-label', options.label);
@@ -63,6 +68,12 @@ export function askWhich<T extends string>(over: HTMLElement, options: PictureCh
       options.onPick(choice.id);
     });
     grid.append(button);
+  }
+  if (options.question) {
+    const question = document.createElement('p');
+    question.className = 'picture-choice-question';
+    question.textContent = options.question;
+    card.append(question);
   }
   card.append(grid, close);
   root.append(card);

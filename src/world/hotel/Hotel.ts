@@ -464,6 +464,11 @@ export class Hotel implements GameSystem {
     return this.interior?.bathroomFixtures(room) ?? null;
   }
 
+  /** Her own wardrobe's doors; `null` until the interior is built. */
+  get wardrobeDoors(): HotelInterior['wardrobeDoors'] {
+    return this.interior?.wardrobeDoors ?? null;
+  }
+
   get artworkStands(): HotelInterior['artworkStands'] {
     return this.interior?.artworkStands ?? [];
   }
@@ -676,7 +681,7 @@ export class Hotel implements GameSystem {
   }
 
   /** Where she is dressed in her wardrobe, in the world — `HotelInterior.dressingSpot`. */
-  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number } | null {
+  dressingSpot(): ReturnType<HotelInterior['dressingSpot']> {
     return this.interior?.dressingSpot() ?? null;
   }
 

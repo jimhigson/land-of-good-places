@@ -38,6 +38,7 @@ import {
 import { createKeeper } from '../art/models/keeper';
 import { KEEPER_LOOKS } from '../art/models/keeperLooks';
 import { attachFacePaint, KID_FACE } from '../art/models/kid';
+import { clothesOf } from '../entities/kidLook';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { pressZone, type InteractZone } from './interact';
 import { highlightObject } from './highlight';
@@ -730,6 +731,7 @@ function playerLook(): FacePaintLook {
     hairStyle: state.player.hairStyle,
     outfit: state.player.outfitColour,
     outfitArms: state.player.outfitArmsColour,
+    clothes: clothesOf(state.player),
     eye: state.player.eyeColour,
     backpack: state.player.backpackKind,
     backpackColour: state.player.backpackColour,

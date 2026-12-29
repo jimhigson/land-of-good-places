@@ -3,6 +3,7 @@ import {
   CapsuleGeometry,
   Color,
   CylinderGeometry,
+  Float32BufferAttribute,
   Group,
   type Material,
   Mesh,
@@ -14,11 +15,10 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
-import { checkerSphereGeometry } from '../../art/style/checkerSphere';
 import type { Ability } from './abilities';
 import { addOutline, inkTint, toonMaterial } from '../../art/style/materials';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
-import { KEEB_KERB_LOOK as LOOK } from './look';
+import { KEEB_KERB_LOOK as LOOK, quarterAt, type Quartered } from './look';
 
 /**
  * **Keeb-Kerb's 3D figure — the one builder** (issue #791).
@@ -28,13 +28,13 @@ import { KEEB_KERB_LOOK as LOOK } from './look';
  * drift apart. Every colour and proportion comes from `look.ts`.
  *
  * **Boot-safe.** It imports only three.js, `look.ts`, `earChain.ts` and the
- * park's shared `art/style` (materials, checkerSphere), never the game, so the keychain and
+ * park's shared `art/style` (materials), never the game, so the keychain and
  * the pet (both built at boot) can use it without pulling in the game's chunk.
  * It must stay out of `check:boot-chunk`'s `LAZY_MODULES`.
  *
  * Three levels of reuse:
  * - {@link keebKerbBallGeometry} and {@link keebKerbBallMaterial}: just the
- *   checked ball, for anyone who builds the rest themselves.
+ *   ball, for anyone who builds the rest themselves.
  * - {@link createKeebKerbFigure}: the whole figure (ball, face, eyes, ears,
  *   sprout, boots) at a given size and detail, with a pose.
  *
@@ -114,8 +114,10 @@ export interface KeebKerbPose {
   readonly onGround?: boolean;
   /** 0..1: how puffed up it is, to float. */
   readonly puff?: number;
-  /** 0..1: how wide the mouth is open, to inhale. */
+  /** 0..1: breathing in. It opens the mouth too, and pulls the face after it. */
   readonly inhale?: number;
+  /** 0..1: how wide the mouth is open, whatever for (`mouth.ts`). The Artist's figure only. */
+  readonly mouthOpen?: number;
   /** 0..1: cheeks full of a swallowed friend. */
   readonly full?: number;
   /** 0..1: a happy squash, after a landing or for a dance. */
@@ -168,9 +170,8 @@ export interface KeebKerbPose {
  * The face, the eyes and the shape never change, so it is still her.
  */
 export interface KeebKerbPalette {
-  /** The two colours of the checks. */
-  readonly checkA: number;
-  readonly checkB: number;
+  /** The ball's four quarters. */
+  readonly quarters: Quartered;
   /** The ears' outsides, which also tint the body's ink outline… */
   readonly ear: number;
   /** …and their insides. */
@@ -221,7 +222,7 @@ export interface KeebKerbRig {
   readonly sprout: Object3D;
   /** Shows or hides the plain ears (and their insides and ink), for a power that swaps them. */
   plainEars(visible: boolean): void;
-  /** Repaints the checks, ears and boots; null is the approved colours. */
+  /** Repaints the quarters, ears and boots; null is the approved colours. */
   paint(palette: KeebKerbPalette | null): void;
   /** The ink round the ball and the ears; null is the palette's own. For a crackle. */
   ink(colour: number | null): void;
@@ -286,7 +287,35 @@ export const KEEB_KERB_MOTION = {
 } as const;
 
 /**
- * The game hero's body: the checked sphere softened into a bean, wider at
+ * A ball half a body width in radius, in his four quarters: a sphere whose
+ * edges run down its middle and round it, so every face lies in one quarter
+ * and the cuts are straight. Each face owns its three vertices, so its
+ * colour cannot bleed into the next; the normals are the sphere's own.
+ */
+function quarteredSphere(detail: KeebKerbDetail): BufferGeometry {
+  const around = detail === 'full' ? 24 : 16;
+  const indexed = new SphereGeometry(0.5, around, around / 2);
+  const sphere = indexed.toNonIndexed();
+  indexed.dispose();
+  const paint = LOOK.quarters.map((hex) => new Color(hex));
+  const colours = new Float32Array(sphere.getAttribute('position').count * 3);
+  for (const [i, quarter] of faceQuarters(sphere).entries()) paint[quarter]!.toArray(colours, i * 3);
+  sphere.setAttribute('color', new Float32BufferAttribute(colours, 3));
+  return sphere;
+}
+
+/** Each vertex's quarter: its face's, for a ball round the origin whose faces own their vertices. */
+function faceQuarters(ball: BufferGeometry): Uint8Array {
+  const at = ball.getAttribute('position');
+  const out = new Uint8Array(at.count);
+  for (let i = 0; i < at.count; i += 3) {
+    out.fill(quarterAt(at.getX(i) + at.getX(i + 1) + at.getX(i + 2), at.getY(i) + at.getY(i + 1) + at.getY(i + 2)), i, i + 3);
+  }
+  return out;
+}
+
+/**
+ * The game hero's body: the quartered sphere softened into a bean, wider at
  * the bottom and sat down on its boots (`LOOK.hero`), bottom at y = 0.
  * `front(y)` is how far forward its surface is at height `y` above its
  * bottom, for placing the face. Normals are worked out from the bend itself,
@@ -313,7 +342,7 @@ function beanBody(detail: KeebKerbDetail): {
   };
   const bottom = -0.5 * bean.bottomFlatten * bean.bodyHeight;
   const height = 0.5 * bean.bodyHeight * (1 + bean.bottomFlatten);
-  const geometry = checkerSphereGeometry(0.5, LOOK.shape.checksAround, [LOOK.checkA, LOOK.checkB], detail === 'full' ? 3 : 2);
+  const geometry = quarteredSphere(detail);
   const position = geometry.getAttribute('position');
   const normal = geometry.getAttribute('normal');
   const p = new Vector3();
@@ -366,22 +395,14 @@ function beanBody(detail: KeebKerbDetail): {
 }
 
 /**
- * **The checked ball**: 1 body width wide and `bodyHeight` tall, bottom at
- * y = 0, its face side towards +Z. Non-indexed, with a per-face `color`
- * attribute: each triangle is checkA or checkB by the square of the
- * checkerboard it falls in. Normals are the sphere's own, so it shades round.
- *
- * The checks are `art/style/checkerSphere.ts`'s (the one owner of the
- * pattern): whole multiples of segments per check, so every triangle lies
- * wholly inside one square and the edges are crisp, with no texture. The
- * parity rule is `(floor(u * checksAround) + floor(v * checksAround / 2)) % 2`,
- * from the sphere's own uv (`u` around, `v` top to bottom): 0 is checkA.
- *
- * The caller owns the geometry and disposes it.
+ * **The ball in its four quarters**: 1 body width wide and `bodyHeight` tall,
+ * bottom at y = 0, its face side towards +Z. Non-indexed, with a per-face
+ * `color` attribute and no texture; the normals are the sphere's own, so it
+ * shades round. The caller owns the geometry and disposes it.
  */
 export function keebKerbBallGeometry(detail: KeebKerbDetail = 'full'): BufferGeometry {
   const height = LOOK.shape.bodyHeight;
-  const ball = checkerSphereGeometry(0.5, LOOK.shape.checksAround, [LOOK.checkA, LOOK.checkB], detail === 'full' ? 3 : 2);
+  const ball = quarteredSphere(detail);
   // Squash to bodyHeight (normals follow, renormalised) and stand it on y = 0.
   ball.scale(1, height, 1);
   ball.translate(0, height / 2, 0);
@@ -389,7 +410,7 @@ export function keebKerbBallGeometry(detail: KeebKerbDetail = 'full'): BufferGeo
 }
 
 /**
- * **The checked ball's material**: the park's toon material, white, with
+ * **The ball's material**: the park's toon material, white, with
  * `vertexColors` on, so the colours come from {@link keebKerbBallGeometry}.
  * A new material on every call (the caller owns and disposes it), but every
  * one of them compiles to the same GL program, so the hero, the pet and the
@@ -435,8 +456,8 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     if (line) into.push(line);
   };
 
-  const checkMaterial = keebKerbBallMaterial();
-  materials.push(checkMaterial);
+  const ballMaterial = keebKerbBallMaterial();
+  materials.push(ballMaterial);
   const earMaterial = material(LOOK.bodyShade);
   const earInnerMaterial = material(LOOK.earInner);
   const faceMaterial = material(LOOK.face);
@@ -472,7 +493,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   const centreY = lift + height / 2;
   tilt.position.y = centreY;
   head.position.y = -centreY;
-  const ball = new Mesh(geometry(bean ? bean.geometry : keebKerbBallGeometry(options.detail)), checkMaterial);
+  const ball = new Mesh(geometry(bean ? bean.geometry : keebKerbBallGeometry(options.detail)), ballMaterial);
   ball.name = 'keebKerb:ball';
   ball.position.y = lift;
   head.add(ball);
@@ -486,7 +507,7 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
     return 0.5 * Math.sqrt(Math.max(0, 1 - t * t));
   };
 
-  // The cream face patch, bulging just proud of the checks.
+  // The cream face patch, bulging just proud of the ball.
   const faceY = lift + height * faceShape.faceY;
   const faceDepth = 0.2;
   const faceZ = front(faceY) - faceDepth * 0.35;
@@ -704,25 +725,20 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
   // ---- what a copy power can change: the game's hero only
   let rig: KeebKerbRig | null = null;
   if (expressive && crown) {
-    // Which colour each vertex of the checks is, read once from the approved
-    // paint, so a power can repaint the same checks in its own two colours.
+    // Which quarter each vertex of the ball is in, so a power can repaint them
+    // in its own colours: read off the approved paint, as the bean is bent.
     const colours = ball.geometry.getAttribute('color');
-    const first = new Color(LOOK.checkA);
-    const isA: boolean[] = [];
-    for (let i = 0; i < colours.count; i++) {
-      isA.push(Math.abs(colours.getX(i) - first.r) + Math.abs(colours.getY(i) - first.g) + Math.abs(colours.getZ(i) - first.b) < 1e-3);
-    }
+    const paints = LOOK.quarters.map((hex) => new Color(hex));
+    const off = (i: number, paint: Color): number => Math.abs(colours.getX(i) - paint.r) + Math.abs(colours.getY(i) - paint.g) + Math.abs(colours.getZ(i) - paint.b);
+    const quarterOf = Uint8Array.from({ length: colours.count }, (_, i) => paints.findIndex((paint) => off(i, paint) < 1e-3));
     const approved: KeebKerbPalette = {
-      checkA: LOOK.checkA,
-      checkB: LOOK.checkB,
+      quarters: LOOK.quarters,
       ear: LOOK.bodyShade,
       earInner: LOOK.earInner,
       boot: LOOK.boot,
       cuff: LOOK.bootCuff,
     };
     let painted = approved;
-    const a = new Color();
-    const b = new Color();
     const setInk = (lines: readonly Mesh[], colour: number): void => {
       for (const line of lines) (line.material as MeshBasicMaterial).color.setHex(colour);
     };
@@ -752,11 +768,10 @@ export function createKeebKerbFigure(options: KeebKerbFigureOptions): KeebKerbFi
       },
       paint(palette: KeebKerbPalette | null): void {
         painted = palette ?? approved;
-        a.setHex(painted.checkA);
-        b.setHex(painted.checkB);
+        for (const [k, paint] of paints.entries()) paint.setHex(painted.quarters[k]!);
         for (let i = 0; i < colours.count; i++) {
-          const colour = isA[i] ? a : b;
-          colours.setXYZ(i, colour.r, colour.g, colour.b);
+          const paint = paints[quarterOf[i]!]!;
+          colours.setXYZ(i, paint.r, paint.g, paint.b);
         }
         colours.needsUpdate = true;
         earMaterial.color.setHex(painted.ear);

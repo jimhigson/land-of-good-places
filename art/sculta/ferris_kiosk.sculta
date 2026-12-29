@@ -1,65 +1,65 @@
-# The Space Ferris Wheel's ticket kiosk — the authoring source.
+# The Space Ferris Wheel's gate — the authoring source: its ticket booth, a
+# rocket on its fins, and the small rocket and the beam that make the way in.
 #
 # Run `pnpm run sculpt:ferris-kiosk`, never sculta by hand: the script puts the
-# kiosk's sizes in front of this file, read from
-# src/minigames/ferrisWheel/wheelPlan.ts (the one owner), so nothing here keeps
-# its own copy:
-#   W         width, across the window          D         depth, window to back
-#   PLINTH    plinth top (the kiosk's floor)    WALL_TOP  top of the walls
-#   SILL      window sill                       WIN_TOP   window head
-#   WIN_W     window width                      LEDGE     ledge, proud of the wall
-#   PROUD     plinth, proud of the deck's mouth  POST_R    corner post radius
+# sizes in front of this file, read from src/minigames/ferrisWheel/wheelPlan.ts
+# (the one owner), so nothing here keeps its own copy:
+#   W         the booth, across (round)         PLINTH    plinth top (its floor)
+#   PROUD     plinth, out from the walls        FIN       fins, out from the walls
+#   WALL_TOP  top of the walls                  SILL      window sill
+#   WIN_TOP   window head                       WIN_W     window width
+#   LEDGE     ledge, proud of the wall          SPAN      booth's middle to the post's
+#   POST_R    the post's radius                 PAD_R     its pad's radius
+#   BEAM_Y    middle of the beam                BEAM_R    its radius
 #
 # Sculta is Z-up and exports glTF as (x, z, -y): the window faces -y here, so
 # it faces +Z in the game, the asset contract's "forward". Origin at the middle
-# of the kiosk's foot. Shape only: no colour (src/art/models/ferrisKioskStyles.ts
-# owns every colour).
+# of the booth's foot; the post stands along +x. Shape only: no colour
+# (src/art/models/ferrisKioskStyles.ts owns every colour).
 
-T = 0.08                 # wall thickness
-EAVE = 0.15              # how far the roof overhangs the walls
+T = 0.1                  # wall thickness
+R = W / 2
+SEGS = 16                # a multiple of four, so it measures W across both ways
 
-# The floor: a plinth at the boarding deck's height, so the deck runs
-# into the kiosk. Its front is PROUD of the deck's mouth (the ledge's front is
-# flush with the mouth, LEDGE out from the wall), so the paving meets it with no
-# lawn between and none of its faces shares a plane with the deck's; sunk 15 cm,
-# so the grass never shows under it.
-ferris_kiosk_plinth = box(W + 0.1, D + LEDGE + PROUD, PLINTH + 0.15, at=(0, -(LEDGE + PROUD) / 2, 0), z0=-0.15) | bevel(top_rim, 0.03)
+# --- the booth ---------------------------------------------------------------------
+# Its floor, at the pier's height. Sunk 15 cm, so the grass never shows under it.
+ferris_kiosk_plinth = cyl(R + PROUD, PLINTH + 0.15, segs=SEGS, z0=-0.15) | bevel(top_rim, 0.03)
 
 # Cream walls, hollow, with an arched ticket window cut right through the front.
-_body = box(W, D, WALL_TOP - PLINTH + 0.02, z0=PLINTH - 0.02) | shell(T, open_top=true)
-_pane = box(WIN_W, 0.5, WIN_TOP - SILL - WIN_W / 2, at=(0, -D / 2, 0), z0=SILL)
-# The round head only: the circle's lower half would notch the wall under the sill.
-_arch = cyl(WIN_W / 2, 0.5, segs=24, axis=y, at=(0, -D / 2, WIN_TOP - WIN_W / 2)) | intersect(box(WIN_W, 0.6, WIN_W / 2, at=(0, -D / 2, 0), z0=WIN_TOP - WIN_W / 2))
-ferris_kiosk_walls = _body | cut(_pane) | cut(_arch)
+_room = cyl(R - T, WALL_TOP, segs=SEGS, z0=PLINTH + 0.04)
+_pane = box(WIN_W, R, WIN_TOP - SILL - WIN_W / 4, at=(0, -R, 0), z0=SILL)
+_arch = cyl(WIN_W / 2, R, segs=20, axis=y) | scale(1, 1, 0.5) | move(0, -R, WIN_TOP - WIN_W / 4) | intersect(box(WIN_W, R + 0.1, WIN_W / 4, at=(0, -R, 0), z0=WIN_TOP - WIN_W / 4))
+ferris_kiosk_walls = cyl(R, WALL_TOP - PLINTH + 0.02, segs=SEGS, z0=PLINTH - 0.02) | cut(_room) | cut(_pane) | cut(_arch)
 
-# Dark panelling inside the back and side walls, so the window reads as
-# an opening with the keeper in it rather than as a line on a wall.
-_li = 0.004
-_lw = W - 2 * T - 2 * _li
-_ld = D - 2 * T - 2 * _li
-ferris_kiosk_lining = box(_lw, _ld, WALL_TOP - PLINTH - 0.04, z0=PLINTH) | shell(0.02, open_top=true) | cut(box(_lw + 0.1, 0.1, WALL_TOP, at=(0, -_ld / 2, 0), z0=PLINTH + 0.03))
+# Dark panelling round the back, so the window reads as an opening with the
+# keeper in it rather than as a line on a wall.
+ferris_kiosk_lining = cyl(R - T + 0.03, WALL_TOP - PLINTH, segs=SEGS, z0=PLINTH - 0.04) | cut(cyl(R - T - 0.03, WALL_TOP, segs=SEGS, z0=PLINTH + 0.07)) | cut(box(W, R, WALL_TOP, at=(0, -R * 0.72, 0), z0=PLINTH + 0.07))
 
-# The ticket ledge under the window: LEDGE proud of the
-# wall, and 2 cm in past its inside face. Its top stands 2 cm over the sill,
-# its ends 5 cm past the window's sides (clear of the side walls and their
-# outline shells), and it stops short of the panelling, so no face of it shares
-# a plane with the walls' or the lining's (`check:coplanar`).
-ferris_kiosk_ledge = box(WIN_W + 0.1, LEDGE + T + 0.02, 0.06, at=(0, -D / 2 - (LEDGE - T - 0.02) / 2, 0), z0=SILL - 0.04) | bevel(top_rim, 0.015)
+# The ticket ledge under the window, its top 2 cm over the sill.
+ferris_kiosk_ledge = box(WIN_W + 0.16, LEDGE + 0.42, 0.08, at=(0, -R - LEDGE / 2 + 0.21, 0), z0=SILL - 0.06) | bevel(top_rim, 0.02)
 
-# Four corner posts, the violet of the wheel's rims; the deck's
-# railing ends in the back one on its side.
-# Their feet go 4 cm deeper into the plinth than the walls', so the two
-# buried bottoms do not share a plane.
-ferris_kiosk_posts = union([cyl(POST_R, WALL_TOP - PLINTH + 0.08, segs=14, at=(sx * W / 2, sy * D / 2, 0), z0=PLINTH - 0.06) for (sx, sy) in [(-1, -1), (1, -1), (-1, 1), (1, 1)]])
+# Violet bands at the foot and the head of the walls, as on the wheel's legs.
+# Whole discs: inside, one is under the keeper's sill and one over their head.
+ferris_kiosk_posts = union([cyl(R + 0.06, 0.3, segs=SEGS, z0=PLINTH - 0.05), cyl(R + 0.06, 0.24, segs=SEGS, z0=WALL_TOP - 0.42)])
 
-# A pink eave band, the colour of the wheel's braces, under a violet hip roof,
-# the colour of its rims.
-_rw = W / 2 + EAVE
-_rd = D / 2 + EAVE
-ferris_kiosk_eave = box(2 * _rw, 2 * _rd, 0.14, z0=WALL_TOP) | bevel(top_rim, 0.02)
-ferris_kiosk_roof = loft([(WALL_TOP + 0.13, [(-_rw + 0.02, -_rd + 0.02), (_rw - 0.02, -_rd + 0.02), (_rw - 0.02, _rd - 0.02), (-_rw + 0.02, _rd - 0.02)]), (WALL_TOP + 0.58, [(-0.11, -0.11), (0.11, -0.11), (0.11, 0.11), (-0.11, 0.11)])])
+# Its fins: four, off to the sides of the window.
+_fin = extrude2d([(0, 0), (FIN + 0.1, 0), (FIN + 0.1, 0.5), (0, 1.5)], -0.07, 0.07)
+_stood = _fin | rot(90, 0, 0) | move(R - 0.1, 0, 0.12)
+ferris_kiosk_fins = union([_stood | rot(0, 0, a) for a in (-28, 45, 135, 208)])
 
-# A ringed planet on a short mast: the wheel's own planets, small.
-ferris_kiosk_mast = cyl(0.035, 0.36, segs=8, z0=WALL_TOP + 0.52)
-ferris_kiosk_finial = sphere(0.17, segs=14, rings=8, at=(0, 0, WALL_TOP + 1.0))
-ferris_kiosk_ring = torus(0.27, 0.03, segs=20, rings=6) | rot(20, 14, 0) | move(0, 0, WALL_TOP + 1.0)
+# A pink band, the colour of the wheel's braces, under a violet nose, the colour
+# of its rims; and a ringed planet on its tip.
+ferris_kiosk_eave = cyl(R + 0.14, 0.2, segs=SEGS, z0=WALL_TOP - 0.02) | bevel(top_rim, 0.03)
+ferris_kiosk_roof = revolve([(0, WALL_TOP + 0.16), (R + 0.02, WALL_TOP + 0.16), (R * 0.84, WALL_TOP + 0.75), (R * 0.54, WALL_TOP + 1.3), (R * 0.16, WALL_TOP + 1.72), (0, WALL_TOP + 1.74)], segs=SEGS)
+ferris_kiosk_mast = cyl(0.05, 0.4, segs=8, z0=WALL_TOP + 1.64)
+ferris_kiosk_finial = sphere(0.3, segs=12, rings=6, at=(0, 0, WALL_TOP + 2.2))
+ferris_kiosk_ring = torus(0.47, 0.05, segs=16, rings=5) | rot(20, 14, 0) | move(0, 0, WALL_TOP + 2.2)
+
+# --- the way in ----------------------------------------------------------------------
+# The small rocket: a fat pad like the legs', a cream body, a violet nose.
+ferris_gate_pad = cyl(PAD_R, 0.55, segs=14, z0=-0.15) | bevel(top_rim, 0.06) | move(SPAN, 0, 0)
+ferris_gate_post = cyl(POST_R, BEAM_Y - 0.1, segs=12, z0=0.3) | move(SPAN, 0, 0)
+ferris_gate_bands = union([cyl(POST_R + 0.05, 0.24, segs=12, z0=z) for z in (0.75, 1.9)]) | move(SPAN, 0, 0)
+ferris_gate_nose = revolve([(0, BEAM_Y + 0.14), (POST_R + 0.1, BEAM_Y + 0.14), (POST_R * 0.8, BEAM_Y + 0.55), (0, BEAM_Y + 0.95)], segs=12) | move(SPAN, 0, 0)
+# The beam, from the booth's pink band into the small rocket.
+ferris_gate_beam = cyl(BEAM_R, SPAN - R + 0.2, segs=10, axis=x, at=((SPAN + R - 0.2) / 2, 0, BEAM_Y))

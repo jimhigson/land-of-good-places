@@ -684,6 +684,9 @@ const KEEB_KERB_FACES: Readonly<Record<Expression, KeebKerbExpression>> = {
   surprised: 'surprised',
   sad: 'shy',
   frown: 'cross',
+  sayOo: 'calm',
+  sayAh: 'calm',
+  sayEe: 'calm',
 };
 
 /** Side to side, in `root`'s own frame: a pet faces +Z, so its width is its X extent. */
