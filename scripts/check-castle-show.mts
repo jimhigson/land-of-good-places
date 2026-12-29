@@ -64,6 +64,7 @@ show.root.traverse((node) => {
       worldToCastle(p.fromBufferAttribute(position, i).applyMatrix4(matrix), n);
       const off = Math.abs(n.z - pass.zAt(n.x));
       if (n.y > 5.6 - CART_ENVELOPE.below - 0.4 && n.y < WINDOW_HEAD_Y) beside = Math.min(beside, off - CART_ENVELOPE.halfWidth);
+      // flat-ok: castle-local, the frame the hall and the pass are laid out in
       if (off < CART_ENVELOPE.halfWidth + SHOW_CLEARANCE && n.y > 5.6) over = Math.min(over, n.y - (5.6 + CART_ENVELOPE.above));
     }
   }
