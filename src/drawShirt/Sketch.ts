@@ -1,5 +1,5 @@
 import { BARE, blankDrawing, DRAWING_H, DRAWING_W, isBlank, type Drawing } from '../state/shirtDrawing';
-import { WHOLE, type Patch } from '../art/models/drawnShirt';
+import { PAINT_REACH, WHOLE, type Patch } from '../art/models/drawnShirt';
 
 /** A little picture to press on to the drawing: a colour number for each square, {@link BARE} where there is none of it. */
 export interface Stamp {
@@ -132,11 +132,11 @@ export class Sketch {
   }
 }
 
-/** The squares between, and one more each way, whose edges are smoothed against them; `null` off the drawing. */
+/** The squares between, and those about them that are smoothed against them; `null` off the drawing. */
 function patchOf(x0: number, y0: number, x1: number, y1: number): Patch | null {
-  const x = Math.max(0, Math.floor(x0) - 1);
-  const y = Math.max(0, Math.floor(y0) - 1);
-  const w = Math.min(DRAWING_W, Math.ceil(x1) + 1) - x;
-  const h = Math.min(DRAWING_H, Math.ceil(y1) + 1) - y;
+  const x = Math.max(0, Math.floor(x0) - PAINT_REACH);
+  const y = Math.max(0, Math.floor(y0) - PAINT_REACH);
+  const w = Math.min(DRAWING_W, Math.ceil(x1) + PAINT_REACH) - x;
+  const h = Math.min(DRAWING_H, Math.ceil(y1) + PAINT_REACH) - y;
   return w > 0 && h > 0 ? { x, y, w, h } : null;
 }

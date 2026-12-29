@@ -1114,8 +1114,10 @@ export class Player implements GameSystem {
   /** Seconds left of {@link turnAbout}. */
   private turning = 0;
 
-  /** Once round on the spot with her arms out, to show off what she has on. */
+  /** To the camera, and once round on the spot with her arms out, to show off what she has on. */
   turnAbout(): void {
+    this.facingAngle = CAMERA_YAW_DEGREES * DEG;
+    faceOnGround(this.group, this.facingAngle);
     this.turning = TURN_ABOUT_SECONDS;
     this.smileFor(TURN_ABOUT_SECONDS + 1.5);
   }

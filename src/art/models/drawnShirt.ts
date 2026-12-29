@@ -63,63 +63,78 @@ export interface Patch {
 }
 export const WHOLE: Patch = { x: 0, y: 0, w: DRAWING_W, h: DRAWING_H };
 
+/** How far each square's colour spreads, in squares: enough to round off its corners, and a line one square wide is still a line. */
+const SPREAD = 0.66;
+/** For each pixel across a square, how much of it is from each of the four squares about it. */
+const SHARES = Array.from({ length: DRAWN_SCALE }, (_, pixel) => {
+  const at = (pixel + 0.5) / DRAWN_SCALE - 0.5;
+  const from = at < 0 ? -2 : -1;
+  const near = [0, 1, 2, 3].map((i) => Math.exp(-((from + i - at) ** 2) / (2 * SPREAD * SPREAD)));
+  const all = near.reduce((sum, each) => sum + each, 0);
+  return { from, near: near.map((each) => each / all) };
+});
+
 /**
  * Paints `patch` of a drawing on a canvas {@link DRAWN_SCALE} times its size.
- * Not as squares: each pixel is the colour that has most of the four squares
- * round it, with a soft edge a pixel or two wide, so a line has smooth sides.
+ * Not as squares: each pixel is the colour that has most of what is round it,
+ * with a soft edge a pixel or two wide, so a line has smooth sides. What is
+ * drawn changes the picture up to {@link PAINT_REACH} squares away.
  */
 export function paintDrawing(ctx: CanvasRenderingContext2D, drawing: Drawing, patch: Patch = WHOLE): void {
   const table = drawingColours();
   const image = ctx.createImageData(patch.w * DRAWN_SCALE, patch.h * DRAWN_SCALE);
   const out = image.data;
-  const heap = [0, 0, 0, 0];
-  let to = 0;
-  for (let py = 0; py < image.height; py += 1) {
-    const v = patch.y + (py + 0.5) / DRAWN_SCALE - 0.5;
-    const top = Math.floor(v);
-    const down = v - top;
-    const row0 = Math.max(0, top) * DRAWING_W;
-    const row1 = Math.min(DRAWING_H - 1, top + 1) * DRAWING_W;
-    for (let px = 0; px < image.width; px += 1, to += 4) {
-      const u = patch.x + (px + 0.5) / DRAWN_SCALE - 0.5;
-      const left = Math.floor(u);
-      const x0 = Math.max(0, left);
-      const x1 = Math.min(DRAWING_W - 1, left + 1);
-      const a = drawing[row0 + x0]!;
-      const b = drawing[row0 + x1]!;
-      const c = drawing[row1 + x0]!;
-      const d = drawing[row1 + x1]!;
-      if (a === b && a === c && a === d) {
-        if (a !== BARE) put(out, to, table[a - 1]!.colour);
-        continue;
+  const has = new Float32Array(table.length + 1);
+  const rows = [0, 0, 0, 0];
+  const columns = [0, 0, 0, 0];
+  for (let y = 0; y < patch.h; y += 1) {
+    for (let x = 0; x < patch.w; x += 1) {
+      const middle = drawing[(patch.y + y) * DRAWING_W + patch.x + x]!;
+      const to = (y * image.width + x) * DRAWN_SCALE * 4;
+      const whole = allRound(drawing, patch.x + x, patch.y + y, middle);
+      for (let v = 0; v < DRAWN_SCALE; v += 1) {
+        const down = SHARES[v]!;
+        for (let i = 0; i < 4; i += 1) rows[i] = Math.max(0, Math.min(DRAWING_H - 1, patch.y + y + down.from + i)) * DRAWING_W;
+        for (let u = 0; u < DRAWN_SCALE; u += 1) {
+          const at = to + (v * image.width + u) * 4;
+          if (whole) {
+            if (middle !== BARE) put(out, at, table[middle - 1]!.colour);
+            continue;
+          }
+          const across = SHARES[u]!;
+          for (let i = 0; i < 4; i += 1) columns[i] = Math.max(0, Math.min(DRAWING_W - 1, patch.x + x + across.from + i));
+          let most = middle;
+          let next = middle;
+          for (let i = 0; i < 16; i += 1) has[drawing[rows[i >> 2]! + columns[i & 3]!]!]! += down.near[i >> 2]! * across.near[i & 3]!;
+          for (let i = 0; i < 16; i += 1) if (has[drawing[rows[i >> 2]! + columns[i & 3]!]!]! > has[most]!) most = drawing[rows[i >> 2]! + columns[i & 3]!]!;
+          let second = 0;
+          for (let i = 0; i < 16; i += 1) {
+            const each = drawing[rows[i >> 2]! + columns[i & 3]!]!;
+            if (each === most || has[each]! <= second) continue;
+            second = has[each]!;
+            next = each;
+          }
+          const share = second === 0 ? 1 : Math.min(1, 0.5 + ((has[most]! - second) * DRAWN_SCALE) / 3);
+          for (let i = 0; i < 16; i += 1) has[drawing[rows[i >> 2]! + columns[i & 3]!]!] = 0;
+          blend(out, at, most, next, share);
+        }
       }
-      const across = u - left;
-      heap[0] = (1 - across) * (1 - down);
-      heap[1] = across * (1 - down);
-      heap[2] = (1 - across) * down;
-      heap[3] = across * down;
-      // Each colour's share goes to the first square that has it.
-      if (b === a) take(heap, 0, 1);
-      if (c === a) take(heap, 0, 2);
-      else if (c === b) take(heap, 1, 2);
-      if (d === a) take(heap, 0, 3);
-      else if (d === b) take(heap, 1, 3);
-      else if (d === c) take(heap, 2, 3);
-      let most = 0;
-      for (let i = 1; i < 4; i += 1) if (heap[i]! > heap[most]!) most = i;
-      let next = most === 0 ? 1 : 0;
-      for (let i = 0; i < 4; i += 1) if (i !== most && heap[i]! > heap[next]!) next = i;
-      const at = [a, b, c, d];
-      const share = Math.min(1, 0.5 + ((heap[most]! - heap[next]!) * DRAWN_SCALE) / 3);
-      blend(out, to, at[most]!, at[next]!, share);
     }
   }
   ctx.putImageData(image, patch.x * DRAWN_SCALE, patch.y * DRAWN_SCALE);
 }
 
-function take(heap: number[], to: number, from: number): void {
-  heap[to]! += heap[from]!;
-  heap[from] = 0;
+/** How far from a square a change to it shows. */
+export const PAINT_REACH = 2;
+
+/** Is everything within {@link PAINT_REACH} of a square the same as it? Most of a drawing is. */
+function allRound(drawing: Drawing, x: number, y: number, colour: number): boolean {
+  for (let row = Math.max(0, y - PAINT_REACH); row <= Math.min(DRAWING_H - 1, y + PAINT_REACH); row += 1) {
+    for (let column = Math.max(0, x - PAINT_REACH); column <= Math.min(DRAWING_W - 1, x + PAINT_REACH); column += 1) {
+      if (drawing[row * DRAWING_W + column] !== colour) return false;
+    }
+  }
+  return true;
 }
 
 function put(out: Uint8ClampedArray, at: number, colour: number): void {

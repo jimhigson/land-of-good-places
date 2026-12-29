@@ -162,6 +162,7 @@ export class DrawShirt {
 
     // ---- the tools
     const tools = row('draw-tools');
+    const again = row('draw-again');
     const tool = (which: Tool, picture: string, label: string): void => {
       const button = this.button(picture, label, () => this.take(which));
       this.tools.set(which, button);
@@ -174,7 +175,7 @@ export class DrawShirt {
     tool('cloth', '', 'Colour the shirt');
     this.undoButton = this.button(UNDO, 'Undo', () => this.undo());
     this.redoButton = this.button(REDO, 'Redo', () => this.redo());
-    tools.append(this.undoButton, this.redoButton, this.button(CLEAN, 'Start again', () => this.startAgain()));
+    again.append(this.undoButton, this.redoButton, this.button(CLEAN, 'Start again', () => this.startAgain()));
 
     // ---- how big
     this.sizes.className = 'draw-sizes';
@@ -209,14 +210,14 @@ export class DrawShirt {
       this.palette.append(button);
     });
 
-    this.root.append(top, this.stage, tools, this.sizes, this.stampRow, this.palette);
+    this.root.append(top, this.stage, tools, again, this.sizes, this.stampRow, this.palette);
     container.append(this.root);
 
     this.watch = new ResizeObserver(() => this.fit());
     this.watch.observe(this.stage);
     this.fit();
-    this.sketches.forEach((_, i) => this.paintTab(i));
     this.repaint();
+    this.sketches.forEach((_, i) => this.paintTab(i));
     this.refresh();
     workedBy(this.stage, {
       press: () => this.penDown(this.penX, this.penY),
@@ -334,7 +335,8 @@ export class DrawShirt {
     this.glass.hidden = !on;
     press(this.mirrorButton, on);
     if (on && !this.preview) {
-      this.preview = new CharacterPreview();
+      this.preview = new CharacterPreview({ rock: 0.35 });
+      this.preview.setResting('body');
       this.glass.append(this.preview.canvas);
       this.fit();
     }

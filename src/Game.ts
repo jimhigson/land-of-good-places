@@ -1859,7 +1859,7 @@ export class Game {
       // castle — so these two ids exist only for its deep links, which is the
       // difference between QA testing the ride and QA testing the stairs.
       if (stallId === 'ginormousSlide') return this.world.building.requestBoardSlide(false);
-      if (stallId === 'drawShirt') return this.openShirtDrawing();
+      if (stallId === 'drawShirt') return this.openShirtDrawing(() => true); // Its link, before the park is shown.
       if (stallId === 'slideSteps') return this.world.building.requestSlideSteps();
       if (stallId === 'ginormousSlideWithGrownUp') {
         return this.world.building.requestBoardSlide(true);
@@ -2429,13 +2429,13 @@ export class Game {
   private readonly shirtPause = new OverlayPause();
 
   /** Opens the drawing screen; done, she has the T-shirt on and turns about in it. False if anything has her or the screen. */
-  openShirtDrawing(): boolean {
-    if (!this.selfieMayStart()) return false;
+  openShirtDrawing(mayOpen = (): boolean => this.selfieMayStart()): boolean {
+    if (!mayOpen()) return false;
     const { outfitColour } = gameStore.get().player;
     void openDrawShirt(this.uiRoot, {
       cloth: outfitColour,
       look: playerLook,
-      mayOpen: () => this.selfieMayStart(),
+      mayOpen,
       onDone: (cloth) => {
         this.shirtDrawing = null;
         this.shirtPause.sync(false);
