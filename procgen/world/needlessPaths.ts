@@ -40,7 +40,8 @@ export function needlessPaths(lift: (names: readonly string[]) => void): string[
   }
   const toExit = new Set(PATH_GRAPH.nodes.filter((node) => !wanted(node)).map((node) => node.id));
   const asked = PATH_GRAPH.edges
-    .filter((edge) => edge.paved && !edge.route.closed)
+    // An approach is the last few metres to a gate or a counter, and the paving under the door hangs on it.
+    .filter((edge) => edge.paved && !edge.route.closed && !edge.route.name.startsWith('approach-'))
     .reverse()
     .sort((a, b) => Number(toExit.has(b.to) || toExit.has(b.from)) - Number(toExit.has(a.to) || toExit.has(a.from)));
   const gone: string[] = [];

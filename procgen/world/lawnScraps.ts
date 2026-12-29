@@ -17,11 +17,14 @@ const MOST_DISCS = 6;
 function coverOf(patch: readonly Spot[]): PavedScrap[] | null {
   const rim = Array.from({ length: 32 }, (_, i) => (i * Math.PI) / 16);
   const inPatch = (x: number, z: number): boolean => patch.some(([px, pz]) => Math.hypot(px - x, pz - z) < CELL);
+  // Its own kerb falls on paint too, or its rim would bulge past a path's edge into the kerb there.
   const roomy = (x: number, z: number, radius: number): boolean =>
-    rim.every((a) => {
-      const [rx, rz] = [x + Math.cos(a) * radius, z + Math.sin(a) * radius];
-      return distanceToPath(rx, rz) < CELL || inPatch(rx, rz);
-    });
+    rim.every((a) =>
+      [radius, radius + PATH_KERB_OVERHANG].every((far) => {
+        const [rx, rz] = [x + Math.cos(a) * far, z + Math.sin(a) * far];
+        return distanceToPath(rx, rz) <= PATH_KERB_OVERHANG || inPatch(rx, rz);
+      }),
+    );
   const xs = patch.map(([x]) => x);
   const zs = patch.map(([, z]) => z);
   const middle: Spot = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
