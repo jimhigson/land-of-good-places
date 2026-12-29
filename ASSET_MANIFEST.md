@@ -169,7 +169,7 @@ question asked is whether the bytes still match.
 
 | Kit | Build | Bytes | What it is |
 | --- | --- | --- | --- |
-| `kid.glb` | `npm run blend:kid` | — | the child rig, round-tripped |
+| `kid.glb` | `npm run blend:kid` | — | the child rig, round-tripped; since 29 December 2026 `pnpm run export:kid` writes it, with the shirt's rim (`collar`) built in Sculta (`art/sculta/shirt_rim.sculta`) |
 | `cart.glb` | `npm run blend:cart` | — | the rail-race cart |
 | `duckbar.glb` | `npm run blend:duckbar` | — | the duck bar |
 | `hotel.glb` | `npm run blend:hotel` | 640 KB | the hotel's 19 interior factories |

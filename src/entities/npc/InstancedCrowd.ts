@@ -1,3 +1,4 @@
+import { packShirt } from '../../art/models/shirts';
 import {
   Box3,
   Color,
@@ -418,12 +419,15 @@ export class InstancedCrowd {
     return member;
   }
 
-  /** Tints one part of one member. Colours are multiplied into the material. */
-  setPartColour(member: CrowdMember, partIndex: number, colour: number): void {
+  /**
+   * Tints one part of one member. Colours are multiplied into the material. `code`
+   * is what is printed on it, for a part that wears the shirt material (`shirts.ts`).
+   */
+  setPartColour(member: CrowdMember, partIndex: number, colour: number, code = 0): void {
     if (!this.parts[partIndex]) return;
     scratchColour.setHex(colour);
     const at = (member.index * this.parts.length + partIndex) * 3;
-    this.colour[at] = scratchColour.r;
+    this.colour[at] = packShirt(scratchColour.r, code);
     this.colour[at + 1] = scratchColour.g;
     this.colour[at + 2] = scratchColour.b;
     this.coloursDirty = true;
