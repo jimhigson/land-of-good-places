@@ -772,17 +772,16 @@ export class ParadeMember {
    * **Puts on what this pet chose at its wardrobe**, or takes it all off —
    * `Parade` hands every member its saved outfit on each store change, so a
    * pet that has just chosen comes away from the wardrobe wearing it, and one
-   * loaded from a save walks out dressed. A no-op when nothing has changed,
-   * and what it chose is not drawn while the clothes are not live: the outfit
-   * is saved, not shown (`outfitToDraw`, which also gives the December hat).
+   * loaded from a save walks out dressed. A no-op when nothing has changed
+   * (`outfitToDraw` also gives the December hat).
    */
   wear(chosen: PetOutfit | undefined): void {
     const outfit = outfitToDraw(chosen);
     const key = outfit && this.fit ? JSON.stringify(outfit) : '';
     if (key === this.wornKey) return;
     // The real clothes are a chunk of their own (`PET_CLOTHES`): until they
-    // are here she wears nothing rather than a stand-in, and puts on the
-    // newest outfit she was handed the moment they arrive.
+    // are here she keeps what she has on, and puts on the newest outfit she
+    // was handed the moment they arrive.
     this.waitingFor = chosen;
     if (key && outfit && needsPetClothes(outfit) && !PET_CLOTHES.loaded) {
       loadPetClothes().then(

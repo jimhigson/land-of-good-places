@@ -140,7 +140,6 @@ import {
   petWardrobe,
 } from './dressing';
 import { PetWardrobeErrands, type PetWardrobeParade } from './petWardrobe';
-import { petClothesLive } from '../../state/petClothesPreview';
 import { hotelResidents } from './HotelGuests';
 import { measureTop, type PropPart } from '../measuredTop';
 import { HotelProps, type PropSolid, type RoomKeepOut } from './place';
@@ -2257,7 +2256,7 @@ export class HotelInterior {
     if (input.anyPress || input.pointerPress) this.dismissView();
     if (this.petWardrobeErrands && this.player) {
       const at = this.player.position;
-      this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z);
+      this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z, this.napping);
     }
     // `this.spaces` is stepped by `Hotel`, which shares it with the front door.
     this.updateOverhangCutaway(context);
@@ -2527,8 +2526,7 @@ export class HotelInterior {
   /**
    * **The pets' wardrobe and the pets choosing at it** — Jim, 20 Dec 2026. The
    * cabinet stands behind her bed (`SUITE_PET_WARDROBE`); the pets' errands to
-   * it are `petWardrobe.ts`'s, ticked from {@link animate}. Built only while
-   * the clothes are live.
+   * it are `petWardrobe.ts`'s, ticked from {@link animate}.
    */
   private petWardrobeErrands: PetWardrobeErrands | null = null;
 
@@ -5083,9 +5081,8 @@ export class HotelInterior {
       what: WARDROBE_KIND,
     });
 
-    // The pets' wardrobe, behind her bed — only behind its deep link until
-    // the Artist's clothes land (`petClothesLive`); see `petWardrobe.ts`.
-    if (petClothesLive()) this.dressPetWardrobe(shell);
+    // The pets' wardrobe, behind her bed; see `petWardrobe.ts`.
+    this.dressPetWardrobe(shell);
 
     // **A pet bed for each pet she owns**, in the middle bedroom — Eleri's
     // own brief for the bed (one shared four-poster, occupied), grown by

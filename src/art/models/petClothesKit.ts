@@ -11,7 +11,7 @@ import { PET_GARMENTS, SHAPE_SLOTS, registerGarmentMesh, type PetBodyShape, type
  * packed by `pnpm run blend:pet-clothes`. A lazy chunk of its own
  * (`petClothes.ts`' {@link PET_CLOTHES}): importing it reads the file and
  * registers every garment it has with `registerGarmentMesh`, and from then on
- * a pet that puts one on wears this rather than the stand-in.
+ * a pet that chose one is drawn in it.
  *
  * ## What is in the file
  *

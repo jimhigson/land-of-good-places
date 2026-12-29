@@ -1,6 +1,5 @@
 import { chooseOutfit, petBodyShape } from '../../art/models/petClothes';
 import { gameStore } from '../../state';
-import { petClothesLive } from '../../state/petClothesPreview';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 import type { ClearRect } from './layout';
 
@@ -17,9 +16,6 @@ import type { ClearRect } from './layout';
  * One pet at a time: a queue at a wardrobe is two animals in each other's way.
  * Nothing here moves a pet — the parade does, on the banquet's errand spring
  * (`Parade.sendPetToPlace`), routed round the furniture.
- *
- * Only while `petClothesLive()`: behind `/hotel-pet-wardrobe` until the
- * Artist's real clothes land.
  */
 
 /** What this needs of the parade — `Parade` itself, by shape. */
@@ -76,12 +72,13 @@ export class PetWardrobeErrands {
     this.again.clear();
   }
 
-  update(dt: number, parade: PetWardrobeParade | null, herX: number, herZ: number): void {
-    if (!petClothesLive() || !parade) return;
+  /** `napping`: she is in bed, and so are they — nobody sets off, and one that had goes to bed. */
+  update(dt: number, parade: PetWardrobeParade | null, herX: number, herZ: number, napping = false): void {
+    if (!parade) return;
     for (const [uid, seconds] of this.again) this.again.set(uid, Math.max(0, seconds - dt));
 
     const inRoom =
-      herX >= this.room.minX && herX <= this.room.maxX && herZ >= this.room.minZ && herZ <= this.room.maxZ;
+      !napping && herX >= this.room.minX && herX <= this.room.maxX && herZ >= this.room.minZ && herZ <= this.room.maxZ;
     const errand = this.errand;
 
     if (errand) {
