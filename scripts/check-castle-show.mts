@@ -12,16 +12,20 @@
  *    onto the ground;
  * 4. a car coming through while she stands in its way moves her aside: it
  *    never passes through her, and she can walk on afterwards.
+ * 5. every train goes through at one slow speed, eases into it and out of it
+ *    with no jerk, is at its own speed everywhere else, and never comes near
+ *    another, however they leave the station.
  */
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { RealPlayer } from './realPlayer.mts';
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
-import { CART_ENVELOPE, cartEnvelopePoint } from '../src/world/coaster/cart.ts';
+import { CART_BODY_LENGTH, CART_ENVELOPE } from '../src/world/coaster/cart.ts';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../src/world/coaster/castleWindows.ts';
 import { CASTLE_INNER_X, CASTLE_INNER_Z } from '../src/world/building/cruiserWindow.ts';
 import { SHOW_CLEARANCE, SHOW_STAGE_GAP, SHOW_STAGE_Y, SHOW_TRENCH_Y } from '../src/world/building/castleShow/CastleShow.ts';
+import { HALL_EASE, HALL_SPEED, TRAIN_SEAT_ALONG } from '../src/world/coaster/Coaster.ts';
 import { castlePass } from '../src/world/building/castleShow/pass.ts';
 import { castleToWorld, worldToCastle } from '../src/world/building/layout.ts';
 
@@ -105,6 +109,8 @@ const local = new Vector3();
 const where = (): Vector3 => worldToCastle(player.position, local);
 const isOut = (): boolean => Math.abs(where().x) > CASTLE_INNER_X + 1.2;
 const DT = 1 / 60;
+/** Nose to tail, metres. */
+const TRAIN_LONG = CART_BODY_LENGTH + TRAIN_SEAT_ALONG[0]! - TRAIN_SEAT_ALONG[2]!;
 /** Walks towards castle-local `(x, z)` for up to `seconds`, hopping whenever she is held up. */
 function walk(x: number, z: number, seconds: number, near = 0.35): boolean {
   let held = 0;
@@ -184,19 +190,34 @@ said(`stood at ${spots} spots she fits, with no jetpack: out by a window from ${
 if (spots * every * every < 200) wrong.push(`only ${spots} spots were tried: the floor is not where this looks for it`);
 
 // ---- 4. a car comes through
-const ride = world.coaster as unknown as { cars: { distance: number; body: import('three').Group }[]; placeCar(car: unknown): void };
+interface Train { distance: number; speed: number; phase: string; dwell: number; seats: string[]; body: import('three').Group }
+interface Ride {
+  cars: Train[];
+  headway: number;
+  sinceDispatch: number;
+  placeCar(car: Train): void;
+  moveCar(car: Train, dt: number): void;
+  stationCar(): Train | undefined;
+  mayLeave(car: Train): boolean;
+  dispatch(car: Train): void;
+  gapAhead(car: Train): number;
+  coastingSpeedAt(distance: number): number;
+  freeSpeedAt(distance: number): number;
+}
+const ride = world.coaster as unknown as Ride;
 const train = ride.cars[0]!;
 const car = train.body;
 const span = world.coaster.route.castleSpan!;
 let through = 0;
 let tries = 0;
+const home = train.distance;
 const inCar = new Vector3();
 const inverse = new Matrix4();
 for (const [x, z] of [[0, 0], [4, 0], [-4, 0.5], [-11, 0], [11, 0], [11, 0.4], [-11.2, -0.3], [11.6, 0]] as const) {
   tries += 1;
   stand(x, pass.zAt(x) + z);
   let worst = 0;
-  for (let d = span.from - 6; d < span.to + 6; d += 8.6 * DT) {
+  for (let d = span.from - 6; d < span.to + 6; d += ride.coastingSpeedAt(d) * DT) {
     train.distance = d;
     ride.placeCar(train);
     car.updateMatrixWorld(true);
@@ -213,7 +234,79 @@ for (const [x, z] of [[0, 0], [4, 0], [-4, 0.5], [-11, 0], [11, 0], [11, 0.4], [
     wrong.push(`a car went ${worst.toFixed(2)} m into her where she stood at (${x}, ${z} off the track)`);
   }
 }
+train.distance = home;
+ride.placeCar(train);
 said(`${tries - through} of ${tries} times a car put her aside rather than going through her.`);
+
+// ---- 5. slow and steady through it
+{
+  const route = world.coaster.route;
+  const long = span.to - span.from;
+  /** Metres from the hall along the track, 0 in it. */
+  const off = (d: number): number => {
+    const into = route.wrap(d - span.from);
+    return into <= long ? 0 : Math.min(into - long, route.length - into);
+  };
+  for (let d = 0; d < route.length; d += 0.5) {
+    const free = ride.freeSpeedAt(d);
+    const speed = ride.coastingSpeedAt(d);
+    if (off(d) === 0 && Math.abs(speed - HALL_SPEED) > 1e-6) wrong.push(`${d} m along, in the castle, a car does ${speed.toFixed(2)} m/s and not ${HALL_SPEED}`);
+    if (off(d) >= HALL_EASE && Math.abs(speed - free) > 1e-6) wrong.push(`${d} m along, ${off(d).toFixed(0)} m from the castle, a car does ${speed.toFixed(2)} m/s and not its own ${free.toFixed(2)}`);
+  }
+  const headway = ride.headway;
+  /** Runs the four trains for `seconds`; `held` keeps the one in the station there (her, choosing). */
+  const run = (what: string, seconds: number, leaveEvery: number, held: (t: number) => boolean): void => {
+    ride.headway = leaveEvery;
+    let nearest = Infinity;
+    let hardest = 0;
+    let jerk = 0;
+    let laps = 0;
+    let inHall = 0;
+    let since: number | null = null;
+    let through = 0;
+    const was = ride.cars.map(() => ({ speed: NaN, push: NaN }));
+    for (let t = 0; t < seconds; t += DT) {
+      ride.sinceDispatch += DT;
+      ride.cars.forEach((one, i) => {
+        const before = off(one.distance);
+        ride.moveCar(one, DT);
+        nearest = Math.min(nearest, ride.gapAhead(one));
+        const now = off(one.distance);
+        // Whole passes only: from its way in to its way out.
+        if (i === 0 && before > 0 && now === 0) since = t;
+        if (i === 0 && before === 0 && now > 0 && since !== null) {
+          inHall += t - since;
+          through += 1;
+        }
+        const last = was[i]!;
+        const push = (one.speed - last.speed) / DT;
+        // From where it starts to slow to where it is its own again.
+        if (now < HALL_EASE && one.phase === 'coasting') {
+          if (Number.isFinite(push)) hardest = Math.max(hardest, Math.abs(push));
+          if (Number.isFinite(push) && Number.isFinite(last.push)) jerk = Math.max(jerk, Math.abs(push - last.push));
+          was[i] = { speed: one.speed, push };
+        } else was[i] = { speed: NaN, push: NaN };
+      });
+      const waiting = ride.stationCar();
+      if (!waiting) continue;
+      waiting.dwell += DT;
+      waiting.seats.fill('empty');
+      if (!held(t) && ride.mayLeave(waiting)) {
+        ride.dispatch(waiting);
+        laps += 1;
+      }
+    }
+    said(`  ${what}: ${laps} departures, never nearer than ${nearest.toFixed(1)} m front to front (a train is ${TRAIN_LONG.toFixed(1)} m); hardest push ${hardest.toFixed(2)} m/s2, changing by ${jerk.toFixed(2)} at most in a frame; ${(inHall / Math.max(1, through)).toFixed(1)} s in the hall.`);
+    if (laps < 12 || through < 2) wrong.push(`${what}: only ${laps} departures and ${through} passes, so this run shows nothing`);
+    if (nearest < TRAIN_LONG + 1) wrong.push(`${what}: two trains came within ${nearest.toFixed(1)} m front to front, and one is ${TRAIN_LONG.toFixed(1)} m long`);
+    if (hardest > 3) wrong.push(`${what}: a car is pushed at ${hardest.toFixed(1)} m/s2 by the castle`);
+    if (jerk > 0.2) wrong.push(`${what}: a car's push jumps by ${jerk.toFixed(1)} m/s2 in one frame by the castle`);
+  };
+  run('on the timetable', 420, headway, () => false);
+  run('each away as soon as the track ahead is clear', 420, 0, () => false);
+  run('one held in the station half a minute in every two', 600, 0, (t) => t % 120 < 30);
+  ride.headway = headway;
+}
 
 if (wrong.length > 0) {
   console.error('check:castle-show: FAILED');

@@ -137,6 +137,16 @@ const MIN_SPEED = 4.2;
 const MAX_SPEED = 15;
 const STATION_SPEED = 2.6;
 /**
+ * **How fast the cars go through the castle**, metres a second, from one window
+ * to the other whatever the track does: slow enough to look at the knights on
+ * both sides. Jim, 29 Dec 2026: *"the car goes through it too quickly. Make the
+ * car go through this part at a steady slow speed and then resume its normal
+ * speed by accelerating on exiting"*. The hall is 29.5 m long: this is 11 s.
+ */
+export const HALL_SPEED = 2.7;
+/** How far before the castle a car starts to slow, and how far after it is back to its own speed, metres. */
+export const HALL_EASE = 18;
+/**
  * **Each car's colours, and so how many cars run on the loop at once** — one
  * list, so a car more or fewer, or a different colour, is one edit.
  *
@@ -232,7 +242,7 @@ const CAR_BRAKING = 6;
  * is the gap it keeps all the way round.
  */
 const DISPATCH_GAP = 25;
-/** How far short of the castle `/skyride-castle` puts her, metres: about three seconds. */
+/** How far short of the castle `/skyride-castle` puts her, metres: some five seconds, and a little before it starts to slow. */
 const CASTLE_LINK_LEAD = 24;
 /**
  * How long a car stands in the station, seconds, before it goes without
@@ -1477,15 +1487,7 @@ export class Coaster implements GameSystem {
         this.route.wrap(car.distance - this.stopDistance) > this.route.wrap(this.crestDistance - this.stopDistance);
       if (pastCrest) car.phase = 'coasting';
     } else if (car.phase === 'coasting') {
-      // **Height above the GROUND, not world `y`** — a car's energy is how far
-      // it has fallen, and since #511 those are different numbers by tens of
-      // metres: the route's `y` carries the sphere's own cap (23 m down at the
-      // loop's far side), which once handed the cart 23 m of free drop going
-      // out and took it back coming home. `clearanceAt` subtracts the terrain
-      // under each point, which removes the cap, and `placeOnSphere` preserves
-      // a height above the ground — so it is the drawn car's real altitude.
-      const drop = Math.max(0, this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(car.distance));
-      car.speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
+      car.speed = this.coastingSpeedAt(car.distance);
       if (toStation < 24) car.phase = 'braking';
     } else {
       car.speed = Math.max(STATION_SPEED, car.speed - 9 * dt);
@@ -1497,6 +1499,49 @@ export class Coaster implements GameSystem {
     const step = Math.min(car.speed * dt, room);
     car.distance = this.route.wrap(car.distance + step);
     if (car.phase === 'braking' && toStation - step < 0.02) this.arrive(car);
+  }
+
+  /**
+   * **How fast a car coasts past a point of the track**, metres a second: its
+   * {@link freeSpeedAt}, but slow and steady through the castle
+   * ({@link HALL_SPEED}). Between the two it follows one smooth curve that sets
+   * off from its own speed, and from how that was already changing, so there is
+   * no step in the speed or in how hard it brakes. Where it is decides it and
+   * nothing else, so every car takes the same time over every metre.
+   */
+  private coastingSpeedAt(distance: number): number {
+    const span = this.route.castleSpan;
+    if (!span) return this.freeSpeedAt(distance);
+    const long = this.route.wrap(span.to - span.from);
+    const into = this.route.wrap(distance - span.from);
+    if (into <= long) return HALL_SPEED;
+    const after = into - long;
+    const before = this.route.length - into;
+    const off = Math.min(after, before);
+    if (off >= HALL_EASE) return this.freeSpeedAt(distance);
+    // The way out of the castle from here: on along the track, or back.
+    const out = after < before ? 1 : -1;
+    const edge = (out > 0 ? span.to : span.from) + out * HALL_EASE;
+    const own = this.freeSpeedAt(edge);
+    const changing = this.freeSpeedAt(edge + out * 0.5) - this.freeSpeedAt(edge - out * 0.5);
+    const u = off / HALL_EASE;
+    return lerp(HALL_SPEED, own, u * u * (3 - 2 * u)) + changing * HALL_EASE * u * u * (u - 1);
+  }
+
+  /**
+   * A car's own speed, on the energy it has fallen from the crest.
+   *
+   * **Height above the GROUND, not world `y`** — a car's energy is how far
+   * it has fallen, and since #511 those are different numbers by tens of
+   * metres: the route's `y` carries the sphere's own cap (23 m down at the
+   * loop's far side), which once handed the cart 23 m of free drop going
+   * out and took it back coming home. `clearanceAt` subtracts the terrain
+   * under each point, which removes the cap, and `placeOnSphere` preserves
+   * a height above the ground — so it is the drawn car's real altitude.
+   */
+  private freeSpeedAt(distance: number): number {
+    const drop = Math.max(0, this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(this.route.wrap(distance)));
+    return Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
   }
 
   /** How far along the track the next car ahead of this one is, metres. */
@@ -1559,10 +1604,8 @@ export class Coaster implements GameSystem {
     for (let along = 0; along < this.route.length; along += step) {
       const toStation = this.route.length - along;
       if (along < crest) speed = CHAIN_SPEED;
-      else if (toStation >= 24) {
-        const drop = Math.max(0, this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(this.route.wrap(this.stopDistance + along)));
-        speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
-      } else speed = Math.max(STATION_SPEED, speed - (9 * step) / speed);
+      else if (toStation >= 24) speed = this.coastingSpeedAt(this.route.wrap(this.stopDistance + along));
+      else speed = Math.max(STATION_SPEED, speed - (9 * step) / speed);
       seconds += step / speed;
     }
     return seconds;
