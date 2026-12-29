@@ -1,12 +1,15 @@
 import { Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createKid } from '../src/art/models/kid.ts';
+import { FIGURE_KIT } from '../src/art/models/pets.ts';
 import keebKerbUrl from '../src/art/assets/keebKerb.glb?url';
 import { modelBytes } from '../src/core/modelFile.ts';
 import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
-import { nextStory, STORY_NAMES } from '../src/minigames/keebStories/names.ts';
+import { createKeebStory } from '../src/minigames/keebStories/KeebStories.ts';
+import { nextStory, STORY_NAMES, takeStory } from '../src/minigames/keebStories/names.ts';
 import { STORIES } from '../src/minigames/keebStories/stories.ts';
+import { saveFlags } from '../src/state/flags.ts';
 
 /** Every story Keeb-Kerb has holds together, and she sees them all before one comes round again. */
 const asset = await readKeebKerbAsset('hero', modelBytes(keebKerbUrl), { images: false });
@@ -63,4 +66,36 @@ it('shows her the dinner first, and then each of the others before one again', (
   // Seen by a link, out of turn; and one this build no longer has.
   expect(nextStory(['tidy'])).toBe('dinner');
   expect(nextStory(['a story from last year', ...STORY_NAMES])).toBe('dinner');
+});
+
+describe('which is next, as she watches', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Goes in, watches this much of the one he has for her, and leaves. */
+  async function watch(share: number): Promise<string> {
+    const name = takeStory();
+    const game = await createKeebStory(name);
+    const input = { hold: false, holdPressed: false, holdReleased: false, quit: false, pad: null, mouse: false };
+    for (let elapsed = 0; elapsed <= STORIES[name].end * share; elapsed += 0.1) game.update({ dt: 0.1, elapsed, input });
+    game.dispose();
+    return name;
+  }
+
+  it('is the same again if she left before half of it, and the one after if she saw more', async () => {
+    vi.stubGlobal('window', globalThis);
+    // Himself, without the pictures on him: there is no browser here to read them.
+    vi.spyOn(FIGURE_KIT, 'load').mockResolvedValue({ ...(await FIGURE_KIT.load()), loadKeebKerbAsset: async () => asset });
+    // A save from before there were stories.
+    saveFlags.hydrate({ createdCharacter: true });
+    expect(await watch(0.45)).toBe('dinner');
+    expect(saveFlags.keebStories).toEqual([]);
+    expect(await watch(0.55)).toBe('dinner');
+    expect(await watch(0.45)).toBe('tidy');
+    expect(await watch(0.55)).toBe('tidy');
+    expect(saveFlags.keebStories).toEqual(['dinner', 'tidy']);
+    expect(takeStory()).toBe('cake');
+  });
 });
