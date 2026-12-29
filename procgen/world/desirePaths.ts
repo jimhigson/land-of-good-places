@@ -63,6 +63,7 @@ import type { DesireView } from '../../src/world/prebuilt/solverPort';
 import { curvePoints, pathDivisions, routeCurve } from '../../src/world/paths';
 import { SAVES_EVERYBODY, meanSaving, savesAWalk } from '../../src/world/pathPurpose';
 import { recordBuilt } from './builtLog';
+import { lawnScraps } from './lawnScraps';
 import { desireJunction, layDesireStreet } from './paths';
 import {
   PAVED_FLOOR,
@@ -353,5 +354,9 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
       '\n',
   );
   for (const street of streets) nodeProcess?.stderr?.write(`desire-paths:   ${street}\n`);
-  return recordBuilt('desirePaths', { edges, lattice: latticeStateSnapshot() });
+  const { fills, kept, slits } = lawnScraps();
+  layDesireStreets(edges, fills);
+  view.relay();
+  nodeProcess?.stderr?.write(`desire-paths: ${fills.length} scrap(s) of lawn paved over, ${slits} slit(s) between paths left; the smallest left is ${kept.toFixed(2)} m wide\n`);
+  return recordBuilt('desirePaths', { edges, lattice: latticeStateSnapshot(), fills });
 }

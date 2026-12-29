@@ -193,7 +193,7 @@ import {
 } from '../../src/world/entrance/gateArch.ts';
 import { altitudeAt, liftFromGround, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
 // Leaf module (three types and `terrain.ts` only) — see its own header.
-import { needlessRibbons, offUse, pavingTips, PURPOSE_CELL, type PathUse } from './pavingPurpose.ts';
+import { enclosedLawns, needlessRibbons, offUse, pavingTips, PURPOSE_CELL, type PathUse } from './pavingPurpose.ts';
 import { LEADS_TO } from '../../src/world/pathPurpose.ts';
 import { cellCentre, cellOf, distanceToCell, floodPaving, isPaved, rasterisePaving, PAVING_CELL, type PavingRaster } from './pavingReach.ts';
 // The road corridor's measurement, shared with `check:ground-claims` so the two
@@ -15653,6 +15653,30 @@ const everyPathEarnsItsPaving: Invariant = (facts) => {
   return wrong;
 };
 
+/** A patch of grass smaller than this, square metres, is a slit between two kerbs, not a piece of lawn. */
+const LAWN_SEEN = 0.5;
+
+/**
+ * **No scrap of lawn is left inside the paving**: grass with a path on every
+ * side has room for a child to stand on it, her own radius all round, or it is
+ * paved (`procgen/world/lawnScraps.ts`). Jim, 29 Dec 2026, of the tiny square
+ * in the path south of park 5's arcade. Read off the paint and its kerbs.
+ */
+const noScrapOfLawnInThePaving: Invariant = (facts) => {
+  const layers = drawnPathLayers(facts);
+  if (typeof layers === 'string') return [layers];
+  const cell = 0.1;
+  const lawns = enclosedLawns(rasterisePaving(layers, cell), cell).filter((lawn) => lawn.area >= LAWN_SEEN);
+  process.stderr.write(
+    `noScrapOfLawnInThePaving: seed ${facts.seed}: ${lawns.length} small lawns with paving all round: ` +
+      `${lawns.map(({ at, area, room }) => `${fmt(at)} ${area.toFixed(1)} m², ${room.toFixed(2)} m clear`).join('; ') || 'none, so this asserted nothing'}\n`,
+  );
+  // A cell's width of doubt: the generator measured the same patch without a raster.
+  return lawns
+    .filter((lawn) => lawn.room < PLAYER_RADIUS - cell)
+    .map(({ at, area, room }) => `seed ${facts.seed}: ${area.toFixed(1)} m² of grass at ${fmt(at)} is shut in by paving with ${room.toFixed(2)} m clear round its middle, and a child is ${PLAYER_RADIUS} m: a scrap of lawn in the path`);
+};
+
 /**
  * **Every booth fits the plot the layout made room for.** Measured on the
  * built park: each booth's drawing (its solid meshes, outlines aside), in the
@@ -17179,6 +17203,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["the ferris wheel's gate is part of the wheel, big, open to walk in by, with the path right up to it and her put down beside it", theFerrisGateIsPartOfTheWheel],
   ['every path leads to something', everyPathLeadsToSomething],
   ['no path is laid beside one that goes there already', everyPathEarnsItsPaving],
+  ['no scrap of lawn is shut in by the paving', noScrapOfLawnInThePaving],
   ['every booth fits the plot the layout made room for', boothsFitTheirPlots],
   ["a ground ride's ticket booth stands beside it, in plain sight and walkable all round", rideBoothsStandByTheirRides],
   ['every castle corner turret is solid', castleTurretsAreSolid],

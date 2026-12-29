@@ -59,6 +59,51 @@ export function pavingTips(raster: PavingRaster): Spot[] {
   return line.filter((k) => on[k] && round.filter((step) => on[k + step]).length === 1).map((k) => cellCentre(raster, k));
 }
 
+/** A patch of lawn with paving, kerbs and all, on every side of it: its middle, its size, and the clear ground round its roomiest cell. */
+export interface EnclosedLawn {
+  readonly at: Spot;
+  readonly area: number;
+  readonly room: number;
+}
+
+/** Every {@link EnclosedLawn} of a raster of the paint and its kerbs, `cell` metres to a cell. */
+export function enclosedLawns(raster: PavingRaster, cell: number): EnclosedLawn[] {
+  const { cols, rows } = raster;
+  const seen = new Uint8Array(cols * rows);
+  const lawns: EnclosedLawn[] = [];
+  for (let start = 0; start < seen.length; start += 1) {
+    if (seen[start] || isPaved(raster, start)) continue;
+    const patch = [start];
+    const rim: Spot[] = [];
+    seen[start] = 1;
+    let open = false;
+    for (let i = 0; i < patch.length; i += 1) {
+      const k = patch[i]!;
+      const c = k % cols;
+      if (c === 0 || c === cols - 1 || k < cols || k >= cols * (rows - 1)) {
+        open = true;
+        continue;
+      }
+      for (const n of [k - 1, k + 1, k - cols, k + cols]) {
+        if (isPaved(raster, n)) rim.push(cellCentre(raster, n));
+        else if (!seen[n]) {
+          seen[n] = 1;
+          patch.push(n);
+        }
+      }
+    }
+    // One with 100 m² in it has room for anybody, and is slow to measure.
+    if (open || patch.length * cell ** 2 > 100) continue;
+    const room = (k: number): number => {
+      const [x, z] = cellCentre(raster, k);
+      return rim.reduce((best, [rx, rz]) => Math.min(best, Math.hypot(rx - x, rz - z)), Infinity);
+    };
+    const best = patch.reduce((b, k) => (room(k) > b.room ? { k, room: room(k) } : b), { k: start, room: 0 });
+    lawns.push({ at: cellCentre(raster, best.k), area: patch.length * cell ** 2, room: best.room });
+  }
+  return lawns;
+}
+
 /** The steps of a walk over the raster: to the eight cells round, and the eight knight's moves between. */
 const STEPS: readonly (readonly [number, number, number])[] = [-2, -1, 0, 1, 2].flatMap((c) =>
   [-2, -1, 0, 1, 2].flatMap((r): [number, number, number][] => {
@@ -115,11 +160,14 @@ export interface NeedlessRibbon {
 export function needlessRibbons(surface: Mesh, uses: readonly PathUse[], spots: readonly { readonly x: number; readonly z: number }[], widthOf: (name: string) => number | null): { needless: NeedlessRibbon[]; asked: string[]; unseen: number } {
   const owners = surface.userData['vertexOwners'] as Int32Array;
   const names = surface.userData['ownerNames'] as readonly string[];
+  // A scrap paved over is there only for the paths round it, so it stands in for none of them.
+  const scraps = new Set(surface.userData['scrapOwners'] as readonly number[] | undefined);
   const raster = rasterisePaving([surface], PURPOSE_CELL);
   const layers = new Uint16Array(raster.cols * raster.rows);
   /** The cells each owner painted. */
   const painted = new Map<number, number[]>();
   for (const owner of new Set(owners)) {
+    if (scraps.has(owner)) continue;
     // The same mesh, so the same raster: cell for cell.
     const one = rasterisePaving([surface], PURPOSE_CELL, (_, vertex) => owners[vertex] !== owner);
     const cells: number[] = [];
