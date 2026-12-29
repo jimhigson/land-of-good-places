@@ -21,7 +21,7 @@ export interface Menu {
 export const MENUS: readonly [Menu, ...Menu[]] = [
   { middle: 'cake', hers: 'burger', round: ['berries', 'pizza', 'jelly', 'noodles', 'corn', 'melon', 'loaf'] },
   { middle: 'roast', hers: 'pizza', round: ['sundae', 'corn', 'pie', 'burger', 'berries', 'loaf', 'jelly'] },
-  { middle: 'jelly', hers: 'noodles', round: ['melon', 'sundae', 'pizza', 'roast', 'berries', 'corn', 'pie'] },
+  { middle: 'jelly', hers: 'noodles', round: ['melon', 'sundae', 'pizza', 'corn', 'berries', 'roast', 'pie'] },
 ];
 
 /** When each part starts, seconds. */
@@ -52,6 +52,10 @@ export const AT = {
 /** When she, he and her pets bite. */
 export const BITES: readonly number[] = Array.from({ length: EAT_BITES }, (_, n) => AT.munch + biteAt(n));
 
+/** From here to the end we see her pets, if she has any; and their bites. */
+export const PETS_EAT = AT.cheer + 0.1;
+export const PET_BITES: readonly number[] = [AT.munch, PETS_EAT + 0.35, PETS_EAT + 0.9];
+
 /** All he says. */
 export const LINES: readonly Line[] = [
   { from: AT.tada, to: AT.feast - 0.1, says: 'Ta-da! I made dinner!' },
@@ -61,7 +65,7 @@ export const LINES: readonly Line[] = [
   { from: AT.burp, to: AT.plate - 0.2, says: 'BURP!' },
   { from: AT.oops, to: AT.hidden - 0.1, says: 'Oh no! I ate it all.' },
   { from: AT.hidden + 0.2, to: AT.snap + 0.2, says: 'But I hid a biscuit!' },
-  { from: AT.share, to: AT.caught, says: 'Half for you!', withPets: 'Some for everyone!' },
+  { from: AT.share, to: AT.caught, says: 'Half for you!', withPets: { says: 'Some for everyone!' } },
 ];
 
 /**

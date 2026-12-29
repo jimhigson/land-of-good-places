@@ -9,6 +9,7 @@ import { beganStory, sawStory, type Showing } from './names';
 import { PET_SPOTS } from './room';
 import { addWayOut, createSayBubble } from './say';
 import { STORIES } from './stories';
+import { linesFor } from './timetable';
 
 /**
  * **Keeb-Kerb's stories**: scenes she watches inside his house. Each is a
@@ -39,6 +40,7 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     calm: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
   });
 
+  const lines = linesFor(story.lines, out.length);
   let context: MiniGameContext | null = null;
   let say: ReturnType<typeof createSayBubble> | null = null;
   let last = -1;
@@ -60,8 +62,8 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
       if (counts && last < story.end && at >= story.end) sawStory(name);
       last = at;
       stage.pose(at, dt);
-      const line = story.lines.find(({ from, to }) => at >= from && at < to);
-      say?.show((out.length > 0 ? line?.withPets : undefined) ?? line?.says ?? null, stage.crown, stage.camera);
+      const line = lines.find(({ from, to }) => at >= from && at < to);
+      say?.show(line?.says ?? null, stage.crown, stage.camera);
       if (elapsed >= story.end) context?.finish({ id: 'keebHouse', outcome: 'finished', seconds: elapsed });
     },
     resize: stage.resize,

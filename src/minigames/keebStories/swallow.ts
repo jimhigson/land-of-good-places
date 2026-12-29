@@ -71,6 +71,9 @@ export function flyIn(one: Morsel, mouth: BigMouth, flight: Flight, at: number, 
   }
   thing.position.y += swirl * (0.42 + Math.cos(near * 8 + turn) * 0.12);
   thing.position.z += Math.sin(near * 8 + turn) * 0.22 * swirl;
+  // Clear of his tummy, if it was right by him.
+  const off = size3.copy(home).sub(mouth.middle).dot(mouth.out);
+  thing.position.addScaledVector(mouth.out, swirl * Math.sqrt(near) * 0.55 * (1 - MathUtils.smoothstep(off, 1.6, 2.6)));
 }
 
 export interface Air {

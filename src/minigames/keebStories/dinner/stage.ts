@@ -1,19 +1,19 @@
 import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { KidHandle } from '../../../art/models/kid';
 import type { Expression } from '../../../art/style/faces';
-import { EAT_BITES, playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playSurpriseChime } from '../../../ui/chime';
+import { EAT_BITES, playBite, playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playSurpriseChime } from '../../../ui/chime';
 import { openBigMouth, type BigMouth } from '../bigMouth';
 import { biggestThatFits } from '../fits';
 import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
 import { KEEB_KERB_SIZE, SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
-import { createAir, flyIn, morsel, type Morsel } from '../swallow';
+import { createAir, flyIn, morsel, type Morsel, type Way } from '../swallow';
 import { LINED_UP, swell, type Flight } from '../timetable';
 import { reachOut } from '../reach';
-import { shareOut } from '../share';
+import { endOnPets, shareOut } from '../share';
 import { holdOut, shouldersOf } from './hands';
-import { AT, BITES, CLOTH_FLIGHT, flights, type Menu, mouthFor, mouthOpen } from './script';
+import { AT, BITES, PET_BITES, PETS_EAT, CLOTH_FLIGHT, flights, type Menu, mouthFor, mouthOpen } from './script';
 import { DINNER_SHOTS } from './shots';
 
 /**
@@ -60,7 +60,7 @@ export interface DinnerStage extends StoryStage {
 export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): DinnerStage {
   const room = createRoom();
   const { scene, lamp, put } = room;
-  const eye = createEye(DINNER_SHOTS, AT.end);
+  const eye = createEye(endOnPets(DINNER_SHOTS, pets.length, PETS_EAT), AT.end);
 
   // ---- the room
   put('table', 0, 0, 0);
@@ -71,7 +71,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   // ---- the feast
   const top = TABLE_HEIGHT + 0.03;
   const cloth = put('cloth', 0, 0, 0);
-  const plateAt = new Vector3(-1.02, top, 0.12);
+  const plateAt = new Vector3(-0.96, top, 0.12);
   const plate = put('plate', plateAt.x, top, plateAt.z);
   const laid: Morsel[] = [];
   const lay = (name: string, x: number, y: number, z: number, yaw: number): void => {
@@ -90,6 +90,8 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   const roomy = { across: 0.4, up: 0.3 };
   const need = (one: Morsel): number => -biggestThatFits(one.corners, one.middle, roomy, 9);
   const hersToo = laid.pop()!;
+  /** Up over her hands, and flat until it is. */
+  const hersGoes: Way = { by: new Vector3(-0.25, 2, 0.45), turned: hersToo.facing };
   const feast = [...laid.sort((a, b) => need(a) - need(b)), hersToo];
   const going = flights(feast.length);
 
@@ -130,7 +132,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     name: 'petbit',
     size: 1.15,
     flight: (i) => ({ from: AT.share + 0.15 + i * 0.16, to: AT.share + 1.35 + i * 0.16 }),
-    bites: BITES,
+    bites: PET_BITES,
     tipped: 1.15,
   });
   const air = createAir(room, mouth);
@@ -213,7 +215,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     // ---- everything he eats
     going.forEach((flight, k) => {
       const one = feast[k]!;
-      flyIn(one, mouth, flight, at, k);
+      flyIn(one, mouth, flight, at, k, one === hersToo ? hersGoes : undefined);
       // A tremble before it goes, once he is breathing in.
       if (at > AT.breathe && at < flight.from) {
         one.thing.position.x += Math.sin(at * 41 + k * 2) * 0.015;
@@ -307,6 +309,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
       [AT.burp, playBurp],
       [AT.hidden + 0.2, playOpenChime],
       [AT.munch, playEatingSound],
+      ...(pets.length > 0 ? PET_BITES.slice(1).map((bite): Cue => [bite, playBite]) : []),
     ],
     mouth,
     flights: going,

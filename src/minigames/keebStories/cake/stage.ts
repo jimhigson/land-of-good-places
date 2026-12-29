@@ -4,12 +4,12 @@ import { playBite, playBreathIn, playBurp, playGulp, playLiftDing, playOpenChime
 import { blinking, createHer, type HerPose } from '../her';
 import { createHim, type HimPose } from '../him';
 import { createRoom, seatGuests } from '../room';
-import { shareOut } from '../share';
+import { endOnPets, shareOut } from '../share';
 import { createEye } from '../shots';
 import { KEEB_KERB_SIZE, STOOL_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { ease, swell } from '../timetable';
-import { AT, PET_BITES, VISITS, type Visit } from './script';
+import { AT, PET_BITES, PETS_EAT, VISITS, type Visit } from './script';
 import { CAKE_SHOTS } from './shots';
 
 const HER = [-1.15, 0.35] as const;
@@ -31,7 +31,7 @@ const SHY_L: Readonly<Vector3> = new Vector3(-0.45, 0.25, 0.9);
 export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): StoryStage {
   const room = createRoom();
   const { scene, lamp, put } = room;
-  const eye = createEye(CAKE_SHOTS, AT.end);
+  const eye = createEye(endOnPets(CAKE_SHOTS, pets.length, PETS_EAT), AT.end);
   const shake = calm ? 0 : 1;
   const him = createHim(figure, room);
   const her = createHer(kid, room, 'afoot');

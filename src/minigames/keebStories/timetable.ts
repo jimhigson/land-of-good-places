@@ -8,8 +8,13 @@ export interface Line {
   readonly from: number;
   readonly to: number;
   readonly says: string;
-  /** Instead, when she has brought a pet. */
-  readonly withPets?: string;
+  /** What is different when she has brought a pet. */
+  readonly withPets?: { readonly says?: string; readonly to?: number };
+}
+
+/** What is said, by who is there. */
+export function linesFor(lines: readonly Line[], pets: number): readonly Line[] {
+  return pets === 0 ? lines : lines.map(({ withPets, ...line }) => ({ ...line, ...withPets }));
 }
 
 /** Something on its way from one place to another. */

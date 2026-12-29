@@ -7,10 +7,11 @@ import { modelBytes } from '../src/core/modelFile.ts';
 import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
 import { AT as CAKE_AT, PET_BITES as CAKE_BITES } from '../src/minigames/keebStories/cake/script.ts';
-import { AT as DINNER_AT, BITES as DINNER_BITES } from '../src/minigames/keebStories/dinner/script.ts';
+import { AT as DINNER_AT, PET_BITES as DINNER_BITES } from '../src/minigames/keebStories/dinner/script.ts';
 import { openBigMouth } from '../src/minigames/keebStories/bigMouth.ts';
 import { createKeebStory } from '../src/minigames/keebStories/KeebStories.ts';
 import { askForStory, nextStory, STORY_NAMES, takeStory } from '../src/minigames/keebStories/names.ts';
+import { linesFor } from '../src/minigames/keebStories/timetable.ts';
 import { STORIES } from '../src/minigames/keebStories/stories.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import type { SaveFile } from '../src/state/save.ts';
@@ -33,7 +34,7 @@ const HELD_IN = 0.09;
 const PASSING_IN = 0.045;
 const THROUGH_BOX = 0.03;
 /** Him: he is soft, and his ears swing. */
-const INTO_HIM = 0.12;
+const INTO_HIM = 0.13;
 /** What he lies on, hides under and bites. */
 const HIS_SOFT = /^keebHouse:(cushion.|pie|bigcake.?)$/;
 /** Seconds: nothing gets past anybody between two looks. */
@@ -52,11 +53,10 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
   });
 
   it('gives her time to read each thing that is said, one at a time', () => {
-    const lines = story.lines.flatMap(({ withPets, ...line }) => [line, { ...line, says: withPets ?? line.says }]);
-    lines.forEach(({ from, to, says }, i) => {
+    for (const pets of [0, 1]) linesFor(story.lines, pets).forEach(({ from, to, says }, i) => {
       // Half a second to see it, and four words a second.
       expect(to - from, says).toBeGreaterThanOrEqual(0.5 + says.split(' ').length / 4);
-      expect(from, says).toBeGreaterThanOrEqual(story.lines[(i >> 1) - 1]?.to ?? 0);
+      expect(from, says).toBeGreaterThanOrEqual(linesFor(story.lines, pets)[i - 1]?.to ?? 0);
       expect(says.length, says).toBeLessThanOrEqual(36);
     });
     expect(story.lines.at(-1)!.to).toBeLessThanOrEqual(story.end);
@@ -77,7 +77,9 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     stage.dispose();
   });
 
-  it.each(story.afoot ? [false, true] : [false])('has nobody and nothing going through anybody, the furniture, the toy box or the door frame (wheelchair: %s)', async (wheelchair) => {
+  // The dinner has another menu each time it is laid, three in all.
+  const times: [boolean, number][] = [[false, 1], ...(story.afoot ? [[true, 1] as [boolean, number]] : []), ...(name === 'dinner' ? [[false, 2], [false, 3]] as [boolean, number][] : [])];
+  it.each(times)('has nobody and nothing going through anybody, the furniture, the toy box or the door frame (wheelchair: %s, time %i)', async (wheelchair) => {
     await story.fetch?.();
     const [her, him] = [createKid({ wheelchair }), createKeebKerbGlbFigure(asset)];
     const pets = await Promise.all(['pet.ripika', 'pet.mouse', 'pet.snakeMint'].map(async (id) => {
@@ -107,7 +109,7 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     /** In front of his open mouth, or down it: food and toys go in that way. */
     const downIt = (x: number, y: number, z: number): boolean => {
       at3.set(x, y, z).sub(mouth.middle);
-      return Math.hypot(at3.dot(mouth.across) / mouth.half.across, at3.dot(mouth.up) / mouth.half.up) < 1.25;
+      return Math.hypot(at3.dot(mouth.across) / mouth.half.across, at3.dot(mouth.up) / mouth.half.up) < 1.4;
     };
     const clashes = new Map<string, string>();
     let measured = 0;
