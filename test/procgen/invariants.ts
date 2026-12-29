@@ -728,7 +728,7 @@ const wallsRunAlongsideAPath: Invariant = (facts) => {
  * the park, we could reduce both by 50%"*.
  *
  * Measured on the runs that stand, against the paths they stand beside. The
- * park he said it of had 16.0 m of fence and 8.1 m of stone wall to every 100 m of
+ * park he said it of had 16.1 m of fence and 8.1 m of stone wall to every 100 m of
  * path; with half of each lifted it has 8.0 and 4.1. Each limit is midway, so
  * a park may have a few more or fewer than another and none may fill up again.
  */
