@@ -238,6 +238,7 @@ const LAZY_MODELS = [
   'spookyHouse.glb',
   'storyProps.glb',
   'ticketBooth.glb',
+  'wardrobe.glb',
   'welcomeSign.glb',
   'wheelchair.glb',
 ];

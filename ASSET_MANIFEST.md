@@ -196,12 +196,13 @@ question asked is whether the bytes still match.
 | `slideSteps.glb` | `pnpm run sculpt:slide-steps` (Sculta) | 44 KB | the steps up to the ginormous slide's start (#59): stringers, platform, rails, a tread, a baluster, a pole and its foot — 7 nodes |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
-| `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
+| `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 85 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 16 nodes, 2 536 triangles; fetched when she is near |
 | `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
 | `spaceAlien.glb` | `pnpm run sculpt:space-alien` (Sculta) | 75 KB | the alien of the Space Ferris Wheel and its flying saucer: suit, one hand and cuff (the game mirrors them), head, ears, feelers, hull — 11 nodes; bent on bones by `src/art/models/spaceAlien.ts` |
 | `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 103 KB | the chips stall, the carton she eats from and the four bottles as seen from the path — 1 788, 172 and 134 triangles; fetched with the park |
 | `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 41 KB | ketchup, mayo, spicy sauce and salt for the chips — 236, 176, 172 and 216 triangles; fetched as she comes within 9 m of it |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
+| `wardrobe.glb` | `pnpm run sculpt:wardrobe` (Sculta) | 521 KB (174 KB sent) | her walk-in wardrobe, painted, with the game's own ten hats, eight shirts, three skirts, four pairs of shoes and two bags in it, and its two doors — 19 416 triangles, drawn as three meshes; fetched with the hotel's rooms. Run it again when one of those clothes changes |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
 | `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
@@ -892,11 +893,13 @@ Budgets 240 KB and 340 KB.
 Jim, 2 December 2026: *"keeb-kirb's arms look like just rounded cylinders - are
 you modelling from primatives again instead of using blender? ... new models in
 blender that are expressive and not geometric shapes, for the character with
-copy abilities too"*. Keeb-Kerb is our own puffball: yellow and pink checks, a
+copy abilities too"*. Keeb-Kerb is our own puffball: four quarters, pink,
+yellow, red and green clockwise from the top left (Jim, 29 December 2026;
+yellow and pink checks until then, re-cut by `pnpm run quarter:keeb-kerb`), a
 cream face, long pink ears, a green sprout, mint boots. She is the game's hero
 in the arcade and the pet. She is modelled here as continuous soft forms:
 
-- a pear-shaped body with its checks and face oval cut into one topology;
+- a pear-shaped body with its quarters and face oval cut into one topology;
 - swept, cupped ears that arch off the head and hang;
 - stubby mitten arms, added so the ears never read as arms;
 - lofted boots and a two-leaf sprout.
@@ -928,7 +931,15 @@ rewritten by every export from the file it has just read back.
 - **Rig**: a skinned ear chain per side, `body` → `middle` →
   `ear-{L,R}-0..3` → `ear-*-tip`, every rest rotation the identity, so the
   game can ragdoll the ears.
-- **Morphs**: `cheekPuff` and `inhale` on the body and every ear mesh.
+- **Morphs**: `cheekPuff`, `inhale` and `mouthOpen` on the body and every ear mesh.
+- **Mouth** (Jim, 29 December 2026: *"use mesh deformation here"*): a real slit
+  along his smile, with a hollow and a tongue in the body's own mesh, opened by
+  `mouthOpen` from 0 to 1. The face, cheeks and chin move with it. Sculta has no
+  shape keys, so `pnpm run quarter:keeb-kerb` makes it, with
+  `scripts/lib/keebMouth.mts`; its shape is `src/minigames/keebKerb/mouth.ts`.
+  Body, eyes and mouth are 4,008 triangles in the big file (as many as before) and 622 in the small
+  one; the files are 1,137 KB and 248 KB. `check:keeb-kerb` holds that no line
+  crosses his face and nothing cuts through anything, shut to wide open.
 - **Colour**: COLOR_0 carries slot keys, which the game paints from
   `look.ts` and `outfits.ts`.
 - **Face**: separate eyes and mouth primitives in one embedded atlas, with
@@ -1615,7 +1626,7 @@ wardrobe (left) and then with RiPika in sun hats, cardigans and wellies
 (right), from the game; `clothes-wardrobe-rail.png`, the rail. The line-ups
 are `pet-samples.html?pets=…&wear=…` (dev server only).
 
-### 58 — Her glasses, modelled (`src/art/models/glasses.ts`, `art/blend/glasses_*.py`)
+### 58 — Her glasses, modelled (`src/art/models/glasses.ts`, `art/sculta/glasses.sculta`)
 
 Jim, 21 December 2026: *"we also need better sunglasses - the star glasses
 aren't even transparent or even novelty glasses-shaped - model them in
@@ -1630,17 +1641,21 @@ place of the primitive pairs.
   tips rounded like a toy's.
 - **Heart glasses** — a heart round each lens, its dip and point rounded.
 
-Each is a frame (two rims, a bridge arched clear of the nose, two end pieces
+Each is one joined frame (two rims, a bridge arched clear of the nose
 and two arms) and a lens surface (both lenses), worn on `kid.glassesAnchor`
 with no offset or scale. Each lens faces mostly out of the eye it covers, so the
 front wraps round her face. The arms run back along her head, about 3 cm off the
 skull, over the top of each ear, and hook down behind it.
 
+**Down over her eyes** (Jim, 29 December 2026: *"make sunglasses sit lower on
+the player's face"*). Remade in Sculta: the first ones were fitted to eyes
+measured at half their size, and stopped 2.8 cm above the bottoms of the real
+ones. `DROP` in `glasses.sculta` is how far down her face all three sit; her head
+is round, so it turns them too.
+
 **Fitted to her measured head.** `pnpm run export:glasses-fit`
-(`scripts/lib/glassesFit.mts`) builds `createKid()` and writes
-`art/blend/glasses_fit.json`. That file holds her skull, ears and painted-eye
-outlines in the anchor's frame, the game camera's direction relative to her
-face, and the colour swatches. The build reads every head number from it.
+(`scripts/lib/glassesFit.mts`) builds `createKid()` and writes her skull, eyes
+and ears in the anchor's frame to `art/sculta/glasses_constants.sculta`.
 `check:glasses-fit` fails if the file and the kid disagree.
 
 **Colours are the game's, by name.** `PlayerState.glassesFrameColour` and
@@ -1659,22 +1674,18 @@ and her face, drawn first, occlude it correctly from every side. A painted
 glint, two white streaks, sits in the lenses' own UV space as an emissive
 map and an alpha map: one surface, no floating decal (`src/art/models/CLAUDE.md`).
 
-**Proved twice.** `glasses_build.py` asserts, as it builds:
+**Proved** on the shipped bytes by `check:glasses-fit`:
 
-- every vertex stays at least 6 mm off the skin;
-- each painted eye sits inside its lens opening with the ink line's width plus
-  6 mm to spare, both straight on and from the game camera;
-- each arm stays over its ear and ends behind it;
-- the whole file stays within a 24 000-triangle budget.
-
-`check:glasses-fit` then measures the shipped bytes:
-
-- **Her eyes.** Every one of 96 points round her two eyes is seen through
-  glass, not through frame or ink, both straight on and from the game camera.
-- **The arms.** Behind each hinge (`glasses_arms.json`, written by the build),
+- nothing of a pair is within 6 mm of her skin, and its arms rest over her ears;
+- **her eyes**: from a camera level with her and from the game's, the bottom of
+  the rim is 3 cm or more below the bottom of her eyes, the lower half of each
+  eye is all seen through glass and at least half the outline of the upper;
+- no fringe buries more than 12% of the front of a frame (`LEAN` tips the tops out
+  over the hair and the bottoms in to her cheeks);
+- **The arms.** Behind each hinge,
   no arm vertex sits outside a hair or hat surface that carries on round it.
   This covers every hair style × (no hat + each hat she may wear with it) ×
-  kind: 273 combinations.
+  kind: 300 combinations.
 - **Controls.** Each run also checks that the arms pushed 12 cm out under long
   hair are caught, and that her eyes moved off the lenses are not counted as
   seen.
@@ -1684,20 +1695,10 @@ map and an alpha map: one surface, no floating decal (`src/art/models/CLAUDE.md`
 (`main.ts`' `loadGame`). A pair built before the chunk lands fills in when it
 arrives. `thingIcon` waits for it before drawing a picture of one.
 
-**The pipeline** is `pnpm run blend:glasses`:
-
-1. `export:glasses-fit` writes the measured head.
-2. `glasses_build.py` builds `glasses.blend` and `glasses_arms.json`.
-3. `glasses_export.py` writes `src/art/assets/glasses.glb`, quantized, with no
-   normals (they are derived at load) and with the lens UVs.
-4. `pnpm run models` writes `glasses.glb`.
-
-Totals: 19 812 triangles; 142 KB of GLB, 85 KB gzipped.
-
-**Renders** (`pnpm run render:glasses` → `art/renders/glasses/`): for each
-kind, `<kind>-front.png` and `<kind>-three-quarter.png`, in three colour
-combinations on a stand-in of her bald head. `lineup-game-angle.png` shows all
-three kinds in their own colours from about the game camera's angle.
+**The pipeline** is `pnpm run sculpt:glasses`: it measures her head, runs Sculta,
+keeps the lenses' front surface alone, and simplifies to within 1.5 mm. The lenses'
+UVs are worked out as the file is read. Totals: 7 512 triangles, 156 KB.
+`art/blend/glasses_*` and `art/renders/glasses/` are the old Blender pairs.
 
 ### 59 — The slide's steps (`src/art/models/slideSteps.ts`, `art/sculta/slide_steps.sculta`)
 
@@ -1755,8 +1756,8 @@ house scene should be a non-interactive scripted event that happens inside"*.
 - **Inside**: `art/sculta/keeb_dinner.sculta`, sizes in
   `src/minigames/keebDinner/sizes.ts`. The dishes are its own: the banquet's are
   in the castle's chunk, which dinner does not otherwise need.
-- **His mouth** is painted on his own body by the shader (`bigMouth.ts`), and
-  opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
+- **His mouth** is his own (the shape key `mouthOpen`, entry 46), and opens as
+  wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
   every dish goes in through it, and that her biscuit is in her palms.
 
 ## The mall's stalls (`src/art/models/mallStalls.ts`, `src/world/building/shops/`)
@@ -1941,8 +1942,8 @@ off the model, so a new hat or hair style needs nothing).
 Jim, 26 December 2026: *"If there's an entrance it needs to be more obvious like
 a ticket booth and right next to the attraction itself."* One booth for the
 Dodgems, the Water Fight and the balloon, in each ride's own colour, 204
-triangles without its keeper; the ferris wheel wears the same board on its front
-brace. `art/sculta/ticket_booth.sculta` is the shape, its sizes from
+triangles without its keeper; the ferris wheel wears the same board on the
+beam of its gate (74). `art/sculta/ticket_booth.sculta` is the shape, its sizes from
 `src/world/ticketBooth/dimensions.ts`; `pnpm run sculpt:ticket-booth` builds it.
 Names, icons and colours are `src/world/ticketBooth/booths.ts`.
 
@@ -2026,8 +2027,15 @@ glass from her feet up, thin bars, no ring or crescent before the window. The
 boosters every car flies on and the bench inside are modelled in Sculta
 (`art/sculta/ferris_car_parts.sculta`); the fire is particles
 (`boosterFire.ts`). The planets and the Earth of the show are painted textures on
-round shapes (`planetPaint.ts`, `space.ts`). `carPictures.ts` takes the choice's pictures of the cars. The ticket kiosk (`ferris_kiosk.sculta`) wears its
-colours, and a ringed planet on its roof.
+round shapes (`planetPaint.ts`, `space.ts`). `carPictures.ts` takes the choice's pictures of the cars. 
+
+The way in (29 December 2026) is one model with the ride: the launch pad runs on
+as a pier (`kioskProp.ts`) to a gate, at one end the ticket booth, a rocket on
+its fins with a ringed planet on its nose, at the other a small rocket, and the
+ride's name on the beam between. The booth, the small rocket and the beam are
+`art/sculta/ferris_kiosk.sculta`, 1,434 triangles (the smaller kiosk before it
+was 880); `pnpm run sculpt:ferris-kiosk` builds it to the sizes in
+`wheelPlan.ts`. Its picture is `art/renders/ferris-kiosk.png`.
 
 ### 75 — The show in the castle, for the Skyride (`src/world/building/castleShow/`)
 

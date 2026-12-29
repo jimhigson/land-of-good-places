@@ -314,8 +314,7 @@
     "blend:pets": "blender --background --factory-startup --python-exit-code 1 --python art/blend/pets_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/pets_export.py && pnpm run models",
     "blend:pet-clothes": "blender --background --factory-startup --python-exit-code 1 --python art/blend/pet_clothes_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/pet_clothes_export.py && pnpm run models",
     "export:glasses-fit": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/export-glasses-fit.mts",
-    "blend:glasses": "pnpm run export:glasses-fit && blender --background --factory-startup --python-exit-code 1 --python art/blend/glasses_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/glasses_export.py && pnpm run simplify:glb src/art/assets/glasses.glb 0.002 --stamp art/blend/glasses_arms.json",
-    "render:glasses": "blender --background --factory-startup --python-exit-code 1 --python art/blend/glasses_render.py",
+    "sculpt:glasses": "pnpm run export:glasses-fit && node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-glasses.mts && pnpm run simplify:glb src/art/assets/glasses.glb 0.0015",
     "blend:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_export.py && pnpm run models",
     "render:claw-machine": "blender --background --factory-startup --python-exit-code 1 --python art/blend/claw_machine_render.py",
     "check:umbrella-arm": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-umbrella-arm.mts",
@@ -332,6 +331,7 @@
     "check:soft-bushes": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-soft-bushes.mts",
     "check:door-walk-in": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-door-walk-in.mts",
     "check:served-door-walk-in": "pnpm run with-dev-server pnpm run check:door-walk-in",
+    "quarter:keeb-kerb": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/quarter-keeb-kerb.mts",
     "sculpt:keeb-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-keeb-house.mts",
     "sculpt:display-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-display-book.mts",
     "sculpt:planetarium": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-planetarium.mts",
@@ -351,6 +351,7 @@
     "sculpt:chip-stall": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-chip-stall.mts",
     "sculpt:sauce-bottles": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-sauce-bottles.mts",
     "sculpt:mall-stalls": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-mall-stalls.mts",
+    "sculpt:wardrobe": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-wardrobe.mts",
     "sculpt:ticket-booth": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ticket-booth.mts"
   },
   "dependencies": {

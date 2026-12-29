@@ -92,6 +92,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',
+    // A pet with nothing to do stands still, whatever the frame rate: a second or so.
+    'test/parade/petsStandStill.test.ts',
     'test/input/text-entry-guard.test.ts',
     'test/input/tilt-question.test.ts',
     'test/input/wheel-zoom.test.ts',
@@ -189,6 +191,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/deepLinkPaths.test.ts',
     // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
     'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
+    // Her own wardrobe holds the game's clothes as they are now, made again and compared: about a second.
+    'test/hotel/wardrobe-holds-her-clothes.test.ts',
     // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
     'test/balloonEye.test.ts',
   ],

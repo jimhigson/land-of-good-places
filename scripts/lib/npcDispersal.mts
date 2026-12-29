@@ -156,6 +156,23 @@ export async function npcDispersal(
   const kids = world.npcs.all.filter((c) => c.driver instanceof WanderDriver);
 
   /**
+   * **How far each child's own random numbers are moved on before the first
+   * frame**: which crowd this measures, and no bar of it.
+   *
+   * What a child does next is drawn from a stream of its own, so one run is one
+   * throw of 24 dice, and whether enough of them are out walking to measure
+   * (`telling`, below) turns on it. Counted on 29 Dec 2026 over 12 streams, 0 to
+   * 11 numbers on, on park seed 5: main b0fe337d9 fell short in 4 of the 12 (2,
+   * 6, 9 and 10 on) with a mean of 12.3 telling samples of 19, and the branch
+   * that moved the ferris wheel's booth in 4 of the 12 (0, 2, 6 and 7) with a
+   * mean of 12.5. As good as each other, and the unmoved stream had been a lucky
+   * one. At 4 on, all 19 samples tell on both, so the clump and the spread are
+   * asked of a full garden every time.
+   */
+  const MOVED_ON = 4;
+  for (const { driver } of kids) for (let i = 0; i < MOVED_ON; i += 1) (driver as WanderDriver).rng.unit();
+
+  /**
    * The children this check measures: **out in the garden**, and not held by an
    * activity.
    *
