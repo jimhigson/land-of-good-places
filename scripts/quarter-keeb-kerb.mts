@@ -1,13 +1,16 @@
 /**
  * **Keeb-Kerb's two files, from checks to four quarters**: `pnpm run quarter:keeb-kerb`.
  *
- * The Artist cut the old pink and yellow checkerboard into his body
- * (`keebKerb.glb` and `keebKerbLow.glb`), and two of its edges run right round
- * him: one upright, down his middle, and one level, through his face. This
- * keeps those two and lets the rest go: each triangle of his body is given the
- * quarter it is in (`quarterAt` in `minigames/keebKerb/look.ts`), what the
- * other edges had split is joined again, and the triangles only they needed go.
- * An arm is the quarter it grows out of.
+ * The Artist's body for the game (`keebKerb.glb`) carried a pink and yellow
+ * checkerboard. This cuts it afresh: upright, along the edge already down his
+ * middle, and level, through the middle of his body. Each triangle is given
+ * the quarter it is in (`quarterAt` in `minigames/keebKerb/look.ts`), what the
+ * checks had split is joined again, and the triangles only they needed go. An
+ * arm is the quarter it grows out of.
+ *
+ * The pet's body (`keebKerbLow.glb`) is that same one thinned much further,
+ * its face's edge kept round, rather than the Artist's own low one, whose face
+ * had corners.
  *
  * Like the Artist's export, the files carry slots, not colours: `look.ts` says
  * what colour a quarter is. The slots' keys are `keebKerbPersonas.json`'s.
@@ -29,11 +32,11 @@ const KEYS = [
   [0, 1, 0],
   [0.5, 0, 0],
 ] as const;
-/** The level edge right round him as the Artist cut it, body widths above his soles. */
-const LEVEL = 0.46837;
-/** How far the thinned body may be off the Artist's, body widths; and vertices this near the level line are put on it. */
+/** How far the game's thinned body may be off the Artist's, body widths. */
 const THIN = 0.0012;
-const SNAP = 0.015;
+/** The pet's body and face: how many triangles, no more than its own had; and how far apart the kept points of its face's edge are. */
+const PET_TRIANGLES = 530;
+const PET_FACE_EDGE = 0.075;
 
 type Reals = Float32Array | Uint32Array | Uint16Array | Uint8Array;
 interface Accessor {
@@ -71,6 +74,125 @@ function reals(bin: Uint8Array, start: number, count: number, componentType: num
 
 await MeshoptSimplifier.ready;
 
+/** A corner of a triangle: everything the file says of it, one after another ({@link FIELDS}). */
+type Corner = Float32Array;
+const FIELDS = [['POSITION', 3], ['NORMAL', 3], ['TEXCOORD_0', 2], ['cheekPuff', 3], ['cheekPuffNormal', 3], ['inhale', 3], ['inhaleNormal', 3]] as const;
+const WIDE = 20;
+/** `part`: a quarter (0 to 3), or 4 and 5, the eyes' and the mouth's halves of his face. */
+interface Triangle {
+  readonly corners: readonly [Corner, Corner, Corner];
+  readonly part: number;
+}
+const at = (corner: Corner): string => `${corner[0]!.toFixed(5)},${corner[1]!.toFixed(5)},${corner[2]!.toFixed(5)}`;
+const edge = (a: Corner, b: Corner): string => [at(a), at(b)].sort().join('|');
+
+/** Where the edge from `a` to `b` crosses `level`, the same from either end. */
+function crossing(a: Corner, b: Corner, level: number): Corner {
+  const [from, to] = at(a) < at(b) ? [a, b] : [b, a];
+  const t = (level - from[1]!) / (to[1]! - from[1]!);
+  const out = from.map((v, k) => v + (to[k]! - v) * t);
+  out[1] = level;
+  const long = Math.hypot(out[3]!, out[4]!, out[5]!);
+  for (const k of [3, 4, 5]) out[k]! /= long;
+  return out;
+}
+
+/** His body and face with the level cut made, every triangle in its part. */
+function cut(body: readonly Corner[], face: readonly (readonly Corner[])[], level: number): Triangle[] {
+  const out: Triangle[] = [];
+  const crosses = (a: Corner, b: Corner): boolean => (a[1]! - level) * (b[1]! - level) < 0 && Math.min(Math.abs(a[1]! - level), Math.abs(b[1]! - level)) > 1e-6;
+  const add = (a: Corner, b: Corner, c: Corner): void => {
+    out.push({ corners: [a, b, c], part: quarterAt(a[0]! + b[0]! + c[0]!, (a[1]! + b[1]! + c[1]!) / 3 - level) });
+  };
+  const sewn = new Set<string>();
+  for (let t = 0; t < body.length; t += 3) {
+    const v = [body[t]!, body[t + 1]!, body[t + 2]!] as const;
+    for (const k of [0, 1, 2]) sewn.add(edge(v[k]!, v[(k + 1) % 3]!));
+    // Turned so that `a` is alone on its side of the cut, or nothing crosses.
+    const alone = [0, 1, 2].find((k) => crosses(v[k]!, v[(k + 1) % 3]!) && crosses(v[k]!, v[(k + 2) % 3]!));
+    const single = [0, 1, 2].find((k) => crosses(v[k]!, v[(k + 1) % 3]!));
+    const turned = alone ?? single;
+    if (turned === undefined) {
+      add(...v);
+      continue;
+    }
+    const [a, b, c] = [v[turned]!, v[(turned + 1) % 3]!, v[(turned + 2) % 3]!];
+    const ab = crossing(a, b, level);
+    if (alone === undefined) {
+      // `c` is on the cut itself.
+      add(a, ab, c);
+      add(ab, b, c);
+    } else {
+      const ac = crossing(a, c, level);
+      add(a, ab, ac);
+      add(ab, b, c);
+      add(ab, c, ac);
+    }
+  }
+  // His face is not cut, but where the cut meets its edge it gets the same corner.
+  for (const [k, half] of face.entries()) {
+    for (let t = 0; t < half.length; t += 3) {
+      const v = [half[t]!, half[t + 1]!, half[t + 2]!] as const;
+      const split = [0, 1, 2].find((i) => sewn.has(edge(v[i]!, v[(i + 1) % 3]!)) && crosses(v[i]!, v[(i + 1) % 3]!));
+      if (split === undefined) {
+        out.push({ corners: v, part: 4 + k });
+        continue;
+      }
+      const [a, b, c] = [v[split]!, v[(split + 1) % 3]!, v[(split + 2) % 3]!];
+      const ab = crossing(a, b, level);
+      out.push({ corners: [a, ab, c], part: 4 + k }, { corners: [ab, b, c], part: 4 + k });
+    }
+  }
+  return out;
+}
+
+/** The same shape with fewer triangles: no more than `off` from it, or as few as `target`, keeping every corner `keep` holds. */
+function thinned(triangles: readonly Triangle[], off: number, target: number, keep: ReadonlySet<string>): Triangle[] {
+  const known = new Map<string, number>();
+  const corners: { corner: Corner; part: number }[] = [];
+  const index = new Uint32Array(triangles.length * 3);
+  for (const [t, { corners: three, part }] of triangles.entries()) {
+    for (const [k, corner] of three.entries()) {
+      const key = `${part}|${Array.from(corner, (v) => v.toFixed(4)).join()}`;
+      if (!known.has(key)) {
+        known.set(key, corners.length);
+        corners.push({ corner, part });
+      }
+      index[t * 3 + k] = known.get(key)!;
+    }
+  }
+  const places = Float32Array.from(corners.flatMap(({ corner }) => [...corner.subarray(0, 3)]));
+  // Minding its shading, and how its cheeks and mouth move.
+  const minded = Float32Array.from(corners.flatMap(({ corner }) => [...corner.subarray(3, 6), ...corner.subarray(8, 11), ...corner.subarray(14, 17)]));
+  const locks = Uint8Array.from(corners, ({ corner }) => (keep.has(at(corner)) ? 1 : 0));
+  const [thin] = MeshoptSimplifier.simplifyWithAttributes(index, places, 3, minded, 9, [0.02, 0.02, 0.02, 1, 1, 1, 1, 1, 1], locks, target * 3, off, ['LockBorder', 'ErrorAbsolute']);
+  return Array.from({ length: thin.length / 3 }, (_, t) => {
+    const [a, b, c] = [corners[thin[t * 3]!]!, corners[thin[t * 3 + 1]!]!, corners[thin[t * 3 + 2]!]!];
+    return { corners: [a.corner, b.corner, c.corner], part: a.part };
+  });
+}
+
+/** Of the corners his face shares with his body, enough to keep its edge round: about `apart` from one to the next. */
+function faceEdge(triangles: readonly Triangle[], apart: number): Set<string> {
+  const onBody = new Set(triangles.filter(({ part }) => part < 4).flatMap(({ corners }) => corners.map(at)));
+  const round = new Map<string, Corner>();
+  for (const { corners, part } of triangles) if (part >= 4) for (const corner of corners) if (onBody.has(at(corner))) round.set(at(corner), corner);
+  const middle = [...round.values()].reduce((sum, corner) => sum + corner[1]!, 0) / round.size;
+  const ordered = [...round.values()].filter((corner) => corner[0]! >= -1e-6).sort((a, b) => Math.atan2(a[0]!, a[1]! - middle) - Math.atan2(b[0]!, b[1]! - middle));
+  const kept = new Set<string>();
+  let last: Corner | null = null;
+  // Down his left side, and the same again on his right.
+  for (const corner of ordered) {
+    if (last && corner !== ordered.at(-1) && Math.hypot(...[0, 1, 2].map((k) => corner[k]! - last![k]!)) < apart) continue;
+    for (const [key, other] of round) if (Math.abs(Math.abs(other[0]!) - corner[0]!) < 1e-3 && Math.abs(other[1]! - corner[1]!) < 1e-3) kept.add(key);
+    last = corner;
+  }
+  return kept;
+}
+
+/** The game's cut body, before it is thinned: the pet's is made from it too. */
+let whole: Triangle[] = [];
+
 // The slots' keys, with the four quarters in place of the two checks.
 const personas = `${DIR}/keebKerbPersonas.json`;
 const rows = QUARTERS.map((name, k) => `    "${name}": [\n${KEYS[k]!.map((v) => `      ${v.toFixed(1)}`).join(',\n')}\n    ],\n`).join('');
@@ -103,8 +225,6 @@ for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
     for (const [c, v] of KEYS[quarter]!.entries()) colours[vertex * 4 + c] = Math.round(v * 65535);
   };
 
-  let before = 0;
-  let after = 0;
   // The arms: each whole sleeve is the quarter its root is in.
   for (const node of json.nodes) {
     if (!node.name.startsWith('keebKerb-arm-')) continue;
@@ -117,74 +237,62 @@ for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
     fresh.set(attributes.COLOR_0!, colours);
   }
 
-  // The body.
-  const [body, ...face] = json.meshes.find((mesh) => mesh.name.startsWith('keebKerb-body'))!.primitives as [Primitive, ...Primitive[]];
-  const at = read(body.attributes.POSITION!);
-  const accessors = [...Object.values(body.attributes), ...body.targets!.flatMap((target) => Object.values(target))];
-  const values = accessors.map((index) => ({ index, width: WIDTH[json.accessors[index]!.type]!, old: index === body.attributes.POSITION ? at : read(index) }));
-  // His face goes with the edge it is sewn to.
-  const place3 = (values: Reals, i: number): string => values.slice(i, i + 3).join();
-  const moved = new Set<string>();
-  for (let i = 0; i < at.length; i += 3) {
-    if (Math.abs(at[i + 1]! - LEVEL) >= SNAP) continue;
-    moved.add(place3(at, i));
-    at[i + 1] = LEVEL;
+  // The body, and his face in it.
+  const primitives = json.meshes.find((mesh) => mesh.name.startsWith('keebKerb-body'))!.primitives;
+  const fieldsOf = ({ attributes, targets }: Primitive): number[] =>
+    [attributes.POSITION!, attributes.NORMAL!, attributes.TEXCOORD_0!, ...targets!.flatMap((target) => [target.POSITION!, target.NORMAL!])];
+  if (file === 'keebKerb.glb') {
+    const soups = primitives.map((primitive) => {
+      const fields = fieldsOf(primitive).map(read);
+      return Array.from(read(primitive.indices), (i) => {
+        const corner = new Float32Array(WIDE);
+        let k = 0;
+        for (const [f, [, width]] of FIELDS.entries()) for (let c = 0; c < width; c++) corner[k++] = fields[f]![i * width + c]!;
+        return corner;
+      });
+    });
+    whole = cut(soups[0]!, soups.slice(1), json.nodes.find(({ name }) => name === 'middle')!.translation![1]!);
   }
-  for (const { attributes } of face) {
-    const sewn = read(attributes.POSITION!);
-    for (let i = 0; i < sewn.length; i += 3) if (moved.has(place3(sewn, i))) sewn[i + 1] = LEVEL;
-    fresh.set(attributes.POSITION!, sewn);
-  }
-  const indices = read(body.indices);
-  before = indices.length / 3;
-  // One vertex for each place in each quarter.
-  const known = new Map<string, number>();
-  const rows: { from: number; quarter: number }[] = [];
-  const joined = new Uint32Array(indices.length);
-  for (let t = 0; t < indices.length; t += 3) {
-    const corners = [indices[t]!, indices[t + 1]!, indices[t + 2]!];
-    const middle = (c: number): number => corners.reduce((sum, i) => sum + at[i * 3 + c]!, 0) / 3;
-    const quarter = quarterAt(middle(0), middle(1) - LEVEL);
-    for (const [k, from] of corners.entries()) {
-      const key = `${quarter}|${values.filter(({ index }) => index !== body.attributes.COLOR_0).map(({ old, width }) => Array.from(old.subarray(from * width, (from + 1) * width), (v) => v.toFixed(4)).join()).join('|')}`;
-      let to = known.get(key);
-      if (to === undefined) {
-        to = rows.length;
-        known.set(key, to);
-        rows.push({ from, quarter });
+  const before = primitives.map(({ indices }) => json.accessors[indices]!.count / 3);
+  const triangles =
+    file === 'keebKerb.glb'
+      ? [...thinned(whole.filter(({ part }) => part < 4), THIN, 0, new Set()), ...whole.filter(({ part }) => part >= 4)]
+      : thinned(whole, 1, PET_TRIANGLES, faceEdge(whole, PET_FACE_EDGE));
+  const after = primitives.map((primitive, p) => {
+    const mine = triangles.filter(({ part }) => (p === 0 ? part < 4 : part === 3 + p));
+    const known = new Map<string, number>();
+    const corners: { corner: Corner; part: number }[] = [];
+    const index: number[] = [];
+    for (const { corners: three, part } of mine) {
+      for (const corner of three) {
+        const key = `${part}|${Array.from(corner, (v) => v.toFixed(4)).join()}`;
+        if (!known.has(key)) {
+          known.set(key, corners.length);
+          corners.push({ corner, part });
+        }
+        index.push(known.get(key)!);
       }
-      joined[t + k] = to;
     }
-  }
-  const gather = ({ old, width }: { old: Reals; width: number }, picked: readonly { from: number }[]): Reals => {
-    const out = new (old.constructor as Float32ArrayConstructor)(picked.length * width);
-    for (const [to, { from }] of picked.entries()) out.set(old.subarray(from * width, (from + 1) * width), to * width);
-    return out;
-  };
-  // Thinned where only the old checks' edges had cut it, minding its shading and how its cheeks and mouth move.
-  const minded = values.filter(({ index }) => index === body.attributes.NORMAL || body.targets!.some((target) => target.POSITION === index));
-  const attributes = new Float32Array(rows.length * minded.length * 3);
-  for (const [m, one] of minded.entries()) {
-    const packed = gather(one, rows);
-    for (let i = 0; i < rows.length; i++) for (let c = 0; c < 3; c++) attributes[(i * minded.length + m) * 3 + c] = packed[i * 3 + c]!;
-  }
-  const weights = minded.flatMap(({ index }) => new Array<number>(3).fill(index === body.attributes.NORMAL ? 0.02 : 1));
-  const [thin] = MeshoptSimplifier.simplifyWithAttributes(
-    joined, gather(values.find(({ index }) => index === body.attributes.POSITION)!, rows) as Float32Array, 3, attributes, minded.length * 3, weights, null, 0, THIN, ['LockBorder', 'ErrorAbsolute'],
-  );
-  after = thin.length / 3;
-  const used = [...new Set(thin)];
-  const place = new Map(used.map((old, to) => [old, to]));
-  const kept = used.map((old) => rows[old]!);
-  for (const one of values) {
-    const out = gather(one, kept);
-    if (one.index === body.attributes.COLOR_0) for (const [i, { quarter }] of kept.entries()) paintSlot(out, i, quarter);
-    fresh.set(one.index, out);
-    json.accessors[one.index]!.count = kept.length;
-  }
-  fresh.set(body.indices, Uint16Array.from(thin, (old) => place.get(old)!));
-  json.accessors[body.indices]!.count = thin.length;
-  json.accessors[body.indices]!.componentType = 5123;
+    let k = 0;
+    for (const [f, accessor] of fieldsOf(primitive).entries()) {
+      const width = FIELDS[f]![1];
+      fresh.set(accessor, Float32Array.from(corners.flatMap(({ corner }) => [...corner.subarray(k, k + width)])));
+      k += width;
+    }
+    // Every corner of him hangs on the one joint, and a half of his face is all one slot: as the first said.
+    for (const name of ['COLOR_0', 'JOINTS_0', 'WEIGHTS_0']) {
+      const old = read(primitive.attributes[name]!);
+      const out = new (old.constructor as Float32ArrayConstructor)(corners.length * 4);
+      for (let i = 0; i < corners.length; i++) out.set(old.subarray(0, 4), i * 4);
+      if (name === 'COLOR_0' && p === 0) for (const [i, { part }] of corners.entries()) paintSlot(out, i, part);
+      fresh.set(primitive.attributes[name]!, out);
+    }
+    fresh.set(primitive.indices, Uint16Array.from(index));
+    json.accessors[primitive.indices]!.componentType = 5123;
+    json.accessors[primitive.indices]!.count = index.length;
+    for (const accessor of [...Object.values(primitive.attributes), ...primitive.targets!.flatMap((target) => Object.values(target))]) json.accessors[accessor]!.count = corners.length;
+    return mine.length;
+  });
 
   // Written again: every accessor's numbers one after another, whole, then the pictures.
   const views: Gltf['bufferViews'] = [];
@@ -221,7 +329,7 @@ for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
         accessor.max[c] = Math.max(...column);
       }
     }
-    accessor.bufferView = add(asBytes(data), index === body.indices ? 34963 : 34962);
+    accessor.bufferView = add(asBytes(data), json.accessors[index]!.type === 'SCALAR' ? 34963 : 34962);
   }
   for (const image of json.images ?? []) image.bufferView = add(copyOf(image.bufferView));
   json.bufferViews = views;
@@ -242,5 +350,5 @@ for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
     to += chunk.length;
   }
   writeFileSync(`${DIR}/${file}`, out);
-  console.log(`${file}: his body ${before} triangles to ${after}, ${at.length / 3} vertices to ${kept.length}; ${Math.round(bytes.length / 1024)} KB to ${Math.round(out.length / 1024)} KB`);
+  console.log(`${file}: his body, eyes and mouth ${before.join(' + ')} triangles to ${after.join(' + ')}; ${Math.round(bytes.length / 1024)} KB to ${Math.round(out.length / 1024)} KB`);
 }

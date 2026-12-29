@@ -152,7 +152,7 @@ white so the atlas shows unmultiplied, and `film` is see-through.
   out along normals stays closed.
 - **Every part is watertight with smooth normals** (closed sweeps, closed
   lofts, poles at the ends). The ink hulls are built in code.
-- The **four quarters** meet at x = 0 and at y = 0.468, each an edge loop, so
+- The **four quarters** meet at x = 0 and at y = 0.536 (the `middle` joint, the middle of his body), each an edge loop, so
   they are crisp and recolourable with no material per form. A sleeve is the
   quarter its arm grows out of.
 
