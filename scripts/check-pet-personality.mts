@@ -43,7 +43,7 @@ if (process.argv.includes('--off')) {
   process.stderr.write('check:pet-personality: --off: give-way switched OFF (control)\n');
 }
 const { Vector3, camera, PLAYER_RADIUS, KID_HEIGHT, PARADE_MEMBER_RADIUS, DEFAULT_RULES, world, physics, player, navGrid, navigator, parade, step, thumb, letGo, held, letOut } = await import('./pet-rig.mts');
-const { PetPrompt } = await import('../src/world/PetPrompt.ts');
+const { PetPrompt, PICK_ANGLE } = await import('../src/world/PetPrompt.ts');
 const prompt = new PetPrompt({ player, parade } as never);
 /** Which pet the action button offers to call back, now. */
 let offered: string | null = null;
@@ -275,10 +275,19 @@ function turnToEach(): void {
     const m = members().find((other) => other.uid === uid);
     if (!m) continue;
     const near = out(m) && Math.hypot(m.root.position.x - player.position.x, m.root.position.z - player.position.z) < 3.5;
-    face(Math.atan2(m.root.position.x - player.position.x, m.root.position.z - player.position.z));
+    const toIt = (): number => Math.atan2(m.root.position.x - player.position.x, m.root.position.z - player.position.z);
+    face(toIt());
     let shown = 0;
     let other = 0;
+    let again = false;
     run(2, false, () => {
+      // One close in front of her makes way as she turns to it (28 Dec 2026, a mouse 1.4 m off: 38 degrees aside
+      // in 0.3 s, before the button has it). She looks after it, once, in the same two seconds.
+      const off = toIt() - player.facing;
+      if (!again && offered === null && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > PICK_ANGLE) {
+        again = true;
+        face(toIt());
+      }
       if (offered !== null && offered !== `pet:${m.uid}`) other += DT;
       if (offered === `pet:${m.uid}`) shown += DT;
     });
@@ -465,6 +474,26 @@ if (typeof (parade as { keepOffStage?: unknown }).keepOffStage === 'function') {
     const joined = members().filter((m) => m.wander?.inLine).length / Math.max(1, members().length);
     scenes.push({ place: place.name, onIt, clearIn, backOn, cameBack: joined >= 0.5 });
     process.stdout.write(`${place.name}: a scene's floor with 8 out is clear in ${clearIn.toFixed(2)} s, then stood on for ${backOn.toFixed(2)} s of the rest of 20; ${(100 * joined).toFixed(0)}% following her on a walk afterwards\n`);
+  }
+}
+/**
+ * Six goes more with all eight out, for telling them apart alone: over three it was mostly chance which was
+ * the busiest (28 Dec 2026, the lobby: 54 m a minute and 33, asked for twice; over nine, 53 and 21).
+ */
+const apart = QUICK ? [] : results.filter(({ count }) => count === 8);
+for (const one of apart) {
+  t = tally();
+  const place = one.place === lawn.name ? lawn : lobby;
+  for (let go = 0; go < 6; go += 1) {
+    const bearing = 0.65 + (go * Math.PI) / 3;
+    await start(place, bearing, 8);
+    potter(place);
+    standAbout(30);
+    longWalk(place, 60, bearing);
+  }
+  for (const [id, k] of t.idle) {
+    const was = one.tally.idle.get(id);
+    if (was) one.tally.idle.set(id, { ...k, walked: was.walked + k.walked, seconds: was.seconds + k.seconds, away: [...was.away, ...k.away] });
   }
 }
 if (JSON_OUT) {

@@ -97,6 +97,7 @@ interface PendingSolid {
   readonly pieces: () => readonly DrawnPiece[];
   readonly shape: SolidShape;
   readonly drawn: readonly DrawnSource[];
+  readonly groups?: number;
 }
 
 /** A kinematic body that follows a drawn object. */
@@ -163,6 +164,11 @@ export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
  * `SPARE_LIFT` note) — so the crowd's sliders never touch hers.
  */
 export const CROWD_SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE & ~SLIDER)) >>> 0;
+/**
+ * **A solid no slider meets**: a leg of the slide, whose flat top under the
+ * sloping chute comes up to 6 cm through its floor. Everyone else meets it.
+ */
+export const UNDER_SLIDE_GROUPS = ((ALL << 16) | (ALL & ~SLIDER)) >>> 0;
 /** A ball: meets everything. */
 export const LOOSE_GROUPS = ((LOOSE << 16) | ALL) >>> 0;
 /**
@@ -340,11 +346,12 @@ export class Physics {
   /**
    * **A solid from a drawing**: `drawn` (a mesh, or a group and everything
    * in it) is solid in the shape `shape` (see `solids.ts`). It never moves.
+   * `groups`: who meets it, when not everyone does.
    */
-  solid(drawn: Object3D | readonly Object3D[], shape: SolidShape, what: string): Solid {
+  solid(drawn: Object3D | readonly Object3D[], shape: SolidShape, what: string, groups?: number): Solid {
     const solid = new Solid(what);
     const sources = (Array.isArray(drawn) ? drawn : [drawn]) as readonly Object3D[];
-    this.pending.push({ solid, owner: this.ownerNow, pieces: () => drawnPieces(drawn), shape, drawn: sources.map((object) => ({ object })) });
+    this.pending.push({ solid, owner: this.ownerNow, pieces: () => drawnPieces(drawn), shape, drawn: sources.map((object) => ({ object })), ...(groups === undefined ? {} : { groups }) });
     return solid;
   }
 
@@ -526,13 +533,14 @@ export class Physics {
     }
     const pending = this.pending;
     this.pending = [];
-    for (const { solid, owner, pieces, shape, drawn: sources } of pending) {
+    for (const { solid, owner, pieces, shape, drawn: sources, groups } of pending) {
       const drawn = pieces();
       const desc = colliderFor(this.R, drawn, shape);
       if (!desc) {
         this.unbuildable.push(`${owner}: ${solid.what}`);
         continue;
       }
+      if (groups !== undefined) desc.setCollisionGroups(groups);
       const collider = this.build(desc);
       const warped = drawn.some((piece) => isBentOntoSphere(piece.geometry));
       this.info.set(collider.handle, warped ? { owner, what: solid.what, warped: true, drawn: sources } : { owner, what: solid.what, drawn: sources });
@@ -930,22 +938,26 @@ export class Physics {
    * leaves its feet (a pet's hop into its bed) asks of the air it crosses.
    */
   sweepClear(radius: number, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, asking: Asking = {}): boolean {
-    this.flush();
-    let ball = this.sweepBalls.get(radius);
-    if (!ball) {
-      ball = new this.R.Ball(radius);
-      this.sweepBalls.set(radius, ball);
+    if (Math.hypot(toX - fromX, toY - fromY, toZ - fromZ) < 1e-9) {
+      this.flush();
+      return this.world.intersectionWithShape({ x: fromX, y: fromY, z: fromZ }, { x: 0, y: 0, z: 0, w: 1 }, this.sweepBall(radius), this.R.QueryFilterFlags.EXCLUDE_SENSORS, asking.people === false ? ASK_PAST_PEOPLE : ASK, asking.exclude ?? undefined) === null;
     }
+    return this.sweepMeets(radius, fromX, fromY, fromZ, toX, toY, toZ, asking) === null;
+  }
+
+  /** {@link sweepClear}'s ball: the first solid it meets on the way and how far along that is, metres, or `null`. */
+  sweepMeets(radius: number, fromX: number, fromY: number, fromZ: number, toX: number, toY: number, toZ: number, asking: Asking = {}): { readonly collider: Collider; readonly distance: number } | null {
+    this.flush();
     const dx = toX - fromX;
     const dy = toY - fromY;
     const dz = toZ - fromZ;
     const length = Math.hypot(dx, dy, dz);
-    if (length < 1e-9) return this.world.intersectionWithShape({ x: fromX, y: fromY, z: fromZ }, { x: 0, y: 0, z: 0, w: 1 }, ball, this.R.QueryFilterFlags.EXCLUDE_SENSORS, asking.people === false ? ASK_PAST_PEOPLE : ASK, asking.exclude ?? undefined) === null;
+    if (length < 1e-9) return null;
     const hit = this.world.castShape(
       { x: fromX, y: fromY, z: fromZ },
       { x: 0, y: 0, z: 0, w: 1 },
       { x: dx / length, y: dy / length, z: dz / length },
-      ball,
+      this.sweepBall(radius),
       0,
       length,
       true,
@@ -953,7 +965,16 @@ export class Physics {
       asking.people === false ? ASK_PAST_PEOPLE : ASK,
       asking.exclude ?? undefined,
     );
-    return hit === null;
+    return hit && { collider: hit.collider, distance: hit.time_of_impact };
+  }
+
+  private sweepBall(radius: number): RAPIER_NS.Ball {
+    let ball = this.sweepBalls.get(radius);
+    if (!ball) {
+      ball = new this.R.Ball(radius);
+      this.sweepBalls.set(radius, ball);
+    }
+    return ball;
   }
 
   /**

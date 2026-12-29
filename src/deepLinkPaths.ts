@@ -26,6 +26,9 @@
  */
 export const SLOTS_PATH = '/slots';
 
+/** `/snowballs` — on the snowy grass with children round her; it snows for it (`world/weather/weather.ts`). */
+export const SNOWBALLS_PATH = '/snowballs';
+
 /**
  * `/rail-race` and friends: a URL a developer types to reach a ride under
  * test without walking there.
@@ -45,7 +48,10 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The same ride by the name a child reads on it (Jim, 18 Dec 2026: "always
   // call it Skyride"); `/sky-cruiser` stays, for every link already out there.
   '/skyride': 'skyCruiser',
+  // `?car=rocket` (or `saucer`, `planet`, `moon`) boards that kind of car.
   '/ferris': 'spaceFerrisWheel',
+  // …and stood in front of it, with the whole wheel in view: `FerrisWheelRide.requestStand`.
+  '/ferris-wheel': 'spaceFerrisWheelStand',
   // The hot air balloon (Jim, 19 Dec 2026): stood beside its basket on the
   // launch deck and straight in — `BalloonRide.requestBoard`.
   '/balloon': 'hotAirBalloon',
@@ -63,6 +69,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The fountain, with the axolotl swimming in it to be asked home (#1070): stood
   // beside it — `FountainAxolotlHome.requestStand`.
   '/axolotl': 'fountainAxolotl',
+  // In the snow with some children, to throw snowballs at them.
+  [SNOWBALLS_PATH]: 'snowballs',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the
   // grown-up along, so the "in front, lying down" half of it can be seen

@@ -49,6 +49,7 @@ const ASKED: Record<NotToon, Record<string, number>> = {
     'world/weather/sprayBow.ts': 1,
   },
   air: {
+    'world/ferrisWheel/dust.ts': 2,
     'world/weather/mist.ts': 1,
     'world/weather/pollen.ts': 1,
     'world/weather/rain.ts': 1,
@@ -64,7 +65,7 @@ const ASKED: Record<NotToon, Record<string, number>> = {
     'world/FacePaintStall.ts': 1,
     'world/StallView.ts': 1,
     'world/Snowfall.ts': 2,
-    'world/fireworks/sparks.ts': 1,
+    'art/effects/flyingSparks.ts': 1,
     'world/hotel/tv/axolotlShow.ts': 1,
     'world/railRace/sparks.ts': 1,
   },

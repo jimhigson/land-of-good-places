@@ -111,8 +111,8 @@ interface Warmed {
 }
 
 export class RouteScheduler {
-  /** Milliseconds of route-finding — lattice building and search — one frame may spend. */
-  readonly budgetMs: number;
+  /** Milliseconds of route-finding — lattice building and search — one frame may spend. No limit under `?clock=` (`core/checkClock.ts`). */
+  budgetMs: number;
   private readonly queue: RouteRequest[] = [];
   private readonly warmed: Warmed[] = [];
   private spentMs = 0;

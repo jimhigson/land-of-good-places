@@ -1946,6 +1946,13 @@ async function finishLaunch(
         // instead of handing back a normal-looking boot.
         // Dinner ends on Keeb-Kerb's doorstep, so that is where it is gone to from.
         if (deepLink.stallId === 'keebHouse') game.miniGames.boardRide?.('keebHouseDoor');
+        // `/ferris?car=rocket`: the car she gets into, by its kind.
+        const car = new URLSearchParams(location.search).get('car');
+        if (deepLink.stallId === 'spaceFerrisWheel' && car !== null && !game.world.ferrisWheel.askForCar(car)) {
+          console.error(`Land of Good Places: /ferris?car=${car}: the wheel has no such car.`);
+        }
+        // Asked which car, by the wheel: she sees it come round.
+        if (deepLink.stallId === 'spaceFerrisWheel') game.world.ferrisWheel.requestStand();
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {

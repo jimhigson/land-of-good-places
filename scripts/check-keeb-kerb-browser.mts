@@ -1187,7 +1187,7 @@ async function landscapeLayout(context: BrowserContext): Promise<void> {
   await page.close();
 }
 
-const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true });
 try {
   const desktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await keyboardRun(desktop);

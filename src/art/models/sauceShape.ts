@@ -207,7 +207,8 @@ export class SauceShape {
       sauceAt(i, Math.min(1, t + 0.02), next);
       // A blob where it starts, and a tail where it leaves off.
       const end = t === 0 || j === steps ? 0.3 : j === 1 && from === 0 ? 1.15 : 1;
-      this.arch(point, along.subVectors(next, along).normalize(), over.set(0, 1, 0), thick * end, colour); // flat-ok: the carton's own frame
+      // flat-ok: the carton's own frame, inside its model
+      this.arch(point, along.subVectors(next, along).normalize(), over.set(0, 1, 0), thick * end, colour);
     }
     for (let j = 0; j < steps; j += 1) this.join(first + j * ACROSS, chip[Math.round((from + ((to - from) * j) / steps) * (POINTS - 1))]!);
   }

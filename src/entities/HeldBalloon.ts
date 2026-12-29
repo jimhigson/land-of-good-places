@@ -156,14 +156,14 @@ export class HeldBalloons {
   };
 
   /**
-   * The hand the strings are in: her right; the left while the right has a toy
-   * or a treat in it; and with an umbrella up in the left as well, round the
+   * The hand the strings are in: her right; the left while the right has a toy,
+   * a treat or a snowball in it; and with an umbrella up in the left as well, round the
    * right wrist, as a child's balloon is tied. On a ride a pet may sit at her
    * right, so it is the left there.
    */
   private freeHand(): 1 | -1 {
-    const { model, umbrella, riding } = this.player;
-    return umbrella < 0.05 && (riding || model.holdAnchor.children.some(isShown)) ? -1 : 1;
+    const { model, umbrella, riding, snowArm } = this.player;
+    return umbrella < 0.05 && (riding || snowArm.taken || model.holdAnchor.children.some(isShown)) ? -1 : 1;
   }
 
   private sync(state: GameState): void {

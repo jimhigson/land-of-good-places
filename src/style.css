@@ -635,6 +635,81 @@ kbd {
   display: none;
 }
 
+/* "Which one?" (`ui/PictureChoice.ts`): four big pictures, in one row or two. */
+.shop-panel.picture-choice {
+  z-index: 20;
+}
+
+.shop-card.picture-choice-card {
+  --shop-accent: var(--lgp-sky);
+  position: relative;
+  width: min(60rem, 100%);
+  overflow: visible;
+}
+
+.picture-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.picture-choice-one {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  padding: 0.5rem 0.25rem 0.625rem;
+  font-family: inherit;
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--lgp-ink);
+  background: linear-gradient(180deg, #fff 0%, var(--shop-accent) 260%);
+  border: 0.25rem solid #fff;
+  border-radius: 1.375rem;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+}
+
+.picture-choice-one[data-selected='true'] {
+  border-color: var(--lgp-pink-deep);
+}
+
+.picture-choice-one .thing-icon {
+  display: block;
+  width: 100%;
+  height: min(11rem, 52vh);
+  font-size: 5rem;
+}
+
+.picture-choice-one .thing-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* On the card's corner, clear of the pictures. */
+.shop-close.picture-choice-close {
+  position: absolute;
+  top: -0.875rem;
+  right: -0.5rem;
+  z-index: 1;
+  background: #fff;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.22);
+}
+
+@media (orientation: portrait) {
+  .picture-choice-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .picture-choice-one .thing-icon {
+    height: min(9.5rem, 26vh);
+  }
+}
+
 .tilt-question {
   z-index: 45;
   display: grid;

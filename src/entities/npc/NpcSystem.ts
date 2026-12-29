@@ -47,6 +47,7 @@ import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
 import { WanderDriver, type ClimberBudget } from './wanderDriver';
 import type { ActivityBudget } from './activities/activity';
 import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
+import { MAX_IN_SNOWBALL_FIGHT } from './activities/snowballFight';
 import { SPACE_CASTLE_MALL, SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
 import { faceOnGround, upFor } from '../../world/up';
 import { beginVisitors, tellVisitor } from '../../world/visitors';
@@ -786,6 +787,7 @@ export class NpcSystem implements GameSystem {
       logFlume: { active: 0, max: MAX_CONCURRENT_THRILL_RIDERS.logFlume },
     };
     const ballPitBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_BALL_PIT };
+    const snowballBudget: ActivityBudget = { active: 0, max: MAX_IN_SNOWBALL_FIGHT };
 
     for (let i = 0; i < NPC_COUNT; i += 1) {
       const node = spawnNodes[Math.floor((i / NPC_COUNT) * spawnNodes.length)];
@@ -860,6 +862,7 @@ export class NpcSystem implements GameSystem {
         wheelchair,
         chatBudget: this.chatBudget,
         ballPitBudget,
+        snowballBudget,
         arrivesByBus: i < this.arrivingByBus,
       });
       this.wanderDrivers.push(driver);
@@ -1834,7 +1837,9 @@ export class NpcSystem implements GameSystem {
       // Not a correctness fix, and freezing does not remove anybody from a
       // positional census: a marked child still stands where she stood.
       if (space === SPACE_GARDEN && this.crowdLive) continue;
-      if (character.isAirborne) continue;
+      // On a ride she is in the air for as long as it holds her, and it holds
+      // still while the park is not drawn: nothing will ever land her.
+      if (character.isAirborne && !character.scripted) continue;
       // Newly frozen this frame: hand back anything shared before they stop
       // being stepped. A child frozen mid-chat would otherwise hold one of the
       // two chat slots for their whole visit, because the only release lives in

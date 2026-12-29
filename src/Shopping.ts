@@ -114,7 +114,7 @@ export class Shopping implements GameSystem {
     // munch, the same way `syncPaused` below re-derives the pause: there is
     // then no path — a swapped item, a finished treat, a disposed system —
     // that can leave her holding an invisible teddy.
-    this.carried.setVisible(!this.player.eating.active);
+    this.carried.setVisible(!this.player.eating.active && !this.player.snowArm.taken);
     this.syncPaused();
 
     // No "Press E to shop" prompt, and no press handling either. GAME_DESIGN.md's

@@ -14,7 +14,7 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **11** secrets.
+There are **12** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
@@ -29,6 +29,7 @@ There are **11** secrets.
 | 🛝 | Water slider | You slid down the log flume with no log! | The Log Flume |
 | 🌶️ | Hot stuff | You took a selfie with a bright red face! | Anywhere, after the chips stall |
 | 🎨 | Troublemaker | You kicked every single ball out of the ball pit! | The ball pit |
+| ❄️ | Snowball fight | You hit somebody with a snowball! | Anywhere, in the snow |
 
 The hint for each, until it is found. It names the place or the kind of thing to
 do, never the exact action:
@@ -46,6 +47,7 @@ do, never the exact action:
 | Water slider | Who says you need a log? |
 | Hot stuff | Some faces are worth a photo. |
 | Troublemaker | Does the ball pit have to be so full? |
+| Snowball fight | Snow is good for more than walking on. |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
@@ -277,6 +279,20 @@ is over her mouth by then. Eating them earns nothing by itself.
   them, they all go back, and so they do while she is indoors.
 - A ball in the air over the pit is still in it. The other children may help, but
   she has to have kicked.
+
+## ❄️ Snowball fight
+
+**Hit another child with a snowball.**
+
+1. When it snows, stand on the grass and press **Pick up snow**.
+2. Face another child and press **Throw**. The card comes about two seconds after
+   it hits, and the fight is still on when she closes the Cute-o-dex.
+
+It has to be her own snowball, and it has to hit a child: a pet doesn't count, nor
+does being hit, nor one child hitting another.
+
+In the snow with children all round her:
+https://landofgoodplaces.blockstack.ing/snowballs
 
 ---
 
