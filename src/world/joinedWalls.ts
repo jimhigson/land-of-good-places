@@ -92,10 +92,11 @@ type Corner = readonly [number, number, number];
 /**
  * The outside of all the blocks together: `position`, `normal` and a `color`
  * of four, the paint and how much of itself it gives out (`toonMaterial`'s `lift`).
- * `beside`: walls in another skin already, which these stop at.
+ * `beside`: walls in another skin already, which these stop at. `after`: walls
+ * in another skin that stop at these.
  */
-export function joinWalls(blocks: readonly WallBlock[], beside: readonly WallBlock[] = []): BufferGeometry {
-  const all = [...beside, ...blocks];
+export function joinWalls(blocks: readonly WallBlock[], beside: readonly WallBlock[] = [], after: readonly WallBlock[] = []): BufferGeometry {
+  const all = [...beside, ...blocks, ...after];
   const lines = [
     linesOf(all.flatMap((b) => [b.minX, b.maxX])),
     linesOf(all.flatMap((b) => [b.bottom ?? 0, b.top])),
@@ -108,7 +109,7 @@ export function joinWalls(blocks: readonly WallBlock[], beside: readonly WallBlo
   const cellAt = (c: Corner): number => (c[0] < 0 || c[1] < 0 || c[2] < 0 || c[0] >= nx || c[1] >= ny || c[2] >= nz ? 0 : cells[(c[1] * nz + c[2]) * nx + c[0]]!);
   for (const [n, block] of all.entries()) {
     const lift = block.lift ?? 0;
-    let paint = n < beside.length ? NEXT_DOOR : paints.findIndex((p) => p.colour === block.colour && p.lift === lift) + 1;
+    let paint = n < beside.length || n >= beside.length + blocks.length ? NEXT_DOOR : paints.findIndex((p) => p.colour === block.colour && p.lift === lift) + 1;
     if (paint === 0) paint = paints.push({ colour: block.colour, lift });
     const [x0, x1] = [lineAt(lines[0], block.minX), lineAt(lines[0], block.maxX)];
     const [y0, y1] = [lineAt(lines[1], block.bottom ?? 0), lineAt(lines[1], block.top)];

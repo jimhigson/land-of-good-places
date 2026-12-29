@@ -3493,7 +3493,7 @@ export class HotelInterior {
       for (const [a, b] of drawn) {
         if (b - a < 0.05) continue;
         const block = wallSpan({ along, at, half: WALL_HALF_DEPTH, top: room.wallHeight, colour: room.theme.wall, lift: INTERIOR_LIFT }, a, b);
-        walls.add([block, ...rainbow], 'hotel wall', hidden);
+        walls.add([block, ...rainbow], 'hotel wall', hidden ? 'hidden' : 'shown');
       }
     }
 
@@ -3513,9 +3513,9 @@ export class HotelInterior {
       const back = -room.halfX - LIFT_ALCOVE_DEPTH;
       const look = { half: 0.2, top: room.wallHeight, colour: room.theme.trim, lift: INTERIOR_LIFT };
       // The back wall runs its own half-thickness past each side wall, closing the alcove's outer corners.
-      walls.add([wallSpan({ along: 'x', at: room.liftZ - 1.7, ...look }, back, -room.halfX)], 'hotel wall');
-      walls.add([wallSpan({ along: 'x', at: room.liftZ + 1.7, ...look }, back, -room.halfX)], 'hotel wall');
-      walls.add([wallSpan({ along: 'z', at: back, ...look }, room.liftZ - 1.9, room.liftZ + 1.9)], 'hotel wall');
+      walls.add([wallSpan({ along: 'x', at: room.liftZ - 1.7, ...look }, back, -room.halfX)], 'hotel wall', 'lift');
+      walls.add([wallSpan({ along: 'x', at: room.liftZ + 1.7, ...look }, back, -room.halfX)], 'hotel wall', 'lift');
+      walls.add([wallSpan({ along: 'z', at: back, ...look }, room.liftZ - 1.9, room.liftZ + 1.9)], 'hotel wall', 'lift');
       this.fitLiftAlcove(shell, room, room.liftZ);
     }
 
@@ -3896,6 +3896,13 @@ export class HotelInterior {
     if (height <= 0) return;
     const centreY = (plan.sill + plan.head) / 2;
 
+    // The face against the wall is never seen, so it is not made: a box's faces are +x, -x, +y, -y, +z, -z, six indices each.
+    const back = (alongX ? 4 : 0) + (inward > 0 ? 1 : 0);
+    const backless = (box: BoxGeometry): BoxGeometry => {
+      box.setIndex([...box.getIndex()!.array].filter((_, i) => Math.floor(i / 6) !== back));
+      box.clearGroups();
+      return box;
+    };
     const glassMaterial = toonMaterial(PALETTE.glassTint, { emissive: PALETTE.glassTint, emissiveIntensity: 0.92 });
     const glowMaterial = toonMaterial(PALETTE.blossomWhite, { emissive: room.theme.glow, emissiveIntensity: 0.42 });
 
@@ -3909,17 +3916,17 @@ export class HotelInterior {
 
         const glow = decal(
           new Mesh(
-            alongX
+            backless(alongX
               ? new BoxGeometry(width + GLOW_MARGIN * 2, height + GLOW_MARGIN * 2, 0.06)
-              : new BoxGeometry(0.06, height + GLOW_MARGIN * 2, width + GLOW_MARGIN * 2),
+              : new BoxGeometry(0.06, height + GLOW_MARGIN * 2, width + GLOW_MARGIN * 2)),
             glowMaterial,
           ),
         );
         const pane = decal(
           new Mesh(
-            alongX
+            backless(alongX
               ? new BoxGeometry(width, height, 0.14)
-              : new BoxGeometry(0.14, height, width),
+              : new BoxGeometry(0.14, height, width)),
             glassMaterial,
           ),
         );
@@ -6674,25 +6681,48 @@ function paintYours(plaque: Mesh): void {
 
 /** The walls of one room as they are said, to be built together: one skin drawn, one never drawn, and a solid a block. */
 class RoomWalls {
-  private readonly shown: { readonly blocks: readonly WallBlock[]; readonly what: string }[] = [];
-  private readonly unseen: { readonly blocks: readonly WallBlock[]; readonly what: string }[] = [];
+  private readonly walls = {
+    shown: [] as { readonly blocks: readonly WallBlock[]; readonly what: string }[],
+    /** The lift's shaft: its own colour, and out of the picture for most of a big room, so it is drawn on its own, from the wall out. */
+    lift: [] as { readonly blocks: readonly WallBlock[]; readonly what: string }[],
+    /** Solid, and never drawn. */
+    hidden: [] as { readonly blocks: readonly WallBlock[]; readonly what: string }[],
+  };
 
   /** One wall, one solid: a block, or a block and what stands proud of it. */
-  add(blocks: readonly WallBlock[], what: string, hidden = false): void {
-    (hidden ? this.unseen : this.shown).push({ blocks, what });
+  add(blocks: readonly WallBlock[], what: string, where: 'shown' | 'lift' | 'hidden' = 'shown'): void {
+    this.walls[where].push({ blocks, what });
   }
 
   build(shell: Group, physics: Physics): void {
-    const blocksOf = (list: readonly { readonly blocks: readonly WallBlock[] }[]): WallBlock[] => list.flatMap(({ blocks }) => blocks);
-    for (const [list, visible] of [[this.shown, true], [this.unseen, false]] as const) {
-      if (list.length === 0) continue;
-      const skin = solid(new Mesh(joinWalls(blocksOf(list), visible ? [] : blocksOf(this.shown)), toonMaterial(0xffffff, { vertexColors: true, lift: true })));
-      skin.name = 'hotel.wall';
-      skin.visible = visible;
-      shell.add(skin);
-      for (const { blocks, what } of list) physics.solidPart(skin, joinWalls(blocks), blocks.length === 1 ? 'box' : 'mesh', what);
+    const { shown, lift, hidden } = this.walls;
+    const blocksOf = (list: readonly { readonly blocks: readonly WallBlock[] }[]): WallBlock[] => list.flatMap(({ blocks }) => [...blocks]);
+    for (const [list, beside, after] of [[shown, [], lift], [lift, shown, []], [hidden, [...shown, ...lift], []]] as const) {
+      for (const piece of piecesOf(list)) {
+        const skin = solid(new Mesh(joinWalls(blocksOf(piece), blocksOf(beside), blocksOf(after)), toonMaterial(0xffffff, { vertexColors: true, lift: true })));
+        skin.name = 'hotel.wall';
+        skin.visible = list !== hidden;
+        shell.add(skin);
+        for (const { blocks, what } of piece) physics.solidPart(skin, joinWalls(blocks), blocks.length === 1 ? 'box' : 'mesh', what);
+      }
     }
   }
+}
+
+/**
+ * Walls sorted into the pieces that hang together: every wall that touches
+ * another is in its piece, and is drawn in one skin with it. Pieces standing
+ * apart are drawn apart, so the ones out of the picture cost nothing.
+ */
+function piecesOf<T extends { readonly blocks: readonly WallBlock[] }>(walls: readonly T[]): T[][] {
+  const touch = (a: WallBlock, b: WallBlock): boolean =>
+    a.minX <= b.maxX + 1e-4 && b.minX <= a.maxX + 1e-4 && a.minZ <= b.maxZ + 1e-4 && b.minZ <= a.maxZ + 1e-4 && (a.bottom ?? 0) <= b.top + 1e-4 && (b.bottom ?? 0) <= a.top + 1e-4;
+  let pieces: T[][] = [];
+  for (const wall of walls) {
+    const joins = (piece: readonly T[]): boolean => piece.some((other) => other.blocks.some((a) => wall.blocks.some((b) => touch(a, b))));
+    pieces = [...pieces.filter((piece) => !joins(piece)), [...pieces.filter(joins).flat(), wall]];
+  }
+  return pieces;
 }
 
 /**
