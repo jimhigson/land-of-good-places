@@ -20,3 +20,4 @@ Seen on local builds: creator, wardrobe, children in the park, wheelchair, slide
 A push cancels a running CI and preview: push only for a fault.
 - Football comes in kits (`FOOTBALL_KITS` in `src/state/types.ts`, colours in `KITS` in `shirts.ts`); a saved or linked `arsenal` opens as Football in red and white. Never name a club.
 - `src/entities/kidShape.ts` leaves the shirt's rim (`collar`) out of what a balloon string keeps clear of.
+- The alien in space (`SPACE_ALIEN_GLB`) is fetched ten seconds into the park, or as she boards the wheel or opens a book: that made room in the start's 5 MB for the shirts.

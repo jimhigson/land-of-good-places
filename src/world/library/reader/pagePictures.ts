@@ -36,6 +36,7 @@ import { createTortoise } from '../../../art/models/reptiles';
 import { createLibraryBookcase } from '../../../art/models/libraryAssets';
 import { createJetpack } from '../../../art/models/jetpack';
 import { createDiscoBall } from '../../../art/models/hotelAssets';
+import { SPACE_ALIEN_GLB } from '../../../art/models/spaceAlien';
 import { createAlienSaucer } from '../../../minigames/ferrisWheel/friends';
 import { Rng } from '../../../core/mathUtils';
 import { LIBRARY_ROOM } from '../../interiors';
@@ -407,6 +408,7 @@ function buildActor(actor: PictureActor, look: ReaderLook): AssetHandle {
     case 'surpriseEgg':
       return createSurpriseEgg(colour ?? PALETTE.blossomPink, actor.accent ? PALETTE[actor.accent] : PALETTE.markerSky);
     case 'alienSaucer': {
+      if (!SPACE_ALIEN_GLB.loaded) return { root: new Group(), height: 1 };
       // Fully arrived (it pops in from nothing in the sky), its pilot's near
       // arm up in a wave, and its tap target — a big sphere that draws
       // nothing — out of the picture's framing. Stood on its lowest point.

@@ -21,6 +21,9 @@ import { NUDGE_LADDER, decisionSeed, refusal, type Advance, type FeatureBuilder,
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from '../../src/world/parkManifest';
 import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
 import { BUILT_SOLID_MARGIN, distanceToBuiltSolids, PLAZA } from '../../src/world/paths';
+import { PARK_LAYOUT } from '../../src/world/parkLayout';
+import { CRUISER_STATION_PLOT_ID } from '../../src/world/coaster/stationPlot';
+import { pathToNothing } from '../../src/world/pathPurpose';
 import { describeStrayJoin, junctionReach, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins';
 import { layoutRestartSearch } from './parkLayout';
 import { layoutRestartBase } from './parkWarp';
@@ -929,6 +932,26 @@ function builders(): readonly FeatureBuilder[] {
       const stray = joins.strays[0];
       if (stray) {
         return refusal(`paths: ${describeStrayJoin(stray)}`, { consumed: ['layout'], at: { x: stray.x, z: stray.z } });
+      }
+      // **No path to where a ride used to put her down** (`pathPurpose.ts`):
+      // each ride's exit is a spot its own plan chose, so nothing about the
+      // spot says the ride still uses it, or that anything stands there. The
+      // ferris wheel's was bare lawn, 10 m from its booth.
+      const lonely = pathToNothing(
+        graph.nodes.filter((node) => node.kind === 'exit' && graph.edges.some((edge) => edge.paved && edge.to === node.id)),
+        [
+          ...graph.nodes.filter((node) => node.kind !== 'exit'),
+          ...[CRUISER_STATION_PLOT_ID, RAIL_RACE_STATION_PLOT_ID, 'ballPit'].flatMap((id) => {
+            const plot = PARK_LAYOUT.entries.get(id);
+            return plot ? [{ x: plot.x, z: plot.z, reach: plot.boundingRadius }] : [];
+          }),
+        ],
+      );
+      if (lonely) {
+        return refusal(`paths: the path to ${lonely.id} at (${lonely.x.toFixed(1)}, ${lonely.z.toFixed(1)}) leads to nothing`, {
+          consumed: ['layout'],
+          at: { x: lonely.x, z: lonely.z },
+        });
       }
       const detours = disproportionateDetours({
         nodes: graph.nodes,
