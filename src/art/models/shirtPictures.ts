@@ -1,4 +1,5 @@
 import { hexToCss, PALETTE } from '../../core/palette';
+import { KEEB_KERB_LOOK, quarterAt } from '../../minigames/keebKerb/look';
 import { ART } from '../style/artPalette';
 
 /**
@@ -64,31 +65,30 @@ const eyes = (y: number, out: number, rx: number, ry: number): Mark[] =>
     flat(round(256 + side * out - rx * 0.3, y - ry * 0.35, rx * 0.36), SHINE),
   ]);
 
+/** Keeb-Kerb, in the colours `keebKerb/look.ts` gives him: a level and an upright cut, as on his ball. */
 function keebKerb(): Mark[] {
-  const pink = c(PALETTE.keebCandyPink);
-  const lemon = c(PALETTE.markerLemon);
+  const look = KEEB_KERB_LOOK;
+  const ear = c(look.bodyShade);
   const body = 'M256 62C300 62 340 118 340 166C340 200 302 212 256 212C210 212 172 200 172 166C172 118 212 62 256 62z';
+  const quarter = (s: -1 | 1, up: -1 | 1, d: string): Mark => flat(d, c(look.quarters[quarterAt(s, up)]));
   return [
     ...both((s) => [
-      shape(`M${256 + s * 34} 74C${256 + s * 72} 44 ${256 + s * 116} 74 ${256 + s * 122} 140C${256 + s * 122} 156 ${256 + s * 100} 158 ${256 + s * 94} 142C${256 + s * 88} 112 ${256 + s * 74} 96 ${256 + s * 46} 96z`, pink),
-      flat(`M${256 + s * 62} 78C${256 + s * 88} 72 ${256 + s * 106} 100 ${256 + s * 109} 138C${256 + s * 102} 122 ${256 + s * 92} 92 ${256 + s * 62} 78z`, lemon),
+      shape(`M${256 + s * 34} 74C${256 + s * 72} 44 ${256 + s * 116} 74 ${256 + s * 122} 140C${256 + s * 122} 156 ${256 + s * 100} 158 ${256 + s * 94} 142C${256 + s * 88} 112 ${256 + s * 74} 96 ${256 + s * 46} 96z`, ear),
+      flat(`M${256 + s * 62} 78C${256 + s * 88} 72 ${256 + s * 106} 100 ${256 + s * 109} 138C${256 + s * 102} 122 ${256 + s * 92} 92 ${256 + s * 62} 78z`, c(look.earInner)),
     ]),
     pen('M256 64C254 54 256 48 260 42', INK, 11),
-    pen('M256 64C254 54 256 48 260 42', c(PALETTE.leafMid), 5),
-    shape('M260 44C262 28 280 24 298 28C294 44 276 50 260 44z', c(PALETTE.leafLight)),
-    shape('M259 44C250 30 236 28 222 34C228 46 244 52 259 44z', c(PALETTE.leafLight)),
-    shape(body, pink),
-    // His checks, inside the line.
-    flat('M256 64C234 64 214 80 198 104H256z', lemon),
-    flat('M256 104L306 104L306 154L256 154z', lemon),
-    flat('M206 104V154H174C177 135 185 119 195 104z', lemon),
-    flat('M256 154L206 154L206 206C220 210 238 211 256 211z', lemon),
-    flat('M306 154L339 154C343 182 332 198 306 206z', lemon),
+    pen('M256 64C254 54 256 48 260 42', c(look.sproutStem), 5),
+    shape('M260 44C262 28 280 24 298 28C294 44 276 50 260 44z', c(look.sproutLeaf)),
+    shape('M259 44C250 30 236 28 222 34C228 46 244 52 259 44z', c(look.sproutLeaf)),
+    ...both((s) => [
+      quarter(s, 1, `M256 62C${256 + s * 35.6} 62.0 ${256 + s * 68.5} 98.6 ${256 + s * 79.9} 138H256z`),
+      quarter(s, -1, `M256 138H${256 + s * 79.9}C${256 + s * 82.5} 147.3 ${256 + s * 84} 156.8 ${256 + s * 84} 166C${256 + s * 84} 200 ${256 + s * 46} 212 256 212z`),
+    ]),
     pen(body),
-    shape(round(256, 144, 54, 42), c(PALETTE.buildingWall)),
+    shape(round(256, 144, 54, 42), c(look.face)),
     ...eyes(138, 22, 11, 15),
-    ...both((s) => [flat(round(256 + s * 38, 160, 10, 7), pink)]),
-    shape('M247 156C250 170 262 170 265 156z', c(PALETTE.flowerRed)),
+    ...both((s) => [flat(round(256 + s * 38, 160, 10, 7), c(look.cheek))]),
+    shape('M247 156C250 170 262 170 265 156z', c(look.tongue)),
   ];
 }
 
