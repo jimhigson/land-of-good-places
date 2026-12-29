@@ -68,6 +68,14 @@ const UNDER_CLOTH = 0.12;
  * in. High enough that her face shows from the park's camera.
  */
 export const PAST_HAIR: UmbrellaRoom = { hand: 1.07, lean: 0.25, tip: 3.05 };
+/** The tip of a child's umbrella over the top of her, hat and all, metres. */
+const OVER_CROWD = 0.65;
+
+/** How a child who may be of any height holds hers: `height` is her top, hat and all, on her body. */
+export function crowdRoom(height: number): UmbrellaRoom {
+  return { ...PAST_HAIR, tip: Math.max(PAST_HAIR.tip, height + OVER_CROWD) };
+}
+
 /** Clear air between the stick's middle and a hat. */
 const PAST_HAT = 0.12;
 /** How high her hand is, holding one. */

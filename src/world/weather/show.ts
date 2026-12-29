@@ -9,7 +9,7 @@ import { Pollen } from './pollen';
 import { Parting } from './parting';
 import { Rain } from './rain';
 import { RoofMap } from './roofMap';
-import { PAST_HAIR, roomPast, Umbrellas, type UmbrellaHolder, type UmbrellaRoom } from './umbrellas';
+import { crowdRoom, PAST_HAIR, roomPast, Umbrellas, type UmbrellaHolder, type UmbrellaRoom } from './umbrellas';
 import { smoothstep } from '../../core/mathUtils';
 import { SprayBows, type Spray } from './sprayBow';
 import { Steam } from './steam';
@@ -31,8 +31,6 @@ const UP_ABOVE = 0.3;
 const DOWN_BELOW = 0.12;
 /** Seconds one takes to go up or be put away. */
 const UP_IN = 0.7;
-/** The tip of a child's umbrella over the top of her, hat and all, metres. */
-const OVER_CROWD = 0.65;
 /** Something solid this far over her feet is a roof over her. */
 const ROOF_OVER = 1.6;
 /** How wide a gap a person, a pet and a train's car leave in the mist, metres squared. */
@@ -75,6 +73,17 @@ class Holder implements UmbrellaHolder {
   }
 }
 
+/**
+ * **Other people under the rain than the park's**: the fireworks' crowd, whom
+ * the park's own children are put away for (`World`). While `watching`, the
+ * umbrellas are theirs and hers.
+ */
+export interface RainAudience {
+  readonly watching: boolean;
+  /** Everybody but her who has one to hold. */
+  readonly holders: readonly (UmbrellaHolder & { up: number })[];
+}
+
 export class WeatherShow {
   readonly groups: readonly Object3D[];
   private readonly roof: RoofMap;
@@ -91,10 +100,14 @@ export class WeatherShow {
   private anyUp = false;
 
   private readonly crowd: readonly NpcCharacter[];
+  private readonly audience: RainAudience | null;
+  /** Her and the audience, as {@link Umbrellas} takes them, from when they sit down. */
+  private readonly seated: (UmbrellaHolder & { up: number })[] = [];
 
-  constructor(physics: Physics, crowd: readonly NpcCharacter[], sprays: readonly Spray[], train: readonly Object3D[]) {
+  constructor(physics: Physics, crowd: readonly NpcCharacter[], audience: RainAudience | null, sprays: readonly Spray[], train: readonly Object3D[]) {
     this.train = train;
     this.crowd = crowd;
+    this.audience = audience;
     this.roof = new RoofMap(physics);
     this.rain = new Rain(this.roof.texture);
     this.umbrellas = new Umbrellas(crowd.length + 1);
@@ -123,7 +136,7 @@ export class WeatherShow {
       // The crowd wears no hats but Santa's, and says how tall it is; a child with a
       // model of her own (`NpcSystem.buildIndividualAvatar`) may have any on.
       const its = child.avatar.member
-        ? { ...PAST_HAIR, tip: Math.max(PAST_HAIR.tip, height / rig.root.scale.y + OVER_CROWD) }
+        ? crowdRoom(height / rig.root.scale.y)
         : roomPast((visit) => visiblePoints(rig.head, visit, rig.body));
       this.holders.push(new Holder(child, () => rig.leftArm, () => its));
     }
@@ -177,6 +190,8 @@ export class WeatherShow {
     if (falling > 0) this.roof.update(this.rain.middle);
     if (falling > UP_ABOVE) this.out = true;
     else if (falling < DOWN_BELOW) this.out = false;
+    if (this.audience?.watching) return this.shelter(this.audience.holders, dt);
+    this.seated.length = 0;
     if (!this.out && !this.anyUp) return;
 
     this.anyUp = false;
@@ -188,6 +203,20 @@ export class WeatherShow {
       if (holder.up > 0) this.anyUp = true;
     }
     this.umbrellas.update(this.holders);
+  }
+
+  /** The fireworks' crowd and her on her bench, all out under the sky. The park's children keep theirs as they were. */
+  private shelter(watching: RainAudience['holders'], dt: number): void {
+    const her = this.holders[0];
+    if (!her) return;
+    if (this.seated.length === 0) {
+      this.seated.push(her, ...watching);
+      // They have been sitting there a while.
+      for (const holder of this.seated) holder.up = this.out ? 1 : 0;
+    }
+    for (const holder of this.seated) holder.up = Math.min(1, Math.max(0, holder.up + (this.out ? dt : -dt) / UP_IN));
+    this.anyUp = true;
+    this.umbrellas.update(this.seated);
   }
 
   /** While the park is not drawn: whoever has come indoors has put hers away, and her arm is her own again. */
