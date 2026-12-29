@@ -9,5 +9,7 @@ Skirt: `src/art/models/skirt.ts`, follows her legs by itself. State: `shirtKind`
 - Link: `/wardrobe?shirt=<keebKerb|castle|ferris|arsenal|lionesses>&skirt=1`; both work on any link.
 - In a football shirt the wardrobe turns her round every four seconds, back first, bag off.
 
-Done: state, save, kid model, creator, wardrobe, link, bus, dodgems, face painting.
-To do: look at it in a browser; crowd (`kidCrowd.ts`, chooser in `kidLooks.ts`); tests and a check; measurements.
+Done: state, save, kid model, creator, wardrobe, link, bus, dodgems, face painting, the crowd
+(`crowdClothes` in `kidLooks.ts`), tests (`shirts-save`, `crowdClothes`, `skirt`; each seen red).
+To do: look at the wardrobe rows on the preview at 390x844, send the links, the full checks, measurements.
+Do not push while a preview is building: each push cancels the last run.
