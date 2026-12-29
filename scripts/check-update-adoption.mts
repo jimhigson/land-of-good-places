@@ -1220,6 +1220,8 @@ async function runEngine(
     // ---- 8. A release while she is in the park, on a ride, and indoors.
     if (phases.has(8)) {
       if (server.hold !== null) server.release();
+      // A small window: with no graphics card in here, every point of a park is drawn on the processor.
+      await page.setViewportSize({ width: 320, height: 240 });
       const inSpace = (indoors: boolean) => (): Promise<boolean> =>
         page.evaluate((want) => {
           const space = (JSON.parse(localStorage.getItem('lgp:save') ?? '{}') as { place?: { space?: string } }).place?.space;
@@ -1227,7 +1229,7 @@ async function runEngine(
         }, indoors);
       const places = [
         { what: 'in the park', link: '/spawn?pos=0,30&', there: inSpace(false) },
-        { what: 'on a ride', link: '/ferris?', there: () => page.evaluate(() => !!document.querySelector('.ferris-hud-host:not([hidden])')) },
+        { what: 'on a ride', link: '/rail-race?', there: () => page.evaluate(() => !!document.querySelector('.racehud[data-shown="true"]')) },
         { what: 'indoors', link: '/hotel?', there: inSpace(true) },
       ];
       /** Whether a key she presses gets as far as the game. */
