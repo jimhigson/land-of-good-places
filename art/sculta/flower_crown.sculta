@@ -1,0 +1,37 @@
+# The Flower Crown: six flowers of two kinds on a twined green band, with
+# leaves between them. Built by scripts/build-flower-crown.mts.
+#
+# In the hats' own head units (src/art/models/hats.ts): the band's middle is the
+# origin. Z is up here and her face looks along -Y; the game reads +Z.
+#
+# It is painted in tags, which src/art/models/flowerCrown.ts turns into her
+# colours: red the big flowers' petals, green the small ones', blue the
+# centres, black the band and its leaves.
+
+FAT = 0.42      # how full a petal is towards its neighbours
+OVER = 0.13     # how far each petal's one side is over the next one's
+BAND_R = 0.272  # the band's middle line, round the head
+
+def across(k, m) = 2 * (k % m) / m - 1
+def turn(i, u, n) = pi * (2 * i + u * (1 + FAT - FAT * u * u)) / n
+_five = [(turn(k // 6, across(k, 6), 5), across(k, 6)) for k in range(30)]
+_seven = [(turn(k // 4, across(k, 4), 7), across(k, 4)) for k in range(28)]
+def spot(out, a, z) = (out * cos(a), out * sin(a), z)
+def lift(s, u, cup) = cup * s * s - 0.16 * u * u * s + OVER * u * s
+def centre(wide, tall) = sphere(wide, segs=8, rings=4) | scale(1, 1, tall) | move(0, 0, 0.06) | vcolor(color=(0, 0, 1))
+
+_primrose = sheet([[spot(s * (1 - 0.56 * u * u * u * u), a, lift(s, u, 0.34)) for (a, u) in _five] for s in [0.25, 0.62, 1]], t=0.09, closed=true) | vcolor(color=(1, 0, 0)) | add(centre(0.3, 0.75)) | decimate(faces=230)
+_daisy = sheet([[spot(s * (1 - 0.52 * u * u), a, lift(s, u, 0.22)) for (a, u) in _seven] for s in [0.28, 1]], t=0.1, closed=true) | vcolor(color=(0, 1, 0)) | add(centre(0.36, 0.7)) | decimate(faces=180)
+
+# Set on the band: how big, how far it leans back, how high, and how far round.
+def on_band(m, big, tilt, up, deg) = m | scale(big, big, big) | rot(tilt, 0, 0) | move(0, -BAND_R - 0.012, up) | rot(0, 0, deg)
+
+_flowers = union([on_band(_primrose, 0.138, 58, 0.03, 8), on_band(_daisy, 0.115, 50, 0.035, 62), on_band(_primrose, 0.125, 52, 0.03, 118), on_band(_daisy, 0.112, 50, 0.035, 180), on_band(_primrose, 0.125, 52, 0.03, -118), on_band(_daisy, 0.12, 50, 0.035, -54)])
+
+# A leaf: pointed at both ends, thin, its middle line raised.
+_leaf = revolve([(0, 0), (0.042, 0.06), (0.036, 0.1), (0, 0.17)], segs=4) | scale(1, 0.35, 1) | rot(48, 0, 0)
+def leaf(lean, deg) = _leaf | rot(0, lean, 0) | move(0, -BAND_R, 0.0) | rot(0, 0, deg)
+_band = sweep([(0.042, 0), (0.012, 0.018), (-0.012, 0.018), (-0.042, 0), (-0.012, -0.018), (0.012, -0.018)], [(BAND_R * cos(2 * pi * i / 28), BAND_R * sin(2 * pi * i / 28), 0) for i in range(28)], twist=1800, closed=true)
+_green = _band | add(union([leaf(38, 33), leaf(-42, 40), leaf(38, 87), leaf(-40, 94), leaf(42, 147), leaf(-38, 154), leaf(38, -152), leaf(-42, -145), leaf(40, -90), leaf(-40, -83), leaf(40, -26), leaf(-38, -19)])) | decimate(faces=480) | vcolor(color=(0, 0, 0))
+
+crown = _green | add(_flowers) | decimate(faces=1500) | smooth(50)

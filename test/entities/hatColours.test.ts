@@ -1,4 +1,4 @@
-import { InstancedMesh, Mesh, type MeshToonMaterial } from 'three';
+import { Color, InstancedMesh, Mesh, type MeshToonMaterial } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createHat, HAT_COLOURS, HAT_KINDS, type HatKind } from '../../src/art/models/hats.ts';
 
@@ -13,7 +13,13 @@ function colours(kind: HatKind, colour?: number): number[] {
   createHat(kind, colour).root.traverse((one) => {
     if (!(one instanceof Mesh || one instanceof InstancedMesh)) return;
     const material = one.material as MeshToonMaterial;
-    if (material.type === 'MeshToonMaterial') seen.push(material.color.getHex());
+    if (material.type !== 'MeshToonMaterial') return;
+    if (!material.vertexColors) return void seen.push(material.color.getHex());
+    // One mesh in several colours, the Flower Crown: each of them once.
+    const paint = one.geometry.getAttribute('color');
+    const painted = new Set<number>();
+    for (let at = 0; at < paint.count; at += 1) painted.add(new Color(paint.getX(at), paint.getY(at), paint.getZ(at)).getHex());
+    seen.push(...painted);
   });
   return seen;
 }

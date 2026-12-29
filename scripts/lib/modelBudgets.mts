@@ -50,6 +50,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // The three bottles of sauce there, fetched as she opens it.
   'sauceBottles.glb': 30,
   // Seven foods, each in three or four bites.
+  'flowerCrown.glb': 100,
   'foods.glb': 220,
   'gateArch.glb': 120,
   'glasses.glb': 160,

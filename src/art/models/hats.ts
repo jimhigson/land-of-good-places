@@ -6,19 +6,16 @@ import {
   CylinderGeometry,
   DoubleSide,
   Group,
-  InstancedMesh,
   LinearFilter,
-  Matrix4,
   Mesh,
   type MeshToonMaterial,
-  Quaternion,
   SphereGeometry,
   SRGBColorSpace,
   TorusGeometry,
   Vector2,
   Vector3,
 } from 'three';
-import { ballLevels, BALL_LEAST, sphere } from '../../core/detail';
+import { ballLevels } from '../../core/detail';
 import { PALETTE, Rng, TAU } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visiblePoints, visibleTop } from '../style/measure';
@@ -29,6 +26,7 @@ import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects
 import { blob, type AssetHandle } from '../style/asset';
 import { createKidSantaHat, KID_HEAD_SCALE, kidEyeTopAt } from './kid';
 import { createSnake } from './snake';
+import { flowerCrownGeometry } from './flowerCrown';
 import {
   CHEERY_HOOD,
   CHEERY_PEAK,
@@ -669,37 +667,18 @@ function createCap(main: number): AssetHandle {
 
 function createFlowerCrown(main: number): AssetHandle {
   const { root, fit } = hatGroups('hat.flower');
-
-  const band = ring(0.27, 0.05, hatTrim(main, PALETTE.leafMid));
-  band.position.y = SIT + 0.02;
-  fit.add(band);
-  addOutline(band, 0.01);
-
-  // Six blooms round the band as one instanced mesh — the same geometry six
-  // times over is exactly what instancing is for, even at this small a count.
-  const blooms = new InstancedMesh(
-    sphere(0.075, BALL_LEAST),
-    toonMaterial(main),
-    6,
-  );
-  blooms.castShadow = false;
-  blooms.receiveShadow = true;
-  const matrix = new Matrix4();
-  const rotation = new Quaternion();
-  const scale = new Vector3(1, 0.78, 1);
-  const position = new Vector3();
-  for (let i = 0; i < 6; i += 1) {
-    const angle = (i / 6) * Math.PI * 2;
-    position.set(Math.cos(angle) * 0.27, SIT + 0.06, Math.sin(angle) * 0.27);
-    matrix.compose(position, rotation, scale);
-    blooms.setMatrixAt(i, matrix);
-  }
-  blooms.instanceMatrix.needsUpdate = true;
-  fit.add(blooms);
-
-  const heart = blob(0.045, toonMaterial(hatTrim(main, PALETTE.flowerYellow)), [1, 0.7, 1]);
-  heart.position.set(0, SIT + 0.09, 0.27);
-  fit.add(heart);
+  // The small flowers in a paler shade of hers, or a darker one where hers is nearly white.
+  const pale = new Color(main).lerp(new Color(0xffffff), 0.6).getHex();
+  const geometry = flowerCrownGeometry({
+    primrose: main,
+    daisy: hatTrim(main, pale),
+    centre: hatTrim(main, PALETTE.flowerYellow),
+    leaf: hatTrim(main, PALETTE.leafMid),
+  });
+  const crown = solid(new Mesh(geometry, toonMaterial(0xffffff, { vertexColors: true })));
+  crown.position.y = SIT + 0.02;
+  fit.add(crown);
+  addOutline(crown);
 
   return finish(root, fit, 'flower');
 }
