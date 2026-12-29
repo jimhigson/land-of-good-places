@@ -598,6 +598,11 @@ export class Coaster implements GameSystem {
     }
   }
 
+  /** Every car of every train, as drawn. */
+  trainCars(): Group[] {
+    return this.cars.flatMap((car) => [...car.bodies]);
+  }
+
   /**
    * **One car, as drawn** — the one place a car is built, so a new model (the
    * Sculta car, #938) is swapped in here for every car at once. Named so an

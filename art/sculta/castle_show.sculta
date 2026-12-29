@@ -53,7 +53,7 @@ knight_steel = union([legs_steel(), _chest, _hip, _hood])
 knight_dark = union([legs_dark(), _collar, _skirt, ball(0.115, 1, 1, 1, 8) | move(0.62, 0.05, 1.12), ball(0.1, 1, 1, 1, 8) | move(0.35, -0.13, 0.98)])
 knight_pale = union([both(_shoulder), _visor])
 knight_gold = union([_belt, both(_trim), both(ball(0.06, 0.6, 1, 1, 8) | move(0.325, 0, 1.8)), plate(star(0.11, 1.24), -0.31, -0.25)])
-_tabard = revolve([(0, 0.56), (0.41, 0.56), (0.32, 0.94), (0.3, 1.0), (0, 1.0)], segs=14) | scale(1, 0.84, 1) | intersect(box(0.44, 2, 1, at=(0, 0, 0.8)))
+_tabard = revolve([(0, 0.56), (0.41, 0.56), (0.32, 0.94), (0.3, 1.03), (0, 1.03)], segs=14) | scale(1, 0.84, 1) | intersect(box(0.44, 2, 1, at=(0, 0, 0.8)))
 _bib = _chest | scale(1.05, 1.07, 1) | intersect(box(0.36, 2, 0.5, at=(0, 0, 1.2)))
 knight_cloth = union([_tabard, _bib, ball(0.14, 0.75, 1, 1.05, 8) | move(0, -0.02, 2.24), ball(0.17, 0.75, 1, 1.05, 8) | move(0, 0.17, 2.24), ball(0.14, 0.75, 1, 1.2, 8) | move(0, 0.35, 2.08)])
 

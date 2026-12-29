@@ -1,0 +1,222 @@
+/**
+ * **What is on show in the castle, round the Skyride's track** (`src/world/building/castleShow/`).
+ *
+ * On the park as built:
+ *
+ * 1. nothing on show comes nearer the cars' sweep than `SHOW_CLEARANCE`, and
+ *    nothing hangs lower over the track than the windows' own heads;
+ * 2. it is drawn from inside, from the air before either window, from the
+ *    hall under it, and not from behind a wall;
+ * 3. **she can always get out**: put anywhere in there her body fits, with no
+ *    jetpack, the real player walks, hops and steps to a window and out of it
+ *    onto the ground;
+ * 4. a car coming through while she stands in its way moves her aside: it
+ *    never passes through her, and she can walk on afterwards.
+ */
+import { buildHeadlessPark, quietly } from './park-harness.mts';
+import { RealPlayer } from './realPlayer.mts';
+import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
+import { PLAYER_RADIUS } from '../src/core/constants.ts';
+import { CART_ENVELOPE, cartEnvelopePoint } from '../src/world/coaster/cart.ts';
+import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../src/world/coaster/castleWindows.ts';
+import { CASTLE_INNER_X, CASTLE_INNER_Z } from '../src/world/building/cruiserWindow.ts';
+import { SHOW_CLEARANCE, SHOW_STAGE_GAP, SHOW_STAGE_Y, SHOW_TRENCH_Y } from '../src/world/building/castleShow/CastleShow.ts';
+import { castlePass } from '../src/world/building/castleShow/pass.ts';
+import { castleToWorld, worldToCastle } from '../src/world/building/layout.ts';
+
+const { world } = quietly(() => buildHeadlessPark());
+const show = world.castleShow;
+const pass = castlePass(world.coaster.route);
+const wrong: string[] = [];
+const said = (line: string): void => console.log(`check:castle-show: ${line}`);
+if (!pass) {
+  said('this park has no pass through the castle, so there is nothing on show and nothing to check.');
+  process.exit(0);
+}
+const physics = world.physics;
+physics.flush();
+show.root.updateMatrixWorld(true);
+const at = (x: number, y: number, z: number): Vector3 => castleToWorld(new Vector3(x, y, z), new Vector3());
+
+// ---- 1. clear of the cars
+let beside = Infinity;
+let over = Infinity;
+let triangles = 0;
+let draws = 0;
+const p = new Vector3();
+const n = new Vector3();
+show.root.traverse((node) => {
+  const mesh = node as import('three').InstancedMesh;
+  if (!mesh.isMesh) return;
+  draws += 1;
+  const position = mesh.geometry.getAttribute('position');
+  const count = mesh.isInstancedMesh ? mesh.count : 1;
+  triangles += ((mesh.geometry.getIndex()?.count ?? position.count) / 3) * count;
+  const matrix = mesh.matrixWorld.clone();
+  for (let k = 0; k < count; k += 1) {
+    if (mesh.isInstancedMesh) mesh.getMatrixAt(k, matrix), matrix.premultiply(mesh.matrixWorld);
+    for (let i = 0; i < position.count; i += 1) {
+      worldToCastle(p.fromBufferAttribute(position, i).applyMatrix4(matrix), n);
+      const off = Math.abs(n.z - pass.zAt(n.x));
+      if (n.y > 5.6 - CART_ENVELOPE.below - 0.4 && n.y < WINDOW_HEAD_Y) beside = Math.min(beside, off - CART_ENVELOPE.halfWidth);
+      if (off < CART_ENVELOPE.halfWidth + SHOW_CLEARANCE && n.y > 5.6) over = Math.min(over, n.y - (5.6 + CART_ENVELOPE.above));
+    }
+  }
+});
+said(`nearest thing beside the cars ${beside.toFixed(2)} m off, nearest over her eye ${over.toFixed(2)} m; ${triangles} triangles in ${draws} draws.`);
+if (beside < SHOW_CLEARANCE) wrong.push(`something stands ${beside.toFixed(2)} m from the cars' side, under ${SHOW_CLEARANCE} m`);
+if (over < WINDOW_HEAD_Y - 5.6 - CART_ENVELOPE.above - 0.01) wrong.push(`something hangs ${over.toFixed(2)} m over her eye, lower than the windows' heads`);
+
+// ---- 2. drawn when it can be seen
+const camera = new PerspectiveCamera(60, 1, 0.1, 500);
+const looks = (from: Vector3, to: Vector3): boolean => {
+  camera.position.copy(from);
+  camera.lookAt(to);
+  camera.updateMatrixWorld(true);
+  show.showFor(camera);
+  return show.root.visible;
+};
+const middle = at(0, 6, 0);
+const views: [string, Vector3, Vector3, boolean][] = [
+  ['in the middle of it', at(1, 6.5, pass.zAt(1) + 2), at(5, 6, 0), true],
+  ['in the hall under it', at(1, 1.5, 7.5), at(1, 6, 0), true],
+  ['behind the north wall', at(0, 6, -20), middle, false],
+  ['over the roof', at(0, 30, 0), at(0, 0, 0.1), false],
+  ['high before the front door', at(1.5, 12, 24), at(1.5, 1, 9), false],
+];
+for (const { wall, minZ, maxZ } of CASTLE_WINDOWS) {
+  const out = wall === 'east' ? 1 : -1;
+  const z = (minZ + maxZ) / 2;
+  for (const far of [3, 12, 40]) views.push([`${far} m in the air before the ${wall} window`, at(out * (CASTLE_INNER_X + far), 6, z), middle, true]);
+}
+for (const [where, from, to, want] of views) if (looks(from, to) !== want) wrong.push(`from ${where} it is ${want ? 'not ' : ''}drawn`);
+said(`${views.length} views: drawn exactly where it should be, unless said below.`);
+
+// ---- 3. out from everywhere
+show.wallsAreGlass = true;
+show.update(0, at(2, SHOW_TRENCH_Y, pass.zAt(2)));
+if (!looks(at(0, 30, 40), middle)) wrong.push('she is in there, seen through walls of glass, and it is solid and not drawn');
+show.update(0, at(2, 0, -14));
+if (looks(at(0, 30, 40), middle)) wrong.push('she is behind the castle, and it stands between her and the camera');
+show.wallsAreGlass = false;
+const player = quietly(() => new RealPlayer(physics, at(40, 0, 0).x, at(40, 0, 0).z));
+const local = new Vector3();
+const where = (): Vector3 => worldToCastle(player.position, local);
+const isOut = (): boolean => Math.abs(where().x) > CASTLE_INNER_X + 1.2;
+const DT = 1 / 60;
+/** Walks towards castle-local `(x, z)` for up to `seconds`, hopping whenever she is held up. */
+function walk(x: number, z: number, seconds: number, near = 0.35): boolean {
+  let held = 0;
+  const from = new Vector3();
+  for (let t = 0; t < seconds; t += DT) {
+    where();
+    if (Math.hypot(local.x - x, local.z - z) < near) return true;
+    const to = at(x, local.y, z);
+    from.copy(player.position);
+    player.step(DT, to.x - from.x, to.z - from.z, false, held > 8);
+    held = player.position.distanceTo(from) < 0.02 ? held + 1 : 0;
+    if (isOut()) return true;
+  }
+  return false;
+}
+/** Off the stage to the track by whichever way is open, along the trench, and out of a window. */
+function getsOut(x: number, z: number): boolean {
+  if (outFrom(x, z)) return true;
+  // Held in by what stands round her: a way round it first, whichever way that is.
+  for (let k = 0; k < 16; k += 1) {
+    const turn = (k * Math.PI) / 8;
+    stand(x, z);
+    walk(x + Math.cos(turn) * 2.2, z + Math.sin(turn) * 2.2, 2.5);
+    where();
+    if (Math.hypot(local.x - x, local.z - z) > 1.2 && outFrom(local.x, local.z)) return true;
+  }
+  return false;
+}
+function outFrom(x: number, z: number): boolean {
+  for (const end of [1, -1]) {
+    for (const dx of [0, 1.4, -1.4, 2.8, -2.8]) {
+      stand(x, z);
+      const tx = Math.max(-9.5, Math.min(9.5, x + dx));
+      const side = z < pass!.zAt(x) ? -1 : 1;
+      const edge = pass!.zAt(tx) + side * (SHOW_STAGE_GAP + 0.1);
+      if (Math.abs(z - pass!.zAt(x)) > SHOW_STAGE_GAP && dx !== 0) walk(tx, z, 2.5);
+      if (!walk(tx, edge, 5) && !walk(tx, pass!.zAt(tx), 3)) continue;
+      for (let ahead = tx + end * 1.5; Math.abs(ahead) < CASTLE_INNER_X; ahead += end * 1.5) walk(ahead, pass!.zAt(ahead), 2);
+      walk(end * (CASTLE_INNER_X + 3), pass!.zAt(end * CASTLE_INNER_X), 4);
+      if (isOut()) return true;
+    }
+  }
+  return false;
+}
+function stand(x: number, z: number): void {
+  const off = Math.abs(z - pass!.zAt(x));
+  const y = off > SHOW_STAGE_GAP ? SHOW_STAGE_Y : Math.abs(x) > CASTLE_INNER_X - 1.5 ? WINDOW_SILL_Y : SHOW_TRENCH_Y;
+  const foot = at(x, y + 0.05, z);
+  player.put(foot);
+  for (let i = 0; i < 20; i += 1) player.step(DT, 0, 0, false);
+}
+/** Her body is there, on its own feet and inside nothing (being put somewhere asks nobody). */
+const fits = (x: number, z: number): boolean => {
+  stand(x, z);
+  where();
+  const { x: px, y: py, z: pz } = player.position;
+  if (!physics.standingSpot({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, px, py, pz, 0, { people: false })) return false;
+  const waist = at(local.x, local.y + 0.6, local.z);
+  if (physics.shellRound(waist.x, waist.y, waist.z)) return false;
+  where();
+  return Math.hypot(local.x - x, local.z - z) < 0.3 && local.y > SHOW_TRENCH_Y - 0.3 && local.y < SHOW_STAGE_Y + 1.6;
+};
+let spots = 0;
+let stuck = 0;
+const every = Number(process.env['EVERY'] ?? 1.3);
+for (let x = -CASTLE_INNER_X + 0.9; x < CASTLE_INNER_X - 0.8; x += every) {
+  for (let z = -CASTLE_INNER_Z + 0.8; z < CASTLE_INNER_Z - 0.7; z += every) {
+    if (!fits(x, z)) continue;
+    spots += 1;
+    if (!getsOut(x, z)) {
+      stuck += 1;
+      wrong.push(`she cannot get out from castle-local (${x.toFixed(1)}, ${z.toFixed(1)}); she ended at (${where().x.toFixed(1)}, ${local.y.toFixed(1)}, ${local.z.toFixed(1)})`);
+    }
+  }
+}
+said(`stood at ${spots} spots she fits, with no jetpack: out by a window from ${spots - stuck}.`);
+if (spots * every * every < 200) wrong.push(`only ${spots} spots were tried: the floor is not where this looks for it`);
+
+// ---- 4. a car comes through
+const ride = world.coaster as unknown as { cars: { distance: number; body: import('three').Group }[]; placeCar(car: unknown): void };
+const train = ride.cars[0]!;
+const car = train.body;
+const span = world.coaster.route.castleSpan!;
+let through = 0;
+let tries = 0;
+const inCar = new Vector3();
+const inverse = new Matrix4();
+for (const [x, z] of [[0, 0], [4, 0], [-4, 0.5], [-11, 0], [11, 0], [11, 0.4], [-11.2, -0.3], [11.6, 0]] as const) {
+  tries += 1;
+  stand(x, pass.zAt(x) + z);
+  let worst = 0;
+  for (let d = span.from - 6; d < span.to + 6; d += 8.6 * DT) {
+    train.distance = d;
+    ride.placeCar(train);
+    car.updateMatrixWorld(true);
+    show.update(0, player.position);
+    player.step(DT, 0, 0, false);
+    inCar.copy(player.position).applyMatrix4(inverse.copy(car.matrixWorld).invert());
+    const deep = Math.min(CART_ENVELOPE.halfWidth + PLAYER_RADIUS - Math.abs(inCar.x), 1.675 + PLAYER_RADIUS - Math.abs(inCar.z), inCar.y + KID_HEIGHT + CART_ENVELOPE.below, CART_ENVELOPE.above - inCar.y);
+    worst = Math.max(worst, deep);
+  }
+  where();
+  said(`  a car while she stood at (${x}, ${z} off the track): in it by ${worst.toFixed(2)} m at most; afterwards at (${local.x.toFixed(1)}, ${local.y.toFixed(1)}, ${local.z.toFixed(1)}).`);
+  if (worst > 0.35) {
+    through += 1;
+    wrong.push(`a car went ${worst.toFixed(2)} m into her where she stood at (${x}, ${z} off the track)`);
+  }
+}
+said(`${tries - through} of ${tries} times a car put her aside rather than going through her.`);
+
+if (wrong.length > 0) {
+  console.error('check:castle-show: FAILED');
+  for (const line of wrong) console.error(`  - ${line}`);
+  process.exitCode = 1;
+}

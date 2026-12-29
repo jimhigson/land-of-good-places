@@ -19,16 +19,17 @@ export interface Opening {
  */
 export class RoomSight {
   private readonly openings: readonly Opening[];
-  /** The corners of everything there is to see. */
-  private readonly room: readonly Vector3[];
+  /** Everything there is to see, as boxes: each its corners. */
+  private readonly room: readonly (readonly Vector3[])[];
   private readonly inside: (eye: Vector3) => boolean;
   private readonly middle = new Vector3();
 
-  constructor(openings: readonly Opening[], room: readonly Vector3[], inside: (eye: Vector3) => boolean) {
+  constructor(openings: readonly Opening[], room: readonly (readonly Vector3[])[], inside: (eye: Vector3) => boolean) {
     this.openings = openings;
     this.room = room;
     this.inside = inside;
-    for (const corner of room) this.middle.addScaledVector(corner, 1 / room.length);
+    const all = room.flat();
+    for (const corner of all) this.middle.addScaledVector(corner, 1 / all.length);
   }
 
   /** From `eye`, whichever way it looks. */
@@ -52,17 +53,21 @@ export class RoomSight {
     _normal.crossVectors(_u.subVectors(b, a), _v.subVectors(c, a));
     const facing = Math.sign(_normal.dot(_u.subVectors(this.middle, a)));
     if (facing * _normal.dot(_u.subVectors(eye, a)) >= 0) return false;
-    // The cone's sides, each asked to have some of the room on its inner side.
-    for (let i = 0; i < corners.length; i += 1) {
-      const p = corners[i]!;
-      const q = corners[(i + 1) % corners.length]!;
-      const r = corners[(i + 2) % corners.length]!;
-      _normal.crossVectors(_u.subVectors(p, eye), _v.subVectors(q, eye));
-      const within = Math.sign(_normal.dot(_u.subVectors(r, eye)));
-      if (!this.room.some((corner) => within * _normal.dot(_u.subVectors(corner, eye)) >= 0)) return false;
-    }
-    return true;
+    return this.room.some((box) => reaches(corners, eye, box));
   }
+}
+
+/** Is any of `box` in the cone from `eye` through an opening? Each of the cone's sides is asked to have some of it on its inner side. */
+function reaches(corners: readonly Vector3[], eye: Vector3, box: readonly Vector3[]): boolean {
+  for (let i = 0; i < corners.length; i += 1) {
+    const p = corners[i]!;
+    const q = corners[(i + 1) % corners.length]!;
+    const r = corners[(i + 2) % corners.length]!;
+    _normal.crossVectors(_u.subVectors(p, eye), _v.subVectors(q, eye));
+    const within = Math.sign(_normal.dot(_u.subVectors(r, eye)));
+    if (!box.some((corner) => within * _normal.dot(_u.subVectors(corner, eye)) >= 0)) return false;
+  }
+  return true;
 }
 
 const _eye = new Vector3();

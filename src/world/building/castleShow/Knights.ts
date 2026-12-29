@@ -17,7 +17,7 @@ export interface KnightSpot {
   readonly skin: number;
 }
 
-const SIZE = 1.12;
+export const KNIGHT_SIZE = 1.12;
 /** Its face's ball in the helmet (`castle_show.sculta`'s `knight_skin`). */
 const FACE = { radius: 0.285, y: 1.8, z: 0.02 } as const;
 /** The waving arm's shoulder, off its middle. */
@@ -44,7 +44,7 @@ export class Knights {
     this.spots = spots;
     this.stood = spots.map(({ x, y, z }) => {
       const at = new Vector3(x, y, z);
-      return new Matrix4().compose(castleToWorld(at, new Vector3()), castleQuaternionAt(at, new Quaternion()), new Vector3(SIZE, SIZE, SIZE)).premultiply(toRoot);
+      return new Matrix4().compose(castleToWorld(at, new Vector3()), castleQuaternionAt(at, new Quaternion()), new Vector3(KNIGHT_SIZE, KNIGHT_SIZE, KNIGHT_SIZE)).premultiply(toRoot);
     });
     const paint = toonMaterial(0xffffff, { vertexColors: true, glow });
     const plain = toonMaterial(0xffffff, { glow });
