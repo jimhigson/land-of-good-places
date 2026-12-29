@@ -1,4 +1,5 @@
 import { BufferAttribute, type BufferGeometry, Color } from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { modelBytes } from '../../core/modelFile';
 import flowerCrownUrl from '../assets/flowerCrown.glb?url';
 import { readGlbParts } from '../style/glb';
@@ -24,8 +25,10 @@ const OVER_SIZE = 10;
 
 const part = readGlbParts(modelBytes(flowerCrownUrl)).get('crown');
 if (!part) throw new Error("flowerCrown: flowerCrown.glb has no part 'crown'. Re-run scripts/build-flower-crown.mts.");
+/** A fold sharper than this is an edge: the petals' rims, the leaves' middles. */
+const CREASE = (50 * Math.PI) / 180;
 // One corner per triangle corner, so a colour stops dead where a petal meets its centre.
-const tagged = part.geometry.toNonIndexed().scale(1 / OVER_SIZE, 1 / OVER_SIZE, 1 / OVER_SIZE);
+const tagged = toCreasedNormals(part.geometry, CREASE).scale(1 / OVER_SIZE, 1 / OVER_SIZE, 1 / OVER_SIZE);
 
 /** What each triangle is part of, by the most of its three corners' paint. */
 const ORDER = ['primrose', 'daisy', 'centre'] as const;

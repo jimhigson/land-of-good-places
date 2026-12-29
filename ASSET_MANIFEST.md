@@ -1831,7 +1831,7 @@ flowers - make them use actual petals etc, not blobs, modelled"*.
 
 **Sculta.** `art/sculta/flower_crown.sculta` is the source;
 `node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-flower-crown.mts`
-builds and checks `src/art/assets/flowerCrown.glb` (77 KB). One closed mesh,
+builds and checks `src/art/assets/flowerCrown.glb` (18 KB: its normals are worked out by the game). One closed mesh,
 `crown`, of 1240 triangles, painted in tags: red for the primroses' petals,
 green for the daisies', blue for the centres, black for the band and leaves.
 
