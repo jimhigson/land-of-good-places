@@ -14,6 +14,11 @@ import { HIDE_SHOTS, NAP, NAP_RIGHT, NAP_ROUND } from './shots';
 const HER = [-1.15, 0.35] as const;
 const HIS = [1.05, 0.2] as const;
 const HIS_WIDTH = 1.3;
+/** Asleep: how wide he is, and how far back he lies, radians; the blanket is modelled to fit. */
+const NAP_WIDTH = 1.24;
+const LAIN_BACK = 0.55;
+/** The rug's thickness, and a little. */
+const ON_THE_RUG = 0.05;
 /** The stools his pies stand on, made low. */
 const STAND = 0.42;
 const UP_L: Readonly<Vector3> = new Vector3(0.62, 0.78, 0.2);
@@ -51,6 +56,7 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
   bigPie.scale.set(2.2, 1.5, 2.2);
   const box = during(AT.lost, Infinity, put('toybox', 0.3, 0, 1, 0.12), 1.35);
   const teddy = during(AT.lost, Infinity, put('teddy', 0, 0, 0), 0.9);
+  const pillow = during(AT.asleep, Infinity, put('cushiona', 0, 0, 0), 1.7);
   const blanket = during(AT.blanket, Infinity, put('blanket', 0, 0, 0));
   // Its star to the front, its toys in it.
   const duck = during(AT.lost, Infinity, put('duck', 0.05, 0.42, 1, 2), 1.1);
@@ -102,13 +108,13 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
     const breath = 0.5 + 0.5 * Math.sin(at * 2.1);
     return {
       x: NAP[0],
-      y: 0,
+      // Out of sight he sits; as she finds him he has lain back on his cushion.
+      y: at < AT.asleep ? 0 : 0.1 * NAP_WIDTH,
       z: NAP[1],
       yaw: -NAP_ROUND,
-      tip: 0.1,
-      tilt: 0.05,
-      width: HIS_WIDTH * 0.95,
-      squash: 0.5,
+      tilt: at < AT.asleep ? 0 : -LAIN_BACK,
+      width: NAP_WIDTH,
+      squash: 0.2,
       puff: 0.12 * breath,
       earDroop: 1,
       // Shut tight, and smiling.
@@ -139,7 +145,7 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
       return { x: HER[0], z: 0.5, yaw: 0.35 + Math.sin(look * 1.9) * 0.55, turn: Math.sin(look * 1.9) * 0.6, nod: Math.sin(look * 3.1) * 0.18, face };
     }
     const come = ease(at, AT.asleep + 1.7, AT.blanket + 0.7);
-    const far = MathUtils.lerp(3.1, 1, come);
+    const far = MathUtils.lerp(3.1, 1.15, come);
     const sit = ease(at, AT.sit, AT.sit + 0.7);
     return {
       x: NAP[0] + NAP_RIGHT[0] * far,
@@ -182,10 +188,16 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
       teddy.position.x += 0.25;
       teddy.rotation.y = -NAP_ROUND + 0.2;
     }
+    if (pillow.visible) {
+      // Behind his back.
+      const [rx, rz] = [Math.cos(NAP_ROUND), Math.sin(NAP_ROUND)];
+      pillow.position.set(NAP[0] - -rz * 0.8, 0.12, NAP[1] - rx * 0.8);
+      pillow.rotation.set(0.75, -NAP_ROUND, 0, 'YXZ');
+    }
     if (blanket.visible) {
       const laid = ease(at, AT.blanket + 0.8, AT.sit);
-      blanket.scale.setScalar(MathUtils.lerp(0.42, HIS_WIDTH * 0.98, laid));
-      blanket.position.copy(at3.copy(her.hands).setY(her.hands.y - 0.05)).lerp(figure.root.position, laid);
+      blanket.scale.setScalar(MathUtils.lerp(0.42, NAP_WIDTH, laid));
+      blanket.position.copy(at3.copy(her.hands).setY(her.hands.y - 0.05)).lerp(back.set(NAP[0], ON_THE_RUG, NAP[1]), laid);
       blanket.position.y += Math.sin(laid * Math.PI) * 0.75;
       blanket.rotation.y = -NAP_ROUND + (1 - laid) * 1.2;
     }

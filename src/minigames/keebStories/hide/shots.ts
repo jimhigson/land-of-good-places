@@ -8,7 +8,7 @@ export const NAP_ROUND = -1.1;
 export const NAP_RIGHT = [Math.cos(NAP_ROUND), Math.sin(NAP_ROUND)] as const;
 
 const both: View = { at: [0.1, 1.3, 0.2], wide: 5.2, tall: 3.6, round: 0, up: 0.2 };
-const tall: View = { at: [0.1, 1.35, 0.2], wide: 3.7, tall: 3.3, round: 0, up: 0.24 };
+const tall: View = { at: [0.1, 1.75, 0.2], wide: 3.45, tall: 3.3, round: 0, up: 0.13 };
 const at = (view: View, x: number, wide = 0): View => ({ ...view, at: [x, view.at[1], view.at[2]], wide: view.wide + wide });
 const nap = (right: number, high: number, wide: number, up: number, tall = 2.6): View => ({ at: [NAP[0] + NAP_RIGHT[0] * right, high, NAP[1] + NAP_RIGHT[1] * right], wide, tall, round: NAP_ROUND, up });
 
@@ -23,7 +23,7 @@ export const HIDE_SHOTS: readonly Shot[] = [
   ...find(AT.book),
   ...find(AT.cushion),
   ...find(AT.pie),
-  { from: AT.lost, start: { ...both, at: [-0.15, 1.3, 0.2], up: 0.1 }, end: { ...both, at: [0, 1.25, 0.2], wide: 4.9, up: 0.1 }, tallStart: { ...tall, at: [-0.1, 1.35, 0.2], up: 0.1 }, tallEnd: { ...tall, at: [0, 1.3, 0.2], wide: 3.5, up: 0.1 } },
+  { from: AT.lost, start: { ...both, at: [-0.15, 1.3, 0.2], up: 0.1 }, end: { ...both, at: [0, 1.25, 0.2], wide: 4.9, up: 0.1 }, tallStart: { ...tall, at: [-0.1, 1.75, 0.2], up: 0.1 }, tallEnd: { ...tall, at: [0, 1.75, 0.2], wide: 3.5, up: 0.1 } },
   { from: AT.asleep, start: nap(-0.15, 0.85, 2.7, 0.42), end: nap(-0.05, 0.85, 2.5, 0.4) },
-  { from: AT.blanket, start: nap(0.4, 1.2, 3.5, 0.34, 3.3), end: nap(0.45, 1.1, 3.2, 0.32, 2.9) },
+  { from: AT.blanket, start: nap(0.42, 1.35, 3.3, 0.4, 3.3), end: nap(0.5, 1.2, 3, 0.4, 2.9) },
 ];

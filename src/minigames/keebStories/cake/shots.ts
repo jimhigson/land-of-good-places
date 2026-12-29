@@ -3,7 +3,7 @@ import { AT, VISITS } from './script';
 
 /** The same picture each time, as in a comic, so what is different is the joke. */
 const both: View = { at: [0.1, 1.3, 0.2], wide: 5.4, tall: 3.6, round: 0, up: 0.2 };
-const tall: View = { at: [0.1, 1.4, 0.2], wide: 3.6, tall: 3.4, round: 0, up: 0.24 };
+const tall: View = { at: [0.12, 1.75, 0.2], wide: 3.45, tall: 3.4, round: 0, up: 0.13 };
 const his: View = { at: [1, 0.95, 0.2], wide: 2.5, tall: 2.4, round: 0.1, up: 0.14 };
 const wider = (view: View, by: number): View => ({ ...view, wide: view.wide + by });
 

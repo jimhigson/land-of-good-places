@@ -113,10 +113,18 @@ leaves_green = union([frond(i * 51, 50) for i in range(7)] + [frond(i * 90 + 20,
 leaves_pink = union([sphere(0.08, segs=6, rings=4) | scale(1, 0.7, 1) | move(0.1 * cos(2 * pi * i / 5), -0.12, 0.5 + 0.1 * sin(2 * pi * i / 5)) for i in range(5)])
 leaves_yellow = sphere(0.065, segs=8, rings=5) | move(0, -0.16, 0.5)
 
-# ---- Hide and seek: a blanket, in his own widths, tucked round him up to his chin.
-blanket_mint = add(revolve([(0.5, 0), (0.86, 0), (0.7, 0.06), (0.58, 0.16), (0.55, 0.3), (0.5, 0.3)], segs=20), union([sphere(0.13, segs=6, rings=4) | scale(1, 1.5, 0.5) | move(0.78 * cos(pi * i / 3), 0.78 * sin(pi * i / 3), 0.03) for i in range(6)]))
-blanket_cream = torus(0.55, 0.045, segs=20, rings=5) | move(0, 0, 0.29)
-blanket_yellow = union([sphere(0.05, segs=6, rings=4) | move(0.64 * cos(2 * pi * i / 9 + 0.3), 0.64 * sin(2 * pi * i / 9 + 0.3), 0.12) for i in range(9)])
+# ---- Hide and seek: a blanket, in his own widths, over him as he lies back on
+# his cushion (hide/stage.ts): over his tummy and his feet, down on to the floor
+# all round, its top edge folded over under his chin.
+def drape(o) = union([sphere(0.52 + o, segs=20, rings=12) | move(0, 0.22, 0.46), revolve([(0, 0), (0.7 + o, 0), (0.59 + o, 0.09), (0.54 + o, 0.24), (0.52 + o, 0.46), (0, 0.46)], segs=20) | move(0, 0.22, 0), sphere(0.6 + o, segs=20, rings=10) | scale(0.95, 1.2, 0.62) | move(0, -0.12, 0.03)])
+def below_chin(t) = box(4, 4, 4, at=(0, 0, -2)) | rot(-31.5, 0, 0) | move(0, 0.22 + 0.523 * t, 0.46 + 0.853 * t)
+_spread = extrude2d([(-0.98, -0.86), (-0.8, -0.95), (-0.4, -0.9), (0, -0.97), (0.4, -0.9), (0.8, -0.95), (0.98, -0.86), (0.92, -0.35), (0.98, 0.25), (-0.98, 0.25), (-0.92, -0.35)], 0, 0.03)
+_above = box(4, 4, 4, at=(0, 0, 2))
+_blanket = union([drape(0.025), _spread]) | cut(drape(0)) | intersect(below_chin(-0.17)) | intersect(_above)
+_stripes = union([box(0.13, 6, 6, at=(i * 0.32, 0, 0)) for i in range(-3, 4)])
+blanket_mint = _blanket | cut(_stripes)
+blanket_yellow = _blanket | intersect(_stripes)
+blanket_cream = drape(0.05) | cut(drape(0)) | intersect(below_chin(-0.16)) | cut(below_chin(-0.27)) | intersect(_above)
 
 # ---- Hiccups: a glass of something fizzy.
 juice_mint = revolve([(0, 0), (0.13, 0), (0.18, 0.42), (0.15, 0.42), (0.14, 0.3), (0, 0.3)], segs=12)

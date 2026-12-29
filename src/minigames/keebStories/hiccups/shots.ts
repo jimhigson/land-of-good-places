@@ -5,7 +5,7 @@ import { AT } from './script';
 export const OUTSIDE_X = 60;
 
 const both: View = { at: [0, 1.6, 0], wide: 5.4, tall: 4, round: 0, up: 0.18 };
-const tall: View = { at: [0, 1.5, 0], wide: 3.8, tall: 3.6, round: 0, up: 0.22 };
+const tall: View = { at: [0, 1.85, 0], wide: 3.7, tall: 3.6, round: 0, up: 0.13 };
 const his: View = { at: [1.1, 1.45, 0], wide: 2.6, tall: 2.5, round: 0.15, up: 0.1 };
 const house: View = { at: [OUTSIDE_X, 3, 0], wide: 11.5, tall: 11, round: 0.3, up: 0.16 };
 const more = (view: View, wide: number): View => ({ ...view, wide: view.wide + wide });
