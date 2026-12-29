@@ -1125,6 +1125,20 @@ function clearOfWalls(
 
 
 /**
+ * **How many loose walls and fences the park gets, as a share of what its
+ * kerbs would carry** at the spacing they stood at until 29 Dec 2026. Jim that
+ * day: *"I think there are too many walls and fences in the park, we could
+ * reduce both by 50%"*. The one owner: the fences' spacing, the stone runs'
+ * and the plaza's beds all come from it.
+ *
+ * It widens the spacing rather than dropping every other run: a run taken by
+ * its place in a list would move every later one when a path bends anywhere
+ * (`scatterDecoupling`), and wider spacing thins them where they crowd.
+ */
+const WALL_SHARE = 0.5;
+
+
+/**
  * The hiding maze: L-shaped pieces scattered on the lawn. Two segments can
  * never close a region, and pieces keep {@link MAZE_PIECE_GAP} apart, so the
  * maze stays open however the seed falls — `check:park`'s routing invariant
@@ -1149,8 +1163,12 @@ const MAZE_PIECE_GAP = 7;
  * five CI seeds fell 92 → 70 on the move alone, and 7 restores it to 88 without
  * touching a single clearance. `wallsDoNotClash` stays green throughout — it
  * measures faces, not corners, and `WALL_RUN_GAP` is untouched.
+ *
+ * Along a kerb, half as many is twice as far apart: {@link WALL_SHARE}.
  */
 const MAZE_CORNER_SPREAD = 7;
+
+const MAZE_CORNER_APART = (MAZE_PIECE_GAP + MAZE_CORNER_SPREAD) / WALL_SHARE;
 
 
 /**
@@ -1166,12 +1184,19 @@ const MAZE_CORNER_SPREAD = 7;
  * runs pack rather than by how many are offered. Spacing is the honest knob,
  * and the maze has had one all along.
  */
-const BENCH_SPREAD = 9;
+const BENCH_SPREAD = 9 / WALL_SHARE;
 
 
-/** Fixed candidate budgets. Calibrated across the five CI seeds so the parks
- * carry roughly the counts the old count-targets produced (~10 hiding walls,
- * ~8 benches); the exact number now breathes with the seed. */
+/**
+ * How far a stone run's middle stands from any fence. The fences go down
+ * first, so without this the ground they no longer take fills with stone:
+ * park 5's layout then plans 18 stone runs where it planned 26. With it, 14.
+ */
+const BENCH_OFF_FENCES = 6 / WALL_SHARE;
+
+
+/** Fixed candidate budgets, enough to fill the kerbs at the spacing above; the
+ * exact number breathes with the seed. */
 const MAZE_CANDIDATES = 2600;
 
 const BENCH_CANDIDATES = 4200;
@@ -1444,7 +1469,7 @@ function generateWallMaze(placed: WallRun[]): WallRun[] {
     const anchor = pickBorderAnchor(rng);
     if (!anchor) continue;
     const { x: cx, z: cz, axisYaw, outward } = anchor;
-    if (cornerPoints.some(([px, pz]) => Math.hypot(cx - px, cz - pz) < MAZE_PIECE_GAP + MAZE_CORNER_SPREAD)) {
+    if (cornerPoints.some(([px, pz]) => Math.hypot(cx - px, cz - pz) < MAZE_CORNER_APART)) {
       continue;
     }
     // One arm hugs the bordered edge (either direction along it); the other
@@ -1486,7 +1511,7 @@ function generateWallMaze(placed: WallRun[]): WallRun[] {
     const settled = settleOnTheGround([armOne, armTwo], (moved) => {
       const [one, two] = moved as [WallRun, WallRun];
       const [mx, mz] = one.from;
-      if (cornerPoints.some(([px, pz]) => Math.hypot(mx - px, mz - pz) < MAZE_PIECE_GAP + MAZE_CORNER_SPREAD)) return false;
+      if (cornerPoints.some(([px, pz]) => Math.hypot(mx - px, mz - pz) < MAZE_CORNER_APART)) return false;
       if (
         distanceToBorderedThing(one.to[0], one.to[1]) > WALL_BORDER_MAX_DISTANCE ||
         distanceToBorderedThing(two.to[0], two.to[1]) > WALL_BORDER_MAX_DISTANCE
@@ -1506,7 +1531,7 @@ function generateWallMaze(placed: WallRun[]): WallRun[] {
 }
 
 
-/** Plaza garden beds on four tangents, plus benches out on the lawn. */
+/** Plaza garden beds on opposite tangents, plus benches out on the lawn. */
 function generateStoneRuns(placed: WallRun[]): WallRun[] {
   const rng = new Rng(0x57013e ^ PARK_SEED);
   const runs: WallRun[] = [];
@@ -1535,8 +1560,9 @@ function generateStoneRuns(placed: WallRun[]): WallRun[] {
   // stops these four reading as a ring of walls marooned around the fountain.
   const bedVerge = rng.range(0, wallAlongsideMax() - PLAYER_RADIUS);
   const bedDistance = PLAZA.radius + WALL_PAVING_CLEARANCE + bedVerge;
-  for (let i = 0; i < 4; i += 1) {
-    const bearing = (i / 4) * Math.PI * 2;
+  const beds = Math.round(4 * WALL_SHARE);
+  for (let i = 0; i < beds; i += 1) {
+    const bearing = (i / beds) * Math.PI * 2;
     const cx = PLAZA.x + Math.cos(bearing) * bedDistance;
     const cz = PLAZA.z + Math.sin(bearing) * bedDistance;
     const tangent = bearing + Math.PI / 2;
@@ -1566,11 +1592,10 @@ function generateStoneRuns(placed: WallRun[]): WallRun[] {
     if (!anchor) continue;
     const { x: cx, z: cz, axisYaw } = anchor;
     // Density, the same way the maze does it — see {@link BENCH_SPREAD}. Only
-    // the lawn benches, not the four plaza beds above, which are placed on the
-    // plaza's own cardinal bearings and are meant to be a set of four.
-    if (benchCentres.some(([px, pz]) => Math.hypot(cx - px, cz - pz) < BENCH_SPREAD)) {
-      continue;
-    }
+    // the lawn benches, not the plaza beds above, which are placed on the
+    // plaza's own cardinal bearings and are meant to be a set.
+    if (benchCentres.some(([px, pz]) => Math.hypot(cx - px, cz - pz) < BENCH_SPREAD)) continue;
+    if (placed.some((run) => run.kind === 'wood' && pointToSegment([cx, cz], run.from, run.to) < BENCH_OFF_FENCES)) continue;
     // Shorter than the 7-9 m these used to roll. A run that long is a garden
     // wall, and the lawn has very few 9 m stretches that clear every path,
     // plot and now the railway along their whole length — the old length only
