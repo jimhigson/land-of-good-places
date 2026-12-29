@@ -359,6 +359,17 @@ function standSuits(pass: CastlePass, placed: Placed): void {
   });
 }
 
+/** A beam without the faces nobody can see: its top, up inside the roof, and its two ends, against the walls. */
+function beam(box: BoxGeometry): BoxGeometry {
+  const index = [...box.getIndex()!.array];
+  for (const hidden of [5, 4, 2]) {
+    const { start, count } = box.groups[hidden]!;
+    index.splice(start, count);
+  }
+  box.setIndex(index);
+  return box;
+}
+
 /** Where the beams cross, along the way she goes: clear of the plumes under them. */
 const BEAMS = [-9.6, -6.2, -3.4, -0.6, 2.2, 5.8, 9.6] as const;
 const BEAM_LOW = CASTLE_WALL_HEIGHT - BUILDING_SLAB - 0.3;
@@ -369,7 +380,7 @@ const BANNER_OFF = 3.35;
 function hangCeiling(pass: CastlePass, placed: Placed): void {
   BEAMS.forEach((ahead, i) => {
     const x = ahead * pass.along;
-    placed.add(painted(plain(new BoxGeometry(0.34, 0.36, CASTLE_INNER_Z * 2, 1, 1, 8)).translate(x, BEAM_LOW + 0.18, 0), SHOW_COLOURS.wood), 'castle show beam');
+    placed.add(painted(plain(beam(new BoxGeometry(0.34, 0.36, CASTLE_INNER_Z * 2, 1, 1, 8))).translate(x, BEAM_LOW + 0.18, 0), SHOW_COLOURS.wood), 'castle show beam');
     for (const side of [-1, 1] as const) {
       stand(placed, showThing('banner', SHOW_CLOTHS[(i * 2 + (side > 0 ? 3 : 0)) % SHOW_CLOTHS.length]), x, BEAM_LOW - 0.03, pass.zAt(x) + side * BANNER_OFF, (-pass.along * Math.PI) / 2, 'castle show banner');
     }
