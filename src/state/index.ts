@@ -23,7 +23,7 @@ export {
   GLASSES_LENS_COLOURS,
   defaultGlassesColours,
 } from './types';
-export { SECRETS, HIDDEN_BABY_COUNT, discoverSecret, secretProgressLabel, type Secret } from './secrets';
+export { BALL_PIT_SECRET, RED_SELFIE_SECRET, SECRETS, HIDDEN_BABY_COUNT, discoverSecret, secretProgressLabel, type Secret } from './secrets';
 export type {
   BackpackKind,
   CharacterKind,

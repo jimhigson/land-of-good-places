@@ -1,5 +1,5 @@
 import { createRandom } from '../../core/mathUtils';
-import type { Expression } from './faces';
+import { SPEECH_SHAPES, type Expression } from './faces';
 
 /**
  * **Blinking, once, for everybody with a face.**
@@ -119,6 +119,54 @@ export function createFaceLife(setExpression: (expression: Expression) => void):
       if (wanted === showing) return;
       showing = wanted;
       setExpression(wanted);
+    },
+  };
+}
+
+/** How long a mouth takes over a word: a grown-up talking to a small child. */
+const SECONDS_A_WORD = 0.42;
+/** One shape of the mouth: this long, plus up to this much again. */
+const SHAPE_MIN = 0.09;
+const SHAPE_RANGE = 0.13;
+/** The smile is the mouth shut. */
+const TALKING: readonly Expression[] = ['neutral', ...SPEECH_SHAPES];
+const talkShapes = createRandom(0x74_61_6c_6b);
+
+/**
+ * **A mouth that moves while its owner speaks** (Jim, 28 Dec 2026: *"when they
+ * are talking their mouth should cycle through a few shapes for speech"*), for
+ * any face that has the shapes painted ({@link SPEECH_SHAPES}).
+ */
+export interface Talk {
+  /**
+   * Advance, and say what the face should show: a shape of the mouth for as
+   * long as `saying` takes to say, else `resting`. Other words start it again;
+   * null, and it stops.
+   */
+  expressionFor(dt: number, saying: string | null, resting: Expression): Expression;
+}
+
+export function createTalk(random: () => number = talkShapes): Talk {
+  let words: string | null = null;
+  let left = 0;
+  let until = 0;
+  let shape: Expression = 'neutral';
+  return {
+    expressionFor(dt, saying, resting) {
+      if (saying !== words) {
+        words = saying;
+        left = saying ? saying.trim().split(/\s+/).length * SECONDS_A_WORD : 0;
+        until = 0;
+      }
+      if (left <= 0) return resting;
+      left -= dt;
+      until -= dt;
+      if (until <= 0) {
+        until = SHAPE_MIN + random() * SHAPE_RANGE;
+        const others = TALKING.filter((one) => one !== shape);
+        shape = others[Math.floor(random() * others.length)] ?? 'neutral';
+      }
+      return shape;
     },
   };
 }

@@ -63,4 +63,16 @@ def cstripe(x) = loft([(z, [(x * w - 0.011, -d - 0.004), (x * w + 0.011, -d - 0.
 carton_white = union([cstripe(x) for x in [-0.6, 0, 0.6]]) | cut(loft([(-0.01, cring(-0.01, -0.004)), (C_HIGH + 0.02, cring(C_HIGH + 0.02, -0.004))]))
 chip = box(THICK_C, THICK_C, LONG, z0=0)
 chip_half = box(THICK_C, THICK_C, HALF, z0=0)
-chip_sauce = box(THICK_C + 0.012, THICK_C + 0.012, SAUCE_HIGH, z0=SAUCE_FROM)
+
+# ---- the sauces and the salt as seen from the path: no labels (those are sauce_bottles.sculta's), each at its own foot.
+# K_, M_, S_ and A_ sizes from src/art/models/saucePlan.ts
+def spun(profile, n) = revolve(profile, segs=n) | smooth(62)
+far_ketchup = spun([(0, 0), (K_R, 0), (K_R, K_HIGH * 0.56), (0, K_HIGH * 0.8)], 6)
+far_ketchup_cap = spun([(0, K_HIGH * 0.7), (K_R * 0.55, K_HIGH * 0.7), (0, K_HIGH)], 5)
+def square(r) = [(r, -r), (r, r), (-r, r), (-r, -r)]
+far_mayo = loft([(0, square(M_R * 0.94)), (M_HIGH * 0.56, square(M_R)), (M_HIGH * 0.72, square(M_R * 0.5))])
+far_mayo_cap = spun([(0, M_HIGH * 0.7), (M_R * 0.6, M_HIGH * 0.7), (0, M_HIGH)], 5)
+far_spicy = spun([(0, 0), (S_R, 0), (S_R, S_HIGH * 0.42), (0, S_HIGH * 0.9)], 6)
+far_spicy_cap = spun([(0, S_HIGH * 0.74), (S_R * 0.6, S_HIGH * 0.74), (0, S_HIGH)], 5)
+far_salt = spun([(0, 0), (A_R, 0), (A_R * 0.84, A_HIGH * 0.66), (0, A_HIGH * 0.66)], 6)
+far_salt_cap = spun([(0, A_HIGH * 0.6), (A_R, A_HIGH * 0.7), (0, A_HIGH)], 6)
