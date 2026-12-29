@@ -9,7 +9,7 @@ import { createGlasses, GLASSES_GLB } from '../art/models/glasses';
 import { createKid, type KidHandle } from '../art/models/kid';
 import { shirtFront } from '../art/models/shirts';
 import { createShoe } from '../art/models/shoes';
-import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShirtKind, ShoeKind } from '../state';
+import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, FootballKit, HairStyle, ShirtKind, ShoeKind } from '../state';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
@@ -74,10 +74,10 @@ export type IconThing =
   | { readonly kind: 'kidHead'; readonly look: KidLook }
   /**
    * A shirt by itself, seen from the front, in the colours it would be on her —
-   * each shirt's button and the Outfit tab. Drawn, not modelled (`shirtFront`):
+   * each shirt's button and the Top tab. Drawn, not modelled (`shirtFront`):
    * the very print the shirt has, filling the picture.
    */
-  | { readonly kind: 'shirt'; readonly shirt: ShirtKind; readonly colour: number; readonly sleeves: number }
+  | { readonly kind: 'shirt'; readonly shirt: ShirtKind; readonly kit: FootballKit; readonly colour: number; readonly sleeves: number }
   /** Her clothes as she wears them: her body below the head — the skirt's buttons. */
   | { readonly kind: 'outfit'; readonly look: KidLook }
   /**
@@ -346,9 +346,9 @@ function pictureUrl(renderer: WebGLRenderer, model: Object3D, size: IconSize, vi
 }
 
 /** The shirt laid flat, outlined as every other picture is. `null` where nothing can be painted (the headless checks). */
-function shirtPicture({ shirt, colour, sleeves }: Extract<IconThing, { readonly kind: 'shirt' }>, size: IconSize): string | null {
+function shirtPicture({ shirt, kit, colour, sleeves }: Extract<IconThing, { readonly kind: 'shirt' }>, size: IconSize): string | null {
   if (typeof Path2D === 'undefined') return null;
-  return outlinedForEm(shirtFront(shirt, colour, sleeves, PIXELS[size])).toDataURL('image/png');
+  return outlinedForEm(shirtFront({ shirt, kit }, colour, sleeves, PIXELS[size])).toDataURL('image/png');
 }
 
 function holdsAMesh(part: Object3D): boolean {
@@ -501,7 +501,7 @@ export function thingKey(thing: IconThing): string {
       return `kidHead:${[skin, hair, hairStyle, eye, glasses ?? '', glassesFrame, glassesLens, facePaint ?? '', hatId].join(',')}`;
     }
     case 'shirt':
-      return `shirt:${thing.shirt}:${thing.colour}:${thing.sleeves}`;
+      return `shirt:${thing.shirt}:${thing.kit}:${thing.colour}:${thing.sleeves}`;
     case 'outfit': {
       // Its front, so no name.
       const { skin, outfit, outfitArms, clothes } = thing.look;

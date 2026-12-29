@@ -4711,6 +4711,52 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   pointer-events: none;
 }
 
+/* An arrow at each end of a row that goes round, over the fade: they stand in
+   half the room the row gives up, and over the faded half of what is left, so
+   the choice in the middle is never under one. */
+.option-carousel-frame {
+  position: relative;
+  min-width: 0;
+}
+
+.option-carousel-frame--round > .option-carousel {
+  margin: 0 2rem;
+}
+
+.option-carousel-arrow {
+  display: none;
+  appearance: none;
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-top: -1.375rem;
+  padding: 0;
+  place-items: center;
+  border: 0.1875rem solid #fff;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.92);
+  font-size: 1.5rem;
+  line-height: 1;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.option-carousel-arrow:first-child {
+  left: 0;
+}
+
+.option-carousel-arrow:last-child {
+  right: 0;
+}
+
+.option-carousel-frame--round > .option-carousel-arrow {
+  display: grid;
+}
+
 /* In the room's tray, room above and below for a selected button's ring and lift. */
 .charcreate--scene .charcreate-tabpanel .option-carousel {
   display: block;

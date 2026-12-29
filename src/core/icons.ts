@@ -83,6 +83,9 @@ const DRAWINGS = {
   // ---- controls and marks
   left: shape('M16.500 4.500 6.500 12l10 7.500z', YELLOW),
   right: shape('M7.500 4.500 17.500 12l-10 7.500z', YELLOW),
+  // There is more this way: a `<` and a `>`.
+  before: line('M15 4.500 7.500 12l7.500 7.500', INK, 6.400) + line('M15 4.500 7.500 12l7.500 7.500', YELLOW, 3.200),
+  after: line('M9 4.500 16.500 12 9 19.500', INK, 6.400) + line('M9 4.500 16.500 12 9 19.500', YELLOW, 3.200),
   pause: box(5, 4, 5.500, 16, 1.800, PINK) + box(13.500, 4, 5.500, 16, 1.800, PINK),
   hop: shape('M12 3 4.500 11.500H9V20h6v-8.500h4.500z', YELLOW),
   down: shape('M12 21 4.500 12.500H9V4h6v8.500h4.500z', YELLOW),

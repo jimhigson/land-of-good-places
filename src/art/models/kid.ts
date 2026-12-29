@@ -25,7 +25,7 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
-import { createShirt, FOOTBALL, HER_NUMBER, shirtTrim, type CrowdClothes } from './shirts';
+import { createShirt, footballColours, HER_NUMBER, shirtTrim, type CrowdClothes } from './shirts';
 import { buildSkirt, hangSkirt } from './skirt';
 import { lerp } from '../../core/mathUtils';
 import { closeUp, HEAD_CLOSE, sphere } from '../../core/detail';
@@ -985,7 +985,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
     eyeColour = ART.kidEye,
   } = options;
   // A football shirt's colours are its own. Sleeves default to the body colour.
-  const football = FOOTBALL[clothes.shirt];
+  const football = footballColours(clothes);
   const outfit = football?.body ?? options.outfit ?? ART.kidOutfit;
   const outfitArms = football?.sleeves ?? options.outfitArms ?? outfit;
 
@@ -1005,8 +1005,10 @@ export function createKid(options: KidOptions = {}): KidHandle {
   root.add(body);
 
   const skinMat = toonMaterial(skin);
-  const shirt = createShirt(outfit, { number: HER_NUMBER, ...clothes });
-  const outfitMat = shirt.material;
+  // A child nobody chose clothes for (a race rider, a shopkeeper) has a material like
+  // any other, so she can be drawn in one with the rest of her (`world/staticBatch.ts`).
+  const shirt = options.clothes ? createShirt(outfit, { number: HER_NUMBER, ...clothes }) : null;
+  const outfitMat = shirt?.material ?? toonMaterial(outfit);
   const outfitDarkMat = toonMaterial(shirtTrim(outfit));
   // A separate material from `outfitMat` even when the two colours are equal —
   // the ordinary case — rather than reusing one material for both: the arms
@@ -1425,7 +1427,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
       outfitDarkMat.color.setHex(shirtTrim(colour));
       outfitArmsMat.color.setHex(armsColour);
     },
-    setShirtName: (name: string) => shirt.setName(name),
+    setShirtName: (name: string) => shirt?.setName(name),
     setShoeColour: (colour: number) => shoeMat.color.setHex(colour),
     wheelchair,
   };
