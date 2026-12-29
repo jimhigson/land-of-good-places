@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CapsuleGeometry, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
+import { BufferAttribute, CapsuleGeometry, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import { createKid, SKULL_RADIUS } from '../../src/art/models/kid.ts';
 import { readGlbParts } from '../../src/art/style/glb.ts';
 
@@ -100,6 +100,8 @@ export function shirtRim(detail: RimDetail = RIM_DETAIL): BufferGeometry {
     if (Math.abs(max.z - front.z - ROLL.out) > 0.012 || min.y > Math.min(...points.map((p) => p.y)) || max.y < Math.max(...points.map((p) => p.y))) {
       throw new Error(`shirtRim: built at y ${min.y.toFixed(3)} to ${max.y.toFixed(3)}, front ${max.z.toFixed(3)}; asked for round y ${front.y.toFixed(3)}, front ${front.z.toFixed(3)}`);
     }
+    // Nothing is painted on it, but parts are only drawn in one with others that carry the same (`world/staticBatch.ts`).
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 2), 2));
     return geometry;
   } finally {
     rmSync(folder, { recursive: true, force: true });
