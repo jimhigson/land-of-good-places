@@ -50,7 +50,7 @@ import {
   type KidHandle,
 } from '../../art/models/kid';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
-import { OUTFIT_COLOURS, crowdHair } from '../../art/models/kidLooks';
+import { OUTFIT_COLOURS, crowdClothes, crowdHair } from '../../art/models/kidLooks';
 import {
   createCatBus,
   CAT_BUS_CABIN_CEILING_Y,
@@ -611,6 +611,7 @@ function rollLook(rng: () => number, index: number): JourneyRider {
     hair: crowdHair(index, rng()),
     outfit: pick(OUTFIT_COLOURS, PALETTE.outfit),
     hairStyle: pick(CROWD_HAIR_STYLES, 'bunches'),
+    clothes: crowdClothes(index),
   };
 }
 

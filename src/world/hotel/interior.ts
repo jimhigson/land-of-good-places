@@ -97,7 +97,7 @@ import { KeeperFace } from '../KeeperFaces';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KID_SKIN_TONES } from '../../art/models/kid';
-import { crowdHair } from '../../art/models/kidLooks';
+import { crowdClothes, crowdHair } from '../../art/models/kidLooks';
 import { CharacterModel } from '../../entities/CharacterModel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
@@ -2827,7 +2827,7 @@ export class HotelInterior {
           outfitArms: outfit,
           shoe: PALETTE.shoe,
         },
-        { hairStyle: rng.pick(DINER_HAIR_STYLES) },
+        { hairStyle: rng.pick(DINER_HAIR_STYLES), clothes: crowdClothes(index) },
       );
 
       // Sat down: legs forward, arms resting on the table. The gondola's own
