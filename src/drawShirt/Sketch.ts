@@ -47,6 +47,14 @@ export class Sketch {
     if (before) this.drawing = before;
   }
 
+  /** It is done: true if anything changed. If not, it is no step to undo. */
+  end(): boolean {
+    const before = this.past[this.past.length - 1];
+    if (!before || before.some((square, i) => square !== this.drawing[i])) return true;
+    this.past.pop();
+    return false;
+  }
+
   undo(): boolean {
     const before = this.past.pop();
     if (!before) return false;

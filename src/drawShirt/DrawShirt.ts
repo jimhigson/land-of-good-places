@@ -387,7 +387,7 @@ export class DrawShirt {
   private penUp(): void {
     if (!this.down) return;
     this.down = false;
-    this.changed(false);
+    if (this.sketch.end()) this.changed(false);
   }
 
   private draw(x0: number, y0: number, x1: number, y1: number): void {

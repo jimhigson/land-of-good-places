@@ -76,6 +76,15 @@ describe('drawing on a T-shirt', () => {
     sketch.line(5, 5, 5, 5, 2, 1);
     expect(sketch.canRedo).toBe(false);
   });
+  it('a touch that draws nothing is no step to undo', () => {
+    const sketch = new Sketch(null);
+    sketch.begin();
+    sketch.line(-50, 5, -40, 5, 3, 1);
+    expect([sketch.end(), sketch.canUndo]).toEqual([false, false]);
+    sketch.begin();
+    sketch.line(50, 5, 40, 5, 3, 1);
+    expect([sketch.end(), sketch.canUndo]).toEqual([true, true]);
+  });
   it('a palm taken back is no step to undo', () => {
     const sketch = new Sketch(null);
     sketch.begin();

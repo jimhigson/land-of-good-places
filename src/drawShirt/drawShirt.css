@@ -16,7 +16,7 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  grid-template: 'top top' auto 'stage stage' minmax(0, 1fr) 'tools tools' auto 'again sizes' auto 'stamps stamps' auto 'palette palette' auto / 1fr 1fr;
+  grid-template: 'top top' auto 'stage stage' minmax(0, 1fr) 'tools tools' auto 'again sizes' auto 'stamps stamps' auto 'palette palette' auto / minmax(0, 1fr) minmax(0, 1fr);
   justify-items: center;
 }
 
@@ -58,7 +58,7 @@
 }
 
 .draw-shirt .draw-done {
-  width: calc(var(--b) * 1.5);
+  width: calc(var(--b) * 1.3);
 }
 
 /* One of her T-shirts, its drawing on it. */
@@ -70,8 +70,8 @@
 }
 
 .draw-shirt .draw-tab {
-  width: calc(var(--b) * 1.2);
-  font-size: max(1rem, calc(var(--b) * 0.98));
+  width: calc(var(--b) * 1.1);
+  font-size: max(1rem, calc(var(--b) * 0.92));
 }
 
 .draw-stage {
@@ -199,7 +199,7 @@
 .draw-palette {
   grid-area: palette;
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   justify-self: stretch;
   gap: 0.3125rem;
 }
