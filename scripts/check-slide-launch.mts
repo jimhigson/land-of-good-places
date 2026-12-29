@@ -337,33 +337,31 @@ async function ride(control: boolean, fps: number): Promise<ArmResult> {
     legs.setTranslation({ x: p.x - up.x * down, y: p.y - up.y * down, z: p.z - up.z * down }, true);
   }
 
-  /** Each piece of her against her legs, with up turned to +Y. */
+  /** Each piece of her against her legs, and which way was up for them. */
   interface Lain {
     readonly from: InstanceType<typeof Vector3>;
     readonly turn: InstanceType<typeof Quaternion>;
+    readonly up: InstanceType<typeof Vector3>;
   }
+  const at = ({ body }: { readonly body: RigidBody }): InstanceType<typeof Vector3> => new Vector3().copy(body.translation());
   /** How she lies now, to be laid out like it again ({@link layHerOut}). */
   function asSheLies(): Lain[] {
-    const l = pieces()[0]!.body.translation();
-    upFor(l.x, l.y, l.z, up);
-    const back = new Quaternion().setFromUnitVectors(up, new Vector3(0, 1, 0));
-    return pieces().map(({ body }) => {
-      const p = body.translation();
-      const q = body.rotation();
-      return { from: new Vector3(p.x - l.x, p.y - l.y, p.z - l.z).applyQuaternion(back), turn: new Quaternion(q.x, q.y, q.z, q.w).premultiply(back) };
+    const legs = at(pieces()[0]!);
+    upFor(legs.x, legs.y, legs.z, up);
+    return pieces().map((piece) => {
+      const q = piece.body.rotation();
+      return { from: at(piece).sub(legs), turn: new Quaternion(q.x, q.y, q.z, q.w), up: up.clone() };
     });
   }
   /** Lays her out like `lain` where her legs are, and still: the press is then the same one however she came down. */
   function layHerOut(lain: readonly Lain[]): void {
-    const l = pieces()[0]!.body.translation();
-    const at = new Vector3(l.x, l.y, l.z);
-    upFor(l.x, l.y, l.z, up);
-    const to = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+    const legs = at(pieces()[0]!);
+    upFor(legs.x, legs.y, legs.z, up);
+    const tilt = new Quaternion().setFromUnitVectors(lain[0]!.up, up);
     pieces().forEach(({ body }, i) => {
-      const p = lain[i]!.from.clone().applyQuaternion(to).add(at);
-      const q = to.clone().multiply(lain[i]!.turn);
-      body.setTranslation(p, true);
-      body.setRotation(q, true);
+      const { from, turn } = lain[i]!;
+      body.setTranslation(from.clone().applyQuaternion(tilt).add(legs), true);
+      body.setRotation(tilt.clone().multiply(turn), true);
       body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     });
