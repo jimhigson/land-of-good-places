@@ -46,12 +46,26 @@ const _dir = /* @__PURE__ */ new Vector3();
  * is the shape of a bug that ships.
  */
 export function groundRadiusToward(direction: Readonly<Vector3>, ground: (x: number, z: number) => number = terrainHeight): number {
-  let r = PLANET_RADIUS;
-  for (let step = 0; step < 4; step += 1) {
+  const again = (r: number): number => {
     const x = direction.x * r;
     const z = direction.z * r;
-    const h = ground(x, z) + PLANET_RADIUS;
-    r = Math.hypot(x, h, z);
+    return Math.hypot(x, ground(x, z) + PLANET_RADIUS, z);
+  };
+  // The ground is flat triangles, so once two tries lie on one of them the
+  // straight line through both lands on the answer; plain repeating creeps up
+  // on it where a hillside is out near the wall.
+  let last = PLANET_RADIUS;
+  let r = again(last);
+  let off = r - last;
+  for (let step = 0; step < 6; step += 1) {
+    const next = again(r);
+    const nextOff = next - r;
+    if (Math.abs(nextOff) < 1e-9) return next;
+    const bend = nextOff - off;
+    const better = bend === 0 ? next : r - (nextOff * (r - last)) / bend;
+    last = r;
+    off = nextOff;
+    r = better;
   }
   return r;
 }
