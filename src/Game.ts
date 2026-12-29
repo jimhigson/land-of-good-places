@@ -1183,7 +1183,13 @@ export class Game {
     // after batching above, so the batches are what fade (`buildingOccluder`).
     for (const id of BUILDINGS_THAT_FADE) {
       const occluder = buildingOccluder(this.world.anchorPlots.getGroup(id));
-      if (occluder) this.foliageFade.addOccluder(occluder);
+      if (!occluder) continue;
+      if (id !== 'building') this.foliageFade.addOccluder(occluder);
+      // What is on show in the castle goes with its walls: it would stand between her and the camera.
+      else this.foliageFade.addOccluder({ ...occluder, setFade: (alpha) => {
+        occluder.setFade(alpha);
+        this.world.castleShow.wallsAreGlass = alpha < 1;
+      } });
     }
     // And the Rail Race station: five flights of stairs 8.5 m high, which she
     // stands behind at their foot whenever the camera sees the tower from
@@ -2609,7 +2615,7 @@ export class Game {
    * train (in at the next platform at once). One answer for both the press in
    * {@link tick} and whether the button shows.
    */
-  private endableRide(): { endRide(): void } | null {
+  private endableRide(): { endRide(): void; readonly endLabel?: string } | null {
     if (this.world.coaster.isRiding) return this.world.coaster;
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
@@ -4569,6 +4575,8 @@ export class Game {
 
   private draw(camera: Camera): void {
     const renderer = this.engine.renderer;
+    // Not until the warm-up has readied it with the rest of the park.
+    if (this.parkWarmup.ready) this.world.castleShow.showFor(camera);
     // The suite telly's picture, into its own target, before anything is
     // drawn to the screen — so it is this frame's picture on the glass.
     if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);

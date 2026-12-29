@@ -31,6 +31,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // Nearly all of it the eighteen covers' pictures, bright and read.
   'displayBook.glb': 200,
   'doorframes.glb': 400,
+  // Eighteen things and two people, in 32-bit positions and normals, as Sculta writes them.
+  'castleShow.glb': 160,
   'keebDinner.glb': 320,
   'keebHouse.glb': 100,
   // What his other stories are told with: some 25 small things, each a few parts.

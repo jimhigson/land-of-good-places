@@ -9,6 +9,7 @@ import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
+import { CASTLE_SHOW_GLB } from './world/building/castleShow/props';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
@@ -1114,6 +1115,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     LOG_FLUME_PART.load(),
     WEATHER_PART.load(),
     SLIDE_STEPS_GLB.load(),
+    CASTLE_SHOW_GLB.load(),
   ]);
   return module.Game;
 }

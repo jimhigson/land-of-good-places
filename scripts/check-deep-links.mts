@@ -650,6 +650,25 @@ const CHECKS: DeepLinkCheck[] = [
     },
   },
   {
+    // The Skyride from just short of the castle: aboard, let go, and in there with what is on show drawn.
+    path: '/skyride-castle',
+    assert: async (page) => {
+      const inThere = await page
+        .waitForFunction(
+          () => {
+            const g = (window as unknown as { game?: any }).game;
+            const span = g?.world?.coaster?.route?.castleSpan;
+            const at = g?.world?.coaster?.herCar?.distance;
+            return g?.player?.riding === true && !!span && at > span.from && at < span.to && g.world.castleShow.root.visible === true;
+          },
+          undefined,
+          { timeout: 20000 },
+        )
+        .then(() => true, () => false);
+      return { ok: inThere, detail: inThere ? 'riding through the castle, the show drawn' : 'never seen riding inside the castle with the show drawn' };
+    },
+  },
+  {
     // Stood at the bottom door of the lift up to the Skyride's platform, on foot or in her wheelchair.
     path: '/skyride-lift',
     assert: async (page) => {
