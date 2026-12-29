@@ -225,7 +225,7 @@ export const PLAYER_SEPARATION = CHILD_FOOTPRINT / 2 + PLAYER_RADIUS;
 const EVERY_FRAME_NEAR_PLAYER = CHAT_GIVEUP_RADIUS + 2;
 
 /** `/spawn?meet=`: how far in front of her the child is put, metres, and how long they wait there. */
-const MEET_DISTANCE = 2.6;
+const MEET_DISTANCE = 3;
 const MEET_SECONDS = 30;
 
 /** How far behind its child a pet trails, in metres. */
