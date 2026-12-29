@@ -9,4 +9,4 @@ Branch `feat/hat-colours`, PR 1285, on top of `feat/new-shirts` (PR 1270): that 
 - Link: `/wardrobe?hat=<party|bobble|sun|cap|flower>`. Tests: `hatColours`, `shirts-save`.
 - The Cute-o-dex and the shop's stand show a hat as it is sold.
 - The Flower Crown is `art/sculta/flower_crown.sculta`; `scripts/build-flower-crown.mts` packs it without normals, and `flowerCrown.ts` works them out.
-- The wardrobe's shelf (#1284) is cut from `hats.ts` into `wardrobe.glb`: whichever of #1284 and this merges second runs `pnpm run sculpt:wardrobe` and commits it (and `hotel.wardrobe.inside` in `scripts/triangle-budget-debts.mts` if its number moved).
+- The wardrobe shows this crown, thinned to 360 triangles (`thinned` in `scripts/lib/wardrobeFill.mts`). When a hat changes, run `pnpm run sculpt:wardrobe` and commit `wardrobe.glb`.

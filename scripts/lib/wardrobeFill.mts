@@ -1,5 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, Matrix4, Mesh, Object3D, Quaternion, Vector3, type MeshToonMaterial } from 'three';
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+// @ts-expect-error three ships this one without types.
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBackpacks, type BackpackKind } from '../../src/art/models/backpacks.ts';
 import { createHat, hatDisplayScale, type HatKind } from '../../src/art/models/hats.ts';
 import { createShoe, type ShoeKind } from '../../src/art/models/shoes.ts';
@@ -103,6 +105,26 @@ function cheapest(shape: BufferGeometry, scale: number, pictured: boolean): Buff
 const PLENTY = 60;
 const CUT_WITHIN = 0.01;
 
+await MeshoptSimplifier.ready;
+/** What is left of a shape painted by its corners: petals are too thin and sharp for {@link simplifyWithin} to touch. The Flower Crown's stay within 2 cm. */
+const PAINTED_MOST = 368;
+
+/** A shape painted corner by corner, one colour to a triangle, thinned; and each triangle's colour. */
+function thinned(from: BufferGeometry): { shape: BufferGeometry; colours: Color[] } {
+  const bare = new BufferGeometry().setAttribute('position', from.getAttribute('position')).setAttribute('color', from.getAttribute('color'));
+  bare.setIndex(from.index);
+  // Corners of two colours stay two, so no colour runs into the next.
+  const whole = mergeVertices(bare, 1e-5);
+  const at = whole.getAttribute('position');
+  const paint = whole.getAttribute('color') as BufferAttribute;
+  const [left] = MeshoptSimplifier.simplifyWithAttributes(
+    new Uint32Array(whole.index!.array), at.array as Float32Array, 3, paint.array as Float32Array, 3, [0.3, 0.3, 0.3], null, PAINTED_MOST * 3, 1,
+  );
+  const shape = new BufferGeometry().setAttribute('position', at);
+  shape.setIndex(Array.from(left));
+  return { shape: toCreasedNormals(shape, Math.PI / 3.6), colours: Array.from({ length: left.length / 3 }, (_, t) => new Color().fromBufferAttribute(paint, left[t * 3]!)) };
+}
+
 /** A model from one of the game's own builders, all its parts as one shape in its own paint; `scale` is about how big it will stand. */
 function modelShape(model: Object3D, scale: number, face?: Cell): BufferGeometry {
   model.updateMatrixWorld(true);
@@ -111,6 +133,12 @@ function modelShape(model: Object3D, scale: number, face?: Cell): BufferGeometry
     if (!(part instanceof Mesh) || !part.visible || isOutlineMesh(part)) return;
     const paint = part.material as MeshToonMaterial;
     const { map } = paint;
+    if (paint.vertexColors) {
+      const { shape, colours } = thinned(part.geometry as BufferGeometry);
+      let triangle = 0;
+      parts.push(painted(shape, part.matrixWorld, () => ({ colour: colours[triangle++]! })));
+      return;
+    }
     const shape = cheapest(part.geometry as BufferGeometry, scale, map !== null);
     if (!map || !shape.getAttribute('uv')) {
       parts.push(painted(shape, part.matrixWorld, () => ({ colour: paint.color })));
