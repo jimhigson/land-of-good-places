@@ -1,6 +1,7 @@
 import type { ParkLayout } from './parkLayout';
 import type { GroundBed, GroundPad } from './hills';
 import type { TrainRoute } from './train/route';
+import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { curvePoints, routeCurve, type RouteDefinition } from './paths';
 import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from './entrance/layout';
 
@@ -22,21 +23,27 @@ const GATE_LEVEL_OUTSIDE = 4;
 /** Every placed plot's own pad, its doormat with it, and the gate's. */
 export function padsOfLayout(layout: ParkLayout): GroundPad[] {
   const pads: GroundPad[] = [];
-  for (const { id, x, z, footprint, entranceX, entranceZ } of layout.entries.values()) {
+  for (const { id, x, z, footprint, boundingRadius, entranceX, entranceZ } of layout.entries.values()) {
+    // A footprint is in plan metres, and out towards the wall the ground leans
+    // away under it: there is more of it than there is of its plan.
+    const furthest = (Math.sqrt(x * x + z * z) + boundingRadius) / GROUND_SPHERE_RADIUS;
+    const lean = 1 / Math.sqrt(1 - furthest * furthest);
     const more = id === 'fountain' ? SQUARE_PAST_FOUNTAIN : APRON;
     pads.push({
       id,
+      turn: 0,
       x,
       z,
       shape:
         footprint.kind === 'circle'
-          ? { kind: 'circle', radius: footprint.radius + more }
-          : { kind: 'rect', halfX: footprint.halfX + more, halfZ: footprint.halfZ + more },
+          ? { kind: 'circle', radius: footprint.radius * lean + more }
+          : { kind: 'rect', halfX: footprint.halfX * lean + more, halfZ: footprint.halfZ * lean + more },
       with: [{ x: entranceX, z: entranceZ, radius: DOORMAT_LEVEL }],
     });
   }
   pads.push({
     id: 'gate',
+    turn: 0,
     x: ENTRANCE_GATE_X,
     z: ENTRANCE_GATE_Z + GATE_LEVEL_OUTSIDE,
     shape: { kind: 'circle', radius: GATE_LEVEL_RADIUS },
@@ -50,6 +57,7 @@ export function padsOfStations(
 ): GroundPad[] {
   return stations.map(({ index, standX, standZ, approachX, approachZ }) => ({
     id: `station-${index}`,
+    turn: 1,
     x: standX,
     z: standZ,
     shape: { kind: 'circle', radius: 6.5 },
@@ -64,7 +72,7 @@ const BED_STEP = 2;
 export function railwayBed(route: TrainRoute): GroundBed {
   const n = Math.max(8, Math.round(route.length / BED_STEP));
   const points = Array.from({ length: n }, (_, i) => ({ ...route.flatPointAt((i / n) * route.length, { x: 0, z: 0 }) }));
-  return { id: 'railway', points, closed: true, halfWidth: 2.2, bank: 4, grade: 0.06, firm: true };
+  return { id: 'railway', points, closed: true, halfWidth: 2.2, bank: 4, grade: 0.06, firm: true, turn: 1 };
 }
 
 /** A path's bed, along the line it is drawn on. */
@@ -73,5 +81,5 @@ export function pathBed(route: RouteDefinition): GroundBed {
   const points = curvePoints(curve, Math.max(2, Math.ceil(curve.getLength() / BED_STEP))).map(({ x, z }) => ({ x, z }));
   // A closed curve's last point is its first again.
   if (route.closed) points.pop();
-  return { id: route.name, points, closed: route.closed, halfWidth: route.width / 2 + 0.4, bank: 4, grade: 0.085 };
+  return { id: route.name, points, closed: route.closed, halfWidth: route.width / 2 + 0.4, bank: 4, grade: 0.085, turn: 2 };
 }

@@ -210,6 +210,12 @@ export interface GroundPad {
   readonly shape:
     | { readonly kind: 'circle'; readonly radius: number }
     | { readonly kind: 'rect'; readonly halfX: number; readonly halfZ: number };
+  /**
+   * **When it is settled**: 0 with the layout, 1 with the railway, 2 with the
+   * paths. What is settled stays: rides are planned to stand on it before the
+   * next turn is taken, so each turn fits itself to the ones before.
+   */
+  readonly turn: 0 | 1 | 2;
   /** Places that must be on its level too — a doormat: world `(x, z)`, and how far round it is level. */
   readonly with?: readonly { readonly x: number; readonly z: number; readonly radius: number }[];
 }
@@ -226,6 +232,8 @@ export interface GroundBed {
   readonly bank: number;
   /** The steepest it may climb, as a fraction. */
   readonly grade: number;
+  /** When it is settled, as {@link GroundPad.turn}. */
+  readonly turn: 0 | 1 | 2;
   /** True where nothing may move it once it is graded: the railway, whose trains want it just so. */
   readonly firm?: boolean;
 }
@@ -253,6 +261,7 @@ const BETWEEN_PADS = 0.1;
 
 interface LaidPad {
   readonly id: string;
+  readonly turn: 0 | 1 | 2;
   readonly x: number;
   readonly z: number;
   level: number;
@@ -330,16 +339,37 @@ function layPad(pad: GroundPad): LaidPad {
   }
   // The hill's mean over it, so what is dug out one side builds up the other.
   const level = over.reduce((sum, o) => sum + o.hill, 0) / (over.length || 1);
-  return { id: pad.id, x: pad.x, z: pad.z, level, bank: 0, at, e1, e2, reach: furthest, over, distance };
+  return { id: pad.id, turn: pad.turn, x: pad.x, z: pad.z, level, bank: 0, at, e1, e2, reach: furthest, over, distance };
 }
 
+/** One place whose level is settled with its neighbours': a pad, or a point of a bed. */
+interface Settled {
+  level: number;
+  /** How much ground moves with it: the less, the further it moves. */
+  weight: number;
+  /** When it is decided ({@link GroundPad.turn}). */
+  readonly turn: number;
+}
+
+/** How far a bed's point looks for others it must agree with, metres. */
+const NEIGHBOURS_WITHIN = 14;
+
 /**
- * Moves neighbouring pads' levels together until the ground between any two is
- * no steeper than {@link BETWEEN_PADS}, the smaller moving the further, and then
- * gives each the bank its cut and fill ask for.
+ * **Settles everything's level**, a turn at a time ({@link GroundPad.turn}):
+ * moves neighbours' levels towards each other, the smaller the further, until the ground between any two pads is
+ * no steeper than {@link BETWEEN_PADS}, no bed climbs more than its grade from
+ * one point to the next, and no lawn between a bed and what is beside it is
+ * steeper than a lawn may be. Then gives each pad the bank its cut and fill ask
+ * for, and gives back each bed's heights along its line.
+ *
+ * A bed knows what stands beside it, not only what it runs over: a railway
+ * graded past a stall at its own best height leaves three metres of lawn to
+ * make up the difference in.
  */
-function settleLevels(pads: readonly LaidPad[]): void {
-  const pairs: { a: LaidPad; b: LaidPad; most: number }[] = [];
+function settleLevels(pads: readonly LaidPad[], beds: readonly GroundBed[]): Float64Array[] {
+  const pairs: { a: Settled; b: Settled; most: number }[] = [];
+  const nodes = pads.map((pad): Settled => ({ level: pad.level, weight: pad.reach * pad.reach, turn: pad.turn }));
+  const gaps: { i: number; j: number; gap: number }[] = [];
   for (let i = 0; i < pads.length; i += 1) {
     for (let j = i + 1; j < pads.length; j += 1) {
       const a = pads[i] as LaidPad;
@@ -351,29 +381,85 @@ function settleLevels(pads: readonly LaidPad[]): void {
       let gap = Infinity;
       for (const o of a.over) gap = Math.min(gap, fromPad(b, o.p));
       for (const o of b.over) gap = Math.min(gap, fromPad(a, o.p));
-      pairs.push({ a, b, most: gap * BETWEEN_PADS });
+      gaps.push({ i, j, gap });
+      // Two that overlap are one piece of level ground.
+      const [one, other] = [nodes[i] as Settled, nodes[j] as Settled];
+      if (gap > 0 || one === other) continue;
+      const [keeps, goes] = other.turn < one.turn ? [other, one] : [one, other];
+      if (keeps.turn === goes.turn) {
+        keeps.level = (keeps.level * keeps.weight + goes.level * goes.weight) / (keeps.weight + goes.weight);
+        keeps.weight += goes.weight;
+      }
+      nodes.forEach((node, k) => node === goes && (nodes[k] = keeps));
     }
   }
-  for (let pass = 0; pass < 200; pass += 1) {
-    let worst = 0;
-    for (const { a, b, most } of pairs) {
-      const over = Math.abs(a.level - b.level) - most;
-      if (over <= 0) continue;
-      worst = Math.max(worst, over);
-      const sign = Math.sign(a.level - b.level);
-      const aSays = a.reach * a.reach;
-      const bSays = b.reach * b.reach;
-      a.level -= (sign * over * bSays) / (aSays + bSays);
-      b.level += (sign * over * aSays) / (aSays + bSays);
-    }
-    if (worst < 1e-3) break;
+  for (const { i, j, gap } of gaps) if (nodes[i] !== nodes[j]) pairs.push({ a: nodes[i] as Settled, b: nodes[j] as Settled, most: gap * BETWEEN_PADS });
+  interface Along extends Settled {
+    readonly p: readonly [number, number, number];
+    readonly bed: number;
+    readonly k: number;
+    readonly half: number;
   }
+  const all: Along[] = [];
+  const lines = beds.map((bed, at) => {
+    const line = bed.points.map(({ x, z }, k): Along => {
+      const p = onSphere(x, z);
+      return { level: hillsToward(p[0] / R, p[1] / R, p[2] / R), weight: 4 * bed.halfWidth, turn: bed.turn, p, bed: at, k, half: bed.halfWidth };
+    });
+    for (let k = 0; k < line.length; k += 1) {
+      const a = line[k] as Along;
+      const b = line[k + 1] ?? (bed.closed ? line[0] : undefined);
+      if (b) pairs.push({ a, b, most: bed.grade * apart(a.p, b.p) });
+      for (let i = 0; i < pads.length; i += 1) {
+        const pad = pads[i] as LaidPad;
+        if (apart(a.p, pad.at) > pad.reach + NEIGHBOURS_WITHIN) continue;
+        pairs.push({ a, b: nodes[i] as Settled, most: Math.max(0, fromPad(pad, a.p) - a.half) * STEEPEST_LAWN });
+      }
+    }
+    all.push(...line);
+    return line;
+  });
+  for (let i = 0; i < all.length; i += 1) {
+    const a = all[i] as Along;
+    for (let j = i + 1; j < all.length; j += 1) {
+      const b = all[j] as Along;
+      if (Math.abs(a.p[0] - b.p[0]) > NEIGHBOURS_WITHIN || Math.abs(a.p[2] - b.p[2]) > NEIGHBOURS_WITHIN) continue;
+      if (a.bed === b.bed && Math.abs(a.k - b.k) < NEIGHBOURS_WITHIN) continue; // the line itself, held by its own grade
+      const d = apart(a.p, b.p);
+      if (d < NEIGHBOURS_WITHIN) pairs.push({ a, b, most: Math.max(0.05 * d, (d - a.half - b.half) * STEEPEST_LAWN) });
+    }
+  }
+  for (const turn of [0, 1, 2]) {
+    const now = pairs.filter(({ a, b }) => Math.max(a.turn, b.turn) === turn);
+    for (let pass = 0; pass < SETTLE_PASSES; pass += 1) {
+      let worst = 0;
+      for (let k = 0; k < now.length; k += 1) {
+        // There and back again by turns, so a change is carried both ways alike.
+        const { a, b, most } = now[pass % 2 === 0 ? k : now.length - 1 - k] as { a: Settled; b: Settled; most: number };
+        const over = Math.abs(a.level - b.level) - most;
+        if (over <= 0) continue;
+        worst = Math.max(worst, over);
+        const move = Math.sign(a.level - b.level) * over;
+        const share = a.turn < turn ? 0 : b.turn < turn ? 1 : b.weight / (a.weight + b.weight);
+        a.level -= move * share;
+        b.level += move * (1 - share);
+      }
+      if (worst < 0.01) break;
+    }
+  }
+  pads.forEach((pad, i) => (pad.level = (nodes[i] as Settled).level));
   for (const pad of pads) {
     const most = pad.over.reduce((worst, o) => Math.max(worst, Math.abs(o.hill - pad.level)), 0);
     pad.bank = Math.max(BANK_LEAST, Math.min(BANK_MOST, most * BANK_RUN));
     pad.reach += pad.bank;
   }
+  return lines.map((line) => Float64Array.from(line, (node) => node.level));
 }
+/** Rounds of {@link settleLevels}, at the most: what still disagrees then has no answer, and the generator refuses it by its slope. */
+const SETTLE_PASSES = 1500;
+
+const apart = (a: readonly [number, number, number], b: readonly [number, number, number]): number =>
+  Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
 
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10));
 
@@ -443,12 +529,12 @@ export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed
   // Asked again: a search may start the park over from another seed of its own.
   hillSeed = seedOfPark();
   laidPads = pads.map(layPad);
-  settleLevels(laidPads);
-  lattice = bake(laidPads, beds, walkedOn);
+  const along = settleLevels(laidPads, beds);
+  lattice = bake(laidPads, beds, walkedOn, along);
   shapings += 1;
 }
 
-function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x: number, z: number) => boolean): Float64Array {
+function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x: number, z: number) => boolean, along: readonly Float64Array[] = []): Float64Array {
   const natural = naturalHills().heights;
   const heights = new Float64Array(ACROSS * ACROSS);
   for (let r = 0; r < ACROSS; r += 1) {
@@ -459,7 +545,7 @@ function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x
   }
   const taken = takenByPads(pads);
   const held = Uint8Array.from(taken, (say) => (say > 0.9 ? HELD : LAWN));
-  for (const bed of beds) grade(heights, taken, held, bed);
+  beds.forEach((bed, k) => grade(heights, taken, held, bed, along[k] as Float64Array));
   easeSteepPlaces(heights, held);
   for (let r = 0; r < ACROSS; r += 1) {
     for (let c = 0; c < ACROSS; c += 1) {
@@ -618,19 +704,19 @@ function cornersWithin(x0: number, x1: number, z0: number, z1: number, each: (at
 }
 
 /**
- * The height a bed runs at, along its own line: the ground's, no steeper than
- * its grade, and eased. Where the ground is already spoken for — a pad, a bed
+ * The height a bed runs at, along its own line: what was settled for it, no
+ * steeper than its grade, and eased. Where the ground is already spoken for — a pad, a bed
  * graded before it — it is what that says, and the line comes to meet it.
  */
-function bedProfile(bed: GroundBed, heights: Float64Array, taken: Float64Array): Float64Array {
+function bedProfile(bed: GroundBed, heights: Float64Array, taken: Float64Array, settled: Float64Array): Float64Array {
   const n = bed.points.length;
   const held = new Float64Array(n);
   const run = new Float64Array(n);
   const fixed = new Uint8Array(n);
   for (let i = 0; i < n; i += 1) {
     const p = bed.points[i] as { x: number; z: number };
-    held[i] = between(heights, p.x, p.z);
     fixed[i] = between(taken, p.x, p.z) > 0.9 ? 1 : 0;
+    held[i] = fixed[i] ? between(heights, p.x, p.z) : (settled[i] as number);
     const q = bed.points[(i + 1) % n] as { x: number; z: number };
     const a = onSphere(p.x, p.z);
     const b = onSphere(q.x, q.z);
@@ -673,8 +759,8 @@ function bedProfile(bed: GroundBed, heights: Float64Array, taken: Float64Array):
   return held;
 }
 
-function grade(heights: Float64Array, taken: Float64Array, held: Uint8Array, bed: GroundBed): void {
-  const profile = bedProfile(bed, heights, taken);
+function grade(heights: Float64Array, taken: Float64Array, held: Uint8Array, bed: GroundBed, settled: Float64Array): void {
+  const profile = bedProfile(bed, heights, taken, settled);
   const reach = bed.halfWidth + bed.bank;
   const nearest = new Map<number, { d: number; level: number }>();
   const n = bed.points.length;
