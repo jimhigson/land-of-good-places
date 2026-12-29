@@ -930,7 +930,15 @@ rewritten by every export from the file it has just read back.
 - **Rig**: a skinned ear chain per side, `body` → `middle` →
   `ear-{L,R}-0..3` → `ear-*-tip`, every rest rotation the identity, so the
   game can ragdoll the ears.
-- **Morphs**: `cheekPuff` and `inhale` on the body and every ear mesh.
+- **Morphs**: `cheekPuff`, `inhale` and `mouthOpen` on the body and every ear mesh.
+- **Mouth** (Jim, 29 December 2026: *"use mesh deformation here"*): a real slit
+  along his smile, with a hollow and a tongue in the body's own mesh, opened by
+  `mouthOpen` from 0 to 1. The face, cheeks and chin move with it. Sculta has no
+  shape keys, so `pnpm run quarter:keeb-kerb` makes it, with
+  `scripts/lib/keebMouth.mts`; its shape is `src/minigames/keebKerb/mouth.ts`.
+  Body, eyes and mouth are 3,266 triangles in the big file and 622 in the small
+  one; the files are 1,084 KB and 248 KB. `check:keeb-kerb` holds that no line
+  crosses his face and nothing cuts through anything, shut to wide open.
 - **Colour**: COLOR_0 carries slot keys, which the game paints from
   `look.ts` and `outfits.ts`.
 - **Face**: separate eyes and mouth primitives in one embedded atlas, with
@@ -1757,8 +1765,8 @@ house scene should be a non-interactive scripted event that happens inside"*.
 - **Inside**: `art/sculta/keeb_dinner.sculta`, sizes in
   `src/minigames/keebDinner/sizes.ts`. The dishes are its own: the banquet's are
   in the castle's chunk, which dinner does not otherwise need.
-- **His mouth** is painted on his own body by the shader (`bigMouth.ts`), and
-  opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
+- **His mouth** is his own (the shape key `mouthOpen`, entry 46), and opens as
+  wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
   every dish goes in through it, and that her biscuit is in her palms.
 
 ## The mall's stalls (`src/art/models/mallStalls.ts`, `src/world/building/shops/`)

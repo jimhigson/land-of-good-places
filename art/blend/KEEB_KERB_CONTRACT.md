@@ -128,6 +128,12 @@ the other rigid parts are neither skinned nor morphed. Default weights are 0.
   the mouth, and pushes forward 1 cm. The painted `bigO` frame sits where this
   stretches it, so `bigO` at weight 1 is the full gasp.
 
+A third, `mouthOpen`, is added by `pnpm run quarter:keeb-kerb`, on the same
+meshes (zero on the ears): his mouth from shut to wide open, the face round it
+giving way. The hollow (slot `mouth`: 0.5, 0, 0.5) and the tongue (slot
+`tongue`: 0, 0.5, 0.5) are in the body's first primitive, so they cost no draw.
+The painted mouth goes blank as soon as the real one opens.
+
 ## Colour: COLOR_0 carries slot keys
 
 Every primitive has COLOR_0: **VEC4, UNSIGNED_SHORT, normalized, linear**
