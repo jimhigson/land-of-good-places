@@ -1,6 +1,7 @@
 import {
   Color,
   CylinderGeometry,
+  Euler,
   Group,
   InstancedMesh,
   Matrix4,
@@ -18,6 +19,9 @@ import { TAU } from '../../core/mathUtils';
 import { sphere } from '../../core/detail';
 import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import { CAR_COUNT, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from './carPlan';
+import type { Sparks } from '../../art/effects/flyingSparks';
+import { awayAt, barOpen, type Flyer } from './convoy';
+import { FIRE_LEFT_BEHIND, armsOpen, manner, type Manner } from './flight';
 import { createCarSwing, type CarSwing } from './carSwing';
 import { childIn, petIn, type Rider } from './carRiders';
 import { joined, painted, plate, stood } from './paintedShape';
@@ -53,8 +57,10 @@ export const AXLE_HALF = 3.85;
 /** The furthest anything on the wheel is from the hub. */
 const WHEEL_REACH = WHEEL_RADIUS + CAR_PIVOT_Y + 0.9;
 
-/** How far each half of her car's bar swings up, radians: just past upright. */
+/** How far each half of a car's bar swings up to let it go, radians: just past upright. */
 const ARMS_WIDE = 1.7;
+/** How much of her own car's fire each of the others has. */
+const OTHERS_FIRE = 0.4;
 
 /** Three between every two cars, the middle one big. */
 const STARS = CAR_COUNT * 3;
@@ -62,12 +68,12 @@ const STARS = CAR_COUNT * 3;
 export interface SpaceWheel {
   readonly root: Group;
   readonly swing: CarSwing;
-  /** Poses everything for `time`; `angleAt` is how far round the wheel is, and `lit` how far its lights are up. */
-  update(time: number, angleAt: (time: number) => number, lit: number): void;
+  /** Which side of her car she sees the others fly from: 1 or -1. */
+  side: number;
+  /** Poses everything for `time`; `angleAt` is how far round the wheel is, and `lit` how far its lights are up. `clock`: the ride's own, for the cars that fly and the arms that let them go. */
+  update(time: number, angleAt: (time: number) => number, lit: number, clock?: number): void;
   /** Puts it away, its light by name: a light under a hidden wheel is found all the same (`ShaderWarmup.drawEverything`). */
   setVisible(visible: boolean): void;
-  /** Swings the arms that hold her car up and out of its way: 0 to 1. */
-  openArms(open: number): void;
   dispose(): void;
 }
 
@@ -76,11 +82,13 @@ export interface SpaceWheelOptions {
   readonly seenFrom: 'the grass' | 'a car';
   /** The car that is not on it: she is in it, and `gondola.ts` draws it. The arms that held it are here. */
   readonly hers?: number;
+  /** The other cars fly too (`convoy.ts`): how far up, metres, and on what fire. */
+  readonly flight?: { readonly climb: number; readonly fireOf: (kind: CarKind, share: number) => Sparks };
   readonly hubFromPlanetCentre: number;
 }
 
 export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
-  const { seenFrom, hers = -1, hubFromPlanetCentre } = options;
+  const { seenFrom, hers = -1, hubFromPlanetCentre, flight } = options;
   const close = seenFrom === 'a car';
   const root = new Group();
   root.name = 'space-wheel';
@@ -97,7 +105,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   wheel.userData.turns = true;
   root.add(wheel);
 
-  const structure = solid(new Mesh(wheelShape(close, hers), toonMaterial(0xffffff, { vertexColors: true })));
+  const structure = solid(new Mesh(wheelShape(close), toonMaterial(0xffffff, { vertexColors: true })));
   structure.name = 'wheel-structure';
   wheel.add(structure);
 
@@ -111,22 +119,11 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   const sunLight = new PointLight(PALETTE.fairyWarm, 0, 32, 2);
   root.add(sunLight);
 
-  // Her car's bar, in two halves, each hinged at its rim: open, there is nothing over her.
-  const arms: Mesh[] = [];
-  if (hers >= 0) {
-    const a = (hers / CAR_COUNT) * TAU;
-    const slot = new Group();
-    slot.position.set(0, -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS);
-    // Its `Y` is outward, which is up when she is at the top.
-    slot.rotation.x = Math.PI - a;
-    wheel.add(slot);
-    for (const side of [-1, 1]) {
-      const arm = solid(new Mesh(painted(new CylinderGeometry(BAR_RADIUS, BAR_RADIUS, RIM_HALF_GAP, 8), PALETTE.stoneGreyMid, stood([(-side * RIM_HALF_GAP) / 2, 0, 0], [0, 0, Math.PI / 2])), structure.material));
-      arm.name = 'wheel-arm';
-      arm.position.x = side * RIM_HALF_GAP;
-      slot.add(arm);
-      arms.push(arm);
-    }
+  // In the ride every car's bar is in two halves, each hinged at its rim: open, there is nothing over it.
+  const arms = close ? solid(new InstancedMesh(painted(new CylinderGeometry(BAR_RADIUS, BAR_RADIUS, RIM_HALF_GAP, 8), PALETTE.stoneGreyMid, stood([-RIM_HALF_GAP / 2, 0, 0], [0, 0, Math.PI / 2])), structure.material, CAR_COUNT * 2)) : null;
+  if (arms) {
+    arms.name = 'wheel-arms';
+    wheel.add(arms);
   }
 
   const matrix = new Matrix4();
@@ -228,19 +225,83 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   const pink = new Color(PALETTE.fairyPink);
   const off = new Color(PALETTE.markerLemon);
 
-  return {
+  // --- the cars that fly ---------------------------------------------------------------
+  const flyer: Flyer = { x: 0, y: 0, z: 0, hangs: 0, much: 0, burn: 0 };
+  const later: Flyer = { ...flyer };
+  const moving: Manner = { bob: 0, nod: 0, roll: 0 };
+  const tilted = new Euler();
+  const wind = new Vector3();
+  const aheadOf = (car: number): number => (car - hers + CAR_COUNT) % CAR_COUNT;
+  /** One fire for each kind: no two cars of a kind are ever off the wheel at once. */
+  const fires = new Map<CarKind, Sparks>();
+  for (const kind of flight ? CAR_KINDS : []) {
+    const fire = flight!.fireOf(kind, OTHERS_FIRE);
+    fire.mesh.matrixAutoUpdate = false;
+    fire.mesh.visible = false;
+    fires.set(kind, fire);
+    root.add(fire.mesh);
+  }
+  /** Puts `place` and `turn` where that car is flying, and its fire under it. */
+  const fly = (car: number, clock: number): void => {
+    const kind = carKindAt(car);
+    manner(kind, clock, flyer.much, moving);
+    place.set(flyer.x, flyer.y + moving.bob, flyer.z);
+    turn.setFromEuler(tilted.set(moving.nod - swing.tilt[car]! * flyer.hangs, 0, moving.roll));
+    const fire = fires.get(kind);
+    if (!fire) return;
+    fire.mesh.visible = true;
+    fire.mesh.matrix.compose(place, turn, whole).multiply(hang);
+    fire.mesh.matrixWorldNeedsUpdate = true;
+    fire.setTime(clock);
+    const climbs = awayAt(aheadOf(car), clock + 0.05, wheelPart.side, flight!.climb, WHEEL_RADIUS, later) ? (later.y - flyer.y) / 0.05 : 0;
+    fire.burn(flyer.burn, wind.set(0, -Math.max(0, climbs) * FIRE_LEFT_BEHIND, 0));
+    furthest = Math.max(furthest, Math.hypot(flyer.x, flyer.y, flyer.z));
+  };
+  /** The furthest of them from the hub this frame. */
+  let furthest = 0;
+  const armsAt = new Float64Array(CAR_COUNT).fill(-1);
+  const hinge = new Matrix4();
+  /** What goes with the flying: the arms of every bar, and how far off the cars are drawn. */
+  const fliers = (clock: number): void => {
+    const reaches = furthest > 0 ? furthest + CAR_PIVOT_Y + 4 : WHEEL_REACH;
+    for (const { mesh } of carried) mesh.boundingSphere!.radius = reaches;
+    furthest = 0;
+    if (!arms) return;
+    let moved = false;
+    for (let car = 0; car < CAR_COUNT; car += 1) {
+      const open = car === hers ? armsOpen(clock) : flight ? barOpen(aheadOf(car), clock) : 0;
+      if (open === armsAt[car]) continue;
+      armsAt[car] = open;
+      moved = true;
+      const a = (car / CAR_COUNT) * TAU;
+      for (const side of [0, 1]) {
+        // The place's own `Y` is outward, which is up at the top.
+        place.set(side ? RIM_HALF_GAP : -RIM_HALF_GAP, -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS);
+        matrix.compose(place, turn.setFromAxisAngle(axle, Math.PI - a), whole);
+        hinge.makeRotationZ((side ? -1 : 1) * open * ARMS_WIDE + (side ? 0 : Math.PI));
+        arms.setMatrixAt(car * 2 + side, matrix.multiply(hinge));
+      }
+    }
+    if (moved) arms.instanceMatrix.needsUpdate = true;
+  };
+
+  const wheelPart: SpaceWheel = {
     root,
     swing,
-    update(time, angleAt, lit) {
+    side: 1,
+    update(time, angleAt, lit, clock) {
       swing.advanceTo(time, angleAt);
       const angle = angleAt(time);
+      for (const fire of fires.values()) fire.mesh.visible = false;
       wheel.rotation.x = -angle;
       for (const car of taken) {
         const a = angle + (car / CAR_COUNT) * TAU;
         place.set(0, -Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS);
         turn.setFromAxisAngle(axle, -swing.tilt[car]!);
+        if (flight && clock !== undefined && awayAt(aheadOf(car), clock, wheelPart.side, flight.climb, WHEEL_RADIUS, flyer)) fly(car, clock);
         carAt[car]!.compose(place, turn, whole).multiply(hang);
       }
+      if (clock !== undefined) fliers(clock);
       for (const { mesh, cars, seat } of carried) {
         for (let i = 0; i < cars.length; i += 1) {
           const car = cars[i]!;
@@ -272,22 +333,22 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       root.visible = visible;
       sunLight.visible = visible;
     },
-    openArms(open) {
-      arms.forEach((arm, i) => { arm.rotation.z = (i ? -1 : 1) * open * ARMS_WIDE; });
-    },
     dispose() {
       disposeTree(root);
       stars.dispose();
       for (const { mesh } of carried) mesh.dispose();
+      for (const fire of fires.values()) fire.dispose();
+      arms?.dispose();
     },
   };
+  return wheelPart;
 }
 
 /** Hub to the small planets, inside where the cars ever come. */
 const ORBIT = 3.5;
 
 /** Rims, rays, bars, orbits and the planets on them: everything of the wheel that is only painted. */
-function wheelShape(close: boolean, hers: number): BufferGeometry {
+function wheelShape(close: boolean): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const flatOn = Math.PI / 2;
   for (const side of [-1, 1]) {
@@ -310,7 +371,7 @@ function wheelShape(close: boolean, hers: number): BufferGeometry {
   for (let i = 0; i < CAR_COUNT; i += 1) {
     const a = (i / CAR_COUNT) * TAU;
     const [y, z] = [-Math.cos(a) * WHEEL_RADIUS, Math.sin(a) * WHEEL_RADIUS];
-    if (i !== hers) parts.push(painted(new CylinderGeometry(BAR_RADIUS, BAR_RADIUS, RIM_HALF_GAP * 2, 8, 1, true), PALETTE.stoneGreyMid, stood([0, y, z], [0, 0, flatOn])));
+    if (!close) parts.push(painted(new CylinderGeometry(BAR_RADIUS, BAR_RADIUS, RIM_HALF_GAP * 2, 8, 1, true), PALETTE.stoneGreyMid, stood([0, y, z], [0, 0, flatOn])));
     for (const side of [-1, 1]) parts.push(painted(new CylinderGeometry(0.6, 0.6, 0.9, 10), PALETTE.slideRail, stood([side * RIM_HALF_GAP, y, z], [0, 0, flatOn])));
   }
   return joined(parts);

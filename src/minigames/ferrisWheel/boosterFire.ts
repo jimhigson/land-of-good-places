@@ -21,13 +21,14 @@ const PUFFS = 110;
 const SMOKE = 70;
 const SPARKS = 50;
 
-export function createBoosterFire(kind: CarKind): Sparks {
+/** `share`: how much there is of it, for a car seen from further off. */
+export function createBoosterFire(kind: CarKind, share = 1): Sparks {
   const { bearings, out, lip, size } = BOOSTERS[kind];
   const rng = new Rng(0xf12e);
   const [flame, ember, smoke] = [new Color(0xff9426), new Color(0xe8491c), new Color(0xb9aeb4)];
   const sparks: Spark[] = [];
   const add = (many: number, wide: number, spread: number, fast: readonly [number, number], life: readonly [number, number], drag: number, tail: number, colours: readonly [Color, Color]): void => {
-    for (let i = 0; i < many; i += 1) {
+    for (let i = 0; i < many * share; i += 1) {
       const bearing = bearings[i % bearings.length]!;
       const wander = (most: number): number => rng.range(-most, most) * size;
       const outward = rng.range(0, 1.2) * size;

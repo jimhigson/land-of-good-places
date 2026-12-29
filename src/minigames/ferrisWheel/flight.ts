@@ -51,6 +51,9 @@ export function thrust(clock: number): number {
   return Math.max(0, up, down * 0.8);
 }
 
+/** How much of the air a car goes through it takes its fire's smoke along with it. */
+export const FIRE_LEFT_BEHIND = 0.7;
+
 /** From when to when she sees her car from outside: let go, rising off the wheel, until the clouds close round it. */
 export const OUTSIDE_FROM = LET_GO_AT - 0.6;
 export const OUTSIDE_TO = LET_GO_AT + 7;
@@ -80,13 +83,13 @@ export interface Manner {
   roll: number;
 }
 
-/**
- * Each kind flies in its own way; none of it is there when she lets go or
- * hooks on. `calm`: she asked her device for less motion.
- */
-export function manner(kind: CarKind, clock: number, calm: boolean, into: Manner): Manner {
-  const out = eased((clock - LET_GO_AT - 1) / 4) - eased((clock - HOOK_AT + 5) / 4);
-  const much = calm ? 0 : out;
+/** How much her car flies in its kind's own way: none of it is there when she lets go or hooks on. */
+export function herManner(clock: number): number {
+  return eased((clock - LET_GO_AT - 1) / 4) - eased((clock - HOOK_AT + 5) / 4);
+}
+
+/** Each kind flies in its own way, `much` of it, 0 to 1. */
+export function manner(kind: CarKind, clock: number, much: number, into: Manner): Manner {
   into.bob = 0;
   into.nod = 0;
   into.roll = 0;

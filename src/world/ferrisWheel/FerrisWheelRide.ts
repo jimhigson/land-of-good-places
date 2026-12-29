@@ -10,7 +10,7 @@ import { terrainHeight } from '../terrain';
 import { placedEntry } from '../parkLayout';
 import type { CloudBand } from './clouds';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
-import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
+import { FIRE_LEFT_BEHIND, HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
 import { closeBy, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
 import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
 import { fitOutsideView, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
@@ -115,8 +115,7 @@ const CLIMB_METRES = 340;
 /** And how far of it her car flies by itself. */
 const FLIGHT_METRES = CLIMB_METRES - WHEEL_RADIUS * 2;
 
-/** How much of the air her car goes through it takes its fire's smoke along with it, and how much of the fire is seen from her seat: the near half of it is under the floor. */
-const FIRE_LEFT_BEHIND = 0.7;
+/** How much of her fire is seen from her seat: the near half of it is under the floor. */
 const FIRE_FROM_HER_SEAT = 0.4;
 
 /**
@@ -343,6 +342,7 @@ export class FerrisWheelRide implements GameSystem {
       hubFromPlanetCentre: PLANET_RADIUS + HUB_Y,
       climb: FLIGHT_METRES,
       calm: this.calm,
+      fireOf: createBoosterFire,
     });
     this.world.poseAtHub(this.gondola.root);
     this.show.quaternion.copy(this.gondola.root.quaternion);
@@ -387,6 +387,7 @@ export class FerrisWheelRide implements GameSystem {
     // The camera comes round on the side that has the park behind her car.
     this.scratch.set(-this.boardX, 0, -this.boardZ).applyQuaternion(this.turn.copy(this.gondola.root.quaternion).invert());
     this.side = this.scratch.x > 0 ? -1 : 1;
+    this.gondola.watchFrom(this.side);
   }
 
   /**

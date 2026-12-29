@@ -22,9 +22,9 @@ import { TURN_SPEED, eased, turnedAt } from './wheelPace';
 
 /** The half of the ride when nobody can see the wheel. */
 const UNSEEN = (SPACE_FROM + SPACE_TO) / 2;
-/** To its place over the wheel, or back from there, seconds; and how much later it sets off sideways: it goes straight up at first. */
+/** To its place over the wheel, or back from there, seconds; and how much later it sets off sideways and begins to rock: it hangs between the rims, and goes straight up until it is out of them. */
 const GOING = 7;
-const ASIDE_AFTER = 1.8;
+const ASIDE_AFTER = 3.4;
 /** How long it goes on with the wheel's own pace after it lets go. */
 const COASTS = 3;
 const ARMS_SECONDS = 1.1;
@@ -86,7 +86,7 @@ export function awayAt(ahead: number, clock: number, side: number, climb: number
   into.y = radius + turn.up * eased(since / GOING) + flightHeight(clock - turn.late) * climb;
   into.z = turn.along * aside + (turn.back ? coasted : -coasted);
   into.hangs = 1 - eased(since / 1.5);
-  into.much = eased((since - 1) / 4);
+  into.much = eased((since - ASIDE_AFTER) / 4);
   into.burn = Math.max(lerp(1, 0.5, eased((since - 2) / 3)), thrust(clock)) * eased((since + 0.15) / 0.8);
   return true;
 }

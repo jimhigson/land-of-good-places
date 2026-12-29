@@ -8,10 +8,11 @@ import { measurePetFit, outfitToDraw, wearOutfit } from '../../art/models/petClo
 import { gameStore } from '../../state';
 import type { PetOutfit } from '../../state/types';
 import { shopItem } from '../../world/building/shops/catalogue';
-import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, carKindAt } from './carPlan';
+import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, carKindAt, type CarKind } from './carPlan';
 import { sitOnBench } from './bench';
+import type { Sparks } from '../../art/effects/flyingSparks';
 import { createCarSwing } from './carSwing';
-import { armsOpen, flightHeight, flying, manner, wheelTurn, type Manner } from './flight';
+import { flightHeight, herManner, flying, manner, wheelTurn, type Manner } from './flight';
 import { HER_SIDES, buildCar } from './spaceCars';
 import { WHEEL_RADIUS, createSpaceWheel } from './spaceWheel';
 
@@ -106,6 +107,8 @@ export interface Gondola {
   setLampGlow(glow: number): void;
   /** The wheel is neither drawn nor turned while there is no park to see it in. */
   setWheelVisible(visible: boolean): void;
+  /** Which side of her car it is seen from, from outside: the other cars keep out of the way of that. */
+  watchFrom(side: number): void;
   /** `clock` is the ride's own, which stops for the end card; the cars go on swinging. */
   update(dt: number, clock: number): void;
   dispose(): void;
@@ -121,6 +124,8 @@ export interface GondolaOptions {
   readonly climb: number;
   /** She asked her device for less motion. */
   readonly calm: boolean;
+  /** The fire the other cars fly on (`boosterFire.ts`, which comes with the ride's own chunk). Absent, or `calm`: they stay on the wheel. */
+  readonly fireOf?: (kind: CarKind, share: number) => Sparks;
 }
 
 export function createGondola(options: GondolaOptions): Gondola {
@@ -130,7 +135,7 @@ export function createGondola(options: GondolaOptions): Gondola {
   root.name = 'ferris:gondola';
 
   // --- the wheel, with her car's place empty ---------------------------------------
-  const wheel = createSpaceWheel({ seenFrom: 'a car', hers, hubFromPlanetCentre });
+  const wheel = createSpaceWheel({ seenFrom: 'a car', hers, hubFromPlanetCentre, ...(options.fireOf && !calm ? { flight: { climb, fireOf: options.fireOf } } : {}) });
   root.add(wheel.root);
   const herAngle = (hers / CAR_COUNT) * Math.PI * 2;
   /** The ride's clock runs into `RIDE_END` and stops, where the wheel stands still. */
@@ -252,7 +257,7 @@ export function createGondola(options: GondolaOptions): Gondola {
   /** Runs on when the ride's clock stops for the end card, so that the car settles. */
   let time = 0;
   let clock = 0;
-  wheel.update(0, wheelAngle, parkLit);
+  wheel.update(0, wheelAngle, parkLit, 0);
   swing.advanceTo(0, wheelAngle);
   swing.nudge(hers, GETTING_IN_ROCK);
 
@@ -281,6 +286,10 @@ export function createGondola(options: GondolaOptions): Gondola {
       for (const mesh of [shell, glass, lamps]) mesh.visible = !outside;
     },
 
+    watchFrom(side: number): void {
+      wheel.side = side;
+    },
+
     setWheelVisible(visible: boolean): void {
       wheel.setVisible(visible);
     },
@@ -296,13 +305,12 @@ export function createGondola(options: GondolaOptions): Gondola {
       const away = flying(elapsed);
       if (wheel.root.visible) {
         parkLit += ((gameStore.get().world.lightsOn ? 1 : 0) - parkLit) * clamp01(dt * 1.6);
-        wheel.update(time, wheelAngle, parkLit);
-        wheel.openArms(armsOpen(elapsed));
+        wheel.update(time, wheelAngle, parkLit, elapsed);
       }
       // Off the wheel it holds itself steady, so that it is still before it hooks on.
       swing.steadied = away ? FLYING_STEADY : 1;
       swing.advanceTo(time, wheelAngle);
-      manner(kind, elapsed, calm, moving);
+      manner(kind, elapsed, calm ? 0 : herManner(elapsed), moving);
 
       const a = wheelTurn(elapsed);
       carriage.position.set(0, -Math.cos(a) * WHEEL_RADIUS - CAR_PIVOT_Y + flightHeight(elapsed) * climb, Math.sin(a) * WHEEL_RADIUS);

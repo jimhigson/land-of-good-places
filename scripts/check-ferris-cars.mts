@@ -22,7 +22,7 @@
  * moved sideways into the rays must be caught first, or the measure is broken.
  */
 import './headless-canvas.mjs';
-import { Box3, InstancedMesh, Matrix4, Mesh, Sphere, Triangle, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { Box3, Euler, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Sphere, Triangle, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { CAR_COUNT, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
 import { CAR_MAX_SWING, createCarSwing } from '../src/minigames/ferrisWheel/carSwing.ts';
@@ -30,7 +30,9 @@ import { BAR_RADIUS, RIM_HALF_GAP, WHEEL_RADIUS } from '../src/minigames/ferrisW
 import { FERRIS_DECK_HEIGHT, FERRIS_DECK_RECT } from '../src/minigames/ferrisWheel/wheelPlan.ts';
 import { createParkTurn, wheelAngle } from '../src/minigames/ferrisWheel/parkTurn.ts';
 import { HUB_Y } from '../src/minigames/ferrisWheel/wheelProp.ts';
-import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TOP_AT, armsOpen, flightHeight, manner, wheelTurn } from '../src/minigames/ferrisWheel/flight.ts';
+import { HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TOP_AT, armsOpen, flightHeight, herManner, manner, seenFromOutside, wheelTurn } from '../src/minigames/ferrisWheel/flight.ts';
+import { awayAt, type Flyer } from '../src/minigames/ferrisWheel/convoy.ts';
+import { frameFromOutside } from '../src/minigames/ferrisWheel/outsideView.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { PLANET_RADIUS } from '../src/world/geo/index.ts';
 import { PLOT_RADII } from '../src/world/plotRadii.ts';
@@ -351,7 +353,7 @@ for (const kind of CAR_KINDS) {
   let atHook = 0;
   for (let t = 0; t < RIDE_END; t += DT) {
     swing.advanceTo(t, wheelTurn);
-    manner(kind, t, false, moving);
+    manner(kind, t, herManner(t), moving);
     if (t > 60 && t < 60 + DT) swing.nudge(0, 0.05);
     const a = wheelTurn(t);
     const up = flightHeight(t) * 324;
@@ -375,6 +377,92 @@ for (const kind of CAR_KINDS) {
   say(atHook < 0.005, `${kind}: hooking on, it swings ${atHook.toFixed(4)} rad (less than 0.005)`);
 }
 say(TOP_AT < LET_GO_AT && LET_GO_AT < SPACE_FROM && SPACE_FROM < SPACE_TO && SPACE_TO < HOOK_AT, 'round, off, space, home, in that order');
+
+// --- the other children's cars, which fly too --------------------------------------------------
+//
+// Every car off the wheel, all the while the wheel can be seen: against the wheel,
+// the cars on it, one another, her own, and the camera that looks at hers from
+// outside. By the balls round them first, and by their faces where those touch.
+{
+  const CLIMB = 324;
+  const middle = new Vector3(0, -1.6, 0);
+  const about = new Map(CAR_KINDS.map((kind) => [kind, Math.max(...points.get(kind)!.map((p) => p.distanceTo(middle)))]));
+  const flyer: Flyer = { x: 0, y: 0, z: 0, hangs: 0, much: 0, burn: 0 };
+  const poses = Array.from({ length: CAR_COUNT }, () => ({ at: new Matrix4(), ball: new Vector3(), away: false }));
+  const swing = createCarSwing({ radius: WHEEL_RADIUS, hubFromPlanetCentre: PLANET_RADIUS + HUB_Y });
+  const moving = { bob: 0, nod: 0, roll: 0 };
+  const camera = new PerspectiveCamera();
+  const floor = new Vector3();
+  const pose = (car: number, t: number, side: number): void => {
+    const into = poses[car]!;
+    const a = wheelTurn(t) + (car / CAR_COUNT) * TURN;
+    into.away = awayAt(car, t, side, CLIMB, WHEEL_RADIUS, flyer);
+    if (!into.away) Object.assign(flyer, { x: 0, y: -Math.cos(a) * WHEEL_RADIUS, z: Math.sin(a) * WHEEL_RADIUS, hangs: 1, much: 0 });
+    if (car === 0) {
+      flyer.y += flightHeight(t) * CLIMB;
+      flyer.much = herManner(t);
+      into.away = flightHeight(t) > 0;
+    }
+    manner(carKindAt(car), t, flyer.much, moving);
+    into.at.makeTranslation(flyer.x, flyer.y + moving.bob, flyer.z).multiply(new Matrix4().makeRotationFromEuler(new Euler(moving.nod - swing.tilt[car]! * flyer.hangs, 0, moving.roll)));
+    into.ball.copy(middle).applyMatrix4(into.at);
+  };
+  for (const side of [1, -1]) {
+    let [cars2, rims, lens, kick, where, met, hit] = [9, 9, 99, 0, '', '', ''];
+    const flown = new Set<number>();
+    const place = Array.from({ length: CAR_COUNT }, () => ({ at: new Vector3(), speed: new Vector3(), known: 0 }));
+    const DT = 1 / 240;
+    for (let frame = 0; frame * DT < RIDE_END; frame += 1) {
+      const t = frame * DT;
+      if (t > SPACE_FROM && t < SPACE_TO) {
+        for (const p of place) p.known = 0;
+        continue;
+      }
+      swing.advanceTo(t, wheelTurn);
+      for (let car = 0; car < CAR_COUNT; car += 1) {
+        pose(car, t, side);
+        if (poses[car]!.away && car > 0) flown.add(car);
+        const [p, now] = [place[car]!, new Vector3().setFromMatrixPosition(poses[car]!.at)];
+        const speed = now.clone().sub(p.at).divideScalar(DT);
+        if (p.known > 1 && speed.distanceTo(p.speed) > kick) [kick, where] = [speed.distanceTo(p.speed), `car ${car} at ${t.toFixed(2)} s`];
+        p.at.copy(now);
+        p.speed.copy(speed);
+        p.known += 1;
+      }
+      if (frame % 24 !== 0) continue;
+      const turned = new Matrix4().makeRotationX(wheelTurn(t));
+      for (let car = 0; car < CAR_COUNT; car += 1) {
+        const { at, ball, away } = poses[car]!;
+        if (!away) continue;
+        const [kind, size] = [carKindAt(car), about.get(carKindAt(car))!];
+        if (car > 0 && ball.length() < size + WHEEL_RADIUS + 1.2) {
+          const free = gap(points.get(kind)!, turned.clone().multiply(at), wheelTree, Math.min(rims, 1));
+          if (free < rims) [rims, hit] = [free, `car ${car} at ${t.toFixed(1)} s`];
+        }
+        for (let other = 0; other < CAR_COUNT; other += 1) {
+          if (other === car) continue;
+          const free = ball.distanceTo(poses[other]!.ball) - size - about.get(carKindAt(other))!;
+          if (free >= cars2) continue;
+          const really = free > 0.5 ? free : gap(points.get(kind)!, poses[other]!.at.clone().invert().multiply(at), trees.get(carKindAt(other))!, Math.min(cars2, 1));
+          if (really < cars2) [cars2, met] = [really, `cars ${car} and ${other} at ${t.toFixed(1)} s`];
+        }
+      }
+      if (seenFromOutside(t)) {
+        floor.setFromMatrixPosition(poses[0]!.at).y -= CAR_PIVOT_Y;
+        for (const turnedBy of [-0.6, 0, 0.6]) {
+          frameFromOutside(camera, floor, t, side, turnedBy, false);
+          for (let car = 1; car < CAR_COUNT; car += 1) if (poses[car]!.away) lens = Math.min(lens, camera.position.distanceTo(poses[car]!.ball) - about.get(carKindAt(car))!);
+        }
+      }
+    }
+    say(flown.size === CAR_COUNT - 1, `watched from side ${side}: ${flown.size} other cars fly`);
+    // Side by side on the wheel two of them hang 0.28 m apart, and that is where each sets out from.
+    say(cars2 >= 0.24, `none comes nearer than ${cars2.toFixed(2)} m to another car, hers among them (${met})`);
+    say(rims >= ROOM, `nor than ${rims.toFixed(2)} m to the wheel it leaves or comes back to (${hit})`);
+    say(lens > 1.5, `nor than ${lens.toFixed(1)} m to the camera that watches her from outside`);
+    say(kick < 0.05, `none is jolted: no change of speed over ${kick.toFixed(3)} m/s in a 240th of a second (${where})`);
+  }
+}
 
 if (failures.length > 0) {
   console.error(`\ncheck:ferris-cars: ${failures.length} failed.`);
