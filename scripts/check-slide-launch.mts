@@ -26,8 +26,9 @@
  * real `Player` with three companions out (the front of her line rides the
  * chute behind her, as in the game) rides the ginormous slide. The first frame
  * out of the mouth that her middle is sinking within {@link PRESS_OVER} of the
- * floor, her legs are put {@link PRESS_DEPTH} into the pit's floor — the
- * second way above, made to happen rather than waited for. Her energy (every
+ * floor, she is laid on it straight and still, as she lay at the top of the chute,
+ * and her legs are put {@link PRESS_DEPTH} into the pit's floor — the second way
+ * above, made to happen rather than waited for. Her energy (every
  * piece's motion, and its height along up at the planet's pull) is sampled as
  * she is driven for each step, after the ride has read where the last one put
  * her.
@@ -110,6 +111,13 @@ const PARKS = [11, 5].filter((seed) => SUPPORTED_PARK_SEEDS.includes(seed));
  * control that day, in J (thrown past 52): 100 fps 0 / 0, 110 0 / 1,
  * 120 1 / 1, 130 4 / 233, 144 0 / 1. Deeper presses throw it at 120 too
  * (0.26 m: 501), but past {@link THROWN_LIFT} the push itself is over the line.
+ *
+ * **No rate has to be looked for since 29 December 2026.** Until then her legs
+ * were pressed in as she happened to be lying, and five paths lifted from park 5
+ * were enough to turn her: the control rose 2 J at 130 fps. Laid out straight and
+ * still on the floor first, on that park, in J (thrown past 52): the game 28 at
+ * both 130 and 60 fps; the control 3547 and 748; and the control with nothing
+ * pressed in 18 and 20, so it is the press that throws her and not the laying out.
  */
 const RATES = [130] as const;
 
@@ -210,7 +218,7 @@ if (ARM === 'peeked' || ARM === 'peeked-control' || ARM === 'slow' || ARM === 's
 
 async function ride(control: boolean, fps: number): Promise<ArmResult> {
   await import('./headless-canvas.mjs');
-  const { Vector3 } = await import('three');
+  const { Vector3, Quaternion } = await import('three');
   const { buildHeadlessPark, quietly } = await import('./park-harness.mts');
   const { Player } = await import('../src/entities/Player.ts');
   const { IsoCamera } = await import('../src/core/IsoCamera.ts');
@@ -329,14 +337,62 @@ async function ride(control: boolean, fps: number): Promise<ArmResult> {
     legs.setTranslation({ x: p.x - up.x * down, y: p.y - up.y * down, z: p.z - up.z * down }, true);
   }
 
+  /** Each piece of her against her legs, with up turned to +Y. */
+  interface Lain {
+    readonly from: InstanceType<typeof Vector3>;
+    readonly turn: InstanceType<typeof Quaternion>;
+  }
+  /** How she lies now, to be laid out like it again ({@link layHerOut}). */
+  function asSheLies(): Lain[] {
+    const l = pieces()[0]!.body.translation();
+    upFor(l.x, l.y, l.z, up);
+    const back = new Quaternion().setFromUnitVectors(up, new Vector3(0, 1, 0));
+    return pieces().map(({ body }) => {
+      const p = body.translation();
+      const q = body.rotation();
+      return { from: new Vector3(p.x - l.x, p.y - l.y, p.z - l.z).applyQuaternion(back), turn: new Quaternion(q.x, q.y, q.z, q.w).premultiply(back) };
+    });
+  }
+  /** Lays her out like `lain` where her legs are, and still: the press is then the same one however she came down. */
+  function layHerOut(lain: readonly Lain[]): void {
+    const l = pieces()[0]!.body.translation();
+    const at = new Vector3(l.x, l.y, l.z);
+    upFor(l.x, l.y, l.z, up);
+    const to = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+    pieces().forEach(({ body }, i) => {
+      const p = lain[i]!.from.clone().applyQuaternion(to).add(at);
+      const q = to.clone().multiply(lain[i]!.turn);
+      body.setTranslation(p, true);
+      body.setRotation(q, true);
+      body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    });
+    // Down onto the floor, the whole of her: left higher or lower than that, the laying out is a press of its own.
+    const high = 3;
+    const drops = pieces().map(({ body }) => {
+      const p = body.translation();
+      const from = { x: p.x + up.x * high, y: p.y + up.y * high, z: p.z + up.z * high };
+      const hit = physics.world.castShape(from, body.rotation(), { x: -up.x, y: -up.y, z: -up.z }, body.collider(0).shape, 0, 20, true, physics.R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, body, isFloor);
+      if (!hit) throw new Error(`check:slide-launch — park ${park}: no floor under her to lay her on`);
+      return hit.time_of_impact - high;
+    });
+    const drop = Math.min(...drops);
+    for (const { body } of pieces()) {
+      const p = body.translation();
+      body.setTranslation({ x: p.x - up.x * drop, y: p.y - up.y * drop, z: p.z - up.z * drop }, true);
+    }
+  }
+
   if (player.riding) player.letGo();
   for (let s = 0; s < 2; s += STEADY) frame(STEADY);
   if (!building.requestBoardSlide(false)) throw new Error(`check:slide-launch — park ${park}: the slide would not board`);
   for (let s = 0; !player.riding && s < 10; s += STEADY) frame(STEADY);
 
   let allOfHerUp = Number.NEGATIVE_INFINITY;
+  let lain: Lain[] | null = null;
   while (player.riding && t < 60) {
     const body = building.slideBody;
+    if (lain === null && body.sliding && !body.out) lain = asSheLies();
     if (body.sliding && body.out && firedAt === null) {
       const middle = pieces()[1]!.body;
       const p = middle.translation();
@@ -344,6 +400,8 @@ async function ride(control: boolean, fps: number): Promise<ArmResult> {
       upFor(p.x, p.y, p.z, up);
       if (overFloor(p) < PRESS_OVER && v.x * up.x + v.y * up.y + v.z * up.z < 0) {
         firedAt = t;
+        if (!lain) throw new Error(`check:slide-launch — park ${park}: she was never seen lying in the chute`);
+        layHerOut(lain);
         pressLegsIn(PRESS_DEPTH);
       }
     }
