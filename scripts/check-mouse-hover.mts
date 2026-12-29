@@ -417,7 +417,7 @@ async function wardrobeArrows(browser: Browser): Promise<void> {
   const page = await context.newPage();
   page.on('pageerror', (error) => problems.push(`wardrobe: the page threw ${String(error)}`));
   await page.goto(`${BASE}/wardrobe?seed=${CANONICAL_PARK_SEED}`);
-  await page.waitForSelector('.charcreate-tabpanel:not([hidden]) .option-carousel', { timeout: BOOT_TIMEOUT_MS });
+  await page.waitForSelector('.charcreate--scene [role="tab"]', { timeout: BOOT_TIMEOUT_MS });
   await uncovered(page, BOOT_TIMEOUT_MS);
   let round = 0;
   let plain = 0;

@@ -15,5 +15,6 @@ Skirt: `src/art/models/skirt.ts`, follows her legs by itself. State: `shirtKind`
 Done: state, save, kid model, creator, wardrobe, link, bus, dodgems, face painting, the crowd
 (`crowdClothes` in `kidLooks.ts`), tests (`shirts-save`, `crowdClothes`, `skirt`; each seen red).
 Seen on local builds: creator, wardrobe, children in the park, wheelchair, slide, a sitting ride. Frame time as main's.
-To do: the newest preview at 390x844 and its links; served checks (deep-links, render-budget, icon-outlines); CI.
+- The arrows of a long row are `OptionCarousel.arrow()`/`look()`; `check:mouse-hover` with `CHECK_MOUSE_HOVER_ONLY=wardrobe` proves them.
+- Hat colours are the next branch, `feat/hat-colours` (PR 1285), on top of this one.
 A push cancels a running CI and preview: push only for a fault.
