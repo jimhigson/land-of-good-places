@@ -52,6 +52,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/joinedWalls.test.ts',
     // Balloons on their strings, on their own: milliseconds.
     'test/entities/balloonBunch.test.ts',
+    // The wind, an hour of it, and balloons out in it: a second.
+    'test/wind.test.ts',
     // Every food eaten through, on its own.
     'test/entities/chipHeap.test.ts',
     'test/entities/chipStallRoom.test.ts',
@@ -117,6 +119,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/spookyJumpscare.test.ts',
     'test/keebDinner.test.ts',
     'test/keebDinnerFits.test.ts',
+    'test/keebPie.test.ts',
+    'test/keebStories.test.ts',
     'test/pickBox.test.ts',
     // A drawn solid is where its mesh is, on the physics world and the bare planet: milliseconds.
     'test/collision/drawnSolids.test.ts',

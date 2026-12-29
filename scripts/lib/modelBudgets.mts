@@ -31,10 +31,14 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // Nearly all of it the eighteen covers' pictures, bright and read.
   'displayBook.glb': 200,
   'doorframes.glb': 400,
+  // Its rug is one shape, and carries its two colours in its corners.
+  'keebDinner.glb': 345,
   // Eighteen things and two people, in 32-bit positions and normals, as Sculta writes them.
   'castleShow.glb': 160,
-  'keebDinner.glb': 320,
   'keebHouse.glb': 100,
+  // What his other stories are told with: some 25 small things, each a few parts,
+  // and a pie he fits in whole, before and after it is broken (317 KB).
+  'keebStories.glb': 800,
   // The long book on its stand, and eleven small things from its story: 29
   // parts of 32-bit positions and normals, as Sculta writes them.
   'dragonsBook.glb': 230,
@@ -98,7 +102,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // Thirty-one props; the sandwich heap and tower, the rainbow and the toy
   // wheel are the heavy ones.
   'storyProps.glb': 480,
-  'toyBalloons.glb': 100,
+  // The snake is its own whole skin, where the others share one: 27 KB of it.
+  'toyBalloons.glb': 125,
   'welcomeSign.glb': 150,
   // Sculta writes 32-bit positions and normals; each wheel is one mesh, placed twice.
   'wheelchair.glb': 160,

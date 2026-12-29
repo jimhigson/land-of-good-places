@@ -229,7 +229,7 @@ Beds are the colliders (§8); plants inside beds have none except palm trunks. �
 |---|---|---|---|---|---|---|
 | `toy.noodlePlush` | Noodle Plush | toy / toy, carryable, heldScale 0.4 | 30 | 🧸 | Soft, stripy and very huggable. | `createNoodlePlush()` — 1.2 m coiled soft snake, `snakeMint` + `snakeBelly`; parade hopper |
 | `hat.snake` | Snake Hat | hat / hat | 35 | 🐍 | A snake that sits on your head and smiles. | `HatKind` gains `'snake'`: a coiled baby snake, head peeking over the brow; one `HAT_KINDS` entry → `check:hat-fit` covers it; PREVIEW rule satisfied by character creation |
-| `balloon.snake` | Snake Balloon | balloon / balloon | 10 | 🎈 | A long wobbly snake on a string. | 1.8 m wavy balloon |
+| `balloon.snake` | Snake Balloon | balloon / balloon | 10 | 🎈 | A long wobbly snake on a string. | fat banded balloon, 1.5 m over its knot (`balloons.ts`) |
 | `candy.jellySnakes` | Jelly Snakes | treat / candy | 10 | 🍬 | A bag of three, best eaten slowly. | bag with three jelly snakes (eaten outcome exists) |
 | `pet.snakeMint` / `pet.snakeCoral` / `pet.snakeRainbow` (rare, like rainbow floss) | Minty Snake / Coral Snake / Rainbow Snake | pet / pet, `shopId: 'reptileNursery'` | 30 | 🐍 | A wiggly friend who follows you everywhere. | `createSnake` in pet trim: `PetKind` gains `'snake'`; the colourway is chosen by each catalogue entry's `model` closure (as `ICE_SCOOPS` picks flavours) — if `gameStore.buy`'s pet spec keys on `PetKind` alone, make it three kinds `snakeMint | snakeCoral | snakeRainbow` rather than threading a second field |
 

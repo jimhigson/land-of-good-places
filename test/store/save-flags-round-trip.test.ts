@@ -256,6 +256,33 @@ describe('the library books ride the save (#717)', () => {
   });
 });
 
+describe("the stories she has seen in Keeb-Kerb's house", () => {
+  it('are kept, the latest last; a save from before them has seen none', async () => {
+    const { writeSave, loadSave } = await saveModule();
+    const { saveFlags } = await import('../../src/state/flags.ts');
+    saveFlags.hydrate({ createdCharacter: true });
+    expect(saveFlags.keebStories).toEqual([]);
+    expect(saveFlags.snapshot()).not.toHaveProperty('keebStories');
+    expect(saveFlags.snapshot()).not.toHaveProperty('keebStoriesBegun');
+    for (const name of ['dinner', 'tidy', 'dinner']) saveFlags.markKeebStorySeen(name);
+    for (const name of ['tidy', 'cake']) saveFlags.markKeebStoryBegun(name);
+    writeSave(fileWithFlags(saveFlags.snapshot()));
+    const read = loadSave();
+    expect(read?.flags.keebStories).toEqual(['tidy', 'dinner']);
+    saveFlags.hydrate({});
+    saveFlags.hydrate(read!.flags);
+    expect(saveFlags.keebStories).toEqual(['tidy', 'dinner']);
+    // Seen to its end, so it had begun, before those it is known when.
+    expect(saveFlags.keebStoriesBegun).toEqual(['dinner', 'tidy', 'cake']);
+  });
+
+  it('are none, and the save still loads, where they cannot be read', async () => {
+    const { writeSave, loadSave } = await saveModule();
+    writeSave(fileWithFlags({ createdCharacter: true, keebStories: 'dinner' as never, keebStoriesBegun: 3 as never }));
+    expect(loadSave()?.flags).toEqual({ createdCharacter: true });
+  });
+});
+
 /** A minimal but *real* `SaveFile`, so `writeSave` is exercised as it is used. */
 function fileWithFlags(flags: SavedFlags): SaveFile {
   return {

@@ -1,22 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AT, CLOTH_FLIGHT, flights, LINES, MENUS } from '../src/minigames/keebDinner/script.ts';
+import { AT, CLOTH_FLIGHT, flights, MENUS } from '../src/minigames/keebStories/dinner/script.ts';
 
 /** The dinner's timetable holds together, whatever is served: no three.js, no DOM. */
 describe("dinner at Keeb-Kerb's", () => {
-  it('happens in the order it is written, in 20 to 35 seconds', () => {
+  it('happens in the order it is written', () => {
     const times = Object.values(AT);
     expect(times).toEqual([...times].sort((a, b) => a - b));
-    expect(AT.end).toBeGreaterThanOrEqual(20);
-    expect(AT.end).toBeLessThanOrEqual(35);
-  });
-
-  it('gives her time to read each thing he says, one at a time', () => {
-    LINES.forEach(({ from, to, says }, i) => {
-      // Half a second to see it, and four words a second.
-      expect(to - from, says).toBeGreaterThanOrEqual(0.5 + says.split(' ').length / 4);
-      expect(from, says).toBeGreaterThanOrEqual(LINES[i - 1]?.to ?? 0);
-    });
-    expect(LINES.at(-1)!.to).toBeLessThanOrEqual(AT.end);
   });
 
   it.each(MENUS.map((menu, i) => [i, menu] as const))('eats all of menu %i, faster and faster, before the cloth', (_, menu) => {

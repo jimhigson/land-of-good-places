@@ -3,6 +3,7 @@
  *
  * ```
  * pnpm run check:coplanar              # every space, every shipped seed
+ * pnpm run check:coplanar -- --stories # Keeb-Kerb's five story rooms only, in seconds
  * pnpm run check:coplanar -- --verbose # and print the whole ranked backlog
  * pnpm run check:coplanar -- --print-baseline > scripts/coplanar-baseline.mts
  * LGP_RATCHET=off pnpm run check:coplanar   # report the drift, do not fail
@@ -172,6 +173,19 @@ if (isChild) {
   process.stdout.write(`${JSON.stringify(sweepThisSeed())}\n`, () => process.exit(0));
 } else {
 
+// ------------------------------------------------------------ Keeb-Kerb's story rooms
+
+// Scenes of their own, behind a curtain (`lib/keebStoryRooms.mts`). No baseline: there is none left in them.
+if (!printBaseline) {
+  const { sweepStoryRooms } = await import('./lib/keebStoryRooms.mts');
+  const rooms = await sweepStoryRooms();
+  for (const { story, seconds, a, b, area, separation } of rooms.findings) {
+    console.error(`check:coplanar — ${story}, ${seconds} s: ${a} and ${b} share ${(area * 1e4).toFixed(0)} cm² of one plane, ${(separation * 1000).toFixed(2)} mm apart`);
+  }
+  if (rooms.findings.length > 0) process.exit(1);
+  console.log(`check:coplanar — Keeb-Kerb's story rooms OK: ${rooms.looks} looks at ${rooms.shells} shapes, none sharing a plane.`);
+}
+if (process.argv.includes('--stories')) process.exit(0);
 
 // ------------------------------------------------------------ across the pool
 
