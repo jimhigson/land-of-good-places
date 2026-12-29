@@ -224,7 +224,7 @@ export function wardrobeGoods(): Piece[] {
     const box = shape.boundingBox!;
     const wide = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
     const k = Math.min(hatDisplayScale(kind), HAT_ROOM.wide / wide, HAT_ROOM.high / (box.max.y - box.min.y)); // flat-ok: a hat's own box, stood upright
-    put(`hat ${kind}`, shape.applyMatrix4(stand(x, HAT_SHELF_TOP - box.min.y * k, z, turn, k)));
+    put(`hat ${kind}`, shape.applyMatrix4(stand(x, HAT_SHELF_TOP - box.min.y * k, z, turn, k))); // flat-ok: a hat's own box, stood upright
   };
   BACK_HATS.forEach((kind, i) => hat(kind, (i - 2) * HAT_STEP, backZ + 0.36, (2 - i) * 0.1));
   const sideX = inX - HAT_SHELF_SIDE / 2 - 0.04;
@@ -248,7 +248,7 @@ export function wardrobeGoods(): Piece[] {
     const shape = modelShape(bag, k);
     const box = shape.boundingBox!;
     // Its back to the wall, its strap over the peg.
-    const at = stand(inX - 0.012 - box.max.z * k, BAG_PEG_Y + 0.03 - box.max.y * k, -BAG_PEG_IN[i]!, Math.PI / 2, k);
+    const at = stand(inX - 0.012 - box.max.z * k, BAG_PEG_Y + 0.03 - box.max.y * k, -BAG_PEG_IN[i]!, Math.PI / 2, k); // flat-ok: a bag's own box, stood upright
     put(`bag ${kind}`, shape.applyMatrix4(at));
   });
   return pieces;
