@@ -21,6 +21,20 @@ import { BOOT_DYNAMIC } from './modelFilesPlugin.mjs';
 const PHYSICS = /@dimforge[\\/]rapier3d-compat[\\/]/;
 const ENGINE = /rapier_wasm3d_bg.*\.wasm$/;
 
+/**
+ * **A page whose first script never ran loads again, once.** The entry and what
+ * it imports can be dropped the same way, and then nothing of the game's is
+ * running to say so: she would sit at the splash for ever (4 to 11 boots in a
+ * thousand on CI). The script's own error is the only sign, so it is heard here,
+ * in the page. Once a minute at most, and not with no connection and no worker
+ * to load it from.
+ */
+const LOAD_AGAIN =
+  "addEventListener('error',function(e){var s=e.target;if(!s||s.tagName!=='SCRIPT'||s.type!=='module')return;" +
+  "if(!navigator.onLine&&!(navigator.serviceWorker&&navigator.serviceWorker.controller))return;" +
+  "try{var k='lgp:loaded-again';if(Date.now()-Number(sessionStorage.getItem(k))<60000)return;sessionStorage.setItem(k,String(Date.now()))}catch(x){return}" +
+  'location.reload()},true)';
+
 /** @returns {import('vite').Plugin} */
 export function earlyGamePlugin() {
   let root = '';
@@ -48,6 +62,7 @@ export function earlyGamePlugin() {
         const engine = Object.keys(bundle).find((name) => ENGINE.test(name));
         if (!engine || wanted.size < facades.size) throw new Error('early-game: the game or its physics engine is not in the build under the name this looks for');
         const tags = [
+          { tag: 'script', children: LOAD_AGAIN, injectTo: /** @type {const} */ ('head-prepend') },
           ...[...wanted]
             .filter((name) => !html.includes(name))
             .map((name) => ({ tag: 'link', attrs: { rel: 'preload', as: 'script', crossorigin: true, href: `/${name}` }, injectTo: /** @type {const} */ ('head') })),
