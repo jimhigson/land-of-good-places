@@ -140,6 +140,7 @@
     "sculpt:foods": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-foods.mts",
     "sculpt:picnic-area": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-picnic-area.mts",
     "sculpt:axolotl-pet": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-axolotl-pet.mts",
+    "sculpt:castle-show": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-castle-show.mts",
     "sculpt:slide-steps": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-slide-steps.mts",
     "sculpt:face-paints": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-face-paints.mts",
     "blend:reptile-noodle": "blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_build.py && blender --background --factory-startup --python-exit-code 1 --python art/blend/reptile_noodle_export.py && pnpm run models",

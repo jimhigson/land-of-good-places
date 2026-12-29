@@ -1,0 +1,75 @@
+import { Box3, Frustum, Matrix4, Vector3, type Camera } from 'three';
+
+/** A hole in a wall, in world space: its corners in order round it, and a point on the inner side of its wall. */
+export interface Opening {
+  readonly corners: readonly Vector3[];
+}
+
+/**
+ * **Can anything in `room` be seen from this camera?** Asked of the camera that
+ * is about to draw, so what is in there is drawn exactly while there is a line
+ * of sight to it, and never comes or goes in front of anybody.
+ *
+ * The castle has no way to see in but its openings. From inside, yes. From
+ * outside, only through an opening that is itself in the picture, and only what
+ * is in the cone from the eye through that opening's edges: if every corner of
+ * the room is outside one side of the cone, none of the room is in it. The
+ * errors are all one way: it may say yes to what is just hidden, never no to
+ * what is seen.
+ */
+export class RoomSight {
+  private readonly openings: readonly Opening[];
+  /** The corners of everything there is to see. */
+  private readonly room: readonly Vector3[];
+  private readonly inside: (eye: Vector3) => boolean;
+  private readonly middle = new Vector3();
+
+  constructor(openings: readonly Opening[], room: readonly Vector3[], inside: (eye: Vector3) => boolean) {
+    this.openings = openings;
+    this.room = room;
+    this.inside = inside;
+    for (const corner of room) this.middle.addScaledVector(corner, 1 / room.length);
+  }
+
+  /** From `eye`, whichever way it looks. */
+  from(eye: Vector3): boolean {
+    return this.inside(eye) || this.openings.some((opening) => this.through(opening, eye));
+  }
+
+  /** From `camera`, in its own picture. */
+  by(camera: Camera): boolean {
+    camera.updateWorldMatrix(true, false);
+    _eye.setFromMatrixPosition(camera.matrixWorld);
+    if (this.inside(_eye)) return true;
+    _view.setFromProjectionMatrix(_matrix.multiplyMatrices(camera.projectionMatrix, _inverse.copy(camera.matrixWorld).invert()));
+    return this.openings.some((opening) => _view.intersectsBox(_box.setFromPoints(opening.corners as Vector3[])) && this.through(opening, _eye));
+  }
+
+  private through({ corners }: Opening, eye: Vector3): boolean {
+    // Outside the wall the opening is in, or it is not a way in.
+    const [a, b, c] = corners;
+    if (!a || !b || !c) return false;
+    _normal.crossVectors(_u.subVectors(b, a), _v.subVectors(c, a));
+    const facing = Math.sign(_normal.dot(_u.subVectors(this.middle, a)));
+    if (facing * _normal.dot(_u.subVectors(eye, a)) >= 0) return false;
+    // The cone's sides, each asked to have some of the room on its inner side.
+    for (let i = 0; i < corners.length; i += 1) {
+      const p = corners[i]!;
+      const q = corners[(i + 1) % corners.length]!;
+      const r = corners[(i + 2) % corners.length]!;
+      _normal.crossVectors(_u.subVectors(p, eye), _v.subVectors(q, eye));
+      const within = Math.sign(_normal.dot(_u.subVectors(r, eye)));
+      if (!this.room.some((corner) => within * _normal.dot(_u.subVectors(corner, eye)) >= 0)) return false;
+    }
+    return true;
+  }
+}
+
+const _eye = new Vector3();
+const _u = new Vector3();
+const _v = new Vector3();
+const _normal = new Vector3();
+const _view = new Frustum();
+const _matrix = new Matrix4();
+const _inverse = new Matrix4();
+const _box = new Box3();
