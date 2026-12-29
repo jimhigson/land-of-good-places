@@ -6,6 +6,7 @@ import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KeeperFace } from '../../world/KeeperFaces';
 import { TICKET_BOOTH_STAND } from '../../world/ticketBooth/dimensions';
 import type { StallProp } from '../types';
+import type { Talker } from '../../world/ferrisWheel/boothTalk';
 import { TICKET_BOOTHS } from '../../world/ticketBooth/booths';
 import { ticketBoothModel } from '../../world/ticketBooth/model';
 import {
@@ -68,7 +69,8 @@ export function createFerrisKioskProp(): StallProp {
   root.add(raised);
   raised.add(kiosk.root);
 
-  const keeper = createKeeper({ look: KEEPER_LOOKS.spaceFerrisWheel });
+  const keeper = createKeeper({ look: KEEPER_LOOKS.spaceFerrisWheel, speaks: true });
+  const talker: Talker = { keeper, saying: null, serving: false, handing: false, towardsCamera: 0 };
   // Close to the window, so that she is seen in it; what is under its sill nobody sees.
   keeper.root.position.set(0, FERRIS_KIOSK_SILL - 0.98, 0.42);
   raised.add(keeper.root);
@@ -106,11 +108,12 @@ export function createFerrisKioskProp(): StallProp {
   });
   pad.add(pierMesh, ...rails);
 
-  const keeperFace = new KeeperFace({ ...keeper, front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE, turn: [-1, 1], counter: TICKET_BOOTH_STAND + 0.6 });
+  const keeperFace = new KeeperFace({ ...keeper, front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE, turn: [-1, 1], counter: TICKET_BOOTH_STAND + 0.6, serving: () => talker.serving, handing: () => talker.handing, saying: () => talker.saying, towardsCamera: () => talker.towardsCamera });
   let previous = 0;
   return {
     root,
     keeperFace,
+    talker,
     height: kiosk.height,
     addSolids: (physics) => 
       physics.ownedBy('booth', () => [

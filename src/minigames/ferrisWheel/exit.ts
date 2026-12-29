@@ -2,7 +2,7 @@ import { ANCHORS_BY_ID } from '../../world/anchors';
 import { lazyView } from '../../boot/lazyView';
 import { registerPlanCache } from '../../boot/planCaches';
 import { ferrisGroundPoint } from './approach';
-import { ferrisExitSpot, ferrisGateFacing, ferrisKioskSide } from './wheelPlan';
+import { ferrisExitSpot, ferrisGateFacing, ferrisKioskSide, ferrisTalkSpot } from './wheelPlan';
 
 /**
  * Where the Space Ferris Wheel sets a rider down, and the way she then faces:
@@ -26,6 +26,20 @@ function ferrisExit(): FerrisExit {
   return { x, z, facing: ferrisGateFacing(position, entrance) };
 }
 export const FERRIS_WHEEL_EXIT: FerrisExit = lazyView(() => (ferrisExitMemo ??= ferrisExit()));
+
+/** Where she stands to talk to its keeper, in the world ({@link ferrisTalkSpot}). */
+export interface FerrisTalkSpot {
+  readonly x: number;
+  readonly z: number;
+}
+let ferrisTalkMemo: FerrisTalkSpot | null = null;
+function ferrisTalk(): FerrisTalkSpot {
+  const { position, entrance } = ANCHORS_BY_ID.ferrisWheel;
+  const [x, z] = ferrisGroundPoint(position, entrance, ...ferrisTalkSpot(ferrisKioskSide(position, entrance)));
+  return { x, z };
+}
+export const FERRIS_TALK: FerrisTalkSpot = lazyView(() => (ferrisTalkMemo ??= ferrisTalk()));
 registerPlanCache(() => {
+  ferrisTalkMemo = null;
   ferrisExitMemo = null;
 });

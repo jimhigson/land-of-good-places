@@ -37,6 +37,8 @@ export interface KeeperHandle extends CreatureHandle {
   readonly handUp: Readonly<Vector3> | null;
   /** Holds the other hand out to her, 0 to 1 of the way. */
   offer(on: number): void;
+  /** Waves to her with the hand at −X: `on`, how far up it is, 0 to 1; `swing`, to and fro, −1 to 1. */
+  wave(on: number, swing: number): void;
   /** What a picture of them has to show, over their feet: from the shoulders to the top of the hat, and half the width of it. */
   readonly seen: { readonly from: number; readonly to: number; readonly half: number };
   /** Their eyes and mouth, a frame on: `saying`, the words they have up. */
@@ -64,6 +66,9 @@ const ARM = ARM_LONG / KID_HAND_DROP;
 const AT_REST: Readonly<Vector3> = new Vector3(0.26, 1.16, 0.46);
 const HELD_UP: Readonly<Vector3> = new Vector3(0.8, 1.6, 0.26);
 const HELD_OUT: Readonly<Vector3> = new Vector3(0.2, 1.32, 0.9);
+/** Waving: up beside their head, and how far it goes to and fro. */
+const WAVING: Readonly<Vector3> = new Vector3(0.6, 1.78, 0.42);
+const WAVES = 0.14;
 
 /** How far any part of their shape may stand from a child's, metres of the child's: hers is for a head that fills the screen. */
 const THINNED = 0.01;
@@ -291,6 +296,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   armMesh.name = 'shopkeeper:arms';
   body.add(armMesh);
   const goal = new Vector3();
+  const waving = new Vector3();
   /** The one at `side`, `on` of the way from `from` to `to`. */
   const pose = (side: -1 | 1, from: Readonly<Vector3>, to: Readonly<Vector3>, on: number, hand?: Vector3): void => {
     const index = side < 0 ? 0 : 1;
@@ -342,6 +348,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     head,
     handUp,
     offer: (on) => pose(handUp ? -1 : 1, AT_REST, HELD_OUT, on),
+    wave: (on, swing) => pose(-1, AT_REST, waving.copy(WAVING).setX(WAVING.x + swing * WAVES), on),
     face: (dt, saying) => show(clock.expressionFor(dt, talk.expressionFor(dt, saying, resting))),
     limbs: null,
     seen: { from: SHOULDERS, to: top - bottom + 0.02, half: Math.max(max.x, -min.x) + 0.02 },

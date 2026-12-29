@@ -125,6 +125,17 @@ export const FERRIS_KIOSK_WINDOW_WIDTH = 1.5;
 /** Where a child stands to be served, from the booth's middle: on the path, just in front of the window. */
 export const FERRIS_KIOSK_STAND = FERRIS_KIOSK_DEPTH / 2 + 1.1;
 
+/**
+ * Where she stands to talk to the keeper, from the booth's middle: this far out
+ * and this far round from straight in front, away from the way in, so that the
+ * camera, on the other side, has both their faces.
+ */
+export const FERRIS_TALK_OUT = FERRIS_KIOSK_DEPTH / 2 + 1.05;
+export const FERRIS_TALK_ROUND = 0.5;
+export function ferrisTalkSpot(side: 1 | -1): readonly [number, number] {
+  return ferrisGatePoint(side, -(FERRIS_GATE_CLEAR + FERRIS_KIOSK_WIDTH) / 2 - FERRIS_TALK_OUT * Math.sin(FERRIS_TALK_ROUND), FERRIS_TALK_OUT * Math.cos(FERRIS_TALK_ROUND));
+}
+
 /** A point by the gate: `along` it from the middle of the way through, towards the small rocket, and `out` in front of it. */
 export function ferrisGatePoint(side: 1 | -1, along: number, out: number): readonly [number, number] {
   const [sin, cos] = [Math.sin(FERRIS_GATE_TURN), Math.cos(FERRIS_GATE_TURN)];

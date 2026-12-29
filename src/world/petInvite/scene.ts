@@ -14,6 +14,9 @@ import { blendPose, turnBetween, type ShotPose } from '../shotPose';
 import { gather, type Surroundings } from '../surroundings';
 import { solve, type Actor, type Shot } from './shot';
 
+// The other scene of two people from the side, in this same file: a fetched file may lean on nothing but the boot's.
+export { KeeperTalk } from '../ferrisWheel/keeperTalk';
+
 /**
  * **"Do you want to join my adventure?"** (#1085) — the one scene of a pet being asked,
  * wherever she met it:
