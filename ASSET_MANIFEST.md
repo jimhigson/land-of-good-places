@@ -1917,7 +1917,8 @@ One teardrop with a neck and a tied knot, and each animal's own ears, beret,
 goggles, wings, comb and tail, from `art/sculta/toy_balloons.sculta`; its
 sizes are `src/art/models/balloonShape.ts`, the one owner, written out for it
 by `pnpm run sculpt:toy-balloons`, which packs `src/art/assets/toyBalloons.glb`.
-The snake balloon (`snakeToys.ts`) is tied off with the same knot. Each balloon
+The snake (29 Dec 2026) is a skin of its own, one closed mesh from knot to nose:
+920 triangles, its bands and tongue colours of it. Each balloon
 is two draws, a baked skin and its painted face, and 1200 to 1456 triangles.
 Keeb-Kerb's is no model of its own: its head, off the game's own figure
 (`minigames/keebKerb/figure.ts`), over a neck and the same knot.
