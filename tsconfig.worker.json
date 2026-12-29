@@ -1,0 +1,7 @@
+{
+  // The service worker has other globals than a page, so it is checked apart.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022", "WebWorker", "WebWorker.Iterable"], "types": [] },
+  "include": ["src/worker"],
+  "exclude": []
+}
