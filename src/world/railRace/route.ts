@@ -171,8 +171,10 @@ export const RING_PATH = new RingPath(NOMINAL_OUTSET);
 
 /** Places round the ring its level is worked out at. */
 const BASE_SAMPLES = 360;
-/** How far either way, metres, its level is eased over: a hill under it is a long rise, not a bump. */
-const BASE_EASED_OVER = 9;
+/** How far each way the ring's level is eased, metres. */
+const BASE_EASED_OVER = 8;
+/** The steepest the ring's level climbs from one hill to the next, under the lanes' own humps, as a fraction. */
+const BASE_GRADE = 0.12;
 
 /**
  * The three harmonics every lane runs.
@@ -412,16 +414,24 @@ export class RailRaceRoute {
       proud[beside] = Math.max(proud[beside] as number, level - BASE_HEIGHT);
     }
     // The ring rides over the hills as a railway over a valley: never nearer
-    // the ground than {@link BASE_HEIGHT}, and never following a bump. Each
-    // place takes the highest ground within reach of it, and that is eased.
-    const reach = Math.round((BASE_EASED_OVER / RING_PATH.length) * BASE_SAMPLES);
+    // the ground than {@link BASE_HEIGHT}, never following a bump, and going
+    // down into a dip only as steeply as {@link BASE_GRADE} — so its legs are
+    // as short as a gentle ride allows. Each place takes the highest ground
+    // within reach of it, holds up its neighbours as far as that grade says,
+    // and all is eased; being the mean of places all as high as this ground,
+    // the last cannot dip under any of it.
+    const step = RING_PATH.length / BASE_SAMPLES;
+    const reach = Math.max(1, Math.round(BASE_EASED_OVER / step));
     const at = (of: readonly number[], i: number): number => of[((i % BASE_SAMPLES) + BASE_SAMPLES) % BASE_SAMPLES] as number;
-    const over = (of: readonly number[], pick: (window: readonly number[]) => number): number[] =>
-      of.map((_unused, i) => pick(Array.from({ length: 2 * reach + 1 }, (_each, k) => at(of, i + k - reach))));
-    const mean = (window: readonly number[]): number => window.reduce((sum, v) => sum + v, 0) / window.length;
-    // Highest within twice the reach, then two means of one reach: the second cannot dip under any ground in it.
-    const highest = over(over(proud, (w) => Math.max(...w)), (w) => Math.max(...w));
-    this.clearances = over(over(highest, mean), mean).map((h) => h + BASE_HEIGHT);
+    const near = (of: readonly number[], i: number): number[] => Array.from({ length: 2 * reach + 1 }, (_each, k) => at(of, i + k - reach));
+    const held = proud.map((_unused, i) => Math.max(...near(proud, i)));
+    for (const way of [1, -1]) {
+      for (let k = 0; k < 2 * BASE_SAMPLES; k += 1) {
+        const i = (((way * k) % BASE_SAMPLES) + BASE_SAMPLES) % BASE_SAMPLES;
+        held[i] = Math.max(held[i] as number, at(held, i - way) - BASE_GRADE * step);
+      }
+    }
+    this.clearances = held.map((_unused, i) => near(held, i).reduce((sum, v) => sum + v, 0) / (2 * reach + 1) + BASE_HEIGHT);
     this.clearance = Math.max(...this.clearances);
 
   }

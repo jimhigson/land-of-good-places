@@ -1,6 +1,5 @@
 import type { ParkLayout } from './parkLayout';
 import type { GroundBed, GroundPad } from './hills';
-import type { ParkFile } from './prebuilt/parkFile';
 import type { TrainRoute } from './train/route';
 import { curvePoints, routeCurve, type RouteDefinition } from './paths';
 import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from './entrance/layout';
@@ -56,16 +55,6 @@ export function padsOfStations(
     shape: { kind: 'circle', radius: 6.5 },
     with: [{ x: approachX, z: approachZ, radius: DOORMAT_LEVEL }],
   }));
-}
-
-/** The small level places a finished park file's answers name besides: the balloon's deck and the picnic. */
-export function padsOfAnswers(file: ParkFile): GroundPad[] {
-  const pads: GroundPad[] = [];
-  const balloon = file.answers?.['balloonSite'] as unknown as { x: number; z: number; booth: readonly [number, number] } | null | undefined;
-  if (balloon) pads.push({ id: 'balloon', x: balloon.x, z: balloon.z, shape: { kind: 'circle', radius: 5 }, with: [{ x: balloon.booth[0], z: balloon.booth[1], radius: 2.2 }] });
-  const picnic = file.answers?.['picnicSite'] as unknown as { x: number; z: number } | null | undefined;
-  if (picnic) pads.push({ id: 'picnic', x: picnic.x, z: picnic.z, shape: { kind: 'circle', radius: 6 } });
-  return pads;
 }
 
 /** Metres between a bed's points. */

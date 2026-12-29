@@ -62,7 +62,7 @@ import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars
 import { bindWholeLifts, streetsLaidOnTheFlat } from './prebuilt/ontoTheHills';
 import { shapeGround } from './hills';
 import { PARK_BOUNDARY } from './boundary';
-import { padsOfAnswers, padsOfLayout, padsOfStations, pathBed, railwayBed } from './groundPads';
+import { padsOfLayout, padsOfStations, pathBed, railwayBed } from './groundPads';
 import { parkFileProblem } from './prebuilt/plainData';
 
 export interface TrainDecision {
@@ -212,7 +212,7 @@ export function setLayout(layout: ParkLayout, file: ParkFile | null = null): voi
     const { graph } = readPathGraph(file.features.pathGraph);
     const train = readTrain(file.features.train);
     shapeGround(
-      [...padsOfLayout(layout), ...padsOfStations(train.stations), ...padsOfAnswers(file)],
+      [...padsOfLayout(layout), ...padsOfStations(train.stations)],
       [railwayBed(train.route), ...graph.edges.map((edge) => pathBed(edge.route)), ...streetsLaidOnTheFlat(file).map(pathBed)],
       walkedOn,
     );
