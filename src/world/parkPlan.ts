@@ -59,7 +59,6 @@ import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { parkSolver, type PlanSolverRun } from './prebuilt/solverPort';
 import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars, readSlide, readTrain, type ParkFile, PARK_FILE_FEATURES } from './prebuilt/parkFile';
-import { bindWholeLifts, streetsLaidOnTheFlat } from './prebuilt/ontoTheHills';
 import { shapeGround } from './hills';
 import { PARK_BOUNDARY } from './boundary';
 import { padsOfLayout, padsOfStations, pathBed, railwayBed } from './groundPads';
@@ -182,8 +181,8 @@ const walkedOn = (x: number, z: number): boolean => PARK_BOUNDARY.distanceToEdge
  * paths' beds once there are paths. So whatever is chosen next is chosen on the
  * ground as it will be.
  */
-function shapeForDecisions(graph: PathGraph | undefined = state.pathGraph): void {
-  const { layout, train } = state;
+function shapeForDecisions(graph: PathGraph | undefined = state.pathGraph, train: TrainDecision | undefined = state.train): void {
+  const { layout } = state;
   if (!layout) return;
   shapeGround(
     [...padsOfLayout(layout), ...(train ? padsOfStations(train.stations) : [])],
@@ -193,12 +192,12 @@ function shapeForDecisions(graph: PathGraph | undefined = state.pathGraph): void
 }
 
 /**
- * The ground with `graph`'s paths graded into it, for the search to judge
- * before it takes them. {@link setPathGraph} or {@link clearPlanDecision}
+ * The ground with `graph`'s paths or `train`'s railway graded into it, for the
+ * search to judge before it takes them; with neither, as it is decided so far. {@link setPathGraph} or {@link clearPlanDecision}
  * follows and says what it is to be.
  */
-export function shapeGroundToTry(graph: PathGraph): void {
-  shapeForDecisions(graph);
+export function shapeGroundToTry(graph?: PathGraph, train?: TrainDecision): void {
+  shapeForDecisions(graph, train);
 }
 
 /**
@@ -213,10 +212,9 @@ export function setLayout(layout: ParkLayout, file: ParkFile | null = null): voi
     const train = readTrain(file.features.train);
     shapeGround(
       [...padsOfLayout(layout), ...padsOfStations(train.stations)],
-      [railwayBed(train.route), ...graph.edges.map((edge) => pathBed(edge.route)), ...streetsLaidOnTheFlat(file).map(pathBed)],
+      [railwayBed(train.route), ...graph.edges.map((edge) => pathBed(edge.route))],
       walkedOn,
     );
-    bindWholeLifts(layout);
   } else {
     shapeForDecisions();
   }

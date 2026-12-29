@@ -1,4 +1,3 @@
-import { liftedPosts } from './ontoTheHills';
 import { PARK_RESTART, PARK_SEED_ASKED } from '../parkManifest';
 import type { BuiltDecision } from './parkFileName';
 import { unplain, parkFileProblem } from './plainData';
@@ -25,7 +24,7 @@ export function decideBuilt<T>(key: BuiltDecision, search: (solver: ParkSolver) 
     // A later decision (`LATER_BUILT_DECISIONS`) a file solved before it
     // existed does not carry: that park was accepted without it.
     if (recorded === undefined && absent) return absent.value;
-    return liftedPosts(key, unplain(recorded as never, `built.${key}`)) as T;
+    return unplain(recorded as never, `built.${key}`) as T;
   }
   const solver = parkSolver();
   if (!solver) throw new ParkUnavailable(PARK_SEED_ASKED, parkFileMissingReason() ?? 'no park file was loaded');

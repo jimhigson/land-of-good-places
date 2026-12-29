@@ -18,7 +18,6 @@ import type { BridgeDecision } from '../train/bridgeFootprint';
 import type { Claim, ClaimKind, FeatureContribution } from '../../boot/groundClaims';
 import { Rng } from '../../core/mathUtils';
 import { terrainHeight } from '../terrain';
-import { lifted } from './ontoTheHills';
 import { rollTree, type TreeKind } from '../treeModel';
 import { bushClaim, rollBush, treeClaim, type BushDecision, type TreeDecision } from '../Scenery';
 import { BUILT_DECISIONS, PARK_FILE_FEATURES, type BuiltDecision, type ParkFileFeature } from './parkFileName';
@@ -115,7 +114,12 @@ export interface ParkFile {
    * doormat rung), which only the solve printed, for `check:every-seed-builds`'
    * acceptance clause on a hydrated park.
    */
-  readonly measures: { readonly bushGround: Json; readonly layoutTrace?: readonly string[] };
+  /**
+   * …and `hills`: how high and wide the hills were (`hills.ts`'s `HILL_HEIGHT`
+   * and `HILL_WIDTH`) that everything here was placed on. Others are another
+   * land, and `validate:parks` refuses the park for it.
+   */
+  readonly measures: { readonly bushGround: Json; readonly layoutTrace?: readonly string[]; readonly hills?: { readonly height: number; readonly width: number } };
   readonly features: {
     readonly layout: LayoutRecord;
     readonly cruiser: CruiserRecord;
@@ -220,7 +224,7 @@ export function readLayout(record: LayoutRecord): ParkLayout {
 export function readCruiser(record: CruiserRecord): PlannedCoaster {
   const plan = readRoute(record.plan, 'cruiser.plan');
   const profile = {
-    curve: coasterCurve(lifted(vectors(record.profile.points, 'cruiser.profile.points'))),
+    curve: coasterCurve(vectors(record.profile.points, 'cruiser.profile.points')),
     length: unnum(record.profile.length, 'cruiser.profile.length'),
     stationDistance: unnum(record.profile.stationDistance, 'cruiser.profile.stationDistance'),
     castleSpan: unplain(record.profile.castleSpan, 'cruiser.profile.castleSpan') as {
@@ -278,7 +282,7 @@ export function readSlide(record: SlideRecord): PlannedSlide {
   return {
     ...scalars,
     route: readRoute(record.route, 'slide.route'),
-    points: lifted(vectors(record.points, 'slide.points')),
+    points: vectors(record.points, 'slide.points'),
   } as unknown as PlannedSlide;
 }
 

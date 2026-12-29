@@ -55,6 +55,7 @@
  * digest must *differ*. If it does not, the comparison cannot see the file's
  * contents at all, and every "equal" above means nothing.
  */
+import { HILL_HEIGHT, HILL_WIDTH } from '../../src/world/hills.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -632,6 +633,14 @@ export async function validatePark(root: string, seed: number, options: { readon
       'checked-in file',
       `${PREBUILT_PARKS_OUT}/${seed}.json (sha256 ${fileSha.slice(0, 12)}, restart ${file.restart}) is not the file its manifest line records ` +
         `(${String(entry.file).slice(0, 12)}, restart ${entry.restart}) — it was changed by something other than build:parks`,
+    );
+  }
+  const { hills } = file.measures;
+  if (hills?.height !== HILL_HEIGHT || hills.width !== HILL_WIDTH) {
+    return refused(
+      'hills',
+      `${PREBUILT_PARKS_OUT}/${seed}.json was laid out on ${hills ? `hills ${hills.height} m high and ${hills.width} m wide` : 'other ground'}, ` +
+        `and src/world/hills.ts now says ${HILL_HEIGHT} m high and ${HILL_WIDTH} m wide`,
     );
   }
   const recordedLayout = entry?.layout || null;

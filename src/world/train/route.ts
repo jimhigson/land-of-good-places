@@ -96,6 +96,14 @@ export class TrainRoute {
     return this.solved;
   }
 
+  /** The loop as columns a metre or so apart: what `gentleGround.ts` measures its climb along. */
+  flatLine(): [number, number][] {
+    return Array.from({ length: Math.ceil(this.length) + 1 }, (_unused, d): [number, number] => {
+      const { x, z } = this.flatPointAt(Math.min(d, this.length), { x: 0, z: 0 });
+      return [x, z];
+    });
+  }
+
   /** Built from the loop the park's driver decided (`parkPlan.ts`'s train builder); never solves itself. */
   constructor(solved: SolvedRailRoute) {
     this.solved = solved;
