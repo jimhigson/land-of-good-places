@@ -19,7 +19,7 @@
  * 3. **Down over her eyes.** From a camera level with her and from the game's,
  *    the bottom of the rim is clearly below the bottom of her painted eyes, the
  *    lower half of each eye is all seen through a lens and most of the rest,
- *    and no eye shows over the top of the frame.
+ *    and no eye shows over the top of the frame, which her fringe does not bury.
  * 4. **The arms never poke out.** Behind the lenses, every vertex of the frame
  *    is either under the hair and hat (a ray out from the
  *    skull's middle meets their surface beyond it) or where neither is (the
@@ -184,6 +184,8 @@ interface Pair {
   readonly behind: Vector3[];
   /** Where the lenses' backs are, along z. */
   readonly lensBack: number;
+  /** The rim and brow bar in front of her face. */
+  readonly front: Vector3[];
 }
 const pairs: Pair[] = [];
 
@@ -236,7 +238,7 @@ for (const kind of GLASSES_KINDS) {
     `${kind.padEnd(11)} ${span.toFixed(2).padStart(5)} ${(centreX * 1000).toFixed(1).padStart(6)}mm ${(skin * 1000).toFixed(1).padStart(7)}mm   ${seen.join('; ')}`,
   );
 
-  pairs.push({ kind, lensBack, behind: vertices([frameMesh], anchor).filter((p) => p.z < lensBack) });
+  pairs.push({ kind, lensBack, front: vertices([frameMesh], anchor).filter((p) => p.z > lensBack - 0.02), behind: vertices([frameMesh], anchor).filter((p) => p.z < lensBack) });
   anchor.remove(glasses.root);
 }
 
@@ -261,7 +263,7 @@ class Cover {
   private readonly around = new Map<GlassesKind, Int8Array>();
   private readonly tris: Float64Array;
 
-  constructor(tris: Float64Array, measured: readonly Omit<Pair, 'lensBack'>[] = pairs) {
+  constructor(tris: Float64Array, measured: readonly Omit<Pair, 'lensBack' | 'front'>[] = pairs) {
     this.tris = tris;
     const dir = new Vector3();
     for (const { kind, behind } of measured) {
@@ -335,11 +337,21 @@ function pokesOut(kind: GlassesKind, behind: readonly Vector3[], covers: readonl
   return poked;
 }
 
+/** How much of a frame's front a fringe may cover: a lock over it, not a brow bar lost in the hair. */
+const MAX_IN_FRINGE = 0.08;
+const AHEAD = new Vector3(0, 0, 1);
+let mostInFringe = 0;
 let combinations = 0;
 const pokes: string[] = [];
 for (const style of HAIR_STYLES) {
   const wearer = createKid({ hairStyle: style });
   const hair = new Cover(triangles(wearer.hairParts.flatMap((part) => surfaces(part.mesh)), wearer.glassesAnchor));
+  const locks = triangles(wearer.hairParts.flatMap((part) => surfaces(part.mesh)), wearer.glassesAnchor);
+  for (const { kind, front } of pairs) {
+    const hidden = front.filter((p) => crossings(locks, p, AHEAD).length > 0).length / front.length;
+    mostInFringe = Math.max(mostInFringe, hidden);
+    if (hidden > MAX_IN_FRINGE) failures.push(`${kind} on ${style}: ${(hidden * 100).toFixed(0)}% of the front of its frame is in the hair; no more than ${MAX_IN_FRINGE * 100}% may be`);
+  }
   const hats: (string | null)[] = [null, ...(wearer.hairHidesHat ? [] : HAT_KINDS)];
   for (const hat of hats) {
     for (const { kind, behind } of pairs) {
@@ -382,7 +394,7 @@ const CONTROL_SHIFT = 0.6;
 
 console.log(
   `\narms: ${pairs.map((p) => `${p.kind} ${arms.get(p.kind)!.filter(Boolean).length}`).join(', ')} vertices behind the hinges; ` +
-    `${combinations} hair × hat × kind combinations, ${pokes.length} poking out`,
+    `${combinations} hair × hat × kind combinations, ${pokes.length} poking out; at most ${(mostInFringe * 100).toFixed(0)}% of a frame's front in the hair`,
 );
 if (pairs.some((p) => !arms.get(p.kind)!.some(Boolean))) failures.push('a pair has no vertices behind its hinges: the arm check asserts nothing');
 failures.push(...pokes);

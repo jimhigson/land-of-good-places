@@ -14,7 +14,8 @@
 
 # --- where they sit -----------------------------------------------------------
 DROP = 0.018      # how far down her face the lenses' middle is, below the middle of her eyes
-STANDOFF = 0.042   # how far the lens stands off her skin there
+STANDOFF = 0.06   # how far the lens stands off her skin there
+LEAN = 9          # how far the top leans out from her brow, in degrees: over her fringe, and in to her cheeks below
 WRAP = 0.78       # how much of the head's sideways turn a lens takes: 1 is goggles, 0 a visor
 
 # The skin of her head: `a` round it from straight ahead, `q` up it (-1..1), `lv`
@@ -30,7 +31,7 @@ _ny = (0 - DROP - CY) / (RY * RY)
 _nz = (skin_z(_a, _q, 1) - CZ) / (RZ * RZ)
 _n = sqrt(_nx * _nx + _ny * _ny + _nz * _nz)
 _yaw = atan2(_nx, _nz) * WRAP
-_pitch = asin(_ny / _n)
+_pitch = asin(_ny / _n) - LEAN * pi / 180
 _ox = skin_x(_a, _q, 1) + STANDOFF * _nx / _n
 _oy = 0 - DROP + STANDOFF * _ny / _n
 _oz = skin_z(_a, _q, 1) + STANDOFF * _nz / _n
@@ -77,21 +78,21 @@ def turn(ax, ay, bx, by, cx, cy, r, n) = [(mix4(bx + (ax - bx) * r, bx + (ax - b
 
 # Sunglasses: a wayfarer. Flat across the brow and lifted at the outer end,
 # narrowing to a round bottom well under her eye.
-TOP = 0.196
+TOP = 0.228
 LOW = -0.194
-_sun = turn(0.170, LOW, 0.205, TOP + 0.022, -0.188, TOP, 0.2, 7) + turn(0.205, TOP + 0.022, -0.188, TOP, -0.164, LOW, 0.2, 7) + turn(-0.188, TOP, -0.164, LOW, 0.170, LOW, 0.38, 9) + turn(-0.164, LOW, 0.170, LOW, 0.205, TOP + 0.022, 0.38, 9)
+_sun = turn(0.186, LOW, 0.218, TOP + 0.022, -0.200, TOP, 0.2, 7) + turn(0.218, TOP + 0.022, -0.200, TOP, -0.178, LOW, 0.2, 7) + turn(-0.200, TOP, -0.178, LOW, 0.186, LOW, 0.38, 9) + turn(-0.178, LOW, 0.186, LOW, 0.218, TOP + 0.022, 0.38, 9)
 sunglasses_frame_rim = rim(_sun, 0.04, 0.044)
 # The brow bar: the top of the rim thickened, upwards.
-sunglasses_frame_brow = both(worn(sweep(slab(0.05, 0.054), [(-0.172, TOP - 0.030, 0), (-0.148, TOP + 0.010, 0), (-0.04, TOP + 0.017, 0), (0.06, TOP + 0.023, 0), (0.158, TOP + 0.028, 0), (0.191, TOP - 0.010, 0)]))) | smooth(180)
-sunglasses_frame_bridge = bridge(-0.175, 0.045)
-sunglasses_frame_arm = arm(0.194, 0.085)
+sunglasses_frame_brow = both(worn(sweep(slab(0.05, 0.054), [(-0.184, TOP - 0.030, 0), (-0.160, TOP + 0.010, 0), (-0.04, TOP + 0.017, 0), (0.06, TOP + 0.023, 0), (0.170, TOP + 0.028, 0), (0.204, TOP - 0.010, 0)]))) | smooth(180)
+sunglasses_frame_bridge = bridge(-0.187, 0.045)
+sunglasses_frame_arm = arm(0.208, 0.075)
 sunglasses_lens = lens(_sun)
 
 # Star glasses: a fat star, one point up, its tips rounded like a toy's, set
 # higher than the rest so that its top point is clear of her eyes.
-STAR_UP = 0.011
-TIP = 0.266
-NOTCH = 0.195
+STAR_UP = 0.020
+TIP = 0.272
+NOTCH = 0.204
 def star_x(k) = (TIP + (NOTCH - TIP) * (k % 2)) * cos(pi / 2 + pi * k / 5)
 def star_y(k) = (TIP + (NOTCH - TIP) * (k % 2)) * sin(pi / 2 + pi * k / 5) + STAR_UP
 def point(k) = turn(star_x(k + 9), star_y(k + 9), star_x(k), star_y(k), star_x(k + 1), star_y(k + 1), 0.4, 5)
@@ -102,8 +103,8 @@ star_frame_arm = arm(0.215, 0.085)
 star_lens = lens(_star)
 
 # Heart glasses: two round lobes, a shallow dip and a soft point.
-LOBE = 0.232
-DIP = 0.190
+LOBE = 0.244
+DIP = 0.202
 FOOT = -0.230
 WIDE = 0.218
 _lobe = [(mix4(0, 0.030, 0.050, 0.112, i / 5), mix4(DIP, DIP, LOBE, LOBE, i / 5)) for i in range(5)] + [(mix4(0.112, 0.175, WIDE, WIDE, i / 6), mix4(LOBE, LOBE, 0.165, 0.092, i / 6)) for i in range(6)] + [(mix4(WIDE, WIDE, 0.100, 0, i / 10), mix4(0.092, -0.045, FOOT, FOOT, i / 10)) for i in range(10)]

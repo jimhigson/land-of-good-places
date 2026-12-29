@@ -1669,6 +1669,8 @@ map and an alpha map: one surface, no floating decal (`src/art/models/CLAUDE.md`
 - **her eyes**: from a camera level with her and from the game's, the bottom of
   the rim is 3 cm or more below the bottom of her eyes, the lower half of each
   eye is all seen through glass and at least half the outline of the upper;
+- no fringe buries more than 8% of the front of a frame (`LEAN` tips the tops out
+  over the hair and the bottoms in to her cheeks);
 - **The arms.** Behind each hinge,
   no arm vertex sits outside a hair or hat surface that carries on round it.
   This covers every hair style × (no hat + each hat she may wear with it) ×
@@ -1684,7 +1686,7 @@ arrives. `thingIcon` waits for it before drawing a picture of one.
 
 **The pipeline** is `pnpm run sculpt:glasses`: it measures her head, runs Sculta,
 keeps the lenses' front surface alone, and simplifies to within 1 mm. The lenses'
-UVs are worked out as the file is read. Totals: 7 782 triangles, 145 KB.
+UVs are worked out as the file is read. Totals: 7 752 triangles, 144 KB.
 `art/blend/glasses_*` and `art/renders/glasses/` are the old Blender pairs.
 
 ### 59 — The slide's steps (`src/art/models/slideSteps.ts`, `art/sculta/slide_steps.sculta`)
