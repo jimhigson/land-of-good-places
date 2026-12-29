@@ -9,6 +9,7 @@ import {
   BAG_COLOURS,
   OUTFIT_COLOURS,
   SHOE_COLOURS,
+  crowdClothes,
   crowdHair,
 } from '../../art/models/kidLooks';
 import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpacks';
@@ -811,7 +812,7 @@ export class NpcSystem implements GameSystem {
             shoe: pinned.shoe ?? rolledColours.shoe,
             bag: pinned.bag ?? rolledColours.bag,
           }
-        : rolledColours;
+        : { ...rolledColours, clothes: crowdClothes(i, name) };
 
       // One `next()` off the stream, exactly as the `chance(0.35)` short-hair
       // coin flip this replaced took — so widening the crowd from two

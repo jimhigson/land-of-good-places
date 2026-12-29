@@ -1,10 +1,15 @@
-import { Color, Group, Vector3 } from 'three';
-import { createPet, KEEB_KERB_PET_BODY, type PetHandle } from '../../art/models/pets';
+import { Color, Group, type Object3D, type Quaternion, Vector3 } from 'three';
+import { KEEB_KERB_PET_BODY } from '../../art/models/pets';
 import type { IsoCamera } from '../../core/IsoCamera';
+import { PLAYER_RADIUS } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext } from '../../core/types';
 import type { Player } from '../../entities/Player';
 import type { Mover, Physics } from '../../physics/Physics';
+import { INVITES, nextStory } from '../../minigames/keebStories/names';
+import type { KeebKerbGlbFigure } from '../../minigames/keebKerb/glbFigure';
+import { reachOut } from '../../minigames/keebStories/reach';
+import { KEEB_KERB_SIZE } from '../../minigames/keebStories/sizes';
 import type { MiniGameStalls } from '../../minigames/stalls';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import type { Glow } from '../BulbLight';
@@ -34,8 +39,9 @@ const GO_IN_BEYOND = 19;
 /** Lamplight, as strong a hue as the fairy lights' own. */
 const WINDOW_LIGHT = new Color(1, 0.52, 0.12);
 
-const ASKS = ['Come in for dinner!', 'Dinner is ready!', 'I made lots of food!'] as const;
 const ASK_SECONDS = 4.5;
+/** How tall the Keeb-Kerb in her line is, for the bubble over him. */
+const PET_HEIGHT = 1.1;
 /** Quiet between two askings while she stands about. */
 const ASK_AGAIN = 9;
 
@@ -48,16 +54,22 @@ const STRIDES_A_SECOND = 2.4;
 const WAY_OUT = [
   [0, KEEB_HOUSE_HALL_Z + 0.55],
   [0, KEEB_HOUSE_ARCH_FRONT_Z + 0.35],
-  [2.6, KEEB_HOUSE_ARCH_FRONT_Z + 0.75],
+  [2.5, KEEB_HOUSE_ARCH_FRONT_Z + 1.05],
 ] as const;
 const LEGS = WAY_OUT.slice(1).map((to, i) => Math.hypot(to[0] - WAY_OUT[i]![0], to[1] - WAY_OUT[i]![1])); // flat-ok: the house's own frame
 const WAY_LENGTH = LEGS.reduce((sum, leg) => sum + leg, 0);
-/** How far his middle keeps his body from hers. */
-const BODY_RADIUS = 0.5;
+/** Metres across: a bit bigger than beside her indoors (Jim, 29 Dec 2026), for the park's camera looks down on him from far off. */
+const SIZE = KEEB_KERB_SIZE * 1.27;
+/** As wide as he is drawn, but for his ears and hands. */
+const BODY_RADIUS = SIZE / 2;
+/** Over the leaves on his head, metres. */
+const OVER_HIM = 0.75;
 /** He looks at her, but turned this much to the front, metres, so his face is seen. */
 const TO_CAMERA = 1.6;
 /** He will not walk into her: this far apart, middle to middle. */
-const ELBOW_ROOM = 1.25;
+const ELBOW_ROOM = PLAYER_RADIUS + BODY_RADIUS + 0.13;
+/** His arm up, waving to her as he asks: out from his shoulder, in his own frame. */
+const WAVE: Readonly<Vector3> = new Vector3(0.62, 0.78, 0.2);
 
 export class KeebHouseHost {
   /** Stands and leans as the house does. */
@@ -70,7 +82,7 @@ export class KeebHouseHost {
   private readonly bubble = new SpeechBubble({ id: 'keeb-house-asks', item: 'keeb-kerb', kind: 'speech' }, PALETTE.markerPink, { overScenery: true });
   private readonly local = new Vector3();
   private her: Player | null = null;
-  private pet: PetHandle | null = null;
+  private pet: Host | null = null;
   private solid: Mover | null = null;
   private readonly physics: Physics;
   private asking = false;
@@ -81,6 +93,8 @@ export class KeebHouseHost {
   private out = 0;
   private asks = 0;
   private bubbleLeft = 0;
+  private waving = 0;
+  private readonly toWave = new Vector3();
   private quietLeft = 0;
 
   constructor(stalls: MiniGameStalls, camera: IsoCamera, physics: Physics) {
@@ -97,8 +111,8 @@ export class KeebHouseHost {
   }
 
   /** Him, at the door or in the hall: null until his body has loaded, and while hers is out. For the checks. */
-  get atHome(): PetHandle | null {
-    return this.pet?.root.visible ? this.pet : null;
+  get atHome(): Object3D | null {
+    return this.pet?.root.visible ? this.pet.root : null;
   }
 
   /** The warm light its window throws on the ground at night (`BulbLight`). */
@@ -154,9 +168,12 @@ export class KeebHouseHost {
         rotation.y += turn * Math.min(1, dt * 10);
         // A bounce as he asks.
         position.set(px, this.bubbleLeft > 0 && !trotting ? Math.abs(Math.sin(elapsed * 6)) * 0.12 : 0, pz);
-        pet.setWalkPhase((elapsed * STRIDES_A_SECOND) % 1, trotting ? 1 : 0);
-        pet.setExpression(this.bubbleLeft > 0 ? 'happy' : 'neutral');
-        pet.update?.(dt, elapsed);
+        const asking = this.bubbleLeft > 0;
+        pet.figure.pose({ time: elapsed, dt, walk: elapsed * STRIDES_A_SECOND, stride: trotting ? 1 : 0, onGround: true, expression: asking ? 'happy' : 'calm' });
+        this.waving = toward(this.waving, asking && !trotting ? 1 : 0, dt * 3);
+        const waved = this.toWave.copy(WAVE);
+        waved.x += Math.sin(elapsed * 11) * 0.3;
+        reachOut(pet.arm, pet.hand, pet.atRest, waved, this.waving);
       }
     }
     this.ask(dt, hers);
@@ -164,7 +181,7 @@ export class KeebHouseHost {
 
   dispose(): void {
     if (this.solid) this.physics.removeMover(this.solid);
-    this.pet?.dispose?.();
+    this.pet?.figure.dispose();
     this.bubble.dispose();
   }
 
@@ -185,13 +202,14 @@ export class KeebHouseHost {
       }
     } else {
       if (this.quietLeft > 0) return;
-      this.bubble.setText(ASKS[this.asks++ % ASKS.length]!);
+      const asks = INVITES[nextStory()];
+      this.bubble.setText(asks[this.asks++ % asks.length]!);
       this.bubbleLeft = ASK_SECONDS;
     }
-    const height = this.pet?.height ?? 1.1;
+    const height = hers ? PET_HEIGHT + 0.4 : this.pet!.height + OVER_HIM;
     if (hers) this.root.worldToLocal(this.local.copy(hers));
     else this.local.copy(this.pet!.root.position).setY(0);
-    this.bubble.anchorAt(this.local.x, this.local.y + height + 0.4, this.local.z); // flat-ok: the house's own frame
+    this.bubble.anchorAt(this.local.x, this.local.y + height, this.local.z); // flat-ok: the house's own frame
     this.bubble.updateScreenSize(this.camera);
   }
 
@@ -210,7 +228,7 @@ export class KeebHouseHost {
   private fetch(): void {
     if (this.pet || this.asking) return;
     if (KEEB_KERB_PET_BODY.loaded) {
-      this.pet = createPet('keebKerb');
+      this.pet = createHost(KEEB_KERB_PET_BODY.loaded());
       this.pet.root.visible = false;
       this.root.add(this.pet.root);
       this.solid = this.physics.movingCapsule(this.pet.root, BODY_RADIUS, this.pet.height, 'Keeb-Kerb');
@@ -225,6 +243,26 @@ export class KeebHouseHost {
       })
       .finally(() => (this.asking = false));
   }
+}
+
+/** Him: the pet of the same body is smaller, to fit its beds and seats. */
+interface Host {
+  readonly root: Group;
+  readonly figure: KeebKerbGlbFigure;
+  readonly height: number;
+  readonly arm: Object3D;
+  readonly hand: Object3D;
+  readonly atRest: Quaternion;
+}
+
+function createHost(figure: KeebKerbGlbFigure): Host {
+  figure.setSize(SIZE);
+  // `root` is moved here, and what the figure does to its own is its own.
+  const root = new Group();
+  root.name = 'keeb-kerb-at-his-door';
+  root.add(figure.root);
+  const arm = figure.root.getObjectByName('keebKerb-arm-L')!;
+  return { root, figure, height: figure.rig.height * SIZE, arm, hand: figure.root.getObjectByName('keebKerb-hand-L')!, atRest: arm.quaternion.clone() };
 }
 
 /** The spot `metres` along his way out, (x, z) in the house's own frame. */

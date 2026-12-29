@@ -2,8 +2,10 @@
  * **Dinner at Keeb-Kerb's, as a timetable** (Jim, 26 Dec 2026: he *"invites you
  * in for dinner but then eats all the food"*). Everything here is a pure
  * function of the seconds since the curtain opened, so a pause or a hidden tab
- * leaves nothing to put right. `KeebDinner.ts` draws it.
+ * leaves nothing to put right. `stage.ts` draws it.
  */
+import { biteAt, EAT_BITES } from '../../../ui/chime';
+import { LINED_UP, swell, type Flight, type Line } from '../timetable';
 
 export type Dish = 'burger' | 'pizza' | 'pie' | 'cake' | 'jelly' | 'roast' | 'noodles' | 'berries' | 'melon' | 'corn' | 'loaf' | 'sundae';
 
@@ -19,7 +21,7 @@ export interface Menu {
 export const MENUS: readonly [Menu, ...Menu[]] = [
   { middle: 'cake', hers: 'burger', round: ['berries', 'pizza', 'jelly', 'noodles', 'corn', 'melon', 'loaf'] },
   { middle: 'roast', hers: 'pizza', round: ['sundae', 'corn', 'pie', 'burger', 'berries', 'loaf', 'jelly'] },
-  { middle: 'jelly', hers: 'noodles', round: ['melon', 'sundae', 'pizza', 'roast', 'berries', 'corn', 'pie'] },
+  { middle: 'jelly', hers: 'noodles', round: ['melon', 'sundae', 'pizza', 'corn', 'berries', 'roast', 'pie'] },
 ];
 
 /** When each part starts, seconds. */
@@ -47,11 +49,12 @@ export const AT = {
   end: 35,
 } as const;
 
-export interface Line {
-  readonly from: number;
-  readonly to: number;
-  readonly says: string;
-}
+/** When she, he and her pets bite. */
+export const BITES: readonly number[] = Array.from({ length: EAT_BITES }, (_, n) => AT.munch + biteAt(n));
+
+/** From here to the end we see her pets, if she has any; and their bites. */
+export const PETS_EAT = AT.cheer + 0.1;
+export const PET_BITES: readonly number[] = [AT.munch, PETS_EAT + 0.35, PETS_EAT + 0.9];
 
 /** All he says. */
 export const LINES: readonly Line[] = [
@@ -59,16 +62,11 @@ export const LINES: readonly Line[] = [
   { from: AT.feast + 0.2, to: AT.hungry, says: "It's all for you!" },
   { from: AT.eyeing + 0.2, to: AT.taste, says: 'Just one little taste...' },
   { from: AT.mmm + 0.2, to: AT.breathe, says: 'Mmm! Yummy!' },
-  { from: AT.burp, to: AT.plate - 0.2, says: 'BURP!' },
+  { from: AT.burp, to: AT.plate - 0.2, says: 'BURP!', still: true },
   { from: AT.oops, to: AT.hidden - 0.1, says: 'Oh no! I ate it all.' },
   { from: AT.hidden + 0.2, to: AT.snap + 0.2, says: 'But I hid a biscuit!' },
-  { from: AT.share, to: AT.caught, says: 'Half for you!' },
+  { from: AT.share, to: AT.caught, says: 'Half for you!', withPets: { says: 'Some for everyone!' } },
 ];
-
-export interface Flight {
-  readonly from: number;
-  readonly to: number;
-}
 
 /**
  * When each dish leaves the table and is swallowed: one small taste, and then
@@ -88,18 +86,6 @@ export function flights(count: number): readonly Flight[] {
 
 export const CLOTH_FLIGHT: Flight = { from: AT.cloth, to: AT.cloth + 0.8 };
 
-export function through({ from, to }: Flight, at: number): number {
-  return Math.max(0, Math.min(1, (at - from) / (to - from)));
-}
-
-/** 0 to 1 and back: up over `rise` from `from`, down over `fall` to `to`. */
-export function swell(at: number, from: number, to: number, rise = 0.3, fall = rise): number {
-  return Math.max(0, Math.min(1, (at - from) / rise, (to - at) / fall));
-}
-
-/** The part of a flight that brings it in front of the mouth; the rest goes straight in. */
-export const LINED_UP = 0.62;
-
 /** How wide the mouth is for the `k`th of `count` to go in, 0 to 1: wider for each. */
 export function mouthFor(k: number, count: number): number {
   return 0.72 + 0.28 * (k / (count - 1));
@@ -114,5 +100,5 @@ export function mouthOpen(at: number, going: readonly Flight[]): number {
   };
   going.forEach((flight, k) => wide(flight, mouthFor(k, going.length)));
   wide(CLOTH_FLIGHT, 1);
-  return Math.max(open, 0.55 * swell(at, AT.burp, AT.burp + 0.55, 0.08, 0.2));
+  return Math.max(open, 0.55 * swell(at, AT.burp, AT.burp + 0.55, 0.12, 0.2));
 }

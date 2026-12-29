@@ -53,7 +53,7 @@
  */
 
 import './headless-canvas.mjs';
-import { BackSide, Box3, Mesh, type Object3D, Raycaster, Vector3 } from 'three';
+import { BackSide, Box3, Mesh, type Object3D, Raycaster, SphereGeometry, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_CELL, NavGrid, MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
 import { groundNear } from '../src/world/building/ground.ts';
@@ -132,6 +132,7 @@ import { terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
 import { placedEntry } from '../src/world/parkLayout.ts';
 import { TOWER_DOOR_HALF, TOWER_FACADE_ALONG } from '../src/world/hotel/Hotel.ts';
+import { StepOut } from '../src/ui/StepOut.ts';
 import { CAFE_TABLE_A, CAFE_TABLE_B, TABLE_TOP, RECEPTION_X, RECEPTION_Z, WARDROBE_KIND, STATUE_KINDS, walkedIntoWardrobe } from '../src/world/hotel/interior.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import { gameStore, walksInParade } from '../src/state/index.ts';
@@ -5057,6 +5058,7 @@ const HOTEL_SOLID_KINDS = {
     'hotel lift car': "the lift's car, a little room of its own in the alcove",
     'hotel lift frame': 'the architrave the lift doors slide in, cut in the wall',
     'hotel lift door': 'the lift doors, which slide in their own frame',
+    [WARDROBE_KIND]: "her wardrobe's own two doors, hung on its case, which is a prop solid and measured as one: probe 35 turns them",
     // Each room's ceiling (`ceilings.ts`, Jim 10 Dec 2026): over every wall top and every prop, never stood against.
     ...Object.fromEntries(ROOMS.map((room) => [ceilingName(room.space), "the room's ceiling: nobody draws it; it stands over every wall top and every prop in the room (ceilings.ts)"])),
   } as Readonly<Record<string, string>>,
@@ -6638,8 +6640,12 @@ const peopleAway = (() => {
  * - **solid as drawn**: she walks, and hops, from the open floor in front of
  *   it at eight places on it — both doors' tips and middles, the clothes, the
  *   rail's two ends and its west wall — and on every frame no point of it as
- *   drawn (every piece it is solid as; not the mirror or the rainbow, which
- *   are paint) is inside her body by more than 2 cm;
+ *   drawn is inside her body by more than 2 cm;
+ * - **its doors**: shut, she cannot walk or hop in; with the game's frames
+ *   played they open as she comes, walking or running, without stopping her,
+ *   shut behind her once she is out, and are never inside her by more than
+ *   2 cm on the way; they wait for anybody stood where they swing; and from
+ *   where she is left when she is done, no way she pushes leaves her stuck;
  * - **walks in, and out**: from in front of it, where `/hotel-wardrobe`
  *   stands her (`SUITE_WARDROBE_STAND`), she walks north into it, and
  *   `walkedIntoWardrobe` — the game's own question — says so exactly once;
@@ -6661,7 +6667,9 @@ const peopleAway = (() => {
  *   doorway must lose floor by this same count, or it cannot see a loss.
  *
  * Red runs: `CHECK_HOTEL_REMOVE='hotel wardrobe'` (drawn, and not solid),
- * `CHECK_HOTEL_PROVE=wardrobe-shut` (a board across its mouth, counted as
+ * `CHECK_HOTEL_PROVE=wardrobe-doors` (its doors do not turn, and stand open
+ * where they should be shut), `CHECK_HOTEL_PROVE=wardrobe-leave` (she is left
+ * where she was dressed, as she was at first), `CHECK_HOTEL_PROVE=wardrobe-shut` (a board across its mouth, counted as
  * part of it) and `CHECK_HOTEL_PROVE=wardrobe-spill` (a wall from its west
  * door to the bedroom's south partition, counted as part of it).
  */
@@ -6692,10 +6700,16 @@ const peopleAway = (() => {
     process.stderr.write(`[CHECK_HOTEL_PROVE=wardrobe-spill] a wall from the west door's tip to the partition at ${local(middle.x, middle.z)}\n`);
   }
 
+  // All but the doors' own section is measured with them open, as she finds them.
+  const doors = hotel.wardrobeDoors;
+  if (!doors) problems.push('probe 35: her wardrobe has no doors');
+  doors?.set(true);
+  physics.stepWorld();
   const suiteShell = hotel.hotelRoot.children.find((child) => child.name === `hotel:${SUITE.space}`);
   const parts: Object3D[] = [];
+  suiteShell?.updateMatrixWorld(true);
   suiteShell?.traverse((object) => {
-    if (object.name.startsWith('hotel.wardrobe.') && !object.name.endsWith('.mirror')) parts.push(object);
+    if (object.name.startsWith('hotel.wardrobe.')) parts.push(object);
   });
   const points: Vector3[] = [];
   for (const { geometry, matrix } of drawnPieces(parts)) {
@@ -6837,6 +6851,117 @@ const peopleAway = (() => {
         `probe 35: walking south for 2.5 s from where she is dressed (${local(dressing.x, dressing.z)}) she ends at local z ` +
           `${leftZ.toFixed(2)}, not past its doors' tips (${foot.maxZ.toFixed(2)})`,
       );
+    }
+
+    // ---- its doors
+    if (doors) {
+      const dead = proof === 'wardrobe-doors';
+      const leaves = parts.filter((part) => part.name.startsWith('hotel.wardrobe.door-'));
+      const corners = leaves.map((leaf) => {
+        const position = (leaf as Mesh).geometry.getAttribute('position');
+        return Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i));
+      });
+      const at = new Vector3();
+      const leafInto = (): number => {
+        let deep = -Infinity;
+        leaves.forEach((leaf, i) => {
+          leaf.updateWorldMatrix(true, false);
+          for (const corner of corners[i]!) deep = Math.max(deep, into(at.copy(corner).applyMatrix4(leaf.matrixWorld), trapBody.position));
+        });
+        return deep;
+      };
+      const walk = (dz: number, seconds: number, sprint: boolean, dx = 0, stopAtDoor = false): number => {
+        let deep = -Infinity;
+        for (let t = 0; t < seconds; t += 1 / 60) {
+          const input = { moveX: dx * trapCamera.right.x + dz * trapCamera.right.z, moveY: dx * trapCamera.forward.x + dz * trapCamera.forward.z, isDown: (key: string) => sprint && key === 'sprint', justPressed: () => false };
+          trapClock += 1 / 60;
+          trapBody.update({ dt: 1 / 60, elapsed: trapClock, input } as never);
+          if (!dead) doors.update(1 / 60, trapBody.position);
+          physics.step(1 / 60);
+          // As the game does (`Game.openWardrobe`): walked in, she is stood where she is dressed.
+          if (walkedIntoWardrobe(trapBody)) {
+            if (stopAtDoor) return Infinity;
+            const spot = world2(SUITE_WARDROBE_DRESSING_SPOT.x, SUITE_WARDROBE_DRESSING_SPOT.z);
+            standBody(spot.x, floorY, spot.z);
+            dz = 0;
+          }
+          deep = Math.max(deep, leafInto());
+        }
+        return deep;
+      };
+      const faults: string[] = [];
+      let shutWalks = 0;
+      for (const dx of [-1.6, -0.8, 0, 0.8, 1.6]) {
+        for (const hop of [false, true]) {
+          const from = world2(W.x + dx, SUITE_WARDROBE_FRONT_Z + 1.2);
+          doors.set(dead);
+          standBody(from.x, floorY, from.z);
+          driveBody(1.5, 0, -1, hop);
+          shutWalks += 1;
+          const z = trapBody.position.z - SUITE.originZ;
+          if (z < SUITE_WARDROBE_FRONT_Z + PLAYER_RADIUS - GIVE) faults.push(`shut, she ${hop ? 'hops' : 'walks'} in at ${dx} m across, to local z ${z.toFixed(2)} (its front is ${SUITE_WARDROBE_FRONT_Z.toFixed(2)})`);
+        }
+      }
+      const inside = world2(SUITE_WARDROBE_DRESSING_SPOT.x, SUITE_WARDROBE_DRESSING_SPOT.z);
+      const dressedAt = { x: inside.x, y: floorY, z: inside.z, facing: 0, reach: 0, out: stand };
+      // From where she is left, a push any of the eight ways moves her, or takes her back in.
+      const leftAt = proof === 'wardrobe-leave' ? inside : stand;
+      const ways: string[] = [];
+      for (let k = 0; k < 8; k += 1) {
+        const a = (k * Math.PI) / 4;
+        doors.set(proof === 'wardrobe-leave');
+        standBody(leftAt.x, floorY, leftAt.z);
+        const back = walk(Math.cos(a), 3, false, Math.sin(a), true) === Infinity;
+        const went = Math.hypot(trapBody.position.x - leftAt.x, trapBody.position.z - leftAt.z); // flat-ok: along the suite's flat floor
+        ways.push(back ? 'in again' : `${went.toFixed(1)} m`);
+        const held = trapBody.position.z - SUITE.originZ < foot.maxZ;
+        if (!back && (went < 0.6 || held)) faults.push(`from where she is left, pushing ${Math.round((a * 180) / Math.PI)}° off straight out she ends ${went.toFixed(2)} m away at ${local(trapBody.position.x, trapBody.position.z)}`);
+      }
+      let live = 0;
+      let nearest = -Infinity;
+      for (const dx of [-1.1, 0, 1.1]) {
+        for (const sprint of [false, true]) {
+          doors.set(false);
+          const from = world2(W.x + dx, startZ);
+          standBody(from.x, floorY, from.z);
+          live += 1;
+          const how = `${sprint ? 'running' : 'walking'} at ${dx} m across`;
+          let deep = walk(-1, 2.5, sprint);
+          const inZ = trapBody.position.z - SUITE.originZ;
+          if (inZ > SUITE_WARDROBE_FRONT_Z - 1) faults.push(`${how}, she got only to local z ${inZ.toFixed(2)}: its doors kept her out`);
+          if (doors.open !== 1) faults.push(`${how}, with her inside its doors stand ${doors.open.toFixed(2)} open`);
+          const out = new StepOut(trapBody, dressedAt, 1.5);
+          while (!out.done) {
+            out.update(1 / 60);
+            deep = Math.max(deep, walk(0, 1 / 60, false));
+          }
+          deep = Math.max(deep, walk(0, 1, false));
+          const outAt = trapBody.position.z - SUITE.originZ;
+          if (outAt < foot.maxZ) faults.push(`${how}, she came out only to local z ${outAt.toFixed(2)}`);
+          if (doors.open !== 0) faults.push(`${how}, a second after she has walked out of it its doors stand ${doors.open.toFixed(2)} open`);
+          nearest = Math.max(nearest, deep);
+          if (deep > GIVE) faults.push(`${how}, a door came ${(deep * 100).toFixed(1)} cm into her`);
+        }
+      }
+      // Somebody else in the way: a pet's worth of body where the west door swings.
+      doors.set(true);
+      const pet = new Mesh(new SphereGeometry(0.3));
+      const spot = world2(W.x - 1, SUITE_WARDROBE_FRONT_Z + 0.9);
+      pet.position.set(spot.x, floorY + 0.35, spot.z);
+      pet.updateMatrixWorld(true);
+      const petBody = physics.movingSolid(pet, 'smooth', 'probe 35 pet');
+      physics.stepWorld();
+      walk(0, 1, false);
+      const waited = doors.open;
+      physics.setMoverEnabled(petBody, false);
+      physics.stepWorld();
+      walk(0, 1, false);
+      if (waited !== 1) faults.push(`with a pet where a door swings, the doors went to ${waited.toFixed(2)} open`);
+      if (doors.open !== 0) faults.push(`with that pet gone, its doors stand ${doors.open.toFixed(2)} open`);
+      if (faults.length > 0) problems.push(`probe 35: ${faults.length} thing(s) wrong with her wardrobe's doors:\n      ${faults.slice(0, 8).join('\n      ')}`);
+      process.stderr.write(`[probe 35 doors] ${shutWalks} marches at them shut, ${live} walks in and out as they open and shut (nearest ${(nearest * 100).toFixed(1)} cm into her), a pet in the way; from where she is left, eight ways: ${ways.join(', ')}: ${faults.length} wrong\n`);
+      doors.set(true);
+      physics.stepWorld();
     }
 
     // ---- walking into its doorway opens it, from any way in, at any stride.

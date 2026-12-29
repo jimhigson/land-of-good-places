@@ -1,0 +1,13 @@
+# The rim round the top of every child's shirt: a slim rolled edge, like a
+# T-shirt's ribbing, lying on the shirt just where it goes in under her chin.
+#
+# Jim, 29 December 2026: "replace with a modelled rim around the top of the shirt
+# that actually is at the top of the shirt, modelled in our usual software".
+#
+# Built into `kid.glb` as the part `collar` by `pnpm run export:kid`
+# (`scripts/lib/shirtRim.mts`), which writes `shirt_rim_constants.sculta` from the
+# child's own torso and head. For a finer rim, ask it for more ROUND and SIDES.
+# Z-up, her front along -Y; the .glb is Y-up, front +Z.
+
+_roll = [(ROLL_OUT * cos(2 * pi * i / SIDES), ROLL_TALL * sin(2 * pi * i / SIDES)) for i in range(SIDES)]
+collar = sweep(_roll, EDGE, closed=true) | smooth(180) | mat("collar", color=(1, 0.6, 0.75))

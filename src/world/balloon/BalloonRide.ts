@@ -59,7 +59,7 @@ import { buildStones } from './steppingStones';
  * out. One of her pets stands in the basket beside her; the rest ride in her
  * backpack (`Player.beginRide`'s rule).
  *
- * "Let me off" (Escape, B, the End ride button) puts her down on the deck at
+ * "Let me off" (Escape, B, the ✕) puts her down on the deck at
  * once, behind the iris, and the balloon is back on it.
  *
  * **Jump** (Space, A, the on-screen button, which turns into a parachute up
@@ -468,7 +468,7 @@ export class BalloonRide implements GameSystem {
     return true;
   }
 
-  /** "Let me off": Escape, B or the End ride button, read as one press by `Game`. */
+  /** "Let me off": Escape, B or the ✕, read as one press by `Game`. */
   endRide(): void {
     if (this.isRiding) this.letHerOff();
   }
