@@ -21,7 +21,7 @@ export const MOUTH = {
   z: 0.5,
 } as const;
 /** How much wider the egg is at the bottom than half way up, and narrower at the top. */
-const EGG = 0.33;
+const EGG = 0.4;
 
 /**
  * How far out a place is in the mouth: 0 in the middle, 1 on the lips. `x` and
