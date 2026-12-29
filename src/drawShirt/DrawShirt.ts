@@ -131,7 +131,7 @@ export class DrawShirt {
     // ---- the shirt
     this.stage.className = 'draw-stage';
     this.shirt.className = 'draw-cloth';
-    this.shirt.innerHTML = SHIRT_CLOTH;
+    this.shirt.innerHTML = HER_SHADE + SHIRT_CLOTH;
     this.canvas.className = 'draw-canvas';
     this.canvas.width = DRAWING_W * DRAWN_SCALE;
     this.canvas.height = SIDE_H * DRAWN_SCALE;
@@ -631,3 +631,7 @@ const paths = (all: readonly string[]): string => all.map((path) => `<path d="${
 const { body, sleeves, trim, lines } = SHIRT_PATHS;
 const SHIRT_CLOTH = picture(`<g fill="var(--cloth)">${paths([...sleeves, body])}</g><g fill="var(--trim)">${paths(trim)}</g>`);
 const SHIRT_LINES = picture(`<g fill="none" stroke="var(--lgp-ink, #4a3a52)" stroke-width="${SHIRT_LINE}" stroke-linejoin="round" stroke-linecap="round">${paths([...sleeves, body, ...lines])}</g>`);
+/** Her shade behind it, where she is in it (the numbers are off her, in squares): so it is a shirt somebody wears, with its sleeves down. */
+const HER_SHADE = picture(
+  '<g fill="#cfe6f4"><ellipse cx="198" cy="-134" rx="196" ry="146"/><circle cx="46" cy="166" r="54"/><circle cx="350" cy="166" r="54"/><ellipse cx="198" cy="196" rx="96" ry="42"/><ellipse cx="136" cy="248" rx="68" ry="50"/><ellipse cx="260" cy="248" rx="68" ry="50"/></g>',
+);
