@@ -67,6 +67,7 @@ import {
   type BottomKind,
   SHIRT_KINDS,
   BOTTOM_KINDS,
+  type HatColours,
 } from './types';
 import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
 
@@ -249,6 +250,8 @@ export interface SavedPlayer {
   readonly shirtKind?: ShirtKind;
   readonly bottomKind?: BottomKind;
   readonly skirtColour?: number;
+  /** Absent on every save from before the hats could be coloured: each is its own colour. */
+  readonly hatColours?: HatColours;
   readonly eyeColour?: number;
   readonly backpackKind?: BackpackKind;
   readonly backpackColour?: number;
@@ -604,6 +607,7 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'shirtKind', readMember(value['shirtKind'], SHIRT_KINDS));
   put(player, 'bottomKind', readMember(value['bottomKind'], BOTTOM_KINDS));
   put(player, 'skirtColour', readColour(value['skirtColour']));
+  put(player, 'hatColours', readHatColours(value['hatColours']));
   put(player, 'eyeColour', readColour(value['eyeColour']));
   put(player, 'backpackKind', readMember(value['backpackKind'], BACKPACK_KINDS));
   put(player, 'backpackColour', readColour(value['backpackColour']));
@@ -858,6 +862,17 @@ function readColour(value: unknown): number | undefined {
   const n = readNumber(value);
   if (n === undefined || !Number.isInteger(n) || n < 0 || n > 0xffffff) return undefined;
   return n;
+}
+
+/** Colours by hat: whatever in it is a colour, and nothing if it is no record. */
+function readHatColours(value: unknown): HatColours | undefined {
+  if (!isRecord(value)) return undefined;
+  const colours: Record<string, number> = {};
+  for (const [id, chosen] of Object.entries(value)) {
+    const colour = readColour(chosen);
+    if (id.startsWith('hat.') && colour !== undefined) colours[id] = colour;
+  }
+  return colours;
 }
 
 /** A list of small whole numbers (indices), or nothing: anything else in it is dropped. */

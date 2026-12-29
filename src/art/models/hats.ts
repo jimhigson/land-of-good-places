@@ -1,6 +1,7 @@
 import {
   BufferGeometry,
   CanvasTexture,
+  Color,
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
@@ -12,6 +13,7 @@ import {
   type MeshToonMaterial,
   Quaternion,
   SphereGeometry,
+  SRGBColorSpace,
   TorusGeometry,
   Vector2,
   Vector3,
@@ -336,19 +338,46 @@ function bobble(radius: number, colour: number, tall: number): Mesh {
   return mesh;
 }
 
-function createPartyHat(): AssetHandle {
+/**
+ * **The hats she can choose a colour for, and the colour each comes in** (Jim,
+ * 29 Dec 2026: *"also allow choosing colours of the hats"*): the plain ones,
+ * whose main part is one colour. The rest keep their own: the RiPika Cap, the
+ * Trilla Hat and the Snake Hat are characters, a crown is gold, and Santa's is red.
+ */
+export const HAT_COLOURS: Partial<Readonly<Record<HatKind, number>>> = {
+  party: PALETTE.markerPink,
+  bobble: PALETTE.markerSky,
+  sun: PALETTE.flowerYellow,
+  cap: PALETTE.markerMint,
+  flower: PALETTE.blossomPink,
+};
+
+/** A shade of `colour` that shows against it: darker, or paler where it is nearly black. */
+function hatShade(colour: number): number {
+  const main = new Color(colour);
+  const { l } = main.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace);
+  return (l < 0.3 ? main.lerp(new Color(0xffffff), 0.3) : main.multiplyScalar(0.55)).getHex();
+}
+
+/** A trim of its own colour, or a shade of `main` where the two would run together. */
+function hatTrim(main: number, trim: number): number {
+  const apart = [16, 8, 0].map((bits) => ((main >> bits) & 255) - ((trim >> bits) & 255));
+  return Math.hypot(...apart) < 90 ? hatShade(main) : trim;
+}
+
+function createPartyHat(main: number): AssetHandle {
   const { root, fit } = hatGroups('hat.party');
 
-  const cone = solid(new Mesh(new ConeGeometry(0.26, 0.42, 28), toonMaterial(PALETTE.markerPink)));
+  const cone = solid(new Mesh(new ConeGeometry(0.26, 0.42, 28), toonMaterial(main)));
   cone.position.y = SIT + 0.21;
   fit.add(cone);
   addOutline(cone, 0.011);
 
-  const stripe = ring(0.19, 0.028, PALETTE.markerLemon);
+  const stripe = ring(0.19, 0.028, hatTrim(main, PALETTE.markerLemon));
   stripe.position.y = SIT + 0.13;
   fit.add(stripe);
 
-  const pom = bobble(0.075, ART.cream, 0.9);
+  const pom = bobble(0.075, hatTrim(main, ART.cream), 0.9);
   pom.position.y = SIT + 0.44;
   fit.add(pom);
 
@@ -482,13 +511,13 @@ function bobbleKnitNormalMap(): CanvasTexture {
   return texture;
 }
 
-function createBobbleHat(): AssetHandle {
+function createBobbleHat(main: number): AssetHandle {
   const { root, fit } = hatGroups('hat.bobble');
 
   const dome = solid(
     new Mesh(
       new SphereGeometry(0.28, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.58),
-      toonMaterial(PALETTE.markerSky),
+      toonMaterial(main),
     ),
   );
   const domeMaterial = dome.material as MeshToonMaterial;
@@ -503,11 +532,11 @@ function createBobbleHat(): AssetHandle {
   fit.add(dome);
   addOutline(dome, 0.012);
 
-  const brim = ring(0.265, 0.055, PALETTE.blossomWhite);
+  const brim = ring(0.265, 0.055, hatTrim(main, PALETTE.blossomWhite));
   brim.position.y = SIT + 0.01;
   fit.add(brim);
 
-  const pom = bobble(0.1, PALETTE.blossomWhite, 0.92);
+  const pom = bobble(0.1, hatTrim(main, PALETTE.blossomWhite), 0.92);
   pom.position.y = SIT + 0.33;
   fit.add(pom);
 
@@ -526,11 +555,11 @@ function createBobbleHat(): AssetHandle {
  */
 const SUN_LOWER = 0.07;
 
-function createSunHat(): AssetHandle {
+function createSunHat(main: number): AssetHandle {
   const { root, fit } = hatGroups('hat.sun');
 
   const brim = solid(
-    new Mesh(new CylinderGeometry(0.46, 0.46, 0.05, 16), toonMaterial(PALETTE.flowerYellow)),
+    new Mesh(new CylinderGeometry(0.46, 0.46, 0.05, 16), toonMaterial(main)),
   );
   brim.position.y = SIT + 0.02 - SUN_LOWER;
   // Nothing is plumb: a sun hat worn at a slight angle reads as jaunty rather
@@ -542,14 +571,14 @@ function createSunHat(): AssetHandle {
   const dome = solid(
     new Mesh(
       new SphereGeometry(0.24, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      toonMaterial(PALETTE.flowerYellow),
+      toonMaterial(main),
     ),
   );
   dome.position.y = SIT + 0.04 - SUN_LOWER;
   dome.scale.set(1, 0.9, 1);
   fit.add(dome);
 
-  const ribbon = ring(0.235, 0.032, PALETTE.blossomPink);
+  const ribbon = ring(0.235, 0.032, hatTrim(main, PALETTE.blossomPink));
   ribbon.position.y = SIT + 0.07 - SUN_LOWER;
   fit.add(ribbon);
 
@@ -592,11 +621,13 @@ const CAP_JAUNT = 0.11;
  * only thing breaking the silhouette forward. The band still reads from behind:
  * it is a rolled tube, so it carries its own shading.
  */
-function createCap(): AssetHandle {
+function createCap(main: number): AssetHandle {
+  // Its own two greens, or a colour and its darker shade.
+  const accent = main === HAT_COLOURS.cap ? PALETTE.leafMid : hatShade(main);
   const { root, fit } = hatGroups('hat.cap');
   fit.rotation.y = CAP_JAUNT;
 
-  const shell = hoodPart(hoodShellLevels(CHEERY_HOOD), PALETTE.markerMint);
+  const shell = hoodPart(hoodShellLevels(CHEERY_HOOD), main);
   shell.name = 'hoodShell';
   fit.add(shell);
   addOutline(shell, 0.013);
@@ -610,36 +641,36 @@ function createCap(): AssetHandle {
   // on the shell's own (much subtler) panel relief.
   const seams = hoodPart(
     hoodPanelSeamsGeometry(CHEERY_HOOD, { tube: 0.022, lift: 0.02, topFrac: 0.8 }),
-    PALETTE.leafMid,
+    accent,
   );
   fit.add(seams);
 
-  const peak = hoodPart(hoodPeakGeometry(CHEERY_HOOD, CHEERY_PEAK), PALETTE.leafMid);
+  const peak = hoodPart(hoodPeakGeometry(CHEERY_HOOD, CHEERY_PEAK), accent);
   fit.add(peak);
   addOutline(peak, 0.011);
 
   // Both sides, for the same reason the RiPika cap's is: a child looking up at
   // a friend sees the underside of the bill and nothing else of it.
   const lining = decal(
-    new Mesh(hoodPeakLiningGeometry(CHEERY_HOOD, CHEERY_PEAK), toonMaterial(PALETTE.markerMint)),
+    new Mesh(hoodPeakLiningGeometry(CHEERY_HOOD, CHEERY_PEAK), toonMaterial(main)),
   );
   (lining.material as MeshToonMaterial).side = DoubleSide;
   fit.add(lining);
 
-  const band = hoodPart(hoodHemRollGeometry(CHEERY_HOOD, 0.03), PALETTE.markerMint);
+  const band = hoodPart(hoodHemRollGeometry(CHEERY_HOOD, 0.03), main);
   fit.add(band);
 
-  const button = blob(0.044, toonMaterial(PALETTE.leafMid), [1, 0.72, 1]);
+  const button = blob(0.044, toonMaterial(accent), [1, 0.72, 1]);
   button.position.y = CHEERY_HOOD.semiY + 0.013;
   fit.add(button);
 
   return finish(root, fit, 'cap');
 }
 
-function createFlowerCrown(): AssetHandle {
+function createFlowerCrown(main: number): AssetHandle {
   const { root, fit } = hatGroups('hat.flower');
 
-  const band = ring(0.27, 0.05, PALETTE.leafMid);
+  const band = ring(0.27, 0.05, hatTrim(main, PALETTE.leafMid));
   band.position.y = SIT + 0.02;
   fit.add(band);
   addOutline(band, 0.01);
@@ -648,7 +679,7 @@ function createFlowerCrown(): AssetHandle {
   // times over is exactly what instancing is for, even at this small a count.
   const blooms = new InstancedMesh(
     sphere(0.075, BALL_LEAST),
-    toonMaterial(PALETTE.blossomPink),
+    toonMaterial(main),
     6,
   );
   blooms.castShadow = false;
@@ -666,7 +697,7 @@ function createFlowerCrown(): AssetHandle {
   blooms.instanceMatrix.needsUpdate = true;
   fit.add(blooms);
 
-  const heart = blob(0.045, toonMaterial(PALETTE.flowerYellow), [1, 0.7, 1]);
+  const heart = blob(0.045, toonMaterial(hatTrim(main, PALETTE.flowerYellow)), [1, 0.7, 1]);
   heart.position.set(0, SIT + 0.09, 0.27);
   fit.add(heart);
 
@@ -1079,7 +1110,7 @@ function createSantaHatForHer(): AssetHandle {
   return { root, height: visibleTop(root) };
 }
 
-const BUILDERS: Readonly<Record<HatKind, () => AssetHandle>> = {
+const BUILDERS: Readonly<Record<HatKind, (main: number) => AssetHandle>> = {
   party: createPartyHat,
   crown: createCrown,
   bobble: createBobbleHat,
@@ -1092,7 +1123,12 @@ const BUILDERS: Readonly<Record<HatKind, () => AssetHandle>> = {
   santa: createSantaHatForHer,
 };
 
-/** A fresh hat. Parent it to `hatAnchor` (head) or to a shop stand. */
-export function createHat(kind: HatKind): AssetHandle {
-  return BUILDERS[kind]();
+/**
+ * A fresh hat. Parent it to `hatAnchor` (head) or to a shop stand. `colour` is
+ * for a hat in {@link HAT_COLOURS}, whose trim follows it; the others have
+ * their own, and so does any hat without one.
+ */
+export function createHat(kind: HatKind, colour?: number | null): AssetHandle {
+  const own = HAT_COLOURS[kind];
+  return BUILDERS[kind](own === undefined ? 0 : (colour ?? own));
 }

@@ -22,6 +22,7 @@ import type {
   ShirtKind,
   BottomKind,
   PetOutfit,
+  HatColours,
 } from './types';
 import { defaultGlassesColours } from './types';
 import type { IconName } from '../core/icons';
@@ -109,6 +110,7 @@ export interface CharacterCreationChoice {
   readonly shirtKind: ShirtKind;
   readonly bottomKind: BottomKind;
   readonly skirtColour: number;
+  readonly hatColours: HatColours;
   readonly eyeColour: number;
   readonly backpackKind: BackpackKind;
   readonly backpackColour: number;
@@ -153,7 +155,7 @@ export interface CharacterCreationChoice {
  */
 export type ClothesChoice = Pick<
   CharacterCreationChoice,
-  'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'bottomKind' | 'skirtColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
+  'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'bottomKind' | 'skirtColour' | 'hatColours' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
 >;
 
 /**
@@ -449,6 +451,7 @@ class GameStore {
     this.state.player.shirtKind = choice.shirtKind;
     this.state.player.bottomKind = choice.bottomKind;
     this.state.player.skirtColour = choice.skirtColour;
+    this.state.player.hatColours = choice.hatColours;
     this.state.player.eyeColour = choice.eyeColour;
     this.state.player.backpackKind = choice.backpackKind;
     this.state.player.backpackColour = choice.backpackColour;
@@ -493,6 +496,7 @@ class GameStore {
     player.shirtKind = choice.shirtKind;
     player.bottomKind = choice.bottomKind;
     player.skirtColour = choice.skirtColour;
+    player.hatColours = choice.hatColours;
     player.shoeKind = choice.shoeKind;
     player.shoeColour = choice.shoeColour;
     Object.assign(player, resolveGlassesColours(choice, player));
@@ -1154,6 +1158,7 @@ class GameStore {
       if (p.shirtKind !== undefined) next.player.shirtKind = p.shirtKind;
       if (p.bottomKind !== undefined) next.player.bottomKind = p.bottomKind;
       if (p.skirtColour !== undefined) next.player.skirtColour = p.skirtColour;
+      if (p.hatColours !== undefined) next.player.hatColours = p.hatColours;
       if (p.eyeColour !== undefined) next.player.eyeColour = p.eyeColour;
       if (p.backpackKind !== undefined) next.player.backpackKind = p.backpackKind;
       if (p.backpackColour !== undefined) next.player.backpackColour = p.backpackColour;
@@ -1331,6 +1336,7 @@ function createInitialState(): GameState {
       shirtKind: 'plain',
       bottomKind: 'plain',
       skirtColour: PALETTE.flowerViolet,
+      hatColours: {},
       eyeColour: PALETTE.iris,
       backpackKind: 'satchel',
       backpackColour: PALETTE.backpack,

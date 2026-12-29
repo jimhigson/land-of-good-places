@@ -5,7 +5,7 @@ import type { AssetHandle } from '../../../art/style/asset';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../../art/models/ripika';
 import { createBiscuit } from '../../../art/models/biscuit';
 import { createBalloon } from '../../../art/models/balloons';
-import { createHat } from '../../../art/models/hats';
+import { createHat, HAT_COLOURS, type HatKind } from '../../../art/models/hats';
 import { createNoodlePlush, createPetSnake } from '../../../art/models/snake';
 import { ART } from '../../../art/style/artPalette';
 import { createJellySnakes, createSnakeBalloon } from '../../../art/models/snakeToys';
@@ -116,7 +116,9 @@ export interface ShopItem {
   /** Can be held in the hand (and later join the parade). */
   readonly carryable: boolean;
   /** Fresh model, origin at the base, facing +Z. */
-  readonly model: () => AssetHandle;
+  readonly model: (colour?: number | null) => AssetHandle;
+  /** The colour it comes in, for a thing she can choose the colour of: the plain hats (`HAT_COLOURS`). */
+  readonly ownColour?: number;
   /** Scale to use when it is in the player's hand. */
   readonly heldScale: number;
   /** True for stock that is only on sale sometimes — the rainbow floss. */
@@ -174,7 +176,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('snake'),
+    ...hat('snake'),
     heldScale: 0.7,
     rare: false,
   },
@@ -277,6 +279,12 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
 
 /** The Santa hat's catalogue id. */
 const SANTA_HAT_ID = 'hat.santa';
+
+/** A hat's model, and the colour it comes in where she can choose one. */
+function hat(kind: HatKind): Pick<ShopItem, 'model' | 'ownColour'> {
+  const ownColour = HAT_COLOURS[kind];
+  return { model: (colour) => createHat(kind, colour), ...(ownColour === undefined ? {} : { ownColour }) };
+}
 
 export const SHOP_ITEMS: readonly ShopItem[] = [
   // ------------------------------------------------------------------- toys
@@ -571,7 +579,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('party'),
+    ...hat('party'),
     heldScale: 0.7,
     rare: false,
   },
@@ -586,7 +594,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('crown'),
+    ...hat('crown'),
     heldScale: 0.7,
     rare: false,
   },
@@ -601,7 +609,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('bobble'),
+    ...hat('bobble'),
     heldScale: 0.7,
     rare: false,
   },
@@ -616,7 +624,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('sun'),
+    ...hat('sun'),
     heldScale: 0.7,
     rare: false,
   },
@@ -631,7 +639,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('flower'),
+    ...hat('flower'),
     heldScale: 0.7,
     rare: false,
   },
@@ -646,7 +654,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('cap'),
+    ...hat('cap'),
     heldScale: 0.7,
     rare: false,
   },
@@ -661,7 +669,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('ripikaHat'),
+    ...hat('ripikaHat'),
     heldScale: 0.7,
     rare: false,
   },
@@ -676,7 +684,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('puff'),
+    ...hat('puff'),
     heldScale: 0.7,
     rare: false,
   },
@@ -695,7 +703,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    model: () => createHat('santa'),
+    ...hat('santa'),
     heldScale: 0.7,
     rare: false,
   },

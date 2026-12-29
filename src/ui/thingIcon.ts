@@ -210,10 +210,10 @@ function iconRenderer(): WebGLRenderer | null {
   return ownRenderer;
 }
 
-/** The icon for a catalogue id, or `null` when the id is not in the catalogue. */
-export function catalogueThing(id: string): IconThing | null {
+/** The icon for a catalogue id, in the colour she chose if she did, or `null` when the id is not in the catalogue. */
+export function catalogueThing(id: string, colour: number | null = null): IconThing | null {
   const item = shopItem(id);
-  return item ? { kind: 'item', item } : null;
+  return item ? { kind: 'item', item, colour } : null;
 }
 
 /**
@@ -472,7 +472,7 @@ function cacheKey(thing: IconThing, size: IconSize): string {
 export function thingKey(thing: IconThing): string {
   switch (thing.kind) {
     case 'item':
-      return `item:${thing.item.id}`;
+      return `item:${thing.item.id}${(thing.colour ?? null) === null ? '' : `:${thing.colour}`}`;
     case 'petHead':
       return `petHead:${thing.item.id}`;
     case 'flower':
@@ -497,8 +497,8 @@ export function thingKey(thing: IconThing): string {
       return `model:${thing.id}`;
     case 'kidHead': {
       // Only what a head shows, so a new pair of shoes does not redraw it.
-      const { skin, hair, hairStyle, eye, glasses, glassesFrame, glassesLens, facePaint, hatId } = thing.look;
-      return `kidHead:${[skin, hair, hairStyle, eye, glasses ?? '', glassesFrame, glassesLens, facePaint ?? '', hatId].join(',')}`;
+      const { skin, hair, hairStyle, eye, glasses, glassesFrame, glassesLens, facePaint, hatId, hatColour } = thing.look;
+      return `kidHead:${[skin, hair, hairStyle, eye, glasses ?? '', glassesFrame, glassesLens, facePaint ?? '', hatId, hatColour].join(',')}`;
     }
     case 'shirt':
       return `shirt:${thing.shirt}:${thing.colour}:${thing.sleeves}`;
@@ -552,7 +552,7 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' | 'shir
   const whole = (handle: PictureModel): Model => ({ handle, drawn: handle.root });
   switch (thing.kind) {
     case 'item':
-      return whole(itemModel(thing.item));
+      return whole(itemModel(thing.item, thing.colour));
     case 'petHead': {
       const pet = thing.item.model();
       // Keeb-Kerb's figure is drawn all of a piece, and its `head` is an empty joint.
@@ -641,10 +641,10 @@ function backpackModel(kind: BackpackKind, colour: number = ART.kidBackpack): As
  * shelf string is a metre of thread under a balloon a third of that, so a
  * picture of the whole thing is mostly string and the balloon is a dot.
  */
-function itemModel(item: ShopItem): AssetHandle {
+function itemModel(item: ShopItem, colour?: number | null): AssetHandle {
   const balloon = item.kind === 'balloon' ? balloonKindFromItemId(item.id) : null;
   if (balloon) return createBalloon(balloon, { includeString: false });
-  return item.model();
+  return item.model(colour);
 }
 
 /**

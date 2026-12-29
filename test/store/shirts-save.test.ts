@@ -30,6 +30,11 @@ describe('shirts and skirts in the save', () => {
     const player = await load({ name: 'Wren', shirtKind: 'castle', bottomKind: 'skirt', skirtColour: 0x123456 });
     expect(player).toMatchObject({ shirtKind: 'castle', bottomKind: 'skirt', skirtColour: 0x123456 });
   });
+  it('come with a colour for each hat she chose one for', async () => {
+    const player = await load({ name: 'Wren', hatColours: { 'hat.party': 0x123456, 'hat.sun': 'nonsense', other: 1 } });
+    expect(player.hatColours).toEqual({ 'hat.party': 0x123456 });
+    expect((await load({ name: 'Wren' })).hatColours).toEqual({});
+  });
   it('are neither for an older save, whose colours are kept', async () => {
     const player = await load({ name: 'Wren', outfitColour: 0xff8844, outfitArmsColour: 0x112233 });
     expect(player).toMatchObject({ shirtKind: 'plain', bottomKind: 'plain', outfitColour: 0xff8844, outfitArmsColour: 0x112233 });

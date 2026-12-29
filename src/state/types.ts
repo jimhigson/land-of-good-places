@@ -378,6 +378,9 @@ export type PetOutfit = Partial<Record<PetGarmentSlot, string>>;
  */
 export type FacePaintId = string | null;
 
+/** The colour she chose for each hat, by its catalogue id; one that is not here is the colour it comes in. */
+export type HatColours = Readonly<Record<string, number>>;
+
 export interface PlayerState {
   name: string;
   kind: CharacterKind;
@@ -403,6 +406,8 @@ export interface PlayerState {
   /** What she wears below it, and the colour of her skirt, kept while she wears none. */
   bottomKind: BottomKind;
   skirtColour: number;
+  /** The colours she chose for her hats. */
+  hatColours: HatColours;
   /** Iris colour, chosen in the character creator. Defaults to the game's violet. */
   eyeColour: number;
   /** Which bag she wears — see `BackpackKind`. Chosen in the character creator. */
