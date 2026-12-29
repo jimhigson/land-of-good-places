@@ -109,6 +109,8 @@ interface Record {
   readonly strayed: number;
   /** Anything that opened while it played. */
   readonly opened: string[];
+  /** What was in front of either of them. */
+  readonly inFront: string[];
 }
 
 /** Watches the scene from inside the page, every frame, after it has moved. */
@@ -117,7 +119,7 @@ async function watch(page: Page): Promise<void> {
     const g = (globalThis as any).game;
     const scene = g.engine.scene;
     const V = g.player.position.constructor;
-    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[] };
+    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[], inFront: [] as string[] };
     (globalThis as any).inviteNote = note;
     const raycaster = new g.selection.raycaster.constructor();
     const from = new V();
@@ -163,7 +165,14 @@ async function watch(page: Page): Promise<void> {
           if (!own) continue;
           met += 1;
           raycaster.far = own.distance - 0.02;
-          if (!raycaster.intersectObjects(all.filter((mesh) => !mine.has(mesh)), false).length) first += 1;
+          const before = raycaster.intersectObjects(all.filter((mesh) => !mine.has(mesh)), false)[0];
+          if (!before) first += 1;
+          else {
+            const names: string[] = [];
+            for (let node: any = before.object; node && names.length < 4; node = node.parent) if (node.name) names.push(node.name);
+            const what = names.join(' of ') || before.object.type;
+            if (!note.inFront.includes(what)) note.inFront.push(what);
+          }
           raycaster.far = Infinity;
         }
       }
@@ -428,10 +437,13 @@ try {
         await page.screenshot({ path: `${SHOTS}/${source.ask}-${device}-${now.phase}.png` });
       }
     }
-    // Its card, if it has one, put away the way she would; then nothing left to happen.
+    // Its card, if it has one, put away the way she would: one key, over and over, until
+    // the book is shut (it goes on its shelf, then the book closes). Two keys in turn is
+    // another thing: on a slow machine each E came when it was home and took it off the
+    // shelf again, and each C put it back, for ever (seen 28 Dec 2026).
     for (let i = 0; i < 40 && (await state(page)).asking; i += 1) {
       await page.waitForTimeout(700);
-      if ((await state(page)).card) await page.keyboard.press(i % 2 ? 'KeyC' : 'KeyE');
+      if ((await state(page)).card) await page.keyboard.press('KeyC');
     }
     await page.waitForTimeout(1200);
     const after = await state(page);
@@ -470,6 +482,7 @@ try {
     if (!source.chair && after.owned.length !== after.line.length) bad.push(`the save has ${after.owned.join(', ')} walking with her, and her line is ${after.line.join(', ')}`);
     if (zoom !== null && Math.abs(after.zoom - zoom) > 0.01) bad.push(`her zoom was ${zoom.toFixed(2)} and is ${after.zoom.toFixed(2)}`);
     if (errors.length > 0) bad.push(`page errors: ${errors.join(' | ')}`);
+    if (note.herSeen < SEEN || note.petSeen < least || note.herFace < 2 || note.petFace < 2) bad.push(`in front of them: ${note.inFront.join('; ')}`);
     for (const line of bad) fail(`${what}: ${line}`);
     if (bad.length === 0) {
       console.log(
