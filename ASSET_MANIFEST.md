@@ -2030,3 +2030,15 @@ ride's name on the beam between. The booth, the small rocket and the beam are
 `art/sculta/ferris_kiosk.sculta`, 1,434 triangles (the smaller kiosk before it
 was 880); `pnpm run sculpt:ferris-kiosk` builds it to the sizes in
 `wheelPlan.ts`. Its picture is `art/renders/ferris-kiosk.png`.
+
+### 75 — The show in the castle, for the Skyride (`src/world/building/castleShow/`)
+
+Jim, 29 December 2026: *"the castle interior from that perspective looks quite
+blank. Add suits of armour etc and displays such as animated knights waving, on a
+raised floor"*. Modelled in Sculta (`art/sculta/castle_show.sculta`, `pnpm run
+sculpt:castle-show`, `castleShow.glb`, 129 KB): the empty suits and what they hold,
+the waving knights, shields, crossed swords, torches, banners, racks, the throne and
+the mouse on it, chests of treasure and a rocking horse. The floor, beams and
+flags are laid in code along the track. 24 600 triangles in 13 draws at most, drawn
+only while they can be seen: the knights and suits one by one, the rest by the length of
+the room it stands in.

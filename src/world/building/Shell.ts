@@ -1227,7 +1227,7 @@ function buildInteriorPlaza(): Group {
 // -------------------------------------------------------------- the castle
 
 /** Height of the front doorway, before the wall closes up solid above it. */
-const CASTLE_DOOR_HEIGHT = 3.6;
+export const CASTLE_DOOR_HEIGHT = 3.6;
 /** Total height of the curtain wall, battlement included. One number, one
  * colour, the whole way round — which is what stops it reading as storeys. */
 
