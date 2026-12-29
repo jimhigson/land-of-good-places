@@ -6,6 +6,7 @@ import { WEATHER_PART } from './world/weather/part';
 import { FAST_COASTER_PART } from './world/fastCoaster/part';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { TOY_BALLOONS_GLB } from './art/models/balloons';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
@@ -1102,7 +1103,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
   // `world/reptileHouse/exteriorModel.ts`). And her glasses
   // (`art/models/glasses.ts`), so a pair she wears is on her face from the
-  // first frame rather than arriving a moment after. And the fireworks picnic
+  // first frame rather than arriving a moment after, and the toy balloons
+  // (`art/models/balloons.ts`), for the ones in her hand. And the fireworks picnic
   // area's furniture (`art/models/picnicArea.ts`), the steps up to the
   // slide on the castle's roof (`art/models/slideSteps.ts`), and the
   // rollercoaster and the log flume (`world/fastCoaster/part.ts`, `world/flume/part.ts`).
@@ -1123,6 +1125,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     PLANETARIUM_EXTERIOR_GLB.load(),
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
+    TOY_BALLOONS_GLB.load(),
     PICNIC_AREA_GLB.load(),
     FAST_COASTER_PART.load(),
     LOG_FLUME_PART.load(),
@@ -1361,22 +1364,23 @@ const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi',
 
 /**
  * `?balloons=3` — that many balloons (one to six) in her hand, on any deep
- * link: `/spawn?pos=0,30&balloons=3`. Bought through the store's own door, and
+ * link: `/spawn?pos=0,30&balloons=3`; or these ones: `&balloons=snake,corgi`. Bought through the store's own door, and
  * never saved, as `?pets=` is not. With this link she has these and no others.
  */
 function grantDebugBalloons(search: string): void {
   const value = new URLSearchParams(search).get('balloons');
   if (value === null) return;
-  const count = Number(value);
-  if (!Number.isInteger(count) || count < 0 || count > 6) {
-    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6.`);
+  const named = /^[a-z]/i.test(value) ? value.split(',').map((kind) => `balloon.${kind}`) : null;
+  const count = named ? named.length : Number(value);
+  if (!Number.isInteger(count) || count < 0 || count > 6 || named?.some((id) => !DEBUG_BALLOONS.includes(id))) {
+    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6, or up to six of ${DEBUG_BALLOONS.map((id) => id.slice('balloon.'.length)).join(', ')}.`);
     return;
   }
   makeSessionUnsavable();
   gameStore.quietly(() => {
     for (const owned of gameStore.get().inventory) if (owned.kind === 'balloon' && owned.following) gameStore.setFollowing(owned.uid, false);
     for (let i = 0; i < count; i += 1) {
-      const id = DEBUG_BALLOONS[i % DEBUG_BALLOONS.length]!;
+      const id = (named ?? DEBUG_BALLOONS)[i % (named ?? DEBUG_BALLOONS).length]!;
       const item = DEX_ITEMS.find((one) => one.id === id);
       if (!item) continue;
       gameStore.buy({
