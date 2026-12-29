@@ -710,6 +710,112 @@ kbd {
   }
 }
 
+/* What is behind it goes on being looked at: the card is at the foot of a phone
+   held up, and to the right of a screen on its side. */
+.picture-choice[data-aside='true'] {
+  background: none;
+  place-items: center end;
+}
+
+.picture-choice[data-aside='true'] .picture-choice-card {
+  width: min(34rem, 54%);
+}
+
+.picture-choice[data-aside='true'] .picture-choice-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0.75rem;
+}
+
+.picture-choice[data-aside='true'] .picture-choice-one .thing-icon {
+  height: min(9rem, 20vh);
+}
+
+.picture-choice-question {
+  margin: 0;
+  padding: 0.75rem 2.25rem 0;
+  text-align: center;
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+@media (orientation: portrait) {
+  .picture-choice[data-aside='true'] {
+    place-items: end center;
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-card {
+    width: min(34rem, 100%);
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-one .thing-icon {
+    height: min(9rem, 15vh);
+  }
+}
+
+/* Somebody is talking to her: a press anywhere is for the next thing they say. */
+.keeper-talk {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.keeper-talk-next {
+  appearance: none;
+  position: absolute;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 8rem;
+  min-height: 3.25rem;
+  padding: 0.5rem 1.75rem;
+  border: 0.25rem solid #fff;
+  border-radius: 999px;
+  background: var(--lgp-sky);
+  color: var(--lgp-ink);
+  font-family: inherit;
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+}
+
+.shop-close.keeper-talk-close {
+  position: absolute;
+  top: calc(0.875rem + env(safe-area-inset-top));
+  right: calc(0.875rem + env(safe-area-inset-right));
+  background: #fff;
+}
+
+/* A phone on its side: all four cars, and the button out from under her feet. */
+@media (orientation: landscape) and (max-height: 32rem) {
+  .picture-choice[data-aside='true'] .picture-choice-grid {
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem 0.75rem;
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-one {
+    gap: 0;
+    padding: 0.25rem;
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-one .thing-icon {
+    height: 20vh;
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-question {
+    padding: 0.5rem 2.25rem 0;
+    font-size: var(--lgp-text-md);
+  }
+
+  .keeper-talk-next {
+    left: auto;
+    right: calc(0.875rem + env(safe-area-inset-right));
+    transform: none;
+  }
+}
+
 .tilt-question {
   z-index: 45;
   display: grid;

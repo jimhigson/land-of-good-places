@@ -1967,8 +1967,14 @@ async function finishLaunch(
         if (deepLink.stallId === 'spaceFerrisWheel' && see !== null && !game.world.ferrisWheel.askToSee(see)) {
           console.error(`Land of Good Places: /ferris?see=${see}: nobody of that name is in space.`);
         }
-        // Asked which car, by the wheel: she sees it come round.
-        if (deepLink.stallId === 'spaceFerrisWheel') game.world.ferrisWheel.requestStand();
+        // `/ferris?talk=full` or `short`: all the keeper has to say, or only the question.
+        const talk = new URLSearchParams(location.search).get('talk');
+        if (game.boothTalk && (talk === 'full' || talk === 'short')) game.boothTalk.only = talk;
+        // The keeper tells her about it first; with a car or a friend in space asked for, she is by the wheel.
+        if (deepLink.stallId === 'spaceFerrisWheel') {
+          if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
+          else game.world.ferrisWheel.requestStand();
+        }
         // `/fireworks` and `/picnic` are at ten at night unless `?timeOfDay=14:00` says otherwise: by day
         // she is told to come back. `?show=keeb` (or `ripika`, `train`): from just before that picture.
         if (deepLink.stallId === 'fireworks' || deepLink.stallId === 'fireworksPicnic') {

@@ -43,6 +43,7 @@
  * accepts the same restart, every run, on every machine that builds the same
  * park.
  */
+import { REPORTED_ONLY } from './attemptStages.mts';
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -149,6 +150,7 @@ export async function attemptInFreshProcess(
     err = failed.stderr ?? '';
     code = failed.code ?? 1;
   }
+  for (const said of err.split('\n')) if (said.startsWith(REPORTED_ONLY)) process.stderr.write(`${said}\n`);
   const line = out.split('\n').find((l) => l.startsWith('park-attempt: '));
   if (!line) {
     // The attempt script itself broke (not the park: a park that fails is a
