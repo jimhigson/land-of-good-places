@@ -277,11 +277,12 @@ https://landofgoodplaces.blockstack.ing/snowballs
    - hide and seek
    - the hiccups
 2. Stay until the story ends by itself, about half a minute. Leaving early with the
-   ✕ doesn't count: he shows her the same one the next time.
+   ✕ doesn't count. She gets the next one the next time, and the one she left
+   comes round again after the others.
 3. After the fifth she is back outside his door, and the card comes.
 
-Which ones she has watched is saved with her game. Once she has seen them all, he
-starts again with the one she saw longest ago.
+Which ones she has started, and which she has watched, are saved with her game.
+Once she has had them all, any she left come first, then the one from longest ago.
 
 Outside his door: https://landofgoodplaces.blockstack.ing/keeb-house
 
