@@ -15,18 +15,20 @@
  *    right is the screen's right, and nothing in the park stands before it.
  * 3. **It has the sky to itself**: no other shell bursts while it hangs.
  * 4. **Asked for less motion**, the train stands still.
+ * 5. **The shader**, for the fireworks and for the ferris wheel's fire, declares all it uses.
  *
  * Control first: the same measures, with the camera turned about, moved to the
  * side, and moved behind the picture, must each find fault.
  */
 import { installHeadlessDom } from './headless-dom.mjs';
-import { type InstancedBufferAttribute, type Mesh, type PerspectiveCamera, Ray, Sphere, Vector3 } from 'three';
+import { type InstancedBufferAttribute, type Mesh, type PerspectiveCamera, Ray, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Player } from '../src/entities/Player.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 import { drawPicture } from '../src/world/fireworks/pictures.ts';
+import { buildSparkMesh } from '../src/art/effects/flyingSparks.ts';
 import { buildSparks } from '../src/world/fireworks/sparks.ts';
 import { PICTURES, pictureShotAt, SET_PIECES, SHELLS, SHOTS } from '../src/world/fireworks/programme.ts';
 
@@ -189,6 +191,21 @@ function planeOf(sparks: readonly Seen[]): { right: Vector3; up: Vector3 } {
   return { right, up };
 }
 
+/** `source` as the graphics card gets it, with `PERIOD` defined or not, and its comments out. */
+function compiled(source: string, period: boolean): string {
+  const taken: boolean[] = [];
+  const lines: string[] = [];
+  for (const line of source.replace(/\/\/.*$/gm, '').split('\n')) {
+    const word = line.trim();
+    if (word === '#ifdef PERIOD') taken.push(period);
+    else if (word === '#ifndef PERIOD') taken.push(!period);
+    else if (word === '#else') taken.push(!taken.pop());
+    else if (word === '#endif') taken.pop();
+    else if (taken.every(Boolean)) lines.push(line);
+  }
+  return lines.join('\n');
+}
+
 for (const kind of PICTURES) {
   const piece = SET_PIECES.find((one) => one.kind === kind);
   const shotAt = pictureShotAt(kind);
@@ -245,6 +262,15 @@ for (const kind of PICTURES) {
   for (let i = 0; i < held.count; i += 1) if (held.getY(i) !== 0) going += 1;
   if (going > 0 || uTurn!.value !== 0) fail(`with less motion asked for, ${going} sparks of the pictures still travel`);
   if (Math.abs(uRight!.value.length() - 1) > 1e-6 || Math.abs(uUp!.value.length() - 1) > 1e-6) fail("with less motion asked for, the train's wheels are not held as it is");
+}
+
+// The wheel's rocket fire is the same shader, with its own parts: whatever either uses, it must declare, or nothing of it is drawn.
+for (const [whose, sparks] of [['the fireworks', undefined], ["the wheel's fire", { period: 1, cover: 1 }]] as const) {
+  const { vertexShader } = buildSparkMesh([], 'check', sparks).mesh.material as ShaderMaterial;
+  const code = compiled(vertexShader, sparks !== undefined);
+  const declared = new Set([...code.matchAll(/(?:uniform|attribute)\s+\w+\s+(\w+)/g)].map((found) => found[1]));
+  const missing = new Set([...code.matchAll(/\b[au][A-Z]\w*/g)].map((found) => found[0]).filter((name) => !declared.has(name)));
+  if (declared.size === 0 || missing.size > 0) fail(`${whose}: the shader uses ${[...missing].join(', ') || 'nothing'} without declaring it`);
 }
 
 say(`${life.count} sparks in the show, one draw; park ${PARK_SEED}`);

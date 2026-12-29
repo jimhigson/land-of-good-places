@@ -165,8 +165,15 @@ const VERTEX = /* glsl */ `
     // Dimmest where they are all still on top of one another.
     float bright = mix(0.05, 1.0, smoothstep(0.0, 0.3, burnt)) * (1.0 - smoothstep(0.45, 1.0, burnt));
     float glitter = 0.5 + 0.5 * sin(uTime * 26.0 + aLook.z * 40.0);
-    if (aHang.x > 0.0) glitter = 1.0 - 0.3 * (0.5 + 0.5 * sin(uTime * 7.0 + aLook.z * 40.0));
-    bright *= mix(1.0, glitter, step(0.001, aLook.z) * smoothstep(0.35, 0.6, aHang.x > 0.0 ? 1.0 : burnt));
+    float burning = smoothstep(0.35, 0.6, burnt);
+    #ifndef PERIOD
+      // A picture shimmers all the while it hangs.
+      if (aHang.x > 0.0) {
+        glitter = 1.0 - 0.3 * (0.5 + 0.5 * sin(uTime * 7.0 + aLook.z * 40.0));
+        burning = 1.0;
+      }
+    #endif
+    bright *= mix(1.0, glitter, step(0.001, aLook.z) * burning);
     vColour = colour * bright;
     gl_Position = projectionMatrix * vec4(at, 1.0);
   }
