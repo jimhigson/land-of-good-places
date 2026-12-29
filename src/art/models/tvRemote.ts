@@ -10,6 +10,7 @@ import {
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
+import { fillQuarters, KEEB_KERB_LOOK as KEEB } from '../../minigames/keebKerb/look';
 import { ART } from '../style/artPalette';
 import { addOutline, disposeTree, toonMaterial } from '../style/materials';
 import { notToon } from '../style/notToon';
@@ -283,7 +284,7 @@ function drawFerrisWheel(c: CanvasRenderingContext2D, size: number): void {
   c.fill();
 }
 
-/** Keeb-Kerb's face: his round chequered head, cream face, big shiny eyes, his sprout and his ears. */
+/** Keeb-Kerb's face: his round head in its four quarters, cream face, big shiny eyes, his sprout and his ears. */
 function drawKeebKerb(c: CanvasRenderingContext2D, size: number): void {
   const s = size / 256;
   const ink = hexCss(ART.ink);
@@ -291,7 +292,7 @@ function drawKeebKerb(c: CanvasRenderingContext2D, size: number): void {
   const cy = 140 * s;
   const r = 80 * s;
   // Ears, floppy, out to the sides.
-  c.fillStyle = hexCss(PALETTE.keebCandyPink);
+  c.fillStyle = hexCss(KEEB.bodyShade);
   c.strokeStyle = ink;
   c.lineWidth = 6 * s;
   for (const side of [-1, 1]) {
@@ -301,30 +302,24 @@ function drawKeebKerb(c: CanvasRenderingContext2D, size: number): void {
     c.stroke();
   }
   // The sprout.
-  c.strokeStyle = hexCss(PALETTE.keebLeafDeep);
+  c.strokeStyle = hexCss(KEEB.sproutStem);
   c.lineWidth = 8 * s;
   c.beginPath();
   c.moveTo(cx, cy - r + 6 * s);
   c.lineTo(cx, cy - r - 22 * s);
   c.stroke();
-  c.fillStyle = hexCss(PALETTE.keebLeaf);
+  c.fillStyle = hexCss(KEEB.sproutLeaf);
   for (const side of [-1, 1]) {
     c.beginPath();
     c.ellipse(cx + side * 18 * s, cy - r - 26 * s, 18 * s, 9 * s, side * -0.4, 0, Math.PI * 2);
     c.fill();
   }
-  // The head, chequered pink and yellow.
+  // The head, in his four colours.
   c.save();
   c.beginPath();
   c.arc(cx, cy, r, 0, Math.PI * 2);
   c.clip();
-  const square = 32 * s;
-  for (let i = -3; i < 4; i += 1) {
-    for (let j = -3; j < 4; j += 1) {
-      c.fillStyle = hexCss((i + j) % 2 === 0 ? PALETTE.keebCandyPink : PALETTE.markerLemon);
-      c.fillRect(cx + i * square - square / 2, cy + j * square - square / 2, square, square);
-    }
-  }
+  fillQuarters(c, cx, cy, r);
   c.restore();
   c.strokeStyle = ink;
   c.lineWidth = 7 * s;
@@ -332,7 +327,7 @@ function drawKeebKerb(c: CanvasRenderingContext2D, size: number): void {
   c.arc(cx, cy, r, 0, Math.PI * 2);
   c.stroke();
   // His face.
-  c.fillStyle = hexCss(PALETTE.blossomWhite);
+  c.fillStyle = hexCss(KEEB.face);
   c.beginPath();
   c.ellipse(cx, cy + 22 * s, 52 * s, 40 * s, 0, 0, Math.PI * 2);
   c.fill();
@@ -348,7 +343,7 @@ function drawKeebKerb(c: CanvasRenderingContext2D, size: number): void {
     c.arc(cx + side * 22 * s - 4 * s, cy + 9 * s, 4.5 * s, 0, Math.PI * 2);
     c.fill();
   }
-  c.fillStyle = hexCss(PALETTE.markerPink);
+  c.fillStyle = hexCss(KEEB.cheek);
   for (const side of [-1, 1]) {
     c.beginPath();
     c.ellipse(cx + side * 40 * s, cy + 34 * s, 9 * s, 6 * s, 0, 0, Math.PI * 2);

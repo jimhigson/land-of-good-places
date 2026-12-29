@@ -2,8 +2,10 @@ import type { LazyPart } from './LazyPart';
 import { PET_INVITE } from './petInvite/invites';
 import { chunkPart } from './lazyChunks';
 import { KEEB_KERB_PET_BODY } from '../art/models/pets';
+import { buildSparkMesh } from '../art/effects/flyingSparks';
 import { LAZY_BODIES } from './building/shops/catalogue';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
+import { ScreenPass } from './weather/screenPass';
 import { castleFloorFor } from './building/floors';
 import type * as FoodsModule from '../art/models/foods';
 import type * as ReptileHallModule from './reptileHouse/hall';
@@ -31,6 +33,13 @@ import type * as FountainAxolotlModule from './fountainAxolotl';
  * Deliberately tiny and free of the buildings themselves: `main.ts` imports
  * it, and the boot must not pay for a building to ask whether a room is in.
  */
+
+/**
+ * What two of the shows below share, 4 KB, kept in the boot: a third chunk could
+ * never be fetched again if it once failed (`check:boot-chunk`). Used here, or
+ * the bundler takes it for unwanted.
+ */
+Object.freeze([buildSparkMesh, ScreenPass]);
 
 /** Everything anybody eats, bite by bite: each room that has some waits for it. */
 export const FOODS = chunkPart<typeof FoodsModule>('the foods', 'src/art/models/foods.ts', () => import('../art/models/foods'));

@@ -89,6 +89,8 @@ describe("the castle's front door, with nothing provided up front", () => {
     await (await import('../../src/art/models/slideSteps')).SLIDE_STEPS_GLB.load();
     // And the ferris wheel's ticket booth, which `AnchorPlots` stands as it is built.
     await (await import('../../src/world/ticketBooth/model')).TICKET_BOOTH_MODEL.load();
+    // And the wheel's own kiosk, whose file holds the benches and engines of its cars.
+    await (await import('../../src/minigames/ferrisWheel/kioskModel')).FERRIS_KIOSK_MODEL.load();
     const { Physics } = await import('../../src/physics/Physics');
     const { AnchorPlots } = await import('../../src/world/AnchorPlots');
     const { IsoCamera } = await import('../../src/core/IsoCamera');

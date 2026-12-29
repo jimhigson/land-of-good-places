@@ -97,6 +97,7 @@ import { KeeperFace } from '../KeeperFaces';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KID_SKIN_TONES } from '../../art/models/kid';
+import { crowdHair } from '../../art/models/kidLooks';
 import { CharacterModel } from '../../entities/CharacterModel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
@@ -2821,7 +2822,7 @@ export class HotelInterior {
       const model = new CharacterModel(
         {
           skin: (KID_SKIN_TONES[rng.int(0, KID_SKIN_TONES.length - 1)] ?? KID_SKIN_TONES[1])!.colour,
-          hair: rng.pick(DINER_HAIRS),
+          hair: crowdHair(index, rng.unit(), DINER_HAIRS),
           outfit,
           outfitArms: outfit,
           shoe: PALETTE.shoe,
@@ -4134,7 +4135,7 @@ export class HotelInterior {
       // the counter is not the top of the asset, so there is no honest floor.
       top: desk.height,
     });
-    const reception = createKeeper({ look: KEEPER_LOOKS.reception });
+    const reception = createKeeper({ look: KEEPER_LOOKS.reception, speaks: true });
     // The receptionist is a person, and people in this park are scenery-soft
     // (see `NpcSystem.separate` for the one exception, which is a push rather
     // than a wall). She stands behind her own solid desk regardless.
@@ -4150,7 +4151,7 @@ export class HotelInterior {
     reception.root.position.y += 0.2;
     reception.root.position.z += 0.15;
     this.keepers.push(reception);
-    this.keeperFaces.push(new KeeperFace({ ...reception, front: RECEPTION_Z + DESK_HALF_Z - reception.root.position.z, counter: 3 }));
+    this.keeperFaces.push(new KeeperFace({ ...reception, front: RECEPTION_Z + DESK_HALF_Z - reception.root.position.z, counter: 3, saying: () => this.speech?.lines[this.speech.index] ?? null }));
     this.receptionist = reception;
     // Her speech bubble hangs over her own head and moves with nothing, because
     // she never moves. Parented to the lobby's shell so it vanishes with the

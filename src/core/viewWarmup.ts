@@ -1,5 +1,6 @@
 import { Frustum, Matrix4, Object3D, Sphere, type Camera, type Material, type Scene, type Sprite, type Texture, type Vector3, type WebGLRenderer } from 'three';
 import { edgesOfFace } from '../art/style/faceLine';
+import { texturesShownSoon } from '../art/style/materials';
 import { inkPassOf } from './inkPass';
 
 /**
@@ -272,8 +273,11 @@ export function texturesOf(material: Material, into: Set<Texture>): void {
   for (const value of Object.values(material)) {
     if (isUploadable(value)) into.add(value);
   }
-  const edges = edgesOfFace(material);
-  if (edges) into.add(edges);
+  for (const face of [(material as { map?: Texture | null }).map, ...texturesShownSoon(material)]) {
+    if (isUploadable(face)) into.add(face);
+    const edges = edgesOfFace(face);
+    if (edges) into.add(edges);
+  }
   const uniforms = (material as { uniforms?: Record<string, { value?: unknown } | undefined> }).uniforms;
   if (!uniforms) return;
   for (const uniform of Object.values(uniforms)) {

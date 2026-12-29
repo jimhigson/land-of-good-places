@@ -906,6 +906,13 @@ function companionsAboard(holder: RideHolder, before: number): void {
  * put-down rule's tolerance), none on the railway (the train's own answer).
  * A companion in a bed or at the pets' table is where its routine put it, and
  * is not asked where it stands.
+ *
+ * **Open: the reptile house's tortoise walks into a pet stood on its lap**, and
+ * whether one stands there turns on where it had pottered to. Counted on 29 Dec
+ * 2026: main b0fe337d9, 0 of 4 whole runs (three with the start moved on a
+ * little) and 0 of 180 rides alone, but 1 of 60 with a pet put by the lap's
+ * first bend as she hopped off; the ferris booth's branch, red on its commit
+ * 105086f43 and green on the next, with no pet or tortoise code changed.
  */
 function companionsBack(what: string, before: number): void {
   const line = parade.lineNow();
@@ -2844,6 +2851,8 @@ for (const [label, go] of [
   ['the /axolotl link', () => world.boardStallRide('fountainAxolotl')],
   ['the /planetarium-door link', () => world.planetarium.requestEnterDoor()],
   ['the /keeb-house link', () => world.boardStallRide('keebHouseDoor')],
+  ['the run up to the wheel, /ferris', () => world.boardStallRide('spaceFerrisWheelWalkUp')],
+  ['the /ferris-wheel link', () => world.boardStallRide('spaceFerrisWheelStand')],
   // Last: it brings some of the park's children to stand round her.
   ['the /snowballs link', () => world.boardStallRide('snowballs')],
 ] as const) {
@@ -3162,7 +3171,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.holder);': 'places',
   'src/world/entrance/ArrivalSequence.ts: player.endRide({': 'places',
   'src/world/ferrisWheel/FerrisWheelRide.ts: this.player.beginRide(this.holder);': 'rides',
-  'src/world/ferrisWheel/FerrisWheelRide.ts: this.player?.endRide({ x, y: terrainHeight(x, z), z });': 'rides',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: this.player?.endRide({ x, y: terrainHeight(x, z), z, facing });': 'rides',
   'src/world/fireworks/FireworksShow.ts: player.teleportTo(stand.x, stand.y, stand.z, stand.facing);': 'rides',
   'src/world/fireworks/FireworksShow.ts: player.beginRide(this.holder);': 'rides',
   'src/world/fireworks/FireworksShow.ts: this.player?.endRide({ x: stand.x, y: stand.y, z: stand.z, facing: stand.facing });': 'rides',
@@ -3194,6 +3203,8 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/library/Library.ts: player.beginRide(this.cushionHolder);': 'places',
   'src/world/library/Library.ts: player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);': 'places',
   'src/world/library/Library.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI);': 'rides',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI); #2': 'rides',
   'src/world/keebHouse/host.ts: player.teleport(stall.standX, stall.standZ, stall.definition.facing + Math.PI);': 'rides',
   'src/world/lift/Lift.ts: player.beginRide(this.holder);': 'rides',
   'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',

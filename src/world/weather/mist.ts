@@ -1,9 +1,7 @@
 import {
-  BufferGeometry,
   Color,
   DataTexture,
   DirectionalLight,
-  Float32BufferAttribute,
   Group,
   HalfFloatType,
   LinearFilter,
@@ -11,16 +9,15 @@ import {
   Mesh,
   NoBlending,
   NormalBlending,
-  OrthographicCamera,
   RedFormat,
   RepeatWrapping,
   RGFormat,
-  Scene,
   ShaderMaterial,
   UnsignedByteType,
   Vector2,
   Vector3,
   WebGLRenderTarget,
+  type BufferGeometry,
   type PerspectiveCamera,
   type Texture,
   type WebGLRenderer,
@@ -31,6 +28,7 @@ import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { CULLS_ITSELF } from '../cullSquares';
 import { WIND_ALONG } from '../bowColour';
 import { WEATHER_ORDER } from '../../core/inkPass';
+import { SCREEN_VERTEX, ScreenPass } from './screenPass';
 
 /**
  * **Mist lying on the ground, and rays of sun through the air**, laid over the
@@ -72,14 +70,6 @@ const RAY_SHARE = 4;
 const MIST_SHARE = 4;
 
 const metres = (value: number): string => value.toFixed(3);
-
-const SCREEN_VERTEX = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = position.xy * 0.5 + 0.5;
-    gl_Position = vec4(position.xy, 0.0, 1.0);
-  }
-`;
 
 /** From a pixel and its depth back to a place in the world. */
 const PLACE = /* glsl */ `
@@ -303,14 +293,12 @@ const SMALL_FRAGMENT = /* glsl */ `
 /** As strong as the sun gets at noon on a sunny day (`DayNight`). */
 const NOON_LIGHT = 2.05;
 
-const _size = /* @__PURE__ */ new Vector2();
 const _white = /* @__PURE__ */ new Color(1, 1, 1);
 
 export class Mist {
   readonly group = new Group();
   /** What is laid over the picture: in the see-through queue, over the lines and under glass and labels. Shown for the game's own view only (`WeatherShow.over`). */
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly screen = new BufferGeometry();
   private readonly noise: DataTexture;
   private readonly states: WebGLRenderTarget[] = [];
   private readonly rays: WebGLRenderTarget;
@@ -318,9 +306,7 @@ export class Mist {
   private readonly march: ShaderMaterial;
   private readonly small: WebGLRenderTarget;
   private readonly look: ShaderMaterial;
-  private readonly bench = new Scene();
-  private readonly quad: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly pass: ScreenPass;
   private owed = FIRST_STEPS * FLOW_STEP;
   private made = false;
   private readonly shared = {
@@ -335,7 +321,6 @@ export class Mist {
   };
 
   constructor() {
-    this.screen.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.noise = tiledNoise(CELLS);
     this.shared.uNoise.value = this.noise;
     const defines = {
@@ -361,16 +346,14 @@ export class Mist {
     // The same `uMist` as the layer's own.
     const uMist = { value: 0 };
     this.look = pass('mist-small', SMALL_FRAGMENT, { uMist });
-    this.quad = new Mesh(this.screen, this.step);
-    this.quad.frustumCulled = false;
-    this.bench.add(this.quad);
+    this.pass = new ScreenPass(this.step);
 
     const over = pass('mist', MIST_FRAGMENT, {
       uRays: { value: this.rays.texture }, uRaySize: { value: new Vector2(1, 1) }, uShade: { value: new Color() }, uLit: { value: new Color() },
       uSunlight: { value: new Color() }, uMist, uSmall: { value: this.small.texture }, uBeams: { value: 0 },
     });
     over.setValues({ transparent: true, premultipliedAlpha: true, blending: NormalBlending });
-    this.mesh = new Mesh(this.screen, over);
+    this.mesh = new Mesh(this.pass.screen, over);
     this.mesh.name = 'mist';
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -385,8 +368,8 @@ export class Mist {
       this.made = true;
       const target = renderer.getRenderTarget();
       this.flow(renderer);
-      this.draw(renderer, this.march, this.rays);
-      this.draw(renderer, this.look, this.small);
+      this.pass.draw(renderer, this.march, this.rays);
+      this.pass.draw(renderer, this.look, this.small);
       renderer.setRenderTarget(target);
     };
   }
@@ -439,28 +422,19 @@ export class Mist {
       const times = Math.min(Math.floor(this.owed / FLOW_STEP), MOST_STEPS);
       for (let i = 0; i < times; i += 1) this.flow(renderer);
       this.owed -= times * FLOW_STEP;
-      this.fit(renderer, target, this.small, MIST_SHARE);
-      this.draw(renderer, this.look, this.small);
+      this.pass.fit(renderer, target, this.small, MIST_SHARE);
+      this.pass.draw(renderer, this.look, this.small);
     }
     const map = light.shadow.map?.texture;
     if (uniforms['uBeams']!.value > 0.003 && map) {
-      this.fit(renderer, target, this.rays, RAY_SHARE);
+      this.pass.fit(renderer, target, this.rays, RAY_SHARE);
       (uniforms['uRaySize']!.value as Vector2).set(this.rays.width, this.rays.height);
       const m = this.march.uniforms;
       m['uShadow']!.value = map;
       (m['uShadowMatrix']!.value as Matrix4).copy(light.shadow.matrix);
-      this.draw(renderer, this.march, this.rays);
+      this.pass.draw(renderer, this.march, this.rays);
     }
     renderer.setRenderTarget(target);
-  }
-
-  /** Sizes `picture` to one part in `share` of what is being drawn into. */
-  private fit(renderer: WebGLRenderer, into: WebGLRenderTarget | null, picture: WebGLRenderTarget, share: number): void {
-    if (into) _size.set(into.width, into.height);
-    else renderer.getDrawingBufferSize(_size);
-    const w = Math.ceil(_size.x / share);
-    const h = Math.ceil(_size.y / share);
-    if (picture.width !== w || picture.height !== h) picture.setSize(w, h);
   }
 
   private flow(renderer: WebGLRenderer): void {
@@ -468,19 +442,13 @@ export class Mist {
     if (!from || !to) return;
     this.step.uniforms['uDt']!.value = FLOW_STEP;
     this.shared.uState.value = from.texture;
-    this.draw(renderer, this.step, to);
+    this.pass.draw(renderer, this.step, to);
     this.shared.uState.value = to.texture;
     this.states.reverse();
   }
 
-  private draw(renderer: WebGLRenderer, material: ShaderMaterial, target: WebGLRenderTarget): void {
-    this.quad.material = material;
-    renderer.setRenderTarget(target);
-    renderer.render(this.bench, this.flat);
-  }
-
   dispose(): void {
-    this.screen.dispose();
+    this.pass.dispose();
     this.noise.dispose();
     this.rays.dispose();
     this.small.dispose();

@@ -617,7 +617,9 @@ function depthProxies(scene: Object3D, camera: Camera, vsm: boolean, casters: re
     target['displacementMap'] = source.displacementMap ?? null;
     target['displacementScale'] = source.displacementScale ?? 1;
     target['displacementBias'] = source.displacementBias ?? 0;
-    const proxy = Object.create(object) as Mesh;
+    // A plain copy, and not `Object.create(object)`: an object that is another's prototype is
+    // kept in a slow form for good, and every walk of the park's graph took 4 times as long after it.
+    const proxy = Object.assign(Object.create(Object.getPrototypeOf(object) as object) as Mesh, object);
     proxy.material = depth;
     proxies.push(proxy);
   };

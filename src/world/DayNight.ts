@@ -461,6 +461,7 @@ export class DayNight implements GameSystem {
   private time = gameStore.get().world.timeOfDay;
   private days = gameStore.get().world.dayCount;
   private nightFactorValue = 0;
+  private clockNightValue = 0;
   private lightsOnValue = false;
   private paused = false;
   /**
@@ -605,6 +606,11 @@ export class DayNight implements GameSystem {
     return this.nightFactorValue;
   }
 
+  /** How dark it is down in the park by the clock alone, wherever the sky is taken. */
+  get clockNight(): number {
+    return this.clockNightValue;
+  }
+
   /** How far towards space the sky is taken. See {@link setSpaceFactor}. */
   get spaceFactor(): number {
     return this.spaceFactorValue;
@@ -652,7 +658,7 @@ export class DayNight implements GameSystem {
   }
 
   /** Towards whichever of the two is up, whose shadows they are. */
-  private get castingFrom(): Vector3 {
+  get castingFrom(): Readonly<Vector3> {
     return this.moonIsKey ? this.moonDirection : this.sunDirection;
   }
 
@@ -1130,6 +1136,7 @@ export class DayNight implements GameSystem {
     // is how dark the sky is being asked to look, space included, and is what
     // the park's lights come on by. See `setSpaceFactor`.
     const clockNight = 1 - daylight;
+    this.clockNightValue = clockNight;
     this.nightFactorValue = Math.max(clockNight, this.spaceFactorValue);
 
     // Hysteresis on the fairy lights so they don't flicker around the

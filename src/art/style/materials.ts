@@ -104,10 +104,19 @@ export function ownTextures(material: Material, textures: Iterable<Texture>): vo
   (material as unknown as HasUserData).userData[OWNED_TEXTURES] = [...textures];
 }
 
+const shownSoon = new WeakMap<Material, readonly Texture[]>();
+/** Pictures `material` will be swapped to in play, for the warm-ups to upload with the one it shows (`core/viewWarmup.ts`). */
+export function showSoon(material: Material, textures: readonly Texture[]): void {
+  shownSoon.set(material, textures);
+}
+export const texturesShownSoon = (material: Material): readonly Texture[] => shownSoon.get(material) ?? [];
+
 /** three's clone drops the shader's own additions: a face keeps its line (`faceLine.ts`). */
 function inkedClone<T extends Material>(material: T): T {
   const clone = material.clone();
   inkFace(clone);
+  const soon = shownSoon.get(material);
+  if (soon) shownSoon.set(clone, soon);
   return clone;
 }
 

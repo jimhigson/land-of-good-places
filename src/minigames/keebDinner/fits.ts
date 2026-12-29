@@ -1,5 +1,5 @@
 import { Mesh, Vector3, type Object3D } from 'three';
-import { outInMouth } from './bigMouth';
+import { outInMouth } from '../keebKerb/mouth';
 
 /** Every corner of a dish, as it stands. */
 export function cornersOf(thing: Object3D): readonly Vector3[] {

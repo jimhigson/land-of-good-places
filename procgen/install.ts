@@ -12,7 +12,6 @@ import './world/boundaryRadii';
 import { createPlanSolver } from './world/planSolver';
 import { solveWorldPhase } from './world/worldPhaseSolver';
 import { recordBuilt, searchBridgeFootprints } from './world/builtDecisions';
-import { planFerrisExit } from './world/ferrisExit';
 import { planSlideLegs } from './world/slide/legs';
 import { planCruiserPylons } from './world/coaster/pylons';
 import { planCruiserStation } from './world/coaster/station';
@@ -23,7 +22,6 @@ installParkSolver({
   worldPhase: solveWorldPhase,
   desirePaths: (view) => layDesirePaths(view),
   bridgeFootprints: searchBridgeFootprints,
-  ferrisExit: () => recordBuilt('ferrisExit', planFerrisExit()),
   slideLegs: (points, isClear) => recordBuilt('slideLegs', planSlideLegs(points, isClear)),
   cruiserStation: (route, arrive, cartHalfWidth, world, plot) => recordBuilt('cruiserStation', planCruiserStation(route, arrive, cartHalfWidth, world, plot)),
   cruiserPylons: (route, isClear, clearTreesNear) => recordBuilt('pylons', planCruiserPylons(route, isClear, clearTreesNear)),
