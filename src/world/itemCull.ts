@@ -2280,6 +2280,8 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   for (const confetti of named(world.railRace.group, 'railracer:confetti')) leftToThree.push({ name: 'particles', root: confetti });
   leftToThree.push({ name: 'highlights', root: game.highlights });
   leftToThree.push({ name: 'ferris ride', root: world.ferrisWheel.group });
+  // In the scene only while it can be seen (`CastleShow.showFor`), and all of it in one room.
+  leftToThree.push({ name: 'castle show', root: world.castleShow.root });
   // One small animal, and only until it is her pet.
   leftToThree.push({ name: 'fountain axolotl', root: world.fountainAxolotl.root });
   // The fireworks' children cull and pack themselves, and their sparks are one draw flown in the shader.

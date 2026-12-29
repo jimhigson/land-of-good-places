@@ -1,0 +1,541 @@
+import { BoxGeometry, BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type Camera, type Object3D } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { KID_SKIN_TONES } from '../../../art/models/kid';
+import type { Physics } from '../../../physics/Physics';
+import type { SolidShape } from '../../../physics/solids';
+import { toonMaterial } from '../../../art/style/materials';
+import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
+import { KID_HEIGHT } from '../../../art/models/kidHeight';
+import { BUILDING_SLAB } from '../../../core/constants';
+import { CART_ENVELOPE } from '../../coaster/cart';
+import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../../coaster/castleWindows';
+import type { CoasterRoute } from '../../coaster/route';
+import { markBentOntoSphere, sphereSegments } from '../../geo/warp';
+import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_WALL_HEIGHT, WINDOW_HALF_WIDTH, WINDOW_TRACK_Y } from '../cruiserWindow';
+import { ENTRANCE_MAX_X, ENTRANCE_MIN_X } from '../frontDoor';
+import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
+import { FLOOR_COLOURS, SHOW_CLOTHS, SHOW_COLOURS, SHOW_GLOWS } from './colours';
+import { castlePass, type CastlePass } from './pass';
+import { Copies, Seen } from './Copies';
+import { KNIGHT_SIZE, Knights, standing, type KnightSpot } from './Knights';
+import { painted, showPart, showThing } from './props';
+import { CASTLE_DOOR_HEIGHT } from '../Shell';
+import { SolidCars } from './SolidCars';
+import { RoomSight, type Opening } from './sight';
+
+/** The raised floor's top at the windows, castle-local: a small step under their sills. */
+export const SHOW_FLOOR_Y = WINDOW_SILL_Y - 0.2;
+/** And between them, a ramp down from either window: low enough to stand under the track with a train going over. */
+export const SHOW_TRENCH_Y = Math.min(SHOW_FLOOR_Y, WINDOW_TRACK_Y - CART_ENVELOPE.below - KID_HEIGHT - 0.05);
+/** The underside: over the front door's top, so it is never in the doorway. The trench hangs below it. */
+const UNDER_Y = 3.9;
+const TRENCH_THICK = 0.12;
+/** The two stages' top: high enough that a knight looks her in the eye. */
+export const SHOW_STAGE_Y = SHOW_FLOOR_Y + 1.1;
+/** From the track's middle line to the foot of either stage: clear of the window's stone surround. */
+export const SHOW_STAGE_GAP = WINDOW_HALF_WIDTH + 0.35;
+/** Nothing on show comes nearer the cars' own sweep than this, metres. */
+export const SHOW_CLEARANCE = 0.9;
+/** The nearest to the middle line anything taller than the track may stand. */
+const KEEP_OFF = CART_ENVELOPE.halfWidth + SHOW_CLEARANCE;
+const CARPET_HALF = 1.05;
+const TILE = 1.5;
+const PLINTH = 0.32;
+/** How high a suit's hands are. */
+const HANDS_Y = 1.12;
+
+/** Things already in place, in the castle's own flat metres: what is drawn, and what of it is solid and how. */
+class Placed {
+  readonly drawn: BufferGeometry[] = [];
+  readonly solid: { readonly geometry: BufferGeometry; readonly shape: SolidShape; readonly what: string }[] = [];
+
+  /** The floor, all drawn as one: cut in lengths, an ink line would show at every cut. */
+  ground: BufferGeometry[] = [];
+
+  add(geometry: BufferGeometry, what?: string, shape: SolidShape = 'hull'): void {
+    this.drawn.push(geometry);
+    if (what) this.solid.push({ geometry: geometry.clone(), shape, what });
+  }
+}
+
+/**
+ * **What is on show inside the castle, for whoever flies through it.**
+ *
+ * Jim, 28 December 2026: *"when the sky ride goes through the castle, the castle
+ * interior from that perspective looks quite blank. Add suits of armour etc and
+ * displays such as animated knights waving, on a raised floor. This will be
+ * hidden almost all the time so only render it selectively"*.
+ *
+ * The floor and its two stages are laid along the route itself ({@link castlePass}),
+ * and everything is bent onto the planet as the castle round it is.
+ *
+ * **Drawn only while it can be seen** ({@link RoomSight}, asked each frame of the
+ * camera about to draw by {@link showFor}): otherwise its root is out of the
+ * scene (`DrawnSpaces`), and nothing in it moves. It starts in the scene, so the
+ * park's warm-up behind the opening screen readies its shaders and uploads its
+ * shapes with everything else.
+ */
+export class CastleShow {
+  readonly root = new Group();
+  /** The castle has turned to glass, so she can be seen behind it (`buildingOccluder.ts`). */
+  wallsAreGlass = false;
+  private readonly sight: RoomSight | null;
+  private readonly knights: Knights | null = null;
+  private readonly suits: Copies | null = null;
+  private readonly suitsAt: readonly Matrix4[] = [];
+  /** Everything that keeps still, in lengths of the room. */
+  private readonly sections: readonly Mesh[] = [];
+  private elapsed = 0;
+  private cars: SolidCars | null = null;
+  /** She is in there, or in the air close by: it is solid to her, so it is drawn whatever the camera's side of the walls. */
+  private sheIsNear = false;
+
+  constructor(route: CoasterRoute, cars: readonly Object3D[], physics: Physics) {
+    this.root.name = 'castle-show';
+    const pass = castlePass(route);
+    if (!pass) {
+      this.sight = null;
+      this.root.visible = false;
+      return;
+    }
+    castleToWorld(ORIGIN, this.root.position);
+    castleQuaternionAt(ORIGIN, this.root.quaternion);
+    this.root.updateMatrixWorld(true);
+
+    const placed = new Placed();
+    const alight = new Placed();
+    layFloor(pass, placed);
+    standSuits(pass, placed);
+    hangCeiling(pass, placed);
+    dressWalls(placed, alight);
+    standShow(pass, placed);
+    const paint = toonMaterial(0xffffff, { vertexColors: true, glow: GLOW });
+    this.sections = [placed.ground, ...sectioned(placed.drawn)].map((some, i) => {
+      const mesh = new Mesh(this.stood(some), paint);
+      mesh.name = `castle-show:still-${i}`;
+      mesh.receiveShadow = true;
+      return mesh;
+    });
+    const flames = new Mesh(this.stood(alight.drawn), toonMaterial(0xffffff, { vertexColors: true, glow: 1 }));
+    flames.name = 'castle-show:flames';
+    for (const mesh of [...this.sections, flames]) mesh.userData[NOT_IN_SHADOW_MAP] = true;
+    this.root.add(...this.sections, flames);
+    const toRoot = new Matrix4().copy(this.root.matrixWorld).invert();
+    const suits = suitSpots(pass);
+    this.suitsAt = suits.map(({ x, z, yaw }) => standing(new Vector3(x, SHOW_STAGE_Y + PLINTH, z), 1, toRoot).multiply(_place.makeRotationY(yaw)));
+    this.suits = new Copies(this.root, this.suitsAt, [
+      { name: 'suit', geometry: showPart('suit', (colour) => colour !== 'cloth'), material: paint },
+      { name: 'suit-plume', geometry: showPart('suit', (colour) => colour === 'cloth'), material: toonMaterial(0xffffff, { glow: GLOW }), colours: suits.map(({ cloth }) => cloth) },
+    ]);
+    const spots = knightSpots(pass);
+    this.knights = new Knights(spots, GLOW, toRoot);
+    this.root.add(this.knights.group);
+    // **Solid, all of it, always**: she can fly in at the windows with a
+    // jetpack. The flags on their strings are cloth over her head, and are not.
+    for (const { x, y, z, yaw } of spots) {
+      placed.solid.push({ geometry: showThing('knight').scale(KNIGHT_SIZE, KNIGHT_SIZE, KNIGHT_SIZE).applyMatrix4(_place.makeRotationY(yaw).setPosition(x, y, z)), shape: 'hull', what: 'castle knight' });
+    }
+    physics.ownedBy('castle show', () => {
+      for (const { geometry, shape, what } of placed.solid) {
+        const as = new Mesh(this.stood([geometry]), paint);
+        as.position.copy(this.root.position);
+        as.quaternion.copy(this.root.quaternion);
+        physics.solid(as, shape, what);
+      }
+      this.cars = new SolidCars(physics, cars, (car) => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3));
+    });
+
+    this.sight = new RoomSight(openings(), [...boxes(UNDER_Y, CASTLE_WALL_HEIGHT), ...boxes(SHOW_TRENCH_Y - TRENCH_THICK, UNDER_Y, trenchReach(pass))], (eye) => isInside(eye));
+  }
+
+  /** Puts it in the scene for this picture, or takes it out. Before the picture is drawn. */
+  showFor(camera: Camera): void {
+    if (!this.sight) return;
+    const drawn = this.sheIsNear || (!this.wallsAreGlass && this.sight.by(camera));
+    this.root.visible = drawn;
+    if (!drawn) return;
+    // Posed for this very picture, so nobody is seen where they were left, and
+    // only what is in it: nothing behind her, or off to the side.
+    const seen = _seen.by(camera, this.root.matrixWorld);
+    this.knights?.pose(this.elapsed, _p.setFromMatrixPosition(camera.matrixWorld), seen);
+    this.suits?.pose(this.suitsAt, seen);
+    for (const mesh of this.sections) mesh.visible = seen.frustum.intersectsBox(mesh.geometry.boundingBox!);
+  }
+
+  /** Once a frame, after the cars have moved. */
+  update(elapsed: number, her: Vector3): void {
+    this.elapsed = elapsed;
+    this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
+    this.cars?.update();
+  }
+
+  /** Everything in `placed`, joined, bent as the castle is, in the root's own frame. */
+  private stood(placed: BufferGeometry[]): BufferGeometry {
+    const joined = mergeGeometries(placed);
+    if (!joined) throw new Error('castleShow: its pieces do not join');
+    const toRoot = new Matrix4().copy(this.root.matrixWorld).invert();
+    const turn = new Quaternion();
+    const back = this.root.quaternion.clone().invert();
+    const position = joined.getAttribute('position');
+    const normal = joined.getAttribute('normal');
+    for (let i = 0; i < position.count; i += 1) {
+      _p.fromBufferAttribute(position, i);
+      castleQuaternionAt(_p, turn).premultiply(back);
+      castleToWorld(_p, _p).applyMatrix4(toRoot);
+      position.setXYZ(i, _p.x, _p.y, _p.z);
+      _p.fromBufferAttribute(normal, i).applyQuaternion(turn);
+      normal.setXYZ(i, _p.x, _p.y, _p.z);
+    }
+    joined.computeBoundingSphere();
+    joined.computeBoundingBox();
+    return markBentOntoSphere(joined);
+  }
+}
+
+/** How many lengths the room is drawn in. */
+const SECTIONS = 4;
+
+/** `pieces` by which length of the room each stands in. */
+function sectioned(pieces: readonly BufferGeometry[]): BufferGeometry[][] {
+  const found: BufferGeometry[][] = Array.from({ length: SECTIONS }, () => []);
+  for (const piece of pieces) {
+    piece.computeBoundingBox();
+    const middle = piece.boundingBox!.getCenter(_p).x;
+    found[Math.min(SECTIONS - 1, Math.max(0, Math.floor(((middle + CASTLE_INNER_X) / (CASTLE_INNER_X * 2)) * SECTIONS)))]!.push(piece);
+  }
+  return found.filter((some) => some.length > 0);
+}
+
+const _seen = new Seen();
+const ORIGIN = new Vector3();
+const _p = new Vector3();
+
+/** A little light of its own, as every room's walls have: the sun does not reach in here at night. */
+const GLOW = 0.3;
+
+/** A slab of the room from `low` to `high`, as the corners of a few boxes along it: short, so none of them bends with the ground to speak of. */
+function boxes(low: number, high: number, [back, front]: readonly [number, number] = [-CASTLE_INNER_Z, CASTLE_INNER_Z]): Vector3[][] {
+  const found: Vector3[][] = [];
+  const long = (CASTLE_INNER_X * 2) / 6;
+  for (let i = 0; i < 6; i += 1) {
+    const box: Vector3[] = [];
+    for (const x of [i, i + 1]) for (const y of [low, high]) for (const z of [back, front]) box.push(castleToWorld(new Vector3(x * long - CASTLE_INNER_X, y, z), new Vector3()));
+    found.push(box);
+  }
+  return found;
+}
+
+/** From one side of the trench to the other, wherever the track is. */
+function trenchReach(pass: CastlePass): [number, number] {
+  let low = Infinity;
+  let high = -Infinity;
+  for (let x = -CASTLE_INNER_X; x <= CASTLE_INNER_X; x += 0.5) {
+    low = Math.min(low, pass.zAt(x) - SHOW_STAGE_GAP);
+    high = Math.max(high, pass.zAt(x) + SHOW_STAGE_GAP);
+  }
+  return [low, high];
+}
+
+/** How near the room, metres, she counts as being in it: before she could touch anything there. */
+const HER_REACH = 3;
+
+const _inside = new Vector3();
+function isInside(eye: Vector3, about = 0.5): boolean {
+  worldToCastle(eye, _inside);
+  return Math.abs(_inside.x) <= CASTLE_INNER_X + about && Math.abs(_inside.z) <= CASTLE_INNER_Z + about && _inside.y >= 0 && _inside.y <= CASTLE_WALL_HEIGHT;
+}
+
+/** Every way to see in: the Skyride's windows, and the front door below. */
+function openings(): Opening[] {
+  const at = (x: number, y: number, z: number): Vector3 => castleToWorld(new Vector3(x, y, z), new Vector3());
+  const found = CASTLE_WINDOWS.map(({ wall, minZ, maxZ }) => {
+    const x = wall === 'east' ? CASTLE_INNER_X : -CASTLE_INNER_X;
+    return { corners: [at(x, WINDOW_SILL_Y, minZ), at(x, WINDOW_HEAD_Y, minZ), at(x, WINDOW_HEAD_Y, maxZ), at(x, WINDOW_SILL_Y, maxZ)] };
+  });
+  const top = CASTLE_DOOR_HEIGHT;
+  found.push({ corners: [at(ENTRANCE_MIN_X, 0, CASTLE_INNER_Z), at(ENTRANCE_MIN_X, top, CASTLE_INNER_Z), at(ENTRANCE_MAX_X, top, CASTLE_INNER_Z), at(ENTRANCE_MAX_X, 0, CASTLE_INNER_Z)] });
+  return found;
+}
+
+/** A thing from the kit, stood at a spot and turned to face `yaw` (0 is +Z). */
+function stand(placed: Placed, geometry: BufferGeometry, x: number, y: number, z: number, yaw = 0, what?: string, shape?: SolidShape): void {
+  placed.add(geometry.applyMatrix4(_place.makeRotationY(yaw).setPosition(x, y, z)), what, shape);
+}
+const _place = new Matrix4();
+
+/** Four corners to a flat, painted tile, going round it as seen from its front. */
+class Tiles {
+  private readonly position: number[] = [];
+  private readonly normal: number[] = [];
+  private readonly index: number[] = [];
+  private readonly runs: BufferGeometry[] = [];
+
+  add(a: Vector3, b: Vector3, c: Vector3, d: Vector3, colour: number): void {
+    const n = new Vector3().crossVectors(new Vector3().subVectors(b, a), new Vector3().subVectors(c, a)).normalize();
+    this.position.length = this.normal.length = this.index.length = 0;
+    for (const p of [a, b, c, d]) {
+      this.position.push(p.x, p.y, p.z);
+      this.normal.push(n.x, n.y, n.z);
+    }
+    this.index.push(0, 1, 2, 0, 2, 3);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
+    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
+    geometry.setIndex([...this.index]);
+    this.runs.push(painted(geometry, colour));
+  }
+
+  /** One flag on a string: a triangle under `a`..`b`, seen from both sides. */
+  flag(a: Vector3, b: Vector3, drop: number, colour: number): void {
+    const tip = new Vector3().addVectors(a, b).multiplyScalar(0.5);
+    tip.y -= drop;
+    this.add(a, b, tip, tip, colour);
+    this.add(b, a, tip, tip, colour);
+  }
+
+  into(placed: Placed, what?: string): void {
+    (what ? placed.ground : placed.drawn).push(...this.runs);
+    if (what) placed.solid.push({ geometry: mergeGeometries(this.runs)!, shape: 'mesh', what });
+  }
+}
+
+/**
+ * The floor: tiled, wall to wall, with the red carpet under the track and a
+ * stage up either side of it, each cut to the line the track takes.
+ */
+function layFloor(pass: CastlePass, placed: Placed): void {
+  const tiles = new Tiles();
+  const columns = Math.round((CASTLE_INNER_X * 2) / TILE);
+  const xs = Array.from({ length: columns + 1 }, (_, i) => -CASTLE_INNER_X + (CASTLE_INNER_X * 2 * i) / columns);
+  const at = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
+  const back = -CASTLE_INNER_Z;
+  const front = CASTLE_INNER_Z;
+  for (let i = 0; i < columns; i += 1) {
+    const x0 = xs[i]!;
+    const x1 = xs[i + 1]!;
+    const c0 = pass.zAt(x0);
+    const c1 = pass.zAt(x1);
+    // The trench is level but for its first and last columns, which are ramps up to the windows.
+    const f0 = i === 0 ? SHOW_FLOOR_Y : SHOW_TRENCH_Y;
+    const f1 = i === columns - 1 ? SHOW_FLOOR_Y : SHOW_TRENCH_Y;
+    /** A strip of the trench's floor, from `a` to `b` off the middle line. */
+    const strip = (a: number, b: number, colour: number): void =>
+      tiles.add(at(x0, f0, c0 + a), at(x0, f0, c0 + b), at(x1, f1, c1 + b), at(x1, f1, c1 + a), colour);
+    strip(-SHOW_STAGE_GAP, -CARPET_HALF - 0.12, FLOOR_COLOURS.step);
+    strip(-CARPET_HALF - 0.12, -CARPET_HALF, FLOOR_COLOURS.carpetEdge);
+    strip(-CARPET_HALF, CARPET_HALF, FLOOR_COLOURS.carpet);
+    strip(CARPET_HALF, CARPET_HALF + 0.12, FLOOR_COLOURS.carpetEdge);
+    strip(CARPET_HALF + 0.12, SHOW_STAGE_GAP, FLOOR_COLOURS.step);
+    for (const side of [-1, 1] as const) {
+      const edge0 = c0 + side * SHOW_STAGE_GAP;
+      const edge1 = c1 + side * SHOW_STAGE_GAP;
+      // The stage's front: a step of stone and a gold line along its top.
+      const face = (low0: number, low1: number, high: number, colour: number): void => {
+        const corners = [at(x0, low0, edge0), at(x1, low1, edge1), at(x1, high, edge1), at(x0, high, edge0)] as const;
+        if (side < 0) tiles.add(...corners, colour);
+        else tiles.add(corners[1], corners[0], corners[3], corners[2], colour);
+      };
+      face(f0, f1, SHOW_STAGE_Y - 0.16, FLOOR_COLOURS.step);
+      face(SHOW_STAGE_Y - 0.16, SHOW_STAGE_Y - 0.16, SHOW_STAGE_Y, FLOOR_COLOURS.edge);
+      // Its top, in squares as near the same size as the room allows.
+      const wall = side < 0 ? back : front;
+      const rows = Math.max(1, Math.round(Math.abs(wall - pass.zAt(0) - side * SHOW_STAGE_GAP) / TILE));
+      for (let r = 0; r < rows; r += 1) {
+        const z = (edge: number, k: number): number => edge + ((wall - edge) * k) / rows;
+        const [near, far] = side < 0 ? [r + 1, r] : [r, r + 1];
+        tiles.add(at(x0, SHOW_STAGE_Y, z(edge0, near)), at(x0, SHOW_STAGE_Y, z(edge0, far)), at(x1, SHOW_STAGE_Y, z(edge1, far)), at(x1, SHOW_STAGE_Y, z(edge1, near)), (i + r) % 2 === 0 ? FLOOR_COLOURS.light : FLOOR_COLOURS.dark);
+      }
+    }
+  }
+  // The underside, over the hall behind the front door: the stages' and the trench's, and the trench's two sides.
+  const [left, right] = trenchReach(pass);
+  const deep = SHOW_TRENCH_Y - TRENCH_THICK;
+  for (let i = 0; i < SECTIONS; i += 1) {
+    const x0 = -CASTLE_INNER_X + (CASTLE_INNER_X * 2 * i) / SECTIONS;
+    const x1 = x0 + (CASTLE_INNER_X * 2) / SECTIONS;
+    for (const [y, near, far] of [
+      [UNDER_Y, back, left],
+      [deep, left, right],
+      [UNDER_Y, right, front],
+    ] as const) {
+      tiles.add(at(x0, y, near), at(x1, y, near), at(x1, y, far), at(x0, y, far), FLOOR_COLOURS.under);
+    }
+    tiles.add(at(x1, deep, left), at(x0, deep, left), at(x0, UNDER_Y, left), at(x1, UNDER_Y, left), FLOOR_COLOURS.under);
+    tiles.add(at(x0, deep, right), at(x1, deep, right), at(x1, UNDER_Y, right), at(x0, UNDER_Y, right), FLOOR_COLOURS.under);
+  }
+  tiles.into(placed, 'castle show floor');
+}
+
+/** How far off the middle line the front row stands: a plinth's half and its halberd clear of {@link KEEP_OFF}. */
+const FRONT_ROW = Math.max(SHOW_STAGE_GAP + 0.72, KEEP_OFF + 0.95);
+
+/** Facing the track from `side` of it, turned a little to meet whoever is coming. */
+function facing(pass: CastlePass, side: 1 | -1): number {
+  const meet = 0.45;
+  return side < 0 ? -pass.along * meet : Math.PI + pass.along * meet;
+}
+
+interface SuitSpot {
+  readonly x: number;
+  readonly z: number;
+  readonly yaw: number;
+  readonly holds: 'halberd' | 'sword';
+  readonly cloth: number;
+}
+
+/** Suits of armour, down both sides. */
+function suitSpots(pass: CastlePass): SuitSpot[] {
+  const spots: readonly (readonly [x: number, side: 1 | -1, holds: 'halberd' | 'sword'])[] = [
+    [-8.2, -1, 'halberd'],
+    [-7, 1, 'sword'],
+    [-2.6, -1, 'sword'],
+    [-1.4, 1, 'halberd'],
+    [3, -1, 'halberd'],
+    [4.2, 1, 'sword'],
+  ];
+  return spots.map(([ahead, side, holds], i) => {
+    const x = ahead * pass.along;
+    return { x, z: pass.zAt(x) + side * FRONT_ROW, yaw: facing(pass, side), holds, cloth: SHOW_CLOTHS[i % SHOW_CLOTHS.length]! };
+  });
+}
+
+/** Their plinths, and what they hold: the suits themselves are copies of one ({@link Copies}). */
+function standSuits(pass: CastlePass, placed: Placed): void {
+  for (const { x, z, yaw, holds } of suitSpots(pass)) {
+    stand(placed, showThing('plinth'), x, SHOW_STAGE_Y, z, yaw, 'castle show plinth', 'mesh');
+    const top = SHOW_STAGE_Y + PLINTH;
+    placed.solid.push({ geometry: showThing('suit').applyMatrix4(_place.makeRotationY(yaw).setPosition(x, top, z)), shape: 'hull', what: 'suit of armour' });
+    // In both its hands, leaning out so its face is seen.
+    const lean = holds === 'halberd' ? -0.24 : 0;
+    stand(placed, showThing(holds).translate(0, -HANDS_Y, 0).rotateZ(lean).translate(0, HANDS_Y + (lean ? 0.03 : 0), 0.42), x, top, z, yaw, `suit of armour's ${holds}`);
+  }
+}
+
+/** A beam without the faces nobody can see: its top, up inside the roof, and its two ends, against the walls. */
+function beam(box: BoxGeometry): BoxGeometry {
+  const index = [...box.getIndex()!.array];
+  for (const hidden of [5, 4, 2]) {
+    const { start, count } = box.groups[hidden]!;
+    index.splice(start, count);
+  }
+  box.setIndex(index);
+  return box;
+}
+
+/** Where the beams cross, along the way she goes: clear of the plumes under them. */
+const BEAMS = [-9.6, -6.2, -3.4, -0.6, 2.2, 5.8, 9.6] as const;
+const BEAM_LOW = CASTLE_WALL_HEIGHT - BUILDING_SLAB - 0.3;
+/** Off the middle line to a banner's own middle. */
+const BANNER_OFF = 3.35;
+
+/** Beams under the roof, a banner either side of the track on each, and strings of flags between: all above the windows' heads where they cross the track. */
+function hangCeiling(pass: CastlePass, placed: Placed): void {
+  BEAMS.forEach((ahead, i) => {
+    const x = ahead * pass.along;
+    placed.add(painted(plain(beam(new BoxGeometry(0.34, 0.36, CASTLE_INNER_Z * 2, 1, 1, sphereSegments(CASTLE_INNER_Z * 2)))).translate(x, BEAM_LOW + 0.18, 0), SHOW_COLOURS.wood), 'castle show beam');
+    for (const side of [-1, 1] as const) {
+      stand(placed, showThing('banner', SHOW_CLOTHS[(i * 2 + (side > 0 ? 3 : 0)) % SHOW_CLOTHS.length]), x, BEAM_LOW - 0.03, pass.zAt(x) + side * BANNER_OFF, (-pass.along * Math.PI) / 2, 'castle show banner');
+    }
+  });
+  const flags = new Tiles();
+  for (const ahead of [-7.9, -2, 4, 7.7]) {
+    const x = ahead * pass.along;
+    const count = 13;
+    const half = 3.4;
+    const line = (k: number): Vector3 => {
+      const u = (k / count) * 2 - 1;
+      return new Vector3(x, WINDOW_HEAD_Y + FLAG + 0.12 + 0.3 * u * u, pass.zAt(x) + u * half);
+    };
+    for (let k = 0; k < count; k += 1) flags.flag(line(k), line(k + 1), FLAG, SHOW_CLOTHS[k % SHOW_CLOTHS.length]!);
+  }
+  flags.into(placed);
+}
+const FLAG = 0.34;
+
+/** `geometry` with no picture on it, to join the kit's. */
+function plain(geometry: BufferGeometry): BufferGeometry {
+  geometry.deleteAttribute('uv');
+  return geometry;
+}
+
+/** Shields, swords and torches round the walls. */
+function dressWalls(placed: Placed, alight: Placed): void {
+  const hang = (name: string, x: number, y: number, z: number, yaw: number, cloth?: number): void => {
+    stand(placed, showPart(name, (colour) => !SHOW_GLOWS.has(colour), cloth), x, y, z, yaw, `castle show ${name}`);
+    if (name === 'torch') stand(alight, showPart(name, (colour) => SHOW_GLOWS.has(colour)), x, y, z, yaw);
+  };
+  let n = 0;
+  const cloth = (): number => SHOW_CLOTHS[n++ % SHOW_CLOTHS.length]!;
+  for (const [z, yaw] of [
+    [-CASTLE_INNER_Z, 0],
+    [CASTLE_INNER_Z, Math.PI],
+  ] as const) {
+    for (const x of [-7.6, -2.5, 2.6, 7.7]) hang('torch', x, 6.5, z, yaw);
+    for (const x of [-5, 5.2]) {
+      hang('crossed', x, 6.9, z, yaw);
+      hang('shield', x, 6.9, z + (yaw ? -0.09 : 0.09), yaw, cloth());
+    }
+    hang('shield', 0, 6.9, z, yaw, cloth());
+  }
+  // Either side of the windows she comes in and goes out by.
+  for (const { wall, minZ, maxZ } of CASTLE_WINDOWS) {
+    const out = wall === 'east' ? 1 : -1;
+    const x = out * CASTLE_INNER_X;
+    const yaw = (-out * Math.PI) / 2;
+    for (const [edge, side] of [
+      [minZ, -1],
+      [maxZ, 1],
+    ] as const) {
+      hang('torch', x, 6.5, edge + side * 1.05, yaw);
+      hang('crossed', x, 6.9, edge + side * 2.6, yaw);
+      hang('shield', x - out * 0.09, 6.9, edge + side * 2.6, yaw, cloth());
+    }
+  }
+}
+
+/** Behind the front rows: the throne and who is on it, the treasure, racks of swords and a horse. */
+function standShow(pass: CastlePass, placed: Placed): void {
+  const on = (name: string, ahead: number, off: number, up = 0, turn = 0, cloth?: number): void => {
+    const x = ahead * pass.along;
+    const side = off < 0 ? -1 : 1;
+    stand(placed, showThing(name, cloth), x, SHOW_STAGE_Y + up, pass.zAt(x) + off, facing(pass, side) + turn, `castle show ${name}`, name === 'dais' || name === 'throne' ? 'mesh' : 'hull');
+  };
+  const royal = SHOW_COLOURS.ruby;
+  on('dais', -1.4, 6.6, 0, 0, royal);
+  on('throne', -1.4, 6.9, DAIS, 0, royal);
+  on('mouse', -1.4, 6.8, DAIS + SEAT);
+  on('chest', 2.2, 5.9, 0, 0.2);
+  on('chest', 5.8, 5.5, 0, -0.2);
+  on('horse', -5.8, -5.2, 0, 0.6);
+  on('chest', 3.4, -5.3);
+  for (const x of [-7.8, 7.8]) {
+    stand(placed, showThing('rack'), x, SHOW_STAGE_Y, CASTLE_INNER_Z - 0.4, Math.PI, 'castle show rack');
+    stand(placed, showThing('rack'), x, SHOW_STAGE_Y, -CASTLE_INNER_Z + 0.4, 0, 'castle show rack');
+  }
+}
+/** The throne's step, and its cushion above that. */
+const DAIS = 0.44;
+const SEAT = 0.62;
+
+/** The knights, between the suits. */
+function knightSpots(pass: CastlePass): KnightSpot[] {
+  const spots: readonly (readonly [x: number, side: 1 | -1])[] = [
+    [-5.4, -1],
+    [-4.2, 1],
+    [0.2, -1],
+    [1.4, 1],
+    [7.4, -1],
+    [8.4, 1],
+  ];
+  return spots.map(([ahead, side], i) => {
+    const x = ahead * pass.along;
+    return {
+      x,
+      y: SHOW_STAGE_Y,
+      z: pass.zAt(x) + side * FRONT_ROW,
+      yaw: facing(pass, side),
+      cloth: SHOW_CLOTHS[(i + 1) % SHOW_CLOTHS.length]!,
+      skin: KID_SKIN_TONES[(i * 2) % KID_SKIN_TONES.length]!.colour,
+    };
+  });
+}
