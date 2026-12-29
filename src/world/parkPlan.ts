@@ -235,6 +235,11 @@ export function setPlanDecision<K extends 'cruiser' | 'train' | 'railRaceBars' |
   if (key === 'train') shapeForDecisions();
 }
 
+/** What the plan search has decided of `key`, or nothing yet; {@link planPart} is for whoever cannot do without it. */
+export function decidedSoFar<K extends keyof PlanState>(key: K): PlanState[K] {
+  return state[key];
+}
+
 /** Forget a decision the plan search has withdrawn. */
 export function clearPlanDecision(key: keyof PlanState): void {
   delete state[key];

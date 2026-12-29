@@ -3,6 +3,7 @@ import type { GroundBed, GroundPad } from './hills';
 import type { TrainRoute } from './train/route';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { curvePoints, routeCurve, type RouteDefinition } from './paths';
+import { CRUISER_STATION_PLOT_ID } from './coaster/stationPlot';
 import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from './entrance/layout';
 
 /**
@@ -12,6 +13,8 @@ import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from './entrance/layout';
 
 /** Ground past a thing's footprint that is level too, metres: room to walk round it before the bank starts, and one cell of the ground's lattice at least, or a triangle half under it would tilt. */
 const APRON = 2;
+/** …and round the Sky Cruiser's station, whose two staircases she walks round it to. */
+const STAIRS_WALK = 2;
 /** Level round a doormat, metres. */
 const DOORMAT_LEVEL = 1.8;
 /** The fountain square is level right out past the paved ring round it: how far past the fountain's own rim. */
@@ -28,7 +31,7 @@ export function padsOfLayout(layout: ParkLayout): GroundPad[] {
     // away under it: there is more of it than there is of its plan.
     const furthest = (Math.sqrt(x * x + z * z) + boundingRadius) / GROUND_SPHERE_RADIUS;
     const lean = 1 / Math.sqrt(1 - furthest * furthest);
-    const more = id === 'fountain' ? SQUARE_PAST_FOUNTAIN : APRON;
+    const more = id === 'fountain' ? SQUARE_PAST_FOUNTAIN : id === CRUISER_STATION_PLOT_ID ? APRON + STAIRS_WALK : APRON;
     pads.push({
       id,
       turn: 0,

@@ -16,6 +16,7 @@ import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight } from '../../../src/world/terrain';
 import { stationToWorld } from '../../../src/world/coaster/cruiserStation';
 import { stationGround, stationWalks } from '../../../src/world/coaster/stationWalks';
+import { walkClimbs } from './station';
 import { stairFootRefusal } from '../../../src/world/coaster/stationFrame';
 import { cruiserStationExit } from './stationExit';
 import { PLAYER_RADIUS } from '../../../src/core/constants';
@@ -284,7 +285,7 @@ function stationSpots(plotId: string): { x: number; z: number; hxBase: number; h
         // …and there must be a way on the park's grid from the path's end to
         // the foot of each staircase that keeps off the station as it will be
         // drawn there (the world is asked when the station is placed: `station.ts`).
-        if (typeof stationWalks(pose, stationGround(pose, base, terrainHeight), [exitX, exitZ], PLAYER_RADIUS) === 'string') continue;
+        if (typeof stationWalks(pose, stationGround(pose, base, terrainHeight), [exitX, exitZ], PLAYER_RADIUS, walkClimbs) === 'string') continue;
         offered.add(stop);
         spots.push({ x, z, hxBase: ahead.x, hzBase: ahead.z });
       }

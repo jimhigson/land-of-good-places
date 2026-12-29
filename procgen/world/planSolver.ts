@@ -81,14 +81,14 @@ export var parkPlanSeams: ParkPlanSeams | undefined;
 export function setParkPlanSeams(seams: ParkPlanSeams | undefined): void {
   parkPlanSeams = seams;
 }
-import { RAIL_RACE_PLAN } from '../../src/world/railRace/plan';
+import { RAIL_RACE_PLAN, railRacePlanFrom } from '../../src/world/railRace/plan';
 import { HAZARD_LAYOUT } from '../../src/world/railRace/simulate';
 import { drawnQuadCutsRailCorridor, inRailCorridor, railCorridorAt } from './paths';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
 import { railRaceStationPier, railRaceStationSitePier } from '../../src/world/railRace/station';
 import { planRaceBars } from '../../src/world/railRace/simulate';
-import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, shapeGroundToTry, type TrainDecision } from '../../src/world/parkPlan';
+import { clearPlanDecision, decidedSoFar, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, shapeGroundToTry, type TrainDecision } from '../../src/world/parkPlan';
 import { LAWN_GRADE_MOST, PATH_GRADE_MOST, RAIL_GRADE_MOST, HILLS_TOO_STEEP, steepestAlong, steepestGround, type SteepPlace } from '../../src/world/gentleGround';
 import { HILL_HEIGHT, HILL_WIDTH } from '../../src/world/hills';
 import { cruiserTooLow } from '../../src/world/coaster/route';
@@ -1001,11 +1001,17 @@ function builders(): readonly FeatureBuilder[] {
       // graded into it: it was planned before there were any.
       const low = cruiserTooLow(cruiserRoute);
       if (low) return refusal(`paths: ${low}`, { consumed: ['cruiser'] });
+      const missed = raceTrackMissesItsStation(PARK_LAYOUT);
+      if (missed) return refusal(`paths: ${missed}`, { consumed: ['layout'] });
       return graph;
     },
-    set: setPathGraph,
+    set(graph) {
+      setPathGraph(graph);
+      ringsOnTheGround();
+    },
     clear() {
       clearPlanDecision('pathGraph');
+      ringsOnTheGround();
     },
   });
 
@@ -1045,6 +1051,18 @@ function builders(): readonly FeatureBuilder[] {
 
 
   return [layoutBuilder, cruiserBuilder, trainBuilder, railRaceBarsBuilder, slideBuilder, crossingsBuilder, pathGraphBuilder, roadBuilder];
+}
+
+/**
+ * **Lays the Rail Race's rings over the ground as it is now shaped**: they
+ * were planned before the paths' banks, and the park read from its file lays
+ * them over the finished ground.
+ */
+function ringsOnTheGround(): void {
+  const decided = decidedSoFar('railRaceBars');
+  if (!decided) return;
+  const { exitX, exitZ, raceRing } = decided.plan;
+  setPlanDecision('railRaceBars', { ...decided, plan: railRacePlanFrom(exitX, exitZ, { at: raceRing.startDistance, decidedBy: raceRing.archDecidedBy }) });
 }
 
 /** Why the Rail Race's track, over the ground as it is now shaped, would not meet the station's platform, or null. */

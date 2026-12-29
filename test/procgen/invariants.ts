@@ -9636,10 +9636,10 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
     return complaints;
   }
 
-  const carried: Record<string, number> = {};
+  const carried: Record<string, (readonly [number, number])[]> = {};
   for (const { name, mesh, lifts } of layers) {
     const position = mesh.geometry.getAttribute('position');
-    let count = 0;
+    const on: (readonly [number, number])[] = [];
     let worstOff = 0;
     let worstAt: readonly [number, number] = [0, 0];
     for (let i = 0; i < position.count; i += 1) {
@@ -9652,7 +9652,7 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
         if (here !== null && (surface === null || here > surface)) surface = here;
       }
       if (surface === null) continue;
-      count += 1;
+      on.push([x, z]);
       const above = y - surface;
       // Between the two where the kerb is cut across itself, on a fold of the ground.
       const off = Math.max(0, Math.min(...lifts) - above, above - Math.max(...lifts));
@@ -9661,7 +9661,7 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
         worstAt = [x, z];
       }
     }
-    carried[name] = count;
+    carried[name] = on;
     // A millimetre: the drape writes the height straight in, so anything
     // bigger than float noise means a vertex was missed, not rounded.
     if (worstOff > 0.001) {
@@ -9673,33 +9673,32 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
     }
   }
 
-  // **Why twice, and not once.** This clause compared the two counts for
-  // equality, which was right while the kerb was one ribbon under the surface
-  // — same curve, same `divisions`, same vertex count. `pathGraph.ts` now draws
-  // the kerb as the **two bands you can actually see** (its middle was a face
-  // buried under the path, and `ART_DIRECTION.md` §7 says delete those rather
-  // than hold them apart with a lift), so a kerb that is riding its bridge
-  // perfectly has exactly twice the vertices. Measured: 92 against 46 on seed
-  // 11, and the same 2.000 ratio on every seed that carries a bridge.
-  //
-  // It is a structural constant of the geometry, not a tolerance — the ±15%
-  // beside it is the tolerance, and it is unchanged. A kerb genuinely torn off
-  // its paving still fails this.
-  const KERB_VERTICES_PER_SURFACE_VERTEX = 2;
-  const surfaceCount = carried['path-surface'] ?? 0;
-  const kerbCount = carried['path-kerb'] ?? 0;
+  // **The kerb is beside its paving all the way over.** Not by counting
+  // vertices — both are cut wherever the ground under them folds, each where it
+  // must be — but by looking for it: every corner of paving a bridge carries
+  // has kerb no further off than the widest path's own half-width and the
+  // furthest apart two corners along a kerb are.
+  const surfaceCount = carried['path-surface']?.length ?? 0;
   if (surfaceCount === 0) {
     complaints.push(
       `${bridges.length} bridge(s) are built and not one vertex of the drawn paving is on any ` +
         'of them — the path does not go over the bridges at all, and every check above ' +
         'passed by having nothing to measure',
     );
-  } else if (Math.abs(kerbCount - surfaceCount * KERB_VERTICES_PER_SURFACE_VERTEX) > surfaceCount * 0.15) {
-    complaints.push(
-      `the bridges carry ${surfaceCount} path-surface vertices but ${kerbCount} path-kerb ones, ` +
-        `against the ${KERB_VERTICES_PER_SURFACE_VERTEX}x the kerb's two bands should give — ` +
-        'the kerb is torn off the paving it borders somewhere over a bridge',
-    );
+  } else {
+    const reach = Math.max(...facts.pathEdges.map((edge) => edge.halfWidth)) + 2;
+    let furthest = 0;
+    let where: readonly [number, number] = [0, 0];
+    for (const [x, z] of carried['path-surface'] ?? []) {
+      const gap = Math.min(...(carried['path-kerb'] ?? []).map(([kx, kz]) => Math.hypot(kx - x, kz - z)));
+      if (gap > furthest) [furthest, where] = [gap, [x, z]];
+    }
+    if (furthest > reach) {
+      complaints.push(
+        `the nearest kerb on a bridge to the paving at (${fmt(where)}) is ${furthest.toFixed(2)} m from it, past ${reach.toFixed(2)} m — ` +
+          'the kerb is torn off the paving it borders over a bridge',
+      );
+    }
   }
 
   // 3. Nothing left lying in a tunnel — stated where the train is, not
