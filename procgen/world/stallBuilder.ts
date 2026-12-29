@@ -73,6 +73,11 @@ function claimsFor(id: string, placement: StallPlacement): Claim[] {
 }
 
 
+/** The ground round the rides' ticket booths that a child walks, for whatever is placed before the booths are ({@link claimsFor}). */
+export function groundRoundTheBooths(): readonly Claim[] {
+  return stallIds().filter(hasTicketBooth).flatMap((id) => claimsFor(id, placementOf(id)).filter(({ kind }) => kind === 'walkable'));
+}
+
 /** Every point a candidate booth's body covers, at {@link BODY_SAMPLE_STEP}. */
 function* bodyPoints(x: number, z: number, yaw: number, box: BoothBox): Generator<[number, number], void, void> {
   const sin = Math.sin(yaw);

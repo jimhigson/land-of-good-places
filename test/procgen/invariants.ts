@@ -4126,10 +4126,15 @@ const _outsetFoot = new Vector3();
 function railOutsetRange(
   ring: BuiltRing,
   boundary: ParkFacts['boundary'],
-): { min: number; max: number; vertices: number } {
+  route: ParkFacts['world']['railRace']['raceRoute'],
+): { min: number; max: number; width: number; vertices: number } {
   let min = Infinity;
   let max = -Infinity;
   let vertices = 0;
+  // How far apart the rails are up where they run, asked across the ring as it was
+  // laid out: the ups fan out, so rails high over a dip have feet closer together.
+  const acrosses: number[] = [];
+  const authored = new Vector3();
   ring.group.traverse((child) => {
     if (!(child instanceof Mesh)) return;
     if (!child.name.startsWith('railRace:rail-')) return;
@@ -4146,10 +4151,22 @@ function railOutsetRange(
       const outset = -boundary.distanceToEdge(_outsetFoot.x, _outsetFoot.z);
       if (outset < min) min = outset;
       if (outset > max) max = outset;
+      let along = route.path.distanceNear(_outsetFoot.x, _outsetFoot.z);
+      for (let turn = 0; turn < 6; turn += 1) {
+        route.unlean(along, _outsetVertex, authored);
+        along = route.path.distanceNear(authored.x, authored.z);
+      }
+      const centre = route.path.sampleAt(along);
+      acrosses.push((authored.x - centre.x) * centre.normalX + (authored.z - centre.z) * centre.normalZ);
       vertices += 1;
     }
   });
-  return { min, max, vertices };
+  // The outermost hundredth either side left out: a corner of rail on a tight bend
+  // stands a few centimetres off the line it was swept along.
+  acrosses.sort((a, b) => a - b);
+  const hundredth = Math.floor(acrosses.length / 100);
+  const width = vertices === 0 ? 0 : (acrosses[vertices - 1 - hundredth] as number) - (acrosses[hundredth] as number);
+  return { min, max, width, vertices };
 }
 
 /*
@@ -4551,12 +4568,12 @@ const railRaceRingsStandOutsideThePark: Invariant = (facts) => {
     facts.masonryHalfWidth,
   );
   for (const ring of rings) {
-    const { min, max, vertices } = railOutsetRange(ring, facts.boundary);
+    const { min, max, width, vertices } = railOutsetRange(ring, facts.boundary, facts.world.railRace.raceRoute);
     if (vertices === 0) {
       complaints.push(`the ${ring.label} ring has no rail geometry in the built scene to measure`);
       continue;
     }
-    widths.set(ring.label, max - min);
+    widths.set(ring.label, width);
     if (min < clearOfMasonry) {
       complaints.push(
         `the ${ring.label} ring's innermost rail comes ${min.toFixed(2)} m outside the park edge, ` +

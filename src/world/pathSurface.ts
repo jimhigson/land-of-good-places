@@ -56,6 +56,20 @@ export const KERB_HOLLOW_SHOWS = 0.012;
 const SLIVER = 0.005;
 
 /**
+ * Is a triangle a hairline seen from above and turned along the ground, or into
+ * it? One with its corners at two heights can be: it would be culled, or drawn as an edge.
+ */
+export function standsOnEdge(p: ArrayLike<number>, a: number, b: number, c: number): boolean {
+  const side = (to: number, axis: number): number => (p[to * 3 + axis] as number) - (p[a * 3 + axis] as number);
+  const [bx, by, bz, cx, cy, cz] = [side(b, 0), side(b, 1), side(b, 2), side(c, 0), side(c, 1), side(c, 2)];
+  const longest = Math.max(Math.hypot(bx, bz), Math.hypot(cx, cz), Math.hypot(cx - bx, cz - bz));
+  if (Math.abs(bz * cx - bx * cz) >= 2 * SLIVER * longest) return false;
+  const up = upAt(p[a * 3] as number, p[a * 3 + 1] as number, p[a * 3 + 2] as number, _edgeUp);
+  return (by * cz - bz * cy) * up.x + (bz * cx - bx * cz) * up.y + (bx * cy - by * cx) * up.z <= 0;
+}
+const _edgeUp = /* @__PURE__ */ new Vector3();
+
+/**
  * Minimal geometry accumulator so the whole path network collapses into a
  * single draw call per layer.
  */
@@ -126,17 +140,8 @@ export class GeometryBuilder {
       Math.hypot(x(a) - x(c), z(a) - z(c)),
     );
     if (longest === 0 || twiceArea / longest < SLIVER_WIDTH) return;
-    if (twiceArea / longest < 2 * SLIVER && this.standsOnEdge(a, b, c)) return;
+    if (standsOnEdge(this.positions, a, b, c)) return;
     this.indices.push(a, b, c);
-  }
-
-  /** Does a triangle face along the ground there, or into it? A hair's width with corners at two heights can. */
-  private standsOnEdge(a: number, b: number, c: number): boolean {
-    const p = this.positions;
-    const side = (to: number, axis: number): number => (p[to * 3 + axis] as number) - (p[a * 3 + axis] as number);
-    const [bx, by, bz, cx, cy, cz] = [side(b, 0), side(b, 1), side(b, 2), side(c, 0), side(c, 1), side(c, 2)];
-    const up = upAt(p[a * 3] as number, p[a * 3 + 1] as number, p[a * 3 + 2] as number, this.scratchNormal);
-    return (by * cz - bz * cy) * up.x + (bz * cx - bx * cz) * up.y + (bx * cy - by * cx) * up.z <= 0;
   }
 
   /**

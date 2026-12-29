@@ -1,7 +1,9 @@
 import { PLAYER_RADIUS } from '../../../src/core/constants';
 import { type RailSampler } from '../../../src/world/rail/sweptRail';
 import { Vector3 } from 'three';
+import { distanceOutside } from '../../../src/boot/groundClaims';
 import { PARK_LAYOUT } from '../../../src/world/parkLayout';
+import { groundRoundTheBooths } from '../stallBuilder';
 import { terrainHeight } from '../../../src/world/terrain';
 import { distanceToPath } from '../../../src/world/pathGraph';
 import { POST_FOOT_RADIUS } from '../../../src/world/railRace/trestleGeometry';
@@ -142,6 +144,8 @@ const GAP_EPSILON = 1e-6;
 const MIN_PYLON_HEIGHT = 1.4;
 
 
+/** How far a post keeps off the ground she walks round a booth, metres: that is as wide as she is, and she leans with it. */
+const WALK_MARGIN = 0.1;
 /** Clear ground a pylon needs around it before it may stand there. */
 const GROUND_CLEARANCE = 1;
 
@@ -284,6 +288,7 @@ export function planCruiserPylons(
 ): CruiserPylon[] {
   const spanned = plotsThisRideSpans(route);
   const pylons: CruiserPylon[] = [];
+  const walked = groundRoundTheBooths();
   const point = new Vector3();
   const attempts = Math.floor(route.length / PYLON_SPACING);
   /** The even spacing the slots below aim for — the promise this planner makes. */
@@ -306,6 +311,10 @@ export function planCruiserPylons(
     const planned = plannedSpotRefusal(point, spanned, distanceToPath);
     if (planned) {
       refusal = planned;
+      return null;
+    }
+    if (walked.some(({ shape }) => distanceOutside(point.x, point.z, shape) < POST_FOOT_RADIUS + WALK_MARGIN)) {
+      refusal = "in the way round a ride's booth";
       return null;
     }
     // Not too close to one already placed. Slots are spaced along the route,

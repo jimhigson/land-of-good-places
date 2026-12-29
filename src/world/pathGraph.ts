@@ -14,6 +14,7 @@ import {
   pathSurfaceMaterial,
   ribbonEdges,
   ribbonStations,
+  standsOnEdge,
 } from './pathSurface';
 import { dustsKerb } from './lyingSnow';
 import { terrainHeight } from './terrain';
@@ -1572,8 +1573,9 @@ class KerbCover {
   /** Rewrites the kerb's index without `dropped`. */
   private leaveOut(dropped: ReadonlySet<number>): void {
     const index: number[] = [];
+    const at = this.kerbMesh.geometry.getAttribute('position').array;
     for (let t = 0; t < this.all.length / 3; t += 1) {
-      if (dropped.has(t)) continue;
+      if (dropped.has(t) || standsOnEdge(at, this.all[t * 3] as number, this.all[t * 3 + 1] as number, this.all[t * 3 + 2] as number)) continue;
       index.push(this.all[t * 3] as number, this.all[t * 3 + 1] as number, this.all[t * 3 + 2] as number);
     }
     this.kerbMesh.geometry.setIndex(index);
