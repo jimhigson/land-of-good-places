@@ -57,7 +57,7 @@ import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { clothesOf } from './entities/kidLook';
 import { FOOTBALL_KITS, SHIRT_KINDS } from './state/types';
-import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
+import { FLOWER_COLOURS, GLASSES_KINDS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
@@ -1335,6 +1335,23 @@ function dressDebugClothes(search: string): void {
   });
 }
 
+/**
+ * `?glasses=sunglasses` (or `star`, or `heart`): her in a pair on any boot path,
+ * and in her wardrobe: `/wardrobe?glasses=sunglasses`. The session is made
+ * unsavable, as {@link seatDebugWheelchair} makes it.
+ */
+function wearDebugGlasses(search: string): void {
+  const value = new URLSearchParams(search).get('glasses');
+  if (value === null) return;
+  const kind = GLASSES_KINDS.find((one) => one === value);
+  if (!kind) {
+    console.warn(`Land of Good Places: ?glasses=${value} not understood — expected one of ${GLASSES_KINDS.join(', ')}.`);
+    return;
+  }
+  makeSessionUnsavable();
+  gameStore.setGlasses(kind);
+}
+
 /** What `?balloons=` hands her, in turn: every kind the shops sell. */
 const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake', 'balloon.keebKerb'];
 
@@ -1522,6 +1539,7 @@ function launchGame(
   // for the flat-bed cart.
   seatDebugWheelchair(location.search);
   dressDebugClothes(location.search);
+  wearDebugGlasses(location.search);
   grantDebugBalloons(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
