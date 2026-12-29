@@ -48,7 +48,7 @@ every frame, are left out; `page.screenshot` draws all of it first. Everything e
 17 ms on CI. No game code knows of it. Each served check now says what its pages were drawn on and how long frames took.
 `uncovered` and `steady` wait for the game to be uncovered and even-paced, in place of a fixed pause.
 
-With the frames cheap, five checks turned out to be behind the game, or to race it:
+With the frames cheap, six checks turned out to be behind the game, or to race it:
 
 | Check | What | Now |
 |---|---|---|
@@ -56,6 +56,7 @@ With the frames cheap, five checks turned out to be behind the game, or to race 
 | invite-pets | stall and toys looked for the old panel's row (#1238 made it a chip on the counter) | the chip |
 | claw-machine | a click "to select" the machine now does it (27 Dec), so she could be playing before the check was ready | the mouse over it, then the chip |
 | deep-links | `/chip-sauces` looked at 6 s on; the shaders alone take 10 s | looked at once they are up |
+| camera-framing | its tap to walk is a mouse click on the desktop, and a click on a ride's booth now takes her there (27 Dec): "did not close a ride", 2 CI runs of 4. Cause read in the code; not caught in the act here | such a click is handed on to the walk, as its taps were |
 | mouse-hover | clicked where her walking pet had been | follows it |
 
 ## Still red
