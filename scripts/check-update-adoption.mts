@@ -65,6 +65,12 @@
  *    build, on the same link, in her game — never "which game?" or the
  *    creator.
  *
+ * 7. **A host that is half way through a release.** For some minutes parts of
+ *    it still have the old build and answer a new file's name with the page
+ *    (29 Dec 2026). She is playing: the new worker must not install, and her
+ *    game must go on and still have its own files. She reloads: the park she
+ *    has must open. The host whole again: the next look offers her the new one.
+ *
  * The measurement throughout is the same one #341 quotes: the `src` of the
  * module script the page is actually executing, read off the page — plus the
  * game's own "park seed" boot line, to know whether the old park started, and
@@ -92,7 +98,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, webkit, type BrowserContext, type BrowserType, type Page } from 'playwright-core';
-import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
+import { SUPPORTED_PARK_SEEDS, parkFileName } from '../src/world/prebuilt/parkFileName.ts';
 import { ASK_SERVER_WITHIN_MS, FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS, FETCH_NEW_BUILD_WITHIN_MS } from '../src/update-adoption.ts';
 import { pathThisBuildAnswers } from '../src/deepLinkPaths.ts';
 
@@ -219,6 +225,7 @@ const MIME: Readonly<Record<string, string>> = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
 };
 
 /**
@@ -241,6 +248,14 @@ const MIME: Readonly<Record<string, string>> = {
 interface Server {
   root: string;
   hold: string | null;
+  /** The next request for a path beginning so is cut off, once. */
+  drop: string | null;
+  /** Every request for a path beginning so is cut off. */
+  dropEvery: string | null;
+  /** Whether a request for this path is answered with the game's page and a 200, as the host does for a name it does not have. */
+  pageInstead: ((path: string) => boolean) | null;
+  /** The file to answer this path with, when parts of the host still have another build of it. */
+  otherInstead: ((path: string) => string | null) | null;
   /** Every request for the held path that arrived while it was held. */
   readonly heldRequests: number[];
   release(): void;
@@ -252,6 +267,10 @@ async function startServer(initialRoot: string): Promise<Server> {
   const state: Server = {
     root: initialRoot,
     hold: null,
+    drop: null,
+    dropEvery: null,
+    pageInstead: null,
+    otherInstead: null,
     heldRequests: [],
     release() {
       state.hold = null;
@@ -264,6 +283,8 @@ async function startServer(initialRoot: string): Promise<Server> {
     const root = state.root;
     let file = path.join(root, decodeURIComponent(url.pathname));
     if (url.pathname === '/' || url.pathname === '') file = path.join(root, 'index.html');
+    if (state.pageInstead?.(url.pathname)) file = path.join(root, 'index.html');
+    else file = state.otherInstead?.(url.pathname) ?? file;
     const answer = (): void => {
       if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
         if (url.pathname.startsWith('/assets/')) {
@@ -294,6 +315,15 @@ async function startServer(initialRoot: string): Promise<Server> {
       res.writeHead(200, headers);
       fs.createReadStream(file).pipe(res);
     };
+    if (state.dropEvery !== null && url.pathname.startsWith(state.dropEvery)) {
+      req.socket.destroy();
+      return;
+    }
+    if (state.drop !== null && url.pathname.startsWith(state.drop)) {
+      state.drop = null;
+      req.socket.destroy();
+      return;
+    }
     if (state.hold !== null && url.pathname === state.hold) {
       state.heldRequests.push(Date.now());
       parked.push(answer);
@@ -361,12 +391,32 @@ interface Watch {
   readonly boots: number[];
   /** `Date.now()` of each main-frame navigation. */
   readonly navigations: number[];
+  /** What the page has asked for and not had yet: what a page that never came up was waiting on. */
+  unanswered(): string[];
+  /** What failed to come, and what the page itself complained of. */
+  readonly wrong: string[];
 }
 
 function watch(page: Page): Watch {
-  const seen: Watch = { boots: [], navigations: [] };
+  const open = new Map<object, number>();
+  const seen: Watch = {
+    boots: [],
+    navigations: [],
+    wrong: [],
+    unanswered: () => [...open].map(([request, at]) => `${(request as { url(): string }).url()} (${((Date.now() - at) / 1000).toFixed(1)}s)`),
+  };
+  page.on('request', (request) => void open.set(request, Date.now()));
+  page.on('requestfinished', (request) => void open.delete(request));
+  page.on('requestfailed', (request) => {
+    open.delete(request);
+    seen.wrong.push(`${request.url()}: ${request.failure()?.errorText ?? 'failed'}`);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) seen.wrong.push(`${response.url()}: ${response.status()}`);
+  });
   page.on('console', (message) => {
     if (/park seed \d+/.test(message.text())) seen.boots.push(Date.now());
+    if (message.type() === 'error') seen.wrong.push(message.text());
   });
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) seen.navigations.push(Date.now());
@@ -378,11 +428,179 @@ const since = (times: readonly number[], from: number): number => times.filter((
 
 // ------------------------------------------------------------------ run
 
+/** How long the page waits before each time it opens itself again: `index.html` says, and is asked. */
+const WAITS_S = /var WAITS_S = \[([\d, ]+)\]/.exec(fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'))?.[1]?.split(',').map(Number) ?? [];
+/** How long a park may take to be open on a runner with no graphics card. */
+const OPEN_WITHIN_MS = 240_000;
+
+/**
+ * **The host answers a file's name with the game's page, and says 200** — seen
+ * live on 29 Dec 2026, just after a release. A first visit, each in a profile
+ * of its own, on a link that goes straight into the park:
+ *
+ * - wrong on the first opening only: the park must open with nobody pressing.
+ *   Once for each step of the boot that fetches: the park file, the models'
+ *   script (the one that was wrong that day), the game's own, a model, and the
+ *   physics engine;
+ * - the park file of another build on the first opening: the same;
+ * - wrong as she sets off with somebody she has just made: she is not asked to
+ *   make her again;
+ * - wrong every time: it stops after `WAITS_S`, and today's card is up;
+ * - wrong while the worker is storing the game: nothing wrong may be kept;
+ * - kept by an older worker already: thrown out, and the park opens.
+ */
+async function filesAnsweredWithThePage(engine: string, server: Server, a: Build, b: Build, buildRoot: string, say: (line: string) => void): Promise<void> {
+  assert(WAITS_S.length > 0, 'index.html no longer says how long it waits before it opens the page again');
+  const url = `${ORIGIN}/spawn?pos=0,30&seed=${SUPPORTED_PARK_SEEDS[0]}`;
+  const visit = async (what: string, run: (page: Page, opened: () => number) => Promise<void>): Promise<void> => {
+    const context = await launch(engine, fs.mkdtempSync(path.join(buildRoot, `profile-${engine}-`)));
+    const page = await context.newPage();
+    let opened = 0;
+    page.on('request', (request) => {
+      if (request.isNavigationRequest()) opened += 1;
+    });
+    const said: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') said.push(message.text().split('\n')[0] ?? '');
+    });
+    const began = Date.now();
+    try {
+      await run(page, () => opened);
+      say(`>>> 1. ${what}: opened ${opened} time(s), ${((Date.now() - began) / 1000).toFixed(1)}s`);
+    } catch (error) {
+      say(`>>> 1. ${what}: the page said ${said.slice(-6).join(' | ') || 'nothing'}`);
+      throw error;
+    } finally {
+      server.pageInstead = null;
+      server.otherInstead = null;
+      await context.close();
+    }
+  };
+  /** Until the park (or on `PAGE`, the character creator) is open, or the card is up. */
+  const settled = async (page: Page): Promise<'open' | 'card' | 'neither'> => {
+    const until = Date.now() + OPEN_WITHIN_MS;
+    for (;;) {
+      const now = await page
+        .evaluate(() => (document.querySelector('.boot-again, .park-unavailable') ? 'card' : document.querySelector('.charcreate') || (document.querySelector('#boot-splash.hidden') && document.querySelector('.hud-bar')) ? 'open' : 'neither'))
+        .catch(() => 'neither' as const);
+      if (now !== 'neither' || Date.now() > until) return now as 'open' | 'card' | 'neither';
+      await page.waitForTimeout(250);
+    }
+  };
+  const named = (start: string, end = '.js'): string => {
+    const [file, more] = fs.readdirSync(path.join(a.dir, 'assets')).filter((name) => name.startsWith(start) && name.endsWith(end));
+    assert(file !== undefined && more === undefined, `not one file of the build is ${start}…${end}: ${file}, ${more}`);
+    return `/assets/${file}`;
+  };
+  const wrong = {
+    'its park file': `/${parkFileName(SUPPORTED_PARK_SEEDS[0] ?? 0)}`,
+    "the models' script": named('models-'),
+    "the game's script": named('Game-'),
+    'a model': named('welcomeSign-', '.glb'),
+    'the physics engine': named('rapier_wasm3d_bg-', '.wasm'),
+  };
+  for (const [what, file] of Object.entries(wrong)) {
+    await visit(`${what} answered with the page on the first opening`, async (page, opened) => {
+      let given = 0;
+      server.pageInstead = (asked) => asked === file && opened() <= 1 && ++given > 0;
+      await page.goto(url, { waitUntil: 'commit' });
+      const end = await settled(page);
+      assert(given > 0, `1. ${file} was never asked for, so a wrong answer was not exercised`);
+      assert(end === 'open', `1. ${what} was answered with the page once, and she is left with ${end === 'card' ? 'the card' : 'the splash'}: nothing tried again`);
+    });
+  }
+  // The other half of the same few minutes (issue #1015): new code, and the last release's park.
+  await visit("the other build's park file on the first opening", async (page, opened) => {
+    const park = wrong['its park file'];
+    let given = 0;
+    server.otherInstead = (asked) => (asked === park && opened() <= 1 && ++given > 0 ? path.join(b.dir, park) : null);
+    await page.goto(url, { waitUntil: 'commit' });
+    const end = await settled(page);
+    assert(given > 0 && end === 'open', `1. the park file was another build's once (${given}), and she has ${end}, not her park`);
+  });
+  await visit('the physics engine answered with the page as she sets off with somebody she has just made', async (page, opened) => {
+    server.pageInstead = (asked) => asked === wrong['the physics engine'] && opened() <= 1;
+    await page.goto(PAGE, { waitUntil: 'commit' });
+    await page.fill('.charcreate-name-input', 'Zed');
+    await page.click('.charcreate-go');
+    const until = Date.now() + OPEN_WITHIN_MS;
+    while (opened() < 2 && Date.now() < until) await page.waitForTimeout(250);
+    assert(opened() > 1, '1. the park she set off for never asked for the engine again');
+    const carriedOn = (): Promise<string> =>
+      page
+        .evaluate(() =>
+          document.querySelector('.charcreate, .slot-picker, .boot-again, .problem') ? 'asked again' : document.querySelector('#boot-splash.hidden') ? (/"name":"([^"]*)"/.exec(sessionStorage.getItem('lgp:slotIntent') ?? '')?.[1] ?? 'the park is here') : 'not yet',
+        )
+        .catch(() => 'not yet');
+    let end = await carriedOn();
+    while (end === 'not yet' && Date.now() < until) {
+      await page.waitForTimeout(100);
+      end = await carriedOn();
+    }
+    assert(end === 'Zed', `1. she made Zed, a file did not come, and the page opened itself again: ${end}`);
+  });
+  const file = wrong["the models' script"];
+  await visit("the models' script answered with the page every time", async (page, opened) => {
+    server.pageInstead = (asked) => asked === file;
+    await page.goto(url, { waitUntil: 'commit' });
+    const end = await settled(page);
+    await page.waitForTimeout(3000);
+    assert(end === 'card' && opened() === 1 + WAITS_S.length, `1. a file wrong every time: opened ${opened()} time(s), not ${1 + WAITS_S.length}, and she has ${end}, not the card`);
+  });
+  await visit('the page given for a script while the worker stores the game', async (page, opened) => {
+    const kept = (): Promise<{ all: number; pages: string[]; has: boolean }> =>
+      page.evaluate(async (script) => {
+        const asked: string[] = [];
+        const pages: string[] = [];
+        for (const name of await caches.keys()) {
+          const cache = await caches.open(name);
+          for (const request of await cache.keys()) {
+            const { pathname } = new URL(request.url);
+            asked.push(pathname);
+            if (pathname !== '/index.html' && (await (await cache.match(request))?.text())?.startsWith('<!doctype html>')) pages.push(pathname);
+          }
+        }
+        return { all: asked.length, pages, has: asked.includes(script) };
+      }, file);
+    // Only the worker's own asking is answered wrongly: the page has had it by then.
+    let asked = 0;
+    server.pageInstead = (each) => each === file && ++asked > 1;
+    // As far as the character creator: with no graphics card in here, a drawn park holds up everything asked of its page.
+    await page.goto(PAGE, { waitUntil: 'commit' });
+    assert((await settled(page)) === 'open', '1. the park did not open though every answer the page itself had was right');
+    const until = Date.now() + 60_000;
+    while (asked < 2 && Date.now() < until) await page.waitForTimeout(250);
+    assert(asked > 1, `1. the worker never asked for ${file}, so storing a wrong answer was not exercised`);
+    await page.waitForTimeout(2000);
+    const during = await kept();
+    assert(during.pages.length === 0, `1. the worker kept the game's page as ${during.pages.join(', ')}: she gets it on every visit`);
+    // The host is itself again: the next look stores the game whole.
+    server.pageInstead = null;
+    await page.reload({ waitUntil: 'commit' });
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    const after = await kept();
+    assert(after.has && after.pages.length === 0, `1. with the right answers back, the worker has ${after.all} files, the script ${after.has}, wrong ones ${after.pages.length}`);
+    // And one kept before there was a digest to refuse it by.
+    await page.evaluate(async (script) => {
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        if (await cache.match(script)) await cache.put(script, new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }));
+      }
+    }, file);
+    const before = opened();
+    await page.reload({ waitUntil: 'commit' });
+    assert((await settled(page)) === 'open' && opened() > before + 1, `1. a worker that has kept the page as ${file} gives it her on every visit (opened ${opened() - before} time(s))`);
+  });
+}
+
 interface Outcome {
   readonly engine: string;
   readonly trace: string[];
   readonly failure: Error | null;
 }
+
+/** How long {@link runEngine}'s `drawn` waits for a page to have built its shaders. */
+const DRAWN_WITHIN_MS = 180_000;
 
 async function launch(engine: string, profile: string): Promise<BrowserContext> {
   const type = ENGINES[engine];
@@ -405,7 +623,7 @@ async function launch(engine: string, profile: string): Promise<BrowserContext> 
  * Phase 1 is the returning player every other phase stands on, so it always
  * runs.
  */
-const ALL_PHASES = [1, 2, 3, 4, 5, 6] as const;
+const ALL_PHASES = [1, 2, 3, 4, 5, 6, 7] as const;
 type Phase = (typeof ALL_PHASES)[number];
 function phasesAsked(): ReadonlySet<Phase> {
   const asked = process.env.UPDATE_ADOPTION_PHASES;
@@ -435,6 +653,12 @@ async function runEngine(
   phases: ReadonlySet<Phase>,
 ): Promise<Outcome> {
   const trace: string[] = [];
+  // Said as it happens too: a run cancelled at its time limit never reaches the end, where the trace is printed.
+  const began = Date.now();
+  trace.push = (...lines) => {
+    for (const line of lines) process.stderr.write(`[${engine} ${((Date.now() - began) / 1000).toFixed(0)}s] ${line}\n`);
+    return Array.prototype.push.apply(trace, lines);
+  };
   const line = (label: string, reading: Reading, extra = ''): void => {
     trace.push(
       `${label.padEnd(40)}: ${reading.entry.padEnd(22)}` +
@@ -454,6 +678,7 @@ async function runEngine(
     return to;
   };
 
+  await filesAnsweredWithThePage(engine, server, a, b, buildRoot, (line) => trace.push(line));
   const profile = fs.mkdtempSync(path.join(buildRoot, `profile-${engine}-`));
   const context = await launch(engine, profile);
   const page = await context.newPage();
@@ -495,6 +720,81 @@ async function runEngine(
     assert(await bootedSinceLastNavigation(), 'the page never started its park, so there was nothing to be playing');
     await page.keyboard.press('Shift');
     return Date.now();
+  };
+
+  /**
+   * **The page has nothing left to draw.** No graphics card in here: the park's
+   * shaders are built on the processor, and a page sent somewhere while a
+   * minute of that is queued up stands waiting for it, the next page with it.
+   * Seen 28 Dec 2026: most runs of phases 4 and 6 "never answered", with the
+   * worker and its caches all answering; 0 of 4 with a graphics card. A slow
+   * picture is not an update that never came, so it is waited out first.
+   *
+   * Steady, not fast: ten frames together, none over a second or three times
+   * the shortest of them. Asked for ten under a second it waited for ever on
+   * CI, where no frame of the park is that quick (28 Dec 2026: cancelled at its
+   * 25 minutes, having said nothing).
+   */
+  const drawn = async (): Promise<void> => {
+    const frames = await page.evaluate(
+      (most) =>
+        new Promise<{ steady: boolean; last: number[] }>((done) => {
+          const began = performance.now();
+          let last = began;
+          let recent: number[] = [];
+          const frame = (now: number): void => {
+            recent = [...recent, Math.round(now - last)].slice(-10);
+            last = now;
+            const steady = recent.length === 10 && Math.max(...recent) <= Math.max(1000, 3 * Math.min(...recent));
+            if (steady || now - began > most) done({ steady, last: recent });
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+      DRAWN_WITHIN_MS,
+    );
+    assert(frames.steady, `the page never drew at a steady pace in ${DRAWN_WITHIN_MS / 1000}s; its last frames took ${frames.last.join(', ')} ms`);
+  };
+
+  /**
+   * **A first file that never arrives** (a server that is down): the page opens
+   * itself again as often as `WAITS_S` says and stops; not once with no connection and no
+   * worker, nor where the browser refuses it anywhere to count.
+   */
+  const opensAgainOnlySoOften = async (): Promise<void> => {
+    const first = '/assets/InputSystem-';
+    const cases = [
+      { what: 'a file that never arrives', opens: 1 + WAITS_S.length, rig: () => {} },
+      { what: 'the same with no connection', opens: 1, rig: () => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false }) },
+      {
+        what: 'the same with storage refused',
+        opens: 1,
+        rig: () => Object.defineProperty(window, 'sessionStorage', { get: () => { throw new DOMException('refused', 'SecurityError'); } }),
+      },
+    ];
+    server.dropEvery = first;
+    for (const { what, opens, rig } of cases) {
+      const alone = await page.context().newPage();
+      await alone.addInitScript(rig);
+      let opened = 0;
+      let dropped = Date.now();
+      alone.on('request', (request) => {
+        if (!request.isNavigationRequest()) return;
+        opened += 1;
+        dropped = Date.now();
+      });
+      alone.on('requestfailed', () => (dropped = Date.now()));
+      await alone.goto(PAGE, { waitUntil: 'commit' });
+      // Until nothing more has happened for longer than it ever waits: it has stopped, or it never will.
+      const until = Date.now() + 90_000;
+      while (Date.now() < until && opened <= opens && Date.now() - dropped < Math.max(...WAITS_S) * 1000 + 3000) await alone.waitForTimeout(100);
+      const splash = await alone.locator('#boot-splash').isVisible();
+      await alone.close();
+      trace.push(`>>> 1. ${what}: opened ${opened} time(s), splash ${splash}`);
+      assert(opened === opens, `1. ${what}: the page opened ${opened} time(s), not ${opens}`);
+      assert(splash, `1. ${what}: she is not left at the splash`);
+    }
+    server.dropEvery = null;
   };
 
   /** What `version-check.ts`'s two-minute poll does when it sees a new version, minus the two minutes. */
@@ -591,13 +891,22 @@ async function runEngine(
   let failure: Error | null = null;
   try {
     // ---- 1. A returning player: two visits on the old build, worker installed.
+    // First, when opening again is no cure it must stop, and leave her the splash.
+    await opensAgainOnlySoOften();
+    // One of the game's first files is cut off on the way: the page must open
+    // itself again (`index.html`), or nothing of the game ever runs.
+    server.drop = '/assets/InputSystem-';
     await page.goto(PAGE, { waitUntil: 'load' });
+    await until(20_000, (r) => r.controller !== 'none' || seen.boots.length > 0);
+    assert(server.drop === null, '1. no first file was asked for by the name dropped, so a dropped one was not exercised');
+    assert(seen.boots.length > 0, '1. one of the first files was dropped once, and her game never started');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
     line('1. visit 1 (old build, SW installs)', await read(page));
 
     // Visit 2 with `version.txt` unanswered: the boot may wait for it, but only
     // for the bound.
     server.hold = '/version.txt';
+    await drawn();
     const visit2At = Date.now();
     await page.reload({ waitUntil: 'load' });
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -629,6 +938,7 @@ async function runEngine(
 
     // ---- 2. The deploy, a slow download, and ONE ordinary reload.
     if (phases.has(2)) {
+      await drawn();
       const to = deploy(true, '2. deploy');
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
@@ -677,6 +987,56 @@ async function runEngine(
       current = to;
     }
 
+    // ---- 7. A host that is half way through a release.
+    if (phases.has(7)) {
+      await drawn();
+      const playingAt = await startPlaying();
+      const to = deploy(false, '7. deploy, a host half way through it');
+      let given = 0;
+      server.pageInstead = (asked) => asked === `/assets/${to.entry}` && ++given > 0;
+      const triedAndGaveUp = async (what: string, from: number): Promise<Reading> => {
+        const until = Date.now() + 60_000;
+        while (given <= from && Date.now() < until) await page.waitForTimeout(100);
+        assert(given > from, `7. ${what}: the new worker never asked for ${to.entry}, so a half-released host was not exercised`);
+        await page.waitForTimeout(3_000);
+        const reading = await read(page);
+        line(`7. ${what}`, reading, `navigations=${since(seen.navigations, playingAt)}`);
+        assert(!reading.waiting && !reading.installing && reading.entry === current.entry, `7. ${what}: a new build with a wrong file in it was taken: ${JSON.stringify(reading)}`);
+        return reading;
+      };
+      await poll();
+      const playing = await triedAndGaveUp('playing, half the host is old', 0);
+      assert(playing.gate === 'down' && since(seen.navigations, playingAt) === 0, `7. her game was disturbed: ${JSON.stringify(playing)}`);
+      // The host has none of the build she is playing any more: her worker does.
+      const hers = fs.readdirSync(path.join(current.dir, 'assets')).filter((name) => name.endsWith('.js') && !fs.existsSync(path.join(to.dir, 'assets', name)));
+      const lost = await page.evaluate(async (names) => {
+        const gone: string[] = [];
+        for (const name of names) if (!(await fetch(`/assets/${name}`)).headers.get('content-type')?.includes('javascript')) gone.push(name);
+        return gone;
+      }, hers);
+      assert(hers.length > 0 && lost.length === 0, `7. ${lost.length} of the ${hers.length} scripts only her build has are gone from under her: ${lost.join(', ')}`);
+
+      const before = given;
+      const reloadedAt = Date.now();
+      await page.reload({ waitUntil: 'load' });
+      const bound = FETCH_NEW_BUILD_WITHIN_MS + 15_000;
+      while (since(seen.boots, reloadedAt) === 0 && Date.now() < reloadedAt + bound) await page.waitForTimeout(100);
+      assert(since(seen.boots, reloadedAt) === 1, `7. she reloaded while the host was half way through a release, and in ${bound / 1000}s no park opened`);
+      const again = await triedAndGaveUp('reloaded, half the host is old', before);
+      assert(again.gate === 'down', `7. her park opened under a gate that is "${again.gate}"`);
+
+      server.pageInstead = null;
+      const onceMoreAt = await startPlaying();
+      await poll();
+      const offered = await until(ADOPT_TIMEOUT_MS, (r) => r.gate === 'asking');
+      line('7. the host whole again', offered);
+      assert(offered.gate === 'asking' && since(seen.navigations, onceMoreAt) === 0, `7. every file is right again, and she is not offered the new build: ${JSON.stringify(offered)}`);
+      await page.click('.update-gate-go');
+      const taken = await until(ADOPT_TIMEOUT_MS, (r) => r.entry === to.entry);
+      assert(taken.entry === to.entry && taken.controller === 'sw.js', `7. she took the new build and is on ${JSON.stringify(taken)}`);
+      current = to;
+    }
+
     // ---- 4. A reload that lands while the new build is still downloading.
     if (phases.has(4)) {
       const playingAt = await startPlaying();
@@ -691,6 +1051,7 @@ async function runEngine(
         downloading.entry === current.entry && downloading.gate === 'down' && since(seen.navigations, playingAt) === 0,
         `while she plays and the new build is still downloading, nothing may change under her: ${JSON.stringify(downloading)}`,
       );
+      await drawn();
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
       await heldReloadLandsOn(to, reloadedAt, '4. reload mid-download');
@@ -698,6 +1059,7 @@ async function runEngine(
 
     // ---- 5. A download that does not finish in time: bounded, then it asks.
     if (phases.has(5)) {
+      await drawn();
       deploy(true, '5. deploy, download stalls');
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
@@ -745,6 +1107,7 @@ async function runEngine(
       // phase above left a gate up, so this starts from a quiet page.
       const seed = SUPPORTED_PARK_SEEDS[0];
       if (server.hold !== null) server.release();
+      await drawn();
       await page.goto(`${ORIGIN}/spawn?pos=0,0&seed=${seed}`, { waitUntil: 'load' });
       assert(await bootedSinceLastNavigation(), '6. the page never started her game, so she has none to come back to');
       // Read through any navigation: phase 5 left a newer build waiting, so
@@ -772,6 +1135,7 @@ async function runEngine(
       current = (await read(page)).entry === a.entry ? a : b;
       trace.push(`>>> 6. her game saved ${savedAfter} ms after /spawn, on ${current.entry}`);
 
+      await drawn();
       const to = deploy(true, '6. deploy, download held');
       const openedAt = Date.now();
       await page.goto(`${ORIGIN}${NEWER_LINK}?seed=${seed}`, { waitUntil: 'load' });
@@ -816,6 +1180,16 @@ async function runEngine(
     }
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));
+    trace.push(`>>> failed with these asked for and not answered: ${seen.unanswered().join(', ') || 'none'}`);
+    // Its own clock, what it has fetched and when: a page that is only slow, told from one that never asked.
+    const own = page.evaluate(() => {
+      const all = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+      const said = all.filter(({ name }) => name.includes('version.txt')).map((each) => `${Math.round(each.startTime)}-${Math.round(each.responseEnd)}`);
+      const last = all.reduce((latest, each) => Math.max(latest, each.responseEnd), 0);
+      return `${Math.round(performance.now())} ms old, ${document.visibilityState}, version.txt at ${said.join(' ') || 'never'}, ${all.length} files, the last at ${Math.round(last)}`;
+    });
+    trace.push(`>>> what went wrong in the page: ${seen.wrong.slice(-8).join(' | ') || 'nothing'}`);
+    trace.push(`>>> the page: ${await Promise.race([own.catch(String), new Promise<string>((done) => setTimeout(() => done('said nothing for 30 s'), 30_000))])}`);
   }
 
   server.release();
@@ -872,11 +1246,12 @@ async function main(): Promise<void> {
   // Only what actually ran: a green line describing phases that were skipped is
   // the false cover CLAUDE.md warns about.
   const proved: Record<Phase, string> = {
-    1: `a returning player's boot waited at most ${ASK_SERVER_WITHIN_MS / 1000}s for an unanswered version.txt`,
+    1: `a file answered with the page was asked for again, never kept, and bounded; a returning player's boot waited at most ${ASK_SERVER_WITHIN_MS / 1000}s for an unanswered version.txt`,
     2: 'one reload after a deploy reached the new build with its download held and the child pressing keys',
     3: 'a deploy mid-play asked first and its button worked',
     4: 'a reload that landed mid-download reached the new build too',
     5: `a stalled download fell back to the build she had after ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s, then asked`,
+    7: 'a host half way through a release left her game as it was, and offered the new build once it was whole',
     6: `a link her build could not answer waited past ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s for the new build, kept the link, and opened her game with no picker or creator`,
   };
   process.stdout.write(

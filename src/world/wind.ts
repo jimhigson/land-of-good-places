@@ -26,6 +26,8 @@ const [ALONG_X, ALONG_Z] = ((): readonly [number, number] => {
   const long = Math.hypot(x, z) || 1;
   return [x / long, z / long];
 })();
+/** The way the breeze blows, one metre of it,. */
+export const BREEZE_WAY = { x: ALONG_X, z: ALONG_Z } as const;
 
 /** The breeze, metres a second. */
 export const BREEZE = 1.5;

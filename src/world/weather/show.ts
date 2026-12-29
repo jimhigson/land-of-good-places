@@ -16,6 +16,7 @@ import { Steam } from './steam';
 import { sunOnWet, sunShines, type WeatherMix } from './weather';
 
 export { Snowfall } from '../Snowfall';
+export { Snowballs } from '../snowballs/Snowballs';
 export { Weather } from './weather';
 export { SKY_BOW } from './skyBow';
 

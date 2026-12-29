@@ -10,9 +10,9 @@ import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
 import { EYE_VARIANT_COUNT } from '../../entities/npc/kidCrowd';
 import {
   BAG_COLOURS,
-  HAIR_COLOURS,
   OUTFIT_COLOURS,
   SHOE_COLOURS,
+  crowdHair,
 } from '../../art/models/kidLooks';
 import { KID_SKIN_TONES } from '../../art/models/kid';
 import { greatHallSeats, type GreatHallSeat } from './castleFurniture';
@@ -182,7 +182,7 @@ export class GreatHallBanquet {
     seats.forEach((seat, index) => {
       const colours: KidColours = {
         skin: rng.pick(KID_SKIN_TONES).colour,
-        hair: rng.pick(HAIR_COLOURS),
+        hair: crowdHair(index, rng.unit()),
         outfit: rng.pick(OUTFIT_COLOURS),
         shoe: rng.pick(SHOE_COLOURS),
         bag: rng.pick(BAG_COLOURS),

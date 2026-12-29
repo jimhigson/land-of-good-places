@@ -1,7 +1,7 @@
 import { CylinderGeometry, Group, Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
-import type { Physics } from '../../physics/Physics';
+import { UNDER_SLIDE_GROUPS, type Physics } from '../../physics/Physics';
 
 /** Radius of the post at the top, and at its foot. */
 export const TOP_RADIUS = 0.34;
@@ -60,8 +60,12 @@ export function buildSlideSupports(
     post.castShadow = true;
     post.receiveShadow = true;
     group.add(post);
-    // Solid as drawn, to its top under the slide it holds up.
-    physics.solid(post, 'hull', 'slide leg');
+    // Solid as drawn, to its top under the slide it holds up — but to nobody
+    // sliding down that: a leg stands upright under a chute that slopes, so the
+    // rim of its flat top is up to 6 cm through the trough's floor (measured on
+    // park 5, 28 Dec 2026), a kerb she hit at 9 m/s. Three in a row (56, 62
+    // and 65 m down) threw her up and over the side.
+    physics.solid(post, 'hull', 'slide leg', UNDER_SLIDE_GROUPS);
   }
 
   return group;

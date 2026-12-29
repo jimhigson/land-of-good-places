@@ -32,6 +32,7 @@ import type { FrameContext, GameSystem } from './core/types';
 import type { OpenStallView } from './world/StallView';
 import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
+import { rainbowFlossAvailable } from './world/building/shops/catalogue';
 import {
   ENTRANCE_ANGLE,
   ENTRANCE_GATE_X,
@@ -46,6 +47,7 @@ import { Selection } from './world/Selection';
 import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { companionThings, PetPrompt } from './world/PetPrompt';
+import { SnowPrompt } from './world/SnowPrompt';
 import { InteractRouter, type InteractClaim } from './world/InteractRouter';
 import type { InteriorControls } from './world/building';
 import { GARDEN_FLOOR, LOBBY, OCEAN_FLOOR } from './world/hotel/layout';
@@ -73,6 +75,11 @@ import { parkInterests, type Interest } from './entities/parade/interests';
 import { terrainHeight } from './world/terrain';
 import { catalogueThing, compileQueuedIcons, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
+import { askWhich } from './ui/PictureChoice';
+import { CAR_KINDS, type CarKind } from './minigames/ferrisWheel/carPlan';
+import { FERRIS_TALK } from './minigames/ferrisWheel/exit';
+import { BoothTalk, QUESTION } from './world/ferrisWheel/boothTalk';
+import { CAR_NAMES, carPicture } from './minigames/ferrisWheel/carPictures';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
@@ -84,6 +91,7 @@ import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
 import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
+import { selfieTaken } from './selfie/redSelfie';
 import { gameStore, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
 import { inkPassOf, renderInked } from './core/inkPass';
@@ -94,7 +102,7 @@ import { KID_HEIGHT } from './art/models/kidHeight';
 import { PET_KINDS } from './art/models/pets';
 import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from './world/reptileHouse/layout';
 import { CASTLE_FLOORS, CASTLE_ROOF } from './world/building/floors';
-import { PetInvites, type PetGuest } from './world/petInvite/invites';
+import { PetInvites, type InviteStage, type PetGuest } from './world/petInvite/invites';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
 import { SPACE_GARDEN, spaceAt } from './world/spaces';
@@ -317,6 +325,8 @@ export interface GameOptions {
 /** Her selfie camera (#1072), fetched the first time she takes one. */
 const SELFIE = chunkPart<typeof import('./selfie/Selfie')>('selfie', 'src/selfie/Selfie.ts', () => import('./selfie/Selfie'));
 
+const NO_ZONES: readonly InteractZone[] = [];
+
 /**
  * **The item culler, a lazy chunk of its own** (`world/itemCull.ts`): fetched
  * as the game starts rather than carried in the boot set, which
@@ -412,6 +422,7 @@ export class Game {
   private readonly selfieHost: HTMLElement;
   /** Which of her companions the action button offers to put in her backpack. */
   private readonly petPrompt: PetPrompt;
+  private readonly snowPrompt: SnowPrompt;
   readonly wornFlower: WornFlower;
   readonly wornHat: WornHat;
   readonly wornJetpack: WornJetpack;
@@ -451,6 +462,10 @@ export class Game {
   private zoneCache: readonly InteractZone[] = [];
   /** The ferris wheel's caption/shout/card layer. Only alive during a ride. */
   private ferrisHud: RideHud | null = null;
+  /** Takes away "which car?" while it is up. */
+  private choosingCar: (() => void) | null = null;
+  /** The ferris wheel's keeper, talking to her. */
+  boothTalk: BoothTalk | null = null;
   private readonly ferrisHudHost: HTMLElement;
   /**
    * Her wardrobe while she is in it — her on the creator's stage, the park's
@@ -690,6 +705,7 @@ export class Game {
     this.parade = new Parade(this.player, this.world, this.camera);
     this.engine.scene.add(this.parade.group);
     this.petPrompt = new PetPrompt({ player: this.player, parade: this.parade });
+    this.snowPrompt = new SnowPrompt(this.player, this.world.snowballs);
     this.addSystem(this.parade);
     // Introduced to the park in one call: the hotel's beds, the castle's
     // banquet and slide, the train that stops for her line and the ferris
@@ -773,7 +789,7 @@ export class Game {
     // "Invite to join", wherever the pet is: the one scene it is asked in (#1085).
     const comesAndGoes = [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group];
     this.world.chipStall.among = { scene: this.engine.scene, ignore: comesAndGoes };
-    this.invites = new PetInvites({
+    const twoOfThem: InviteStage = {
       scene: this.engine.scene,
       camera: this.camera,
       player: this.player,
@@ -802,7 +818,35 @@ export class Game {
       card: () => (this.cuteODex.isOpen ? 'up' : this.cuteODex.revealsLeft ? 'waiting' : 'none'),
       welcome: (uid, at, facing) => this.parade.welcome(uid, at, facing),
       save: () => this.saveSystem.flush(),
-    });
+    };
+    this.invites = new PetInvites(twoOfThem);
+    // The Space Ferris Wheel's keeper tells her about it before she chooses a car.
+    const talker = this.world.stalls.talkerAt('spaceFerrisWheel');
+    if (talker) {
+      let sent = 0;
+      this.boothTalk = new BoothTalk({
+        ...twoOfThem,
+        uiRoot,
+        talker,
+        spot: FERRIS_TALK,
+        wayIn: FERRIS_TALK.wayIn,
+        walkWay: (way, done) => {
+          this.tapNavigator.cancel();
+          if (!this.tapNavigator.walkFor(way, () => done(), true)) done();
+        },
+        boarding: () => this.world.ferrisWheel.boarding,
+        runTo: (x, y, z) => {
+          this.tapNavigator.runTo(x, y, z);
+          sent = this.tapNavigator.journeys;
+        },
+        running: () => {
+          if (this.input.manualMoveActive || this.tapNavigator.journeys !== sent) return 'off';
+          return this.tapNavigator.isNavigating ? 'on' : 'done';
+        },
+        hop: () => this.input.hopForNavigation(),
+        covered: () => this.revealHold.holding || this.transitions.wiping,
+      });
+    }
     const invite = (guest: PetGuest): boolean => this.invites.ask(guest);
     for (const place of [...this.world.wildPets, this.world.fountainAxolotl]) place.invite = invite;
     // With her own Keeb-Kerb out behind her, that one asks her in for dinner.
@@ -1059,7 +1103,7 @@ export class Game {
       // and would have been written out longhand a second time in `tick` for
       // #404, which is how "the map refuses but its pill is still there" gets
       // to be a thing.
-      blocked: () => this.attractionHasHer() || this.bookReader.isOpen || this.invites.active,
+      blocked: () => this.attractionHasHer() || this.bookReader.isOpen || this.invites.active || this.boothTalk?.holds === true,
       // Issue #309: a map tap that lands on an attraction (a ride, a stall, the
       // hotel lobby, a garden cart…) walks her to its stand point and uses it
       // on arrival. `attractionNear` is built once `selection`
@@ -1097,7 +1141,16 @@ export class Game {
         else this.selection.step(0, 0);
       },
       second: () => {
-        if (!this.world.stallView?.hurry()) this.selection.handleOtherChipPress(1);
+        const stall = this.world.stallView;
+        if (!stall || stall.hurry()) return;
+        const zone = stall.zoneOfPadX();
+        if (zone) this.selection.use(zone);
+        else this.selection.handleOtherChipPress(1);
+      },
+      keys: () => this.world.stallView?.claimedKeys ?? null,
+      key: (code) => {
+        const zone = this.world.stallView?.zoneOfKey(code);
+        if (zone) this.selection.use(zone);
       },
     });
     this.selfieHost = uiRoot;
@@ -1190,7 +1243,13 @@ export class Game {
     // after batching above, so the batches are what fade (`buildingOccluder`).
     for (const id of BUILDINGS_THAT_FADE) {
       const occluder = buildingOccluder(this.world.anchorPlots.getGroup(id));
-      if (occluder) this.foliageFade.addOccluder(occluder);
+      if (!occluder) continue;
+      if (id !== 'building') this.foliageFade.addOccluder(occluder);
+      // What is on show in the castle goes with its walls: it would stand between her and the camera.
+      else this.foliageFade.addOccluder({ ...occluder, setFade: (alpha) => {
+        occluder.setFade(alpha);
+        this.world.castleShow.wallsAreGlass = alpha < 1;
+      } });
     }
     // And the Rail Race station: five flights of stairs 8.5 m high, which she
     // stands behind at their foot whenever the camera sees the tower from
@@ -1219,6 +1278,7 @@ export class Game {
     this.parkWarmup = new ShaderWarmup(this.engine.renderer, this.engine.scene, this.camera.camera, {
       lightings: this.world.parkLightings(),
       variants: [this.foliageFade.fadedVariant()],
+      ink: true,
       shadows: true,
       casters: this.shadowJoin.casters,
       finish: true,
@@ -1475,7 +1535,7 @@ export class Game {
       this.world.train.rideView?.resize(width, height);
       this.world.coaster.rideView?.resize(width, height);
       this.world.railRace.rideView?.resize(width, height);
-      this.world.ferrisWheel.rideView?.resize(width, height);
+      this.world.ferrisWheel.resize(width, height);
       this.world.balloon?.resize(width, height);
       this.world.fireworks?.resize(width, height);
       for (const ride of this.world.thrillRides) ride.resize(width, height);
@@ -1782,19 +1842,30 @@ export class Game {
       if (riding) {
         // Its car, its friends and its lights are built at once (`cut`), and
         // the view held where it is while they are warmed
-        // (`core/viewWarmup.ts`) — the iris used to cover both — then it
-        // glides into her eyes in the car (the move waits out the hold).
+        // (`core/viewWarmup.ts`) — the iris used to cover both — then it is
+        // her eyes in the car. A cut, not a glide: she looks out of the gate,
+        // so any way round to her eyes goes through the rims and the legs. The
+        // view has come in close on her by now (`KeeperTalk`'s `in`).
         // `cut` first: the car it builds is where her eyes are.
         cut?.();
-        rideSweep(wheel.rideView?.camera ?? null);
+        this.cameraOverride = wheel.rideView?.camera ?? null;
+        this.player.group.visible = false;
         void this.revealHold.request('ferris');
         return;
       }
-      // Off at the foot of the wheel: the view glides out of her eyes to her
-      // standing beside it, the ride's car and sky put away as it sets off.
+      // Off at the foot of the wheel: close on her standing in front of it, and
+      // the view draws back; a cut for the same reason, the ride's car and sky
+      // put away with it.
       if (wheel.carAtTheFoot && this.cameraOverride !== null) {
         wheel.hideRide();
-        rideSweep(null);
+        this.cameraOverride = null;
+        this.player.group.visible = true;
+        // Off again before they were all in her backpack, they stood where she had left them.
+        this.parade.formUpAroundHer();
+        this.camera.snapToPlayer(this.player.position);
+        const zoom = this.camera.targetZoom;
+        this.camera.snapZoomTarget(Math.max(zoom, this.camera.zoomToFit(CRUISER_CLOSE_HALF_WIDTH, CRUISER_CLOSE_HALF_HEIGHT, 0)));
+        this.camera.setZoomTarget(zoom);
         return;
       }
       // Getting *off* needs the teardown to happen at the wipe's midpoint,
@@ -1806,7 +1877,38 @@ export class Game {
         this.cameraOverride = null;
         this.player.group.visible = true;
         this.world.ferrisWheel.hideRide();
+        this.parade.formUpAroundHer();
       });
+    };
+    const chooseCar = (last: CarKind | null, pick: (kind: CarKind) => void, answered: (chose: boolean) => void): (() => void) => {
+      this.choosingCar?.();
+      const shut = askWhich(uiRoot, {
+        label: QUESTION,
+        question: QUESTION,
+        aside: true,
+        choices: CAR_KINDS.map((kind) => ({ id: kind, name: CAR_NAMES[kind], thing: carPicture(kind), fallback: 'ferris' })),
+        start: last,
+        onPick: (kind) => {
+          this.choosingCar = null;
+          pick(kind);
+          answered(true);
+        },
+        onBack: () => {
+          this.choosingCar = null;
+          answered(false);
+        },
+      });
+      this.choosingCar = shut;
+      return () => {
+        this.choosingCar = null;
+        shut();
+      };
+    };
+    this.world.ferrisWheel.walkingIn = () => this.boothTalk?.walkingIn ?? false;
+    this.world.ferrisWheel.held = () => this.boothTalk?.playing?.phase === 'in';
+    this.world.ferrisWheel.onChoose = (last, pick) => {
+      if (this.boothTalk) this.boothTalk.start((answered) => chooseCar(last, pick, answered));
+      else chooseCar(last, pick, () => {});
     };
     // The ride raises moments and knows nothing about the DOM; this is the only
     // place the two meet, in the same idiom as the Rail Race's `onRaceMoment`.
@@ -1888,7 +1990,7 @@ export class Game {
       // Not a ride either: the keychain stall's picker, for its own deep
       // link — `KeychainShop.requestOpen`'s own doc comment names this as
       // its entry point, mirroring `hotelLobby` above.
-      if (stallId === 'chipStall' || stallId === 'chipSauces') return this.world.chipStall.requestOpen(stallId === 'chipSauces');
+      if (stallId === 'chipStall') return this.world.chipStall.requestOpen();
       if (stallId === 'keychainStall') return this.world.keychainShop.requestOpen();
       // …and the face-painting stall's picker, for `/face-paint`.
       if (stallId === 'facePaintStall') return this.world.facePaintStall.requestOpen();
@@ -2017,6 +2119,8 @@ export class Game {
     // `tick` exactly as it always was.
     const clockStopAt = checkClockRequested();
     this.checkClock = clockStopAt === null ? null : new CheckClock(clockStopAt);
+    // Route-finding's budget is the wall clock's: a slower machine answers a child's route some steps later (`core/checkClock.ts`).
+    if (this.checkClock) this.routes.budgetMs = Number.POSITIVE_INFINITY;
     const frame = this.checkClock ? (tick: LoopTick) => this.checkClockFrame(tick) : (tick: LoopTick) => this.tick(tick);
     this.loadItemCull();
     const stuck = (error: unknown): void => {
@@ -2240,12 +2344,15 @@ export class Game {
    * list, and a tap arriving between frames sees the most recent one.
    */
   private currentZones(): readonly InteractZone[] {
+    // In a car of the wheel there is nothing of the park in reach, and nothing to ask about.
+    if (this.world.ferrisWheel.isRiding) return NO_ZONES;
     if (this.zoneCacheFrame !== this.frameContext.frame) {
       this.zoneCacheFrame = this.frameContext.frame;
       this.zoneCache = [
         ...this.world.interactZones(),
         ...this.treeClimbing.interactZones(),
         ...this.petPrompt.zones(this.frameContext.dt),
+        ...this.snowPrompt.zones(),
       ];
     }
     return this.zoneCache;
@@ -2357,11 +2464,13 @@ export class Game {
     return (
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
+      this.choosingCar !== null ||
       this.cuteODex.isOpen ||
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
       this.miniGames.frozen ||
-      this.invites.holds
+      this.invites.holds ||
+      this.boothTalk?.holds === true
     );
   }
 
@@ -2392,6 +2501,7 @@ export class Game {
           aspect: () => this.engine.aspect,
           picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
           skin: () => gameStore.get().player.skinColour,
+          taken: () => selfieTaken(this.player.eating.spicy),
           finished: () => {
             this.selfie = null;
             this.selfiePause.sync(false);
@@ -2426,6 +2536,7 @@ export class Game {
       this.world.hotel.isNapping ||
       this.world.reptileHouse.babyCloseup.active ||
       this.invites.active ||
+      this.boothTalk?.active === true ||
       this.world.stallView !== null ||
       this.world.arcade.clawPlaying ||
       this.world.planetarium.watching ||
@@ -2598,7 +2709,7 @@ export class Game {
    * train (in at the next platform at once). One answer for both the press in
    * {@link tick} and whether the button shows.
    */
-  private endableRide(): { endRide(): void } | null {
+  private endableRide(): { endRide(): void; readonly endLabel?: string } | null {
     if (this.world.coaster.isRiding) return this.world.coaster;
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
@@ -2710,9 +2821,11 @@ export class Game {
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
       this.invites.active ||
+      this.boothTalk?.active === true ||
       this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
+      this.choosingCar !== null ||
       this.cuteODex.isOpen ||
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
@@ -3095,6 +3208,19 @@ export class Game {
     return this.world.building.enterCastleSpawn(deck, at);
   }
 
+  /** `/castle?rainbow=1`: the first hour from now on that the rainbow candy floss is on sale (`0`: that it is not). */
+  whileRainbowFloss(on: boolean): void {
+    const { dayNight } = this.world;
+    for (let hour = 0; hour < 24 * 40; hour += 1) {
+      const time = ((hour % 24) + 0.5) / 24;
+      const day = dayNight.dayCount + Math.floor(hour / 24);
+      if (time < 0.3 || time > 0.7 || rainbowFlossAvailable(day, time) !== on) continue;
+      while (dayNight.dayCount < day) dayNight.advanceToNextMorning();
+      dayNight.setTimeOfDay(time);
+      return;
+    }
+  }
+
   /** `/castle?stall=toy`: at that mall stall's counter, looking into it. */
   enterMallStall(id: string): boolean {
     const { shops } = this.world.building;
@@ -3286,6 +3412,8 @@ export class Game {
     this.whatsNew.dispose();
     this.fastForward.dispose();
     this.parkMap.dispose();
+    this.boothTalk?.dispose();
+    this.choosingCar?.();
     this.petMenu.dispose();
     this.hud.dispose();
     this.sky.dispose();
@@ -3337,6 +3465,7 @@ export class Game {
    * (`core/checkClock.ts`), which runs everything but the draw itself.
    */
   private tick(tick: LoopTick, draw = true): void {
+    screens.claimKeys(this.input);
     this.input.update();
     this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
@@ -3360,7 +3489,7 @@ export class Game {
     // `core/attraction.ts`. The setter short-circuits when nothing changed.
     // The book reader is not an attraction, but it owns the screen the same
     // way: while a book is open, the menu (and the map pill in it) goes too.
-    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !this.selfie && !babyCloseup && !this.invites.active);
+    this.hud.setMenuAvailable(!this.attractionHasHer() && !this.bookReader.isOpen && !this.selfie && !babyCloseup && !this.invites.active && !this.boothTalk?.holds);
     this.hud.setSelfieAvailable(this.selfieMayStart());
     // Everybody back where the park has them, before it looks (`Selfie.pose`).
     this.selfie?.unpose();
@@ -3401,6 +3530,7 @@ export class Game {
     // Dec 2026) — at once if she is on her own two feet or at a shop counter,
     // otherwise the moment whatever has her lets go. The queue keeps them all.
     if (this.cuteODex.revealWaiting && this.revealMayShow()) this.cuteODex.showNextReveal();
+    else if (this.cuteODex.againWaiting && !this.cuteODex.isOpen && this.revealMayShow()) this.cuteODex.flyAgain();
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
@@ -3621,6 +3751,9 @@ export class Game {
     // A pet being asked to join her (#1085): the two of them from the side.
     const inviteClaim = this.invites.applyCamera();
     if (inviteClaim) focusClaim = inviteClaim;
+    // …and the ferris wheel's keeper, telling her about it.
+    const talkClaim = this.boothTalk?.applyCamera();
+    if (talkClaim) focusClaim = talkClaim;
 
     // A stall she is looking into (`world/StallView.ts`: the key ring stand and
     // the mall's): a mall stall has a camera of its own (`StallCamera.ts`); the
@@ -3639,7 +3772,7 @@ export class Game {
     if (stall) {
       // She knows who she is, and her name is in the way of what she is choosing.
       this.player.label.withhold();
-      if (stall.looks) focusClaim = stall.drive(this.camera, this.frameContext.dt) ?? focusClaim;
+      if (stall.looks) focusClaim = stall.drive(this.camera, this.frameContext.dt, this.input.keyboardInUse ? 'keys' : this.input.lastDevice === 'gamepad' ? 'pad' : null) ?? focusClaim;
       else {
         this.camera.setZoomTarget(stall.viewZoom(this.camera));
         focusClaim = stall.viewFocus;
@@ -3701,6 +3834,7 @@ export class Game {
     // head, and without this the whole sky turned with it. See `Sky.setView`.
     this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
     this.world.update(this.frameContext);
+    this.ferrisHud?.update(this.frameContext.dt);
 
     // Nothing between the world and the systems any more. There used to be a
     // line here taking the parade's pets off screen for the length of a hotel
@@ -3716,11 +3850,13 @@ export class Game {
     // the physics' own `MAX_STEP`; a real-time frame is one step, but for a long
     // one with somebody in the slide's chute (`Physics.stepFinelyFor`).
     const physicsDt = this.frameContext.dt;
-    this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
+    // Above the ferris wheel's clouds nothing in the park moves, and she is held by the ride.
+    if (!this.world.parkAway) this.world.physics.step(physicsDt, this.warp.scale > 1 ? substepsFor(physicsDt) : 1);
 
     if (this.whenThere?.()) this.whenThere = null;
     // Last of all that moves: the pet nods on top of however it stood.
     this.invites.update(this.frameContext.dt, this.elapsed);
+    this.boothTalk?.update(this.frameContext.dt);
     if (this.selfie) {
       this.world.labels.quiet = true;
       this.selfie.update(tick.dt);
@@ -3878,8 +4014,9 @@ export class Game {
     this.actionChips.footIsTheirs = this.world.stallView?.looks != null;
     this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
-    const onRide = this.endableRide() !== null;
-    this.screenControls.setRideEndVisible(onRide, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
+    const ride = this.endableRide();
+    const onRide = ride !== null;
+    this.screenControls.setRideEnd(ride, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
@@ -4531,11 +4668,12 @@ export class Game {
       const tvFade = this.watchFade().variant();
       tvFade.during(() => warmup.addRoots(tvFade.roots, this.engine.scene, camera));
     }
-    if (this.world.ferrisWheel.drawsCarInFront && this.cameraOverride) {
-      this.cameraOverride.layers.set(VIEWMODEL_LAYER);
-      warmup.add(this.engine.scene, this.cameraOverride, reach);
-      this.cameraOverride.layers.set(0);
-    }
+    // By day and by night: a ride is long enough for one to turn into the other.
+    if (this.world.ferrisWheel.isRiding) for (const lighting of this.world.parkLightings()) lighting.during(() => this.world.ferrisWheel.warm((roots, layer) => {
+      camera.layers.set(layer);
+      warmup.addRoots(roots, this.engine.scene, camera);
+      camera.layers.set(0);
+    }));
   }
 
   /**
@@ -4556,6 +4694,8 @@ export class Game {
 
   private draw(camera: Camera): void {
     const renderer = this.engine.renderer;
+    // Not until the warm-up has readied it with the rest of the park.
+    if (this.parkWarmup.ready) this.world.castleShow.showFor(camera);
     // The suite telly's picture, into its own target, before anything is
     // drawn to the screen — so it is this frame's picture on the glass.
     if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);
@@ -4575,6 +4715,7 @@ export class Game {
       if (pass) pass.keepFar = air;
       const backdrop = (): void => {
         this.world.water.beforeScreen(renderer, this.engine.scene, camera);
+        if (pass?.depth) this.world.ferrisWheel.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (inked) renderer.clear(true, true, true);
         this.sky.render(renderer);

@@ -122,6 +122,7 @@ export class WaterMirror {
     eye.projectionMatrix.multiplyMatrices(_crop, camera.projectionMatrix).multiply(turned);
     // Nearness is height over the water: what is under it is cut off, and along
     // any one look at the mirror the nearer thing is the lower.
+    // flat-ok: the water's own frame, carried into the world by `frame`
     _up.set(0, 1, 0, -level).applyMatrix4(_other.multiplyMatrices(view, frame).invert().transpose());
     const p = eye.projectionMatrix.elements;
     const flat = p[3] === 0 && p[7] === 0 && p[11] === 0;

@@ -166,6 +166,12 @@ export class LampPosts implements GameSystem {
 
   /** 0 = off (daytime), 1 = fully lit. Set by World from DayNight, same gating as FairyLights. */
   nightFactor = 0;
+  /**
+   * The same by the clock alone. The sky the ferris wheel flies into is dark at noon and the
+   * lamps glow then as at night, but their real lights stay as they were: too far below her
+   * to see, and more lights in the park is another program for everything in it.
+   */
+  clockNight = 0;
 
   private readonly lampPositions: Vector3[] = [];
   /** Every lamp's foot: {@link lampPositions}, then {@link raised}. */
@@ -307,6 +313,7 @@ export class LampPosts implements GameSystem {
 
   update({ elapsed, playerPosition }: FrameContext): void {
     const lit = clamp01(this.nightFactor);
+    const real = clamp01(this.clockNight);
 
     this.groundGlowMaterial.opacity = lit * 0.5;
     this.groundGlow.visible = !this.hiddenBehindView && lit > PARK_LIGHTS_ON_ABOVE;
@@ -343,13 +350,13 @@ export class LampPosts implements GameSystem {
       const flicker = 0.86 + 0.14 * Math.sin(elapsed * 1.6 + lamp * 2.1);
       const distance = Math.sqrt(this.nearestDistance[i] as number);
       const handover = boundary > fadeFrom ? smoothstep(boundary, fadeFrom, distance) : 1;
-      light.intensity = this.hiddenBehindView ? 0 : lit * LIGHT_INTENSITY * flicker * handover;
+      light.intensity = this.hiddenBehindView ? 0 : real * LIGHT_INTENSITY * flicker * handover;
       // **Dimmed to nothing, never hidden, as it is handed over.** Hiding the
       // light at the boundary changed how many lights the park has — nine or
       // ten as she walked — and every count is a shader program for every
       // material in sight: 60 programs linked mid-walk on one night's tour of
       // seed 5. One switch, the park's (`PARK_LIGHTS_ON_ABOVE`).
-      light.visible = lit > PARK_LIGHTS_ON_ABOVE;
+      light.visible = real > PARK_LIGHTS_ON_ABOVE;
     }
   }
 

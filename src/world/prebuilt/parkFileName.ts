@@ -100,11 +100,11 @@ export interface PrebuiltParksManifest {
 
 /**
  * Every decision in a park file's `built` (`parkFile.ts`): bridge footprints, the
- * Sky Cruiser's pylons, the slide's legs, the rail race's exit and arch, the
- * ferris wheel's exit, and the park boundary's radii. A file missing any of
+ * Sky Cruiser's pylons, the slide's legs, the rail race's exit and arch,
+ * and the park boundary's radii. A file missing any of
  * them cannot be used — the game would meet the gap mid-play.
  */
-export const BUILT_DECISIONS = ['bridges', 'pylons', 'slideLegs', 'ferrisExit', 'boundary'] as const;
+export const BUILT_DECISIONS = ['bridges', 'pylons', 'slideLegs', 'boundary'] as const;
 
 /**
  * Built decisions a file may lack because it was solved before they existed:

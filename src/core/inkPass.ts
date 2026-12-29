@@ -4,8 +4,9 @@ import {
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { INK_COLOUR, INK_FAINTEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkPartOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
+import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
 import { RainbowBand } from './rainbowBand';
 
 /**
@@ -181,7 +182,7 @@ export class InkPass {
       const draw = this.material(object, geometry, material.side);
       // A part made of several colours is several parts: a merged mesh carries its parts' colours.
       draw.uniforms['byColour']!.value = inked && geometry.getAttribute('color')?.itemSize === 3 ? 1 : 0;
-      const mixed = inked ? Math.imul(object.id, 40503) & 0xffff : 0;
+      const mixed = inked ? Math.imul(inkPartOf(object), 40503) & 0xffff : 0;
       // What is laid in the ground must win over it here as it does on the screen.
       draw.polygonOffset = material.polygonOffset;
       draw.polygonOffsetFactor = material.polygonOffsetFactor;
@@ -224,9 +225,10 @@ export class InkPass {
   private material(object: Object3D, geometry: BufferGeometry, side: Side): ShaderMaterial {
     const { instanceColor, _colorsTexture } = object as { instanceColor?: unknown; _colorsTexture?: unknown };
     const morphs = geometry.morphAttributes.position?.length ?? 0;
-    const key = kindOf(object) + side * 4 + (instanceColor ? 16 : 0) + (_colorsTexture ? 32 : 0) + (geometry.attributes['normal'] ? 64 : 0) + (geometry.morphAttributes.normal ? 128 : 0) + morphs * 256;
+    const bends = geometry.attributes[TUFT_LEAN] !== undefined;
+    const key = kindOf(object) + side * 4 + (instanceColor ? 16 : 0) + (_colorsTexture ? 32 : 0) + (geometry.attributes['normal'] ? 64 : 0) + (geometry.morphAttributes.normal ? 128 : 0) + (bends ? 256 : 0) + morphs * 512;
     let material = this.hidden.get(key);
-    if (!material) this.hidden.set(key, (material = hiddenMaterial(side)));
+    if (!material) this.hidden.set(key, (material = hiddenMaterial(side, bends)));
     return material;
   }
 
@@ -250,13 +252,13 @@ export class InkPass {
   }
 }
 
-/** Which way a surface faces, in two bytes, and which part it is, in two more. */
-function hiddenMaterial(side: Side): ShaderMaterial {
+/** Which way a surface faces, in two bytes, and which part it is, in two more. `bends`: grass, bent as its own shader bends it (`bladeBend.ts`). */
+function hiddenMaterial(side: Side, bends = false): ShaderMaterial {
   return notToon('ink', new ShaderMaterial({
     side,
     blending: NoBlending,
     // `lit`: where in depth the rainbow's thing starts and how deep it is, when only that is wanted (`rainbowBand.ts`).
-    uniforms: { part: { value: new Vector2() }, byColour: { value: 0 }, lit: { value: new Vector2() } },
+    uniforms: { part: { value: new Vector2() }, byColour: { value: 0 }, lit: { value: new Vector2() }, ...(bends ? bendUniforms() : {}) },
     vertexShader: /* glsl */ `
       #include <common>
       #include <batching_pars_vertex>
@@ -267,15 +269,18 @@ function hiddenMaterial(side: Side): ShaderMaterial {
       uniform float byColour;
       varying vec3 vFacing;
       flat varying vec2 vPart;
+      ${bends ? BEND_PARS : ''}
       void main() {
         #include <morphinstance_vertex>
         #include <batching_vertex>
         #include <beginnormal_vertex>
+        ${bends ? BEND_NORMAL : ''}
         #include <morphnormal_vertex>
         #include <skinbase_vertex>
         #include <skinnormal_vertex>
         #include <defaultnormal_vertex>
         #include <begin_vertex>
+        ${bends ? BEND_POSITION : ''}
         #include <morphtarget_vertex>
         #include <skinning_vertex>
         #include <project_vertex>
@@ -296,9 +301,9 @@ function hiddenMaterial(side: Side): ShaderMaterial {
       void main() {
         if (lit.y > 0.0) { gl_FragColor = vec4(clamp((1.0 / gl_FragCoord.w - lit.x) / lit.y, 0.0, 0.996)); return; }
         vec3 n = normalize(vFacing);
-        #ifdef DOUBLE_SIDED
+        ${bends ? '' : `#ifdef DOUBLE_SIDED
           if (!gl_FrontFacing) n = -n;
-        #endif
+        #endif`}
         n /= abs(n.x) + abs(n.y) + abs(n.z);
         vec2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
         gl_FragColor = vec4(folded * 0.5 + 0.5, vPart);
@@ -336,7 +341,7 @@ function inkMaterial(): ShaderMaterial {
         bool other = any(greaterThan(abs(h.zw - h0.zw), vec2(0.002)));
         // Neither has a line of its own: the edge of a path on the grass, or nothing.
         if (h.w == 0.0 && h0.w == 0.0) return other;
-        return (other || dot(facing(h.xy), n0) < 0.72 || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
+        return (other || dot(facing(h.xy), n0) < ${INK_FOLD} || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
       }
       bool parted(vec2 p) { return parted(p, away(p)); }
       // The share of a disc cut off by a straight edge this far from its middle, in radii.

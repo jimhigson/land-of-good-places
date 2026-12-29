@@ -66,7 +66,6 @@ import { ROOF_PAVILION_X, ROOF_PAVILION_Z } from '../src/world/building/layout.t
  *    a wall on the other.
  * 5. **The ginormous slide still launches from the roof garden**, which is
  *    #380's one non-negotiable.
- * 6. The lift is the only way between floors.
  * 7. **The roof's wild pets are never inside anything solid** — the pavilion
  *    they used to walk through, a bench, a trough — on several random walks at
  *    three step sizes, and one put inside the pavilion comes out by itself.

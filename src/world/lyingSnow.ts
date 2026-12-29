@@ -13,6 +13,17 @@ import { isChristmas } from '../core/season';
  */
 export const lyingSnow = { value: isChristmas() ? 1 : 0 };
 
+/** How much snow is falling, 0..1, as `Weather.mix.snow` has it: copied here with {@link lyingSnow}. */
+export const fallingSnow = { value: isChristmas() ? 1 : 0 };
+
+/** Falling or lying, there is snow to play with from this much of it: a third of a full fall, when the lawn has gone patchy white. */
+const ENOUGH_TO_PLAY = 0.3;
+
+/** **Is there snow about?** Falling or lying on the grass: the one owner of the question for anybody who wants some. */
+export function snowAbout(): boolean {
+  return Math.max(lyingSnow.value, fallingSnow.value) >= ENOUGH_TO_PLAY;
+}
+
 const SNOW = /* @__PURE__ */ new Color(PALETTE.snow);
 const SHADE = /* @__PURE__ */ new Color(PALETTE.snowShade);
 const GRASS = /* @__PURE__ */ new Color(PALETTE.grass);

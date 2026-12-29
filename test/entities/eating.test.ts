@@ -216,6 +216,7 @@ it('a bowl empties, a spoonful at a time', () => {
 });
 
 
+const meal = (eating: Eating): { readonly up: number } => (eating as unknown as { meal: { up: number } }).meal;
 const CARTONS = ALL_FOOD_IDS.filter((id) => id.startsWith('chips.'));
 
 it.each(CARTONS.flatMap((id) => [0.86, 1.04].flatMap((size) => ['', 'kmsksmkkss'].map((sauce) => [id, size, sauce] as const))))('%s, on a child of size %s, sauce "%s": a chip at a time from the carton to her mouth, never shrunk, until it is empty', (id, size, sauce) => {
@@ -232,11 +233,18 @@ it.each(CARTONS.flatMap((id) => [0.86, 1.04].flatMap((size) => ['', 'kmsksmkkss'
   const sizes = new Set<string>();
   const seen: number[] = [];
   let bites = 0;
-  let deepest = Infinity;
+  const deepest = { chip: Infinity, carton: Infinity };
+  // Each place once: a corner is shared by many triangles.
+  const known = new Map<BufferGeometry, Vector3[]>();
+  const placesOf = (shape: BufferGeometry): Vector3[] => {
+    let places = known.get(shape);
+    if (!places) known.set(shape, (places = [...new Map(cornersOf(shape).map((corner) => [corner.toArray().map((v) => v.toFixed(3)).join(), corner])).values()]));
+    return places;
+  };
   const [scale, at, turn, end] = [new Vector3(), new Vector3(), new Quaternion(), new Vector3()];
   eat(
     id,
-    ({ mesh, kid, bite, time }) => {
+    ({ mesh, kid, bite, time, eating }) => {
       const picked = kid.leftArm.children.find((child) => child.name === `picked:${id}`) as Mesh;
       for (const one of [mesh, picked]) {
         one.matrixWorld.decompose(at, turn, scale);
@@ -255,13 +263,21 @@ it.each(CARTONS.flatMap((id) => [0.86, 1.04].flatMap((size) => ['', 'kmsksmkkss'
       }
       if (Math.round(time / FRAME) % 4 !== 0) return;
       for (const [which, arm] of [['left', kid.leftArm], ['right', kid.rightArm]] as const) expect(outOfHead(kid, arm.localToWorld(new Vector3(0, -0.32, 0))), `her ${which} fist and her chin at ${time.toFixed(2)} s: under it, to the far side of the carton, and never in it`).toBeGreaterThan(KID_HAND_RADIUS * size * 0.3);
-      if (picked.visible) for (const corner of cornersOf(picked.geometry as BufferGeometry)) deepest = Math.min(deepest, outOfHead(kid, picked.localToWorld(corner)));
-      if (mesh.visible) for (const corner of cornersOf(mesh.geometry as BufferGeometry)) deepest = Math.min(deepest, outOfHead(kid, mesh.localToWorld(corner)));
+      if (picked.visible) {
+        const mouth = kid.head.localToWorld(lips.clone());
+        for (const corner of placesOf(picked.geometry as BufferGeometry)) {
+          const place = picked.localToWorld(corner.clone());
+          // The sauce round the end she bites goes in at her mouth: there, and nowhere else.
+          if (place.distanceTo(mouth) < 0.16 * size && meal(eating).up > 0.7) continue;
+          deepest.chip = Math.min(deepest.chip, outOfHead(kid, place));
+        }
+      }
+      if (mesh.visible) for (const corner of placesOf(mesh.geometry as BufferGeometry)) deepest.carton = Math.min(deepest.carton, outOfHead(kid, mesh.localToWorld(corner.clone())));
     },
     { size, squeezes: squeezesFrom(sauce) },
   );
   expect(sizes.size, `sizes they were drawn at: ${[...sizes].join(' | ')}`).toBe(1);
   expect(seen, 'chips gone from the carton, as it goes').toEqual(stages.map((_, i) => i));
   expect(bites).toBe(2 * picks!.places.length);
-  expect(deepest, 'the furthest any of it is in through her skin').toBeGreaterThan(-0.06 * size);
+  expect(Math.min(deepest.chip, deepest.carton), `the furthest any of it is in through her skin: ${JSON.stringify(deepest)}`).toBeGreaterThan(-0.06 * size);
 });

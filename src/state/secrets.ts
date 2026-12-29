@@ -42,6 +42,9 @@ export interface Secret {
   readonly model?: 'axolotl';
 }
 
+export const RED_SELFIE_SECRET = 'secret.spicyChips';
+export const BALL_PIT_SECRET = 'secret.troublemaker';
+
 export const SECRETS: readonly Secret[] = [
   {
     id: 'secret.railRace',
@@ -131,6 +134,31 @@ export const SECRETS: readonly Secret[] = [
     icon: 'waterslide',
     hint: 'Who says you need a log?',
     done: 'You slid down the log flume with no log!',
+  },
+  // A selfie taken while her face is red from spicy sauce (Jim, 28 Dec 2026). Awarded by `selfie/redSelfie.ts` once there is a photo.
+  {
+    id: RED_SELFIE_SECRET,
+    name: 'Hot stuff',
+    icon: 'hotChilli',
+    hint: 'Some faces are worth a photo.',
+    done: 'You took a selfie with a bright red face!',
+  },
+  // Not a ball left in the ball pit (Jim, 28 Dec 2026). Awarded by `Building` when the last is out.
+  {
+    id: BALL_PIT_SECRET,
+    name: 'Troublemaker',
+    icon: 'ballPit',
+    hint: 'Does the ball pit have to be so full?',
+    done: 'You kicked every single ball out of the ball pit!',
+  },
+  // The first snowball of hers to hit another child (Jim, 28 Dec 2026).
+  // Awarded by `world/snowballs/Snowballs.ts`.
+  {
+    id: 'secret.snowball',
+    name: 'Snowball fight',
+    icon: 'snowball',
+    hint: 'Snow is good for more than walking on.',
+    done: 'You hit somebody with a snowball!',
   },
 ];
 

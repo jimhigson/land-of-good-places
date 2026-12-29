@@ -417,7 +417,7 @@ async function openPark(first: boolean): Promise<Park> {
   // about: where a tap on it sends her, not how it arrives.
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   const page = await context.newPage();
-  page.on('pageerror', (error) => pageErrors.push(String(error)));
+  page.on('pageerror', (error) => pageErrors.push(error.stack ?? String(error)));
   page.on('console', (message) => {
     const said = /park seed (\d+)/.exec(message.text());
     if (said) seedsSeen.push(Number(said[1]));

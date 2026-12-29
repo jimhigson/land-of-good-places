@@ -26,6 +26,9 @@
  */
 export const SLOTS_PATH = '/slots';
 
+/** `/snowballs` — on the snowy grass with children round her; it snows for it (`world/weather/weather.ts`). */
+export const SNOWBALLS_PATH = '/snowballs';
+
 /**
  * `/rail-race` and friends: a URL a developer types to reach a ride under
  * test without walking there.
@@ -45,7 +48,12 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The same ride by the name a child reads on it (Jim, 18 Dec 2026: "always
   // call it Skyride"); `/sky-cruiser` stays, for every link already out there.
   '/skyride': 'skyCruiser',
+  // …and put just short of the castle as it sets off, to look at what is inside it.
+  '/skyride-castle': 'skyCruiserCastle',
+  // `?car=rocket` (or `saucer`, `planet`, `moon`) boards that kind of car.
   '/ferris': 'spaceFerrisWheel',
+  // …and stood in front of it, with the whole wheel in view: `FerrisWheelRide.requestStand`.
+  '/ferris-wheel': 'spaceFerrisWheelStand',
   // The hot air balloon (Jim, 19 Dec 2026): stood beside its basket on the
   // launch deck and straight in — `BalloonRide.requestBoard`.
   '/balloon': 'hotAirBalloon',
@@ -54,6 +62,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/parachute': 'hotAirBalloonJump',
   // The fireworks (issue #1043): straight into the show, and stood in the
   // picnic area it is watched from — `FireworksShow.requestWatch`, `requestStand`.
+  // `?show=keeb` (or `ripika`, `train`) starts it just before that picture in the sky.
   '/fireworks': 'fireworks',
   '/picnic': 'fireworksPicnic',
   // The rollercoaster (#1073): stood on its platform and straight into the train.
@@ -63,6 +72,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The fountain, with the axolotl swimming in it to be asked home (#1070): stood
   // beside it — `FountainAxolotlHome.requestStand`.
   '/axolotl': 'fountainAxolotl',
+  // In the snow with some children, to throw snowballs at them.
+  [SNOWBALLS_PATH]: 'snowballs',
   // The ginormous slide, whose entrance is on the castle roof — the one ride
   // you otherwise have to climb a building to reach. The second link brings the
   // grown-up along, so the "in front, lying down" half of it can be seen
@@ -90,8 +101,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/keychain-stall': 'keychainStall',
   // The chips stall's counter.
   '/chips': 'chipStall',
-  // …with the chips chosen, and the sauces up.
-  '/chip-sauces': 'chipSauces',
+  // …the same, as it was first shared.
+  '/chip-sauces': 'chipStall',
   // The face-painting stall's picker, open, with her at the counter — the
   // same per-seed hunt as the keychain stall. Shows the designs as pictures of
   // a painted face (`ui/thingIcon.ts`).
@@ -151,6 +162,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The other two curtain games (#749): each is a lazy chunk fetched behind
   // its curtain, and a link straight to it is how that is seen working.
   // Dinner at Keeb-Kerb's, and the doormat of his house (Jim, 26 Dec 2026).
+  // `/keeb-dinner?mouth`: only him, large, his mouth opening and shutting slowly.
   '/keeb-dinner': 'keebHouse',
   '/keeb-house': 'keebHouseDoor',
   '/dodgems': 'dodgems',
@@ -211,6 +223,7 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/eat',
   '/cute-o-dex',
   '/invite',
+  '/statue',
 ] as const;
 export type OtherDeepLinkPath = (typeof OTHER_DEEP_LINK_PATHS)[number];
 

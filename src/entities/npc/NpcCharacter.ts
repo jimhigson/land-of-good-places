@@ -13,6 +13,7 @@ import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type Chara
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
 import { layKick } from '../kickPose';
+import { SnowArm } from '../SnowArm';
 import { holdUmbrella, UMBRELLA_TOPS } from '../umbrellaPose';
 import { poseInWheelchair } from '../../art/models/wheelchair';
 import { CrowdBody } from './crowdBody';
@@ -721,6 +722,9 @@ export class NpcCharacter {
   /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
   umbrella = 0;
 
+  /** Her throwing arm, and any snowball in it (`world/snowballs/Snowballs.ts` says, every frame). */
+  readonly snowArm = new SnowArm();
+
   /** The top of her and of any umbrella over her, metres over her feet: where her name goes. */
   get drawnTop(): number {
     return this.avatar.height + this.umbrella * UMBRELLA_TOPS;
@@ -983,6 +987,7 @@ export class NpcCharacter {
     // A kick at the ball pit's balls, laid over the walk: the player's own
     // swing (`kickPose.ts`).
     if (this.intent.kick > 0) layKick(rig, this.intent.kick);
+    this.snowArm.pose(rig, gait);
 
     // A texture swap, so only ever on a transition.
     if (this.intent.expression !== this.expression) {
@@ -1012,6 +1017,7 @@ export class NpcCharacter {
       rig.rightArm.rotation.x = lerp(rig.rightArm.rotation.x, -2.45, wave);
       rig.rightArm.rotation.z = lerp(rig.rightArm.rotation.z, -0.75 + waggle, wave);
     }
+    this.snowArm.pose(rig, gait);
 
     if (this.intent.expression !== this.expression) {
       this.expression = this.intent.expression;

@@ -79,7 +79,8 @@ export class Shopping implements GameSystem {
     const bought = gameStore.buy(specFor(item));
     if (bought.outcome !== 'eaten') return;
     this.player.eating.start(bought.id, undefined, squeezes);
-    stall.view.show(false, this.player.eating.seconds);
+    // With spicy sauce on them she is seen going red before she is off.
+    stall.view.show(false, this.player.eating.seconds + (squeezes.includes('spicy') ? RED_SEEN_SECONDS : 0));
   }
 
   /** True while a shop panel owns the screen. */
@@ -113,7 +114,7 @@ export class Shopping implements GameSystem {
     // munch, the same way `syncPaused` below re-derives the pause: there is
     // then no path — a swapped item, a finished treat, a disposed system —
     // that can leave her holding an invisible teddy.
-    this.carried.setVisible(!this.player.eating.active);
+    this.carried.setVisible(!this.player.eating.active && !this.player.snowArm.taken);
     this.syncPaused();
 
     // No "Press E to shop" prompt, and no press handling either. GAME_DESIGN.md's
@@ -203,8 +204,9 @@ export class Shopping implements GameSystem {
   private wear(stall: MallStall, item: ShopItem, uid: string | null): void {
     if (item.kind === 'hat') gameStore.setWornHat(uid);
     else gameStore.setWornJetpack(uid);
+    if (uid) gameStore.tellAgain(item.id);
     playOpenChime();
-    if (uid !== null) stall.show(item);
+    stall.show(item);
   }
 
   /**
@@ -359,6 +361,9 @@ export class Shopping implements GameSystem {
     }
   }
 }
+
+/** Her face going red, and the steam out of her ears. */
+const RED_SEEN_SECONDS = 2.8;
 
 /** The rainbow candy floss is the only thing that comes and goes. */
 function onSale(item: ShopItem): boolean {

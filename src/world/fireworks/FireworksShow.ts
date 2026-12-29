@@ -31,7 +31,7 @@ import type { WatchingCrowd } from './WatchingCrowd';
  * shuts; when it opens she is on the front bench among a crowd of children
  * with her pets in front of her, evening is falling, and `programme.ts` plays
  * through one camera that cuts from shot to shot (`shots.ts`). At the end, or
- * whenever she asks (Escape, B, the End ride button), the iris shuts again and
+ * whenever she asks (Escape, B, the End show button), the iris shuts again and
  * she is standing beside her bench in the park as it was: its own time of day,
  * its own children, its own camera.
  */
@@ -54,6 +54,8 @@ const FACES = 0.3;
 const FETCH_WITHIN = 30;
 /** Asked for before it has landed, it still starts if she is within this of where she pressed, metres. */
 const STILL_HERE = 1;
+/** Asked for one picture, the show starts this long before its shot, seconds: the iris is still opening. */
+const BEFORE_PICTURE = 1.5;
 /** How long one shell lights the park, seconds. */
 const SHELL_LIGHT = 1.6;
 
@@ -80,6 +82,8 @@ type Phase = 'idle' | 'starting' | 'on' | 'leaving';
 
 export class FireworksShow implements GameSystem {
   readonly name = 'fireworks';
+  /** What the button that lets her go says (`ScreenControls.setRideEnd`): this is watched, not ridden. */
+  readonly endLabel = 'End show';
   readonly group = new Group();
   /** The children and the sparks: nothing until the first show, and drawn only during one. */
   readonly stage = new Group();
@@ -101,6 +105,8 @@ export class FireworksShow implements GameSystem {
   private crowd: WatchingCrowd | null = null;
   private sparks: Sparks | null = null;
   private sounds: FireworksSounds | null = null;
+  /** The picture the next show is to start just before ({@link startAtPicture}), or null for its beginning. */
+  private from: string | null = null;
   /** She has asked, and the show is on its way. */
   private waiting = false;
   /** The next shell to go up, and to burst. */
@@ -201,6 +207,11 @@ export class FireworksShow implements GameSystem {
     return true;
   }
 
+  /** `/fireworks?show=keeb`: the next show starts just before that picture. */
+  startAtPicture(name: string): void {
+    this.from = name;
+  }
+
   /** **The show, please** — from the chip, or `/fireworks`. */
   requestWatch(): boolean {
     const player = this.player;
@@ -230,7 +241,7 @@ export class FireworksShow implements GameSystem {
     return true;
   }
 
-  /** "Let me go": Escape, B or the End ride button, read as one press by `Game`. */
+  /** "Let me go": Escape, B or the End show button, read as one press by `Game`. */
   endRide(): void {
     if (this.isRiding) this.letHerGo();
   }
@@ -259,7 +270,7 @@ export class FireworksShow implements GameSystem {
       const kit = theShow();
       this.sounds = new kit.FireworksSounds();
       this.crowd = new kit.WatchingCrowd(this.area);
-      this.sparks = kit.buildSparks(kit.SHELLS);
+      this.sparks = kit.buildSparks(kit.SHELLS, globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
       this.sparks.mesh.matrixAutoUpdate = false;
       this.sparks.mesh.matrix.copy(this.frame);
       this.sparks.mesh.matrixWorldNeedsUpdate = true;
@@ -281,6 +292,12 @@ export class FireworksShow implements GameSystem {
     this.phase = 'on';
     this.sounds?.begin();
     this.dayNight.setShowLook(this.look);
+    if (this.from !== null) {
+      const at = theShow().pictureShotAt(this.from);
+      if (at === null) console.error(`Land of Good Places: /fireworks?show=${this.from}: the show has no such picture.`);
+      else this.skipTo(at - BEFORE_PICTURE);
+      this.from = null;
+    }
     this.play(0);
   }
 
@@ -355,14 +372,18 @@ export class FireworksShow implements GameSystem {
 
   /** Every rocket and burst whose moment has come, heard. */
   private fire(): void {
-    const { CLIMB_SECONDS, SHELLS } = theShow();
+    const { CLIMB_SECONDS, isPicture, SHELLS } = theShow();
     const heard = this.phase === 'on';
     while (this.nextUp < SHELLS.length && SHELLS[this.nextUp]!.at - CLIMB_SECONDS <= this.clock) {
       if (heard && (this.nextUp < 24 || this.nextUp % 3 === 0)) this.sounds?.whistle(CLIMB_SECONDS, this.nextUp);
       this.nextUp += 1;
     }
     while (this.nextBurst < SHELLS.length && SHELLS[this.nextBurst]!.at <= this.clock) {
-      if (heard) this.sounds?.burst(SHELLS[this.nextBurst]!, this.nextBurst);
+      if (heard) {
+        const shell = SHELLS[this.nextBurst]!;
+        this.sounds?.burst(shell, this.nextBurst);
+        if (isPicture(shell.kind)) this.sounds?.cheer();
+      }
       this.nextBurst += 1;
     }
   }

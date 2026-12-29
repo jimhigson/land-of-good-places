@@ -64,12 +64,13 @@ import { dispatch, setViewport } from './headless-dom.mjs';
 import type { PerspectiveCamera } from 'three';
 import { Quaternion, Vector3 } from 'three';
 import { FerrisWheelRide } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
+import { RIDE_END } from '../src/minigames/ferrisWheel/flight.ts';
 import type { Player } from '../src/entities/Player.ts';
 import type { FrameContext } from '../src/core/types.ts';
 
 const DT = 1 / 60;
 /** Long enough for the whole ride plus the card at the end. */
-const SECONDS = 94;
+const SECONDS = RIDE_END + 4;
 const FRAMES = Math.round(SECONDS / DT);
 
 /** Where the thumb goes down, in the landscape viewport. */
@@ -139,7 +140,7 @@ const SWEEP: readonly Beat[] = [
   { at: 74, what: 'found them', act: (h) => h.keyUp('KeyD') },
   { at: 80, what: 'drag down for the park coming back', act: (h) => (h.pointerDown(640, 300), h.pointerMove(640, 470)) },
   { at: 84, what: 'let go for the landing', act: (h) => h.pointerUp() },
-  { at: 93, what: 'press to dismiss the card', act: (h) => h.press() },
+  { at: RIDE_END + 3, what: 'press to dismiss the card', act: (h) => h.press() },
 ];
 
 // --- the harness -------------------------------------------------------------
@@ -224,7 +225,16 @@ class Harness {
     this.width = width;
     this.height = height;
     setViewport(width, height);
-    this.game.rideView?.resize(width, height);
+    this.game.resize(width, height);
+    this.fits(`after a resize to ${width}x${height}`);
+  }
+
+  /** Her view is the shape of the window: a camera nobody fitted draws the whole ride stretched. */
+  fits(when: string): void {
+    const aspect = this.game.rideView?.camera.aspect;
+    if (aspect !== undefined && Math.abs(aspect - this.width / this.height) < 1e-9) return;
+    console.error(`STRETCHED: ${when} the camera's aspect is ${aspect}, the window's ${this.width / this.height}`);
+    process.exitCode = 1;
   }
 }
 
@@ -278,24 +288,39 @@ function run(coverage: Coverage): string {
   // constructor slot (a collision world) is unused since the put-down rule
   // moved into `Player.endRide`, and is left empty here.
   const game = new FerrisWheelRide(null as never, {
+    lightFrom: () => {},
     setSpaceFactor: () => {},
     setParkWheelVisible: () => {},
+    poseAtHub: () => {},
+    carAtThePad: () => 0,
+    bringCar: () => {},
+    bringingCar: () => false,
+    standWheelAt: () => {},
+    showWholeWheel: () => {},
     setParkVisible: () => {},
     setElsewhereVisible: () => {},
   });
   game.touch = true;
-  // Only three methods of `Player` are ever reached from a ride, and none of
+  // Only these of `Player` are ever reached from a ride, and none of
   // them move the camera. Building a real one would drag the whole character
   // model, the store and the save into a camera trace.
   game.attachPlayer({
     beginRide: () => {},
     endRide: () => {},
     teleportTo: () => {},
+    setRidePose: () => {},
+    setRideFrame: () => {},
+    position: new Vector3(),
+    facing: 0,
+    group: { visible: false },
+    label: { withhold: () => {} },
   } as unknown as Player);
+  // As `Game` does: the window's size is told once, long before she boards.
+  game.resize(LANDSCAPE.width, LANDSCAPE.height);
   game.requestBoard();
 
   const harness = new Harness(game);
-  harness.resize(LANDSCAPE.width, LANDSCAPE.height);
+  harness.fits('on boarding');
 
   const camera = game.rideView!.camera as PerspectiveCamera;
   const worldPosition = new Vector3();
@@ -329,7 +354,7 @@ function run(coverage: Coverage): string {
       elapsed,
       // The ride reads exactly three edges off this, none of which the sweep
       // presses: `cancel` to get out, and `interact`/`jump` to dismiss the end
-      // card. Leaving them all false is what keeps the full ninety seconds in
+      // card. Leaving them all false is what keeps the whole ride in
       // the trace rather than ending it early.
       input: { justPressed: () => false },
     } as unknown as FrameContext);

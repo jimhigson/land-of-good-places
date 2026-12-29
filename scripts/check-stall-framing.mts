@@ -323,6 +323,11 @@ for (const [width, height] of SCREENS) {
 
     for (const item of kinds(itemsForShop(unit.id as ShopId))) {
       const to = `${where}, ${item.displayName} just bought`;
+      // One thing a visit: she looks in again for each.
+      if (!view.isOpen) {
+        shopping.openShopById(unit.id);
+        await until(() => !view.greeting && view.looks!.arrived && view.zones().length > 0, 8, `${where}, looking in again`);
+      }
       const press = view.zones().find((zone) => zone.id.endsWith(`:${item.id}`))?.actions?.()[0];
       if (!press) {
         problems.push(`${to}: it cannot be pressed`);
@@ -363,7 +368,7 @@ for (const [width, height] of SCREENS) {
         }
         if ((unit.id === 'candyFloss' || unit.id === 'iceCream') && bites === 0) problems.push(`${to}: she never ate it`);
       }
-      await until(() => view.zones().length > 0 && !shopping.busy && view.looks!.arrived, 8, `${to}, back to the counter`);
+      await until(() => !view.isOpen && !shopping.busy, 8, `${to}, let go of`);
     }
     view.close();
     await step();

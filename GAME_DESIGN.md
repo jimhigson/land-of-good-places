@@ -622,25 +622,52 @@ gesture is the least discoverable kind for a six-year-old.
 *Check whether the same hold-still-to-leave gesture exists on other rides; if
 it does, the X button should be the single way out of all of them.*
 
-### The space ferris wheel — the pet's seat (27 July 2026 — queued)
+### The space ferris wheel — remade (28 December 2026)
 
-In the ferris wheel car, **the pet sits on its own chair, lower than the
-player's**, so its head does not block the view. **Restructure the car** to
-fit properly rather than nudging the pet down into the floor. All pets are
-size-normalised, so build the chair to fit the pet, never the reverse — and
-an empty chair should still look deliberate. *The ferris wheel's look-around
-directions are confirmed CORRECT; do not disturb them.*
+Jim: *"remodel the ferris wheel around a space theme - cars styled as rockets,
+flying saucers, etc, also make them not overlap the circular stricture, and hang
+down with realistic physics … when in a car it should still have a transparent
+bottom and large windows"*.
 
-*Built: `minigames/ferrisWheel/gondola.ts`. The player has a raised window seat
-at the back (cushion 0.80, eye 1.80); the pets have three low tub chairs across
-the front (cushions 0.16), one each, present whether occupied or not. The car
-grew to 3.6 × 2.8 × 2.6 to hold them and the glass runs higher so the raised
-eye does not cost any sky. Balloons are tied to a chair rather than sat on it.
-`scripts/checkGondolaSightline.mjs` proves every rider's head clears the eye
-line. **`sizeToStandard` in `art/models/pets.ts` had to be fixed first** — it
-was measuring to the top of the skull, so ears were excluded and a bunny
-rendered 2.12 m tall; no chair could have fixed that. Camera rotation was not
-touched.*
+- **Eight cars of four kinds** — rocket, flying saucer, ringed planet, moon —
+  and she chooses hers. They hang from their bars and swing by real physics.
+- **The cars fly.** Near the top hers lets go of the wheel and goes up to space
+  by itself, on boosters with fire of particles; part of the way she sees it from
+  outside. *"The other cars should also fly up as they get to the top while
+  riding the ride"*: so they do, one after another, and each comes back to its
+  own bar. Only during the ride; the wheel in the park stays a wheel.
+- **Dust** goes past her as she flies, to give *"a sense of speed and movement"*.
+- **The sights are large.** Space RiPika, the alien, the nebula of sweets and the
+  turtles come one by one up to her front window, *"large enough to see clearly
+  and take up a lot of the screen"*, and no words cover them.
+- **The pet sits beside her, on one bench.** *"the pet should be sat beside you on
+  the bench, not on a funny square platform"* — this takes the place of the low
+  chair of 27 July 2026. She sees it with a small turn of the head. The rest of
+  her pets ride in her backpack.
+- *The look-around directions are confirmed CORRECT; do not disturb them.*
+
+**Its way in, and its keeper (29 December 2026).** Jim: *"The ferris wheel's booth
+now is a bit hard to find. Move it out a bit and make it bigger. Also check where
+the player comes out after riding"*, and *"The entrance should be integrated with
+the ride, but also obvious"*.
+
+- **A gate out on the path**: a rocket ticket booth, a small rocket, and the
+  ride's name between them, on the launch pad itself. She walks under the name to
+  the target the cars come down to, and gets off right in front of the gate. The
+  path that led to nothing beside it is gone.
+- **The keeper talks to her.** *"On tapping the new entrance booth. Zoom in on the
+  ride keeper talking, introducing it like "welcome to my space ferris wheel, the
+  only ferris wheel in the world that goes into SPACE". Over several messages.
+  Then they ask "which car style would you like?""*, and *"the player should run
+  up to the booth first so the camera can show them both talking"*.
+- **After the first time, only the question.** *"Yes shorter version after the
+  first time"*: kept in her save, for each character. She has heard it once she
+  gets to the question; closed before that, she hears it all next time.
+- Then the keeper waves her in, and she walks to the target while her car comes.
+
+*Built: `minigames/ferrisWheel/` and `world/ferrisWheel/`; held by
+`check:ferris-cars`, `check:ferris-sights`, `check:gondola-sightline` and
+`check:ferris-choice`.*
 
 ### The ginormous slide
 
@@ -760,6 +787,37 @@ park getting tiny, then the whole **Earth below**. At the top:
 - **Space RiPika** floats past the window in a tiny astronaut helmet
 
 At night the wheel lights up before it climbs.
+
+**Jim, 28 December 2026:** *"remodel the ferris wheel around a space theme -
+cars styled as rockets, flying saucers, etc, also make them not overlap the
+circular stricture, and hang down with realistic physics - free reign to remodel
+it from scratch here, when in a car it should still have a transparent bottom
+and large windows"*. The hub is a sun, its rays the spokes, the rims two orbits
+of stars, the deck a launch pad. The cars are rockets, flying saucers, ringed
+planets and crescent moons; each hangs from its bar and swings as a weight does,
+and none may touch the wheel, the legs or its neighbours (`check:ferris-cars`).
+The wheel stops for each car in turn. **The car she gets into is the one she
+rides in**, all windows from her seat, with a glass floor.
+And, once he had seen it: *"the cars are a bit small. The look needs to be a bit
+less spindly, more substantial, and chunkier on this one"*; then *"The wheel
+should be larger and also 2 more cars"*: eight big cars, two of each kind, on
+thick rims, rays and legs, under 23 m to the top.
+
+**Her car goes to space, not the wheel** (Jim, the same day): *"I think it needs
+to be the car that goes into space, not the whole wheel, it is much more
+difficult now than in the old wheel to see the various items in space there's
+more obscured"*, and *"the ascent should initially be normal rotation of the
+wheel"*. The wheel carries her round to its top at its own pace; there her car
+lets go and flies up alone, each kind in its own manner, and the wheel stays in
+the park with the other children on it. It comes down onto the same bar and is
+carried round to the launch pad (`flight.ts`). In space nothing is round her but
+her own car. Every sight must be seen at least as well as before the remodelling,
+looking straight ahead, and is named only when it is in front of her
+(`check:ferris-sights`).
+
+**She picks her car**: *"When getting on you should be able to choose which kind
+of car"*. Four big pictures; the wheel turns to the nearer one of that kind and
+she gets into it (`check:ferris-choice`).
 
 ## Replan the whole park around a real railway (27 July 2026 — queued;
 ## ARCHITECT DECISION REQUIRED before any of it is built)
@@ -1169,9 +1227,56 @@ button. Can choose more than one sauce and as many times as you like, adding mor
 Then you get the chips with the sauce added on top to eat."*
 
 A squeeze is never refused and never has to be waited for. The later sauce lies on
-the earlier, and from the fifth squeeze some runs down the carton. Done is there from
-the first moment, and leaving before it takes nothing. Her chips are one entry in the
-Cute-o-dex, "Chips", whatever is on them.
+the earlier, and from the fifth squeeze some runs down the carton. Leaving before she
+takes them takes nothing. Every visit opens straight on the carton, bare, with the sauces
+beside it.
+
+*"At the chip stall, it can have the sauces on the counter all the time, not only popping
+up when needed"* (29 December 2026). Each of the three and the salt has its own place there,
+seen from the path too. It is picked up from it, used, and put back.
+
+*"Why is the model of chips with sauce on them that she eats not the same one as was on
+the counter?"* It is now: what she eats is the carton she made, every drip and grain where
+it landed, and each goes with the chip it lies on. Her chips are one entry in the Cute-o-dex, "Chips", whatever
+is on them.
+
+Then, the same day: *"pressing the chips when alongside the sauces should be the option
+to take them, with whatever sauce they have on already. If using keyboard, show M for
+mayo, K for ketchup, and S for spicy, hitting return takes the chips as they are - also
+allow salt to be added, which can be the key A."* So there is no Done: the carton is the
+fifth thing on the counter. One press squeezes, shakes or takes, by finger too. The four
+letters and Return are the stall's only there; the arrows choose. On a controller X
+takes the chips.
+
+*"If they have spicy on them, after eating the character's face should go red, no matter
+if anything else is also on them."* Then: *"make the red face effect fill up on the face
+per-bite, not at the end of the eating animation"*, and *"add a secret for eating spicy,
+aldo make steam come out of her ears as well as the red face"*. Each bite lifts the red
+from her chin by its share, and the last one fills it, wherever she
+goes (`src/entities/SpicyFace.ts`). Then steam bursts out of both ears
+(`src/entities/EarSteam.ts`), and only after that the book opens. Left half way, the red
+stays where it had got to, with no steam.
+
+Then: *"change the spicy secret to having to take a selfie with a red face"*. So the red
+stays a minute of play, and a photo taken while it is over her mouth or higher finds "Hot
+stuff" (`src/selfie/redSelfie.ts`). Steam lasts as long as before.
+
+### Troublemaker (28 December 2026)
+
+Jim: *"remove all balls from the ballpit is the secret"*. All 1,100, kicked out by her with
+the kick she has always had: about three minutes. One squeezed in under the end of the slide
+now comes out along the floor, and the grass stops a rolling ball, so what is out lies
+still (`src/world/building/BallPit.ts`). The pit is full again once she has gone.
+
+### One thing a visit, at every stall (28 December 2026)
+
+Jim: *"after eating or collecting any item, it should go direct to the cute-o-dex and the
+stall experience should be done, the user has to use the stall again if they want more"*.
+She has it, wears it, eats it to the end or sees it hatch, and is then let go of before
+the counter; taking a thing off is a visit too. Something new opens the Cute-o-dex, as
+everywhere. Something she had already sends its small picture to the book's button. The
+counter takes no press until she has let go of the last one (`src/world/StallView.ts`).
+The Reptile House's stall is still the older list, which she closes herself.
 
 ### Pets are invited, not caught (25 December 2026, #1085)
 
@@ -1295,6 +1400,10 @@ Rough order of construction, each step playable:
    continuous with the outside world. Enter through the door → transition
    to a roomy interior that can be far larger than the exterior shell.
 5. **The top floor is the roof** — actually outdoors, open to the sky.
+   Its long grass grows on **one brown patch of earth** and **bends round whoever
+   goes through it**: her, her pets, the wild ones. It springs back, sways in the
+   wind and rustles, so a pet hidden in it can be seen and heard moving (Jim,
+   28 December 2026). It never slows her.
 6. **Double-tap to run** — a double-tap sends the character running to the
    destination (single tap walks).
 7. **Controls hint hidden by default** — behind a small circular "?"
