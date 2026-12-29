@@ -48,7 +48,10 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The same ride by the name a child reads on it (Jim, 18 Dec 2026: "always
   // call it Skyride"); `/sky-cruiser` stays, for every link already out there.
   '/skyride': 'skyCruiser',
+  // `?car=rocket` (or `saucer`, `planet`, `moon`) boards that kind of car.
   '/ferris': 'spaceFerrisWheel',
+  // …and stood in front of it, with the whole wheel in view: `FerrisWheelRide.requestStand`.
+  '/ferris-wheel': 'spaceFerrisWheelStand',
   // The hot air balloon (Jim, 19 Dec 2026): stood beside its basket on the
   // launch deck and straight in — `BalloonRide.requestBoard`.
   '/balloon': 'hotAirBalloon',

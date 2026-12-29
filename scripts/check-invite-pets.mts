@@ -109,6 +109,8 @@ interface Record {
   readonly strayed: number;
   /** Anything that opened while it played. */
   readonly opened: string[];
+  /** What was in front of either of them. */
+  readonly inFront: string[];
 }
 
 /** Watches the scene from inside the page, every frame, after it has moved. */
@@ -117,7 +119,7 @@ async function watch(page: Page): Promise<void> {
     const g = (globalThis as any).game;
     const scene = g.engine.scene;
     const V = g.player.position.constructor;
-    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[] };
+    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[], inFront: [] as string[] };
     (globalThis as any).inviteNote = note;
     const raycaster = new g.selection.raycaster.constructor();
     const from = new V();
@@ -163,7 +165,14 @@ async function watch(page: Page): Promise<void> {
           if (!own) continue;
           met += 1;
           raycaster.far = own.distance - 0.02;
-          if (!raycaster.intersectObjects(all.filter((mesh) => !mine.has(mesh)), false).length) first += 1;
+          const before = raycaster.intersectObjects(all.filter((mesh) => !mine.has(mesh)), false)[0];
+          if (!before) first += 1;
+          else {
+            const names: string[] = [];
+            for (let node: any = before.object; node && names.length < 4; node = node.parent) if (node.name) names.push(node.name);
+            const what = names.join(' of ') || before.object.type;
+            if (!note.inFront.includes(what)) note.inFront.push(what);
+          }
           raycaster.far = Infinity;
         }
       }
@@ -342,7 +351,7 @@ async function bookPress(page: Page, device: Device): Promise<() => Promise<void
 }
 
 /** To where she can ask one, and the press that does. */
-async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolean> {
+async function ask(page: Page, source: (typeof SOURCES)[number], zoomed?: (before: number) => void): Promise<boolean> {
   await page.goto(`${BASE}/invite?ask=${source.ask}&seed=${CANONICAL_PARK_SEED}${source.chair ? '&wheelchair=1' : ''}`);
   const label = source.ask === 'nursery' ? 'Invite a snake' : source.ask === 'stall' ? 'See the pets!' : source.ask === 'toys' ? 'See the toys!' : 'Invite to join';
   const until = Date.now() + BOOT_TIMEOUT_MS;
@@ -366,12 +375,21 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
       return answer;
     };
   }, LATE_FRAME_MS);
+  zoomed?.((await state(page)).zoom);
   const openBook = await bookPress(page, source.device);
   const second = asked.then(openBook);
   while (Date.now() < until && !(await state(page)).asking) {
     await press(page, source.device, label);
     if (source.counter) {
-      const row = page.locator('button[aria-label^="Invite "][aria-label$=" to join"]').first();
+      // A stall's pets sit on its counter, each asked by its chip ("Invite Little Bunny!", #1238); the nursery's are a panel's rows.
+      const row = page.locator(source.ask === 'nursery' ? 'button[aria-label^="Invite "][aria-label$=" to join"]' : '.action-chip[aria-label^="Invite "][aria-label$="!"]').first();
+      // The toy stall's pet is one of its toys: along the counter with the arrows, to where it is.
+      const out = (): Promise<unknown> => page.waitForFunction(() => (globalThis as any).game.world.stallView?.zones().length > 0, undefined, { timeout: 5000 });
+      if (source.ask === 'toys' && (await out().then(() => true, () => false)))
+        for (let along = 0; along < 9 && !(await row.isVisible()); along += 1) {
+          await page.keyboard.press((['ArrowLeft', 'ArrowDown', 'ArrowRight'] as const)[along % 3]!, { delay: 60 });
+          await page.waitForTimeout(250);
+        }
       // Not open yet: a press while the door's iris was still shut. Pressed again.
       if (!(await row.waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false))) continue;
       await row.click();
@@ -385,7 +403,7 @@ async function ask(page: Page, source: (typeof SOURCES)[number]): Promise<boolea
 
 // On a Mac with a GPU, `CHECK_INVITE_PETS_ANGLE=metal` is many times quicker than drawing in software.
 const ANGLE = process.env.CHECK_INVITE_PETS_ANGLE;
-const browser = await launchServedBrowser(chromium, ANGLE ? { headless: true, channel: 'chromium', args: [`--use-angle=${ANGLE}`] } : { headless: true });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', headless: true, ...(ANGLE ? { channel: 'chromium', args: [`--use-angle=${ANGLE}`] } : {}) });
 try {
   for (const own of SOURCES) {
     if (ONLY && !ONLY.includes(own.ask)) continue;
@@ -398,12 +416,14 @@ try {
     page.on('pageerror', (error) => errors.push(error.message));
     if (device === 'pad') await page.addInitScript(FAKE_PAD);
     const what = `${source.ask} (${device}${device === 'touch' ? ', phone' : ''}${source.chair ? ', in her wheelchair' : ''})`;
-    if (!(await ask(page, source))) {
+    let beforeCounter: number | null = null;
+    if (!(await ask(page, source, (zoom) => (beforeCounter = zoom)))) {
       fail(`${what}: pressed, and nothing asked it`);
       await context.close();
       continue;
     }
-    const zoom = await page.evaluate(() => (globalThis as any).game.invites.playing?.zoomBefore ?? null);
+    // At a stall the scene begins from the counter's own close view, and her pet asked, she is let go to the park: to the zoom she had there.
+    const zoom: number | null = source.ask === 'stall' || source.ask === 'toys' ? beforeCounter : await page.evaluate(() => (globalThis as any).game.invites.playing?.zoomBefore ?? null);
     let go = 0;
     const shots = new Set<string>();
     const until = Date.now() + 90_000;
@@ -417,10 +437,13 @@ try {
         await page.screenshot({ path: `${SHOTS}/${source.ask}-${device}-${now.phase}.png` });
       }
     }
-    // Its card, if it has one, put away the way she would; then nothing left to happen.
+    // Its card, if it has one, put away the way she would: one key, over and over, until
+    // the book is shut (it goes on its shelf, then the book closes). Two keys in turn is
+    // another thing: on a slow machine each E came when it was home and took it off the
+    // shelf again, and each C put it back, for ever (seen 28 Dec 2026).
     for (let i = 0; i < 40 && (await state(page)).asking; i += 1) {
       await page.waitForTimeout(700);
-      if ((await state(page)).card) await page.keyboard.press(i % 2 ? 'KeyC' : 'KeyE');
+      if ((await state(page)).card) await page.keyboard.press('KeyC');
     }
     await page.waitForTimeout(1200);
     const after = await state(page);
@@ -459,6 +482,7 @@ try {
     if (!source.chair && after.owned.length !== after.line.length) bad.push(`the save has ${after.owned.join(', ')} walking with her, and her line is ${after.line.join(', ')}`);
     if (zoom !== null && Math.abs(after.zoom - zoom) > 0.01) bad.push(`her zoom was ${zoom.toFixed(2)} and is ${after.zoom.toFixed(2)}`);
     if (errors.length > 0) bad.push(`page errors: ${errors.join(' | ')}`);
+    if (note.herSeen < SEEN || note.petSeen < least || note.herFace < 2 || note.petFace < 2) bad.push(`in front of them: ${note.inFront.join('; ')}`);
     for (const line of bad) fail(`${what}: ${line}`);
     if (bad.length === 0) {
       console.log(

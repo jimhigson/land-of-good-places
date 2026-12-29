@@ -145,7 +145,7 @@ import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
 import { localToWorld } from '../src/world/spaceOrigins.ts';
-import { BUILDING_STEP_UP, DAY_LENGTH_SECONDS, DAY_START_TIME, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
+import { BUILDING_STEP_UP, DAY_LENGTH_SECONDS, DAY_START_TIME, IRIS_CLOSE_SECONDS, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
 import {
   BREAKFAST,
   CORRIDOR,
@@ -690,6 +690,13 @@ const still = {
   setNavigationMove: (): void => {},
   setNavigationSprint: (): void => {},
 };
+/**
+ * **The fireworks' iris**, as `Game` wires it: the cut comes once it has shut, not in the frame it was asked for. Cut at
+ * once, her pets were sent to their places by the bench before the parade had seen her taken there from across the park,
+ * and one was asked about on its walk over the railway.
+ */
+const irises: { readonly cut: () => void; readonly at: number }[] = [];
+if (world.fireworks) world.fireworks.onShowChange = (_on, cut) => irises.push({ cut, at: elapsed + IRIS_CLOSE_SECONDS });
 function tick(seconds: number, input = still): void {
   const dt = 1 / 30;
   for (let t = 0; t < seconds - 1e-9; t += dt) {
@@ -700,6 +707,7 @@ function tick(seconds: number, input = still): void {
     // `Game`'s systems, in `Game`'s order: the parade, then the trees.
     parade.update(context as never);
     trees.update(context as never);
+    while (irises[0] && irises[0].at <= elapsed) irises.shift()!.cut();
     // And the physics catches up, as `Game.tick` ends every frame.
     world.physics.step(dt);
     watchCompanions(dt);
@@ -832,7 +840,9 @@ function watchSteppingOff(dt: number): void {
       if (d < least) [least, from] = [d, p];
     }
     steppingOff.far = Math.max(steppingOff.far, Math.hypot(at.x - from.x, at.z - from.z));
-    steppingOff.high = Math.max(steppingOff.high, altitudeAt(at.x, at.y, at.z) - altitudeAt(from.x, from.y, from.z));
+    // Leaping over somebody in its way (`ParadeMember.leapOver`), as high as a child is tall, is its own doing and
+    // no fling: asked again once it is down, and how far off it is asked all along.
+    if (!companion.leaping) steppingOff.high = Math.max(steppingOff.high, altitudeAt(at.x, at.y, at.z) - altitudeAt(from.x, from.y, from.z));
   }
   steppingOff.left -= dt;
   if (steppingOff.left > 0) return;
@@ -906,6 +916,8 @@ function companionsBack(what: string, before: number): void {
     if (!member) continue;
     const state = parade.petState(member.uid);
     if (state && state.bedPhase !== null) continue;
+    // Still in her backpack, till she has walked its place out: it stands nowhere.
+    if (member.waiting) continue;
     const at = member.root.position;
     upFor(at.x, at.y, at.z, _insideUp);
     const lift = 2 * SKIN;
@@ -1787,6 +1799,8 @@ notes.push(
 const BESIDE_HER = PLAYER_RADIUS + PARADE_MEMBER_RADIUS;
 const linesBeside: string[] = [];
 let linesUnasked = 0;
+const _besideUp = new Vector3();
+const _overHer = new Vector3();
 function lineBesideHer(what: string): void {
   const line = parade.lineNow();
   const p = player.position;
@@ -1797,7 +1811,11 @@ function lineBesideHer(what: string): void {
     if (!member) continue;
     const state = parade.petState(member.uid);
     if (state && state.bedPhase !== null) continue;
+    if (member.waiting) continue; // in her backpack, not in her line yet
     const at = member.root.position;
+    // Leaping over her to its place, its feet above her head: not inside her.
+    // By the up of the room they are in: a room's floor is level, the park's is not.
+    if (_overHer.subVectors(at, p).dot(upFor(p.x, p.y, p.z, _besideUp)) > bodyOf(player).shape.height) continue;
     const from = Math.hypot(at.x - p.x, at.z - p.z);
     if (from < nearest) {
       nearest = from;
@@ -2826,6 +2844,9 @@ for (const [label, go] of [
   ['the /axolotl link', () => world.boardStallRide('fountainAxolotl')],
   ['the /planetarium-door link', () => world.planetarium.requestEnterDoor()],
   ['the /keeb-house link', () => world.boardStallRide('keebHouseDoor')],
+  ['the /ferris-wheel link', () => world.boardStallRide('spaceFerrisWheelStand')],
+  // Last: it brings some of the park's children to stand round her.
+  ['the /snowballs link', () => world.boardStallRide('snowballs')],
 ] as const) {
   if (!inPart('rides')) break;
   settle();
@@ -3174,6 +3195,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/library/Library.ts: player.beginRide(this.cushionHolder);': 'places',
   'src/world/library/Library.ts: player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);': 'places',
   'src/world/library/Library.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI);': 'rides',
   'src/world/keebHouse/host.ts: player.teleport(stall.standX, stall.standZ, stall.definition.facing + Math.PI);': 'rides',
   'src/world/lift/Lift.ts: player.beginRide(this.holder);': 'rides',
   'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',
@@ -3192,6 +3214,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/reptileHouse/tortoiseRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/reptileHouse/tortoiseRide.ts: player.endRide({': 'places',
   'src/world/reptileHouse/tortoiseRide.ts: player.endRide({ #2': 'rides',
+  'src/world/snowballs/Snowballs.ts: player.teleport(x, z, CAMERA_FACING_YAW);': 'rides',
   'src/world/thrillRide/ThrillRide.ts: player.teleportTo(spot.x, spot.y, spot.z, this.yawOf(this.group.getWorldQuaternion(this.turn)) + Math.PI);': 'rides',
   'src/world/thrillRide/ThrillRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/thrillRide/ThrillRide.ts: this.player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing });': 'rides',

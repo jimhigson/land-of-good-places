@@ -1,15 +1,11 @@
-import {
-  Group,
-  Mesh,
-  MeshBasicMaterial,
-  RingGeometry,
-  SphereGeometry,
-  Vector3,
-} from 'three';
+import { Color, Group, Matrix4, Mesh, Quaternion, RingGeometry, ShaderMaterial, SphereGeometry, Vector3, type Texture } from 'three';
 import { PALETTE } from '../../core/palette';
-import { Rng, TAU, clamp01 } from '../../core/mathUtils';
+import { clamp01 } from '../../core/mathUtils';
 import { decal, disposeTree, toonMaterial } from '../../art/style/materials';
 import { notToon } from '../../art/style/notToon';
+import { SPACE_FROM, SPACE_TO } from './flight';
+import { eased } from './wheelPace';
+import { RING, paintBands, paintClouds, paintCraters, paintEarth, paintRing } from './planetPaint';
 
 /**
  * The space show: stars, the Moon, planets, and the whole Earth below.
@@ -46,8 +42,24 @@ const EARTH_RADIUS = 300;
 const EARTH_DROP = 535;
 const EARTH_PUSH = 594;
 
+/** The Moon and the planets shine a little of their own: the park's lights are far below. */
+export const SKY_GLOW = 0.4;
+
+/** The Earth has less, for its night side to be night. */
+const EARTH_GLOW = 0.3;
+/** The middle of what she sees of it as she arrives, radians north and east: over Africa. */
+const EARTH_NORTH = 0.3;
+const EARTH_EAST = 0.6;
+/** How far out its air is seen, as a share of its radius. */
+const AIR = 1.05;
+
+/** The Moon's bearings, degrees: as she arrives, and as she leaves. */
+const MOON_FROM = 0;
+const MOON_TO = 200;
+
 interface Planet {
   readonly root: Group;
+  readonly globe: Mesh;
   /** Where it drifts from and to, and how long it takes. */
   readonly from: Vector3;
   readonly to: Vector3;
@@ -65,7 +77,8 @@ export interface SpaceShow {
    * sky darkens, and the Earth arrives from behind the cloud band.
    */
   setDepth(depth: number): void;
-  update(dt: number, elapsed: number): void;
+  /** `sunwards`: which way the light comes from, in the world: a ring's shadow falls away from it. */
+  update(dt: number, elapsed: number, sunwards: Readonly<Vector3>): void;
   dispose(): void;
 }
 
@@ -90,8 +103,6 @@ export function createSpaceShow(): SpaceShow {
   root.name = 'ferris:space';
   root.visible = false;
 
-  const rng = new Rng(0x5ce7a5);
-
   // --- stars? not any more --------------------------------------------------
   //
   // There used to be a shell of 320 instanced sparkles here. It went when the
@@ -109,141 +120,113 @@ export function createSpaceShow(): SpaceShow {
   // --- the Moon ---------------------------------------------------------------
   const moon = new Group();
   moon.name = 'moon';
-  // Behind and to the side, at 200° — one more reason to turn all the way
-  // round rather than just glance left and right.
-  moon.position.copy(fromAngle(200, 106.5, 26));
+  // Dead ahead as she comes into space, then slowly round behind her: one more
+  // reason to turn all the way round (`update`).
   root.add(moon);
 
-  const moonBall = decal(new Mesh(new SphereGeometry(9, 26, 20), toonMaterial(PALETTE.moon)));
-  moon.add(moonBall);
-
-  // Craters: pale dishes laid on the surface, each pushed out past it so it
-  // cannot half-sink and leave a jagged intersection (ART_DIRECTION §5).
-  const craterMaterial = toonMaterial(PALETTE.stonePinkLight);
-  for (let i = 0; i < 7; i += 1) {
-    const crater = decal(new Mesh(new SphereGeometry(rng.range(1.1, 2.4), 14, 10), craterMaterial));
-    const theta = rng.range(0, TAU);
-    const phi = Math.acos(rng.range(-0.4, 0.9));
-    crater.position.set(
-      Math.sin(phi) * Math.cos(theta) * 8.6,
-      Math.cos(phi) * 8.6,
-      Math.sin(phi) * Math.sin(theta) * 8.6,
-    );
-    crater.scale.set(1, 0.35, 1);
-    crater.lookAt(0, 0, 0);
-    crater.rotateX(Math.PI / 2);
-    moon.add(crater);
-  }
+  const ball = (radius: number, map: Texture, glow: number): Mesh => decal(new Mesh(new SphereGeometry(radius, 40, 26), toonMaterial(0xffffff, { map, glow })));
+  moon.add(ball(9, paintCraters(0x3009, PALETTE.moon, 0xd9d2e6, 0xb9b0cc, 0xffffff, 26), SKY_GLOW));
 
   // --- the whole Earth --------------------------------------------------------
   const earth = new Group();
   earth.name = 'earth';
   earth.position.set(0, -EARTH_DROP, -EARTH_PUSH);
-  earth.rotation.z = 0.22;
+  // North is away from her, up the window, and the middle of it a little north
+  // of the equator: `X` is towards her there, on the globe's own noon line.
+  const towards = new Vector3(0, EARTH_DROP, EARTH_PUSH).normalize();
+  const away = new Vector3(0, towards.z, -towards.y);
+  const [cos, sin] = [Math.cos(EARTH_NORTH), Math.sin(EARTH_NORTH)];
+  const north = away.clone().multiplyScalar(cos).addScaledVector(towards, sin);
+  const noon = towards.clone().multiplyScalar(cos).addScaledVector(away, -sin);
+  earth.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(noon, north, new Vector3().crossVectors(noon, north)));
   root.add(earth);
 
-  const ocean = decal(
-    new Mesh(new SphereGeometry(EARTH_RADIUS, 48, 36), toonMaterial(PALETTE.waterDeep)),
-  );
-  earth.add(ocean);
+  const globe = decal(new Mesh(new SphereGeometry(EARTH_RADIUS, 72, 48), toonMaterial(0xffffff, { map: paintEarth(), glow: EARTH_GLOW })));
+  earth.add(globe);
+  const clouds = decal(new Mesh(new SphereGeometry(EARTH_RADIUS * 1.012, 48, 32), toonMaterial(0xffffff, { map: paintClouds(), transparent: true, glow: EARTH_GLOW })));
+  clouds.renderOrder = -2;
+  earth.add(clouds);
 
-  // Continents and clouds are blobs stuck on the ball, in the same way every
-  // marking in this park is: a separate mesh that protrudes past the surface.
-  const landMaterial = toonMaterial(PALETTE.grass);
-  const cloudMaterial = toonMaterial(PALETTE.blossomWhite);
-  for (let i = 0; i < 16; i += 1) {
-    const land = i < 9;
-    const blob = decal(
-      new Mesh(
-        new SphereGeometry(rng.range(38, 88), 20, 14),
-        land ? landMaterial : cloudMaterial,
-      ),
-    );
-    const theta = rng.range(0, TAU);
-    const phi = Math.acos(rng.range(-1, 1));
-    const shell = EARTH_RADIUS * (land ? 0.995 : 1.02);
-    blob.position.set(
-      Math.sin(phi) * Math.cos(theta) * shell,
-      Math.cos(phi) * shell,
-      Math.sin(phi) * Math.sin(theta) * shell,
-    );
-    blob.scale.set(1, rng.range(0.45, 0.8), rng.range(0.6, 1.1));
-    blob.lookAt(0, 0, 0);
-    blob.rotateX(Math.PI / 2);
-    earth.add(blob);
-  }
-
-  // A soft rim of atmosphere. Unlit and drawn behind everything, so the planet
-  // has a blue edge the way it does in every photograph a child has ever seen.
-  const halo = decal(
+  // The thin blue rim of air: light with no surface, brightest where the globe ends.
+  const uThere = { value: 0 };
+  const air = decal(
     new Mesh(
-      new SphereGeometry(EARTH_RADIUS * 1.045, 40, 28),
-      notToon('light', new MeshBasicMaterial({
-        color: PALETTE.skyDayBottom,
+      new SphereGeometry(EARTH_RADIUS * AIR, 72, 48),
+      notToon('light', new ShaderMaterial({
+        uniforms: { uThere, uColour: { value: new Color(PALETTE.waterTop) } },
         transparent: true,
-        opacity: 0.3,
         depthWrite: false,
+        vertexShader: /* glsl */ `
+          varying vec3 vNormal;
+          varying vec3 vAt;
+          void main() {
+            vec4 at = modelViewMatrix * vec4(position, 1.0);
+            vAt = at.xyz;
+            vNormal = normalMatrix * normal;
+            gl_Position = projectionMatrix * at;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uThere;
+          uniform vec3 uColour;
+          varying vec3 vNormal;
+          varying vec3 vAt;
+          void main() {
+            float facing = max(0.0, dot(normalize(vNormal), normalize(-vAt)));
+            // Out from the globe's edge to nothing, and a little way in over it.
+            float air = facing < EDGE ? pow(facing / EDGE, 2.0) : 1.0 - smoothstep(EDGE, 0.62, facing);
+            gl_FragColor = vec4(uColour, air * 0.75 * uThere);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `,
+        defines: { EDGE: Math.sqrt(1 - 1 / AIR ** 2).toFixed(4) },
       })),
     ),
   );
-  earth.add(halo);
+  air.renderOrder = -1;
+  earth.add(air);
 
   // --- planets ----------------------------------------------------------------
   const planets: Planet[] = [];
-  const planetColours = [PALETTE.markerLilac, PALETTE.flowerYellow, PALETTE.markerMint];
+  // One with rings and a storm, one in curling stripes, one all craters.
+  const skins = [
+    () => paintBands(0x5a7, [[0, 0x9f86e0], [0.13, 0xc9a9ff], [0.25, 0xe6d6ff], [0.33, 0xb492f2], [0.45, 0xf3d3f0], [0.53, 0xc9a9ff], [0.66, 0x9f86e0], [0.74, 0xd8c0ff], [0.87, 0x8a72cf]], [[0.2, 0.62, 0.16], [0.7, 0.36, 0.1]], PALETTE.markerPink, 0.05),
+    () => paintBands(0x91b, [[0, 0xf2a65a], [0.12, 0xffdf7a], [0.24, 0xff9d8a], [0.32, 0xffe9ae], [0.43, 0xf7b25e], [0.5, 0xffdf7a], [0.6, 0xf58b6c], [0.68, 0xffe9ae], [0.79, 0xf7b25e], [0.9, 0xe08a4a]], [[0.35, 0.56, 0.22]], 0xe8604c, 0.09),
+    () => paintCraters(0x77c, PALETTE.markerMint, 0x4fb9ad, 0x3d8f9c, 0xc9fbe6, 22),
+  ] as const;
+  const rings: Mesh[] = [];
 
-  planetColours.forEach((colour, index) => {
+  skins.forEach((skin, index) => {
     const planet = new Group();
     planet.name = `planet:${index}`;
     root.add(planet);
 
-    const radius = [6.5, 4.4, 5.2][index] ?? 5;
-    const ball = decal(new Mesh(new SphereGeometry(radius, 26, 20), toonMaterial(colour)));
-    ball.scale.set(1, 0.94, 1);
-    planet.add(ball);
-
-    // Each one gets a marking, so three balls are three planets.
+    const radius = [7.5, 6, 6][index] ?? 6;
+    const globe = ball(radius, skin(), SKY_GLOW);
+    globe.name = 'ball';
+    // It leans, and turns about its own poles.
+    planet.rotation.set([0.36, 0.1, 0.2][index] ?? 0, 0, [0.3, -0.35, 0.15][index] ?? 0);
+    planet.add(globe);
     if (index === 0) {
       const ring = decal(
         new Mesh(
-          new RingGeometry(radius * 1.4, radius * 2.1, 40),
-          toonMaterial(PALETTE.markerPink, { transparent: true, opacity: 0.85, side: 2, glow: 0.5 }),
+          new RingGeometry(radius * RING.from, radius * RING.to, 72),
+          toonMaterial(0xffffff, { map: paintRing([PALETTE.markerPink, PALETTE.stonePinkLight, PALETTE.markerLemon]), transparent: true, side: 2, glow: 0.7 }),
         ),
       );
-      ring.rotation.set(Math.PI / 2 - 0.42, 0, 0.2);
+      ring.rotation.x = -Math.PI / 2; // flat-ok: round a planet in the sky
       planet.add(ring);
-    } else if (index === 1) {
-      const stripeMaterial = toonMaterial(PALETTE.markerPink);
-      for (const y of [-0.42, 0, 0.44]) {
-        const stripe = decal(new Mesh(new SphereGeometry(radius * 1.005, 24, 6), stripeMaterial));
-        stripe.scale.set(1, 0.13, 1);
-        stripe.position.y = y * radius;
-        planet.add(stripe);
-      }
-    } else {
-      const spotMaterial = toonMaterial(PALETTE.markerSky);
-      for (let i = 0; i < 5; i += 1) {
-        const spot = decal(new Mesh(new SphereGeometry(radius * 0.3, 14, 10), spotMaterial));
-        const theta = rng.range(0, TAU);
-        const phi = Math.acos(rng.range(-0.7, 0.7));
-        spot.position.set(
-          Math.sin(phi) * Math.cos(theta) * radius,
-          Math.cos(phi) * radius,
-          Math.sin(phi) * Math.sin(theta) * radius,
-        );
-        spot.scale.set(1, 0.4, 1);
-        spot.lookAt(0, 0, 0);
-        spot.rotateX(Math.PI / 2);
-        planet.add(spot);
-      }
+      rings.push(ring);
     }
 
     // Each planet sweeps a wide arc through a *different* third of the circle
     // (27 July 2026 redistribution) — bridging the gaps between the ride's
     // other beats, so there is always a planet drifting somewhere near
     // wherever a child has just turned to.
-    const fromDeg = [60, 205, 325][index] ?? 0;
-    const toDeg = [140, 275, 400][index] ?? 90;
+    // The first two come far enough round to be seen from straight ahead as well.
+    const fromDeg = [140, 205, 325][index] ?? 0;
+    const toDeg = [12, 365, 400][index] ?? 90;
     const fromR = [180, 190, 170][index] ?? 180;
     const toR = [110, 120, 100][index] ?? 110;
     const fromYAt = [14, 30, 9][index] ?? 15;
@@ -251,6 +234,7 @@ export function createSpaceShow(): SpaceShow {
 
     planets.push({
       root: planet,
+      globe,
       from: fromAngle(fromDeg, fromR, fromYAt),
       to: fromAngle(toDeg, toR, toYAt),
       spin: [0.16, -0.24, 0.12][index] ?? 0.1,
@@ -260,6 +244,8 @@ export function createSpaceShow(): SpaceShow {
   });
 
   let depth = 0;
+  const turn = new Quaternion();
+  const light = new Vector3();
 
   return {
     root,
@@ -267,14 +253,18 @@ export function createSpaceShow(): SpaceShow {
     setDepth(next: number): void {
       depth = clamp01(next);
       root.visible = depth > 0.001;
-      halo.material.opacity = 0.3 * depth;
+      uThere.value = depth;
     },
 
-    update(_dt: number, elapsed: number): void {
+    update(_dt: number, elapsed: number, sunwards: Readonly<Vector3>): void {
       if (!root.visible) return;
 
+      const gone = eased((elapsed - SPACE_FROM) / (SPACE_TO - SPACE_FROM));
+      const theta = ((MOON_FROM + (MOON_TO - MOON_FROM) * gone) * Math.PI) / 180;
+      moon.position.set(-106.5 * Math.sin(theta), 10 + 16 * gone, -106.5 * Math.cos(theta));
       moon.rotation.y = elapsed * 0.02;
-      earth.rotation.y = elapsed * 0.012;
+      globe.rotation.y = -EARTH_EAST + (elapsed - SPACE_FROM) * 0.011;
+      clouds.rotation.y = globe.rotation.y + elapsed * 0.006;
 
       for (const planet of planets) {
         // A long slow slide across the window, looping. Never a straight line
@@ -283,8 +273,12 @@ export function createSpaceShow(): SpaceShow {
         const eased = 0.5 - 0.5 * Math.cos(t * Math.PI * 2);
         planet.root.position.lerpVectors(planet.from, planet.to, eased);
         planet.root.position.y += Math.sin(t * Math.PI * 4) * 4;
-        planet.root.rotation.y = elapsed * planet.spin;
-        planet.root.rotation.z = Math.sin(elapsed * 0.1 + planet.offset) * 0.15;
+        planet.globe.rotation.y = elapsed * planet.spin;
+      }
+      for (const ring of rings) {
+        ring.parent!.getWorldQuaternion(turn).invert();
+        light.copy(sunwards).applyQuaternion(turn);
+        ring.rotation.z = Math.atan2(-light.z, light.x);
       }
     },
 

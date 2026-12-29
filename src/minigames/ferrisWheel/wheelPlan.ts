@@ -26,9 +26,9 @@ export const FERRIS_DECK_WIDTH = 3.2;
 export const FERRIS_DECK_LENGTH = 4.2;
 
 /** The four feet, at `(±FOOT_SPREAD_X, ±FOOT_SPREAD_Z)`, and the fat pad each stands on. */
-export const FERRIS_FOOT_SPREAD_X = 3.2;
-export const FERRIS_FOOT_SPREAD_Z = 4.5;
-export const FERRIS_FOOT_PAD_RADIUS = 0.72;
+export const FERRIS_FOOT_SPREAD_X = 4.4;
+export const FERRIS_FOOT_SPREAD_Z = 5.3;
+export const FERRIS_FOOT_PAD_RADIUS = 0.95;
 
 /** Local X of the deck's open end, the one facing the entrance — where she gets on. */
 export const FERRIS_DECK_MOUTH_X = FERRIS_DECK_X - FERRIS_DECK_WIDTH / 2;
@@ -105,14 +105,8 @@ export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X + FERRIS_KIOSK_LEDGE + F
 export const FERRIS_KIOSK_LOCAL_Z = FERRIS_KIOSK_INNER_Z + FERRIS_KIOSK_WIDTH / 2;
 /** Its back wall's line. */
 export const FERRIS_KIOSK_BACK_X = FERRIS_KIOSK_LOCAL_X + FERRIS_KIOSK_DEPTH / 2;
-/** The radius of its four stone-pink corner posts. */
+/** The radius of its four corner posts. */
 export const FERRIS_KIOSK_POST_R = 0.085;
-/**
- * Where that side's knee brace stops: 4 cm into the back wall, so it runs into
- * the wall rather than up to it. The kiosk stands in the wheel's own frame
- * (`kioskProp.ts`), so the 4 cm is exact.
- */
-export const FERRIS_KIOSK_BRACE_END_X = FERRIS_KIOSK_BACK_X - 0.04;
 /**
  * Where that side's railing stops: 2 cm into the kiosk's back corner post,
  * which stands on the railing's line ({@link FERRIS_KIOSK_INNER_Z}) — the

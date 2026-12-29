@@ -1208,7 +1208,7 @@ function watchPage(target: Page): void {
     if (took > 1000 || /reader\/BookReader|BookReader-/.test(request.url())) logLine(`fetched in ${took} ms: ${request.url()}`);
   });
 }
-const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true });
 const first = VIEWPORTS[0];
 
 /** Brings up the long book and opens its cover. */

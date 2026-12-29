@@ -622,25 +622,33 @@ gesture is the least discoverable kind for a six-year-old.
 *Check whether the same hold-still-to-leave gesture exists on other rides; if
 it does, the X button should be the single way out of all of them.*
 
-### The space ferris wheel — the pet's seat (27 July 2026 — queued)
+### The space ferris wheel — remade (28 December 2026)
 
-In the ferris wheel car, **the pet sits on its own chair, lower than the
-player's**, so its head does not block the view. **Restructure the car** to
-fit properly rather than nudging the pet down into the floor. All pets are
-size-normalised, so build the chair to fit the pet, never the reverse — and
-an empty chair should still look deliberate. *The ferris wheel's look-around
-directions are confirmed CORRECT; do not disturb them.*
+Jim: *"remodel the ferris wheel around a space theme - cars styled as rockets,
+flying saucers, etc, also make them not overlap the circular stricture, and hang
+down with realistic physics … when in a car it should still have a transparent
+bottom and large windows"*.
 
-*Built: `minigames/ferrisWheel/gondola.ts`. The player has a raised window seat
-at the back (cushion 0.80, eye 1.80); the pets have three low tub chairs across
-the front (cushions 0.16), one each, present whether occupied or not. The car
-grew to 3.6 × 2.8 × 2.6 to hold them and the glass runs higher so the raised
-eye does not cost any sky. Balloons are tied to a chair rather than sat on it.
-`scripts/checkGondolaSightline.mjs` proves every rider's head clears the eye
-line. **`sizeToStandard` in `art/models/pets.ts` had to be fixed first** — it
-was measuring to the top of the skull, so ears were excluded and a bunny
-rendered 2.12 m tall; no chair could have fixed that. Camera rotation was not
-touched.*
+- **Eight cars of four kinds** — rocket, flying saucer, ringed planet, moon —
+  and she chooses hers. They hang from their bars and swing by real physics.
+- **The cars fly.** Near the top hers lets go of the wheel and goes up to space
+  by itself, on boosters with fire of particles; part of the way she sees it from
+  outside. *"The other cars should also fly up as they get to the top while
+  riding the ride"*: so they do, one after another, and each comes back to its
+  own bar. Only during the ride; the wheel in the park stays a wheel.
+- **Dust** goes past her as she flies, to give *"a sense of speed and movement"*.
+- **The sights are large.** Space RiPika, the alien, the nebula of sweets and the
+  turtles come one by one up to her front window, *"large enough to see clearly
+  and take up a lot of the screen"*, and no words cover them.
+- **The pet sits beside her, on one bench.** *"the pet should be sat beside you on
+  the bench, not on a funny square platform"* — this takes the place of the low
+  chair of 27 July 2026. She sees it with a small turn of the head. The rest of
+  her pets ride in her backpack.
+- *The look-around directions are confirmed CORRECT; do not disturb them.*
+
+*Built: `minigames/ferrisWheel/` and `world/ferrisWheel/`; held by
+`check:ferris-cars`, `check:ferris-sights`, `check:gondola-sightline` and
+`check:ferris-choice`.*
 
 ### The ginormous slide
 
@@ -753,6 +761,37 @@ park getting tiny, then the whole **Earth below**. At the top:
 - **Space RiPika** floats past the window in a tiny astronaut helmet
 
 At night the wheel lights up before it climbs.
+
+**Jim, 28 December 2026:** *"remodel the ferris wheel around a space theme -
+cars styled as rockets, flying saucers, etc, also make them not overlap the
+circular stricture, and hang down with realistic physics - free reign to remodel
+it from scratch here, when in a car it should still have a transparent bottom
+and large windows"*. The hub is a sun, its rays the spokes, the rims two orbits
+of stars, the deck a launch pad. The cars are rockets, flying saucers, ringed
+planets and crescent moons; each hangs from its bar and swings as a weight does,
+and none may touch the wheel, the legs or its neighbours (`check:ferris-cars`).
+The wheel stops for each car in turn. **The car she gets into is the one she
+rides in**, all windows from her seat, with a glass floor.
+And, once he had seen it: *"the cars are a bit small. The look needs to be a bit
+less spindly, more substantial, and chunkier on this one"*; then *"The wheel
+should be larger and also 2 more cars"*: eight big cars, two of each kind, on
+thick rims, rays and legs, under 23 m to the top.
+
+**Her car goes to space, not the wheel** (Jim, the same day): *"I think it needs
+to be the car that goes into space, not the whole wheel, it is much more
+difficult now than in the old wheel to see the various items in space there's
+more obscured"*, and *"the ascent should initially be normal rotation of the
+wheel"*. The wheel carries her round to its top at its own pace; there her car
+lets go and flies up alone, each kind in its own manner, and the wheel stays in
+the park with the other children on it. It comes down onto the same bar and is
+carried round to the launch pad (`flight.ts`). In space nothing is round her but
+her own car. Every sight must be seen at least as well as before the remodelling,
+looking straight ahead, and is named only when it is in front of her
+(`check:ferris-sights`).
+
+**She picks her car**: *"When getting on you should be able to choose which kind
+of car"*. Four big pictures; the wheel turns to the nearer one of that kind and
+she gets into it (`check:ferris-choice`).
 
 ## Replan the whole park around a real railway (27 July 2026 — queued;
 ## ARCHITECT DECISION REQUIRED before any of it is built)

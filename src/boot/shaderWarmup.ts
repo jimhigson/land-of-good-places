@@ -14,6 +14,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { inkPassOf } from '../core/inkPass';
 import { ObjectList, texturesOf } from '../core/viewWarmup';
 import { notToon } from '../art/style/notToon';
 
@@ -92,6 +93,12 @@ export interface ShaderWarmupOptions {
   readonly variants?: readonly WarmVariant[];
   /** The shadow pass's depth programs, for every caster in the scene, seen or not. */
   readonly shadows?: boolean;
+  /**
+   * What the drawn lines want of everything in the scene, near her or not
+   * (`InkPass.warm`; one shader for each kind of mesh): Keeb-Kerb is the only
+   * one of his kind, and his was made on the walk to his door.
+   */
+  readonly ink?: boolean;
   /** Casters of `shadows` that may not be in the scene yet, but will be drawn into the shadow map. */
   readonly casters?: readonly Object3D[];
   /**
@@ -381,6 +388,13 @@ export class ShaderWarmup {
       if (variant.roots.length === 0) continue;
       this.jobs.push(() => variant.during(() => this.underEachLighting(() => this.compileRoots(variant.roots, true))));
     }
+    if (this.options.ink) {
+      this.jobs.push(() => {
+        const objects: Object3D[] = [];
+        this.scene.traverse((object) => objects.push(object));
+        inkPassOf(this.renderer).warm(this.renderer, objects, this.scene, this.camera);
+      });
+    }
     if (this.options.shadows) {
       this.jobs.push(() => {
         // Every caster in one walk — no GL calls, so cheap — then their depth
@@ -603,7 +617,9 @@ function depthProxies(scene: Object3D, camera: Camera, vsm: boolean, casters: re
     target['displacementMap'] = source.displacementMap ?? null;
     target['displacementScale'] = source.displacementScale ?? 1;
     target['displacementBias'] = source.displacementBias ?? 0;
-    const proxy = Object.create(object) as Mesh;
+    // A plain copy, and not `Object.create(object)`: an object that is another's prototype is
+    // kept in a slow form for good, and every walk of the park's graph took 4 times as long after it.
+    const proxy = Object.assign(Object.create(Object.getPrototypeOf(object) as object) as Mesh, object);
     proxy.material = depth;
     proxies.push(proxy);
   };

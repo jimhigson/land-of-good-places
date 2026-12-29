@@ -99,11 +99,19 @@ import { SUPPORTED_PARK_SEEDS } from '../src/world/prebuilt/parkFileName.ts';
 const PARKS = [11, 5].filter((seed) => SUPPORTED_PARK_SEEDS.includes(seed));
 
 /**
- * **The steady frame rate she rides at**: Jim's 120 Hz Mac. Slower, the same
+ * **The steady frame rate she rides at**: near Jim's 120 Hz Mac. Slower, the same
  * press is pushed out more gently — the control rose 477 J at 120 fps, 56 J at
  * 60 and none at 30 on park 2 — so a ride there could not tell a fix from none.
+ *
+ * **130 since 28 December 2026, the swap the landing's, not the assertion's.**
+ * Once the slide's legs stopped catching her through the trough's floor
+ * (`slide/supports.ts`) she came out of park 5's mouth another way up, and the
+ * control pressed 0.2 m in was no longer thrown at 120. The game against the
+ * control that day, in J (thrown past 52): 100 fps 0 / 0, 110 0 / 1,
+ * 120 1 / 1, 130 4 / 233, 144 0 / 1. Deeper presses throw it at 120 too
+ * (0.26 m: 501), but past {@link THROWN_LIFT} the push itself is over the line.
  */
-const RATES = [120] as const;
+const RATES = [130] as const;
 
 /**
  * **Pressed in**: when her middle first comes within this of the floor going
@@ -508,7 +516,7 @@ async function parent(): Promise<void> {
     }
   }
   process.stderr.write(
-    `check:slide-launch — not covered: her look-ahead on its own (no landing found where taking it away alone throws her — the energy ceiling stops that throw too), the press at other frame rates than 120 fps, jittered frames, rides after the first on a park, the other ${SUPPORTED_PARK_SEEDS.length - PARKS.length} parks (scripts/physics/launch-hunt.mts rides those; a lab, not a gate)\n`,
+    `check:slide-launch — not covered: her look-ahead on its own (no landing found where taking it away alone throws her — the energy ceiling stops that throw too), the press at other frame rates than ${RATES.join(', ')} fps, jittered frames, rides after the first on a park, the other ${SUPPORTED_PARK_SEEDS.length - PARKS.length} parks (scripts/physics/launch-hunt.mts rides those; a lab, not a gate)\n`,
   );
   if (failures.length > 0) {
     process.stderr.write(`check:slide-launch FAILED:\n${failures.map((f) => `  - ${f}`).join('\n')}\n`);

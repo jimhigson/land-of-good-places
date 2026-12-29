@@ -219,6 +219,7 @@ const MIME: Readonly<Record<string, string>> = {
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
 };
 
 /**
@@ -241,6 +242,10 @@ const MIME: Readonly<Record<string, string>> = {
 interface Server {
   root: string;
   hold: string | null;
+  /** The next request for a path beginning so is cut off, once. */
+  drop: string | null;
+  /** Every request for a path beginning so is cut off. */
+  dropEvery: string | null;
   /** Every request for the held path that arrived while it was held. */
   readonly heldRequests: number[];
   release(): void;
@@ -252,6 +257,8 @@ async function startServer(initialRoot: string): Promise<Server> {
   const state: Server = {
     root: initialRoot,
     hold: null,
+    drop: null,
+    dropEvery: null,
     heldRequests: [],
     release() {
       state.hold = null;
@@ -294,6 +301,15 @@ async function startServer(initialRoot: string): Promise<Server> {
       res.writeHead(200, headers);
       fs.createReadStream(file).pipe(res);
     };
+    if (state.dropEvery !== null && url.pathname.startsWith(state.dropEvery)) {
+      req.socket.destroy();
+      return;
+    }
+    if (state.drop !== null && url.pathname.startsWith(state.drop)) {
+      state.drop = null;
+      req.socket.destroy();
+      return;
+    }
     if (state.hold !== null && url.pathname === state.hold) {
       state.heldRequests.push(Date.now());
       parked.push(answer);
@@ -361,12 +377,32 @@ interface Watch {
   readonly boots: number[];
   /** `Date.now()` of each main-frame navigation. */
   readonly navigations: number[];
+  /** What the page has asked for and not had yet: what a page that never came up was waiting on. */
+  unanswered(): string[];
+  /** What failed to come, and what the page itself complained of. */
+  readonly wrong: string[];
 }
 
 function watch(page: Page): Watch {
-  const seen: Watch = { boots: [], navigations: [] };
+  const open = new Map<object, number>();
+  const seen: Watch = {
+    boots: [],
+    navigations: [],
+    wrong: [],
+    unanswered: () => [...open].map(([request, at]) => `${(request as { url(): string }).url()} (${((Date.now() - at) / 1000).toFixed(1)}s)`),
+  };
+  page.on('request', (request) => void open.set(request, Date.now()));
+  page.on('requestfinished', (request) => void open.delete(request));
+  page.on('requestfailed', (request) => {
+    open.delete(request);
+    seen.wrong.push(`${request.url()}: ${request.failure()?.errorText ?? 'failed'}`);
+  });
+  page.on('response', (response) => {
+    if (response.status() >= 400) seen.wrong.push(`${response.url()}: ${response.status()}`);
+  });
   page.on('console', (message) => {
     if (/park seed \d+/.test(message.text())) seen.boots.push(Date.now());
+    if (message.type() === 'error') seen.wrong.push(message.text());
   });
   page.on('framenavigated', (frame) => {
     if (frame === page.mainFrame()) seen.navigations.push(Date.now());
@@ -383,6 +419,9 @@ interface Outcome {
   readonly trace: string[];
   readonly failure: Error | null;
 }
+
+/** How long {@link runEngine}'s `drawn` waits for a page to have built its shaders. */
+const DRAWN_WITHIN_MS = 180_000;
 
 async function launch(engine: string, profile: string): Promise<BrowserContext> {
   const type = ENGINES[engine];
@@ -435,6 +474,12 @@ async function runEngine(
   phases: ReadonlySet<Phase>,
 ): Promise<Outcome> {
   const trace: string[] = [];
+  // Said as it happens too: a run cancelled at its time limit never reaches the end, where the trace is printed.
+  const began = Date.now();
+  trace.push = (...lines) => {
+    for (const line of lines) process.stderr.write(`[${engine} ${((Date.now() - began) / 1000).toFixed(0)}s] ${line}\n`);
+    return Array.prototype.push.apply(trace, lines);
+  };
   const line = (label: string, reading: Reading, extra = ''): void => {
     trace.push(
       `${label.padEnd(40)}: ${reading.entry.padEnd(22)}` +
@@ -495,6 +540,79 @@ async function runEngine(
     assert(await bootedSinceLastNavigation(), 'the page never started its park, so there was nothing to be playing');
     await page.keyboard.press('Shift');
     return Date.now();
+  };
+
+  /**
+   * **The page has nothing left to draw.** No graphics card in here: the park's
+   * shaders are built on the processor, and a page sent somewhere while a
+   * minute of that is queued up stands waiting for it, the next page with it.
+   * Seen 28 Dec 2026: most runs of phases 4 and 6 "never answered", with the
+   * worker and its caches all answering; 0 of 4 with a graphics card. A slow
+   * picture is not an update that never came, so it is waited out first.
+   *
+   * Steady, not fast: ten frames together, none over a second or three times
+   * the shortest of them. Asked for ten under a second it waited for ever on
+   * CI, where no frame of the park is that quick (28 Dec 2026: cancelled at its
+   * 25 minutes, having said nothing).
+   */
+  const drawn = async (): Promise<void> => {
+    const frames = await page.evaluate(
+      (most) =>
+        new Promise<{ steady: boolean; last: number[] }>((done) => {
+          const began = performance.now();
+          let last = began;
+          let recent: number[] = [];
+          const frame = (now: number): void => {
+            recent = [...recent, Math.round(now - last)].slice(-10);
+            last = now;
+            const steady = recent.length === 10 && Math.max(...recent) <= Math.max(1000, 3 * Math.min(...recent));
+            if (steady || now - began > most) done({ steady, last: recent });
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }),
+      DRAWN_WITHIN_MS,
+    );
+    assert(frames.steady, `the page never drew at a steady pace in ${DRAWN_WITHIN_MS / 1000}s; its last frames took ${frames.last.join(', ')} ms`);
+  };
+
+  /**
+   * **A first file that never arrives** (a server that is down): the page opens
+   * itself again three times and stops; not once with no connection and no
+   * worker, nor where the browser refuses it anywhere to count.
+   */
+  const opensAgainOnlySoOften = async (): Promise<void> => {
+    const first = '/assets/InputSystem-';
+    const cases = [
+      { what: 'a file that never arrives', opens: 4, rig: () => {} },
+      { what: 'the same with no connection', opens: 1, rig: () => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false }) },
+      {
+        what: 'the same with storage refused',
+        opens: 1,
+        rig: () => Object.defineProperty(window, 'sessionStorage', { get: () => { throw new DOMException('refused', 'SecurityError'); } }),
+      },
+    ];
+    server.dropEvery = first;
+    for (const { what, opens, rig } of cases) {
+      const alone = await page.context().newPage();
+      await alone.addInitScript(rig);
+      let opened = 0;
+      let dropped = Date.now();
+      alone.on('request', (request) => {
+        if (request.isNavigationRequest()) opened += 1;
+      });
+      alone.on('requestfailed', () => (dropped = Date.now()));
+      await alone.goto(PAGE, { waitUntil: 'commit' });
+      // Until nothing more has happened for three seconds: it has stopped, or it never will.
+      const until = Date.now() + 60_000;
+      while (Date.now() < until && opened <= opens && Date.now() - dropped < 3000) await alone.waitForTimeout(100);
+      const splash = await alone.locator('#boot-splash').isVisible();
+      await alone.close();
+      trace.push(`>>> 1. ${what}: opened ${opened} time(s), splash ${splash}`);
+      assert(opened === opens, `1. ${what}: the page opened ${opened} time(s), not ${opens}`);
+      assert(splash, `1. ${what}: she is not left at the splash`);
+    }
+    server.dropEvery = null;
   };
 
   /** What `version-check.ts`'s two-minute poll does when it sees a new version, minus the two minutes. */
@@ -591,13 +709,22 @@ async function runEngine(
   let failure: Error | null = null;
   try {
     // ---- 1. A returning player: two visits on the old build, worker installed.
+    // First, when opening again is no cure it must stop, and leave her the splash.
+    await opensAgainOnlySoOften();
+    // One of the game's first files is cut off on the way: the page must open
+    // itself again (`index.html`), or nothing of the game ever runs.
+    server.drop = '/assets/InputSystem-';
     await page.goto(PAGE, { waitUntil: 'load' });
+    await until(20_000, (r) => r.controller !== 'none' || seen.boots.length > 0);
+    assert(server.drop === null, '1. no first file was asked for by the name dropped, so a dropped one was not exercised');
+    assert(seen.boots.length > 0, '1. one of the first files was dropped once, and her game never started');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
     line('1. visit 1 (old build, SW installs)', await read(page));
 
     // Visit 2 with `version.txt` unanswered: the boot may wait for it, but only
     // for the bound.
     server.hold = '/version.txt';
+    await drawn();
     const visit2At = Date.now();
     await page.reload({ waitUntil: 'load' });
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
@@ -629,6 +756,7 @@ async function runEngine(
 
     // ---- 2. The deploy, a slow download, and ONE ordinary reload.
     if (phases.has(2)) {
+      await drawn();
       const to = deploy(true, '2. deploy');
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
@@ -691,6 +819,7 @@ async function runEngine(
         downloading.entry === current.entry && downloading.gate === 'down' && since(seen.navigations, playingAt) === 0,
         `while she plays and the new build is still downloading, nothing may change under her: ${JSON.stringify(downloading)}`,
       );
+      await drawn();
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
       await heldReloadLandsOn(to, reloadedAt, '4. reload mid-download');
@@ -698,6 +827,7 @@ async function runEngine(
 
     // ---- 5. A download that does not finish in time: bounded, then it asks.
     if (phases.has(5)) {
+      await drawn();
       deploy(true, '5. deploy, download stalls');
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
@@ -745,6 +875,7 @@ async function runEngine(
       // phase above left a gate up, so this starts from a quiet page.
       const seed = SUPPORTED_PARK_SEEDS[0];
       if (server.hold !== null) server.release();
+      await drawn();
       await page.goto(`${ORIGIN}/spawn?pos=0,0&seed=${seed}`, { waitUntil: 'load' });
       assert(await bootedSinceLastNavigation(), '6. the page never started her game, so she has none to come back to');
       // Read through any navigation: phase 5 left a newer build waiting, so
@@ -772,6 +903,7 @@ async function runEngine(
       current = (await read(page)).entry === a.entry ? a : b;
       trace.push(`>>> 6. her game saved ${savedAfter} ms after /spawn, on ${current.entry}`);
 
+      await drawn();
       const to = deploy(true, '6. deploy, download held');
       const openedAt = Date.now();
       await page.goto(`${ORIGIN}${NEWER_LINK}?seed=${seed}`, { waitUntil: 'load' });
@@ -816,6 +948,16 @@ async function runEngine(
     }
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));
+    trace.push(`>>> failed with these asked for and not answered: ${seen.unanswered().join(', ') || 'none'}`);
+    // Its own clock, what it has fetched and when: a page that is only slow, told from one that never asked.
+    const own = page.evaluate(() => {
+      const all = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+      const said = all.filter(({ name }) => name.includes('version.txt')).map((each) => `${Math.round(each.startTime)}-${Math.round(each.responseEnd)}`);
+      const last = all.reduce((latest, each) => Math.max(latest, each.responseEnd), 0);
+      return `${Math.round(performance.now())} ms old, ${document.visibilityState}, version.txt at ${said.join(' ') || 'never'}, ${all.length} files, the last at ${Math.round(last)}`;
+    });
+    trace.push(`>>> what went wrong in the page: ${seen.wrong.slice(-8).join(' | ') || 'nothing'}`);
+    trace.push(`>>> the page: ${await Promise.race([own.catch(String), new Promise<string>((done) => setTimeout(() => done('said nothing for 30 s'), 30_000))])}`);
   }
 
   server.release();

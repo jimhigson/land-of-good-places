@@ -28,6 +28,7 @@
  */
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { uncovered } from './lib/drawing.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { SHOP_UNITS } from '../src/world/building/layout.ts';
 
@@ -192,6 +193,7 @@ async function open(browser: Browser, link: string, touch = false): Promise<Page
   page.on('pageerror', (error) => problems.push(`${link}: the page threw ${String(error)}`));
   await page.goto(`${BASE}${link}${link.includes('?') ? '&' : '?'}seed=${CANONICAL_PARK_SEED}`);
   await page.waitForFunction(() => (window as unknown as Partial<Peek>).game?.selection !== undefined, null, { timeout: BOOT_TIMEOUT_MS });
+  await uncovered(page, BOOT_TIMEOUT_MS);
   return page;
 }
 
@@ -291,8 +293,39 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
   }
   if (off?.hand) problems.push(`${name}: no corner of the screen without a hand, so leaving ${id} was not tried`);
 
-  on = (await pointAt(page, id)) ?? on;
-  await page.mouse.click(on.x, on.y);
+  // Her pet walks about, and its button with it. Clicked where it stands: once it has kept its place on the screen
+  // for 15 frames, and at a point with the park under the mouse, not its button.
+  const aimed = (await pointAt(page, id)) ?? on;
+  const middle = (await things(page, id)).find((one) => one.id === id);
+  // flat-ok: pixels on the screen
+  const round = [middle ? { x: aimed.x - middle.x, y: aimed.y - middle.y } : { x: 0, y: 0 }, { x: 0, y: 0 }, { x: 0, y: -14 }, { x: 0, y: -34 }, { x: 18, y: -18 }, { x: -18, y: -18 }];
+  const frames = (count: number): Promise<void> =>
+    page.evaluate((count) => new Promise<void>((done) => {
+      const next = (left: number): void => void (left > 0 ? requestAnimationFrame(() => next(left - 1)) : done());
+      next(count);
+    }), count);
+  const place = async () => (await things(page, id)).find((one) => one.id === id);
+  let clicked = false;
+  for (let go = 0; go < 120 && !clicked; go += 1) {
+    const was = await place();
+    await frames(15);
+    const at = await place();
+    // flat-ok: pixels on the screen
+    if (!was || !at || Math.hypot(at.x - was.x, at.y - was.y) > 1) continue;
+    const by = round[go % round.length]!;
+    await page.mouse.move(at.x + by.x, at.y + by.y);
+    await frames(2);
+    const lit = await shown(page);
+    const park = await page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.id === 'game-canvas', [at.x + by.x, at.y + by.y]);
+    if (lit.selected !== id || !lit.hand || !park) continue;
+    await page.mouse.click(at.x + by.x, at.y + by.y);
+    clicked = true;
+  }
+  if (!clicked) {
+    problems.push(`${name}: ${id} never stood still and lit under the mouse a second time, so no click on it was tried`);
+    await page.context().close();
+    return;
+  }
   const now = await until(page, (one) => one.ran.length > 0, WALK_MS);
   if (now.ran[0] !== id) problems.push(`${name}: a click on ${id} did ${now.ran.join() || 'nothing'}`);
   notes.push(`${name}: ${id}, "${on.now.wants}"`);
@@ -305,6 +338,17 @@ async function sauceButtons(browser: Browser): Promise<void> {
   for (const [width, height] of [[390, 844], [360, 740], [844, 390], [1280, 800]] as const) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(3000);
+    // The counter is looked at afresh on the new screen, and the buttons with it: from when they have come to rest.
+    await page.evaluate(() => {
+      (window as unknown as { rest: object }).rest = { at: '', frames: 0 };
+    });
+    await page.waitForFunction(() => {
+      const { rest } = window as unknown as { rest: { at: string; frames: number } };
+      const at = [...document.querySelectorAll('.action-chips[data-show="true"] .action-chip')].map((chip) => Math.round(chip.getBoundingClientRect().left)).join();
+      rest.frames = at !== '' && at === rest.at ? rest.frames + 1 : 0;
+      rest.at = at;
+      return rest.frames >= 60;
+    }, null, { timeout: BOOT_TIMEOUT_MS, polling: 'raf' });
     const places = new Map<string, string[]>();
     for (const wanted of [0, 1, 2, 1, 0]) {
       const now = await page.evaluate(async (nth) => {
@@ -359,7 +403,7 @@ async function finger(browser: Browser): Promise<void> {
   await mall.context().close();
 }
 
-const browser = await launchServedBrowser(chromium, { args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
 try {
   const wanted = (name: string): boolean => !ONLY || ONLY.includes(name);
   for (const { name, link } of STALLS) if (wanted(name)) await stall(browser, name, link).catch((error) => problems.push(`${name}: ${String(error).split('\n')[0]}`));
