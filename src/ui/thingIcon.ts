@@ -74,7 +74,7 @@ export type IconThing =
   | { readonly kind: 'kidHead'; readonly look: KidLook }
   /**
    * A shirt by itself, seen from the front, in the colours it would be on her —
-   * each shirt's button and the Outfit tab. Drawn, not modelled (`shirtFront`):
+   * each shirt's button and the Top tab. Drawn, not modelled (`shirtFront`):
    * the very print the shirt has, filling the picture.
    */
   | { readonly kind: 'shirt'; readonly shirt: ShirtKind; readonly colour: number; readonly sleeves: number }
