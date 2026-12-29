@@ -37,12 +37,31 @@ A shard stops at its first failure, so later checks in it were never seen: they 
 | 18 | solids-park | held by an edge her footing misses, her step was measured from the floor 0.28 m under her feet | from her feet | game |
 | 19 | tap-dash | on a dash a pet walks 3 m in one move, so its step up onto a low wall was tried once, from metres short | its walk is cut into strides, as hers is | game |
 
+### Third round, branch `fix/ci-green-3`: the slow drawing itself
+
+CI has no graphics card: chromium draws the park on the processor. Measured 28 Dec, both here (`SWIFTSHADER=1`) and on CI:
+at the park's spawn the middle frame is 2.6 s here, 0.07 to 0.9 s on CI, the worst 20 to 80 s.
+
+One remedy, in the harness (`scripts/lib/drawing.mts`): a check that judges what the game does passes
+`draws: 'when pictured'` to `launchServedBrowser`. The draw calls into the game's canvas, and into textures drawn afresh
+every frame, are left out; `page.screenshot` draws all of it first. Everything else of the frame runs. 8 ms a frame here,
+17 ms on CI. No game code knows of it. Each served check now says what its pages were drawn on and how long frames took.
+`uncovered` and `steady` wait for the game to be uncovered and even-paced, in place of a fixed pause.
+
+With the frames cheap, five checks turned out to be behind the game, or to race it:
+
+| Check | What | Now |
+|---|---|---|
+| dom-churn | RiPika walks by ~4 s after the boot; its chip follows it, inside the idle count | counted while nothing is selected |
+| invite-pets | stall and toys looked for the old panel's row (#1238 made it a chip on the counter) | the chip |
+| claw-machine | a click "to select" the machine now does it (27 Dec), so she could be playing before the check was ready | the mouse over it, then the chip |
+| deep-links | `/chip-sauces` looked at 6 s on; the shaders alone take 10 s | looked at once they are up |
+| mouse-hover | clicked where her walking pet had been | follows it |
+
 ## Still red
 
 | Shard | Check | Known |
 |---|---|---|
-| 8, 9, 17, 25 | invite-pets, book-reader-books, keeb-kerb-browser, mouse-hover | about one frame a second on CI's software drawing, against clocks on the wall. mouse-hover does 7 of 24 places in 36 min |
+| 9 | book-reader-books | the troll book's notice page: letters 44 and 45% of the least size on two small phones, over 45% asked. The pages' type is whatever the machine has ('Baloo 2', 'Nunito', 'Trebuchet MS'…), and CI's Linux probably has a wider one (not proved). Passes on a Mac. Changing the page or its type changes the picture |
 | 19 | rail-race | the worst run takes 107.7 s, 105 allowed, since #1083 made the lap 751 m (was 622). For Jim |
-| 22 | claw-machine-browser | failed on CI (Play not up in 3 s of wall clock, a drop unfinished), passes here |
 | 24 | icon-outlines | the chips picture's line is 1.42 of a drawn icon's on a phone, 1.40 allowed (since #1238). Putting it right changes the picture |
-

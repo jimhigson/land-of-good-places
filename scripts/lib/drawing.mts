@@ -141,14 +141,16 @@ export async function drawFor(context: BrowserContext, draws: Draws): Promise<vo
 
 /**
  * Until the page answers again as it will go on answering: ten frames together
- * under a tenth of a second each. What was really drawn (the first frames after
+ * of one pace, none a second long or over three times the shortest of them (or
+ * a twentieth of a second, whichever is more). A pace, not a speed: the library
+ * on CI goes evenly at 135 ms a frame. What was really drawn (the first frames after
  * a boot, a picture) is still being drawn on the processor for seconds after the
  * game asked for it, and a key held for 300 ms meanwhile is held for no frame.
  * It is waited for as a state, and is an error if it does not come.
  */
 export async function steady(page: Page): Promise<void> {
   const last = await page.evaluate(
-    ([together, longest, within]) =>
+    ([together, longest, even, within]) =>
       new Promise<readonly number[] | null>((done) => {
         const begun = performance.now();
         const frames: number[] = [];
@@ -158,13 +160,13 @@ export async function steady(page: Page): Promise<void> {
           frames.push(now - was);
           was = now;
           const lately = frames.slice(-together);
-          if (lately.length === together && lately.every((ms) => ms < longest)) done(null);
+          if (lately.length === together && Math.max(...lately) < Math.min(longest, Math.max(even, 3 * Math.min(...lately)))) done(null);
           else if (now - begun > within) done(lately.map(Math.round));
           else requestAnimationFrame(frame);
         };
         requestAnimationFrame(frame);
       }),
-    [10, 100, 60_000] as const,
+    [10, 1000, 50, 60_000] as const,
   );
   if (last) throw new Error(`the page has not settled within a minute: its last frames took ${last.join(', ')} ms`);
 }
