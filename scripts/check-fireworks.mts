@@ -27,13 +27,14 @@
  * side, and moved behind the picture, must each find fault.
  */
 import { installHeadlessDom } from './headless-dom.mjs';
-import { type InstancedBufferAttribute, type InstancedMesh, type Intersection, type Mesh, type PerspectiveCamera, Ray, Raycaster, type ShaderMaterial, Sphere, Vector3 } from 'three';
+import { Color, type InstancedBufferAttribute, type InstancedMesh, type Intersection, type Mesh, type PerspectiveCamera, Ray, Raycaster, type ShaderMaterial, Sphere, SRGBColorSpace, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Player } from '../src/entities/Player.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
-import { drawPicture } from '../src/world/fireworks/pictures.ts';
+import { KEEB_KERB_LOOK, QUARTERS } from '../src/minigames/keebKerb/look.ts';
+import { drawPicture, KEEB_FILL } from '../src/world/fireworks/pictures.ts';
 import { buildSparkMesh } from '../src/art/effects/flyingSparks.ts';
 import { BY_DAY } from '../src/world/fireworks/FireworksShow.ts';
 import { buildSparks, FORMED } from '../src/world/fireworks/sparks.ts';
@@ -44,8 +45,8 @@ const SEEN_FOR = 1.5;
 /** How far a spark may be from its place in the drawing for the picture to be read; and at its best moment. Metres, of a picture some forty across. */
 const OFF = 0.75;
 const OFF_AT_BEST = 0.1;
-/** Less than this from one frame to the next, metres, is standing still. */
-const STILL = 0.002;
+/** Less than this in a tenth of a second, metres, is standing still. */
+const STILL = 0.01;
 /** Sparks this close to the edge, as a share of half the screen, are as good as out of it. */
 const EDGE = 0.97;
 /** How square to the camera: the cosine of the furthest it may be turned. */
@@ -59,6 +60,7 @@ const SCREENS = [
 ] as const;
 
 const problems = new Map<string, number>();
+interface Edges { left: number; right: number; top: number; bottom: number }
 const fail = (why: string): void => void problems.set(why, (problems.get(why) ?? 0) + 1);
 const say = (line: string): void => void process.stdout.write(`${line}\n`);
 
@@ -314,6 +316,24 @@ function compiled(source: string, period: boolean): string {
   return lines.join('\n');
 }
 
+// Keeb-Kerb is filled with his own four colours, each in its own quarter and enough of it to be seen.
+{
+  const hue = (colour: number): number => new Color(colour).getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).h * 360;
+  const apart = (a: number, b: number): number => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+  const filled = drawPicture('keeb').points.filter((point) => point.dot === KEEB_FILL);
+  const quarters = QUARTERS.map((_, i) => filled.filter((point) => apart(hue(point.colour), hue(KEEB_KERB_LOOK.quarters[i]!)) < 4));
+  if (quarters.reduce((sum, one) => sum + one.length, 0) !== filled.length) fail(`keeb: some of his ${filled.length} filling dots are in none of his own colours`);
+  const [topLeft, topRight, bottomRight, bottomLeft] = quarters.map((points) => ({
+    left: Math.min(...points.map((point) => point.x)),
+    right: Math.max(...points.map((point) => point.x)),
+    top: Math.max(...points.map((point) => point.y)),
+    bottom: Math.min(...points.map((point) => point.y)),
+  })) as [Edges, Edges, Edges, Edges];
+  for (const [i, points] of quarters.entries()) if (points.length < 20) fail(`keeb: only ${points.length} dots of his ${QUARTERS[i]} quarter show`);
+  if (!(topLeft.right < topRight.left && bottomLeft.right < bottomRight.left && topLeft.bottom > bottomLeft.top && topRight.bottom > bottomRight.top)) fail('keeb: his quarters are not each in its own place');
+  say(`keeb: ${quarters.map((points, i) => `${points.length} dots ${QUARTERS[i]}`).join(', ')}`);
+}
+
 for (const weather of ['clear', 'rainy'] as const) for (const kind of PICTURES) {
   if (kind === PICTURES[0]) {
     show.skipTo(0);
@@ -381,7 +401,7 @@ for (const weather of ['clear', 'rainy'] as const) for (const kind of PICTURES) 
 /**
  * **Everything in the pictures falls, always** (Jim, 29 Dec 2026: *"never not
  * under gravity"*): each spark's way bends down between any two frames of its
- * life, and none is where it was for two frames running. A wheel's middle is
+ * life, and none stays where it is for a fifth of a second. A wheel's middle is
  * held to it; its rim goes round, on its own jets.
  */
 function falls(what: string, sparks: { readonly count: number; readonly bornAt: (i: number) => number; readonly lasts: (i: number) => number; readonly at: (i: number, t: number, into: Vector3) => Vector3 }): void {
@@ -402,9 +422,15 @@ function falls(what: string, sparks: { readonly count: number; readonly bornAt: 
       for (let t = 2 * frame; t < sparks.lasts(i); t += frame) {
         sparks.at(i, t, c);
         if (c.y - 2 * b.y + a.y > -1e-6) bends = false;
-        if (c.distanceTo(b) < STILL && b.distanceTo(a) < STILL) moves = false;
         a.copy(b);
         b.copy(c);
+      }
+      // A fifth of a second, not two frames: at the very top of its way a falling spark is slow, but never for that long.
+      for (let t = 0.2; t < sparks.lasts(i); t += frame) {
+        sparks.at(i, t - 0.2, a);
+        sparks.at(i, t - 0.1, b);
+        sparks.at(i, t, c);
+        if (c.distanceTo(b) < STILL && b.distanceTo(a) < STILL) moves = false;
       }
       if (!bends) unbent += 1;
       if (!moves) still += 1;
