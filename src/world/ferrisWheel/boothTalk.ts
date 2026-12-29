@@ -42,6 +42,12 @@ export interface TalkStage extends InviteStage {
   readonly talker: Talker;
   /** Where she stands to talk: in front of the window, on the side away from the way in. */
   readonly spot: { readonly x: number; readonly z: number };
+  /** The way in from there, to the target. */
+  readonly wayIn: readonly { readonly x: number; readonly z: number }[];
+  /** Takes her along `way`, and her hands may not fight it. */
+  walkWay(way: readonly { readonly x: number; readonly y: number; readonly z: number }[], done: () => void): void;
+  /** The car she chose is on its way, or the ride is about to have her. */
+  boarding(): boolean;
   /** She runs there as a double-tap would take her: she may still change her mind. */
   runTo(x: number, y: number, z: number): void;
   /** How her run is going: `off` when a press or a tap has sent her somewhere else. */
@@ -53,7 +59,7 @@ export interface TalkStage extends InviteStage {
 }
 
 /** Puts the cars up, and says when one is chosen or none is wanted. Returns the way to take them down again. */
-export type AskCar = (answered: () => void) => () => void;
+export type AskCar = (answered: (chose: boolean) => void) => () => void;
 
 export class BoothTalk {
   private readonly stage: TalkStage;
@@ -78,6 +84,10 @@ export class BoothTalk {
   /** The two of them are talking: her presses are for that. */
   get holds(): boolean {
     return this.scene?.holds ?? false;
+  }
+  /** She is on her way in to her car, by the keeper's leave: she need not stand where she chose it. */
+  get walkingIn(): boolean {
+    return this.scene?.walkingIn ?? false;
   }
   /** For the checks. */
   get playing(): KeeperTalk | null {

@@ -23,7 +23,9 @@ import { QUESTION, type AskCar, type TalkStage } from './boothTalk';
  * 2. **turn**: she faces the keeper and the camera comes in beside them;
  * 3. **talk**: {@link LINES}, each moved on by a tap, a key or a button;
  * 4. **choose**: the cars, with the two of them still in the picture;
- * 5. **home**: the camera goes back and she has her controls.
+ * 5. **in**: the car comes round, and she walks in under the name and along the
+ *    arrows to it, the keeper waving her on; the ride takes her from there;
+ * 6. **home**: with no car chosen, the camera goes back and she has her controls.
  *
  * Once she has heard it as far as the cars, 3 is left out (Jim: *"shorter
  * version after the first time"*).
@@ -32,7 +34,7 @@ import { QUESTION, type AskCar, type TalkStage } from './boothTalk';
  * at the booth. Nothing here waits on something that may never come.
  */
 
-type Phase = 'run' | 'turn' | 'talk' | 'choose' | 'home' | 'over';
+type Phase = 'run' | 'turn' | 'talk' | 'choose' | 'in' | 'home' | 'over';
 
 interface Line {
   readonly who: 'keeper' | 'her';
@@ -65,6 +67,8 @@ const OPEN = 0.5;
 const STAGE_RADIUS = 0.9;
 /** The cars, coming up: how long the two of them take to move over for them. */
 const ASIDE = 0.45;
+/** The longest her walk in may take before she is put in from where she is, seconds. */
+const IN_MOST = 5;
 /** The edge left round them there, as a share of their part of the screen. */
 const ASIDE_EDGE = 0.1;
 
@@ -116,6 +120,8 @@ export class KeeperTalk {
   private aside: Aside | null = null;
   private asideAge = 0;
   private waved = 0;
+  /** She has not got to the target yet. */
+  private inside = false;
 
   constructor(stage: TalkStage, ask: AskCar, short: boolean) {
     this.stage = stage;
@@ -154,12 +160,17 @@ export class KeeperTalk {
   }
   /** Her presses are the talk's: not while she runs, nor once the camera is going home. */
   get holds(): boolean {
-    return this.phaseNow === 'turn' || this.phaseNow === 'talk' || this.phaseNow === 'choose';
+    return this.phaseNow === 'turn' || this.phaseNow === 'talk' || this.phaseNow === 'choose' || this.phaseNow === 'in';
+  }
+  /** Still walking to her car. */
+  get walkingIn(): boolean {
+    return this.phaseNow === 'in' && this.inside;
   }
 
   /** One frame, last of all that moves. False when it is over. */
   update(dt: number): boolean {
-    const { player, talker } = this.stage;
+    const { stage } = this;
+    const { player, talker } = stage;
     if (this.phaseNow === 'over') return false;
     if (player.riding) {
       this.finish();
@@ -204,11 +215,22 @@ export class KeeperTalk {
           return false;
         }
         break;
+      case 'in':
+        if (this.age > IN_MOST) {
+          stage.stopWalk();
+          this.inside = false;
+        }
+        // The car did not come for her after all.
+        if (!this.inside && !stage.boarding()) {
+          this.finish();
+          return false;
+        }
+        break;
       case 'talk':
       case 'choose':
         break;
     }
-    if (this.holds) player.turnTo(this.sheLooks(), HER_TURN * dt);
+    if (this.holds && this.phaseNow !== 'in') player.turnTo(this.sheLooks(), HER_TURN * dt);
     const line = this.phaseNow === 'talk' ? LINES[this.lineNow]! : null;
     talker.serving = this.holds;
     talker.towardsCamera = this.shot ? turnBetween(this.keeperFacing, bearing(this.keeperAt, this.shot.eye)) : 0;
@@ -223,7 +245,7 @@ export class KeeperTalk {
   applyCamera(): Readonly<Vector3> | null {
     if (this.phaseNow === 'over' || this.phaseNow === 'run') return null;
     const { camera, player } = this.stage;
-    if (this.phaseNow === 'home') {
+    if (this.phaseNow === 'home' || this.phaseNow === 'in') {
       if (!this.engaged) return null;
       const t = smoothstep(0, 1, this.age / BACK);
       const rig: ShotPose = {
@@ -268,7 +290,7 @@ export class KeeperTalk {
 
   /** The cross, Escape, B: she is at the booth, with her controls. */
   leave(): void {
-    if (this.holds) this.next('home');
+    if (this.holds && this.phaseNow !== 'in') this.next('home');
   }
 
   dispose(): void {
@@ -288,11 +310,12 @@ export class KeeperTalk {
   /** What each does with the words: on top of however they stand. */
   private act(line: Line | null, dt: number): void {
     const { player, talker } = this.stage;
-    const waving = line?.who === 'keeper' && line.does === 'wave' && this.age < 2.2;
+    const waving = (line?.who === 'keeper' && line.does === 'wave' && this.age < 2.2) || this.phaseNow === 'in';
     this.waved += ((waving ? 1 : 0) - this.waved) * (1 - Math.exp(-9 * dt));
     if (this.waved > 0.002 || waving) talker.keeper.wave(this.waved, Math.sin(this.age * 9));
     if (!this.holds) return;
     player.beaming = true;
+    if (this.phaseNow === 'in') return;
     // Looking up at them, and nodding as they come to the end of it.
     const { head } = player.model;
     head.rotation.x -= 0.2 * Math.min(1, this.age / 0.4);
@@ -421,20 +444,31 @@ export class KeeperTalk {
         saveFlags.markFerrisTalkHeard();
         stage.save();
       }
-      this.putCarsAway = this.ask(() => this.next('home'));
+      this.putCarsAway = this.ask((chose) => this.next(chose ? 'in' : 'home'));
       this.makeWay();
     }
-    if (phase === 'home') {
+    if (phase === 'in') {
+      // A press is for nothing now: a second touch used to walk her off, and the car went up without her.
+      this.showLayer(true);
+      stage.keepOff({ points: stage.wayIn.flatMap(({ x, z }) => [x, z]), radius: STAGE_RADIUS });
+      this.inside = true;
+      const { y } = stage.player.position;
+      stage.walkWay(stage.wayIn.map(({ x, z }) => ({ x, y: stage.player.standingAt(x, z, y), z })), () => (this.inside = false));
+    }
+    if (phase === 'home' || phase === 'in') {
       this.putCarsAway = null;
-      this.hideLayer();
-      this.letGo();
+      if (phase === 'home') {
+        this.hideLayer();
+        this.letGo();
+      }
       // From wherever the picture had got to.
       this.poseFrom = { ...this.poseNow, focus: this.poseNow.focus.clone() };
     }
   }
 
   /** The whole screen is one button, with one to look at and a way out. */
-  private showLayer(): void {
+  private showLayer(bare = false): void {
+    this.hideLayer();
     const layer = document.createElement('div');
     layer.className = 'keeper-talk';
     const on = document.createElement('button');
@@ -446,8 +480,8 @@ export class KeeperTalk {
     close.className = 'shop-close keeper-talk-close';
     close.setAttribute('aria-label', 'Never mind');
     close.textContent = '✕';
-    if (!this.short) layer.append(on);
-    layer.append(close);
+    if (!this.short && !bare) layer.append(on);
+    if (!bare) layer.append(close);
     layer.addEventListener('click', (event) => {
       if (event.target === close) this.leave();
       else this.onwards();

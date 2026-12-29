@@ -136,6 +136,11 @@ export function ferrisTalkSpot(side: 1 | -1): readonly [number, number] {
   return ferrisGatePoint(side, -(FERRIS_GATE_CLEAR + FERRIS_KIOSK_WIDTH) / 2 - FERRIS_TALK_OUT * Math.sin(FERRIS_TALK_ROUND), FERRIS_TALK_OUT * Math.cos(FERRIS_TALK_ROUND));
 }
 
+/** The way in from there, out round the booth's ledge, under the name and along the arrows to the edge of the target. */
+export function ferrisWayIn(side: 1 | -1): readonly (readonly [number, number])[] {
+  return [ferrisGatePoint(side, -1.6, 2.6), ferrisGatePoint(side, 0, 1.2), ferrisGatePoint(side, 0, -1), [FERRIS_DECK_MOUTH_X - 0.8, 0]];
+}
+
 /** A point by the gate: `along` it from the middle of the way through, towards the small rocket, and `out` in front of it. */
 export function ferrisGatePoint(side: 1 | -1, along: number, out: number): readonly [number, number] {
   const [sin, cos] = [Math.sin(FERRIS_GATE_TURN), Math.cos(FERRIS_GATE_TURN)];

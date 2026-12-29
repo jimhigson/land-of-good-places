@@ -818,6 +818,12 @@ export class Game {
         uiRoot,
         talker,
         spot: FERRIS_TALK,
+        wayIn: FERRIS_TALK.wayIn,
+        walkWay: (way, done) => {
+          this.tapNavigator.cancel();
+          if (!this.tapNavigator.walkFor(way, () => done(), true)) done();
+        },
+        boarding: () => this.world.ferrisWheel.boarding,
         runTo: (x, y, z) => {
           this.tapNavigator.runTo(x, y, z);
           sent = this.tapNavigator.journeys;
@@ -1827,7 +1833,7 @@ export class Game {
         this.world.ferrisWheel.hideRide();
       });
     };
-    const chooseCar = (last: CarKind | null, pick: (kind: CarKind) => void, answered: () => void): (() => void) => {
+    const chooseCar = (last: CarKind | null, pick: (kind: CarKind) => void, answered: (chose: boolean) => void): (() => void) => {
       this.choosingCar?.();
       const shut = askWhich(uiRoot, {
         label: QUESTION,
@@ -1838,11 +1844,11 @@ export class Game {
         onPick: (kind) => {
           this.choosingCar = null;
           pick(kind);
-          answered();
+          answered(true);
         },
         onBack: () => {
           this.choosingCar = null;
-          answered();
+          answered(false);
         },
       });
       this.choosingCar = shut;
@@ -1851,6 +1857,8 @@ export class Game {
         shut();
       };
     };
+    this.world.ferrisWheel.walkingIn = () => this.boothTalk?.walkingIn ?? false;
+    this.world.ferrisWheel.held = () => this.boothTalk?.playing?.phase === 'in';
     this.world.ferrisWheel.onChoose = (last, pick) => {
       if (this.boothTalk) this.boothTalk.start((answered) => chooseCar(last, pick, answered));
       else chooseCar(last, pick, () => {});
@@ -2764,7 +2772,7 @@ export class Game {
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
       this.invites.active ||
-      this.boothTalk?.holds === true ||
+      this.boothTalk?.active === true ||
       this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||

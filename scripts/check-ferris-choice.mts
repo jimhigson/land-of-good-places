@@ -17,7 +17,8 @@
  * in a save from before, she hears it all; and `?talk=full` and `?talk=short`
  * give either. Leaving in the middle of the talk
  * gives her and the camera back; a tap elsewhere as she runs calls it off; held
- * up on the way, they talk all the same. `/ferris?car=moon` does not ask.
+ * up on the way, they talk all the same. From the choice until the ride has her
+ * she walks in to her car, and nothing she presses meanwhile stops it. `/ferris?car=moon` does not ask.
  */
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { CAR_KINDS, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
@@ -32,6 +33,12 @@ const BOOT_MS = 240_000;
 const WAIT_MS = 120_000;
 /** CSS pixels: twice what a finger needs. */
 const BIG = 88;
+/** From choosing a car to being on the ride, seconds: the wheel brings the furthest in 5.3. */
+const SEATED_WITHIN = 7;
+
+/** Only these of the ways, and that many times over the cars: for chasing one down. */
+const ONLY = process.env.CHECK_FERRIS_CHOICE_ONLY?.split(',');
+const TIMES = Number(process.env.CHECK_FERRIS_CHOICE_TIMES ?? 1);
 
 const failures: string[] = [];
 const say = (ok: boolean, line: string): void => {
@@ -91,6 +98,8 @@ const pressPad = async (page: Page, index: number): Promise<void> => {
 interface Way {
   /** On to the next thing the keeper says. */
   onwards(page: Page): Promise<void>;
+  /** What an impatient child does while her car comes: presses the booth again, and tries to go somewhere. */
+  fidget(page: Page): Promise<void>;
   /** Out of the talk. */
   leave(page: Page): Promise<void>;
   choose(page: Page, kind: CarKind): Promise<void>;
@@ -101,21 +110,36 @@ const stepTo = async (page: Page, kind: CarKind, along: () => Promise<void>, beg
   for (let i = 0; i < 10; i += 1) {
     const { lit } = await now(page);
     if (lit === kind) return;
-    // Two by two or all in a row, right goes to the end; then back to the left and down.
     await (lit === null ? begin() : along());
     await looked(page);
   }
 };
+/** Which way a child would push from the lit one to this kind. */
+const towards = (page: Page, kind: CarKind): Promise<'Up' | 'Down' | 'Left' | 'Right'> =>
+  page.evaluate((to) => {
+    const [a, b] = [document.activeElement!, document.querySelector(`[data-choice=${to}]`)!].map((one) => one.getBoundingClientRect());
+    const [dx, dy] = [b!.left - a!.left, b!.top - a!.top];
+    return Math.abs(dy) > a!.height / 2 ? (dy > 0 ? 'Down' : 'Up') : dx > 0 ? 'Right' : 'Left';
+  }, kind);
 const WAYS: Record<'touch' | 'mouse' | 'keys' | 'pad', Way> = {
   touch: {
     onwards: (page) => page.tap('.keeper-talk', { position: { x: 40, y: 200 } }),
     leave: (page) => page.tap('.keeper-talk-close'),
+    async fidget(page) {
+      const { width, height } = page.viewportSize()!;
+      await page.touchscreen.tap(width / 2, height / 2);
+      await page.touchscreen.tap(width * 0.15, height * 0.75);
+    },
     choose: (page, kind) => page.tap(`[data-choice=${kind}]`),
     back: (page) => page.tap('.picture-choice-close'),
   },
   mouse: {
     onwards: (page) => page.click('.keeper-talk-next'),
     leave: (page) => page.click('.keeper-talk-close'),
+    async fidget(page) {
+      await page.mouse.click(640, 400);
+      await page.mouse.click(200, 600);
+    },
     choose: (page, kind) => page.click(`[data-choice=${kind}]`),
     // Beside the card.
     back: (page) => page.click('.picture-choice', { position: { x: 6, y: 300 } }),
@@ -123,12 +147,12 @@ const WAYS: Record<'touch' | 'mouse' | 'keys' | 'pad', Way> = {
   keys: {
     onwards: (page) => page.keyboard.press('Enter', { delay: 80 }),
     leave: (page) => page.keyboard.press('Escape', { delay: 80 }),
+    async fidget(page) {
+      await page.keyboard.press('KeyE', { delay: 60 });
+      await page.keyboard.press('KeyS', { delay: 200 });
+    },
     async choose(page, kind) {
-      const order = CAR_KINDS.indexOf(kind);
-      await stepTo(page, kind, async () => {
-        const at = CAR_KINDS.indexOf((await now(page)).lit as CarKind);
-        await page.keyboard.press(at < order ? 'ArrowRight' : 'ArrowLeft', { delay: 80 });
-      }, () => page.keyboard.press('ArrowRight', { delay: 80 }));
+      await stepTo(page, kind, async () => page.keyboard.press(`Arrow${await towards(page, kind)}`, { delay: 80 }), () => page.keyboard.press('ArrowRight', { delay: 80 }));
       await page.keyboard.press('Enter', { delay: 80 });
     },
     back: (page) => page.keyboard.press('Escape', { delay: 80 }),
@@ -136,12 +160,19 @@ const WAYS: Record<'touch' | 'mouse' | 'keys' | 'pad', Way> = {
   pad: {
     onwards: (page) => pressPad(page, 0),
     leave: (page) => pressPad(page, 1),
+    async fidget(page) {
+      await pressPad(page, 3);
+      for (const push of [1, 0]) {
+        await page.evaluate((to) => {
+          const { checkPad } = window as unknown as { checkPad: Pad };
+          checkPad.axes[1] = to;
+          checkPad.timestamp += 1;
+        }, push);
+        await looked(page);
+      }
+    },
     async choose(page, kind) {
-      const order = CAR_KINDS.indexOf(kind);
-      await stepTo(page, kind, async () => {
-        const at = CAR_KINDS.indexOf((await now(page)).lit as CarKind);
-        await pressPad(page, at < order ? 15 : 14);
-      }, () => pressPad(page, 15));
+      await stepTo(page, kind, async () => pressPad(page, { Up: 12, Down: 13, Left: 14, Right: 15 }[await towards(page, kind)]), () => pressPad(page, 15));
       await pressPad(page, 0);
     },
     back: (page) => pressPad(page, 1),
@@ -212,6 +243,7 @@ try {
     { name: 'keys', width: 1280, height: 800, touch: false, way: 'keys' },
     { name: 'controller', width: 1280, height: 800, touch: false, way: 'pad' },
   ] as const) {
+    if (ONLY && !ONLY.includes(way)) continue;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
     const page = await context.newPage();
     // Every step of her run, from before the park is there to be seen.
@@ -298,9 +330,22 @@ try {
     say(!left.up && !left.riding && !left.held, `${name}: backing out leaves her standing`);
 
     let again = 0;
-    for (const kind of CAR_KINDS) {
+    let slowest = 0;
+    let restarted = 0;
+    for (const kind of Array.from({ length: TIMES }, () => CAR_KINDS).flat()) {
       again += (await ask(page, WAYS[way])).length;
       await WAYS[way].choose(page, kind);
+      const chosen = Date.now();
+      let asked = false;
+      let held = false;
+      while (!held && Date.now() - chosen < 15_000) {
+        await WAYS[way].fidget(page);
+        const phase = (await talking(page)).phase;
+        asked ||= phase !== null && phase !== 'in';
+        held = (await now(page)).held;
+      }
+      slowest = Math.max(slowest, (Date.now() - chosen) / 1000);
+      restarted += asked ? 1 : 0;
       const sat = await page
         .waitForFunction(() => {
           const ride = (window as unknown as { game: any }).game.world.ferrisWheel;
@@ -318,7 +363,8 @@ try {
       await page.waitForFunction(() => !(window as unknown as { game: any }).game.player.riding, null, { timeout: WAIT_MS });
       await uncovered(page, WAIT_MS);
     }
-    say(again === 0, `${name}: after the first time the keeper only asks which car (${again} other things said over ${CAR_KINDS.length} rides)`);
+    say(restarted === 0 && slowest < SEATED_WITHIN, `${name}: fidgeting as her car comes never starts the talk again (${restarted} times), and the ride has her within ${slowest.toFixed(1)} s (under ${SEATED_WITHIN})`);
+    say(again === 0, `${name}: after the first time the keeper only asks which car (${again} other things said over ${CAR_KINDS.length * TIMES} rides)`);
     await context.close();
   }
 
