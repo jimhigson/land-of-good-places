@@ -65,3 +65,4 @@ With the frames cheap, five checks turned out to be behind the game, or to race 
 | 9 | book-reader-books | the troll book's notice page: letters 44 and 45% of the least size on two small phones, over 45% asked. The pages' type is whatever the machine has ('Baloo 2', 'Nunito', 'Trebuchet MS'…), and CI's Linux probably has a wider one (not proved). Passes on a Mac. Changing the page or its type changes the picture |
 | 19 | rail-race | the worst run takes 107.7 s, 105 allowed, since #1083 made the lap 751 m (was 622). For Jim |
 | 24 | icon-outlines | the chips picture's line is 1.42 of a drawn icon's on a phone, 1.40 allowed (since #1238). Putting it right changes the picture |
+| 10 | render-budget | the arcade is 89,724 triangles on about one run in three with the processor drawing, 89,722 allowed with no room: one draw of two triangles (165 draws, not 164), here as on CI, though its clock is held. Which draw is not known. On the graphics card 157 / 88,137 |
