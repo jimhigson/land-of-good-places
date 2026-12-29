@@ -39,13 +39,17 @@ export function earlyGamePlugin() {
         }
         const engine = Object.keys(bundle).find((name) => ENGINE.test(name));
         if (!engine || wanted.size < facades.size) throw new Error('early-game: the game or its physics engine is not in the build under the name this looks for');
-        return [
+        // PROBE: `PROBE_OLD=1` builds the page as main has it.
+        const old = !!process.env.PROBE_OLD;
+        const safe = old ? html : html.replaceAll('rel="modulepreload" crossorigin', 'rel="preload" as="script" crossorigin');
+        const tags = [
           ...[...wanted]
             .filter((name) => !html.includes(name))
-            .map((name) => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `/${name}` }, injectTo: /** @type {const} */ ('head') })),
+            .map((name) => ({ tag: 'link', attrs: { ...(old ? { rel: 'modulepreload' } : { rel: 'preload', as: 'script' }), crossorigin: true, href: `/${name}` }, injectTo: /** @type {const} */ ('head') })),
           // Without `crossorigin`: see `src/core/modelFile.ts`'s AS_PRELOADED.
           { tag: 'link', attrs: { rel: 'preload', as: 'fetch', href: `/${engine}` }, injectTo: /** @type {const} */ ('head') },
         ];
+        return { html: safe, tags };
       },
     },
   };
