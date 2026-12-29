@@ -32,7 +32,7 @@ const PRAISE_AFTER = 1.5;
  */
 export class ShirtStall {
   /** Where she stands to be served, in the world. */
-  readonly stand: { readonly deck: number; readonly x: number; readonly y: number; readonly z: number };
+  readonly stand: Vector3 & { readonly deck: number };
   readonly face: KeeperFace;
   readonly keeper: KeeperHandle;
   private readonly detail = new Group();
@@ -63,7 +63,7 @@ export class ShirtStall {
       helloAge: () => (this.saying > 0 ? WORDS_SECONDS - this.saying : null),
     });
     const [x, z] = shopLocalToBuilding(SHIRT_STALL, 0, SHOP_STAND_Z);
-    this.stand = { deck: SHIRT_STALL.deck, x: worldX(x), y: deckY(SHIRT_STALL.deck), z: worldZ(z) };
+    this.stand = Object.assign(new Vector3(worldX(x), deckY(SHIRT_STALL.deck), worldZ(z)), { deck: SHIRT_STALL.deck });
   }
 
   /** The stall itself and what is on show, with the castle's interior. */
@@ -133,6 +133,6 @@ export class ShirtStall {
   }
 
   private near({ position }: Player): boolean {
-    return Math.abs(position.y - this.stand.y) < 1.6 && Math.hypot(position.x - this.stand.x, position.z - this.stand.z) < SHOP_REACH;
+    return position.distanceTo(this.stand) < SHOP_REACH;
   }
 }

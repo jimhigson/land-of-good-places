@@ -282,7 +282,7 @@ egg_spot = sphere(0.032, segs=5, rings=3) | scale(1, 0.5, 1)
 # paint run down the counter's front, and on it an easel with a T-shirt to draw
 # on, a jar of brushes and a row of paint pots.
 _sy = -POST_Z
-def pencil(x) = union([cone(0.02, 0.085, 0.24, segs=6, z0=0), cyl(0.085, SIGN_FOOT + INTO - 0.24, segs=6, z0=0.24)]) | move(x, _sy, 0)
+def pencil(x) = union([cone(0.02, 0.085, 0.24, segs=6, z0=0), cyl(0.085, SIGN_FOOT + INTO - 0.24, segs=6, z0=0.24)]) | rot(0, 0, 13) | move(x, _sy, 0)
 shirt_pencil_post = union([pencil(-END_POST_X), pencil(END_POST_X)])
 shirt_ferrule = union([cyl(0.112, 0.12, segs=10, z0=2.08) | move(sx * END_POST_X, _sy, 0) for sx in [-1, 1]]) | smooth(40)
 shirt_rubber = union([cyl(0.104, SIGN_FOOT - 2.193, segs=10, z0=2.19) | move(sx * END_POST_X, _sy, 0) for sx in [-1, 1]]) | smooth(40)

@@ -248,7 +248,8 @@ const SHIRT_OPTIONS: Readonly<Record<ShirtKind, string>> = {
   ferris: 'Space wheel',
   arsenal: 'Arsenal',
   lionesses: 'Lionesses',
-  mine: 'My T-shirt',
+  // The joiner keeps it from being broken after its hyphen.
+  mine: 'My T-\u2060shirt',
 };
 const SHIRTS = (Object.keys(SHIRT_OPTIONS) as ShirtKind[]).map((value): Choice<ShirtKind> => ({ value, label: SHIRT_OPTIONS[value], glyph: 'shirt' }));
 

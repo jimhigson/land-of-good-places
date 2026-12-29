@@ -127,6 +127,9 @@ const hidden = (name: string, facing: Point, at: Point): boolean => {
     case 'shirt_jar':
     case 'shirt_paint':
       return down;
+    // Its top is against the sign's foot.
+    case 'shirt_rubber':
+      return Math.abs(facing.y) > 0.9; // flat-ok: in the stall's own frame
     case 'ice_scoop':
     case 'egg_little':
     case 'egg_spot':
