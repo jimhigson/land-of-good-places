@@ -10,3 +10,4 @@
 - No sneeze sound in the game: it is `playBreathIn` and `playSquirt`.
 - `test/keebStories.test.ts` measures how deep she is in the furniture, the pets, him and the door frame, from the drawn triangles (`test/support/clashes.ts`). What she holds, and what he swallows or wears, is left out.
 - Keeb-Kerb becomes four quarters in PR #1278 (`keebKerb/look.ts`: `KEEB_KERB_LOOK.quarters`, `quarterAt`, `fillQuarters` replace the checks). Whichever PR reaches main second converts any drawing of him here, then looks at all five stories again.
+- The only lines here that use the old checks: `pink` and `yellow` in `keebStories/colours.ts` (`checkB`, `checkA`). He himself is the shared model.
