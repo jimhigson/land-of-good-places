@@ -154,7 +154,7 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/art/models/gateArch.ts::Y_DIFFERENCE::SIGN.max.y - SIGN.min.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/art/models/hair.ts::FLAT_DISC::new TorusGeometry(radius, tube, 6, 12).rotateX(Math.PI / 2)": { count: 1, rule: 'FLAT_DISC' },
   "src/art/models/hats.ts::FLAT_DISC::mesh.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
-  "src/art/models/kid.ts::FLAT_DISC::mesh.rotation.x = Math.PI / 2": { count: 2, rule: 'FLAT_DISC' },
+  "src/art/models/kid.ts::FLAT_DISC::mesh.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/art/models/ponytail.ts::HARD_UP::new Vector3(0, 1, 0)": { count: 1, rule: 'HARD_UP' },
   "src/art/models/ponytail.ts::Y_DIFFERENCE::point.y - prev.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/art/models/ponytail.ts::Y_DIFFERENCE::point.y - scratchOrigin.y": { count: 1, rule: 'Y_DIFFERENCE' },

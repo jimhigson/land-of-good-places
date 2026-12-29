@@ -1,16 +1,14 @@
 import { Group, Vector3, type Camera, type Object3D } from 'three';
 import { KID_HAND_DROP } from '../art/models/kid';
-import { ANIMAL_BALLOON, SNAKE_BALLOON } from '../art/models/balloonShape';
-import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
-import { createSnakeBalloon } from '../art/models/snakeToys';
+import { balloonKindFromItemId, bulkOf, createBalloon } from '../art/models/balloons';
 import type { AssetHandle } from '../art/style/asset';
 import { disposeTree } from '../art/style/materials';
 import type { FrameContext } from '../core/types';
 import type { Physics } from '../physics/Physics';
 import { gameStore, type GameState, type InventoryItem } from '../state';
 import { isOutdoors, upFor } from '../world/up';
-import { windAt, type Wind } from '../world/wind';
-import { BalloonBunch, TetheredBalloon, type BalloonSize } from './balloonBunch';
+import { BREEZE, BREEZE_WAY, draughtAt, windAt, type Wind } from '../world/wind';
+import { BalloonBunch, SAIL, TetheredBalloon, type BalloonSize } from './balloonBunch';
 import { BalloonStrings } from './balloonString';
 import { holdStrings } from './balloonPose';
 import { HELD_STRING, STRING_VARIES } from './heldString';
@@ -36,8 +34,6 @@ import type { Player } from './Player';
 export const MAX_HELD = 6;
 /** Nothing of a balloon's comes this near the middle of her head or hat, metres: her hair reaches 0.73 at its widest. */
 const HEAD_ROOM = 0.7;
-/** How much of the park's wind there is down among the people. */
-const WIND_AT_HER = 0.3;
 
 interface Held {
   readonly uid: string;
@@ -49,6 +45,7 @@ const air = {
   hand: new Vector3(),
   up: new Vector3(),
   wind: new Vector3(),
+  eddies: 1,
   head: new Vector3(),
   headTop: new Vector3(),
   headRadius: HEAD_ROOM,
@@ -68,6 +65,8 @@ export class HeldBalloons {
   private readonly held: Held[] = [];
   private readonly bunch = new BalloonBunch();
   private readonly strings = new BalloonStrings(MAX_HELD);
+  /** Asked for less movement: a steady breeze, and they move as she does. */
+  private readonly calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   /** Which way they were last told to face. */
   private faced = 0;
   /** Signature of the last sync, so a store notification is usually free. */
@@ -120,12 +119,13 @@ export class HeldBalloons {
     // They turn to whoever is looking when that is somebody new.
     if (air.facing !== this.faced) for (const { body } of held) body.face(air.facing);
     this.faced = air.facing;
-    air.wind.set(0, 0, 0);
-    if (isOutdoors(air.hand.x, air.hand.z)) {
-      windAt(air.hand.x, air.hand.z, elapsed, wind);
-      air.wind.set(wind.x * WIND_AT_HER, 0, wind.z * WIND_AT_HER);
-      air.wind.addScaledVector(air.up, -air.wind.dot(air.up));
-    }
+    const calm = this.calm?.matches ?? false;
+    if (!isOutdoors(air.hand.x, air.hand.z)) draughtAt(calm ? 0 : elapsed, 0, wind);
+    else if (calm) Object.assign(wind, { x: BREEZE_WAY.x * BREEZE, z: BREEZE_WAY.z * BREEZE });
+    else windAt(air.hand.x, air.hand.z, elapsed, wind);
+    air.eddies = calm ? 0 : 1;
+    air.wind.set(wind.x * SAIL, 0, wind.z * SAIL);
+    air.wind.addScaledVector(air.up, -air.wind.dot(air.up));
 
     if (dt > 0) findWalls(this.physics, this.bunch.balloons, air.hand, air.up, dt);
     this.bunch.update(dt, air, this.roomOver);
@@ -210,9 +210,8 @@ function disposeHeld({ handle }: Held): void {
 
 /** A balloon with no string of its own, stood on its knot, and how big it is. */
 function makeBalloon(id: string): { handle: AssetHandle; size: Omit<BalloonSize, 'string'> } | null {
-  if (id === 'balloon.snake') return { handle: createSnakeBalloon({ includeString: false }), size: SNAKE_BALLOON };
   const kind = balloonKindFromItemId(id);
-  return kind && { handle: createBalloon(kind, { includeString: false }), size: ANIMAL_BALLOON };
+  return kind && { handle: createBalloon(kind, { includeString: false }), size: bulkOf(kind) };
 }
 
 /** Owned, not tucked away, and actually a balloon. */

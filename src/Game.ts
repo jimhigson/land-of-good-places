@@ -66,7 +66,8 @@ import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './
 import { askAboutTilt } from './ui/TiltQuestion';
 import { mouseLook } from './core/input/mouseLook';
 import { tiltQuestionDue } from './core/input/deviceOrientationLook';
-import { DressUpScene } from './ui/DressUpScene';
+import { DressUpScene, type DressingSpot } from './ui/DressUpScene';
+import { StepOut } from './ui/StepOut';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
 import { parkInterests, type Interest } from './entities/parade/interests';
@@ -468,6 +469,8 @@ export class Game {
    * ({@link tick}).
    */
   private dressUp: DressUpScene | null = null;
+  /** She is walking out of her wardrobe, or `null`. */
+  private steppingOut: StepOut | null = null;
   /** Whether a pad's Y was down last frame, so Y toggles the map once a press — see `tick`. */
 
   /**
@@ -2656,7 +2659,7 @@ export class Game {
     }
     const ride = leave ? this.endableRide() : null;
     if (ride) {
-      // "Let me off", as the touch screen's end-ride button says too. Jim, 17
+      // "Let me off", as the ✕ on the screen says too. Jim, 17
       // Dec 2026: "I hit Esc while on the cruiser and the game froze up - it
       // should end the ride", and for the train "the same ... (train goes
       // instantly to the next station)".
@@ -2684,13 +2687,13 @@ export class Game {
   }
 
   /**
-   * The ride she is on that Escape, Start, B, Backspace or the touch End ride
-   * button ends, or `null`: the Sky Cruiser (back to its station), the balloon,
+   * The ride she is on that Escape, Start, B, Backspace or the ✕
+   * on the screen ends, or `null`: the Sky Cruiser (back to its station), the balloon,
    * the fireworks, the Ferris Wheel and the park
    * train (in at the next platform at once). One answer for both the press in
    * {@link tick} and whether the button shows.
    */
-  private endableRide(): { endRide(): void; readonly endLabel?: string } | null {
+  private endableRide(): { endRide(): void } | null {
     if (this.world.coaster.isRiding) return this.world.coaster;
     if (this.world.balloon?.isRiding) return this.world.balloon;
     if (this.world.fireworks?.isRiding) return this.world.fireworks;
@@ -2902,8 +2905,8 @@ export class Game {
    * creator's, along the bottom, and every pick glides the camera to what it
    * is for (`ui/DressUpScene.ts`). "All done!" — or Escape, or a pad's B —
    * puts the clothes on her ({@link applyClothes}), writes the save and sweeps
-   * the view back out to her own camera. She is left where she stood, facing
-   * out, to walk out of it.
+   * the view back out to her own camera, as she walks out of it to clear floor
+   * in front ({@link StepOut}).
    */
   private openWardrobe(): void {
     // Belt and braces: she walked in, so she is on her feet — but the model
@@ -2921,7 +2924,7 @@ export class Game {
       world,
       player: this.player,
       spot,
-      onDone: (choice) => this.closeWardrobe(choice),
+      onDone: (choice, taken) => this.closeWardrobe(choice, taken ? null : spot),
     });
     this.dressUp = scene;
     // Framed before the move reads where it is going.
@@ -2935,12 +2938,12 @@ export class Game {
     this.sweepView(scene.camera, null, WARDROBE_SWEEP_SECONDS);
   }
 
-  /** "All done!" in her wardrobe — see {@link openWardrobe}. */
-  private closeWardrobe(choice: ClothesChoice): void {
+  /** "All done!" in her wardrobe — see {@link openWardrobe}. She walks out of it from `walksFrom`; null, she is out at once. */
+  private closeWardrobe(choice: ClothesChoice, walksFrom: DressingSpot | null): void {
     const scene = this.dressUp;
     if (!scene) return;
     this.dressUp = null;
-    // Back on her own feet where she stands, drawn as herself — and then
+    // Back on her own feet in front of it, drawn as herself — and then
     // dressed for real: `applyClothes` will not change a model a ride has.
     scene.release();
     try {
@@ -2949,6 +2952,7 @@ export class Game {
     } finally {
       // Unfailingly, or the view stays on a wardrobe she has left.
       scene.dispose();
+      if (walksFrom) this.steppingOut = new StepOut(this.player, walksFrom, WARDROBE_SWEEP_SECONDS);
       this.sweepView(null, null, WARDROBE_SWEEP_SECONDS);
     }
   }
@@ -3492,6 +3496,8 @@ export class Game {
     // Her wardrobe, off the same real delta: her on the stage and the camera
     // on her, ahead of the sweep that reads where that camera is.
     this.dressUp?.update(tick.dt);
+    this.steppingOut?.update(tick.dt);
+    if (this.steppingOut?.done) this.steppingOut = null;
     // The Keeb-Kerb keychain's moment, once the game's curtain is open again
     // and nothing else has the screen.
     // `/keeb-kerb`: the game opens at the cabinet once the door's iris has cleared.
@@ -3992,9 +3998,8 @@ export class Game {
     this.actionChips.footIsTheirs = this.world.stallView?.looks != null;
     this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
-    const ride = this.endableRide();
-    const onRide = ride !== null;
-    this.screenControls.setRideEnd(ride, this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack); // Keeb-Kerb has a ✕ of its own
+    const onRide = this.endableRide() !== null;
+    this.screenControls.setLeave(onRide || this.miniGames.hidesPark);
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);

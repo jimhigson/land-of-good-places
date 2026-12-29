@@ -34,6 +34,7 @@ import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
 import { poseInWheelchair, tipWheelie } from '../art/models/wheelchair';
+import { clothesOf } from './kidLook';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { createFaceLife, type FaceLife } from '../art/style/faceLife';
 import type { Expression } from '../art/style/faces';
@@ -949,6 +950,7 @@ export class Player implements GameSystem {
       {
         seasonalHat: false,
         hairStyle: playerState.hairStyle,
+        clothes: clothesOf(playerState),
         eyeColour: playerState.eyeColour,
         backpackKind: playerState.backpackKind,
         backpackColour: playerState.backpackColour,
@@ -1950,6 +1952,7 @@ export class Player implements GameSystem {
   setName(name: string): void {
     gameStore.setPlayerName(name);
     this.label.setName(gameStore.get().player.name);
+    this.model.setShirtName(gameStore.get().player.name);
   }
 
   /**
@@ -2429,7 +2432,11 @@ export class Player implements GameSystem {
     // compares what she ends up drawing against what the pose asked for, so a
     // writer added below here fails the build rather than the family.
     // A ride carrying her in her chair keeps her chair's pose, not its seat's.
-    if (this.ridingFlag && !this.ridesInChair) applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
+    if (this.ridingFlag && !this.ridesInChair) {
+      applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
+      // The fireworks are watched in the rain too, umbrella in hand.
+      holdUmbrella(model, this.umbrella);
+    }
     // Over all of those, sat down or walking: the hand with the food in it, and her head.
     this.eating.pose(this.ridingFlag && this.ridePosture !== 'walking');
 

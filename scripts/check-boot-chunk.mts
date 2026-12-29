@@ -192,7 +192,7 @@ const LAZY_MODULES = [
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
   'src/minigames/spookyHouse/SpookyHouse.ts',
-  'src/minigames/keebDinner/KeebDinner.ts',
+  'src/minigames/keebStories/KeebStories.ts',
   // The Cute-o-dex's 3D shelf, fetched the first time the book opens
   // (`CuteODex.ensureShelf`): its scene, its layout, its painting and its
   // scrolling. The book itself — the pill, the count, the reveal — stays.
@@ -220,6 +220,7 @@ const LAZY_MODELS = [
   'hotelInside.glb',
   'keebDinner.glb',
   'keebHouse.glb',
+  'keebStories.glb',
   'chipStall.glb',
   'sauceBottles.glb',
   'keebKerb.glb',
@@ -238,6 +239,8 @@ const LAZY_MODELS = [
   'spookyHouse.glb',
   'storyProps.glb',
   'ticketBooth.glb',
+  'toyBalloons.glb',
+  'wardrobe.glb',
   'welcomeSign.glb',
   'wheelchair.glb',
 ];
@@ -248,7 +251,7 @@ const LAZY_MODELS = [
  * code and models counted in the boot set. Not in its budget, and printed with
  * it on every run, so nobody takes the one figure for the whole download.
  */
-const WITH_THE_GAME = ['arcade.glb', 'glasses.glb', 'picnicArea.glb', 'planetarium.glb', 'reptileHouse.glb', 'slideSteps.glb', 'wheelchair.glb'];
+const WITH_THE_GAME = ['arcade.glb', 'glasses.glb', 'picnicArea.glb', 'planetarium.glb', 'reptileHouse.glb', 'slideSteps.glb', 'toyBalloons.glb', 'wheelchair.glb'];
 
 const MiB = 1024 * 1024;
 /** No single boot chunk above this: three-fifths of the precache limit. */

@@ -15,7 +15,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toonMaterial } from '../../art/style/materials';
 import { clamp01, lerp, smoothstep } from '../../core/mathUtils';
-import { UMBRELLA_ARM, UMBRELLA_GRIP } from '../../entities/umbrellaPose';
+import { PAST_HAIR, UMBRELLA_ARM, UMBRELLA_GRIP, type UmbrellaRoom } from '../../entities/umbrellaPose';
 import { CULLS_ITSELF } from '../cullSquares';
 
 /**
@@ -38,16 +38,6 @@ export interface UmbrellaHolder {
   readonly up: number;
 }
 
-/** Where it goes past her head and whatever is on it, metres on her body before any scale of her own. */
-export interface UmbrellaRoom {
-  /** How far out from her middle her hand holds it. */
-  readonly hand: number;
-  /** How far in the stick leans for each metre it goes up. */
-  readonly lean: number;
-  /** How high its tip is over her feet. */
-  readonly tip: number;
-}
-
 const RIBS = 8;
 const RINGS = 4;
 /** The cloth: how far out it reaches, and how deep it is from its tip to its rim. */
@@ -62,12 +52,6 @@ const COVERS = 0.95;
 /** Clear air between a hat and the cloth over it. */
 const UNDER_CLOTH = 0.12;
 
-/**
- * **Past the widest hair there is**, as her head rolls: her head is wider than
- * her arm is long, so she reaches out this far to hold it, and it leans back
- * in. High enough that her face shows from the park's camera.
- */
-export const PAST_HAIR: UmbrellaRoom = { hand: 1.07, lean: 0.25, tip: 3.05 };
 /** Clear air between the stick's middle and a hat. */
 const PAST_HAT = 0.12;
 /** How high her hand is, holding one. */

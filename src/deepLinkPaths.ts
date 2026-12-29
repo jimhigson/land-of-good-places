@@ -159,9 +159,12 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/spooky-house': 'spookyHouse',
   // The other two curtain games (#749): each is a lazy chunk fetched behind
   // its curtain, and a link straight to it is how that is seen working.
-  // Dinner at Keeb-Kerb's, and the doormat of his house (Jim, 26 Dec 2026).
+  // Keeb-Kerb's stories: dinner, `/keeb-story?story=tidy` for any one of them
+  // (`minigames/keebStories/names.ts`; none named, the next she has to see),
+  // and the doormat of his house (Jim, 26 and 29 Dec 2026).
   // `/keeb-dinner?mouth`: only him, large, his mouth opening and shutting slowly.
   '/keeb-dinner': 'keebHouse',
+  '/keeb-story': 'keebHouse',
   '/keeb-house': 'keebHouseDoor',
   '/dodgems': 'dodgems',
   '/water-fight': 'waterFight',
