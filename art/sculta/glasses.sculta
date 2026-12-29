@@ -7,7 +7,7 @@
 # Built, measured and packed by `scripts/build-glasses.mts`, which writes the
 # head they are made for into `glasses_constants.sculta`, measured off the game's
 # own kid. The game paints them and joins the pieces' names up
-# (`src/art/models/glasses.ts`): `<kind>_frame_*` is one mesh, `<kind>_lens` another.
+# (`src/art/models/glasses.ts`): `<kind>_frame` is one joined mesh, `<kind>_lens` another.
 #
 # In the frame she wears them in, `kid.glassesAnchor`: the middle of her two
 # eyes. Z-up, facing -Y; the .glb is Y-up and faces +Z. x is her own left.
@@ -81,11 +81,12 @@ def turn(ax, ay, bx, by, cx, cy, r, n) = [(mix4(bx + (ax - bx) * r, bx + (ax - b
 TOP = 0.228
 LOW = -0.194
 _sun = turn(0.186, LOW, 0.218, TOP + 0.022, -0.200, TOP, 0.2, 7) + turn(0.218, TOP + 0.022, -0.200, TOP, -0.178, LOW, 0.2, 7) + turn(-0.200, TOP, -0.178, LOW, 0.186, LOW, 0.38, 9) + turn(-0.178, LOW, 0.186, LOW, 0.218, TOP + 0.022, 0.38, 9)
-sunglasses_frame_rim = rim(_sun, 0.04, 0.044)
+_sunglasses_rim = rim(_sun, 0.04, 0.044)
 # The brow bar: the top of the rim thickened, upwards.
-sunglasses_frame_brow = both(worn(sweep(slab(0.05, 0.054), [(-0.184, TOP - 0.030, 0), (-0.160, TOP + 0.010, 0), (-0.04, TOP + 0.017, 0), (0.06, TOP + 0.023, 0), (0.170, TOP + 0.028, 0), (0.204, TOP - 0.010, 0)]))) | smooth(180)
-sunglasses_frame_bridge = bridge(-0.187, 0.045)
-sunglasses_frame_arm = arm(0.208, 0.075)
+_sunglasses_brow = both(worn(sweep(slab(0.05, 0.054), [(-0.184, TOP - 0.030, 0), (-0.160, TOP + 0.010, 0), (-0.04, TOP + 0.017, 0), (0.06, TOP + 0.023, 0), (0.170, TOP + 0.028, 0), (0.204, TOP - 0.010, 0)]))) | smooth(180)
+_sunglasses_bridge = bridge(-0.187, 0.045)
+_sunglasses_arm = arm(0.208, 0.075)
+sunglasses_frame = union([_sunglasses_rim, _sunglasses_brow, _sunglasses_bridge, _sunglasses_arm]) | smooth(60)
 sunglasses_lens = lens(_sun)
 
 # Star glasses: a fat star, one point up, its tips rounded like a toy's, set
@@ -97,9 +98,10 @@ def star_x(k) = (TIP + (NOTCH - TIP) * (k % 2)) * cos(pi / 2 + pi * k / 5)
 def star_y(k) = (TIP + (NOTCH - TIP) * (k % 2)) * sin(pi / 2 + pi * k / 5) + STAR_UP
 def point(k) = turn(star_x(k + 9), star_y(k + 9), star_x(k), star_y(k), star_x(k + 1), star_y(k + 1), 0.4, 5)
 _star = point(0) + point(1) + point(2) + point(3) + point(4) + point(5) + point(6) + point(7) + point(8) + point(9)
-star_frame_rim = rim(_star, 0.04, 0.04)
-star_frame_bridge = bridge(-0.185, 0.045)
-star_frame_arm = arm(0.215, 0.085)
+_star_rim = rim(_star, 0.04, 0.04)
+_star_bridge = bridge(-0.185, 0.045)
+_star_arm = arm(0.215, 0.085)
+star_frame = union([_star_rim, _star_bridge, _star_arm]) | smooth(60)
 star_lens = lens(_star)
 
 # Heart glasses: two round lobes, a shallow dip and a soft point.
@@ -110,7 +112,8 @@ WIDE = 0.218
 _lobe = [(mix4(0, 0.030, 0.050, 0.112, i / 5), mix4(DIP, DIP, LOBE, LOBE, i / 5)) for i in range(5)] + [(mix4(0.112, 0.175, WIDE, WIDE, i / 6), mix4(LOBE, LOBE, 0.165, 0.092, i / 6)) for i in range(6)] + [(mix4(WIDE, WIDE, 0.100, 0, i / 10), mix4(0.092, -0.045, FOOT, FOOT, i / 10)) for i in range(10)]
 _lobe_back = [(0 - mix4(0, 0.100, WIDE, WIDE, i / 10), mix4(FOOT, FOOT, -0.045, 0.092, i / 10)) for i in range(10)] + [(0 - mix4(WIDE, WIDE, 0.175, 0.112, i / 6), mix4(0.092, 0.165, LOBE, LOBE, i / 6)) for i in range(6)] + [(0 - mix4(0.112, 0.050, 0.030, 0, i / 5), mix4(LOBE, LOBE, DIP, DIP, i / 5)) for i in range(5)]
 _heart = _lobe + _lobe_back
-heart_frame_rim = rim(_heart, 0.042, 0.04)
-heart_frame_bridge = bridge(-0.215, 0.06)
-heart_frame_arm = arm(0.212, 0.09)
+_heart_rim = rim(_heart, 0.042, 0.04)
+_heart_bridge = bridge(-0.215, 0.06)
+_heart_arm = arm(0.212, 0.09)
+heart_frame = union([_heart_rim, _heart_bridge, _heart_arm]) | smooth(60)
 heart_lens = lens(_heart)

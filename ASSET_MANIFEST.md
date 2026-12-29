@@ -1630,7 +1630,7 @@ place of the primitive pairs.
   tips rounded like a toy's.
 - **Heart glasses** — a heart round each lens, its dip and point rounded.
 
-Each is a frame (two rims, a bridge arched clear of the nose, two end pieces
+Each is one joined frame (two rims, a bridge arched clear of the nose
 and two arms) and a lens surface (both lenses), worn on `kid.glassesAnchor`
 with no offset or scale. Each lens faces mostly out of the eye it covers, so the
 front wraps round her face. The arms run back along her head, about 3 cm off the
@@ -1685,8 +1685,8 @@ map and an alpha map: one surface, no floating decal (`src/art/models/CLAUDE.md`
 arrives. `thingIcon` waits for it before drawing a picture of one.
 
 **The pipeline** is `pnpm run sculpt:glasses`: it measures her head, runs Sculta,
-keeps the lenses' front surface alone, and simplifies to within 1 mm. The lenses'
-UVs are worked out as the file is read. Totals: 7 752 triangles, 144 KB.
+keeps the lenses' front surface alone, and simplifies to within 1.5 mm. The lenses'
+UVs are worked out as the file is read. Totals: 7 512 triangles, 156 KB.
 `art/blend/glasses_*` and `art/renders/glasses/` are the old Blender pairs.
 
 ### 59 — The slide's steps (`src/art/models/slideSteps.ts`, `art/sculta/slide_steps.sculta`)

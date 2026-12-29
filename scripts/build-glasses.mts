@@ -7,8 +7,8 @@
  * ```
  *
  * Runs the pinned Sculta on the head's numbers (`export-glasses-fit.mts` has just
- * written them) and packs `src/art/assets/glasses.glb`: each pair's rim, bridge and
- * arms as its one frame, and the front of its lenses. How they sit on her is
+ * written them) and packs `src/art/assets/glasses.glb`: each pair's frame, and
+ * the front of its lenses. How they sit on her is
  * `check:glasses-fit`'s to prove, on the file the game ships.
  */
 import { spawnSync } from 'node:child_process';
@@ -42,7 +42,7 @@ if (sculta.status !== 0) {
 // A lens is seen through, so it is one surface: the front of what Sculta made solid.
 const packed = oneMeshEach(
   readFileSync(glbPath),
-  (name) => name.replace(/_(frame|lens).*$/, '.$1'),
+  (name) => name.replace('_', '.'),
   (name, facing) => name.endsWith('.lens') && facing.z < 0.5,
 );
 writeFileSync(glbPath, packed);
