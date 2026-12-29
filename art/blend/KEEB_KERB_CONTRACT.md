@@ -15,7 +15,7 @@ as a geometric shape is fine"*), so neither file has a charm level of detail.
 
 **Four quarters since 29 December 2026.** The Artist's export had a
 checkerboard; `pnpm run quarter:keeb-kerb` (`scripts/quarter-keeb-kerb.mts`)
-re-cut both files from it, in Node, and is the last step over them now. An
+re-cut both files from it, in Node (the low file's body is the hero's, thinned), and is the last step over them now. An
 export below would bring the checks back, so run it after one, with its `FROM`
 moved to the commit of that export. The measured body counts below are from before it.
 
