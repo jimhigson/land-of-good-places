@@ -55,7 +55,7 @@ import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
 import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
-import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
+import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
@@ -75,7 +75,7 @@ import {
   type SaveFile,
   type SavedPlace,
 } from './state/save';
-import { activeSlot, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot } from './state/slots';
+import { activeSlot, dropSlotIntent, leaveSlotIntent, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot, type SlotIntent } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
 import { SPACE_GARDEN, SPACE_LIBRARY } from './world/spaces';
@@ -175,7 +175,7 @@ function boot(): void {
   // it: do what was asked rather than asking again. A deep link still rides
   // along — the reload keeps the URL.
   if (intent?.action === 'new') {
-    startFresh(canvas, uiRoot, splash, deepLink);
+    startFresh(canvas, uiRoot, splash, deepLink, intent.made);
     return;
   }
   if (intent?.action === 'resume' && save) {
@@ -371,6 +371,8 @@ type DeepLink =
       readonly at?: { readonly x: number; readonly z: number };
       /** `stall=<shop id>` — looking into that stall in the mall (`toy`, `hat`, …), whatever `deck` says. */
       readonly stall?: string;
+      /** `rainbow=1` — while the rainbow candy floss is on sale; `rainbow=0`, while it is not. */
+      readonly rainbow?: boolean;
     }
   /**
    * `/reptile-house`, `/reptile-house?at=x,z&facing=deg` — inside the Reptile
@@ -718,10 +720,12 @@ function parseCastleLink(search: string): DeepLink {
   // optional property may be missing but never explicitly `undefined`. Same
   // shape as `parseDebugSpawn`.
   const stall = new URLSearchParams(search).get('stall');
-  const link: { kind: 'castle'; deck: number; at?: { x: number; z: number }; stall?: string } = {
+  const rainbow = new URLSearchParams(search).get('rainbow');
+  const link: { kind: 'castle'; deck: number; at?: { x: number; z: number }; stall?: string; rainbow?: boolean } = {
     kind: 'castle',
     deck,
     ...(stall === null ? {} : { stall }),
+    ...(rainbow === null ? {} : { rainbow: rainbow !== '0' }),
   };
   if (at) link.at = { x: at.x, z: at.z };
   else if (raw !== null) {
@@ -965,6 +969,7 @@ function continueGame(
   gameStore.hydrate(save);
   saveFlags.hydrate(save.flags);
   if (deepLink?.kind === 'ride') grantRideCompanion();
+  if (!deepLink) leaveSlotIntent({ slot: activeSlot(), action: 'resume' });
   // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
   const options: GameOptions =
     save.place && placeIsInThisPark(save.place) && deepLink === undefined ? { startPlace: save.place } : {};
@@ -1018,6 +1023,7 @@ function startFresh(
   uiRoot: HTMLElement,
   splash: HTMLElement | null,
   deepLink?: DeepLink,
+  made?: SlotIntent['made'],
 ): void {
   clearSave();
 
@@ -1042,7 +1048,7 @@ function startFresh(
   const source = parkSeedSource();
   if (source === 'remembered' || (source === 'drawn' && parkSeedSlot() !== activeSlot())) {
     forgetParkSeed();
-    reloadIntoSlot({ slot: activeSlot(), action: 'new' });
+    reloadIntoSlot({ slot: activeSlot(), action: 'new', ...(made ? { made } : {}) });
     return;
   }
   if (deepLink) {
@@ -1055,13 +1061,15 @@ function startFresh(
     launchGame(canvas, uiRoot, splash, {}, deepLink);
     return;
   }
-  new CharacterCreation(uiRoot, {
-    onComplete: (choice) => {
-      gameStore.completeCharacterCreation(choice);
-      saveFlags.markCharacterCreated();
-      launchGame(canvas, uiRoot, splash, {});
-    },
-  });
+  const setOff = (choice: CharacterCreationChoice): void => {
+    leaveSlotIntent({ slot: activeSlot(), action: 'new', made: { version: __APP_VERSION__, choice } });
+    gameStore.completeCharacterCreation(choice);
+    saveFlags.markCharacterCreated();
+    launchGame(canvas, uiRoot, splash, {});
+  };
+  // She made her on the page before this one, and a file of the park's did not come.
+  if (made?.version === __APP_VERSION__) setOff(made.choice);
+  else new CharacterCreation(uiRoot, { onComplete: setOff });
 }
 
 /**
@@ -1116,6 +1124,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     SLIDE_STEPS_GLB.load(),
     CASTLE_SHOW_GLB.load(),
   ]);
+  window.lgpAllHere?.();
+  dropSlotIntent();
   return module.Game;
 }
 
@@ -1955,8 +1965,14 @@ async function finishLaunch(
         if (deepLink.stallId === 'spaceFerrisWheel' && see !== null && !game.world.ferrisWheel.askToSee(see)) {
           console.error(`Land of Good Places: /ferris?see=${see}: nobody of that name is in space.`);
         }
-        // Asked which car, by the wheel: she sees it come round.
-        if (deepLink.stallId === 'spaceFerrisWheel') game.world.ferrisWheel.requestStand();
+        // `/ferris?talk=full` or `short`: all the keeper has to say, or only the question.
+        const talk = new URLSearchParams(location.search).get('talk');
+        if (game.boothTalk && (talk === 'full' || talk === 'short')) game.boothTalk.only = talk;
+        // The keeper tells her about it first; with a car or a friend in space asked for, she is by the wheel.
+        if (deepLink.stallId === 'spaceFerrisWheel') {
+          if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
+          else game.world.ferrisWheel.requestStand();
+        }
         // `/fireworks?show=keeb` (or `ripika`, `train`): the show from just before that picture.
         const show = new URLSearchParams(location.search).get('show');
         if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
@@ -2162,6 +2178,7 @@ async function finishLaunch(
         // Loud, like `/bridge` and `/rail-race`: a deck that does not exist
         // must not quietly show the ground floor, or "floor 9 looks the same
         // as floor 0" becomes a bug report about decoration.
+        if (deepLink.rainbow !== undefined) game.whileRainbowFloss(deepLink.rainbow);
         if (deepLink.stall !== undefined) {
           if (!game.enterMallStall(deepLink.stall)) console.error(`Land of Good Places: the mall has no stall '${deepLink.stall}'.`);
         } else if (!game.enterCastleSpawn(deepLink.deck, deepLink.at)) {

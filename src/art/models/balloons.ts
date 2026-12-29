@@ -152,14 +152,14 @@ function outsideHead(body: BufferGeometry): BufferGeometry {
  */
 function keebKerbHead(): Group {
   const { radius, middle } = BALLOON_SHAPE;
-  const { shape, checkB } = KEEB_KERB_LOOK;
+  const { shape, bodyShade } = KEEB_KERB_LOOK;
   const size = radius * 2;
   const figure = createKeebKerbFigure({ size, detail: 'low', outlines: false, boots: false });
   figure.pose({});
   figure.root.position.y = middle - (shape.bootHeight * 0.55 + shape.bodyHeight / 2) * size;
   const head = new Group();
   const neck = [[0.026, 0.05], [0.07, 0.09], [0.125, 0.135], [0.19, 0.215]].map(([out, up]) => new Vector2(out, up));
-  head.add(figure.root, new Mesh(new LatheGeometry(neck, 12), toonMaterial(checkB)));
+  head.add(figure.root, new Mesh(new LatheGeometry(neck, 12), toonMaterial(bodyShade)));
   return head;
 }
 
