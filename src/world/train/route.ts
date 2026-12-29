@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { PARK_BOUNDARY } from '../boundary';
-import { terrainHeight } from '../terrain';
+import { groundRadiusAt, yAtRadius } from '../terrain';
+import { groundShaped } from '../hills';
 import { type Vec2 } from '../rail/segments';
 import { type SolvedRailRoute } from '../rail/generate';
 import { NearestSample } from '../../core/nearestSample';
@@ -79,6 +80,8 @@ export class TrainRoute {
   readonly solveReport: SolvedRailRoute['report'];
 
   private readonly solved: SolvedRailRoute;
+  private beds: Float64Array | null = null;
+  private bedsFor = -1;
   private readonly nearest: NearestSample;
   private readonly sampleDistance: Float64Array;
   private readonly scratch = new Vector3();
@@ -123,7 +126,40 @@ export class TrainRoute {
   /** Position on the centre line, `distance` metres along. Wraps both ways. */
   pointAt(distance: number, target = this.scratch): Vector3 {
     const p = this.solved.pointAt(this.wrap(distance), this.scratch2);
-    return target.set(p.x, terrainHeight(p.x, p.z), p.z);
+    return target.set(p.x, yAtRadius(p.x, p.z, this.bedRadiusAt(this.wrap(distance))), p.z);
+  }
+
+  /**
+   * **How far from the planet's centre the bed is, `distance` along**: the
+   * ground's own height there, eased over a couple of metres, because the
+   * ground is laid in flat triangles and a train that followed each would nod
+   * at every edge.
+   */
+  private bedRadiusAt(distance: number): number {
+    if (this.beds === null || this.bedsFor !== groundShaped()) {
+      this.bedsFor = groundShaped();
+      const count = Math.max(8, Math.round(this.length));
+      let radii = Array.from({ length: count }, (_, i) => {
+        const p = this.solved.pointAt((i / count) * this.length, { x: 0, z: 0 });
+        return groundRadiusAt(p.x, p.z);
+      });
+      for (let pass = 0; pass < 2; pass += 1) {
+        const last = radii;
+        radii = last.map((r, i) => (r * 2 + (last[(i + 1) % count] as number) + (last[(i + count - 1) % count] as number)) / 4);
+      }
+      this.beds = Float64Array.from(radii);
+    }
+    const n = this.beds.length;
+    const at = (distance / this.length) * n;
+    const i = Math.floor(at);
+    const t = at - i;
+    const of = (k: number): number => (this.beds as Float64Array)[(i + k + n) % n] as number;
+    // Catmull-Rom, so the slope has no corners either.
+    const a = of(-1);
+    const b = of(0);
+    const c = of(1);
+    const d = of(2);
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
   }
 
   /**

@@ -354,6 +354,13 @@ function columnY(x: number, z: number, height: number): number {
   return above > 0 ? Math.sqrt(above) - R : -R;
 }
 
+let shapings = 0;
+
+/** Which shaping of the ground this is: for whoever keeps something worked out from it. */
+export function groundShaped(): number {
+  return shapings;
+}
+
 /**
  * **Shapes the ground for a decided park**: its hills, levelled under `pads`,
  * graded along `beds`. Called when the layout is decided, before anything asks
@@ -364,6 +371,7 @@ export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed
   laidPads = pads.map(layPad);
   settleLevels(laidPads);
   lattice = bake(laidPads, beds);
+  shapings += 1;
 }
 
 function bake(pads: readonly LaidPad[], beds: readonly GroundBed[]): Float64Array {

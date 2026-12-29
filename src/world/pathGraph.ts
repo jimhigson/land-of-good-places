@@ -508,7 +508,9 @@ export function buildPaths(): Mesh[] {
   layScraps();
   publishPaths();
 
-  const surfaceMesh = new Mesh(surface.build(), pathSurfaceMaterial());
+  const { geometry: paving, madeFrom } = surface.buildOnGround();
+  for (const vertex of madeFrom) surfaceVertexOwners.push(surfaceVertexOwners[vertex] as number);
+  const surfaceMesh = new Mesh(paving, pathSurfaceMaterial());
   surfaceMesh.name = 'path-surface';
   surfaceMesh.receiveShadow = true;
 

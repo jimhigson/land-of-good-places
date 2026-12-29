@@ -3,6 +3,7 @@ import { PATH_KERB_LIFT, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/c
 import { PALETTE } from '../core/palette';
 import { pathTexture } from '../core/textures';
 import { terrainHeight, terrainNormal } from './terrain';
+import { LATTICE_PITCH } from './hills';
 import { laidOnGround } from '../core/inkLook';
 import { groundMaterial } from '../art/style/materials';
 
@@ -39,6 +40,15 @@ export function pathKerbMaterial(): MeshToonMaterial {
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */
 const SLIVER_WIDTH = 1e-3;
+
+/** The three ways the drawn ground's triangles are cut (`hills.ts`): each a family of straight lines in plan. */
+const GROUND_FOLDS: readonly (readonly [string, (x: number, z: number) => number])[] = [
+  ['x', (x) => x],
+  ['z', (_x, z) => z],
+  ['d', (x, z) => x + z],
+];
+/** Nearer a fold than this share of a cell, a corner is on it. */
+const FOLD_NEAR = 1e-4;
 
 /**
  * Minimal geometry accumulator so the whole path network collapses into a
@@ -112,6 +122,84 @@ export class GeometryBuilder {
     );
     if (longest === 0 || twiceArea / longest < SLIVER_WIDTH) return;
     this.indices.push(a, b, c);
+  }
+
+  /**
+   * **What {@link build} gives, laid flat on the ground**: every triangle cut
+   * wherever the drawn ground under it folds (`hills.ts`'s lattice), so the
+   * paving lies its own few centimetres over the grass everywhere, instead of
+   * bridging a hollow or letting a brow through between its corners.
+   *
+   * The vertices there were keep their numbers and new ones follow; `madeFrom`
+   * names, for each new one, a corner of the triangle it was cut out of.
+   */
+  buildOnGround(): { geometry: BufferGeometry; madeFrom: number[] } {
+    const whole = this.indices.slice();
+    const first = this.vertexCount;
+    const madeFrom: number[] = [];
+    const lift: number[] = [];
+    for (let i = 0; i < first; i += 1) {
+      lift.push((this.positions[i * 3 + 1] as number) - terrainHeight(this.positions[i * 3] as number, this.positions[i * 3 + 2] as number));
+    }
+    const cuts = new Map<string, number>();
+    /** The point `t` of the way from `a` to `b`, where that side crosses the fold called `name`. */
+    const cut = (a: number, b: number, t: number, name: string): number => {
+      const key = a < b ? `${a},${b},${name}` : `${b},${a},${name}`;
+      let made = cuts.get(key);
+      if (made === undefined) {
+        const mix = (of: readonly number[], i: number, j: number): number => (of[i] as number) * (1 - t) + (of[j] as number) * t;
+        const x = mix(this.positions, a * 3, b * 3);
+        const z = mix(this.positions, a * 3 + 2, b * 3 + 2);
+        const over = mix(lift, a, b);
+        made = this.vertexCount;
+        this.vertex(x, terrainHeight(x, z) + over, z, mix(this.uvs, a * 2, b * 2), mix(this.uvs, a * 2 + 1, b * 2 + 1));
+        lift.push(over);
+        madeFrom.push(a < first ? a : (madeFrom[a - first] as number));
+        cuts.set(key, made);
+      }
+      return made;
+    };
+    let pieces: number[][] = [];
+    for (let t = 0; t < whole.length; t += 3) pieces.push([whole[t] as number, whole[t + 1] as number, whole[t + 2] as number]);
+    for (const [name, across] of GROUND_FOLDS) {
+      const next: number[][] = [];
+      const measure = (i: number): number => across(this.positions[i * 3] as number, this.positions[i * 3 + 2] as number) / LATTICE_PITCH;
+      for (const piece of pieces) {
+        let rest = piece;
+        const at = rest.map(measure);
+        const top = Math.max(...at);
+        for (let fold = Math.floor(Math.min(...at)) + 1; fold < top; fold += 1) {
+          const below: number[] = [];
+          const above: number[] = [];
+          for (let i = 0; i < rest.length; i += 1) {
+            const a = rest[i] as number;
+            const b = rest[(i + 1) % rest.length] as number;
+            const da = measure(a) - fold;
+            const db = measure(b) - fold;
+            if (da <= FOLD_NEAR) below.push(a);
+            if (da >= -FOLD_NEAR) above.push(a);
+            if ((da < -FOLD_NEAR && db > FOLD_NEAR) || (da > FOLD_NEAR && db < -FOLD_NEAR)) {
+              const made = cut(a, b, da / (da - db), `${name}${fold}`);
+              below.push(made);
+              above.push(made);
+            }
+          }
+          if (below.length >= 3) next.push(below);
+          rest = above;
+          if (rest.length < 3) break;
+        }
+        if (rest.length >= 3) next.push(rest);
+      }
+      pieces = next;
+    }
+    this.indices.length = 0;
+    for (const piece of pieces) {
+      for (let i = 1; i + 1 < piece.length; i += 1) this.triangle(piece[0] as number, piece[i] as number, piece[i + 1] as number);
+    }
+    const geometry = this.build();
+    this.indices.length = 0;
+    for (const i of whole) this.indices.push(i);
+    return { geometry, madeFrom };
   }
 
   build(): BufferGeometry {

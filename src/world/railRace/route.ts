@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { TAU } from '../../core/mathUtils';
-import { capHeight, terrainHeight, upAt } from '../terrain';
+import { planetRadiusAt, terrainHeight, upAt } from '../terrain';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { laneState, leaperAt, type LaneState } from './laneSwaps';
 import { RingPath, type RingSample } from './ringPath';
 import {
@@ -164,6 +165,11 @@ export {
  * wall's centre line plus a player radius and forgot the stone had thickness.
  */
 export const RING_PATH = new RingPath(NOMINAL_OUTSET);
+
+/** Places round the ring its level is worked out at. */
+const BASE_SAMPLES = 360;
+/** How far either way, metres, its level is eased over: a hill under it is a long rise, not a bump. */
+const BASE_EASED_OVER = 9;
 
 /**
  * The three harmonics every lane runs.
@@ -346,14 +352,12 @@ export class RailRaceRoute {
   readonly archDecidedBy: readonly string[];
 
   /**
-   * The level the four lanes undulate about, in world metres.
-   *
-   * Taken from the **highest** ground anywhere under the widest ring plus
-   * {@link BASE_HEIGHT}, so the promised clearance holds at the worst point
-   * rather than on average — the apron outside the wall is not perfectly flat,
-   * even if it is close — and so that both rings share one base exactly (see
-   * {@link WIDEST_HALF_SPAN}).
+   * How far over the bare ball the lanes' own level is, at {@link BASE_SAMPLES}
+   * places round the ring: {@link BASE_HEIGHT} over the highest ground near
+   * each, eased from one to the next, and the same for both rings.
    */
+  private readonly clearances: readonly number[];
+  /** The highest of them. */
   readonly clearance: number;
 
   private readonly scratch = new Vector3();
@@ -375,33 +379,33 @@ export class RailRaceRoute {
     );
     this.laneSpan = (LANE_COUNT - 1) * this.laneSpacing;
 
-    let highest = -Infinity;
-    const samples = 360;
-    for (let i = 0; i < samples; i += 1) {
-      const sample = RING_PATH.sampleAt((i / samples) * RING_PATH.length);
-      // Sampled across the full width of the *widest* ring, not just the centre
-      // line and not just this ring's own lanes: the outer rails can be over
-      // higher ground than the middle is, and both rings must agree on the
-      // answer. Offsets are along the local normal now rather than radial.
-      //
-      // **The waves, not the ground.** This used to take the highest
-      // `terrainHeight` and use it as an absolute world `y` for the whole ring,
-      // which held the ride level in a park that was nearly level. It is a
-      // sphere now, and the boundary this ring follows runs from 58 m to 110 m
-      // out — so a level ring varies its clearance over the ground by **11 m**
-      // round its own circumference, riding high on one side and low on the
-      // other. The ring rides the sphere instead (see `heightAt`), and what is
-      // solved here is the part that is genuinely a constant: how far the
-      // rolling waves stand proud of the sphere at their worst, so the promised
-      // clearance still holds at the worst point rather than on average.
+    // How far the hills stand over the ball under the ring, sampled across the
+    // full width of the *widest* ring, not just the centre line and not just
+    // this ring's own lanes: the outer rails can be over higher ground than the
+    // middle is, and both rings must agree on the answer.
+    const proud = Array.from({ length: BASE_SAMPLES }, (_unused, i) => {
+      const sample = RING_PATH.sampleAt((i / BASE_SAMPLES) * RING_PATH.length);
+      let highest = -Infinity;
       for (const offset of [-WIDEST_HALF_SPAN, 0, WIDEST_HALF_SPAN]) {
         const x = sample.x + sample.normalX * offset;
         const z = sample.z + sample.normalZ * offset;
-        const proud = terrainHeight(x, z) - capHeight(x, z);
-        if (proud > highest) highest = proud;
+        const y = terrainHeight(x, z);
+        highest = Math.max(highest, planetRadiusAt(x, y, z) - GROUND_SPHERE_RADIUS);
       }
-    }
-    this.clearance = highest + BASE_HEIGHT;
+      return highest;
+    });
+    // The ring rides over the hills as a railway over a valley: never nearer
+    // the ground than {@link BASE_HEIGHT}, and never following a bump. Each
+    // place takes the highest ground within reach of it, and that is eased.
+    const reach = Math.round((BASE_EASED_OVER / RING_PATH.length) * BASE_SAMPLES);
+    const at = (of: readonly number[], i: number): number => of[((i % BASE_SAMPLES) + BASE_SAMPLES) % BASE_SAMPLES] as number;
+    const over = (of: readonly number[], pick: (window: readonly number[]) => number): number[] =>
+      of.map((_unused, i) => pick(Array.from({ length: 2 * reach + 1 }, (_each, k) => at(of, i + k - reach))));
+    const mean = (window: readonly number[]): number => window.reduce((sum, v) => sum + v, 0) / window.length;
+    // Highest within twice the reach, then two means of one reach: the second cannot dip under any ground in it.
+    const highest = over(over(proud, (w) => Math.max(...w)), (w) => Math.max(...w));
+    this.clearances = over(over(highest, mean), mean).map((h) => h + BASE_HEIGHT);
+    this.clearance = Math.max(...this.clearances);
 
     this.startDistance = arch.at;
     this.archDecidedBy = arch.decidedBy;
@@ -514,7 +518,14 @@ export class RailRaceRoute {
    */
   baseAt(distance: number): number {
     const sample = RING_PATH.sampleAt(distance);
-    return capHeight(sample.x, sample.z) + this.clearance;
+    const i = (this.wrap(distance) / this.length) * BASE_SAMPLES;
+    const from = Math.floor(i);
+    const a = this.clearances[from % BASE_SAMPLES] as number;
+    const b = this.clearances[(from + 1) % BASE_SAMPLES] as number;
+    // The chart measures up from the ground in this column (see {@link lean}), so
+    // say it that way: what the ground itself falls short of that level by.
+    const ground = terrainHeight(sample.x, sample.z);
+    return ground + GROUND_SPHERE_RADIUS + a + (b - a) * (i - from) - planetRadiusAt(sample.x, ground, sample.z);
   }
 
   /** Height of a lane's rail head, in **chart** metres — see {@link lean}. */
