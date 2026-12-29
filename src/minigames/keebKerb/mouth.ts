@@ -73,7 +73,7 @@ export function mouthOf(middle: Object3D, amount: () => number): KeebKerbMouth {
     place() {
       const { shut, open, z } = MOUTH;
       inHim.multiplyMatrices(middle.matrixWorld, down.makeTranslation(0, -rest, 0));
-      mouth.middle.set(0, shut.y + (open.y - shut.y) * amount(), z).applyMatrix4(inHim);
+      mouth.middle.set(0, shut.y + (open.y - shut.y) * amount(), z).applyMatrix4(inHim); // flat-ok: his own frame, how far a corner of his mouth moves
       mouth.half.across = mouth.across.setFromMatrixColumn(inHim, 0).length() * open.across;
       mouth.half.up = mouth.up.setFromMatrixColumn(inHim, 1).length() * open.up;
       mouth.out.setFromMatrixColumn(inHim, 2).normalize();

@@ -30,7 +30,7 @@ const FRAMES: Readonly<Record<string, (frame: number) => number>> = {
 
 const FOLLOWERS = ALL_CATALOGUE_ITEMS.filter((item) => walksInParade(item.kind));
 const BED = { runUpX: 4, runUpY: 0, runUpZ: -2, cushionX: 4, cushionTop: 0.2, cushionZ: -3 } as PetBedSpot;
-const SEAT = { x: 4, y: 0, z: -3, facing: 0.6, turn: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 0.6) };
+const SEAT = { x: 4, y: 0, z: -3, facing: 0.6, turn: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 0.6) }; // flat-ok: her pet's own frame, stood on nothing
 
 const WAYS: Readonly<Record<string, (member: ParadeMember) => void>> = {
   'in the seat beside her': (member) => member.rideSeat(SEAT),
