@@ -21,6 +21,9 @@
  *   mouse still lies where it was; and a click takes the thing;
  * - at **a thing of each kind** in the park and indoors: the same, off it all
  *   three go at once, and the click's action runs, after a walk where it is far;
+ * - in **her wardrobe**: a row with more than fits has an arrow at each end, one
+ *   that fits has none, and the arrows alone bring every choice into the clear,
+ *   changing nothing she has on;
  * - with **a finger** none of it: no hand, and a tap chooses and does nothing yet.
  *
  * What ran is read from the zones' own actions, wrapped here, so a chip that only
@@ -369,6 +372,93 @@ async function sauceButtons(browser: Browser): Promise<void> {
   await page.context().close();
 }
 
+interface Row {
+  arrows: number;
+  long: boolean;
+  /** The choices in the clear: wholly between the arrows. */
+  clear: string[];
+  every: string[];
+  chosen: string;
+  chosenClear: boolean;
+}
+
+/** Every row of the open tab. */
+const rowsShown = (page: Page): Promise<Row[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.charcreate-tabpanel:not([hidden]) .option-carousel')]
+      .filter((row) => row.getClientRects().length > 0)
+      .map((row) => {
+        const arrows = [...row.parentElement!.querySelectorAll('.option-carousel-arrow')].map((one) => one.getBoundingClientRect()).filter(({ width }) => width > 0);
+        const from = arrows[0]?.right ?? row.getBoundingClientRect().left;
+        const to = arrows[1]?.left ?? row.getBoundingClientRect().right;
+        const buttons = [...row.querySelectorAll<HTMLElement>('button')].filter((one) => one.getClientRects().length > 0);
+        const own = buttons.filter((one) => !one.matches('.option-carousel-copy'));
+        const name = (one: HTMLElement): string => one.dataset.carouselOf ?? String([...row.querySelectorAll('.option-carousel-track > button:not(.option-carousel-copy)')].indexOf(one));
+        const inTheClear = buttons.filter((one) => {
+          const at = one.getBoundingClientRect();
+          return at.left >= from - 1 && at.right <= to + 1;
+        }).map(name);
+        const chosen = own.find((one) => one.dataset.selected === 'true');
+        const span = own[own.length - 1]!.getBoundingClientRect().right - own[0]!.getBoundingClientRect().left;
+        return {
+          arrows: arrows.length,
+          long: span > row.parentElement!.clientWidth + 1,
+          clear: inTheClear,
+          every: own.map(name),
+          chosen: chosen ? name(chosen) : '',
+          chosenClear: !chosen || inTheClear.includes(name(chosen)),
+        };
+      }),
+  );
+
+/** Her wardrobe's rows, by mouse alone: arrows where there is more, none where there is not. */
+async function wardrobeArrows(browser: Browser): Promise<void> {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => problems.push(`wardrobe: the page threw ${String(error)}`));
+  await page.goto(`${BASE}/wardrobe?seed=${CANONICAL_PARK_SEED}`);
+  await page.waitForSelector('.charcreate-tabpanel:not([hidden]) .option-carousel', { timeout: BOOT_TIMEOUT_MS });
+  await uncovered(page, BOOT_TIMEOUT_MS);
+  let round = 0;
+  let plain = 0;
+  for (const [width, height] of [[390, 844], [1280, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const tab of await page.locator('.charcreate--scene [role="tab"]').all()) {
+      if (!(await tab.isVisible())) continue;
+      await tab.click();
+      await page.waitForTimeout(900);
+      const label = `wardrobe, ${width} wide, ${(await tab.getAttribute('id')) ?? 'a tab'}`;
+      const rows = await rowsShown(page);
+      for (const [nth, row] of rows.entries()) {
+        const where = `${label}, row ${nth + 1}`;
+        if (row.arrows !== (row.long ? 2 : 0)) problems.push(`${where}: ${row.arrows} arrows, and its ${row.every.length} choices ${row.long ? 'do not fit' : 'all fit'}`);
+        if (!row.chosenClear) problems.push(`${where}: what she has on is under an arrow`);
+        if (!row.long) {
+          plain += 1;
+          continue;
+        }
+        round += 1;
+        if (row.arrows !== 2) continue;
+        const frame = page.locator('.charcreate-tabpanel:not([hidden]) .option-carousel-frame:visible').nth(nth);
+        for (const end of [1, 0]) {
+          const seen = new Set((await rowsShown(page))[nth]!.clear);
+          for (let press = 0; press < row.every.length && seen.size < row.every.length; press += 1) {
+            await frame.locator('.option-carousel-arrow').nth(end).click();
+            await page.waitForTimeout(600);
+            for (const one of (await rowsShown(page))[nth]!.clear) seen.add(one);
+          }
+          if (seen.size < row.every.length) problems.push(`${where}: the ${end ? '>' : '<'} brought ${seen.size} of ${row.every.length} choices into the clear`);
+        }
+        const chosen = (await rowsShown(page))[nth]!.chosen;
+        if (chosen !== row.chosen) problems.push(`${where}: the arrows changed what she has on, from ${row.chosen} to ${chosen}`);
+      }
+    }
+  }
+  if (round === 0 || plain === 0) problems.push(`wardrobe: ${round} rows with more than fits and ${plain} that fit, so half of this was not looked at`);
+  notes.push(`wardrobe: arrows on ${round} rows with more than fits, none on ${plain} that fit`);
+  await context.close();
+}
+
 /** A finger chooses with a tap and does nothing yet, and never makes a hand. */
 async function finger(browser: Browser): Promise<void> {
   const at = await openStall(browser, '/castle?stall=hat', true);
@@ -409,6 +499,7 @@ try {
   for (const { name, link } of STALLS) if (wanted(name)) await stall(browser, name, link).catch((error) => problems.push(`${name}: ${String(error).split('\n')[0]}`));
   for (const one of THINGS) if (wanted(one.name)) await thing(browser, one).catch((error) => problems.push(`${one.name}: ${String(error).split('\n')[0]}`));
   if (wanted('sauces')) await sauceButtons(browser).catch((error) => problems.push(`sauce buttons: ${String(error).split('\n')[0]}`));
+  if (wanted('wardrobe')) await wardrobeArrows(browser).catch((error) => problems.push(`wardrobe: ${String(error).split('\n')[0]}`));
   if (wanted('finger')) await finger(browser).catch((error) => problems.push(`finger: ${String(error).split('\n')[0]}`));
 } finally {
   await browser.close();
