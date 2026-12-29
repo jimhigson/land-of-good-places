@@ -59,8 +59,8 @@ import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { parkSolver, type PlanSolverRun } from './prebuilt/solverPort';
 import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars, readSlide, readTrain, type ParkFile, PARK_FILE_FEATURES } from './prebuilt/parkFile';
-import { shapeGround } from './hills';
-import { PARK_BOUNDARY } from './boundary';
+import { shapeGround, type Land } from './hills';
+import { PARK_BOUNDARY, terrainEdgeRadius } from './boundary';
 import { padsOfLayout, padsOfStations, pathBed, railwayBed } from './groundPads';
 import { parkFileProblem } from './prebuilt/plainData';
 
@@ -172,8 +172,8 @@ export function worldPlanClaims(): GroundClaims {
   return solvedClaims.copy();
 }
 
-/** Ground somebody may walk on: the park's own, to a little past the wall. */
-const walkedOn = (x: number, z: number): boolean => PARK_BOUNDARY.distanceToEdge(x, z) > -4;
+/** The land the park is on: walked on to a little past its wall, drawn to the terrain disc's rim. */
+const theLand = (): Land => ({ walkedOn: (x, z) => PARK_BOUNDARY.distanceToEdge(x, z) > -4, rim: terrainEdgeRadius() });
 
 /** Decisions the ground follows. */
 type ToTry = Partial<Pick<PlanState, 'layout' | 'train' | 'pathGraph'>>;
@@ -185,11 +185,11 @@ type ToTry = Partial<Pick<PlanState, 'layout' | 'train' | 'pathGraph'>>;
  * ground as it will be.
  */
 function shapeForDecisions({ layout = state.layout, train = state.train, pathGraph: graph = state.pathGraph }: ToTry = {}): void {
-  if (!layout) return shapeGround([], []);
+  if (!layout) return shapeGround([], [], theLand());
   shapeGround(
     [...padsOfLayout(layout), ...(train ? padsOfStations(train.stations) : [])],
     [...(train ? [railwayBed(train.route)] : []), ...(graph?.edges ?? []).map((edge) => pathBed(edge.route))],
-    walkedOn,
+    theLand(),
   );
 }
 
@@ -215,7 +215,7 @@ export function setLayout(layout: ParkLayout, file: ParkFile | null = null): voi
     shapeGround(
       [...padsOfLayout(layout), ...padsOfStations(train.stations)],
       [railwayBed(train.route), ...graph.edges.map((edge) => pathBed(edge.route))],
-      walkedOn,
+      theLand(),
     );
   } else {
     shapeForDecisions();

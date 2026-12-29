@@ -263,7 +263,7 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
 }
 
 /** How far short of the rim the lattice stops, metres: room for {@link zipToRim}'s triangles. */
-const RIM_BAND = 3;
+const RIM_BAND = 0.8;
 
 /**
  * **Joins the lattice's stepped edge to the round rim**: the band between the
@@ -283,12 +283,56 @@ function zipToRim(ground: GroundMesh, open: ReadonlyMap<number, number>, rim: nu
   const { positions, indices } = ground;
   const inPlan = (vertex: number): Vector2 => new Vector2(positions[vertex * 3] as number, positions[vertex * 3 + 2] as number);
   const corners = [...outer, ...loop];
-  for (const [a, b, c] of ShapeUtils.triangulateShape(outer.map(inPlan), [loop.map(inPlan)]) as [number, number, number][]) {
-    const [i, j, k] = [corners[a] as number, corners[b] as number, corners[c] as number];
-    const [p, q, r] = [inPlan(i), inPlan(j), inPlan(k)];
-    // Wound to face the sky: z before x, as the lattice's own are.
-    if ((q.y - p.y) * (r.x - p.x) - (q.x - p.x) * (r.y - p.y) > 0) indices.push(i, j, k);
-    else indices.push(i, k, j);
+  const plan = corners.map(inPlan);
+  // Wound to face the sky: z before x, as the lattice's own are.
+  const triangles = (ShapeUtils.triangulateShape(outer.map(inPlan), [loop.map(inPlan)]) as Corners[]).map(([a, b, c]): Corners => (facesSky(plan, a, b, c) > 0 ? [a, b, c] : [a, c, b]));
+  joinNearest(plan, triangles);
+  for (const [a, b, c] of triangles) indices.push(corners[a] as number, corners[b] as number, corners[c] as number);
+}
+
+type Corners = [number, number, number];
+
+/** Twice a triangle's area in plan: positive if it is wound to face the sky. */
+function facesSky(plan: readonly Vector2[], a: number, b: number, c: number): number {
+  const [p, q, r] = [plan[a] as Vector2, plan[b] as Vector2, plan[c] as Vector2];
+  return (q.y - p.y) * (r.x - p.x) - (q.x - p.x) * (r.y - p.y);
+}
+
+/**
+ * **Turns `triangles` until each joins corners near each other** (Delaunay's
+ * rule, a side at a time): cut any other way the band has slivers tens of metres
+ * long, and the ground between their ends is metres off the hill's.
+ */
+function joinNearest(plan: readonly Vector2[], triangles: Corners[]): void {
+  const bySide = new Map<number, number>();
+  const side = (a: number, b: number): number => a * plan.length + b;
+  const enter = (t: number): void => (triangles[t] as Corners).forEach((a, k, of) => bySide.set(side(a, of[(k + 1) % 3] as number), t));
+  triangles.forEach((_unused, t) => enter(t));
+  const angleAt = (a: number, b: number, c: number): number => {
+    const [o, p, q] = [plan[a] as Vector2, plan[b] as Vector2, plan[c] as Vector2];
+    return Math.atan2(Math.abs((p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)), (p.x - o.x) * (q.x - o.x) + (p.y - o.y) * (q.y - o.y));
+  };
+  for (let turned = 1, pass = 0; turned > 0 && pass < 50; pass += 1) {
+    turned = 0;
+    for (let t = 0; t < triangles.length; t += 1) {
+      for (let k = 0; k < 3; k += 1) {
+        const of = triangles[t] as Corners;
+        const [a, b, c] = [of[k], of[(k + 1) % 3], of[(k + 2) % 3]] as Corners;
+        const other = bySide.get(side(b, a));
+        if (other === undefined) continue;
+        const d = (triangles[other] as Corners).find((corner) => corner !== a && corner !== b) as number;
+        if (angleAt(c, a, b) + angleAt(d, a, b) <= Math.PI + 1e-6) continue;
+        if (facesSky(plan, a, d, c) <= 1e-6 || facesSky(plan, d, b, c) <= 1e-6) continue;
+        bySide.delete(side(a, b));
+        bySide.delete(side(b, a));
+        triangles[t] = [a, d, c];
+        triangles[other] = [d, b, c];
+        enter(t);
+        enter(other);
+        turned += 1;
+        break;
+      }
+    }
   }
 }
 

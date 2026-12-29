@@ -1,4 +1,6 @@
 import { GROUND_SPHERE_RADIUS, PARK_GROWTH } from './parkSize';
+import { TAU } from '../core/mathUtils';
+import { TERRAIN_SEGMENTS_AROUND } from '../core/constants';
 import { parkSeedAsked } from './parkSeedPool';
 import { generationSeed, restartFor } from './parkRestart';
 
@@ -525,17 +527,68 @@ export function groundShaped(): number {
  * for a height; what asked earlier was told of the hills with nothing built on
  * them.
  */
-export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed[] = [], walkedOn: (x: number, z: number) => boolean = () => true): void {
+export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed[], land: Land): void {
   // Asked again: a search may start the park over from another seed of its own.
   hillSeed = seedOfPark();
   laidPads = pads.map(layPad);
   const along = settleLevels(laidPads, beds);
-  lattice = bake(laidPads, beds, walkedOn, along);
+  lattice = bake(laidPads, beds, land, along);
   shapings += 1;
 }
 
-function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x: number, z: number) => boolean, along: readonly Float64Array[] = []): Float64Array {
-  const natural = naturalHills().heights;
+/** What of the land the park lies on the hills are shaped to besides what is built there. */
+export interface Land {
+  /** Where somebody may walk, and so the ground must be drawn closely. */
+  walkedOn(x: number, z: number): boolean;
+  /** How far from the middle the drawn ground ends, on a round rim of {@link TERRAIN_SEGMENTS_AROUND} straight sides. */
+  readonly rim: number;
+}
+const BARE_LAND: Land = { walkedOn: () => true, rim: Infinity };
+
+/** How far in from the rim the hills run into its straight sides, metres. */
+const RIM_EASED_OVER = 9;
+/** …and are as straight as they are. */
+const RIM_STRAIGHT = 4;
+
+/**
+ * The hills there are with nothing built on them, their fine bumps gone at the
+ * rim: there the drawn ground is flat for each side of the rim's eight metres,
+ * and a bump asked for between two of its corners would not be there.
+ */
+function hillsToTheRim(rim: number): Float64Array {
+  const { heights } = naturalHills();
+  if (!Number.isFinite(rim)) return heights;
+  const read = (x: number, z: number): number => {
+    const [c, r] = [x / LATTICE_PITCH + LATTICE_HALF, z / LATTICE_PITCH + LATTICE_HALF];
+    const at = Math.floor(r) * ACROSS + Math.floor(c);
+    const [u, v] = [c - Math.floor(c), r - Math.floor(r)];
+    const [a, b, d, e] = [heights[at], heights[at + 1], heights[at + ACROSS], heights[at + ACROSS + 1]] as [number, number, number, number];
+    return (a * (1 - u) + b * u) * (1 - v) + (d * (1 - u) + e * u) * v;
+  };
+  const side = TAU / TERRAIN_SEGMENTS_AROUND;
+  const corners = Array.from({ length: TERRAIN_SEGMENTS_AROUND }, (_unused, k) => read(Math.cos(k * side) * rim, Math.sin(k * side) * rim));
+  const eased = heights.slice();
+  // A straight side is under the ball's own round between its corners.
+  const under = (side * rim) ** 2 / (2 * R);
+  for (let r = 0; r < ACROSS; r += 1) {
+    for (let c = 0; c < ACROSS; c += 1) {
+      const x = (c - LATTICE_HALF) * LATTICE_PITCH;
+      const z = (r - LATTICE_HALF) * LATTICE_PITCH;
+      const share = smooth((Math.sqrt(x * x + z * z) - (rim - RIM_EASED_OVER)) / (RIM_EASED_OVER - RIM_STRAIGHT));
+      if (share <= 0) continue;
+      const along = ((Math.atan2(z, x) + TAU) % TAU) / side;
+      const k = Math.floor(along) % TERRAIN_SEGMENTS_AROUND;
+      const t = along - Math.floor(along);
+      const straight = (corners[k] as number) * (1 - t) + (corners[(k + 1) % TERRAIN_SEGMENTS_AROUND] as number) * t - under * t * (1 - t);
+      const at = r * ACROSS + c;
+      eased[at] = (heights[at] as number) * (1 - share) + straight * share;
+    }
+  }
+  return eased;
+}
+
+function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], land: Land, along: readonly Float64Array[] = []): Float64Array {
+  const natural = hillsToTheRim(land.rim);
   const heights = new Float64Array(ACROSS * ACROSS);
   for (let r = 0; r < ACROSS; r += 1) {
     for (let c = 0; c < ACROSS; c += 1) {
@@ -553,7 +606,8 @@ function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x
       heights[at] = columnY((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH, heights[at] as number);
     }
   }
-  flattenBlocks(heights, walkedOn);
+  // …and closely by the rim, where a road and trees stand on the join.
+  flattenBlocks(heights, (x, z) => land.walkedOn(x, z) || Math.sqrt(x * x + z * z) > land.rim - RIM_EASED_OVER);
   return heights;
 }
 
@@ -565,7 +619,7 @@ function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x
  */
 const GROUND_TRIANGLES = 18_400;
 /** …but none that moves the ground by more than this, metres: where she walks, and past the wall, where she only looks. */
-const FLAT_ENOUGH = 0.03;
+const FLAT_ENOUGH = 0.05;
 const FLAT_ENOUGH_AFAR = 0.3;
 /** Squares made whole for each of the triangles saved: six each, less what their smaller neighbours need along the sides they share. */
 const SAVED_BY_ONE = 5;
@@ -586,7 +640,7 @@ export function wholeBlock(c: number, r: number): boolean {
 }
 
 /** Finds the {@link wholeBlock}s, and puts the corners in the middle and along the sides of each on its two triangles. */
-function flattenBlocks(ys: Float64Array, walkedOn: (x: number, z: number) => boolean): void {
+function flattenBlocks(ys: Float64Array, closely: (x: number, z: number) => boolean): void {
   wholeBlocks = new Uint8Array(BLOCKS_ACROSS * BLOCKS_ACROSS);
   // Each middle corner, and the two of the square's own corners it lies halfway between.
   const middles = [
@@ -607,7 +661,7 @@ function flattenBlocks(ys: Float64Array, walkedOn: (x: number, z: number) => boo
       drawn += 8;
       const at = 2 * j * ACROSS + 2 * i;
       // As a share of what it may be moved.
-      const off = Math.max(...middles.map((middle) => Math.abs(flat(at, middle)))) / (walkedOn(x, z) ? FLAT_ENOUGH : FLAT_ENOUGH_AFAR);
+      const off = Math.max(...middles.map((middle) => Math.abs(flat(at, middle)))) / (closely(x, z) ? FLAT_ENOUGH : FLAT_ENOUGH_AFAR);
       if (off <= 1) flats.push({ at, block: j * BLOCKS_ACROSS + i, off });
     }
   }
@@ -821,7 +875,7 @@ export function latticeHeight(x: number, z: number): number {
     if (x * x + z * z >= R * R) return -R;
     return columnY(x, z, paddedHeight(x, z, laidPads));
   }
-  return between((lattice ??= bake(laidPads, [], () => true)), x, z);
+  return between((lattice ??= bake(laidPads, [], BARE_LAND)), x, z);
 }
 
 /**
@@ -833,7 +887,7 @@ export function latticeHeight(x: number, z: number): number {
 export function smoothGroundHeight(x: number, z: number): number {
   const reach = LATTICE_REACH - 2 * LATTICE_PITCH;
   if (!(Math.abs(x) < reach && Math.abs(z) < reach)) return latticeHeight(x, z);
-  const values = (lattice ??= bake(laidPads, [], () => true));
+  const values = (lattice ??= bake(laidPads, [], BARE_LAND));
   const u = x / LATTICE_PITCH + LATTICE_HALF;
   const v = z / LATTICE_PITCH + LATTICE_HALF;
   const c = Math.round(u);

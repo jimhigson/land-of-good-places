@@ -545,8 +545,8 @@ export class FarGround {
  * {@link RING_GROWTH}, held to {@link NEAR_SIDE_MAX_STEP} short of the equator
  * and {@link FAR_SIDE_MAX_STEP} past it, ending on the far pole.
  */
-/** How far inside ring 0's angle {@link FarGround.groundRadiusAlong} still looks, radians: the waves' wobble on the rim. */
-const RIM_SEARCH_SLACK = 0.002;
+/** How far inside ring 0's angle {@link FarGround.groundRadiusAlong} still looks, radians: a rim corner on a hill or in a dip is that much nearer or further round. */
+const RIM_SEARCH_SLACK = GROUND_WAVE_MAX_RISE / PLANET_RADIUS;
 /** The cell under a direction, then its neighbours either side. */
 const CELL_SEARCH = [0, -1, 1] as const;
 

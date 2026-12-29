@@ -88,7 +88,7 @@ export class FarRoad {
       }
     }
 
-    clearRidges(positions, rows, across + 1);
+    layOverTheGround(positions, rows, across + 1, ground);
 
     // Two triangles a quad, wound to face the sky — asked of the first one
     // rather than assumed, as the kerb does (`facesTheGround` in Entrance.ts).
@@ -225,35 +225,61 @@ export class FarRoad {
   }
 }
 
+/** The least the road is over the grass between its corners, metres. */
+const ROAD_LEAST_OVER = ROAD_LIFT / 3;
+/** Where between a road triangle's corners it is asked whether it is over the ground: its middle and the middles of its sides. */
+const BETWEEN_CORNERS = [[1 / 3, 1 / 3, 1 / 3], [0.5, 0.5, 0], [0, 0.5, 0.5], [0.5, 0, 0.5]] as const;
+
 /**
  * **Lifts the road off the ridges of the ground under it.** Its corners are on
- * the ground, and where the ground comes to a ridge between two of them the
- * straight road would cut through it. A corner that stands over the line
- * through the ones either side of it has such a ridge beside it, and raised by
- * as much as it stands over that line, along the road and across it, it takes
- * the road over the top. The two end rows are the kerb's own, and stay.
+ * the ground, and where the ground comes to a ridge between them the straight
+ * road would cut through it: there all the corners of that piece go up until
+ * it is {@link ROAD_LEAST_OVER} over the grass. The two end rows are the
+ * kerb's own, and stay.
  */
-function clearRidges(positions: Float32Array, rows: number, columns: number): void {
-  const radii = new Float64Array(rows * columns);
-  for (let at = 0; at < radii.length; at += 1) {
-    const x = positions[at * 3] as number;
-    const y = (positions[at * 3 + 1] as number) - PLANET_CENTRE_WORLD_Y;
-    const z = positions[at * 3 + 2] as number;
-    radii[at] = Math.sqrt(x * x + y * y + z * z);
-  }
-  const over = (at: number, step: number): number => Math.max(0, (radii[at] as number) - ((radii[at - step] as number) + (radii[at + step] as number)) / 2);
-  for (let row = 1; row < rows - 1; row += 1) {
-    for (let column = 0; column < columns; column += 1) {
-      const at = row * columns + column;
-      const inside = Math.min(columns - 2, Math.max(1, column));
-      const lift = over(at, columns) + over(row * columns + inside, 1);
-      if (lift <= 0) continue;
-      const share = 1 + lift / (radii[at] as number);
-      positions[at * 3] = (positions[at * 3] as number) * share;
-      positions[at * 3 + 1] = ((positions[at * 3 + 1] as number) - PLANET_CENTRE_WORLD_Y) * share + PLANET_CENTRE_WORLD_Y;
-      positions[at * 3 + 2] = (positions[at * 3 + 2] as number) * share;
+function layOverTheGround(positions: Float32Array, rows: number, columns: number, ground: FarGround): void {
+  const lift = new Float64Array(rows * columns);
+  const at = new Vector3();
+  const corner = new Vector3();
+  for (let row = 0; row < rows - 1; row += 1) {
+    for (let column = 0; column < columns - 1; column += 1) {
+      const a = row * columns + column;
+      for (const triangle of [[a, a + columns, a + 1], [a + 1, a + columns, a + columns + 1]] as const) {
+        for (const weights of BETWEEN_CORNERS) {
+          at.set(0, 0, 0);
+          let free = 0;
+          weights.forEach((weight, k) => {
+            const vertex = triangle[k] as number;
+            at.addScaledVector(corner.fromArray(positions, vertex * 3), weight);
+            if (vertex >= columns && vertex < (rows - 1) * columns) free += weight;
+          });
+          at.y -= PLANET_CENTRE_WORLD_Y;
+          const radius = at.length();
+          const short = groundRadiusUnder(at.divideScalar(radius), ground) + ROAD_LEAST_OVER - radius;
+          if (short <= 0 || free === 0) continue;
+          for (const vertex of triangle) lift[vertex] = Math.max(lift[vertex] as number, short / free);
+        }
+      }
     }
   }
+  for (let vertex = columns; vertex < (rows - 1) * columns; vertex += 1) {
+    if (lift[vertex] === 0) continue;
+    corner.fromArray(positions, vertex * 3);
+    corner.y -= PLANET_CENTRE_WORLD_Y;
+    corner.multiplyScalar(1 + (lift[vertex] as number) / corner.length());
+    corner.y += PLANET_CENTRE_WORLD_Y;
+    corner.toArray(positions, vertex * 3);
+  }
+}
+
+/** How far the planet's centre is under the grass along `direction` (a unit vector from it): the far ground's own past the disc's rim, the park's inside it. */
+function groundRadiusUnder(direction: Readonly<Vector3>, ground: FarGround): number {
+  const far = ground.groundRadiusAlong(direction);
+  if (Number.isFinite(far)) return far;
+  // The column whose ground lies along this ray: a step or two, the hills are gentle.
+  let radius = PLANET_RADIUS;
+  for (let i = 0; i < 4; i += 1) radius = groundRadiusAt(direction.x * radius, direction.z * radius);
+  return radius;
 }
 
 /**
@@ -268,9 +294,7 @@ function laidOnTheGround(direction: Readonly<Vector3>, ground: FarGround, target
     const radius = far + ROAD_LIFT;
     return target.set(direction.x * radius, direction.y * radius + PLANET_CENTRE_WORLD_Y, direction.z * radius);
   }
-  // The column whose ground lies along this ray: a step or two, the waves are gentle.
-  let radius = PLANET_RADIUS;
-  for (let i = 0; i < 4; i += 1) radius = groundRadiusAt(direction.x * radius, direction.z * radius);
+  const radius = groundRadiusUnder(direction, ground);
   const x = direction.x * radius;
   const z = direction.z * radius;
   return target.set(x, terrainHeight(x, z) + ROAD_LIFT, z);
