@@ -118,11 +118,23 @@ for (const file of ['keebKerb.glb', 'keebKerbLow.glb']) {
   }
 
   // The body.
-  const body = json.meshes.find((mesh) => mesh.name.startsWith('keebKerb-body'))!.primitives[0]!;
+  const [body, ...face] = json.meshes.find((mesh) => mesh.name.startsWith('keebKerb-body'))!.primitives as [Primitive, ...Primitive[]];
   const at = read(body.attributes.POSITION!);
   const accessors = [...Object.values(body.attributes), ...body.targets!.flatMap((target) => Object.values(target))];
   const values = accessors.map((index) => ({ index, width: WIDTH[json.accessors[index]!.type]!, old: index === body.attributes.POSITION ? at : read(index) }));
-  for (let i = 0; i < at.length; i += 3) if (Math.abs(at[i + 1]! - LEVEL) < SNAP) at[i + 1] = LEVEL;
+  // His face goes with the edge it is sewn to.
+  const place3 = (values: Reals, i: number): string => values.slice(i, i + 3).join();
+  const moved = new Set<string>();
+  for (let i = 0; i < at.length; i += 3) {
+    if (Math.abs(at[i + 1]! - LEVEL) >= SNAP) continue;
+    moved.add(place3(at, i));
+    at[i + 1] = LEVEL;
+  }
+  for (const { attributes } of face) {
+    const sewn = read(attributes.POSITION!);
+    for (let i = 0; i < sewn.length; i += 3) if (moved.has(place3(sewn, i))) sewn[i + 1] = LEVEL;
+    fresh.set(attributes.POSITION!, sewn);
+  }
   const indices = read(body.indices);
   before = indices.length / 3;
   // One vertex for each place in each quarter.
