@@ -2,10 +2,7 @@
 /**
  * Numeric proof for architecture-review S1, re-shaped for the market (#403).
  *
- * Mirrors the real formulas in `src/world/building/layout.ts` rather than
- * importing them, so this stays a plain Node script with no build step. If the
- * source constants drift from the numbers copied in here, that is exactly what
- * this is for catching — re-copy them and re-run.
+ * Reads the stalls' places from their one owner, `src/world/building/layout.ts`.
  *
  * ## Why this had to be rewritten twice
  *
@@ -44,78 +41,34 @@
  * project keeps paying for. If the layout changes shape again, change this
  * check's shape with it rather than leaving it green and blind.
  *
- * Run with: node scripts/checkShopSpacing.mjs
+ * Run with: pnpm run check:shop-spacing
  */
 
-const PLATE_SHRINK = Math.SQRT1_2;
-const INTERIOR_HALF_X = 30 * PLATE_SHRINK; // 21.213
-const INTERIOR_HALF_Z = 22 * PLATE_SHRINK; // 15.556
-const PLAYER_RADIUS = 0.62;
-/** `TAP_FINGER_METRES` — two UI units through the QA phone's camera. */
-const TAP_FINGER = 1.13;
-/** `SHOP_SCALE`. */
-const SCALE = 1.25;
-const STALL = 3.5 * SCALE;
-/** `SHOP_PICK_RADIUS`. */
-const SHOP_PICK = STALL * 0.75;
+import {
+  LIFT_FRONT,
+  MALL_STALLS,
+  MARKET_AISLE_WIDTH as AISLE,
+  MARKET_PITCH_X as PITCH_X,
+  MARKET_STALL as STALL,
+  SHOP_PICK_RADIUS as SHOP_PICK,
+  SHOP_SCALE as SCALE,
+  SHOP_STAND_Z,
+  TOILET_ROOM,
+} from '../src/world/building/layout.ts';
+import { benchFootprints, DECK_ROUNDEL as ROUNDEL, PLANTER_RADIUS, planterRing } from '../src/world/building/dressing.ts';
+import { INTERIOR_HALF_X, INTERIOR_HALF_Z } from '../src/core/constants.ts';
+import { PLAYER_RADIUS } from '../src/core/constants.ts';
+import { TAP_FINGER_METRES as TAP_FINGER } from '../src/world/tapSpacing.ts';
 
+/** Two children passing, with elbow room. */
 const WALK_AISLE = 2 * PLAYER_RADIUS + 1.2;
+/** The perimeter ceiling beam. */
 const BEAM = 0.8;
-
-/**
- * The **serving spot** is where the child actually stands: `SHOP_STAND_Z`,
- * 0.52 m clear of the stall and in the aisle. That distinction is the one this check exists to hold: a
- * stall whose stand spot fell inside its own body would ask a child to walk
- * into the counter to be served.
- */
-const SHOP_STAND_Z = STALL / 2 + 0.52;
-/** `MARKET_QUEUE_DEPTH` — how far a served child sticks out into the lane. */
+/** How far a served child sticks out into the lane. */
 const QUEUE_DEPTH = SHOP_STAND_Z - STALL / 2 + PLAYER_RADIUS;
-/** `MARKET_AISLE_WIDTH` — two served facing each other, two walking between. */
-const AISLE = Math.max(2 * QUEUE_DEPTH + WALK_AISLE, SHOP_PICK + SHOP_PICK + TAP_FINGER - STALL);
-/** `MARKET_ROW_SEPARATION`. */
-const ROW_SEP = STALL + 1.5 * AISLE;
-/** `MARKET_PITCH_X`. */
-const PITCH_X = STALL + AISLE;
 
-/** `MALL_DECK` — every stall is on it. */
-const MALL_DECK = 0;
-
-/** `MARKET_WALL_STANDOFF`, and the back wall it puts a rank against. */
-const WALL_STANDOFF = BEAM + STALL / 2 + 0.3;
-const BACK_Z = -(INTERIOR_HALF_Z - WALL_STANDOFF);
-const FRONT_Z = BACK_Z + ROW_SEP;
-
-/**
- * `MARKET_ROWS` — two ranks, each with its own z, facing and columns
- * (in pitches either side of the market's mid-line). `face` is +1 for a rank
- * that looks along +Z.
- */
-const rows = [
-  { z: BACK_Z, face: 1, cols: [-1.5, -0.5, 0.5, 1.5] },
-  { z: FRONT_Z, face: 1, cols: [-1, 0, 1, -2] },
-];
-
-/** Mirroring `marketCell`. */
-const cell = (row, col) => [rows[row].cols[col] * PITCH_X, rows[row].z];
-
-/** The seating plan, mirroring `MARKET_PLAN`. */
-const plan = [
-  { id: 'toy', deck: MALL_DECK, seat: [0, 1] },
-  { id: 'balloon', deck: MALL_DECK, seat: [1, 0] },
-  { id: 'candyFloss', deck: MALL_DECK, seat: [1, 2] },
-  { id: 'iceCream', deck: MALL_DECK, seat: [1, 1] },
-  { id: 'hat', deck: MALL_DECK, seat: [0, 2] },
-  { id: 'stickerPet', deck: MALL_DECK, seat: [0, 0] },
-  { id: 'surpriseEgg', deck: MALL_DECK, seat: [0, 3] },
-  { id: 'shirt', deck: MALL_DECK, seat: [1, 3] },
-];
-
-const units = plan.map((u) => {
-  const [row, col] = u.seat;
-  const [x, z] = cell(row, col);
-  return { ...u, row, col, x, z, face: rows[row].face };
-});
+/** Every stall as it is laid out, and which way along Z it looks. */
+const units = MALL_STALLS.map((u) => ({ ...u, face: Math.cos(u.yaw) > 0 ? 1 : -1 }));
 
 const stallRect = (u) => ({
   minX: u.x - STALL / 2,
@@ -138,23 +91,18 @@ const fmt = (r) =>
 console.log(`Plate ${(INTERIOR_HALF_X * 2).toFixed(2)} x ${(INTERIOR_HALF_Z * 2).toFixed(2)} m`);
 console.log(
   `Market: stall ${STALL} m, along-row pitch ${PITCH_X.toFixed(2)} m, ` +
-    `row separation ${ROW_SEP.toFixed(2)} m, aisle ${AISLE.toFixed(2)} m\n`,
+    `aisle at least ${AISLE.toFixed(2)} m\n`,
 );
 for (const u of units) {
   console.log(
-    `  ${u.id.padEnd(12)} floor ${u.deck}  r${u.row}c${u.col}  ` +
+    `  ${u.id.padEnd(12)} floor ${u.deck}  ` +
       `${fmt(stallRect(u))}  faces ${u.face > 0 ? '+Z' : '-Z'}`,
   );
 }
 
 /** What stands on the mall besides stalls. */
 const fixtures = {
-  toilets: {
-    minX: INTERIOR_HALF_X - 6 - 7.4,
-    maxX: INTERIOR_HALF_X - 6,
-    minZ: INTERIOR_HALF_Z - 0.5 - 7.1,
-    maxZ: INTERIOR_HALF_Z - 0.5,
-  },
+  toilets: TOILET_ROOM,
 };
 
 let failures = 0;
@@ -297,13 +245,7 @@ for (const u of units) {
 //    a castle prop gets no collider (indoor collision is height-blind), so
 //    placement is the only thing keeping a stall from growing through one.
 {
-  /**
-   * `dressing.ts`: `ROUNDEL_X/Z/RADIUS`. The planter ring is measured, not
-   * assumed: its pots sit at `ROUNDEL_RADIUS - 0.9` = 5.1 m carrying a 0.55 m
-   * bush, reaching 5.65 m — **inside** the disc, so the disc is the whole
-   * obstacle and there is no second radius to keep in step.
-   */
-  const ROUNDEL = { x: -6 * PLATE_SHRINK, z: INTERIOR_HALF_Z - 0.8 - 6, radius: 6 };
+  /** The planters stand inside the disc, so the disc is the whole obstacle. */
   const reach = ROUNDEL.radius;
   for (const u of units) {
     const r = stallRect(u);
@@ -320,6 +262,23 @@ for (const u of units) {
     const room = Math.hypot(t.x - ROUNDEL.x, t.z - ROUNDEL.z) - reach - PLAYER_RADIUS;
     if (room < 0) fail(`${u.id}'s serving spot is among the roundel's planters by ${(-room).toFixed(2)} m`);
   }
+}
+
+// 8. **The lift's front is clear** (Jim, 29 December 2026: *"too close to the
+//    lift"*): out from its doors and past them on both sides, of stalls, of
+//    whoever is being served at one, and of benches and planters.
+{
+  const [deck] = units.map((u) => u.deck);
+  const things = [
+    ...units.map((u) => ({ what: `the ${u.id} stall`, ...stallRect(u) })),
+    ...units.map((u) => ({ what: `whoever is served at the ${u.id} stall`, minX: u.x - PLAYER_RADIUS, maxX: u.x + PLAYER_RADIUS, minZ: standPoint(u).z - PLAYER_RADIUS, maxZ: standPoint(u).z + PLAYER_RADIUS })),
+    ...benchFootprints(deck).map((b) => ({ what: 'a bench', minX: b.x - b.halfX, maxX: b.x + b.halfX, minZ: b.z - b.halfZ, maxZ: b.z + b.halfZ })),
+    ...planterRing(deck).map((p) => ({ what: 'a planter', minX: p.x - PLANTER_RADIUS, maxX: p.x + PLANTER_RADIUS, minZ: p.z - PLANTER_RADIUS, maxZ: p.z + PLANTER_RADIUS })),
+  ];
+  const off = (r) => Math.hypot(Math.max(r.minX - LIFT_FRONT.maxX, 0, LIFT_FRONT.minX - r.maxX), Math.max(r.minZ - LIFT_FRONT.maxZ, 0, LIFT_FRONT.minZ - r.maxZ));
+  for (const thing of things) if (overlaps(thing, LIFT_FRONT)) fail(`${thing.what} ${fmt(thing)} stands in front of the lift ${fmt(LIFT_FRONT)}`);
+  const near = things.reduce((a, b) => (off(b) < off(a) ? b : a));
+  console.log(`  the lift's front ${fmt(LIFT_FRONT)}: the nearest of ${things.length} things is ${near.what}, ${off(near).toFixed(2)} m from it`);
 }
 
 console.log(

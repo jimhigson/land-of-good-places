@@ -26,6 +26,9 @@ import {
   SHOP_SCALE,
   MALL_STALLS,
   HALL_DECK,
+  LIFT_DOOR_Z,
+  LIFT_FRONT,
+  LIFT_WALL_X,
   MALL_DECK,
   TOILET_DECK,
   TOILET_ROOM,
@@ -543,10 +546,9 @@ function buildBenches(deck: number, spots: readonly BenchSpot[]): InstancedMesh 
  */
 export function keepOutsFor(deck: number): KeepOut[] {
   const blocked: KeepOut[] = [
-    // The stairs pad and the lane in front of it.
-    // The lift lobby, on the east wall. Every floor has one, because the lift
-    // is the only way between them.
-    { x: INTERIOR_HALF_X - 2, z: 5, radius: 4 },
+    // The lift lobby. Every floor has one, because the lift is the only way
+    // between them.
+    { x: LIFT_WALL_X + 2, z: LIFT_DOOR_Z, radius: 4 },
   ];
 
   // **A disc for the roundel only on a floor that has a roundel, and one for
@@ -569,6 +571,9 @@ export function keepOutsFor(deck: number): KeepOut[] {
     blocked.push({ x: ROUNDEL_X, z: ROUNDEL_Z, radius: ROUNDEL_RADIUS + 1.6 });
   }
   if (deck === MALL_DECK) {
+    // All of the lift's front, with half a bench round it.
+    const { minX, maxX, minZ, maxZ } = LIFT_FRONT;
+    blocked.push({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, radius: Math.hypot(maxX - minX, maxZ - minZ) / 2 + BENCH_LENGTH / 2 });
     blocked.push({ x: 0, z: INTERIOR_HALF_Z - 4, radius: 7 });
   }
 

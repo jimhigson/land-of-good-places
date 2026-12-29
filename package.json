@@ -106,7 +106,7 @@
     "measure:slide-towers": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-slide-towers.mts",
     "measure:slide-fingerprint": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/fingerprint-slide.mts",
     "measure:slide-boot": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/measure-slide-boot.mts",
-    "check:shop-spacing": "node scripts/checkShopSpacing.mjs",
+    "check:shop-spacing": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/checkShopSpacing.mjs",
     "check:stall-shape": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-stall-shape.mts",
     "check:ferris-choice": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-ferris-choice.mts",
     "check:served-ferris-choice": "pnpm run with-dev-server pnpm run check:ferris-choice",

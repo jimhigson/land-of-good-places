@@ -942,6 +942,14 @@ export const CASTLE_LIFT_ALCOVE = { wallX: LIFT_WALL_X, wallZ: LIFT_DOOR_Z, yaw:
 /** How far back from the doors the call panel still appears. */
 export const LIFT_LOBBY_REACH = 4;
 
+/**
+ * **The floor in front of the lift, that nothing stands on**: out from its doors
+ * for a child, two waiting behind her and their pets, and past them on both
+ * sides. Jim, of the T-shirt stall that stood 1.9 m from the doors, 29 December
+ * 2026: *"too close to the lift"*.
+ */
+export const LIFT_FRONT = rect(LIFT_WALL_X, LIFT_WALL_X + 6, LIFT_DOOR_MIN_Z - 3, LIFT_DOOR_MAX_Z + 3);
+
 // ------------------------------------------------------------------ ramps
 
 /**
@@ -1532,12 +1540,12 @@ interface MarketRow {
  *
  * The front row stands half a pitch along from the back one, so from the aisle
  * you look through a gap and see another stall. South of it the front door, the
- * roundel and its planters have the floor. Its fourth, a pitch further west than
- * the back row goes, was free until the T-shirt stall ({@link SHIRT_STALL}).
+ * roundel and its planters have the floor. Its fourth goes on eastwards, away
+ * from the lift: a pitch west it would stand beside the doors ({@link LIFT_FRONT}).
  */
 const MARKET_ROWS: readonly MarketRow[] = [
   { z: MARKET_BACK_Z, yaw: FACE_SOUTH, cols: [-1.5, -0.5, 0.5, 1.5] },
-  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1, 0, 1, -2] },
+  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1, 0, 1, 2] },
 ];
 
 /**
@@ -1557,7 +1565,8 @@ export function marketCell(row: number, col: number): [number, number] {
  * gets which stall is a thing a six-year-old should be allowed an opinion
  * about, and it should be editable without touching any arithmetic.
  *
- * What she looks for hardest — pets and surprise eggs — is at the far corners.
+ * What she looks for hardest — pets and surprise eggs — is at the far corners,
+ * and what she wears, hats and T-shirts, side by side.
  * Things to eat and the balloons are in the front row, which looks the way the
  * back row does, and not into the aisle — Jim, 27 December 2026: *"Rotate
  * candy floss and balloon stalls 180° so they more face the camera"*, and the
@@ -1570,8 +1579,8 @@ const MARKET_PLAN: readonly (readonly [row: number, col: number])[] = [
   [1, 1], // iceCream
   [0, 2], // hat
   [0, 0], // stickerPet
-  [0, 3], // surpriseEgg
-  [1, 3], // shirt
+  [1, 3], // surpriseEgg
+  [0, 3], // shirt
 ];
 
 function stall(index: number): { x: number; z: number; yaw: number } {
