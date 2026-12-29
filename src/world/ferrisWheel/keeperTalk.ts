@@ -404,7 +404,8 @@ export class KeeperTalk {
     const right = new Vector3().crossVectors(forward, new Vector3(0, 1, 0)).normalize(); // flat-ok: as the camera itself stands
     const up = new Vector3().crossVectors(right, forward);
     let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
-    for (const actor of this.actors(this.stage.player.position)) {
+    // Where she stood, not where she is: her last words have her hop, and a quick press comes while she is in the air.
+    for (const actor of this.actors(this.pictured)) {
       upFor(actor.at.x, actor.at.y, actor.at.z, _up);
       for (const share of [actor.sunk, 1.08]) {
         _at.copy(actor.at).addScaledVector(_up, actor.height * share).sub(eye);
