@@ -254,6 +254,8 @@ interface Server {
   dropEvery: string | null;
   /** Whether a request for this path is answered with the game's page and a 200, as the host does for a name it does not have. */
   pageInstead: ((path: string) => boolean) | null;
+  /** The file to answer this path with, when parts of the host still have another build of it. */
+  otherInstead: ((path: string) => string | null) | null;
   /** Every request for the held path that arrived while it was held. */
   readonly heldRequests: number[];
   release(): void;
@@ -268,6 +270,7 @@ async function startServer(initialRoot: string): Promise<Server> {
     drop: null,
     dropEvery: null,
     pageInstead: null,
+    otherInstead: null,
     heldRequests: [],
     release() {
       state.hold = null;
@@ -281,6 +284,7 @@ async function startServer(initialRoot: string): Promise<Server> {
     let file = path.join(root, decodeURIComponent(url.pathname));
     if (url.pathname === '/' || url.pathname === '') file = path.join(root, 'index.html');
     if (state.pageInstead?.(url.pathname)) file = path.join(root, 'index.html');
+    else file = state.otherInstead?.(url.pathname) ?? file;
     const answer = (): void => {
       if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) {
         if (url.pathname.startsWith('/assets/')) {
@@ -438,11 +442,14 @@ const OPEN_WITHIN_MS = 240_000;
  *   Once for each step of the boot that fetches: the park file, the models'
  *   script (the one that was wrong that day), the game's own, a model, and the
  *   physics engine;
+ * - the park file of another build on the first opening: the same;
+ * - wrong as she sets off with somebody she has just made: she is not asked to
+ *   make her again;
  * - wrong every time: it stops after `WAITS_S`, and today's card is up;
  * - wrong while the worker is storing the game: nothing wrong may be kept;
  * - kept by an older worker already: thrown out, and the park opens.
  */
-async function filesAnsweredWithThePage(engine: string, server: Server, a: Build, buildRoot: string, say: (line: string) => void): Promise<void> {
+async function filesAnsweredWithThePage(engine: string, server: Server, a: Build, b: Build, buildRoot: string, say: (line: string) => void): Promise<void> {
   assert(WAITS_S.length > 0, 'index.html no longer says how long it waits before it opens the page again');
   const url = `${ORIGIN}/spawn?pos=0,30&seed=${SUPPORTED_PARK_SEEDS[0]}`;
   const visit = async (what: string, run: (page: Page, opened: () => number) => Promise<void>): Promise<void> => {
@@ -465,6 +472,7 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
       throw error;
     } finally {
       server.pageInstead = null;
+      server.otherInstead = null;
       await context.close();
     }
   };
@@ -501,6 +509,15 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
       assert(end === 'open', `1. ${what} was answered with the page once, and she is left with ${end === 'card' ? 'the card' : 'the splash'}: nothing tried again`);
     });
   }
+  // The other half of the same few minutes (issue #1015): new code, and the last release's park.
+  await visit("the other build's park file on the first opening", async (page, opened) => {
+    const park = wrong['its park file'];
+    let given = 0;
+    server.otherInstead = (asked) => (asked === park && opened() <= 1 && ++given > 0 ? path.join(b.dir, park) : null);
+    await page.goto(url, { waitUntil: 'commit' });
+    const end = await settled(page);
+    assert(given > 0 && end === 'open', `1. the park file was another build's once (${given}), and she has ${end}, not her park`);
+  });
   await visit('the physics engine answered with the page as she sets off with somebody she has just made', async (page, opened) => {
     server.pageInstead = (asked) => asked === wrong['the physics engine'] && opened() <= 1;
     await page.goto(PAGE, { waitUntil: 'commit' });
@@ -661,7 +678,7 @@ async function runEngine(
     return to;
   };
 
-  await filesAnsweredWithThePage(engine, server, a, buildRoot, (line) => trace.push(line));
+  await filesAnsweredWithThePage(engine, server, a, b, buildRoot, (line) => trace.push(line));
   const profile = fs.mkdtempSync(path.join(buildRoot, `profile-${engine}-`));
   const context = await launch(engine, profile);
   const page = await context.newPage();
