@@ -224,9 +224,10 @@ export function createSpaceShow(): SpaceShow {
     // (27 July 2026 redistribution) — bridging the gaps between the ride's
     // other beats, so there is always a planet drifting somewhere near
     // wherever a child has just turned to.
-    // The first two come far enough round to be seen from straight ahead as well.
+    // The second comes far enough round to be seen from straight ahead as well; the
+    // first stops short of the alien, which is before her while it is nearest.
     const fromDeg = [140, 205, 325][index] ?? 0;
-    const toDeg = [12, 365, 400][index] ?? 90;
+    const toDeg = [44, 365, 400][index] ?? 90;
     const fromR = [180, 190, 170][index] ?? 180;
     const toR = [110, 120, 100][index] ?? 110;
     const fromYAt = [14, 30, 9][index] ?? 15;
