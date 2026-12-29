@@ -6,7 +6,7 @@ import { openBigMouth, type BigMouth } from '../bigMouth';
 import { biggestThatFits } from '../fits';
 import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
-import { SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
+import { KEEB_KERB_SIZE, SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
 import { createAir, flyIn, morsel, type Morsel } from '../swallow';
 import { LINED_UP, swell, type Flight } from '../timetable';
@@ -26,7 +26,6 @@ const HER_X = -2.15;
 const HIS_X = 2.12;
 const TO_CAMERA = 0.4;
 /** How wide he is, metres, before dinner, and how much bigger after. */
-const HIS_WIDTH = 1.4;
 const GROWS = 0.4;
 /** He turns this much more to the camera to eat, so his open mouth is seen. */
 const TURNS = 0.4;
@@ -92,7 +91,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   const going = flights(feast.length);
 
   // ---- him
-  him.setSize(HIS_WIDTH);
+  him.setSize(KEEB_KERB_SIZE);
   him.root.position.set(HIS_X, STOOL_HEIGHT + 0.05, 0);
   him.root.rotation.y = -Math.PI / 2 + TO_CAMERA;
   scene.add(him.root);
@@ -152,7 +151,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     const pleased = swell(at, AT.tada, AT.hungry, 0.3) + swell(at, AT.hidden, AFTER, 0.3) * (1 - swell(at, AT.lift, AT.cheer, 0.2));
     const burp = swell(at, AT.burp, AT.burp + 0.5, 0.08, 0.3);
     const munching = swell(at, AT.munch, AT.cheer, 0.2);
-    him.setSize(HIS_WIDTH * (1 + GROWS * stuffed));
+    him.setSize(KEEB_KERB_SIZE * (1 + GROWS * stuffed));
     him.root.position.y = STOOL_HEIGHT + 0.05 + pleased * Math.abs(Math.sin(at * 5.2)) * 0.12;
     him.root.position.x = HIS_X - breath * 0.12;
     him.root.rotation.y = -Math.PI / 2 + TO_CAMERA + TURNS * (swell(at, AT.eyeing, AT.breathe, 0.6) + swell(at, AT.breathe, AT.share + 0.4, 0.6));

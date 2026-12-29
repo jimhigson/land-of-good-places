@@ -109,6 +109,7 @@
  * - `bus-lets-go-early`: the cat bus lets her companion out of its seat as she
  *   starts walking, as it did before PR #742's QA, while she is still outside
  *   the park's bounds — 4c's stepping off must find it flung.
+ * - `host-in-doorway`: Keeb-Kerb stood in his own doorway instead of beside it.
  * - `bus-in-backpack`: the cat bus with no seat for her companion, as it was
  *   before PR #722's follow-up — 4c must find a ride with nobody beside her.
  * - `companions-in`: the park pocket control with her line left in the pocket
@@ -141,6 +142,8 @@ import { putDown, SEARCH_REACH, WALK_AWAY } from '../src/world/dismount.ts';
 import { PEOPLE_GROUPS, Physics, SKIN, type Collider } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { NAV_CELL } from '../src/world/NavGrid.ts';
+import { KEEB_HOUSE_ARCH_FRONT_Z } from '../src/world/keebHouse/dimensions.ts';
+import { KEEB_HOUSE_DOOR_REACH } from '../src/world/keebHouse/layout.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
@@ -597,7 +600,7 @@ scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
 const PROVE = process.env['EXITS_PROVE'] ?? '';
-const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling'];
+const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling', 'host-in-doorway'];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`EXITS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 if (PROVE === 'bus-lets-go-early') {
   const arrival = world.entrance.arrival as unknown as { companionSeatPose(seat: unknown): boolean; playerPose: { walking: boolean } } | null;
@@ -2866,6 +2869,37 @@ for (const [label, go] of [
   arrivals.push(`${label}: now in ${spaceAt(player.position.x, player.position.z)}, out=${out.out}`);
   if (!out.out) fail(`${label}: put her where she cannot walk out — ${out.why}`);
   judgeWalkAway(label);
+}
+
+// Keeb-Kerb at his own front door, come out and solid: she still gets from the
+// path to the doormat, on to the door, and off again, her pets with her.
+if (inPart('rides')) {
+  settle();
+  SPACES[0]!.enter();
+  tick(0.2);
+  const host = world.keebHouse;
+  if (!world.boardStallRide('keebHouseDoor')) fail('Keeb-Kerb at his door: she could not be stood on the doormat');
+  const mat = player.position.clone();
+  tick(6);
+  const him = host.atHome;
+  if (!him) fail('Keeb-Kerb at his door: he never came out');
+  else {
+    if (PROVE === 'host-in-doorway') him.position.set(0, 0, KEEB_HOUSE_ARCH_FRONT_Z + 0.4);
+    world.physics.step(1 / 30);
+    const inPark = (z: number): Vector3 => host.root.localToWorld(new Vector3(0, 0, z));
+    const door = inPark(KEEB_HOUSE_ARCH_FRONT_Z);
+    const path = inPark(KEEB_HOUSE_DOOR_REACH + 5);
+    const his = him.getWorldPosition(new Vector3());
+    const said: string[] = [];
+    for (const [what, from, to] of [['from the path to the doormat', path, mat], ['from the doormat to the door', mat, door], ['from the doormat to the path', mat, path]] as const) {
+      player.position.copy(from);
+      player.previousPosition.copy(from);
+      const near = bodyReaches(from.clone(), to);
+      said.push(`${what} to ${f2(near)} m`);
+      if (near > REACHED + 0.1) fail(`Keeb-Kerb at his door: ${what} her body gets no nearer than ${f2(near)} m, with him ${f2(his.distanceTo(to))} m from it`);
+    }
+    notes.push(`Keeb-Kerb at his door, ${f2(his.distanceTo(mat))} m from her on the doormat, her pets with her: ${said.join(', ')}`);
+  }
 }
 
 // The /hotel-cafe link: sat at the lobby café's middle chair — the one "Leave
