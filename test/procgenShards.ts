@@ -97,6 +97,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/text-entry-guard.test.ts',
     'test/input/tilt-question.test.ts',
     'test/input/wheel-zoom.test.ts',
+    // A second finger steers while the first holds the jetpack's button: milliseconds.
+    'test/input/steer-while-holding.test.ts',
     'test/adaptiveResolution.test.ts',
     'test/lazy/lazyRooms.test.ts',
     // The castle's door on a real `Building` over the checked-in park: ~4 s.
