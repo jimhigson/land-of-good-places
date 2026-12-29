@@ -1360,6 +1360,26 @@ function grantDebugBalloons(search: string): void {
   });
 }
 
+/** `?jetpack=1` — a jet pack on her back, on any deep link. Never saved, as `?pets=` is not. */
+function grantDebugJetpack(search: string): void {
+  if (new URLSearchParams(search).get('jetpack') !== '1') return;
+  const item = DEX_ITEMS.find((one) => one.kind === 'jetpack');
+  if (!item) return;
+  makeSessionUnsavable();
+  gameStore.quietly(() => {
+    gameStore.buy({
+      id: item.id,
+      kind: item.kind,
+      displayName: item.displayName,
+      icon: item.icon,
+      category: item.category,
+      shopId: item.shopId,
+      price: 0,
+      carryable: item.carryable,
+    });
+  });
+}
+
 /** What `/cute-o-dex` puts on the shelf — one or two of each kind of thing, so every kind of cubby shows. */
 const DEX_SHOWCASE: readonly string[] = [
   'pet.ripika',
@@ -1511,6 +1531,7 @@ function launchGame(
   seatDebugWheelchair(location.search);
   wearDebugGlasses(location.search);
   grantDebugBalloons(location.search);
+  grantDebugJetpack(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();

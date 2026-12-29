@@ -140,6 +140,11 @@ export class ScreenControls {
     return this.touch || this.input.mouseInUse;
   }
 
+  /** Is `target` the button that is held to work it (`PointerControlsOptions.holds`)? */
+  isHeldButton(target: EventTarget | null): boolean {
+    return target instanceof Node && this.hop.contains(target);
+  }
+
   private hopMeasuredFor = '';
   private hopTook = 0;
   private hopTop = 0;

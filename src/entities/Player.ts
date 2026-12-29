@@ -273,8 +273,8 @@ export const PARK_FLY_CEILING = 12;
  * separating into two fields:
  *
  * 1. It is the **sentinel** {@link Player.canFlyHere} compares against, so the
- *    castle refuses a take-off outright and holding jump indoors is just a
- *    hop, nothing more. The jet pack is an outdoors thing, everywhere,
+ *    castle's rooms refuse a take-off outright and holding jump indoors is just
+ *    a hop, nothing more. The jet pack is an outdoors thing, everywhere,
  *    consistently — rather than a full flight in the park and a puzzling
  *    one-metre hover indoors that nothing tells you is even possible.
  * 2. It stays the **backstop** for a flight already in the air if the space
@@ -517,6 +517,7 @@ export function companionBehind(player: Player, back: number, seat: CompanionSea
   return true;
 }
 const _behind = /* @__PURE__ */ new Vector3();
+const _carried = /* @__PURE__ */ new Vector3();
 
 export type { RideExit } from '../world/dismount';
 
@@ -1040,9 +1041,8 @@ export class Player implements GameSystem {
     this.velocity.set(0, 0, 0);
     this.verticalVelocity = 0;
     this.airborne = false;
-    // Landed, wherever this put her: a flight cannot survive being teleported
-    // into the castle (or out of it), because the ground under her is now a
-    // different ground entirely.
+    // Landed, wherever this put her: the ground under her is now a different
+    // ground entirely. A flight that goes on across is {@link carryTo}'s.
     this.flying = false;
     this.jumpHeldFor = 0;
     // Not in the air over anything, nor partway through a frame's strides.
@@ -1052,6 +1052,51 @@ export class Player implements GameSystem {
     this.group.position.copy(this.position);
     faceOnGround(this.group, this.facingAngle);
     this.placeBody();
+  }
+
+  /** The iris is held shut over her: `Game` says, every frame. */
+  behindCover = false;
+  private justCarried = false;
+
+  /**
+   * **Into another space without breaking her stride** — over the castle's
+   * battlements with the jet pack (`building/roofCrossing.ts`): her feet at
+   * `(x, y, z)`, and flying, falling or walking on exactly as she was.
+   *
+   * In the air she is left in the air wherever her body fits. Otherwise, and
+   * on her feet, `floorY` is the floor there and the put-down rule finds her
+   * spot on it ({@link teleportTo}).
+   */
+  carryTo(x: number, y: number, z: number, floorY: number): void {
+    this.justCarried = true;
+    const inTheAir = this.airborne;
+    const { flying, jumpHeldFor, verticalVelocity } = this;
+    const { x: goingX, z: goingZ } = this.velocity;
+    const clear = (atX: number, atZ: number): boolean => this.fitsAt(_carried.set(atX, y, atZ));
+    let spot = { x, y, z };
+    if (!inTheAir || !clear(x, z)) {
+      const down = this.putDown({ x, y: floorY, z });
+      spot = { x: down.x, y: inTheAir && clear(down.x, down.z) ? y : down.y, z: down.z };
+    }
+    this.position.set(spot.x, spot.y, spot.z);
+    this.previousPosition.copy(this.position);
+    this.groundHeight = inTheAir ? floorY : spot.y;
+    this.hopClearance = Math.max(0, spot.y - floorY);
+    this.framePath.count = 0;
+    this.group.position.copy(this.position);
+    faceOnGround(this.group, this.facingAngle);
+    this.placeBody();
+    this.velocity.set(goingX, 0, goingZ);
+    this.verticalVelocity = verticalVelocity;
+    this.body.vUp = verticalVelocity;
+    this.airborne = inTheAir;
+    this.flying = flying;
+    this.jumpHeldFor = jumpHeldFor;
+  }
+
+  /** Is there room for her body, its feet at `at`? */
+  fitsAt(at: Readonly<Vector3>): boolean {
+    return this.physics.standsClear(PLAYER_PUT_DOWN, at.x, at.y, at.z, { exclude: this.body.collider });
   }
 
   /** Stands her body where she is, at rest (a teleport, a put-down, a spawn). */
@@ -1727,6 +1772,11 @@ export class Player implements GameSystem {
   }
 
   update(context: FrameContext): void {
+    // Carried into another space, and nobody can see her yet: she goes on from
+    // the spot she was carried to, not from wherever she got to in the dark.
+    if (!this.behindCover) this.justCarried = false;
+    if (this.justCarried && !this.ridingFlag) return;
+
     const { dt } = context;
     this.advanceGettingUp(dt);
 

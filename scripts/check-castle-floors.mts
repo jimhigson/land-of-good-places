@@ -14,12 +14,18 @@ import {
 } from '../src/world/building/floors.ts';
 import {
   BUILDING_BASE_Y,
+  CASTLE_WALL_HEIGHT,
+  castleToWorld,
+  facadeRoofToGarden,
+  gardenToFacadeRoof,
+  worldToCastle,
   LIFT_DOOR_Z,
   LIFT_STAND_X,
   insideInterior,
 } from '../src/world/building/layout.ts';
 import { ROOF_SLIDE_STEPS, stepsWalk } from '../src/world/slide/steps.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
+import { RealPlayer } from './realPlayer.mts';
 import { castleEntranceBand, castleExitBand } from '../src/world/building/Building.ts';
 import { bandContains } from '../src/world/tapSpacing.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
@@ -63,6 +69,12 @@ import { ROOF_PAVILION_X, ROOF_PAVILION_Z } from '../src/world/building/layout.t
  * 7. **The roof's wild pets are never inside anything solid** — the pavilion
  *    they used to walk through, a bench, a trough — on several random walks at
  *    three step sizes, and one put inside the pavilion comes out by itself.
+ *
+ * 8. **The roof garden by air** (Jim, 28 Dec 2026): the real `Player` with her
+ *    jet pack flies up from the grass and down onto the castle's roof at nine
+ *    spots, and is over the same spot of the roof garden, going as she was;
+ *    flies out over the battlement, and is in the air beside that stretch of
+ *    the wall; and comes down on solid ground. Without the pack she stays in.
  *
  * ## Proved red
  *
@@ -476,6 +488,139 @@ for (const floor of CASTLE_FLOORS) {
     pets.dispose();
     pets.root.removeFromParent();
   }
+}
+
+// ---------------------------------------------------------------------------
+// 8. The roof garden, by air.
+// ---------------------------------------------------------------------------
+
+{
+  const { building } = park.world;
+  // Everybody else out of the way: this is about her and the stone.
+  physics.world.forEachCollider((c) => {
+    const what = physics.infoOf(c)?.what ?? '';
+    if (what.startsWith('child: ') || what.startsWith('companion: ')) c.setEnabled(false);
+  });
+  const her = new RealPlayer(physics, 0, 30);
+  const { player } = her;
+  building.attachPlayer(player);
+  let pack = true;
+  player.wornJetpack = { get isWorn() { return pack; }, setThrust() {} } as never;
+  const DT = 1 / 60;
+  let elapsed = 0;
+  const step = (x: number, z: number, jump: boolean): void => {
+    her.step(DT, x, z, false, jump);
+    elapsed += DT;
+    building.update({ dt: DT, elapsed, playerPosition: player.position } as never);
+  };
+  const local = new Vector3();
+  const spaceNow = (): string => spaceAt(player.position.x, player.position.z);
+  /** Her place on whichever roof she is over, in the roof garden's metres, and her height over that roof. */
+  const onRoof = (): { x: number; z: number; up: number } => {
+    if (building.playerIsInside) {
+      return { x: player.position.x - CASTLE_ROOF.originX, z: player.position.z - CASTLE_ROOF.originZ, up: player.position.y - BUILDING_BASE_Y };
+    }
+    worldToCastle(player.position, local);
+    return { ...facadeRoofToGarden(local.x, local.z), up: local.y - CASTLE_WALL_HEIGHT };
+  };
+  const X = CASTLE_ROOF.halfX;
+  const Z = CASTLE_ROOF.halfZ;
+  const spots: readonly (readonly [string, number, number])[] = [
+    ['the middle', 0, 0],
+    ['the north side', 0, -Z * 0.88],
+    ['the south side', 0, Z * 0.88],
+    ['the west side', -X * 0.9, 0],
+    ['the east side', X * 0.9, 0],
+    ['the north-west tower', -X * 0.78, -Z * 0.72],
+    ['the north-east tower', X * 0.78, -Z * 0.72],
+    ['the south-west tower', -X * 0.78, Z * 0.72],
+    ['the south-east tower', X * 0.78, Z * 0.72],
+  ];
+  let flown = 0;
+  let left = 0;
+  let furthest = 0;
+  for (const [name, x, z] of spots) {
+    const say = (what: string): void => fail(`by air, ${name}: ${what}`);
+    // From the grass, out from the side of the castle nearest the spot.
+    const sideways = Math.abs(x) / X > Math.abs(z) / Z;
+    const outX = sideways ? Math.sign(x) : 0;
+    const outZ = sideways ? 0 : Math.sign(z) || 1;
+    const target = gardenToFacadeRoof(x, z);
+    const from = castleToWorld(local.set(sideways ? outX * 17 : target.x, 0, sideways ? target.z : outZ * 14), new Vector3());
+    building.releasePlayer();
+    player.teleport(from.x, from.z);
+    pack = true;
+    let last = onRoof();
+    const over = castleToWorld(local.set(target.x, CASTLE_WALL_HEIGHT, target.z), new Vector3());
+    for (let t = 0; t < 12 && !building.playerIsInside; t += DT) {
+      last = onRoof();
+      const dx = over.x - player.position.x;
+      const dz = over.z - player.position.z;
+      const there = Math.hypot(dx, dz) < 0.4;
+      // Up the side of the castle first, then across, then down.
+      const high = last.up > 2;
+      step(high && !there ? dx : 0, high && !there ? dz : 0, !there);
+    }
+    if (spaceNow() !== CASTLE_ROOF.space) {
+      say(`she flew over it and came down, and is in '${spaceNow()}' ${last.up.toFixed(2)} m over the castle's roof, not in '${CASTLE_ROOF.space}'`);
+      continue;
+    }
+    flown += 1;
+    const arrived = onRoof();
+    const off = Math.hypot(arrived.x - last.x, arrived.z - last.z);
+    furthest = Math.max(furthest, off);
+    if (off > 2.5) say(`she was over (${last.x.toFixed(2)}, ${last.z.toFixed(2)}) and arrived over (${arrived.x.toFixed(2)}, ${arrived.z.toFixed(2)}), ${off.toFixed(2)} m away`);
+    if (!player.isAirborne || player.verticalSpeed > -1) say(`she was falling, and arrived ${player.isAirborne ? `at ${player.verticalSpeed.toFixed(2)} m/s` : 'on the floor'}`);
+    for (let t = 0; t < 2; t += DT) step(0, 0, false);
+    const stood = onRoof();
+    if (spaceNow() !== CASTLE_ROOF.space || player.isAirborne || stood.up < -0.05 || stood.up > 6) {
+      say(`two seconds on she is in '${spaceNow()}', ${stood.up.toFixed(2)} m over its floor, ${player.isAirborne ? 'in the air' : 'stood'}`);
+      continue;
+    }
+
+    // Without the pack, at the battlement and jumping: in she stays.
+    pack = false;
+    for (let t = 0; t < 4; t += DT) step(outX, outZ, Math.floor(t * 2) % 2 === 0);
+    if (!building.playerIsInside) say('with no jet pack she got over the battlement');
+    if (player.riding) { say('she boarded the slide on the way out'); continue; }
+
+    // With it, from where she came down: up, and out.
+    pack = true;
+    player.teleportTo(floorX(CASTLE_ROOF, stood.x), BUILDING_BASE_Y + stood.up, floorZ(CASTLE_ROOF, stood.z));
+    let changes = 0;
+    let was = building.playerIsInside;
+    let leaving = onRoof();
+    for (let t = 0; t < 8 && building.playerIsInside; t += DT) {
+      leaving = onRoof();
+      step(leaving.up > 2.5 ? outX : 0, leaving.up > 2.5 ? outZ : 0, true);
+    }
+    if (building.playerIsInside) {
+      say(`flying out over the battlement she is still in '${spaceNow()}', at (${leaving.x.toFixed(2)}, ${leaving.z.toFixed(2)}), ${leaving.up.toFixed(2)} m up`);
+      continue;
+    }
+    left += 1;
+    const out = onRoof();
+    const alongWas = sideways ? leaving.z : leaving.x;
+    const alongNow = sideways ? out.z : out.x;
+    if (Math.abs(alongNow - alongWas) > 4) say(`she went out ${alongWas.toFixed(2)} m along the wall and came out ${alongNow.toFixed(2)} m along it`);
+    if (Math.abs(out.up - leaving.up) > 0.5) say(`she went out ${leaving.up.toFixed(2)} m over the roof and came out ${out.up.toFixed(2)} m over it`);
+    if (!player.isFlying) say('she was flying, and came out not flying');
+    // Turning about at the edge, and then down.
+    was = building.playerIsInside;
+    for (let t = 0; t < 1.2; t += DT) {
+      step(Math.floor(t * 10) % 2 === 0 ? outX : -outX, Math.floor(t * 10) % 2 === 0 ? outZ : -outZ, true);
+      if (building.playerIsInside !== was) changes += 1;
+      was = building.playerIsInside;
+    }
+    if (changes > 0) say(`wavering at the edge changed her space ${changes} times`);
+    for (let t = 0; t < 1; t += DT) step(outX, outZ, false);
+    for (let t = 0; t < 5; t += DT) step(0, 0, false);
+    if (spaceNow() !== SPACE_GARDEN || player.isAirborne) say(`six seconds after she let go she is in '${spaceNow()}', ${player.isAirborne ? 'still in the air' : 'stood'}`);
+  }
+  process.stderr.write(
+    `check:castle-floors — by air: ${flown} of ${spots.length} flights came down in the roof garden, at most ` +
+      `${furthest.toFixed(2)} m from the same spot; ${left} went out over the battlement again.\n`,
+  );
 }
 
 // ---------------------------------------------------------------------------

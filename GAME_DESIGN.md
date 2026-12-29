@@ -751,7 +751,14 @@ and control where you fly instead of walking."*
   discoverable instruction there is.*
 - **The jet pack is an outdoors thing.** It does nothing inside the castle,
   where a floor is 3.6 m below the one above and there is no ceiling to stop
-  her going through it.
+  her going through it. (The roof garden is outdoors, so it works there.)
+- **Fly onto the castle's roof and she is on the roof garden**, at the same spot
+  of it and still flying if she was; fly out over its battlements and she is back
+  in the air beside the castle (Jim, 28 Dec 2026). Without a jet pack the
+  battlements still hold her in.
+- **Flying works by touch alone**: one finger holds the fly button and another
+  on the park steers her, the way it is from her; or tap where to go first, a
+  roof or past a battlement too, then hold the button. A mouse does the second.
 - **Her whole parade takes off with her**, each one wearing its own jet pack.
 
 *This is squarely a CONTROL RULE feature and it obeys it: steering in the air
