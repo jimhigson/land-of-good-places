@@ -4585,6 +4585,7 @@ export class Game {
       if (pass) pass.keepFar = air;
       const backdrop = (): void => {
         this.world.water.beforeScreen(renderer, this.engine.scene, camera);
+        if (pass?.depth) this.world.ferrisWheel.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (inked) renderer.clear(true, true, true);
         this.sky.render(renderer);

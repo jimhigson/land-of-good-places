@@ -1,4 +1,4 @@
-import { Group, Quaternion, Raycaster, Vector2, Vector3, type Object3D } from 'three';
+import { Group, Quaternion, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three';
 import { clamp01, smoothstep } from '../../core/mathUtils';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { RideCamera } from '../../core/RideCamera';
@@ -9,6 +9,7 @@ import type { Physics } from '../../physics/Physics';
 import { terrainHeight } from '../terrain';
 import { placedEntry } from '../parkLayout';
 import type { CloudBand } from './clouds';
+import type { Dust } from './dust';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { FIRE_LEFT_BEHIND, HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
 import { closeBy, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
@@ -259,6 +260,7 @@ export class FerrisWheelRide implements GameSystem {
   private readonly lookedAt = { yaw: 0, pitch: 0, near: 0 };
   private readonly stoodAt = new Vector3();
   private readonly turn = new Quaternion();
+  private dust: Dust | null = null;
   private alien: SpaceFriend | null = null;
   private ripika: SpaceFriend | null = null;
   private nebula: SpaceFriend | null = null;
@@ -331,7 +333,7 @@ export class FerrisWheelRide implements GameSystem {
   private build(companion: string | null): void {
     const kit = FERRIS_SHOW.loaded;
     if (!kit) throw new Error('FerrisWheelRide: built before the sky show was loaded');
-    const { createCloudBand, createSpaceShow, createAlienSaucer, createSpaceRipika, createSweetieNebula, createSpaceTurtles, createSparks, createBoosterFire } = kit;
+    const { createCloudBand, createSpaceShow, createAlienSaucer, createSpaceRipika, createSweetieNebula, createSpaceTurtles, createSparks, createBoosterFire, createDust } = kit;
     this.calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.clouds = createCloudBand(this.boardX, this.boardZ);
     this.group.add(this.clouds.root);
@@ -380,6 +382,8 @@ export class FerrisWheelRide implements GameSystem {
     this.carInFront = false;
 
     // Her fire is outside the car, in the world: added after the car has its layer.
+    this.dust = createDust(this.gondola.root);
+    this.group.add(this.dust.root);
     this.fire = createBoosterFire(carKindAt(this.car));
     this.fire.mesh.visible = false;
     this.gondola.car.add(this.fire.mesh);
@@ -415,6 +419,11 @@ export class FerrisWheelRide implements GameSystem {
     try { add([gondola.carriage], VIEWMODEL_LAYER); } finally { this.setCarLayer(this.carInFront ? VIEWMODEL_LAYER : 0); }
     this.showPark(false);
     try { add([gondola.carriage, clouds.root, this.show], 0); } finally { this.showPark(true); }
+  }
+
+  /** Before the screen is touched, once it is known how far everything in the picture is: the dust she flies through (`dust.ts`). */
+  beforeAir(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: Texture): void {
+    if (this.dust?.about) this.dust.before(renderer, camera, depth);
   }
 
   /** The park and the wheel in it, there or away. */
@@ -492,6 +501,8 @@ export class FerrisWheelRide implements GameSystem {
     this.clouds = null;
     this.space?.dispose();
     this.space = null;
+    this.dust?.dispose();
+    this.dust = null;
     this.alien?.dispose();
     this.alien = null;
     this.ripika?.dispose();
@@ -743,6 +754,7 @@ export class FerrisWheelRide implements GameSystem {
     this.sparks?.update(dt);
     this.aimCamera(dt);
     this.showFlight();
+    this.dust?.update(dt, height * FLIGHT_METRES, climbing(this.clock) * FLIGHT_METRES, height, this.calm);
 
     this.fireCues();
 
