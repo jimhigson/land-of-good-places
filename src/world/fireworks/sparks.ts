@@ -64,8 +64,8 @@ export function facingOf(kind: PictureKind, burst: Vector3): { readonly right: V
   return { right, up: back.cross(right) };
 }
 
-/** A picture: every spark flies out to its own place in the drawing, hangs, and falls. */
-function pictureOf(kind: PictureKind, shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane {
+/** A picture: every spark flies out to its own place in the drawing, hangs, and falls. How it is held, if it has wheels. */
+function pictureOf(kind: PictureKind, shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane | null {
   const burst = new Vector3(shell.x, shell.y, shell.z);
   const { right, up } = facingOf(kind, burst);
   const drawing = drawPicture(kind);
@@ -103,7 +103,7 @@ function pictureOf(kind: PictureKind, shell: Shell, rng: Rng, calm: boolean, out
       }
     }
   }
-  return { right, up, turn: drawing.wheel > 0 ? drift / (drawing.wheel * shell.size) : 0 };
+  return drawing.wheel > 0 ? { right, up, turn: drift / (drawing.wheel * shell.size) } : null;
 }
 
 function sparksOf(shell: Shell, rng: Rng, calm: boolean, out: Spark[]): Plane | null {
@@ -221,8 +221,7 @@ export function buildSparks(shells: readonly Shell[], calm = false): Sparks {
   const sparks: Spark[] = [];
   let moving: Plane | undefined;
   for (const shell of shells) {
-    const plane = sparksOf(shell, rng, calm, sparks);
-    if (plane && plane.turn > 0) moving = plane;
+    moving = sparksOf(shell, rng, calm, sparks) ?? moving;
   }
   return buildSparkMesh(sparks, 'fireworks:sparks', undefined, moving);
 }

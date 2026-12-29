@@ -14,6 +14,7 @@
  *    is in the frame and clear of the button, it is square to the camera, its
  *    right is the screen's right, and nothing in the park stands before it.
  * 3. **It has the sky to itself**: no other shell bursts while it hangs.
+ * 4. **Asked for less motion**, the train stands still.
  *
  * Control first: the same measures, with the camera turned about, moved to the
  * side, and moved behind the picture, must each find fault.
@@ -26,6 +27,7 @@ import { IsoCamera } from '../src/core/IsoCamera.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 import { drawPicture } from '../src/world/fireworks/pictures.ts';
+import { buildSparks } from '../src/world/fireworks/sparks.ts';
 import { PICTURES, pictureShotAt, SET_PIECES, SHELLS, SHOTS } from '../src/world/fireworks/programme.ts';
 
 /** How long a picture must be there to be seen, seconds. */
@@ -232,6 +234,17 @@ for (const kind of PICTURES) {
   tryFrom('from the side', (eye) => (eye.position.copy(middle).addScaledVector(uniforms['uRight']!.value.clone().transformDirection(mesh.matrixWorld), 70), eye.lookAt(middle)), 'degrees from the camera');
   tryFrom('too close', (eye) => eye.position.lerp(middle, 0.7), 'out of the frame');
   say(`${kind}: ${drawing.points.length} points, opens ${piece.at.toFixed(1)} s in, whole for ${clearFor.toFixed(1)} s`);
+}
+
+// Asked for less motion: the train stands still, its wheels still round.
+{
+  const calm = buildSparks(SHELLS, true).mesh;
+  const held = calm.geometry.getAttribute('aHang') as InstancedBufferAttribute;
+  const { uRight, uUp, uTurn } = (calm.material as unknown as { uniforms: Record<string, { value: Vector3 & number }> }).uniforms;
+  let going = 0;
+  for (let i = 0; i < held.count; i += 1) if (held.getY(i) !== 0) going += 1;
+  if (going > 0 || uTurn!.value !== 0) fail(`with less motion asked for, ${going} sparks of the pictures still travel`);
+  if (Math.abs(uRight!.value.length() - 1) > 1e-6 || Math.abs(uUp!.value.length() - 1) > 1e-6) fail("with less motion asked for, the train's wheels are not held as it is");
 }
 
 say(`${life.count} sparks in the show, one draw; park ${PARK_SEED}`);
