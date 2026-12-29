@@ -181,7 +181,7 @@ export class InkPass {
       const inked = noInkOf(material) === null && laid === null;
       const draw = this.material(object, geometry, material.side);
       // A part made of several colours is several parts: a merged mesh carries its parts' colours.
-      draw.uniforms['byColour']!.value = inked && geometry.getAttribute('color')?.itemSize === 3 ? 1 : 0;
+      draw.uniforms['byColour']!.value = inked && (geometry.getAttribute('color')?.itemSize ?? 0) >= 3 ? 1 : 0;
       const mixed = inked ? Math.imul(object.id, 40503) & 0xffff : 0;
       // What is laid in the ground must win over it here as it does on the screen.
       draw.polygonOffset = material.polygonOffset;

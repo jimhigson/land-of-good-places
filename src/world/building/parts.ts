@@ -61,7 +61,7 @@ export function interiorMaterial(
   });
 }
 
-const INTERIOR_LIFT = 0.16;
+export const INTERIOR_LIFT = 0.16;
 
 /**
  * Glass: barely there, never casts a shadow, always lets the park through.
