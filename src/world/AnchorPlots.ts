@@ -16,6 +16,7 @@ import type { Frame } from './geo';
 import { placeOnSphere, standOnSphere, terrainHeight, tiltToSphere, upAt } from './terrain';
 import { bendOntoSphere, sphereGridSegments, unwarpFromSphere } from './geo/warp';
 import { ANCHORS, anchorGroupName, type AnchorDefinition, type AnchorId } from './anchors';
+import type { CarKind } from '../minigames/ferrisWheel/carPlan';
 import { createFerrisWheelProp, type FerrisWheelProp } from '../minigames/ferrisWheel/wheelProp';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
@@ -216,11 +217,32 @@ export class AnchorPlots implements GameSystem {
    * Shows or hides the park's ferris wheel.
    *
    * Hidden for the length of a ride: `world/ferrisWheel/FerrisWheelRide.ts`
-   * brings its own wheel with it (the gondola carries the rim and spokes it
-   * hangs from), so leaving this one up puts two wheels on screen at once.
+   * draws the same wheel round her, so this one as well would be a second.
    */
   setFerrisWheelVisible(visible: boolean): void {
     this.ferrisWheel?.setVisible(visible);
+  }
+
+  /** The wheel's car at the launch pad now, and the wheel stood with a car there. */
+  /** Stands `target` in the ferris wheel's hub, for the ride to hang its wheel there. */
+  standAtFerrisHub(target: Object3D): void {
+    this.ferrisWheel?.poseAtHub(target);
+  }
+
+  /** Turns the ferris wheel to the nearer car of this kind. */
+  bringFerrisCar(kind: CarKind): void {
+    this.ferrisWheel?.bringCar(kind);
+  }
+
+  get bringingFerrisCar(): boolean {
+    return this.ferrisWheel?.bringing ?? false;
+  }
+
+  get ferrisCarAtThePad(): number {
+    return this.ferrisWheel?.carAtThePad ?? 0;
+  }
+  standFerrisWheelAt(car: number): void {
+    this.ferrisWheel?.standAt(car);
   }
 
   setPlaceholderVisible(id: AnchorId, visible: boolean): void {

@@ -147,7 +147,7 @@ export function hotelResidents(
       const rng = new Rng(seed);
       // Her look is drawn in one fixed order from her own stream — the order is
       // the guest (`residentLook`, the one owner, shared with the library).
-      const look = residentLook(rng);
+      const look = residentLook(rng, index);
       const model = new CharacterModel(look.colours, look.options);
       parent.add(model.root);
       residents.push({

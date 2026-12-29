@@ -388,12 +388,8 @@ const CLOUD_TINT = new Color(0.9, 0.97, 1.08);
 
 /** What the fireworks make of the sky while they last ({@link DayNight.setShowLook}). */
 export interface ShowLook {
-  /** The time of day drawn, 0..1 as the park's clock. */
-  time: number;
   fogNear: number;
   fogFar: number;
-  /** 0..1: how far the sky has gone from the clock's own to deep night all the way down. */
-  dark: number;
   /** Light there always is on everything, so faces are never lost. */
   fill: number;
   /** The bursts' light on the park, 0..1, its colour, and which way it comes from. */
@@ -402,11 +398,42 @@ export interface ShowLook {
   readonly from: Vector3;
 }
 
-/** The fireworks' night: deep indigo, a little lighter at the horizon, and never black. */
-const SHOW_SKY_TOP = new Color(0x070a20);
-const SHOW_SKY_BOTTOM = new Color(0x0e1433);
 /** How hard a burst shines on the park at its brightest. */
 const SHOW_LIGHT = 1.5;
+
+/** How much of the sun is gone before it is night: all but its very last light. */
+const SUN_GONE = 0.95;
+
+/** How dark it is by the clock, 0..1: the sun crosses the horizon in the middle of it. */
+function clockNightOf(sunUp: number): number {
+  return 1 - smoothstep(-0.12, 0.12, sunUp);
+}
+
+/** Which way the sun is at `time`: sunrise in the east (+X) at 0.25, noon overhead, sunset in the west. It leans north so midday shadows fall towards the camera and the park never looks flat. */
+function sunAt(time: number, into: Vector3): Vector3 {
+  const theta = (sunArc(time) - 0.25) * TAU;
+  return into.set(Math.cos(theta), Math.sin(theta), -0.42 * Math.sin(theta) - 0.28).normalize();
+}
+
+/**
+ * **Whether it is night in the park** at `time`, the one answer to it: the
+ * lamps are lit and the sun is right down. By the clock that is from two
+ * minutes to seven in the evening until twenty to six in the morning.
+ */
+export function isNightAt(time: number): boolean {
+  return (time > FAIRY_LIGHT_ON || time < FAIRY_LIGHT_OFF) && clockNightOf(sunAt(time, _nightSun).y) >= SUN_GONE;
+}
+const _nightSun = new Vector3();
+
+/** Dims `colour` to be no brighter than `most`, and the more it has to, the more of that one's own hue it takes. */
+function noLighterThan(colour: Color, most: number): void {
+  const share = brightness(MIX_B.setHex(most)) / brightness(colour);
+  if (share < 1) colour.multiplyScalar(share).lerp(MIX_B, (1 - share) * 0.7);
+}
+
+function brightness({ r, g, b }: Color): number {
+  return r * 0.3 + g * 0.55 + b * 0.15;
+}
 
 /** Moves `point` along `axis` to the nearest whole number of `step`s. */
 function toStep(point: Vector3, axis: Readonly<Vector3>, step: number): void {
@@ -461,6 +488,7 @@ export class DayNight implements GameSystem {
   private time = gameStore.get().world.timeOfDay;
   private days = gameStore.get().world.dayCount;
   private nightFactorValue = 0;
+  private clockNightValue = 0;
   private lightsOnValue = false;
   private paused = false;
   /**
@@ -605,6 +633,11 @@ export class DayNight implements GameSystem {
     return this.nightFactorValue;
   }
 
+  /** How dark it is down in the park by the clock alone, wherever the sky is taken. */
+  get clockNight(): number {
+    return this.clockNightValue;
+  }
+
   /** How far towards space the sky is taken. See {@link setSpaceFactor}. */
   get spaceFactor(): number {
     return this.spaceFactorValue;
@@ -642,6 +675,21 @@ export class DayNight implements GameSystem {
     return this.time;
   }
 
+  /** Whether it is night now, by the clock: see {@link isNightAt}. */
+  get isNight(): boolean {
+    return isNightAt(this.time);
+  }
+
+  /**
+   * **Stops the time of day where it is, and lets it go on from there** (the
+   * fireworks: Jim, 29 Dec 2026, *"time shouldn't pass during the display"*).
+   * Only the clock: everything in the park goes on moving, the weather too.
+   */
+  holdClock(held: boolean): void {
+    this.clockHeld = held;
+  }
+  private clockHeld = false;
+
   /**
    * World-space direction *towards* the sun — the real sun, even at night when
    * it is below the horizon and lighting nothing. (It used to be flipped to
@@ -652,7 +700,7 @@ export class DayNight implements GameSystem {
   }
 
   /** Towards whichever of the two is up, whose shadows they are. */
-  private get castingFrom(): Vector3 {
+  get castingFrom(): Readonly<Vector3> {
     return this.moonIsKey ? this.moonDirection : this.sunDirection;
   }
 
@@ -716,11 +764,11 @@ export class DayNight implements GameSystem {
 
   /**
    * **The sky for the fireworks** (`world/fireworks/`, issue #1043): while a
-   * look is set the park is drawn at its `time`, its sky `dark` as deep night and its
-   * haze pushed out to `fogNear`/`fogFar`, lit by `glow` of `glowColour`; the park's
-   * own clock stands still meanwhile, and `null` gives the park back exactly
-   * the evening — or morning — it had. The object is read every frame, so the
-   * show writes into one it keeps.
+   * look is set the sky is the park's own, clouds and all, but never lighter than
+   * at midnight, so a burst shows at dusk and at first light too; the haze is
+   * pushed out to `fogNear`/`fogFar`, and `glow` of `glowColour` lights the
+   * park. `null` gives it back as it was. The object is read every frame, so
+   * the show writes into one it keeps.
    */
   setShowLook(look: Readonly<ShowLook> | null): void {
     this.showLook = look;
@@ -809,7 +857,7 @@ export class DayNight implements GameSystem {
   }
 
   update(context: FrameContext): void {
-    if (!this.paused && !this.showLook) {
+    if (!this.paused && !this.clockHeld) {
       this.time += context.dt / DAY_LENGTH_SECONDS;
       while (this.time >= 1) {
         this.time -= 1;
@@ -830,7 +878,7 @@ export class DayNight implements GameSystem {
     this.ambientLight.visible = !this.indoors;
 
     if (!this.indoors) {
-      this.applyLook(this.showLook?.time ?? this.time);
+      this.applyLook(this.time);
       if (this.showLook) this.applyShowLook(this.showLook);
       this.followPlayer(context.playerPosition);
     } else {
@@ -1029,13 +1077,9 @@ export class DayNight implements GameSystem {
    * immediately after this returns).
    */
   private applyWakeSky(time: number): void {
-    const theta = (sunArc(time) - 0.25) * TAU;
-    const sunDirection = this.wakeSunDirection
-      .set(Math.cos(theta), Math.sin(theta), -0.42 * Math.sin(theta) - 0.28)
-      .normalize();
+    const sunDirection = sunAt(time, this.wakeSunDirection);
     const altitude = Math.asin(clamp(sunDirection.y, -1, 1));
-    const daylight = smoothstep(-0.12, 0.12, sunDirection.y);
-    const nightFactor = Math.max(1 - daylight, this.spaceFactorValue);
+    const nightFactor = Math.max(clockNightOf(sunDirection.y), this.spaceFactorValue);
 
     const sky = weathered(sampleSkyKeys(time), this.weather);
     const look = this.spaceFactorValue > 0 ? mixKeys(sky, SPACE_KEY, this.spaceFactorValue) : sky;
@@ -1114,22 +1158,16 @@ export class DayNight implements GameSystem {
    */
   private applyLook(time: number): void {
     // --- sun position ----------------------------------------------------
-    // Sunrise at t=0.25 in the east (+X), noon overhead, sunset in the west.
-    // The arc leans north so midday shadows fall towards the camera and the
-    // park never looks flat.
-    const theta = (sunArc(time) - 0.25) * TAU;
-    this.sunDirection
-      .set(Math.cos(theta), Math.sin(theta), -0.42 * Math.sin(theta) - 0.28)
-      .normalize();
+    sunAt(time, this.sunDirection);
 
     const altitude = Math.asin(clamp(this.sunDirection.y, -1, 1));
-    const daylight = smoothstep(-0.12, 0.12, this.sunDirection.y);
     // Two different nights, and they are not interchangeable. `clockNight` is
     // how dark it actually is down there, and is what the *fog distances* are
     // built from — space then pushes those the other way. `nightFactorValue`
     // is how dark the sky is being asked to look, space included, and is what
     // the park's lights come on by. See `setSpaceFactor`.
-    const clockNight = 1 - daylight;
+    const clockNight = clockNightOf(this.sunDirection.y);
+    this.clockNightValue = clockNight;
     this.nightFactorValue = Math.max(clockNight, this.spaceFactorValue);
 
     // Hysteresis on the fairy lights so they don't flicker around the
@@ -1263,17 +1301,14 @@ export class DayNight implements GameSystem {
 
   /** The fireworks' own sky, haze and light, over the look just applied — see {@link setShowLook}. */
   private applyShowLook(look: Readonly<ShowLook>): void {
-    // Deep night right down to the horizon, stars and all.
+    const midnight = SKY_KEYS[0] as SkyKey;
     const uniforms = this.sky.uniforms;
-    (uniforms.uTopColour as { value: Color }).value.lerp(SHOW_SKY_TOP, look.dark);
-    (uniforms.uBottomColour as { value: Color }).value.lerp(SHOW_SKY_BOTTOM, look.dark);
-    (uniforms.uHorizonStrength as { value: number }).value *= 1 - look.dark;
-    const stars = uniforms.uStarStrength as { value: number };
-    stars.value = Math.max(stars.value, look.dark);
-    this.sky.setSpace(Math.max(this.spaceFactorValue, look.dark));
+    noLighterThan((uniforms.uTopColour as { value: Color }).value, midnight.top);
+    noLighterThan((uniforms.uBottomColour as { value: Color }).value, midnight.bottom);
+    noLighterThan((uniforms.uHorizonColour as { value: Color }).value, midnight.horizon);
     const fog = this.scene.fog;
     if (fog instanceof Fog) {
-      fog.color.lerp(SHOW_SKY_BOTTOM, look.dark);
+      noLighterThan(fog.color, midnight.fog);
       fog.near = Math.max(fog.near, look.fogNear);
       fog.far = Math.max(fog.far, look.fogFar);
       this.noteFog(fog, 0);
@@ -1449,7 +1484,7 @@ function weathered(look: SkyKey, weather: Readonly<WeatherMix>): SkyKey {
 /** `hex` drained towards a soft blue-grey as bright as itself, or `deeper` towards its own full colour. */
 function cloudy(hex: number, grey: number, deeper: number): number {
   MIX_A.setHex(hex);
-  const bright = MIX_A.r * 0.3 + MIX_A.g * 0.55 + MIX_A.b * 0.15;
+  const bright = brightness(MIX_A);
   MIX_B.copy(CLOUD_TINT).multiplyScalar(bright);
   MIX_A.lerp(MIX_B, grey - 0.18 * deeper);
   MIX_A.r = clamp01(MIX_A.r);

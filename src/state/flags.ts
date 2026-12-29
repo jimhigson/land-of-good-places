@@ -24,9 +24,12 @@ class SaveFlags {
   private whatsNewSeenIdValue: number | null = null;
   private hotelKeyFlag = false;
   private bookPrizeSeenFlag = false;
+  private ferrisTalkHeardFlag = false;
   private keebKerbReachedValue = 0;
   private readonly reptileBabiesFoundValue = new Set<number>();
   private longBookValue: SavedLongBook = { v: 1, done: [] };
+  private keebStoriesValue: readonly string[] = [];
+  private keebStoriesBegunValue: readonly string[] = [];
   private changes = 0;
 
   /**
@@ -45,11 +48,14 @@ class SaveFlags {
     if (flags.dexPrizeSeen !== undefined) this.dexPrizeSeenFlag = flags.dexPrizeSeen;
     if (flags.hotelKey !== undefined) this.hotelKeyFlag = flags.hotelKey;
     if (flags.bookPrizeSeen !== undefined) this.bookPrizeSeenFlag = flags.bookPrizeSeen;
+    if (flags.ferrisTalkHeard !== undefined) this.ferrisTalkHeardFlag = flags.ferrisTalkHeard;
     if (flags.whatsNewSeenId !== undefined) this.whatsNewSeenIdValue = flags.whatsNewSeenId;
     if (flags.keebKerbReached !== undefined) this.keebKerbReachedValue = Math.max(0, Math.floor(flags.keebKerbReached));
     this.reptileBabiesFoundValue.clear();
     for (const index of flags.reptileBabiesFound ?? []) this.reptileBabiesFoundValue.add(index);
     this.longBookValue = flags.longBook ?? { v: 1, done: [] };
+    this.keebStoriesValue = flags.keebStories ?? [];
+    this.keebStoriesBegunValue = flags.keebStoriesBegun ?? [];
     this.changes += 1;
   }
 
@@ -67,10 +73,13 @@ class SaveFlags {
       dexPrizeSeen: boolean;
       hotelKey: boolean;
       bookPrizeSeen: boolean;
+      ferrisTalkHeard?: boolean;
       whatsNewSeenId?: number;
       keebKerbReached?: number;
       reptileBabiesFound?: number[];
       longBook?: SavedLongBook;
+      keebStories?: readonly string[];
+      keebStoriesBegun?: readonly string[];
     } = {
       createdCharacter: this.createdCharacterFlag,
       arrivedByBus: this.arrivedByBusFlag,
@@ -81,12 +90,15 @@ class SaveFlags {
     // Omitted rather than null: `exactOptionalPropertyTypes`, and "never seen
     // one" is exactly what an absent field means everywhere else in the save.
     if (this.whatsNewSeenIdValue !== null) flags.whatsNewSeenId = this.whatsNewSeenIdValue;
+    if (this.ferrisTalkHeardFlag) flags.ferrisTalkHeard = true;
     // Omitted at 0 for the same reason: "never got past the first level" is
     // what an absent field means.
     if (this.keebKerbReachedValue > 0) flags.keebKerbReached = this.keebKerbReachedValue;
     // Omitted when none are found, for the same reason.
     if (this.reptileBabiesFoundValue.size > 0) flags.reptileBabiesFound = [...this.reptileBabiesFoundValue].sort((a, b) => a - b);
     if (this.longBookValue.at || this.longBookValue.done.length > 0) flags.longBook = this.longBookValue;
+    if (this.keebStoriesValue.length > 0) flags.keebStories = this.keebStoriesValue;
+    if (this.keebStoriesBegunValue.length > 0) flags.keebStoriesBegun = this.keebStoriesBegunValue;
     return flags;
   }
 
@@ -104,6 +116,28 @@ class SaveFlags {
   markReptileBabyFound(index: number): void {
     if (this.reptileBabiesFoundValue.has(index)) return;
     this.reptileBabiesFoundValue.add(index);
+    this.changes += 1;
+  }
+
+  /** The stories she has watched to their end in Keeb-Kerb's house, by name, the latest last. Replaced whole, never changed in place. */
+  get keebStories(): readonly string[] {
+    return this.keebStoriesValue;
+  }
+
+  markKeebStorySeen(name: string): void {
+    if (this.keebStoriesValue.at(-1) === name) return;
+    this.keebStoriesValue = [...this.keebStoriesValue.filter((seen) => seen !== name), name];
+    this.changes += 1;
+  }
+
+  /** The stories that have begun for her there, seen out or not, the latest last. Those an older save says she saw began before any it does not know of. */
+  get keebStoriesBegun(): readonly string[] {
+    return [...this.keebStoriesValue.filter((seen) => !this.keebStoriesBegunValue.includes(seen)), ...this.keebStoriesBegunValue];
+  }
+
+  markKeebStoryBegun(name: string): void {
+    if (this.keebStoriesBegunValue.at(-1) === name) return;
+    this.keebStoriesBegunValue = [...this.keebStoriesBegun.filter((begun) => begun !== name), name];
     this.changes += 1;
   }
 
@@ -147,6 +181,21 @@ class SaveFlags {
   markDexPrizeSeen(): void {
     if (this.dexPrizeSeenFlag) return;
     this.dexPrizeSeenFlag = true;
+    this.changes += 1;
+  }
+
+  /**
+   * She has heard the Space Ferris Wheel's keeper out, as far as "Which car
+   * style would you like?": from then on that is all they ask (Jim, 29 Dec
+   * 2026: *"shorter version after the first time"*).
+   */
+  get ferrisTalkHeard(): boolean {
+    return this.ferrisTalkHeardFlag;
+  }
+
+  markFerrisTalkHeard(): void {
+    if (this.ferrisTalkHeardFlag) return;
+    this.ferrisTalkHeardFlag = true;
     this.changes += 1;
   }
 

@@ -1,5 +1,6 @@
 import { iconSvg } from '../core/icons';
 import { screens } from '../core/input/Screens';
+import { PHOTO_ASPECT } from './photoShape';
 import { savePhoto } from './savePhoto';
 
 /**
@@ -22,6 +23,7 @@ export class PhotoPrint {
     this.url = URL.createObjectURL(file);
     this.root = document.createElement('div');
     this.root.className = 'selfie-print';
+    this.root.style.setProperty('--photo-shape', String(PHOTO_ASPECT));
     this.root.setAttribute('role', 'dialog');
     this.root.setAttribute('aria-modal', 'true');
     this.root.setAttribute('aria-label', 'Your selfie');

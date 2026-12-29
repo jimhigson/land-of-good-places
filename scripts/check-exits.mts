@@ -109,6 +109,7 @@
  * - `bus-lets-go-early`: the cat bus lets her companion out of its seat as she
  *   starts walking, as it did before PR #742's QA, while she is still outside
  *   the park's bounds — 4c's stepping off must find it flung.
+ * - `host-in-doorway`: Keeb-Kerb stood in his own doorway instead of beside it.
  * - `bus-in-backpack`: the cat bus with no seat for her companion, as it was
  *   before PR #722's follow-up — 4c must find a ride with nobody beside her.
  * - `companions-in`: the park pocket control with her line left in the pocket
@@ -141,6 +142,8 @@ import { putDown, SEARCH_REACH, WALK_AWAY } from '../src/world/dismount.ts';
 import { PEOPLE_GROUPS, Physics, SKIN, type Collider } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { NAV_CELL } from '../src/world/NavGrid.ts';
+import { KEEB_HOUSE_ARCH_FRONT_Z } from '../src/world/keebHouse/dimensions.ts';
+import { KEEB_HOUSE_DOOR_REACH } from '../src/world/keebHouse/layout.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
@@ -597,7 +600,7 @@ scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
 const PROVE = process.env['EXITS_PROVE'] ?? '';
-const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling'];
+const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling', 'host-in-doorway'];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`EXITS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 if (PROVE === 'bus-lets-go-early') {
   const arrival = world.entrance.arrival as unknown as { companionSeatPose(seat: unknown): boolean; playerPose: { walking: boolean } } | null;
@@ -906,6 +909,13 @@ function companionsAboard(holder: RideHolder, before: number): void {
  * put-down rule's tolerance), none on the railway (the train's own answer).
  * A companion in a bed or at the pets' table is where its routine put it, and
  * is not asked where it stands.
+ *
+ * **Open: the reptile house's tortoise walks into a pet stood on its lap**, and
+ * whether one stands there turns on where it had pottered to. Counted on 29 Dec
+ * 2026: main b0fe337d9, 0 of 4 whole runs (three with the start moved on a
+ * little) and 0 of 180 rides alone, but 1 of 60 with a pet put by the lap's
+ * first bend as she hopped off; the ferris booth's branch, red on its commit
+ * 105086f43 and green on the next, with no pet or tortoise code changed.
  */
 function companionsBack(what: string, before: number): void {
   const line = parade.lineNow();
@@ -1331,7 +1341,7 @@ const COME_TO_REST = 0.6;
  * holds the search to this, and `EXITS_PROVE=count-falling` counts the falls
  * again.
  */
-function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
+function bodyReaches(from: Vector3, door: { x: number; z: number }, jumps: readonly boolean[] = [false, true]): number {
   const dt = 1 / 30;
   const hold = (input: typeof still, seconds: number): void => {
     for (let t = 0; t < seconds; t += dt) {
@@ -1353,7 +1363,7 @@ function bodyReaches(from: Vector3, door: { x: number; z: number }): number {
     const at = open.shift()!;
     places += 1;
     for (let k = 0; k < 8 && best > REACHED; k += 1) {
-      for (const jump of [false, true]) {
+      for (const jump of jumps) {
         const stick = stickAlong(Math.sin((k * Math.PI) / 4), Math.cos((k * Math.PI) / 4));
         player.position.copy(at);
         player.previousPosition.copy(at);
@@ -2715,7 +2725,7 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
 // (`PlatformWait` — no chip to press), and she is let go between platforms —
 // `Player.letGo`, what "Next day" does — and then taken again and ended
 // between platforms the way a child ends it: Escape, Start, B or the touch
-// End ride button (`Game.endableRide` → `ParkTrain.endRide`), which jumps her
+// ✕ button (`Game.endableRide` → `ParkTrain.endRide`), which jumps her
 // train into the next station at once and sets her down on its platform —
 // or, the train ahead in the way of the jump, sets her down there anyway and
 // lets the train run on in its own time.
@@ -2738,7 +2748,7 @@ if (inPart('rides')) {
     player.letGo();
     judge('the train (let go between platforms)', startedAt, 'the train', 'Player.letGo', 0);
   }
-  const ended = 'the train (ended between platforms: Escape, Start, B or End ride)';
+  const ended = 'the train (ended between platforms: Escape, Start, B or the ✕)';
   const train = boardAtPlatform() ? world.train.ridden : null;
   if (!train) {
     fail(`${ended}: no train took her from the platform she stood on in ${TRAIN_LAP_SECONDS} s, so ending it between platforms asserts nothing`);
@@ -2844,6 +2854,8 @@ for (const [label, go] of [
   ['the /axolotl link', () => world.boardStallRide('fountainAxolotl')],
   ['the /planetarium-door link', () => world.planetarium.requestEnterDoor()],
   ['the /keeb-house link', () => world.boardStallRide('keebHouseDoor')],
+  ['the run up to the wheel, /ferris', () => world.boardStallRide('spaceFerrisWheelWalkUp')],
+  ['the /ferris-wheel link', () => world.boardStallRide('spaceFerrisWheelStand')],
   // Last: it brings some of the park's children to stand round her.
   ['the /snowballs link', () => world.boardStallRide('snowballs')],
 ] as const) {
@@ -2865,6 +2877,38 @@ for (const [label, go] of [
   arrivals.push(`${label}: now in ${spaceAt(player.position.x, player.position.z)}, out=${out.out}`);
   if (!out.out) fail(`${label}: put her where she cannot walk out — ${out.why}`);
   judgeWalkAway(label);
+}
+
+// Keeb-Kerb at his own front door, come out and solid: she still gets from the
+// path to the doormat, on to the door, and off again, her pets with her.
+if (inPart('rides')) {
+  settle();
+  SPACES[0]!.enter();
+  tick(0.2);
+  const host = world.keebHouse;
+  if (!world.boardStallRide('keebHouseDoor')) fail('Keeb-Kerb at his door: she could not be stood on the doormat');
+  const mat = player.position.clone();
+  tick(6);
+  const him = host.atHome;
+  if (!him) fail('Keeb-Kerb at his door: he never came out');
+  else {
+    if (PROVE === 'host-in-doorway') him.position.set(0, 0, KEEB_HOUSE_ARCH_FRONT_Z + 0.4);
+    world.physics.step(1 / 30);
+    const inPark = (z: number): Vector3 => host.root.localToWorld(new Vector3(0, 0, z));
+    const door = inPark(KEEB_HOUSE_ARCH_FRONT_Z);
+    const path = inPark(KEEB_HOUSE_DOOR_REACH + 5);
+    const his = him.getWorldPosition(new Vector3());
+    const said: string[] = [];
+    for (const [what, from, to] of [['from the path to the doormat', path, mat], ['from the doormat to the door', mat, door], ['from the doormat to the path', mat, path]] as const) {
+      player.position.copy(from);
+      player.previousPosition.copy(from);
+      // On foot: she could always hop over him.
+      const near = bodyReaches(from.clone(), to, [false]);
+      said.push(`${what} to ${f2(near)} m`);
+      if (near > REACHED + 0.1) fail(`Keeb-Kerb at his door: ${what} her body gets no nearer than ${f2(near)} m, with him ${f2(his.distanceTo(to))} m from it`);
+    }
+    notes.push(`Keeb-Kerb at his door, ${f2(his.distanceTo(mat))} m from her on the doormat, her pets with her: ${said.join(', ')}`);
+  }
 }
 
 // The /hotel-cafe link: sat at the lobby café's middle chair — the one "Leave
@@ -3130,7 +3174,7 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
   'src/world/balloon/ParachuteJump.ts: player.endRide({ x: _at.x, y: _at.y, z: _at.z, facing: this.facing });':
     "the parachute's landing, through the put-down rule like every other: driven by check:parachute on three parks, which asserts the rule leaves her on her landing spot and every spot is walkable ground inside the park",
   'src/Game.ts: ride.endRide();':
-    "Escape, Start, B or the touch End ride button on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
+    "Escape, Start, B or the ✕ on the screen on the Sky Cruiser or the train: Game is not constructible headless — Coaster.endRide is its letHerOff(), the deck put-down Player.letGo drives here; ParkTrain.endRide, the train's, is driven here itself (ended between platforms)",
 };
 /**
  * **Which part drives each place this check drives** ({@link PARTS}): the part
@@ -3162,7 +3206,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.holder);': 'places',
   'src/world/entrance/ArrivalSequence.ts: player.endRide({': 'places',
   'src/world/ferrisWheel/FerrisWheelRide.ts: this.player.beginRide(this.holder);': 'rides',
-  'src/world/ferrisWheel/FerrisWheelRide.ts: this.player?.endRide({ x, y: terrainHeight(x, z), z });': 'rides',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: this.player?.endRide({ x, y: terrainHeight(x, z), z, facing });': 'rides',
   'src/world/fireworks/FireworksShow.ts: player.teleportTo(stand.x, stand.y, stand.z, stand.facing);': 'rides',
   'src/world/fireworks/FireworksShow.ts: player.beginRide(this.holder);': 'rides',
   'src/world/fireworks/FireworksShow.ts: this.player?.endRide({ x: stand.x, y: stand.y, z: stand.z, facing: stand.facing });': 'rides',
@@ -3194,6 +3238,8 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/library/Library.ts: player.beginRide(this.cushionHolder);': 'places',
   'src/world/library/Library.ts: player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);': 'places',
   'src/world/library/Library.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI);': 'rides',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI); #2': 'rides',
   'src/world/keebHouse/host.ts: player.teleport(stall.standX, stall.standZ, stall.definition.facing + Math.PI);': 'rides',
   'src/world/lift/Lift.ts: player.beginRide(this.holder);': 'rides',
   'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',

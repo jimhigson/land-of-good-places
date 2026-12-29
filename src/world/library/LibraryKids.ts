@@ -79,7 +79,7 @@ export function libraryResidents(parent: Object3D, clearAt: ClearAt): LibraryRes
     const seed = LIBRARY_KID_SEED + i * LIBRARY_KID_SEED_STRIDE;
     const rng = new Rng(seed);
     // Her look, drawn in the hotel's one fixed order from her own stream (`residentLook`).
-    const look = residentLook(rng);
+    const look = residentLook(rng, i);
     const model = new CharacterModel(look.colours, look.options);
     model.root.name = `library.kid.${plan.name}`;
     parent.add(model.root);

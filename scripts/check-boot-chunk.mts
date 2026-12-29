@@ -131,6 +131,7 @@ const LAZY_MODULES = [
   // The fireworks show, fetched as she nears the picnic area (`world/fireworks/show.ts`).
   'src/world/fireworks/show.ts',
   'src/world/fireworks/programme.ts',
+  'src/world/fireworks/pictures.ts',
   'src/world/fireworks/shots.ts',
   'src/world/fireworks/sounds.ts',
   'src/world/fireworks/sparks.ts',
@@ -191,7 +192,7 @@ const LAZY_MODULES = [
   'src/minigames/dodgems/Dodgems.ts',
   'src/minigames/waterFight/WaterFight.ts',
   'src/minigames/spookyHouse/SpookyHouse.ts',
-  'src/minigames/keebDinner/KeebDinner.ts',
+  'src/minigames/keebStories/KeebStories.ts',
   // The Cute-o-dex's 3D shelf, fetched the first time the book opens
   // (`CuteODex.ensureShelf`): its scene, its layout, its painting and its
   // scrolling. The book itself — the pill, the count, the reveal — stays.
@@ -213,11 +214,13 @@ const LAZY_MODELS = [
   'clawMachine.glb',
   'cruiserCar.glb',
   'cruiserStation.glb',
+  'ferrisCarParts.glb',
   'ferrisKiosk.glb',
   'glasses.glb',
   'hotelInside.glb',
   'keebDinner.glb',
   'keebHouse.glb',
+  'keebStories.glb',
   'chipStall.glb',
   'sauceBottles.glb',
   'keebKerb.glb',
@@ -236,6 +239,7 @@ const LAZY_MODELS = [
   'spookyHouse.glb',
   'storyProps.glb',
   'ticketBooth.glb',
+  'wardrobe.glb',
   'welcomeSign.glb',
   'wheelchair.glb',
 ];

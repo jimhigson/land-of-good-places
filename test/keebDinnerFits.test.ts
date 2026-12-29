@@ -5,9 +5,10 @@ import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
 import keebKerbUrl from '../src/art/assets/keebKerb.glb?url';
 import { modelBytes } from '../src/core/modelFile.ts';
-import { outInMouth } from '../src/minigames/keebDinner/bigMouth.ts';
-import { stageDinner } from '../src/minigames/keebDinner/stage.ts';
-import { AT, LINED_UP, MENUS, mouthOpen, through } from '../src/minigames/keebDinner/script.ts';
+import { outInMouth } from '../src/minigames/keebKerb/mouth.ts';
+import { stageDinner } from '../src/minigames/keebStories/dinner/stage.ts';
+import { AT, MENUS, mouthOpen } from '../src/minigames/keebStories/dinner/script.ts';
+import { LINED_UP, through } from '../src/minigames/keebStories/timetable.ts';
 
 /**
  * Jim, 27 Dec 2026: *"the food fits in his mouth"*, and her biscuit *"should go
@@ -15,7 +16,7 @@ import { AT, LINED_UP, MENUS, mouthOpen, through } from '../src/minigames/keebDi
  * of every dish as it crosses his lips, and her palms on the biscuit.
  */
 const asset = await readKeebKerbAsset('hero', modelBytes(keebKerbUrl), { images: false });
-const stage = (menu: (typeof MENUS)[number]) => stageDinner({ him: createKeebKerbGlbFigure(asset), her: createKid(), guests: [], menu });
+const stage = (menu: (typeof MENUS)[number]) => stageDinner({ him: createKeebKerbGlbFigure(asset), her: createKid(), guests: [], calm: false, menu });
 const corners = (thing: Group): Vector3[] => {
   const all: Vector3[] = [];
   thing.updateWorldMatrix(true, true);

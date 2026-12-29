@@ -1,4 +1,4 @@
-import { CanvasTexture, Color, DataTexture, LinearFilter, RedFormat, type Material, type Texture } from 'three';
+import { CanvasTexture, Color, DataTexture, LinearFilter, RedFormat, Vector2, Vector4, type Material, type Texture } from 'three';
 import { INK_COLOUR, INK_WIDTH_GLSL, inkView } from '../../core/inkLook';
 import { paintOnDemand } from '../../core/paintedTexture';
 import { ART } from './artPalette';
@@ -114,13 +114,32 @@ export function inkFace(material: Material & { map?: Texture | null }): boolean 
     // Asked at every draw, so it changes with the expression.
     const shown = (): Texture => (this.map?.userData[EDGES] as Texture | undefined) ?? NO_EDGES;
     const edges = { get value() { return shown(); } };
+    const flush = (part: keyof FaceFlush): { readonly value: unknown } => {
+      const own = (): FaceFlush => flushes.get(this) ?? NO_FLUSH;
+      return { get value() { return own()[part]; } };
+    };
+    Object.assign(shader.uniforms, { flushRed: flush('red'), flushSkin: flush('skin'), flushHow: flush('how'), flushEyes: flush('eyes') });
     Object.assign(shader.uniforms, { faceEdges: edges, faceInk: { value: inkColour(INK_COLOUR) }, inkLens: inkView.lens, inkWeight: inkView.weight });
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `uniform sampler2D faceEdges; uniform vec3 faceInk, inkWeight; uniform vec2 inkLens;\n${INK_WIDTH_GLSL}\nvoid main() {`)
+      .replace('void main() {', `uniform vec3 flushRed, flushSkin; uniform vec2 flushHow; uniform vec4 flushEyes; uniform sampler2D faceEdges; uniform vec3 faceInk, inkWeight; uniform vec2 inkLens;\n${INK_WIDTH_GLSL}\nvoid main() {`)
       // Before the alpha test, or a face on a patch would lose a line that lies outside the paint.
       .replace(
         '#include <alphatest_fragment>',
-        /* glsl */ `float faceCover = 0.0;
+        /* glsl */ `if (flushHow.y > 0.0) {
+          vec3 was = diffuseColor.rgb;
+          vec2 fromEye = (vec2(abs(vMapUv.x - 0.5), vMapUv.y) - flushEyes.xy) / flushEyes.zw;
+          // An eye keeps its own colours; the skin of a shut one does not.
+          float eye = (1.0 - smoothstep(0.95, 1.05, length(fromEye))) * smoothstep(0.03, 0.09, distance(was, flushSkin));
+          const vec3 bright = vec3(0.2126, 0.7152, 0.0722);
+          // What is painted on her still shows, in reds.
+          vec3 red = flushRed * clamp(dot(was, bright) / dot(flushSkin, bright), 0.2, 1.25);
+          // Evenly from her chin to her hair, and the last of it over all that is under that.
+          float up = flushHow.x;
+          float line = 0.13 + 0.44 * up + 0.6 * pow(up, 8.0);
+          float there = min(1.0, up * 20.0) * (1.0 - smoothstep(line - 0.12, line + 0.12, clamp(vMapUv.y, 0.0, 1.0)));
+          diffuseColor.rgb = mix(was, red, 0.94 * flushHow.y * there * (1.0 - eye));
+        }
+        float faceCover = 0.0;
         {
           const float t = 1.0 / ${SIZE}.0;
           float d = texture2D(faceEdges, vMapUv).r * ${REACH}.0;
@@ -145,10 +164,28 @@ export function inkFace(material: Material & { map?: Texture | null }): boolean 
   material.customProgramCacheKey = faceKey;
   return true;
 }
-/** The edges of the face `material` shows, for whoever uploads textures ahead of need (`core/viewWarmup.ts`). */
-export const edgesOfFace = (material: Material & { map?: Texture | null }): Texture | null => (material.map?.userData[EDGES] as Texture | undefined) ?? null;
+/** The edges of a painted face, for whoever uploads textures ahead of need (`core/viewWarmup.ts`). */
+export const edgesOfFace = (face: Texture | null | undefined): Texture | null => (face?.userData[EDGES] as Texture | undefined) ?? null;
 
 const faceKey = (): string => 'faceLine';
+
+/** A face gone red: part of every face's shader, so none is built as one does. */
+export interface FaceFlush {
+  readonly red: Color;
+  /** The face's own colour, which {@link red} takes the place of. */
+  readonly skin: Color;
+  /** How far up the face it has come, and how strong it is, 0 to 1 each. */
+  readonly how: Vector2;
+  /** Her eyes, in the face's picture: from its middle to each, how high, and half their width and height. */
+  readonly eyes: Vector4;
+}
+const NO_FLUSH: FaceFlush = { red: new Color(), skin: new Color(1, 1, 1), how: new Vector2(), eyes: new Vector4(0, 0, 1, 1) };
+const flushes = new WeakMap<Material, FaceFlush>();
+
+/** `material` shows `flush` from now on, whatever is in it. */
+export function flushOn(material: Material, flush: FaceFlush): void {
+  flushes.set(material, flush);
+}
 
 /** The colour as the screen takes it: the line is mixed in after the picture is. */
 const inkColour = (hex: number): Color => new Color(hex).convertLinearToSRGB();

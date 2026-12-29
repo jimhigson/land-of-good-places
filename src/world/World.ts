@@ -1,4 +1,4 @@
-import { Vector3, Box3, Mesh, Sphere, type Material, type Object3D, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer } from 'three';
+import { Vector3, Box3, InstancedMesh, Matrix4, Mesh, Sphere, type Material, type Object3D, type PerspectiveCamera, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { GARDEN_PLAY_BOUNDARY, type ParkBoundary } from './boundary';
 import { playBoundsAt } from './spaceBounds';
 import type { WarmLighting } from '../boot/shaderWarmup';
@@ -46,6 +46,7 @@ import { Building, type InteriorControls } from './building';
 import { ParkTrain } from './train';
 import { PlatformWait } from './platformWait';
 import { Coaster } from './coaster/Coaster';
+import { CastleShow } from './building/castleShow/CastleShow';
 import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
@@ -140,6 +141,12 @@ function weatherKit(): typeof import('./weather/show') {
   if (!WEATHER_PART.loaded) throw new Error('World: the weather is not loaded');
   return WEATHER_PART.loaded;
 }
+
+/** How far a ride's track, a gondola, and a bulb on a string, hide what is behind them, metres round ({@link World.seenNotSolid}). */
+const TRACK_HIDES = 0.9;
+const BULB_HIDES = 0.3;
+const GONDOLA_HIDES = 1.6;
+const GONDOLA = new Matrix4();
 
 /** The rides got onto at a ticket booth: their picture on the park map, and the booth's zone. */
 const BOOTH_ON_THE_MAP: Readonly<Record<string, string>> = {
@@ -276,6 +283,8 @@ export class World implements GameSystem {
   readonly stalls: MiniGameStalls;
   readonly train: ParkTrain;
   readonly coaster: Coaster;
+  /** What the Skyride flies past inside the castle. */
+  readonly castleShow: CastleShow;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
   readonly thrillRides: readonly ThrillRideSystem[];
   /** What the fountain's water and the log flume's reflect. */
@@ -351,6 +360,8 @@ export class World implements GameSystem {
    * park is registered with it in the constructor.
    */
   readonly drawnSpaces: DrawnSpaces;
+  /** False while {@link setParkVisible} has the park away: the children go with it. */
+  private parkShown = true;
   /** What {@link setElsewhereVisible} hid, to put back exactly that. */
   private elsewhereWas: boolean | null = null;
 
@@ -498,6 +509,7 @@ export class World implements GameSystem {
       lifts: this.rideLifts,
     });
     // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
+    this.castleShow = new CastleShow(this.coaster.route, this.coaster.trainCars(), this.physics);
     if (this.coaster.stationPose) {
       this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
       this.labels.add(this.coaster.platformWait.label);
@@ -542,7 +554,17 @@ export class World implements GameSystem {
     // nothing else.
     this.ferrisWheel = new FerrisWheelRide(this.physics, {
       setSpaceFactor: (value) => this.dayNight.setSpaceFactor(value),
+      lightFrom: (into) => void into.copy(this.dayNight.castingFrom),
       setParkWheelVisible: (visible) => this.anchorPlots.setFerrisWheelVisible(visible),
+      poseAtHub: (target) => this.anchorPlots.standAtFerrisHub(target),
+      carAtThePad: () => this.anchorPlots.ferrisCarAtThePad,
+      bringCar: (kind) => this.anchorPlots.bringFerrisCar(kind),
+      bringingCar: () => this.anchorPlots.bringingFerrisCar,
+      standWheelAt: (car) => this.anchorPlots.standFerrisWheelAt(car),
+      showWholeWheel: () => {
+        camera.snapZoomTarget(0);
+        if (this.her) camera.snapToPlayer(this.her.position);
+      },
       setParkVisible: (visible) => this.setParkVisible(visible),
       setElsewhereVisible: (visible) => this.setElsewhereVisible(visible),
     });
@@ -748,7 +770,7 @@ export class World implements GameSystem {
         ...(this.balloon?.site.stones ?? []).map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
       ],
     }));
-    this.fireworks = picnicSite ? new FireworksShow(this.physics, this.dayNight, picnicSite) : null;
+    this.fireworks = picnicSite ? new FireworksShow(this.physics, this.dayNight, camera, picnicSite) : null;
     if (picnicSite) {
       this.flowers.keepClearOfTapZones([{ x: picnicSite.x, z: picnicSite.z, pickRadius: picnicSite.layout.radius }]);
     }
@@ -848,6 +870,7 @@ export class World implements GameSystem {
       ...this.fountainAxolotl.screenLabels,
       ...this.keebHouse.screenLabels,
       ...this.chipStall.screenLabels,
+      ...(this.fireworks?.screenLabels ?? []),
     ]) {
       this.labels.add(label);
     }
@@ -868,7 +891,7 @@ export class World implements GameSystem {
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
     this.snowballs = new (weatherKit().Snowballs)(this.physics, this.npcs.children);
-    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
+    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.fireworks, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
     this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyBulbs.bulbs]);
 
@@ -900,6 +923,7 @@ export class World implements GameSystem {
       this.chipStall.group,
       this.train.group,
       this.coaster.group,
+      this.castleShow.root,
       this.railRace.group,
       this.rideLifts.group,
       this.entrance.group,
@@ -980,8 +1004,7 @@ export class World implements GameSystem {
    *
    * The space, not any one group: a group can be out of the picture while she
    * is in the garden — the fireflies by day, everything above the ferris
-   * wheel's clouds — and the park's clock does not stop for that. Above the
-   * clouds it must not: the wheel she is riding is one of the park's updaters.
+   * wheel's clouds. For those see {@link parkAway}.
    */
   /** The mist and rays, for the picture about to be drawn: shown or not, and whether they want everything's distance however far off. */
   layAir(on: boolean): boolean {
@@ -993,6 +1016,11 @@ export class World implements GameSystem {
   /** See `WeatherShow.beforeAir`. */
   beforeAir(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: Texture): void {
     this.weatherShow.beforeAir(renderer, camera, depth, this.dayNight.keyLight);
+  }
+
+  /** All of the park is put away and stands still, she being above the ferris wheel's clouds: nothing in it moves, and nobody. */
+  get parkAway(): boolean {
+    return !this.parkShown;
   }
 
   get parkDrawn(): boolean {
@@ -1043,15 +1071,15 @@ export class World implements GameSystem {
    * part of.
    *
    * The change happens **inside the cloud**, which is the whole reason the band
-   * is there, so nothing is ever seen to vanish. Nothing is disposed and
-   * nothing stops updating — her space is still the garden, which is what
-   * {@link parkDrawn} asks — so the park is where it should be when the clouds
-   * part again on the way down. In the live game the hidden groups are out of
+   * is there, so nothing is ever seen to vanish. Nothing is disposed; the
+   * park stands still meanwhile, as it does while she is indoors (see
+   * {@link update}), and goes on when the clouds part again on the way down. In the live game the hidden groups are out of
    * the scene graph meanwhile (each is a `garden` root of `DrawnSpaces`, whose
    * `visible` is membership), and back in it, matrices current, the moment
    * this shows them.
    */
   setParkVisible(visible: boolean): void {
+    this.parkShown = visible;
     for (const group of this.parkGroups) group.visible = visible;
   }
 
@@ -1074,14 +1102,14 @@ export class World implements GameSystem {
    */
   /**
    * **A ride is lighting the scene its own way** — the Rail Race's headlamps,
-   * the ferris wheel's ride hiding the park's wheel and its hub light. Every
+   * the ferris wheel's ride, with the park away under the clouds. Every
    * other ride, the cat bus's arrival among them, leaves the park's lights as
    * they are. The park's warm-up waits while this is true: its programs are
    * keyed on {@link parkLightings}, and a ride's lights would key them on a
    * count the park is never walked under.
    */
   get rideLightsTheScene(): boolean {
-    return this.railRace.lightsTheScene || this.ferrisWheel.lightsTheScene;
+    return this.railRace.lightsTheScene || !this.parkShown;
   }
 
   parkLightings(): WarmLighting[] {
@@ -1203,6 +1231,7 @@ export class World implements GameSystem {
     const eveningGlow = this.dayNight.lightsOn ? night : night * 0.25;
     this.fairyLights.nightFactor = eveningGlow;
     this.lampPosts.nightFactor = eveningGlow;
+    this.lampPosts.clockNight = Math.min(eveningGlow, this.dayNight.clockNight);
     this.treeLights.nightFactor = eveningGlow;
     // Fireflies follow the real night rather than the park's lighting-up
     // time — they are not part of the fairy-light rig, they are wildlife.
@@ -1229,9 +1258,14 @@ export class World implements GameSystem {
     // her suite. And the crowd lives where it lives (`NpcSystem.crowdLiveAt`):
     // the castle's mall as well as the garden, so the train its children ride
     // and wait for keeps the crowd's hours, not the park's.
+    //
+    // The same above the ferris wheel's clouds, where she is still in the garden
+    // but all of it is put away: only the wheel she is on goes on.
     const parkDrawn = this.parkDrawn;
-    const crowdLive = this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
-    if (parkDrawn) {
+    const parkRuns = parkDrawn && this.parkShown;
+    const crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
+    if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
+    if (parkRuns) {
       this.fountain.update(context);
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);
@@ -1247,7 +1281,7 @@ export class World implements GameSystem {
       this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);
       this.footprints.update(context.playerPosition);
       this.anchorPlots.update(context);
-    } else {
+    } else if (!parkDrawn) {
       this.fountain.wade(context.dt);
       this.softBushes.notHere(this.her);
       this.bulbLight.rest(this.library.shelfLight);
@@ -1270,8 +1304,9 @@ export class World implements GameSystem {
     // which runs inside `npcs.update` — is what commits it to the crowd's
     // instance buffer. The other way round they would ride a frame behind.
     if (crowdLive) this.train.update(context);
-    if (parkDrawn) {
+    if (parkRuns) {
       this.coaster.update(context);
+      this.castleShow.update(context.elapsed, context.playerPosition);
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
@@ -1284,27 +1319,27 @@ export class World implements GameSystem {
       for (const ride of this.thrillRides) ride.update(context);
       this.water.update(context.dt, context.elapsed);
       this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
-    } else {
+    } else if (!parkDrawn) {
       this.balloon?.passUnseen();
       this.bulbLight.flame = 0;
       this.bulbLight.beams.fill(0);
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.
-    if (parkDrawn) this.coaster.carryRiders(this.npcs.riders, context.dt);
-    if (parkDrawn) for (const ride of this.thrillRides) ride.carryRiders(this.npcs.riders, context.dt);
+    if (parkRuns) this.coaster.carryRiders(this.npcs.riders, context.dt);
+    if (parkRuns) for (const ride of this.thrillRides) ride.carryRiders(this.npcs.riders, context.dt);
     // The castle roof's, and the ginormous slide's (`slide/roofRiders.ts`).
-    if (parkDrawn) this.building.carryRoofRiders(this.npcs.riders, context.dt);
+    if (parkRuns) this.building.carryRoofRiders(this.npcs.riders, context.dt);
 
     // The arrival runs **before** the children, for exactly the reason the
     // train does: it writes the position of eleven of them, and their own
     // update is what commits that to the crowd's instance buffer. After it,
     // every passenger would be drawn a frame behind the bus they are sitting
     // in — fine up a tree, very much not fine through a window.
-    if (parkDrawn) this.entrance.update(context);
+    if (parkRuns) this.entrance.update(context);
 
-    this.npcs.update(context);
-    if (parkDrawn) {
+    if (this.parkShown) this.npcs.update(context);
+    if (parkRuns) {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
       this.snowballs.update(context.dt);
@@ -1318,7 +1353,7 @@ export class World implements GameSystem {
       this.chipStall.update(context);
       this.flowers.update(context);
       this.dodgems.update(context);
-    } else {
+    } else if (!parkDrawn) {
       this.weatherShow.passUnseen();
       this.snowballs.passUnseen();
     }
@@ -1346,7 +1381,7 @@ export class World implements GameSystem {
     const lookingIn = this.stallView !== null;
     // While the fireworks are on, the children watching them are the crowd.
     const fireworksOn = this.fireworks?.showing ?? false;
-    this.npcs.group.visible = !lookingIn && !fireworksOn;
+    this.npcs.group.visible = !lookingIn && !fireworksOn && this.parkShown;
     // Nor over a big ride's own shots: a name on the child behind her covers her pet.
     this.labels.quiet = fireworksOn || this.thrillRides.some((ride) => ride.isRiding);
     // Its posts, not its lights: see `LampPosts.setHiddenBehindView`.
@@ -1569,6 +1604,35 @@ export class World implements GameSystem {
     return rides;
   }
 
+  /**
+   * **What a camera cannot see her past and no solid stands for**, a ball round each piece, in the world: leaves,
+   * bushes, the rides' tracks, the big wheel's gondolas, the strings of lights. For whoever plans a camera's way (`selfie/Selfie.ts`).
+   */
+  seenNotSolid(): { readonly at: Vector3; readonly radius: number }[] {
+    const { scenery, coaster } = this;
+    const tracks = this.thrillRides.flatMap((ride) => ride.sweep(1.2).map(({ position }) => position));
+    for (let along = 0; along < coaster.route.length; along += 1.2) tracks.push(coaster.route.pointAt(along, new Vector3()));
+    const gondolas = this.anchorPlots.getGroup('ferrisWheel')?.getObjectByName('gondolas');
+    const hung: { at: Vector3; radius: number }[] = [];
+    if (gondolas instanceof InstancedMesh) {
+      gondolas.updateWorldMatrix(true, false);
+      for (let i = 0; i < gondolas.count; i += 1) {
+        gondolas.getMatrixAt(i, GONDOLA);
+        hung.push({ at: new Vector3().setFromMatrixPosition(GONDOLA).applyMatrix4(gondolas.matrixWorld), radius: GONDOLA_HIDES });
+      }
+    }
+    return [
+      ...hung,
+      ...scenery.foliageOccluders.map(({ x, centreY, z, radius }) => ({ at: new Vector3(x, centreY, z), radius })),
+      ...scenery.bushes.map((_, i) => {
+        const { center, radius } = scenery.bushBounds(i, new Sphere());
+        return { at: center, radius };
+      }),
+      ...tracks.map((at) => ({ at, radius: TRACK_HIDES })),
+      ...this.fairyBulbs.runs.flatMap((run) => run.points.map((at) => ({ at, radius: BULB_HIDES }))),
+    ];
+  }
+
   /** Where there is spray in the air for a small rainbow: the fountain, always, and the log flume's pool as a log comes down. */
   private sprays(): readonly Spray[] {
     const { centre } = this.fountain;
@@ -1604,7 +1668,13 @@ export class World implements GameSystem {
   private readonly stallRides: ReadonlyMap<string, () => boolean> = new Map([
     ['railRacer', () => this.railRace.requestBoard()],
     ['skyCruiser', () => this.coaster.requestBoard()],
+    // The same ride, put just short of the castle as it sets off (`/skyride-castle`).
+    ['skyCruiserCastle', () => this.coaster.requestCastlePass()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
+    // A short run from its booth, to be seen running up to it (`/ferris`).
+    ['spaceFerrisWheelWalkUp', () => this.ferrisWheel.requestWalkUp()],
+    // In front of it, looking (`/ferris-wheel`).
+    ['spaceFerrisWheelStand', () => this.ferrisWheel.requestStand()],
     // The hot air balloon has no booth; this id is its deep link's (`/balloon`).
     ['hotAirBalloon', () => this.balloon?.requestBoard() ?? false],
     // The same balloon, jumping out under a parachute on its own once it is up

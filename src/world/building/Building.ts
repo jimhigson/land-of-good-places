@@ -37,6 +37,7 @@ import { standFrameInPlot, type AnchorPlots } from '../AnchorPlots';
 import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type RideExit, type RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 
+import { BALL_PIT_SECRET, discoverSecret } from '../../state';
 import { BallPit } from './BallPit';
 import { registerBallPitForCrowd } from '../../entities/npc/activities/crowdBallPit';
 import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
@@ -70,6 +71,7 @@ import { upFor } from '../up';
 import type { Physics, Solid } from '../../physics/Physics';
 import { buildingInteractZones } from './interactZones';
 import { dressDeck, keepOutsFor } from './dressing';
+import { faceFlownOver, gardenSpotFor, isOnFacadeRoof, spotsOutside, type RoofFace, type RoofSpot } from './roofCrossing';
 import type { PetTableLink } from './greatHallBanquet';
 import type { GreatHallSeat } from './castleFurniture';
 import type { FeastProp } from '../../art/models/castleAssets';
@@ -1399,7 +1401,7 @@ export class Building implements GameSystem {
     const player = this.player;
     if (!player || player.riding) return;
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
-    if (this.ballPit.kick(player.position, forward) > 0) player.kickBalls();
+    if (this.ballPit.kick(player.position, forward, true) > 0) player.kickBalls();
   }
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
@@ -1411,6 +1413,7 @@ export class Building implements GameSystem {
     return buildingInteractZones({
       grownUp: this.grownUp.root,
       shopFront: (unitId) => this.units.getGroup(unitId),
+      shopRests: (unitId) => this.shops.stall(unitId)?.view.resting ?? false,
       liftDoors: (floor) => this.liftAlcoves[floor]?.leaves ?? [],
       toilet: this.toilets.pan,
       inside: this.inside,
@@ -1589,6 +1592,7 @@ export class Building implements GameSystem {
     // the bridges, the terrain — read from the same solids her body stands on.
     player.groundSampler = (x, z, y) => this.groundNear(x, z, y);
     this.ballPit.attachPlayer(player);
+    this.ballPit.onEmptied = () => discoverSecret(BALL_PIT_SECRET);
     // **Chase, not first person** (Jim, 5 August 2026). Same shared camera,
     // mounted behind and above the seat, looking along the chute with only a
     // little look-around — the point of this view is watching *her* go down the
@@ -1676,7 +1680,7 @@ export class Building implements GameSystem {
     // The pit's balls drawn where their bodies are, wherever she is: only the
     // ones the physics has awake are read, so a sleeping pile costs nothing,
     // and a ball thrown out goes home while she is elsewhere.
-    this.ballPit.update();
+    this.ballPit.update(dt);
     // Deliberately above the `!player` return: the fire burns whether or not
     // anybody is standing in the room, which is also what makes it screenshot.
     this.castle?.fire.update(elapsed);
@@ -1732,7 +1736,9 @@ export class Building implements GameSystem {
       !this.castle &&
       !this.inside &&
       CASTLE_INTERIOR.loaded === null &&
-      distanceToBand(castleEntranceBand(), player.position.x, player.position.z) < CASTLE_PREFETCH_RADIUS
+      (player.isFlying
+        ? Math.hypot(player.position.x - BUILDING_CENTRE_X, player.position.z - BUILDING_CENTRE_Z) < CASTLE_PREFETCH_RADIUS * 2
+        : distanceToBand(castleEntranceBand(), player.position.x, player.position.z) < CASTLE_PREFETCH_RADIUS)
     ) {
       CASTLE_INTERIOR.load().catch(() => {
         // The door asks again, and says so if it still cannot.
@@ -1747,13 +1753,12 @@ export class Building implements GameSystem {
       this.checkDoorways(player);
     }
 
-    // How high she may fly. There is no deck above to put her head through any
-    // more, but the storey still has a ceiling and the jet pack is still a
-    // hover rather than a flight indoors: enough to lift her over the
-    // furniture, never enough to poke through the roof of the room. Written
+    // How high she may fly: in a storey with a ceiling the jet pack is a hover,
+    // enough to lift her over the furniture and never through the roof of the
+    // room. The roof garden has none, and she flies there as in the park. Written
     // every frame from one place, the way `speedMultiplier` already is — see
     // `entities/Player.ts`.
-    player.flyCeiling = this.inside ? INDOOR_FLY_CEILING : PARK_FLY_CEILING;
+    player.flyCeiling = this.inside && this.currentFloor()?.roofed !== false ? INDOOR_FLY_CEILING : PARK_FLY_CEILING;
 
     // Breathing and blinking, nothing she could arrive in the middle of: only
     // while the grown-up is drawn (`check:undrawn-still` found it posed in
@@ -1777,6 +1782,16 @@ export class Building implements GameSystem {
     // Up the slide to its top: in, onto the top floor, as through a door.
     if (!this.inside && !this.doorRefused && this.climbedToTheSlideTop(player)) {
       this.changeToInterior(() => this.arriveFromTheSlide());
+      return;
+    }
+    // Down onto the castle's own roof: over into the roof garden.
+    if (!this.inside && !this.doorRefused && isOnFacadeRoof(player.position, _doorLocal)) {
+      this.changeToInterior(() => this.arriveByAir());
+      return;
+    }
+    if (this.inside && this.currentFloor()?.index === CASTLE_ROOF.index) {
+      const face = faceFlownOver(this.roofSpot(player), player.walkAsked, player.isFlying);
+      if (face) this.spaces.changeTo(() => this.leaveByAir(face));
       return;
     }
     // How far she is off the floor of the door she might be crossing: the
@@ -1849,6 +1864,37 @@ export class Building implements GameSystem {
   private arriveFromTheSlide(): void {
     const foot = stepsWalk(ROOF_SLIDE_STEPS)[0]!;
     this.stepThroughDoor(CASTLE_ROOF, foot.x, foot.z, Math.PI);
+  }
+
+  /** Where she is over the roof garden's floor. */
+  private roofSpot(player: Player): RoofSpot {
+    const { x, y, z } = player.position;
+    return { x: x - CASTLE_ROOF.originX, z: z - CASTLE_ROOF.originZ, up: y - BUILDING_BASE_Y };
+  }
+
+  /**
+   * **Onto the roof garden from the castle's roof out in the park** (Jim, 28
+   * Dec 2026), over the same spot of it and going as she was: still flying,
+   * still falling, or walking on. `roofCrossing.ts` says when and where.
+   */
+  private arriveByAir(): void {
+    const player = this.player;
+    if (!player) return;
+    const spot = gardenSpotFor(player.position, this.point);
+    this.inside = true;
+    this.interiorRoot.visible = true;
+    this.showOnly(CASTLE_ROOF);
+    player.carryTo(floorX(CASTLE_ROOF, spot.x), BUILDING_BASE_Y + spot.up, floorZ(CASTLE_ROOF, spot.z), BUILDING_BASE_Y);
+  }
+
+  /** **And off it again, over the battlement** at `face`: out in the air beside the castle, by the same stretch of its wall. */
+  private leaveByAir(face: RoofFace): void {
+    const player = this.player;
+    if (!player) return;
+    const spots = [...spotsOutside(face, this.roofSpot(player))].map((at) => castleToWorld(this.point.copy(at), new Vector3()));
+    const out = spots.find((at) => player.fitsAt(at)) ?? spots[0]!;
+    this.exitToGarden();
+    player.carryTo(out.x, out.y, out.z, this.groundNear(out.x, out.z, out.y));
   }
 
   /**
@@ -2223,6 +2269,13 @@ export class Building implements GameSystem {
 
     const out = this.wayOut();
     player.teleportTo(out.x, out.y, out.z, out.facing);
+  }
+
+  /** `/castle-door`: in the park at the front door, as if she had just walked out of it. */
+  requestAtDoor(): boolean {
+    if (!this.player || this.player.riding || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => this.leaveInterior());
+    return true;
   }
 
   /**

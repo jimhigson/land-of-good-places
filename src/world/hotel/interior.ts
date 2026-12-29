@@ -97,6 +97,7 @@ import { KeeperFace } from '../KeeperFaces';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KID_SKIN_TONES } from '../../art/models/kid';
+import { crowdClothes, crowdHair } from '../../art/models/kidLooks';
 import { CharacterModel } from '../../entities/CharacterModel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
@@ -135,9 +136,10 @@ import {
   sunburst,
   trellisArch,
   trellisArchTimber,
-  walkInWardrobe,
   petWardrobe,
 } from './dressing';
+import { createWardrobe } from '../../art/models/wardrobe';
+import { WardrobeDoors } from './wardrobeDoors';
 import { PetWardrobeErrands, type PetWardrobeParade } from './petWardrobe';
 import { petClothesLive } from '../../state/petClothesPreview';
 import { hotelResidents } from './HotelGuests';
@@ -189,6 +191,8 @@ import {
   mezzanineHidesPoint,
   type SuitePartition,
   type WallSide,
+  SUITE_WARDROBE,
+  SUITE_WARDROBE_FRONT_Z,
   SUITE_WARDROBE_STAND,
   SUITE_WARDROBE_DRESSING_SPOT,
   SUITE_WARDROBE_DRESSING_REACH,
@@ -2254,6 +2258,7 @@ export class HotelInterior {
   animate(context: FrameContext): void {
     const { dt, elapsed, input } = context;
     if (input.anyPress || input.pointerPress) this.dismissView();
+    if (this.player) this.wardrobeDoors?.update(dt, this.player.position);
     if (this.petWardrobeErrands && this.player) {
       const at = this.player.position;
       this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z);
@@ -2492,7 +2497,7 @@ export class HotelInterior {
    * ({@link SUITE_WARDROBE_DRESSING_SPOT}), and how far in front of her the
    * camera may stand (`ui/DressUpScene.ts`). `null` unless she is in the suite.
    */
-  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number } | null {
+  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number; readonly out: { readonly x: number; readonly z: number } } | null {
     if (!this.player || !this.inside || this.currentRoom() !== SUITE) return null;
     const spot = SUITE_WARDROBE_DRESSING_SPOT;
     return {
@@ -2501,6 +2506,7 @@ export class HotelInterior {
       z: SUITE.originZ + spot.z,
       facing: spot.facing,
       reach: SUITE_WARDROBE_DRESSING_REACH,
+      out: { x: SUITE.originX + SUITE_WARDROBE_STAND.x, z: SUITE.originZ + SUITE_WARDROBE_STAND.z },
     };
   }
 
@@ -2530,6 +2536,9 @@ export class HotelInterior {
    * the clothes are live.
    */
   private petWardrobeErrands: PetWardrobeErrands | null = null;
+
+  /** Her own wardrobe's doors, once the suite is dressed; also for checks. */
+  wardrobeDoors: WardrobeDoors | null = null;
 
   private dressPetWardrobe(shell: Group): void {
     const cabinet = petWardrobe();
@@ -2821,12 +2830,12 @@ export class HotelInterior {
       const model = new CharacterModel(
         {
           skin: (KID_SKIN_TONES[rng.int(0, KID_SKIN_TONES.length - 1)] ?? KID_SKIN_TONES[1])!.colour,
-          hair: rng.pick(DINER_HAIRS),
+          hair: crowdHair(index, rng.unit(), DINER_HAIRS),
           outfit,
           outfitArms: outfit,
           shoe: PALETTE.shoe,
         },
-        { hairStyle: rng.pick(DINER_HAIR_STYLES) },
+        { hairStyle: rng.pick(DINER_HAIR_STYLES), clothes: crowdClothes(index) },
       );
 
       // Sat down: legs forward, arms resting on the table. The gondola's own
@@ -4134,7 +4143,7 @@ export class HotelInterior {
       // the counter is not the top of the asset, so there is no honest floor.
       top: desk.height,
     });
-    const reception = createKeeper({ look: KEEPER_LOOKS.reception });
+    const reception = createKeeper({ look: KEEPER_LOOKS.reception, speaks: true });
     // The receptionist is a person, and people in this park are scenery-soft
     // (see `NpcSystem.separate` for the one exception, which is a push rather
     // than a wall). She stands behind her own solid desk regardless.
@@ -4150,7 +4159,7 @@ export class HotelInterior {
     reception.root.position.y += 0.2;
     reception.root.position.z += 0.15;
     this.keepers.push(reception);
-    this.keeperFaces.push(new KeeperFace({ ...reception, front: RECEPTION_Z + DESK_HALF_Z - reception.root.position.z, counter: 3 }));
+    this.keeperFaces.push(new KeeperFace({ ...reception, front: RECEPTION_Z + DESK_HALF_Z - reception.root.position.z, counter: 3, saying: () => this.speech?.lines[this.speech.index] ?? null }));
     this.receptionist = reception;
     // Her speech bubble hangs over her own head and moves with nothing, because
     // she never moves. Parented to the lobby's shell so it vanishes with the
@@ -5067,20 +5076,31 @@ export class HotelInterior {
     }
 
     // **Her walk-in wardrobe**, in her own bedroom (Jim, 16 Dec 2026) — solid
-    // as it is drawn, every panel, door, garment and hat of it, round an
+    // as it is drawn, its case, doors, every garment and hat of it, round an
     // empty floor she walks into. Where it stands is `layout.ts`'s
     // (`SUITE_WARDROBE`), because the pet beds keep clear of it.
-    const wardrobe = walkInWardrobe();
+    const wardrobe = createWardrobe(SUITE_WARDROBE.width / 2 - SUITE_WARDROBE.panel);
     const wardrobeFoot = wardrobeFootprint();
-    this.props.place(shell, SUITE, wardrobe.model, {
-      x: (wardrobeFoot.minX + wardrobeFoot.maxX) / 2,
-      z: (wardrobeFoot.minZ + wardrobeFoot.maxZ) / 2,
+    const footX = (wardrobeFoot.minX + wardrobeFoot.maxX) / 2;
+    const footZ = (wardrobeFoot.minZ + wardrobeFoot.maxZ) / 2;
+    // Drawn from the line its doors hinge on; placed by the middle of its footprint.
+    wardrobe.root.position.set(SUITE_WARDROBE.x - footX, 0, SUITE_WARDROBE_FRONT_Z - footZ);
+    const wardrobeStands = new Group();
+    wardrobeStands.add(wardrobe.root);
+    this.props.place(shell, SUITE, wardrobeStands, {
+      x: footX,
+      z: footZ,
       halfX: (wardrobeFoot.maxX - wardrobeFoot.minX) / 2,
       halfZ: (wardrobeFoot.maxZ - wardrobeFoot.minZ) / 2,
-      top: wardrobe.top,
-      drawn: wardrobe.solids,
+      top: SUITE_WARDROBE.height,
+      solidAs: wardrobe.pieces.map(({ name, geometry }) => ({
+        drawn: wardrobe.inside,
+        shape: name.startsWith('case') ? 'mesh' : 'hull',
+        part: { within: wardrobe.inside, geometry },
+      })),
       what: WARDROBE_KIND,
     });
+    this.wardrobeDoors = new WardrobeDoors(this.physics, wardrobe.doors, wardrobe.inside, WARDROBE_KIND);
 
     // The pets' wardrobe, behind her bed — only behind its deep link until
     // the Artist's clothes land (`petClothesLive`); see `petWardrobe.ts`.

@@ -40,6 +40,10 @@ const STYLES = /* css */ `
 }
 
 .fw-shout {
+  /* At the top, over the show: at the bottom it covered the Earth. */
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + 1.25rem);
+  max-width: calc(100% - 10rem);
   padding: 0.5625rem 1.375rem;
   border-radius: 999px;
   background: #ffd166;
@@ -63,6 +67,22 @@ const STYLES = /* css */ `
 @keyframes fw-pop {
   from { transform: scale(0.72); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
+}
+
+/* A phone on its side is not tall enough for the words and the show one over the other: as high as they go,
+   and to the left of the way out (.leave-x). */
+@media (orientation: landscape) and (max-height: 500px) {
+  .fw-shout {
+    top: calc(env(safe-area-inset-top, 0px) + 0.375rem);
+    max-width: calc(100% - 6rem);
+    margin-right: 5rem;
+    font-size: 1.125rem;
+  }
+}
+
+/* Upright, below the buttons, with the whole width to itself. */
+@media (orientation: portrait) {
+  .fw-shout { top: calc(env(safe-area-inset-top, 0px) + 5.5rem); max-width: calc(100% - 1rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {

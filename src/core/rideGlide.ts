@@ -1,6 +1,20 @@
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { upFor } from '../world/up';
 
+/** Where a move that does not go the plain way has got to ({@link RideGlide.blend}): each a share of its own, 0 to 1. */
+export interface Detour {
+  /** How far round, and how much nearer. */
+  readonly round: number;
+  readonly near: number;
+  /** Higher than the straight climb by this much here, radians. */
+  readonly over: number;
+  /** The long way round. */
+  readonly otherWay: boolean;
+}
+
+/** No detour's lens is wider than this: half its height over its distance. */
+const WIDEST = 1.1;
+
 /**
  * **A camera move from one camera to another, round her** — the Skyride's
  * getting in and out (Jim, 19 Dec 2026: *"zoom into the player when getting on
@@ -39,15 +53,16 @@ export class RideGlide {
     this.from.read(from, subject);
   }
 
-  /** The view `k` (0 to 1, eased by the caller) of the way from the start to `to` as it is this frame. */
-  blend(to: PerspectiveCamera, subject: Readonly<Vector3>, k: number): void {
+  /** The view `k` (0 to 1, eased by the caller) of the way from the start to `to` as it is this frame. `detour`: not the plain way. */
+  blend(to: PerspectiveCamera, subject: Readonly<Vector3>, k: number, detour?: Detour): void {
     const a = this.from;
     const b = this.to.read(to, subject);
     const glide = this.camera;
     this.focus.lerpVectors(a.focus, b.focus, k);
-    swingRound(a.way, b.way, upFor(subject.x, subject.y, subject.z, this.upHere), k, this.way);
-    const reach = a.reach * Math.pow(b.reach / a.reach, k);
+    swingRound(a.way, b.way, upFor(subject.x, subject.y, subject.z, this.upHere), detour?.round ?? k, this.way, detour?.over, detour?.otherWay);
     const frame = a.frame * Math.pow(b.frame / a.frame, k);
+    let reach = a.reach * Math.pow(b.reach / a.reach, detour?.near ?? k);
+    if (detour && k < 1) reach = Math.max(reach, Math.min(frame / (2 * WIDEST), a.reach * Math.pow(b.reach / a.reach, k)));
     glide.position.copy(this.focus).addScaledVector(this.way, reach);
     glide.up.lerpVectors(a.up, b.up, k);
     if (glide.up.lengthSq() < 1e-6) glide.up.copy(b.up);
@@ -75,7 +90,7 @@ export class RideGlide {
  * and the height above her horizon goes straight from one end's to the
  * other's, so a move between two views from above her never dips below.
  */
-function swingRound(from: Readonly<Vector3>, to: Readonly<Vector3>, up: Readonly<Vector3>, k: number, out: Vector3): Vector3 {
+function swingRound(from: Readonly<Vector3>, to: Readonly<Vector3>, up: Readonly<Vector3>, k: number, out: Vector3, over = 0, otherWay = false): Vector3 {
   const fromRise = from.dot(up);
   const toRise = to.dot(up);
   FROM_FLAT.copy(from).addScaledVector(up, -fromRise);
@@ -86,12 +101,16 @@ function swingRound(from: Readonly<Vector3>, to: Readonly<Vector3>, up: Readonly
   if (FROM_FLAT.lengthSq() < 1e-8) return out.copy(to);
   FROM_FLAT.normalize();
   TO_FLAT.normalize();
-  const bearing = Math.atan2(CROSS.crossVectors(FROM_FLAT, TO_FLAT).dot(up), FROM_FLAT.dot(TO_FLAT));
-  const climb = MathUtils.lerp(Math.asin(MathUtils.clamp(fromRise, -1, 1)), Math.asin(MathUtils.clamp(toRise, -1, 1)), k);
+  let bearing = Math.atan2(CROSS.crossVectors(FROM_FLAT, TO_FLAT).dot(up), FROM_FLAT.dot(TO_FLAT));
+  if (otherWay) bearing -= Math.sign(bearing || 1) * Math.PI * 2;
+  const straight = MathUtils.lerp(Math.asin(MathUtils.clamp(fromRise, -1, 1)), Math.asin(MathUtils.clamp(toRise, -1, 1)), k);
+  const climb = over > 0 ? Math.max(straight, Math.min(STEEPEST, straight + over)) : straight;
   out.copy(FROM_FLAT).applyAxisAngle(up, bearing * k).multiplyScalar(Math.cos(climb)).addScaledVector(up, Math.sin(climb));
   return out.normalize();
 }
 
+/** A detour goes no nearer straight overhead than this, radians. */
+const STEEPEST = 1.35;
 const FROM_FLAT = /* @__PURE__ */ new Vector3();
 const TO_FLAT = /* @__PURE__ */ new Vector3();
 const CROSS = /* @__PURE__ */ new Vector3();

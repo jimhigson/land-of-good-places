@@ -26,11 +26,15 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  FERRIS_KIOSK_DEPTH,
+  FERRIS_GATE_BEAM_R,
+  FERRIS_GATE_BEAM_Y,
+  FERRIS_GATE_POST_PAD_R,
+  FERRIS_GATE_POST_R,
+  FERRIS_GATE_SPAN,
+  FERRIS_KIOSK_FIN,
   FERRIS_KIOSK_LEDGE,
   FERRIS_KIOSK_PLINTH,
   FERRIS_KIOSK_PLINTH_PROUD,
-  FERRIS_KIOSK_POST_R,
   FERRIS_KIOSK_SILL,
   FERRIS_KIOSK_WALL_TOP,
   FERRIS_KIOSK_WIDTH,
@@ -46,7 +50,6 @@ const SCULTA = 'sculta-3d@0.4.7';
 
 const sizes: Record<string, number> = {
   W: FERRIS_KIOSK_WIDTH,
-  D: FERRIS_KIOSK_DEPTH,
   PLINTH: FERRIS_KIOSK_PLINTH,
   WALL_TOP: FERRIS_KIOSK_WALL_TOP,
   SILL: FERRIS_KIOSK_SILL,
@@ -54,7 +57,12 @@ const sizes: Record<string, number> = {
   WIN_W: FERRIS_KIOSK_WINDOW_WIDTH,
   LEDGE: FERRIS_KIOSK_LEDGE,
   PROUD: FERRIS_KIOSK_PLINTH_PROUD,
-  POST_R: FERRIS_KIOSK_POST_R,
+  FIN: FERRIS_KIOSK_FIN,
+  SPAN: FERRIS_GATE_SPAN,
+  POST_R: FERRIS_GATE_POST_R,
+  PAD_R: FERRIS_GATE_POST_PAD_R,
+  BEAM_Y: FERRIS_GATE_BEAM_Y,
+  BEAM_R: FERRIS_GATE_BEAM_R,
 };
 const header = Object.entries(sizes)
   .map(([name, value]) => `${name} = ${value}`)

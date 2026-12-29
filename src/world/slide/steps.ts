@@ -111,8 +111,26 @@ export function onStepsPlatform(place: SlideStepsPlace, x: number, z: number, he
 /** How far off the platform's height her feet may be and be on it, metres: a small hop's. */
 const PLATFORM_REACH = 0.6;
 
+const onCastle = new WeakMap<object, SlideStepsPlace>();
+const onRoof = new WeakMap<object, SlideStepsPlace>();
+
+/**
+ * Worked out once for each slide the driver decides, not at every read: the
+ * castle's zones ask where the steps are in every frame of the game, and
+ * trying them against the towers each time took over a millisecond of it.
+ */
+function oncePerSlide(known: WeakMap<object, SlideStepsPlace>, work: () => SlideStepsPlace): SlideStepsPlace {
+  const { points } = SLIDE_PLAN;
+  if (!Array.isArray(points)) return work(); // the import-time scan's inert stub
+  let place = known.get(points);
+  if (!place) known.set(points, (place = work()));
+  return place;
+}
+
 /** On the castle in the park, castle-local: from the chute's own start, over the battlement, down onto the roof. */
-export const CASTLE_SLIDE_STEPS: SlideStepsPlace = lazyView(() => {
+export const CASTLE_SLIDE_STEPS: SlideStepsPlace = lazyView(() => oncePerSlide(onCastle, castlePlace));
+
+function castlePlace(): SlideStepsPlace {
   const curve = chuteCurve(SLIDE_PLAN.points);
   const start = worldToCastle(curve.getPointAt(0, new Vector3()), new Vector3());
   const on = worldToCastle(curve.getPointAt(1 / curve.getLength(), new Vector3()), new Vector3());
@@ -126,10 +144,12 @@ export const CASTLE_SLIDE_STEPS: SlideStepsPlace = lazyView(() => {
     }
   }
   throw new Error(`the slide's steps: no way down onto the castle's roof from (${start.x.toFixed(2)}, ${start.z.toFixed(2)}) clears its towers`);
-});
+}
 
 /** In the roof garden, floor-local: the platform round the place the ride has always been boarded, the chute going out over the battlement. */
-export const ROOF_SLIDE_STEPS: SlideStepsPlace = lazyView(() => ({
+export const ROOF_SLIDE_STEPS: SlideStepsPlace = lazyView(() => oncePerSlide(onRoof, roofPlace));
+
+const roofPlace = (): SlideStepsPlace => ({
   // On the gap the slide leaves by, or as near it as keeps the flight off the east battlement.
   x: Math.min(SLIDE_PLAN.entryX, ROOF_EDGE_X - ROOF_PARAPET_THICKNESS - STEPS_HALF_WIDTH - 0.1),
   z: SLIDE_PLAN.entryZ + STEPS_PLATFORM_LENGTH / 2,
@@ -138,7 +158,7 @@ export const ROOF_SLIDE_STEPS: SlideStepsPlace = lazyView(() => ({
   // Up out of the battlement's stone, under the platform's front edge: stood on the
   // floor, they and the battlement shut her out of the corner behind the steps.
   poles: 0,
-}));
+});
 
 const _probe = /* @__PURE__ */ new Vector3();
 

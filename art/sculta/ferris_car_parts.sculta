@@ -1,0 +1,57 @@
+# What the Space Ferris Wheel's cars have in common, their boosters and their
+# bench — the authoring source.
+#
+# Run `pnpm run sculpt:ferris-car-parts`, never sculta by hand. Sculta is Z-up and
+# exports glTF as (x, z, -y): a booster stands upright and fires down.
+#
+# One booster at the rocket's own size, its bell's lip at 0 and firing down; the
+# smaller cars' are this one scaled (`src/minigames/ferrisWheel/boosters.ts`).
+# Every part twice: `_near` for her own car seen from beside it, and for its
+# picture; `_far` for the cars on the wheel. Shape only: no colour.
+
+LIP = 0.37        # the bell's mouth
+THROAT = 0.17     # where it meets the pod
+BELL = 0.4        # how deep it is
+WALL = 0.05       # its lip, chunky enough to read across a park
+
+# The bell: flared, thick at the lip, hollow up to its throat.
+def bell(segs) = revolve([(LIP - WALL, 0), (LIP, 0.015), (LIP + 0.015, 0.075), (LIP - 0.05, 0.11), (0.245, 0.24), (THROAT, BELL), (0, BELL), (0, BELL - 0.07), (THROAT - 0.05, BELL - 0.07), (0.2, 0.2)], segs=segs)
+# The fire in its throat, never put out: a shallow cap facing down, clear of the bell's walls.
+def ember(segs) = revolve([(0, 0.15), (0.15, 0.21), (0.13, 0.26), (0, 0.26)], segs=segs)
+# The pod over it: a tank with a round nose, a collar at its foot.
+def pod(segs) = revolve([(0, BELL - 0.02), (0.3, BELL - 0.02), (0.33, BELL + 0.03), (0.33, BELL + 0.1), (0.29, BELL + 0.14), (0.29, BELL + 0.5), (0.22, BELL + 0.68), (0.1, BELL + 0.79), (0, BELL + 0.81)], segs=segs)
+
+booster_bell_near = bell(16)
+booster_ember_near = ember(12)
+booster_pod_near = pod(16)
+# From further off: a dish for the bell, a spark in it, and a plain round-ended pod.
+booster_bell_far = revolve([(0, 0.12), (LIP, 0), (THROAT, BELL), (0, BELL + 0.01)], segs=7)
+booster_ember_far = revolve([(0, 0.02), (0.18, 0.09), (0, 0.13)], segs=5)
+booster_pod_far = revolve([(0, BELL - 0.02), (0.31, BELL + 0.02), (0.28, BELL + 0.52), (0, BELL + 0.81)], segs=7)
+
+# --- the bench ---------------------------------------------------------------
+# For her and one pet side by side, round at the back as the car is, in the car's
+# own metres: 0 is the glass floor's middle, and the car's back is -Y here (+Z in
+# the game). Three pieces, each sunk a little into the next: a curved base that
+# stands on the rim of the floor against the wall, so that the glass under her
+# feet stays clear; the seat on it; and the back. Sizes: `BENCH` in `carPlan.ts`.
+SEAT = 0.8        # its top
+FRONT = -0.38     # its front edge
+OUT = 1.54        # how far out its round back reaches, inside the glass
+THICK = 0.2
+BACK = 1.42       # how far out its back is, round behind them as the wall is
+BACK_TOP = 1.4
+
+def around(r, y0, n) = [(r * cos(a), r * sin(a)) for a in [pi + asin(-y0 / r) + (pi - 2 * asin(-y0 / r)) * i / n for i in range(n + 1)]]
+def seat(n) = extrude2d(around(OUT, FRONT, n), SEAT - THICK, SEAT)
+# `revolve` fills in to the axis: what is round and hollow has its middle cut out.
+_behind = box(4, 2, 4, at=(0, -1.52, 0))
+def base(segs) = revolve([(0, 0), (1.38, 0), (1.44, SEAT - THICK + 0.03), (0, SEAT - THICK + 0.03)], segs=segs) | cut(cyl(1.12, 4, segs=segs)) | intersect(_behind)
+def rest(profile, segs) = revolve([(0, SEAT - 0.04)] + profile + [(0, BACK_TOP)], segs=segs) | cut(cyl(BACK, 4, segs=segs)) | intersect(_behind)
+
+bench_base_near = base(40)
+bench_seat_near = seat(16) | bevel(top_rim, 0.05, segs=2) | bevel(bottom_rim, 0.04)
+bench_rest_near = rest([(OUT - 0.02, SEAT - 0.04), (OUT, BACK_TOP - 0.05), (OUT - 0.04, BACK_TOP)], 40)
+bench_base_far = base(16)
+bench_seat_far = seat(6)
+bench_rest_far = rest([(OUT - 0.02, SEAT - 0.04), (OUT - 0.02, BACK_TOP)], 16)

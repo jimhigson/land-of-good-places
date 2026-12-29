@@ -149,15 +149,16 @@ export class Weather {
   private begun = false;
 
   /**
-   * `clock` is the park's days and time of day together; `quiet`, 0..1, is a
-   * show that wants a clear sky (the fireworks). `unseen`: nobody is looking at
+   * `clock` is the park's days and time of day together. `far`, 0..1, is a
+   * show watched from far off (the fireworks): the mist lifts for it, and the
+   * rain and snow go on. `unseen`: nobody is looking at
    * the park, so it may be changed at once.
    */
-  update(dt: number, clock: number, quiet: number, unseen: boolean): void {
+  update(dt: number, clock: number, far: number, unseen: boolean): void {
     this.time += dt;
     if (this.held) {
       this.now = this.next = this.held;
-      this.aim(0, 0, KINDS[this.held].lying, quiet);
+      this.aim(0, 0, KINDS[this.held].lying, far);
     } else {
       const spell = Math.floor(clock / SPELL_DAYS);
       if (spell !== this.spell) {
@@ -169,7 +170,7 @@ export class Weather {
       const into = clock - spell * SPELL_DAYS;
       const damp = this.before === 'rainy' && !isChristmas() ? 1 - smoothstep(0, DRIES_DAYS, into) : 0;
       const lies = this.now === 'snowy' ? smoothstep(0, SETTLES_DAYS, into) : this.before === 'snowy' ? 1 - smoothstep(0, MELTS_DAYS, into) : 0;
-      this.aim(smoothstep(SPELL_DAYS - TURN_DAYS, SPELL_DAYS, into), damp, lies, quiet);
+      this.aim(smoothstep(SPELL_DAYS - TURN_DAYS, SPELL_DAYS, into), damp, lies, far);
     }
     const most = this.begun && !unseen ? dt / CHANGES_IN : 1;
     this.begun = true;
@@ -185,19 +186,18 @@ export class Weather {
   }
 
   /** `damp` is how wet the last spell's rain has left the ground, and `lies` how much snow is on it. */
-  private aim(turned: number, damp: number, lies: number, quiet: number): void {
+  private aim(turned: number, damp: number, lies: number, far: number): void {
     const from = KINDS[this.now];
     const to = KINDS[this.next];
-    const there = 1 - clamp01(quiet);
-    this.wanted.sun = lerp(from.sun, to.sun, turned) * there;
-    this.wanted.cloud = lerp(from.cloud, to.cloud, turned) * there;
-    this.wanted.mist = lerp(from.mist, to.mist, turned) * there;
+    this.wanted.sun = lerp(from.sun, to.sun, turned);
+    this.wanted.cloud = lerp(from.cloud, to.cloud, turned);
+    this.wanted.mist = lerp(from.mist, to.mist, turned) * (1 - clamp01(far));
     // Snow has the sky covered before it and after it. Between it and rain, the one is over before the other begins.
     const snows = from.snow + to.snow > 0;
     const goes = snows ? 1 - smoothstep(0, 0.4, turned) : 1 - turned;
     const comes = snows ? smoothstep(0.6, 1, turned) : turned;
-    this.wanted.rain = isChristmas() ? 0 : (from.rain * goes + to.rain * comes) * there;
-    this.wanted.snow = isChristmas() ? 1 : (from.snow * goes + to.snow * comes) * there;
+    this.wanted.rain = isChristmas() ? 0 : from.rain * goes + to.rain * comes;
+    this.wanted.snow = isChristmas() ? 1 : from.snow * goes + to.snow * comes;
     this.wanted.lying = isChristmas() ? 1 : lies;
     // Still as wet as ever while the rain is going off: it dries from when it has gone.
     this.wanted.wet = isChristmas() ? 0 : Math.max(damp, from.wet, to.wet * turned);

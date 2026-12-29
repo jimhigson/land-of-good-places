@@ -44,14 +44,13 @@ export class ScreenControls {
   private readonly hopGlyph: HTMLElement | null;
   private readonly hopLabel: HTMLElement;
   /**
-   * Top right, for a finger or a mouse, while she is on a ride that can be
-   * left ({@link setRideEndVisible}): "End ride". Escape and B do it too. It
-   * presses `cancel`, so it is the same press as Escape and B, and `Game.tick`
-   * is the one reader that ends the ride (Jim, 17 Dec 2026: "on mobile there
-   * should be an end ride button in the top-right").
+   * **The way out, top right**: the park's round ✕, over everything she is on
+   * or watching ({@link setLeave}), whatever it is and whatever she plays with
+   * (Jim, 29 Dec 2026: *"just an 'x' is used elsewhere and that is fine without
+   * any special cases"*). It presses `cancel`, as Escape and B do, and what is
+   * on reads that one press.
    */
-  private readonly rideEnd: HTMLButtonElement;
-  private rideEndVisible = false;
+  private readonly leave: HTMLButtonElement;
   /** Top right, for a mouse in the park: pause, and carry on. It presses `menu`, as Escape does. */
   private readonly pause: HTMLButtonElement;
   private readonly look = label('');
@@ -77,11 +76,10 @@ export class ScreenControls {
     this.hop.append(this.hopLabel);
     this.root.append(this.hop);
 
-    this.rideEnd = this.button('screen-btn ride-end', '✕', 'End ride', 'cancel');
-    this.rideEnd.append(label('End ride'));
+    this.leave = this.button('screen-btn shop-close leave-x', '✕', 'Leave', 'cancel');
     this.pause = this.button('screen-btn park-pause', 'pause', 'Pause', 'menu');
     this.look.className = 'look-hint';
-    for (const button of [this.rideEnd, this.pause, this.look]) {
+    for (const button of [this.leave, this.pause, this.look]) {
       button.hidden = true;
       container.append(button);
     }
@@ -89,18 +87,12 @@ export class ScreenControls {
     container.append(this.root);
   }
 
-  /**
-   * Whether she is on a ride she can leave (`Game.endableRide`), or in a game
-   * behind the curtain. In those a finger gets no button: Jim took it away
-   * (each ends by itself), and only a mouse was left with no way out.
-   */
-  setRideEndVisible(onRide: boolean, inGame: boolean): void {
-    const visible = (onRide && this.shown) || (inGame && this.input.mouseInUse);
+  /** Whether there is anything to leave: a ride, the fireworks, or a game behind the curtain. */
+  setLeave(shown: boolean): void {
     // Called every frame (`Game.updateHud`): written only when it changes.
-    if (visible === this.rideEndVisible) return;
-    this.rideEndVisible = visible;
-    this.rideEnd.hidden = !visible;
-    if (!visible) delete this.rideEnd.dataset.pressed;
+    if (shown !== this.leave.hidden) return;
+    this.leave.hidden = !shown;
+    if (!shown) delete this.leave.dataset.pressed;
   }
 
   /** `null` where the park cannot be paused; else whether it is. Mouse only. */
@@ -127,6 +119,11 @@ export class ScreenControls {
   /** Is she using something that needs buttons on the screen? A finger or a mouse; never keys or a controller. */
   get shown(): boolean {
     return this.touch || this.input.mouseInUse;
+  }
+
+  /** Is `target` the button that is held to work it (`PointerControlsOptions.holds`)? */
+  isHeldButton(target: EventTarget | null): boolean {
+    return target instanceof Node && this.hop.contains(target);
   }
 
   private hopMeasuredFor = '';
@@ -202,7 +199,7 @@ export class ScreenControls {
 
   dispose(): void {
     this.input.clearVirtualHolds();
-    this.rideEnd.remove();
+    this.leave.remove();
     this.pause.remove();
     this.look.remove();
     for (const button of this.buttons) button.replaceWith(button.cloneNode(true));
