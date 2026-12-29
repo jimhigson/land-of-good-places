@@ -33,7 +33,8 @@ const STYLES = /* css */ `
   position: absolute;
   top: calc(0.75rem + env(safe-area-inset-top));
   left: calc(0.75rem + env(safe-area-inset-left));
-  right: calc(0.75rem + env(safe-area-inset-right));
+  /* Clear of the ✕ (ui/ScreenControls.ts). */
+  right: calc(var(--leave-takes) + env(safe-area-inset-right));
   display: flex;
   gap: 0.5rem;
   align-items: flex-start;
@@ -48,29 +49,11 @@ const STYLES = /* css */ `
   font-weight: 800;
   white-space: nowrap;
 }
-/* On a narrow phone the level's name gives way, with an ellipsis, before ✕
-   is ever squeezed or pushed off the edge (check:keeb-kerb-browser, 320 wide). */
+/* On a narrow phone the level's name gives way, with an ellipsis, before it
+   runs under the ✕ (check:keeb-kerb-browser, 320 wide). */
 .kk-top > .kk-pill:first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .kk-berries { display: inline-flex; align-items: center; gap: 0.35rem; }
 .kk-berries .thing-icon { font-size: 1.25em; line-height: 1; }
-.kk-spacer { flex: 1 1 auto; }
-.kk-leave {
-  flex: 0 0 auto;
-  pointer-events: auto;
-  border: none;
-  width: 2.6rem;
-  height: 2.6rem;
-  border-radius: 50%;
-  background: #fff6eae6;
-  box-shadow: var(--lgp-shadow);
-  font-size: var(--lgp-text-lg);
-  font-weight: 800;
-  color: var(--lgp-ink);
-  font-family: inherit;
-  cursor: pointer;
-  touch-action: none;
-}
-
 .kk-centre {
   position: absolute;
   inset: 0;
@@ -397,7 +380,6 @@ export class KeebHud {
   private readonly hint = element('div', 'kk-hint');
   private toast: HTMLElement | null = null;
   private toastTimer = 0;
-  private leaveRequested = false;
   private cardPressed = false;
   private pickerStep = 0;
   /** The action button's word, which changes with what it will do. */
@@ -419,17 +401,9 @@ export class KeebHud {
     this.root.dataset.touch = touch ? 'true' : 'false';
 
     const top = element('div', 'kk-top');
-    const leave = element('button', 'kk-leave', '✕');
-    leave.type = 'button';
-    leave.setAttribute('aria-label', 'Leave the game');
-    leave.addEventListener('pointerdown', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      this.leaveRequested = true;
-    });
     // A berry as the levels draw it, the emoji only without WebGL.
     this.berryPill.append(thingIcon(BERRY_THING, 'berry'), this.berryCount);
-    top.append(this.levelPill, this.berryPill, element('div', 'kk-spacer'), leave);
+    top.append(this.levelPill, this.berryPill);
 
     this.hint.textContent = '← → walk · Space jump, again to float · X inhale, then X spit or ↓ swallow · Q drop a power';
 
@@ -621,12 +595,6 @@ export class KeebHud {
     const step = this.pickerStep;
     this.pickerStep = 0;
     return step;
-  }
-
-  takeLeave(): boolean {
-    const requested = this.leaveRequested;
-    this.leaveRequested = false;
-    return requested;
   }
 
   /** A short cheerful shout: "Checkpoint!", "Whoops!". */

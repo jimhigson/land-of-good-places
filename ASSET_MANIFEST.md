@@ -201,7 +201,8 @@ question asked is whether the bytes still match.
 | `spaceAlien.glb` | `pnpm run sculpt:space-alien` (Sculta) | 75 KB | the alien of the Space Ferris Wheel and its flying saucer: suit, one hand and cuff (the game mirrors them), head, ears, feelers, hull — 11 nodes; bent on bones by `src/art/models/spaceAlien.ts` |
 | `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 103 KB | the chips stall, the carton she eats from and the four bottles as seen from the path — 1 788, 172 and 134 triangles; fetched with the park |
 | `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 41 KB | ketchup, mayo, spicy sauce and salt for the chips — 236, 176, 172 and 216 triangles; fetched as she comes within 9 m of it |
-| `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
+| `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 338 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit and her pets' bit of it — 78 nodes, 9 176 triangles; fetched when dinner opens |
+| `keebStories.glb` | `pnpm run sculpt:keeb-stories` (Sculta) | 790 KB | what his other stories are told with: toys and their one-piece toy box, a pie he fits in whole, before and after it breaks, a cake, what is left of it and her pets' bit, his disguises, a blanket, fizzy juice; fetched when she goes into his house |
 | `wardrobe.glb` | `pnpm run sculpt:wardrobe` (Sculta) | 521 KB (174 KB sent) | her walk-in wardrobe, painted, with the game's own ten hats, eight shirts, three skirts, four pairs of shoes and two bags in it, and its two doors — 19 416 triangles, drawn as three meshes; fetched with the hotel's rooms. Run it again when one of those clothes changes |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
@@ -1743,7 +1744,7 @@ the **food** on it (a jug, two cups, a plate of melon), the **lantern**, the
 
 ---
 
-## Keeb-Kerb's house (`src/art/models/keebHouse.ts`, `src/minigames/keebDinner/`)
+## Keeb-Kerb's house (`src/art/models/keebHouse.ts`, `src/minigames/keebStories/`)
 
 Jim, 26 December 2026: *"A new building please - Keeb-Kirb's house"*, a round
 white house after a picture he sent, in our own shapes and colours, and *"this
@@ -1754,7 +1755,7 @@ house scene should be a non-interactive scripted event that happens inside"*.
   is cut away behind the arch and the ring behind the hall's back, so that no two
   faces lie on one plane.
 - **Inside**: `art/sculta/keeb_dinner.sculta`, sizes in
-  `src/minigames/keebDinner/sizes.ts`. The dishes are its own: the banquet's are
+  `src/minigames/keebStories/sizes.ts`. The dishes are its own: the banquet's are
   in the castle's chunk, which dinner does not otherwise need.
 - **His mouth** is his own (the shape key `mouthOpen`, entry 46), and opens as
   wide as the dish in it; `test/keebDinnerFits.test.ts` measures that

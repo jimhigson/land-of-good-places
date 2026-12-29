@@ -204,6 +204,13 @@ export interface SavedFlags {
   readonly reptileBabiesFound?: readonly number[];
   /** Absent until she opens the dragon's long book. */
   readonly longBook?: SavedLongBook;
+  /**
+   * The stories she has watched to their end in Keeb-Kerb's house, by name, the latest last
+   * (`minigames/keebStories/names.ts`). Absent means none.
+   */
+  readonly keebStories?: readonly string[];
+  /** The stories that have begun for her there, seen out or not, by name, the latest last: what comes next is reckoned from it. Absent, from an older save: only those she has seen. */
+  readonly keebStoriesBegun?: readonly string[];
 }
 
 /**
@@ -837,6 +844,8 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'keebKerbReached', readNumber(value['keebKerbReached']));
   put(flags, 'reptileBabiesFound', readIndexList(value['reptileBabiesFound']));
   put(flags, 'longBook', readLongBook(value['longBook']));
+  put(flags, 'keebStories', readNames(value['keebStories']));
+  put(flags, 'keebStoriesBegun', readNames(value['keebStoriesBegun']));
   return flags;
 }
 
@@ -902,6 +911,12 @@ function readColour(value: unknown): number | undefined {
 function readIndexList(value: unknown): readonly number[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry) && entry >= 0);
+}
+
+/** Names, whichever they are: the reader of a list knows its own. */
+function readNames(value: unknown): readonly string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((entry): entry is string => typeof entry === 'string');
 }
 
 function readBoolean(value: unknown): boolean | undefined {
