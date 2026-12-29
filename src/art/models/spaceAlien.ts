@@ -151,7 +151,8 @@ function shapes(): NonNullable<typeof kit> {
     saucer: joined((['hull', 'belly', 'lip'] as const).map((part) => painted(shape(part), part))),
     figure: joined(figure.map(([geometry, part]) => boned(geometry, part))),
     head: headWithFace(),
-    lamp: new SphereGeometry(0.15, 10, 6),
+    // Their undersides are in the saucer.
+    lamp: new SphereGeometry(0.15, 10, 4, 0, TAU, 0, Math.PI * 0.62),
   };
   // Wherever its arms are.
   kit.figure.boundingSphere = new Sphere(new Vector3(0, 1.7, 0), 3.1); // flat-ok: the model's own frame
@@ -235,7 +236,7 @@ export function createSpaceAlien(): SpaceAlien {
     blushR: 0.085,
     iris: PALETTE.markerLilac,
   });
-  const skull = solid(new Mesh(head));
+  const skull = solid(new Mesh(head, face.material));
   face.applyTo(skull);
   face.material.defines = { ...face.material.defines, TOON_GLOW: '' };
   face.material.emissive.setScalar(SHINE);
