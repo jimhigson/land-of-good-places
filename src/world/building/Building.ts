@@ -328,7 +328,19 @@ interface ActiveRide {
   readonly slide: SlideRide;
   readonly giant: boolean;
   distance: number;
+  /** The same, for those behind her: see {@link PETS_KEEP_UP}. */
+  behind: number;
 }
+
+/**
+ * **How fast the pets behind her may come down, for how fast she does.** Her
+ * `distance` is the place on the chute nearest her: flying over its last crest
+ * into the ball pit, that runs on far faster than she goes, and the pet
+ * seated behind it lurched 0.40 m in one frame (`check:pet-slide`, 29 Dec
+ * 2026). So theirs follows hers no faster than this times her own speed: over
+ * one, so what it is held back it makes up again.
+ */
+const PETS_KEEP_UP = 1.1;
 
 /**
  * Everything the building needs from the rest of the game, in one seam.
@@ -947,7 +959,7 @@ export class Building implements GameSystem {
   private readonly petSeat: SlideSeatFor = (slot, seat) => {
     const ride = this.ride;
     if (!ride) return;
-    petSeatOnSlide(ride.slide, ride.distance, slot, seat);
+    petSeatOnSlide(ride.slide, ride.behind, slot, seat);
   };
 
   private player: Player | null = null;
@@ -2432,7 +2444,7 @@ export class Building implements GameSystem {
 
   private startRide(slide: SlideRide, giant: boolean, player: Player): void {
     this.controls.cancelWalk();
-    this.ride = { slide, giant, distance: 0 };
+    this.ride = { slide, giant, distance: 0, behind: 0 };
     // **Both chase counters describe THIS descent, so this descent starts them
     // at zero.** Their docs said "this descent" while the fields were
     // cumulative for the `Building`'s whole lifetime, so a second ride in one
@@ -2509,7 +2521,7 @@ export class Building implements GameSystem {
       rightLeg: model.rightLeg,
     });
     this.slideBody.follow();
-    ride.distance = this.slideBody.t * ride.slide.length;
+    ride.distance = ride.behind = this.slideBody.t * ride.slide.length;
   }
 
   private layInChute(ride: ActiveRide, player: Player, t: number): void {
@@ -2537,6 +2549,7 @@ export class Building implements GameSystem {
       if (!body.sliding) this.boardGiantSlide(ride, player);
       body.follow();
       ride.distance = body.t * ride.slide.length;
+      ride.behind = Math.min(ride.distance, ride.behind + PETS_KEEP_UP * body.speed * dt);
       this.slideStill = body.speed < SLIDE_STILL_SPEED ? this.slideStill + dt : 0;
       if (body.out) {
         // **Out of the mouth, she flies on into the balls as the body she
@@ -2570,7 +2583,7 @@ export class Building implements GameSystem {
       // and — in the chute — her own push if she is slow.
       body.drive(dt);
     } else {
-      ride.distance += SLIDE_SPEED * dt;
+      ride.behind = ride.distance += SLIDE_SPEED * dt;
     }
     // The giant slide's `t` stops at its mouth while she flies on: the
     // cameras and the seat stay on the chute's last frame.
@@ -2668,7 +2681,7 @@ export class Building implements GameSystem {
       this.chaseBehind.set(basis[8] ?? 0, basis[9] ?? 0, basis[10] ?? 0).normalize();
       let nearestPet: Vector3 | null = null;
       if (this.chaseCompanions > 0) {
-        petSeatOnSlide(ride.slide, ride.distance, 0, this.chaseSeat);
+        petSeatOnSlide(ride.slide, ride.behind, 0, this.chaseSeat);
         nearestPet = this.chasePet.set(this.chaseSeat.x, this.chaseSeat.y, this.chaseSeat.z);
         // The same point the solve's near bound will derive, kept so
         // `check:pet-slide` can measure it against the drawn animal (#518).
