@@ -14,8 +14,6 @@ import { PATH_KERB_OVERHANG } from '../core/constants';
  * Pure: it reads no park state, so the invariants may import it statically.
  */
 
-type Spot = { readonly x: number; readonly z: number };
-
 /** How far from the end of a path what it leads to may stand, metres. */
 export const LEADS_TO = 5;
 
