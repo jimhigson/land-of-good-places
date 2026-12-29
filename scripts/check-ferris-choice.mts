@@ -12,6 +12,7 @@
 import { chromium, type Page } from 'playwright-core';
 import { CAR_KINDS, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
+import { uncovered } from './lib/drawing.mts';
 
 const BASE = (process.env.CHECK_FERRIS_CHOICE_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const BOOT_MS = 240_000;
@@ -57,6 +58,11 @@ const plugPad = (page: Page): Promise<void> =>
     navigator.getGamepads = () => [pad as unknown as Gamepad];
     window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: pad }));
   });
+/** Until the game has looked at its keys and its controller twice more: it does so once a frame, however long that is. */
+const looked = (page: Page): Promise<void> =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 3; i += 1) await new Promise((done) => requestAnimationFrame(done));
+  });
 const pressPad = async (page: Page, index: number): Promise<void> => {
   for (const down of [true, false]) {
     await page.evaluate(([at, on]) => {
@@ -64,7 +70,7 @@ const pressPad = async (page: Page, index: number): Promise<void> => {
       checkPad.buttons[at as number] = { pressed: on as boolean, touched: on as boolean, value: on ? 1 : 0 };
       checkPad.timestamp += 1;
     }, [index, down] as const);
-    await page.waitForTimeout(150);
+    await looked(page);
   }
 };
 
@@ -80,7 +86,7 @@ const stepTo = async (page: Page, kind: CarKind, along: () => Promise<void>, beg
     if (lit === kind) return;
     // Two by two or all in a row, right goes to the end; then back to the left and down.
     await (lit === null ? begin() : along());
-    await page.waitForTimeout(120);
+    await looked(page);
   }
 };
 const WAYS: Record<'touch' | 'mouse' | 'keys' | 'pad', Way> = {
@@ -120,10 +126,10 @@ const WAYS: Record<'touch' | 'mouse' | 'keys' | 'pad', Way> = {
 const ask = async (page: Page): Promise<void> => {
   await page.evaluate(() => void (window as unknown as { game: any }).game.world.ferrisWheel.requestBoard());
   await page.waitForSelector('.picture-choice', { timeout: WAIT_MS });
-  await page.waitForTimeout(300);
+  await looked(page);
 };
 
-const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true, args: ['--mute-audio'] });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true, args: ['--mute-audio'] });
 try {
   for (const { name, width, height, touch, way } of [
     { name: 'touch, upright', width: 390, height: 844, touch: true, way: 'touch' },
@@ -136,8 +142,9 @@ try {
     const page = await context.newPage();
     await page.goto(`${BASE}/ferris`);
     await page.waitForSelector('.picture-choice', { timeout: BOOT_MS });
+    await uncovered(page, BOOT_MS);
     if (way === 'pad') await plugPad(page);
-    await page.waitForTimeout(800);
+    await looked(page);
 
     const boxes = await page.$$eval('[data-choice], .picture-choice-close', (all) =>
       all.map((one) => {
@@ -155,7 +162,8 @@ try {
     say(least >= BIG, `${name}: the smallest is ${least.toFixed(0)} px across (at least ${BIG})`);
 
     await WAYS[way].back(page);
-    await page.waitForTimeout(500);
+    await page.waitForSelector('.picture-choice', { state: 'detached', timeout: WAIT_MS });
+    await looked(page);
     const left = await now(page);
     say(!left.up && !left.riding && !left.held, `${name}: backing out leaves her standing`);
 
@@ -172,7 +180,7 @@ try {
       say(sat && carKindAt(car) === kind, `${name}: chose the ${kind}, sat in ${sat ? `the ${carKindAt(car)}` : 'nothing'}`);
       await page.evaluate(() => (window as unknown as { game: any }).game.world.ferrisWheel.endRide());
       await page.waitForFunction(() => !(window as unknown as { game: any }).game.player.riding, null, { timeout: WAIT_MS });
-      await page.waitForTimeout(1500);
+      await uncovered(page, WAIT_MS);
     }
     await context.close();
   }
