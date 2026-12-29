@@ -17183,6 +17183,137 @@ const everyParkHasItsPicnicArea: Invariant = (facts) => {
   return complaints;
 };
 
+/**
+ * **How steep the ground may be** where the hills are gentle (Jim, 29 December
+ * 2026: *"gentle hills"*), as rise over run along the ground itself. A path is
+ * no more of a climb than a wheelchair ramp's short steep bit; a lawn and a
+ * pad's bank she still walks straight up, well short of the 50 degrees her body
+ * stops at; a train's line is what a park train climbs without a run at it.
+ */
+const PATH_GRADE_MOST = 0.14;
+const LAWN_GRADE_MOST = 0.36;
+const RAIL_GRADE_MOST = 0.085;
+/** How far a building's own ground may be from one level, metres: less than a kerb. */
+const PAD_OFF_LEVEL_MOST = 0.06;
+
+/** The drawn ground at a column, on the planet. */
+const groundPointAt = (x: number, z: number): Vector3 => new Vector3(x, terrainHeight(x, z), z);
+/** How far a world point stands over the bare ball. */
+const overBall = (p: Vector3): number => altitudeOfCap(p.x, p.y, p.z);
+/** Rise over run from `a` to `b`, the run being along the ball: its own fall is no slope. */
+function gradeBetween(a: Vector3, b: Vector3): number {
+  const rise = overBall(b) - overBall(a);
+  const run = Math.sqrt(Math.max(1e-9, a.distanceToSquared(b) - rise * rise));
+  return Math.abs(rise) / run;
+}
+
+/** Points about `step` metres apart along a polyline of columns. */
+function alongEvery(points: readonly (readonly [number, number])[], step: number): Vector3[] {
+  const out: Vector3[] = [];
+  let left = 0;
+  for (let i = 0; i + 1 < points.length; i += 1) {
+    const [ax, az] = points[i] as readonly [number, number];
+    const [bx, bz] = points[i + 1] as readonly [number, number];
+    const long = Math.hypot(bx - ax, bz - az);
+    for (; left <= long; left += step) out.push(groundPointAt(ax + ((bx - ax) * left) / (long || 1), az + ((bz - az) * left) / (long || 1)));
+    left -= long;
+  }
+  return out;
+}
+
+/** **No path is a climb, and no lawn or bank is a cliff** — a pad's edge included: a step there is a slope too steep. */
+const theHillsAreGentle: Invariant = (facts) => {
+  const fouls: string[] = [];
+  let lawnWorst = 0;
+  let looked = 0;
+  const reach = Math.ceil(facts.boundary.maxRadius);
+  for (let x = -reach; x <= reach; x += 1) {
+    for (let z = -reach; z <= reach; z += 1) {
+      if (!facts.boundary.contains(x, z) || !facts.boundary.contains(x + 1, z) || !facts.boundary.contains(x, z + 1)) continue;
+      looked += 1;
+      const here = groundPointAt(x, z);
+      const grade = Math.hypot(gradeBetween(here, groundPointAt(x + 1, z)), gradeBetween(here, groundPointAt(x, z + 1)));
+      lawnWorst = Math.max(lawnWorst, grade);
+      if (grade > LAWN_GRADE_MOST) fouls.push(`the ground at (${x}, ${z}) climbs ${(grade * 100).toFixed(0)}%, past ${LAWN_GRADE_MOST * 100}%`);
+    }
+  }
+  let pathWorst = 0;
+  let steps = 0;
+  for (const route of facts.routes) {
+    const points = alongEvery(route.points, 1);
+    let worst = 0;
+    let at = points[0];
+    for (let i = 0; i + 2 < points.length; i += 1) {
+      steps += 1;
+      const grade = gradeBetween(points[i] as Vector3, points[i + 2] as Vector3);
+      if (grade > worst) [worst, at] = [grade, points[i]];
+    }
+    pathWorst = Math.max(pathWorst, worst);
+    if (worst > PATH_GRADE_MOST && at) {
+      fouls.push(`path '${route.name}' climbs ${(worst * 100).toFixed(1)}% over 2 m at (${fmt([at.x, at.z])}), past ${PATH_GRADE_MOST * 100}%`);
+    }
+  }
+  if (looked === 0 || steps === 0) fouls.push(`nothing was measured: ${looked} squares of ground, ${steps} steps of path`);
+  process.stderr.write(
+    `[hills] ${looked} m² of ground, steepest ${(lawnWorst * 100).toFixed(1)}%; ${steps} steps of path, steepest ${(pathWorst * 100).toFixed(1)}%\n`,
+  );
+  return fouls;
+};
+
+/** **The railway climbs no more than a train takes**, along the bed the trains ride. */
+const theRailwayIsGentle: Invariant = (facts) => {
+  const { route } = facts.world.train;
+  const fouls: string[] = [];
+  let worst = 0;
+  let offGround = 0;
+  for (let d = 0; d < route.length; d += 1) {
+    const here = route.pointAt(d, new Vector3()).clone();
+    const grade = gradeBetween(here, route.pointAt(d + 2, new Vector3()));
+    offGround = Math.max(offGround, Math.abs(overBall(here) - overBall(groundPointAt(here.x, here.z))));
+    worst = Math.max(worst, grade);
+    if (grade > RAIL_GRADE_MOST) fouls.push(`the railway climbs ${(grade * 100).toFixed(1)}% ${d} m along, past ${RAIL_GRADE_MOST * 100}%`);
+  }
+  if (offGround > PAD_OFF_LEVEL_MOST) fouls.push(`the railway's bed is ${offGround.toFixed(3)} m off the ground it lies on`);
+  if (!(route.length > 0)) fouls.push('the railway has no length: nothing was measured');
+  process.stderr.write(`[hills] ${route.length.toFixed(0)} m of railway, steepest ${(worst * 100).toFixed(1)}%, at most ${offGround.toFixed(3)} m off its ground\n`);
+  return fouls;
+};
+
+/**
+ * **Everything big stands on level ground, and its doormat is on that level**:
+ * the ground over a plot's whole footprint, and where its path arrives, is one
+ * distance from the planet's centre — so nothing is half buried or floating and
+ * no door is above or below its path.
+ */
+const bigThingsStandOnLevelGround: Invariant = (facts) => {
+  const fouls: string[] = [];
+  let worst = 0;
+  const doors = new Map(facts.entrances.map((entrance) => [entrance.id.replace(/^(anchor:|stall:)/, ''), entrance]));
+  let doorsSeen = 0;
+  for (const plot of facts.plots) {
+    const level = overBall(groundPointAt(plot.x, plot.z));
+    let off = 0;
+    for (let u = -1; u <= 1; u += 0.2) {
+      for (let v = -1; v <= 1; v += 0.2) {
+        // A round plot's corners are not its own.
+        if (plot.halfX === plot.halfZ && Math.hypot(u, v) > 1) continue;
+        off = Math.max(off, Math.abs(overBall(groundPointAt(plot.x + u * plot.halfX, plot.z + v * plot.halfZ)) - level));
+      }
+    }
+    worst = Math.max(worst, off);
+    if (off > PAD_OFF_LEVEL_MOST) fouls.push(`the ground under '${plot.id}' is ${off.toFixed(2)} m off level`);
+    const door = doors.get(plot.id.replace(/^stall\./, ''));
+    if (!door) continue;
+    doorsSeen += 1;
+    const step = Math.abs(overBall(groundPointAt(door.x, door.z)) - level);
+    worst = Math.max(worst, step);
+    if (step > PAD_OFF_LEVEL_MOST) fouls.push(`where the path reaches '${plot.id}' is ${step.toFixed(2)} m above or below it`);
+  }
+  if (facts.plots.length === 0 || doorsSeen === 0) fouls.push(`nothing was measured: ${facts.plots.length} plots, ${doorsSeen} doors`);
+  process.stderr.write(`[hills] ${facts.plots.length} plots and ${doorsSeen} doors, at most ${worst.toFixed(3)} m off level\n`);
+  return fouls;
+};
+
 const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'every scattered feature actually puts something in the park',
@@ -17202,6 +17333,9 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'the ground is the sphere it claims to be, and the park fits on it',
     theGroundIsTheSphereItClaimsToBe,
   ],
+  ['the hills are gentle: no path is a climb and no bank is a cliff', theHillsAreGentle],
+  ['the railway climbs no more than a train takes', theRailwayIsGentle],
+  ['every big thing stands on level ground, its door on a level with its path', bigThingsStandOnLevelGround],
   ["the road's corridor claim is the road it drew", theRoadsCorridorIsTheRoadItDrew],
   [
     'every stall is drawn, claimed and solid in the same place, and its counter still works',
