@@ -224,6 +224,14 @@ const PINNED_JOURNEYS: readonly { readonly seed: number; readonly from: { x: num
       'without the hop she never arrives at 1/60, held on the ballast by a carriage, and takes 3.80 s at 1/30',
   },
   {
+    seed: 5,
+    from: { x: 77.23747049657237, z: -66.78986552605947 },
+    to: { x: -93.08702638041193, z: 40.72662092008613 },
+    why:
+      'a 273.7 m route between the foot of the fast coaster\'s stair and a leg of its station, for her pets: without their slide ' +
+      'along what they walk into (`ParadeMember.embody`) the kitten stands in the crease there and the bunny behind it, 14 m from her when she arrives',
+  },
+  {
     seed: 13,
     from: { x: 57.45362271603716, z: -12.532769922634223 },
     to: { x: 73.42252064055107, z: 45.234256023616005 },
@@ -339,6 +347,8 @@ interface JourneyRun {
   /** The furthest of her pets from her, in metres, the moment she arrives. */
   readonly petsAtArrival: number;
   readonly pets: number;
+  /** Pets in her backpack as she arrived: nothing is measured of them. */
+  readonly petsStowed: number;
   /** Metres she moved on the hitch frame, when the run had one. */
   readonly hitchTravel: number;
   /** The time scale the world ran at on the hitch frame. */
@@ -372,6 +382,8 @@ interface PetReport {
   readonly arrived: boolean;
   readonly petsAtArrival: number;
   readonly pets: number;
+  readonly petsStowed: number;
+  readonly pinned: boolean;
 }
 
 interface SeedReport {
@@ -829,6 +841,7 @@ async function child(seed: number): Promise<void> {
     let firstContract: string | null = null;
     let bandFired = false;
     let petsAtArrival = 0;
+    let petsStowed = 0;
     let hitchTravel = 0;
     let hitchScale = 0;
     let hitchDone = false;
@@ -895,6 +908,7 @@ async function child(seed: number): Promise<void> {
           // and `root` is only where it was last drawn. Said, so a run that
           // measured nobody can be heard.
           if (pet.waiting) {
+            petsStowed += 1;
             process.stderr.write(`check:tap-dash: seed ${seed}: ${metres.toFixed(1)} m at dt 1/${Math.round(1 / dt)}: a pet arrives in her backpack — nothing measured of it\n`);
             continue;
           }
@@ -969,6 +983,7 @@ async function child(seed: number): Promise<void> {
       cameraWorst,
       petsAtArrival,
       pets: line?.followers.length ?? 0,
+      petsStowed,
       hitchTravel,
       hitchScale,
       hitchDone,
@@ -978,6 +993,8 @@ async function child(seed: number): Promise<void> {
   };
 
   const journeys: JourneyReport[] = [];
+  const isPinned = (pair: { readonly from: { x: number; z: number }; readonly to: { x: number; z: number } }): boolean =>
+    PINNED_JOURNEYS.some((pin) => pin.seed === seed && Math.hypot(pin.from.x - pair.from.x, pin.from.z - pair.from.z) < 0.01 && Math.hypot(pin.to.x - pair.to.x, pin.to.z - pair.to.z) < 0.01);
   /** The journeys long enough for the pets run, at the frame step each was run at. */
   const petJourneys: { pair: Journey; dt: number }[] = [];
   for (const pair of chosen) {
@@ -992,7 +1009,7 @@ async function child(seed: number): Promise<void> {
         cruise: dash.cruise,
         dt,
         hops: dash.hops,
-        pinned: PINNED_JOURNEYS.some((pin) => pin.seed === seed && pin.from.x === pair.from.x && pin.from.z === pair.from.z),
+        pinned: isPinned(pair),
         dash: dash.run,
         walk: walk.run,
       });
@@ -1020,7 +1037,7 @@ async function child(seed: number): Promise<void> {
   const line: Line = { parade, followers: (parade as unknown as { members: Line['followers'] }).members };
   const pets: PetReport[] = petJourneys.map(({ pair, dt }) => {
     const { run, metres } = runJourney(pair, dt, 'dash', navigator, false, line);
-    return { from: [pair.from.x, pair.from.z], to: [pair.to.x, pair.to.z], metres, dt, arrived: run.arrived, petsAtArrival: run.petsAtArrival, pets: run.pets };
+    return { from: [pair.from.x, pair.from.z], to: [pair.to.x, pair.to.z], metres, dt, arrived: run.arrived, petsAtArrival: run.petsAtArrival, pets: run.pets, petsStowed: run.petsStowed, pinned: isPinned(pair) };
   });
 
   // **Indoors** (#745's review): the park's journeys never leave the park, and
@@ -1408,6 +1425,10 @@ async function parent(): Promise<void> {
       petRuns.length > 0 && petRuns.every((j) => j.pets === 2) && strays.length === 0,
       `seed ${seed}: on ${petRuns.length} dashes of ${PET_ROUTE_METRES} m+ with her pets, both are within ${PET_ARRIVAL_LIMIT} m of her when she arrives (furthest ${furthest.toFixed(2)} m)${listed(strays.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.petsAtArrival.toFixed(1)} m ${journeyAt(j)}`))}`,
     );
+    // Elsewhere one in her backpack is only said; a pinned journey is known to be walked by both, and the wedge it
+    // is pinned for ends in the backpack as often as metres behind her.
+    const stowed = report.pets.filter((j) => j.pinned && (!j.arrived || j.petsStowed > 0));
+    check(stowed.length === 0, `seed ${seed}: on ${report.pets.filter((j) => j.pinned).length} pinned dashes with her pets, neither ends in her backpack${listed(stowed.map((j) => `${j.metres.toFixed(1)} m at dt 1/${Math.round(1 / j.dt)}: ${j.petsStowed} ${journeyAt(j)}`))}`);
     const unfinished = report.pets.length - petRuns.length;
     if (unfinished > 0) process.stderr.write(`check:tap-dash: seed ${seed}: ${unfinished} of ${report.pets.length} pets runs she did not finish — the pets clause asserts nothing about them\n`);
     // **A hitch does not pop her.** A walk's own hitch (the clamp at the walk,
