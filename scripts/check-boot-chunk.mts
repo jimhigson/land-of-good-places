@@ -414,6 +414,20 @@ try {
     failures.push(`the boot set is ${kb(bootBytes)}, over the ${kb(BOOT_SET_BUDGET)} budget`);
   }
 
+  // ------------------------- the page asks for the boot, and only by `preload`
+  // A dropped `modulepreload` fails its module for the life of the page (`lib/earlyGamePlugin.mjs`).
+  const links = readFileSync(join(outDir, 'index.html'), 'utf8').match(/<(?:link|script)\b[^>]*>/g) ?? [];
+  const modulePreloads = links.filter((link) => /rel="modulepreload"/.test(link)).length;
+  if (modulePreloads > 0) failures.push(`the page has ${modulePreloads} modulepreload links: one the browser drops is a module that can never load, and the park does not open`);
+  // What opens the page again when its own first script is dropped, and before that script.
+  const written = readFileSync(join(outDir, 'index.html'), 'utf8');
+  const again = written.indexOf("'lgp-opened-again'");
+  if (again < 0 || again > written.indexOf('<script type="module"')) failures.push('nothing in the page, before its first script, opens it again when that script is dropped');
+  for (const name of boot) {
+    const asked = links.some((link) => link.includes(`"/${name}"`) && (link.startsWith('<script') || /rel="preload"[^>]*as="script"[^>]*crossorigin/.test(link)));
+    if (!asked) failures.push(`the page does not ask for the boot chunk ${name} at once`);
+  }
+
   // --------------------------- 4. every lazy chunk can be fetched again
   // A lazy chunk is retried under a fresh URL after a failed fetch
   // (`src/world/lazyChunks.ts`), which only recovers it if nothing it imports

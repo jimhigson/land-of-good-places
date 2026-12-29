@@ -20,7 +20,9 @@
          so: she sat at the splash for good (seen 28 Dec 2026: Chromium dropped
          two of them, cached and all, as a new build was being fetched). A page
          never asks again for a file it was refused, so the page is opened
-         again: three times in a row at most, for a server that is down. -->
+         again: three times in a row at most, for a server that is down, and
+         not at all with no connection and no worker to answer, when it would
+         only open the browser's own error page. -->
     <script>
       (function () {
         var KEY = 'lgp-opened-again';
@@ -29,6 +31,7 @@
         }
         document.addEventListener('error', function (event) {
           if (!isGame(event)) return;
+          if (!navigator.onLine && !(navigator.serviceWorker && navigator.serviceWorker.controller)) return;
           try {
             var times = Number(sessionStorage.getItem(KEY) || 0);
             if (times >= 3) return sessionStorage.removeItem(KEY);

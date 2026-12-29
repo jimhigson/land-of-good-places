@@ -244,6 +244,8 @@ interface Server {
   hold: string | null;
   /** The next request for a path beginning so is cut off, once. */
   drop: string | null;
+  /** Every request for a path beginning so is cut off. */
+  dropEvery: string | null;
   /** Every request for the held path that arrived while it was held. */
   readonly heldRequests: number[];
   release(): void;
@@ -256,6 +258,7 @@ async function startServer(initialRoot: string): Promise<Server> {
     root: initialRoot,
     hold: null,
     drop: null,
+    dropEvery: null,
     heldRequests: [],
     release() {
       state.hold = null;
@@ -298,6 +301,10 @@ async function startServer(initialRoot: string): Promise<Server> {
       res.writeHead(200, headers);
       fs.createReadStream(file).pipe(res);
     };
+    if (state.dropEvery !== null && url.pathname.startsWith(state.dropEvery)) {
+      req.socket.destroy();
+      return;
+    }
     if (state.drop !== null && url.pathname.startsWith(state.drop)) {
       state.drop = null;
       req.socket.destroy();
@@ -569,6 +576,45 @@ async function runEngine(
     assert(frames.steady, `the page never drew at a steady pace in ${DRAWN_WITHIN_MS / 1000}s; its last frames took ${frames.last.join(', ')} ms`);
   };
 
+  /**
+   * **A first file that never arrives** (a server that is down): the page opens
+   * itself again three times and stops; not once with no connection and no
+   * worker, nor where the browser refuses it anywhere to count.
+   */
+  const opensAgainOnlySoOften = async (): Promise<void> => {
+    const first = '/assets/InputSystem-';
+    const cases = [
+      { what: 'a file that never arrives', opens: 4, rig: () => {} },
+      { what: 'the same with no connection', opens: 1, rig: () => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false }) },
+      {
+        what: 'the same with storage refused',
+        opens: 1,
+        rig: () => Object.defineProperty(window, 'sessionStorage', { get: () => { throw new DOMException('refused', 'SecurityError'); } }),
+      },
+    ];
+    server.dropEvery = first;
+    for (const { what, opens, rig } of cases) {
+      const alone = await page.context().newPage();
+      await alone.addInitScript(rig);
+      let opened = 0;
+      let dropped = Date.now();
+      alone.on('request', (request) => {
+        if (request.isNavigationRequest()) opened += 1;
+      });
+      alone.on('requestfailed', () => (dropped = Date.now()));
+      await alone.goto(PAGE, { waitUntil: 'commit' });
+      // Until nothing more has happened for three seconds: it has stopped, or it never will.
+      const until = Date.now() + 60_000;
+      while (Date.now() < until && opened <= opens && Date.now() - dropped < 3000) await alone.waitForTimeout(100);
+      const splash = await alone.locator('#boot-splash').isVisible();
+      await alone.close();
+      trace.push(`>>> 1. ${what}: opened ${opened} time(s), splash ${splash}`);
+      assert(opened === opens, `1. ${what}: the page opened ${opened} time(s), not ${opens}`);
+      assert(splash, `1. ${what}: she is not left at the splash`);
+    }
+    server.dropEvery = null;
+  };
+
   /** What `version-check.ts`'s two-minute poll does when it sees a new version, minus the two minutes. */
   const poll = (): Promise<void> =>
     page.evaluate(async () => {
@@ -663,6 +709,8 @@ async function runEngine(
   let failure: Error | null = null;
   try {
     // ---- 1. A returning player: two visits on the old build, worker installed.
+    // First, when opening again is no cure it must stop, and leave her the splash.
+    await opensAgainOnlySoOften();
     // One of the game's first files is cut off on the way: the page must open
     // itself again (`index.html`), or nothing of the game ever runs.
     server.drop = '/assets/InputSystem-';
