@@ -186,17 +186,27 @@ export const PALETTE = {
   fairyMint: 0x9df2d0,
   fairyBlue: 0x9ad4ff,
 
+  // Keeb-Kerb's four quarters (`minigames/keebKerb/look.ts` says which is
+  // which), and in each power's own colours below (`…A` to `…D`, clockwise
+  // from the top left as you look at him).
+  keebPink: 0xff8fbf,
+  keebYellow: 0xffe27a,
+  keebRed: 0xf4545c,
+  keebGreen: 0x6fcf5a,
+
   // Keeb-Kerb's copy powers (#791). Each power: its badge and the paler
   // shade with it (the HUD, the hint on its creature, the dropped star, the
-  // gulp), her checks, ears and boots while she wears it, and the things it
+  // gulp), her quarters, ears and boots while she wears it, and the things it
   // brings. `ABILITY` in keebKerb/abilities.ts is the one table that says
   // which is which; the Artist's figure names its items' colours from this
   // file too (keebKerbPersonas.json `accents`).
   keebCandyPink: 0xff8fcf,
   keebBubble: 0x8fd8ff,
   keebBubblePale: 0xe6f8ff,
-  keebBubbleCheckA: 0x5ccaff,
-  keebBubbleCheckB: 0xf4fbff,
+  keebBubbleA: 0x5ccaff,
+  keebBubbleB: 0xf4fbff,
+  keebBubbleC: 0x3fa9ec,
+  keebBubbleD: 0xb4ecf7,
   keebBubbleEar: 0x2fa3e0,
   keebBubbleEarInner: 0xdff5ff,
   keebBubbleBoot: 0xe6ddff,
@@ -207,6 +217,8 @@ export const PALETTE = {
   keebSparkPale: 0xfff3a0,
   keebSparkYellow: 0xffe03a,
   keebSparkBlue: 0x3d6dff,
+  keebSparkAmber: 0xffb52e,
+  keebSparkSky: 0x8ab4ff,
   keebSparkEar: 0xffc21a,
   keebSparkBoot: 0x2b3fae,
   keebSparkBolt: 0xffd21a,
@@ -216,6 +228,8 @@ export const PALETTE = {
   keebLeafPale: 0xc2f28f,
   keebLeafLight: 0xc8f08a,
   keebLeafDeep: 0x4fbf4a,
+  keebLeafLime: 0x9fdc3f,
+  keebLeafForest: 0x2f9a5c,
   keebLeafEar: 0x3f9e46,
   keebLeafBoot: 0xb07a45,
   keebLeafCuff: 0xe6f7b0,
@@ -224,8 +238,10 @@ export const PALETTE = {
   keebLeafPetal: 0xff9ad5,
   keebBoing: 0xb28cff,
   keebBoingPale: 0xe4d6ff,
-  keebBoingCheckA: 0xb08aff,
-  keebBoingCheckB: 0xe6dbff,
+  keebBoingA: 0xb08aff,
+  keebBoingB: 0xe6dbff,
+  keebBoingC: 0x8f5cf0,
+  keebBoingD: 0xd9a6ff,
   keebBoingEar: 0x7e4fe0,
   keebBoingEarInner: 0xffb3e0,
   keebBoingBoot: 0xff9a3c,

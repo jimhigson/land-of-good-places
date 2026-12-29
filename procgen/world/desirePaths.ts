@@ -60,7 +60,10 @@ import type { Physics } from '../../src/physics/Physics';
 import { planPart } from '../../src/world/parkPlan';
 import { latticeStateSnapshot, restoreLatticeState, type PathEdge, type RouteDefinition } from '../../src/world/paths';
 import type { DesireView } from '../../src/world/prebuilt/solverPort';
+import { curvePoints, pathDivisions, routeCurve } from '../../src/world/paths';
+import { SAVES_EVERYBODY, meanSaving, savesAWalk } from '../../src/world/pathPurpose';
 import { recordBuilt } from './builtLog';
+import { lawnScraps } from './lawnScraps';
 import { desireJunction, layDesireStreet } from './paths';
 import {
   PAVED_FLOOR,
@@ -73,6 +76,7 @@ import {
   playerGrid,
   servedBy,
   walk,
+  type PavedOnlyLattice,
   type Traced,
 } from './pavedRoutes';
 
@@ -182,6 +186,29 @@ function streetUnderASolid(physics: Physics, route: RouteDefinition): string | n
 
 
 /**
+ * **Is there paving that already goes this way?** A walker cuts a corner beside
+ * a path as readily as she crosses a lawn no path crosses, and until 29 Dec 2026
+ * both were answered with a street: five of park 5's fifteen lay beside paving
+ * that joined the same two spots already, as a bulge at a corner or a second
+ * lane (`pathPurpose.ts`). Asked of the paving as it stands before the street. One
+ * that saves each walk little is still laid where enough of the walks between
+ * `spots`, the network's junctions, would take it: walked over the paving with
+ * the street in it (`laid`), since what a corner saves is in the breadth of the
+ * paint and not in its middle line.
+ */
+export function wayIsPavedAlready(paving: PavedOnlyLattice, route: RouteDefinition, spots: readonly { readonly x: number; readonly z: number }[], laid: () => PavedOnlyLattice): boolean {
+  const curve = routeCurve(route);
+  const drawn = curvePoints(curve, pathDivisions(curve));
+  const [a, b] = [drawn[0]!, drawn[drawn.length - 1]!];
+  let length = 0;
+  for (let i = 1; i < drawn.length; i += 1) length += Math.hypot(drawn[i]!.x - drawn[i - 1]!.x, drawn[i]!.z - drawn[i - 1]!.z); // flat-ok: against `PavedOnlyLattice`, which is flat too
+  if (savesAWalk(paving.distance(a.x, a.z, b.x, b.z), length, route.width)) return false;
+  const cut = laid();
+  const walk = (on: PavedOnlyLattice) => (i: number, j: number): number => on.distance(spots[i]!.x, spots[i]!.z, spots[j]!.x, spots[j]!.z);
+  return meanSaving(spots.length, walk(paving), walk(cut)) < SAVES_EVERYBODY;
+}
+
+/**
  * Lay the park's desire streets (see the header) and record them as the
  * park's `built.desirePaths`. Prints one line to stderr whatever it did, so a
  * park that needed none says so. `aim` is for probing the step itself.
@@ -226,6 +253,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
   const tried = new Set<string>();
   let asks = 0;
   let refused = 0;
+  let paved = 0;
   const underSolids: string[] = [];
   while (now.share < aim && edges.length < MAX_DESIRE_STREETS && asks < MAX_LAY_ASKS) {
     const lines = new Map<string, DesireLine>();
@@ -250,6 +278,16 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
       (a, b) => b.walkers - a.walkers || b.grass - a.grass || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0),
     );
     let laid = false;
+    const paving = pavedOnlyLattice();
+    /** The paving with this street in it as well; the park is left as it was. */
+    const pavedWith = (route: RouteDefinition): PavedOnlyLattice => {
+      layDesireStreets([...edges, { from: 'ring', to: 'ring', paved: true, route }]);
+      view.relay();
+      const lattice = pavedOnlyLattice();
+      layDesireStreets(edges);
+      view.relay();
+      return lattice;
+    };
     for (const line of ranked) {
       tried.add(line.key);
       // A line whose ends both lie near a street already laid is that
@@ -277,6 +315,10 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
         asked.add(junctions);
         asks += 1;
         const edge = layDesireStreet(network, from, to, name, (route) => {
+          if (wayIsPavedAlready(paving, route, network.nodes, () => pavedWith(route))) {
+            paved += 1;
+            return false;
+          }
           const under = streetUnderASolid(view.physics, route);
           if (under) underSolids.push(under);
           return under === null;
@@ -306,11 +348,15 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
   nodeProcess?.stderr?.write(
     `desire-paths: ${(before * 100).toFixed(1)}% -> ${(now.share * 100).toFixed(1)}% of ${now.population.length} routes ` +
       `mostly paved (aim ${(aim * 100).toFixed(0)}%, bar ${(PAVED_SHARE * 100).toFixed(0)}%), ` +
-      `${edges.length} street(s), ${refused} refused (${underSolids.length} under a solid` +
+      `${edges.length} street(s), ${refused} refused (${paved} beside paving that goes there already, ${underSolids.length} under a solid` +
       `${underSolids.length ? `: ${[...new Set(underSolids)].join(', ')}` : ''}), ${asks} asked` +
       (now.share < aim ? ' — SHORT OF THE AIM: the measure decides' : '') +
       '\n',
   );
   for (const street of streets) nodeProcess?.stderr?.write(`desire-paths:   ${street}\n`);
-  return recordBuilt('desirePaths', { edges, lattice: latticeStateSnapshot() });
+  const { fills, kept, slits } = lawnScraps();
+  layDesireStreets(edges, fills);
+  view.relay();
+  nodeProcess?.stderr?.write(`desire-paths: ${fills.length} scrap(s) of lawn paved over, ${slits} slit(s) between paths left; the smallest left is ${kept.toFixed(2)} m wide\n`);
+  return recordBuilt('desirePaths', { edges, lattice: latticeStateSnapshot(), fills });
 }

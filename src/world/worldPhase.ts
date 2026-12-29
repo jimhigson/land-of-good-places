@@ -151,10 +151,10 @@ function hydrateWorldPhase(
  */
 export function decideDesirePaths(view: DesireView): void {
   const streets = decideBuilt<DesireStreets | null>('desirePaths', (solver) => solver.desirePaths(view), { value: null });
-  layDesireStreets(streets?.edges ?? []);
+  layDesireStreets(streets?.edges ?? [], streets?.fills);
   if (!streets) return;
   restoreLatticeState(streets.lattice);
-  if (streets.edges.length > 0) view.relay();
+  if (streets.edges.length > 0 || streets.fills?.length) view.relay();
 }
 
 export function decideWorldPhase(
