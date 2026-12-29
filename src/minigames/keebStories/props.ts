@@ -1,4 +1,4 @@
-import { BufferAttribute, Color, Group, Mesh, type BufferGeometry } from 'three';
+import { BufferAttribute, Color, Group, Matrix4, Mesh, type BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { modelBytes } from '../../core/modelFile';
 import keebDinnerUrl from '../../art/assets/keebDinner.glb?url';
@@ -23,14 +23,21 @@ const things: ReadonlyMap<string, Thing> = (() => {
   const plain = new Map<string, BufferGeometry[]>();
   const glowing = new Map<string, BufferGeometry[]>();
   const painted = new Set<BufferGeometry>();
-  for (const [name, part] of [...readGlbParts(modelBytes(keebDinnerUrl)), ...readGlbParts(modelBytes(keebStoriesUrl))]) {
+  const moves: [BufferGeometry, Matrix4][] = [];
+  const dinner = readGlbParts(modelBytes(keebDinnerUrl));
+  for (const [name, part] of [...dinner, ...readGlbParts(modelBytes(keebStoriesUrl))]) {
     const [thing, word] = name.split('_') as [string, HouseColour];
     const value = HOUSE_COLOURS[word];
     if (value === undefined) throw new Error(`keebDinner.glb, keebStories.glb: '${name}' names no colour in keebStories/colours.ts`);
     const colour = new Color(value);
-    // Sculta keeps two of one shape once: each has colours of its own here.
-    const geometry = part.geometry.index && !painted.has(part.geometry) ? part.geometry : part.geometry.clone();
-    painted.add(geometry);
+    // Sculta keeps two of one shape once, and moves the second to its place:
+    // each has corners and colours of its own here.
+    const geometry = painted.has(part.geometry) ? part.geometry.clone() : part.geometry;
+    painted.add(part.geometry);
+    // The dinner's are left where they have always been drawn: ten of them
+    // (the rug's cream middle, the stool's yellow seat…) are not where they
+    // were modelled, and that is for Jim to choose.
+    if (!dinner.has(name)) moves.push([geometry, new Matrix4().compose(part.position, part.quaternion, part.scale)]);
     const count = geometry.getAttribute('position').count;
     const colours = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) colour.toArray(colours, i * 3);
@@ -38,6 +45,8 @@ const things: ReadonlyMap<string, Thing> = (() => {
     const into = HOUSE_GLOWS.has(word) ? glowing : plain;
     into.set(thing, [...(into.get(thing) ?? []), geometry]);
   }
+  // After every copy is taken, so that none is moved twice.
+  for (const [geometry, move] of moves) geometry.applyMatrix4(move);
   const joined = (name: string, geometries: BufferGeometry[] | undefined): BufferGeometry | null => {
     if (!geometries) return null;
     const merged = mergeGeometries(geometries);

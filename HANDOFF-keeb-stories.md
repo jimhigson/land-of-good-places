@@ -5,6 +5,7 @@
 - Which is next: `names.ts`. The first she has not seen, then the one seen longest ago; kept in the save's flags as `keebStories`, once she has had half of it. What he says at his door is there too.
 - Shapes: `art/sculta/keeb_stories.sculta`, `pnpm run sculpt:keeb-stories`. Restart the dev server after a new `.glb`.
 - Links: `/keeb-story?story=<name>`, `/keeb-story` (her next), `/keeb-dinner`.
-- Calmed for reduced motion: `Cast.calm`.
+- Calmed for reduced motion: `Cast.calm`. Nothing trembles, and what hiccups throw goes a quarter as high.
+- `props.ts` draws ten parts of `keebDinner.glb` where they are not modelled (Sculta shares a mesh and moves it). Left as they were: Jim to choose.
 - No sneeze sound in the game: it is `playBreathIn` and `playSquirt`.
 - To add at the merge: a `whatsnew.json` entry.

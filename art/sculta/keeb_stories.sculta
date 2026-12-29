@@ -117,3 +117,9 @@ leaves_yellow = sphere(0.065, segs=8, rings=5) | move(0, -0.16, 0.5)
 blanket_mint = add(revolve([(0.5, 0), (0.86, 0), (0.7, 0.06), (0.58, 0.16), (0.55, 0.3), (0.5, 0.3)], segs=20), union([sphere(0.13, segs=6, rings=4) | scale(1, 1.5, 0.5) | move(0.78 * cos(pi * i / 3), 0.78 * sin(pi * i / 3), 0.03) for i in range(6)]))
 blanket_cream = torus(0.55, 0.045, segs=20, rings=5) | move(0, 0, 0.29)
 blanket_yellow = union([sphere(0.05, segs=6, rings=4) | move(0.64 * cos(2 * pi * i / 9 + 0.3), 0.64 * sin(2 * pi * i / 9 + 0.3), 0.12) for i in range(9)])
+
+# ---- Hiccups: a glass of something fizzy.
+juice_mint = revolve([(0, 0), (0.13, 0), (0.18, 0.42), (0.15, 0.42), (0.14, 0.3), (0, 0.3)], segs=12)
+juice_yellow = cyl(0.145, 0.04, segs=12, z0=0.32)
+juice_pink = cyl(0.022, 0.5, segs=6, z0=0.16) | rot(0, 12, 0)
+juice_cream = union([sphere(0.03, segs=6, rings=4) | move(0.08 * cos(2.4 * i), 0.08 * sin(2.4 * i), 0.37) for i in range(3)])

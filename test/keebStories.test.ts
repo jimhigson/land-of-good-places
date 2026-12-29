@@ -33,7 +33,8 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     expect(story.lines.at(-1)!.to).toBeLessThanOrEqual(story.end);
   });
 
-  it.each([false, true])('can be played from end to end, whoever is in it (calm: %s)', (calm) => {
+  it.each([false, true])('can be played from end to end, whoever is in it (calm: %s)', async (calm) => {
+    await story.fetch?.();
     const stage = story.stage({ him: createKeebKerbGlbFigure(asset), her: createKid({ wheelchair: story.afoot && calm }), guests: [], calm });
     const at3 = new Vector3();
     for (let at = 0; at < story.end + 3; at += 0.1) {
