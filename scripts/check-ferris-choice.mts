@@ -30,7 +30,7 @@ type State = Awaited<ReturnType<BrowserContext['storageState']>>;
 
 const BASE = (process.env.CHECK_FERRIS_CHOICE_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const BOOT_MS = 240_000;
-const WAIT_MS = 120_000;
+const WAIT_MS = Number(process.env.CHECK_FERRIS_CHOICE_WAIT ?? 120_000);
 /** CSS pixels: twice what a finger needs. */
 const BIG = 88;
 /** From choosing a car to being on the ride, seconds: the wheel brings the furthest in 5.3. */
@@ -272,6 +272,8 @@ try {
     const seenFrom = run.find((one) => !one.covered)!;
     const length = Math.hypot(end.x - seenFrom.x, end.z - seenFrom.z);
     const longest = Math.max(...run.slice(1).map((one, i) => Math.hypot(one.x - run[i]!.x, one.z - run[i]!.z)));
+    const early = Math.max(0, ...run.filter((one) => one.covered).map((one) => Math.hypot(one.x - run[0]!.x, one.z - run[0]!.z)));
+    say(early < 0.3, `${name}: she waits for the park to be uncovered (${early.toFixed(2)} m gone before it, of ${run.filter((one) => one.covered).length} frames)`);
     say(length > 3 && longest < 1, `${name}: she is seen running ${length.toFixed(1)} m to the booth (at least 3), never more than ${longest.toFixed(2)} m in a frame (under 1)`);
     // The camera is all the way in.
     await page.waitForTimeout(1500);
