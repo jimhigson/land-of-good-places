@@ -190,7 +190,9 @@ describe.each([
         for (const other of [her.root, him.root, ...pets.map(({ root }) => root), ...solid]) {
           if (!other.visible || (other === him.root && at < shares + 1.5)) continue;
           // His own hand has it until it goes; nobody else is touched, and its own pet no deeper than its lips.
-          const clash = clashOf(piece, shapeOf(other.name, [other])!, 0.02);
+          // A snake may flick its tongue into its own.
+          const own = other === pets[i]!.root;
+          const clash = clashOf(piece, shapeOf(other.name, [other], (mesh) => !own || !mesh.name.includes('snake-tongue'))!, 0.02);
           expect(clash && `${other.name} ${(clash.deep * 100).toFixed(1)} cm`, what).toBeNull();
         }
         if (at < bites[0]! - 0.05) continue;
