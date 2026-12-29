@@ -97,6 +97,12 @@ them having opened again. `fix/ci-green-probe` is the probe: not for main.
 - **Still red, shard 8, a fault in the game**: on the castle roof the other wild pets are not kept off the scene. Her own
   pets and the children are (`keepOff` in `Game.ts`); `WildPets` never hears of it. A wild puff walked in front of, and
   into, the pet being asked: 5 of 15 such scenes on one of two CI machines, 0 of 20 on the other. The check now says what is in
-  front. Putting it right shows (the others would walk off), so it waits for a yes.
-- Shard 21, once (run 52438957631, not in the two runs before): parachute, jump 7: a pet went through the hotel's tower on
-  the way down. Not looked into.
+  front. Putting it right shows (the others would walk off), so it waits for a yes: `fix/invite-wild-pets`.
+- Shard 21, once (run 52438957631), parachute, jump 7, a pet through the hotel's tower: **a fault in the game**, at any
+  frame rate. Her pets' drift never asked about walls: one floated into a building's side and was put on its roof in the
+  same frame. Seed 5, old code: round the tower 451 leaps in 146 of 204 jumps (20.5 m the most), a pet inside it in 3;
+  over the park's middle, leaps in 104 of 250. Chance on CI, because the balloon's flight differs from run to run.
+  Now a pet waits beside a wall or is lifted over it, draws in towards her past something tall, takes a landing spot on
+  its own side, and she floats over her spot until it is down with her (11 s at most). 0 in 542 jumps at both places.
+  `check:parachute` 3ad jumps beside the park's tallest thing: green twice, red on the old code (inside it on 8 frames,
+  14.3 m in one frame, 1.2 m up as she landed).
