@@ -30,7 +30,7 @@ const SEED = 5;
 const STALL = 'stall.spaceFerrisWheel';
 const EXIT = 'exit-ferrisWheel';
 /** The way in from the street on the castle's side, which used to end at the old kiosk: where it leaves the street, and its new line. */
-const FROM_THE_STREET = { name: 'desire-11', x: 5.12, z: -33.9 };
+const FROM_THE_STREET = { name: 'desire-11', x: 5.12, z: -33.55 };
 /** The stalls' section of the claims that is the wheel's: its place in `STALL_PLACEMENTS`. */
 const SECTION = 2;
 /** A lamp or a light pole within this of a path is that path's, and a wall within this; and of a path that stays, stays. */

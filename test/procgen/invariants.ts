@@ -52,6 +52,7 @@ import { describe, it, beforeAll, expect } from 'vitest';
 import { Box3, Color, DataUtils, InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferAttribute, type BufferGeometry, type Material, type Object3D } from 'three';
 // Data only, no imports: safe to import statically.
 import { FERRIS_BASE_RECT, FERRIS_DECK_RECT, FERRIS_PIER_X } from '../../src/minigames/ferrisWheel/wheelPlan.ts';
+import { Walker as BodyWalker } from '../../scripts/lib/bodyProbe.mts';
 import { TICKET_BOOTH_WIDTH } from '../../src/world/ticketBooth/dimensions.ts';
 import type { RidePlace } from '../../src/world/thrillRide/frame.ts';
 import type { StationSpots } from '../../src/world/thrillRide/station.ts';
@@ -15365,8 +15366,9 @@ const EXIT_NEAR_BOOTH = 6;
  * 3. **Nothing of the standing wheel is built through it**: lines laid
  *    {@link GATE_FACE_STEP} apart across every face of every part. Lines, not
  *    vertices — a leg has vertices only at its two ends.
- * 4. **She can walk in.** Her body fits at every step from the plot's doormat,
- *    along the path, up on to the pier, under the name and on to the target.
+ * 4. **She can walk in.** Her own body, walked by the game's rules from the
+ *    plot's doormat along the path, gets up on to the pier, under the name and
+ *    on to the target.
  *    The control walks at the booth instead, and must be stopped.
  * 5. **The path runs right up to it**: {@link PIER_PAVED} of the pier's front is
  *    met by paving, and her serving spot stands on it.
@@ -15460,30 +15462,30 @@ const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
   const physics = facts.world.physics;
   const planOf = (lx: number, lz: number): Vector3 => unplaceFromSphere(wheel.localToWorld(new Vector3(lx, 0, lz)));
   const [doorX, doorZ] = anchor.entrance;
-  /** How far along the straight steps through `stops` her body fits, metres, and how far they go. */
+  /** Walks her own body through `stops`, up steps as she climbs them: how far it got, metres, of how far, and where it was stopped. */
   const walk = (stops: readonly (readonly [number, number])[]): { got: number; of: number; stoppedAt: readonly [number, number] | null } => {
-    let [x, z] = stops[0]!;
-    let y = groundHeightAt(facts, x, z);
+    const walker = new BodyWalker(physics, 'her, walking in to the ferris wheel');
+    const [startX, startZ] = stops[0]!;
+    walker.stand(startX, groundHeightAt(facts, startX, startZ), startZ);
     let got = 0;
-    let stoppedAt: readonly [number, number] | null = null;
     let of = 0;
-    for (const [tx, tz] of stops.slice(1)) {
-      const span = Math.hypot(tx - x, tz - z);
-      const steps = Math.ceil(span / 0.1);
-      const [sx, sz] = [x, z];
-      for (let i = 1; i <= steps; i += 1) {
-        x = sx + ((tx - sx) * i) / steps;
-        z = sz + ((tz - sz) * i) / steps;
-        if (stoppedAt) continue;
-        const spot = physics.standingSpot({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, x, y, z, 0, { people: false });
-        if (!spot) stoppedAt = [x, z];
-        else {
-          y = spot.y;
-          got += span / steps;
-        }
-      }
+    let stoppedAt: readonly [number, number] | null = null;
+    stops.slice(1).forEach(([tx, tz], leg) => {
+      const [px, pz] = stops[leg]!;
+      const span = Math.hypot(tx - px, tz - pz);
       of += span;
-    }
+      if (stoppedAt) return;
+      for (let frame = 0; frame < (span / 0.06) * 1.5; frame += 1) {
+        const [dx, dz] = [tx - walker.feet.x, tz - walker.feet.z];
+        const left = Math.hypot(dx, dz);
+        if (left < 0.1) break;
+        walker.step((dx / left) * Math.min(0.06, left), (dz / left) * Math.min(0.06, left), 1 / 60);
+      }
+      const left = Math.hypot(tx - walker.feet.x, tz - walker.feet.z);
+      got += Math.max(0, span - left);
+      if (left > 0.3) stoppedAt = [walker.feet.x, walker.feet.z];
+    });
+    walker.dispose();
     return { got, of, stoppedAt };
   };
   const target = planOf((FERRIS_DECK_RECT.x0 + FERRIS_DECK_RECT.x1) / 2, 0);

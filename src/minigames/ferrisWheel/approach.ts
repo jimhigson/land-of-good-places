@@ -54,7 +54,7 @@ export function ferrisGroundPoint(
 /** How far in under the pier's end the paving runs, so that no lawn shows between. */
 const UNDER_THE_PIER = 0.5;
 /** Where the paving meets the pier, across it: clear of the booth's plinth, by its kerb and all. */
-const PIER_Z = 0.75;
+const PIER_Z = 1.1;
 
 export function ferrisApproach(centre: readonly [number, number], entrance: readonly [number, number]): FerrisApproach {
   const side = ferrisKioskSide(centre, entrance);
