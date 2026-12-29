@@ -3,7 +3,7 @@ import { PALETTE } from '../../core/palette';
 
 /**
  * What colour each part of Keeb-Kerb's house is (`art/sculta/keeb_house.sculta`).
- * The chimney's top is in his own checks, and the sprout on the roof is the one
+ * The chimney's top is in his own four quarters, and the sprout on the roof is the one
  * on his head.
  */
 export const KEEB_HOUSE_COLOURS = {
@@ -12,8 +12,10 @@ export const KEEB_HOUSE_COLOURS = {
   arch: PALETTE.keebPlasterLight,
   hall: PALETTE.fairyWarm,
   chimney: PALETTE.stoneGreyMid,
-  cap_a: KEEB_KERB_LOOK.checkA,
-  cap_b: KEEB_KERB_LOOK.checkB,
+  cap_topLeft: KEEB_KERB_LOOK.quarters[0],
+  cap_topRight: KEEB_KERB_LOOK.quarters[1],
+  cap_bottomRight: KEEB_KERB_LOOK.quarters[2],
+  cap_bottomLeft: KEEB_KERB_LOOK.quarters[3],
   frame: PALETTE.keebHouseOrange,
   glass: PALETTE.fairyWarm,
   stem: KEEB_KERB_LOOK.sproutStem,
