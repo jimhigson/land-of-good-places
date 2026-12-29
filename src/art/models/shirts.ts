@@ -128,7 +128,8 @@ function drawBack(ctx: CanvasRenderingContext2D, wide: number, high: number, nam
   if (text === '') return;
   ctx.fillStyle = css(letters);
   fitText(ctx, text, wide / 2, high * 0.2, wide * 0.94, high * 0.27);
-  fitText(ctx, String(number), wide / 2, high * 0.7, wide * 0.6, high * 0.5);
+  // Low enough that her bag covers all of it or none, never half.
+  fitText(ctx, String(number), wide / 2, high * 0.75, wide * 0.6, high * 0.42);
 }
 
 function printTexture(paint: () => HTMLCanvasElement): CanvasTexture {
