@@ -73,6 +73,7 @@
 import { readFileSync } from 'node:fs';
 import '../scripts/headless-canvas.mjs';
 import { SHOP_ITEMS, EGG_PRIZES } from '../src/world/building/shops/catalogue.ts';
+import { NO_RAINBOW, RAINBOW_CAME, RAINBOW_GONE, RAINBOW_TODAY } from '../src/world/building/shops/rainbowNews.ts';
 import { ANCHORS } from '../src/world/anchors.ts';
 import { EXHIBITS } from '../src/world/reptileHouse/exhibits.ts';
 import { BOOKS, type LibraryBook } from '../src/world/library/books.ts';
@@ -141,6 +142,10 @@ const KNOWN_LONG: Readonly<Record<string, Recorded>> = {
   'blurb:pet.bunny': {
     sentences: 2,
     why: '"Hops. Will follow you about." — 28 characters, two sentences of three words.',
+  },
+  'rainbowFloss:NO_RAINBOW': {
+    length: 84,
+    why: "Jim's own sentence, 28 Dec 2026, word for word; it stays up a second for every word.",
   },
   'blurb:egg.surprise': {
     sentences: 2,
@@ -301,6 +306,8 @@ function collect(): Copy[] {
   }
   if (SECRETS.length === 0) throw new Error('check:brevity: SECRETS is empty — the secrets loop measured nothing');
   process.stderr.write(`check:brevity: the secrets — ${SECRETS.length} names and ${SECRETS.length} lines\n`);
+
+  Object.entries({ NO_RAINBOW, RAINBOW_CAME, RAINBOW_GONE, RAINBOW_TODAY }).forEach(([name, text]) => copy.push({ key: `rainbowFloss:${name}`, where: 'src/world/building/shops/rainbowNews.ts', shape: 'line', text }));
 
   for (const anchor of ANCHORS) {
     copy.push({
