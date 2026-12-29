@@ -239,6 +239,7 @@ const LAZY_MODELS = [
   'storyProps.glb',
   'ticketBooth.glb',
   'toyBalloons.glb',
+  'wardrobe.glb',
   'welcomeSign.glb',
   'wheelchair.glb',
 ];

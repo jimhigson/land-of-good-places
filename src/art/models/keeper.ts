@@ -250,7 +250,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   const bodyMesh = solid(new Mesh(shapeOf(`body:${key}`, () => {
     const whole = new Group();
     const trunk = new Group();
-    const clothes = [between(part('torso'), 0.36, 0.84), plainer(part('collar'), 'ring'), plainer(part('hem'), 'ring')];
+    const clothes = [between(part('torso'), 0.36, 0.84), part('collar'), plainer(part('hem'), 'ring')];
     trunk.add(...clothes);
     trunk.updateMatrixWorld(true);
     const cloth = toonMaterial(look.apron);
