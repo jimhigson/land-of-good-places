@@ -11,19 +11,22 @@ import {
   MeshBasicMaterial,
   MeshToonMaterial,
   Object3D,
+  Plane,
   Quaternion,
+  type Ray,
   SphereGeometry,
-  TorusGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { Rng, TAU, clamp01, damp } from '../../core/mathUtils';
-import { addOutline, decal, disposeTree, solid, toonMaterial, GLOW } from '../../art/style/materials';
-import { createFacePatch } from '../../art/style/faces';
-import { blob, stub } from '../../art/style/asset';
+import { Rng, TAU, clamp01, damp, lerp, smoothstep } from '../../core/mathUtils';
+import { disposeTree, solid, toonMaterial, GLOW } from '../../art/style/materials';
+import type { Expression } from '../../art/style/faces';
 import { createRipika } from '../../art/models/ripika';
+import { createSpaceAlien } from '../../art/models/spaceAlien';
+import { BURST_SECONDS, createStarGlints } from '../../art/effects/starGlints';
 import { createSpaceTurtle } from '../../art/models/spaceTurtle';
 import { notToon } from '../../art/style/notToon';
+import { GONDOLA_EYE } from './carPlan';
 import { joined, painted } from './paintedShape';
 
 /**
@@ -39,7 +42,7 @@ import { joined, painted } from './paintedShape';
  *   enough to fill much of it, and goes on its way;
  * - carries a generous invisible hit sphere, because a finger aimed at a mouse
  *   forty metres away is aimed at roughly where the mouse is;
- * - waves back with its whole body (or, for the nebula, a shimmer) when
+ * - waves back with its whole body (or, for the nebula, sparkles all over) when
  *   tapped, and keeps going for a moment afterwards, so the answer is never in
  *   doubt.
  *
@@ -62,8 +65,8 @@ export interface SpaceFriend {
   readonly greetable: boolean;
   /** Where sparks should be thrown from, in world space. */
   sparkPoint(into: Vector3): Vector3;
-  /** They saw you! */
-  wave(): void;
+  /** They saw you! `along`: the line of her finger into the picture, if it was a finger. */
+  wave(along?: Ray): void;
   /** Has this friend been waved at at least once? */
   readonly greeted: boolean;
   /** How far from its middle it reaches, metres. */
@@ -106,142 +109,37 @@ function starlit(root: Object3D): void {
   });
 }
 
-/** The glass over the pilot, metres; and the pilot, big enough to see its face from her car. */
-const DOME = 1.85;
-const PILOT_SIZE = 1.62;
-const PILOT_Y = -0.42;
+/** Between so far off and so near its arm goes up to wave to her, metres. */
+const WAVES_FROM = 28;
+const WAVES_AT = 13;
+/** Waves a second: as it comes, and once she has waved to it. */
+const WAVE_RATE = 1.05;
+const HAPPY_WAVE_RATE = 1.7;
+/** Seconds to a blink, and how long it is. */
+const BLINK_EVERY = 3.4;
+const BLINK = 0.13;
 
+/** It waves to her as it comes up; and when she waves to it, with both arms. */
 export function createAlienSaucer(): SpaceFriend {
-  const root = new Group();
+  const alien = createSpaceAlien();
+  const { root } = alien;
   root.name = 'ferris:alien';
   root.visible = false;
 
-  const shell = toonMaterial(PALETTE.markerSky);
-  const shellDeep = toonMaterial(PALETTE.buildingRoofDeep);
-  const glass = toonMaterial(PALETTE.glassTint, { transparent: true, opacity: 0.42 });
-  const skin = toonMaterial(PALETTE.markerMint);
-  const skinDeep = toonMaterial(PALETTE.buildingTrimDeep);
-
-  // --- the saucer -------------------------------------------------------------
-  const hull = solid(new Mesh(new SphereGeometry(2.6, 16, 8), shell));
-  hull.scale.set(1, 0.28, 1);
-  root.add(hull);
-  addOutline(hull, 0.03);
-
-  const underside = solid(new Mesh(new SphereGeometry(1.5, 16, 8), shellDeep));
-  underside.scale.set(1, 0.5, 1);
-  underside.position.y = -0.5;
-  root.add(underside);
-
-  // Lamps around the rim, glowing like every bulb in this park.
-  const lampMaterial = toonMaterial(PALETTE.markerLemon, { glow: GLOW });
-  const lamps: Mesh[] = [];
-  for (let i = 0; i < 8; i += 1) {
-    const angle = (i / 8) * TAU;
-    const lamp = decal(new Mesh(new SphereGeometry(0.19, 10, 5), lampMaterial));
-    lamp.position.set(Math.cos(angle) * 2.4, -0.12, Math.sin(angle) * 2.4);
-    root.add(lamp);
-    lamps.push(lamp);
-  }
-
-  const dome = decal(new Mesh(new SphereGeometry(DOME, 16, 6, 0, TAU, 0, Math.PI / 2), glass));
-  dome.position.y = 0.18;
-  root.add(dome);
-
-  const domeRing = solid(new Mesh(new TorusGeometry(DOME, 0.12, 6, 24), shellDeep));
-  domeRing.rotation.x = Math.PI / 2;
-  domeRing.position.y = 0.18;
-  root.add(domeRing);
-
-  // --- the pilot ---------------------------------------------------------------
-  const pilot = new Group();
-  pilot.position.y = PILOT_Y;
-  pilot.scale.setScalar(PILOT_SIZE);
-  root.add(pilot);
-
-  const body = blob(0.44, skin, [1, 1.05, 0.92]);
-  body.position.y = 0.34;
-  pilot.add(body);
-  addOutline(body, 0.014);
-
-  const head = new Group();
-  head.position.y = 0.86;
-  pilot.add(head);
-
-  // Big skull, small chin: the head is 60% of the pilot, which is where all the
-  // cuteness in this park comes from (ART_DIRECTION §4).
-  const skullRadius = 0.46;
-  const skull = blob(skullRadius, skin, [1.12, 0.94, 1]);
-  head.add(skull);
-  addOutline(skull, 0.014);
-
-  const face = createFacePatch({
-    radius: skullRadius,
-    spreadX: 1.9,
-    spreadY: 1.9,
-    tilt: 0.18,
-    size: 512,
-    eyeY: 0.44,
-    eyeGap: 0.5,
-    eyeW: 0.135,
-    eyeH: 0.18,
-    mouth: 'bigSmile',
-    mouthW: 0.09,
-    mouthDrop: 0.24,
-    blush: PALETTE.markerMint,
-    blushStyle: 'soft',
-    blushR: 0.1,
-    iris: PALETTE.markerLilac,
-  });
-  face.mesh.scale.set(1.12, 0.94, 1);
-  head.add(face.mesh);
-
-  // Two antennae with bobbles, one longer than the other — nothing is plumb.
-  const antennae: Group[] = [];
-  for (const side of [-1, 1] as const) {
-    const antenna = new Group();
-    antenna.position.set(side * 0.2, 0.36, -0.02);
-    antenna.rotation.z = side * 0.34;
-    head.add(antenna);
-
-    const stalk = solid(new Mesh(new CylinderGeometry(0.035, 0.045, side < 0 ? 0.42 : 0.34, 8), skinDeep));
-    stalk.position.y = side < 0 ? 0.21 : 0.17;
-    antenna.add(stalk);
-
-    const bobble = solid(new Mesh(new SphereGeometry(0.11, 10, 5), toonMaterial(PALETTE.markerLemon)));
-    bobble.position.y = side < 0 ? 0.46 : 0.38;
-    antenna.add(bobble);
-    antennae.push(antenna);
-  }
-
-  const arms: Group[] = [];
-  for (const side of [-1, 1] as const) {
-    const arm = new Group();
-    arm.position.set(side * 0.42, 0.52, 0.02);
-    pilot.add(arm);
-
-    const limb = stub(0.075, 0.2, skin);
-    limb.position.y = -0.14;
-    arm.add(limb);
-
-    const hand = blob(0.11, skinDeep, [1, 0.95, 1]);
-    hand.position.y = -0.3;
-    arm.add(hand);
-    arms.push(arm);
-  }
-
-  const hit = hitSphere(3.4);
+  const hit = hitSphere(3);
   root.add(hit);
-  starlit(root);
 
   let waveTimer = 0;
   let greetedYet = false;
   let presence = 0;
+  let joy = 0;
+  let beat = 0;
+  let expression: Expression = 'neutral';
 
   return {
     id: 'alien',
     root,
-    reach: 2.6,
+    reach: 2.3,
     hitTarget: hit,
     get greetable(): boolean {
       return presence > 0.6;
@@ -257,7 +155,6 @@ export function createAlienSaucer(): SpaceFriend {
     wave(): void {
       waveTimer = WAVE_SECONDS;
       greetedYet = true;
-      face.setExpression('happy');
     },
 
     setPresence(next: number): void {
@@ -268,46 +165,19 @@ export function createAlienSaucer(): SpaceFriend {
     update(dt: number, elapsed: number): void {
       if (!root.visible) return;
 
-      if (waveTimer > 0) {
-        waveTimer = Math.max(0, waveTimer - dt);
-        if (waveTimer === 0) face.setExpression('neutral');
+      waveTimer = Math.max(0, waveTimer - dt);
+      joy = damp(joy, waveTimer > 0 ? 1 : 0, 0.13, dt);
+      beat += dt * TAU * lerp(WAVE_RATE, HAPPY_WAVE_RATE, joy);
+      const wanted = waveTimer > 0 ? 'happy' : elapsed % BLINK_EVERY < BLINK ? 'blink' : 'neutral';
+      if (wanted !== expression) {
+        expression = wanted;
+        alien.setExpression(wanted);
       }
-      const excited = waveTimer > 0 ? 1 : 0;
-
-      // The saucer rocks gently and bobs; when waved at it bounces.
-      root.rotation.z = Math.sin(elapsed * 0.9) * 0.07 + Math.sin(elapsed * 7) * 0.05 * excited;
-      root.rotation.x = Math.cos(elapsed * 0.7) * 0.05;
-      pilot.position.y = PILOT_Y + Math.sin(elapsed * 2.4) * 0.03 + excited * 0.06;
-
-      // The near arm waves: a big slow arc normally, a fast happy one when
-      // somebody has just waved first.
-      const nearArm = arms[1];
-      const farArm = arms[0];
-      const rate = excited > 0 ? 9 : 1.8;
-      const swing = Math.sin(elapsed * rate);
-      if (nearArm) {
-        nearArm.rotation.z = -1.5 - swing * (excited > 0 ? 0.6 : 0.35);
-        nearArm.rotation.x = 0.2;
-      }
-      if (farArm) farArm.rotation.z = 0.35 + Math.sin(elapsed * 1.2) * 0.12;
-
-      for (let i = 0; i < antennae.length; i += 1) {
-        const antenna = antennae[i];
-        if (!antenna) continue;
-        antenna.rotation.x = Math.sin(elapsed * 3 + i * 1.7) * (0.12 + excited * 0.25);
-      }
-
-      // The rim lamps chase round the saucer.
-      for (let i = 0; i < lamps.length; i += 1) {
-        const lamp = lamps[i];
-        if (!lamp) continue;
-        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 4 - (i / lamps.length) * TAU * 2);
-        lamp.scale.setScalar(0.7 + pulse * 0.6);
-      }
+      alien.pose(elapsed, smoothstep(WAVES_FROM, WAVES_AT, root.position.distanceTo(GONDOLA_EYE)), joy, beat);
     },
 
     dispose(): void {
-      disposeTree(root);
+      alien.dispose();
     },
   };
 }
@@ -439,6 +309,15 @@ const BEANS = 26;
 const NEBULA_RADIUS = 8.4;
 /** How far its flat side is tipped up to face her, radians. */
 const NEBULA_TIP = 0.95;
+/** How far out its sweets lie, metres. */
+const SWEETS_REACH = NEBULA_RADIUS - 1.4;
+/** What is round each glint: the sweets' colours, stronger, to be seen over them. */
+const GLINT_COLOURS = [0xff3f9a, 0xffa51f, 0x18c98f, 0x2b93ff, 0x9a4bff] as const;
+/** Glints between the sweets, besides the one on each. */
+const LOOSE_GLINTS = 46;
+
+/** A sweet with the light full on it. */
+const GLEAM = new Color(1.35, 1.3, 1.25);
 
 const sweetPart = (shape: BufferGeometry, colour: number, x = 0, y = 0, turn = 0): BufferGeometry =>
   painted(shape, colour, new Matrix4().makeRotationZ(turn).setPosition(x, y, 0));
@@ -500,12 +379,11 @@ function beanShape(): BufferGeometry {
  *
  * Three `InstancedMesh`es, one for each kind of sweet, scattered along a
  * golden-angle spiral so the cloud reads as swirling rather than scattered at
- * random. It brightens like a star (instance-colour twinkle): glowing paint,
- * never additive. ART_DIRECTION §5 tried additive on an effect once and it blew
- * out to a flat white halo, and a nebula that blows out to a white halo is just
- * a light bulb.
+ * random. Star-shaped glints come and go on it (`art/effects/starGlints.ts`),
+ * and when she taps it they burst out all over it from where she touched, and
+ * the sweets catch the light. `calm`: she would rather things moved less.
  */
-export function createSweetieNebula(): SpaceFriend {
+export function createSweetieNebula(calm = false): SpaceFriend {
   const root = new Group();
   root.name = 'ferris:nebula';
   root.visible = false;
@@ -536,6 +414,7 @@ export function createSweetieNebula(): SpaceFriend {
   const quaternion = new Quaternion();
   const turn = new Euler();
   const scale = new Vector3();
+  const glints: Vector3[] = [];
   const twinkle: { mesh: InstancedMesh; at: number; phase: number; rate: number; tint: Color }[] = [];
   const candyTints = [
     PALETTE.markerPink,
@@ -550,7 +429,7 @@ export function createSweetieNebula(): SpaceFriend {
   for (let i = 0; i < count; i += 1) {
     let kind = kinds[i % kinds.length]!;
     if (kind.used === kind.many) kind = kinds.find(({ used, many }) => used < many)!;
-    const r = 0.9 + Math.sqrt(i / count) * (NEBULA_RADIUS - 2.3);
+    const r = 0.9 + Math.sqrt(i / count) * (SWEETS_REACH - 0.9);
     const angle = i * goldenAngle;
     position.set(Math.cos(angle) * r, Math.sin(angle * 0.6) * NEBULA_RADIUS * 0.14, Math.sin(angle) * r);
     // The broad side of every sweet more or less to her, any way up.
@@ -559,6 +438,7 @@ export function createSweetieNebula(): SpaceFriend {
     scale.setScalar(kind.size * rng.range(0.75, 1.15));
     matrix.compose(position, quaternion, scale);
     kind.mesh.setMatrixAt(kind.used, matrix);
+    glints.push(position.clone());
     twinkle.push({ mesh: kind.mesh, at: kind.used, phase: rng.range(0, TAU), rate: rng.range(0.5, 1.8), tint: new Color(rng.pick(candyTints)) });
     kind.used += 1;
   }
@@ -566,7 +446,29 @@ export function createSweetieNebula(): SpaceFriend {
   const hit = hitSphere(NEBULA_RADIUS * 1.2);
   root.add(hit);
 
-  let waveTimer = 0;
+  const spot = (share: number): Vector3 => {
+    const [round, out] = [rng.range(0, TAU), SWEETS_REACH * Math.sqrt(share)];
+    return new Vector3(Math.cos(round) * out, rng.range(-1, 1), Math.sin(round) * out);
+  };
+  for (let i = 0; i < LOOSE_GLINTS; i += 1) glints.push(spot(rng.unit()));
+  const sparkle = createStarGlints({
+    rng,
+    at: glints,
+    flares: Array.from({ length: 6 }, () => spot(rng.range(0.2, 0.9))),
+    colours: GLINT_COLOURS,
+    size: 1.25,
+    flareSize: 4.2,
+    speck: 0.34,
+    glitter: 110,
+    reach: 13,
+    pull: 2.2,
+    calm,
+  });
+  swirl.add(sparkle.mesh);
+  /** The plane its sweets lie in, and where on it she touched. */
+  const flat = new Plane();
+  const touched = new Vector3();
+
   let greetedYet = false;
   let presence = 0;
   const sweetColour = new Color();
@@ -587,9 +489,13 @@ export function createSweetieNebula(): SpaceFriend {
       return into.set(0, 0, 0).applyMatrix4(root.matrixWorld);
     },
 
-    wave(): void {
-      waveTimer = WAVE_SECONDS;
+    wave(along?: Ray): void {
       greetedYet = true;
+      swirl.updateWorldMatrix(true, false);
+      flat.setFromNormalAndCoplanarPoint(touched.setFromMatrixColumn(swirl.matrixWorld, 1).normalize(), position.setFromMatrixPosition(swirl.matrixWorld));
+      if (along?.intersectPlane(flat, touched)) swirl.worldToLocal(touched).clampLength(0, SWEETS_REACH);
+      else touched.set(0, 0, 0);
+      sparkle.burst(touched);
     },
 
     setPresence(next: number): void {
@@ -600,8 +506,9 @@ export function createSweetieNebula(): SpaceFriend {
     update(dt: number, elapsed: number): void {
       if (!root.visible) return;
 
-      if (waveTimer > 0) waveTimer = Math.max(0, waveTimer - dt);
-      const shimmer = waveTimer > 0 ? 1 : 0;
+      sparkle.update(dt, elapsed);
+      const { since } = sparkle;
+      const lit = since < 0 || calm ? 0 : smoothstep(0, 0.5, since) * smoothstep(BURST_SECONDS, BURST_SECONDS - 0.9, since);
 
       // Its middle turns in its own plane, slowly.
       swirl.rotation.y = elapsed * 0.05;
@@ -609,12 +516,15 @@ export function createSweetieNebula(): SpaceFriend {
 
       for (const { mesh, at, phase, rate, tint } of twinkle) {
         const pulse = 0.5 + 0.5 * Math.sin(elapsed * rate + phase);
-        mesh.setColorAt(at, sweetColour.copy(tint).multiplyScalar(0.8 + pulse * (0.3 + shimmer * 0.4)));
+        // Each catches the light at its own moment.
+        const gleam = lit * (0.5 + 0.5 * Math.sin(elapsed * (3 + rate * 2) + phase * 5)) ** 5;
+        mesh.setColorAt(at, sweetColour.copy(tint).multiplyScalar(0.8 + pulse * 0.3).lerp(GLEAM, gleam * 0.7));
       }
       for (const { mesh } of kinds) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     },
 
     dispose(): void {
+      sparkle.dispose();
       disposeTree(root);
       for (const { mesh } of kinds) mesh.dispose();
     },
