@@ -17,7 +17,7 @@ import { clashOf, shapeOf, type Shape } from './support/clashes.ts';
 const asset = await readKeebKerbAsset('hero', modelBytes(keebKerbUrl), { images: false });
 
 /** The opening in the crust, in his own widths, out to the middle of its edge: `keeb_stories.sculta`'s `_edge`. */
-const FACE = { across: 0.385, up: 0.29, middle: 0.5, front: 0.25 } as const;
+const FACE = { across: 0.35, up: 0.26, middle: 0.5, front: 0.25 } as const;
 /** Metres: under what anyone sees through a crust. */
 const TOUCHING = 0.02;
 

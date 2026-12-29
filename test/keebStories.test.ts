@@ -35,8 +35,8 @@ const PASSING_IN = 0.045;
 const THROUGH_BOX = 0.03;
 /** Him: he is soft, and his ears swing. */
 const INTO_HIM = 0.13;
-/** What he lies on, hides under and bites. */
-const HIS_SOFT = /^keebHouse:(cushion.|pie|bigcake.?)$/;
+/** What he lies on, hides under and bites; test/keebPie.test.ts looks at the pie. */
+const HIS_SOFT = /^keebHouse:(cushion.|facepie|openpie|piebonnet|piefill|bigcake.?)$/;
 /** Seconds: nothing gets past anybody between two looks. */
 const STEP = 0.05;
 
