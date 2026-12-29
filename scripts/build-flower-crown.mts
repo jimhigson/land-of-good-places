@@ -15,8 +15,8 @@ import { holdToBudget } from './lib/modelBudgets.mts';
 
 /** The one Sculta this project uses. */
 const SCULTA = 'sculta-3d@0.4.7';
-/** One child wears it, and any of the crowd may. */
-const MOST_TRIANGLES = 1600;
+/** What `check:triangle-budget` allows it on the shop shelf, 362 pixels across. */
+const MOST_TRIANGLES = 1250;
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const glbPath = resolve(repo, 'src/art/assets/flowerCrown.glb');
