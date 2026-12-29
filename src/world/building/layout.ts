@@ -1566,8 +1566,9 @@ export function marketCell(row: number, col: number): [number, number] {
  * gets which stall is a thing a six-year-old should be allowed an opinion
  * about, and it should be editable without touching any arithmetic.
  *
- * What she looks for hardest — pets and surprise eggs — is at the far corners,
- * and what she wears, hats and T-shirts, side by side.
+ * Pets are in the far corner; what she wears, hats and T-shirts, is side by
+ * side, and so is what she eats, at the end of the front row away from the
+ * roundel, whose planters would stand before the camera as she eats it.
  * Things to eat and the balloons are in the front row, which looks the way the
  * back row does, and not into the aisle — Jim, 27 December 2026: *"Rotate
  * candy floss and balloon stalls 180° so they more face the camera"*, and the
@@ -1576,11 +1577,11 @@ export function marketCell(row: number, col: number): [number, number] {
 const MARKET_PLAN: readonly (readonly [row: number, col: number])[] = [
   [0, 1], // toy
   [1, 0], // balloon
-  [1, 2], // candyFloss
-  [1, 1], // iceCream
+  [1, 3], // candyFloss
+  [1, 2], // iceCream
   [0, 2], // hat
   [0, 0], // stickerPet
-  [1, 3], // surpriseEgg
+  [1, 1], // surpriseEgg
   [0, 3], // shirt
 ];
 
