@@ -69,9 +69,15 @@ const STYLES = /* css */ `
   to { transform: scale(1); opacity: 1; }
 }
 
-/* A phone on its side is not tall enough for the words and the show one over the other: as high as they go. */
+/* A phone on its side is not tall enough for the words and the show one over the other: as high as they go,
+   and to the left of the way out (.ride-end). */
 @media (orientation: landscape) and (max-height: 500px) {
-  .fw-shout { top: calc(env(safe-area-inset-top, 0px) + 0.375rem); font-size: 1.125rem; }
+  .fw-shout {
+    top: calc(env(safe-area-inset-top, 0px) + 0.375rem);
+    max-width: calc(100% - 13rem);
+    margin-right: 12rem;
+    font-size: 1.125rem;
+  }
 }
 
 /* Upright, below the buttons, with the whole width to itself. */
