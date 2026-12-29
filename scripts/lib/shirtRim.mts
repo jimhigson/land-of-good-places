@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CapsuleGeometry, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
+import { BufferAttribute, CapsuleGeometry, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
 import { createKid, SKULL_RADIUS } from '../../src/art/models/kid.ts';
 import { readGlbParts } from '../../src/art/style/glb.ts';
 
@@ -30,7 +30,7 @@ export interface RimDetail {
   /** Sides of the roll. */
   readonly sides: number;
 }
-/** What the game's own child has: 192 triangles, as the ring before it. */
+/** What the game's own child has: 192 triangles, and 128 once the inside is left out. */
 export const RIM_DETAIL: RimDetail = { round: 16, sides: 6 };
 
 const named = (root: Object3D, name: string): Mesh => {
@@ -64,6 +64,29 @@ function edge(round: number): Vector3[] {
     }
     return onTorso(turn, below - BELOW_HEAD);
   });
+}
+
+/** Leaves out the third of the rim that is wholly inside the shirt, where nobody can see it: the torso is round, so three corners inside it are enough. */
+function leaveOutInside(geometry: BufferGeometry): void {
+  const kid = createKid({ geometry: 'procedural', seasonalHat: false });
+  kid.root.updateMatrixWorld(true);
+  const torso = named(kid.root, 'torso');
+  const { radius, height } = (torso.geometry as CapsuleGeometry).parameters;
+  const at = geometry.getAttribute('position');
+  const inside = Array.from({ length: at.count }, (_, i) => {
+    const local = torso.worldToLocal(new Vector3().fromBufferAttribute(at, i));
+    const up = Math.max(0, Math.abs(local.y) - height / 2);
+    return Math.hypot(local.x, up, local.z) < radius;
+  });
+  const index = geometry.getIndex();
+  if (!index) throw new Error('shirtRim: the rim shares no corners');
+  const seen: number[] = [];
+  for (let i = 0; i < index.count; i += 3) {
+    const corners = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    if (!corners.every((corner) => inside[corner])) seen.push(...corners);
+  }
+  if (seen.length !== index.count * (2 / 3)) throw new Error(`shirtRim: ${seen.length / 3} of ${index.count / 3} triangles are to be seen, not two in three`);
+  geometry.setIndex(seen);
 }
 
 /** The rim as one shape in body metres. Writes the constants Sculta reads, and refuses a rim that is not the one asked for. */
@@ -100,6 +123,9 @@ export function shirtRim(detail: RimDetail = RIM_DETAIL): BufferGeometry {
     if (Math.abs(max.z - front.z - ROLL.out) > 0.012 || min.y > Math.min(...points.map((p) => p.y)) || max.y < Math.max(...points.map((p) => p.y))) {
       throw new Error(`shirtRim: built at y ${min.y.toFixed(3)} to ${max.y.toFixed(3)}, front ${max.z.toFixed(3)}; asked for round y ${front.y.toFixed(3)}, front ${front.z.toFixed(3)}`);
     }
+    leaveOutInside(geometry);
+    // Nothing is painted on it, but parts are only drawn in one with others that carry the same (`world/staticBatch.ts`).
+    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 2), 2));
     return geometry;
   } finally {
     rmSync(folder, { recursive: true, force: true });

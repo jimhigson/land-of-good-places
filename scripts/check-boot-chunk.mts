@@ -133,6 +133,7 @@ const LAZY_MODULES = [
   // The fireworks show, fetched as she nears the picnic area (`world/fireworks/show.ts`).
   'src/world/fireworks/show.ts',
   'src/world/fireworks/programme.ts',
+  'src/world/fireworks/pictures.ts',
   'src/world/fireworks/shots.ts',
   'src/world/fireworks/sounds.ts',
   'src/world/fireworks/sparks.ts',

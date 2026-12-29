@@ -401,7 +401,7 @@ const TAB_META: readonly { readonly id: TabId; readonly label: string; readonly 
   // the Eyes tab already frames, and `focus: 'face'` is the same framing that
   // tab already uses, so no new `PreviewFocus` was needed for this tab at all.
   { id: 'glasses', label: 'Glasses', glyph: 'glasses', focus: 'face' },
-  { id: 'outfit', label: 'Outfit', glyph: 'shirt', focus: 'body' },
+  { id: 'outfit', label: 'Top', glyph: 'shirt', focus: 'body' },
   { id: 'skirt', label: 'Skirt', glyph: 'skirt', focus: 'body' },
   { id: 'shoes', label: 'Shoes', glyph: 'shoe', focus: 'feet' },
   // Her, not her clothes — so, like skin and hair, not in the wardrobe. The

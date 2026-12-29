@@ -980,8 +980,10 @@ export function createKid(options: KidOptions = {}): KidHandle {
   root.add(body);
 
   const skinMat = toonMaterial(skin);
-  const shirt = createShirt(outfit, { number: HER_NUMBER, ...clothes });
-  const outfitMat = shirt.material;
+  // A child nobody chose clothes for (a race rider, a shopkeeper) has a material like
+  // any other, so she can be drawn in one with the rest of her (`world/staticBatch.ts`).
+  const shirt = options.clothes ? createShirt(outfit, { number: HER_NUMBER, ...clothes }) : null;
+  const outfitMat = shirt?.material ?? toonMaterial(outfit);
   const outfitDarkMat = toonMaterial(shirtTrim(outfit));
   // A separate material from `outfitMat` even when the two colours are equal —
   // the ordinary case — rather than reusing one material for both: the arms
@@ -1400,7 +1402,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
       outfitDarkMat.color.setHex(shirtTrim(colour));
       outfitArmsMat.color.setHex(armsColour);
     },
-    setShirtName: (name: string) => shirt.setName(name),
+    setShirtName: (name: string) => shirt?.setName(name),
     setShoeColour: (colour: number) => shoeMat.color.setHex(colour),
     wheelchair,
   };
