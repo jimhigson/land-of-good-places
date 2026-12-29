@@ -45,11 +45,11 @@ export interface Food {
   readonly picks?: Picks;
 }
 
-/** What her other hand takes out of a carton. Held by its foot, the end she bites up +Y. */
+/** What her other hand takes out of a carton. Held by the end that was down in it, the end she bites up +Y. */
 export interface Picks {
-  /** One of them, and what a bite leaves of it. */
-  readonly whole: BufferGeometry;
-  readonly bitten: BufferGeometry;
+  /** Each of them, and what a bite leaves of it. */
+  readonly whole: readonly BufferGeometry[];
+  readonly bitten: readonly BufferGeometry[];
   /** Where each stands in the carton, in the order they go. */
   readonly places: readonly ChipPlace[];
   /** There is spicy sauce on them. */

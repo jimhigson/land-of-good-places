@@ -33,6 +33,7 @@ import {
 } from './ballPitSize';
 import { LOOSE_GROUPS, type Collider, type Physics, type RigidBody } from '../../physics/Physics';
 import { colliderFor, drawnPieces } from '../../physics/solids';
+import { scratchGeo } from '../geo';
 import { bendGeometryOntoSphere, bendOntoSphere, isBentOntoSphere, keepRigidOnSphere } from '../geo/warp';
 import type { Player } from '../../entities/Player';
 import { noteAnswer, readAnswer } from '../prebuilt/answers';
@@ -61,6 +62,8 @@ const BALL_MASS = 0.06;
 const BALL_AIR = 0.4;
 /** How fast its spin dies, per second. */
 const BALL_SPIN_DAMPING = 0.8;
+/** The same out on the grass, which stops a rolling ball: without it they crept over the lawn for good, and none ever slept. */
+const GRASS_SPIN_DAMPING = 6;
 /** How much of a hit it gives back. */
 const BALL_BOUNCE = 0.7;
 /** How much it grips what it rolls on. */
@@ -116,6 +119,10 @@ const PILE_SEED = 90210;
 const HOME_DISTANCE = 30;
 /** Where a ball that went home is put down: somewhere on the pile within this radius of the middle. */
 const HOME_RADIUS = 3;
+/** How long there must be none in it for it to be empty, seconds. */
+export const EMPTY_FOR = 1;
+/** How far a ball out on the lawn goes before it is pulled down anew, metres. */
+const PULL_ANEW = 0.5;
 
 /**
  * **The balls are drawn in patches of the pit**, each its own instanced mesh
@@ -155,6 +162,8 @@ const _sum = /* @__PURE__ */ new Vector3();
 const _up = /* @__PURE__ */ new Vector3();
 const _ahead = /* @__PURE__ */ new Vector3();
 const _right = /* @__PURE__ */ new Vector3();
+const _way = /* @__PURE__ */ new Vector3();
+const _pull = /* @__PURE__ */ new Vector3();
 /** Standing still, for a ball put down by hand. */
 const _zero = { x: 0, y: 0, z: 0 };
 /** Her feet, in the pit's frame, for the kick being asked about. */
@@ -183,7 +192,7 @@ const _hitAt = /* @__PURE__ */ new Vector3();
  * **A kick** (Jim, 14 December 2026: *"while in the ball pit with balls in
  * front, the action label should be 'kick balls' and pressing this should
  * send them flying too"*): which balls it reaches, as a fan in front of her
- * in the pit's frame — from just ahead of her feet to {@link KICK_REACH}
+ * in the pit's frame — from beside her feet to {@link KICK_REACH}
  * along her facing, {@link KICK_HALF_WIDTH_NEAR} either side at her toes
  * widening to {@link KICK_HALF_WIDTH_FAR} at the far end, and up to
  * {@link KICK_HIGH} over her feet, which is the whole heap: kicked from
@@ -213,9 +222,9 @@ const _hitAt = /* @__PURE__ */ new Vector3();
  * the middle facing out, 34 of 140 go over the rim and come home later
  * ({@link update}). `check:ball-pit` holds the count over her head.
  */
-const KICK_NEAR = 0.1;
+const KICK_NEAR = -0.3;
 const KICK_REACH = 3.5;
-const KICK_HALF_WIDTH_NEAR = 0.8;
+const KICK_HALF_WIDTH_NEAR = 1;
 const KICK_HALF_WIDTH_FAR = 2.5;
 const KICK_HIGH = 3;
 const KICK_ALONG_NEAR = 3;
@@ -226,6 +235,11 @@ const KICK_COLUMN_FOOT = -0.3;
 const KICK_COLUMN = 1.8;
 const KICK_FAN = 2.5;
 const KICK_JITTER = 0.15;
+/** A ball on the floor with less than this over it, floor to roof, metres, is pinned: kicked up it goes nowhere ({@link BallPit.wayOut}). */
+const PINNED_UNDER = BALL_RADIUS * 2 + 0.06;
+/** How far off, metres, there must be room for it, and how many ways are tried. */
+const WAY_OUT = [0.6, 1.1] as const;
+const WAYS_OUT = 16;
 
 /**
  * The pit of balls the ginormous slide lands in.
@@ -265,6 +279,9 @@ export class BallPit {
   /** Every ball's velocity in the world when {@link update} last read it (or a kick or going home set it): what tells a hit. */
   private readonly lastVelocity = new Float32Array(BALL_PIT_COUNT * 3);
   private awayCount = 0;
+  /** The pull on a ball in the bowl; and where each was last given its own, out of it ({@link pullDown}). */
+  private readonly pull = new Vector3();
+  private readonly pulledAt = new Float32Array(BALL_PIT_COUNT * 2).fill(Number.NaN);
   private physics: Physics | null = null;
   /** The bowl's own solids, its floor and its wall: what a ball is laid against, not kept out of ({@link fitToWorld}). */
   private readonly bowl: Collider[] = [];
@@ -477,11 +494,11 @@ export class BallPit {
     );
     if (wall) this.bowl.push(physics.addStatic(wall, 'ball pit wall', { drawn: [{ object: this.wall }, { object: this.rim }] }));
 
-    // Down, in the world: the pit's own. A ball never gets far enough from it
-    // for the planet's down to have turned by a degree.
+    // Down, in the world: the pit's own, until a ball has gone far enough for
+    // the planet's to have turned ({@link pullDown}).
     this.group.getWorldQuaternion(_q);
     _down.set(0, -1, 0).applyQuaternion(_q); // flat-ok: the pit group's own down, turned onto the sphere by its quaternion
-    const pull = { x: _down.x * BALL_MASS * PLANET_PULL, y: _down.y * BALL_MASS * PLANET_PULL, z: _down.z * BALL_MASS * PLANET_PULL };
+    this.pull.copy(_down).multiplyScalar(BALL_MASS * PLANET_PULL);
     const still = { x: 0, y: 0, z: 0, w: 1 };
     this.bodies = [];
     for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
@@ -496,7 +513,7 @@ export class BallPit {
       body.setAngularDamping(BALL_SPIN_DAMPING);
       // The planet's pull: a steady force, set once. Rapier keeps a force
       // until it is reset, and a force does not keep a body awake.
-      body.addForce(pull, false);
+      body.addForce(this.pull, false);
       this.bodies.push(body);
       this.ballOf.set(body.handle, i);
     }
@@ -576,10 +593,9 @@ export class BallPit {
     const still = { x: 0, y: 0, z: 0, w: 1 };
     const flags =
       R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
-    const notTheBowl = (collider: Collider): boolean => !this.bowl.includes(collider);
     const blocked = (x: number, y: number, z: number): boolean => {
       _v.set(x, y, z).applyMatrix4(this.toWorld);
-      return physics.world.intersectionWithShape(_v, still, ball, flags, undefined, undefined, undefined, notTheBowl) !== null;
+      return physics.world.intersectionWithShape(_v, still, ball, flags, undefined, undefined, undefined, this.notTheBowl) !== null;
     };
     this.lay(blocked);
     noteAnswer('ballPile', btoa(String.fromCharCode(...new Uint8Array(this.local.buffer))));
@@ -660,8 +676,9 @@ export class BallPit {
    * knock others, and go over the rim if they are going fast enough (and
    * home again later, {@link update}). Returns how many flew.
    */
-  kick(feet: Vector3, forward: Vector3): number {
-    if (!this.inFront(feet, forward)) return 0;
+  kick(feet: Vector3, forward: Vector3, hers = false): number {
+    if (!this.physics || !this.inFront(feet, forward)) return 0;
+    if (hers) this.sheKicked = true;
     this.kicks += 1;
     let seed = (PILE_SEED ^ Math.imul(this.kicks, 0x9e3779b1)) >>> 0;
     const random = (): number => {
@@ -685,6 +702,16 @@ export class BallPit {
       const speed = (KICK_ALONG_NEAR + (KICK_ALONG_FAR - KICK_ALONG_NEAR) * along) * jitter();
       const lift = (KICK_LIFT_LOW + (KICK_LIFT_HIGH - KICK_LIFT_LOW) * high) * jitter();
       const spread = KICK_FAN * (this.kickAside / this.kickHalf) * jitter();
+      // Under the edge of the slide: out from under it, along the floor.
+      if (!this.away[i] && this.local[i * 3 + 1]! < FLOOR_Y + BALL_RADIUS * 1.5 && this.wayOut(i, _way)) {
+        // First to where it is not squeezed, or it stays held there: a few frames of its way.
+        let out = 0;
+        while (out < WAY_OUT[0] && this.roomOver(this.local[i * 3]! + _way.x * out, this.local[i * 3 + 2]! + _way.z * out) < PINNED_UNDER) out += 0.1;
+        body.setTranslation(_v.set(this.local[i * 3]! + _way.x * out, FLOOR_Y + BALL_RADIUS, this.local[i * 3 + 2]! + _way.z * out).applyMatrix4(this.toWorld), true);
+        body.setLinvel(_way.multiplyScalar(KICK_ALONG_FAR).applyQuaternion(_q), true);
+        kicked += 1;
+        continue;
+      }
       const v = body.linvel();
       const kickedTo = {
         x: v.x + ahead.x * speed + up.x * lift + right.x * spread,
@@ -701,6 +728,51 @@ export class BallPit {
     if (kicked > 0 && this.player) playBallKick(ballVolumeAt(this.player.position.distanceTo(feet)));
     return kicked;
   }
+
+  /**
+   * **A ball squeezed in under something**, where the slide's chute comes down
+   * to the floor and there is no room for one: the way to where there is, as
+   * near to her kick's as may be, into `way` in the pit's frame. False if it is
+   * not. Kicked up like the rest it stayed there for good, and the pit could
+   * never be emptied.
+   */
+  private wayOut(i: number, way: Vector3): boolean {
+    const [x, z] = [this.local[i * 3]!, this.local[i * 3 + 2]!];
+    if (this.roomOver(x, z) > PINNED_UNDER) return false;
+    for (let k = 0; k < WAYS_OUT; k += 1) {
+      const turn = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * ((Math.PI * 2) / WAYS_OUT);
+      const [sin, cos] = [Math.sin(turn), Math.cos(turn)];
+      way.set(_kickDir.x * cos + _kickDir.z * sin, 0, _kickDir.z * cos - _kickDir.x * sin);
+      if (WAY_OUT.every((far) => this.roomOver(x + way.x * far, z + way.z * far) > PINNED_UNDER) && this.levelWay(x, z, way)) return true;
+    }
+    return false;
+  }
+
+  /** How far it is from the pit's floor to what stands still over it there, metres; {@link PINNED_UNDER} and more is not told apart. */
+  private roomOver(x: number, z: number): number {
+    const physics = this.physics!;
+    const ray = (this.upRay ??= new physics.R.Ray(_zero, _zero));
+    ray.origin = _v.set(x, FLOOR_Y + 0.02, z).applyMatrix4(this.toWorld);
+    ray.dir = _up;
+    return (this.stopsRay(ray, PINNED_UNDER) ?? Infinity) + 0.02;
+  }
+
+  /** How far along `ray` the first thing that stands still is, but the bowl; or null. */
+  private stopsRay(ray: InstanceType<Physics['R']['Ray']>, far: number): number | null {
+    const { R, world } = this.physics!;
+    const flags = R.QueryFilterFlags.EXCLUDE_DYNAMIC | R.QueryFilterFlags.EXCLUDE_KINEMATIC | R.QueryFilterFlags.EXCLUDE_SENSORS;
+    return world.castRay(ray, far, true, flags, undefined, undefined, undefined, this.notTheBowl)?.timeOfImpact ?? null;
+  }
+  /** Nothing that stands still in the way along the floor, as far as the furthest of {@link WAY_OUT}. */
+  private levelWay(x: number, z: number, way: Vector3): boolean {
+    const far = WAY_OUT[1];
+    const ray = this.upRay!;
+    ray.origin = _v.set(x, FLOOR_Y + BALL_RADIUS, z).applyMatrix4(this.toWorld);
+    ray.dir = _pull.copy(way).applyQuaternion(_q);
+    return this.stopsRay(ray, far) === null;
+  }
+  private upRay: InstanceType<Physics['R']['Ray']> | null = null;
+  private readonly notTheBowl = (collider: Collider): boolean => !this.bowl.includes(collider);
 
   /** Where the last ball {@link kickable} asked about lies from her feet, metres: along her forward, to her right, up. */
   private kickAlong = 0;
@@ -769,9 +841,10 @@ export class BallPit {
    * still settling rewriting all sixteen patches on every frame she spent in
    * each room.
    */
-  update(): void {
+  update(dt: number): void {
     const physics = this.physics;
     if (!physics) return;
+    this.noteEmpty(dt);
     const drawn = this.drawnSinceUpdate;
     this.drawnSinceUpdate = false;
     this.updates += 1;
@@ -791,6 +864,7 @@ export class BallPit {
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
       if (!this.away[i]) stirring += 1;
       this.noteHit(i, body.linvel());
+      if (this.away[i]) this.pullDown(i, body, p);
     });
     this.soundHits();
 
@@ -837,6 +911,22 @@ export class BallPit {
     if (count > 0) playBallBops(_hitPitch, _hitVolume, count);
   }
 
+  /**
+   * **The last ball is out**, and has been a moment, so that none was only
+   * passing through: a ball over the pit is in it, however high. Of hers it is
+   * enough that she kicked: the crowd kicks too, but never empties it.
+   */
+  private noteEmpty(dt: number): void {
+    this.emptyFor = this.sheKicked && this.awayCount === BALL_PIT_COUNT ? this.emptyFor + dt : 0;
+    if (this.emptyFor < EMPTY_FOR) return;
+    this.sheKicked = false;
+    this.onEmptied?.();
+  }
+  private emptyFor = 0;
+  /** She has kicked, since it was last full or empty. */
+  private sheKicked = false;
+  onEmptied: (() => void) | null = null;
+
   /** How many balls are out of the bowl now. */
   get ballsAway(): number {
     return this.awayCount;
@@ -868,7 +958,22 @@ export class BallPit {
     if (out !== this.away[i]) {
       this.away[i] = out;
       this.awayCount += out ? 1 : -1;
+      this.bodies[i]?.setAngularDamping(out ? GRASS_SPIN_DAMPING : BALL_SPIN_DAMPING);
     }
+  }
+
+  /**
+   * **Pulls a ball that is out of the bowl to the planet's middle**, from where
+   * it has got to. Pulled the pit's way for good, one 30 m off was on a slope of
+   * nine degrees: they rolled on over the park, and half of them ended 80 m away.
+   */
+  private pullDown(i: number, body: RigidBody, p: { readonly x: number; readonly y: number; readonly z: number }): void {
+    const at = this.pulledAt;
+    if (Math.hypot(p.x - at[i * 2]!, p.z - at[i * 2 + 1]!) < PULL_ANEW) return; // flat-ok: how far, to a few centimetres
+    at[i * 2] = p.x;
+    at[i * 2 + 1] = p.z;
+    body.resetForces(false);
+    body.addForce(scratchGeo().setFromWorld(p.x, p.y, p.z).up(_pull).multiplyScalar(-BALL_MASS * PLANET_PULL), false);
   }
 
   private farFromHer(): boolean {
@@ -891,6 +996,7 @@ export class BallPit {
    * Still moving, the engine is left to settle it and put it to sleep itself.
    */
   private bringHome(settle: boolean): void {
+    this.sheKicked = false;
     let seed = (PILE_SEED + this.awayCount * 7919) >>> 0;
     const random = (): number => {
       seed = (seed + 0x6d2b79f5) >>> 0;
@@ -906,6 +1012,9 @@ export class BallPit {
       const body = this.bodies[i]!;
       this.worldOf(i, _v);
       body.setTranslation(_v, true);
+      body.resetForces(false);
+      body.addForce(this.pull, false);
+      this.pulledAt.fill(Number.NaN, i * 2, i * 2 + 2);
       body.setLinvel({ x: 0, y: 0, z: 0 }, false);
       body.setAngvel({ x: 0, y: 0, z: 0 }, false);
       this.lastVelocity.fill(0, i * 3, i * 3 + 3);

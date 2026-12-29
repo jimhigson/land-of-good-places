@@ -29,7 +29,7 @@ export function stageMouth({ him, her }: Cast): StoryStage {
       him.root.updateMatrixWorld(true);
       him.mouth.place();
       const { out, across, up } = him.mouth;
-      const away = (Math.max(1, 1 / aspect) * 0.77 * KEEB_KERB_SIZE) / Math.tan(MathUtils.degToRad(camera.fov / 2));
+      const away = (Math.max(1, 1 / aspect) * 0.68 * KEEB_KERB_SIZE) / Math.tan(MathUtils.degToRad(camera.fov / 2));
       const round = Math.sin((at / (SECONDS * 4)) * 2 * Math.PI) * 0.8;
       him.root.localToWorld(middle.set(0, him.rig.middle * KEEB_KERB_SIZE, 0));
       camera.position.copy(middle).addScaledVector(out, Math.cos(round) * away).addScaledVector(across, Math.sin(round) * away).addScaledVector(up, away * 0.08);
