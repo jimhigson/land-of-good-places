@@ -13,6 +13,12 @@ right.
 The keychain charm keeps the primitive figure (Jim, 2 December: *"the keychain
 as a geometric shape is fine"*), so neither file has a charm level of detail.
 
+**Four quarters since 29 December 2026.** The Artist's export had a
+checkerboard; `pnpm run quarter:keeb-kerb` (`scripts/quarter-keeb-kerb.mts`)
+re-cut both files from it, in Node, and is the last step over them now. An
+export below would bring the checks back, so run it after one, with its `FROM`
+moved to the commit of that export. The measured body counts below are from before it.
+
 ## Rebuilding
 
 ```
@@ -136,18 +142,19 @@ The slot table is in the measured facts and, for the game, in
 `accentA`, `accentB`, `accentC` and `film` colours are its `accents` there.
 Those are **PALETTE key names** from `src/core/palette.ts`, so resolve them
 against `PALETTE`: it is the colours' only owner, and the export fails if a
-name is not one of its keys. The base slots (checks, ears, boots, cuffs,
+name is not one of its keys. The base slots (quarters, ears, boots, cuffs,
 sprout, paws) are painted from `look.ts` and `outfits.ts`; `face` stays
 white so the atlas shows unmultiplied, and `film` is see-through.
 
 - **Vertices are split at every slot edge** (COLOR_0 is per face corner in
   Blender, so the exporter duplicates them), so keys never blend across a
-  check. The split copies share position and normal, so the ink hull pushed
+  cut. The split copies share position and normal, so the ink hull pushed
   out along normals stays closed.
 - **Every part is watertight with smooth normals** (closed sweeps, closed
   lofts, poles at the ends). The ink hulls are built in code.
-- The checks are **8 around and 4 rows**, each an edge loop, so they are
-  crisp and recolourable with no material per form.
+- The **four quarters** meet at x = 0 and at y = 0.468, each an edge loop, so
+  they are crisp and recolourable with no material per form. A sleeve is the
+  quarter its arm grows out of.
 
 ## The face atlas
 
@@ -393,8 +400,10 @@ Measured on the export of src/art/assets/keebKerb.glb and src/art/assets/keebKer
 
 | slot | key (r, g, b) | base look paints it with | bubble | spark | leaf | boing |
 |---|---|---|---|---|---|---|
-| `checkA` | 1, 1, 0 | `checkA` |  |  |  |  |
-| `checkB` | 1, 0, 1 | `checkB` |  |  |  |  |
+| `topLeft` | 1, 0, 1 | `quarters[0]` |  |  |  |  |
+| `topRight` | 1, 1, 0 | `quarters[1]` |  |  |  |  |
+| `bottomRight` | 0, 1, 0 | `quarters[2]` |  |  |  |  |
+| `bottomLeft` | 0.5, 0, 0 | `quarters[3]` |  |  |  |  |
 | `face` | 1, 1, 1 | white (atlas unmultiplied) |  |  |  |  |
 | `ear` | 1, 0, 0 | `bodyShade` |  |  |  |  |
 | `earInner` | 1, 0.5, 0 | `earInner` |  |  |  |  |
