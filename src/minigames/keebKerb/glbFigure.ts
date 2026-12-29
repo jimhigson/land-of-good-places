@@ -18,6 +18,7 @@ import {
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
 import { toonMaterial } from '../../art/style/materials';
+import { inkedAsOne } from '../../core/inkLook';
 import { PALETTE } from '../../core/palette';
 import type { Ability } from './abilities';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
@@ -226,6 +227,9 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       painted.push({ slot, colours, mesh });
     }
   }
+
+  // His face is in two halves only to show a picture of each: no line where they meet.
+  inkedAsOne(meshes.filter((mesh) => mesh.material === eyesMaterial || mesh.material === mouthMaterial));
 
   const show = (mesh: Object3D | null, visible: boolean): void => {
     if (!mesh) return;
