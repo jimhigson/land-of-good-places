@@ -50,6 +50,8 @@ const BACK = 0.8;
 const RUN_SPARE = 1.5;
 /** Turning, and the picture being found, seconds. */
 const TURN_MOST = 1.6;
+/** A cover that has let go fades for this long, seconds. */
+const COVER_GOES = 0.6;
 /** Near enough already. */
 const NEAR = 0.3;
 const HER_TURN = 9;
@@ -82,6 +84,10 @@ export class KeeperTalk {
   private age = 0;
   private lineNow = 0;
   private runMost = 0;
+  /** She has set off. */
+  private off = false;
+  /** Seconds until what covers the park is gone. */
+  private unseen = 0;
   private readonly spot = new Vector3();
   private readonly keeperAt = new Vector3();
   private readonly keeperFacing: number;
@@ -126,7 +132,6 @@ export class KeeperTalk {
     this.finding = this.find(this.spot);
     this.clearStage(null);
     if (away < NEAR) this.next('turn');
-    else stage.runTo(this.spot.x, this.spot.y, this.spot.z);
   }
 
   /** How it is going, for the checks. */
@@ -153,8 +158,15 @@ export class KeeperTalk {
       this.finish();
       return false;
     }
-    if (!(this.phaseNow === 'run' && this.stage.covered())) this.age += dt;
     if (this.finding) this.look();
+    if (this.phaseNow === 'run' && !this.off) {
+      // Off she goes once there is somebody to see it.
+      this.unseen = this.stage.covered() ? COVER_GOES : this.unseen - dt;
+      if (this.unseen > 0) return true;
+      this.off = true;
+      this.stage.runTo(this.spot.x, this.spot.y, this.spot.z);
+    }
+    this.age += dt;
     if (this.engaged) this.cameraAge += dt;
     if (this.aside) this.asideAge += dt;
 

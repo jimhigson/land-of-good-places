@@ -2,6 +2,7 @@ import type { Vector3 } from 'three';
 import type { KeeperHandle } from '../../art/models/keeper';
 import type { InviteStage } from '../petInvite/invites';
 import { PET_INVITE } from '../petInvite/invites';
+import { FaceLight } from '../flume/faceLight';
 import type { KeeperTalk } from './keeperTalk';
 
 /**
@@ -32,6 +33,9 @@ export interface Talker {
   towardsCamera: number;
 }
 
+/** How much more light there is on the two of them ({@link FaceLight}). */
+const FACES_LIT = 1.1;
+
 export interface TalkStage extends InviteStage {
   readonly uiRoot: HTMLElement;
   readonly talker: Talker;
@@ -56,6 +60,8 @@ export class BoothTalk {
   private fetching = false;
   /** Counts talks, so that one put away while its file was coming never starts. */
   private asked = 0;
+  /** The window looks away from the sun for much of the day. */
+  private readonly faces = new FaceLight(FACES_LIT, 0.6, 0.6);
 
   constructor(stage: TalkStage) {
     this.stage = stage;
@@ -75,7 +81,10 @@ export class BoothTalk {
   }
 
   start(ask: AskCar): void {
-    if (this.active) return;
+    // Pressed again as the camera was going home: they talk again.
+    if (this.scene?.phase === 'home') this.scene.dispose();
+    else if (this.active) return;
+    this.scene = null;
     const asked = ++this.asked;
     this.fetching = true;
     const straight = (): void => {
@@ -91,6 +100,7 @@ export class BoothTalk {
 
   /** One frame, after everything else has moved. */
   update(dt: number): void {
+    this.faces.update(dt, this.stage.scene, this.holds);
     if (this.scene && !this.scene.update(dt)) this.scene = null;
   }
 

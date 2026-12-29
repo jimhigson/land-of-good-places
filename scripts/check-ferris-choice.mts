@@ -4,10 +4,16 @@
  * should be able to choose which kind of car"*).
  *
  * With touch alone (a phone upright and on its side), a mouse alone, keys alone
- * and a controller alone: `/ferris` shows the four cars, all of each on the
+ * and a controller alone: on `/ferris` she runs up to the booth, a stride at a
+ * time and seen doing it, and talks to its keeper (Jim, 29 Dec 2026: *"the
+ * player should run up to the booth first so the camera can show them both
+ * talking"*), both faces in the picture and nothing in front of them, each line
+ * moved on by one press; then come the four cars, all of each on the
  * screen and big enough for a finger; backing out leaves her standing at the
  * wheel with her controls; and each kind chosen is the kind that comes round to
- * the launch pad and that she then sits in. `/ferris?car=moon` does not ask.
+ * the launch pad and that she then sits in. Leaving in the middle of the talk
+ * gives her and the camera back; a tap elsewhere as she runs calls it off; held
+ * up on the way, they talk all the same. `/ferris?car=moon` does not ask.
  */
 import { chromium, type Page } from 'playwright-core';
 import { CAR_KINDS, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
@@ -76,6 +82,10 @@ const pressPad = async (page: Page, index: number): Promise<void> => {
 
 /** Each way of working it: how to choose a kind, and how to go back. */
 interface Way {
+  /** On to the next thing the keeper says. */
+  onwards(page: Page): Promise<void>;
+  /** Out of the talk. */
+  leave(page: Page): Promise<void>;
   choose(page: Page, kind: CarKind): Promise<void>;
   back(page: Page): Promise<void>;
 }
@@ -91,15 +101,21 @@ const stepTo = async (page: Page, kind: CarKind, along: () => Promise<void>, beg
 };
 const WAYS: Record<'touch' | 'mouse' | 'keys' | 'pad', Way> = {
   touch: {
+    onwards: (page) => page.tap('.keeper-talk', { position: { x: 40, y: 200 } }),
+    leave: (page) => page.tap('.keeper-talk-close'),
     choose: (page, kind) => page.tap(`[data-choice=${kind}]`),
     back: (page) => page.tap('.picture-choice-close'),
   },
   mouse: {
+    onwards: (page) => page.click('.keeper-talk-next'),
+    leave: (page) => page.click('.keeper-talk-close'),
     choose: (page, kind) => page.click(`[data-choice=${kind}]`),
     // Beside the card.
     back: (page) => page.click('.picture-choice', { position: { x: 6, y: 300 } }),
   },
   keys: {
+    onwards: (page) => page.keyboard.press('Enter', { delay: 80 }),
+    leave: (page) => page.keyboard.press('Escape', { delay: 80 }),
     async choose(page, kind) {
       const order = CAR_KINDS.indexOf(kind);
       await stepTo(page, kind, async () => {
@@ -111,6 +127,8 @@ const WAYS: Record<'touch' | 'mouse' | 'keys' | 'pad', Way> = {
     back: (page) => page.keyboard.press('Escape', { delay: 80 }),
   },
   pad: {
+    onwards: (page) => pressPad(page, 0),
+    leave: (page) => pressPad(page, 1),
     async choose(page, kind) {
       const order = CAR_KINDS.indexOf(kind);
       await stepTo(page, kind, async () => {
@@ -123,8 +141,56 @@ const WAYS: Record<'touch' | 'mouse' | 'keys' | 'pad', Way> = {
   },
 };
 
-const ask = async (page: Page): Promise<void> => {
+interface Talking {
+  readonly phase: string | null;
+  readonly line: number;
+  readonly words: string | null;
+  /** How much of the two of them nothing is in front of. */
+  readonly seen: number;
+  /** Her head and the keeper's on the screen, CSS pixels. */
+  readonly heads: readonly { readonly x: number; readonly y: number }[];
+  readonly at: readonly [number, number];
+  readonly held: boolean;
+  readonly camera: number;
+}
+const talking = (page: Page): Promise<Talking> =>
+  page.evaluate(() => {
+    const { game } = window as unknown as { game: any };
+    const talk = game.boothTalk.playing;
+    const { keeper, saying } = game.world.stalls.talkerAt('spaceFerrisWheel');
+    const eye = game.camera.camera;
+    const { width, height } = document.querySelector('#game-canvas')!.getBoundingClientRect();
+    const Vector = game.player.position.constructor;
+    const heads = [game.player.model.head, keeper.head].map((head) => {
+      const at = head.getWorldPosition(new Vector()).project(eye);
+      return { x: ((at.x + 1) / 2) * width, y: ((1 - at.y) / 2) * height };
+    });
+    const { x, z } = game.player.position;
+    return { phase: talk?.phase ?? null, line: talk?.line ?? -1, words: saying, seen: talk?.picture?.seen ?? 0, heads, at: [x, z], held: game.boothTalk.active, camera: game.camera.targetZoom } as const;
+  });
+const until = (page: Page, phase: string): Promise<boolean> =>
+  page.waitForFunction((to) => (window as unknown as { game: any }).game.boothTalk.playing?.phase === to, phase, { timeout: WAIT_MS }).then(() => true, () => false);
+/** Through all that is said, to the cars. Returns what the keeper said. */
+const hearOut = async (page: Page, way: Way): Promise<string[]> => {
+  const heard: string[] = [];
+  await until(page, 'talk');
+  for (let i = 0; i < 12; i += 1) {
+    await looked(page);
+    const { phase, line, words } = await talking(page);
+    if (phase !== 'talk') break;
+    if (words) heard.push(words);
+    await way.onwards(page);
+    await page.waitForFunction((was) => {
+      const talk = (window as unknown as { game: any }).game.boothTalk.playing;
+      return !talk || talk.phase !== 'talk' || talk.line !== was;
+    }, line, { timeout: WAIT_MS });
+  }
+  return heard;
+};
+
+const ask = async (page: Page, way: Way): Promise<void> => {
   await page.evaluate(() => void (window as unknown as { game: any }).game.world.ferrisWheel.requestBoard());
+  await hearOut(page, way);
   await page.waitForSelector('.picture-choice', { timeout: WAIT_MS });
   await looked(page);
 };
@@ -140,11 +206,67 @@ try {
   ] as const) {
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
     const page = await context.newPage();
+    // Every step of her run, from before the park is there to be seen.
+    await page.addInitScript(() => {
+      const run: { x: number; z: number; covered: boolean; dt: number }[] = [];
+      (window as unknown as { __run: typeof run }).__run = run;
+      let last = 0;
+      const step = (now: number): void => {
+        const { game } = window as unknown as { game?: any };
+        if (game?.boothTalk?.active && run.length < 5000) {
+          const { x, z } = game.player.position;
+          run.push({ x, z, covered: game.revealHold.holding || game.transitions.wiping, dt: (now - last) / 1000 });
+        }
+        last = now;
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
     await page.goto(`${BASE}/ferris`);
-    await page.waitForSelector('.picture-choice', { timeout: BOOT_MS });
+    await page.waitForFunction(() => (window as unknown as { game?: any }).game?.boothTalk?.active, null, { timeout: BOOT_MS });
     await uncovered(page, BOOT_MS);
     if (way === 'pad') await plugPad(page);
+    say(await until(page, 'talk'), `${name}: she and the keeper talk`);
+    const run = await page.evaluate(() => (window as unknown as { __run: { x: number; z: number; covered: boolean; dt: number }[] }).__run);
+    const end = run.at(-1)!;
+    const seenFrom = run.find((one) => !one.covered)!;
+    const length = Math.hypot(end.x - seenFrom.x, end.z - seenFrom.z);
+    const longest = Math.max(...run.slice(1).map((one, i) => Math.hypot(one.x - run[i]!.x, one.z - run[i]!.z)));
+    say(length > 3 && longest < 1, `${name}: she is seen running ${length.toFixed(1)} m to the booth (at least 3), never more than ${longest.toFixed(2)} m in a frame (under 1)`);
+    // The camera is all the way in.
+    await page.waitForTimeout(1500);
+    const both = await talking(page);
+    const edge = 20;
+    say(both.heads.every(({ x, y }) => x > edge && y > edge && x < width - edge && y < height - edge) && Math.abs(both.heads[0]!.x - both.heads[1]!.x) > 60 && both.seen === 1,
+      `${name}: both heads are in the picture, at ${both.heads.map(({ x, y }) => `${x.toFixed(0)},${y.toFixed(0)}`).join(' and ')}, side by side, ${(both.seen * 100).toFixed(0)}% of them clear`);
+    const before = both.camera;
+    await WAYS[way].leave(page);
+    await page.waitForFunction(() => !(window as unknown as { game: any }).game.boothTalk.active, null, { timeout: WAIT_MS });
     await looked(page);
+    const gone = await talking(page);
+    const free = await page.evaluate(async () => {
+      const { game } = window as unknown as { game: any };
+      const { x, z } = game.player.position;
+      game.tapNavigator.navigateTo(x - 1, game.player.position.y, z + 2);
+      const from = performance.now();
+      while (Math.hypot(game.player.position.x - x, game.player.position.z - z) < 1 && performance.now() - from < 20_000) await new Promise((done) => requestAnimationFrame(done));
+      game.tapNavigator.cancel();
+      return Math.hypot(game.player.position.x - x, game.player.position.z - z);
+    });
+    say(!gone.held && gone.camera !== before && free >= 1 && (await page.$('.keeper-talk')) === null, `${name}: leaving in the middle of it gives her the camera back, and she walks ${free.toFixed(1)} m away`);
+
+    await page.evaluate(() => void (window as unknown as { game: any }).game.world.ferrisWheel.requestBoard());
+    const heard = await hearOut(page, WAYS[way]);
+    say(heard.length >= 3 && /welcome to my space ferris wheel/i.test(heard[0]!) && heard.some((words) => /the only ferris wheel in the world that goes into SPACE/i.test(words)), `${name}: the keeper said ${heard.map((words) => JSON.stringify(words)).join(' ')}`);
+    await page.waitForSelector('.picture-choice', { timeout: WAIT_MS });
+    await page.waitForTimeout(700);
+    await looked(page);
+    const card = await page.$eval('.picture-choice-card', (one) => {
+      const { left, top } = one.getBoundingClientRect();
+      return { left, top, question: one.querySelector('.picture-choice-question')?.textContent ?? '' };
+    });
+    const beside = (await talking(page)).heads;
+    say(card.question === 'Which car style would you like?' && beside.every(({ x, y }) => x > 0 && y > 0 && (x < card.left || y < card.top)), `${name}: ${JSON.stringify(card.question)}, with both heads still clear of the card`);
 
     const boxes = await page.$$eval('[data-choice], .picture-choice-close', (all) =>
       all.map((one) => {
@@ -168,7 +290,7 @@ try {
     say(!left.up && !left.riding && !left.held, `${name}: backing out leaves her standing`);
 
     for (const kind of CAR_KINDS) {
-      await ask(page);
+      await ask(page, WAYS[way]);
       await WAYS[way].choose(page, kind);
       const sat = await page
         .waitForFunction(() => {
@@ -183,6 +305,34 @@ try {
       await uncovered(page, WAIT_MS);
     }
     await context.close();
+  }
+
+  // Called off, and held up.
+  {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    await page.goto(`${BASE}/ferris`);
+    await page.waitForFunction(() => (window as unknown as { game?: any }).game?.boothTalk?.playing, null, { timeout: BOOT_MS });
+    await uncovered(page, BOOT_MS);
+    await page.waitForFunction(() => (window as unknown as { game: any }).game.tapNavigator.isNavigating, null, { timeout: WAIT_MS });
+    const off = await page.evaluate(async () => {
+      const { game } = window as unknown as { game: any };
+      const { x, y, z } = game.player.position;
+      game.tapNavigator.navigateTo(x, y, z + 2);
+      for (let i = 0; i < 5; i += 1) await new Promise((done) => requestAnimationFrame(done));
+      return !game.boothTalk.active;
+    });
+    say(off, 'sent somewhere else as she runs, she goes there and nobody talks');
+    // Off she goes, and gets nowhere.
+    await page.evaluate(() => {
+      const { game } = window as unknown as { game: any };
+      const nav = game.tapNavigator;
+      nav.cancel();
+      nav.runTo = () => {};
+      Object.defineProperty(nav, 'isNavigating', { get: () => true, configurable: true });
+      game.world.ferrisWheel.requestBoard();
+    });
+    say(await until(page, 'talk'), 'held up on the way, they talk all the same');
+    await page.close();
   }
 
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
