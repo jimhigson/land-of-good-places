@@ -67,6 +67,8 @@ const BOW_WAVERS_AT = 2.6;
 /** How far to that side the air's say goes, metres, against the way the string has swung by itself. */
 const BOW_LEADS = 0.12;
 const LET_GO = 0.01;
+/** The most of its length a string is ever left at by a step: a bow's curve is that near to right. */
+const LONGEST = 1.02;
 /** Lying against her hair a string rubs: the share of its balloon's swing about her that goes in a second (nothing pushes it round for ever). */
 const RUB = 12;
 /** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
@@ -351,7 +353,8 @@ export class TetheredBalloon {
     }
     if (taut) this.lay(head);
     // Off her in this very step it is slack at once, and one bow is not all of what is spare: every link its length from there.
-    if (this.used <= size.string * BOWED) this.tie();
+    // And slack as the step began and tight as it ended, it has been neither: hung with its knot since pulled elsewhere.
+    if (this.used <= size.string * BOWED || this.long() > size.string * LONGEST) this.tie();
     this.sag.set(this.lineWas);
   }
 
@@ -549,6 +552,13 @@ export class TetheredBalloon {
       for (let i = 0; i < last; i += 3) apart(line, i, i + 3, last, link, false);
       for (let i = 1; i < LINKS; i += 1) against[i] = her?.clear(line, i * 3, i) ? 1 : 0;
     }
+  }
+
+  /** From the hand to the knot along the string as it lies, metres. */
+  private long(): number {
+    let long = 0;
+    for (let i = 1; i <= LINKS; i += 1) long += between(this.line, i * 3 - 3, this.line, i * 3);
+    return long;
   }
 
   /** Slack, its end to the knot, and every link exactly its length: from the knot down and from the hand up. */

@@ -2,8 +2,8 @@ import { CylinderGeometry, Group, LatheGeometry, Matrix4, Mesh, type BufferGeome
 import { createKeebKerbFigure } from '../../minigames/keebKerb/figure';
 import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
 import { simplifyWithin } from '../../core/instancedLod';
-import { modelBytes } from '../../core/modelFile';
-import toyBalloonsUrl from '../assets/toyBalloons.glb?url';
+import { modelPart } from '../../core/modelFile';
+import toyBalloonsUrl from '../assets/toyBalloons.glb?later&url';
 import { type AssetHandle } from '../style/asset';
 import { ART } from '../style/artPalette';
 import { bakedBodyMaterial, bakeModel } from '../style/bake';
@@ -65,8 +65,21 @@ export interface BalloonHandle extends AssetHandle {
  */
 export const STRING_LENGTH = 0.95;
 
-const parts = readGlbParts(modelBytes(toyBalloonsUrl));
-for (const part of parts.values()) markShared(part.geometry);
+/**
+ * The model, fetched beside the game (`main.ts`'s `loadGame`) and not in the
+ * boot set, which has no room for it. A picture of a balloon wanted before then
+ * waits for it (`ShopItem.body`, `ui/thingIcon.ts`).
+ */
+export const TOY_BALLOONS_GLB = modelPart('the toy balloons', toyBalloonsUrl);
+let parts: ReturnType<typeof readGlbParts> | null = null;
+function balloonParts(): ReturnType<typeof readGlbParts> {
+  if (parts) return parts;
+  const file = TOY_BALLOONS_GLB.loaded;
+  if (!file) throw new Error('balloons: toyBalloons.glb is asked for before it has been fetched');
+  parts = readGlbParts(file.bytes());
+  for (const part of parts.values()) markShared(part.geometry);
+  return parts;
+}
 
 export type Animal = keyof typeof BALLOON_PARTS;
 const skins = new Map<Animal, BufferGeometry>();
@@ -81,7 +94,7 @@ export function skinOf(animal: Animal): BufferGeometry {
   if (!skin) {
     const whole = new Group();
     for (const [name, colour] of Object.entries(BALLOON_PARTS[animal])) {
-      const part = parts.get(name);
+      const part = balloonParts().get(name);
       if (!part) throw new Error(`balloons: toyBalloons.glb has no part '${name}'. Re-run scripts/build-toy-balloons.mts.`);
       whole.add(new Mesh(part.geometry, toonMaterial(colour)));
     }

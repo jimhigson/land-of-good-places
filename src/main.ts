@@ -6,6 +6,7 @@ import { WEATHER_PART } from './world/weather/part';
 import { FAST_COASTER_PART } from './world/fastCoaster/part';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { TOY_BALLOONS_GLB } from './art/models/balloons';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
@@ -1096,7 +1097,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
   // `world/reptileHouse/exteriorModel.ts`). And her glasses
   // (`art/models/glasses.ts`), so a pair she wears is on her face from the
-  // first frame rather than arriving a moment after. And the fireworks picnic
+  // first frame rather than arriving a moment after, and the toy balloons
+  // (`art/models/balloons.ts`), for the ones in her hand. And the fireworks picnic
   // area's furniture (`art/models/picnicArea.ts`), the steps up to the
   // slide on the castle's roof (`art/models/slideSteps.ts`), and the
   // rollercoaster and the log flume (`world/fastCoaster/part.ts`, `world/flume/part.ts`).
@@ -1117,6 +1119,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     PLANETARIUM_EXTERIOR_GLB.load(),
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
+    TOY_BALLOONS_GLB.load(),
     PICNIC_AREA_GLB.load(),
     FAST_COASTER_PART.load(),
     LOG_FLUME_PART.load(),
