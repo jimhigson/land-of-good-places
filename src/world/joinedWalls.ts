@@ -1,5 +1,5 @@
 import { BufferGeometry, Color, Float32BufferAttribute, ShapeUtils, Vector2 } from 'three';
-import { segmentsMinusGaps } from './wallRuns';
+import { cornerClosedSpans, segmentsMinusGaps } from './wallRuns';
 
 /**
  * **A room's walls as one skin** — the one owner of drawing walls that meet.
@@ -41,6 +41,8 @@ export interface WallRun {
   readonly at: number;
   readonly from: number;
   readonly to: number;
+  /** How far it goes on past `from` and `to`: the half-thickness of what it meets, so a corner of two runs' ends is whole. */
+  readonly past?: number;
   /** Half its thickness. */
   readonly half: number;
   /** Doorways: spans of it that are not there. */
@@ -61,8 +63,8 @@ export function wallSpan(run: Omit<WallRun, 'from' | 'to' | 'gaps'>, from: numbe
 
 /** A straight run of wall, as the blocks between its doorways. */
 export function wallRun(run: WallRun): WallBlock[] {
-  return segmentsMinusGaps(run.from, run.to, run.gaps ?? [])
-    .filter(([a, b]) => b - a >= 0.05)
+  const spans = segmentsMinusGaps(run.from, run.to, run.gaps ?? []).filter(([a, b]) => b - a >= 0.05);
+  return cornerClosedSpans(spans, run.from, run.to, run.past ?? 0)
     .map(([a, b]) => wallSpan(run, a, b));
 }
 

@@ -3535,11 +3535,11 @@ export class HotelInterior {
     const half = SUITE_DOOR_WIDTH / 2;
 
     for (const wall of partitions) {
-      // Its ends stop on a perpendicular wall's centre line; the skin joins
-      // them there (`joinedWalls.ts`).
+      // Its ends are given as the crossing wall's centre line; it goes on to
+      // that wall's far face, so where two partitions' ends meet the corner is whole.
       const { along, at, from, to } = wall;
       const gaps = wall.doors.map((door) => [door - half, door + half] as const);
-      for (const block of wallRun({ along, at, from, to, half: SUITE_PARTITION_HALF, gaps, top: height, colour: room.theme.wall, lift: INTERIOR_LIFT })) {
+      for (const block of wallRun({ along, at, from, to, past: SUITE_PARTITION_HALF, half: SUITE_PARTITION_HALF, gaps, top: height, colour: room.theme.wall, lift: INTERIOR_LIFT })) {
         walls.add(block, 'hotel partition');
         // Guests never come in here (the suite is yours — `HotelGuests`' roster
         // says so), but the keep-out is registered anyway: it costs one entry

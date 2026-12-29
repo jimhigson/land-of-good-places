@@ -78,6 +78,9 @@ export function pathOf(object: Object3D): string {
 export function insideSkin(skin: Skin, x: number, y: number, z: number): boolean {
   if (x <= skin.box.min.x || x >= skin.box.max.x || z <= skin.box.min.z || z >= skin.box.max.z || y >= skin.box.max.y || y <= skin.box.min.y) return false;
   const t = skin.triangles;
+  // Off every line of the plan, or a spot over a join of two triangles would count both or neither.
+  x += 3.1e-5;
+  z += 1.7e-5;
   let up = 0;
   for (let k = 0; k < t.length; k += 9) {
     const ax = t[k]! - x, az = t[k + 2]! - z, bx = t[k + 3]! - x, bz = t[k + 5]! - z, cx = t[k + 6]! - x, cz = t[k + 8]! - z;
@@ -130,4 +133,52 @@ export function overlapOf(a: Skin, b: Skin): { readonly volume: number; readonly
   }
   if (hits === 0) return null;
   return { volume: (hits / (nx * ny * nz)) * size.x * size.y * size.z, box: found };
+}
+
+/** Is this skin a wall by its shape: tall, thin and longer than it is thick? */
+export function wallShaped(skin: Skin): boolean {
+  const size = skin.box.getSize(new Vector3());
+  const thick = Math.min(size.x, size.z);
+  return size.y >= WALL_TALL && thick <= WALL_THICK && Math.max(size.x, size.z) >= 1;
+}
+
+/** Edges of one skin that more than two of its triangles meet at: boxes joined at a corner with faces left inside. */
+export function crowdedEdges(skin: Skin): number {
+  const t = skin.triangles;
+  const seen = new Map<string, number>();
+  const key = (k: number): string => `${Math.round(t[k]! / WELD)},${Math.round(t[k + 1]! / WELD)},${Math.round(t[k + 2]! / WELD)}`;
+  for (let k = 0; k < t.length; k += 9) for (const [a, b] of [[k, k + 3], [k + 3, k + 6], [k + 6, k]] as const) {
+    const edge = [key(a), key(b)].sort().join('|');
+    seen.set(edge, (seen.get(edge) ?? 0) + 1);
+  }
+  return [...seen.values()].filter((n) => n > 2).length;
+}
+
+/**
+ * How much of a skin's own drawing lies inside a wall, square metres: spots all
+ * over its faces, each asked whether 3 mm in front of it is inside any of
+ * `walls`. Nobody can ever see such a face. Its feet are not counted.
+ */
+export function buriedArea(skin: Skin, walls: readonly Skin[]): number {
+  const t = skin.triangles;
+  const near = walls.filter((wall) => wall.box.clone().expandByScalar(0.01).intersectsBox(skin.box));
+  let buried = 0;
+  for (let k = 0; k < t.length; k += 9) {
+    const e = [t[k + 3]! - t[k]!, t[k + 4]! - t[k + 1]!, t[k + 5]! - t[k + 2]!] as const;
+    const f = [t[k + 6]! - t[k]!, t[k + 7]! - t[k + 1]!, t[k + 8]! - t[k + 2]!] as const;
+    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]] as const;
+    const twice = Math.hypot(...n);
+    if (twice < 1e-9 || n[1] < -0.99 * twice) continue;
+    const steps = Math.min(400, Math.max(4, Math.ceil(Math.max(Math.hypot(...e), Math.hypot(...f)) / 0.08)));
+    let hits = 0;
+    let asked = 0;
+    for (let i = 0; i < steps; i += 1) for (let j = 0; i + j < steps; j += 1) {
+      const [u, v] = [(i + 0.31) / steps, (j + 0.33) / steps];
+      const at = [0, 1, 2].map((a) => t[k + a]! + u * e[a]! + v * f[a]! + (n[a]! / twice) * 3e-3) as [number, number, number];
+      asked += 1;
+      if (near.some((wall) => insideSkin(wall, ...at))) hits += 1;
+    }
+    buried += (hits / asked) * (twice / 2);
+  }
+  return buried;
 }
