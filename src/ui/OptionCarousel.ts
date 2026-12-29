@@ -34,12 +34,21 @@
  *   sets; the copies are rebuilt from them whenever one changes (a pick, a
  *   picture filling in, the colour wheel hiding the presets).
  *
+ * **An arrow at each end says there is more** (Jim, 29 Dec 2026: *"add < and >
+ * buttons to make it more obvious scrolling is possible"*), over the row's faded
+ * edges. A press slides the row on by about what shows, and holding it keeps on;
+ * it only looks, and what she wears stays as it is. A row that goes round has
+ * more both ways always, so it has both; one that fits has neither. A swipe, the
+ * keys and a pad do what they did, so the arrows never take the focus.
+ *
  * A button marked `data-carousel-manual` (the colour wheel's "+") is centred
  * like any other, but settling on it does not press it: pressing it opens the
  * wheel, which is a decision, not a browse.
  *
  * Transforms only, and only while something moves: no frame loop at rest.
  */
+
+import { iconEl } from '../core/icons';
 
 /** How far a press must travel, CSS px, before it is a drag rather than a tap. */
 const DRAG_THRESHOLD = 8;
@@ -53,11 +62,16 @@ const FLICK_SECONDS = 0.16;
 /** How long a sideways wheel or trackpad must be still before the row settles, ms. */
 const WHEEL_SETTLE_MS = 140;
 
+/** An arrow held this long, ms, goes on, and again as often. */
+const HOLD_MS = 450;
+
 const COPY_CLASS = 'option-carousel-copy';
 /** The gap at the loop's seam, where the choices alone are shorter than the row plus its widest button. */
 const SEAM_CLASS = 'option-carousel-seam';
 
 export class OptionCarousel {
+  /** Round the row, and as wide as it can be: the arrows stand in it, past the row's ends. */
+  private readonly frameBox = document.createElement('div');
   /** The row it was given, now the window the track slides behind. */
   readonly row: HTMLElement;
   private readonly track = document.createElement('div');
@@ -98,6 +112,11 @@ export class OptionCarousel {
   /** Swallow the click that ends a drag. */
   private swallowClick = false;
   private disposed = false;
+  /** The choice she had when the row was last laid out. */
+  private chosen: HTMLElement | null = null;
+  /** An arrow has moved the row off her choice: it stays there until she chooses, or browses another way. */
+  private looking = false;
+  private holdTimer = 0;
 
   constructor(row: HTMLElement) {
     this.row = row;
@@ -106,6 +125,9 @@ export class OptionCarousel {
     this.originals = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement);
     this.track.append(...this.originals);
     row.append(this.track);
+    this.frameBox.className = 'option-carousel-frame';
+    row.before(this.frameBox);
+    this.frameBox.append(this.arrow(-1), row, this.arrow(1));
 
     // The owner's buttons, watched for anything a copy would show differently.
     this.observer = new MutationObserver(() => this.queueLayout());
@@ -115,6 +137,7 @@ export class OptionCarousel {
     // Width: a tab's panel is hidden until its tab is opened, and a phone turns.
     this.resizer = new ResizeObserver(() => this.queueLayout());
     this.resizer.observe(row);
+    this.resizer.observe(this.frameBox);
 
     row.addEventListener('pointerdown', this.onPointerDown);
     row.addEventListener('pointermove', this.onPointerMove);
@@ -158,6 +181,55 @@ export class OptionCarousel {
     this.glideTo(centreOf(next), true);
   }
 
+  /** The arrow at one end. */
+  private arrow(way: 1 | -1): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'option-carousel-arrow';
+    button.tabIndex = -1;
+    button.setAttribute('aria-label', way < 0 ? 'Back' : 'More');
+    button.append(iconEl(way < 0 ? 'before' : 'after'));
+    let held = false;
+    const stop = (): void => window.clearInterval(this.holdTimer);
+    // Pressed with a mouse it would take the focus from her choice.
+    button.addEventListener('mousedown', (event) => event.preventDefault());
+    button.addEventListener('contextmenu', (event) => event.preventDefault());
+    button.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      held = false;
+      stop();
+      this.holdTimer = window.setInterval(() => {
+        held = true;
+        this.look(way);
+      }, HOLD_MS);
+    });
+    for (const end of ['pointerup', 'pointercancel', 'pointerleave'] as const) button.addEventListener(end, stop);
+    button.addEventListener('click', () => {
+      if (!held) this.look(way);
+      held = false;
+    });
+    return button;
+  }
+
+  /** Slides on by about what shows, keeping one button of it, and presses nothing. */
+  private look(way: 1 | -1): void {
+    if (this.period <= 0 || this.disposed) return;
+    this.fold();
+    const items = this.shownItems();
+    const here = this.target ?? this.position;
+    const from = this.nearestTo(here, items);
+    if (from < 0) return;
+    const page = this.width - items[from]!.offsetWidth;
+    let to = this.nearestTo(here + way * page, items);
+    // Never further than a page, never nowhere.
+    if (Math.abs(centreOf(items[to]!) - here) > page) to -= way;
+    if ((to - from) * way <= 0) to = from + way;
+    const item = items[to];
+    if (!item) return;
+    this.glideTo(centreOf(item), false);
+    this.looking = true;
+  }
+
   /** The button in the middle — what a pad's step would press next to. */
   get centred(): HTMLElement | null {
     if (this.fits) {
@@ -178,6 +250,7 @@ export class OptionCarousel {
     this.resizer.disconnect();
     cancelAnimationFrame(this.frame);
     window.clearTimeout(this.wheelTimer);
+    window.clearInterval(this.holdTimer);
   }
 
   // ------------------------------------------------------------------ layout
@@ -203,7 +276,8 @@ export class OptionCarousel {
       this.dispose();
       return;
     }
-    const width = this.row.clientWidth;
+    // All the room there is, before the arrows take theirs.
+    const width = this.frameBox.clientWidth;
     const firstSight = this.width === 0 || this.period === 0;
     this.width = width;
 
@@ -214,8 +288,10 @@ export class OptionCarousel {
     if (width === 0 || shown.length === 0) {
       this.period = 0;
       this.fits = false;
+      window.clearInterval(this.holdTimer);
       return;
     }
+    this.frameBox.classList.remove('option-carousel-frame--round');
 
     // The owner's buttons alone, measured with nothing else in the track.
     const gap = parseFloat(getComputedStyle(this.track).columnGap) || 0;
@@ -231,6 +307,7 @@ export class OptionCarousel {
       this.period = 0;
       this.target = null;
       this.pickWhenSettled = false;
+      window.clearInterval(this.holdTimer);
       cancelAnimationFrame(this.frame);
       this.frame = 0;
       if (this.cursor && (this.cursor.hidden || !shown.includes(this.cursor))) this.cursor = null;
@@ -242,12 +319,15 @@ export class OptionCarousel {
     this.fits = false;
     this.cursor = null;
     this.row.classList.remove('option-carousel--fits');
+    this.frameBox.classList.add('option-carousel-frame--round');
+    // The arrows are there now: the row is what is left between them.
+    this.width = this.row.clientWidth;
 
     // The loop. A button and its copy are one loop apart, and a window
-    // `width` wide can show any part of both only if the loop is shorter than
-    // `width` plus the button: so it is never shorter than `width` plus the
+    // the row wide can show any part of both only if the loop is shorter than
+    // the row plus the button: so it is never shorter than the row plus the
     // widest, and a gap at the seam makes up the difference.
-    const least = width + widest + gap;
+    const least = this.width + widest + gap;
     const natural = content + gap;
     const seam = natural < least ? Math.max(0, least - natural - gap) : null;
     const span = seam === null ? natural : natural + seam + gap;
@@ -284,6 +364,9 @@ export class OptionCarousel {
     }
 
     const chosen = this.selectedItem(shown);
+    const same = chosen === this.chosen;
+    this.chosen = chosen;
+    if (!same) this.looking = false;
     if (this.press?.dragging) {
       this.render();
       return;
@@ -291,6 +374,11 @@ export class OptionCarousel {
     if (firstSight) {
       this.target = null;
       this.position = centreOf(chosen);
+      this.render();
+      return;
+    }
+    if (this.looking) {
+      // Only a picture filled in, or the like.
       this.render();
       return;
     }
@@ -386,6 +474,7 @@ export class OptionCarousel {
   // ------------------------------------------------------------------ motion
 
   private glideTo(x: number, pick: boolean): void {
+    this.looking = false;
     this.target = x;
     this.pickWhenSettled = pick;
     if (reducedMotion()) {
@@ -450,6 +539,7 @@ export class OptionCarousel {
     if (!press.dragging) {
       if (Math.abs(dx) < DRAG_THRESHOLD) return;
       press.dragging = true;
+      this.looking = false;
       // Captured only once it is a drag: a capture from the start would aim
       // the click that ends a tap at the row instead of the button.
       this.row.setPointerCapture(event.pointerId);
@@ -521,6 +611,7 @@ export class OptionCarousel {
   private readonly onWheel = (event: WheelEvent): void => {
     if (this.period <= 0 || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
     event.preventDefault();
+    this.looking = false;
     this.target = null;
     cancelAnimationFrame(this.frame);
     this.frame = 0;

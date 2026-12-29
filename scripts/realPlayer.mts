@@ -81,6 +81,17 @@ export class RealPlayer {
     this.physics.step(0);
   }
 
+  /** Puts her body exactly at `spot`, asking nobody whether it is a good place to stand (`teleportTo` does ask). */
+  put(spot: Vector3): void {
+    this.player.position.copy(spot);
+    this.player.previousPosition.copy(spot);
+    this.insides.velocity.set(0, 0, 0);
+    this.insides.verticalVelocity = 0;
+    this.insides.airborne = false;
+    (this.player as unknown as { placeBody(): void }).placeBody();
+    this.physics.step(0);
+  }
+
   /**
    * One frame of `Player.update` and then of the world: pushed along world `(dirX, dirZ)` at full
    * stick (or not at all, for a zero direction), with jump pressed this frame

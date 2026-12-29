@@ -8,12 +8,13 @@ Skirt: `src/art/models/skirt.ts`, follows her legs by itself. State: `shirtKind`
   offered. The sheet's six cells are all used. Badges on the football shirts are our own.
 - The rim round a shirt's top is the part `collar` of `kid.glb`, built in Sculta by `pnpm run export:kid`
   (`scripts/lib/shirtRim.mts` works out where it runs; `RIM_DETAIL` is how fine). Do not edit the `_constants` file.
-- A shirt's button and the Outfit tab are `shirtFront()` in `shirts.ts`, through the `shirt` kind of `thingIcon.ts`.
+- A shirt's button and the Top tab (id `outfit`) are `shirtFront()` in `shirts.ts`, through the `shirt` kind of `thingIcon.ts`.
 - Link: `/wardrobe?shirt=<keebKerb|castle|ferris|arsenal|lionesses>&skirt=1`; both work on any link.
 - In a football shirt the wardrobe turns her round every four seconds, back first, bag off.
 
 Done: state, save, kid model, creator, wardrobe, link, bus, dodgems, face painting, the crowd
 (`crowdClothes` in `kidLooks.ts`), tests (`shirts-save`, `crowdClothes`, `skirt`; each seen red).
 Seen on local builds: creator, wardrobe, children in the park, wheelchair, slide, a sitting ride. Frame time as main's.
-To do: the newest preview at 390x844 and its links; served checks (deep-links, render-budget, icon-outlines); CI.
+- The arrows of a long row are `OptionCarousel.arrow()`/`look()`; `check:mouse-hover` with `CHECK_MOUSE_HOVER_ONLY=wardrobe` proves them.
+- Hat colours are the next branch, `feat/hat-colours` (PR 1285), on top of this one.
 A push cancels a running CI and preview: push only for a fault.

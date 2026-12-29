@@ -46,6 +46,7 @@ import { Building, type InteriorControls } from './building';
 import { ParkTrain } from './train';
 import { PlatformWait } from './platformWait';
 import { Coaster } from './coaster/Coaster';
+import { CastleShow } from './building/castleShow/CastleShow';
 import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
@@ -276,6 +277,8 @@ export class World implements GameSystem {
   readonly stalls: MiniGameStalls;
   readonly train: ParkTrain;
   readonly coaster: Coaster;
+  /** What the Skyride flies past inside the castle. */
+  readonly castleShow: CastleShow;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
   readonly thrillRides: readonly ThrillRideSystem[];
   /** What the fountain's water and the log flume's reflect. */
@@ -500,6 +503,7 @@ export class World implements GameSystem {
       lifts: this.rideLifts,
     });
     // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
+    this.castleShow = new CastleShow(this.coaster.route, this.coaster.trainCars(), this.physics);
     if (this.coaster.stationPose) {
       this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
       this.labels.add(this.coaster.platformWait.label);
@@ -912,6 +916,7 @@ export class World implements GameSystem {
       this.chipStall.group,
       this.train.group,
       this.coaster.group,
+      this.castleShow.root,
       this.railRace.group,
       this.rideLifts.group,
       this.entrance.group,
@@ -1294,6 +1299,7 @@ export class World implements GameSystem {
     if (crowdLive) this.train.update(context);
     if (parkRuns) {
       this.coaster.update(context);
+      this.castleShow.update(context.elapsed, context.playerPosition);
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
@@ -1626,6 +1632,8 @@ export class World implements GameSystem {
   private readonly stallRides: ReadonlyMap<string, () => boolean> = new Map([
     ['railRacer', () => this.railRace.requestBoard()],
     ['skyCruiser', () => this.coaster.requestBoard()],
+    // The same ride, put just short of the castle as it sets off (`/skyride-castle`).
+    ['skyCruiserCastle', () => this.coaster.requestCastlePass()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
     // In front of it, looking (`/ferris-wheel`).
     ['spaceFerrisWheelStand', () => this.ferrisWheel.requestStand()],
