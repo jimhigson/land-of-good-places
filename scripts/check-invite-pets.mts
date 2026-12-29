@@ -16,7 +16,7 @@
  * 4. **nothing pressed does anything**: she does not move, no book, map, menu or
  *    game opens, and nothing pressed happens afterwards either;
  *    On the roof the other four wild pets are stood round the two of them as she
- *    asks: they walk off first, and are all still there, on their feet, after;
+ *    asks: they walk off first, and are all still there; and they go about again after;
  * 5. it ends with that pet in her line, once, and her own zoom back;
  * 6. the Cute-o-dex's button (or key) pressed **straight after** "Invite to join",
  *    before the game has had another frame, does nothing either (#1145). That
@@ -54,6 +54,10 @@ const WITH = DEVICES.find((one) => one === process.env.CHECK_INVITE_PETS_DEVICE)
 const BOOT_TIMEOUT_MS = 240_000;
 /** How late the game's next frame is made after she asks, for a second press to land before it. */
 const LATE_FRAME_MS = 400;
+/** `CHECK_INVITE_PETS_CPU_THROTTLE=n` slows the page n times (CDP), to reproduce a slow runner here. */
+const THROTTLE = Number(process.env.CHECK_INVITE_PETS_CPU_THROTTLE ?? 1);
+/** `CHECK_INVITE_PETS_ROUND=degrees` turns the ring the other wild pets are stood in. */
+const ROUND = (Number(process.env.CHECK_INVITE_PETS_ROUND ?? 0) * Math.PI) / 180;
 /** The scene, press to card, in the park's own seconds. */
 const LONGEST = 7;
 /** How much of each must be seen: the axolotl is asked half under the water. */
@@ -385,12 +389,13 @@ async function ask(page: Page, source: (typeof SOURCES)[number], zoomed?: (befor
   const until = Date.now() + BOOT_TIMEOUT_MS;
   await page.waitForFunction((label) => (globalThis as any).game?.selection?.actions?.some((action: any) => action.label.includes(label)), label, { timeout: BOOT_TIMEOUT_MS });
   await watch(page);
+  if (THROTTLE > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
   // The game's next frame after she asks, late; and said, so the second press lands before it.
   // The page itself is not kept busy: a finger's tap is only a press once the page has gone round again.
   let asking = (): void => {};
   const asked = new Promise<void>((done) => (asking = done));
   page.on('console', (message) => message.text() === 'check:asking' && asking());
-  await page.evaluate(([ms, crowd]) => {
+  await page.evaluate(([ms, crowd, round]) => {
     const { invites, loop, player, world } = (globalThis as any).game;
     const was = invites.ask.bind(invites);
     invites.ask = (guest: unknown): boolean => {
@@ -399,7 +404,7 @@ async function ask(page: Page, source: (typeof SOURCES)[number], zoomed?: (befor
         // The other wild pets, stood round the two of them: where one had wandered by chance on CI.
         const at = (guest as any).handle.root.getWorldPosition(player.position.clone());
         crowd.forEach((kind, i) => {
-          const turn = (i * 2 * Math.PI) / crowd.length;
+          const turn = round + (i * 2 * Math.PI) / crowd.length;
           world.building.wildPets.bringOut(kind, (at.x + player.position.x) / 2 + Math.sin(turn) * 1.6, (at.z + player.position.z) / 2 + Math.cos(turn) * 1.6);
         });
         loop.stop();
@@ -408,7 +413,7 @@ async function ask(page: Page, source: (typeof SOURCES)[number], zoomed?: (befor
       }
       return answer;
     };
-  }, [LATE_FRAME_MS, ON_ROOF.includes(source.ask) ? ON_ROOF.filter((kind) => kind !== source.ask) : []] as const);
+  }, [LATE_FRAME_MS, ON_ROOF.includes(source.ask) ? ON_ROOF.filter((kind) => kind !== source.ask) : [], ROUND] as const);
   zoomed?.((await state(page)).zoom);
   const openBook = await bookPress(page, source.device);
   const second = asked.then(openBook);
@@ -488,6 +493,13 @@ try {
     await page.waitForTimeout(1000);
     const moved = await page.evaluate((was) => Math.hypot((globalThis as any).game.player.position.x - was.x, (globalThis as any).game.player.position.z - was.z), rest);
 
+    // The other wild pets go about again: each one still out walks somewhere, given half a minute.
+    const goAbout = !ON_ROOF.includes(source.ask) || (await page.evaluate(() => {
+      const { wildPets } = (globalThis as any).game.world.building;
+      const was = wildPets.live.map((one: any) => ({ one, x: one.x, z: one.z }));
+      (globalThis as any).wildStill = () => was.filter(({ one, x, z }: any) => wildPets.live.includes(one) && Math.hypot(one.x - x, one.z - z) < 0.5).length;
+      return was.length;
+    })) > 0 && (await page.waitForFunction(() => (globalThis as any).wildStill() === 0, undefined, { timeout: 30_000 * THROTTLE }).then(() => true, () => false));
     const note = await page.evaluate(() => (globalThis as any).inviteNote as Record);
     const bad: string[] = [];
     const order = note.beats.join(' ');
@@ -507,6 +519,7 @@ try {
     if (go < 5) bad.push(`only ${go} presses while it played: that input does nothing is not measured`);
     if (note.lost.length > 0) bad.push(`${note.lost.join(' and ')} vanished while it played`);
     if (note.stood.length > 0) bad.push(`still in the way: ${note.stood.join(', ')}`);
+    if (!goAbout) bad.push('the other wild pets did not go about again after it');
     if (note.leapt > JUMPED) bad.push(`another wild pet jumped ${note.leapt.toFixed(2)} m in one frame, past what it trots`);
     if (note.strayed > 0.05) bad.push(`she moved ${note.strayed.toFixed(2)} m while asking`);
     if (note.opened.length > 0) bad.push(`${[...new Set(note.opened)].join(' and ')} opened while it played`);
