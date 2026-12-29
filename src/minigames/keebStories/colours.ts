@@ -1,8 +1,8 @@
 import { PALETTE } from '../../core/palette';
 import { KEEB_KERB_LOOK } from '../keebKerb/look';
 
-/** Every colour in `art/sculta/keeb_dinner.sculta`, by the word its parts end in. */
-export const DINNER_COLOURS = {
+/** Every colour in `art/sculta/keeb_dinner.sculta` and `keeb_stories.sculta`, by the word its parts end in. */
+export const HOUSE_COLOURS = {
   wood: PALETTE.wood,
   cream: PALETTE.keebPlasterLight,
   plaster: PALETTE.keebPlaster,
@@ -19,6 +19,6 @@ export const DINNER_COLOURS = {
   sky: PALETTE.markerSky,
   glow: PALETTE.fairyWarm,
 } as const;
-export type DinnerColour = keyof typeof DINNER_COLOURS;
+export type HouseColour = keyof typeof HOUSE_COLOURS;
 /** Lit from within. */
-export const DINNER_GLOWS: ReadonlySet<DinnerColour> = new Set<DinnerColour>(['glow', 'sky']);
+export const HOUSE_GLOWS: ReadonlySet<HouseColour> = new Set<HouseColour>(['glow', 'sky']);

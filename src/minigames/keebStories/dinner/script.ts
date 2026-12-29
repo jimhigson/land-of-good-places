@@ -2,8 +2,9 @@
  * **Dinner at Keeb-Kerb's, as a timetable** (Jim, 26 Dec 2026: he *"invites you
  * in for dinner but then eats all the food"*). Everything here is a pure
  * function of the seconds since the curtain opened, so a pause or a hidden tab
- * leaves nothing to put right. `KeebDinner.ts` draws it.
+ * leaves nothing to put right. `stage.ts` draws it.
  */
+import { LINED_UP, swell, type Flight, type Line } from '../timetable';
 
 export type Dish = 'burger' | 'pizza' | 'pie' | 'cake' | 'jelly' | 'roast' | 'noodles' | 'berries' | 'melon' | 'corn' | 'loaf' | 'sundae';
 
@@ -47,12 +48,6 @@ export const AT = {
   end: 35,
 } as const;
 
-export interface Line {
-  readonly from: number;
-  readonly to: number;
-  readonly says: string;
-}
-
 /** All he says. */
 export const LINES: readonly Line[] = [
   { from: AT.tada, to: AT.feast - 0.1, says: 'Ta-da! I made dinner!' },
@@ -64,11 +59,6 @@ export const LINES: readonly Line[] = [
   { from: AT.hidden + 0.2, to: AT.snap + 0.2, says: 'But I hid a biscuit!' },
   { from: AT.share, to: AT.caught, says: 'Half for you!' },
 ];
-
-export interface Flight {
-  readonly from: number;
-  readonly to: number;
-}
 
 /**
  * When each dish leaves the table and is swallowed: one small taste, and then
@@ -87,18 +77,6 @@ export function flights(count: number): readonly Flight[] {
 }
 
 export const CLOTH_FLIGHT: Flight = { from: AT.cloth, to: AT.cloth + 0.8 };
-
-export function through({ from, to }: Flight, at: number): number {
-  return Math.max(0, Math.min(1, (at - from) / (to - from)));
-}
-
-/** 0 to 1 and back: up over `rise` from `from`, down over `fall` to `to`. */
-export function swell(at: number, from: number, to: number, rise = 0.3, fall = rise): number {
-  return Math.max(0, Math.min(1, (at - from) / rise, (to - at) / fall));
-}
-
-/** The part of a flight that brings it in front of the mouth; the rest goes straight in. */
-export const LINED_UP = 0.62;
 
 /** How wide the mouth is for the `k`th of `count` to go in, 0 to 1: wider for each. */
 export function mouthFor(k: number, count: number): number {

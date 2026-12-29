@@ -1,11 +1,11 @@
 import { Vector3, type Camera } from 'three';
 
 /**
- * What Keeb-Kerb says at dinner: a bubble over his head, kept whole on the
+ * What is said in one of Keeb-Kerb's stories: a bubble over the speaker's head, kept whole on the
  * screen. The park's own bubble (`ui/SpeechBubble.ts`) is drawn by the park's
  * camera, which is not here.
  */
-const STYLE_ID = 'keeb-dinner-styles';
+const STYLE_ID = 'keeb-story-styles';
 const STYLES = /* css */ `
 .kd-say {
   position: absolute;
@@ -51,13 +51,13 @@ function ensureStyles(): void {
   }
 }
 
-/** The ✕ that ends dinner early: `.shop-close`, the park's own. It goes when the overlay is cleared. */
-export function addWayOut(container: HTMLElement, leave: () => void): void {
+/** The ✕ that ends a story early: `.shop-close`, the park's own. It goes when the overlay is cleared. */
+export function addWayOut(container: HTMLElement, label: string, leave: () => void): void {
   ensureStyles();
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'shop-close kd-leave';
-  button.setAttribute('aria-label', 'Leave dinner');
+  button.setAttribute('aria-label', label);
   button.textContent = '✕';
   // The layer under it takes hold of every press, and a press it holds is no click of this button's.
   button.addEventListener('pointerdown', (event) => event.stopPropagation());

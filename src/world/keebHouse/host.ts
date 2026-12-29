@@ -5,7 +5,9 @@ import { PALETTE } from '../../core/palette';
 import type { FrameContext } from '../../core/types';
 import type { Player } from '../../entities/Player';
 import type { Mover, Physics } from '../../physics/Physics';
+import { INVITES, nextStory } from '../../minigames/keebStories/names';
 import type { MiniGameStalls } from '../../minigames/stalls';
+import { saveFlags } from '../../state/flags';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import type { Glow } from '../BulbLight';
 import { SpeechBubble } from '../../ui/SpeechBubble';
@@ -34,7 +36,6 @@ const GO_IN_BEYOND = 19;
 /** Lamplight, as strong a hue as the fairy lights' own. */
 const WINDOW_LIGHT = new Color(1, 0.52, 0.12);
 
-const ASKS = ['Come in for dinner!', 'Dinner is ready!', 'I made lots of food!'] as const;
 const ASK_SECONDS = 4.5;
 /** Quiet between two askings while she stands about. */
 const ASK_AGAIN = 9;
@@ -185,7 +186,8 @@ export class KeebHouseHost {
       }
     } else {
       if (this.quietLeft > 0) return;
-      this.bubble.setText(ASKS[this.asks++ % ASKS.length]!);
+      const asks = INVITES[nextStory(saveFlags.keebStories)];
+      this.bubble.setText(asks[this.asks++ % asks.length]!);
       this.bubbleLeft = ASK_SECONDS;
     }
     const height = this.pet?.height ?? 1.1;

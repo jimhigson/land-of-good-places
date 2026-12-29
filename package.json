@@ -325,6 +325,7 @@
     "check:door-walk-in": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-door-walk-in.mts",
     "check:served-door-walk-in": "pnpm run with-dev-server pnpm run check:door-walk-in",
     "sculpt:keeb-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-keeb-house.mts",
+    "sculpt:keeb-stories": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-keeb-stories.mts",
     "sculpt:display-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-display-book.mts",
     "sculpt:planetarium": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-planetarium.mts",
     "sculpt:dragons-book": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-dragons-book.mts",

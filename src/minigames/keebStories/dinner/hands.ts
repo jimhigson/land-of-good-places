@@ -1,6 +1,6 @@
-import { MathUtils, Matrix4, Quaternion, Vector3, type Object3D } from 'three';
-import { KID_HAND_DROP } from '../../art/models/kid';
-import type { CreatureLimbs } from '../../art/style/asset';
+import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
+import { KID_HAND_DROP } from '../../../art/models/kid';
+import type { CreatureLimbs } from '../../../art/style/asset';
 
 /**
  * **Half a biscuit in her two hands** (Jim, 27 Dec 2026: *"it should go into the
@@ -66,11 +66,4 @@ export function holdOut(limbs: CreatureLimbs, shoulders: Shoulders, out: number,
   into.setPosition(0, y - Math.sin(drop) * rest, z + REACH + Math.cos(drop) * rest);
   // Her palms are at the grip, not at the biscuit's middle.
   return into.multiply(matrix.makeTranslation(-GRIP.middle, -0.04, -GRIP.along));
-}
-
-/** His arm, turned so that his hand is out along `to` from his shoulder, in his middle's frame. */
-export function reachOut(arm: Object3D, palm: Object3D, atRest: Readonly<Quaternion>, to: Readonly<Vector3>, amount: number): void {
-  hand.copy(palm.position).normalize();
-  face.copy(to).normalize();
-  arm.quaternion.copy(atRest).slerp(turn.setFromUnitVectors(hand, face), amount);
 }
