@@ -50,7 +50,8 @@ const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (
  */
 const BROW_SHOWS = 0.005;
 const HOLLOW_SHOWS = 0.03;
-/** …and the kerb, which must stay down under paving that crosses it. */
+/** …and for the kerb, which lies nearest the grass and must stay down under paving that crosses it. */
+export const KERB_BROW_SHOWS = 0.003;
 export const KERB_HOLLOW_SHOWS = 0.012;
 /** A triangle no wider than this is left out where the ground folds under it, metres. */
 const SLIVER = 0.005;
@@ -156,7 +157,7 @@ export class GeometryBuilder {
    * names, for each new one, a corner of the triangle it was cut out of, and
    * `cutFrom`, for each triangle as it now stands, the one it was.
    */
-  layOnFolds(hollow = HOLLOW_SHOWS): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
+  layOnFolds(hollow = HOLLOW_SHOWS, brow = BROW_SHOWS): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
     const whole = this.indices.slice();
     const first = this.vertexCount;
     const madeFrom: number[] = [];
@@ -188,7 +189,7 @@ export class GeometryBuilder {
           const t = (fold - from) / (to - from);
           const up = terrainHeight(ax + (bx - ax) * t, az + (bz - az) * t) + la + (lb - la) * t - ay - (by - ay) * t;
           // As a share of what shows.
-          const off = up > 0 ? up / BROW_SHOWS : -up / hollow;
+          const off = up > 0 ? up / brow : -up / hollow;
           if (off > worst) {
             worst = off;
             where = t;

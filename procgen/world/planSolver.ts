@@ -955,6 +955,19 @@ function builders(): readonly FeatureBuilder[] {
       if (stray) {
         return refusal(`paths: ${describeStrayJoin(stray)}`, { consumed: ['layout'], at: { x: stray.x, z: stray.z } });
       }
+      // **No path branches off at the gate itself.** Where paths end together at
+      // an angle a round of paving fills the outside of the corner, and in the
+      // gateway there is no room for one: a wedge of lawn was left there (seed 5,
+      // twice, for the arcade's path).
+      const gate = graph.nodes.find((node) => node.kind === 'gate');
+      const besideIt = graph.edges.find(({ from, to, paved, route }) => {
+        const start = route.points[0];
+        return gate && start && paved && from !== gate.id && to !== gate.id && Math.hypot(start[0] - gate.x, start[1] - gate.z) < route.width / 2;
+      });
+      if (besideIt) {
+        const [x, z] = besideIt.route.points[besideIt.route.points.length - 1] as readonly [number, number];
+        return refusal(`paths: ${besideIt.route.name} branches off in the gateway`, { consumed: ['layout'], at: { x, z } });
+      }
       // **No path to where a ride used to put her down** (`pathPurpose.ts`):
       // each ride's exit is a spot its own plan chose, so nothing about the
       // spot says the ride still uses it, or that anything stands there. The

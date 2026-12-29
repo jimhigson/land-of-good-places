@@ -8,6 +8,7 @@ import {
   addPathRibbon,
   addRibbonStrip,
   GeometryBuilder,
+  KERB_BROW_SHOWS,
   KERB_HOLLOW_SHOWS,
   pathKerbMaterial,
   pathCrossSection,
@@ -511,11 +512,11 @@ export function buildPaths(): Mesh[] {
   publishPaths();
 
   // Paving and kerb alike, so neither comes up through the other or the grass.
-  for (const [builder, owners, vertexOwners, hollow] of [
-    [surface, surfaceOwners, surfaceVertexOwners, undefined],
-    [kerb, kerbOwners, kerbVertexOwners, KERB_HOLLOW_SHOWS],
+  for (const [builder, owners, vertexOwners, shows] of [
+    [surface, surfaceOwners, surfaceVertexOwners, []],
+    [kerb, kerbOwners, kerbVertexOwners, [KERB_HOLLOW_SHOWS, KERB_BROW_SHOWS]],
   ] as const) {
-    const { madeFrom, cutFrom } = builder.layOnFolds(hollow);
+    const { madeFrom, cutFrom } = builder.layOnFolds(...shows);
     for (const vertex of madeFrom) vertexOwners.push(vertexOwners[vertex] as number);
     const before = owners.slice();
     owners.length = 0;
