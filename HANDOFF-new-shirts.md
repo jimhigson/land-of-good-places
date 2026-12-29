@@ -4,12 +4,16 @@ Branch `feat/new-shirts`. Shirts: `src/art/models/shirtPictures.ts` (the drawing
 `shirts.ts` (one shared sheet, printed by the torso's own shader from where a point is on her body).
 Skirt: `src/art/models/skirt.ts`, follows her legs by itself. State: `shirtKind`, `bottomKind`, `skirtColour`.
 
-- No RiPika shirt: that likeness is too near a well-known character that is not ours. A storm cloud is
-  drawn (`stormCloud()`) but not offered; it waits on Jim. Badges on the football shirts are our own too.
+- The RiPika shirt was added by the coordinator (818d625b3). A storm cloud is drawn (`stormCloud()`) but not
+  offered. The sheet's six cells are all used. Badges on the football shirts are our own.
+- The rim round a shirt's top is the part `collar` of `kid.glb`, built in Sculta by `pnpm run export:kid`
+  (`scripts/lib/shirtRim.mts` works out where it runs; `RIM_DETAIL` is how fine). Do not edit the `_constants` file.
+- A shirt's button and the Outfit tab are `shirtFront()` in `shirts.ts`, through the `shirt` kind of `thingIcon.ts`.
 - Link: `/wardrobe?shirt=<keebKerb|castle|ferris|arsenal|lionesses>&skirt=1`; both work on any link.
 - In a football shirt the wardrobe turns her round every four seconds, back first, bag off.
 
 Done: state, save, kid model, creator, wardrobe, link, bus, dodgems, face painting, the crowd
 (`crowdClothes` in `kidLooks.ts`), tests (`shirts-save`, `crowdClothes`, `skirt`; each seen red).
-To do: look at the wardrobe rows on the preview at 390x844, send the links, the full checks, measurements.
-Do not push while a preview is building: each push cancels the last run.
+Seen on local builds: creator, wardrobe, children in the park, wheelchair, slide, a sitting ride. Frame time as main's.
+To do: the newest preview at 390x844 and its links; served checks (deep-links, render-budget, icon-outlines); CI.
+A push cancels a running CI and preview: push only for a fault.
