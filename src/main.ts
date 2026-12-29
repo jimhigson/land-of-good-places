@@ -55,6 +55,8 @@ import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
 import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
+import { clothesOf } from './entities/kidLook';
+import { FOOTBALL_KITS, SHIRT_KINDS } from './state/types';
 import { FLOWER_COLOURS, GLASSES_KINDS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
@@ -1310,6 +1312,34 @@ function seatDebugWheelchair(search: string): void {
 }
 
 /**
+ * `?shirt=castle` and `?skirt=1` (or `=0`) — her in that shirt or skirt on any
+ * boot path, and in her wardrobe: `/wardrobe?shirt=football&kit=greenWhiteHoops`. The session is made
+ * unsavable, as {@link seatDebugWheelchair} makes it.
+ */
+function dressDebugClothes(search: string): void {
+  const params = new URLSearchParams(search);
+  // `arsenal` is what the football shirt was called in its first previews.
+  const shirt = params.get('shirt') === 'arsenal' ? 'football' : params.get('shirt');
+  const kit = params.get('kit');
+  const skirt = params.get('skirt');
+  if (shirt === null && skirt === null && kit === null) return;
+  const shirtKind = SHIRT_KINDS.find((kind) => kind === shirt);
+  if (shirt !== null && !shirtKind) {
+    console.warn(`Land of Good Places: ?shirt=${shirt} not understood — expected one of ${SHIRT_KINDS.join(', ')}.`);
+  }
+  const footballKit = FOOTBALL_KITS.find((one) => one === kit);
+  if (kit !== null && !footballKit) {
+    console.warn(`Land of Good Places: ?kit=${kit} not understood — expected one of ${FOOTBALL_KITS.join(', ')}.`);
+  }
+  makeSessionUnsavable();
+  gameStore.setClothes({
+    ...(footballKit ? { footballKit } : {}),
+    ...(shirtKind ? { shirtKind } : {}),
+    ...(skirt === null ? {} : { bottomKind: skirt === '0' ? ('plain' as const) : ('skirt' as const) }),
+  });
+}
+
+/**
  * `?glasses=sunglasses` (or `star`, or `heart`): her in a pair on any boot path,
  * and in her wardrobe: `/wardrobe?glasses=sunglasses`. The session is made
  * unsavable, as {@link seatDebugWheelchair} makes it.
@@ -1512,6 +1542,7 @@ function launchGame(
   // `/spawn?pos=x,z&wheelchair=1` to roll her about, `/rail-race?wheelchair=1`
   // for the flat-bed cart.
   seatDebugWheelchair(location.search);
+  dressDebugClothes(location.search);
   wearDebugGlasses(location.search);
   grantDebugBalloons(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
@@ -1623,6 +1654,8 @@ function rideInThenPlay(
     skin: player.skinColour,
     hair: player.hairColour,
     outfit: player.outfitColour,
+    outfitArms: player.outfitArmsColour,
+    clothes: clothesOf(player),
     hairStyle: player.hairStyle,
   });
 

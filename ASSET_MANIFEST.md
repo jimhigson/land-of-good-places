@@ -169,7 +169,7 @@ question asked is whether the bytes still match.
 
 | Kit | Build | Bytes | What it is |
 | --- | --- | --- | --- |
-| `kid.glb` | `npm run blend:kid` | — | the child rig, round-tripped |
+| `kid.glb` | `npm run blend:kid` | — | the child rig, round-tripped; since 29 December 2026 `pnpm run export:kid` writes it, with the shirt's rim (`collar`) built in Sculta (`art/sculta/shirt_rim.sculta`) |
 | `cart.glb` | `npm run blend:cart` | — | the rail-race cart |
 | `duckbar.glb` | `npm run blend:duckbar` | — | the duck bar |
 | `hotel.glb` | `npm run blend:hotel` | 640 KB | the hotel's 19 interior factories |
@@ -203,6 +203,7 @@ question asked is whether the bytes still match.
 | `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 41 KB | ketchup, mayo, spicy sauce and salt for the chips — 236, 176, 172 and 216 triangles; fetched as she comes within 9 m of it |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 338 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit and her pets' bit of it — 78 nodes, 9 176 triangles; fetched when dinner opens |
 | `keebStories.glb` | `pnpm run sculpt:keeb-stories` (Sculta) | 790 KB | what his other stories are told with: toys and their one-piece toy box, a pie he fits in whole, before and after it breaks, a cake, what is left of it and her pets' bit, his disguises, a blanket, fizzy juice; fetched when she goes into his house |
+| `wardrobe.glb` | `pnpm run sculpt:wardrobe` (Sculta) | 521 KB (174 KB sent) | her walk-in wardrobe, painted, with the game's own ten hats, eight shirts, three skirts, four pairs of shoes and two bags in it, and its two doors — 19 416 triangles, drawn as three meshes; fetched with the hotel's rooms. Run it again when one of those clothes changes |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
 | `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |

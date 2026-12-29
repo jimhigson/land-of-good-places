@@ -12,6 +12,7 @@ import {
   BAG_COLOURS,
   OUTFIT_COLOURS,
   SHOE_COLOURS,
+  crowdClothes,
   crowdHair,
 } from '../../art/models/kidLooks';
 import { KID_SKIN_TONES } from '../../art/models/kid';
@@ -186,6 +187,7 @@ export class GreatHallBanquet {
         outfit: rng.pick(OUTFIT_COLOURS),
         shoe: rng.pick(SHOE_COLOURS),
         bag: rng.pick(BAG_COLOURS),
+        clothes: crowdClothes(index),
       };
       const hairStyle: HairStyle = CROWD_HAIR_STYLES[
         rng.int(0, CROWD_HAIR_STYLES.length - 1)

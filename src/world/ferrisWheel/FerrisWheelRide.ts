@@ -23,6 +23,7 @@ import type { FriendId, SpaceFriend } from '../../minigames/ferrisWheel/friends'
 import type { SpaceShow } from '../../minigames/ferrisWheel/space';
 import type { Sparks } from '../../minigames/ferrisWheel/sparks';
 import type { Sparks as Fire } from '../../art/effects/flyingSparks';
+import { SPACE_ALIEN_GLB } from '../../art/models/spaceAlien';
 import { FERRIS_SHOW } from '../interiors';
 
 /**
@@ -34,6 +35,9 @@ const STAND_UPRIGHT = { off: 7.5, round: 0 } as const;
 const STAND_WIDE = { off: 12, round: -2.05 } as const;
 /** How far from the booth `/ferris` starts her, metres. */
 const WALK_UP = 4.6;
+
+/** Seconds into the park before the alien's model is fetched: the park has opened by then. */
+const FETCH_ALIEN_AFTER = 10;
 
 /** How far she may have moved since her press for the first boarding to still go ahead, in metres. */
 const BOARD_STAY_RADIUS = 1;
@@ -264,6 +268,7 @@ export class FerrisWheelRide implements GameSystem {
   private readonly turn = new Quaternion();
   private dust: Dust | null = null;
   private alien: SpaceFriend | null = null;
+  private alienAsked = false;
   private ripika: SpaceFriend | null = null;
   private nebula: SpaceFriend | null = null;
   private turtles: SpaceFriend | null = null;
@@ -362,11 +367,20 @@ export class FerrisWheelRide implements GameSystem {
     this.space = createSpaceShow();
     this.show.add(this.space.root);
 
-    this.alien = createAlienSaucer();
     this.ripika = createSpaceRipika();
     this.nebula = createSweetieNebula(this.calm);
     this.turtles = createSpaceTurtles();
-    this.show.add(this.alien.root, this.ripika.root, this.nebula.root, this.turtles.root);
+    this.show.add(this.ripika.root, this.nebula.root, this.turtles.root);
+    const visit = this.visits;
+    const comeAlien = (): void => {
+      // It may land after she has got out, or on a later ride.
+      if (this.alien || !this.space || visit !== this.visits) return;
+      this.alien = createAlienSaucer();
+      this.show.add(this.alien.root);
+    };
+    // Not here yet, it joins her on the way up; not to be had, she rides without it.
+    if (SPACE_ALIEN_GLB.loaded) comeAlien();
+    else SPACE_ALIEN_GLB.load().then(comeAlien).catch((error: unknown) => console.warn('Land of Good Places: no alien on this ride', error));
 
     this.sparks = createSparks();
     this.show.add(this.sparks.root);
@@ -746,6 +760,10 @@ export class FerrisWheelRide implements GameSystem {
     // that is `wheelProp`'s job and happens through `AnchorPlots`. Nothing here
     // costs a frame unless a child is actually aboard.
     this.awaitCar();
+    if (!this.alienAsked && context.elapsed > FETCH_ALIEN_AFTER) {
+      this.alienAsked = true;
+      SPACE_ALIEN_GLB.load().catch(() => undefined);
+    }
     if (!this.riding) return;
 
     const dt = context.dt;

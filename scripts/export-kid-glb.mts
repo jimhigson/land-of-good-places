@@ -23,7 +23,9 @@
  * ## What goes in, and what deliberately does not
  *
  * **In:** every mesh in {@link KID_BODY_PARTS} — its geometry, its UVs, and its
- * own local position/rotation/scale. Nothing else.
+ * own local position/rotation/scale. Nothing else. All of them the code's own
+ * shapes but the shirt's rim (`collar`), which is modelled in Sculta
+ * (`lib/shirtRim.mts`).
  *
  * **Out:**
  *
@@ -50,6 +52,7 @@ import { gzipSync } from 'node:zlib';
 import { Group, Mesh, MeshBasicMaterial, Object3D, type BufferGeometry } from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { createKid, KID_BODY_PARTS, type KidBodyPart } from '../src/art/models/kid.ts';
+import { shirtRim } from './lib/shirtRim.mts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const OUT = resolve(here, '../src/art/assets/kid.glb');
@@ -144,7 +147,8 @@ function exportScene(kid: Object3D): { scene: Group; shared: number } {
   let shared = 0;
 
   for (const name of KID_BODY_PARTS) {
-    const part = findPart(kid, name);
+    // The shirt's rim is modelled in Sculta, already where it goes on her body.
+    const part = name === 'collar' ? new Mesh(shirtRim(), placeholder) : findPart(kid, name);
     const key = fingerprint(part.geometry);
     const existing = byShape.get(key);
     if (existing) shared += 1;

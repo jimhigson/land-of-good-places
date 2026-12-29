@@ -281,7 +281,9 @@ export class KidShape implements Solid {
   private measure(model: CharacterModel): void {
     const chair = model.wheelchair?.chair.root;
     this.head.measure(model.head, [model.head], []);
-    this.body.measure(model.body, chair ? [model.body, chair] : [model.body], [model.head, model.leftArm, model.rightArm, model.leftLeg, model.rightLeg]);
+    // The rim of her shirt is under her chin and stands out less than CLEAR: counted, it and her head pull a string two ways.
+    const rim = model.body.getObjectByName('collar');
+    this.body.measure(model.body, chair ? [model.body, chair] : [model.body], [model.head, model.leftArm, model.rightArm, model.leftLeg, model.rightLeg, ...(rim ? [rim] : [])]);
     const hair = model.root.getObjectByName('hair.ponytail');
     this.hair = hair && hair.children.length > this.tail.length ? hair : null;
   }

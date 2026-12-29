@@ -44,12 +44,13 @@ import { PARK_SEED } from '../parkManifest';
 import { toonMaterial } from '../../art/style/materials';
 import {
   createKid,
+  type KidClothes,
   KID_SHOULDER_HEIGHT,
   KID_SKIN_TONES,
   type KidHandle,
 } from '../../art/models/kid';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
-import { OUTFIT_COLOURS, crowdHair } from '../../art/models/kidLooks';
+import { OUTFIT_COLOURS, crowdClothes, crowdHair } from '../../art/models/kidLooks';
 import {
   createCatBus,
   CAT_BUS_CABIN_CEILING_Y,
@@ -596,6 +597,8 @@ export interface JourneyRider {
   readonly skin: number;
   readonly hair: number;
   readonly outfit: number;
+  readonly outfitArms?: number;
+  readonly clothes?: KidClothes;
   readonly hairStyle: HairStyle;
 }
 
@@ -608,6 +611,7 @@ function rollLook(rng: () => number, index: number): JourneyRider {
     hair: crowdHair(index, rng()),
     outfit: pick(OUTFIT_COLOURS, PALETTE.outfit),
     hairStyle: pick(CROWD_HAIR_STYLES, 'bunches'),
+    clothes: crowdClothes(index),
   };
 }
 
@@ -1160,6 +1164,8 @@ export class BusJourney {
         skin: look.skin,
         hair: look.hair,
         outfit: look.outfit,
+        ...(look.outfitArms === undefined ? {} : { outfitArms: look.outfitArms }),
+        ...(look.clothes ? { clothes: look.clothes } : {}),
         hairStyle: look.hairStyle,
         backpack: false,
         ...(isPlayer ? { seasonalHat: false as const } : {}),

@@ -352,6 +352,7 @@
     "sculpt:chip-stall": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-chip-stall.mts",
     "sculpt:sauce-bottles": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-sauce-bottles.mts",
     "sculpt:mall-stalls": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-mall-stalls.mts",
+    "sculpt:wardrobe": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-wardrobe.mts",
     "sculpt:ticket-booth": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-ticket-booth.mts"
   },
   "dependencies": {
