@@ -49,10 +49,20 @@ function shoulder(take: number, u: number, eye: Vector3, aim: Vector3): number {
       eye.set(lerp(-3.4, -2.7, u), 2.85, -3.1);
       aim.set(0, 16.5, 42);
       return 60;
-    default:
+    case 2:
       eye.set(lerp(3.2, 2.4, u), 2.85, -3.1);
       aim.set(0, 16.5, 42);
       return 60;
+    case 3:
+      // Up at a picture in the sky: closer on it, the tops of their heads under it.
+      eye.set(lerp(0.3, -0.3, u), 2.9, -3.2);
+      aim.set(0, 18.8, 42);
+      return 50;
+    default:
+      // The same from further back, so it does not jump after the shot before it: the whole crowd under the picture.
+      eye.set(lerp(-4.2, -3.4, u), 5.6, -12);
+      aim.set(0, 21, 42);
+      return 47;
   }
 }
 
