@@ -11,6 +11,7 @@ import { gameStore } from '../../src/state/store.ts';
 import { IsoCamera } from '../../src/core/IsoCamera.ts';
 import { Parade } from '../../src/entities/parade/index.ts';
 import type { RideHolder } from '../../src/entities/Player.ts';
+import { terrainHeight } from '../../src/world/terrain.ts';
 import { playerNavGrid } from '../../src/world/playerLattice.ts';
 import { FLUME_CIRCUIT, FLUME_DROP_LANE, FLUME_MARKS, FLUME_WATER } from '../../src/world/flume/circuit.ts';
 import { FLUME_CHANNEL_TO } from '../../src/world/flume/channel.ts';
@@ -209,7 +210,8 @@ export function flumePets(world: HeadlessPark['world'], ride: ThrillRide, place:
     }],
     ['she is taken across the park', () => {
       if (player.riding) player.letGo();
-      her.teleportTo(0, 0, 40);
+      // On the grass there: at height 0 she was put inside a tree, 2.9 m up, and never came down.
+      her.teleportTo(-1, terrainHeight(-1, 40), 40);
       for (let k = 0; k < 60 * 3; k += 1) frame(null);
       for (let k = 0; k < 60 * 6; k += 1) her.push(1 / 60, 0, -1, false, false), parade.update({ dt: 1 / 60, elapsed: (elapsed += 1 / 60), frame: 0 } as never), ride.update({ dt: 1 / 60, elapsed, frame: 0 } as never), physics.step(1 / 60);
     }],

@@ -213,6 +213,7 @@ export class PetSlides {
     const { middle, solid, lies, toFeet } = mine;
     const slider = (mine.slider ??= new WaterSlider(this.physics, this.place, this.way(), PETS_WATER, CROWD_SLIDER_GROUPS));
     const { min, max } = pet.ownBox;
+    // flat-ok: the pet's own box, in its own frame
     const [wide, tall, long] = [max.x - min.x, max.y - min.y, max.z - min.z];
     const back = tall > long;
     if (back) lies.copy(ON_BACK);

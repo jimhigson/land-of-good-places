@@ -467,6 +467,26 @@ if (typeof (parade as { keepOffStage?: unknown }).keepOffStage === 'function') {
     process.stdout.write(`${place.name}: a scene's floor with 8 out is clear in ${clearIn.toFixed(2)} s, then stood on for ${backOn.toFixed(2)} s of the rest of 20; ${(100 * joined).toFixed(0)}% following her on a walk afterwards\n`);
   }
 }
+/**
+ * Six goes more with all eight out, for telling them apart alone: over three it was mostly chance which was
+ * the busiest (28 Dec 2026, the lobby: 54 m a minute and 33, asked for twice; over nine, 53 and 21).
+ */
+const apart = QUICK ? [] : results.filter(({ count }) => count === 8);
+for (const one of apart) {
+  t = tally();
+  const place = one.place === lawn.name ? lawn : lobby;
+  for (let go = 0; go < 6; go += 1) {
+    const bearing = 0.65 + (go * Math.PI) / 3;
+    await start(place, bearing, 8);
+    potter(place);
+    standAbout(30);
+    longWalk(place, 60, bearing);
+  }
+  for (const [id, k] of t.idle) {
+    const was = one.tally.idle.get(id);
+    if (was) one.tally.idle.set(id, { ...k, walked: was.walked + k.walked, seconds: was.seconds + k.seconds, away: [...was.away, ...k.away] });
+  }
+}
 if (JSON_OUT) {
   writeFileSync(JSON_OUT, JSON.stringify(results.map(({ place, count, tally: r }) => ({ place, count, ...r, strays: undefined, idle: [...r.idle].map(([id, k]) => ({ id, walked: k.walked, seconds: k.seconds, usual: mean(k.away) })), fellIn: [...r.fellIn] })), null, 2));
 }
