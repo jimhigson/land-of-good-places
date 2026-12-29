@@ -476,7 +476,7 @@ function flattenBlocks(ys: Float64Array, walkedOn: (x: number, z: number) => boo
 }
 
 /** Rounds of {@link easeSteepPlaces}, at the most: what is still steep then is between two things neither of which may move. */
-const EASE_PASSES = 200;
+const EASE_PASSES = 400;
 /** Metres over the limit that are let be. */
 const EASE_NEAR = 0.004;
 
@@ -496,7 +496,8 @@ function easeSteepPlaces(heights: Float64Array, held: Uint8Array): void {
     const most = (held[a] !== LAWN && held[b] !== LAWN ? STEEPEST_PAVED : STEEPEST_LAWN) * LATTICE_PITCH;
     const rise = (heights[b] as number) - (heights[a] as number);
     const over = Math.abs(rise) - most;
-    if (over <= 0) return 0;
+    // Not moved at all, or many moves too small to look again after would add up to a step.
+    if (over <= EASE_NEAR) return 0;
     const aStays = held[a] === HELD;
     const bStays = held[b] === HELD;
     if (aStays && bStays) return 0;
@@ -521,8 +522,8 @@ function easeSteepPlaces(heights: Float64Array, held: Uint8Array): void {
       }
     };
     for (const at of look) {
-      if (at % ACROSS < ACROSS - 1 && pull(at, at + 1) > EASE_NEAR) moved(at), moved(at + 1);
-      if (at + ACROSS < heights.length && pull(at, at + ACROSS) > EASE_NEAR) moved(at), moved(at + ACROSS);
+      if (at % ACROSS < ACROSS - 1 && pull(at, at + 1) > 0) moved(at), moved(at + 1);
+      if (at + ACROSS < heights.length && pull(at, at + ACROSS) > 0) moved(at), moved(at + ACROSS);
     }
     for (const at of next) nextUp[at] = 0;
     // There and back again by turns, so a change is carried both ways alike.

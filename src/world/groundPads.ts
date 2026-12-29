@@ -10,8 +10,8 @@ import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from './entrance/layout';
  * the one list of pads and beds `hills.ts` shapes the hills round.
  */
 
-/** Ground past a thing's footprint that is level too, metres: room to walk round it before the bank starts. */
-const APRON = 0.8;
+/** Ground past a thing's footprint that is level too, metres: room to walk round it before the bank starts, and one cell of the ground's lattice at least, or a triangle half under it would tilt. */
+const APRON = 2;
 /** Level round a doormat, metres. */
 const DOORMAT_LEVEL = 1.8;
 /** The fountain square is level right out past the paved ring round it: how far past the fountain's own rim. */
