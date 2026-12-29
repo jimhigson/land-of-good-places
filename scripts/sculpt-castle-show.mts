@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SHOW_CLOTHS, SHOW_COLOURS, type ShowColour } from '../src/world/building/castleShow/colours.ts';
+import { dropHidden, type SeenFrom } from './lib/dropHidden.mts';
 import { holdToBudget } from './lib/modelBudgets.mts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -20,6 +21,17 @@ const sculta = (args: readonly string[]): void => {
 const shape = resolve(repo, 'art/sculta/castle_show.sculta');
 const glb = resolve(repo, 'src/art/assets/castleShow.glb');
 sculta(['eval', '--scene', '--smooth', '40', '--out', glb, shape]);
+/** Where each thing can be looked at from: what stands is walked round, what hangs on a wall is not. The throne, its dais and the plinths are solid just as drawn, so they stay whole. */
+const ON_WALL: SeenFrom = { low: -60, high: 60, round: 88 };
+const SEEN_FROM: Readonly<Record<string, SeenFrom | null>> = {
+  dais: null, plinth: null, throne: null,
+  shield: ON_WALL, crossed: ON_WALL, torch: ON_WALL,
+  rack: { low: -10, high: 85, round: 100 },
+  banner: { low: -60, high: 70, round: 180 },
+  arm: { low: -90, high: 90, round: 180 },
+};
+const counts = dropHidden(glb, (thing) => (thing in SEEN_FROM ? (SEEN_FROM[thing] ?? null) : { low: -12, high: 88, round: 180 }));
+console.log(`triangles, less what nobody can see: ${[...counts].map(([thing, [before, after]]) => `${thing} ${before} to ${after}`).join(', ')}`);
 // Packed: a third of the size, and it is fetched with the game.
 execFileSync('python3', ['-c', 'import sys; from glb_quantize import quantize_glb; quantize_glb(sys.argv[1])', glb], { cwd: resolve(repo, 'art/blend'), stdio: 'inherit' });
 

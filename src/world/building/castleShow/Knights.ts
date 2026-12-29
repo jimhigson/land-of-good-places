@@ -1,9 +1,9 @@
-import { Color, Group, InstancedMesh, Matrix4, Quaternion, Vector3, type BufferGeometry, type Material } from 'three';
+import { Group, Matrix4, Quaternion, SphereGeometry, Vector3, type Material } from 'three';
 import { createFacePatch } from '../../../art/style/faces';
 import { toonMaterial } from '../../../art/style/materials';
-import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
 import { angleDelta, clamp } from '../../../core/mathUtils';
 import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
+import { Copies, type Seen } from './Copies';
 import { showPart } from './props';
 
 export interface KnightSpot {
@@ -36,44 +36,36 @@ export class Knights {
   readonly group = new Group();
   private readonly spots: readonly KnightSpot[];
   private readonly stood: readonly Matrix4[];
-  private readonly bodies: readonly InstancedMesh[];
-  private readonly arms: readonly InstancedMesh[];
+  private readonly bodies: Copies;
+  private readonly arms: Copies;
+  private readonly bodyAt: readonly Matrix4[];
+  private readonly armAt: readonly Matrix4[];
 
   constructor(spots: readonly KnightSpot[], glow: number, toRoot: Matrix4) {
     this.group.name = 'castle-show:knights';
     this.spots = spots;
-    this.stood = spots.map(({ x, y, z }) => {
-      const at = new Vector3(x, y, z);
-      return new Matrix4().compose(castleToWorld(at, new Vector3()), castleQuaternionAt(at, new Quaternion()), new Vector3(KNIGHT_SIZE, KNIGHT_SIZE, KNIGHT_SIZE)).premultiply(toRoot);
-    });
+    this.stood = spots.map(({ x, y, z }) => standing(new Vector3(x, y, z), KNIGHT_SIZE, toRoot));
+    this.bodyAt = spots.map(() => new Matrix4());
+    this.armAt = spots.map(() => new Matrix4());
     const paint = toonMaterial(0xffffff, { vertexColors: true, glow });
     const plain = toonMaterial(0xffffff, { glow });
-    const make = (what: string, geometry: BufferGeometry, material: Material): InstancedMesh => {
-      const mesh = new InstancedMesh(geometry, material, spots.length);
-      mesh.name = `castle-show:${what}`;
-      mesh.userData[NOT_IN_SHADOW_MAP] = true;
-      // One room, all of it drawn or none (`RoomSight`).
-      mesh.frustumCulled = false;
-      this.group.add(mesh);
-      return mesh;
-    };
-    const body = make('knight', showPart('knight', (colour) => colour !== 'cloth' && colour !== 'skin'), paint);
-    const cloth = make('knight-cloth', showPart('knight', (colour) => colour === 'cloth'), plain);
-    const skin = make('knight-skin', showPart('knight', (colour) => colour === 'skin'), plain);
-    spots.forEach((spot, i) => {
-      cloth.setColorAt(i, _colour.set(spot.cloth));
-      skin.setColorAt(i, _colour.set(spot.skin));
-    });
     const patch = createFacePatch({ radius: FACE.radius, size: 256, mouth: 'bigSmile', eyeGap: 0.36, spreadX: 1.75, spreadY: 1.75, tilt: 0.02 });
-    const face = make('knight-face', patch.mesh.geometry.translate(0, FACE.y, FACE.z), patch.mesh.material as Material);
-    face.renderOrder = patch.mesh.renderOrder;
-    this.bodies = [body, cloth, skin, face];
-    this.arms = [make('knight-arm', showPart('arm', () => true), paint)];
-    this.pose(0, null);
+    // The game's own face, on fewer facets: these are seen for a second each.
+    const { radius, phiStart, phiLength, thetaStart, thetaLength } = (patch.mesh.geometry as SphereGeometry).parameters;
+    const face = new SphereGeometry(radius, 8, 6, phiStart, phiLength, thetaStart, thetaLength);
+    this.bodies = new Copies(this.group, spots.length, [
+      { name: 'knight', geometry: showPart('knight', (colour) => colour !== 'cloth' && colour !== 'skin'), material: paint },
+      { name: 'knight-cloth', geometry: showPart('knight', (colour) => colour === 'cloth'), material: plain, colours: spots.map(({ cloth }) => cloth) },
+      { name: 'knight-skin', geometry: showPart('knight', (colour) => colour === 'skin'), material: plain, colours: spots.map(({ skin }) => skin) },
+      { name: 'knight-face', geometry: face.translate(0, FACE.y, FACE.z), material: patch.mesh.material as Material },
+    ]);
+    for (const mesh of this.group.children) if (mesh.name === 'castle-show:knight-face') mesh.renderOrder = patch.mesh.renderOrder;
+    this.arms = new Copies(this.group, spots.length, [{ name: 'knight-arm', geometry: showPart('arm', () => true), material: paint }]);
+    this.pose(0, null, null);
   }
 
-  /** At `elapsed` seconds, with somebody's eye at `eye` (world), or nobody by. */
-  pose(elapsed: number, eye: Vector3 | null): void {
+  /** At `elapsed` seconds, with somebody's eye at `eye` (world), or nobody by: the ones in `seen`, or all. */
+  pose(elapsed: number, eye: Vector3 | null, seen: Seen | null): void {
     if (eye) worldToCastle(eye, _eye);
     this.spots.forEach((spot, i) => {
       const dx = eye ? _eye.x - spot.x : 0;
@@ -81,19 +73,20 @@ export class Knights {
       const turn = eye ? clamp(angleDelta(spot.yaw, Math.atan2(dx, dz)), -TURNS, TURNS) : 0;
       const hard = eye ? clamp(NEAR / Math.max(NEAR, Math.hypot(dx, dz)), 0.5, 1) : 0.5;
       const beat = elapsed * 9 + i * 1.7;
-      _body.copy(this.stood[i]!).multiply(_turn.makeRotationY(spot.yaw + turn));
+      const body = this.bodyAt[i]!.copy(this.stood[i]!).multiply(_turn.makeRotationY(spot.yaw + turn));
       // A little spring in the knees, twice to each wave.
-      _body.multiply(_turn.makeTranslation(0, Math.abs(Math.sin(beat / 2)) * 0.05 * hard, 0));
-      for (const mesh of this.bodies) mesh.setMatrixAt(i, _body);
-      _arm.copy(_body).multiply(SHOULDER).multiply(_turn.makeRotationZ(-0.12 + Math.sin(beat) * 0.42 * hard));
-      for (const mesh of this.arms) mesh.setMatrixAt(i, _arm);
+      body.multiply(_turn.makeTranslation(0, Math.abs(Math.sin(beat / 2)) * 0.05 * hard, 0));
+      this.armAt[i]!.copy(body).multiply(SHOULDER).multiply(_turn.makeRotationZ(-0.12 + Math.sin(beat) * 0.42 * hard));
     });
-    for (const mesh of [...this.bodies, ...this.arms]) mesh.instanceMatrix.needsUpdate = true;
+    this.bodies.pose(this.bodyAt, seen);
+    this.arms.pose(this.armAt, seen);
   }
 }
 
+/** Upright at a castle-local spot, bent as the castle is, `size` times as big: in the frame `toRoot` goes to. */
+export function standing(at: Vector3, size: number, toRoot: Matrix4): Matrix4 {
+  return new Matrix4().compose(castleToWorld(at, new Vector3()), castleQuaternionAt(at, new Quaternion()), new Vector3(size, size, size)).premultiply(toRoot);
+}
+
 const _eye = new Vector3();
-const _colour = new Color();
-const _body = new Matrix4();
-const _arm = new Matrix4();
 const _turn = new Matrix4();
