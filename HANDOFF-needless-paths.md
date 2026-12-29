@@ -8,4 +8,4 @@
 
 Trial, 29 Dec 2026, on the six parks seed 5's fresh solve was refused for (restarts 0, 5 to 9): all three path rules pass on all six. Three still break other rules, and did before lifting: 5 (the Library's door paving 0.8 m in, not 1), 8 (a notch at the gate), 9 (the dodgems' doormat 1.3 m from the paving).
 
-To do: a fresh solve with `REPORTED_WHEN_SOLVED` (test/procgen/invariants.ts) emptied. If it passes, take that list and its uses out.
+Fresh solve of seed 5 with the three rules refusing: restart 0 is accepted (375 s), as it is on main b0fe337d9, which accepts one of its first ten. `REPORTED_WHEN_SOLVED` is gone: the rules refuse a park being solved, too.
