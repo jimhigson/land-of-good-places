@@ -53,6 +53,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/entities/balloonBunch.test.ts',
     // Her smooth shapes for a close-up, in everything she can wear: a second or two.
     'test/closeUp.test.ts',
+    // The wind, an hour of it, and balloons out in it: a second.
+    'test/wind.test.ts',
     // Every food eaten through, on its own.
     'test/entities/chipHeap.test.ts',
     'test/entities/chipStallRoom.test.ts',

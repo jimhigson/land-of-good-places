@@ -1,9 +1,7 @@
 import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../../art/style/artPalette';
-import { STRING_LENGTH } from '../../art/models/balloons';
-import { SNAKE_BALLOON } from '../../art/models/balloonShape';
-import { createSnakeBalloon } from '../../art/models/snakeToys';
+import { bulkOf, createBalloon, STRING_LENGTH } from '../../art/models/balloons';
 import { TiedBalloons } from '../../entities/TiedBalloons';
 import { KeeperFace } from '../KeeperFaces';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
@@ -133,11 +131,11 @@ export class ReptileStall {
     const onShelf = Math.max(1, items.length - 3);
     items.forEach((item, index) => {
       const balloon = item.id === 'balloon.snake';
-      const model = balloon ? createSnakeBalloon({ includeString: false }) : item.model();
+      const model = balloon ? createBalloon('snake', { includeString: false }) : item.model();
       const onCounter = index < 3;
       const x = onCounter ? [-1.2, 0.1, 0.75][index]! : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
       // The balloon is on a string of its own, tied where the others stand.
-      const tied = balloon ? new TiedBalloons([{ handle: model, at: new Vector3(), facing: 0, size: { ...SNAKE_BALLOON, string: STRING_LENGTH } }]) : null;
+      const tied = balloon ? new TiedBalloons([{ handle: model, at: new Vector3(), facing: 0, size: { ...bulkOf('snake'), string: STRING_LENGTH } }]) : null;
       const stood = tied?.group ?? model.root;
       stood.position.set(x, onCounter ? COUNTER_TOP_Y + 0.02 : 0.77, onCounter ? COUNTER_Z : SHELF_Z);
       stood.scale.setScalar(0.5);
