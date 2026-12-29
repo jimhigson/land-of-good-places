@@ -31,8 +31,16 @@ export const BROWSE_SECONDS = 2.4;
 /** Seconds it stands there dressed, being admired, before it goes back to her. */
 export const ADMIRE_SECONDS = 1.6;
 /** A pet that has not got there in this long gives up and comes back. */
-const GIVE_UP_SECONDS = 25;
-/** How long between one pet coming back and the next going: min + random range. */
+const GIVE_UP_SECONDS = 15;
+/** How long after she comes in before the first pet goes. */
+const FIRST_SECONDS = 4;
+/**
+ * How long between one pet coming back and the next going while any of them has
+ * nothing on yet: straight after each other, so every pet with her is dressed
+ * within its half a minute.
+ */
+const NEXT_BARE_SECONDS = 1.5;
+/** …and once they all have something on: min + random range. */
 const BETWEEN_MIN = 12;
 const BETWEEN_RANGE = 18;
 /** How long before the same pet goes again: min + random range. */
@@ -46,9 +54,12 @@ export class PetWardrobeErrands {
   private readonly room: ClearRect;
   private errand: { uid: string; itemId: string; phase: Phase; seconds: number } | null = null;
   /** Seconds until any pet may go. */
-  private nextIn = BETWEEN_MIN;
+  private nextIn = FIRST_SECONDS;
   /** Per pet, seconds until it may go again. */
   private readonly again = new Map<string, number>();
+  /** Per pet, which errand was its last, so whoever has waited longest goes next. */
+  private readonly turn = new Map<string, number>();
+  private turns = 0;
   /** How many outfits have been chosen — what a check counts. */
   chosen = 0;
 
@@ -109,12 +120,13 @@ export class PetWardrobeErrands {
       return;
     }
 
-    if (!inRoom) return;
+    if (!inRoom) {
+      this.nextIn = Math.min(this.nextIn, FIRST_SECONDS);
+      return;
+    }
     this.nextIn -= dt;
     if (this.nextIn > 0) return;
-    const pet = parade
-      .petsInLine()
-      .find((candidate) => (this.again.get(candidate.uid) ?? 0) <= 0 && petBodyShape(candidate.itemId) !== null);
+    const pet = this.nextUp(parade)?.pet;
     if (!pet || !parade.sendPetToPlace(pet.uid, this.place)) {
       this.nextIn = 2;
       return;
@@ -122,12 +134,26 @@ export class PetWardrobeErrands {
     this.errand = { uid: pet.uid, itemId: pet.itemId, phase: 'walking', seconds: 0 };
   }
 
+  /** Whose turn it is: one with nothing on before one dressed already, then whoever has waited longest. */
+  private nextUp(parade: PetWardrobeParade): { readonly pet: { readonly uid: string; readonly itemId: string }; readonly bare: boolean } | null {
+    const { inventory } = gameStore.get();
+    let best: { pet: { readonly uid: string; readonly itemId: string }; bare: boolean; turn: number } | null = null;
+    for (const pet of parade.petsInLine()) {
+      if ((this.again.get(pet.uid) ?? 0) > 0 || petBodyShape(pet.itemId) === null) continue;
+      const bare = !inventory.find((item) => item.uid === pet.uid)?.outfit;
+      const turn = this.turn.get(pet.uid) ?? 0;
+      if (!best || (bare !== best.bare ? bare : turn < best.turn)) best = { pet, bare, turn };
+    }
+    return best;
+  }
+
   private finish(parade: PetWardrobeParade, chose: boolean): void {
     const errand = this.errand;
     if (!errand) return;
     parade.callPetBack(errand.uid);
     this.again.set(errand.uid, chose ? AGAIN_MIN + Math.random() * AGAIN_RANGE : BETWEEN_MIN);
-    this.nextIn = BETWEEN_MIN + Math.random() * BETWEEN_RANGE;
+    this.turn.set(errand.uid, (this.turns += 1));
+    this.nextIn = this.nextUp(parade)?.bare ? NEXT_BARE_SECONDS : BETWEEN_MIN + Math.random() * BETWEEN_RANGE;
     this.errand = null;
   }
 }
