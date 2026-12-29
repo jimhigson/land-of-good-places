@@ -1,7 +1,7 @@
 import { Mesh, SRGBColorSpace, type CanvasTexture, type MeshToonMaterial, type Object3D, type Texture } from 'three';
 import { paintedTexture } from '../../core/paintedTexture';
 import { PALETTE } from '../../core/palette';
-import type { ShirtKind } from '../../state/types';
+import { FOOTBALL_KITS, type FootballKit, type ShirtKind } from '../../state/types';
 import { ART } from '../style/artPalette';
 import { markShared } from '../style/materials';
 import { createHat, type HatKind } from './hats';
@@ -45,24 +45,24 @@ export const NOWHERE = inCell(WHITE, 0.5, 0.5);
 interface HungShirt {
   readonly kind: ShirtKind;
   readonly colour: number;
-  readonly sleeves?: number;
+  readonly kit?: FootballKit;
 }
-/** Every shirt she can choose, in colours she can choose; the first three hang facing out at the back. */
+/** Every shirt she can choose, in colours she can choose, and two of the football kits; the first three hang facing out at the back. */
 export const SHIRTS: readonly HungShirt[] = [
   { kind: 'keebKerb', colour: PALETTE.markerSky },
   { kind: 'ferris', colour: PALETTE.flowerViolet },
   { kind: 'ripika', colour: PALETTE.outfit },
-  { kind: 'arsenal', colour: ART.arsenalRed },
+  { kind: 'football', kit: 'redWhite', colour: ART.shirtWhite },
   { kind: 'castle', colour: PALETTE.markerMint },
-  { kind: 'plain', colour: ART.jumperRed, sleeves: ART.cream },
-  { kind: 'lionesses', colour: ART.shirtWhite },
   { kind: 'plain', colour: PALETTE.markerLemon },
+  { kind: 'lionesses', colour: ART.shirtWhite },
+  { kind: 'football', kit: 'greenWhiteHoops', colour: ART.shirtWhite },
 ];
 
 const css = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
 
-function drawShirt(ctx: CanvasRenderingContext2D, cell: Cell, { kind, colour, sleeves }: HungShirt): void {
-  const front = shirtFront(kind, colour, sleeves ?? colour, SHIRT_W);
+function drawShirt(ctx: CanvasRenderingContext2D, cell: Cell, { kind, colour, kit = FOOTBALL_KITS[0] }: HungShirt): void {
+  const front = shirtFront({ shirt: kind, kit }, colour, colour, SHIRT_W);
   const top = (cell.w * FRONT.over) / FRONT.wide;
   ctx.save();
   ctx.beginPath();
