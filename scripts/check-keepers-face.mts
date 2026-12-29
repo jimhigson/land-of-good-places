@@ -35,7 +35,7 @@ const nameOf = (face: KeeperFace): string => {
   return 'somebody';
 };
 console.log(`  ${faces.length} keepers: ${faces.map(nameOf).join(', ')}`);
-say(faces.length === 15, `15 of them: seven in the mall, chips, face painting, the reptile house, two in the hotel and three ticket windows`);
+say(faces.length === 16, `16 of them: eight in the mall, chips, face painting, the reptile house, two in the hotel and three ticket windows`);
 
 // Rooms she is not in are out of the scene: each keeper's own is put up for the check.
 const scene = new Scene();
