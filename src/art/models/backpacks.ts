@@ -242,7 +242,8 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   const add = (kinds: readonly BackpackKind[], make: () => Object3D): void => {
     if (!kinds.some((k) => wanted.has(k))) return;
     const mesh = make();
-    mesh.position.y -= drop;
+    // The straps, worn with every kind, stay at her shoulders.
+    if (kinds.length < BACKPACK_KINDS.length) mesh.position.y -= drop;
     body.add(mesh);
     parts.push({ mesh, kinds });
   };
