@@ -12,3 +12,5 @@ In space the park is neither drawn nor stepped.
 `convoy.ts` owns the other children's flights (on `flight.ts`'s clock), `passes.ts` how the four in space come by, `dust.ts` the dust (quarter size, `weather/screenPass.ts`), `outsideView.ts` the view from outside.
 `warm()` in `FerrisWheelRide.ts` makes every shader at boarding: whatever is added to the ride must be in it.
 Limits on draws and triangles: `check:render-budget`, scenes `ferris: wheel`, `flight`, `space`.
+
+`feat/space-wheel-ci` is this branch joined with `fix/ci-green-3` and `fix/slide-steps-once`; `feat/space-wheel` is left as it was.
