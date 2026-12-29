@@ -1,4 +1,5 @@
 import { Group, Quaternion, Vector3, type Object3D, type PerspectiveCamera } from 'three';
+import { CloseUp } from '../../art/closeUp';
 import type { FrameContext } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { KID_EYE_HEIGHT, KID_HIP_HEIGHT } from '../../art/models/kid';
@@ -126,6 +127,8 @@ export class ThrillRide implements ThrillRideSystem {
   private readonly course: RideCourse;
   private player: Player | null = null;
   private riding = false;
+  /** Her smooth edges, made as the ride sets off and worn in the shots that face her. */
+  private closeUp: CloseUp | null = null;
   private readonly runs: readonly Run[];
   /** The train she is in, or else the last that stopped at the platform. */
   private front = 0;
@@ -436,6 +439,7 @@ export class ThrillRide implements ThrillRideSystem {
     player.beginRide(this.holder);
     this.riders.fillTrain();
     this.shots.begin();
+    this.closeUp = new CloseUp();
     this.place();
     this.seatHer();
     this.shots.update(0, 0, 0);
@@ -452,6 +456,8 @@ export class ThrillRide implements ThrillRideSystem {
   private letHerOff(): void {
     if (!this.riding || !this.player) return;
     this.riding = false;
+    this.closeUp?.end();
+    this.closeUp = null;
     this.options.sound?.stop();
     const spot = this.world(this.options.station.leave, this.at);
     const facing = this.yawOf(this.group.getWorldQuaternion(this.turn));
@@ -564,6 +570,11 @@ export class ThrillRide implements ThrillRideSystem {
     const cut = this.shots.choose(along);
     const speed = this.runs[this.front]!.lap === null ? 0 : course.speedAt(along);
     this.shots.update(dt, elapsed, speed);
+    if (this.player) {
+      const { root } = this.player.model;
+      if (this.shots.view === 'her') this.closeUp?.update(root);
+      else this.closeUp?.prepare(root);
+    }
     this.options.sound?.update(speed, dt);
     if (cut) this.onCut?.(this.showsHer);
     if (arrived) this.letHerOff();
@@ -572,6 +583,7 @@ export class ThrillRide implements ThrillRideSystem {
   dispose(): void {
     setThrillRideService(this.name, null);
     this.riders.dispose();
+    this.closeUp?.end();
     this.options.sound?.stop();
     this.shots.dispose();
   }

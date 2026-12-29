@@ -88,7 +88,7 @@ it('has all of him under its crust and inside its dish but his face, until he si
         looked += 1;
         him.worldToLocal(own.copy(at3)).divideScalar(KEEB_KERB_SIZE);
         // Inside the dish; and his face, what is behind it, or under the crust.
-        const inside = own.z > FACE.front || (at3.y > 0.02 && meets(pie, at3, out.set(at3.x - x + 0.0031, 0.0017, at3.z - z).normalize()));
+        const inside = own.z > FACE.front || (at3.y > 0.02 && meets(pie, at3, out.set(at3.x - x + 0.0031, 0.0017, at3.z - z).normalize())); // flat-ok: a story's own flat room, off the planet
         if (inside && (Math.hypot(own.x / FACE.across, (own.y - FACE.middle) / FACE.up) < 1 || meets(pie, at3, up))) continue;
         if (!showing.has(part.name)) showing.set(part.name, `at ${at.toFixed(2)} s, ${own.toArray().map((n) => n.toFixed(2)).join()} of him`);
       }

@@ -73,10 +73,16 @@ export function flumePets(world: HeadlessPark['world'], ride: ThrillRide, place:
   const atTop = (n: number, stands = 1.5): void => {
     if (player.riding) player.letGo();
     out(n);
+    // The logs first, and their bodies with them: put down inside one she was
+    // stood on the channel's rim instead, fell off it, and walked all the way
+    // round from the pool ("0 came down", two runs in three on 29 Dec 2026).
+    ride.setLap(20);
+    frame(null);
     FLUME_WAY.poseAt(FLUME_MARKS.lip - 11, { position: d, turn: new Quaternion() });
     place.world({ x: d.x, y: d.y + FLUME_FLOOR, z: d.z }, w);
     her.teleportTo(w.x, w.y, w.z);
-    ride.setLap(20);
+    const off = w.distanceTo(player.position);
+    if (off > 0.5) throw new Error(`flumePets: she was put ${off.toFixed(1)} m from where she was asked for, at the top: something is standing there`);
     for (let k = 0; k < fps * stands; k += 1) frame(null);
   };
   /** Along the trough from where she is, a stride on. */

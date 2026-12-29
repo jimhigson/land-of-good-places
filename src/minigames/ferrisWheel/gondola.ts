@@ -4,7 +4,7 @@ import { GLOW, cloneMaterial, disposeTree, isShared, showMap, solid, toonMateria
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
 import { visibleTop } from '../../art/style/measure';
 import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
-import { measurePetFit, outfitToDraw, wearOutfit } from '../../art/models/petClothes';
+import { dressAsChosen, type measurePetFit } from '../../art/models/petClothes';
 import { gameStore } from '../../state';
 import type { PetOutfit } from '../../state/types';
 import { shopItem } from '../../world/building/shops/catalogue';
@@ -388,9 +388,6 @@ function asCreature(handle: AssetHandle): CreatureHandle | null {
  * gondola's own sweep (`disposeTree` on its root) takes the clothes with it.
  */
 function dressed<T extends Parameters<typeof measurePetFit>[1]>(id: string, chosen: PetOutfit | undefined, handle: T): T {
-  const outfit = outfitToDraw(chosen);
-  if (!outfit) return handle;
-  const fit = measurePetFit(id, handle);
-  if (fit) wearOutfit(fit, outfit);
+  dressAsChosen(id, handle, chosen);
   return handle;
 }

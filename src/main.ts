@@ -11,8 +11,7 @@ import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { CASTLE_SHOW_GLB } from './world/building/castleShow/props';
-import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
-import { PET_CLOTHES } from './art/models/petClothes';
+import { PET_CLOTHES, ownsPetClothes } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
@@ -506,7 +505,8 @@ type DeepLink =
    * `?ask=` says which: `bunny`, `kitten`, `mouse`, `puff` or `ripika` on the
    * castle's roof (a bunny if it is left out), `keebKerb` in the arcade,
    * `axolotl` in the fountain, or `stall`, `toys` and `nursery` for the
-   * counters that have pets.
+   * counters that have pets. More wild pets after a comma
+   * (`?ask=bunny,kitten,puff,ripika`) stand round the two of them.
    */
   | { readonly kind: 'invite'; readonly ask: string }
   /** `/statue?timeOfDay=HH:MM` — before one of the statue's spotlights, wherever this park has them; at ten at night unless said. */
@@ -1397,6 +1397,26 @@ function grantDebugBalloons(search: string): void {
   });
 }
 
+/** `?jetpack=1` — a jet pack on her back, on any deep link. Never saved, as `?pets=` is not. */
+function grantDebugJetpack(search: string): void {
+  if (new URLSearchParams(search).get('jetpack') !== '1') return;
+  const item = DEX_ITEMS.find((one) => one.kind === 'jetpack');
+  if (!item) return;
+  makeSessionUnsavable();
+  gameStore.quietly(() => {
+    gameStore.buy({
+      id: item.id,
+      kind: item.kind,
+      displayName: item.displayName,
+      icon: item.icon,
+      category: item.category,
+      shopId: item.shopId,
+      price: 0,
+      carryable: item.carryable,
+    });
+  });
+}
+
 /** What `/cute-o-dex` puts on the shelf — one or two of each kind of thing, so every kind of cubby shows. */
 const DEX_SHOWCASE: readonly string[] = [
   'pet.ripika',
@@ -1533,11 +1553,6 @@ function launchGame(
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
   grantDebugBagPets(location.search);
-  // The pets' clothes, switched on for `/hotel-pet-wardrobe` alone — the same
-  // funnel, because the hotel decides whether to build the pets' wardrobe as
-  // it is built, in `new GameClass(...)`. Nowhere else turns them on until the
-  // Artist's real clothes replace the stand-ins (`state/petClothesPreview.ts`).
-  if (location.pathname === '/hotel-pet-wardrobe') setPetClothesLive(true);
   // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
   // `?wheelchair=1` (or `=0`) — the same funnel, for the same reason: her
@@ -1549,6 +1564,7 @@ function launchGame(
   dressDebugClothes(location.search);
   wearDebugGlasses(location.search);
   grantDebugBalloons(location.search);
+  grantDebugJetpack(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();
@@ -1933,9 +1949,9 @@ async function finishLaunch(
   const preload = new Set([
     ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
     ...ownedLazyBodies(gameStore.get()),
-    // The pets' clothes, while they are on: the hotel hangs them on its rail
-    // as it is built (`art/models/petClothes.ts`' `PET_CLOTHES`).
-    ...(petClothesLive() ? [PET_CLOTHES] : []),
+    // The pets' clothes, if one of hers has chosen any, so it is dressed on
+    // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
+    ...(ownsPetClothes(gameStore.get().inventory) ? [PET_CLOTHES] : []),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),

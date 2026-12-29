@@ -71,6 +71,7 @@ import { upFor } from '../up';
 import type { Physics, Solid } from '../../physics/Physics';
 import { buildingInteractZones } from './interactZones';
 import { dressDeck, keepOutsFor } from './dressing';
+import { faceFlownOver, gardenSpotFor, isOnFacadeRoof, spotsOutside, type RoofFace, type RoofSpot } from './roofCrossing';
 import type { PetTableLink } from './greatHallBanquet';
 import type { GreatHallSeat } from './castleFurniture';
 import type { FeastProp } from '../../art/models/castleAssets';
@@ -328,7 +329,19 @@ interface ActiveRide {
   readonly slide: SlideRide;
   readonly giant: boolean;
   distance: number;
+  /** The same, for those behind her: see {@link PETS_KEEP_UP}. */
+  behind: number;
 }
+
+/**
+ * **How fast the pets behind her may come down, for how fast she does.** Her
+ * `distance` is the place on the chute nearest her: flying over its last crest
+ * into the ball pit, that runs on far faster than she goes, and the pet
+ * seated behind it lurched 0.40 m in one frame (`check:pet-slide`, 29 Dec
+ * 2026). So theirs follows hers no faster than this times her own speed: over
+ * one, so what it is held back it makes up again.
+ */
+const PETS_KEEP_UP = 1.1;
 
 /**
  * Everything the building needs from the rest of the game, in one seam.
@@ -947,7 +960,7 @@ export class Building implements GameSystem {
   private readonly petSeat: SlideSeatFor = (slot, seat) => {
     const ride = this.ride;
     if (!ride) return;
-    petSeatOnSlide(ride.slide, ride.distance, slot, seat);
+    petSeatOnSlide(ride.slide, ride.behind, slot, seat);
   };
 
   private player: Player | null = null;
@@ -1735,7 +1748,9 @@ export class Building implements GameSystem {
       !this.castle &&
       !this.inside &&
       CASTLE_INTERIOR.loaded === null &&
-      distanceToBand(castleEntranceBand(), player.position.x, player.position.z) < CASTLE_PREFETCH_RADIUS
+      (player.isFlying
+        ? Math.hypot(player.position.x - BUILDING_CENTRE_X, player.position.z - BUILDING_CENTRE_Z) < CASTLE_PREFETCH_RADIUS * 2
+        : distanceToBand(castleEntranceBand(), player.position.x, player.position.z) < CASTLE_PREFETCH_RADIUS)
     ) {
       CASTLE_INTERIOR.load().catch(() => {
         // The door asks again, and says so if it still cannot.
@@ -1750,13 +1765,12 @@ export class Building implements GameSystem {
       this.checkDoorways(player);
     }
 
-    // How high she may fly. There is no deck above to put her head through any
-    // more, but the storey still has a ceiling and the jet pack is still a
-    // hover rather than a flight indoors: enough to lift her over the
-    // furniture, never enough to poke through the roof of the room. Written
+    // How high she may fly: in a storey with a ceiling the jet pack is a hover,
+    // enough to lift her over the furniture and never through the roof of the
+    // room. The roof garden has none, and she flies there as in the park. Written
     // every frame from one place, the way `speedMultiplier` already is — see
     // `entities/Player.ts`.
-    player.flyCeiling = this.inside ? INDOOR_FLY_CEILING : PARK_FLY_CEILING;
+    player.flyCeiling = this.inside && this.currentFloor()?.roofed !== false ? INDOOR_FLY_CEILING : PARK_FLY_CEILING;
 
     // Breathing and blinking, nothing she could arrive in the middle of: only
     // while the grown-up is drawn (`check:undrawn-still` found it posed in
@@ -1780,6 +1794,16 @@ export class Building implements GameSystem {
     // Up the slide to its top: in, onto the top floor, as through a door.
     if (!this.inside && !this.doorRefused && this.climbedToTheSlideTop(player)) {
       this.changeToInterior(() => this.arriveFromTheSlide());
+      return;
+    }
+    // Down onto the castle's own roof: over into the roof garden.
+    if (!this.inside && !this.doorRefused && isOnFacadeRoof(player.position, _doorLocal)) {
+      this.changeToInterior(() => this.arriveByAir());
+      return;
+    }
+    if (this.inside && this.currentFloor()?.index === CASTLE_ROOF.index) {
+      const face = faceFlownOver(this.roofSpot(player), player.walkAsked, player.isFlying);
+      if (face) this.spaces.changeTo(() => this.leaveByAir(face));
       return;
     }
     // How far she is off the floor of the door she might be crossing: the
@@ -1852,6 +1876,37 @@ export class Building implements GameSystem {
   private arriveFromTheSlide(): void {
     const foot = stepsWalk(ROOF_SLIDE_STEPS)[0]!;
     this.stepThroughDoor(CASTLE_ROOF, foot.x, foot.z, Math.PI);
+  }
+
+  /** Where she is over the roof garden's floor. */
+  private roofSpot(player: Player): RoofSpot {
+    const { x, y, z } = player.position;
+    return { x: x - CASTLE_ROOF.originX, z: z - CASTLE_ROOF.originZ, up: y - BUILDING_BASE_Y };
+  }
+
+  /**
+   * **Onto the roof garden from the castle's roof out in the park** (Jim, 28
+   * Dec 2026), over the same spot of it and going as she was: still flying,
+   * still falling, or walking on. `roofCrossing.ts` says when and where.
+   */
+  private arriveByAir(): void {
+    const player = this.player;
+    if (!player) return;
+    const spot = gardenSpotFor(player.position, this.point);
+    this.inside = true;
+    this.interiorRoot.visible = true;
+    this.showOnly(CASTLE_ROOF);
+    player.carryTo(floorX(CASTLE_ROOF, spot.x), BUILDING_BASE_Y + spot.up, floorZ(CASTLE_ROOF, spot.z), BUILDING_BASE_Y);
+  }
+
+  /** **And off it again, over the battlement** at `face`: out in the air beside the castle, by the same stretch of its wall. */
+  private leaveByAir(face: RoofFace): void {
+    const player = this.player;
+    if (!player) return;
+    const spots = [...spotsOutside(face, this.roofSpot(player))].map((at) => castleToWorld(this.point.copy(at), new Vector3()));
+    const out = spots.find((at) => player.fitsAt(at)) ?? spots[0]!;
+    this.exitToGarden();
+    player.carryTo(out.x, out.y, out.z, this.groundNear(out.x, out.z, out.y));
   }
 
   /**
@@ -2228,6 +2283,13 @@ export class Building implements GameSystem {
     player.teleportTo(out.x, out.y, out.z, out.facing);
   }
 
+  /** `/castle-door`: in the park at the front door, as if she had just walked out of it. */
+  requestAtDoor(): boolean {
+    if (!this.player || this.player.riding || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => this.leaveInterior());
+    return true;
+  }
+
   /**
    * **Where the front door puts her on the way out** — the one owner, read by
    * the door's own exit ({@link leaveInterior}) and by the park map's "you are
@@ -2432,7 +2494,7 @@ export class Building implements GameSystem {
 
   private startRide(slide: SlideRide, giant: boolean, player: Player): void {
     this.controls.cancelWalk();
-    this.ride = { slide, giant, distance: 0 };
+    this.ride = { slide, giant, distance: 0, behind: 0 };
     // **Both chase counters describe THIS descent, so this descent starts them
     // at zero.** Their docs said "this descent" while the fields were
     // cumulative for the `Building`'s whole lifetime, so a second ride in one
@@ -2509,7 +2571,7 @@ export class Building implements GameSystem {
       rightLeg: model.rightLeg,
     });
     this.slideBody.follow();
-    ride.distance = this.slideBody.t * ride.slide.length;
+    ride.distance = ride.behind = this.slideBody.t * ride.slide.length;
   }
 
   private layInChute(ride: ActiveRide, player: Player, t: number): void {
@@ -2537,6 +2599,7 @@ export class Building implements GameSystem {
       if (!body.sliding) this.boardGiantSlide(ride, player);
       body.follow();
       ride.distance = body.t * ride.slide.length;
+      ride.behind = Math.min(ride.distance, ride.behind + PETS_KEEP_UP * body.speed * dt);
       this.slideStill = body.speed < SLIDE_STILL_SPEED ? this.slideStill + dt : 0;
       if (body.out) {
         // **Out of the mouth, she flies on into the balls as the body she
@@ -2570,7 +2633,7 @@ export class Building implements GameSystem {
       // and — in the chute — her own push if she is slow.
       body.drive(dt);
     } else {
-      ride.distance += SLIDE_SPEED * dt;
+      ride.behind = ride.distance += SLIDE_SPEED * dt;
     }
     // The giant slide's `t` stops at its mouth while she flies on: the
     // cameras and the seat stay on the chute's last frame.
@@ -2668,7 +2731,7 @@ export class Building implements GameSystem {
       this.chaseBehind.set(basis[8] ?? 0, basis[9] ?? 0, basis[10] ?? 0).normalize();
       let nearestPet: Vector3 | null = null;
       if (this.chaseCompanions > 0) {
-        petSeatOnSlide(ride.slide, ride.distance, 0, this.chaseSeat);
+        petSeatOnSlide(ride.slide, ride.behind, 0, this.chaseSeat);
         nearestPet = this.chasePet.set(this.chaseSeat.x, this.chaseSeat.y, this.chaseSeat.z);
         // The same point the solve's near bound will derive, kept so
         // `check:pet-slide` can measure it against the drawn animal (#518).
