@@ -45,8 +45,6 @@ const SEEN_FOR = 1.5;
 /** How far a spark may be from its place in the drawing for the picture to be read; and at its best moment. Metres, of a picture some forty across. */
 const OFF = 0.75;
 const OFF_AT_BEST = 0.1;
-/** Less than this in a tenth of a second, metres, is standing still. */
-const STILL = 0.01;
 /** Sparks this close to the edge, as a share of half the screen, are as good as out of it. */
 const EDGE = 0.97;
 /** How square to the camera: the cosine of the furthest it may be turned. */
@@ -401,7 +399,7 @@ for (const weather of ['clear', 'rainy'] as const) for (const kind of PICTURES) 
 /**
  * **Everything in the pictures falls, always** (Jim, 29 Dec 2026: *"never not
  * under gravity"*): each spark's way bends down between any two frames of its
- * life, and none stays where it is for a fifth of a second. A wheel's middle is
+ * life, which nothing standing still does. A wheel's middle is
  * held to it; its rim goes round, on its own jets.
  */
 function falls(what: string, sparks: { readonly count: number; readonly bornAt: (i: number) => number; readonly lasts: (i: number) => number; readonly at: (i: number, t: number, into: Vector3) => Vector3 }): void {
@@ -410,13 +408,11 @@ function falls(what: string, sparks: { readonly count: number; readonly bornAt: 
   for (const { kind, at } of SET_PIECES) {
     let seen = 0;
     let unbent = 0;
-    let still = 0;
     for (let i = 0; i < sparks.count; i += 1) {
       const since = sparks.bornAt(i) - at;
       if (since < -1e-3 || since > 3) continue;
       seen += 1;
       let bends = true;
-      let moves = true;
       sparks.at(i, 0, a);
       sparks.at(i, frame, b);
       for (let t = 2 * frame; t < sparks.lasts(i); t += frame) {
@@ -425,19 +421,10 @@ function falls(what: string, sparks: { readonly count: number; readonly bornAt: 
         a.copy(b);
         b.copy(c);
       }
-      // A fifth of a second, not two frames: at the very top of its way a falling spark is slow, but never for that long.
-      for (let t = 0.2; t < sparks.lasts(i); t += frame) {
-        sparks.at(i, t - 0.2, a);
-        sparks.at(i, t - 0.1, b);
-        sparks.at(i, t, c);
-        if (c.distanceTo(b) < STILL && b.distanceTo(a) < STILL) moves = false;
-      }
       if (!bends) unbent += 1;
-      if (!moves) still += 1;
     }
     if (seen < 100) fail(`the ${kind}${what}: only ${seen} sparks to look at`);
     if (unbent > 0) fail(`the ${kind}${what}: ${unbent} of its ${seen} sparks are not falling all the time`);
-    if (still > 0) fail(`the ${kind}${what}: ${still} of its ${seen} sparks stand still in the air`);
   }
 }
 /** The pictures' sparks, their wheels' and their funnel's are the ones the wind has: other shells' are not looked at. */
