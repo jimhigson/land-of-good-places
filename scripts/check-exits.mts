@@ -906,6 +906,13 @@ function companionsAboard(holder: RideHolder, before: number): void {
  * put-down rule's tolerance), none on the railway (the train's own answer).
  * A companion in a bed or at the pets' table is where its routine put it, and
  * is not asked where it stands.
+ *
+ * **Open: the reptile house's tortoise walks into a pet stood on its lap**, and
+ * whether one stands there turns on where it had pottered to. Counted on 29 Dec
+ * 2026: main b0fe337d9, 0 of 4 whole runs (three with the start moved on a
+ * little) and 0 of 180 rides alone, but 1 of 60 with a pet put by the lap's
+ * first bend as she hopped off; the ferris booth's branch, red on its commit
+ * 105086f43 and green on the next, with no pet or tortoise code changed.
  */
 function companionsBack(what: string, before: number): void {
   const line = parade.lineNow();

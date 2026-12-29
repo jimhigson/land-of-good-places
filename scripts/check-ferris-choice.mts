@@ -199,6 +199,11 @@ interface Talking {
 }
 /** How long the game has been going, by its own clock. */
 const gameSeconds = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { game: any }).game.elapsed as number);
+/** Waits until the game has played `seconds` more: what moves in it is `seconds` further on, on a machine that draws two frames a second too. */
+const playedOn = async (page: Page, seconds: number): Promise<void> => {
+  const until = (await gameSeconds(page)) + seconds;
+  await page.waitForFunction((at) => (window as unknown as { game: any }).game.elapsed >= at, until, { timeout: WAIT_MS });
+};
 const talking = (page: Page): Promise<Talking> =>
   page.evaluate(() => {
     const { game } = window as unknown as { game: any };
@@ -298,7 +303,7 @@ try {
     say(early < 0.3, `${name}: she waits for the park to be uncovered (${early.toFixed(2)} m gone before it, of ${run.filter((one) => one.covered).length} frames)`);
     say(length > 3 && longest < 1, `${name}: she is seen running ${length.toFixed(1)} m to the booth (at least 3), never more than ${longest.toFixed(2)} m in a frame (under 1)`);
     // The camera is all the way in.
-    await page.waitForTimeout(1500);
+    await playedOn(page, 1.5);
     const both = await talking(page);
     const edge = 20;
     say(both.heads.every(({ x, y }) => x > edge && y > edge && x < width - edge && y < height - edge) && Math.abs(both.heads[0]!.x - both.heads[1]!.x) > 60 && both.seen === 1,
@@ -323,7 +328,7 @@ try {
     const heard = await hearOut(page, WAYS[way]);
     say(heard.length >= 3 && /welcome to my space ferris wheel/i.test(heard[0]!) && heard.some((words) => /the only ferris wheel in the world that goes into SPACE/i.test(words)), `${name}: the keeper said ${heard.map((words) => JSON.stringify(words)).join(' ')}`);
     await page.waitForSelector('.picture-choice', { timeout: WAIT_MS });
-    await page.waitForTimeout(700);
+    await playedOn(page, 0.7);
     await looked(page);
     const card = await page.$eval('.picture-choice-card', (one) => {
       const { left, top } = one.getBoundingClientRect();
@@ -389,7 +394,7 @@ try {
       await uncovered(page, WAIT_MS);
     }
     // The last one's are read a few frames after she is off.
-    await page.waitForTimeout(1500);
+    await playedOn(page, 2);
     const views = await page.evaluate(() => {
       const { __between = 0, __views = 0 } = window as unknown as { __between?: number; __views?: number };
       return { between: __between, all: __views };
