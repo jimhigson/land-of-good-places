@@ -20,7 +20,7 @@ import type { ClearRect } from './layout';
 
 /** What this needs of the parade — `Parade` itself, by shape. */
 export interface PetWardrobeParade {
-  petsInLine(): readonly { readonly uid: string; readonly itemId: string }[];
+  petsInLine(): readonly { readonly uid: string; readonly itemId: string; readonly x: number; readonly z: number }[];
   sendPetToPlace(uid: string, place: PetTablePlace): boolean;
   petAtPlace(uid: string): boolean;
   callPetBack(uid: string): void;
@@ -90,8 +90,7 @@ export class PetWardrobeErrands {
     if (!parade) return;
     for (const [uid, seconds] of this.again) this.again.set(uid, Math.max(0, seconds - dt));
 
-    const inRoom =
-      !napping && herX >= this.room.minX && herX <= this.room.maxX && herZ >= this.room.minZ && herZ <= this.room.maxZ;
+    const inRoom = !napping && this.inRoom(herX, herZ);
     const errand = this.errand;
 
     if (errand) {
@@ -141,11 +140,17 @@ export class PetWardrobeErrands {
     let best: { pet: { readonly uid: string; readonly itemId: string }; bare: boolean; turn: number } | null = null;
     for (const pet of parade.petsInLine()) {
       if ((this.again.get(pet.uid) ?? 0) > 0 || petBodyShape(pet.itemId) === null) continue;
+      // Still coming in from the next bedroom: it catches her up first, on its own feet.
+      if (!this.inRoom(pet.x, pet.z)) continue;
       const bare = this.isBare(pet.uid);
       const turn = this.turn.get(pet.uid) ?? 0;
       if (!best || (bare !== best.bare ? bare : turn < best.turn)) best = { pet, bare, turn };
     }
     return best;
+  }
+
+  private inRoom(x: number, z: number): boolean {
+    return x >= this.room.minX && x <= this.room.maxX && z >= this.room.minZ && z <= this.room.maxZ;
   }
 
   private isBare(uid: string): boolean {

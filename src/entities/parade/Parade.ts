@@ -830,12 +830,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * in the line: not in her backpack for want of room, on a ride, on its way
    * to bed or already off on an errand.
    */
-  petsInLine(): readonly { readonly uid: string; readonly itemId: string }[] {
-    const pets: { uid: string; itemId: string }[] = [];
+  petsInLine(): readonly { readonly uid: string; readonly itemId: string; readonly x: number; readonly z: number }[] {
+    const pets: { uid: string; itemId: string; x: number; z: number }[] = [];
     for (const member of this.members) {
       if (member.kind !== 'pet' || !member.placed || member.waiting) continue;
       if (member.onSlide || member.onSeat || member.bedSpot || member.tablePlace) continue;
-      pets.push({ uid: member.uid, itemId: member.itemId });
+      pets.push({ uid: member.uid, itemId: member.itemId, x: member.root.position.x, z: member.root.position.z });
     }
     return pets;
   }

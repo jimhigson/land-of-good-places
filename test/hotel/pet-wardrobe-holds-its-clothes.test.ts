@@ -100,7 +100,7 @@ describe('pets taking turns at their wardrobe', () => {
     const stuck = pets[1]!;
     let at: string | null = null;
     const parade = {
-      petsInLine: () => pets.filter((pet) => pet.uid !== at).map((pet) => ({ uid: pet.uid, itemId: pet.id })),
+      petsInLine: () => pets.filter((pet) => pet.uid !== at).map((pet) => ({ uid: pet.uid, itemId: pet.id, x: 0, z: 0 })),
       sendPetToPlace: (uid: string) => ((at = uid), true),
       petAtPlace: (uid: string) => uid === at && uid !== stuck.uid,
       callPetBack: () => void (at = null),
