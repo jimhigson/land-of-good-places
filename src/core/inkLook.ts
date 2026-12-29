@@ -1,4 +1,4 @@
-import { Vector2, Vector3, type Material } from 'three';
+import { Vector2, Vector3, type Material, type Object3D } from 'three';
 
 /**
  * **How the ink line looks: the one setting.** A small leaf, so the materials
@@ -75,6 +75,17 @@ export const laidOf = (material: Material): Laid | null => (material.userData['l
 
 /** Why this is drawn without a line, or null: it has one. */
 export const noInkOf = (material: Material): NoInk | null => (material.userData['noInk'] as NoInk | undefined) ?? null;
+
+/** The number by which a thing is told from what it touches: there is a line where two differ. */
+export const inkPartOf = (object: Object3D): number => (object.userData['inkPart'] as number | undefined) ?? object.id;
+
+/** Has `objects` drawn as one part, with no line where they meet: one surface that is in pieces only for its paint. */
+export function inkedAsOne(objects: readonly Object3D[]): void {
+  for (const object of objects) object.userData['inkPart'] = objects[0]!.id;
+}
+
+/** There is a line along a fold too, where the two sides' ways out have a dot product under this: 44 degrees. */
+export const INK_FOLD = 0.72;
 
 /**
  * A line that ought to be this share of the thinnest that can be drawn is not

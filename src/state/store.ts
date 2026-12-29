@@ -571,6 +571,12 @@ class GameStore {
     this.notify();
   }
 
+  /** Puts her in a pair of glasses, in its own colours: for `?glasses=`, as {@link setWheelchair} is for its link. */
+  setGlasses(kind: GlassesKind): void {
+    Object.assign(this.state.player, resolveGlassesColours({ glassesKind: kind }, this.state.player), { glassesKind: kind });
+    this.notify();
+  }
+
   setMode(mode: GameMode): void {
     if (this.state.mode === mode) return;
     this.state.mode = mode;

@@ -476,18 +476,18 @@ export function kidEyeCentre(side: -1 | 1): Vector3 {
  * corner on the right-hand eye, π/2 its top), and `scale` how far out from the
  * eye's centre to its rim (1 the rim itself, 0 the centre).
  *
- * The same ellipse {@link kidEyeTopAt} reads its top edge off — in azimuth and
- * polar angle on the skull, from the one set of `KID_FACE` numbers — so
- * anything that has to cover an eye (a lens: `check:glasses-fit`, and the
- * glasses' Blender build through `art/blend/glasses_fit.json`) is measured
- * against the eye that is painted, not a circle somebody guessed at.
+ * The ellipse `faces.ts` paints, in azimuth and polar angle on the skull, from
+ * the one set of `KID_FACE` numbers, so anything that has to cover an eye (a
+ * lens: `check:glasses-fit`) is measured against the eye that is painted.
+ * {@link kidEyeTopAt} takes the eye for half this size, and hats are fitted to it.
  */
 export function kidEyeOutline(side: -1 | 1, t: number, scale = 1): Vector3 {
   const band =
     Math.PI / 2 - KID_FACE.spreadY / 2 + KID_FACE.tilt + KID_FACE.eyeY * KID_FACE.spreadY;
   const centre = side * (KID_FACE.eyeGap / 2) * KID_FACE.spreadX;
-  const halfW = (KID_FACE.eyeW / 2) * KID_FACE.spreadX;
-  const halfH = (KID_FACE.eyeH / 2) * KID_FACE.spreadY;
+  // `eyeW` and `eyeH` are half the eye already (`faces.ts`).
+  const halfW = KID_FACE.eyeW * KID_FACE.spreadX;
+  const halfH = KID_FACE.eyeH * KID_FACE.spreadY;
   const azimuth = centre + side * halfW * scale * Math.cos(t);
   const theta = band - halfH * scale * Math.sin(t);
   const phi = Math.PI / 2 + azimuth;

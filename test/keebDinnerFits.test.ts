@@ -5,7 +5,7 @@ import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
 import keebKerbUrl from '../src/art/assets/keebKerb.glb?url';
 import { modelBytes } from '../src/core/modelFile.ts';
-import { outInMouth } from '../src/minigames/keebDinner/bigMouth.ts';
+import { outInMouth } from '../src/minigames/keebKerb/mouth.ts';
 import { stageDinner } from '../src/minigames/keebDinner/stage.ts';
 import { AT, LINED_UP, MENUS, mouthOpen, through } from '../src/minigames/keebDinner/script.ts';
 
