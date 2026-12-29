@@ -64,6 +64,8 @@ export interface SpaceWheel {
   readonly swing: CarSwing;
   /** Poses everything for `time`; `angleAt` is how far round the wheel is, and `lit` how far its lights are up. */
   update(time: number, angleAt: (time: number) => number, lit: number): void;
+  /** Puts it away, its light by name: a light under a hidden wheel is found all the same (`ShaderWarmup.drawEverything`). */
+  setVisible(visible: boolean): void;
   /** Swings the arms that hold her car up and out of its way: 0 to 1. */
   openArms(open: number): void;
   dispose(): void;
@@ -265,6 +267,10 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
         stars.setColorAt(i * 2 + 1, bulbColour);
       }
       if (stars.instanceColor) stars.instanceColor.needsUpdate = true;
+    },
+    setVisible(visible) {
+      root.visible = visible;
+      sunLight.visible = visible;
     },
     openArms(open) {
       arms.forEach((arm, i) => { arm.rotation.z = (i ? -1 : 1) * open * ARMS_WIDE; });

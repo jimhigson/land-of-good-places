@@ -274,7 +274,7 @@ export function createFerrisWheelProp(
     root,
 
     setVisible(visible: boolean): void {
-      space.root.visible = visible;
+      space.setVisible(visible);
     },
 
     poseAtHub(target: Object3D): void {

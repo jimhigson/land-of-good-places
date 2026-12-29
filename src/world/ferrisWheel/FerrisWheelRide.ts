@@ -412,8 +412,14 @@ export class FerrisWheelRide implements GameSystem {
     add([this.group], 0);
     this.setCarLayer(VIEWMODEL_LAYER);
     try { add([gondola.carriage], VIEWMODEL_LAYER); } finally { this.setCarLayer(this.carInFront ? VIEWMODEL_LAYER : 0); }
-    this.world.setParkVisible(false);
-    try { add([gondola.carriage, clouds.root, this.show], 0); } finally { this.world.setParkVisible(true); }
+    this.showPark(false);
+    try { add([gondola.carriage, clouds.root, this.show], 0); } finally { this.showPark(true); }
+  }
+
+  /** The park and the wheel in it, there or away. */
+  private showPark(there: boolean): void {
+    this.world.setParkVisible(there);
+    this.gondola?.setWheelVisible(there);
   }
 
   private setCarLayer(layer: number): void {
@@ -719,8 +725,7 @@ export class FerrisWheelRide implements GameSystem {
     // floor showed the real park sitting in front of the planet it is meant to
     // be part of. Both halves of the swap now happen inside the cloud, which is
     // the only reason the cloud is there.
-    this.world.setParkVisible(enveloped < PARK_HIDDEN_FROM);
-    this.gondola?.setWheelVisible(enveloped < PARK_HIDDEN_FROM);
+    this.showPark(enveloped < PARK_HIDDEN_FROM);
 
     this.gondola?.setLampGlow(clamp01((height - 0.25) / 0.4));
 
@@ -854,17 +859,6 @@ export class FerrisWheelRide implements GameSystem {
    */
   get drawsCarInFront(): boolean {
     return this.riding && this.gondola !== null && this.carInFront;
-  }
-
-  /**
-   * **The ride lights the park its own way while it runs**: the park's own
-   * wheel — and its hub light — is hidden for the length of a ride, and above
-   * the clouds the whole park is, so the scene has fewer lights than the park
-   * is ever walked under. The park's shader warm-up waits while this is true
-   * (`World.rideLightsTheScene`).
-   */
-  get lightsTheScene(): boolean {
-    return this.riding;
   }
 
   get isRiding(): boolean {

@@ -282,7 +282,7 @@ export function createGondola(options: GondolaOptions): Gondola {
     },
 
     setWheelVisible(visible: boolean): void {
-      wheel.root.visible = visible;
+      wheel.setVisible(visible);
     },
 
     setLampGlow(glow: number): void {

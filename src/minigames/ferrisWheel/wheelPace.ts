@@ -7,7 +7,8 @@ const TAU = Math.PI * 2;
 /** One full turn while it is turning, seconds, and how long it takes to get going or to stop. */
 const TURN_SECONDS = 40;
 const RAMP_SECONDS = 3.5;
-const SPEED = TAU / TURN_SECONDS;
+export const TURN_SPEED = TAU / TURN_SECONDS;
+const SPEED = TURN_SPEED;
 
 /** How long the wheel takes to go `by` radians round, from standing to standing. */
 export function turnSeconds(by: number): number {
@@ -22,6 +23,11 @@ export function turned(t: number, by: number): number {
   if (t < RAMP_SECONDS) return (SPEED * t * t) / (2 * RAMP_SECONDS);
   if (t < whole - RAMP_SECONDS) return SPEED * (t - RAMP_SECONDS / 2);
   return by - (SPEED * (whole - t) ** 2) / (2 * RAMP_SECONDS);
+}
+
+/** When it has come `by` radians round, seconds into a turn: past its getting going and before its stopping. */
+export function turnedAt(by: number): number {
+  return by / SPEED + RAMP_SECONDS / 2;
 }
 
 /** From 0 to 1 with nothing sudden at either end: neither the place, the speed nor the push jumps. */
