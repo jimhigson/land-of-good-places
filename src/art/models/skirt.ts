@@ -18,8 +18,8 @@ const HIP_Y = 0.36;
 const PLEATS = 9;
 /** Down the outside, then back up the lining: [height over the hip, radius, how deep a pleat is]. */
 const ROWS = [
-  [0.105, 0.325, 0],
-  [0.05, 0.37, 0.008],
+  [0.085, 0.325, 0],
+  [0.035, 0.37, 0.008],
   [-0.172, 0.435, 0.02],
   [-0.165, 0.415, 0.02],
   [0.05, 0.33, 0],
