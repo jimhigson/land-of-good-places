@@ -433,7 +433,7 @@ interface LivePicture {
 const NO_HAT_GLYPH = 'none';
 
 /** The tabs that show a picture of what she has on, rather than a symbol (so far). */
-const TAB_PICTURED: ReadonlySet<TabId> = new Set<TabId>(['look', 'outfit', 'skirt', 'shoes', 'hat', 'glasses', 'backpack']);
+const TAB_PICTURED: ReadonlySet<TabId> = new Set<TabId>(['look', 'outfit', 'shoes', 'hat', 'glasses', 'backpack']);
 
 /**
  * The picture on tab `id`, of `look`: what she has on there, or her bare head
@@ -444,7 +444,6 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
     case 'look':
       return { kind: 'kidHead', look };
     case 'outfit':
-    case 'skirt':
       return { kind: 'outfit', look };
     case 'shoes':
       return { kind: 'shoe', shoe: look.shoeKind, colour: look.shoe };
@@ -1137,6 +1136,10 @@ export class CharacterCreation {
     // until it becomes the room too.
     if (this.inScene) for (const tab of shownTabs) this.loopRows(tab.id, panels[tab.id]);
     if (firstTab) this.navLine = (this.carousels.get(firstTab.id)?.length ?? 0) > 0 ? 1 : 0;
+    // `/wardrobe?shirt=arsenal` is about the shirt: it opens where one is chosen.
+    const asked = new URLSearchParams(location.search);
+    const about = asked.has('shirt') ? 'outfit' : asked.has('skirt') ? 'skirt' : null;
+    if (this.inScene && about) this.tabOrder.find((tab) => tab.id === about)?.open();
 
     // --- footer ----------------------------------------------------------
     const footer = document.createElement('div');
