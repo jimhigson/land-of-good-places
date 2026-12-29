@@ -178,7 +178,7 @@ const stand = (x: number, y: number, z: number, turn = 0, scale = 1): Matrix4 =>
 
 /** A hat, how far along its shelf. The back shelf's from her right to her left as she faces out, then each side's from the back. */
 const BACK_HATS: readonly HatKind[] = ['snake', 'ripikaHat', 'crown', 'puff', 'party'];
-const RIGHT_HATS: readonly HatKind[] = ['santa', 'flower', 'cap'];
+const RIGHT_HATS: readonly HatKind[] = ['santa', 'cap', 'flower'];
 const LEFT_HATS: readonly HatKind[] = ['bobble', 'sun'];
 const HAT_STEP = 0.76;
 /** The widest and tallest a hat may be on its shelf. */
