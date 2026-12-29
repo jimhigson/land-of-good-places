@@ -28,6 +28,10 @@ export interface InputScreen {
   press?(): void;
   /** F or the pad's X, where it has a second chip. */
   second?(): void;
+  /** Keys that are something else here than anywhere else, by `KeyboardEvent.code`: null for none. The same set as long as they are the same. */
+  keys?(): ReadonlySet<string> | null;
+  /** One of them went down. */
+  key?(code: string): void;
   /** The first press counts, even with nothing lit yet. */
   eager?: true;
   /** Over everything, whatever else is open. */
@@ -102,6 +106,11 @@ export class Screens {
     return this.top()?.urgent === true;
   }
 
+  /** Has `input` hear the keys of the screen on top as that screen's own. Before `input.update()`. */
+  claimKeys(input: InputSystem): void {
+    input.claimKeys(this.top()?.keys?.() ?? null);
+  }
+
   /** The owner for `Controls`: the urgent ones ahead of everything, the rest in their place. */
   owner(urgent: boolean): ControlOwner {
     return {
@@ -167,6 +176,7 @@ export class Screens {
       screen.back();
       return;
     }
+    if (screen.key) for (const code of screen.keys?.() ?? []) if (input.keyJustPressed(code)) screen.key(code);
     if (input.justPressed('jump')) {
       this.press();
       return;

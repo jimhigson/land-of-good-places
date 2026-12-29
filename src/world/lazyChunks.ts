@@ -55,6 +55,7 @@ function chunkMap(): Promise<LazyChunkMap> {
   if (!map) {
     const loading = fetch(`/${lazyChunkMapFile(__APP_VERSION__)}`, { cache: 'no-store' }).then((response) => {
       if (!response.ok) throw new Error(`lazy chunk map: HTTP ${response.status}`);
+      if (!response.headers.get('content-type')?.includes('json')) throw new Error('lazy chunk map: not JSON');
       return response.json() as Promise<LazyChunkMap>;
     });
     // A failed fetch of the map is forgotten, so the next retry asks again.

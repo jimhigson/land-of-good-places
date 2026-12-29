@@ -4140,7 +4140,7 @@ export class HotelInterior {
       // the counter is not the top of the asset, so there is no honest floor.
       top: desk.height,
     });
-    const reception = createKeeper({ look: KEEPER_LOOKS.reception });
+    const reception = createKeeper({ look: KEEPER_LOOKS.reception, speaks: true });
     // The receptionist is a person, and people in this park are scenery-soft
     // (see `NpcSystem.separate` for the one exception, which is a push rather
     // than a wall). She stands behind her own solid desk regardless.
@@ -4156,7 +4156,7 @@ export class HotelInterior {
     reception.root.position.y += 0.2;
     reception.root.position.z += 0.15;
     this.keepers.push(reception);
-    this.keeperFaces.push(new KeeperFace({ ...reception, front: RECEPTION_Z + DESK_HALF_Z - reception.root.position.z, counter: 3 }));
+    this.keeperFaces.push(new KeeperFace({ ...reception, front: RECEPTION_Z + DESK_HALF_Z - reception.root.position.z, counter: 3, saying: () => this.speech?.lines[this.speech.index] ?? null }));
     this.receptionist = reception;
     // Her speech bubble hangs over her own head and moves with nothing, because
     // she never moves. Parented to the lobby's shell so it vanishes with the

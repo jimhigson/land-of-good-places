@@ -40,6 +40,18 @@ describe('collecting a thing', () => {
     expect(gameStore.get().inventory.filter((item) => item.id === BUNNY.id)).toHaveLength(2);
   });
 
+  it('says so, quietly, when she had it: the picture that flies to the book', () => {
+    const again: string[] = [];
+    const deaf = gameStore.onAgain((id) => again.push(id));
+    const FLOSS = { ...COOKIE, id: 'test.floss' };
+    const HAT = { ...COOKIE, id: 'test.hat', kind: 'hat', category: 'hat' } as const;
+    for (const one of [FLOSS, HAT]) gameStore.buy(one);
+    expect(again, 'the first time is a find').toEqual([]);
+    for (const one of [FLOSS, HAT, FLOSS]) gameStore.buy(one);
+    deaf();
+    expect(again).toEqual([FLOSS.id, HAT.id, FLOSS.id]);
+  });
+
   it('is told for each flower colour once', () => {
     listen();
     gameStore.collectFlower('blue');
