@@ -108,6 +108,11 @@ export const ART = {
   kidOutfit: PALETTE.outfit,
   kidOutfitDark: PALETTE.outfitDark,
   kidShoe: PALETTE.shoe,
+  // The two football shirts' own colours, and the plain shorts under a skirt.
+  arsenalRed: 0xdf2935,
+  englandBlue: 0x2f5fd0,
+  shirtWhite: 0xfffdf8,
+  underShorts: 0x3b3d7a,
   kidBackpack: PALETTE.backpack,
   kidBackpackDark: 0x5fc9a6,
   kidBobble: 0xffd166,

@@ -1,6 +1,7 @@
-import { createKid, type KidHandle } from '../art/models/kid';
+import { createKid, type KidClothes, type KidHandle } from '../art/models/kid';
+import { FOOTBALL } from '../art/models/shirts';
 import type { FacePaintDesign } from '../art/style/faces';
-import type { BackpackKind, GameState, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShoeKind } from '../state';
+import type { BackpackKind, GameState, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, PlayerState, ShoeKind } from '../state';
 import { dressKid, isFacePaintDesign } from './kidDressing';
 
 /**
@@ -19,6 +20,8 @@ export interface KidLook {
   readonly hairStyle: HairStyle;
   readonly outfit: number;
   readonly outfitArms: number;
+  /** What is printed on her shirt, with her name if that is, and her skirt. */
+  readonly clothes: KidClothes;
   readonly eye: number;
   readonly backpackKind: BackpackKind;
   readonly backpackColour: number;
@@ -44,6 +47,7 @@ export function kidLookKey(look: KidLook): string {
     look.hairStyle,
     look.outfit,
     look.outfitArms,
+    clothesKey(look.clothes),
     look.eye,
     look.backpackKind,
     look.backpackColour,
@@ -58,6 +62,17 @@ export function kidLookKey(look: KidLook): string {
   ].join(':');
 }
 
+/** Her shirt and skirt in a word or two. Her name only when it is printed. */
+export const clothesKey = ({ shirt, name, skirt }: KidClothes): string =>
+  `${shirt}${FOOTBALL[shirt] ? `(${name})` : ''}/${skirt ?? '-'}`;
+
+/** What she has on, from her place in the store: her shirt, her name for its back, and her skirt. */
+export const clothesOf = (player: Pick<PlayerState, 'name' | 'shirtKind' | 'bottomKind' | 'skirtColour'>): KidClothes => ({
+  shirt: player.shirtKind,
+  name: player.name,
+  skirt: player.bottomKind === 'skirt' ? player.skirtColour : null,
+});
+
 /** Her look in `state` — the store's player, or a save read through `stateFromSave`. */
 export function kidLookOf(state: Readonly<GameState>): KidLook {
   const player = state.player;
@@ -70,6 +85,7 @@ export function kidLookOf(state: Readonly<GameState>): KidLook {
     hairStyle: player.hairStyle,
     outfit: player.outfitColour,
     outfitArms: player.outfitArmsColour,
+    clothes: clothesOf(player),
     eye: player.eyeColour,
     backpackKind: player.backpackKind,
     backpackColour: player.backpackColour,
@@ -93,6 +109,7 @@ export function createKidWithLook(look: KidLook): KidHandle {
     hairStyle: look.hairStyle,
     outfit: look.outfit,
     outfitArms: look.outfitArms,
+    clothes: look.clothes,
     eyeColour: look.eye,
     backpackKind: look.backpackKind,
     backpackColour: look.backpackColour,

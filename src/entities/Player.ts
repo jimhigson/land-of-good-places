@@ -34,6 +34,7 @@ import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
 import { poseInWheelchair, tipWheelie } from '../art/models/wheelchair';
+import { clothesOf } from './kidLook';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { createFaceLife, type FaceLife } from '../art/style/faceLife';
 import type { Expression } from '../art/style/faces';
@@ -946,6 +947,7 @@ export class Player implements GameSystem {
       {
         seasonalHat: false,
         hairStyle: playerState.hairStyle,
+        clothes: clothesOf(playerState),
         eyeColour: playerState.eyeColour,
         backpackKind: playerState.backpackKind,
         backpackColour: playerState.backpackColour,
@@ -1947,6 +1949,7 @@ export class Player implements GameSystem {
   setName(name: string): void {
     gameStore.setPlayerName(name);
     this.label.setName(gameStore.get().player.name);
+    this.model.setShirtName(gameStore.get().player.name);
   }
 
   /**

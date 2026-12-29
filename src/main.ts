@@ -54,6 +54,8 @@ import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
 import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
+import { clothesOf } from './entities/kidLook';
+import { SHIRT_KINDS } from './state/types';
 import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
@@ -1293,6 +1295,27 @@ function seatDebugWheelchair(search: string): void {
   gameStore.setWheelchair(on);
 }
 
+/**
+ * `?shirt=castle` and `?skirt=1` (or `=0`) — her in that shirt or skirt on any
+ * boot path, and in her wardrobe: `/wardrobe?shirt=arsenal`. The session is made
+ * unsavable, as {@link seatDebugWheelchair} makes it.
+ */
+function dressDebugClothes(search: string): void {
+  const params = new URLSearchParams(search);
+  const shirt = params.get('shirt');
+  const skirt = params.get('skirt');
+  if (shirt === null && skirt === null) return;
+  const shirtKind = SHIRT_KINDS.find((kind) => kind === shirt);
+  if (shirt !== null && !shirtKind) {
+    console.warn(`Land of Good Places: ?shirt=${shirt} not understood — expected one of ${SHIRT_KINDS.join(', ')}.`);
+  }
+  makeSessionUnsavable();
+  gameStore.setClothes({
+    ...(shirtKind ? { shirtKind } : {}),
+    ...(skirt === null ? {} : { bottomKind: skirt === '0' ? ('plain' as const) : ('skirt' as const) }),
+  });
+}
+
 /** What `?balloons=` hands her, in turn: every kind the shops sell. */
 const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake', 'balloon.keebKerb'];
 
@@ -1479,6 +1502,7 @@ function launchGame(
   // `/spawn?pos=x,z&wheelchair=1` to roll her about, `/rail-race?wheelchair=1`
   // for the flat-bed cart.
   seatDebugWheelchair(location.search);
+  dressDebugClothes(location.search);
   grantDebugBalloons(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
@@ -1589,6 +1613,8 @@ function rideInThenPlay(
     skin: player.skinColour,
     hair: player.hairColour,
     outfit: player.outfitColour,
+    outfitArms: player.outfitArmsColour,
+    clothes: clothesOf(player),
     hairStyle: player.hairStyle,
   });
 

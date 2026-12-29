@@ -14,7 +14,7 @@ import { modelReady, shopItem, type ShopItem } from '../world/building/shops/cat
 import { shelfModel, type ShelfThing } from './dexShelfModels';
 import { outlinedForEm } from './inkOutline';
 import { compileModelIcon, renderModelIcon, THREE_QUARTER_VIEW, FRONT_VIEW, type ModelIconView } from './modelIcon';
-import { createKidWithLook, kidLookKey, type KidLook } from '../entities/kidLook';
+import { clothesKey, createKidWithLook, kidLookKey, type KidLook } from '../entities/kidLook';
 import type { LazyPart } from '../world/LazyPart';
 
 /**
@@ -482,8 +482,9 @@ export function thingKey(thing: IconThing): string {
       return `kidHead:${[skin, hair, hairStyle, eye, glasses ?? '', glassesFrame, glassesLens, facePaint ?? '', hatId].join(',')}`;
     }
     case 'outfit': {
-      const { skin, outfit, outfitArms } = thing.look;
-      return `outfit:${[skin, outfit, outfitArms].join(',')}`;
+      // Its front, so no name.
+      const { skin, outfit, outfitArms, clothes } = thing.look;
+      return `outfit:${[skin, outfit, outfitArms, clothesKey({ ...clothes, name: '' })].join(',')}`;
     }
   }
 }

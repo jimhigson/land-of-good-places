@@ -19,6 +19,8 @@ import type {
   InventoryKind,
   PlayerState,
   ShoeKind,
+  ShirtKind,
+  BottomKind,
   PetOutfit,
 } from './types';
 import { defaultGlassesColours } from './types';
@@ -103,6 +105,10 @@ export interface CharacterCreationChoice {
   readonly outfitColour: number;
   /** The arms' own colour, for a two-tone shirt. See `PlayerState.outfitArmsColour`. */
   readonly outfitArmsColour: number;
+  /** What is printed on her shirt, and what she wears below it. See `PlayerState.shirtKind`. */
+  readonly shirtKind: ShirtKind;
+  readonly bottomKind: BottomKind;
+  readonly skirtColour: number;
   readonly eyeColour: number;
   readonly backpackKind: BackpackKind;
   readonly backpackColour: number;
@@ -147,7 +153,7 @@ export interface CharacterCreationChoice {
  */
 export type ClothesChoice = Pick<
   CharacterCreationChoice,
-  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
+  'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'bottomKind' | 'skirtColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
 >;
 
 /**
@@ -440,6 +446,9 @@ class GameStore {
     this.state.player.hairStyle = choice.hairStyle;
     this.state.player.outfitColour = choice.outfitColour;
     this.state.player.outfitArmsColour = choice.outfitArmsColour;
+    this.state.player.shirtKind = choice.shirtKind;
+    this.state.player.bottomKind = choice.bottomKind;
+    this.state.player.skirtColour = choice.skirtColour;
     this.state.player.eyeColour = choice.eyeColour;
     this.state.player.backpackKind = choice.backpackKind;
     this.state.player.backpackColour = choice.backpackColour;
@@ -481,6 +490,9 @@ class GameStore {
     const player = this.state.player;
     player.outfitColour = choice.outfitColour;
     player.outfitArmsColour = choice.outfitArmsColour;
+    player.shirtKind = choice.shirtKind;
+    player.bottomKind = choice.bottomKind;
+    player.skirtColour = choice.skirtColour;
     player.shoeKind = choice.shoeKind;
     player.shoeColour = choice.shoeColour;
     Object.assign(player, resolveGlassesColours(choice, player));
@@ -522,6 +534,12 @@ class GameStore {
    * the developer's way to see her in one on any deep link (`main.ts`).
    * Her model is built from it, so it must be set before the park is.
    */
+  /** `?shirt=` and `?skirt=` (`main.ts`): what she has on, for a link typed by a developer. */
+  setClothes(clothes: Partial<Pick<PlayerState, 'shirtKind' | 'bottomKind' | 'skirtColour'>>): void {
+    Object.assign(this.state.player, clothes);
+    this.notify();
+  }
+
   setWheelchair(on: boolean): void {
     if (this.state.player.wheelchair === on) return;
     this.state.player.wheelchair = on;
@@ -1133,6 +1151,9 @@ class GameStore {
       // Mint jumper still wears Mint arms, not whatever colour a brand-new
       // character starts in.
       next.player.outfitArmsColour = p.outfitArmsColour ?? next.player.outfitColour;
+      if (p.shirtKind !== undefined) next.player.shirtKind = p.shirtKind;
+      if (p.bottomKind !== undefined) next.player.bottomKind = p.bottomKind;
+      if (p.skirtColour !== undefined) next.player.skirtColour = p.skirtColour;
       if (p.eyeColour !== undefined) next.player.eyeColour = p.eyeColour;
       if (p.backpackKind !== undefined) next.player.backpackKind = p.backpackKind;
       if (p.backpackColour !== undefined) next.player.backpackColour = p.backpackColour;
@@ -1307,6 +1328,9 @@ function createInitialState(): GameState {
       hairStyle: 'bunches',
       outfitColour: PALETTE.outfit,
       outfitArmsColour: PALETTE.outfit,
+      shirtKind: 'plain',
+      bottomKind: 'plain',
+      skirtColour: PALETTE.flowerViolet,
       eyeColour: PALETTE.iris,
       backpackKind: 'satchel',
       backpackColour: PALETTE.backpack,

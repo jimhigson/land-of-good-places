@@ -44,5 +44,7 @@ export type {
   InventoryKind,
   PlayerState,
   ShoeKind,
+  ShirtKind,
+  BottomKind,
   WorldState,
 } from './types';

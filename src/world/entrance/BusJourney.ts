@@ -44,6 +44,7 @@ import { PARK_SEED } from '../parkManifest';
 import { toonMaterial } from '../../art/style/materials';
 import {
   createKid,
+  type KidClothes,
   KID_SHOULDER_HEIGHT,
   KID_SKIN_TONES,
   type KidHandle,
@@ -596,6 +597,8 @@ export interface JourneyRider {
   readonly skin: number;
   readonly hair: number;
   readonly outfit: number;
+  readonly outfitArms?: number;
+  readonly clothes?: KidClothes;
   readonly hairStyle: HairStyle;
 }
 
@@ -1160,6 +1163,8 @@ export class BusJourney {
         skin: look.skin,
         hair: look.hair,
         outfit: look.outfit,
+        ...(look.outfitArms === undefined ? {} : { outfitArms: look.outfitArms }),
+        ...(look.clothes ? { clothes: look.clothes } : {}),
         hairStyle: look.hairStyle,
         backpack: false,
         ...(isPlayer ? { seasonalHat: false as const } : {}),

@@ -5,15 +5,17 @@ import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import { KID_EYE_COLOURS, KID_SKIN_TONES } from '../art/models/kid';
 import { hatsToWear, itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { defaultGlassesColours, gameStore } from '../state';
-import type { BackpackKind, CharacterCreationChoice, ClothesChoice, GlassesKind, HairStyle, PlayerState, ShoeKind } from '../state';
+import type { BackpackKind, BottomKind, CharacterCreationChoice, ClothesChoice, GlassesKind, HairStyle, PlayerState, ShirtKind, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
+import { isFootball } from '../art/models/shirts';
+import type { KidClothes } from '../art/models/kid';
 import { CharacterPreview, type PreviewChoice, type PreviewFocus, type PreviewStage } from './characterCreationPreview';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { ColourWheelPicker } from './ColourWheelPicker';
 import { catalogueThing, thingIcon, thingIconHtml, thingKey, type IconThing } from './thingIcon';
 import { spellWithButtons } from './spellWithButtons';
 import { OptionCarousel } from './OptionCarousel';
-import type { KidLook } from '../entities/kidLook';
+import { clothesOf, type KidLook } from '../entities/kidLook';
 import { iconSvg, type IconName } from '../core/icons';
 
 /**
@@ -141,6 +143,9 @@ const OUTFIT_SWATCHES: readonly Swatch[] = [
   { colour: ART.jumperRed, armsColour: ART.cream, label: 'Red & White' },
 ];
 
+/** A skirt is all one colour. */
+const SKIRT_SWATCHES = OUTFIT_SWATCHES.filter((swatch) => swatch.armsColour === undefined);
+
 const BACKPACK_SWATCHES: readonly Swatch[] = [
   { colour: PALETTE.backpack, label: 'Mint' },
   { colour: PALETTE.markerSky, label: 'Sky' },
@@ -229,6 +234,26 @@ const BACKPACKS: readonly Choice<BackpackKind>[] = [
     (kind) => !BACKPACK_ORDER.includes(kind),
   ),
 ].map((value): Choice<BackpackKind> => ({ value, ...BACKPACK_OPTIONS[value], thing: { kind: 'backpack', backpack: value } }));
+
+/**
+ * What a child sees on each shirt button. A `Record` over the whole union, like
+ * the shoes below: a shirt forgotten here fails to compile.
+ */
+const SHIRT_OPTIONS: Readonly<Record<ShirtKind, string>> = {
+  plain: 'Plain',
+  keebKerb: 'Keeb-Kerb',
+  stormCloud: 'Storm cloud',
+  castle: 'Castle',
+  ferris: 'Space wheel',
+  arsenal: 'Arsenal',
+  lionesses: 'Lionesses',
+};
+const SHIRTS = (Object.keys(SHIRT_OPTIONS) as ShirtKind[]).map((value): Choice<ShirtKind> => ({ value, label: SHIRT_OPTIONS[value], glyph: 'shirt' }));
+
+const BOTTOMS: readonly Choice<BottomKind>[] = [
+  { value: 'plain', label: 'No skirt', glyph: 'shirt' },
+  { value: 'skirt', label: 'Skirt', glyph: 'skirt' },
+];
 
 const SHOE_SWATCHES: readonly Swatch[] = [
   { colour: PALETTE.shoe, label: 'Sky' },
@@ -331,7 +356,7 @@ const DEFAULT_HAT_ID = HAT_OPTIONS.find((item) => item.id === 'hat.party')?.id ?
 const DEFAULT_PET_ID = PET_OPTIONS[0]?.id ?? '';
 
 /** One tab in the strip below — a customisation category, its own place on the child. */
-type TabId = 'look' | 'skin' | 'hair' | 'eyes' | 'glasses' | 'outfit' | 'shoes' | 'wheelchair' | 'hat' | 'backpack' | 'pet';
+type TabId = 'look' | 'skin' | 'hair' | 'eyes' | 'glasses' | 'outfit' | 'skirt' | 'shoes' | 'wheelchair' | 'hat' | 'backpack' | 'pet';
 
 /**
  * The tab strip: order, what a child sees on the button, and — the actual
@@ -374,6 +399,7 @@ const TAB_META: readonly { readonly id: TabId; readonly label: string; readonly 
   // tab already uses, so no new `PreviewFocus` was needed for this tab at all.
   { id: 'glasses', label: 'Glasses', glyph: 'glasses', focus: 'face' },
   { id: 'outfit', label: 'Outfit', glyph: 'shirt', focus: 'body' },
+  { id: 'skirt', label: 'Skirt', glyph: 'skirt', focus: 'body' },
   { id: 'shoes', label: 'Shoes', glyph: 'shoe', focus: 'feet' },
   // Her, not her clothes — so, like skin and hair, not in the wardrobe. The
   // whole of her, because the chair is the whole of her height.
@@ -390,7 +416,7 @@ const TAB_META: readonly { readonly id: TabId; readonly label: string; readonly 
  * offered when she changes her clothes (Jim, 16 Dec 2026: *"change their
  * clothes (but not skin colour, pet, etc)"*).
  */
-const WARDROBE_TABS: readonly TabId[] = ['outfit', 'shoes', 'hat', 'glasses', 'backpack'];
+const WARDROBE_TABS: readonly TabId[] = ['outfit', 'skirt', 'shoes', 'hat', 'glasses', 'backpack'];
 
 /** A picture of her kept up to date as she changes (`CharacterCreation.refreshPictures`). */
 interface LivePicture {
@@ -408,7 +434,7 @@ interface LivePicture {
 const NO_HAT_GLYPH = 'none';
 
 /** The tabs that show a picture of what she has on, rather than a symbol (so far). */
-const TAB_PICTURED: ReadonlySet<TabId> = new Set<TabId>(['look', 'outfit', 'shoes', 'hat', 'glasses', 'backpack']);
+const TAB_PICTURED: ReadonlySet<TabId> = new Set<TabId>(['look', 'outfit', 'skirt', 'shoes', 'hat', 'glasses', 'backpack']);
 
 /**
  * The picture on tab `id`, of `look`: what she has on there, or her bare head
@@ -419,6 +445,7 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
     case 'look':
       return { kind: 'kidHead', look };
     case 'outfit':
+    case 'skirt':
       return { kind: 'outfit', look };
     case 'shoes':
       return { kind: 'shoe', shoe: look.shoeKind, colour: look.shoe };
@@ -555,6 +582,9 @@ export class CharacterCreation {
   private outfitColour: number;
   /** The arms' own colour — equal to {@link outfitColour} until a two-tone swatch is picked. */
   private outfitArmsColour: number;
+  private shirtKind: ShirtKind;
+  private bottomKind: BottomKind;
+  private skirtColour: number;
   private eyeColour: number;
   private backpackKind: BackpackKind;
   private backpackColour: number;
@@ -661,6 +691,9 @@ export class CharacterCreation {
     this.hairStyle = current?.player.hairStyle ?? 'bunches';
     this.outfitColour = current?.player.outfitColour ?? PALETTE.outfit;
     this.outfitArmsColour = current?.player.outfitArmsColour ?? PALETTE.outfit;
+    this.shirtKind = current?.player.shirtKind ?? 'plain';
+    this.bottomKind = current?.player.bottomKind ?? 'plain';
+    this.skirtColour = current?.player.skirtColour ?? PALETTE.flowerViolet;
     this.eyeColour = current?.player.eyeColour ?? ART.kidEye;
     this.backpackKind = current?.player.backpackKind ?? 'satchel';
     this.backpackColour = current?.player.backpackColour ?? PALETTE.backpack;
@@ -768,6 +801,10 @@ export class CharacterCreation {
     // default even when the old Look pill reopened this screen over a save that
     // already had a name, which is exactly what reset it.
     nameInput.value = current?.player.name ?? PLAYER_DEFAULT_NAME;
+    // Her football shirt has her name on, as soon as she has typed it.
+    nameInput.addEventListener('change', () => {
+      if (isFootball(this.shirtKind)) this.refreshPreview('body');
+    });
     nameInput.setAttribute('aria-label', 'Your name');
     const nameRow = document.createElement('div');
     nameRow.className = 'charcreate-name-row';
@@ -855,6 +892,30 @@ export class CharacterCreation {
         this.refreshPreview('body');
       },
     );
+    // A football shirt's colours are its own, so there is no row to choose one.
+    outfitSection.hidden = isFootball(this.shirtKind);
+    const shirtSection = this.buildChoiceSection('Shirt', SHIRTS, this.shirtKind, (kind) => {
+      this.shirtKind = kind;
+      outfitSection.hidden = isFootball(kind);
+      this.refreshPreview('body');
+    });
+    this.pictureChoices(shirtSection, SHIRTS, (look, shirt) => ({ ...look, clothes: { ...look.clothes, shirt } }));
+
+    // Skirt -------------------------------------------------------------------
+    const skirtColourSection = this.buildSwatchSection('Skirt colour', SKIRT_SWATCHES, this.skirtColour, (colour) => {
+      this.skirtColour = colour;
+      this.refreshPreview('body');
+    });
+    skirtColourSection.hidden = this.bottomKind !== 'skirt';
+    const skirtSection = this.buildChoiceSection('Skirt', BOTTOMS, this.bottomKind, (kind) => {
+      this.bottomKind = kind;
+      skirtColourSection.hidden = kind !== 'skirt';
+      this.refreshPreview('body');
+    });
+    this.pictureChoices(skirtSection, BOTTOMS, (look, bottom) => ({
+      ...look,
+      clothes: { ...look.clothes, skirt: bottom === 'skirt' ? this.skirtColour : null },
+    }));
 
     // Shoes -------------------------------------------------------------------
     const shoeKindSection = this.buildChoiceSection('Shoes', SHOES, this.shoeKind, (kind) => {
@@ -946,7 +1007,8 @@ export class CharacterCreation {
       hair: this.buildTabPanel('hair', [hairColourSection, hairStyleSection]),
       eyes: this.buildTabPanel('eyes', [eyeColourSection]),
       glasses: this.buildTabPanel('glasses', [glassesSection]),
-      outfit: this.buildTabPanel('outfit', [outfitSection]),
+      outfit: this.buildTabPanel('outfit', [shirtSection, outfitSection]),
+      skirt: this.buildTabPanel('skirt', [skirtSection, skirtColourSection]),
       shoes: this.buildTabPanel('shoes', [shoeKindSection, shoeColourSection]),
       wheelchair: this.buildTabPanel('wheelchair', [wheelchairSection]),
       hat: this.buildTabPanel('hat', [hatSection]),
@@ -1323,6 +1385,26 @@ export class CharacterCreation {
     return section;
   }
 
+  /** Every button of `section` pictures her body in that choice, kept up to date with the rest she has on. */
+  private pictureChoices<T extends string>(section: HTMLElement, choices: readonly Choice<T>[], wearing: (look: KidLook, value: T) => KidLook): void {
+    section.querySelectorAll<HTMLElement>('.charcreate-style-glyph').forEach((slot, i) => {
+      const choice = choices[i]!;
+      this.pictures.set(`choice:${choice.value}:${choice.label}`, {
+        slot,
+        fallback: choice.glyph,
+        picture: (look) => ({ kind: 'outfit', look: wearing(look, choice.value) }),
+        key: '',
+      });
+    });
+  }
+
+  /** What she has on, as chosen here; the name being typed is the one on her back. */
+  private get clothes(): KidClothes {
+    const { shirtKind, bottomKind, skirtColour } = this;
+    const name = this.nameInput?.value ?? gameStore.get().player.name;
+    return clothesOf({ name, shirtKind, bottomKind, skirtColour });
+  }
+
   /**
    * `noneOption` is additive, and only the Hat tab uses it — see
    * {@link buildHatSection}. Every other caller (today, only "Starting pet")
@@ -1542,6 +1624,7 @@ export class CharacterCreation {
       hairStyle: this.hairStyle,
       outfit: this.outfitColour,
       outfitArms: this.outfitArmsColour,
+      clothes: this.clothes,
       eye: this.eyeColour,
       backpack: this.backpackKind,
       backpackColour: this.backpackColour,
@@ -1585,6 +1668,7 @@ export class CharacterCreation {
       hairStyle: this.hairStyle,
       outfit: this.outfitColour,
       outfitArms: this.outfitArmsColour,
+      clothes: this.clothes,
       eye: this.eyeColour,
       backpackKind: this.backpackKind,
       backpackColour: this.backpackColour,
@@ -1632,7 +1716,8 @@ export class CharacterCreation {
    * the next tab, or the next choice, which is put on at once.
    */
   nav(dx: number, dy: number): void {
-    const rows = (this.openTab && this.carousels.get(this.openTab)) || [];
+    // A row not offered just now (a football shirt has no colour to choose) is stepped over.
+    const rows = ((this.openTab && this.carousels.get(this.openTab)) || []).filter(({ row }) => !row.closest('[hidden]'));
     if (dy !== 0) this.navLine = Math.max(0, Math.min(rows.length, this.navLine + Math.sign(dy)));
     if (dx !== 0) {
       if (this.navLine === 0) {
@@ -1687,6 +1772,9 @@ export class CharacterCreation {
       this.handlers.onComplete({
         outfitColour: this.outfitColour,
         outfitArmsColour: this.outfitArmsColour,
+        shirtKind: this.shirtKind,
+        bottomKind: this.bottomKind,
+        skirtColour: this.skirtColour,
         shoeKind: this.shoeKind,
         shoeColour: this.shoeColour,
         glassesKind: this.glasses,
@@ -1709,6 +1797,9 @@ export class CharacterCreation {
         hairStyle: this.hairStyle,
         outfitColour: this.outfitColour,
         outfitArmsColour: this.outfitArmsColour,
+        shirtKind: this.shirtKind,
+        bottomKind: this.bottomKind,
+        skirtColour: this.skirtColour,
         eyeColour: this.eyeColour,
         backpackKind: this.backpackKind,
         backpackColour: this.backpackColour,
@@ -1760,6 +1851,9 @@ export function defaultCharacterChoice(): CharacterCreationChoice {
     hairStyle: 'bunches',
     outfitColour: PALETTE.outfit,
     outfitArmsColour: PALETTE.outfit,
+    shirtKind: 'plain',
+    bottomKind: 'plain',
+    skirtColour: PALETTE.flowerViolet,
     eyeColour: ART.kidEye,
     backpackKind: 'satchel',
     backpackColour: PALETTE.backpack,

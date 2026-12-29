@@ -13,6 +13,7 @@ import { PALETTE } from '../../core/palette';
 import { Rng, TAU, angleDelta, clamp, clamp01, damp, turnTowards } from '../../core/mathUtils';
 import { cameraOffset } from '../../core/cameraRig';
 import { screenBasis, screenToWorldX, screenToWorldZ } from '../../core/screenBasis';
+import { clothesOf } from '../../entities/kidLook';
 import { gameStore } from '../../state';
 import { createArena, type Arena } from './arena';
 import { createCar, type CarModel, type DriverKind } from './car';
@@ -377,6 +378,8 @@ class Dodgems implements MiniGame {
         kind: 'kid',
         hair: player.hairColour,
         outfit: player.outfitColour,
+        outfitArms: player.outfitArmsColour,
+        clothes: clothesOf(player),
         hairStyle: 'bunches',
       },
     });

@@ -105,6 +105,18 @@ export const SHOE_KINDS = ['plain', 'ripika', 'sandal', 'sparkle'] as const;
 export type ShoeKind = (typeof SHOE_KINDS)[number];
 
 /**
+ * What is printed on her shirt (Jim, 29 Dec 2026): nothing, one of four
+ * pictures in the shirt colour she chose, or a football shirt in its own
+ * colours with her name on the back. `art/models/shirts.ts` prints them.
+ */
+export const SHIRT_KINDS = ['plain', 'keebKerb', 'stormCloud', 'castle', 'ferris', 'arsenal', 'lionesses'] as const;
+export type ShirtKind = (typeof SHIRT_KINDS)[number];
+
+/** What she wears below her shirt: its own flared hem, or a skirt. */
+export const BOTTOM_KINDS = ['plain', 'skirt'] as const;
+export type BottomKind = (typeof BOTTOM_KINDS)[number];
+
+/**
  * Glasses chosen in the character creator, or `null` for none. {@link ShoeKind}'s
  * twin, for the same reasons: `state/` never imports `art/`, and a save read
  * back off disk needs a runtime list to validate against rather than a
@@ -386,6 +398,11 @@ export interface PlayerState {
    * `KidOptions.outfitArms` is what actually paints the difference.
    */
   outfitArmsColour: number;
+  /** What is printed on her shirt. A football shirt hides the two colours above, which are kept for the next plain one. */
+  shirtKind: ShirtKind;
+  /** What she wears below it, and the colour of her skirt, kept while she wears none. */
+  bottomKind: BottomKind;
+  skirtColour: number;
   /** Iris colour, chosen in the character creator. Defaults to the game's violet. */
   eyeColour: number;
   /** Which bag she wears — see `BackpackKind`. Chosen in the character creator. */
