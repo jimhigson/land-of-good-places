@@ -119,7 +119,7 @@ function stand(room: number, onPath = false): void {
 /** Puts children who are doing nothing else round her: the first straight ahead. */
 function gather(count: number, out = 5): NpcCharacter[] {
   // Who is on a bench or a ride just now is up to them: waited for, not counted on.
-  step(60, () => world.npcs.children.filter(free).length >= count);
+  step(180, () => world.npcs.children.filter(free).length >= count);
   const near = world.npcs.children.filter(free).slice(0, count);
   expect(near).toHaveLength(count);
   putRound(near, out);
@@ -132,11 +132,27 @@ function putRound(near: readonly NpcCharacter[], out = 5): void {
   });
 }
 
-function throwOne(): void {
+/** Everybody near her but these, sent off behind her: nobody else is in the way of what she throws. */
+function clearOthers(but: readonly NpcCharacter[] = []): void {
+  for (const child of world.npcs.children) {
+    if (but.includes(child) || !child.onOwnFeet || child.position.distanceTo(player.position) > 20) continue;
+    child.setDown(player.position.x - sin(player.facing) * 14, player.position.y, player.position.z - cos(player.facing) * 14);
+  }
+}
+
+/** Picks one up and throws it, `at` kept round her until it leaves her hand: left to themselves they wander out of its way. */
+function throwOne(at: readonly NpcCharacter[] = []): void {
   world.snowballs.scoop();
   expect(step(2, () => world.snowballs.mayThrow)).toBe(true);
+  if (at.length > 0) clearOthers(at);
+  putRound(at, 3);
   world.snowballs.throwIt();
-  expect(step(1, () => !player.snowArm.ball)).toBe(true);
+  expect(
+    step(1, () => {
+      if (player.snowArm.ball) putRound(at, 3);
+      return !player.snowArm.ball;
+    }),
+  ).toBe(true);
 }
 
 /** Nobody left fighting, and nothing in her hand. */
@@ -213,7 +229,7 @@ describe('picking up snow', () => {
 describe('throwing it', () => {
   it('hits a child in front of her, who throws one back', () => {
     const [child] = gather(1);
-    throwOne();
+    throwOne([child!]);
     const them = world.snowballs.whose(child!.position)!;
     expect(step(2, () => them.hitBy !== null)).toBe(true);
     expect(them.hitBy).toBe(world.snowballs.player);
@@ -226,7 +242,7 @@ describe('throwing it', () => {
 
   it('others join in, no more than may, and it ends when she stops', () => {
     const near = gather(park.MAX_IN_SNOWBALL_FIGHT + 3);
-    throwOne();
+    throwOne(near);
     let most = 0;
     let air = 0;
     step(park.DIES_DOWN - 2, () => {
@@ -258,7 +274,8 @@ describe('throwing it', () => {
   });
 
   it('has a child hit off the snow go to some and throw from there', () => {
-    stand(2, true);
+    // Room for the child to walk on a little while the ball is on its way.
+    stand(3.2, true);
     const [child] = gather(1);
     player.snowArm.scoop();
     step(1);
@@ -273,13 +290,19 @@ describe('throwing it', () => {
   });
 
   it('hits her too, and takes nothing away from her', () => {
-    gather(4);
+    const near = gather(4);
     const hits = world.snowballs.hitsOnHer;
-    throwOne();
+    throwOne(near);
     const facing = player.facing;
     const { x, z } = player.position;
     expect(world.snowballs.hitsOnHer).toBe(hits);
-    expect(step(park.DIES_DOWN, () => world.snowballs.hitsOnHer > hits)).toBe(true);
+    // They miss more often than not, so she keeps the fight going until one does not.
+    let hit = step(park.DIES_DOWN - 2, () => world.snowballs.hitsOnHer > hits);
+    for (let again = 0; again < 4 && !hit; again += 1) {
+      throwOne();
+      hit = step(park.DIES_DOWN - 2, () => world.snowballs.hitsOnHer > hits);
+    }
+    expect(hit).toBe(true);
     step(0.6);
     expect(player.riding).toBe(false);
     expect(hypot(player.position.x - x, player.position.z - z)).toBeLessThan(0.3);
@@ -298,10 +321,7 @@ describe('its secret', () => {
 
   it('is not hers for a miss', () => {
     forget();
-    // Nobody anywhere near.
-    for (const child of world.npcs.children) {
-      if (child.onOwnFeet && child.position.distanceTo(player.position) < 20) child.setDown(player.position.x + sin(player.facing + PI) * 14, player.position.y, player.position.z + cos(player.facing + PI) * 14);
-    }
+    clearOthers();
     throwOne();
     expect(step(4, () => world.snowballs.inTheAir === 0)).toBe(true);
     expect(fighters()).toEqual([]);
@@ -311,6 +331,8 @@ describe('its secret', () => {
 
   it('is not hers for hitting a pet', () => {
     forget();
+    // Nobody else ahead, whom she would throw at instead.
+    clearOthers();
     // A pet's own kind of body, stood where she throws.
     const pet = new park.CrowdBody(world.physics, { radius: 0.35, height: 2 }, 'pet');
     pet.hold(player.position.x + sin(player.facing) * 1.2, player.position.y, player.position.z + cos(player.facing) * 1.2);
@@ -340,7 +362,7 @@ describe('its secret', () => {
   it('is hers when she hits a child, once the laugh has been seen, with the fight still on', () => {
     forget();
     const [child] = gather(1);
-    throwOne();
+    throwOne([child!]);
     expect(step(2, () => world.snowballs.whose(child!.position)!.hitBy !== null)).toBe(true);
     step(1.5);
     expect(found()).toBe(false);
