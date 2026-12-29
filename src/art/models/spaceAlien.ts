@@ -256,12 +256,12 @@ export function createSpaceAlien(): SpaceAlien {
       const swing = Math.sin(beat);
       const waving = Math.max(greeting, joy);
       // The saucer rocks as it floats, and dances when it is waved at.
-      ship.rotation.set(Math.cos(time * 0.7) * 0.04, 0, Math.sin(time * 0.9) * 0.05 - swing * (0.02 * greeting + 0.05 * joy));
+      ship.rotation.set(Math.cos(time * 0.7) * 0.04, 0, Math.sin(time * 0.9) * 0.05 + swing * (0.02 * greeting + 0.05 * joy));
       ship.position.y = -MIDDLE + Math.sin(time * 1.3) * 0.05 + Math.abs(swing) * 0.16 * joy;
       // Its whole body goes with the arm, and its head the other way.
-      body.rotation.set(0.03, 0, -swing * (0.05 * waving + 0.05 * joy));
+      body.rotation.set(0.03, 0, swing * (0.06 * waving + 0.05 * joy));
       body.position.y = HIP + Math.sin(time * 2.2) * 0.02;
-      headBone.rotation.set(0.04 - 0.1 * joy, 0.05 * waving, 0.08 * greeting * (1 - joy) + swing * (0.07 * waving + 0.06 * joy));
+      headBone.rotation.set(0.04 - 0.1 * joy, 0.05 * waving, 0.08 * greeting * (1 - joy) - swing * (0.08 * waving + 0.08 * joy));
       feelers.forEach((feeler, i) => {
         feeler.rotation.set(Math.sin(time * 2.6 + i * 1.7) * 0.1, 0, Math.sin(beat - 0.9 - i * 0.5) * (0.1 * waving + 0.22 * joy));
       });
@@ -269,9 +269,9 @@ export function createSpaceAlien(): SpaceAlien {
         // The far one joins in for joy; till then it lies along the saucer.
         const up = side > 0 ? waving : joy;
         const rest = Math.sin(time * 1.2) * 0.04;
-        upper.rotation.set(0, -side * lerp(0.45, 0.2, up), side * lerp(-0.62 + rest, lerp(0.36, 0.44, joy) + swing * lerp(0.1, 0.16, joy), up));
+        upper.rotation.set(0, -side * lerp(0.45, 0.2 + 0.2 * joy, up), side * lerp(-0.62 + rest, lerp(0.32, 0.66, joy) + swing * lerp(0.12, 0.17, joy), up));
         // Forward as well, so that the hand goes by before its ear and not behind it; and never as far in as its face.
-        fore.rotation.set(0.42 * up, 0, side * lerp(0.22, lerp(0.52, 0.4, joy) + swing * lerp(0.44, 0.52, joy), up));
+        fore.rotation.set((0.42 + 0.2 * joy) * up, 0, side * lerp(0.22, lerp(0.44, 0.02, joy) + swing * lerp(0.56, 0.6, joy), up));
         // The hand comes after the arm, as a loose one does.
         wrist.rotation.z = side * lerp(0.1, Math.sin(beat - 0.8) * lerp(0.26, 0.32, joy), up);
       }
