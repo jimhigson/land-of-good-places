@@ -18,12 +18,14 @@ import {
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import PERSONAS from '../../art/assets/keebKerbPersonas.json' with { type: 'json' };
 import { toonMaterial } from '../../art/style/materials';
+import { inkedAsOne } from '../../core/inkLook';
 import { PALETTE } from '../../core/palette';
 import type { Ability } from './abilities';
 import { EarChain, type EarBody, type EarDrive, type EarTuning, sinkInto } from './earChain';
 import { KEEB_KERB_MOTION as MOTION, type KeebKerbExpression, type KeebKerbFigure, type KeebKerbPalette, type KeebKerbPose, type KeebKerbRig } from './figure';
 import type { KeebKerbAsset } from './glbAsset';
-import { KEEB_KERB_LOOK as LOOK } from './look';
+import { KEEB_KERB_LOOK as LOOK, QUARTERS } from './look';
+import { type KeebKerbMouth, MOUTH_MORPH, mouthOf } from './mouth';
 
 /**
  * **Keeb-Kerb as the 3D Artist made her**: the figure built from
@@ -110,7 +112,20 @@ export interface KeebKerbGlbOptions {
 
 export interface KeebKerbGlbFigure extends KeebKerbFigure {
   readonly rig: KeebKerbRig;
+  /** Where his mouth is, for what goes into it. */
+  readonly mouth: KeebKerbMouth;
 }
+
+/** How wide breathing in opens his mouth. */
+const BREATH_OPENS = 0.7;
+/**
+ * How wide the real mouth starts, for each painted one it takes over from: about
+ * as wide as that is painted, so nothing jumps. The rest start as thin as a smile.
+ */
+const PAINTED_OPEN: Readonly<Record<string, number>> = { openGrin: 0.16, wideOpenGrin: 0.12, hugeGrin: 0.22, smallO: 0.09, bigO: 0.18, teeth: 0.1 };
+const PAINTED_SHUT = 0.045;
+/** The atlas's mouth cell with only his cheeks in it, under the real mouth. */
+export const NO_PAINTED_MOUTH = 11;
 
 export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbGlbOptions = {}): KeebKerbGlbFigure {
   const model = cloneSkinned(asset.scene) as Group;
@@ -227,15 +242,18 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
     }
   }
 
+  // His face is in two halves only to show a picture of each: no line where they meet.
+  inkedAsOne(meshes.filter((mesh) => mesh.material === eyesMaterial || mesh.material === mouthMaterial));
+
   const show = (mesh: Object3D | null, visible: boolean): void => {
     if (!mesh) return;
     mesh.visible = visible;
   };
 
-  // ---- morphs: cheekPuff and inhale, on every skinned mesh, found by name
+  // ---- morphs: cheekPuff, inhale and mouthOpen, on every skinned mesh, found by name
   const morphs = skinned
-    .map((mesh) => ({ influences: mesh.morphTargetInfluences, cheeks: mesh.morphTargetDictionary?.['cheekPuff'], inhale: mesh.morphTargetDictionary?.['inhale'] }))
-    .filter((one): one is { influences: number[]; cheeks: number; inhale: number } => !!one.influences && one.cheeks !== undefined && one.inhale !== undefined);
+    .map((mesh) => ({ influences: mesh.morphTargetInfluences, cheeks: mesh.morphTargetDictionary?.['cheekPuff'], inhale: mesh.morphTargetDictionary?.['inhale'], mouth: mesh.morphTargetDictionary?.[MOUTH_MORPH] }))
+    .filter((one): one is { influences: number[]; cheeks: number; inhale: number; mouth: number } => !!one.influences && one.cheeks !== undefined && one.inhale !== undefined && one.mouth !== undefined);
 
   // ---- the body, for the ears to stay out of: its outline in `middle`'s frame
   const bodyMeshes = skinned.filter((mesh) => mesh.parent?.name === 'keebKerb-body' || mesh.name.startsWith('keebKerb-body'));
@@ -250,7 +268,16 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
         bands.set(k, Math.max(bands.get(k) ?? 0, Math.hypot(v.x, v.z)));
       }
     }
-    const keys = [...bands.keys()].sort((a, b) => a - b);
+    // Round as he is: a height with only a corner of his face at it is no waist.
+    const keys: number[] = [];
+    for (const k of [...bands.keys()].sort((a, b) => a - b)) {
+      while (keys.length > 1) {
+        const [a, b] = [keys.at(-2)!, keys.at(-1)!];
+        if ((bands.get(b)! - bands.get(a)!) * (k - a) > (bands.get(k)! - bands.get(a)!) * (b - a)) break;
+        keys.pop();
+      }
+      keys.push(k);
+    }
     return { heights: keys.map((k) => k * 0.01), radii: keys.map((k) => bands.get(k)!) };
   })();
 
@@ -326,8 +353,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   let persona = TABLES.personas.base;
   let palette: KeebKerbPalette | null = null;
   const approved: KeebKerbPalette = {
-    checkA: LOOK.checkA,
-    checkB: LOOK.checkB,
+    quarters: LOOK.quarters,
     ear: LOOK.bodyShade,
     earInner: LOOK.earInner,
     boot: LOOK.boot,
@@ -335,11 +361,9 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
   };
   const colour = new Color();
   const slotColour = (name: string, with_: KeebKerbPalette): number => {
+    const quarter = (QUARTERS as readonly string[]).indexOf(name);
+    if (quarter >= 0) return with_.quarters[quarter]!;
     switch (name) {
-      case 'checkA':
-        return with_.checkA;
-      case 'checkB':
-        return with_.checkB;
       case 'ear':
         return with_.ear;
       case 'earInner':
@@ -357,6 +381,10 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       case 'face':
         // White: the atlas shows unmultiplied.
         return 0xffffff;
+      case 'mouth':
+        return LOOK.mouth;
+      case 'tongue':
+        return LOOK.tongue;
       case 'accentA':
       case 'accentB':
       case 'accentC':
@@ -488,6 +516,8 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
 
   // ---- posing
   let turnedBy = 0;
+  /** How wide his mouth is open. */
+  let opened = 0;
   let blinkIn: number = MOTION.blinkGapMin;
   let blinkLeft = 0;
   let seed = 0x2f6b9a1d;
@@ -538,6 +568,7 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
     root,
     crown,
     rig,
+    mouth: mouthOf(middleBone, () => opened),
     setSize(width: number): void {
       sized.scale.setScalar(width);
     },
@@ -595,11 +626,18 @@ export function createKeebKerbGlbFigure(asset: KeebKerbAsset, options: KeebKerbG
       const shut = Math.max(pose.blink ?? 0, blinking) > 0.5;
       cell(TABLES.eyeFrames[shut ? face.blink : face.eyes] ?? 0, eyeMap);
       const grinning = (pose.grin ?? 0) > 0.5 && (face.mouth === 'smile' || face.mouth === 'smallSmile');
-      cell(TABLES.mouthFrames[grinning ? 'wideGrin' : face.mouth] ?? 0, mouthMap);
+      // His mouth: painted while it is shut, and the real one once it opens.
+      const wide = Math.max(0, Math.min(1, Math.max(pose.mouthOpen ?? 0, open * BREATH_OPENS)));
+      const drawn = grinning ? 'wideGrin' : face.mouth;
+      const least = PAINTED_OPEN[drawn] ?? PAINTED_SHUT;
+      opened = wide > 0 ? least + (1 - least) * wide : 0;
+      cell(opened > 0 ? NO_PAINTED_MOUTH : (TABLES.mouthFrames[drawn] ?? 0), mouthMap);
       const cheeks = Math.max(face.cheekPuff, fullness);
       for (const one of morphs) {
         one.influences[one.cheeks] = cheeks;
-        one.influences[one.inhale] = Math.max(face.inhale, open);
+        // The pucker of a breath, which gives way as his mouth really opens.
+        one.influences[one.inhale] = Math.max(face.inhale, open) * (1 - opened);
+        one.influences[one.mouth] = opened;
       }
 
       // The ears: where the look rests them, lifted by the pose, then the ragdoll.

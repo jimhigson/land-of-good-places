@@ -69,7 +69,9 @@ import type { World } from './World';
  *    with everything in it — one test.
  * 2. A square wholly inside it is drawn whole — one test.
  * 3. Only in a square the edge of the view passes through is each cell asked
- *    on its own box.
+ *    on its own box. The horizon is asked of every cell, and of every part of
+ *    a thing that moves: from a ride near the ground, a building's roof stands
+ *    above it and the rest does not.
  *
  * Visible cells that are neighbours in the buffer are one draw; a gap of under
  * {@link GAP_TRIANGLES} hidden triangles between two is drawn rather than
@@ -362,6 +364,8 @@ class Cells {
   box = new Float32Array(96);
   /** The biggest instance's bounding radius, metres (instances only). */
   radius = new Float32Array(16);
+  /** What each is to the horizon: a square's highest thing stands far above most of what is in it. */
+  cap = new Float64Array(16 * HORIZON_ITEM_STRIDE);
 
   push(start: number, count: number, slot: number, box: ArrayLike<number>, radius = 0): void {
     const i = this.n;
@@ -375,6 +379,8 @@ class Cells {
     this.slot[i] = slot;
     this.radius[i] = radius;
     for (let k = 0; k < 6; k += 1) this.box[i * 6 + k] = box[k]!;
+    this.cap = grow(this.cap, (i + 1) * HORIZON_ITEM_STRIDE, (k) => new Float64Array(k));
+    capOfBox(box, 0, (box[0]! + box[3]!) / 2, (box[2]! + box[5]!) / 2, this.cap, i * HORIZON_ITEM_STRIDE);
     this.n = i + 1;
   }
 }
@@ -406,6 +412,8 @@ const HELD = 'heldBalloons';
 interface Sized {
   frame: number;
   is: boolean;
+  /** Below the horizon, itself, though what it is part of may stand above it. */
+  under: boolean;
   readonly least: number;
   readonly crowd: boolean;
   /** The child it is part of, who is hidden whole. */
@@ -427,7 +435,6 @@ class Squares {
   box = new Float64Array(64 * 6);
   cap = new Float64Array(64 * HORIZON_ITEM_STRIDE);
   dirty: number[] = [];
-  private readonly caps = new HorizonCap();
 
   slot(square: number): number {
     let s = this.slotOf.get(square);
@@ -467,15 +474,21 @@ class Squares {
       const o = slot * 6;
       const box = this.box;
       const square = this.id[slot]!;
-      const cap = this.caps.reset(squareMinX(square) + CULL_SQUARE_M / 2, box[o + 1]!, squareMinZ(square) + CULL_SQUARE_M / 2);
-      for (let c = 0; c < 8; c += 1) cap.addSphere(box[o + (c & 1 ? 3 : 0)]!, box[o + 1 + (c & 2 ? 3 : 0)]!, box[o + 2 + (c & 4 ? 3 : 0)]!, 0);
-      cap.write(this.cap, slot * HORIZON_ITEM_STRIDE);
+      capOfBox(box, o, squareMinX(square) + CULL_SQUARE_M / 2, squareMinZ(square) + CULL_SQUARE_M / 2, this.cap, slot * HORIZON_ITEM_STRIDE);
     }
     this.dirty.length = 0;
   }
 }
 
 const triBox = new Float64Array(6);
+const capScratch = new HorizonCap();
+
+/** Writes the horizon's record of the box at `box[o]`, all eight corners of it, aimed at world `x`, `z`. */
+function capOfBox(box: ArrayLike<number>, o: number, x: number, z: number, out: Float64Array, at: number): void {
+  const cap = capScratch.reset(x, box[o + 1]!, z);
+  for (let c = 0; c < 8; c += 1) cap.addSphere(box[o + (c & 1 ? 3 : 0)]!, box[o + 1 + (c & 2 ? 3 : 0)]!, box[o + 2 + (c & 4 ? 3 : 0)]!, 0);
+  cap.write(out, at);
+}
 const boundScratch = new Vector3();
 
 /** Whether three draws this node itself. */
@@ -566,6 +579,7 @@ abstract class Filed implements Drawn {
       const state = cull.squareState(view, cells.slot[c]!);
       if (state === OUT) continue;
       if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6, view.end) === OUT) continue;
+      if (view.horizon && view.eye.hides(cells.cap, c * HORIZON_ITEM_STRIDE)) continue;
       let level = 0;
       if (levels || least > 0) {
         // To the eye, in every pass: what the picture leaves out throws no shadow either.
@@ -1188,7 +1202,7 @@ class Unfiled implements Drawn {
       const r = radius * maxScaleOf(a, o) * meshScale + this.within;
       let inside = true;
       for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
-      if (inside) return true;
+      if (inside && !(view.horizon && view.eye.hidesSphere(x, y, z, r))) return true;
     }
     return false;
   }
@@ -1670,7 +1684,7 @@ export class ItemCull {
         else original.call(renderer, camera, scene, geometry, material, object, group);
         return;
       }
-      if (this.isTooSmall(object as Mesh)) return;
+      if (this.isTooSmall(object as Mesh) || (camera === this.mainCamera && this.isUnder(object as Mesh))) return;
       record.draw(this, camera, scene as Scene, geometry, material, object as Mesh, group);
     };
     // Outermost: a light that has its shadows drawn beside the scene's asks through the renderer too (`BulbLight`).
@@ -1699,7 +1713,14 @@ export class ItemCull {
     if (size === undefined) this.sizes.set(object, (size = this.sizeOf(object)));
     if (size.frame === this.frame) return size.is;
     size.frame = this.frame;
+    size.under = false;
     return (size.is = this.smallNow(object, size) && !isLit(object));
+  }
+
+  /** Whether a thing's own bound is all below the horizon, so not in the picture; its shadow may be. */
+  private isUnder(object: Mesh): boolean {
+    this.isTooSmall(object);
+    return this.sizes.get(object)!.under;
   }
 
   private sizeOf(object: Mesh): Sized {
@@ -1718,7 +1739,7 @@ export class ItemCull {
     }
     // The crowd leaves out its own children, each whole.
     const crowd = object.name.startsWith('crowd:');
-    return { frame: -1, is: false, least: child || never || crowd ? UNSEEN_PX : leastFor(object), crowd, child: never ? null : child, childSmall: false };
+    return { frame: -1, is: false, under: false, least: child || never || crowd ? UNSEEN_PX : leastFor(object), crowd, child: never ? null : child, childSmall: false };
   }
 
   private smallNow(object: Mesh, size: Sized): boolean {
@@ -1750,13 +1771,13 @@ export class ItemCull {
       const away = Math.abs(w[0]! * at.center.x + w[1]! * at.center.y + w[2]! * at.center.z + w[3]!) - Math.max(0, at.radius - each) * Math.hypot(w[0]!, w[1]!, w[2]!);
       return each > 0 && away > 1e-6 && tooSmall((each * this.mainView.lens * HALF_HEIGHT_PX) / away, size.is, size.least);
     }
-    const pixels = this.pixelsAcross(
-      bound.radius * maxScaleOf(e),
-      e[0]! * x + e[4]! * y + e[8]! * z + e[12]!,
-      e[1]! * x + e[5]! * y + e[9]! * z + e[13]!,
-      e[2]! * x + e[6]! * y + e[10]! * z + e[14]!,
-    );
-    return tooSmall(pixels, size.is, size.least);
+    const radius = bound.radius * maxScaleOf(e);
+    const wx = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+    const wy = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
+    const wz = e[2]! * x + e[6]! * y + e[10]! * z + e[14]!;
+    // What is filed has been asked cell by cell.
+    size.under = !((object as Recorded)[RECORD] instanceof Filed) && this.mainView.eye.hidesSphere(wx, wy, wz, radius);
+    return tooSmall(this.pixelsAcross(radius, wx, wy, wz), size.is, size.least);
   }
 
   /** How big a sphere is to the eye, in radius. Behind it, it has no size on the screen, but its shadow may: its size as far in front. */
@@ -2178,7 +2199,7 @@ export class ItemCull {
     if (!this.armed) return { kind: 'whole' };
     for (let at: Object3D | null = object; at; at = at.parent) if (this.wholes.get(at)?.in.visibleIn(this.mainView) === false) return { kind: 'none' };
     if (record === undefined) return this.plannedAsOne(object);
-    if (this.isTooSmall(object as Mesh)) return { kind: 'none' };
+    if (this.isTooSmall(object as Mesh) || this.isUnder(object as Mesh)) return { kind: 'none' };
     if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };
     if (record instanceof RoamerMember) return record.roamer.hidden(this) ? { kind: 'none' } : this.plannedAsOne(object);
     if (record instanceof Unfiled) return record.seenIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };

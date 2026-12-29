@@ -37,6 +37,7 @@ import { standFrameInPlot, type AnchorPlots } from '../AnchorPlots';
 import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type RideExit, type RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 
+import { BALL_PIT_SECRET, discoverSecret } from '../../state';
 import { BallPit } from './BallPit';
 import { registerBallPitForCrowd } from '../../entities/npc/activities/crowdBallPit';
 import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
@@ -1399,7 +1400,7 @@ export class Building implements GameSystem {
     const player = this.player;
     if (!player || player.riding) return;
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
-    if (this.ballPit.kick(player.position, forward) > 0) player.kickBalls();
+    if (this.ballPit.kick(player.position, forward, true) > 0) player.kickBalls();
   }
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
@@ -1411,6 +1412,7 @@ export class Building implements GameSystem {
     return buildingInteractZones({
       grownUp: this.grownUp.root,
       shopFront: (unitId) => this.units.getGroup(unitId),
+      shopRests: (unitId) => this.shops.stall(unitId)?.view.resting ?? false,
       liftDoors: (floor) => this.liftAlcoves[floor]?.leaves ?? [],
       toilet: this.toilets.pan,
       inside: this.inside,
@@ -1589,6 +1591,7 @@ export class Building implements GameSystem {
     // the bridges, the terrain — read from the same solids her body stands on.
     player.groundSampler = (x, z, y) => this.groundNear(x, z, y);
     this.ballPit.attachPlayer(player);
+    this.ballPit.onEmptied = () => discoverSecret(BALL_PIT_SECRET);
     // **Chase, not first person** (Jim, 5 August 2026). Same shared camera,
     // mounted behind and above the seat, looking along the chute with only a
     // little look-around — the point of this view is watching *her* go down the
@@ -1676,7 +1679,7 @@ export class Building implements GameSystem {
     // The pit's balls drawn where their bodies are, wherever she is: only the
     // ones the physics has awake are read, so a sleeping pile costs nothing,
     // and a ball thrown out goes home while she is elsewhere.
-    this.ballPit.update();
+    this.ballPit.update(dt);
     // Deliberately above the `!player` return: the fire burns whether or not
     // anybody is standing in the room, which is also what makes it screenshot.
     this.castle?.fire.update(elapsed);

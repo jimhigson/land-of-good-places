@@ -1,18 +1,19 @@
 import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { KidHandle } from '../../../art/models/kid';
 import type { Expression } from '../../../art/style/faces';
-import { biteAt, EAT_BITES, playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playSurpriseChime } from '../../../ui/chime';
-import { openBigMouth, type BigMouth } from '../bigMouth';
+import { EAT_BITES, playBite, playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playSurpriseChime } from '../../../ui/chime';
+import type { KeebKerbMouth } from '../../keebKerb/mouth';
 import { biggestThatFits } from '../fits';
 import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
-import { SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
+import { KEEB_KERB_SIZE, SEAT_HEIGHT, STOOL_HEIGHT, TABLE_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
-import { createAir, flyIn, morsel, type Morsel } from '../swallow';
-import { LINED_UP, swell, type Flight } from '../timetable';
+import { createAir, flyIn, morsel, type Morsel, type Way } from '../swallow';
+import { LINED_UP, swell, talking, type Flight } from '../timetable';
 import { reachOut } from '../reach';
+import { endOnPets, shareOut } from '../share';
 import { holdOut, shouldersOf } from './hands';
-import { AT, CLOTH_FLIGHT, flights, type Menu, mouthFor, mouthOpen } from './script';
+import { AT, BITES, LINES, PET_BITES, PETS_EAT, CLOTH_FLIGHT, flights, type Menu, mouthFor, mouthOpen } from './script';
 import { DINNER_SHOTS } from './shots';
 
 /**
@@ -26,7 +27,6 @@ const HER_X = -2.15;
 const HIS_X = 2.12;
 const TO_CAMERA = 0.4;
 /** How wide he is, metres, before dinner, and how much bigger after. */
-const HIS_WIDTH = 1.4;
 const GROWS = 0.4;
 /** He turns this much more to the camera to eat, so his open mouth is seen. */
 const TURNS = 0.4;
@@ -38,6 +38,8 @@ const BUNCHED: Readonly<Vector3> = new Vector3(0.36, 1.3, 0.4);
 /** Where his hand goes from his shoulder, in his own frame: out with the biscuit, and to his mouth. */
 const HELD_UP: Readonly<Vector3> = new Vector3(0.6, 0.3, 0.74);
 const TO_HIS_MOUTH: Readonly<Vector3> = new Vector3(-0.5, 0.32, 0.9);
+/** Where her pets' bit was in his half. */
+const END_OF_HIS: Readonly<Vector3> = new Vector3(0.11, 0.04, 0.21);
 /** After it is all over: the last of it is held until the curtain is down. */
 const AFTER = AT.end + 9;
 
@@ -46,7 +48,7 @@ export interface DinnerCast extends Cast {
 }
 
 export interface DinnerStage extends StoryStage {
-  readonly mouth: BigMouth;
+  readonly mouth: KeebKerbMouth;
   readonly flights: readonly Flight[];
   /** All he eats and when, in order, the tablecloth last. */
   readonly eaten: readonly { readonly thing: Group; readonly flight: Flight; readonly small: number }[];
@@ -58,18 +60,18 @@ export interface DinnerStage extends StoryStage {
 export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): DinnerStage {
   const room = createRoom();
   const { scene, lamp, put } = room;
-  const eye = createEye(DINNER_SHOTS, AT.end);
+  const eye = createEye(endOnPets(DINNER_SHOTS, pets.length, PETS_EAT), AT.end);
 
   // ---- the room
-  put('table', 0, 0, 0);
+  const table = put('table', 0, 0, 0);
   // Its back clear of the back of her head.
-  put('chair', HER_X - 0.22, 0, -0.07, Math.PI / 2 - TO_CAMERA);
-  put('stool', HIS_X, 0, 0);
+  const chair = put('chair', HER_X - 0.22, 0, -0.07, Math.PI / 2 - TO_CAMERA);
+  const stool = put('stool', HIS_X, 0, 0);
 
   // ---- the feast
   const top = TABLE_HEIGHT + 0.03;
   const cloth = put('cloth', 0, 0, 0);
-  const plateAt = new Vector3(-1.02, top, 0.12);
+  const plateAt = new Vector3(-0.96, top, 0.12);
   const plate = put('plate', plateAt.x, top, plateAt.z);
   const laid: Morsel[] = [];
   const lay = (name: string, x: number, y: number, z: number, yaw: number): void => {
@@ -88,15 +90,17 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   const roomy = { across: 0.4, up: 0.3 };
   const need = (one: Morsel): number => -biggestThatFits(one.corners, one.middle, roomy, 9);
   const hersToo = laid.pop()!;
+  /** Up over her hands, and flat until it is. */
+  const hersGoes: Way = { by: new Vector3(-0.25, 2, 0.45), turned: hersToo.facing };
   const feast = [...laid.sort((a, b) => need(a) - need(b)), hersToo];
   const going = flights(feast.length);
 
   // ---- him
-  him.setSize(HIS_WIDTH);
+  him.setSize(KEEB_KERB_SIZE);
   him.root.position.set(HIS_X, STOOL_HEIGHT + 0.05, 0);
   him.root.rotation.y = -Math.PI / 2 + TO_CAMERA;
   scene.add(him.root);
-  const mouth = openBigMouth(him.root);
+  const { mouth } = him;
   const hisArm = him.root.getObjectByName('keebKerb-arm-L')!;
   const hisHand = him.root.getObjectByName('keebKerb-hand-L')!;
   const hisArmAtRest = hisArm.quaternion.clone();
@@ -121,7 +125,16 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     return half;
   };
   const left = biscuit('lefthalf');
-  const right = biscuit('righthalf');
+  // Her pets have the end of his.
+  const right = pets.length === 0 ? biscuit('righthalf') : put('rightshort', 0, 0, 0);
+  if (pets.length > 0) right.add(room.make('righthalf2'), room.make('righthalf3'));
+  const shared = shareOut(room, pets, {
+    name: 'petbit',
+    size: 1.15,
+    flight: (i) => ({ from: AT.share + 0.15 + i * 0.16, to: AT.share + 1.35 + i * 0.16 }),
+    bites: PET_BITES,
+    tipped: 1.15,
+  });
   const air = createAir(room, mouth);
 
   const crown = new Vector3();
@@ -133,26 +146,25 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   const across = new Matrix4();
   const inward = new Vector3();
 
-  const bites = Array.from({ length: EAT_BITES }, (_, n) => AT.munch + biteAt(n));
   const faceOf = (at: number): Expression => {
     const blinking = at % 3.3 > 3.18;
     if (at < AT.taste) return blinking ? 'blink' : at > AT.tada ? 'happy' : 'neutral';
     if (at < AT.full + 1) return 'surprised';
     if (at < AT.hidden) return blinking ? 'blink' : 'sad';
     // A big open mouth for each bite.
-    if (bites.some((bite) => at > bite - 0.22 && at < bite + 0.06)) return 'surprised';
+    if (BITES.some((bite) => at > bite - 0.22 && at < bite + 0.06)) return 'surprised';
     return blinking ? 'blink' : 'happy';
   };
 
   /** Him, `at` seconds in, and where that puts his mouth. */
-  const poseHim = (at: number, dt: number, open = mouthOpen(at, going)): void => {
+  const poseHim = (at: number, dt: number, open = Math.max(mouthOpen(at, going) + swell(at, AT.munch - 0.2, AT.cheer, 0.1) * 0.5 * Math.abs(Math.cos((at - AT.munch) * 5)), talking(at, LINES))): void => {
     const breath = Math.max(swell(at, AT.taste - 0.1, AT.taste + 0.95, 0.25, 0.1), swell(at, AT.breathe, CLOTH_FLIGHT.to, 0.5, 0.12));
     const stuffed = MathUtils.smoothstep(at, AT.breathe, AT.full) * (1 - 0.45 * MathUtils.smoothstep(at, AT.burp, AT.oops));
     const gulp = going.reduce((most, flight) => Math.max(most, swell(at, flight.to, flight.to + 0.16, 0.06, 0.1)), swell(at, CLOTH_FLIGHT.to, CLOTH_FLIGHT.to + 0.3, 0.08, 0.2));
     const pleased = swell(at, AT.tada, AT.hungry, 0.3) + swell(at, AT.hidden, AFTER, 0.3) * (1 - swell(at, AT.lift, AT.cheer, 0.2));
-    const burp = swell(at, AT.burp, AT.burp + 0.5, 0.08, 0.3);
+    const burp = swell(at, AT.burp, AT.burp + 0.5, 0.12, 0.3);
     const munching = swell(at, AT.munch, AT.cheer, 0.2);
-    him.setSize(HIS_WIDTH * (1 + GROWS * stuffed));
+    him.setSize(KEEB_KERB_SIZE * (1 + GROWS * stuffed));
     him.root.position.y = STOOL_HEIGHT + 0.05 + pleased * Math.abs(Math.sin(at * 5.2)) * 0.12;
     him.root.position.x = HIS_X - breath * 0.12;
     him.root.rotation.y = -Math.PI / 2 + TO_CAMERA + TURNS * (swell(at, AT.eyeing, AT.breathe, 0.6) + swell(at, AT.breathe, AT.share + 0.4, 0.6));
@@ -161,6 +173,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
       dt,
       stride: 0,
       inhale: Math.max(breath, burp),
+      mouthOpen: open,
       full: Math.min(1, stuffed + munching * Math.abs(Math.sin(at * 9)) * 0.5),
       puff: stuffed * 0.55 * (1 - burp * 0.6),
       squash: gulp * 0.4 + burp,
@@ -184,7 +197,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     const toMouth = swell(at, AT.lift, AT.cheer + 0.3, AT.munch - AT.lift, 0.3);
     reachOut(hisArm, hisHand, hisArmAtRest, at3.lerpVectors(HELD_UP, TO_HIS_MOUTH, toMouth), holding);
     him.root.updateMatrixWorld(true);
-    mouth.place(open);
+    mouth.place();
   };
 
   // How big each may be to go through his mouth, as it will be when it gets there.
@@ -203,7 +216,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     // ---- everything he eats
     going.forEach((flight, k) => {
       const one = feast[k]!;
-      flyIn(one, mouth, flight, at, k);
+      flyIn(one, mouth, flight, at, k, one === hersToo ? hersGoes : undefined);
       // A tremble before it goes, once he is breathing in.
       if (at > AT.breathe && at < flight.from) {
         one.thing.position.x += Math.sin(at * 41 + k * 2) * 0.015;
@@ -223,8 +236,8 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     const catching = MathUtils.smootherstep(at, AT.share, AT.caught) * (1 - MathUtils.smoothstep(at, AT.cheer, AT.cheer + 0.4));
     const lift = MathUtils.smootherstep(at, AT.lift, AT.munch - 0.25);
     // The less there is left, the higher her hands come up with it.
-    const last = bites.reduce((sum, bite, n) => sum + [0, 0.4, 0.6][n]! * MathUtils.smoothstep(at, bite - 0.35, bite - 0.05), 0);
-    const biting = bites.reduce((most, bite) => Math.max(most, swell(at, bite - 0.2, bite + 0.2, 0.18)), 0);
+    const last = BITES.reduce((sum, bite, n) => sum + [0, 0.4, 0.6][n]! * MathUtils.smoothstep(at, bite - 0.35, bite - 0.05), 0);
+    const biting = BITES.reduce((most, bite) => Math.max(most, swell(at, bite - 0.2, bite + 0.2, 0.18)), 0);
     const looking = swell(at, AT.caught - 0.2, AT.lift + 0.2, 0.3);
     her.root.position.set(HER_X + wind * 0.1, herSeat + eager * Math.abs(Math.sin(at * 7)) * 0.05, 0);
     her.body.rotation.x = wind * 0.14 + Math.sin(at * 1.7) * 0.012;
@@ -245,7 +258,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     // ---- the biscuit: out from behind him and up in his hand, snapped, and
     // her half over to her two hands; then each to its own mouth.
     const found = MathUtils.smootherstep(at, AT.hidden, AT.hidden + 0.7);
-    const bitten = at < AT.munch ? 0 : bites.filter((bite) => at >= bite).length;
+    const bitten = at < AT.munch ? 0 : BITES.filter((bite) => at >= bite).length;
     left.visible = right.visible = found > 0 && bitten < EAT_BITES;
     if (left.visible) {
       const parted = MathUtils.smoothstep(at, AT.snap, AT.snap + 0.25);
@@ -271,14 +284,20 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     }
 
     // ---- her pets, watching it go, and sliding a little towards him
-    guests.pose(at, dt, { face, look: [HIS_X * 0.4, 2.6], hop: eager + swell(at, AT.share, AFTER, 0.3), wind });
+    const chew = shared.chewing(at);
+    guests.pose(at, dt, { face, look: [HIS_X * 0.4, 2.6], hop: eager + swell(at, AT.share, AFTER, 0.3) * (1 - 0.8 * chew), wind, chew });
+    shared.pose(at, (into, turned) => right.getWorldQuaternion(turned) && right.localToWorld(into.copy(END_OF_HIS)), found);
     lamp.rotation.z = Math.sin(at * 1.3) * 0.03 - wind * 0.3;
+
+    // ---- and last her pets, with nobody in front of them
+    const alone = pets.length > 0 && at >= PETS_EAT;
+    for (const one of [table, chair, stool, plate, him.root, her.root]) one.visible = !alone;
+    if (alone) left.visible = right.visible = false;
 
     // ---- the air
     air.pose(at, breath);
     eye.aim(at);
     eye.camera.updateMatrixWorld();
-    mouth.open(mouthOpen(at, going) + swell(at, AT.munch - 0.2, AT.cheer, 0.1) * 0.5 * Math.abs(Math.cos((at - AT.munch) * 5)), eye.camera.position);
   };
 
   pose(0, 0);
@@ -295,6 +314,7 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
       [AT.burp, playBurp],
       [AT.hidden + 0.2, playOpenChime],
       [AT.munch, playEatingSound],
+      ...(pets.length > 0 ? PET_BITES.slice(1).map((bite): Cue => [bite, playBite]) : []),
     ],
     mouth,
     flights: going,
@@ -304,7 +324,6 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     pose,
     resize: eye.resize,
     dispose() {
-      mouth.dispose();
       him.dispose();
       her.dispose?.();
       guests.dispose();

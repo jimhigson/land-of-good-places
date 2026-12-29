@@ -14,9 +14,16 @@ export function isStoryName(name: string | null): name is StoryName {
   return (STORY_NAMES as readonly (string | null)[]).includes(name);
 }
 
-/** The first she has not seen; when she has seen them all, the one she saw longest ago. `seen`: the latest last. */
-export function nextStory(seen: readonly string[]): StoryName {
-  return STORY_NAMES.find((name) => !seen.includes(name)) ?? seen.filter(isStoryName)[0] ?? STORY_NAMES[0];
+/**
+ * Never the one that began last, whether she saw it out or left (Jim, 29 Dec 2026: *"the user gets the
+ * next one next time even if they skipped it"*). The first that has never begun for her; after
+ * that, one she has yet to see to its end, so that the secret stays in reach; and then the one
+ * that began longest ago. Both lists: the latest last.
+ */
+export function nextStory({ keebStories: seen, keebStoriesBegun: begun }: Pick<typeof saveFlags, 'keebStories' | 'keebStoriesBegun'> = saveFlags): StoryName {
+  const known = begun.filter(isStoryName);
+  const others = known.slice(0, -1);
+  return STORY_NAMES.find((name) => !known.includes(name)) ?? others.find((name) => !seen.includes(name)) ?? others[0]!;
 }
 
 /** What he says at his door when it is the next: he asks her in for that. */
@@ -27,6 +34,11 @@ export const INVITES: Readonly<Record<StoryName, readonly string[]>> = {
   hide: ['Come in and play!', 'I am good at hiding!'],
   hiccups: ['Come in for fizzy juice!', 'I made fizzy juice!'],
 };
+
+/** The curtain is open on it: the next time she comes there is another. */
+export function beganStory(name: StoryName): void {
+  saveFlags.markKeebStoryBegun(name);
+}
 
 /** She has watched it to its end: it goes in her save, and the last of them all gives her the secret. */
 export function sawStory(name: StoryName): void {
@@ -44,11 +56,11 @@ let asked: Showing | null = null;
 
 /** The next time she goes in is a link's doing: `/keeb-story?story=tidy`, or with no name whichever is next. */
 export function askForStory(name: StoryName | null): void {
-  asked = { name: name ?? nextStory(saveFlags.keebStories), counts: false };
+  asked = { name: name ?? nextStory(), counts: false };
 }
 
 export function takeStory(): Showing {
-  const showing = asked ?? { name: nextStory(saveFlags.keebStories), counts: true };
+  const showing = asked ?? { name: nextStory(), counts: true };
   asked = null;
   return showing;
 }

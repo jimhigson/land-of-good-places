@@ -6,17 +6,17 @@ import { blinking, createHer, type HerPose } from '../her';
 import { createHim, type HimPose } from '../him';
 import { createRoom, seatGuests } from '../room';
 import { createEye } from '../shots';
+import { KEEB_KERB_SIZE } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
-import { createAir, flyIn, morsel } from '../swallow';
-import { ease, LINED_UP, swell, through } from '../timetable';
-import { AT, flights, IN_THE_BOX, sneezed, TOYS } from './script';
+import { createAir, flyIn, morsel, type Way } from '../swallow';
+import { ease, LINED_UP, swell, through, talking } from '../timetable';
+import { AT, LINES, flights, IN_THE_BOX, OVER_THE_BOX, sneezed, TOYS } from './script';
 import { TIDY_SHOTS } from './shots';
 
 /** Where they stand, and where she goes to put one away. */
 const HER = [-1.2, 0.4] as const;
-const AT_THE_BOX = [-1.22, -0.6] as const;
+const AT_THE_BOX = [-1.7, -0.6] as const;
 const HIS_X = 1.12;
-const HIS_WIDTH = 1.3;
 /** As round as he gets, on top of his own puffing up. */
 const GROWS = 0.3;
 const AFTER = AT.end + 9;
@@ -24,6 +24,12 @@ const AFTER = AT.end + 9;
 const UP: Readonly<Vector3> = new Vector3(0.62, 0.78, 0.2);
 const UP_R: Readonly<Vector3> = new Vector3(-0.62, 0.78, 0.2);
 const OUT_R: Readonly<Vector3> = new Vector3(-0.8, 0.05, 0.95);
+/** The way to his mouth of those that would go through somebody: the hoop stood on its edge, between her and her pets. */
+const WAYS: Readonly<Record<string, Way>> = {
+  hoop: { by: new Vector3(-0.8, 1.5, -1.4), turned: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2) },
+  teddy: { by: new Vector3(-0.2, 1.2, 0.15), turned: new Quaternion() },
+  ball: { by: new Vector3(1.6, 0.7, 1.8), turned: new Quaternion() },
+};
 
 export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): StoryStage {
   const room = createRoom();
@@ -39,8 +45,8 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
   const going = flights(TOYS.length);
   const toys = TOYS.map(({ name, lies: [x, y, z, yaw], lands: [lx, ly, lz, rx, ry, rz] }, k) => {
     const thing = put(name, x, y, z, yaw);
-    // Hers goes in from where she put it.
-    if (name === 'teddy') thing.position.set(...IN_THE_BOX);
+    // Hers goes in from over the box she put it in.
+    if (name === 'teddy') thing.position.set(...OVER_THE_BOX);
     return {
       name,
       one: morsel(thing),
@@ -91,7 +97,7 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
       // A ball does not stand quite still.
       tip: stuffed * Math.sin(at * 2.6) * 0.07 * shake,
       tilt: -0.2 * ah + 0.1 * swell(at, AT.choo, AT.choo + 0.6, 0.06, 0.4),
-      width: HIS_WIDTH * (1 + GROWS * stuffed),
+      width: KEEB_KERB_SIZE * (1 + GROWS * stuffed),
       inhale: Math.max(breath, ah * 0.9, choo),
       full: stuffed,
       puff: stuffed + ah * 0.12,
@@ -109,7 +115,7 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
         : at < AT.sock ? 'surprised'
         : at < AT.oops ? 'shy'
         : 'gleeful',
-      open: openTo ?? Math.max(breath * (0.9 + 0.1 * stuffed), ah * 0.62, choo),
+      open: openTo ?? Math.max(breath * (0.9 + 0.1 * stuffed), ah * 0.62, choo, talking(at, LINES)),
       left: [UP, Math.max(swell(at, AT.help, AT.pick - 0.2, 0.3), proud * 0.8)],
       right: at < AT.oops ? [UP_R, Math.max(swell(at, AT.help, AT.pick - 0.2, 0.3), proud * 0.8)] : [OUT_R, ease(at, AT.oops, AT.oops + 0.5)],
     };
@@ -145,15 +151,16 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
     return {
       x: MathUtils.lerp(HER[0], AT_THE_BOX[0], away) + wind * 0.08 - blown * 0.18,
       z: MathUtils.lerp(HER[1], AT_THE_BOX[1], away),
-      yaw: 0.65 - 0.3 * ease(at, AT.sock, AT.oops) + 0.95 * swell(at, AT.carry - 0.2, AT.faster + 0.5, 0.35, 0.5),
+      yaw: 0.65 - 0.3 * ease(at, AT.sock, AT.oops) + 0.92 * swell(at, AT.carry - 0.2, AT.faster + 0.5, 0.35, 0.5),
       lift: (cheer + laugh * 0.7) * Math.abs(Math.sin(at * 6)) * 0.09,
       walking: moving,
-      walked: 0.95 * (there + back),
-      lean: stoop * 0.4 - wind * 0.14 - blown * 0.26 + swell(at, AT.drop - 0.1, AT.drop + 0.5, 0.25) * 0.25,
+      walked: 1.45 * (there + back),
+      lean: stoop * 0.3 - wind * 0.14 - blown * 0.26,
       nod: stoop * 0.3 - puzzled * 0.3 + laugh * Math.sin(at * 14) * 0.05,
       turn: puzzled * Math.sin((at - AT.sock) * 5) * 0.2,
       hold: holding,
-      cheer,
+      // Up as she lets it go over the edge of the box.
+      cheer: Math.max(cheer, swell(at, AT.drop, AT.drop + 0.7, 0.25, 0.3) * 0.5),
       face: herFace(at),
     };
   };
@@ -165,7 +172,7 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
     for (const [k, one] of toys.entries()) {
       const { thing, size } = one.one;
       if (at < AT.choo) {
-        flyIn(one.one, him.mouth, one.flight, at, k);
+        flyIn(one.one, him.mouth, one.flight, at, k, WAYS[one.name]);
         // A tremble before it goes, once he is breathing in.
         if (at > AT.breathe && at < one.flight.from) {
           thing.position.x += Math.sin(at * 41 + k * 2) * 0.015 * shake;
@@ -179,26 +186,40 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
       if (!thing.visible) continue;
       to.copy(one.land);
       turn.copy(one.landed);
-      if (one === teddy) him.crown(to, 0.08);
-      if (one === hoop) to.set(figure.root.position.x, 0.34, figure.root.position.z);
+      if (one === teddy) him.crown(to, 0.15);
       from.copy(him.mouth.middle).addScaledVector(him.mouth.out, 0.2);
+      // Clear of his own face on its way up on to his head.
+      if (one === teddy) from.addScaledVector(him.mouth.out, Math.sin(Math.min(1, u * 1.6) * Math.PI) * 1.3);
       thing.position.lerpVectors(from, to, u);
       const high = Math.max(1, 2.6 - to.y * 0.4);
       const settle = through({ from: one.out.to, to: one.out.to + 0.45 }, at);
       thing.position.y += Math.sin(u * Math.PI) * high + Math.abs(Math.sin(settle * Math.PI * 2)) * 0.16 * (1 - settle);
       thing.quaternion.copy(turn).multiply(upright.setFromAxisAngle(one.spin, (1 - u) * (1 - u) * 11));
       thing.scale.setScalar(MathUtils.lerp(one.one.small * 0.6, size, Math.min(1, u * 3)));
+      if (one === hoop) {
+        // Out in front of him, up over his head, and flat down round him.
+        const over = Math.min(1, u / 0.62);
+        from.addScaledVector(him.mouth.out, Math.sin(over * Math.PI) * 1.5);
+        thing.position.lerpVectors(from, to.set(figure.root.position.x, 2.7, figure.root.position.z), over * over);
+        thing.position.y += Math.sin(over * Math.PI) * 0.9;
+        thing.position.y = MathUtils.lerp(thing.position.y, 0.34, ease(u, 0.62, 1));
+        thing.quaternion.setFromAxisAngle(one.spin, (1 - over) * (1 - over) * 11);
+      }
     }
-    // ---- the one she puts away: up into her hands, across, and into the box
+    // ---- the one she puts away: up into her hands, across, over the edge of the box, and down into it; and up out of it again
+    const { thing: bear, home } = teddy.one;
     if (at < AT.breathe) {
-      const { thing, home } = teddy.one;
       const up = ease(at, AT.pick + 0.1, AT.carry);
-      const down = ease(at, AT.drop, AT.drop + 0.45);
-      thing.position.copy(teddy.lies).lerp(inFront(0.26, -0.34), up);
-      // Across, over the edge of it, and then down.
-      const high = MathUtils.lerp(thing.position.y, home.y, down ** 3) + Math.sin(down * Math.PI) * 0.12;
-      thing.position.lerp(home, down).setY(high);
-      thing.rotation.set(0, 0.3 + kid.root.rotation.y * up * (1 - down), 0);
+      // Out in front of her, up over the edge, and down between its sides.
+      const across = 1 - (1 - through({ from: AT.drop, to: AT.drop + 0.65 }, at)) ** 1.4;
+      bear.position.copy(teddy.lies).lerp(inFront(0.24, -0.5), up).lerp(home, across);
+      if (across > 0) {
+        bear.position.y = MathUtils.lerp(to.y, home.y + 0.25, ease(across, 0.14, 0.45));
+        bear.position.y = MathUtils.lerp(bear.position.y, IN_THE_BOX[1], ease(across, 0.78, 1));
+      }
+      bear.rotation.set(0, 0.3 + kid.root.rotation.y * up * (1 - across), 0);
+    } else if (at < teddy.flight.from) {
+      bear.position.y = MathUtils.lerp(IN_THE_BOX[1], home.y, ease(at, teddy.flight.from - 0.5, teddy.flight.from));
     }
     // ---- what the sneeze puts on her
     sock.one.thing.visible = sock.one.thing.visible && at < AT.choo;
@@ -244,7 +265,6 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
     if (at > AT.choo + 0.9) crown.y += 0.55;
     eye.aim(at);
     eye.camera.updateMatrixWorld();
-    him.seenFrom(eye.camera.position);
   };
 
   const cues: readonly Cue[] = [

@@ -5,6 +5,8 @@ import type { Sauce } from './saucePlan';
 /** On the chips, and in its bottle. */
 export const SAUCE_COLOURS = { ketchup: 0xd8232c, mayo: 0xfff3cf, spicy: 0xf27a1a } as const satisfies Record<Sauce, number>;
 
+export const SALT_COLOUR = 0xffffff;
+
 /** What colour each part of `chipStall.glb` is, and so which parts it must have. */
 export const CHIP_STALL_COLOURS = {
   box: 0xe0393f,
@@ -27,8 +29,14 @@ export const CHIP_STALL_COLOURS = {
   carton_white: ART.cream,
   chip: 0xffc93f,
   chip_half: 0xffc93f,
-  /** Told its colour by what she put on. */
-  chip_sauce: SAUCE_COLOURS.ketchup,
+  far_ketchup: SAUCE_COLOURS.ketchup,
+  far_ketchup_cap: ART.cream,
+  far_mayo: SAUCE_COLOURS.mayo,
+  far_mayo_cap: 0x3f7fd0,
+  far_spicy: SAUCE_COLOURS.spicy,
+  far_spicy_cap: 0x4f9c45,
+  far_salt: 0xbfe6f5,
+  far_salt_cap: 0xaeb6c4,
 } as const;
 export type ChipStallPart = keyof typeof CHIP_STALL_COLOURS;
 
@@ -49,6 +57,11 @@ export const BOTTLE_COLOURS = {
   spicy_label: 0xffdc74,
   spicy_chilli: 0xd8232c,
   spicy_stalk: 0x4f9c45,
+  salt_body: 0xbfe6f5,
+  salt_cap: 0xaeb6c4,
+  salt_holes: 0x4a3a52,
+  salt_label: 0x3f7fd0,
+  salt_crystal: 0xffffff,
 } as const;
 
 /** How much of their own colour things in the stall, and who keeps it, show in its shade. */

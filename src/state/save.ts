@@ -200,6 +200,8 @@ export interface SavedFlags {
    * (`minigames/keebStories/names.ts`). Absent means none.
    */
   readonly keebStories?: readonly string[];
+  /** The stories that have begun for her there, seen out or not, by name, the latest last: what comes next is reckoned from it. Absent, from an older save: only those she has seen. */
+  readonly keebStoriesBegun?: readonly string[];
 }
 
 /**
@@ -794,6 +796,7 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'reptileBabiesFound', readIndexList(value['reptileBabiesFound']));
   put(flags, 'longBook', readLongBook(value['longBook']));
   put(flags, 'keebStories', readNames(value['keebStories']));
+  put(flags, 'keebStoriesBegun', readNames(value['keebStoriesBegun']));
   return flags;
 }
 

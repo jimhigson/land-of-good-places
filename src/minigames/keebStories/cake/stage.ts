@@ -4,11 +4,12 @@ import { playBite, playBreathIn, playBurp, playGulp, playLiftDing, playOpenChime
 import { blinking, createHer, type HerPose } from '../her';
 import { createHim, type HimPose } from '../him';
 import { createRoom, seatGuests } from '../room';
+import { endOnPets, shareOut } from '../share';
 import { createEye } from '../shots';
-import { STOOL_HEIGHT } from '../sizes';
+import { KEEB_KERB_SIZE, STOOL_HEIGHT } from '../sizes';
 import type { Cast, Cue, StoryStage } from '../story';
-import { ease, swell } from '../timetable';
-import { AT, VISITS, type Visit } from './script';
+import { ease, swell, talking } from '../timetable';
+import { AT, LINES, PET_BITES, PETS_EAT, VISITS, type Visit } from './script';
 import { CAKE_SHOTS } from './shots';
 
 const HER = [-1.15, 0.35] as const;
@@ -19,7 +20,6 @@ const STAND = 0.42;
 /** Where he stands by the cake, and out of sight. */
 const HIS_X = 1.55;
 const OFF_X = 4.4;
-const HIS_WIDTH = 1.3;
 const AFTER = AT.end + 9;
 const UP_L: Readonly<Vector3> = new Vector3(0.62, 0.78, 0.2);
 const UP_R: Readonly<Vector3> = new Vector3(-0.62, 0.78, 0.2);
@@ -31,7 +31,7 @@ const SHY_L: Readonly<Vector3> = new Vector3(-0.45, 0.25, 0.9);
 export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): StoryStage {
   const room = createRoom();
   const { scene, lamp, put } = room;
-  const eye = createEye(CAKE_SHOTS, AT.end);
+  const eye = createEye(endOnPets(CAKE_SHOTS, pets.length, PETS_EAT), AT.end);
   const shake = calm ? 0 : 1;
   const him = createHim(figure, room);
   const her = createHer(kid, room, 'afoot');
@@ -39,7 +39,8 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
 
   // ---- the cake, and what is left of it after each bite
   const top = STOOL_HEIGHT * STAND + 0.02;
-  put('stool', CAKE_AT[0], 0, CAKE_AT[1]).scale.set(1.2, STAND, 1.2);
+  const stand = put('stool', CAKE_AT[0], 0, CAKE_AT[1]);
+  stand.scale.set(1.2, STAND, 1.2);
   const cakes = ['bigcake', 'bigcakeb', 'bigcakec', 'bigcaked'].map((name) => {
     const cake = put(name, CAKE_AT[0], top, CAKE_AT[1]);
     cake.scale.setScalar(CAKE_SIZE);
@@ -49,6 +50,14 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
   });
   const cherry = put('bigcherry', 0, 0, 0);
   const slice = put('slice', 0, 0, 0);
+  // Hers to look at a while yet: her pets do not wait.
+  const shared = shareOut(room, pets, {
+    name: 'petcake',
+    size: 1.1,
+    flight: (i) => ({ from: AT.saved + 0.7 + i * 0.16, to: AT.saved + 1.9 + i * 0.16 }),
+    bites: PET_BITES,
+    tipped: 0.35,
+  });
 
   // ---- who he says he is
   const moustache = put('moustache', 0, 0, 0);
@@ -97,7 +106,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
       yaw: MathUtils.lerp(-0.55 - lunge * 0.55, 1.35, leaving) - 0.2 * swell(at, AT.burp, AT.me, 0.3),
       tilt: lunge * 0.4,
       tip: moving && !dressed ? Math.sin(at * 13) * 0.08 : 0,
-      width: HIS_WIDTH * (1 + bittenBy(at) * 0.03),
+      width: KEEB_KERB_SIZE * (1 + bittenBy(at) * 0.03),
       walk: at * 2.6,
       stride: moving && !dressed ? 1 : 0,
       inhale: Math.max(wide, burp, nibble),
@@ -115,7 +124,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
         : at < AT.me ? 'surprised'
         : at < AT.saved ? 'shy'
         : 'gleeful',
-      open: Math.max(wide, burp * 0.7, nibble * 0.6),
+      open: Math.max(wide, burp * 0.7, nibble * 0.6, chewing * 0.16 * Math.abs(Math.sin(at * 10)), talking(at, LINES)),
       left: at < AT.gone ? [UP_L, swell(at, AT.guard, AT.someone, 0.3)] : [SHY_L, shy],
       right: at < AT.gone ? [UP_R, Math.max(swell(at, AT.guard, AT.someone, 0.3), swell(at, VISITS[0].here, VISITS[0].here + 1.4, 0.25) * (0.75 + 0.25 * Math.sin(at * 12)))] : [OUT_R, holding],
     };
@@ -171,8 +180,8 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     pot.visible = at >= AT.plant - 0.2;
     leaves.visible = pot.visible;
     if (moustache.visible) {
-      // On his lip, whatever his mouth does; and it wiggles as he chews.
-      at3.copy(mouth.middle).addScaledVector(mouth.up, mouth.half.up * (how.open ?? 0) + 0.015 * width).addScaledVector(mouth.out, 0.05 * width);
+      // Between his mouth and his eyes, on his lip as it opens; and it wiggles as he chews.
+      at3.copy(mouth.middle).addScaledVector(mouth.up, mouth.half.up * mouth.amount + 0.034 * width).addScaledVector(mouth.out, 0.008 * width);
       moustache.position.copy(at3);
       moustache.quaternion.setFromRotationMatrix(basis.makeBasis(mouth.across, mouth.up, mouth.out));
       moustache.rotateZ(Math.sin(at * 11) * 0.07 * (how.full ?? 0));
@@ -217,7 +226,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     cherry.position.set(CAKE_AT[0] - 0.15, top + 0.66 * CAKE_SIZE, CAKE_AT[1] - 0.08);
     if (slice.visible) {
       const over = ease(at, AT.give, AT.give + 0.8);
-      slice.position.copy(him.rightHand).lerp(inHand.copy(her.hands).add(at3.set(0.42, -0.06, 0.36)), over);
+      slice.position.copy(him.rightHand).lerp(inHand.copy(her.hands).add(at3.set(0.44, -0.14, 0.42)), over);
       slice.position.y += 0.05 + Math.sin(over * Math.PI) * 0.4;
       slice.rotation.set(0.12, 1.05, 0);
       slice.scale.setScalar(1.45 * shown);
@@ -231,8 +240,15 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     }
 
     const glad = swell(at, AT.saved, AFTER, 0.3);
-    guests.pose(at, dt, { face: herFace(at), look: [figure.root.position.x, 1.6], hop: glad });
+    const chew = shared.chewing(at);
+    guests.pose(at, dt, { face: herFace(at), look: [figure.root.position.x, 1.6], hop: glad * (1 - 0.8 * chew), chew });
+    // Out from behind the slice.
+    shared.pose(at, (into, turned) => turned.copy(slice.quaternion) && into.copy(him.rightHand).add(at3.set(0, 0.2, -0.05)), at > AT.saved + 0.7 ? ease(at, AT.saved + 0.7, AT.saved + 0.9) : 0);
     lamp.rotation.z = Math.sin(at * 1.3) * 0.03;
+    // Last her pets, with nobody in front of them.
+    const alone = pets.length > 0 && at >= PETS_EAT;
+    for (const one of [stand, root, kid.root]) one.visible = !alone;
+    if (alone) for (const one of [...cakes, slice, cherry, pot, leaves]) one.visible = false;
     if (at >= AT.cherry - 0.1) her.crown(crown);
     else {
       him.crown(crown);
@@ -241,7 +257,6 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     }
     eye.aim(at);
     eye.camera.updateMatrixWorld();
-    him.seenFrom(eye.camera.position);
   };
 
   const cues: readonly Cue[] = [
@@ -255,6 +270,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     [AT.burp, playBurp],
     [AT.saved + 0.1, playOpenChime],
     [AT.pop, playYum],
+    ...(pets.length > 0 ? PET_BITES.map((bite): Cue => [bite, playBite]) : []),
   ];
   pose(0, 0);
   return {

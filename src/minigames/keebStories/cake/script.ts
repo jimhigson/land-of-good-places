@@ -24,6 +24,11 @@ export const AT = {
   end: 34,
 } as const;
 
+/** From here to the end we see her pets, if she has any. */
+export const PETS_EAT = AT.pop + 0.4;
+/** Their bites. */
+export const PET_BITES: readonly number[] = [AT.cherry + 0.2, PETS_EAT + 0.35, PETS_EAT + 0.9];
+
 /** Each time he comes: in, what he says, she looks away, the bite, she looks back, and off again. */
 export interface Visit {
   readonly from: number;
@@ -47,8 +52,8 @@ export const LINES: readonly Line[] = [
   { from: VISITS[0].here, to: VISITS[0].away, says: 'Hello! I am Mister Moustache.' },
   { from: VISITS[1].here, to: VISITS[1].away, says: 'I am a lamp.' },
   { from: VISITS[2].here, to: VISITS[2].away, says: 'I am a plant.' },
-  { from: AT.burp, to: AT.me - 0.3, says: 'BURP!' },
+  { from: AT.burp, to: AT.me - 0.3, says: 'BURP!', still: true },
   { from: AT.me, to: AT.saved - 0.2, says: 'Oops! It was me!' },
-  { from: AT.saved, to: AT.cherry - 0.2, says: 'I saved you some!' },
-  { from: AT.cherry, to: AT.end - 0.6, says: 'You have the cherry!' },
+  { from: AT.saved, to: AT.cherry - 0.2, says: 'I saved you some!', withPets: { says: 'I saved some for everyone!' } },
+  { from: AT.cherry, to: AT.end - 0.6, says: 'You have the cherry!', withPets: { to: PETS_EAT - 0.05 } },
 ];

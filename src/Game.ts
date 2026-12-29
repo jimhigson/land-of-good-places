@@ -30,6 +30,7 @@ import type { FrameContext, GameSystem } from './core/types';
 import type { OpenStallView } from './world/StallView';
 import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
+import { rainbowFlossAvailable } from './world/building/shops/catalogue';
 import {
   ENTRANCE_ANGLE,
   ENTRANCE_GATE_X,
@@ -86,6 +87,7 @@ import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
 import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
+import { selfieTaken } from './selfie/redSelfie';
 import { gameStore, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
 import { inkPassOf, renderInked } from './core/inkPass';
@@ -1090,7 +1092,16 @@ export class Game {
         else this.selection.step(0, 0);
       },
       second: () => {
-        if (!this.world.stallView?.hurry()) this.selection.handleOtherChipPress(1);
+        const stall = this.world.stallView;
+        if (!stall || stall.hurry()) return;
+        const zone = stall.zoneOfPadX();
+        if (zone) this.selection.use(zone);
+        else this.selection.handleOtherChipPress(1);
+      },
+      keys: () => this.world.stallView?.claimedKeys ?? null,
+      key: (code) => {
+        const zone = this.world.stallView?.zoneOfKey(code);
+        if (zone) this.selection.use(zone);
       },
     });
     this.selfieHost = uiRoot;
@@ -1900,7 +1911,7 @@ export class Game {
       // Not a ride either: the keychain stall's picker, for its own deep
       // link — `KeychainShop.requestOpen`'s own doc comment names this as
       // its entry point, mirroring `hotelLobby` above.
-      if (stallId === 'chipStall' || stallId === 'chipSauces') return this.world.chipStall.requestOpen(stallId === 'chipSauces');
+      if (stallId === 'chipStall') return this.world.chipStall.requestOpen();
       if (stallId === 'keychainStall') return this.world.keychainShop.requestOpen();
       // …and the face-painting stall's picker, for `/face-paint`.
       if (stallId === 'facePaintStall') return this.world.facePaintStall.requestOpen();
@@ -2409,6 +2420,7 @@ export class Game {
           aspect: () => this.engine.aspect,
           picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
           skin: () => gameStore.get().player.skinColour,
+          taken: () => selfieTaken(this.player.eating.spicy),
           finished: () => {
             this.selfie = null;
             this.selfiePause.sync(false);
@@ -3113,6 +3125,19 @@ export class Game {
     return this.world.building.enterCastleSpawn(deck, at);
   }
 
+  /** `/castle?rainbow=1`: the first hour from now on that the rainbow candy floss is on sale (`0`: that it is not). */
+  whileRainbowFloss(on: boolean): void {
+    const { dayNight } = this.world;
+    for (let hour = 0; hour < 24 * 40; hour += 1) {
+      const time = ((hour % 24) + 0.5) / 24;
+      const day = dayNight.dayCount + Math.floor(hour / 24);
+      if (time < 0.3 || time > 0.7 || rainbowFlossAvailable(day, time) !== on) continue;
+      while (dayNight.dayCount < day) dayNight.advanceToNextMorning();
+      dayNight.setTimeOfDay(time);
+      return;
+    }
+  }
+
   /** `/castle?stall=toy`: at that mall stall's counter, looking into it. */
   enterMallStall(id: string): boolean {
     const { shops } = this.world.building;
@@ -3356,6 +3381,7 @@ export class Game {
    * (`core/checkClock.ts`), which runs everything but the draw itself.
    */
   private tick(tick: LoopTick, draw = true): void {
+    screens.claimKeys(this.input);
     this.input.update();
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites.holds) this.input.swallow();
@@ -3419,6 +3445,7 @@ export class Game {
     // Dec 2026) — at once if she is on her own two feet or at a shop counter,
     // otherwise the moment whatever has her lets go. The queue keeps them all.
     if (this.cuteODex.revealWaiting && this.revealMayShow()) this.cuteODex.showNextReveal();
+    else if (this.cuteODex.againWaiting && !this.cuteODex.isOpen && this.revealMayShow()) this.cuteODex.flyAgain();
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
@@ -3655,7 +3682,7 @@ export class Game {
     if (stall) {
       // She knows who she is, and her name is in the way of what she is choosing.
       this.player.label.withhold();
-      if (stall.looks) focusClaim = stall.drive(this.camera, this.frameContext.dt) ?? focusClaim;
+      if (stall.looks) focusClaim = stall.drive(this.camera, this.frameContext.dt, this.input.keyboardInUse ? 'keys' : this.input.lastDevice === 'gamepad' ? 'pad' : null) ?? focusClaim;
       else {
         this.camera.setZoomTarget(stall.viewZoom(this.camera));
         focusClaim = stall.viewFocus;

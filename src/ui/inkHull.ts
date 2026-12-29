@@ -172,7 +172,9 @@ function hullGeometry(source: BufferGeometry): BufferGeometry | null {
   }
   addRims(source, pointOf, sides);
 
-  const reached = sides.map((at) => {
+  const reached = sides.map((all) => {
+    // Each way a side faces once: a side cut into two triangles here would pull the corner its own way.
+    const at = all.filter((side, i) => !all.slice(0, i).some((other) => other.dot(side) > 0.9999));
     const sum = new Vector3();
     for (const side of at) sum.add(side);
     if (sum.lengthSq() < 1e-6) sum.copy(at[0]!);

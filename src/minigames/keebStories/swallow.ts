@@ -1,6 +1,6 @@
 import { ConeGeometry, Group, InstancedMesh, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { toonMaterial } from '../../art/style/materials';
-import type { BigMouth } from './bigMouth';
+import type { KeebKerbMouth } from '../keebKerb/mouth';
 import { boxOf, cornersOf } from './fits';
 import type { Room } from './room';
 import { LINED_UP, through, type Flight } from './timetable';
@@ -39,8 +39,14 @@ const lean = new Quaternion();
 const matrix = new Matrix4();
 const up = new Vector3(0, 1, 0); // flat-ok: the room is its own scene, its floor flat
 
+/** A way round somebody: by this place, half way to his mouth, and turned like this there. */
+export interface Way {
+  readonly by: Readonly<Vector3>;
+  readonly turned: Readonly<Quaternion>;
+}
+
 /** Up off where it lies, round in front of his mouth, and straight in. */
-export function flyIn(one: Morsel, mouth: BigMouth, flight: Flight, at: number, turn: number): void {
+export function flyIn(one: Morsel, mouth: KeebKerbMouth, flight: Flight, at: number, turn: number, way?: Way): void {
   const u = through(flight, at);
   const { thing, home, size, small, middle, deep } = one;
   thing.visible = u < 1;
@@ -56,8 +62,18 @@ export function flyIn(one: Morsel, mouth: BigMouth, flight: Flight, at: number, 
   at3.sub(size3.copy(middle).multiply(thing.scale).applyQuaternion(thing.quaternion));
   thing.position.lerpVectors(home, at3, near * near);
   const swirl = Math.sin(near * Math.PI);
+  if (way) {
+    // `at3` is where it would be half way without it.
+    at3.lerpVectors(home, at3, 0.25);
+    thing.position.addScaledVector(size3.copy(way.by).sub(at3), swirl);
+    thing.quaternion.slerpQuaternions(one.facing, way.turned, MathUtils.smoothstep(near, 0, 0.2)).slerp(lean, MathUtils.smoothstep(near, 0.6, 1));
+    return;
+  }
   thing.position.y += swirl * (0.42 + Math.cos(near * 8 + turn) * 0.12);
   thing.position.z += Math.sin(near * 8 + turn) * 0.22 * swirl;
+  // Clear of his tummy, if it was right by him.
+  const off = size3.copy(home).sub(mouth.middle).dot(mouth.out);
+  thing.position.addScaledVector(mouth.out, swirl * Math.sqrt(near) * 0.55 * (1 - MathUtils.smoothstep(off, 1.6, 2.6)));
 }
 
 export interface Air {
@@ -66,7 +82,7 @@ export interface Air {
   dispose(): void;
 }
 
-export function createAir(room: Room, mouth: BigMouth): Air {
+export function createAir(room: Room, mouth: KeebKerbMouth): Air {
   const streaks = new InstancedMesh(room.own(new ConeGeometry(0.011, 1, 5)), room.own(toonMaterial(0xffffff, { glow: 0.85 })), STREAKS);
   streaks.frustumCulled = false;
   room.scene.add(streaks);

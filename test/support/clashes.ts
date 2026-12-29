@@ -63,14 +63,21 @@ export function shapeOf(name: string, roots: readonly Object3D[], keep: (mesh: M
 /** Three ways out, none along an edge of anything modelled square. */
 const WAYS = [new Vector3(0.93, 0.21, 0.31), new Vector3(-0.27, 0.91, -0.33), new Vector3(0.17, -0.37, -0.91)].map((way) => way.normalize());
 
-/** How deep in one another they are, metres; null if by less than `least`. */
-export function clashOf(a: Shape, b: Shape, least = 0): Clash | null {
-  const one = deepest(a, b, least);
-  const other = deepest(b, a, one?.deep ?? least);
+/** How deep in one another they are, metres; null if by less than `least`. Corners where `may` says so are not looked at. */
+export function clashOf(a: Shape, b: Shape, least = 0, may: (x: number, y: number, z: number) => boolean = () => false): Clash | null {
+  const one = deepest(a, b, least, may);
+  const other = deepest(b, a, one?.deep ?? least, may);
   return other ?? one;
 }
 
-function deepest(from: Shape, into: Shape, least: number): Clash | null {
+/** From the corners of one to the skin of the other, metres, at the nearest. */
+export function nearest(from: Shape, into: Shape): number {
+  let best = Infinity;
+  for (let i = 0; i < from.corners.length; i += 3) best = Math.min(best, distanceTo(into, from.corners[i]!, from.corners[i + 1]!, from.corners[i + 2]!, 0));
+  return best;
+}
+
+function deepest(from: Shape, into: Shape, least: number, may: (x: number, y: number, z: number) => boolean): Clash | null {
   const { corners } = from;
   const { low, high } = into;
   if (from.low.x > high.x || from.low.y > high.y || from.low.z > high.z || from.high.x < low.x || from.high.y < low.y || from.high.z < low.z) return null;
@@ -87,7 +94,7 @@ function deepest(from: Shape, into: Shape, least: number): Clash | null {
     if (seen.has(key)) continue;
     seen.add(key);
     const near = distanceTo(into, x, y, z, deep);
-    if (near <= deep || !WAYS.every((way) => windings(into, x, y, z, way) !== 0)) continue;
+    if (near <= deep || may(x, y, z) || !WAYS.every((way) => windings(into, x, y, z, way) !== 0)) continue;
     deep = near;
     at = new Vector3(x, y, z);
   }

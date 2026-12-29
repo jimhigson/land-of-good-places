@@ -5,10 +5,12 @@ import { gameStore, walksInParade } from '../../state';
 import { shopItem } from '../../world/building/shops/catalogue';
 import { KEEB_KERB_PET } from '../../world/building/shops/keebKerbPet';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
-import { sawStory, type Showing } from './names';
+import { beganStory, sawStory, type Showing } from './names';
 import { PET_SPOTS } from './room';
 import { createSayBubble } from './say';
 import { STORIES } from './stories';
+import { linesFor } from './timetable';
+import { stageMouth } from './tryMouth';
 
 /**
  * **Keeb-Kerb's stories**: scenes she watches inside his house. Each is a
@@ -25,7 +27,9 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     .slice(0, PET_SPOTS.length);
   const [kit] = await Promise.all([FIGURE_KIT.load(), story.fetch?.(), ...out.map((item) => shopItem(item.id)?.body?.load())]);
   const asset = await kit.loadKeebKerbAsset('hero');
-  const stage = story.stage({
+  // A link to look at his mouth by: `/keeb-dinner?mouth`.
+  const mouthOnly = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mouth');
+  const stage = (mouthOnly ? stageMouth : story.stage)({
     him: kit.createKeebKerbGlbFigure(asset, { outlines: true, earPhysics: kit.TUNING }),
     her: createKidWithLook(kidLookOf(state), { wheelchair: story.afoot && state.player.wheelchair }),
     guests: out.flatMap((item) => {
@@ -39,6 +43,7 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     calm: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
   });
 
+  const lines = linesFor(story.lines, out.length);
   let context: MiniGameContext | null = null;
   let say: ReturnType<typeof createSayBubble> | null = null;
   let last = -1;
@@ -53,13 +58,17 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
       say = createSayBubble(given.overlay);
     },
     update({ dt, elapsed }: MiniGameFrame) {
+      if (mouthOnly) {
+        stage.pose(elapsed, dt);
+        return;
+      }
       const at = Math.min(elapsed, story.end + 3);
       for (const [when, play] of stage.cues) if (last < when && at >= when) play();
-      // Seen, once it is over: left sooner, it is still to come.
+      if (counts && last < 0) beganStory(name);
       if (counts && last < story.end && at >= story.end) sawStory(name);
       last = at;
       stage.pose(at, dt);
-      const line = story.lines.find(({ from, to }) => at >= from && at < to);
+      const line = lines.find(({ from, to }) => at >= from && at < to);
       say?.show(line?.says ?? null, stage.crown, stage.camera);
       if (elapsed >= story.end) context?.finish({ id: 'keebHouse', outcome: 'finished', seconds: elapsed });
     },
