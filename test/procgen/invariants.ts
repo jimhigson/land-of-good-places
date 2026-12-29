@@ -15587,6 +15587,8 @@ function pathUses(facts: ParkFacts): PathUse[] {
  *
  * The control lays that path again in thought: a ribbon of paint out on to the
  * barest lawn of the park, whose tip must be found, and lead to nothing.
+ *
+ * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const everyPathLeadsToSomething: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -15634,6 +15636,8 @@ const everyPathLeadsToSomething: Invariant = (facts) => {
  *
  * Every ribbon but the ring is asked. One with no paint of its own is not: there
  * is nothing of it to see. How many of each is said on every run.
+ *
+ * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const everyPathEarnsItsPaving: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -15661,6 +15665,8 @@ const LAWN_SEEN = 0.5;
  * side has room for a child to stand on it, her own radius all round, or it is
  * paved (`procgen/world/lawnScraps.ts`). Jim, 29 Dec 2026, of the tiny square
  * in the path south of park 5's arcade. Read off the paint and its kerbs.
+ *
+ * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const noScrapOfLawnInThePaving: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -17440,6 +17446,22 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
 export const PARK_ACCEPTANCE: readonly (readonly [string, Invariant])[] = [
   ['built the park it was asked for', theParkIsFurnished],
   ...INVARIANTS,
+];
+
+/**
+ * **Rules a park being solved is told it breaks, and is not refused for.** The
+ * generator still lays such paths from the plan's own network: solving seed 5
+ * again on 29 Dec 2026, each of the six attempts that finished broke one. Until
+ * it does not, refusing them would leave no park solvable. A checked-in park is
+ * held to them (`validate:parks`, `test:procgen`).
+ *
+ * **So a green run here says that the park that ships is right. It is no proof
+ * of the generator.** Take a name out once a fresh solve passes it.
+ */
+export const REPORTED_WHEN_SOLVED: readonly string[] = [
+  'every path leads to something',
+  'no path is laid beside one that goes there already',
+  'no scrap of lawn is shut in by the paving',
 ];
 
 /** Where the root acceptance loop lives — see the `beforeAll` below. */
