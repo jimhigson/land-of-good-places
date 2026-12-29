@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Sketch } from '../../src/drawShirt/Sketch.ts';
 import { drawingColours } from '../../src/art/models/drawnShirt.ts';
+import { apart, STANDS_OUT, standsOutOn } from '../../src/drawShirt/standsOut.ts';
 import {
   BARE, blankDrawing, DRAWING_H, DRAWING_W, isBlank, MOST_COLOURS, MOST_PACKED, packDrawing, readDesigns, unpackDrawing, type Drawing,
 } from '../../src/state/shirtDrawing.ts';
@@ -138,4 +139,20 @@ it('the colours keep their numbers', () => {
   ]);
   expect(drawingColours().length).toBeLessThanOrEqual(MOST_COLOURS);
   expect(new Set(drawingColours().map(({ colour }) => colour)).size).toBe(drawingColours().length);
+});
+
+describe('the colour her brush begins with', () => {
+  it('shows on a shirt of any colour', () => {
+    let worst = Infinity;
+    for (let r = 0; r <= 255; r += 15) for (let g = 0; g <= 255; g += 15) for (let b = 0; b <= 255; b += 15) {
+      const cloth = (r << 16) | (g << 8) | b;
+      worst = Math.min(worst, apart(drawingColours()[standsOutOn(cloth) - 1]!.colour, cloth));
+    }
+    expect(worst).toBeGreaterThanOrEqual(STANDS_OUT);
+  });
+  it('is never the cloth it is on', () => {
+    const labels = drawingColours().map(({ colour }) => drawingColours()[standsOutOn(colour) - 1]!.label);
+    expect(new Set(labels).size).toBeGreaterThan(1);
+    drawingColours().forEach(({ label }, i) => expect(labels[i]).not.toBe(label));
+  });
 });

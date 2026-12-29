@@ -7,6 +7,7 @@ import { BARE, DESIGN_COUNT, DRAWING_H, DRAWING_W, packDrawing, unpackDrawing } 
 import { CharacterPreview, type PreviewChoice } from '../ui/characterCreationPreview';
 import { bucket, CLEAN, DONE, MIRROR, REDO, RUBBER, shirtIcon, STAMP, UNDO } from './pictures';
 import { Sketch, type Stamp } from './Sketch';
+import { standsOutOn } from './standsOut';
 import { drawStamp, STAMPS, stampOf } from './stamps';
 
 /** What the screen is given, and gives back. */
@@ -88,7 +89,9 @@ export class DrawShirt {
   private cloth: number;
   private tool: Tool = 'brush';
   /** The colour she draws with, as a drawing's number. */
-  private colour = 8;
+  private colour: number;
+  /** She has picked a colour, or drawn with this one: it is hers now, and is not changed for her. */
+  private settled = false;
   private size = 1;
   private stampWhich = 0;
   private stamp: Stamp | null = null;
@@ -113,6 +116,7 @@ export class DrawShirt {
     this.sketches = this.packed.map((design) => new Sketch(unpackDrawing(design)));
     this.worn = options.worn;
     this.cloth = options.cloth;
+    this.colour = standsOutOn(this.cloth);
 
     this.root.className = 'draw-shirt';
     this.root.setAttribute('role', 'dialog');
@@ -265,8 +269,10 @@ export class DrawShirt {
   private pickColour(colour: number): void {
     if (this.tool === 'cloth') {
       this.cloth = drawingColours()[colour - 1]!.colour;
+      if (!this.settled) this.colour = standsOutOn(this.cloth);
     } else {
       this.colour = colour;
+      this.settled = true;
       // A colour is to draw with.
       if (this.tool === 'rubber') this.tool = 'brush';
     }
@@ -369,7 +375,10 @@ export class DrawShirt {
       if (filled) this.paint(filled);
       else this.sketch.takeBack();
       this.down = false;
-      if (filled) this.changed(false);
+      if (filled) {
+        this.settled = true;
+        this.changed(false);
+      }
       return;
     }
     if (this.tool === 'stamp') this.moveStamp();
@@ -387,7 +396,10 @@ export class DrawShirt {
   private penUp(): void {
     if (!this.down) return;
     this.down = false;
-    if (this.sketch.end()) this.changed(false);
+    if (this.sketch.end()) {
+      this.settled = true;
+      this.changed(false);
+    }
   }
 
   private draw(x0: number, y0: number, x1: number, y1: number): void {
