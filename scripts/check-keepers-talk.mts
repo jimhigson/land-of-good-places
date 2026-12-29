@@ -77,7 +77,8 @@ interface Peek {
 const problems: string[] = [];
 const fail = (where: string, what: string): void => void problems.push(`${where}: ${what}`);
 
-const browser = await launchServedBrowser(chromium, { args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
+// It asks where things are and what is said, never how it looks: CI's processor would draw a picture a second, and the camera be minutes on its way.
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
 let looked = 0;
 let fewest = Infinity;
 let nearest = Infinity;

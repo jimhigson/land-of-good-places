@@ -147,8 +147,6 @@ export class ChipStall implements GameSystem {
     this.together = solid(new Mesh(this.sets.plain, COUNTER_PAINT));
     this.together.name = 'chips-counter';
     this.apart.add(this.sauces.group);
-    this.goods.add(this.together);
-    this.putTogether(true);
     this.stand = this.group.localToWorld(new Vector3(STAND.x, 0, STAND.z));
 
     const notScenery = (): readonly Object3D[] => [this.goods, this.keeper.root, this.bubble.sprite, ...(this.among?.ignore ?? [])];
@@ -188,6 +186,7 @@ export class ChipStall implements GameSystem {
       onClose: () => this.finish(),
     });
     this.offer();
+    this.putTogether(true);
   }
 
   get screenLabels(): readonly ManagedLabel[] {
@@ -288,10 +287,10 @@ export class ChipStall implements GameSystem {
     return chipStallModel().counterSet(carton, TOPPINGS.map((sauce) => [bottle(sauce), new Matrix4().setPosition(bottleAt(sauce))] as const));
   }
 
-  /** One draw while nothing on it moves; each by itself while it is used. */
+  /** One draw while nothing on it moves; each by itself while it is used. The other is not there at all, never hidden in the same place. */
   private putTogether(whole: boolean): void {
-    this.together.visible = whole;
-    this.apart.visible = !whole;
+    this.goods.remove(whole ? this.apart : this.together);
+    this.goods.add(whole ? this.together : this.apart);
   }
 
   /** The keeper sets a bare carton down. */
@@ -304,7 +303,7 @@ export class ChipStall implements GameSystem {
 
   /** Nobody at it: what is on it is put back, and then it stands. */
   private standBy(dt: number): void {
-    if (this.apart.visible) {
+    if (this.apart.parent) {
       this.turned -= Math.sign(this.turned) * Math.min(Math.abs(this.turned), dt * 2);
       this.carton.drawn.rotation.y = this.turned;
       this.carton.drawn.position.y = this.carton.foot; // flat-ok: the stall's own frame
