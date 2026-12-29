@@ -269,7 +269,7 @@ https://landofgoodplaces.blockstack.ing/snowballs
 
 **Watch all five of Keeb-Kerb's stories, each to its end.**
 
-1. Walk up to his house and press **Go in**. A new child gets them in this order,
+1. Walk up to his house and press **Come in!**. A new child gets them in this order,
    one a visit:
    - the dinner
    - the tidy room
