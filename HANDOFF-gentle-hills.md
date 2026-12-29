@@ -1,58 +1,35 @@
-# HANDOFF: gentle hills on the ball (feat/gentle-hills)
+# HANDOFF: gentle hills on the ball (feat/gentle-hills, PR #1297)
 
 Jim, 29 Dec 2026: "the ground is currently totally flat, on a ball, I'd like it to have
 gentle hills too, again on the same ball, with the larger features built on landscaped
 flattened areas realistically built up with banks if necessary. Train tracks etc can follow
-the gentle hills. Generate fractal hills on top of the ball earth."
+the gentle hills. Generate fractal hills on top of the ball earth." And, having seen them: "The
+hills look ok to me. Let's get them finished including updated procgen but with parameters that
+I can tune later for height and width of the hill terrain."
+
+## Tuning
+`HILL_HEIGHT` and `HILL_WIDTH`, top of `src/world/hills.ts`. Change one, run `pnpm run build:parks`:
+it turns down a park laid out for other hills and lays out a new one. If the hills are too steep
+to build on it stops after three goes and says which limit was met (`scripts/lib/beatenByTheHills.mts`).
+TIME AND RANGE: see beside the numbers.
 
 ## Who owns the ground's height
-- `src/world/hills.ts`: height above the bare ball. Three octaves of gradient noise read in 3-D
-  on the ball by direction, seeded by the park's seed (integer hash, no trig: same bits
-  everywhere); then level pads; then graded beds (railway, paths). `HILL_MAX` bounds it.
-- Baked once (`shapeGround`, called by `parkPlan.setLayout`) into a 2 m lattice. The drawn
-  terrain IS that lattice's triangles (`Garden.buildTerrain`), physics is the drawn terrain,
-  and `terrain.ts`'s `terrainHeight` reads the same triangle: one number for all three.
+- `src/world/hills.ts`: fractal noise read by direction on the ball, seeded by the park; then level
+  pads; then graded beds. Baked into a 2 m lattice whose triangles are the drawn ground, the
+  physics and `terrainHeight`: one number for all three.
 - `src/world/groundPads.ts`: the one list of what gets a pad or a bed.
-- Far ground: same noise by direction, whole planet, joined at the disc's rim vertices.
+- `parkPlan.ts` `shapeForDecisions`: shapes the ground as the plan search decides. Levels settle in
+  turns (plots; stations and railway; paths): what is settled stays, so nothing chosen earlier moves.
+- `gentleGround.ts`: the limits (path 14%, railway 8.5%, lawn or bank 36%) and the one measure,
+  used by generator and invariants.
+- Far ground: the same noise, joined at the round rim's own points; the far road is laid on what is drawn.
 
-## What asks for the ground, and what hills do to it
-- Nearly all of `src` already asks `terrainHeight` / `groundRadiusAt` / `placeOnSphere`
-  (some 200 places) and follows by itself: walls, fences, lamps, trees, bushes, paths, fairy
-  poles, stalls, station platforms, doormats, routes, cameras, crowd, pets, weather feet.
-- `capHeight` users: the Rail Race's ring (`railRace/route.ts`: one height over the ball all
-  round, set by the HIGHEST ground under it, so it stands up to 4-5 m over the dips);
-  `procgen/world/parkLayout.ts` (its probe world is the bare ball; plots are placed in plan).
-- Buildings are bent onto the ball about their own middle, so ground level *in the ball's
-  frame* fits them exactly: hence pads.
-- Heights kept in `parks/5.json` as plain world y: cruiser rails, slide chute, cruiser posts,
-  slide legs. Lifted on reading by `prebuilt/ontoTheHills.ts` (TEMPORARY, goes with the solve).
-- Saved answers that depend on the ground: lattices, waypoints, buried kerb, rail fence,
-  tree line, far trees, slide shots, ball pile, balloon and picnic sites. `save:park-answers`
-  works them out afresh; no solve.
-- `GROUND_WAVE_MAX_DIP` (horizon culling, fog, far trees) is now `HILL_MAX`: the horizon test
-  is that much more careful, so slightly more is drawn far off.
+## The generator (`procgen/world/planSolver.ts`)
+- Layout, railway and path graph are each judged on the ground as they would shape it, and
+  refused naming the place if too steep. After the paths: the Rail Race's rings are laid again over the
+  finished ground, and the race platform and the Sky Cruiser's height asked again.
+- A park file records the hills it was made for (`measures.hills`).
 
-## Done
-- Hills, pads, banks, beds; far ground; Rail Race ring eased over the hills; train bed smoothed.
-- `easeSteepPlaces`: no lattice side over 8.5% on paving or 24% on lawn, pads and rail held.
-- Paving split only where the ground folds by over 1.5 cm (`GeometryBuilder.buildOnGround`).
-- `gentleGround.ts`: the limits and the one measure, used by generator and invariants.
-- Solver: ground reshaped at layout, train and paths; a path graph on steep ground is refused
-  naming the place; a desire street that climbs is nudged like any refused street.
-- Three invariants written (`theHillsAreGentle`, `theRailwayIsGentle`,
-  `bigThingsStandOnLevelGround`): NOT YET RUN, NOT YET PROVED RED.
-
-## Left, in order
-1. Look at it in a browser; fix the worst; links to main (port 6990, `vite preview`).
-2. Run the three invariants, break each once; check:far-ground, check:park, test:geo.
-3. Balloon and picnic: sited in the world build, padded only on reading the file back. Should be
-   padded where they are decided.
-4. Kerb dips under the grass at a few dozen spots (not cut to the folds as the paving is).
-5. Costs before and after: triangles, draws, frame time (park, hotel, rail race); check:boot-chunk.
-6. One solve of seed 5 (tell the Overseer first), then delete `prebuilt/ontoTheHills.ts`.
-
-## Risks
-- Pads take a third of the park, so banks meet: neighbours' levels are settled together.
-- Paths squeezed between two pads can be steep (fixed at both ends).
-- #1269 changes `parks/5.json` too; not committed here until the solve.
-- A solve is 25-60 min or more; the checks about 16 min.
+## Measures proved red (on a solved park)
+Pads at 0.6 of size and a railway bed of 12%: all three hill invariants fail (paths 23%, railway
+9.5%, plots 2.0 m off level).
