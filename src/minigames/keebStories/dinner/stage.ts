@@ -63,10 +63,10 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   const eye = createEye(endOnPets(DINNER_SHOTS, pets.length, PETS_EAT), AT.end);
 
   // ---- the room
-  put('table', 0, 0, 0);
+  const table = put('table', 0, 0, 0);
   // Its back clear of the back of her head.
-  put('chair', HER_X - 0.22, 0, -0.07, Math.PI / 2 - TO_CAMERA);
-  put('stool', HIS_X, 0, 0);
+  const chair = put('chair', HER_X - 0.22, 0, -0.07, Math.PI / 2 - TO_CAMERA);
+  const stool = put('stool', HIS_X, 0, 0);
 
   // ---- the feast
   const top = TABLE_HEIGHT + 0.03;
@@ -287,6 +287,11 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     guests.pose(at, dt, { face, look: [HIS_X * 0.4, 2.6], hop: eager + swell(at, AT.share, AFTER, 0.3) * (1 - 0.8 * chew), wind, chew });
     shared.pose(at, (into, turned) => right.getWorldQuaternion(turned) && right.localToWorld(into.copy(END_OF_HIS)), found);
     lamp.rotation.z = Math.sin(at * 1.3) * 0.03 - wind * 0.3;
+
+    // ---- and last her pets, with nobody in front of them
+    const alone = pets.length > 0 && at >= PETS_EAT;
+    for (const one of [table, chair, stool, plate, him.root, her.root]) one.visible = !alone;
+    if (alone) left.visible = right.visible = false;
 
     // ---- the air
     air.pose(at, breath);

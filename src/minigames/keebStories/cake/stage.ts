@@ -39,7 +39,8 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
 
   // ---- the cake, and what is left of it after each bite
   const top = STOOL_HEIGHT * STAND + 0.02;
-  put('stool', CAKE_AT[0], 0, CAKE_AT[1]).scale.set(1.2, STAND, 1.2);
+  const stand = put('stool', CAKE_AT[0], 0, CAKE_AT[1]);
+  stand.scale.set(1.2, STAND, 1.2);
   const cakes = ['bigcake', 'bigcakeb', 'bigcakec', 'bigcaked'].map((name) => {
     const cake = put(name, CAKE_AT[0], top, CAKE_AT[1]);
     cake.scale.setScalar(CAKE_SIZE);
@@ -245,6 +246,10 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
     // Out from behind the slice.
     shared.pose(at, (into, turned) => turned.copy(slice.quaternion) && into.copy(him.rightHand).add(at3.set(0, 0.2, -0.05)), at > AT.saved + 0.7 ? ease(at, AT.saved + 0.7, AT.saved + 0.9) : 0);
     lamp.rotation.z = Math.sin(at * 1.3) * 0.03;
+    // Last her pets, with nobody in front of them.
+    const alone = pets.length > 0 && at >= PETS_EAT;
+    for (const one of [stand, root, kid.root]) one.visible = !alone;
+    if (alone) for (const one of [...cakes, slice, cherry, pot, leaves]) one.visible = false;
     if (at >= AT.cherry - 0.1) her.crown(crown);
     else {
       him.crown(crown);
