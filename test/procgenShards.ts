@@ -88,6 +88,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',
+    // A pet with nothing to do stands still, whatever the frame rate: a second or so.
+    'test/parade/petsStandStill.test.ts',
     'test/input/text-entry-guard.test.ts',
     'test/input/tilt-question.test.ts',
     'test/input/wheel-zoom.test.ts',
