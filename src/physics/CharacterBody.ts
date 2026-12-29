@@ -333,8 +333,9 @@ export class CharacterBody {
   onSettled: (() => void) | null = null;
   /**
    * **Slides along what she walks into at close to her walk** ({@link slideAlong}):
-   * the player's body, whose walk a thumb steers. Off for everyone else, whose
-   * walks are steered by the game.
+   * the player's body, whose walk a thumb steers, and her companions', who walk
+   * the ground she did. Off for everyone else, whose walks are steered by the
+   * game.
    */
   slideAssist = false;
   /**
