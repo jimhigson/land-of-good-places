@@ -27,9 +27,16 @@ const MID = -0.14;
 /** RiPika is the tallest: lower by its ears. */
 const RIPIKA_MID = -0.15;
 
-/** Where RiPika waits while the others are by, and how far off: on an upright screen between them and the words over them, beside them on a wide one. */
-const UPRIGHT_REST = [6, 0.31, 22] as const;
-const WIDE_REST = [27, 0.12, 16] as const;
+/** The alien's saucer is under it, and not to be cut off. */
+const ALIEN_MID = -0.115;
+
+/**
+ * Where RiPika waits while the others are by, and how far off: to the left of the
+ * alien's head and over its hand on an upright screen, out beyond its hand on a
+ * wide one, and never behind it.
+ */
+const UPRIGHT_REST = [17, 0.31, 22] as const;
+const WIDE_REST = [35, 0.1, 16] as const;
 
 const ripika = ([bearing, up, away]: readonly [number, number, number]): readonly Key[] => [
   [-1.5, -40, 0.25, 90, 0.5],
@@ -37,6 +44,9 @@ const ripika = ([bearing, up, away]: readonly [number, number, number]): readonl
   [4, 0, RIPIKA_MID, 4.6, 0],
   [6.8, 1, RIPIKA_MID, 4.6, -0.1],
   [9.6, bearing, up, away, 0],
+  // Aside a little more as the alien lifts both its arms to her.
+  [12.6, bearing + 3, up, away, 0],
+  [17, bearing + 1, up, away, 0],
   [30, bearing + 1, up, away, 0],
   [34, bearing + 45, up + 0.2, 22, 0.6],
   [40, bearing + 70, up + 0.3, 160, 0.6],
@@ -44,14 +54,15 @@ const ripika = ([bearing, up, away]: readonly [number, number, number]): readonl
 const OTHERS: Readonly<Record<Exclude<FriendId, 'ripika'>, readonly Key[]>> = {
   alien: [
     [6.6, -62, 0.2, 90, 0],
-    [9.6, -2, MID, 5.35, 0],
-    [12, 0, MID, 5.2, 0],
-    [14.8, 1, MID, 5.35, 0],
+    [9.4, -2, ALIEN_MID, 4.95, 0],
+    [12, 0, ALIEN_MID, 4.85, 0],
+    [14.8, 1, ALIEN_MID, 4.95, 0],
     [17.6, -70, 0.1, 16, 0.5],
     [23, -110, 0.3, 170, 0],
   ],
+  // From the left: the alien, still answering her, goes off to the right.
   nebula: [
-    [13, -30, 0.2, 230, 0],
+    [13, 70, 0.2, 230, 0],
     [17.4, -1, MID, 15.6, 0],
     [20.2, 0, MID, 15.3, 0],
     [22.9, 0, MID, 15.6, 0],
@@ -70,10 +81,17 @@ const OTHERS: Readonly<Record<Exclude<FriendId, 'ripika'>, readonly Key[]>> = {
 };
 /** An upright screen is narrow: there each stays this much further off, so that its sides are in the picture too. */
 const UPRIGHT_FURTHER = 1.13;
+/** The alien's arms are wide. */
+const ALIEN_FURTHER = 1.19;
 const UPRIGHT = ripika(UPRIGHT_REST);
 const WIDE = ripika(WIDE_REST);
 
 const keysOf = (id: FriendId, upright: boolean): readonly Key[] => (id === 'ripika' ? (upright ? UPRIGHT : WIDE) : OTHERS[id]);
+
+/** Just before it comes up to her, on the ride's clock; null for a thing that is none of them. */
+export function justBefore(id: string): number | null {
+  return id === 'ripika' || Object.hasOwn(OTHERS, id) ? SPACE_FROM + keysOf(id as FriendId, false)[0]![0] + 0.5 : null;
+}
 
 /** It is out there. */
 export function passing(id: FriendId, clock: number): boolean {
@@ -114,7 +132,7 @@ export function placeFriend(id: FriendId, clock: number, upright: boolean, into:
   let i = 0;
   while (i + 2 < keys.length && keys[i + 1]![0] <= t) i += 1;
   const bearing = (through(keys, i, t, 1) * Math.PI) / 180;
-  const away = through(keys, i, t, 3) * (upright ? UPRIGHT_FURTHER : 1);
+  const away = through(keys, i, t, 3) * (!upright ? 1 : id === 'alien' ? ALIEN_FURTHER : UPRIGHT_FURTHER);
   into.set(GONDOLA_EYE.x - Math.sin(bearing) * away, GONDOLA_EYE.y + through(keys, i, t, 2) * away, GONDOLA_EYE.z - Math.cos(bearing) * away);
   return bearing + through(keys, i, t, 4);
 }

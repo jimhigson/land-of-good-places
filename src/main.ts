@@ -1947,12 +1947,17 @@ async function finishLaunch(
         if (deepLink.stallId === 'spaceFerrisWheel' && car !== null && !game.world.ferrisWheel.askForCar(car)) {
           console.error(`Land of Good Places: /ferris?car=${car}: the wheel has no such car.`);
         }
+        // `/ferris?see=alien`: the ride from just before that friend in space comes up.
+        const see = new URLSearchParams(location.search).get('see');
+        if (deepLink.stallId === 'spaceFerrisWheel' && see !== null && !game.world.ferrisWheel.askToSee(see)) {
+          console.error(`Land of Good Places: /ferris?see=${see}: nobody of that name is in space.`);
+        }
         // `/ferris?talk=full` or `short`: all the keeper has to say, or only the question.
         const talk = new URLSearchParams(location.search).get('talk');
         if (game.boothTalk && (talk === 'full' || talk === 'short')) game.boothTalk.only = talk;
-        // The keeper tells her about it first; with a car asked for, she is by the wheel.
+        // The keeper tells her about it first; with a car or a friend in space asked for, she is by the wheel.
         if (deepLink.stallId === 'spaceFerrisWheel') {
-          if (car === null) game.world.ferrisWheel.requestWalkUp();
+          if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
           else game.world.ferrisWheel.requestStand();
         }
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;

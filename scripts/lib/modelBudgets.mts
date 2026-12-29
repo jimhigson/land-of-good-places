@@ -89,6 +89,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'reptileStall.glb': 80,
   'santaHat.glb': 40,
   'slideSteps.glb': 60,
+  'spaceAlien.glb': 100,
   'spookyHouse.glb': 200,
   // Thirty-one props; the sandwich heap and tower, the rainbow and the toy
   // wheel are the heavy ones.

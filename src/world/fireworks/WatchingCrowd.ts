@@ -3,7 +3,7 @@ import { Rng } from '../../core/mathUtils';
 import { CROWD_BACKPACK_KINDS } from '../../art/models/backpacks';
 import { CROWD_HAIR_STYLES } from '../../art/models/hair';
 import { KID_SKIN_TONES } from '../../art/models/kid';
-import { BAG_COLOURS, HAIR_COLOURS, OUTFIT_COLOURS, SHOE_COLOURS } from '../../art/models/kidLooks';
+import { BAG_COLOURS, OUTFIT_COLOURS, SHOE_COLOURS, crowdHair } from '../../art/models/kidLooks';
 import { CROWD_SHOE_KINDS } from '../../art/models/shoes';
 import { sitLegsInWheelchair } from '../../art/models/wheelchair';
 import { EYE_VARIANT_COUNT, KidCrowd, type KidAvatar } from '../../entities/npc/kidCrowd';
@@ -55,7 +55,7 @@ export class WatchingCrowd {
       const avatar = this.kids.spawn(
         {
           skin: rng.pick(KID_SKIN_TONES).colour,
-          hair: rng.pick(HAIR_COLOURS),
+          hair: crowdHair(index, rng.unit()),
           outfit: rng.pick(OUTFIT_COLOURS),
           shoe: rng.pick(SHOE_COLOURS),
           bag: rng.pick(BAG_COLOURS),
