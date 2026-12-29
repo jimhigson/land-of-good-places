@@ -60,7 +60,7 @@ export function facingOf(kind: PictureKind, burst: Vector3): { readonly right: V
   const eye = new Vector3();
   frameShot(SHOTS[piece.shot]!, 0.5, eye, new Vector3(), new Vector3());
   const back = eye.sub(burst).normalize();
-  const right = new Vector3(0, 1, 0).cross(back).normalize();
+  const right = new Vector3(0, 1, 0).cross(back).normalize(); // flat-ok: the area's own frame
   return { right, up: back.cross(right) };
 }
 

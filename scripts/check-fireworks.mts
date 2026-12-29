@@ -146,7 +146,7 @@ function wrongWith(sparks: readonly Seen[], eye: PerspectiveCamera, screen: { re
     if (Math.abs(p.x) > EDGE || Math.abs(p.y) > EDGE) wrong.add('part of it is out of the frame');
     if (((1 - p.x) / 2) * screen.width < BUTTON.width && ((1 - p.y) / 2) * screen.height < BUTTON.height) wrong.add('part of it is behind the button');
     leftToRight += (p.x - flat.x) * drawn.x;
-    downToUp += (p.y - flat.y) * drawn.y;
+    downToUp += (p.y - flat.y) * drawn.y; // flat-ok: places on the screen
     if (i % 5 !== 0) return;
     const way = at.clone().sub(from);
     const reach = way.length();

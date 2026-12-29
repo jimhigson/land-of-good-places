@@ -232,7 +232,7 @@ export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Bu
   geometry.instanceCount = sparks.length;
   geometry.boundingSphere = new Sphere(new Vector3(), 500);
 
-  const uniforms = { uTime: { value: -1 }, uThinnest: { value: 0.0016 }, uMany: { value: 0 }, uWind: { value: new Vector3() }, uRight: { value: plane?.right ?? new Vector3(1, 0, 0) }, uUp: { value: plane?.up ?? new Vector3(0, 1, 0) }, uTurn: { value: plane?.turn ?? 0 } };
+  const uniforms = { uTime: { value: -1 }, uThinnest: { value: 0.0016 }, uMany: { value: 0 }, uWind: { value: new Vector3() }, uRight: { value: plane?.right ?? new Vector3() }, uUp: { value: plane?.up ?? new Vector3() }, uTurn: { value: plane?.turn ?? 0 } };
   const material = notToon('spark', new ShaderMaterial({
     uniforms,
     vertexShader: VERTEX,
