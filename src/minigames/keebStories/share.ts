@@ -22,8 +22,8 @@ export function endOnPets(shots: readonly Shot[], pets: number, from: number): r
   const spots = PET_SPOTS.slice(0, pets);
   const xs = spots.map(([x]) => x);
   const [left, right] = [Math.min(...xs), Math.max(...xs)];
-  const view: View = { at: [(left + right) / 2, 1.5, spots.reduce((sum, [, z]) => sum + z, 0) / pets], wide: right - left + 1.6, tall: 2.4, round: 0, up: 0.1 };
-  return [...shots.filter((shot) => shot.from < from), { from, start: { ...view, wide: view.wide + 0.2, tall: 2.6 }, end: view }];
+  const view: View = { at: [(left + right) / 2, 1.5, spots.reduce((sum, [, z]) => sum + z, 0) / pets], wide: right - left + 1.8, tall: 2.4 + (pets - 1) * 0.25, round: 0, up: 0.1 };
+  return [...shots.filter((shot) => shot.from < from), { from, start: { ...view, wide: view.wide + 0.2, tall: view.tall + 0.2 }, end: view }];
 }
 
 export interface Mouth {
