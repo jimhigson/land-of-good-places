@@ -97,6 +97,7 @@ import { KeeperFace } from '../KeeperFaces';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { KID_SKIN_TONES } from '../../art/models/kid';
+import { crowdHair } from '../../art/models/kidLooks';
 import { CharacterModel } from '../../entities/CharacterModel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
@@ -2821,7 +2822,7 @@ export class HotelInterior {
       const model = new CharacterModel(
         {
           skin: (KID_SKIN_TONES[rng.int(0, KID_SKIN_TONES.length - 1)] ?? KID_SKIN_TONES[1])!.colour,
-          hair: rng.pick(DINER_HAIRS),
+          hair: crowdHair(index, rng.unit(), DINER_HAIRS),
           outfit,
           outfitArms: outfit,
           shoe: PALETTE.shoe,

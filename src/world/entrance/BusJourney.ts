@@ -49,7 +49,7 @@ import {
   type KidHandle,
 } from '../../art/models/kid';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
-import { HAIR_COLOURS, OUTFIT_COLOURS } from '../../art/models/kidLooks';
+import { OUTFIT_COLOURS, crowdHair } from '../../art/models/kidLooks';
 import {
   createCatBus,
   CAT_BUS_CABIN_CEILING_Y,
@@ -600,12 +600,12 @@ export interface JourneyRider {
 }
 
 /** One passenger, dressed out of the park crowd's own lists. */
-function rollLook(rng: () => number): JourneyRider {
+function rollLook(rng: () => number, index: number): JourneyRider {
   const pick = <T,>(list: readonly T[], fallback: T): T =>
     list[Math.floor(rng() * list.length)] ?? fallback;
   return {
     skin: pick(KID_SKIN_TONES, { colour: PALETTE.skin, label: 'Fair' }).colour,
-    hair: pick(HAIR_COLOURS, PALETTE.hair),
+    hair: crowdHair(index, rng()),
     outfit: pick(OUTFIT_COLOURS, PALETTE.outfit),
     hairStyle: pick(CROWD_HAIR_STYLES, 'bunches'),
   };
@@ -1155,7 +1155,7 @@ export class BusJourney {
       const seat = seats[index];
       if (!seat) continue;
       const isPlayer = seat === playerSeat;
-      const look: JourneyRider = isPlayer ? player : rollLook(rng);
+      const look: JourneyRider = isPlayer ? player : rollLook(rng, index);
       const kid = createKid({
         skin: look.skin,
         hair: look.hair,

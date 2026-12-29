@@ -58,6 +58,7 @@ const ASKED: Record<NotToon, Record<string, number>> = {
   spark: {
     'art/effects/flowerSparkle.ts': 1,
     'art/effects/rainbowRing.ts': 1,
+    'art/effects/starGlints.ts': 1,
     'minigames/dodgems/arena.ts': 1,
     'minigames/dodgems/sparks.ts': 1,
     'minigames/ferrisWheel/sparks.ts': 1,
