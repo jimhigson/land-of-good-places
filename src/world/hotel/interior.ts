@@ -6719,8 +6719,8 @@ function suiteRainbow(side: 'north' | 'south' | 'east' | 'west'): WallBlock[] {
   return ART.rainbow.flatMap((colour, index) => {
     const bottom = index === 0 ? 0.43 : 0.39 + index * 0.42;
     const top = index === ART.rainbow.length - 1 ? 2.87 : 0.81 + index * 0.42;
-    // From the wall's middle to the stripe's face.
-    return wallRun({ along, at: at + (inward * SUITE_RAINBOW_FACE) / 2, half: SUITE_RAINBOW_FACE / 2, from: -end, to: end, gaps: cut, bottom, top, colour });
+    // From the wall's middle to the stripe's face, and along it to the faces of the walls it meets.
+    return wallRun({ along, at: at + (inward * SUITE_RAINBOW_FACE) / 2, half: SUITE_RAINBOW_FACE / 2, from: WALL_HALF_DEPTH - end, to: end - WALL_HALF_DEPTH, gaps: cut, bottom, top, colour });
   });
 }
 
