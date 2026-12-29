@@ -18,6 +18,7 @@ import { renderInked } from '../core/inkPass';
 import { PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
+import { CloseUp } from '../art/closeUp';
 import { DRAWN } from '../art/models/drawnShirt';
 import { isFootball, TORSO } from '../art/models/shirts';
 import { createKid, type KidClothes, type KidHandle } from '../art/models/kid';
@@ -390,6 +391,8 @@ export class PreviewStage {
 
   private character: Group | null = null;
   private kid: KidHandle | null = null;
+  /** She fills the picture here, so her edges are smooth (`art/closeUp.ts`); `null` while nobody is looking. */
+  private closeUp: CloseUp | null = new CloseUp();
   private pet: Object3D | null = null;
   /**
    * The worn keyring's swing point — owned by the preview itself, not by the
@@ -555,6 +558,7 @@ export class PreviewStage {
         (error: unknown) => console.warn('Land of Good Places: the wheelchair did not load for the preview.', error),
       );
     }
+    this.closeUp?.putBack();
     if (this.character) {
       this.group.remove(this.character);
       disposeTree(this.character);
@@ -691,9 +695,18 @@ export class PreviewStage {
     this.keychainPivot.rotation.z = Math.sin(this.elapsed * KEYCHAIN_SWAY_Z_RATE) * KEYCHAIN_SWAY_Z;
     this.keychainPivot.rotation.x = Math.sin(this.elapsed * KEYCHAIN_SWAY_X_RATE) * KEYCHAIN_SWAY_X;
     this.updateFace(dt);
+    if (this.kid) this.closeUp?.update(this.kid.root);
+  }
+
+  /** Whether anybody is looking: put away, she keeps nothing made for being seen close. */
+  setSeen(seen: boolean): void {
+    if (this.disposed || seen === (this.closeUp !== null)) return;
+    this.closeUp?.end();
+    this.closeUp = seen ? new CloseUp() : null;
   }
 
   dispose(): void {
+    this.setSeen(false);
     this.disposed = true;
     if (this.character) disposeTree(this.character);
     disposeTree(this.group);
@@ -949,7 +962,8 @@ export class PreviewStage {
         if (cached && cached.key === this.lookKey) {
           box = cached.box;
         } else {
-          box = this.measureFace(kid);
+          const { closeUp } = this;
+          box = closeUp ? closeUp.asBuilt(() => this.measureFace(kid)) : this.measureFace(kid);
           this.faceBox = { key: this.lookKey, box };
         }
       } else if (focus === 'feet') {
@@ -1205,6 +1219,7 @@ export class CharacterPreview {
    */
   setRunning(running: boolean): void {
     if (this.disposed) return;
+    this.stage.setSeen(running);
     if (running) {
       if (this.rafHandle !== null) return;
       // Drop the stale timestamp: `frame` would otherwise measure `dt` from

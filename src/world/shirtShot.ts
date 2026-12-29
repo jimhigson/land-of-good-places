@@ -1,4 +1,5 @@
 import { Vector3, type Object3D } from 'three';
+import { CloseUp } from '../art/closeUp';
 import { DRAWN } from '../art/models/drawnShirt';
 import { TORSO } from '../art/models/shirts';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
@@ -21,6 +22,8 @@ const ROUND_IT = 0.22;
 const DEAF = 0.15;
 /** Nobody else on the floor between them. */
 const CLEAR = 0.7;
+/** Spent on making her smooth as the drawing screen shuts, milliseconds: the rest is made as she is looked at. */
+const AT_ONCE = 30;
 
 export interface ShirtShotStage {
   readonly camera: IsoCamera;
@@ -45,6 +48,7 @@ export class ShirtShot {
   private over: (seen: boolean) => void = () => {};
   private torso: Object3D | null = null;
   private shot: ShotPose | null = null;
+  private closeUp: CloseUp | null = null;
   private readonly focus = new Vector3();
 
   constructor(stage: ShirtShotStage) {
@@ -70,6 +74,8 @@ export class ShirtShot {
     this.shot = null;
     player.faceTheCamera();
     this.torso = player.model.root.getObjectByName('torso') ?? null;
+    this.closeUp ??= new CloseUp();
+    this.closeUp.update(player.model.root, AT_ONCE);
   }
 
   /** One frame. What the camera is to look at, or null when it is the park's again. */
@@ -78,6 +84,7 @@ export class ShirtShot {
     const { camera, player } = this.stage;
     if ((pressed && (this.phase === 'back' || this.age > DEAF)) || player.riding || !this.torso) return this.end();
     if (this.phase === 'close') {
+      this.closeUp?.update(player.model.root);
       this.shot = this.pose(this.torso);
       this.age += dt;
       if (this.age > SHIRT_HOLD) {
@@ -128,6 +135,8 @@ export class ShirtShot {
     this.phase = 'off';
     this.stage.keepOff(null);
     this.torso = this.shot = null;
+    this.closeUp?.end();
+    this.closeUp = null;
     camera.snapShotOverride(CAMERA_YAW_DEGREES, CAMERA_PITCH_DEGREES);
     camera.clearPoseOverride();
     camera.snapZoomTarget(this.zoomBefore);

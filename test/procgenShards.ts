@@ -51,6 +51,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/coSolve.test.ts',
     // Balloons on their strings, on their own: milliseconds.
     'test/entities/balloonBunch.test.ts',
+    // Her smooth shapes for a close-up, in everything she can wear: a second or two.
+    'test/closeUp.test.ts',
     // The wind, an hour of it, and balloons out in it: a second.
     'test/wind.test.ts',
     // Every food eaten through, on its own.
@@ -100,6 +102,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/parade/herWay.test.ts',
     // A pet with nothing to do stands still, whatever the frame rate: a second or so.
     'test/parade/petsStandStill.test.ts',
+    'test/parade/offTheStage.test.ts',
     'test/input/text-entry-guard.test.ts',
     'test/input/tilt-question.test.ts',
     'test/input/wheel-zoom.test.ts',
