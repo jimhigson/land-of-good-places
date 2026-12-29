@@ -15114,8 +15114,13 @@ const platformLampsAreInNobodysWay: Invariant = (facts) => {
   const { lampPosts, thrillRides, railRace, coaster } = facts.world;
   const post = 0.23; // the base of a lamp as drawn: the widest it is where she walks
   const need = PLAYER_RADIUS + post;
-  // flat-ok: only tells the platform from the ground under it; both points are within a metre or so in plan where it matters
-  const flat = (a: Vector3, b: Vector3): number => (Math.abs(a.y - b.y) > 2 ? Infinity : Math.hypot(a.x - b.x, a.z - b.z));
+  // Along the platform, which leans as the ground does out there: a plan distance comes up short by that lean.
+  const up = new Vector3();
+  const apart = new Vector3();
+  const flat = (a: Vector3, b: Vector3): number => {
+    const high = apart.subVectors(a, b).dot(upAt(a.x, a.y, a.z, up));
+    return Math.abs(high) > 2 ? Infinity : Math.sqrt(Math.max(0, apart.lengthSq() - high * high));
+  };
   let closest = Infinity;
   const clear = (lamp: Vector3, at: Vector3, what: string, bar = need): void => {
     const gap = flat(lamp, at);
@@ -15510,6 +15515,8 @@ const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
   const [doorX, doorZ] = anchor.entrance;
   /** Walks her own body through `stops`, up steps as she climbs them: how far it got, metres, of how far, and where it was stopped. */
   const walk = (stops: readonly (readonly [number, number])[]): { got: number; of: number; stoppedAt: readonly [number, number] | null } => {
+    // A child of the crowd standing at the doormat is not the gate's doing.
+    const theyAreBack = sendTheCrowdAway(physics);
     const walker = new BodyWalker(physics, 'her, walking in to the ferris wheel');
     const [startX, startZ] = stops[0]!;
     walker.stand(startX, groundHeightAt(facts, startX, startZ), startZ);
@@ -15532,6 +15539,7 @@ const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
       if (left > 0.3) stoppedAt = [walker.feet.x, walker.feet.z];
     });
     walker.dispose();
+    theyAreBack();
     return { got, of, stoppedAt };
   };
   const target = planOf((FERRIS_DECK_RECT.x0 + FERRIS_DECK_RECT.x1) / 2, 0);
@@ -17797,6 +17805,21 @@ function groundHeightAt(facts: ParkFacts, x: number, z: number): number {
   return hit ? 1000 - hit.timeOfImpact : terrainHeight(x, z);
 }
 
+/** Takes the crowd (the other children, her companions) out of the physics world; what it returns puts them back. */
+function sendTheCrowdAway(physics: ParkFacts['world']['physics']): () => void {
+  physics.flush();
+  const people: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) people.push(c);
+  });
+  for (const c of people) c.setEnabled(false);
+  physics.stepWorld();
+  return () => {
+    for (const c of people) c.setEnabled(true);
+    physics.stepWorld();
+  };
+}
+
 /**
  * **Her body, walking, in the built park's physics world** — the game's own
  * controller (`CharacterBody`, her size and her rules), for a measure that
@@ -17808,13 +17831,7 @@ function groundHeightAt(facts: ParkFacts, x: number, z: number): number {
  */
 function withWalker<T>(facts: ParkFacts, what: string, run: (walker: Walker) => T): T {
   const physics = facts.world.physics;
-  physics.flush();
-  const people: Collider[] = [];
-  physics.world.forEachCollider((c) => {
-    if (c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) people.push(c);
-  });
-  for (const c of people) c.setEnabled(false);
-  physics.stepWorld();
+  const theyAreBack = sendTheCrowdAway(physics);
   const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, what);
   try {
     return run({
@@ -17836,8 +17853,7 @@ function withWalker<T>(facts: ParkFacts, what: string, run: (walker: Walker) => 
     });
   } finally {
     body.dispose();
-    for (const c of people) c.setEnabled(true);
-    physics.stepWorld();
+    theyAreBack();
   }
 }
 

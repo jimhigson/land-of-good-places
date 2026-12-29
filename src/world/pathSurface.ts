@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, CatmullRomCurve3, type MeshToonMateria
 import { PATH_KERB_LIFT, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { pathTexture } from '../core/textures';
-import { terrainHeight, terrainNormal } from './terrain';
+import { terrainHeight, terrainNormal, upAt } from './terrain';
 import { LATTICE_PITCH } from './hills';
 import { laidOnGround } from '../core/inkLook';
 import { groundMaterial } from '../art/style/materials';
@@ -50,8 +50,10 @@ const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (
  */
 const BROW_SHOWS = 0.005;
 const HOLLOW_SHOWS = 0.03;
-/** A triangle no wider than this is not cut, metres. */
-const SLIVER = 0.002;
+/** …and the kerb, which must stay down under paving that crosses it. */
+export const KERB_HOLLOW_SHOWS = 0.012;
+/** A triangle no wider than this is left out where the ground folds under it, metres. */
+const SLIVER = 0.005;
 
 /**
  * Minimal geometry accumulator so the whole path network collapses into a
@@ -124,7 +126,17 @@ export class GeometryBuilder {
       Math.hypot(x(a) - x(c), z(a) - z(c)),
     );
     if (longest === 0 || twiceArea / longest < SLIVER_WIDTH) return;
+    if (twiceArea / longest < 2 * SLIVER && this.standsOnEdge(a, b, c)) return;
     this.indices.push(a, b, c);
+  }
+
+  /** Does a triangle face along the ground there, or into it? A hair's width with corners at two heights can. */
+  private standsOnEdge(a: number, b: number, c: number): boolean {
+    const p = this.positions;
+    const side = (to: number, axis: number): number => (p[to * 3 + axis] as number) - (p[a * 3 + axis] as number);
+    const [bx, by, bz, cx, cy, cz] = [side(b, 0), side(b, 1), side(b, 2), side(c, 0), side(c, 1), side(c, 2)];
+    const up = upAt(p[a * 3] as number, p[a * 3 + 1] as number, p[a * 3 + 2] as number, this.scratchNormal);
+    return (by * cz - bz * cy) * up.x + (bz * cx - bx * cz) * up.y + (bx * cy - by * cx) * up.z <= 0;
   }
 
   /**
@@ -139,7 +151,7 @@ export class GeometryBuilder {
    * names, for each new one, a corner of the triangle it was cut out of, and
    * `cutFrom`, for each triangle as it now stands, the one it was.
    */
-  layOnFolds(): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
+  layOnFolds(hollow = HOLLOW_SHOWS): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
     const whole = this.indices.slice();
     const first = this.vertexCount;
     const madeFrom: number[] = [];
@@ -171,7 +183,7 @@ export class GeometryBuilder {
           const t = (fold - from) / (to - from);
           const up = terrainHeight(ax + (bx - ax) * t, az + (bz - az) * t) + la + (lb - la) * t - ay - (by - ay) * t;
           // As a share of what shows.
-          const off = up > 0 ? up / BROW_SHOWS : -up / HOLLOW_SHOWS;
+          const off = up > 0 ? up / BROW_SHOWS : -up / hollow;
           if (off > worst) {
             worst = off;
             where = t;
@@ -209,9 +221,10 @@ export class GeometryBuilder {
       }
       const [[ax, , az], [bx, , bz], [cx, , cz]] = [at(a), at(b), at(c)];
       const long = Math.max(Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz), Math.hypot(ax - cx, az - cz));
-      // A sliver — two cross-sections all but in one place — shows no fold, and cutting it only makes more.
-      const sliver = Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < SLIVER * long;
-      if (!worst || sliver) return this.triangle(a, b, c);
+      if (!worst) return this.triangle(a, b, c);
+      // A sliver across a fold — two cross-sections all but in one place — would
+      // stand on edge there; the paving either side of it is cut to the ground, and meets.
+      if (Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < SLIVER * long) return;
       lay(from, worst.vertex, far);
       lay(worst.vertex, to, far);
     };

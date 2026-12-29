@@ -8,6 +8,7 @@ import {
   addPathRibbon,
   addRibbonStrip,
   GeometryBuilder,
+  KERB_HOLLOW_SHOWS,
   pathKerbMaterial,
   pathCrossSection,
   pathSurfaceMaterial,
@@ -509,11 +510,11 @@ export function buildPaths(): Mesh[] {
   publishPaths();
 
   // Paving and kerb alike, so neither comes up through the other or the grass.
-  for (const [builder, owners, vertexOwners] of [
-    [surface, surfaceOwners, surfaceVertexOwners],
-    [kerb, kerbOwners, kerbVertexOwners],
+  for (const [builder, owners, vertexOwners, hollow] of [
+    [surface, surfaceOwners, surfaceVertexOwners, undefined],
+    [kerb, kerbOwners, kerbVertexOwners, KERB_HOLLOW_SHOWS],
   ] as const) {
-    const { madeFrom, cutFrom } = builder.layOnFolds();
+    const { madeFrom, cutFrom } = builder.layOnFolds(hollow);
     for (const vertex of madeFrom) vertexOwners.push(vertexOwners[vertex] as number);
     const before = owners.slice();
     owners.length = 0;
@@ -1391,11 +1392,64 @@ class KerbCover {
   settle(): void {
     if (this.settled || !this.laid) return;
     this.settled = true;
+    this.sink();
     this.all = Array.from(this.kerbMesh.geometry.index?.array ?? []);
     const triangles = this.laid.kerb.triangleCount;
     // Its first number says how much kerb it was asked of.
     const [, ...buried] = savedAnswer('buriedKerb', () => [triangles, ...this.buried()], (saved) => saved[0] === triangles);
     this.leaveOut(new Set(buried));
+  }
+
+  /**
+   * **A kerb running in under another route's paving goes down under it**: its
+   * inner edge is laid level with its own paving, and level with the other's
+   * too, so where one path meets another the two would lie in one plane there.
+   */
+  private sink(): void {
+    const { surface, surfaceOwners, kerb } = this.laid!;
+    const layer = drawnLayers.find(({ mesh }) => mesh === this.kerbMesh)!;
+    const at = this.kerbMesh.geometry.getAttribute('position') as BufferAttribute;
+    const owners = this.kerbMesh.userData['vertexOwners'] as Int32Array;
+    const least = (PATH_KERB_LIFT + PATH_SURFACE_LIFT) / 2;
+    // Its first number says how much kerb it was asked of.
+    const [, ...sunk] = savedAnswer(
+      'sunkKerb',
+      () => {
+        const grid = new Map<number, number[]>();
+        for (let t = 0; t < surface.triangleCount; t += 1) {
+          const plan = surface.triangleAt(t).map((i) => surface.planAt(i));
+          if (facesUp(plan) <= 0) continue;
+          for (const key of cellsOf(boxOf(plan))) {
+            const list = grid.get(key);
+            if (list) list.push(t);
+            else grid.set(key, [t]);
+          }
+        }
+        const paving = this.surfaceMesh.geometry.getAttribute('position');
+        const under = (i: number): boolean => {
+          const [x, z] = kerb.planAt(i);
+          return cellsOf({ minX: x, maxX: x, minZ: z, maxZ: z }).some((key) =>
+            (grid.get(key) ?? []).some((t) => {
+              if (surfaceOwners[t] === owners[i]) return false;
+              const corners = surface.triangleAt(t);
+              const plan = corners.map((corner) => surface.planAt(corner));
+              if (!within(plan, x, z)) return false;
+              const over = planeHeight(plan, corners.map((corner) => paving.getY(corner)) as [number, number, number])(x, z) - at.getY(i);
+              return over >= -KERB_PROUD_MAX && over <= KERB_BURY_MAX;
+            }),
+          );
+        };
+        const found: number[] = [];
+        for (let i = 0; i < at.count; i += 1) if ((layer.lifts[i] as number) > least && under(i)) found.push(i);
+        return [at.count, ...found];
+      },
+      (saved) => saved[0] === at.count,
+    );
+    for (const i of sunk) {
+      at.setY(i, at.getY(i) - (layer.lifts[i] as number) + PATH_KERB_LIFT);
+      layer.lifts[i] = PATH_KERB_LIFT;
+    }
+    at.needsUpdate = true;
   }
 
   /** The plan half: once, and only if {@link buried} is asked. */
@@ -1524,6 +1578,19 @@ class KerbCover {
     }
     this.kerbMesh.geometry.setIndex(index);
   }
+}
+
+/** Is `(x, z)` in a plan triangle, whichever way round it is wound? */
+function within(plan: PlanPolygon, x: number, z: number): boolean {
+  let left = 0;
+  let right = 0;
+  plan.forEach(([ax, az], i) => {
+    const [bx, bz] = plan[(i + 1) % plan.length] as readonly [number, number];
+    const side = (bx - ax) * (z - az) - (bz - az) * (x - ax);
+    if (side > 0) left += 1;
+    else if (side < 0) right += 1;
+  });
+  return left === 0 || right === 0;
 }
 
 /**
