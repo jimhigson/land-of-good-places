@@ -562,6 +562,7 @@ export class CharacterCreation {
   private readonly shown: {
     update(choice: PreviewChoice, focus?: PreviewFocus): void;
     setResting(focus: PreviewFocus): void;
+    lookUp(): void;
   };
   /** Whether the room is the picture and this is only the buttons along the bottom. */
   private readonly inScene: boolean;
@@ -1444,6 +1445,10 @@ export class CharacterCreation {
           this.showOutfitColour(cloth);
         }
         mine.click();
+        this.refreshPreview('drawing');
+        // Until she presses anything: the press is the screen's as well.
+        const listening = { capture: true, signal: AbortSignal.timeout(3000) };
+        for (const kind of ['pointerdown', 'keydown', 'click', 'focusin']) window.addEventListener(kind, () => this.shown.lookUp(), listening);
       },
     });
   }

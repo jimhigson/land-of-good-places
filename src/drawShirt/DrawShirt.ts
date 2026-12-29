@@ -2,9 +2,11 @@ import './drawShirt.css';
 import { screens, workedBy } from '../core/input/Screens';
 import { hexToCss, PALETTE } from '../core/palette';
 import { iconSvg } from '../core/icons';
-import { DRAWN, DRAWN_SCALE, drawingColours, paintDrawing, WHOLE, type Patch } from '../art/models/drawnShirt';
+import { DRAWN_SCALE, drawingColours, paintDrawing, WHOLE, type Patch } from '../art/models/drawnShirt';
 import { BARE, DESIGN_COUNT, DRAWING_H, DRAWING_W, packDrawing, unpackDrawing } from '../state/shirtDrawing';
+import { FLAT, FLAT_LINE, FLAT_RIM, shirtTrim } from '../art/models/shirts';
 import { CharacterPreview, type PreviewChoice } from '../ui/characterCreationPreview';
+import { fitShirt } from './fit';
 import { bucket, CLEAN, DONE, MIRROR, REDO, RUBBER, shirtIcon, STAMP, UNDO } from './pictures';
 import { Sketch, type Stamp } from './Sketch';
 import { standsOutOn } from './standsOut';
@@ -43,8 +45,6 @@ const PALM = 70;
 /** How far a touch may stray and still be a hand put down to lean on. */
 const STILL = 6;
 
-/** Half her shirt's width as drawn here, and its top and hem, in the body metres `DRAWN` is in. */
-const SHIRT = { half: 0.285, top: 0.745, hem: 0.43 } as const;
 
 interface Touch {
   readonly id: number;
@@ -70,6 +70,8 @@ export class DrawShirt {
   private readonly shirt = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
   private readonly ctx: CanvasRenderingContext2D;
+  /** The part of the shirt that is drawn on. */
+  private readonly area = document.createElement('div');
   private readonly pen = document.createElement('div');
   private readonly glass = document.createElement('div');
   private readonly palette = document.createElement('div');
@@ -138,7 +140,9 @@ export class DrawShirt {
     this.stage.setAttribute('aria-label', 'Your T-shirt. Draw here');
     this.stage.dataset.noRing = 'true';
     this.pen.className = 'draw-pen';
-    this.shirt.append(this.canvas, this.pen);
+    this.area.className = 'draw-area';
+    this.area.append(this.canvas, this.pen);
+    this.shirt.append(this.area);
     this.glass.className = 'draw-glass';
     this.glass.hidden = true;
     this.stage.append(this.shirt, this.glass);
@@ -312,6 +316,7 @@ export class DrawShirt {
     const cloth = hexToCss(this.cloth);
     this.root.style.setProperty('--paint', this.tool === 'rubber' ? '#fffdf8' : paint);
     this.root.style.setProperty('--cloth', cloth);
+    this.root.style.setProperty('--trim', hexToCss(shirtTrim(this.cloth)));
     this.root.dataset.tool = this.tool;
     for (const [tool, button] of this.tools) press(button, tool === this.tool);
     this.tools.get('fill')!.innerHTML = bucket(paint);
@@ -448,8 +453,8 @@ export class DrawShirt {
   /** The ring that says where the pen is, and how big. */
   private placePen(): void {
     const wide = this.tool === 'stamp' ? STAMP_SIZES[this.size]! : this.tool === 'fill' ? 6 : this.radius * 2;
-    this.pen.style.left = `${(this.penX / DRAWING_W) * this.canvas.offsetWidth + this.canvas.offsetLeft}px`;
-    this.pen.style.top = `${(this.penY / DRAWING_H) * this.canvas.offsetHeight + this.canvas.offsetTop}px`;
+    this.pen.style.left = `${(this.penX / DRAWING_W) * this.canvas.offsetWidth}px`;
+    this.pen.style.top = `${(this.penY / DRAWING_H) * this.canvas.offsetHeight}px`;
     this.pen.style.width = this.pen.style.height = `${(wide / DRAWING_W) * this.canvas.offsetWidth}px`;
   }
 
@@ -555,17 +560,16 @@ export class DrawShirt {
     }
   }
 
-  /** The shirt as large as fits: its body whole, its sleeves cut off by the edge of a narrow screen. */
   private fit(): void {
     const { clientWidth: wide, clientHeight: high } = this.stage;
     if (wide === 0 || high === 0) return;
-    const metre = Math.min((wide - 8) / (SHIRT.half * 2), (high - 8) / (SHIRT.top - SHIRT.hem));
-    this.shirt.style.width = `${SHIRT.half * 2 * metre}px`;
-    this.shirt.style.height = `${(SHIRT.top - SHIRT.hem) * metre}px`;
-    this.canvas.style.left = `${(SHIRT.half - DRAWN.wide / 2) * metre}px`;
-    this.canvas.style.top = `${(SHIRT.top - DRAWN.top) * metre}px`;
-    this.canvas.style.width = `${DRAWN.wide * metre}px`;
-    this.canvas.style.height = `${DRAWN.high * metre}px`;
+    const { area, ...shirt } = fitShirt(wide, high);
+    this.shirt.style.width = `${shirt.wide}px`;
+    this.shirt.style.height = `${shirt.high}px`;
+    this.area.style.left = `${area.x}px`;
+    this.area.style.top = `${area.y}px`;
+    this.area.style.width = `${area.wide}px`;
+    this.area.style.height = `${area.high}px`;
     this.preview?.resize(wide, high);
     this.placePen();
   }
@@ -591,17 +595,16 @@ function row(name: string): HTMLElement {
   return element;
 }
 
-/** The T-shirt, front on, to the measure of {@link SHIRT}: in hundredths of a metre from its top left. */
+/** The T-shirt laid flat, as on its own button (`shirtFront`), in the colour chosen. */
 function shirtDrawing(): string {
-  const wide = SHIRT.half * 200;
-  const high = (SHIRT.top - SHIRT.hem) * 100;
-  const mid = wide / 2;
   const ink = hexToCss(PALETTE.ink);
-  const body =
-    `M${mid - 11} 0C${mid - 7} 3.4 ${mid + 7} 3.4 ${mid + 11} 0L${wide - 2} 1.6L${wide + 13} 14.500L${wide + 5} 21L${wide} 17` +
-    `V${high - 1}Q${mid} ${high + 1.200} 0 ${high - 1}V17L-5 21L-13 14.500L2 1.600z`;
+  const line = `stroke="${ink}" stroke-width="${FLAT_LINE}" stroke-linejoin="round" stroke-linecap="round"`;
+  const both = (path: string): string => `${path}<g transform="matrix(-1 0 0 1 ${FLAT.wide} 0)">${path}</g>`;
+  const outline = both(`<path d="${FLAT.sleeve}"/>`) + `<path d="${FLAT.body}"/>`;
   return (
-    `<svg viewBox="0 0 ${wide} ${high}" aria-hidden="true"><path d="${body}" fill="var(--cloth)" stroke="${ink}" stroke-width="0.6" stroke-linejoin="round"/>` +
-    `<path d="M${mid - 11} 0C${mid - 7} 3.4 ${mid + 7} 3.4 ${mid + 11} 0" transform="translate(0 1.400)" fill="none" stroke="${ink}" stroke-opacity="0.35" stroke-width="0.5"/></svg>`
+    `<svg viewBox="0 0 ${FLAT.wide} ${FLAT.high}" aria-hidden="true"><clipPath id="draw-body"><path d="${FLAT.body}"/></clipPath>` +
+    `<g fill="none" stroke="${ink}" stroke-width="${FLAT_LINE * 2}" stroke-linejoin="round">${outline}</g><g fill="var(--cloth)">${outline}</g>` +
+    `<g clip-path="url(#draw-body)" fill="none"><path d="${FLAT.neck}" stroke="${ink}" stroke-width="${(FLAT_RIM + FLAT_LINE) * 2}"/>` +
+    `<path d="${FLAT.neck}" stroke="var(--trim)" stroke-width="${FLAT_RIM * 2}"/></g>${both(`<path d="${FLAT.seam}" fill="none" ${line}/>`)}</svg>`
   );
 }

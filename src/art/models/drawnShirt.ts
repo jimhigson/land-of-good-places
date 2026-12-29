@@ -10,8 +10,8 @@ import { KID_SKIN_TONES } from './skinTones';
  * what she draws is what she wears.
  */
 
-/** The part of her front that is drawn on, in body metres: this wide, from here down. All of it that shows. */
-export const DRAWN = { wide: 0.52, top: 0.705, high: 0.26 } as const;
+/** The part of her front that is drawn on, in body metres: this wide, from here down, about this far forward. All of it that shows. */
+export const DRAWN = { wide: 0.52, top: 0.705, high: 0.26, front: 0.29 } as const;
 
 export interface DrawingColour {
   readonly colour: number;

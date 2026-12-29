@@ -1,4 +1,5 @@
 import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
+import { ShirtShot } from './world/shirtShot';
 import { OverlayPause } from './core/overlayPause';
 import { openDrawShirt } from './drawShirt/openDrawShirt';
 import { playerLook } from './world/FacePaintStall';
@@ -806,6 +807,12 @@ export class Game {
       card: () => (this.cuteODex.isOpen ? 'up' : this.cuteODex.revealsLeft ? 'waiting' : 'none'),
       welcome: (uid, at, facing) => this.parade.welcome(uid, at, facing),
       save: () => this.saveSystem.flush(),
+    });
+    this.shirtShot = new ShirtShot({
+      camera: this.camera,
+      player: this.player,
+      keepOff: (floor) => this.world.npcs.keepOffStage(floor),
+      still: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     });
     const invite = (guest: PetGuest): boolean => this.invites.ask(guest);
     for (const place of [...this.world.wildPets, this.world.fountainAxolotl]) place.invite = invite;
@@ -2435,6 +2442,8 @@ export class Game {
   /** Her own T-shirt being drawn, over everything (`drawShirt/DrawShirt.ts`). */
   private shirtDrawing: import('./drawShirt/DrawShirt').DrawShirt | null = null;
   private readonly shirtPause = new OverlayPause();
+  /** …and then seen on her, close. */
+  private readonly shirtShot: ShirtShot;
 
   /** Opens the drawing screen; done, she has the T-shirt on and turns about in it. False if anything has her or the screen. */
   openShirtDrawing(mayOpen = (): boolean => this.selfieMayStart()): boolean {
@@ -2450,8 +2459,10 @@ export class Game {
         gameStore.setClothes({ shirtKind: 'mine', ...(cloth === outfitColour ? {} : { outfitColour: cloth, outfitArmsColour: cloth }) });
         this.rebuildPlayer();
         this.saveSystem.flush();
-        this.player.turnAbout();
-        this.world.building.shops.shirts.praise(this.player);
+        this.shirtShot.begin((seen) => {
+          if (seen) this.player.turnAbout();
+          this.world.building.shops.shirts.praise(this.player);
+        });
       },
     }).then((screen) => {
       if (!screen?.isOpen) return;
@@ -2767,6 +2778,7 @@ export class Game {
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
       this.invites.active ||
+      this.shirtShot.active ||
       this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
       this.world.facePaintStall.uiOpen ||
@@ -3692,6 +3704,10 @@ export class Game {
     const inviteClaim = this.invites.applyCamera();
     if (inviteClaim) focusClaim = inviteClaim;
 
+    // What she has just drawn, on her. Whatever she presses is the park's as well.
+    const shirtClaim = this.shirtShot.apply(tick.dt, this.input.anyPress || this.input.pointerPress !== null);
+    if (shirtClaim) focusClaim = shirtClaim;
+
     // A stall she is looking into (`world/StallView.ts`: the key ring stand and
     // the mall's): a mall stall has a camera of its own (`StallCamera.ts`); the
     // stand is looked at from the park's angle, at the zoom that holds its
@@ -3705,7 +3721,8 @@ export class Game {
     }
     this.stallWas = stall;
     // Nor one of her line between the camera and a counter it is that close to.
-    this.parade.group.visible = !stall?.looks;
+    this.parade.group.visible = !stall?.looks && !this.shirtShot.close;
+    if (this.shirtShot.active) this.player.label.withhold();
     if (stall) {
       // She knows who she is, and her name is in the way of what she is choosing.
       this.player.label.withhold();
@@ -3805,7 +3822,7 @@ export class Game {
     // The telly's fade has its own say.
     if (!this.tvWatchFade?.active) {
       const racing = this.cameraOverride !== null && this.cameraOverride === this.world.railRace.rideView?.camera;
-      this.heldBalloons.group.visible = this.player.group.visible && !this.dressUp && !racing && !(this.world.balloon?.isRiding ?? false);
+      this.heldBalloons.group.visible = this.player.group.visible && !this.dressUp && !this.shirtShot.close && !racing && !(this.world.balloon?.isRiding ?? false);
     }
     const stallShot = this.stallWas?.looks?.shot;
     this.heldBalloons.update(this.frameContext, this.cameraOverride ?? this.camera.camera, stallShot ? stallShot.yawDegrees * DEG : null);

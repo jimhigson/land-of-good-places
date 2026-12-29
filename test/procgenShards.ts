@@ -146,6 +146,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Her own T-shirt: the drawing, how it is packed, and the save it is in: milliseconds.
     'test/drawShirt/sketch.test.ts',
     'test/drawShirt/drawing-save.test.ts',
+    'test/drawShirt/true-shape.test.ts',
     'test/entities/crowdClothes.test.ts',
     'test/entities/skirt.test.ts',
     'test/entities/shirtRim.test.ts',

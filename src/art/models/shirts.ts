@@ -357,7 +357,7 @@ export function createShirt(colour: number, clothes: ShirtClothes): Shirt {
  * The shirt laid flat for {@link shirtFront}, in a box this big: its body, one
  * sleeve (the other is its mirror) with the seam between them, and its neck.
  */
-const FLAT = {
+export const FLAT = {
   wide: 344,
   high: 340,
   body: 'M112 10Q172 58 232 10L294 34V326Q172 342 50 326V34z',
@@ -365,11 +365,13 @@ const FLAT = {
   seam: 'M50 34V138',
   neck: 'M112 10Q172 58 232 10',
 } as const;
+/** Where her own drawing is on it: across her chest, all of it, in the same proportions as on her. */
+export const FLAT_DRAWN = { x: 56, y: 76, wide: 232, high: (232 * DRAWN.high) / DRAWN.wide } as const;
 /** The body's own left and right, which a football shirt's front fills. */
 const FLAT_BODY = { left: 50, right: 294 } as const;
 /** The lines inside it; the one round it is every picture's (`ui/inkOutline.ts`). */
-const FLAT_LINE = 6;
-const FLAT_RIM = 26;
+export const FLAT_LINE = 6;
+export const FLAT_RIM = 26;
 
 /** The shade of the rim and hem of a shirt of `colour` that is not a football shirt. */
 export const shirtTrim = (colour: number): number => new Color(colour).multiplyScalar(0.82).getHex();
@@ -400,22 +402,16 @@ export function shirtFront(kind: ShirtKind, colour: number, sleeves: number, px:
   ctx.fill(body);
   ctx.save();
   ctx.clip(body);
-  if (kind !== 'plain') {
+  const hers = kind === 'mine' ? unpackDrawing(drawing) : null;
+  if (hers) ctx.drawImage(drawingCanvas(hers), FLAT_DRAWN.x, FLAT_DRAWN.y, FLAT_DRAWN.wide, FLAT_DRAWN.high);
+  if (kind !== 'plain' && kind !== 'mine') {
     ctx.save();
     // A football shirt's trim runs from side to side; a picture is as big as the body holds.
     const cell = football ? (FLAT_BODY.right - FLAT_BODY.left) / (CELL_W * 0.86) : 0.92;
     ctx.translate(FLAT.wide / 2, football ? 34 : 190);
     ctx.scale(cell, cell);
     ctx.translate(-CELL_W / 2, football ? 0 : -CELL_H / 2);
-    const hers = kind === 'mine' ? unpackDrawing(drawing) : null;
-    if (kind !== 'mine') drawPicture(ctx, SHIRT_PICTURES[kind]());
-    else if (hers) {
-      // Where it is in the cell, as it is on her.
-      const across = CELL_W / FRONT.wide;
-      const down = CELL_H / FRONT.high;
-      const wide = DRAWN.wide * across;
-      ctx.drawImage(drawingCanvas(hers), (CELL_W - wide) / 2, (FRONT.top - DRAWN.top) * down, wide, DRAWN.high * down);
-    }
+    drawPicture(ctx, SHIRT_PICTURES[kind]());
     ctx.restore();
   }
   ctx.strokeStyle = INK_LINE.colour;
