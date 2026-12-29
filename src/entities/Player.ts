@@ -2429,7 +2429,11 @@ export class Player implements GameSystem {
     // compares what she ends up drawing against what the pose asked for, so a
     // writer added below here fails the build rather than the family.
     // A ride carrying her in her chair keeps her chair's pose, not its seat's.
-    if (this.ridingFlag && !this.ridesInChair) applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
+    if (this.ridingFlag && !this.ridesInChair) {
+      applyRidePose(model, this.climbWave, elapsed, this.ridePosture);
+      // The fireworks are watched in the rain too, umbrella in hand.
+      holdUmbrella(model, this.umbrella);
+    }
     // Over all of those, sat down or walking: the hand with the food in it, and her head.
     this.eating.pose(this.ridingFlag && this.ridePosture !== 'walking');
 

@@ -78,10 +78,19 @@ import { savedAnswer } from './prebuilt/answers';
 export interface DesireStreets {
   readonly edges: readonly PathEdge[];
   readonly lattice: LatticeStateSnapshot;
+  /** Scraps of lawn paved over once the streets were down. A park solved before they were has none. */
+  readonly fills?: readonly PavedScrap[];
+}
+
+/** A disc of paving over a patch of grass too small for a child to stand on (`procgen/world/lawnScraps.ts`). */
+export interface PavedScrap {
+  readonly x: number;
+  readonly z: number;
+  readonly radius: number;
 }
 
 /** The desire streets, and the plan graph they were laid on — a re-decided graph has none. */
-let desire: { readonly on: PathGraph; readonly edges: readonly PathEdge[] } | null = null;
+let desire: { readonly on: PathGraph; readonly edges: readonly PathEdge[]; readonly fills: readonly PavedScrap[] } | null = null;
 /**
  * **The Sky Cruiser's paved approaches** (`coaster/stationWalks.ts`): the
  * path on from the end of the ride's spur to the foot of each of its
@@ -128,8 +137,8 @@ export function layStationApproaches(nodes: readonly PathNode[], edges: readonly
  * forgotten, so the next {@link layPaths} publishes the network
  * with them; laying it again is the caller's ({@link layPaths}).
  */
-export function layDesireStreets(edges: readonly PathEdge[]): void {
-  desire = { on: planPart('pathGraph'), edges: [...edges] };
+export function layDesireStreets(edges: readonly PathEdge[], fills: readonly PavedScrap[] = []): void {
+  desire = { on: planPart('pathGraph'), edges: [...edges], fills: [...fills] };
   graphMemo = null;
   routesMemo = null;
   cachedBorderSegments = null;
@@ -377,6 +386,7 @@ let kerbCover: KerbCover | null = null;
 export function layPaths(): void {
   layRoutes();
   layDoorAprons();
+  layScraps();
   publishPaths();
 }
 
@@ -385,6 +395,13 @@ function layRoutes(): void {
   blocks = null;
   nextRun = 0;
   for (const route of ROUTES) laySamples(route, route.width);
+}
+
+const pavedScraps = (): readonly PavedScrap[] => (desire?.on === planPart('pathGraph') ? desire.fills : []);
+
+function layScraps(): void {
+  for (const { x, z, radius } of pavedScraps()) samples.push({ x, z, halfWidth: radius, run: nextRun++ });
+  blocks = null;
 }
 
 function layDoorAprons(): void {
@@ -438,23 +455,30 @@ export function buildPaths(): Mesh[] {
 
   // Where route ends meet, the paving they leave between their square-cut
   // ends — see `junctionAprons`.
-  junctionAprons(ROUTES)
+  const aprons = junctionAprons(ROUTES)
     .map((apron) => clearOfBooths(apron))
-    .filter((apron): apron is JunctionApron => apron !== null && discMayBeLaid(apron.x, apron.z, apron.radius))
-    .forEach((apron, k) => {
-      addDisc(surface, apron.x, apron.z, apron.radius, JUNCTION_APRON_SEGMENTS, 1, PATH_SURFACE_LIFT);
-      own(surfaceOwners, surface, JUNCTION_OWNER_BASE - k);
-      addAnnulusKerb(
-        kerb,
-        apron.x,
-        apron.z,
-        apron.radius,
-        apron.radius + PATH_KERB_OVERHANG,
-        JUNCTION_APRON_SEGMENTS,
-        PATH_KERB_LIFT,
-      );
-      own(kerbOwners, kerb, JUNCTION_OWNER_BASE - k);
-    });
+    .filter((apron): apron is JunctionApron => apron !== null && discMayBeLaid(apron.x, apron.z, apron.radius));
+  aprons.forEach((apron, k) => {
+    addDisc(surface, apron.x, apron.z, apron.radius, JUNCTION_APRON_SEGMENTS, 1, PATH_SURFACE_LIFT);
+    own(surfaceOwners, surface, JUNCTION_OWNER_BASE - k);
+    addAnnulusKerb(
+      kerb,
+      apron.x,
+      apron.z,
+      apron.radius,
+      apron.radius + PATH_KERB_OVERHANG,
+      JUNCTION_APRON_SEGMENTS,
+      PATH_KERB_LIFT,
+    );
+    own(kerbOwners, kerb, JUNCTION_OWNER_BASE - k);
+  });
+
+  // Scraps of lawn between paths, paved over. All round each is paving, so it
+  // has no kerb, and it hides the kerb that was round the grass.
+  pavedScraps().forEach((scrap, k) => {
+    addDisc(surface, scrap.x, scrap.z, scrap.radius, JUNCTION_APRON_SEGMENTS, 2, PATH_SURFACE_LIFT);
+    own(surfaceOwners, surface, JUNCTION_OWNER_BASE - aprons.length - k);
+  });
 
   // Where a door stands at the back of a recess past its doormat, the paving
   // on to it — see `doorAprons`.
@@ -481,6 +505,7 @@ export function buildPaths(): Mesh[] {
   });
 
   layDoorAprons();
+  layScraps();
   publishPaths();
 
   const surfaceMesh = new Mesh(surface.build(), pathSurfaceMaterial());
@@ -497,6 +522,8 @@ export function buildPaths(): Mesh[] {
   const ownerNames = ROUTES.map((route) => route.name);
   surfaceMesh.userData['vertexOwners'] = Int32Array.from(surfaceVertexOwners);
   surfaceMesh.userData['ownerNames'] = ownerNames;
+  // The scraps of lawn paved over: paint that is there only for the paths round it.
+  surfaceMesh.userData['scrapOwners'] = pavedScraps().map((_, k) => JUNCTION_OWNER_BASE - aprons.length - k);
   kerbMesh.userData['vertexOwners'] = Int32Array.from(kerbVertexOwners);
   kerbMesh.userData['ownerNames'] = ownerNames;
   surfaceMesh.userData['decorativeOwners'] = Int32Array.from(decorativeOwners);
@@ -1144,8 +1171,8 @@ export const DOOR_APRON_OWNER_BASE = -100_000;
  * plot its doormat is pushed clear of. Without it a child sees lawn between
  * the end of the path and the door (`drawnPavingReachesEveryDoor`).
  *
- * And the ferris wheel's, on from where its approach edge stops to the deck's
- * mouth and the kiosk's ledge (`minigames/ferrisWheel/approach.ts`): no door,
+ * And the ferris wheel's, on from where its approach edge stops to its pier
+ * and in under the pier's foot (`minigames/ferrisWheel/approach.ts`): no door,
  * but the same job — paving up to the ride with no lawn between.
  *
  * A walkable apron (the castle's, open lawn) records its samples like any
@@ -1164,14 +1191,14 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
     const entry = PARK_LAYOUT.entries.get(node.id);
     if (!entry) continue;
     if (node.id === 'ferrisWheel') {
-      // The wheel's approach, on from the kiosk's serving spot, where its
-      // edge stops, to the deck's mouth and the kiosk's ledge
+      // The wheel's approach, on from the booth's serving spot, where its
+      // edge stops, to the pier and in under its foot
       // (`ferrisWheel/approach.ts`) — only where that edge is drawn, or it
       // would be paving joined to nothing.
       const approach = ROUTES.find((route) => route.name === `approach-${node.id}`);
       if (!approach) continue;
-      const [from, to] = ferrisApproach([entry.x, entry.z], [entry.entranceX, entry.entranceZ]).apron;
-      aprons.push({ name: `apron-${node.id}`, points: [from, to], width: approach.width, closed: false, walkable: true, front: to });
+      const { apron: points, front } = ferrisApproach([entry.x, entry.z], [entry.entranceX, entry.entranceZ]);
+      aprons.push({ name: `apron-${node.id}`, points, width: approach.width, closed: false, walkable: true, front });
       continue;
     }
     const apron = doorApronOf(entry);
@@ -1179,7 +1206,9 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
     const width = ROUTES.find((route) => route.name === `spur-${node.id}`)?.width ?? 2.6;
     aprons.push({
       name: `door-${node.id}`,
-      points: [[entry.entranceX, entry.entranceZ], apron.to],
+      // From a little way back on the path, not from its very end: two ribbons
+      // that only touch show a hairline of lawn between them.
+      points: [[entry.entranceX + apron.facing[0] * DOOR_APRON_LAP, entry.entranceZ + apron.facing[1] * DOOR_APRON_LAP], apron.to],
       width,
       closed: false,
       walkable: apron.walkable,
@@ -1188,6 +1217,9 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
   }
   return aprons;
 }
+
+/** How far a door's paving runs back over the end of the path that comes to it, metres. */
+const DOOR_APRON_LAP = 0.1;
 
 /** Junction apron `k`'s disc and annulus are filed under `JUNCTION_OWNER_BASE - k`. */
 const JUNCTION_OWNER_BASE = -2;

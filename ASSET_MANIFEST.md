@@ -1942,8 +1942,8 @@ off the model, so a new hat or hair style needs nothing).
 Jim, 26 December 2026: *"If there's an entrance it needs to be more obvious like
 a ticket booth and right next to the attraction itself."* One booth for the
 Dodgems, the Water Fight and the balloon, in each ride's own colour, 204
-triangles without its keeper; the ferris wheel wears the same board on its front
-brace. `art/sculta/ticket_booth.sculta` is the shape, its sizes from
+triangles without its keeper; the ferris wheel wears the same board on the
+beam of its gate (74). `art/sculta/ticket_booth.sculta` is the shape, its sizes from
 `src/world/ticketBooth/dimensions.ts`; `pnpm run sculpt:ticket-booth` builds it.
 Names, icons and colours are `src/world/ticketBooth/booths.ts`.
 
@@ -2027,8 +2027,15 @@ glass from her feet up, thin bars, no ring or crescent before the window. The
 boosters every car flies on and the bench inside are modelled in Sculta
 (`art/sculta/ferris_car_parts.sculta`); the fire is particles
 (`boosterFire.ts`). The planets and the Earth of the show are painted textures on
-round shapes (`planetPaint.ts`, `space.ts`). `carPictures.ts` takes the choice's pictures of the cars. The ticket kiosk (`ferris_kiosk.sculta`) wears its
-colours, and a ringed planet on its roof.
+round shapes (`planetPaint.ts`, `space.ts`). `carPictures.ts` takes the choice's pictures of the cars. 
+
+The way in (29 December 2026) is one model with the ride: the launch pad runs on
+as a pier (`kioskProp.ts`) to a gate, at one end the ticket booth, a rocket on
+its fins with a ringed planet on its nose, at the other a small rocket, and the
+ride's name on the beam between. The booth, the small rocket and the beam are
+`art/sculta/ferris_kiosk.sculta`, 1,434 triangles (the smaller kiosk before it
+was 880); `pnpm run sculpt:ferris-kiosk` builds it to the sizes in
+`wheelPlan.ts`. Its picture is `art/renders/ferris-kiosk.png`.
 
 ### 75 — The show in the castle, for the Skyride (`src/world/building/castleShow/`)
 

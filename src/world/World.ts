@@ -764,7 +764,7 @@ export class World implements GameSystem {
         ...(this.balloon?.site.stones ?? []).map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
       ],
     }));
-    this.fireworks = picnicSite ? new FireworksShow(this.physics, this.dayNight, picnicSite) : null;
+    this.fireworks = picnicSite ? new FireworksShow(this.physics, this.dayNight, camera, picnicSite) : null;
     if (picnicSite) {
       this.flowers.keepClearOfTapZones([{ x: picnicSite.x, z: picnicSite.z, pickRadius: picnicSite.layout.radius }]);
     }
@@ -864,6 +864,7 @@ export class World implements GameSystem {
       ...this.fountainAxolotl.screenLabels,
       ...this.keebHouse.screenLabels,
       ...this.chipStall.screenLabels,
+      ...(this.fireworks?.screenLabels ?? []),
     ]) {
       this.labels.add(label);
     }
@@ -884,7 +885,7 @@ export class World implements GameSystem {
     this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
     this.snowballs = new (weatherKit().Snowballs)(this.physics, this.npcs.children);
-    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
+    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.fireworks, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
     this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyBulbs.bulbs]);
 
@@ -1635,6 +1636,8 @@ export class World implements GameSystem {
     // The same ride, put just short of the castle as it sets off (`/skyride-castle`).
     ['skyCruiserCastle', () => this.coaster.requestCastlePass()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
+    // A short run from its booth, to be seen running up to it (`/ferris`).
+    ['spaceFerrisWheelWalkUp', () => this.ferrisWheel.requestWalkUp()],
     // In front of it, looking (`/ferris-wheel`).
     ['spaceFerrisWheelStand', () => this.ferrisWheel.requestStand()],
     // The hot air balloon has no booth; this id is its deep link's (`/balloon`).

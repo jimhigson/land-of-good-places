@@ -517,6 +517,9 @@ type DeepLink =
    */
   | { readonly kind: 'unanswered'; readonly path: string };
 
+/** The time a link to something of the night opens at, unless it says: ten o'clock. */
+const NIGHT_LINK = 22 / 24;
+
 /**
  * The deep links that are not a stall's, each parsed by its own entry. Keyed
  * by `deepLinkPaths.ts`'s list, and TypeScript holds this table to exactly
@@ -542,7 +545,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
   '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
-  '/statue': (search) => ({ kind: 'statue', timeOfDay: parseClockFraction(new URLSearchParams(search).get('timeOfDay')) ?? 22 / 24 }),
+  '/statue': (search) => ({ kind: 'statue', timeOfDay: parseClockFraction(new URLSearchParams(search).get('timeOfDay')) ?? NIGHT_LINK }),
   '/invite': (search) => ({ kind: 'invite', ask: new URLSearchParams(search).get('ask') ?? 'bunny' }),
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/eat': (search) => {
@@ -1988,11 +1991,22 @@ async function finishLaunch(
         if (deepLink.stallId === 'spaceFerrisWheel' && see !== null && !game.world.ferrisWheel.askToSee(see)) {
           console.error(`Land of Good Places: /ferris?see=${see}: nobody of that name is in space.`);
         }
-        // Asked which car, by the wheel: she sees it come round.
-        if (deepLink.stallId === 'spaceFerrisWheel') game.world.ferrisWheel.requestStand();
-        // `/fireworks?show=keeb` (or `ripika`, `train`): the show from just before that picture.
-        const show = new URLSearchParams(location.search).get('show');
-        if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
+        // `/ferris?talk=full` or `short`: all the keeper has to say, or only the question.
+        const talk = new URLSearchParams(location.search).get('talk');
+        if (game.boothTalk && (talk === 'full' || talk === 'short')) game.boothTalk.only = talk;
+        // The keeper tells her about it first; with a car or a friend in space asked for, she is by the wheel.
+        if (deepLink.stallId === 'spaceFerrisWheel') {
+          if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
+          else game.world.ferrisWheel.requestStand();
+        }
+        // `/fireworks` and `/picnic` are at ten at night unless `?timeOfDay=14:00` says otherwise: by day
+        // she is told to come back. `?show=keeb` (or `ripika`, `train`): from just before that picture.
+        if (deepLink.stallId === 'fireworks' || deepLink.stallId === 'fireworksPicnic') {
+          const params = new URLSearchParams(location.search);
+          game.world.dayNight.setTimeOfDay(parseClockFraction(params.get('timeOfDay')) ?? NIGHT_LINK);
+          const show = params.get('show');
+          if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
+        }
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {

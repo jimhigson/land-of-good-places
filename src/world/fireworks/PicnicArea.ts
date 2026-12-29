@@ -78,7 +78,7 @@ export class PicnicArea {
   readonly standing: readonly PicnicPlace[];
   /** Where her pets sit, in front of her bench. */
   readonly petPlaces: readonly PicnicPlace[];
-  /** Her seat: at the front, in the middle. */
+  /** Her seat: at the front, in the middle, at the end of the bench that leaves her left hand free for an umbrella. */
   readonly herSeat: PicnicSeat;
 
   constructor(physics: Physics, site: PicnicSite) {
@@ -134,12 +134,12 @@ export class PicnicArea {
     this.standing = layout.standing.map((spot) => this.place(spot));
     const front = layout.tables.reduce((best, table, index) => {
       const other = layout.tables[best]!;
-      return table.z > other.z || (table.z === other.z && Math.abs(table.x) < Math.abs(other.x)) ? index : best;
+      return table.z > other.z || (table.z === other.z && Math.abs(table.x) <= Math.abs(other.x)) ? index : best;
     }, 0);
-    const herIndex = seatsOf(layout).findIndex((seat) => seat.table === front && seat.front && seat.x > layout.tables[front]!.x);
+    const herIndex = seatsOf(layout).findIndex((seat) => seat.table === front && seat.front && seat.x < layout.tables[front]!.x);
     this.herSeat = this.seats[herIndex]!;
     const table = layout.tables[front]!;
-    this.petPlaces = [1.75, -0.5, 0.65, -1.7, 2.8].map((x, index) => this.place({ x: table.x + x, z: table.z + 2.05 + (index % 2) * 0.12 }));
+    this.petPlaces = [-1.75, 0.5, -0.65, 1.7, -2.8].map((x, index) => this.place({ x: table.x + x, z: table.z + 2.05 + (index % 2) * 0.12 }));
   }
 
   private makeSolid(physics: Physics, root: Object3D): void {

@@ -1881,6 +1881,11 @@ export class ParadeMember {
   embody(physics: Physics, shape: BodyShape): void {
     if (this.body) return;
     this.body = new CrowdBody(physics, shape, `companion: ${this.displayName}`);
+    // **She slides along what she walks into, and it goes where she went**: her
+    // line ran between a coaster's stair foot and a leg of its station, she
+    // slid on up the crease and her kitten stood in it, with her bunny behind
+    // it, 14 m from her when she arrived (check:tap-dash, 29 Dec 2026, seed 5).
+    this.body.body.slideAssist = true;
     if (!this.placedYet) {
       this.body.setEnabled(false);
       return;
