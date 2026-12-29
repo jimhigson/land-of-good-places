@@ -507,6 +507,7 @@ export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawin
   const kit = kitOf(clothes);
   const scale = px / FLAT.wide;
   const [canvas, ctx] = canvasOf(px, Math.round(FLAT.high * scale));
+  ctx.scale(scale, scale);
   const body = new Path2D(FLAT.body);
   const sleeve = new Path2D(FLAT.sleeve);
   const seam = new Path2D(FLAT.seam);
