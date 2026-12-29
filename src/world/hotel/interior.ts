@@ -5078,7 +5078,7 @@ export class HotelInterior {
     // as it is drawn, its case, doors, every garment and hat of it, round an
     // empty floor she walks into. Where it stands is `layout.ts`'s
     // (`SUITE_WARDROBE`), because the pet beds keep clear of it.
-    const wardrobe = createWardrobe(SUITE_WARDROBE);
+    const wardrobe = createWardrobe(SUITE_WARDROBE.width / 2 - SUITE_WARDROBE.panel);
     const wardrobeFoot = wardrobeFootprint();
     const footX = (wardrobeFoot.minX + wardrobeFoot.maxX) / 2;
     const footZ = (wardrobeFoot.minZ + wardrobeFoot.maxZ) / 2;
@@ -5092,9 +5092,9 @@ export class HotelInterior {
       halfX: (wardrobeFoot.maxX - wardrobeFoot.minX) / 2,
       halfZ: (wardrobeFoot.maxZ - wardrobeFoot.minZ) / 2,
       top: SUITE_WARDROBE.height,
-      solidAs: wardrobe.pieces.map(({ what, geometry }) => ({
+      solidAs: wardrobe.pieces.map(({ name, geometry }) => ({
         drawn: wardrobe.inside,
-        shape: what === 'case' ? 'mesh' : 'hull',
+        shape: name.startsWith('case') ? 'mesh' : 'hull',
         part: { within: wardrobe.inside, geometry },
       })),
       what: WARDROBE_KIND,
