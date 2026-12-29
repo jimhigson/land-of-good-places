@@ -2028,8 +2028,9 @@ colours, and a ringed planet on its roof.
 Jim, 29 December 2026: *"the castle interior from that perspective looks quite
 blank. Add suits of armour etc and displays such as animated knights waving, on a
 raised floor"*. Modelled in Sculta (`art/sculta/castle_show.sculta`, `pnpm run
-sculpt:castle-show`, `castleShow.glb`, 277 KB): the empty suits and what they hold,
+sculpt:castle-show`, `castleShow.glb`, 129 KB): the empty suits and what they hold,
 the waving knights, shields, crossed swords, torches, banners, racks, the throne and
 the mouse on it, chests of treasure and a rocking horse. The floor, beams and
-flags are laid in code along the track. 56 700 triangles in 7 draws, drawn only
-while it can be seen or she is in there.
+flags are laid in code along the track. 24 600 triangles in 13 draws at most, drawn
+only while they can be seen: the knights and suits one by one, the rest by the length of
+the room it stands in.
