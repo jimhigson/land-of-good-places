@@ -274,8 +274,8 @@ export interface PetFit {
   /** The collar: a jacket's or a dress's top. */
   readonly torso: Attach;
   readonly feet: readonly [Attach, Attach];
-  /** A curl of hair on the crown, where a hat goes: Trilla's. */
-  readonly curl: Object3D | null;
+  /** What grows on the crown, where a hat goes: Trilla's curl, Keeb-Kerb's sprout. */
+  readonly tuft: Object3D | null;
   /** The skull, across — every hat is sized from it. */
   readonly headWidth: number;
 }
@@ -386,7 +386,7 @@ export function measurePetFit(itemId: string, handle: AssetHandle): PetFit | nul
     hat,
     torso,
     feet,
-    curl: root.getObjectByName('puff-curl') ?? null,
+    tuft: root.getObjectByName('pet.puff-curl') ?? root.getObjectByName('keebKerb-sprout') ?? null,
     headWidth,
   };
 }
@@ -484,13 +484,13 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
     }
   }
 
-  // Trilla's curl would come through the side of her hat: tucked up inside it.
-  const curl = worn.some((object) => object.parent === fit.hat.parent) ? fit.curl : null;
-  if (curl) curl.visible = false;
+  // It would come through the hat: tucked up inside it.
+  const tuft = worn.some((object) => object.parent === fit.hat.parent) ? fit.tuft : null;
+  if (tuft) tuft.visible = false;
 
   return {
     remove(): void {
-      if (curl) curl.visible = true;
+      if (tuft) tuft.visible = true;
       for (const object of worn) {
         object.removeFromParent();
         // Leaves what is shared alone: an authored garment's geometry is every
