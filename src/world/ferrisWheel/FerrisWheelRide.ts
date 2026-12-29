@@ -813,8 +813,8 @@ export class FerrisWheelRide implements GameSystem {
     this.cardTime = -1;
 
     // The wheel's planned exit — checked by `endRide`'s put-down rule.
-    const { x, z } = FERRIS_WHEEL_EXIT;
-    this.player?.endRide({ x, y: terrainHeight(x, z), z });
+    const { x, z, facing } = FERRIS_WHEEL_EXIT;
+    this.player?.endRide({ x, y: terrainHeight(x, z), z, facing });
     this.onMoment?.({ kind: 'end' });
 
     if (this.onRideChange) this.onRideChange(false);

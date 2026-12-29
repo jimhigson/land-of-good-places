@@ -129,14 +129,14 @@ export const KEYCHAIN_BOOTH_BOX: BoothBox = {
 };
 
 /**
- * The ferris wheel's ticket kiosk (`ferrisWheel/kioskProp.ts`), built into the
- * corner of its deck: its plinth, and in front its ticket ledge and the plinth's
- * foot under it, just proud of the deck's mouth.
+ * The ferris wheel's booth (`ferrisWheel/kioskProp.ts`), one end of the wheel's
+ * gate: out to its fins, and in front its ticket ledge. The other end of the
+ * gate stands on ground the wheel's own plot claims.
  */
 export const FERRIS_KIOSK_BOOTH_BOX: BoothBox = {
-  halfWidth: FERRIS_KIOSK_WIDTH / 2 + 0.05,
-  front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE + FERRIS_KIOSK_PLINTH_PROUD,
-  back: -FERRIS_KIOSK_DEPTH / 2,
+  halfWidth: FERRIS_KIOSK_WIDTH / 2 + FERRIS_KIOSK_PLINTH_PROUD,
+  front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE,
+  back: -FERRIS_KIOSK_DEPTH / 2 - FERRIS_KIOSK_PLINTH_PROUD,
   wallHalfThickness: 0.25,
 };
 

@@ -1,30 +1,31 @@
-import { decideBuilt } from '../../world/prebuilt/built';
+import { ANCHORS_BY_ID } from '../../world/anchors';
 import { lazyView } from '../../boot/lazyView';
 import { registerPlanCache } from '../../boot/planCaches';
+import { ferrisGroundPoint } from './approach';
+import { ferrisExitSpot, ferrisGateFacing, ferrisKioskSide } from './wheelPlan';
 
 /**
- * Where the Space Ferris Wheel sets a rider down: a couple of metres to the
- * side of its entrance doormat, so its dismount has a home the way a
- * coaster's does (`coaster/plan.ts`) and a train station's does
- * (`train/plan.ts`) — solved once at module load from the placed layout
- * alone, so `paths.ts` can give it a node before the ride is ever built.
+ * Where the Space Ferris Wheel sets a rider down, and the way she then faces:
+ * in front of its gate, looking out along the path (`wheelPlan.ts`'s
+ * `ferrisExitSpot` owns where). Computed from where the wheel stands, as its
+ * booth is, so the two cannot drift apart.
  *
- * Deliberately the *opposite* side from the kiosk
- * (`minigames/stallPlacement.ts`'s `ferrisKiosk`, which stands beside the
- * deck on the side `besideTheDoormat` offsets the same entrance point toward):
- * the same maths, negated, so getting off never lands a child back in the queue.
+ * It was a spot searched for on open lawn, 15 m from the wheel, with a path
+ * laid to it: a path that ended at nothing (Jim, 29 Dec 2026).
  */
 export interface FerrisExit {
   readonly x: number;
   readonly z: number;
+  readonly facing: number;
 }
 
-/** The one exit point. Import this; never re-solve. */
 let ferrisExitMemo: FerrisExit | null = null;
-/** A view: the wheel stands where the layout the park's driver decided put it, and the exit follows. */
-export const FERRIS_WHEEL_EXIT: FerrisExit = lazyView(
-  () => (ferrisExitMemo ??= decideBuilt('ferrisExit', (solver) => solver.ferrisExit())),
-);
+function ferrisExit(): FerrisExit {
+  const { position, entrance } = ANCHORS_BY_ID.ferrisWheel;
+  const [x, z] = ferrisGroundPoint(position, entrance, ...ferrisExitSpot(ferrisKioskSide(position, entrance)));
+  return { x, z, facing: ferrisGateFacing(position, entrance) };
+}
+export const FERRIS_WHEEL_EXIT: FerrisExit = lazyView(() => (ferrisExitMemo ??= ferrisExit()));
 registerPlanCache(() => {
   ferrisExitMemo = null;
 });

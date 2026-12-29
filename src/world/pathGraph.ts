@@ -1144,8 +1144,8 @@ export const DOOR_APRON_OWNER_BASE = -100_000;
  * plot its doormat is pushed clear of. Without it a child sees lawn between
  * the end of the path and the door (`drawnPavingReachesEveryDoor`).
  *
- * And the ferris wheel's, on from where its approach edge stops to the deck's
- * mouth and the kiosk's ledge (`minigames/ferrisWheel/approach.ts`): no door,
+ * And the ferris wheel's, on from where its approach edge stops to its pier
+ * and in under the pier's foot (`minigames/ferrisWheel/approach.ts`): no door,
  * but the same job — paving up to the ride with no lawn between.
  *
  * A walkable apron (the castle's, open lawn) records its samples like any
@@ -1164,14 +1164,14 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
     const entry = PARK_LAYOUT.entries.get(node.id);
     if (!entry) continue;
     if (node.id === 'ferrisWheel') {
-      // The wheel's approach, on from the kiosk's serving spot, where its
-      // edge stops, to the deck's mouth and the kiosk's ledge
+      // The wheel's approach, on from the booth's serving spot, where its
+      // edge stops, to the pier and in under its foot
       // (`ferrisWheel/approach.ts`) — only where that edge is drawn, or it
       // would be paving joined to nothing.
       const approach = ROUTES.find((route) => route.name === `approach-${node.id}`);
       if (!approach) continue;
-      const [from, to] = ferrisApproach([entry.x, entry.z], [entry.entranceX, entry.entranceZ]).apron;
-      aprons.push({ name: `apron-${node.id}`, points: [from, to], width: approach.width, closed: false, walkable: true, front: to });
+      const { apron: [from, to], front } = ferrisApproach([entry.x, entry.z], [entry.entranceX, entry.entranceZ]);
+      aprons.push({ name: `apron-${node.id}`, points: [from, to], width: approach.width, closed: false, walkable: true, front });
       continue;
     }
     const apron = doorApronOf(entry);
