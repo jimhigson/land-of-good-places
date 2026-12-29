@@ -64,7 +64,7 @@
  *    20 s the gate must still be getting the new build, with no park, picker
  *    or creator started under it; released, the page must be on the new
  *    build, on the same link, in her game — never "which game?" or the
- *    creator.
+ *    creator. Then one more release, while she is in the park: she is asked.
  *
  * 7. **A host that is half way through a release.** For some minutes parts of
  *    it still have the old build and answer a new file's name with the page
@@ -1209,6 +1209,20 @@ async function runEngine(
           'path goes straight into her game (Jim, 21 Dec 2026: "seems like a mistake for a url with a path")',
       );
       current = to;
+
+      // And playing, in the park itself, not on the creator's page: the park's
+      // own screen is built after the gate, and once threw it out of the page
+      // (29 Dec 2026). It was up, deaf to every key, and nobody could see it.
+      await page.locator('.hud-bar').waitFor({ state: 'attached', timeout: OPEN_WITHIN_MS });
+      const playingAt = await startPlaying();
+      deploy(false, '6. deploy while playing in the park');
+      await poll();
+      const asked = await until(OPEN_WITHIN_MS, (r) => r.gate !== 'down');
+      line('6. a release while she is in the park', asked, `navigations=${since(seen.navigations, playingAt)}`);
+      assert(
+        asked.gate === 'asking' && asked.entry === current.entry && since(seen.navigations, playingAt) === 0,
+        `6. a release came while she was playing in the park, and the gate is "${asked.gate}" with ${since(seen.navigations, playingAt)} navigation(s): she must be asked, once she can see it`,
+      );
     }
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));

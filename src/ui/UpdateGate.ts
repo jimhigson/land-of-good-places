@@ -104,6 +104,7 @@ export class UpdateGate {
     this.button.focus();
   };
 
+  /** `container`: the page's body, never `#ui-root`, which `Hud` empties as the park is built. */
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
     this.root.className = 'update-gate';

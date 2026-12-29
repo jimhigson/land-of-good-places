@@ -140,8 +140,8 @@ function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
  * able to refresh their way to a fix. `UpdateGate` touches nothing but the
  * DOM for the same reason.
  */
-export function setupUpdateGate(uiRoot: HTMLElement, options: UpdateGateOptions = {}): UpdateGateSetup {
-  const gate = new UpdateGate(uiRoot);
+export function setupUpdateGate(options: UpdateGateOptions = {}): UpdateGateSetup {
+  const gate = new UpdateGate(document.body);
   const askWithin = options.linkUnanswered ? ASK_SERVER_FOR_A_LINK_WITHIN_MS : ASK_SERVER_WITHIN_MS;
   const stillFor = options.linkUnanswered ? FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS : FETCH_NEW_BUILD_WITHIN_MS;
   const atMost = options.linkUnanswered ? FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS : FETCH_NEW_BUILD_AT_MOST_MS;
