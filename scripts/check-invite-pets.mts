@@ -15,6 +15,8 @@
  *    front of each head, by rays), and the pet's head or body really goes down;
  * 4. **nothing pressed does anything**: she does not move, no book, map, menu or
  *    game opens, and nothing pressed happens afterwards either;
+ *    On the roof the other four wild pets are stood round the two of them as she
+ *    asks: they walk off first, and are all still there, on their feet, after;
  * 5. it ends with that pet in her line, once, and her own zoom back;
  * 6. the Cute-o-dex's button (or key) pressed **straight after** "Invite to join",
  *    before the game has had another frame, does nothing either (#1145). That
@@ -35,6 +37,7 @@
  * - `GRASS_LYING = 1.6` in `scene.ts`: 37% of the bunny is seen;
  * - `this.stage.holdButtons()` out of `PetInvites.ask`: the Cute-o-dex opens while it plays, and it never ends (27 Dec 2026, #1145);
  * - `this.nod(…)` out of `scene.ts`: the puff dips 0.009 m;
+ * - the wild pets left out of `keepOff` in `Game.ts`: SEE_BELOW;
  * - the arriving pet left out of `savedGame()`: closed halfway, it is not hers.
  */
 import { mkdirSync } from 'node:fs';
@@ -76,6 +79,11 @@ const SOURCES: readonly { readonly ask: string; readonly id: RegExp; readonly de
   { ask: 'nursery', id: /^pet\.snake/, device: 'touch', counter: true },
 ];
 
+/** Another wild pet is walked, or nudged off its neighbour, no further than this in a frame past its trot, metres: further is a jump. */
+const JUMPED = 0.3;
+/** Those she asks on the castle's roof, among the others of its kind. */
+const ON_ROOF: readonly string[] = ['bunny', 'kitten', 'mouse', 'puff', 'ripika'];
+
 mkdirSync(SHOTS, { recursive: true });
 let failures = 0;
 const fail = (line: string): void => {
@@ -111,6 +119,11 @@ interface Record {
   readonly opened: string[];
   /** What was in front of either of them. */
   readonly inFront: string[];
+  /** The furthest another wild pet went in a frame, over what a walk takes it, metres, and any that vanished. */
+  readonly leapt: number;
+  readonly lost: string[];
+  /** Those that were still in the way as she asked. */
+  readonly stood: string[];
 }
 
 /** Watches the scene from inside the page, every frame, after it has moved. */
@@ -119,7 +132,7 @@ async function watch(page: Page): Promise<void> {
     const g = (globalThis as any).game;
     const scene = g.engine.scene;
     const V = g.player.position.constructor;
-    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[], inFront: [] as string[] };
+    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[], inFront: [] as string[], leapt: 0, lost: [] as string[], stood: [] as string[] };
     (globalThis as any).inviteNote = note;
     const raycaster = new g.selection.raycaster.constructor();
     const from = new V();
@@ -201,12 +214,25 @@ async function watch(page: Page): Promise<void> {
     const invites = g.invites;
     const update = invites.update.bind(invites);
     let looked = '';
+    const wild = new Map<any, { x: number; z: number; near: boolean }>();
     invites.update = (dt: number, elapsed: number) => {
       update(dt, elapsed);
       const playing = invites.playing;
       const phase = playing?.phase;
       if (!playing || !phase || phase === 'over') return;
       if (note.beats.at(-1) !== phase) note.beats.push(phase);
+      const others = g.world.building.wildPets.live as any[];
+      for (const one of [...wild.keys()]) if (!others.includes(one)) {
+        // One further off than this may go home down its hole (`SAFE_DIVE_RANGE`).
+        if (wild.get(one)!.near) note.lost.push(one.uid);
+        wild.delete(one);
+      }
+      for (const one of others) {
+        const { x, z } = one.handle.root.position;
+        const was = wild.get(one);
+        if (was) note.leapt = Math.max(note.leapt, Math.hypot(x - was.x, z - was.z) - 3 * dt);
+        wild.set(one, { x, z, near: one.handle.root.getWorldPosition(new V()).distanceTo(g.player.position) < 8 });
+      }
       if (phase === 'card' || phase === 'home') return;
       note.seconds += dt;
       if (g.cuteODex.isOpen) note.opened.push('the Cute-o-dex');
@@ -245,6 +271,8 @@ async function watch(page: Page): Promise<void> {
       if (looked === phase) return;
       looked = phase;
       const all = drawnThings();
+      const { wildPets } = g.world.building;
+      for (const one of wildPets.live) if (wildPets.onStage(one, one.radius)) note.stood.push(`${one.uid} at ${phase}`);
       note.herSeen = Math.min(note.herSeen, seen(her, all));
       note.petSeen = Math.min(note.petSeen, seen(pet, all));
       const { handle } = playing.guest;
@@ -362,19 +390,25 @@ async function ask(page: Page, source: (typeof SOURCES)[number], zoomed?: (befor
   let asking = (): void => {};
   const asked = new Promise<void>((done) => (asking = done));
   page.on('console', (message) => message.text() === 'check:asking' && asking());
-  await page.evaluate((ms) => {
-    const { invites, loop } = (globalThis as any).game;
+  await page.evaluate(([ms, crowd]) => {
+    const { invites, loop, player, world } = (globalThis as any).game;
     const was = invites.ask.bind(invites);
     invites.ask = (guest: unknown): boolean => {
       const answer = was(guest);
       if (answer) {
+        // The other wild pets, stood round the two of them: where one had wandered by chance on CI.
+        const at = (guest as any).handle.root.getWorldPosition(player.position.clone());
+        crowd.forEach((kind, i) => {
+          const turn = (i * 2 * Math.PI) / crowd.length;
+          world.building.wildPets.bringOut(kind, (at.x + player.position.x) / 2 + Math.sin(turn) * 1.6, (at.z + player.position.z) / 2 + Math.cos(turn) * 1.6);
+        });
         loop.stop();
         setTimeout(() => loop.start(), ms);
         console.log('check:asking');
       }
       return answer;
     };
-  }, LATE_FRAME_MS);
+  }, [LATE_FRAME_MS, ON_ROOF.includes(source.ask) ? ON_ROOF.filter((kind) => kind !== source.ask) : []] as const);
   zoomed?.((await state(page)).zoom);
   const openBook = await bookPress(page, source.device);
   const second = asked.then(openBook);
@@ -471,6 +505,9 @@ try {
     if (note.side < 0.25) bad.push(`it is not seen from the side (${note.side.toFixed(2)})`);
     if (!(note.nod > 0.02)) bad.push(`it never nodded (${note.nod.toFixed(3)} m)`);
     if (go < 5) bad.push(`only ${go} presses while it played: that input does nothing is not measured`);
+    if (note.lost.length > 0) bad.push(`${note.lost.join(' and ')} vanished while it played`);
+    if (note.stood.length > 0) bad.push(`still in the way: ${note.stood.join(', ')}`);
+    if (note.leapt > JUMPED) bad.push(`another wild pet jumped ${note.leapt.toFixed(2)} m in one frame, past what it trots`);
     if (note.strayed > 0.05) bad.push(`she moved ${note.strayed.toFixed(2)} m while asking`);
     if (note.opened.length > 0) bad.push(`${[...new Set(note.opened)].join(' and ')} opened while it played`);
     if (rest.map || rest.book || rest.playing || rest.inert || moved > 0.1) bad.push(`something pressed during it happened after it (${JSON.stringify(rest)}, moved ${moved.toFixed(2)} m)`);

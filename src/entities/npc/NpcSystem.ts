@@ -50,6 +50,7 @@ import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
 import { MAX_IN_SNOWBALL_FIGHT } from './activities/snowballFight';
 import { SPACE_CASTLE_MALL, SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
 import { faceOnGround, upFor } from '../../world/up';
+import { wayOffStage } from '../../world/petInvite/invites';
 import { beginVisitors, tellVisitor } from '../../world/visitors';
 import { CrowdBody } from './crowdBody';
 // Chatting (see the additive block in wanderDriver.ts): the shared budget
@@ -1423,27 +1424,8 @@ export class NpcSystem implements GameSystem {
   /** Whether they are within `more` of the scene's floor; {@link _offStage} is then the way off it, and how far. */
   private onStage(character: NpcCharacter, more: number): boolean {
     if (!this.stage || this.elsewhere.has(character)) return false;
-    const { points, radius } = this.stage;
     const { x, z } = character.position;
-    const wide = radius + NPC_RADIUS + more;
-    let deepest = 0;
-    for (let i = 0; i + 3 < points.length; i += 2) {
-      const ax = points[i]!;
-      const az = points[i + 1]!;
-      const dx = points[i + 2]! - ax;
-      const dz = points[i + 3]! - az;
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(1e-6, dx * dx + dz * dz)));
-      const awayX = x - ax - dx * t;
-      const awayZ = z - az - dz * t;
-      const away = Math.hypot(awayX, awayZ);
-      if (wide - away <= deepest) continue;
-      deepest = wide - away;
-      // Square to the strip for somebody stood right on its line.
-      const along = Math.max(1e-6, Math.hypot(dx, dz));
-      if (away > 1e-3) _offStage.set(awayX / away, deepest, awayZ / away);
-      else _offStage.set(-dz / along, deepest, dx / along);
-    }
-    return deepest > 0;
+    return wayOffStage(this.stage, x, z, NPC_RADIUS + more, _offStage);
   }
 
   private offStage(): void {

@@ -499,7 +499,8 @@ type DeepLink =
    * `?ask=` says which: `bunny`, `kitten`, `mouse`, `puff` or `ripika` on the
    * castle's roof (a bunny if it is left out), `keebKerb` in the arcade,
    * `axolotl` in the fountain, or `stall`, `toys` and `nursery` for the
-   * counters that have pets.
+   * counters that have pets. More wild pets after a comma
+   * (`?ask=bunny,kitten,puff,ripika`) stand round the two of them.
    */
   | { readonly kind: 'invite'; readonly ask: string }
   /** `/statue?timeOfDay=HH:MM` — before one of the statue's spotlights, wherever this park has them; at ten at night unless said. */

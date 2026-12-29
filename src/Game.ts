@@ -765,7 +765,7 @@ export class Game {
       walking: () => this.tapNavigator.isNavigating,
     };
     // "Invite to join", wherever the pet is: the one scene it is asked in (#1085).
-    const comesAndGoes = [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group];
+    const comesAndGoes = [this.player.group, this.parade.group, this.world.npcs.group, ...this.world.wildPets.map((wild) => wild.root), this.heldBalloons.group, this.tapNavigator.group];
     this.world.chipStall.among = { scene: this.engine.scene, ignore: comesAndGoes };
     this.invites = new PetInvites({
       scene: this.engine.scene,
@@ -784,13 +784,14 @@ export class Game {
       keepOff: (floor) => {
         this.parade.keepOffStage(floor);
         this.world.npcs.keepOffStage(floor);
+        for (const wild of this.world.wildPets) wild.keepOffStage(floor);
       },
       cameraTaken: () => {
         const { exhibitCamera } = this.world.reptileHouse;
         exhibitCamera.cancel();
         return exhibitCamera.active;
       },
-      clear: () => this.parade.stageClear && this.world.npcs.stageClear,
+      clear: () => this.parade.stageClear && this.world.npcs.stageClear && this.world.wildPets.every((wild) => wild.stageClear),
       people: () => this.world.npcs.standingStill(),
       ignore: comesAndGoes,
       card: () => (this.cuteODex.isOpen ? 'up' : this.cuteODex.revealsLeft ? 'waiting' : 'none'),
@@ -3150,7 +3151,7 @@ export class Game {
       const floor = CASTLE_FLOORS[stand.deck];
       return floor !== undefined && this.enterCastleSpawn(stand.deck, { x: stand.x - floor.originX, z: stand.z - floor.originZ });
     }
-    const kind = PET_KINDS.find((one) => one === ask);
+    const [kind, ...others] = ask.split(',').map((name) => PET_KINDS.find((one) => one === name));
     if (!kind) return false;
     const inArcade = kind === 'keebKerb';
     if (!(inArcade ? this.enterArcadeSpawn() : this.enterCastleSpawn(CASTLE_ROOF.index))) return false;
@@ -3170,6 +3171,11 @@ export class Game {
         this.camera.snapToPlayer(player.position);
         break;
       }
+      // The rest named, stood round the two of them.
+      others.forEach((other, i) => {
+        const way = (i * 2 * Math.PI) / others.length;
+        if (other) pets.bringOut(other, (at.x + player.position.x) / 2 + Math.sin(way) * 1.6, (at.z + player.position.z) / 2 + Math.cos(way) * 1.6);
+      });
       return true;
     };
     return true;
