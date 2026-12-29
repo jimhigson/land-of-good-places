@@ -1,0 +1,60 @@
+# Her walk-in wardrobe: the case with its shelves, rails and pegs, a door, and
+# the hangers. Run `pnpm run sculpt:wardrobe`, never sculta by hand: the script
+# puts the sizes in front of this file, from src/art/models/wardrobePlan.ts and
+# world/hotel/layout.ts's SUITE_WARDROBE.
+#
+# Z-up, exported as (x, z, -y): the floor is 0, the doors hinge along y 0, and
+# its inside runs back to +y here and -Z in the game. Each part is one closed
+# mesh; what is painted what is src/art/models/wardrobe.ts's.
+
+_in = W / 2 - PANEL
+_back = D - PANEL
+_into = 0.05
+
+# ---- the case: three walls, the hat shelf round them, two rails, pegs, the shoe shelf
+_walls = extrude2d([(-W / 2, 0), (-_in, 0), (-_in, _back), (_in, _back), (_in, 0), (W / 2, 0), (W / 2, D), (-W / 2, D)], 0, H) | bevel(top_rim, 0.03)
+_sx = _in - HAT_SHELF_SIDE
+_sy = _back - HAT_SHELF_BACK
+_hats = extrude2d([(-_in - _into, HAT_SHELF_FRONT), (-_sx - 0.1, HAT_SHELF_FRONT), (-_sx, HAT_SHELF_FRONT + 0.1), (-_sx, _sy - 0.14), (-_sx + 0.14, _sy), (_sx - 0.14, _sy), (_sx, _sy - 0.14), (_sx, HAT_SHELF_FRONT + 0.1), (_sx + 0.1, HAT_SHELF_FRONT), (_in + _into, HAT_SHELF_FRONT), (_in + _into, _back + _into), (-_in - _into, _back + _into)], HAT_SHELF_TOP - HAT_SHELF_THICK, HAT_SHELF_TOP)
+_rx = _in - RAIL_IN
+def rail(x, long) = cyl(RAIL_R, long + _into, segs=8, axis="y") | move(x, _back + _into - (long + _into) / 2, RAIL_Y)
+def drop(x, long) = cyl(0.016, HAT_SHELF_TOP - 0.02 - RAIL_Y, segs=6) | move(x, _back - long + 0.08, (RAIL_Y + HAT_SHELF_TOP - 0.02) / 2)
+_rails = union([rail(-_rx, RAIL_LONG), rail(_rx, RAIL_SHORT), drop(-_rx, RAIL_LONG), drop(_rx, RAIL_SHORT)])
+_board = union([box(2.24, 0.09, 0.12, at=(0, _back - 0.005, up)) for up in [RAIL_Y, LOW_PEG_Y]])
+def peg(x, up) = cyl(RAIL_R, PEG_OUT + 0.02, segs=8, axis="y") | move(x, _back - PEG_OUT / 2 - 0.03, up)
+def stop(x, up) = cyl(0.036, 0.025, segs=8, axis="y") | move(x, _back - PEG_OUT - 0.045, up)
+_pegs = union([peg(x, RAIL_Y) for x in PEG_XS] + [peg(x, LOW_PEG_Y) for x in PEG_XS] + [stop(x, RAIL_Y) for x in PEG_XS] + [stop(x, LOW_PEG_Y) for x in PEG_XS])
+# On the wall to her left: two pegs for bags.
+def bagpeg(y) = union([cyl(0.024, 0.2, segs=8, axis="x") | move(_in - 0.05, y, BAG_PEG_Y), cyl(0.04, 0.025, segs=8, axis="x") | move(_in - 0.155, y, BAG_PEG_Y)])
+_bags = union([bagpeg(y) for y in BAG_PEG_IN])
+_ledge = extrude2d([(-SHOE_SHELF_HALF, _back + _into), (-SHOE_SHELF_HALF, _back - SHOE_SHELF_DEEP + 0.06), (-SHOE_SHELF_HALF + 0.06, _back - SHOE_SHELF_DEEP), (SHOE_SHELF_HALF - 0.06, _back - SHOE_SHELF_DEEP), (SHOE_SHELF_HALF, _back - SHOE_SHELF_DEEP + 0.06), (SHOE_SHELF_HALF, _back + _into)], SHOE_SHELF_TOP - 0.045, SHOE_SHELF_TOP)
+_ends = union([box(0.05, SHOE_SHELF_DEEP - 0.04, SHOE_SHELF_TOP - 0.02, at=(s * (SHOE_SHELF_HALF - 0.06), _back - SHOE_SHELF_DEEP / 2 + 0.06, 0), z0=0) for s in [-1, 0, 1]])
+case = _walls | add(_hats) | add(_rails) | add(_board) | add(_pegs) | add(_bags) | add(_ledge) | add(_ends) | smooth(40)
+
+# ---- her left door, shut: hinged at x 0, reaching to -x, its outside to -y
+_t = DOOR
+_l = DOOR_LONG
+_tall = H - DOOR_TOP_GAP - DOOR_FOOT
+_leaf = box(_l, _t, _tall, at=(-_l / 2, -_t / 2, 0), z0=DOOR_FOOT) | bevel(all, 0.02)
+def well(y, z0, z1) = box(_l - 2 * DOOR_STILE, 0.07, z1 - z0, at=(-_l / 2, y, 0), z0=z0)
+_wells = union([well(y, z0, z1) for (y, z0, z1) in [(0, DOOR_LOW, DOOR_MID - 0.09), (0, DOOR_MID + 0.09, DOOR_HIGH), (-_t, DOOR_LOW, DOOR_MID - 0.09), (-_t, DOOR_MID + 0.09, DOOR_HIGH)]])
+_grip = revolve([(0, 0), (0.035, 0), (0.028, 0.05), (0.075, 0.085), (0.08, 0.125), (0.045, 0.16), (0, 0.165)], segs=10)
+_knobs = union([_grip | rot(90, 0, 0) | move(-_l + DOOR_STILE / 2, -_t + 0.01, DOOR_MID + 0.12), _grip | rot(-90, 0, 0) | move(-_l + DOOR_STILE / 2, -0.01, DOOR_MID + 0.12)])
+door = _leaf | cut(_wells) | add(_knobs) | smooth(40)
+
+# ---- a hanger's hook, its bend over the rail at the origin
+_r = RAIL_R + 0.013
+def hook(down) = tube([(-_r, 0, -0.012), (-_r * 0.8, 0, _r * 0.6), (0, 0, _r), (_r * 0.8, 0, _r * 0.6), (_r, 0, -0.012), (_r * 0.45, 0, -0.045), (0, 0, -0.065), (0, 0, -down)], r=0.0095, segs=5)
+
+# ---- a shirt on its hanger, to the outline of shirts.ts's flat front
+_s = SHIRT_WIDE / 344
+def at(x, y, k) = ((x - 172) * _s * k, (10 - y) * _s * k - HOOK_UP - (1 - k) * 155 * _s)
+def cut_of(k) = [at(x, y, k) for (x, y) in [(112, 10), (142, 28), (172, 34), (202, 28), (232, 10), (290, 33), (321, 63), (340, 128), (294, 143), (294, 326), (172, 334), (50, 326), (50, 143), (4, 128), (23, 63), (54, 33)]]
+_cloth = loft([(-0.05, cut_of(0.93)), (0, cut_of(1)), (0.05, cut_of(0.93))]) | rot(90, 0, 0)
+_yoke = extrude2d([(-0.16, -HOOK_UP - 0.075), (0.16, -HOOK_UP - 0.075), (0.1, -HOOK_UP - 0.02), (0.02, -HOOK_UP + 0.028), (-0.02, -HOOK_UP + 0.028), (-0.1, -HOOK_UP - 0.02)], -0.016, 0.016) | rot(90, 0, 0)
+shirt = _cloth | add(_yoke) | add(hook(HOOK_UP + 0.05)) | smooth(50)
+
+# ---- a hanger with two clips, for a skirt
+_bar = cyl(0.012, SKIRT_WIDE + 0.06, segs=6, axis="x") | move(0, 0, -0.1)
+def clip(x) = box(0.045, 0.05, 0.075, at=(x, 0, 0), z0=-0.165)
+skirt_hanger = hook(0.105) | add(_bar) | add(clip(-SKIRT_WIDE / 2 + 0.04)) | add(clip(SKIRT_WIDE / 2 - 0.04)) | smooth(50)
