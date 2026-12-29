@@ -779,6 +779,28 @@ const CHECKS: DeepLinkCheck[] = [
     },
   },
   {
+    path: '/draw-shirt',
+    assert: async (page) => {
+      const open = await page.waitForSelector('.draw-shirt .draw-canvas', { timeout: 60000 }).then(() => true, () => false);
+      return open ? { ok: true, detail: 'her T-shirt is on the screen, to draw on' } : { ok: false, detail: 'the drawing screen did not open' };
+    },
+  },
+  {
+    // Inside the mall, in front of its T-shirt stall, whose press is offered.
+    path: '/shirt-stall',
+    assert: async (page) => {
+      await page
+        .waitForFunction(() => (window as unknown as { game?: any }).game?.world?.building?.playerIsInside === true, undefined, { timeout: 60000 })
+        .catch(() => {});
+      const away = await page.evaluate(() => {
+        const g = (window as unknown as { game?: any }).game;
+        const { x, z } = g.world.building.shops.shirts.stand;
+        return Math.hypot(g.player.position.x - x, g.player.position.z - z);
+      });
+      return { ok: away < CASTLE_TOLERANCE, detail: `${away.toFixed(2)} m from the front of the T-shirt stall` };
+    },
+  },
+  {
     path: '/chips',
     assert: async (page) => {
       const open = await page.evaluate(() => (window as unknown as { game?: any }).game?.world?.chipStall?.view?.isOpen ?? null);
