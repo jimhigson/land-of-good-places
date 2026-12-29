@@ -40,8 +40,8 @@ shelf_mint = union([jar(-0.8, 0.17, 0.4), jar(0.42, 0.14, 0.32)])
 shelf_pink = union([jar(-0.38, 0.14, 0.3), jar(0.82, 0.17, 0.44)])
 shelf_yellow = jar(0.04, 0.17, 0.48)
 
-rug_pink = disc(2.75, 0, 0.03, 32)
-rug_cream = disc(2.45, 0.02, 0.045, 32)
+# One shape in two colours: `paint_<colour>` is written in front of this file.
+rug_mixed = disc(2.75, 0, 0.03, 32) | vcolor(color=paint_pink) | add(disc(2.45, 0.02, 0.045, 32) | vcolor(color=paint_cream))
 
 # Its middle is where it hangs from the beam, so it swings from there.
 lamp_stem = cyl(0.03, 1, segs=6, z0=-1)
@@ -125,3 +125,11 @@ lefthalf1_bun = chewed(lefthalf_bun, -0.21)
 lefthalf1_meat = chewed(lefthalf_meat, -0.21)
 lefthalf2_bun = chewed(lefthalf_bun, -0.06)
 lefthalf2_meat = chewed(lefthalf_meat, -0.06)
+# With a pet of hers there: the end of his half snaps off for it, he eats the rest.
+_snapped = box(1, 1, 1, at=(0, -0.66, 0))
+rightshort_bun = righthalf_bun | cut(_snapped)
+rightshort_meat = righthalf_meat | cut(_snapped)
+righthalf3_bun = chewed(righthalf_bun, 0.09)
+righthalf3_meat = chewed(righthalf_meat, 0.09)
+petbit_bun = righthalf_bun | intersect(_snapped) | move(-0.11, 0.21, -0.04)
+petbit_meat = righthalf_meat | intersect(_snapped) | move(-0.11, 0.21, -0.04)

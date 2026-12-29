@@ -8,7 +8,9 @@ import { CROWD_SHOE_KINDS } from '../../art/models/shoes';
 import { sitLegsInWheelchair } from '../../art/models/wheelchair';
 import { EYE_VARIANT_COUNT, KidCrowd, type KidAvatar } from '../../entities/npc/kidCrowd';
 import { applyFireworksPose, type FireworksPosture } from '../../entities/ridePose';
+import { crowdRoom, holdUmbrella, PAST_HAIR } from '../../entities/umbrellaPose';
 import { faceOnGround } from '../up';
+import type { RainAudience } from '../weather/show';
 import type { PicnicArea, PicnicPlace } from './PicnicArea';
 import type { Shot } from './programme';
 
@@ -26,6 +28,14 @@ const WHEELCHAIRS = 3;
 const JUMP = 0.34;
 const JUMPS_A_SECOND = 1.7;
 
+/** From the middle of a cloth, metres: whoever is nearer than this is out of the rain, and no two middles are nearer than the second. */
+const SHELTERS = 1.25;
+const CLOTHS_APART = 1.7;
+/** Room for the stick beside whoever sits or stands on that side, metres. */
+const STICK_CLEAR = 0.5;
+/** They are held at any height within this, metres, so that where two overlap one is over the other. */
+const HEIGHTS = 0.5;
+
 interface Watcher {
   readonly avatar: KidAvatar;
   readonly place: PicnicPlace;
@@ -37,11 +47,15 @@ interface Watcher {
   /** How she stands on the ground there: a posture writes the root's angles, so it is put back after each. */
   readonly turn: Quaternion;
   mood: FireworksPosture | null;
+  /** How far up her umbrella is, if she has one. */
+  umbrella: number;
 }
 
 export class WatchingCrowd {
   private readonly kids: KidCrowd;
   private readonly watchers: Watcher[] = [];
+  /** Who holds an umbrella when it rains (`weather/show.ts`). */
+  readonly umbrellas: RainAudience['holders'];
 
   constructor(area: PicnicArea) {
     const seats = area.seats.filter((seat) => seat !== area.herSeat);
@@ -74,7 +88,44 @@ export class WatchingCrowd {
       // Nobody stands quite square to the show.
       faceOnGround(root, place.facing + (standing ? rng.range(-0.22, 0.22) : 0));
       avatar.setExpression('happy');
-      this.watchers.push({ avatar, place, standing, phase: rng.range(0, 40), keen: rng.unit(), turn: root.quaternion.clone(), mood: null });
+      this.watchers.push({ avatar, place, standing, phase: rng.range(0, 40), keen: rng.unit(), turn: root.quaternion.clone(), mood: null, umbrella: 0 });
+    });
+    this.umbrellas = this.sharedBy(area.herSeat);
+  }
+
+  /**
+   * **One umbrella between those it covers**, as friends share one: hers
+   * first, then whoever is still in the rain and has her left side free. Each
+   * is over open grass or her own bench, never a stick through a neighbour.
+   */
+  private sharedBy(her: PicnicPlace): RainAudience['holders'] {
+    const everybody = [her, ...this.watchers.map(({ place }) => place)];
+    const over: PicnicPlace[] = [her];
+    const from = (a: PicnicPlace, b: { readonly x: number; readonly z: number }): number => Math.hypot(a.x - b.x, a.z - b.z); // flat-ok: neighbours on one lawn
+    const sheltered = (place: PicnicPlace): boolean => over.some((one) => from(one, place) < SHELTERS);
+    const chosen: Watcher[] = [];
+    for (const apart of [CLOTHS_APART, SHELTERS]) {
+      for (const watcher of this.watchers) {
+        const { place } = watcher;
+        const hand = { x: place.x - Math.cos(place.facing) * PAST_HAIR.hand, z: place.z + Math.sin(place.facing) * PAST_HAIR.hand };
+        if (sheltered(place) || over.some((one) => from(one, place) < apart) || everybody.some((one) => from(one, hand) < STICK_CLEAR)) continue;
+        over.push(place);
+        chosen.push(watcher);
+      }
+    }
+    return chosen.map((watcher) => {
+      const { rig, height } = watcher.avatar;
+      const room = crowdRoom(height / rig.root.scale.y + watcher.keen * HEIGHTS);
+      return {
+        leftArm: rig.leftArm,
+        room,
+        get up() {
+          return watcher.umbrella;
+        },
+        set up(up: number) {
+          watcher.umbrella = up;
+        },
+      };
     });
   }
 
@@ -103,6 +154,7 @@ export class WatchingCrowd {
         const jumps = keen < shot.jumping ? Math.abs(Math.sin((elapsed + phase) * Math.PI * JUMPS_A_SECOND)) : 0;
         rig.body.position.y = jumps * JUMP;
       }
+      holdUmbrella(rig, watcher.umbrella);
       this.kids.crowd.commit(avatar.member);
     }
     this.kids.crowd.flush();

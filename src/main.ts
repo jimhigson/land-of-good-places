@@ -90,6 +90,7 @@ import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type Othe
 import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
 import { TICKET_BOOTH_MODEL } from './world/ticketBooth/model';
+import { askForStory, isStoryName, STORY_NAMES } from './minigames/keebStories/names';
 import { KEEB_HOUSE_MODEL } from './world/keebHouse/model';
 import { CHIP_STALL_MODEL } from './world/chipStall/model';
 import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
@@ -519,6 +520,9 @@ type DeepLink =
    */
   | { readonly kind: 'unanswered'; readonly path: string };
 
+/** The time a link to something of the night opens at, unless it says: ten o'clock. */
+const NIGHT_LINK = 22 / 24;
+
 /**
  * The deep links that are not a stall's, each parsed by its own entry. Keyed
  * by `deepLinkPaths.ts`'s list, and TypeScript holds this table to exactly
@@ -544,7 +548,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
   '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
-  '/statue': (search) => ({ kind: 'statue', timeOfDay: parseClockFraction(new URLSearchParams(search).get('timeOfDay')) ?? 22 / 24 }),
+  '/statue': (search) => ({ kind: 'statue', timeOfDay: parseClockFraction(new URLSearchParams(search).get('timeOfDay')) ?? NIGHT_LINK }),
   '/invite': (search) => ({ kind: 'invite', ask: new URLSearchParams(search).get('ask') ?? 'bunny' }),
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/eat': (search) => {
@@ -2007,8 +2011,13 @@ async function finishLaunch(
         // a ride renamed on one side of the table only, a stall not yet wired
         // into either `boardRide` or `MiniGameHost`) now shouts in the console
         // instead of handing back a normal-looking boot.
-        // Dinner ends on Keeb-Kerb's doorstep, so that is where it is gone to from.
-        if (deepLink.stallId === 'keebHouse') game.miniGames.boardRide?.('keebHouseDoor');
+        // His stories end on Keeb-Kerb's doorstep, so that is where they are gone to from.
+        if (deepLink.stallId === 'keebHouse') {
+          game.miniGames.boardRide?.('keebHouseDoor');
+          const story = location.pathname === '/keeb-dinner' ? 'dinner' : new URLSearchParams(location.search).get('story');
+          askForStory(isStoryName(story) ? story : null);
+          if (story !== null && !isStoryName(story)) console.error(`Land of Good Places: /keeb-story?story=${story}: he has no such story. There are ${STORY_NAMES.join(', ')}.`);
+        }
         // `/ferris?car=rocket`: the car she gets into, by its kind.
         const car = new URLSearchParams(location.search).get('car');
         if (deepLink.stallId === 'spaceFerrisWheel' && car !== null && !game.world.ferrisWheel.askForCar(car)) {
@@ -2027,9 +2036,14 @@ async function finishLaunch(
           if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
           else game.world.ferrisWheel.requestStand();
         }
-        // `/fireworks?show=keeb` (or `ripika`, `train`): the show from just before that picture.
-        const show = new URLSearchParams(location.search).get('show');
-        if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
+        // `/fireworks` and `/picnic` are at ten at night unless `?timeOfDay=14:00` says otherwise: by day
+        // she is told to come back. `?show=keeb` (or `ripika`, `train`): from just before that picture.
+        if (deepLink.stallId === 'fireworks' || deepLink.stallId === 'fireworksPicnic') {
+          const params = new URLSearchParams(location.search);
+          game.world.dayNight.setTimeOfDay(parseClockFraction(params.get('timeOfDay')) ?? NIGHT_LINK);
+          const show = params.get('show');
+          if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
+        }
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {
