@@ -4385,15 +4385,13 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
     );
     yield (progress += 1);
   }
-  // **The ferris wheel's approach: on from its doormat to its kiosk.** Jim, 17
+  // **The ferris wheel's approach: on from its doormat to its gate.** Jim, 17
   // Dec 2026: *"the path needs to go right up to it, not stop a few meters
-  // before"*. The kiosk is built into the wheel's deck (`stallPlacement.ts`),
-  // eight metres inside the plot from the doormat the wheel's spur stops at,
-  // so the edge between the wheel and its kiosk is drawn here, the way
-  // `ferrisWheel/approach.ts` lays it: off the doormat, round to the kiosk's
-  // side of the axis and straight up to her serving spot. Laid before the
-  // stalls' spurs, so the kiosk's finds its counter already on the paving;
-  // `pathGraph.ts`'s apron carries it the last metre to the deck.
+  // before"*. Its booth is one end of the gate, inside the plot, so the edge
+  // between the wheel and its booth is drawn here, the way
+  // `ferrisWheel/approach.ts` lays it. Laid before the stalls' spurs, so the
+  // booth's finds its counter already on the paving; `pathGraph.ts`'s apron
+  // carries it the last metres to the pier.
   for (const anchor of ANCHORS) {
     if (anchor.id !== 'ferrisWheel') continue;
     const [ex, ez] = anchor.entrance;
@@ -4586,15 +4584,20 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
     spur(`exit-${plan.name}`, 'exit', plan.exitX, plan.exitZ, plan.exitX, plan.exitZ, EXIT_SPUR_WIDTH);
     yield (progress += 1);
   }
-  spur(
-    'exit-ferrisWheel',
-    'exit',
-    FERRIS_WHEEL_EXIT.x,
-    FERRIS_WHEEL_EXIT.z,
-    FERRIS_WHEEL_EXIT.x,
-    FERRIS_WHEEL_EXIT.z,
-    EXIT_SPUR_WIDTH,
-  );
+  // The ferris wheel puts her down on its own approach, in front of its gate:
+  // a node to walk away from like the rest, and no paving of its own. Its own
+  // spur, to a spot on the lawn, was a path that ended at nothing (Jim, 29 Dec 2026).
+  {
+    const wheel = ANCHORS_BY_ID.ferrisWheel;
+    const at = [FERRIS_WHEEL_EXIT.x, FERRIS_WHEEL_EXIT.z] as const;
+    nodes.push({ id: 'exit-ferrisWheel', kind: 'exit', x: at[0], z: at[1] });
+    edges.push({
+      from: wheel.id,
+      to: 'exit-ferrisWheel',
+      paved: false,
+      route: { name: 'spur-exit-ferrisWheel', width: EXIT_SPUR_WIDTH, closed: false, points: [[wheel.entrance[0], wheel.entrance[1]], at] },
+    });
+  }
 
   // The interconnection pass (Jim, PR #286, 18 August 2026, on the grid-
   // aligned network above): "yes it is now grid-based and that's fine, but

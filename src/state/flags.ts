@@ -24,6 +24,7 @@ class SaveFlags {
   private whatsNewSeenIdValue: number | null = null;
   private hotelKeyFlag = false;
   private bookPrizeSeenFlag = false;
+  private ferrisTalkHeardFlag = false;
   private keebKerbReachedValue = 0;
   private readonly reptileBabiesFoundValue = new Set<number>();
   private longBookValue: SavedLongBook = { v: 1, done: [] };
@@ -45,6 +46,7 @@ class SaveFlags {
     if (flags.dexPrizeSeen !== undefined) this.dexPrizeSeenFlag = flags.dexPrizeSeen;
     if (flags.hotelKey !== undefined) this.hotelKeyFlag = flags.hotelKey;
     if (flags.bookPrizeSeen !== undefined) this.bookPrizeSeenFlag = flags.bookPrizeSeen;
+    if (flags.ferrisTalkHeard !== undefined) this.ferrisTalkHeardFlag = flags.ferrisTalkHeard;
     if (flags.whatsNewSeenId !== undefined) this.whatsNewSeenIdValue = flags.whatsNewSeenId;
     if (flags.keebKerbReached !== undefined) this.keebKerbReachedValue = Math.max(0, Math.floor(flags.keebKerbReached));
     this.reptileBabiesFoundValue.clear();
@@ -67,6 +69,7 @@ class SaveFlags {
       dexPrizeSeen: boolean;
       hotelKey: boolean;
       bookPrizeSeen: boolean;
+      ferrisTalkHeard?: boolean;
       whatsNewSeenId?: number;
       keebKerbReached?: number;
       reptileBabiesFound?: number[];
@@ -81,6 +84,7 @@ class SaveFlags {
     // Omitted rather than null: `exactOptionalPropertyTypes`, and "never seen
     // one" is exactly what an absent field means everywhere else in the save.
     if (this.whatsNewSeenIdValue !== null) flags.whatsNewSeenId = this.whatsNewSeenIdValue;
+    if (this.ferrisTalkHeardFlag) flags.ferrisTalkHeard = true;
     // Omitted at 0 for the same reason: "never got past the first level" is
     // what an absent field means.
     if (this.keebKerbReachedValue > 0) flags.keebKerbReached = this.keebKerbReachedValue;
@@ -147,6 +151,21 @@ class SaveFlags {
   markDexPrizeSeen(): void {
     if (this.dexPrizeSeenFlag) return;
     this.dexPrizeSeenFlag = true;
+    this.changes += 1;
+  }
+
+  /**
+   * She has heard the Space Ferris Wheel's keeper out, as far as "Which car
+   * style would you like?": from then on that is all they ask (Jim, 29 Dec
+   * 2026: *"shorter version after the first time"*).
+   */
+  get ferrisTalkHeard(): boolean {
+    return this.ferrisTalkHeardFlag;
+  }
+
+  markFerrisTalkHeard(): void {
+    if (this.ferrisTalkHeardFlag) return;
+    this.ferrisTalkHeardFlag = true;
     this.changes += 1;
   }
 

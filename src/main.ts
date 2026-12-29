@@ -54,7 +54,7 @@ import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
 import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
-import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
+import { FLOWER_COLOURS, GLASSES_KINDS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
@@ -1304,6 +1304,23 @@ function seatDebugWheelchair(search: string): void {
   gameStore.setWheelchair(on);
 }
 
+/**
+ * `?glasses=sunglasses` (or `star`, or `heart`): her in a pair on any boot path,
+ * and in her wardrobe: `/wardrobe?glasses=sunglasses`. The session is made
+ * unsavable, as {@link seatDebugWheelchair} makes it.
+ */
+function wearDebugGlasses(search: string): void {
+  const value = new URLSearchParams(search).get('glasses');
+  if (value === null) return;
+  const kind = GLASSES_KINDS.find((one) => one === value);
+  if (!kind) {
+    console.warn(`Land of Good Places: ?glasses=${value} not understood — expected one of ${GLASSES_KINDS.join(', ')}.`);
+    return;
+  }
+  makeSessionUnsavable();
+  gameStore.setGlasses(kind);
+}
+
 /** What `?balloons=` hands her, in turn: every kind the shops sell. */
 const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake', 'balloon.keebKerb'];
 
@@ -1485,6 +1502,7 @@ function launchGame(
   // `/spawn?pos=x,z&wheelchair=1` to roll her about, `/rail-race?wheelchair=1`
   // for the flat-bed cart.
   seatDebugWheelchair(location.search);
+  wearDebugGlasses(location.search);
   grantDebugBalloons(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
@@ -1958,8 +1976,14 @@ async function finishLaunch(
         if (deepLink.stallId === 'spaceFerrisWheel' && see !== null && !game.world.ferrisWheel.askToSee(see)) {
           console.error(`Land of Good Places: /ferris?see=${see}: nobody of that name is in space.`);
         }
-        // Asked which car, by the wheel: she sees it come round.
-        if (deepLink.stallId === 'spaceFerrisWheel') game.world.ferrisWheel.requestStand();
+        // `/ferris?talk=full` or `short`: all the keeper has to say, or only the question.
+        const talk = new URLSearchParams(location.search).get('talk');
+        if (game.boothTalk && (talk === 'full' || talk === 'short')) game.boothTalk.only = talk;
+        // The keeper tells her about it first; with a car or a friend in space asked for, she is by the wheel.
+        if (deepLink.stallId === 'spaceFerrisWheel') {
+          if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
+          else game.world.ferrisWheel.requestStand();
+        }
         // `/fireworks?show=keeb` (or `ripika`, `train`): the show from just before that picture.
         const show = new URLSearchParams(location.search).get('show');
         if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);

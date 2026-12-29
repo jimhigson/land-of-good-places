@@ -127,6 +127,24 @@ describe('markArrived is what closes the sequence', () => {
   });
 });
 
+/** The Space Ferris Wheel's keeper tells her all about it once (Jim, 29 Dec 2026: *"shorter version after the first time"*). */
+describe("having heard the ferris wheel's keeper rides the save", () => {
+  it('is not so in a save from before it, and is once she has', async () => {
+    const { writeSave, loadSave } = await saveModule();
+    const { saveFlags } = await import('../../src/state/flags.ts');
+    writeSave(fileWithFlags({ createdCharacter: true }));
+    saveFlags.hydrate(loadSave()?.flags ?? {});
+    expect(saveFlags.ferrisTalkHeard).toBe(false);
+    expect(saveFlags.snapshot().ferrisTalkHeard).toBeUndefined();
+
+    const before = saveFlags.revision;
+    saveFlags.markFerrisTalkHeard();
+    expect(saveFlags.revision, 'the autosave must see it').toBeGreaterThan(before);
+    writeSave(fileWithFlags(saveFlags.snapshot()));
+    expect(loadSave()?.flags.ferrisTalkHeard).toBe(true);
+  });
+});
+
 /**
  * **The library's read books (#717) ride the save's own collection.**
  *

@@ -1503,11 +1503,29 @@ export class IsoCamera {
   private applyLens(): void {
     const reach = this.breathed.reach / CAMERA_BREATH_REFERENCE_REACH;
     const fov = (2 * Math.atan(Math.tan((this.restFov * DEG) / 2) / (1 + reach))) / DEG;
-    if (fov === this.camera.fov && this.camera.aspect === this.aspect) return;
+    if (fov === this.camera.fov && this.camera.aspect === this.aspect && !this.shifted) return;
+    this.shifted = false;
     this.camera.fov = fov;
     this.camera.aspect = this.aspect;
+    if (this.shiftX === 0 && this.shiftY === 0) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(2 * this.aspect, 2, -this.shiftX * this.aspect, this.shiftY, 2 * this.aspect, 2);
     this.camera.updateProjectionMatrix();
   }
+
+  /**
+   * **The whole picture moved over**, in half screens to the right and up, with
+   * the camera where it is: for a shot with a card over part of the screen.
+   */
+  shiftFrame(x: number, y: number): void {
+    if (x === this.shiftX && y === this.shiftY) return;
+    this.shiftX = x;
+    this.shiftY = y;
+    this.shifted = true;
+    this.applyLens();
+  }
+  private shiftX = 0;
+  private shiftY = 0;
+  private shifted = false;
 
   /**
    * How far `to` sits from `from` **along the screen's own right and up axes**,

@@ -8,7 +8,7 @@ import arcadeRoomUrl from '../assets/arcadeRoom.glb?url';
 import { ARCADE_CABINET_LIVERIES, ARCADE_CABINET_STYLES, ARCADE_ROOM_STYLES, type ArcadeNodeStyle } from './arcadeStyles';
 import { arcadeBaked, arcadeGlbParts, arcadePaint, arcadePlaced, arcadeStyle } from './arcadeParts';
 import type { ArcadeCabinetModel } from '../../world/arcade/dimensions';
-import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
+import { fillQuarters, KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
 import { KEEB_KERB_TITLE } from '../../minigames/keebKerb/api';
 
 /**
@@ -224,16 +224,10 @@ function ellipse(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: numb
 }
 
 /**
- * Keeb-Kerb, as the attract screen shows it: the round ball in its checks, its
+ * Keeb-Kerb, as the attract screen shows it: the round ball in its four quarters, its
  * long pink ears, its sprout, the cream face with button eyes, and the mint
  * boots — every colour and proportion from `KEEB_KERB_LOOK`, the one owner of
  * what Keeb-Kerb looks like.
- *
- * The checks are the same checks the 3D ball carries, seen from the front:
- * `checksAround` round the middle and half that from pole to pole, so four
- * columns of the front half show, split down the middle, and each check is
- * drawn as its own curved patch of the ball (longitude and latitude projected
- * flat) rather than a flat grid laid over a circle.
  */
 function drawKeebKerb(ctx: CanvasRenderingContext2D, cx: number, feetY: number, width: number): void {
   const look = KEEB_KERB_LOOK;
@@ -266,37 +260,13 @@ function drawKeebKerb(ctx: CanvasRenderingContext2D, cx: number, feetY: number, 
   const leaf = width * shape.sproutLeaf;
   ellipse(ctx, cx - leaf * 0.5, topY - sproutH, leaf * 0.55, leaf * 0.28, look.sproutLeaf, line * 0.6, -0.4);
   ellipse(ctx, cx + leaf * 0.5, topY - sproutH, leaf * 0.55, leaf * 0.28, look.sproutLeaf, line * 0.6, 0.4);
-  // The ball, check by check: column i spans longitude −90° + i·(360°/around)
-  // from the viewer's left, row j latitude −90° + j·(180°/rows) from the bottom,
-  // and the colour is the 3D ball's own parity, (i + j) % 2 → checkA on even.
-  const around = shape.checksAround;
-  const rows = around / 2;
-  const columns = around / 2;
-  const project = (lon: number, lat: number): [number, number] => [
-    cx + halfW * Math.sin(lon) * Math.cos(lat),
-    cy - halfH * Math.sin(lat),
-  ];
-  const steps = 8;
-  for (let i = 0; i < columns; i += 1) {
-    for (let j = 0; j < rows; j += 1) {
-      const lon0 = -Math.PI / 2 + (i * Math.PI) / columns;
-      const lon1 = lon0 + Math.PI / columns;
-      const lat0 = -Math.PI / 2 + (j * Math.PI) / rows;
-      const lat1 = lat0 + Math.PI / rows;
-      ctx.beginPath();
-      for (let k = 0; k <= steps; k += 1) ctx.lineTo(...project(lon0 + ((lon1 - lon0) * k) / steps, lat0));
-      for (let k = 0; k <= steps; k += 1) ctx.lineTo(...project(lon1, lat0 + ((lat1 - lat0) * k) / steps));
-      for (let k = steps; k >= 0; k -= 1) ctx.lineTo(...project(lon0 + ((lon1 - lon0) * k) / steps, lat1));
-      for (let k = steps; k >= 0; k -= 1) ctx.lineTo(...project(lon0, lat0 + ((lat1 - lat0) * k) / steps));
-      ctx.closePath();
-      const colour = hexToCss((i + j) % 2 === 0 ? look.checkA : look.checkB);
-      ctx.fillStyle = colour;
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = 1;
-      ctx.fill();
-      ctx.stroke();
-    }
-  }
+  // The ball, cut across and down.
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, halfW, halfH, 0, 0, Math.PI * 2);
+  ctx.clip();
+  fillQuarters(ctx, cx, cy, halfW);
+  ctx.restore();
   ctx.beginPath();
   ctx.ellipse(cx, cy, halfW, halfH, 0, 0, Math.PI * 2);
   ctx.lineWidth = line;

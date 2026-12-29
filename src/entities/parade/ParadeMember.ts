@@ -1882,6 +1882,11 @@ export class ParadeMember {
   embody(physics: Physics, shape: BodyShape): void {
     if (this.body) return;
     this.body = new CrowdBody(physics, shape, `companion: ${this.displayName}`);
+    // **She slides along what she walks into, and it goes where she went**: her
+    // line ran between a coaster's stair foot and a leg of its station, she
+    // slid on up the crease and her kitten stood in it, with her bunny behind
+    // it, 14 m from her when she arrived (check:tap-dash, 29 Dec 2026, seed 5).
+    this.body.body.slideAssist = true;
     if (!this.placedYet) {
       this.body.setEnabled(false);
       return;
@@ -2570,7 +2575,9 @@ export class ParadeMember {
   private updatePop(dt: number): void {
     const target = this.leaving || this.waitingForRoom ? 0 : 1;
     const step = dt / POP_SECONDS;
-    this.pop = target > this.pop ? Math.min(1, this.pop + step) : Math.max(0, this.pop - step);
+    // Towards it and no further: with no "there already", a full-sized pet shrank a step
+    // and grew it back on alternate frames, for ever (Jim, 29 Dec 2026: RiPika "is vibrating").
+    if (this.pop !== target) this.pop = target > this.pop ? Math.min(1, this.pop + step) : Math.max(0, this.pop - step);
     // Overshoot in the middle, settle at the end — the same bounce the buttons
     // and the carried item use, so the whole game pops the same way.
     const eased = 1 + Math.sin(this.pop * Math.PI) * 0.3;
