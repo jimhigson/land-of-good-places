@@ -1,7 +1,7 @@
 import { PALETTE } from '../../core/palette';
 import { BARE, DRAWING_H, DRAWING_W, type Drawing } from '../../state/shirtDrawing';
 import { ART } from '../style/artPalette';
-import { KID_SKIN_TONES } from './kid';
+import { KID_SKIN_TONES } from './skinTones';
 
 /**
  * **What her own T-shirt is printed with**: the colours she draws in, where the
@@ -18,41 +18,38 @@ export interface DrawingColour {
   readonly label: string;
 }
 
-let colours: readonly DrawingColour[] | null = null;
-
 /**
  * **Every colour there is to draw with. Number `i + 1` in a drawing is the one
  * at `i`, and drawings are in saves**: never move one or take one away. A new
- * one goes at the end, up to `MOST_COLOURS`. `COLOUR_ROWS` in the drawing
- * screen says how they are laid out.
+ * one goes at the end, up to `MOST_COLOURS`. `sketch.test.ts` holds their order.
  */
-export function drawingColours(): readonly DrawingColour[] {
-  return (colours ??= [
-    { colour: PALETTE.ink, label: 'Plum' },
-    { colour: ART.shine, label: 'White' },
-    { colour: PALETTE.stoneGrey, label: 'Grey' },
-    { colour: PALETTE.stoneGreyDark, label: 'Dark grey' },
-    { colour: PALETTE.remoteBlack, label: 'Black' },
-    { colour: ART.arsenalRed, label: 'Red' },
-    { colour: PALETTE.flowerRed, label: 'Coral' },
-    { colour: PALETTE.markerPink, label: 'Pink' },
-    { colour: PALETTE.blossomPink, label: 'Pale pink' },
-    { colour: ART.castleTapestry, label: 'Rose' },
-    { colour: PALETTE.keebBoingBoot, label: 'Orange' },
-    { colour: ART.ripikaYellow, label: 'Yellow' },
-    { colour: PALETTE.keebSparkPale, label: 'Pale yellow' },
-    { colour: PALETTE.keebLeafLight, label: 'Lime' },
-    { colour: PALETTE.leafMid, label: 'Green' },
-    { colour: PALETTE.leafDeep, label: 'Dark green' },
-    { colour: PALETTE.markerMint, label: 'Mint' },
-    { colour: PALETTE.markerSky, label: 'Sky' },
-    { colour: ART.trainBlue, label: 'Blue' },
-    { colour: PALETTE.keebSparkBoot, label: 'Dark blue' },
-    { colour: PALETTE.markerLilac, label: 'Lilac' },
-    { colour: PALETTE.keebBoingEar, label: 'Purple' },
-    ...[0, 2, 3, 4, 5, 6].map((tone) => KID_SKIN_TONES[tone]!),
-  ]);
-}
+const COLOURS: readonly DrawingColour[] = [
+  { colour: PALETTE.ink, label: 'Plum' },
+  { colour: ART.shine, label: 'White' },
+  { colour: PALETTE.stoneGrey, label: 'Grey' },
+  { colour: PALETTE.stoneGreyDark, label: 'Dark grey' },
+  { colour: PALETTE.remoteBlack, label: 'Black' },
+  { colour: ART.arsenalRed, label: 'Red' },
+  { colour: PALETTE.flowerRed, label: 'Coral' },
+  { colour: PALETTE.markerPink, label: 'Pink' },
+  { colour: PALETTE.blossomPink, label: 'Pale pink' },
+  { colour: ART.castleTapestry, label: 'Rose' },
+  { colour: PALETTE.keebBoingBoot, label: 'Orange' },
+  { colour: ART.ripikaYellow, label: 'Yellow' },
+  { colour: PALETTE.keebSparkPale, label: 'Pale yellow' },
+  { colour: PALETTE.keebLeafLight, label: 'Lime' },
+  { colour: PALETTE.leafMid, label: 'Green' },
+  { colour: PALETTE.leafDeep, label: 'Dark green' },
+  { colour: PALETTE.markerMint, label: 'Mint' },
+  { colour: PALETTE.markerSky, label: 'Sky' },
+  { colour: ART.trainBlue, label: 'Blue' },
+  { colour: PALETTE.keebSparkBoot, label: 'Dark blue' },
+  { colour: PALETTE.markerLilac, label: 'Lilac' },
+  { colour: PALETTE.keebBoingEar, label: 'Purple' },
+  ...[0, 2, 3, 4, 5, 6].map((tone) => KID_SKIN_TONES[tone]!),
+];
+
+export const drawingColours = (): readonly DrawingColour[] => COLOURS;
 
 /** Pixels to a square each way, on her shirt and on the screen. */
 export const DRAWN_SCALE = 4;
