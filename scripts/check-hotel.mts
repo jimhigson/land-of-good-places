@@ -5057,6 +5057,7 @@ const HOTEL_SOLID_KINDS = {
     'hotel lift car': "the lift's car, a little room of its own in the alcove",
     'hotel lift frame': 'the architrave the lift doors slide in, cut in the wall',
     'hotel lift door': 'the lift doors, which slide in their own frame',
+    [WARDROBE_KIND]: "her wardrobe's own two doors, hung on its case, which is a prop solid and measured as one: probe 35 turns them",
     // Each room's ceiling (`ceilings.ts`, Jim 10 Dec 2026): over every wall top and every prop, never stood against.
     ...Object.fromEntries(ROOMS.map((room) => [ceilingName(room.space), "the room's ceiling: nobody draws it; it stands over every wall top and every prop in the room (ceilings.ts)"])),
   } as Readonly<Record<string, string>>,

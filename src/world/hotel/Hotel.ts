@@ -464,6 +464,11 @@ export class Hotel implements GameSystem {
     return this.interior?.bathroomFixtures(room) ?? null;
   }
 
+  /** Her own wardrobe's doors; `null` until the interior is built. */
+  get wardrobeDoors(): HotelInterior['wardrobeDoors'] {
+    return this.interior?.wardrobeDoors ?? null;
+  }
+
   get artworkStands(): HotelInterior['artworkStands'] {
     return this.interior?.artworkStands ?? [];
   }

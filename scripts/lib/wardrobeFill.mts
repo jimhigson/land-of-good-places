@@ -146,7 +146,7 @@ function packed(shape: BufferGeometry): BufferGeometry {
 }
 
 const stand = (x: number, y: number, z: number, turn = 0, scale = 1): Matrix4 =>
-  new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn), new Vector3(scale, scale, scale));
+  new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), turn), new Vector3(scale, scale, scale)); // flat-ok: in the wardrobe's own frame
 
 /** A hat, how far along its shelf. The back shelf's from her right to her left as she faces out, then each side's from the back. */
 const BACK_HATS: readonly HatKind[] = ['snake', 'ripikaHat', 'crown', 'puff', 'party'];
@@ -223,7 +223,7 @@ export function wardrobeGoods(): Piece[] {
     const shape = modelShape(createHat(kind).root, hatDisplayScale(kind), faced < 0 ? undefined : faceCell(faced));
     const box = shape.boundingBox!;
     const wide = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
-    const k = Math.min(hatDisplayScale(kind), HAT_ROOM.wide / wide, HAT_ROOM.high / (box.max.y - box.min.y));
+    const k = Math.min(hatDisplayScale(kind), HAT_ROOM.wide / wide, HAT_ROOM.high / (box.max.y - box.min.y)); // flat-ok: a hat's own box, stood upright
     put(`hat ${kind}`, shape.applyMatrix4(stand(x, HAT_SHELF_TOP - box.min.y * k, z, turn, k)));
   };
   BACK_HATS.forEach((kind, i) => hat(kind, (i - 2) * HAT_STEP, backZ + 0.36, (2 - i) * 0.1));
