@@ -8,7 +8,7 @@
  * the drawing screen share it.
  *
  * A packed picture is `3` (this format) and then base64 of one byte saying how,
- * and the squares, row by row, the front's and then the back's:
+ * and the squares, row by row:
  *
  * - `0`: five bits each. The most one can ever take: {@link MOST_PACKED}.
  * - `1`: runs. A byte's low five bits are the colour, or {@link AS_ABOVE} for "as
@@ -16,16 +16,23 @@
  *   bytes, seven bits in each. A child's drawing is mostly this, one to four
  *   thousand characters.
  *
- * One that begins with `1` is from when only her chest was drawn on,
- * {@link CHEST_SQUARES} of it, packed the same way. It is read, and never written.
+ * `1` and `2` are packed the same way, but they are what was to be seen on her,
+ * and not the shirt laid flat: `1` of her chest, `2` of all her front. After the
+ * squares of a `2`, and of the first few `3`s, came as many for a back of its
+ * own. They are read, without that back, and never written.
  */
-/** The whole shirt laid flat, sleeves and all, from the front (`art/models/shirtCut.ts`); its back is as big. */
+/** The whole shirt laid flat, sleeves and all (`art/models/shirtCut.ts`). */
 export const DRAWING_W = 308;
-export const SIDE_H = 306;
-/** The front, and the back under it. */
-export const DRAWING_H = SIDE_H * 2;
-/** The size of `1`. */
-export const CHEST_SQUARES = { w: 208, h: 104 } as const;
+export const DRAWING_H = 306;
+/** Where the squares of a drawing are that is of her and not of the flat shirt: on her front, 396 of them by 186. */
+export interface OnHer {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+/** Those of `1`. */
+export const CHEST_SQUARES = { x: 94, y: 44, w: 208, h: 104 } as const satisfies OnHer;
 
 /** Nothing drawn here: her shirt shows. */
 export const BARE = 0;
@@ -34,7 +41,7 @@ export const MOST_COLOURS = 30;
 const AS_ABOVE = 31;
 
 const FORMAT = '3';
-const FORMAT_CHEST = '1';
+const OLD: Readonly<Record<string, OnHer>> = { 1: CHEST_SQUARES, 2: { x: 0, y: 0, w: 396, h: 186 } };
 const flatBytes = (squares: number): number => 1 + Math.ceil((squares * 5) / 8);
 const SQUARES = DRAWING_W * DRAWING_H;
 const FLAT_BYTES = flatBytes(SQUARES);
@@ -92,19 +99,20 @@ export function packDrawing(drawing: Drawing): string {
   return FORMAT + btoa(text);
 }
 
-/** A picture out of a save: the whole shirt, or from `1` only the {@link chest}. */
+/** A picture out of a save: the flat shirt, or if it is an old one what was {@link onHer}. */
 export interface ReadDrawing {
   readonly squares: Drawing;
-  readonly chest: boolean;
+  readonly onHer?: OnHer;
 }
 
 /** Back again. `null` for anything {@link packDrawing} did not write whole: never half a picture, never a throw. */
 export function readDrawing(packed: unknown): ReadDrawing | null {
   if (typeof packed !== 'string' || packed.length > MOST_PACKED) return null;
-  const chest = packed[0] === FORMAT_CHEST;
-  if (!chest && packed[0] !== FORMAT) return null;
-  const squares = chest ? readSquares(packed, CHEST_SQUARES.w, CHEST_SQUARES.h) : readSquares(packed, DRAWING_W, DRAWING_H);
-  return squares && { squares, chest };
+  const onHer = OLD[packed[0] ?? ''];
+  if (!onHer && packed[0] !== FORMAT) return null;
+  const { w, h } = onHer ?? { w: DRAWING_W, h: DRAWING_H };
+  const squares = readSquares(packed, w, h) ?? readSquares(packed, w, h * 2)?.slice(0, w * h);
+  return squares ? { squares, ...(onHer && { onHer }) } : null;
 }
 
 /** The squares in a packed picture, after the first letter of it. */

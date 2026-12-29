@@ -30,11 +30,6 @@ export const shirtIcon = (cloth: string): string =>
   drawingSvg(shape('M8 3 2.800 6.200l2.200 5 3-1V21h8V10.200l3 1 2.200-5L16 3c0 2-1.800 3.200-4 3.200S8 5 8 3z', cloth));
 export const UNDO = drawingSvg(shape('M9.500 3v4.500c6 0 11 2.500 11 12.500-2.500-4.500-5.500-6-11-6V18.500L2.500 10.500z', YELLOW));
 export const REDO = drawingSvg(shape('M14.500 3v4.500c-6 0-11 2.500-11 12.500 2.500-4.500 5.500-6 11-6V18.500l7-8z', YELLOW));
-/** The shirt, and an arrow going round it. */
-export const TURN = drawingSvg(
-  shape('M9 1.500 4.500 4.200l1.800 4 2.200-.7V15h7V7.500l2.200.7 1.800-4L15 1.500c0 1.600-1.300 2.600-3 2.600S9 3.100 9 1.500z', '#fffdf8') +
-    line('M3 14.500c0 3.500 4 5.500 9 5.500 4.500 0 8-1.600 8.800-4.300', YELLOW, 5) + line('M3 14.500c0 3.500 4 5.500 9 5.500 4.500 0 8-1.600 8.800-4.300') + shape('M17 16.500l4.500-4.500 1.500 6z', YELLOW),
-);
 /** A looking glass: her in it. */
 export const MIRROR = drawingSvg(
   shape('M12 1.800c4.500 0 7 3 7 7.700s-2.500 8.200-7 8.200-7-3.500-7-8.200 2.500-7.700 7-7.700z', VIOLET) +

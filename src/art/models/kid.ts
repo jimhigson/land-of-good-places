@@ -948,7 +948,7 @@ export function reachWith(arm: Object3D, to: Readonly<Vector3>, on: number, hand
   hand?.set(0, -KID_HAND_DROP * arm.scale.y, 0).applyEuler(turn).add(arm.position);
 }
 
-/** How far a bag hangs down off a football shirt, or one drawn on the back, metres. */
+/** How far a bag hangs down off a football shirt, or her own drawing, metres. */
 const FOOTBALL_BAG_DROP = 0.18;
 
 export function createKid(options: KidOptions = {}): KidHandle {
@@ -1152,7 +1152,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
         bagDarkMaterial: bagDarkMat,
         kind: backpackKind,
         // Down off her shoulders, so the name above it can be read.
-        drop: (football || drawn?.back) && !options.wheelchair ? FOOTBALL_BAG_DROP : 0,
+        drop: (football || drawn) && !options.wheelchair ? FOOTBALL_BAG_DROP : 0,
         ...(options.backpackKinds ? { kinds: options.backpackKinds } : {}),
       })
     : null;

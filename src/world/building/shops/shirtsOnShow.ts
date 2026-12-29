@@ -5,7 +5,7 @@ import { stallShape } from '../../../art/models/mallStalls';
 import { toonMaterial } from '../../../art/style/materials';
 import { paintedTexture } from '../../../core/paintedTexture';
 import { CHEST_SQUARES } from '../../../state/shirtDrawing';
-import { WORN_CHEST, wornDrawing } from '../../../art/models/shirtCut';
+import { wornDrawing } from '../../../art/models/shirtCut';
 import { onEasel, onRail } from './shirtPlaces';
 import { SHIRT_DRAWINGS } from './shirtDrawings';
 import { SHIRT_THICK } from './stallSizes';
@@ -43,9 +43,8 @@ export function shirtsOnShow(): ShirtsOnShow {
     [...SHIRT_DRAWINGS.map(wornDrawing), hers].forEach((drawing, i) => {
       if (!drawing) return;
       // These hang in the shop's own cut: her chest is what is seen of them.
-      const whole = drawingCanvas([drawing[0]!], WORN);
-      const { x, y } = WORN_CHEST;
-      const { w, h } = CHEST_SQUARES;
+      const whole = drawingCanvas(drawing, WORN);
+      const { x, y, w, h } = CHEST_SQUARES;
       ctx.drawImage(whole, x * DRAWN_SCALE, y * DRAWN_SCALE, w * DRAWN_SCALE, h * DRAWN_SCALE, (i % 2) * wide, Math.floor(i / 2) * high, wide, high);
       whole.width = 0;
     });

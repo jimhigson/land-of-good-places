@@ -1,4 +1,4 @@
-import { BARE, blankDrawing, CHEST_SQUARES, DRAWING_W, readDrawing, SIDE_H, type Drawing } from '../../state/shirtDrawing';
+import { BARE, blankDrawing, DRAWING_H, DRAWING_W, readDrawing, type Drawing } from '../../state/shirtDrawing';
 
 /**
  * **How a T-shirt drawn flat goes on to her.** She draws on an ordinary T-shirt
@@ -9,8 +9,8 @@ import { BARE, blankDrawing, CHEST_SQUARES, DRAWING_W, readDrawing, SIDE_H, type
  * joined on where the body leaves off.
  *
  * All of it is done once, square by square, before the shirt is painted: what
- * is printed is a picture of her front (and back) as it is seen, and the shader
- * (`shirts.ts`) knows nothing of this.
+ * is printed is a picture of her front as it is seen, and the shader (`shirts.ts`)
+ * knows nothing of this.
  */
 
 /**
@@ -34,12 +34,10 @@ export const FLAT_LINE = 6;
 /** One of {@link FLAT}'s units, in squares. */
 const UNIT = DRAWING_W / FLAT.wide;
 
-/** What is printed on her, a side at a time: this many squares, each {@link WORN_SQUARE} body metres, with the middle of her in the middle. */
+/** What is printed on her: this many squares, each {@link WORN_SQUARE} body metres, with the middle of her in the middle. */
 export const WORN_W = 396;
 export const WORN_H = 186;
 export const WORN_SQUARE = 0.0025;
-/** Where a drawing of only her chest is in it. */
-export const WORN_CHEST = { x: 94, y: 44 } as const;
 
 const smooth = (from: number, to: number, at: number): number => {
   const t = Math.max(0, Math.min(1, (at - from) / (to - from)));
@@ -85,13 +83,13 @@ function isIn(shape: readonly (readonly [number, number])[], x: number, y: numbe
 }
 
 let onIt: Uint8Array | null = null;
-/** For each square of one side, 1 if it is on the shirt. */
+/** For each square, 1 if it is on the shirt. */
 export function shirtSquares(): Uint8Array {
   if (onIt) return onIt;
   const body = corners(FLAT.body);
   const sleeve = corners(FLAT.sleeve);
-  onIt = new Uint8Array(DRAWING_W * SIDE_H);
-  for (let y = 0; y < SIDE_H; y += 1) {
+  onIt = new Uint8Array(DRAWING_W * DRAWING_H);
+  for (let y = 0; y < DRAWING_H; y += 1) {
     for (let x = 0; x < DRAWING_W; x += 1) {
       const [ax, ay] = [x + 0.5, y + 0.5];
       if (isIn(body, ax, ay, UNDER) || isIn(sleeve, ax, ay, UNDER) || isIn(sleeve, DRAWING_W - ax, ay, UNDER)) onIt[y * DRAWING_W + x] = 1;
@@ -106,7 +104,7 @@ function reach(path: string): [top: Float32Array, bottom: Float32Array] {
   const top = new Float32Array(DRAWING_W / 2).fill(-1);
   const bottom = new Float32Array(DRAWING_W / 2).fill(-1);
   for (let x = 0; x < DRAWING_W / 2; x += 1) {
-    for (let y = 0; y < SIDE_H; y += 1) {
+    for (let y = 0; y < DRAWING_H; y += 1) {
       if (!isIn(shape, x + 0.5, y + 0.5, 0)) continue;
       if (top[x]! < 0) top[x] = y;
       bottom[x] = y;
@@ -136,8 +134,8 @@ const rows = /* @__PURE__ */ (() => {
   const [from, to] = FLAT_ENDS;
   const [top, bottom] = ENDS;
   const along = (wide: number): Float64Array => {
-    const at = new Float64Array(SIDE_H + 1);
-    for (let y = 1; y <= SIDE_H; y += 1) {
+    const at = new Float64Array(DRAWING_H + 1);
+    for (let y = 1; y <= DRAWING_H; y += 1) {
       const least = y <= TRUE_AT ? LEAST_UP : LEAST_DOWN;
       at[y] = at[y - 1]! + least + (1 - least) * Math.exp(-(((y - 0.5 - TRUE_AT) / wide) ** 6));
     }
@@ -155,11 +153,11 @@ const rows = /* @__PURE__ */ (() => {
   return at.map((y) => y + lift);
 })();
 const rowOnHer = (y: number): number => {
-  const i = Math.max(0, Math.min(SIDE_H - 1, Math.floor(y)));
+  const i = Math.max(0, Math.min(DRAWING_H - 1, Math.floor(y)));
   return rows[i]! + (y - i) * (rows[i + 1]! - rows[i]!);
 };
 function rowOnFlat(y: number): number {
-  let [low, high] = [0, SIDE_H];
+  let [low, high] = [0, DRAWING_H];
   while (high - low > 1) {
     const middle = (low + high) >> 1;
     if (rows[middle]! <= y) low = middle;
@@ -205,13 +203,13 @@ function sleeveOnFlat(out: number, row: number, down: number, outer: Float32Arra
 }
 
 let flatAt: Int32Array | null = null;
-/** For each square printed on one side of her, the square of the flat shirt that goes there. */
+/** For each square printed on her, the square of the flat shirt that goes there. */
 function cut(): Int32Array {
   if (flatAt) return flatAt;
   const [bodyTop, bodyBottom] = reach(FLAT.body);
   const [sleeveTop, sleeveBottom] = reach(FLAT.sleeve);
   // The sleeve's outer edge, row by row.
-  const sleeveEdge = Float32Array.from({ length: SIDE_H }, (_, y) => Math.max(0, sleeveTop.findIndex((top) => top >= 0 && top <= y)));
+  const sleeveEdge = Float32Array.from({ length: DRAWING_H }, (_, y) => Math.max(0, sleeveTop.findIndex((top) => top >= 0 && top <= y)));
   const middle = DRAWING_W / 2;
   flatAt = new Int32Array(WORN_W * WORN_H);
   for (let y = 0; y < WORN_H; y += 1) {
@@ -244,44 +242,38 @@ function cut(): Int32Array {
 export function openDrawing(packed: unknown): Drawing | null {
   const read = readDrawing(packed);
   if (!read) return null;
-  if (!read.chest) return read.squares;
-  // Of her chest alone, from before there was a whole shirt: as near as squares go to what lands where it was.
+  if (!read.onHer) return read.squares;
+  // An old one, of her and not of the flat shirt: as near as squares go to what lands where it was.
+  const worn = wornDrawing(packed)!;
   const drawing = blankDrawing();
-  const { w, h } = CHEST_SQUARES;
   const middle = DRAWING_W / 2;
   const shirt = shirtSquares();
-  for (let y = 0; y < SIDE_H; y += 1) {
+  for (let y = 0; y < DRAWING_H; y += 1) {
     const row = rowOnHer(y + 0.5);
-    const from = Math.floor(row) - WORN_CHEST.y;
-    if (from < 0 || from >= h) continue;
+    if (row < 0 || row >= WORN_H) continue;
     for (let x = 0; x < DRAWING_W; x += 1) {
       const out = x + 0.5 - middle;
       if (Math.abs(out) > FLAT_SIDE || !shirt[y * DRAWING_W + x]) continue;
-      const column = Math.floor(WORN_W / 2 + Math.sign(out) * outOnHer(Math.abs(out), row)) - WORN_CHEST.x;
-      if (column >= 0 && column < w) drawing[y * DRAWING_W + x] = read.squares[from * w + column]!;
+      drawing[y * DRAWING_W + x] = worn[Math.floor(row) * WORN_W + Math.floor(WORN_W / 2 + Math.sign(out) * outOnHer(Math.abs(out), row))]!;
     }
   }
+  // The sleeves are smaller laid flat, so what is on hers fills them.
+  cut().forEach((to, i) => {
+    if (Math.abs((to % DRAWING_W) + 0.5 - middle) > FLAT_SIDE && worn[i] !== BARE) drawing[to] = worn[i]!;
+  });
   return drawing;
 }
 
-/** A drawing as it is on her: her front, and her back if there is anything on it. */
-export function wornDrawing(packed: unknown): readonly Uint8Array[] | null {
+/** A drawing as it is on her. */
+export function wornDrawing(packed: unknown): Uint8Array | null {
   const read = readDrawing(packed);
   if (!read) return null;
-  if (read.chest) {
-    const front = new Uint8Array(WORN_W * WORN_H);
-    const { w, h } = CHEST_SQUARES;
-    for (let y = 0; y < h; y += 1) front.set(read.squares.subarray(y * w, (y + 1) * w), (WORN_CHEST.y + y) * WORN_W + WORN_CHEST.x);
-    return [front];
-  }
-  return onHer(read.squares);
+  if (!read.onHer) return onHer(read.squares);
+  const worn = new Uint8Array(WORN_W * WORN_H);
+  const { x, y, w, h } = read.onHer;
+  for (let row = 0; row < h; row += 1) worn.set(read.squares.subarray(row * w, (row + 1) * w), (y + row) * WORN_W + x);
+  return worn;
 }
 
 /** The same for one that is not packed. */
-export function onHer(drawing: Drawing): readonly Uint8Array[] {
-  const from = cut();
-  const one = DRAWING_W * SIDE_H;
-  const [front, back] = [drawing.subarray(0, one), drawing.subarray(one)];
-  const sides = back.some((square) => square !== BARE) ? [front, back] : [front];
-  return sides.map((side) => Uint8Array.from(from, (at) => side[at]!));
-}
+export const onHer = (drawing: Drawing): Uint8Array => Uint8Array.from(cut(), (at) => drawing[at]!);

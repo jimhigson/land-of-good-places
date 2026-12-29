@@ -3,7 +3,7 @@ import { paintedTexture } from '../../core/paintedTexture';
 import { FOOTBALL_KITS, type FootballKit, type ShirtKind } from '../../state/types';
 import { ART } from '../style/artPalette';
 import { markShared, ownTextures, toonMaterial } from '../style/materials';
-import { DRAWN, drawingCanvas, sideOf, WHOLE, WORN } from './drawnShirt';
+import { DRAWN, drawingCanvas, WHOLE, WORN } from './drawnShirt';
 import { FLAT, FLAT_LINE, FLAT_RIM, openDrawing, wornDrawing } from './shirtCut';
 import { CELL_H, CELL_W, EDGE_COLOUR, EDGE_WIDTH, INK_LINE, SHIRT_PICTURES, type ShirtPicture } from './shirtPictures';
 
@@ -88,7 +88,7 @@ const PICTURES = Object.keys(SHIRT_PICTURES) as (keyof typeof SHIRT_PICTURES)[];
 const FIRST_FOOTBALL = PICTURES.indexOf('football') + 1;
 /** The football shirt's pictures are numbered from here instead, one for each kit; all have the one badge. */
 const FIRST_KIT = PICTURES.length + 1;
-/** Her own drawing, after them all: it is on no sheet, and no crowd wears it. One more is one with a back. */
+/** Her own drawing, after them all: it is on no sheet, and no crowd wears it. */
 const MINE = FIRST_KIT + FOOTBALL_KITS.length;
 
 /** How many stripes go half way round her, and how deep a hoop is, in body metres. */
@@ -240,7 +240,7 @@ function nameCell(letters: number, name: string, number: number): number {
   return crowdNames.length;
 }
 
-/** More than {@link MINE} and its back. */
+/** More than {@link MINE}. */
 const NAME_STEP = 32;
 const SKIRT_STEP = 1024;
 
@@ -344,14 +344,13 @@ const FRAGMENT_COLOUR = `#include <color_fragment>
     if (!shorts) diffuseColor.rgb = mix(diffuseColor.rgb, other.rgb, much);
   }
   #ifndef SHIRT_CROWD
-  // Her own drawing goes over all of the shirt, from sleeve to sleeve.
+  // Her own drawing goes over all of the shirt, from sleeve to sleeve, and through to her back:
+  // it is mirrored there, so what goes off one side goes on round it.
   if (printed > ${f(MINE - 0.5)}) {
-    float sides = printed > ${f(MINE + 0.5)} ? 2.0 : 1.0;
-    float side = vShirtAt.z < 0.0 ? 1.0 : 0.0;
-    vec2 uv = vec2(shirtAt.x * (1.0 - 2.0 * side) / ${f(DRAWN.wide)} + 0.5, (${f(DRAWN.top)} - shirtAt.y) / ${f(DRAWN.high)});
-    if (!shorts && side < sides && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
-      vec2 on = vec2(${f(FRONT.wide / DRAWN.wide)}, ${f(FRONT.high / DRAWN.high)} / sides);
-      vec4 print = textureGrad(shirtBack, vec2(uv.x, (uv.y + side) / sides), shirtDx * on, shirtDy * on);
+    vec2 uv = vec2(shirtAt.x / ${f(DRAWN.wide)} + 0.5, (${f(DRAWN.top)} - shirtAt.y) / ${f(DRAWN.high)});
+    if (!shorts && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) {
+      vec2 on = vec2(${f(FRONT.wide / DRAWN.wide)}, ${f(FRONT.high / DRAWN.high)});
+      vec4 print = textureGrad(shirtBack, uv, shirtDx * on, shirtDy * on);
       diffuseColor.rgb = diffuseColor.rgb * (1.0 - print.a) + print.rgb;
     }
     printed = 0.0;
@@ -428,8 +427,6 @@ export interface DrawnRest {
   readonly collar: MeshToonMaterial;
   readonly hem: MeshToonMaterial;
   readonly sleeves: readonly [left: MeshToonMaterial, right: MeshToonMaterial];
-  /** Is there anything on its back? */
-  readonly back: boolean;
   /** Where the part with this material hangs on her body while her arms are down: that is where it is drawn on. */
   hang(material: MeshToonMaterial, at: Matrix4): void;
 }
@@ -444,20 +441,18 @@ export function createShirt(colour: number, clothes: ShirtClothes): Shirt {
   const drawing = clothes.shirt === 'mine' ? wornDrawing(clothes.drawing) : null;
   if (drawing) {
     const picture = printTexture(() => drawingCanvas(drawing, WORN));
-    const back = drawing.length > 1;
-    const code = MINE + (back ? 1 : 0);
-    const mine = printed(toonMaterial(colour), code + (clothes.skirt === null ? 0 : SKIRT_STEP), picture);
+    const mine = printed(toonMaterial(colour), MINE + (clothes.skirt === null ? 0 : SKIRT_STEP), picture);
     ownTextures(mine, [picture]);
     const places = new Map<MeshToonMaterial, Matrix4>();
     const other = (shade: number): MeshToonMaterial => {
       const at = new Matrix4();
-      const material = printed(toonMaterial(shade), code, picture, at);
+      const material = printed(toonMaterial(shade), MINE, picture, at);
       places.set(material, at);
       return material;
     };
     const trim = shirtTrim(colour);
     const rest: DrawnRest = {
-      collar: other(trim), hem: other(trim), sleeves: [other(colour), other(colour)], back,
+      collar: other(trim), hem: other(trim), sleeves: [other(colour), other(colour)],
       hang: (material, at) => void places.get(material)?.makeScale(TORSO.x, 1, 1).setPosition(0, TORSO.y, 0).invert().multiply(at),
     };
     return { material: mine, rest, setName: () => {} };
@@ -555,7 +550,7 @@ export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawin
     on.addPath(sleeve);
     on.addPath(sleeve, new DOMMatrix([-1, 0, 0, 1, FLAT.wide, 0]));
     ctx.clip(on);
-    ctx.drawImage(drawingCanvas([sideOf(hers, 0)], WHOLE), 0, 0, FLAT.wide, (WHOLE.h / WHOLE.w) * FLAT.wide);
+    ctx.drawImage(drawingCanvas(hers, WHOLE), 0, 0, FLAT.wide, (WHOLE.h / WHOLE.w) * FLAT.wide);
     ctx.restore();
   }
   ctx.strokeStyle = INK_LINE.colour;

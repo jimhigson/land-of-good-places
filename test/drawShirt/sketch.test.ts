@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Sketch } from '../../src/drawShirt/Sketch.ts';
 import { SHIRT_DRAWINGS } from '../../src/world/building/shops/shirtDrawings.ts';
-import { onHer, openDrawing, shirtSquares } from '../../src/art/models/shirtCut.ts';
+import { openDrawing, shirtSquares } from '../../src/art/models/shirtCut.ts';
 import { drawingColours } from '../../src/art/models/drawnShirt.ts';
 import { apart, STANDS_OUT, standsOutOn } from '../../src/drawShirt/standsOut.ts';
 import {
-  BARE, blankDrawing, DRAWING_H, DRAWING_W, isBlank, MOST_COLOURS, MOST_PACKED, packDrawing, readDesigns, readDrawing, SIDE_H, type Drawing,
+  BARE, blankDrawing, DRAWING_H, DRAWING_W, isBlank, MOST_COLOURS, MOST_PACKED, packDrawing, readDesigns, readDrawing, type Drawing,
 } from '../../src/state/shirtDrawing.ts';
 
 const at = (drawing: Drawing, x: number, y: number): number => drawing[y * DRAWING_W + x]!;
@@ -41,7 +41,7 @@ describe('drawing on a T-shirt', () => {
     // Between a sleeve and the hem there is no shirt, and in a corner of the drawing there is none.
     sketch.line(30, 140, 30, 140, 3, 3);
     sketch.line(0, 0, 0, 0, 5, 3);
-    for (const patch of [[1.7, 1], [9.5, 2]] as const) for (let y = 0; y < SIDE_H; y += 7) sketch.line(-9, y, 405, y + 5, patch[0], patch[1]);
+    for (const patch of [[1.7, 1], [9.5, 2]] as const) for (let y = 0; y < DRAWING_H; y += 7) sketch.line(-9, y, 405, y + 5, patch[0], patch[1]);
     sketch.drawing.forEach((square, i) => square !== BARE && expect(SHIRT[i]).toBe(1));
     expect(sketch.drawing.length).toBe(DRAWING_W * DRAWING_H);
   });
@@ -56,7 +56,6 @@ describe('drawing on a T-shirt', () => {
     // Sleeves, rim and hem and all.
     sketch.fill(CX, CY, 9);
     for (let i = 0; i < SHIRT.length; i += 1) if ((sketch.drawing[i] !== BARE) !== (SHIRT[i] === 1)) throw new Error(`square ${i % DRAWING_W}, ${Math.floor(i / DRAWING_W)}`);
-    expect(onHer(sketch.drawing)).toHaveLength(1);
   });
   it('a stamp leaves what is round its picture, and what is off the shirt', () => {
     const sketch = new Sketch(null);
@@ -65,26 +64,6 @@ describe('drawing on a T-shirt', () => {
     expect([at(sketch.drawing, 110, 90), at(sketch.drawing, 111, 90), at(sketch.drawing, 111, 91)]).toEqual([1, 5, 2]);
     sketch.stamp({ w: 40, h: 40, squares: new Uint8Array(1600).fill(3) }, 30, 135);
     expect([at(sketch.drawing, 30, 120), at(sketch.drawing, 30, 140)]).toEqual([3, BARE]);
-  });
-  it('the back is another side, with all of its own', () => {
-    const sketch = new Sketch(null);
-    sketch.line(CX, CY, CX, CY, 9, 4);
-    const front = sketch.drawing.slice();
-    sketch.side = 1;
-    sketch.begin();
-    sketch.line(20, 60, 20, 60, 9, 6);
-    sketch.end();
-    expect([at(sketch.drawing, 20, 60), at(sketch.drawing, 20, 60 + SIDE_H), at(sketch.drawing, CX, CY)]).toEqual([BARE, 6, 4]);
-    expect(onHer(sketch.drawing)).toHaveLength(2);
-    // Back a step from the front: she is turned to where it was.
-    sketch.side = 0;
-    sketch.undo();
-    expect([sketch.side, sketch.drawing]).toEqual([1, front]);
-    sketch.redo();
-    // Starting again is of the side she sees.
-    sketch.startAgain();
-    expect(sketch.drawing).toEqual(front);
-    expect(sketch.startAgain()).toBe(false);
   });
   it('goes back and forward again, and starting again can be taken back', () => {
     const sketch = new Sketch(null);
@@ -135,15 +114,12 @@ describe('a drawing packed for the save', () => {
   };
   it('comes back the same, whatever it is', () => {
     const sketch = new Sketch(null);
-    for (const side of [0, 1] as const) {
-      sketch.side = side;
-      sketch.fill(CX, CY, MOST_COLOURS);
-      for (let i = 1; i < 30; i += 1) sketch.line(i * 13, 20 + i * 2, 380 - i * 9, 170 - i * 4, 1 + (i % 9), i);
-    }
+    sketch.fill(CX, CY, MOST_COLOURS);
+    for (let i = 1; i < 30; i += 1) sketch.line(i * 13, 20 + i * 2, 380 - i * 9, 170 - i * 4, 1 + (i % 9), i);
     for (const drawing of [sketch.drawing, noise(), new Sketch(sketch.drawing).drawing.fill(3)]) {
       const packed = packDrawing(drawing);
       expect(packed.length).toBeLessThanOrEqual(MOST_PACKED);
-      expect(readDrawing(packed)).toEqual({ squares: drawing, chest: false });
+      expect(readDrawing(packed)).toEqual({ squares: drawing });
     }
     expect(packDrawing(sketch.drawing).length).toBeLessThan(16_000);
     expect(packDrawing(noise()).length).toBe(MOST_PACKED);
@@ -173,6 +149,20 @@ describe('a drawing packed for the save', () => {
     expect(isBlank(drawing)).toBe(false);
     drawing.forEach((square, i) => square !== BARE && expect(SHIRT[i]).toBe(1));
     expect(openDrawing(packDrawing(drawing))).toEqual(drawing);
+  });
+  it('from when there was a back to draw on is its front', () => {
+    // Runs, as they were written: one colour for all the front, another for all the back.
+    const run = (count: number, colour: number): number[] => [colour, (count & 127) | 128, ((count >> 7) & 127) | 128, count >> 14];
+    const saved = (format: string, side: number): string => format + btoa(String.fromCharCode(1, ...run(side, 4), ...run(side, 9)));
+    const flat = readDrawing(saved('3', DRAWING_W * DRAWING_H))!;
+    expect([flat.squares.length, flat.squares.every((square) => square === 4)]).toEqual([DRAWING_W * DRAWING_H, true]);
+    const drawing = openDrawing(saved('2', 396 * 186))!;
+    // Sleeves and all.
+    drawing.forEach((square, i) => {
+      if (square !== BARE && square !== 4) throw new Error(`square ${i} is ${square}`);
+    });
+    const there = drawing.filter((square) => square === 4).length;
+    expect(there / SHIRT.filter(Boolean).length).toBeGreaterThan(0.93);
   });
 });
 

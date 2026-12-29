@@ -1,7 +1,7 @@
 import { PALETTE } from '../../core/palette';
-import { BARE, CHEST_SQUARES, DRAWING_W, SIDE_H, type Drawing } from '../../state/shirtDrawing';
+import { BARE, CHEST_SQUARES, DRAWING_H, DRAWING_W } from '../../state/shirtDrawing';
 import { ART } from '../style/artPalette';
-import { WORN_CHEST, WORN_H, WORN_SQUARE, WORN_W } from './shirtCut';
+import { WORN_H, WORN_SQUARE, WORN_W } from './shirtCut';
 import { KID_SKIN_TONES } from './skinTones';
 
 /**
@@ -11,13 +11,10 @@ import { KID_SKIN_TONES } from './skinTones';
  * what she draws is what she wears.
  */
 
-/** All that is printed, front or back, in body metres: this wide, from here down, about this far forward. The whole shirt, sleeves and all, as it is seen from there. */
+/** All that is printed, in body metres: this wide, from here down, about this far forward. The whole shirt, sleeves and all, as it is seen from there. */
 export const DRAWN = { wide: WORN_W * WORN_SQUARE, top: 0.815, high: WORN_H * WORN_SQUARE, front: 0.29 } as const;
 /** Her chest: what is on the stall's T-shirts. */
-export const CHEST = { wide: CHEST_SQUARES.w * WORN_SQUARE, top: DRAWN.top - WORN_CHEST.y * WORN_SQUARE, high: CHEST_SQUARES.h * WORN_SQUARE } as const;
-
-/** 0 is the front of her shirt, 1 the back. */
-export type Side = 0 | 1;
+export const CHEST = { wide: CHEST_SQUARES.w * WORN_SQUARE, top: DRAWN.top - CHEST_SQUARES.y * WORN_SQUARE, high: CHEST_SQUARES.h * WORN_SQUARE } as const;
 
 export interface DrawingColour {
   readonly colour: number;
@@ -67,9 +64,9 @@ export interface Patch {
   readonly w: number;
   readonly h: number;
 }
-/** All of one side of the shirt she draws on, laid flat. */
-export const WHOLE: Patch = { x: 0, y: 0, w: DRAWING_W, h: SIDE_H };
-/** All of one side of the shirt as it is on her. */
+/** All of the shirt she draws on, laid flat. */
+export const WHOLE: Patch = { x: 0, y: 0, w: DRAWING_W, h: DRAWING_H };
+/** All of the shirt as it is on her. */
 export const WORN: Patch = { x: 0, y: 0, w: WORN_W, h: WORN_H };
 
 /** How far each square's colour spreads, in squares: enough to round off its corners, and a line one square wide is still a line. */
@@ -90,7 +87,7 @@ const SHARES = Array.from({ length: DRAWN_SCALE }, (_, pixel) => {
  * drawn changes the picture up to {@link PAINT_REACH} squares away. `down` is
  * how many squares from the canvas's top the side begins.
  */
-export function paintDrawing(ctx: CanvasRenderingContext2D, drawing: Uint8Array, all: Patch, patch: Patch = all, down = 0): void {
+export function paintDrawing(ctx: CanvasRenderingContext2D, drawing: Uint8Array, all: Patch, patch: Patch = all): void {
   const table = drawingColours();
   const image = ctx.createImageData(patch.w * DRAWN_SCALE, patch.h * DRAWN_SCALE);
   const out = image.data;
@@ -131,7 +128,7 @@ export function paintDrawing(ctx: CanvasRenderingContext2D, drawing: Uint8Array,
       }
     }
   }
-  ctx.putImageData(image, patch.x * DRAWN_SCALE, (patch.y + down) * DRAWN_SCALE);
+  ctx.putImageData(image, patch.x * DRAWN_SCALE, patch.y * DRAWN_SCALE);
 }
 
 /** How far from a square a change to it shows. */
@@ -171,16 +168,13 @@ function blend(out: Uint8ClampedArray, at: number, one: number, other: number, s
   out[at + 3] = 255;
 }
 
-/** One side of a drawing laid flat, its squares. */
-export const sideOf = (drawing: Drawing, side: Side): Uint8Array => drawing.subarray(side * SIDE_H * DRAWING_W, (side + 1) * SIDE_H * DRAWING_W);
-
-/** Drawings, all of them `all` this big, one under the other on a canvas of their own. */
-export function drawingCanvas(sides: readonly Uint8Array[], all: Patch): HTMLCanvasElement {
+/** A drawing, `all` this big, on a canvas of its own. */
+export function drawingCanvas(drawing: Uint8Array, all: Patch): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = all.w * DRAWN_SCALE;
-  canvas.height = all.h * DRAWN_SCALE * sides.length;
+  canvas.height = all.h * DRAWN_SCALE;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('drawnShirt: no 2D canvas');
-  sides.forEach((side, i) => paintDrawing(ctx, side, all, all, i * all.h));
+  paintDrawing(ctx, drawing, all);
   return canvas;
 }
