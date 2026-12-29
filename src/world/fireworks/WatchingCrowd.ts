@@ -8,10 +8,9 @@ import { CROWD_SHOE_KINDS } from '../../art/models/shoes';
 import { sitLegsInWheelchair } from '../../art/models/wheelchair';
 import { EYE_VARIANT_COUNT, KidCrowd, type KidAvatar } from '../../entities/npc/kidCrowd';
 import { applyFireworksPose, type FireworksPosture } from '../../entities/ridePose';
-import { holdUmbrella } from '../../entities/umbrellaPose';
+import { crowdRoom, holdUmbrella, PAST_HAIR } from '../../entities/umbrellaPose';
 import { faceOnGround } from '../up';
 import type { RainAudience } from '../weather/show';
-import { crowdRoom, PAST_HAIR } from '../weather/umbrellas';
 import type { PicnicArea, PicnicPlace } from './PicnicArea';
 import type { Shot } from './programme';
 
