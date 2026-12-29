@@ -7,20 +7,19 @@
  *
  * Builds the real kid and the real, shipped pairs (`createGlasses` on the
  * packed `glasses.glb`) and measures them together — never the rule that
- * placed them. `art/blend/glasses_build.py` proves its own fit as it builds;
- * this proves the bytes the game actually draws, on every hair style and under
- * every hat, which Blender cannot see.
+ * placed them — on every hair style and under every hat.
  *
- * 1. **The fit file is current.** `glasses_fit.json` is the head the pairs were
- *    built for, measured off `createKid()` (`scripts/lib/glassesFit.mts`). If
- *    the kid has changed since, the glasses fit a head that is gone: re-run
- *    `pnpm run blend:glasses`.
+ * 1. **The head's numbers are current.** `glasses_constants.sculta` is the head
+ *    the pairs were made for, measured off `createKid()`
+ *    (`scripts/lib/glassesFit.mts`). If the kid has changed since, run
+ *    `pnpm run sculpt:glasses`.
  * 2. **Worn on the face.** The two lenses together span a sane share of the
- *    bare head, the pair is centred on `kid.glassesAnchor`, and the lenses'
- *    middle is at the eyes' height.
- * 3. **Her eyes show through glass.** Every point round each painted eye,
- *    looked at straight on and from the game's camera, is seen through a lens
- *    and not hidden by the frame.
+ *    bare head, the pair is centred on `kid.glassesAnchor`, nothing of it is in
+ *    her skin and its arms pass over her ears.
+ * 3. **Down over her eyes.** From a camera level with her and from the game's,
+ *    the bottom of the rim is clearly below the bottom of her painted eyes, the
+ *    lower half of each eye is all seen through a lens and most of the rest,
+ *    and no eye shows over the top of the frame, which her fringe does not bury.
  * 4. **The arms never poke out.** Behind the lenses, every vertex of the frame
  *    is either under the hair and hat (a ray out from the
  *    skull's middle meets their surface beyond it) or where neither is (the
@@ -35,22 +34,21 @@ import { createKid } from '../src/art/models/kid.ts';
 import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
 import { HAIR_STYLES } from '../src/art/models/hair.ts';
 import { createGlasses, GLASSES_KINDS, type GlassesKind } from '../src/art/models/glasses.ts';
-import { GLASSES_FIT_FILE, glassesFitText, measureGlassesFit } from './lib/glassesFit.mts';
+import { GLASSES_CONSTANTS_FILE, glassesConstantsText, measureGlassesFit } from './lib/glassesFit.mts';
 
 const failures: string[] = [];
 
-// --- 1. the fit file ----------------------------------------------------------
+// --- 1. the head's numbers ------------------------------------------------------
 
 const fit = measureGlassesFit();
-const fresh = glassesFitText(fit);
-const onDisk = readFileSync(GLASSES_FIT_FILE, 'utf8');
-if (onDisk !== fresh) {
+const current = readFileSync(GLASSES_CONSTANTS_FILE, 'utf8') === glassesConstantsText(fit);
+if (!current) {
   failures.push(
-    'art/blend/glasses_fit.json no longer matches the kid: the glasses were built for a head that has changed. ' +
-      'Run `pnpm run blend:glasses` and commit what it writes.',
+    'art/sculta/glasses_constants.sculta no longer matches the kid: the glasses were made for a head that has changed. ' +
+      'Run `pnpm run sculpt:glasses` and commit what it writes.',
   );
 }
-console.log(`fit file: ${onDisk === fresh ? 'current' : 'STALE'}`);
+console.log(`the head they were made for: ${current ? 'current' : 'STALE'}`);
 
 // --- geometry helpers ---------------------------------------------------------
 
@@ -152,8 +150,12 @@ const MIN_SPAN = 0.5;
 const MAX_SPAN = 0.78;
 /** A symmetric pair parented with no offset has nothing that could move it sideways. */
 const MAX_CENTRE_DRIFT = 0.01;
-/** How far the lenses' middle may sit from the eyes' own height, in metres. */
-const MAX_LENS_OFFSET = 0.05;
+/** How far below the bottom of her eyes the bottom of the rim must be, as each camera sees it, in metres. */
+const MIN_RIM_BELOW_EYES = 0.03;
+/** How much of her eyes' upper halves a rim or a brow bar may hide, as the game's camera sees it from above. */
+const MAX_UPPER_HIDDEN = 0.5;
+/** The least room between any of the pair and her skin, in metres. */
+const SKIN_CLEARANCE = 0.006;
 
 const kid = createKid();
 for (const part of kid.hairParts) part.mesh.visible = false;
@@ -162,20 +164,32 @@ const headPoints = vertices(surfaces(kid.head), anchor);
 const headSpan = Math.max(...headPoints.map((p) => p.x)) - Math.min(...headPoints.map((p) => p.x));
 console.log(`kid: bare head ${headSpan.toFixed(3)} m across, ear to ear\n`);
 
-const views = {
-  front: new Vector3(0, 0, 1),
-  game: new Vector3(...(fit.gameView as [number, number, number])).normalize(),
+const vector = (p: readonly number[]): Vector3 => new Vector3(p[0], p[1], p[2]);
+const views = { level: vector(fit.views.level), game: vector(fit.views.game) };
+const [skullMiddle, skullRadii] = [vector(fit.skull.centre), vector(fit.skull.radii)];
+/** How far off her skin a point is, out from the middle of her head. */
+const offSkin = (p: Vector3): number => {
+  const from = p.clone().sub(skullMiddle);
+  return from.length() * (1 - 1 / from.clone().divide(skullRadii).length());
 };
-const eyePoints = fit.eyes.outlines.flat().map((p) => new Vector3(p[0], p[1], p[2]));
+/** Her eyes' rims: `kidEyeOutline` goes round from the outer corner by way of the top, so the first half of each is its upper half. */
+const upperEyes = fit.eyes.outlines.flatMap((eye) => eye.slice(0, eye.length / 2)).map(vector);
+const lowerEyes = fit.eyes.outlines.flatMap((eye) => eye.slice(eye.length / 2)).map(vector);
+const eyePoints = [...upperEyes, ...lowerEyes];
+const eyeReach = [Math.min(...eyePoints.map((p) => Math.abs(p.x))), Math.max(...eyePoints.map((p) => Math.abs(p.x)))] as const;
 
 interface Pair {
   readonly kind: GlassesKind;
   /** Frame vertices behind the lenses: the arms, and the end pieces back to the temple. */
   readonly behind: Vector3[];
+  /** Where the lenses' backs are, along z. */
+  readonly lensBack: number;
+  /** The rim and brow bar in front of her face. */
+  readonly front: Vector3[];
 }
 const pairs: Pair[] = [];
 
-console.log(`${'glasses'.padEnd(11)} ${'span'.padStart(5)} ${'centreX'.padStart(8)} ${'eyeY off'.padStart(9)}   eyes through glass (front, game)`);
+console.log(`${'glasses'.padEnd(11)} ${'span'.padStart(5)} ${'centreX'.padStart(8)} ${'off skin'.padStart(9)}   bottom of the rim below the bottom of her eyes; eyes seen through glass, lower and upper halves`);
 for (const kind of GLASSES_KINDS) {
   const glasses = createGlasses(kind);
   anchor.add(glasses.root);
@@ -191,38 +205,46 @@ for (const kind of GLASSES_KINDS) {
   const all = vertices([frameMesh, lensMesh], anchor);
   const span = (Math.max(...lens.map((p) => p.x)) - Math.min(...lens.map((p) => p.x))) / headSpan;
   const centreX = (Math.max(...all.map((p) => p.x)) + Math.min(...all.map((p) => p.x))) / 2;
-  const lensY = (Math.max(...lens.map((p) => p.y)) + Math.min(...lens.map((p) => p.y))) / 2;
+  const skin = Math.min(...all.map(offSkin));
   if (span < MIN_SPAN || span > MAX_SPAN) failures.push(`${kind}: its lenses span ${span.toFixed(2)}× the head; a pair runs ${MIN_SPAN}–${MAX_SPAN}×`);
   if (Math.abs(centreX) > MAX_CENTRE_DRIFT) failures.push(`${kind}: centred ${(centreX * 1000).toFixed(1)} mm off the anchor — not worn straight`);
-  if (Math.abs(lensY) > MAX_LENS_OFFSET) failures.push(`${kind}: its lenses' middle is ${(lensY * 1000).toFixed(0)} mm off the eyes' height`);
+  if (!(skin >= SKIN_CLEARANCE)) failures.push(`${kind}: comes ${(skin * 1000).toFixed(1)} mm off her skin; it needs ${SKIN_CLEARANCE * 1000} mm`);
+  const ear = fit.ears[1]!;
+  const overEar = Math.min(...all.filter((p) => p.x > 0 && p.z > ear.min[2]! && p.z < ear.max[2]!).map((p) => p.y)) - ear.max[1]!;
+  if (!(overEar > 0 && overEar < 0.05)) failures.push(`${kind}: its arms pass ${(overEar * 1000).toFixed(0)} mm over the tops of her ears; they should rest on them`);
 
+  const lensBack = Math.min(...lens.map((p) => p.z));
   const glass = triangles([lensMesh], anchor);
   const blockers = triangles([frameMesh], anchor);
   const seen: string[] = [];
+  // The rim in front of her eyes: not the arms, not the bridge.
+  const rim = vertices([frameMesh], anchor).filter((p) => p.z > lensBack - 0.05 && Math.abs(p.x) > eyeReach[0] && Math.abs(p.x) < eyeReach[1]);
   for (const [name, view] of Object.entries(views)) {
-    let through = 0;
-    for (const p of eyePoints) {
-      const behindGlass = crossings(glass, p, view).length > 0;
-      const blocked = crossings(blockers, p, view).length > 0;
-      if (behindGlass && !blocked) through += 1;
-    }
-    seen.push(`${through}/${eyePoints.length}`);
-    if (through < eyePoints.length) {
-      failures.push(`${kind}: seen ${name}, ${eyePoints.length - through} of ${eyePoints.length} points round her eyes are not seen through a lens`);
-    }
+    // How high up the picture a point is, to a camera that way.
+    const up = view.clone().cross(new Vector3(1, 0, 0));
+    const heights = (points: readonly Vector3[]): number[] => points.map((p) => p.dot(up));
+    const below = Math.min(...heights(eyePoints)) - Math.min(...heights(rim));
+    const above = Math.max(...heights(rim)) - Math.max(...heights(eyePoints));
+    if (!(below >= MIN_RIM_BELOW_EYES)) failures.push(`${kind}: seen ${name}, the bottom of its rim is ${(below * 100).toFixed(1)} cm below the bottom of her eyes; it should be ${MIN_RIM_BELOW_EYES * 100} cm or more`);
+    if (!(above >= 0)) failures.push(`${kind}: seen ${name}, her eyes show ${(-above * 100).toFixed(1)} cm over the top of its frame`);
+    const through = (points: readonly Vector3[]): number =>
+      points.filter((p) => crossings(glass, p, view).length > 0 && crossings(blockers, p, view).length === 0).length;
+    const [lower, upper] = [through(lowerEyes), through(upperEyes)];
+    seen.push(`${name} ${(below * 100).toFixed(1)} cm, ${lower}/${lowerEyes.length} ${upper}/${upperEyes.length}`);
+    if (lower < lowerEyes.length) failures.push(`${kind}: seen ${name}, ${lowerEyes.length - lower} of ${lowerEyes.length} points round the lower half of her eyes are not seen through a lens`);
+    if (upper < upperEyes.length * (1 - MAX_UPPER_HIDDEN)) failures.push(`${kind}: seen ${name}, ${upperEyes.length - upper} of ${upperEyes.length} points round the upper half of her eyes are not seen through a lens`);
   }
   console.log(
-    `${kind.padEnd(11)} ${span.toFixed(2).padStart(5)} ${(centreX * 1000).toFixed(1).padStart(6)}mm ${(lensY * 1000).toFixed(1).padStart(7)}mm   ${seen.join(', ')}`,
+    `${kind.padEnd(11)} ${span.toFixed(2).padStart(5)} ${(centreX * 1000).toFixed(1).padStart(6)}mm ${(skin * 1000).toFixed(1).padStart(7)}mm   ${seen.join('; ')}`,
   );
 
-  const lensBack = Math.min(...lens.map((p) => p.z));
-  pairs.push({ kind, behind: vertices([frameMesh], anchor).filter((p) => p.z < lensBack) });
+  pairs.push({ kind, lensBack, front: vertices([frameMesh], anchor).filter((p) => p.z > lensBack - 0.02), behind: vertices([frameMesh], anchor).filter((p) => p.z < lensBack) });
   anchor.remove(glasses.root);
 }
 
 // --- 4. the arms under every hair style and every hat --------------------------
 
-const skullCentre = new Vector3(...(fit.skull.centre as [number, number, number]));
+const skullCentre = skullMiddle;
 
 /** Below this much proud of a surface, a vertex counts as on it rather than through it. */
 const SKIN_TOLERANCE = 0.001;
@@ -241,7 +263,7 @@ class Cover {
   private readonly around = new Map<GlassesKind, Int8Array>();
   private readonly tris: Float64Array;
 
-  constructor(tris: Float64Array, measured: readonly Pair[] = pairs) {
+  constructor(tris: Float64Array, measured: readonly Omit<Pair, 'lensBack' | 'front'>[] = pairs) {
     this.tris = tris;
     const dir = new Vector3();
     for (const { kind, behind } of measured) {
@@ -288,39 +310,12 @@ for (const hat of HAT_KINDS) {
   hatCover.set(hat, new Cover(triangles(surfaces(asset.root), wearer.glassesAnchor)));
 }
 
-/**
- * Where each pair's arms start: the hinges `glasses_build.py` built, read back
- * rather than guessed from the mesh. The file also carries each frame's vertex
- * count, matched here against the shipped bytes, so a stale file cannot
- * quietly judge the wrong stretch of a rebuilt pair.
- */
-const builtArms = JSON.parse(readFileSync(new URL('../art/blend/glasses_arms.json', import.meta.url), 'utf8')) as Record<
-  GlassesKind,
-  { hinge: [number, number, number]; frameVertices: number }
->;
-
-/** How far round the head, in radians from straight ahead, a point is — the same either side. */
-const around = (p: Vector3): number => Math.atan2(Math.abs(p.x - skullCentre.x), p.z - skullCentre.z);
-
-/** Each pair's arm: its vertices further round the head than the hinge. */
+/** How far behind the lenses' own backs an arm starts, in metres: the hinge. Before that it is the frame's front, in front of her face. */
+const HINGE_BACK = 0.05;
+/** Each pair's arm: its vertices behind the hinge. */
 const arms = new Map<GlassesKind, boolean[]>(
-  pairs.map(({ kind, behind }) => {
-    const hinge = around(new Vector3(...builtArms[kind].hinge));
-    return [kind, behind.map((p) => around(p) > hinge)];
-  }),
+  pairs.map(({ kind, behind, lensBack }) => [kind, behind.map((p) => p.z < lensBack - HINGE_BACK)]),
 );
-for (const { kind } of pairs) {
-  const frameMesh = (() => {
-    const g = createGlasses(kind);
-    return g.root.getObjectByName(`glasses.${kind}.frame`) as Mesh;
-  })();
-  const shipped = frameMesh.geometry.getAttribute('position').count;
-  if (shipped !== builtArms[kind].frameVertices) {
-    failures.push(
-      `${kind}: glasses_arms.json describes a ${builtArms[kind].frameVertices}-vertex frame, the shipped one has ${shipped} — run \`pnpm run blend:glasses\``,
-    );
-  }
-}
 
 /**
  * **An arm pokes out where it is outside a hair or hat surface that carries on
@@ -342,11 +337,21 @@ function pokesOut(kind: GlassesKind, behind: readonly Vector3[], covers: readonl
   return poked;
 }
 
+/** How much of a frame's front a fringe may cover: a lock over it, not a brow bar lost in the hair. */
+const MAX_IN_FRINGE = 0.12;
+const AHEAD = new Vector3(0, 0, 1);
+let mostInFringe = 0;
 let combinations = 0;
 const pokes: string[] = [];
 for (const style of HAIR_STYLES) {
   const wearer = createKid({ hairStyle: style });
   const hair = new Cover(triangles(wearer.hairParts.flatMap((part) => surfaces(part.mesh)), wearer.glassesAnchor));
+  const locks = triangles(wearer.hairParts.flatMap((part) => surfaces(part.mesh)), wearer.glassesAnchor);
+  for (const { kind, front } of pairs) {
+    const hidden = front.filter((p) => crossings(locks, p, AHEAD).length > 0).length / front.length;
+    mostInFringe = Math.max(mostInFringe, hidden);
+    if (hidden > MAX_IN_FRINGE) failures.push(`${kind} on ${style}: ${(hidden * 100).toFixed(0)}% of the front of its frame is in the hair; no more than ${MAX_IN_FRINGE * 100}% may be`);
+  }
   const hats: (string | null)[] = [null, ...(wearer.hairHidesHat ? [] : HAT_KINDS)];
   for (const hat of hats) {
     for (const { kind, behind } of pairs) {
@@ -381,7 +386,7 @@ const CONTROL_SHIFT = 0.6;
     anchor.add(g.root);
     const glass = triangles([g.root.getObjectByName(`glasses.${glassKind}.lens`) as Mesh], anchor);
     anchor.remove(g.root);
-    const seen = eyePoints.filter((p) => crossings(glass, p.clone().setX(p.x + Math.sign(p.x) * CONTROL_SHIFT), views.front).length > 0).length;
+    const seen = eyePoints.filter((p) => crossings(glass, p.clone().setX(p.x + Math.sign(p.x) * CONTROL_SHIFT), views.level).length > 0).length;
     console.error(`control: her eyes moved ${CONTROL_SHIFT} m out to the sides — ${seen} of ${eyePoints.length} points still behind a ${glassKind} lens`);
     if (seen > 0) failures.push(`control: eye points ${CONTROL_SHIFT} m off the lenses were still "seen through glass" — the eye check cannot fail`);
   }
@@ -389,7 +394,7 @@ const CONTROL_SHIFT = 0.6;
 
 console.log(
   `\narms: ${pairs.map((p) => `${p.kind} ${arms.get(p.kind)!.filter(Boolean).length}`).join(', ')} vertices behind the hinges; ` +
-    `${combinations} hair × hat × kind combinations, ${pokes.length} poking out`,
+    `${combinations} hair × hat × kind combinations, ${pokes.length} poking out; at most ${(mostInFringe * 100).toFixed(0)}% of a frame's front in the hair`,
 );
 if (pairs.some((p) => !arms.get(p.kind)!.some(Boolean))) failures.push('a pair has no vertices behind its hinges: the arm check asserts nothing');
 failures.push(...pokes);
