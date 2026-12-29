@@ -9041,6 +9041,9 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
      */
     const controlFailures: string[] = [];
     {
+      // The bare ball, with no hills on it: the instrument is tried on ground
+      // whose grade is known, not on whatever the park has at that spot.
+      const bareBall = (x: number, z: number): number => Math.sqrt(GROUND_SPHERE_RADIUS ** 2 - x * x - z * z) - GROUND_SPHERE_RADIUS;
       const CONTROL_SPAN = 25;
       // The controls read through the very scan the assertion uses — an
       // `Math.abs` of its own here is what once let the controls see both
@@ -9053,7 +9056,7 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
         for (let d = 0; d <= CONTROL_SPAN + 1e-6; d += MARCH_STEP) {
           const x = fromX + (dirX / len) * d;
           const z = fromZ + (dirZ / len) * d;
-          out.push(new Vector3(x, terrainHeight(x, z), z));
+          out.push(new Vector3(x, bareBall(x, z), z));
         }
         return out;
       };
@@ -9068,7 +9071,7 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
         for (let d = 0; d <= CONTROL_SPAN + 1e-6; d += MARCH_STEP) {
           const x = fromX + dirX * d;
           const z = fromZ + dirZ * d;
-          const foot = Geo.fromWorld(x, terrainHeight(x, z), z);
+          const foot = Geo.fromWorld(x, bareBall(x, z), z);
           foot.toWorld(here);
           if (d > 0) walked += here.distanceTo(previous);
           previous.copy(here);
@@ -9084,13 +9087,13 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
 
       const far = worstOf(groundRun(140, 0, 1, 0));
       control(
-        'flat grass at r=140 disagrees as it must',
+        'the bare ball at r=140 disagrees as it must',
         far.world > 0.5 && far.local < 0.1,
         `world ${far.world.toFixed(3)} (want > 0.5, the dome), local ${far.local.toFixed(3)} (want < 0.1)`,
       );
       const near = worstOf(groundRun(-10, 0, 1, 0));
       control(
-        'flat grass at the park centre agrees as it must',
+        'the bare ball at the park centre agrees as it must',
         near.world < 0.1 && near.local < 0.1 && Math.abs(near.world - near.local) < 0.05,
         `world ${near.world.toFixed(3)}, local ${near.local.toFixed(3)} (want both < 0.1 and within 0.05)`,
       );

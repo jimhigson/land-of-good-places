@@ -30,7 +30,7 @@ import { isChristmas } from '../core/season';
 import { snowSettlesOn } from './lyingSnow';
 import { mowsLawn } from './mownLawn';
 import { grassTexture, pinkStoneTexture, snowyGrassTexture } from '../core/textures';
-import { LATTICE_HALF, LATTICE_PITCH, wholeBlock } from './hills';
+import { HILL_HEIGHT, HILL_WIDTH, LATTICE_HALF, LATTICE_PITCH, wholeBlock } from './hills';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { planetRadiusAt, placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
 import { FarGround } from './farGround';
@@ -293,12 +293,12 @@ function zipToRim(ground: GroundMesh, open: ReadonlyMap<number, number>, rim: nu
 }
 
 /** The hill height at which the lawn is as light, or as far down as dark, as it gets, metres. */
-const HILL_SHOWS_AT = 3.5;
+const HILL_SHOWS_AT = 0.34 * HILL_HEIGHT;
 /** Which way in plan the painted light on the hills comes from: from her left as the camera looks, so a slope is lit across the screen. */
 const LIT_FROM_X = -0.6;
 const LIT_FROM_Z = 0.8;
-/** How much of its brightness the lawn gains or loses for each unit of slope, and the most it may. */
-const SLOPE_SHOWS = 1.7;
+/** How much of its brightness the lawn gains or loses for each unit of slope — more where the hills are wide and low, or none would show — and the most it may. */
+const SLOPE_SHOWS = (0.195 * HILL_WIDTH) / HILL_HEIGHT;
 const SLOPE_SHOWS_MOST = 0.38;
 const GRASS = /* @__PURE__ */ new Color(PALETTE.grass);
 const GRASS_LIGHT = /* @__PURE__ */ new Color(PALETTE.grassLight);

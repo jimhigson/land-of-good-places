@@ -2,6 +2,17 @@ import { GROUND_SPHERE_RADIUS, PARK_GROWTH } from './parkSize';
 import { parkSeedAsked } from './parkSeedPool';
 import { generationSeed, restartFor } from './parkRestart';
 
+// ------------------------------------------------ the two numbers to tune
+
+/**
+ * **How high the hills are**, metres: from the lowest dip to the highest top of
+ * the land the park is built on. (Levelling it for the buildings takes a metre
+ * or two off that.)
+ */
+export const HILL_HEIGHT = 10.3;
+/** **How wide the hills are**, metres: about how far it is from one top to the next. */
+export const HILL_WIDTH = 90;
+
 /**
  * **The hills on the ball: how high the ground stands above the bare sphere,
  * and the one owner of it.**
@@ -47,22 +58,24 @@ interface Octave {
 }
 
 /**
- * The fractal: each octave about half the size and well under half the height
- * of the last, so the small ones roughen the big ones without ever making a
- * steep step of their own.
+ * The fractal, as shares of {@link HILL_WIDTH} and {@link HILL_HEIGHT}: each
+ * octave about half the size and well under half the height of the last, so the
+ * small ones roughen the big ones without ever making a steep step of their own.
+ * Noise of this kind has its tops a little further apart than its own cells
+ * (counted over the whole ball: 90 m for cells of 78).
  */
 const OCTAVES: readonly Octave[] = [
-  { metres: 78, height: 11 },
-  { metres: 37, height: 2.6 },
-  { metres: 17, height: 0.42 },
+  { metres: 0.8667 * HILL_WIDTH, height: 1 },
+  { metres: 0.4111 * HILL_WIDTH, height: 0.236 },
+  { metres: 0.1889 * HILL_WIDTH, height: 0.038 },
 ];
 
 /**
- * **The furthest the ground can stand above or below the sphere**, metres. A
- * bound, not a measured hill: what may hide behind the ground
- * (`world/horizon.ts`) is judged with it.
+ * **The furthest the ground can stand above or below the sphere**, metres,
+ * anywhere on the planet. A bound, not a measured hill: what may hide behind
+ * the ground (`world/horizon.ts`) is judged with it.
  */
-export const HILL_MAX = 8;
+export const HILL_MAX = 0.777 * HILL_HEIGHT;
 
 function seedOfPark(): number {
   const asked = parkSeedAsked();
@@ -123,6 +136,15 @@ function noise(x: number, y: number, z: number, salt: number): number {
  * land was before anybody built on it, and what it is past the park.
  */
 export function hillsToward(dx: number, dy: number, dz: number): number {
+  const { middle, scale } = naturalHills();
+  return eased((roughLand(dx, dy, dz) - middle) * scale);
+}
+
+/** Eased into the bound, so it can never be passed: straight near the middle. */
+const eased = (height: number): number => height / Math.sqrt(1 + (height * height) / (HILL_MAX * HILL_MAX)) || 0;
+
+/** The fractal itself, before it is made as high as {@link HILL_HEIGHT} says. */
+function roughLand(dx: number, dy: number, dz: number): number {
   const seed = (hillSeed ??= seedOfPark());
   let sum = 0;
   for (let k = 0; k < OCTAVES.length; k += 1) {
@@ -130,25 +152,49 @@ export function hillsToward(dx: number, dy: number, dz: number): number {
     const scale = R / metres;
     sum += noise(dx * scale + 11.3, dy * scale + 5.7, dz * scale + 2.9, Math.imul(seed + 1, 0x2545f491) + k * 0x5bd1) * height;
   }
-  // Eased into the bound, so it can never be passed: straight near the middle.
-  return (sum / Math.sqrt(1 + (sum * sum) / (HILL_MAX * HILL_MAX))) || 0;
+  return sum;
 }
 let hillSeed: number | undefined;
 
 /** The natural hills at every corner of the lattice, kept for as long as the seed is the same: the ground is shaped again at each decision. */
-let naturalCorners: { readonly seed: number; readonly heights: Float64Array } | null = null;
-function naturalHills(): Float64Array {
+interface NaturalHills {
+  readonly seed: number;
+  /**
+   * The fractal's middle height over the park, and what it is multiplied by to
+   * be {@link HILL_HEIGHT} from its lowest place there to its highest: one
+   * seed's noise has higher tops than another's, and the number means the same
+   * on them all.
+   */
+  readonly middle: number;
+  readonly scale: number;
+  readonly heights: Float64Array;
+}
+let naturalCorners: NaturalHills | null = null;
+function naturalHills(): NaturalHills {
   const seed = (hillSeed ??= seedOfPark());
-  if (naturalCorners?.seed === seed) return naturalCorners.heights;
+  if (naturalCorners?.seed === seed) return naturalCorners;
   const heights = new Float64Array(ACROSS * ACROSS);
+  let low = Infinity;
+  let high = -Infinity;
   for (let r = 0; r < ACROSS; r += 1) {
     for (let c = 0; c < ACROSS; c += 1) {
-      const p = onSphere((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH);
-      heights[r * ACROSS + c] = hillsToward(p[0] / R, p[1] / R, p[2] / R);
+      const x = (c - LATTICE_HALF) * LATTICE_PITCH;
+      const z = (r - LATTICE_HALF) * LATTICE_PITCH;
+      const p = onSphere(x, z);
+      const height = roughLand(p[0] / R, p[1] / R, p[2] / R);
+      heights[r * ACROSS + c] = height;
+      if (x * x + z * z > LATTICE_REACH * LATTICE_REACH) continue;
+      low = Math.min(low, height);
+      high = Math.max(high, height);
     }
   }
-  naturalCorners = { seed, heights };
-  return heights;
+  // What `eased` brings down to half the height either side of the middle.
+  const half = HILL_HEIGHT / 2;
+  const middle = (low + high) / 2;
+  const scale = half / Math.sqrt(1 - (half * half) / (HILL_MAX * HILL_MAX)) / ((high - low) / 2);
+  for (let at = 0; at < heights.length; at += 1) heights[at] = eased(((heights[at] as number) - middle) * scale);
+  naturalCorners = { seed, middle, scale, heights };
+  return naturalCorners;
 }
 
 // ----------------------------------------------------------------------- pads
@@ -192,9 +238,9 @@ export interface GroundBed {
 const STEEPEST_PAVED = 0.085;
 const STEEPEST_LAWN = 0.22;
 
-/** How wide a pad's bank is, metres: enough for its cut to come out about as steep as a lawn may be. */
+/** How wide a pad's bank is, metres: enough for its cut to come out about as steep as a lawn may be, and never most of a hill. */
 const BANK_LEAST = 8;
-const BANK_MOST = 18;
+const BANK_MOST = Math.max(BANK_LEAST, 0.2 * HILL_WIDTH);
 /** Metres of bank for each metre the pad is cut or built up. */
 const BANK_RUN = 9;
 /**
@@ -403,7 +449,7 @@ export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed
 }
 
 function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x: number, z: number) => boolean): Float64Array {
-  const natural = naturalHills();
+  const natural = naturalHills().heights;
   const heights = new Float64Array(ACROSS * ACROSS);
   for (let r = 0; r < ACROSS; r += 1) {
     for (let c = 0; c < ACROSS; c += 1) {
@@ -426,13 +472,17 @@ function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x
 }
 
 /**
- * How far the ground may be moved to be drawn in fewer triangles, metres: a
- * square of two cells by two that is flat to this is made truly flat, so two
- * triangles draw it ({@link wholeBlock}). Where she walks, and past the wall,
- * where she only looks.
+ * **How many triangles the ground is to be drawn in**, about, whatever its
+ * hills: a square of two cells by two that is nearly flat is made truly flat,
+ * and two triangles draw it ({@link wholeBlock}), flattest first until so few
+ * are left.
  */
+const GROUND_TRIANGLES = 18_400;
+/** …but none that moves the ground by more than this, metres: where she walks, and past the wall, where she only looks. */
 const FLAT_ENOUGH = 0.03;
-const FLAT_ENOUGH_AFAR = 0.14;
+const FLAT_ENOUGH_AFAR = 0.3;
+/** Squares made whole for each of the triangles saved: six each, less what their smaller neighbours need along the sides they share. */
+const SAVED_BY_ONE = 5;
 /** Two-by-two squares of the lattice, each way. */
 const BLOCKS_ACROSS = LATTICE_HALF;
 let wholeBlocks = new Uint8Array(0);
@@ -461,15 +511,27 @@ function flattenBlocks(ys: Float64Array, walkedOn: (x: number, z: number) => boo
     [2 * ACROSS + 1, 2 * ACROSS, 2 * ACROSS + 2],
   ] as const;
   const flat = (at: number, [middle, a, b]: (typeof middles)[number]): number => ((ys[at + a] as number) + (ys[at + b] as number)) / 2 - (ys[at + middle] as number);
-  const starts: number[] = [];
+  const flats: { readonly at: number; readonly block: number; readonly off: number }[] = [];
+  let drawn = 0;
   for (let j = 0; j < BLOCKS_ACROSS; j += 1) {
     for (let i = 0; i < BLOCKS_ACROSS; i += 1) {
+      const x = (2 * i + 1 - LATTICE_HALF) * LATTICE_PITCH;
+      const z = (2 * j + 1 - LATTICE_HALF) * LATTICE_PITCH;
+      if (x * x + z * z > LATTICE_REACH * LATTICE_REACH) continue;
+      drawn += 8;
       const at = 2 * j * ACROSS + 2 * i;
-      const most = walkedOn((2 * i + 1 - LATTICE_HALF) * LATTICE_PITCH, (2 * j + 1 - LATTICE_HALF) * LATTICE_PITCH) ? FLAT_ENOUGH : FLAT_ENOUGH_AFAR;
-      if (!middles.every((middle) => Math.abs(flat(at, middle)) <= most)) continue;
-      wholeBlocks[j * BLOCKS_ACROSS + i] = 1;
-      starts.push(at);
+      // As a share of what it may be moved.
+      const off = Math.max(...middles.map((middle) => Math.abs(flat(at, middle)))) / (walkedOn(x, z) ? FLAT_ENOUGH : FLAT_ENOUGH_AFAR);
+      if (off <= 1) flats.push({ at, block: j * BLOCKS_ACROSS + i, off });
     }
+  }
+  flats.sort((a, b) => a.off - b.off || a.at - b.at);
+  const starts: number[] = [];
+  for (const { at, block, off } of flats) {
+    // What is flat already costs nothing to make whole.
+    if (off > 1e-3 && drawn - starts.length * SAVED_BY_ONE <= GROUND_TRIANGLES) break;
+    wholeBlocks[block] = 1;
+    starts.push(at);
   }
   // Only once all are found: a side is shared, and its ends never move.
   for (const at of starts) for (const middle of middles) ys[at + middle[0]] = (ys[at + middle[0]] as number) + flat(at, middle);
