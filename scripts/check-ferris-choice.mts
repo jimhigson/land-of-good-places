@@ -84,6 +84,8 @@ const plugPad = (page: Page): Promise<void> =>
     navigator.getGamepads = () => [pad as unknown as Gamepad];
     window.dispatchEvent(Object.assign(new Event('gamepadconnected'), { gamepad: pad }));
   });
+/** How far a head is to be from the card, CSS pixels: about half of one. */
+const CLEAR = 25;
 /** Until the game has looked at its keys and its controller twice more: it does so once a frame, however long that is. */
 const looked = (page: Page): Promise<void> =>
   page.evaluate(async () => {
@@ -334,8 +336,10 @@ try {
       const { left, top } = one.getBoundingClientRect();
       return { left, top, question: one.querySelector('.picture-choice-question')?.textContent ?? '' };
     });
-    const beside = (await talking(page)).heads;
-    say(card.question === 'Which car style would you like?' && beside.every(({ x, y }) => x > 0 && y > 0 && (x < card.left || y < card.top)), `${name}: ${JSON.stringify(card.question)}, with both heads still clear of the card`);
+    // Pressed through this quickly, her hop at the last words is not over as the cards come up.
+    const { heads: beside } = await talking(page);
+    say(card.question === 'Which car style would you like?' && beside.every(({ x, y }) => x > 0 && y > 0 && (x < card.left - CLEAR || y < card.top - CLEAR)),
+      `${name}: ${JSON.stringify(card.question)}, with both heads at least ${CLEAR} px clear of the card (heads at ${beside.map(({ x, y }) => `${x.toFixed(0)},${y.toFixed(0)}`).join(' and ')}, the card from ${card.left.toFixed(0)},${card.top.toFixed(0)})`);
 
     const boxes = await page.$$eval('[data-choice], .picture-choice-close', (all) =>
       all.map((one) => {
