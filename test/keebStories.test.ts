@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { type Object3D, Vector3 } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKid } from '../src/art/models/kid.ts';
 import { FIGURE_KIT } from '../src/art/models/pets.ts';
@@ -13,9 +13,16 @@ import { saveFlags } from '../src/state/flags.ts';
 import type { SaveFile } from '../src/state/save.ts';
 import { KEEB_STORIES_SECRET } from '../src/state/secrets.ts';
 import { gameStore } from '../src/state/store.ts';
+import { shopItem } from '../src/world/building/shops/catalogue.ts';
+import { clashOf, shapeOf, type Shape } from './support/clashes.ts';
 
 /** Every story Keeb-Kerb has holds together, and she sees them all before one comes round again. */
 const asset = await readKeebKerbAsset('hero', modelBytes(keebKerbUrl), { images: false });
+
+/** What she holds, wears for a joke or lies the blanket over: touching her is what it is for. */
+const IN_HER_HANDS = /^(teddy|duck|hatsock|blanket|slice)$/;
+/** Metres. A hand on a table or a seat's cushion is under this, and nobody sees it; a child in a chair back is 20 cm. */
+const MOST_IN = 0.15;
 
 describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (name, story) => {
   it('is itself: 20 to 35 seconds, in four to six beats', () => {
@@ -53,6 +60,55 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     }
     stage.dispose();
   });
+
+  it.each(story.afoot ? [false, true] : [false])('never has her standing in the furniture, in a pet, in him or in the door frame (wheelchair: %s)', async (wheelchair) => {
+    await story.fetch?.();
+    const [her, him] = [createKid({ wheelchair }), createKeebKerbGlbFigure(asset)];
+    const pets = await Promise.all(['pet.ripika', 'pet.mouse', 'pet.snakeMint'].map(async (id) => {
+      const item = shopItem(id)!;
+      await item.body?.load();
+      return item.model();
+    }));
+    const stage = story.stage({ him, her, guests: pets, calm: false });
+    const things: Object3D[] = [him.root, ...pets.map((pet) => pet.root)];
+    const frame: Object3D[] = [];
+    stage.scene.traverse((object) => {
+      const what = /^keebHouse:(.+)/.exec(object.name)?.[1];
+      if (!what || IN_HER_HANDS.test(what)) return;
+      let house = false;
+      object.traverseAncestors((above) => (house ||= above.name === 'stall:keebHouse'));
+      if (!house) things.push(object);
+      else if (what !== 'door') frame.push(object);
+    });
+    const clashes: string[] = [];
+    let measured = 0;
+    for (let at = 0; at < story.end; at += 0.2) {
+      stage.pose(at, 0.2);
+      stage.scene.updateMatrixWorld(true);
+      const drawn = (roots: readonly Object3D[]): Shape | null => {
+        const seen = roots.filter((root) => {
+          let shown = root.visible;
+          root.traverseAncestors((above) => (shown &&= above.visible));
+          return shown;
+        });
+        return shapeOf(seen[0]?.name ?? '', seen);
+      };
+      const [she, he] = [drawn([her.root]), drawn([him.root])];
+      const solid = things.map((thing) => drawn([thing]));
+      for (const [who, one, others] of [['she', she, solid], ['she', she, frame.map((part) => drawn([part]))], ['he', he, frame.map((part) => drawn([part]))]] as const) {
+        if (!one) continue;
+        for (const other of others) {
+          if (!other) continue;
+          measured += 1;
+          const clash = clashOf(one, other, MOST_IN);
+          if (clash) clashes.push(`${at.toFixed(1)} s: ${who} is ${(clash.deep * 100).toFixed(0)} cm into ${other.name}`);
+        }
+      }
+    }
+    stage.dispose();
+    expect(measured).toBeGreaterThan(500);
+    expect(clashes).toEqual([]);
+  }, 60_000);
 });
 
 it('shows her the dinner first, and then each of the others before one again', () => {

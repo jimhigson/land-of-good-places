@@ -25,5 +25,5 @@ export const HIDE_SHOTS: readonly Shot[] = [
   ...find(AT.pie),
   { from: AT.lost, start: { ...both, at: [-0.15, 1.3, 0.2], up: 0.1 }, end: { ...both, at: [0, 1.25, 0.2], wide: 4.9, up: 0.1 }, tallStart: { ...tall, at: [-0.1, 1.75, 0.2], up: 0.1 }, tallEnd: { ...tall, at: [0, 1.75, 0.2], wide: 3.5, up: 0.1 } },
   { from: AT.asleep, start: nap(-0.15, 0.85, 2.7, 0.42), end: nap(-0.05, 0.85, 2.5, 0.4) },
-  { from: AT.blanket, start: nap(0.42, 1.35, 3.3, 0.4, 3.3), end: nap(0.5, 1.2, 3, 0.4, 2.9) },
+  { from: AT.blanket, start: nap(0.47, 1.35, 3.3, 0.4, 3.3), end: nap(0.56, 1.2, 3.05, 0.4, 2.9) },
 ];

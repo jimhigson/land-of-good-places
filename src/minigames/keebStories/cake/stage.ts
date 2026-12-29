@@ -199,10 +199,10 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
       him.crown(leaves.position, -0.1 * width);
       leaves.quaternion.copy(turn);
       leaves.scale.setScalar(width * 1.05);
-      // The burp blows it off, over and over, down to the floor behind him.
+      // The burp blows it off, over and over, down to the floor beside him.
       const blown = MathUtils.clamp((at - AT.burp - 0.05) / 1, 0, 1);
       if (blown > 0) {
-        leaves.position.lerp(at3.set(1.1, 0.6, 1.35), blown);
+        leaves.position.lerp(at3.set(2.6, 0.6, 0.75), blown);
         leaves.position.y += Math.sin(blown * Math.PI) * 1.3;
         leaves.rotateX(blown * (Math.PI * 2 + 1.5));
       }

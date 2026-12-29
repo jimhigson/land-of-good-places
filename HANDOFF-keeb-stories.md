@@ -8,3 +8,4 @@
 - Calmed for reduced motion: `Cast.calm`. Nothing trembles, and what hiccups throw goes a quarter as high.
 - Secret `secret.keebStories`, given in `names.ts` when all of `STORY_NAMES` are in that list. `feat/keepers-talk-2` adds two secrets as well: recount the number in `secrets.md` at the merge.
 - No sneeze sound in the game: it is `playBreathIn` and `playSquirt`.
+- `test/keebStories.test.ts` measures how deep she is in the furniture, the pets, him and the door frame, from the drawn triangles (`test/support/clashes.ts`). What she holds, and what he swallows or wears, is left out.

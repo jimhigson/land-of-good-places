@@ -20,7 +20,7 @@ const LAIN_BACK = 0.55;
 /** How high the blanket is swung over him. */
 const LIFTED = 0.85;
 /** How far to his side she sits. */
-const BESIDE = 1.52;
+const BESIDE = 1.62;
 /** The rug's thickness, and a little. */
 const ON_THE_RUG = 0.05;
 /** The stools his pies stand on, made low. */
