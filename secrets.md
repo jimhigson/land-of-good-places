@@ -14,7 +14,7 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **12** secrets.
+There are **13** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
@@ -30,6 +30,7 @@ There are **12** secrets.
 | 🌶️ | Hot stuff | You took a selfie with a bright red face! | Anywhere, after the chips stall |
 | 🎨 | Troublemaker | You kicked every single ball out of the ball pit! | The ball pit |
 | ❄️ | Snowball fight | You hit somebody with a snowball! | Anywhere, in the snow |
+| 💗 | Keeb-Kerb's best friend | You watched all of Keeb-Kerb's stories! | Keeb-Kerb's house |
 
 The hint for each, until it is found. It names the place or the kind of thing to
 do, never the exact action:
@@ -48,6 +49,7 @@ do, never the exact action:
 | Hot stuff | Some faces are worth a photo. |
 | Troublemaker | Does the ball pit have to be so full? |
 | Snowball fight | Snow is good for more than walking on. |
+| Keeb-Kerb's best friend | Keeb-Kerb always has something going on at home. |
 
 Links below go to the live park, `https://landofgoodplaces.blockstack.ing`.
 
@@ -293,6 +295,31 @@ does being hit, nor one child hitting another.
 
 In the snow with children all round her:
 https://landofgoodplaces.blockstack.ing/snowballs
+
+## 💗 Keeb-Kerb's best friend
+
+**Watch all five of Keeb-Kerb's stories, each to its end.**
+
+1. Walk up to his house and press **Come in!**. A new child gets them in this order,
+   one a visit:
+   - the dinner
+   - the tidy room
+   - the big cake
+   - hide and seek
+   - the hiccups
+2. Stay until the story ends by itself, about half a minute. Leaving early with the
+   ✕ doesn't count. She gets the next one the next time, and the one she left
+   comes round again after the others.
+3. After the fifth she is back outside his door, and the card comes.
+
+Which ones she has started, and which she has watched, are saved with her game.
+Once she has had them all, any she left come first, then the one from longest ago.
+
+Outside his door: https://landofgoodplaces.blockstack.ing/keeb-house
+
+https://landofgoodplaces.blockstack.ing/keeb-story?story=cake shows any one of them
+(`dinner`, `tidy`, `cake`, `hide`, `hiccups`). It's a developer link, so it **does
+not** count towards the card.
 
 ---
 

@@ -1,21 +1,21 @@
-import { CylinderGeometry, Group, LatheGeometry, Matrix4, Mesh, type BufferGeometry, type MeshToonMaterial, Vector2 } from 'three';
+import { CylinderGeometry, Group, LatheGeometry, Matrix4, Mesh, type BufferGeometry, type MeshToonMaterial, Vector2, Vector3 } from 'three';
 import { createKeebKerbFigure } from '../../minigames/keebKerb/figure';
 import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
 import { simplifyWithin } from '../../core/instancedLod';
-import { modelBytes } from '../../core/modelFile';
-import toyBalloonsUrl from '../assets/toyBalloons.glb?url';
+import { modelPart } from '../../core/modelFile';
+import toyBalloonsUrl from '../assets/toyBalloons.glb?later&url';
 import { type AssetHandle } from '../style/asset';
 import { ART } from '../style/artPalette';
 import { bakedBodyMaterial, bakeModel } from '../style/bake';
-import { createFacePatch, type Expression } from '../style/faces';
+import { createFacePatch, type Expression, type MouthStyle } from '../style/faces';
 import { readGlbParts } from '../style/glb';
 import { visibleTop } from '../style/measure';
 import { decal, markShared, solid, toonMaterial } from '../style/materials';
-import { BALLOON_PARTS, BALLOON_SCALE, BALLOON_SHAPE } from './balloonShape';
+import { ANIMAL_BALLOON, BALLOON_PARTS, BALLOON_SCALE, BALLOON_SHAPE, SNAKE_BALLOON, SNAKE_HEAD } from './balloonShape';
 
 /**
- * The balloons from the balloon shop: three animal-shaped, and Keeb-Kerb, blown up into a
- * teardrop, tied off in a knot. Modelled in Sculta
+ * The balloons the shops sell: three animal-shaped, and Keeb-Kerb, blown up into a
+ * teardrop, and a fat snake; each tied off in a knot. Modelled in Sculta
  * (`art/sculta/toy_balloons.sculta`, built by `scripts/build-toy-balloons.mts`)
  * and painted here: each animal is one mesh with its colours on its corners,
  * shared by every balloon of its kind, and its painted face laid over the skin.
@@ -23,12 +23,16 @@ import { BALLOON_PARTS, BALLOON_SCALE, BALLOON_SHAPE } from './balloonShape';
  * The origin is the **bottom of the string**, where a hand or a counter has it.
  * A balloon whose string is a real one (`entities/balloonBunch.ts`: in her
  * hand, on the shop's counter) is built with `includeString: false`, and its
- * origin is then the tie of its knot, where that string starts. The straight
+ * origin is then the tie of its knot, where that string starts: found on the
+ * skin itself ({@link tieOf}). The straight
  * string is for a picture, where nothing moves it.
  */
-export type BalloonKind = 'dalmatian' | 'corgi' | 'chicken' | 'keebKerb';
+export type BalloonKind = 'dalmatian' | 'corgi' | 'chicken' | 'keebKerb' | 'snake';
 
-export const BALLOON_KINDS: readonly BalloonKind[] = ['dalmatian', 'corgi', 'chicken', 'keebKerb'];
+export const BALLOON_KINDS: readonly BalloonKind[] = ['dalmatian', 'corgi', 'chicken', 'keebKerb', 'snake'];
+
+/** One of a kind as the physics has it (`entities/balloonBunch.ts`). */
+export const bulkOf = (kind: BalloonKind): { readonly radius: number; readonly neck: number } => (kind === 'snake' ? SNAKE_BALLOON : ANIMAL_BALLOON);
 
 /**
  * Recovers the balloon kind from its catalogue id (`balloon.dalmatian` →
@@ -61,8 +65,21 @@ export interface BalloonHandle extends AssetHandle {
  */
 export const STRING_LENGTH = 0.95;
 
-const parts = readGlbParts(modelBytes(toyBalloonsUrl));
-for (const part of parts.values()) markShared(part.geometry);
+/**
+ * The model, fetched beside the game (`main.ts`'s `loadGame`) and not in the
+ * boot set, which has no room for it. A picture of a balloon wanted before then
+ * waits for it (`ShopItem.body`, `ui/thingIcon.ts`).
+ */
+export const TOY_BALLOONS_GLB = modelPart('the toy balloons', toyBalloonsUrl);
+let parts: ReturnType<typeof readGlbParts> | null = null;
+function balloonParts(): ReturnType<typeof readGlbParts> {
+  if (parts) return parts;
+  const file = TOY_BALLOONS_GLB.loaded;
+  if (!file) throw new Error('balloons: toyBalloons.glb is asked for before it has been fetched');
+  parts = readGlbParts(file.bytes());
+  for (const part of parts.values()) markShared(part.geometry);
+  return parts;
+}
 
 export type Animal = keyof typeof BALLOON_PARTS;
 const skins = new Map<Animal, BufferGeometry>();
@@ -77,7 +94,7 @@ export function skinOf(animal: Animal): BufferGeometry {
   if (!skin) {
     const whole = new Group();
     for (const [name, colour] of Object.entries(BALLOON_PARTS[animal])) {
-      const part = parts.get(name);
+      const part = balloonParts().get(name);
       if (!part) throw new Error(`balloons: toyBalloons.glb has no part '${name}'. Re-run scripts/build-toy-balloons.mts.`);
       whole.add(new Mesh(part.geometry, toonMaterial(colour)));
     }
@@ -87,6 +104,41 @@ export function skinOf(animal: Animal): BufferGeometry {
     skins.set(animal, skin);
   }
   return skin;
+}
+
+/** How far from a skin's origin its knot is looked for, metres as modelled, and the least a ring of it is round: the middle of the lip is a point. */
+const KNOT_WITHIN = 0.07;
+const RING_LEAST = 0.006;
+const ties = new Map<Animal, Vector3>();
+
+/**
+ * **Where the string is tied on**: the middle of the narrowest ring of its
+ * knot, read off the skin it is drawn with, metres as modelled.
+ */
+export function tieOf(animal: Animal): Vector3 {
+  const known = ties.get(animal);
+  if (known) return known;
+  const at = skinOf(animal).getAttribute('position');
+  const rings: { y: number; points: Vector3[] }[] = [];
+  for (let i = 0; i < at.count; i += 1) {
+    const point = new Vector3().fromBufferAttribute(at, i);
+    if (point.length() > KNOT_WITHIN) continue;
+    const ring = rings.find((one) => Math.abs(one.y - point.y) < 0.004); // flat-ok: the balloon's own frame
+    if (ring) ring.points.push(point);
+    else rings.push({ y: point.y, points: [point] }); // flat-ok: the same
+  }
+  let tie: Vector3 | null = null;
+  let narrowest = Infinity;
+  for (const { points } of rings) {
+    const middle = points.reduce((sum, point) => sum.add(point), new Vector3()).multiplyScalar(1 / points.length);
+    const round = points.reduce((most, point) => Math.max(most, point.distanceTo(middle)), 0);
+    if (round < RING_LEAST || round >= narrowest) continue;
+    narrowest = round;
+    tie = middle;
+  }
+  if (!tie) throw new Error(`balloons: '${animal}' has no knot to tie a string to`);
+  ties.set(animal, tie);
+  return tie;
 }
 
 /** No more than this off Keeb-Kerb's own shape, metres: its figure is made for a closer look than a balloon gets. */
@@ -131,12 +183,36 @@ export function makeString(): Mesh {
   return string;
 }
 
-/** Where each one's eyes are, and how big: the rest of the face is the same for all three. Keeb-Kerb's is Keeb-Kerb's own. */
-const FACES: Readonly<Record<Exclude<BalloonKind, 'keebKerb'>, { animal: Animal; tilt: number; eyeY: number; eyeW: number; eyeH: number; blushR: number }>> = {
-  dalmatian: { animal: 'pup', tilt: 0.02, eyeY: 0.44, eyeW: 0.108, eyeH: 0.134, blushR: 0.092 },
-  corgi: { animal: 'corgi', tilt: 0.05, eyeY: 0.47, eyeW: 0.106, eyeH: 0.13, blushR: 0.094 },
-  chicken: { animal: 'chicken', tilt: 0, eyeY: 0.42, eyeW: 0.1, eyeH: 0.124, blushR: 0.092 },
+/** Which skin each is, and where its eyes are and how big, on what: a teardrop, or the snake's ball of a head. Keeb-Kerb's face is Keeb-Kerb's own. */
+interface Face {
+  readonly tilt: number;
+  readonly eyeY: number;
+  readonly eyeW: number;
+  readonly eyeH: number;
+  readonly blushR: number;
+  readonly eyeGap?: number;
+  readonly mouth?: MouthStyle;
+  readonly mouthW?: number;
+  readonly mouthDrop?: number;
+}
+const KINDS: Readonly<Record<BalloonKind, { readonly animal: Animal; readonly face: Face | null }>> = {
+  dalmatian: { animal: 'pup', face: { tilt: 0.02, eyeY: 0.44, eyeW: 0.108, eyeH: 0.134, blushR: 0.092 } },
+  corgi: { animal: 'corgi', face: { tilt: 0.05, eyeY: 0.47, eyeW: 0.106, eyeH: 0.13, blushR: 0.094 } },
+  chicken: { animal: 'chicken', face: { tilt: 0, eyeY: 0.42, eyeW: 0.1, eyeH: 0.124, blushR: 0.092 } },
+  snake: { animal: 'snake', face: { tilt: 0, eyeY: 0.42, eyeW: 0.115, eyeH: 0.145, blushR: 0.095, eyeGap: 0.46, mouth: 'smile', mouthW: 0.15, mouthDrop: 0.3 } },
+  keebKerb: { animal: 'keebKerb', face: null },
 };
+
+/** Which skin a kind is drawn with. */
+export const animalOf = (kind: BalloonKind): Animal => KINDS[kind].animal;
+
+/** Lays a face made for a ball of `radius` round the origin over the skin it belongs to: nothing is left to scale as it moves. */
+function ontoSkin(animal: Animal): Matrix4 {
+  const { tall, middle } = BALLOON_SHAPE;
+  if (animal !== 'snake') return new Matrix4().makeScale(1, tall, 1).setPosition(0, middle, 0);
+  const { x, y, z, looksUp } = SNAKE_HEAD;
+  return new Matrix4().makeRotationX(-looksUp).setPosition(x, y, z);
+}
 
 export function createBalloon(kind: BalloonKind, { includeString = true }: BalloonOptions = {}): BalloonHandle {
   const root = new Group();
@@ -144,27 +220,28 @@ export function createBalloon(kind: BalloonKind, { includeString = true }: Ballo
   if (includeString) root.add(makeString());
   const foot = includeString ? STRING_LENGTH : 0;
 
+  const { animal, face: painted } = KINDS[kind];
   const balloon = new Group();
-  balloon.position.y = foot;
   balloon.scale.setScalar(BALLOON_SCALE);
+  // The tie of its knot at the top of the string, wherever the model has it.
+  balloon.position.copy(tieOf(animal)).multiplyScalar(-BALLOON_SCALE);
+  balloon.position.y += foot; // flat-ok: the balloon's own frame
   root.add(balloon);
-  const skin = solid(new Mesh(skinOf(kind === 'keebKerb' ? kind : FACES[kind].animal), balloonPaint()));
+  const skin = solid(new Mesh(skinOf(animal), balloonPaint()));
   skin.name = `balloon.${kind}.skin`;
   balloon.add(skin);
 
-  if (kind === 'keebKerb') return { root, balloon, height: visibleTop(root), setExpression: () => {} };
+  if (!painted) return { root, balloon, height: visibleTop(root), setExpression: () => {} };
 
-  const { animal, tilt, ...eyes } = FACES[kind];
-  const { radius, tall, middle } = BALLOON_SHAPE;
-  const face = createFacePatch({ radius, spreadX: 1.6, spreadY: 1.5, tilt, size: 256, eyeGap: 0.44, mouth: 'none', blush: ART.blush, ...eyes });
-  // The skin's own shape, in the patch's corners: nothing is left to scale as it moves.
-  face.mesh.geometry.applyMatrix4(new Matrix4().makeScale(1, tall, 1).setPosition(0, middle, 0));
+  const radius = animal === 'snake' ? SNAKE_HEAD.radius : BALLOON_SHAPE.radius;
+  const face = createFacePatch({ radius, spreadX: 1.6, spreadY: 1.5, size: 256, eyeGap: 0.44, mouth: 'none', blush: ART.blush, ...painted });
+  face.mesh.geometry.applyMatrix4(ontoSkin(animal));
   balloon.add(face.mesh);
 
   return {
     root,
     balloon,
-    height: foot + BALLOON_SHAPE.top[animal] * BALLOON_SCALE,
+    height: balloon.position.y + BALLOON_SHAPE.top[animal] * BALLOON_SCALE,
     setExpression: (name) => face.setExpression(name),
   };
 }

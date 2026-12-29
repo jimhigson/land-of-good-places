@@ -6,6 +6,7 @@ import { WEATHER_PART } from './world/weather/part';
 import { FAST_COASTER_PART } from './world/fastCoaster/part';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { TOY_BALLOONS_GLB } from './art/models/balloons';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
@@ -55,6 +56,8 @@ import { JourneyTitle } from './ui/JourneyTitle';
 import { JourneyWait } from './ui/JourneyWait';
 import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
+import { clothesOf } from './entities/kidLook';
+import { FOOTBALL_KITS, SHIRT_KINDS } from './state/types';
 import { FLOWER_COLOURS, GLASSES_KINDS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
@@ -87,6 +90,7 @@ import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type Othe
 import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
 import { TICKET_BOOTH_MODEL } from './world/ticketBooth/model';
+import { askForStory, isStoryName, STORY_NAMES } from './minigames/keebStories/names';
 import { KEEB_HOUSE_MODEL } from './world/keebHouse/model';
 import { CHIP_STALL_MODEL } from './world/chipStall/model';
 import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
@@ -516,6 +520,9 @@ type DeepLink =
    */
   | { readonly kind: 'unanswered'; readonly path: string };
 
+/** The time a link to something of the night opens at, unless it says: ten o'clock. */
+const NIGHT_LINK = 22 / 24;
+
 /**
  * The deep links that are not a stall's, each parsed by its own entry. Keyed
  * by `deepLinkPaths.ts`'s list, and TypeScript holds this table to exactly
@@ -541,7 +548,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
   '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
-  '/statue': (search) => ({ kind: 'statue', timeOfDay: parseClockFraction(new URLSearchParams(search).get('timeOfDay')) ?? 22 / 24 }),
+  '/statue': (search) => ({ kind: 'statue', timeOfDay: parseClockFraction(new URLSearchParams(search).get('timeOfDay')) ?? NIGHT_LINK }),
   '/invite': (search) => ({ kind: 'invite', ask: new URLSearchParams(search).get('ask') ?? 'bunny' }),
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
   '/eat': (search) => {
@@ -1096,7 +1103,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
   // `world/reptileHouse/exteriorModel.ts`). And her glasses
   // (`art/models/glasses.ts`), so a pair she wears is on her face from the
-  // first frame rather than arriving a moment after. And the fireworks picnic
+  // first frame rather than arriving a moment after, and the toy balloons
+  // (`art/models/balloons.ts`), for the ones in her hand. And the fireworks picnic
   // area's furniture (`art/models/picnicArea.ts`), the steps up to the
   // slide on the castle's roof (`art/models/slideSteps.ts`), and the
   // rollercoaster and the log flume (`world/fastCoaster/part.ts`, `world/flume/part.ts`).
@@ -1117,6 +1125,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     PLANETARIUM_EXTERIOR_GLB.load(),
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
+    TOY_BALLOONS_GLB.load(),
     PICNIC_AREA_GLB.load(),
     FAST_COASTER_PART.load(),
     LOG_FLUME_PART.load(),
@@ -1306,6 +1315,34 @@ function seatDebugWheelchair(search: string): void {
 }
 
 /**
+ * `?shirt=castle` and `?skirt=1` (or `=0`) — her in that shirt or skirt on any
+ * boot path, and in her wardrobe: `/wardrobe?shirt=football&kit=greenWhiteHoops`. The session is made
+ * unsavable, as {@link seatDebugWheelchair} makes it.
+ */
+function dressDebugClothes(search: string): void {
+  const params = new URLSearchParams(search);
+  // `arsenal` is what the football shirt was called in its first previews.
+  const shirt = params.get('shirt') === 'arsenal' ? 'football' : params.get('shirt');
+  const kit = params.get('kit');
+  const skirt = params.get('skirt');
+  if (shirt === null && skirt === null && kit === null) return;
+  const shirtKind = SHIRT_KINDS.find((kind) => kind === shirt);
+  if (shirt !== null && !shirtKind) {
+    console.warn(`Land of Good Places: ?shirt=${shirt} not understood — expected one of ${SHIRT_KINDS.join(', ')}.`);
+  }
+  const footballKit = FOOTBALL_KITS.find((one) => one === kit);
+  if (kit !== null && !footballKit) {
+    console.warn(`Land of Good Places: ?kit=${kit} not understood — expected one of ${FOOTBALL_KITS.join(', ')}.`);
+  }
+  makeSessionUnsavable();
+  gameStore.setClothes({
+    ...(footballKit ? { footballKit } : {}),
+    ...(shirtKind ? { shirtKind } : {}),
+    ...(skirt === null ? {} : { bottomKind: skirt === '0' ? ('plain' as const) : ('skirt' as const) }),
+  });
+}
+
+/**
  * `?glasses=sunglasses` (or `star`, or `heart`): her in a pair on any boot path,
  * and in her wardrobe: `/wardrobe?glasses=sunglasses`. The session is made
  * unsavable, as {@link seatDebugWheelchair} makes it.
@@ -1327,22 +1364,23 @@ const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi',
 
 /**
  * `?balloons=3` — that many balloons (one to six) in her hand, on any deep
- * link: `/spawn?pos=0,30&balloons=3`. Bought through the store's own door, and
+ * link: `/spawn?pos=0,30&balloons=3`; or these ones: `&balloons=snake,corgi`. Bought through the store's own door, and
  * never saved, as `?pets=` is not. With this link she has these and no others.
  */
 function grantDebugBalloons(search: string): void {
   const value = new URLSearchParams(search).get('balloons');
   if (value === null) return;
-  const count = Number(value);
-  if (!Number.isInteger(count) || count < 0 || count > 6) {
-    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6.`);
+  const named = /^[a-z]/i.test(value) ? value.split(',').map((kind) => `balloon.${kind}`) : null;
+  const count = named ? named.length : Number(value);
+  if (!Number.isInteger(count) || count < 0 || count > 6 || named?.some((id) => !DEBUG_BALLOONS.includes(id))) {
+    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6, or up to six of ${DEBUG_BALLOONS.map((id) => id.slice('balloon.'.length)).join(', ')}.`);
     return;
   }
   makeSessionUnsavable();
   gameStore.quietly(() => {
     for (const owned of gameStore.get().inventory) if (owned.kind === 'balloon' && owned.following) gameStore.setFollowing(owned.uid, false);
     for (let i = 0; i < count; i += 1) {
-      const id = DEBUG_BALLOONS[i % DEBUG_BALLOONS.length]!;
+      const id = (named ?? DEBUG_BALLOONS)[i % (named ?? DEBUG_BALLOONS).length]!;
       const item = DEX_ITEMS.find((one) => one.id === id);
       if (!item) continue;
       gameStore.buy({
@@ -1508,6 +1546,7 @@ function launchGame(
   // `/spawn?pos=x,z&wheelchair=1` to roll her about, `/rail-race?wheelchair=1`
   // for the flat-bed cart.
   seatDebugWheelchair(location.search);
+  dressDebugClothes(location.search);
   wearDebugGlasses(location.search);
   grantDebugBalloons(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
@@ -1619,6 +1658,8 @@ function rideInThenPlay(
     skin: player.skinColour,
     hair: player.hairColour,
     outfit: player.outfitColour,
+    outfitArms: player.outfitArmsColour,
+    clothes: clothesOf(player),
     hairStyle: player.hairStyle,
   });
 
@@ -1970,8 +2011,13 @@ async function finishLaunch(
         // a ride renamed on one side of the table only, a stall not yet wired
         // into either `boardRide` or `MiniGameHost`) now shouts in the console
         // instead of handing back a normal-looking boot.
-        // Dinner ends on Keeb-Kerb's doorstep, so that is where it is gone to from.
-        if (deepLink.stallId === 'keebHouse') game.miniGames.boardRide?.('keebHouseDoor');
+        // His stories end on Keeb-Kerb's doorstep, so that is where they are gone to from.
+        if (deepLink.stallId === 'keebHouse') {
+          game.miniGames.boardRide?.('keebHouseDoor');
+          const story = location.pathname === '/keeb-dinner' ? 'dinner' : new URLSearchParams(location.search).get('story');
+          askForStory(isStoryName(story) ? story : null);
+          if (story !== null && !isStoryName(story)) console.error(`Land of Good Places: /keeb-story?story=${story}: he has no such story. There are ${STORY_NAMES.join(', ')}.`);
+        }
         // `/ferris?car=rocket`: the car she gets into, by its kind.
         const car = new URLSearchParams(location.search).get('car');
         if (deepLink.stallId === 'spaceFerrisWheel' && car !== null && !game.world.ferrisWheel.askForCar(car)) {
@@ -1990,9 +2036,14 @@ async function finishLaunch(
           if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
           else game.world.ferrisWheel.requestStand();
         }
-        // `/fireworks?show=keeb` (or `ripika`, `train`): the show from just before that picture.
-        const show = new URLSearchParams(location.search).get('show');
-        if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
+        // `/fireworks` and `/picnic` are at ten at night unless `?timeOfDay=14:00` says otherwise: by day
+        // she is told to come back. `?show=keeb` (or `ripika`, `train`): from just before that picture.
+        if (deepLink.stallId === 'fireworks' || deepLink.stallId === 'fireworksPicnic') {
+          const params = new URLSearchParams(location.search);
+          game.world.dayNight.setTimeOfDay(parseClockFraction(params.get('timeOfDay')) ?? NIGHT_LINK);
+          const show = params.get('show');
+          if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
+        }
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {

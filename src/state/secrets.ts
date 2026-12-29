@@ -44,6 +44,7 @@ export interface Secret {
 
 export const RED_SELFIE_SECRET = 'secret.spicyChips';
 export const BALL_PIT_SECRET = 'secret.troublemaker';
+export const KEEB_STORIES_SECRET = 'secret.keebStories';
 
 export const SECRETS: readonly Secret[] = [
   {
@@ -159,6 +160,15 @@ export const SECRETS: readonly Secret[] = [
     icon: 'snowball',
     hint: 'Snow is good for more than walking on.',
     done: 'You hit somebody with a snowball!',
+  },
+  // Every one of Keeb-Kerb's stories watched to its end (Jim, 29 Dec 2026).
+  // Awarded by `minigames/keebStories/names.ts`.
+  {
+    id: KEEB_STORIES_SECRET,
+    name: "Keeb-Kerb's best friend",
+    icon: 'heart',
+    hint: 'Keeb-Kerb always has something going on at home.',
+    done: "You watched all of Keeb-Kerb's stories!",
   },
 ];
 

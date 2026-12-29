@@ -27,4 +27,5 @@ export const TRIANGLE_DEBTS: Readonly<Record<string, { triangles: number; why: s
   "goods:hat > good:hat.cap > BufferGeometry": { triangles: 3182, why: "A hood in one draw or two, one on its counter: two skins, which thinned would meet in one plane." },
   "goods:hat > good:hat.ripikaHat > BufferGeometry": { triangles: 1897, why: "A hood in one draw or two, one on its counter: two skins, which thinned would meet in one plane." },
   "goods:hat > good:hat.puff > BufferGeometry": { triangles: 1551, why: "A hood in one draw or two, one on its counter: two skins, which thinned would meet in one plane." },
+  "hotel:hotel.suite > hotel.wardrobe > hotel.wardrobe.inside": { triangles: 18776, why: "Thirty things in one draw: every hat, shirt and shoe she can choose, each hat thinner than the shop's own above." },
 };

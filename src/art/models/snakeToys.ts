@@ -1,44 +1,19 @@
-import { BoxGeometry, Group, Mesh, SphereGeometry, Vector3 } from 'three';
+import { BoxGeometry, Group, Mesh, SphereGeometry } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 import type { AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
 import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
-import { STRING_LENGTH, balloonPaint, makeString, skinOf, type BalloonOptions } from './balloons';
-import { createSnake } from './snake';
 
 /**
- * **Scales & Tails' stock that is not a snake you keep** — the balloon and
- * the jelly snakes. (The plush is `snake.ts`'s `createNoodlePlush`, the hat
+ * **Scales & Tails' stock that is not a snake you keep** — the jelly
+ * snakes. (The balloon is `balloons.ts`'s, the plush `snake.ts`'s `createNoodlePlush`, the hat
  * `hats.ts`'s `'snake'`, the pets `createPetSnake`.) Each follows the shop
  * contract its kind already has: a balloon's origin is the bottom of its
  * string, the knot the hand holds (`balloons.ts`); a treat's is its base.
  */
 
 const BEAD = markShared(new SphereGeometry(1, 10, 8));
-
-/** A long wobbly snake balloon on a string, 1.8 m of snake above the knot. */
-export function createSnakeBalloon({ includeString = true }: BalloonOptions = {}): AssetHandle {
-  const root = new Group();
-  root.name = 'balloon.snake';
-  if (includeString) root.add(makeString());
-  const foot = includeString ? STRING_LENGTH : 0;
-  const knot = solid(new Mesh(skinOf('snake'), balloonPaint()));
-  knot.position.y = foot;
-  root.add(knot);
-  // The snake stands on its tail, wavering upward, head looking at the child.
-  const path = [
-    new Vector3(0, 0, 0),
-    new Vector3(0.14, 0.4, 0.05),
-    new Vector3(-0.14, 0.85, -0.05),
-    new Vector3(0.12, 1.3, 0.05),
-    new Vector3(0, 1.65, 0.1),
-  ];
-  const snake = createSnake({ length: 1.8, radius: 0.13, colourway: 'coral', seed: 0xba110, path, headLookAt: new Vector3(0, 1.4, 2) });
-  snake.root.position.y = foot;
-  root.add(snake.root);
-  return { root, height: visibleTop(root), update: snake.update };
-}
 
 /** A bag of three jelly snakes, best eaten slowly. Origin at the bag's base. */
 /**

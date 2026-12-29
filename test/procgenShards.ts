@@ -51,6 +51,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/coSolve.test.ts',
     // Balloons on their strings, on their own: milliseconds.
     'test/entities/balloonBunch.test.ts',
+    // The wind, an hour of it, and balloons out in it: a second.
+    'test/wind.test.ts',
     // Every food eaten through, on its own.
     'test/entities/chipHeap.test.ts',
     'test/entities/chipStallRoom.test.ts',
@@ -116,6 +118,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/spookyJumpscare.test.ts',
     'test/keebDinner.test.ts',
     'test/keebDinnerFits.test.ts',
+    'test/keebPie.test.ts',
+    'test/keebStories.test.ts',
     'test/pickBox.test.ts',
     // A drawn solid is where its mesh is, on the physics world and the bare planet: milliseconds.
     'test/collision/drawnSolids.test.ts',
@@ -148,6 +152,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Keeb-Kerb's card moments on browser-shaped frames (#855): milliseconds.
     'test/arcade/keebKerbCards.test.ts',
     'test/store/live-look.test.ts',
+    'test/store/shirts-save.test.ts',
+    'test/entities/crowdClothes.test.ts',
+    'test/entities/skirt.test.ts',
+    'test/entities/shirtRim.test.ts',
     'test/store/overlay-pause.test.ts',
     'test/store/save-flags-round-trip.test.ts',
     'test/store/save-migration-ripika.test.ts',
@@ -186,6 +194,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/deepLinkPaths.test.ts',
     // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
     'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
+    // Her own wardrobe holds the game's clothes as they are now, made again and compared: about a second.
+    'test/hotel/wardrobe-holds-her-clothes.test.ts',
     // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
     'test/balloonEye.test.ts',
   ],

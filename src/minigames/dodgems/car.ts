@@ -11,7 +11,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PALETTE } from '../../core/palette';
 import { clamp01, damp, lerp } from '../../core/mathUtils';
 import { addOutline, decal, solid, toonMaterial } from '../../art/style/materials';
-import { createKid } from '../../art/models/kid';
+import { createKid, type KidClothes } from '../../art/models/kid';
 import { dressForSeason } from '../../art/models/petClothes';
 import { createRipika } from '../../art/models/ripika';
 import type { Expression } from '../../art/style/faces';
@@ -38,7 +38,7 @@ const KID_DRIVER_SCALE = 0.62;
 const RIPIKA_DRIVER_SCALE = 0.78;
 
 export type DriverKind =
-  | { readonly kind: 'kid'; readonly hair: number; readonly outfit: number; readonly hairStyle: 'bunches' | 'bob' | 'short' }
+  | { readonly kind: 'kid'; readonly hair: number; readonly outfit: number; readonly outfitArms?: number; readonly clothes?: KidClothes; readonly hairStyle: 'bunches' | 'bob' | 'short' }
   | { readonly kind: 'ripika' };
 
 export interface CarOptions {
@@ -204,6 +204,8 @@ export function createCar(options: CarOptions): CarModel {
       : createKid({
           hair: options.driver.hair,
           outfit: options.driver.outfit,
+          ...(options.driver.outfitArms === undefined ? {} : { outfitArms: options.driver.outfitArms }),
+          ...(options.driver.clothes ? { clothes: options.driver.clothes } : {}),
           hairStyle: options.driver.hairStyle,
           backpack: false,
         });
