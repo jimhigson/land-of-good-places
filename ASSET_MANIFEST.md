@@ -198,8 +198,8 @@ question asked is whether the bytes still match.
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
 | `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
-| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 92 KB | the chips stall and the carton she eats from — 1 788 and 172 triangles; fetched with the park |
-| `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 41 KB | ketchup, mayo, spicy sauce and salt for the chips — 236, 176, 172 and 216 triangles; fetched as she comes to the counter |
+| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 103 KB | the chips stall, the carton she eats from and the four bottles as seen from the path — 1 788, 172 and 134 triangles; fetched with the park |
+| `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 41 KB | ketchup, mayo, spicy sauce and salt for the chips — 236, 176, 172 and 216 triangles; fetched as she comes within 9 m of it |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
@@ -1788,7 +1788,10 @@ building is a giant carton of chips, after a picture he sent, in our own shapes.
 - **Sauce bottles**: `art/sculta/sauce_bottles.sculta`, sizes in `saucePlan.ts`. Told
   apart by shape and by the picture on the label as well as by colour: round with a
   tomato, square with an egg, thin-necked with a chilli. The salt is a shaker: a
-  metal top with holes, and a white crystal on its label.
+  metal top with holes, and a white crystal on its label. They stand on the counter all
+  the time, one draw together with the carton while nobody is at it: 306 triangles, or
+  972 with their labels when she is within 9 m. Without labels they are `far_*` in
+  `chip_stall.sculta`.
 - **The sauce** is made as she squeezes it (`sauceShape.ts`): 198 triangles a rope,
   never more than about 1 600. Salt is 16 grains of three triangles a shake, and
   never more than 288 triangles. Where each lies on the chips is `saucePile.ts`'s.

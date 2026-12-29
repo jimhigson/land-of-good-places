@@ -1,10 +1,10 @@
 import '../../scripts/headless-dom.mjs';
-import { Color, Matrix4, Quaternion, Vector3, type BufferGeometry, type Mesh } from 'three';
+import { Color, Matrix4, Mesh, Quaternion, Raycaster, Vector3, type BufferGeometry } from 'three';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SALT_COLOUR, SAUCE_COLOURS } from '../../src/art/models/chipStallStyles.ts';
 import { CARTON, CHIP, CHIPS } from '../../src/art/models/chipsPlan.ts';
 import { GRAINS, LINES, ON_THE_CARTON, SHAKES } from '../../src/art/models/saucePile.ts';
-import { SAUCES, squeezesFrom, type Sauce, type Squeezes, type Topping } from '../../src/art/models/saucePlan.ts';
+import { BOTTLE_ROUND, SAUCES, squeezesFrom, TOPPINGS, type Sauce, type Squeezes, type Topping } from '../../src/art/models/saucePlan.ts';
 import { dripOf, SauceShape, sauceAt } from '../../src/art/models/sauceShape.ts';
 import { InputSystem } from '../../src/core/input/InputSystem.ts';
 import type { FrameContext } from '../../src/core/types.ts';
@@ -15,11 +15,13 @@ import type { Physics } from '../../src/physics/Physics.ts';
 import { gameStore } from '../../src/state/index.ts';
 import { CharacterModel } from '../../src/entities/CharacterModel.ts';
 import * as chipStallModel from '../../src/art/models/chipStall.ts';
-import * as sauceBottles from '../../src/art/models/sauceBottles.ts';
+import * as realBottles from '../../src/art/models/sauceBottles.ts';
 import { CHIP_STALL_MODEL, SAUCE_BOTTLES } from '../../src/world/chipStall/model.ts';
 import { ChipStall } from '../../src/world/chipStall/ChipStall.ts';
 import { InteractRouter } from '../../src/world/InteractRouter.ts';
 import type { Selection } from '../../src/world/Selection.ts';
+import { CHIP_AWNING, CHIP_COUNTER, CHIP_WINDOW } from '../../src/world/chipStall/dimensions.ts';
+import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 
 /**
  * Jim, 28 Dec 2026: *"3 bottles to choose from … Can choose more than one sauce
@@ -34,6 +36,9 @@ await vi.hoisted(async () => {
   (globalThis as { __LGP_RESOLVE_PARK_FILE__?: (seed: number) => unknown }).__LGP_RESOLVE_PARK_FILE__ = (seed) => builtParkFileOf(new URL('../..', import.meta.url).pathname.replace(/\/$/, ''), seed, process.env);
 });
 CHIP_STALL_MODEL.provide(chipStallModel);
+/** One of each, so that it is known when seen. */
+const LABELLED = Object.fromEntries(TOPPINGS.map((which) => [which, realBottles.sauceBottle(which)])) as unknown as Record<Topping, BufferGeometry>;
+const sauceBottles: typeof realBottles = { sauceBottle: (which) => LABELLED[which] };
 SAUCE_BOTTLES.provide(sauceBottles);
 const FRAME = 1 / 60;
 const pad = { index: 0, connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
@@ -183,21 +188,127 @@ it('presses too many as she comes do not take it bare, and a sauce asked for the
   expect(given).toEqual([['spicy']]);
 });
 
-it('without the bottles yet she can take the carton, and they come up when they are here', async () => {
+it('before their labels are here the bottles stand there all the same, and do all they do', async () => {
   stall.dispose();
   let here = (_: typeof sauceBottles): void => undefined;
   const load = vi.spyOn(SAUCE_BOTTLES, 'load').mockReturnValue(new Promise((done) => (here = done)));
   build();
   await come();
   await run(1);
-  expect(stall.view.zones().map(({ actions }) => actions!()[0]!.label)).toEqual(['Take the chips']);
+  bareWithSauces('no labels yet');
+  put('mayo');
+  await run(0.4);
+  onceEach('no labels yet');
   here(sauceBottles);
   await run(1);
   load.mockRestore();
-  bareWithSauces('once they are here');
+  onceEach('labels');
   done();
   await run(2);
-  expect(given).toEqual([[]]);
+  expect(given).toEqual([['mayo']]);
+});
+
+const HOME = { ketchup: -0.605, mayo: -0.875, spicy: -1.115, salt: -0.385 } as const satisfies Record<Topping, number>;
+const TOP = CHIP_WINDOW.sill + 0.02;
+const BACK = CHIP_COUNTER.front - 0.3;
+const cornersOf = (shape: BufferGeometry, to: Matrix4): string[] => {
+  const { position } = shape.attributes;
+  return Array.from({ length: position!.count }, (_, i) => new Vector3().fromBufferAttribute(position!, i).applyMatrix4(to).toArray().map((v) => Math.round(v * 1000 + 0.137)).join());
+};
+/** All that is drawn at the stall: where each sauce and the salt is, once for each time it is there. */
+function drawnAt(): Record<Topping, Vector3[]> {
+  stall.group.updateWorldMatrix(true, true);
+  const into = stall.group.matrixWorld.clone().invert();
+  const found: Record<Topping, Vector3[]> = { ketchup: [], mayo: [], spicy: [], salt: [] };
+  stall.group.traverseVisible((node) => {
+    if (!(node instanceof Mesh)) return;
+    const own = into.clone().multiply(node.matrixWorld);
+    let felt: Set<string> | null = null;
+    for (const which of TOPPINGS) {
+      for (const shape of [chipStallModel.simpleBottle(which), LABELLED[which]]) {
+        if (node.geometry === shape) found[which].push(new Vector3().setFromMatrixPosition(own));
+        else if (node.name === 'chips-counter') {
+          const home = new Vector3(HOME[which], TOP, BACK);
+          felt ??= new Set(cornersOf(node.geometry as BufferGeometry, own));
+          if (cornersOf(shape, new Matrix4().setPosition(home)).every((corner) => felt!.has(corner))) found[which].push(home);
+        }
+      }
+    }
+  });
+  return found;
+}
+function onceEach(when: string): Record<Topping, Vector3> {
+  const all = drawnAt();
+  expect(TOPPINGS.map((which) => `${all[which].length} ${which}`), when).toEqual(TOPPINGS.map((which) => `1 ${which}`));
+  return Object.fromEntries(TOPPINGS.map((which) => [which, all[which][0]!])) as Record<Topping, Vector3>;
+}
+const awayFromHome = (at: Record<Topping, Vector3>): Topping[] => TOPPINGS.filter((which) => at[which].distanceTo(new Vector3(HOME[which], TOP, BACK)) > 0.002);
+
+it('the sauces and the salt stand on the counter all the time, each once: before she comes, all through her visit, and after', async () => {
+  stall.dispose();
+  build();
+  expect(awayFromHome(onceEach('nobody has ever come'))).toEqual([]);
+  let last = onceEach('nobody has ever come');
+  const seen = new Set<Topping>();
+  /** Frame by frame: each there once, and none gone further than a hand carries it. */
+  const watch = async (seconds: number, when: string): Promise<void> => {
+    for (let t = 0; t < seconds; t += FRAME) {
+      await run(FRAME / 2);
+      const now = onceEach(`${when}, ${t.toFixed(2)} s`);
+      for (const which of TOPPINGS) expect(now[which].distanceTo(last[which]), `${which} jumped: ${when}, ${t.toFixed(2)} s`).toBeLessThan(0.2);
+      for (const which of awayFromHome(now)) seen.add(which);
+      last = now;
+    }
+  };
+  await watch(0.2, 'nobody there');
+  stall.view.open();
+  await watch(0.5, 'the hello');
+  stall.view.hurry();
+  await watch(0.8, 'choosing');
+  expect([...seen], 'moved before any was asked for').toEqual([]);
+  for (const which of TOPPINGS) {
+    put(which);
+    await watch(1.6, `using the ${which}`);
+  }
+  expect([...seen].sort(), 'picked up').toEqual([...TOPPINGS].sort());
+  expect(awayFromHome(last), 'not put back').toEqual([]);
+  done();
+  await watch(1.5, 'the chips handed over');
+  stall.view.close();
+  await watch(1.5, 'she has gone');
+  expect(awayFromHome(last)).toEqual([]);
+  // Left with one in the air.
+  await come();
+  last = onceEach('back again');
+  put('spicy');
+  await watch(0.4, 'the second visit');
+  expect(awayFromHome(last)).toEqual(['spicy']);
+  stall.view.close();
+  await watch(1.5, 'left in the middle');
+  expect(awayFromHome(last)).toEqual([]);
+  // At rest it is all one draw.
+  const draws: string[] = [];
+  stall.group.getObjectByName('chips-counter')!.parent!.traverseVisible((node) => node instanceof Mesh && draws.push(node.name));
+  expect(draws).toEqual(['chips-counter']);
+});
+
+it('they stand on the counter itself, clear of each other and of its edges, where she cannot reach', () => {
+  const counter = stall.group.getObjectByName('chip-stall:box')!;
+  stall.group.updateWorldMatrix(true, true);
+  const ray = new Raycaster();
+  for (const which of TOPPINGS) {
+    const r = BOTTLE_ROUND[which];
+    for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]] as const) {
+      const from = stall.group.localToWorld(new Vector3(HOME[which] + dx, TOP + 0.5, BACK + dz));
+      ray.set(from, stall.group.localToWorld(new Vector3(HOME[which] + dx, TOP, BACK + dz)).sub(from).normalize());
+      expect(ray.intersectObject(counter)[0]?.distance, `under the ${which} at ${dx}, ${dz}`).toBeCloseTo(0.5, 3);
+    }
+  }
+  const row = [...TOPPINGS].sort((a, b) => HOME[a] - HOME[b]);
+  row.slice(1).forEach((which, i) => expect(HOME[which] - BOTTLE_ROUND[which] - HOME[row[i]!] - BOTTLE_ROUND[row[i]!], `${row[i]} to ${which}`).toBeGreaterThan(0.02));
+  // No room for her on the counter, under the awning; and the solid counter's front is further out than any of them.
+  expect(CHIP_AWNING.top - CHIP_AWNING.drop - TOP).toBeLessThan(KID_HEIGHT);
+  expect(BACK + Math.max(...TOPPINGS.map((which) => BOTTLE_ROUND[which]))).toBeLessThan(CHIP_COUNTER.front - 0.1);
 });
 
 it('fifty as fast as she can press: all on within seconds, no more drawn, and no frame that takes long', async () => {

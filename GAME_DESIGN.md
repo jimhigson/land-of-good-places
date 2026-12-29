@@ -1205,6 +1205,10 @@ the earlier, and from the fifth squeeze some runs down the carton. Leaving befor
 takes them takes nothing. Every visit opens straight on the carton, bare, with the sauces
 beside it.
 
+*"At the chip stall, it can have the sauces on the counter all the time, not only popping
+up when needed"* (29 December 2026). Each of the three and the salt has its own place there,
+seen from the path too. It is picked up from it, used, and put back.
+
 *"Why is the model of chips with sauce on them that she eats not the same one as was on
 the counter?"* It is now: what she eats is the carton she made, every drip and grain where
 it landed, and each goes with the chip it lies on. Her chips are one entry in the Cute-o-dex, "Chips", whatever

@@ -29,6 +29,14 @@ export const CHIP_STALL_COLOURS = {
   carton_white: ART.cream,
   chip: 0xffc93f,
   chip_half: 0xffc93f,
+  far_ketchup: SAUCE_COLOURS.ketchup,
+  far_ketchup_cap: ART.cream,
+  far_mayo: SAUCE_COLOURS.mayo,
+  far_mayo_cap: 0x3f7fd0,
+  far_spicy: SAUCE_COLOURS.spicy,
+  far_spicy_cap: 0x4f9c45,
+  far_salt: 0xbfe6f5,
+  far_salt_cap: 0xaeb6c4,
 } as const;
 export type ChipStallPart = keyof typeof CHIP_STALL_COLOURS;
 

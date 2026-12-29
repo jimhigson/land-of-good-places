@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { HEAP } from '../src/art/models/chipHeap.ts';
 import { CHIP_STALL_COLOURS, type ChipStallPart } from '../src/art/models/chipStallStyles.ts';
 import { CARTON, CHIP, CHIP_HALF } from '../src/art/models/chipsPlan.ts';
+import { BOTTLE_HIGH, BOTTLE_ROUND, LETTERS, type Topping } from '../src/art/models/saucePlan.ts';
 import * as D from '../src/world/chipStall/dimensions.ts';
 import { oneMeshEach } from './lib/oneMeshEach.mts';
 import { chipSection } from './lib/chipSection.mts';
@@ -60,6 +61,7 @@ const sizes: Record<string, number> = {
   THICK_C: CHIP.thick,
   LONG: CHIP.long,
   HALF: CHIP_HALF,
+  ...Object.fromEntries(Object.entries(LETTERS).flatMap(([letter, which]) => [[`${letter.toUpperCase()}_HIGH`, BOTTLE_HIGH[which]], [`${letter.toUpperCase()}_R`, BOTTLE_ROUND[which]]])),
 };
 const header = Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n');
 const heap = HEAP.map(({ colour, at, lean, turn, wide, deep, long, cut, section, taper = 1, bend = 0, nick }, i) => {
@@ -88,7 +90,7 @@ const channel = (colour: number, shift: number): string => (((colour >> shift) &
 const paint = [...Object.keys(CHIP_STALL_COLOURS).filter((name) => !/^chips_(?!bed)/.test(name)), ...HEAP.map(({ colour }, i) => `chips_${colour}_${i}`)]
   .map((part) => [part, CHIP_STALL_COLOURS[partOf(part)]] as const)
   // The carton's parts lie about at the stall's own middle: off the table's far side, and big enough to see.
-  .map(([part, colour]) => `${part} = ${part}${/^(carton|chip$|chip_)/.test(part) ? ' | scale(5, 5, 5) | move(-4, -1, 0)' : ''} | color(${channel(colour, 16)}, ${channel(colour, 8)}, ${channel(colour, 0)})`)
+  .map(([part, colour]) => `${part} = ${part}${/^(carton|chip$|chip_)/.test(part) ? ' | scale(5, 5, 5) | move(-4, -1, 0)' : ''}${part.startsWith('far_') ? ` | scale(3, 3, 3) | move(${{ ketchup: -5.6, mayo: -4.6, spicy: -3.6, salt: -2.8 }[part.split('_')[1] as Topping]}, -3, 0)` : ''} | color(${channel(colour, 16)}, ${channel(colour, 8)}, ${channel(colour, 0)})`)
   .join('\n');
 const renderPath = join(scratch, 'render.sculta');
 writeFileSync(renderPath, `${source}\n\n# Review render only: colours from chipStallStyles.ts\n${paint}\n`);

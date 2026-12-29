@@ -11,7 +11,7 @@ import { isShared, markShared, solid, toonMaterial } from '../style/materials';
 import { joinedParts, type JoinedPiece } from '../style/joinedParts';
 import { CHIP_STALL_COLOURS, LAMP, type ChipStallPart } from './chipStallStyles';
 import { CARTON, CARTON_IN_HAND, CHIP, CHIP_HALF, CHIPS, type ChipPlace } from './chipsPlan';
-import type { Squeezes } from './saucePlan';
+import { TOPPINGS, type Squeezes, type Topping } from './saucePlan';
 import { ON_THE_CARTON } from './saucePile';
 import { SauceShape } from './sauceShape';
 import { FACE_PROUD, nameBoardFace, nameBoardTexture } from './nameBoard';
@@ -167,6 +167,18 @@ export function createChips(): AssetHandle {
   root.name = 'chips.plain';
   root.add(solid(new Mesh(full, paint)));
   return { root, height: Math.max(...CHIPS.map(({ at }) => at[1])) + CARTON.high * 0.02 };
+}
+
+/** A bottle as it is seen from the path: its shape and its colours, and no label. */
+const simple = Object.fromEntries(TOPPINGS.map((which) => [which, markShared(joined([[`far_${which}`], [`far_${which}_cap`]]))])) as Readonly<Record<Topping, BufferGeometry>>;
+export const simpleBottle = (which: Topping): BufferGeometry => simple[which];
+
+/** A full carton and the bottles by it, each where it stands, as one shape. */
+export function counterSet(carton: Matrix4, bottles: readonly (readonly [BufferGeometry, Matrix4])[]): BufferGeometry {
+  const set = mergeGeometries([full.clone().applyMatrix4(carton), ...bottles.map(([shape, at]) => shape.clone().applyMatrix4(at))]);
+  if (!set) throw new Error('chipStall: what stands on the counter would not join');
+  set.computeBoundingSphere();
+  return set;
 }
 
 /** On the counter, in the stall's own shade: by the light of the lamp in it. */
