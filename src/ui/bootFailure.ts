@@ -11,6 +11,8 @@ declare global {
   interface Window {
     /** `index.html`: opens the page again after a wait; false once it has done so often enough, or cannot. */
     lgpOpenAgain?: () => boolean;
+    /** `index.html`: puts up the card, with its button, and opens the page again when the internet is back. */
+    lgpShowCard?: () => void;
     /** `index.html`: every file the park needs has come, so the next failure starts its count afresh. */
     lgpAllHere?: () => void;
   }
@@ -18,7 +20,7 @@ declare global {
 
 /** What each browser says when a script, a style sheet, a model or the physics engine did not come, or came as something else. */
 const NEVER_CAME =
-  /dynamically imported module|importing a module script failed|not a valid javascript mime type|unable to preload css|^model \S+: (http|not a)|^lazy chunk map: |failed to fetch|load failed|networkerror/i;
+  /dynamically imported module|importing a module script failed|not a valid javascript mime type|unable to preload css|^model \S+(:| is not here yet)|^lazy chunk map: |failed to fetch|load failed|networkerror/i;
 
 /** Whether the park did not open because one of its files never came, as against a fault in the game. */
 export function neverCame(error: unknown): boolean {
@@ -75,17 +77,7 @@ export function showBootFailure(error: unknown): void {
     showParkUnavailable(unavailable, splash);
     return;
   }
-  if (splash) {
-    splash.classList.remove('hidden');
-    splash.innerHTML =
-      '<div class="boot-card" role="alert"><h1>Oh no!</h1>' +
-      '<p class="boot-sub">The park could not open.</p>' +
-      '<button type="button" class="shop-buy park-unavailable-go boot-again">' +
-      `<span class="emoji">${iconSvg('retry')}</span><span>Try again</span></button>` +
-      '<p class="boot-hint">It tries again by itself when the internet is back.</p></div>';
-    splash.querySelector('.boot-again')?.addEventListener('click', () => location.reload());
-    splash.firstElementChild?.append(copyReportButton(() => report('the park could not open', error)));
-  }
-  window.addEventListener('online', () => location.reload(), { once: true });
+  window.lgpShowCard?.();
+  splash?.querySelector('.boot-again')?.insertAdjacentHTML('afterbegin', `<span class="emoji">${iconSvg('retry')}</span>`);
+  splash?.firstElementChild?.append(copyReportButton(() => report('the park could not open', error)));
 }
-

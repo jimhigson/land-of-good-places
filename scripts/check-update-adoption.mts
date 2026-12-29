@@ -446,37 +446,44 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     page.on('request', (request) => {
       if (request.isNavigationRequest()) opened += 1;
     });
+    const said: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') said.push(message.text().split('\n')[0] ?? '');
+    });
     const began = Date.now();
     try {
       await run(page, () => opened);
       say(`>>> 1. ${what}: opened ${opened} time(s), ${((Date.now() - began) / 1000).toFixed(1)}s`);
+    } catch (error) {
+      say(`>>> 1. ${what}: the page said ${said.slice(-6).join(' | ') || 'nothing'}`);
+      throw error;
     } finally {
       server.pageInstead = null;
       await context.close();
     }
   };
-  /** Until the park is open, or its card is up. */
+  /** Until the park (or on `PAGE`, the character creator) is open, or the card is up. */
   const settled = async (page: Page): Promise<'open' | 'card' | 'neither'> => {
     const until = Date.now() + OPEN_WITHIN_MS;
     for (;;) {
       const now = await page
-        .evaluate(() => (document.querySelector('.boot-again, .park-unavailable') ? 'card' : document.querySelector('#boot-splash.hidden') ? 'open' : 'neither'))
+        .evaluate(() => (document.querySelector('.boot-again, .park-unavailable') ? 'card' : document.querySelector('.charcreate') || (document.querySelector('#boot-splash.hidden') && document.querySelector('.hud-bar')) ? 'open' : 'neither'))
         .catch(() => 'neither' as const);
       if (now !== 'neither' || Date.now() > until) return now as 'open' | 'card' | 'neither';
       await page.waitForTimeout(250);
     }
   };
-  const named = (start: string): string => {
-    const [file, more] = fs.readdirSync(path.join(a.dir, 'assets')).filter((name) => name.startsWith(start));
-    assert(file !== undefined && more === undefined, `not one file of the build begins ${start}: ${file}, ${more}`);
+  const named = (start: string, end = '.js'): string => {
+    const [file, more] = fs.readdirSync(path.join(a.dir, 'assets')).filter((name) => name.startsWith(start) && name.endsWith(end));
+    assert(file !== undefined && more === undefined, `not one file of the build is ${start}…${end}: ${file}, ${more}`);
     return `/assets/${file}`;
   };
   const wrong = {
     'its park file': `/${parkFileName(SUPPORTED_PARK_SEEDS[0] ?? 0)}`,
     "the models' script": named('models-'),
     "the game's script": named('Game-'),
-    'a model': named('welcomeSign-').replace(/\.js$/, '.glb'),
-    'the physics engine': named('rapier_wasm3d_bg-'),
+    'a model': named('welcomeSign-', '.glb'),
+    'the physics engine': named('rapier_wasm3d_bg-', '.wasm'),
   };
   for (const [what, file] of Object.entries(wrong)) {
     await visit(`${what} answered with the page on the first opening`, async (page, opened) => {
@@ -514,7 +521,8 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     // Only the worker's own asking is answered wrongly: the page has had it by then.
     let asked = 0;
     server.pageInstead = (each) => each === file && ++asked > 1;
-    await page.goto(url, { waitUntil: 'commit' });
+    // As far as the character creator: with no graphics card in here, a drawn park holds up everything asked of its page.
+    await page.goto(PAGE, { waitUntil: 'commit' });
     assert((await settled(page)) === 'open', '1. the park did not open though every answer the page itself had was right');
     const until = Date.now() + 60_000;
     while (asked < 2 && Date.now() < until) await page.waitForTimeout(250);
@@ -727,7 +735,9 @@ async function runEngine(
       let opened = 0;
       let dropped = Date.now();
       alone.on('request', (request) => {
-        if (request.isNavigationRequest()) opened += 1;
+        if (!request.isNavigationRequest()) return;
+        opened += 1;
+        dropped = Date.now();
       });
       alone.on('requestfailed', () => (dropped = Date.now()));
       await alone.goto(PAGE, { waitUntil: 'commit' });

@@ -74,6 +74,15 @@
           }, WAITS_S[times] * 1000);
           return true;
         };
+        // The card for a park that will not open, here for when none of the
+        // game is running to show it. `ui/bootFailure.ts` puts up the same one.
+        window.lgpShowCard = function () {
+          var splash = document.getElementById('boot-splash');
+          splash.classList.remove('hidden');
+          splash.replaceChildren(document.getElementById('boot-failed').content.cloneNode(true));
+          splash.querySelector('.boot-again').addEventListener('click', reload);
+          window.addEventListener('online', reload, { once: true });
+        };
         window.lgpAllHere = function () {
           try {
             sessionStorage.removeItem(KEY);
@@ -81,7 +90,8 @@
         };
         document.addEventListener('error', function (event) {
           var what = event.target;
-          if (what && (what.type === 'module' || what.rel === 'stylesheet')) window.lgpOpenAgain();
+          if (!what || (what.type !== 'module' && what.rel !== 'stylesheet')) return;
+          if (!window.lgpOpenAgain() && what.type === 'module') window.lgpShowCard();
         }, true);
       })();
     </script>
@@ -101,6 +111,14 @@
         </div>
       </div>
     </div>
+    <template id="boot-failed">
+      <div class="boot-card" role="alert">
+        <h1>Oh no!</h1>
+        <p class="boot-sub">The park could not open.</p>
+        <button type="button" class="shop-buy park-unavailable-go boot-again"><span>Try again</span></button>
+        <p class="boot-hint">It tries again by itself when the internet is back.</p>
+      </div>
+    </template>
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>
 </html>
