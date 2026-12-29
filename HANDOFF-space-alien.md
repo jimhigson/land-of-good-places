@@ -5,4 +5,5 @@
 - **Link:** `/ferris?see=alien` (any friend's id) begins the ride just before it comes up.
 - **Nothing behind it:** RiPika waits further left (`UPRIGHT_REST`, `WIDE_REST`), the nebula comes from the left, the first planet stops at 44 degrees. On a wide screen RiPika is partly behind the window post there.
 - **Check:** `check:ferris-sights`: the wave, and nothing touching the alien, in every car.
+- **The nebula's sparkle:** `src/art/effects/starGlints.ts`, one draw worked out in the shader; `/ferris?see=nebula`; `check:ferris-sparkle` counts white-hot pixels before and after the tap.
 - Do not touch the booth, exit or keeper's talk: another branch has them.
