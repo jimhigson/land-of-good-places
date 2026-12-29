@@ -936,8 +936,8 @@ rewritten by every export from the file it has just read back.
   `mouthOpen` from 0 to 1. The face, cheeks and chin move with it. Sculta has no
   shape keys, so `pnpm run quarter:keeb-kerb` makes it, with
   `scripts/lib/keebMouth.mts`; its shape is `src/minigames/keebKerb/mouth.ts`.
-  Body, eyes and mouth are 3,492 triangles in the big file and 622 in the small
-  one; the files are 1,100 KB and 248 KB. `check:keeb-kerb` holds that no line
+  Body, eyes and mouth are 3,502 triangles in the big file and 622 in the small
+  one; the files are 1,101 KB and 248 KB. `check:keeb-kerb` holds that no line
   crosses his face and nothing cuts through anything, shut to wide open.
 - **Colour**: COLOR_0 carries slot keys, which the game paints from
   `look.ts` and `outfits.ts`.

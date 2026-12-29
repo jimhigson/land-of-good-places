@@ -866,6 +866,17 @@ for (const [index, definition] of LEVELS.entries()) {
         if (a!.part !== b.part) tell('an edge between two parts');
         if (a!.ends.some(([, out], end) => out.dot(b.ends[end]![1]) < INK_FOLD)) tell('a fold');
       }
+      // Nor may one triangle turn that far from a corner to its other side in a few pixels: a line too, when he is small.
+      const near = 0.05 * HERO_WIDTH;
+      for (const { corners } of triangles.filter((one) => one.face)) {
+        for (const c of [0, 1, 2]) {
+          const [from, a, b] = [corners[c]!, corners[(c + 1) % 3]!, corners[(c + 2) % 3]!];
+          const side = b.place.clone().sub(a.place);
+          const along = Math.min(1, Math.max(0, from.place.clone().sub(a.place).dot(side) / (side.lengthSq() || 1)));
+          const across = from.place.distanceTo(a.place.clone().addScaledVector(side, along));
+          if (across < near && from.out.clone().normalize().dot(a.out.clone().lerp(b.out, along).normalize()) < INK_FOLD) tell(`a turn as sharp as a fold (${JSON.stringify(shape)})`);
+        }
+      }
       if (ability === null && face === faces[0]) {
         // No face of him the wrong way round, and none cut through by another, as his mouth opens and the rest gives way.
         const skin = triangles.map(({ corners, inside }) => ({ inside, corners, box: new Box3().setFromPoints(corners.map((corner) => corner.place)), way: way3(corners) }));

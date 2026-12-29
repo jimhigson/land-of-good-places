@@ -31,7 +31,7 @@ const RIM = { round: 0.62, top: 0.84, middle: 0.62, bottom: -0.07 };
 const CHIN = { down: 0.012, out: 0.05, cheeks: 0.02 };
 
 /** An eye: laid flat, its middle, how far it reaches, how far round that the rest catches up, where it goes, and how long a side about it may be. It goes whole, or it would be pulled out of shape. */
-const EYE = { at: [0.13, 0.545], reach: [0.063, 0.068], round: 0.6, to: [0.05, 0.03], sides: 0.028 } as const;
+const EYE = { at: [0.13, 0.545], reach: [0.07, 0.074], round: 0.5, to: [0.05, 0.03], sides: 0.028 } as const;
 
 const smooth = (x: number): number => {
   const t = Math.max(0, Math.min(1, x));
@@ -134,6 +134,12 @@ export function opening(body: readonly Triangle[], wholeEyes: boolean): Opening 
     const far = surface([0, MIDDLE, 0], out);
     return [out[0] * far, MIDDLE + out[1] * far, out[2] * far];
   };
+  /** Which way his body faces there, its small bumps let go. */
+  const roundAt = (at: Flat): Place => {
+    const step = 0.03;
+    const [left, right, low, high] = [onHim([at[0] - step, at[1]]), onHim([at[0] + step, at[1]]), onHim([at[0], at[1] - step]), onHim([at[0], at[1] + step])];
+    return unit(cross(sub(right, left), sub(high, low)));
+  };
   for (const which of ['shut', 'open'] as const) {
     lipsFlat[which] = Array.from({ length: body.length > 0 ? ANGLES : 0 }, (_, k) => {
       const [x, y] = lipsAt((k / ANGLES) * 2 * Math.PI)[which];
@@ -172,18 +178,10 @@ export function opening(body: readonly Triangle[], wholeEyes: boolean): Opening 
       const by = moved(at, known);
       if (by.every((v) => v === 0)) return;
       corner.set(by, 20);
-      // How it is turned: two steps along his skin, and where they go.
-      if (lip !== undefined) {
-        const { shut, rim } = fan(lip);
-        at = [shut[0] + 0.05 * (rim[0] - shut[0]), shut[1] + 0.05 * (rim[1] - shut[1])];
-      }
-      const step = 0.004;
-      const [here, right, up] = [at, [at[0] + step, at[1]], [at[0], at[1] + step]].map((one) => {
-        const [was, by_] = [onHim(one as unknown as Flat), moved(one as unknown as Flat)];
-        return { was, is: [was[0] + by_[0], was[1] + by_[1], was[2] + by_[2]] as Place };
-      }) as [{ was: Place; is: Place }, { was: Place; is: Place }, { was: Place; is: Place }];
-      const before = unit(cross(sub(right.was, here.was), sub(up.was, here.was)));
-      const after = unit(cross(sub(right.is, here.is), sub(up.is, here.is)));
+      // How it is turned: as his own round body is where it goes, or the give of his cheeks would show as creases.
+      if (lip !== undefined) at = fan(lip).shut;
+      const was = onHim(at);
+      const [before, after] = [roundAt(at), roundAt(flat([was[0] + by[0], was[1] + by[1], was[2] + by[2]]))];
       const turned = unit([corner[3]! + after[0] - before[0], corner[4]! + after[1] - before[1], corner[5]! + after[2] - before[2]]);
       corner.set([turned[0] - corner[3]!, turned[1] - corner[4]!, turned[2] - corner[5]!], 23);
     },
