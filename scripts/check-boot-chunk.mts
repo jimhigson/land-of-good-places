@@ -239,6 +239,7 @@ const LAZY_MODELS = [
   'spookyHouse.glb',
   'storyProps.glb',
   'ticketBooth.glb',
+  'toyBalloons.glb',
   'wardrobe.glb',
   'welcomeSign.glb',
   'wheelchair.glb',
@@ -250,7 +251,7 @@ const LAZY_MODELS = [
  * code and models counted in the boot set. Not in its budget, and printed with
  * it on every run, so nobody takes the one figure for the whole download.
  */
-const WITH_THE_GAME = ['arcade.glb', 'glasses.glb', 'picnicArea.glb', 'planetarium.glb', 'reptileHouse.glb', 'slideSteps.glb', 'wheelchair.glb'];
+const WITH_THE_GAME = ['arcade.glb', 'glasses.glb', 'picnicArea.glb', 'planetarium.glb', 'reptileHouse.glb', 'slideSteps.glb', 'toyBalloons.glb', 'wheelchair.glb'];
 
 const MiB = 1024 * 1024;
 /** No single boot chunk above this: three-fifths of the precache limit. */
