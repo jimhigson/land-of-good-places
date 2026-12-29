@@ -1,6 +1,6 @@
 import { Raycaster, Vector3, type Mesh } from 'three';
 import { describe, expect, it } from 'vitest';
-import { DRAWN } from '../../src/art/models/drawnShirt.ts';
+import { CHEST, DRAWN } from '../../src/art/models/drawnShirt.ts';
 import { createKid } from '../../src/art/models/kid.ts';
 import { FLAT, onHer, openDrawing, shirtSquares, WORN_CHEST, WORN_H, WORN_W, wornDrawing } from '../../src/art/models/shirtCut.ts';
 import { fitShirt } from '../../src/drawShirt/fit.ts';
@@ -126,6 +126,8 @@ describe('a drawing from when only her chest was drawn on', () => {
   const bytes = Uint8Array.from({ length: bits.length / 8 }, (_, i) => parseInt(bits.slice(i * 8, i * 8 + 8), 2));
   const old = `1${btoa('\0' + String.fromCharCode(...bytes))}`;
   it('is on her where it was, to the square', () => {
+    // In body metres, as it was printed when it was all there was.
+    expect([CHEST.top, CHEST.high, CHEST.wide]).toEqual([expect.closeTo(0.705, 9), expect.closeTo(0.26, 9), expect.closeTo(0.52, 9)]);
     const worn = wornDrawing(old)!;
     expect(worn).toHaveLength(1);
     worn[0]!.forEach((colour, i) => {
