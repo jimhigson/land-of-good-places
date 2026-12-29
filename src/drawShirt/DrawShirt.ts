@@ -456,7 +456,9 @@ export class DrawShirt {
     this.sketch.begin();
     const { stamped } = this;
     this.stamped = this.sketch.stamp(this.stamp, this.penX, this.penY);
-    for (const patch of [stamped, this.stamped]) if (patch) this.paint(patch);
+    const now = this.stamped;
+    if (stamped && now && Math.abs(stamped.x - now.x) < now.w && Math.abs(stamped.y - now.y) < now.h) this.paint(around(stamped, now));
+    else for (const patch of [stamped, now]) if (patch) this.paint(patch);
   }
 
   private get radius(): number {
@@ -615,6 +617,13 @@ export class DrawShirt {
     this.root.remove();
     this.options.onDone({ designs: [...this.packed], worn: this.worn, cloth: this.cloth });
   }
+}
+
+/** The part that holds both. */
+function around(a: Patch, b: Patch): Patch {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
 }
 
 const press = (button: HTMLElement, on: boolean): void => button.setAttribute('aria-pressed', String(on));
