@@ -68,6 +68,9 @@ export function wallRun(run: WallRun): WallBlock[] {
     .map(([a, b]) => wallSpan(run, a, b));
 }
 
+/** What fills a cell of the grid that is another skin's. */
+const NEXT_DOOR = 255;
+
 /** Two planes nearer than this are one, metres. */
 const SAME = 1e-5;
 
@@ -88,22 +91,24 @@ type Corner = readonly [number, number, number];
 
 /**
  * The outside of all the blocks together: `position`, `normal` and a `color`
- * of four, the paint and how much of itself it gives out (for `joinedWallMaterial`).
+ * of four, the paint and how much of itself it gives out (`toonMaterial`'s `lift`).
+ * `beside`: walls in another skin already, which these stop at.
  */
-export function joinWalls(blocks: readonly WallBlock[]): BufferGeometry {
+export function joinWalls(blocks: readonly WallBlock[], beside: readonly WallBlock[] = []): BufferGeometry {
+  const all = [...beside, ...blocks];
   const lines = [
-    linesOf(blocks.flatMap((b) => [b.minX, b.maxX])),
-    linesOf(blocks.flatMap((b) => [b.bottom ?? 0, b.top])),
-    linesOf(blocks.flatMap((b) => [b.minZ, b.maxZ])),
+    linesOf(all.flatMap((b) => [b.minX, b.maxX])),
+    linesOf(all.flatMap((b) => [b.bottom ?? 0, b.top])),
+    linesOf(all.flatMap((b) => [b.minZ, b.maxZ])),
   ] as const;
   const [nx, ny, nz] = [lines[0].length - 1, lines[1].length - 1, lines[2].length - 1];
-  // Which paint fills each cell of the grid; 0 for the room.
+  // Which paint fills each cell of the grid; 0 for the room, `NEXT_DOOR` for another skin.
   const paints: { colour: number; lift: number }[] = [];
   const cells = new Uint8Array(Math.max(0, nx * ny * nz));
   const cellAt = (c: Corner): number => (c[0] < 0 || c[1] < 0 || c[2] < 0 || c[0] >= nx || c[1] >= ny || c[2] >= nz ? 0 : cells[(c[1] * nz + c[2]) * nx + c[0]]!);
-  for (const block of blocks) {
+  for (const [n, block] of all.entries()) {
     const lift = block.lift ?? 0;
-    let paint = paints.findIndex((p) => p.colour === block.colour && p.lift === lift) + 1;
+    let paint = n < beside.length ? NEXT_DOOR : paints.findIndex((p) => p.colour === block.colour && p.lift === lift) + 1;
     if (paint === 0) paint = paints.push({ colour: block.colour, lift });
     const [x0, x1] = [lineAt(lines[0], block.minX), lineAt(lines[0], block.maxX)];
     const [y0, y1] = [lineAt(lines[1], block.bottom ?? 0), lineAt(lines[1], block.top)];
@@ -137,7 +142,7 @@ export function joinWalls(blocks: readonly WallBlock[]): BufferGeometry {
         const shown = (i: number, j: number): number => {
           if (i < 0 || j < 0 || i >= nu || j >= nv) return 0;
           const own = cellAt(at(sign > 0 ? plane - 1 : plane, i, j));
-          return own !== 0 && cellAt(at(sign > 0 ? plane : plane - 1, i, j)) === 0 ? own : 0;
+          return own !== 0 && own !== NEXT_DOOR && cellAt(at(sign > 0 ? plane : plane - 1, i, j)) === 0 ? own : 0;
         };
         const present = new Set<number>();
         for (let i = 0; i < nu; i += 1) for (let j = 0; j < nv; j += 1) present.add(shown(i, j));
@@ -190,8 +195,8 @@ export function joinWalls(blocks: readonly WallBlock[]): BufferGeometry {
     }
     const { colour: hex, lift } = paints[face.paint - 1]!;
     paint.setHex(hex);
-    for (const corner of face.sign > 0 ? triangle : [triangle[0], triangle[2], triangle[1]] as const) {
-      position.push(lines[0][corner[0]]!, lines[1][corner[1]]!, lines[2][corner[2]]!);
+    for (const c of face.sign > 0 ? triangle : [triangle[0], triangle[2], triangle[1]] as const) {
+      position.push(lines[0][c[0]]!, lines[1][c[1]]!, lines[2][c[2]]!);
       normal.push(face.axis === 0 ? face.sign : 0, face.axis === 1 ? face.sign : 0, face.axis === 2 ? face.sign : 0);
       colour.push(paint.r, paint.g, paint.b, lift);
     }
@@ -200,9 +205,9 @@ export function joinWalls(blocks: readonly WallBlock[]): BufferGeometry {
     const [u, v] = [(face.axis + 1) % 3, (face.axis + 2) % 3] as const;
     const flat = (loop: readonly Corner[]): Vector2[] => loop.map((c) => new Vector2(lines[u]![c[u]!]!, lines[v]![c[v]!]!));
     const [outside, ...holes] = face.loops;
-    const all = face.loops.flat();
+    const corner = face.loops.flat();
     for (const [a, b, c] of ShapeUtils.triangulateShape(flat(outside!), holes.map(flat)) as [number, number, number][]) {
-      add(face, [all[a]!, all[b]!, all[c]!]);
+      add(face, [corner[a]!, corner[b]!, corner[c]!]);
     }
   }
   const geometry = new BufferGeometry();

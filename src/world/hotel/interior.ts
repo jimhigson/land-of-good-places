@@ -6658,9 +6658,10 @@ class RoomWalls {
   }
 
   build(shell: Group, physics: Physics): void {
+    const blocksOf = (list: readonly { readonly block: WallBlock }[]): WallBlock[] => list.map(({ block }) => block);
     for (const [list, visible] of [[this.shown, true], [this.unseen, false]] as const) {
       if (list.length === 0) continue;
-      const skin = solid(new Mesh(joinWalls(list.map(({ block }) => block)), toonMaterial(0xffffff, { vertexColors: true, lift: true })));
+      const skin = solid(new Mesh(joinWalls(blocksOf(list), visible ? [] : blocksOf(this.shown)), toonMaterial(0xffffff, { vertexColors: true, lift: true })));
       skin.name = 'hotel.wall';
       skin.visible = visible;
       shell.add(skin);

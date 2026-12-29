@@ -80,12 +80,20 @@ for (const [room, walls] of [...rooms].sort(([a], [b]) => a.localeCompare(b))) {
     overlap.box.getCenter(middle);
     found.push(`${walls[i]!.name} and ${walls[j]!.name}, ${overlap.volume.toFixed(3)} m³ round (${middle.x.toFixed(1)}, ${middle.y.toFixed(1)}, ${middle.z.toFixed(1)})`);
   }
-  const buried = walls.reduce((sum, wall) => sum + buriedArea(wall, walls), 0);
+  const buriedIn = new Map<string, number>();
+  for (const wall of walls) {
+    const area = buriedArea(wall, walls);
+    buriedIn.set(wall.name, (buriedIn.get(wall.name) ?? 0) + area);
+  }
+  const buried = [...buriedIn.values()].reduce((sum, area) => sum + area, 0);
   const triangles = walls.reduce((sum, wall) => sum + wall.triangles.length / 9, 0);
   const meshes = new Set(walls.map((wall) => wall.mesh)).size;
   const allowed = STILL_BOXES[room] ?? { pairs: 0, buried: 0 };
   console.log(`${room}: ${walls.length} skin(s) in ${meshes} mesh(es), ${triangles} triangles; ${found.length} pair(s) overlap, ${volume.toFixed(2)} m³; ${buried.toFixed(1)} m² of face inside a wall`);
-  if (process.argv.includes('--list')) for (const line of found) console.log(`    ${line}`);
+  if (process.argv.includes('--list')) {
+    for (const line of found) console.log(`    ${line}`);
+    for (const [name, area] of buriedIn) console.log(`    ${name}: ${area.toFixed(1)} m² of it inside a wall`);
+  }
   if (found.length > allowed.pairs) problems.push(`${room}: ${found.length} pair(s) of walls pass through each other, ${allowed.pairs} allowed: ${found.slice(0, 4).join('; ')}`);
   if (buried > allowed.buried + 0.05) problems.push(`${room}: ${buried.toFixed(1)} m² of wall is drawn inside another wall, ${allowed.buried} allowed`);
   if (found.length < allowed.pairs || buried < allowed.buried - 0.15) problems.push(`${room} is better than its line in STILL_BOXES (${found.length} pairs, ${buried.toFixed(1)} m²): take the line down to that`);
