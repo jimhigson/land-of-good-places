@@ -1,7 +1,7 @@
 import type { BufferGeometry, Mesh } from 'three';
 import { smoothstep } from '../../core/mathUtils';
 import type { Mover, Physics, Solid } from '../../physics/Physics';
-import { SUITE, SUITE_WARDROBE, SUITE_WARDROBE_APRON, SUITE_WARDROBE_DOOR_REACH, SUITE_WARDROBE_FRONT_Z } from './layout';
+import { SUITE, SUITE_WARDROBE, SUITE_WARDROBE_APRON, SUITE_WARDROBE_DOOR_REACH, SUITE_WARDROBE_FRONT_Z, type SUITE_WARDROBE_STAND } from './layout';
 
 /**
  * **Her wardrobe's two doors**: shut while nobody uses it, open as she comes
@@ -26,13 +26,13 @@ import { SUITE, SUITE_WARDROBE, SUITE_WARDROBE_APRON, SUITE_WARDROBE_DOOR_REACH,
 export const WARDROBE_SWING_SECONDS = 0.45;
 /**
  * How far outside the walk-in band's front, and to the side of the case, she is
- * as they open. No further: her bedroom's south wall is 1.5 m from that band,
- * and past `LEAVES_BY` more she must have somewhere to be, or they never shut.
+ * as they open. With `LEAVES_BY` it is short of where she is left when she has
+ * walked out ({@link SUITE_WARDROBE_STAND}), so they shut behind her there.
  */
-const COMES_WITHIN = 0.8;
+const COMES_WITHIN = 0.6;
 const SIDE_WITHIN = 0.5;
 /** They shut once she is this much further off than that. */
-const LEAVES_BY = 0.25;
+const LEAVES_BY = 0.15;
 /** Room left round a door's sweep. */
 const CLEAR = 0.1;
 

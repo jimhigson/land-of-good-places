@@ -2193,9 +2193,9 @@ export const SUITE_WARDROBE_APRON = PLAYER_RADIUS;
  * **In front of its open doors**, `facing` the room (`facing` 0 looks along +Z,
  * `Player.facing`): outside the walk-in band by her radius and a little. The
  * deep link `/hotel-wardrobe` stands her here turned the other way, facing it,
- * a step from the band. (It was where "All done!" left her, before her
- * wardrobe became a camera scene that leaves her where she was dressed —
- * {@link SUITE_WARDROBE_DRESSING_SPOT}.)
+ * a step from the band. And where she is once "All done!" has walked her out of
+ * it (`ui/StepOut.ts`), facing out: past its doors, which shut behind her, so
+ * whichever way she pushes next there is floor.
  */
 export const SUITE_WARDROBE_STAND = {
   x: SUITE_WARDROBE.x,
@@ -2209,9 +2209,8 @@ export const SUITE_WARDROBE_STAND = {
  * to the camera"* (`ui/DressUpScene.ts`). In the middle of it across, clear of
  * the clothes on the rail at its back by her radius and a little, so they hang
  * behind her in the picture; as far back as that allows, so the camera has
- * the whole room in front of her to stand in. Inside the walk-in band, so
- * stood here when she is done she does not walk straight back in — she has to
- * walk out first.
+ * the whole room in front of her to stand in. She does not stay here when she
+ * is done: {@link SUITE_WARDROBE_STAND}.
  */
 export const SUITE_WARDROBE_DRESSING_SPOT = {
   x: SUITE_WARDROBE.x,

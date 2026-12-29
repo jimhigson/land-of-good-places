@@ -681,7 +681,7 @@ export class Hotel implements GameSystem {
   }
 
   /** Where she is dressed in her wardrobe, in the world — `HotelInterior.dressingSpot`. */
-  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number } | null {
+  dressingSpot(): ReturnType<HotelInterior['dressingSpot']> {
     return this.interior?.dressingSpot() ?? null;
   }
 

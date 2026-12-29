@@ -2497,7 +2497,7 @@ export class HotelInterior {
    * ({@link SUITE_WARDROBE_DRESSING_SPOT}), and how far in front of her the
    * camera may stand (`ui/DressUpScene.ts`). `null` unless she is in the suite.
    */
-  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number } | null {
+  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number; readonly out: { readonly x: number; readonly z: number } } | null {
     if (!this.player || !this.inside || this.currentRoom() !== SUITE) return null;
     const spot = SUITE_WARDROBE_DRESSING_SPOT;
     return {
@@ -2506,6 +2506,7 @@ export class HotelInterior {
       z: SUITE.originZ + spot.z,
       facing: spot.facing,
       reach: SUITE_WARDROBE_DRESSING_REACH,
+      out: { x: SUITE.originX + SUITE_WARDROBE_STAND.x, z: SUITE.originZ + SUITE_WARDROBE_STAND.z },
     };
   }
 
