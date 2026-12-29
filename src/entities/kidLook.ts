@@ -105,10 +105,11 @@ export function kidLookOf(state: Readonly<GameState>): KidLook {
   };
 }
 
-/** A fresh kid built and dressed as `look`, standing still. */
-export function createKidWithLook(look: KidLook): KidHandle {
+/** A fresh kid built and dressed as `look`, standing still, or sat in her wheelchair. */
+export function createKidWithLook(look: KidLook, { wheelchair = false }: { readonly wheelchair?: boolean } = {}): KidHandle {
   const kid = createKid({
     seasonalHat: false,
+    wheelchair,
     skin: look.skin,
     hair: look.hair,
     hairStyle: look.hairStyle,
