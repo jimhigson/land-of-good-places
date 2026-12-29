@@ -175,15 +175,17 @@ export function worldPlanClaims(): GroundClaims {
 /** Ground somebody may walk on: the park's own, to a little past the wall. */
 const walkedOn = (x: number, z: number): boolean => PARK_BOUNDARY.distanceToEdge(x, z) > -4;
 
+/** Decisions the ground follows. */
+type ToTry = Partial<Pick<PlanState, 'layout' | 'train' | 'pathGraph'>>;
+
 /**
  * **Shapes the ground for what is decided so far** (`hills.ts`): every plot's
  * level pad, the platforms' and the railway's bed once there is a railway, the
- * paths' beds once there are paths. So whatever is chosen next is chosen on the
+ * paths' beds once there are paths, and the bare hills before any. So whatever is chosen next is chosen on the
  * ground as it will be.
  */
-function shapeForDecisions(graph: PathGraph | undefined = state.pathGraph, train: TrainDecision | undefined = state.train): void {
-  const { layout } = state;
-  if (!layout) return;
+function shapeForDecisions({ layout = state.layout, train = state.train, pathGraph: graph = state.pathGraph }: ToTry = {}): void {
+  if (!layout) return shapeGround([], []);
   shapeGround(
     [...padsOfLayout(layout), ...(train ? padsOfStations(train.stations) : [])],
     [...(train ? [railwayBed(train.route)] : []), ...(graph?.edges ?? []).map((edge) => pathBed(edge.route))],
@@ -192,12 +194,12 @@ function shapeForDecisions(graph: PathGraph | undefined = state.pathGraph, train
 }
 
 /**
- * The ground with `graph`'s paths or `train`'s railway graded into it, for the
- * search to judge before it takes them; with neither, as it is decided so far. {@link setPathGraph} or {@link clearPlanDecision}
+ * The ground with a decision not taken yet, for the search to judge before it
+ * takes it; with none, as it is decided so far. {@link setPathGraph} or {@link clearPlanDecision}
  * follows and says what it is to be.
  */
-export function shapeGroundToTry(graph?: PathGraph, train?: TrainDecision): void {
-  shapeForDecisions(graph, train);
+export function shapeGroundToTry(tried: ToTry = {}): void {
+  shapeForDecisions(tried);
 }
 
 /**
@@ -240,9 +242,7 @@ export function clearPlanDecision(key: keyof PlanState): void {
     delete state.pathLattice;
     resetPathsState();
   }
-  // With no plots the hills are as they were, for the next layout to be drawn on.
-  if (key === 'layout') shapeGround([], []);
-  if (key === 'pathGraph' || key === 'train') shapeForDecisions();
+  if (key === 'layout' || key === 'pathGraph' || key === 'train') shapeForDecisions();
 }
 
 /**

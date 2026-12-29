@@ -86,7 +86,7 @@ import { HAZARD_LAYOUT } from '../../src/world/railRace/simulate';
 import { drawnQuadCutsRailCorridor, inRailCorridor, railCorridorAt } from './paths';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
-import { railRaceStationPier } from '../../src/world/railRace/station';
+import { railRaceStationPier, railRaceStationSitePier } from '../../src/world/railRace/station';
 import { planRaceBars } from '../../src/world/railRace/simulate';
 import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, shapeGroundToTry, type TrainDecision } from '../../src/world/parkPlan';
 import { LAWN_GRADE_MOST, PATH_GRADE_MOST, RAIL_GRADE_MOST, HILLS_TOO_STEEP, steepestAlong, steepestGround, type SteepPlace } from '../../src/world/gentleGround';
@@ -396,8 +396,17 @@ function builders(): readonly FeatureBuilder[] {
         restart,
         move && plot ? { entry: plot, dx: move.dx, dz: move.dz } : undefined,
       );
-      if (outcome.kind === 'layout') return outcome.layout;
-      return refusal(`layout restart ${restart}: ${outcome.reason}`);
+      if (outcome.kind !== 'layout') return refusal(`layout restart ${restart}: ${outcome.reason}`);
+      // Every candidate was judged on the bare hills. Now all of them have
+      // their level ground: is there a cliff between two, and does the Rail
+      // Race's platform still meet its track?
+      yield 0;
+      const { layout } = outcome;
+      shapeGroundToTry({ layout });
+      const station = layout.entries.get(RAIL_RACE_STATION_PLOT_ID);
+      const why = tooSteep([])?.toString() ?? (station && railRaceStationSitePier(station.x, station.z).refusal);
+      shapeGroundToTry();
+      return why ? refusal(`layout: ${why}`) : layout;
     },
     set(layout) {
       pathRefusals().clear();
@@ -515,7 +524,7 @@ function builders(): readonly FeatureBuilder[] {
       // The plots' levels are settled already, so where the loop would have to
       // climb from one to another too fast it is the loop that is wrong.
       yield 0;
-      shapeGroundToTry(undefined, train);
+      shapeGroundToTry({ train });
       const climb = tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }]);
       shapeGroundToTry();
       if (climb) return refusal(`railway loop: ${climb}`, { consumed: ['layout'] });
@@ -985,7 +994,7 @@ function builders(): readonly FeatureBuilder[] {
       // or a bank squeezed between two levels too close together, so the plot
       // nearest it is what moves.
       yield 0;
-      shapeGroundToTry(graph);
+      shapeGroundToTry({ pathGraph: graph });
       const climb = tooSteep(graph.edges.map((edge, index) => ({ what: 'a path', name: edge.route.name, most: PATH_GRADE_MOST, ...steepestAlong(drawnLines[index] as [number, number][]) })));
       if (climb) return refusal(`paths: ${climb}`, { consumed: ['layout'], at: climb });
       // **The Sky Cruiser still flies over the ground**, now the paths are
