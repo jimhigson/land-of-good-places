@@ -30,9 +30,13 @@ const RIPIKA_MID = -0.15;
 /** The alien's saucer is under it, and not to be cut off. */
 const ALIEN_MID = -0.115;
 
-/** Where RiPika waits while the others are by, and how far off: on an upright screen between them and the words over them, beside them on a wide one. */
-const UPRIGHT_REST = [6, 0.31, 22] as const;
-const WIDE_REST = [27, 0.12, 16] as const;
+/**
+ * Where RiPika waits while the others are by, and how far off: to the left of the
+ * alien's head and over its hand on an upright screen, out beyond its hand on a
+ * wide one, and never behind it.
+ */
+const UPRIGHT_REST = [17, 0.31, 22] as const;
+const WIDE_REST = [35, 0.1, 16] as const;
 
 const ripika = ([bearing, up, away]: readonly [number, number, number]): readonly Key[] => [
   [-1.5, -40, 0.25, 90, 0.5],
@@ -40,6 +44,9 @@ const ripika = ([bearing, up, away]: readonly [number, number, number]): readonl
   [4, 0, RIPIKA_MID, 4.6, 0],
   [6.8, 1, RIPIKA_MID, 4.6, -0.1],
   [9.6, bearing, up, away, 0],
+  // Aside a little more as the alien lifts both its arms to her.
+  [12.6, bearing + 3, up, away, 0],
+  [17, bearing + 1, up, away, 0],
   [30, bearing + 1, up, away, 0],
   [34, bearing + 45, up + 0.2, 22, 0.6],
   [40, bearing + 70, up + 0.3, 160, 0.6],
@@ -53,8 +60,9 @@ const OTHERS: Readonly<Record<Exclude<FriendId, 'ripika'>, readonly Key[]>> = {
     [17.6, -70, 0.1, 16, 0.5],
     [23, -110, 0.3, 170, 0],
   ],
+  // From the left: the alien, still answering her, goes off to the right.
   nebula: [
-    [13, -30, 0.2, 230, 0],
+    [13, 70, 0.2, 230, 0],
     [17.4, -1, MID, 15.6, 0],
     [20.2, 0, MID, 15.3, 0],
     [22.9, 0, MID, 15.6, 0],

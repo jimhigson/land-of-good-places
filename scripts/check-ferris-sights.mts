@@ -19,6 +19,9 @@
  * across the screen and back, in her sight all the while, before she taps and
  * further after.
  *
+ * And nothing else in the show is behind the alien or touching it, in any car on
+ * any screen, from when she is asked to wave until it has answered her.
+ *
  * In the way are the car, its pet, whatever else is drawn round her, and the
  * words at the top of the screen while they are up. What is said of a thing is
  * said only while the thing is in the front window, on either screen.
@@ -27,7 +30,7 @@ import './headless-dom.mjs';
 import './headless-canvas.mjs';
 import './lib/eagerInteriors.mts';
 import { setViewport } from './headless-dom.mjs';
-import { InstancedMesh, Mesh, Raycaster, Sphere, Vector3, type Material, type Object3D } from 'three';
+import { InstancedMesh, Matrix4, Mesh, Raycaster, Sphere, Vector3, type Camera, type Material, type Object3D } from 'three';
 import { FerrisWheelRide } from '../src/world/ferrisWheel/FerrisWheelRide.ts';
 import { CAR_KINDS } from '../src/minigames/ferrisWheel/carPlan.ts';
 import { SPACE_FROM, SPACE_TO } from '../src/minigames/ferrisWheel/flight.ts';
@@ -59,6 +62,9 @@ const WAVES_BACK = 0.3;
 /** How many of the points that move the most are looked for, and how often they must be in sight. */
 const HAND_POINTS = 24;
 const IN_SIGHT = 0.8;
+/** The least between the alien and anything else in the show, as a share of the shorter side; and how long after she is asked she waves, seconds: at once, and slowly. */
+const APART = 0.01;
+const WAVES_AFTER = [0.2, 2] as const;
 /** How often a friend is looked at, seconds. */
 const LOOK = 0.5;
 const ITEMS = ['alien', 'nebula', 'ripika', 'turtles', 'moon', 'earth', 'planet:0', 'planet:1', 'planet:2'] as const;
@@ -357,6 +363,75 @@ for (const { name, width, height } of SCREENS) {
     `${name}: waved to, it swings ${percent(back.far)} (${WAVES_BACK * 100}% is the least, and more than before), in sight ${percent(back.seen)} of the time`,
   );
   ride.dispose();
+}
+
+// --- nothing behind the alien ---------------------------------------------------------------
+/** Where every other point of what is drawn of it is on the screen, pixels; only those on it. */
+function drawnAt(root: Object3D, camera: Camera, width: number, height: number): [number, number][] {
+  const at = new Vector3();
+  const [one, whole] = [new Matrix4(), new Matrix4()];
+  const points: [number, number][] = [];
+  root.traverseVisible((node) => {
+    if (!(node instanceof Mesh) || node.name === 'hit') return;
+    const count = node.geometry.getAttribute('position').count;
+    for (let k = 0; k < (node instanceof InstancedMesh ? node.count : 1); k += 1) {
+      whole.copy(node.matrixWorld);
+      if (node instanceof InstancedMesh) {
+        node.getMatrixAt(k, one);
+        whole.multiply(one);
+      }
+      for (let i = 0; i < count; i += 2) {
+        node.getVertexPosition(i, at).applyMatrix4(whole).project(camera);
+        if (at.z < 1 && Math.abs(at.x) < 1 && Math.abs(at.y) < 1) points.push([((at.x + 1) * width) / 2, ((1 - at.y) * height) / 2]);
+      }
+    }
+  });
+  return points;
+}
+
+for (const kind of CAR_KINDS) for (const { name, width, height } of SCREENS) {
+  let [least, whose, when, looks] = [Infinity, '', 0, 0];
+  for (const after of WAVES_AFTER) {
+    const ride = new FerrisWheelRide(null as never, new Proxy({}, { get: (_, hook) => (hook === 'carAtThePad' ? () => 0 : () => {}) }) as never);
+    ride.attachPlayer(rider());
+    ride.askForCar(kind);
+    ride.requestBoard();
+    ride.rideView!.resize(width, height);
+    const { camera } = ride.rideView!;
+    const inside = ride as unknown as Inside;
+    let [asked, answered] = [Infinity, Infinity];
+    ride.onMoment = (moment) => {
+      if (moment.kind !== 'shout') return;
+      if (/the alien to wave/.test(moment.text)) asked = inside.clock;
+      if (/alien waves back/.test(moment.text)) answered = inside.clock + (moment.seconds ?? 2.4);
+    };
+    for (let frame = 0; inside.clock < Math.min(answered, SPACE_FROM + 20); frame += 1) {
+      const press = answered === Infinity && inside.clock > asked + after;
+      ride.update({ dt: 1 / 30, elapsed: frame / 30, input: { justPressed: (key: string) => press && key === 'jump' } } as unknown as FrameContext);
+      if (asked === Infinity || frame % 6 !== 0) continue;
+      ride.group.updateMatrixWorld(true);
+      const alien = drawnAt(inside['alien']!.root, camera, width, height);
+      if (alien.length < 100) throw new Error(`check:ferris-sights: only ${alien.length} points of the alien are on the screen while it answers`);
+      looks += 1;
+      for (const item of ITEMS) {
+        // The Earth is under everything.
+        if (item === 'alien' || item === 'earth') continue;
+        const root = inside[item]?.root ?? inside['space']!.root.getObjectByName(item);
+        if (!root) throw new Error(`check:ferris-sights: no ${item} in the show`);
+        if (!root.visible) continue;
+        for (const [x, y] of drawnAt(root, camera, width, height)) for (const [ax, ay] of alien) {
+          const gap = Math.hypot(x - ax, y - ay);
+          if (gap < least) [least, whose, when] = [gap, item, inside.clock - SPACE_FROM];
+        }
+      }
+    }
+    if (answered === Infinity) throw new Error('check:ferris-sights: the alien never answered');
+    ride.dispose();
+  }
+  say(
+    looks > 20 && least >= APART * Math.min(width, height),
+    `${kind} ${name}: nothing is behind the alien while it answers: nearest is ${whose || 'nothing'}, ${least.toFixed(0)} px off at ${when.toFixed(1)} s in space (${(APART * Math.min(width, height)).toFixed(0)} is the least)`,
+  );
 }
 
 for (const kind of CAR_KINDS) {
