@@ -21,8 +21,8 @@ import { markShared } from './style/materials';
  * and freed when the last one ends.
  */
 
-/** How far a curve may be from true, metres: a pixel and a half on a phone in the wardrobe. */
-export const CLOSE_UP_OFF = 0.002;
+/** How far a curve may be from true, metres: a pixel and a half or so on a phone in the wardrobe. */
+export const CLOSE_UP_OFF = 0.0025;
 /** How long a frame may spend making shapes, milliseconds. */
 const EACH_FRAME = 2;
 
@@ -64,6 +64,8 @@ export class CloseUp {
   /** What each mesh's shape is made to: its own, or `null` when it is left alone. */
   private readonly wants = new Map<Mesh, { readonly from: BufferGeometry; readonly key: string; readonly off: number }>();
   private work: { readonly key: string; readonly steps: Generator<undefined, BufferGeometry | null> } | null = null;
+  /** She has been all smooth once: from then on she is so at once, but for what is new. */
+  private shown = false;
   private ended = false;
 
   constructor(off = CLOSE_UP_OFF) {
@@ -73,8 +75,9 @@ export class CloseUp {
 
   /**
    * Makes what `root` shows and has no smooth shape for yet, for `ms` at most,
-   * and once there is nothing left to make, puts them all on. What is made
-   * already goes on at once. Every frame, so a hat put on is made too. Says
+   * and once there is nothing left to make, puts them all on, in one frame.
+   * After that, when she is built afresh in other clothes, what is made
+   * already goes on at once and only what is new waits. Every frame. Says
    * whether all of her is smooth.
    */
   update(root: Object3D, ms = EACH_FRAME): boolean {
@@ -91,10 +94,12 @@ export class CloseUp {
       if (smooth) ready.push([mesh, smooth]);
       else if (smooth === undefined) late.push(mesh);
     });
-    for (const [mesh, smooth] of ready) this.wear(mesh, smooth);
+    if (this.shown) for (const [mesh, smooth] of ready) this.wear(mesh, smooth);
     for (const mesh of late) {
       if (!this.make(this.want(mesh), until)) return false;
     }
+    if (!this.shown) for (const [mesh, smooth] of ready) this.wear(mesh, smooth);
+    this.shown = true;
     for (const mesh of late) {
       const smooth = made.get(this.want(mesh).key);
       if (smooth) this.wear(mesh, smooth);

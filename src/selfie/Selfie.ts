@@ -1,4 +1,5 @@
 import { Color, MathUtils, Matrix4, PerspectiveCamera, Quaternion, SRGBColorSpace, Vector3, type Object3D } from 'three';
+import { CloseUp } from '../art/closeUp';
 import { createSelfiePhone } from '../art/models/selfiePhone';
 import { smoothstep } from '../core/mathUtils';
 import { RideGlide } from '../core/rideGlide';
@@ -156,6 +157,7 @@ export class Selfie {
   readonly camera: PerspectiveCamera;
   private readonly host: SelfieHost;
   private readonly glide = new RideGlide();
+  private readonly closeUp = new CloseUp();
   /** Where the camera is going: over the top of the phone, then into it. */
   private readonly comingIn = new PerspectiveCamera();
   private readonly phone = createSelfiePhone();
@@ -253,6 +255,7 @@ export class Selfie {
       return;
     }
     this.pose();
+    this.closeUp.update(this.host.player.model.root);
     this.advanceCamera();
   }
 
@@ -273,6 +276,7 @@ export class Selfie {
   end(): void {
     if (this.ended) return;
     this.unpose();
+    this.closeUp.end();
     this.ended = true;
     this.print?.dispose();
     this.print = null;

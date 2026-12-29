@@ -69,6 +69,8 @@ const END = 10;
 const SURFACES = 9;
 
 function meet(ends: Float64Array, at: number, x: number, y: number, z: number): void {
+  // A corner of nothing but slivers faces nowhere, and says nothing.
+  if (x * x + y * y + z * z < 0.25) return;
   const surfaces = ends[at + SURFACES]!;
   if (surfaces === 0) {
     ends[at] = ends[at + 3] = x;
