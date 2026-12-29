@@ -2,7 +2,7 @@ import { ANCHORS_BY_ID } from '../../world/anchors';
 import { lazyView } from '../../boot/lazyView';
 import { registerPlanCache } from '../../boot/planCaches';
 import { ferrisGroundPoint } from './approach';
-import { ferrisExitSpot, ferrisGateFacing, ferrisKioskSide } from './wheelPlan';
+import { ferrisExitSpot, ferrisGateFacing, ferrisKioskSide, ferrisTalkSpot, ferrisWayIn } from './wheelPlan';
 
 /**
  * Where the Space Ferris Wheel sets a rider down, and the way she then faces:
@@ -26,6 +26,26 @@ function ferrisExit(): FerrisExit {
   return { x, z, facing: ferrisGateFacing(position, entrance) };
 }
 export const FERRIS_WHEEL_EXIT: FerrisExit = lazyView(() => (ferrisExitMemo ??= ferrisExit()));
+
+/** Where she stands to talk to its keeper, in the world ({@link ferrisTalkSpot}). */
+export interface FerrisTalkSpot {
+  readonly x: number;
+  readonly z: number;
+  /** From there to the target she gets in at ({@link ferrisWayIn}). */
+  readonly wayIn: readonly { readonly x: number; readonly z: number }[];
+}
+let ferrisTalkMemo: FerrisTalkSpot | null = null;
+function ferrisTalk(): FerrisTalkSpot {
+  const { position, entrance } = ANCHORS_BY_ID.ferrisWheel;
+  const side = ferrisKioskSide(position, entrance);
+  const ground = (spot: readonly [number, number]): { x: number; z: number } => {
+    const [x, z] = ferrisGroundPoint(position, entrance, ...spot);
+    return { x, z };
+  };
+  return { ...ground(ferrisTalkSpot(side)), wayIn: ferrisWayIn(side).map(ground) };
+}
+export const FERRIS_TALK: FerrisTalkSpot = lazyView(() => (ferrisTalkMemo ??= ferrisTalk()));
 registerPlanCache(() => {
+  ferrisTalkMemo = null;
   ferrisExitMemo = null;
 });

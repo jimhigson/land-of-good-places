@@ -11,6 +11,7 @@ import { spookyHouseDoorBand } from '../world/spookyHouse/layout';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
 import type { KeeperFace } from '../world/KeeperFaces';
+import type { Talker } from '../world/ferrisWheel/boothTalk';
 import { createTicketBoothProp } from '../world/ticketBooth/prop';
 import { createFerrisKioskProp } from './ferrisWheel/kioskProp';
 import { KEEB_HOUSE_TOP_Y } from '../world/keebHouse/dimensions';
@@ -410,6 +411,11 @@ export class MiniGameStalls implements GameSystem {
     this.props[this.stalls.findIndex((stall) => stall.definition.id === id)]?.openDoor?.(share);
   }
 
+  /** The keeper of a booth that talks to her. */
+  talkerAt(id: string): Talker | null {
+    return this.props[this.stalls.findIndex((stall) => stall.definition.id === id)]?.talker ?? null;
+  }
+
   attachPlayer(player: Player): void {
     this.player = player;
   }
@@ -474,6 +480,8 @@ interface BoothProp {
   readonly root: Group;
   /** Where its keeper looks. */
   readonly keeperFace?: KeeperFace;
+  /** Its keeper, for a talk with her (`world/ferrisWheel/boothTalk.ts`). */
+  readonly talker?: Talker;
   /**
    * `elapsed` for idle animation that keeps breathing behind the pause screen
    * (a flag's flutter); `dt` for anything that should hold still when the

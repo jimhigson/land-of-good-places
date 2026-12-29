@@ -13,7 +13,7 @@ import type { Dust } from './dust';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { FIRE_LEFT_BEHIND, HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
 import { closeBy, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
-import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
+import { FERRIS_TALK, FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
 import { fitOutsideView, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
 import { type CarKind, CAR_COUNT, PLAYER_FEET_Y, PLAYER_SEAT_X, PLAYER_SEAT_Z, carKindAt } from '../../minigames/ferrisWheel/carPlan';
 import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
@@ -32,6 +32,8 @@ import { FERRIS_SHOW } from '../interiors';
  */
 const STAND_UPRIGHT = { off: 7.5, round: 0 } as const;
 const STAND_WIDE = { off: 12, round: -2.05 } as const;
+/** How far from the booth `/ferris` starts her, metres. */
+const WALK_UP = 4.6;
 
 /** How far she may have moved since her press for the first boarding to still go ahead, in metres. */
 const BOARD_STAY_RADIUS = 1;
@@ -563,6 +565,23 @@ export class FerrisWheelRide implements GameSystem {
     return this.wanted !== null;
   }
 
+  /** `/ferris`: stands her a short run from the booth, so that she is seen running up to it. */
+  requestWalkUp(): boolean {
+    const player = this.player;
+    if (!player || player.riding) return false;
+    const { facing } = FERRIS_WHEEL_EXIT;
+    for (let step = 0; step < 40; step += 1) {
+      const out = WALK_UP - Math.floor(step / 8) * 0.5;
+      const bearing = facing + Math.ceil((step % 8) / 2) * (step % 2 ? 0.15 : -0.15);
+      const x = FERRIS_TALK.x + Math.sin(bearing) * out;
+      const z = FERRIS_TALK.z + Math.cos(bearing) * out;
+      if (!this.physics.groundClear(x, z, PLAYER_RADIUS, KID_HEIGHT)) continue;
+      player.teleport(x, z, bearing + Math.PI);
+      return true;
+    }
+    return false;
+  }
+
   /** `/ferris-wheel`: stands her on clear ground by the wheel, facing it, with all of it in view. */
   requestStand(): boolean {
     const player = this.player;
@@ -583,6 +602,13 @@ export class FerrisWheelRide implements GameSystem {
 
   /** Asks her which car (`Game` puts the pictures up). Absent: she gets into the one at the launch pad. */
   onChoose: ((last: CarKind | null, pick: (kind: CarKind) => void) => void) | null = null;
+  /** The keeper has sent her in to her car, so she need not stay where she chose it; and she is still on her way. */
+  held: () => boolean = () => false;
+  walkingIn: () => boolean = () => false;
+  /** Her car is coming, or it is about to have her. */
+  get boarding(): boolean {
+    return this.coming !== null || this.fetchingShow || this.riding;
+  }
   /** The kind she chose last, lit the next time. */
   private last: CarKind | null = null;
   /** The car being brought round for her, and where she stood when she asked. */
@@ -607,8 +633,8 @@ export class FerrisWheelRide implements GameSystem {
   private awaitCar(): void {
     const { coming } = this;
     if (!coming) return;
-    if (!stillAtTheKiosk(this.player, coming.from)) this.coming = null;
-    else if (!this.world.bringingCar()) {
+    if (!this.held() && !stillAtTheKiosk(this.player, coming.from)) this.coming = null;
+    else if (!this.world.bringingCar() && !this.walkingIn()) {
       this.coming = null;
       this.board();
     }

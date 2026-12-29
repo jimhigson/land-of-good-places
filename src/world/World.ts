@@ -1627,6 +1627,8 @@ export class World implements GameSystem {
     ['railRacer', () => this.railRace.requestBoard()],
     ['skyCruiser', () => this.coaster.requestBoard()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
+    // A short run from its booth, to be seen running up to it (`/ferris`).
+    ['spaceFerrisWheelWalkUp', () => this.ferrisWheel.requestWalkUp()],
     // In front of it, looking (`/ferris-wheel`).
     ['spaceFerrisWheelStand', () => this.ferrisWheel.requestStand()],
     // The hot air balloon has no booth; this id is its deep link's (`/balloon`).

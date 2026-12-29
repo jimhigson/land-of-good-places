@@ -15377,7 +15377,8 @@ const EXIT_NEAR_BOOTH = 6;
  * 5. **The path runs right up to it**: {@link PIER_PAVED} of the pier's front is
  *    met by paving, and her serving spot stands on it.
  * 6. **Where she gets off** is on that paving, clear for her body, not on the
- *    serving spot, and within {@link EXIT_NEAR_BOOTH} of it.
+ *    serving spot, and within {@link EXIT_NEAR_BOOTH} of it. Where the ride's
+ *    own code sets her down is what is measured, and the paths' node must be it.
  */
 const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
   const wrong: string[] = [];
@@ -15389,10 +15390,11 @@ const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
   const anchor = wheel?.parent?.userData.anchor as { readonly entrance: readonly [number, number] } | undefined;
   const deck = wheel?.getObjectByName('ferris-deck');
   const pier = kiosk?.group.getObjectByName('ferris-pier');
-  const exit = facts.exits.find((node) => node.id === 'exit-ferrisWheel');
+  const exit = facts.ferrisSetsDownAt;
+  const node = facts.exits.find(({ id }) => id === 'exit-ferrisWheel');
   const parts = new Map(['ferris-kiosk-booth', 'ferris-kiosk-fins', 'ferris-gate-post', 'ferris-gate-beam', 'ride-sign'].map((name) => [name, kiosk?.group.getObjectByName(name)]));
-  const missing = [...Object.entries({ kiosk, wheel, anchor, 'ferris-deck': deck, 'ferris-pier': pier, exit }), ...parts].filter(([, found]) => !found).map(([name]) => name);
-  if (!kiosk || !wheel || !anchor || !deck || !pier || !exit || missing.length > 0) return [`seed ${facts.seed}: no ${missing.join(', ')} in the built park, so the ferris wheel's way in was not measured`];
+  const missing = [...Object.entries({ kiosk, wheel, anchor, 'ferris-deck': deck, 'ferris-pier': pier, 'exit-ferrisWheel': node }), ...parts].filter(([, found]) => !found).map(([name]) => name);
+  if (!kiosk || !wheel || !anchor || !deck || !pier || !node || missing.length > 0) return [`seed ${facts.seed}: no ${missing.join(', ')} in the built park, so the ferris wheel's way in was not measured`];
   root.updateMatrixWorld(true);
 
   /** A drawn thing's vertices in the wheel's own frame, and their box. */
@@ -15512,6 +15514,8 @@ const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
   }
   if (frontPaved < PIER_PAVED) say(`the paving meets ${frontPaved.toFixed(2)} m of the ferris pier's ${(drawnPier.box.max.z - drawnPier.box.min.z).toFixed(1)} m front, less than ${PIER_PAVED} m: the path stops short of the ride`);
   if (!paved(kiosk.standX, kiosk.standZ)) say(`the ferris booth's serving spot ${fmt([kiosk.standX, kiosk.standZ])} is not on the paving`);
+  const apart = Math.hypot(exit.x - node.x, exit.z - node.z);
+  if (!(apart < 0.05)) say(`the ferris wheel puts her down ${apart.toFixed(2)} m from where the park's paths have its exit`);
   const off = Math.hypot(exit.x - kiosk.standX, exit.z - kiosk.standZ);
   if (!paved(exit.x, exit.z)) say(`the ferris wheel puts her down at ${fmt([exit.x, exit.z])}, off the paving`);
   if (!facts.isStandable(exit.x, exit.z)) say(`the ferris wheel puts her down at ${fmt([exit.x, exit.z])}, where her body does not fit`);

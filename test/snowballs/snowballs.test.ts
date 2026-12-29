@@ -118,6 +118,8 @@ function stand(room: number, onPath = false): void {
 
 /** Puts children who are doing nothing else round her: the first straight ahead. */
 function gather(count: number, out = 5): NpcCharacter[] {
+  // Who is on a bench or a ride just now is up to them: waited for, not counted on.
+  step(60, () => world.npcs.children.filter(free).length >= count);
   const near = world.npcs.children.filter(free).slice(0, count);
   expect(near).toHaveLength(count);
   near.forEach((child, i) => {
@@ -255,10 +257,11 @@ describe('throwing it', () => {
   it('has a child hit off the snow go to some and throw from there', () => {
     stand(2, true);
     const [child] = gather(1);
-    child!.setDown(player.position.x + sin(player.facing) * 1.6, player.position.y, player.position.z + cos(player.facing) * 1.6);
-    const them = world.snowballs.whose(child!.position)!;
     player.snowArm.scoop();
     step(1);
+    // Just before the throw: a second is long enough to wander out of its way.
+    child!.setDown(player.position.x + sin(player.facing) * 1.6, player.position.y, player.position.z + cos(player.facing) * 1.6);
+    const them = world.snowballs.whose(child!.position)!;
     world.snowballs.throwIt();
     expect(step(2, () => them.hitBy !== null)).toBe(true);
     expect(park.onSnowyGrass(child!.position)).toBe(false);
