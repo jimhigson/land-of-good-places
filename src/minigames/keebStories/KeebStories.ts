@@ -1,3 +1,4 @@
+import { CloseUp } from '../../art/closeUp';
 import { outfitToDraw, measurePetFit, wearOutfit } from '../../art/models/petClothes';
 import { FIGURE_KIT } from '../../art/models/pets';
 import { createKidWithLook, kidLookOf } from '../../entities/kidLook';
@@ -29,9 +30,11 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
   const asset = await kit.loadKeebKerbAsset('hero');
   // A link to look at his mouth by: `/keeb-dinner?mouth`.
   const mouthOnly = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mouth');
+  const her = createKidWithLook(kidLookOf(state), { wheelchair: story.afoot && state.player.wheelchair });
+  const closeUp = new CloseUp();
   const stage = (mouthOnly ? stageMouth : story.stage)({
     him: kit.createKeebKerbGlbFigure(asset, { outlines: true, earPhysics: kit.TUNING }),
-    her: createKidWithLook(kidLookOf(state), { wheelchair: story.afoot && state.player.wheelchair }),
+    her,
     guests: out.flatMap((item) => {
       const handle = shopItem(item.id)?.model();
       if (!handle) return [];
@@ -42,6 +45,8 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     }),
     calm: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
   });
+
+  await closeUp.ready(her.root);
 
   const lines = linesFor(story.lines, out.length);
   let context: MiniGameContext | null = null;
@@ -68,6 +73,7 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
       if (counts && last < story.end && at >= story.end) sawStory(name);
       last = at;
       stage.pose(at, dt);
+      closeUp.update(her.root);
       const line = lines.find(({ from, to }) => at >= from && at < to);
       say?.show(line?.says ?? null, stage.crown, stage.camera);
       if (elapsed >= story.end) context?.finish({ id: 'keebHouse', outcome: 'finished', seconds: elapsed });
@@ -75,6 +81,7 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
     resize: stage.resize,
     dispose() {
       say?.dispose();
+      closeUp.end();
       stage.dispose();
     },
   };

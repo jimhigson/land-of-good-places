@@ -256,7 +256,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
 
   /** Nobody of hers is on the scene's floor ({@link keepOffStage}). */
   get stageClear(): boolean {
-    return this.members.every((m) => m.waiting || !m.placed || !this.onStage(m.root.position.x, m.root.position.z, PARADE_MEMBER_RADIUS));
+    return this.members.every((m) => m.waiting || !m.placed || !this.onStage(m.root.position.x, m.root.position.z, m.bodyRadius));
   }
 
   /** The bushes some of her pets play in ({@link BushPlay}), told once by `World`. */
