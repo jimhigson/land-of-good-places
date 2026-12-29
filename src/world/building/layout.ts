@@ -1315,7 +1315,9 @@ export interface ShopUnitDefinition {
    * (`ui/thingIcon.ts`).
    */
   readonly showcase?: string;
-  /** Two of the things it sells, by catalogue id, painted either side of its name on the board over it. */
+  /** What its chip says, where that is not "See the …!". */
+  readonly chip?: string;
+  /** Two of the things it sells, by catalogue id (or `icon:` and a drawing of `core/icons.ts`), painted either side of its name on the board over it. */
   readonly pictures: readonly [string, string];
   /** The emoji its chip and panel fall back to where no picture can be drawn (no WebGL). */
   readonly glyph: IconName;
@@ -1518,7 +1520,7 @@ interface MarketRow {
 }
 
 /**
- * # Four along the back wall, three in front of them
+ * # Four along the back wall, four in front of them
  *
  * Jim, of a market of small stalls huddled in the middle (#446): *"Market
  * stalls are all clumped together in the middle of a large room — spread them
@@ -1530,11 +1532,12 @@ interface MarketRow {
  *
  * The front row stands half a pitch along from the back one, so from the aisle
  * you look through a gap and see another stall. South of it the front door, the
- * roundel and its planters have the floor.
+ * roundel and its planters have the floor. Its fourth, a pitch further west than
+ * the back row goes, was free until the T-shirt stall ({@link SHIRT_STALL}).
  */
 const MARKET_ROWS: readonly MarketRow[] = [
   { z: MARKET_BACK_Z, yaw: FACE_SOUTH, cols: [-1.5, -0.5, 0.5, 1.5] },
-  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1, 0, 1] },
+  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1, 0, 1, -2] },
 ];
 
 /**
@@ -1568,6 +1571,7 @@ const MARKET_PLAN: readonly (readonly [row: number, col: number])[] = [
   [0, 2], // hat
   [0, 0], // stickerPet
   [0, 3], // surpriseEgg
+  [1, 3], // shirt
 ];
 
 function stall(index: number): { x: number; z: number; yaw: number } {
@@ -1600,6 +1604,18 @@ export const SHOP_UNITS: readonly ShopUnitDefinition[] = [
   { id: 'stickerPet', deck: MALL_DECK, ...stall(5), title: 'Stickers & Pets', sells: 'Pets', showcase: 'pet.bunny', pictures: ['pet.bunny', 'pet.kitten'], glyph: 'paw', accent: PALETTE.markerLemon },
   { id: 'surpriseEgg', deck: MALL_DECK, ...stall(6), title: 'Surprise Eggs', sells: 'Surprise Eggs', pictures: ['egg.surprise', 'egg.surprise'], glyph: 'egg', accent: PALETTE.flowerViolet },
 ];
+
+/**
+ * **Where she draws her own T-shirt** (Jim, 29 December 2026: *"a custom t-shirt
+ * stall in the mall"*). A stall like the others, that sells nothing: pressed, it
+ * opens the drawing screen (`shops/ShirtStall.ts`).
+ */
+export const SHIRT_STALL: ShopUnitDefinition = {
+  id: 'shirt', deck: MALL_DECK, ...stall(7), title: 'T-shirt stall', sells: 'T-shirts', pictures: ['icon:shirt', 'icon:brush'], glyph: 'brush', chip: 'Draw a T-shirt!', accent: PALETTE.markerSky,
+};
+
+/** Every stall that stands in the mall. */
+export const MALL_STALLS: readonly ShopUnitDefinition[] = [...SHOP_UNITS, SHIRT_STALL];
 
 /** Scene-graph name for a shop unit's anchor group. */
 export function shopGroupName(id: string): string {

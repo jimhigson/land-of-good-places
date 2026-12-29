@@ -106,6 +106,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/face-paint': 'facePaintStall',
   // Drawing her own T-shirt (`drawShirt/DrawShirt.ts`), over the park; done, she has it on.
   '/draw-shirt': 'drawShirt',
+  // …and in front of the stall in the mall where she can.
+  '/shirt-stall': 'shirtStall',
   // A guest-floor bathroom (#281, every floor gets one) — same QA problem
   // again, and worse: reaching one on foot means the lobby, the stairs *and*
   // the corridor first. Drops her at the floor's own "Use" stand spot,

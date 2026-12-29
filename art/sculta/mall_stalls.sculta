@@ -276,3 +276,40 @@ egg_weave_0 = torus(0.61, 0.055, segs=12, rings=5) | smooth(80) | move(0, 0, 0.2
 egg_weave_1 = torus(0.545, 0.03, segs=12, rings=3) | move(0, 0, 0.12)
 egg_little = sphere(0.115, segs=7, rings=5) | scale(1, 1, 1.3) | smooth(80)
 egg_spot = sphere(0.032, segs=5, rings=3) | scale(1, 0.5, 1)
+
+# ---------------------------------------------------------------- her own T-shirts
+# Two great pencils for posts (the wood goes on up inside the rubber, to the sign), a rail between them with T-shirts pegged along it,
+# paint run down the counter's front, and on it an easel with a T-shirt to draw
+# on, a jar of brushes and a row of paint pots.
+_sy = -POST_Z
+def pencil(x) = union([cone(0.02, 0.085, 0.24, segs=6, z0=0), cyl(0.085, SIGN_FOOT + INTO - 0.24, segs=6, z0=0.24)]) | move(x, _sy, 0)
+shirt_pencil_post = union([pencil(-END_POST_X), pencil(END_POST_X)])
+shirt_ferrule = union([cyl(0.112, 0.12, segs=10, z0=2.08) | move(sx * END_POST_X, _sy, 0) for sx in [-1, 1]]) | smooth(40)
+shirt_rubber = union([cyl(0.104, SIGN_FOOT - 2.193, segs=10, z0=2.19) | move(sx * END_POST_X, _sy, 0) for sx in [-1, 1]]) | smooth(40)
+shirt_rail = cyl(0.028, 2 * END_POST_X, segs=7) | rot(0, 90, 0) | move(0, _sy, SHIRT_RAIL_Y)
+
+# A T-shirt laid flat, the middle of its neck at the origin and its front to us.
+shirt_flat = upfront([(-0.12, 0.05), (-0.06, 0), (0.06, 0), (0.12, 0.05), (0.26, 0.02), (0.4, -0.14), (0.31, -0.24), (0.26, -0.19), (0.26, -0.58), (-0.26, -0.58), (-0.26, -0.19), (-0.31, -0.24), (-0.4, -0.14), (-0.26, 0.02)], -SHIRT_THICK / 2, SHIRT_THICK / 2)
+# Two pegs that hold it on the rail.
+shirt_peg = union([box(0.045, 0.1, 0.16, at=(sx * 0.17, 0, 0), z0=0.0) for sx in [-1, 1]])
+
+# The easel, about the middle of its foot; it leans back as the T-shirt on it does.
+def easel_leg(x0, x1) = sweep([(-0.022, -0.022), (0.022, -0.022), (0.022, 0.022), (-0.022, 0.022)], [(x0, -0.05, 0), (x1, -0.05 + 0.9 * EASEL_LEAN, 0.9)])
+shirt_easel = union([easel_leg(-0.3, -0.06), easel_leg(0.3, 0.06), box(0.74, 0.1, 0.045, at=(0, -0.09, 0), z0=EASEL_LEDGE - 0.045), sweep([(-0.022, -0.022), (0.022, -0.022), (0.022, 0.022), (-0.022, 0.022)], [(0, 0.24, 0), (0, 0.1, 0.8)])])
+
+shirt_jar = revolve([(0, 0), (0.075, 0), (0.09, 0.05), (0.09, 0.15), (0.075, 0.18), (0.06, 0.18), (0.06, 0.12), (0, 0.12)], segs=9) | smooth(40)
+def brush(ax, ay, x, y) = (ax, ay, x, y)
+_brushes = [(9, 13, 0.02, 0), (-10, -8, -0.02, 0.015), (3, -20, -0.01, -0.02)]
+shirt_brush = union([cyl(0.013, 0.3, segs=5, z0=0.06) | rot(ax, ay, 0) | move(x, y, 0) for (ax, ay, x, y) in _brushes])
+shirt_bristle = union([cone(0.026, 0.006, 0.1, segs=6, z0=0.35) | rot(ax, ay, 0) | move(x, y, 0) for (ax, ay, x, y) in _brushes]) | smooth(60)
+
+shirt_pot = revolve([(0, 0), (0.085, 0), (0.085, 0.13), (0.1, 0.13), (0.1, 0.155), (0.08, 0.155), (0.08, 0.14), (0, 0.14)], segs=10) | smooth(40)
+shirt_paint = cyl(0.081, 0.012, segs=10, z0=0.139)
+
+# Paint run down from the planks: a third of the counter to a colour, no two runs as long.
+_run = (2 * COUNTER_HALF_WIDTH - 0.04) / 12
+def run(i, long) = [(i * _run + 0.012, _under - 0.1), (i * _run + 0.04, _under - long + 0.07), (i * _run + 0.09, _under - long), (i * _run + _run - 0.09, _under - long), (i * _run + _run - 0.04, _under - long + 0.07), ((i + 1) * _run - 0.012, _under - 0.1)]
+def runs(first, a, b, c, d) = upfront([(x - COUNTER_HALF_WIDTH + 0.02, z) for (x, z) in [((first + 4) * _run, _under + 0.01), (first * _run, _under + 0.01)] + run(first, a) + run(first + 1, b) + run(first + 2, c) + run(first + 3, d)], _front - 0.05, _front + 0.03)
+shirt_run_pink = runs(0, 0.34, 0.52, 0.24, 0.42)
+shirt_run_lemon = runs(4, 0.27, 0.4, 0.58, 0.3)
+shirt_run_sky = runs(8, 0.48, 0.26, 0.38, 0.55)

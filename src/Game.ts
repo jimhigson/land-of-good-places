@@ -98,6 +98,7 @@ import { KID_HEIGHT } from './art/models/kidHeight';
 import { PET_KINDS } from './art/models/pets';
 import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from './world/reptileHouse/layout';
 import { CASTLE_FLOORS, CASTLE_ROOF } from './world/building/floors';
+import { SHIRT_STALL } from './world/building/layout';
 import { PetInvites, type PetGuest } from './world/petInvite/invites';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
@@ -1859,6 +1860,7 @@ export class Game {
       // castle — so these two ids exist only for its deep links, which is the
       // difference between QA testing the ride and QA testing the stairs.
       if (stallId === 'ginormousSlide') return this.world.building.requestBoardSlide(false);
+      if (stallId === 'shirtStall') return this.enterShirtStall();
       if (stallId === 'drawShirt') return this.openShirtDrawing(() => true); // Its link, before the park is shown.
       if (stallId === 'slideSteps') return this.world.building.requestSlideSteps();
       if (stallId === 'ginormousSlideWithGrownUp') {
@@ -2443,6 +2445,7 @@ export class Game {
         this.rebuildPlayer();
         this.saveSystem.flush();
         this.player.turnAbout();
+        this.world.building.shops.shirts.praise(this.player);
       },
     }).then((screen) => {
       if (!screen?.isOpen) return;
@@ -2795,7 +2798,7 @@ export class Game {
       snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
       // the one place the two meet — see `Shopping.openShopById`.
-      openShop: (unitId) => this.shopping.openShopById(unitId),
+      openShop: (unitId) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId)),
     };
   }
 
@@ -3148,6 +3151,13 @@ export class Game {
    */
   enterCastleSpawn(deck: number, at?: { readonly x: number; readonly z: number }): boolean {
     return this.world.building.enterCastleSpawn(deck, at);
+  }
+
+  /** `/shirt-stall`: in front of the mall's T-shirt stall. */
+  private enterShirtStall(): boolean {
+    const { x, z, deck } = this.world.building.shops.shirts.stand;
+    const floor = CASTLE_FLOORS[deck];
+    return floor !== undefined && this.enterCastleSpawn(deck, { x: x - floor.originX, z: z - floor.originZ });
   }
 
   /** `/castle?stall=toy`: at that mall stall's counter, looking into it. */

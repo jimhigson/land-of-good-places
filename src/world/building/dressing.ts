@@ -24,7 +24,7 @@ import {
   ROOF_PAVILION_Z,
   roofTurretSpots,
   SHOP_SCALE,
-  SHOP_UNITS,
+  MALL_STALLS,
   HALL_DECK,
   MALL_DECK,
   TOILET_DECK,
@@ -617,7 +617,7 @@ export function keepOutsFor(deck: number): KeepOut[] {
     });
   }
 
-  for (const unit of SHOP_UNITS) {
+  for (const unit of MALL_STALLS) {
     if (unit.deck !== deck) continue;
     blocked.push(...shopKeepOut(unit));
   }

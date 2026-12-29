@@ -93,7 +93,7 @@ const FRONT_Z = BACK_Z + ROW_SEP;
  */
 const rows = [
   { z: BACK_Z, face: 1, cols: [-1.5, -0.5, 0.5, 1.5] },
-  { z: FRONT_Z, face: 1, cols: [-1, 0, 1] },
+  { z: FRONT_Z, face: 1, cols: [-1, 0, 1, -2] },
 ];
 
 /** Mirroring `marketCell`. */
@@ -108,6 +108,7 @@ const plan = [
   { id: 'hat', deck: MALL_DECK, seat: [0, 2] },
   { id: 'stickerPet', deck: MALL_DECK, seat: [0, 0] },
   { id: 'surpriseEgg', deck: MALL_DECK, seat: [0, 3] },
+  { id: 'shirt', deck: MALL_DECK, seat: [1, 3] },
 ];
 
 const units = plan.map((u) => {
