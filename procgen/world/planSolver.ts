@@ -403,8 +403,7 @@ function builders(): readonly FeatureBuilder[] {
       yield 0;
       const { layout } = outcome;
       shapeGroundToTry({ layout });
-      const station = layout.entries.get(RAIL_RACE_STATION_PLOT_ID);
-      const why = tooSteep([])?.toString() ?? (station && railRaceStationSitePier(station.x, station.z).refusal);
+      const why = tooSteep([])?.toString() ?? raceTrackMissesItsStation(layout);
       shapeGroundToTry();
       return why ? refusal(`layout: ${why}`) : layout;
     },
@@ -525,9 +524,10 @@ function builders(): readonly FeatureBuilder[] {
       // climb from one to another too fast it is the loop that is wrong.
       yield 0;
       shapeGroundToTry({ train });
-      const climb = tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }]);
+      // Nor may its bank lift the Rail Race's track off its platform.
+      const why = tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }])?.toString() ?? raceTrackMissesItsStation(PARK_LAYOUT);
       shapeGroundToTry();
-      if (climb) return refusal(`railway loop: ${climb}`, { consumed: ['layout'] });
+      if (why) return refusal(`railway loop: ${why}`, { consumed: ['layout'] });
       return train;
     },
     set(train) {
@@ -1045,6 +1045,12 @@ function builders(): readonly FeatureBuilder[] {
 
 
   return [layoutBuilder, cruiserBuilder, trainBuilder, railRaceBarsBuilder, slideBuilder, crossingsBuilder, pathGraphBuilder, roadBuilder];
+}
+
+/** Why the Rail Race's track, over the ground as it is now shaped, would not meet the station's platform, or null. */
+function raceTrackMissesItsStation(layout: ParkLayout): string | null {
+  const station = layout.entries.get(RAIL_RACE_STATION_PLOT_ID);
+  return station ? railRaceStationSitePier(station.x, station.z).refusal : null;
 }
 
 interface Climb extends SteepPlace {
