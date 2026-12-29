@@ -364,7 +364,7 @@ async function pressCatchIt(page: Page, timeoutMs: number): Promise<boolean> {
   }
 }
 
-const browser = await launchServedBrowser(chromium, { headless: true });
+const browser = await launchServedBrowser(chromium, { draws: 'when pictured', headless: true });
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();

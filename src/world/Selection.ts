@@ -427,7 +427,9 @@ export class Selection implements GameSystem {
       if (!at) continue;
       let cost = Math.hypot(at.x, at.y);
       if (from) {
+        // flat-ok: a place on the screen, not in the park
         const along = (at.x - from.x) * dx - (at.y - from.y) * dy;
+        // flat-ok: a place on the screen, not in the park
         const across = Math.abs((at.x - from.x) * dy) + Math.abs((at.y - from.y) * dx);
         if (along <= Math.max(LEAST_ALONG, across * LEAST_SLOPE)) continue;
         cost = along + across * ACROSS_COSTS;
@@ -460,6 +462,7 @@ export class Selection implements GameSystem {
     if (box) {
       let [left, right, foot, top] = [Infinity, -Infinity, Infinity, -Infinity];
       for (let corner = 0; corner < 8; corner += 1) {
+        // flat-ok: the eight corners of a box, each put on the screen
         into.set(corner & 1 ? box.max.x : box.min.x, corner & 2 ? box.max.y : box.min.y, corner & 4 ? box.max.z : box.min.z).project(camera);
         left = Math.min(left, into.x);
         right = Math.max(right, into.x);

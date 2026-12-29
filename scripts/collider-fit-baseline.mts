@@ -23,7 +23,6 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "place|bookcase west-3": 0.27, // median of 1, e.g. seed 5 (-617.4, -600.0)
   "place|bookcase west-4": 0.27, // median of 1, e.g. seed 5 (-617.4, -596.0)
   "place|bookcase west-5": 0.27, // median of 1, e.g. seed 5 (-617.4, -592.0)
-  "place|hotel.receptionDesk": 0.14, // median of 1, e.g. seed 5 (-600.0, 631.9)
   "place|the cat's pile of books": 0.09, // median of 1, e.g. seed 5 (-590.4, -592.8)
   "placeOne|bookcase east-low-1": 0.27, // seed 5 (-582.6, -602.0)
   "placeOne|bookcase east-low-2": 0.27, // seed 5 (-582.6, -598.0)
@@ -37,7 +36,6 @@ export const COLLIDER_FIT_BASELINE: Readonly<Record<string, number>> = {
   "placeOne|bookcase west-3": 0.27, // seed 5 (-617.4, -600.0)
   "placeOne|bookcase west-4": 0.27, // seed 5 (-617.4, -596.0)
   "placeOne|bookcase west-5": 0.27, // seed 5 (-617.4, -592.0)
-  "placeOne|hotel.receptionDesk": 0.14, // seed 5 (-600.0, 631.9)
   "placeOne|the cat's pile of books": 0.09, // seed 5 (-590.4, -592.8)
   "top|the tortoise ride": 0.10, // seed 5 (609.8, -583.4)
 };

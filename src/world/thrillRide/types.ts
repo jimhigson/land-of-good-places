@@ -89,7 +89,7 @@ export interface ThrillRideSystem extends GameSystem {
   requestBoard(): boolean;
   /** "Let me off": back on the platform at once. */
   endRide(): void;
-  /** Points all round it, in the world, as high as a rider's head: what anything flying over the park keeps off. */
+  /** Points all round it, in the world, as wide as a car and as high as a rider's head: what anything flying over the park keeps off. */
   tops(): readonly Vector3[];
   readonly envelope: RideEnvelope;
   /** A car's place every `step` metres round, in the world: with {@link envelope}, the air the ride needs. */
