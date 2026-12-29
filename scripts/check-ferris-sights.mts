@@ -15,6 +15,10 @@
  * (Jim, 28 Dec 2026: *"large enough to see clearly and take up a lot of the
  * screen"*), on a phone held either way as well.
  *
+ * And the alien waves: what moves the most of what is drawn of it goes a good way
+ * across the screen and back, in her sight all the while, before she taps and
+ * further after.
+ *
  * In the way are the car, its pet, whatever else is drawn round her, and the
  * words at the top of the screen while they are up. What is said of a thing is
  * said only while the thing is in the front window, on either screen.
@@ -45,6 +49,16 @@ const FRIENDS = ['ripika', 'alien', 'nebula', 'turtles'] as const;
 const BIG = 0.7;
 const BIG_FOR = 4;
 const WHOLE = 0.98;
+/**
+ * How far the alien's hand must swing as it comes up, and again once she has
+ * waved to it, as a share of the screen's shorter side. The one Jim saw not wave
+ * (29 Dec 2026) swung its by 0.05, all of it behind its own body and saucer.
+ */
+const WAVES = 0.2;
+const WAVES_BACK = 0.3;
+/** How many of the points that move the most are looked for, and how often they must be in sight. */
+const HAND_POINTS = 24;
+const IN_SIGHT = 0.8;
 /** How often a friend is looked at, seconds. */
 const LOOK = 0.5;
 const ITEMS = ['alien', 'nebula', 'ripika', 'turtles', 'moon', 'earth', 'planet:0', 'planet:1', 'planet:2'] as const;
@@ -263,6 +277,87 @@ const say = (ok: boolean, line: string): void => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${line}`);
   if (!ok) failures.push(line);
 };
+
+// --- the alien's wave -----------------------------------------------------------------------
+for (const { name, width, height } of SCREENS) {
+  const ride = new FerrisWheelRide(null as never, new Proxy({}, { get: (_, hook) => (hook === 'carAtThePad' ? () => 0 : () => {}) }) as never);
+  ride.attachPlayer(rider());
+  ride.askForCar('rocket');
+  ride.requestBoard();
+  const { camera } = ride.rideView!;
+  ride.rideView!.resize(width, height);
+  const inside = ride as unknown as Inside;
+  let elapsed = 0;
+  const step = (press = false): void => {
+    elapsed += 1 / 30;
+    ride.update({ dt: 1 / 30, elapsed, input: { justPressed: (key: string) => press && key === 'jump' } } as unknown as FrameContext);
+  };
+  const eye = new Vector3();
+  const at = new Vector3();
+  const ray = new Raycaster();
+  ray.layers.enableAll();
+  /** Over a second and a bit, twice: how far what moves the most of it goes on the screen beside its own middle, as a share of its shorter side, and how often that is seen. */
+  const swing = (): { far: number; seen: number } => {
+    const alien = inside['alien']!.root;
+    const parts: Mesh[] = [];
+    alien.traverseVisible((node) => {
+      if (node instanceof Mesh && !(node instanceof InstancedMesh) && node.name !== 'hit') parts.push(node);
+    });
+    const points = parts.flatMap((mesh) => Array.from({ length: Math.ceil(mesh.geometry.getAttribute('position').count / 3) }, (_, i) => ({ mesh, vertex: i * 3, left: Infinity, right: -Infinity, low: Infinity, high: -Infinity, seen: 0, looks: 0 })));
+    const place = ({ mesh, vertex }: (typeof points)[number]): Vector3 => mesh.getVertexPosition(vertex, at).applyMatrix4(mesh.matrixWorld);
+    const watch = (each: () => void): void => {
+      for (let frame = 0; frame < 36; frame += 1) {
+        step();
+        if (frame % 3 !== 0) continue;
+        ride.group.updateMatrixWorld(true);
+        camera.getWorldPosition(eye);
+        each();
+      }
+    };
+    const travel = ({ left, right, low, high }: (typeof points)[number]): number => Math.hypot(right - left, high - low) / Math.min(width, height);
+    const middle = new Vector3();
+    watch(() => {
+      alien.getWorldPosition(middle).project(camera);
+      for (const point of points) {
+        const { x, y } = place(point).project(camera);
+        const [px, py] = [((x - middle.x) * width) / 2, ((y - middle.y) * height) / 2];
+        [point.left, point.right, point.low, point.high] = [Math.min(point.left, px), Math.max(point.right, px), Math.min(point.low, py), Math.max(point.high, py)];
+      }
+    });
+    const hand = points.sort((a, b) => travel(b) - travel(a)).slice(0, HAND_POINTS);
+    const before: Object3D[] = [];
+    ride.group.traverseVisible((node) => {
+      if (node instanceof Mesh && node.name !== 'hit' && !(node.material as Material).transparent && (under(node, 'carriage') || under(node, alien.name))) before.push(node);
+    });
+    watch(() => {
+      for (const point of hand) {
+        const away = place(point).distanceTo(eye);
+        ray.set(eye, at.clone().sub(eye).normalize());
+        // Its own near side may be a hand's thickness in front of it.
+        ray.far = away - 0.35;
+        point.looks += 1;
+        const on = at.project(camera);
+        if (Math.abs(on.x) < 1 && Math.abs(on.y) < 1 && ray.intersectObjects(before, false).length === 0) point.seen += 1;
+      }
+    });
+    return { far: hand.reduce((sum, point) => sum + travel(point), 0) / hand.length, seen: hand.reduce((sum, point) => sum + point.seen / point.looks, 0) / hand.length };
+  };
+  const percent = (share: number): string => `${(share * 100).toFixed(0)}%`;
+  while (inside.clock < SPACE_FROM + 9.6) step();
+  const comes = swing();
+  step(true);
+  for (let i = 0; i < 9; i += 1) step();
+  const back = swing();
+  say(
+    comes.far >= WAVES && comes.seen >= IN_SIGHT,
+    `${name}: as it comes the alien's hand swings ${percent(comes.far)} of the shorter side (${WAVES * 100}% is the least), in sight ${percent(comes.seen)} of the time (${IN_SIGHT * 100}%)`,
+  );
+  say(
+    back.far >= WAVES_BACK && back.far > comes.far && back.seen >= IN_SIGHT,
+    `${name}: waved to, it swings ${percent(back.far)} (${WAVES_BACK * 100}% is the least, and more than before), in sight ${percent(back.seen)} of the time`,
+  );
+  ride.dispose();
+}
 
 for (const kind of CAR_KINDS) {
   hidden.clear();
