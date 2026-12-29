@@ -74,12 +74,12 @@ export class CloseUp {
   /**
    * Makes what `root` shows and has no smooth shape for yet, for `ms` at most,
    * and once there is nothing left to make, puts them all on. What is made
-   * already goes on at once. Every frame, so a hat put on is made too.
+   * already goes on at once. Every frame, so a hat put on is made too. Says
+   * whether all of her is smooth.
    */
-  update(root: Object3D, ms = EACH_FRAME): void {
-    if (this.ended) return;
+  update(root: Object3D, ms = EACH_FRAME): boolean {
+    if (this.ended) return true;
     const until = performance.now() + ms;
-    let waiting: { readonly from: BufferGeometry; readonly key: string; readonly off: number } | null = null;
     const ready: [Mesh, BufferGeometry][] = [];
     const late: Mesh[] = [];
     root.traverseVisible((node) => {
@@ -93,13 +93,18 @@ export class CloseUp {
     });
     for (const [mesh, smooth] of ready) this.wear(mesh, smooth);
     for (const mesh of late) {
-      waiting = this.want(mesh);
-      if (!this.make(waiting, until)) return;
+      if (!this.make(this.want(mesh), until)) return false;
     }
     for (const mesh of late) {
       const smooth = made.get(this.want(mesh).key);
       if (smooth) this.wear(mesh, smooth);
     }
+    return true;
+  }
+
+  /** Her all smooth, worked out between frames while something else is on the screen: a curtain, or the shot before. */
+  async ready(root: Object3D): Promise<void> {
+    while (!this.update(root)) await new Promise((next) => setTimeout(next, 0));
   }
 
   /** `look`, at her as she was built: for measuring her, which the rounder shape would only slow. */

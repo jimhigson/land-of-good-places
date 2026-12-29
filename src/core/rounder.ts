@@ -233,13 +233,8 @@ export function* rounding(source: BufferGeometry, off: number): Generator<undefi
         for (let c = 0; c < size; c += 1) values.push((values[a * size + c]! + values[b * size + c]!) / 2);
       }
       for (let c = 0; c < 3; c += 1) at[now * 3 + c]! += bulge[edge * 3 + c]!;
-      // Which way the curve faces at its middle: the two ends' own, less how far they lean along it.
-      const dx = at[b * 3]! - at[a * 3]!, dy = at[b * 3 + 1]! - at[a * 3 + 1]!, dz = at[b * 3 + 2]! - at[a * 3 + 2]!;
-      let x = facing[a * 3]! + facing[b * 3]!, y = facing[a * 3 + 1]! + facing[b * 3 + 1]!, z = facing[a * 3 + 2]! + facing[b * 3 + 2]!;
-      const lean = (2 * (dx * x + dy * y + dz * z)) / (dx * dx + dy * dy + dz * dz);
-      x -= lean * dx;
-      y -= lean * dy;
-      z -= lean * dz;
+      // It faces as the shading already did there, halfway between its two ends, so no shade's edge moves.
+      const x = facing[a * 3]! + facing[b * 3]!, y = facing[a * 3 + 1]! + facing[b * 3 + 1]!, z = facing[a * 3 + 2]! + facing[b * 3 + 2]!;
       const long = Math.hypot(x, y, z) || 1;
       facing[now * 3] = x / long;
       facing[now * 3 + 1] = y / long;
