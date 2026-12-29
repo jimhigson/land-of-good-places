@@ -224,6 +224,8 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
+  // Where the rim's vertices start, for whoever checks the join.
+  mesh.userData['rimStart'] = rim;
   return { mesh, rimNormals };
 }
 

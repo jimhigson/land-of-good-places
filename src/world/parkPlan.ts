@@ -187,7 +187,7 @@ export function setLayout(layout: ParkLayout, file: ParkFile | null = null): voi
       [...pads, ...padsOfFile(file)],
       [
         railwayBed(readRoute(file.features.train.plan, 'train.plan')),
-        ...graph.edges.map((edge, i) => pathBed(`path-${i}`, edge.route.points, edge.route.width, edge.route.closed)),
+        ...graph.edges.map((edge) => pathBed(edge.route)),
       ],
     );
     bindWholeLifts(layout);

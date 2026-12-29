@@ -164,7 +164,17 @@ export interface GroundBed {
   readonly bank: number;
   /** The steepest it may climb, as a fraction. */
   readonly grade: number;
+  /** True where nothing may move it once it is graded: the railway, whose trains want it just so. */
+  readonly firm?: boolean;
 }
+
+/**
+ * **The steepest the ground may be from one corner of the lattice to the
+ * next**, as a fraction: on paving, and anywhere else. A corner-wise hill is
+ * √2 of it.
+ */
+const STEEPEST_PAVED = 0.085;
+const STEEPEST_LAWN = 0.24;
 
 /** How wide a pad's bank is, metres: enough for its cut to come out about as steep as a lawn may be. */
 const BANK_LEAST = 8;
@@ -381,10 +391,10 @@ function bake(pads: readonly LaidPad[], beds: readonly GroundBed[]): Float64Arra
       heights[r * ACROSS + c] = paddedHeight((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH, pads);
     }
   }
-  if (beds.length > 0) {
-    const taken = takenByPads(pads);
-    for (const bed of beds) grade(heights, taken, bed);
-  }
+  const taken = takenByPads(pads);
+  const held = Uint8Array.from(taken, (say) => (say > 0.9 ? HELD : LAWN));
+  for (const bed of beds) grade(heights, taken, held, bed);
+  easeSteepPlaces(heights, held);
   for (let r = 0; r < ACROSS; r += 1) {
     for (let c = 0; c < ACROSS; c += 1) {
       const at = r * ACROSS + c;
@@ -392,6 +402,61 @@ function bake(pads: readonly LaidPad[], beds: readonly GroundBed[]): Float64Arra
     }
   }
   return heights;
+}
+
+/** Rounds of {@link easeSteepPlaces}, at the most: what is still steep then is between two things neither of which may move. */
+const EASE_PASSES = 200;
+/** Metres over the limit that are let be. */
+const EASE_NEAR = 0.004;
+
+/** What a corner of the lattice is, to {@link easeSteepPlaces}. */
+const LAWN = 0;
+const PAVED = 1;
+const HELD = 2;
+
+/**
+ * **No ground is steeper than it may be**: every side of the lattice that is
+ * has its two ends moved together, cut as much as bank, until none is. Pads and
+ * the railway stay where they are and the ground comes to meet them, so a slope
+ * squeezed between two of them is spread over all the ground there is.
+ */
+function easeSteepPlaces(heights: Float64Array, held: Uint8Array): void {
+  const pull = (a: number, b: number): number => {
+    const most = (held[a] !== LAWN && held[b] !== LAWN ? STEEPEST_PAVED : STEEPEST_LAWN) * LATTICE_PITCH;
+    const rise = (heights[b] as number) - (heights[a] as number);
+    const over = Math.abs(rise) - most;
+    if (over <= 0) return 0;
+    const aStays = held[a] === HELD;
+    const bStays = held[b] === HELD;
+    if (aStays && bStays) return 0;
+    // Paving moves less than lawn does: it is the bank that gives way to the path.
+    const share = aStays ? 0 : bStays ? 1 : held[a] === held[b] ? 0.5 : held[a] === PAVED ? 0.2 : 0.8;
+    const move = Math.sign(rise) * over;
+    heights[a] = (heights[a] as number) + move * share;
+    heights[b] = (heights[b] as number) - move * (1 - share);
+    return over;
+  };
+  // Only what is steep, and then only what moving it made steep: most of the
+  // park never is, and is looked at once.
+  let look: number[] = Array.from(heights, (_unused, at) => at);
+  const nextUp = new Uint8Array(heights.length);
+  for (let pass = 0; pass < EASE_PASSES && look.length > 0; pass += 1) {
+    const next: number[] = [];
+    const moved = (at: number): void => {
+      for (const near of [at, at - 1, at - ACROSS]) {
+        if (near < 0 || nextUp[near]) continue;
+        nextUp[near] = 1;
+        next.push(near);
+      }
+    };
+    for (const at of look) {
+      if (at % ACROSS < ACROSS - 1 && pull(at, at + 1) > EASE_NEAR) moved(at), moved(at + 1);
+      if (at + ACROSS < heights.length && pull(at, at + ACROSS) > EASE_NEAR) moved(at), moved(at + ACROSS);
+    }
+    for (const at of next) nextUp[at] = 0;
+    // There and back again by turns, so a change is carried both ways alike.
+    look = next.sort(pass % 2 === 0 ? (a, b) => b - a : (a, b) => a - b);
+  }
 }
 
 /** How much of each corner is spoken for, 0 to 1: a pad's level ground wholly, and what is within a cell of it partly. */
@@ -474,7 +539,7 @@ function bedProfile(bed: GroundBed, heights: Float64Array, taken: Float64Array):
   return held;
 }
 
-function grade(heights: Float64Array, taken: Float64Array, bed: GroundBed): void {
+function grade(heights: Float64Array, taken: Float64Array, held: Uint8Array, bed: GroundBed): void {
   const profile = bedProfile(bed, heights, taken);
   const reach = bed.halfWidth + bed.bank;
   const nearest = new Map<number, { d: number; level: number }>();
@@ -500,6 +565,7 @@ function grade(heights: Float64Array, taken: Float64Array, bed: GroundBed): void
     const say = near * (1 - (taken[at] as number));
     heights[at] = (heights[at] as number) * (1 - say) + level * say;
     taken[at] = Math.max(taken[at] as number, near);
+    if (d <= bed.halfWidth && held[at] !== HELD) held[at] = bed.firm ? HELD : PAVED;
   }
 }
 
@@ -537,4 +603,8 @@ export function latticeHeight(x: number, z: number): number {
   }
   return between((lattice ??= bake(laidPads, [])), x, z);
 }
-export const __pads = (): readonly LaidPad[] => laidPads;
+
+/** The pads as laid, for a measure to print. */
+export function laidGroundPads(): readonly { readonly id: string; readonly level: number; readonly bank: number }[] {
+  return laidPads;
+}

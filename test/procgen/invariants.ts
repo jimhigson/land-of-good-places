@@ -162,7 +162,6 @@ import {
   WALKABLE_GAP,
   RIM_OUTSET_START,
   BUS_MAX_GRADE,
-  TERRAIN_HEIGHT_SCALE,
   BALL_PIT_COUNT,
   JUMP_SPEED,
 } from '../../src/core/constants.ts';
@@ -192,6 +191,7 @@ import {
   parkGateFeet,
 } from '../../src/world/entrance/gateArch.ts';
 import { altitudeAt, liftFromGround, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
+import { HILL_MAX } from '../../src/world/hills.ts';
 // Leaf module (three types and `terrain.ts` only) — see its own header.
 import { enclosedLawns, needlessRibbons, offUse, pavingTips, PURPOSE_CELL, type PathUse } from './pavingPurpose.ts';
 import { LEADS_TO } from '../../src/world/pathPurpose.ts';
@@ -14179,14 +14179,15 @@ const nothingGrowsInTheLaneButTheParksOwnTrees: Invariant = (facts) => {
  * the thing it exists for. `gradientAtParkRadius` in `core/constants.ts` is the
  * real form and returns `Infinity` past the equator, which is the honest answer.
  *
- * `terrainHeight` is imported statically, which was **forbidden until this
- * branch**: it used to reach `parkManifest` through `boundary.ts`, so a static
- * import pinned every seed to the default park (CLAUDE.md's 76-silent-skips
- * trap). The sphere removed that edge — `terrain.ts` imports nothing but
- * constants now — so the ground is no longer seed-dependent and this is safe.
- * If a later change gives terrain a seeded input again, this import must go
- * back to being read from `ParkFacts`.
+ * `terrainHeight` is imported statically. The ground depends on the seed
+ * (`hills.ts`), but only when it is **asked**: importing it reads no seed and
+ * loads no `parkManifest`, and the park's plan shapes it before any invariant
+ * runs, so this pins nothing (CLAUDE.md's 76-silent-skips trap).
  */
+/** How far `(x, y, z)` stands above the bare ball, out from its middle. */
+const altitudeOfCap = (x: number, y: number, z: number): number =>
+  Math.hypot(x, y + GROUND_SPHERE_RADIUS, z) - GROUND_SPHERE_RADIUS;
+
 const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
   const fouls: string[] = [];
   const reach = facts.boundary.maxRadius;
@@ -14208,12 +14209,9 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
     for (let d = 5; d <= reach; d += 5) {
       const x = Math.cos(angle) * d;
       const z = Math.sin(angle) * d;
-      const expectedFall =
-        GROUND_SPHERE_RADIUS -
-        Math.sqrt(Math.max(0, GROUND_SPHERE_RADIUS * GROUND_SPHERE_RADIUS - d * d));
-      // The rolling sine waves ride on top of the cap, so compare against the
-      // cap plus the height at the centre rather than demanding an exact match.
-      const shapeError = Math.abs(terrainHeight(x, z) - (terrainHeight(0, 0) - expectedFall));
+      // The hills ride on top of the cap: how far the ground stands from it,
+      // out from the planet's middle.
+      const shapeError = Math.abs(altitudeOfCap(x, terrainHeight(x, z), z));
       if (shapeError > worstShapeError) worstShapeError = shapeError;
       // `tan θ`, via the one owner of it. NOT `d / GROUND_SPHERE_RADIUS`, which
       // is `sin θ` and saturates at 100% exactly where the ground goes vertical.
@@ -14225,13 +14223,12 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
     }
   }
 
-  // The sine waves' own amplitude is the honest tolerance for clause 1: they
-  // are the park's gentle undulation and they are supposed to be there.
-  const undulation = TERRAIN_HEIGHT_SCALE * 1.3;
+  // The hills' own bound is the honest tolerance for clause 1.
+  const undulation = HILL_MAX;
   if (worstShapeError > undulation) {
     fouls.push(
       `the drawn ground departs from its own spherical cap by ${worstShapeError.toFixed(2)} m, ` +
-        `past the ${undulation.toFixed(2)} m the rolling sine waves account for — the terrain ` +
+        `past the ${undulation.toFixed(2)} m the hills may stand — the terrain ` +
         'has stopped being the sphere GROUND_SPHERE_RADIUS says it is, so the gradient clause ' +
         'below is measuring something else',
     );

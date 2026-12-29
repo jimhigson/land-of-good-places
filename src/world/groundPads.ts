@@ -2,6 +2,7 @@ import type { ParkLayout } from './parkLayout';
 import type { GroundBed, GroundPad } from './hills';
 import type { ParkFile } from './prebuilt/parkFile';
 import type { SolvedRailRoute } from './rail/generate';
+import { curvePoints, routeCurve, type RouteDefinition } from './paths';
 import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from './entrance/layout';
 
 /**
@@ -70,19 +71,14 @@ const BED_STEP = 2;
 export function railwayBed(route: SolvedRailRoute): GroundBed {
   const n = Math.max(8, Math.round(route.length / BED_STEP));
   const points = Array.from({ length: n }, (_, i) => ({ ...route.pointAt((i / n) * route.length, { x: 0, z: 0 }) }));
-  return { id: 'railway', points, closed: true, halfWidth: 2.2, bank: 4, grade: 0.06 };
+  return { id: 'railway', points, closed: true, halfWidth: 2.2, bank: 4, grade: 0.06, firm: true };
 }
 
-/** A path's bed. `points` as the path graph keeps them. */
-export function pathBed(id: string, points: readonly (readonly [number, number])[], width: number, closed: boolean): GroundBed {
-  const line: { x: number; z: number }[] = [];
-  for (let i = 0; i + 1 < points.length; i += 1) {
-    const [ax, az] = points[i] as readonly [number, number];
-    const [bx, bz] = points[i + 1] as readonly [number, number];
-    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / BED_STEP));
-    for (let k = 0; k < n; k += 1) line.push({ x: ax + ((bx - ax) * k) / n, z: az + ((bz - az) * k) / n });
-  }
-  const last = points[points.length - 1] as readonly [number, number];
-  if (!closed) line.push({ x: last[0], z: last[1] });
-  return { id, points: line, closed, halfWidth: width / 2 + 0.4, bank: 4, grade: 0.1 };
+/** A path's bed, along the line it is drawn on. */
+export function pathBed(route: RouteDefinition): GroundBed {
+  const curve = routeCurve(route);
+  const points = curvePoints(curve, Math.max(2, Math.ceil(curve.getLength() / BED_STEP))).map(({ x, z }) => ({ x, z }));
+  // A closed curve's last point is its first again.
+  if (route.closed) points.pop();
+  return { id: route.name, points, closed: route.closed, halfWidth: route.width / 2 + 0.4, bank: 4, grade: 0.085 };
 }
