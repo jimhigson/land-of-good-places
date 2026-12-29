@@ -152,7 +152,7 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
       };
       const all = (some: readonly Object3D[]): Shape[] => some.map(drawn).filter((one) => one !== null);
       // Not the box that flies: what is in the air tumbles as it likes.
-      const [she, he, box, things] = [drawn(her.root), drawn(him.root), all(boxes.filter(({ position }) => position.y < 0.01)), all(loose)];
+      const [she, he, box, things] = [drawn(her.root), drawn(him.root), all(boxes.filter(({ position }) => position.y < 0.01)), all(loose)]; // flat-ok: a story's own flat room, off the planet
       const look = (who: string, one: Shape | null, into: readonly Shape[], most: number, may?: (x: number, y: number, z: number) => boolean): void => {
         if (one) for (const other of into) {
           measured += 1;
