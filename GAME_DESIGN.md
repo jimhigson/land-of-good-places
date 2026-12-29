@@ -646,6 +646,25 @@ bottom and large windows"*.
   her pets ride in her backpack.
 - *The look-around directions are confirmed CORRECT; do not disturb them.*
 
+**Its way in, and its keeper (29 December 2026).** Jim: *"The ferris wheel's booth
+now is a bit hard to find. Move it out a bit and make it bigger. Also check where
+the player comes out after riding"*, and *"The entrance should be integrated with
+the ride, but also obvious"*.
+
+- **A gate out on the path**: a rocket ticket booth, a small rocket, and the
+  ride's name between them, on the launch pad itself. She walks under the name to
+  the target the cars come down to, and gets off right in front of the gate. The
+  path that led to nothing beside it is gone.
+- **The keeper talks to her.** *"On tapping the new entrance booth. Zoom in on the
+  ride keeper talking, introducing it like "welcome to my space ferris wheel, the
+  only ferris wheel in the world that goes into SPACE". Over several messages.
+  Then they ask "which car style would you like?""*, and *"the player should run
+  up to the booth first so the camera can show them both talking"*.
+- **After the first time, only the question.** *"Yes shorter version after the
+  first time"*: kept in her save, for each character. She has heard it once she
+  gets to the question; closed before that, she hears it all next time.
+- Then the keeper waves her in, and she walks to the target while her car comes.
+
 *Built: `minigames/ferrisWheel/` and `world/ferrisWheel/`; held by
 `check:ferris-cars`, `check:ferris-sights`, `check:gondola-sightline` and
 `check:ferris-choice`.*

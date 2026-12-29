@@ -67,6 +67,10 @@ const OPEN = 0.5;
 const STAGE_RADIUS = 0.9;
 /** The cars, coming up: how long the two of them take to move over for them. */
 const ASIDE = 0.45;
+/** Waiting for her car: the view is close on her by this long, and holds this much round her, metres. */
+const CLOSE_IN = 2.6;
+const CLOSE_HALF_WIDTH = 3;
+const CLOSE_HALF_HEIGHT = 3;
 /** The longest her walk in may take before she is put in from where she is, seconds. */
 const IN_MOST = 5;
 /** The edge left round them there, as a share of their part of the screen. */
@@ -122,6 +126,8 @@ export class KeeperTalk {
   private waved = 0;
   /** She has not got to the target yet. */
   private inside = false;
+  /** The zoom close on her and her car. */
+  private closer = 1;
 
   constructor(stage: TalkStage, ask: AskCar, short: boolean) {
     this.stage = stage;
@@ -248,12 +254,13 @@ export class KeeperTalk {
     if (this.phaseNow === 'home' || this.phaseNow === 'in') {
       if (!this.engaged) return null;
       const t = smoothstep(0, 1, this.age / BACK);
+      const near = this.phaseNow === 'in' ? smoothstep(BACK / 2, CLOSE_IN, this.age) : 0;
       const rig: ShotPose = {
         focus: upFor(player.position.x, player.position.y, player.position.z, new Vector3()).multiplyScalar(cameraFocusLift(this.zoomBefore)).add(player.position),
         yawDegrees: CAMERA_YAW_DEGREES,
         pitchDegrees: CAMERA_PITCH_DEGREES,
         distance: CAMERA_DISTANCE,
-        zoom: this.zoomBefore,
+        zoom: this.zoomBefore * (this.closer / this.zoomBefore) ** near,
       };
       this.poseNow = blendPose(this.poseFrom, rig, t, this.focus);
       const { x, y } = this.asideNow();
@@ -452,6 +459,7 @@ export class KeeperTalk {
       this.showLayer(true);
       stage.keepOff({ points: stage.wayIn.flatMap(({ x, z }) => [x, z]), radius: STAGE_RADIUS });
       this.inside = true;
+      this.closer = Math.max(this.zoomBefore, stage.camera.zoomToFit(CLOSE_HALF_WIDTH, CLOSE_HALF_HEIGHT, 0));
       const { y } = stage.player.position;
       stage.walkWay(stage.wayIn.map(({ x, z }) => ({ x, y: stage.player.standingAt(x, z, y), z })), () => (this.inside = false));
     }

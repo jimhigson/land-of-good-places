@@ -1807,19 +1807,28 @@ export class Game {
       if (riding) {
         // Its car, its friends and its lights are built at once (`cut`), and
         // the view held where it is while they are warmed
-        // (`core/viewWarmup.ts`) — the iris used to cover both — then it
-        // glides into her eyes in the car (the move waits out the hold).
+        // (`core/viewWarmup.ts`) — the iris used to cover both — then it is
+        // her eyes in the car. A cut, not a glide: she looks out of the gate,
+        // so any way round to her eyes goes through the rims and the legs. The
+        // view has come in close on her by now (`KeeperTalk`'s `in`).
         // `cut` first: the car it builds is where her eyes are.
         cut?.();
-        rideSweep(wheel.rideView?.camera ?? null);
+        this.cameraOverride = wheel.rideView?.camera ?? null;
+        this.player.group.visible = false;
         void this.revealHold.request('ferris');
         return;
       }
-      // Off at the foot of the wheel: the view glides out of her eyes to her
-      // standing beside it, the ride's car and sky put away as it sets off.
+      // Off at the foot of the wheel: close on her standing in front of it, and
+      // the view draws back; a cut for the same reason, the ride's car and sky
+      // put away with it.
       if (wheel.carAtTheFoot && this.cameraOverride !== null) {
         wheel.hideRide();
-        rideSweep(null);
+        this.cameraOverride = null;
+        this.player.group.visible = true;
+        this.camera.snapToPlayer(this.player.position);
+        const zoom = this.camera.targetZoom;
+        this.camera.snapZoomTarget(Math.max(zoom, this.camera.zoomToFit(CRUISER_CLOSE_HALF_WIDTH, CRUISER_CLOSE_HALF_HEIGHT, 0)));
+        this.camera.setZoomTarget(zoom);
         return;
       }
       // Getting *off* needs the teardown to happen at the wipe's midpoint,
