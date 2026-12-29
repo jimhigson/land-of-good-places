@@ -232,6 +232,8 @@ const CAR_BRAKING = 6;
  * is the gap it keeps all the way round.
  */
 const DISPATCH_GAP = 25;
+/** How far short of the castle `/skyride-castle` puts her, metres: about three seconds. */
+const CASTLE_LINK_LEAD = 24;
 /**
  * How long a car stands in the station, seconds, before it goes without
  * whoever is still on the way to it: everyone out, and the children on the
@@ -436,6 +438,8 @@ export class Coaster implements GameSystem {
    * next car in is hers, for as long as she stays on the entry platform.
    */
   private boardWhenIn = false;
+  /** `/skyride-castle`: her car, once it leaves the station, is put this side of the castle. A developer's link only. */
+  private castleNext = false;
   /** Scratch for {@link interactZones}. */
   private readonly offerAt = new Vector3();
   private readonly offerReach = new Vector3();
@@ -1044,6 +1048,18 @@ export class Coaster implements GameSystem {
   }
 
   /**
+   * **The ride, from just before the castle** (`/skyride-castle`): she boards as
+   * ever, and as the train sets off it is put {@link CASTLE_LINK_LEAD} metres short of
+   * the wall, already coasting. For a developer to look at the pass without
+   * the climb; false on a park whose loop misses the castle.
+   */
+  requestCastlePass(): boolean {
+    if (!this.route.castleSpan) return false;
+    this.castleNext = true;
+    return this.requestBoard();
+  }
+
+  /**
    * **"Ride Skyride"** — Jim, 18 Dec 2026: *"show a 'Ride Skyride' option when
    * near an unloaded car, with the car getting the rainbow highlight like other
    * selectable items"*. The car offered to her ({@link offeredCar}), outlined
@@ -1516,6 +1532,12 @@ export class Coaster implements GameSystem {
     car.speed = CHAIN_SPEED;
     car.dwell = 0;
     this.sinceDispatch = 0;
+    const span = this.route.castleSpan;
+    if (this.castleNext && car === this.herCar && span) {
+      this.castleNext = false;
+      car.distance = this.route.wrap(span.from - CASTLE_LINK_LEAD);
+      car.phase = 'coasting';
+    }
   }
 
   /**

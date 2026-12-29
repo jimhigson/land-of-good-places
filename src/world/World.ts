@@ -1626,6 +1626,8 @@ export class World implements GameSystem {
   private readonly stallRides: ReadonlyMap<string, () => boolean> = new Map([
     ['railRacer', () => this.railRace.requestBoard()],
     ['skyCruiser', () => this.coaster.requestBoard()],
+    // The same ride, put just short of the castle as it sets off (`/skyride-castle`).
+    ['skyCruiserCastle', () => this.coaster.requestCastlePass()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
     // In front of it, looking (`/ferris-wheel`).
     ['spaceFerrisWheelStand', () => this.ferrisWheel.requestStand()],
