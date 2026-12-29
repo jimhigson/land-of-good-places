@@ -1,5 +1,5 @@
 import { Vector3, type Object3D } from 'three';
-import { DRAWN } from '../art/models/drawnShirt';
+import { CHEST } from '../art/models/drawnShirt';
 import { TORSO } from '../art/models/shirts';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES } from '../core/constants';
 import { cameraFocusLift, type IsoCamera } from '../core/IsoCamera';
@@ -99,10 +99,10 @@ export class ShirtShot {
   private pose(torso: Object3D): ShotPose {
     const { camera, player } = this.stage;
     torso.updateWorldMatrix(true, false);
-    const at = (x: number, y: number): Vector3 => torso.localToWorld(new Vector3(x / TORSO.x, y - TORSO.y, DRAWN.front));
-    const middle = at(0, DRAWN.top - DRAWN.high / 2);
-    const across = at(DRAWN.wide / 2, DRAWN.top - DRAWN.high / 2).distanceTo(middle);
-    const up = at(0, DRAWN.top).distanceTo(middle);
+    const at = (x: number, y: number): Vector3 => torso.localToWorld(new Vector3(x / TORSO.x, y - TORSO.y, CHEST.front));
+    const middle = at(0, CHEST.top - CHEST.high / 2);
+    const across = at(CHEST.wide / 2, CHEST.top - CHEST.high / 2).distanceTo(middle);
+    const up = at(0, CHEST.top).distanceTo(middle);
     const { x, z } = player.position;
     const yaw = (CAMERA_YAW_DEGREES * Math.PI) / 180;
     this.stage.keepOff({ points: [x, z, x + Math.sin(yaw) * OFF, z + Math.cos(yaw) * OFF], radius: CLEAR });

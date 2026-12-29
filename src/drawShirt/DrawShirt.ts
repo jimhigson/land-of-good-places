@@ -1,13 +1,13 @@
 import './drawShirt.css';
 import { screens, workedBy } from '../core/input/Screens';
-import { hexToCss, PALETTE } from '../core/palette';
+import { hexToCss } from '../core/palette';
 import { iconSvg } from '../core/icons';
-import { DRAWN_SCALE, drawingColours, paintDrawing, WHOLE, type Patch } from '../art/models/drawnShirt';
-import { BARE, DESIGN_COUNT, DRAWING_H, DRAWING_W, packDrawing, unpackDrawing } from '../state/shirtDrawing';
-import { FLAT, FLAT_LINE, FLAT_RIM, shirtTrim } from '../art/models/shirts';
+import { DRAWN_SCALE, drawingCanvas, drawingColours, paintDrawing, SHIRT_LINE, SHIRT_PATHS, WHOLE, type Patch } from '../art/models/drawnShirt';
+import { BARE, DESIGN_COUNT, DRAWING_W, packDrawing, SIDE_H, unpackDrawing } from '../state/shirtDrawing';
+import { shirtTrim } from '../art/models/shirts';
 import { CharacterPreview, type PreviewChoice } from '../ui/characterCreationPreview';
 import { fitShirt } from './fit';
-import { bucket, CLEAN, DONE, MIRROR, REDO, RUBBER, shirtIcon, STAMP, UNDO } from './pictures';
+import { bucket, CLEAN, DONE, MIRROR, REDO, RUBBER, shirtIcon, STAMP, TURN, UNDO } from './pictures';
 import { Sketch, type Stamp } from './Sketch';
 import { standsOutOn } from './standsOut';
 import { drawStamp, STAMPS, stampOf } from './stamps';
@@ -37,7 +37,9 @@ const STAMP_SIZES = [28, 48, 76] as const;
 /** What a rubber is made bigger by: rubbing out with a thin one is hard work. */
 const RUBBER_MORE = 1.4;
 /** How fast the pen goes under the arrows or a stick, squares a second: slowly to begin with, then faster. */
-const PEN_SPEED = { first: 26, most: 105, after: 0.7 } as const;
+const PEN_SPEED = { first: 26, most: 150, after: 0.7 } as const;
+/** How long the shirt takes to turn round, milliseconds. */
+const TURN_TIME = 260;
 /** Pushed at the drawing's edge this long, the arrows go on to the buttons there. */
 const EDGE_SECONDS = 0.3;
 /** A touch wider than this, CSS pixels, is the side of a hand. */
@@ -70,8 +72,6 @@ export class DrawShirt {
   private readonly shirt = document.createElement('div');
   private readonly canvas = document.createElement('canvas');
   private readonly ctx: CanvasRenderingContext2D;
-  /** The part of the shirt that is drawn on. */
-  private readonly area = document.createElement('div');
   private readonly pen = document.createElement('div');
   private readonly glass = document.createElement('div');
   private readonly palette = document.createElement('div');
@@ -83,6 +83,7 @@ export class DrawShirt {
   private readonly undoButton: HTMLButtonElement;
   private readonly redoButton: HTMLButtonElement;
   private readonly mirrorButton: HTMLButtonElement;
+  private readonly turnButton: HTMLButtonElement;
 
   private readonly options: DrawShirtOptions;
   private readonly sketches: Sketch[];
@@ -97,10 +98,12 @@ export class DrawShirt {
   private size = 1;
   private stampWhich = 0;
   private stamp: Stamp | null = null;
+  /** Where it was last shown, while it is moved about. */
+  private stamped: Patch | null = null;
 
   /** Where the pen is, in squares, and whether it is down. */
   private penX = DRAWING_W / 2;
-  private penY = DRAWING_H / 2;
+  private penY = SIDE_H / 2;
   private down = false;
   private pushing = 0;
   private edgePushed = 0;
@@ -128,10 +131,10 @@ export class DrawShirt {
     // ---- the shirt
     this.stage.className = 'draw-stage';
     this.shirt.className = 'draw-cloth';
-    this.shirt.innerHTML = shirtDrawing();
+    this.shirt.innerHTML = SHIRT_CLOTH;
     this.canvas.className = 'draw-canvas';
     this.canvas.width = DRAWING_W * DRAWN_SCALE;
-    this.canvas.height = DRAWING_H * DRAWN_SCALE;
+    this.canvas.height = SIDE_H * DRAWN_SCALE;
     const ctx = this.canvas.getContext('2d');
     if (!ctx) throw new Error('DrawShirt: no 2D canvas');
     this.ctx = ctx;
@@ -140,9 +143,9 @@ export class DrawShirt {
     this.stage.setAttribute('aria-label', 'Your T-shirt. Draw here');
     this.stage.dataset.noRing = 'true';
     this.pen.className = 'draw-pen';
-    this.area.className = 'draw-area';
-    this.area.append(this.canvas, this.pen);
-    this.shirt.append(this.area);
+    this.shirt.append(this.canvas);
+    this.shirt.insertAdjacentHTML('beforeend', SHIRT_LINES);
+    this.shirt.append(this.pen);
     this.glass.className = 'draw-glass';
     this.glass.hidden = true;
     this.stage.append(this.shirt, this.glass);
@@ -155,9 +158,13 @@ export class DrawShirt {
       button.className = 'draw-tab';
       const small = document.createElement('canvas');
       small.width = DRAWING_W;
-      small.height = DRAWING_H;
-      button.innerHTML = shirtIcon('var(--cloth)');
-      button.append(small);
+      small.height = SIDE_H;
+      const shirt = document.createElement('span');
+      shirt.className = 'draw-small';
+      shirt.innerHTML = SHIRT_CLOTH;
+      shirt.append(small);
+      shirt.insertAdjacentHTML('beforeend', SHIRT_LINES);
+      button.append(shirt);
       this.tabs.push({ button, ctx: small.getContext('2d')! });
       top.append(button);
     });
@@ -181,6 +188,8 @@ export class DrawShirt {
     tool('fill', '', 'Fill');
     tool('stamp', STAMP, 'Stamps');
     tool('cloth', '', 'Colour the shirt');
+    this.turnButton = this.button(TURN, 'Turn it round', () => this.turnRound());
+    tools.append(this.turnButton);
     this.undoButton = this.button(UNDO, 'Undo', () => this.undo());
     this.redoButton = this.button(REDO, 'Redo', () => this.redo());
     again.append(this.undoButton, this.redoButton, this.button(CLEAN, 'Start again', () => this.startAgain()));
@@ -284,8 +293,23 @@ export class DrawShirt {
     this.refresh();
   }
 
+  /** Her shirt's other side: its back, or its front again. */
+  private turnRound(): void {
+    this.lookAtHer(false);
+    this.sketch.side = this.sketch.side === 0 ? 1 : 0;
+    this.repaint();
+    this.showTurn();
+    this.refresh();
+  }
+
+  private showTurn(): void {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.shirt.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: TURN_TIME, easing: 'ease-out' });
+  }
+
   private choose(which: number): void {
     this.worn = which;
+    this.sketch.side = 0;
     this.repaint();
     this.options.onDrawn(this.packed, which);
     this.refresh();
@@ -293,14 +317,22 @@ export class DrawShirt {
 
   private undo(): void {
     this.penUp();
-    if (this.sketch.undo()) this.changed();
+    this.step(() => this.sketch.undo());
   }
 
   private redo(): void {
-    if (this.sketch.redo()) this.changed();
+    this.step(() => this.sketch.redo());
   }
 
-  /** All of it off at once. Undo has it back, and says so for a moment. */
+  /** Back or forward one, turned to the side it is on. */
+  private step(take: () => boolean): void {
+    const { side } = this.sketch;
+    if (!take()) return;
+    this.changed();
+    if (this.sketch.side !== side) this.showTurn();
+  }
+
+  /** All that is on this side off at once. Undo has it back, and says so for a moment. */
   private startAgain(): void {
     if (!this.sketch.startAgain()) return;
     this.changed();
@@ -321,6 +353,8 @@ export class DrawShirt {
     for (const [tool, button] of this.tools) press(button, tool === this.tool);
     this.tools.get('fill')!.innerHTML = bucket(paint);
     this.tools.get('cloth')!.innerHTML = shirtIcon(cloth);
+    press(this.turnButton, this.sketch.side === 1);
+    this.stage.setAttribute('aria-label', this.sketch.side === 0 ? 'Your T-shirt. Draw here' : 'The back of your T-shirt. Draw here');
     this.tabs.forEach(({ button }, i) => press(button, i === this.worn));
     [...this.sizes.children].forEach((button, i) => press(button as HTMLElement, i === this.size));
     [...this.stampRow.children].forEach((button, i) => press(button as HTMLElement, i === this.stampWhich));
@@ -387,6 +421,7 @@ export class DrawShirt {
       }
       return;
     }
+    this.stamped = null;
     if (this.tool === 'stamp') this.moveStamp();
     else this.draw(x, y, x, y);
     this.placePen();
@@ -419,8 +454,9 @@ export class DrawShirt {
     if (!this.stamp) return;
     this.sketch.takeBack();
     this.sketch.begin();
-    this.sketch.stamp(this.stamp, this.penX, this.penY);
-    this.repaint();
+    const { stamped } = this;
+    this.stamped = this.sketch.stamp(this.stamp, this.penX, this.penY);
+    for (const patch of [stamped, this.stamped]) if (patch) this.paint(patch);
   }
 
   private get radius(): number {
@@ -436,7 +472,7 @@ export class DrawShirt {
     this.pushing += dt;
     const speed = PEN_SPEED.first + (PEN_SPEED.most - PEN_SPEED.first) * Math.min(1, this.pushing / PEN_SPEED.after);
     const x = Math.max(0, Math.min(DRAWING_W, this.penX + dx * speed * dt));
-    const y = Math.max(0, Math.min(DRAWING_H, this.penY + dy * speed * dt));
+    const y = Math.max(0, Math.min(SIDE_H, this.penY + dy * speed * dt));
     this.root.dataset.keys = 'true';
     if (x !== this.penX || y !== this.penY) {
       this.edgePushed = 0;
@@ -454,7 +490,7 @@ export class DrawShirt {
   private placePen(): void {
     const wide = this.tool === 'stamp' ? STAMP_SIZES[this.size]! : this.tool === 'fill' ? 6 : this.radius * 2;
     this.pen.style.left = `${(this.penX / DRAWING_W) * this.canvas.offsetWidth}px`;
-    this.pen.style.top = `${(this.penY / DRAWING_H) * this.canvas.offsetHeight}px`;
+    this.pen.style.top = `${(this.penY / SIDE_H) * this.canvas.offsetHeight}px`;
     this.pen.style.width = this.pen.style.height = `${(wide / DRAWING_W) * this.canvas.offsetWidth}px`;
   }
 
@@ -464,7 +500,7 @@ export class DrawShirt {
     const { stage } = this;
     const at = (event: PointerEvent, box: DOMRect): [number, number] => [
       ((event.clientX - box.left) / box.width) * DRAWING_W,
-      ((event.clientY - box.top) / box.height) * DRAWING_H,
+      ((event.clientY - box.top) / box.height) * SIDE_H,
     ];
     stage.addEventListener('pointerdown', (event) => {
       event.preventDefault();
@@ -529,7 +565,7 @@ export class DrawShirt {
   // ------------------------------------------------------------- on the screen
 
   private paint(patch: Patch): void {
-    paintDrawing(this.ctx, this.sketch.drawing, patch);
+    paintDrawing(this.ctx, this.sketch.drawing, this.sketch.side, patch);
   }
 
   private repaint(): void {
@@ -545,17 +581,15 @@ export class DrawShirt {
     this.refresh();
   }
 
+  /** Its front, small. */
   private paintTab(which: number): void {
     const { ctx } = this.tabs[which]!;
     const sketch = this.sketches[which]!;
-    ctx.clearRect(0, 0, DRAWING_W, DRAWING_H);
-    if (which === this.worn) ctx.drawImage(this.canvas, 0, 0, DRAWING_W, DRAWING_H);
+    ctx.clearRect(0, 0, DRAWING_W, SIDE_H);
+    if (which === this.worn && sketch.side === 0) ctx.drawImage(this.canvas, 0, 0, DRAWING_W, SIDE_H);
     else {
-      const big = document.createElement('canvas');
-      big.width = this.canvas.width;
-      big.height = this.canvas.height;
-      paintDrawing(big.getContext('2d')!, sketch.drawing);
-      ctx.drawImage(big, 0, 0, DRAWING_W, DRAWING_H);
+      const big = drawingCanvas(sketch.drawing, 0);
+      ctx.drawImage(big, 0, 0, DRAWING_W, SIDE_H);
       big.width = 0;
     }
   }
@@ -563,13 +597,9 @@ export class DrawShirt {
   private fit(): void {
     const { clientWidth: wide, clientHeight: high } = this.stage;
     if (wide === 0 || high === 0) return;
-    const { area, ...shirt } = fitShirt(wide, high);
+    const shirt = fitShirt(wide, high);
     this.shirt.style.width = `${shirt.wide}px`;
     this.shirt.style.height = `${shirt.high}px`;
-    this.area.style.left = `${area.x}px`;
-    this.area.style.top = `${area.y}px`;
-    this.area.style.width = `${area.wide}px`;
-    this.area.style.height = `${area.high}px`;
     this.preview?.resize(wide, high);
     this.placePen();
   }
@@ -595,16 +625,9 @@ function row(name: string): HTMLElement {
   return element;
 }
 
-/** The T-shirt laid flat, as on its own button (`shirtFront`), in the colour chosen. */
-function shirtDrawing(): string {
-  const ink = hexToCss(PALETTE.ink);
-  const line = `stroke="${ink}" stroke-width="${FLAT_LINE}" stroke-linejoin="round" stroke-linecap="round"`;
-  const both = (path: string): string => `${path}<g transform="matrix(-1 0 0 1 ${FLAT.wide} 0)">${path}</g>`;
-  const outline = both(`<path d="${FLAT.sleeve}"/>`) + `<path d="${FLAT.body}"/>`;
-  return (
-    `<svg viewBox="0 0 ${FLAT.wide} ${FLAT.high}" aria-hidden="true"><clipPath id="draw-body"><path d="${FLAT.body}"/></clipPath>` +
-    `<g fill="none" stroke="${ink}" stroke-width="${FLAT_LINE * 2}" stroke-linejoin="round">${outline}</g><g fill="var(--cloth)">${outline}</g>` +
-    `<g clip-path="url(#draw-body)" fill="none"><path d="${FLAT.neck}" stroke="${ink}" stroke-width="${(FLAT_RIM + FLAT_LINE) * 2}"/>` +
-    `<path d="${FLAT.neck}" stroke="var(--trim)" stroke-width="${FLAT_RIM * 2}"/></g>${both(`<path d="${FLAT.seam}" fill="none" ${line}/>`)}</svg>`
-  );
-}
+/** Her shirt in the colour chosen, for the drawing to go on; and its lines, to go over that. */
+const picture = (inside: string): string => `<svg viewBox="0 0 ${DRAWING_W} ${SIDE_H}" aria-hidden="true">${inside}</svg>`;
+const paths = (all: readonly string[]): string => all.map((path) => `<path d="${path}"/>`).join('');
+const { body, sleeves, trim, lines } = SHIRT_PATHS;
+const SHIRT_CLOTH = picture(`<g fill="var(--cloth)">${paths([...sleeves, body])}</g><g fill="var(--trim)">${paths(trim)}</g>`);
+const SHIRT_LINES = picture(`<g fill="none" stroke="var(--lgp-ink, #4a3a52)" stroke-width="${SHIRT_LINE}" stroke-linejoin="round" stroke-linecap="round">${paths([...sleeves, body, ...lines])}</g>`);

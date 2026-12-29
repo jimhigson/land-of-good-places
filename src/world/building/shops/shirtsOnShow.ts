@@ -1,10 +1,10 @@
 import { BufferGeometry, CanvasTexture, Group, Matrix4, Mesh, PlaneGeometry, SRGBColorSpace } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { drawingCanvas, DRAWN } from '../../../art/models/drawnShirt';
+import { CHEST, drawingCanvas, DRAWN_SCALE } from '../../../art/models/drawnShirt';
 import { stallShape } from '../../../art/models/mallStalls';
 import { toonMaterial } from '../../../art/style/materials';
 import { paintedTexture } from '../../../core/paintedTexture';
-import { DRAWING_H, DRAWING_W, unpackDrawing, type Drawing } from '../../../state/shirtDrawing';
+import { CHEST_SQUARES, unpackDrawing, type Drawing } from '../../../state/shirtDrawing';
 import { onEasel, onRail } from './shirtPlaces';
 import { SHIRT_DRAWINGS } from './shirtDrawings';
 import { SHIRT_THICK } from './stallSizes';
@@ -31,8 +31,8 @@ export function shirtsOnShow(): ShirtsOnShow {
   const group = new Group();
   group.name = 'shirts-on-show';
   let hers: Drawing | null = null;
-  const wide = DRAWING_W * FINE;
-  const high = DRAWING_H * FINE;
+  const wide = CHEST_SQUARES.w * FINE;
+  const high = CHEST_SQUARES.h * FINE;
   const texture: CanvasTexture = paintedTexture(() => {
     const canvas = document.createElement('canvas');
     canvas.width = wide * 2;
@@ -41,8 +41,10 @@ export function shirtsOnShow(): ShirtsOnShow {
     if (!ctx) throw new Error('shirtsOnShow: no 2D canvas');
     [...SHIRT_DRAWINGS.map(unpackDrawing), hers].forEach((drawing, i) => {
       if (!drawing) return;
-      const whole = drawingCanvas(drawing);
-      ctx.drawImage(whole, (i % 2) * wide, Math.floor(i / 2) * high, wide, high);
+      // These hang in the shop's own cut: her chest is what is seen of them.
+      const whole = drawingCanvas(drawing, 0);
+      const { x, y, w, h } = CHEST_SQUARES;
+      ctx.drawImage(whole, x * DRAWN_SCALE, y * DRAWN_SCALE, w * DRAWN_SCALE, h * DRAWN_SCALE, (i % 2) * wide, Math.floor(i / 2) * high, wide, high);
       whole.width = 0;
     });
     return canvas;
@@ -52,7 +54,7 @@ export function shirtsOnShow(): ShirtsOnShow {
 
   const places = [onRail(0), onRail(1), onRail(2), onEasel()];
   const faces = places.map((place, i): BufferGeometry => {
-    const face = new PlaneGeometry(DRAWN.wide * 0.94, DRAWN.high * 0.94);
+    const face = new PlaneGeometry(CHEST.wide * 0.94, CHEST.high * 0.94);
     const uv = face.getAttribute('uv');
     for (let p = 0; p < uv.count; p += 1) uv.setXY(p, ((i % 2) + uv.getX(p)) / 2, (1 - Math.floor(i / 2) + uv.getY(p)) / 2);
     return face.applyMatrix4(place.clone().multiply(new Matrix4().makeTranslation(0, -0.24, SHIRT_THICK / 2 + PROUD)));

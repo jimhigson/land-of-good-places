@@ -1,4 +1,4 @@
-import { Color, Group, type BufferGeometry, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
+import { Color, Group, type BufferGeometry, Matrix4, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
 import { smoothstep } from '../../core/mathUtils';
 import { isChristmas } from '../../core/season';
 import { ART } from '../style/artPalette';
@@ -948,7 +948,7 @@ export function reachWith(arm: Object3D, to: Readonly<Vector3>, on: number, hand
   hand?.set(0, -KID_HAND_DROP * arm.scale.y, 0).applyEuler(turn).add(arm.position);
 }
 
-/** How far a bag hangs down off a football shirt, metres. */
+/** How far a bag hangs down off a football shirt, or one drawn on the back, metres. */
 const FOOTBALL_BAG_DROP = 0.18;
 
 export function createKid(options: KidOptions = {}): KidHandle {
@@ -991,13 +991,16 @@ export function createKid(options: KidOptions = {}): KidHandle {
   // any other, so she can be drawn in one with the rest of her (`world/staticBatch.ts`).
   const shirt = options.clothes ? createShirt(outfit, { number: HER_NUMBER, ...clothes }) : null;
   const outfitMat = shirt?.material ?? toonMaterial(outfit);
-  const outfitDarkMat = toonMaterial(shirtTrim(outfit));
+  // One she has drawn on has her drawing on every part of it.
+  const drawn = shirt?.rest;
+  const outfitDarkMat = drawn?.hem ?? toonMaterial(shirtTrim(outfit));
   // A separate material from `outfitMat` even when the two colours are equal —
   // the ordinary case — rather than reusing one material for both: the arms
   // need their own colour to be independently settable later
   // (`setOutfitColour`'s `armsColour`), and sharing a material would tie them
   // to the torso's colour again the moment anyone recoloured it.
-  const outfitArmsMat = toonMaterial(outfitArms);
+  const outfitArmsMat = drawn?.sleeves ?? [toonMaterial(outfitArms)];
+  for (const sleeve of drawn?.sleeves ?? []) sleeve.color.setHex(outfitArms);
   const hairMat = toonMaterial(hair);
   const hairDarkMat = toonMaterial(new Color(hair).multiplyScalar(0.86).getHex());
   const shoeMat = toonMaterial(shoe);
@@ -1057,7 +1060,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
   // The rim round the top of her shirt, just where it goes in under her chin.
   // Modelled in Sculta (`art/sculta/shirt_rim.sculta`), so the asset has the only one.
-  const collarMat = football ? toonMaterial(football.collar) : outfitDarkMat;
+  const collarMat = drawn?.collar ?? (football ? toonMaterial(football.collar) : outfitDarkMat);
   const collar = part('collar', collarMat, solid, () => kidAssetMesh('collar', collarMat));
   body.add(collar);
 
@@ -1084,7 +1087,14 @@ export function createKid(options: KidOptions = {}): KidHandle {
     pivot.position.set(side * KID_ARM.out, KID_ARM.up, 0);
     body.add(pivot);
 
-    hangArm(pivot, side, outfitArmsMat, skinMat, part);
+    hangArm(pivot, side, outfitArmsMat[side < 0 ? 0 : outfitArmsMat.length - 1]!, skinMat, part);
+  }
+  for (const part of drawn ? [collar, hem, ...limbs.leftArm.children, ...limbs.rightArm.children] : []) {
+    if (!(part instanceof Mesh)) continue;
+    part.updateMatrix();
+    const at = new Matrix4();
+    if (part.parent !== body) at.setPosition(part.parent!.position);
+    drawn!.hang(part.material, at.multiply(part.matrix));
   }
 
   const holdAnchor = new Group();
@@ -1142,7 +1152,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
         bagDarkMaterial: bagDarkMat,
         kind: backpackKind,
         // Down off her shoulders, so the name above it can be read.
-        drop: football && !options.wheelchair ? FOOTBALL_BAG_DROP : 0,
+        drop: (football || drawn?.back) && !options.wheelchair ? FOOTBALL_BAG_DROP : 0,
         ...(options.backpackKinds ? { kinds: options.backpackKinds } : {}),
       })
     : null;
@@ -1414,7 +1424,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
       if (football) return;
       outfitMat.color.setHex(colour);
       outfitDarkMat.color.setHex(shirtTrim(colour));
-      outfitArmsMat.color.setHex(armsColour);
+      drawn?.collar.color.setHex(shirtTrim(colour));
+      for (const arms of outfitArmsMat) arms.color.setHex(armsColour);
     },
     setShirtName: (name: string) => shirt?.setName(name),
     setShoeColour: (colour: number) => shoeMat.color.setHex(colour),
