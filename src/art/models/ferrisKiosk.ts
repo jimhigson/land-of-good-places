@@ -79,7 +79,7 @@ function assertWallsMatchThePlan(): void {
 assertWallsMatchThePlan();
 
 /** Which nodes are drawn, and are solid, as one. */
-const BOOTH = ['ferris_kiosk_plinth', 'ferris_kiosk_walls', 'ferris_kiosk_posts', 'ferris_kiosk_ledge', 'ferris_kiosk_eave', 'ferris_kiosk_roof'] as const;
+const BOOTH = ['ferris_kiosk_plinth', 'ferris_kiosk_walls', 'ferris_kiosk_posts', 'ferris_kiosk_eave', 'ferris_kiosk_roof'] as const;
 const FINS = ['ferris_kiosk_fins'] as const;
 const PLANET = ['ferris_kiosk_mast', 'ferris_kiosk_finial', 'ferris_kiosk_ring'] as const;
 const LINING = ['ferris_kiosk_lining'] as const;
@@ -119,13 +119,16 @@ export function createFerrisKiosk(): FerrisKiosk {
   const fins = piece('ferris-kiosk-fins', FINS, 0.02);
   const post = piece('ferris-gate-post', POST, 0.02);
   const beam = piece('ferris-gate-beam', BEAM, 0.02);
-  root.add(booth, fins, piece('ferris-kiosk-lining', LINING, 0), piece('ferris-kiosk-planet', PLANET, 0.015));
+  // By itself: in one hull with the walls it held up a slope from its edge to the eave, which she could stand on.
+  const ledge = piece('ferris-kiosk-ledge', ['ferris_kiosk_ledge'], 0.02);
+  root.add(booth, ledge, fins, piece('ferris-kiosk-lining', LINING, 0), piece('ferris-kiosk-planet', PLANET, 0.015));
   way.add(post, beam);
   return {
     root,
     way,
     solids: [
       { mesh: booth, as: 'hull' },
+      { mesh: ledge, as: 'hull' },
       { mesh: fins, as: 'mesh' },
       { mesh: post, as: 'hull' },
       { mesh: beam, as: 'hull' },

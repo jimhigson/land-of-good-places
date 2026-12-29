@@ -122,11 +122,14 @@ function gather(count: number, out = 5): NpcCharacter[] {
   step(60, () => world.npcs.children.filter(free).length >= count);
   const near = world.npcs.children.filter(free).slice(0, count);
   expect(near).toHaveLength(count);
+  putRound(near, out);
+  return near;
+}
+function putRound(near: readonly NpcCharacter[], out = 5): void {
   near.forEach((child, i) => {
     const round = player.facing + ((i % 2 ? 1 : -1) * Math.ceil(i / 2) * PI) / 6;
     child.setDown(player.position.x + sin(round) * out, player.position.y, player.position.z + cos(round) * out);
   });
-  return near;
 }
 
 function throwOne(): void {
@@ -322,9 +325,12 @@ describe('its secret', () => {
 
   it('is not hers when one child hits another', () => {
     forget();
-    const [one, two] = gather(2).map((child) => world.snowballs.whose(child.position)!);
+    const near = gather(2);
+    const [one, two] = near.map((child) => world.snowballs.whose(child.position)!);
     one!.arm.scoop();
     step(1);
+    // Where they were, before the throw: a second is long enough to wander.
+    putRound(near);
     expect(world.snowballs.throwAt(one!, two!, 0)).toBe(true);
     expect(step(3, () => two!.hitBy === one)).toBe(true);
     step(2.5);
