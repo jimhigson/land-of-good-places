@@ -55,7 +55,9 @@ export function ferrisGroundPoint(
 const UNDER_THE_PIER = 0.35;
 /** Where the paving meets the pier, across it: to the side the booth is not. */
 const PIER_Z = 0.8;
-/** How much of the approach the apron is laid over: its square end is clear of the booth. */
+/** How far short of abreast of where she is served the approach stops: the apron paves the rest. */
+const SHORT_OF = 0.3;
+/** How far out from there the apron begins, laid over the end of the approach. */
 const OUT_OF = 1.2;
 
 export function ferrisApproach(centre: readonly [number, number], entrance: readonly [number, number]): FerrisApproach {
@@ -63,7 +65,12 @@ export function ferrisApproach(centre: readonly [number, number], entrance: read
   const at = (x: number, z: number): readonly [number, number] => ferrisGroundPoint(centre, entrance, x, -side * z);
   // Abreast of where she is served.
   const stopX = ferrisKioskSpot(side)[0] - FERRIS_KIOSK_STAND * Math.cos(FERRIS_GATE_TURN);
-  const stop = at(stopX, 0);
+  // **The plan refuses paving within `BUILT_SOLID_MARGIN` of a booth, its own path's too.** Stopped
+  // abreast, this one's square end cleared its own booth by 0.30 m on the level, and by less the
+  // further out the wheel stands, where the ground leans: refused in a quarter of the directions a
+  // wheel 40 m out can face and four in ten at 60 m, each a park thrown away (29 Dec 2026).
+  // `SHORT_OF` keeps it clear out past 80 m.
+  const stop = at(stopX - SHORT_OF, 0);
   // The apron is laid over the last of the approach, from well before the booth, in one straight line to `PIER_Z`.
   const fromX = stopX - OUT_OF;
   const on = (x: number): readonly [number, number] => at(x, (PIER_Z * (x - fromX)) / (FERRIS_PIER_X - fromX));
