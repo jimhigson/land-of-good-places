@@ -26,7 +26,7 @@ async function through(left: number, right: number): Promise<number> {
       const points = part.geometry.attributes.position!;
       for (let i = 0; i < points.count; i += 1) {
         skirt.worldToLocal(part.localToWorld(at.fromBufferAttribute(points, i)));
-        if (at.y < -0.165 || at.y > 0.05) continue;
+        if (at.y < -0.165 || at.y > 0.05) continue; // flat-ok: heights in the skirt's own space, from her hips
         // The lining's radius at this height (`skirt.ts`'s ROWS).
         const radius = 0.33 + ((0.05 - at.y) / 0.215) * 0.065;
         worst = Math.max(worst, Math.hypot(at.x, at.z / 0.94) - radius);
