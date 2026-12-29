@@ -67,3 +67,18 @@ With the frames cheap, six checks turned out to be behind the game, or to race i
 | 19 | rail-race | the worst run takes 107.7 s, 105 allowed, since #1083 made the lap 751 m (was 622). For Jim |
 | 24 | icon-outlines | the chips picture's line is 1.42 of a drawn icon's on a phone, 1.40 allowed (since #1238). Putting it right changes the picture |
 | 10 | render-budget | the arcade is 89,724 triangles on about one run in three with the processor drawing, 89,722 allowed with no room: one draw of two triangles (165 draws, not 164), here as on CI, though its clock is held. Which draw is not known. On the graphics card 157 / 88,137 |
+
+## "An update keeps her place" and "A reload gets the new build"
+
+A real fault, not slowness, and not the swap of builds: it happened on build A before B was ever deployed. Chromium
+drops some of a page's early loads (a run of them cancelled about 0.1 s in, seen on CI by a probe that reloaded one
+build 157 times: 2 boots failed). Those were `modulepreload` links, and a dropped one is a module that has failed for the
+life of the page: `import('./main')` then fails with `main` itself there (200 from the worker's cache), and she gets
+"The park could not open". Fixed on `fix/boot-preload` (from main): the page asks by `preload as=script`, held by
+`check:boot-chunk`. The boots that hung without an error in the same check are probably the same (not caught in the act).
+`fix/ci-green-probe` is that probe: not for main.
+
+- mouse-hover's walking pet: the click landed where it had been, or on its own button, 3 times in 8. It is clicked once it
+  has stood still for 15 frames, with the park under the mouse: 10 of 10.
+- invite-pets' "closed halfway" case threw (an argument I left out in an earlier round): fixed. On CI once, the Keeb-Kerb by pad
+  "never ended" with the Cute-o-dex open, and the bunny was 61% seen: not seen again in 3 runs here; cause not known.
