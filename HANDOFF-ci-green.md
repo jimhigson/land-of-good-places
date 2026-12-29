@@ -78,12 +78,25 @@ life of the page: `import('./main')` then fails with `main` itself there (200 fr
 `check:boot-chunk`: the page asks by `preload as=script`, and loads itself again, once a minute at most, when its own
 first script is dropped. Reloaded in turn on CI, 2,059 boots each: main's page 60 never reached the game (43 with the
 card, 17 hung); with plain preloads 14, all hung, in the first script's own files, which the reload is for.
-Then, 1,830 boots each: plain preloads 6 hung; with the reload none, 6 of them having loaded again.
-`fix/ci-green-probe` is that probe: not for main.
+
+Joined here 29 Dec: `fix/boot-preload` is merged in, and of the two things that opened the page again `index.html`'s is
+kept (three times in a row at most, cleared once the first script loads; not with no connection and no worker; not where
+the browser refuses storage). Held by `check:update-adoption` (dropped once: she plays; never arrives: opened 4 times and
+stops; no connection 1; storage refused 1) and `check:boot-chunk`. Red without it, without its limit, and without the
+connection test. Reloaded in turn on CI (run 52438362066), 2,448 boots each: without it 7 hung; with it none, 4 of
+them having opened again. `fix/ci-green-probe` is the probe: not for main.
 
 - mouse-hover's walking pet: the click landed where it had been, or on its own button, 3 times in 8. It is clicked once it
   has stood still for 15 frames, with the park under the mouse: 10 of 10.
-- invite-pets' "closed halfway" case threw (an argument I left out in an earlier round): fixed. **Still red on CI, shard 8, cause not known**: in two runs
-  of two, some wild pets are only 29 to 63% seen when they are asked and their faces hidden (one pet in the first run,
-  four in the second), and one scene never ended, its Cute-o-dex card still up after 28 s of E and C (Keeb-Kerb by pad;
-  the axolotl by touch). Every run here passes (5 of 5 of those cases). It may be a card she could not close.
+- invite-pets' "closed halfway" case threw (an argument I left out in an earlier round): fixed. 
+- invite-pets, "it never ended": the check. It pressed E and C in turn; once the card was home by the next press, E took
+  it off the shelf again and C put it back, for ever. One key now. On this Mac C, Escape or a pad's B alone shut it in
+  two presses. E, a pad's A or a click in the middle alone go on for ever: after the card, the book is a book, and those
+  take the thing up for a look.
+  CI (run 52440747363) shows the same: "looking, C, back on its way, E, looking" for ever, 3 of 4 axolotls.
+- **Still red, shard 8, a fault in the game**: on the castle roof the other wild pets are not kept off the scene. Her own
+  pets and the children are (`keepOff` in `Game.ts`); `WildPets` never hears of it. A wild puff walked in front of, and
+  into, the pet being asked: 5 of 15 such scenes on one of two CI machines, 0 of 20 on the other. The check now says what is in
+  front. Putting it right shows (the others would walk off), so it waits for a yes.
+- Shard 21, once (run 52438957631, not in the two runs before): parachute, jump 7: a pet went through the hotel's tower on
+  the way down. Not looked into.
