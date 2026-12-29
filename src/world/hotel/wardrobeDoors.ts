@@ -57,7 +57,7 @@ export class WardrobeDoors {
     this.stood = doors.map((door, i) => {
       door.rotation.y = openTurn(i);
       door.updateMatrix();
-      return physics.solidPart(inside, (door.geometry as BufferGeometry).clone().applyMatrix4(door.matrix), 'mesh', what);
+      return physics.solidPart(inside, (door.geometry as BufferGeometry).clone().applyMatrix4(door.matrix), 'mesh', what, { off: true });
     });
     this.pose();
     this.turning = doors.map((door) => physics.movingSolid(door, 'mesh', what));
