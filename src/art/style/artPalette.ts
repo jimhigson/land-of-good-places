@@ -111,10 +111,10 @@ export const ART = {
   // The football shirts' own colours (`models/shirts.ts`), and the plain shorts under a skirt.
   kitRed: 0xdf2935,
   kitDarkRed: 0xa3172a,
-  kitSky: 0x7cc4ee,
+  kitSky: 0x64b5ff,
   kitRoyal: 0x2350c8,
   kitClaret: 0x86214a,
-  kitPaleBlue: 0x9fd6f5,
+  kitPaleBlue: 0x8ac8ff,
   kitBlack: 0x24222b,
   kitGreen: 0x12824a,
   kitNavy: 0x23306b,
