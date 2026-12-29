@@ -105,6 +105,8 @@ export interface BuildingZoneState {
   readonly trampolineSurfaceY: number;
   /** What is drawn of a stall, of a floor's lift doors, and of the toilet: {@link InteractZone.outline}. */
   shopFront(unitId: string): Object3D;
+  /** Her visit to it is only just over: not on offer yet (`StallView.resting`). */
+  shopRests(unitId: string): boolean;
   liftDoors(floor: number): readonly Object3D[];
   readonly toilet: Object3D;
   /** Ground height at the facade's front door, out in the garden. */
@@ -259,6 +261,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // shop's own definition (`unit.sells`), so a new stall arrives with its own
   // prompt and there is no list here to forget to update.
   for (const unit of SHOP_UNITS) {
+    if (state.shopRests(unit.id)) continue;
     const [counterX, counterZ] = shopLocalToBuilding(unit, 0, COUNTER_Z * SHOP_SCALE);
     const [standX, standZ] = shopLocalToBuilding(unit, 0, SHOP_STAND_Z);
     zones.push(

@@ -199,8 +199,8 @@ question asked is whether the bytes still match.
 | `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
 | `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
 | `spaceAlien.glb` | `pnpm run sculpt:space-alien` (Sculta) | 75 KB | the alien of the Space Ferris Wheel and its flying saucer: suit, one hand and cuff (the game mirrors them), head, ears, feelers, hull — 11 nodes; bent on bones by `src/art/models/spaceAlien.ts` |
-| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 93 KB | the chips stall and the carton she eats from — 1 788 and 172 triangles; fetched with the park |
-| `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 29 KB | ketchup, mayo and spicy sauce for the chips — 236, 176 and 172 triangles; fetched as she comes to the counter |
+| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 103 KB | the chips stall, the carton she eats from and the four bottles as seen from the path — 1 788, 172 and 134 triangles; fetched with the park |
+| `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 41 KB | ketchup, mayo, spicy sauce and salt for the chips — 236, 176, 172 and 216 triangles; fetched as she comes within 9 m of it |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
 | `wardrobe.glb` | `pnpm run sculpt:wardrobe` (Sculta) | 521 KB (174 KB sent) | her walk-in wardrobe, painted, with the game's own ten hats, eight shirts, three skirts, four pairs of shoes and two bags in it, and its two doors — 19 416 triangles, drawn as three meshes; fetched with the hotel's rooms. Run it again when one of those clothes changes |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
@@ -1789,9 +1789,14 @@ building is a giant carton of chips, after a picture he sent, in our own shapes.
   carton, and 12 fewer for each chip gone.
 - **Sauce bottles**: `art/sculta/sauce_bottles.sculta`, sizes in `saucePlan.ts`. Told
   apart by shape and by the picture on the label as well as by colour: round with a
-  tomato, square with an egg, thin-necked with a chilli.
+  tomato, square with an egg, thin-necked with a chilli. The salt is a shaker: a
+  metal top with holes, and a white crystal on its label. They stand on the counter all
+  the time, one draw together with the carton while nobody is at it: 306 triangles, or
+  972 with their labels when she is within 9 m. Without labels they are `far_*` in
+  `chip_stall.sculta`.
 - **The sauce** is made as she squeezes it (`sauceShape.ts`): 198 triangles a rope,
-  never more than about 1 600. Where each lies on the chips is `saucePile.ts`'s.
+  never more than about 1 600. Salt is 16 grains of three triangles a shake, and
+  never more than 288 triangles. Where each lies on the chips is `saucePile.ts`'s.
 - **Eaten** by `src/entities/chipsPose.ts`: a real chip fewer each time, never scaled
   (`test/entities/eating.test.ts`).
 

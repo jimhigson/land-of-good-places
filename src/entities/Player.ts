@@ -40,6 +40,7 @@ import { createFaceLife, type FaceLife } from '../art/style/faceLife';
 import type { Expression } from '../art/style/faces';
 import { keepInWheelchair, poseRailRaceRider, type RiderPose } from '../world/railRace/duckPose';
 import { createRainbowRings, type RainbowRings } from '../art/effects/rainbowRing';
+import { EarSteam } from './EarSteam';
 import { createDustPuffs, type DustPuffs } from '../art/effects/dustPuff';
 import { disposeTree } from '../art/style/materials';
 import { NameLabel } from '../ui/NameLabel';
@@ -561,6 +562,8 @@ export class Player implements GameSystem {
    * it was kicked off, not to the girl who is already several metres past it.
    */
   readonly dust: DustPuffs = createDustPuffs();
+  /** Out of her ears after spicy sauce. */
+  readonly steam = new EarSteam();
 
   /** Feet position in world space. */
   readonly position = new Vector3();
@@ -1982,6 +1985,7 @@ export class Player implements GameSystem {
     this.hopRings.dispose();
     this.dust.root.removeFromParent();
     this.dust.dispose();
+    this.steam.dispose();
   }
 
   // -------------------------------------------------------------- internals
@@ -2448,6 +2452,8 @@ export class Player implements GameSystem {
     // was only just written above (the duck included). See
     // `CharacterModel.update`.
     model.update(dt);
+
+    this.steam.update(dt, this.eating.spicy.since, model, this.group.parent);
 
     // The name label counter-rotates so it never tips with the character.
     // Over her umbrella, or over her balloons, which are never quite straight up.

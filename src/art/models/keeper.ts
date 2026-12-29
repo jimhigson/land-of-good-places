@@ -1,12 +1,12 @@
-import { Box3, BufferGeometry, CapsuleGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
+import { Box3, BufferGeometry, CapsuleGeometry, CylinderGeometry, Float32BufferAttribute, Group, InstancedMesh, Mesh, type MeshToonMaterial, Object3D, Raycaster, Sphere, SphereGeometry, TorusGeometry, Vector3 } from 'three';
 import { farLevels, isCloseUp, levelShape } from '../../core/detail';
 import { simplifyWithin } from '../../core/instancedLod';
 import { isChristmas } from '../../core/season';
 import { visibleBounds } from '../style/measure';
 import { bakedBodyMaterial, bakeModel } from '../style/bake';
-import { markShared, solid, toonMaterial } from '../style/materials';
-import type { Expression } from '../style/faces';
-import { createBlinkClock } from '../style/faceLife';
+import { markShared, showSoon, solid, toonMaterial } from '../style/materials';
+import { SPEECH_SHAPES, type Expression } from '../style/faces';
+import { createBlinkClock, createTalk } from '../style/faceLife';
 import type { CreatureHandle } from '../style/asset';
 import { createKid, HAT_ANCHOR_UP, hangArm, KID_ARM, KID_HAND_DROP, KID_HAND_RADIUS, reachWith, SKULL_RADIUS } from './kid';
 import type { KeeperLook } from './keeperLooks';
@@ -28,6 +28,8 @@ export interface KeeperOptions {
   readonly hat?: Object3D;
   /** Their left hand is held up, with something in it. */
   readonly leftHandUp?: boolean;
+  /** They have something to say: the shapes their mouth makes are uploaded with them, not as they speak. */
+  readonly speaks?: boolean;
 }
 
 export interface KeeperHandle extends CreatureHandle {
@@ -37,8 +39,8 @@ export interface KeeperHandle extends CreatureHandle {
   offer(on: number): void;
   /** What a picture of them has to show, over their feet: from the shoulders to the top of the hat, and half the width of it. */
   readonly seen: { readonly from: number; readonly to: number; readonly half: number };
-  /** Their eyes, a frame on. */
-  blink(dt: number): void;
+  /** Their eyes and mouth, a frame on: `saying`, the words they have up. */
+  face(dt: number, saying: string | null): void;
 }
 
 /** A child's clothes as long as a grown-up's: how much wider and longer, and how far up. */
@@ -207,7 +209,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     ...(options.hat && { seasonalHat: false as const }),
   });
   const part = (name: string): Object3D => kid.root.getObjectByName(name)!;
-  const face = part('facePatch');
+  const face = part('facePatch') as Mesh;
   const crown = part('crown');
 
   const head = new Group();
@@ -318,7 +320,16 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   stand.position.y = -bottom;
   const { min, max } = new Box3().setFromObject(head);
 
+  if (options.speaks) {
+    const skin = face.material as MeshToonMaterial;
+    showSoon(skin, (['blink', ...SPEECH_SHAPES] as const).flatMap((shape) => {
+      kid.setExpression(shape);
+      return skin.map ?? [];
+    }));
+    kid.setExpression('neutral');
+  }
   const clock = createBlinkClock();
+  const talk = createTalk();
   let resting: Expression = 'neutral';
   let showing: Expression = 'neutral';
   const show = (next: Expression): void => {
@@ -331,7 +342,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     head,
     handUp,
     offer: (on) => pose(handUp ? -1 : 1, AT_REST, HELD_OUT, on),
-    blink: (dt) => show(clock.expressionFor(dt, resting)),
+    face: (dt, saying) => show(clock.expressionFor(dt, talk.expressionFor(dt, saying, resting))),
     limbs: null,
     seen: { from: SHOULDERS, to: top - bottom + 0.02, half: Math.max(max.x, -min.x) + 0.02 },
     height: top - bottom,
