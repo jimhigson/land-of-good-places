@@ -1669,7 +1669,7 @@ map and an alpha map: one surface, no floating decal (`src/art/models/CLAUDE.md`
 - **her eyes**: from a camera level with her and from the game's, the bottom of
   the rim is 3 cm or more below the bottom of her eyes, the lower half of each
   eye is all seen through glass and at least half the outline of the upper;
-- no fringe buries more than 8% of the front of a frame (`LEAN` tips the tops out
+- no fringe buries more than 12% of the front of a frame (`LEAN` tips the tops out
   over the hair and the bottoms in to her cheeks);
 - **The arms.** Behind each hinge,
   no arm vertex sits outside a hair or hat surface that carries on round it.

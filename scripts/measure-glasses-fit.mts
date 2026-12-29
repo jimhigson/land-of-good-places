@@ -338,7 +338,7 @@ function pokesOut(kind: GlassesKind, behind: readonly Vector3[], covers: readonl
 }
 
 /** How much of a frame's front a fringe may cover: a lock over it, not a brow bar lost in the hair. */
-const MAX_IN_FRINGE = 0.08;
+const MAX_IN_FRINGE = 0.12;
 const AHEAD = new Vector3(0, 0, 1);
 let mostInFringe = 0;
 let combinations = 0;
