@@ -45,6 +45,7 @@ export type {
   HatColours,
   PlayerState,
   ShoeKind,
+  FootballKit,
   ShirtKind,
   BottomKind,
   WorldState,

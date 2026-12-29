@@ -56,8 +56,8 @@ import { JourneyWait } from './ui/JourneyWait';
 import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { clothesOf } from './entities/kidLook';
-import { SHIRT_KINDS } from './state/types';
-import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
+import { FOOTBALL_KITS, SHIRT_KINDS } from './state/types';
+import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
@@ -77,7 +77,7 @@ import {
   type SaveFile,
   type SavedPlace,
 } from './state/save';
-import { activeSlot, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot } from './state/slots';
+import { activeSlot, dropSlotIntent, leaveSlotIntent, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot, type SlotIntent } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
 import { SPACE_GARDEN, SPACE_LIBRARY } from './world/spaces';
@@ -177,7 +177,7 @@ function boot(): void {
   // it: do what was asked rather than asking again. A deep link still rides
   // along — the reload keeps the URL.
   if (intent?.action === 'new') {
-    startFresh(canvas, uiRoot, splash, deepLink);
+    startFresh(canvas, uiRoot, splash, deepLink, intent.made);
     return;
   }
   if (intent?.action === 'resume' && save) {
@@ -967,6 +967,7 @@ function continueGame(
   gameStore.hydrate(save);
   saveFlags.hydrate(save.flags);
   if (deepLink?.kind === 'ride') grantRideCompanion();
+  if (!deepLink) leaveSlotIntent({ slot: activeSlot(), action: 'resume' });
   // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
   const options: GameOptions =
     save.place && placeIsInThisPark(save.place) && deepLink === undefined ? { startPlace: save.place } : {};
@@ -1020,6 +1021,7 @@ function startFresh(
   uiRoot: HTMLElement,
   splash: HTMLElement | null,
   deepLink?: DeepLink,
+  made?: SlotIntent['made'],
 ): void {
   clearSave();
 
@@ -1044,7 +1046,7 @@ function startFresh(
   const source = parkSeedSource();
   if (source === 'remembered' || (source === 'drawn' && parkSeedSlot() !== activeSlot())) {
     forgetParkSeed();
-    reloadIntoSlot({ slot: activeSlot(), action: 'new' });
+    reloadIntoSlot({ slot: activeSlot(), action: 'new', ...(made ? { made } : {}) });
     return;
   }
   if (deepLink) {
@@ -1057,13 +1059,15 @@ function startFresh(
     launchGame(canvas, uiRoot, splash, {}, deepLink);
     return;
   }
-  new CharacterCreation(uiRoot, {
-    onComplete: (choice) => {
-      gameStore.completeCharacterCreation(choice);
-      saveFlags.markCharacterCreated();
-      launchGame(canvas, uiRoot, splash, {});
-    },
-  });
+  const setOff = (choice: CharacterCreationChoice): void => {
+    leaveSlotIntent({ slot: activeSlot(), action: 'new', made: { version: __APP_VERSION__, choice } });
+    gameStore.completeCharacterCreation(choice);
+    saveFlags.markCharacterCreated();
+    launchGame(canvas, uiRoot, splash, {});
+  };
+  // She made her on the page before this one, and a file of the park's did not come.
+  if (made?.version === __APP_VERSION__) setOff(made.choice);
+  else new CharacterCreation(uiRoot, { onComplete: setOff });
 }
 
 /**
@@ -1118,6 +1122,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     SLIDE_STEPS_GLB.load(),
     CASTLE_SHOW_GLB.load(),
   ]);
+  window.lgpAllHere?.();
+  dropSlotIntent();
   return module.Game;
 }
 
@@ -1299,20 +1305,27 @@ function seatDebugWheelchair(search: string): void {
 
 /**
  * `?shirt=castle` and `?skirt=1` (or `=0`) — her in that shirt or skirt on any
- * boot path, and in her wardrobe: `/wardrobe?shirt=arsenal`. The session is made
+ * boot path, and in her wardrobe: `/wardrobe?shirt=football&kit=greenWhiteHoops`. The session is made
  * unsavable, as {@link seatDebugWheelchair} makes it.
  */
 function dressDebugClothes(search: string): void {
   const params = new URLSearchParams(search);
-  const shirt = params.get('shirt');
+  // `arsenal` is what the football shirt was called in its first previews.
+  const shirt = params.get('shirt') === 'arsenal' ? 'football' : params.get('shirt');
+  const kit = params.get('kit');
   const skirt = params.get('skirt');
-  if (shirt === null && skirt === null) return;
+  if (shirt === null && skirt === null && kit === null) return;
   const shirtKind = SHIRT_KINDS.find((kind) => kind === shirt);
   if (shirt !== null && !shirtKind) {
     console.warn(`Land of Good Places: ?shirt=${shirt} not understood — expected one of ${SHIRT_KINDS.join(', ')}.`);
   }
+  const footballKit = FOOTBALL_KITS.find((one) => one === kit);
+  if (kit !== null && !footballKit) {
+    console.warn(`Land of Good Places: ?kit=${kit} not understood — expected one of ${FOOTBALL_KITS.join(', ')}.`);
+  }
   makeSessionUnsavable();
   gameStore.setClothes({
+    ...(footballKit ? { footballKit } : {}),
     ...(shirtKind ? { shirtKind } : {}),
     ...(skirt === null ? {} : { bottomKind: skirt === '0' ? ('plain' as const) : ('skirt' as const) }),
   });

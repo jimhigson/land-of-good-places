@@ -204,16 +204,11 @@ function ferris(): Mark[] {
 
 const BADGE_X = 330;
 
-function arsenal(): Mark[] {
-  const white = SHINE;
-  const red = c(ART.arsenalRed);
+/** Our own badge, the same on every kit: a gold star on a shield. The kit's colours and its open neck are `shirts.ts`'s. */
+function football(): Mark[] {
   const gold = c(PALETTE.flowerYellow);
   return [
-    // The open neck.
-    flat('M208 26H304L256 88z', white),
-    flat('M224 26H288L256 70z', red),
-    // Our own badge: a gold star on a shield.
-    shape(`M${BADGE_X - 24} 98h48v26c0 18-12 28-24 34c-12-6-24-16-24-34z`, white),
+    shape(`M${BADGE_X - 24} 98h48v26c0 18-12 28-24 34c-12-6-24-16-24-34z`, SHINE),
     flat(star(BADGE_X, 124, 17), gold),
     pen(star(BADGE_X, 124, 17), INK, 2.5),
   ];
@@ -245,7 +240,7 @@ export const SHIRT_PICTURES = {
   ripika: () => ({ marks: ripika(), edge: true }),
   castle: () => ({ marks: castle(), edge: true }),
   ferris: () => ({ marks: ferris(), edge: true }),
-  arsenal: () => ({ marks: arsenal(), edge: false }),
+  football: () => ({ marks: football(), edge: false }),
   lionesses: () => ({ marks: lionesses(), edge: false }),
 } as const satisfies Record<string, () => ShirtPicture>;
 

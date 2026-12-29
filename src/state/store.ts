@@ -19,6 +19,7 @@ import type {
   InventoryKind,
   PlayerState,
   ShoeKind,
+  FootballKit,
   ShirtKind,
   BottomKind,
   PetOutfit,
@@ -108,6 +109,7 @@ export interface CharacterCreationChoice {
   readonly outfitArmsColour: number;
   /** What is printed on her shirt, and what she wears below it. See `PlayerState.shirtKind`. */
   readonly shirtKind: ShirtKind;
+  readonly footballKit: FootballKit;
   readonly bottomKind: BottomKind;
   readonly skirtColour: number;
   readonly hatColours: HatColours;
@@ -155,7 +157,7 @@ export interface CharacterCreationChoice {
  */
 export type ClothesChoice = Pick<
   CharacterCreationChoice,
-  'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'bottomKind' | 'skirtColour' | 'hatColours' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
+  'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour' | 'hatColours' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
 >;
 
 /**
@@ -449,6 +451,7 @@ class GameStore {
     this.state.player.outfitColour = choice.outfitColour;
     this.state.player.outfitArmsColour = choice.outfitArmsColour;
     this.state.player.shirtKind = choice.shirtKind;
+    this.state.player.footballKit = choice.footballKit;
     this.state.player.bottomKind = choice.bottomKind;
     this.state.player.skirtColour = choice.skirtColour;
     this.state.player.hatColours = choice.hatColours;
@@ -494,6 +497,7 @@ class GameStore {
     player.outfitColour = choice.outfitColour;
     player.outfitArmsColour = choice.outfitArmsColour;
     player.shirtKind = choice.shirtKind;
+    player.footballKit = choice.footballKit;
     player.bottomKind = choice.bottomKind;
     player.skirtColour = choice.skirtColour;
     player.hatColours = choice.hatColours;
@@ -539,7 +543,7 @@ class GameStore {
    * Her model is built from it, so it must be set before the park is.
    */
   /** `?shirt=` and `?skirt=` (`main.ts`): what she has on, for a link typed by a developer. */
-  setClothes(clothes: Partial<Pick<PlayerState, 'shirtKind' | 'bottomKind' | 'skirtColour'>>): void {
+  setClothes(clothes: Partial<Pick<PlayerState, 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour'>>): void {
     Object.assign(this.state.player, clothes);
     this.notify();
   }
@@ -1156,6 +1160,7 @@ class GameStore {
       // character starts in.
       next.player.outfitArmsColour = p.outfitArmsColour ?? next.player.outfitColour;
       if (p.shirtKind !== undefined) next.player.shirtKind = p.shirtKind;
+      if (p.footballKit !== undefined) next.player.footballKit = p.footballKit;
       if (p.bottomKind !== undefined) next.player.bottomKind = p.bottomKind;
       if (p.skirtColour !== undefined) next.player.skirtColour = p.skirtColour;
       if (p.hatColours !== undefined) next.player.hatColours = p.hatColours;
@@ -1334,6 +1339,7 @@ function createInitialState(): GameState {
       outfitColour: PALETTE.outfit,
       outfitArmsColour: PALETTE.outfit,
       shirtKind: 'plain',
+      footballKit: 'redWhite',
       bottomKind: 'plain',
       skirtColour: PALETTE.flowerViolet,
       hatColours: {},

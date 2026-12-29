@@ -101,12 +101,13 @@ describe('glasses colours ride the save', () => {
 describe('a screen without colour pickers', () => {
   function choice(glassesKind: CharacterCreationChoice['glassesKind']): Pick<
     CharacterCreationChoice,
-    'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'bottomKind' | 'skirtColour' | 'hatColours' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'backpackKind' | 'backpackColour' | 'hat'
+    'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour' | 'hatColours' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'backpackKind' | 'backpackColour' | 'hat'
   > {
     return {
       outfitColour: 0xff8844,
       outfitArmsColour: 0xff8844,
       shirtKind: 'plain',
+    footballKit: 'redWhite',
       bottomKind: 'plain',
       skirtColour: 0x9b7bea,
       hatColours: {},
