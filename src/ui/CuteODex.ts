@@ -22,7 +22,8 @@ import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
 import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
 import { note } from '../core/blackBox';
 import { DexReveal } from './DexReveal';
-import { thingIconPicture } from './thingIcon';
+import { catalogueThing, thingIcon, thingIconPicture } from './thingIcon';
+import { playIntoBook } from './chime';
 import { iconLabel } from './Hud';
 import { CANVAS_ICON_PX, iconSvg, warmIcons, type IconName } from '../core/icons';
 
@@ -177,6 +178,8 @@ const KEEPSAKES = { title: 'Keepsakes', glyph: 'gift' } as const;
 
 /** A beat between one thing landing in its space and the next one appearing, so the hop is seen. */
 const NEXT_REVEAL_MS = 450;
+/** A thing she had already, up and into the book's button. */
+const AGAIN_MS = 1100;
 
 /** Stick travel that counts as a push, and the travel back that re-arms it — `BookReader.steer`'s numbers. */
 const STEER_FIRE = 0.6;
@@ -259,6 +262,8 @@ export class CuteODex {
   private readonly reveals: string[] = [];
   /** The new one on screen now: its cubby is drawn empty until it lands. */
   private current: string | null = null;
+  /** Things she had already, on their way into the book: {@link flyAgain}. */
+  private readonly agains: string[] = [];
   /** When the next reveal may appear — see {@link NEXT_REVEAL_MS}. */
   private nextRevealAt = 0;
   private readonly stopListening: () => void;
@@ -368,9 +373,59 @@ export class CuteODex {
 
     window.addEventListener('keydown', this.onKeyDown);
     this.unsubscribe = gameStore.subscribe((state) => this.render(state));
-    this.stopListening = gameStore.onCollect((id) => {
+    const stopFinds = gameStore.onCollect((id) => {
       this.reveals.push(id);
     });
+    const stopAgains = gameStore.onAgain((id) => {
+      this.agains.push(id);
+    });
+    this.stopListening = () => {
+      stopFinds();
+      stopAgains();
+    };
+  }
+
+  /** Something she had already, given to her again, is waiting to go into the book. */
+  get againWaiting(): boolean {
+    return this.agains.length > 0;
+  }
+
+  /**
+   * It flies to the book's button, which hops: the book stays shut for a thing
+   * it has (Jim, 25 and 28 December 2026). `Game` asks when nothing else has the
+   * screen.
+   */
+  flyAgain(): void {
+    // Not on screen yet: she has only just got her menu back.
+    const to = this.pill.getBoundingClientRect();
+    if (to.width === 0 || !this.pill.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return;
+    const id = this.agains.shift();
+    if (id === undefined) return;
+    const picture = thingIcon(catalogueThing(id), 'sparkle');
+    picture.classList.add('dex-again');
+    this.root.parentElement?.append(picture);
+    const box = this.root.parentElement!.getBoundingClientRect();
+    // From about where she is, in the middle.
+    const [x, y] = [box.width / 2, box.height * 0.42];
+    const [dx, dy] = [to.left + to.width / 2 - box.left - x, to.top + to.height / 2 - box.top - y];
+    picture.style.left = `${x}px`;
+    picture.style.top = `${y}px`;
+    const at = (part: number, up: number, size: number): string => `translate(-50%, -50%) translate(${dx * part}px, ${dy * part - up}px) scale(${size})`;
+    const flight = picture.animate(
+      [
+        { transform: at(0, 0, 0.2), opacity: 0 },
+        { transform: at(0, 0, 1.15), opacity: 1, offset: 0.2 },
+        { transform: at(0, 0, 1), opacity: 1, offset: 0.4, easing: 'ease-in' },
+        { transform: at(0.55, box.height * 0.06, 0.7), opacity: 1, offset: 0.75 },
+        { transform: at(1, 0, 0.25), opacity: 0.6 },
+      ],
+      { duration: AGAIN_MS },
+    );
+    flight.onfinish = () => {
+      picture.remove();
+      this.pill.animate([{ transform: 'none' }, { transform: 'translateY(-0.5rem) scale(1.15)' }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
+      playIntoBook();
+    };
   }
 
   /** Something collected is waiting to be shown off. `Game` opens it once nothing else has the screen. */
