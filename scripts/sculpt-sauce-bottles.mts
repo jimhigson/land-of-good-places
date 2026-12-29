@@ -1,5 +1,5 @@
 /**
- * **Sculpts the three sauce bottles**, in Sculta: `pnpm run sculpt:sauce-bottles`.
+ * **Sculpts the three sauce bottles and the salt**, in Sculta: `pnpm run sculpt:sauce-bottles`.
  *
  * `art/sculta/sauce_bottles.sculta` with its sizes from
  * `src/art/models/saucePlan.ts`, to `src/art/assets/sauceBottles.glb`, and a
@@ -11,11 +11,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BOTTLE_COLOURS } from '../src/art/models/chipStallStyles.ts';
-import { BOTTLE_HIGH, BOTTLE_ROUND, SAUCES } from '../src/art/models/saucePlan.ts';
+import { BOTTLE_HIGH, BOTTLE_ROUND, LETTERS } from '../src/art/models/saucePlan.ts';
 import { holdToBudget } from './lib/modelBudgets.mts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const header = SAUCES.map((sauce) => `${sauce[0]!.toUpperCase()}_HIGH = ${BOTTLE_HIGH[sauce]}\n${sauce[0]!.toUpperCase()}_R = ${BOTTLE_ROUND[sauce]}`).join('\n');
+const header = Object.entries(LETTERS).map(([letter, which]) => `${letter.toUpperCase()}_HIGH = ${BOTTLE_HIGH[which]}\n${letter.toUpperCase()}_R = ${BOTTLE_ROUND[which]}`).join('\n');
 const source = `# Sizes from src/art/models/saucePlan.ts\n${header}\n\n${readFileSync(resolve(repo, 'art/sculta/sauce_bottles.sculta'), 'utf8')}\n`;
 const scratch = mkdtempSync(join(tmpdir(), 'sauce-bottles-'));
 const sculta = (args: readonly string[]): void => {
@@ -29,7 +29,7 @@ sculta(['eval', '--scene', '--out', glbPath, shapePath]);
 const channel = (colour: number, shift: number): string => (((colour >> shift) & 0xff) / 255).toFixed(4);
 // They all stand on one spot: side by side.
 const paint = Object.entries(BOTTLE_COLOURS)
-  .map(([part, colour]) => `${part} = ${part} | move(${{ k: -0.4, m: 0, s: 0.4 }[part[0] as 'k' | 'm' | 's']}, 0, 0) | color(${channel(colour, 16)}, ${channel(colour, 8)}, ${channel(colour, 0)})`)
+  .map(([part, colour]) => `${part} = ${part} | move(${{ ketchup: -0.45, mayo: -0.1, spicy: 0.2, salt: 0.45 }[part.split('_')[0] as 'ketchup' | 'mayo' | 'spicy' | 'salt']}, 0, 0) | color(${channel(colour, 16)}, ${channel(colour, 8)}, ${channel(colour, 0)})`)
   .join('\n');
 const renderPath = join(scratch, 'render.sculta');
 writeFileSync(renderPath, `${source}\n\n# Review render only: colours from chipStallStyles.ts\n${paint}\n`);
