@@ -71,7 +71,7 @@ const STYLES = /* css */ `
 
 /* A phone on its side is not tall enough for the words and the show one over the other: as high as they go. */
 @media (orientation: landscape) and (max-height: 500px) {
-  .fw-shout { top: calc(env(safe-area-inset-top, 0px) + 0.375rem); }
+  .fw-shout { top: calc(env(safe-area-inset-top, 0px) + 0.375rem); font-size: 1.125rem; }
 }
 
 /* Upright, below the buttons, with the whole width to itself. */
