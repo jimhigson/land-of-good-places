@@ -127,9 +127,10 @@ function drawBack(ctx: CanvasRenderingContext2D, wide: number, high: number, nam
   const text = shirtName(name);
   if (text === '') return;
   ctx.fillStyle = css(letters);
-  fitText(ctx, text, wide / 2, high * 0.2, wide * 0.94, high * 0.27);
+  // Below the collar's rim.
+  fitText(ctx, text, wide / 2, high * 0.27, wide * 0.94, high * 0.25);
   // Low enough that her bag covers all of it or none, never half.
-  fitText(ctx, String(number), wide / 2, high * 0.75, wide * 0.6, high * 0.42);
+  fitText(ctx, String(number), wide / 2, high * 0.77, wide * 0.6, high * 0.4);
 }
 
 function printTexture(paint: () => HTMLCanvasElement): CanvasTexture {
