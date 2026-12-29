@@ -305,10 +305,15 @@ export class PetWander {
     return picked;
   }
 
-  /** Would a straight walk to `(x, z)` go over a scene's floor? */
+  /** Would a straight walk to `(x, z)` go onto a scene's floor? One that starts on it may walk off it, and not back on: it is an L, and across its notch is no way off. */
   private crosses(onStage: (x: number, z: number, radius: number) => boolean, feet: Readonly<Vector3>, x: number, z: number, radius: number): boolean {
-    const steps = Math.ceil(Math.hypot(x - feet.x, z - feet.z) / radius);
-    for (let i = 1; i < steps; i += 1) if (onStage(feet.x + ((x - feet.x) * i) / steps, feet.z + ((z - feet.z) * i) / steps, radius)) return true;
+    const steps = Math.ceil((2 * Math.hypot(x - feet.x, z - feet.z)) / radius);
+    let off = !onStage(feet.x, feet.z, radius);
+    for (let i = 1; i < steps; i += 1) {
+      const on = onStage(feet.x + ((x - feet.x) * i) / steps, feet.z + ((z - feet.z) * i) / steps, radius);
+      if (on && off) return true;
+      off ||= !on;
+    }
     return false;
   }
 
@@ -355,7 +360,7 @@ export class PetWander {
     if (way.blocks(x, z, radius, _spotOnWay)) return false;
     if (segmentDistance(her.x, her.z, feet.x, feet.z, x, z) < Math.min(now, nearest) - 0.05) return false;
     if (around.keepClear?.(x, z, radius) || taken(x, z, radius)) return false;
-    if (around.onStage && !around.onStage(feet.x, feet.z, radius)) {
+    if (around.onStage) {
       const by = around.onStage(feet.x, feet.z, radius + OFF_STAGE_BY) ? radius : radius + OFF_STAGE_BY;
       if (this.crosses(around.onStage, feet, x, z, by)) return false;
     }
