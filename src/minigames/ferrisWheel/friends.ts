@@ -11,7 +11,9 @@ import {
   MeshBasicMaterial,
   MeshToonMaterial,
   Object3D,
+  Plane,
   Quaternion,
+  type Ray,
   SphereGeometry,
   Vector3,
 } from 'three';
@@ -21,6 +23,7 @@ import { disposeTree, solid, toonMaterial, GLOW } from '../../art/style/material
 import type { Expression } from '../../art/style/faces';
 import { createRipika } from '../../art/models/ripika';
 import { createSpaceAlien } from '../../art/models/spaceAlien';
+import { BURST_SECONDS, createStarGlints } from '../../art/effects/starGlints';
 import { createSpaceTurtle } from '../../art/models/spaceTurtle';
 import { notToon } from '../../art/style/notToon';
 import { GONDOLA_EYE } from './carPlan';
@@ -39,7 +42,7 @@ import { joined, painted } from './paintedShape';
  *   enough to fill much of it, and goes on its way;
  * - carries a generous invisible hit sphere, because a finger aimed at a mouse
  *   forty metres away is aimed at roughly where the mouse is;
- * - waves back with its whole body (or, for the nebula, a shimmer) when
+ * - waves back with its whole body (or, for the nebula, sparkles all over) when
  *   tapped, and keeps going for a moment afterwards, so the answer is never in
  *   doubt.
  *
@@ -62,8 +65,8 @@ export interface SpaceFriend {
   readonly greetable: boolean;
   /** Where sparks should be thrown from, in world space. */
   sparkPoint(into: Vector3): Vector3;
-  /** They saw you! */
-  wave(): void;
+  /** They saw you! `along`: the line of her finger into the picture, if it was a finger. */
+  wave(along?: Ray): void;
   /** Has this friend been waved at at least once? */
   readonly greeted: boolean;
   /** How far from its middle it reaches, metres. */
@@ -306,6 +309,15 @@ const BEANS = 26;
 const NEBULA_RADIUS = 8.4;
 /** How far its flat side is tipped up to face her, radians. */
 const NEBULA_TIP = 0.95;
+/** How far out its sweets lie, metres. */
+const SWEETS_REACH = NEBULA_RADIUS - 1.4;
+/** What is round each glint: the sweets' colours, stronger, to be seen over them. */
+const GLINT_COLOURS = [0xff3f9a, 0xffa51f, 0x18c98f, 0x2b93ff, 0x9a4bff] as const;
+/** Glints between the sweets, besides the one on each. */
+const LOOSE_GLINTS = 46;
+
+/** A sweet with the light full on it. */
+const GLEAM = new Color(1.35, 1.3, 1.25);
 
 const sweetPart = (shape: BufferGeometry, colour: number, x = 0, y = 0, turn = 0): BufferGeometry =>
   painted(shape, colour, new Matrix4().makeRotationZ(turn).setPosition(x, y, 0));
@@ -367,12 +379,11 @@ function beanShape(): BufferGeometry {
  *
  * Three `InstancedMesh`es, one for each kind of sweet, scattered along a
  * golden-angle spiral so the cloud reads as swirling rather than scattered at
- * random. It brightens like a star (instance-colour twinkle): glowing paint,
- * never additive. ART_DIRECTION §5 tried additive on an effect once and it blew
- * out to a flat white halo, and a nebula that blows out to a white halo is just
- * a light bulb.
+ * random. Star-shaped glints come and go on it (`art/effects/starGlints.ts`),
+ * and when she taps it they burst out all over it from where she touched, and
+ * the sweets catch the light. `calm`: she would rather things moved less.
  */
-export function createSweetieNebula(): SpaceFriend {
+export function createSweetieNebula(calm = false): SpaceFriend {
   const root = new Group();
   root.name = 'ferris:nebula';
   root.visible = false;
@@ -403,6 +414,7 @@ export function createSweetieNebula(): SpaceFriend {
   const quaternion = new Quaternion();
   const turn = new Euler();
   const scale = new Vector3();
+  const glints: Vector3[] = [];
   const twinkle: { mesh: InstancedMesh; at: number; phase: number; rate: number; tint: Color }[] = [];
   const candyTints = [
     PALETTE.markerPink,
@@ -417,7 +429,7 @@ export function createSweetieNebula(): SpaceFriend {
   for (let i = 0; i < count; i += 1) {
     let kind = kinds[i % kinds.length]!;
     if (kind.used === kind.many) kind = kinds.find(({ used, many }) => used < many)!;
-    const r = 0.9 + Math.sqrt(i / count) * (NEBULA_RADIUS - 2.3);
+    const r = 0.9 + Math.sqrt(i / count) * (SWEETS_REACH - 0.9);
     const angle = i * goldenAngle;
     position.set(Math.cos(angle) * r, Math.sin(angle * 0.6) * NEBULA_RADIUS * 0.14, Math.sin(angle) * r);
     // The broad side of every sweet more or less to her, any way up.
@@ -426,6 +438,7 @@ export function createSweetieNebula(): SpaceFriend {
     scale.setScalar(kind.size * rng.range(0.75, 1.15));
     matrix.compose(position, quaternion, scale);
     kind.mesh.setMatrixAt(kind.used, matrix);
+    glints.push(position.clone());
     twinkle.push({ mesh: kind.mesh, at: kind.used, phase: rng.range(0, TAU), rate: rng.range(0.5, 1.8), tint: new Color(rng.pick(candyTints)) });
     kind.used += 1;
   }
@@ -433,7 +446,29 @@ export function createSweetieNebula(): SpaceFriend {
   const hit = hitSphere(NEBULA_RADIUS * 1.2);
   root.add(hit);
 
-  let waveTimer = 0;
+  const spot = (share: number): Vector3 => {
+    const [round, out] = [rng.range(0, TAU), SWEETS_REACH * Math.sqrt(share)];
+    return new Vector3(Math.cos(round) * out, rng.range(-1, 1), Math.sin(round) * out);
+  };
+  for (let i = 0; i < LOOSE_GLINTS; i += 1) glints.push(spot(rng.unit()));
+  const sparkle = createStarGlints({
+    rng,
+    at: glints,
+    flares: Array.from({ length: 6 }, () => spot(rng.range(0.2, 0.9))),
+    colours: GLINT_COLOURS,
+    size: 1.25,
+    flareSize: 4.2,
+    speck: 0.34,
+    glitter: 110,
+    reach: 13,
+    pull: 2.2,
+    calm,
+  });
+  swirl.add(sparkle.mesh);
+  /** The plane its sweets lie in, and where on it she touched. */
+  const flat = new Plane();
+  const touched = new Vector3();
+
   let greetedYet = false;
   let presence = 0;
   const sweetColour = new Color();
@@ -454,9 +489,13 @@ export function createSweetieNebula(): SpaceFriend {
       return into.set(0, 0, 0).applyMatrix4(root.matrixWorld);
     },
 
-    wave(): void {
-      waveTimer = WAVE_SECONDS;
+    wave(along?: Ray): void {
       greetedYet = true;
+      swirl.updateWorldMatrix(true, false);
+      flat.setFromNormalAndCoplanarPoint(touched.setFromMatrixColumn(swirl.matrixWorld, 1).normalize(), position.setFromMatrixPosition(swirl.matrixWorld));
+      if (along?.intersectPlane(flat, touched)) swirl.worldToLocal(touched).clampLength(0, SWEETS_REACH);
+      else touched.set(0, 0, 0);
+      sparkle.burst(touched);
     },
 
     setPresence(next: number): void {
@@ -467,8 +506,9 @@ export function createSweetieNebula(): SpaceFriend {
     update(dt: number, elapsed: number): void {
       if (!root.visible) return;
 
-      if (waveTimer > 0) waveTimer = Math.max(0, waveTimer - dt);
-      const shimmer = waveTimer > 0 ? 1 : 0;
+      sparkle.update(dt, elapsed);
+      const { since } = sparkle;
+      const lit = since < 0 || calm ? 0 : smoothstep(0, 0.5, since) * smoothstep(BURST_SECONDS, BURST_SECONDS - 0.9, since);
 
       // Its middle turns in its own plane, slowly.
       swirl.rotation.y = elapsed * 0.05;
@@ -476,12 +516,15 @@ export function createSweetieNebula(): SpaceFriend {
 
       for (const { mesh, at, phase, rate, tint } of twinkle) {
         const pulse = 0.5 + 0.5 * Math.sin(elapsed * rate + phase);
-        mesh.setColorAt(at, sweetColour.copy(tint).multiplyScalar(0.8 + pulse * (0.3 + shimmer * 0.4)));
+        // Each catches the light at its own moment.
+        const gleam = lit * (0.5 + 0.5 * Math.sin(elapsed * (3 + rate * 2) + phase * 5)) ** 5;
+        mesh.setColorAt(at, sweetColour.copy(tint).multiplyScalar(0.8 + pulse * 0.3).lerp(GLEAM, gleam * 0.7));
       }
       for (const { mesh } of kinds) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     },
 
     dispose(): void {
+      sparkle.dispose();
       disposeTree(root);
       for (const { mesh } of kinds) mesh.dispose();
     },

@@ -1,4 +1,4 @@
-import { Group, Quaternion, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera, type Texture, type WebGLRenderer } from 'three';
+import { Group, Quaternion, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera, type Ray, type Texture, type WebGLRenderer } from 'three';
 import { clamp01, smoothstep } from '../../core/mathUtils';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { RideCamera } from '../../core/RideCamera';
@@ -362,7 +362,7 @@ export class FerrisWheelRide implements GameSystem {
 
     this.alien = createAlienSaucer();
     this.ripika = createSpaceRipika();
-    this.nebula = createSweetieNebula();
+    this.nebula = createSweetieNebula(this.calm);
     this.turtles = createSpaceTurtles();
     this.show.add(this.alien.root, this.ripika.root, this.nebula.root, this.turtles.root);
 
@@ -1044,7 +1044,7 @@ export class FerrisWheelRide implements GameSystem {
     for (const friend of this.friends) {
       if (!friend.greetable) continue;
       if (this.raycaster.intersectObject(friend.hitTarget, false).length === 0) continue;
-      this.greet(friend);
+      this.greet(friend, this.raycaster.ray);
       return true;
     }
     return false;
@@ -1075,15 +1075,12 @@ export class FerrisWheelRide implements GameSystem {
   }
 
   /** Somebody waved. Everybody is delighted about it. */
-  private greet(friend: SpaceFriend): void {
+  private greet(friend: SpaceFriend, along?: Ray): void {
     const first = !friend.greeted;
-    friend.wave();
+    friend.wave(along);
     this.gondola?.rejoice();
-    this.sparks?.burst(
-      friend.sparkPoint(this.scratch),
-      first ? 30 : 16,
-      friend.id === 'ripika' ? 0.7 : 1.4,
-    );
+    // The nebula has a sparkle of its own.
+    if (friend.id !== 'nebula') this.sparks?.burst(friend.sparkPoint(this.scratch), first ? 30 : 16, friend.id === 'ripika' ? 0.7 : 1.4);
     if (first) {
       this.waves += 1;
       this.shout(GREETING[friend.id], 2.2);
