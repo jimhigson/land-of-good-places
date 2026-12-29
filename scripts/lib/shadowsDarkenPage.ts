@@ -118,7 +118,6 @@ export interface Trial {
 
 const flat = (size: number, colour: Color | number): Mesh => {
   const mesh = new Mesh(new PlaneGeometry(size, size), toonMaterial(colour));
-  // flat-ok: a test scene of its own, on a flat floor
   mesh.rotation.x = -Math.PI / 2;
   return mesh;
 };
@@ -156,7 +155,6 @@ function corner(seed: number): Trial[] {
     const light = shadowOnly(`check-spot-${i}`, spotShadowTargets[i]!, SPOT_SHADOW_SIZE, 5, SPOT_HALF_ANGLE);
     const a = (i / SPOTS) * 6.28 + roll(0, 1);
     light.position.set(7 * Math.cos(a), 0.6, 7 * Math.sin(a));
-    // flat-ok: a test scene of its own, on a flat floor
     const way = light.target.position.set(0, 1, 0).sub(light.position).normalize().clone();
     light.target.position.add(light.position);
     light.updateMatrixWorld();

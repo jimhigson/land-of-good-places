@@ -1205,7 +1205,6 @@ export class Game {
     this.parkWarmup = new ShaderWarmup(this.engine.renderer, this.engine.scene, this.camera.camera, {
       lightings: this.world.parkLightings(),
       variants: [this.foliageFade.fadedVariant()],
-      ink: true,
       shadows: true,
       casters: this.shadowJoin.casters,
       finish: true,
@@ -2002,8 +2001,6 @@ export class Game {
     // `tick` exactly as it always was.
     const clockStopAt = checkClockRequested();
     this.checkClock = clockStopAt === null ? null : new CheckClock(clockStopAt);
-    // Route-finding's budget is the wall clock's: a slower machine answers a child's route some steps later (`core/checkClock.ts`).
-    if (this.checkClock) this.routes.budgetMs = Number.POSITIVE_INFINITY;
     const frame = this.checkClock ? (tick: LoopTick) => this.checkClockFrame(tick) : (tick: LoopTick) => this.tick(tick);
     this.loadItemCull();
     const stuck = (error: unknown): void => {

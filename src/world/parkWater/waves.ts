@@ -67,7 +67,7 @@ export class PoolWaves {
   private readonly sizeX: number;
   private readonly sizeZ: number;
   private readonly pull: number;
-  private readonly keep = Math.pow(LASTS, STEP);
+  private readonly keep = LASTS ** STEP;
   private owed = 0;
 
   constructor(shape: PoolShape, speed = SPEED) {

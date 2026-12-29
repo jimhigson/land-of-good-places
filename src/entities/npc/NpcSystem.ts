@@ -1837,9 +1837,7 @@ export class NpcSystem implements GameSystem {
       // Not a correctness fix, and freezing does not remove anybody from a
       // positional census: a marked child still stands where she stood.
       if (space === SPACE_GARDEN && this.crowdLive) continue;
-      // On a ride she is in the air for as long as it holds her, and it holds
-      // still while the park is not drawn: nothing will ever land her.
-      if (character.isAirborne && !character.scripted) continue;
+      if (character.isAirborne) continue;
       // Newly frozen this frame: hand back anything shared before they stop
       // being stepped. A child frozen mid-chat would otherwise hold one of the
       // two chat slots for their whole visit, because the only release lives in

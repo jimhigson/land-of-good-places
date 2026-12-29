@@ -289,11 +289,7 @@ export class ThrillRide implements ThrillRideSystem {
   }
 
   tops(): readonly Vector3[] {
-    // As wide as a car: by the middle of the track alone, a pet's parachute came down beside it, under the cars.
-    const { halfWidth, above } = this.envelope;
-    return this.sweep(2).flatMap(({ position, turn }) =>
-      [-halfWidth, 0, halfWidth].map((side) => this.at.set(side, above, 0).applyQuaternion(turn).add(position).clone()),
-    );
+    return this.sweep(2).map(({ position, turn }) => position.add(this.at.set(0, this.envelope.above, 0).applyQuaternion(turn)));
   }
 
   sweep(step: number): readonly CoursePose[] {

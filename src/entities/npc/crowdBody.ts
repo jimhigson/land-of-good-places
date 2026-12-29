@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { GRAVITY, PLAYER_LONGEST_STEP } from '../../core/constants';
+import { GRAVITY } from '../../core/constants';
 import { CharacterBody, DEFAULT_RULES } from '../../physics/CharacterBody';
 import type { BodyShape, Physics } from '../../physics/Physics';
 
@@ -46,9 +46,6 @@ const AT_REST = 1e-3;
 
 const _walk = /* @__PURE__ */ new Vector3();
 const _before = /* @__PURE__ */ new Vector3();
-
-/** The most moves one frame's walk is cut into. */
-const MOST_STRIDES = 12;
 
 export class CrowdBody {
   readonly body: CharacterBody;
@@ -194,17 +191,8 @@ export class CrowdBody {
     }
     CrowdBody.counts.swept += 1;
     _before.copy(body.feet);
-    // **A long frame's walk is taken in strides**, as hers is (`frameStrides.ts`):
-    // on a dash a companion walks 3 m in a frame, and in one move that long the
-    // step up onto a low wall is tried once, from metres short of it, and over
-    // to metres past it. So it was not stepped onto but slid along: the ball
-    // pit's wall held one for four frames at its corner, 12 m behind her
-    // (check:tap-dash, 28 Dec 2026, seed 5).
-    const strides = Math.min(MOST_STRIDES, Math.max(1, Math.ceil((speed * dt) / PLAYER_LONGEST_STEP)));
-    for (let i = 0; i < strides; i += 1) {
-      body.velocity.set(vx, 0, vz);
-      body.move(dt / strides, GRAVITY);
-    }
+    body.velocity.set(vx, 0, vz);
+    body.move(dt, GRAVITY);
     this.resting = body.grounded && body.vUp === 0 && _before.distanceToSquared(body.feet) < AT_REST * AT_REST;
   }
 

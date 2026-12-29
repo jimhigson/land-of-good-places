@@ -72,7 +72,7 @@ export class RunningWater implements WaterBody {
 }
 
 const rgb = (hex: number): string => {
-  const line = (c: number): string => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)).toFixed(4);
+  const line = (c: number): string => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).toFixed(4);
   return `vec3(${line(((hex >> 16) & 255) / 255)}, ${line(((hex >> 8) & 255) / 255)}, ${line((hex & 255) / 255)})`;
 };
 const f = (n: number): string => n.toFixed(3);

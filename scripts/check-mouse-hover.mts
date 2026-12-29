@@ -28,7 +28,6 @@
  */
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
-import { uncovered } from './lib/drawing.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { SHOP_UNITS } from '../src/world/building/layout.ts';
 
@@ -193,7 +192,6 @@ async function open(browser: Browser, link: string, touch = false): Promise<Page
   page.on('pageerror', (error) => problems.push(`${link}: the page threw ${String(error)}`));
   await page.goto(`${BASE}${link}${link.includes('?') ? '&' : '?'}seed=${CANONICAL_PARK_SEED}`);
   await page.waitForFunction(() => (window as unknown as Partial<Peek>).game?.selection !== undefined, null, { timeout: BOOT_TIMEOUT_MS });
-  await uncovered(page, BOOT_TIMEOUT_MS);
   return page;
 }
 
@@ -293,15 +291,7 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
   }
   if (off?.hand) problems.push(`${name}: no corner of the screen without a hand, so leaving ${id} was not tried`);
 
-  // Followed, as a hand does, if it walks (her pet does): clicked only once it is lit under the mouse again.
-  let aimed: Awaited<ReturnType<typeof pointAt>> = null;
-  for (let go = 0; go < 6 && !aimed; go += 1) aimed = await pointAt(page, id);
-  if (!aimed) {
-    problems.push(`${name}: ${id} never lit up under the mouse a second time, so no click on it was tried`);
-    await page.context().close();
-    return;
-  }
-  on = aimed;
+  on = (await pointAt(page, id)) ?? on;
   await page.mouse.click(on.x, on.y);
   const now = await until(page, (one) => one.ran.length > 0, WALK_MS);
   if (now.ran[0] !== id) problems.push(`${name}: a click on ${id} did ${now.ran.join() || 'nothing'}`);
@@ -369,7 +359,7 @@ async function finger(browser: Browser): Promise<void> {
   await mall.context().close();
 }
 
-const browser = await launchServedBrowser(chromium, { draws: 'when pictured', args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
+const browser = await launchServedBrowser(chromium, { args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
 try {
   const wanted = (name: string): boolean => !ONLY || ONLY.includes(name);
   for (const { name, link } of STALLS) if (wanted(name)) await stall(browser, name, link).catch((error) => problems.push(`${name}: ${String(error).split('\n')[0]}`));

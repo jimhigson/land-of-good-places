@@ -1,6 +1,5 @@
 import { appendFileSync } from 'node:fs';
 import type { Browser, BrowserContext, BrowserType, LaunchOptions, Page, WebSocketRoute } from 'playwright-core';
-import { drawFor, sayDrawing, sayPage, type Draws } from './drawing.mts';
 
 /**
  * **Vite cannot reload a checked page (#852).** Every check served through
@@ -34,32 +33,15 @@ import { drawFor, sayDrawing, sayPage, type Draws } from './drawing.mts';
  * Vite's own ping socket (no token) is left alone, because it is only ever
  * opened after the HMR socket has closed, which can no longer happen.
  */
-export async function launchServedBrowser(
-  type: BrowserType,
-  { draws = 'always', ...options }: LaunchOptions & { readonly draws?: Draws } = {},
-): Promise<Browser> {
-  // The processor draws, as on CI's runners (`drawing.mts`).
-  const software = process.env['SWIFTSHADER'] === '1' && type.name() === 'chromium' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
-  const args = (options.args ?? []).filter((arg) => software.length === 0 || !arg.startsWith('--use-angle='));
-  const browser = await type.launch({ ...options, args: [...args, ...software] });
+export async function launchServedBrowser(type: BrowserType, options: LaunchOptions = {}): Promise<Browser> {
+  const browser = await type.launch(options);
   // `browser.newPage()` makes its context through `this.newContext`, so this
   // one override covers both ways a check opens a page.
   const newContext = browser.newContext.bind(browser);
   browser.newContext = async (contextOptions) => {
     const context = await newContext(contextOptions);
     holdEveryPage(context);
-    await drawFor(context, draws);
-    const closeContext = context.close.bind(context);
-    context.close = async (closing) => {
-      for (const page of context.pages()) await sayPage(page);
-      await closeContext(closing);
-    };
     return context;
-  };
-  const close = browser.close.bind(browser);
-  browser.close = async (closing) => {
-    await sayDrawing(browser);
-    await close(closing);
   };
   return browser;
 }

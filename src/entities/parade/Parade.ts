@@ -1032,10 +1032,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     readonly displayName: string;
     readonly height: number;
     readonly onSlide: boolean;
-    /** In her backpack till its place in her line has room: it stands nowhere. */
-    readonly waiting: boolean;
-    /** Off the ground, leaping over somebody in its way. */
-    readonly leaping: boolean;
     readonly root: Object3D;
   } | null {
     const member = this.members[slot];
@@ -1045,8 +1041,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
       displayName: member.displayName,
       height: member.height,
       onSlide: member.onSlide,
-      waiting: member.waiting,
-      leaping: member.leaping,
       root: member.root,
     };
   }

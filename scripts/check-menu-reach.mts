@@ -361,7 +361,7 @@ async function measure(browser: Browser, viewport: Viewport): Promise<void> {
   }
 }
 
-const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true });
+const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
 try {
   for (const viewport of VIEWPORTS) {
     try {

@@ -426,7 +426,7 @@ async function tour(page: Page, phases: readonly string[], stride: number): Prom
 async function openBrowser(): Promise<Browser> {
   if (ENGINE === 'webkit') return launchServedBrowser(webkit, { headless: true });
   const args = ['--mute-audio', ...(process.env.SWIFTSHADER === '1' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])];
-  return launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true, args });
+  return launchServedBrowser(chromium, { channel: 'chromium', headless: true, args });
 }
 
 async function runBoot(boot: Boot): Promise<Result> {

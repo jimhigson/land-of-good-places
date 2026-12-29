@@ -14,7 +14,6 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { inkPassOf } from '../core/inkPass';
 import { ObjectList, texturesOf } from '../core/viewWarmup';
 import { notToon } from '../art/style/notToon';
 
@@ -93,12 +92,6 @@ export interface ShaderWarmupOptions {
   readonly variants?: readonly WarmVariant[];
   /** The shadow pass's depth programs, for every caster in the scene, seen or not. */
   readonly shadows?: boolean;
-  /**
-   * What the drawn lines want of everything in the scene, near her or not
-   * (`InkPass.warm`; one shader for each kind of mesh): Keeb-Kerb is the only
-   * one of his kind, and his was made on the walk to his door.
-   */
-  readonly ink?: boolean;
   /** Casters of `shadows` that may not be in the scene yet, but will be drawn into the shadow map. */
   readonly casters?: readonly Object3D[];
   /**
@@ -387,13 +380,6 @@ export class ShaderWarmup {
     for (const variant of this.options.variants ?? []) {
       if (variant.roots.length === 0) continue;
       this.jobs.push(() => variant.during(() => this.underEachLighting(() => this.compileRoots(variant.roots, true))));
-    }
-    if (this.options.ink) {
-      this.jobs.push(() => {
-        const objects: Object3D[] = [];
-        this.scene.traverse((object) => objects.push(object));
-        inkPassOf(this.renderer).warm(this.renderer, objects, this.scene, this.camera);
-      });
     }
     if (this.options.shadows) {
       this.jobs.push(() => {

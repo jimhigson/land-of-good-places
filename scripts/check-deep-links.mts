@@ -788,11 +788,8 @@ const CHECKS: DeepLinkCheck[] = [
   {
     path: '/chip-sauces',
     assert: async (page) => {
-      // When they are up, not 6 s on: the boot's cover comes off once the shaders are made, which took 10 s of
-      // the processor drawing (28 Dec 2026), and only then does the keeper set her chips down.
-      const sauces = (): string[] => ((window as unknown as { game?: any }).game?.world?.chipStall?.view?.zones() ?? []).map((zone: { id: string }) => zone.id);
-      await page.waitForFunction(() => (window as unknown as { game?: any }).game?.world?.chipStall?.view?.zones().length === 3, undefined, { timeout: GAME_READY_TIMEOUT_MS }).catch(() => {});
-      const ids = await page.evaluate(sauces);
+      await page.waitForTimeout(6000);
+      const ids = await page.evaluate(() => ((window as unknown as { game?: any }).game?.world?.chipStall?.view?.zones() ?? []).map((zone: { id: string }) => zone.id));
       return { ok: ids.length === 3, detail: `sauces to choose from: ${ids.join(', ') || 'none'}` };
     },
   },
@@ -883,7 +880,7 @@ const said: string[] = [];
  */
 async function runInFreshBrowser(run: (page: Page) => Promise<void>): Promise<string[]> {
   const pageErrors: string[] = [];
-  const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true });
+  const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
   try {
     const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
     const page = await context.newPage();
@@ -918,7 +915,7 @@ async function runInFreshBrowser(run: (page: Page) => Promise<void>): Promise<st
  * things went wrong, and how to point it at the right place.
  */
 try {
-  const browser = await launchServedBrowser(chromium, { draws: 'when pictured', channel: 'chromium', headless: true });
+  const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true });
   try {
     const page = await browser.newPage();
     // At the pinned seed: a page with none draws one from the pool, and on a source the dev server has no

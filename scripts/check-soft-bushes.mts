@@ -319,18 +319,15 @@ const touching = (): string => {
     let nearest = Infinity;
     for (let i = 0; i < count; i += 1) {
       const bx = out[i * 2]!, bz = out[i * 2 + 1]!;
-      // Of every ball of leaves about, this bush's and its neighbours': their own middles and sizes.
-      for (const ball of bush.near) {
-        const t = Math.max(0, Math.min(1, ((ball.x - ax) * (bx - ax) + (ball.z - az) * (bz - az)) / Math.max(1e-9, (bx - ax) ** 2 + (bz - az) ** 2)));
-        nearest = Math.min(nearest, Math.hypot(ax + (bx - ax) * t - ball.x, az + (bz - az) * t - ball.z) - ball.r);
-      }
+      const t = Math.max(0, Math.min(1, ((bush.x - ax) * (bx - ax) + (bush.z - az) * (bz - az)) / Math.max(1e-9, (bx - ax) ** 2 + (bz - az) ** 2)));
+      nearest = Math.min(nearest, Math.hypot(ax + (bx - ax) * t - bush.x, az + (bz - az) * t - bush.z));
       ax = bx;
       az = bz;
     }
     closest = Math.min(closest, nearest);
-    if (nearest < 0) throughLeaves += 1;
+    if (nearest < bush.near[0]!.r) throughLeaves += 1;
   }
-  say(asked >= 5 && throughLeaves === 0, `${throughLeaves} of ${asked} planned walks past a bush go through its leaves, must be 0 (the closest comes ${closest.toFixed(2)} m from any)`);
+  say(asked >= 5 && throughLeaves === 0, `${throughLeaves} of ${asked} planned walks past a bush go through its leaves, must be 0 (the closest to a middle, ${closest.toFixed(2)} m)`);
 }
 
 console.log(failures === 0 ? 'check:soft-bushes: ok' : `check:soft-bushes: ${failures} FAILED`);

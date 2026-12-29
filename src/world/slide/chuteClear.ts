@@ -82,7 +82,7 @@ export function chuteCrossesColumn(x: number, z: number, reach: number, height: 
 export const CHUTE_TOP_GRACE = 3;
 export const CHUTE_MOUTH_GRACE = 1.5;
 
-/** What the chute is built on, or is: never "in" it. (A leg's top does come through its floor: no slider meets one, `slide/supports.ts`.) */
+/** What the chute is built on, or is: never "in" it. */
 const PART_OF_THE_SLIDE = new Set(['the ginormous slide', 'slide leg', 'a child on the slide']);
 
 export interface InTheChute {

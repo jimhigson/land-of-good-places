@@ -33,15 +33,6 @@
  * - **an iris wipe** (`ui/Transitions.ts`): its midpoint — the teleport, the
  *   ride starting — runs on a `setTimeout`.
  *
- * And one thing that is rationed by the wall clock has its ration lifted:
- * **route-finding** (`world/routeScheduler.ts`), 2 ms a frame. A search that
- * ran out of it was answered some steps later on a slower machine, so a child
- * of the crowd set off later and stood somewhere else at the same moment: the
- * rail race's frame had one of them just off the screen's edge on CI and just
- * on it on a Mac (3 off-screen draws against 2, 28 December 2026, park 5), and
- * two boots on the same Mac did not agree either. Here a route is answered on
- * the step it is asked.
- *
  * Because the world does not move while any of those is pending, each of them
  * lands at the same moment of the world's time on every machine, however long
  * it took on the wall.

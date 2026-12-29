@@ -136,7 +136,6 @@ if (!earth?.isMesh || !(grass instanceof InstancedMesh)) throw new Error('check:
     let odd = false;
     outline.forEach((p, i) => {
       const q = outline[(i + 1) % outline.length]!;
-      // flat-ok: a Vector2 of the roof plan: its y is z
       if (p.y > z !== q.y > z && x < ((q.x - p.x) * (z - p.y)) / (q.y - p.y) + p.x) odd = !odd;
     });
     return odd;
@@ -144,7 +143,6 @@ if (!earth?.isMesh || !(grass instanceof InstancedMesh)) throw new Error('check:
   const toEdge = (x: number, z: number): number =>
     outline.reduce((best, p, i) => {
       const q = outline[(i + 1) % outline.length]!;
-      // flat-ok: a Vector2 of the roof plan: its y is z
       const [dx, dz] = [q.x - p.x, q.y - p.y];
       const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.y) * dz) / (dx * dx + dz * dz)));
       return Math.min(best, Math.hypot(x - p.x - dx * t, z - p.y - dz * t));
@@ -189,7 +187,6 @@ if (!earth?.isMesh || !(grass instanceof InstancedMesh)) throw new Error('check:
 const tall = (() => {
   const tuft = tuftGeometry();
   tuft.computeBoundingBox();
-  // flat-ok: one tuft's own geometry, before anything places it
   return tuft.boundingBox!.max.y;
 })();
 const tufts = roofTufts(deck);

@@ -97,7 +97,6 @@ interface PendingSolid {
   readonly pieces: () => readonly DrawnPiece[];
   readonly shape: SolidShape;
   readonly drawn: readonly DrawnSource[];
-  readonly groups?: number;
 }
 
 /** A kinematic body that follows a drawn object. */
@@ -164,11 +163,6 @@ export const SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE)) >>> 0;
  * `SPARE_LIFT` note) — so the crowd's sliders never touch hers.
  */
 export const CROWD_SLIDER_GROUPS = ((SLIDER << 16) | (ALL & ~PEOPLE & ~SLIDER)) >>> 0;
-/**
- * **A solid no slider meets**: a leg of the slide, whose flat top under the
- * sloping chute comes up to 6 cm through its floor. Everyone else meets it.
- */
-export const UNDER_SLIDE_GROUPS = ((ALL << 16) | (ALL & ~SLIDER)) >>> 0;
 /** A ball: meets everything. */
 export const LOOSE_GROUPS = ((LOOSE << 16) | ALL) >>> 0;
 /**
@@ -346,12 +340,11 @@ export class Physics {
   /**
    * **A solid from a drawing**: `drawn` (a mesh, or a group and everything
    * in it) is solid in the shape `shape` (see `solids.ts`). It never moves.
-   * `groups`: who meets it, when not everyone does.
    */
-  solid(drawn: Object3D | readonly Object3D[], shape: SolidShape, what: string, groups?: number): Solid {
+  solid(drawn: Object3D | readonly Object3D[], shape: SolidShape, what: string): Solid {
     const solid = new Solid(what);
     const sources = (Array.isArray(drawn) ? drawn : [drawn]) as readonly Object3D[];
-    this.pending.push({ solid, owner: this.ownerNow, pieces: () => drawnPieces(drawn), shape, drawn: sources.map((object) => ({ object })), ...(groups === undefined ? {} : { groups }) });
+    this.pending.push({ solid, owner: this.ownerNow, pieces: () => drawnPieces(drawn), shape, drawn: sources.map((object) => ({ object })) });
     return solid;
   }
 
@@ -533,14 +526,13 @@ export class Physics {
     }
     const pending = this.pending;
     this.pending = [];
-    for (const { solid, owner, pieces, shape, drawn: sources, groups } of pending) {
+    for (const { solid, owner, pieces, shape, drawn: sources } of pending) {
       const drawn = pieces();
       const desc = colliderFor(this.R, drawn, shape);
       if (!desc) {
         this.unbuildable.push(`${owner}: ${solid.what}`);
         continue;
       }
-      if (groups !== undefined) desc.setCollisionGroups(groups);
       const collider = this.build(desc);
       const warped = drawn.some((piece) => isBentOntoSphere(piece.geometry));
       this.info.set(collider.handle, warped ? { owner, what: solid.what, warped: true, drawn: sources } : { owner, what: solid.what, drawn: sources });

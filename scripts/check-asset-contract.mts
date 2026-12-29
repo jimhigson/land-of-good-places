@@ -61,8 +61,10 @@
  * coverage — that is this script's one blind spot.
  */
 import '../scripts/headless-canvas.mjs';
-// Some of what the shops sell is a lazy file in the browser; Node provides it.
-import './lib/shopBodies.mts';
+import * as chipStall from '../src/art/models/chipStall.ts';
+import { CHIP_STALL_MODEL } from '../src/world/chipStall/model.ts';
+// Keeb-Kerb's pet body is a lazy file in the browser; Node provides it (#799).
+import './lib/keebKerbPetBody.mts';
 import type { Object3D } from 'three';
 import { visibleBounds, visiblePoints } from '../src/art/style/measure.ts';
 import type { AssetHandle, CreatureHandle } from '../src/art/style/asset.ts';
@@ -802,6 +804,8 @@ function checkPetKindsCoverTheCatalogue(): number {
   return asked;
 }
 
+// The chips are sold from a chunk of their own.
+CHIP_STALL_MODEL.provide(chipStall);
 const subjects = collect();
 for (const subject of subjects) check(subject);
 checkPetHeightParity();

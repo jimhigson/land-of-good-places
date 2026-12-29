@@ -2028,7 +2028,6 @@ const wallBallsSitOnTheirWalls: Invariant = (facts) => {
   walls.forEach((wall, i) => {
     const coping = copings[i]!;
     const stone = boxOf(coping);
-    // flat-ok: the coping's own geometry, in its own frame
     const top = stone.max.y;
     const toCoping = coping.matrixWorld.clone().invert();
     for (const side of [-1, 1]) {
@@ -2046,9 +2045,7 @@ const wallBallsSitOnTheirWalls: Invariant = (facts) => {
         const frame = toCoping.clone().multiply(piece.matrix);
         const centre = new Vector3().setFromMatrixPosition(frame);
         const drawn = drawnBox(piece.mesh, frame);
-        // flat-ok: in the coping's own frame
         const low = drawn.min.y - top;
-        // flat-ok: in the coping's own frame
         const height = 2 * (centre.y - top - low);
         // `NaN` fails every one of these.
         if (!(Math.abs(centre.z) <= WALL_BALL_OFF_CENTRE)) complaints.push(`${where}${what} is ${(centre.z * 100).toFixed(1)} cm off the wall's middle line`);
@@ -2064,7 +2061,6 @@ const wallBallsSitOnTheirWalls: Invariant = (facts) => {
         if (!(low <= 0)) complaints.push(`${where}${what} floats ${(low * 100).toFixed(1)} cm over the coping`);
         if (what === '' && !(-low <= height * WALL_BALL_SEATED)) complaints.push(`${where} is sunk ${(-low * 100).toFixed(1)} cm into the coping`);
         const lean = new Vector3().setFromMatrixColumn(frame, 1).normalize().y;
-        // flat-ok: a lean measured in the coping's own frame
         if (!(lean > 0.99999)) complaints.push(`${where}${what} leans ${((Math.acos(Math.min(1, lean)) * 180) / Math.PI).toFixed(1)} degrees from the wall`);
       }
 
@@ -16369,7 +16365,6 @@ function libraryWalks(facts: ParkFacts, walker: Walker): string[] {
       const sink = drawn.y - p.y;
       if (sink > deepest) {
         deepest = sink;
-        // flat-ok: heights in the building's own frame, along its own up
         riser = top - frame.toLocal(p.x, terrainHeight(p.x, p.z), p.z, local).y;
       }
     }

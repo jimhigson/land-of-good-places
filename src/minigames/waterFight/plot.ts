@@ -261,8 +261,8 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   );
   const rackY = localGround(rackX, rackZ);
 
-  // The rack and the guns propped on it, as drawn: one hull round them all had
-  // her standing on air between the guns and the rail.
+  // The rack and the guns propped on it, as one hull (#891): a frame she
+  // cannot get under or between, with three guns leaning on it.
   const rackParts: Mesh[] = [];
   for (const offset of [-0.85, 0.85]) {
     const leg = solid(new Mesh(new CylinderGeometry(0.09, 0.11, RACK_LEG_HEIGHT + LEG_ROOT, 8), materials.post));
@@ -289,7 +289,7 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
     // The gun itself is `waterGun.ts`'s, the one the stall's chip pictures.
     rackParts.push(...buildWaterGun(gun, gunMaterials));
   }
-  physics.solid(rackParts, 'mesh', 'water gun rack');
+  physics.solid(rackParts, 'hull', 'water gun rack');
 
   // A garden 32 m across is big enough for Jim's 13 cm rule (`geo/warp.ts`):
   // its long faces built with vertices to bend, then the whole plot warped onto

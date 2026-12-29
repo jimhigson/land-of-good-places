@@ -949,7 +949,7 @@ export class CharacterBody {
     this.pose();
     // The floor she steps from, and the highest top she may step onto: along
     // up. Her footing's, or — on an edge, held by her rounded side with her
-    // footing over nothing — her feet, over a floor within a step (a deck
+    // footing over nothing — the floor straight under her feet (a deck
     // bench's corner held her 0.1 m over the floor, grounded, and with no
     // footing she was never stepped up onto the bench: check:solids clause 9).
     //
@@ -984,18 +984,8 @@ export class CharacterBody {
     // (check:walk-reach, seed 5, the station at (69.8, 3.8), 12 fps). A
     // footing under her feet counts from where it meets her, or from her feet
     // when that is higher, the same as one holding her up by her side.
-    //
-    // **Held by an edge her footing misses, the same: from her feet.** Her
-    // footing is slimmer than she is, so an edge far enough up her rounded side
-    // is out of its reach, and her step was measured from the floor 0.28 m
-    // below her: a garden wall coming out of a slope, 0.36 m over her feet and
-    // 0.64 m over that floor, held her for good at a walk on one frame clock in
-    // six, 2 cm further off it than the walks that stepped up (check:solids
-    // clause 9, seed 5, the wall at (-45.2, 14.4)). There must still be a floor
-    // under her within a step: over a drop she is not stood, and does not step.
-    const below = underFeet || held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
-    if (below === null) return null;
-    const floor = underFeet ? Math.min(met, feetAt) : feetAt;
+    const floor = underFeet ? Math.min(met, feetAt) : held ? feetAt : this.floorUnderFeet(up, rules.stepHeight + GROUND_PROBE, cosClimb);
+    if (floor === null) return null;
     const highest = floor + rules.stepHeight + STEP_MARGIN;
     // Up: until her feet clear the highest top she may step onto, by a skin.
     const lift = highest + rules.skin - feetAt;
