@@ -19,7 +19,7 @@ bobbleHat_trim = _turnup | add(sphere(0.1, segs=10, rings=5) | move(0, 0, 0.33))
 topHat_main = revolve([(0, -0.01), (0.22, -0.01), (0.43, -0.005), (0.44, 0.012), (0.43, 0.022), (0.222, 0.04), (0.245, 0.42), (0, 0.424)], segs=SIDES) | smooth(50) | mat("lilac", color=(0.77, 0.64, 0.95))
 topHat_trim = revolve([(0.23, 0.043), (0.236, 0.12), (0.21, 0.08), (0.23, 0.043)], segs=SIDES) | smooth(50) | mat("yellow", color=(0.96, 0.84, 0.38))
 
-sunHat_main = revolve([(0, -0.02), (0.284, -0.02), (0.46, -0.03), (0.628, -0.082), (0.6, -0.068), (0.45, -0.007), (0.29, 0.03), (0.251, 0.14), (0.145, 0.22), (0, 0.25)], segs=BRIM_SIDES) | smooth(80) | mat("straw", color=(0.96, 0.84, 0.38))
+sunHat_main = revolve([(0, -0.02), (0.284, -0.02), (0.46, -0.03), (0.628, -0.082), (0.6, -0.068), (0.45, -0.007), (0.29, 0.03), (0.268, 0.112), (0.208, 0.182), (0.11, 0.232), (0, 0.25)], segs=BRIM_SIDES) | smooth(80) | mat("straw", color=(0.96, 0.84, 0.38))
 _petal = cyl(0.038, 0.024, segs=7) | move(0.047, 0, 0)
 _flower = _petal | add(_petal | rotate(0, 0, 72)) | add(_petal | rotate(0, 0, 144)) | add(_petal | rotate(0, 0, 216)) | add(_petal | rotate(0, 0, 288))
 sunHat_trim = revolve([(0.299, 0.03), (0.287, 0.09), (0.26, 0.05), (0.299, 0.03)], segs=BRIM_SIDES) | add(_flower | rotate(90, 0, 0) | move(0, -0.296, 0.06) | rotate(0, 0, -40)) | smooth(50) | mat("coral", color=(0.95, 0.52, 0.45))

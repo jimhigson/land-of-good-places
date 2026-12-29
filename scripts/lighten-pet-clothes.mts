@@ -13,11 +13,12 @@
  * each piece is simplified by no more than {@link WITHIN}, less than a pixel at
  * the closest she can stand to one.
  *
- * What is left is the model's own points, so it all fits as it did. Running it
- * twice finds no lining the second time.
+ * What is left is the model's own points, so it all fits as it did. The shipped
+ * file has been through it once: a second run simplifies it a little further.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { simplifyWithin, triangleCount } from '../src/core/instancedLod.ts';
 import { holdToBudget } from './lib/modelBudgets.mts';
 import { rewriteGlb } from './lib/rewriteGlb.mts';
@@ -66,11 +67,37 @@ function withoutLining(part: BufferGeometry, thick: number, shoe: boolean): Buff
   return light;
 }
 
+/** `part`'s loose pieces of fewer than 30 triangles (null if it has none), and the rest of it. */
+function smallPiecesOf(part: BufferGeometry): [BufferGeometry | null, BufferGeometry] {
+  const at = part.getAttribute('position');
+  const pieceOf = new Map<string, string>();
+  const root = (point: string): string => {
+    const next = pieceOf.get(point) ?? point;
+    return next === point ? point : root(next);
+  };
+  const corners = Array.from({ length: triangleCount(part) * 3 }, (_, k) => part.index!.getX(k));
+  const points = corners.map((v) => `${at.getX(v)},${at.getY(v)},${at.getZ(v)}`);
+  points.forEach((point, k) => pieceOf.set(root(point), root(points[k - (k % 3)]!)));
+  const size = new Map<string, number>();
+  for (const point of points) size.set(root(point), (size.get(root(point)) ?? 0) + 1 / 3);
+  const only = (small: boolean): BufferGeometry => {
+    const some = part.clone();
+    some.setIndex(corners.filter((_, k) => size.get(root(points[k]!))! < 29.5 === small));
+    return some;
+  };
+  const small = only(true);
+  return [small.index!.count > 0 ? small : null, only(false)];
+}
+
 const { out, before, after } = rewriteGlb(readFileSync(FILE), (name, part, metresPerUnit) => {
   const plan = planOf(name);
   const shoe = /^(wellies|trainers|slippers)\./.test(name);
   const single = withoutLining(part, THICK[plan] / metresPerUnit, shoe);
-  const light = simplifyWithin(single, WITHIN[plan] / metresPerUnit, false) ?? single;
+  // The party dress's dots are left as they are: drawn again as fewer, bigger
+  // triangles, one lies in a plane with the cloth under it (`check:coplanar`).
+  const [dots, cloth] = name.startsWith('partyDress.') ? smallPiecesOf(single) : [null, single];
+  const simple = simplifyWithin(cloth, WITHIN[plan] / metresPerUnit, false) ?? cloth;
+  const light = dots ? mergeGeometries([simple, dots].map((piece) => piece.toNonIndexed())) : simple;
   console.log(`  ${name}: ${triangleCount(part)} -> ${triangleCount(single)} without its lining -> ${triangleCount(light)}`);
   return light;
 });
