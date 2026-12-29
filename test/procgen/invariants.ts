@@ -110,7 +110,7 @@ import {
 // park manifest, so it is asked through `facts.putDownPlayer` instead.
 import { resolveDismountGroup } from '../../src/world/dismountGroup.ts';
 // Leaf module: `interact.ts`'s only import is a type.
-import { reachDistance, standRadiusOf, standYOf, ZONE_HEIGHT_TOLERANCE } from '../../src/world/interact.ts';
+import { defaultVerb, reachDistance, standRadiusOf, standYOf, ZONE_HEIGHT_TOLERANCE } from '../../src/world/interact.ts';
 // Leaf module, safe to import statically: `bridgeSpine.ts`'s ONLY import is
 // a type-only one (from `world/train/crossings`), which erases — no seeded
 // module loads, so this cannot pin the park's seed the way this file's own
@@ -193,6 +193,8 @@ import {
 } from '../../src/world/entrance/gateArch.ts';
 import { altitudeAt, liftFromGround, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
 // Leaf module (three types and `terrain.ts` only) — see its own header.
+import { needlessRibbons, offUse, pavingTips, PURPOSE_CELL, type PathUse } from './pavingPurpose.ts';
+import { LEADS_TO } from '../../src/world/pathPurpose.ts';
 import { cellCentre, cellOf, distanceToCell, floodPaving, isPaved, rasterisePaving, PAVING_CELL, type PavingRaster } from './pavingReach.ts';
 // The road corridor's measurement, shared with `check:ground-claims` so the two
 // sites that ask "is the claim the road?" cannot answer it differently. Pure
@@ -15521,10 +15523,51 @@ const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
   return wrong;
 };
 
-/** How far from the tip of a path what it leads to may stand, metres. */
-const LEADS_TO = 5;
-/** What stands along paths, and is not where one goes. */
-const BY_THE_WAY = /tree|bush|foliage|flower|lamp|^wall|garden wall|fence|kerb|fairy|pole|pylon|post|track|trestle|bridge|ground|train|swing|leg$|not drawn/i;
+/**
+ * **Everything in the park a path can lead to**, for {@link everyPathLeadsToSomething}
+ * and {@link everyPathEarnsItsPaving}: what a child can press or walk in at, as
+ * the built game lists it (its zones, less the flowers, which grow anywhere),
+ * every plot's and stall's way in, the feet of the two stations' stairs, the
+ * balloon's stepping stones, the ball pit from each side, the fountain and the gate. Where a ride puts her down is not one: she is
+ * there already, and has done with the ride.
+ */
+function pathUses(facts: ParkFacts): PathUse[] {
+  const uses: PathUse[] = facts.world
+    .interactZones()
+    .filter((zone) => defaultVerb(zone) !== 'Pick')
+    .map((zone) => ({ id: zone.id, x: zone.standX, z: zone.standZ }));
+  uses.push(...facts.entrances.map(({ id, x, z }) => ({ id, x, z })));
+  uses.push(...facts.pathNodes.filter((node) => node.kind === 'gate' || node.kind === 'plaza' || node.id.startsWith('stairs-')).map(({ id, x, z, reach }) => ({ id, x, z, reach })));
+  // The ball pit is climbed into from any side, so each side of it is a place to come to.
+  const { pitX, pitZ, pitReach } = facts.slideLanding;
+  for (let side = 0; side < 8; side += 1) {
+    const a = (side / 8) * Math.PI * 2;
+    uses.push({ id: 'the ball pit', x: pitX + Math.cos(a) * pitReach, z: pitZ + Math.sin(a) * pitReach });
+  }
+  let root: Object3D = facts.world.garden.group;
+  while (root.parent) root = root.parent;
+  root.updateMatrixWorld(true);
+  const flight = root.getObjectByName('rail-race-station-flight-1');
+  if (flight) {
+    const foot = { up: Infinity, x: 0, z: 0 };
+    eachDrawnVertex(flight, null, (vertex) => {
+      const up = altitudeAt(vertex.x, vertex.y, vertex.z);
+      if (up < foot.up) Object.assign(foot, { up, x: vertex.x, z: vertex.z });
+    });
+    uses.push({ id: "the Rail Race's stairs", x: foot.x, z: foot.z });
+  }
+  // The balloon's stones lead on from the paving across the lawn.
+  const stones = root.getObjectByName('hotAirBalloon:stones');
+  if (stones instanceof InstancedMesh) {
+    const at = new Matrix4();
+    for (let i = 0; i < stones.count; i += 1) {
+      stones.getMatrixAt(i, at);
+      const stone = new Vector3().setFromMatrixPosition(at.premultiply(stones.matrixWorld));
+      uses.push({ id: "the balloon's stepping stones", x: stone.x, z: stone.z });
+    }
+  }
+  return uses;
+}
 
 /**
  * **Every path leads to something.**
@@ -15535,60 +15578,76 @@ const BY_THE_WAY = /tree|bush|foliage|flower|lamp|^wall|garden wall|fence|kerb|f
  * the ferris wheel used to put her down. A node is a fact of the graph; a child
  * sees paving that stops in the grass.
  *
- * So this reads the drawn paving alone. Round each end of each ribbon, a ring
- * just past its own width: paved in one stretch, under half way round, is the
- * tip of a path and not a corner or a joining. From each tip, something to go to
- * must stand within {@link LEADS_TO}: anything solid but what lines paths
- * ({@link BY_THE_WAY}). The control is a path laid in thought on to bare lawn:
- * the park's middle of its emptiest lawn must have nothing near it.
+ * So this reads the drawn paving alone. Wherever it stops (`pavingTips`),
+ * something she can use ({@link pathUses}) must be within {@link LEADS_TO}. A
+ * lamp, a wall, a tree or a ride's pylon is not something she can use, and the
+ * old path ended by a pylon.
+ *
+ * The control lays that path again in thought: a ribbon of paint out on to the
+ * barest lawn of the park, whose tip must be found, and lead to nothing.
  */
 const everyPathLeadsToSomething: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
   if (typeof layers === 'string') return [layers];
-  const raster = rasterisePaving(layers, PAVING_CELL);
-  const paved = (x: number, z: number): boolean => isPaved(raster, cellOf(raster, x, z));
-  const TURNS = 72;
-  const tipAt = ([x, z]: readonly [number, number], halfWidth: number): boolean => {
-    const reach = 2 * halfWidth + 0.3;
-    const round = Array.from({ length: TURNS }, (_, i) => paved(x + Math.cos((i / TURNS) * Math.PI * 2) * reach, z + Math.sin((i / TURNS) * Math.PI * 2) * reach));
-    const runs = round.filter((on, i) => on && !round[(i + 1) % TURNS]).length;
-    return runs === 1 && round.filter(Boolean).length < TURNS / 2;
-  };
-  const accept = (info: SolidInfo): boolean => info.what !== facts.parkEdgeSolid && !BY_THE_WAY.test(info.what) && !BY_THE_WAY.test(info.owner);
-  const nearest = ([x, z]: readonly [number, number], upTo: number): { off: number; what: string } | null => {
-    for (let off = 0; off <= upTo; off += 0.25) {
-      const round = Math.max(1, Math.ceil((off * Math.PI * 2) / 0.25));
-      for (let i = 0; i < round; i += 1) {
-        const a = (i / round) * Math.PI * 2;
-        const found = solidAbove(facts, x + Math.cos(a) * off, z + Math.sin(a) * off, accept);
-        if (found) return { off, what: found.what };
-      }
-    }
-    return null;
-  };
+  const raster = rasterisePaving(layers, PURPOSE_CELL);
+  const uses = pathUses(facts);
+  const nearest = (at: readonly [number, number]): { id: string; off: number } =>
+    uses.reduce((best, use) => (offUse(use, at) < best.off ? { id: use.id, off: offUse(use, at) } : best), { id: 'nothing', off: Infinity });
   const wrong: string[] = [];
-  const told: string[] = [];
-  const seen: (readonly [number, number])[] = [];
-  for (const edge of facts.pathEdges) {
-    // The way in from the gate goes on out of the park.
-    if (edge.backbone || edge.from === 'gate') continue;
-    for (const end of [edge.points[0], edge.points[edge.points.length - 1]]) {
-      if (!end || seen.some((p) => Math.hypot(p[0] - end[0], p[1] - end[1]) < 1.5) || !tipAt(end, edge.halfWidth)) continue;
-      seen.push(end);
-      const found = nearest(end, LEADS_TO);
-      told.push(`${edge.name} ${fmt(end)} ${found ? `${found.what} ${found.off.toFixed(1)} m` : 'NOTHING'}`);
-      if (!found) wrong.push(`seed ${facts.seed}: ${edge.name} ends at ${fmt(end)} with nothing within ${LEADS_TO} m of it: a path to nothing`);
-    }
+  const tips = pavingTips(raster).map((at) => ({ at, use: nearest(at) }));
+  for (const { at, use } of tips) {
+    if (use.off > LEADS_TO) wrong.push(`seed ${facts.seed}: a path stops at ${fmt(at)}, and the nearest thing a child can use, ${use.id}, is ${use.off.toFixed(1)} m off: a path to nothing`);
   }
-  // The control: where the old path ended there is lawn, and nothing else, and this can tell.
-  let empty: readonly [number, number] | null = null;
-  for (let a = 0; a < 60 && !empty; a += 1) {
-    const p = [Math.cos(a * 2.4) * (12 + a * 0.9), Math.sin(a * 2.4) * (12 + a * 0.9)] as const;
-    if (!paved(p[0], p[1]) && !nearest(p, LEADS_TO)) empty = p;
+  if (tips.length < 5) wrong.push(`seed ${facts.seed}: only ${tips.length} ends of paths found: this measured nothing`);
+
+  // The control: 10 m of path, 2.7 m wide, laid across bare lawn.
+  const [long, wide] = [Math.round(10 / PURPOSE_CELL), 9];
+  let laid: readonly [number, number] | null = null;
+  for (let a = 0; a < 400 && !laid; a += 1) {
+    const k = cellOf(raster, Math.cos(a * 2.4) * (12 + a * 0.2), Math.sin(a * 2.4) * (12 + a * 0.2));
+    const cells = Array.from({ length: (long + 8) * (wide + 8) }, (_, i) => k + (i % (long + 8)) - 4 + (Math.floor(i / (long + 8)) - 4) * raster.cols);
+    if (cells.some((c) => c < 0 || c >= raster.lo.length || isPaved(raster, c))) continue;
+    const at = cellCentre(raster, k + long - 5 + 4 * raster.cols);
+    if (nearest(at).off < LEADS_TO + 5) continue;
+    const lo = raster.lo.slice();
+    for (let r = 0; r < wide; r += 1) for (let c = 0; c < long; c += 1) lo[k + c + r * raster.cols] = 0;
+    laid = at;
+    const caught = pavingTips({ ...raster, lo }).some((tip) => Math.hypot(tip[0] - at[0], tip[1] - at[1]) < 2 && nearest(tip).off > LEADS_TO);
+    if (!caught) wrong.push(`seed ${facts.seed}: a path laid on bare lawn, ending at ${fmt(at)}, was not found: this cannot tell a path to nothing`);
   }
-  if (!empty) wrong.push(`seed ${facts.seed}: sixty spots about the park and every one has something near it: this cannot tell a path to nothing`);
-  if (seen.length < 5) wrong.push(`seed ${facts.seed}: only ${seen.length} tips of paths found: this measured nothing`);
-  process.stderr.write(`everyPathLeadsToSomething: seed ${facts.seed}: ${seen.length} tips: ${told.join('; ')}; bare lawn found at ${empty ? fmt(empty) : 'none'}\n`);
+  if (!laid) wrong.push(`seed ${facts.seed}: no bare lawn to lay the control on: nothing shows that this can tell a path to nothing`);
+  process.stderr.write(
+    `everyPathLeadsToSomething: seed ${facts.seed}: ${tips.length} ends of paths, ${uses.length} things to lead to: ` +
+      `${tips.map(({ at, use }) => `${fmt(at)} ${use.id} ${use.off.toFixed(1)} m`).join('; ')}; the control ${laid ? `at ${fmt(laid)}` : 'not laid'}\n`,
+  );
+  return wrong;
+};
+
+/**
+ * **No path is laid beside one that goes there already.** Jim, 29 Dec 2026:
+ * *"get an agent looking for other pointless paths"*. The paint of each ribbon
+ * is lifted in turn (`needlessRibbons`): something must then be further from the
+ * paving, or some walk on it longer by more than a path's breadth. Found so in
+ * park 5: six desire streets, each a bulge or a second lane at a corner.
+ *
+ * Every ribbon but the ring is asked. One with no paint of its own is not: there
+ * is nothing of it to see. How many of each is said on every run.
+ */
+const everyPathEarnsItsPaving: Invariant = (facts) => {
+  const layers = drawnPathLayers(facts);
+  if (typeof layers === 'string') return [layers];
+  const surface = layers.find((mesh) => mesh.name === 'path-surface')!;
+  const edges = new Map(facts.pathEdges.map((edge) => [edge.name, edge]));
+  const { needless, asked, unseen } = needlessRibbons(surface, pathUses(facts), (name) => {
+    const edge = edges.get(name);
+    return edge && !edge.backbone ? edge.halfWidth * 2 : null;
+  });
+  const wrong = needless.map(
+    ({ name, at, own, saves }) =>
+      `seed ${facts.seed}: ${name}, ${own.toFixed(1)} m² of paving round ${fmt(at)}, leads to nothing else and shortens no walk by more than ${saves.toFixed(1)} m: the paving beside it goes there already`,
+  );
+  if (asked.length < 10) wrong.push(`seed ${facts.seed}: only ${asked.length} ribbons asked: this measured nothing`);
+  process.stderr.write(`everyPathEarnsItsPaving: seed ${facts.seed}: ${asked.length} ribbons asked, ${needless.length} needless; ${unseen} more lie wholly on other paving and were not asked\n`);
   return wrong;
 };
 
@@ -17117,6 +17176,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ],
   ["the ferris wheel's gate is part of the wheel, big, open to walk in by, with the path right up to it and her put down beside it", theFerrisGateIsPartOfTheWheel],
   ['every path leads to something', everyPathLeadsToSomething],
+  ['no path is laid beside one that goes there already', everyPathEarnsItsPaving],
   ['every booth fits the plot the layout made room for', boothsFitTheirPlots],
   ["a ground ride's ticket booth stands beside it, in plain sight and walkable all round", rideBoothsStandByTheirRides],
   ['every castle corner turret is solid', castleTurretsAreSolid],

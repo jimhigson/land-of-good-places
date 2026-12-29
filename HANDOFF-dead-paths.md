@@ -1,0 +1,8 @@
+# Paths to nothing (branch fix/dead-paths, on fix/ferris-booth-2)
+
+Jim, 29 Dec 2026: look for other pointless paths, and make the procgen stop making them.
+
+- `src/world/pathPurpose.ts` owns the two rules; `procgen/world/planSolver.ts` and `desirePaths.ts` ask them.
+- `everyPathLeadsToSomething`, `everyPathEarnsItsPaving` (test/procgen/invariants.ts, `pavingPurpose.ts`) measure the paint. Both red on main b0fe337d9.
+- Park 5 was refitted, not solved: `scripts/refit-dead-paths.mts` lifts six desire streets. If parks/5.json changes under this branch, take theirs, then run that, `save:park-answers`, `validate:parks`.
+- Left for Jim: `spur-exit-ginormousSlide` round the back of the castle to the ball pit's far side.
