@@ -231,15 +231,6 @@ export function railRaceStationPier(walkPast: RailRaceRoute, placement: StationP
 }
 
 /**
- * The walk-past ring, for {@link railRaceStationSiteRefusal}: built at the
- * walk-past ring's scale (`railRace/plan.ts`'s `railRacePlanFrom`) with no arch,
- * because nothing the pier asks of it — where a lane runs, at what height —
- * reads where the arch stands. Its path is the boundary's and its height the
- * terrain's, both fixed for the process, so one serves every candidate.
- */
-let siteRing: RailRaceRoute | undefined;
-
-/**
  * **Would the platform of a station on a plot at (plotX, plotZ) meet the
  * track?** — {@link railRaceStationPier}'s refusal for that site, or null.
  * The park's layout asks it of every candidate plot (`procgen/world/parkLayout.ts`'s
@@ -254,8 +245,11 @@ export function railRaceStationSiteRefusal(plotX: number, plotZ: number): string
 
 /** {@link railRaceStationPier} for a station on a plot at (plotX, plotZ) — where its platform meets the ring included, which the arch's search asks (`procgen/world/railRace/plan.ts`). */
 export function railRaceStationSitePier(plotX: number, plotZ: number): StationPier {
-  siteRing ??= new RailRaceRoute(1, { at: 0, decidedBy: [] });
-  return railRaceStationPier(siteRing, railRaceStationPlacementAt(plotX, plotZ));
+  // The walk-past ring at its own scale (`railRace/plan.ts`'s `railRacePlanFrom`),
+  // risen to this station, with no arch: nothing the pier asks of it, where a
+  // lane runs and how high, reads where the arch stands.
+  const ring = new RailRaceRoute(1, { at: 0, decidedBy: [] }, { x: plotX, z: plotZ });
+  return railRaceStationPier(ring, railRaceStationPlacementAt(plotX, plotZ));
 }
 
 /** How far in front of the station's front the path ends: a stride clear of the front landings' posts. */

@@ -2,9 +2,7 @@ import { Vector3 } from 'three';
 import { TAU } from '../../core/mathUtils';
 import { planetRadiusAt, terrainHeight, upAt } from '../terrain';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
-import { PARK_LAYOUT } from '../parkLayout';
 import { RAIL_RACE_STATION_DECK } from '../../art/models/railRaceStation';
-import { RAIL_RACE_STATION_PLOT_ID } from './stationPlot';
 import { laneState, leaperAt, type LaneState } from './laneSwaps';
 import { RingPath, type RingSample } from './ringPath';
 import {
@@ -373,9 +371,10 @@ export class RailRaceRoute {
    * is the park file's recorded answer; in build tooling it is the arch search
    * (`procgen/world/railRace/plan.ts`'s `archStation`). Both rings of a park
    * take the same one: the station is a distance along the one ring path they
-   * share.
+   * share. `station` is where the station's plot is, or null for a ring asked
+   * about before there is one.
    */
-  constructor(scale: number, arch: ArchStation) {
+  constructor(scale: number, arch: ArchStation, station: { readonly x: number; readonly z: number } | null) {
     this.scale = scale;
     this.laneSpacing = LANE_SPACING_AT_PARK_SCALE * scale;
     this.slotOffsets = Array.from(
@@ -404,7 +403,6 @@ export class RailRaceRoute {
     // …and where it passes its station it is up at the platform's own height
     // over the station's ground, or the bridge out to it could not reach
     // (`station.ts` ramps it a metre at most).
-    const station = PARK_LAYOUT.entries.get(RAIL_RACE_STATION_PLOT_ID);
     if (station) {
       const foot = planetRadiusAt(station.x, terrainHeight(station.x, station.z), station.z) - GROUND_SPHERE_RADIUS;
       const along = RING_PATH.distanceNear(station.x, station.z);

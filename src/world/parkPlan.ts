@@ -240,6 +240,8 @@ export function clearPlanDecision(key: keyof PlanState): void {
     delete state.pathLattice;
     resetPathsState();
   }
+  // With no plots the hills are as they were, for the next layout to be drawn on.
+  if (key === 'layout') shapeGround([], []);
   if (key === 'pathGraph' || key === 'train') shapeForDecisions();
 }
 

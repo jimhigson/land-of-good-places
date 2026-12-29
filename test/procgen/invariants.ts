@@ -2388,8 +2388,8 @@ const pavingKeepsOutOfTheBallPit: Invariant = (facts) => {
  * cannot fall through a crack (`BALL_PIT_FLOOR_UNDER_LAWN`) — shows through
  * the grass. In the 8 m pit (#906) on the 6 m pit's sites, five of the sixteen
  * parks showed it (`scripts/physics/ball-pit.mts`, section 1, which this is,
- * on every seed): the layout now puts the pit where the lawn is level enough
- * (`ManifestEntry.level`), and this measures the pit that was built.
+ * on every seed): every big thing now stands on level ground of its own
+ * (`groundPads.ts`), and this measures the pit that was built.
  *
  * Looking down the pit's own up from 2 m over it, every 0.15 m out to a metre
  * past the wall's foot on 48 bearings, at the floor and the ground only:
