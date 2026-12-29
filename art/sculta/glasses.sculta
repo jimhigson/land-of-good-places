@@ -1,0 +1,115 @@
+# Her sunglasses, star glasses and heart glasses: a frame and two lenses each.
+#
+# Jim, 29 December 2026: "make sunglasses sit lower on the player's face to be
+# more realistically positioned too, they currently sit with their bottoms above
+# the bottom of the eyes".
+#
+# Built, measured and packed by `scripts/build-glasses.mts`, which writes the
+# head they are made for into `glasses_constants.sculta`, measured off the game's
+# own kid. The game paints them and joins the pieces' names up
+# (`src/art/models/glasses.ts`): `<kind>_frame_*` is one mesh, `<kind>_lens` another.
+#
+# In the frame she wears them in, `kid.glassesAnchor`: the middle of her two
+# eyes. Z-up, facing -Y; the .glb is Y-up and faces +Z. x is her own left.
+
+# --- where they sit -----------------------------------------------------------
+DROP = 0.018      # how far down her face the lenses' middle is, below the middle of her eyes
+STANDOFF = 0.042   # how far the lens stands off her skin there
+WRAP = 0.78       # how much of the head's sideways turn a lens takes: 1 is goggles, 0 a visor
+
+# The skin of her head: `a` round it from straight ahead, `q` up it (-1..1), `lv`
+# how far out (1 is the skin). Her head is round, so a lens lower down also turns.
+def skin_x(a, q, lv) = RX * lv * sqrt(1 - q * q) * sin(a)
+def skin_y(a, q, lv) = CY + RY * lv * q
+def skin_z(a, q, lv) = CZ + RZ * lv * sqrt(1 - q * q) * cos(a)
+
+_a = atan2(EYE_X / RX, (EYE_Z - CZ) / RZ)
+_q = (0 - DROP - CY) / RY
+_nx = skin_x(_a, _q, 1) / (RX * RX)
+_ny = (0 - DROP - CY) / (RY * RY)
+_nz = (skin_z(_a, _q, 1) - CZ) / (RZ * RZ)
+_n = sqrt(_nx * _nx + _ny * _ny + _nz * _nz)
+_yaw = atan2(_nx, _nz) * WRAP
+_pitch = asin(_ny / _n)
+_ox = skin_x(_a, _q, 1) + STANDOFF * _nx / _n
+_oy = 0 - DROP + STANDOFF * _ny / _n
+_oz = skin_z(_a, _q, 1) + STANDOFF * _nz / _n
+
+# A lens is drawn flat, x out towards her ear and y up, then stood on her face;
+# `at_*` is where one point of that drawing goes (`f` forward of it).
+def worn(m) = m | rot(90, 0, 0) | rot(-_pitch * 180 / pi, 0, 0) | rot(0, 0, _yaw * 180 / pi) | move(_ox, -_oz, _oy)
+def at_x(x, y, f) = _ox + cos(_yaw) * x - sin(_yaw) * sin(_pitch) * y + sin(_yaw) * cos(_pitch) * f
+def at_y(x, y, f) = _oy + cos(_pitch) * y + sin(_pitch) * f
+def at_z(x, y, f) = _oz - sin(_yaw) * x - cos(_yaw) * sin(_pitch) * y + cos(_yaw) * cos(_pitch) * f
+
+# --- the pieces -----------------------------------------------------------------
+_round = [(1, 0.45), (0.6, 1), (-0.6, 1), (-1, 0.45), (-1, -0.45), (-0.6, -1), (0.6, -1), (1, -0.45)]
+def slab(wide, deep) = [(wide / 2 * x, deep / 2 * y) for (x, y) in _round]
+def both(m) = m | mirror("x")
+
+def rim(outline, wide, deep) = both(worn(sweep(slab(wide, deep), [(x, y, 0) for (x, y) in outline], closed=true))) | smooth(180)
+# Gently domed, its edge buried in the middle of the rim. The build keeps its front alone.
+def lens(outline) = both(worn(loft([(0 - 0.004, outline), (0, outline)] + [(0.012 * (1 - k * k / 16), [(x * k / 4, y * k / 4) for (x, y) in outline]) for k in [3, 2, 1, 0.1]]))) | smooth(60)
+
+# The bar over her nose, from the rim's inner side at (x, y).
+def bridge(x, y) = sweep(slab(0.034, 0.034), bezier([(at_x(x, y, 0), -at_z(x, y, 0), at_y(x, y, 0)), (0.045, -at_z(x, y, 0) - 0.02, at_y(x, y, 0) + 0.03), (-0.045, -at_z(x, y, 0) - 0.02, at_y(x, y, 0) + 0.03), (-at_x(x, y, 0), -at_z(x, y, 0), at_y(x, y, 0))], segs=12)) | smooth(180)
+
+# An arm: straight back from the rim's outer side at (x, y), round her head close
+# enough in that all her hair covers it, over the top of her ear and down behind.
+ARM_OUT = 1.045   # how far out it runs: 1 is her skin
+HINGE = 0.07      # how far back from the rim it starts to follow her head
+_over = (EAR_TOP + 0.043 - CY) / (RY * ARM_OUT)
+_behind = atan2(EAR_X / RX, (EAR_BACK - CZ) / RZ)
+_tip = atan2(EAR_X / RX, (EAR_BACK - 0.03 - CZ) / RZ)
+def ease(t) = t * t * (3 - 2 * t)
+def upto(t) = (t + 1 - abs(t - 1)) / 2
+def out_of(x, y, z) = sqrt((x / RX) * (x / RX) + ((y - CY) / RY) * ((y - CY) / RY) + ((z - CZ) / RZ) * ((z - CZ) / RZ))
+def spot(a, q, lv) = (skin_x(a, q, lv), -skin_z(a, q, lv), skin_y(a, q, lv))
+def back(a, q, lv, t) = spot(a + (_behind - a) * t, q + (_over - q) * ease(upto(t / 0.6)), lv + (ARM_OUT - lv) * ease(upto(t / 0.35)))
+def round_head(hx, hy, hz, lv) = [back(atan2(hx / RX, (hz - CZ) / RZ), (hy - CY) / (RY * lv), lv, i / 14) for i in range(15)]
+def hook(t) = spot(_behind + (_tip - _behind) * t, _over - 0.1 / RY * ease(t), ARM_OUT)
+def arm(x, y) = both(sweep(slab(0.022, 0.036), [(at_x(x, y, 0 - 0.01), -at_z(x, y, 0 - 0.01), at_y(x, y, 0 - 0.01))] + round_head(at_x(x + 0.014, y, -HINGE), at_y(x + 0.014, y, -HINGE), at_z(x + 0.014, y, -HINGE), out_of(at_x(x + 0.014, y, -HINGE), at_y(x + 0.014, y, -HINGE), at_z(x + 0.014, y, -HINGE))) + [hook(0.4), hook(0.7), hook(1)])) | smooth(180)
+
+# --- drawing an outline ------------------------------------------------------------
+# One corner at b, coming from a and going on to c, rounded off `r` of the way along each side.
+def mix4(a, b, c, d, t) = a * (1 - t) * (1 - t) * (1 - t) + 3 * b * t * (1 - t) * (1 - t) + 3 * c * t * t * (1 - t) + d * t * t * t
+def turn(ax, ay, bx, by, cx, cy, r, n) = [(mix4(bx + (ax - bx) * r, bx + (ax - bx) * r * 0.42, bx + (cx - bx) * r * 0.42, bx + (cx - bx) * r, i / n), mix4(by + (ay - by) * r, by + (ay - by) * r * 0.42, by + (cy - by) * r * 0.42, by + (cy - by) * r, i / n)) for i in range(n + 1)]
+
+# Sunglasses: a wayfarer. Flat across the brow and lifted at the outer end,
+# narrowing to a round bottom well under her eye.
+TOP = 0.196
+LOW = -0.194
+_sun = turn(0.170, LOW, 0.205, TOP + 0.022, -0.188, TOP, 0.2, 7) + turn(0.205, TOP + 0.022, -0.188, TOP, -0.164, LOW, 0.2, 7) + turn(-0.188, TOP, -0.164, LOW, 0.170, LOW, 0.38, 9) + turn(-0.164, LOW, 0.170, LOW, 0.205, TOP + 0.022, 0.38, 9)
+sunglasses_frame_rim = rim(_sun, 0.04, 0.044)
+# The brow bar: the top of the rim thickened, upwards.
+sunglasses_frame_brow = both(worn(sweep(slab(0.05, 0.054), [(-0.172, TOP - 0.030, 0), (-0.148, TOP + 0.010, 0), (-0.04, TOP + 0.017, 0), (0.06, TOP + 0.023, 0), (0.158, TOP + 0.028, 0), (0.191, TOP - 0.010, 0)]))) | smooth(180)
+sunglasses_frame_bridge = bridge(-0.175, 0.045)
+sunglasses_frame_arm = arm(0.194, 0.085)
+sunglasses_lens = lens(_sun)
+
+# Star glasses: a fat star, one point up, its tips rounded like a toy's, set
+# higher than the rest so that its top point is clear of her eyes.
+STAR_UP = 0.011
+TIP = 0.266
+NOTCH = 0.195
+def star_x(k) = (TIP + (NOTCH - TIP) * (k % 2)) * cos(pi / 2 + pi * k / 5)
+def star_y(k) = (TIP + (NOTCH - TIP) * (k % 2)) * sin(pi / 2 + pi * k / 5) + STAR_UP
+def point(k) = turn(star_x(k + 9), star_y(k + 9), star_x(k), star_y(k), star_x(k + 1), star_y(k + 1), 0.4, 5)
+_star = point(0) + point(1) + point(2) + point(3) + point(4) + point(5) + point(6) + point(7) + point(8) + point(9)
+star_frame_rim = rim(_star, 0.04, 0.04)
+star_frame_bridge = bridge(-0.185, 0.045)
+star_frame_arm = arm(0.215, 0.085)
+star_lens = lens(_star)
+
+# Heart glasses: two round lobes, a shallow dip and a soft point.
+LOBE = 0.232
+DIP = 0.190
+FOOT = -0.230
+WIDE = 0.218
+_lobe = [(mix4(0, 0.030, 0.050, 0.112, i / 5), mix4(DIP, DIP, LOBE, LOBE, i / 5)) for i in range(5)] + [(mix4(0.112, 0.175, WIDE, WIDE, i / 6), mix4(LOBE, LOBE, 0.165, 0.092, i / 6)) for i in range(6)] + [(mix4(WIDE, WIDE, 0.100, 0, i / 10), mix4(0.092, -0.045, FOOT, FOOT, i / 10)) for i in range(10)]
+_lobe_back = [(0 - mix4(0, 0.100, WIDE, WIDE, i / 10), mix4(FOOT, FOOT, -0.045, 0.092, i / 10)) for i in range(10)] + [(0 - mix4(WIDE, WIDE, 0.175, 0.112, i / 6), mix4(0.092, 0.165, LOBE, LOBE, i / 6)) for i in range(6)] + [(0 - mix4(0.112, 0.050, 0.030, 0, i / 5), mix4(LOBE, LOBE, DIP, DIP, i / 5)) for i in range(5)]
+_heart = _lobe + _lobe_back
+heart_frame_rim = rim(_heart, 0.042, 0.04)
+heart_frame_bridge = bridge(-0.215, 0.06)
+heart_frame_arm = arm(0.212, 0.09)
+heart_lens = lens(_heart)
