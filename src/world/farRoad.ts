@@ -88,6 +88,8 @@ export class FarRoad {
       }
     }
 
+    clearRidges(positions, rows, across + 1);
+
     // Two triangles a quad, wound to face the sky — asked of the first one
     // rather than assumed, as the kerb does (`facesTheGround` in Entrance.ts).
     const stretches = rows - 1;
@@ -220,6 +222,37 @@ export class FarRoad {
   /** Stretches (a metre of road each) drawn under the current cap, and in all. */
   stats(): { readonly stretchesDrawn: number; readonly stretches: number; readonly triangles: number } {
     return { stretchesDrawn: this.drawnStretches, stretches: this.stretches, triangles: this.drawnStretches * ROAD_COLUMNS * 2 };
+  }
+}
+
+/**
+ * **Lifts the road off the ridges of the ground under it.** Its corners are on
+ * the ground, and where the ground comes to a ridge between two of them the
+ * straight road would cut through it. A corner that stands over the line
+ * through the ones either side of it has such a ridge beside it, and raised by
+ * as much as it stands over that line, along the road and across it, it takes
+ * the road over the top. The two end rows are the kerb's own, and stay.
+ */
+function clearRidges(positions: Float32Array, rows: number, columns: number): void {
+  const radii = new Float64Array(rows * columns);
+  for (let at = 0; at < radii.length; at += 1) {
+    const x = positions[at * 3] as number;
+    const y = (positions[at * 3 + 1] as number) - PLANET_CENTRE_WORLD_Y;
+    const z = positions[at * 3 + 2] as number;
+    radii[at] = Math.sqrt(x * x + y * y + z * z);
+  }
+  const over = (at: number, step: number): number => Math.max(0, (radii[at] as number) - ((radii[at - step] as number) + (radii[at + step] as number)) / 2);
+  for (let row = 1; row < rows - 1; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const at = row * columns + column;
+      const inside = Math.min(columns - 2, Math.max(1, column));
+      const lift = over(at, columns) + over(row * columns + inside, 1);
+      if (lift <= 0) continue;
+      const share = 1 + lift / (radii[at] as number);
+      positions[at * 3] = (positions[at * 3] as number) * share;
+      positions[at * 3 + 1] = ((positions[at * 3 + 1] as number) - PLANET_CENTRE_WORLD_Y) * share + PLANET_CENTRE_WORLD_Y;
+      positions[at * 3 + 2] = (positions[at * 3 + 2] as number) * share;
+    }
   }
 }
 

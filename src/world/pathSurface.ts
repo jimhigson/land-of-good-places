@@ -43,8 +43,13 @@ const SLIVER_WIDTH = 1e-3;
 
 /** The three ways the drawn ground's triangles are cut (`hills.ts`): each a family of straight lines in plan. */
 const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (_x, z) => z, (x, z) => x + z];
-/** How far off the ground's own shape paving may run between its corners, metres: well inside {@link PATH_SURFACE_LIFT}. */
-const FOLD_SHOWS = 0.01;
+/**
+ * How far the ground may come up at paving between its corners, and fall away
+ * under it, metres. Little, up: the kerb lies only {@link PATH_KERB_LIFT} over
+ * the grass, and a brow would come through it. More, down: nobody sees under it.
+ */
+const BROW_SHOWS = 0.005;
+const HOLLOW_SHOWS = 0.03;
 /** A triangle no wider than this is not cut, metres. */
 const SLIVER = 0.002;
 
@@ -125,7 +130,7 @@ export class GeometryBuilder {
   /**
    * **Lays every triangle on the ground's folds**: the drawn ground
    * is flat triangles (`hills.ts`'s lattice), so a side of paving is split
-   * where it crosses a fold the ground turns at by more than {@link FOLD_SHOWS},
+   * where it crosses a fold the ground turns at by enough to show ({@link BROW_SHOWS}),
    * instead of bridging a hollow or letting a brow through between its ends.
    * Where a side is split is decided by its two ends alone, so the triangles
    * either side of it always agree and no gap opens.
@@ -157,14 +162,16 @@ export class GeometryBuilder {
       const [bx, by, bz] = at(b);
       const la = lift[a] as number;
       const lb = lift[b] as number;
-      let worst = FOLD_SHOWS;
+      let worst = 1;
       let where = -1;
       for (const across of GROUND_FOLDS) {
         const from = across(ax, az) / LATTICE_PITCH;
         const to = across(bx, bz) / LATTICE_PITCH;
         for (let fold = Math.floor(Math.min(from, to)) + 1; fold < Math.max(from, to); fold += 1) {
           const t = (fold - from) / (to - from);
-          const off = Math.abs(terrainHeight(ax + (bx - ax) * t, az + (bz - az) * t) + la + (lb - la) * t - ay - (by - ay) * t);
+          const up = terrainHeight(ax + (bx - ax) * t, az + (bz - az) * t) + la + (lb - la) * t - ay - (by - ay) * t;
+          // As a share of what shows.
+          const off = up > 0 ? up / BROW_SHOWS : -up / HOLLOW_SHOWS;
           if (off > worst) {
             worst = off;
             where = t;

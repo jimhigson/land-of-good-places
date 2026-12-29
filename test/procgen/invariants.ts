@@ -9091,7 +9091,7 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
         far.world > 0.5 && far.local < 0.1,
         `world ${far.world.toFixed(3)} (want > 0.5, the dome), local ${far.local.toFixed(3)} (want < 0.1)`,
       );
-      const near = worstOf(groundRun(-10, 0, 1, 0));
+      const near = worstOf(groundRun(-CONTROL_SPAN / 2, 0, 1, 0));
       control(
         'the bare ball at the park centre agrees as it must',
         near.world < 0.1 && near.local < 0.1 && Math.abs(near.world - near.local) < 0.05,
@@ -9620,7 +9620,8 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
       if (surface === null) continue;
       count += 1;
       const above = y - surface;
-      const off = Math.min(...lifts.map((lift) => Math.abs(above - lift)));
+      // Between the two where the kerb is cut across itself, on a fold of the ground.
+      const off = Math.max(0, Math.min(...lifts) - above, above - Math.max(...lifts));
       if (off > worstOff) {
         worstOff = off;
         worstAt = [x, z];

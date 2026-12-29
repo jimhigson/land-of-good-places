@@ -32,7 +32,7 @@ import { SKULL_RADIUS } from '../art/models/kid';
 import { highlightInstance, type HighlightTarget } from './highlight';
 import { TRAIN_PLAN } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
-import { placeOnSphere, standOnSphere, terrainHeight } from './terrain';
+import { placeOnSphere, standOnSphere, terrainHeight, upAt } from './terrain';
 import { COASTER_PLANS } from './coaster/plan';
 import { hidesTheArrivingBus } from './entrance/arrivalSightline';
 import { distanceToEntranceCorridor } from './entrance/roadRoute';
@@ -1545,16 +1545,13 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     const [x1, z1] = run.from;
     const [x2, z2] = run.to;
     const length = Math.hypot(x2 - x1, z2 - z1);
-    const base = wallBase(run);
 
     const geometry = new BoxGeometry(length, run.height, WOOD_BOARD_DEPTH);
     // Keep the plank scale constant regardless of how long the wall is.
     scaleUvs(geometry, length / 2.4, run.height / 2.4);
     const boards = new Mesh(geometry, boardMaterial);
-    // Leant at the run's midpoint, while its two corner posts below lean at
-    // their own feet. Over a fence run that is metres rather than tens of
-    // metres the two tilts differ by well under a degree, which is cheaper
-    // than bending the boards.
+    // Along the ground, while its two corner posts below stand upright at
+    // their own feet, as a fence on a hill does.
     placeWoodBoards(run, boards);
     boards.castShadow = true;
     boards.receiveShadow = true;
@@ -1564,7 +1561,9 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     physics.solid(boards, 'box', 'wooden garden wall');
 
     for (const [px, pz] of [run.from, run.to]) {
-      const top = base + run.height + 0.32;
+      // From its own ground, let in a little: a post on a hillside has a downhill side.
+      const base = terrainHeight(px, pz) - 0.1;
+      const top = base + 0.1 + run.height + 0.32;
       const existing = cornerAt(px, pz);
       if (existing) {
         existing.base = Math.min(existing.base, base);
@@ -1602,8 +1601,8 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
  * longer and 0.17 m wider than the wall, with its underside exactly on the
  * wall's top — so the wall's own top face is never seen from anywhere. It was
  * still drawn, and where a wall runs into a hillside the ground climbs to meet
- * it: the wall's foot is the *lower* of its two ends' ground, so at the
- * uphill end the terrain reaches the top of the wall and lies in that face's
+ * it: the wall's foot was then the *lower* of its two ends' ground, so at the
+ * uphill end the terrain reached the top of the wall and lay in that face's
  * plane, pointing the same way. `check:coplanar` found it on seed 10 at its
  * recorded restart: `terrain | stone-walls`, 0.115 m² at a 9 mm stand-off,
  * the run at (66.8, 1.0). A face nobody can see is a hidden face, and
@@ -1651,30 +1650,49 @@ const WOOD_BOARD_DEPTH = 0.28;
 const COPING_HEIGHT = 0.16;
 const COPING_DEPTH = 0.72;
 
-/** Where a wall stands from: the lower of its two ends' ground. */
-function wallBase(run: WallRun): number {
-  return Math.min(terrainHeight(run.from[0], run.from[1]), terrainHeight(run.to[0], run.to[1]));
+const _wallFrom = new Vector3();
+const _wallTo = new Vector3();
+const _wallUp = new Vector3();
+const _wallBasis = new Matrix4();
+
+/**
+ * **Where a straight piece of a wall stands, its middle `height` up the wall**
+ * — the one owner of how a wall lies on a hill. It runs from the ground at one
+ * end to the ground at the other, so neither end is buried and neither hangs,
+ * upright across its own run; and is let into the ground as far as that dips
+ * under it anywhere between.
+ */
+function placeOnWall(run: WallRun, height: number, position: Vector3, quaternion: Quaternion): void {
+  const [x1, z1] = run.from;
+  const [x2, z2] = run.to;
+  _wallFrom.set(x1, terrainHeight(x1, z1), z1);
+  _wallTo.set(x2, terrainHeight(x2, z2), z2);
+  position.addVectors(_wallFrom, _wallTo).multiplyScalar(0.5);
+  upAt(position.x, position.y, position.z, _wallUp);
+  let into = 0;
+  for (let k = 1; k < WALL_LOOKS; k += 1) {
+    const t = k / WALL_LOOKS;
+    const x = x1 + (x2 - x1) * t;
+    const z = z1 + (z2 - z1) * t;
+    into = Math.max(into, (_wallFrom.y + (_wallTo.y - _wallFrom.y) * t - terrainHeight(x, z)) * _wallUp.y);
+  }
+  const along = _wallTo.sub(_wallFrom).normalize();
+  _wallUp.addScaledVector(along, -_wallUp.dot(along)).normalize();
+  const across = _wallFrom.crossVectors(along, _wallUp);
+  quaternion.setFromRotationMatrix(_wallBasis.makeBasis(along, _wallUp, across));
+  position.addScaledVector(_wallUp, height - into);
 }
+/** Places along a wall the ground under it is looked at, less one. */
+const WALL_LOOKS = 8;
 
 /** **A wooden wall's boards, posed** — the one owner of where they stand, for the drawer and for {@link wallTopFace}. */
 function placeWoodBoards(run: WallRun, boards: Object3D): void {
-  const [x1, z1] = run.from;
-  const [x2, z2] = run.to;
-  boards.position.set((x1 + x2) / 2, wallBase(run) + run.height / 2, (z1 + z2) / 2);
-  boards.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
-  standOnSphere(boards);
+  placeOnWall(run, run.height / 2, boards.position, boards.quaternion);
 }
 
 /** **A stone wall's coping stone, posed** — the one owner of where it stands, for the drawer and for {@link wallTopFace}. */
 function placeCoping(run: WallRun, coping: Object3D): void {
-  const [x1, z1] = run.from;
-  const [x2, z2] = run.to;
-  placeOnSphere(
-    new Vector3((x1 + x2) / 2, wallBase(run) + run.height + COPING_HEIGHT / 2, (z1 + z2) / 2),
-    -Math.atan2(z2 - z1, x2 - x1),
-    coping.position,
-    coping.quaternion,
-  );
+  placeOnWall(run, run.height + COPING_HEIGHT / 2, coping.position, coping.quaternion);
 }
 
 /**
@@ -1738,16 +1756,11 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     const [x1, z1] = run.from;
     const [x2, z2] = run.to;
     const length = Math.hypot(x2 - x1, z2 - z1);
-    const angle = Math.atan2(z2 - z1, x2 - x1);
-    const midX = (x1 + x2) / 2;
-    const midZ = (z1 + z2) / 2;
-    const base = Math.min(terrainHeight(x1, z1), terrainHeight(x2, z2));
 
     const geometry = withoutBoxTop(new BoxGeometry(length, run.height, 0.55));
     scaleUvs(geometry, length / 3, run.height / 1.2);
     // **Wall and coping lean as one piece: both measured up from the same
-    // foot, along the same up** — `placeOnSphere`, the way every tree's trunk
-    // and canopy are placed. They used to be leant each about its own centre
+    // foot, along the same up** ({@link placeOnWall}). They used to be leant each about its own centre
     // (`standOnSphere`), and those centres are at different heights, so the
     // lean slid the coping sideways off the wall by its height times the tilt:
     // about 9 cm on the canonical seed, which ate its 8.5 cm overhang on one
@@ -1755,7 +1768,7 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
     // `check:coplanar` `stone-walls` Box|Box, 0.152 m². Measured from one foot
     // the coping sits centred on its wall wherever the park leans.
     const wall = new Mesh(geometry, wallMaterial);
-    placeOnSphere(new Vector3(midX, base + run.height / 2, midZ), -angle, wall.position, wall.quaternion);
+    placeOnWall(run, run.height / 2, wall.position, wall.quaternion);
     wall.name = 'stone-wall';
     wall.castShadow = true;
     wall.receiveShadow = true;
