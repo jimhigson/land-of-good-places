@@ -32,15 +32,24 @@ the gentle hills. Generate fractal hills on top of the ball earth."
 - `GROUND_WAVE_MAX_DIP` (horizon culling, fog, far trees) is now `HILL_MAX`: the horizon test
   is that much more careful, so slightly more is drawn far off.
 
-## Order
-1. Slice for Jim: seed 5 as solved + hills, pads, banks, railway and path beds. 
-2. Rail Race ring follows a smoothed ground; train rides its bed's smooth profile, not facets.
-3. Paths laid exactly on the lattice (no poke-through), triangle count back down.
-4. Generator: small level places (platforms, balloon, picnic, booths) get their pads from the
-   decision itself; refuse a plot whose bank cannot fit; beds after railway and paths.
-5. Invariants: pad edge has no step, path and railway grade, nothing floating or buried, door
-   level with its path. Each broken once on purpose.
-6. One solve of seed 5 (tell the Overseer first), delete `ontoTheHills.ts`.
+## Done
+- Hills, pads, banks, beds; far ground; Rail Race ring eased over the hills; train bed smoothed.
+- `easeSteepPlaces`: no lattice side over 8.5% on paving or 24% on lawn, pads and rail held.
+- Paving split only where the ground folds by over 1.5 cm (`GeometryBuilder.buildOnGround`).
+- `gentleGround.ts`: the limits and the one measure, used by generator and invariants.
+- Solver: ground reshaped at layout, train and paths; a path graph on steep ground is refused
+  naming the place; a desire street that climbs is nudged like any refused street.
+- Three invariants written (`theHillsAreGentle`, `theRailwayIsGentle`,
+  `bigThingsStandOnLevelGround`): NOT YET RUN, NOT YET PROVED RED.
+
+## Left, in order
+1. Look at it in a browser; fix the worst; links to main (port 6990, `vite preview`).
+2. Run the three invariants, break each once; check:far-ground, check:park, test:geo.
+3. Balloon and picnic: sited in the world build, padded only on reading the file back. Should be
+   padded where they are decided.
+4. Kerb dips under the grass at a few dozen spots (not cut to the folds as the paving is).
+5. Costs before and after: triangles, draws, frame time (park, hotel, rail race); check:boot-chunk.
+6. One solve of seed 5 (tell the Overseer first), then delete `prebuilt/ontoTheHills.ts`.
 
 ## Risks
 - Pads take a third of the park, so banks meet: neighbours' levels are settled together.
