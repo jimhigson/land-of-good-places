@@ -365,7 +365,7 @@ function paddedHeight(x: number, z: number, pads: readonly LaidPad[], natural?: 
 /** How far apart the lattice's corners are, metres in plan. */
 export const LATTICE_PITCH = 2;
 /** Corners each side of the middle: past the drawn terrain's rim, whatever size the park is. */
-const LATTICE_HALF = Math.ceil((128 * PARK_GROWTH) / LATTICE_PITCH);
+export const LATTICE_HALF = Math.ceil((128 * PARK_GROWTH) / LATTICE_PITCH);
 const ACROSS = 2 * LATTICE_HALF + 1;
 /** How far from the middle a column may be and still be read off the lattice, metres. */
 export const LATTICE_REACH = LATTICE_HALF * LATTICE_PITCH;
@@ -393,16 +393,16 @@ export function groundShaped(): number {
  * for a height; what asked earlier was told of the hills with nothing built on
  * them.
  */
-export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed[] = []): void {
+export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed[] = [], walkedOn: (x: number, z: number) => boolean = () => true): void {
   // Asked again: a search may start the park over from another seed of its own.
   hillSeed = seedOfPark();
   laidPads = pads.map(layPad);
   settleLevels(laidPads);
-  lattice = bake(laidPads, beds);
+  lattice = bake(laidPads, beds, walkedOn);
   shapings += 1;
 }
 
-function bake(pads: readonly LaidPad[], beds: readonly GroundBed[]): Float64Array {
+function bake(pads: readonly LaidPad[], beds: readonly GroundBed[], walkedOn: (x: number, z: number) => boolean): Float64Array {
   const natural = naturalHills();
   const heights = new Float64Array(ACROSS * ACROSS);
   for (let r = 0; r < ACROSS; r += 1) {
@@ -421,7 +421,58 @@ function bake(pads: readonly LaidPad[], beds: readonly GroundBed[]): Float64Arra
       heights[at] = columnY((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH, heights[at] as number);
     }
   }
+  flattenBlocks(heights, walkedOn);
   return heights;
+}
+
+/**
+ * How far the ground may be moved to be drawn in fewer triangles, metres: a
+ * square of two cells by two that is flat to this is made truly flat, so two
+ * triangles draw it ({@link wholeBlock}). Where she walks, and past the wall,
+ * where she only looks.
+ */
+const FLAT_ENOUGH = 0.03;
+const FLAT_ENOUGH_AFAR = 0.14;
+/** Two-by-two squares of the lattice, each way. */
+const BLOCKS_ACROSS = LATTICE_HALF;
+let wholeBlocks = new Uint8Array(0);
+
+/**
+ * **Is the square of four cells whose low corner is lattice corner `(c, r)`
+ * one flat pair of triangles?** `c`, `r` count from the lattice's middle, as
+ * its corners do; false for a corner no such square starts at.
+ */
+export function wholeBlock(c: number, r: number): boolean {
+  const i = c + LATTICE_HALF;
+  const j = r + LATTICE_HALF;
+  if (i < 0 || j < 0 || i % 2 !== 0 || j % 2 !== 0 || i >= ACROSS - 1 || j >= ACROSS - 1) return false;
+  return wholeBlocks[(j / 2) * BLOCKS_ACROSS + i / 2] === 1;
+}
+
+/** Finds the {@link wholeBlock}s, and puts the corners in the middle and along the sides of each on its two triangles. */
+function flattenBlocks(ys: Float64Array, walkedOn: (x: number, z: number) => boolean): void {
+  wholeBlocks = new Uint8Array(BLOCKS_ACROSS * BLOCKS_ACROSS);
+  // Each middle corner, and the two of the square's own corners it lies halfway between.
+  const middles = [
+    [1, 0, 2],
+    [ACROSS, 0, 2 * ACROSS],
+    [ACROSS + 1, 2, 2 * ACROSS],
+    [ACROSS + 2, 2, 2 * ACROSS + 2],
+    [2 * ACROSS + 1, 2 * ACROSS, 2 * ACROSS + 2],
+  ] as const;
+  const flat = (at: number, [middle, a, b]: (typeof middles)[number]): number => ((ys[at + a] as number) + (ys[at + b] as number)) / 2 - (ys[at + middle] as number);
+  const starts: number[] = [];
+  for (let j = 0; j < BLOCKS_ACROSS; j += 1) {
+    for (let i = 0; i < BLOCKS_ACROSS; i += 1) {
+      const at = 2 * j * ACROSS + 2 * i;
+      const most = walkedOn((2 * i + 1 - LATTICE_HALF) * LATTICE_PITCH, (2 * j + 1 - LATTICE_HALF) * LATTICE_PITCH) ? FLAT_ENOUGH : FLAT_ENOUGH_AFAR;
+      if (!middles.every((middle) => Math.abs(flat(at, middle)) <= most)) continue;
+      wholeBlocks[j * BLOCKS_ACROSS + i] = 1;
+      starts.push(at);
+    }
+  }
+  // Only once all are found: a side is shared, and its ends never move.
+  for (const at of starts) for (const middle of middles) ys[at + middle[0]] = (ys[at + middle[0]] as number) + flat(at, middle);
 }
 
 /** Rounds of {@link easeSteepPlaces}, at the most: what is still steep then is between two things neither of which may move. */
@@ -621,7 +672,7 @@ export function latticeHeight(x: number, z: number): number {
     if (x * x + z * z >= R * R) return -R;
     return columnY(x, z, paddedHeight(x, z, laidPads));
   }
-  return between((lattice ??= bake(laidPads, [])), x, z);
+  return between((lattice ??= bake(laidPads, [], () => true)), x, z);
 }
 
 /** The pads as laid, for a measure to print. */

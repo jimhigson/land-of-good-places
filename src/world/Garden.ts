@@ -17,6 +17,8 @@ import {
   type MeshToonMaterial,
   Quaternion,
   SphereGeometry,
+  ShapeUtils,
+  Vector2,
   Vector3,
 } from 'three';
 import {
@@ -28,7 +30,7 @@ import { isChristmas } from '../core/season';
 import { snowSettlesOn } from './lyingSnow';
 import { mowsLawn } from './mownLawn';
 import { grassTexture, pinkStoneTexture, snowyGrassTexture } from '../core/textures';
-import { LATTICE_PITCH } from './hills';
+import { LATTICE_HALF, LATTICE_PITCH, wholeBlock } from './hills';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { planetRadiusAt, placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
 import { FarGround } from './farGround';
@@ -172,13 +174,44 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
       if (!sides.delete(`${to}>${from}`)) sides.set(`${from}>${to}`, [from, to]);
     }
   };
-  for (let r = -cells; r < cells; r += 1) {
-    for (let c = -cells; c < cells; c += 1) {
-      if (!inside(c, r) || !inside(c + 1, r) || !inside(c, r + 1) || !inside(c + 1, r + 1)) continue;
-      const right = cornerAt(c + 1, r);
-      const down = cornerAt(c, r + 1);
-      triangle(cornerAt(c, r), down, right);
-      triangle(right, down, cornerAt(c + 1, r + 1));
+  // Four cells that are flat are two triangles, not eight (`hills.ts`'s
+  // `wholeBlock`), taking in the corner halfway along any side they share with
+  // smaller ones, so the two meet corner for corner.
+  const drawnWhole = (c: number, r: number): boolean =>
+    wholeBlock(c, r) && [0, 1, 2].every((dc) => [0, 1, 2].every((dr) => inside(c + dc, r + dr)));
+  /** The triangles of a fan about `corners[0]`. */
+  const fan = (points: readonly number[]): void => {
+    for (let i = 1; i + 1 < points.length; i += 1) triangle(points[0] as number, points[i] as number, points[i + 1] as number);
+  };
+  for (let r = -LATTICE_HALF; r < LATTICE_HALF; r += 2) {
+    for (let c = -LATTICE_HALF; c < LATTICE_HALF; c += 2) {
+      if (drawnWhole(c, r)) {
+        const right = cornerAt(c + 2, r);
+        const down = cornerAt(c, r + 2);
+        const half = (whole: boolean, hc: number, hr: number): number[] => (whole ? [] : [cornerAt(hc, hr)]);
+        const west = half(drawnWhole(c - 2, r), c, r + 1);
+        const north = half(drawnWhole(c, r - 2), c + 1, r);
+        const south = half(drawnWhole(c, r + 2), c + 1, r + 2);
+        const east = half(drawnWhole(c + 2, r), c + 2, r + 1);
+        // Fanned from a corner no split side runs from, or from the split point itself: never three corners in a line.
+        const wedge = (from: number, one: number[], across: number, to: number, other: number[]): void => {
+          // from → (one) → across → to → (other), `across`-`to` being the diagonal.
+          if (one.length > 0) fan([one[0] as number, across, to, ...other, from]);
+          else if (other.length > 0) fan([other[0] as number, from, across, to]);
+          else fan([from, across, to]);
+        };
+        wedge(cornerAt(c, r), west, down, right, north);
+        wedge(cornerAt(c + 2, r + 2), east, right, down, south);
+        continue;
+      }
+      for (const [dc, dr] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        const [i, j] = [c + dc, r + dr];
+        if (!inside(i, j) || !inside(i + 1, j) || !inside(i, j + 1) || !inside(i + 1, j + 1)) continue;
+        const right = cornerAt(i + 1, j);
+        const down = cornerAt(i, j + 1);
+        triangle(cornerAt(i, j), down, right);
+        triangle(right, down, cornerAt(i + 1, j + 1));
+      }
     }
   }
   // …and from there a band of triangles out to the rim, which is the far
@@ -233,41 +266,29 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
 const RIM_BAND = 3;
 
 /**
- * **Joins the lattice's stepped edge to the round rim**: walks the two loops
- * round together by bearing, always taking the next corner of whichever is
- * behind, so every corner of both is used and there is no gap and no overlap.
+ * **Joins the lattice's stepped edge to the round rim**: the band between the
+ * two, cut into triangles in plan with every corner of both used, so there is
+ * no gap and no overlap.
  */
 function zipToRim(ground: GroundMesh, open: ReadonlyMap<number, number>, rim: number, segments: number): void {
-  const bearing = (vertex: number): number => {
-    const a = Math.atan2(ground.positions[vertex * 3 + 2] as number, ground.positions[vertex * 3] as number);
-    return a < 0 ? a + Math.PI * 2 : a;
-  };
-  let first = -1;
-  for (const vertex of open.keys()) if (first < 0 || bearing(vertex) < bearing(first)) first = vertex;
-  // The triangles wind the lattice's edge clockwise in bearing; the rim is laid the other way round.
   const loop: number[] = [];
+  const first = open.keys().next().value as number;
   let at = first;
   do {
     loop.push(at);
     at = open.get(at) as number;
   } while (at !== first && loop.length <= open.size);
   if (loop.length !== open.size) throw new Error(`terrain: the lattice's edge is not one loop (${loop.length} of ${open.size} corners)`);
-  if (bearing(loop[1] as number) > Math.PI) loop.push(loop.shift() as number), loop.reverse();
-  const around = Math.PI * 2;
-  let i = 0;
-  let k = 0;
-  while (i < loop.length || k < segments) {
-    const inner = loop[i % loop.length] as number;
-    const outer = rim + (k % segments);
-    const nextInner = i < loop.length ? bearing(loop[(i + 1) % loop.length] as number) + (i + 1 >= loop.length ? around : 0) : Infinity;
-    const nextOuter = k < segments ? ((k + 1) / segments) * around : Infinity;
-    if (nextInner <= nextOuter) {
-      ground.indices.push(inner, loop[(i + 1) % loop.length] as number, outer);
-      i += 1;
-    } else {
-      ground.indices.push(inner, rim + ((k + 1) % segments), outer);
-      k += 1;
-    }
+  const outer = Array.from({ length: segments }, (_unused, k) => rim + k);
+  const { positions, indices } = ground;
+  const inPlan = (vertex: number): Vector2 => new Vector2(positions[vertex * 3] as number, positions[vertex * 3 + 2] as number);
+  const corners = [...outer, ...loop];
+  for (const [a, b, c] of ShapeUtils.triangulateShape(outer.map(inPlan), [loop.map(inPlan)]) as [number, number, number][]) {
+    const [i, j, k] = [corners[a] as number, corners[b] as number, corners[c] as number];
+    const [p, q, r] = [inPlan(i), inPlan(j), inPlan(k)];
+    // Wound to face the sky: z before x, as the lattice's own are.
+    if ((q.y - p.y) * (r.x - p.x) - (q.x - p.x) * (r.y - p.y) > 0) indices.push(i, j, k);
+    else indices.push(i, k, j);
   }
 }
 

@@ -61,6 +61,7 @@ import { parkSolver, type PlanSolverRun } from './prebuilt/solverPort';
 import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars, readSlide, readTrain, type ParkFile, PARK_FILE_FEATURES } from './prebuilt/parkFile';
 import { bindWholeLifts, streetsLaidOnTheFlat } from './prebuilt/ontoTheHills';
 import { shapeGround } from './hills';
+import { PARK_BOUNDARY } from './boundary';
 import { padsOfAnswers, padsOfLayout, padsOfStations, pathBed, railwayBed } from './groundPads';
 import { parkFileProblem } from './prebuilt/plainData';
 
@@ -172,6 +173,9 @@ export function worldPlanClaims(): GroundClaims {
   return solvedClaims.copy();
 }
 
+/** Ground somebody may walk on: the park's own, to a little past the wall. */
+const walkedOn = (x: number, z: number): boolean => PARK_BOUNDARY.distanceToEdge(x, z) > -4;
+
 /**
  * **Shapes the ground for what is decided so far** (`hills.ts`): every plot's
  * level pad, the platforms' and the railway's bed once there is a railway, the
@@ -184,6 +188,7 @@ function shapeForDecisions(graph: PathGraph | undefined = state.pathGraph): void
   shapeGround(
     [...padsOfLayout(layout), ...(train ? padsOfStations(train.stations) : [])],
     [...(train ? [railwayBed(train.route)] : []), ...(graph?.edges ?? []).map((edge) => pathBed(edge.route))],
+    walkedOn,
   );
 }
 
@@ -209,6 +214,7 @@ export function setLayout(layout: ParkLayout, file: ParkFile | null = null): voi
     shapeGround(
       [...padsOfLayout(layout), ...padsOfStations(train.stations), ...padsOfAnswers(file)],
       [railwayBed(train.route), ...graph.edges.map((edge) => pathBed(edge.route)), ...streetsLaidOnTheFlat(file).map(pathBed)],
+      walkedOn,
     );
     bindWholeLifts(layout);
   } else {
