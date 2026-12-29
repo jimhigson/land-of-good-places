@@ -373,6 +373,8 @@ type DeepLink =
       readonly at?: { readonly x: number; readonly z: number };
       /** `stall=<shop id>` — looking into that stall in the mall (`toy`, `hat`, …), whatever `deck` says. */
       readonly stall?: string;
+      /** `rainbow=1` — while the rainbow candy floss is on sale; `rainbow=0`, while it is not. */
+      readonly rainbow?: boolean;
     }
   /**
    * `/reptile-house`, `/reptile-house?at=x,z&facing=deg` — inside the Reptile
@@ -720,10 +722,12 @@ function parseCastleLink(search: string): DeepLink {
   // optional property may be missing but never explicitly `undefined`. Same
   // shape as `parseDebugSpawn`.
   const stall = new URLSearchParams(search).get('stall');
-  const link: { kind: 'castle'; deck: number; at?: { x: number; z: number }; stall?: string } = {
+  const rainbow = new URLSearchParams(search).get('rainbow');
+  const link: { kind: 'castle'; deck: number; at?: { x: number; z: number }; stall?: string; rainbow?: boolean } = {
     kind: 'castle',
     deck,
     ...(stall === null ? {} : { stall }),
+    ...(rainbow === null ? {} : { rainbow: rainbow !== '0' }),
   };
   if (at) link.at = { x: at.x, z: at.z };
   else if (raw !== null) {
@@ -2200,6 +2204,7 @@ async function finishLaunch(
         // Loud, like `/bridge` and `/rail-race`: a deck that does not exist
         // must not quietly show the ground floor, or "floor 9 looks the same
         // as floor 0" becomes a bug report about decoration.
+        if (deepLink.rainbow !== undefined) game.whileRainbowFloss(deepLink.rainbow);
         if (deepLink.stall !== undefined) {
           if (!game.enterMallStall(deepLink.stall)) console.error(`Land of Good Places: the mall has no stall '${deepLink.stall}'.`);
         } else if (!game.enterCastleSpawn(deepLink.deck, deepLink.at)) {

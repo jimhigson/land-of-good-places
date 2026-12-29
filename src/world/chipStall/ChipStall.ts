@@ -1,11 +1,13 @@
-import { Color, Group, Mesh, Vector3, type Object3D } from 'three';
-import { BOTTLE_HIGH, BOTTLE_ROUND, SAUCES, type Sauce, type Squeezes } from '../../art/models/saucePlan';
+import { Color, Group, Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { BOTTLE_HIGH, BOTTLE_ROUND, LETTERS, TOPPINGS, type Squeezes, type Topping } from '../../art/models/saucePlan';
 import { CARTON_SIZE } from '../../art/models/chipsPlan';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { LAMP } from '../../art/models/chipStallStyles';
 import { createKeeper } from '../../art/models/keeper';
+import { solid } from '../../art/style/materials';
 import { KeeperFace, RIGHT_ROUND } from '../KeeperFaces';
+import { isTouchDevice } from '../../core/device';
 import { DEG } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { screenBasis3D } from '../../core/screenBasis';
@@ -13,7 +15,6 @@ import type { FrameContext, GameSystem } from '../../core/types';
 import type { Player } from '../../entities/Player';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../../minigames/stallPlacement';
 import type { Physics } from '../../physics/Physics';
-import { shopWords } from '../../state/wording';
 import { playOpenChime } from '../../ui/chime';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { SpeechBubble } from '../../ui/SpeechBubble';
@@ -37,23 +38,34 @@ import { SAUCE_ICONS, SAUCE_NAMES, SauceStep, type Bottle } from './SauceStep';
  * in it** (Jim, 27 December 2026: *"as soon as the character has bought them
  * they eat them"*).
  *
- * She takes chips, then puts on any sauce as often as she likes
- * (`SauceStep.ts`), and says when she is done. How it is looked into is
+ * Chips are all there is, so every visit starts with her carton before her and
+ * the sauces beside it, which stand on the counter all the time (Jim, 29
+ * December 2026: *"not only popping up when needed"*): she puts on any, and salt, as often as she likes
+ * (`SauceStep.ts`), and presses the carton when she is done: she eats it, and
+ * that is her visit. How it is looked into is
  * `StallView.ts`'s, as every stall's is; what becomes of her carton is
  * `Shopping.ts`'s, which has her eat it.
  */
 
 const ID = 'chips';
 const REACH = 3.3;
+const TAKE_ID = 'stall-chips:take';
+const TAKE = 'Take the chips';
+const zoneOf = (which: Topping): string => `stall-chips:${which}`;
 /** The size a carton stands on the counter: seen from the path. It is handed over at its own. */
 const SHOWN = 2 / CARTON_SIZE;
-const CARTON_X = -0.29;
-const BOTTLES_X = { ketchup: -0.63, mayo: -0.89, spicy: -1.11 } as const satisfies Record<Sauce, number>;
+const CARTON_X = -0.05;
+const BOTTLES_X = { ketchup: -0.605, mayo: -0.875, spicy: -1.115, salt: -0.385 } as const satisfies Record<Topping, number>;
 const GOODS_Z = CHIP_COUNTER.front - 0.3;
 const COUNTER_TOP = CHIP_WINDOW.sill + 0.02;
-/** Before the middle of the counter. */
-const STAND = { x: 0, z: CHIP_COUNTER.front + COUNTER_STAND_OFF } as const;
+/** Before the keeper's end of the counter, clear of what is on it. */
+const STAND = { x: 0.62, z: CHIP_COUNTER.front + COUNTER_STAND_OFF } as const;
+/** With her this near the bottles are drawn with their labels, and further off without, metres. */
+const LABELS_FROM = 9;
+const LABELS_TO = 11;
 const SET_DOWN_SECONDS = 0.35;
+/** Open this long before the carton can be taken: a press too many as she comes would take it bare. */
+const SETTLED_SECONDS = 0.7;
 const HAND_OVER_SECONDS = 0.7;
 const HAND_OVER_HOP = 0.35;
 /** Out of the window at night, and warm. */
@@ -79,7 +91,7 @@ export class ChipStall implements GameSystem {
   among: { readonly scene: Object3D; readonly ignore: readonly Object3D[] } | null = null;
 
   private readonly facing = STALL_PLACEMENTS.chips.facing;
-  private readonly keeper = createKeeper({ look: KEEPER_LOOKS.chips, lamp: LAMP });
+  private readonly keeper = createKeeper({ look: KEEPER_LOOKS.chips, lamp: LAMP, speaks: true });
   /** Where the shopkeeper looks. */
   readonly keeperFaces = [
     new KeeperFace({
@@ -87,20 +99,25 @@ export class ChipStall implements GameSystem {
       front: CHIP_COUNTER.front - CHIP_KEEPER.z,
       turn: RIGHT_ROUND,
       serving: () => this.view.isOpen,
-      handing: () => this.busy || this.setDown > 0,
+      handing: () => this.busy || this.here < SET_DOWN_SECONDS,
       helloAge: () => this.view.helloAge,
+      saying: () => this.view.saying,
       towardsCamera: () => this.towardsCamera,
     }),
   ];
   private readonly goods = new Group();
+  /** The carton and each bottle, to be used one by one… */
+  private readonly apart = new Group();
+  /** …and all of them as they stand, one draw, whenever nobody is using them. */
+  private readonly together: Mesh;
+  /** With their labels, once those are here, and without. */
+  private readonly sets: { readonly plain: BufferGeometry; labelled: BufferGeometry | null };
+  private labels: 'none' | 'coming' | 'here' = 'none';
   private readonly carton: Carton;
   /** Putting sauce on it. */
   readonly sauces: SauceStep;
-  private step: 'chips' | 'sauce' = 'chips';
-  /** `/chip-sauces`: on to the sauce as soon as she may choose. */
-  private straightOn = false;
-  /** Seconds left of the hop as the keeper sets it down for her. */
-  private setDown = 0;
+  /** Seconds since she came. */
+  private here = 0;
   private readonly stand: Vector3;
   private readonly scratch = new Vector3();
   private player: Player | null = null;
@@ -122,9 +139,14 @@ export class ChipStall implements GameSystem {
     this.group.updateMatrixWorld(true);
     physics.ownedBy('booth', () => solids.map(({ mesh, shape, what }) => physics.solid([mesh], shape, what)));
 
+    this.goods.add(this.apart);
     this.carton = this.place(theChips(), CARTON_X);
-    this.sauces = new SauceStep(this.carton, chipStallModel().COUNTER_PAINT);
-    this.goods.add(this.sauces.group);
+    const { COUNTER_PAINT, simpleBottle } = chipStallModel();
+    this.sauces = new SauceStep(this.carton, COUNTER_PAINT, simpleBottle, TOPPINGS.map((sauce) => ({ sauce, at: bottleAt(sauce) })), ({ sauce, at }, root, box) => ({ ...this.where(at.x), zoneId: zoneOf(sauce), what: SAUCE_NAMES[sauce], root, ownBox: box, ...worldOf(this.group, at.x, at.y + BOTTLE_HIGH[sauce] / 2, at.z) }));
+    this.sets = { plain: this.setOf(simpleBottle), labelled: null };
+    this.together = solid(new Mesh(this.sets.plain, COUNTER_PAINT));
+    this.together.name = 'chips-counter';
+    this.apart.add(this.sauces.group);
     this.stand = this.group.localToWorld(new Vector3(STAND.x, 0, STAND.z));
 
     const notScenery = (): readonly Object3D[] => [this.goods, this.keeper.root, this.bubble.sprite, ...(this.among?.ignore ?? [])];
@@ -136,7 +158,7 @@ export class ChipStall implements GameSystem {
       holding: 'the chips stall',
       closeLabel: 'Close the chips stall',
       verb: 'Collect',
-      onOpen: () => void this.fetchBottles(),
+      onOpen: () => this.begin(),
       showFacing: this.facing,
       hello: { words: 'Hello! Lovely hot chips!', bubble: this.bubble, over: () => this.scratch.copy(this.keeper.root.position).setY(CHIP_KEEPER.y + this.keeper.seen.to) },
       looks: {
@@ -146,14 +168,25 @@ export class ChipStall implements GameSystem {
         // A park stall has more near it than its own roof: a bridge, trees.
         scenery: () => this.among?.scene ?? this.group,
         reach: 9,
+        foot: isTouchDevice() ? 0 : 34,
         get notScenery() {
           return notScenery();
         },
       },
       actions: (thing) => this.actionsOf(thing),
-      onClose: () => this.leave(),
+      atOnce: true,
+      keys: {
+        claimed: new Set(['KeyA', 'KeyD', 'KeyF', 'KeyK', 'KeyM', 'KeyS', 'KeyW', 'Enter']),
+        caps: [
+          ...Object.entries(LETTERS).map(([letter, which]) => ({ code: `Key${letter.toUpperCase()}`, zoneId: zoneOf(which), label: letter.toUpperCase() })),
+          { code: 'Enter', zoneId: TAKE_ID, label: '↵', padX: true },
+        ],
+      },
+      // Before she takes it she has taken nothing: the next carton is bare.
+      onClose: () => this.finish(),
     });
-    this.offer([this.carton]);
+    this.offer();
+    this.putTogether(true);
   }
 
   get screenLabels(): readonly ManagedLabel[] {
@@ -196,16 +229,15 @@ export class ChipStall implements GameSystem {
         standZ: stand.z,
         standRadius: REACH,
         highlight: highlightObject(this.group),
-        actions: () => (!this.player || this.player.riding ? [] : pressAction('Get some chips!', () => this.open(), 'chips', { kind: 'item', item })),
+        actions: () => (!this.player || this.player.riding || this.view.resting ? [] : pressAction('Get some chips!', () => this.open(), 'chips', { kind: 'item', item })),
       },
     ];
   }
 
-  /** `/chips`: at the counter; `/chip-sauces`: with her chips before her. */
-  requestOpen(sauces = false): boolean {
+  /** `/chips`. */
+  requestOpen(): boolean {
     if (!this.player || this.player.riding) return false;
     this.open();
-    this.straightOn = sauces;
     return true;
   }
 
@@ -226,37 +258,67 @@ export class ChipStall implements GameSystem {
 
   private actionsOf(thing: Carton | Bottle): readonly ZoneAction[] {
     if (this.busy || !this.server || this.player?.eating.active) return [];
-    if (!('sauce' in thing)) return pressAction(`${shopWords().verb} the ${thing.item.displayName}!`, () => this.toSauces(), thing.item.icon, { kind: 'item', item: thing.item });
-    if (!this.sauces.ready) return [];
-    return [
-      ...pressAction(SAUCE_NAMES[thing.sauce], () => this.sauces.squeeze(thing.sauce), SAUCE_ICONS[thing.sauce]).map((action) => ({ ...action, wideAs: Object.values(SAUCE_NAMES) })),
-      { id: 'done', label: 'Done', glyph: 'ok', second: true, run: () => this.handOver() },
-    ];
+    if ('item' in thing && this.here < SETTLED_SECONDS) return [];
+    const [action] = 'item' in thing ? pressAction(TAKE, () => this.handOver(), thing.item.icon, { kind: 'item', item: thing.item }) : pressAction(SAUCE_NAMES[thing.sauce], () => this.sauces.squeeze(thing.sauce), SAUCE_ICONS[thing.sauce]);
+    return [{ ...action!, wideAs: [TAKE, ...Object.values(SAUCE_NAMES)] }];
   }
 
-  /** What she may choose from now. */
-  private offer(things: readonly (Carton | Bottle)[]): void {
-    this.view.compose(things, this.stand, TALLEST_CHILD_HEIGHT, this.group.localToWorld(new Vector3(0, 1, 1.5)));
+  /** What she may choose from: the carton, and the bottles. */
+  private offer(): void {
+    // They are measured where they stand, and may only just stand there.
+    this.group.updateWorldMatrix(true, true);
+    this.view.compose([...this.sauces.bottles, this.carton], this.stand, TALLEST_CHILD_HEIGHT, this.group.localToWorld(new Vector3(0, 1, 1.5)));
   }
 
-  /** The bottles, which nothing needs before she comes. */
-  private async fetchBottles(): Promise<void> {
+  /** The same bottles with their labels, which nobody needs before she is near. */
+  private async fetchLabels(): Promise<void> {
+    if (this.labels !== 'none') return;
+    this.labels = 'coming';
     const { sauceBottle } = await SAUCE_BOTTLES.load();
-    this.sauces.stand(sauceBottle, SAUCES.map((sauce) => ({ sauce, at: bottleAt(sauce) })), ({ sauce, at }, root, box) => ({ ...this.where(at.x), zoneId: `stall-chips:${sauce}`, what: SAUCE_NAMES[sauce], root, ownBox: box, ...worldOf(this.group, at.x, at.y + BOTTLE_HIGH[sauce] / 2, at.z) }));
-    if (this.step === 'sauce') this.offer(this.sauces.bottles);
+    this.labels = 'here';
+    this.sets.labelled = this.setOf(sauceBottle);
+    this.sauces.dress(sauceBottle);
   }
 
-  /** The keeper sets her carton down, and up come the sauces. */
-  private toSauces(): void {
-    if (this.step === 'sauce') return;
-    this.step = 'sauce';
-    this.setDown = SET_DOWN_SECONDS;
-    playOpenChime();
+  /** All that stands on the counter, as one shape. */
+  private setOf(bottle: (sauce: Topping) => BufferGeometry): BufferGeometry {
+    const { root, foot } = this.carton;
+    const carton = new Matrix4().makeScale(SHOWN, SHOWN, SHOWN).setPosition(root.position.x, root.position.y + foot, root.position.z);
+    return chipStallModel().counterSet(carton, TOPPINGS.map((sauce) => [bottle(sauce), new Matrix4().setPosition(bottleAt(sauce))] as const));
+  }
+
+  /** One draw while nothing on it moves; each by itself while it is used. The other is not there at all, never hidden in the same place. */
+  private putTogether(whole: boolean): void {
+    this.goods.remove(whole ? this.apart : this.together);
+    this.goods.add(whole ? this.together : this.apart);
+  }
+
+  /** The keeper sets a bare carton down. */
+  private begin(): void {
+    this.here = 0;
     this.sauces.begin();
-    this.offer(this.sauces.bottles);
+    this.putTogether(false);
+    void this.fetchLabels();
   }
 
-  /** Done: it hops over the counter to her with what she put on it, and then it is hers. */
+  /** Nobody at it: what is on it is put back, and then it stands. */
+  private standBy(dt: number): void {
+    if (this.apart.parent) {
+      this.turned -= Math.sign(this.turned) * Math.min(Math.abs(this.turned), dt * 2);
+      this.carton.drawn.rotation.y = this.turned;
+      this.carton.drawn.position.y = this.carton.foot; // flat-ok: the stall's own frame
+      this.sauces.update(dt, this.turned);
+      if (this.turned === 0 && this.sauces.settled) this.putTogether(true);
+    }
+    if (!this.player) return;
+    const away = this.player.position.distanceTo(this.group.position);
+    if (away < LABELS_FROM) void this.fetchLabels();
+    const labelled = this.together.geometry === this.sets.labelled;
+    if (away < (labelled ? LABELS_TO : LABELS_FROM) && this.sets.labelled) this.together.geometry = this.sets.labelled;
+    else this.together.geometry = this.sets.plain;
+  }
+
+  /** As they are: the carton hops over the counter to her with what she put on it, and then it is hers. */
   private handOver(): void {
     if (this.handing) return;
     this.sauces.finish();
@@ -274,17 +336,12 @@ export class ChipStall implements GameSystem {
   update({ dt, elapsed }: FrameContext): void {
     this.view.update({ dt, elapsed });
     this.keeper.setWalkPhase((elapsed * 0.35) % 1, 0.5);
-    if (!this.view.isOpen) return;
+    if (!this.view.isOpen) return this.standBy(dt);
     this.turned += (this.towardsCamera * 0.85 - this.turned) * Math.min(1, dt * 5);
     const { drawn, foot } = this.carton;
-    if (this.straightOn && this.view.zones().length > 0) {
-      this.straightOn = false;
-      this.toSauces();
-    }
-    this.setDown = Math.max(0, this.setDown - dt);
-    drawn.position.y = foot + Math.sin((this.setDown / SET_DOWN_SECONDS) * Math.PI) * 0.16; // flat-ok: the stall's own frame
-    // Still, while there is something to aim at it.
-    drawn.rotation.y = this.turned + (this.step === 'chips' ? Math.sin(elapsed * 0.9) * 0.18 : 0);
+    this.here += dt;
+    drawn.position.y = foot + Math.sin(Math.min(1, this.here / SET_DOWN_SECONDS) * Math.PI) * 0.16; // flat-ok: the stall's own frame
+    drawn.rotation.y = this.turned;
     this.sauces.update(dt, this.turned);
     const one = this.handing;
     if (!one) return;
@@ -302,30 +359,19 @@ export class ChipStall implements GameSystem {
   private finish(): void {
     const one = this.handing;
     this.handing = null;
-    this.toChips();
+    this.sauces.end();
     if (!one) return;
     one.copy.removeFromParent();
     this.carton.root.visible = true;
     this.server?.(this, this.carton.item, one.squeezes);
   }
 
-  /** Before Done she has taken nothing: the carton is as it was. */
-  private leave(): void {
-    this.straightOn = false;
-    this.finish();
-  }
-
-  private toChips(): void {
-    if (this.step === 'chips') return;
-    this.step = 'chips';
-    this.sauces.end();
-    this.offer([this.carton]);
-  }
-
   dispose(): void {
     this.view.dispose();
     this.bubble.dispose();
     this.keeper.dispose?.();
+    this.sets.plain.dispose();
+    this.sets.labelled?.dispose();
   }
 
   private parts(look: StallLook): ShotPart[] {
@@ -334,12 +380,11 @@ export class ChipStall implements GameSystem {
     if (look === 'given') return player ? [...herParts(player, this.stand, 'inHand').map((part, i) => (i === 0 ? { ...part, sight: [...part.sight, ...this.down()] } : part)), this.air()] : [];
     const { what, root, ownBox } = this.carton;
     const { min, max } = ownBox;
-    // The bottles too, from the first: one picture for the chips and for the sauce.
-    const bottles = SAUCES.map((sauce) => {
+    const bottles = TOPPINGS.map((sauce) => {
       const r = BOTTLE_ROUND[sauce];
       return boxPart(SAUCE_NAMES[sauce], this.group.matrixWorld, bottleAt(sauce).add(new Vector3(-r, 0, -r)), bottleAt(sauce).add(new Vector3(r, BOTTLE_HIGH[sauce], r)), GOOD_SEEN, true); // flat-ok: the stall's own frame
     });
-    return [boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), GOOD_SEEN, true), ...bottles, this.keeperPart(), this.itsAwning(), ...(player ? herParts(player, this.stand, 'choosing') : [])];
+    return [boxPart(what, root.matrixWorld, min.clone().setZ(min.x), max.clone().setZ(max.x), GOOD_SEEN, true), ...bottles, this.keeperPart(), this.itsAwning(), ...(player ? herParts(player, this.stand, 'choosing').map((part) => this.halfOfHer(part)) : [])];
   }
 
   /** The air round her as she eats: with the park's bridge between it and the camera she is seen, and little else is. */
@@ -356,8 +401,15 @@ export class ChipStall implements GameSystem {
   /** She chooses under it, so there is some of the stall round what she chooses. */
   private itsAwning(): ShotPart {
     const { half, top } = CHIP_AWNING;
-    const frame = [-half, half].map((x) => this.group.localToWorld(new Vector3(x, top, CHIP_COUNTER.front)));
+    const frame = [-half * 0.85, 0].map((x) => this.group.localToWorld(new Vector3(x, top, CHIP_COUNTER.front)));
     return { what: 'the awning', frame, sight: [], seen: 1, bulks: [] };
+  }
+
+  /** The side of her head by the counter's goods is enough of her: a phone held upright has no width to spare for the rest, and a wider screen shows it anyway. */
+  private halfOfHer(part: ShotPart): ShotPart {
+    const middle = (from: number): Vector3 => part.frame.slice(from, from + 4).reduce((sum, at) => sum.addScaledVector(at, 0.25), new Vector3());
+    const aside = this.group.localToWorld(new Vector3(-0.3, 0, 0)).sub(this.group.getWorldPosition(new Vector3()));
+    return { ...part, frame: [middle(0).add(aside), middle(4).add(aside)] };
   }
 
   private keeperPart(): ShotPart {
@@ -379,12 +431,12 @@ export class ChipStall implements GameSystem {
     root.name = `good:${item.id}`;
     root.position.set(x, COUNTER_TOP + middle, GOODS_Z);
     root.add(drawn);
-    this.goods.add(root);
+    this.apart.add(root);
     root.updateWorldMatrix(true, true);
     const ownBox = box.clone();
     ownBox.min.multiplyScalar(SHOWN).setY(-middle); // flat-ok: the carton's own frame
     ownBox.max.multiplyScalar(SHOWN).setY(middle); // flat-ok: the carton's own frame
-    return { item, drawn, foot: -middle, root, ownBox, zoneId: `stall-chips:${item.id}`, what: item.displayName, ...worldOf(this.group, x, root.position.y, GOODS_Z), ...this.where(x) };
+    return { item, drawn, foot: -middle, root, ownBox, zoneId: TAKE_ID, what: item.displayName, ...worldOf(this.group, x, root.position.y, GOODS_Z), ...this.where(x) };
   }
 
   /** The ground before a thing on the counter. */
@@ -394,7 +446,7 @@ export class ChipStall implements GameSystem {
   }
 }
 
-const bottleAt = (sauce: Sauce): Vector3 => new Vector3(BOTTLES_X[sauce], COUNTER_TOP, GOODS_Z);
+const bottleAt = (sauce: Topping): Vector3 => new Vector3(BOTTLES_X[sauce], COUNTER_TOP, GOODS_Z);
 function worldOf(group: Group, x: number, y: number, z: number): { readonly x: number; readonly y: number; readonly z: number } {
   const at = group.localToWorld(new Vector3(x, y, z));
   return { x: at.x, y: at.y, z: at.z };

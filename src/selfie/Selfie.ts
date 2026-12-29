@@ -138,6 +138,8 @@ export interface SelfieHost {
   picture(camera: PerspectiveCamera, width: number, height: number, exposure: number): HTMLCanvasElement;
   /** Her skin's own colour. */
   skin(): number;
+  /** There is a photo of her. */
+  taken(): void;
   /** Everything is as it was. */
   finished(): void;
 }
@@ -462,6 +464,7 @@ export class Selfie {
           return;
         }
         const file = new File([blob], selfieFileName(new Date()), { type: 'image/jpeg' });
+        this.host.taken();
         this.print = new PhotoPrint(this.host.ui, file, () => this.goHome());
       },
       'image/jpeg',
