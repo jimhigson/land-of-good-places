@@ -15570,6 +15570,22 @@ function pathUses(facts: ParkFacts): PathUse[] {
   root.updateMatrixWorld(true);
   const foot = railRaceStairFoot(facts);
   if (foot) uses.push({ id: "the Rail Race's stairs", x: foot.x, z: foot.z });
+  // The Log Flume's and the Rollercoaster's: the paving runs on under their platform to the steps up to it.
+  for (const name of ['logFlume:stairs in', 'fastCoaster:stairs in']) {
+    const steps = root.getObjectByName(name);
+    if (!(steps instanceof Mesh)) continue;
+    const foot = new Vector3();
+    let low = 0;
+    const corners = steps.geometry.getAttribute('position');
+    for (let i = 0; i < corners.count; i += 1) {
+      const corner = new Vector3().fromBufferAttribute(corners, i).applyMatrix4(steps.matrixWorld);
+      const up = altitudeAt(corner.x, corner.y, corner.z);
+      if (up < 0.05 || up > BUILDING_STEP_UP) continue;
+      foot.add(corner);
+      low += 1;
+    }
+    if (low > 0) uses.push({ id: name, x: foot.x / low, z: foot.z / low });
+  }
   // The balloon's stones lead on from the paving across the lawn.
   const stones = root.getObjectByName('hotAirBalloon:stones');
   if (stones instanceof InstancedMesh) {

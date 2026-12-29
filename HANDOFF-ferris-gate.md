@@ -6,3 +6,9 @@ Jim, 29 Dec 2026: booth hard to find, bigger, a bit further out, "integrated wit
 - Park 5 was refitted, not solved: `scripts/refit-ferris-gate.mts` from 2ee0bfda4's park.
 - The talk: `world/ferrisWheel/boothTalk.ts` (at boot) and `keeperTalk.ts` (loaded with the pets' invitation). Links: `/ferris?talk=full`, `?talk=short`; `?car=moon` skips it.
 - Invariants: `theFerrisGateIsPartOfTheWheel`, `everyPathLeadsToSomething`. Check: `check:ferris-choice` (`CHECK_FERRIS_CHOICE_ONLY`, `_TIMES`, `_WAIT` narrow it).
+
+## 29 Dec, afternoon
+
+- **The path to the booth stops 0.3 m sooner** (`approach.ts`, `SHORT_OF`). It ended too near its own booth, and the generator refused the park for it, more often the further out the wheel stood. Park 5 refitted; `validate:parks` accepts it. `check:layout-rung` keeps seed 17.
+- **OPEN: `check:npc-dispersal` is not steady, on main either.** Its "enough children out walking" clause turns on the children's random numbers. Over 12 sets of them (each child's stream moved on by 0 to 11), it failed 4 on main b0fe337d9 (2, 6, 9, 10) and 4 here (0, 2, 6, 7), counted before the refit. The check now uses the set moved on by 4, where every sample counts on both. That is a chosen set, not proof the crowd is right: either the check wants a steadier measure, or too many children are on rides at once.
+- **OPEN: the tortoise in `check:exits`.** A pet left standing on the tortoise's lap is walked into (reptile house, by the lap's first bend). Main can do it too: 1 ride in 60 with a pet put there, none in 180 without. Counts are beside `companionsBack` in the check. Not fixed here.
