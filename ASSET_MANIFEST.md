@@ -111,7 +111,7 @@ interface CreatureHandle extends AssetHandle {
 | # | Asset | Cx | Notes |
 | --- | --- | --- | --- |
 | 12 | Shop kiosk shell (7 skins) | L | One chunky building shell + swappable awning colour and counter props, under a flat name board with a picture either side (`nameBoard.ts`, shared with the ride signs; no product models on the roofs: Jim, 27 Dec 2026). Toy / balloon / candy floss / ice cream / hat / sticker+pet / surprise egg. |
-| 13 | Ferris wheel | L | Hub, 12 spokes, 12 gondolas, night light strips. Gondola interior needs a window for the space show. |
+| 13 | Ferris wheel | L | A sun for a hub, 8 rays, 8 space cars, stars that light at night (74). |
 | 14 | Dodgem car + arena | M | Car ~1.3 m, chunky bumper torus, pole + ceiling grid. Plus the **fake wooden tree** (wobble + apples + leaves + surprised bird). |
 | 15 | Water gun + splash FX | M | Very big water gun prop; splash sprites; drippy-hair overlay; rainbow arc. |
 | 16 | Wishing fountain | M | Exists (`src/world/Fountain.ts`). Wants a coin + sparkle burst. |
@@ -196,10 +196,11 @@ question asked is whether the bytes still match.
 | `slideSteps.glb` | `pnpm run sculpt:slide-steps` (Sculta) | 44 KB | the steps up to the ginormous slide's start (#59): stringers, platform, rails, a tread, a baluster, a pole and its foot — 7 nodes |
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
-| `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
+| `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 85 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 16 nodes, 2 536 triangles; fetched when she is near |
 | `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
-| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 93 KB | the chips stall and the carton she eats from — 1 788 and 172 triangles; fetched with the park |
-| `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 29 KB | ketchup, mayo and spicy sauce for the chips — 236, 176 and 172 triangles; fetched as she comes to the counter |
+| `spaceAlien.glb` | `pnpm run sculpt:space-alien` (Sculta) | 75 KB | the alien of the Space Ferris Wheel and its flying saucer: suit, one hand and cuff (the game mirrors them), head, ears, feelers, hull — 11 nodes; bent on bones by `src/art/models/spaceAlien.ts` |
+| `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 103 KB | the chips stall, the carton she eats from and the four bottles as seen from the path — 1 788, 172 and 134 triangles; fetched with the park |
+| `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 41 KB | ketchup, mayo, spicy sauce and salt for the chips — 236, 176, 172 and 216 triangles; fetched as she comes within 9 m of it |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
@@ -891,11 +892,13 @@ Budgets 240 KB and 340 KB.
 Jim, 2 December 2026: *"keeb-kirb's arms look like just rounded cylinders - are
 you modelling from primatives again instead of using blender? ... new models in
 blender that are expressive and not geometric shapes, for the character with
-copy abilities too"*. Keeb-Kerb is our own puffball: yellow and pink checks, a
+copy abilities too"*. Keeb-Kerb is our own puffball: four quarters, pink,
+yellow, red and green clockwise from the top left (Jim, 29 December 2026;
+yellow and pink checks until then, re-cut by `pnpm run quarter:keeb-kerb`), a
 cream face, long pink ears, a green sprout, mint boots. She is the game's hero
 in the arcade and the pet. She is modelled here as continuous soft forms:
 
-- a pear-shaped body with its checks and face oval cut into one topology;
+- a pear-shaped body with its quarters and face oval cut into one topology;
 - swept, cupped ears that arch off the head and hang;
 - stubby mitten arms, added so the ears never read as arms;
 - lofted boots and a two-leaf sprout.
@@ -927,7 +930,15 @@ rewritten by every export from the file it has just read back.
 - **Rig**: a skinned ear chain per side, `body` → `middle` →
   `ear-{L,R}-0..3` → `ear-*-tip`, every rest rotation the identity, so the
   game can ragdoll the ears.
-- **Morphs**: `cheekPuff` and `inhale` on the body and every ear mesh.
+- **Morphs**: `cheekPuff`, `inhale` and `mouthOpen` on the body and every ear mesh.
+- **Mouth** (Jim, 29 December 2026: *"use mesh deformation here"*): a real slit
+  along his smile, with a hollow and a tongue in the body's own mesh, opened by
+  `mouthOpen` from 0 to 1. The face, cheeks and chin move with it. Sculta has no
+  shape keys, so `pnpm run quarter:keeb-kerb` makes it, with
+  `scripts/lib/keebMouth.mts`; its shape is `src/minigames/keebKerb/mouth.ts`.
+  Body, eyes and mouth are 4,008 triangles in the big file (as many as before) and 622 in the small
+  one; the files are 1,137 KB and 248 KB. `check:keeb-kerb` holds that no line
+  crosses his face and nothing cuts through anything, shut to wide open.
 - **Colour**: COLOR_0 carries slot keys, which the game paints from
   `look.ts` and `outfits.ts`.
 - **Face**: separate eyes and mouth primitives in one embedded atlas, with
@@ -1754,8 +1765,8 @@ house scene should be a non-interactive scripted event that happens inside"*.
 - **Inside**: `art/sculta/keeb_dinner.sculta`, sizes in
   `src/minigames/keebDinner/sizes.ts`. The dishes are its own: the banquet's are
   in the castle's chunk, which dinner does not otherwise need.
-- **His mouth** is painted on his own body by the shader (`bigMouth.ts`), and
-  opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
+- **His mouth** is his own (the shape key `mouthOpen`, entry 46), and opens as
+  wide as the dish in it; `test/keebDinnerFits.test.ts` measures that
   every dish goes in through it, and that her biscuit is in her palms.
 
 ## The mall's stalls (`src/art/models/mallStalls.ts`, `src/world/building/shops/`)
@@ -1787,9 +1798,14 @@ building is a giant carton of chips, after a picture he sent, in our own shapes.
   carton, and 12 fewer for each chip gone.
 - **Sauce bottles**: `art/sculta/sauce_bottles.sculta`, sizes in `saucePlan.ts`. Told
   apart by shape and by the picture on the label as well as by colour: round with a
-  tomato, square with an egg, thin-necked with a chilli.
+  tomato, square with an egg, thin-necked with a chilli. The salt is a shaker: a
+  metal top with holes, and a white crystal on its label. They stand on the counter all
+  the time, one draw together with the carton while nobody is at it: 306 triangles, or
+  972 with their labels when she is within 9 m. Without labels they are `far_*` in
+  `chip_stall.sculta`.
 - **The sauce** is made as she squeezes it (`sauceShape.ts`): 198 triangles a rope,
-  never more than about 1 600. Where each lies on the chips is `saucePile.ts`'s.
+  never more than about 1 600. Salt is 16 grains of three triangles a shake, and
+  never more than 288 triangles. Where each lies on the chips is `saucePile.ts`'s.
 - **Eaten** by `src/entities/chipsPose.ts`: a real chip fewer each time, never scaled
   (`test/entities/eating.test.ts`).
 
@@ -1935,8 +1951,8 @@ off the model, so a new hat or hair style needs nothing).
 Jim, 26 December 2026: *"If there's an entrance it needs to be more obvious like
 a ticket booth and right next to the attraction itself."* One booth for the
 Dodgems, the Water Fight and the balloon, in each ride's own colour, 204
-triangles without its keeper; the ferris wheel wears the same board on its front
-brace. `art/sculta/ticket_booth.sculta` is the shape, its sizes from
+triangles without its keeper; the ferris wheel wears the same board on the
+beam of its gate (74). `art/sculta/ticket_booth.sculta` is the shape, its sizes from
 `src/world/ticketBooth/dimensions.ts`; `pnpm run sculpt:ticket-booth` builds it.
 Names, icons and colours are `src/world/ticketBooth/booths.ts`.
 
@@ -2005,3 +2021,39 @@ the selfie, and drawn only until the view goes into it.
 
 One lump of snow, 80 triangles, built in code: a sphere squeezed out of round. In
 a hand, in the air, in bits and stuck to somebody are all instances of it, in one draw.
+
+### 74 — The space wheel and its cars (`src/minigames/ferrisWheel/`)
+
+Jim, 28 December 2026: *"remodel the ferris wheel around a space theme - cars
+styled as rockets, flying saucers, etc"*. Built from primitives and lofted
+rings, painted in the vertices: `spaceCars.ts` (rocket, flying saucer, ringed
+planet, crescent moon; the numbers they share are `carPlan.ts`), `spaceWheel.ts`
+(sun, rays, rims, orbits, stars), `launchPad.ts`, and `carRiders.ts` (the
+children and pets in them, from the crowd's own models). The wheel in the park
+and the one round her in the ride are this one model at one size, and
+`carSwing.ts` swings both. Her own car is the same kind built for her seat:
+glass from her feet up, thin bars, no ring or crescent before the window. The
+boosters every car flies on and the bench inside are modelled in Sculta
+(`art/sculta/ferris_car_parts.sculta`); the fire is particles
+(`boosterFire.ts`). The planets and the Earth of the show are painted textures on
+round shapes (`planetPaint.ts`, `space.ts`). `carPictures.ts` takes the choice's pictures of the cars. 
+
+The way in (29 December 2026) is one model with the ride: the launch pad runs on
+as a pier (`kioskProp.ts`) to a gate, at one end the ticket booth, a rocket on
+its fins with a ringed planet on its nose, at the other a small rocket, and the
+ride's name on the beam between. The booth, the small rocket and the beam are
+`art/sculta/ferris_kiosk.sculta`, 1,434 triangles (the smaller kiosk before it
+was 880); `pnpm run sculpt:ferris-kiosk` builds it to the sizes in
+`wheelPlan.ts`. Its picture is `art/renders/ferris-kiosk.png`.
+
+### 75 — The show in the castle, for the Skyride (`src/world/building/castleShow/`)
+
+Jim, 29 December 2026: *"the castle interior from that perspective looks quite
+blank. Add suits of armour etc and displays such as animated knights waving, on a
+raised floor"*. Modelled in Sculta (`art/sculta/castle_show.sculta`, `pnpm run
+sculpt:castle-show`, `castleShow.glb`, 129 KB): the empty suits and what they hold,
+the waving knights, shields, crossed swords, torches, banners, racks, the throne and
+the mouse on it, chests of treasure and a rocking horse. The floor, beams and
+flags are laid in code along the track. 24 600 triangles in 13 draws at most, drawn
+only while they can be seen: the knights and suits one by one, the rest by the length of
+the room it stands in.

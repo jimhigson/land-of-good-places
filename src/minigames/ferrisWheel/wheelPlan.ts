@@ -12,6 +12,8 @@
  * that side, its open `-X` end — the **mouth** — facing the entrance.
  */
 
+import { CAMERA_FACING_YAW } from '../../core/constants';
+
 /**
  * Fallback only: the real yaw is derived per-park so the boarding deck's local
  * -X side faces the anchor's entrance wherever the layout solver put it
@@ -26,9 +28,9 @@ export const FERRIS_DECK_WIDTH = 3.2;
 export const FERRIS_DECK_LENGTH = 4.2;
 
 /** The four feet, at `(±FOOT_SPREAD_X, ±FOOT_SPREAD_Z)`, and the fat pad each stands on. */
-export const FERRIS_FOOT_SPREAD_X = 3.2;
-export const FERRIS_FOOT_SPREAD_Z = 4.5;
-export const FERRIS_FOOT_PAD_RADIUS = 0.72;
+export const FERRIS_FOOT_SPREAD_X = 4.4;
+export const FERRIS_FOOT_SPREAD_Z = 5.3;
+export const FERRIS_FOOT_PAD_RADIUS = 0.95;
 
 /** Local X of the deck's open end, the one facing the entrance — where she gets on. */
 export const FERRIS_DECK_MOUTH_X = FERRIS_DECK_X - FERRIS_DECK_WIDTH / 2;
@@ -67,93 +69,133 @@ export const FERRIS_DECK_HEIGHT = 0.44;
 export const FERRIS_DECK_RAIL_Z = 2;
 
 /**
- * **The ticket kiosk, built into the wheel.** Jim, 17 Dec 2026: *"build the
- * booth into the model of the ferris wheel, looks like an afterthought now,
- * plus has nobody manning it and looks like a games stall"*.
+ * **The way in: a gate the launch pad reaches out to.** Jim, 17 Dec 2026:
+ * *"build the booth into the model of the ferris wheel"*; 29 Dec: *"a bit hard
+ * to find. Move it out a bit and make it bigger"*, and *"The entrance should be
+ * integrated with the ride, but also obvious"*.
  *
- * It stands on the boarding deck's own footprint, at its mouth, on one side:
- * its ticket ledge flush with the mouth and its window turned to the entrance
- * (local `-X`), its floor a wooden plinth at the deck's height, its inner wall
- * on the railing's line so that the railing on that side ends in its back corner
- * post, and that side's knee brace in its back wall (`wheelProp.ts`). The deck is
- * the kiosk's floor and the kiosk is the deck's corner: one ride, not a hut
- * stood beside one.
+ * A pier runs on from the launch pad's mouth, at the pad's own height, and a
+ * gate stands across it: at one end the ticket booth, a rocket standing on its
+ * fins; at the other a small rocket; between them a beam with the ride's name
+ * on it. She walks up the path, under the name, and straight on to the
+ * target the cars come down to.
  *
- * The one owner of the kiosk's sizes: `scripts/sculpt-ferris-kiosk.mts` hands
- * them to the Sculta model, `boothFootprint.ts` claims its ground from them,
- * `wheelProp.ts` shortens its railing and brace to them, and
+ * The line is turned {@link FERRIS_GATE_TURN} from square, so that the window
+ * and the name face half way between the path and the camera. The booth is at
+ * the end away from the camera ({@link ferrisKioskSide}), where it hides
+ * nothing; and the whole of it is out where no car comes low
+ * (`check:ferris-cars`), so no car hides it.
+ *
+ * The one owner of these sizes: `scripts/sculpt-ferris-kiosk.mts` hands them to
+ * the Sculta model, `boothFootprint.ts` claims its ground from them,
+ * `kioskProp.ts` builds the pier and its railings to them, and
  * `art/models/ferrisKiosk.ts` re-measures the shipped mesh against them.
- * Heights are over the kiosk's foot, which is the ground.
+ * Heights are over the booth's foot, which is the ground.
  */
-/** Across the window. */
-export const FERRIS_KIOSK_WIDTH = 1.4;
-/**
- * Front (window) to back. 1.2, not deeper: the wheel's leg on that side leans
- * in past the kiosk's back corner, and at 1.4 the eave met it at wall height.
- */
-export const FERRIS_KIOSK_DEPTH = 1.2;
-/** Its inner wall's line: 2 cm inside the railing's, so the railing ends in the corner post standing on it. */
-export const FERRIS_KIOSK_INNER_Z = FERRIS_DECK_RAIL_Z - 0.02;
-/**
- * How far the ticket ledge stands proud of the kiosk's front wall. The ledge's
- * front is flush with the deck's mouth, so the paving that runs up to the one
- * runs up to the other (`approach.ts`).
- */
-export const FERRIS_KIOSK_LEDGE = 0.12;
-/** The kiosk's middle in the wheel's own frame, on the `+Z` side ({@link ferrisKioskSide} mirrors it). */
-export const FERRIS_KIOSK_LOCAL_X = FERRIS_DECK_MOUTH_X + FERRIS_KIOSK_LEDGE + FERRIS_KIOSK_DEPTH / 2;
-export const FERRIS_KIOSK_LOCAL_Z = FERRIS_KIOSK_INNER_Z + FERRIS_KIOSK_WIDTH / 2;
-/** Its back wall's line. */
-export const FERRIS_KIOSK_BACK_X = FERRIS_KIOSK_LOCAL_X + FERRIS_KIOSK_DEPTH / 2;
-/** The radius of its four stone-pink corner posts. */
-export const FERRIS_KIOSK_POST_R = 0.085;
-/**
- * Where that side's knee brace stops: 4 cm into the back wall, so it runs into
- * the wall rather than up to it. The kiosk stands in the wheel's own frame
- * (`kioskProp.ts`), so the 4 cm is exact.
- */
-export const FERRIS_KIOSK_BRACE_END_X = FERRIS_KIOSK_BACK_X - 0.04;
-/**
- * Where that side's railing stops: 2 cm into the kiosk's back corner post,
- * which stands on the railing's line ({@link FERRIS_KIOSK_INNER_Z}) — the
- * railing ends in the post the way a banister ends in its newel, rather than
- * running on through it into the wall behind.
- */
-export const FERRIS_KIOSK_RAIL_END_X =
-  FERRIS_KIOSK_BACK_X + Math.sqrt(FERRIS_KIOSK_POST_R ** 2 - (FERRIS_DECK_RAIL_Z - FERRIS_KIOSK_INNER_Z) ** 2) - 0.02;
-/** Its floor: 2 cm under the deck's top, so the two tops never share a plane (`check:coplanar`'s band is 1 cm). */
+/** Where the line of the gate crosses the wheel's axis: the middle of the way in. */
+export const FERRIS_GATE_X = -7.8;
+/** How far the gate is turned from facing straight out of the pad, towards the camera. */
+export const FERRIS_GATE_TURN = Math.PI / 6;
+/** The way through, between the booth's wall and the small rocket. */
+export const FERRIS_GATE_CLEAR = 2.8;
+/** The booth, across: it is round. */
+export const FERRIS_KIOSK_WIDTH = 2.5;
+export const FERRIS_KIOSK_DEPTH = FERRIS_KIOSK_WIDTH;
+/** The small rocket's body, and the pad it stands on. */
+export const FERRIS_GATE_POST_R = 0.3;
+export const FERRIS_GATE_POST_PAD_R = 0.5;
+/** From the booth's middle to the small rocket's. */
+export const FERRIS_GATE_SPAN = FERRIS_KIOSK_WIDTH / 2 + FERRIS_GATE_CLEAR + FERRIS_GATE_POST_R;
+/** The beam: over the head of a child stepping up on to the pier, and under the cars with the name on top of it. */
+export const FERRIS_GATE_BEAM_Y = 3.27;
+export const FERRIS_GATE_BEAM_R = 0.15;
+/** How far the ticket ledge stands proud of the booth's wall. */
+export const FERRIS_KIOSK_LEDGE = 0.25;
+/** How far its plinth stands out round the walls, and its fins. */
+export const FERRIS_KIOSK_PLINTH_PROUD = 0.17;
+export const FERRIS_KIOSK_FIN = 0.4;
+/** Its floor: 2 cm under the pier's top, so the two tops never share a plane (`check:coplanar`'s band is 1 cm). */
 export const FERRIS_KIOSK_PLINTH = FERRIS_DECK_HEIGHT - 0.02;
-/**
- * How far its plinth stands proud of the deck's mouth: the paving runs up to
- * the plinth's foot with no lawn between, and the two front faces stay 2 cm
- * apart rather than sharing a plane.
- */
-export const FERRIS_KIOSK_PLINTH_PROUD = 0.02;
-/**
- * The walls' top, under the eave: 2.25 m of wall so that the knee brace
- * (2.4 m up, `wheelProp.ts`) meets the back wall below the eave rather than
- * running through it.
- */
-export const FERRIS_KIOSK_WALL_TOP = FERRIS_KIOSK_PLINTH + 2.25;
+/** The walls' top, where the nose begins. */
+export const FERRIS_KIOSK_WALL_TOP = 3.3;
 /** The ticket window: sill and head over the ground, and width. Low enough for a six-year-old on the grass to see in. */
-export const FERRIS_KIOSK_SILL = 0.98;
-export const FERRIS_KIOSK_WINDOW_TOP = 1.98;
-export const FERRIS_KIOSK_WINDOW_WIDTH = 1;
-/** Where a child stands to be served, from the kiosk's middle: on the grass, just in front of the window. */
+export const FERRIS_KIOSK_SILL = 1.1;
+export const FERRIS_KIOSK_WINDOW_TOP = 2.4;
+export const FERRIS_KIOSK_WINDOW_WIDTH = 1.5;
+/** Where a child stands to be served, from the booth's middle: on the path, just in front of the window. */
 export const FERRIS_KIOSK_STAND = FERRIS_KIOSK_DEPTH / 2 + 1.1;
 
 /**
- * **Which side of the deck the kiosk is on**, `+1` or `-1` in the wheel's `Z`:
- * the side of the old relation, five metres off the doormat perpendicular to
- * the line to the park's middle. `procgen/world/ferrisExit.ts` searches for
- * the ride's exit on the other side, so getting off never lands her in the
- * queue; it makes the same perpendicular, and the two must agree.
+ * Where she stands to talk to the keeper, from the booth's middle: this far out
+ * and this far round from straight in front, away from the way in, so that the
+ * camera, on the other side, has both their faces.
  */
+export const FERRIS_TALK_OUT = FERRIS_KIOSK_DEPTH / 2 + 1.05;
+export const FERRIS_TALK_ROUND = 0.5;
+export function ferrisTalkSpot(side: 1 | -1): readonly [number, number] {
+  return ferrisGatePoint(side, -(FERRIS_GATE_CLEAR + FERRIS_KIOSK_WIDTH) / 2 - FERRIS_TALK_OUT * Math.sin(FERRIS_TALK_ROUND), FERRIS_TALK_OUT * Math.cos(FERRIS_TALK_ROUND));
+}
+
+/** The way in from there, out round the booth's ledge, under the name and along the arrows to the edge of the target. */
+export function ferrisWayIn(side: 1 | -1): readonly (readonly [number, number])[] {
+  return [ferrisGatePoint(side, -1.6, 2.6), ferrisGatePoint(side, 0, 1.2), ferrisGatePoint(side, 0, -1), [FERRIS_DECK_MOUTH_X - 0.8, 0]];
+}
+
+/** A point by the gate: `along` it from the middle of the way through, towards the small rocket, and `out` in front of it. */
+export function ferrisGatePoint(side: 1 | -1, along: number, out: number): readonly [number, number] {
+  const [sin, cos] = [Math.sin(FERRIS_GATE_TURN), Math.cos(FERRIS_GATE_TURN)];
+  return [FERRIS_GATE_X + along * sin - out * cos, -side * (along * cos + out * sin)];
+}
+/** The booth's middle. */
+export function ferrisKioskSpot(side: 1 | -1): readonly [number, number] {
+  return ferrisGatePoint(side, -(FERRIS_GATE_CLEAR + FERRIS_KIOSK_WIDTH) / 2, 0);
+}
+/** The small rocket's. */
+export function ferrisGatePostSpot(side: 1 | -1): readonly [number, number] {
+  return ferrisGatePoint(side, FERRIS_GATE_CLEAR / 2 + FERRIS_GATE_POST_R, 0);
+}
+/** How far out the pier runs: far enough past the gate that the path meets it clear of the booth. */
+export const FERRIS_PIER_X = -9.3;
+/**
+ * The pier in plan, corner by corner: the launch pad carried straight on, as
+ * wide as it is, with the booth standing over its far corner.
+ */
+export function ferrisPierOutline(side: 1 | -1): readonly (readonly [number, number])[] {
+  const near = (-side * FERRIS_DECK_LENGTH) / 2;
+  const [boothX, boothZ] = ferrisKioskSpot(side);
+  return [
+    [FERRIS_DECK_MOUTH_X, near],
+    [FERRIS_PIER_X, near],
+    // In under the booth's plinth, and out of it again behind.
+    [FERRIS_PIER_X, boothZ - side * 1.3],
+    [boothX + 0.8, boothZ - side * 0.1],
+    [FERRIS_DECK_MOUTH_X, -near],
+  ];
+}
+
+/**
+ * **Where she gets off**: on the path in front of the gate, to the side of the
+ * booth's queue. One stride and she is on her way; and the ride she has just
+ * been on, and its booth, are right beside her.
+ */
+export function ferrisExitSpot(side: 1 | -1): readonly [number, number] {
+  return [FERRIS_PIER_X - 1.05, -side * 1.15];
+}
+
+/** Which of the wheel's two sides the camera sees, `+1` or `-1` in its `Z`. */
+export function ferrisSeenSide(yaw: number): 1 | -1 {
+  return Math.cos(CAMERA_FACING_YAW - yaw) >= 0 ? 1 : -1;
+}
+/** Which side the booth is on, `+1` or `-1` in the wheel's `Z`: away from the camera, so it hides nothing of the way in. */
 export function ferrisKioskSide(centre: readonly [number, number], entrance: readonly [number, number]): 1 | -1 {
-  const [ex, ez] = entrance;
-  const length = Math.hypot(ex, ez) || 1;
-  const [, lz] = worldToWheel(centre, ferrisWheelYaw(centre, entrance), ex + (ez / length) * 5, ez - (ex / length) * 5);
-  return lz > 0 ? 1 : -1;
+  return ferrisSeenSide(ferrisWheelYaw(centre, entrance)) === 1 ? -1 : 1;
+}
+/** The way the gate and the booth's window face, as a booth's facing. */
+export function ferrisGateFacing(centre: readonly [number, number], entrance: readonly [number, number]): number {
+  const yaw = ferrisWheelYaw(centre, entrance);
+  const side = ferrisKioskSide(centre, entrance);
+  const [x, z] = [-Math.cos(FERRIS_GATE_TURN), -side * Math.sin(FERRIS_GATE_TURN)];
+  return Math.atan2(x * Math.cos(yaw) + z * Math.sin(yaw), -x * Math.sin(yaw) + z * Math.cos(yaw));
 }
 
 /** The wheel's yaw: local -X aimed at the plot's entrance. */

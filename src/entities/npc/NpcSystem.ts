@@ -7,9 +7,9 @@ import { CHILD_FOOTPRINT, KID_SKIN_TONES } from '../../art/models/kid';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
 import {
   BAG_COLOURS,
-  HAIR_COLOURS,
   OUTFIT_COLOURS,
   SHOE_COLOURS,
+  crowdHair,
 } from '../../art/models/kidLooks';
 import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpacks';
 import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
@@ -801,7 +801,7 @@ export class NpcSystem implements GameSystem {
       const pinned = pinnedSlots.get(i);
       const name = pinned ? pinned.name : (otherNames[nameCursor++] ?? 'Friend');
 
-      const rolledColours = pickColours(rng);
+      const rolledColours = pickColours(rng, i);
       const colours: KidColours = pinned
         ? {
             skin: pinned.skin ?? rolledColours.skin,
@@ -1837,7 +1837,9 @@ export class NpcSystem implements GameSystem {
       // Not a correctness fix, and freezing does not remove anybody from a
       // positional census: a marked child still stands where she stood.
       if (space === SPACE_GARDEN && this.crowdLive) continue;
-      if (character.isAirborne) continue;
+      // On a ride she is in the air for as long as it holds her, and it holds
+      // still while the park is not drawn: nothing will ever land her.
+      if (character.isAirborne && !character.scripted) continue;
       // Newly frozen this frame: hand back anything shared before they stop
       // being stepped. A child frozen mid-chat would otherwise hold one of the
       // two chat slots for their whole visit, because the only release lives in
@@ -2035,10 +2037,10 @@ function pickNames(rng: Rng, count: number): string[] {
   return picked;
 }
 
-function pickColours(rng: Rng): KidColours {
+function pickColours(rng: Rng, index: number): KidColours {
   return {
     skin: rng.pick(KID_SKIN_TONES).colour,
-    hair: rng.pick(HAIR_COLOURS),
+    hair: crowdHair(index, rng.unit()),
     outfit: rng.pick(OUTFIT_COLOURS),
     shoe: rng.pick(SHOE_COLOURS),
     bag: rng.pick(BAG_COLOURS),

@@ -14,17 +14,17 @@ import { TUNING } from './gameKit';
  * should be more like this, not just a hat."* So a power transforms her, in
  * our own way, enough that the four tell apart as tiny silhouettes:
  *
- * | power  | checks          | ears                  | carries / wears          | stance                 |
+ * | power  | quarters        | ears                  | carries / wears          | stance                 |
  * |--------|-----------------|-----------------------|--------------------------|------------------------|
- * | Bubble | aqua and pearl  | one held out          | a bubble wand in an ear, | a floaty bob           |
+ * | Bubble | blues and pearl | one held out          | a bubble wand in an ear, | a floaty bob           |
  * |        |                 |                       | glossy shines, bubbles   |                        |
  * | Spark  | yellow and blue | stiff zig-zags, up    | crackling sparks and ink | a twitchy crouch       |
- * | Leaf   | two greens      | leaves, flapping      | a giant sprout in flower,| a sway                 |
+ * | Leaf   | four greens     | leaves, flapping      | a giant sprout in flower,| a sway                 |
  * |        |                 |                       | petals trailing          |                        |
- * | Boing  | violet and lilac| coiled springs        | spring boots             | bouncing, squashed wide|
+ * | Boing  | violets, lilac  | coiled springs        | spring boots             | bouncing, squashed wide|
  *
  * Each look's face and attitude, its personality, is `personas.ts`'s. The
- * eyes, the check pattern and the boots' shape always stay, so it is still
+ * eyes, the four quarters and the boots' shape always stay, so it is still
  * her.
  *
  * **On the Artist's figure** (`glbFigure.ts`, {@link KeebKerbRig.authored})
@@ -32,7 +32,7 @@ import { TUNING } from './gameKit';
  * an outfit there builds none of its shape and holds none of its stance, only
  * the palette, the effects round her (bubbles, sparks, petals) and the motion
  * on top of the rest (a bob, a twitch, a flap, a bounce). Everything is built when the game starts, from the same
- * toon materials as everything else (colours are uniforms, the checks are
+ * toon materials as everything else (colours are uniforms, the quarters are
  * vertex colours), so a power never links a new program mid-play.
  */
 

@@ -705,7 +705,7 @@ would have drifted and quietly invalidated each other's numbers.
 referenced from `package.json`. These are not:
 
 - `checkShopSpacing.mjs`
-- `checkGondolaSightline.mjs`
+- `checkGondolaSightline.mts`
 - `measure-hop-clearance.mts`
 - `measure-wall-tunnelling.mts`
 

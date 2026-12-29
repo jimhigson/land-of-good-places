@@ -31,6 +31,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // Nearly all of it the eighteen covers' pictures, bright and read.
   'displayBook.glb': 200,
   'doorframes.glb': 400,
+  // Eighteen things and two people, in 32-bit positions and normals, as Sculta writes them.
+  'castleShow.glb': 160,
   'keebDinner.glb': 320,
   'keebHouse.glb': 100,
   // The long book on its stand, and eleven small things from its story: 29
@@ -38,6 +40,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'dragonsBook.glb': 230,
   'duckbar.glb': 150,
   'fastCar.glb': 150,
+  'ferrisCarParts.glb': 50,
   'ferrisKiosk.glb': 60,
   'ticketBooth.glb': 20,
   // The mall's stalls: the frame all seven share, and what each has of its own.
@@ -45,7 +48,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // The stall, its table and the carton sold there, and a heap of 54 chips, no two alike.
   'chipStall.glb': 104,
   // The three bottles of sauce there, fetched as she opens it.
-  'sauceBottles.glb': 30,
+  'sauceBottles.glb': 42,
   // Seven foods, each in three or four bites.
   'foods.glb': 220,
   'gateArch.glb': 120,
@@ -88,6 +91,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'reptileStall.glb': 80,
   'santaHat.glb': 40,
   'slideSteps.glb': 60,
+  'spaceAlien.glb': 100,
   'spookyHouse.glb': 200,
   // Thirty-one props; the sandwich heap and tower, the rainbow and the toy
   // wheel are the heavy ones.

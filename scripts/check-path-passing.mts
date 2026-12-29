@@ -89,11 +89,24 @@ function still(child: NpcCharacter): void {
   };
 }
 
+/** Over the deck of any railway bridge, over the ground under it, metres. */
+const OVER_ANY_BRIDGE = 6;
+/**
+ * **The floor of the path at `p`**: a railway bridge's deck where the path goes
+ * over one, else the ground. Put down on the ground there she is under the ramp
+ * or in the foot of it, where no child walks and none has room to
+ * (park 5, 29 December 2026: 17.6 and 20.1 s stopped there, none on the deck; #1264).
+ */
+function pathFloor(p: Spot): number {
+  const ground = terrainHeight(p.x, p.z);
+  return world.physics.groundBelow(p.x, ground + OVER_ANY_BRIDGE, p.z, OVER_ANY_BRIDGE * 2)?.y ?? ground;
+}
+
 /** Walks `child` to `to` on her own `Journey`; the returned function says whether she is there. */
 function send(child: NpcCharacter, to: Spot): () => boolean {
   const { journey } = child.driver as unknown as { journey: Journey };
   journey.abandon();
-  const goal: Partial<Attraction> = { id: 'passing', name: 'passing', space: SPACE_GARDEN, x: to.x, y: terrainHeight(to.x, to.z), z: to.z };
+  const goal: Partial<Attraction> = { id: 'passing', name: 'passing', space: SPACE_GARDEN, x: to.x, y: pathFloor(to), z: to.z };
   const inside = journey as unknown as { goal: Partial<Attraction>; replansLeft: number; elapsed: number };
   inside.goal = goal;
   inside.replansLeft = 5;
@@ -165,8 +178,8 @@ const lines: string[] = [];
 for (const stretch of stretches) {
   const a = stretch[0]!;
   const b = stretch[STRETCH]!;
-  one.setDown(a.x, terrainHeight(a.x, a.z), a.z);
-  other.setDown(b.x, terrainHeight(b.x, b.z), b.z);
+  one.setDown(a.x, pathFloor(a), a.z);
+  other.setDown(b.x, pathFloor(b), b.z);
   still(one);
   still(other);
   tick();

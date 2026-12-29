@@ -1,5 +1,6 @@
 import { modelBytes } from '../../core/modelFile';
-import { Group, Mesh } from 'three';
+import { Group, Matrix4, Mesh } from 'three';
+import ferrisCarPartsUrl from '../assets/ferrisCarParts.glb?url';
 import ferrisKioskUrl from '../assets/ferrisKiosk.glb?url';
 import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
@@ -10,17 +11,28 @@ import {
   FERRIS_KIOSK_WALL_TOP,
   FERRIS_KIOSK_WIDTH,
 } from '../../minigames/ferrisWheel/wheelPlan';
+import { joined, painted } from '../../minigames/ferrisWheel/paintedShape';
 import { FERRIS_KIOSK_STYLES } from './ferrisKioskStyles';
 
 /**
- * **The Space Ferris Wheel's ticket kiosk** — the Sculta model
+ * **The Space Ferris Wheel's gate**: its ticket booth, a rocket on its fins, and
+ * the small rocket and the beam that make the way in. The Sculta model
  * (`art/sculta/ferris_kiosk.sculta`, `pnpm run sculpt:ferris-kiosk`) painted in
- * the wheel's own colours ({@link FERRIS_KIOSK_STYLES}).
- *
- * Origin at the middle of its foot, window facing `+Z`. The caller stands it
- * against the wheel's deck (`minigames/ferrisWheel/kioskProp.ts`).
+ * the wheel's own colours ({@link FERRIS_KIOSK_STYLES}), one mesh for each solid
+ * it needs. Origin at the middle of the booth's foot, window facing `+Z`, the
+ * way in along `+X`. The caller stands it at the end of the wheel's pier
+ * (`minigames/ferrisWheel/kioskProp.ts`).
  */
 const parts: Map<string, GlbPart> = readGlbParts(modelBytes(ferrisKioskUrl));
+
+const carParts: Map<string, GlbPart> = readGlbParts(modelBytes(ferrisCarPartsUrl));
+
+/** A piece of what the wheel's cars have in common (their boosters and bench, `minigames/ferrisWheel/boosters.ts`), which is here because the wheel stands in the park with its kiosk. */
+export function carPart(name: string): GlbPart {
+  const found = carParts.get(name);
+  if (!found) throw new Error(`ferrisKiosk: '${name}' is not a node in ferrisCarParts.glb`);
+  return found;
+}
 
 function part(name: string): GlbPart {
   const found = parts.get(name);
@@ -66,36 +78,61 @@ function assertWallsMatchThePlan(): void {
 }
 assertWallsMatchThePlan();
 
+/** Which nodes are drawn, and are solid, as one. */
+const BOOTH = ['ferris_kiosk_plinth', 'ferris_kiosk_walls', 'ferris_kiosk_posts', 'ferris_kiosk_eave', 'ferris_kiosk_roof'] as const;
+const FINS = ['ferris_kiosk_fins'] as const;
+const PLANET = ['ferris_kiosk_mast', 'ferris_kiosk_finial', 'ferris_kiosk_ring'] as const;
+const LINING = ['ferris_kiosk_lining'] as const;
+const POST = ['ferris_gate_pad', 'ferris_gate_post', 'ferris_gate_bands', 'ferris_gate_nose'] as const;
+const BEAM = ['ferris_gate_beam'] as const;
+
 export interface FerrisKiosk {
   readonly root: Group;
-  /** The kiosk's body as drawn — plinth, walls, corner posts, ledge, eave and roof — for its solid. */
-  readonly body: readonly Mesh[];
+  /** The way in, along `+X`: the caller turns it to the other side where the wheel is seen from there. */
+  readonly way: Group;
+  /** What is solid, and the shape of each: the booth from its plinth to its nose, its fins, the small rocket, the beam. */
+  readonly solids: readonly { readonly mesh: Mesh; readonly as: 'hull' | 'mesh' }[];
   readonly height: number;
   dispose(): void;
 }
 
-/** Builds one kiosk: every node of the `.glb`, at the handle's origin. */
+/** Builds the gate: every node of the `.glb`, joined by what it is part of. */
 export function createFerrisKiosk(): FerrisKiosk {
   const root = new Group();
   root.name = 'prop.ferrisKiosk';
-  const meshes = new Map<string, Mesh>();
-  for (const [name, style] of Object.entries(FERRIS_KIOSK_STYLES)) {
-    const source = part(name);
-    const mesh = solid(new Mesh(source.geometry, toonMaterial(style.colour)));
+  const way = new Group();
+  way.name = 'ferris-gate-way';
+  root.add(way);
+  const paint = toonMaterial(0xffffff, { vertexColors: true });
+  const piece = (name: string, nodes: readonly string[], outline: number): Mesh => {
+    const shapes = nodes.map((node) => {
+      const source = part(node);
+      const shape = source.geometry.index ? source.geometry.toNonIndexed() : source.geometry.clone();
+      return painted(shape, FERRIS_KIOSK_STYLES[node]!.colour, new Matrix4().compose(source.position, source.quaternion, source.scale));
+    });
+    const mesh = solid(new Mesh(joined(shapes), paint));
     mesh.name = name;
-    mesh.position.copy(source.position);
-    mesh.quaternion.copy(source.quaternion);
-    mesh.scale.copy(source.scale);
-    if (style.outline !== undefined) addOutline(mesh, style.outline);
-    root.add(mesh);
-    meshes.set(name, mesh);
-  }
-  const body = ['ferris_kiosk_plinth', 'ferris_kiosk_walls', 'ferris_kiosk_posts', 'ferris_kiosk_ledge', 'ferris_kiosk_eave', 'ferris_kiosk_roof'].map(
-    (name) => meshes.get(name) as Mesh,
-  );
+    if (outline > 0) addOutline(mesh, outline);
+    return mesh;
+  };
+  const booth = piece('ferris-kiosk-booth', BOOTH, 0.02);
+  const fins = piece('ferris-kiosk-fins', FINS, 0.02);
+  const post = piece('ferris-gate-post', POST, 0.02);
+  const beam = piece('ferris-gate-beam', BEAM, 0.02);
+  // By itself: in one hull with the walls it held up a slope from its edge to the eave, which she could stand on.
+  const ledge = piece('ferris-kiosk-ledge', ['ferris_kiosk_ledge'], 0.02);
+  root.add(booth, ledge, fins, piece('ferris-kiosk-lining', LINING, 0), piece('ferris-kiosk-planet', PLANET, 0.015));
+  way.add(post, beam);
   return {
     root,
-    body,
+    way,
+    solids: [
+      { mesh: booth, as: 'hull' },
+      { mesh: ledge, as: 'hull' },
+      { mesh: fins, as: 'mesh' },
+      { mesh: post, as: 'hull' },
+      { mesh: beam, as: 'hull' },
+    ],
     height: visibleBounds(root).top,
     dispose: () => disposeTree(root),
   };

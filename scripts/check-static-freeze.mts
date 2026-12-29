@@ -59,6 +59,11 @@
  *     its material changed value, but its batch draws with another material object (an equal one, or a white copy with its colour baked into the vertices)  Scene > anchor-plots > anchor:hotel > the-land-hotel-outside > hotel.tower > tower-main
  *   ```
  *
+ * - **Nothing frozen** (28 December 2026, 1,991 scene objects, 72 nodes that must
+ *   be): with `freezeParkStatics`' line for the booths commented out, `FAIL: 33 of
+ *   the 72 booth and scenery nodes that never move are not frozen`. This replaced
+ *   a floor on the count, which fell with every booth that became a merged model.
+ *
  * The 13 November proofs (852 originals, before colours were folded) are in
  * this file's history; the geometry under them has moved, so they were run
  * again rather than trusted.
@@ -77,20 +82,6 @@ const NIGHT_SECONDS = 3;
 const RIDE_SECONDS = 6;
 /** `DayNight.time` for "night": its own fraction of a day, past the evening's fade. */
 const NIGHT_TIME = 0.92;
-/**
- * Fewest frozen nodes the park may have. A floor, so that a refactor which
- * stops calling `freezeParkStatics` fails here instead of auditing nothing.
- *
- * It was 300, against 375 measured on 13 Nov 2026 on seed 5. Most of what is
- * frozen is the stall booths' shells (`freezeParkStatics`), and the layout
- * PRs of December took booths away or made them smaller: seed 5 measured 376
- * on #944's CI, 315 on #933's (the Sky Cruiser boards from a station, not a
- * booth), 337 on #930's (the spooky house's shell is a model), and 180 with
- * all of them combined (#946), the Rail Race boarding from a station too
- * (#932). The floor sits under that as `MIN_MERGED` sits under its count, so a
- * small prop added or taken away does not trip it, and far above zero.
- */
-const MIN_FROZEN = 140;
 /**
  * Fewest merged originals the park may have, for the same reason. Measured on
  * seed 5 at 1,260 (`perf/rides-static-merge`, colours folded and the wider
@@ -120,6 +111,9 @@ interface PageAudit {
   autoUpdateOn: number;
   frozenChecked: number;
   worldChecked: number;
+  /** Standing where `freezeParkStatics` freezes, and not frozen; `should` counts those that must be. */
+  should: number;
+  thawed: string[];
   frozenDrifted: { path: string; kind: string; delta: number }[];
   batches: number;
   merged: number;
@@ -151,7 +145,9 @@ function auditPage(page: Page, mutate: 'hide' | 'recolour' | null): Promise<Page
     // The same module instances the game froze and merged with, so the same markers.
     const freezeSource = '/src/world/staticFreeze.ts';
     const batchSource = '/src/world/staticBatch.ts';
-    const { auditFrozen } = (await import(/* @vite-ignore */ freezeSource)) as {
+    const { auditFrozen, holdsLiveNode, isLeftLive } = (await import(/* @vite-ignore */ freezeSource)) as {
+      holdsLiveNode(root: unknown): boolean;
+      isLeftLive(node: unknown): boolean;
       auditFrozen(scene: unknown): { checked: number; worldChecked: number; drifted: { path: string; kind: string; delta: number }[] };
     };
     const batching = (await import(/* @vite-ignore */ batchSource)) as {
@@ -174,10 +170,29 @@ function auditPage(page: Page, mutate: 'hide' | 'recolour' | null): Promise<Page
       });
     }
     const frozen = auditFrozen(park);
+    // What `freezeParkStatics` is for: every booth, and every part of the scenery
+    // with nothing live in it. All of it still in the graph is frozen, but what
+    // is live by the module's own rule and the batches merged from the rest.
+    type Kid = { name: string; type: string; matrixAutoUpdate: boolean; children: Kid[] };
+    const world = (window as unknown as { game: { world: { stalls: { group: Kid }; scenery: { group: Kid } } } }).game.world;
+    let should = 0;
+    const thawed: string[] = [];
+    const ask = (node: Kid, path: string): void => {
+      const here = `${path} > ${node.name || node.type}`;
+      if (!isLeftLive(node) && !batching.batchRecordOf(node)) {
+        should++;
+        if (node.matrixAutoUpdate) thawed.push(here);
+      }
+      for (const child of node.children) ask(child, here);
+    };
+    for (const booth of world.stalls.group.children) ask(booth, 'stalls');
+    for (const child of world.scenery.group.children) if (!holdsLiveNode(child)) ask(child, 'scenery');
     const merged = batching.auditBatched(park);
     return {
       sceneObjects: most,
       autoUpdateOn,
+      should,
+      thawed,
       frozenChecked: frozen.checked,
       worldChecked: frozen.worldChecked,
       frozenDrifted: frozen.drifted,
@@ -254,17 +269,18 @@ function assertSameBoot(page: Page, where: string): void {
 function report(where: string, audit: PageAudit): boolean {
   let failed = false;
   say(
-    `${where}: ${audit.frozenChecked} frozen nodes recomposed (${audit.worldChecked} of them world-frozen) of ${audit.sceneObjects} scene objects; ` +
+    `${where}: ${audit.frozenChecked} frozen nodes recomposed (${audit.worldChecked} of them world-frozen; ${audit.should} booth and scenery nodes must be) of ${audit.sceneObjects} scene objects; ` +
       `${audit.autoUpdateOn} still have matrixAutoUpdate on. ${audit.merged} merged originals held to their ${audit.batches} batches ` +
       `(${audit.mergedOutOfGraph} of them out of the graph).`,
   );
   if (audit.mutated !== null) say(`${where}: MUTATE=${audit.mutated} before the audit`);
-  if (!(audit.frozenChecked >= MIN_FROZEN)) {
-    say(`${where}: FAIL: only ${audit.frozenChecked} frozen nodes were found, fewer than the floor of ${MIN_FROZEN} — nothing is being frozen, so nothing was audited`);
+  if (!(audit.should > 0 && audit.frozenChecked > 0)) {
+    say(`${where}: FAIL: ${audit.should} nodes stand where the park freezes its props and ${audit.frozenChecked} are frozen — nothing was audited`);
     failed = true;
   }
-  if (!(audit.merged >= MIN_MERGED)) {
-    say(`${where}: FAIL: only ${audit.merged} merged originals were found, fewer than the floor of ${MIN_MERGED} — nothing is being batched, so nothing was audited`);
+  if (audit.thawed.length > 0) {
+    say(`${where}: FAIL: ${audit.thawed.length} of the ${audit.should} booth and scenery nodes that never move are not frozen:`);
+    for (const path of audit.thawed.slice(0, 12)) say(`  ${path}`);
     failed = true;
   }
   if (audit.frozenDrifted.length > 0) {

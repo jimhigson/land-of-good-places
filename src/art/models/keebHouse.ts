@@ -69,6 +69,7 @@ export function createKeebHouseExterior(): KeebHouseExterior {
     const colour = KEEB_HOUSE_COLOURS[name];
     const mesh = new Mesh(parts.get(name)!.geometry, toonMaterial(colour, LIT.has(name) ? { emissive: colour, emissiveIntensity: 0.7 } : {}));
     mesh.name = `keebHouse:${name}`;
+    mesh.position.copy(parts.get(name)!.position);
     solid(mesh);
     if (HUNG.has(name)) {
       mesh.userData['swings'] = true;
@@ -86,7 +87,7 @@ export function createKeebHouseExterior(): KeebHouseExterior {
       { meshes: of('ring', 'dome', 'arch', 'hall'), shape: 'mesh', what: "Keeb-Kerb's house" },
       { meshes: of('door'), shape: 'hull', what: "Keeb-Kerb's door" },
       { meshes: of('chimney'), shape: 'hull', what: "Keeb-Kerb's chimney" },
-      { meshes: of('cap_a', 'cap_b'), shape: 'hull', what: "Keeb-Kerb's chimney" },
+      { meshes: of('cap_topLeft', 'cap_topRight', 'cap_bottomRight', 'cap_bottomLeft'), shape: 'hull', what: "Keeb-Kerb's chimney" },
       { meshes: of('frame', 'glass'), shape: 'mesh', what: "Keeb-Kerb's window" },
     ],
     openDoor(share: number): void {

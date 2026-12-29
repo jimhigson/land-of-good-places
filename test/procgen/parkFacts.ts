@@ -1207,6 +1207,8 @@ export interface ParkFacts {
   };
   readonly routes: readonly RouteFact[];
   readonly exits: readonly ExitFact[];
+  /** Where the ferris wheel's own code sets her down (`exit.ts`), which its node among {@link exits} must be. */
+  readonly ferrisSetsDownAt: { readonly x: number; readonly z: number };
   /** The destination graph `paths.ts` grows the network from. */
   readonly pathNodes: readonly PathNodeFact[];
   /** Its paved edges, each with the ribbon that was drawn for it. */
@@ -3354,6 +3356,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   // rather than off `coaster/plan.ts`/`ferrisWheel/exit.ts` directly, so this
   // measures what the graph actually contains rather than restating the plan
   // that was meant to produce it.
+  const { FERRIS_WHEEL_EXIT } = await import('../../src/minigames/ferrisWheel/exit.ts');
   const exits: ExitFact[] = pathNodes
     .filter((node) => node.kind === 'exit')
     .map((node) => ({ id: node.id, x: node.x, z: node.z }));
@@ -4455,6 +4458,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     plantedInstancesSwept,
     treelineCorners,
     exits,
+    ferrisSetsDownAt: { x: FERRIS_WHEEL_EXIT.x, z: FERRIS_WHEEL_EXIT.z },
     pathNodes,
     pathEdges,
     pathConnectivityEdges,

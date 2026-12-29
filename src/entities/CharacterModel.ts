@@ -135,6 +135,11 @@ export class CharacterModel {
     this.kid.setFacePaint(design);
   }
 
+  /** Her face red: see {@link KidHandle.flush}. */
+  flush(up: number, strength: number): void {
+    this.kid.flush(up, strength);
+  }
+
   /**
    * Secondary motion the model owns rather than the animator: today that is
    * the simulated ponytail, and nothing else.
