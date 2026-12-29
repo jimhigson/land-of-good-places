@@ -9,6 +9,8 @@ import {
   type Material,
   type Texture,
 } from 'three';
+import { crowdShirtMaterial, footballColours, isFootball, shirtCode, shirtTrim, type CrowdClothes } from '../../art/models/shirts';
+import { hangSkirt, SKIRT_HANGER } from '../../art/models/skirt';
 import { createKid } from '../../art/models/kid';
 import { wheelchairRoller } from '../../art/models/wheelchair';
 import { CROWD_HAIR_STYLES, styleUnderHat, type HairStyle } from '../../art/models/hair';
@@ -46,12 +48,14 @@ import type { NpcAvatar, NpcWheelchair } from './npcAvatar';
 const SENTINEL_SKIN = 0xff0000;
 const SENTINEL_HAIR = 0x00ff00;
 const SENTINEL_OUTFIT = 0x0000ff;
+const SENTINEL_SLEEVES = 0x00ffff;
+const SENTINEL_SKIRT = 0x8000ff;
 const SENTINEL_SHOE = 0xffff00;
 const SENTINEL_BAG = 0xff00ff;
 
 /** The two shades `kid.ts` derives, computed exactly as it computes them. */
 const SENTINEL_HAIR_DARK = new Color(SENTINEL_HAIR).multiplyScalar(0.86).getHex();
-const SENTINEL_OUTFIT_DARK = new Color(SENTINEL_OUTFIT).multiplyScalar(0.82).getHex();
+const SENTINEL_OUTFIT_DARK = shirtTrim(SENTINEL_OUTFIT);
 const SENTINEL_BAG_DARK = new Color(SENTINEL_BAG).multiplyScalar(0.82).getHex();
 
 export type ColourRole =
@@ -60,6 +64,9 @@ export type ColourRole =
   | 'hairDark'
   | 'outfit'
   | 'outfitDark'
+  | 'sleeves'
+  | 'collar'
+  | 'skirt'
   | 'shoe'
   | 'bag'
   | 'bagDark'
@@ -73,6 +80,8 @@ export interface KidColours {
   readonly outfit: number;
   readonly shoe: number;
   readonly bag: number;
+  /** Her shirt and skirt (`crowdClothes`); a plain shirt and no skirt without. */
+  readonly clothes?: CrowdClothes;
 }
 
 /** Node names stamped on the prototype so each member can find its joints. */
@@ -252,6 +261,9 @@ export class KidCrowd {
   private readonly portraitMaterials = new Map<number, Material>();
   /** Everybody is in a Santa hat (`KidOptions.seasonalHat`), so nobody's hair may be one no hat fits over. */
   private readonly inHats: boolean;
+  /** Her shirt's hem and her skirt: she wears one of them. And every part of every bag. */
+  private readonly bottoms: { readonly hem: number; readonly skirt: number };
+  private readonly bagParts: readonly number[];
   /**
    * The wheelchair, on a crowd built {@link KidCrowdOptions.wheelchairs}: its
    * part indices (shown only on a child who uses one), the way from the
@@ -271,6 +283,9 @@ export class KidCrowd {
       skin: SENTINEL_SKIN,
       hair: SENTINEL_HAIR,
       outfit: SENTINEL_OUTFIT,
+      outfitArms: SENTINEL_SLEEVES,
+      clothes: { shirt: 'plain', name: '', skirt: SENTINEL_SKIRT },
+      everyBottom: true,
       shoe: SENTINEL_SHOE,
       backpackColour: SENTINEL_BAG,
       hairStyle: PROTOTYPE_STYLE,
@@ -428,9 +443,10 @@ export class KidCrowd {
     if (far) for (const mesh of chairMeshes) mesh.geometry = lowDetailGeometry(mesh.geometry, LOD_LOW_TOLERANCE_M, false);
     const inHead = new Set<Object3D>();
     handle.head.traverse((part) => inHead.add(part));
+    const shirtMaterial = crowdShirtMaterial();
     this.crowd = new InstancedCrowd(this.prototype, capacity, {
       materialsFor: (source) =>
-        source === faceMesh && faceMaterials.length > 0 ? faceMaterials : [bodyMaterial],
+        source === faceMesh && faceMaterials.length > 0 ? faceMaterials : source.name === 'torso' ? [shirtMaterial] : [bodyMaterial],
       castShadowFor: (source) => options.shadows !== false && casters.has(source),
       receiveShadow: false,
       ...(far ? { farToleranceFor: (source: Mesh) => (chairMeshes.has(source) ? LOD_LOW_TOLERANCE_M : inHead.has(source) && !source.name.startsWith('ear') ? far.head : far.body) } : {}),
@@ -439,6 +455,8 @@ export class KidCrowd {
     const sources = this.crowd.partSources;
     this.facePartIndex = faceMesh ? sources.indexOf(faceMesh) : -1;
     this.roles = sources.map((source) => classify(source, source === faceMesh));
+    this.bottoms = { hem: sources.findIndex((source) => source.name === 'hem'), skirt: sources.findIndex((source) => source.name === 'skirt') };
+    this.bagParts = handle.backpackParts.map((part) => sources.indexOf(part.mesh as Mesh)).filter((index) => index >= 0);
     this.fixedColours = sources.map((source) => materialColour(source));
     this.inHats = handle.seasonalHatParts.length > 0;
 
@@ -516,14 +534,22 @@ export class KidCrowd {
     member.root.scale.setScalar(scale);
 
     for (let part = 0; part < this.roles.length; part += 1) {
-      this.crowd.setPartColour(member, part, this.colourFor(part, colours));
+      const code = this.roles[part] === 'outfit' && colours.clothes ? shirtCode(colours.clothes) : 0;
+      this.crowd.setPartColour(member, part, this.colourFor(part, colours), code);
     }
+    const skirted = (colours.clothes?.skirt ?? null) !== null;
+    member.shown[skirted ? this.bottoms.hem : this.bottoms.skirt] = 0;
 
     for (const part of this.hiddenParts.get(hairStyle) ?? []) member.shown[part] = 0;
     for (const part of this.hiddenBags.get(backpack) ?? []) member.shown[part] = 0;
     for (const part of this.hiddenShoes.get(shoe) ?? []) member.shown[part] = 0;
 
+    // No bag over the name on her back; one hangs on a wheelchair out of its way.
+    if (colours.clothes && isFootball(colours.clothes.shirt) && !wheelchair) for (const part of this.bagParts) member.shown[part] = 0;
+
     const rig = resolveRig(member.root);
+    const hanger = member.root.getObjectByName(SKIRT_HANGER);
+    if (hanger && skirted) hangSkirt(hanger, rig.leftLeg, rig.rightLeg);
     const facePart = this.facePartIndex;
     const chair = this.seatInWheelchair(member, rig, backpack, wheelchair);
 
@@ -626,6 +652,7 @@ export class KidCrowd {
   }
 
   private colourFor(part: number, colours: KidColours): number {
+    const football = colours.clothes && footballColours(colours.clothes);
     switch (this.roles[part]) {
       case 'skin':
         return colours.skin;
@@ -634,9 +661,18 @@ export class KidCrowd {
       case 'hairDark':
         return new Color(colours.hair).multiplyScalar(0.86).getHex();
       case 'outfit':
-        return colours.outfit;
+        return football?.body ?? colours.outfit;
+      case 'sleeves':
+        return football?.sleeves ?? colours.outfit;
+      case 'skirt':
+        return colours.clothes?.skirt ?? colours.outfit;
+      case 'collar':
+        if (football) return football.collar;
+        return shirtTrim(colours.outfit);
       case 'outfitDark':
-        return new Color(colours.outfit).multiplyScalar(0.82).getHex();
+        // The hem: a football shirt's is its own colour.
+        if (football) return football.body;
+        return shirtTrim(colours.outfit);
       case 'shoe':
         return colours.shoe;
       case 'bag':
@@ -677,7 +713,11 @@ function classify(mesh: Mesh, isFace: boolean): ColourRole {
     case SENTINEL_OUTFIT:
       return 'outfit';
     case SENTINEL_OUTFIT_DARK:
-      return 'outfitDark';
+      return mesh.name === 'collar' ? 'collar' : 'outfitDark';
+    case SENTINEL_SLEEVES:
+      return 'sleeves';
+    case SENTINEL_SKIRT:
+      return 'skirt';
     case SENTINEL_SHOE:
       return 'shoe';
     case SENTINEL_BAG:

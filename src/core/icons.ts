@@ -83,6 +83,9 @@ const DRAWINGS = {
   // ---- controls and marks
   left: shape('M16.500 4.500 6.500 12l10 7.500z', YELLOW),
   right: shape('M7.500 4.500 17.500 12l-10 7.500z', YELLOW),
+  // There is more this way: a `<` and a `>`.
+  before: line('M15 4.500 7.500 12l7.500 7.500', INK, 6.400) + line('M15 4.500 7.500 12l7.500 7.500', YELLOW, 3.200),
+  after: line('M9 4.500 16.500 12 9 19.500', INK, 6.400) + line('M9 4.500 16.500 12 9 19.500', YELLOW, 3.200),
   pause: box(5, 4, 5.500, 16, 1.800, PINK) + box(13.500, 4, 5.500, 16, 1.800, PINK),
   hop: shape('M12 3 4.500 11.500H9V20h6v-8.500h4.500z', YELLOW),
   down: shape('M12 21 4.500 12.500H9V4h6v8.500h4.500z', YELLOW),
@@ -373,6 +376,10 @@ const DRAWINGS = {
     disc(17, 13, 4.500, GLASS) +
     line('M11.500 12.200c.7-.5 1.300-.5 1 0', INK, 1.400) +
     line('M2.500 12.500 2 9M21.500 12.500 22 9', INK, 1.400),
+  skirt:
+    shape('M8 5h8l5.200 13.500c-3 2-15.400 2-18.400 0z', VIOLET) +
+    shape('M7.600 3.500h8.800V7H7.600z', PINK) +
+    line('M9.500 10L8 17M12 10v7.500M14.500 10L16 17'),
   shirt: shape('M8 3 2.800 6.200l2.200 5 3-1V21h8V10.200l3 1 2.200-5L16 3c0 2-1.800 3.200-4 3.200S8 5 8 3z', PINK),
   eye:
     shape('M2 12c3-5 7-6.200 10-6.200s7 1.200 10 6.200c-3 5-7 6.200-10 6.200S5 17 2 12z', SHINE) +
