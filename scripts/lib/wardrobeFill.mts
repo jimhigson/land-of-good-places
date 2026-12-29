@@ -156,11 +156,12 @@ const HAT_STEP = 0.76;
 /** The widest and tallest a hat may be on its shelf. */
 const HAT_ROOM = { wide: 0.68, high: 0.58 } as const;
 
-const SHOES: readonly (readonly [ShoeKind, number])[] = [
-  ['sparkle', PALETTE.markerPink],
-  ['ripika', PALETTE.markerLemon],
-  ['sandal', PALETTE.flowerViolet],
-  ['plain', PALETTE.shoe],
+/** A pair, its colour, how far along, and whether it is on the floor. */
+const SHOES: readonly (readonly [ShoeKind, number, number, boolean])[] = [
+  ['sparkle', PALETTE.markerPink, -0.9, false],
+  ['ripika', PALETTE.markerLemon, -0.64, true],
+  ['sandal', PALETTE.flowerViolet, 0.64, true],
+  ['plain', PALETTE.shoe, 0.9, false],
 ];
 const SHOE_SCALE = 0.62;
 const SKIRTS = [PALETTE.markerLemon, PALETTE.markerPink, PALETTE.markerMint, PALETTE.markerSky] as const;
@@ -230,11 +231,12 @@ export function wardrobeGoods(): Piece[] {
   RIGHT_HATS.forEach((kind, i) => hat(kind, -sideX, backZ + 1.12 + i * HAT_STEP, 0.6));
   LEFT_HATS.forEach((kind, i) => hat(kind, sideX, backZ + 1.12 + i * HAT_STEP, -0.6));
 
-  // The shoes, in pairs along the low shelf.
-  SHOES.forEach(([kind, colour], i) => {
+  // The shoes, in pairs: two along the low shelf, where they show past her, and
+  // two on the floor either side of her heels, where the camera comes down for them.
+  SHOES.forEach(([kind, colour, x, onFloor]) => {
     const shoe = modelShape(createShoe(kind, colour).root, SHOE_SCALE);
-    const x = (i - (SHOES.length - 1) / 2) * 0.6;
-    for (const side of [-1, 1]) put(`shoe ${kind}`, shoe.clone().applyMatrix4(stand(x + side * 0.125, SHOE_SHELF_TOP, backZ + SHOE_SHELF_DEEP / 2 + 0.02, side * 0.1, SHOE_SCALE)));
+    const [y, z] = onFloor ? [0.012, -2.95] : [SHOE_SHELF_TOP, backZ + SHOE_SHELF_DEEP / 2 + 0.02];
+    for (const side of [-1, 1]) put(`shoe ${kind}`, shoe.clone().applyMatrix4(stand(x + side * 0.125, y, z, side * 0.1, SHOE_SCALE)));
   });
 
   // The bags, on their pegs by the door.
