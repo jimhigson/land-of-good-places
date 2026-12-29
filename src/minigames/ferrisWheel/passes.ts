@@ -75,6 +75,11 @@ const WIDE = ripika(WIDE_REST);
 
 const keysOf = (id: FriendId, upright: boolean): readonly Key[] => (id === 'ripika' ? (upright ? UPRIGHT : WIDE) : OTHERS[id]);
 
+/** Just before it comes up to her, on the ride's clock; null for a thing that is none of them. */
+export function justBefore(id: string): number | null {
+  return id === 'ripika' || Object.hasOwn(OTHERS, id) ? SPACE_FROM + keysOf(id as FriendId, false)[0]![0] + 0.5 : null;
+}
+
 /** It is out there. */
 export function passing(id: FriendId, clock: number): boolean {
   const keys = keysOf(id, false);

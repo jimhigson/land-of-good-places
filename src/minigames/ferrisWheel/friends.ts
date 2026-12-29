@@ -13,17 +13,17 @@ import {
   Object3D,
   Quaternion,
   SphereGeometry,
-  TorusGeometry,
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { Rng, TAU, clamp01, damp } from '../../core/mathUtils';
-import { addOutline, decal, disposeTree, solid, toonMaterial, GLOW } from '../../art/style/materials';
-import { createFacePatch } from '../../art/style/faces';
-import { blob, stub } from '../../art/style/asset';
+import { Rng, TAU, clamp01, damp, lerp, smoothstep } from '../../core/mathUtils';
+import { disposeTree, solid, toonMaterial, GLOW } from '../../art/style/materials';
+import type { Expression } from '../../art/style/faces';
 import { createRipika } from '../../art/models/ripika';
+import { createSpaceAlien } from '../../art/models/spaceAlien';
 import { createSpaceTurtle } from '../../art/models/spaceTurtle';
 import { notToon } from '../../art/style/notToon';
+import { GONDOLA_EYE } from './carPlan';
 import { joined, painted } from './paintedShape';
 
 /**
@@ -106,142 +106,37 @@ function starlit(root: Object3D): void {
   });
 }
 
-/** The glass over the pilot, metres; and the pilot, big enough to see its face from her car. */
-const DOME = 1.85;
-const PILOT_SIZE = 1.62;
-const PILOT_Y = -0.42;
+/** Between so far off and so near its arm goes up to wave to her, metres. */
+const WAVES_FROM = 28;
+const WAVES_AT = 13;
+/** Waves a second: as it comes, and once she has waved to it. */
+const WAVE_RATE = 1.05;
+const HAPPY_WAVE_RATE = 1.7;
+/** Seconds to a blink, and how long it is. */
+const BLINK_EVERY = 3.4;
+const BLINK = 0.13;
 
+/** It waves to her as it comes up; and when she waves to it, with both arms. */
 export function createAlienSaucer(): SpaceFriend {
-  const root = new Group();
+  const alien = createSpaceAlien();
+  const { root } = alien;
   root.name = 'ferris:alien';
   root.visible = false;
 
-  const shell = toonMaterial(PALETTE.markerSky);
-  const shellDeep = toonMaterial(PALETTE.buildingRoofDeep);
-  const glass = toonMaterial(PALETTE.glassTint, { transparent: true, opacity: 0.42 });
-  const skin = toonMaterial(PALETTE.markerMint);
-  const skinDeep = toonMaterial(PALETTE.buildingTrimDeep);
-
-  // --- the saucer -------------------------------------------------------------
-  const hull = solid(new Mesh(new SphereGeometry(2.6, 16, 8), shell));
-  hull.scale.set(1, 0.28, 1);
-  root.add(hull);
-  addOutline(hull, 0.03);
-
-  const underside = solid(new Mesh(new SphereGeometry(1.5, 16, 8), shellDeep));
-  underside.scale.set(1, 0.5, 1);
-  underside.position.y = -0.5;
-  root.add(underside);
-
-  // Lamps around the rim, glowing like every bulb in this park.
-  const lampMaterial = toonMaterial(PALETTE.markerLemon, { glow: GLOW });
-  const lamps: Mesh[] = [];
-  for (let i = 0; i < 8; i += 1) {
-    const angle = (i / 8) * TAU;
-    const lamp = decal(new Mesh(new SphereGeometry(0.19, 10, 5), lampMaterial));
-    lamp.position.set(Math.cos(angle) * 2.4, -0.12, Math.sin(angle) * 2.4);
-    root.add(lamp);
-    lamps.push(lamp);
-  }
-
-  const dome = decal(new Mesh(new SphereGeometry(DOME, 16, 6, 0, TAU, 0, Math.PI / 2), glass));
-  dome.position.y = 0.18;
-  root.add(dome);
-
-  const domeRing = solid(new Mesh(new TorusGeometry(DOME, 0.12, 6, 24), shellDeep));
-  domeRing.rotation.x = Math.PI / 2;
-  domeRing.position.y = 0.18;
-  root.add(domeRing);
-
-  // --- the pilot ---------------------------------------------------------------
-  const pilot = new Group();
-  pilot.position.y = PILOT_Y;
-  pilot.scale.setScalar(PILOT_SIZE);
-  root.add(pilot);
-
-  const body = blob(0.44, skin, [1, 1.05, 0.92]);
-  body.position.y = 0.34;
-  pilot.add(body);
-  addOutline(body, 0.014);
-
-  const head = new Group();
-  head.position.y = 0.86;
-  pilot.add(head);
-
-  // Big skull, small chin: the head is 60% of the pilot, which is where all the
-  // cuteness in this park comes from (ART_DIRECTION §4).
-  const skullRadius = 0.46;
-  const skull = blob(skullRadius, skin, [1.12, 0.94, 1]);
-  head.add(skull);
-  addOutline(skull, 0.014);
-
-  const face = createFacePatch({
-    radius: skullRadius,
-    spreadX: 1.9,
-    spreadY: 1.9,
-    tilt: 0.18,
-    size: 512,
-    eyeY: 0.44,
-    eyeGap: 0.5,
-    eyeW: 0.135,
-    eyeH: 0.18,
-    mouth: 'bigSmile',
-    mouthW: 0.09,
-    mouthDrop: 0.24,
-    blush: PALETTE.markerMint,
-    blushStyle: 'soft',
-    blushR: 0.1,
-    iris: PALETTE.markerLilac,
-  });
-  face.mesh.scale.set(1.12, 0.94, 1);
-  head.add(face.mesh);
-
-  // Two antennae with bobbles, one longer than the other — nothing is plumb.
-  const antennae: Group[] = [];
-  for (const side of [-1, 1] as const) {
-    const antenna = new Group();
-    antenna.position.set(side * 0.2, 0.36, -0.02);
-    antenna.rotation.z = side * 0.34;
-    head.add(antenna);
-
-    const stalk = solid(new Mesh(new CylinderGeometry(0.035, 0.045, side < 0 ? 0.42 : 0.34, 8), skinDeep));
-    stalk.position.y = side < 0 ? 0.21 : 0.17;
-    antenna.add(stalk);
-
-    const bobble = solid(new Mesh(new SphereGeometry(0.11, 10, 5), toonMaterial(PALETTE.markerLemon)));
-    bobble.position.y = side < 0 ? 0.46 : 0.38;
-    antenna.add(bobble);
-    antennae.push(antenna);
-  }
-
-  const arms: Group[] = [];
-  for (const side of [-1, 1] as const) {
-    const arm = new Group();
-    arm.position.set(side * 0.42, 0.52, 0.02);
-    pilot.add(arm);
-
-    const limb = stub(0.075, 0.2, skin);
-    limb.position.y = -0.14;
-    arm.add(limb);
-
-    const hand = blob(0.11, skinDeep, [1, 0.95, 1]);
-    hand.position.y = -0.3;
-    arm.add(hand);
-    arms.push(arm);
-  }
-
-  const hit = hitSphere(3.4);
+  const hit = hitSphere(3);
   root.add(hit);
-  starlit(root);
 
   let waveTimer = 0;
   let greetedYet = false;
   let presence = 0;
+  let joy = 0;
+  let beat = 0;
+  let expression: Expression = 'neutral';
 
   return {
     id: 'alien',
     root,
-    reach: 2.6,
+    reach: 2.3,
     hitTarget: hit,
     get greetable(): boolean {
       return presence > 0.6;
@@ -257,7 +152,6 @@ export function createAlienSaucer(): SpaceFriend {
     wave(): void {
       waveTimer = WAVE_SECONDS;
       greetedYet = true;
-      face.setExpression('happy');
     },
 
     setPresence(next: number): void {
@@ -268,46 +162,19 @@ export function createAlienSaucer(): SpaceFriend {
     update(dt: number, elapsed: number): void {
       if (!root.visible) return;
 
-      if (waveTimer > 0) {
-        waveTimer = Math.max(0, waveTimer - dt);
-        if (waveTimer === 0) face.setExpression('neutral');
+      waveTimer = Math.max(0, waveTimer - dt);
+      joy = damp(joy, waveTimer > 0 ? 1 : 0, 0.13, dt);
+      beat += dt * TAU * lerp(WAVE_RATE, HAPPY_WAVE_RATE, joy);
+      const wanted = waveTimer > 0 ? 'happy' : elapsed % BLINK_EVERY < BLINK ? 'blink' : 'neutral';
+      if (wanted !== expression) {
+        expression = wanted;
+        alien.setExpression(wanted);
       }
-      const excited = waveTimer > 0 ? 1 : 0;
-
-      // The saucer rocks gently and bobs; when waved at it bounces.
-      root.rotation.z = Math.sin(elapsed * 0.9) * 0.07 + Math.sin(elapsed * 7) * 0.05 * excited;
-      root.rotation.x = Math.cos(elapsed * 0.7) * 0.05;
-      pilot.position.y = PILOT_Y + Math.sin(elapsed * 2.4) * 0.03 + excited * 0.06;
-
-      // The near arm waves: a big slow arc normally, a fast happy one when
-      // somebody has just waved first.
-      const nearArm = arms[1];
-      const farArm = arms[0];
-      const rate = excited > 0 ? 9 : 1.8;
-      const swing = Math.sin(elapsed * rate);
-      if (nearArm) {
-        nearArm.rotation.z = -1.5 - swing * (excited > 0 ? 0.6 : 0.35);
-        nearArm.rotation.x = 0.2;
-      }
-      if (farArm) farArm.rotation.z = 0.35 + Math.sin(elapsed * 1.2) * 0.12;
-
-      for (let i = 0; i < antennae.length; i += 1) {
-        const antenna = antennae[i];
-        if (!antenna) continue;
-        antenna.rotation.x = Math.sin(elapsed * 3 + i * 1.7) * (0.12 + excited * 0.25);
-      }
-
-      // The rim lamps chase round the saucer.
-      for (let i = 0; i < lamps.length; i += 1) {
-        const lamp = lamps[i];
-        if (!lamp) continue;
-        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 4 - (i / lamps.length) * TAU * 2);
-        lamp.scale.setScalar(0.7 + pulse * 0.6);
-      }
+      alien.pose(elapsed, smoothstep(WAVES_FROM, WAVES_AT, root.position.distanceTo(GONDOLA_EYE)), joy, beat);
     },
 
     dispose(): void {
-      disposeTree(root);
+      alien.dispose();
     },
   };
 }
