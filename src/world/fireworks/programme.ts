@@ -71,7 +71,7 @@ export const SHOTS: readonly Shot[] = [
   picture('ripika', 3, 17, 0xffd63f),
   { kind: 'reaction', take: 2, seconds: 4, moods: ['clapping', 'cheering', 'clapping'], jumping: 0.6 },
   { kind: 'shoulder', take: 2, seconds: 6, moods: ['pointing', 'cheering', 'gazing'], jumping: 0.15, piece: { kind: 'star', after: 1.1, size: 18, colour: 0xffd45e } },
-  picture('train', 4, 20, 0xef5a52),
+  picture('train', 4, 18.5, 0xef5a52),
   // The finale.
   { kind: 'drone', take: 2, seconds: 5.5, moods: ['cheering', 'clapping'], jumping: 0.5 },
   { kind: 'shoulder', take: 0, seconds: 5, moods: ['cheering', 'pointing', 'clapping'], jumping: 0.3 },

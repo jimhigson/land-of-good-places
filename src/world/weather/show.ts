@@ -36,6 +36,9 @@ const ROOF_OVER = 1.6;
 /** How wide a gap a person, a pet and a train's car leave in the mist, metres squared. */
 const PARTS = { person: 1.5, pet: 0.7, car: 3.5 } as const;
 
+/** The most of an audience that hold one. */
+const MOST_WATCHING = 32;
+
 /** Whoever holds one, as both she and the crowd's children are. */
 type Body = Player | NpcCharacter;
 
@@ -110,7 +113,7 @@ export class WeatherShow {
     this.audience = audience;
     this.roof = new RoofMap(physics);
     this.rain = new Rain(this.roof.texture);
-    this.umbrellas = new Umbrellas(crowd.length + 1);
+    this.umbrellas = new Umbrellas(Math.max(crowd.length, MOST_WATCHING) + 1);
     this.steam = new Steam(physics);
     this.bows = new SprayBows(sprays);
     this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group, this.mist.group, this.pollen.group];

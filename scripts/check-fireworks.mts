@@ -17,13 +17,17 @@
  * 3. **It has the sky to itself**: no other shell bursts while it hangs.
  * 4. **It falls**: every spark bends down at every moment, and none stands still. And so
  *    it does, only slower, for a child who has asked for less motion.
- * 5. **The shader**, for the fireworks and for the ferris wheel's fire, declares all it uses.
+ * 5. **By night only**: by day she is told so and nothing starts. From her press until
+ *    she is let go, at the end or before, the clock reads the same, and then goes on.
+ * 6. **In rain and snow too**: in rain she and the crowd are under umbrellas, none of them
+ *    before a picture, and every measure above holds; in snow there are none.
+ * 7. **The shader**, for the fireworks and for the ferris wheel's fire, declares all it uses.
  *
  * Control first: the same measures, with the camera turned about, moved to the
  * side, and moved behind the picture, must each find fault.
  */
 import { installHeadlessDom } from './headless-dom.mjs';
-import { type InstancedBufferAttribute, type Mesh, type PerspectiveCamera, Ray, type ShaderMaterial, Sphere, Vector3 } from 'three';
+import { type InstancedBufferAttribute, type InstancedMesh, type Intersection, type Mesh, type PerspectiveCamera, Ray, Raycaster, type ShaderMaterial, Sphere, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Player } from '../src/entities/Player.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
@@ -31,6 +35,7 @@ import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layo
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 import { drawPicture } from '../src/world/fireworks/pictures.ts';
 import { buildSparkMesh } from '../src/art/effects/flyingSparks.ts';
+import { BY_DAY } from '../src/world/fireworks/FireworksShow.ts';
 import { buildSparks, FORMED } from '../src/world/fireworks/sparks.ts';
 import { PICTURES, pictureShotAt, SET_PIECES, SHELLS, SHOTS } from '../src/world/fireworks/programme.ts';
 
@@ -103,6 +108,61 @@ scene.add(player.group);
 world.attachPlayer(player as never);
 // She comes on the cat bus: off it first.
 if (player.riding) player.letGo();
+const day = world.dayNight;
+const input = { moveX: 0, moveY: 0, moveAmount: 0, manualMoveActive: false, isDown: () => false, justPressed: () => false, setMouseCaptureActive() {}, setNavigationMove() {}, setNavigationSprint() {} };
+/** The park runs for `seconds`, as the game runs it. */
+let elapsed = 1000;
+function run(seconds: number): void {
+  const dt = 1 / 30;
+  for (let t = 0; t < seconds - 1e-6; t += dt) {
+    elapsed += dt;
+    const context = { dt, elapsed, frame: Math.round(elapsed / dt), input, playerPosition: player.position, cameraForward: camera.forward };
+    quietly(() => {
+      player.update(context as never);
+      world.update(context as never);
+    });
+    physics.step(dt);
+  }
+}
+const weatherIs = (kind: 'clear' | 'rainy' | 'snowy'): void => {
+  Object.assign(world.weather, { held: kind });
+  // Eight seconds to change, and rain is gone before snow comes.
+  run(kind === 'snowy' ? 17 : 9);
+};
+
+// ------------------------------------------------------------------ by day, and the clock
+for (const hour of [8, 12, 17.7, 18.5]) {
+  day.setTimeOfDay(hour / 24);
+  if (!world.boardStallRide('fireworks')) fail('/fireworks by day did nothing at all');
+  run(0.1);
+  if (show.isRiding || show.showing) fail(`at ${hour} o'clock, by day, the show started`);
+  if (show.saying !== BY_DAY) fail(`at ${hour} o'clock she was told ${show.saying ?? 'nothing'}, not "${BY_DAY}"`);
+  if (!(day.timeOfDay > hour / 24)) fail(`at ${hour} o'clock, refused, the clock stopped`);
+  run(5);
+  if (show.saying !== null) fail('what the tables say by day is never taken away');
+}
+for (const [when, hour, leaves] of [['at nightfall, stopped early', 19, true], ['at ten, to its end', 22, false], ['just before dawn, to its end', 5.6, false]] as const) {
+  day.setTimeOfDay(hour / 24);
+  if (!world.boardStallRide('fireworks') || !show.isRiding) {
+    fail(`${when}: it is night and the show did not start`);
+    continue;
+  }
+  const pressed = [day.dayCount, day.timeOfDay].join(' ');
+  const falls = world.weather.time;
+  run(3);
+  if (!(world.weather.time > falls + 2)) fail(`${when}: the weather stood still too`);
+  if (leaves) show.endRide();
+  else {
+    show.skipTo(Infinity);
+    run(1 / 30);
+  }
+  if (show.isRiding || show.showing) fail(`${when}: it did not end`);
+  if ([day.dayCount, day.timeOfDay].join(' ') !== pressed) fail(`${when}: the clock went from ${pressed} to ${day.dayCount} ${day.timeOfDay}`);
+  const after = day.timeOfDay;
+  run(1);
+  if (!(day.timeOfDay > after && day.timeOfDay < after + 0.01)) fail(`${when}: afterwards the clock went from ${after} to ${day.timeOfDay} in a second`);
+}
+day.setTimeOfDay(22 / 24);
 if (!world.boardStallRide('fireworks') || !show.isRiding) fail('/fireworks did not start the show');
 scene.updateMatrixWorld(true);
 physics.step(1 / 60);
@@ -165,6 +225,15 @@ function offDrawing(sparks: readonly Seen[], size: number): { off: number; grown
   return { off: off[Math.floor(off.length * 0.95)]!, grown: grown / size };
 }
 
+/** Every umbrella there is up now, cloths first. */
+function umbrellas(): InstancedMesh[] {
+  return ['umbrella-cloth', 'umbrella-rainbow', 'umbrella-sticks'].map((name) => scene.getObjectByName(name) as InstancedMesh).filter((mesh) => {
+    if (!mesh) throw new Error('check:fireworks: no umbrellas in this park');
+    mesh.computeBoundingSphere();
+    return mesh.visible && mesh.count > 0;
+  });
+}
+
 /** What is wrong with the picture as `eye` has it, or nothing. */
 function wrongWith(sparks: readonly Seen[], eye: PerspectiveCamera, screen: { readonly width: number; readonly height: number }): string[] {
   const wrong = new Set<string>();
@@ -192,6 +261,14 @@ function wrongWith(sparks: readonly Seen[], eye: PerspectiveCamera, screen: { re
     const met = new Vector3();
     if (leaves.some((leaf) => ray.intersectSphere(leaf, met) && met.distanceTo(from) < reach)) wrong.add('a tree stands before it');
   });
+  const caster = new Raycaster();
+  if (umbrellas().some((mesh) => sparks.some(({ at }, i) => {
+    if (i % 5 !== 0) return false;
+    caster.set(from, at.clone().sub(from).normalize());
+    const met: Intersection[] = [];
+    mesh.raycast(caster, met);
+    return met.length > 0;
+  }))) wrong.add('an umbrella is before it');
   if (leftToRight <= 0) wrong.add('it is back to front');
   if (downToUp <= 0) wrong.add('it is upside down');
   // Its own plane, off its two furthest-apart directions.
@@ -237,7 +314,16 @@ function compiled(source: string, period: boolean): string {
   return lines.join('\n');
 }
 
-for (const kind of PICTURES) {
+for (const weather of ['clear', 'rainy'] as const) for (const kind of PICTURES) {
+  if (kind === PICTURES[0]) {
+    show.skipTo(0);
+    weatherIs(weather);
+    const [crowds, hers] = ['umbrella-cloth', 'umbrella-rainbow'].map((name) => umbrellas().find((mesh) => mesh.name === name)?.count ?? 0) as [number, number];
+    if (weather === 'clear' && crowds + hers > 0) fail(`${crowds + hers} umbrellas are up in the dry`);
+    if (weather === 'rainy' && (hers !== 1 || crowds < 8 || crowds !== show.holders.length)) fail(`in the rain she has ${hers} umbrella and the crowd ${crowds}`);
+    if (weather === 'rainy' && !(world.weather.mix.rain > 0.99)) fail(`the show stops the rain: ${world.weather.mix.rain}`);
+    say(`${weather}: ${hers} umbrella for her and ${crowds} for the crowd`);
+  }
   const piece = SET_PIECES.find((one) => one.kind === kind);
   const shotAt = pictureShotAt(kind);
   if (!piece || shotAt === null) {
@@ -289,7 +375,7 @@ for (const kind of PICTURES) {
   tryFrom('from behind', (eye) => (eye.position.copy(middle).multiplyScalar(2).sub(from), eye.lookAt(middle)), 'back to front');
   tryFrom('from the side', (eye) => (eye.position.copy(middle).addScaledVector(uniforms['uRight']!.value.clone().transformDirection(mesh.matrixWorld), 70), eye.lookAt(middle)), 'degrees from the camera');
   tryFrom('too close', (eye) => eye.position.lerp(middle, 0.7), 'out of the frame');
-  say(`${kind}: ${drawing.points.length} points, opens ${piece.at.toFixed(1)} s in, to be read for ${clearFor.toFixed(2)} s, ${grew} at its best`);
+  say(`${kind}, ${weather}: ${drawing.points.length} points, opens ${piece.at.toFixed(1)} s in, to be read for ${clearFor.toFixed(2)} s, ${grew} at its best`);
 }
 
 /**
@@ -330,6 +416,11 @@ function falls(what: string, sparks: { readonly count: number; readonly bornAt: 
 }
 /** The pictures' sparks, their wheels' and their funnel's are the ones the wind has: other shells' are not looked at. */
 falls('', { count: life.count, bornAt: (i) => (piece.getW(i) > 0 ? life.getX(i) : -1), lasts: (i) => life.getY(i), at: flown });
+
+show.skipTo(0);
+weatherIs('snowy');
+if (!show.showing || !(world.weather.mix.snow > 0.99)) fail(`the show does not go on in the snow (${world.weather.mix.snow} of it)`);
+if (umbrellas().length > 0) fail('umbrellas are up in the snow');
 
 // Asked for less motion: the same, slower. The wheels are held as they are.
 {
