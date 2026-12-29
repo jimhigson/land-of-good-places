@@ -1,31 +1,19 @@
 /**
- * **The head the glasses are built for, measured off a real kid** — the one
- * owner of every head number `art/blend/glasses_build.py` fits a pair to.
- *
- * Blender cannot import TypeScript, and the glasses must never carry a typed
- * copy of the skull, the eyes or the ears (CLAUDE.md, "two definitions of one
- * thing"). So this builds `createKid()` and measures it, in the frame the
- * glasses are worn in (`kid.glassesAnchor`), and `pnpm run export:glasses-fit`
- * writes the result to `art/blend/glasses_fit.json` for the build to read.
- * `check:glasses-fit` measures it again and fails if the file has gone stale —
- * so retuning the face or the head scale cannot leave the glasses fitted to a
- * head that no longer exists.
- *
- * The palettes ride along for the same reason: the render script paints its
- * three colour combinations from them rather than from hex typed into Python.
+ * **The head her glasses are made for, measured off a real kid.** Sculta cannot
+ * import TypeScript, so `pnpm run export:glasses-fit` writes these numbers into
+ * `art/sculta/glasses_constants.sculta` for it, and `check:glasses-fit` measures
+ * them again and fails if the file has gone stale: retuning the face or the head
+ * cannot leave the glasses fitted to a head that no longer exists.
  */
 import { Box3, MathUtils, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three';
 import { CAMERA_PITCH_DEGREES } from '../../src/core/constants.ts';
 import { createKid, kidEyeOutline } from '../../src/art/models/kid.ts';
-import { GLASSES_FRAME_SWATCHES, GLASSES_LENS_SWATCHES } from '../../src/art/models/glasses.ts';
-import { GLASSES_DEFAULT_COLOURS } from '../../src/state/types.ts';
 
 /** Points round each painted eye's rim — enough that a lens edge cannot slip between two. */
 const EYE_OUTLINE_SAMPLES = 48;
 
 const round = (n: number): number => Math.round(n * 1e5) / 1e5;
 const triple = (v: Vector3): [number, number, number] => [round(v.x), round(v.y), round(v.z)];
-const hex = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
 
 /** The box of one named mesh's own vertices, in `frame`'s space. */
 function boxIn(mesh: Object3D, frame: Object3D): Box3 {
@@ -40,16 +28,11 @@ function boxIn(mesh: Object3D, frame: Object3D): Box3 {
 }
 
 export interface GlassesFit {
-  readonly _generated: string;
-  readonly frame: string;
   readonly skull: { readonly centre: number[]; readonly radii: number[] };
   readonly eyes: { readonly centres: number[][]; readonly outlines: number[][][] };
   readonly ears: { readonly min: number[]; readonly max: number[] }[];
-  /** Unit vector from her face towards the game's camera, when she faces it — in the glasses' frame. */
-  readonly gameView: number[];
-  readonly frameColours: Record<string, { hex: string; label: string }>;
-  readonly lensColours: Record<string, { hex: string; opacity: number; label: string }>;
-  readonly defaults: Record<string, { frame: string; lens: string }>;
+  /** Unit vectors in the glasses' frame from her face, when she faces it, towards the game's camera and towards one level with her (her wardrobe's, the character creator's). Her head is tilted, so neither is its own straight ahead. */
+  readonly views: { readonly level: number[]; readonly game: number[] };
 }
 
 /** Measures the built kid's head, eyes and ears in the glasses' own frame. */
@@ -80,33 +63,38 @@ export function measureGlassesFit(): GlassesFit {
     Array.from({ length: EYE_OUTLINE_SAMPLES }, (_, k) => triple(kidEyeOutline(side, (k / EYE_OUTLINE_SAMPLES) * Math.PI * 2).add(shift))),
   );
 
-  // The game camera looks down at CAMERA_PITCH_DEGREES; with her facing it,
-  // the way back up to it from her face, turned into the (tilted) head's frame.
-  const pitch = MathUtils.degToRad(CAMERA_PITCH_DEGREES);
+  // The way back up to a camera pitched down this far, turned into the (tilted) head's frame.
   kid.root.updateMatrixWorld(true);
   const headTurn = anchor.getWorldQuaternion(new Quaternion()).invert();
-  const gameView = new Vector3(0, Math.sin(pitch), Math.cos(pitch)).applyQuaternion(headTurn).normalize();
+  const towards = (pitch: number): [number, number, number] => triple(new Vector3(0, Math.sin(pitch), Math.cos(pitch)).applyQuaternion(headTurn).normalize());
 
   return {
-    _generated: 'by `pnpm run export:glasses-fit` (scripts/export-glasses-fit.mts) from the built kid — do not edit',
-    frame: "kid.glassesAnchor: the crown's frame moved to the eyes' midpoint. Metres, +x her own left (the camera's right), y up, z forward",
     skull: { centre: triple(skullBox.getCenter(new Vector3())), radii: triple(skullBox.getSize(new Vector3()).multiplyScalar(0.5)) },
     eyes: { centres, outlines },
     ears,
-    gameView: triple(gameView),
-    frameColours: Object.fromEntries(
-      Object.entries(GLASSES_FRAME_SWATCHES).map(([name, swatch]) => [name, { hex: hex(swatch.colour), label: swatch.label }]),
-    ),
-    lensColours: Object.fromEntries(
-      Object.entries(GLASSES_LENS_SWATCHES).map(([name, swatch]) => [name, { hex: hex(swatch.colour), opacity: swatch.opacity, label: swatch.label }]),
-    ),
-    defaults: Object.fromEntries(Object.entries(GLASSES_DEFAULT_COLOURS).map(([kind, c]) => [kind, { frame: c.frame, lens: c.lens }])),
+    views: { level: towards(0), game: towards(MathUtils.degToRad(CAMERA_PITCH_DEGREES)) },
   };
 }
 
-/** The file's text, exactly as written — so a check can compare it byte for byte. */
-export function glassesFitText(fit: GlassesFit): string {
-  return `${JSON.stringify(fit, null, 2)}\n`;
+/** What Sculta is told of her head, exactly as written — so the check can compare it byte for byte. */
+export function glassesConstantsText({ skull, eyes, ears }: GlassesFit): string {
+  const [eye, ear] = [eyes.centres[1]!, ears[1]!];
+  if (skull.centre[0] !== 0) throw new Error('glassesFit: her skull is not in the middle of her face');
+  return [
+    '# Generated by scripts/export-glasses-fit.mts from the built kid (scripts/lib/glassesFit.mts). Do not edit.',
+    "# Metres, in kid.glassesAnchor's own frame: the middle of her eyes, y up, z forward.",
+    `RX = ${skull.radii[0]}  # her skull's radii`,
+    `RY = ${skull.radii[1]}`,
+    `RZ = ${skull.radii[2]}`,
+    `CY = ${skull.centre[1]}  # and its middle`,
+    `CZ = ${skull.centre[2]}`,
+    `EYE_X = ${eye[0]}  # the middle of her left eye`,
+    `EYE_Z = ${eye[2]}`,
+    `EAR_X = ${ear.max[0]}  # her left ear: how far out, its top, its back`,
+    `EAR_TOP = ${ear.max[1]}`,
+    `EAR_BACK = ${ear.min[2]}`,
+    '',
+  ].join('\n');
 }
 
-export const GLASSES_FIT_FILE = new URL('../../art/blend/glasses_fit.json', import.meta.url);
+export const GLASSES_CONSTANTS_FILE = new URL('../../art/sculta/glasses_constants.sculta', import.meta.url);
