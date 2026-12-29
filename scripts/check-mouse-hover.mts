@@ -391,6 +391,14 @@ async function sauces(browser: Browser): Promise<void> {
   await page.context().close();
 }
 
+const keycaps = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.stall-key[data-show="true"]')].map((cap) => {
+      const { left, right, top, bottom } = cap.getBoundingClientRect();
+      return { says: cap.innerText, left, right, top, bottom };
+    }),
+  );
+
 interface Row {
   arrows: number;
   long: boolean;
@@ -477,14 +485,6 @@ async function wardrobeArrows(browser: Browser): Promise<void> {
   notes.push(`wardrobe: arrows on ${round} rows with more than fits, none on ${plain} that fit`);
   await context.close();
 }
-
-const keycaps = (page: Page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>('.stall-key[data-show="true"]')].map((cap) => {
-      const { left, right, top, bottom } = cap.getBoundingClientRect();
-      return { says: cap.innerText, left, right, top, bottom };
-    }),
-  );
 
 /** A finger chooses with a tap and does nothing yet, and never makes a hand. */
 async function finger(browser: Browser): Promise<void> {
