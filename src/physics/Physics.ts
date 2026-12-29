@@ -98,6 +98,8 @@ interface PendingSolid {
   readonly shape: SolidShape;
   readonly drawn: readonly DrawnSource[];
   readonly groups?: number;
+  /** Not solid until its collider is enabled. */
+  readonly off?: true;
 }
 
 /** A kinematic body that follows a drawn object. */
@@ -392,9 +394,10 @@ export class Physics {
    * frame, as it was baked. A plain mesh's {@link solidInstanceParts}: a
    * ride lift's roof ball, baked into its frame to save its draws, is its own
    * solid rather than inside the frame's box. Drawn by `drawn`, every mesh of
-   * it, as {@link solid}'s are.
+   * it, as {@link solid}'s are. `off`: not solid until its collider is enabled —
+   * a door as it stands open, which starts shut.
    */
-  solidPart(drawn: Mesh | readonly Mesh[], part: BufferGeometry, shape: SolidShape, what: string): Solid {
+  solidPart(drawn: Mesh | readonly Mesh[], part: BufferGeometry, shape: SolidShape, what: string, options: { readonly off?: true } = {}): Solid {
     const sources = (Array.isArray(drawn) ? drawn : [drawn]) as readonly Mesh[];
     const frame = sources[0];
     if (!frame) throw new Error(`${what}: a solid part needs the mesh it is drawn in`);
@@ -408,6 +411,7 @@ export class Physics {
       },
       shape,
       drawn: sources.map((object) => ({ object })),
+      ...options,
     });
     return solid;
   }
@@ -533,7 +537,7 @@ export class Physics {
     }
     const pending = this.pending;
     this.pending = [];
-    for (const { solid, owner, pieces, shape, drawn: sources, groups } of pending) {
+    for (const { solid, owner, pieces, shape, drawn: sources, groups, off } of pending) {
       const drawn = pieces();
       const desc = colliderFor(this.R, drawn, shape);
       if (!desc) {
@@ -541,6 +545,7 @@ export class Physics {
         continue;
       }
       if (groups !== undefined) desc.setCollisionGroups(groups);
+      if (off) desc.setEnabled(false);
       const collider = this.build(desc);
       const warped = drawn.some((piece) => isBentOntoSphere(piece.geometry));
       this.info.set(collider.handle, warped ? { owner, what: solid.what, warped: true, drawn: sources } : { owner, what: solid.what, drawn: sources });

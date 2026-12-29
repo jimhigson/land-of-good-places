@@ -437,7 +437,7 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
 
   /**
    * "Let me off", any time: Escape, Start, B, Backspace or the touch screen's
-   * End ride button, read as one press by `Game.tick` (`Train.endRide`).
+   * ✕ on the screen, read as one press by `Game.tick` (`Train.endRide`).
    */
   endRide(): void {
     this.ridden?.endRide();
