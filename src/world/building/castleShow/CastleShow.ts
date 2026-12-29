@@ -1,7 +1,9 @@
-import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type Camera } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type Camera } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { KID_SKIN_TONES } from '../../../art/models/kid';
 import { toonMaterial } from '../../../art/style/materials';
 import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
+import { BUILDING_SLAB } from '../../../core/constants';
 import { CART_ENVELOPE } from '../../coaster/cart';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../../coaster/castleWindows';
 import type { CoasterRoute } from '../../coaster/route';
@@ -9,9 +11,10 @@ import { markBentOntoSphere } from '../../geo/warp';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_WALL_HEIGHT, WINDOW_HALF_WIDTH } from '../cruiserWindow';
 import { ENTRANCE_MAX_X, ENTRANCE_MIN_X } from '../frontDoor';
 import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
-import { FLOOR_COLOURS, SHOW_CLOTHS } from './colours';
+import { FLOOR_COLOURS, SHOW_CLOTHS, SHOW_COLOURS, SHOW_GLOWS } from './colours';
 import { castlePass, type CastlePass } from './pass';
-import { painted, showThing } from './props';
+import { Knights, type KnightSpot } from './Knights';
+import { painted, showPart, showThing } from './props';
 import { RoomSight, type Opening } from './sight';
 
 /** The raised floor's top, castle-local: just under the windows' sills. */
@@ -56,6 +59,8 @@ export class CastleShow {
   /** The castle has turned to glass, so she can be seen behind it (`buildingOccluder.ts`). */
   wallsAreGlass = false;
   private readonly sight: RoomSight | null;
+  private knights: Knights | null = null;
+  private elapsed = 0;
 
   constructor(route: CoasterRoute) {
     this.root.name = 'castle-show';
@@ -70,20 +75,36 @@ export class CastleShow {
     this.root.updateMatrixWorld(true);
 
     const placed: Placed = [];
+    const alight: Placed = [];
     layFloor(pass, placed);
     standSuits(pass, placed);
+    hangCeiling(pass, placed);
+    dressWalls(placed, alight);
+    standShow(pass, placed);
     const still = new Mesh(this.stood(placed), toonMaterial(0xffffff, { vertexColors: true, glow: GLOW }));
     still.name = 'castle-show:still';
     still.receiveShadow = true;
-    still.userData[NOT_IN_SHADOW_MAP] = true;
-    this.root.add(still);
+    const flames = new Mesh(this.stood(alight), toonMaterial(0xffffff, { vertexColors: true, glow: 1 }));
+    flames.name = 'castle-show:flames';
+    for (const mesh of [still, flames]) mesh.userData[NOT_IN_SHADOW_MAP] = true;
+    this.root.add(still, flames);
+    this.knights = new Knights(knightSpots(pass), GLOW, new Matrix4().copy(this.root.matrixWorld).invert());
+    this.root.add(this.knights.group);
 
     this.sight = new RoomSight(openings(), corners(SHOW_FLOOR_Y - FLOOR_THICK, CASTLE_WALL_HEIGHT), isInside);
   }
 
   /** Puts it in the scene for this picture, or takes it out. Before the picture is drawn. */
   showFor(camera: Camera): void {
-    if (this.sight) this.root.visible = !this.wallsAreGlass && this.sight.by(camera);
+    if (!this.sight) return;
+    const seen = !this.wallsAreGlass && this.sight.by(camera);
+    // Posed for this very picture, so nobody is seen where they were left.
+    if (seen) this.knights?.pose(this.elapsed, _p.setFromMatrixPosition(camera.matrixWorld));
+    this.root.visible = seen;
+  }
+
+  update(elapsed: number): void {
+    this.elapsed = elapsed;
   }
 
   /** Everything in `placed`, joined, bent as the castle is, in the root's own frame. */
@@ -146,7 +167,7 @@ function stand(placed: Placed, geometry: BufferGeometry, x: number, y: number, z
 }
 const _place = new Matrix4();
 
-/** Four corners to a flat, painted tile; the last three words of `a..d` go round it as seen from its front. */
+/** Four corners to a flat, painted tile, going round it as seen from its front. */
 class Tiles {
   private readonly position: number[] = [];
   private readonly normal: number[] = [];
@@ -154,7 +175,7 @@ class Tiles {
   private readonly runs: BufferGeometry[] = [];
 
   add(a: Vector3, b: Vector3, c: Vector3, d: Vector3, colour: number): void {
-    const n = new Vector3().crossVectors(new Vector3().subVectors(b, a), new Vector3().subVectors(d, a)).normalize();
+    const n = new Vector3().crossVectors(new Vector3().subVectors(b, a), new Vector3().subVectors(c, a)).normalize();
     this.position.length = this.normal.length = this.index.length = 0;
     for (const p of [a, b, c, d]) {
       this.position.push(p.x, p.y, p.z);
@@ -166,6 +187,14 @@ class Tiles {
     geometry.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
     geometry.setIndex([...this.index]);
     this.runs.push(painted(geometry, colour));
+  }
+
+  /** One flag on a string: a triangle under `a`..`b`, seen from both sides. */
+  flag(a: Vector3, b: Vector3, drop: number, colour: number): void {
+    const tip = new Vector3().addVectors(a, b).multiplyScalar(0.5);
+    tip.y -= drop;
+    this.add(a, b, tip, tip, colour);
+    this.add(b, a, tip, tip, colour);
   }
 
   into(placed: Placed): void {
@@ -252,5 +281,123 @@ function standSuits(pass: CastlePass, placed: Placed): void {
     // In both its hands, leaning out so its face is seen.
     const lean = holds === 'halberd' ? -0.24 : 0;
     stand(placed, showThing(holds).translate(0, -HANDS_Y, 0).rotateZ(lean).translate(0, HANDS_Y + (lean ? 0.03 : 0), 0.42), x, top, z, yaw);
+  });
+}
+
+/** Where the beams cross, along the way she goes: clear of the plumes under them. */
+const BEAMS = [-9.6, -6.2, -3.4, -0.6, 2.2, 5.8, 9.6] as const;
+const BEAM_LOW = CASTLE_WALL_HEIGHT - BUILDING_SLAB - 0.3;
+/** Off the middle line to a banner's own middle. */
+const BANNER_OFF = 3.35;
+
+/** Beams under the roof, a banner either side of the track on each, and strings of flags between: all above the windows' heads where they cross the track. */
+function hangCeiling(pass: CastlePass, placed: Placed): void {
+  BEAMS.forEach((ahead, i) => {
+    const x = ahead * pass.along;
+    placed.push(painted(plain(new BoxGeometry(0.34, 0.3, CASTLE_INNER_Z * 2, 1, 1, 8)).translate(x, BEAM_LOW + 0.15, 0), SHOW_COLOURS.wood));
+    for (const side of [-1, 1] as const) {
+      stand(placed, showThing('banner', SHOW_CLOTHS[(i * 2 + (side > 0 ? 3 : 0)) % SHOW_CLOTHS.length]), x, BEAM_LOW - 0.03, pass.zAt(x) + side * BANNER_OFF, (-pass.along * Math.PI) / 2);
+    }
+  });
+  const flags = new Tiles();
+  for (const ahead of [-7.9, -2, 4, 7.7]) {
+    const x = ahead * pass.along;
+    const count = 13;
+    const half = 3.4;
+    const line = (k: number): Vector3 => {
+      const u = (k / count) * 2 - 1;
+      return new Vector3(x, WINDOW_HEAD_Y + FLAG + 0.12 + 0.3 * u * u, pass.zAt(x) + u * half);
+    };
+    for (let k = 0; k < count; k += 1) flags.flag(line(k), line(k + 1), FLAG, SHOW_CLOTHS[k % SHOW_CLOTHS.length]!);
+  }
+  flags.into(placed);
+}
+const FLAG = 0.34;
+
+/** `geometry` with no picture on it, to join the kit's. */
+function plain(geometry: BufferGeometry): BufferGeometry {
+  geometry.deleteAttribute('uv');
+  return geometry;
+}
+
+/** Shields, swords and torches round the walls. */
+function dressWalls(placed: Placed, alight: Placed): void {
+  const hang = (name: string, x: number, y: number, z: number, yaw: number, cloth?: number): void => {
+    stand(placed, showPart(name, (colour) => !SHOW_GLOWS.has(colour), cloth), x, y, z, yaw);
+    if (name === 'torch') stand(alight, showPart(name, (colour) => SHOW_GLOWS.has(colour)), x, y, z, yaw);
+  };
+  let n = 0;
+  const cloth = (): number => SHOW_CLOTHS[n++ % SHOW_CLOTHS.length]!;
+  for (const [z, yaw] of [
+    [-CASTLE_INNER_Z, 0],
+    [CASTLE_INNER_Z, Math.PI],
+  ] as const) {
+    for (const x of [-7.6, -2.5, 2.6, 7.7]) hang('torch', x, 6.5, z, yaw);
+    for (const x of [-5, 5.2]) {
+      hang('crossed', x, 6.9, z, yaw);
+      hang('shield', x, 6.9, z + (yaw ? -0.09 : 0.09), yaw, cloth());
+    }
+    hang('shield', 0, 6.9, z, yaw, cloth());
+  }
+  // Either side of the windows she comes in and goes out by.
+  for (const { wall, minZ, maxZ } of CASTLE_WINDOWS) {
+    const out = wall === 'east' ? 1 : -1;
+    const x = out * CASTLE_INNER_X;
+    const yaw = (-out * Math.PI) / 2;
+    for (const [edge, side] of [
+      [minZ, -1],
+      [maxZ, 1],
+    ] as const) {
+      hang('torch', x, 6.5, edge + side * 1.05, yaw);
+      hang('crossed', x, 6.9, edge + side * 2.6, yaw);
+      hang('shield', x - out * 0.09, 6.9, edge + side * 2.6, yaw, cloth());
+    }
+  }
+}
+
+/** Behind the front rows: the throne and who is on it, the treasure, racks of swords and a horse. */
+function standShow(pass: CastlePass, placed: Placed): void {
+  const on = (name: string, ahead: number, off: number, up = 0, turn = 0, cloth?: number): void => {
+    const x = ahead * pass.along;
+    const side = off < 0 ? -1 : 1;
+    stand(placed, showThing(name, cloth), x, SHOW_STAGE_Y + up, pass.zAt(x) + off, facing(pass, side) + turn);
+  };
+  const royal = SHOW_COLOURS.ruby;
+  on('dais', -1.4, 6.6, 0, 0, royal);
+  on('throne', -1.4, 6.9, DAIS, 0, royal);
+  on('mouse', -1.4, 6.8, DAIS + SEAT);
+  on('chest', 2.2, 5.9, 0, 0.2);
+  on('chest', 5.8, 5.5, 0, -0.2);
+  on('horse', -5.8, -5.2, 0, 0.6);
+  on('chest', 3.4, -5.3);
+  for (const x of [-7.8, 7.8]) {
+    stand(placed, showThing('rack'), x, SHOW_STAGE_Y, CASTLE_INNER_Z - 0.4, Math.PI);
+    stand(placed, showThing('rack'), x, SHOW_STAGE_Y, -CASTLE_INNER_Z + 0.4, 0);
+  }
+}
+/** The throne's step, and its cushion above that. */
+const DAIS = 0.44;
+const SEAT = 0.62;
+
+/** The knights, between the suits. */
+function knightSpots(pass: CastlePass): KnightSpot[] {
+  const spots: readonly (readonly [x: number, side: 1 | -1])[] = [
+    [-5.4, -1],
+    [-4.2, 1],
+    [0.2, -1],
+    [1.4, 1],
+    [7.4, -1],
+    [8.4, 1],
+  ];
+  return spots.map(([ahead, side], i) => {
+    const x = ahead * pass.along;
+    return {
+      x,
+      y: SHOW_STAGE_Y,
+      z: pass.zAt(x) + side * FRONT_ROW,
+      yaw: facing(pass, side),
+      cloth: SHOW_CLOTHS[(i + 1) % SHOW_CLOTHS.length]!,
+      skin: KID_SKIN_TONES[(i * 2) % KID_SKIN_TONES.length]!.colour,
+    };
   });
 }

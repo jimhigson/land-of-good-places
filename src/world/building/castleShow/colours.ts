@@ -14,10 +14,22 @@ export const SHOW_COLOURS = {
   ink: PALETTE.ink,
   wood: PALETTE.woodDark,
   stone: PALETTE.stoneGrey,
+  fur: 0xb9aebd,
+  pink: PALETTE.trampolineRim,
+  cream: PALETTE.signBoard,
+  ruby: 0xe0566a,
+  sky: PALETTE.buildingRoofDeep,
+  fire: 0xffa62e,
+  ember: 0xfff08a,
+  /** Given per knight, as the cloth is. */
+  skin: 0xffffff,
   cloth: 0xffffff,
 } as const;
 
 export type ShowColour = keyof typeof SHOW_COLOURS;
+
+/** The ones that give light. */
+export const SHOW_GLOWS: ReadonlySet<ShowColour> = new Set(['fire', 'ember']);
 
 /** Plumes and tabards, in the order they are handed out along the room. */
 export const SHOW_CLOTHS = [0xff6f7d, PALETTE.buildingRoofDeep, PALETTE.slideChute, PALETTE.leafMid, PALETTE.trampolinePad, PALETTE.trampolineRim] as const;

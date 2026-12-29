@@ -20,6 +20,8 @@ const sculta = (args: readonly string[]): void => {
 const shape = resolve(repo, 'art/sculta/castle_show.sculta');
 const glb = resolve(repo, 'src/art/assets/castleShow.glb');
 sculta(['eval', '--scene', '--smooth', '40', '--out', glb, shape]);
+// Packed: a third of the size, and it is fetched with the game.
+execFileSync('python3', ['-c', 'import sys; from glb_quantize import quantize_glb; quantize_glb(sys.argv[1])', glb], { cwd: resolve(repo, 'art/blend'), stdio: 'inherit' });
 
 // Every thing in a row, painted.
 const source = readFileSync(shape, 'utf8');
