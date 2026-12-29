@@ -20,7 +20,8 @@ const sculta = (args: readonly string[]): void => {
 
 const shape = resolve(repo, 'art/sculta/castle_show.sculta');
 const glb = resolve(repo, 'src/art/assets/castleShow.glb');
-sculta(['eval', '--scene', '--smooth', '40', '--out', glb, shape]);
+// Rounded across anything flatter than a six-sided rod's edge, so few sides still look round and draw no ink line along them.
+sculta(['eval', '--scene', '--smooth', '64', '--out', glb, shape]);
 /** Where each thing can be looked at from: what stands is walked round, what hangs on a wall is not. The throne, its dais and the plinths are solid just as drawn, so they stay whole. */
 const ON_WALL: SeenFrom = { low: -60, high: 60, round: 88 };
 const SEEN_FROM: Readonly<Record<string, SeenFrom | null>> = {

@@ -49,6 +49,9 @@ class Placed {
   readonly drawn: BufferGeometry[] = [];
   readonly solid: { readonly geometry: BufferGeometry; readonly shape: SolidShape; readonly what: string }[] = [];
 
+  /** The floor, all drawn as one: cut in lengths, an ink line would show at every cut. */
+  ground: BufferGeometry[] = [];
+
   add(geometry: BufferGeometry, what?: string, shape: SolidShape = 'hull'): void {
     this.drawn.push(geometry);
     if (what) this.solid.push({ geometry: geometry.clone(), shape, what });
@@ -107,7 +110,7 @@ export class CastleShow {
     dressWalls(placed, alight);
     standShow(pass, placed);
     const paint = toonMaterial(0xffffff, { vertexColors: true, glow: GLOW });
-    this.sections = sectioned(placed.drawn).map((some, i) => {
+    this.sections = [placed.ground, ...sectioned(placed.drawn)].map((some, i) => {
       const mesh = new Mesh(this.stood(some), paint);
       mesh.name = `castle-show:still-${i}`;
       mesh.receiveShadow = true;
@@ -294,7 +297,7 @@ class Tiles {
   }
 
   into(placed: Placed, what?: string): void {
-    for (const run of this.runs) placed.add(run);
+    (what ? placed.ground : placed.drawn).push(...this.runs);
     if (what) placed.solid.push({ geometry: mergeGeometries(this.runs)!, shape: 'mesh', what });
   }
 }
