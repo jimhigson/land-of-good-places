@@ -1170,8 +1170,8 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
       // would be paving joined to nothing.
       const approach = ROUTES.find((route) => route.name === `approach-${node.id}`);
       if (!approach) continue;
-      const { apron: [from, to], front } = ferrisApproach([entry.x, entry.z], [entry.entranceX, entry.entranceZ]);
-      aprons.push({ name: `apron-${node.id}`, points: [from, to], width: approach.width, closed: false, walkable: true, front });
+      const { apron: points, front } = ferrisApproach([entry.x, entry.z], [entry.entranceX, entry.entranceZ]);
+      aprons.push({ name: `apron-${node.id}`, points, width: approach.width, closed: false, walkable: true, front });
       continue;
     }
     const apron = doorApronOf(entry);

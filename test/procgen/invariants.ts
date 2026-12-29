@@ -1810,7 +1810,9 @@ function boothHollowAt(facts: ParkFacts, x: number, z: number): { id: string; de
       if (d <= UNDER_A_SOLID_TOLERANCE) inside = false;
       depth = Math.min(depth, d);
     }
-    if (inside) return { id: stall.id, depth };
+    const { round } = stall.box;
+    if (round !== undefined) depth = Math.min(depth, round - Math.hypot(x - stall.drawnX, z - stall.drawnZ));
+    if (inside && depth > UNDER_A_SOLID_TOLERANCE) return { id: stall.id, depth };
   }
   return null;
 }

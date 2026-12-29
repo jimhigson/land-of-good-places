@@ -39,6 +39,8 @@ export interface BoothBox {
   readonly front: number;
   readonly back: number;
   readonly wallHalfThickness: number;
+  /** It is round, this far out from its middle: the corners of the box are bare ground. */
+  readonly round?: number;
   /** Something round that stands beside it and goes where it goes. */
   readonly beside?: { readonly x: number; readonly z: number; readonly radius: number };
 }
@@ -138,6 +140,7 @@ export const FERRIS_KIOSK_BOOTH_BOX: BoothBox = {
   front: FERRIS_KIOSK_DEPTH / 2 + FERRIS_KIOSK_LEDGE,
   back: -FERRIS_KIOSK_DEPTH / 2 - FERRIS_KIOSK_PLINTH_PROUD,
   wallHalfThickness: 0.25,
+  round: FERRIS_KIOSK_WIDTH / 2 + FERRIS_KIOSK_PLINTH_PROUD,
 };
 
 /** The shared ticket booth (`world/ticketBooth/`): its plinth, and its ledge in front. The awning is over her head's reach of the ground. */

@@ -1,5 +1,5 @@
 import { solidInFrame } from '../../world/terrain';
-import { FERRIS_KIOSK_STAND, FERRIS_PIER_X, ferrisKioskSide, ferrisKioskSpot, ferrisWheelYaw, wheelToWorld, FERRIS_GATE_TURN } from './wheelPlan';
+import { FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_STAND, FERRIS_KIOSK_WIDTH, FERRIS_PIER_X, ferrisKioskSide, ferrisKioskSpot, ferrisWheelYaw, wheelToWorld, FERRIS_GATE_TURN } from './wheelPlan';
 
 /**
  * **The paving runs right up to the ride.** Jim, 17 Dec 2026: *"the path needs
@@ -23,8 +23,8 @@ export interface FerrisApproach {
   /** Past the doormat: where the edge stops. */
   readonly route: readonly (readonly [number, number])[];
   /** From where the edge stops on to under the pier. */
-  readonly apron: readonly [readonly [number, number], readonly [number, number]];
-  /** Where the apron first meets the pier. */
+  readonly apron: readonly (readonly [number, number])[];
+  /** Where the apron first meets what it goes in under. */
   readonly front: readonly [number, number];
 }
 
@@ -52,9 +52,11 @@ export function ferrisGroundPoint(
 }
 
 /** How far in under the pier's end the paving runs, so that no lawn shows between. */
-const UNDER_THE_PIER = 0.5;
-/** Where the paving meets the pier, across it: clear of the booth's plinth, by its kerb and all. */
-const PIER_Z = 1.1;
+const UNDER_THE_PIER = 0.35;
+/** Where the paving meets the pier, across it: to the side the booth is not. */
+const PIER_Z = 0.8;
+/** How much of the approach the apron is laid over: its square end is clear of the booth. */
+const OUT_OF = 1.2;
 
 export function ferrisApproach(centre: readonly [number, number], entrance: readonly [number, number]): FerrisApproach {
   const side = ferrisKioskSide(centre, entrance);
@@ -62,8 +64,10 @@ export function ferrisApproach(centre: readonly [number, number], entrance: read
   // Abreast of where she is served.
   const stopX = ferrisKioskSpot(side)[0] - FERRIS_KIOSK_STAND * Math.cos(FERRIS_GATE_TURN);
   const stop = at(stopX, 0);
-  // On from there, at the slant that meets the pier at `PIER_Z`.
-  const slant = PIER_Z / (FERRIS_PIER_X - stopX);
-  const end = FERRIS_PIER_X + UNDER_THE_PIER;
-  return { route: [stop], apron: [stop, at(end, (end - stopX) * slant)], front: at(FERRIS_PIER_X - UNDER_THE_PIER, PIER_Z - UNDER_THE_PIER * slant) };
+  // The apron is laid over the last of the approach, from well before the booth, in one straight line to `PIER_Z`.
+  const fromX = stopX - OUT_OF;
+  const on = (x: number): readonly [number, number] => at(x, (PIER_Z * (x - fromX)) / (FERRIS_PIER_X - fromX));
+  // Its near side meets the booth's plinth first: from abreast of that, it lies in under the two of them.
+  const front = on(ferrisKioskSpot(side)[0] - FERRIS_KIOSK_WIDTH / 2 - FERRIS_KIOSK_PLINTH_PROUD);
+  return { route: [stop], apron: [on(fromX), on(FERRIS_PIER_X + UNDER_THE_PIER)], front };
 }
