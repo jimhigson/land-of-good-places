@@ -3777,8 +3777,10 @@ function wallBoxesOf(shell: { traverse(cb: (object: unknown) => void): void }): 
     // whole room: asked what is inside its own drawn faces.
     if (object.name === 'hotel.wall') {
       for (const skin of skinsOf(object)) {
-        const grown = skin.box.clone();
-        wallBoxes.push({ holds: (point) => grown.containsPoint(point) && insideSkin(skin, point.x, point.y, point.z), bakedPart: false });
+        const grown = skin.box.clone().expandByScalar(1e-3);
+        // Within a millimetre: two skins of one room touch in a plane, and a spot on it is in neither.
+        const near = [0, 1e-3, -1e-3];
+        wallBoxes.push({ holds: (point) => grown.containsPoint(point) && near.some((x) => near.some((z) => insideSkin(skin, point.x + x, point.y, point.z + z))), bakedPart: false });
       }
       return;
     }
