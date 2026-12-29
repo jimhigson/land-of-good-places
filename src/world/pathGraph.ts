@@ -1179,7 +1179,9 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
     const width = ROUTES.find((route) => route.name === `spur-${node.id}`)?.width ?? 2.6;
     aprons.push({
       name: `door-${node.id}`,
-      points: [[entry.entranceX, entry.entranceZ], apron.to],
+      // From a little way back on the path, not from its very end: two ribbons
+      // that only touch show a hairline of lawn between them.
+      points: [[entry.entranceX + apron.facing[0] * DOOR_APRON_LAP, entry.entranceZ + apron.facing[1] * DOOR_APRON_LAP], apron.to],
       width,
       closed: false,
       walkable: apron.walkable,
@@ -1188,6 +1190,9 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
   }
   return aprons;
 }
+
+/** How far a door's paving runs back over the end of the path that comes to it, metres. */
+const DOOR_APRON_LAP = 0.1;
 
 /** Junction apron `k`'s disc and annulus are filed under `JUNCTION_OWNER_BASE - k`. */
 const JUNCTION_OWNER_BASE = -2;
