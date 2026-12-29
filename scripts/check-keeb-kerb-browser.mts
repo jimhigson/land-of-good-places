@@ -863,7 +863,7 @@ async function visits(context: BrowserContext): Promise<void> {
     await page.waitForTimeout(300);
   };
   const leave = async (): Promise<boolean> => {
-    await page.click('.kk-leave');
+    await page.click('.leave-x');
     const closed = await page
       .waitForFunction(() => { const h = (globalThis as { game?: any }).game.miniGames; return h.phase === 'idle' && !h.hidesPark && !h.curtainShut; }, undefined, { timeout: 30_000, polling: 100 })
       .then(() => true)
@@ -968,7 +968,7 @@ async function touchPoint(cdp: CDPSession, type: 'touchStart' | 'touchEnd' | 'to
 
 async function boxes(page: Page): Promise<Record<string, { x: number; y: number; width: number; height: number } | null>> {
   const out: Record<string, { x: number; y: number; width: number; height: number } | null> = {};
-  for (const [name, selector] of Object.entries({ pad: '.kk-pad', jump: '.kk-jump', action: '.kk-action', power: '.kk-power', leave: '.kk-leave' })) {
+  for (const [name, selector] of Object.entries({ pad: '.kk-pad', jump: '.kk-jump', action: '.kk-action', power: '.kk-power', leave: '.leave-x' })) {
     out[name] = await page.locator(selector).boundingBox();
   }
   return out;

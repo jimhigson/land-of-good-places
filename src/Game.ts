@@ -3891,7 +3891,7 @@ export class Game {
     this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
     const onRide = this.endableRide() !== null;
-    this.screenControls.setLeave(onRide || (this.miniGames.hidesPark && !this.miniGames.ownsPadStartAndBack)); // Keeb-Kerb has a ✕ of its own
+    this.screenControls.setLeave(onRide || this.miniGames.hidesPark);
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
