@@ -27,12 +27,13 @@ export interface WardrobeModel {
   readonly doors: readonly [Mesh, Mesh];
 }
 
+const parts = [...readGlbParts(modelBytes(wardrobeUrl)).values()];
+
 /** How far in front of the case a shut door stands: over `check:coplanar`'s centimetre. */
 const HINGE_OUT = 0.012;
 
 /** `hingeX`: how far either side of its middle the doors hang. */
 export function createWardrobe(hingeX: number): WardrobeModel {
-  const parts = [...readGlbParts(modelBytes(wardrobeUrl)).values()];
   const pieces = parts.filter(({ name }) => !name.startsWith('door-'));
   const whole = mergeGeometries(pieces.map(({ geometry }) => geometry));
   if (!whole) throw new Error('wardrobe.glb: its pieces would not join: run pnpm run sculpt:wardrobe');
