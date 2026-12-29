@@ -172,9 +172,8 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
     if (book.visible) {
       const found = foundIn(at, AT.book, AT.cushion);
       // Stood up before his eyes, its cover to us; then down, so there he is.
-      basis.makeBasis(mouth.across, back.copy(mouth.out).negate(), mouth.up);
       book.quaternion.setFromRotationMatrix(basis.makeBasis(mouth.across, back.copy(mouth.up), mouth.out));
-      book.rotateX(Math.PI / 2);
+      book.rotateX(Math.PI / 2); // flat-ok: turned in his own frame, in a room that is its own scene
       book.position.copy(mouth.middle).addScaledVector(mouth.up, 0.3 - found * 0.52).addScaledVector(mouth.out, 0.2);
     }
     if (onTop.visible) {
