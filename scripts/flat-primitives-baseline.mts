@@ -188,7 +188,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "src/minigames/dodgems/tree.ts::Y_THRESHOLD::apple.y < 1.5": { count: 1, rule: 'Y_THRESHOLD' },
   "src/minigames/dodgems/tree.ts::Y_THRESHOLD::apple.y > 0.1": { count: 1, rule: 'Y_THRESHOLD' },
   "src/minigames/dodgems/tree.ts::Y_THRESHOLD::leaf.y < 0.02": { count: 1, rule: 'Y_THRESHOLD' },
-  "src/minigames/ferrisWheel/friends.ts::FLAT_DISC::domeRing.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/ferrisWheel/wheelProp.ts::FLAT_DISC::axle.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "src/minigames/spookyHouse/candyShower.ts::AXIS_ALIGNED_BOX::box.min.y": { count: 1, rule: 'AXIS_ALIGNED_BOX' },
   "src/minigames/spookyHouse/face.ts::FLAT_DISC::pivot.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },

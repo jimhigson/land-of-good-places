@@ -48,6 +48,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The same ride by the name a child reads on it (Jim, 18 Dec 2026: "always
   // call it Skyride"); `/sky-cruiser` stays, for every link already out there.
   '/skyride': 'skyCruiser',
+  // …and put just short of the castle as it sets off, to look at what is inside it.
+  '/skyride-castle': 'skyCruiserCastle',
   // `?car=rocket` (or `saucer`, `planet`, `moon`) boards that kind of car.
   '/ferris': 'spaceFerrisWheel',
   // …and stood in front of it, with the whole wheel in view: `FerrisWheelRide.requestStand`.
@@ -60,6 +62,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/parachute': 'hotAirBalloonJump',
   // The fireworks (issue #1043): straight into the show, and stood in the
   // picnic area it is watched from — `FireworksShow.requestWatch`, `requestStand`.
+  // `?show=keeb` (or `ripika`, `train`) starts it just before that picture in the sky.
   '/fireworks': 'fireworks',
   '/picnic': 'fireworksPicnic',
   // The rollercoaster (#1073): stood on its platform and straight into the train.

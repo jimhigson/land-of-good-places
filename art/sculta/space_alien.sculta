@@ -1,0 +1,49 @@
+# The alien who comes by the Space Ferris Wheel in its flying saucer, and waves.
+#
+# Jim, 29 December 2026: "The flying saucer alien when in space doesn't actually
+# wave to you - try to fix that please, probably needs a new model less based on
+# primitives".
+#
+# Built, measured and packed by `pnpm run sculpt:space-alien`. The game paints it
+# and bends it (`src/art/models/spaceAlien.ts`), so only shape is taken from here.
+#
+# Metres, Z-up, facing -Y; the .glb is Y-up and faces +Z. The saucer's middle is
+# the origin, and the alien sits up out of its open top with nothing before it.
+#
+# The arms are made straight out to the sides, so that the game knows how far
+# along one a point is from how far out it is. It bends them from there. Only its
+# left arm's hand is here, and the game mirrors it.
+
+SHOULDER = 1.14
+
+# --- the suit: a soft pear of a body running out into both sleeves -----------
+_torso = revolve([(x, z) for (x, y, z) in nurbs([(0, 0, 0.12), (0.56, 0, 0.12), (0.74, 0, 0.3), (0.76, 0, 0.62), (0.58, 0, 0.98), (0.4, 0, 1.26), (0.3, 0, 1.5), (0, 0, 1.5)], segs=16)], segs=24) | scale(1, 0.86, 1)
+_sleeve = revolve([(0, 0), (0.27, 0), (0.24, 0.3), (0.21, 0.7), (0.2, 1.1), (0.235, 1.5), (0, 1.5)], segs=16) | rot(0, 90, 0) | move(0.3, 0, SHOULDER)
+_arms = union([_sleeve, _sleeve | mirror(x)])
+suit = union([_torso, _arms, sphere(0.34, segs=16, rings=10) | move(0.36, 0, SHOULDER - 0.03), sphere(0.34, segs=16, rings=10) | move(-0.36, 0, SHOULDER - 0.03)]) | remesh(0.045) | subsurf(levels=1) | decimate(faces=520) | smooth(80)
+
+# --- a hand made for waving: broad, with three round fingers spread and a thumb
+def finger(a, l, r) = union([sphere(r, segs=12, rings=8) | move(cos(a) * l * k / 8, 0, sin(a) * l * k / 8) for k in range(9)])
+_palm = sphere(1, segs=18, rings=12) | scale(0.27, 0.15, 0.27) | move(2.02, 0, SHOULDER)
+_fingers = union([finger(-0.66, 0.36, 0.125), finger(0, 0.42, 0.13), finger(0.66, 0.36, 0.125)]) | move(2.14, 0, SHOULDER)
+_thumb = finger(1.75, 0.36, 0.115) | move(1.95, -0.02, SHOULDER + 0.06)
+hand = union([_palm, _fingers, _thumb]) | remesh(0.034) | subsurf(levels=1) | decimate(faces=380) | smooth(80)
+cuff = torus(0.2, 0.085, segs=12, rings=6) | rot(0, 90, 0) | move(1.78, 0, SHOULDER) | smooth(80)
+
+# --- the head: a great round brow, full cheeks and a small chin --------------
+_skull = revolve([(x, z) for (x, y, z) in nurbs([(0, 0, -0.72), (0.4, 0, -0.74), (0.86, 0, -0.5), (1.06, 0, -0.1), (1.0, 0, 0.42), (0.66, 0, 0.8), (0.3, 0, 0.88), (0, 0, 0.88)], segs=13)], segs=26) | scale(1, 0.84, 1)
+head = _skull | move(0, -0.04, 2.02) | smooth(80)
+
+# Ears like little leaves, and two bendy feelers, one longer than the other.
+_ear = sphere(1, segs=12, rings=8) | scale(0.32, 0.1, 0.17) | deform("taper", axis=x, factor=0.35) | rot(0, -24, 0) | move(1.12, 0.06, 2.06)
+ears = union([_ear, _ear | mirror(x)]) | decimate(faces=130) | smooth(80)
+_long = tube(bezier([(0.24, 0, 2.7), (0.34, 0, 3.05), (0.5, 0, 3.22), (0.68, 0, 3.3)], segs=7), r=0.055)
+_short = tube(bezier([(-0.24, 0, 2.7), (-0.3, 0, 2.96), (-0.4, 0, 3.04), (-0.54, 0, 3.07)], segs=6), r=0.055)
+stalks = union([_long, _short]) | decimate(faces=130) | smooth(80)
+bobbles = union([sphere(0.165, segs=12, rings=7) | move(0.74, 0, 3.32), sphere(0.15, segs=12, rings=7) | move(-0.6, 0, 3.08)]) | smooth(80)
+collar = torus(0.4, 0.13, segs=18, rings=6) | scale(1, 0.92, 0.9) | move(0, -0.02, 1.33) | smooth(80)
+
+# --- the saucer: a soft plate with an open top, its rim fat and round --------
+hull = revolve([(0.86, 0.12), (0.88, 0.4), (1.02, 0.46), (1.42, 0.3), (1.86, 0.1), (1.98, -0.03), (1.86, -0.16), (1.36, -0.32), (1.02, -0.42), (0, -0.42), (0, 0.12)], segs=26) | smooth(50)
+belly = revolve([(0, -0.7), (0.5, -0.66), (0.82, -0.54), (0.98, -0.38), (0, -0.38)], segs=18) | smooth(50)
+lip = torus(0.94, 0.135, segs=26, rings=6) | move(0, 0, 0.44) | smooth(80)

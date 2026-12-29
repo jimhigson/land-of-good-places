@@ -9,6 +9,7 @@ import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
+import { CASTLE_SHOW_GLB } from './world/building/castleShow/props';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
@@ -1114,6 +1115,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     LOG_FLUME_PART.load(),
     WEATHER_PART.load(),
     SLIDE_STEPS_GLB.load(),
+    CASTLE_SHOW_GLB.load(),
   ]);
   return module.Game;
 }
@@ -1953,8 +1955,16 @@ async function finishLaunch(
         if (deepLink.stallId === 'spaceFerrisWheel' && car !== null && !game.world.ferrisWheel.askForCar(car)) {
           console.error(`Land of Good Places: /ferris?car=${car}: the wheel has no such car.`);
         }
+        // `/ferris?see=alien`: the ride from just before that friend in space comes up.
+        const see = new URLSearchParams(location.search).get('see');
+        if (deepLink.stallId === 'spaceFerrisWheel' && see !== null && !game.world.ferrisWheel.askToSee(see)) {
+          console.error(`Land of Good Places: /ferris?see=${see}: nobody of that name is in space.`);
+        }
         // Asked which car, by the wheel: she sees it come round.
         if (deepLink.stallId === 'spaceFerrisWheel') game.world.ferrisWheel.requestStand();
+        // `/fireworks?show=keeb` (or `ripika`, `train`): the show from just before that picture.
+        const show = new URLSearchParams(location.search).get('show');
+        if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {

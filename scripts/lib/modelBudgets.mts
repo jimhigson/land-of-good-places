@@ -33,6 +33,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'doorframes.glb': 400,
   // Its rug is one shape, and carries its two colours in its corners.
   'keebDinner.glb': 345,
+  // Eighteen things and two people, in 32-bit positions and normals, as Sculta writes them.
+  'castleShow.glb': 160,
   'keebHouse.glb': 100,
   // What his other stories are told with: some 25 small things, each a few parts.
   'keebStories.glb': 480,
@@ -92,6 +94,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'reptileStall.glb': 80,
   'santaHat.glb': 40,
   'slideSteps.glb': 60,
+  'spaceAlien.glb': 100,
   'spookyHouse.glb': 200,
   // Thirty-one props; the sandwich heap and tower, the rainbow and the toy
   // wheel are the heavy ones.

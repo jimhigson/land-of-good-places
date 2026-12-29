@@ -198,6 +198,7 @@ question asked is whether the bytes still match.
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 98 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 14 nodes, 2 632 triangles; fetched when she is near |
 | `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
+| `spaceAlien.glb` | `pnpm run sculpt:space-alien` (Sculta) | 75 KB | the alien of the Space Ferris Wheel and its flying saucer: suit, one hand and cuff (the game mirrors them), head, ears, feelers, hull — 11 nodes; bent on bones by `src/art/models/spaceAlien.ts` |
 | `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 93 KB | the chips stall and the carton she eats from — 1 788 and 172 triangles; fetched with the park |
 | `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 29 KB | ketchup, mayo and spicy sauce for the chips — 236, 176 and 172 triangles; fetched as she comes to the counter |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
@@ -2023,3 +2024,15 @@ boosters every car flies on and the bench inside are modelled in Sculta
 (`boosterFire.ts`). The planets and the Earth of the show are painted textures on
 round shapes (`planetPaint.ts`, `space.ts`). `carPictures.ts` takes the choice's pictures of the cars. The ticket kiosk (`ferris_kiosk.sculta`) wears its
 colours, and a ringed planet on its roof.
+
+### 75 — The show in the castle, for the Skyride (`src/world/building/castleShow/`)
+
+Jim, 29 December 2026: *"the castle interior from that perspective looks quite
+blank. Add suits of armour etc and displays such as animated knights waving, on a
+raised floor"*. Modelled in Sculta (`art/sculta/castle_show.sculta`, `pnpm run
+sculpt:castle-show`, `castleShow.glb`, 129 KB): the empty suits and what they hold,
+the waving knights, shields, crossed swords, torches, banners, racks, the throne and
+the mouse on it, chests of treasure and a rocking horse. The floor, beams and
+flags are laid in code along the track. 24 600 triangles in 13 draws at most, drawn
+only while they can be seen: the knights and suits one by one, the rest by the length of
+the room it stands in.
