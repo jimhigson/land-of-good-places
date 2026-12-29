@@ -3,12 +3,14 @@ import { UpdateGate } from './ui/UpdateGate';
 import {
   ASK_SERVER_FOR_A_LINK_WITHIN_MS,
   ASK_SERVER_WITHIN_MS,
+  FETCH_NEW_BUILD_AT_MOST_MS,
   FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS,
   FETCH_NEW_BUILD_WITHIN_MS,
   canAdoptWithoutAsking,
   noteAdopting,
   watchForFirstTouch,
 } from './update-adoption';
+import { isUpdateProgress } from './updateProgress';
 import { startVersionCheck } from './version-check';
 import { writeBeforeUpdateReload } from './updateReload';
 
@@ -27,8 +29,8 @@ export interface UpdateGateOptions {
 export interface UpdateGateSetup {
   /**
    * Resolves once this build may go on booting: the server says it is current,
-   * or did not answer within `ASK_SERVER_WITHIN_MS`, or a newer build did not
-   * arrive within `FETCH_NEW_BUILD_WITHIN_MS`. **Never resolves while a newer
+   * or did not answer within `ASK_SERVER_WITHIN_MS`, or a newer build stopped
+   * arriving for `FETCH_NEW_BUILD_WITHIN_MS`. **Never resolves while a newer
    * build is being taken** — that ends in a reload into it.
    */
   readonly readyToBoot: Promise<void>;
@@ -141,7 +143,8 @@ function within(promise: Promise<unknown>, ms: number): Promise<boolean> {
 export function setupUpdateGate(uiRoot: HTMLElement, options: UpdateGateOptions = {}): UpdateGateSetup {
   const gate = new UpdateGate(uiRoot);
   const askWithin = options.linkUnanswered ? ASK_SERVER_FOR_A_LINK_WITHIN_MS : ASK_SERVER_WITHIN_MS;
-  const fetchWithin = options.linkUnanswered ? FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS : FETCH_NEW_BUILD_WITHIN_MS;
+  const stillFor = options.linkUnanswered ? FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS : FETCH_NEW_BUILD_WITHIN_MS;
+  const atMost = options.linkUnanswered ? FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS : FETCH_NEW_BUILD_AT_MOST_MS;
 
   /** A newer build has finished downloading and is waiting to take over: {@link watchForArrival} has said so. */
   let downloaded = false;
@@ -149,6 +152,28 @@ export function setupUpdateGate(uiRoot: HTMLElement, options: UpdateGateOptions 
   const whenDownloaded = new Promise<void>((resolve) => {
     markDownloaded = resolve;
   });
+
+  /** When a file of the new build last arrived. */
+  let movedAt = 0;
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', ({ data }) => {
+      if (!isUpdateProgress(data)) return;
+      if (data.arrived > 0) movedAt = performance.now();
+      gate.progress(data.arrived, data.of);
+    });
+    // A page's messages are otherwise kept back until it has finished loading.
+    navigator.serviceWorker.startMessages();
+  }
+
+  /** `true` once the new build is here; `false` once nothing of it has come for `stillFor`, or after `atMost`. */
+  const downloadedInTime = async (): Promise<boolean> => {
+    const from = performance.now();
+    for (;;) {
+      const left = Math.min(from + atMost, Math.max(from, movedAt) + stillFor) - performance.now();
+      if (left <= 0) return false;
+      if (await within(whenDownloaded, left)) return true;
+    }
+  };
 
   /** The swap under way, if one is: `true` once it has been asked for, `false` if it gave up waiting. */
   let adopting: Promise<boolean> | null = null;
@@ -194,7 +219,7 @@ export function setupUpdateGate(uiRoot: HTMLElement, options: UpdateGateOptions 
 
   /**
    * The gate's button, pressed by a finger or by the page itself: wait,
-   * bounded, for the new build to finish downloading, then ask it to take over
+   * bounded ({@link downloadedInTime}), for the new build to finish downloading, then ask it to take over
    * (`updateSW(true)`, which posts `SKIP_WAITING`) and reload when it has. One
    * swap at a time — a second press, or a trigger arriving mid-swap, joins the
    * one under way.
@@ -202,7 +227,7 @@ export function setupUpdateGate(uiRoot: HTMLElement, options: UpdateGateOptions 
   const takeIt = (): Promise<boolean> => (adopting ??= adopt());
 
   const adopt = async (): Promise<boolean> => {
-    if (await within(whenDownloaded, fetchWithin)) {
+    if (await downloadedInTime()) {
       noteAdopting();
       // Ours, not only the plugin's: the plugin listens for the takeover only
       // once workbox itself has reported the waiting worker, and the build
@@ -220,8 +245,8 @@ export function setupUpdateGate(uiRoot: HTMLElement, options: UpdateGateOptions 
       return true;
     }
     console.warn(
-      `Land of Good Places: a newer build is on the server but had not downloaded after ` +
-        `${fetchWithin / 1000}s — playing the build this device already has. ` +
+      `Land of Good Places: a newer build is on the server but has not finished downloading ` +
+        `(nothing arrived for ${stillFor / 1000}s, or ${atMost / 1000}s in all) — playing the build this device already has. ` +
         'It will be offered as soon as it arrives.',
     );
     await gate.standDown();

@@ -71,6 +71,8 @@ export class UpdateGate {
   private readonly root: HTMLElement;
   private readonly line: HTMLParagraphElement;
   private readonly button: HTMLButtonElement;
+  private readonly bar: HTMLElement;
+  private readonly barFill: HTMLElement;
 
   private open = false;
   private onRefresh: TakeIt | null = null;
@@ -127,7 +129,17 @@ export class UpdateGate {
     this.button.innerHTML = GO_LABEL;
     this.button.addEventListener('click', () => void this.go());
 
-    card.append(this.line, this.button);
+    this.bar = document.createElement('div');
+    this.bar.className = 'dex-bar update-gate-bar';
+    this.bar.setAttribute('role', 'progressbar');
+    this.bar.setAttribute('aria-label', 'Getting it…');
+    this.bar.hidden = true;
+    this.barFill = document.createElement('span');
+    this.barFill.className = 'dex-bar-fill';
+    this.barFill.style.width = '0%';
+    this.bar.append(this.barFill);
+
+    card.append(this.line, this.bar, this.button);
     this.root.append(card);
     container.append(this.root);
     this.leaveScreens = screens.add({ name: 'updateGate', root: this.root, isOpen: () => this.open, urgent: true });
@@ -157,6 +169,18 @@ export class UpdateGate {
   }
 
   /**
+   * `arrived` of the `of` files she did not have are here: a bar on the card,
+   * drawn only while it says "Getting it…", so she sees it move.
+   */
+  progress(arrived: number, of: number): void {
+    if (of === 0) return;
+    const percent = Math.round((100 * arrived) / of);
+    this.barFill.style.width = `${percent}%`;
+    this.bar.setAttribute('aria-valuenow', String(percent));
+    this.bar.hidden = false;
+  }
+
+  /**
    * Raises the gate **and presses its own button** — the returning-player path
    * (issue #341).
    *
@@ -182,7 +206,7 @@ export class UpdateGate {
 
   /**
    * Lowers a gate that went up to fetch a new build that has not arrived —
-   * `FETCH_NEW_BUILD_WITHIN_MS`, a slow network — and lets her play the park
+   * `FETCH_NEW_BUILD_WITHIN_MS`, a stopped network — and lets her play the park
    * she already has. Says so first, for a moment, rather than vanishing: a
    * balloon that disappears without a word reads as something broken.
    *
@@ -195,6 +219,7 @@ export class UpdateGate {
     if (!this.open) return;
     this.line.textContent = 'It is still on its way — here is your park for now!';
     this.button.hidden = true;
+    delete this.root.dataset.getting;
     await new Promise((resolve) => window.setTimeout(resolve, STAND_DOWN_NOTE_MS));
 
     this.open = false;
@@ -224,6 +249,7 @@ export class UpdateGate {
   private async go(): Promise<void> {
     if (this.button.disabled) return;
     this.button.disabled = true;
+    this.root.dataset.getting = 'true';
     this.button.innerHTML = `<span class="emoji">${iconSvg('swirl')}</span><span>Getting it…</span>`;
     // Waits for the new build to finish downloading, if it has not yet, and
     // then asks it to take over. `false`: it never came, and the gate has

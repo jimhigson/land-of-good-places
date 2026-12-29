@@ -344,6 +344,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
+      strategies: 'injectManifest',
+      srcDir: 'src/worker',
+      filename: 'sw.ts',
       // The plugin already precaches the manifest and every icon listed in it,
       // so the glob below deliberately leaves PNGs alone — sweeping them up
       // there as well just duplicates entries. This one is not in the manifest.
@@ -374,7 +377,8 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
+      injectManifest: {
+        rollupFormat: 'iife',
         // The whole park is code — precaching it is precaching the game.
         // …and the prebuilt parks (`prebuiltParksPlugin` above): ~10 KB each
         // compressed, and precaching them is what lets a new game start
@@ -388,24 +392,6 @@ export default defineConfig({
         // again; `check:boot-chunk` holds the boot chunks well under it.
         maximumFileSizeToCacheInBytes: PRECACHE_FILE_LIMIT_BYTES,
         manifestTransforms: [integrity.transform],
-        navigateFallback: 'index.html',
-        cleanupOutdatedCaches: true,
-        // Both **false**, the opposite of the old `autoUpdate` setup: this is
-        // the actual mechanism `prompt` mode relies on. A new service worker
-        // installs but sits in the browser's "waiting" state — not
-        // `clientsClaim`ing the open tab, not told to `skipWaiting` — until
-        // something calls `updateSW(true)`, which posts `SKIP_WAITING` to it.
-        // Leaving either of these `true` makes the new worker take over the
-        // instant it is downloaded, in the background, regardless of
-        // `registerType`, which quietly defeats the gate: the callback would
-        // still fire, but the swap it is meant to be asking permission for
-        // would already have happened — under a page that is *playing*, whose
-        // next lazy `import()` would then 404 out of a precache that no longer
-        // has it. `scripts/check-update-adoption.mts` fails if either of these
-        // is turned on, and fails just as loudly if the page stops adopting a
-        // waiting build on a plain reload. Both halves, one check.
-        clientsClaim: false,
-        skipWaiting: false,
       },
       // **Off by default.** A dev-mode service worker outlives the code it
       // was built from: `registerType: 'prompt'` plus `skipWaiting: false`
@@ -420,14 +406,14 @@ export default defineConfig({
       // hour for no reason a plain Vite dev server should have.
       //
       // **`npm run preview` is where the worker gets tested** — not a dev
-      // server with the flag below. `workbox.globPatterns` above precaches the
+      // server with the flag below. `injectManifest.globPatterns` above precaches the
       // *built* output, and in dev there is no built output: Vite serves
       // unbundled ES modules straight out of `src/`. A dev worker therefore
       // caches a different set of files by a different mechanism than the one
       // that ships, so it can show the registration plumbing is wired up but
       // never that the thing which actually reaches a phone is right.
-      // `vite preview` serves real `dist/` with the generated `sw.js`, the
-      // real precache manifest, and the real `clientsClaim`/`skipWaiting`
+      // `vite preview` serves real `dist/` with the built `sw.js`, the
+      // real precache manifest, and the real
       // waiting-worker behaviour the update toast leans on — subtle enough to
       // deserve a truthful test rather than an approximate one. Measured
       // 6 Aug 2026: `npm run dev` registers no worker and leaves `caches`

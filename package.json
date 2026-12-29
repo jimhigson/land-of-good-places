@@ -179,7 +179,7 @@
     "test:procgen": "vitest run",
     "test:procgen:watch": "vitest",
     "check:statue-occlusion": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-statue-occlusion.mts",
-    "typecheck:test": "tsc --noEmit -p tsconfig.test.json",
+    "typecheck:test": "tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.worker.json",
     "check:cat-bus": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-cat-bus.mts",
     "check:bus-journey": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-bus-journey.mts",
     "gpu:arrival-starts": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-arrival-starts.mts",
@@ -363,6 +363,8 @@
     "typescript": "7.1.0-dev.20261006.1",
     "vite": "^8.3.8",
     "vite-plugin-pwa": "^1.3.0",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.10",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1"
   }
 }
