@@ -9,7 +9,7 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { crowdShirtMaterial, FOOTBALL, isFootball, shirtCode, shirtTrim, type CrowdClothes } from '../../art/models/shirts';
+import { crowdShirtMaterial, footballColours, isFootball, shirtCode, shirtTrim, type CrowdClothes } from '../../art/models/shirts';
 import { hangSkirt, SKIRT_HANGER } from '../../art/models/skirt';
 import { createKid } from '../../art/models/kid';
 import { wheelchairRoller } from '../../art/models/wheelchair';
@@ -652,7 +652,7 @@ export class KidCrowd {
   }
 
   private colourFor(part: number, colours: KidColours): number {
-    const football = colours.clothes && FOOTBALL[colours.clothes.shirt];
+    const football = colours.clothes && footballColours(colours.clothes);
     switch (this.roles[part]) {
       case 'skin':
         return colours.skin;

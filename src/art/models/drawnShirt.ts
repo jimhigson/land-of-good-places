@@ -29,7 +29,7 @@ const COLOURS: readonly DrawingColour[] = [
   { colour: PALETTE.stoneGrey, label: 'Grey' },
   { colour: PALETTE.stoneGreyDark, label: 'Dark grey' },
   { colour: PALETTE.remoteBlack, label: 'Black' },
-  { colour: ART.arsenalRed, label: 'Red' },
+  { colour: ART.kitRed, label: 'Red' },
   { colour: PALETTE.flowerRed, label: 'Coral' },
   { colour: PALETTE.markerPink, label: 'Pink' },
   { colour: PALETTE.blossomPink, label: 'Pale pink' },

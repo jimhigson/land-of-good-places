@@ -5,9 +5,9 @@ import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import { KID_EYE_COLOURS, KID_SKIN_TONES } from '../art/models/kid';
 import { hatsToWear, itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { defaultGlassesColours, gameStore } from '../state';
-import type { BackpackKind, BottomKind, CharacterCreationChoice, ClothesChoice, GlassesKind, HairStyle, PlayerState, ShirtKind, ShoeKind } from '../state';
+import type { BackpackKind, BottomKind, CharacterCreationChoice, ClothesChoice, FootballKit, GlassesKind, HairStyle, PlayerState, ShirtKind, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
-import { isFootball } from '../art/models/shirts';
+import { isFootball, KITS, type Kit } from '../art/models/shirts';
 import type { KidClothes } from '../art/models/kid';
 import { CharacterPreview, type PreviewChoice, type PreviewFocus, type PreviewStage } from './characterCreationPreview';
 import { isFacePaintDesign } from '../entities/kidDressing';
@@ -246,12 +246,37 @@ const SHIRT_OPTIONS: Readonly<Record<ShirtKind, string>> = {
   ripika: 'RiPika',
   castle: 'Castle',
   ferris: 'Space wheel',
-  arsenal: 'Arsenal',
+  football: 'Football',
   lionesses: 'Lionesses',
   // The joiner keeps it from being broken after its hyphen.
   mine: 'My T-\u2060shirt',
 };
 const SHIRTS = (Object.keys(SHIRT_OPTIONS) as ShirtKind[]).map((value): Choice<ShirtKind> => ({ value, label: SHIRT_OPTIONS[value], glyph: 'shirt' }));
+
+/** What each football kit looks like, in words, and never whose it is. */
+const KIT_LABELS: Readonly<Record<FootballKit, string>> = {
+  redWhite: 'Red and white',
+  red: 'Red',
+  skyWhite: 'Sky blue and white',
+  blueWhite: 'Royal blue and white',
+  claretBlue: 'Claret and light blue',
+  blackWhiteStripes: 'Black and white stripes',
+  redWhiteStripes: 'Red and white stripes',
+  greenWhiteHoops: 'Green and white hoops',
+  whiteNavy: 'White and navy',
+  yellowGreen: 'Yellow and green',
+  blueRedStripes: 'Blue and red stripes',
+  redBlackStripes: 'Red and black stripes',
+  orange: 'Orange and black',
+  blueWhiteStripes: 'Light blue and white stripes',
+};
+
+/** A kit on its button: striped or hooped as it is, two halves for sleeves of another colour, or a corner of its trim. */
+function kitSwatch({ body, other, pattern, otherSleeves }: Kit): string {
+  const [a, b] = [hexToCss(body), hexToCss(other)];
+  if (pattern !== 'plain') return `repeating-linear-gradient(${pattern === 'hoops' ? 180 : 90}deg, ${b} 0 20%, ${a} 20% 40%)`;
+  return `linear-gradient(135deg, ${a} ${otherSleeves ? 50 : 72}%, ${b} 0)`;
+}
 
 const BOTTOMS: readonly Choice<BottomKind>[] = [
   { value: 'plain', label: 'No skirt', glyph: 'shirt' },
@@ -464,7 +489,7 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
 
 /** `shirt` by itself, in the colours she would wear it in. */
 function shirtPicture(look: KidLook, shirt: ShirtKind): IconThing {
-  return { kind: 'shirt', shirt, colour: look.outfit, sleeves: look.outfitArms, drawing: look.clothes.drawing ?? '' };
+  return { kind: 'shirt', shirt, kit: look.clothes.kit ?? 'redWhite', colour: look.outfit, sleeves: look.outfitArms, drawing: look.clothes.drawing ?? '' };
 }
 
 /**
@@ -591,6 +616,7 @@ export class CharacterCreation {
   /** The arms' own colour — equal to {@link outfitColour} until a two-tone swatch is picked. */
   private outfitArmsColour: number;
   private shirtKind: ShirtKind;
+  private footballKit: FootballKit;
   private bottomKind: BottomKind;
   private skirtColour: number;
   private eyeColour: number;
@@ -700,6 +726,7 @@ export class CharacterCreation {
     this.outfitColour = current?.player.outfitColour ?? PALETTE.outfit;
     this.outfitArmsColour = current?.player.outfitArmsColour ?? PALETTE.outfit;
     this.shirtKind = current?.player.shirtKind ?? 'plain';
+    this.footballKit = current?.player.footballKit ?? 'redWhite';
     this.bottomKind = current?.player.bottomKind ?? 'plain';
     this.skirtColour = current?.player.skirtColour ?? PALETTE.flowerViolet;
     this.eyeColour = current?.player.eyeColour ?? ART.kidEye;
@@ -901,11 +928,14 @@ export class CharacterCreation {
       },
       (show) => (this.showOutfitColour = show),
     );
-    // A football shirt's colours are its own, so there is no row to choose one.
+    // A football shirt's colours are its own: the one comes in several kits, the Lionesses' in theirs.
     outfitSection.hidden = isFootball(this.shirtKind);
+    const kitSection = this.buildKitSection();
+    kitSection.hidden = this.shirtKind !== 'football';
     const shirtSection = this.buildChoiceSection('Shirt', SHIRTS, this.shirtKind, (kind) => {
       this.shirtKind = kind;
       outfitSection.hidden = isFootball(kind);
+      kitSection.hidden = kind !== 'football';
       this.refreshPreview('body');
     });
     shirtSection.classList.add('charcreate-shirts');
@@ -1024,7 +1054,7 @@ export class CharacterCreation {
       hair: this.buildTabPanel('hair', [hairColourSection, hairStyleSection]),
       eyes: this.buildTabPanel('eyes', [eyeColourSection]),
       glasses: this.buildTabPanel('glasses', [glassesSection]),
-      outfit: this.buildTabPanel('outfit', [shirtSection, outfitSection]),
+      outfit: this.buildTabPanel('outfit', [shirtSection, outfitSection, kitSection]),
       skirt: this.buildTabPanel('skirt', [skirtSection, skirtColourSection]),
       shoes: this.buildTabPanel('shoes', [shoeKindSection, shoeColourSection]),
       wheelchair: this.buildTabPanel('wheelchair', [wheelchairSection]),
@@ -1155,9 +1185,9 @@ export class CharacterCreation {
     // until it becomes the room too.
     if (this.inScene) for (const tab of shownTabs) this.loopRows(tab.id, panels[tab.id]);
     if (firstTab) this.navLine = (this.carousels.get(firstTab.id)?.length ?? 0) > 0 ? 1 : 0;
-    // `/wardrobe?shirt=arsenal` is about the shirt: it opens where one is chosen.
+    // `/wardrobe?shirt=football` is about the shirt: it opens where one is chosen.
     const asked = new URLSearchParams(location.search);
-    const about = asked.has('shirt') ? 'outfit' : asked.has('skirt') ? 'skirt' : null;
+    const about = asked.has('shirt') || asked.has('kit') ? 'outfit' : asked.has('skirt') ? 'skirt' : null;
     if (this.inScene && about) this.tabOrder.find((tab) => tab.id === about)?.open();
 
     // --- footer ----------------------------------------------------------
@@ -1371,6 +1401,39 @@ export class CharacterCreation {
     return section;
   }
 
+  /** The football shirt's row of ready-made colours: no wheel, for a kit is two of them. */
+  private buildKitSection(): HTMLElement {
+    const section = document.createElement('div');
+    section.className = 'charcreate-section';
+    const labelEl = document.createElement('p');
+    labelEl.className = 'charcreate-label';
+    labelEl.textContent = 'Football colours';
+    const row = document.createElement('div');
+    row.className = 'charcreate-swatches';
+    const buttons = (Object.keys(KIT_LABELS) as FootballKit[]).map((kit) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'charcreate-swatch';
+      button.style.background = kitSwatch(KITS[kit]);
+      button.setAttribute('aria-label', KIT_LABELS[kit]);
+      button.title = KIT_LABELS[kit];
+      const show = (on: boolean): void => {
+        button.dataset.selected = String(on);
+        button.setAttribute('aria-pressed', String(on));
+      };
+      show(kit === this.footballKit);
+      button.addEventListener('click', () => {
+        this.footballKit = kit;
+        for (const other of buttons) other.show(other.button === button);
+        this.refreshPreview('body');
+      });
+      return { button, show };
+    });
+    row.append(...buttons.map(({ button }) => button));
+    section.append(labelEl, row);
+    return section;
+  }
+
   /**
    * A grid of glyph-and-label buttons — one picked at a time.
    *
@@ -1455,10 +1518,10 @@ export class CharacterCreation {
 
   /** What she has on, as chosen here; the name being typed is the one on her back. */
   private get clothes(): KidClothes {
-    const { shirtKind, bottomKind, skirtColour } = this;
+    const { shirtKind, footballKit, bottomKind, skirtColour } = this;
     const name = this.nameInput?.value ?? gameStore.get().player.name;
     const { shirtDesigns, shirtDesign } = gameStore.get().player;
-    return clothesOf({ name, shirtKind, bottomKind, skirtColour, shirtDesigns, shirtDesign });
+    return clothesOf({ name, shirtKind, footballKit, bottomKind, skirtColour, shirtDesigns, shirtDesign });
   }
 
   /**
@@ -1833,6 +1896,7 @@ export class CharacterCreation {
         outfitColour: this.outfitColour,
         outfitArmsColour: this.outfitArmsColour,
         shirtKind: this.shirtKind,
+        footballKit: this.footballKit,
         bottomKind: this.bottomKind,
         skirtColour: this.skirtColour,
         shoeKind: this.shoeKind,
@@ -1858,6 +1922,7 @@ export class CharacterCreation {
         outfitColour: this.outfitColour,
         outfitArmsColour: this.outfitArmsColour,
         shirtKind: this.shirtKind,
+        footballKit: this.footballKit,
         bottomKind: this.bottomKind,
         skirtColour: this.skirtColour,
         eyeColour: this.eyeColour,
@@ -1912,6 +1977,7 @@ export function defaultCharacterChoice(): CharacterCreationChoice {
     outfitColour: PALETTE.outfit,
     outfitArmsColour: PALETTE.outfit,
     shirtKind: 'plain',
+    footballKit: 'redWhite',
     bottomKind: 'plain',
     skirtColour: PALETTE.flowerViolet,
     eyeColour: ART.kidEye,

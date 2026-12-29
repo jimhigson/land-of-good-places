@@ -1,5 +1,5 @@
 import { PALETTE } from '../../core/palette';
-import type { ShirtKind } from '../../state/types';
+import { FOOTBALL_KITS, type ShirtKind } from '../../state/types';
 import { ART } from '../style/artPalette';
 import type { CrowdClothes } from './shirts';
 
@@ -65,7 +65,7 @@ export const NEW_SHIRT_EVERY = 4;
 export const SKIRT_EVERY = 7;
 
 /** Pictures and football shirts turn about, so two in a row are never alike. */
-const NEW_SHIRTS: readonly ShirtKind[] = ['castle', 'arsenal', 'keebKerb', 'lionesses', 'ferris', 'ripika'];
+const NEW_SHIRTS: readonly ShirtKind[] = ['castle', 'football', 'keebKerb', 'lionesses', 'ferris', 'ripika'];
 
 const SKIRT_COLOURS: readonly number[] = [PALETTE.flowerViolet, PALETTE.markerSky, PALETTE.markerPink, PALETTE.markerMint];
 
@@ -81,6 +81,8 @@ export function crowdClothes(index: number, name?: string): CrowdClothes {
   const turn = Math.floor(index / NEW_SHIRT_EVERY);
   return {
     shirt: index % NEW_SHIRT_EVERY === 1 ? NEW_SHIRTS[turn % NEW_SHIRTS.length]! : 'plain',
+    // By her place in line, so a row of them is in different colours.
+    kit: FOOTBALL_KITS[Math.floor(turn / NEW_SHIRTS.length) % FOOTBALL_KITS.length]!,
     name: name ?? SHIRT_NAMES[turn % SHIRT_NAMES.length]!,
     // 2 to 9 and 11: hers is the only 10 in the park.
     number: [7, 9, 4, 11, 2, 8, 3, 6, 5][turn % 9]!,
