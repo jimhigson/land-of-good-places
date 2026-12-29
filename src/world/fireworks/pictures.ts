@@ -1,4 +1,4 @@
-import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
+import { KEEB_KERB_LOOK, quarterAt, type Quartered } from '../../minigames/keebKerb/look';
 import { CAR_GAP, CARRIAGE_LENGTH } from '../train/trainModel';
 import { CAR_FLOOR_Y, LOCO_BODY_TOP_Y } from '../train/trainDimensions';
 import type { PictureKind } from './programme';
@@ -116,31 +116,25 @@ class Pen {
 
 const WHITE = 0xffffff;
 
-/** Keeb-Kerb, one body wide (`keebKerb/look.ts`): his checks as sparse dots, round a clear face. */
+/** Keeb-Kerb, one body wide (`keebKerb/look.ts`): his four quarters as sparse dots, round a clear face. */
 function keeb(): Drawing {
   const pen = new Pen();
   const { shape, hero } = KEEB_KERB_LOOK;
-  const yellow = 0xffc52e;
-  const pink = 0xff4f9e;
+  // His quarters as light, deeper than they are on him: his own would add up to white.
+  const glow: Quartered = [0xff4f9e, 0xffc52e, 0xff2418, 0x38d02c];
   const tall = shape.bodyHeight / 2;
   const faceY = -tall + hero.faceY * tall * 2;
-  /** The check a place on the front of the ball is in: four across, four down. */
-  const check = (x: number, y: number): number => {
-    const up = Math.asin(Math.max(-1, Math.min(1, y / tall)));
-    const round = Math.asin(Math.max(-1, Math.min(1, (x * 2) / Math.max(0.01, Math.cos(up)))));
-    const column = Math.min(3, Math.floor((round / Math.PI + 0.5) * 4));
-    const row = Math.min(3, Math.floor((up / Math.PI + 0.5) * 4));
-    return (column + row) % 2 === 0 ? yellow : pink;
-  };
-  pen.line(arc(0, 0, 0.5, tall), check, 0.032);
+  /** The colour of the quarter a place on the front of him is in. */
+  const quarter = (x: number, y: number): number => glow[quarterAt(x, y)];
+  pen.line(arc(0, 0, 0.5, tall), quarter, 0.032);
   const step = 0.062;
-  for (let j = -8; j <= 8; j += 1) {
-    for (let i = -8; i <= 8; i += 1) {
+  for (let j = -9; j <= 8; j += 1) {
+    for (let i = -9; i <= 8; i += 1) {
       const x = (i + 0.5) * step;
-      const y = j * step;
+      const y = (j + 0.5) * step;
       if (Math.hypot(x / 0.46, y / (tall - 0.04)) > 1) continue;
       if (Math.hypot(x / (hero.faceWidth / 2 + 0.035), (y - faceY) / (hero.faceHeight / 2 + 0.035)) < 1) continue;
-      pen.dot(x, y, check(x, y), { dot: 1.05 });
+      pen.dot(x, y, quarter(x, y), { dot: 1.05 });
     }
   }
   pen.line(arc(0, faceY, hero.faceWidth / 2, hero.faceHeight / 2), 0xffe9c0, 0.036, { dot: 0.8 });

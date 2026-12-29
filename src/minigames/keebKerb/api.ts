@@ -4,6 +4,7 @@ import { chunkPart } from '../../world/lazyChunks';
 import type { MiniGame } from '../types';
 import keebKerbUrl from '../../art/assets/keebKerb.glb?later&url';
 import type * as KeebKerbModule from './KeebKerb';
+import { lipsAt, MOUTH, MOUTH_MORPH, mouthOf, outInMouth } from './mouth';
 
 /**
  * **The Adventures of Keeb-Kerb — the contract the park uses** (issue #791).
@@ -36,6 +37,13 @@ import type * as KeebKerbModule from './KeebKerb';
  * and it says when she gets further and when she finishes. Persisting that and
  * handing over the keychain are the host's job.
  */
+
+/**
+ * The shape of his mouth, a kilobyte, kept in the boot: a chunk shared by his
+ * figure's and his dinner's could never be fetched again if it once failed
+ * (`check:boot-chunk`). Used here, or the bundler takes it for unwanted.
+ */
+Object.freeze([lipsAt, MOUTH, MOUTH_MORPH, mouthOf, outInMouth]);
 
 /** The game's id: `MiniGame.id`, `MiniGameResult.id`, and the stall id the host opens it by. */
 export const KEEB_KERB_ID = 'keebKerb';

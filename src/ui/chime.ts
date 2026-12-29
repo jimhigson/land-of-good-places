@@ -261,6 +261,22 @@ export function playHandwash(): void {
   note(1661.2, 1.24, 0.12, 0.02); // G#6
 }
 
+/** Something she had already, into her book. */
+export function playIntoBook(): void {
+  note(784, 0, 0.09, 0.045); // G5
+  note(1174.7, 0.07, 0.16, 0.045); // D6
+}
+
+/** A salt shaker, shaken twice. */
+export function playShake(): void {
+  for (const at of [0, 0.14]) water({ at, duration: 0.09, gain: 0.028, fromHz: 5200 + Math.random() * 900, toHz: 6800, q: 1.4, attack: 0.3 });
+}
+
+/** A burst of steam. */
+export function playHiss(): void {
+  water({ at: 0, duration: 0.34, gain: 0.03, fromHz: 2200, toHz: 3400, q: 0.8, attack: 0.12 });
+}
+
 /** A squeezy bottle, squeezed. */
 export function playSquirt(): void {
   water({ at: 0, duration: 0.3, gain: 0.05, fromHz: 500 + Math.random() * 250, toHz: 190, q: 3.5, attack: 0.25 });
