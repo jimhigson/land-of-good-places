@@ -17,21 +17,25 @@ import { PALETTE } from '../../core/palette';
  */
 export interface FerrisKioskPartStyle {
   readonly colour: number;
-  /** Inverted-hull outline thickness in metres, or omitted for none. */
-  readonly outline?: number;
 }
 
 export const FERRIS_KIOSK_STYLES: Readonly<Record<string, FerrisKioskPartStyle>> = {
-  // The launch pad's top: the kiosk's floor is the deck carried on round the corner.
-  ferris_kiosk_plinth: { colour: PALETTE.stoneGreyLight, outline: 0.02 },
-  ferris_kiosk_walls: { colour: PALETTE.buildingWall, outline: 0.02 },
+  // The launch pad's top: its floor is the pier's carried on.
+  ferris_kiosk_plinth: { colour: PALETTE.stoneGreyLight },
+  ferris_kiosk_walls: { colour: PALETTE.buildingWall },
   // Darker inside, so the window is a hole with somebody in it.
   ferris_kiosk_lining: { colour: PALETTE.skyDawnTop },
-  ferris_kiosk_posts: { colour: PALETTE.trampolinePad, outline: 0.018 },
-  ferris_kiosk_ledge: { colour: PALETTE.markerLemon, outline: 0.015 },
-  ferris_kiosk_eave: { colour: PALETTE.slideRail, outline: 0.02 },
-  ferris_kiosk_roof: { colour: PALETTE.trampolinePad, outline: 0.02 },
-  ferris_kiosk_mast: { colour: PALETTE.buildingWall, outline: 0.012 },
-  ferris_kiosk_finial: { colour: PALETTE.slideChute, outline: 0.012 },
-  ferris_kiosk_ring: { colour: PALETTE.markerLilac, outline: 0.012 },
+  ferris_kiosk_posts: { colour: PALETTE.trampolinePad },
+  ferris_kiosk_fins: { colour: PALETTE.slideRail },
+  ferris_kiosk_ledge: { colour: PALETTE.markerLemon },
+  ferris_kiosk_eave: { colour: PALETTE.slideRail },
+  ferris_kiosk_roof: { colour: PALETTE.trampolinePad },
+  ferris_kiosk_mast: { colour: PALETTE.buildingWall },
+  ferris_kiosk_finial: { colour: PALETTE.slideChute },
+  ferris_kiosk_ring: { colour: PALETTE.markerLilac },
+  ferris_gate_pad: { colour: PALETTE.trampolinePad },
+  ferris_gate_post: { colour: PALETTE.buildingWall },
+  ferris_gate_bands: { colour: PALETTE.trampolinePad },
+  ferris_gate_nose: { colour: PALETTE.slideRail },
+  ferris_gate_beam: { colour: PALETTE.slideRail },
 };

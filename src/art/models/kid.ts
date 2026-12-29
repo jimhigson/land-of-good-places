@@ -1,9 +1,11 @@
 import { Color, Group, type BufferGeometry, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
+import { smoothstep } from '../../core/mathUtils';
 import { isChristmas } from '../../core/season';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import {
   createBakedFace,
+  flushedSkin,
   remapSphereFaceUv,
   type BakedFace,
   type Expression,
@@ -25,6 +27,8 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
+import { createShirt, footballColours, HER_NUMBER, shirtTrim, type CrowdClothes } from './shirts';
+import { buildSkirt, hangSkirt } from './skirt';
 import { lerp } from '../../core/mathUtils';
 import { closeUp, HEAD_CLOSE, sphere } from '../../core/detail';
 import { createSantaHat } from './santaHat';
@@ -371,6 +375,7 @@ export const KID_FACE = {
   mouthDrop: 0.215,
 } as const;
 
+const flushedEar = /* @__PURE__ */ new Color();
 let closeSkull: BufferGeometry | null = null;
 
 /**
@@ -470,18 +475,18 @@ export function kidEyeCentre(side: -1 | 1): Vector3 {
  * corner on the right-hand eye, π/2 its top), and `scale` how far out from the
  * eye's centre to its rim (1 the rim itself, 0 the centre).
  *
- * The same ellipse {@link kidEyeTopAt} reads its top edge off — in azimuth and
- * polar angle on the skull, from the one set of `KID_FACE` numbers — so
- * anything that has to cover an eye (a lens: `check:glasses-fit`, and the
- * glasses' Blender build through `art/blend/glasses_fit.json`) is measured
- * against the eye that is painted, not a circle somebody guessed at.
+ * The ellipse `faces.ts` paints, in azimuth and polar angle on the skull, from
+ * the one set of `KID_FACE` numbers, so anything that has to cover an eye (a
+ * lens: `check:glasses-fit`) is measured against the eye that is painted.
+ * {@link kidEyeTopAt} takes the eye for half this size, and hats are fitted to it.
  */
 export function kidEyeOutline(side: -1 | 1, t: number, scale = 1): Vector3 {
   const band =
     Math.PI / 2 - KID_FACE.spreadY / 2 + KID_FACE.tilt + KID_FACE.eyeY * KID_FACE.spreadY;
   const centre = side * (KID_FACE.eyeGap / 2) * KID_FACE.spreadX;
-  const halfW = (KID_FACE.eyeW / 2) * KID_FACE.spreadX;
-  const halfH = (KID_FACE.eyeH / 2) * KID_FACE.spreadY;
+  // `eyeW` and `eyeH` are half the eye already (`faces.ts`).
+  const halfW = KID_FACE.eyeW * KID_FACE.spreadX;
+  const halfH = KID_FACE.eyeH * KID_FACE.spreadY;
   const azimuth = centre + side * halfW * scale * Math.cos(t);
   const theta = band - halfH * scale * Math.sin(t);
   const phi = Math.PI / 2 + azimuth;
@@ -612,6 +617,11 @@ function sideTag(side: -1 | 1): 'l' | 'r' {
   return side < 0 ? 'l' : 'r';
 }
 
+/** {@link CrowdClothes}, for one child: the number is {@link HER_NUMBER} unless told. */
+export type KidClothes = Omit<CrowdClothes, 'number'> & { readonly number?: number };
+
+const PLAIN_CLOTHES: KidClothes = { shirt: 'plain', name: '', skirt: null };
+
 export interface KidOptions {
   /**
    * `false` for the player herself, wherever she is drawn: her hat is the one
@@ -634,6 +644,14 @@ export interface KidOptions {
    * and its darker derivative, same as always. See {@link KidHandle.setOutfitColour}.
    */
   outfitArms?: number;
+  /**
+   * What is printed on her shirt, and her skirt (`shirts.ts`, `skirt.ts`). A
+   * plain shirt and no skirt unless told. A football shirt has its own colours,
+   * whatever {@link outfit} says.
+   */
+  clothes?: KidClothes;
+  /** Build a skirt whether she wears one or not, and keep the hem: the crowd's prototype has both. */
+  everyBottom?: true;
   shoe?: number;
   /** Which pair is worn. `plain` by default — today's shoe, unchanged. See `art/models/shoes.ts`. */
   shoeKind?: ShoeKind;
@@ -839,6 +857,8 @@ export interface KidHandle extends CreatureHandle {
    * the default layout a separate overlay decal had to assume.
    */
   setFacePaint(design: FacePaintDesign | null): void;
+  /** Her face and ears red, from the chin up to `up` of the way, as strongly as `strength`: 0 and she is as she was. */
+  flush(up: number, strength: number): void;
   setHairColour(colour: number): void;
   /**
    * Recolours the outfit. `armsColour` defaults to `colour` — a plain,
@@ -847,6 +867,8 @@ export interface KidHandle extends CreatureHandle {
    * body, the way {@link KidOptions.outfitArms} works at construction time.
    */
   setOutfitColour(colour: number, armsColour?: number): void;
+  /** Her name has changed: so has her football shirt's back. */
+  setShirtName(name: string): void;
   setShoeColour(colour: number): void;
   /**
    * Switches which built style is shown. Only styles passed as
@@ -951,13 +973,14 @@ export function reachWith(arm: Object3D, to: Readonly<Vector3>, on: number, hand
   hand?.set(0, -KID_HAND_DROP * arm.scale.y, 0).applyEuler(turn).add(arm.position);
 }
 
+/** How far a bag hangs down off a football shirt, metres. */
+const FOOTBALL_BAG_DROP = 0.18;
+
 export function createKid(options: KidOptions = {}): KidHandle {
   const {
     skin = ART.kidSkin,
     hair = ART.kidHair,
-    outfit = ART.kidOutfit,
-    // Defaults to the body colour — see `KidOptions.outfitArms`'s doc comment.
-    outfitArms = outfit,
+    clothes = PLAIN_CLOTHES,
     shoe = ART.kidShoe,
     shoeKind = 'plain',
     hairStyle: wantedStyle = 'bunches',
@@ -966,6 +989,10 @@ export function createKid(options: KidOptions = {}): KidHandle {
     backpackKind = 'satchel',
     eyeColour = ART.kidEye,
   } = options;
+  // A football shirt's colours are its own. Sleeves default to the body colour.
+  const football = footballColours(clothes);
+  const outfit = football?.body ?? options.outfit ?? ART.kidOutfit;
+  const outfitArms = football?.sleeves ?? options.outfitArms ?? outfit;
 
   // In December, on everybody but the player.
   const inSantaHat = options.seasonalHat !== false && isChristmas();
@@ -983,8 +1010,13 @@ export function createKid(options: KidOptions = {}): KidHandle {
   root.add(body);
 
   const skinMat = toonMaterial(skin);
-  const outfitMat = toonMaterial(outfit);
-  const outfitDarkMat = toonMaterial(new Color(outfit).multiplyScalar(0.82).getHex());
+  // Her ears go red with her face, and her hands do not.
+  const earMat = options.facePatch ? skinMat : toonMaterial(skin);
+  // A child nobody chose clothes for (a race rider, a shopkeeper) has a material like
+  // any other, so she can be drawn in one with the rest of her (`world/staticBatch.ts`).
+  const shirt = options.clothes ? createShirt(outfit, { number: HER_NUMBER, ...clothes }) : null;
+  const outfitMat = shirt?.material ?? toonMaterial(outfit);
+  const outfitDarkMat = toonMaterial(shirtTrim(outfit));
   // A separate material from `outfitMat` even when the two colours are equal —
   // the ordinary case — rather than reusing one material for both: the arms
   // need their own colour to be independently settable later
@@ -1048,14 +1080,10 @@ export function createKid(options: KidOptions = {}): KidHandle {
   body.add(torso);
   addOutline(torso, 0.02);
 
-  // Neckline. Sits just *below* the bottom of the skull — any higher and the
-  // head swallows it whole and the jumper appears to have no opening.
-  const collar = part('collar', outfitDarkMat, solid, () => {
-    const mesh = new Mesh(new TorusGeometry(0.26, 0.055, 6, 16), outfitDarkMat);
-    mesh.rotation.x = Math.PI / 2;
-    mesh.position.y = 0.71;
-    return mesh;
-  });
+  // The rim round the top of her shirt, just where it goes in under her chin.
+  // Modelled in Sculta (`art/sculta/shirt_rim.sculta`), so the asset has the only one.
+  const collarMat = football ? toonMaterial(football.collar) : outfitDarkMat;
+  const collar = part('collar', collarMat, solid, () => kidAssetMesh('collar', collarMat));
   body.add(collar);
 
   // Skirt hem — a flared ring that stops the torso reading as a plain pill.
@@ -1066,7 +1094,10 @@ export function createKid(options: KidOptions = {}): KidHandle {
     mesh.scale.set(1.06, 1.06, 0.7);
     return mesh;
   });
-  body.add(hem);
+  // A skirt is worn in its place, the shirt tucked in.
+  if (clothes.skirt === null || options.everyBottom) body.add(hem);
+  const skirt = clothes.skirt !== null || options.everyBottom ? buildSkirt(body, toonMaterial(clothes.skirt ?? outfit)) : null;
+  if (skirt?.parent) hangSkirt(skirt.parent, limbs.leftLeg, limbs.rightLeg);
 
   // --- arms ---------------------------------------------------------------------
   for (const side of [-1, 1] as const) {
@@ -1135,6 +1166,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
         bagMaterial: bagMat,
         bagDarkMaterial: bagDarkMat,
         kind: backpackKind,
+        // Down off her shoulders, so the name above it can be read.
+        drop: football && !options.wheelchair ? FOOTBALL_BAG_DROP : 0,
         ...(options.backpackKinds ? { kinds: options.backpackKinds } : {}),
       })
     : null;
@@ -1239,8 +1272,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
   });
 
   for (const side of [-1, 1] as const) {
-    const ear = part(`ear-${sideTag(side)}`, skinMat, decal, () => {
-      const mesh = blob(0.085 * HEAD, skinMat, [0.55, 1, 0.85]);
+    const ear = part(`ear-${sideTag(side)}`, earMat, decal, () => {
+      const mesh = blob(0.085 * HEAD, earMat, [0.55, 1, 0.85]);
       mesh.position.set(side * 0.42 * HEAD, -0.04 * HEAD, 0.02 * HEAD);
       return mesh;
     });
@@ -1388,18 +1421,27 @@ export function createKid(options: KidOptions = {}): KidHandle {
       // *is* the skin. `setFill` no-ops when the colour has not changed, so the
       // creator repainting on every tap costs nothing when only hair moved.
       skinMat.color.setHex(colour);
+      earMat.color.setHex(colour);
       bakedFace?.setFill(colour);
     },
     setFacePaint: (design: FacePaintDesign | null) => bakedFace?.setFacePaint(design),
+    flush: (up: number, strength: number) => {
+      if (!bakedFace) return;
+      bakedFace.flush(up, strength);
+      // They are halfway up her.
+      earMat.color.copy(skinMat.color).lerp(flushedSkin(skinMat.color, flushedEar), strength * smoothstep(0.45, 0.8, up));
+    },
     setHairColour: (colour: number) => {
       hairMat.color.setHex(colour);
       hairDarkMat.color.copy(new Color(colour).multiplyScalar(0.86));
     },
     setOutfitColour: (colour: number, armsColour: number = colour) => {
+      if (football) return;
       outfitMat.color.setHex(colour);
-      outfitDarkMat.color.copy(new Color(colour).multiplyScalar(0.82));
+      outfitDarkMat.color.setHex(shirtTrim(colour));
       outfitArmsMat.color.setHex(armsColour);
     },
+    setShirtName: (name: string) => shirt?.setName(name),
     setShoeColour: (colour: number) => shoeMat.color.setHex(colour),
     wheelchair,
   };

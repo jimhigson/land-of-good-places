@@ -1,17 +1,19 @@
 import { modelPart } from '../../core/modelFile';
 import {
+  BufferAttribute,
   CanvasTexture,
   Color,
   DoubleSide,
   Group,
   Mesh,
   NoColorSpace,
+  type BufferGeometry,
   type MeshToonMaterial,
 } from 'three';
 import glassesUrl from '../assets/glasses.glb?later&url';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
-import { expandQuantizedPart, glbCanvasTexture, readGlbParts, type GlbPart } from '../style/glb';
+import { glbCanvasTexture, readGlbParts, type GlbPart } from '../style/glb';
 import { markShared, solid, toonMaterial } from '../style/materials';
 import type { AssetHandle } from '../style/asset';
 import { visibleTop } from '../style/measure';
@@ -25,18 +27,17 @@ import {
 
 /**
  * **Her glasses** — sunglasses, star glasses and heart glasses, modelled in
- * Blender (Jim, 21 December 2026: *"model them in modelling software pls. The
+ * Sculta (Jim, 21 December 2026: *"model them in modelling software pls. The
  * sunglasses should be like normal sunglasses with their frame colour
  * choosable. In fact, all should have frame and lens colour choosable, and have
  * transparent lenses."*).
  *
  * ## Where everything lives
  *
- * * **The shapes** are `art/blend/glasses_build.py`'s (numbers in
- *   `glasses_constants.py`), fitted to the kid's own head, eyes and ears as
- *   measured off a built kid (`art/blend/glasses_fit.json`, written by
- *   `pnpm run export:glasses-fit`). `pnpm run blend:glasses` builds, exports
- *   and packs them into `art/assets/glasses.glb`. Each kind is two nodes:
+ * * **The shapes** and where they sit on her face are `art/sculta/glasses.sculta`'s,
+ *   made for the kid's own head as measured off a built one
+ *   (`scripts/lib/glassesFit.mts`). `pnpm run sculpt:glasses` builds
+ *   `art/assets/glasses.glb`; `check:glasses-fit` proves the fit. Each kind is two nodes:
  *   `<kind>.frame` (rims, bridge and the arms that run back over her ears) and
  *   `<kind>.lens` (both lenses, one see-through surface).
  * * **The colours** are here: {@link GLASSES_FRAME_SWATCHES} and
@@ -124,6 +125,25 @@ const GLINT_EMISSIVE = ART.cream;
  */
 export const GLASSES_GLB = modelPart('the glasses', glassesUrl);
 
+/** The lenses' UVs, which Sculta does not write: each lens's own, across it from her right to her left and down it from its top. */
+function lensUvs(geometry: BufferGeometry): void {
+  const position = geometry.getAttribute('position');
+  let [inner, outer, low, high] = [Infinity, 0, Infinity, -Infinity];
+  for (let i = 0; i < position.count; i += 1) {
+    inner = Math.min(inner, Math.abs(position.getX(i)));
+    outer = Math.max(outer, Math.abs(position.getX(i)));
+    low = Math.min(low, position.getY(i));
+    high = Math.max(high, position.getY(i));
+  }
+  const uv = new Float32Array(position.count * 2);
+  for (let i = 0; i < position.count; i += 1) {
+    const x = position.getX(i);
+    uv[i * 2] = (x < 0 ? x + outer : x - inner) / (outer - inner);
+    uv[i * 2 + 1] = (high - position.getY(i)) / (high - low);
+  }
+  geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+}
+
 let readParts: Map<string, GlbPart> | null = null;
 
 /** The model's nodes, read the first time anything asks once the chunk is here; `null` before. */
@@ -133,16 +153,14 @@ function glassesParts(): Map<string, GlbPart> | null {
   if (!glb) return null;
   const parts = new Map<string, GlbPart>();
   for (const [name, part] of readGlbParts(glb.bytes())) {
-    const expanded = expandQuantizedPart(part);
-    // Normals are not shipped (`glasses_export.py`): derived here, smooth.
-    expanded.geometry.computeVertexNormals();
-    markShared(expanded.geometry);
-    parts.set(name, expanded);
+    if (name.endsWith('.lens')) lensUvs(part.geometry);
+    markShared(part.geometry);
+    parts.set(name, part);
   }
   for (const kind of GLASSES_KINDS) {
     for (const piece of ['frame', 'lens']) {
       if (!parts.has(`${kind}.${piece}`)) {
-        throw new Error(`glasses: glasses.glb has no node '${kind}.${piece}'. Re-run \`pnpm run blend:glasses\`.`);
+        throw new Error(`glasses: glasses.glb has no node '${kind}.${piece}'. Re-run \`pnpm run sculpt:glasses\`.`);
       }
     }
   }

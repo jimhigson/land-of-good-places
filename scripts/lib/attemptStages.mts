@@ -135,3 +135,6 @@ export function describeNotAsked(notAsked: NotAsked | null): string {
     `${notAsked.measures.length} measure(s): ${notAsked.measures.join(', ')}`
   );
 }
+
+/** How an attempt begins a line about a rule it only reports (`REPORTED_WHEN_SOLVED`): the loop passes these on, and keeps the rest to itself. */
+export const REPORTED_ONLY = 'park-attempt NOTE, not refused: ';

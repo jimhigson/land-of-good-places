@@ -57,6 +57,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/entities/chipStallRoom.test.ts',
     'test/entities/chipSauces.test.ts',
     'test/entities/eating.test.ts',
+    // Her face after spicy sauce, a dozen meals at thirty frames a second: seconds.
+    'test/entities/spicyFace.test.ts',
     'test/deterministicMath.test.ts',
     'test/core/rayMeets.test.ts',
     'test/core/outOfSight.test.ts',
@@ -86,9 +88,13 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/selfie/phoneArm.test.ts',
     // Any press skips a found baby snake's close-up, and none of it reaches her: milliseconds.
     'test/input/any-press.test.ts',
+    // The sauces' keys, claimed and given back: milliseconds.
+    'test/input/claimed-keys.test.ts',
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',
+    // A pet with nothing to do stands still, whatever the frame rate: a second or so.
+    'test/parade/petsStandStill.test.ts',
     'test/input/text-entry-guard.test.ts',
     'test/input/tilt-question.test.ts',
     'test/input/wheel-zoom.test.ts',
@@ -143,6 +149,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Keeb-Kerb's card moments on browser-shaped frames (#855): milliseconds.
     'test/arcade/keebKerbCards.test.ts',
     'test/store/live-look.test.ts',
+    'test/store/shirts-save.test.ts',
+    'test/entities/crowdClothes.test.ts',
+    'test/entities/skirt.test.ts',
+    'test/entities/shirtRim.test.ts',
     'test/store/overlay-pause.test.ts',
     'test/store/save-flags-round-trip.test.ts',
     'test/store/save-migration-ripika.test.ts',
@@ -163,6 +173,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/ui/petMenu.test.ts',
     // What the mouse points at, and what a click on it does: milliseconds.
     'test/ui/mousePointing.test.ts',
+    'test/ui/keepersTalk.test.ts',
     // Her wheelchair survives a save round trip, and an older save loads without one: milliseconds.
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
@@ -180,6 +191,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/deepLinkPaths.test.ts',
     // The pets' wardrobe keeps every authored garment it shows inside its own sides: under a second.
     'test/hotel/pet-wardrobe-holds-its-clothes.test.ts',
+    // Her own wardrobe holds the game's clothes as they are now, made again and compared: about a second.
+    'test/hotel/wardrobe-holds-her-clothes.test.ts',
     // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
     'test/balloonEye.test.ts',
   ],

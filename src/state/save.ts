@@ -63,6 +63,12 @@ import {
   type InventoryItem,
   type PetOutfit,
   type ShoeKind,
+  type FootballKit,
+  type ShirtKind,
+  type BottomKind,
+  FOOTBALL_KITS,
+  SHIRT_KINDS,
+  BOTTOM_KINDS,
 } from './types';
 import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
 
@@ -182,6 +188,8 @@ export interface SavedFlags {
   readonly hotelKey?: boolean;
   /** The every-library-book-read celebration has fired (#717) — `dexPrizeSeen`'s twin. */
   readonly bookPrizeSeen?: boolean;
+  /** The Space Ferris Wheel's keeper has told her all about it; absent, not yet. */
+  readonly ferrisTalkHeard?: boolean;
   /**
    * The furthest level of The Adventures of Keeb-Kerb she may play (#791), a
    * 0-based index — `saveFlags.keebKerbReached`. Absent means the first level.
@@ -241,6 +249,11 @@ export interface SavedPlayer {
   readonly outfitColour?: number;
   /** Absent on every save written before the two-tone shirt landed — see `PlayerState.outfitArmsColour`. */
   readonly outfitArmsColour?: number;
+  /** These three are absent on every save from before the printed shirts and skirts: she wears neither. */
+  readonly shirtKind?: ShirtKind;
+  readonly footballKit?: FootballKit;
+  readonly bottomKind?: BottomKind;
+  readonly skirtColour?: number;
   readonly eyeColour?: number;
   readonly backpackKind?: BackpackKind;
   readonly backpackColour?: number;
@@ -593,6 +606,11 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'hairStyle', readMember(value['hairStyle'], HAIR_STYLES));
   put(player, 'outfitColour', readColour(value['outfitColour']));
   put(player, 'outfitArmsColour', readColour(value['outfitArmsColour']));
+  // `arsenal` is what the football shirt was called in its first previews.
+  put(player, 'shirtKind', value['shirtKind'] === 'arsenal' ? 'football' : readMember(value['shirtKind'], SHIRT_KINDS));
+  put(player, 'footballKit', readMember(value['footballKit'], FOOTBALL_KITS));
+  put(player, 'bottomKind', readMember(value['bottomKind'], BOTTOM_KINDS));
+  put(player, 'skirtColour', readColour(value['skirtColour']));
   put(player, 'eyeColour', readColour(value['eyeColour']));
   put(player, 'backpackKind', readMember(value['backpackKind'], BACKPACK_KINDS));
   put(player, 'backpackColour', readColour(value['backpackColour']));
@@ -784,6 +802,7 @@ function readFlags(value: unknown): SavedFlags {
   put(flags, 'dexPrizeSeen', readBoolean(value['dexPrizeSeen']));
   put(flags, 'hotelKey', readBoolean(value['hotelKey']));
   put(flags, 'bookPrizeSeen', readBoolean(value['bookPrizeSeen']));
+  put(flags, 'ferrisTalkHeard', readBoolean(value['ferrisTalkHeard']));
   put(flags, 'whatsNewSeenId', readNumber(value['whatsNewSeenId']));
   put(flags, 'keebKerbReached', readNumber(value['keebKerbReached']));
   put(flags, 'reptileBabiesFound', readIndexList(value['reptileBabiesFound']));

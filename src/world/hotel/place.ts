@@ -1,4 +1,4 @@
-import { Vector3, type BoxGeometry, type CylinderGeometry, type Group, type Mesh, type Object3D, type OctahedronGeometry } from 'three';
+import { Vector3, type BoxGeometry, type BufferGeometry, type CylinderGeometry, type Group, type Mesh, type Object3D, type OctahedronGeometry } from 'three';
 import type { Physics, Solid, SolidShape } from '../../physics/Physics';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { doorwayClearanceZones, type DoorwayZone, type HotelRoom } from './layout';
@@ -241,6 +241,8 @@ export interface PropPlan {
 export interface PropSolid {
   readonly drawn: Object3D | readonly Object3D[];
   readonly shape: SolidShape;
+  /** One thing of many drawn in the mesh `within`, in that mesh's frame: it is solid as this and not as the whole of it. */
+  readonly part?: { readonly within: Mesh; readonly geometry: BufferGeometry };
 }
 
 /**
@@ -449,7 +451,10 @@ export class HotelProps {
       this.solids.push({ what, solid: this.physics.solid(drawn, shape, what) });
     };
     if (plan.solidAs) {
-      for (const part of plan.solidAs) add(part.drawn, part.shape);
+      for (const { drawn, shape, part } of plan.solidAs) {
+        if (part) this.solids.push({ what, solid: this.physics.solidPart(part.within, part.geometry, shape, what) });
+        else add(drawn, shape);
+      }
       return;
     }
     if (plan.drawn) {

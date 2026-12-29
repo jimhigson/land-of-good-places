@@ -101,8 +101,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/keychain-stall': 'keychainStall',
   // The chips stall's counter.
   '/chips': 'chipStall',
-  // …with the chips chosen, and the sauces up.
-  '/chip-sauces': 'chipSauces',
+  // …the same, as it was first shared.
+  '/chip-sauces': 'chipStall',
   // The face-painting stall's picker, open, with her at the counter — the
   // same per-seed hunt as the keychain stall. Shows the designs as pictures of
   // a painted face (`ui/thingIcon.ts`).
@@ -162,6 +162,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The other two curtain games (#749): each is a lazy chunk fetched behind
   // its curtain, and a link straight to it is how that is seen working.
   // Dinner at Keeb-Kerb's, and the doormat of his house (Jim, 26 Dec 2026).
+  // `/keeb-dinner?mouth`: only him, large, his mouth opening and shutting slowly.
   '/keeb-dinner': 'keebHouse',
   '/keeb-house': 'keebHouseDoor',
   '/dodgems': 'dodgems',

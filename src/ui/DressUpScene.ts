@@ -3,6 +3,7 @@ import type { ClothesChoice } from '../state';
 import type { CompanionSeat, Player, RideHolder } from '../entities/Player';
 import { CharacterCreation } from './CharacterCreation';
 import { PreviewStage } from './characterCreationPreview';
+import { COMPANION_SIDE } from './StepOut';
 
 /** Where she is dressed, and how far the camera may stand back from her. */
 export interface DressingSpot {
@@ -14,6 +15,8 @@ export interface DressingSpot {
   readonly facing: number;
   /** The furthest the camera may stand in front of her: the room's wall. */
   readonly reach: number;
+  /** Where she is once she has walked out of it: clear floor in front (`StepOut.ts`). */
+  readonly out: { readonly x: number; readonly z: number };
 }
 
 /** What {@link DressUpScene} is given. */
@@ -24,8 +27,8 @@ export interface DressUpOptions {
   readonly world: Object3D;
   readonly player: Player;
   readonly spot: DressingSpot;
-  /** "All done!" (or Escape, or anything that lets her go): what she chose. */
-  onDone(choice: ClothesChoice): void;
+  /** "All done!" (or Escape, or anything that lets her go): what she chose. `taken`: something else wants her now. */
+  onDone(choice: ClothesChoice, taken: boolean): void;
 }
 
 /**
@@ -42,17 +45,6 @@ const DRESSING_LENS = 40;
  * than turning on a plinth, a bigger swing reads as fidgeting.
  */
 const DRESSING_ROCK = 0.16;
-
-/**
- * Where the pet at the front of her line stands while she is dressed: this far
- * to her side, in metres, level with her — her radius (0.62 m), a pet's
- * half-width and a hand's breadth between them, so it is in the picture of all
- * of her and never in front of her. The rest of her line is in her backpack,
- * as on a ride (Jim, 19 Oct 2026: on any ride all pets but one hop into her
- * backpack, one sits beside her). Without it her line stood where it had
- * walked to — in front of her, between her and the camera.
- */
-const COMPANION_SIDE = 1.1;
 
 /**
  * The least of the screen's height she is framed in, above the tray. Only a
@@ -100,6 +92,7 @@ export class DressUpScene {
   private readonly creation: CharacterCreation;
   private readonly holder: RideHolder;
   private released = false;
+  private taken = false;
   private disposed = false;
 
   private readonly options: DressUpOptions;
@@ -119,7 +112,10 @@ export class DressUpScene {
     // back — the next-day button, `check:exits` — lets go through "All done!".
     this.holder = {
       holding: 'her wardrobe',
-      letGo: () => this.finish(),
+      letGo: () => {
+        this.taken = true;
+        this.finish();
+      },
       companion: { beside: (seat) => this.companionSeat(seat) },
     };
     player.beginRide(this.holder);
@@ -136,7 +132,7 @@ export class DressUpScene {
     this.creation = new CharacterCreation(options.uiRoot, {
       mode: 'wardrobe',
       stage: this.stage,
-      onComplete: (choice) => options.onDone(choice),
+      onComplete: (choice) => options.onDone(choice, this.taken),
     });
   }
 
@@ -181,7 +177,7 @@ export class DressUpScene {
   }
 
   /**
-   * Gives her back where she stands, facing out, drawn as herself again. The
+   * Gives her back in front of it, facing out, drawn as herself again. The
    * caller puts the chosen clothes on her after this — `Game.applyClothes`
    * will not change a model a ride still has.
    */
@@ -192,7 +188,7 @@ export class DressUpScene {
     player.model.root.visible = true;
     player.group.add(player.label.sprite);
     if (player.rideHolder === this.holder) {
-      player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing: spot.facing });
+      player.endRide({ ...spot.out, y: spot.y, facing: spot.facing });
     }
   }
 

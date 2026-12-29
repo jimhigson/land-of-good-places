@@ -18,7 +18,8 @@ import { renderInked } from '../core/inkPass';
 import { PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
-import { createKid, type KidHandle } from '../art/models/kid';
+import { isFootball } from '../art/models/shirts';
+import { createKid, type KidClothes, type KidHandle } from '../art/models/kid';
 import { WHEELCHAIR_GLB } from '../art/models/wheelchair';
 import { TRAILING_HAIR_STYLES } from '../art/models/hair';
 import { FACE_FILL_INSET, isBakedFaceMesh, type Expression, type FacePaintDesign } from '../art/style/faces';
@@ -72,6 +73,8 @@ export interface PreviewChoice {
   readonly outfit: number;
   /** The arms' own colour, for a two-tone shirt. See `art/models/kid.ts`'s `KidOptions.outfitArms`. */
   readonly outfitArms: number;
+  /** What is printed on her shirt, and her skirt. */
+  readonly clothes: KidClothes;
   readonly eye: number;
   /** Which bag she wears. Bare and non-optional for the same reason `hairStyle` is. */
   readonly backpack: BackpackKind;
@@ -307,6 +310,9 @@ const TAIL_FOCUSES: ReadonlySet<PreviewFocus> = new Set<PreviewFocus>(['all', 'h
  */
 const BACK_TURN = 2.2;
 
+/** How long each side of a football shirt is shown, seconds. */
+const SHIRT_SIDE_SECONDS = 4;
+
 // Scratch vectors — `aimCamera` runs every frame and must not allocate.
 const SCRATCH_CENTRE = new Vector3();
 const SCRATCH_SIZE = new Vector3();
@@ -461,6 +467,9 @@ export class PreviewStage {
   private tailShow = 0;
   /** The same, for {@link BACK_TURN} — how far round to show the backpack. */
   private backShow = 0;
+  /** The same, for her name on a football shirt; and since when she has had this shirt on. */
+  private nameShow = 0;
+  private shirtSince = 0;
   /**
    * The rock's phase, accumulated rather than read off `elapsed`.
    *
@@ -524,6 +533,7 @@ export class PreviewStage {
    * gets what that screen is about, with no camera move at all.
    */
   update(choice: PreviewChoice, focus: PreviewFocus = this.resting): void {
+    if (this.latest?.clothes.shirt !== choice.clothes.shirt) this.shirtSince = this.elapsed;
     this.latest = choice;
     // The chair's model is a chunk of its own (`art/models/wheelchair.ts`). The
     // first time she picks one before it is here, she is shown on her feet for
@@ -563,6 +573,7 @@ export class PreviewStage {
       hairStyle: choice.hairStyle,
       outfit: choice.outfit,
       outfitArms: choice.outfitArms,
+      clothes: choice.clothes,
       eyeColour: choice.eye,
       backpackKind: choice.backpack,
       backpackColour: choice.backpackColour,
@@ -689,7 +700,18 @@ export class PreviewStage {
    * style, and the resting rock is nowhere near brisk enough to move one (see
    * {@link TAIL_ROCK_RATE}).
    */
+  /** Shows her back in a football shirt, where her name is, then her front, turn about. */
+  private showsName(): boolean {
+    if (this.focus !== 'body' || !this.latest || !isFootball(this.latest.clothes.shirt)) return false;
+    return (this.elapsed - this.shirtSince) % (2 * SHIRT_SIDE_SECONDS) < SHIRT_SIDE_SECONDS;
+  }
+
   private updateTurntable(dt: number): void {
+    const name = this.showsName();
+    // Her bag comes off while her name is looked at.
+    this.kid?.setJetpackWorn(name);
+    this.keychainPivot.visible = !name;
+    this.nameShow += ((name ? 1 : 0) - this.nameShow) * (this.spinsAllowed ? 1 - Math.exp(-dt * TURN_RATE) : 1);
     const wanted = this.trailingHair && TAIL_FOCUSES.has(this.focus) ? 1 : 0;
     const wantedBack = this.focus === 'backpack' ? 1 : 0;
     // A player who has asked for reduced motion still gets to see the style —
@@ -706,6 +728,7 @@ export class PreviewStage {
     this.group.rotation.y =
       TAIL_TURN * this.tailShow +
       BACK_TURN * this.backShow +
+      Math.PI * this.nameShow +
       (this.spinsAllowed ? Math.sin(this.rockPhase) * amplitude : 0);
   }
 

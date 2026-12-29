@@ -119,6 +119,11 @@ export class CharacterModel {
     this.wheelchair = this.kid.wheelchair;
   }
 
+  /** Her name on the back of her football shirt, if she has one on. */
+  setShirtName(name: string): void {
+    this.kid.setShirtName(name);
+  }
+
   /**
    * Blinks and moods. This swaps a texture and flips `needsUpdate`, so callers
    * must only call it on a **transition**, never every frame.
@@ -133,6 +138,11 @@ export class CharacterModel {
    */
   setFacePaint(design: FacePaintDesign | null): void {
     this.kid.setFacePaint(design);
+  }
+
+  /** Her face red: see {@link KidHandle.flush}. */
+  flush(up: number, strength: number): void {
+    this.kid.flush(up, strength);
   }
 
   /**

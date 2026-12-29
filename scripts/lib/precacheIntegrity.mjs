@@ -1,0 +1,33 @@
+/**
+ * **The worker keeps a file only if it is that file.** The host answers a name
+ * it does not have with the game's page and says 200, and for some minutes
+ * after a release parts of it still have the old one (29 Dec 2026: a first
+ * visit was given the page as `/assets/models-….js`). Workbox looks at the 200
+ * alone, so it would keep the page under a script's name, and serve it offline
+ * and on for as long as that name is in the game. With each entry's digest in
+ * the list, the browser refuses the wrong answer, that install fails, and the
+ * next look for a new build tries again.
+ */
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+/** @returns {{ plugin: import('vite').Plugin, transform: (entries: any[]) => { manifest: any[], warnings: string[] } }} */
+export function precacheIntegrity() {
+  let outDir = '';
+  return {
+    plugin: {
+      name: 'land-of-good-places-precache-integrity',
+      configResolved(config) {
+        outDir = resolve(config.root, config.build.outDir);
+      },
+    },
+    transform: (entries) => ({
+      manifest: entries.map((entry) => ({
+        ...entry,
+        integrity: `sha256-${createHash('sha256').update(readFileSync(join(outDir, entry.url))).digest('base64')}`,
+      })),
+      warnings: [],
+    }),
+  };
+}

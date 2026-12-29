@@ -16,12 +16,15 @@ import { DEG, Rng, turnTowards } from '../core/mathUtils';
 import { decal } from '../art/style/materials';
 import { notToon } from '../art/style/notToon';
 import type { IsoCamera } from '../core/IsoCamera';
+import { PAD_PRESS } from '../core/input/InputSystem';
 import type { FrameContext } from '../core/types';
 import type { Player, RideHolder } from '../entities/Player';
 import { setDataFlag } from '../ui/dataFlag';
+import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL } from '../ui/useKey';
 import type { SpeechBubble } from '../ui/SpeechBubble';
 import { highlightObject, type HighlightTarget } from './highlight';
 import type { InteractZone, ZoneAction } from './interact';
+import { NewsBubble } from './NewsBubble';
 import { StallCamera, type StallLooks } from './StallCamera';
 import { TAP_FINGER_PIXELS } from './tapSpacing';
 
@@ -70,11 +73,17 @@ const TAP_HEADROOM = 1.15;
 const HELLO_SECONDS = 2.2;
 /** Back within this, she has heard it: they say it, and she may choose meanwhile. */
 const SAME_VISIT_SECONDS = 60;
+/** A visit that ended by itself: the stall is not on offer again until she has pressed nothing for this long, seconds. */
+const QUIET_SECONDS = 0.7;
 /** A press that cut something short does nothing else: long enough for a tap to end. */
 const PRESS_SECONDS = 0.25;
 
+const PRESSES = ['pointerdown', 'keydown', PAD_PRESS] as const;
+
 const SPARKLE_COUNT = 6;
 const SPARKLE_SECONDS = 1.1;
+
+const seenAt = /* @__PURE__ */ new Vector3();
 
 /** What {@link StallView.viewZoom} needs of a camera; `IsoCamera` is one. */
 export interface ViewCamera {
@@ -129,13 +138,36 @@ export interface StallViewSpec<Thing extends StallThing> {
   readonly looks?: StallLooks;
   /** The shopkeeper's welcome, which the camera goes close to hear. */
   readonly hello?: StallHello;
+  /** Something more they have to say, once she can choose. */
+  readonly news?: StallNews;
   /** Only there while the view is open: a screen behind the stall. */
   readonly backdrop?: Group;
   readonly actions: (thing: Thing) => readonly ZoneAction[];
+  readonly keys?: StallKeys;
+  /** A tap on a thing does what its chip says, with no second press; and they stand in one row. */
+  readonly atOnce?: true;
   /** As it opens and closes, whoever asked. */
   readonly onOpen?: () => void;
   readonly onClose?: () => void;
 }
+
+/** A key of its own for some of the things. */
+export interface StallKeys {
+  /** They mean only what they do here, for as long as it is open: the letters, and those beside them that would walk her. */
+  readonly claimed: ReadonlySet<string>;
+  readonly caps: readonly StallKey[];
+}
+export interface StallKey {
+  /** `KeyboardEvent.code`. */
+  readonly code: string;
+  readonly zoneId: string;
+  /** On its keycap, beside the thing while she is using the keyboard. */
+  readonly label: string;
+  /** The pad's X does it too, and says so. */
+  readonly padX?: true;
+}
+/** What she last pressed, for whom there are keycaps. */
+export type KeyHints = 'keys' | 'pad' | null;
 
 export interface StallHello {
   readonly words: string;
@@ -144,8 +176,21 @@ export interface StallHello {
   readonly over: () => Readonly<Vector3>;
 }
 
+/** Said over the chip while she chooses, with a picture of what it is about, for as long as it takes to read. */
+export interface StallNews {
+  /** She has come, and not just turned away for a moment. */
+  newVisit(): void;
+  /** Words not said yet, or null. Asked every frame she is there. */
+  next(): string | null;
+  /** What it is about is on the stall: its picture is not only a picture. */
+  readonly here: boolean;
+  /** Whose words they are: the bubble's rim. */
+  readonly colour: number;
+  picture(): HTMLElement;
+}
+
 /** What the camera and the controls ask of whichever stall is open. */
-export type OpenStallView = Pick<StallView, 'close' | 'viewZoom' | 'viewFocus' | 'looks' | 'drive' | 'hurry'>;
+export type OpenStallView = Pick<StallView, 'close' | 'viewZoom' | 'viewFocus' | 'looks' | 'drive' | 'hurry' | 'claimedKeys' | 'zoneOfKey' | 'zoneOfPadX'>;
 
 export class StallView<Thing extends StallThing = StallThing> {
   private readonly spec: StallViewSpec<Thing>;
@@ -172,6 +217,9 @@ export class StallView<Thing extends StallThing = StallThing> {
   private restFacing = 0;
   private turnedAt: number | null = null;
   private words: HTMLElement | null = null;
+  /** A keycap for each of `spec.keys`. */
+  private keycaps: readonly HTMLElement[] | null = null;
+  private capsAt = '';
   private readonly eye: StallCamera | null;
   /** Seconds the shopkeeper has still to talk. */
   private helloFor = 0;
@@ -186,11 +234,16 @@ export class StallView<Thing extends StallThing = StallThing> {
   /** `elapsed` when the camera got to what she shows. */
   private seenAt: number | null = null;
   private wordsUp = false;
+  private readonly newsBubble: NewsBubble | null;
   private stopListening: (() => void) | null = null;
   private cornerAt = -1;
   private cornerTakes = 0;
   /** `FrameContext.elapsed` as of the last frame: a press comes between frames. */
   private elapsed = 0;
+
+  /** Since a visit ended by itself: `elapsed` at the last press, or null. */
+  private restingFrom: number | null = null;
+  private stopResting: (() => void) | null = null;
 
   private readonly sparkles: Mesh[] = [];
   private readonly sparkleBase: { angle: number; radius: number; rise: number }[] = [];
@@ -204,6 +257,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     // A look at a stall, not a ride: her line stays at her heels.
     this.holder = { holding: spec.holding, letGo: () => this.close(), companion: 'not a ride' };
     this.eye = spec.looks ? new StallCamera(spec.looks) : null;
+    this.newsBubble = spec.news ? new NewsBubble(spec.news) : null;
     this.buildSparkles();
   }
 
@@ -284,15 +338,26 @@ export class StallView<Thing extends StallThing = StallThing> {
     return this.opened && this.helloFor > 0 ? HELLO_SECONDS - this.helloFor : null;
   }
 
-  /** She has just been given something, and the picture is of that. */
-  get showing(): boolean {
-    return this.opened && this.eye?.look === 'given';
+  /** What the shopkeeper is saying to her now, or null. */
+  get saying(): string | null {
+    if (!this.opened) return null;
+    return this.helloFor > 0 ? (this.spec.hello?.words ?? null) : (this.newsBubble?.saying ?? null);
   }
 
-  /** Any press of anything: straight on to the things. True if there was something to cut short, and so the press is spent. */
+  /** She has just been given something, and the picture is of that. */
+  get showing(): boolean {
+    return this.opened && (this.turnedAt !== null || this.eye?.look === 'given');
+  }
+
+  /** Her visit is just over, and so is what she was pressing for: it is not to be opened. */
+  get resting(): boolean {
+    return this.restingFrom !== null;
+  }
+
+  /** Any press of anything: straight on to the things. True if there was something to cut short, or to see out, and so the press is spent. */
   hurry(): boolean {
+    if (this.showing) return true;
     if (this.greeting) this.endHello();
-    else if (this.showing && this.turnedAt !== null) this.turnBack();
     else return this.elapsed < this.hurriedAt + PRESS_SECONDS;
     this.eye?.show('choose', true);
     this.hurriedAt = this.elapsed;
@@ -300,14 +365,68 @@ export class StallView<Thing extends StallThing = StallThing> {
   }
 
   /** One frame of a stall's own camera, before the camera is updated: what it looks at, or null for nothing yet. */
-  drive(camera: IsoCamera, dt: number): Readonly<Vector3> | null {
+  drive(camera: IsoCamera, dt: number, hints: KeyHints = null): Readonly<Vector3> | null {
+    this.placeKeycaps(camera, hints);
     const { hello } = this.spec;
     if (hello && this.helloFor > 0) {
       const { x, y, z } = hello.over();
       hello.bubble.anchorAt(x, y, z);
       hello.bubble.updateScreenSize(camera);
     }
-    return this.eye?.drive(camera, dt, this.corner(), this.wordsUp) ?? null;
+    if (hello && this.newsBubble?.saying) this.newsBubble.pointAt(hello.bubble.sprite.parent, hello.over(), camera);
+    return this.eye?.drive(camera, dt, this.corner(), this.wordsUp, this.newsBubble?.takes ?? 0) ?? null;
+  }
+
+  /** The keys that are the stall's own just now. */
+  get claimedKeys(): ReadonlySet<string> | null {
+    return this.opened ? (this.spec.keys?.claimed ?? null) : null;
+  }
+
+  zoneOfKey(code: string): InteractZone | null {
+    return this.zoneOfCap(({ code: of }) => of === code);
+  }
+
+  zoneOfPadX(): InteractZone | null {
+    return this.zoneOfCap(({ padX }) => padX === true);
+  }
+
+  private zoneOfCap(is: (cap: StallKey) => boolean): InteractZone | null {
+    const cap = this.claimedKeys && this.spec.keys?.caps.find(is);
+    return (cap && this.zones().find(({ id }) => id === cap.zoneId)) || null;
+  }
+
+  /** Under each thing that has a key, once the picture is still. */
+  private placeKeycaps(camera: IsoCamera, hints: KeyHints): void {
+    const { keys } = this.spec;
+    if (!keys || !this.uiRoot) return;
+    if (!this.keycaps) {
+      this.keycaps = keys.caps.map(({ label, padX }) => {
+        const cap = document.createElement('div');
+        cap.className = 'stall-key';
+        cap.innerHTML = chipKeyHtml(label, padX ? SECOND_PAD_BUTTON_LABEL : null);
+        this.uiRoot!.append(cap);
+        return cap;
+      });
+    }
+    const still = hints !== null && this.eye?.arrived === true && this.claimedKeys !== null && this.zones().length > 0;
+    const offered = (id: string): boolean => this.things.some(({ zoneId }) => zoneId === id);
+    keys.caps.forEach(({ padX, zoneId }, i) => setDataFlag(this.keycaps![i]!, 'show', still && offered(zoneId) && (hints === 'keys' || padX) ? 'true' : 'false'));
+    const { width, height } = camera.viewport;
+    const at = `${width}x${height} ${this.things.length} ${camera.zoom.toFixed(4)}`;
+    if (!still || at === this.capsAt) return;
+    this.capsAt = at;
+    keys.caps.forEach(({ zoneId }, i) => {
+      const which = this.things.findIndex((thing) => thing.zoneId === zoneId);
+      if (which < 0) return;
+      let [left, right, foot] = [Infinity, -Infinity, -Infinity];
+      for (const point of this.subjects[which]!.points) {
+        const { x, y } = seenAt.copy(point).project(camera.camera);
+        left = Math.min(left, x);
+        right = Math.max(right, x);
+        foot = Math.max(foot, -y);
+      }
+      this.keycaps![i]!.style.transform = `translate(${((left + right) / 4 + 0.5) * width}px, ${(foot / 2 + 0.5) * height}px) translateX(-50%)`;
+    });
   }
 
   /** What the camera looks at. */
@@ -388,6 +507,7 @@ export class StallView<Thing extends StallThing = StallThing> {
    */
   open(): void {
     if (this.opened) return;
+    this.endRest();
     this.opened = true;
     // Attached, not shown: a screen metres tall left in the scene is a real
     // mesh to a flight-clearance sweep, `visible` or not.
@@ -419,9 +539,11 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.turnedAt = null;
     this.leftAt = this.elapsed;
     this.endHello();
+    this.newsBubble?.hush();
     this.stopListening?.();
     this.stopListening = null;
     this.spec.onClose?.();
+    for (const cap of this.keycaps ?? []) setDataFlag(cap, 'show', 'false');
     this.say(null);
   }
 
@@ -431,7 +553,13 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.eye?.show('given');
   }
 
-  /** She turns to show what she has just been given, then back to the stall. `onHerBack`: the other way about. `seconds`: how long she shows it. */
+  /**
+   * She turns to show what she has just been given, or done, **and that is the
+   * end of her visit** (Jim, 28 December 2026: *"after eating or collecting any
+   * item ... the stall experience should be done, the user has to use the stall
+   * again if they want more"*). `onHerBack`: the other way about. `seconds`:
+   * how long she shows it.
+   */
   show(onHerBack = false, seconds = SHOW_SECONDS): void {
     this.onHerBack = onHerBack;
     this.showFor = seconds;
@@ -453,6 +581,7 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   update(context: Pick<FrameContext, 'dt' | 'elapsed'>): void {
     this.elapsed = context.elapsed;
+    if (this.restingFrom !== null && context.elapsed - this.restingFrom > QUIET_SECONDS) this.endRest();
     this.updateSparkles(context.elapsed);
     if (this.opened && this.uiRoot) this.closeButton ??= buildCloseButton(this.uiRoot, this.spec.closeLabel, () => this.close());
     // Written only when it changes (`ui/dataFlag.ts`).
@@ -465,6 +594,7 @@ export class StallView<Thing extends StallThing = StallThing> {
         if (close) this.eye?.show('choose');
       }
     }
+    if (this.opened) this.newsBubble?.update(context.dt, this.uiRoot, !this.greeting && this.eye?.look === 'choose', this.showing);
     const player = this.player;
     if (!this.opened || !player || player.rideHolder !== this.holder) return;
     if (this.turnedAt !== null) {
@@ -473,8 +603,9 @@ export class StallView<Thing extends StallThing = StallThing> {
       this.facingTarget = to + (this.onHerBack ? Math.PI : 0);
       if (!this.eye || this.eye.arrived) this.seenAt ??= context.elapsed;
       if (context.elapsed - this.turnedAt > this.showFor && this.seenAt !== null && context.elapsed - this.seenAt > SEEN_SECONDS) {
-        this.turnBack();
-        this.eye?.show('choose');
+        this.close();
+        this.rest();
+        return;
       }
     }
     this.facing = turnTowards(this.facing, this.facingTarget, TURN_RATE * context.dt);
@@ -496,9 +627,12 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   dispose(): void {
     this.endHello();
+    this.endRest();
     this.stopListening?.();
     this.closeButton?.remove();
     this.words?.remove();
+    this.newsBubble?.dispose();
+    for (const cap of this.keycaps ?? []) cap.remove();
   }
 
   // -------------------------------------------------------------- internals
@@ -506,7 +640,9 @@ export class StallView<Thing extends StallThing = StallThing> {
   /** Close to for the first time, or from where she chooses if she has only just left. */
   private sayHello(): void {
     const { hello } = this.spec;
-    this.closeHello = hello !== undefined && this.elapsed - this.leftAt > SAME_VISIT_SECONDS;
+    const newVisit = this.elapsed - this.leftAt > SAME_VISIT_SECONDS;
+    this.closeHello = hello !== undefined && newVisit;
+    if (newVisit) this.spec.news?.newVisit();
     this.eye?.begin(this.closeHello ? 'hello' : 'choose');
     if (!hello) return;
     this.helloFor = HELLO_SECONDS;
@@ -519,11 +655,23 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.spec.hello?.bubble.setText(null);
   }
 
-  /** To the stall again, after showing what she was given. */
-  private turnBack(): void {
-    this.facingTarget = this.restFacing;
-    this.turnedAt = null;
-    this.say(null);
+  /** The presses that were for what she was given are not for the stall again. */
+  private rest(): void {
+    this.restingFrom = this.elapsed;
+    if (typeof window === 'undefined') return;
+    const pressed = (): void => {
+      this.restingFrom = this.elapsed;
+    };
+    for (const kind of PRESSES) window.addEventListener(kind, pressed, true);
+    this.stopResting = () => {
+      for (const kind of PRESSES) window.removeEventListener(kind, pressed, true);
+    };
+  }
+
+  private endRest(): void {
+    this.restingFrom = null;
+    this.stopResting?.();
+    this.stopResting = null;
   }
 
   private listen(): void {
@@ -563,6 +711,7 @@ export class StallView<Thing extends StallThing = StallThing> {
       // She is held for as long as these are on offer.
       selectableWhileRiding: true,
       highlight: highlightObject(thing.root),
+      ...(this.spec.atOnce ? { atOnce: true, inRow: true } : {}),
       ...(thing.pickAt ? { pickParts: [thing.pickAt] } : {}),
       actions: () => this.spec.actions(thing),
     };

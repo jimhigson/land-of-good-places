@@ -48,7 +48,9 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // The stall, its table and the carton sold there, and a heap of 54 chips, no two alike.
   'chipStall.glb': 104,
   // The three bottles of sauce there, fetched as she opens it.
-  'sauceBottles.glb': 30,
+  'sauceBottles.glb': 42,
+  // Her walk-in wardrobe with ten hats, eight shirts, three skirts, four pairs of shoes and two bags in it.
+  'wardrobe.glb': 540,
   // Seven foods, each in three or four bites.
   'foods.glb': 220,
   'gateArch.glb': 120,

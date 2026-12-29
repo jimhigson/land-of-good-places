@@ -21,6 +21,9 @@
  *   mouse still lies where it was; and a click takes the thing;
  * - at **a thing of each kind** in the park and indoors: the same, off it all
  *   three go at once, and the click's action runs, after a walk where it is far;
+ * - in **her wardrobe**: a row with more than fits has an arrow at each end, one
+ *   that fits has none, and the arrows alone bring every choice into the clear,
+ *   changing nothing she has on;
  * - with **a finger** none of it: no hand, and a tap chooses and does nothing yet.
  *
  * What ran is read from the zones' own actions, wrapped here, so a chip that only
@@ -44,7 +47,6 @@ const STALLS: readonly { readonly name: string; readonly link: string }[] = [
   ...SHOP_UNITS.map(({ id }) => ({ name: id, link: `/castle?stall=${id}` })),
   { name: 'keyring', link: '/keychain-stall' },
   { name: 'chips', link: '/chips' },
-  { name: 'sauces', link: '/chip-sauces' },
 ];
 
 /** One thing of each kind: `id` begins its zone's; `from` stands her that far from it in the park. */
@@ -332,10 +334,15 @@ async function thing(browser: Browser, { name, link, id: begins, from }: (typeof
   await page.context().close();
 }
 
-/** Whichever sauce is chosen, its button and Done are where they were: a finger squeezing never finds Done under it. */
-async function sauceButtons(browser: Browser): Promise<void> {
-  const page = await openStall(browser, '/chip-sauces', true);
-  for (const [width, height] of [[390, 844], [360, 740], [844, 390], [1280, 800]] as const) {
+/**
+ * The sauces, by finger and by key: whichever is chosen its one button is where
+ * it was; a tap on each does it there and then, and no other; and each key's
+ * cap is by its thing, over no other, and only while keys are what she uses.
+ */
+async function sauces(browser: Browser): Promise<void> {
+  const page = await openStall(browser, '/chips', true);
+  for (const [width, height] of [[390, 844], [360, 640], [844, 390], [1280, 800]] as const) {
+    const at = `sauces, ${width}x${height}`;
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(3000);
     // The counter is looked at afresh on the new screen, and the buttons with it: from when they have come to rest.
@@ -349,24 +356,134 @@ async function sauceButtons(browser: Browser): Promise<void> {
       rest.at = at;
       return rest.frames >= 60;
     }, null, { timeout: BOOT_TIMEOUT_MS, polling: 'raf' });
-    const places = new Map<string, string[]>();
-    for (const wanted of [0, 1, 2, 1, 0]) {
-      const now = await page.evaluate(async (nth) => {
-        const { selection } = (window as unknown as Peek).game;
-        const zone = selection.deps.zones().filter(({ id }) => id.startsWith('stall-chips:'))[nth]!;
-        (selection as unknown as { choose(zone: Zone): void }).choose(zone);
-        await new Promise((done) => setTimeout(done, 700));
-        const chips = [...document.querySelectorAll('.action-chips[data-show="true"] .action-chip')];
-        return { id: zone.id, wants: zone.actions!()[0]!.label, says: chips[0]?.getAttribute('aria-label') ?? '', at: chips.map((chip) => (({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round).join())(chip.getBoundingClientRect())).join(' and ') };
-      }, wanted);
-      places.set(now.at, [...(places.get(now.at) ?? []), now.id]);
-      if (now.says !== now.wants) problems.push(`sauce buttons, ${width}x${height}: "${now.says}", not "${now.wants}"`);
-      if (!now.at.includes(' and ')) problems.push(`sauce buttons, ${width}x${height}: not two of them at ${now.id}: "${now.at}"`);
+    const places = new Set<string>();
+    const all = await things(page, 'stall-chips:');
+    if (all.length !== 5) problems.push(`${at}: ${all.length} things on it, not four and the chips`);
+    for (const { id, x, y } of all.filter((one) => !one.id.endsWith(':take'))) {
+      const before = (await shown(page)).ran.length;
+      await page.touchscreen.tap(x, y);
+      const now = await until(page, (one) => one.ran.length > before);
+      if (now.ran.slice(before).join() !== id) problems.push(`${at}: a tap on ${id} did ${now.ran.slice(before).join() || 'nothing'}`);
+      await page.waitForTimeout(400);
+      const buttons = await page.evaluate(() => [...document.querySelectorAll('.action-chips[data-show="true"] .action-chip')].map((chip) => (({ left, top, right, bottom }) => [left, top, right, bottom].map(Math.round).join())(chip.getBoundingClientRect())));
+      if (buttons.length !== 1) problems.push(`${at}: ${buttons.length} buttons at ${id}, not one`);
+      places.add(buttons[0] ?? '');
     }
-    if (places.size > 1) problems.push(`sauce buttons, ${width}x${height}: they move: ${[...places].map(([at, ids]) => `${at} (${ids.join()})`).join(' / ')}`);
+    if (places.size > 1) problems.push(`${at}: the button moves: ${[...places].join(' / ')}`);
+    if ((await keycaps(page)).length > 0) problems.push(`${at}: keycaps under a finger`);
   }
-  notes.push('sauce buttons: still, on four screens');
+  // The stall finds a key's own thing itself, so what is on the chips is read, not what ran.
+  const put = (): Promise<string[]> => page.evaluate(() => [...(window as unknown as { game: { world: { chipStall: { sauces: { put: string[] } } } } }).game.world.chipStall.sauces.put]);
+  const before = (await put()).length;
+  for (const key of ['s', 'k', 'a', 'm']) await page.keyboard.press(key, { delay: 60 });
+  await page.waitForTimeout(400);
+  const did = (await put()).slice(before).join();
+  if (did !== 'spicy,ketchup,salt,mayo') problems.push(`sauces: S K A M put on ${did || 'nothing'}`);
+  await page.waitForTimeout(600);
+  const caps = await keycaps(page);
+  if (caps.length !== 5) problems.push(`sauces: ${caps.length} keycaps, not five, once a key is pressed`);
+  for (const [i, a] of caps.entries()) for (const b of caps.slice(i + 1)) if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) problems.push(`sauces: the ${a.says} cap is over the ${b.says} one`);
+  const [last] = (await things(page, 'stall-chips:take'));
+  if (last) await page.touchscreen.tap(last.x, last.y);
+  const took = await until(page, (one) => one.ran.at(-1) === 'stall-chips:take');
+  if (took.ran.at(-1) !== 'stall-chips:take') problems.push(`sauces: a tap on the chips did ${took.ran.at(-1) ?? 'nothing'}`);
+  notes.push('sauces: a tap each on four screens, S K A M, and the chips taken');
   await page.context().close();
+}
+
+const keycaps = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.stall-key[data-show="true"]')].map((cap) => {
+      const { left, right, top, bottom } = cap.getBoundingClientRect();
+      return { says: cap.innerText, left, right, top, bottom };
+    }),
+  );
+
+interface Row {
+  arrows: number;
+  long: boolean;
+  /** The choices in the clear: wholly between the arrows. */
+  clear: string[];
+  every: string[];
+  chosen: string;
+  chosenClear: boolean;
+}
+
+/** Every row of the open tab. */
+const rowsShown = (page: Page): Promise<Row[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('.charcreate-tabpanel:not([hidden]) .option-carousel')]
+      .filter((row) => row.getClientRects().length > 0)
+      .map((row) => {
+        const arrows = [...row.parentElement!.querySelectorAll('.option-carousel-arrow')].map((one) => one.getBoundingClientRect()).filter(({ width }) => width > 0);
+        const from = arrows[0]?.right ?? row.getBoundingClientRect().left;
+        const to = arrows[1]?.left ?? row.getBoundingClientRect().right;
+        const buttons = [...row.querySelectorAll<HTMLElement>('button')].filter((one) => one.getClientRects().length > 0);
+        const own = buttons.filter((one) => !one.matches('.option-carousel-copy'));
+        const name = (one: HTMLElement): string => one.dataset.carouselOf ?? String([...row.querySelectorAll('.option-carousel-track > button:not(.option-carousel-copy)')].indexOf(one));
+        const inTheClear = buttons.filter((one) => {
+          const at = one.getBoundingClientRect();
+          return at.left >= from - 1 && at.right <= to + 1;
+        }).map(name);
+        const chosen = own.find((one) => one.dataset.selected === 'true');
+        const span = own[own.length - 1]!.getBoundingClientRect().right - own[0]!.getBoundingClientRect().left;
+        return {
+          arrows: arrows.length,
+          long: span > row.parentElement!.clientWidth + 1,
+          clear: inTheClear,
+          every: own.map(name),
+          chosen: chosen ? name(chosen) : '',
+          chosenClear: !chosen || inTheClear.includes(name(chosen)),
+        };
+      }),
+  );
+
+/** Her wardrobe's rows, by mouse alone: arrows where there is more, none where there is not. */
+async function wardrobeArrows(browser: Browser): Promise<void> {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => problems.push(`wardrobe: the page threw ${String(error)}`));
+  await page.goto(`${BASE}/wardrobe?seed=${CANONICAL_PARK_SEED}`);
+  await page.waitForSelector('.charcreate--scene [role="tab"]', { timeout: BOOT_TIMEOUT_MS });
+  await uncovered(page, BOOT_TIMEOUT_MS);
+  let round = 0;
+  let plain = 0;
+  for (const [width, height] of [[390, 844], [1280, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const tab of await page.locator('.charcreate--scene [role="tab"]').all()) {
+      if (!(await tab.isVisible())) continue;
+      await tab.click();
+      await page.waitForTimeout(900);
+      const label = `wardrobe, ${width} wide, ${(await tab.getAttribute('id')) ?? 'a tab'}`;
+      const rows = await rowsShown(page);
+      for (const [nth, row] of rows.entries()) {
+        const where = `${label}, row ${nth + 1}`;
+        if (row.arrows !== (row.long ? 2 : 0)) problems.push(`${where}: ${row.arrows} arrows, and its ${row.every.length} choices ${row.long ? 'do not fit' : 'all fit'}`);
+        if (!row.chosenClear) problems.push(`${where}: what she has on is under an arrow`);
+        if (!row.long) {
+          plain += 1;
+          continue;
+        }
+        round += 1;
+        if (row.arrows !== 2) continue;
+        const frame = page.locator('.charcreate-tabpanel:not([hidden]) .option-carousel-frame:visible').nth(nth);
+        for (const end of [1, 0]) {
+          const seen = new Set((await rowsShown(page))[nth]!.clear);
+          for (let press = 0; press < row.every.length && seen.size < row.every.length; press += 1) {
+            await frame.locator('.option-carousel-arrow').nth(end).click();
+            await page.waitForTimeout(600);
+            for (const one of (await rowsShown(page))[nth]!.clear) seen.add(one);
+          }
+          if (seen.size < row.every.length) problems.push(`${where}: the ${end ? '>' : '<'} brought ${seen.size} of ${row.every.length} choices into the clear`);
+        }
+        const chosen = (await rowsShown(page))[nth]!.chosen;
+        if (chosen !== row.chosen) problems.push(`${where}: the arrows changed what she has on, from ${row.chosen} to ${chosen}`);
+      }
+    }
+  }
+  if (round === 0 || plain === 0) problems.push(`wardrobe: ${round} rows with more than fits and ${plain} that fit, so half of this was not looked at`);
+  notes.push(`wardrobe: arrows on ${round} rows with more than fits, none on ${plain} that fit`);
+  await context.close();
 }
 
 /** A finger chooses with a tap and does nothing yet, and never makes a hand. */
@@ -408,7 +525,8 @@ try {
   const wanted = (name: string): boolean => !ONLY || ONLY.includes(name);
   for (const { name, link } of STALLS) if (wanted(name)) await stall(browser, name, link).catch((error) => problems.push(`${name}: ${String(error).split('\n')[0]}`));
   for (const one of THINGS) if (wanted(one.name)) await thing(browser, one).catch((error) => problems.push(`${one.name}: ${String(error).split('\n')[0]}`));
-  if (wanted('sauces')) await sauceButtons(browser).catch((error) => problems.push(`sauce buttons: ${String(error).split('\n')[0]}`));
+  if (wanted('sauces')) await sauces(browser).catch((error) => problems.push(`sauces: ${String(error).split('\n')[0]}`));
+  if (wanted('wardrobe')) await wardrobeArrows(browser).catch((error) => problems.push(`wardrobe: ${String(error).split('\n')[0]}`));
   if (wanted('finger')) await finger(browser).catch((error) => problems.push(`finger: ${String(error).split('\n')[0]}`));
 } finally {
   await browser.close();

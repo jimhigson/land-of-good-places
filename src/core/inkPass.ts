@@ -4,7 +4,7 @@ import {
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { INK_COLOUR, INK_FAINTEST, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkPartOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
 import { RainbowBand } from './rainbowBand';
@@ -182,7 +182,7 @@ export class InkPass {
       const draw = this.material(object, geometry, material.side);
       // A part made of several colours is several parts: a merged mesh carries its parts' colours.
       draw.uniforms['byColour']!.value = inked && (geometry.getAttribute('color')?.itemSize ?? 0) >= 3 ? 1 : 0;
-      const mixed = inked ? Math.imul(object.id, 40503) & 0xffff : 0;
+      const mixed = inked ? Math.imul(inkPartOf(object), 40503) & 0xffff : 0;
       // What is laid in the ground must win over it here as it does on the screen.
       draw.polygonOffset = material.polygonOffset;
       draw.polygonOffsetFactor = material.polygonOffsetFactor;
@@ -341,7 +341,7 @@ function inkMaterial(): ShaderMaterial {
         bool other = any(greaterThan(abs(h.zw - h0.zw), vec2(0.002)));
         // Neither has a line of its own: the edge of a path on the grass, or nothing.
         if (h.w == 0.0 && h0.w == 0.0) return other;
-        return (other || dot(facing(h.xy), n0) < 0.72 || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
+        return (other || dot(facing(h.xy), n0) < ${INK_FOLD} || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
       }
       bool parted(vec2 p) { return parted(p, away(p)); }
       // The share of a disc cut off by a straight edge this far from its middle, in radii.

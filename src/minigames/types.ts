@@ -1,4 +1,5 @@
 import type { KeeperFace } from '../world/KeeperFaces';
+import type { Talker } from '../world/ferrisWheel/boothTalk';
 import type { Camera, Scene, WebGLRenderer } from 'three';
 import type { GamepadFrame } from '../core/input/InputSystem';
 import type { Group } from 'three';
@@ -139,6 +140,8 @@ export interface StallProp {
   readonly root: Group;
   /** Where its keeper looks. */
   readonly keeperFace?: KeeperFace;
+  /** Its keeper, for a talk with her (`world/ferrisWheel/boothTalk.ts`). */
+  readonly talker?: Talker;
   /** Total height in metres, sign bobble and all. */
   readonly height: number;
   /**

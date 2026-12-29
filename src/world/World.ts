@@ -1635,6 +1635,8 @@ export class World implements GameSystem {
     // The same ride, put just short of the castle as it sets off (`/skyride-castle`).
     ['skyCruiserCastle', () => this.coaster.requestCastlePass()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
+    // A short run from its booth, to be seen running up to it (`/ferris`).
+    ['spaceFerrisWheelWalkUp', () => this.ferrisWheel.requestWalkUp()],
     // In front of it, looking (`/ferris-wheel`).
     ['spaceFerrisWheelStand', () => this.ferrisWheel.requestStand()],
     // The hot air balloon has no booth; this id is its deep link's (`/balloon`).

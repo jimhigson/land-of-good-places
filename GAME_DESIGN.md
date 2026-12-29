@@ -646,6 +646,25 @@ bottom and large windows"*.
   her pets ride in her backpack.
 - *The look-around directions are confirmed CORRECT; do not disturb them.*
 
+**Its way in, and its keeper (29 December 2026).** Jim: *"The ferris wheel's booth
+now is a bit hard to find. Move it out a bit and make it bigger. Also check where
+the player comes out after riding"*, and *"The entrance should be integrated with
+the ride, but also obvious"*.
+
+- **A gate out on the path**: a rocket ticket booth, a small rocket, and the
+  ride's name between them, on the launch pad itself. She walks under the name to
+  the target the cars come down to, and gets off right in front of the gate. The
+  path that led to nothing beside it is gone.
+- **The keeper talks to her.** *"On tapping the new entrance booth. Zoom in on the
+  ride keeper talking, introducing it like "welcome to my space ferris wheel, the
+  only ferris wheel in the world that goes into SPACE". Over several messages.
+  Then they ask "which car style would you like?""*, and *"the player should run
+  up to the booth first so the camera can show them both talking"*.
+- **After the first time, only the question.** *"Yes shorter version after the
+  first time"*: kept in her save, for each character. She has heard it once she
+  gets to the question; closed before that, she hears it all next time.
+- Then the keeper waves her in, and she walks to the target while her car comes.
+
 *Built: `minigames/ferrisWheel/` and `world/ferrisWheel/`; held by
 `check:ferris-cars`, `check:ferris-sights`, `check:gondola-sightline` and
 `check:ferris-choice`.*
@@ -1201,9 +1220,56 @@ button. Can choose more than one sauce and as many times as you like, adding mor
 Then you get the chips with the sauce added on top to eat."*
 
 A squeeze is never refused and never has to be waited for. The later sauce lies on
-the earlier, and from the fifth squeeze some runs down the carton. Done is there from
-the first moment, and leaving before it takes nothing. Her chips are one entry in the
-Cute-o-dex, "Chips", whatever is on them.
+the earlier, and from the fifth squeeze some runs down the carton. Leaving before she
+takes them takes nothing. Every visit opens straight on the carton, bare, with the sauces
+beside it.
+
+*"At the chip stall, it can have the sauces on the counter all the time, not only popping
+up when needed"* (29 December 2026). Each of the three and the salt has its own place there,
+seen from the path too. It is picked up from it, used, and put back.
+
+*"Why is the model of chips with sauce on them that she eats not the same one as was on
+the counter?"* It is now: what she eats is the carton she made, every drip and grain where
+it landed, and each goes with the chip it lies on. Her chips are one entry in the Cute-o-dex, "Chips", whatever
+is on them.
+
+Then, the same day: *"pressing the chips when alongside the sauces should be the option
+to take them, with whatever sauce they have on already. If using keyboard, show M for
+mayo, K for ketchup, and S for spicy, hitting return takes the chips as they are - also
+allow salt to be added, which can be the key A."* So there is no Done: the carton is the
+fifth thing on the counter. One press squeezes, shakes or takes, by finger too. The four
+letters and Return are the stall's only there; the arrows choose. On a controller X
+takes the chips.
+
+*"If they have spicy on them, after eating the character's face should go red, no matter
+if anything else is also on them."* Then: *"make the red face effect fill up on the face
+per-bite, not at the end of the eating animation"*, and *"add a secret for eating spicy,
+aldo make steam come out of her ears as well as the red face"*. Each bite lifts the red
+from her chin by its share, and the last one fills it, wherever she
+goes (`src/entities/SpicyFace.ts`). Then steam bursts out of both ears
+(`src/entities/EarSteam.ts`), and only after that the book opens. Left half way, the red
+stays where it had got to, with no steam.
+
+Then: *"change the spicy secret to having to take a selfie with a red face"*. So the red
+stays a minute of play, and a photo taken while it is over her mouth or higher finds "Hot
+stuff" (`src/selfie/redSelfie.ts`). Steam lasts as long as before.
+
+### Troublemaker (28 December 2026)
+
+Jim: *"remove all balls from the ballpit is the secret"*. All 1,100, kicked out by her with
+the kick she has always had: about three minutes. One squeezed in under the end of the slide
+now comes out along the floor, and the grass stops a rolling ball, so what is out lies
+still (`src/world/building/BallPit.ts`). The pit is full again once she has gone.
+
+### One thing a visit, at every stall (28 December 2026)
+
+Jim: *"after eating or collecting any item, it should go direct to the cute-o-dex and the
+stall experience should be done, the user has to use the stall again if they want more"*.
+She has it, wears it, eats it to the end or sees it hatch, and is then let go of before
+the counter; taking a thing off is a visit too. Something new opens the Cute-o-dex, as
+everywhere. Something she had already sends its small picture to the book's button. The
+counter takes no press until she has let go of the last one (`src/world/StallView.ts`).
+The Reptile House's stall is still the older list, which she closes herself.
 
 ### Pets are invited, not caught (25 December 2026, #1085)
 

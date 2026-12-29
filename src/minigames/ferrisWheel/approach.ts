@@ -1,66 +1,35 @@
 import { solidInFrame } from '../../world/terrain';
-import {
-  FERRIS_DECK_MOUTH_X,
-  FERRIS_KIOSK_LOCAL_X,
-  FERRIS_KIOSK_STAND,
-  ferrisKioskSide,
-  ferrisWheelYaw,
-  wheelToWorld,
-} from './wheelPlan';
+import { FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_STAND, FERRIS_KIOSK_WIDTH, FERRIS_PIER_X, ferrisKioskSide, ferrisKioskSpot, ferrisWheelYaw, wheelToWorld, FERRIS_GATE_TURN } from './wheelPlan';
 
 /**
  * **The paving runs right up to the ride.** Jim, 17 Dec 2026: *"the path needs
  * to go right up to it, not stop a few meters before"*. The wheel's plot
- * doormat stands outside its 11 m footprint, eight metres short of the deck,
- * and every plot's spur stops there.
+ * doormat stands outside its 11 m footprint, and every plot's spur stops there.
  *
- * So the wheel's paving carries on past the doormat to the line the deck's
- * mouth and the kiosk's ticket ledge share (`wheelPlan.ts`), in two parts:
+ * So the wheel's paving carries on past the doormat to the pier the gate
+ * stands on (`wheelPlan.ts`), in two parts:
  *
  * - **the approach** (`procgen/world/paths.ts`): a path-graph edge of its own,
- *   from the wheel's doormat to the kiosk's serving spot — the two nodes it
- *   joins, so it ends where a path may end (`noPathEndsNowhere`). It bends off
- *   the doormat to run {@link FERRIS_APPROACH_Z} towards the kiosk's side of
- *   the wheel's axis, then straight, and stops abreast of the serving spot.
- *   One ribbon at that offset covers the serving spot, the kiosk's window and
- *   the near half of the deck's mouth together, so the kiosk's own spur finds
- *   its counter already on the paving and lays nothing beside it;
+ *   from the wheel's doormat to abreast of the booth's serving spot — the two
+ *   nodes it joins, so it ends where a path may end (`noPathEndsNowhere`). She
+ *   buys her ticket and gets off (`exit.ts`) on this one ribbon;
  * - **the apron** (`world/pathGraph.ts`): the last stretch, drawn on straight
- *   to {@link FERRIS_APPROACH_END_GAP} short of the mouth, so the paving meets
- *   the deck and the ledge with no lawn between — the way a door's apron runs
- *   on to its door (`doorAprons`), and drawn the same way. It runs up to the
- *   kiosk, never under it.
+ *   to the pier and in under its foot, the way a door's apron runs in under its
+ *   door (`doorAprons`), and no lawn shows between.
  *
  * In world (x, z). The one owner of where the wheel's paving goes.
  */
 export interface FerrisApproach {
-  /** Past the doormat: where the bend ends, then the serving spot's abreast point where the edge stops. */
+  /** Past the doormat: where the edge stops. */
   readonly route: readonly (readonly [number, number])[];
-  /** From where the edge stops on to the mouth. */
-  readonly apron: readonly [readonly [number, number], readonly [number, number]];
+  /** From where the edge stops on to under the pier. */
+  readonly apron: readonly (readonly [number, number])[];
+  /** Where the apron first meets what it goes in under. */
+  readonly front: readonly [number, number];
 }
 
-/** The approach's width, as the wheel's own spur is laid. */
+/** The approach's width: as the wheel's own spur is laid, so the two are one ribbon. */
 export const FERRIS_APPROACH_WIDTH = 2.6;
-/**
- * How far towards the kiosk's side of the wheel's axis the approach runs. Set
- * by three things at once: the ribbon's far kerb has to reach past the
- * window (`FERRIS_KIOSK_LOCAL_Z` plus half the window), its near kerb most
- * of the way across the mouth, and its end has to stop within a child's
- * width of the serving spot, which is where a path to the kiosk may end —
- * 2.68 - 1.55 = 1.13 m, against `noPathEndsNowhere`'s 1.24.
- */
-export const FERRIS_APPROACH_Z = 1.55;
-/** The straight run up to the mouth, edge and apron together. */
-export const FERRIS_APPROACH_STRAIGHT = 2.5;
-/** How far short of the mouth the apron stops: the paving meets the deck and the ledge, and does not run under them. */
-export const FERRIS_APPROACH_END_GAP = 0.03;
-/**
- * Where the edge stops, wheel-local x: abreast of the kiosk's serving spot.
- * 0.98 m short of the ticket ledge, so its ribbon keeps far more than the
- * router's margin off the kiosk (`world/paths.ts`'s `distanceToBuiltSolids`).
- */
-export const FERRIS_APPROACH_STOP_X = FERRIS_KIOSK_LOCAL_X - FERRIS_KIOSK_STAND;
 
 /**
  * **Where a point on the wheel's own ground is drawn**, wheel-local `(x, z)` to
@@ -82,10 +51,30 @@ export function ferrisGroundPoint(
   return [drawn.x, drawn.z];
 }
 
+/** How far in under the pier's end the paving runs, so that no lawn shows between. */
+const UNDER_THE_PIER = 0.35;
+/** Where the paving meets the pier, across it: to the side the booth is not. */
+const PIER_Z = 0.8;
+/** How far short of abreast of where she is served the approach stops: the apron paves the rest. */
+const SHORT_OF = 0.3;
+/** How far out from there the apron begins, laid over the end of the approach. */
+const OUT_OF = 1.2;
+
 export function ferrisApproach(centre: readonly [number, number], entrance: readonly [number, number]): FerrisApproach {
-  const z = ferrisKioskSide(centre, entrance) * FERRIS_APPROACH_Z;
-  const at = (x: number): readonly [number, number] => ferrisGroundPoint(centre, entrance, x, z);
-  const end = FERRIS_DECK_MOUTH_X - FERRIS_APPROACH_END_GAP;
-  const stop = at(FERRIS_APPROACH_STOP_X);
-  return { route: [at(end - FERRIS_APPROACH_STRAIGHT), stop], apron: [stop, at(end)] };
+  const side = ferrisKioskSide(centre, entrance);
+  const at = (x: number, z: number): readonly [number, number] => ferrisGroundPoint(centre, entrance, x, -side * z);
+  // Abreast of where she is served.
+  const stopX = ferrisKioskSpot(side)[0] - FERRIS_KIOSK_STAND * Math.cos(FERRIS_GATE_TURN);
+  // **The plan refuses paving within `BUILT_SOLID_MARGIN` of a booth, its own path's too.** Stopped
+  // abreast, this one's square end cleared its own booth by 0.30 m on the level, and by less the
+  // further out the wheel stands, where the ground leans: refused in a quarter of the directions a
+  // wheel 40 m out can face and four in ten at 60 m, each a park thrown away (29 Dec 2026).
+  // `SHORT_OF` keeps it clear out past 80 m.
+  const stop = at(stopX - SHORT_OF, 0);
+  // The apron is laid over the last of the approach, from well before the booth, in one straight line to `PIER_Z`.
+  const fromX = stopX - OUT_OF;
+  const on = (x: number): readonly [number, number] => at(x, (PIER_Z * (x - fromX)) / (FERRIS_PIER_X - fromX));
+  // Its near side meets the booth's plinth first: from abreast of that, it lies in under the two of them.
+  const front = on(ferrisKioskSpot(side)[0] - FERRIS_KIOSK_WIDTH / 2 - FERRIS_KIOSK_PLINTH_PROUD);
+  return { route: [stop], apron: [on(fromX), on(FERRIS_PIER_X + UNDER_THE_PIER)], front };
 }

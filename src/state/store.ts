@@ -19,6 +19,9 @@ import type {
   InventoryKind,
   PlayerState,
   ShoeKind,
+  FootballKit,
+  ShirtKind,
+  BottomKind,
   PetOutfit,
 } from './types';
 import { defaultGlassesColours } from './types';
@@ -103,6 +106,11 @@ export interface CharacterCreationChoice {
   readonly outfitColour: number;
   /** The arms' own colour, for a two-tone shirt. See `PlayerState.outfitArmsColour`. */
   readonly outfitArmsColour: number;
+  /** What is printed on her shirt, and what she wears below it. See `PlayerState.shirtKind`. */
+  readonly shirtKind: ShirtKind;
+  readonly footballKit: FootballKit;
+  readonly bottomKind: BottomKind;
+  readonly skirtColour: number;
   readonly eyeColour: number;
   readonly backpackKind: BackpackKind;
   readonly backpackColour: number;
@@ -147,7 +155,7 @@ export interface CharacterCreationChoice {
  */
 export type ClothesChoice = Pick<
   CharacterCreationChoice,
-  'outfitColour' | 'outfitArmsColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
+  'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
 >;
 
 /**
@@ -342,6 +350,8 @@ class GameStore {
   private changes = 0;
   /** Told the id of every new cute thing {@link collect} files — see {@link onCollect}. */
   private readonly collectListeners = new Set<(id: string) => void>();
+  /** Told the id of a thing she was given and had already — see {@link onAgain}. */
+  private readonly againListeners = new Set<(id: string) => void>();
   /** Above zero while {@link quietly} is filing things that are not a find. */
   private quietDepth = 0;
 
@@ -368,6 +378,17 @@ class GameStore {
   onCollect(listener: (id: string) => void): () => void {
     this.collectListeners.add(listener);
     return () => this.collectListeners.delete(listener);
+  }
+
+  /** Something from a shop that is in the book already. */
+  onAgain(listener: (id: string) => void): () => void {
+    this.againListeners.add(listener);
+    return () => this.againListeners.delete(listener);
+  }
+
+  /** She chose, at a stall, a thing that she has already. */
+  tellAgain(id: string, had = true): void {
+    if (had && this.quietDepth === 0) for (const listener of this.againListeners) listener(id);
   }
 
   /**
@@ -440,6 +461,10 @@ class GameStore {
     this.state.player.hairStyle = choice.hairStyle;
     this.state.player.outfitColour = choice.outfitColour;
     this.state.player.outfitArmsColour = choice.outfitArmsColour;
+    this.state.player.shirtKind = choice.shirtKind;
+    this.state.player.footballKit = choice.footballKit;
+    this.state.player.bottomKind = choice.bottomKind;
+    this.state.player.skirtColour = choice.skirtColour;
     this.state.player.eyeColour = choice.eyeColour;
     this.state.player.backpackKind = choice.backpackKind;
     this.state.player.backpackColour = choice.backpackColour;
@@ -481,6 +506,10 @@ class GameStore {
     const player = this.state.player;
     player.outfitColour = choice.outfitColour;
     player.outfitArmsColour = choice.outfitArmsColour;
+    player.shirtKind = choice.shirtKind;
+    player.footballKit = choice.footballKit;
+    player.bottomKind = choice.bottomKind;
+    player.skirtColour = choice.skirtColour;
     player.shoeKind = choice.shoeKind;
     player.shoeColour = choice.shoeColour;
     Object.assign(player, resolveGlassesColours(choice, player));
@@ -522,9 +551,21 @@ class GameStore {
    * the developer's way to see her in one on any deep link (`main.ts`).
    * Her model is built from it, so it must be set before the park is.
    */
+  /** `?shirt=` and `?skirt=` (`main.ts`): what she has on, for a link typed by a developer. */
+  setClothes(clothes: Partial<Pick<PlayerState, 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour'>>): void {
+    Object.assign(this.state.player, clothes);
+    this.notify();
+  }
+
   setWheelchair(on: boolean): void {
     if (this.state.player.wheelchair === on) return;
     this.state.player.wheelchair = on;
+    this.notify();
+  }
+
+  /** Puts her in a pair of glasses, in its own colours: for `?glasses=`, as {@link setWheelchair} is for its link. */
+  setGlasses(kind: GlassesKind): void {
+    Object.assign(this.state.player, resolveGlassesColours({ glassesKind: kind }, this.state.player), { glassesKind: kind });
     this.notify();
   }
 
@@ -582,11 +623,13 @@ class GameStore {
    */
   buy(spec: PurchaseSpec): Acquisition {
     if (!this.spend(spec.price)) return REFUSED;
+    const had = this.state.collection[spec.id]?.discovered === true;
 
     if (isEdible(spec.kind)) {
       // No inventory entry, no uid, no `purchaseCount` — nothing owns it. The
       // book still files it.
       this.collect(spec.id, spec.displayName, spec.category, 'eaten');
+      this.tellAgain(spec.id, had);
       this.notify();
       return { outcome: 'eaten', id: spec.id };
     }
@@ -643,6 +686,7 @@ class GameStore {
             : 'shelf',
     );
     if (letGo && letGo.id !== item.id) this.refreshPlacement(letGo.id);
+    this.tellAgain(item.id, had);
     this.notify();
     return { outcome: 'kept', item };
   }
@@ -1133,6 +1177,10 @@ class GameStore {
       // Mint jumper still wears Mint arms, not whatever colour a brand-new
       // character starts in.
       next.player.outfitArmsColour = p.outfitArmsColour ?? next.player.outfitColour;
+      if (p.shirtKind !== undefined) next.player.shirtKind = p.shirtKind;
+      if (p.footballKit !== undefined) next.player.footballKit = p.footballKit;
+      if (p.bottomKind !== undefined) next.player.bottomKind = p.bottomKind;
+      if (p.skirtColour !== undefined) next.player.skirtColour = p.skirtColour;
       if (p.eyeColour !== undefined) next.player.eyeColour = p.eyeColour;
       if (p.backpackKind !== undefined) next.player.backpackKind = p.backpackKind;
       if (p.backpackColour !== undefined) next.player.backpackColour = p.backpackColour;
@@ -1307,6 +1355,10 @@ function createInitialState(): GameState {
       hairStyle: 'bunches',
       outfitColour: PALETTE.outfit,
       outfitArmsColour: PALETTE.outfit,
+      shirtKind: 'plain',
+      footballKit: 'redWhite',
+      bottomKind: 'plain',
+      skirtColour: PALETTE.flowerViolet,
       eyeColour: PALETTE.iris,
       backpackKind: 'satchel',
       backpackColour: PALETTE.backpack,
