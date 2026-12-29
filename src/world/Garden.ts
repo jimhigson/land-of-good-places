@@ -272,7 +272,13 @@ function zipToRim(ground: GroundMesh, open: ReadonlyMap<number, number>, rim: nu
 }
 
 /** The hill height at which the lawn is as light, or as far down as dark, as it gets, metres. */
-const HILL_SHOWS_AT = 2.6;
+const HILL_SHOWS_AT = 3.5;
+/** Which way in plan the painted light on the hills comes from: from her left as the camera looks, so a slope is lit across the screen. */
+const LIT_FROM_X = -0.6;
+const LIT_FROM_Z = 0.8;
+/** How much of its brightness the lawn gains or loses for each unit of slope, and the most it may. */
+const SLOPE_SHOWS = 1.7;
+const SLOPE_SHOWS_MOST = 0.38;
 const GRASS = /* @__PURE__ */ new Color(PALETTE.grass);
 const GRASS_LIGHT = /* @__PURE__ */ new Color(PALETTE.grassLight);
 const GRASS_DARK = /* @__PURE__ */ new Color(PALETTE.grassDark);
@@ -296,8 +302,17 @@ function grassColour(x: number, height: number, z: number, wobble: number, out: 
   if (t >= 0) out.lerp(snowy ? SNOW_LIGHT : GRASS_LIGHT, Math.min(1, t));
   else out.lerp(snowy ? SNOW_SHADE : GRASS_DARK, Math.min(1, -t));
 
-  // A slow wobble breaks up the regularity of the sine hills.
-  const brightness = 0.94 + wobble * 0.12 * Math.sin(x * 0.31 + z * 0.27);
+  // One side of every hill is lighter and the other darker, as painted hills
+  // are: the lawn is lit in flat bands, and says nothing of a gentle slope by
+  // itself. Only near by, with the wobble.
+  let lean = 0;
+  if (wobble > 0) {
+    const over = (px: number, pz: number): number => planetRadiusAt(px, terrainHeight(px, pz), pz);
+    lean = (LIT_FROM_X * (over(x + 1, z) - over(x - 1, z)) + LIT_FROM_Z * (over(x, z + 1) - over(x, z - 1))) / 2;
+    lean = wobble * Math.max(-SLOPE_SHOWS_MOST, Math.min(SLOPE_SHOWS_MOST, lean * SLOPE_SHOWS));
+  }
+  // A slow wobble breaks up the regularity of the green.
+  const brightness = (0.94 + wobble * 0.08 * Math.sin(x * 0.31 + z * 0.27)) * (1 - lean);
   // Snow throws back nearly all the light there is.
   out.multiplyScalar(snowy ? brightness * 1.15 : brightness);
 }

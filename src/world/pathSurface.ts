@@ -44,7 +44,7 @@ const SLIVER_WIDTH = 1e-3;
 /** The three ways the drawn ground's triangles are cut (`hills.ts`): each a family of straight lines in plan. */
 const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (_x, z) => z, (x, z) => x + z];
 /** How far off the ground's own shape paving may run between its corners, metres: well inside {@link PATH_SURFACE_LIFT}. */
-const FOLD_SHOWS = 0.015;
+const FOLD_SHOWS = 0.01;
 /** A triangle no wider than this is not cut, metres. */
 const SLIVER = 0.002;
 
@@ -123,7 +123,7 @@ export class GeometryBuilder {
   }
 
   /**
-   * **What {@link build} gives, laid on the ground's folds**: the drawn ground
+   * **Lays every triangle on the ground's folds**: the drawn ground
    * is flat triangles (`hills.ts`'s lattice), so a side of paving is split
    * where it crosses a fold the ground turns at by more than {@link FOLD_SHOWS},
    * instead of bridging a hollow or letting a brow through between its ends.
@@ -131,12 +131,14 @@ export class GeometryBuilder {
    * either side of it always agree and no gap opens.
    *
    * The vertices there were keep their numbers and new ones follow; `madeFrom`
-   * names, for each new one, a corner of the triangle it was cut out of.
+   * names, for each new one, a corner of the triangle it was cut out of, and
+   * `cutFrom`, for each triangle as it now stands, the one it was.
    */
-  buildOnGround(): { geometry: BufferGeometry; madeFrom: number[] } {
+  layOnFolds(): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
     const whole = this.indices.slice();
     const first = this.vertexCount;
     const madeFrom: number[] = [];
+    const cutFrom: number[] = [];
     const lift: number[] = [];
     const at = (i: number): readonly [number, number, number] =>
       [this.positions[i * 3] as number, this.positions[i * 3 + 1] as number, this.positions[i * 3 + 2] as number];
@@ -206,11 +208,11 @@ export class GeometryBuilder {
       lay(from, worst.vertex, far);
       lay(worst.vertex, to, far);
     };
-    for (let t = 0; t < whole.length; t += 3) lay(whole[t] as number, whole[t + 1] as number, whole[t + 2] as number);
-    const geometry = this.build();
-    this.indices.length = 0;
-    for (const i of whole) this.indices.push(i);
-    return { geometry, madeFrom };
+    for (let t = 0; t < whole.length; t += 3) {
+      lay(whole[t] as number, whole[t + 1] as number, whole[t + 2] as number);
+      while (cutFrom.length < this.triangleCount) cutFrom.push(t / 3);
+    }
+    return { madeFrom, cutFrom };
   }
 
   build(): BufferGeometry {

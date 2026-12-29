@@ -52,9 +52,9 @@ interface Octave {
  * steep step of their own.
  */
 const OCTAVES: readonly Octave[] = [
-  { metres: 78, height: 5.2 },
-  { metres: 37, height: 1.35 },
-  { metres: 17, height: 0.32 },
+  { metres: 78, height: 11 },
+  { metres: 37, height: 2.6 },
+  { metres: 17, height: 0.42 },
 ];
 
 /**
@@ -62,7 +62,7 @@ const OCTAVES: readonly Octave[] = [
  * bound, not a measured hill: what may hide behind the ground
  * (`world/horizon.ts`) is judged with it.
  */
-export const HILL_MAX = 4.2;
+export const HILL_MAX = 8;
 
 function seedOfPark(): number {
   const asked = parkSeedAsked();
@@ -190,7 +190,7 @@ export interface GroundBed {
  * √2 of it.
  */
 const STEEPEST_PAVED = 0.085;
-const STEEPEST_LAWN = 0.24;
+const STEEPEST_LAWN = 0.22;
 
 /** How wide a pad's bank is, metres: enough for its cut to come out about as steep as a lawn may be. */
 const BANK_LEAST = 8;

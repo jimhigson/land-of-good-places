@@ -508,9 +508,18 @@ export function buildPaths(): Mesh[] {
   layScraps();
   publishPaths();
 
-  const { geometry: paving, madeFrom } = surface.buildOnGround();
-  for (const vertex of madeFrom) surfaceVertexOwners.push(surfaceVertexOwners[vertex] as number);
-  const surfaceMesh = new Mesh(paving, pathSurfaceMaterial());
+  // Paving and kerb alike, so neither comes up through the other or the grass.
+  for (const [builder, owners, vertexOwners] of [
+    [surface, surfaceOwners, surfaceVertexOwners],
+    [kerb, kerbOwners, kerbVertexOwners],
+  ] as const) {
+    const { madeFrom, cutFrom } = builder.layOnFolds();
+    for (const vertex of madeFrom) vertexOwners.push(vertexOwners[vertex] as number);
+    const before = owners.slice();
+    owners.length = 0;
+    for (const triangle of cutFrom) owners.push(before[triangle] as number);
+  }
+  const surfaceMesh = new Mesh(surface.build(), pathSurfaceMaterial());
   surfaceMesh.name = 'path-surface';
   surfaceMesh.receiveShadow = true;
 
