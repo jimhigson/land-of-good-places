@@ -12,8 +12,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as D from '../src/world/keebHouse/dimensions.ts';
 import { KEEB_HOUSE_COLOURS } from '../src/art/models/keebHouseStyles.ts';
-import { DINNER_COLOURS } from '../src/minigames/keebDinner/colours.ts';
-import * as S from '../src/minigames/keebDinner/sizes.ts';
+import { HOUSE_COLOURS } from '../src/minigames/keebStories/colours.ts';
+import * as S from '../src/minigames/keebStories/sizes.ts';
 import { holdToBudget } from './lib/modelBudgets.mts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -76,8 +76,8 @@ const parts = [...dinnerSource.matchAll(/^([a-z]+)_([a-z]+) = /gm)].map(([, thin
 const things = [...new Set(parts.map(({ thing }) => thing))];
 const rows = parts
   .map(({ thing, colour }) => {
-    const value = DINNER_COLOURS[colour as keyof typeof DINNER_COLOURS];
-    if (value === undefined) throw new Error(`keeb_dinner.sculta: '${thing}_${colour}' names no colour in keebDinner/colours.ts`);
+    const value = HOUSE_COLOURS[colour as keyof typeof HOUSE_COLOURS];
+    if (value === undefined) throw new Error(`keeb_dinner.sculta: '${thing}_${colour}' names no colour in keebStories/colours.ts`);
     const at = things.indexOf(thing);
     const food = at >= things.indexOf('plate');
     const place = food ? [(at % 6) * 1.1 - 2.7, -4.5 - Math.floor((at - things.indexOf('plate')) / 6) * 1.2] : [(at - 4) * 3.2, 3 + (at % 2) * 4];

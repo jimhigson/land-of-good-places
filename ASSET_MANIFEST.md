@@ -202,6 +202,7 @@ question asked is whether the bytes still match.
 | `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 93 KB | the chips stall and the carton she eats from — 1 788 and 172 triangles; fetched with the park |
 | `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 29 KB | ketchup, mayo and spicy sauce for the chips — 236, 176 and 172 triangles; fetched as she comes to the counter |
 | `keebDinner.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 286 KB | his dinner: the round room, its furniture, the dishes, the tablecloth, the biscuit — 65 nodes, 7 226 triangles; fetched when dinner opens |
+| `keebStories.glb` | `pnpm run sculpt:keeb-stories` (Sculta) | 458 KB | what his other stories are told with: toys, a cake and what is left of it, his disguises, a blanket, fizzy juice; fetched when she goes into his house |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
 | `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
@@ -1742,7 +1743,7 @@ the **food** on it (a jug, two cups, a plate of melon), the **lantern**, the
 
 ---
 
-## Keeb-Kerb's house (`src/art/models/keebHouse.ts`, `src/minigames/keebDinner/`)
+## Keeb-Kerb's house (`src/art/models/keebHouse.ts`, `src/minigames/keebStories/`)
 
 Jim, 26 December 2026: *"A new building please - Keeb-Kirb's house"*, a round
 white house after a picture he sent, in our own shapes and colours, and *"this
@@ -1753,7 +1754,7 @@ house scene should be a non-interactive scripted event that happens inside"*.
   is cut away behind the arch and the ring behind the hall's back, so that no two
   faces lie on one plane.
 - **Inside**: `art/sculta/keeb_dinner.sculta`, sizes in
-  `src/minigames/keebDinner/sizes.ts`. The dishes are its own: the banquet's are
+  `src/minigames/keebStories/sizes.ts`. The dishes are its own: the banquet's are
   in the castle's chunk, which dinner does not otherwise need.
 - **His mouth** is painted on his own body by the shader (`bigMouth.ts`), and
   opens as wide as the dish in it; `test/keebDinnerFits.test.ts` measures that

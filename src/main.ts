@@ -86,6 +86,7 @@ import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type Othe
 import { installChunkImporter } from './world/lazyChunks';
 import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
 import { TICKET_BOOTH_MODEL } from './world/ticketBooth/model';
+import { askForStory, isStoryName, STORY_NAMES } from './minigames/keebStories/names';
 import { KEEB_HOUSE_MODEL } from './world/keebHouse/model';
 import { CHIP_STALL_MODEL } from './world/chipStall/model';
 import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
@@ -1940,8 +1941,13 @@ async function finishLaunch(
         // a ride renamed on one side of the table only, a stall not yet wired
         // into either `boardRide` or `MiniGameHost`) now shouts in the console
         // instead of handing back a normal-looking boot.
-        // Dinner ends on Keeb-Kerb's doorstep, so that is where it is gone to from.
-        if (deepLink.stallId === 'keebHouse') game.miniGames.boardRide?.('keebHouseDoor');
+        // His stories end on Keeb-Kerb's doorstep, so that is where they are gone to from.
+        if (deepLink.stallId === 'keebHouse') {
+          game.miniGames.boardRide?.('keebHouseDoor');
+          const story = location.pathname === '/keeb-dinner' ? 'dinner' : new URLSearchParams(location.search).get('story');
+          askForStory(isStoryName(story) ? story : null);
+          if (story !== null && !isStoryName(story)) console.error(`Land of Good Places: /keeb-story?story=${story}: he has no such story. There are ${STORY_NAMES.join(', ')}.`);
+        }
         // `/ferris?car=rocket`: the car she gets into, by its kind.
         const car = new URLSearchParams(location.search).get('car');
         if (deepLink.stallId === 'spaceFerrisWheel' && car !== null && !game.world.ferrisWheel.askForCar(car)) {

@@ -27,6 +27,7 @@ class SaveFlags {
   private keebKerbReachedValue = 0;
   private readonly reptileBabiesFoundValue = new Set<number>();
   private longBookValue: SavedLongBook = { v: 1, done: [] };
+  private keebStoriesValue: readonly string[] = [];
   private changes = 0;
 
   /**
@@ -50,6 +51,7 @@ class SaveFlags {
     this.reptileBabiesFoundValue.clear();
     for (const index of flags.reptileBabiesFound ?? []) this.reptileBabiesFoundValue.add(index);
     this.longBookValue = flags.longBook ?? { v: 1, done: [] };
+    this.keebStoriesValue = flags.keebStories ?? [];
     this.changes += 1;
   }
 
@@ -71,6 +73,7 @@ class SaveFlags {
       keebKerbReached?: number;
       reptileBabiesFound?: number[];
       longBook?: SavedLongBook;
+      keebStories?: readonly string[];
     } = {
       createdCharacter: this.createdCharacterFlag,
       arrivedByBus: this.arrivedByBusFlag,
@@ -87,6 +90,7 @@ class SaveFlags {
     // Omitted when none are found, for the same reason.
     if (this.reptileBabiesFoundValue.size > 0) flags.reptileBabiesFound = [...this.reptileBabiesFoundValue].sort((a, b) => a - b);
     if (this.longBookValue.at || this.longBookValue.done.length > 0) flags.longBook = this.longBookValue;
+    if (this.keebStoriesValue.length > 0) flags.keebStories = this.keebStoriesValue;
     return flags;
   }
 
@@ -104,6 +108,17 @@ class SaveFlags {
   markReptileBabyFound(index: number): void {
     if (this.reptileBabiesFoundValue.has(index)) return;
     this.reptileBabiesFoundValue.add(index);
+    this.changes += 1;
+  }
+
+  /** The stories she has watched to their end in Keeb-Kerb's house, by name, the latest last. Replaced whole, never changed in place. */
+  get keebStories(): readonly string[] {
+    return this.keebStoriesValue;
+  }
+
+  markKeebStorySeen(name: string): void {
+    if (this.keebStoriesValue.at(-1) === name) return;
+    this.keebStoriesValue = [...this.keebStoriesValue.filter((seen) => seen !== name), name];
     this.changes += 1;
   }
 
