@@ -1,0 +1,129 @@
+# What is on show inside the castle where the Skyride flies through (Jim, 28 Dec
+# 2026), in Sculta-Pipe (sculta-3d 0.4.7).
+#
+# Built by `pnpm run sculpt:castle-show`. Every part is `thing_colour`:
+# src/world/building/castleShow/props.ts joins a thing's parts into one shape and
+# colours them from its colours.ts. Each thing's origin is the floor under its
+# middle; fronts are towards -Y here, +Z in the game. Seen for a second or two
+# from three metres off, so few sides and big shapes. What nobody can ever see of
+# them is dropped afterwards (`scripts/lib/dropHidden.mts`).
+
+def ball(r, sx, sy, sz, n, k=4) = sphere(r, segs=n, rings=k) | scale(sx, sy, sz)
+def rod(pts, r, n=6) = tube(pts, r=r, segs=n)
+def band(r, z0, z1, n) = cyl(r, z1 - z0, segs=n, z0=z0)
+def post(r, z0, z1, n) = cyl(r, z1 - z0, segs=n, z0=z0)
+def up(m) = m | rot(90, 0, 0)
+def plate(pts, y0, y1) = up(extrude2d(pts, -y1, -y0))
+def star(r, z) = [(r * (0.725 + 0.275 * cos(pi * k)) * sin(pi * k / 5), z + r * (0.725 + 0.275 * cos(pi * k)) * cos(pi * k / 5)) for k in range(10)]
+def both(m) = add(m, m | mirror(x))
+
+# ---- a knight's body, which the empty suits and the waving ones share
+_leg = union([revolve([(0, 0.1), (0.115, 0.1), (0.14, 0.3), (0.11, 0.42), (0, 0.42)], segs=7), revolve([(0, 0.5), (0.12, 0.5), (0.165, 0.68), (0.15, 0.8), (0, 0.8)], segs=7)]) | move(0.19, 0, 0)
+_shoe = (ball(0.15, 0.85, 1.45, 0.75, 8) | intersect(box(1, 1, 0.4, at=(0, 0, 0.2)))) | move(0.19, -0.07, 0)
+_knee = ball(0.135, 1, 1.05, 0.9, 7) | move(0.19, -0.02, 0.46)
+def legs_steel() = both(add(_leg, _shoe) | decimate(0.9))
+def legs_dark() = both(_knee | decimate(0.85))
+_chest = revolve([(0, 0.84), (0.3, 0.84), (0.27, 0.98), (0.35, 1.2), (0.33, 1.38), (0.2, 1.47), (0, 1.47)], segs=10) | scale(1, 0.78, 1)
+_skirt = revolve([(0, 0.7), (0.38, 0.7), (0.29, 1.0), (0, 1.0)], segs=10) | scale(1, 0.8, 1)
+_belt = band(0.305, 0.93, 1.0, 10) | scale(1, 0.82, 1)
+_collar = revolve([(0, 1.42), (0.22, 1.42), (0.2, 1.52), (0, 1.52)], segs=8)
+_shoulder = ball(0.19, 1, 1, 0.85, 9, 5) | move(0.4, 0, 1.33)
+_trim = band(0.194, 1.25, 1.29, 9) | move(0.41, 0, 0)
+
+# ---- the empty suit: visor shut, both hands on a halberd stood in front of it
+_upper = rod([(0.42, 0, 1.3), (0.47, -0.06, 1.08)], 0.09)
+_fore = rod([(0.47, -0.06, 1.08), (0.1, -0.4, 1.12)], 0.085)
+_elbow = ball(0.115, 1, 1, 1, 6) | move(0.47, -0.06, 1.07)
+_fist = ball(0.1, 1, 1, 1, 6) | move(0.07, -0.42, 1.12)
+_helm = revolve([(0, 1.48), (0.19, 1.48), (0.25, 1.6), (0.27, 1.76), (0.21, 1.94), (0, 2.03)], segs=12)
+_snout = revolve([(0, 1.55), (0.2, 1.55), (0.285, 1.68), (0.27, 1.82), (0, 1.82)], segs=12) | intersect(box(1, 0.5, 2, at=(0, -0.29, 1.5)))
+suit_steel = union([legs_steel(), union([_chest, both(_upper), both(_fore), _helm]) | decimate(0.72)])
+suit_dark = union([legs_dark(), union([_skirt, _collar, both(_elbow), both(_fist)]) | decimate(0.75)])
+suit_gold = (union([_belt, both(_trim), box(0.05, 0.62, 0.05, at=(0, 0.02, 2.03)), ball(0.07, 1, 0.6, 1, 6) | move(0, -0.27, 1.2)])) | decimate(0.65)
+suit_pale = (union([both(_shoulder), _snout])) | decimate(0.7)
+suit_ink = union([box(0.36, 0.06, 0.035, at=(0, -0.265, 1.77))] + [box(0.025, 0.04, 0.09, at=(x * 0.065, -0.275, 1.65)) for x in range(-1, 2)])
+# A plume of three soft puffs, from the front of the helmet to the back.
+suit_cloth = (union([ball(0.13, 0.75, 1, 1.05, 7) | move(0, -0.08, 2.15), ball(0.16, 0.75, 1, 1.05, 7) | move(0, 0.1, 2.16), ball(0.13, 0.75, 1, 1.2, 7) | move(0, 0.27, 2.02)])) | decimate(0.7)
+
+# ---- a waving knight: visor up, one hand on the hip. Its face is painted on
+# the ball in the helmet, whose middle is HEAD_Z up (`castleShow/size.ts`).
+def around(r, n) = sphere(r, segs=n, rings=7) | scale(1, 0.98, 1.02) | move(0, 0, 1.8)
+knight_skin = (sphere(0.285, segs=14, rings=8) | move(0, -0.02, 1.8)) | intersect(box(0.6, 0.3, 0.6, at=(0, -0.2, 1.8)))
+_hood = around(0.33, 12) | cut(box(0.48, 0.6, 0.42, at=(0, -0.36, 1.79)))
+_visor = around(0.36, 12) | intersect(box(0.72, 0.42, 0.17, at=(0, -0.25, 2.09)))
+_hip = add(rod([(0.42, 0, 1.3), (0.62, 0.05, 1.12)], 0.09), rod([(0.62, 0.05, 1.12), (0.36, -0.12, 0.98)], 0.085))
+knight_steel = union([legs_steel(), union([_chest, _hip, _hood]) | decimate(0.8)])
+knight_dark = union([legs_dark(), union([_collar, _skirt, ball(0.115, 1, 1, 1, 6) | move(0.62, 0.05, 1.12), ball(0.1, 1, 1, 1, 6) | move(0.35, -0.13, 0.98)]) | decimate(0.8)])
+knight_pale = (union([both(_shoulder), _visor])) | decimate(0.75)
+knight_gold = union([(union([_belt, both(_trim), both(cyl(0.06, 0.06, segs=7, axis=x) | move(0.325, 0, 1.8))])) | decimate(0.75), plate(star(0.11, 1.24), -0.31, -0.25)])
+_tabard = revolve([(0, 0.56), (0.41, 0.56), (0.32, 0.94), (0.3, 1.03), (0, 1.03)], segs=10) | scale(1, 0.84, 1) | intersect(box(0.44, 2, 1, at=(0, 0, 0.8)))
+_bib = _chest | scale(1.05, 1.07, 1) | intersect(box(0.36, 2, 0.5, at=(0, 0, 1.2)))
+knight_cloth = (union([_tabard, _bib, ball(0.14, 0.75, 1, 1.05, 7) | move(0, -0.02, 2.24), ball(0.17, 0.75, 1, 1.05, 7) | move(0, 0.17, 2.24), ball(0.14, 0.75, 1, 1.2, 7) | move(0, 0.35, 2.08)])) | decimate(0.75)
+
+# Its waving arm, up from the shoulder at the origin: it swings about there.
+arm_steel = (add(rod([(0, 0, 0), (-0.27, -0.03, 0.06)], 0.09), rod([(-0.27, -0.03, 0.06), (-0.34, -0.06, 0.38)], 0.085)))
+arm_dark = ball(0.115, 1, 1, 1, 7) | move(-0.27, -0.03, 0.06)
+arm_pale = (union([ball(0.125, 1, 0.6, 1.05, 10, 6) | move(-0.35, -0.07, 0.52), ball(0.05, 1, 0.9, 1.6, 6, 5) | move(-0.24, -0.08, 0.55) ] + [ball(0.045, 1, 0.9, 1.9, 6, 5) | move(-0.35 + k * 0.075, -0.07, 0.665) for k in range(-1, 2)]))
+
+# ---- what a suit holds, its foot on the floor before it
+halberd_wood = post(0.032, 0, 2.3, 5)
+halberd_pale = union([plate([(0.02, 1.86), (0.16, 1.78), (0.36, 1.72), (0.33, 1.98), (0.36, 2.24), (0.16, 2.16), (0.02, 2.1)], -0.02, 0.02), plate([(-0.02, 1.9), (-0.24, 1.98), (-0.02, 2.06)], -0.02, 0.02), cone(0.05, 0, 0.36, segs=5) | move(0, 0, 2.28)])
+halberd_gold = union([post(0.05, 1.8, 1.86, 6), post(0.05, 2.1, 2.16, 6), post(0.05, 0, 0.09, 6)])
+sword_pale = union([plate([(-0.055, 0.96), (-0.055, 0.2), (0, 0.04), (0.055, 0.2), (0.055, 0.96)], -0.018, 0.018)])
+sword_gold = union([box(0.44, 0.07, 0.06, at=(0, 0, 0.98)), ball(0.06, 1, 1, 1, 6) | move(0, 0, 1.3)])
+# Two pieces: a lone post would share the halberd's shape, and be drawn in its place.
+sword_wood = add(post(0.034, 1.0, 1.26, 5), box(0.09, 0.09, 0.04, at=(0, 0, 1.12)))
+
+# ---- what a suit stands on
+plinth_stone = union([box(1.24, 1.24, 0.14, at=(0, 0, 0.07)), box(1.06, 1.06, 0.3, at=(0, 0, 0.17))])
+plinth_gold = box(0.5, 0.06, 0.12, at=(0, -0.53, 0.2))
+
+# ---- on the walls: each hangs with its back at y 0, its middle at the origin
+def heater(k) = [(-0.42 * k, 0.5 * k), (0.42 * k, 0.5 * k), (0.42 * k, 0), (0.3 * k, -0.34 * k), (0, -0.62 * k), (-0.3 * k, -0.34 * k), (-0.42 * k, 0)]
+shield_gold = plate(heater(1), -0.06, 0)
+shield_cloth = plate([(-0.36, 0.44), (0.36, 0.44), (0.36, 0), (0.26, -0.29), (0, -0.53), (-0.26, -0.29), (-0.36, 0)], -0.09, -0.02)
+shield_pale = add(plate([(-0.07, -0.44), (0.07, -0.44), (0.07, 0.43), (-0.07, 0.43)], -0.11, -0.05), plate([(-0.36, 0.05), (0.36, 0.05), (0.36, 0.19), (-0.36, 0.19)], -0.11, -0.05))
+crossed_pale = (union([sword_pale | move(0, 0, -0.7) | rot(0, 140, 0), sword_pale | move(0, 0, -0.7) | rot(0, -140, 0) | move(0, -0.045, 0)]) | move(0, -0.03, 0)) | decimate(0.7)
+crossed_gold = (union([sword_gold | move(0, 0, -0.7) | rot(0, 140, 0), sword_gold | move(0, 0, -0.7) | rot(0, -140, 0) | move(0, -0.045, 0)]) | move(0, -0.03, 0)) | decimate(0.55)
+crossed_wood = (union([sword_wood | move(0, 0, -0.7) | rot(0, 140, 0), sword_wood | move(0, 0, -0.7) | rot(0, -140, 0) | move(0, -0.045, 0)]) | move(0, -0.03, 0)) | decimate(0.55)
+torch_dark = (add(box(0.16, 0.06, 0.4, at=(0, -0.03, -0.1)), rod([(0, -0.04, -0.12), (0, -0.24, 0)], 0.03, 4))) | decimate(0.75)
+torch_wood = (cone(0.045, 0.075, 0.5, segs=6) | move(0, -0.25, -0.25)) | decimate(0.8)
+torch_gold = post(0.1, 0.2, 0.28, 7) | move(0, -0.25, 0)
+torch_fire = revolve([(0, 0.26), (0.09, 0.28), (0.14, 0.4), (0.09, 0.56), (0, 0.76)], segs=6) | move(0, -0.25, 0)
+torch_ember = revolve([(0, 0.27), (0.1, 0.29), (0.09, 0.4), (0, 0.55)], segs=6) | move(0, -0.33, 0)
+
+# A long banner with two tails, hung from the top at the origin, seen from both sides.
+banner_cloth = plate([(-0.42, 0), (-0.42, -1.45), (-0.21, -1.2), (0, -1.45), (0.21, -1.2), (0.42, -1.45), (0.42, 0)], -0.02, 0.02)
+banner_gold = union([plate([(-0.42, -0.12), (-0.42, -0.2), (0.42, -0.2), (0.42, -0.12)], -0.03, 0.03), plate(star(0.24, -0.62), -0.035, 0.035)])
+banner_wood = rod([(-0.5, 0, 0), (0.5, 0, 0)], 0.03, 5)
+
+# ---- a rack of swords and axes
+rack_wood = (union([box(0.12, 0.5, 0.12, at=(x, 0, 0.06)) for x in (-0.95, 0.95)] + [box(0.1, 0.1, 1.5, at=(x, 0.05, 0.75)) for x in (-0.95, 0.95)] + [box(2, 0.12, 0.1, at=(0, 0.05, 0.4)), box(2, 0.12, 0.1, at=(0, 0.05, 1.35))])) | decimate(0.6)
+rack_pale = (union([sword_pale | rot(180, 0, 0) | move(x, -0.06, 1.62) for x in (-0.65, 0.0, 0.65)] + [plate([(0.02, 1.25), (0.2, 1.14), (0.24, 1.36), (0.2, 1.58), (0.02, 1.47)], -0.02, 0.02) | move(x, -0.06, 0) for x in (-0.36, 0.3)])) | decimate(0.75)
+rack_gold = union([box(0.34, 0.07, 0.06, at=(x, -0.06, 0.62)) for x in (-0.65, 0.0, 0.65)])
+rack_dark = (union([post(0.032, 0.34, 0.62, 4) | move(x, -0.06, 0) for x in (-0.65, 0.0, 0.65)] + [post(0.03, 0.2, 1.6, 4) | move(x, -0.06, 0) for x in (-0.36, 0.3)])) | decimate(0.6)
+
+# ---- the throne, and who is on it
+throne_gold = (union([box(1.24, 0.12, 0.14, at=(0, 0.44, 2.02)), box(0.14, 0.9, 0.12, at=(-0.55, 0, 0.98)), box(0.14, 0.9, 0.12, at=(0.55, 0, 0.98))] + [ball(0.11, 1, 1, 1, 6) | move(x, 0.44, 2.16) for x in (-0.55, 0.55)] + [cone(0.09, 0, 0.3, segs=4) | move(x, 0.44, 2.05) for x in (-0.22, 0, 0.22)] + [ball(0.1, 1, 1, 0.8, 6) | move(x, -0.46, 0.98) for x in (-0.55, 0.55)])) | decimate(0.55)
+throne_wood = union([box(1.2, 1, 0.5, at=(0, 0, 0.25)), box(1.2, 0.14, 1.6, at=(0, 0.44, 1.2)), box(0.12, 0.8, 0.5, at=(-0.55, 0, 0.72)), box(0.12, 0.8, 0.5, at=(0.55, 0, 0.72))])
+throne_cloth = union([box(0.94, 0.8, 0.16, at=(0, -0.06, 0.56)), box(0.86, 0.08, 1.2, at=(0, 0.35, 1.3))])
+dais_stone = union([box(3.2, 2.6, 0.22, at=(0, 0, 0.11)), box(2.4, 2, 0.44, at=(0, 0.2, 0.22))])
+dais_cloth = add(box(1, 1.3, 0.03, at=(0, -0.3, 0.45)), box(1, 0.03, 0.44, at=(0, -0.82, 0.24)))
+mouse_fur = (union([ball(0.24, 1, 0.9, 1.15, 10, 5) | move(0, 0, 0.27), ball(0.22, 1.05, 1, 0.95, 10, 6) | move(0, -0.04, 0.66), ball(0.07, 1, 1, 1.4, 6) | move(-0.23, -0.1, 0.38), rod([(0.2, -0.08, 0.36), (0.32, -0.12, 0.52), (0.36, -0.14, 0.66)], 0.06, 5)] + [cyl(0.13, 0.08, segs=9, axis=y) | move(x, 0.02, 0.86) for x in (-0.2, 0.2)] + [ball(0.09, 1, 1.5, 0.7, 6) | move(x, -0.2, 0.06) for x in (-0.12, 0.12)])) | decimate(0.65)
+mouse_pink = union([cyl(0.085, 0.03, segs=8, axis=y) | move(x, -0.03, 0.86) for x in (-0.2, 0.2)] + [ball(0.04, 1, 1, 0.8, 5, 3) | move(0, -0.29, 0.64)])
+mouse_ink = union([ball(0.036, 1, 0.7, 1.25, 6) | move(x, -0.235, 0.71) for x in (-0.09, 0.09)])
+mouse_gold = (union([band(0.13, 0.86, 0.95, 5) | move(0, -0.02, 0)] + [cone(0.045, 0, 0.09, segs=3) | move(0.095 * cos(2 * pi * k / 5), -0.02 + 0.095 * sin(2 * pi * k / 5), 0.94) for k in range(5)])) | decimate(0.8)
+
+# ---- treasure
+chest_wood = union([box(1.2, 0.76, 0.5, at=(0, 0, 0.25)), extrude2d([(-0.38, 0), (0.38, 0), (0.32, 0.2), (0.14, 0.3), (-0.14, 0.3), (-0.32, 0.2)], -0.6, 0.6) | rot(90, 0, 90) | rot(-65, 0, 0) | move(0, 0.5, 0.78)])
+chest_gold = (union([box(0.1, 0.8, 0.52, at=(x, 0, 0.26)) for x in (-0.42, 0.42)] + [box(0.2, 0.06, 0.22, at=(0, -0.4, 0.4)), ball(0.5, 1.08, 0.66, 0.5, 10, 6) | move(0, 0, 0.48)] + [cyl(0.08, 0.03, segs=6) | rot(k * 74, k * 46, 0) | move(-0.4 + k * 0.26, -0.2 + (k % 3) * 0.12, 0.69 - abs(k - 1.5) * 0.06) for k in range(4)] + [cyl(0.08, 0.03, segs=6) | move(-0.7 + k * 0.45, -0.62 - (k % 2) * 0.12, 0.018) for k in range(3)])) | decimate(0.55)
+chest_ruby = union([icosphere(0.1, subdiv=0) | move(-0.2, -0.16, 0.74), icosphere(0.08, subdiv=0) | move(0.62, -0.55, 0.07)])
+chest_sky = icosphere(0.1, subdiv=0) | rot(0, 30, 10) | move(0.24, -0.14, 0.72)
+
+# ---- a rocking horse in armour, for the smallest knight
+_rocker = up(extrude2d([(1.15 * sin(a * pi / 180), 1.15 - 1.15 * cos(a * pi / 180)) for a in range(-48, 49, 16)] + [(1.05 * sin(a * pi / 180), 1.15 - 1.05 * cos(a * pi / 180)) for a in range(48, -49, -16)], -0.04, 0.04))
+horse_wood = (union([_rocker | move(0, -0.26, 0), _rocker | move(0, 0.26, 0), box(0.1, 0.56, 0.06, at=(-0.55, 0, 0.17)), box(0.1, 0.56, 0.06, at=(0.55, 0, 0.17))])) | decimate(0.6)
+horse_cream = (union([ball(0.3, 1.75, 1, 1, 9, 6) | move(0, 0, 0.92), rod([(0.4, 0, 1.0), (0.6, 0, 1.4)], 0.17, 7), ball(0.2, 1.5, 0.85, 0.9, 8, 5) | move(0.76, 0, 1.5)] + [rod([(sx * 0.36, sy * 0.13, 0.85), (sx * 0.52, sy * 0.25, 0.16)], 0.075, 5) for (sx, sy) in [(-1, -1), (-1, 1), (1, -1), (1, 1)]] + [cone(0.06, 0, 0.16, segs=4) | move(0.62, y, 1.64) for y in (-0.1, 0.1)])) | decimate(0.6)
+horse_ruby = union([box(0.5, 0.64, 0.06, at=(-0.04, 0, 1.2)), box(0.5, 0.05, 0.4, at=(-0.04, -0.31, 1.02)), box(0.5, 0.05, 0.4, at=(-0.04, 0.31, 1.02))])
+horse_gold = (union([ball(0.1, 1.2, 0.7, 1, 6) | move(0.6 - k * 0.09, 0, 1.66 - k * 0.15) for k in range(5)] + [rod([(-0.5, 0, 0.98), (-0.72, 0, 0.9), (-0.78, 0, 0.6)], 0.07, 5)])) | decimate(0.6)
+horse_ink = union([ball(0.036, 1, 0.7, 1.2, 6) | move(0.82, y, 1.56) for y in (-0.165, 0.165)])

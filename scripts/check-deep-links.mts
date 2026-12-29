@@ -70,6 +70,7 @@ import {
 import { DRAGONS_BOOK } from '../src/world/library/longBooks/index.ts';
 import { SHELF_BOOKS } from '../src/world/library/shelfBooks.ts';
 import { ARRIVAL_BEATS } from '../src/world/entrance/ArrivalSequence.ts';
+import { pictureShotAt } from '../src/world/fireworks/programme.ts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 
 const BASE = (process.env.CHECK_DEEP_LINKS_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
@@ -379,7 +380,26 @@ function bookCheck(id: string, spot: { readonly x: number; readonly z: number; r
   };
 }
 
+/** `/fireworks?show=`: the show is on, from just before that picture's shot and not from its beginning, and its button says so. */
+const FIREWORKS_PICTURE = 'train';
+const fireworksCheck: DeepLinkCheck = {
+  path: `/fireworks?show=${FIREWORKS_PICTURE}`,
+  // Escape, which primes the save, would end the show.
+  primerPath: '/keychain-stall',
+  assert: async (page) => {
+    const wanted = pictureShotAt(FIREWORKS_PICTURE)!;
+    await page
+      .waitForFunction(() => (window as unknown as { game?: any }).game?.world?.fireworks?.progress?.shot != null, undefined, { timeout: GAME_READY_TIMEOUT_MS })
+      .catch(() => {});
+    const s = await page.evaluate(() => (window as unknown as { game?: any }).game?.world?.fireworks?.progress as { seconds: number; shot: string | null } | undefined);
+    if (!s?.shot) return { ok: false, detail: 'the fireworks never started' };
+    const ok = s.seconds > wanted - 3;
+    return { ok, detail: `the show is on, ${s.seconds.toFixed(1)} s in; the ${FIREWORKS_PICTURE}'s shot starts at ${wanted}` };
+  },
+};
+
 const CHECKS: DeepLinkCheck[] = [
+  fireworksCheck,
   // The arcade (#791): in at the door, at a spot in the room (Keeb-Kerb's
   // controls — which face 180°, the arrival's own bearing, so there the
   // position is what tells an honoured at= from a dropped one), and the game
@@ -627,6 +647,25 @@ const CHECKS: DeepLinkCheck[] = [
         return { ok: false, detail: `expected to be riding the tortoise in the hall; inside=${s.inside} onTortoise=${s.onTortoise} riding=${s.riding}` };
       }
       return { ok: true, detail: `on the tortoise's shell, ${Number(s.y).toFixed(2)} m up, riding` };
+    },
+  },
+  {
+    // The Skyride from just short of the castle: aboard, let go, and in there with what is on show drawn.
+    path: '/skyride-castle',
+    assert: async (page) => {
+      const inThere = await page
+        .waitForFunction(
+          () => {
+            const g = (window as unknown as { game?: any }).game;
+            const span = g?.world?.coaster?.route?.castleSpan;
+            const at = g?.world?.coaster?.herCar?.distance;
+            return g?.player?.riding === true && !!span && at > span.from && at < span.to && g.world.castleShow.root.visible === true;
+          },
+          undefined,
+          { timeout: 20000 },
+        )
+        .then(() => true, () => false);
+      return { ok: inThere, detail: inThere ? 'riding through the castle, the show drawn' : 'never seen riding inside the castle with the show drawn' };
     },
   },
   {
