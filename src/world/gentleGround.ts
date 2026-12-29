@@ -18,6 +18,9 @@ export const PATH_GRADE_MOST = 0.14;
 export const LAWN_GRADE_MOST = 0.36;
 export const RAIL_GRADE_MOST = 0.085;
 
+/** How the generator begins when it refuses a place for one of these, so that `build:parks` can tell the hills are why. */
+export const HILLS_TOO_STEEP = 'hills too steep for';
+
 /** The drawn ground at a column, on the planet. */
 export const groundPointAt = (x: number, z: number): Vector3 => new Vector3(x, terrainHeight(x, z), z);
 

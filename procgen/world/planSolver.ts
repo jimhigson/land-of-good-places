@@ -89,7 +89,7 @@ import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRa
 import { railRaceStationPier } from '../../src/world/railRace/station';
 import { planRaceBars } from '../../src/world/railRace/simulate';
 import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, shapeGroundToTry, type TrainDecision } from '../../src/world/parkPlan';
-import { LAWN_GRADE_MOST, PATH_GRADE_MOST, RAIL_GRADE_MOST, steepestAlong, steepestGround, type SteepPlace } from '../../src/world/gentleGround';
+import { LAWN_GRADE_MOST, PATH_GRADE_MOST, RAIL_GRADE_MOST, HILLS_TOO_STEEP, steepestAlong, steepestGround, type SteepPlace } from '../../src/world/gentleGround';
 import { HILL_HEIGHT, HILL_WIDTH } from '../../src/world/hills';
 import { cruiserTooLow } from '../../src/world/coaster/route';
 import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
@@ -516,7 +516,7 @@ function builders(): readonly FeatureBuilder[] {
       // climb from one to another too fast it is the loop that is wrong.
       yield 0;
       shapeGroundToTry(undefined, train);
-      const climb = tooSteep([{ name: 'the railway', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }]);
+      const climb = tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }]);
       shapeGroundToTry();
       if (climb) return refusal(`railway loop: ${climb}`, { consumed: ['layout'] });
       return train;
@@ -986,7 +986,7 @@ function builders(): readonly FeatureBuilder[] {
       // nearest it is what moves.
       yield 0;
       shapeGroundToTry(graph);
-      const climb = tooSteep(graph.edges.map((edge, index) => ({ name: edge.route.name, most: PATH_GRADE_MOST, ...steepestAlong(drawnLines[index] as [number, number][]) })));
+      const climb = tooSteep(graph.edges.map((edge, index) => ({ what: 'a path', name: edge.route.name, most: PATH_GRADE_MOST, ...steepestAlong(drawnLines[index] as [number, number][]) })));
       if (climb) return refusal(`paths: ${climb}`, { consumed: ['layout'], at: climb });
       // **The Sky Cruiser still flies over the ground**, now the paths are
       // graded into it: it was planned before there were any.
@@ -1039,6 +1039,8 @@ function builders(): readonly FeatureBuilder[] {
 }
 
 interface Climb extends SteepPlace {
+  /** What kind of thing it is, first in what is said: {@link HILLS_TOO_STEEP}. */
+  readonly what: string;
   readonly name: string;
   readonly most: number;
 }
@@ -1049,16 +1051,16 @@ interface Climb extends SteepPlace {
  * has just changed the hills (`hills.ts`) can see which limit they met.
  */
 function tooSteep(lines: readonly Climb[]): { readonly x: number; readonly z: number; toString(): string } | null {
-  const lawn = { name: 'the lawn', most: LAWN_GRADE_MOST, ...steepestGround(PARK_BOUNDARY.maxRadius, (x, z) => PARK_BOUNDARY.contains(x, z)) };
+  const lawn = { what: 'the lawn', name: 'it', most: LAWN_GRADE_MOST, ...steepestGround(PARK_BOUNDARY.maxRadius, (x, z) => PARK_BOUNDARY.contains(x, z)) };
   const worst = [...lines, lawn].filter((place) => place.grade > place.most).sort((a, b) => b.grade / b.most - a.grade / a.most)[0];
   if (!worst) return null;
-  const { name, grade, most, x, z } = worst;
+  const { what, name, grade, most, x, z } = worst;
   return {
     x,
     z,
     toString: () =>
-      `${name} climbs ${(grade * 100).toFixed(0)}% at (${x.toFixed(1)}, ${z.toFixed(1)}), and ${(most * 100).toFixed(1)}% is the most it may ` +
-      `(gentleGround.ts), on hills ${HILL_HEIGHT} m high and ${HILL_WIDTH} m wide`,
+      `${HILLS_TOO_STEEP} ${what}, which may climb ${(most * 100).toFixed(1)}% (gentleGround.ts): ${name} climbs ` +
+      `${(grade * 100).toFixed(1)}% at (${x.toFixed(1)}, ${z.toFixed(1)}), on hills ${HILL_HEIGHT} m high and ${HILL_WIDTH} m wide`,
   };
 }
 

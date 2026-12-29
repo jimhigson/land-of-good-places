@@ -55,6 +55,7 @@
  * digest must *differ*. If it does not, the comparison cannot see the file's
  * contents at all, and every "equal" above means nothing.
  */
+import { beatenByTheHills } from './beatenByTheHills.mts';
 import { HILL_HEIGHT, HILL_WIDTH } from '../../src/world/hills.ts';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -433,10 +434,11 @@ export async function buildAcceptedParks(
   await Promise.all(
     Array.from({ length: Math.min(Math.max(1, lanes), seeds.length) }, async () => {
       for (let seed = queue.pop(); seed !== undefined; seed = queue.pop()) {
+        const tried: RestartRecord[] = [];
         const options = {
           attempt,
           lanes: restartLanes,
-          onAttempt: (record: RestartRecord) =>
+          onAttempt: (record: RestartRecord) => {
             log(
               `    seed ${String(seed).padStart(2)} restart ${record.restart}: ` +
                 (record.accepted
@@ -446,7 +448,11 @@ export async function buildAcceptedParks(
                     // left the reason in memory until the seed was accepted,
                     // and a seed that never is took it with it (build H's seed 15).
                     giveUpReasons(record, '      ')),
-            ),
+            );
+            tried.push(record);
+            const why = beatenByTheHills(tried);
+            if (why) throw new Error(`build:parks: ${why}`);
+          },
         };
         const recorded = startAt.get(seed);
         let accepted: AcceptedPark | null = null;
