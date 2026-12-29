@@ -176,7 +176,16 @@ export function needsPetClothes(outfit: PetOutfit): boolean {
  * wild one, somebody else's on the wheel). Call it on the model as built.
  */
 export function dressForSeason(itemId: string, handle: AssetHandle): void {
-  const outfit = outfitToDraw(undefined);
+  dressAsChosen(itemId, handle, undefined);
+}
+
+/**
+ * Dresses a model of one of her pets, as built and before anything poses or
+ * scales it, in what that pet `chose`: for a body made for one scene, whose own
+ * clearing-up takes the clothes with it.
+ */
+export function dressAsChosen(itemId: string, handle: AssetHandle, chosen: PetOutfit | undefined): void {
+  const outfit = outfitToDraw(chosen);
   const fit = outfit ? measurePetFit(itemId, handle) : null;
   if (fit && outfit) wearOutfit(fit, outfit);
 }

@@ -89,7 +89,7 @@ import {
 } from '../../art/models/hotelAssets';
 import { petBedFit } from './petBedFit';
 import { createRipikaStatue, type RipikaStatueHandle } from '../../art/models/ripikaStatue';
-import { dressForSeason } from '../../art/models/petClothes';
+import { dressForSeason, measurePetFit, outfitToDraw, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
 import { visibleReachXZ } from '../../art/style/measure';
 import { shopItem } from '../building/shops/catalogue';
@@ -3102,6 +3102,13 @@ export class HotelInterior {
     const petX = chair.x + Math.sin(side) * 1.15;
     const petZ = chair.z + Math.cos(side) * 1.15;
     const pet = this.feast?.pet ?? this.feastPet();
+    // In what it has on today: the same body comes to every breakfast.
+    const worn = this.feastDressed;
+    if (worn) {
+      const outfit = outfitToDraw(gameStore.get().inventory.find((item) => item.uid === worn.uid)?.outfit);
+      worn.clothes?.remove();
+      worn.clothes = outfit ? wearOutfit(worn.fit, outfit) : null;
+    }
     const petBowl = this.feast?.petBowl ?? new Group();
     if (!this.feast) {
       petBowl.add(createPetBowl().root);
@@ -5600,10 +5607,17 @@ export class HotelInterior {
     for (const item of gameStore.get().inventory) {
       if (item.kind !== 'pet' || !item.following) continue;
       const handle = shopItem(item.id)?.model();
-      if (handle && hasWalk(handle)) return handle;
+      if (handle && hasWalk(handle)) {
+        const fit = measurePetFit(item.id, handle);
+        this.feastDressed = fit && { uid: item.uid, fit, clothes: null };
+        return handle;
+      }
     }
     return createPet(this.paradePetKind());
   }
+
+  /** The breakfast pet's clothes: whose choice they are, where they go on it, and what is on. */
+  private feastDressed: { readonly uid: string; readonly fit: PetFit; clothes: WornOutfit | null } | null = null;
 
   private paradePetKind(): PetKind {
     for (const item of gameStore.get().inventory) {

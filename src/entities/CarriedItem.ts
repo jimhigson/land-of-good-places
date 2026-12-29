@@ -2,6 +2,7 @@ import type { Group } from 'three';
 import { clamp01 } from '../core/mathUtils';
 import { disposeTree } from '../art/style/materials';
 import type { AssetHandle } from '../art/style/asset';
+import { dressAsChosen } from '../art/models/petClothes';
 import { modelReady, shopItem } from '../world/building/shops/catalogue';
 import { gameStore, type GameState } from '../state';
 
@@ -134,6 +135,7 @@ export class CarriedItem {
 
     const handle = item.model();
     handle.root.name = item.id;
+    dressAsChosen(item.id, handle, owned.outfit);
     this.scale = item.heldScale;
     this.pop = 0;
     handle.root.scale.setScalar(0.001);
