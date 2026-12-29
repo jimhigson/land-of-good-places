@@ -42,6 +42,13 @@ const DRAG = 2.4;
 const DRAG_SQUARED = 0.18;
 /** The most the air may pull, in lifts: on a fast ride it streams behind her but never lies flat among the people there. */
 const DRAG_MOST = 0.6;
+/** A balloon is all sail and no weight, and it is up over the hedges: the wind over the ground (`world/wind.ts`) moves it as this many times as much would by {@link DRAG}. A breeze leans it 5 degrees, a good gust 20. */
+export const SAIL = 2.2;
+/** No two of a bunch are in quite the same air: the share of the wind each has more and less of, and across it, and how fast that turns over, radians a second. */
+const EDDIES = [
+  { along: 0.34, across: 0.4, turns: 1.9 },
+  { along: 0.2, across: 0.24, turns: 4.3 },
+] as const;
 /** The knot's share of a correction against the middle's: it is the light end. */
 const KNOT_GIVES = 0.85;
 /** The string's own weight, m/s², and how much of its speed is left after a second in air. */
@@ -49,6 +56,17 @@ const STRING_WEIGHT = 5;
 const STRING_KEEPS = 0.12;
 /** More than this much of its length used up between hand and knot, it is pulled straight wherever nothing is in its way, but for one shallow bow. */
 const BOWED = 0.9;
+/** The wind on it never lets it go quite straight: the most of its length there may be between hand and knot. A string of 2.6 m bows 20 cm. */
+const TAUT = 0.985;
+/** How soon the bow comes round to the way the air goes past, per second, and the speed of that it is all there at, m/s. */
+const BOW_COMES = 5;
+const BOW_WHOLE_AT = 1.6;
+/** The share of that bow which is a second bend, the other way, that comes and goes, and how fast, radians a second. */
+const BOW_WAVERS = 0.24;
+const BOW_WAVERS_AT = 2.6;
+/** How far to that side the air's say goes, metres, against the way the string has swung by itself. */
+const BOW_LEADS = 0.12;
+const LET_GO = 0.01;
 /** Lying against her hair a string rubs: the share of its balloon's swing about her that goes in a second (nothing pushes it round for ever). */
 const RUB = 12;
 /** Two links in a row are never nearer end to end than this many links: how sharply it can bend. */
@@ -132,6 +150,9 @@ export class TetheredBalloon {
   private yaw = 0;
   private yawWas = 0;
   private yawSpeed = 0;
+  /** Which way the air bows its string, as a share of a whole bow, and how long it has been out in it, seconds. */
+  private readonly bow = new Float64Array(3);
+  private blown = 0;
   private readonly seed: number;
 
   constructor(size: BalloonSize, seed: number) {
@@ -223,9 +244,26 @@ export class TetheredBalloon {
     this.yawWas = this.yaw;
   }
 
-  /** @internal The air's and the others' part of a step: speeds, then places. */
-  drift(up: Vector3, windX: number, windY: number, windZ: number, others: readonly TetheredBalloon[]): void {
-    const { at, was, speed, size } = this;
+  /** @internal The air's and the others' part of a step: speeds, then places. `eddies`: how much of them there is, 0 to 1. */
+  drift(up: Vector3, wind: Vector3, eddies: number, others: readonly TetheredBalloon[]): void {
+    const { at, was, speed, size, bow } = this;
+    this.blown += STEP;
+    let along = 1;
+    let across = 0;
+    for (let i = 0; i < EDDIES.length; i += 1) {
+      const eddy = EDDIES[i]!;
+      const round = this.blown * eddy.turns + this.seed * (i * 4 + 3);
+      along += Math.sin(round) * eddy.along * eddies;
+      across += Math.sin(round * 0.71 + this.seed) * eddy.across * eddies;
+    }
+    const windX = wind.x * along + (up.y * wind.z - up.z * wind.y) * across; // flat-ok: across the wind, whichever way is up
+    const windY = wind.y * along + (up.z * wind.x - up.x * wind.z) * across;
+    const windZ = wind.z * along + (up.x * wind.y - up.y * wind.x) * across; // flat-ok: the same
+    // What goes past the middle of its string: all of the wind, and half of its own way.
+    for (let i = 0; i < 3; i += 1) {
+      const past = (i === 0 ? windX : i === 1 ? windY : windZ) - (speed[i]! + (this.line[i]! - this.lineWas[i]!) / STEP) / 2;
+      bow[i]! += (clamp(past / BOW_WHOLE_AT, -1, 1) - bow[i]!) * BOW_COMES * STEP;
+    }
     was.set(at);
     this.lineWas.set(this.line);
     this.yawWas = this.yaw;
@@ -366,9 +404,10 @@ export class TetheredBalloon {
     const far = between(line, bend, at, 3);
     this.lastAgainst = from;
     this.used = used + far;
-    const over = this.used - size.string;
+    const reaches = size.string * TAUT;
+    const over = this.used - reaches;
     if (over <= 0 || far < 1e-6) return;
-    this.used = size.string;
+    this.used = reaches;
     const k = Math.min(1, over / far);
     const dx = (line[bend]! - at[3]!) * k;
     const dy = (line[bend + 1]! - at[4]!) * k;
@@ -394,6 +433,10 @@ export class TetheredBalloon {
     let bx = lastAgainst > 0 ? line[mid]! - head.x : line[mid]! - line[bend]! - dx * t;
     let by = lastAgainst > 0 ? line[mid + 1]! - head.y : line[mid + 1]! - line[bend + 1]! - dy * t;
     let bz = lastAgainst > 0 ? line[mid + 2]! - head.z : line[mid + 2]! - line[bend + 2]! - dz * t;
+    // …and as the air bows it.
+    bx += this.bow[0]! * BOW_LEADS;
+    by += this.bow[1]! * BOW_LEADS;
+    bz += this.bow[2]! * BOW_LEADS;
     const along = (bx * dx + by * dy + bz * dz) / (far * far);
     bx -= dx * along;
     by -= dy * along;
@@ -411,17 +454,25 @@ export class TetheredBalloon {
       }
       from = i;
     }
-    // Half a sine wave over the gap, as deep as uses up the length.
-    const deep = aside > 1e-6 ? ((2 * far) / Math.PI) * Math.sqrt(Math.max(0, (size.string - used) / far - 1)) / aside : 0;
+    // Half a sine wave over the gap, as deep as uses up the length, and a whole one across it that shares that length. Shallower while it has no way to go, or it would jump from side to side: up to a hundredth of the string is let go for that.
+    const waver = Math.sin(this.blown * BOW_WAVERS_AT + this.seed * 5) * BOW_WAVERS;
+    const spare = Math.max(0, (size.string - used) / far - 1);
+    const goes = Math.min(1, aside / BOW_LEADS);
+    const whole = aside > 1e-6 ? (((2 * far) / Math.PI) * Math.sqrt(Math.max(spare * goes * goes, spare - LET_GO))) / aside : 0;
+    const deep = whole * Math.sqrt(1 - 4 * waver * waver);
+    const wx = ((dy * bz - dz * by) / far) * whole * waver;
+    const wy = ((dz * bx - dx * bz) / far) * whole * waver;
+    const wz = ((dx * by - dy * bx) / far) * whole * waver;
     const fx = line[bend]!;
     const fy = line[bend + 1]!;
     const fz = line[bend + 2]!;
     for (let i = lastAgainst + 1; i < LINKS; i += 1) {
       const u = (i - lastAgainst) / (LINKS - lastAgainst);
       const bow = Math.sin(u * Math.PI) * deep;
-      line[i * 3] = fx + dx * u + bx * bow;
-      line[i * 3 + 1] = fy + dy * u + by * bow;
-      line[i * 3 + 2] = fz + dz * u + bz * bow;
+      const other = Math.sin(u * Math.PI * 2);
+      line[i * 3] = fx + dx * u + bx * bow + wx * other;
+      line[i * 3 + 1] = fy + dy * u + by * bow + wy * other;
+      line[i * 3 + 2] = fz + dz * u + bz * bow + wz * other;
     }
     line[last] = at[3]!;
     line[last + 1] = at[4]!;
@@ -606,8 +657,10 @@ export interface BunchAir {
   /** The hand that holds every string, now. */
   readonly hand: Vector3;
   readonly up: Vector3;
-  /** The wind over the ground there, metres a second. */
+  /** The wind on a balloon there, metres a second: {@link SAIL} times what blows over the ground. */
   readonly wind: Vector3;
+  /** Whether the air is different from one balloon to the next, 0 to 1: 0 for somebody who has asked for less movement. */
+  readonly eddies: number;
   /** The middle of her head, the top of her hat, and how far out from the line between them nothing comes; radius 0 for nobody. */
   readonly head: Vector3;
   readonly headTop: Vector3;
@@ -691,7 +744,7 @@ export class BalloonBunch {
     const { hand, balloons } = this;
     const { up, wind } = air;
     air.her?.shift(hand.x - air.hand.x, hand.y - air.hand.y, hand.z - air.hand.z); // flat-ok: one part of how far the hand moved
-    for (const balloon of balloons) balloon.drift(up, wind.x, wind.y, wind.z, balloons);
+    for (const balloon of balloons) balloon.drift(up, wind, air.eddies, balloons);
     for (const balloon of balloons) balloon.hold(hand.x, hand.y, hand.z, head, headTop, air.headRadius, up, air.her);
   }
 }

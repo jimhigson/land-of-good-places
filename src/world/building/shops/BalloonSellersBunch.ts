@@ -3,8 +3,9 @@ import { BALLOON_KINDS, createBalloon } from '../../../art/models/balloons';
 import { ANIMAL_BALLOON, BALLOON_SCALE, BALLOON_SHAPE } from '../../../art/models/balloonShape';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
-import { BalloonBunch, TetheredBalloon, type BalloonSize, type BunchAir } from '../../../entities/balloonBunch';
+import { BalloonBunch, SAIL, TetheredBalloon, type BalloonSize, type BunchAir } from '../../../entities/balloonBunch';
 import { BalloonStrings } from '../../../entities/balloonString';
+import { draughtAt, type Wind } from '../../wind';
 import { ballAt, boxPart, type ShotPart } from '../../stallShot';
 import { joinedGood, lit } from './goods';
 
@@ -19,6 +20,8 @@ import { joinedGood, lit } from './goods';
 
 /** How many of them are plain; with one of each character that makes the bunch. */
 const PLAIN = 10;
+/** The snake is sold in the Reptile House, and not here. */
+const CHARACTERS = BALLOON_KINDS.filter((kind) => kind !== 'snake');
 const COLOURS = [PALETTE.markerPink, PALETTE.markerLemon, PALETTE.markerSky, PALETTE.markerMint, PALETTE.markerLilac];
 /** How big they are against the ones on the counter's own scale. */
 const SIZE = 0.46;
@@ -27,8 +30,6 @@ const FINE = 0.02;
 /** From the fist to a knot, metres: the shortest, and how much longer the longest is, so they lie in layers. */
 const STRING = 0.5;
 const LONGER = 0.6;
-/** The air over the mall, metres a second. */
-const DRAUGHT = 0.45;
 /** The name board ends here, along the counter: they keep to the outside of it. */
 export const BUNCH_KEEPS_PAST = 1.78;
 /** Tenths of a second it has hung there before it is first seen. */
@@ -56,7 +57,7 @@ export class BalloonSellersBunch {
   private readonly plain = new InstancedMesh(plainShape(), lit(toonMaterial(0xffffff)), PLAIN);
   private readonly round: TetheredBalloon[] = [];
   private readonly characters: { readonly drawn: Object3D; readonly body: TetheredBalloon }[] = [];
-  private readonly strings = new BalloonStrings(PLAIN + BALLOON_KINDS.length);
+  private readonly strings = new BalloonStrings(PLAIN + CHARACTERS.length);
   private readonly air: BunchAir;
   private readonly matrix = new Matrix4();
   private readonly one = new Vector3(1, 1, 1);
@@ -65,8 +66,8 @@ export class BalloonSellersBunch {
   constructor(hand: Vector3, head: Vector3) {
     this.group.name = 'balloon-sellers-bunch';
     const up = new Vector3(0, 1, 0); // flat-ok: the stall's own frame, which stands upright
-    this.air = { hand, up, wind: new Vector3(), head, headTop: head, headRadius: 0.4, her: null, facing: 0 };
-    const count = PLAIN + BALLOON_KINDS.length;
+    this.air = { hand, up, wind: new Vector3(), eddies: 1, head, headTop: head, headRadius: 0.4, her: null, facing: 0 };
+    const count = PLAIN + CHARACTERS.length;
     const colour = new Color();
     for (let i = 0; i < count; i += 1) {
       const size: BalloonSize = {
@@ -80,7 +81,7 @@ export class BalloonSellersBunch {
       Object.assign(body.walls[1]!, { x: 0, y: 0, z: BUNCH_KEEPS_BEHIND, nx: 0, ny: 0, nz: -1 });
       this.bunch.balloons.push(body);
       // Every third one is a character, so they are all through the bunch.
-      const kind = i % 3 === 1 ? BALLOON_KINDS[this.characters.length] : undefined;
+      const kind = i % 3 === 1 ? CHARACTERS[this.characters.length] : undefined;
       if (!kind) {
         this.plain.setColorAt(this.round.length, colour.setHex(COLOURS[this.round.length % COLOURS.length]!));
         this.round.push(body);
@@ -116,7 +117,8 @@ export class BalloonSellersBunch {
   update(dt: number, elapsed: number, away: number): void {
     if (away > ASLEEP) return;
     const { air, bunch, plain, matrix } = this;
-    air.wind.set(Math.sin(elapsed * 0.7) * DRAUGHT, 0, Math.sin(elapsed * 0.43 + 1) * DRAUGHT);
+    draughtAt(elapsed, 0, wind);
+    air.wind.set(wind.x * SAIL, 0, wind.z * SAIL);
     this.step(dt);
     for (let i = 0; i < PLAIN; i += 1) {
       const { knot, turn } = this.round[i]!;
@@ -137,4 +139,5 @@ export class BalloonSellersBunch {
   }
 }
 
+const wind: Wind = { x: 0, z: 0 };
 const roomEnough = (): number => 10;

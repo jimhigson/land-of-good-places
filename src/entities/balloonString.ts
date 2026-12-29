@@ -12,9 +12,10 @@ import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
  */
 const SIDES = 3;
 const RINGS = STRING_POINTS;
-/** Half its thickness close to, metres; and never less than this many dots of the screen. */
+/** Half its thickness close to, metres; and never less than this many dots of the screen, up to the most a string may be: thicker than the knot it is tied to, it was a pole across the fireworks (29 Dec 2026). */
 const RADIUS = 0.0115;
-const RADIUS_DOTS = 1.9;
+const RADIUS_DOTS = 0.9;
+const RADIUS_MOST = 0.024;
 /** Triangles one string costs. */
 export const STRING_TRIANGLES = (RINGS - 1) * SIDES * 2;
 
@@ -63,7 +64,7 @@ export class BalloonStrings {
 
   /** `dot`: how big one dot of the screen is there, metres. */
   draw(balloons: readonly TetheredBalloon[], dot = 0.01): void {
-    this.radius = Math.max(RADIUS, dot * RADIUS_DOTS);
+    this.radius = Math.min(RADIUS_MOST, Math.max(RADIUS, dot * RADIUS_DOTS));
     this.low.setScalar(Infinity);
     this.high.setScalar(-Infinity);
     for (let s = 0; s < balloons.length; s += 1) this.write(s, balloons[s]!.string);

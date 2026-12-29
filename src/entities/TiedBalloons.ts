@@ -2,16 +2,17 @@ import { Group, Vector3 } from 'three';
 import { ANIMAL_BALLOON } from '../art/models/balloonShape';
 import { STRING_LENGTH } from '../art/models/balloons';
 import type { AssetHandle } from '../art/style/asset';
-import { BalloonBunch, TetheredBalloon, type BalloonSize, type BunchAir } from './balloonBunch';
+import { draughtAt, type Wind } from '../world/wind';
+import { BalloonBunch, SAIL, TetheredBalloon, type BalloonSize, type BunchAir } from './balloonBunch';
 import { BalloonStrings } from './balloonString';
 
-/** The draught from an open shop front, metres a second. */
-const DRAUGHT = 0.5;
+const wind: Wind = { x: 0, z: 0 };
 const SIZE: BalloonSize = { ...ANIMAL_BALLOON, string: STRING_LENGTH };
 
 /**
  * **Balloons tied to something that stands still**, each by its own string: the
- * balloon shop's counter. The same physics as the ones in her hand, in the space
+ * snake on the Reptile House's stall, the pet's place in a ferris wheel car. They
+ * are all indoors, where there is only a draught. The same physics as the ones in her hand, in the space
  * of whatever {@link group} is put in, which stands upright.
  */
 export class TiedBalloons {
@@ -30,7 +31,7 @@ export class TiedBalloons {
       bunch.balloons.push(body);
       this.bodies.push(body);
       const up = new Vector3(0, 1, 0); // flat-ok: the shop's own frame, which stands upright
-      this.tied.push({ handle, body, bunch, air: { hand: at, up, wind: new Vector3(), head: at, headTop: at, headRadius: 0, her: null, facing } });
+      this.tied.push({ handle, body, bunch, air: { hand: at, up, wind: new Vector3(), eddies: 1, head: at, headTop: at, headRadius: 0, her: null, facing } });
       this.group.add(handle.root);
     }
     this.update(0, 0);
@@ -39,7 +40,8 @@ export class TiedBalloons {
   update(dt: number, elapsed: number): void {
     for (let i = 0; i < this.tied.length; i += 1) {
       const { handle, body, bunch, air } = this.tied[i]!;
-      air.wind.set(Math.sin(elapsed * 0.7 + i * 2) * DRAUGHT, 0, Math.sin(elapsed * 0.43 + i) * DRAUGHT);
+      draughtAt(elapsed, i, wind);
+      air.wind.set(wind.x * SAIL, 0, wind.z * SAIL);
       bunch.update(dt, air, roomEnough);
       handle.root.position.copy(body.knot);
       handle.root.quaternion.copy(body.turn);

@@ -1300,22 +1300,23 @@ const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi',
 
 /**
  * `?balloons=3` — that many balloons (one to six) in her hand, on any deep
- * link: `/spawn?pos=0,30&balloons=3`. Bought through the store's own door, and
+ * link: `/spawn?pos=0,30&balloons=3`; or these ones: `&balloons=snake,corgi`. Bought through the store's own door, and
  * never saved, as `?pets=` is not. With this link she has these and no others.
  */
 function grantDebugBalloons(search: string): void {
   const value = new URLSearchParams(search).get('balloons');
   if (value === null) return;
-  const count = Number(value);
-  if (!Number.isInteger(count) || count < 0 || count > 6) {
-    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6.`);
+  const named = /^[a-z]/i.test(value) ? value.split(',').map((kind) => `balloon.${kind}`) : null;
+  const count = named ? named.length : Number(value);
+  if (!Number.isInteger(count) || count < 0 || count > 6 || named?.some((id) => !DEBUG_BALLOONS.includes(id))) {
+    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6, or up to six of ${DEBUG_BALLOONS.map((id) => id.slice('balloon.'.length)).join(', ')}.`);
     return;
   }
   makeSessionUnsavable();
   gameStore.quietly(() => {
     for (const owned of gameStore.get().inventory) if (owned.kind === 'balloon' && owned.following) gameStore.setFollowing(owned.uid, false);
     for (let i = 0; i < count; i += 1) {
-      const id = DEBUG_BALLOONS[i % DEBUG_BALLOONS.length]!;
+      const id = (named ?? DEBUG_BALLOONS)[i % (named ?? DEBUG_BALLOONS).length]!;
       const item = DEX_ITEMS.find((one) => one.id === id);
       if (!item) continue;
       gameStore.buy({

@@ -8,7 +8,7 @@ import { createBalloon } from '../../../art/models/balloons';
 import { createHat } from '../../../art/models/hats';
 import { createNoodlePlush, createPetSnake } from '../../../art/models/snake';
 import { ART } from '../../../art/style/artPalette';
-import { createJellySnakes, createSnakeBalloon } from '../../../art/models/snakeToys';
+import { createJellySnakes } from '../../../art/models/snakeToys';
 import { createJetpack } from '../../../art/models/jetpack';
 import { createPet, PET_KINDS, PUFF_DISPLAY_NAME, type PetKind } from '../../../art/models/pets';
 import {
@@ -189,7 +189,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
-    model: () => createSnakeBalloon(),
+    model: () => createBalloon('snake'),
     heldScale: 0.5,
     rare: false,
   },
