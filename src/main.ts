@@ -9,6 +9,7 @@ import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
+import { CASTLE_SHOW_GLB } from './world/building/castleShow/props';
 import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
 import { PET_CLOTHES } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
@@ -1113,6 +1114,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     LOG_FLUME_PART.load(),
     WEATHER_PART.load(),
     SLIDE_STEPS_GLB.load(),
+    CASTLE_SHOW_GLB.load(),
   ]);
   return module.Game;
 }
@@ -1960,6 +1962,9 @@ async function finishLaunch(
           if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
           else game.world.ferrisWheel.requestStand();
         }
+        // `/fireworks?show=keeb` (or `ripika`, `train`): the show from just before that picture.
+        const show = new URLSearchParams(location.search).get('show');
+        if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {
