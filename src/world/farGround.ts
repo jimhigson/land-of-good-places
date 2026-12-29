@@ -12,7 +12,8 @@ import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import { TERRAIN_SEGMENTS_AROUND } from '../core/constants';
 import { smoothstep } from '../core/mathUtils';
 import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
-import { GROUND_WAVE_MAX_DIP, groundWaves, terrainDiscColumn, terrainHeight } from './terrain';
+import { GROUND_WAVE_MAX_DIP, terrainDiscColumn, terrainHeight } from './terrain';
+import { hillsToward } from './hills';
 
 /**
  * **The ground past the park, out to the horizon.**
@@ -67,9 +68,8 @@ import { GROUND_WAVE_MAX_DIP, groundWaves, terrainDiscColumn, terrainHeight } fr
  */
 
 /**
- * **How far a ground point can stand above the sphere**: every wave at its
- * crest at once. {@link groundWaves} is a sum of three cosines, so its crest
- * bound is the same number as its trough bound.
+ * **How far a ground point can stand above the sphere**: the hills are bounded
+ * alike both ways (`hills.ts`'s `HILL_MAX`).
  */
 const GROUND_WAVE_MAX_RISE = GROUND_WAVE_MAX_DIP;
 
@@ -152,16 +152,12 @@ const FAR_SIDE_MAX_STEP = 40;
 const NEAR_SIDE_END = (95 * Math.PI) / 180;
 
 /**
- * The waves die away towards the equator. In a ring of the disc they are
- * displaced along the column (`terrainHeight`), which leans over with the
- * sphere until, at the equator, it is tangent to it and no column reaches the
- * ball at all. So the far ground follows `terrainHeight` exactly until
- * {@link WAVES_FULL_TO}, and eases the waves out by {@link WAVES_GONE_BY} — by
- * then a column wave lifts the ground radially by under 2 cm anyway — and is
- * the bare sphere beyond.
+ * How far round the ball the ground is still laid out by column, as the disc
+ * is, and from where it is laid out by direction ({@link groundPoint}). The
+ * hills go all the way round.
  */
-const WAVES_FULL_TO = (70 * Math.PI) / 180;
-const WAVES_GONE_BY = (88 * Math.PI) / 180;
+const COLUMNS_TO = (50 * Math.PI) / 180;
+const DIRECTIONS_FROM = (70 * Math.PI) / 180;
 
 /**
  * How finely the grass colour's own wobble can be drawn. The terrain paints a
@@ -292,9 +288,8 @@ export class FarGround {
           y = terrainHeight(x, z);
         } else {
           terrainDiscColumn(segment, PLANET_RADIUS * Math.sin(theta), _column);
-          x = _column.x;
-          z = _column.z;
-          y = groundY(x, z, theta);
+          groundPoint(_column.x, _column.z, theta, _ground);
+          ({ x, y, z } = _ground);
         }
         const at = (ring * around + segment) * 3;
         positions[at] = x;
@@ -599,17 +594,28 @@ function ringAngles(rimRadius: number): number[] {
 }
 
 /**
- * The ground's world `y` in the column `(x, z)`, which stands on the ring at
- * polar angle `theta`: `terrainHeight` itself while the waves are whole, then
- * the same expression — `(R + wave)·cos θ − R`, the wave displaced along the
- * column as the disc displaces it — with the wave eased out, and the bare
- * sphere past the equator, where no column reaches the ball and the expression
- * still holds with the wave gone.
+ * Where the ground stands for the ring at polar angle `theta`, whose column is
+ * `(x, z)`: in that column, exactly as the disc has it, while columns still
+ * meet the ground at a fair angle; and on that **direction** from the planet's
+ * centre further round, where in the end no column reaches the ball at all.
+ * Eased from the one to the other between {@link COLUMNS_TO} and
+ * {@link DIRECTIONS_FROM}: the two differ only by a hill's own lean.
  */
-function groundY(x: number, z: number, theta: number): number {
-  if (theta <= WAVES_FULL_TO) return terrainHeight(x, z);
-  const waves = theta >= WAVES_GONE_BY ? 0 : groundWaves(x, z) * (1 - smoothstep(WAVES_FULL_TO, WAVES_GONE_BY, theta));
-  return (PLANET_RADIUS + waves) * Math.cos(theta) - PLANET_RADIUS;
+function groundPoint(x: number, z: number, theta: number, target: { x: number; y: number; z: number }): void {
+  target.x = x;
+  target.z = z;
+  if (theta <= COLUMNS_TO) {
+    target.y = terrainHeight(x, z);
+    return;
+  }
+  const cos = Math.cos(theta);
+  const radius = PLANET_RADIUS + hillsToward(x / PLANET_RADIUS, cos, z / PLANET_RADIUS);
+  const turned = smoothstep(COLUMNS_TO, DIRECTIONS_FROM, theta);
+  const scale = 1 + (radius / PLANET_RADIUS - 1) * turned;
+  target.x = x * scale;
+  target.z = z * scale;
+  const inColumn = turned < 1 ? Math.sqrt(Math.max(0, radius * radius - x * x - z * z)) : 0;
+  target.y = inColumn * (1 - turned) + radius * cos * turned - PLANET_RADIUS;
 }
 
 function fromCentre(positions: Float32Array, vertex: number, target: Vector3): Vector3 {
@@ -619,6 +625,8 @@ function fromCentre(positions: Float32Array, vertex: number, target: Vector3): V
     positions[vertex * 3 + 2] as number,
   );
 }
+
+const _ground = { x: 0, y: 0, z: 0 };
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;

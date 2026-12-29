@@ -18,6 +18,7 @@ import type { BridgeDecision } from '../train/bridgeFootprint';
 import type { Claim, ClaimKind, FeatureContribution } from '../../boot/groundClaims';
 import { Rng } from '../../core/mathUtils';
 import { terrainHeight } from '../terrain';
+import { lifted } from './ontoTheHills';
 import { rollTree, type TreeKind } from '../treeModel';
 import { bushClaim, rollBush, treeClaim, type BushDecision, type TreeDecision } from '../Scenery';
 import { BUILT_DECISIONS, PARK_FILE_FEATURES, type BuiltDecision, type ParkFileFeature } from './parkFileName';
@@ -182,7 +183,7 @@ function vectors(flat: readonly Json[], path: string): Vector3[] {
 
 export const SEGMENT_KEYS = ['x0', 'z0', 'x1', 'z1', 'x2', 'z2', 'x3', 'z3', 'length', 'turn', 'kind'] as const;
 
-function readRoute(record: RouteRecord, path: string): SolvedRailRoute {
+export function readRoute(record: RouteRecord, path: string): SolvedRailRoute {
   const segments = record.segments.map((s, i): CubicSegment => {
     if (s.length !== SEGMENT_KEYS.length) throw new Error(`park file: ${path}.segments[${i}] has ${s.length} fields`);
     return {
@@ -219,14 +220,14 @@ export function readLayout(record: LayoutRecord): ParkLayout {
 export function readCruiser(record: CruiserRecord): PlannedCoaster {
   const plan = readRoute(record.plan, 'cruiser.plan');
   const profile = {
-    curve: coasterCurve(vectors(record.profile.points, 'cruiser.profile.points')),
+    curve: coasterCurve(lifted(vectors(record.profile.points, 'cruiser.profile.points'))),
     length: unnum(record.profile.length, 'cruiser.profile.length'),
     stationDistance: unnum(record.profile.stationDistance, 'cruiser.profile.stationDistance'),
     castleSpan: unplain(record.profile.castleSpan, 'cruiser.profile.castleSpan') as {
       readonly from: number;
       readonly to: number;
     } | null,
-    crestY: unnum(record.profile.crestY, 'cruiser.profile.crestY'),
+    crestY: unnum(record.profile.crestY, 'cruiser.profile.crestY') + 2.5,
   };
   return cruiserPlanFromDecisions(plan, profile, {
     exitX: unnum(record.exitX, 'cruiser.exitX'),
@@ -277,7 +278,7 @@ export function readSlide(record: SlideRecord): PlannedSlide {
   return {
     ...scalars,
     route: readRoute(record.route, 'slide.route'),
-    points: vectors(record.points, 'slide.points'),
+    points: lifted(vectors(record.points, 'slide.points')),
   } as unknown as PlannedSlide;
 }
 

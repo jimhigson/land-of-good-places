@@ -1,0 +1,532 @@
+import { GROUND_SPHERE_RADIUS, PARK_GROWTH } from './parkSize';
+import { parkSeedAsked } from './parkSeedPool';
+import { generationSeed, restartFor } from './parkRestart';
+
+/**
+ * **The hills on the ball: how high the ground stands above the bare sphere,
+ * and the one owner of it.**
+ *
+ * Jim, 29 December 2026: *"the ground is currently totally flat, on a ball, I'd
+ * like it to have gentle hills too, again on the same ball, with the larger
+ * features built on landscaped flattened areas realistically built up with
+ * banks if necessary. Train tracks etc can follow the gentle hills. Generate
+ * fractal hills on top of the ball earth."*
+ *
+ * Three layers, each on the one before:
+ *
+ * 1. **The hills** ({@link hillsToward}): fractal noise read in three
+ *    dimensions **on the ball itself**, by direction from its centre, so there
+ *    is no plan it was flat in and no seam anywhere on the planet. Seeded from
+ *    the park's seed.
+ * 2. **Pads** ({@link GroundPad}): level ground — one distance from the
+ *    planet's centre — under each big thing, blended into the hill round it by
+ *    a bank. A pad takes the hill's own mean height over it, so it is cut in on
+ *    one side by what it is built up on the other.
+ * 3. **Beds** ({@link GroundBed}): the same along a line, for the railway: a
+ *    strip whose height is the ground's own along it with the grade held down,
+ *    so it runs in small cuttings and on small banks.
+ *
+ * ## Baked once, read as drawn
+ *
+ * The result is baked into a square lattice over the park ({@link LATTICE_PITCH}
+ * apart) when the park's plan is known. The drawn terrain is made of that
+ * lattice's own triangles (`Garden.buildTerrain`) and is her floor, so a read
+ * here ({@link latticeHeight}) interpolates in the same triangle and gives **the
+ * drawn height exactly**, for the price of three array reads. `terrain.ts`'s
+ * `terrainHeight` is where everyone asks.
+ */
+
+const R = GROUND_SPHERE_RADIUS;
+
+// ------------------------------------------------------------------ the hills
+
+/** One octave: how far apart its hills are, in metres along the ground, and how high they may stand. */
+interface Octave {
+  readonly metres: number;
+  readonly height: number;
+}
+
+/**
+ * The fractal: each octave about half the size and well under half the height
+ * of the last, so the small ones roughen the big ones without ever making a
+ * steep step of their own.
+ */
+const OCTAVES: readonly Octave[] = [
+  { metres: 78, height: 5.2 },
+  { metres: 37, height: 1.35 },
+  { metres: 17, height: 0.32 },
+];
+
+/**
+ * **The furthest the ground can stand above or below the sphere**, metres. A
+ * bound, not a measured hill: what may hide behind the ground
+ * (`world/horizon.ts`) is judged with it.
+ */
+export const HILL_MAX = 4.2;
+
+function seedOfPark(): number {
+  const asked = parkSeedAsked();
+  return generationSeed(asked, restartFor(asked));
+}
+
+/** An integer hash of a lattice corner: the same on every machine. */
+function hash(ix: number, iy: number, iz: number, salt: number): number {
+  let h = Math.imul(ix, 0x27d4eb2d) ^ Math.imul(iy, 0x165667b1) ^ Math.imul(iz, 0x9e3779b1) ^ salt;
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** The hashed corner's slope dotted with the way in from it: twelve edge directions, as Perlin's. */
+function slope(h: number, x: number, y: number, z: number): number {
+  switch (h % 12) {
+    case 0: return x + y;
+    case 1: return -x + y;
+    case 2: return x - y;
+    case 3: return -x - y;
+    case 4: return x + z;
+    case 5: return -x + z;
+    case 6: return x - z;
+    case 7: return -x - z;
+    case 8: return y + z;
+    case 9: return -y + z;
+    case 10: return y - z;
+    default: return -y - z;
+  }
+}
+
+const fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
+
+/** Gradient noise in space, about -1..1, smooth to its second derivative. */
+function noise(x: number, y: number, z: number, salt: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fy = y - iy;
+  const fz = z - iz;
+  const u = fade(fx);
+  const v = fade(fy);
+  const w = fade(fz);
+  const at = (a: number, b: number, c: number): number =>
+    slope(hash(ix + a, iy + b, iz + c, salt), fx - a, fy - b, fz - c);
+  const x00 = at(0, 0, 0) * (1 - u) + at(1, 0, 0) * u;
+  const x10 = at(0, 1, 0) * (1 - u) + at(1, 1, 0) * u;
+  const x01 = at(0, 0, 1) * (1 - u) + at(1, 0, 1) * u;
+  const x11 = at(0, 1, 1) * (1 - u) + at(1, 1, 1) * u;
+  return (x00 * (1 - v) + x10 * v) * (1 - w) + (x01 * (1 - v) + x11 * v) * w;
+}
+
+/**
+ * **How high the natural hills stand above the sphere towards `(dx, dy, dz)`**,
+ * a unit direction from the planet's centre, metres. No pads, no beds: what the
+ * land was before anybody built on it, and what it is past the park.
+ */
+export function hillsToward(dx: number, dy: number, dz: number): number {
+  const seed = (hillSeed ??= seedOfPark());
+  let sum = 0;
+  for (let k = 0; k < OCTAVES.length; k += 1) {
+    const { metres, height } = OCTAVES[k] as Octave;
+    const scale = R / metres;
+    sum += noise(dx * scale + 11.3, dy * scale + 5.7, dz * scale + 2.9, Math.imul(seed + 1, 0x2545f491) + k * 0x5bd1) * height;
+  }
+  // Eased into the bound, so it can never be passed: straight near the middle.
+  return (sum / Math.sqrt(1 + (sum * sum) / (HILL_MAX * HILL_MAX))) || 0;
+}
+let hillSeed: number | undefined;
+
+// ----------------------------------------------------------------------- pads
+
+/**
+ * Ground levelled for something big. Measured **on the planet**: `x`, `z` name
+ * its middle, and its shape is laid out in the plane square to the up there.
+ */
+export interface GroundPad {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+  readonly shape:
+    | { readonly kind: 'circle'; readonly radius: number }
+    | { readonly kind: 'rect'; readonly halfX: number; readonly halfZ: number };
+  /** Places that must be on its level too — a doormat: world `(x, z)`, and how far round it is level. */
+  readonly with?: readonly { readonly x: number; readonly z: number; readonly radius: number }[];
+}
+
+/** A strip of ground graded for something that runs along it. */
+export interface GroundBed {
+  readonly id: string;
+  /** Its centre line, world `(x, z)`, no more than a couple of metres apart. */
+  readonly points: readonly { readonly x: number; readonly z: number }[];
+  readonly closed: boolean;
+  /** Level this far either side of the line, metres. */
+  readonly halfWidth: number;
+  /** …and blended into the hill over this much more. */
+  readonly bank: number;
+  /** The steepest it may climb, as a fraction. */
+  readonly grade: number;
+}
+
+/** How wide a pad's bank is, metres: enough for its cut to come out about as steep as a lawn may be. */
+const BANK_LEAST = 8;
+const BANK_MOST = 18;
+/** Metres of bank for each metre the pad is cut or built up. */
+const BANK_RUN = 9;
+/**
+ * **How steeply the ground may run from one pad to the next**, as a fraction:
+ * two pads nearer each other than their levels allow at this move towards each
+ * other until they agree ({@link settleLevels}), as neighbouring gardens are
+ * terraced together.
+ */
+const BETWEEN_PADS = 0.1;
+
+interface LaidPad {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+  level: number;
+  bank: number;
+  /** Its middle on the sphere, and two directions across the up there. */
+  readonly at: readonly [number, number, number];
+  readonly e1: readonly [number, number, number];
+  readonly e2: readonly [number, number, number];
+  reach: number;
+  /** Points of the sphere over the whole of it, a step apart, and the hill's height at each. */
+  readonly over: readonly { readonly p: readonly [number, number, number]; readonly hill: number }[];
+  distance(u: number, v: number): number;
+}
+
+/** How far the point `p` of the sphere is from a pad's edge, metres; 0 on it. */
+function fromPad(pad: LaidPad, p: readonly [number, number, number]): number {
+  const dx = p[0] - pad.at[0];
+  const dy = p[1] - pad.at[1];
+  const dz = p[2] - pad.at[2];
+  return pad.distance(dx * pad.e1[0] + dy * pad.e1[1] + dz * pad.e1[2], dx * pad.e2[0] + dy * pad.e2[1] + dz * pad.e2[2]);
+}
+
+/** The point of the sphere in column `(x, z)`: on its rim past the horizon. */
+function onSphere(x: number, z: number): [number, number, number] {
+  const above = R * R - x * x - z * z;
+  if (above > 0) return [x, Math.sqrt(above), z];
+  const out = R / Math.sqrt(x * x + z * z);
+  return [x * out, 0, z * out];
+}
+
+function layPad(pad: GroundPad): LaidPad {
+  const at = onSphere(pad.x, pad.z);
+  const n = at.map((v) => v / R) as [number, number, number];
+  const l = Math.sqrt(1 - n[0] * n[0]);
+  const e1: [number, number, number] = [l, (-n[0] * n[1]) / l, (-n[0] * n[2]) / l];
+  const e2: [number, number, number] = [0, -n[2] / l, n[1] / l]; // e1 × n turned to look along +z
+  const local = (x: number, z: number): [number, number] => {
+    const p = onSphere(x, z);
+    const d = [p[0] - at[0], p[1] - at[1], p[2] - at[2]] as const;
+    return [d[0] * e1[0] + d[1] * e1[1] + d[2] * e1[2], d[0] * e2[0] + d[1] * e2[1] + d[2] * e2[2]];
+  };
+  const spurs = (pad.with ?? []).map((spot) => {
+    const [u, v] = local(spot.x, spot.z);
+    return { u, v, radius: spot.radius, length: u * u + v * v };
+  });
+  const { shape } = pad;
+  const distance = (u: number, v: number): number => {
+    let d: number;
+    if (shape.kind === 'circle') d = Math.sqrt(u * u + v * v) - shape.radius;
+    else {
+      const du = Math.max(0, Math.abs(u) - shape.halfX);
+      const dv = Math.max(0, Math.abs(v) - shape.halfZ);
+      d = Math.sqrt(du * du + dv * dv);
+    }
+    for (const spur of spurs) {
+      const t = spur.length > 0 ? Math.max(0, Math.min(1, (u * spur.u + v * spur.v) / spur.length)) : 0;
+      const du = u - spur.u * t;
+      const dv = v - spur.v * t;
+      d = Math.min(d, Math.sqrt(du * du + dv * dv) - spur.radius);
+    }
+    return Math.max(0, d);
+  };
+  const size = shape.kind === 'circle' ? shape.radius : Math.sqrt(shape.halfX * shape.halfX + shape.halfZ * shape.halfZ);
+  const furthest = Math.max(size, ...spurs.map((s) => Math.sqrt(s.length) + s.radius));
+
+  const over: { p: [number, number, number]; hill: number }[] = [];
+  const step = Math.max(1, furthest / 10);
+  for (let u = -furthest; u <= furthest; u += step) {
+    for (let v = -furthest; v <= furthest; v += step) {
+      if (distance(u, v) > 0) continue;
+      const p = [0, 1, 2].map((k) => (at[k] as number) + (e1[k] as number) * u + (e2[k] as number) * v) as [number, number, number];
+      const long = Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+      over.push({ p: p.map((k) => (k / long) * R) as [number, number, number], hill: hillsToward(p[0] / long, p[1] / long, p[2] / long) });
+    }
+  }
+  // The hill's mean over it, so what is dug out one side builds up the other.
+  const level = over.reduce((sum, o) => sum + o.hill, 0) / (over.length || 1);
+  return { id: pad.id, x: pad.x, z: pad.z, level, bank: 0, at, e1, e2, reach: furthest, over, distance };
+}
+
+/**
+ * Moves neighbouring pads' levels together until the ground between any two is
+ * no steeper than {@link BETWEEN_PADS}, the smaller moving the further, and then
+ * gives each the bank its cut and fill ask for.
+ */
+function settleLevels(pads: readonly LaidPad[]): void {
+  const pairs: { a: LaidPad; b: LaidPad; most: number }[] = [];
+  for (let i = 0; i < pads.length; i += 1) {
+    for (let j = i + 1; j < pads.length; j += 1) {
+      const a = pads[i] as LaidPad;
+      const b = pads[j] as LaidPad;
+      const dx = a.at[0] - b.at[0];
+      const dy = a.at[1] - b.at[1];
+      const dz = a.at[2] - b.at[2];
+      if (Math.sqrt(dx * dx + dy * dy + dz * dz) > a.reach + b.reach + 60) continue;
+      let gap = Infinity;
+      for (const o of a.over) gap = Math.min(gap, fromPad(b, o.p));
+      for (const o of b.over) gap = Math.min(gap, fromPad(a, o.p));
+      pairs.push({ a, b, most: gap * BETWEEN_PADS });
+    }
+  }
+  for (let pass = 0; pass < 200; pass += 1) {
+    let worst = 0;
+    for (const { a, b, most } of pairs) {
+      const over = Math.abs(a.level - b.level) - most;
+      if (over <= 0) continue;
+      worst = Math.max(worst, over);
+      const sign = Math.sign(a.level - b.level);
+      const aSays = a.reach * a.reach;
+      const bSays = b.reach * b.reach;
+      a.level -= (sign * over * bSays) / (aSays + bSays);
+      b.level += (sign * over * aSays) / (aSays + bSays);
+    }
+    if (worst < 1e-3) break;
+  }
+  for (const pad of pads) {
+    const most = pad.over.reduce((worst, o) => Math.max(worst, Math.abs(o.hill - pad.level)), 0);
+    pad.bank = Math.max(BANK_LEAST, Math.min(BANK_MOST, most * BANK_RUN));
+    pad.reach += pad.bank;
+  }
+}
+
+const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t * (t * 6 - 15) + 10));
+
+/**
+ * The ground in column `(x, z)` with the pads cut into it, metres above the
+ * sphere. Between two pads whose banks meet, each has its say in proportion to
+ * how near it is, so the ground runs from one level to the other and each is
+ * still level right up to its own edge.
+ */
+function paddedHeight(x: number, z: number, pads: readonly LaidPad[]): number {
+  const p = onSphere(x, z);
+  const hill = hillsToward(p[0] / R, p[1] / R, p[2] / R);
+  let left = 1;
+  let weights = 0;
+  let levels = 0;
+  for (const pad of pads) {
+    const dx = p[0] - pad.at[0];
+    const dy = p[1] - pad.at[1];
+    const dz = p[2] - pad.at[2];
+    if (dx * dx + dy * dy + dz * dz > pad.reach * pad.reach * 1.02) continue;
+    const d = fromPad(pad, p);
+    if (d >= pad.bank) continue;
+    if (d <= 0) return pad.level;
+    const near = smooth(1 - d / pad.bank);
+    left *= 1 - near;
+    const weight = near / (d * d);
+    weights += weight;
+    levels += weight * pad.level;
+  }
+  return weights > 0 ? hill * left + (levels / weights) * (1 - left) : hill;
+}
+
+// -------------------------------------------------------------------- the bake
+
+/** How far apart the lattice's corners are, metres in plan. */
+export const LATTICE_PITCH = 2;
+/** Corners each side of the middle: past the drawn terrain's rim, whatever size the park is. */
+const LATTICE_HALF = Math.ceil((128 * PARK_GROWTH) / LATTICE_PITCH);
+const ACROSS = 2 * LATTICE_HALF + 1;
+/** How far from the middle a column may be and still be read off the lattice, metres. */
+export const LATTICE_REACH = LATTICE_HALF * LATTICE_PITCH;
+
+let laidPads: readonly LaidPad[] = [];
+let lattice: Float64Array | null = null;
+
+/** World `y` in column `(x, z)` of a point `height` above the sphere: the column's own height, exactly. */
+function columnY(x: number, z: number, height: number): number {
+  const radius = R + height;
+  const above = radius * radius - x * x - z * z;
+  return above > 0 ? Math.sqrt(above) - R : -R;
+}
+
+/**
+ * **Shapes the ground for a decided park**: its hills, levelled under `pads`,
+ * graded along `beds`. Called when the layout is decided, before anything asks
+ * for a height; what asked earlier was told of the hills with nothing built on
+ * them.
+ */
+export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed[] = []): void {
+  laidPads = pads.map(layPad);
+  settleLevels(laidPads);
+  lattice = bake(laidPads, beds);
+}
+
+function bake(pads: readonly LaidPad[], beds: readonly GroundBed[]): Float64Array {
+  const heights = new Float64Array(ACROSS * ACROSS);
+  for (let r = 0; r < ACROSS; r += 1) {
+    for (let c = 0; c < ACROSS; c += 1) {
+      heights[r * ACROSS + c] = paddedHeight((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH, pads);
+    }
+  }
+  if (beds.length > 0) {
+    const taken = takenByPads(pads);
+    for (const bed of beds) grade(heights, taken, bed);
+  }
+  for (let r = 0; r < ACROSS; r += 1) {
+    for (let c = 0; c < ACROSS; c += 1) {
+      const at = r * ACROSS + c;
+      heights[at] = columnY((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH, heights[at] as number);
+    }
+  }
+  return heights;
+}
+
+/** How much of each corner is spoken for, 0 to 1: a pad's level ground wholly, and what is within a cell of it partly. */
+function takenByPads(pads: readonly LaidPad[]): Float64Array {
+  const taken = new Float64Array(ACROSS * ACROSS);
+  for (const pad of pads) {
+    const reach = pad.reach - pad.bank + LATTICE_PITCH * 1.5;
+    const each = (at: number, x: number, z: number): void => {
+      const d = fromPad(pad, onSphere(x, z));
+      taken[at] = Math.max(taken[at] as number, 1 - smooth(d / (LATTICE_PITCH * 1.5)));
+    };
+    cornersWithin(pad.x - reach, pad.x + reach, pad.z - reach, pad.z + reach, each);
+  }
+  return taken;
+}
+
+function cornersWithin(x0: number, x1: number, z0: number, z1: number, each: (at: number, x: number, z: number) => void): void {
+  const low = (v: number): number => Math.max(-LATTICE_HALF, Math.floor(v / LATTICE_PITCH));
+  const high = (v: number): number => Math.min(LATTICE_HALF, Math.ceil(v / LATTICE_PITCH));
+  for (let r = low(z0); r <= high(z1); r += 1) {
+    for (let c = low(x0); c <= high(x1); c += 1) {
+      each((r + LATTICE_HALF) * ACROSS + c + LATTICE_HALF, c * LATTICE_PITCH, r * LATTICE_PITCH);
+    }
+  }
+}
+
+/**
+ * The height a bed runs at, along its own line: the ground's, no steeper than
+ * its grade, and eased. Where the ground is already spoken for — a pad, a bed
+ * graded before it — it is what that says, and the line comes to meet it.
+ */
+function bedProfile(bed: GroundBed, heights: Float64Array, taken: Float64Array): Float64Array {
+  const n = bed.points.length;
+  const held = new Float64Array(n);
+  const run = new Float64Array(n);
+  const fixed = new Uint8Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const p = bed.points[i] as { x: number; z: number };
+    held[i] = between(heights, p.x, p.z);
+    fixed[i] = between(taken, p.x, p.z) > 0.9 ? 1 : 0;
+    const q = bed.points[(i + 1) % n] as { x: number; z: number };
+    const a = onSphere(p.x, p.z);
+    const b = onSphere(q.x, q.z);
+    run[i] = Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+  }
+  const wrap = (i: number): number => (bed.closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i)));
+  const pieces = bed.closed ? n : n - 1;
+  // Held to the grade by moving the two ends of every too-steep piece alike: cut as much as bank.
+  const hold = (passes: number): void => {
+    for (let pass = 0; pass < passes; pass += 1) {
+      let worst = 0;
+      for (let k = 0; k < pieces; k += 1) {
+        const i = pass % 2 === 0 ? k : pieces - 1 - k;
+        const j = wrap(i + 1);
+        if (fixed[i] && fixed[j]) continue;
+        const rise = (held[j] as number) - (held[i] as number);
+        const over = Math.abs(rise) - bed.grade * (run[i] as number);
+        if (over <= 0) continue;
+        const move = Math.sign(rise) * over;
+        const share = fixed[i] ? 0 : fixed[j] ? 1 : 0.5;
+        held[i] = (held[i] as number) + move * share;
+        held[j] = (held[j] as number) - move * (1 - share);
+        worst = Math.max(worst, over);
+      }
+      if (worst < 1e-3) break;
+    }
+  };
+  hold(300);
+  // Eased, so the grade itself changes gently: two running means some ten metres long.
+  const out = new Float64Array(n);
+  for (let pass = 0; pass < 2; pass += 1) {
+    for (let i = 0; i < n; i += 1) {
+      let sum = 0;
+      for (let k = -2; k <= 2; k += 1) sum += held[wrap(i + k)] as number;
+      out[i] = fixed[i] ? (held[i] as number) : sum / 5;
+    }
+    held.set(out);
+  }
+  hold(60);
+  return held;
+}
+
+function grade(heights: Float64Array, taken: Float64Array, bed: GroundBed): void {
+  const profile = bedProfile(bed, heights, taken);
+  const reach = bed.halfWidth + bed.bank;
+  const nearest = new Map<number, { d: number; level: number }>();
+  const n = bed.points.length;
+  for (let i = 0; i < (bed.closed ? n : n - 1); i += 1) {
+    const j = (i + 1) % n;
+    const p = bed.points[i] as { x: number; z: number };
+    const q = bed.points[j] as { x: number; z: number };
+    const dx = q.x - p.x;
+    const dz = q.z - p.z;
+    const long = dx * dx + dz * dz || 1;
+    cornersWithin(Math.min(p.x, q.x) - reach, Math.max(p.x, q.x) + reach, Math.min(p.z, q.z) - reach, Math.max(p.z, q.z) + reach, (at, x, z) => {
+      const t = Math.max(0, Math.min(1, ((x - p.x) * dx + (z - p.z) * dz) / long));
+      const px = x - p.x - dx * t;
+      const pz = z - p.z - dz * t;
+      const d = Math.sqrt(px * px + pz * pz);
+      if (d >= (nearest.get(at)?.d ?? reach)) return;
+      nearest.set(at, { d, level: (profile[i] as number) * (1 - t) + (profile[j] as number) * t });
+    });
+  }
+  for (const [at, { d, level }] of nearest) {
+    const near = smooth(1 - (d - bed.halfWidth) / bed.bank);
+    const say = near * (1 - (taken[at] as number));
+    heights[at] = (heights[at] as number) * (1 - say) + level * say;
+    taken[at] = Math.max(taken[at] as number, near);
+  }
+}
+
+/** `values` between the lattice's corners at `(x, z)`, in the drawn triangle it lies in. */
+function between(values: Float64Array, x: number, z: number): number {
+  const u = x / LATTICE_PITCH + LATTICE_HALF;
+  const v = z / LATTICE_PITCH + LATTICE_HALF;
+  const c = Math.floor(u);
+  const r = Math.floor(v);
+  const fu = u - c;
+  const fv = v - r;
+  const at = r * ACROSS + c;
+  const right = values[at + 1] as number;
+  const down = values[at + ACROSS] as number;
+  if (fu + fv <= 1) {
+    const corner = values[at] as number;
+    return corner + (right - corner) * fu + (down - corner) * fv;
+  }
+  const corner = values[at + ACROSS + 1] as number;
+  return corner + (down - corner) * (1 - fu) + (right - corner) * (1 - fv);
+}
+
+/**
+ * **The ground's world `y` in column `(x, z)`**: off the lattice's own
+ * triangles inside its reach — the drawn terrain, to the bit — and the hills
+ * themselves past it.
+ *
+ * Each cell is cut from its low-x, high-z corner to its high-x, low-z one;
+ * `Garden.buildTerrain` cuts the same way.
+ */
+export function latticeHeight(x: number, z: number): number {
+  if (!(Math.abs(x) < LATTICE_REACH && Math.abs(z) < LATTICE_REACH)) {
+    if (x * x + z * z >= R * R) return -R;
+    return columnY(x, z, paddedHeight(x, z, laidPads));
+  }
+  return between((lattice ??= bake(laidPads, [])), x, z);
+}
+export const __pads = (): readonly LaidPad[] => laidPads;

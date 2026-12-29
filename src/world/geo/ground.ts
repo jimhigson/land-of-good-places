@@ -47,7 +47,7 @@ const _dir = /* @__PURE__ */ new Vector3();
  */
 export function groundRadiusToward(direction: Readonly<Vector3>): number {
   let r = PLANET_RADIUS;
-  for (let step = 0; step < 3; step += 1) {
+  for (let step = 0; step < 4; step += 1) {
     const x = direction.x * r;
     const z = direction.z * r;
     const h = terrainHeight(x, z) + PLANET_RADIUS;

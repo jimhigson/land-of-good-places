@@ -58,7 +58,10 @@ import { offerPrewarmedGroundClaims } from '../boot/groundClaimsPrewarm';
 import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore';
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { parkSolver, type PlanSolverRun } from './prebuilt/solverPort';
-import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars, readSlide, readTrain, type ParkFile, PARK_FILE_FEATURES } from './prebuilt/parkFile';
+import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars, readRoute, readSlide, readTrain, type ParkFile, PARK_FILE_FEATURES } from './prebuilt/parkFile';
+import { bindWholeLifts } from './prebuilt/ontoTheHills';
+import { shapeGround } from './hills';
+import { padsOfFile, padsOfLayout, pathBed, railwayBed } from './groundPads';
 import { parkFileProblem } from './prebuilt/plainData';
 
 export interface TrainDecision {
@@ -169,8 +172,28 @@ export function worldPlanClaims(): GroundClaims {
   return solvedClaims.copy();
 }
 
-export function setLayout(layout: ParkLayout): void {
+/**
+ * Records the layout and **shapes the ground for it** (`hills.ts`): every plot
+ * gets its level pad before anything asks how high the ground is. A park read
+ * from its file has its railway, its paths and its small level places graded in
+ * the same go.
+ */
+export function setLayout(layout: ParkLayout, file: ParkFile | null = null): void {
   state.layout = layout;
+  const pads = padsOfLayout(layout);
+  if (file) {
+    const { graph } = readPathGraph(file.features.pathGraph);
+    shapeGround(
+      [...pads, ...padsOfFile(file)],
+      [
+        railwayBed(readRoute(file.features.train.plan, 'train.plan')),
+        ...graph.edges.map((edge, i) => pathBed(`path-${i}`, edge.route.points, edge.route.width, edge.route.closed)),
+      ],
+    );
+    bindWholeLifts(layout);
+  } else {
+    shapeGround(pads);
+  }
   bindCastlePlacement(layout);
 }
 
@@ -201,7 +224,7 @@ export function clearPlanDecision(key: keyof PlanState): void {
 function hydrateFeature(feature: string, file: ParkFile): FeatureContribution {
   switch (feature) {
     case 'layout':
-      setLayout(readLayout(file.features.layout));
+      setLayout(readLayout(file.features.layout), file);
       break;
     case 'cruiser':
       state.cruiser = readCruiser(file.features.cruiser);
