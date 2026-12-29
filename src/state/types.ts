@@ -109,7 +109,7 @@ export type ShoeKind = (typeof SHOE_KINDS)[number];
  * pictures in the shirt colour she chose, or a football shirt in its own
  * colours with her name on the back. `art/models/shirts.ts` prints them.
  */
-export const SHIRT_KINDS = ['plain', 'keebKerb', 'castle', 'ferris', 'arsenal', 'lionesses'] as const;
+export const SHIRT_KINDS = ['plain', 'keebKerb', 'ripika', 'castle', 'ferris', 'arsenal', 'lionesses'] as const;
 export type ShirtKind = (typeof SHIRT_KINDS)[number];
 
 /** What she wears below her shirt: its own flared hem, or a skirt. */

@@ -65,7 +65,7 @@ export const NEW_SHIRT_EVERY = 4;
 export const SKIRT_EVERY = 7;
 
 /** Pictures and football shirts turn about, so two in a row are never alike. */
-const NEW_SHIRTS: readonly ShirtKind[] = ['castle', 'arsenal', 'keebKerb', 'lionesses', 'ferris'];
+const NEW_SHIRTS: readonly ShirtKind[] = ['castle', 'arsenal', 'keebKerb', 'lionesses', 'ferris', 'ripika'];
 
 const SKIRT_COLOURS: readonly number[] = [PALETTE.flowerViolet, PALETTE.markerSky, PALETTE.markerPink, PALETTE.markerMint];
 

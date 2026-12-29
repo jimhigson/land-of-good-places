@@ -242,6 +242,7 @@ const BACKPACKS: readonly Choice<BackpackKind>[] = [
 const SHIRT_OPTIONS: Readonly<Record<ShirtKind, string>> = {
   plain: 'Plain',
   keebKerb: 'Keeb-Kerb',
+  ripika: 'RiPika',
   castle: 'Castle',
   ferris: 'Space wheel',
   arsenal: 'Arsenal',

@@ -2,7 +2,7 @@ import { hexToCss, PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 
 /**
- * **The pictures printed on her shirts**, as paths: Keeb-Kerb, the
+ * **The pictures printed on her shirts**, as paths: Keeb-Kerb, RiPika, the
  * castle and the space ferris wheel, and the badge and trim of the two football
  * shirts. Drawn as `core/icons.ts` draws, in the park's own colours with its one
  * ink line, so there is no picture to download. `shirts.ts` paints them.
@@ -112,6 +112,31 @@ export function stormCloud(): Mark[] {
     pen('M244 138C248 148 264 148 268 138'),
     shape(star(152, 82, 13), c(PALETTE.flowerYellow)),
     shape(star(366, 88, 10), c(PALETTE.flowerYellow)),
+  ];
+}
+
+/** RiPika in the helmet worn beside the space ferris wheel, as `ripika.ts` has the face: tall dark-tipped ears, big eyes, red cheeks, a cowlick. */
+function ripika(): Mark[] {
+  const yellow = c(ART.ripikaYellow);
+  const tip = c(ART.ripikaTip);
+  return [
+    shape(round(256, 130, 86, 82), c(PALETTE.markerSky)),
+    ...both((s) => [
+      shape(`M${256 + s * 12} 118C${256 + s * 10} 92 ${256 + s * 14} 64 ${256 + s * 26} 58C${256 + s * 46} 66 ${256 + s * 56} 98 ${256 + s * 48} 126z`, yellow),
+      shape(`M${256 + s * 14} 82C${256 + s * 15} 68 ${256 + s * 20} 60 ${256 + s * 26} 58C${256 + s * 38} 63 ${256 + s * 46} 75 ${256 + s * 50} 90C${256 + s * 38} 82 ${256 + s * 26} 80 ${256 + s * 14} 82z`, tip),
+    ]),
+    shape(round(256, 154, 62, 47), yellow),
+    shape('M248 110C244 98 250 90 260 92C258 98 264 102 266 110z', c(ART.ripikaBolt)),
+    ...eyes(148, 25, 12, 15),
+    ...both((s) => [flat(round(256 + s * 44, 172, 10, 9), c(ART.ripikaCheek))]),
+    flat('M252 162h8l-4 5z', INK),
+    pen('M244 172C246 179 254 179 256 172C258 179 266 179 268 172', INK, 3.5),
+    // The helmet's ring under the chin, and the light on its glass.
+    shape('M198 192C230 208 282 208 314 192L320 206C282 222 230 222 192 206z', c(PALETTE.buildingWall)),
+    pen('M186 112C190 94 202 78 218 68', SHINE, 7),
+    shape(star(150, 84, 13), c(PALETTE.flowerYellow)),
+    shape(star(364, 78, 12), c(PALETTE.flowerYellow)),
+    shape(star(358, 178, 9), c(PALETTE.flowerYellow)),
   ];
 }
 
@@ -225,6 +250,7 @@ function lionesses(): Mark[] {
 /** Every printed shirt's front, in the order its cells stand in the sheet. */
 export const SHIRT_PICTURES = {
   keebKerb: () => ({ marks: keebKerb(), edge: true }),
+  ripika: () => ({ marks: ripika(), edge: true }),
   castle: () => ({ marks: castle(), edge: true }),
   ferris: () => ({ marks: ferris(), edge: true }),
   arsenal: () => ({ marks: arsenal(), edge: false }),
