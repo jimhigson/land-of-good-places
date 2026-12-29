@@ -34,6 +34,8 @@
  * load — the same reason "start again" has always reloaded.
  */
 
+import type { CharacterCreationChoice } from './store';
+
 /** The slots, numbered the way a person counts them. */
 export const SAVE_SLOTS = [1, 2, 3, 4, 5] as const;
 export type SaveSlot = (typeof SAVE_SLOTS)[number];
@@ -124,6 +126,31 @@ export function setActiveSlot(slot: SaveSlot): void {
 export interface SlotIntent {
   readonly slot: SaveSlot;
   readonly action: 'resume' | 'new';
+  /** Whom she made for the new game, and by which build: only that build can be sure to know every choice in it. */
+  readonly made?: { readonly version: string; readonly choice: CharacterCreationChoice };
+}
+
+/**
+ * Leaves `intent` for the next page, without opening it. Left as she sets off
+ * for the park, so a page that opens itself again because a file did not come
+ * (`index.html`) carries on, and neither asks her again which game it was nor
+ * has her make somebody a second time. {@link dropSlotIntent} once it has come.
+ */
+export function leaveSlotIntent(intent: SlotIntent): void {
+  try {
+    sessionStore()?.setItem(SLOT_INTENT_KEY, JSON.stringify(intent));
+  } catch {
+    // Without the note the next page shows the picker again: one more
+    // tap, never a lost game.
+  }
+}
+
+export function dropSlotIntent(): void {
+  try {
+    sessionStore()?.removeItem(SLOT_INTENT_KEY);
+  } catch {
+    // Then there was never a note to take away.
+  }
 }
 
 function sessionStore(): Storage | null {
@@ -140,12 +167,7 @@ function sessionStore(): Storage | null {
  */
 export function reloadIntoSlot(intent: SlotIntent): void {
   setActiveSlot(intent.slot);
-  try {
-    sessionStore()?.setItem(SLOT_INTENT_KEY, JSON.stringify(intent));
-  } catch {
-    // Without the note the reloaded page shows the picker again: one more
-    // tap, never a lost game.
-  }
+  leaveSlotIntent(intent);
   location.reload();
 }
 
@@ -166,10 +188,10 @@ export function takeSlotIntent(): SlotIntent | null {
   }
   if (raw === null) return null;
   try {
-    const parsed = JSON.parse(raw) as { slot?: unknown; action?: unknown };
+    const parsed = JSON.parse(raw) as { slot?: unknown; action?: unknown; made?: SlotIntent['made'] };
     if (!isSaveSlot(parsed.slot) || parsed.slot !== activeSlot()) return null;
     if (parsed.action !== 'resume' && parsed.action !== 'new') return null;
-    return { slot: parsed.slot, action: parsed.action };
+    return { slot: parsed.slot, action: parsed.action, ...(parsed.made ? { made: parsed.made } : {}) };
   } catch {
     return null;
   }
