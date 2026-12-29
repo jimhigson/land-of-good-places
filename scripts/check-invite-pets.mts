@@ -407,6 +407,8 @@ async function ask(page: Page, source: (typeof SOURCES)[number], zoomed?: (befor
           const turn = round + (i * 2 * Math.PI) / crowd.length;
           world.building.wildPets.bringOut(kind, (at.x + player.position.x) / 2 + Math.sin(turn) * 1.6, (at.z + player.position.z) / 2 + Math.cos(turn) * 1.6);
         });
+        // `bringOut` has one stand for a minute, for a link: these go about as any would.
+        for (const one of world.building.wildPets.live) one.spurt = Math.min(one.spurt, 1);
         loop.stop();
         setTimeout(() => loop.start(), ms);
         console.log('check:asking');

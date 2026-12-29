@@ -106,3 +106,7 @@ them having opened again. `fix/ci-green-probe` is the probe: not for main.
   its own side, and she floats over her spot until it is down with her (11 s at most). 0 in 542 jumps at both places.
   `check:parachute` 3ad jumps beside the park's tallest thing: green twice, red on the old code (inside it on 8 frames,
   14.3 m in one frame, 1.2 m up as she landed).
+- `fix/invite-wild-pets` (draft PR, waits for Jim's yes): the wild pets keep off the scene by the rule her pets and the
+  children have (`keepOff`, `clear`, `wayOffStage`): they trot to the nearest free spot beside it, look on, and go about
+  after. `check:invite-pets` stands the other four round her as she asks: all 45 scenes good in the last 9 rounds, drawn without
+  a graphics card (25 of them on a page slowed 4 to 8 times); red with the wild pets left out of `keepOff`, and with the floor never given back.

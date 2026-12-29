@@ -881,8 +881,10 @@ export class WildPets {
     const kind = wanted ?? this.rng.pick(this.habitat.kinds);
     if (!kind) return;
     const burrowless = this.habitat.burrows === null;
-    const burrow = burrowless ? null : this.rng.pick(this.stage ? this.burrows.filter((hole) => !this.onStage(hole, 1)) : this.burrows);
-    if (!burrowless && !burrow) return;
+    // Not up through a scene's floor: with no other hole it tries again next frame.
+    const holes = this.stage ? this.burrows.filter((hole) => !this.onStage(hole, 1)) : this.burrows;
+    if (!burrowless && holes.length === 0) return;
+    const burrow = burrowless ? null : this.rng.pick(holes);
 
     const handle = kind === 'ripika' ? createRipika({ palette: WILD_RIPIKA_PALETTE }) : createPet(kind);
     const displayName = kind === 'ripika' ? 'RiPika' : (createPetName(kind) ?? kind);
