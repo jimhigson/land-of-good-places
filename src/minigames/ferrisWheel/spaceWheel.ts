@@ -55,7 +55,6 @@ export const BAR_RADIUS = 0.19;
 /** How far out from the middle the axle reaches, to the legs' tops. */
 export const AXLE_HALF = 3.85;
 /** The furthest anything on the wheel is from the hub. */
-const WHEEL_REACH = WHEEL_RADIUS + CAR_PIVOT_Y + 0.9;
 
 /** How far each half of a car's bar swings up to let it go, radians: just past upright. */
 const ARMS_WIDE = 1.7;
@@ -148,7 +147,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   wheel.add(stars);
 
   // --- the cars ---------------------------------------------------------------------
-  const reach = new Sphere(new Vector3(), WHEEL_REACH);
+  const pivot = new Vector3(0, CAR_PIVOT_Y, 0);
   const paint = toonMaterial(0xffffff, { vertexColors: true, side: 2, glow: 0 });
   const pane = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: 2 });
   pane.forceSinglePass = true;
@@ -158,6 +157,8 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   interface Carried {
     readonly mesh: InstancedMesh;
     readonly cars: readonly number[];
+    /** How far it ever reaches from the bar it hangs from, metres. */
+    readonly own: number;
     /** Set for somebody who looks about: where they sit. */
     readonly seat: Vector3 | null;
   }
@@ -168,9 +169,12 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
     mesh.name = name;
     mesh.castShadow = casts;
     mesh.receiveShadow = casts;
-    // The cars are posed every frame; none is ever further out than this.
-    mesh.boundingSphere = reach.clone();
-    carried.push({ mesh, cars, seat });
+    shape.computeBoundingSphere();
+    const { center, radius } = shape.boundingSphere!;
+    const own = radius + (seat ? center.length() + seat.distanceTo(pivot) : center.distanceTo(pivot));
+    // Round the whole wheel, wherever it has turned to; `ballsRound` draws it in for the ride.
+    mesh.boundingSphere = new Sphere(new Vector3(), WHEEL_RADIUS + own);
+    carried.push({ mesh, cars, own, seat });
     root.add(mesh);
   };
   const ofKind = (cars: readonly number[], kind: CarKind): number[] => cars.filter((car) => carKindAt(car) === kind);
@@ -255,17 +259,23 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
     fire.setTime(clock);
     const climbs = awayAt(aheadOf(car), clock + 0.05, wheelPart.side, flight!.climb, WHEEL_RADIUS, later) ? (later.y - flyer.y) / 0.05 : 0;
     fire.burn(flyer.burn, wind.set(0, -Math.max(0, climbs) * FIRE_LEFT_BEHIND, 0));
-    furthest = Math.max(furthest, Math.hypot(flyer.x, flyer.y, flyer.z));
   };
-  /** The furthest of them from the hub this frame. */
-  let furthest = 0;
+  /** Draws in the ball round each part to where its cars are now, so that those behind her are not drawn. */
+  const ballsRound = (): void => {
+    for (const { mesh, cars, own } of carried) {
+      const { center } = mesh.boundingSphere!;
+      center.setScalar(0);
+      for (const car of cars) center.add(place.copy(pivot).applyMatrix4(carAt[car]!));
+      center.divideScalar(cars.length);
+      let far = 0;
+      for (const car of cars) far = Math.max(far, center.distanceTo(place.copy(pivot).applyMatrix4(carAt[car]!)));
+      mesh.boundingSphere!.radius = far + own;
+    }
+  };
   const armsAt = new Float64Array(CAR_COUNT).fill(-1);
   const hinge = new Matrix4();
-  /** What goes with the flying: the arms of every bar, and how far off the cars are drawn. */
-  const fliers = (clock: number): void => {
-    const reaches = furthest > 0 ? furthest + CAR_PIVOT_Y + 4 : WHEEL_REACH;
-    for (const { mesh } of carried) mesh.boundingSphere!.radius = reaches;
-    furthest = 0;
+  /** The two halves of every bar, open for the car that goes or comes. */
+  const swingArms = (clock: number): void => {
     if (!arms) return;
     let moved = false;
     for (let car = 0; car < CAR_COUNT; car += 1) {
@@ -301,7 +311,8 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
         if (flight && clock !== undefined && awayAt(aheadOf(car), clock, wheelPart.side, flight.climb, WHEEL_RADIUS, flyer)) fly(car, clock);
         carAt[car]!.compose(place, turn, whole).multiply(hang);
       }
-      if (clock !== undefined) fliers(clock);
+      if (clock !== undefined) swingArms(clock);
+      if (close) ballsRound();
       for (const { mesh, cars, seat } of carried) {
         for (let i = 0; i < cars.length; i += 1) {
           const car = cars[i]!;
