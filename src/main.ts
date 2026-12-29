@@ -57,7 +57,7 @@ import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { clothesOf } from './entities/kidLook';
 import { FOOTBALL_KITS, SHIRT_KINDS } from './state/types';
-import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade } from './state';
+import { FLOWER_COLOURS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
@@ -77,7 +77,7 @@ import {
   type SaveFile,
   type SavedPlace,
 } from './state/save';
-import { activeSlot, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot } from './state/slots';
+import { activeSlot, dropSlotIntent, leaveSlotIntent, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot, type SlotIntent } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
 import { SPACE_GARDEN, SPACE_LIBRARY } from './world/spaces';
@@ -177,7 +177,7 @@ function boot(): void {
   // it: do what was asked rather than asking again. A deep link still rides
   // along — the reload keeps the URL.
   if (intent?.action === 'new') {
-    startFresh(canvas, uiRoot, splash, deepLink);
+    startFresh(canvas, uiRoot, splash, deepLink, intent.made);
     return;
   }
   if (intent?.action === 'resume' && save) {
@@ -967,6 +967,7 @@ function continueGame(
   gameStore.hydrate(save);
   saveFlags.hydrate(save.flags);
   if (deepLink?.kind === 'ride') grantRideCompanion();
+  if (!deepLink) leaveSlotIntent({ slot: activeSlot(), action: 'resume' });
   // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
   const options: GameOptions =
     save.place && placeIsInThisPark(save.place) && deepLink === undefined ? { startPlace: save.place } : {};
@@ -1020,6 +1021,7 @@ function startFresh(
   uiRoot: HTMLElement,
   splash: HTMLElement | null,
   deepLink?: DeepLink,
+  made?: SlotIntent['made'],
 ): void {
   clearSave();
 
@@ -1044,7 +1046,7 @@ function startFresh(
   const source = parkSeedSource();
   if (source === 'remembered' || (source === 'drawn' && parkSeedSlot() !== activeSlot())) {
     forgetParkSeed();
-    reloadIntoSlot({ slot: activeSlot(), action: 'new' });
+    reloadIntoSlot({ slot: activeSlot(), action: 'new', ...(made ? { made } : {}) });
     return;
   }
   if (deepLink) {
@@ -1057,13 +1059,15 @@ function startFresh(
     launchGame(canvas, uiRoot, splash, {}, deepLink);
     return;
   }
-  new CharacterCreation(uiRoot, {
-    onComplete: (choice) => {
-      gameStore.completeCharacterCreation(choice);
-      saveFlags.markCharacterCreated();
-      launchGame(canvas, uiRoot, splash, {});
-    },
-  });
+  const setOff = (choice: CharacterCreationChoice): void => {
+    leaveSlotIntent({ slot: activeSlot(), action: 'new', made: { version: __APP_VERSION__, choice } });
+    gameStore.completeCharacterCreation(choice);
+    saveFlags.markCharacterCreated();
+    launchGame(canvas, uiRoot, splash, {});
+  };
+  // She made her on the page before this one, and a file of the park's did not come.
+  if (made?.version === __APP_VERSION__) setOff(made.choice);
+  else new CharacterCreation(uiRoot, { onComplete: setOff });
 }
 
 /**
@@ -1118,6 +1122,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     SLIDE_STEPS_GLB.load(),
     CASTLE_SHOW_GLB.load(),
   ]);
+  window.lgpAllHere?.();
+  dropSlotIntent();
   return module.Game;
 }
 
