@@ -118,6 +118,10 @@ function assertAttached(key: string, plan: string, slot: string): void {
   }
 }
 
+/** Keeb-Kerb's crown, as a share of his whole width, and how far down it a hat's band comes, in the same. */
+const KEEB_KERB_CROWN = 0.68;
+const KEEB_KERB_HAT_DROP = 0.1;
+
 /** Every garment the file has, registered for every body plan that suits it. */
 export function registerPetClothes(): void {
   for (const garment of PET_GARMENTS) {
@@ -126,7 +130,13 @@ export function registerPetClothes(): void {
       if (garment.slot === 'hat') {
         const key = garment.style;
         part(`${key}.main`);
-        registerGarmentMesh(garment.id, shape, (fit) => dressed(garment, key, fit.headWidth, false));
+        registerGarmentMesh(garment.id, shape, (fit) => {
+          if (shape !== 'keebKerb') return dressed(garment, key, fit.headWidth, false);
+          // He is one body, ears, arms and all: his crown is a good deal narrower than he is, and rounder.
+          const hat = dressed(garment, key, fit.headWidth * KEEB_KERB_CROWN, false);
+          for (const inner of hat.children) inner.position.y = -KEEB_KERB_HAT_DROP * fit.headWidth;
+          return hat;
+        });
         continue;
       }
       const plan = PLAN[shape];

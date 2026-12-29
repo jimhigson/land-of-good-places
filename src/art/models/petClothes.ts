@@ -95,6 +95,17 @@ export function petBodyShape(itemId: string): PetBodyShape | null {
 }
 
 /**
+ * **What does not fit one pet whose body it otherwise suits**: a rabbit's ears
+ * stand too close together for a top hat, which they cut through.
+ */
+const DOES_NOT_FIT: Readonly<Record<string, readonly string[]>> = { bunny: ['petHat.top'] };
+
+/** May this pet wear this garment? By catalogue id, as {@link petBodyShape}. */
+function fits(itemId: string, garmentId: string): boolean {
+  return !DOES_NOT_FIT[itemId.slice(itemId.lastIndexOf('.') + 1)]?.includes(garmentId);
+}
+
+/**
  * What a garment *is*: the name the Artist's file gives its nodes
  * (`petClothesKit.ts`).
  */
@@ -211,14 +222,15 @@ export const DRESS_CHANCE = 0.35;
  * goes back to the wardrobe comes out visibly changed.
  */
 export function chooseOutfit(
-  shape: PetBodyShape,
+  itemId: string,
   current: PetOutfit | undefined,
   random: () => number = Math.random,
 ): PetOutfit {
-  const suits = SHAPE_SLOTS[shape];
+  const shape = petBodyShape(itemId);
+  const suits = shape ? SHAPE_SLOTS[shape] : [];
   const outfit: PetOutfit = {};
   const pick = (slot: PetGarmentSlot): string | undefined => {
-    const all = garmentsIn(slot);
+    const all = garmentsIn(slot).filter((garment) => fits(itemId, garment.id));
     const fresh = all.filter((garment) => garment.id !== current?.[slot]);
     const pool = fresh.length > 0 ? fresh : all;
     return pool[Math.floor(random() * pool.length)]?.id;
@@ -256,11 +268,14 @@ interface Attach {
  * as built (unposed, at full size) and reused for every outfit it ever wears.
  */
 export interface PetFit {
+  readonly itemId: string;
   readonly shape: PetBodyShape;
   readonly hat: Attach;
   /** The collar: a jacket's or a dress's top. */
   readonly torso: Attach;
   readonly feet: readonly [Attach, Attach];
+  /** A curl of hair on the crown, where a hat goes: Trilla's. */
+  readonly curl: Object3D | null;
   /** The skull, across — every hat is sized from it. */
   readonly headWidth: number;
 }
@@ -366,10 +381,12 @@ export function measurePetFit(itemId: string, handle: AssetHandle): PetFit | nul
   ];
 
   return {
+    itemId,
     shape,
     hat,
     torso,
     feet,
+    curl: root.getObjectByName('puff-curl') ?? null,
     headWidth,
   };
 }
@@ -457,7 +474,7 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
 
   for (const slot of suits) {
     const id = outfit[slot];
-    const garment = id ? petGarment(id) : null;
+    const garment = id && fits(fit.itemId, id) ? petGarment(id) : null;
     if (!garment) continue;
     if (slot === 'shoes') {
       put(fit.feet[0], garment, -1);
@@ -467,8 +484,13 @@ export function wearOutfit(fit: PetFit, outfit: PetOutfit): WornOutfit {
     }
   }
 
+  // Trilla's curl would come through the side of her hat: tucked up inside it.
+  const curl = worn.some((object) => object.parent === fit.hat.parent) ? fit.curl : null;
+  if (curl) curl.visible = false;
+
   return {
     remove(): void {
+      if (curl) curl.visible = true;
       for (const object of worn) {
         object.removeFromParent();
         // Leaves what is shared alone: an authored garment's geometry is every

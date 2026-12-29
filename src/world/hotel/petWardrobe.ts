@@ -111,7 +111,7 @@ export class PetWardrobeErrands {
         const shape = petBodyShape(errand.itemId);
         const item = gameStore.get().inventory.find((entry) => entry.uid === errand.uid);
         if (shape && item) {
-          gameStore.setPetOutfit(errand.uid, chooseOutfit(shape, item.outfit));
+          gameStore.setPetOutfit(errand.uid, chooseOutfit(item.id, item.outfit));
           this.chosen += 1;
         }
         errand.phase = 'admiring';
