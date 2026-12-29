@@ -15,7 +15,8 @@ import type { ShirtsOnShow } from './shirtsOnShow';
 import { signFaces } from './signFaces';
 import { COUNTER_FRONT_Z, FOOTPRINT_HALF } from './stallSizes';
 
-const GREETING = 'Welcome! Draw your own T-shirt.';
+/** Short, and so narrow: it is not to cover her. The chip says what is done here. */
+const GREETING = 'Welcome!';
 const PRAISE = 'I love your T-shirt!';
 /** How long each is said for, seconds. */
 const WORDS_SECONDS = 4;
