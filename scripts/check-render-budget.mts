@@ -246,9 +246,9 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
   // The Space Ferris Wheel on an upright phone, whose tall view takes in most of
   // the park: high on the wheel, her car seen from outside as it lets go, and in space.
-  'ferris: wheel': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 12, draws: 1, tris: 1 },
-  'ferris: flight': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 27, draws: 1, tris: 1 },
-  'ferris: space': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 52, draws: 1, tris: 1 },
+  'ferris: wheel': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 12, draws: 637, tris: 782909 },
+  'ferris: flight': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 27, draws: 634, tris: 688942 },
+  'ferris: space': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 52, draws: 108, tris: 61493 },
   'rail race': { path: '/rail-race', space: '', riding: true, draws: 783, tris: 911_695 },
 };
 
