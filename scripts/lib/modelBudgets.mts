@@ -34,7 +34,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'keebDinner.glb': 320,
   'keebHouse.glb': 100,
   // What his other stories are told with: some 25 small things, each a few parts.
-  'keebStories.glb': 320,
+  'keebStories.glb': 420,
   // The long book on its stand, and eleven small things from its story: 29
   // parts of 32-bit positions and normals, as Sculta writes them.
   'dragonsBook.glb': 230,

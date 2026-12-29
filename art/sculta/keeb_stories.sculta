@@ -68,3 +68,47 @@ toybox_yellow = star(0.2) | move(0, -0.39, 0.13)
 
 feather_cream = stood(extrude2d([(0, 0), (0.05, 0.08), (0.09, 0.2), (0.07, 0.34), (0, 0.44), (-0.06, 0.34), (-0.07, 0.24), (-0.03, 0.2), (-0.06, 0.14)], -0.012, 0.012))
 feather_yellow = stood(extrude2d([(-0.012, -0.1), (0.012, -0.1), (0.006, 0.36), (-0.006, 0.36)], -0.018, 0.018))
+
+# ---- Guard my cake: two tiers with sponge inside, and less and less of it.
+# He bites from his side, the game's +X.
+def disc(r, z0, z1, n) = cyl(r, z1 - z0, segs=n, z0=z0)
+_sponge = union([disc(0.46, 0.05, 0.36, 20), disc(0.27, 0.3, 0.64, 16)])
+_icing = union([disc(0.5, 0.04, 0.4, 20), disc(0.31, 0.36, 0.68, 16)]) | cut(_sponge)
+_blobs = union([sphere(0.075, segs=6, rings=4) | scale(1, 1, 0.8) | move(0.42 * cos(2 * pi * i / 9), 0.42 * sin(2 * pi * i / 9), 0.42) for i in range(9)])
+_ribbon = union([disc(0.515, 0.05, 0.12, 20), disc(0.325, 0.38, 0.44, 16)]) | cut(_sponge)
+_dish = revolve([(0, 0), (0.4, 0), (0.64, 0.05), (0.64, 0.08), (0.4, 0.04), (0, 0.04)], segs=16)
+def bitten(x, r) = union([cyl(r, 3, segs=10, z0=-1) | move(x + 0.05 * cos(pi * i), (i - 2) * r * 1.25, 0) for i in range(5)] + [box(2, 3, 3, at=(x + 1, 0, 0.5))])
+bigcake_pink = _icing
+bigcake_bun = _sponge
+bigcake_cream = add(_blobs, _dish)
+bigcake_yellow = _ribbon | cut(_icing)
+bigcakeb_pink = _icing | cut(bitten(0.33, 0.13))
+bigcakeb_bun = _sponge | cut(bitten(0.33, 0.13))
+bigcakeb_cream = _blobs | cut(bitten(0.33, 0.13)) | add(_dish)
+bigcakeb_yellow = _ribbon | cut(_icing) | cut(bitten(0.33, 0.13))
+bigcakec_pink = _icing | cut(bitten(0.02, 0.15))
+bigcakec_bun = _sponge | cut(bitten(0.02, 0.15))
+bigcakec_cream = _blobs | cut(bitten(0.02, 0.15)) | add(_dish)
+bigcakec_yellow = _ribbon | cut(_icing) | cut(bitten(0.02, 0.15))
+bigcaked_cream = _dish
+bigcaked_bun = union([box(0.09 - 0.01 * i, 0.07, 0.05, at=(0.3 * cos(2.4 * i), 0.26 * sin(2.4 * i), 0.065)) | rot(0, 0, 0) for i in range(5)])
+bigcherry_red = sphere(0.115, segs=12, rings=8) | move(0, 0, 0.08)
+bigcherry_stem = cyl(0.014, 0.17, segs=5, z0=0.16) | rot(0, 14, 0)
+# The slice he kept, its point towards us.
+def wedge(k, z0, z1) = extrude2d([(0, -0.3 * k), (0.21 * k, 0.2 * k), (0, 0.24 * k), (-0.21 * k, 0.2 * k)], z0, z1)
+slice_bun = union([wedge(1, 0.03, 0.13), wedge(1, 0.17, 0.27)])
+slice_pink = union([wedge(1.05, 0, 0.03), wedge(1.05, 0.27, 0.32)])
+slice_cream = add(wedge(0.98, 0.13, 0.17), sphere(0.09, segs=8, rings=5) | scale(1, 1, 0.6) | move(0, 0.05, 0.33))
+
+# His disguises, in his own widths: he is one across.
+def small(r, sx, sy, sz) = sphere(r, segs=9, rings=6) | scale(sx, sy, sz)
+_curl = union([small(0.11, 1.5, 0.75, 0.85) | rot(0, 14, 0) | move(0.12, 0, 0), small(0.075, 1.5, 0.8, 0.8) | rot(0, -28, 0) | move(0.27, 0, 0.02), sphere(0.045, segs=6, rings=4) | move(0.36, 0, 0.09)])
+moustache_stem = add(_curl, _curl | mirror(x))
+lampshade_mint = revolve([(0, 0.44), (0.22, 0.44), (0.56, 0), (0.6, 0), (0.25, 0.48), (0, 0.48)], segs=18)
+lampshade_yellow = add(torus(0.58, 0.035, segs=18, rings=5), sphere(0.055, segs=8, rings=5) | move(0, 0, 0.5))
+lampshade_cream = add(cyl(0.012, 0.34, segs=5, z0=-0.34) | move(0.46, -0.3, 0.02), sphere(0.05, segs=8, rings=5) | move(0.46, -0.3, -0.34))
+flowerpot_orange = revolve([(0.4, 0), (0.44, 0), (0.55, 0.3), (0.61, 0.3), (0.61, 0.42), (0.52, 0.42), (0.5, 0.3)], segs=18)
+def frond(a, b) = sphere(0.1, segs=6, rings=5) | scale(0.95, 0.35, 3.1) | move(0, 0, 0.27) | rot(0, b, 0) | rot(0, 0, a)
+leaves_green = union([frond(i * 51, 50) for i in range(7)] + [frond(i * 90 + 20, 20) for i in range(4)])
+leaves_pink = union([sphere(0.08, segs=6, rings=4) | scale(1, 0.7, 1) | move(0.1 * cos(2 * pi * i / 5), -0.12, 0.5 + 0.1 * sin(2 * pi * i / 5)) for i in range(5)])
+leaves_yellow = sphere(0.065, segs=8, rings=5) | move(0, -0.16, 0.5)
