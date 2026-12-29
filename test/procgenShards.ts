@@ -151,6 +151,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/drawShirt/sketch.test.ts',
     'test/drawShirt/drawing-save.test.ts',
     'test/drawShirt/true-shape.test.ts',
+    'test/drawShirt/shirt-shot.test.ts',
     'test/entities/crowdClothes.test.ts',
     'test/entities/skirt.test.ts',
     'test/entities/shirtRim.test.ts',
