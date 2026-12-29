@@ -4,7 +4,7 @@
  * but at the platform (`thrillRide/ThrillRide.ts`). For the rollercoaster's
  * trains and the flume's logs alike.
  */
-import { Quaternion, Vector3 } from 'three';
+import { Group, Quaternion, Vector3 } from 'three';
 import type { CompanionSeat, RideHolder } from '../../src/entities/Player.ts';
 import { thrillRideService } from '../../src/world/thrillRide/service.ts';
 import type { ThrillRide } from '../../src/world/thrillRide/ThrillRide.ts';
@@ -36,6 +36,7 @@ export function runTrains(ride: ThrillRide, length: number, onDeck: Vector3, sec
     return state / 2 ** 32;
   };
   const player = {
+    model: { root: new Group() },
     position: new Vector3(0, -500, 0),
     riding: false,
     holder: null as RideHolder | null,

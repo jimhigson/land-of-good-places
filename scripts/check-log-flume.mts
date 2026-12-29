@@ -5,7 +5,7 @@
  * as it is built on one park: its solids, its views, and her body wading.
  */
 import { buildHeadlessPark } from './park-harness.mts';
-import { Quaternion, Vector3 } from 'three';
+import { Group, Quaternion, Vector3 } from 'three';
 import { JUMP_SPEED, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { KID_EYE_HEIGHT } from '../src/art/models/kid.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
@@ -326,6 +326,7 @@ body.dispose();
 
 /** Only what the ride asks of her. */
 const player = {
+  model: { root: new Group() },
   position: new Vector3(0, -500, 0),
   riding: false,
   ended: null as { x: number; y: number; z: number } | null,
