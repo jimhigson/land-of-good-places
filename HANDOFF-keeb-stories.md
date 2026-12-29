@@ -11,5 +11,5 @@
 - Secret `secret.keebStories`, given in `names.ts` when all of `STORY_NAMES` are in that list. `feat/keepers-talk-2` adds two secrets as well: recount the number in `secrets.md` at the merge.
 - No sneeze sound in the game: it is `playBreathIn` and `playSquirt`.
 - `test/keebStories.test.ts` measures how deep everybody and everything is in everybody and everything else, from the drawn triangles (`test/support/clashes.ts`), and that each pet's bit is on its mouth. What he wears, hides under and bites is left out. `pnpm run check:coplanar -- --stories` finds two faces in one plane in the five rooms.
-- Keeb-Kerb becomes four quarters in PR #1278 (`keebKerb/look.ts`: `KEEB_KERB_LOOK.quarters`, `quarterAt`, `fillQuarters` replace the checks). Whichever PR reaches main second converts any drawing of him here, then looks at all five stories again.
-- The only lines here that use the old checks: `pink` and `yellow` in `keebStories/colours.ts` (`checkB`, `checkA`). He himself is the shared model.
+- PR #1278 (his four quarters and the mouth that opens) is merged into this branch: it must reach main first or with this one. `him.ts` opens his mouth no faster than an eighth of a second, and `talking()` in `timetable.ts` moves it while he says a line (`still` on a line: it is hers, or a noise).
+- The pie (`hide/pie.ts`): where he lies in it is three numbers there and in `keeb_stories.sculta`; `test/keebPie.test.ts` holds them together, finds nothing of him outside it but his face, and nothing cut as he sits up.
