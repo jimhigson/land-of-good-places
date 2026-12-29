@@ -200,14 +200,19 @@ export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her se
       skin([round(0.68, head + 0.42), round(0.42, head + 0.55)], PALETTE.slideChuteDeep);
       skin([round(0.42, head + 0.55), [0, 0, head + 0.64]], PALETTE.slideChute);
       // The ring: low in front of her, high behind, so the way ahead is clear.
-      const turn = stood([0, 0.7, 0], [0.24, 0, 0]);
+      const turn = stood([0, 0.72, 0], [0.28, 0, 0]);
       const ring = (inX: number, inZ: number, outX: number, outZ: number, half: number, colour: number): void => {
         const [midX, midZ] = [(inX + outX) / 2, (inZ + outZ) / 2];
         body.push(painted(shell([[inX, inZ, -half * 0.6], [midX, midZ, -half], [outX, outZ, -half * 0.6], [outX, outZ, half * 0.6], [midX, midZ, half], [inX, inZ, half * 0.6], [inX, inZ, -half * 0.6]], sides), colour, turn));
       };
       // Two, with the gap between them that says it is a planet's.
-      ring(1.74, 1.82, 1.81, 1.95, 0.08, PALETTE.markerLemon);
-      ring(1.86, 2.03, 1.97, 2.28, 0.1, PALETTE.markerLilac);
+      ring(1.73, 1.8, 1.82, 1.99, 0.05, PALETTE.markerLemon);
+      ring(1.87, 2.06, 1.98, 2.3, 0.06, PALETTE.markerLilac);
+      // Its storm, an oval in the bands over her window, and a small one behind.
+      for (const [bearing, up, size] of [[2.5, 0.2, 0.3], [-0.6, 0.34, 0.2]] as const) {
+        const out = up < 0.3 ? 0.99 : 0.79;
+        body.push(painted(sphere(size, near ? BALL_LEAST : LUMP), PALETTE.stonePink, stood([Math.sin(bearing) * out, head + up, Math.cos(bearing) * out], [0, bearing, 0], [1, 0.42, 0.42])));
+      }
       break;
     }
     case 'moon': {
