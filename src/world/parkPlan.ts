@@ -58,10 +58,10 @@ import { offerPrewarmedGroundClaims } from '../boot/groundClaimsPrewarm';
 import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore';
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { parkSolver, type PlanSolverRun } from './prebuilt/solverPort';
-import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars, readRoute, readSlide, readTrain, type ParkFile, PARK_FILE_FEATURES } from './prebuilt/parkFile';
-import { bindWholeLifts } from './prebuilt/ontoTheHills';
+import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars, readSlide, readTrain, type ParkFile, PARK_FILE_FEATURES } from './prebuilt/parkFile';
+import { bindWholeLifts, streetsLaidOnTheFlat } from './prebuilt/ontoTheHills';
 import { shapeGround } from './hills';
-import { padsOfFile, padsOfLayout, pathBed, railwayBed } from './groundPads';
+import { padsOfAnswers, padsOfLayout, padsOfStations, pathBed, railwayBed } from './groundPads';
 import { parkFileProblem } from './prebuilt/plainData';
 
 export interface TrainDecision {
@@ -173,26 +173,46 @@ export function worldPlanClaims(): GroundClaims {
 }
 
 /**
- * Records the layout and **shapes the ground for it** (`hills.ts`): every plot
- * gets its level pad before anything asks how high the ground is. A park read
- * from its file has its railway, its paths and its small level places graded in
- * the same go.
+ * **Shapes the ground for what is decided so far** (`hills.ts`): every plot's
+ * level pad, the platforms' and the railway's bed once there is a railway, the
+ * paths' beds once there are paths. So whatever is chosen next is chosen on the
+ * ground as it will be.
+ */
+function shapeForDecisions(graph: PathGraph | undefined = state.pathGraph): void {
+  const { layout, train } = state;
+  if (!layout) return;
+  shapeGround(
+    [...padsOfLayout(layout), ...(train ? padsOfStations(train.stations) : [])],
+    [...(train ? [railwayBed(train.route)] : []), ...(graph?.edges ?? []).map((edge) => pathBed(edge.route))],
+  );
+}
+
+/**
+ * The ground with `graph`'s paths graded into it, for the search to judge
+ * before it takes them. {@link setPathGraph} or {@link clearPlanDecision}
+ * follows and says what it is to be.
+ */
+export function shapeGroundToTry(graph: PathGraph): void {
+  shapeForDecisions(graph);
+}
+
+/**
+ * Records the layout and shapes the ground for it, before anything asks how
+ * high the ground is. A park read from its file has everything graded in the
+ * one go, for the same ground its search ended with.
  */
 export function setLayout(layout: ParkLayout, file: ParkFile | null = null): void {
   state.layout = layout;
-  const pads = padsOfLayout(layout);
   if (file) {
     const { graph } = readPathGraph(file.features.pathGraph);
+    const train = readTrain(file.features.train);
     shapeGround(
-      [...pads, ...padsOfFile(file)],
-      [
-        railwayBed(readRoute(file.features.train.plan, 'train.plan')),
-        ...graph.edges.map((edge) => pathBed(edge.route)),
-      ],
+      [...padsOfLayout(layout), ...padsOfStations(train.stations), ...padsOfAnswers(file)],
+      [railwayBed(train.route), ...graph.edges.map((edge) => pathBed(edge.route)), ...streetsLaidOnTheFlat(file).map(pathBed)],
     );
     bindWholeLifts(layout);
   } else {
-    shapeGround(pads);
+    shapeForDecisions();
   }
   bindCastlePlacement(layout);
 }
@@ -200,11 +220,13 @@ export function setLayout(layout: ParkLayout, file: ParkFile | null = null): voi
 export function setPathGraph(graph: PathGraph): void {
   state.pathGraph = graph;
   state.pathLattice = latticeStateSnapshot();
+  if (!hydrateFrom) shapeForDecisions();
 }
 
 /** Record a decision the plan search made (`procgen/world/planSolver.ts`). */
 export function setPlanDecision<K extends 'cruiser' | 'train' | 'railRaceBars' | 'slide' | 'crossings'>(key: K, value: NonNullable<PlanState[K]>): void {
   state[key] = value;
+  if (key === 'train') shapeForDecisions();
 }
 
 /** Forget a decision the plan search has withdrawn. */
@@ -214,6 +236,7 @@ export function clearPlanDecision(key: keyof PlanState): void {
     delete state.pathLattice;
     resetPathsState();
   }
+  if (key === 'pathGraph' || key === 'train') shapeForDecisions();
 }
 
 /**

@@ -192,6 +192,16 @@ import {
 } from '../../src/world/entrance/gateArch.ts';
 import { altitudeAt, liftFromGround, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
 import { HILL_MAX } from '../../src/world/hills.ts';
+import {
+  LAWN_GRADE_MOST,
+  PATH_GRADE_MOST,
+  RAIL_GRADE_MOST,
+  gradeBetween,
+  groundPointAt,
+  overBall,
+  steepestAlong,
+  steepestGround,
+} from '../../src/world/gentleGround.ts';
 // Leaf module (three types and `terrain.ts` only) — see its own header.
 import { enclosedLawns, needlessRibbons, offUse, pavingTips, PURPOSE_CELL, type PathUse } from './pavingPurpose.ts';
 import { LEADS_TO } from '../../src/world/pathPurpose.ts';
@@ -14184,10 +14194,6 @@ const nothingGrowsInTheLaneButTheParksOwnTrees: Invariant = (facts) => {
  * loads no `parkManifest`, and the park's plan shapes it before any invariant
  * runs, so this pins nothing (CLAUDE.md's 76-silent-skips trap).
  */
-/** How far `(x, y, z)` stands above the bare ball, out from its middle. */
-const altitudeOfCap = (x: number, y: number, z: number): number =>
-  Math.hypot(x, y + GROUND_SPHERE_RADIUS, z) - GROUND_SPHERE_RADIUS;
-
 const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
   const fouls: string[] = [];
   const reach = facts.boundary.maxRadius;
@@ -14211,7 +14217,7 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
       const z = Math.sin(angle) * d;
       // The hills ride on top of the cap: how far the ground stands from it,
       // out from the planet's middle.
-      const shapeError = Math.abs(altitudeOfCap(x, terrainHeight(x, z), z));
+      const shapeError = Math.abs(overBall(groundPointAt(x, z)));
       if (shapeError > worstShapeError) worstShapeError = shapeError;
       // `tan θ`, via the one owner of it. NOT `d / GROUND_SPHERE_RADIUS`, which
       // is `sin θ` and saturates at 100% exactly where the ground goes vertical.
@@ -17183,79 +17189,29 @@ const everyParkHasItsPicnicArea: Invariant = (facts) => {
   return complaints;
 };
 
-/**
- * **How steep the ground may be** where the hills are gentle (Jim, 29 December
- * 2026: *"gentle hills"*), as rise over run along the ground itself. A path is
- * no more of a climb than a wheelchair ramp's short steep bit; a lawn and a
- * pad's bank she still walks straight up, well short of the 50 degrees her body
- * stops at; a train's line is what a park train climbs without a run at it.
- */
-const PATH_GRADE_MOST = 0.14;
-const LAWN_GRADE_MOST = 0.36;
-const RAIL_GRADE_MOST = 0.085;
 /** How far a building's own ground may be from one level, metres: less than a kerb. */
 const PAD_OFF_LEVEL_MOST = 0.06;
-
-/** The drawn ground at a column, on the planet. */
-const groundPointAt = (x: number, z: number): Vector3 => new Vector3(x, terrainHeight(x, z), z);
-/** How far a world point stands over the bare ball. */
-const overBall = (p: Vector3): number => altitudeOfCap(p.x, p.y, p.z);
-/** Rise over run from `a` to `b`, the run being along the ball: its own fall is no slope. */
-function gradeBetween(a: Vector3, b: Vector3): number {
-  const rise = overBall(b) - overBall(a);
-  const run = Math.sqrt(Math.max(1e-9, a.distanceToSquared(b) - rise * rise));
-  return Math.abs(rise) / run;
-}
-
-/** Points about `step` metres apart along a polyline of columns. */
-function alongEvery(points: readonly (readonly [number, number])[], step: number): Vector3[] {
-  const out: Vector3[] = [];
-  let left = 0;
-  for (let i = 0; i + 1 < points.length; i += 1) {
-    const [ax, az] = points[i] as readonly [number, number];
-    const [bx, bz] = points[i + 1] as readonly [number, number];
-    const long = Math.hypot(bx - ax, bz - az);
-    for (; left <= long; left += step) out.push(groundPointAt(ax + ((bx - ax) * left) / (long || 1), az + ((bz - az) * left) / (long || 1)));
-    left -= long;
-  }
-  return out;
-}
 
 /** **No path is a climb, and no lawn or bank is a cliff** — a pad's edge included: a step there is a slope too steep. */
 const theHillsAreGentle: Invariant = (facts) => {
   const fouls: string[] = [];
-  let lawnWorst = 0;
-  let looked = 0;
-  const reach = Math.ceil(facts.boundary.maxRadius);
-  for (let x = -reach; x <= reach; x += 1) {
-    for (let z = -reach; z <= reach; z += 1) {
-      if (!facts.boundary.contains(x, z) || !facts.boundary.contains(x + 1, z) || !facts.boundary.contains(x, z + 1)) continue;
-      looked += 1;
-      const here = groundPointAt(x, z);
-      const grade = Math.hypot(gradeBetween(here, groundPointAt(x + 1, z)), gradeBetween(here, groundPointAt(x, z + 1)));
-      lawnWorst = Math.max(lawnWorst, grade);
-      if (grade > LAWN_GRADE_MOST) fouls.push(`the ground at (${x}, ${z}) climbs ${(grade * 100).toFixed(0)}%, past ${LAWN_GRADE_MOST * 100}%`);
-    }
+  const lawn = steepestGround(facts.boundary.maxRadius, (x, z) => facts.boundary.contains(x, z));
+  if (lawn.grade > LAWN_GRADE_MOST) {
+    fouls.push(`the ground at (${lawn.x}, ${lawn.z}) climbs ${(lawn.grade * 100).toFixed(0)}%, past ${LAWN_GRADE_MOST * 100}%`);
   }
   let pathWorst = 0;
-  let steps = 0;
+  let metres = 0;
   for (const route of facts.routes) {
-    const points = alongEvery(route.points, 1);
-    let worst = 0;
-    let at = points[0];
-    for (let i = 0; i + 2 < points.length; i += 1) {
-      steps += 1;
-      const grade = gradeBetween(points[i] as Vector3, points[i + 2] as Vector3);
-      if (grade > worst) [worst, at] = [grade, points[i]];
-    }
-    pathWorst = Math.max(pathWorst, worst);
-    if (worst > PATH_GRADE_MOST && at) {
-      fouls.push(`path '${route.name}' climbs ${(worst * 100).toFixed(1)}% over 2 m at (${fmt([at.x, at.z])}), past ${PATH_GRADE_MOST * 100}%`);
+    const worst = steepestAlong(route.points);
+    metres += route.length;
+    pathWorst = Math.max(pathWorst, worst.grade);
+    if (worst.grade > PATH_GRADE_MOST) {
+      fouls.push(`path '${route.name}' climbs ${(worst.grade * 100).toFixed(1)}% over 2 m at (${fmt([worst.x, worst.z])}), past ${PATH_GRADE_MOST * 100}%`);
     }
   }
-  if (looked === 0 || steps === 0) fouls.push(`nothing was measured: ${looked} squares of ground, ${steps} steps of path`);
+  if (lawn.looked === 0 || !(metres > 0)) fouls.push(`nothing was measured: ${lawn.looked} squares of ground, ${metres} m of path`);
   process.stderr.write(
-    `[hills] ${looked} m² of ground, steepest ${(lawnWorst * 100).toFixed(1)}%; ${steps} steps of path, steepest ${(pathWorst * 100).toFixed(1)}%\n`,
+    `[hills] ${lawn.looked} m² of ground, steepest ${(lawn.grade * 100).toFixed(1)}%; ${metres.toFixed(0)} m of path, steepest ${(pathWorst * 100).toFixed(1)}%\n`,
   );
   return fouls;
 };

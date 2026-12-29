@@ -88,7 +88,8 @@ import type { RailRaceDecision } from '../../src/world/railRace/plan';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
 import { railRaceStationPier } from '../../src/world/railRace/station';
 import { planRaceBars } from '../../src/world/railRace/simulate';
-import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, type TrainDecision } from '../../src/world/parkPlan';
+import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, shapeGroundToTry, type TrainDecision } from '../../src/world/parkPlan';
+import { LAWN_GRADE_MOST, PATH_GRADE_MOST, steepestAlong, steepestGround } from '../../src/world/gentleGround';
 import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
 import { type ParkFile } from '../../src/world/prebuilt/parkFile';
 import { encodeParkFile } from './parkFileWriter';
@@ -965,6 +966,25 @@ function builders(): readonly FeatureBuilder[] {
           consumed: ['layout'],
           at: { x: (worst.a.x + worst.b.x) / 2, z: (worst.a.z + worst.b.z) / 2 },
         });
+      }
+      // **No path is a climb and no bank a cliff** (`gentleGround.ts`, the
+      // measure `theHillsAreGentle` holds the built park to): asked of the
+      // ground with these paths graded into it. What cannot be graded is a path
+      // or a bank squeezed between two levels too close together, so the plot
+      // nearest it is what moves.
+      yield 0;
+      shapeGroundToTry(graph);
+      const climbs = graph.edges
+        .map((edge, index) => ({ name: edge.route.name, most: PATH_GRADE_MOST, ...steepestAlong(drawnLines[index] as [number, number][]) }))
+        .concat({ name: 'the lawn', most: LAWN_GRADE_MOST, ...steepestGround(PARK_BOUNDARY.maxRadius, (x, z) => PARK_BOUNDARY.contains(x, z)) })
+        .filter((place) => place.grade > place.most)
+        .sort((a, b) => b.grade / b.most - a.grade / a.most);
+      const climb = climbs[0];
+      if (climb) {
+        return refusal(
+          `paths: ${climb.name} climbs ${(climb.grade * 100).toFixed(0)}% at (${climb.x.toFixed(1)}, ${climb.z.toFixed(1)}), past ${climb.most * 100}%`,
+          { consumed: ['layout'], at: { x: climb.x, z: climb.z } },
+        );
       }
       return graph;
     },

@@ -1,3 +1,5 @@
+import type { ParkFile } from './parkFile';
+import type { RouteDefinition } from '../paths';
 import type { Vector3 } from 'three';
 import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import { terrainHeight } from '../terrain';
@@ -67,4 +69,14 @@ export function liftedPosts(key: string, decided: unknown): unknown {
     return (decided as { x: number; z: number; ground: number; top: number }[]).map((p) => ({ ...p, ground: terrainHeight(p.x, p.z), top: p.top + liftAt(p.x, p.z) }));
   }
   return decided;
+}
+
+/**
+ * The short cuts this park was given before there were hills, to be graded as
+ * its paths are. A park solved on its hills lays none where it is steep
+ * (`procgen/world/desirePaths.ts`), and needs none of this.
+ */
+export function streetsLaidOnTheFlat(file: ParkFile): readonly RouteDefinition[] {
+  const built = file.features.built as unknown as { desirePaths?: { edges?: readonly { route: RouteDefinition }[] } };
+  return (built.desirePaths?.edges ?? []).map((edge) => edge.route);
 }

@@ -1,7 +1,7 @@
 import type { ParkLayout } from './parkLayout';
 import type { GroundBed, GroundPad } from './hills';
 import type { ParkFile } from './prebuilt/parkFile';
-import type { SolvedRailRoute } from './rail/generate';
+import type { TrainRoute } from './train/route';
 import { curvePoints, routeCurve, type RouteDefinition } from './paths';
 import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from './entrance/layout';
 
@@ -45,18 +45,22 @@ export function padsOfLayout(layout: ParkLayout): GroundPad[] {
   return pads;
 }
 
-/** The small level places a finished park file names besides: the platforms, the balloon's deck and the picnic. */
-export function padsOfFile(file: ParkFile): GroundPad[] {
+/** A platform's pad: where she stands on it, and where its path arrives. */
+export function padsOfStations(
+  stations: readonly { readonly index: number; readonly standX: number; readonly standZ: number; readonly approachX: number; readonly approachZ: number }[],
+): GroundPad[] {
+  return stations.map(({ index, standX, standZ, approachX, approachZ }) => ({
+    id: `station-${index}`,
+    x: standX,
+    z: standZ,
+    shape: { kind: 'circle', radius: 6.5 },
+    with: [{ x: approachX, z: approachZ, radius: DOORMAT_LEVEL }],
+  }));
+}
+
+/** The small level places a finished park file's answers name besides: the balloon's deck and the picnic. */
+export function padsOfAnswers(file: ParkFile): GroundPad[] {
   const pads: GroundPad[] = [];
-  for (const { index, standX, standZ, approachX, approachZ } of file.features.train.stations as unknown as readonly {
-    index: number;
-    standX: number;
-    standZ: number;
-    approachX: number;
-    approachZ: number;
-  }[]) {
-    pads.push({ id: `station-${index}`, x: standX, z: standZ, shape: { kind: 'circle', radius: 6.5 }, with: [{ x: approachX, z: approachZ, radius: DOORMAT_LEVEL }] });
-  }
   const balloon = file.answers?.['balloonSite'] as unknown as { x: number; z: number; booth: readonly [number, number] } | null | undefined;
   if (balloon) pads.push({ id: 'balloon', x: balloon.x, z: balloon.z, shape: { kind: 'circle', radius: 5 }, with: [{ x: balloon.booth[0], z: balloon.booth[1], radius: 2.2 }] });
   const picnic = file.answers?.['picnicSite'] as unknown as { x: number; z: number } | null | undefined;
@@ -68,9 +72,9 @@ export function padsOfFile(file: ParkFile): GroundPad[] {
 const BED_STEP = 2;
 
 /** The railway's bed: what its trains climb without anybody seeing them struggle. */
-export function railwayBed(route: SolvedRailRoute): GroundBed {
+export function railwayBed(route: TrainRoute): GroundBed {
   const n = Math.max(8, Math.round(route.length / BED_STEP));
-  const points = Array.from({ length: n }, (_, i) => ({ ...route.pointAt((i / n) * route.length, { x: 0, z: 0 }) }));
+  const points = Array.from({ length: n }, (_, i) => ({ ...route.flatPointAt((i / n) * route.length, { x: 0, z: 0 }) }));
   return { id: 'railway', points, closed: true, halfWidth: 2.2, bank: 4, grade: 0.06, firm: true };
 }
 

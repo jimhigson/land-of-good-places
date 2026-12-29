@@ -135,6 +135,22 @@ export function hillsToward(dx: number, dy: number, dz: number): number {
 }
 let hillSeed: number | undefined;
 
+/** The natural hills at every corner of the lattice, kept for as long as the seed is the same: the ground is shaped again at each decision. */
+let naturalCorners: { readonly seed: number; readonly heights: Float64Array } | null = null;
+function naturalHills(): Float64Array {
+  const seed = (hillSeed ??= seedOfPark());
+  if (naturalCorners?.seed === seed) return naturalCorners.heights;
+  const heights = new Float64Array(ACROSS * ACROSS);
+  for (let r = 0; r < ACROSS; r += 1) {
+    for (let c = 0; c < ACROSS; c += 1) {
+      const p = onSphere((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH);
+      heights[r * ACROSS + c] = hillsToward(p[0] / R, p[1] / R, p[2] / R);
+    }
+  }
+  naturalCorners = { seed, heights };
+  return heights;
+}
+
 // ----------------------------------------------------------------------- pads
 
 /**
@@ -321,9 +337,9 @@ const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * t * (t 
  * how near it is, so the ground runs from one level to the other and each is
  * still level right up to its own edge.
  */
-function paddedHeight(x: number, z: number, pads: readonly LaidPad[]): number {
+function paddedHeight(x: number, z: number, pads: readonly LaidPad[], natural?: number): number {
   const p = onSphere(x, z);
-  const hill = hillsToward(p[0] / R, p[1] / R, p[2] / R);
+  const hill = natural ?? hillsToward(p[0] / R, p[1] / R, p[2] / R);
   let left = 1;
   let weights = 0;
   let levels = 0;
@@ -378,6 +394,8 @@ export function groundShaped(): number {
  * them.
  */
 export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed[] = []): void {
+  // Asked again: a search may start the park over from another seed of its own.
+  hillSeed = seedOfPark();
   laidPads = pads.map(layPad);
   settleLevels(laidPads);
   lattice = bake(laidPads, beds);
@@ -385,10 +403,12 @@ export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed
 }
 
 function bake(pads: readonly LaidPad[], beds: readonly GroundBed[]): Float64Array {
+  const natural = naturalHills();
   const heights = new Float64Array(ACROSS * ACROSS);
   for (let r = 0; r < ACROSS; r += 1) {
     for (let c = 0; c < ACROSS; c += 1) {
-      heights[r * ACROSS + c] = paddedHeight((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH, pads);
+      const at = r * ACROSS + c;
+      heights[at] = paddedHeight((c - LATTICE_HALF) * LATTICE_PITCH, (r - LATTICE_HALF) * LATTICE_PITCH, pads, natural[at]);
     }
   }
   const taken = takenByPads(pads);
