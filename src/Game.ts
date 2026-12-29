@@ -1825,6 +1825,8 @@ export class Game {
         wheel.hideRide();
         this.cameraOverride = null;
         this.player.group.visible = true;
+        // Off again before they were all in her backpack, they stood where she had left them.
+        this.parade.formUpAroundHer();
         this.camera.snapToPlayer(this.player.position);
         const zoom = this.camera.targetZoom;
         this.camera.snapZoomTarget(Math.max(zoom, this.camera.zoomToFit(CRUISER_CLOSE_HALF_WIDTH, CRUISER_CLOSE_HALF_HEIGHT, 0)));
@@ -1840,6 +1842,7 @@ export class Game {
         this.cameraOverride = null;
         this.player.group.visible = true;
         this.world.ferrisWheel.hideRide();
+        this.parade.formUpAroundHer();
       });
     };
     const chooseCar = (last: CarKind | null, pick: (kind: CarKind) => void, answered: (chose: boolean) => void): (() => void) => {

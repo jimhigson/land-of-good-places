@@ -18,7 +18,9 @@
  * give either. Leaving in the middle of the talk
  * gives her and the camera back; a tap elsewhere as she runs calls it off; held
  * up on the way, they talk all the same. From the choice until the ride has her
- * she walks in to her car, and nothing she presses meanwhile stops it. `/ferris?car=moon` does not ask.
+ * she walks in to her car, and nothing she presses meanwhile stops it. The view
+ * goes in to her seat and out of it without going through the wheel, and her
+ * pets are out beside her when she gets off. `/ferris?car=moon` does not ask.
  */
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { CAR_KINDS, carKindAt, type CarKind } from '../src/minigames/ferrisWheel/carPlan.ts';
@@ -33,7 +35,11 @@ const BOOT_MS = 240_000;
 const WAIT_MS = Number(process.env.CHECK_FERRIS_CHOICE_WAIT ?? 120_000);
 /** CSS pixels: twice what a finger needs. */
 const BIG = 88;
-/** From choosing a car to being on the ride, seconds: the wheel brings the furthest in 5.3. */
+/** How many of her pets come along; how near the first is as she gets off, and each after it to the one before, metres. */
+const PETS = 3;
+const PET_BESIDE = 2.5;
+const PET_AFTER = 1.6;
+/** From choosing a car to being on the ride, by the game's own clock (a slow machine draws it slower), seconds: the wheel brings the furthest in 5.3. */
 const SEATED_WITHIN = 7;
 
 /** Only these of the ways, and that many times over the cars: for chasing one down. */
@@ -191,6 +197,8 @@ interface Talking {
   readonly held: boolean;
   readonly camera: number;
 }
+/** How long the game has been going, by its own clock. */
+const gameSeconds = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { game: any }).game.elapsed as number);
 const talking = (page: Page): Promise<Talking> =>
   page.evaluate(() => {
     const { game } = window as unknown as { game: any };
@@ -257,12 +265,26 @@ try {
           const { x, z } = game.player.position;
           run.push({ x, z, covered: game.revealHold.holding || game.transitions.wiping, dt: (now - last) / 1000 });
         }
+        // Neither her own view nor her seat's: a camera on its way between them, which only goes through the wheel.
+        const drawn = game?.cameraOverride ?? null;
+        const views = window as unknown as { __between?: number; __views?: number };
+        views.__views = (views.__views ?? 0) + 1;
+        if (drawn !== null && drawn !== game?.world?.ferrisWheel?.rideView?.camera) views.__between = (views.__between ?? 0) + 1;
+        // Her pets, a few frames after she is put down: a pet left standing soon goes for a stroll.
+        const riding = game?.player?.riding ?? false;
+        const pets = window as unknown as { __petsAt?: number[][]; __off?: number };
+        pets.__off = riding ? 0 : (pets.__off ?? -1) < 0 ? -1 : pets.__off! + 1;
+        if (pets.__off === 30) {
+          const { x, z } = game.player.position;
+          const out = game.parade.members.filter((pet: any) => pet.placed && !pet.waiting && pet.root.visible);
+          (pets.__petsAt ??= []).push(out.map((pet: any) => Math.hypot(pet.root.position.x - x, pet.root.position.z - z)).sort((a: number, b: number) => a - b));
+        }
         last = now;
         requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
     });
-    await page.goto(`${BASE}/ferris`);
+    await page.goto(`${BASE}/ferris?pets=${PETS}`);
     await page.waitForFunction(() => (window as unknown as { game?: any }).game?.boothTalk?.active, null, { timeout: BOOT_MS });
     await uncovered(page, BOOT_MS);
     if (way === 'pad') await plugPad(page);
@@ -338,15 +360,16 @@ try {
       again += (await ask(page, WAYS[way])).length;
       await WAYS[way].choose(page, kind);
       const chosen = Date.now();
+      const gameChosen = await gameSeconds(page);
       let asked = false;
       let held = false;
-      while (!held && Date.now() - chosen < 15_000) {
+      while (!held && Date.now() - chosen < WAIT_MS) {
         await WAYS[way].fidget(page);
         const phase = (await talking(page)).phase;
         asked ||= phase !== null && phase !== 'in';
         held = (await now(page)).held;
       }
-      slowest = Math.max(slowest, (Date.now() - chosen) / 1000);
+      slowest = Math.max(slowest, (await gameSeconds(page)) - gameChosen);
       restarted += asked ? 1 : 0;
       const sat = await page
         .waitForFunction(() => {
@@ -365,6 +388,15 @@ try {
       await page.waitForFunction(() => !(window as unknown as { game: any }).game.player.riding, null, { timeout: WAIT_MS });
       await uncovered(page, WAIT_MS);
     }
+    // The last one's are read a few frames after she is off.
+    await page.waitForTimeout(1500);
+    const views = await page.evaluate(() => {
+      const { __between = 0, __views = 0 } = window as unknown as { __between?: number; __views?: number };
+      return { between: __between, all: __views };
+    });
+    const petsAt = await page.evaluate(() => (window as unknown as { __petsAt?: number[][] }).__petsAt ?? []);
+    say(views.between === 0 && views.all > 100, `${name}: getting in and off, the view never goes through the wheel (${views.between} frames on the way between her view and her seat's, of ${views.all})`);
+    say(petsAt.length === CAR_KINDS.length * TIMES && petsAt.every((pets) => pets.length === PETS && pets[0]! < PET_BESIDE && pets.at(-1)! < PET_BESIDE + (PETS - 1) * PET_AFTER), `${name}: each time she gets off, her ${PETS} pets are out beside her and behind one another (${petsAt.map((pets) => pets.map((off) => off.toFixed(1)).join('/')).join(', ')} m)`);
     say(restarted === 0 && slowest < SEATED_WITHIN, `${name}: fidgeting as her car comes never starts the talk again (${restarted} times), and the ride has her within ${slowest.toFixed(1)} s (under ${SEATED_WITHIN})`);
     say(again === 0, `${name}: after the first time the keeper only asks which car (${again} other things said over ${CAR_KINDS.length * TIMES} rides)`);
     await context.close();

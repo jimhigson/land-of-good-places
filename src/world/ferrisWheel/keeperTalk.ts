@@ -260,7 +260,7 @@ export class KeeperTalk {
         yawDegrees: CAMERA_YAW_DEGREES,
         pitchDegrees: CAMERA_PITCH_DEGREES,
         distance: CAMERA_DISTANCE,
-        zoom: this.zoomBefore * (this.closer / this.zoomBefore) ** near,
+        zoom: this.zoomBefore * Math.pow(this.closer / this.zoomBefore, near),
       };
       this.poseNow = blendPose(this.poseFrom, rig, t, this.focus);
       const { x, y } = this.asideNow();
