@@ -88,7 +88,7 @@ export class UpdateGate {
    * make the gate unusable without a mouse.
    */
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (!this.open) return;
+    if (!this.drawn) return;
     if (event.target === this.button && (event.key === 'Enter' || event.key === ' ')) return;
     event.stopPropagation();
     event.preventDefault();
@@ -98,7 +98,7 @@ export class UpdateGate {
 
   /** Puts focus back if anything at all steals it. */
   private readonly onFocusIn = (event: FocusEvent): void => {
-    if (!this.open) return;
+    if (!this.drawn) return;
     const target = event.target;
     if (target instanceof Node && this.root.contains(target)) return;
     this.button.focus();
@@ -143,7 +143,16 @@ export class UpdateGate {
     card.append(this.line, this.bar, this.button);
     this.root.append(card);
     container.append(this.root);
-    this.leaveScreens = screens.add({ name: 'updateGate', root: this.root, isOpen: () => this.open, urgent: true });
+    this.leaveScreens = screens.add({ name: 'updateGate', root: this.root, isOpen: () => this.drawn, urgent: true });
+  }
+
+  /**
+   * Up, and really there to be seen. Whatever takes the keys, the focus or the
+   * controller asks this: a card thrown out of the page once went on taking
+   * every key, and she could not play or see why (29 Dec 2026).
+   */
+  private get drawn(): boolean {
+    return this.open && this.root.getClientRects().length > 0 && getComputedStyle(this.root).visibility === 'visible';
   }
 
   /** Whether the gate is on screen — asking, getting the new build, or saying it is still on its way. */

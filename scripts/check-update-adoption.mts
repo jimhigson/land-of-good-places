@@ -64,13 +64,19 @@
  *    20 s the gate must still be getting the new build, with no park, picker
  *    or creator started under it; released, the page must be on the new
  *    build, on the same link, in her game — never "which game?" or the
- *    creator. Then one more release, while she is in the park: she is asked.
+ *    creator.
  *
  * 7. **A host that is half way through a release.** For some minutes parts of
  *    it still have the old build and answer a new file's name with the page
  *    (29 Dec 2026). She is playing: the new worker must not install, and her
  *    game must go on and still have its own files. She reloads: the park she
  *    has must open. The host whole again: the next look offers her the new one.
+ *
+ * 8. **A release while she plays**: in the open park, on a ride, and indoors.
+ *    The card must be there to be seen, on top and with the keys to itself,
+ *    and she must not be moved. A card that cannot be seen takes no keys:
+ *    `Hud` once threw it out of the page, where it was up, unseen, and ate
+ *    every key (29 Dec 2026).
  *
  * The measurement throughout is the same one #341 quotes: the `src` of the
  * module script the page is actually executing, read off the page — plus the
@@ -637,7 +643,7 @@ async function launch(engine: string, profile: string): Promise<BrowserContext> 
  * Phase 1 is the returning player every other phase stands on, so it always
  * runs.
  */
-const ALL_PHASES = [1, 2, 3, 4, 5, 6, 7] as const;
+const ALL_PHASES = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 type Phase = (typeof ALL_PHASES)[number];
 function phasesAsked(): ReadonlySet<Phase> {
   const asked = process.env.UPDATE_ADOPTION_PHASES;
@@ -1209,20 +1215,62 @@ async function runEngine(
           'path goes straight into her game (Jim, 21 Dec 2026: "seems like a mistake for a url with a path")',
       );
       current = to;
+    }
 
-      // And playing, in the park itself, not on the creator's page: the park's
-      // own screen is built after the gate, and once threw it out of the page
-      // (29 Dec 2026). It was up, deaf to every key, and nobody could see it.
-      await page.locator('.hud-bar').waitFor({ state: 'attached', timeout: OPEN_WITHIN_MS });
-      const playingAt = await startPlaying();
-      deploy(false, '6. deploy while playing in the park');
-      await poll();
-      const asked = await until(OPEN_WITHIN_MS, (r) => r.gate !== 'down');
-      line('6. a release while she is in the park', asked, `navigations=${since(seen.navigations, playingAt)}`);
-      assert(
-        asked.gate === 'asking' && asked.entry === current.entry && since(seen.navigations, playingAt) === 0,
-        `6. a release came while she was playing in the park, and the gate is "${asked.gate}" with ${since(seen.navigations, playingAt)} navigation(s): she must be asked, once she can see it`,
-      );
+    // ---- 8. A release while she is in the park, on a ride, and indoors.
+    if (phases.has(8)) {
+      if (server.hold !== null) server.release();
+      const inSpace = (indoors: boolean) => (): Promise<boolean> =>
+        page.evaluate((want) => {
+          const space = (JSON.parse(localStorage.getItem('lgp:save') ?? '{}') as { place?: { space?: string } }).place?.space;
+          return !!document.querySelector('.hud-bar') && space !== undefined && (space !== 'garden') === want;
+        }, indoors);
+      const places = [
+        { what: 'in the park', link: '/spawn?pos=0,30&', there: inSpace(false) },
+        { what: 'on a ride', link: '/ferris?', there: () => page.evaluate(() => !!document.querySelector('.ferris-hud-host:not([hidden])')) },
+        { what: 'indoors', link: '/hotel?', there: inSpace(true) },
+      ];
+      /** Whether a key she presses gets as far as the game. */
+      const keyReachesTheGame = async (): Promise<boolean> => {
+        await page.evaluate(() => {
+          document.documentElement.dataset.key = '';
+          window.addEventListener('keydown', () => (document.documentElement.dataset.key = 'heard'), { once: true });
+        });
+        await page.keyboard.press('Shift');
+        return page.evaluate(() => document.documentElement.dataset.key === 'heard');
+      };
+      for (const { what, link, there } of places) {
+        await page.goto(`${ORIGIN}${link}seed=${SUPPORTED_PARK_SEEDS[0]}`, { waitUntil: 'commit' });
+        // Through any navigation: the place before left a build waiting, and this load takes it first.
+        const deadline = Date.now() + OPEN_WITHIN_MS;
+        while (!(await there().catch(() => false)) && Date.now() < deadline) await page.waitForTimeout(250);
+        assert(await there(), `8. ${what}: she never got there, so a release while she is there was not exercised`);
+        current = (await read(page)).entry === a.entry ? a : b;
+        assert(await keyReachesTheGame(), `8. ${what}: with no card up, a key she presses does not reach the game`);
+        const playingAt = Date.now();
+        const to = deploy(false, `8. deploy, ${what}`);
+        await poll();
+        const asked = await until(60_000, (r) => r.gate !== 'down');
+        await page.waitForTimeout(2_000);
+        const onTop = await page.evaluate(() => !!document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.update-gate'));
+        const leaked = await keyReachesTheGame();
+        line(`8. ${what}`, asked, `seen=${onTop} navigations=${since(seen.navigations, playingAt)}`);
+        assert(
+          asked.gate === 'asking' && onTop && since(seen.navigations, playingAt) === 0,
+          `8. a release came while she was ${what}: the gate is "${asked.gate}", seen ${onTop}, ${since(seen.navigations, playingAt)} navigation(s). ` +
+            `She must be asked where she can see it, and not be moved. A key reaches the game: ${leaked}`,
+        );
+        assert(!leaked, `8. ${what}: the card is up and the game behind it still hears her keys`);
+        if (what === 'indoors') {
+          await page.click('.update-gate-go');
+          const taken = await until(ADOPT_TIMEOUT_MS, (r) => r.entry === to.entry);
+          assert(taken.entry === to.entry, `8. ${what}: she pressed "Take me there!" and is still on ${taken.entry}`);
+          current = to;
+        } else {
+          await page.evaluate(() => document.querySelector('.update-gate')?.remove());
+          assert(await keyReachesTheGame(), `8. ${what}: the card cannot be seen, and it still takes every key she presses`);
+        }
+      }
     }
   } catch (error) {
     failure = error instanceof Error ? error : new Error(String(error));
@@ -1298,6 +1346,7 @@ async function main(): Promise<void> {
     4: 'a reload that landed mid-download reached the new build too',
     5: `a stalled download fell back to the build she had after ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s, then asked`,
     7: 'a host half way through a release left her game as it was, and offered the new build once it was whole',
+    8: 'a release was offered in the open park, on a ride and indoors, on a card she can see, and an unseen one takes no keys',
     6: `a link her build could not answer waited past ${FETCH_NEW_BUILD_WITHIN_MS / 1000}s for the new build, kept the link, and opened her game with no picker or creator`,
   };
   process.stdout.write(
