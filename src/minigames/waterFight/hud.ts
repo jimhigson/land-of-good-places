@@ -41,11 +41,12 @@ body[data-waterfight='true'] .mg-hold { display: none; }
 
 .wf-row { display: flex; gap: 0.5rem; align-items: flex-start; flex-wrap: wrap; }
 
-/* An upright phone has the points and the best beside the ✕, so the points sit closer. */
+/* An upright phone has the points and the best beside the ✕ and the time under them, so they sit closer. */
 @media (orientation: portrait) {
-  .wf-row { gap: 0.25rem; }
+  .wf-row { gap: 0.25rem; padding-right: 3.5rem; }
   .wf-row .wf-score { min-width: 0; padding-inline: 0.375rem; }
-  .wf-row .wf-label { letter-spacing: normal; }
+  .wf-row .wf-score .wf-label { letter-spacing: normal; }
+  .wf-row .wf-pill { padding-inline: 0.5rem; }
 }
 
 .wf-score {
