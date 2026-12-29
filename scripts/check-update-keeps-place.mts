@@ -12,9 +12,9 @@ const out = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-'));
 const MIME: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.txt': 'text/plain' };
 interface Side { name: string; origin: string; ctx: BrowserContext; page: Page; boots: number; bad: number; failed: string[]; splash: string[]; ms: number }
 const sides: Side[] = [];
-for (const [i, name] of ['main', 'fixed'].entries()) {
+for (const [i, name] of ['plain', 'again'].entries()) {
   const dir = path.join(out, name); const env: NodeJS.ProcessEnv = { ...process.env, APP_VERSION: `probe-${name}` };
-  if (name === 'main') env.PROBE_OLD = '1';
+  if (name === 'plain') env.PROBE_OLD = '1';
   if (spawnSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', dir, '--emptyOutDir'], { stdio: 'ignore', env }).status !== 0) throw new Error('build failed');
   const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
   console.log(`${name}: ${html.split('rel="modulepreload"').length - 1} modulepreload, ${html.split('as="script"').length - 1} preload as script`);
@@ -43,7 +43,7 @@ while (Date.now() < until) for (const side of sides) {
     await side.page.reload();
     const how = await side.page.waitForFunction(() => (document.querySelector('.welcome-keep') ? 'up' : /could not open/.test(document.getElementById('boot-splash')?.innerText ?? '') ? 'FAILED' : null), null, { timeout: 20_000 }).then((h) => h.jsonValue(), () => 'HUNG');
     if (how !== 'up') { side.bad += 1; console.log(`${side.name} boot ${side.boots}: ${how}; cancelled: ${side.failed.slice(0, 12).join(', ')}`); }
-    else { side.ms += Date.now() - s; if (side.failed.length) side.splash.push(String(side.failed.length)); }
+    else { const again = await side.page.evaluate(() => { const at = sessionStorage.getItem('lgp:loaded-again'); sessionStorage.removeItem('lgp:loaded-again'); return at; }); if (again) console.log(`${side.name} boot ${side.boots}: loaded again and up in ${Date.now() - s} ms; cancelled: ${side.failed.slice(0, 6).join(', ')}`); side.ms += Date.now() - s; if (side.failed.length) side.splash.push(String(side.failed.length)); }
   } catch (e) { console.log(`${side.name} boot ${side.boots}: ${String(e).slice(0, 200)}`); }
 }
 for (const s of sides) console.log(`PROBE ${s.name}: ${s.bad} bad of ${s.boots} boots; ${s.splash.length} good boots with cancelled loads; ${(s.ms / Math.max(1, s.boots - s.bad)).toFixed(0)} ms a boot`);
