@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createKid } from '../src/art/models/kid.ts';
 import { FIGURE_KIT } from '../src/art/models/pets.ts';
 import keebKerbUrl from '../src/art/assets/keebKerb.glb?url';
@@ -7,9 +7,12 @@ import { modelBytes } from '../src/core/modelFile.ts';
 import { readKeebKerbAsset } from '../src/minigames/keebKerb/glbAsset.ts';
 import { createKeebKerbGlbFigure } from '../src/minigames/keebKerb/glbFigure.ts';
 import { createKeebStory } from '../src/minigames/keebStories/KeebStories.ts';
-import { nextStory, STORY_NAMES, takeStory } from '../src/minigames/keebStories/names.ts';
+import { askForStory, nextStory, STORY_NAMES, takeStory } from '../src/minigames/keebStories/names.ts';
 import { STORIES } from '../src/minigames/keebStories/stories.ts';
 import { saveFlags } from '../src/state/flags.ts';
+import type { SaveFile } from '../src/state/save.ts';
+import { KEEB_STORIES_SECRET } from '../src/state/secrets.ts';
+import { gameStore } from '../src/state/store.ts';
 
 /** Every story Keeb-Kerb has holds together, and she sees them all before one comes round again. */
 const asset = await readKeebKerbAsset('hero', modelBytes(keebKerbUrl), { images: false });
@@ -76,26 +79,65 @@ describe('which is next, as she watches', () => {
 
   /** Goes in, watches this much of the one he has for her, and leaves. */
   async function watch(share: number): Promise<string> {
-    const name = takeStory();
-    const game = await createKeebStory(name);
+    const showing = takeStory();
+    const game = await createKeebStory(showing);
+    const { end } = STORIES[showing.name];
     const input = { hold: false, holdPressed: false, holdReleased: false, quit: false, pad: null, mouse: false };
-    for (let elapsed = 0; elapsed <= STORIES[name].end * share; elapsed += 0.1) game.update({ dt: 0.1, elapsed, input });
+    // Its last frame lands on the end, or just past it.
+    for (let elapsed = 0; elapsed < end * share + 0.1; elapsed += 0.1) game.update({ dt: 0.1, elapsed: Math.min(elapsed, end * share), input });
     game.dispose();
-    return name;
+    return showing.name;
   }
 
-  it('is the same again if she left before half of it, and the one after if she saw more', async () => {
+  /** A child's save, as it is read; none is a new child. */
+  function load(save: SaveFile = { v: 2, at: 0, purchases: 0, game: {}, flags: { createdCharacter: true } }): void {
+    gameStore.hydrate(save);
+    saveFlags.hydrate(save.flags);
+  }
+
+  beforeEach(async () => {
     vi.stubGlobal('window', globalThis);
     // Himself, without the pictures on him: there is no browser here to read them.
-    vi.spyOn(FIGURE_KIT, 'load').mockResolvedValue({ ...(await FIGURE_KIT.load()), loadKeebKerbAsset: async () => asset });
+    const kit = await FIGURE_KIT.load();
+    vi.spyOn(FIGURE_KIT, 'load').mockResolvedValue({ ...kit, loadKeebKerbAsset: async () => asset });
     // A save from before there were stories.
-    saveFlags.hydrate({ createdCharacter: true });
-    expect(await watch(0.45)).toBe('dinner');
+    load();
+  });
+
+  it('is the same again if she left before its end, and the one after if she did not', async () => {
+    expect(await watch(0.98)).toBe('dinner');
     expect(saveFlags.keebStories).toEqual([]);
-    expect(await watch(0.55)).toBe('dinner');
-    expect(await watch(0.45)).toBe('tidy');
-    expect(await watch(0.55)).toBe('tidy');
+    expect(await watch(1)).toBe('dinner');
+    expect(await watch(0.98)).toBe('tidy');
+    expect(await watch(1)).toBe('tidy');
     expect(saveFlags.keebStories).toEqual(['dinner', 'tidy']);
-    expect(takeStory()).toBe('cake');
+    expect(takeStory().name).toBe('cake');
+  });
+
+  it('gives her the secret once she has watched every one of them to its end, and once only', async () => {
+    const found: string[] = [];
+    const stop = gameStore.onCollect((id) => found.push(id));
+    for (const name of STORY_NAMES.slice(0, -1)) expect(await watch(1)).toBe(name);
+    expect(found, 'with one still to come').toEqual([]);
+    expect(await watch(0.98)).toBe(STORY_NAMES.at(-1));
+    expect(found, 'the last of them left early').toEqual([]);
+    expect(await watch(1)).toBe(STORY_NAMES.at(-1));
+    expect(found).toEqual([KEEB_STORIES_SECRET]);
+    // Reloaded, and round again: hers still, and not found anew.
+    load(JSON.parse(JSON.stringify({ v: 2, at: 0, purchases: 0, game: gameStore.savedGame(), flags: saveFlags.snapshot() })));
+    expect(gameStore.get().collection[KEEB_STORIES_SECRET]?.discovered).toBe(true);
+    expect(await watch(1)).toBe('dinner');
+    expect(found).toEqual([KEEB_STORIES_SECRET]);
+    stop();
+  });
+
+  it('is no nearer for one shown by a link', async () => {
+    for (const name of [...STORY_NAMES, null]) {
+      askForStory(name);
+      expect(await watch(1)).toBe(name ?? 'dinner');
+    }
+    expect(saveFlags.keebStories).toEqual([]);
+    expect(gameStore.get().collection[KEEB_STORIES_SECRET]).toBeUndefined();
+    expect(takeStory()).toEqual({ name: 'dinner', counts: true });
   });
 });

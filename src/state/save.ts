@@ -196,7 +196,7 @@ export interface SavedFlags {
   /** Absent until she opens the dragon's long book. */
   readonly longBook?: SavedLongBook;
   /**
-   * The stories she has seen in Keeb-Kerb's house, by name, the latest last
+   * The stories she has watched to their end in Keeb-Kerb's house, by name, the latest last
    * (`minigames/keebStories/names.ts`). Absent means none.
    */
   readonly keebStories?: readonly string[];

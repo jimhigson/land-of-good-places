@@ -111,7 +111,7 @@ class SaveFlags {
     this.changes += 1;
   }
 
-  /** The stories she has seen in Keeb-Kerb's house, by name, the latest last. Replaced whole, never changed in place. */
+  /** The stories she has watched to their end in Keeb-Kerb's house, by name, the latest last. Replaced whole, never changed in place. */
   get keebStories(): readonly string[] {
     return this.keebStoriesValue;
   }

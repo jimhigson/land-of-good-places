@@ -2,11 +2,10 @@ import { outfitToDraw, measurePetFit, wearOutfit } from '../../art/models/petClo
 import { FIGURE_KIT } from '../../art/models/pets';
 import { createKidWithLook, kidLookOf } from '../../entities/kidLook';
 import { gameStore, walksInParade } from '../../state';
-import { saveFlags } from '../../state/flags';
 import { shopItem } from '../../world/building/shops/catalogue';
 import { KEEB_KERB_PET } from '../../world/building/shops/keebKerbPet';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
-import type { StoryName } from './names';
+import { sawStory, type Showing } from './names';
 import { PET_SPOTS } from './room';
 import { addWayOut, createSayBubble } from './say';
 import { STORIES } from './stories';
@@ -17,7 +16,7 @@ import { STORIES } from './stories';
  * seen, `stage.ts` what is seen. This plays any of them. The curtain, the way
  * out and coming back to the doorstep are the mini-games' own (`MiniGameHost`).
  */
-export async function createKeebStory(name: StoryName): Promise<MiniGame> {
+export async function createKeebStory({ name, counts }: Showing): Promise<MiniGame> {
   const story = STORIES[name];
   const state = gameStore.get();
   // Not her own Keeb-Kerb: he is the host, and there is one of him.
@@ -57,8 +56,8 @@ export async function createKeebStory(name: StoryName): Promise<MiniGame> {
     update({ dt, elapsed }: MiniGameFrame) {
       const at = Math.min(elapsed, story.end + 3);
       for (const [when, play] of stage.cues) if (last < when && at >= when) play();
-      // Seen, once she has had half of it: left sooner, it is still to come.
-      if (last < story.end / 2 && at >= story.end / 2) saveFlags.markKeebStorySeen(name);
+      // Seen, once it is over: left sooner, it is still to come.
+      if (counts && last < story.end && at >= story.end) sawStory(name);
       last = at;
       stage.pose(at, dt);
       const line = story.lines.find(({ from, to }) => at >= from && at < to);

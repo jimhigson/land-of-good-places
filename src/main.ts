@@ -1945,8 +1945,8 @@ async function finishLaunch(
         if (deepLink.stallId === 'keebHouse') {
           game.miniGames.boardRide?.('keebHouseDoor');
           const story = location.pathname === '/keeb-dinner' ? 'dinner' : new URLSearchParams(location.search).get('story');
-          if (isStoryName(story)) askForStory(story);
-          else if (story !== null) console.error(`Land of Good Places: /keeb-story?story=${story}: he has no such story. There are ${STORY_NAMES.join(', ')}.`);
+          askForStory(isStoryName(story) ? story : null);
+          if (story !== null && !isStoryName(story)) console.error(`Land of Good Places: /keeb-story?story=${story}: he has no such story. There are ${STORY_NAMES.join(', ')}.`);
         }
         // `/ferris?car=rocket`: the car she gets into, by its kind.
         const car = new URLSearchParams(location.search).get('car');
