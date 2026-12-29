@@ -196,6 +196,9 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/arcade-door': 'arcadeDoor',
   // The planetarium from outside. Its room is `/planetarium`, and the show `/star-show`.
   '/planetarium-door': 'planetariumDoor',
+  // The castle from outside, at its front door. With `?jetpack=1`, hold jump and
+  // fly up onto its roof: `/castle-door?jetpack=1&pets=2`.
+  '/castle-door': 'castleDoor',
   // The lift up to each ride's deck (Jim, 25 Dec 2026): stood at its bottom
   // door, facing it — `RideLifts.requestAtLift`. `?wheelchair=1` for her in
   // her wheelchair, who is taken up and down by it on her own.

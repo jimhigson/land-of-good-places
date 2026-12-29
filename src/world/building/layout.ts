@@ -1241,6 +1241,22 @@ export const ROOF_EDGE_X = INTERIOR_HALF_X + BUILDING_WALL_THICKNESS / 2;
 export const ROOF_EDGE_Z = INTERIOR_HALF_Z + BUILDING_WALL_THICKNESS / 2;
 
 /**
+ * **A spot on the castle's own roof out in the park, and the same spot in the
+ * roof garden** — the one map between the two, floor-local both ways. Their
+ * floors are different sizes (`GAME_DESIGN.md` 30c), so it is the same share of
+ * the way from the middle to the edge. The pavilion on the castle's roof is
+ * stood by it (`Shell.ts`), and she is carried over by it (`roofCrossing.ts`).
+ */
+export const FACADE_ROOF_HALF_X = BUILDING_HALF_X - BUILDING_WALL_THICKNESS / 2;
+export const FACADE_ROOF_HALF_Z = BUILDING_HALF_Z - BUILDING_WALL_THICKNESS / 2;
+export function gardenToFacadeRoof(x: number, z: number): { readonly x: number; readonly z: number } {
+  return { x: (x / INTERIOR_HALF_X) * FACADE_ROOF_HALF_X, z: (z / INTERIOR_HALF_Z) * FACADE_ROOF_HALF_Z };
+}
+export function facadeRoofToGarden(x: number, z: number): { readonly x: number; readonly z: number } {
+  return { x: (x / FACADE_ROOF_HALF_X) * INTERIOR_HALF_X, z: (z / FACADE_ROOF_HALF_Z) * INTERIOR_HALF_Z };
+}
+
+/**
  * **Where the roof garden's four corner turrets stand** (issue #462).
  *
  * Jim: *"turrets in the corner, ramparts, walls reaching down."* One list,

@@ -1,4 +1,4 @@
-import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
+import { Color, Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene, type WebGLRenderer } from 'three';
 import { ShirtShot } from './world/shirtShot';
 import { OverlayPause } from './core/overlayPause';
 import { openDrawShirt } from './drawShirt/openDrawShirt';
@@ -14,7 +14,9 @@ import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
 import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
+import type { ScreenPoint } from './core/input/PointerControls';
 import { screens } from './core/input/Screens';
+import { inOverBattlement } from './world/building/roofCrossing';
 import { stopScreenLoop } from './core/input/screenLoop';
 import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
@@ -444,6 +446,11 @@ export class Game {
 
   private readonly loop: Loop;
   private readonly systems: GameSystem[] = [];
+  private readonly savedFeet = new Vector3();
+  /** Where a finger is held to steer her while the other holds the hop button (`PointerControls`). */
+  private steerPoint: ScreenPoint | null = null;
+  /** The last such, until a tick has had it: a quick tap comes and goes between two. */
+  private steerFresh: ScreenPoint | null = null;
   private readonly frameContext: MutableFrameContext;
   private started = false;
 
@@ -779,13 +786,15 @@ export class Game {
     this.parade.lookOutFor((x, z, reach, out) => parkInterests(this.world, this.currentZones(), terrainHeight, known, x, z, reach, out));
     // Up to a ride's deck, or down from one, by its lift where that is her way
     // rather than the stairs (`world/lift/RideLifts.ts`).
+    const roofScratch = new Vector3();
+    this.tapNavigator.ontoRoof = (at) => inOverBattlement(at, roofScratch);
     this.tapNavigator.byLift = (x, y, z) => this.world.rideLifts.byLift(x, y, z);
     this.world.rideLifts.walker = {
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
       walking: () => this.tapNavigator.isNavigating,
     };
     // "Invite to join", wherever the pet is: the one scene it is asked in (#1085).
-    const comesAndGoes = [this.player.group, this.parade.group, this.world.npcs.group, this.heldBalloons.group, this.tapNavigator.group];
+    const comesAndGoes = [this.player.group, this.parade.group, this.world.npcs.group, ...this.world.wildPets.map((wild) => wild.root), this.heldBalloons.group, this.tapNavigator.group];
     this.world.chipStall.among = { scene: this.engine.scene, ignore: comesAndGoes };
     const twoOfThem: InviteStage = {
       scene: this.engine.scene,
@@ -804,13 +813,14 @@ export class Game {
       keepOff: (floor) => {
         this.parade.keepOffStage(floor);
         this.world.npcs.keepOffStage(floor);
+        for (const wild of this.world.wildPets) wild.keepOffStage(floor);
       },
       cameraTaken: () => {
         const { exhibitCamera } = this.world.reptileHouse;
         exhibitCamera.cancel();
         return exhibitCamera.active;
       },
-      clear: () => this.parade.stageClear && this.world.npcs.stageClear,
+      clear: () => this.parade.stageClear && this.world.npcs.stageClear && this.world.wildPets.every((wild) => wild.stageClear),
       people: () => this.world.npcs.standingStill(),
       ignore: comesAndGoes,
       card: () => (this.cuteODex.isOpen ? 'up' : this.cuteODex.revealsLeft ? 'waiting' : 'none'),
@@ -929,6 +939,7 @@ export class Game {
         // and stops a child doing anything by accident. A tap that hits nothing
         // falls through to the walk, unchanged since the day it was written.
         if (!point.mouse && this.selection.handleTap(point.ndcX, point.ndcY)) {
+          this.tapNavigator.aimAt(point); // and where to fly to, if she does
           if (!this.cameraOverride) this.input.takePointerPress(); // a ride's view shows none of these
           return;
         }
@@ -990,6 +1001,13 @@ export class Game {
         if (this.cameraOverride) return;
         this.camera.nudgeZoom(notches * CAMERA_ZOOM_STEP);
       },
+      // One finger holds the fly button and the other says where to (Jim plays on
+      // his phone): `tick` steers her there for as long as it is down.
+      onSteer: (point) => {
+        this.steerPoint = point;
+        if (point) this.steerFresh = point;
+      },
+      holds: (target) => this.screenControls.isHeldButton(target),
       // Drag to look around the park (#419). Jim, 31 Aug 2026: *"while in
       // normal gameplay (walking around) dragging the screen with the mouse or
       // a finger should pan the camera to look around the park. Then, after
@@ -1510,7 +1528,8 @@ export class Game {
     // a mini-game entrance or exit wipe, an iris carrying her between spaces,
     // or a ride driving the character. See `SaveSystem`.
     this.saveSystem = new SaveSystem({
-      position: () => this.player.position,
+      // In the air, the spot she will come down on: a save is somewhere to stand.
+      position: () => this.player.feetSurfaceAt(this.savedFeet),
       facing: () => this.player.facing,
       canSave: () => !this.miniGames.active && !this.transitions.wiping && !this.player.riding,
     });
@@ -1545,7 +1564,7 @@ export class Game {
       // time the map opens or shuts beside her (16 Dec 2026) or the phone
       // turns. Not while a cover is held over a view still warming: none of
       // the canvas shows then, and the hold owns which frames draw.
-      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.draw(this.noteView());
+      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.drawBetweenBands(this.noteView());
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     this.world.balloon?.resize(window.innerWidth, window.innerHeight);
@@ -2038,6 +2057,7 @@ export class Game {
       // Not a ride either: the arcade's coin-door from outside
       // (`/arcade-door`), #791. The room itself is its own `DeepLink` kind,
       // `enterArcadeSpawn`, never a stall id.
+      if (stallId === 'castleDoor') return this.world.building.requestAtDoor();
       if (stallId === 'arcadeDoor') return this.world.arcade.requestEnterDoor();
       if (stallId === 'planetariumDoor') return this.world.planetarium.requestEnterDoor();
       // Not rides either: the bottom door of the lift up to each ride's deck
@@ -2491,6 +2511,7 @@ export class Game {
           player: this.player,
           companions: () => this.parade.companions,
           others: () => this.world.npcs.all.map((child) => child.position),
+          airy: () => this.world.seenNotSolid(),
           physics: this.world.physics,
           input: this.input,
           ui: this.selfieHost,
@@ -3338,7 +3359,7 @@ export class Game {
       const floor = CASTLE_FLOORS[stand.deck];
       return floor !== undefined && this.enterCastleSpawn(stand.deck, { x: stand.x - floor.originX, z: stand.z - floor.originZ });
     }
-    const kind = PET_KINDS.find((one) => one === ask);
+    const [kind, ...others] = ask.split(',').map((name) => PET_KINDS.find((one) => one === name));
     if (!kind) return false;
     const inArcade = kind === 'keebKerb';
     if (!(inArcade ? this.enterArcadeSpawn() : this.enterCastleSpawn(CASTLE_ROOF.index))) return false;
@@ -3358,6 +3379,11 @@ export class Game {
         this.camera.snapToPlayer(player.position);
         break;
       }
+      // The rest named, stood round the two of them.
+      others.forEach((other, i) => {
+        const way = (i * 2 * Math.PI) / others.length;
+        if (other) pets.bringOut(other, (at.x + player.position.x) / 2 + Math.sin(way) * 1.6, (at.z + player.position.z) / 2 + Math.cos(way) * 1.6);
+      });
       return true;
     };
     return true;
@@ -3517,6 +3543,7 @@ export class Game {
   private tick(tick: LoopTick, draw = true): void {
     screens.claimKeys(this.input);
     this.input.update();
+    this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites.holds) this.input.swallow();
     // …nor are the buttons on the screen, by a tap or by the keyboard.
@@ -3617,6 +3644,8 @@ export class Game {
     // A fast-forwarded frame (`entities/timeWarp.ts`) is cut into strides here,
     // each an ordinary navigator update and `player.update` — see
     // `FrameStrides`.
+    if (!paused && !this.transitions.wiping) this.tapNavigator.steer(this.lookAroundBlocked() ? null : (this.steerPoint ?? this.steerFresh), tick.dt);
+    this.steerFresh = null;
     if (!paused) this.strides.step(this.frameContext, this.tapNavigator, this.player, this.parade);
 
     // **The arrival camera — the three beats Jim asked for.** Jim, 3 September
@@ -3915,6 +3944,9 @@ export class Game {
     if (this.selfie) {
       this.world.labels.quiet = true;
       this.selfie.update(tick.dt);
+      // The park's own clock is stopped, and what comes between this camera and her still fades.
+      this.foliageFade.closeUp = this.selfie?.face ?? null;
+      this.foliageFade.update({ ...this.frameContext, dt: tick.dt });
       this.sky.setView(skyViewFor(this.cameraOverride, this.camera.forward));
     }
     // And after everything that poses her: the strings end in her hand as drawn.
@@ -4682,7 +4714,23 @@ export class Game {
     // collects exactly the crowd the draw would draw (`noteView`).
     const camera = parkDrawn ? this.noteView() : (this.cameraOverride ?? this.camera.camera);
     // A curtain game that hides the park is the view behind its own cover.
-    this.revealHold.frame(parkDrawn ? (warmup) => this.warmPasses(warmup, camera) : (warmup) => this.miniGames.warm(warmup), () => this.draw(camera));
+    this.revealHold.frame(parkDrawn ? (warmup) => this.warmPasses(warmup, camera) : (warmup) => this.miniGames.warm(warmup), () => this.drawBetweenBands(camera));
+  }
+
+  /** {@link draw}, only as much of the screen as a selfie's picture has, and black on both sides of it. */
+  private drawBetweenBands(camera: Camera): void {
+    const { renderer, width, height } = this.engine;
+    const between = this.selfie?.between;
+    const across = Math.round(width * (between?.wide ?? 1));
+    const tall = Math.round(height * (between?.tall ?? 1));
+    if (across >= width && tall >= height) return this.draw(camera);
+    renderer.setScissor(Math.round((width - across) / 2), Math.round((height - tall) / 2), across, tall);
+    renderer.setScissorTest(true);
+    try {
+      this.draw(camera);
+    } finally {
+      renderer.setScissorTest(false);
+    }
   }
 
   /**
@@ -4773,7 +4821,10 @@ export class Game {
         this.world.water.beforeScreen(renderer, this.engine.scene, camera);
         if (pass?.depth) this.world.ferrisWheel.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
-        if (inked) renderer.clear(true, true, true);
+        if (inked) {
+          if (renderer.getScissorTest()) clearBlack(renderer);
+          renderer.clear(true, true, true);
+        }
         this.sky.render(renderer);
         renderer.clearDepth();
       };
@@ -4811,6 +4862,17 @@ export class Game {
     // on a cleared depth buffer, in front of its own dim vignette.
     this.bookReader.render(renderer);
   }
+}
+
+/** All of the screen black, whatever part of it is being drawn on. */
+function clearBlack(renderer: WebGLRenderer): void {
+  const colour = renderer.getClearColor(new Color());
+  const alpha = renderer.getClearAlpha();
+  renderer.setScissorTest(false);
+  renderer.setClearColor(0x000000, 1);
+  renderer.clear(true, false, false);
+  renderer.setClearColor(colour, alpha);
+  renderer.setScissorTest(true);
 }
 
 /**

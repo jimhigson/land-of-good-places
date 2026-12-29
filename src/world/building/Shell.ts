@@ -83,6 +83,9 @@ import {
   ROOF_PAVILION_ROOF_Y,
   ROOF_PAVILION_X,
   ROOF_PAVILION_Z,
+  FACADE_ROOF_HALF_X,
+  FACADE_ROOF_HALF_Z,
+  gardenToFacadeRoof,
   CASTLE_TURRET_FOOTPRINT_RADIUS,
   ROOF_PARAPET_THICKNESS,
   roofTurretSpots,
@@ -1654,8 +1657,8 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
 
   // Inside the wall faces, so the slab meets the masonry rather than poking
   // out through it.
-  const innerX = plan.halfX - HALF_WALL;
-  const innerZ = plan.halfZ - HALF_WALL;
+  const innerX = FACADE_ROOF_HALF_X;
+  const innerZ = FACADE_ROOF_HALF_Z;
 
   // The roof garden's own paving, in the roof garden's own colour — `buildDeck`
   // gives the top deck `stonePinkLight`, and this is that same floor.
@@ -1676,8 +1679,7 @@ function buildCastleRoofGarden(plan: ShellPlan): Group {
   // The pavilion, at the same *relative* spot on the plate it occupies
   // upstairs — the position is mapped, never copied, because these two plates
   // are different sizes and 300 m apart.
-  const pavilionX = (ROOF_PAVILION_X / INTERIOR_HALF_X) * innerX;
-  const pavilionZ = (ROOF_PAVILION_Z / INTERIOR_HALF_Z) * innerZ;
+  const { x: pavilionX, z: pavilionZ } = gardenToFacadeRoof(ROOF_PAVILION_X, ROOF_PAVILION_Z);
   const pavilion = buildRoofPavilion(FACADE_SCALE, false);
   pavilion.position.set(pavilionX, CASTLE_WALL_HEIGHT, pavilionZ);
   group.add(pavilion);

@@ -1,5 +1,6 @@
 import { Group, Mesh, MeshToonMaterial, Vector3, type Camera, type Object3D } from 'three';
 import type { WarmVariant } from '../boot/shaderWarmup';
+import { besideLine } from '../core/besideLine';
 import { damp } from '../core/mathUtils';
 import { toonMaterial } from '../art/style/materials';
 import {
@@ -160,6 +161,9 @@ interface FadeSlot {
   readonly materials: readonly MeshToonMaterial[];
 }
 
+/** How far round her face leaves are in a close-up's way, metres: half her head. */
+const CLOSE_UP_MARGIN = 0.4;
+
 export class FoliageFade implements GameSystem {
   readonly name = 'foliageFade';
   readonly group = new Group();
@@ -192,6 +196,7 @@ export class FoliageFade implements GameSystem {
    */
   private readonly lens: () => Camera;
   /** Where {@link lens} is this frame, in world space. */
+  private readonly leaves = new Vector3();
   private readonly lensAt = new Vector3();
 
   constructor(
@@ -222,6 +227,9 @@ export class FoliageFade implements GameSystem {
   /** Nothing fades while this is set: the shot is not about her (the fireworks' drones fly over the castle). */
   resting = false;
 
+  /** A picture taken from close up of this: leaves round it, or round the lens, are in the way as well as those between, and go altogether. */
+  closeUp: Readonly<Vector3> | null = null;
+
   update(context: FrameContext): void {
     const { dt, playerPosition } = context;
     const occluders = this.scenery.foliageOccluders;
@@ -251,7 +259,7 @@ export class FoliageFade implements GameSystem {
 
       const slot = this.slots[slotIndex];
       if (!slot) continue;
-      slot.alpha = damp(slot.alpha, wantsFade ? MIN_ALPHA : 1, FADE_HALF_LIFE, dt);
+      slot.alpha = damp(slot.alpha, wantsFade ? (this.closeUp ? 0 : MIN_ALPHA) : 1, FADE_HALF_LIFE, dt);
       for (let p = 0; p < MAX_PARTS; p += 1) {
         if (slot.meshes[p]?.visible) {
           const material = slot.materials[p];
@@ -365,14 +373,9 @@ export class FoliageFade implements GameSystem {
    * the player.
    */
   private onSightline(camera: Vector3, player: Vector3, occluder: FoliageOccluder): boolean {
-    return this.pointOnSightline(
-      camera,
-      player,
-      occluder.x,
-      occluder.centreY,
-      occluder.z,
-      occluder.radius,
-    );
+    const { x, centreY, z, radius } = occluder;
+    if (this.closeUp) return besideLine(this.leaves.set(x, centreY, z), camera, this.closeUp) < radius + CLOSE_UP_MARGIN;
+    return this.pointOnSightline(camera, player, x, centreY, z, radius);
   }
 
   /** {@link onSightline} for one point and radius, so a capsule can reuse it. */

@@ -7113,8 +7113,8 @@ html[data-input='gamepad'] kbd.use-key {
 
 .selfie-photo img {
   display: block;
-  aspect-ratio: 4 / 3;
-  width: min(80vw, 60rem, calc((100vh - 14rem) * 4 / 3));
+  aspect-ratio: var(--photo-shape);
+  width: min(80vw, 60rem, calc((100vh - 14rem) * var(--photo-shape)));
 }
 
 @keyframes selfie-print {
@@ -7153,7 +7153,14 @@ html[data-input='gamepad'] kbd.use-key {
 /* A phone on its side: the photo as tall as it goes, the buttons beside it. */
 @media (orientation: landscape) and (max-height: 540px) {
   .selfie-print {
-    flex-direction: row;
+    display: grid;
+    /* The photo in the middle, over the picture it is of, and the buttons in the band beside it, while there is room. */
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+    justify-items: start;
+  }
+
+  .selfie-photo {
+    grid-column: 2;
   }
 
   .selfie-photo {
@@ -7161,7 +7168,7 @@ html[data-input='gamepad'] kbd.use-key {
   }
 
   .selfie-photo img {
-    width: min(58vw, calc((100vh - 5rem) * 4 / 3));
+    width: min(58vw, calc((100vh - 5rem) * var(--photo-shape)));
   }
 
   .selfie-buttons {

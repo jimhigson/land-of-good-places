@@ -213,6 +213,11 @@ export class Transitions {
     return this.irisRunning;
   }
 
+  /** True while the iris is held shut over what its midpoint has just put behind it. */
+  get holdingShut(): boolean {
+    return this.irisRunning && this.pendingMidpoint === null && this.iris.dataset.closed === 'true';
+  }
+
   /** The speed-lines vignette, on while the world is running fast. */
   setWhoosh(on: boolean): void {
     const value = on ? 'true' : 'false';
