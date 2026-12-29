@@ -1,5 +1,5 @@
 import '../scripts/headless-canvas.mjs';
-import { Mesh, SphereGeometry, Vector3, type BufferGeometry } from 'three';
+import { ConeGeometry, Mesh, SphereGeometry, Vector3, type BufferGeometry } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { CLOSE_UP_OFF, CloseUp } from '../src/art/closeUp';
 import { GLASSES_GLB } from '../src/art/models/glasses';
@@ -62,6 +62,11 @@ describe('her smooth shapes for a close-up', () => {
       worst = Math.max(worst, 0.66 - a.add(b).multiplyScalar(0.5).length());
     }
     expect(worst).toBeLessThan(0.003);
+  });
+
+  it('leaves a point of five sides as it is, and rounds a cone of sixteen', () => {
+    expect(rounder(new ConeGeometry(0.27, 0.2, 5), 0.0025)).toBeNull();
+    expect(rounder(new ConeGeometry(0.27, 0.2, 16), 0.0025)).not.toBeNull();
   });
 
   it.each(LOOKS)('%s', (_name, options, wears) => {

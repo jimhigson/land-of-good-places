@@ -22,8 +22,8 @@ import { BufferAttribute, BufferGeometry } from 'three';
 const PASSES = 3;
 /** Two normals this alike (the cosine between them) are one surface, seamed for its picture. */
 const ONE_SURFACE = 0.94;
-/** An edge that leaves the surface more steeply than this (the sine) turns a corner and is not a curve: past a five-sided ring's. */
-const A_CORNER = 0.62;
+/** An edge that leaves the surface more steeply than this (the sine) turns a corner and is not a curve: a ring of five sides is a pentagon, and of six is round. */
+const A_CORNER = 0.55;
 /** Corners this near are one, metres. */
 const WELD = 1e-5;
 
@@ -95,13 +95,15 @@ function meet(ends: Float64Array, at: number, x: number, y: number, z: number): 
 }
 
 const run = new Float64Array(3);
-/** Into {@link run}: which way the curve runs at that end of an edge `d` long. */
-function along(ends: Float64Array, at: number, dx: number, dy: number, dz: number): void {
+/** Into {@link run}: which way the curve runs at the end `at` of an edge `d` long. */
+function along(ends: Float64Array, at: number, other: number, dx: number, dy: number, dz: number): void {
   run[0] = dx;
   run[1] = dy;
   run[2] = dz;
   const long = Math.hypot(dx, dy, dz);
   if (ends[at + SURFACES] === 2) {
+    // A crease at this end alone is the point of a spike, and the way up to it is straight.
+    if (ends[other + SURFACES] !== 2) return;
     const nx = ends[at]!, ny = ends[at + 1]!, nz = ends[at + 2]!;
     const ox = ends[at + 6]!, oy = ends[at + 7]!, oz = ends[at + 8]!;
     const x = ny * oz - nz * oy, y = nz * ox - nx * oz, z = nx * oy - ny * ox;
@@ -209,9 +211,9 @@ export function* rounding(source: BufferGeometry, off: number): Generator<undefi
     for (let edge = 0; edge < pairs.count; edge += 1) {
       const lo = tips[edge * 2]! * 3, hi = tips[edge * 2 + 1]! * 3;
       const dx = at[hi]! - at[lo]!, dy = at[hi + 1]! - at[lo + 1]!, dz = at[hi + 2]! - at[lo + 2]!;
-      along(ends, edge * 2 * END, dx, dy, dz);
+      along(ends, edge * 2 * END, (edge * 2 + 1) * END, dx, dy, dz);
       const x = run[0]!, y = run[1]!, z = run[2]!;
-      along(ends, (edge * 2 + 1) * END, dx, dy, dz);
+      along(ends, (edge * 2 + 1) * END, edge * 2 * END, dx, dy, dz);
       const bx = (x - run[0]!) / 8, by = (y - run[1]!) / 8, bz = (z - run[2]!) / 8;
       if (bx * bx + by * by + bz * bz <= off * off) continue;
       bulge[edge * 3] = bx;
