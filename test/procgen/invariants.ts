@@ -15629,8 +15629,8 @@ const everyPathLeadsToSomething: Invariant = (facts) => {
  * **No path is laid beside one that goes there already.** Jim, 29 Dec 2026:
  * *"get an agent looking for other pointless paths"*. The paint of each ribbon
  * is lifted in turn (`needlessRibbons`): something must then be further from the
- * paving, or some walk on it longer by more than a path's breadth. Found so in
- * park 5: six desire streets, each a bulge or a second lane at a corner.
+ * paving, or some walk on it longer by more than a path's breadth, or the average
+ * walk by half a metre. Found so in park 5: five desire streets, each a bulge or a second lane at a corner.
  *
  * Every ribbon but the ring is asked. One with no paint of its own is not: there
  * is nothing of it to see. How many of each is said on every run.
@@ -15640,13 +15640,13 @@ const everyPathEarnsItsPaving: Invariant = (facts) => {
   if (typeof layers === 'string') return [layers];
   const surface = layers.find((mesh) => mesh.name === 'path-surface')!;
   const edges = new Map(facts.pathEdges.map((edge) => [edge.name, edge]));
-  const { needless, asked, unseen } = needlessRibbons(surface, pathUses(facts), (name) => {
+  const { needless, asked, unseen } = needlessRibbons(surface, pathUses(facts), facts.pathNodes, (name) => {
     const edge = edges.get(name);
     return edge && !edge.backbone ? edge.halfWidth * 2 : null;
   });
   const wrong = needless.map(
-    ({ name, at, own, saves }) =>
-      `seed ${facts.seed}: ${name}, ${own.toFixed(1)} m² of paving round ${fmt(at)}, leads to nothing else and shortens no walk by more than ${saves.toFixed(1)} m: the paving beside it goes there already`,
+    ({ name, at, own, saves, mean }) =>
+      `seed ${facts.seed}: ${name}, ${own.toFixed(1)} m² of paving round ${fmt(at)}, leads to nothing else and shortens no walk by more than ${saves.toFixed(1)} m, nor the average one by more than ${mean.toFixed(2)} m: the paving beside it goes there already`,
   );
   if (asked.length < 10) wrong.push(`seed ${facts.seed}: only ${asked.length} ribbons asked: this measured nothing`);
   process.stderr.write(`everyPathEarnsItsPaving: seed ${facts.seed}: ${asked.length} ribbons asked, ${needless.length} needless; ${unseen} more lie wholly on other paving and were not asked\n`);

@@ -8,7 +8,7 @@
  * seed early.
  */
 import type { Mesh } from 'three';
-import { LEADS_TO, savesAWalk } from '../../src/world/pathPurpose.ts';
+import { LEADS_TO, SAVES_EVERYBODY, meanSaving, savesAWalk } from '../../src/world/pathPurpose.ts';
 import { cellCentre, isPaved, rasterisePaving, type PavingRaster } from './pavingReach.ts';
 
 type Spot = readonly [number, number];
@@ -99,17 +99,20 @@ export interface NeedlessRibbon {
   readonly own: number;
   /** The most it shortens any walk on the paving, metres, and a path's breadth with it. */
   readonly saves: number;
+  /** What it shortens the average walk by, metres. */
+  readonly mean: number;
 }
 
 /**
  * **The ribbons the park would not miss**: take its paint away, and no thing a
  * child can use is left further from the paving, and no walk over the paving
- * grows by more than a path's breadth (`savesAWalk`). Asked last-laid first,
+ * grows by more than a path's breadth (`savesAWalk`), nor the average walk
+ * between `spots` by {@link SAVES_EVERYBODY}. Asked last-laid first,
  * and a needless one is left off for the rest, so of two that lie on each other
  * one is found and not both. A ribbon all of whose paint lies on other paving
  * paints nothing, and is not looked at; `unseen` counts those.
  */
-export function needlessRibbons(surface: Mesh, uses: readonly PathUse[], widthOf: (name: string) => number | null): { needless: NeedlessRibbon[]; asked: string[]; unseen: number } {
+export function needlessRibbons(surface: Mesh, uses: readonly PathUse[], spots: readonly { readonly x: number; readonly z: number }[], widthOf: (name: string) => number | null): { needless: NeedlessRibbon[]; asked: string[]; unseen: number } {
   const owners = surface.userData['vertexOwners'] as Int32Array;
   const names = surface.userData['ownerNames'] as readonly string[];
   const raster = rasterisePaving([surface], PURPOSE_CELL);
@@ -124,6 +127,10 @@ export function needlessRibbons(surface: Mesh, uses: readonly PathUse[], widthOf
     for (const k of cells) layers[k]! += 1;
     painted.set(owner, cells);
   }
+  const offCell = (spot: { readonly x: number; readonly z: number }, k: number): number => {
+    const [x, z] = cellCentre(raster, k);
+    return Math.hypot(spot.x - x, spot.z - z);
+  };
   const needless: NeedlessRibbon[] = [];
   const asked: string[] = [];
   let unseen = 0;
@@ -161,8 +168,12 @@ export function needlessRibbons(surface: Mesh, uses: readonly PathUse[], widthOf
       for (const k of joins) saves = Math.max(saves, without[k]! - withIt[k]!);
     }
     if (savesAWalk(saves, 0, width)) continue;
+    const from = spots.map((spot) => left.reduce((best, k) => (offCell(spot, k) < offCell(spot, best) ? k : best), left[0]!));
+    const [round, by] = [rest, all].map((open) => from.map((k) => walksFrom(raster, k, open)));
+    const mean = meanSaving(from.length, (i, j) => round![i]![from[j]!]!, (i, j) => by![i]![from[j]!]!);
+    if (mean >= SAVES_EVERYBODY) continue;
     const middle = own.map((k) => cellCentre(raster, k)).reduce<Spot>((sum, p) => [sum[0] + p[0] / own.length, sum[1] + p[1] / own.length], [0, 0]);
-    needless.push({ name, at: middle, own: area, saves });
+    needless.push({ name, at: middle, own: area, saves, mean });
     for (const k of own) layers[k] = 0;
     for (const k of painted.get(owner)!) if (!alone.has(k)) layers[k]! -= 1;
   }

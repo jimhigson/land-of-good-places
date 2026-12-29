@@ -61,7 +61,7 @@ import { planPart } from '../../src/world/parkPlan';
 import { latticeStateSnapshot, restoreLatticeState, type PathEdge, type RouteDefinition } from '../../src/world/paths';
 import type { DesireView } from '../../src/world/prebuilt/solverPort';
 import { curvePoints, pathDivisions, routeCurve } from '../../src/world/paths';
-import { savesAWalk } from '../../src/world/pathPurpose';
+import { SAVES_EVERYBODY, meanSaving, savesAWalk } from '../../src/world/pathPurpose';
 import { recordBuilt } from './builtLog';
 import { desireJunction, layDesireStreet } from './paths';
 import {
@@ -187,17 +187,24 @@ function streetUnderASolid(physics: Physics, route: RouteDefinition): string | n
 /**
  * **Is there paving that already goes this way?** A walker cuts a corner beside
  * a path as readily as she crosses a lawn no path crosses, and until 29 Dec 2026
- * both were answered with a street: six of park 5's fifteen lay beside paving
+ * both were answered with a street: five of park 5's fifteen lay beside paving
  * that joined the same two spots already, as a bulge at a corner or a second
- * lane (`pathPurpose.ts`). Asked of the paving as it stands before the street.
+ * lane (`pathPurpose.ts`). Asked of the paving as it stands before the street. One
+ * that saves each walk little is still laid where enough of the walks between
+ * `spots`, the network's junctions, would take it: walked over the paving with
+ * the street in it (`laid`), since what a corner saves is in the breadth of the
+ * paint and not in its middle line.
  */
-export function wayIsPavedAlready(paving: PavedOnlyLattice, route: RouteDefinition): boolean {
+export function wayIsPavedAlready(paving: PavedOnlyLattice, route: RouteDefinition, spots: readonly { readonly x: number; readonly z: number }[], laid: () => PavedOnlyLattice): boolean {
   const curve = routeCurve(route);
   const drawn = curvePoints(curve, pathDivisions(curve));
   const [a, b] = [drawn[0]!, drawn[drawn.length - 1]!];
   let length = 0;
   for (let i = 1; i < drawn.length; i += 1) length += Math.hypot(drawn[i]!.x - drawn[i - 1]!.x, drawn[i]!.z - drawn[i - 1]!.z); // flat-ok: against `PavedOnlyLattice`, which is flat too
-  return !savesAWalk(paving.distance(a.x, a.z, b.x, b.z), length, route.width);
+  if (savesAWalk(paving.distance(a.x, a.z, b.x, b.z), length, route.width)) return false;
+  const cut = laid();
+  const walk = (on: PavedOnlyLattice) => (i: number, j: number): number => on.distance(spots[i]!.x, spots[i]!.z, spots[j]!.x, spots[j]!.z);
+  return meanSaving(spots.length, walk(paving), walk(cut)) < SAVES_EVERYBODY;
 }
 
 /**
@@ -271,6 +278,15 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
     );
     let laid = false;
     const paving = pavedOnlyLattice();
+    /** The paving with this street in it as well; the park is left as it was. */
+    const pavedWith = (route: RouteDefinition): PavedOnlyLattice => {
+      layDesireStreets([...edges, { from: 'ring', to: 'ring', paved: true, route }]);
+      view.relay();
+      const lattice = pavedOnlyLattice();
+      layDesireStreets(edges);
+      view.relay();
+      return lattice;
+    };
     for (const line of ranked) {
       tried.add(line.key);
       // A line whose ends both lie near a street already laid is that
@@ -298,7 +314,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
         asked.add(junctions);
         asks += 1;
         const edge = layDesireStreet(network, from, to, name, (route) => {
-          if (wayIsPavedAlready(paving, route)) {
+          if (wayIsPavedAlready(paving, route, network.nodes, () => pavedWith(route))) {
             paved += 1;
             return false;
           }

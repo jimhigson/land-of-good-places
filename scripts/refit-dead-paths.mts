@@ -2,7 +2,7 @@
  * **Takes the paths that go nowhere of their own out of the park that ships,
  * with what lined only them, and leaves everything else where it is.**
  *
- * Six of park 5's desire streets lay beside paving that joined the same two
+ * Five of park 5's desire streets lay beside paving that joined the same two
  * spots already (`src/world/pathPurpose.ts`; `everyPathEarnsItsPaving`). The
  * generator lays none now, but solving the seed again would move every
  * building, and saved places are coordinates. So this lifts them, as
@@ -22,7 +22,7 @@ import { curvePoints, pathDivisions, routeCurve, type RouteDefinition } from '..
 import { checkedInParkText, parkFilePath, parkFileSha, readParksManifest, writeParksManifest, writeWhole } from './lib/checked-in-parks.mjs';
 
 const SEED = 5;
-const GOING = new Set(['desire-4', 'desire-5', 'desire-6', 'desire-8', 'desire-9', 'desire-14']);
+const GOING = new Set(['desire-4', 'desire-5', 'desire-6', 'desire-8', 'desire-14']);
 /** A lamp or a light pole within this of a path is that path's, and a wall within this; and of a path that stays, stays. */
 const BESIDE = 3.5;
 const WALL_BESIDE = 5.8;
