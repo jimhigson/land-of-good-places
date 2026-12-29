@@ -74,8 +74,10 @@ A real fault, not slowness, and not the swap of builds: it happened on build A b
 drops some of a page's early loads (a run of them cancelled about 0.1 s in, seen on CI by a probe that reloaded one
 build 157 times: 2 boots failed). Those were `modulepreload` links, and a dropped one is a module that has failed for the
 life of the page: `import('./main')` then fails with `main` itself there (200 from the worker's cache), and she gets
-"The park could not open". Fixed on `fix/boot-preload` (from main): the page asks by `preload as=script`, held by
-`check:boot-chunk`. The boots that hung without an error in the same check are probably the same (not caught in the act).
+"The park could not open". Fixed on `fix/boot-preload` (from main), held by
+`check:boot-chunk`: the page asks by `preload as=script`, and loads itself again, once a minute at most, when its own
+first script is dropped. Reloaded in turn on CI, 2,059 boots each: main's page 60 never reached the game (43 with the
+card, 17 hung); with plain preloads 14, all hung, in the first script's own files, which the reload is for.
 `fix/ci-green-probe` is that probe: not for main.
 
 - mouse-hover's walking pet: the click landed where it had been, or on its own button, 3 times in 8. It is clicked once it
