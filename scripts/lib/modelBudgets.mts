@@ -47,6 +47,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'chipStall.glb': 104,
   // The three bottles of sauce there, fetched as she opens it.
   'sauceBottles.glb': 30,
+  // Her walk-in wardrobe: its case, a door, and two hangers.
+  'wardrobe.glb': 72,
   // Seven foods, each in three or four bites.
   'foods.glb': 220,
   'gateArch.glb': 120,
