@@ -47,25 +47,32 @@ export class Knights {
     this.stood = spots.map(({ x, y, z }) => standing(new Vector3(x, y, z), KNIGHT_SIZE, toRoot));
     this.bodyAt = spots.map(() => new Matrix4());
     this.armAt = spots.map(() => new Matrix4());
+    this.place(0, null);
     const paint = toonMaterial(0xffffff, { vertexColors: true, glow });
     const plain = toonMaterial(0xffffff, { glow });
     const patch = createFacePatch({ radius: FACE.radius, size: 256, mouth: 'bigSmile', eyeGap: 0.36, spreadX: 1.75, spreadY: 1.75, tilt: 0.02 });
     // The game's own face, on fewer facets: these are seen for a second each.
     const { radius, phiStart, phiLength, thetaStart, thetaLength } = (patch.mesh.geometry as SphereGeometry).parameters;
     const face = new SphereGeometry(radius, 8, 6, phiStart, phiLength, thetaStart, thetaLength);
-    this.bodies = new Copies(this.group, spots.length, [
+    this.bodies = new Copies(this.group, this.bodyAt, [
       { name: 'knight', geometry: showPart('knight', (colour) => colour !== 'cloth' && colour !== 'skin'), material: paint },
       { name: 'knight-cloth', geometry: showPart('knight', (colour) => colour === 'cloth'), material: plain, colours: spots.map(({ cloth }) => cloth) },
       { name: 'knight-skin', geometry: showPart('knight', (colour) => colour === 'skin'), material: plain, colours: spots.map(({ skin }) => skin) },
       { name: 'knight-face', geometry: face.translate(0, FACE.y, FACE.z), material: patch.mesh.material as Material },
     ]);
     for (const mesh of this.group.children) if (mesh.name === 'castle-show:knight-face') mesh.renderOrder = patch.mesh.renderOrder;
-    this.arms = new Copies(this.group, spots.length, [{ name: 'knight-arm', geometry: showPart('arm', () => true), material: paint }]);
-    this.pose(0, null, null);
+    this.arms = new Copies(this.group, this.armAt, [{ name: 'knight-arm', geometry: showPart('arm', () => true), material: paint }]);
   }
 
-  /** At `elapsed` seconds, with somebody's eye at `eye` (world), or nobody by: the ones in `seen`, or all. */
-  pose(elapsed: number, eye: Vector3 | null, seen: Seen | null): void {
+  /** At `elapsed` seconds, with somebody's eye at `eye` (world): the ones in `seen`. */
+  pose(elapsed: number, eye: Vector3, seen: Seen): void {
+    this.place(elapsed, eye);
+    this.bodies.pose(this.bodyAt, seen);
+    this.arms.pose(this.armAt, seen);
+  }
+
+  /** Where each body and arm is. With nobody by they face the way they stand. */
+  private place(elapsed: number, eye: Vector3 | null): void {
     if (eye) worldToCastle(eye, _eye);
     this.spots.forEach((spot, i) => {
       const dx = eye ? _eye.x - spot.x : 0;
@@ -78,8 +85,6 @@ export class Knights {
       body.multiply(_turn.makeTranslation(0, Math.abs(Math.sin(beat / 2)) * 0.05 * hard, 0));
       this.armAt[i]!.copy(body).multiply(SHOULDER).multiply(_turn.makeRotationZ(-0.12 + Math.sin(beat) * 0.42 * hard));
     });
-    this.bodies.pose(this.bodyAt, seen);
-    this.arms.pose(this.armAt, seen);
   }
 }
 

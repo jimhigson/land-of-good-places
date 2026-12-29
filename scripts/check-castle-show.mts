@@ -54,6 +54,8 @@ show.root.traverse((node) => {
   const mesh = node as import('three').InstancedMesh;
   if (!mesh.isMesh) return;
   draws += 1;
+  // Before the park is ready it is in the scene for whoever looks, so three has to be able to leave it out.
+  if (!mesh.frustumCulled) wrong.push(`${mesh.name} is drawn wherever the camera looks`);
   const position = mesh.geometry.getAttribute('position');
   const count = mesh.isInstancedMesh ? mesh.count : 1;
   triangles += ((mesh.geometry.getIndex()?.count ?? position.count) / 3) * count;

@@ -114,8 +114,6 @@ export class CastleShow {
       const mesh = new Mesh(this.stood(some), paint);
       mesh.name = `castle-show:still-${i}`;
       mesh.receiveShadow = true;
-      // Asked by its box, in {@link showFor}: closer than three's own ball round it.
-      mesh.frustumCulled = false;
       return mesh;
     });
     const flames = new Mesh(this.stood(alight.drawn), toonMaterial(0xffffff, { vertexColors: true, glow: 1 }));
@@ -125,11 +123,10 @@ export class CastleShow {
     const toRoot = new Matrix4().copy(this.root.matrixWorld).invert();
     const suits = suitSpots(pass);
     this.suitsAt = suits.map(({ x, z, yaw }) => standing(new Vector3(x, SHOW_STAGE_Y + PLINTH, z), 1, toRoot).multiply(_place.makeRotationY(yaw)));
-    this.suits = new Copies(this.root, suits.length, [
+    this.suits = new Copies(this.root, this.suitsAt, [
       { name: 'suit', geometry: showPart('suit', (colour) => colour !== 'cloth'), material: paint },
       { name: 'suit-plume', geometry: showPart('suit', (colour) => colour === 'cloth'), material: toonMaterial(0xffffff, { glow: GLOW }), colours: suits.map(({ cloth }) => cloth) },
     ]);
-    this.suits.pose(this.suitsAt, null);
     const spots = knightSpots(pass);
     this.knights = new Knights(spots, GLOW, toRoot);
     this.root.add(this.knights.group);

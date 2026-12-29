@@ -1,6 +1,9 @@
 import { Color, Frustum, InstancedMesh, Matrix4, Sphere, Vector3, type BufferGeometry, type Camera, type Group, type Material } from 'three';
 import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
 
+/** How far any part of a copy gets from where it is to begin with, metres: a turn on the spot, or an arm's wave. */
+const STRAYS = 1.5;
+
 /** One of the shapes a thing is made of, and the colour each of its copies has over its own paint. */
 export interface CopiedShape {
   readonly name: string;
@@ -17,14 +20,13 @@ export class Copies {
   private readonly shapes: readonly { readonly mesh: InstancedMesh; readonly colours: readonly Color[] | null }[];
   private readonly reach: Sphere;
 
-  constructor(into: Group, many: number, shapes: readonly CopiedShape[]) {
+  /** `at`: where they stand to begin with, and never stray more than {@link STRAYS} from. */
+  constructor(into: Group, at: readonly Matrix4[], shapes: readonly CopiedShape[]) {
     this.reach = new Sphere();
     this.shapes = shapes.map(({ name, geometry, material, colours }) => {
-      const mesh = new InstancedMesh(geometry, material, many);
+      const mesh = new InstancedMesh(geometry, material, at.length);
       mesh.name = `castle-show:${name}`;
       mesh.userData[NOT_IN_SHADOW_MAP] = true;
-      // Asked a copy at a time, in {@link pose}.
-      mesh.frustumCulled = false;
       into.add(mesh);
       geometry.computeBoundingSphere();
       if (this.reach.isEmpty()) this.reach.copy(geometry.boundingSphere!);
@@ -33,6 +35,13 @@ export class Copies {
       own?.forEach((colour, i) => mesh.setColorAt(i, colour));
       return { mesh, colours: own };
     });
+    this.pose(at, null);
+    // One ball round all of them wherever they turn or wave, for three's own
+    // culling: which of them are in the picture is asked in {@link pose}.
+    for (const { mesh } of this.shapes) {
+      mesh.computeBoundingSphere();
+      mesh.boundingSphere!.radius += STRAYS;
+    }
   }
 
   /** Stands the copies at `at`, in the group's own frame, leaving out any not in `seen` (null: all of them). */
