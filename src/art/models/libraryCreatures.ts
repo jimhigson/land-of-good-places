@@ -102,6 +102,9 @@ const OWL_FACE_FOR: Readonly<Record<Expression, OwlFace>> = {
   surprised: 'shush',
   sad: 'neutral',
   frown: 'neutral',
+  sayOo: 'neutral',
+  sayAh: 'neutral',
+  sayEe: 'neutral',
 };
 
 /**
@@ -207,6 +210,9 @@ const DRAGON_FACE_FOR: Readonly<Record<Expression, DragonFace>> = {
   surprised: 'puff',
   sad: 'neutral',
   frown: 'neutral',
+  sayOo: 'neutral',
+  sayAh: 'neutral',
+  sayEe: 'neutral',
 };
 
 /** The front-most vertex of a node, in the asset's frame (its node transform applied). */
@@ -349,6 +355,9 @@ const CAT_FACE_FOR: Readonly<Record<Expression, CatFace>> = {
   surprised: 'happy',
   sad: 'asleep',
   frown: 'asleep',
+  sayOo: 'asleep',
+  sayAh: 'asleep',
+  sayEe: 'asleep',
 };
 
 /** **The library cat** — ginger, curled up asleep. 0.35 m to the tips of her ears. */
