@@ -16,36 +16,72 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Good Places" />
-    <!-- The game's first files not arriving leaves nothing of it running to say
-         so: she sat at the splash for good (seen 28 Dec 2026: Chromium dropped
-         two of them, cached and all, as a new build was being fetched). A page
-         never asks again for a file it was refused, so the page is opened
-         again: three times in a row at most, for a server that is down, and
-         not at all with no connection and no worker to answer, when it would
-         only open the browser's own error page. -->
+    <!-- One of the game's files not arriving: a page never asks again for a
+         script it was refused, so the page is opened again. Seen 28 Dec 2026
+         (Chromium dropped two of the first ones as a new build was being
+         fetched) and 29 Dec (just after a release, the host answered a script's
+         name with this page: `not_found_handling` in wrangler.jsonc).
+         WAITS_S is how many times in a row at most, and how long before each.
+         Not at all with no connection and no worker to answer, when it would
+         only open the browser's own error page. Said here because the first
+         script's own files can be the ones missing; `ui/bootFailure.ts` asks for
+         the same when a later one is, and `main.ts` clears the count once
+         everything the park needs is here. -->
     <script>
       (function () {
         var KEY = 'lgp-opened-again';
-        function isGame(event) {
-          return event.target && event.target.type === 'module';
+        var WAITS_S = [1, 3, 8, 15];
+        var opening = false;
+        function reload() {
+          location.reload();
         }
-        document.addEventListener('error', function (event) {
-          if (!isGame(event)) return;
-          if (!navigator.onLine && !(navigator.serviceWorker && navigator.serviceWorker.controller)) return;
+        // A worker from before 29 Dec 2026 can have kept this page under a
+        // script's name, and would give it her every time.
+        function dropWrongAnswers() {
+          if (!window.caches) return Promise.resolve();
+          return caches.keys().then(function (names) {
+            return Promise.all(names.map(function (name) {
+              return caches.open(name).then(function (cache) {
+                return cache.keys().then(function (asked) {
+                  return Promise.all(asked.map(function (request) {
+                    if (new URL(request.url).pathname.indexOf('/assets/') !== 0) return;
+                    return cache.match(request).then(function (kept) {
+                      if (/html/.test((kept && kept.headers.get('content-type')) || '')) return cache.delete(request);
+                    });
+                  }));
+                });
+              });
+            }));
+          });
+        }
+        window.lgpOpenAgain = function () {
+          if (opening) return true;
+          if (!navigator.onLine && !(navigator.serviceWorker && navigator.serviceWorker.controller)) return false;
+          var times;
           try {
-            var times = Number(sessionStorage.getItem(KEY) || 0);
-            if (times >= 3) return sessionStorage.removeItem(KEY);
+            times = Number(sessionStorage.getItem(KEY) || 0);
+            if (times >= WAITS_S.length) {
+              sessionStorage.removeItem(KEY);
+              return false;
+            }
             sessionStorage.setItem(KEY, String(times + 1));
           } catch (_) {
-            return;
+            return false;
           }
-          location.reload();
-        }, true);
-        document.addEventListener('load', function (event) {
-          if (!isGame(event)) return;
+          opening = true;
+          setTimeout(function () {
+            dropWrongAnswers().then(reload, reload);
+          }, WAITS_S[times] * 1000);
+          return true;
+        };
+        window.lgpAllHere = function () {
           try {
             sessionStorage.removeItem(KEY);
           } catch (_) {}
+        };
+        document.addEventListener('error', function (event) {
+          var what = event.target;
+          if (what && (what.type === 'module' || what.rel === 'stylesheet')) window.lgpOpenAgain();
         }, true);
       })();
     </script>

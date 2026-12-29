@@ -1116,6 +1116,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     SLIDE_STEPS_GLB.load(),
     CASTLE_SHOW_GLB.load(),
   ]);
+  window.lgpAllHere?.();
   return module.Game;
 }
 
