@@ -52,8 +52,9 @@
  * 4. **A reload that lands mid-download.** She is playing, a deploy lands, the
  *    poll starts the download (held), and *then* she reloads — once. Same
  *    assertions as 2.
- * 5. **A download that does not finish in time.** The gate waits for
- *    `FETCH_NEW_BUILD_WITHIN_MS`, then stands down and the build she already
+ * 5. **A download that stops.** Two files are held: all the others must come
+ *    meanwhile, and the gate's bar show it. One of the two is let go: the gate
+ *    waits for `FETCH_NEW_BUILD_WITHIN_MS` **from there**, then stands down and the build she already
  *    has boots — bounded, not hung. When the download does finish, she has
  *    been playing, so the gate asks rather than reloading under her.
  * 6. **A link the build she has does not answer.** She has a game; a deploy
@@ -155,13 +156,13 @@ const HELD_FOR_MS = 2_000;
  * How long, after the reload, the new build's install gets to reach the held
  * file. **The hold starts when the request arrives, not when the gate goes up.**
  *
- * Workbox installs its precache **one entry at a time**, in manifest order
- * (`PrecacheController.install`, "Cache entries one at a time"), and fetches
- * only what is not already cached. The entry chunk sits about half way down a
+ * The worker stores its files six at a time (one, when this was measured), in
+ * manifest order (`src/worker/sw.ts`), and fetches only what is not already
+ * cached. The entry chunk sits about half way down a
  * 111-entry manifest, behind some thirty files that change on every deploy —
  * about 3 MB, the parks and the big lazy chunks, all carrying `APP_VERSION`.
  * So the held request arrives only once all of those have been fetched and
- * written, one after another: measured 17 Dec 2026 on an idle Mac, 100–170 ms
+ * written, measured 17 Dec 2026 on an idle Mac, 100–170 ms
  * after the reload, behind 32 other requests. On a loaded runner it can be
  * seconds, and on PR #936's efdf3cc the check asked "did it arrive?" a fixed
  * `HELD_FOR_MS` after the gate went up, found the install still on its way
@@ -235,7 +236,7 @@ const MIME: Readonly<Record<string, string>> = {
  *
  * `hold` is a slow network made deterministic: a request for exactly that path
  * is not answered until {@link Server.release}. Holding **one** file is enough
- * to hold a whole install open (workbox's precache install finishes only when
+ * to hold a whole install open (the worker's install finishes only when
  * every entry has arrived), and it leaves the browser's other connections to
  * this host free — holding everything would starve `version.txt` and `sw.js`
  * of a connection, and measure that instead of the app.
@@ -248,6 +249,8 @@ const MIME: Readonly<Record<string, string>> = {
 interface Server {
   root: string;
   hold: string | null;
+  /** A second file held, until {@link Server.releaseToo}. */
+  holdToo: string | null;
   /** The next request for a path beginning so is cut off, once. */
   drop: string | null;
   /** Every request for a path beginning so is cut off. */
@@ -259,14 +262,17 @@ interface Server {
   /** Every request for the held path that arrived while it was held. */
   readonly heldRequests: number[];
   release(): void;
+  releaseToo(): void;
   close(): Promise<void>;
 }
 
 async function startServer(initialRoot: string): Promise<Server> {
   const parked: Array<() => void> = [];
+  const parkedToo: Array<() => void> = [];
   const state: Server = {
     root: initialRoot,
     hold: null,
+    holdToo: null,
     drop: null,
     dropEvery: null,
     pageInstead: null,
@@ -275,6 +281,10 @@ async function startServer(initialRoot: string): Promise<Server> {
     release() {
       state.hold = null;
       for (const answer of parked.splice(0)) answer();
+    },
+    releaseToo() {
+      state.holdToo = null;
+      for (const answer of parkedToo.splice(0)) answer();
     },
     close: () => new Promise<void>((resolve) => http_.close(() => resolve())),
   };
@@ -327,6 +337,10 @@ async function startServer(initialRoot: string): Promise<Server> {
     if (state.hold !== null && url.pathname === state.hold) {
       state.heldRequests.push(Date.now());
       parked.push(answer);
+      return;
+    }
+    if (state.holdToo !== null && url.pathname === state.holdToo) {
+      parkedToo.push(answer);
       return;
     }
     answer();
@@ -1060,7 +1074,10 @@ async function runEngine(
     // ---- 5. A download that does not finish in time: bounded, then it asks.
     if (phases.has(5)) {
       await drawn();
-      deploy(true, '5. deploy, download stalls');
+      const to = deploy(true, '5. deploy, download stalls');
+      const later = fs.readdirSync(path.join(to.dir, 'assets')).filter((name) => name.endsWith('.js') && name !== to.entry && !fs.existsSync(path.join(current.dir, 'assets', name)));
+      assert(later.length > 20, `5. the new build has only ${later.length} scripts of its own, so files coming together were not exercised`);
+      server.holdToo = `/assets/${later[0]}`;
       const reloadedAt = Date.now();
       await page.reload({ waitUntil: 'load' });
       const waitingFor = await until(GATE_UP_WITHIN_MS, (r) => r.gate !== 'down');
@@ -1069,9 +1086,23 @@ async function runEngine(
         waitingFor.gate === 'getting',
         `5. the gate is "${waitingFor.gate}" one reload after a deploy; expected it up and on its way`,
       );
+      // Two files are held, and neither may hold up the others: they come several at a time, and the bar shows it.
+      const barAt = (): Promise<number> => page.evaluate(() => Number(document.querySelector<HTMLElement>('.update-gate-bar:not([hidden])')?.getAttribute('aria-valuenow') ?? -1));
+      let bar = await barAt();
+      while (bar < 90 && Date.now() < reloadedAt + FETCH_NEW_BUILD_WITHIN_MS / 2) {
+        await page.waitForTimeout(100);
+        bar = await barAt();
+      }
+      trace.push(`>>> 5. two files held, and the bar is at ${bar}%`);
+      assert(bar >= 90 && bar < 100, `5. with two files held the bar on the gate is at ${bar}% (-1: there is none): one slow file holds up all the others`);
+      // One of the two comes late: the wait starts again from there.
+      await page.waitForTimeout(Math.max(0, reloadedAt + FETCH_NEW_BUILD_WITHIN_MS / 2 - Date.now()));
+      server.releaseToo();
+      const movedAt = Date.now();
       const giveUpBound = FETCH_NEW_BUILD_WITHIN_MS + 15_000;
       const gaveUp = await until(giveUpBound, (r) => r.gate === 'down');
       const stoodDownAfter = Date.now() - reloadedAt;
+      const stillFor = Date.now() - movedAt;
       // The build she has must then actually start, not sit behind a dead gate.
       const booted = await bootedSinceLastNavigation();
       line('5. gave up waiting', gaveUp, `after ${stoodDownAfter} ms; park booted=${since(seen.boots, reloadedAt)}`);
@@ -1080,6 +1111,7 @@ async function runEngine(
         `5. the download never finished and the gate did not stand down within ${giveUpBound / 1000}s ` +
           `(${JSON.stringify(gaveUp)}) — a slow network must fall back to the build she has, not hang`,
       );
+      assert(stillFor >= FETCH_NEW_BUILD_WITHIN_MS, `5. the gate gave up ${(stillFor / 1000).toFixed(1)}s after a file of the new build arrived; it waits as long as they keep coming`);
       assert(booted && since(seen.boots, reloadedAt) === 1, '5. the gate stood down but the park she has did not boot');
 
       // Now she is playing the build she had, and the download finally lands.
