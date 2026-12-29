@@ -4,7 +4,6 @@ import type { CoasterRoute } from '../coaster/route';
 import type { BoothRelocator } from '../stallsFeature';
 import type { WorldPhase } from '../worldPhase';
 import type { ParkBoundaryOptions } from '../boundary';
-import type { FerrisExit } from '../../minigames/ferrisWheel/exit';
 import type { Vector3 } from 'three';
 import type { SlideLeg } from '../slide/supports';
 import type { CruiserPylon } from '../coaster/pylons';
@@ -71,8 +70,6 @@ export interface ParkSolver {
   ): WorldPhase;
   /** Every bridge's footprint, searched against the real, mostly-built collision world. */
   bridgeFootprints(crossings: readonly LevelCrossing[], real: RealWorldQuery): PlannedFootprint[];
-  /** Where a ferris wheel rider steps off. */
-  ferrisExit(): FerrisExit;
   /** Where the slide's legs stand. */
   slideLegs(points: readonly Vector3[], isClear: (x: number, z: number, radius: number) => boolean): SlideLeg[];
   /** Where the Sky Cruiser's station stands, searched against the world as it stands. */

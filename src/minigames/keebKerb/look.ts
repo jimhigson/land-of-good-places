@@ -1,9 +1,14 @@
+import { hexToCss, PALETTE } from '../../core/palette';
+
 /**
  * **What Keeb-Kerb looks like — the one owner** (issue #791).
  *
- * Jim's design, 2 December 2026: *"Keeb-Kerb should look like Kirby, but be
- * yellow and pink checks."* So Keeb-Kerb is a round, puffy ball covered in a
- * butter-yellow and bubblegum-pink checkerboard.
+ * A round, puffy ball in four colours. Jim, 29 December 2026: *"change
+ * Keeb-Kerb's colours everywhere to be based on a 4-way split now, split like
+ * a pie chart with 4 equal segments. These should be pink, yellow, red, green
+ * clockwise from top-left."* (Until then he was in yellow and pink checks.)
+ * That is as you look him in the face: an upright and a level cut, right
+ * through him, so his back has the same four the other way round.
  *
  * Round and puffy is the genre. What keeps it ours, and not a copy of anyone
  * else's puffball, is everything else:
@@ -16,27 +21,41 @@
  * Everything that draws Keeb-Kerb reads from here: the game
  * (`keebKerb/hero.ts`), the exclusive keychain (`art/models/keychains.ts`,
  * which loads at boot), the arcade's art, and the Keeb-Kerb pet (#799). So this
- * file is a **leaf**: plain numbers, no three.js, no imports at all. Recolour or
+ * file is a **leaf**: plain numbers off the palette, no three.js. Recolour or
  * reshape it here, and every one of them follows.
  *
  * Sizes are in **body widths** (the ball is 1 wide), so whoever draws it picks
  * the scale and the proportions come along.
  */
+
+/** His quarters' names, clockwise from the top left as you look him in the face: the order of every `quarters` below. */
+export const QUARTERS = ['topLeft', 'topRight', 'bottomRight', 'bottomLeft'] as const;
+/** A colour for each of {@link QUARTERS}. */
+export type Quartered = readonly [number, number, number, number];
+
+/** Which of {@link QUARTERS} a place on him is in: `x` as he faces +Z (so + is your right), `y` up, from where the cuts cross. */
+export function quarterAt(x: number, y: number): 0 | 1 | 2 | 3 {
+  return y > 0 ? (x < 0 ? 0 : 1) : x < 0 ? 3 : 2;
+}
+
+/** Fills the canvas's clip with his four quarters, the cuts crossing at (`cx`, `cy`), out to `reach`: for any drawing of him. */
+export function fillQuarters(ctx: CanvasRenderingContext2D, cx: number, cy: number, reach: number, quarters: Quartered = KEEB_KERB_LOOK.quarters): void {
+  for (const x of [-1, 1]) {
+    for (const y of [-1, 1]) {
+      ctx.fillStyle = hexToCss(quarters[quarterAt(x, y)]);
+      ctx.fillRect(x < 0 ? cx - reach : cx, y > 0 ? cy - reach : cy, reach, reach);
+    }
+  }
+}
+
 export const KEEB_KERB_LOOK = {
-  /** The checkerboard over the whole ball: the light squares, butter yellow. */
-  checkA: 0xffe27a,
-  /** …and the dark squares, bubblegum pink. */
-  checkB: 0xff8fbf,
-  /**
-   * One colour standing for the whole body, for anything too small to show
-   * checks (an icon, a far-away sprite) and for tinting the body's outline.
-   */
-  body: 0xffb79c,
-  /** The floppy ears' outsides: a deeper pink than the checks, so they read against them. */
+  /** The ball: pink, yellow, red, green, in {@link QUARTERS}' order. */
+  quarters: [PALETTE.keebPink, PALETTE.keebYellow, PALETTE.keebRed, PALETTE.keebGreen] as Quartered,
+  /** The floppy ears' outsides: a deeper pink than his pink quarter, so they read against it. */
   bodyShade: 0xf2689f,
   /** The inside of the floppy ears, pale lemon. */
   earInner: 0xfff2b3,
-  /** The face patch on the front of the ball, cream: it keeps the face readable on the busy checks. */
+  /** The face patch on the front of the ball, cream: it keeps the face readable over the four colours. */
   face: 0xfff6e2,
   /** The two round cheek blushes on the face patch, rose. */
   cheek: 0xff9bb3,
@@ -46,7 +65,7 @@ export const KEEB_KERB_LOOK = {
   eyeShine: 0xffffff,
   /** The little smile, and the open mouth when inhaling. */
   mouth: 0x7a2f4a,
-  /** The boots, mint: cool against the warm checks. */
+  /** The boots, mint: cool against his red, and bluer than his green. */
   boot: 0x4fcfb8,
   /** The cuff round the top of each boot. */
   bootCuff: 0xfff6e2,
@@ -60,13 +79,6 @@ export const KEEB_KERB_LOOK = {
   shape: {
     /** Ball height over width: a shade under 1, so it sits a little squashed and puffy. */
     bodyHeight: 0.96,
-    /**
-     * Checks around the ball's middle; must be even, so the pattern meets
-     * itself. Rows from top to bottom are half this, which makes the squares
-     * square at the middle. 8 gives four big checks across the front, chunky
-     * enough to read at game scale.
-     */
-    checksAround: 8,
     /** The cream face patch: width and height of its oval. */
     faceWidth: 0.62,
     faceHeight: 0.44,

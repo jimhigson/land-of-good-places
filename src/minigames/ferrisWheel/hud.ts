@@ -70,12 +70,12 @@ const STYLES = /* css */ `
 }
 
 /* A phone on its side is not tall enough for the words and the show one over the other: as high as they go,
-   and to the left of the way out (.ride-end). */
+   and to the left of the way out (.leave-x). */
 @media (orientation: landscape) and (max-height: 500px) {
   .fw-shout {
     top: calc(env(safe-area-inset-top, 0px) + 0.375rem);
-    max-width: calc(100% - 13rem);
-    margin-right: 12rem;
+    max-width: calc(100% - 6rem);
+    margin-right: 5rem;
     font-size: 1.125rem;
   }
 }

@@ -44,7 +44,7 @@ export interface Fetching {
 }
 
 /** How hard a fetching turn may push, radians a second a second: the cars must not swing to their stops. */
-const FETCH_PUSH = 0.26;
+const FETCH_PUSH = 0.32;
 
 /** Turns the wheel `by` radians from `angle` at time `from`, where it was going `speed`; it comes to rest there. */
 export function fetching(from: number, angle: number, by: number, speed: number): Fetching {

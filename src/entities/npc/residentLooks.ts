@@ -1,7 +1,8 @@
 import { PALETTE } from '../../core/palette';
 import type { Rng } from '../../core/mathUtils';
 import { ART } from '../../art/style/artPalette';
-import { crowdHair } from '../../art/models/kidLooks';
+import { isFootball } from '../../art/models/shirts';
+import { crowdClothes, crowdHair } from '../../art/models/kidLooks';
 import { KID_SKIN_TONES, type KidOptions } from '../../art/models/kid';
 import type { CharacterColours } from '../CharacterModel';
 
@@ -70,11 +71,13 @@ export function residentLook(rng: Rng, index: number): { readonly colours: Chara
   const hairStyle = rng.pick(HAIR_STYLES);
   const backpack = rng.chance(0.5);
   const backpackColour = rng.pick(OUTFITS);
+  const clothes = crowdClothes(index);
   return {
     // A resident's arms match her shirt — the plain, single-colour look
     // `createKid` gave these children before `CharacterModel` (which asks for
     // both) took over building them.
     colours: { skin, hair, outfit, outfitArms: outfit, shoe: PALETTE.shoe },
-    options: { hairStyle, backpack, backpackColour },
+    // No bag over the name on a football shirt's back.
+    options: { hairStyle, backpack: backpack && !isFootball(clothes.shirt), backpackColour, clothes },
   };
 }

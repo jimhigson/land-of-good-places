@@ -11,6 +11,7 @@ import { spookyHouseDoorBand } from '../world/spookyHouse/layout';
 import { standOnSphere, terrainHeight } from '../world/terrain';
 import { highlightObject } from '../world/highlight';
 import type { KeeperFace } from '../world/KeeperFaces';
+import type { Talker } from '../world/ferrisWheel/boothTalk';
 import { createTicketBoothProp } from '../world/ticketBooth/prop';
 import { createFerrisKioskProp } from './ferrisWheel/kioskProp';
 import { KEEB_HOUSE_TOP_Y } from '../world/keebHouse/dimensions';
@@ -18,7 +19,8 @@ import { KEEB_HOUSE_MODEL } from '../world/keebHouse/model';
 import { SPOOKY_HOUSE_MODEL } from '../world/spookyHouse/model';
 import { chunkPart } from '../world/lazyChunks';
 import type * as DodgemsModule from './dodgems/Dodgems';
-import type * as KeebDinnerModule from './keebDinner/KeebDinner';
+import type * as KeebStoriesModule from './keebStories/KeebStories';
+import { takeStory } from './keebStories/names';
 import type * as SpookyHouseModule from './spookyHouse/SpookyHouse';
 import type * as WaterFightModule from './waterFight/WaterFight';
 
@@ -31,7 +33,7 @@ import type * as WaterFightModule from './waterFight/WaterFight';
  */
 const DODGEMS = chunkPart<typeof DodgemsModule>('the dodgems', 'src/minigames/dodgems/Dodgems.ts', () => import('./dodgems/Dodgems'));
 const SPOOKY_HOUSE = chunkPart<typeof SpookyHouseModule>('the spooky house', 'src/minigames/spookyHouse/SpookyHouse.ts', () => import('./spookyHouse/SpookyHouse'));
-const KEEB_DINNER = chunkPart<typeof KeebDinnerModule>("dinner at Keeb-Kerb's", 'src/minigames/keebDinner/KeebDinner.ts', () => import('./keebDinner/KeebDinner'));
+const KEEB_STORIES = chunkPart<typeof KeebStoriesModule>("Keeb-Kerb's stories", 'src/minigames/keebStories/KeebStories.ts', () => import('./keebStories/KeebStories'));
 const WATER_FIGHT = chunkPart<typeof WaterFightModule>('the water fight', 'src/minigames/waterFight/WaterFight.ts', () => import('./waterFight/WaterFight'));
 import { STALL_PICK_RADIUS, STALL_PLACEMENTS, STALL_STANDS_BY_ID } from './stallPlacement';
 import type { LiveModels, StallDefinition } from './types';
@@ -143,7 +145,7 @@ function stallsNow(): readonly StallDefinition[] {
   {
     id: 'keebHouse',
     // A house in the wood (Jim, 26 Dec 2026): he asks her in at the door
-    // (`world/keebHouse/host.ts`), and dinner is behind the curtain.
+    // (`world/keebHouse/host.ts`), and one of his stories is behind the curtain.
     title: "Keeb-Kerb's House",
     chip: 'Come in!',
     chipLift: KEEB_HOUSE_TOP_Y + 1.1,
@@ -161,7 +163,7 @@ function stallsNow(): readonly StallDefinition[] {
     accent: PALETTE.markerPink,
     stripe: PALETTE.markerLemon,
     ...STALL_PLACEMENTS.keebHouse,
-    create: () => KEEB_DINNER.load().then((m) => m.createKeebDinner()),
+    create: () => KEEB_STORIES.load().then((m) => m.createKeebStory(takeStory())),
   },
   {
     id: 'dodgems',
@@ -410,6 +412,11 @@ export class MiniGameStalls implements GameSystem {
     this.props[this.stalls.findIndex((stall) => stall.definition.id === id)]?.openDoor?.(share);
   }
 
+  /** The keeper of a booth that talks to her. */
+  talkerAt(id: string): Talker | null {
+    return this.props[this.stalls.findIndex((stall) => stall.definition.id === id)]?.talker ?? null;
+  }
+
   attachPlayer(player: Player): void {
     this.player = player;
   }
@@ -474,6 +481,8 @@ interface BoothProp {
   readonly root: Group;
   /** Where its keeper looks. */
   readonly keeperFace?: KeeperFace;
+  /** Its keeper, for a talk with her (`world/ferrisWheel/boothTalk.ts`). */
+  readonly talker?: Talker;
   /**
    * `elapsed` for idle animation that keeps breathing behind the pause screen
    * (a flag's flutter); `dt` for anything that should hold still when the

@@ -13,7 +13,7 @@ import type { Dust } from './dust';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { FIRE_LEFT_BEHIND, HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
 import { closeBy, justBefore, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
-import { FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
+import { FERRIS_TALK, FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
 import { fitOutsideView, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
 import { type CarKind, CAR_COUNT, PLAYER_FEET_Y, PLAYER_SEAT_X, PLAYER_SEAT_Z, carKindAt } from '../../minigames/ferrisWheel/carPlan';
 import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
@@ -23,6 +23,7 @@ import type { FriendId, SpaceFriend } from '../../minigames/ferrisWheel/friends'
 import type { SpaceShow } from '../../minigames/ferrisWheel/space';
 import type { Sparks } from '../../minigames/ferrisWheel/sparks';
 import type { Sparks as Fire } from '../../art/effects/flyingSparks';
+import { SPACE_ALIEN_GLB } from '../../art/models/spaceAlien';
 import { FERRIS_SHOW } from '../interiors';
 
 /**
@@ -32,6 +33,11 @@ import { FERRIS_SHOW } from '../interiors';
  */
 const STAND_UPRIGHT = { off: 7.5, round: 0 } as const;
 const STAND_WIDE = { off: 12, round: -2.05 } as const;
+/** How far from the booth `/ferris` starts her, metres. */
+const WALK_UP = 4.6;
+
+/** Seconds into the park before the alien's model is fetched: the park has opened by then. */
+const FETCH_ALIEN_AFTER = 10;
 
 /** How far she may have moved since her press for the first boarding to still go ahead, in metres. */
 const BOARD_STAY_RADIUS = 1;
@@ -262,6 +268,7 @@ export class FerrisWheelRide implements GameSystem {
   private readonly turn = new Quaternion();
   private dust: Dust | null = null;
   private alien: SpaceFriend | null = null;
+  private alienAsked = false;
   private ripika: SpaceFriend | null = null;
   private nebula: SpaceFriend | null = null;
   private turtles: SpaceFriend | null = null;
@@ -360,11 +367,20 @@ export class FerrisWheelRide implements GameSystem {
     this.space = createSpaceShow();
     this.show.add(this.space.root);
 
-    this.alien = createAlienSaucer();
     this.ripika = createSpaceRipika();
     this.nebula = createSweetieNebula(this.calm);
     this.turtles = createSpaceTurtles();
-    this.show.add(this.alien.root, this.ripika.root, this.nebula.root, this.turtles.root);
+    this.show.add(this.ripika.root, this.nebula.root, this.turtles.root);
+    const visit = this.visits;
+    const comeAlien = (): void => {
+      // It may land after she has got out, or on a later ride.
+      if (this.alien || !this.space || visit !== this.visits) return;
+      this.alien = createAlienSaucer();
+      this.show.add(this.alien.root);
+    };
+    // Not here yet, it joins her on the way up; not to be had, she rides without it.
+    if (SPACE_ALIEN_GLB.loaded) comeAlien();
+    else SPACE_ALIEN_GLB.load().then(comeAlien).catch((error: unknown) => console.warn('Land of Good Places: no alien on this ride', error));
 
     this.sparks = createSparks();
     this.show.add(this.sparks.root);
@@ -565,6 +581,23 @@ export class FerrisWheelRide implements GameSystem {
     return this.wanted !== null;
   }
 
+  /** `/ferris`: stands her a short run from the booth, so that she is seen running up to it. */
+  requestWalkUp(): boolean {
+    const player = this.player;
+    if (!player || player.riding) return false;
+    const { facing } = FERRIS_WHEEL_EXIT;
+    for (let step = 0; step < 40; step += 1) {
+      const out = WALK_UP - Math.floor(step / 8) * 0.5;
+      const bearing = facing + Math.ceil((step % 8) / 2) * (step % 2 ? 0.15 : -0.15);
+      const x = FERRIS_TALK.x + Math.sin(bearing) * out;
+      const z = FERRIS_TALK.z + Math.cos(bearing) * out;
+      if (!this.physics.groundClear(x, z, PLAYER_RADIUS, KID_HEIGHT)) continue;
+      player.teleport(x, z, bearing + Math.PI);
+      return true;
+    }
+    return false;
+  }
+
   /** The next ride begins just before this friend in space comes up (`/ferris?see=alien`), in whichever car is at the pad if none was asked for. */
   askToSee(friend: string): boolean {
     const at = justBefore(friend);
@@ -607,6 +640,13 @@ export class FerrisWheelRide implements GameSystem {
 
   /** Asks her which car (`Game` puts the pictures up). Absent: she gets into the one at the launch pad. */
   onChoose: ((last: CarKind | null, pick: (kind: CarKind) => void) => void) | null = null;
+  /** The keeper has sent her in to her car, so she need not stay where she chose it; and she is still on her way. */
+  held: () => boolean = () => false;
+  walkingIn: () => boolean = () => false;
+  /** Her car is coming, or it is about to have her. */
+  get boarding(): boolean {
+    return this.coming !== null || this.fetchingShow || this.riding;
+  }
   /** The kind she chose last, lit the next time. */
   private last: CarKind | null = null;
   /** The car being brought round for her, and where she stood when she asked. */
@@ -631,8 +671,8 @@ export class FerrisWheelRide implements GameSystem {
   private awaitCar(): void {
     const { coming } = this;
     if (!coming) return;
-    if (!stillAtTheKiosk(this.player, coming.from)) this.coming = null;
-    else if (!this.world.bringingCar()) {
+    if (!this.held() && !stillAtTheKiosk(this.player, coming.from)) this.coming = null;
+    else if (!this.world.bringingCar() && !this.walkingIn()) {
       this.coming = null;
       this.board();
     }
@@ -720,6 +760,10 @@ export class FerrisWheelRide implements GameSystem {
     // that is `wheelProp`'s job and happens through `AnchorPlots`. Nothing here
     // costs a frame unless a child is actually aboard.
     this.awaitCar();
+    if (!this.alienAsked && context.elapsed > FETCH_ALIEN_AFTER) {
+      this.alienAsked = true;
+      SPACE_ALIEN_GLB.load().catch(() => undefined);
+    }
     if (!this.riding) return;
 
     const dt = context.dt;
@@ -838,8 +882,8 @@ export class FerrisWheelRide implements GameSystem {
     this.cardTime = -1;
 
     // The wheel's planned exit — checked by `endRide`'s put-down rule.
-    const { x, z } = FERRIS_WHEEL_EXIT;
-    this.player?.endRide({ x, y: terrainHeight(x, z), z });
+    const { x, z, facing } = FERRIS_WHEEL_EXIT;
+    this.player?.endRide({ x, y: terrainHeight(x, z), z, facing });
     this.onMoment?.({ kind: 'end' });
 
     if (this.onRideChange) this.onRideChange(false);
@@ -903,7 +947,7 @@ export class FerrisWheelRide implements GameSystem {
     return this.riding;
   }
 
-  /** Escape, B, Backspace, the End ride button (`Game.endableRide`). */
+  /** Escape, B, Backspace, the ✕ (`Game.endableRide`). */
   endRide(): void {
     this.leave();
   }

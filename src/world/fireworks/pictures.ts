@@ -1,4 +1,4 @@
-import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
+import { KEEB_KERB_LOOK, quarterAt } from '../../minigames/keebKerb/look';
 import { CAR_GAP, CARRIAGE_LENGTH } from '../train/trainModel';
 import { CAR_FLOOR_Y, LOCO_BODY_TOP_Y } from '../train/trainDimensions';
 import type { PictureKind } from './programme';
@@ -21,13 +21,11 @@ export interface PicturePoint {
   readonly dot?: number;
   /** On a turning wheel: its place off the wheel's middle, which is then `x`, `y`. */
   readonly spoke?: readonly [number, number];
-  /** Of a picture that goes along, a part that stays. */
-  readonly still?: boolean;
 }
 
 export interface Drawing {
   readonly points: readonly PicturePoint[];
-  /** Its wheels' radius, or 0 for a picture that stays where it is. */
+  /** Its wheels' radius, or 0 for a picture with none. */
   readonly wheel: number;
   /** Where its smoke comes from. */
   readonly funnel?: readonly [number, number];
@@ -116,39 +114,47 @@ class Pen {
 
 const WHITE = 0xffffff;
 
-/** Keeb-Kerb, one body wide (`keebKerb/look.ts`): his checks as sparse dots, round a clear face. */
+/** A thing's own colour as light: as bright, with most of its white taken out, which light adds back. */
+function asLight(colour: number): number {
+  const parts = [colour >> 16, (colour >> 8) & 255, colour & 255];
+  const white = Math.min(...parts) * 0.75;
+  const most = Math.max(...parts);
+  return parts.reduce((all, part) => all * 256 + Math.round(((part - white) * most) / (most - white)), 0);
+}
+
+/** How big the dots are that fill his quarters. */
+export const KEEB_FILL = 1.2;
+
+/** Keeb-Kerb, one body wide (`keebKerb/look.ts`): his four quarters as sparse dots, round a clear face. */
 function keeb(): Drawing {
   const pen = new Pen();
   const { shape, hero } = KEEB_KERB_LOOK;
-  const yellow = 0xffc52e;
-  const pink = 0xff4f9e;
+  const glow = KEEB_KERB_LOOK.quarters.map(asLight);
   const tall = shape.bodyHeight / 2;
-  const faceY = -tall + hero.faceY * tall * 2;
-  /** The check a place on the front of the ball is in: four across, four down. */
-  const check = (x: number, y: number): number => {
-    const up = Math.asin(Math.max(-1, Math.min(1, y / tall)));
-    const round = Math.asin(Math.max(-1, Math.min(1, (x * 2) / Math.max(0.01, Math.cos(up)))));
-    const column = Math.min(3, Math.floor((round / Math.PI + 0.5) * 4));
-    const row = Math.min(3, Math.floor((up / Math.PI + 0.5) * 4));
-    return (column + row) % 2 === 0 ? yellow : pink;
-  };
-  pen.line(arc(0, 0, 0.5, tall), check, 0.032);
+  // His face a little smaller and higher than it is on him, so his lower quarters are as plain as his upper two.
+  const small = 0.82;
+  const faceY = -tall + hero.faceY * tall * 2 + 0.05;
+  const faceWide = (hero.faceWidth / 2) * small;
+  const faceHigh = (hero.faceHeight / 2) * small;
+  /** The colour of the quarter a place on the front of him is in. */
+  const quarter = (x: number, y: number): number => glow[quarterAt(x, y)]!;
+  pen.line(arc(0, 0, 0.5, tall), quarter, 0.032);
   const step = 0.062;
-  for (let j = -8; j <= 8; j += 1) {
-    for (let i = -8; i <= 8; i += 1) {
+  for (let j = -9; j <= 8; j += 1) {
+    for (let i = -9; i <= 8; i += 1) {
       const x = (i + 0.5) * step;
-      const y = j * step;
+      const y = (j + 0.5) * step;
       if (Math.hypot(x / 0.46, y / (tall - 0.04)) > 1) continue;
-      if (Math.hypot(x / (hero.faceWidth / 2 + 0.035), (y - faceY) / (hero.faceHeight / 2 + 0.035)) < 1) continue;
-      pen.dot(x, y, check(x, y), { dot: 1.05 });
+      if (Math.hypot(x / (faceWide + 0.035), (y - faceY) / (faceHigh + 0.035)) < 1) continue;
+      pen.dot(x, y, quarter(x, y), { dot: KEEB_FILL });
     }
   }
-  pen.line(arc(0, faceY, hero.faceWidth / 2, hero.faceHeight / 2), 0xffe9c0, 0.036, { dot: 0.8 });
+  pen.line(arc(0, faceY, faceWide, faceHigh), 0xffe9c0, 0.036, { dot: 0.8 });
   for (const side of [-1, 1]) {
-    const eye = side * hero.eyeApart;
-    pen.line(arc(eye, faceY + 0.05, hero.eyeWidth / 2, hero.eyeHeight / 2), 0x9fd0ff, 0.034, { dot: 0.9 });
-    pen.dot(eye + 0.028, faceY + 0.085, WHITE, { dot: 1.7 });
-    for (const [x, y] of [[0, 0], [0.03, 0], [-0.03, 0], [0, 0.03], [0, -0.03]] as const) pen.dot(side * 0.275 + x, faceY - 0.075 + y, 0xff4b6e, { dot: 0.8 });
+    const eye = side * hero.eyeApart * small;
+    pen.line(arc(eye, faceY + 0.04, hero.eyeWidth * 0.45, hero.eyeHeight * 0.45), 0x9fd0ff, 0.034, { dot: 0.9 });
+    pen.dot(eye + 0.028, faceY + 0.07, WHITE, { dot: 1.7 });
+    for (const [x, y] of [[0, 0], [0.03, 0], [-0.03, 0], [0, 0.03], [0, -0.03]] as const) pen.dot(side * 0.21 + x, faceY - 0.075 + y, 0xff4b6e, { dot: 0.8 });
     // An ear, hanging from the top of his head down past his middle, and its lemon inside.
     const ear = smooth([[0.33, 0.37], [0.5, 0.43], [0.66, 0.3], [0.76, 0.05], [0.76, -0.2], [0.66, -0.3], [0.56, -0.2], [0.53, 0]]);
     const inside = smooth([[0.55, 0.3], [0.64, 0.12], [0.66, -0.12]]);
@@ -161,7 +167,7 @@ function keeb(): Drawing {
     pen.line([[side * 0.21 - 0.11, -0.525], [side * 0.21 + 0.11, -0.525]], 0xffe9c0, 0.036, { dot: 0.8 });
   }
   pen.line([[0, tall + 0.02], [0, 0.65]], 0x35c235, 0.036);
-  pen.line(arc(0, faceY - 0.055, 0.085, 0.085, Math.PI * 1.08, Math.PI * 1.92), 0xff5a78, 0.03);
+  pen.line(arc(0, faceY - 0.05, 0.075, 0.075, Math.PI * 1.08, Math.PI * 1.92), 0xff5a78, 0.03);
   return pen.done();
 }
 
@@ -187,7 +193,7 @@ function ripika(): Drawing {
     const eye = side * 0.38;
     pen.line(arc(eye, -0.12, 0.2, 0.255), 0x9fd0ff, gap * 0.9);
     pen.dot(eye - 0.06, 0, WHITE, { dot: 2.4 });
-    pen.dot(eye + 0.07, -0.23, WHITE, { dot: 1.2 });
+    pen.dot(eye + 0.07, -0.23, WHITE, { dot: KEEB_FILL });
     // A cheek: a red disc.
     for (const [r, many] of [[0.145, 11], [0.075, 5]] as const) {
       for (let i = 0; i < many; i += 1) pen.dot(side * 0.62 + Math.cos((i / many) * TAU) * r, -0.43 + Math.sin((i / many) * TAU) * r, 0xff2f2a);
@@ -263,9 +269,9 @@ function train(): Drawing {
     for (const eye of [0, 0.16]) pen.dot(child + eye, y + 0.02, WHITE, { dot: 0.8 });
     wheel((left + right) / 2 + side * 0.68, mint);
   }
-  // The rail it runs on stays where it is, so it is seen to go.
+  // The rail it runs on.
   const rail = up(CAR_FLOOR_Y) - 0.28 - wheelR - 0.12;
-  pen.line([[left - 0.5, rail], [2.8, rail]], 0xb9a2ff, 0.3, { dot: 0.7, still: true });
+  pen.line([[left - 0.5, rail], [2.8, rail]], 0xb9a2ff, 0.3, { dot: 0.7 });
   return pen.done(wheelR, [1.26, up(tip) + 0.2]);
 }
 
