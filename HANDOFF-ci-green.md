@@ -78,9 +78,12 @@ life of the page: `import('./main')` then fails with `main` itself there (200 fr
 `check:boot-chunk`: the page asks by `preload as=script`, and loads itself again, once a minute at most, when its own
 first script is dropped. Reloaded in turn on CI, 2,059 boots each: main's page 60 never reached the game (43 with the
 card, 17 hung); with plain preloads 14, all hung, in the first script's own files, which the reload is for.
+Then, 1,830 boots each: plain preloads 6 hung; with the reload none, 6 of them having loaded again.
 `fix/ci-green-probe` is that probe: not for main.
 
 - mouse-hover's walking pet: the click landed where it had been, or on its own button, 3 times in 8. It is clicked once it
   has stood still for 15 frames, with the park under the mouse: 10 of 10.
-- invite-pets' "closed halfway" case threw (an argument I left out in an earlier round): fixed. On CI once, the Keeb-Kerb by pad
-  "never ended" with the Cute-o-dex open, and the bunny was 61% seen: not seen again in 3 runs here; cause not known.
+- invite-pets' "closed halfway" case threw (an argument I left out in an earlier round): fixed. **Still red on CI, shard 8, cause not known**: in two runs
+  of two, some wild pets are only 29 to 63% seen when they are asked and their faces hidden (one pet in the first run,
+  four in the second), and one scene never ended, its Cute-o-dex card still up after 28 s of E and C (Keeb-Kerb by pad;
+  the axolotl by touch). Every run here passes (5 of 5 of those cases). It may be a card she could not close.
