@@ -149,7 +149,7 @@ interface CrowdName {
 const crowdNames: CrowdName[] = [];
 
 let sheet: CanvasTexture | null = null;
-/** The one picture sheet: six fronts, and the crowds' names. */
+/** The one picture sheet: every front, and the crowds' names. */
 function shirtSheet(): CanvasTexture {
   sheet ??= markShared(
     printTexture(() => {

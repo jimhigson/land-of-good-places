@@ -59,13 +59,13 @@ export function crowdHair(index: number, roll: number, natural: readonly number[
   return colours[Math.floor(roll * colours.length)] ?? PALETTE.hair;
 }
 
-/** One child in this many has one of the new shirts on, all six in turn (Jim, 29 December 2026). */
+/** One child in this many has one of the new shirts on, every one in turn (Jim, 29 December 2026). */
 export const NEW_SHIRT_EVERY = 4;
 /** …and one in this many a skirt: a stride of its own, so skirts go with every kind of shirt. */
 export const SKIRT_EVERY = 7;
 
 /** Pictures and football shirts turn about, so two in a row are never alike. */
-const NEW_SHIRTS: readonly ShirtKind[] = ['castle', 'arsenal', 'keebKerb', 'ferris', 'lionesses', 'stormCloud'];
+const NEW_SHIRTS: readonly ShirtKind[] = ['castle', 'arsenal', 'keebKerb', 'lionesses', 'ferris'];
 
 const SKIRT_COLOURS: readonly number[] = [PALETTE.flowerViolet, PALETTE.markerSky, PALETTE.markerPink, PALETTE.markerMint];
 

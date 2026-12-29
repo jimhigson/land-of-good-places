@@ -105,11 +105,11 @@ export const SHOE_KINDS = ['plain', 'ripika', 'sandal', 'sparkle'] as const;
 export type ShoeKind = (typeof SHOE_KINDS)[number];
 
 /**
- * What is printed on her shirt (Jim, 29 Dec 2026): nothing, one of four
+ * What is printed on her shirt (Jim, 29 Dec 2026): nothing, one of three
  * pictures in the shirt colour she chose, or a football shirt in its own
  * colours with her name on the back. `art/models/shirts.ts` prints them.
  */
-export const SHIRT_KINDS = ['plain', 'keebKerb', 'stormCloud', 'castle', 'ferris', 'arsenal', 'lionesses'] as const;
+export const SHIRT_KINDS = ['plain', 'keebKerb', 'castle', 'ferris', 'arsenal', 'lionesses'] as const;
 export type ShirtKind = (typeof SHIRT_KINDS)[number];
 
 /** What she wears below her shirt: its own flared hem, or a skirt. */

@@ -2,8 +2,8 @@ import { hexToCss, PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
 
 /**
- * **The pictures printed on her shirts**, as paths: Keeb-Kerb, a storm
- * cloud, the castle and the space ferris wheel, and the badge and trim of the two football
+ * **The pictures printed on her shirts**, as paths: Keeb-Kerb, the
+ * castle and the space ferris wheel, and the badge and trim of the two football
  * shirts. Drawn as `core/icons.ts` draws, in the park's own colours with its one
  * ink line, so there is no picture to download. `shirts.ts` paints them.
  *
@@ -92,8 +92,12 @@ function keebKerb(): Mark[] {
   ];
 }
 
-/** A little storm cloud, pleased with its lightning: this shirt's own character. */
-function stormCloud(): Mark[] {
+/**
+ * A little storm cloud, pleased with its lightning. Not among the shirts she can
+ * choose: it waits on Jim's word. To offer it, add it to {@link SHIRT_PICTURES}
+ * and to `SHIRT_KINDS`.
+ */
+export function stormCloud(): Mark[] {
   const cloud = c(PALETTE.flowerViolet);
   const mint = c(PALETTE.markerMint);
   const puff =
@@ -221,7 +225,6 @@ function lionesses(): Mark[] {
 /** Every printed shirt's front, in the order its cells stand in the sheet. */
 export const SHIRT_PICTURES = {
   keebKerb: () => ({ marks: keebKerb(), edge: true }),
-  stormCloud: () => ({ marks: stormCloud(), edge: true }),
   castle: () => ({ marks: castle(), edge: true }),
   ferris: () => ({ marks: ferris(), edge: true }),
   arsenal: () => ({ marks: arsenal(), edge: false }),
