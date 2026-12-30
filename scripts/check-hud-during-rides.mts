@@ -160,6 +160,20 @@ console.log('\nback on her own two feet:');
 assert(!hiddenByAnAncestor(purse), 'top row', 'visible again');
 assert(!hiddenByAnAncestor(mapPill), 'map button', 'visible again');
 
+// 5. Where she may take a selfie, on a ride, that button is there by itself (Jim, 30 Dec 2026). What hides the
+//    others is one CSS rule on the bar's class, so that is what is asked for here.
+hud.mountSelfiePill(() => {});
+const selfiePill = root.querySelector('.pill--selfie');
+const alone = (): boolean => root.querySelector('.hud-bar--selfie') !== null;
+hud.setMenuAvailable(false);
+console.log('\non a ride, with a selfie to be had:');
+assert(!hiddenByAnAncestor(selfiePill) && alone(), 'selfie button', 'there, and the row marked as for it alone');
+hud.setSelfieAvailable(false);
+assert(hiddenByAnAncestor(selfiePill) && hiddenByAnAncestor(mapPill) && !alone(), 'with none to be had', 'the whole row is hidden');
+hud.setSelfieAvailable(true);
+hud.setMenuAvailable(true);
+assert(!hiddenByAnAncestor(mapPill) && !alone(), 'back on her feet', 'the whole row is back');
+
 // What this run did not look at — printed every time, pass or fail, and to
 // stderr so it is not swallowed by a reporter that only shows failures.
 process.stderr.write(

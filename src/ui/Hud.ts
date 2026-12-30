@@ -40,6 +40,7 @@ export const PAD_PILL_SHOWN_MS = 1800;
 export class Hud {
   private readonly root: HTMLElement;
   /** The top row: the purse and the icon buttons. See {@link setMenuAvailable}. */
+  private readonly bar: HTMLElement;
   private readonly menu: HTMLElement;
   private readonly moneyPill: HTMLElement;
   private readonly padPill: HTMLElement;
@@ -61,6 +62,7 @@ export class Hud {
 
     const top = document.createElement('div');
     top.className = 'hud-bar';
+    this.bar = top;
 
     // One row, always shown. `hud-menu` is also what `ParkMap` looks for when
     // it mounts its own button, so a panel that wants a button in the row says
@@ -147,10 +149,14 @@ export class Hud {
   }
 
   private selfiePill: HTMLElement | null = null;
+  private selfieAvailable = true;
 
   /** The selfie button is there only while a press of it would take one. */
   setSelfieAvailable(available: boolean): void {
-    if (this.selfiePill && this.selfiePill.hidden === available) this.selfiePill.hidden = !available;
+    if (!this.selfiePill || this.selfieAvailable === available) return;
+    this.selfieAvailable = available;
+    this.selfiePill.hidden = !available;
+    this.showRow();
   }
 
   /** The pets-in-her-backpack button (`ui/PetMenu.ts`), last in the row: it comes and goes, and must move nothing. */
@@ -191,7 +197,14 @@ export class Hud {
   setMenuAvailable(available: boolean): void {
     if (this.menuAvailable === available) return;
     this.menuAvailable = available;
-    this.menu.style.display = available ? '' : 'none';
+    this.showRow();
+  }
+
+  /** On a ride the selfie button may be there by itself (Jim, 30 Dec 2026), and nothing else of the row with it. */
+  private showRow(): void {
+    const alone = !this.menuAvailable && this.selfiePill !== null && this.selfieAvailable;
+    this.menu.style.display = this.menuAvailable || alone ? '' : 'none';
+    this.bar.classList.toggle('hud-bar--selfie', alone);
   }
 
   /**

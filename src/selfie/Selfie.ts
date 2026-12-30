@@ -4,13 +4,17 @@ import { createSelfiePhone } from '../art/models/selfiePhone';
 import { smoothstep } from '../core/mathUtils';
 import { RideGlide } from '../core/rideGlide';
 import { besideLine } from '../core/besideLine';
+import { KID_HEAD_HEIGHT } from '../art/models/kid';
 import { SWINGS, type Ball, type Swing } from './clearSwing';
 import type { InputSystem } from '../core/input/InputSystem';
 import type { ParadeMember } from '../entities/parade/ParadeMember';
-import type { Player } from '../entities/Player';
 import type { Physics } from '../physics/Physics';
+import { upFor } from '../world/up';
+import { setDataFlag } from '../ui/dataFlag';
+import { Shutter } from './Shutter';
 import { playShutter } from '../ui/chime';
 import { phoneHand, reachForPhone } from './phoneArm';
+import { KeptView, outOfHerEyes, SeatFrame, seenFromHerEyes, type RideSeat, type SelfieSubject } from './rideSeat';
 import { PhotoPrint } from './PhotoPrint';
 import { betweenBands, PHOTO_ASPECT, PHOTO_HEIGHT, PHOTO_WIDTH } from './photoShape';
 import { selfieFileName } from './savePhoto';
@@ -33,6 +37,9 @@ import { selfieFileName } from './savePhoto';
  *
  * The picture is taken by the game's own drawing of the park, at the photo's
  * own size, behind the flash.
+ *
+ * **On a ride nothing waits** ({@link SelfieHost.seat}, `rideSeat.ts`): she and
+ * the lens are measured afresh every frame from wherever it has carried her.
  */
 
 const COME_ROUND = 1.5;
@@ -40,6 +47,10 @@ const COME_ROUND = 1.5;
 const ARM_OUT = 0.42;
 const AT_PHONE = 0.85;
 const INTO_PHONE = 0.45;
+/** Nobody on a ride with her is drawn whose head is this near the line from her face to the lens, or this far past the lens, metres. */
+const ROOM = { beside: 1.05, past: 0.75 } as const;
+/** A lowered lens is no further than this below level with her face, degrees. */
+const LEAST_UP = 4;
 /** By this much of the way into it the phone is out of the view, below and behind the lens. */
 const PHONE_PASSED = 0.8;
 /** The bands come in over these shares: shut before the phone comes up close, where her arm would run on down a tall screen. */
@@ -47,10 +58,10 @@ const BANDS = { from: 0.2, shut: 0.68 } as const;
 const FIRST_PET = 1.15;
 const BETWEEN_PETS = 0.09;
 const JUMP = 0.5;
-/** After the last pet is up, before the flash. */
-const POSE = 0.35;
-const FLASH_IN = 0.12;
-const FLASH_OUT = 0.55;
+/** The flash is there at once and gone in this. */
+const FLASH_OUT = 0.4;
+/** On her feet, carried this far in one frame she is somewhere else, metres. */
+const ELSEWHERE = 3;
 const GO_HOME = 1.15;
 const PETS_DOWN = 0.3;
 
@@ -98,21 +109,24 @@ const MANY: readonly Place[] = [
 /** Where the camera comes to the phone from: over it, metres, and up over its top; and half the height it sees between the bands there, a metre off. */
 const OVER = { start: 0.45, top: 0.32, view: 0.62 } as const;
 
+/** How far out from the middle of a child's head her hair goes, all but the tips of the widest, metres (measured, 30 Dec 2026). */
+const HEAD_ROUND = 0.88;
 /** Behind her by this much, metres, another child is part of the park again. */
 const FAR_ENOUGH = 3.5;
 
 /**
  * How much another child spoils the picture taken from `reach` along `way`:
- * between her and the lens, a great deal; right behind her, where that big face
+ * between her and the lens, or right at the lens, a great deal; right behind her, where that big face
  * would fill the space beside hers, less the further off; out of it, nothing.
  * `from` is from her face to that child.
  */
 export function inTheWay(from: Readonly<Vector3>, way: Readonly<Vector3>, side: Readonly<Vector3>, reach: number): number {
   const behind = -from.dot(way);
   const depth = reach + behind;
-  if (depth < 0.2 || behind > FAR_ENOUGH) return 0;
+  // Beyond the lens she is out of the picture, but it must not be held out into her hair.
+  if (depth < -HEAD_ROUND || behind > FAR_ENOUGH) return 0;
   // Half the picture there, and half a child.
-  if (Math.abs(from.dot(side)) > (HALF_FRAME * PHOTO_ASPECT * depth) / reach + 0.6) return 0;
+  if (Math.abs(from.dot(side)) > (HALF_FRAME * PHOTO_ASPECT * Math.max(0, depth)) / reach + 0.6) return 0;
   return behind < 0 ? 5 : 3 * (1 - behind / FAR_ENOUGH);
 }
 
@@ -121,18 +135,27 @@ export function petPlace(index: number, count: number): Place {
   return (count <= FEW.length ? FEW : MANY)[index]!;
 }
 
+export { asPerspective, RIDE_LENSES } from './rideSeat';
+
+
 export interface SelfieHost {
-  readonly player: Player;
+  readonly player: SelfieSubject;
+  /** The ride she takes it on; none, on her own feet. The park goes on for either. */
+  readonly seat?: RideSeat;
+  /** She is still where she took it out: on that ride, or on her own feet in that place. */
+  holding(): boolean;
+  /** Whoever else `blocks` says is in the way, by the middle of her head, is not drawn; `null`: everybody is. */
+  makeRoom(blocks: ((head: Vector3) => boolean) | null): void;
   /** The companions out with her, whether or not there is room for all of them round her now. */
   companions(): readonly ParadeMember[];
-  /** Where the other children stand, their feet. */
-  others(): readonly Readonly<Vector3>[];
+  /** Where the other children stand, their feet; and how tall each is with all that is on her head. */
+  others(): readonly { readonly feet: Readonly<Vector3>; readonly height: number }[];
   /** What hides her and is not solid: leaves, the rides' tracks, strings of lights (`World.seenNotSolid`). */
   airy(): readonly Ball[];
   readonly physics: Physics;
   readonly input: InputSystem;
   readonly ui: HTMLElement;
-  /** The camera the park is drawn through when nobody else has it. */
+  /** The camera it is drawn through but for the selfie: the park's, or a ride's. */
   home(): PerspectiveCamera;
   /** The screen's own shape. */
   aspect(): number;
@@ -140,8 +163,8 @@ export interface SelfieHost {
   picture(camera: PerspectiveCamera, width: number, height: number, exposure: number): HTMLCanvasElement;
   /** Her skin's own colour. */
   skin(): number;
-  /** There is a photo of her. */
-  taken(): void;
+  /** There is a photo of her; `sky`: with what {@link RideSeat.sky} shows in it. */
+  taken(sky: boolean): void;
   /** Everything is as it was. */
   finished(): void;
 }
@@ -183,15 +206,31 @@ export class Selfie {
   private t = 0;
   /** How far she and the camera are from as they were (0) to the lens of the phone (1), at a steady rate. */
   private along = 0;
-  /** {@link along}, and the seconds of posing done, when they turned for home. */
+  /** {@link along} when they turned for home. */
   private leftAt = 1;
-  private posedFor = Infinity;
+  /** Seconds since she took it out, until they turn for home. */
+  private posing = 0;
   /** No swing of the camera for whoever's device asks for none: it cuts to the phone and back. */
   private readonly still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   /** Seconds since the start, for the bobbing. */
   private clock = 0;
+  private readonly shutter: Shutter;
+  /** The shutter was pressed: the photo is of this very frame. */
+  private pressed = false;
   readonly face = new Vector3();
   private readonly up = new Vector3();
+  /** The way she sits or stands, before she turns to the lens. */
+  private readonly facing = new Quaternion();
+  private readonly seat: RideSeat | null;
+  /** How big she is drawn: in the Rail Race and in a dodgem not as she is in the park. */
+  private size = 1;
+  private readonly seatFrame = new SeatFrame();
+  /** The ride's camera, as long as it is the one it was. */
+  private readonly homeView = new KeptView();
+  /** She is out of its hands: the view goes home from where it was, and nobody is posed. */
+  private left = false;
+  /** …and is there. A photo may still be up over it. */
+  private back = false;
   /** Turned this far from the way she was facing, for a better view behind her. */
   private turn = 0;
   private reach: number = REACHES[0];
@@ -202,25 +241,36 @@ export class Selfie {
   constructor(host: SelfieHost) {
     this.host = host;
     this.camera = this.glide.camera;
-    this.pets = host.companions().slice(0, MANY.length);
+    this.seat = host.seat ?? null;
+    this.pets = host.companions().slice(0, this.seat ? FEW.length : MANY.length);
     const { model, stringHand, umbrella, group } = host.player;
     const inRight = stringHand > 0 || model.holdAnchor.children.some((held) => held.visible);
     this.hand = phoneHand(inRight, stringHand < 0 || umbrella > 0.05);
-    const { views, hiding } = this.look();
-    this.holdLens(views[0]!);
-    group.parent?.add(this.phone);
-    this.glide.start(host.home(), host.player.position);
-    this.chooseSwing(views, hiding);
+    if (this.seat) this.followSeat(0);
+    else {
+      const { views, hiding } = this.look();
+      this.holdLens(views[0]!);
+      this.glide.start(host.home(), host.player.position);
+      this.chooseSwing(views, hiding);
+    }
+    sceneOf(group).add(this.phone);
+    this.seat?.settled?.(this.lens);
     host.player.model.setExpression('happy');
     this.flash = document.createElement('div');
     this.flash.className = 'selfie-flash';
     host.ui.append(this.flash);
+    this.shutter = new Shutter(host.ui, () => host.input.pressVirtual('photo'));
     this.advanceCamera();
   }
 
-  /** The park stands still for it. */
-  get holdsPark(): boolean {
-    return !this.ended;
+  /** She is holding the pose, or getting into it: there is something to call off. */
+  get held(): boolean {
+    return this.phase === 'pose' && !this.left && !this.ended;
+  }
+
+  /** What to draw through, or null once the view is back and only the photo is up. */
+  get view(): PerspectiveCamera | null {
+    return this.back ? null : this.camera;
   }
 
   /** Where it has got to, for the checks. */
@@ -230,7 +280,7 @@ export class Selfie {
 
   /** The shares of the screen's width and height the picture has, between the black bands (`photoShape.ts`). */
   get between(): ReturnType<typeof betweenBands> {
-    return betweenBands(this.host.aspect(), this.ended ? 0 : this.still ? 1 : smoothstep(BANDS.from, BANDS.shut, this.along));
+    return betweenBands(this.host.aspect(), this.ended ? 0 : this.still || this.seat?.from === 'show' ? 1 : smoothstep(BANDS.from, BANDS.shut, this.along));
   }
 
   /** Each pet's place in the picture as posed, for the checks. */
@@ -247,29 +297,43 @@ export class Selfie {
     return this.phone;
   }
 
-  /** The keys and the pad: nothing but Escape and B, which call it off, and then the photo's own buttons (false: they are `Screens`'). */
+  /**
+   * The keys, the pad and the buttons on the screen: Space, A, P and LB take the photo, Escape, B and the ✕ call it off, and
+   * nothing else is for anything. Then the photo's own buttons (false: they are `Screens`'). The use button comes by
+   * `InteractRouter`, to {@link shoot}.
+   */
   control(): boolean {
-    if (this.print) return false;
-    if (this.phase === 'pose' && (this.host.input.justPressed('menu') || this.host.input.justPressed('cancel'))) this.goHome();
+    if (this.print || this.left) return false;
+    const { input } = this.host;
+    if (this.held && (input.justPressed('menu') || input.justPressed('cancel'))) this.goHome();
+    else if (input.justPressed('photo') || input.justPressed('jump')) this.shoot();
     return true;
   }
 
-  /** One frame, wall-clock seconds: the park's own clock is stopped. After the park's frame, before it is drawn. */
+  /** The shutter: one photo, once the camera is in. Before that, and after, a press is for nothing. */
+  shoot(): void {
+    if (this.held && this.along === 1) this.pressed = true;
+  }
+
+  /** One frame, wall-clock seconds. After the park's frame, before it is drawn. */
   update(dt: number): void {
     if (this.ended) return;
+    if (!this.left) {
+      if (!this.host.holding() || (this.seat && this.phase === 'home' && this.homeView.changed(this.host.home()))) this.leaveSeat();
+      else if (this.seat) this.followSeat(dt);
+      else this.followFeet(dt);
+    }
+    if (this.left) {
+      this.goBack(dt);
+      return;
+    }
     this.t += dt;
     this.clock += dt;
+    if (this.phase !== 'home') this.posing += dt;
     this.along = this.phase === 'home' ? Math.max(0, this.leftAt - this.t / GO_HOME) : this.phase === 'pose' ? Math.min(1, this.t / COME_ROUND) : 1;
-    if (this.phase === 'pose' && this.t >= this.poseSeconds()) this.enter('flash');
-    if (this.phase === 'flash') {
-      const up = this.t / FLASH_IN;
-      this.flash.style.opacity = String(up < 1 ? up : Math.max(0, 1 - (this.t - FLASH_IN) / FLASH_OUT));
-      if (up >= 1 && !this.taken) {
-        this.taken = true;
-        this.pose();
-        this.take();
-      }
-    }
+    // Through her own eyes, before the view turns to whoever sits beside the phone.
+    this.host.makeRoom(this.along > (this.seat?.from === 'eyes' ? 0.12 : INTO_PHONE) ? this.blocks : null);
+    if (this.phase === 'flash') this.flash.style.opacity = String(Math.max(0, 1 - this.t / FLASH_OUT));
     if (this.phase === 'home' && this.along <= 0) {
       this.end();
       return;
@@ -277,13 +341,24 @@ export class Selfie {
     this.pose();
     this.closeUp.update(this.host.player.model.root);
     this.advanceCamera();
+    this.hideFromEyes();
+    if (this.pressed && this.held) {
+      this.take();
+      this.enter('flash');
+      this.flash.style.opacity = '1';
+    }
+    this.shutter.show(this.held && this.along === 1, this.host.aspect());
+    // The ride's own words and faces make way for the picture (`style.css`).
+    setDataFlag(this.host.ui, 'selfie', String(this.phase !== 'home'));
   }
 
-  private taken = false;
+  /** Taken, and not yet a picture to show. */
+  private making = false;
 
   /** Before the park's next frame: everybody back where the park has them. */
   unpose(): void {
-    for (const { object, position, quaternion, scale, visible } of this.kept) {
+    // The last kept first: what was kept twice goes back to what it was at first.
+    for (const { object, position, quaternion, scale, visible } of this.kept.reverse()) {
       object.position.copy(position);
       object.quaternion.copy(quaternion);
       object.scale.copy(scale);
@@ -301,8 +376,10 @@ export class Selfie {
     this.print?.dispose();
     this.print = null;
     this.flash.remove();
+    this.shutter.dispose();
     this.phone.removeFromParent();
     this.host.player.model.setExpression('neutral');
+    if (!this.left) this.letGo();
     this.host.finished();
   }
 
@@ -313,18 +390,120 @@ export class Selfie {
     this.t = 0;
   }
 
-  private poseSeconds(): number {
-    return Math.max(COME_ROUND, FIRST_PET + this.pets.length * BETWEEN_PETS + JUMP) + POSE;
+  /** How far below the way she faces the lens is, degrees: the seat's, but never far under level, where the slide she lies on and the ground at its end are. */
+  private lowNow = 0;
+
+  /** Where the ride has carried her, and the lens with her. */
+  private followSeat(dt: number): void {
+    const { seat } = this;
+    const { group, model } = this.host.player;
+    if (!seat) return;
+    this.size = model.root.getWorldScale(AT).y;
+    this.seatFrame.follow(group, model.root, model.head, FACE_UP * this.size, dt);
+    this.face.copy(this.seatFrame.face);
+    this.facing.copy(this.seatFrame.facing);
+    this.up.set(0, 1, 0).applyQuaternion(this.facing); // flat-ok: her own frame's up, turned into the world
+    if (seat.low) {
+      const faces = new Vector3(0, 0, 1).applyQuaternion(this.facing).dot(upFor(this.face.x, this.face.y, this.face.z));
+      this.lowNow = Math.min(seat.low, MathUtils.radToDeg(Math.asin(MathUtils.clamp(faces, -1, 1))) + LEAST_UP);
+    }
+    this.holdLens({ turn: seat.turn ?? 0, reach: (seat.reach ?? REACHES[1]) * this.size, score: 0 });
+    if (seat.from === 'outside') this.glide.start(this.homeView.of(this.host.home(), group), this.face);
+  }
+
+  /** Whether whoever has her head there is between the lens and her face, or so close to the lens as to be all there is. Behind her she is in the picture. */
+  private readonly blocks = (head: Vector3): boolean => {
+    const { size } = this;
+    const to = WAY.copy(this.lens.position).sub(this.face);
+    const far = to.length();
+    const from = SPOT.copy(head).sub(this.face);
+    const along = from.dot(to.divideScalar(far));
+    if (along < far * 0.3 || along > far + ROOM.past * size) return false;
+    return from.addScaledVector(to, -along).length() < ROOM.beside * size;
+  };
+
+  /** On her feet she breathes, and may be nudged by whoever walks by: the lens with her. Carried off elsewhere, she is out of it. */
+  private followFeet(dt: number): void {
+    const { group, model } = this.host.player;
+    const was = SPOT.copy(this.face);
+    this.seatFrame.follow(group, model.root, model.head, FACE_UP, dt);
+    this.face.copy(this.seatFrame.face);
+    if (was.distanceTo(this.face) > ELSEWHERE) {
+      this.leaveSeat();
+      return;
+    }
+    this.facing.copy(this.seatFrame.facing);
+    this.up.set(0, 1, 0).applyQuaternion(this.facing); // flat-ok: her own frame's up, turned into the world
+    this.holdLens({ turn: this.turn, reach: this.reach, score: 0 });
+    // From, and back to, wherever the park's own camera has got to.
+    this.glide.start(this.host.home(), this.host.player.position);
+  }
+
+  /** The others, and the ride's own view, as they were. */
+  private letGo(): void {
+    setDataFlag(this.host.ui, 'selfie', 'false');
+    this.host.makeRoom(null);
+    this.seat?.over?.();
+  }
+
+  /** The ride has put her down, she is somewhere else, or the way home has gone: from where the view is now to wherever the park's is. */
+  private leaveSeat(): void {
+    this.unpose();
+    this.letGo();
+    this.shutter.show(false, this.host.aspect());
+    this.left = true;
+    this.leftAt = this.along;
+    this.t = 0;
+    this.phone.removeFromParent();
+    this.flash.style.opacity = '0';
+    this.glide.start(this.camera.clone(), this.face);
+  }
+
+  private goBack(dt: number): void {
+    this.t += dt;
+    const k = Math.min(1, this.t / GO_HOME);
+    this.along = this.leftAt * (1 - k);
+    // Put down where she can be seen, whatever the ride has still to do about it.
+    if (this.seat?.from === 'eyes' && !this.host.holding()) {
+      const { group } = this.host.player;
+      this.keep(group);
+      group.visible = true;
+    }
+    if (!this.back) this.glide.blend(this.host.home(), this.host.player.position, this.still ? 1 : smoothstep(0, 1, k));
+    if (k < 1) return;
+    this.back = true;
+    if (!this.print && !this.making) this.end();
+  }
+
+  /** Coming out of her own eyes, nothing of hers that they do not see. */
+  private hideFromEyes(): void {
+    if (this.seat?.from !== 'eyes') return;
+    const { group, model } = this.host.player;
+    const seen = seenFromHerEyes(this.camera, this.face, this.lens, this.size);
+    group.visible = this.along > 0;
+    if (!seen.phone) this.phone.visible = false;
+    if (seen.face) return;
+    for (const near of [model.head, this.hand > 0 ? model.leftArm : model.rightArm]) {
+      // Put back with the rest: {@link pose} has kept neither arm of these.
+      this.keep(near);
+      near.visible = false;
+    }
   }
 
   /** Where she is, what may hide her that is not solid, and the views there are of her. */
   private look(): { readonly views: readonly View[]; readonly hiding: readonly Ball[] } {
     const { player } = this.host;
     player.group.updateWorldMatrix(true, true);
-    this.up.set(0, 1, 0).applyQuaternion(player.group.quaternion); // flat-ok: her own frame's up, turned into the world
+    this.facing.copy(player.group.quaternion);
+    this.up.set(0, 1, 0).applyQuaternion(this.facing); // flat-ok: her own frame's up, turned into the world
     player.model.head.getWorldPosition(this.face).addScaledVector(this.up, FACE_UP);
     const airy = this.host.airy().filter(({ at, radius }) => at.distanceTo(this.face) < FAR_OFF + radius);
-    const others = this.host.others().map((feet) => ({ at: feet.clone().addScaledVector(this.up, 1.1), radius: 0.75 }));
+    // A ball for her body and arms, one for her head and hair, and one up to the top of her hat.
+    const others = this.host.others().flatMap(({ feet, height }) => [
+      { at: feet.clone().addScaledVector(this.up, 1.1), radius: 0.75 },
+      { at: feet.clone().addScaledVector(this.up, KID_HEAD_HEIGHT), radius: HEAD_ROUND },
+      { at: feet.clone().addScaledVector(this.up, height - HEAD_ROUND), radius: HEAD_ROUND },
+    ]);
     return { views: this.frameUp(airy), hiding: [...others, ...airy] };
   }
 
@@ -354,7 +533,7 @@ export class Selfie {
         let score = -Math.abs(turn) / 60;
         // Leaves over the lens are not solid, and hide her as well.
         if (hiding.some(({ at, radius }) => besideLine(at, from, to) < radius)) score -= 6;
-        for (const at of others) score -= inTheWay(to.copy(at).sub(this.face), way, side, reach);
+        for (const { feet } of others) score -= inTheWay(to.copy(feet).sub(this.face), way, side, reach);
         for (const x of [-1, 1]) {
           for (const down of [0, 0.75]) {
             if (clear(from.copy(this.face).addScaledVector(way, reach), to.copy(this.face).addScaledVector(way, reach * (1 - PETS_AT)).addScaledVector(side, x * 0.8).addScaledVector(this.up, -down))) score += 1;
@@ -376,16 +555,21 @@ export class Selfie {
   private holdLens({ turn, reach }: View): void {
     this.turn = turn;
     this.reach = reach;
-    const way = new Vector3(0, 0, 1).applyQuaternion(this.host.player.group.quaternion);
+    const { size, seat } = this;
+    const way = new Vector3(0, 0, 1).applyQuaternion(this.facing);
     const side = new Vector3();
 
     way.applyAxisAngle(this.up, MathUtils.degToRad(turn));
     side.crossVectors(this.up, way);
+    // Down towards her lap, for a face that looks up at the sky.
+    way.applyAxisAngle(side, MathUtils.degToRad(this.lowNow));
     // Her right is −X as she faces +Z, and the model's right arm is at +X: `hand` is that sign.
-    this.lens.position.copy(this.face).addScaledVector(way, this.reach).addScaledVector(this.up, -LENS.down).addScaledVector(side, -this.hand * LENS.aside);
+    this.lens.position.copy(this.face).addScaledVector(way, this.reach).addScaledVector(this.up, -LENS.down * size).addScaledVector(side, -this.hand * LENS.aside * size);
     this.lens.up.copy(this.up);
-    this.lens.lookAt(AT.copy(this.face).addScaledVector(this.up, -AIM_DOWN));
-    this.lens.near = 0.05;
+    this.lens.lookAt(AT.copy(this.face).addScaledVector(this.up, -AIM_DOWN * size));
+    if (seat?.up) this.lens.rotateX(MathUtils.degToRad(seat.up));
+    if (seat?.aside) this.lens.rotateY(MathUtils.degToRad(seat.aside * Math.sign(turn)));
+    this.lens.near = 0.05 * size;
     this.shapeLens(this.host.aspect());
     this.lens.updateMatrixWorld();
   }
@@ -393,7 +577,7 @@ export class Selfie {
   /** The lens for a screen of this shape: the photo is what is between the bands, or all its height. */
   private shapeLens(aspect: number): void {
     this.lens.aspect = aspect;
-    this.lens.fov = MathUtils.radToDeg(2 * Math.atan(HALF_FRAME / betweenBands(aspect).tall / this.reach));
+    this.lens.fov = MathUtils.radToDeg(2 * Math.atan((HALF_FRAME * this.size) / betweenBands(aspect).tall / this.reach));
     this.lens.updateProjectionMatrix();
   }
 
@@ -407,11 +591,21 @@ export class Selfie {
   private viewAt(along: number, swing: Swing): number {
     const into = this.still ? (along >= ARM_OUT ? 1 : 0) : smoothstep(INTO_PHONE, 1, along);
     this.comeIn(into, swing.behind);
+    if (this.seat && this.seat.from !== 'outside') {
+      if (this.seat.from === 'eyes') outOfHerEyes(this.camera, this.homeView.of(this.host.home(), this.host.player.group), this.lens, this.face, this.still ? into : along);
+      else {
+        // A cut, as from any of the show's pictures to the next: straight into the phone as she turns to it.
+        this.camera.copy(this.lens, false);
+        this.camera.updateMatrixWorld(true);
+        return 1;
+      }
+      return into;
+    }
     const k = this.still ? into : smoothstep(0, AT_PHONE, along);
     const { lead, over, otherWay } = swing;
     const round = smoothstep(AT_PHONE * lead, AT_PHONE, along);
     const near = smoothstep(0, AT_PHONE * (1 - lead), along);
-    this.glide.blend(this.comingIn, this.host.player.position, k, this.still || swing === SWINGS[0] ? undefined : { round, near, over: over * Math.sin(Math.PI * k), otherWay });
+    this.glide.blend(this.comingIn, this.seat ? this.face : this.host.player.position, k, this.still || swing === SWINGS[0] ? undefined : { round, near, over: over * Math.sin(Math.PI * k), otherWay });
     // Where nothing clear was found it may pass through a stall or a tree: nothing
     // much nearer the lens than she is gets drawn, but the ground in the picture.
     const away = this.camera.position.distanceTo(this.face);
@@ -489,7 +683,7 @@ export class Selfie {
   private comeIn(into: number, behind: number): void {
     const { lens, comingIn: camera } = this;
     const out = 1 - into;
-    AT.set(0, OVER.start * out * out + OVER.top * 2 * out * into, behind * out * out);
+    AT.set(0, OVER.start * out * out + OVER.top * 2 * out * into, behind * out * out).multiplyScalar(this.size);
     camera.position.copy(AT).applyQuaternion(lens.quaternion).add(lens.position);
     LOOK.lookAt(camera.position, AT.copy(this.face).lerp(lens.position, 0.4), this.up);
     camera.up.copy(this.up);
@@ -517,17 +711,17 @@ export class Selfie {
     this.keep(model.head);
     group.quaternion.premultiply(TURN.setFromAxisAngle(this.up, MathUtils.degToRad(this.turn) * lift));
     model.head.rotation.z += 0.08 * lift;
-    reachForPhone(model, this.hand, this.lens, this.phone, lift, model.wheelchair?.out ?? false, this.keepIt);
+    if (this.seat) this.lookUp(lift);
+    reachForPhone(model, this.hand, this.lens, this.phone, lift, this.seat !== null || (model.wheelchair?.out ?? false), this.keepIt, this.size);
 
     const home = this.phase === 'home';
-    const posed = home ? this.posedFor : this.phase === 'pose' ? this.t : Infinity;
     const reach = this.reach * PETS_AT;
-    const half = HALF_FRAME * PETS_AT;
+    const half = HALF_FRAME * PETS_AT * this.size;
     // Half the picture's height on the screen now, in halves of the photo's: they come up from under it.
     const between = this.between.tall / betweenBands(this.host.aspect()).tall;
     this.pets.forEach((pet, index) => {
       const [x, y, size] = petPlace(index, this.pets.length);
-      const jumped = Math.min(1, (posed - FIRST_PET - index * BETWEEN_PETS) / JUMP);
+      const jumped = Math.min(1, (this.posing - FIRST_PET - index * BETWEEN_PETS) / JUMP);
       const up = home ? jumped - this.t / PETS_DOWN : jumped;
       if (home && up <= 0) return;
       this.keep(pet.root);
@@ -539,8 +733,8 @@ export class Selfie {
       // Its ears and tail reach past the body it stands on.
       const wide = Math.max(pet.height, pet.bodyRadius * 2.6);
       // As big as its place has room for: no pet so small it is missed.
-      const scale = Math.min(1.5, (size * half) / wide);
-      const bob = Math.sin(this.clock * 5 + index * 1.7) * 0.02;
+      const scale = Math.min(1.5 * this.size, (size * half) / wide);
+      const bob = Math.sin(this.clock * 5 + index * 1.7) * 0.02 * this.size;
       const across = x * -this.hand * half * PHOTO_ASPECT;
       const over = MathUtils.lerp(-0.75 - between, y, risen) * half + bob - (pet.height * scale) / 2;
       AT.set(across, over, -reach).applyMatrix4(this.lens.matrixWorld);
@@ -553,15 +747,32 @@ export class Selfie {
     });
   }
 
-  /** The photo, drawn now, behind the flash. */
+  /** Sat leaning over a lap bar or lying back, she still holds her face up to the lens. */
+  private lookUp(lift: number): void {
+    const { head } = this.host.player.model;
+    head.parent!.updateWorldMatrix(true, false);
+    const level = TURN.setFromAxisAngle(this.up, MathUtils.degToRad(this.turn)).multiply(this.facing).multiply(NOD.setFromAxisAngle(ACROSS, MathUtils.degToRad(this.lowNow) * NODS));
+    head.quaternion.slerp(level.premultiply(head.parent!.getWorldQuaternion(NOD).invert()).multiply(NOD.setFromAxisAngle(FORWARD, 0.08)), lift);
+  }
+
+  /** The photo, of everything just as it is on the screen this frame. */
   private take(): void {
     playShutter();
     this.shapeLens(PHOTO_ASPECT);
     // The flash lights her: a small picture first, to see how dark it is here.
-    const lift = flashLift(faceLight(this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1)), luminance(TINT.setHex(this.host.skin())));
+    const small = this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1);
+    const lift = flashLift(faceLight(small), luminance(TINT.setHex(this.host.skin())));
+    let sky = false;
+    if (this.seat?.sky) {
+      this.seat.sky(false);
+      sky = shareThatDiffers(small, this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1)) > ENOUGH_SKY;
+      this.seat.sky(true);
+    }
     const canvas = this.host.picture(this.lens, PHOTO_WIDTH, PHOTO_HEIGHT, lift);
+    this.making = true;
     canvas.toBlob(
       (blob) => {
+        this.making = false;
         if (this.ended) return;
         if (!blob) {
           console.error('Land of Good Places: the selfie could not be made into a picture.');
@@ -569,7 +780,7 @@ export class Selfie {
           return;
         }
         const file = new File([blob], selfieFileName(new Date()), { type: 'image/jpeg' });
-        this.host.taken();
+        this.host.taken(sky);
         this.print = new PhotoPrint(this.host.ui, file, () => this.goHome());
       },
       'image/jpeg',
@@ -581,12 +792,32 @@ export class Selfie {
     if (this.phase === 'home' || this.ended) return;
     this.print = null;
     this.flash.style.opacity = '0';
-    // The same way back, to the park's camera as it is now.
-    this.glide.start(this.host.home(), this.host.player.position);
+    // The view has gone home, or is on its way: {@link goBack} sees to the rest.
+    if (this.left) return;
+    this.homeView.forget();
     this.leftAt = this.along;
-    this.posedFor = this.phase === 'pose' ? this.t : Infinity;
     this.enter('home');
   }
+}
+
+/** Whatever scene she is in: a ride may have her inside its car. */
+function sceneOf(object: Object3D): Object3D {
+  let top = object;
+  while (top.parent) top = top.parent;
+  return top;
+}
+
+/** So much of the photo must be sparks for it to be a photo of them. */
+const ENOUGH_SKY = 0.004;
+/** By this much of 255 in any colour a pixel is another. */
+const ANOTHER = 24;
+
+/** The share of the pixels of `a` that `b` has otherwise. */
+function shareThatDiffers(a: HTMLCanvasElement, b: HTMLCanvasElement): number {
+  const [one, two] = [a, b].map((picture) => picture.getContext('2d')!.getImageData(0, 0, picture.width, picture.height).data) as [Uint8ClampedArray, Uint8ClampedArray];
+  let other = 0;
+  for (let i = 0; i < one.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(one[i + c]! - two[i + c]!) > ANOTHER)) other += 1;
+  return other / (one.length / 4);
 }
 
 /** Width of the picture the light is judged by, pixels. */
@@ -663,7 +894,12 @@ const ROUND_THE_LENS: readonly (readonly [number, number])[] = [
 ];
 const ASIDE = new Vector3();
 const SPOT = new Vector3();
+const WAY = new Vector3();
 const TURN = new Quaternion();
 const AT = new Vector3();
 const LOOK = new Matrix4();
 const FORWARD = new Vector3(0, 0, 1);
+const ACROSS = new Vector3(1, 0, 0);
+const NOD = new Quaternion();
+/** Her head goes this share of the way down to a lens held low; her eyes the rest. */
+const NODS = 0.75;
