@@ -115,6 +115,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // The banquet's crowd shares the park crowd's far levels: milliseconds.
     'test/lazy/crowdLodTwins.test.ts',
     'test/lazy/hotelKitSplit.test.ts',
+    'test/needlessRibbons.test.ts',
     'test/parkChangingSwitches.test.ts',
     'test/season.test.ts',
     'test/parkSolveBounded.test.ts',
