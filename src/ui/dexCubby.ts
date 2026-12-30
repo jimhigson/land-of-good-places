@@ -25,6 +25,7 @@ import { ICON_LINE_EM } from '../core/icons';
 import { PALETTE } from '../core/palette';
 import { disposeTree, isOutlineMesh, markShared, toonMaterial } from '../art/style/materials';
 import type { AssetHandle } from '../art/style/asset';
+import { MORPH_COUNTS } from '../minigames/keebKerb/mouth';
 import { wearInkHull } from './inkHull';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
 import { notToon } from '../art/style/notToon';
@@ -272,27 +273,30 @@ export class GreyedOut {
     const all = new Group();
     const instanced = [this.body, this.ink].map((material) => new InstancedMesh(box, material, 1));
     all.add(new Mesh(box, this.body), new Mesh(box, this.ink), ...instanced);
-    // Keeb-Kerb's figure is the one skinned body on the shelf, and has two
-    // morph targets, which its shader is compiled for by number.
+    // Keeb-Kerb's figure is the one skinned body on the shelf, and its shaders
+    // are compiled for the number of morph targets each of its meshes has.
     // `check:book-reader` holds every unfound thing to linking nothing new.
     const skeleton = new Skeleton([new Bone()]);
-    const figure = new BoxGeometry();
-    const { position, normal } = figure.attributes;
-    if (position && normal) {
-      figure.morphAttributes.position = [position, position];
-      figure.morphAttributes.normal = [normal, normal];
-    }
-    for (const material of [this.body, this.ink]) {
-      const skinned = new SkinnedMesh(figure, material);
-      skinned.bind(skeleton);
-      all.add(skinned);
-    }
+    const figures = Object.values(MORPH_COUNTS).map((morphs) => {
+      const figure = new BoxGeometry();
+      const { position, normal } = figure.attributes;
+      if (position && normal) {
+        figure.morphAttributes.position = Array.from({ length: morphs }, () => position);
+        figure.morphAttributes.normal = Array.from({ length: morphs }, () => normal);
+      }
+      for (const material of [this.body, this.ink]) {
+        const skinned = new SkinnedMesh(figure, material);
+        skinned.bind(skeleton);
+        all.add(skinned);
+      }
+      return figure;
+    });
     const freeInk = wearInkHull(all, ink);
     await renderer.compileAsync(all, camera, scene);
     freeInk();
     for (const mesh of instanced) mesh.dispose();
     skeleton.dispose();
-    figure.dispose();
+    for (const figure of figures) figure.dispose();
     box.dispose();
   }
 
