@@ -35,8 +35,11 @@ export async function fetchQuietly(parts: readonly LazyPart<unknown>[], againAft
     const missed: LazyPart<unknown>[] = [];
     const next = left.values();
     const fetchOne = async (): Promise<void> => {
-      for (const part of next) {
+      for (;;) {
+        // Its turn first, and then which one: two waiting with one in hand each could go in either order.
         while (lazyPartsFetching() > ours) await pause(LOOK_MS);
+        const { value: part } = next.next();
+        if (!part) return;
         if (part.loaded !== null) continue;
         ours += 1;
         try {
