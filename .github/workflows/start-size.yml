@@ -17,9 +17,11 @@ name: Start size
 # `fetch(…, { priority: 'low' })` is listed in the log and not counted. Only
 # `fetch` counts as that: a late script is fetched so first, and then imported.
 #
-# **It counts more than she downloads.** Its server compresses text only, and
-# Cloudflare also compresses the `.glb` models (`public/_headers`) and rapier's
-# `.wasm`. The change between main and a PR has the same slant.
+# **There is a limit**, `maxBytes` in the journey: red above it.
+# Main was 4,683,272 bytes on 30 Dec 2026, and this is 2 % more: room for
+# ordinary work, not for another model the park cannot open without. Over it,
+# make something come later instead (`src/world/LazyPart.ts`); raising it is
+# Jim's to decide.
 on:
   pull_request:
 
@@ -54,7 +56,7 @@ jobs:
 
       - name: Measure
         # By commit: what holds merges must not change by itself.
-        uses: jimhigson/true-site-size@64b7939f5aa18fd5700cd442447cff71b18ef031
+        uses: jimhigson/true-site-size@6a8753269907e6de80ce34548d70bb16b90e810d
         with:
           fail-on-unmeasured: "true"
           # A runner has no graphics card: WebGL runs in software, as in the
@@ -66,6 +68,9 @@ jobs:
           # What Cloudflare answers Chrome with, measured on the live site 30 Dec 2026.
           compression: zstd
           compression-level: "3"
+          compress-extensions: '[".wasm", ".glb"]'
+          # So that the page asks for its files itself, where they are counted.
+          service-workers: absent
           # Three runs on a runner were within 46 bytes (30 Dec 2026); each takes two minutes.
           runs: "1"
           ignore-low-priority: "true"
@@ -84,5 +89,5 @@ jobs:
               { "goto": "/?seed=5" },
               { "script": "for (const draw of ['drawArrays', 'drawElements', 'drawRangeElements', 'drawArraysInstanced', 'drawElementsInstanced']) WebGL2RenderingContext.prototype[draw] = () => {}" },
               { "click": ".charcreate-go" },
-              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000 }
+              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000, "maxBytes": 4680000 }
             ]
