@@ -136,12 +136,11 @@ if (CASTLE_CEILING_CLEAR <= TALLEST_CHILD) {
  * visible from the storey above as a plank across an open shaft.
  *
  * Since the floors became separate spaces (#377/#380) there are no shafts and
- * no deck above, so the question narrows to "is this segment over the floor
+ * no deck above, so the question narrows to "is this beam over the floor
  * plate at all?" — but it is still worth asking, because the plate can be
  * resized (#403 halved its area) and a run laid from the old half-extents
  * would overhang into space.
  *
- * `buildCeilingBeams` already asks `insideInterior` before placing a segment.
  * This reads the **placed matrices back out** and asks the same question of
  * the answer, which is the only version of the assertion that can catch the
  * builder getting it wrong.
@@ -177,19 +176,7 @@ let highestBuilt = -Infinity;
  */
 const plateCentreX: number[] = [];
 
-/**
- * How many points across a segment's own footprint are tested for solid slab.
- *
- * The centre alone is not enough and that was a real hole in this file: the
- * builder rejects a segment unless its centre **and both ends** are over slab,
- * so a checker that only sampled the centre passed 28 segments the builder
- * would never have placed. A reviewer proved it by deleting the builder's hole
- * test outright — 408 segments instead of 380, and this script said OK.
- *
- * So the footprint is sampled from the **measured** world-space box of each
- * placed instance rather than from any knowledge of how long a segment is. A
- * change to `BEAM_SEGMENT` moves the sampling with it.
- */
+/** How many points across a beam's own footprint, each way, are tested for floor under them. */
 const FOOTPRINT_SAMPLES = 5;
 
 for (let deck = 0; deck < BUILDING_FLOOR_COUNT; deck += 1) {
@@ -232,7 +219,7 @@ for (let deck = 0; deck < BUILDING_FLOOR_COUNT; deck += 1) {
     lowestBuilt = Math.min(lowestBuilt, worldBounds.min.y);
     highestBuilt = Math.max(highestBuilt, worldBounds.min.y);
 
-    // --- the segment is fixed to slab that exists, across its whole length ---
+    // --- the beam is fixed to slab that exists, across its whole length ---
     for (let sx = 0; sx < FOOTPRINT_SAMPLES; sx += 1) {
       for (let sz = 0; sz < FOOTPRINT_SAMPLES; sz += 1) {
         const tx = FOOTPRINT_SAMPLES === 1 ? 0.5 : sx / (FOOTPRINT_SAMPLES - 1);
@@ -241,7 +228,7 @@ for (let deck = 0; deck < BUILDING_FLOOR_COUNT; deck += 1) {
         const z = worldBounds.min.z + (worldBounds.max.z - worldBounds.min.z) * tz;
         if (insideInterior(x, z)) continue;
         fail(
-          `beams: floor ${deck} segment ${i} covers (${x.toFixed(2)}, ${z.toFixed(2)}), ` +
+          `beams: floor ${deck} beam ${i} covers (${x.toFixed(2)}, ${z.toFixed(2)}), ` +
             `which is off the floor plate — part of it is fixed to a ceiling that is ` +
             `not there.`,
         );
@@ -253,13 +240,13 @@ for (let deck = 0; deck < BUILDING_FLOOR_COUNT; deck += 1) {
     // --- and it is under the ceiling and over a child's head ---------------
     if (worldBounds.max.y > CASTLE_CEILING_CLEAR + 1e-6) {
       fail(
-        `beams: deck ${deck} segment ${i} reaches ${worldBounds.max.y.toFixed(3)} m, above ` +
+        `beams: deck ${deck} beam ${i} reaches ${worldBounds.max.y.toFixed(3)} m, above ` +
           `the ${CASTLE_CEILING_CLEAR.toFixed(3)} m ceiling — it is inside the slab above it.`,
       );
     }
     if (worldBounds.min.y < TALLEST_CHILD) {
       fail(
-        `beams: deck ${deck} segment ${i} hangs down to ${worldBounds.min.y.toFixed(3)} m, ` +
+        `beams: deck ${deck} beam ${i} hangs down to ${worldBounds.min.y.toFixed(3)} m, ` +
           `which the tallest child (${TALLEST_CHILD} m, art/models/kid.ts) would walk into.`,
       );
     }
@@ -310,7 +297,7 @@ for (const [label, measured] of [
  * is what stops it coming back.
  *
  * The edge distance is **measured off the built mesh**, not taken from
- * `PLATE_INSET` and `BEAM_WIDTH`, for the same reason as everything else in
+ * `BEAM_WIDTH`, for the same reason as everything else in
  * this file. The camera angle is imported from `constants.ts`, its owner — if
  * the park ever tilts, this assertion tilts with it and says so.
  */
@@ -603,11 +590,8 @@ const PLATE_BAND = BEAM_WIDTH;
  * - assertion 1 asks *how far does this thing stick out into the room*, which
  *   is measured from the masonry's room-side surface, `WALL_FACE_X`;
  * - assertion 2 asks *is this thing under the timber*, and the timber is not
- *   on the masonry's surface. `castleFabric.ts` puts the plate's centre at
- *   `INTERIOR_HALF_X - PLATE_INSET`, i.e. `BEAM_WIDTH / 2` in from the wall
- *   **centreline**, so the band it roofs runs from `INTERIOR_HALF_X` inward by
- *   `BEAM_WIDTH` — a shade further into the room than the wall face is, and
- *   the plate's own back half is buried in the masonry.
+ *   on the masonry's surface. `castleFabric.ts` reaches it `BEAM_WIDTH` in from
+ *   the wall's **centreline**, `INTERIOR_HALF_X`, with its back on the wall's face.
  *
  * So this is derived from `INTERIOR_HALF_X` on purpose, matching where the
  * plate is actually built. A reviewer read the two as an inconsistency, which
@@ -862,8 +846,8 @@ for (let deck = 0; deck < TOP_DECK; deck += 1) {
 /** The `map` a mesh's material actually carries, or `null`. Arrays never occur here. */
 function mapOf(object: Object3D): Texture | null {
   if (!(object instanceof Mesh)) return null;
-  const material = object.material;
-  if (Array.isArray(material)) return null;
+  // A storey's walls are one skin: its stone first, then its paint.
+  const material = Array.isArray(object.material) ? object.material[0] : object.material;
   return (material as { map?: Texture | null }).map ?? null;
 }
 
@@ -2299,11 +2283,11 @@ if (failures.length > 0) {
 // and `storeysDressed` only when a storey actually yielded placed decoration, so
 // each of them goes down when the castle does.
 console.log(
-  `check:castle OK — ${beamsChecked} ceiling-beam segments built, and in an assembled ` +
+  `check:castle OK — ${beamsChecked} ceiling beams built, and in an assembled ` +
     `BuildingShell('interior') ${storeysSeen} storeys were found with both a ceiling and a ` +
-    `flagstone floor (${platedSegmentsInScene} plate segments in the tree, ` +
+    `flagstone floor (${platedSegmentsInScene} of them in the tree, ` +
     `${flagstonedDecksInScene} flagstoned decks, ${coursedWallsInScene} coursed wall runs). ` +
-    `Every segment is fixed to real slab across its whole measured footprint and clear of a ` +
+    `Every beam is fixed to real slab across its whole measured footprint and clear of a ` +
     `${TALLEST_CHILD} m child under a ${CASTLE_CEILING_CLEAR.toFixed(2)} m ceiling, and ` +
     `BEAM_UNDERSIDE agrees with the mesh at ${BEAM_UNDERSIDE.toFixed(3)} m.`,
 );

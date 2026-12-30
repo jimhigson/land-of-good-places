@@ -2064,3 +2064,8 @@ the mouse on it, chests of treasure and a rocking horse. The floor, beams and
 flags are laid in code along the track. 24 600 triangles in 13 draws at most, drawn
 only while they can be seen: the knights and suits one by one, the rest by the length of
 the room it stands in.
+
+Its doors (Jim, 30 December 2026: *"make there be doors where the sky ride goes
+through the castle … and only draw the inside when the doors are open"*) are the same
+file's `door`: planks, two iron straps and a ring, 354 triangles. One shape, four leaves
+in one draw, stretched to whatever holes the track makes (`castleShow/CastleDoors.ts`).

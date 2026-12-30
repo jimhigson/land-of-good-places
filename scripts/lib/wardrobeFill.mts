@@ -215,7 +215,8 @@ export function wardrobeCase(sculpted: Sculpted): Piece[] {
   const scale = HUNG_SHIRT_WIDE / FRONT.wide;
   const hang = (i: number, x: number, z: number, turn: number): void => {
     const cell = shirtCell(i);
-    put(`shirt ${SHIRTS[i]!.kind}`, painted(shirt, stand(x, RAIL_Y, z, turn), () => ({
+    const { kind, kit } = SHIRTS[i]!;
+    put(`shirt ${kit === 'lionesses' ? kit : kind}`, painted(shirt, stand(x, RAIL_Y, z, turn), () => ({
       colour: 0xffffff,
       at: ({ x: across, y: up }) => inCell(cell, across / HUNG_SHIRT_WIDE + 0.5, 1 - (FRONT.over + (-HOOK_UP - up) / scale + 10) / (FRONT.high + FRONT.over)),
     })));

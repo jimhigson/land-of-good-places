@@ -432,6 +432,7 @@ export class DrawShirt {
     const { stamped } = this;
     this.stamped = this.sketch.stamp(this.stamp, this.penX, this.penY);
     const now = this.stamped;
+    // flat-ok: pixels on the drawing, not places in the park
     if (stamped && now && Math.abs(stamped.x - now.x) < now.w && Math.abs(stamped.y - now.y) < now.h) this.paint(around(stamped, now));
     else for (const patch of [stamped, now]) if (patch) this.paint(patch);
   }

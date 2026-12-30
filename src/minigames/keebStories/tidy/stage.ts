@@ -152,7 +152,7 @@ export function stageTidy({ him: figure, her: kid, guests: pets, calm }: Cast): 
       x: MathUtils.lerp(HER[0], AT_THE_BOX[0], away) + wind * 0.08 - blown * 0.18,
       z: MathUtils.lerp(HER[1], AT_THE_BOX[1], away),
       yaw: 0.65 - 0.3 * ease(at, AT.sock, AT.oops) + 0.92 * swell(at, AT.carry - 0.2, AT.faster + 0.5, 0.35, 0.5),
-      lift: (cheer + laugh * 0.7) * Math.abs(Math.sin(at * 6)) * 0.09,
+      hop: (cheer + laugh * 0.7) * Math.abs(Math.sin(at * 6)) * 0.09,
       walking: moving,
       walked: 1.45 * (there + back),
       lean: stoop * 0.3 - wind * 0.14 - blown * 0.26,

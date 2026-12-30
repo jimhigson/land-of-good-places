@@ -5,8 +5,8 @@
  *
  * 1. nothing on show comes nearer the cars' sweep than `SHOW_CLEARANCE`, and
  *    nothing hangs lower over the track than the windows' own heads;
- * 2. it is drawn from inside, from the air before either window, from the
- *    hall under it, and not from behind a wall;
+ * 2. with its doors shut it is drawn from nowhere outside, the front door
+ *    included; with one open, by that one and from no other way;
  * 3. **she can always get out**: put anywhere in there her body fits, with no
  *    jetpack, the real player walks, hops and steps to a window and out of it
  *    onto the ground;
@@ -14,7 +14,15 @@
  *    never passes through her, and she can walk on afterwards.
  * 5. every train goes through at one slow speed, eases into it and out of it
  *    with no jerk, is at its own speed everywhere else, and never comes near
- *    another, however they leave the station.
+ *    another, however they leave the station;
+ * 6. **its doors** (`CastleDoors.ts`) stand wide before a train's nose is near,
+ *    keep clear of every car of every train at any frame rate and when the clock
+ *    jumps, shut again behind it, and touch nothing else in the park;
+ * 7. they are wide for her before she is there, however fast she flies, never
+ *    touch her while they move, never shut on her, and let her out again.
+ *
+ * MUTATE=trains (deaf to trains) | her (deaf to her) | drawn (always drawn) | open (never shut) | late (drawn a moment after they open):
+ * each must go red.
  */
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { RealPlayer } from './realPlayer.mts';
@@ -23,15 +31,30 @@ import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { PLAYER_RADIUS } from '../src/core/constants.ts';
 import { CART_BODY_LENGTH, CART_ENVELOPE } from '../src/world/coaster/cart.ts';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../src/world/coaster/castleWindows.ts';
-import { CASTLE_INNER_X, CASTLE_INNER_Z } from '../src/world/building/cruiserWindow.ts';
+import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X } from '../src/world/building/cruiserWindow.ts';
 import { SHOW_CLEARANCE, SHOW_STAGE_GAP, SHOW_STAGE_Y, SHOW_TRENCH_Y } from '../src/world/building/castleShow/CastleShow.ts';
 import { HALL_EASE, HALL_SPEED, TRAIN_SEAT_ALONG } from '../src/world/coaster/Coaster.ts';
+import type { CastleDoors, Flier } from '../src/world/building/castleShow/CastleDoors.ts';
 import { castlePass } from '../src/world/building/castleShow/pass.ts';
 import { castleToWorld, worldToCastle } from '../src/world/building/layout.ts';
 
 const { world } = quietly(() => buildHeadlessPark());
 const show = world.castleShow;
 const pass = castlePass(world.coaster.route);
+const doors = show.doors;
+interface Doors {
+  doorways: { opening: { trackAt: number; wall: string; minZ: number; maxZ: number }; open: number; sweep: number; leaves: { frame: import('three').Object3D; stretch: Matrix4 }[] }[];
+  leaves: import('three').InstancedMesh;
+  forTrains(): number;
+  forHer(): boolean;
+}
+const inside = doors as unknown as Doors;
+const mutate = process.env['MUTATE'] ?? '';
+if (mutate === 'trains') inside.forTrains = () => 0;
+if (mutate === 'her') inside.forHer = () => false;
+if (mutate === 'open') inside.forHer = () => true;
+if (mutate === 'drawn') Object.defineProperty(doors, 'shut', { get: () => false }), (doors.openness = () => 1);
+if (mutate === 'late') doors.openness = (i) => Math.max(0, inside.doorways[i]!.open - 0.05);
 const wrong: string[] = [];
 const said = (line: string): void => console.log(`check:castle-show: ${line}`);
 if (!pass) {
@@ -88,23 +111,31 @@ const middle = at(0, 6, 0);
 const views: [string, Vector3, Vector3, boolean][] = [
   ['in the middle of it', at(1, 6.5, pass.zAt(1) + 2), at(5, 6, 0), true],
   ['in the hall under it', at(1, 1.5, 7.5), at(1, 6, 0), true],
+  ['before the front door', at(1.5, 1.6, 16), at(1.5, 3, 0), false],
   ['behind the north wall', at(0, 6, -20), middle, false],
   ['over the roof', at(0, 30, 0), at(0, 0, 0.1), false],
   ['high before the front door', at(1.5, 12, 24), at(1.5, 1, 9), false],
 ];
-for (const { wall, minZ, maxZ } of CASTLE_WINDOWS) {
-  const out = wall === 'east' ? 1 : -1;
-  const z = (minZ + maxZ) / 2;
-  for (const far of [3, 12, 40]) views.push([`${far} m in the air before the ${wall} window`, at(out * (CASTLE_INNER_X + far), 6, z), middle, true]);
+show.update(10, 0, at(60, 0, 0), null);
+if (!doors.shut) wrong.push('with nobody and no train about, its doors are not shut');
+for (const which of [-1, ...CASTLE_WINDOWS.keys()]) {
+  inside.doorways.forEach((doorway, i) => (doorway.open = i === which ? 0.01 : 0));
+  const through: typeof views = [];
+  CASTLE_WINDOWS.forEach(({ wall, minZ, maxZ }, i) => {
+    const out = wall === 'east' ? 1 : -1;
+    const z = (minZ + maxZ) / 2;
+    for (const far of [0.6, 3, 12, 40]) through.push([`${far} m in the air before the ${wall} doors`, at(out * (CASTLE_OUTER_X + far), 6, z), middle, i === which]);
+  });
+  for (const [where, from, to, want] of [...views, ...through]) if (looks(from, to) !== want) wrong.push(`with ${which < 0 ? 'every door shut' : `the ${CASTLE_WINDOWS[which]!.wall} doors ajar`}, from ${where} it is ${want ? 'not ' : ''}drawn`);
 }
-for (const [where, from, to, want] of views) if (looks(from, to) !== want) wrong.push(`from ${where} it is ${want ? 'not ' : ''}drawn`);
+inside.doorways.forEach((doorway) => (doorway.open = 0));
 said(`${views.length} views: drawn exactly where it should be, unless said below.`);
 
 // ---- 3. out from everywhere
 show.wallsAreGlass = true;
-show.update(0, at(2, SHOW_TRENCH_Y, pass.zAt(2)));
+show.update(0, 0, at(2, SHOW_TRENCH_Y, pass.zAt(2)), null);
 if (!looks(at(0, 30, 40), middle)) wrong.push('she is in there, seen through walls of glass, and it is solid and not drawn');
-show.update(0, at(2, 0, -14));
+show.update(0, 0, at(2, 0, -14), null);
 if (looks(at(0, 30, 40), middle)) wrong.push('she is behind the castle, and it stands between her and the camera');
 show.wallsAreGlass = false;
 const player = quietly(() => new RealPlayer(physics, at(40, 0, 0).x, at(40, 0, 0).z));
@@ -123,7 +154,10 @@ function walk(x: number, z: number, seconds: number, near = 0.35): boolean {
     if (Math.hypot(local.x - x, local.z - z) < near) return true;
     const to = at(x, local.y, z);
     from.copy(player.position);
-    player.step(DT, to.x - from.x, to.z - from.z, false, held > 8);
+    player.push(DT, to.x - from.x, to.z - from.z, false, held > 8);
+    // Its doors as they really are: shut, unless they open for her.
+    show.update(DT, 0, player.position, null);
+    physics.step(DT);
     held = player.position.distanceTo(from) < 0.02 ? held + 1 : 0;
     if (isOut()) return true;
   }
@@ -224,8 +258,9 @@ for (const [x, z] of [[0, 0], [4, 0], [-4, 0.5], [-11, 0], [11, 0], [11, 0.4], [
     train.distance = d;
     ride.placeCar(train);
     car.updateMatrixWorld(true);
-    show.update(0, player.position);
-    player.step(DT, 0, 0, false);
+    player.push(DT, 0, 0, false);
+    show.update(DT, 0, player.position, null);
+    physics.step(DT);
     inCar.copy(player.position).applyMatrix4(inverse.copy(car.matrixWorld).invert());
     const deep = Math.min(CART_ENVELOPE.halfWidth + PLAYER_RADIUS - Math.abs(inCar.x), 1.675 + PLAYER_RADIUS - Math.abs(inCar.z), inCar.y + KID_HEIGHT + CART_ENVELOPE.below, CART_ENVELOPE.above - inCar.y);
     worst = Math.max(worst, deep);
@@ -309,6 +344,287 @@ said(`${tries - through} of ${tries} times a car put her aside rather than going
   run('each away as soon as the track ahead is clear', 420, 0, () => false);
   run('one held in the station half a minute in every two', 600, 0, (t) => t % 120 < 30);
   ride.headway = headway;
+}
+
+// ---- 6. its doors and the trains
+/** How far `point` (world) is from a leaf as drawn, metres: 0 in it. */
+const leafBox = inside.leaves.geometry.boundingBox!;
+const _q = new Vector3();
+const _m = new Matrix4();
+const _s = new Vector3();
+function fromLeaf(leaf: Doors['doorways'][number]['leaves'][number], point: Vector3): number {
+  _q.copy(point).applyMatrix4(_m.copy(leaf.frame.matrixWorld).invert());
+  _s.setFromMatrixScale(leaf.stretch);
+  const off = (v: number, low: number, high: number): number => Math.max(0, low - v, v - high);
+  return Math.hypot(off(_q.x, leafBox.min.x * _s.x, leafBox.max.x * _s.x), off(_q.y, leafBox.min.y * _s.y, leafBox.max.y * _s.y), off(_q.z, leafBox.min.z, leafBox.max.z));
+}
+/** The nearest any leaf's surface comes to the box any car sweeps, metres; under 0, in it. */
+function nearestCar(): number {
+  let nearest = Infinity;
+  const bodies = world.coaster.trainCars();
+  for (const body of bodies) {
+    body.updateWorldMatrix(true, false);
+    const mid = worldToCastle(_q.setFromMatrixPosition(body.matrixWorld), _q);
+    if (Math.abs(mid.x) > CASTLE_OUTER_X + 8 || mid.y > 12 || Math.abs(mid.z) > 14) continue;
+    const toCar = new Matrix4().copy(body.matrixWorld).invert();
+    for (const { leaves } of inside.doorways) {
+      for (const leaf of leaves) {
+        const toHere = new Matrix4().multiplyMatrices(toCar, leaf.frame.matrixWorld).multiply(leaf.stretch);
+        for (let u = 0; u <= 10; u += 1) for (let v = 0; v <= 14; v += 1) for (const z of [leafBox.min.z, leafBox.max.z]) {
+          p.set(leafBox.min.x + ((leafBox.max.x - leafBox.min.x) * u) / 10, (leafBox.max.y * v) / 14, z).applyMatrix4(toHere);
+          const x = Math.abs(p.x) - CART_ENVELOPE.halfWidth;
+          const y = Math.max(-CART_ENVELOPE.below - p.y, p.y - CART_ENVELOPE.above);
+          const along = Math.abs(p.z) - CART_BODY_LENGTH / 2;
+          const deep = Math.max(x, y, along);
+          nearest = Math.min(nearest, deep <= 0 ? deep : Math.hypot(Math.max(0, x), Math.max(0, y), Math.max(0, along)));
+        }
+      }
+    }
+  }
+  return nearest;
+}
+const farOff = at(60, 0, 0);
+{
+  const route = world.coaster.route;
+  show.wallsAreGlass = false;
+  const headway = ride.headway;
+  /** The four trains for `seconds`, `dt` a frame; every `skip`th frame the clock jumps by up to four seconds, or stands still. */
+  const run = (what: string, seconds: number, dt: number, leaveEvery: number, skip = 0): void => {
+    ride.headway = leaveEvery;
+    let nearest = Infinity;
+    let noseAt = 1;
+    let passes = 0;
+    const shutFor = inside.doorways.map(() => 0);
+    let lateShut = 0;
+    let unseen = 0;
+    const was = inside.doorways.map(() => 0);
+    let frame = 0;
+    for (let t = 0; t < seconds; ) {
+      frame += 1;
+      const jump = skip > 0 && frame % skip === 0 ? 1 + (frame % 4) : 1;
+      const still = skip > 0 && frame % (skip * 3) === 1;
+      const step = still ? 0 : dt;
+      for (let k = 0; k < (jump > 1 ? Math.round(jump / dt) : 1); k += 1) {
+        ride.sinceDispatch += step;
+        for (const one of ride.cars) ride.moveCar(one, step);
+        t += dt;
+      }
+      const waiting = ride.stationCar();
+      if (waiting) {
+        waiting.dwell += step * jump;
+        waiting.seats.fill('empty');
+        if (ride.mayLeave(waiting)) ride.dispatch(waiting);
+      }
+      for (const one of ride.cars) ride.placeCar(one);
+      show.update(step, 0, farOff, null);
+      nearest = Math.min(nearest, nearestCar());
+      const alongs = world.coaster.carsAlong();
+      inside.doorways.forEach(({ opening, open }, i) => {
+        // Every train's nose is its front car's.
+        let close = false;
+        for (const d of alongs) {
+          let ahead = route.wrap(opening.trackAt - d);
+          if (ahead > route.length / 2) ahead -= route.length;
+          if (ahead > -CART_BODY_LENGTH / 2 - 2.5 && ahead < CART_BODY_LENGTH / 2 + 3) noseAt = Math.min(noseAt, open);
+          if (Math.abs(ahead) < 16) close = true;
+        }
+        if (was[i] === 0 && open > 0) {
+          passes += 1;
+          // The very first picture with a gap in it has the room behind it.
+          const { wall, minZ, maxZ } = opening;
+          if (!looks(at((wall === 'east' ? 1 : -1) * (CASTLE_OUTER_X + 7), 6, (minZ + maxZ) / 2 + 1), middle)) unseen += 1;
+        }
+        was[i] = open;
+        shutFor[i] = close || open === 0 ? 0 : shutFor[i]! + step;
+        lateShut = Math.max(lateShut, shutFor[i]!);
+      });
+    }
+    said(`  doors, ${what}: opened ${passes} times; a leaf never nearer than ${nearest.toFixed(2)} m to a car, ${(noseAt * 100).toFixed(0)}% open at least with a train within 3 m; shut at most ${lateShut.toFixed(1)} s after it is 16 m gone.`);
+    if (passes < 6) wrong.push(`doors, ${what}: opened only ${passes} times, so this run shows nothing`);
+    if (nearest < 0.25) wrong.push(`doors, ${what}: a leaf comes within ${nearest.toFixed(2)} m of a car`);
+    if (noseAt < 1) wrong.push(`doors, ${what}: only ${(noseAt * 100).toFixed(0)}% open with a train in the doorway or within 3 m of it`);
+    if (lateShut > 3) wrong.push(`doors, ${what}: still open ${lateShut.toFixed(1)} s after the last train was gone`);
+    if (unseen > 0) wrong.push(`doors, ${what}: ${unseen} times a gap showed with nothing drawn behind it`);
+  };
+  run('60 frames a second', 260, 1 / 60, headway);
+  run('12 frames a second, trains as close as they come', 260, 1 / 12, 0);
+  run('with the clock jumping and standing still', 500, 1 / 30, 0, 37);
+  ride.headway = headway;
+  // What else is in the way of a leaf as it swings: nothing may be, on any park.
+  ride.cars.forEach((one, i) => {
+    one.distance = route.wrap(home - i * 12);
+    ride.placeCar(one);
+  });
+  show.update(0, 0, farOff, null);
+  const hits = new Map<string, number>();
+  for (let k = 0; k <= 20; k += 1) {
+    inside.doorways.forEach((doorway) => (doorway.open = k / 20));
+    (doors as unknown as { pose(): void }).pose();
+    physics.step(0);
+    for (const { leaves } of inside.doorways) for (const { frame, stretch } of leaves) {
+      const size = new Vector3().subVectors(leafBox.max, leafBox.min).applyMatrix4(stretch).multiplyScalar(0.5);
+      const mid = new Vector3().addVectors(leafBox.max, leafBox.min).multiplyScalar(0.5).applyMatrix4(stretch).applyMatrix4(frame.matrixWorld);
+      const q = frame.getWorldQuaternion(new (frame.quaternion.constructor as new () => typeof frame.quaternion)());
+      physics.world.intersectionsWithShape(mid, q, new physics.R.Cuboid(size.x - 0.004, size.y - 0.004, size.z - 0.004), (collider) => {
+        const what = physics.infoOf(collider)?.what ?? 'something';
+        if (what !== 'castle door') hits.set(what, Math.max(hits.get(what) ?? 0, k / 20));
+        return true;
+      });
+    }
+  }
+  inside.doorways.forEach((doorway) => (doorway.open = 0));
+  (doors as unknown as { pose(): void }).pose();
+  physics.step(0);
+  for (const [what, open] of hits) wrong.push(`a leaf swings into ${what} (${(open * 100).toFixed(0)}% open at the most)`);
+}
+
+// ---- 7. its doors and her
+{
+  let pack = true;
+  player.player.wornJetpack = { get isWorn() { return pack; }, setThrust() {} } as never;
+  const flier: Flier = player.player;
+  /** The nearest her body is to any leaf, metres. */
+  const herToLeaf = (): number => {
+    let nearest = Infinity;
+    const up = player.insides.body.up;
+    for (const { leaves } of inside.doorways) for (const leaf of leaves) for (let h = PLAYER_RADIUS; h <= KID_HEIGHT - PLAYER_RADIUS + 1e-6; h += (KID_HEIGHT - 2 * PLAYER_RADIUS) / 6) {
+      nearest = Math.min(nearest, fromLeaf(leaf, p.copy(player.position).addScaledVector(up, h)) - PLAYER_RADIUS);
+    }
+    return nearest;
+  };
+  let brushed = Infinity;
+  let undrawn = 0;
+  let bare = 0;
+  let shutOn = 0;
+  let shutBehind = 0;
+  const input = (player as unknown as { input: { jump: boolean; jumpPressed: boolean; isDown(a: string): boolean } }).input;
+  /** One frame: towards castle-local `(x, z)` as fast as she goes, her pack held whenever she is under `y`. */
+  const fly = (x: number, y: number, z: number, push = true, dt = DT): void => {
+    where();
+    const to = at(x, local.y, z);
+    const before = inside.doorways.map(({ open }) => open);
+    const thrust = pack && local.y < y;
+    const real = player.player as unknown as { flying: boolean };
+    if (thrust) real.flying = true;
+    (input as { isDown(a: string): boolean }).isDown = (action) => (action === 'sprint' ? true : action === 'jump' && thrust);
+    player.push(dt, push ? to.x - player.position.x : 0, push ? to.z - player.position.z : 0, true);
+    show.update(dt, 0, player.position, flier);
+    const moving = inside.doorways.some(({ open }, i) => open !== before[i]);
+    if (moving) brushed = Math.min(brushed, herToLeaf());
+    physics.step(dt);
+    where();
+    const x0 = Math.abs(local.x);
+    const inDoorway = x0 > CASTLE_INNER_X - 0.7 && x0 < CASTLE_OUTER_X + 0.7 && local.y > WINDOW_SILL_Y - 0.5 && local.y < WINDOW_HEAD_Y && Math.abs(local.z - pass!.zAt(local.x)) < 1;
+    if (inDoorway && inside.doorways[CASTLE_WINDOWS.findIndex(({ wall }) => (wall === 'east') === local.x > 0)]!.open < 1) shutOn += 1;
+    const isIn = x0 < CASTLE_INNER_X && Math.abs(local.z) < CASTLE_INNER_Z && local.y > SHOW_TRENCH_Y - 0.4 && local.y < 8;
+    if (isIn && !looks(at(0, 30, 40), middle)) undrawn += 1;
+    if (isIn && doors.shut) shutBehind += 1;
+    // Seen through the castle turned to glass, as it often is with her at its walls: never open on an empty room.
+    show.wallsAreGlass = true;
+    if (!doors.shut && !looks(at(0, 30, 40), middle)) bare += 1;
+    show.wallsAreGlass = false;
+  };
+  const started = (x: number, y: number, z: number): void => {
+    player.put(at(x, y, z));
+    show.update(10, 0, player.position, null);
+    physics.step(0);
+  };
+  const y = WINDOW_SILL_Y + 0.7;
+  let flights = 0;
+  let missed = 0;
+  for (const dt of [1 / 60, 1 / 14]) for (const { wall, minZ, maxZ } of CASTLE_WINDOWS) {
+    const out = wall === 'east' ? 1 : -1;
+    const z = (minZ + maxZ) / 2;
+    const door = out * CASTLE_OUTER_X;
+    const long = (seconds: number): number => Math.round(seconds / dt);
+    // From outside: straight at it, from either side at a slant, and along the wall.
+    for (const [far, aside] of [[24, 0], [18, 14], [18, -14], [2.5, 16], [2.5, -16]] as const) {
+      started(door + out * far, y, z + aside);
+      flights += 1;
+      let into = false;
+      for (let k = 0; k < long(7) && !into; k += 1) {
+        // Round to the front of the doorway, then in.
+        const lined = Math.abs(local.z - z) < 0.6 || Math.abs(local.x) - CASTLE_OUTER_X > Math.abs(local.z - z) * 1.2;
+        fly(lined ? door - out * 5 : door + out * 2.2, y, z, true, dt);
+        into = Math.abs(local.x) < CASTLE_INNER_X - 1;
+      }
+      if (!into) {
+        missed += 1;
+        wrong.push(`flying at the ${wall} doors from ${far} m out and ${aside} m along, she did not get in: she is at (${local.x.toFixed(1)}, ${local.y.toFixed(1)}, ${local.z.toFixed(1)})`);
+      }
+      // On to the middle of the hall, down, and the doors shut behind her.
+      for (let k = 0; k < long(4); k += 1) fly(0, 0, pass.zAt(0), true, dt);
+      // And back out the way she came as fast as she can.
+      for (let k = 0; k < long(6) && Math.abs(local.x) < CASTLE_OUTER_X + 3; k += 1) fly(Math.abs(local.x) < 1 ? out * 2 : door + out * 5, y, pass.zAt(Math.min(CASTLE_INNER_X, Math.abs(local.x)) * out), true, dt);
+      if (Math.abs(local.x) < CASTLE_OUTER_X + 2) {
+        missed += 1;
+        wrong.push(`flying out by the ${wall} doors she got no further than (${local.x.toFixed(1)}, ${local.y.toFixed(1)}, ${local.z.toFixed(1)})`);
+      }
+    }
+    // Hovering in the doorway, then turning back halfway in.
+    started(door + out * 20, y, z);
+    for (let k = 0; k < long(3); k += 1) fly(door - out * 0.2, y, z, Math.abs(local.x - door) > 0.4, dt);
+    for (let k = 0; k < long(8); k += 1) fly(door, y, z, false, dt);
+    if (Math.abs(local.x - door) > 1.2) wrong.push(`she did not hover in the ${wall} doorway but at (${local.x.toFixed(1)}, ${local.y.toFixed(1)}, ${local.z.toFixed(1)}), so that shows nothing`);
+    for (let turn = 0; turn < 4; turn += 1) {
+      for (let k = 0; k < long(0.5); k += 1) fly(door - out * 5, y, z, true, dt);
+      for (let k = 0; k < long(0.6); k += 1) fly(door + out * 6, y, z, true, dt);
+    }
+    // Up from the ground right under it, and down past it from the roof.
+    started(door + out * 1.2, 0.5, z);
+    for (let k = 0; k < long(1); k += 1) show.update(dt, 0, player.position, flier), player.step(dt, 0, 0, false);
+    for (let k = 0; k < long(2); k += 1) fly(door + out * 1.2, y, z, true, dt);
+  }
+  said(`  ${flights} flights in and out at her fastest, at 60 and 14 frames a second, ${missed} missed; a leaf never nearer than ${brushed.toFixed(2)} m to her while it moved; ${shutBehind} frames with the doors shut behind her, the show drawn in all of them.`);
+  if (brushed < 0.05) wrong.push(`a moving leaf came within ${brushed.toFixed(2)} m of her`);
+  if (shutOn > 0) wrong.push(`${shutOn} frames with her in a doorway and its doors not wide open`);
+  if (undrawn > 0) wrong.push(`${undrawn} frames with her in there and nothing drawn`);
+  if (bare > 0) wrong.push(`${bare} frames with doors open for her and an empty room to be seen through walls of glass`);
+  if (shutBehind === 0) wrong.push('the doors never shut behind her, so nothing shows that it is drawn then');
+  // No pack: dropped anywhere about a doorway, with the doors in any state and a train coming or not, she is never held.
+  pack = false;
+  (player.player as unknown as { flying: boolean }).flying = false;
+  (input as { isDown(a: string): boolean }).isDown = (action) => action === 'jump' && input.jump;
+  let dropped = 0;
+  let held = 0;
+  for (const { wall, minZ, maxZ } of CASTLE_WINDOWS) for (const off of [-0.5, 0, 0.7, 1.4, 2.2]) for (const along of [-2.4, -1.2, 0, 1.2, 2.4]) for (const up of [8.9, 5]) for (const withTrain of [false, true]) {
+    const out = wall === 'east' ? 1 : -1;
+    const spot = at(out * (CASTLE_OUTER_X + off), up, (minZ + maxZ) / 2 + along);
+    if (!player.player.fitsAt(spot)) continue;
+    dropped += 1;
+    player.put(spot);
+    const trackAt = CASTLE_WINDOWS.find((one) => one.wall === wall)!.trackAt;
+    for (let t = 0; t < 7; t += DT) {
+      if (withTrain) {
+        train.distance = world.coaster.route.wrap(trackAt - 16 + t * 5);
+        ride.placeCar(train);
+      }
+      player.push(DT, 0, 0, false);
+      show.update(DT, 0, player.position, null);
+      physics.step(DT);
+    }
+    train.distance = home;
+    ride.placeCar(train);
+    // Free: she can walk off one way or another.
+    const from = player.position.clone();
+    let free = 0;
+    for (let k = 0; k < 8 && free < 1; k += 1) {
+      const a = (k * Math.PI) / 4;
+      for (let t = 0; t < 0.6; t += DT) {
+        player.push(DT, Math.cos(a), Math.sin(a), false);
+        show.update(DT, 0, player.position, null);
+        physics.step(DT);
+      }
+      free = Math.max(free, player.position.distanceTo(from));
+    }
+    if (free < 1) {
+      held += 1;
+      where();
+      wrong.push(`dropped ${off} m off the ${wall} wall and ${along} m along it from ${up} m up${withTrain ? ' with a train coming' : ''}, she is held at (${local.x.toFixed(1)}, ${local.y.toFixed(1)}, ${local.z.toFixed(1)})`);
+    }
+  }
+  said(`  dropped at ${dropped} places about the doorways with no pack, half of them before a train: held in ${held}.`);
+  if (dropped < 30) wrong.push(`only ${dropped} drops about the doorways`);
 }
 
 if (wrong.length > 0) {

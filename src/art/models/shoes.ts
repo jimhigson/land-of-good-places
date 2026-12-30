@@ -137,7 +137,7 @@ function grid(indices: number[], nu: number, nv: number, base = 0, flip = false)
  * gap at the toe. Taking the foot's own bottom means the sole wraps up the
  * sides exactly as far as `yHi` says and no further.
  */
-export function shoeSoleGeometry(scale = 1.03, yHi = -0.34, seg = 30, rings = 12): BufferGeometry {
+export function shoeSoleGeometry(scale = 1.03, yHi = -0.34, seg = 20, rings = 5): BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
   const t0 = Math.acos(Math.max(-1, Math.min(1, yHi)));
@@ -219,8 +219,8 @@ export function shoeStrapGeometry(
   z1: number,
   thick: number,
   arc = 1.22,
-  seg = 30,
-  ring = 10,
+  seg = 14,
+  ring = 6,
 ): BufferGeometry {
   const halfW = (z1 - z0) * 0.5;
   const zc = (z0 + z1) * 0.5;
@@ -280,7 +280,7 @@ export function shoeStrapGeometry(
   return build(positions, indices);
 }
 
-/** The heel counter: a walled patch of the foot's own surface, round the back. */
+/** The heel counter: a patch of the foot's own surface, round the back, and its edge turned in to where the foot hides it. The side against the foot is never seen, so there is none. */
 export function shoeHeelGeometry(
   theta0: number,
   theta1: number,
@@ -288,8 +288,8 @@ export function shoeHeelGeometry(
   phi1: number,
   thick: number,
   scale = 1.035,
-  nu = 26,
-  nv = 12,
+  nu = 10,
+  nv = 5,
 ): BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
@@ -305,7 +305,6 @@ export function shoeHeelGeometry(
   }
   const stride = (nv + 1) * (nu + 1);
   grid(indices, nu, nv);
-  grid(indices, nu, nv, stride, true);
   const ix = (s: number, j: number, i: number): number => s * stride + j * (nu + 1) + i;
   for (let i = 0; i < nu; i += 1) {
     indices.push(ix(0, nv, i), ix(1, nv, i + 1), ix(0, nv, i + 1));

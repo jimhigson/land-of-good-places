@@ -47,7 +47,7 @@ interface HungShirt {
   readonly colour: number;
   readonly kit?: FootballKit;
 }
-/** Every shirt she can choose, in colours she can choose, and two of the football kits; the first three hang facing out at the back. */
+/** Every shirt she can choose, in colours she can choose, and three of the football kits; the first three hang facing out at the back. */
 export const SHIRTS: readonly HungShirt[] = [
   { kind: 'keebKerb', colour: PALETTE.markerSky },
   { kind: 'ferris', colour: PALETTE.flowerViolet },
@@ -55,7 +55,7 @@ export const SHIRTS: readonly HungShirt[] = [
   { kind: 'football', kit: 'redWhite', colour: ART.shirtWhite },
   { kind: 'castle', colour: PALETTE.markerMint },
   { kind: 'plain', colour: PALETTE.markerLemon },
-  { kind: 'lionesses', colour: ART.shirtWhite },
+  { kind: 'football', kit: 'lionesses', colour: ART.shirtWhite },
   { kind: 'football', kit: 'greenWhiteHoops', colour: ART.shirtWhite },
 ];
 
