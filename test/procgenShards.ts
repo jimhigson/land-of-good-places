@@ -164,6 +164,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/live-look.test.ts',
     'test/store/shirts-save.test.ts',
     'test/entities/crowdClothes.test.ts',
+    'test/entities/eli.test.ts',
     'test/entities/skirt.test.ts',
     'test/entities/shirtRim.test.ts',
     'test/store/overlay-pause.test.ts',

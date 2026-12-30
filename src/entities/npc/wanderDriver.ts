@@ -198,6 +198,8 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   /** The one blink beat, on this child's own seeded random. See `faceLife.ts`. */
   private readonly blinkClock: BlinkClock;
   private blinkingNow = false;
+  /** Seconds left of {@link waitHere}. */
+  private waiting = 0;
 
   constructor(options: WanderOptions) {
     this.graph = options.graph;
@@ -307,6 +309,12 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
    */
   finishedIndoors(): void {
     this.journey.abandon();
+  }
+
+  /** Put down somewhere to be met (`NpcSystem.bringToMeet`): stand here and do nothing else, then go on as ever. */
+  waitHere(seconds: number): void {
+    this.journey.abandon();
+    this.waiting = seconds;
   }
 
   /**
@@ -448,6 +456,12 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // child does not stop having a face while they are up a tree
     // (ARCHITECTURE-REVIEW C2).
     this.paint.trackHead(context);
+
+    if (this.waiting > 0) {
+      this.waiting -= dt;
+      intent.expression = this.blinkingNow ? 'blink' : 'neutral';
+      return;
+    }
 
     // An activity that holds the whole child gets the frame before the child
     // even notices the player: nobody waves from up a tree.
