@@ -23,9 +23,11 @@
  * 8. its spotlights light **the knights one at a time**, in the order she comes to
  *    them, by where she is: riding at any speed, on foot or flying either way, for
  *    a car she is not in, and after a pause; the rest stay lit, and nothing flickers.
+ * 9. on the ride, **every knight is in the picture while he is lit**, on an
+ *    upright phone and on a wide screen; her view turns gently to have it so, and back.
  *
  * MUTATE=trains (deaf to trains) | her (deaf to her) | drawn (always drawn) | open (never shut) | late (drawn a moment after they open)
- * | lamps (every knight lit at once) | clock (the knights lit by time):
+ * | lamps (every knight lit at once) | clock (the knights lit by time) | glance (her view never turns):
  * each must go red.
  */
 import { buildHeadlessPark, quietly } from './park-harness.mts';
@@ -33,7 +35,8 @@ import { RealPlayer } from './realPlayer.mts';
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
-import { CART_BODY_LENGTH, CART_ENVELOPE } from '../src/world/coaster/cart.ts';
+import { fitCameraToViewport } from '../src/core/RideCamera.ts';
+import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_SEAT_HEIGHT } from '../src/world/coaster/cart.ts';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../src/world/coaster/castleWindows.ts';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X } from '../src/world/building/cruiserWindow.ts';
 import { hallLight } from '../src/core/hallLightShader.ts';
@@ -699,6 +702,80 @@ const farOff = at(60, 0, 0);
   if (fastest > 6) wrong.push(`a knight's light changes by ${fastest.toFixed(1)} of itself a second: a flicker`);
   if (hallLight.now.x !== 0) wrong.push('the hall is dark while no picture of it is being drawn');
   said(`its ${knights.length} knights lit one at a time and in order on ${runs} ways through, ${others.length} other lamps always on; no light changes faster than ${fastest.toFixed(1)} a second.`);
+}
+
+// ---- 9. every knight in the picture while he is lit
+{
+  const lights = show.lights!;
+  const spots = (show as unknown as { knights: { spots: readonly { x: number; y: number; z: number }[] } }).knights.spots;
+  const seat = train as unknown as { eye: import('three').Object3D; mount: import('three').Object3D };
+  const coaster = world.coaster as unknown as { herCar: Train | null; glance: number };
+  const eye = new PerspectiveCamera(62, 1, 0.05, 500);
+  eye.rotation.order = 'YXZ';
+  eye.rotation.set(-0.06, 0, 0);
+  eye.position.set(0, CART_EYE_HEIGHT - CART_SEAT_HEIGHT, 0);
+  seat.eye.add(eye);
+  coaster.herCar = train;
+  const flier: Flier = { isFlying: false, canFlyHere: false, riding: true };
+  const her = new Vector3();
+  const q = new Vector3();
+  for (const [name, wide, high] of [['upright, 390 by 844', 390, 844], ['wide, 1280 by 720', 1280, 720]] as const) {
+    fitCameraToViewport(eye, 62, wide, high);
+    const seen = spots.map(() => ({ all: 0, light: 0, least: 1 }));
+    let most = 0;
+    let fastest = 0;
+    let before = 0;
+    coaster.glance = 0;
+    for (let d = span.from - 25; d < span.to + 20; d += ride.coastingSpeedAt(d) * DT) {
+      train.distance = d;
+      ride.placeCar(train);
+      seat.mount.updateWorldMatrix(true, false);
+      show.update(DT, 0, seat.mount.getWorldPosition(her), flier);
+      eye.updateWorldMatrix(true, false);
+      eye.matrixWorldInverse.copy(eye.matrixWorld).invert();
+      spots.forEach((spot, i) => {
+        const level = lights.levels[i]!;
+        if (level < 0.5) return;
+        // Him with his arm up, as a cut-out standing square to her.
+        const from = worldToCastle(eye.getWorldPosition(q), q);
+        // Not from further off, round the bend before the castle.
+        if (from.x * pass.along < -CASTLE_OUTER_X - 8) return;
+        const away = Math.hypot(from.x - spot.x, from.z - spot.z);
+        const [ax, az] = [(from.z - spot.z) / away, -(from.x - spot.x) / away];
+        let points = 0;
+        let inside = 0;
+        for (let across = -0.7; across < 0.71; across += 0.2) {
+          for (let up = 0.1; up < 2.6; up += 0.25) {
+            const p = at(spot.x + ax * across, spot.y + up, spot.z + az * across).applyMatrix4(eye.matrixWorldInverse);
+            const ahead = p.z < 0;
+            p.applyMatrix4(eye.projectionMatrix);
+            points += 1;
+            if (ahead && Math.abs(p.x) < 1 && Math.abs(p.y) < 1) inside += 1;
+          }
+        }
+        const one = seen[i]!;
+        one.all += (inside / points) * DT;
+        one.light += DT;
+        one.least = Math.min(one.least, inside / points);
+      });
+      coaster.glance = mutate === 'glance' ? 0 : show.glance(DT, { camera: eye, heading: 0 }, seat.mount);
+      most = Math.max(most, Math.abs(coaster.glance));
+      fastest = Math.max(fastest, Math.abs(coaster.glance - before) / DT);
+      before = coaster.glance;
+    }
+    const degrees = (angle: number): string => ((angle * 180) / Math.PI).toFixed(0);
+    said(`  ${name}: ${seen.map(({ all, light, least }, i) => `knight ${i + 1} ${((all / light) * 100).toFixed(0)}% of him in the picture over the ${light.toFixed(1)} s he is lit, ${(least * 100).toFixed(0)}% at the least`).join('; ')}. Her view turns ${degrees(most)} degrees at most, ${degrees(fastest)} a second.`);
+    seen.forEach(({ all, light, least }, i) => {
+      if (!(all / light >= 0.95) || least < 0.8) wrong.push(`${name}: knight ${i + 1} is ${((all / light) * 100).toFixed(0)}% in the picture while lit, ${(least * 100).toFixed(0)}% at the least`);
+    });
+    if (fastest > (25 * Math.PI) / 180) wrong.push(`${name}: her view swings ${degrees(fastest)} degrees a second`);
+    if (coaster.glance !== 0) wrong.push(`${name}: her view does not come back`);
+  }
+  coaster.herCar = null;
+  coaster.glance = 0;
+  eye.removeFromParent();
+  train.distance = home;
+  ride.placeCar(train);
 }
 
 if (wrong.length > 0) {

@@ -1,9 +1,10 @@
-import { Color, CylinderGeometry, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, ShaderMaterial, Sphere, Vector3, type BufferGeometry, type Group, type Scene } from 'three';
+import { Color, CylinderGeometry, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, Quaternion, ShaderMaterial, Sphere, Vector3, type BufferGeometry, type Group, type Object3D, type Scene } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { notToon } from '../../../art/style/notToon';
 import { BUILDING_SLAB } from '../../../core/constants';
+import type { RideCamera } from '../../../core/RideCamera';
 import { HALL_SPOTS, hallLight } from '../../../core/hallLightShader';
-import { clamp, smoothstep } from '../../../core/mathUtils';
+import { clamp, damp, smoothstep } from '../../../core/mathUtils';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../../coaster/castleWindows';
 import { PLANET_RADIUS } from '../../geo/Geo';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X, CASTLE_WALL_HEIGHT } from '../cruiserWindow';
@@ -27,13 +28,24 @@ export interface LampSpot {
 /** `castle_show.sculta`'s `lamp`: how far under the beam its barrel turns, how far before that its glass is, and how far down it looks. */
 const LAMP = { drop: 0.2, glass: 0.205, down: (38 * Math.PI) / 180 } as const;
 
-/** On a train the light runs this far before her, metres: nearer, and a knight is out at the side of a phone's picture before he is lit. */
-const BEFORE_HER = 4.5;
+/** On a train the light runs this far before her, metres: nearer, and a knight is out at the side of an upright phone's picture before he is lit. */
+const BEFORE_HER = 7.6;
+/** It waits at the last knight until she is this near him, metres, there being no next. */
+const PAST_THE_LAST = 6;
 /** A knight is wholly lit within the first of these of that place, metres along the hall, and dark past the second: as it comes to him, and as it leaves him. They stand 3 m apart, so one hands on to the next. */
 const COMES = [0.7, 2.2] as const;
 const LEAVES = [1, 2.4] as const;
 /** The most a knight's light changes in a second, if she is put somewhere else at once. */
 const FADES = 5;
+
+/** The most her view turns to a knight, radians, and the half-life of its turning, seconds. */
+const TURNS_TO = (14 * Math.PI) / 180;
+const TURNING = 0.3;
+/** Half a knight's width with his arm up, metres, and what is left beside him in the picture, radians. */
+const KNIGHT_HALF = 0.75;
+const BESIDE_HIM = 0.06;
+/** With her head turned this far by herself, radians, she is looking at something else, and is left to. */
+const HER_OWN_LOOK = [0.12, 0.35] as const;
 
 /** Which way a lamp's body faces: round to what it lights. */
 export const lampYaw = ({ x, z, at }: LampSpot): number => Math.atan2(at.x - x, at.z - z);
@@ -57,6 +69,7 @@ export class SpotLights {
   /** How bright each lamp is now, 0 to 1. */
   readonly levels: Float32Array;
   readonly lamps: readonly LampSpot[];
+  private turned = 0;
   private readonly beams: InstancedMesh;
   private readonly at: readonly Vector3[];
   private readonly way: readonly Vector3[];
@@ -104,18 +117,52 @@ export class SpotLights {
     hallLight.doors.set(doorway('west'), doorway('east'), (WINDOW_HEAD_Y - WINDOW_SILL_Y) / 2 + 0.05, 0);
   }
 
+  /** Where the light is, along the hall, for whoever is `ahead` along it. */
+  private place({ ahead, train }: { readonly ahead: number; readonly train: boolean }): number {
+    const [first, last] = this.ends;
+    if (train) return Math.max(first, Math.min(ahead + BEFORE_HER, last), ahead + PAST_THE_LAST);
+    return clamp(ahead, first, last);
+  }
+
   /**
    * `by`: how far along the hall whoever goes through it is, the way the train goes, and whether by train; null
-   * for nobody. Before the first knight, as the doors open for them, it is the first who is lit, and past the last the last.
+   * for nobody. Before the first knight, as the doors open for them, it is the first who is lit; and for somebody on foot past the last, the last.
    */
   update(dt: number, by: { readonly ahead: number; readonly train: boolean } | null): void {
-    const at = by && clamp(by.ahead + (by.train ? BEFORE_HER : 0), this.ends[0], this.ends[1]);
+    const at = by && this.place(by);
     this.lamps.forEach(({ ahead }, i) => {
       if (ahead === undefined) return;
       const want = at === null ? 0 : knightLight(ahead, at);
       const now = this.levels[i]!;
       this.levels[i] = now + clamp(want - now, -FADES * dt, FADES * dt);
     });
+  }
+
+  /**
+   * How far to the right her view turns on the train, radians: only as far as has the lit knight whole in it, and
+   * it stays there for the next if he is in it too; so not at all in a wide picture, and not while she is looking about by herself.
+   */
+  glance(dt: number, view: Pick<RideCamera, 'camera' | 'heading'> | null, seat: Object3D | null): number {
+    let want = 0;
+    let light = 0;
+    if (view && seat) {
+      seat.updateWorldMatrix(true, false);
+      const half = Math.atan(Math.tan((view.camera.fov * Math.PI) / 360) * view.camera.aspect);
+      this.lamps.forEach(({ ahead, at }, i) => {
+        const level = this.levels[i]!;
+        if (ahead === undefined || level === 0) return;
+        seat.worldToLocal(castleToWorld(at, _knight));
+        if (_knight.z <= 0) return;
+        const right = Math.atan2(-_knight.x, _knight.z);
+        const room = Math.max(0, half - Math.atan(KNIGHT_HALF / _knight.z) - BESIDE_HIM);
+        want += level * clamp(this.turned, right - room, right + room);
+        light += level;
+      });
+      want = clamp(want / Math.max(1, light), -TURNS_TO, TURNS_TO) * smoothstep(HER_OWN_LOOK[1], HER_OWN_LOOK[0], Math.abs(view.heading));
+    }
+    this.turned = damp(this.turned, want, TURNING, dt);
+    if (Math.abs(this.turned) < 1e-4) this.turned = 0;
+    return this.turned;
   }
 
   /** The hall is in the picture about to be drawn: `open`, how far its doors stand open, in the doorways' order. */
@@ -142,6 +189,8 @@ export class SpotLights {
     hallLight.now.set(hallLight.now.x, west, east, lit);
   }
 }
+
+const _knight = new Vector3();
 
 /** The hall's light, on while `park` is drawn with the hall in it and at no other time. */
 export function hallLitIn(park: Scene, drawn: () => boolean): void {

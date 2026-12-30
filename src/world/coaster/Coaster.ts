@@ -401,6 +401,8 @@ export class Coaster implements GameSystem {
   private readonly drawn: RailSampler;
 
   rideView: RideCamera | null = null;
+  /** Radians to the right her seat turns her view, whatever she does with it herself: for the knight who is waving at her (`castleShow/SpotLights.ts`). */
+  glance = 0;
   /**
    * She is in a car (`true`, as she starts to get in), or out of it: `home`
    * when the car brought her back and she is getting out at the station, seen
@@ -1426,6 +1428,11 @@ export class Coaster implements GameSystem {
   }
 
   /** True while she is in a car. */
+  /** What her view is fixed to in the car she rides in, its front +Z; null off it. */
+  get herSeat(): Group | null {
+    return this.riding ? (this.herCar?.mount ?? null) : null;
+  }
+
   get isRiding(): boolean {
     return this.riding;
   }
@@ -1667,6 +1674,7 @@ export class Coaster implements GameSystem {
       car.yaws[k] = this.placeBody(car.bodies[k]!, this.route.wrap(car.distance - k * COUPLING));
     }
     car.yaw = car.yaws[0]!;
+    car.eye.rotation.y = Math.PI - (car === this.herCar ? this.glance : 0);
   }
 
   /** One car's model on the rails at `distance`; its yaw. */

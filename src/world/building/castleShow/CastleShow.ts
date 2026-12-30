@@ -5,6 +5,7 @@ import type { Physics } from '../../../physics/Physics';
 import type { SolidShape } from '../../../physics/solids';
 import { toonMaterial } from '../../../art/style/materials';
 import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
+import type { RideCamera } from '../../../core/RideCamera';
 import { KID_HEIGHT } from '../../../art/models/kidHeight';
 import { BUILDING_SLAB } from '../../../core/constants';
 import { CART_ENVELOPE } from '../../coaster/cart';
@@ -195,6 +196,11 @@ export class CastleShow {
     this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
     this.cars?.update();
     this.lights?.update(dt, this.passing(her, pack?.riding === true));
+  }
+
+  /** How far to the right her view on the train turns, radians, to have the lit knight whole in a narrow picture. `seat`: what it is fixed to, its front +Z. */
+  glance(dt: number, view: Pick<RideCamera, 'camera' | 'heading'> | null, seat: Object3D | null): number {
+    return this.lights?.glance(dt, view, seat) ?? 0;
   }
 
   /** Whose way through the hall lights its knights, and how far along it they are: hers, in it or coming to doors open for her; or else the car's that is nearest its middle. */
