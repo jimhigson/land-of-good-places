@@ -284,12 +284,14 @@ function buildPlanterRing(deck: number): Group {
 
   const ring = planterRing(deck);
   const pots = new InstancedMesh(
-    new CylinderGeometry(PLANTER_RADIUS, 0.36, PLANTER_TOP, 12),
+    // No lids: the floor hides the one and the bush the other…
+    new CylinderGeometry(PLANTER_RADIUS, 0.36, PLANTER_TOP, 12, 1, true),
     softMaterial(PALETTE.stonePinkLight, 0.8),
     ring.length,
   );
   const bushes = new InstancedMesh(
-    new SphereGeometry(0.55, 12, 8),
+    // …nor the two lowest of the bush's eight rings, which are down in the pot.
+    new SphereGeometry(0.55, 12, 6, 0, TAU, 0, Math.PI * 0.75),
     softMaterial(PALETTE.leafMid, 0.7),
     ring.length,
   );

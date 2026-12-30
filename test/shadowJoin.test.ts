@@ -1,4 +1,4 @@
-import { BoxGeometry, DoubleSide, FrontSide, Mesh, MeshDepthMaterial, Scene, type BatchedMesh, type BufferAttribute, type DataTexture } from 'three';
+import { BoxGeometry, DoubleSide, FrontSide, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, Scene, type BatchedMesh, type BufferAttribute, type DataTexture } from 'three';
 import { describe, expect, it } from 'vitest';
 import { ShadowJoin } from '../src/world/shadowJoin';
 
@@ -37,4 +37,22 @@ describe('the shadow map in one draw', () => {
       }
     });
   }
+
+  // Twenty children in the park were drawn into the castle's shadow map, 600 m away.
+  it('leaves out each one of many whose shadow is no use', () => {
+    const join = new ShadowJoin();
+    const scene = new Scene();
+    const many = new InstancedMesh(new BoxGeometry(1, 1, 1), undefined, 3);
+    [0, 600, 5].forEach((x, i) => many.setMatrixAt(i, new Matrix4().makeTranslation(x, 0, 0)));
+    const index = many.geometry.index as BufferAttribute;
+    const take = (): boolean => join.takeInstances(many.geometry, index, new MeshDepthMaterial(), many, 1, [0], [3], 0, index.count, (placed) => placed.elements[12]! < 100);
+    for (let frame = 0; frame < 2; frame += 1) {
+      join.begin(scene);
+      expect(take()).toBe(frame === 1);
+      if (frame === 0) join.end();
+    }
+    const mesh = scene.children.find((child) => join.owns(child) && join.ready(child)) as Inner;
+    expect(mesh._multiDrawCount).toBe(2);
+    expect([0, 1].map((k) => (mesh._matricesTexture.image.data as unknown as Float32Array)[k * 16 + 12])).toEqual([0, 5]);
+  });
 });
