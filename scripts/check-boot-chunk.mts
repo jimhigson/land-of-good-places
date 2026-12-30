@@ -41,7 +41,6 @@
 import { globSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { brotliCompressSync, constants } from 'node:zlib';
 import { build, type Plugin } from 'vite';
 import { PRECACHE_FILE_LIMIT_BYTES } from '../src/boot/precacheLimit.ts';
 import { overBudget, MODEL_BUDGET_KB, MODEL_DIR } from './lib/modelBudgets.mts';
@@ -519,11 +518,10 @@ try {
   }
   for (const name of Object.keys(MODEL_BUDGET_KB)) if (!modelFiles.has(name)) failures.push(`control: ${name} is listed, and the build wrote no file for it`);
 
-  // -------------------------- 6. everything the start waits for, weighed whole
-  // The boot set is the code and models the page reads as it starts. She waits
-  // for more than that: the parts the park is built with, the physics engine,
-  // the far shapes and her park's own file.
-  const start = new Set(['index.html', ...boot, ...bootModels.map((model) => modelFiles.get(model.name)!.fileName)]);
+  // -------------------------- 6. what comes after the start is not in it
+  // How much is really downloaded before she can play is measured in a browser
+  // on every PR (`.github/workflows/start-size.yml`), not here.
+  const pageItself = new Set(['index.html', ...boot, ...bootModels.map((model) => modelFiles.get(model.name)!.fileName)]);
   /** The built files a part's own files (`LazyPart.files`) mean: a chunk, all it imports and the models it reads, or a model. */
   const builtFor = (sources: readonly string[]): string[] => {
     const found: string[] = [];
@@ -546,42 +544,13 @@ try {
     }
     return found;
   };
-  for (const part of [...START_PARTS, ...LATER_PARTS, ...LAZY_INTERIORS]) if (part.files.length === 0) failures.push(`control: ${part.name} does not say what it is fetched from, so it is not weighed`);
-  const pageItself = new Set(start);
-  for (const file of START_PARTS.flatMap((part) => builtFor(part.files))) start.add(file);
-  const assets = readdirSync(join(outDir, 'assets')).map((name) => `assets/${name}`);
-  const parks = readdirSync(join(outDir, 'parks')).map((name) => `parks/${name}`);
-  const park = parks.toSorted((a, b) => statSync(join(outDir, b)).size - statSync(join(outDir, a)).size)[0];
-  for (const [what, file] of [
-    ['the physics engine', assets.find((name) => /rapier_wasm3d_bg.*\.wasm$/.test(name))],
-    ["the physics engine's own code", [...chunks.values()].find((chunk) => [...chunk.modules.keys()].some((id) => id.includes('@dimforge/rapier3d-compat')))?.fileName],
-    ['the far shapes', assets.find((name) => /farShapes.*\.json$/.test(name))],
-    ['the biggest park', park],
-  ] as const) {
-    if (file) start.add(file);
-    else failures.push(`control: the build has no file for ${what}`);
-  }
-  const weigh = (names: Iterable<string>): { raw: number; sent: number } => {
-    let raw = 0;
-    let sent = 0;
-    for (const name of names) {
-      const bytes = readFileSync(join(outDir, name));
-      raw += bytes.length;
-      // As the host sends it, near enough.
-      sent += brotliCompressSync(bytes, { params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }).length;
-    }
-    return { raw, sent };
-  };
-  const later = [...chunks.keys(), ...[...modelFiles.values()].map((file) => file.fileName)].filter((name) => !start.has(name));
-  const [startWeight, laterWeight] = [weigh(start), weigh(later)];
+  for (const part of [...START_PARTS, ...LATER_PARTS, ...LAZY_INTERIORS]) if (part.files.length === 0) failures.push(`control: ${part.name} does not say what it is fetched from, so it is not looked at`);
+  const start = new Set(START_PARTS.flatMap((part) => builtFor(part.files)));
   for (const part of [...LATER_PARTS, ...LAZY_INTERIORS]) {
     const slipped = builtFor(part.files).filter((file) => start.has(file) && !pageItself.has(file));
     if (slipped.length > 0) failures.push(`${part.name} comes after the start, and the start waits for ${slipped.join(', ')}`);
   }
-  const words = ({ raw, sent }: { raw: number; sent: number }): string => `${kb(raw)}, ${kb(sent)} as sent`;
-  process.stderr.write(
-    `check:boot-chunk: all she waits for: ${start.size} files, ${words(startWeight)}; fetched after that: ${later.length} files, ${words(laterWeight)}\n`,
-  );
+  process.stderr.write(`check:boot-chunk: ${LATER_PARTS.length + LAZY_INTERIORS.length} late parts looked for among what the start waits for\n`);
 
   process.stderr.write(
     `check:boot-chunk: boot set ${boot.size} chunks and ${bootModels.length} models, ${kb(bootBytes)} (budget ${kb(BOOT_SET_BUDGET)}); ` +

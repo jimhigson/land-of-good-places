@@ -21,8 +21,9 @@ import { WHEELCHAIR_GLB } from './art/models/wheelchair';
 /**
  * **What the park is built with, and so waited for before it opens**
  * (`main.ts`'s `loadGame`), beside the game itself, the physics engine and the
- * far shapes. `check:boot-chunk` weighs all of it on every run. What can come
- * after she is in the park is in `world/laterParts.ts` instead.
+ * far shapes. What can come after she is in the park is in
+ * `world/laterParts.ts` instead, and `check:boot-chunk` is red if any of that
+ * is in here.
  */
 export const START_PARTS: readonly LazyPart<unknown>[] = [
   CRUISER_CAR_MODEL,
