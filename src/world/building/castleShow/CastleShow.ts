@@ -179,7 +179,7 @@ export class CastleShow {
       this.cars = new SolidCars(physics, cars, (car) => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3));
     });
 
-    const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map((axis) => axis.applyQuaternion(this.root.quaternion));
+    const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map((axis) => axis.applyQuaternion(this.root.quaternion)); // flat-ok: the castle's own axes in its own frame, turned as it stands
     this.rooms = [boxes(UNDER_Y, ROOM_TOP), boxes(SHOW_TRENCH_Y - TRENCH_THICK, UNDER_Y, trenchReach(pass))].map((part) => planesRound(part.flat(), axes, 0.05));
     this.ways = openings().map(({ corners }) => corners);
     this.daylight = CASTLE_WINDOWS.map(({ wall, minZ, maxZ }) => {
