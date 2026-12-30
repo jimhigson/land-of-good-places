@@ -66,7 +66,7 @@ order:
   castle's seams cut at shared breaks); the water-fight lawn, whose top is
   seen, was lifted to the lowest height measured clear on all sixteen parks.
   The Sky Cruiser's carve through the castle window goes through the warp, so
-  the stored profiles were re-carved in place (`scripts/recarve-cruiser-window.mts`)
+  the stored profiles were re-carved in place by a script
   rather than re-solved; seeds 2 and 7, whose slide then ran too near the
   re-carved track, were re-solved.
 
