@@ -721,7 +721,7 @@ export class FacePaintStall implements GameSystem {
  * would be work nobody sees (`shopItem('')` is null, which the preview reads
  * as "no pet").
  */
-function playerLook(): FacePaintLook {
+export function playerLook(): FacePaintLook {
   const state = gameStore.get();
   const worn = state.inventory.find((item) => item.uid === state.wornHatUid);
   const keychain = state.inventory.find((item) => item.uid === state.wornKeychainUid);
@@ -738,6 +738,7 @@ function playerLook(): FacePaintLook {
     shoes: state.player.shoeKind,
     shoesColour: state.player.shoeColour,
     hatId: worn?.id ?? '',
+    hatColour: state.player.hatColours[worn?.id ?? ''] ?? null,
     petId: '',
     glasses: state.player.glassesKind,
     glassesFrame: state.player.glassesFrameColour,

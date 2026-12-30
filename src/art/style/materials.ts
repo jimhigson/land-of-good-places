@@ -245,7 +245,7 @@ export const GLOW = 0.85;
 const SHADOW_FADES_FROM = 0.9;
 
 /**
- * The two things three's toon shader cannot do, as switches in `defines`.
+ * The three things three's toon shader cannot do, as switches in `defines`.
  *
  * `TOON_GLOW`: three adds one `emissive` colour to a whole material, which
  * would wash out a string of bulbs coloured one by one or the picture on a
@@ -253,12 +253,17 @@ const SHADOW_FADES_FROM = 0.9;
  * at that point (paint, picture, vertex and instance colours together) that it
  * gives out, and the light falls on the rest.
  *
+ * `TOON_LIFT`: each vertex's `color` has a fourth number, the share of its own
+ * paint it gives out besides the light that falls on it, so an inside wall and
+ * the stripe on it can be one mesh.
+ *
  * `TOON_OWN_SHADE`: a side turned from the sun has its own thing in the way,
  * whatever the shadow map says. The map leaks a pale streak down such a side
  * where the edge of another shadow crosses it.
  */
 function teachShaders(): void {
   if (ShaderChunk.emissivemap_fragment.includes('TOON_GLOW')) return;
+  ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_LIFT\n\ttotalEmissiveRadiance *= diffuseColor.rgb * diffuseColor.a;\n\tdiffuseColor.a = 1.0;\n#endif';
   ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_GLOW\n\ttotalEmissiveRadiance *= diffuseColor.rgb;\n\tdiffuseColor.rgb *= 1.0 - emissive;\n#endif\n';
   const asks = '? getShadow( directionalShadowMap';
   if (!ShaderChunk.lights_fragment_begin.includes(asks)) throw new Error('toonMaterial: three.js no longer asks for the sun’s shadow the same way');
@@ -322,6 +327,8 @@ export interface ToonOptions {
    * another colour.
    */
   glow?: number;
+  /** Each vertex gives out a share of its own paint: the fourth number of a four-number `color` (`world/joinedWalls.ts`). With `vertexColors`. */
+  lift?: boolean;
   /** For a long thick wall: the side turned from the sun is in its own shade, with no streaks. */
   ownShade?: boolean;
   /** For what lies flat on another surface: `polygonOffsetFactor` and `Units` both. */
@@ -356,10 +363,11 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
     material.emissive = new Color(options.emissive);
     material.emissiveIntensity = options.emissiveIntensity ?? 1;
   }
-  if (options.glow !== undefined || options.ownShade) {
-    material.defines = { ...material.defines, ...(options.glow === undefined ? {} : { TOON_GLOW: '' }), ...(options.ownShade ? { TOON_OWN_SHADE: '' } : {}) };
+  if (options.glow !== undefined || options.ownShade || options.lift) {
+    material.defines = { ...material.defines, ...(options.glow === undefined ? {} : { TOON_GLOW: '' }), ...(options.lift ? { TOON_LIFT: '' } : {}), ...(options.ownShade ? { TOON_OWN_SHADE: '' } : {}) };
   }
   if (options.glow !== undefined) material.emissive.setScalar(options.glow);
+  if (options.lift) material.emissive.setScalar(1);
   if (options.side !== undefined) material.side = options.side;
   if (options.polygonOffset !== undefined) {
     material.polygonOffset = true;

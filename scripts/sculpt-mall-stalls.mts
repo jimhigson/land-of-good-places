@@ -71,6 +71,10 @@ const sizes: Record<string, number> = {
   PARASOL_RIM: S.PARASOL.rim,
   PARASOL_X: S.PARASOL.x,
   PARASOL_Y: S.PARASOL.deep,
+  SHIRT_RAIL_Y: S.SHIRT_RAIL_Y,
+  SHIRT_THICK: S.SHIRT_THICK,
+  EASEL_LEAN: S.EASEL.lean,
+  EASEL_LEDGE: S.EASEL.ledge,
 };
 const header = Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n');
 /** What every stall has before it, and then each stall's own. */
@@ -119,7 +123,13 @@ const hidden = (name: string, facing: Point, at: Point): boolean => {
     case 'hat_foot':
     case 'floss_bowl':
     case 'floss_pot':
+    case 'shirt_pot':
+    case 'shirt_jar':
+    case 'shirt_paint':
       return down;
+    // Its top is against the sign's foot.
+    case 'shirt_rubber':
+      return Math.abs(facing.y) > 0.9; // flat-ok: in the stall's own frame
     case 'ice_scoop':
     case 'egg_little':
     case 'egg_spot':

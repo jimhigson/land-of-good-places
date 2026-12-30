@@ -42,6 +42,7 @@ export type {
   HairStyle,
   InventoryItem,
   InventoryKind,
+  HatColours,
   PlayerState,
   ShoeKind,
   FootballKit,

@@ -53,6 +53,7 @@
  */
 
 import './headless-canvas.mjs';
+import { insideSkin, skinsOf, type Skin } from './lib/wallShells.mts';
 import { BackSide, Box3, Mesh, type Object3D, Raycaster, SphereGeometry, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { NAV_CELL, NavGrid, MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
@@ -3740,12 +3741,15 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
 // twice the post's width, **36** (`south at -2.15…`). Green, the report line
 // says how many samples only a post walls — 32 of 21688 — so a frame that
 // moves shows up as a number that moved.
-/** A wall-like box on a room shell, and whether it is one part of a baked mesh. */
+/** Something wall-like on a room shell, and whether it is one part of a baked mesh. */
 interface WallBox {
-  readonly box: Box3;
+  /** Is this point inside it? */
+  readonly holds: (point: Vector3) => boolean;
   /** One part of a mesh baked from several — a doorway frame's post. */
   readonly bakedPart: boolean;
 }
+
+const holdsBox = (box: Box3) => (point: Vector3): boolean => box.containsPoint(point);
 
 /** Tall and thin: what a wall is, to these probes. */
 function isWallLike(box: Box3): boolean {
@@ -3770,6 +3774,17 @@ function wallBoxesOf(shell: { traverse(cb: (object: unknown) => void): void }): 
   shell.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     const parts = object.userData['doorFrameParts'] as readonly DoorFramePartRange[] | undefined;
+    // The room's walls are one skin (`world/joinedWalls.ts`), whose box is the
+    // whole room: asked what is inside its own drawn faces.
+    if (object.name === 'hotel.wall') {
+      for (const skin of skinsOf(object)) {
+        const grown = skin.box.clone().expandByScalar(1e-3);
+        // Within a millimetre: two skins of one room touch in a plane, and a spot on it is in neither.
+        const near = [0, 1e-3, -1e-3];
+        wallBoxes.push({ holds: (point) => grown.containsPoint(point) && near.some((x) => near.some((z) => insideSkin(skin, point.x + x, point.y, point.z + z))), bakedPart: false });
+      }
+      return;
+    }
     if (parts) {
       const position = object.geometry.getAttribute('position');
       for (const part of parts) {
@@ -3777,7 +3792,7 @@ function wallBoxesOf(shell: { traverse(cb: (object: unknown) => void): void }): 
         for (let i = part.start; i < part.start + part.count; i += 1) {
           box.expandByPoint(vertex.fromBufferAttribute(position, i).applyMatrix4(object.matrixWorld));
         }
-        if (isWallLike(box)) wallBoxes.push({ box: box.expandByScalar(1e-4), bakedPart: true });
+        if (isWallLike(box)) wallBoxes.push({ holds: holdsBox(box.expandByScalar(1e-4)), bakedPart: true });
       }
       return;
     }
@@ -3785,7 +3800,7 @@ function wallBoxesOf(shell: { traverse(cb: (object: unknown) => void): void }): 
     const bounds = object.geometry.boundingBox;
     if (!bounds) return;
     const box = bounds.clone().applyMatrix4(object.matrixWorld);
-    if (isWallLike(box)) wallBoxes.push({ box: box.expandByScalar(1e-4), bakedPart: false });
+    if (isWallLike(box)) wallBoxes.push({ holds: holdsBox(box.expandByScalar(1e-4)), bakedPart: false });
   });
   return wallBoxes;
 }
@@ -3829,7 +3844,7 @@ let perimeterSamplesOnPosts = 0;
             room.originZ + (along === 'x' ? fibre : t),
           );
           perimeterSamples += 1;
-          const walledBy = wallBoxes.filter(({ box }) => box.containsPoint(point));
+          const walledBy = wallBoxes.filter(({ holds }) => holds(point));
           if (walledBy.length > 0) {
             if (walledBy.every(({ bakedPart }) => bakedPart)) perimeterSamplesOnPosts += 1;
             continue;
@@ -3990,7 +4005,7 @@ let perimeterSamplesOnPosts = 0;
             1.1,
             room.originZ + (run.along === 'x' ? run.at : t),
           );
-          if (wallBoxes.some(({ box }) => box.containsPoint(point))) continue;
+          if (wallBoxes.some(({ holds }) => holds(point))) continue;
           problems.push(
             `${room.space}: partition ${index} (along ${run.along} at ${run.at}) ends at ` +
               `${end.toFixed(2)} in open air — neither a declared doorway jamb nor abutting a ` +
@@ -4023,37 +4038,31 @@ let perimeterSamplesOnPosts = 0;
   for (const room of ROOMS) {
     const shell = hotel.hotelRoot.children.find((child) => child.name === `hotel:${room.space}`);
     if (!shell) continue;
-    // Walls by name *and* shape here, unlike the purely structural sweeps in
-    // probes 15 and 18: the structural test alone also catches the garden's
-    // trellis arches, and a lawn running under a rose arch is the design, not
-    // a rug under a wall. A wall that loses its name cannot hide from those
-    // two probes, so the name is safe to lean on for this one.
-    const wallBoxes: Box3[] = [];
+    // By name: a lawn running under the garden's rose arch is the design, not
+    // a rug under a wall. Asked of the walls' own drawn skin, at chest height.
+    const walls: Skin[] = [];
     shell.traverse((object) => {
-      if (!(object instanceof Mesh) || object.name !== 'hotel.wall') return;
-      object.geometry.computeBoundingBox();
-      const bounds = object.geometry.boundingBox;
-      if (!bounds) return;
-      wallBoxes.push(bounds.clone().applyMatrix4(object.matrixWorld));
+      if (object instanceof Mesh && object.name === 'hotel.wall') walls.push(...skinsOf(object));
     });
+    if (walls.length === 0) problems.push(`${room.space}: no 'hotel.wall' found — the rug probe is blind`);
     const rugBoxes: { readonly what: string; readonly box: Box3 }[] = [];
     shell.traverse((object) => {
       if (!RUG_NAMES.includes(object.name)) return;
       rugBoxes.push({ what: object.name, box: new Box3().setFromObject(object) });
     });
     for (const rug of rugBoxes) {
-      for (const wall of wallBoxes) {
-        const overlapX = Math.min(rug.box.max.x, wall.max.x) - Math.max(rug.box.min.x, wall.min.x);
-        const overlapZ = Math.min(rug.box.max.z, wall.max.z) - Math.max(rug.box.min.z, wall.min.z);
-        if (overlapX <= 0.02 || overlapZ <= 0.02) continue;
-        problems.push(
-          `${room.space}: a '${rug.what}' reaches ${overlapX.toFixed(2)} × ${overlapZ.toFixed(2)} m ` +
-            `under a wall at (${((wall.min.x + wall.max.x) / 2 - room.originX).toFixed(1)}, ` +
-            `${((wall.min.z + wall.max.z) / 2 - room.originZ).toFixed(1)}) local — rugs must lie on ` +
-            `their own room's clear floor (layout.ts clearFloorAround)`,
-        );
-        break;
+      // More than a paint line (2 cm) of it, a hand apart.
+      const under: string[] = [];
+      for (let x = rug.box.min.x + 0.02; x <= rug.box.max.x - 0.02; x += 0.05) {
+        for (let z = rug.box.min.z + 0.02; z <= rug.box.max.z - 0.02; z += 0.05) {
+          if (walls.some((wall) => insideSkin(wall, x, 1.1, z))) under.push(`(${(x - room.originX).toFixed(1)}, ${(z - room.originZ).toFixed(1)})`);
+        }
       }
+      if (under.length === 0) continue;
+      problems.push(
+        `${room.space}: a '${rug.what}' reaches ${(under.length * 0.05 ** 2).toFixed(2)} m² under a wall, first at ${under[0]} local — ` +
+          `rugs must lie on their own room's clear floor (layout.ts clearFloorAround)`,
+      );
     }
   }
 }
@@ -5245,46 +5254,33 @@ for (const graze of furnitureWallGrazes) console.log(`  ~ ${graze}`);
   if (!lobbyShell) {
     problems.push('lobby shell not found — the hidden-wall probe is blind');
   } else {
-    const sides: Record<'north' | 'south' | 'east' | 'west', { count: number; allFullHeight: boolean }> = {
-      north: { count: 0, allFullHeight: true },
-      south: { count: 0, allFullHeight: true },
-      east: { count: 0, allFullHeight: true },
-      west: { count: 0, allFullHeight: true },
-    };
-    const wrongVisibility: string[] = [];
+    // Along each wall's line, clear of its doorway and its frame, just under
+    // the top: inside a skin that is drawn, or one that is not.
+    const skins: Skin[] = [];
     lobbyShell.traverse((object) => {
-      if (!(object instanceof Mesh) || object.name !== 'hotel.wall') return;
-      const box = new Box3().setFromObject(object);
-      const centreX = (box.min.x + box.max.x) / 2 - LOBBY.originX;
-      const centreZ = (box.min.z + box.max.z) / 2 - LOBBY.originZ;
-      const height = box.max.y - box.min.y;
-      let side: 'north' | 'south' | 'east' | 'west' | null = null;
-      if (Math.abs(centreX - LOBBY.halfX) < 0.05) side = 'east';
-      else if (Math.abs(centreX + LOBBY.halfX) < 0.05) side = 'west';
-      else if (Math.abs(centreZ - LOBBY.halfZ) < 0.05) side = 'south';
-      else if (Math.abs(centreZ + LOBBY.halfZ) < 0.05) side = 'north';
-      if (!side) return; // an internal partition, not an outer wall
-      sides[side].count += 1;
-      if (Math.abs(height - LOBBY.wallHeight) > 0.02) sides[side].allFullHeight = false;
-      const shouldBeHidden = side === 'south' || side === 'east';
-      if (object.visible === shouldBeHidden) {
-        wrongVisibility.push(
-          `${side} wall at local (${centreX.toFixed(1)}, ${centreZ.toFixed(1)}) is ` +
-            `${object.visible ? 'visible' : 'hidden'}, expected ${shouldBeHidden ? 'hidden' : 'visible'}`,
-        );
-      }
+      if (object instanceof Mesh && object.name === 'hotel.wall') skins.push(...skinsOf(object));
     });
     for (const side of ['north', 'south', 'east', 'west'] as const) {
-      if (sides[side].count === 0) {
-        problems.push(`no ${side} wall mesh found in the lobby — the hidden-wall probe is blind`);
-      } else if (!sides[side].allFullHeight) {
-        problems.push(
-          `lobby ${side} wall is not built at the room's full ${LOBBY.wallHeight} m — a short wall crept back in`,
-        );
+      const alongX = side === 'north' || side === 'south';
+      const line = (side === 'north' ? -LOBBY.halfZ : side === 'south' ? LOBBY.halfZ : side === 'east' ? LOBBY.halfX : -LOBBY.halfX);
+      const reach = (alongX ? LOBBY.halfX : LOBBY.halfZ) - WALL_HALF_DEPTH - 0.1;
+      const gap = LOBBY.gaps[side];
+      const shouldBeHidden = side === 'south' || side === 'east';
+      let asked = 0;
+      let missing = 0;
+      let wrong = 0;
+      for (let t = -reach; t <= reach; t += 0.1) {
+        if (gap && t > gap[0] - 0.6 && t < gap[1] + 0.6) continue;
+        const x = LOBBY.originX + (alongX ? t : line);
+        const z = LOBBY.originZ + (alongX ? line : t);
+        asked += 1;
+        const inside = skins.filter((skin) => insideSkin(skin, x, LOBBY.wallHeight - 0.02, z));
+        if (inside.length === 0) missing += 1;
+        else if (inside.some((skin) => skin.mesh.visible === shouldBeHidden)) wrong += 1;
       }
-    }
-    if (wrongVisibility.length > 0) {
-      problems.push(`lobby wall visibility wrong for ${wrongVisibility.length} run(s): ${wrongVisibility.join('; ')}`);
+      if (asked < 50) problems.push(`the ${side} lobby wall was asked about in ${asked} places — the hidden-wall probe is blind`);
+      if (missing > 0) problems.push(`the ${side} lobby wall is not built up to the room's full ${LOBBY.wallHeight} m in ${missing} of ${asked} places`);
+      if (wrong > 0) problems.push(`the ${side} lobby wall is ${shouldBeHidden ? 'drawn' : 'hidden'} in ${wrong} of ${asked} places, expected ${shouldBeHidden ? 'hidden' : 'drawn'}`);
     }
     // And the solid itself: the hidden south/east runs must still block a
     // body exactly like the drawn north/west ones do. Marched from inside the

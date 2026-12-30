@@ -110,5 +110,21 @@ export const MALL_STALL_PAINT = {
   egg_weave: { colour: PALETTE.woodLight },
   egg_little: { colour: PALETTE.blossomWhite },
   egg_spot: { colour: PALETTE.markerPink },
+
+  shirt_pencil_post: { colour: PALETTE.flowerYellow },
+  shirt_ferrule: { colour: PALETTE.stoneGrey },
+  shirt_rubber: { colour: PALETTE.markerPink },
+  shirt_rail: { colour: PALETTE.woodDark },
+  shirt_flat: { colour: PALETTE.blossomWhite, bright: true },
+  shirt_peg: { colour: PALETTE.woodLight },
+  shirt_easel: { colour: PALETTE.wood },
+  shirt_jar: { colour: PALETTE.markerLilac },
+  shirt_brush: { colour: PALETTE.woodLight },
+  shirt_bristle: { colour: PALETTE.markerPink },
+  shirt_pot: { colour: PALETTE.blossomWhite },
+  shirt_paint: { colour: PALETTE.flowerRed },
+  shirt_run_pink: { colour: PALETTE.markerPink, ...FRONT },
+  shirt_run_lemon: { colour: PALETTE.flowerYellow, ...FRONT },
+  shirt_run_sky: { colour: PALETTE.leafMid, ...FRONT },
 } as const satisfies Readonly<Record<string, StallPaint>>;
 export type MallStallPart = keyof typeof MALL_STALL_PAINT;

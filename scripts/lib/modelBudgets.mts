@@ -47,8 +47,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'ferrisCarParts.glb': 50,
   'ferrisKiosk.glb': 60,
   'ticketBooth.glb': 20,
-  // The mall's stalls: the frame all seven share, and what each has of its own.
-  'mallStalls.glb': 400,
+  // The mall's stalls: the frame all eight share, and what each has of its own.
+  'mallStalls.glb': 430,
   // The stall, its table and the carton sold there, and a heap of 54 chips, no two alike.
   'chipStall.glb': 104,
   // The three bottles of sauce there, fetched as she opens it.
@@ -56,6 +56,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // Her walk-in wardrobe with ten hats, eight shirts, three skirts, four pairs of shoes and two bags in it.
   'wardrobe.glb': 540,
   // Seven foods, each in three or four bites.
+  'flowerCrown.glb': 25,
   'foods.glb': 220,
   'gateArch.glb': 120,
   'glasses.glb': 160,
@@ -76,7 +77,9 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'libraryDen.glb': 100,
   'logFlume.glb': 260,
   'parachutePack.glb': 200,
-  'petClothes.glb': 224,
+  'petClothes.glb': 180,
+  // Sculta writes 32-bit positions and normals.
+  'petHats.glb': 60,
   // In the starting download, and quantized (`art/blend/glb_quantize.py`).
   'pets.glb': 112,
   'olderRoom.glb': 95,

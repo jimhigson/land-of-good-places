@@ -1,5 +1,8 @@
 import { Color, Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene, type WebGLRenderer } from 'three';
+import { ShirtShot } from './world/shirtShot';
 import { OverlayPause } from './core/overlayPause';
+import { openDrawShirt } from './drawShirt/openDrawShirt';
+import { playerLook } from './world/FacePaintStall';
 import { foods } from './entities/food';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { DEG, lerp, smoothstep } from './core/mathUtils';
@@ -103,6 +106,7 @@ import { KID_HEIGHT } from './art/models/kidHeight';
 import { PET_KINDS } from './art/models/pets';
 import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from './world/reptileHouse/layout';
 import { CASTLE_FLOORS, CASTLE_ROOF } from './world/building/floors';
+import { SHIRT_STALL } from './world/building/layout';
 import { PetInvites, type InviteStage, type PetGuest } from './world/petInvite/invites';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
@@ -851,6 +855,12 @@ export class Game {
         covered: () => this.revealHold.holding || this.transitions.wiping,
       });
     }
+    this.shirtShot = new ShirtShot({
+      camera: this.camera,
+      player: this.player,
+      keepOff: (floor) => this.world.npcs.keepOffStage(floor),
+      still: () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    });
     const invite = (guest: PetGuest): boolean => this.invites.ask(guest);
     for (const place of [...this.world.wildPets, this.world.fountainAxolotl]) place.invite = invite;
     // With her own Keeb-Kerb out behind her, that one asks her in for dinner.
@@ -1959,6 +1969,8 @@ export class Game {
       // castle — so these two ids exist only for its deep links, which is the
       // difference between QA testing the ride and QA testing the stairs.
       if (stallId === 'ginormousSlide') return this.world.building.requestBoardSlide(false);
+      if (stallId === 'shirtStall') return this.enterShirtStall();
+      if (stallId === 'drawShirt') return this.openShirtDrawing(() => true); // Its link, before the park is shown.
       if (stallId === 'slideSteps') return this.world.building.requestSlideSteps();
       if (stallId === 'ginormousSlideWithGrownUp') {
         return this.world.building.requestBoardSlide(true);
@@ -2474,6 +2486,7 @@ export class Game {
       this.cuteODex.isOpen ||
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
+      this.shirtDrawing !== null ||
       this.miniGames.frozen ||
       this.invites.holds ||
       this.boothTalk?.holds === true
@@ -2526,10 +2539,47 @@ export class Game {
   private selfie: import('./selfie/Selfie').Selfie | null = null;
   private readonly selfiePause = new OverlayPause();
 
+  /** Her own T-shirt being drawn, over everything (`drawShirt/DrawShirt.ts`). */
+  private shirtDrawing: import('./drawShirt/DrawShirt').DrawShirt | null = null;
+  private readonly shirtPause = new OverlayPause();
+  /** …and then seen on her, close. */
+  private readonly shirtShot: ShirtShot;
+
+  /** Opens the drawing screen; done, she has the T-shirt on and turns about in it. False if anything has her or the screen. */
+  openShirtDrawing(mayOpen = (): boolean => this.selfieMayStart()): boolean {
+    if (!mayOpen()) return false;
+    const { outfitColour } = gameStore.get().player;
+    void openDrawShirt(this.uiRoot, {
+      cloth: outfitColour,
+      look: playerLook,
+      mayOpen,
+      onDone: (cloth) => {
+        this.shirtDrawing = null;
+        this.shirtPause.sync(false);
+        gameStore.setClothes({ shirtKind: 'mine', ...(cloth === outfitColour ? {} : { outfitColour: cloth, outfitArmsColour: cloth }) });
+        this.rebuildPlayer();
+        this.saveSystem.flush();
+        this.shirtShot.begin((seen) => {
+          if (seen) this.player.turnAbout();
+          this.world.building.shops.shirts.praise(this.player);
+        });
+      },
+    }).then((screen) => {
+      if (!screen?.isOpen) return;
+      this.parkMap.close();
+      this.petMenu.close();
+      this.tapNavigator.cancel();
+      this.shirtDrawing = screen;
+      this.shirtPause.sync(true);
+    });
+    return true;
+  }
+
   private selfieMayStart(): boolean {
     const { arrival } = this.world.entrance;
     return !(
       this.selfie ||
+      this.shirtDrawing ||
       this.screenIsBusy() ||
       this.dressUp ||
       this.cameraOverride ||
@@ -2739,6 +2789,7 @@ export class Game {
     return !(
       // Not before the pet has said yes.
       !this.invites.cardMayShow ||
+      this.shirtDrawing !== null ||
       this.whatsNew.isOpen ||
       this.bookReader.isOpen ||
       this.parkMap.isOpen ||
@@ -2828,6 +2879,7 @@ export class Game {
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
       this.invites.active ||
+      this.shirtShot.active ||
       this.boothTalk?.active === true ||
       this.world.reptileHouse.babyCloseup.active ||
       this.shopping.uiOpen ||
@@ -2840,6 +2892,7 @@ export class Game {
       // Her controls are the menu's while it is open, so a chip would lie.
       this.petMenu.isOpen ||
       this.selfie !== null ||
+      this.shirtDrawing !== null ||
       gameStore.get().paused
     );
   }
@@ -2865,7 +2918,7 @@ export class Game {
       snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
       // the one place the two meet — see `Shopping.openShopById`.
-      openShop: (unitId) => this.shopping.openShopById(unitId),
+      openShop: (unitId) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId)),
     };
   }
 
@@ -3012,6 +3065,11 @@ export class Game {
     if (this.player.riding || this.treeClimbing.playerClimbing) return;
 
     gameStore.changeClothes(choice);
+    this.rebuildPlayer();
+  }
+
+  /** Her as the store has her now, and everything that hangs off her told. */
+  private rebuildPlayer(): void {
     this.player.replaceModel(gameStore.get().player);
 
     this.wornFlower.rebind();
@@ -3116,6 +3174,11 @@ export class Game {
     this.camera.snapToPlayer(this.player.position);
   }
 
+  /** `/spawn?…&meet=eli`: that child of the crowd in front of her, facing her. Whether the park has one of that name. */
+  meetChild(name: string): boolean {
+    return this.world.npcs.bringToMeet(name, this.player.position, this.player.facing);
+  }
+
   /**
    * `/bridge` — stand her on a humpback railway bridge, whichever seed this
    * is. Issue #339.
@@ -3214,6 +3277,13 @@ export class Game {
    */
   enterCastleSpawn(deck: number, at?: { readonly x: number; readonly z: number }): boolean {
     return this.world.building.enterCastleSpawn(deck, at);
+  }
+
+  /** `/shirt-stall`: in front of the mall's T-shirt stall. */
+  private enterShirtStall(): boolean {
+    const { x, z, deck } = this.world.building.shops.shirts.stand;
+    const floor = CASTLE_FLOORS[deck];
+    return floor !== undefined && this.enterCastleSpawn(deck, { x: x - floor.originX, z: z - floor.originZ });
   }
 
   /** `/castle?rainbow=1`: the first hour from now on that the rainbow candy floss is on sale (`0`: that it is not). */
@@ -3550,6 +3620,7 @@ export class Game {
     this.bookReader.update(tick.dt);
 
     this.selfiePause.sync(this.selfie !== null);
+    this.shirtPause.sync(this.shirtDrawing !== null);
     const paused = gameStore.get().paused || this.miniGames.frozen;
     this.world.dayNight.setPaused(paused);
 
@@ -3770,6 +3841,10 @@ export class Game {
     const talkClaim = this.boothTalk?.applyCamera();
     if (talkClaim) focusClaim = talkClaim;
 
+    // What she has just drawn, on her. Whatever she presses is the park's as well.
+    const shirtClaim = this.shirtShot.apply(tick.dt, this.input.anyPress || this.input.pointerPress !== null);
+    if (shirtClaim) focusClaim = shirtClaim;
+
     // A stall she is looking into (`world/StallView.ts`: the key ring stand and
     // the mall's): a mall stall has a camera of its own (`StallCamera.ts`); the
     // stand is looked at from the park's angle, at the zoom that holds its
@@ -3783,7 +3858,8 @@ export class Game {
     }
     this.stallWas = stall;
     // Nor one of her line between the camera and a counter it is that close to.
-    this.parade.group.visible = !stall?.looks;
+    this.parade.group.visible = !stall?.looks && !this.shirtShot.close;
+    if (this.shirtShot.active) this.player.label.withhold();
     if (stall) {
       // She knows who she is, and her name is in the way of what she is choosing.
       this.player.label.withhold();
@@ -3887,7 +3963,7 @@ export class Game {
     // The telly's fade has its own say.
     if (!this.tvWatchFade?.active) {
       const racing = this.cameraOverride !== null && this.cameraOverride === this.world.railRace.rideView?.camera;
-      this.heldBalloons.group.visible = this.player.group.visible && !this.dressUp && !racing && !(this.world.balloon?.isRiding ?? false);
+      this.heldBalloons.group.visible = this.player.group.visible && !this.dressUp && !this.shirtShot.close && !racing && !(this.world.balloon?.isRiding ?? false);
     }
     const stallShot = this.stallWas?.looks?.shot;
     this.heldBalloons.update(this.frameContext, this.cameraOverride ?? this.camera.camera, stallShot ? stallShot.yawDegrees * DEG : null);
@@ -4727,6 +4803,8 @@ export class Game {
   }
 
   private draw(camera: Camera): void {
+    // Covered from edge to edge: the canvas keeps its last picture.
+    if (this.shirtDrawing) return;
     const renderer = this.engine.renderer;
     // Not until the warm-up has readied it with the rest of the park.
     if (this.parkWarmup.ready) this.world.castleShow.showFor(camera);

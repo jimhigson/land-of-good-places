@@ -1,4 +1,4 @@
-import { Color, Group, type BufferGeometry, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
+import { Color, Group, type BufferGeometry, Matrix4, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
 import { smoothstep } from '../../core/mathUtils';
 import { isChristmas } from '../../core/season';
 import { ART } from '../style/artPalette';
@@ -27,7 +27,8 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
-import { createShirt, footballColours, HER_NUMBER, shirtTrim, type CrowdClothes } from './shirts';
+import { createShirt, footballColours, HER_NUMBER, shirtTrim, type ShirtClothes } from './shirts';
+import type { ToneSwatch } from './skinTones';
 import { buildSkirt, hangSkirt } from './skirt';
 import { lerp } from '../../core/mathUtils';
 import { closeUp, HEAD_CLOSE, sphere } from '../../core/detail';
@@ -530,33 +531,7 @@ export function kidMouthCentre(): Vector3 {
 export const KID_REST_GAZE_PITCH =
   HEAD_TILT + Math.asin(kidEyeCentre(-1).add(kidEyeCentre(1)).multiplyScalar(0.5).normalize().y);
 
-/** One named swatch — a skin tone or an eye colour, ready to drop onto a button. */
-export interface ToneSwatch {
-  readonly colour: number;
-  readonly label: string;
-}
-
-/**
- * The character creator's skin-tone swatches — and the range the park's NPC
- * crowd draws from (see `entities/npc/kidCrowd.ts`, which imports this same
- * list rather than keeping its own).
- *
- * Hand-picked, not one base hue scaled darker and lighter: a uniform scale
- * drifts warm skin towards grey at the low end, which is exactly what an
- * inclusive range must not do. Every entry keeps its own warm undertone
- * instead, chosen to sit comfortably in the toon ramp next to `ART.blush`.
- * `Fair` is `ART.kidSkin`, the game's long-standing default, so a save from
- * before this list existed still renders identically.
- */
-export const KID_SKIN_TONES: readonly ToneSwatch[] = [
-  { colour: 0xffe6d1, label: 'Porcelain' },
-  { colour: ART.kidSkin, label: 'Fair' },
-  { colour: 0xf0b787, label: 'Honey' },
-  { colour: 0xd99b6c, label: 'Caramel' },
-  { colour: 0xb97748, label: 'Sienna' },
-  { colour: 0x8f5a37, label: 'Umber' },
-  { colour: 0x6b4226, label: 'Espresso' },
-] as const;
+export { KID_SKIN_TONES, type ToneSwatch } from './skinTones';
 
 /**
  * The character creator's eye-colour swatches.
@@ -617,8 +592,8 @@ function sideTag(side: -1 | 1): 'l' | 'r' {
   return side < 0 ? 'l' : 'r';
 }
 
-/** {@link CrowdClothes}, for one child: the number is {@link HER_NUMBER} unless told. */
-export type KidClothes = Omit<CrowdClothes, 'number'> & { readonly number?: number };
+/** {@link ShirtClothes}, for one child: the number is {@link HER_NUMBER} unless told. */
+export type KidClothes = Omit<ShirtClothes, 'number'> & { readonly number?: number };
 
 const PLAIN_CLOTHES: KidClothes = { shirt: 'plain', name: '', skirt: null };
 
@@ -973,7 +948,7 @@ export function reachWith(arm: Object3D, to: Readonly<Vector3>, on: number, hand
   hand?.set(0, -KID_HAND_DROP * arm.scale.y, 0).applyEuler(turn).add(arm.position);
 }
 
-/** How far a bag hangs down off a football shirt, metres. */
+/** How far a bag hangs down off a football shirt, or her own drawing, metres. */
 const FOOTBALL_BAG_DROP = 0.18;
 
 export function createKid(options: KidOptions = {}): KidHandle {
@@ -1016,13 +991,16 @@ export function createKid(options: KidOptions = {}): KidHandle {
   // any other, so she can be drawn in one with the rest of her (`world/staticBatch.ts`).
   const shirt = options.clothes ? createShirt(outfit, { number: HER_NUMBER, ...clothes }) : null;
   const outfitMat = shirt?.material ?? toonMaterial(outfit);
-  const outfitDarkMat = toonMaterial(shirtTrim(outfit));
+  // One she has drawn on has her drawing on every part of it.
+  const drawn = shirt?.rest;
+  const outfitDarkMat = drawn?.hem ?? toonMaterial(shirtTrim(outfit));
   // A separate material from `outfitMat` even when the two colours are equal —
   // the ordinary case — rather than reusing one material for both: the arms
   // need their own colour to be independently settable later
   // (`setOutfitColour`'s `armsColour`), and sharing a material would tie them
   // to the torso's colour again the moment anyone recoloured it.
-  const outfitArmsMat = toonMaterial(outfitArms);
+  const outfitArmsMat = drawn?.sleeves ?? [toonMaterial(outfitArms)];
+  for (const sleeve of drawn?.sleeves ?? []) sleeve.color.setHex(outfitArms);
   const hairMat = toonMaterial(hair);
   const hairDarkMat = toonMaterial(new Color(hair).multiplyScalar(0.86).getHex());
   const shoeMat = toonMaterial(shoe);
@@ -1082,7 +1060,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
   // The rim round the top of her shirt, just where it goes in under her chin.
   // Modelled in Sculta (`art/sculta/shirt_rim.sculta`), so the asset has the only one.
-  const collarMat = football ? toonMaterial(football.collar) : outfitDarkMat;
+  const collarMat = drawn?.collar ?? (football ? toonMaterial(football.collar) : outfitDarkMat);
   const collar = part('collar', collarMat, solid, () => kidAssetMesh('collar', collarMat));
   body.add(collar);
 
@@ -1109,7 +1087,14 @@ export function createKid(options: KidOptions = {}): KidHandle {
     pivot.position.set(side * KID_ARM.out, KID_ARM.up, 0);
     body.add(pivot);
 
-    hangArm(pivot, side, outfitArmsMat, skinMat, part);
+    hangArm(pivot, side, outfitArmsMat[side < 0 ? 0 : outfitArmsMat.length - 1]!, skinMat, part);
+  }
+  for (const part of drawn ? [collar, hem, ...limbs.leftArm.children, ...limbs.rightArm.children] : []) {
+    if (!(part instanceof Mesh)) continue;
+    part.updateMatrix();
+    const at = new Matrix4();
+    if (part.parent !== body) at.setPosition(part.parent!.position);
+    drawn!.hang(part.material, at.multiply(part.matrix));
   }
 
   const holdAnchor = new Group();
@@ -1167,7 +1152,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
         bagDarkMaterial: bagDarkMat,
         kind: backpackKind,
         // Down off her shoulders, so the name above it can be read.
-        drop: football && !options.wheelchair ? FOOTBALL_BAG_DROP : 0,
+        drop: (football || drawn) && !options.wheelchair ? FOOTBALL_BAG_DROP : 0,
         ...(options.backpackKinds ? { kinds: options.backpackKinds } : {}),
       })
     : null;
@@ -1439,7 +1424,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
       if (football) return;
       outfitMat.color.setHex(colour);
       outfitDarkMat.color.setHex(shirtTrim(colour));
-      outfitArmsMat.color.setHex(armsColour);
+      drawn?.collar.color.setHex(shirtTrim(colour));
+      for (const arms of outfitArmsMat) arms.color.setHex(armsColour);
     },
     setShirtName: (name: string) => shirt?.setName(name),
     setShoeColour: (colour: number) => shoeMat.color.setHex(colour),

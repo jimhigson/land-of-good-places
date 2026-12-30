@@ -22,7 +22,7 @@ import type { LibraryBook } from '../world/library/books';
  * cubby holds its emoji instead (`CuteODex` draws that in the DOM).
  */
 export type ShelfThing =
-  | { readonly kind: 'item'; readonly item: ShopItem }
+  | { readonly kind: 'item'; readonly item: ShopItem; /** Hers, for a hat she chose the colour of. */ readonly colour?: number | null }
   | { readonly kind: 'flower'; readonly colour: FlowerColour }
   | { readonly kind: 'book'; readonly book: LibraryBook }
   | { readonly kind: 'card'; readonly id: string }

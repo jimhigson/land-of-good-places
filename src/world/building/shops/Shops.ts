@@ -28,7 +28,9 @@ import type { InteractZone } from '../../interact';
 import { BalloonSellersBunch } from './BalloonSellersBunch';
 import { joinedGood } from './goods';
 import { itemsForShop, rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
+import { ShirtStall } from './ShirtStall';
 import { SpeechBubble } from '../../../ui/SpeechBubble';
+import type { IsoCamera } from '../../../core/IsoCamera';
 import type { IconName } from '../../../core/icons';
 
 /**
@@ -145,7 +147,7 @@ const SKINS: Readonly<Record<ShopId, Skin>> = {
  * receive but the building's own — which the toon ramp and the interior lift
  * already stand in for.
  */
-function leaveTheShadowPass(root: Group): void {
+export function leaveTheShadowPass(root: Group): void {
   root.traverse((object) => {
     const mesh = object as {
       isMesh?: boolean;
@@ -200,6 +202,9 @@ export class Shops {
   readonly stands: readonly ShopStand[];
   /** Whichever shopkeeper is talking. */
   readonly bubble = new SpeechBubble({ id: 'shopkeeper-says', item: '', kind: 'actionFeedback' }, PALETTE.markerPink, { overScenery: true });
+
+  /** Where she draws her own. */
+  readonly shirts: ShirtStall;
 
   /** Where each shopkeeper looks. */
   readonly keeperFaces: KeeperFace[] = [];
@@ -272,6 +277,8 @@ export class Shops {
     }
 
     this.stands = stands;
+    this.shirts = new ShirtStall(units, this.bubble);
+    this.keeperFaces.push(this.shirts.face);
   }
 
   /**
@@ -331,11 +338,12 @@ export class Shops {
     return this.openStall?.view.zones() ?? [];
   }
 
-  update(dt: number, elapsed: number): void {
+  update(dt: number, elapsed: number, camera: IsoCamera): void {
     this.updateRainbowFloss();
     // Whatever is drawn: the way out of one must always answer.
     for (const { stall } of this.shops) stall.update({ dt, elapsed });
     if (!this.shops[0] || !isDrawn(this.shops[0].detail)) return;
+    this.shirts.update(dt, elapsed, this.openStall === null ? this.player : null, camera);
 
     for (const fitout of this.fitouts) fitout.update(dt, elapsed);
     for (const shop of this.shops) {
@@ -350,12 +358,12 @@ export class Shops {
   }
 
   /** Where to be instead, for one who is where a stall stands: children go round the mall before the stalls are in it. */
-  outOfAStall({ x, y, z }: Vector3): ShopStand | null {
+  outOfAStall({ x, y, z }: Vector3): Pick<ShopStand, 'x' | 'y' | 'z'> | null {
     const at = this.shops.findIndex(({ detail }) => {
       const here = detail.worldToLocal(_at.set(x, y, z));
       return Math.abs(here.x) < FOOTPRINT_HALF && here.z > -0.6 && here.z < FOOTPRINT_HALF && Math.abs(here.y) < 1; // flat-ok: in the stall's own frame
     });
-    return this.stands[at] ?? null;
+    return this.stands[at] ?? (this.shirts.standsOn(_at.set(x, y, z)) ? this.shirts.stand : null);
   }
 
   /** The shop counter the player is standing at, or null. */
