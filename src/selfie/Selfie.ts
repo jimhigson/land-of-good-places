@@ -9,6 +9,7 @@ import { SWINGS, type Ball, type Swing } from './clearSwing';
 import type { InputSystem } from '../core/input/InputSystem';
 import type { ParadeMember } from '../entities/parade/ParadeMember';
 import type { Physics } from '../physics/Physics';
+import { upFor } from '../world/up';
 import { playShutter } from '../ui/chime';
 import { phoneHand, reachForPhone } from './phoneArm';
 import { KeptView, outOfHerEyes, SeatFrame, seenFromHerEyes, type RideSeat, type SelfieSubject } from './rideSeat';
@@ -44,6 +45,8 @@ const COME_ROUND = 1.5;
 const ARM_OUT = 0.42;
 const AT_PHONE = 0.85;
 const INTO_PHONE = 0.45;
+/** A lowered lens is no further than this below level with her face, degrees. */
+const LEAST_UP = 4;
 /** By this much of the way into it the phone is out of the view, below and behind the lens. */
 const PHONE_PASSED = 0.8;
 /** The bands come in over these shares: shut before the phone comes up close, where her arm would run on down a tall screen. */
@@ -367,6 +370,9 @@ export class Selfie {
     return Math.max(COME_ROUND, FIRST_PET + this.pets.length * BETWEEN_PETS + JUMP) + POSE;
   }
 
+  /** How far below the way she faces the lens is, degrees: the seat's, but never far under level, where the slide she lies on and the ground at its end are. */
+  private lowNow = 0;
+
   /** Where the ride has carried her, and the lens with her. */
   private followSeat(dt: number): void {
     const { seat } = this;
@@ -377,6 +383,10 @@ export class Selfie {
     this.face.copy(this.seatFrame.face);
     this.facing.copy(this.seatFrame.facing);
     this.up.set(0, 1, 0).applyQuaternion(this.facing); // flat-ok: her own frame's up, turned into the world
+    if (seat.low) {
+      const faces = new Vector3(0, 0, 1).applyQuaternion(this.facing).dot(upFor(this.face.x, this.face.y, this.face.z));
+      this.lowNow = Math.min(seat.low, MathUtils.radToDeg(Math.asin(MathUtils.clamp(faces, -1, 1))) + LEAST_UP);
+    }
     this.holdLens({ turn: seat.turn ?? 0, reach: (seat.reach ?? REACHES[1]) * this.size, score: 0 });
     if (seat.from === 'outside') this.glide.start(this.homeView.of(this.host.home(), group), this.face);
   }
@@ -504,7 +514,7 @@ export class Selfie {
     way.applyAxisAngle(this.up, MathUtils.degToRad(turn));
     side.crossVectors(this.up, way);
     // Down towards her lap, for a face that looks up at the sky.
-    way.applyAxisAngle(side, MathUtils.degToRad(seat?.low ?? 0));
+    way.applyAxisAngle(side, MathUtils.degToRad(this.lowNow));
     // Her right is −X as she faces +Z, and the model's right arm is at +X: `hand` is that sign.
     this.lens.position.copy(this.face).addScaledVector(way, this.reach).addScaledVector(this.up, -LENS.down * size).addScaledVector(side, -this.hand * LENS.aside * size);
     this.lens.up.copy(this.up);
@@ -694,7 +704,7 @@ export class Selfie {
   private lookUp(lift: number): void {
     const { head } = this.host.player.model;
     head.parent!.updateWorldMatrix(true, false);
-    const level = TURN.setFromAxisAngle(this.up, MathUtils.degToRad(this.turn)).multiply(this.facing).multiply(NOD.setFromAxisAngle(ACROSS, MathUtils.degToRad(this.seat?.low ?? 0) * NODS));
+    const level = TURN.setFromAxisAngle(this.up, MathUtils.degToRad(this.turn)).multiply(this.facing).multiply(NOD.setFromAxisAngle(ACROSS, MathUtils.degToRad(this.lowNow) * NODS));
     head.quaternion.slerp(level.premultiply(head.parent!.getWorldQuaternion(NOD).invert()).multiply(NOD.setFromAxisAngle(FORWARD, 0.08)), lift);
   }
 
