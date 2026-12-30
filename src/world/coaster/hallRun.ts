@@ -104,7 +104,7 @@ function glideOver(long: number, v0: number, a0: number, v1: number, a1: number,
     const x = long - v0 * T - (a0 * T * T) / 2;
     const v = (v1 - v0 - a0 * T) * T;
     const a = (a1 - a0) * T * T;
-    const c = [0, v0, a0 / 2, (10 * x - 4 * v + a / 2) / T ** 3, (-15 * x + 7 * v - a) / T ** 4, (6 * x - 3 * v + a / 2) / T ** 5];
+    const c = [0, v0, a0 / 2, (10 * x - 4 * v + a / 2) / Math.pow(T, 3), (-15 * x + 7 * v - a) / Math.pow(T, 4), (6 * x - 3 * v + a / 2) / Math.pow(T, 5)];
     const glide = { long, takes: T, c };
     let hardest = 0;
     let good = true;
