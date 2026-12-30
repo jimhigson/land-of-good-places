@@ -1,4 +1,5 @@
 import {
+  Vector3,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -8,6 +9,7 @@ import {
   RingGeometry,
   Scene,
 } from 'three';
+import type { SelfieSubject } from '../../selfie/rideSeat';
 import { LabelManager } from '../../ui/LabelManager';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU, angleDelta, clamp, clamp01, damp, turnTowards } from '../../core/mathUtils';
@@ -1027,6 +1029,27 @@ class Dodgems implements MiniGame {
     this.camera.updateProjectionMatrix();
     this.applyCamera();
   }
+
+  /** Only while she drives: the cars go on without her for as long as it takes. */
+  selfie(): ReturnType<NonNullable<MiniGame['selfie']>> {
+    const driver = this.phase === 'riding' ? this.cars.find((car) => car.isPlayer)?.model.driver : undefined;
+    const group = driver?.root.parent;
+    if (!driver?.limbs || !group) return null;
+    const { root, body, head, limbs } = driver;
+    this.her ??= {
+      group,
+      get position() {
+        return group.getWorldPosition(new Vector3());
+      },
+      // Nothing is ever in a driver's hand.
+      model: { root, body, head, leftArm: limbs.leftArm, rightArm: limbs.rightArm, holdAnchor: new Group(), wheelchair: null, setExpression: (face) => driver.setExpression(face) },
+      stringHand: 0,
+      umbrella: 0,
+    };
+    return { subject: this.her, camera: this.camera };
+  }
+
+  private her: SelfieSubject | null = null;
 
   dispose(): void {
     for (const car of this.cars) car.model.dispose();
