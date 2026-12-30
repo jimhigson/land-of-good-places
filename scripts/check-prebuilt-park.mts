@@ -1,6 +1,6 @@
 /**
  * **`check:prebuilt-park` — does a park file build exactly the park it was
- * solved from?** On the canonical seed: solve it fresh and write its file,
+ * solved from?** On one seed: solve it fresh and write its file,
  * hydrate a second process from the file, and compare the two built parks by
  * whole-park digest — with the hydrate process proven to have hydrated rather
  * than re-solved, and a perturbed file proven to digest differently
@@ -11,29 +11,28 @@
  * (`boot/prebuiltPark.ts`). Proved of `bootstrap.ts`'s static imports, with a
  * control: the game's own entry (`main.ts`) must be caught.
  *
- * The canonical seed only, because the chain is where it runs, and it is **one
- * solve**: the only one the check chain still pays for. Every checked-in park
- * was proven the same way by `build:parks` when it was solved; this check
- * exists so a change to the codec or to a plan type goes red on the PR that
- * makes it.
+ * **One park, and not the one that ships.** It proves the codec, so it needs a
+ * solve and any park will do; it is the one solve the check chain pays for
+ * beside `check:stall-accommodate`'s. It was the canonical seed at the restart
+ * checked in, until this generator could no longer lay that one out afresh: the
+ * Skyride's gentle rule (#1334) turns down every line it finds there, the
+ * shipped park having had only its track's heights changed, and the search ran
+ * till it was killed at 30 minutes. {@link PROOF_SEED} is one it does lay out.
  *
- * **And it is the tell for a generator that has drifted from the parks.** The
- * parks are checked in and are not re-solved when the code changes, so the
- * park this source's generator *would* solve for a seed need no longer be the
- * one that ships. Every run says, on stderr, whether the fresh solve of the
- * canonical seed made byte-identical decisions to `parks/<seed>.json`. A
- * difference is a note, not a failure: the checked-in park is still the park,
- * for as long as `validate:parks` accepts it.
+ * Every checked-in park was proven the same way by `build:parks` when it was
+ * solved, and `validate:parks` holds it to this source; this check exists so a
+ * change to the codec or to a plan type goes red on the PR that makes it.
  */
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
-import { PREBUILT_PARKS_OUT } from '../src/world/prebuilt/parkFileName.ts';
-import { checkedInPark } from './lib/checked-in-parks.mjs';
 import { proveParkFile } from './lib/parkFiles.mts';
 import { PARK_MODULES_AFTER_FILE, staticImportClosure } from './lib/bootStaticImports.mts';
+
+/** What is solved: laid out at the first go, in 5 to 7 minutes on a busy Mac (30 Dec 2026; seed 12 the same). */
+const PROOF_SEED = 0;
+const PROOF_RESTART = 0;
 
 {
   const early = staticImportClosure(process.cwd(), 'src/bootstrap.ts');
@@ -58,36 +57,15 @@ import { PARK_MODULES_AFTER_FILE, staticImportClosure } from './lib/bootStaticIm
 
 const outDir = mkdtempSync(join(tmpdir(), 'lgp-prebuilt-park-'));
 try {
-  // **At the checked-in restart** — the proof is about the codec, not about
-  // which restart is accepted, so it needs one solve, not the accept loop's
-  // whole run of attempts and measures: on #708 the canonical seed accepts at
-  // restart 3, and asking all four with every measure took this check past its
-  // shard's watchdog (run 37221975719). A tree with no checked-in park for the
-  // canonical seed is broken, and `checkedInPark` throws saying how to mend it.
-  const shipped = checkedInPark(process.cwd(), CANONICAL_PARK_SEED);
-  const restart = shipped.entry.restart;
-  const proof = await proveParkFile(CANONICAL_PARK_SEED, restart, outDir, (line) => console.log(line));
-  const problems = proof.problems.map((p) => `seed ${CANONICAL_PARK_SEED}: ${p}`);
+  const proof = await proveParkFile(PROOF_SEED, PROOF_RESTART, outDir, (line) => console.log(line));
+  const problems = proof.problems.map((p) => `seed ${PROOF_SEED}: ${p}`);
   const summary =
-    `seed ${CANONICAL_PARK_SEED} restart ${restart} digest ${proof.solved.park} and placement ${proof.solved.layout} both ways; ` +
+    `seed ${PROOF_SEED} restart ${PROOF_RESTART} digest ${proof.solved.park} and placement ${proof.solved.layout} both ways; ` +
     `plan ${proof.solved.planCpuMs} ms searched, ${proof.hydrated.planCpuMs} ms hydrated; file ${proof.raw} bytes`;
-
-  // The tell: is the park this source would solve still the park that is checked in?
-  const fresh = JSON.parse(readFileSync(proof.file, 'utf8')) as Record<string, unknown>;
-  const decided = ['features', 'planOrder', 'measures'] as const;
-  const differing = decided.filter((key) => JSON.stringify(fresh[key]) !== JSON.stringify(shipped.park[key]));
   process.stderr.write(
-    differing.length === 0
-      ? `check:prebuilt-park NOTE: this source still solves seed ${CANONICAL_PARK_SEED} restart ${restart} to decisions byte-identical to ` +
-          `${PREBUILT_PARKS_OUT}/${CANONICAL_PARK_SEED}.json (${decided.join(', ')}); placement ${proof.solved.layout}, the manifest records ${shipped.entry.layout}.\n`
-      : `check:prebuilt-park NOTE: THE GENERATOR HAS DRIFTED FROM THE CHECKED-IN PARK — a fresh solve of seed ${CANONICAL_PARK_SEED} restart ${restart} ` +
-          `differs from ${PREBUILT_PARKS_OUT}/${CANONICAL_PARK_SEED}.json in ${differing.join(', ')}. Not a failure: the checked-in park is the ` +
-          'park that ships for as long as validate:parks accepts it. But the search-subject checks now measure a park that is not the shipped one; ' +
-          `\`LGP_SEEDS=${CANONICAL_PARK_SEED} pnpm run build:parks -- --force\` brings them back together.\n`,
-  );
-  process.stderr.write(
-    'check:prebuilt-park NOTE: covers the canonical seed only. Every checked-in park was proven this way by build:parks when it was solved, ' +
-      'and is held to this source by validate:parks.\n',
+    `check:prebuilt-park NOTE: covers seed ${PROOF_SEED} only, a park nobody plays. It does not say whether this source would still solve the ` +
+      'checked-in park to the same decisions, or solve it at all: `LGP_SEEDS=<seed> pnpm run build:parks -- --force` does. ' +
+      'The checked-in parks are held to this source by validate:parks.\n',
   );
   if (problems.length > 0) {
     for (const problem of problems) console.error(`check:prebuilt-park FAILED: ${problem}`);
