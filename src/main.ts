@@ -2332,7 +2332,10 @@ async function finishLaunch(
   // first *warm* frame, on a boot with no bus (`holdFirstFrames` above).
   void firstFramesWarm.then(() => {
     requestAnimationFrame(() => {
-      requestAnimationFrame(() => splash?.classList.add('hidden'));
+      requestAnimationFrame(() => {
+        splash?.classList.add('hidden');
+        markPlaying(game);
+      });
     });
   });
 
@@ -2340,6 +2343,17 @@ async function finishLaunch(
   if (import.meta.env.DEV) {
     (window as unknown as { game: Game }).game = game;
   }
+}
+
+/**
+ * Tells the browser's own timeline that she can play: the park is on screen,
+ * and a new child is off the bus with the controls hers. Where the download
+ * measured on every PR ends (`.github/workflows/start-size.yml`).
+ */
+function markPlaying(game: Game): void {
+  const arrival = game.world.entrance.arrival;
+  if (arrival && !arrival.finished) requestAnimationFrame(() => markPlaying(game));
+  else performance.mark('playing');
 }
 
 listenForFpsKey();
