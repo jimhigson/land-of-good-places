@@ -25,6 +25,8 @@ export interface KidDressing {
   readonly facePaint: FacePaintDesign | null;
   /** A hat's catalogue id, or `''` for none — the creator's "nothing chosen" sentinel. */
   readonly hatId: string;
+  /** The colour she chose for it, or `null` for its own. */
+  readonly hatColour: number | null;
   readonly glasses: GlassesKind | null;
   /** The glasses' frame and lens colours; left out, the kind's own (`createGlasses`). */
   readonly glassesFrame?: GlassesFrameColour;
@@ -56,7 +58,7 @@ export function dressKid(kid: KidHandle, dressing: KidDressing, keychainPivot: G
   // if so the *hat* is the one that does not get attached — hair is never
   // the thing that hides any more, see `art/models/hair.ts`'s
   // `HairPart.hideUnderHat`.
-  const hatAsset = kid.hairHidesHat ? undefined : shopItem(dressing.hatId)?.model();
+  const hatAsset = kid.hairHidesHat ? undefined : shopItem(dressing.hatId)?.model(dressing.hatColour);
   if (hatAsset) kid.hatAnchor.add(hatAsset.root);
   // Same courtesy `entities/WornHat.ts` does in the park: tell the model a
   // hat's attachment just changed, so its measured height re-checks. Not

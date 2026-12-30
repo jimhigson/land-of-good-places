@@ -85,6 +85,8 @@ export interface PreviewChoice {
   readonly shoes: ShoeKind;
   readonly shoesColour: number;
   readonly hatId: string;
+  /** The colour she chose for it, or `null` for its own. */
+  readonly hatColour: number | null;
   readonly petId: string;
   /**
    * Which keyring hangs off the bag, or `''` for none — bare and non-optional
@@ -622,6 +624,7 @@ export class PreviewStage {
       {
         facePaint: choice.facePaint ?? null,
         hatId: choice.hatId,
+        hatColour: choice.hatColour,
         glasses: choice.glasses,
         ...(choice.glassesFrame ? { glassesFrame: choice.glassesFrame } : {}),
         ...(choice.glassesLens ? { glassesLens: choice.glassesLens } : {}),

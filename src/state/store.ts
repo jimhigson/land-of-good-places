@@ -23,6 +23,7 @@ import type {
   ShirtKind,
   BottomKind,
   PetOutfit,
+  HatColours,
 } from './types';
 import { defaultGlassesColours, FIRST_NUMBER } from './types';
 import { DESIGN_COUNT } from './shirtDrawing';
@@ -113,6 +114,7 @@ export interface CharacterCreationChoice {
   readonly footballNumber: number;
   readonly bottomKind: BottomKind;
   readonly skirtColour: number;
+  readonly hatColours: HatColours;
   readonly eyeColour: number;
   readonly backpackKind: BackpackKind;
   readonly backpackColour: number;
@@ -157,7 +159,7 @@ export interface CharacterCreationChoice {
  */
 export type ClothesChoice = Pick<
   CharacterCreationChoice,
-  'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'footballKit' | 'footballNumber' | 'bottomKind' | 'skirtColour' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
+  'outfitColour' | 'outfitArmsColour' | 'shirtKind' | 'footballKit' | 'footballNumber' | 'bottomKind' | 'skirtColour' | 'hatColours' | 'shoeKind' | 'shoeColour' | 'glassesKind' | 'glassesFrameColour' | 'glassesLensColour' | 'backpackKind' | 'backpackColour' | 'hat'
 >;
 
 /**
@@ -468,6 +470,7 @@ class GameStore {
     this.state.player.footballNumber = choice.footballNumber;
     this.state.player.bottomKind = choice.bottomKind;
     this.state.player.skirtColour = choice.skirtColour;
+    this.state.player.hatColours = choice.hatColours;
     this.state.player.eyeColour = choice.eyeColour;
     this.state.player.backpackKind = choice.backpackKind;
     this.state.player.backpackColour = choice.backpackColour;
@@ -514,6 +517,7 @@ class GameStore {
     player.footballNumber = choice.footballNumber;
     player.bottomKind = choice.bottomKind;
     player.skirtColour = choice.skirtColour;
+    player.hatColours = choice.hatColours;
     player.shoeKind = choice.shoeKind;
     player.shoeColour = choice.shoeColour;
     Object.assign(player, resolveGlassesColours(choice, player));
@@ -1193,6 +1197,7 @@ class GameStore {
       if (p.footballNumber !== undefined) next.player.footballNumber = p.footballNumber;
       if (p.bottomKind !== undefined) next.player.bottomKind = p.bottomKind;
       if (p.skirtColour !== undefined) next.player.skirtColour = p.skirtColour;
+      if (p.hatColours !== undefined) next.player.hatColours = p.hatColours;
       if (p.shirtDesigns !== undefined) next.player.shirtDesigns = p.shirtDesigns;
       if (p.shirtDesign !== undefined) next.player.shirtDesign = p.shirtDesign;
       if (p.eyeColour !== undefined) next.player.eyeColour = p.eyeColour;
@@ -1374,6 +1379,7 @@ function createInitialState(): GameState {
       footballNumber: FIRST_NUMBER,
       bottomKind: 'plain',
       skirtColour: PALETTE.flowerViolet,
+      hatColours: {},
       shirtDesigns: Array.from({ length: DESIGN_COUNT }, () => ''),
       shirtDesign: 0,
       eyeColour: PALETTE.iris,
