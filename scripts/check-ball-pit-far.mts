@@ -208,7 +208,7 @@ function comeNear(what: string): void {
   const places = bodyPlaces();
   for (const child of children) {
     const c = child.collider.translation();
-    for (const p of places) if (Math.hypot(p.x - c.x, p.z - c.z) < 0.35 + BALL_RADIUS - 0.03 && Math.abs(p.y - c.y) < 0.3) caught += 1;
+    for (const p of places) if (p.distanceTo(c as Vector3) < 0.35 + BALL_RADIUS - 0.03) caught += 1;
   }
   let speed = 0;
   playing = false;

@@ -92,6 +92,10 @@ export class CastleShow {
   private sheIsIn = false;
   /** She is in the air close by, and could fly in. */
   private sheIsNear = false;
+  /** She is in the hall with its doors shut: nothing out in the park can be seen. */
+  get sheIsShutIn(): boolean {
+    return this.sheIsIn && this.doors.shut && !this.wallsAreGlass;
+  }
 
   /** `along`: how far along the route each of `cars` is. */
   constructor(route: CoasterRoute, cars: readonly Object3D[], along: () => readonly number[], physics: Physics) {
