@@ -41,6 +41,9 @@ export const inkSmallest = (lens: number): number => 0.018 * riding(lens);
  */
 export const inkCopies = { smallest: 0 };
 
+/** On `userData`: every copy this draws is one too small on a ride for a line. */
+export const COPIES_TOO_SMALL_FOR_INK = 'copiesTooSmallForInk';
+
 /**
  * **Why a solid thing may go without a line.** Everything opaque has one,
  * whatever it is made of, unless its material says which of these it is.

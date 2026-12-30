@@ -4,7 +4,7 @@ import {
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkCopies, inkMetres, inkPartOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
 import { RainbowBand } from './rainbowBand';
@@ -180,6 +180,7 @@ export class InkPass {
       object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
       const kind = kindOf(object);
       if (!this.keepFar) {
+        if (smallest > 0 && object.userData[COPIES_TOO_SMALL_FOR_INK] === true) continue;
         const sphere = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere;
         if (sphere) {
           const { center, radius } = _sphere.copy(sphere).applyMatrix4(object.modelViewMatrix);

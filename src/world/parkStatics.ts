@@ -180,7 +180,7 @@ export function batchParkStatics(world: World): BatchCount[] {
   });
   for (const car of cars) counts.push(area(car, 'sky-cruiser-car', ONE_TILE, { keepLevels: true }));
   for (const cart of world.railRace.group.children) {
-    if (cart.name === 'railRace:cart') counts.push(area(cart, 'race-cart', ONE_TILE));
+    if (cart.name === 'railRace:cart') counts.push(area(cart, 'race-cart', ONE_TILE, { keepLevels: true }));
   }
   // **The rival kids in the carts, a moving part at a time** (#946): the body,
   // the head and each limb is posed every frame (`RailRace.animate`), so each
@@ -197,9 +197,9 @@ export function batchParkStatics(world: World): BatchCount[] {
       const material = (node as { material?: { map?: unknown } }).material;
       if (material && !Array.isArray(material) && material.map) mapped.add(node);
     });
-    counts.push(area(kid.body, 'race-rider-body', ONE_TILE, { skip: new Set([kid.head, ...limbs]) }));
-    counts.push(area(kid.head, 'race-rider-head', ONE_TILE, { skip: mapped }));
-    for (const limb of limbs) counts.push(area(limb, 'race-rider-limb', ONE_TILE));
+    counts.push(area(kid.body, 'race-rider-body', ONE_TILE, { makeLevels: true, skip: new Set([kid.head, ...limbs]) }));
+    counts.push(area(kid.head, 'race-rider-head', ONE_TILE, { keepLevels: true, skip: mapped }));
+    for (const limb of limbs) counts.push(area(limb, 'race-rider-limb', ONE_TILE, { keepLevels: true }));
   }
   // The Rail Race station, a fade group at a time: each part fades out of the
   // camera's way apart from the others (`RailRace.stationFadeParts`), so each

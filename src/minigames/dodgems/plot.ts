@@ -5,6 +5,7 @@ import {
   CylinderGeometry,
   Group,
   InstancedMesh,
+  type Material,
   Matrix4,
   Mesh,
   RingGeometry,
@@ -14,6 +15,7 @@ import {
   type BufferGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { roundedBox } from '../../core/detail';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, groundMaterial, solid, toonMaterial, GLOW } from '../../art/style/materials';
@@ -148,12 +150,11 @@ export function buildDodgemsPlot(
   root.add(ring);
 
   // --- the barrier ----------------------------------------------------------
-  const padA = toonMaterial(PALETTE.markerPink);
-  const padB = toonMaterial(PALETTE.buildingWall);
   const railMaterial = toonMaterial(PALETTE.buildingTrim);
   const woodMaterial = toonMaterial(PALETTE.woodLight);
 
-  const segmentGeometry = new RoundedBoxGeometry(2.05, 0.95, 0.5, 2, 0.18);
+  const padsAt: Matrix4[] = [];
+  const padColours: number[] = [];
   for (let i = 0; i < BARRIER_SEGMENTS; i += 1) {
     const angle = (i / BARRIER_SEGMENTS) * TAU;
     // Leave the doorway open.
@@ -161,15 +162,24 @@ export function buildDodgemsPlot(
 
     const x = Math.cos(angle) * (RINK_RADIUS + 0.4);
     const z = Math.sin(angle) * (RINK_RADIUS + 0.4);
-    const pad = solid(new Mesh(segmentGeometry, i % 2 === 0 ? padA : padB));
-    pad.position.set(x, deck + 0.5, z);
-    pad.rotation.y = -angle + Math.PI / 2; // tangent to the ring, not radial
-    root.add(pad);
-    // The pad itself, as drawn (#891). The rail ring along the pads' tops is
-    // not solid: it is one ring, drawn right across the doorway at chest
-    // height, and solid it would shut the way in.
-    physics.solid(pad, 'box', 'dodgems barrier');
+    // Tangent to the ring, not radial.
+    padsAt.push(new Matrix4().makeRotationY(-angle + Math.PI / 2).setPosition(x, deck + 0.5, z));
+    padColours.push(i % 2 === 0 ? PALETTE.markerPink : PALETTE.buildingWall);
   }
+  // One draw, and each pad cheaper from far off.
+  const pads = solid(new InstancedMesh(roundedBox(2.05, 0.95, 0.5, 0.18), toonMaterial(0xffffff), padsAt.length));
+  pads.name = 'dodgems:pads';
+  const padColour = new Color();
+  padsAt.forEach((at, i) => {
+    pads.setMatrixAt(i, at);
+    pads.setColorAt(i, padColour.set(padColours[i]!));
+  });
+  // Beside the ride rather than in it: they never move, so they are drawn pad by pad.
+  plot.add(pads);
+  // The pads themselves, as drawn (#891). The rail ring along their tops is
+  // not solid: it is one ring, drawn right across the doorway at chest
+  // height, and solid it would shut the way in.
+  physics.solidInstances(pads, 'box', 'dodgems barrier');
 
   // --- posts, lights and flags ---------------------------------------------
   // The bulbs and the flags, each kind one draw: a colour to each, on one glowing paint.
@@ -310,11 +320,11 @@ export function buildDodgemsPlot(
       glitterMaterial.dispose();
       glitterGeometry.dispose();
       ringMaterial.dispose();
-      segmentGeometry.dispose();
+      pads.removeFromParent();
+      pads.geometry.dispose();
+      (pads.material as Material).dispose();
       bulbGeometry.dispose();
       postGeometry.dispose();
-      padA.dispose();
-      padB.dispose();
       railMaterial.dispose();
       woodMaterial.dispose();
       lit.dispose();

@@ -1,5 +1,6 @@
-import { BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry, TetrahedronGeometry } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry, TetrahedronGeometry } from 'three';
 import { simplifyWithin, triangleCount } from './instancedLod';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -385,6 +386,8 @@ export function carryLevels(joined: BufferGeometry, parts: readonly { readonly g
 
 /** How far {@link farLevels}' shapes may stand from the real one, metres, nearest first. */
 const FAR_TOLERANCES = [0.01, 0.035, 0.12] as const;
+/** And the furthest one that casts its shadow may: the sun's map has a dot every 2.5 cm, and is blurred over several. */
+const SHADOW_TOLERANCE = 0.035;
 
 /**
  * A modelled thing — a pet's head, a ride's car — with cheaper drawings of
@@ -399,14 +402,37 @@ export function farLevels(full: BufferGeometry): BufferGeometry {
   const radius = full.boundingSphere!.radius;
   const cheaper: CheaperLevel[] = [];
   let triangles = triangleCount(full);
+  let shadow = 1;
   for (const tolerance of FAR_TOLERANCES) {
     const shape = simplifyWithin(full, tolerance);
     // Not worth its corners unless it saves a quarter.
     if (!shape || triangleCount(shape) > triangles * 0.75) continue;
     triangles = triangleCount(shape);
     cheaper.push({ shape, below: (1.5 * radius) / tolerance });
+    if (tolerance <= SHADOW_TOLERANCE) shadow = cheaper.length;
   }
-  return cheaper.length > 0 ? withLevels(full, cheaper) : full;
+  return cheaper.length > 0 ? withLevels(full, cheaper, shadow) : full;
+}
+
+/**
+ * `full`, casting its shadow from `shadow` and drawn as itself at every size:
+ * for a thing whose shadow is out of proportion to what is seen of it.
+ */
+export function castingFrom(full: BufferGeometry, shadow: BufferGeometry): BufferGeometry {
+  return withLevels(full, [{ shape: shadow, below: 0 }]);
+}
+
+/**
+ * A box with rounded edges: with one bevel for a rounding once that is out by a
+ * pixel, and a plain box once its edges are.
+ */
+export function roundedBox(width: number, height: number, depth: number, radius: number): BufferGeometry {
+  const reach = Math.hypot(width, height, depth) / 2;
+  const box = (steps: number): BufferGeometry => (steps > 0 ? new RoundedBoxGeometry(width, height, depth, steps, radius) : new BoxGeometry(width, height, depth));
+  return withLevels(box(2), [
+    { shape: box(1), below: reach / (radius * 0.08) },
+    { shape: box(0), below: reach / (radius * 0.41) },
+  ]);
 }
 
 /** What {@link tubeLevels} leaves on a tube for the drawing side: the stretches it can change level at. */
