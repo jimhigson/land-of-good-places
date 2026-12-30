@@ -92,11 +92,6 @@ export class CastleShow {
   private sheIsIn = false;
   /** She is in the air close by, and could fly in. */
   private sheIsNear = false;
-  /** She is in the hall with its doors shut: nothing out in the park can be seen. */
-  get sheIsShutIn(): boolean {
-    return this.sheIsIn && this.doors.shut && !this.wallsAreGlass;
-  }
-
   /** `along`: how far along the route each of `cars` is. */
   constructor(route: CoasterRoute, cars: readonly Object3D[], along: () => readonly number[], physics: Physics) {
     this.root.name = 'castle-show';
@@ -171,6 +166,12 @@ export class CastleShow {
     this.knights?.pose(this.elapsed, _p.setFromMatrixPosition(camera.matrixWorld), seen);
     this.suits?.pose(this.suitsAt, seen);
     for (const mesh of this.sections) mesh.visible = seen.frustum.intersectsBox(mesh.geometry.boundingBox!);
+  }
+
+  /** Whether `camera` is in the hall with no open door in its picture: nothing out in the park can be seen. */
+  hidesPark(camera: Camera): boolean {
+    if (!this.sight || this.wallsAreGlass || !inHall(worldToCastle(_p.setFromMatrixPosition(camera.matrixWorld), _inside))) return false;
+    return !this.sight.showsOpening(camera, this.isOpen);
   }
 
   private readonly isOpen = (doorway: number): boolean => this.doors.openness(doorway) > 0;

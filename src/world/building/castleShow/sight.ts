@@ -46,6 +46,12 @@ export class RoomSight {
     return this.openings.some((opening, i) => isOpen(i) && _view.intersectsBox(_box.setFromPoints(opening.corners as Vector3[])) && this.through(opening, _eye));
   }
 
+  /** Whether an opening there is a way through is in `camera`'s picture. */
+  showsOpening(camera: Camera, isOpen: (opening: number) => boolean): boolean {
+    _view.setFromProjectionMatrix(_matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    return this.openings.some((opening, i) => isOpen(i) && _view.intersectsBox(_box.setFromPoints(opening.corners as Vector3[])));
+  }
+
   private through({ corners }: Opening, eye: Vector3): boolean {
     // Outside the wall the opening is in, or it is not a way in.
     const [a, b, c] = corners;

@@ -508,7 +508,7 @@ export class World implements GameSystem {
     });
     // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
     this.castleShow = new CastleShow(this.coaster.route, this.coaster.trainCars(), () => this.coaster.carsAlong(), this.physics);
-    this.building.ballPit.sheIsShutIn = () => this.castleShow.sheIsShutIn;
+    this.building.ballPit.hiddenFrom = (camera) => this.castleShow.hidesPark(camera);
     if (this.coaster.stationPose) {
       this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
       this.labels.add(this.coaster.platformWait.label);
