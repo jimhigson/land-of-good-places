@@ -9,6 +9,7 @@
  * MUTATE=astray …    # the way back ends 6 px off: must go red
  * MUTATE=jump …      # turned midway, it starts again from the far end: must go red
  * MUTATE=wrong-pick … # a row picks its neighbour: must go red
+ * MUTATE=covered …   # the park fitted as if the tabs were not there: must go red
  * ```
  *
  * In a real browser, at the whole park and zoomed into a corner of it:
@@ -16,6 +17,10 @@
  * - the list is the map's own features, each once, in order, named as the map names them;
  * - every picture and name begins where the map has it, or past its edge if it
  *   is off it, and comes back to the same place, the map's zoom and place unchanged;
+ * - with the whole park shown, on a phone upright and on its side, a tablet and
+ *   a wide screen, no lawn, picture or name is under a button, the park is as
+ *   big as with no buttons to within 15%, and zoomed in its top edge
+ *   can be brought out from under them;
  * - turned round midway, everything goes on from where it was;
  * - choosing each row does what a tap on its picture does;
  * - the mouse, a finger, the keys and a controller, each alone, reach the list,
@@ -32,7 +37,7 @@ const BASE = (process.env['CHECK_MAP_LIST_URL'] ?? 'http://127.0.0.1:5173').repl
 const MUTATE = process.env['MUTATE'] ?? '';
 const BOOT_TIMEOUT_MS = 240_000;
 const WAIT_MS = 60_000;
-if (!['', 'missing', 'astray', 'jump', 'wrong-pick'].includes(MUTATE)) throw new Error(`MUTATE=${MUTATE} is not one of missing, astray, jump, wrong-pick`);
+if (!['', 'missing', 'astray', 'jump', 'wrong-pick', 'covered'].includes(MUTATE)) throw new Error(`MUTATE=${MUTATE} is not one of missing, astray, jump, wrong-pick, covered`);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page's `window.game` is untyped from here
 type Any = any;
@@ -178,6 +183,64 @@ try {
     const after = await inPage(page, (map) => JSON.stringify(map.view));
     want(after === before.view, `${where}: the map comes back as ${after}, not ${before.view}`);
   }
+
+  // Nothing under a button, on any screen.
+  if (MUTATE === 'covered') await inPage(page, (map) => void (map.tabs.getBoundingClientRect = () => new DOMRect()));
+  for (const [width, height] of [[390, 844], [844, 390], [1024, 768], [1920, 1080]] as const) {
+    const size = `${width}x${height}`;
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(400); // The halves settle.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const seen = await inPage(page, (map) => {
+      const wrap = map.canvasWrap.getBoundingClientRect();
+      const buttons = [...map.root.querySelectorAll('.parkmap-tab, .parkmap-close, .parkmap-compass')].map((each: Element) => {
+        const box = each.getBoundingClientRect();
+        return { name: each.textContent, left: box.left - wrap.left, right: box.right - wrap.left, top: box.top - wrap.top, bottom: box.bottom - wrap.top };
+      });
+      /** Lawn painted under a button, off the ground's own pixels: anything that is not the page's bare corner. */
+      const { canvas, ctx } = map.ground;
+      const lawnUnder = (box: Any): boolean => {
+        const sharp = canvas.width / map.canvasCssWidth;
+        const { data } = ctx.getImageData(Math.floor(box.left * sharp), Math.max(0, Math.floor(box.top * sharp)), Math.ceil((box.right - box.left) * sharp), Math.ceil((box.bottom - box.top) * sharp));
+        return data.some((value: number, i: number) => value !== paper[i % 4]);
+      };
+      map.setView({ zoom: 1, centreX: 0, centreZ: 0 });
+      const paper = [...ctx.getImageData(1, canvas.height - 2, 1, 1).data];
+      const covered: string[] = buttons.filter(lawnUnder).map((each) => `lawn is under ${each.name}`);
+      const under = (what: string, box: Any): void => {
+        for (const each of buttons) if (box.left < each.right && box.right > each.left && box.top < each.bottom && box.bottom > each.top) covered.push(`${what} is under ${each.name}`);
+        if (box.left < 0 || box.top < 0 || box.right > map.canvasCssWidth || box.bottom > map.canvasCssHeight) covered.push(`${what} is over the edge`);
+      };
+      for (const each of map.markers()) under(each.id, each.box);
+      for (const box of map.labelBoxes) under('a name', box);
+      const whole = map.scale;
+      const names = `${map.labelBoxes.length} of ${map.features().length} names`;
+      // The far edge of the park, brought down.
+      map.setView({ zoom: 2, centreX: 0, centreZ: 0 });
+      const [centreX, centreZ] = map.canvasToPlane(map.canvasCssWidth / 2, -9999);
+      map.setView({ zoom: 2, centreX, centreZ });
+      const stuck = lawnUnder({ left: 0, right: map.canvasCssWidth, top: 0, bottom: Math.max(...buttons.map((each) => each.bottom)) });
+      // As it would be with no buttons at all.
+      const kept = [map.closeButton, map.compass, map.tabs].map((each: Any) => [each, Object.getOwnPropertyDescriptor(each, 'getBoundingClientRect')]);
+      for (const [each] of kept) each.getBoundingClientRect = () => new DOMRect();
+      map.setView({ zoom: 1, centreX: 0, centreZ: 0 });
+      const bare = map.scale;
+      for (const [each, was] of kept) {
+        delete each.getBoundingClientRect;
+        if (was) Object.defineProperty(each, 'getBoundingClientRect', was);
+      }
+      map.setView({ zoom: 1, centreX: 0, centreZ: 0 });
+      return { covered, buttons: buttons.length, share: whole / bare, names, stuck };
+    });
+    console.log(`check:map-list — ${size}: the park at ${(seen.share * 100).toFixed(1)}% of the size it has with no buttons, ${seen.names}, ${seen.covered.length} things under a button or over the edge`);
+    want(seen.buttons === 4, `${size}: ${seen.buttons} buttons on the map, not 4, so not all were looked under`);
+    for (const each of seen.covered) want(false, `${size}: ${each}`);
+    want(seen.share > 0.85, `${size}: the buttons cost the park ${((1 - seen.share) * 100).toFixed(1)}% of its size`);
+    want(!seen.stuck, `${size}: zoomed in, the park's top edge cannot be brought out from under the buttons`);
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(400);
 
   // Every row does what the map does.
   const picks = await inPage(page, (map) => {

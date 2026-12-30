@@ -31,6 +31,8 @@ import {
   clampMapView,
   MAP_MIN_ZOOM,
   defaultMapView,
+  fitUnderButtons,
+  type MapFit,
   frameHalfExtent,
   outdoorParkMapProjection,
   pannedBy,
@@ -423,6 +425,7 @@ export class ParkMap implements ControlOwner {
    */
   private pointing: { x: number; z: number } | null = null;
   private readonly pointer: HTMLElement;
+  private readonly tabs: HTMLElement;
   private readonly compass: HTMLElement;
   /** The tabs and the list, once fetched. */
   private list: ParkMapList | null = null;
@@ -492,6 +495,9 @@ export class ParkMap implements ControlOwner {
    */
   private drawnLabelNames: string[] = [];
   private missingLabelNames: string[] = [];
+  /** Where the whole park goes, clear of the buttons; and what it was worked out for. */
+  private fit!: MapFit;
+  private fittedTo = '';
   private canvasCssWidth = 0;
   private canvasCssHeight = 0;
   /** Rebuilt every render; see `placeLabel`. */
@@ -601,6 +607,10 @@ export class ParkMap implements ControlOwner {
     compass.style.setProperty('--north', `${Math.atan2(across, -down)}rad`);
     this.canvasWrap.append(compass);
     this.compass = compass;
+    // The tabs' place, kept from the start so the map does not move when they come.
+    this.tabs = document.createElement('div');
+    this.tabs.className = 'parkmap-tabs';
+    this.canvasWrap.append(this.tabs);
     this.pointer = document.createElement('div');
     this.pointer.className = 'parkmap-pointer';
     this.pointer.hidden = true;
@@ -710,7 +720,7 @@ export class ParkMap implements ControlOwner {
     const inset = (at: number, size: number): number => Math.min(size - POINTER_INSET_PX, Math.max(POINTER_INSET_PX, at));
     const [x, z] = this.canvasToPlane(inset(px + dx, this.canvasCssWidth), inset(py + dy, this.canvasCssHeight));
     const before = this.currentView();
-    const next = clampMapView({ zoom: before.zoom * factor, centreX: x, centreZ: z }, this.canvasCssWidth, this.canvasCssHeight);
+    const next = clampMapView({ zoom: before.zoom * factor, centreX: x, centreZ: z }, this.canvasCssWidth, this.canvasCssHeight, this.fit);
     if (next.zoom !== before.zoom || next.centreX !== before.centreX || next.centreZ !== before.centreZ) this.setView(next);
     this.point({ x, z });
   }
@@ -779,6 +789,7 @@ export class ParkMap implements ControlOwner {
         this.list = new ParkMapList({
           root: this.root,
           wrap: this.canvasWrap,
+          bar: this.tabs,
           canvas: this.canvas,
           compass: this.compass,
           markers: () => this.markers(),
@@ -792,10 +803,7 @@ export class ParkMap implements ControlOwner {
           },
           pick: (id, clientX, clientY) => this.pickFeature(id, clientX, clientY),
         });
-        if (!this.open) return;
-        // Again, with no name under the tabs.
-        this.render();
-        this.showWantedList();
+        if (this.open) this.showWantedList();
       })
       .catch((error: unknown) => {
         this.listLoading = false;
@@ -904,12 +912,12 @@ export class ParkMap implements ControlOwner {
 
   /** The live view, framing the whole park until the child moves it. */
   private currentView(): MapView {
-    if (!this.view) this.view = defaultMapView(this.canvasCssWidth, this.canvasCssHeight);
+    if (!this.view) this.view = defaultMapView(this.canvasCssWidth, this.canvasCssHeight, this.fit);
     return this.view;
   }
 
   private setView(next: MapView): void {
-    this.view = clampMapView(next, this.canvasCssWidth, this.canvasCssHeight);
+    this.view = clampMapView(next, this.canvasCssWidth, this.canvasCssHeight, this.fit);
     this.render();
   }
 
@@ -961,6 +969,7 @@ export class ParkMap implements ControlOwner {
             centre.y,
             this.canvasCssWidth,
             this.canvasCssHeight,
+            this.fit,
           ),
         );
       }
@@ -976,7 +985,7 @@ export class ParkMap implements ControlOwner {
       if (tapDriftedTooFar(start, point.x, point.y)) this.gestureMoved = true;
     }
     if (this.gestureMoved) {
-      this.setViewByHand(pannedBy(this.currentView(), dx, dy, this.canvasCssWidth, this.canvasCssHeight));
+      this.setViewByHand(pannedBy(this.currentView(), dx, dy, this.canvasCssWidth, this.canvasCssHeight, this.fit));
     }
   }
 
@@ -1020,6 +1029,7 @@ export class ParkMap implements ControlOwner {
         event.clientY - rect.top,
         this.canvasCssWidth,
         this.canvasCssHeight,
+        this.fit,
       ),
     );
   }
@@ -1285,30 +1295,31 @@ export class ParkMap implements ControlOwner {
     this.pictureBoxes.length = 0;
     this.pictures.length = 0;
     this.syncCanvasSize();
-    // The ✕ floats over the map's corner, so no name is written under it.
-    // Reserved as a picture is (`iconBoxes`), measured off the button as laid
-    // out, so it follows the button wherever `style.css` puts it.
+    // Reserved as pictures are, so no name is written under a button, and
+    // measured as laid out, so they follow `style.css`.
     const wrap = this.canvasWrap.getBoundingClientRect();
-    const cross = this.closeButton.getBoundingClientRect();
-    this.iconBoxes.push({
-      left: cross.left - wrap.left,
-      right: cross.right - wrap.left,
-      top: cross.top - wrap.top,
-      bottom: cross.bottom - wrap.top,
-    });
-    for (const tab of this.list?.boxes() ?? []) {
-      this.iconBoxes.push({ left: tab.left - wrap.left, right: tab.right - wrap.left, top: tab.top - wrap.top, bottom: tab.bottom - wrap.top });
+    for (const button of [this.closeButton, this.compass, this.tabs]) {
+      const box = button.getBoundingClientRect();
+      if (box.width === 0) continue;
+      this.iconBoxes.push({ left: box.left - wrap.left, right: box.right - wrap.left, top: box.top - wrap.top, bottom: box.bottom - wrap.top });
+    }
+    this.pictureMs = 0;
+    const fittedTo = JSON.stringify([this.canvasCssWidth, this.canvasCssHeight, uiUnitPx(), this.iconBoxes, this.features().length]);
+    if (fittedTo !== this.fittedTo) {
+      this.fittedTo = fittedTo;
+      this.fit = fitUnderButtons(this.canvasCssWidth, this.canvasCssHeight, this.iconBoxes, (scale) =>
+        this.features().map((feature) => ({ x: feature.x, z: feature.z, ...this.pictureReach(feature, scale) })),
+      );
     }
 
     // The viewport, from `parkMapProjection.ts` — the one owner of the
     // world-to-canvas transform, and the thing #234 was a bug in. Outdoors it
     // frames the real boundary's own extent, so nothing the park generated can
     // fall off the edge of the map whatever shape the seed rolled.
-    const projection = outdoorParkMapProjection(this.canvasCssWidth, this.canvasCssHeight, this.currentView());
+    const projection = outdoorParkMapProjection(this.canvasCssWidth, this.canvasCssHeight, this.currentView(), this.fit);
     this.projection = projection;
     this.scale = projection.scale;
 
-    this.pictureMs = 0;
     // The ground, kept; then everything standing on it, kept on its own.
     this.renderGround();
     this.keepAs(this.ground);
@@ -1734,11 +1745,22 @@ export class ParkMap implements ControlOwner {
   private pictureAt(feature: MapFeature): PicturePlacement {
     const [fx, fy] = this.planeToCanvas(feature.x, feature.z);
     const size = featureIconPx(feature.kind, this.scale);
+    const { halfWidth, halfHeight } = this.pictureReach(feature, this.scale);
+    return {
+      fx,
+      fy,
+      size,
+      picture: this.modelPicture(feature),
+      box: { left: fx - halfWidth, right: fx + halfWidth, top: fy - halfHeight, bottom: fy + halfHeight },
+    };
+  }
+
+  /** How far a feature's picture reaches from its spot, with the map drawn at `scale`. */
+  private pictureReach(feature: MapFeature, scale: number): { halfWidth: number; halfHeight: number } {
+    const size = featureIconPx(feature.kind, scale);
     const picture = this.modelPicture(feature);
     const fit = picture ? size / Math.max(picture.canvas.width, picture.canvas.height) : 1;
-    const halfW = picture ? (picture.canvas.width * fit) / 2 : size / 2;
-    const halfH = picture ? (picture.canvas.height * fit) / 2 : size / 2;
-    return { fx, fy, size, picture, box: { left: fx - halfW, right: fx + halfW, top: fy - halfH, bottom: fy + halfH } };
+    return { halfWidth: picture ? (picture.canvas.width * fit) / 2 : size / 2, halfHeight: picture ? (picture.canvas.height * fit) / 2 : size / 2 };
   }
 
   /**

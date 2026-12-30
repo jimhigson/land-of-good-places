@@ -1347,7 +1347,10 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
 
   for (const [width, height, name] of [[640, 800, 'half a computer'], [390, 422, 'half a phone']] as const) {
     setViewport(width, height);
-    map.closeButton.getBoundingClientRect = () => ({ left: width - 77, right: width - 12, top: 15, bottom: 80 });
+    const box = (left: number, right: number, top: number, bottom: number) => (): object => ({ left, right, top, bottom, width: right - left });
+    map.closeButton.getBoundingClientRect = box(width - 57, width - 7, 7, 57);
+    map.compass.getBoundingClientRect = box(12, 57, 10, 55);
+    map.tabs.getBoundingClientRect = box(width / 2 - 115, width / 2 + 115, 10, 55);
     map.openMap();
     if (!map.isOpen) failures.push(`THE MAP DID NOT OPEN on ${name}: assertion 9 measured nothing there.`);
     for (let i = 0; i < 40; i += 1) frame();
@@ -1371,7 +1374,7 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
       // Long enough for a name that lost its place to have taken another.
       for (let i = 0; i < 120; i += 1) frame();
       const painted = map.canvas.painted as Painted[];
-      const projection = outdoorParkMapProjection(width, height, map.currentView());
+      const projection = outdoorParkMapProjection(width, height, map.currentView(), map.fit);
       const faces = painted.flatMap((each, order) => (each.kind === 'image' && each.tag.startsWith('face:') ? [{ ...each, order }] : []));
       const pictures = painted.flatMap((each, order) => (each.kind === 'image' && each.tag.startsWith('picture:') ? [{ ...each, order }] : []));
       const texts = painted.flatMap((each, order) => (each.kind === 'text' ? [{ ...each, order }] : []));

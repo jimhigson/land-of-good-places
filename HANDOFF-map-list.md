@@ -5,3 +5,4 @@
 - A list pick is `ParkMap.pickFeature`, which shares `pick` with a tap.
 - F or pad X turns it over; the map's pointer can press the tabs too. `/map?list` opens on the list.
 - `pnpm run check:served-map-list` drives it in a browser.
+- The whole park is fitted clear of the top row by `fitUnderButtons` (`parkMapProjection.ts`): slid first, made smaller only if it must be.

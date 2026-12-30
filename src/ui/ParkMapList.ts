@@ -58,6 +58,8 @@ export interface MapListHost {
   readonly wrap: HTMLElement;
   readonly canvas: HTMLCanvasElement;
   readonly compass: HTMLElement;
+  /** Where the tabs go: an empty box, already in its place. */
+  readonly bar: HTMLElement;
   markers(): readonly MapMarker[];
   /** Paints the map again, with the attractions' pictures and names on it or without. */
   lift(up: boolean): void;
@@ -93,7 +95,6 @@ let count = 0;
 
 export class ParkMapList {
   private readonly host: MapListHost;
-  private readonly bar: HTMLElement;
   private readonly tabs: Readonly<Record<MapTab, HTMLButtonElement>>;
   private readonly root: HTMLElement;
   private readonly head: HTMLElement;
@@ -119,11 +120,9 @@ export class ParkMapList {
     this.host = host;
     count += 1;
     this.tabs = { map: this.tab('map', 'Map', 'map'), list: this.tab('list', 'List', 'list') };
-    this.bar = document.createElement('div');
-    this.bar.className = 'parkmap-tabs';
-    this.bar.setAttribute('role', 'tablist');
-    this.bar.setAttribute('aria-label', 'Park map');
-    this.bar.append(this.tabs.map, this.tabs.list);
+    host.bar.setAttribute('role', 'tablist');
+    host.bar.setAttribute('aria-label', 'Park map');
+    host.bar.append(this.tabs.map, this.tabs.list);
 
     this.root = document.createElement('div');
     this.root.className = 'parkmap-list';
@@ -137,18 +136,13 @@ export class ParkMapList {
     this.head = document.createElement('div');
     this.head.className = 'parkmap-list-head';
     this.root.append(this.scroller, this.head);
-    host.wrap.append(this.root, this.bar);
+    host.wrap.insertBefore(this.root, host.bar);
     this.say();
   }
 
   /** On the map, still: the canvas is the whole of it, and is to be kept up to date. */
   get atMap(): boolean {
     return this.showing === 'map' && !this.glide;
-  }
-
-  /** The tabs' boxes, for the map to write no name under. */
-  boxes(): readonly DOMRect[] {
-    return [this.tabs.map.getBoundingClientRect(), this.tabs.list.getBoundingClientRect()];
   }
 
   /** Back to the map at once, as it opens. */
@@ -289,7 +283,7 @@ export class ParkMapList {
   /** What is lit, or what the browser's own Tab key has come to. */
   private current(): HTMLElement | null {
     const active = document.activeElement;
-    if (active instanceof HTMLButtonElement && active !== this.lit && (this.bar.contains(active) || this.root.contains(active))) this.light(active);
+    if (active instanceof HTMLButtonElement && active !== this.lit && (this.host.bar.contains(active) || this.root.contains(active))) this.light(active);
     return this.lit;
   }
 
