@@ -2143,8 +2143,10 @@ function petsNow(): string {
     return `the ${pet.who}: ${state.bedPhase ?? 'up'}, ${away.toFixed(1)} m from her (${Math.max(PET_HEEL_REACH, place + PET_LINE_SLACK).toFixed(1)} allowed: its place ${place.toFixed(2)} m back)`;
   }).join(', ');
 }
-/** There, a look along the rail, dressed, and back to her: about 7 s, with the walk each way (`hotel/petWardrobe.ts`). */
-const PET_ERRAND_SECONDS = 12;
+/** An errand's longest: it gives up walking there after 15 s, and looks and is admired for 4 (`hotel/petWardrobe.ts`). */
+const PET_ERRAND_SECONDS = 20;
+/** And it is beside her again within this long of that: 7 and 10 s were the slowest seen (30 Dec 2026). */
+const PET_BACK_SECONDS = 20;
 /** How many mornings one of them was off choosing its clothes. */
 let petErrands = 0;
 /**
@@ -2154,6 +2156,7 @@ let petErrands = 0;
 function petsFollowHer(): string | null {
   const door = hotelDoorBands(SUITE).find((band) => band.kind === 'corridor-door');
   if (!door) return 'the suite has no corridor door to walk toward';
+  const from = player.position.clone();
   const petsTrace: string[] = []; // EXITS_PETS_TRACE
   const snap = (when: string): void => { // EXITS_PETS_TRACE
     const pa = parade as unknown as { trail: { travelled: number; size: number }; routes: Map<string, { index: number; length: number; planned: boolean; goalX: number; goalZ: number; points: Float32Array }>; members: { uid: string; offset: number; target: { x: number; z: number }; waiting: boolean; body: { body: CharacterBody } | null }[] };
@@ -2198,17 +2201,21 @@ function petsFollowHer(): string | null {
   };
   // All but one: she is still in her bedroom, where one pet at a time goes off
   // to the pets' wardrobe to choose its clothes (`hotel/petWardrobe.ts`). That
-  // one must be back with her once its errand is over.
+  // one must come back to her by itself once its errand is over.
   const errands = (world.hotel as unknown as { interior: { petWardrobe: { busy: string | null } | null } | null }).interior?.petWardrobe;
   const lagging = PETS.filter((pet) => !withHer(pet));
   const choosing = lagging.find((pet) => pet.uid === errands?.busy);
   if (choosing) {
-    for (let t = 0; t < PET_ERRAND_SECONDS && !withHer(choosing); t += 0.1) tick(0.1);
+    for (let t = 0; t < PET_ERRAND_SECONDS && errands?.busy === choosing.uid; t += 0.1) tick(0.1);
+    // Back by her bed, eleven metres from the stand, she waits for it: pets
+    // stroll about her bedroom, so it need not be at her heels at once.
+    for (let t = 0; t < 3; t += 0.1) tick(0.1, stickAlong(from.x - player.position.x, from.z - player.position.z));
+    for (let t = 0; t < PET_BACK_SECONDS && !withHer(choosing); t += 0.1) tick(0.1);
     petErrands += 1;
     if (withHer(choosing)) lagging.splice(lagging.indexOf(choosing), 1);
   }
   if (lagging.length > 0 && process.env['EXITS_PETS_TRACE'] === '1') for (const line of petsTrace) process.stderr.write(`PETSTRACE ${line}\n`); // EXITS_PETS_TRACE
-  return lagging.length === 0 ? null : `her pets did not get up and follow her${choosing ? `, the ${choosing.who} ${PET_ERRAND_SECONDS} s after it went to choose its clothes` : ''} (${petsNow()})`;
+  return lagging.length === 0 ? null : `her pets did not get up and follow her${choosing ? `, the ${choosing.who} ${PET_BACK_SECONDS} s after its errand to choose its clothes` : ''} (${petsNow()})`;
 }
 /** Out of the suite by its own door, then back by the corridor's: the space she ends in. */
 function outAndBackIn(): SpaceId {
