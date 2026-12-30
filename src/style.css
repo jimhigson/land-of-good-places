@@ -3224,6 +3224,11 @@ kbd {
   animation: update-gate-bob 2.6s ease-in-out infinite;
 }
 
+/* It hides at once, so nothing is seen to stop. */
+.update-gate:not([data-show='true']) .update-gate-glyph {
+  animation-play-state: paused;
+}
+
 .update-gate-title {
   margin: 0;
   font-size: 1.85rem;
