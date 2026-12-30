@@ -5,6 +5,7 @@ import {
   type Camera,
   Color,
   CylinderGeometry,
+  Frustum,
   Group,
   InstancedMesh,
   Matrix4,
@@ -15,7 +16,7 @@ import {
   Vector3,
 } from 'three';
 import { PALETTE } from '../../core/palette';
-import { heapedBallLevels, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX } from '../../core/detail';
+import { heapedBallLevels, LEVEL_SLACK, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX } from '../../core/detail';
 import { isDrawn } from '../../core/drawn';
 import { castAndReceive, softMaterial } from './parts';
 import { FarHeap } from './ballPitFar';
@@ -153,6 +154,24 @@ const WEDGE_BALLS = Math.ceil(BALL_PIT_COUNT / BALL_WEDGES);
 const FAR_FADE_FROM_PX = 9;
 const FAR_ALONE_BELOW_PX = 6.5;
 
+/**
+ * **When the balls' physics stops** ({@link BallPit.chooseFor}): with the dome
+ * drawn alone, with the pit off the screen for this long, seconds, or with her
+ * somewhere else altogether. Off the screen it goes on while she is on foot
+ * within {@link HOME_DISTANCE}, as the strays do, and whatever she is doing
+ * while she is this near the middle, metres: she may turn round, or be about
+ * to land in it.
+ */
+const UNSEEN_FOR = 1;
+const ALWAYS_WITHIN = BALL_PIT_WALL_FOOT_RADIUS + 6;
+/**
+ * **How many balls of a heap laid again are put into the physics a frame**
+ * ({@link BallPit.layAgain}), from the bottom up. Fewer each time: the ones
+ * already there are pushed about with each lot. At once it was one frame of
+ * 10-20 ms; so it is seven of what a stirred heap costs, and then nothing.
+ */
+const LAID_A_FRAME = [280, 220, 180, 140, 110, 90, 80] as const;
+
 const COLOURS = [
   PALETTE.ballPitA,
   PALETTE.ballPitB,
@@ -170,6 +189,8 @@ const _ahead = /* @__PURE__ */ new Vector3();
 const _right = /* @__PURE__ */ new Vector3();
 const _way = /* @__PURE__ */ new Vector3();
 const _pull = /* @__PURE__ */ new Vector3();
+/** How far from its middle a piece of a child on the slide reaches, metres, near enough ({@link BallPit.clearOfPeople}). */
+const SLIDER_ROUND = 0.35;
 /** Standing still, for a ball put down by hand. */
 const _zero = { x: 0, y: 0, z: 0 };
 /** Her feet, in the pit's frame, for the kick being asked about. */
@@ -193,6 +214,9 @@ const _hitBall = new Array<number>(BOPS_PER_FRAME).fill(0);
 const _hitPitch = new Array<number>(BOPS_PER_FRAME).fill(1);
 const _hitVolume = new Array<number>(BOPS_PER_FRAME).fill(0);
 const _hitAt = /* @__PURE__ */ new Vector3();
+const _seen = /* @__PURE__ */ new Frustum();
+const _seenThrough = /* @__PURE__ */ new Matrix4();
+const _reach = /* @__PURE__ */ new Sphere();
 
 /**
  * **A kick** (Jim, 14 December 2026: *"while in the ball pit with balls in
@@ -313,6 +337,19 @@ export class BallPit {
   private readonly ballReach: number;
   private readonly floor: Mesh;
   private readonly farHeap: FarHeap;
+  /** The heap as the park opens, at rest: what it goes back to if she leaves it tumbling ({@link stopPhysics}). */
+  private readonly opening = new Float32Array(BALL_PIT_COUNT * 3);
+  /** The balls' physics is stopped: none is stepped, nobody meets them, nothing wakes them. */
+  private stopped = false;
+  /** How long the pit has been off the screen, seconds; negative while it is on it. */
+  private unseenFor = -1;
+  /** Balls still to be put back into the physics, bottom first, and how many lots have been ({@link layAgain}). */
+  private toLay: number[] = [];
+  private lots = 0;
+  /** `Physics.steps` when the last lot went in: the next waits for a step. */
+  private laidAt = 0;
+  /** How far from the middle the furthest ball is drawn, metres, the rim's outside at the least. */
+  private reach = BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE;
   /** The balls moved since {@link farHeap} was last laid over them. */
   private farStale = false;
   /** How much of the dome shows: 0 the balls alone, 1 the dome alone. */
@@ -422,25 +459,166 @@ export class BallPit {
    * for the draw about to happen through `camera`. By the nearest a ball of the
    * heap could be. Nothing is fetched or built the frame she comes near: the
    * balls' places are kept up to date all along.
+   *
+   * And whether the balls' physics runs, by the same size on the screen
+   * (`own`: the game's own view, not a telly's): it stops where the dome is
+   * drawn alone, and starts again a little nearer than that. See
+   * {@link stopPhysics}.
    */
-  chooseFor(camera: Camera): void {
-    if (!isDrawn(this.group)) return;
+  chooseFor(camera: Camera, own = true): void {
+    if (!isDrawn(this.group)) {
+      if (own) this.stopPhysics();
+      return;
+    }
     camera.updateWorldMatrix(true, false);
     const at = _v.setFromMatrixPosition(this.group.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
     const lens = camera.projectionMatrix.elements;
     // Clip-space w: the depth through a lens, 1 through a flat one.
-    const w = lens[11]! * (at.z + BALL_PIT_RIM_RING) + lens[15]!;
+    const w = lens[11]! * (at.z + this.reach) + lens[15]!;
     const px = w > 1e-6 ? (BALL_RADIUS * lens[5]! * pictureShare() * REFERENCE_HEIGHT_PX) / 2 / w : Infinity;
+    if (own) this.runFor(camera, px);
     const share = Math.min(1, Math.max(0, (FAR_FADE_FROM_PX - px) / (FAR_FADE_FROM_PX - FAR_ALONE_BELOW_PX)));
-    if (share === this.farShare) return;
+    if (share === this.farShare) {
+      // Laid again while nobody saw it.
+      if (share < 1 && this.moved.includes(1)) this.redraw();
+      return;
+    }
     if (this.farShare === 0 && this.farStale) {
       this.farStale = false;
       this.farHeap.lay();
     }
-    if (share < 1 && this.farShare === 1 && this.moved.includes(1)) this.redraw();
     this.farShare = share;
+    // Balls out on the lawn have no dome to turn into: they shrink away instead ({@link redraw}).
+    if (this.awayCount > 0) for (let i = 0; i < BALL_PIT_COUNT; i += 1) if (this.away[i]) this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
+    if (share < 1 && this.moved.includes(1)) this.redraw();
     this.farHeap.fade(share);
     for (const wedge of this.wedges) wedge.visible = share < 1;
+  }
+
+  /** Whether the balls' physics runs, with a ball `px` big at the nearest through `camera`, her own view. */
+  private runFor(camera: Camera, px: number): void {
+    _seen.setFromProjectionMatrix(_seenThrough.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    _reach.center.setFromMatrixPosition(this.group.matrixWorld);
+    _reach.radius = this.reach;
+    const seen = _seen.intersectsSphere(_reach);
+    if (seen) this.unseenFor = -1;
+    else if (this.unseenFor < 0) this.unseenFor = 0;
+    const her = this.fromHer();
+    if (her < ALWAYS_WITHIN) this.startPhysics();
+    else if (!seen) {
+      if (her < HOME_DISTANCE && this.player?.riding !== true) this.startPhysics();
+      else if (this.unseenFor >= UNSEEN_FOR) this.stopPhysics();
+    } else if (px < FAR_ALONE_BELOW_PX) this.stopPhysics();
+    else if (px > FAR_ALONE_BELOW_PX * LEVEL_SLACK) this.startPhysics();
+  }
+
+  /** The balls' physics is stopped ({@link stopPhysics}). */
+  get isStopped(): boolean {
+    return this.stopped;
+  }
+
+  /**
+   * **Stops the balls' physics**: nobody meets them any more
+   * (`Physics.meetLoose`), so whoever plays in the pit stands on its floor as
+   * always and goes through them, and they lie asleep. A heap at rest is left
+   * as it lies. One still tumbling, or with balls out on the lawn, is laid
+   * again as the park opened ({@link layAgain}): at rest, and all of it home.
+   *
+   * Jim, 30 December 2026: *"we can stop balls moving when far from them …
+   * at the same distance we can stop their physics too"*. Until then only the
+   * drawing changed far off, and a child of the crowd landing in the pit cost
+   * 5 ms a frame wherever in the park she was.
+   */
+  private stopPhysics(): void {
+    const physics = this.physics;
+    if (this.stopped || !physics) return;
+    this.stopped = true;
+    physics.meetLoose(false);
+    if (this.awayCount > 0 || this.bodies.some((body) => !body.isSleeping())) {
+      this.sheKicked = false;
+      for (const body of this.bodies) body.setEnabled(false);
+      this.toLay = Array.from(this.bodies.keys()).sort((a, b) => this.opening[a * 3 + 1]! - this.opening[b * 3 + 1]!);
+      this.lots = 0;
+      this.laidAt = physics.steps;
+      for (let i = 0; i < BALL_PIT_COUNT; i += 1) this.setLocal(i, _v.fromArray(this.opening, i * 3));
+      this.moved.fill(1);
+      this.lastVelocity.fill(0);
+      this.restAt = 0;
+    } else this.sleepAll();
+  }
+
+  /**
+   * **A lot more of the heap back into the physics**, where they lie. Each lot
+   * is stepped once awake, so the engine finds what each ball touches
+   * ({@link restAll} says why it must), and then sleeps.
+   */
+  private layAgain(count: number): void {
+    for (const i of this.toLay.splice(0, count)) {
+      const body = this.bodies[i]!;
+      body.setTranslation(this.worldOf(i, _v), false);
+      body.setLinvel(_zero, false);
+      body.setAngvel(_zero, false);
+      if (!Number.isNaN(this.pulledAt[i * 2]!)) {
+        body.resetForces(false);
+        body.addForce(this.pull, false);
+        this.pulledAt.fill(Number.NaN, i * 2, i * 2 + 2);
+      }
+      body.setEnabled(true);
+    }
+  }
+
+  /** While it is stopped: the rest of the heap laid, a lot a step, and every ball kept asleep. */
+  private keepStopped(physics: Physics): void {
+    if (this.toLay.length > 0) {
+      if (physics.steps === this.laidAt) return;
+      this.laidAt = physics.steps;
+      this.sleepAll();
+      this.layAgain(LAID_A_FRAME[this.lots] ?? this.toLay.length);
+      this.lots += 1;
+      return;
+    }
+    let awake = false;
+    physics.world.forEachActiveRigidBody((body) => {
+      awake ||= this.ballOf.has(body.handle);
+    });
+    if (awake) this.sleepAll();
+  }
+
+  /** **The balls' physics again**, the balls lying where they are drawn and none of them inside anybody. */
+  private startPhysics(): void {
+    const physics = this.physics;
+    if (!this.stopped || !physics) return;
+    this.stopped = false;
+    if (this.toLay.length > 0) this.layAgain(this.toLay.length);
+    this.clearOfPeople(physics);
+    physics.meetLoose(true);
+  }
+
+  /**
+   * **Every ball somebody is standing in, put on top of the heap**: whoever
+   * is in the pit went through the balls while they were stopped, and a ball
+   * found inside a body is thrown out of it at metres a second.
+   */
+  private clearOfPeople(physics: Physics): void {
+    const people: { x: number; z: number; low: number; high: number; radius: number }[] = [];
+    physics.forEachBodily((collider) => {
+      const p = collider.translation();
+      _v.set(p.x, p.y, p.z).applyMatrix4(this.toLocal);
+      if (Math.hypot(_v.x, _v.z) > BALL_PIT_WALL_FOOT_RADIUS + 1 || Math.abs(_v.y) > BALL_PIT_WALL_HEIGHT + 3) return;
+      // A capsule stands along the pit's up, near enough; a slider's pieces are as good as round.
+      const capsule = collider.shapeType() === physics.R.ShapeType.Capsule;
+      const radius = (capsule ? collider.radius() : SLIDER_ROUND) + BALL_RADIUS;
+      const half = capsule ? collider.halfHeight() : 0;
+      people.push({ x: _v.x, z: _v.z, low: _v.y - half, high: _v.y + half, radius });
+    });
+    if (people.length === 0) return;
+    const inSomebody = (x: number, y: number, z: number): boolean =>
+      people.some((one) => Math.hypot(x - one.x, y - Math.min(one.high, Math.max(one.low, y)), z - one.z) < one.radius);
+    const local = this.local;
+    const caught: number[] = [];
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) if (inSomebody(local[i * 3]!, local[i * 3 + 1]!, local[i * 3 + 2]!)) caught.push(i);
+    if (caught.length === 0) return;
+    this.putOnHeap(caught, inSomebody);
   }
 
   /**
@@ -565,6 +743,7 @@ export class BallPit {
       body.setAngvel(_zero, true);
     }
     this.lastVelocity.fill(0);
+    this.opening.set(this.local);
     // Put down by hand, so the queries' tree is rebuilt now rather than at the
     // next step (`Physics.notePlaced`). Left stale, it was not only the balls
     // that went missing: every question asked of the park before its first
@@ -686,6 +865,8 @@ export class BallPit {
    */
   kick(feet: Vector3, forward: Vector3, hers = false): number {
     if (!this.physics || !this.inFront(feet, forward)) return 0;
+    // Too far off to see one fly: the child who kicked is told how many would have.
+    if (this.stopped) return this.ballsInFront(feet, forward, _way);
     if (hers) this.sheKicked = true;
     this.kicks += 1;
     let seed = (PILE_SEED ^ Math.imul(this.kicks, 0x9e3779b1)) >>> 0;
@@ -857,6 +1038,11 @@ export class BallPit {
     const drawn = this.drawnSinceUpdate;
     this.drawnSinceUpdate = false;
     this.updates += 1;
+    if (this.unseenFor >= 0) this.unseenFor += dt;
+    if (this.stopped) {
+      this.keepStopped(physics);
+      return;
+    }
     if (this.restAt > 0 && this.updates >= this.restAt) {
       this.restAt = 0;
       this.sleepHeap(physics);
@@ -879,7 +1065,7 @@ export class BallPit {
     });
     this.soundHits();
 
-    if (this.awayCount > 0 && !drawn && this.farFromHer()) this.bringHome(stirring === 0);
+    if (this.awayCount > 0 && !drawn && this.fromHer() >= HOME_DISTANCE) this.bringHome(stirring === 0);
     if (this.farShare < 1 && this.moved.includes(1) && isDrawn(this.group)) this.redraw();
   }
 
@@ -1004,11 +1190,12 @@ export class BallPit {
     body.addForce(scratchGeo().setFromWorld(p.x, p.y, p.z).up(_pull).multiplyScalar(-BALL_MASS * PLANET_PULL), false);
   }
 
-  private farFromHer(): boolean {
+  /** How far she is from the pit's middle, across it, metres. */
+  private fromHer(): number {
     const player = this.player;
-    if (!player) return true;
+    if (!player) return Infinity;
     _v.copy(player.position).applyMatrix4(this.toLocal);
-    return Math.hypot(_v.x, _v.z) >= HOME_DISTANCE;
+    return Math.hypot(_v.x, _v.z);
   }
 
   /**
@@ -1025,15 +1212,23 @@ export class BallPit {
    */
   private bringHome(settle: boolean): void {
     this.sheKicked = false;
-    let seed = (PILE_SEED + this.awayCount * 7919) >>> 0;
+    this.putOnHeap(Array.from(this.bodies.keys()).filter((i) => this.away[i]));
+    // Awake, it wakes the pile it is put on, for a step: then all of it sleeps ({@link restAll}).
+    if (settle) this.restAll();
+    // Written by `update`, once the pit is drawn.
+  }
+
+  /** These balls, put down one by one on the rest of the heap near its middle, at rest; and not in a spot that is `taken`. */
+  private putOnHeap(balls: readonly number[], taken?: Blocked): void {
+    let seed = (PILE_SEED + balls.length * 7919) >>> 0;
     const random = (): number => {
       seed = (seed + 0x6d2b79f5) >>> 0;
       return mulberry(seed);
     };
-    const pile = new PileGrid(this.local, BALL_PIT_COUNT, BALL_RADIUS, (i) => this.away[i] === 0);
-    for (let i = 0; i < BALL_PIT_COUNT; i += 1) {
-      if (!this.away[i]) continue;
-      const spot = pile.lowestSpot(PILE_TRIES, random, HOME_RADIUS);
+    const moving = new Set(balls);
+    const pile = new PileGrid(this.local, BALL_PIT_COUNT, BALL_RADIUS, (i) => !moving.has(i) && !this.away[i]);
+    for (const i of balls) {
+      const spot = pile.lowestSpot(PILE_TRIES, random, HOME_RADIUS, taken);
       this.setLocal(i, _v.set(spot.x, spot.y, spot.z));
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
       pile.add(i);
@@ -1047,9 +1242,6 @@ export class BallPit {
       body.setAngvel({ x: 0, y: 0, z: 0 }, false);
       this.lastVelocity.fill(0, i * 3, i * 3 + 3);
     }
-    // Awake, it wakes the pile it is put on, for a step: then all of it sleeps ({@link restAll}).
-    if (settle) this.restAll();
-    // Written by `update`, once the pit is drawn.
   }
 
   /** Writes the matrices of every wedge a ball of moved in, from {@link local}, and fits the bounds. */
@@ -1061,8 +1253,9 @@ export class BallPit {
       const matrices = wedge.instanceMatrix.array as Float32Array;
       const first = w * WEDGE_BALLS;
       for (let k = 0; k < wedge.count; k += 1) {
-        // A ball's matrix is a translation alone: only its last column moves.
+        // A ball's matrix is where it lies, and how big: whole, but for a stray as the dome fades in.
         const i = first + k;
+        matrices[k * 16] = matrices[k * 16 + 5] = matrices[k * 16 + 10] = this.away[i] ? 1 - this.farShare : 1;
         matrices[k * 16 + 12] = this.local[i * 3]!;
         matrices[k * 16 + 13] = this.local[i * 3 + 1]!;
         matrices[k * 16 + 14] = this.local[i * 3 + 2]!;
@@ -1116,6 +1309,8 @@ export class BallPit {
       }
       bound.radius = Math.sqrt(furthest) + this.ballReach;
     }
+    this.reach = BALL_PIT_RIM_RING + BALL_PIT_RIM_TUBE;
+    if (this.awayCount > 0) for (const { center, radius } of this.bounds) this.reach = Math.max(this.reach, center.length() + radius);
   }
 }
 
@@ -1327,7 +1522,7 @@ class PileGrid {
   }
 
   /** The lowest of `tries` random spots within `within` of the middle (and inside the bowl). */
-  lowestSpot(tries: number, random: () => number, within: number): { x: number; y: number; z: number } {
+  lowestSpot(tries: number, random: () => number, within: number, taken?: Blocked): { x: number; y: number; z: number } {
     let best = { x: 0, y: Infinity, z: 0 };
     for (let k = 0; k < tries; k += 1) {
       const angle = random() * Math.PI * 2;
@@ -1335,7 +1530,7 @@ class PileGrid {
       const x = Math.cos(angle) * out;
       const z = Math.sin(angle) * out;
       const y = this.restingY(x, z);
-      if (out > ballRoomAt(y, this.radius)) continue;
+      if (out > ballRoomAt(y, this.radius) || taken?.(x, y, z)) continue;
       if (y < best.y) best = { x, y, z };
     }
     // Nowhere inside the bowl at all (it cannot happen with the middle in reach): on top, in the middle.

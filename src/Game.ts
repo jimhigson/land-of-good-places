@@ -1825,7 +1825,7 @@ export class Game {
         camera.updateWorldMatrix(true, false);
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
-        this.world.building.ballPit.chooseFor(camera);
+        this.world.building.ballPit.chooseFor(camera, false);
         this.world.dayNight.fitFogTo(camera, 1);
         this.world.dayNight.fitShadowsTo(camera, 1);
         cullCrowdsFor(scene, camera, this.world.dayNight.keyLight);
@@ -1839,7 +1839,7 @@ export class Game {
         own.updateWorldMatrix(true, false);
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
-        this.world.building.ballPit.chooseFor(own);
+        this.world.building.ballPit.chooseFor(own, false);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
         this.world.dayNight.fitShadowsTo(own, this.aloft(own));
         cullCrowdsFor(scene, own, this.world.dayNight.keyLight);
