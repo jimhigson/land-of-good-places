@@ -290,6 +290,13 @@ function hydrateFeature(feature: string, file: ParkFile): FeatureContribution {
   return { claims: [] };
 }
 
+/** One decision of a park file, set in a plan that is being searched (`scripts/lib/replayedPlan.mts`). */
+export function replayDecision(feature: string, file: ParkFile): FeatureContribution {
+  if (feature !== 'layout') return hydrateFeature(feature, file);
+  setLayout(readLayout(file.features.layout));
+  return { claims: [] };
+}
+
 /** The whole plan from a park file, one feature per step, committed in the order the search committed them. */
 function* hydratePlan(file: ParkFile): Generator<number, void, void> {
   hydrateFrom = file;

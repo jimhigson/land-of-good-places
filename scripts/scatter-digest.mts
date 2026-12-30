@@ -31,6 +31,7 @@
 import './headless-canvas.mjs';
 import { createHash } from 'node:crypto';
 import { buildHeadlessPark } from './park-harness.mts';
+import { replayUpToThePaths } from './lib/replayedPlan.mts';
 import { PARK_RESTART, PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { PATH_GRAPH } from '../src/world/pathGraph.ts';
 import { parkPlanDecisions } from '../procgen/world/planSolver.ts';
@@ -62,6 +63,7 @@ function digestOf(items: readonly string[]): string {
   return hash.digest('hex').slice(0, 16);
 }
 
+if (process.env['LGP_PLAN_REPLAYED'] === '1') await replayUpToThePaths(PARK_SEED_ASKED);
 const { world, buildMs } = buildHeadlessPark();
 
 const trees: Placed[] = world.scenery.foliageOccluders.map((tree) => ({
