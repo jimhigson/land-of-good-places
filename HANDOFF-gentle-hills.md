@@ -8,10 +8,10 @@ hills look ok to me. Let's get them finished including updated procgen but with 
 I can tune later for height and width of the hill terrain."
 
 ## Tuning
-`HILL_HEIGHT` and `HILL_WIDTH`, top of `src/world/hills.ts`. Change one, run `LGP_SEEDS=5 pnpm run solve:parks` (about 20 minutes with today's numbers, up to a few hours if the first layouts are refused):
-it turns down a park laid out for other hills and lays out a new one. If the hills are too steep
+`HILL_HEIGHT` and `HILL_WIDTH`, top of `src/world/hills.ts`. Change one, run `LGP_SEEDS=5 pnpm run solve:parks`: it turns down a park laid out for
+other hills and lays out a new one, 18 minutes at today's numbers. Parks have been found at 6 and 10.3 m high, 90 m wide.
+None at 13 / 90 or 10.3 / 140 in 18 layouts each; 16 / 90 is too steep for the railway. See #1322. If the hills are too steep
 to build on it stops after three goes and says which limit was met (`scripts/lib/beatenByTheHills.mts`).
-TIME AND RANGE: see beside the numbers.
 
 ## Who owns the ground's height
 - `src/world/hills.ts`: fractal noise read by direction on the ball, seeded by the park; then level
@@ -37,13 +37,9 @@ TIME AND RANGE: see beside the numbers.
 Pads at 0.6 of size and a railway bed of 12%: all three hill invariants fail (paths 23%, railway
 9.5%, plots 2.0 m off level).
 
-## Where it stands (30 Dec, 10:00)
-- Render budgets are under main's limits (park 195k, race 935k). Cuts: `core/detail.ts`, `inkPass.ts`, `itemCull.ts`,
-  `InstancedCrowd.ts`, ferris `spaceWheel.ts`, dodgems pads, lamps, cart wheels.
-- Held for the castle PRs (#1306, #1307, #1311). A trial merge of #1307 was clean. Its `check:castle-show` fails only on
-  one Skyride post in a door's swing. Posts are in the park's `built` section, which `save:park-answers` does not redo:
-  it needs `LGP_SEEDS=5 pnpm run solve:parks -- --from-recorded --force`. The car no longer went more than 0.17 m into her.
-- The red picnic table in `check:solids-park` was the check: she ran over its end and was called stopped. Corrected in the check (`overAnEnd`).
-  `check:served-cull-audit` and `check:served-shadows-darken` are to be run.
-- Tuning range: runs for 13/90, 10.3/72 and 10.3/140 are going in `gentle-hills-solve`.
-
+## Where it stands (30 Dec, 11:35)
+- Jim wants today's hills live first; easy tuning is later work: issue #1322 (what works, what refused the rest, what next).
+  The wider generator search is on `feat/hills-tuning-generator`, not in this PR.
+- Main is merged in with the castle doors and walls. The last solve runs at 10.3 / 90 from the recorded restart
+  (`LGP_SEEDS=5 pnpm run solve:parks -- --from-recorded --force`), so that no Skyride post stands in a door's swing.
+- After it: `save:park-answers`, build, the last checks, budgets, a look in the browser, then release.
