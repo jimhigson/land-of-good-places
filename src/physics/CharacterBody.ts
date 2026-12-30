@@ -1181,9 +1181,9 @@ export class CharacterBody {
    * than `distance`, stopping a skin short of anything: how far it got, or
    * with `hit`, what it met (`null` for nothing).
    */
-  private castAlong(direction: Vector3, distance: number): number;
-  private castAlong(direction: Vector3, distance: number, hit: true): RAPIER_NS.ColliderShapeCastHit | null;
-  private castAlong(direction: Vector3, distance: number, hit = false): number | RAPIER_NS.ColliderShapeCastHit | null {
+  private castAlong(direction: Vector3, distance: number, hit?: false, groups?: number): number;
+  private castAlong(direction: Vector3, distance: number, hit: true, groups?: number): RAPIER_NS.ColliderShapeCastHit | null;
+  private castAlong(direction: Vector3, distance: number, hit = false, groups = ASK): number | RAPIER_NS.ColliderShapeCastHit | null {
     const found = this.physics.world.castShape(
       this.centre,
       this.rotation,
@@ -1193,7 +1193,7 @@ export class CharacterBody {
       distance,
       false,
       this.R.QueryFilterFlags.EXCLUDE_SENSORS,
-      ASK,
+      groups,
       this.collider,
     );
     if (hit) return found;
@@ -1840,7 +1840,12 @@ export class CharacterBody {
   /**
    * Moved out of anything overlapping her by more than the skin: something
    * moved into her (the train, a lift's car, a landing owl). Each round takes
-   * the deepest overlap out along its own normal.
+   * the deepest overlap out along its own normal — of the world's solids
+   * first, and of people only once she is in none of those. And nobody stops
+   * her leaving a solid: people give way. Wedged between a pet and the ferris
+   * wheel's low brace, her own move put her 2 cm into the brace, and the pet a
+   * centimetre behind her stopped every push out of it, so she stayed in it
+   * until he walked off (check:exits, 30 Dec 2026).
    */
   private pushOut(): void {
     const world = this.physics.world;
@@ -1850,13 +1855,17 @@ export class CharacterBody {
       let ny = 0;
       let nz = 0;
       let from: RAPIER_NS.Collider | null = null;
+      let inSolid = false;
       world.intersectionsWithShape(
         this.centre,
         this.rotation,
         this.capsule,
         (other) => {
           const contact = this.collider.contactCollider(other, 0);
-          if (contact && contact.distance < deepest) {
+          if (!contact || contact.distance >= -PUSH_SLOP) return true;
+          const solid = !isPerson(other);
+          if (solid === inSolid ? contact.distance < deepest : solid) {
+            inSolid = solid;
             deepest = contact.distance;
             nx = contact.normal1.x;
             ny = contact.normal1.y;
@@ -1886,7 +1895,7 @@ export class CharacterBody {
       // first went on from a skin off it (check:exits; scripts/physics/
       // shove-wall.mts, slants 80-85°: 3 of 2520 into the wall).
       if (!this.slideOffTouching(_push, from)) return;
-      const go = this.castAlong(_push, out);
+      const go = this.castAlong(_push, out, false, inSolid ? ASK_PAST_PEOPLE : ASK);
       if (go <= 1e-6) return;
       this.feet.addScaledVector(_push, go);
       this.pushed.addScaledVector(_push, go);
