@@ -1,14 +1,15 @@
 import { Bone, BufferGeometry, DataTexture, Float32BufferAttribute, Group, Skeleton, SkinnedMesh, SRGBColorSpace, Uint16BufferAttribute } from 'three';
 import { toonMaterial } from '../../art/style/materials';
+import { MORPH_COUNTS } from '../../minigames/keebKerb/mouth';
 
 /**
  * **Keeb-Kerb's shaders, without Keeb-Kerb.** His body is fetched only when she
  * comes near his house (`host.ts`), so the park's warm-up behind the cover
  * (`boot/shaderWarmup.ts`) could not make his shaders, and she waited for them
  * on the walk to his door. This is one point, never shown, that asks for the
- * same: skinned and painted at the corners, with two morphs as his ears are, and
- * with three as his body is (`mouthOpen` is the third), that one plain and with
- * a picture for his face. `check:no-midwalk-links` fails if he asks for any other.
+ * same: skinned and painted at the corners, with as many morphs as his ears and
+ * his body have (`MORPH_COUNTS`), and his body's both plain and with a picture
+ * for his face. `check:no-midwalk-links` fails if he asks for any other.
  */
 export function keebKerbShaders(): Group {
   const nought = (size: number): Float32BufferAttribute => new Float32BufferAttribute(new Float32Array(3 * size), size);
@@ -36,7 +37,7 @@ export function keebKerbShaders(): Group {
   const bone = new Bone();
   group.add(bone);
   const skeleton = new Skeleton([bone]);
-  const [ears, body] = [point(2), point(3)];
+  const [ears, body] = [point(MORPH_COUNTS.ears), point(MORPH_COUNTS.body)];
   for (const [geometry, map] of [[ears, undefined], [body, undefined], [body, face]] as const) {
     const mesh = new SkinnedMesh(geometry, toonMaterial(0xffffff, { vertexColors: true, ...(map ? { map } : {}) }));
     mesh.name = 'keeb-kerb-shaders';

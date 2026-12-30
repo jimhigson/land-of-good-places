@@ -11,6 +11,13 @@ import { Matrix4, Vector3, type Object3D } from 'three';
  */
 export const MOUTH_MORPH = 'mouthOpen';
 
+/**
+ * How many shape keys his meshes have, as `keebKerb.glb` and its low one are
+ * made: two on his ears, and the mouth's as well on his body. A shader is made
+ * for the number, so whatever makes his shaders ahead of him asks for these.
+ */
+export const MORPH_COUNTS = { ears: 2, body: 3 } as const;
+
 /** In body widths, in the shape he was modelled in: feet at 0, his front to +Z. */
 export const MOUTH = {
   /** The slit when it is shut: half its length, how high its lowest place is, and how far its corners turn up. */
