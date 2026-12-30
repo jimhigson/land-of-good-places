@@ -57,6 +57,8 @@ interface Doorway {
   readonly sweep: number;
   /** 0 shut, 1 wide. */
   open: number;
+  /** Opened for her, and not shut since. */
+  hers: boolean;
 }
 
 /**
@@ -104,7 +106,7 @@ export class CastleDoors {
     const model = geometry.boundingBox!;
     this.doorways = CASTLE_WINDOWS.map((opening) => {
       const leaves = ([1, -1] as const).map((side) => this.hang(opening, side, model.min.x, model.max.y, model.max.z));
-      return { opening, leaves, sweep: Math.hypot((opening.maxZ - opening.minZ) / 2 + 0.1, model.max.z * 2), open: 0 };
+      return { opening, leaves, sweep: Math.hypot((opening.maxZ - opening.minZ) / 2 + 0.1, model.max.z * 2), open: 0, hers: false };
     });
     const all = this.doorways.flatMap(({ leaves }) => leaves);
     const mesh = new InstancedMesh(geometry, toonMaterial(0xffffff, { vertexColors: true, glow: 0.15 }), all.length);
@@ -130,6 +132,11 @@ export class CastleDoors {
   /** Whether every door is right shut: there is no gap to see in by. */
   get shut(): boolean {
     return this.doorways.every(({ open }) => open === 0);
+  }
+
+  /** Whether any stand open that opened for her: she is coming in by them, or has just left. */
+  get openForHer(): boolean {
+    return this.doorways.some(({ hers }) => hers);
   }
 
   /** How far each doorway's doors stand open, 0 to 1, in {@link CASTLE_WINDOWS}' order. */
@@ -161,8 +168,10 @@ export class CastleDoors {
     let moved = false;
     for (const doorway of this.doorways) {
       const before = doorway.open;
-      const swung = this.forHer(doorway, her, pack) ? before + dt / OPENS_IN : before - dt / SHUTS_IN;
+      const forHer = this.forHer(doorway, her, pack);
+      const swung = forHer ? before + dt / OPENS_IN : before - dt / SHUTS_IN;
       doorway.open = Math.min(1, Math.max(0, swung, this.forTrains(doorway, cars)));
+      doorway.hers = doorway.open > 0 && (forHer || doorway.hers);
       if (doorway.open !== before) moved = true;
     }
     if (moved) this.pose();

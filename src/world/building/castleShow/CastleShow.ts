@@ -158,7 +158,7 @@ export class CastleShow {
     if (!this.sight) return;
     // From outside, only by a door that is open: with them all shut there is nothing to see it by, and through
     // the front door only the underside of its floor, which nobody will miss.
-    const drawn = this.sheIsIn || (!this.doors.shut && this.sheIsNear) || (!this.wallsAreGlass && this.sight.by(camera, this.isOpen));
+    const drawn = this.sheIsIn || this.doors.openForHer || (!this.doors.shut && this.sheIsNear) || (!this.wallsAreGlass && this.sight.by(camera, this.isOpen));
     this.root.visible = drawn;
     if (!drawn) return;
     // Posed for this very picture, so nobody is seen where they were left, and

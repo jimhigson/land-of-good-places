@@ -494,6 +494,7 @@ const farOff = at(60, 0, 0);
   };
   let brushed = Infinity;
   let undrawn = 0;
+  let bare = 0;
   let shutOn = 0;
   let shutBehind = 0;
   const input = (player as unknown as { input: { jump: boolean; jumpPressed: boolean; isDown(a: string): boolean } }).input;
@@ -518,6 +519,10 @@ const farOff = at(60, 0, 0);
     const isIn = x0 < CASTLE_INNER_X && Math.abs(local.z) < CASTLE_INNER_Z && local.y > SHOW_TRENCH_Y - 0.4 && local.y < 8;
     if (isIn && !looks(at(0, 30, 40), middle)) undrawn += 1;
     if (isIn && doors.shut) shutBehind += 1;
+    // Seen through the castle turned to glass, as it often is with her at its walls: never open on an empty room.
+    show.wallsAreGlass = true;
+    if (!doors.shut && !looks(at(0, 30, 40), middle)) bare += 1;
+    show.wallsAreGlass = false;
   };
   const started = (x: number, y: number, z: number): void => {
     player.put(at(x, y, z));
@@ -574,6 +579,7 @@ const farOff = at(60, 0, 0);
   if (brushed < 0.05) wrong.push(`a moving leaf came within ${brushed.toFixed(2)} m of her`);
   if (shutOn > 0) wrong.push(`${shutOn} frames with her in a doorway and its doors not wide open`);
   if (undrawn > 0) wrong.push(`${undrawn} frames with her in there and nothing drawn`);
+  if (bare > 0) wrong.push(`${bare} frames with doors open for her and an empty room to be seen through walls of glass`);
   if (shutBehind === 0) wrong.push('the doors never shut behind her, so nothing shows that it is drawn then');
   // No pack: dropped anywhere about a doorway, with the doors in any state and a train coming or not, she is never held.
   pack = false;
