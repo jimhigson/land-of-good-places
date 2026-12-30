@@ -249,8 +249,9 @@ export function thingIconHtml(
   const url = thing ? (cachedOnly ? (pictures.get(cacheKey(thing, size)) ?? null) : picture(thing, size)) : null;
   if (url === 'wait') {
     // Text cannot fill itself in later: the drawn stand-in this time, and the body is
-    // fetched so the next time this is drawn it is the picture.
-    if (thing) loadBodies(thing)?.catch(() => undefined);
+    // fetched so the next time this is drawn it is the picture. Quietly: nobody is
+    // waiting, and the character creator's glasses would otherwise hold up the park.
+    if (thing) loadBodies(thing, true)?.catch(() => undefined);
   } else if (url !== null) {
     return `<span class="thing-icon" aria-hidden="true"><img alt="" src="${url}"></span>`;
   }
@@ -270,20 +271,51 @@ export function thingIconPicture(thing: IconThing, size: IconSize = 'small'): st
   return url;
 }
 
+/** Told whether its element is in view, once the page is laid out and at every change. */
+const whenSeen = new WeakMap<Element, (seen: boolean) => void>();
+let watching: IntersectionObserver | null = null;
+
+/**
+ * Calls `told` with whether `element` is in view now, and again at every
+ * change, until it is let go of. Without an `IntersectionObserver`, it is.
+ */
+function watch(element: Element, told: (seen: boolean) => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') {
+    told(true);
+    return () => undefined;
+  }
+  const observer = (watching ??= new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) whenSeen.get(target)?.(isIntersecting);
+  }));
+  whenSeen.set(element, told);
+  observer.observe(element);
+  return () => {
+    whenSeen.delete(element);
+    observer.unobserve(element);
+  };
+}
+
 function fill(element: HTMLElement, thing: IconThing | null, fallback: IconName, size: IconSize): void {
   const url = thing ? picture(thing, size) : null;
-  const loading = url === 'wait' && thing ? loadBodies(thing) : null;
-  if (loading) {
+  if (url === 'wait' && thing) {
     element.classList.add('thing-icon--waiting');
-    loading
-      .then(() => {
-        element.classList.remove('thing-icon--waiting');
-        fill(element, thing, fallback, size);
-      })
-      .catch(() => {
-        element.classList.remove('thing-icon--waiting');
-        fill(element, null, fallback, size);
-      });
+    let done = false;
+    const finish = (what: IconThing | null): void => {
+      if (done) return;
+      done = true;
+      letGo();
+      element.classList.remove('thing-icon--waiting');
+      fill(element, what, fallback, size);
+    };
+    // On a tab she has not opened, nobody is waiting for it.
+    const letGo = watch(element, (seen) => {
+      (loadBodies(thing, !seen) ?? Promise.resolve()).then(
+        () => finish(thing),
+        () => {
+          if (seen) finish(null);
+        },
+      );
+    });
     return;
   }
   element.replaceChildren();
@@ -369,10 +401,10 @@ function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
   return thing.item.body && !modelReady(thing.item) ? [thing.item.body] : [];
 }
 
-/** Fetches what {@link unloadedBodies} names, or `null` when nothing is outstanding. */
-function loadBodies(thing: IconThing): Promise<unknown> | null {
+/** Fetches what {@link unloadedBodies} names, `quiet`ly when nobody is waiting for it, or `null` when nothing is outstanding. */
+function loadBodies(thing: IconThing, quiet = false): Promise<unknown> | null {
   const bodies = unloadedBodies(thing);
-  return bodies.length > 0 ? Promise.all(bodies.map((body) => body.load())) : null;
+  return bodies.length > 0 ? Promise.all(bodies.map((body) => body.load(quiet))) : null;
 }
 
 /**
@@ -452,7 +484,7 @@ export function warmIcons(budgetMs: number): boolean {
     else if (next && picture(next, 'small') === 'wait') {
       // Asked for again behind the next cover, and what it is drawn with is fetched for then.
       warmQueued.delete(cacheKey(next, 'small'));
-      loadBodies(next)?.catch(() => undefined);
+      loadBodies(next, true)?.catch(() => undefined);
     }
   }
   return warmQueue.length > 0;
