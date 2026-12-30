@@ -37,9 +37,9 @@ to build on it stops after three goes and says which limit was met (`scripts/lib
 Pads at 0.6 of size and a railway bed of 12%: all three hill invariants fail (paths 23%, railway
 9.5%, plots 2.0 m off level).
 
-## Where it stands (30 Dec, 11:35)
-- Jim wants today's hills live first; easy tuning is later work: issue #1322 (what works, what refused the rest, what next).
-  The wider generator search is on `feat/hills-tuning-generator`, not in this PR.
-- Main is merged in with the castle doors and walls. The last solve runs at 10.3 / 90 from the recorded restart
-  (`LGP_SEEDS=5 pnpm run solve:parks -- --from-recorded --force`), so that no Skyride post stands in a door's swing.
-- After it: `save:park-answers`, build, the last checks, budgets, a look in the browser, then release.
+## Where it stands (30 Dec, afternoon)
+- Ready to release. Park 5 is solved and saved at 10.3 m / 90 m with the castle's doors on main 659b44cfe.
+- If main moves the park's sources: `pnpm run save:park-answers`, then `pnpm run build:parks`; only if that refuses the park, solve again
+  (`LGP_SEEDS=5 pnpm run solve:parks -- --from-recorded --force`, about 18 minutes, no source edits meanwhile).
+- Red on main too, not from here: the great hall diners' seam (coplanar) and "shoe sparkle 10" (wardrobe).
+- Other heights and widths are later work: issue #1322 and branch `feat/hills-tuning-generator`.
