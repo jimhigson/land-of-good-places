@@ -598,6 +598,7 @@ export class Game {
     // (`world/sunShadowCache.ts`, 120 fps plan step 12).
     this.world.dayNight.installShadowCache(this.engine.renderer);
     this.world.bulbLight.install(this.engine.renderer, this.engine.scene);
+    this.world.castleShow.lightIn(this.engine.scene);
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`), or, for a room this build

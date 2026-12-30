@@ -41,15 +41,15 @@ export class Knights {
   private readonly bodyAt: readonly Matrix4[];
   private readonly armAt: readonly Matrix4[];
 
-  constructor(spots: readonly KnightSpot[], glow: number, toRoot: Matrix4) {
+  constructor(spots: readonly KnightSpot[], toRoot: Matrix4) {
     this.group.name = 'castle-show:knights';
     this.spots = spots;
     this.stood = spots.map(({ x, y, z }) => standing(new Vector3(x, y, z), KNIGHT_SIZE, toRoot));
     this.bodyAt = spots.map(() => new Matrix4());
     this.armAt = spots.map(() => new Matrix4());
     this.place(0, null);
-    const paint = toonMaterial(0xffffff, { vertexColors: true, glow });
-    const plain = toonMaterial(0xffffff, { glow });
+    const paint = toonMaterial(0xffffff, { vertexColors: true });
+    const plain = toonMaterial(0xffffff);
     const patch = createFacePatch({ radius: FACE.radius, size: 256, mouth: 'bigSmile', eyeGap: 0.36, spreadX: 1.75, spreadY: 1.75, tilt: 0.02 });
     // The game's own face, on fewer facets: these are seen for a second each.
     const { radius, phiStart, phiLength, thetaStart, thetaLength } = (patch.mesh.geometry as SphereGeometry).parameters;

@@ -1,0 +1,133 @@
+import { Matrix4, ShaderChunk, ShaderLib, Vector4 } from 'three';
+
+/**
+ * **The dark hall in the castle, lit by spotlights only** (Jim, 30 December
+ * 2026: *"The castle tunnel should be darker inside with selective lighting, ie
+ * spotlights only"*): the shader's half. `castleShow/SpotLights.ts` fills it.
+ *
+ * It is worked out in every lit material, for the points that are inside the
+ * hall: so she, her pets, the cars and the track go through dark and light as
+ * the things on show do. No light of three's and no shadow map; and it is in
+ * every material from the first, so nothing is compiled as she goes in. While
+ * the hall is not in the picture it costs a material one question.
+ *
+ * In there the park's own light does not count, so it is the same by day, by
+ * night and in rain: a point is its own colour times a little cool dark and
+ * whatever spotlights reach it. Near an open door the park's light comes in, as
+ * far as the door is open, and at the walls' outer face it is all there is: so
+ * nothing jumps as she goes in or out.
+ */
+
+/** The most spotlights in one picture. */
+export const HALL_SPOTS = 17;
+
+/** three asks a uniform's value for a clone of itself: this one hands over itself. */
+function shared<T extends { clone(): unknown }>(value: T): T {
+  value.clone = () => value;
+  return value;
+}
+const four = (): Vector4 => shared(new Vector4());
+
+/** All in the hall's own frame, metres: x along it, y up from the castle's floor. */
+export const hallLight = {
+  /** x: 1 while the hall is in the picture. y, z: how far open the doors at its low and its high x end are, 0 to 1. w: how many spotlights. */
+  now: four(),
+  /** From the world. */
+  to: shared(new Matrix4()),
+  /** x, y: half its length and half its width, to just inside the walls' outer face and just past their inner one. z: how thick the end walls are. w: its top. */
+  size: four(),
+  /** x, y: the trench's middle line, z = x + y * along. z: half its width. w: one over twice the planet's radius. */
+  trench: four(),
+  /** How low the hall goes in the trench, and beside it; then how high the doorways' middle is. */
+  low: four(),
+  /** The middle of the doorway at the low end, and at the high one. */
+  doors: four(),
+  /** Where each lamp is, and how bright. */
+  spot: Array.from({ length: HALL_SPOTS }, four),
+  /** Which way it points, and the cosine of half its spread. */
+  way: Array.from({ length: HALL_SPOTS }, four),
+} as const;
+
+/** What is left where no lamp reaches: enough to make her and the cars out by. */
+const DARK = 'vec3(0.05, 0.06, 0.125)';
+const LAMP = 'vec3(1.0, 0.9, 0.72)';
+/** Metres in from an open door the daylight goes. */
+const DAYLIGHT = '7.5';
+
+const DECLARE = /* glsl */ `
+uniform vec4 hallNow;
+uniform mat4 hallTo;
+uniform vec4 hallSize;
+uniform vec4 hallTrench;
+uniform vec4 hallLow;
+uniform vec4 hallDoors;
+uniform vec4 hallSpot[${HALL_SPOTS}];
+uniform vec4 hallWay[${HALL_SPOTS}];
+`;
+
+/**
+ * - What faces inwards just outside the wall is a door's inner face, shut in its
+ *   doorway: it belongs to the hall.
+ * - A lamp's light has a bright round middle and a soft skirt, and falls whole on
+ *   what faces it at all, as the cartoon shading elsewhere does.
+ */
+const LIGHT = /* glsl */ `
+#if defined( RE_Direct )
+if (hallNow.x > 0.0) {
+  vec3 hallAt = (hallTo * vec4(cameraPosition + geometryPosition * mat3(viewMatrix), 1.0)).xyz;
+  vec3 hallFacing = mat3(hallTo) * (geometryNormal * mat3(viewMatrix));
+  float hallUp = hallAt.y + dot(hallAt.xz, hallAt.xz) * hallTrench.w;
+  float hallEnd = hallAt.x < 0.0 ? -1.0 : 1.0;
+  float hallDeep = hallSize.x - abs(hallAt.x);
+  vec3 hallDoor = vec3(hallEnd * (hallSize.x + 0.6), hallLow.z, hallAt.x < 0.0 ? hallDoors.x : hallDoors.y) - hallAt;
+  bool hallLeaf = hallEnd * hallFacing.x < -0.3 && hallDeep > -0.5 && abs(hallDoor.z) < 1.8;
+  float hallFloor = abs(hallAt.z - hallTrench.x - hallTrench.y * hallAt.x) < hallTrench.z ? hallLow.x : hallLow.y;
+  if ((hallDeep > 0.0 || hallLeaf) && abs(hallAt.z) < hallSize.y && hallUp > hallFloor && hallUp < hallSize.w) {
+    float hallFar = length(hallDoor);
+    float hallDay = smoothstep(${DAYLIGHT}, 0.8, hallFar) * smoothstep(0.3, 0.75, abs(hallDoor.x) / hallFar) * (0.4 + 0.6 * smoothstep(-0.2, 0.5, dot(hallFacing, hallDoor) / hallFar));
+    hallDay = max(hallDay, 1.0 - smoothstep(0.0, hallSize.z, hallDeep)) * (hallAt.x < 0.0 ? hallNow.y : hallNow.z);
+    vec3 hallLit = ${DARK} * (0.8 + 0.2 * hallFacing.y);
+    for (int i = 0; i < ${HALL_SPOTS}; i ++) {
+      if (i >= int(hallNow.w)) break;
+      vec3 hallRay = hallSpot[i].xyz - hallAt;
+      float hallGone = length(hallRay);
+      float hallMid = -dot(hallRay, hallWay[i].xyz) / hallGone;
+      float hallEdge = hallWay[i].w;
+      if (hallMid > hallEdge - 0.14) {
+        float hallPool = 0.22 * smoothstep(hallEdge - 0.14, hallEdge + 0.02, hallMid) + 0.78 * smoothstep(hallEdge, hallEdge + 0.025, hallMid);
+        hallLit += ${LAMP} * hallSpot[i].w * hallPool * smoothstep(-0.05, 0.3, dot(hallFacing, hallRay) / hallGone) * smoothstep(8.0, 4.0, hallGone);
+      }
+    }
+    vec3 hallOwn = material.BULB_ALBEDO;
+#ifdef TOON_GLOW
+    hallOwn += totalEmissiveRadiance;
+#endif
+    reflectedLight.directDiffuse = mix(hallOwn * hallLit, reflectedLight.directDiffuse, hallDay);
+    reflectedLight.directSpecular *= hallDay;
+    reflectedLight.indirectDiffuse *= hallDay;
+    reflectedLight.indirectSpecular *= hallDay;
+    totalEmissiveRadiance *= hallDay;
+    shadowTook *= hallDay;
+  }
+}
+#endif
+`;
+
+/** Once, before anything is drawn, after `teachBulbLight`, whose words it uses. */
+export function teachHallLight(): void {
+  if (ShaderChunk.lights_pars_begin.includes('hallNow')) return;
+  ShaderChunk.lights_pars_begin += DECLARE;
+  ShaderChunk.lights_fragment_end += LIGHT;
+  for (const name of ['toon', 'physical', 'standard', 'lambert', 'phong'] as const) {
+    Object.assign(ShaderLib[name]!.uniforms, {
+      hallNow: { value: hallLight.now },
+      hallTo: { value: hallLight.to },
+      hallSize: { value: hallLight.size },
+      hallTrench: { value: hallLight.trench },
+      hallLow: { value: hallLight.low },
+      hallDoors: { value: hallLight.doors },
+      hallSpot: { value: hallLight.spot },
+      hallWay: { value: hallLight.way },
+    });
+  }
+}
