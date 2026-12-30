@@ -1162,7 +1162,8 @@ function besideTheWalkIn(edges: PathGraph['edges']): PathGraph['edges'] | null {
     if (!leaves || leaves.after >= route.points.length - 1) return edge;
     cut = true;
     const on = route.points[leaves.after]!;
-    return { ...edge, route: { ...route, points: [[...leaves.from] as [number, number], ...route.points.slice(Math.hypot(leaves.from[0] - on[0], leaves.from[1] - on[1]) < 0.05 ? leaves.after + 1 : leaves.after)] } };
+    // It branches off the paving now, and no longer sets out from a place.
+    return { ...edge, from: 'ring', route: { ...route, points: [[...leaves.from] as [number, number], ...route.points.slice(Math.hypot(leaves.from[0] - on[0], leaves.from[1] - on[1]) < 0.05 ? leaves.after + 1 : leaves.after)] } };
   });
   return cut ? next : null;
 }
