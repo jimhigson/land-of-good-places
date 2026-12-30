@@ -1,4 +1,4 @@
-import { Box3, Frustum, Matrix4, Vector3, type Camera } from 'three';
+import { Box3, Frustum, Matrix4, Vector3, type Camera, type Sphere } from 'three';
 
 /** A hole in a wall, in world space: its corners in order round it, and a point on the inner side of its wall. */
 export interface Opening {
@@ -46,6 +46,15 @@ export class RoomSight {
     return this.openings.some((opening, i) => isOpen(i) && _view.intersectsBox(_box.setFromPoints(opening.corners as Vector3[])) && this.through(opening, _eye));
   }
 
+  /** The other way: can `thing`, outside, be seen from `camera` in the room? By the same cone, through an open one. */
+  out(thing: Sphere, camera: Camera, isOpen: (opening: number) => boolean): boolean {
+    _eye.setFromMatrixPosition(camera.matrixWorld);
+    const { center, radius } = thing;
+    _around.forEach((corner, i) => corner.set(i & 1 ? radius : -radius, i & 2 ? radius : -radius, i & 4 ? radius : -radius).add(center)); // flat-ok: a box round the thing, whichever way up
+    _view.setFromProjectionMatrix(_matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    return this.openings.some((opening, i) => isOpen(i) && _view.intersectsBox(_box.setFromPoints(opening.corners as Vector3[])) && reaches(opening.corners, _eye, _around));
+  }
+
   private through({ corners }: Opening, eye: Vector3): boolean {
     // Outside the wall the opening is in, or it is not a way in.
     const [a, b, c] = corners;
@@ -78,3 +87,4 @@ const _view = new Frustum();
 const _matrix = new Matrix4();
 const _inverse = new Matrix4();
 const _box = new Box3();
+const _around = Array.from({ length: 8 }, () => new Vector3());
