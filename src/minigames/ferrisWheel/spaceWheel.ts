@@ -201,7 +201,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
         // A child is part of its car: no draw of its own but its face.
         const child = childIn(kind, 'the grass');
         const seated = (shape: BufferGeometry): BufferGeometry => shape.clone().translate(child.seat.x, child.seat.y, child.seat.z);
-        body = castingFrom(joined([shapes.body, seated(child.body)]), joined([buildCar(kind, 10).body, seated(roughly(child.body))]));
+        body = castingFrom(joined([shapes.body, seated(child.body)]), joined([buildCar(kind, 8, 'the sun').body, seated(roughly(child.body))]));
       }
       const name = near ? `near-car-${kind}` : `car-${kind}`;
       carry(name, body, paint, cars, null, true);

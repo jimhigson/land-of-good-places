@@ -395,9 +395,10 @@ const SHADOW_TOLERANCE = 0.035;
  * `core/instancedLod.ts`), so there is no second model to keep in step.
  *
  * Each is drawn from where its whole tolerance is a pixel and a half; what a
- * simplified part is really out by measures about half that.
+ * simplified part is really out by measures about half that. Its shadow is cast
+ * by the cheapest within `inShadow` metres.
  */
-export function farLevels(full: BufferGeometry): BufferGeometry {
+export function farLevels(full: BufferGeometry, inShadow = SHADOW_TOLERANCE): BufferGeometry {
   full.computeBoundingSphere();
   const radius = full.boundingSphere!.radius;
   const cheaper: CheaperLevel[] = [];
@@ -409,7 +410,7 @@ export function farLevels(full: BufferGeometry): BufferGeometry {
     if (!shape || triangleCount(shape) > triangles * 0.75) continue;
     triangles = triangleCount(shape);
     cheaper.push({ shape, below: (1.5 * radius) / tolerance });
-    if (tolerance <= SHADOW_TOLERANCE) shadow = cheaper.length;
+    if (tolerance <= inShadow) shadow = cheaper.length;
   }
   return cheaper.length > 0 ? withLevels(full, cheaper, shadow) : full;
 }
