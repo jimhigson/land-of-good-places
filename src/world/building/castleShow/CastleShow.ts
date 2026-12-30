@@ -57,6 +57,8 @@ class Placed {
 
 /** The Skyride, as the show knows it. */
 interface ShowRide {
+  /** Its track and trains as drawn. */
+  readonly group: Object3D;
   /** Every car of every train, as drawn, and how far along the route each is. */
   trainCars(): readonly Object3D[];
   carsAlong(): readonly number[];
@@ -121,6 +123,7 @@ export class CastleShow {
     this.ride = ride;
     this.root.name = 'castle-show';
     this.doors = new CastleDoors(route, () => ride.carsAlong(), physics);
+    if (this.doors.beams) ride.group.attach(this.doors.beams);
     this.trains = cars;
     const pass = castlePass(route);
     if (!pass) {

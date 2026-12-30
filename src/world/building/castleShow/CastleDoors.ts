@@ -12,6 +12,7 @@ import type { CoasterRoute } from '../../coaster/route';
 import { drawnOnSphere } from '../../rail/sweptRail';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X, CASTLE_OUTER_Z, CASTLE_WALL_HEIGHT, TOWER_KEEPOUT_RADIUS } from '../cruiserWindow';
 import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
+import { keepRigidOnSphere } from '../../geo/warp';
 import { SHOW_COLOURS } from './colours';
 import { painted, wholeThing } from './props';
 import { slotted, trackAtHinge } from './trackSlot';
@@ -115,7 +116,7 @@ interface Doorway {
 export class CastleDoors {
   readonly root = new Group();
   private readonly doorways: readonly Doorway[];
-  /** What carries the track across each hole. */
+  /** What carries the track across each hole: part of the track, and drawn with it ({@link CastleShow}). */
   readonly beams: Mesh | null = null;
   private readonly glass: GlassFade;
   private readonly route: CoasterRoute;
@@ -167,7 +168,7 @@ export class CastleDoors {
             ? // Over the ends of the ties only as high as they are; from the rail on, as high as that.
               slotted(slotted(whole, x(slot.ties), slot.low * tall, slot.tieTop * tall), x(slot.rails), slot.tieTop * tall - 0.01, slot.high * tall)
             : whole.clone();
-          this.root.add(frame);
+          this.root.add(keepRigidOnSphere(frame));
           const mesh = drawn(farLevels(geometry.applyMatrix4(stretch)), 'castle-doors:leaf', frame);
           // Solid just as drawn, shut or open or on the way.
           const { min, max } = model;
@@ -405,10 +406,10 @@ function carrier({ opening, leaves }: Doorway, slot: Slot, thick: number, route:
     side(at(front, high, a), at(front, high, b), at(back, high, c), at(back, high, d), up);
     side(at(front, low, a), at(front, high, a), at(front, high, b), at(front, low, b), outwards);
     side(at(back, low, d), at(back, high, d), at(back, high, c), at(back, low, c), inwards);
+    side(at(front, low, a), at(front, low, b), at(back, low, c), at(back, low, d), down);
     // The step up to the next length, or down to it.
     if (i < 4) side(at(front, dip, b), at(front, top, b), at(back, top, c), at(back, dip, c), high === top ? across : across.clone().negate());
   });
-  side(at(front, low, 0), at(front, low, wide), at(back, low, wide), at(back, low, 0), down);
   // Between the rails, a tongue out into the slot: from the ride, looking down, there is no seeing over the beam and out.
   const under = GAP + slot.low * tall + 0.025;
   const [l0, r0, l1, r1] = [edge(TONGUE_FROM, -from), edge(TONGUE_FROM, from), edge(front, -from), edge(front, from)];

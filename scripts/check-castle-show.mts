@@ -620,7 +620,7 @@ function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
   const meshes: import('three').Mesh[] = [];
   const track = (thing: import('three').Object3D): void => {
     if (bodies.includes(thing as never) || thing.name.startsWith('skyCruiser-cart')) return;
-    if ((thing as import('three').Mesh).isMesh) meshes.push(thing as import('three').Mesh);
+    if ((thing as import('three').Mesh).isMesh && thing.name !== 'castle-doors:beams') meshes.push(thing as import('three').Mesh);
     thing.children.forEach(track);
   };
   track(world.coaster.group);
