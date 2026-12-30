@@ -41,6 +41,7 @@ const ASKED: Record<NotToon, Record<string, number>> = {
     'world/LampPosts.ts': 1,
     // The beam in the air: Jim, 27 Dec 2026, "None of our lighting is cartoon style, so that is fine".
     'world/StatueLights.ts': 1,
+    'world/building/castleShow/SpotLights.ts': 1,
     'world/bulbGlow.ts': 1,
     'world/hotel/tv/axolotlShow.ts': 1,
     'world/library/secretShelf.ts': 1,
