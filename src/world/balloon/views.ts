@@ -134,6 +134,7 @@ export class BalloonViews {
   /** The view has changed: `Game` cuts to it. */
   onCut: (() => void) | null = null;
   view: BalloonView = 'eyes';
+  private onlyEyes = false;
   private readonly physics: Physics;
   private rota = 0;
   /** Seconds in this view, and when it is due to change. */
@@ -179,6 +180,7 @@ export class BalloonViews {
       this.straights = straightest(route);
     }
     this.view = 'eyes';
+    this.onlyEyes = false;
     this.rota = 0;
     this.shown = 0;
     this.least = FIRST;
@@ -187,8 +189,17 @@ export class BalloonViews {
     this.looking.begin(eyes);
   }
 
+  /** Only her own eyes, now and until told otherwise: a selfie is being taken through them. */
+  set eyesOnly(only: boolean) {
+    this.onlyEyes = only;
+    if (only) this.toEyes();
+    this.shown = 0;
+    this.least = AFTER_LOOKING;
+  }
+
   /** The next view now, at a press: the first after this one that has something to show. */
   press(flying: Flying): void {
+    if (this.onlyEyes) return;
     const now = BY_PRESS.indexOf(this.view);
     for (let i = 1; i < BY_PRESS.length; i += 1) {
       const next = BY_PRESS[(now + i) % BY_PRESS.length]!;
@@ -199,7 +210,7 @@ export class BalloonViews {
 
   /** A frame, after the balloon has moved and her eyes have been turned. */
   update(dt: number, flying: Flying, eyes: RideCamera, look: LookReading | null): void {
-    if (dt <= 0) return;
+    if (dt <= 0 || this.onlyEyes) return;
     this.shown += dt;
     if (this.looking.update(dt, eyes, look)) {
       this.toEyes();

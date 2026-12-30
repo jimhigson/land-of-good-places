@@ -7249,6 +7249,11 @@ html[data-input='gamepad'] kbd.use-key {
   }
 }
 
+/* On a ride: by itself. */
+.hud-menu--selfie > :not(.pill--selfie) {
+  display: none !important;
+}
+
 .pill--selfie[hidden] {
   display: none;
 }

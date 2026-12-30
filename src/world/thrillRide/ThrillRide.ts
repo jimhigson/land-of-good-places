@@ -244,6 +244,14 @@ export class ThrillRide implements ThrillRideSystem {
     return this.riding;
   }
 
+  get eyesOnly(): boolean {
+    return this.shots.eyesOnly;
+  }
+
+  set eyesOnly(only: boolean) {
+    this.shots.eyesOnly = only;
+  }
+
   get showsHer(): boolean {
     return this.shots.view !== 'eyes';
   }

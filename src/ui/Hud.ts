@@ -147,10 +147,14 @@ export class Hud {
   }
 
   private selfiePill: HTMLElement | null = null;
+  private selfieAvailable = true;
 
   /** The selfie button is there only while a press of it would take one. */
   setSelfieAvailable(available: boolean): void {
-    if (this.selfiePill && this.selfiePill.hidden === available) this.selfiePill.hidden = !available;
+    if (!this.selfiePill || this.selfieAvailable === available) return;
+    this.selfieAvailable = available;
+    this.selfiePill.hidden = !available;
+    this.showRow();
   }
 
   /** The pets-in-her-backpack button (`ui/PetMenu.ts`), last in the row: it comes and goes, and must move nothing. */
@@ -191,7 +195,14 @@ export class Hud {
   setMenuAvailable(available: boolean): void {
     if (this.menuAvailable === available) return;
     this.menuAvailable = available;
-    this.menu.style.display = available ? '' : 'none';
+    this.showRow();
+  }
+
+  /** On a ride the selfie button may be there by itself (Jim, 30 Dec 2026), and nothing else of the row with it. */
+  private showRow(): void {
+    const alone = !this.menuAvailable && this.selfieAvailable;
+    this.menu.style.display = this.menuAvailable || alone ? '' : 'none';
+    this.menu.classList.toggle('hud-menu--selfie', alone);
   }
 
   /**

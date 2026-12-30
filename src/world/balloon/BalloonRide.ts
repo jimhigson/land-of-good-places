@@ -278,6 +278,11 @@ export class BalloonRide implements GameSystem {
    */
   jumpButtonOnScreen = false;
 
+  /** A selfie is being taken: she is seen through her own eyes and no other way until it is over. */
+  set eyesOnly(only: boolean) {
+    this.views.eyesOnly = only;
+  }
+
   /** The camera the ride is seen through while it flies: her eyes, or one from outside. */
   get viewCamera(): PerspectiveCamera | null {
     return this.views.view === 'eyes' ? (this.rideView?.camera ?? null) : this.views.camera;
