@@ -3032,15 +3032,11 @@ export class Building implements GameSystem {
     const worldPosition = this.ridePointToWorld(ride, this.point, new Vector3());
     if (ride.giant) {
       // **Where her body came to rest in the balls**, if it flew out of the
-      // mouth: she gets up there, still going the way it was. The balls it hit
+      // mouth: she gets up there, facing the way she lies. The balls it hit
       // on the way in are its own doing (`BallPit`); nothing here throws them.
       const landed = this.slideBody.out;
       const at = new Vector3();
-      const going = new Vector3();
-      if (landed) {
-        this.slideBody.position(at);
-        this.slideBody.velocity(going);
-      }
+      if (landed) this.slideBody.position(at);
       // As she lies, before her parts are put back: she gets up from this.
       const lying = landed ? player.lyingPose() : null;
       this.slideBody.leave();
@@ -3056,9 +3052,12 @@ export class Building implements GameSystem {
         // The pit's floor under her, past the chute she came out of; her
         // put-down (`Player.endRide`) stands her clear of everything solid.
         // At rest, and stood there: she gets up from where she lies
-        // (`Player.getUpFrom`), facing the way she was last going.
+        // (`Player.getUpFrom`), facing the way her feet point. Not the way she
+        // was last going: the balls stop her with a little bounce back, and
+        // she spun right round to face the slide as she sat up.
+        const ahead = new Vector3(0, 0, 1).applyQuaternion(lying ? lying.turn : player.group.quaternion);
         const floorY = this.groundNear(at.x, at.z, at.y, this.slideSolid);
-        const heading = Math.hypot(going.x, going.z) > 0.1 ? Math.atan2(going.x, going.z) : Math.atan2(this.tangent.x, this.tangent.z);
+        const heading = Math.atan2(ahead.x, ahead.z);
         put = { x: at.x, y: floorY, z: at.z, facing: heading };
       } else {
         // **Ended in the chute** (let go, or the stuck / thrown-out guard

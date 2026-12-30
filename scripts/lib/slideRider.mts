@@ -652,6 +652,8 @@ export async function slideRider(
    * there (`Player.getUpFrom`), her head at most a few centimetres a frame.
    */
   const HAND_BACK_STEP = 0.1;
+  /** How far round she may turn while she gets up, degrees: as good as none. She spun 168° on seed 5 (Dec 2026). */
+  const GET_UP_TURN = 20;
   /** Her drawn head at the end of this frame and the one before: the hand-back is measured across them. */
   const headNow = new Vector3();
   const headWas = new Vector3();
@@ -896,6 +898,9 @@ export async function slideRider(
   let worstGetUpStep = 0;
   let getUpFrames = 0;
   const upright = new Vector3();
+  // Which way she faces lying there, and once she is up: she sits up, she does not spin.
+  const layFacing = new Vector3(0, 0, 1).applyQuaternion(player.group.quaternion);
+  const stoodFacing = new Vector3();
   if (!ridingNow) {
     for (let i = 0; i < Math.ceil(1.5 / dt); i += 1) {
       const context = {
@@ -917,12 +922,14 @@ export async function slideRider(
       getUpFrames += 1;
     }
     upright.set(0, 1, 0).applyQuaternion(player.group.quaternion); // flat-ok: her own up, turned as she is drawn
+    stoodFacing.set(0, 0, 1).applyQuaternion(player.group.quaternion);
   }
+  const turnedGettingUp = layFacing.setY(0).angleTo(stoodFacing.setY(0)) * (180 / Math.PI); // flat-ok: which way round she turned, seen from above her own spot
   const standsUp = upright.dot(upFor(player.position.x, player.position.y, player.position.z));
   write(
     `  handed back: her head moved ${handBackStep.toFixed(3)} m the frame the ride let her go, ` +
       `${worstGetUpStep.toFixed(3)} m a frame at most over the ${getUpFrames} frames after ` +
-      `(${HAND_BACK_STEP} m allowed); standing ${(Math.acos(Math.min(1, standsUp)) * (180 / Math.PI)).toFixed(1)}° off upright at the end\n`,
+      `(${HAND_BACK_STEP} m allowed); standing ${(Math.acos(Math.min(1, standsUp)) * (180 / Math.PI)).toFixed(1)}° off upright at the end, turned ${turnedGettingUp.toFixed(0)}° from how she lay (${GET_UP_TURN}° allowed)\n`,
   );
 
   const plan = building.slideShots.shots;
@@ -1246,6 +1253,9 @@ export async function slideRider(
         'is snapped to her feet rather than getting up from where she lay in the balls (Jim: ' +
         '"she just appears at the bottom of the slide")',
     );
+  }
+  if (!ridingNow && !(turnedGettingUp <= GET_UP_TURN)) {
+    complaints.push(`she turned ${turnedGettingUp.toFixed(0)}° as she got up out of the balls, against ${GET_UP_TURN}° — she spins round instead of sitting up the way she lies`);
   }
   if (!ridingNow && !(standsUp > Math.cos((5 * Math.PI) / 180))) {
     complaints.push(
