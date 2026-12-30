@@ -54,6 +54,8 @@ jobs:
 
       - name: Measure
         uses: jimhigson/true-site-size@main
+        env:
+          TRUE_SITE_SIZE_OUTPUT_FILE: ${{ runner.temp }}/start-size.md
         with:
           install-command: pnpm install --frozen-lockfile
           build-command: pnpm run build
@@ -66,10 +68,21 @@ jobs:
           measure-disk: "false"
           step-timeout-ms: "120000"
           timeout-ms: "3300000"
+          # The script: nothing is drawn. A runner draws a frame a second and took
+          # over ten minutes to get off the bus; without, under two, and the game
+          # asks for the same files (30 Dec 2026).
           # `?seed=5`: every new game draws a park, and their files differ in size.
           journey: |
             [
               { "goto": "/?seed=5" },
+              { "script": "for (const draw of ['drawArrays', 'drawElements', 'drawRangeElements', 'drawArraysInstanced', 'drawElementsInstanced']) WebGL2RenderingContext.prototype[draw] = () => {}" },
               { "click": ".charcreate-go" },
-              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000, "since": "0688194782700e702390de63fcd4f6324dc10ba1" }
+              { "row": "playing", "mark": "playing", "markTimeoutMs": 300000, "since": "0688194782700e702390de63fcd4f6324dc10ba1" }
             ]
+
+      # The action says "unable to measure" and ends well: here that is red.
+      - name: There is a number
+        if: always()
+        run: |
+          test -s "$RUNNER_TEMP/start-size.md"
+          ! grep "unable to measure" "$RUNNER_TEMP/start-size.md"
