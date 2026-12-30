@@ -247,7 +247,7 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "procgen/world/coaster/pylons.ts::Y_OVER_GROUND::point.y - ground": { count: 1, rule: 'Y_OVER_GROUND' },
   "src/world/coaster/route.ts::Y_DIFFERENCE::point.y - train.y": { count: 2, rule: 'Y_DIFFERENCE' },
   "src/world/coaster/route.ts::Y_OVER_GROUND::point.y - terrainHeight(point.x, point.z)": { count: 2, rule: 'Y_OVER_GROUND' },
-  "procgen/world/coaster/route.ts::Y_OVER_GROUND::probe.y - terrainHeight(probe.x, probe.z)": { count: 2, rule: 'Y_OVER_GROUND' },
+  "procgen/world/coaster/route.ts::Y_OVER_GROUND::probe.y - terrainHeight(probe.x, probe.z)": { count: 1, rule: 'Y_OVER_GROUND' },
   "src/world/entrance/ArrivalSequence.ts::Y_DIFFERENCE::focus.y - eye.y": { count: 1, rule: 'Y_DIFFERENCE' },
   "src/world/entrance/BusJourney.ts::AXIS_ALIGNED_BOX::new Box3().setFromObject(kid.root).max.y": { count: 1, rule: 'AXIS_ALIGNED_BOX' },
   "src/world/entrance/BusJourney.ts::FLAT_DISC::geometry.rotateX(-Math.PI / 2)": { count: 1, rule: 'FLAT_DISC' },
