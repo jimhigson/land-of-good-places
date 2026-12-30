@@ -21,8 +21,6 @@ export interface RideSeat {
   readonly reach?: number;
   /** The lens looks up over her head by this much, degrees. */
   readonly up?: number;
-  /** How big she is drawn: a driver in a dodgem is smaller. */
-  readonly size?: number;
   /** She is still in it. */
   holding(): boolean;
   /** It is over: the ride's own view as it was. Told once. */
@@ -41,7 +39,7 @@ export const RIDE_LENSES: Readonly<Record<RideKind, Pick<RideSeat, 'from' | 'tur
   balloon: { from: 'eyes' },
   ferris: { from: 'eyes' },
   big: { from: 'eyes' },
-  slide: { from: 'outside', low: 50 },
+  slide: { from: 'outside', low: 32, reach: 1.25 },
   race: { from: 'outside' },
   tortoise: { from: 'outside' },
   parachute: { from: 'outside' },
@@ -120,11 +118,12 @@ export class KeptView {
  * ahead, goes out along her arm to the phone, and there turns round to look back at her. So it is never
  * beside her, where the car's side or whoever sits next to her is.
  */
-export function outOfHerEyes(camera: PerspectiveCamera, home: PerspectiveCamera, lens: PerspectiveCamera, along: number): void {
+export function outOfHerEyes(camera: PerspectiveCamera, home: PerspectiveCamera, lens: PerspectiveCamera, face: Readonly<Vector3>, along: number): void {
   const out = smoothstep(OUT.from, OUT.to, along);
   const round = smoothstep(ROUND, 1, along);
   home.updateWorldMatrix(true, false);
-  home.getWorldPosition(camera.position).lerp(lens.position, out);
+  // Some rides have her eyes out over the edge of the car: back to her own face first, and her arm is before it.
+  home.getWorldPosition(camera.position).lerp(face, smoothstep(0, OUT.from, along)).lerp(lens.position, out);
   // Straight ahead of her is the lens's own way turned about.
   const ahead = _turn.copy(lens.quaternion).multiply(_groupTurn.setFromAxisAngle(_up.set(0, 1, 0), Math.PI * (1 - round))); // flat-ok: about the lens's own up
   home.getWorldQuaternion(camera.quaternion).slerp(ahead, smoothstep(0, AHEAD, along));

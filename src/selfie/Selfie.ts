@@ -219,7 +219,8 @@ export class Selfie {
   /** The way she sits or stands, before she turns to the lens. */
   private readonly facing = new Quaternion();
   private readonly seat: RideSeat | null;
-  private readonly size: number;
+  /** How big she is drawn: in the Rail Race and in a dodgem not as she is in the park. */
+  private size = 1;
   private readonly seatFrame = new SeatFrame();
   /** The ride's camera, as long as it is the one it was. */
   private readonly homeView = new KeptView();
@@ -239,7 +240,6 @@ export class Selfie {
     this.host = host;
     this.camera = this.glide.camera;
     this.seat = host.seat ?? null;
-    this.size = this.seat?.size ?? 1;
     this.pets = host.companions().slice(0, this.seat ? FEW.length : MANY.length);
     const { model, stringHand, umbrella, group } = host.player;
     const inRight = stringHand > 0 || model.holdAnchor.children.some((held) => held.visible);
@@ -323,6 +323,7 @@ export class Selfie {
       if (up >= 1 && !this.taken) {
         this.taken = true;
         this.pose();
+        this.hideFromEyes();
         this.take();
       }
     }
@@ -383,12 +384,13 @@ export class Selfie {
     const { seat } = this;
     const { group, model } = this.host.player;
     if (!seat) return;
+    this.size = model.root.getWorldScale(AT).y;
     this.seatFrame.follow(group, model.root, model.head, FACE_UP * this.size, dt);
     this.face.copy(this.seatFrame.face);
     this.facing.copy(this.seatFrame.facing);
     this.up.set(0, 1, 0).applyQuaternion(this.facing); // flat-ok: her own frame's up, turned into the world
     this.holdLens({ turn: seat.turn ?? 0, reach: (seat.reach ?? REACHES[1]) * this.size, score: 0 });
-    if (seat.from === 'outside') this.glide.start(this.homeView.of(this.host.home(), group), this.host.player.position);
+    if (seat.from === 'outside') this.glide.start(this.homeView.of(this.host.home(), group), this.face);
   }
 
   /** The ride has put her down, or the way home has gone: from where the view is now to wherever the park's is. */
@@ -400,7 +402,7 @@ export class Selfie {
     this.t = 0;
     this.phone.removeFromParent();
     this.flash.style.opacity = '0';
-    this.glide.start(this.camera.clone(), this.host.player.position);
+    this.glide.start(this.camera.clone(), this.face);
   }
 
   private goBack(dt: number): void {
@@ -535,7 +537,7 @@ export class Selfie {
     const into = this.still ? (along >= ARM_OUT ? 1 : 0) : smoothstep(INTO_PHONE, 1, along);
     this.comeIn(into, swing.behind);
     if (this.seat && this.seat.from !== 'outside') {
-      if (this.seat.from === 'eyes') outOfHerEyes(this.camera, this.homeView.of(this.host.home(), this.host.player.group), this.lens, this.still ? into : along);
+      if (this.seat.from === 'eyes') outOfHerEyes(this.camera, this.homeView.of(this.host.home(), this.host.player.group), this.lens, this.face, this.still ? into : along);
       else this.camera.copy(this.comingIn, false);
       this.camera.updateMatrixWorld(true);
       return into;
@@ -544,7 +546,7 @@ export class Selfie {
     const { lead, over, otherWay } = swing;
     const round = smoothstep(AT_PHONE * lead, AT_PHONE, along);
     const near = smoothstep(0, AT_PHONE * (1 - lead), along);
-    this.glide.blend(this.comingIn, this.host.player.position, k, this.still || swing === SWINGS[0] ? undefined : { round, near, over: over * Math.sin(Math.PI * k), otherWay });
+    this.glide.blend(this.comingIn, this.seat ? this.face : this.host.player.position, k, this.still || swing === SWINGS[0] ? undefined : { round, near, over: over * Math.sin(Math.PI * k), otherWay });
     // Where nothing clear was found it may pass through a stall or a tree: nothing
     // much nearer the lens than she is gets drawn, but the ground in the picture.
     const away = this.camera.position.distanceTo(this.face);
@@ -650,7 +652,7 @@ export class Selfie {
     this.keep(model.head);
     group.quaternion.premultiply(TURN.setFromAxisAngle(this.up, MathUtils.degToRad(this.turn) * lift));
     model.head.rotation.z += 0.08 * lift;
-    if (this.seat?.low) model.head.rotation.x += MathUtils.degToRad(this.seat.low) * 0.6 * lift;
+    if (this.seat) this.lookUp(lift);
     reachForPhone(model, this.hand, this.lens, this.phone, lift, this.seat !== null || (model.wheelchair?.out ?? false), this.keepIt, this.size);
 
     const home = this.phase === 'home';
@@ -685,6 +687,14 @@ export class Selfie {
       pet.root.scale.setScalar(scale);
       pet.root.visible = true;
     });
+  }
+
+  /** Sat leaning over a lap bar or lying back, she still holds her face up to the lens. */
+  private lookUp(lift: number): void {
+    const { head } = this.host.player.model;
+    head.parent!.updateWorldMatrix(true, false);
+    const level = TURN.setFromAxisAngle(this.up, MathUtils.degToRad(this.turn)).multiply(this.facing).multiply(NOD.setFromAxisAngle(ACROSS, MathUtils.degToRad(this.seat?.low ?? 0) * NODS));
+    head.quaternion.slerp(level.premultiply(head.parent!.getWorldQuaternion(NOD).invert()).multiply(NOD.setFromAxisAngle(FORWARD, 0.08)), lift);
   }
 
   /** The photo, drawn now, behind the flash. */
@@ -833,3 +843,7 @@ const TURN = new Quaternion();
 const AT = new Vector3();
 const LOOK = new Matrix4();
 const FORWARD = new Vector3(0, 0, 1);
+const ACROSS = new Vector3(1, 0, 0);
+const NOD = new Quaternion();
+/** Her head goes this share of the way down to a lens held low; her eyes the rest. */
+const NODS = 0.75;

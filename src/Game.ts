@@ -2587,8 +2587,8 @@ export class Game {
 
   /**
    * **The moving ride she is on, for a selfie from her seat** while it goes on
-   * (`selfie/rideSeat.ts`), or null: anywhere she stands, sits or lies still
-   * the park waits for it instead. Only once the ride's own view is what is
+   * (`selfie/rideSeat.ts`), or null, and then there is none to be had while
+   * anything has hold of her. On her feet the park waits for it instead. Only once the ride's own view is what is
    * on the screen — not on the way into it or out.
    */
   private selfieRide(): SelfieRide | null {
@@ -2619,9 +2619,10 @@ export class Game {
     return !(
       this.selfie ||
       this.shirtDrawing ||
-      this.screenIsBusy() ||
+      this.panelIsOpen() ||
+      gameStore.get().paused ||
       this.dressUp ||
-      (this.cameraOverride && !this.selfieRide()) ||
+      ((this.cameraOverride || this.player.riding) && !this.selfieRide()) ||
       this.miniGames.active ||
       this.transitions.wiping ||
       this.revealHold.holding ||
