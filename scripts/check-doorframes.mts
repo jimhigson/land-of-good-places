@@ -74,6 +74,7 @@ import { libraryDoorGap, libraryExitBand } from '../src/world/library/shell.ts';
 import { distanceToBand, type PortalBand } from '../src/world/tapSpacing.ts';
 import { DOORWAY_TAP_PAST_EDGE, doorwayTapReach, doorwayTapTarget } from '../src/entities/doorwayTap.ts';
 import { ARRIVE_RADIUS } from '../src/entities/TapNavigator.ts';
+import { frames } from './lib/lateModels.mts';
 
 const failures: string[] = [];
 const say = (line: string): void => {
@@ -542,7 +543,7 @@ for (const room of rooms) {
   // Control: a frame narrowed by 0.3 m a side in place of the real one.
   {
     frameOut(placed);
-    const narrowed = buildDoorFrame(frame.style, { ...frame.opening, minX: frame.opening.minX + 0.3, maxX: frame.opening.maxX - 0.3 });
+    const narrowed = buildDoorFrame(frames(), frame.style, { ...frame.opening, minX: frame.opening.minX + 0.3, maxX: frame.opening.maxX - 0.3 });
     // Stood exactly where the real frame stands.
     narrowed.group.matrixAutoUpdate = false;
     narrowed.group.matrix.copy(frame.group.matrixWorld);

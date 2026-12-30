@@ -14,7 +14,7 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three';
-import { buildDoorFrame, doorFramePostWidth, type DoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFramePostWidth, type DoorFrame, type DoorFrameKit } from '../../art/models/doorFrames';
 import { sphereGridSegments } from '../geo/warp';
 import { segmentGeometryAlongGround } from '../geo/segmentAlongGround';
 import {
@@ -261,9 +261,9 @@ export class BuildingShell {
    * Stood with the rest of the furnishings, when its kit is here. Its solid is
    * `Building`'s to register.
    */
-  standExitFrame(): DoorFrame {
+  standExitFrame(frames: DoorFrameKit): DoorFrame {
     const { plan } = this;
-    const frame = buildDoorFrame('castle', { minX: plan.doorMinX, maxX: plan.doorMaxX, z: plan.halfZ, floorY: 0 });
+    const frame = buildDoorFrame(frames, 'castle', { minX: plan.doorMinX, maxX: plan.doorMaxX, z: plan.halfZ, floorY: 0 });
     this.floorGroups[0]!.add(frame.group);
     return frame;
   }

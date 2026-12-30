@@ -6,7 +6,7 @@ import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
 import type { PortalBand } from '../tapSpacing';
 import { PALETTE } from '../../core/palette';
 import { whitens } from '../lyingSnow';
-import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type PlacedDoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrameKit, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import { solid, decal, groundMaterial, toonMaterial } from '../../art/style/materials';
 import {
   REPTILE_ARCH_WIDTH,
@@ -269,9 +269,9 @@ export function buildHallShell(root: Group, physics: Physics): void {
  * round the south gap, so the exit in the hidden wall can be seen. Stood with
  * the hall's furnishings, when its kit is here.
  */
-export function standHallExitFrame(root: Group, physics: Physics): PlacedDoorFrame {
+export function standHallExitFrame(root: Group, physics: Physics, frames: DoorFrameKit): PlacedDoorFrame {
   const [doorMin, doorMax] = reptileDoorGap();
-  const frame = buildDoorFrame('reptile', { minX: doorMin, maxX: doorMax, z: REPTILE_HALF_Z, floorY: 0 });
+  const frame = buildDoorFrame(frames, 'reptile', { minX: doorMin, maxX: doorMax, z: REPTILE_HALF_Z, floorY: 0 });
   root.add(frame.group);
   return { frame, solid: doorFrameSolid(physics, frame), originX: REPTILE_HOUSE_ORIGIN_X, originZ: REPTILE_HOUSE_ORIGIN_Z, originY: REPTILE_HOUSE_FLOOR_Y };
 }

@@ -85,10 +85,11 @@ export async function slideRider(
   // #680 was a party hat's tip — so a bare-headed rider would pass a clause the
   // child in the game fails. Worn the way `WornHat` wears one: on `hatAnchor`.
   // `HAT_TO_WEAR` is overridable so every hat can be put through it by hand.
-  const { createHat, HAT_KINDS } = await import('../../src/art/models/hats.ts');
+  const { HAT_KINDS } = await import('../../src/art/models/hats.ts');
+  const { anyHat } = await import('./lateModels.mts');
   const HAT_TO_WEAR = (process.env['SLIDE_RIDER_HAT'] ?? 'party') as (typeof HAT_KINDS)[number];
   if (!HAT_KINDS.includes(HAT_TO_WEAR)) throw new Error(`no hat called ${HAT_TO_WEAR}`);
-  player.model.hatAnchor.add(createHat(HAT_TO_WEAR).root);
+  player.model.hatAnchor.add(anyHat(HAT_TO_WEAR).root);
 
   // The chase camera decides whether she is drawn, so ask the ride the same
   // question `Game.ts` asks and apply the same rule — rather than hard-coding

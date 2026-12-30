@@ -3,7 +3,7 @@ import { PALETTE } from '../../core/palette';
 import { welcomeSignTexture } from '../../core/textures';
 import type { Physics, Solid } from '../../physics/Physics';
 import { solid, toonMaterial } from '../../art/style/materials';
-import { buildDoorFrame, doorFrameSolid, type DoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, type DoorFrame, type DoorFrameKit } from '../../art/models/doorFrames';
 import { createLibraryRug } from '../../art/models/libraryRoomAssets';
 import { createGlobe, createNightWindow, createWindowSeat } from '../../art/models/olderRoom';
 import { GLOBE_MIDDLE, GLOBE_RADIUS, WINDOW_SEAT_DEPTH, WINDOW_SEAT_WIDTH } from '../../art/models/olderRoomPlan';
@@ -69,7 +69,7 @@ function createSign(): Mesh {
   return sign;
 }
 
-export function buildOlderReadersRoom(root: Group, props: LibraryProps, physics: Physics): OlderRoomShell {
+export function buildOlderReadersRoom(root: Group, props: LibraryProps, physics: Physics, frames: DoorFrameKit): OlderRoomShell {
   const t = LIBRARY_WALL_HALF;
   const { east, north, south } = LIBRARY_OLDER_INNER;
   const group = new Group();
@@ -110,7 +110,7 @@ export function buildOlderReadersRoom(root: Group, props: LibraryProps, physics:
   door.position.set(LIBRARY_HALF_X, 0, LIBRARY_OLDER_DOOR_Z);
   door.rotation.y = Math.PI / 2; // flat-ok: room-local yaw in the library's own flat space, off the sphere
   group.add(door);
-  const frame = buildDoorFrame('library', { minX: -LIBRARY_OLDER_DOOR_HALF, maxX: LIBRARY_OLDER_DOOR_HALF, z: 0, floorY: 0 });
+  const frame = buildDoorFrame(frames, 'library', { minX: -LIBRARY_OLDER_DOOR_HALF, maxX: LIBRARY_OLDER_DOOR_HALF, z: 0, floorY: 0 });
   door.add(frame.group);
   const sign = createSign();
   sign.position.set(0, frame.lintelTop + SIGN_HEIGHT / 2, frame.crest.maxZ + SIGN_DEPTH / 2 + 0.01);

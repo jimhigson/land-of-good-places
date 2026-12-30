@@ -103,16 +103,22 @@ export function modelBytes(url: string): ArrayBuffer {
   return bytes;
 }
 
-/** A model a {@link modelPart} fetched. */
-export interface ModelFile {
+/**
+ * A model a {@link modelPart} fetched, and the proof that it is here: what
+ * draws with a model that comes late asks for this, and only the part itself
+ * can give it (`await part.load()`, or `part.loaded` when that is not `null`).
+ * `Name` keeps one model's from being taken for another's.
+ */
+export interface ModelFile<Name extends string = string> {
+  readonly name: Name;
   /** {@link modelBytes}: once. */
   readonly bytes: () => ArrayBuffer;
 }
 
 /** A `LazyPart` that is one model file, imported as `./x.glb?later&url`. In Node it is always here. */
-export function modelPart(name: string, url: string): LazyPart<ModelFile> {
-  const file: ModelFile = { bytes: () => modelBytes(url) };
-  const part = new LazyPart<ModelFile>(name, (quiet) => loadModels([url], quiet).then(() => file), {
+export function modelPart<const Name extends string>(name: Name, url: string): LazyPart<ModelFile<Name>> {
+  const file: ModelFile<Name> = { name, bytes: () => modelBytes(url) };
+  const part = new LazyPart<ModelFile<Name>>(name, (quiet) => loadModels([url], quiet).then(() => file), {
     refetch: (_attempt, quiet) => loadModels([url], quiet).then(() => file),
     files: [url],
   });

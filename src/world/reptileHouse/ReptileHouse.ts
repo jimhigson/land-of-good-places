@@ -1,6 +1,6 @@
 import { Group, Sphere, Vector3, type Mesh, type Object3D } from 'three';
 import type { KeeperFace } from '../KeeperFaces';
-import type { PlacedDoorFrame } from '../../art/models/doorFrames';
+import { DOOR_FRAMES_GLB, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import type { Physics, Solid } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import { terrainHeight } from '../terrain';
@@ -47,7 +47,10 @@ import type { HiddenBaby } from './exhibits';
 import { ExhibitCamera, REPTILE_HALL as REPTILE_HALL_ROOM } from './exhibitCamera';
 import type { ReptileHallContent } from './hall';
 import type { HallContext } from './context';
+import { TOY_BALLOONS_GLB } from '../../art/models/balloons';
+import { REPTILE_CREATURES_GLB } from '../../art/models/reptileCreaturesAssets';
 import { REPTILE_HALL } from '../interiors';
+import { allOf } from '../LazyPart';
 import {
   buildForecourt,
   buildHallShell,
@@ -189,6 +192,9 @@ const NOBODY: readonly KeeperFace[] = [];
 /** The exit chip and the tail-tickle chip's ids. */
 const ENTRANCE_ZONE = 'reptile-entrance';
 
+/** The hall's floor, and what it is built with. */
+const HALL_PARTS = allOf(REPTILE_HALL, DOOR_FRAMES_GLB, REPTILE_CREATURES_GLB, TOY_BALLOONS_GLB);
+
 export class ReptileHouse implements GameSystem {
   readonly name = 'reptileHouse';
   /** The hall, at the hall origin, hidden unless she is inside. */
@@ -225,7 +231,7 @@ export class ReptileHouse implements GameSystem {
   /** The door just failed to open because the hall could not be fetched; it waits until she steps away (`refuseDoor`). */
   private doorRefused = false;
   /** Everything the hall's floor is built with but the props, which it makes itself. */
-  private readonly hallContext: Omit<HallContext, 'props'>;
+  private readonly hallContext: Omit<HallContext, 'props' | 'creatures' | 'toys'>;
   /** The over-the-shoulder shot an exhibit's chip brings the camera down to. */
   readonly exhibitCamera: ExhibitCamera;
   /** A found baby, right up close. */
@@ -434,7 +440,7 @@ export class ReptileHouse implements GameSystem {
    */
   furnish(): Promise<void> {
     if (this.hall) return Promise.resolve();
-    return REPTILE_HALL.load().then(() => this.furnishIfLoaded());
+    return HALL_PARTS.load().then(() => this.furnishIfLoaded());
   }
 
   /** Where the stall's keeper looks. */
@@ -969,11 +975,12 @@ export class ReptileHouse implements GameSystem {
 
   /** Builds the hall's floor if its chunk is here and nobody has yet. */
   private furnishIfLoaded(): void {
-    const module = REPTILE_HALL.loaded;
-    if (this.hall || !module) return;
+    const parts = HALL_PARTS.loaded;
+    if (this.hall || !parts) return;
+    const [module, frames, creatures, toys] = parts;
     this.hall = this.physics.ownedBy('reptile house', () => {
-      this.exitFrame = standHallExitFrame(this.hallRoot, this.physics);
-      return module.furnishReptileHall(this.physics, this.controls, this.hallContext);
+      this.exitFrame = standHallExitFrame(this.hallRoot, this.physics, frames);
+      return module.furnishReptileHall(this.physics, this.controls, { ...this.hallContext, creatures, toys });
     });
     if (this.player) this.hall.ride.attachPlayer(this.player);
   }

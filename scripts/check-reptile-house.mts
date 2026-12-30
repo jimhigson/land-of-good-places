@@ -98,7 +98,7 @@ import { SKIN } from '../src/physics/Physics.ts';
 import type { CharacterBody } from '../src/physics/CharacterBody.ts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { TALLEST_CHILD_HEIGHT } from '../src/art/models/kid.ts';
-import { createHat } from '../src/art/models/hats.ts';
+import { anyHat, frames } from './lib/lateModels.mts';
 import { SNAKE_FACE_ROWS, SUNNY_FACE_EYE_ROW } from '../src/art/models/snakeFace.ts';
 import { reptileHouseLipThickness, reptileHousePlinthTop } from '../src/art/models/reptileHouseAssets.ts';
 import { bandCrossed } from '../src/world/tapSpacing.ts';
@@ -837,7 +837,7 @@ console.log('\nDOORS — both ways, on the real building:');
   // The real rule, on a real Player: `topHeight` is the hat's own measured
   // height over the model's own anchor, which is what the name label clears.
   const player = quietly(() => new Player(physics, new IsoCamera(), new Vector3(OX + REPTILE_ARRIVAL_X, 0, OZ + REPTILE_ARRIVAL_Z)));
-  const hat = createHat('snake');
+  const hat = anyHat('snake');
   const bare = player.topHeight;
   say(Math.abs(bare - player.model.height) < 1e-6, `bare-headed, Player.topHeight is the rig's own ${bare.toFixed(2)} m`);
   // The worn-hat system's one read property, with the real hat's measured height.
@@ -1011,7 +1011,7 @@ console.log('\nDRAWN ⇒ SOLID — every tall solid mesh under the hall root has
   // the frame with no collider of any kind under it.
   {
     const exit = house.exitDoorFrame;
-    const alone = buildDoorFrame(exit.frame.style, exit.frame.opening);
+    const alone = buildDoorFrame(frames(), exit.frame.style, exit.frame.opening);
     alone.group.position.set(exit.originX, exit.originY, exit.originZ);
     alone.group.updateWorldMatrix(true, true);
     const parts: { name: string; box: Box3 }[] = [];

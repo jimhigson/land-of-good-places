@@ -1,4 +1,4 @@
-import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type PlacedDoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrameKit, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import {
   BoxGeometry,
   type PerspectiveCamera,
@@ -1422,13 +1422,17 @@ export class HotelInterior {
   /** The hotel's own light rig — kept as a field so a nap can dim it. */
   private readonly lighting: HotelLighting;
 
+  private readonly frames: DoorFrameKit;
+
   constructor(
     physics: Physics,
     controls: InteriorControls,
     connectors: LevelConnectors,
     deps: HotelDeps,
     shared: HotelShared,
+    frames: DoorFrameKit,
   ) {
+    this.frames = frames;
     // The inside kit's parts join `hotelAssets.ts`'s table before any piece
     // of furniture is built — see `hotelInsideKit.ts`.
     loadHotelInsideKit();
@@ -3517,7 +3521,7 @@ export class HotelInterior {
     // looks through — so a child can see where the door is.
     const exitGap = room === LOBBY ? room.gaps.south : undefined;
     if (exitGap) {
-      const frame = buildDoorFrame('hotel', { minX: exitGap[0], maxX: exitGap[1], z: room.halfZ, floorY: 0 });
+      const frame = buildDoorFrame(this.frames, 'hotel', { minX: exitGap[0], maxX: exitGap[1], z: room.halfZ, floorY: 0 });
       shell.add(frame.group);
       this.lobbyExitFrame = { frame, solid: doorFrameSolid(this.physics, frame), originX: room.originX, originZ: room.originZ, originY: 0 };
     }

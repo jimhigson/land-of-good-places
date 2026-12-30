@@ -7,7 +7,7 @@ import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
 import { dressAsChosen, type measurePetFit } from '../../art/models/petClothes';
 import { gameStore } from '../../state';
 import type { PetOutfit } from '../../state/types';
-import { modelReady, shopItem } from '../../world/building/shops/catalogue';
+import { shopItem } from '../../world/building/shops/catalogue';
 import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, carKindAt, type CarKind } from './carPlan';
 import { sitOnBench } from './bench';
 import type { Sparks } from '../../art/effects/flyingSparks';
@@ -187,8 +187,10 @@ export function createGondola(options: GondolaOptions): Gondola {
   const passengers: Passenger[] = [];
   const companion = gameStore.get().inventory.find((item) => item.uid === companionUid && item.following);
   const entry = companion ? shopItem(companion.id) : null;
-  if (companion && entry && modelReady(entry)) {
-    const handle = dressed(companion.id, companion.outfit, entry.model());
+  // Always here: whoever rides beside her was walking in her line.
+  const model = entry?.model();
+  if (companion && entry && model) {
+    const handle = dressed(companion.id, companion.outfit, model);
     const creature = asCreature(handle);
     // A balloon is **tied** to the bench rather than sat on it: its origin is the
     // bottom of its string, which is let down behind the seat's front edge, and

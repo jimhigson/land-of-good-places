@@ -31,7 +31,8 @@ import '../scripts/headless-canvas.mjs';
 import { readFileSync } from 'node:fs';
 import { BackSide, InstancedMesh, Matrix4, Mesh, Vector3, type BufferAttribute, type Object3D } from 'three';
 import { createKid } from '../src/art/models/kid.ts';
-import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
+import { HAT_KINDS } from '../src/art/models/hats.ts';
+import { anyHat } from './lib/lateModels.mts';
 import { HAIR_STYLES } from '../src/art/models/hair.ts';
 import { createGlasses, GLASSES_KINDS, type GlassesKind } from '../src/art/models/glasses.ts';
 import { GLASSES_CONSTANTS_FILE, glassesConstantsText, measureGlassesFit } from './lib/glassesFit.mts';
@@ -305,7 +306,7 @@ class Cover {
 const hatCover = new Map<string, Cover>();
 for (const hat of HAT_KINDS) {
   const wearer = createKid();
-  const asset = createHat(hat);
+  const asset = anyHat(hat);
   wearer.hatAnchor.add(asset.root);
   hatCover.set(hat, new Cover(triangles(surfaces(asset.root), wearer.glassesAnchor)));
 }

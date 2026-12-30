@@ -260,6 +260,8 @@ function measureLargestSleeper(): SleepingSize {
   for (const item of ALL_CATALOGUE_ITEMS) {
     if (!walksInParade(item.kind)) continue;
     const handle = item.model();
+    // Left out, every bed would be cut too small for it: the hotel is built only once every body is here (`Hotel`'s `HOTEL_PARTS`).
+    if (!handle) throw new Error(`petBedFit: ${item.id} is not here to be measured`);
     sleepingBox(handle.root).getSize(size);
     spanX = Math.max(spanX, size.x);
     spanZ = Math.max(spanZ, size.z);

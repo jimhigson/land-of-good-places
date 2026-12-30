@@ -1,10 +1,11 @@
+import { lookParts } from '../entities/kidDressing';
 import { iconEl, iconSvg, type IconName } from '../core/icons';
 import { Color, Group, Mesh, WebGLRenderer, type Object3D } from 'three';
 import { hasWalk, type AssetHandle } from '../art/style/asset';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
 import { buildBackpacks } from '../art/models/backpacks';
-import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
+import { balloonKindFromItemId, createBalloon, TOY_BALLOONS_GLB } from '../art/models/balloons';
 import { createGlasses, GLASSES_GLB } from '../art/models/glasses';
 import { createKid, type KidHandle } from '../art/models/kid';
 import { shirtFront } from '../art/models/shirts';
@@ -361,22 +362,11 @@ function holdsAMesh(part: Object3D): boolean {
  */
 function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
   if (thing.kind === 'model') return thing.body && thing.body.loaded === null ? [thing.body] : [];
-  const items =
-    thing.kind === 'item' || thing.kind === 'petHead'
-      ? [thing.item]
-      : thing.kind === 'kid'
-        ? [thing.look.hatId, thing.look.keychainId].map((id) => (id ? shopItem(id) : null))
-        : thing.kind === 'kidHead'
-          ? [thing.look.hatId ? shopItem(thing.look.hatId) : null]
-          : [];
-  const bodies: LazyPart<unknown>[] = [];
-  for (const item of items) if (item && !modelReady(item) && item.body) bodies.push(item.body);
-  // Glasses are a chunk of their own (`GLASSES_GLB`): a picture drawn before
-  // it lands would show an empty face, and be kept.
-  const wearsGlasses =
-    thing.kind === 'glasses' || ((thing.kind === 'kid' || thing.kind === 'kidHead') && thing.look.glasses !== null);
-  if (wearsGlasses && GLASSES_GLB.loaded === null) bodies.push(GLASSES_GLB);
-  return bodies;
+  if (thing.kind === 'kid') return lookParts(thing.look);
+  if (thing.kind === 'kidHead') return lookParts({ ...thing.look, keychainId: '' });
+  if (thing.kind === 'glasses') return GLASSES_GLB.loaded === null ? [GLASSES_GLB] : [];
+  if (thing.kind !== 'item' && thing.kind !== 'petHead') return [];
+  return thing.item.body && !modelReady(thing.item) ? [thing.item.body] : [];
 }
 
 /** Fetches what {@link unloadedBodies} names, or `null` when nothing is outstanding. */
@@ -550,11 +540,13 @@ interface Model {
 /** A fresh model of `thing`, to draw once and throw away. */
 function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' | 'shirt' }>): Model | null {
   const whole = (handle: PictureModel): Model => ({ handle, drawn: handle.root });
+  const orNone = (handle: PictureModel | null): Model | null => handle && whole(handle);
   switch (thing.kind) {
     case 'item':
-      return whole(itemModel(thing.item, thing.colour));
+      return orNone(itemModel(thing.item, thing.colour));
     case 'petHead': {
       const pet = thing.item.model();
+      if (!pet) return null;
       // Keeb-Kerb's figure is drawn all of a piece, and its `head` is an empty joint.
       return { handle: pet, drawn: hasWalk(pet) && holdsAMesh(pet.head) ? pet.head : pet.root };
     }
@@ -566,10 +558,8 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' | 'shir
       return whole(backpackModel(thing.backpack, thing.colour));
     case 'kid':
       return whole(createKidWithLook(thing.look));
-    case 'model': {
-      const handle = thing.build();
-      return handle ? whole(handle) : null;
-    }
+    case 'model':
+      return orNone(thing.build());
     case 'kidHead': {
       // Her, built as she looks by the one builder every picture of her uses,
       // and only her head drawn — with all of her hair and the hat on it.
@@ -641,9 +631,9 @@ function backpackModel(kind: BackpackKind, colour: number = ART.kidBackpack): As
  * shelf string is a metre of thread under a balloon a third of that, so a
  * picture of the whole thing is mostly string and the balloon is a dot.
  */
-function itemModel(item: ShopItem, colour?: number | null): AssetHandle {
+function itemModel(item: ShopItem, colour?: number | null): AssetHandle | null {
   const balloon = item.kind === 'balloon' ? balloonKindFromItemId(item.id) : null;
-  if (balloon) return createBalloon(balloon, { includeString: false });
+  if (balloon) return TOY_BALLOONS_GLB.loaded && createBalloon(TOY_BALLOONS_GLB.loaded, balloon, { includeString: false });
   return item.model(colour);
 }
 

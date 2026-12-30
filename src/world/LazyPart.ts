@@ -102,6 +102,31 @@ export function lazyPartsFetching(): number {
   return fetching;
 }
 
+/** Of those, the ones somebody is waiting for: asked for at least once without `quiet`. */
+let wanted = 0;
+
+/** How many lazy parts on their way somebody is waiting for: what nobody has asked for yet stands back for these (`laterParts.ts`). */
+export function lazyPartsWanted(): number {
+  return wanted;
+}
+
+type Values<Parts extends readonly LazyPart<unknown>[]> = { readonly [I in keyof Parts]: Parts[I] extends LazyPart<infer T> ? T : never };
+
+/**
+ * **Several parts that are only any use together** — a room and the models it
+ * is built with. One list to fetch and to be handed, so that a room cannot be
+ * built with something nobody has waited for.
+ */
+export function allOf<const Parts extends readonly LazyPart<unknown>[]>(...parts: Parts): { readonly loaded: Values<Parts> | null; load(): Promise<Values<Parts>> } {
+  return {
+    get loaded() {
+      const values = parts.map((part) => part.loaded);
+      return values.includes(null) ? null : (values as unknown as Values<Parts>);
+    },
+    load: () => Promise.all(parts.map((part) => part.load())) as unknown as Promise<Values<Parts>>,
+  };
+}
+
 /** What a {@link LazyPart} tells a watcher: a fetch started, landed, or failed. */
 export type LazyPartEvent = 'started' | 'loaded' | 'failed';
 
@@ -167,6 +192,10 @@ export class LazyPart<T> {
   private failures = 0;
   /** The last failure, and when another attempt may be made. */
   private lastError: unknown = null;
+  /** The last failure was of a fetch nobody was waiting for, and so is not her answer. */
+  private failedQuietly = false;
+  /** Somebody is waiting for the fetch on its way. */
+  private isWanted = false;
   private retryAt = 0;
 
   constructor(name: string, loader: (quiet: boolean) => Promise<T>, options: LazyPartOptions<T> = {}) {
@@ -203,8 +232,15 @@ export class LazyPart<T> {
    */
   load(quiet = false): Promise<T> {
     if (this.value) return Promise.resolve(this.value);
-    if (this.pending) return this.pending;
-    if (this.failures > 0 && Date.now() < this.retryAt) return Promise.reject(this.lastError);
+    if (this.pending) {
+      // Given up on for whoever was not waiting is not given up on for her: it is asked for again.
+      const joined = this.pending;
+      if (quiet || this.isWanted) return joined;
+      this.want();
+      return joined.catch(() => this.load());
+    }
+    if (this.failures > 0 && Date.now() < this.retryAt && (quiet || !this.failedQuietly)) return Promise.reject(this.lastError);
+    if (!quiet) this.want();
     const attempt = this.failures;
     let fetch = this.inflight;
     if (!fetch) {
@@ -257,7 +293,11 @@ export class LazyPart<T> {
             }),
           ]);
     const pending = raced
-      .finally(() => clearTimeout(timer))
+      .finally(() => {
+        clearTimeout(timer);
+        if (this.isWanted) wanted -= 1;
+        this.isWanted = false;
+      })
       .then(
         (value) => {
           this.value = value;
@@ -266,6 +306,7 @@ export class LazyPart<T> {
         },
         (error: unknown) => {
           this.pending = null;
+          this.failedQuietly = quiet;
           this.failures += 1;
           this.lastError = error;
           this.retryAt = Date.now() + this.retryAfterMs;
@@ -274,6 +315,12 @@ export class LazyPart<T> {
       );
     this.pending = pending;
     return pending;
+  }
+
+  private want(): void {
+    if (this.isWanted) return;
+    this.isWanted = true;
+    wanted += 1;
   }
 
   /**

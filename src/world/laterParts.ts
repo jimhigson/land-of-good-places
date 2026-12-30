@@ -3,7 +3,7 @@ import { DOOR_FRAMES_GLB } from '../art/models/doorFrames';
 import { GLASSES_GLB } from '../art/models/glasses';
 import { REPTILE_CREATURES_GLB } from '../art/models/reptileCreaturesAssets';
 import { sayStartIsHere } from '../startIsHere';
-import { lazyPartsFetching, type LazyPart } from './LazyPart';
+import { lazyPartsFetching, lazyPartsWanted, type LazyPart } from './LazyPart';
 
 /**
  * **What the park opens without, likeliest first.** Fetched as soon as the
@@ -37,7 +37,7 @@ export async function fetchQuietly(parts: readonly LazyPart<unknown>[], againAft
     const fetchOne = async (): Promise<void> => {
       for (;;) {
         // Its turn first, and then which one: two waiting with one in hand each could go in either order.
-        while (lazyPartsFetching() > ours) await pause(LOOK_MS);
+        while (lazyPartsWanted() > 0 || lazyPartsFetching() > ours) await pause(LOOK_MS);
         const { value: part } = next.next();
         if (!part) return;
         if (part.loaded !== null) continue;

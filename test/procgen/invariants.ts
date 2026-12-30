@@ -230,7 +230,8 @@ import {
 // park's seed early the way a `trainModel.ts`/`route.ts` import would.
 import { applyRidePose } from '../../src/entities/ridePose.ts';
 import { HAIR_STYLES } from '../../src/art/models/hair.ts';
-import { HAT_KINDS, createHat } from '../../src/art/models/hats.ts';
+import { HAT_KINDS } from '../../src/art/models/hats.ts';
+import { anyHat } from '../../scripts/lib/lateModels.mts';
 // `train/trainDimensions.ts` and `train/clearance.ts` rather than
 // `train/trainModel.ts` — issue #226: the numbers belong somewhere a test can
 // read them without loading three.js and the track builder. Checked rather than
@@ -7896,7 +7897,7 @@ function measureTallestSeatedChild(): { height: number; what: string } {
     if (bare.hairHidesHat) continue;
     for (const kind of HAT_KINDS) {
       const kid = createKid({ hairStyle: style });
-      kid.hatAnchor.add(createHat(kind).root);
+      kid.hatAnchor.add(anyHat(kind).root);
       kid.setHatWorn(true);
       pose(kid);
       const top = visibleTop(kid.root);

@@ -1,5 +1,6 @@
 import { createPet, KEEB_KERB_DISPLAY_NAME, KEEB_KERB_PET_BODY } from '../../../art/models/pets';
 import type { GameState } from '../../../state';
+import { drawnWith } from './drawnWith';
 import type { ShopItem } from './catalogue';
 
 /**
@@ -41,10 +42,9 @@ export const KEEB_KERB_PET: ShopItem = {
   kind: 'pet',
   category: 'pet',
   carryable: true,
-  model: () => createPet('keebKerb'),
+  ...drawnWith(KEEB_KERB_PET_BODY, () => createPet('keebKerb')),
   heldScale: 0.45,
   rare: false,
-  body: KEEB_KERB_PET_BODY,
 };
 
 /**

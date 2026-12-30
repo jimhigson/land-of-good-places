@@ -77,7 +77,8 @@ import { createMini } from '../src/art/models/mini.ts';
 import { createSpaceTurtle } from '../src/art/models/spaceTurtle.ts';
 import { createPet, PET_KINDS, PET_RENDER_HEIGHT, WIDTH_CAPPED_PETS, type PetHandle } from '../src/art/models/pets.ts';
 import { BALLOON_KINDS, createBalloon } from '../src/art/models/balloons.ts';
-import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
+import { HAT_KINDS } from '../src/art/models/hats.ts';
+import { anyHat, creatures, modelOf, toys } from './lib/lateModels.mts';
 import { createGlasses, GLASSES_KINDS } from '../src/art/models/glasses.ts';
 import { createLollipopTree, createPinkWall, createWoodWall } from '../src/art/models/props.ts';
 import { HAIR_STYLES } from '../src/art/models/hair.ts';
@@ -285,17 +286,17 @@ function collect(): Subject[] {
   // catalogue promises "origin at the base, facing +Z".
   for (const item of [...SHOP_ITEMS, ...EGG_PRIZES]) {
     const anchored = item.id.startsWith('hat.') || item.id.startsWith('gear.');
-    add(item.id, item.model(), anchored ? 'anchor' : 'base');
+    add(item.id, modelOf(item), anchored ? 'anchor' : 'base');
   }
 
   // Variants the catalogue might only sample one of.
   for (const kind of PET_KINDS) add(`pet.${kind}`, createPet(kind));
-  for (const kind of HAT_KINDS) add(`hat.${kind}`, createHat(kind), 'anchor');
+  for (const kind of HAT_KINDS) add(`hat.${kind}`, anyHat(kind), 'anchor');
   // Same family as hats: origin is the point that mounts on the wearer
   // (`kid.glassesAnchor`), not the ground.
   for (const kind of GLASSES_KINDS) add(`glasses.${kind}`, createGlasses(kind), 'anchor');
   for (const kind of BALLOON_KINDS) {
-    add(`balloon.${kind}`, createBalloon(kind));
+    add(`balloon.${kind}`, createBalloon(toys(), kind));
   }
 
   // The characters, which are not for sale.
@@ -337,16 +338,16 @@ function collect(): Subject[] {
   // only: their bases are sunk 0.05 m by design so no face shares the floor's
   // plane (`check:coplanar`), which is a contract about the hall, not about
   // the asset's origin.
-  for (const colourway of ['mint', 'coral', 'rainbow'] as const) add(`pet.snake.${colourway}`, createPetSnake(colourway));
-  add('reptile.croc', createCroc(1));
-  add('reptile.tortoise', createTortoise(2));
-  add('reptile.tortoise.small', createTortoise(3, 0.42));
-  add('reptile.chameleon', createChameleon(4));
-  add('reptile.frog', createFrog(5));
-  add('reptile.gecko', createGecko(6));
-  add('reptile.skink', createSkink(7));
-  add('reptile.iguana', createIguana(8));
-  add('reptile.egg', createEgg(9, false));
+  for (const colourway of ['mint', 'coral', 'rainbow'] as const) add(`pet.snake.${colourway}`, createPetSnake(creatures(), colourway));
+  add('reptile.croc', createCroc(creatures(), 1));
+  add('reptile.tortoise', createTortoise(creatures(), 2));
+  add('reptile.tortoise.small', createTortoise(creatures(), 3, 0.42));
+  add('reptile.chameleon', createChameleon(creatures(), 4));
+  add('reptile.frog', createFrog(creatures(), 5));
+  add('reptile.gecko', createGecko(creatures(), 6));
+  add('reptile.skink', createSkink(creatures(), 7));
+  add('reptile.iguana', createIguana(creatures(), 8));
+  add('reptile.egg', createEgg(creatures(), 9, false));
   // The exterior's origin is the ground under the plinth; the arch's legs run
   // 0.1 m down into the plinth by design (their outline to 0.12), so only the
   // height half of the contract applies.
@@ -783,7 +784,7 @@ function checkPetKindsCoverTheCatalogue(): number {
   let asked = 0;
   for (const item of [...SHOP_ITEMS, ...EGG_PRIZES]) {
     if (item.kind !== 'pet') continue;
-    const handle = item.model() as AssetHandle & Partial<Pick<PetHandle, 'kind' | 'displayName'>>;
+    const handle = modelOf(item) as AssetHandle & Partial<Pick<PetHandle, 'kind' | 'displayName'>>;
     const species = handle.kind;
     handle.dispose?.();
     if (typeof species !== 'string' || typeof handle.displayName !== 'string') continue;

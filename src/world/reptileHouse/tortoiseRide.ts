@@ -4,6 +4,7 @@ import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { pressZone, type InteractZone } from '../interact';
 import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
+import type { ReptileCreatures } from '../../art/models/reptileCreaturesAssets';
 import { createTortoise, type TortoiseHandle } from '../../art/models/reptiles';
 import type { ReptileProps } from './props';
 import { REPTILE_INNER_X, REPTILE_INNER_Z } from './shell';
@@ -121,11 +122,11 @@ export class TortoiseRide {
   private phase = 0;
   private yaw = (TORTOISE_RIDE_PARK.facing * Math.PI) / 180;
 
-  constructor(root: Group, props: ReptileProps, controls: InteriorControls) {
+  constructor(root: Group, creatures: ReptileCreatures, props: ReptileProps, controls: InteriorControls) {
     this.root = root;
     this.props = props;
     this.controls = controls;
-    this.tortoise = createTortoise(2024, TORTOISE_RIDE_SCALE);
+    this.tortoise = createTortoise(creatures, 2024, TORTOISE_RIDE_SCALE);
     this.tortoise.root.name = 'reptile.tortoise-ride';
     root.add(this.tortoise.root);
     // The seat: on top of the shell, a little back of its middle, so she sits
