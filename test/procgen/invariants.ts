@@ -81,6 +81,7 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
+import { altitude } from '../../src/world/geo/ground.ts';
 import {
   DrawnSurface,
   drawnFarTrees,
@@ -15630,7 +15631,7 @@ function pathUses(facts: ParkFacts): PathUse[] {
     // Its lowest tread: the flight's own foundation goes on down into the ground.
     let foot = { up: Infinity, x: 0, z: 0 };
     eachDrawnVertex(flight, null, (vertex) => {
-      const up = vertex.y - terrainHeight(vertex.x, vertex.z);
+      const up = altitude(Geo.fromWorldVector(vertex));
       if (up > 0.05 && up < foot.up) foot = { up, x: vertex.x, z: vertex.z };
     });
     uses.push({ id, x: foot.x, z: foot.z, reach });

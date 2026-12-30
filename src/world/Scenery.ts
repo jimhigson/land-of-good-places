@@ -1674,6 +1674,7 @@ function placeOnWall(run: WallRun, height: number, position: Vector3, quaternion
     const t = k / WALL_LOOKS;
     const x = x1 + (x2 - x1) * t;
     const z = z1 + (z2 - z1) * t;
+    // flat-ok: a straight line's own y part of the way along, set against the ground under it there
     into = Math.max(into, (_wallFrom.y + (_wallTo.y - _wallFrom.y) * t - terrainHeight(x, z)) * _wallUp.y);
   }
   const along = _wallTo.sub(_wallFrom).normalize();

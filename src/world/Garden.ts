@@ -295,6 +295,7 @@ type Corners = [number, number, number];
 /** Twice a triangle's area in plan: positive if it is wound to face the sky. */
 function facesSky(plan: readonly Vector2[], a: number, b: number, c: number): number {
   const [p, q, r] = [plan[a] as Vector2, plan[b] as Vector2, plan[c] as Vector2];
+  // flat-ok: a plan's own two axes, x and z; no height in it
   return (q.y - p.y) * (r.x - p.x) - (q.x - p.x) * (r.y - p.y);
 }
 
@@ -310,6 +311,7 @@ function joinNearest(plan: readonly Vector2[], triangles: Corners[]): void {
   triangles.forEach((_unused, t) => enter(t));
   const angleAt = (a: number, b: number, c: number): number => {
     const [o, p, q] = [plan[a] as Vector2, plan[b] as Vector2, plan[c] as Vector2];
+    // flat-ok: a plan's own two axes, x and z; no height in it
     return Math.atan2(Math.abs((p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)), (p.x - o.x) * (q.x - o.x) + (p.y - o.y) * (q.y - o.y));
   };
   for (let turned = 1, pass = 0; turned > 0 && pass < 50; pass += 1) {
