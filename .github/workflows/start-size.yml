@@ -17,8 +17,8 @@ name: Start size
 # `fetch(…, { priority: 'low' })` is listed in the log and not counted. Only
 # `fetch` counts as that: a late script is fetched so first, and then imported.
 #
-# **There is a limit**, `maxBytes` in the journey, and it is red above it. Main
-# was 4,683,448 bytes on 30 Dec 2026 and this is 2 % more: room for ordinary
+# **There is a limit**, `maxBytes` in the journey, and it is red above it. It
+# was 4,524,763 bytes on 30 Dec 2026 and this is 2 % more: room for ordinary
 # work, not for another model the park cannot open without. Over it, have
 # something come later instead (`src/world/LazyPart.ts`).
 on:
@@ -88,5 +88,5 @@ jobs:
               { "goto": "/?seed=5" },
               { "script": "for (const draw of ['drawArrays', 'drawElements', 'drawRangeElements', 'drawArraysInstanced', 'drawElementsInstanced']) WebGL2RenderingContext.prototype[draw] = () => {}" },
               { "click": ".charcreate-go" },
-              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000, "maxBytes": 4780000 }
+              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000, "maxBytes": 4615000 }
             ]
