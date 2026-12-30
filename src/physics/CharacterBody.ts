@@ -1840,9 +1840,8 @@ export class CharacterBody {
   /**
    * Moved out of anything overlapping her by more than the skin: something
    * moved into her (the train, a lift's car, a landing owl). Each round takes
-   * the deepest overlap out along its own normal — of the world's solids
-   * first, and of people only once she is in none of those. And nobody stops
-   * her leaving a solid: people give way. Wedged between a pet and the ferris
+   * the deepest overlap out along its own normal, and nobody stops her leaving
+   * one of the world's solids: people give way. Wedged between a pet and the ferris
    * wheel's low brace, her own move put her 2 cm into the brace, and the pet a
    * centimetre behind her stopped every push out of it, so she stayed in it
    * until he walked off (check:exits, 30 Dec 2026).
@@ -1862,10 +1861,8 @@ export class CharacterBody {
         this.capsule,
         (other) => {
           const contact = this.collider.contactCollider(other, 0);
-          if (!contact || contact.distance >= -PUSH_SLOP) return true;
-          const solid = !isPerson(other);
-          if (solid === inSolid ? contact.distance < deepest : solid) {
-            inSolid = solid;
+          if (contact && contact.distance < deepest) {
+            inSolid = !isPerson(other);
             deepest = contact.distance;
             nx = contact.normal1.x;
             ny = contact.normal1.y;
