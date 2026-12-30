@@ -619,8 +619,8 @@ function lampSpots(pass: CastlePass): LampSpot[] {
     return { x: from, y: BEAM_LOW, z: pass.zAt(from) + off, at: new Vector3(x, y, z), ...look };
   };
   return [
-    // From a little to his own side of the track, so that his shadow falls out along the stage beside him, where the riders see it.
-    ...knightSpots(pass).map(({ x, z }, i) => lamp(x * pass.along, 0.5 * Math.sign(z - pass.zAt(x)), x, z, SHOW_STAGE_Y + 0.9, { spread: 0.5, bright: 1.7, knight: i })),
+    // From before him and a step nearer the track, so that his shadow falls out along the stage beside him, where the riders see it.
+    ...knightSpots(pass).map(({ x, z }, i) => lamp(x * pass.along, (FRONT_ROW - 1.25) * Math.sign(z - pass.zAt(x)), x, z, SHOW_STAGE_Y + 1.35, { spread: 0.52, bright: 1.7, knight: i })),
     ...suitSpots(pass).map(({ x, z }) => lamp(x * pass.along, -0.55 * Math.sign(z - pass.zAt(x)), x, z, SHOW_STAGE_Y + 1.35, { spread: 0.3, bright: 0.38 })),
     ...([
       [-1.4, 6.8, 1.2, 0.36],

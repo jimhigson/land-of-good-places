@@ -51,6 +51,8 @@ import { TRAIN_SEAT_ALONG } from '../src/world/coaster/Coaster.ts';
 import { AWAY, EASE, PAUSE_SECONDS, type HallRun } from '../src/world/coaster/hallRun.ts';
 import type { CastleDoors, Flier } from '../src/world/building/castleShow/CastleDoors.ts';
 import { wholeThing } from '../src/world/building/castleShow/props.ts';
+import { RAIL_GAUGE, RAIL_RADIUS } from '../src/world/coaster/cruiserDimensions.ts';
+import { drawnOnSphere, railFrameAt } from '../src/world/rail/sweptRail.ts';
 import { castlePass } from '../src/world/building/castleShow/pass.ts';
 import { castleToWorld, worldToCastle } from '../src/world/building/layout.ts';
 
@@ -672,7 +674,8 @@ function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
     const covered = new Uint8Array(wide * tall);
     for (const triangle of [...own().flat(), ...beam, ...rails]) {
       const [a, b, c] = triangle.map((corner) => worldToCastle(corner, new Vector3())) as [Vector3, Vector3, Vector3];
-      if (Math.min(a.x * out, b.x * out, c.x * out) < CASTLE_INNER_X || Math.max(a.x * out, b.x * out, c.x * out) > CASTLE_OUTER_X + 0.45) continue;
+      // What is in the hole or in front of it: a rail's triangles are long, and go on past it both ways.
+      if (Math.max(a.x * out, b.x * out, c.x * out) < CASTLE_INNER_X || Math.min(a.x * out, b.x * out, c.x * out) > CASTLE_OUTER_X + 0.24) continue;
       const area = (b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y);
       if (Math.abs(area) < 1e-9) continue;
       const cell = (value: number, from: number): number => (value - from) / CELL - 0.5;
@@ -685,22 +688,42 @@ function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
         }
       }
     }
+    // Looked at end on, a rail is only the ring round its middle: it is as good as solid.
+    const drawnTrack = drawnOnSphere(world.coaster.route);
+    const frame = { position: new Vector3(), forward: new Vector3(), side: new Vector3(), up: new Vector3() };
+    let nearest = opening.trackAt;
+    for (let off = -2; off <= 2; off += 0.01) {
+      const away = (d: number): number => Math.abs(worldToCastle(drawnTrack.pointAt(world.coaster.route.wrap(d), new Vector3()), new Vector3()).x * out - CASTLE_OUTER_X - 0.1);
+      if (away(opening.trackAt + off) < away(nearest)) nearest = opening.trackAt + off;
+    }
+    railFrameAt(drawnTrack, world.coaster.route.wrap(nearest), frame);
+    for (const side of [-1, 1]) {
+      const rail = worldToCastle(frame.position.clone().addScaledVector(frame.side, (side * RAIL_GAUGE) / 2), new Vector3());
+      for (let i = 0; i < wide; i += 1) for (let j = 0; j < tall; j += 1) {
+        if (Math.hypot(opening.minZ + (i + 0.5) * CELL - rail.z, WINDOW_SILL_Y + (j + 0.5) * CELL - rail.y) <= RAIL_RADIUS) covered[i * tall + j] = 1;
+      }
+    }
     // The biggest square with nothing in it.
     const square = new Uint16Array(wide * tall);
     let widest = 0;
+    let where = '';
     for (let i = 0; i < wide; i += 1) for (let j = 0; j < tall; j += 1) {
       const here = i * tall + j;
       if (covered[here]) continue;
       square[here] = i && j ? 1 + Math.min(square[here - 1]!, square[here - tall]!, square[here - tall - 1]!) : 1;
-      widest = Math.max(widest, square[here]!);
+      if (square[here]! > widest) {
+        widest = square[here]!;
+        where = `, ${((i + 1) * CELL + opening.minZ - opening.trackZ).toFixed(2)} m beside the track's middle and ${((j + 1) * CELL + WINDOW_SILL_Y - opening.trackY).toFixed(2)} m over it`;
+      }
     }
     const name = `the ${opening.wall} doorway`;
-    said(`  ${name}, as drawn: of ${(STEPS + 1) * 2} ways a leaf can stand, ${inTrack} are through the track (${rails.length} triangles of it near) and ${inBeam} through the beam; ${inTrain} of ${looked} places a train can be in has it in a leaf or the beam; shut, the widest gap is ${widest} cm.`);
+    said(`  ${name}, as drawn: of ${(STEPS + 1) * 2} ways a leaf can stand, ${inTrack} are through the track (${rails.length} triangles of it near) and ${inBeam} through the beam; ${inTrain} of ${looked} places a train can be in has it in a leaf or the beam; shut, the widest gap is ${widest} cm${where}.`);
     if (rails.length < 100 || looked < 20) wrong.push(`${name}: found ${rails.length} triangles of track and ${looked} places for a train, so this shows nothing`);
     if (inTrack > 0) wrong.push(`${name}: a leaf goes through the track in ${inTrack} of ${(STEPS + 1) * 2} ways it can stand`);
     if (inBeam > 0) wrong.push(`${name}: a leaf goes through the beam in ${inBeam} of ${(STEPS + 1) * 2} ways it can stand`);
     if (inTrain > 0) wrong.push(`${name}: a car goes through a leaf or the beam`);
-    if (widest > 3) wrong.push(`${name}: shut, a gap ${widest} cm wide shows daylight`);
+    // Against each rail, where a car's wheels run, a leaf cannot come any nearer and still swing.
+    if (widest > 4) wrong.push(`${name}: shut, a gap ${widest} cm wide shows daylight`);
   });
   show.update(0, farOff, null);
 }

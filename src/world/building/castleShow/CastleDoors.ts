@@ -30,11 +30,13 @@ const HER_FASTEST = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
 /** Air round a leaf that fills its half of the doorway, metres. */
 const GAP = 0.008;
 /** Air between a leaf and the track that goes through it, metres. */
-const TRACK_GAP = 0.015;
+const TRACK_GAP = 0.01;
 /** Across the track from its middle, metres: just inside the rails, and just outside the wheels that run beside them (`cruiser_car`); and how far under the rails' middles those hang, with air to spare. */
 const WHEELS = { from: 0.46, to: 0.755, drop: 0.045 } as const;
 /** How far the beam under the track goes on down behind the leaves, so that there is no seeing in under it. */
 const BEAM_LAP = 0.12;
+/** How far behind the front of the doors the beam's tongue ends: level with their planks, metres. */
+const TONGUE_FROM = 0.07;
 /** Never opened further than this, nor so far that a leaf touches a corner tower. */
 const WIDEST = (168 * Math.PI) / 180;
 
@@ -407,6 +409,14 @@ function carrier({ opening, leaves }: Doorway, slot: Slot, thick: number, route:
     if (i < 4) side(at(front, dip, b), at(front, top, b), at(back, top, c), at(back, dip, c), high === top ? across : across.clone().negate());
   });
   side(at(front, low, 0), at(front, low, wide), at(back, low, wide), at(back, low, 0), down);
+  // Between the rails, a tongue out into the slot: from the ride, looking down, there is no seeing over the beam and out.
+  const under = GAP + slot.low * tall + 0.025;
+  const [l0, r0, l1, r1] = [edge(TONGUE_FROM, -from), edge(TONGUE_FROM, from), edge(front, -from), edge(front, from)];
+  side(at(TONGUE_FROM, top, l0), at(TONGUE_FROM, top, r0), at(front, top, r1), at(front, top, l1), up);
+  side(at(TONGUE_FROM, under, l0), at(TONGUE_FROM, under, r0), at(front, under, r1), at(front, under, l1), down);
+  side(at(TONGUE_FROM, under, l0), at(TONGUE_FROM, top, l0), at(TONGUE_FROM, top, r0), at(TONGUE_FROM, under, r0), outwards);
+  side(at(TONGUE_FROM, under, l0), at(TONGUE_FROM, top, l0), at(front, top, l1), at(front, under, l1), across.clone().negate());
+  side(at(TONGUE_FROM, under, r0), at(TONGUE_FROM, top, r0), at(front, top, r1), at(front, under, r1), across);
   return corners;
 }
 
