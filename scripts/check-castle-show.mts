@@ -348,7 +348,7 @@ said(`${tries - through} of ${tries} times a car put her aside rather than going
     });
     said(`  alone, ${what}: ${inThere.toFixed(1)} s in the hall, ${all.toFixed(1)} s from slowing down to its own speed again; stood ${stood.map(({ stop, seconds }) => `${seconds.toFixed(1)} s at knight ${stop + 1}`).join(', ')}.`);
     if (stood.map(({ stop }) => stop).join() !== '0,1,2,3,4,5') wrong.push(`${what}: it pauses at knights ${stood.map(({ stop }) => stop + 1).join(', ') || 'none'}, not at all six in order`);
-    if (stood.some(({ seconds }) => seconds < PAUSE_SECONDS - 0.2 || seconds > PAUSE_SECONDS + 0.8)) wrong.push(`${what}: it does not stand about ${PAUSE_SECONDS} s at each`);
+    if (stood.some(({ seconds }) => seconds < PAUSE_SECONDS - 0.2 || seconds > PAUSE_SECONDS + 0.8 + dt)) wrong.push(`${what}: it does not stand about ${PAUSE_SECONDS} s at each`);
   }
   for (let d = 0; d < route.length; d += 0.5) {
     if (off(d) < EASE + 26 || route.wrap(ride.trainStop() - d) < 25) continue;

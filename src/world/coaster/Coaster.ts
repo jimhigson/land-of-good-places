@@ -57,7 +57,6 @@ import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART
 // A type only: the model itself is a chunk of its own, fetched with the game (`cruiserCarModel.ts`).
 import type { CruiserCarPaint } from '../../art/models/cruiserCar';
 import { CRUISER_CAR_MODEL } from './cruiserCarModel';
-import { ART } from '../../art/style/artPalette';
 import { KID_HIP_HEIGHT } from '../../art/models/kid';
 import {
   drawnOnSphere,
@@ -156,7 +155,6 @@ const CAR_PAINT: readonly CruiserCarPaint[] = [
   { tub: PALETTE.markerPink },
   { tub: PALETTE.markerLemon, trim: PALETTE.markerSky },
   { tub: PALETTE.leafDeep, seats: PALETTE.markerPink },
-  { tub: ART.jumperRed },
 ];
 
 /**
@@ -176,6 +174,9 @@ const SKYRIDE_CAR_THING: ModelThing = {
  * {@link CAR_PAINT}. They run in block sections, as a real coaster's do: one
  * stands in the station, the others go round spaced apart, and a car coming
  * home queues just short of the station until it is clear.
+ *
+ * Three, as the castle's hall takes one at a time for as long as its pauses
+ * last: a fourth carries no more children, and stands half a minute of every lap.
  */
 export const CAR_COUNT = CAR_PAINT.length;
 /**
@@ -620,7 +621,7 @@ export class Coaster implements GameSystem {
       slows: BRAKES_FROM,
     });
     // No sooner than the castle takes them, one at a time: else they would wait outside it on every lap.
-    this.headway = Math.max(this.lapSeconds() / CAR_COUNT, (this.hall?.block ?? 0) + 2);
+    this.headway = Math.max(this.lapSeconds() / CAR_COUNT, (this.hall?.block ?? 0) + 1);
 
     // --- the cars --------------------------------------------------------
     // All queued at the station to begin with, the first in it: they set off
@@ -1510,7 +1511,7 @@ export class Coaster implements GameSystem {
    * button, all read as one press by `Game.tick`. She is put down on the deck
    * by the door, exactly as at the end of a lap, and walks down herself
    * ({@link letHerOff}, the one way her ride ends). Her car runs on round
-   * empty rather than jumping home: with four on the loop, home may have a car
+   * empty rather than jumping home: with others on the loop, home may have a car
    * standing in it.
    */
   endRide(): void {

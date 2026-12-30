@@ -31,8 +31,8 @@ export const PAUSE_SECONDS = 1.7;
 export const EASE = 18;
 /** How far after it is back to its own speed. */
 export const AWAY = 12;
-/** How far before that, metres, it starts to slow for a train still in there. */
-const WAITS_OVER = 25;
+/** It starts to slow for a train still in there as far before that as brings it to a stand at about this, m/s². */
+const WAITS_AT = 1;
 /** The hardest a car is pushed on the way, m/s². */
 const PUSH = 2.4;
 /** It takes at least this long from one knight to the next, seconds: her view turns from one to the other. */
@@ -48,6 +48,10 @@ const KNIGHT_HALF = 0.78;
 const BESIDE_HIM = 0.06;
 /** The most her view turns to a knight, radians: she stands no nearer one than has him whole in an upright phone's picture with it. */
 const TURNS_TO = (14 * Math.PI) / 180;
+/** …and the most where the track bends so much in there that no place has him whole with less. */
+const TURNS_AT_MOST = (23 * Math.PI) / 180;
+/** The quickest it turns from one to the next, radians a second. */
+const TURNS_BY = (27 * Math.PI) / 180;
 /** Half of what an upright phone shows from side to side on a ride, radians: 390 by 844, 96 degrees up and down (`fitCameraToViewport`). */
 const HALF_A_PHONE = Math.atan(Math.tan((48 * Math.PI) / 180) * (390 / 844));
 
@@ -169,8 +173,8 @@ export class HallRun {
     const before = route.wrap(span.from - how.station) - how.spacing;
     const after = route.wrap(how.station - span.to) - how.slows;
     const ease = clamp(before * 0.45, 2, EASE);
-    this.waitsOver = clamp(before * 0.45, 2, WAITS_OVER);
     this.waitAt = route.wrap(span.from - ease);
+    this.waitsOver = clamp(before * 0.45, 2, SHORT + (this.ownSpeed(this.waitAt) ** 2) / (2 * WAITS_AT));
     this.long = route.wrap(span.to - this.waitAt) + clamp(after, 2, AWAY);
     this.first = route.wrap(stops[0]!.at - this.waitAt);
     this.last = route.wrap(stops.at(-1)!.at - this.waitAt);
@@ -181,11 +185,16 @@ export class HallRun {
       legs.push({ begins, takes, from, glide });
       begins += takes;
     };
-    stops.forEach(({ at }, i) => {
+    stops.forEach((stop, i) => {
+      const { at } = stop;
       const from = route.wrap(at - this.waitAt);
       then(from, null);
       const next = stops[i + 1];
-      if (next) then(from, glideOver(route.wrap(next.at - at), 0, 0, 0, 0, BETWEEN));
+      if (!next) return;
+      const long = route.wrap(next.at - at);
+      const swing = Math.abs(turnTo(next, HALF_A_PHONE) - turnTo(stop, HALF_A_PHONE)) / (long - TURNS_FROM - TURNED_BY);
+      // A glide's quickest is 15/8 of its middling speed.
+      then(from, glideOver(long, 0, 0, 0, 0, Math.max(BETWEEN, (swing * long * 15) / 8 / TURNS_BY)));
     });
     this.leavesLast = begins;
     const out = this.waitAt + this.long;
@@ -258,12 +267,10 @@ export class HallRun {
     const at = this.past(distance);
     if (at < 0 || at > this.last + LETS_GO) return 0;
     let was = { at: this.first - LETS_GO, turn: 0 };
-    for (const { at: stop, bearing, away } of this.stops) {
-      const room = Math.max(0, half - Math.atan(KNIGHT_HALF / away) - BESIDE_HIM);
-      const here = { at: this.route.wrap(stop - this.waitAt), turn: clamp(Math.sign(bearing) * Math.max(0, Math.abs(bearing) - room), -TURNS_TO, TURNS_TO) };
-      // There a little before it stands, so he is whole in the picture as his light comes on.
-      const by = here.at - 0.35;
-      if (at < here.at) return was.turn + (here.turn - was.turn) * (was.turn === 0 ? smoothstep(was.at, by, at) : clamp((at - was.at - 0.15) / (by - was.at - 0.15), 0, 1));
+    for (const stop of this.stops) {
+      const here = { at: this.route.wrap(stop.at - this.waitAt), turn: turnTo(stop, half) };
+      const by = here.at - TURNED_BY;
+      if (at < here.at) return was.turn + (here.turn - was.turn) * (was.turn === 0 ? smoothstep(was.at, by, at) : clamp((at - was.at - TURNS_FROM) / (by - was.at - TURNS_FROM), 0, 1));
       was = here;
     }
     return was.turn * smoothstep(this.last + LETS_GO, this.last, at);
@@ -333,12 +340,22 @@ const APART = 1.5;
 /** How far before the first knight, and past the last, her view starts to turn and is back, metres. */
 const LETS_GO = 5;
 
+/** How far past one knight her view leaves him, and how far short of the next it has him whole, as his light comes on, metres. */
+const TURNS_FROM = 0.15;
+const TURNED_BY = 0.35;
+
+/** How far to her right her view is turned at a knight, radians, in a picture that shows `half` to either side. */
+function turnTo({ bearing, away }: KnightStop, half: number): number {
+  const room = Math.max(0, half - Math.atan(KNIGHT_HALF / away) - BESIDE_HIM);
+  return clamp(Math.sign(bearing) * Math.max(0, Math.abs(bearing) - room), -TURNS_AT_MOST, TURNS_AT_MOST);
+}
+
 /** For a car put down past the first knight: no glide in. */
 const STANDS: Glide = { long: 0, takes: 0, c: [0, 0, 0, 0, 0, 0] };
 
 /**
  * Where a train stands for each knight: with her inside the doors, and as near him as has him whole in an upright phone's
- * picture without her view turning further than {@link TURNS_TO}.
+ * picture without her view turning further than {@link TURNS_TO}, or as little further as can be.
  */
 function knightStops(route: CoasterRoute, eyeAhead: number): KnightStop[] {
   const span = route.castleSpan;

@@ -36,7 +36,7 @@ const { world } = buildHeadlessPark();
 
 const lifts = (dt: number): void => world.rideLifts.update(dt);
 /** Seconds from her car stopping behind another to her feet on the platform: at most this. */
-const LIMITS: Readonly<Record<InTheStation, number>> = { empty: 10, 'a child getting in': 20, 'three empty ones ahead of hers': 30 };
+const LIMITS: Readonly<Record<InTheStation, number>> = { empty: 10, 'a child getting in': 20, 'every other one empty ahead of hers': 30 };
 /** As near as two of its trains come: `Coaster`'s own spacing, read off the queue the ride opens with. */
 const spacing = inside(world.coaster).route.wrap(inside(world.coaster).cars[0]!.distance - inside(world.coaster).cars[1]!.distance);
 if (!(spacing > 5 && spacing < 20)) throw new Error(`check:station-move-up: the Skyride opens with its trains ${spacing} m apart, which is no queue`);
@@ -50,7 +50,8 @@ for (const lingers of [5, 60]) {
   const ran = runSkyride(world.coaster, lifts, HOURS * 3600, 9, lingers, 7);
   const longest = Math.max(0, ...ran.waits);
   const what = `Skyride, ${HOURS} h with nine children, her ${lingers} s at most on the platform`;
-  say(ran.laps > HOURS * 150 && ran.rides > HOURS * 20, `${what}: it never stops for good (${ran.laps.toFixed(0)} laps, ${ran.rides} rides)`);
+  // The castle takes them one at a time, so that is how often they can go; nine in ten of it, as she keeps one standing now and then.
+  say(ran.laps > (0.9 * HOURS * 3600) / inside(world.coaster).headway && ran.rides > HOURS * 20, `${what}: it never stops for good (${ran.laps.toFixed(0)} laps, ${ran.rides} rides)`);
   say(longest <= LIMITS['a child getting in'], `${what}: her car waited behind another ${ran.waits.length} times, ${longest.toFixed(1)} s at the longest`);
   say(ran.childrenWait <= 25, `${what}: children waited ${ran.childrenWait.toFixed(1)} s at the longest`);
   say(ran.offeredFor >= TIME_TO_CHOOSE - 0.1, `${what}: a car offered to her stood ${ran.offeredFor === Infinity ? 'until she took it, always' : `${ran.offeredFor.toFixed(1)} s at the least`}`);

@@ -16,6 +16,7 @@ export interface Inside {
   readonly herCar: Car | null;
   readonly route: { readonly length: number; wrap(d: number): number };
   sinceDispatch: number;
+  readonly headway: number;
   readonly move: unknown;
   readonly riders: { hopping(car: Car): boolean };
   trainStop(): number;
@@ -201,7 +202,7 @@ export function runSkyride(ride: Coaster, step: (dt: number) => void, seconds: n
 }
 
 /** How a car stands in the station as hers comes in behind it. */
-export type InTheStation = 'empty' | 'a child getting in' | 'three empty ones ahead of hers';
+export type InTheStation = 'empty' | 'a child getting in' | 'every other one empty ahead of hers';
 
 /**
  * **The one moment the rule is about, set out**: a car just in, the one before
@@ -213,7 +214,7 @@ export function heldBehind(ride: Coaster, step: (dt: number) => void, scene: InT
   const her = stubPlayer();
   ride.attachPlayer(her as never);
   const { cars, route } = inside(ride);
-  const crowd = scene === 'a child getting in' ? stubCrowd(4, random, cruiserService()!.foot) : [];
+  const crowd = scene === 'a child getting in' ? stubCrowd(8, random, cruiserService()!.foot) : [];
   let elapsed = 0;
   let leftHopping = false;
   const frame = (): void => {
@@ -242,16 +243,16 @@ export function heldBehind(ride: Coaster, step: (dt: number) => void, scene: InT
     car.speed = 0;
     if (car !== hers) for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] !== 'claimed') car.seats[i] = 'empty';
   };
-  const ahead = scene === 'three empty ones ahead of hers' ? 3 : 1;
+  const ahead = scene === 'every other one empty ahead of hers' ? others.length : 1;
   if (scene === 'a child getting in') {
     // Children are on the platform before it comes in, and one starts for it.
-    others.forEach((car, i) => put(car, route.length / 2 + i * spacing, 'coasting'));
-    put(hers, route.length / 2 - spacing * 2, 'coasting');
+    others.forEach((car, i) => put(car, -spacing * (i + 2), 'chain'));
+    put(hers, -spacing, 'chain');
     until(() => ride.riderPhases().includes('waiting'), 60);
     put(others[0]!, 0, 'station');
     until(() => others[0]!.seats.includes('claimed'), 20);
     put(others[1]!, -spacing, 'chain');
-    put(others[2]!, route.length / 2, 'coasting');
+    if (others[2]) put(others[2], route.length / 2, 'coasting');
   } else {
     others.forEach((car, i) => (i < ahead ? put(car, i * spacing, i === 0 ? 'station' : 'braking') : put(car, -spacing - (i - ahead) * 40, 'chain')));
   }
