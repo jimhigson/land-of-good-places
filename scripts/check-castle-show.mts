@@ -20,7 +20,7 @@
  *    keep clear of every car of every train at any frame rate and when the clock
  *    jumps, shut again behind it, and touch nothing else in the park;
  *    and **no leaf goes through the track**, the beam or a car, drawn triangle by drawn
- *    triangle, at any moment of its swing; shut, there is no daylight;
+ *    triangle, at any moment of its swing; shut, there is no daylight; and each is solid where it hangs from the start;
  * 7. they are wide for her before she is there, however fast she flies, never
  *    touch her while they move, never shut on her, and let her out again.
  * 8. **the knights are lit, and wave, one at a time**, in order: each as a train
@@ -80,6 +80,13 @@ if (!pass) {
 }
 const physics = world.physics;
 physics.flush();
+// Before any step of the engine's: every leaf is solid where it hangs, or the park is asked with holes in the castle.
+physics.world.forEachCollider((collider) => {
+  const mover = physics.moverOf(collider);
+  if (!mover || physics.infoOf(collider)?.what !== 'castle door') return;
+  const off = new Vector3().copy(mover.body.translation()).distanceTo(new Vector3().setFromMatrixPosition(mover.object.matrixWorld));
+  if (off > 0.01) wrong.push(`a castle door is made solid ${off.toFixed(2)} m from where it hangs`);
+});
 show.root.updateMatrixWorld(true);
 const at = (x: number, y: number, z: number): Vector3 => castleToWorld(new Vector3(x, y, z), new Vector3());
 
