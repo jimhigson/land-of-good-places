@@ -461,7 +461,7 @@ try {
   console.log(`check:selfie — in sight all the way in, least of her head: ${sights.map(({ place, steps }) => `${place} ${(Math.min(...steps.slice(1).map(([, head]) => head)) * 100).toFixed(0)}%`).join(', ')}`);
 
   for (const { path, holder } of [
-    { path: 'skyride', holder: 'the Skyride' },
+    { path: 'skyride', holder: 'the coaster' },
     { path: 'fireworks', holder: 'the fireworks' },
   ]) {
     await page.goto(`${BASE}/${path}?seed=${CANONICAL_PARK_SEED}`);
@@ -472,8 +472,7 @@ try {
       const { game } = seen;
       const ride = (seen.ride = { frames: 0, stopped: 0, held: [] as string[], moved: 0 });
       if (broken === 'nosparks' && game.world.fireworks) {
-        const show = game.world.fireworks;
-        show.showSparks = () => (show.sparks.mesh.visible = false);
+        game.world.fireworks.sparks?.mesh.layers.disableAll();
       }
       let last: any = null;
       let during = false;
