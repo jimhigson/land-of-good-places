@@ -133,7 +133,8 @@ function pictureOf(kind: BurstKind, drawing: Drawing, shell: Shell, rng: Rng, ca
       width: (point.dot ?? 1) * 0.6,
       tail: 0.12,
       twinkle: calm ? 0 : rng.range(0.1, 1),
-      wind: 1,
+      // As far with the wind by then as the rest: what the air holds less goes less far with it.
+      wind: (FORMED - gone(HOLD, FORMED)) / (FORMED - gone(drag, FORMED)),
       piece: { shines: SHINES + rng.range(-0.25, 0.25), spoke: point.spoke ? [(point.spoke[0] * shell.size) / gone(HOLD, FORMED), (point.spoke[1] * shell.size) / gone(HOLD, FORMED)] : [0, 0] },
     });
   }
