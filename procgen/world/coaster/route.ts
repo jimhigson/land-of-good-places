@@ -308,23 +308,20 @@ export function stationStopOf(plan: SolvedRailRoute): { readonly x: number; read
  *
  * `to` may exceed the loop's length, meaning the stretch wraps through the
  * loop's start — which it is perfectly entitled to do, and getting that wrong
- * would silently carve the wrong half of the ride. Found by taking every
+ * would silently level the wrong half of the ride. Found by taking every
  * sample that lands inside the footprint and keeping the complement of the
  * **largest cyclic gap** between them, which is exact for the ordinary case of
  * one visit and degrades sanely to "the whole visit" if a loop ever managed two.
- * `inside` is the castle's footprint test; only `scripts/recarve-cruiser-window.mts`
- * passes another (the rigid castle's, to read the checked-in parks as solved).
  */
 export function spanInsideCastle(
   sampleAt: (distance: number, into: Vec2) => void,
   length: number,
-  inside: (x: number, z: number, pad: number) => boolean = insideCastleFootprint,
 ): { from: number; to: number } | null {
   const probe: Vec2 = { x: 0, z: 0 };
   const samples: number[] = [];
   for (let d = 0; d < length; d += 0.5) {
     sampleAt(d, probe);
-    if (inside(probe.x, probe.z, CASTLE_SPAN_PAD)) samples.push(d);
+    if (insideCastleFootprint(probe.x, probe.z, CASTLE_SPAN_PAD)) samples.push(d);
   }
   if (samples.length === 0) return null;
   let widestGap = -Infinity;
@@ -747,8 +744,9 @@ export function* coasterRouteBriefSearch(
     // it required. See `CASTLE_INFLUENCE` and `crossesTheCastle`.
     influences: [CASTLE_INFLUENCE],
     // With a raised station, the castle's level run may not reach its deck:
-    // the castle carve wins outright (`coasterProfileSearch`), so a window
-    // whose ramp reached the stop would tilt the deck she boards from.
+    // the castle wins outright (`gentleProfile.ts`), so a window whose level
+    // run reached the stop would lift the deck's track. And the ride over it
+    // must be a gentle one.
     satisfies: (candidate) => crossesTheCastle(candidate) && (options.stationPlotId === undefined || castleLeavesTheStationLevel(candidate)) && hasAGentleLine(candidate),
   };
 
@@ -964,8 +962,8 @@ function missedTheCastle(route: SolvedRailRoute, detail: string): RailRouteUnsol
   const { report } = route;
   const nearest = nearestApproachToTheCastle(route);
   return new CruiserMissedTheCastle(
-    `every closed loop the search found missed the castle (${report.satisfyRejects} ` +
-      `solved loop(s) rejected by crossesTheCastle over ${report.startPoseCount} start ` +
+    `every closed loop the search found missed the castle or had no gentle ride over it (${report.satisfyRejects} ` +
+      `solved loop(s) rejected over ${report.startPoseCount} start ` +
       `poses; the reported loop came nearest at (${nearest.x.toFixed(1)}, ${nearest.z.toFixed(1)})), ${detail}`,
     report,
   );
@@ -1052,7 +1050,6 @@ export function* coasterProfileSearch(
   // --- vertical: one gentle line ------------------------------------------
   const line = new GentleProfile(plan, stationS, spanInsideCastle((d, into) => plan.pointAt(d, into), plan.length));
   yield 0;
-  yield 0;
   const heights = line.float(rng);
   if (!heights) throw new RailRouteUnsolvable('the Skyride has no gentle line of heights over this route', plan.report);
   yield 0;
@@ -1065,9 +1062,9 @@ export function* coasterProfileSearch(
   // The span riders actually fly, in the metres every other consumer counts
   // in: `openingsFor`, the swept-car assert and the station-overlap check all
   // index the built curve, so this is measured on the built curve.
-  // Named apart from the plan's span, which the heights were made level over. These are two different measurements of the same stretch — plan
-  // metres run ~1.5% short of curve metres — and treating one as the other is a
-  // bug this file has already had.
+  // Not the plan's span, which the heights were made level over: plan metres
+  // run ~1.5% short of curve metres, and treating one as the other is a bug
+  // this file has already had.
   const builtCastleSpan = castleSpanOnCurve(curve, length);
   yield 0;
 
@@ -1094,14 +1091,13 @@ export function stationOnCurve(curve: CatmullRomCurve3, length: number, stall: {
 export function castleSpanOnCurve(
   curve: CatmullRomCurve3,
   length: number,
-  inside: (x: number, z: number, pad: number) => boolean = insideCastleFootprint,
 ): { from: number; to: number } | null {
   const built = new Vector3();
   return spanInsideCastle((d, into) => {
     curve.getPointAt(wrapAround(d, length) / length, built);
     into.x = built.x;
     into.z = built.z;
-  }, length, inside);
+  }, length);
 }
 
 /** The loop's highest point over the ground under it, metres. */

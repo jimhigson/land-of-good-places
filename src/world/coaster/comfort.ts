@@ -26,6 +26,10 @@ export const CRUISER_COMFORT = {
   push: 1.1,
   /** Quickest change of that push, m/s³. */
   jerk: 1.8,
+  /** And it does float: its highest is at least this far over its level run through the castle, metres. */
+  float: 1.5,
+  /** Level through the castle, where she looks at the knights: rise over run. */
+  hall: 0.01,
 } as const;
 
 /** The worst of each on a built loop, and how far along it is. */
@@ -34,8 +38,8 @@ export interface RideComfort {
   readonly bend: { readonly worst: number; readonly at: number };
   readonly push: { readonly worst: number; readonly at: number };
   readonly jerk: { readonly worst: number; readonly at: number };
-  /** Highest less lowest, metres from the planet's centre. */
-  readonly relief: number;
+  /** The steepest it is inside the castle, and its highest over there, metres; null where it goes round. */
+  readonly castle: { readonly slope: number; readonly float: number } | null;
 }
 
 /** How finely the loop is read, metres. */
@@ -74,16 +78,23 @@ export function rideComfort(route: CoasterRoute): RideComfort {
     for (let i = 1; i < n; i += 1) if (Math.abs(values[i]!) > Math.abs(values[at]!)) at = i;
     return { worst: Math.abs(values[at]!), at: at * step };
   };
+  const span = route.castleSpan;
+  let hall = 0;
+  if (span) {
+    const long = route.wrap(span.to - span.from);
+    for (let along = 0; along <= long; along += step) hall = Math.max(hall, Math.abs(slope[Math.round(route.wrap(span.from + along) / step) % n]!));
+  }
+  const middle = span ? height[Math.round(route.wrap(span.from + route.wrap(span.to - span.from) / 2) / step) % n]! : 0;
   return {
     slope: worst(slope),
     bend: worst(bend),
     push: worst(push),
     jerk: worst(jerk),
-    relief: Math.max(...height) - Math.min(...height),
+    castle: span ? { slope: hall, float: Math.max(...height) - middle } : null,
   };
 }
 
-/** Every way `route` is not gentle, said with its number and place; empty is a gentle ride. */
+/** Every way `route` is not the gentle ride it should be, said with its number and place; empty is a gentle ride. */
 export function roughPlaces(route: CoasterRoute): string[] {
   const felt = rideComfort(route);
   const said: string[] = [];
@@ -95,5 +106,11 @@ export function roughPlaces(route: CoasterRoute): string[] {
   say('quickest change of slope', felt.bend, CRUISER_COMFORT.bend, 'a metre');
   say('hardest push up or down', felt.push, CRUISER_COMFORT.push, 'm/s²');
   say('quickest change of push', felt.jerk, CRUISER_COMFORT.jerk, 'm/s³');
+  if (felt.castle && !(felt.castle.slope <= CRUISER_COMFORT.hall)) {
+    said.push(`the Skyride slopes ${felt.castle.slope.toFixed(4)} m a metre inside the castle, over ${CRUISER_COMFORT.hall}`);
+  }
+  if (felt.castle && !(felt.castle.float >= CRUISER_COMFORT.float)) {
+    said.push(`the Skyride's highest is ${felt.castle.float.toFixed(2)} m over its run through the castle, under ${CRUISER_COMFORT.float}: it does not float`);
+  }
   return said;
 }
