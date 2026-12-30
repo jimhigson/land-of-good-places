@@ -4421,7 +4421,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     raceCameraProblems,
     riderFace,
     castlePass,
-    cruiserStrikes: cruiserStrikes(world.coaster.route, world.coaster.group, [world.coaster.group]),
+    // The castle's doors as a train finds them: wide open.
+    cruiserStrikes: world.castleShow.doors.whileWide(() => cruiserStrikes(world.coaster.route, world.coaster.group, [world.coaster.group])),
     cruiserRouteGroundClearance,
     cruiserPylonTops,
     seed,

@@ -19,8 +19,10 @@ const route = park.world.coaster.route;
 const ignore = [park.world.coaster.group];
 
 const t0 = Date.now();
-const passed = thingsTheCruiserPasses(route, park.world.coaster.group, ignore);
-const strikes = cruiserStrikes(route, park.world.coaster.group, ignore);
+// The castle's doors as a train finds them: wide open (`check:castle-show` holds them to that).
+const doors = park.world.castleShow.doors;
+const passed = doors.whileWide(() => thingsTheCruiserPasses(route, park.world.coaster.group, ignore));
+const strikes = doors.whileWide(() => cruiserStrikes(route, park.world.coaster.group, ignore));
 console.log(`measured in ${Date.now() - t0} ms`);
 
 // Printed whether or not anything failed. A pass/fail alone would never tell

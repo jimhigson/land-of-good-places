@@ -6,11 +6,10 @@ import { BUILDING_SLAB, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIE
 import { KID_HEIGHT } from '../../../art/models/kidHeight';
 import type { Physics } from '../../../physics/Physics';
 import { CART_BODY_LENGTH } from '../../coaster/cart';
-import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y, type WallOpening } from '../../coaster/castleWindows';
+import { CASTLE_WINDOWS, SURROUND_PROUD, WINDOW_HEAD_Y, WINDOW_SILL_Y, type WallOpening } from '../../coaster/castleWindows';
 import type { CoasterRoute } from '../../coaster/route';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X, CASTLE_OUTER_Z, CASTLE_WALL_HEIGHT, TOWER_KEEPOUT_RADIUS } from '../cruiserWindow';
 import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
-import { SURROUND_PROUD } from '../Shell';
 import { showThing } from './props';
 
 /** A train's nose this far short of a doorway starts its doors; at {@link OPEN_BY} they stand wide, metres along the track. */
@@ -141,6 +140,19 @@ export class CastleDoors {
   /** As the castle's walls turn to glass, so do its doors (`buildingOccluder.ts`). */
   setFade(alpha: number): void {
     this.glass.set(alpha);
+  }
+
+  /** `ask` with every door standing wide, as a train finds them: for what sweeps the whole track at once. */
+  whileWide<T>(ask: () => T): T {
+    const was = this.doorways.map(({ open }) => open);
+    for (const doorway of this.doorways) doorway.open = 1;
+    if (this.leaves) this.pose();
+    try {
+      return ask();
+    } finally {
+      this.doorways.forEach((doorway, i) => (doorway.open = was[i]!));
+      if (this.leaves) this.pose();
+    }
   }
 
   /** Once a frame, after the trains have moved. `her`: her feet. */
