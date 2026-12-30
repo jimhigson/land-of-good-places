@@ -260,6 +260,20 @@ const letAnywhere = async (page: Page): Promise<void> => {
   if (BREAK === 'anywhere') await page.evaluate(() => void ((window as unknown as { game: any }).game.selfieMayStart = () => true));
 };
 
+/**
+ * Whether `page` draws the park. On a runner with no graphics card one drawn frame is seconds, and a ride comes to
+ * where it is wanted in hundreds of them: till there the game runs and its drawing is left out (`lib/drawing.mts`).
+ */
+const drawPark = async (page: Page, drawn: boolean): Promise<void> =>
+  page.evaluate(async (on) => {
+    const drawing = (window as unknown as { __drawing: { skipping: boolean } }).__drawing;
+    drawing.skipping = !on;
+    // The moving shadows and the lines come out of pictures of their own, drawn the frame before.
+    if (on) for (let i = 0; i < 4; i += 1) await new Promise(requestAnimationFrame);
+  }, drawn);
+/** Every page `page` opens from here on starts with the park not drawn. */
+const openUndrawn = (page: Page): Promise<unknown> => page.addInitScript(() => void ((window as unknown as { __drawing: { skipping: boolean } }).__drawing.skipping = true));
+
 const photo = (page: Page): Promise<unknown> => page.waitForSelector('.selfie-photo img', { timeout: WAIT_MS });
 /** Every shot of the shutter there has been: `Selfie.take`, counted. */
 const shots = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { shots?: number }).shots ?? 0);
@@ -297,22 +311,28 @@ const over = async (page: Page, how: string): Promise<void> => {
 
 /** Each control by itself: every one that takes the photo, and every one that leaves without. */
 const everyControl = async (page: Page): Promise<void> => {
-  let saves = 0;
-  page.on('download', () => (saves += 1));
+  let at = 'P, right, Space';
+  const saves: string[] = [];
+  page.on('download', () => saves.push(at));
   await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}`);
   await page.waitForSelector('#hud-menu .pill--selfie', { state: 'visible', timeout: BOOT_MS });
   await page.keyboard.press('KeyP');
   await shoot(page, 'P', () => page.keyboard.press('KeyP', { delay: 150 }));
-  await page.keyboard.press('ArrowRight', { delay: 150 });
+  // Held till it is seen: the arrows are read once a frame, a frame may be a long one, and Space is for whichever button is chosen when it comes.
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes('Skip'), null, { timeout: WAIT_MS }).catch(() => failures.push('P, right: Skip is not chosen'));
+  await page.keyboard.up('ArrowRight');
   await page.keyboard.press('Space', { delay: 150 });
   await over(page, 'P, right, Space');
   // Held down well into the photo's own buttons being up.
   for (const key of ['Space', 'Enter']) {
+    at = key;
     await page.keyboard.press('KeyP');
     await shoot(page, key, () => page.keyboard.press(key, { delay: 1500 }));
     await page.keyboard.press('Escape', { delay: 150 });
     await over(page, `${key}, Escape`);
   }
+  at = 'a way out';
   const untaken = await shots(page);
   for (const [how, leave] of [
     ['Escape', () => page.keyboard.press('Escape', { delay: 150 })],
@@ -330,12 +350,13 @@ const everyControl = async (page: Page): Promise<void> => {
   await over(page, 'B');
   expect((await shots(page)) === untaken, `a way out took a photo`);
   for (const [button, index] of [['LB', 4], ['Y', 3], ['A', 0]] as const) {
+    at = button;
     await pressPad(page, 4);
     await shoot(page, button, () => pressPad(page, index));
     await pressPad(page, 1); // B
     await over(page, `${button}, B`);
   }
-  expect(saves === 0, `skipping saved ${saves} files`);
+  expect(saves.length === 0, `skipping saved ${saves.length} files, at ${saves.join('; ')}`);
   if (failures.length === 0) console.log('check:selfie — P, Space, Enter, LB, Y and A each take one photo, and Escape, B and the ✕ none');
 };
 
@@ -347,7 +368,9 @@ try {
   ]) {
     if (!runs('photos')) break;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, acceptDownloads: true });
+    context.setDefaultTimeout(WAIT_MS);
     const page = await context.newPage();
+    await openUndrawn(page);
     page.on('pageerror', (error) => failures.push(`${name}: the page threw — ${String(error)}`));
     let saves = 0;
     page.on('download', () => (saves += 1));
@@ -399,7 +422,11 @@ try {
         if (one === member) one.root.scale.y < 0.01 ? (seen.small += 1) : (seen.whole += 1); // flat-ok: her size, not a height
         commit(one);
       };
-      for (let i = 0; i < 10; i += 1) await new Promise(requestAnimationFrame);
+      // She walks on, and in ten long frames she would be well out of the way.
+      for (let i = 0; i < 10; i += 1) {
+        tallest.stepThroughDoor(at.x, at.y, at.z, 0);
+        await new Promise(requestAnimationFrame);
+      }
       crowd.commit = commit;
       return seen;
     }, BREAK);
@@ -427,6 +454,7 @@ try {
     }
     expect(placed[0]!.width >= 64, `${name}: the shutter is ${placed[0]!.width.toFixed(0)} px across`);
     expect(placed[1]!.y + placed[1]!.height <= placed[0]!.y, `${name}: SELFIE is not above the shutter`);
+    await drawPark(page, true);
     await shoot(page, `${name}, the shutter`, () => (touch ? page.locator('.selfie-shoot').tap() : page.locator('.selfie-shoot').click()));
     if (BREAK === 'crowd') {
       await page.evaluate(() => {
@@ -494,6 +522,7 @@ try {
         game.parade.update = () => {};
       });
     }
+    await drawPark(page, false);
     await over(page, `${name}, Save`);
     await page.waitForTimeout(100);
     const phone = await page.evaluate(() => (window as unknown as { phoneSeen: PhoneSeen[] }).phoneSeen);
@@ -540,7 +569,7 @@ try {
       selfie.update = () => update(selfie.along < 1 ? 0.05 : 0);
     }, BREAK);
     await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie.along === 1, null, { timeout: WAIT_MS });
-    await page.waitForTimeout(500);
+    await drawPark(page, true);
     const wanted = betweenBands(width / height);
     const [side, lid] = [(1 - wanted.wide) / 2, (1 - wanted.tall) / 2];
     const dark = await page.evaluate(
@@ -572,6 +601,7 @@ try {
     );
     await page.evaluate(() => (window as unknown as { game: any }).game.selfie.end());
     await page.addStyleTag({ content: '.selfie-shutter, .leave-x { opacity: 1 !important }' });
+    await drawPark(page, false);
     for (const [where, is, should] of [['left of', dark.left, side], ['right of', dark.right, side], ['above', dark.top, lid], ['below', dark.bottom, lid]] as const) {
       expect(Math.abs(is - should) < 0.005, `${name}: ${(is * 100).toFixed(1)}% of the screen is black ${where} the picture, not ${(should * 100).toFixed(1)}%`);
     }
@@ -599,6 +629,7 @@ try {
   }
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  context.setDefaultTimeout(WAIT_MS);
   const page = await context.newPage();
   page.on('pageerror', (error) => failures.push(`elsewhere: the page threw — ${String(error)}`));
   if (runs('sights') || runs('wheel')) {
@@ -618,7 +649,11 @@ try {
     console.log(`check:selfie — in sight all the way in, least of her head: ${sights.map(({ place, steps }) => `${place} ${(Math.min(...steps.slice(1).map(([, head]) => head)) * 100).toFixed(0)}%`).join(', ')}`);
   }
 
-  if (runs('rides')) await everyControl(page);
+  if (runs('rides')) {
+    // How many photos a press takes, and not what is in them.
+    await openUndrawn(page);
+    await everyControl(page);
+  }
   for (const { path, holder } of [
     { path: 'skyride', holder: 'the coaster' },
     { path: 'fireworks', holder: 'the fireworks' },
@@ -658,8 +693,10 @@ try {
     await held(page);
     // The shutter is hers to press when there is something in the sky.
     if (path === 'fireworks') await page.waitForFunction(() => (window as unknown as { game: any }).game.world.fireworks.clock > 16.5, null, { timeout: WAIT_MS });
+    await drawPark(page, true);
     await shoot(page, path, () => page.locator('.selfie-shoot').click());
     await page.screenshot({ path: `${SHOTS}/${path}.png` });
+    await drawPark(page, false);
     await page.keyboard.press('Escape');
     await over(page, path);
     const { ride, back, secret } = await page.evaluate(async () => {
@@ -676,6 +713,7 @@ try {
   }
 
   if (runs('flash')) {
+    await openUndrawn(page);
     const place = `/selfie?seed=${CANONICAL_PARK_SEED}&pos=0,20&facing=0`;
     for (const { where, path, flashes } of [
       { where: 'by day', path: `${place}&timeOfDay=13:00`, flashes: 0 },
@@ -728,7 +766,10 @@ try {
         };
         look();
       }, BREAK);
+      await drawPark(page, true);
       await shoot(page, where, () => page.locator('.selfie-shoot').click());
+      await page.screenshot({ path: `${SHOTS}/flash-${where.replaceAll(/[^a-z]+/g, '-')}.png` });
+      await drawPark(page, false);
       // So a second one would have been seen.
       await page.waitForTimeout(1500);
       const { peaks, most, face, dark } = await page.evaluate(async () => {
@@ -753,7 +794,6 @@ try {
         const all = lights(0, 0, 160, 120);
         return { peaks: flash.peaks, most: flash.most, face: hers[hers.length >> 1]! / (0.2126 * skin.r + 0.7152 * skin.g + 0.0722 * skin.b), dark: all.filter((one) => one < 0.03).length / all.length };
       });
-      await page.screenshot({ path: `${SHOTS}/flash-${where.replaceAll(/[^a-z]+/g, '-')}.png` });
       expect(peaks === flashes, `${where}: ${peaks} flashes of one press, not ${flashes}`);
       expect(face > 0.4 && face < 0.85, `${where}: her face gives back ${face.toFixed(2)} of the light in the photo, not 0.4 to 0.85`);
       if (flashes) expect(dark > 0.1, `${where}: only ${(dark * 100).toFixed(0)}% of the photo is dark: the flash lights what is far behind her`);
