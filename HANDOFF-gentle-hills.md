@@ -8,7 +8,7 @@ hills look ok to me. Let's get them finished including updated procgen but with 
 I can tune later for height and width of the hill terrain."
 
 ## Tuning
-`HILL_HEIGHT` and `HILL_WIDTH`, top of `src/world/hills.ts`. Change one, run `pnpm run build:parks`:
+`HILL_HEIGHT` and `HILL_WIDTH`, top of `src/world/hills.ts`. Change one, run `LGP_SEEDS=5 pnpm run solve:parks` (about 20 minutes with today's numbers, up to a few hours if the first layouts are refused):
 it turns down a park laid out for other hills and lays out a new one. If the hills are too steep
 to build on it stops after three goes and says which limit was met (`scripts/lib/beatenByTheHills.mts`).
 TIME AND RANGE: see beside the numbers.
@@ -43,7 +43,7 @@ Pads at 0.6 of size and a railway bed of 12%: all three hill invariants fail (pa
 - Held for the castle PRs (#1306, #1307, #1311). A trial merge of #1307 was clean. Its `check:castle-show` fails only on
   one Skyride post in a door's swing. Posts are in the park's `built` section, which `save:park-answers` does not redo:
   it needs `LGP_SEEDS=5 pnpm run solve:parks -- --from-recorded --force`. The car no longer went more than 0.17 m into her.
-- Open: a picnic table on a slope stops a 30 fps sprint (`check:solids-park` clause 9); the fence fault there is fixed
-  but that check has not been run again. `check:served-cull-audit` and `check:served-shadows-darken` are to be run.
+- The red picnic table in `check:solids-park` was the check: she ran over its end and was called stopped. Corrected in the check (`overAnEnd`).
+  `check:served-cull-audit` and `check:served-shadows-darken` are to be run.
 - Tuning range: runs for 13/90, 10.3/72 and 10.3/140 are going in `gentle-hills-solve`.
 
