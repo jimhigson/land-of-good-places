@@ -1,8 +1,8 @@
-import { Quaternion } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { Rng } from '../../core/mathUtils';
 import { CROWD_BACKPACK_KINDS } from '../../art/models/backpacks';
 import { CROWD_HAIR_STYLES } from '../../art/models/hair';
-import { KID_SKIN_TONES } from '../../art/models/kid';
+import { KID_HEAD_HEIGHT, KID_SKIN_TONES } from '../../art/models/kid';
 import { BAG_COLOURS, OUTFIT_COLOURS, SHOE_COLOURS, crowdClothes, crowdHair } from '../../art/models/kidLooks';
 import { CROWD_SHOE_KINDS } from '../../art/models/shoes';
 import { sitLegsInWheelchair } from '../../art/models/wheelchair';
@@ -47,9 +47,14 @@ interface Watcher {
   /** How she stands on the ground there: a posture writes the root's angles, so it is put back after each. */
   readonly turn: Quaternion;
   mood: FireworksPosture | null;
+  /** Her own size; and not there just now ({@link WatchingCrowd.makeRoom}). */
+  readonly size: number;
+  away: boolean;
   /** How far up her umbrella is, if she has one. */
   umbrella: number;
 }
+
+const HEAD = /* @__PURE__ */ new Vector3();
 
 export class WatchingCrowd {
   private readonly kids: KidCrowd;
@@ -88,7 +93,7 @@ export class WatchingCrowd {
       // Nobody stands quite square to the show.
       faceOnGround(root, place.facing + (standing ? rng.range(-0.22, 0.22) : 0));
       avatar.setExpression('happy');
-      this.watchers.push({ avatar, place, standing, phase: rng.range(0, 40), keen: rng.unit(), turn: root.quaternion.clone(), mood: null, umbrella: 0 });
+      this.watchers.push({ avatar, place, standing, phase: rng.range(0, 40), keen: rng.unit(), turn: root.quaternion.clone(), mood: null, size: root.scale.y, away: false, umbrella: 0 });
     });
     this.umbrellas = this.sharedBy(area.herSeat);
   }
@@ -131,6 +136,15 @@ export class WatchingCrowd {
 
   get group(): KidCrowd['crowd']['group'] {
     return this.kids.crowd.group;
+  }
+
+  /** Whoever `blocks` says is in the way, by where her head is, is not there until told otherwise: for a picture cut to, close among them. */
+  makeRoom(blocks: ((head: Vector3) => boolean) | null): void {
+    for (const watcher of this.watchers) {
+      const { rig } = watcher.avatar;
+      watcher.away = blocks?.(HEAD.set(0, KID_HEAD_HEIGHT, 0).multiplyScalar(watcher.size).applyQuaternion(watcher.turn).add(rig.root.position)) ?? false;
+      rig.root.scale.setScalar(watcher.away ? 1e-4 : watcher.size);
+    }
   }
 
   get count(): number {

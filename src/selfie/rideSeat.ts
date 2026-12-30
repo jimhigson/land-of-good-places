@@ -61,8 +61,8 @@ export const RIDE_LENSES: Readonly<Record<RideKind, Pick<RideSeat, 'from' | 'tur
   tortoise: { from: 'outside' },
   parachute: { from: 'outside' },
   dodgems: { from: 'outside' },
-  // Her back to them, but not so squarely that her head is in front; and round to the side nobody sits at.
-  fireworks: { from: 'show', turn: 132, reach: 1.25, low: 8, up: 8, aside: 12 },
+  // Her back to them, but not so squarely that her head is in front; and round to the side away from her neighbour.
+  fireworks: { from: 'show', turn: -132, reach: 1.25, low: 8, up: 8, aside: 12 },
 };
 
 /** How quickly the lens follows her head as she leans about in her seat, a second. */

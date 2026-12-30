@@ -2612,7 +2612,7 @@ export class Game {
       if (this.player.ridePosture === 'reclined') return { kind: 'slide' };
       return null;
     }
-    if (fireworks?.isRiding && own === fireworks.camera) return fireworks.selfieMayStart ? { kind: 'fireworks', sky: fireworks } : null;
+    if (fireworks?.isRiding && own === fireworks.camera) return fireworks.selfieMayStart ? { kind: 'fireworks', sky: fireworks, settle: (on) => on || fireworks.makeRoomFor(null) } : null;
     if (coaster.isRiding && own === coaster.rideView?.camera) return { kind: 'skyride' };
     if (train.isRiding && own === train.rideView?.camera) return { kind: 'train' };
     if (balloon?.isRiding && own === balloon.viewCamera) return { kind: 'balloon', settle: (on) => (balloon.eyesOnly = on) };

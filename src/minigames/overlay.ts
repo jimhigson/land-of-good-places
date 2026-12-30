@@ -39,6 +39,9 @@ body[data-minigame='true'] .hud-bar--selfie {
   top: calc(5.75rem + env(safe-area-inset-top));
   right: calc(1rem + env(safe-area-inset-right));
 }
+@media (orientation: portrait) {
+  body[data-minigame='true'] .hud-bar--selfie { top: calc(14.5rem + env(safe-area-inset-top)); }
+}
 body[data-minigame='true'] .hud-bar--selfie,
 body[data-minigame='true'] .hud-bar--selfie .hud-menu {
   opacity: 1;

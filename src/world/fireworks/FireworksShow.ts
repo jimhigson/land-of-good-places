@@ -65,6 +65,8 @@ const STILL_HERE = 1;
 const BEFORE_PICTURE = 1.5;
 /** From the press of a selfie to its flash, seconds, about. */
 const SELFIE_TAKES = 2;
+/** The room a selfie needs from the other children, metres: round the lens, and from it towards the fireworks. */
+const SELFIE_ROOM = { near: 1.3, far: 4, wide: 1.2 } as const;
 /** How long one shell lights the park, seconds. */
 const SHELL_LIGHT = 1.6;
 
@@ -195,7 +197,24 @@ export class FireworksShow implements GameSystem, RainAudience {
   /** The best moment for the flash through `lens`, no sooner than `earliest` seconds from now, `her` being where her face is across the picture. */
   selfieMoment(earliest: number, lens: PerspectiveCamera, her: number): number {
     const { bestMoment, SHELLS } = theShow();
+    this.makeRoomFor(lens);
     return bestMoment(SHELLS, this.clock + earliest, lens, ({ x, y, z }) => new Vector3(x, y, z).applyMatrix4(this.frame), her) - this.clock;
+  }
+
+  /** Nobody between a selfie's lens and the sky behind her, nor right against it; and everybody back, once it is over (`null`). */
+  makeRoomFor(lens: PerspectiveCamera | null): void {
+    if (!lens) {
+      this.crowd?.makeRoom(null);
+      return;
+    }
+    const from = lens.position;
+    const sky = new Vector3(SKY_MIDDLE.x, 0, SKY_MIDDLE.z).applyMatrix4(this.frame).sub(from).normalize();
+    const to = new Vector3();
+    this.crowd?.makeRoom((head) => {
+      const ahead = to.subVectors(head, from).dot(sky);
+      if (to.length() < SELFIE_ROOM.near) return true;
+      return ahead > 0 && ahead < SELFIE_ROOM.far && to.addScaledVector(sky, -ahead).length() < SELFIE_ROOM.wide;
+    });
   }
 
   /** The sparks drawn, or not: how a selfie tells whether any are in it. */
