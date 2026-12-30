@@ -1,4 +1,5 @@
 import { Frustum, Matrix4, Sphere, Vector3, type Camera } from 'three';
+import { shutIn } from '../../core/shutIn';
 
 /**
  * **Simulation level-of-detail for the crowd** — step 11 of
@@ -120,7 +121,7 @@ export class NpcView {
     if (!this.known) return true;
     scratchSphere.center.set(x, y, z);
     scratchSphere.radius = radius + SIM_LOD_VIEW_MARGIN;
-    return this.frustum.intersectsSphere(scratchSphere);
+    return this.frustum.intersectsSphere(scratchSphere) && !shutIn.hidesSphere(x, y, z, scratchSphere.radius);
   }
 }
 
