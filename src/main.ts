@@ -56,7 +56,7 @@ import { JourneyWait } from './ui/JourneyWait';
 import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { clothesOf } from './entities/kidLook';
-import { FOOTBALL_KITS, SHIRT_KINDS } from './state/types';
+import { FOOTBALL_KITS, isShirtNumber, SHIRT_KINDS } from './state/types';
 import { FLOWER_COLOURS, GLASSES_KINDS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
@@ -1318,16 +1318,20 @@ function seatDebugWheelchair(search: string): void {
 
 /**
  * `?shirt=castle` and `?skirt=1` (or `=0`) — her in that shirt or skirt on any
- * boot path, and in her wardrobe: `/wardrobe?shirt=football&kit=greenWhiteHoops`. The session is made
+ * boot path, and in her wardrobe: `/wardrobe?shirt=football&kit=greenWhiteHoops`,
+ * and with `&number=7` on her number. The session is made
  * unsavable, as {@link seatDebugWheelchair} makes it.
  */
 function dressDebugClothes(search: string): void {
   const params = new URLSearchParams(search);
   // `arsenal` is what the football shirt was called in its first previews.
-  const shirt = params.get('shirt') === 'arsenal' ? 'football' : params.get('shirt');
-  const kit = params.get('kit');
+  // The Lionesses' was once a shirt of its own, and is asked for as one still.
+  const asked = params.get('shirt');
+  const shirt = asked === 'arsenal' || asked === 'lionesses' ? 'football' : asked;
+  const kit = asked === 'lionesses' ? asked : params.get('kit');
+  const number = params.get('number');
   const skirt = params.get('skirt');
-  if (shirt === null && skirt === null && kit === null) return;
+  if (shirt === null && skirt === null && kit === null && number === null) return;
   const shirtKind = SHIRT_KINDS.find((kind) => kind === shirt);
   if (shirt !== null && !shirtKind) {
     console.warn(`Land of Good Places: ?shirt=${shirt} not understood — expected one of ${SHIRT_KINDS.join(', ')}.`);
@@ -1336,8 +1340,13 @@ function dressDebugClothes(search: string): void {
   if (kit !== null && !footballKit) {
     console.warn(`Land of Good Places: ?kit=${kit} not understood — expected one of ${FOOTBALL_KITS.join(', ')}.`);
   }
+  const footballNumber = Number(number);
+  if (number !== null && !isShirtNumber(footballNumber)) {
+    console.warn(`Land of Good Places: ?number=${number} not understood — expected 1 to 99.`);
+  }
   makeSessionUnsavable();
   gameStore.setClothes({
+    ...(isShirtNumber(footballNumber) ? { footballNumber } : {}),
     ...(footballKit ? { footballKit } : {}),
     ...(shirtKind ? { shirtKind } : {}),
     ...(skirt === null ? {} : { bottomKind: skirt === '0' ? ('plain' as const) : ('skirt' as const) }),

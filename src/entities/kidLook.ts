@@ -65,9 +65,9 @@ export function kidLookKey(look: KidLook): string {
   ].join(':');
 }
 
-/** Her shirt and skirt in a word or two. Her name only when it is printed. */
-export const clothesKey = ({ shirt, kit, name, skirt, drawing }: KidClothes): string =>
-  `${shirt}${shirt === 'football' ? `-${kit ?? ''}` : ''}${isFootball(shirt) ? `(${name})` : shirt === 'mine' ? drawingKey(drawing ?? '') : ''}/${skirt ?? '-'}`;
+/** Her shirt and skirt in a word or two. Her name and number only when they are printed. */
+export const clothesKey = ({ shirt, kit, name, number, skirt, drawing }: KidClothes): string =>
+  `${shirt}${shirt === 'football' ? `-${kit ?? ''}` : ''}${isFootball(shirt) ? `(${name}${number ?? ''})` : shirt === 'mine' ? drawingKey(drawing ?? '') : ''}/${skirt ?? '-'}`;
 
 /** A drawing told apart from another in a few characters: it may be thousands long. */
 export function drawingKey(drawing: string): string {
@@ -76,11 +76,12 @@ export function drawingKey(drawing: string): string {
   return `(${drawing.length}.${sum >>> 0})`;
 }
 
-/** What she has on, from her place in the store: her shirt, her name for its back, and her skirt. */
-export const clothesOf = (player: Pick<PlayerState, 'name' | 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour' | 'shirtDesigns' | 'shirtDesign'>): KidClothes => ({
+/** What she has on, from her place in the store: her shirt, her name and number for its back, and her skirt. */
+export const clothesOf = (player: Pick<PlayerState, 'name' | 'shirtKind' | 'footballKit' | 'footballNumber' | 'bottomKind' | 'skirtColour' | 'shirtDesigns' | 'shirtDesign'>): KidClothes => ({
   shirt: player.shirtKind,
   kit: player.footballKit,
   name: player.name,
+  number: player.footballNumber,
   skirt: player.bottomKind === 'skirt' ? player.skirtColour : null,
   drawing: player.shirtDesigns[player.shirtDesign] ?? '',
 });
