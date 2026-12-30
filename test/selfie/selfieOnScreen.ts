@@ -32,7 +32,7 @@ export function standingSelfie(Selfie: typeof SelfieType, { wheelchair, facing, 
   home.aspect = aspect;
   home.fov = MathUtils.radToDeg(2 * Math.atan(cameraViewHalfHeight(aspect) / CAMERA_DISTANCE));
   const { leftArm, rightArm } = kid.limbs;
-  const model = { body: kid.body, head: kid.head, leftArm, rightArm, holdAnchor: kid.holdAnchor, wheelchair: kid.wheelchair ? { out: true } : null, setExpression: () => {} };
+  const model = { root: kid.root, body: kid.body, head: kid.head, leftArm, rightArm, holdAnchor: kid.holdAnchor, wheelchair: kid.wheelchair ? { out: true } : null, setExpression: () => {} };
   const host = {
     player: { group, position: group.position, model, stringHand: 0, umbrella: 0 },
     companions: () => [],

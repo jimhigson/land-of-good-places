@@ -25,8 +25,8 @@ const everyWay = (): Swing[] => {
   const ways: Swing[] = [];
   for (const otherWay of [false, true]) {
     for (const behind of [1, 0.5, 0.2]) {
-      for (const lead of [0, 0.25, 0.45]) {
-        for (const over of [0, 0.35, 0.7]) ways.push({ lead, over, otherWay, behind });
+      for (const lead of [0, 0.25, 0.45, 0.6]) {
+        for (const over of [0, 0.35, 0.45, 0.7]) ways.push({ lead, over, otherWay, behind });
       }
     }
   }

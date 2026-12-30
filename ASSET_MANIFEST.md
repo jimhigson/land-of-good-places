@@ -197,7 +197,7 @@ question asked is whether the bytes still match.
 | `railRaceStation.glb` | `pnpm run blend:rail-race-station` | 143 KB | the Rail Race station: five back-and-forth flights up a tower, a bridge over the boundary wall, the platform at the park's edge; a node per flight, landing and level of railings, so each can fade and be solid on its own; each flight one solid, treads on top and a smooth soffit under — 22 nodes, 2 844 triangles |
 | `spookyHouse.glb` | `pnpm run blend:spooky-house` | 175 KB | the Spooky House's outside, a purple haunted house after its map icon — 12 nodes, 5 024 triangles |
 | `keebHouse.glb` | `pnpm run sculpt:keeb-house` (Sculta) | 85 KB | the outside of Keeb-Kerb's house: dome, arch, stone ring, door, window, chimney, grass — 16 nodes, 2 536 triangles; fetched when she is near |
-| `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 377 KB | the castle mall's seven stalls: the frame they share and what each has of its own; fetched with the castle |
+| `mallStalls.glb` | `pnpm run sculpt:mall-stalls` (Sculta) | 417 KB | the castle mall's eight stalls: the frame they share and what each has of its own; fetched with the castle |
 | `spaceAlien.glb` | `pnpm run sculpt:space-alien` (Sculta) | 75 KB | the alien of the Space Ferris Wheel and its flying saucer: suit, one hand and cuff (the game mirrors them), head, ears, feelers, hull — 11 nodes; bent on bones by `src/art/models/spaceAlien.ts` |
 | `chipStall.glb` | `pnpm run sculpt:chip-stall` (Sculta) | 103 KB | the chips stall, the carton she eats from and the four bottles as seen from the path — 1 788, 172 and 134 triangles; fetched with the park |
 | `sauceBottles.glb` | `pnpm run sculpt:sauce-bottles` (Sculta) | 41 KB | ketchup, mayo, spicy sauce and salt for the chips — 236, 176, 172 and 216 triangles; fetched as she comes within 9 m of it |
@@ -206,7 +206,8 @@ question asked is whether the bytes still match.
 | `wardrobe.glb` | `pnpm run sculpt:wardrobe` (Sculta) | 521 KB (174 KB sent) | her walk-in wardrobe, painted, with the game's own ten hats, eight shirts, three skirts, four pairs of shoes and two bags in it, and its two doors — 19 416 triangles, drawn as three meshes; fetched with the hotel's rooms. Run it again when one of those clothes changes |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
-| `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
+| `petClothes.glb` | `pnpm run lighten:pet-clothes` | 162 KB | the pets' clothes (#57): three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 38 nodes, 13 199 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
+| `petHats.glb` | `pnpm run sculpt:pet-hats` (Sculta) | 52 KB | the pets' four hats, for a head one unit wide — 8 nodes, 1 816 triangles; fetched with their clothes |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1539,7 +1540,7 @@ Trilla's are `art/renders/pets/puff-before-after-*.png` (old left, new right),
 with `puff-creator-preview.png` and `puff-parade.png` from the production build.
 RiPika's are `ripika-before-after-*.png` and `ripika-statue.png`.
 
-### 57 — The pets' clothes (`src/art/models/petClothesKit.ts`, `art/blend/pet_clothes_*.py`)
+### 57 — The pets' clothes (`src/art/models/petClothesKit.ts`, `art/sculta/pet_hats.sculta`)
 
 Jim, 20 December 2026: *"They don't start with clothes but they can choose
 jackets and hats in their wardrobe. And where suitable, shoes. They can also
@@ -1612,13 +1613,12 @@ coat and shoes is 8 pieces and 8 outlines, 16 draw calls, more than the pet
 itself. Every piece's geometry and material is shared between all the pets
 wearing it.
 
-**The pipeline:** `pet_clothes_build.py` builds `pet_clothes.blend` from
-`pet_clothes_constants.py` (every shape number; the bodies are read from
-`pets_constants.py`) and asserts the node set, the fit and a 30 000-triangle
-budget. `pet_clothes_export.py` writes `src/art/assets/petClothes.glb`,
-quantized and stripped as #56's file is, with every normal derived at load.
-`pnpm run models` holds it to its budget. `pnpm run blend:pet-clothes` runs all three, and a rerun
-writes the same `.glb` byte for byte.
+**The pipeline:** the hats are `art/sculta/pet_hats.sculta`, built, checked and
+packed by `pnpm run sculpt:pet-hats`. The coats, dresses and shoes were first
+shaped by `pet_clothes_build.py`, as cloth with a lining. 29 December 2026:
+`scripts/lighten-pet-clothes.mts` took the linings out and simplified each piece
+by at most 1.2 mm (RiPika 2.4 mm), and the kit paints both sides of the cloth
+instead. All of it together went from 27 740 triangles to 15 015.
 
 **Renders** (`art/renders/pets/`): `clothes-lineup-{front,back,iso}.png`,
 every pet dressed; `clothes-{hats,jackets,dresses,shoes}.png`, each garment on
@@ -1768,12 +1768,12 @@ primaries"*, and *"it is ok for them to share a common frame/base but the detail
 on top of that should be custom per stall"*.
 
 - **Shapes**: `art/sculta/mall_stalls.sculta`, sizes from `shops/stallSizes.ts`.
-  `frame_*` is the frame all seven stand on; every other part is one stall's.
+  `frame_*` is the frame all eight stand on; every other part is one stall's.
 - **Colours**: `mallStallStyles.ts`. Which parts make which stall: `PLANS` in
   `shops/kiosk.ts`.
 - **Ornament is of the stall's making** (cloth, wood, trim), never lumps of what
   it sells: *"candy floss blobs on the roof/umbrella is not necessary"*.
-- `check:stall-shape` holds that a piece is in all seven or in one, and that
+- `check:stall-shape` holds that a piece is in all eight or in one, and that
   nothing but the sign's two painted faces is made as the game runs.
 
 ## The chips stall (`src/art/models/chipStall.ts`, `src/world/chipStall/`)
@@ -1815,6 +1815,20 @@ builds, checks and packs it into `src/art/assets/santaHat.glb` (21 KB) and
 It is made for a head **one unit wide**, its origin in the middle of the band, so
 `createSantaHat(headWidth)` in `src/art/models/santaHat.ts` fits her, the crowd,
 the pets and the RiPika statues with one shared geometry.
+
+## Flower Crown
+
+Jim, 29 December 2026: *"the flower crown flowers don't really look like
+flowers - make them use actual petals etc, not blobs, modelled"*.
+
+**Sculta.** `art/sculta/flower_crown.sculta` is the source;
+`node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-flower-crown.mts`
+builds and checks `src/art/assets/flowerCrown.glb` (18 KB: its normals are worked out by the game). One closed mesh,
+`crown`, of 1240 triangles, painted in tags: red for the primroses' petals,
+green for the daisies', blue for the centres, black for the band and leaves.
+
+`flowerCrownGeometry(colours)` in `src/art/models/flowerCrown.ts` turns the tags
+into the colour she chose, a paler shade of it, yellow and green: one draw.
 
 ## Parachute pack (#1046)
 

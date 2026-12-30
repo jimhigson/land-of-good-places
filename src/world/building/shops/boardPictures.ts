@@ -1,4 +1,5 @@
 import type { CanvasTexture } from 'three';
+import { iconDataUrl, type IconName } from '../../../core/icons';
 import { catalogueThing, queuePictureWarm, thingIconPicture } from '../../../ui/thingIcon';
 
 /**
@@ -9,6 +10,7 @@ import { catalogueThing, queuePictureWarm, thingIconPicture } from '../../../ui/
  * Made behind a cover with the chips' own pictures. A board painted before then
  * has its words alone, and is painted again when they come.
  */
+const ICON = 'icon:';
 const images = new Map<string, HTMLImageElement>();
 
 /** The picture, or null until it is made: see {@link warmBoardPictures}. */
@@ -19,8 +21,15 @@ export function boardPicture(id: string): HTMLImageElement | null {
 
 /** Has `texture`'s pictures made behind the next cover, and the texture painted again with them. */
 export function warmBoardPictures(ids: readonly string[], texture: CanvasTexture): void {
+  for (const id of ids) {
+    if (!id.startsWith(ICON) || typeof Image === 'undefined') continue;
+    const image = images.get(id) ?? new Image();
+    images.set(id, image);
+    image.addEventListener('load', () => (texture.needsUpdate = true), { once: true });
+    image.src = iconDataUrl(id.slice(ICON.length) as IconName, 256);
+  }
   queuePictureWarm(
-    ids.map((id) => () => {
+    ids.filter((id) => !id.startsWith(ICON)).map((id) => () => {
       const thing = catalogueThing(id);
       if (!thing) throw new Error(`boardPictures: nothing is sold called ${id}`);
       const url = thingIconPicture(thing, 'big');

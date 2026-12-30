@@ -1,5 +1,5 @@
 /**
- * **`check:stall-shape`** — the seven market stalls are different from each
+ * **`check:stall-shape`** — the eight market stalls are different from each
  * other, and every one of them fits (issue #444).
  *
  * ## Why this exists at all
@@ -35,11 +35,11 @@
  *    height, which is where a body is. Above that, the limit is the neighbour.
  * 3. **A canopy does not meet the next stall's canopy.** Two awnings that touch
  *    turn an aisle into a tunnel and hide the stock from a camera at 38°.
- * 4. **The seven are actually different.** The regression this whole ticket is
+ * 4. **The eight are actually different.** The regression this whole ticket is
  *    about was not a stall that broke; it was seven stalls that quietly became
  *    one. Jim, 28 December 2026: *"it is ok for them to share a common
  *    frame/base but the details on top of that should be custom per stall."* So
- *    a piece is in all seven or in one, whatever its colour.
+ *    a piece is in all eight or in one, whatever its colour.
  *
  * 5. **The board is held up.** Jim, 28 December 2026: *"The posts for the stall
  *    signs don't reach the signs themselves."* On either side of its middle
@@ -58,7 +58,7 @@ import {
   MARKET_PITCH_X,
   MARKET_STALL,
   SHOP_SCALE,
-  SHOP_UNITS,
+  MALL_STALLS,
 } from '../src/world/building/layout.ts';
 import { buildKiosk } from '../src/world/building/shops/kiosk.ts';
 import { signFaces } from '../src/world/building/shops/signFaces.ts';
@@ -67,7 +67,7 @@ import { stallPaint } from '../src/art/models/mallStalls.ts';
 import { islands } from './lib/islands.mts';
 
 /** The whole stall, each piece that was joined to others for drawing a mesh of its own again. */
-function takenApart(unit: (typeof SHOP_UNITS)[number]): Group {
+function takenApart(unit: (typeof MALL_STALLS)[number]): Group {
   const group = buildKiosk(unit, signFaces(unit));
   const joined: Mesh[] = [];
   group.traverse((part) => {
@@ -194,7 +194,7 @@ interface Measured {
 }
 const measured: Measured[] = [];
 
-for (const unit of SHOP_UNITS) {
+for (const unit of MALL_STALLS) {
   const scale = new Vector3(SHOP_SCALE, SHOP_SCALE, SHOP_SCALE);
   const dressed = takenApart(unit);
   const box = measure(dressed, scale);
@@ -291,7 +291,7 @@ for (const unit of SHOP_UNITS) {
 {
   /** Each piece of a stall by its shape, wherever it stands: how many corners, and how big. */
   const pieces = new Map<string, Set<string>>();
-  for (const unit of SHOP_UNITS) {
+  for (const unit of MALL_STALLS) {
     takenApart(unit).traverse((part) => {
       const mesh = part as Mesh;
       if (!mesh.isMesh || mesh.material !== stallPaint) return;
@@ -306,11 +306,11 @@ for (const unit of SHOP_UNITS) {
   const own = new Map<string, number>();
   let frame = 0;
   for (const [shape, stalls] of pieces) {
-    if (stalls.size === SHOP_UNITS.length) frame += 1;
+    if (stalls.size === MALL_STALLS.length) frame += 1;
     else if (stalls.size > 1) fail(`${[...stalls].join(' and ')} have the same piece (${shape}): only the frame is shared, and all share it`);
     else own.set([...stalls][0]!, (own.get([...stalls][0]!) ?? 0) + 1);
   }
-  for (const { id } of SHOP_UNITS) if ((own.get(id) ?? 0) < 6) fail(`${id} has ${own.get(id) ?? 0} shapes of its own on the frame: the rest is any stall's`);
+  for (const { id } of MALL_STALLS) if ((own.get(id) ?? 0) < 6) fail(`${id} has ${own.get(id) ?? 0} shapes of its own on the frame: the rest is any stall's`);
   console.log(`  ${frame} shapes in the frame all share; of its own, ${[...own].map(([id, count]) => `${id} ${count}`).join(', ')}`);
 }
 
@@ -318,7 +318,7 @@ for (const unit of SHOP_UNITS) {
 // Jim, 28 December 2026: "these stalls are also too reliant on geometric primaries".
 {
   let modelled = 0;
-  for (const unit of SHOP_UNITS) {
+  for (const unit of MALL_STALLS) {
     for (const root of [buildKiosk(unit, signFaces(unit)), buildFitout(unit.id).detail]) {
       root.traverse((part) => {
         const mesh = part as Mesh;
@@ -337,7 +337,7 @@ for (const unit of SHOP_UNITS) {
 
 console.log(
   failures === 0
-    ? `\nPASS: ${SHOP_UNITS.length} stalls, all different, all named and out of the aisle.`
+    ? `\nPASS: ${MALL_STALLS.length} stalls, all different, all named and out of the aisle.`
     : `\n${failures} FAILURE(S)`,
 );
 process.exit(failures === 0 ? 0 : 1);

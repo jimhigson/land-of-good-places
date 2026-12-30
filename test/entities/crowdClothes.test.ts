@@ -8,9 +8,10 @@ describe('the crowd in new shirts', () => {
   const children = Array.from({ length: 48 }, (_, i) => crowdClothes(i));
   const dressed = children.filter((child) => child.shirt !== 'plain');
 
-  it('is one child in four, in every new shirt there is', () => {
+  it('is one child in four, in every new shirt there is but the one a player draws', () => {
     expect(dressed.length).toBe(12);
-    expect(new Set(dressed.map((child) => child.shirt)).size).toBe(SHIRT_KINDS.length - 1);
+    expect(dressed.some((child) => child.shirt === 'mine')).toBe(false);
+    expect(new Set(dressed.map((child) => child.shirt)).size).toBe(SHIRT_KINDS.length - 2);
   });
   it('never has the same new shirt twice running', () => {
     for (let i = 1; i < dressed.length; i += 1) expect(dressed[i]!.shirt).not.toBe(dressed[i - 1]!.shirt);

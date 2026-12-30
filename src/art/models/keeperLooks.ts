@@ -45,6 +45,7 @@ export const KEEPER_LOOKS = {
   hat: { skin: skin('Honey'), hair: DARK_BROWN, hairStyle: 'bowl', eyes: kidEyeBrown, shirt: ART.jumperRed, apron: PALETTE.markerSky, trousers: NAVY, shoe: LACED },
   stickerPet: { skin: skin('Espresso'), hair: BLACK, hairStyle: 'spiky', eyes: kidEyeBrown, shirt: PALETTE.markerMint, apron: PALETTE.markerLilac, trousers: SAND, shoe: POLISHED },
   surpriseEgg: { skin: skin('Caramel'), hair: DARK_BROWN, hairStyle: 'bob', eyes: kidEyeGreen, shirt: PALETTE.markerLemon, apron: PALETTE.blossomPink, trousers: PLUM, shoe: LACED },
+  shirt: { skin: skin('Caramel'), hair: BLACK, hairStyle: 'long', eyes: kidEyeBrown, shirt: ART.cream, apron: PALETTE.flowerYellow, trousers: DENIM, shoe: ART.jumperRed },
   reception: { skin: skin('Fair'), hair: GREY, hairStyle: 'short', eyes: kidEyeBlue, shirt: ART.cream, apron: PALETTE.flowerRed, trousers: POLISHED, shoe: LACED },
   breakfast: { skin: skin('Umber'), hair: BLACK, hairStyle: 'bob', eyes: kidEyeBrown, shirt: PALETTE.flowerRed, apron: ART.cream, trousers: NAVY, shoe: LACED },
   reptile: { skin: skin('Honey'), hair: BLOND, hairStyle: 'bowl', eyes: kidEyeGreen, shirt: PALETTE.markerLemon, apron: PALETTE.leafMid, trousers: SAND, shoe: POLISHED },

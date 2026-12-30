@@ -330,6 +330,9 @@ const PICK_RISE_END = 0.66;
 const PICK_SNIFF_IN = 0.7;
 const PICK_SECONDS = 1.1;
 
+/** Once round, in new clothes: {@link Player.turnAbout}. */
+const TURN_ABOUT_SECONDS = 1.2;
+
 /**
  * Above this fraction of top speed the flourish is gone entirely.
  *
@@ -1154,6 +1157,21 @@ export class Player implements GameSystem {
   /** Something has tickled her: she smiles, whatever she is doing. */
   smileFor(seconds: number): void {
     this.smiling = seconds;
+  }
+
+  /** Seconds left of {@link turnAbout}. */
+  private turning = 0;
+
+  /** To the camera, and once round on the spot with her arms out, to show off what she has on. */
+  turnAbout(): void {
+    this.faceTheCamera();
+    this.turning = TURN_ABOUT_SECONDS;
+    this.smileFor(TURN_ABOUT_SECONDS + 1.5);
+  }
+
+  faceTheCamera(): void {
+    this.facingAngle = CAMERA_YAW_DEGREES * DEG;
+    faceOnGround(this.group, this.facingAngle);
   }
 
   /** Her own solid body, to know her by in an answer from the physics world. */
@@ -2423,6 +2441,15 @@ export class Player implements GameSystem {
     this.applyKick(dt);
     this.snowArm.pose(model, gait);
     this.smiling = Math.max(0, this.smiling - dt);
+    if (this.turning > 0) {
+      this.turning = Math.max(0, this.turning - dt);
+      const through = 1 - this.turning / TURN_ABOUT_SECONDS;
+      const out = Math.sin(through * Math.PI);
+      model.root.rotation.y = smoothstep(0, 1, through) * Math.PI * 2;
+      if (this.turning === 0) model.root.rotation.y = 0;
+      model.leftArm.rotation.z += 1.1 * out;
+      model.rightArm.rotation.z -= 1.1 * out;
+    }
 
     // Flying. Also layered rather than branched, and for the same reason: every
     // value it touches is rewritten from scratch at the top of the next

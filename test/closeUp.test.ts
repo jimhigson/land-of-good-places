@@ -71,7 +71,7 @@ describe('her smooth shapes for a close-up', () => {
 
   it.each(LOOKS)('%s', (_name, options, wears) => {
     const kid = createKid({ seasonalHat: false, ...options });
-    dressKid(kid, { facePaint: null, hatId: '', glasses: null, keychainId: '', ...wears });
+    dressKid(kid, { facePaint: null, hatId: '', hatColour: null, glasses: null, keychainId: '', ...wears });
     const meshes = drawn(kid);
     const built = meshes.map((mesh) => mesh.geometry);
     const holes = built.map(openEdges);

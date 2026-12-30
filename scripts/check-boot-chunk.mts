@@ -62,6 +62,8 @@ const LAZY_MODULES = [
   'src/world/petInvite/shot.ts',
   // Her selfie camera — the first time she takes one (`Game.takeSelfie`).
   'src/selfie/Selfie.ts',
+  // Drawing her own T-shirt — the first time she does (`openDrawShirt`).
+  'src/drawShirt/DrawShirt.ts',
   // The pets' clothes — the first time a pet has something on (`petClothes.ts`' `PET_CLOTHES`).
   'src/art/models/petClothesKit.ts',
   // Everything anybody eats, bite by bite — with the rooms that have it (the castle, the hotel, the Reptile House).
@@ -229,6 +231,7 @@ const LAZY_MODELS = [
   'libraryRoom.glb',
   'parachutePack.glb',
   'petClothes.glb',
+  'petHats.glb',
   'planetarium.glb',
   'reptileCases.glb',
   'reptileHouse.glb',

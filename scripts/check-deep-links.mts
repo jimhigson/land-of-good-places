@@ -817,6 +817,28 @@ const CHECKS: DeepLinkCheck[] = [
       return { ok: true, detail: `zoomed view open, player at ${JSON.stringify(s.playerPos)}` };
     },
   },
+  {
+    path: '/draw-shirt',
+    assert: async (page) => {
+      const open = await page.waitForSelector('.draw-shirt .draw-canvas', { timeout: 60000 }).then(() => true, () => false);
+      return open ? { ok: true, detail: 'her T-shirt is on the screen, to draw on' } : { ok: false, detail: 'the drawing screen did not open' };
+    },
+  },
+  {
+    // Inside the mall, in front of its T-shirt stall, whose press is offered.
+    path: '/shirt-stall',
+    assert: async (page) => {
+      await page
+        .waitForFunction(() => (window as unknown as { game?: any }).game?.world?.building?.playerIsInside === true, undefined, { timeout: 60000 })
+        .catch(() => {});
+      const away = await page.evaluate(() => {
+        const g = (window as unknown as { game?: any }).game;
+        const { x, z } = g.world.building.shops.shirts.stand;
+        return Math.hypot(g.player.position.x - x, g.player.position.z - z);
+      });
+      return { ok: away < CASTLE_TOLERANCE, detail: `${away.toFixed(2)} m from the front of the T-shirt stall` };
+    },
+  },
   ...['/chips', '/chip-sauces'].map((path): DeepLinkCheck => ({
     path,
     assert: async (page) => {
@@ -828,6 +850,32 @@ const CHECKS: DeepLinkCheck[] = [
       return { ok: ids.length === 5, detail: `sauces, salt and the chips to choose from: ${ids.join(', ') || 'none'}` };
     },
   })),
+  {
+    // Eli, who is always in the park, put in front of her and facing her, and nobody else of that name.
+    path: '/spawn?pos=-2,9&facing=270&timeOfDay=12:00&meet=eli',
+    freezeBeforeAssert: true,
+    primerPath: '/spawn?pos=0,0',
+    assert: async (page) => {
+      const s = await page.evaluate(() => {
+        const g = (window as unknown as { game?: any }).game;
+        const found = g.world.npcs.children.filter((child: { name: string }) => child.name === 'Eli');
+        const eli = found[0];
+        const her = g.player;
+        if (!eli) return { count: 0, away: Infinity, ahead: 0, turned: 0 };
+        const dx = eli.position.x - her.position.x;
+        const dz = eli.position.z - her.position.z;
+        const away = Math.hypot(dx, dz);
+        return {
+          count: found.length as number,
+          away,
+          ahead: (dx * Math.sin(her.facing) + dz * Math.cos(her.facing)) / away,
+          turned: -(dx * Math.sin(eli.facingAngle) + dz * Math.cos(eli.facingAngle)) / away,
+        };
+      });
+      const ok = s.count === 1 && s.away > 1 && s.away < 4 && s.ahead > 0.9 && s.turned > 0.9;
+      return { ok, detail: `${s.count} Eli, ${s.away.toFixed(2)} m off, ahead of her ${s.ahead.toFixed(2)}, turned to her ${s.turned.toFixed(2)} (1 is exactly)` };
+    },
+  },
   {
     // **`/arrive?at=` — that it really runs the sequence, and really stops.**
     //

@@ -1,6 +1,7 @@
 import type { Group, Object3D } from 'three';
 import * as kiosk from './shops/kiosk';
 import * as fitouts from './shops/fitouts';
+import { shirtsOnShow } from './shops/shirtsOnShow';
 import type { Shops } from './shops/Shops';
 import type { Physics } from '../../physics/Physics';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
@@ -70,6 +71,7 @@ export function furnishCastle(physics: Physics, floorGroups: readonly Group[], s
   const fire = new CastleFire();
   const banquet = new GreatHallBanquet();
   shops.furnish(kiosk, fitouts);
+  shops.shirts.furnish(kiosk.buildKiosk, shirtsOnShow);
   floorGroups.forEach((floor, deck) => {
     // Fire, cloth, paint and the things that reward looking twice (#376).
     fire.dress(deck, floor);

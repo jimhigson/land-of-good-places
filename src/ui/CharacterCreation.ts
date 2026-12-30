@@ -5,7 +5,7 @@ import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import { KID_EYE_COLOURS, KID_SKIN_TONES } from '../art/models/kid';
 import { hatsToWear, itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { defaultGlassesColours, gameStore } from '../state';
-import type { BackpackKind, BottomKind, CharacterCreationChoice, ClothesChoice, FootballKit, GlassesKind, HairStyle, PlayerState, ShirtKind, ShoeKind } from '../state';
+import type { BackpackKind, BottomKind, CharacterCreationChoice, ClothesChoice, FootballKit, GlassesKind, HairStyle, HatColours, PlayerState, ShirtKind, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
 import { isFootball, KITS, type Kit } from '../art/models/shirts';
 import type { KidClothes } from '../art/models/kid';
@@ -17,6 +17,7 @@ import { spellWithButtons } from './spellWithButtons';
 import { OptionCarousel } from './OptionCarousel';
 import { clothesOf, type KidLook } from '../entities/kidLook';
 import { iconSvg, type IconName } from '../core/icons';
+import { openDrawShirt } from '../drawShirt/openDrawShirt';
 
 /**
  * The character creator: name, skin tone, hair colour and style, eye colour,
@@ -102,7 +103,7 @@ interface Choice<T extends string> {
 
 /**
  * A `buildCardSection` grid's own extra "none of these" card — today, only
- * the Hat tab's "No hat" (see {@link CharacterCreation.buildHatSection}).
+ * the Hat tab's "No hat" (see {@link CharacterCreation.buildHatSections}).
  * Its own type rather than a `ShopItem` with fields papered over: a "none"
  * card is not a catalogue entry (no price, no shop, no Cute-o-dex page), and
  * `selected`/`onPick` (rather than an `id` matched against `initialId`) are
@@ -143,7 +144,7 @@ const OUTFIT_SWATCHES: readonly Swatch[] = [
   { colour: ART.jumperRed, armsColour: ART.cream, label: 'Red & White' },
 ];
 
-/** A skirt is all one colour. */
+/** A skirt is all one colour, and so is the main part of a hat. */
 const SKIRT_SWATCHES = OUTFIT_SWATCHES.filter((swatch) => swatch.armsColour === undefined);
 
 const BACKPACK_SWATCHES: readonly Swatch[] = [
@@ -247,6 +248,8 @@ const SHIRT_OPTIONS: Readonly<Record<ShirtKind, string>> = {
   ferris: 'Space wheel',
   football: 'Football',
   lionesses: 'Lionesses',
+  // The joiner keeps it from being broken after its hyphen.
+  mine: 'My T-\u2060shirt',
 };
 const SHIRTS = (Object.keys(SHIRT_OPTIONS) as ShirtKind[]).map((value): Choice<ShirtKind> => ({ value, label: SHIRT_OPTIONS[value], glyph: 'shirt' }));
 
@@ -476,7 +479,7 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
     case 'backpack':
       return { kind: 'backpack', backpack: look.backpackKind, colour: look.backpackColour };
     case 'hat':
-      return (look.hatId ? catalogueThing(look.hatId) : null) ?? { kind: 'kidHead', look: { ...look, hatId: '' } };
+      return (look.hatId ? catalogueThing(look.hatId, look.hatColour) : null) ?? { kind: 'kidHead', look: { ...look, hatId: '' } };
     case 'glasses':
       return look.glasses ? { kind: 'glasses', glasses: look.glasses } : noGlassesPicture(look);
     default:
@@ -486,7 +489,7 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
 
 /** `shirt` by itself, in the colours she would wear it in. */
 function shirtPicture(look: KidLook, shirt: ShirtKind): IconThing {
-  return { kind: 'shirt', shirt, kit: look.clothes.kit ?? 'redWhite', colour: look.outfit, sleeves: look.outfitArms };
+  return { kind: 'shirt', shirt, kit: look.clothes.kit ?? 'redWhite', colour: look.outfit, sleeves: look.outfitArms, drawing: look.clothes.drawing ?? '' };
 }
 
 /**
@@ -584,6 +587,7 @@ export class CharacterCreation {
   private readonly shown: {
     update(choice: PreviewChoice, focus?: PreviewFocus): void;
     setResting(focus: PreviewFocus): void;
+    lookUp(): void;
   };
   /** Whether the room is the picture and this is only the buttons along the bottom. */
   private readonly inScene: boolean;
@@ -615,6 +619,7 @@ export class CharacterCreation {
   private footballKit: FootballKit;
   private bottomKind: BottomKind;
   private skirtColour: number;
+  private hatColours: HatColours;
   private eyeColour: number;
   private backpackKind: BackpackKind;
   private backpackColour: number;
@@ -654,7 +659,7 @@ export class CharacterCreation {
    * (including "started the screen already on an exclusive style and has
    * never had a hat to lend"); `null` means she *was* borrowed from, and the
    * honest answer is "no hat" — the Hat tab's own "No hat" card, not a lookup
-   * miss (see {@link buildHatSection}); anything else is the catalogue id she
+   * miss (see {@link buildHatSections}); anything else is the catalogue id she
    * gets back. `undefined` rather than `null` for "nothing stashed" is the
    * whole reason this is three states: `null` was already spoken for the
    * moment "no hat" became a deliberate, reachable choice rather than
@@ -725,6 +730,7 @@ export class CharacterCreation {
     this.footballKit = current?.player.footballKit ?? 'redWhite';
     this.bottomKind = current?.player.bottomKind ?? 'plain';
     this.skirtColour = current?.player.skirtColour ?? PALETTE.flowerViolet;
+    this.hatColours = current?.player.hatColours ?? {};
     this.eyeColour = current?.player.eyeColour ?? ART.kidEye;
     this.backpackKind = current?.player.backpackKind ?? 'satchel';
     this.backpackColour = current?.player.backpackColour ?? PALETTE.backpack;
@@ -743,7 +749,9 @@ export class CharacterCreation {
     // picked that style by hand a moment after this screen opened, and
     // stashes whatever hat that was so switching hair styles hands it straight
     // back — see that method's own doc comment.
-    const resolvedHatId = current ? current.hatId : DEFAULT_HAT_ID;
+    // `/wardrobe?hat=bobble`: that hat on, to look at.
+    const linked = this.inScene ? shopItem(`hat.${new URLSearchParams(location.search).get('hat')}`) : null;
+    const resolvedHatId = linked?.id ?? (current ? current.hatId : DEFAULT_HAT_ID);
     if (HAT_EXCLUSIVE_HAIR_STYLES.has(this.hairStyle)) {
       this.hatId = null;
       this.hatIdBeforeExclusiveHair = resolvedHatId;
@@ -922,6 +930,7 @@ export class CharacterCreation {
         this.outfitArmsColour = armsColour;
         this.refreshPreview('body');
       },
+      (show) => (this.showOutfitColour = show),
     );
     // A football shirt's colours are its own: the one comes in several kits, the Lionesses' in theirs.
     outfitSection.hidden = isFootball(this.shirtKind);
@@ -935,6 +944,13 @@ export class CharacterCreation {
     });
     shirtSection.classList.add('charcreate-shirts');
     this.pictureChoices(shirtSection, SHIRTS, shirtPicture);
+    const mine = shirtSection.querySelectorAll<HTMLButtonElement>('.charcreate-style-btn')[SHIRTS.findIndex(({ value }) => value === 'mine')]!;
+    const draw = document.createElement('button');
+    draw.type = 'button';
+    draw.className = 'charcreate-draw';
+    draw.innerHTML = `${iconSvg('brush')}<span>Draw a T-shirt</span>`;
+    draw.addEventListener('click', () => this.drawShirt(container, mine));
+    shirtSection.append(draw);
 
     // Skirt -------------------------------------------------------------------
     const skirtColourSection = this.buildSwatchSection('Skirt colour', SKIRT_SWATCHES, this.skirtColour, (colour) => {
@@ -1019,7 +1035,7 @@ export class CharacterCreation {
     // needs to rebuild this same card grid later — with a *different*
     // starting selection — the moment a hat comes back from being lent out to
     // an exclusive hair style.
-    const hatSection = this.buildHatSection();
+    const hatSections = this.buildHatSections();
 
     // Starting pet ------------------------------------------------------
     const petSection = this.buildCardSection(
@@ -1046,7 +1062,7 @@ export class CharacterCreation {
       skirt: this.buildTabPanel('skirt', [skirtSection, skirtColourSection]),
       shoes: this.buildTabPanel('shoes', [shoeKindSection, shoeColourSection]),
       wheelchair: this.buildTabPanel('wheelchair', [wheelchairSection]),
-      hat: this.buildTabPanel('hat', [hatSection]),
+      hat: this.buildTabPanel('hat', hatSections),
       backpack: this.buildTabPanel('backpack', [backpackSection, backpackColourSection]),
       pet: this.buildTabPanel('pet', [petSection]),
     };
@@ -1173,9 +1189,9 @@ export class CharacterCreation {
     // until it becomes the room too.
     if (this.inScene) for (const tab of shownTabs) this.loopRows(tab.id, panels[tab.id]);
     if (firstTab) this.navLine = (this.carousels.get(firstTab.id)?.length ?? 0) > 0 ? 1 : 0;
-    // `/wardrobe?shirt=football` is about the shirt: it opens where one is chosen.
+    // `/wardrobe?hat=bobble` and `/wardrobe?shirt=football` open where one is chosen.
     const asked = new URLSearchParams(location.search);
-    const about = asked.has('shirt') || asked.has('kit') ? 'outfit' : asked.has('skirt') ? 'skirt' : null;
+    const about = asked.has('hat') ? 'hat' : asked.has('shirt') || asked.has('kit') ? 'outfit' : asked.has('skirt') ? 'skirt' : null;
     if (this.inScene && about) this.tabOrder.find((tab) => tab.id === about)?.open();
 
     // --- footer ----------------------------------------------------------
@@ -1288,6 +1304,8 @@ export class CharacterCreation {
     swatches: readonly Swatch[],
     initial: number,
     onPick: (colour: number, armsColour: number) => void,
+    /** Given the way to show a colour chosen somewhere else. */
+    onBuilt?: (show: (colour: number) => void) => void,
   ): HTMLElement {
     const section = document.createElement('div');
     section.className = 'charcreate-section';
@@ -1362,6 +1380,16 @@ export class CharacterCreation {
       onOpenChange: (open) => {
         for (const button of buttons) button.hidden = open;
       },
+    });
+    onBuilt?.((colour) => {
+      current = colour;
+      const curated = buttons[swatches.findIndex((swatch) => swatch.colour === colour && swatch.armsColour === undefined)];
+      if (curated) return selectCurated(curated);
+      for (const other of buttons) {
+        other.dataset.selected = 'false';
+        other.setAttribute('aria-pressed', 'false');
+      }
+      picker.setSelected(true);
     });
     // Starts selected when the field's starting colour is not one of the
     // curated presets at all — e.g. a save file carrying an earlier custom
@@ -1470,16 +1498,39 @@ export class CharacterCreation {
     });
   }
 
+  private showOutfitColour: (colour: number) => void = () => {};
+
+  /** Off to draw on her own T-shirt, and back with it on: `mine` is its button. */
+  private drawShirt(container: HTMLElement, mine: HTMLButtonElement): void {
+    void openDrawShirt(container, {
+      cloth: this.outfitColour,
+      look: () => this.previewed(),
+      mayOpen: () => !this.closed,
+      onDone: (cloth) => {
+        if (cloth !== this.outfitColour) {
+          this.outfitColour = this.outfitArmsColour = cloth;
+          this.showOutfitColour(cloth);
+        }
+        mine.click();
+        this.refreshPreview('drawing');
+        // Until she presses anything: the press is the screen's as well.
+        const listening = { capture: true, signal: AbortSignal.timeout(3000) };
+        for (const kind of ['pointerdown', 'keydown', 'click', 'focusin']) window.addEventListener(kind, () => this.shown.lookUp(), listening);
+      },
+    });
+  }
+
   /** What she has on, as chosen here; the name being typed is the one on her back. */
   private get clothes(): KidClothes {
     const { shirtKind, footballKit, bottomKind, skirtColour } = this;
     const name = this.nameInput?.value ?? gameStore.get().player.name;
-    return clothesOf({ name, shirtKind, footballKit, bottomKind, skirtColour });
+    const { shirtDesigns, shirtDesign } = gameStore.get().player;
+    return clothesOf({ name, shirtKind, footballKit, bottomKind, skirtColour, shirtDesigns, shirtDesign });
   }
 
   /**
    * `noneOption` is additive, and only the Hat tab uses it — see
-   * {@link buildHatSection}. Every other caller (today, only "Starting pet")
+   * {@link buildHatSections}. Every other caller (today, only "Starting pet")
    * omits it and gets exactly the plain item grid this always built: one
    * button per {@link ShopItem}, `onPick` given the item tapped.
    */
@@ -1567,7 +1618,25 @@ export class CharacterCreation {
    * as "bare-headed" perfectly happily — the mechanism already existed for
    * the Mohican case, this only adds a second, deliberate way to reach it.
    */
-  private buildHatSection(): HTMLElement {
+  private buildHatSections(): HTMLElement[] {
+    // A row of colours for each hat that has a choice of them, and hers shown.
+    const colours = new Map(
+      HAT_OPTIONS.flatMap(({ id, ownColour }) => {
+        if (ownColour === undefined) return [];
+        const swatches = SKIRT_SWATCHES.some(({ colour }) => colour === ownColour)
+          ? SKIRT_SWATCHES
+          : [{ colour: ownColour, label: 'As it comes' }, ...SKIRT_SWATCHES];
+        const row = this.buildSwatchSection('Hat colour', swatches, this.hatColours[id] ?? ownColour, (colour) => {
+          this.hatColours = { ...this.hatColours, [id]: colour };
+          this.refreshPreview('head');
+        });
+        return [[id, row] as const];
+      }),
+    );
+    const showColours = (): void => {
+      for (const [id, row] of colours) row.hidden = id !== this.hatId;
+    };
+    showColours();
     const section = this.buildCardSection(
       // In the wardrobe it is simply the hat she puts on, not one to start with.
       this.wardrobe ? 'Hat' : 'Starting hat',
@@ -1575,6 +1644,7 @@ export class CharacterCreation {
       this.hatId ?? '',
       (item) => {
         this.hatId = item.id;
+        showColours();
         this.refreshPreview('head');
       },
       {
@@ -1583,6 +1653,7 @@ export class CharacterCreation {
         selected: this.hatId === null,
         onPick: () => {
           this.hatId = null;
+          showColours();
           this.refreshPreview('head');
         },
       },
@@ -1598,7 +1669,14 @@ export class CharacterCreation {
         key: '',
       });
     }
-    return section;
+    // Each hat in the colour she chose for it.
+    section.querySelectorAll<HTMLElement>('.charcreate-row .row-icon').forEach((slot, nth) => {
+      const item = HAT_OPTIONS[nth - 1];
+      if (!item || item.ownColour === undefined) return;
+      const picture = (): IconThing => ({ kind: 'item', item, colour: this.hatColours[item.id] ?? null });
+      this.pictures.set(`hat:${item.id}`, { slot, fallback: item.icon, picture, key: '' });
+    });
+    return [section, ...colours.values()];
   }
 
   /**
@@ -1668,7 +1746,7 @@ export class CharacterCreation {
         // have picked an exclusive style), and `selectTab` alone decides
         // when a panel is shown, the moment she actually taps its
         // now-visible button.
-        this.hatPanel.replaceChildren(this.buildHatSection());
+        this.hatPanel.replaceChildren(...this.buildHatSections());
         if (this.inScene) this.loopRows('hat', this.hatPanel);
       }
     }
@@ -1684,13 +1762,18 @@ export class CharacterCreation {
    * what it is about and the preview camera goes there, then drifts back.
    */
   private refreshPreview(focus: PreviewFocus = 'all'): void {
+    this.shown.update(this.previewed(), focus);
+    this.refreshPictures();
+  }
+
+  private previewed(): PreviewChoice {
     // What she has on that this screen does not change — her face paint and
     // the keyring on her bag — shown as she wears them, since the wardrobe is
     // a picture of *her* (the face-paint stall's `playerLook` does the same).
     const state = this.wardrobe ? gameStore.get() : null;
     const keychain = state?.inventory.find((item) => item.uid === state.wornKeychainUid);
     const paint = state?.player.facePaint ?? null;
-    this.shown.update({
+    return {
       skin: this.skinColour,
       hair: this.hairColour,
       hairStyle: this.hairStyle,
@@ -1707,6 +1790,7 @@ export class CharacterCreation {
       // `null`, so the preview simply builds no hat asset — the same path a
       // typo'd id would take, not a special case added for this.
       hatId: this.hatId ?? '',
+      hatColour: this.hatColours[this.hatId ?? ''] ?? null,
       petId: this.petId,
       glasses: this.glasses,
       // The creator has no keychain tab — keyrings are collected at the garden
@@ -1715,8 +1799,7 @@ export class CharacterCreation {
       keychainId: keychain?.id ?? '',
       facePaint: isFacePaintDesign(paint) ? paint : null,
       wheelchair: this.wheelchair,
-    }, focus);
-    this.refreshPictures();
+    };
   }
 
   /**
@@ -1751,6 +1834,7 @@ export class CharacterCreation {
       glassesLens: glassesColours.lens,
       facePaint: isFacePaintDesign(paint) ? paint : null,
       hatId: this.hatId ?? '',
+      hatColour: this.hatColours[this.hatId ?? ''] ?? null,
       keychainId: keychain?.id ?? '',
     };
   }
@@ -1848,6 +1932,7 @@ export class CharacterCreation {
         footballKit: this.footballKit,
         bottomKind: this.bottomKind,
         skirtColour: this.skirtColour,
+        hatColours: this.hatColours,
         shoeKind: this.shoeKind,
         shoeColour: this.shoeColour,
         glassesKind: this.glasses,
@@ -1874,6 +1959,7 @@ export class CharacterCreation {
         footballKit: this.footballKit,
         bottomKind: this.bottomKind,
         skirtColour: this.skirtColour,
+        hatColours: this.hatColours,
         eyeColour: this.eyeColour,
         backpackKind: this.backpackKind,
         backpackColour: this.backpackColour,
@@ -1929,6 +2015,7 @@ export function defaultCharacterChoice(): CharacterCreationChoice {
     footballKit: 'redWhite',
     bottomKind: 'plain',
     skirtColour: PALETTE.flowerViolet,
+    hatColours: {},
     eyeColour: ART.kidEye,
     backpackKind: 'satchel',
     backpackColour: PALETTE.backpack,
