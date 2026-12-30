@@ -2524,6 +2524,9 @@ export class HotelInterior {
     if (!player) return;
     this.inside = true;
     this.hotelRoot.visible = true;
+    // Open, as they are whenever she walks in: shut in, she cannot walk away
+    // from its middle, and the put-down moved her aside.
+    this.wardrobeDoors?.set(true);
     const spot = SUITE_WARDROBE_DRESSING_SPOT;
     player.teleportTo(SUITE.originX + spot.x, 0, SUITE.originZ + spot.z, spot.facing);
   }

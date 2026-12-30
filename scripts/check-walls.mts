@@ -32,9 +32,6 @@ import { SPACE_GARDEN, spaceAt } from '../src/world/spaces.ts';
 /** Rooms whose walls are still boxes, and what they measure. May only go down. */
 const STILL_BOXES: Readonly<Record<string, { readonly pairs: number; readonly buried: number }>> = {
   arcade: { pairs: 8, buried: 24.7 },
-  'castle.hall': { pairs: 12, buried: 170.1 },
-  'castle.mall': { pairs: 12, buried: 159.3 },
-  'castle.roof': { pairs: 0, buried: 69.2 },
   'garden: spooky house': { pairs: 1, buried: 43.1 },
   library: { pairs: 0, buried: 146.1 },
   reptileHouse: { pairs: 0, buried: 4.1 },
@@ -44,7 +41,8 @@ const STILL_BOXES: Readonly<Record<string, { readonly pairs: number; readonly bu
 const ROOMS = ['arcade', 'castle.hall', 'castle.mall', 'castle.roof', 'hotel.breakfast', 'hotel.corridor', 'hotel.garden', 'hotel.lobby', 'hotel.ocean', 'hotel.suite', 'library', 'planetarium', 'reptileHouse'];
 
 const NAMED = /(^|[.\-_:])(walls?|partition|parapet|lintel)([A-Z.\-_:]|$)|^arcade-room-shell-body$|^trim-\d+$/;
-const NOT_WALLS = /wall-lamp|window/;
+/** Things on or against a wall: lamps, windows, and the great hall's chimneypiece. */
+const NOT_WALLS = /wall-lamp|window|hearth/;
 
 const park = buildHeadlessPark();
 const { scene } = park;
@@ -87,9 +85,11 @@ for (const [room, walls] of [...rooms].sort(([a], [b]) => a.localeCompare(b))) {
     overlap.box.getCenter(middle);
     found.push(`${walls[i]!.name} and ${walls[j]!.name}, ${overlap.volume.toFixed(3)} m³ round (${middle.x.toFixed(1)}, ${middle.y.toFixed(1)}, ${middle.z.toFixed(1)})`);
   }
+  const solidWalls = walls.filter(({ mesh }) => ![mesh.material].flat().every((material) => material.transparent));
   const buriedIn = new Map<string, number>();
   for (const wall of walls) {
-    const area = buriedArea(wall, walls);
+    // A wall seen through hides nothing: the stone under a pane is seen through it.
+    const area = buriedArea(wall, solidWalls);
     buriedIn.set(wall.name, (buriedIn.get(wall.name) ?? 0) + area);
   }
   const buried = [...buriedIn.values()].reduce((sum, area) => sum + area, 0);

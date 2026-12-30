@@ -57,7 +57,7 @@ export class BalloonSellersBunch {
   private readonly plain = new InstancedMesh(plainShape(), lit(toonMaterial(0xffffff)), PLAIN);
   private readonly round: TetheredBalloon[] = [];
   private readonly characters: { readonly drawn: Object3D; readonly body: TetheredBalloon }[] = [];
-  private readonly strings = new BalloonStrings(PLAIN + CHARACTERS.length);
+  private readonly strings = new BalloonStrings(PLAIN + CHARACTERS.length, 2);
   private readonly air: BunchAir;
   private readonly matrix = new Matrix4();
   private readonly one = new Vector3(1, 1, 1);

@@ -11,15 +11,14 @@ import { CART_ENVELOPE } from '../../coaster/cart';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../../coaster/castleWindows';
 import type { CoasterRoute } from '../../coaster/route';
 import { markBentOntoSphere, sphereSegments } from '../../geo/warp';
-import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_WALL_HEIGHT, WINDOW_HALF_WIDTH, WINDOW_TRACK_Y } from '../cruiserWindow';
-import { ENTRANCE_MAX_X, ENTRANCE_MIN_X } from '../frontDoor';
+import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X, CASTLE_WALL_HEIGHT, WINDOW_HALF_WIDTH, WINDOW_TRACK_Y } from '../cruiserWindow';
 import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
 import { FLOOR_COLOURS, SHOW_CLOTHS, SHOW_COLOURS, SHOW_GLOWS } from './colours';
+import { CastleDoors, inHall, type Flier } from './CastleDoors';
 import { castlePass, type CastlePass } from './pass';
 import { Copies, Seen } from './Copies';
 import { KNIGHT_SIZE, Knights, standing, type KnightSpot } from './Knights';
 import { painted, showPart, showThing } from './props';
-import { CASTLE_DOOR_HEIGHT } from '../Shell';
 import { SolidCars } from './SolidCars';
 import { RoomSight, type Opening } from './sight';
 
@@ -69,14 +68,16 @@ class Placed {
  * The floor and its two stages are laid along the route itself ({@link castlePass}),
  * and everything is bent onto the planet as the castle round it is.
  *
- * **Drawn only while it can be seen** ({@link RoomSight}, asked each frame of the
- * camera about to draw by {@link showFor}): otherwise its root is out of the
+ * **Drawn only while its doors are open** ({@link CastleDoors}), or while she or the
+ * camera is in there with it, and then only if it can be seen ({@link RoomSight},
+ * asked each frame of the camera about to draw by {@link showFor}): otherwise its root is out of the
  * scene (`DrawnSpaces`), and nothing in it moves. It starts in the scene, so the
  * park's warm-up behind the opening screen readies its shaders and uploads its
  * shapes with everything else.
  */
 export class CastleShow {
   readonly root = new Group();
+  readonly doors: CastleDoors;
   /** The castle has turned to glass, so she can be seen behind it (`buildingOccluder.ts`). */
   wallsAreGlass = false;
   private readonly sight: RoomSight | null;
@@ -87,11 +88,15 @@ export class CastleShow {
   private readonly sections: readonly Mesh[] = [];
   private elapsed = 0;
   private cars: SolidCars | null = null;
-  /** She is in there, or in the air close by: it is solid to her, so it is drawn whatever the camera's side of the walls. */
+  /** She is in there: it is solid to her, so it is drawn whatever the camera's side of the walls, its doors shut behind her or not. */
+  private sheIsIn = false;
+  /** She is in the air close by, and could fly in. */
   private sheIsNear = false;
 
-  constructor(route: CoasterRoute, cars: readonly Object3D[], physics: Physics) {
+  /** `along`: how far along the route each of `cars` is. */
+  constructor(route: CoasterRoute, cars: readonly Object3D[], along: () => readonly number[], physics: Physics) {
     this.root.name = 'castle-show';
+    this.doors = new CastleDoors(route, along, physics);
     const pass = castlePass(route);
     if (!pass) {
       this.sight = null;
@@ -145,13 +150,15 @@ export class CastleShow {
       this.cars = new SolidCars(physics, cars, (car) => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3));
     });
 
-    this.sight = new RoomSight(openings(), [...boxes(UNDER_Y, CASTLE_WALL_HEIGHT), ...boxes(SHOW_TRENCH_Y - TRENCH_THICK, UNDER_Y, trenchReach(pass))], (eye) => isInside(eye));
+    this.sight = new RoomSight(openings(), [...boxes(UNDER_Y, CASTLE_WALL_HEIGHT), ...boxes(SHOW_TRENCH_Y - TRENCH_THICK, UNDER_Y, trenchReach(pass))], (eye) => isInside(eye, CASTLE_OUTER_X - CASTLE_INNER_X));
   }
 
   /** Puts it in the scene for this picture, or takes it out. Before the picture is drawn. */
   showFor(camera: Camera): void {
     if (!this.sight) return;
-    const drawn = this.sheIsNear || (!this.wallsAreGlass && this.sight.by(camera));
+    // From outside, only by a door that is open: with them all shut there is nothing to see it by, and through
+    // the front door only the underside of its floor, which nobody will miss.
+    const drawn = this.sheIsIn || this.doors.openForHer || (!this.doors.shut && this.sheIsNear) || (!this.wallsAreGlass && this.sight.by(camera, this.isOpen));
     this.root.visible = drawn;
     if (!drawn) return;
     // Posed for this very picture, so nobody is seen where they were left, and
@@ -162,9 +169,13 @@ export class CastleShow {
     for (const mesh of this.sections) mesh.visible = seen.frustum.intersectsBox(mesh.geometry.boundingBox!);
   }
 
+  private readonly isOpen = (doorway: number): boolean => this.doors.openness(doorway) > 0;
+
   /** Once a frame, after the cars have moved. */
-  update(elapsed: number, her: Vector3): void {
+  update(dt: number, elapsed: number, her: Vector3, pack: Flier | null): void {
     this.elapsed = elapsed;
+    this.doors.update(dt, her, pack);
+    this.sheIsIn = inHall(worldToCastle(her, _inside));
     this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
     this.cars?.update();
   }
@@ -245,16 +256,13 @@ function isInside(eye: Vector3, about = 0.5): boolean {
   return Math.abs(_inside.x) <= CASTLE_INNER_X + about && Math.abs(_inside.z) <= CASTLE_INNER_Z + about && _inside.y >= 0 && _inside.y <= CASTLE_WALL_HEIGHT;
 }
 
-/** Every way to see in: the Skyride's windows, and the front door below. */
+/** Every way to see in: the Skyride's doorways, in {@link CASTLE_WINDOWS}' order. */
 function openings(): Opening[] {
   const at = (x: number, y: number, z: number): Vector3 => castleToWorld(new Vector3(x, y, z), new Vector3());
-  const found = CASTLE_WINDOWS.map(({ wall, minZ, maxZ }) => {
+  return CASTLE_WINDOWS.map(({ wall, minZ, maxZ }) => {
     const x = wall === 'east' ? CASTLE_INNER_X : -CASTLE_INNER_X;
     return { corners: [at(x, WINDOW_SILL_Y, minZ), at(x, WINDOW_HEAD_Y, minZ), at(x, WINDOW_HEAD_Y, maxZ), at(x, WINDOW_SILL_Y, maxZ)] };
   });
-  const top = CASTLE_DOOR_HEIGHT;
-  found.push({ corners: [at(ENTRANCE_MIN_X, 0, CASTLE_INNER_Z), at(ENTRANCE_MIN_X, top, CASTLE_INNER_Z), at(ENTRANCE_MAX_X, top, CASTLE_INNER_Z), at(ENTRANCE_MAX_X, 0, CASTLE_INNER_Z)] });
-  return found;
 }
 
 /** A thing from the kit, stood at a spot and turned to face `yaw` (0 is +Z). */

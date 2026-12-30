@@ -7,6 +7,5 @@ export const CAKE: Story = {
   beats: [0, AT.moustache, AT.lamp, AT.plant, AT.gone, AT.saved],
   end: AT.end,
   lines: LINES,
-  afoot: true,
   stage: stageCake,
 };

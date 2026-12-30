@@ -1,5 +1,5 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry, TetrahedronGeometry } from 'three';
-import { simplifyWithin, triangleCount } from './instancedLod';
+import { LOD_MIN_SAVING, simplifyWithin, triangleCount } from './instancedLod';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -384,9 +384,20 @@ export function carryLevels(joined: BufferGeometry, parts: readonly { readonly g
   joined.userData[LEVELS] = levels;
 }
 
-/** How far {@link farLevels}' shapes may stand from the real one, metres, nearest first. */
-const FAR_TOLERANCES = [0.01, 0.035, 0.12] as const;
-/** And the furthest one that casts its shadow may: the sun's map has a dot every 2.5 cm, and is blurred over several. */
+/**
+ * How far {@link farLevels}' shapes may stand from the real one, metres, and how
+ * many pixels that is where each begins, nearest first. The two after it are how the
+ * crowd's children are drawn (`LOD_LOW_TOLERANCE_M`): from where she stands, two
+ * pixels at the most and about one as measured.
+ */
+const FAR_STEPS = [
+  { tolerance: 0.01, pixels: 1.5 },
+  { tolerance: 0.015, pixels: 2 },
+  { tolerance: 0.025, pixels: 2 },
+  { tolerance: 0.035, pixels: 1.5 },
+  { tolerance: 0.12, pixels: 1.5 },
+] as const;
+/** The furthest one that casts its shadow may stand from it: the sun's map has a dot every 2.5 cm, and is blurred over several. */
 const SHADOW_TOLERANCE = 0.035;
 
 /**
@@ -394,7 +405,7 @@ const SHADOW_TOLERANCE = 0.035;
  * itself for when it is far off, worked out from it (`simplifyWithin`,
  * `core/instancedLod.ts`), so there is no second model to keep in step.
  *
- * Each is drawn from where its whole tolerance is a pixel and a half; what a
+ * Each is drawn from where its whole tolerance is a pixel and a half or two; what a
  * simplified part is really out by measures about half that. Its shadow is cast
  * by the cheapest within `inShadow` metres.
  */
@@ -403,16 +414,16 @@ export function farLevels(full: BufferGeometry, inShadow = SHADOW_TOLERANCE): Bu
   const radius = full.boundingSphere!.radius;
   const cheaper: CheaperLevel[] = [];
   let triangles = triangleCount(full);
-  let shadow = 1;
-  for (const tolerance of FAR_TOLERANCES) {
+  let casts = 0;
+  for (const { tolerance, pixels } of FAR_STEPS) {
     const shape = simplifyWithin(full, tolerance);
-    // Not worth its corners unless it saves a quarter.
-    if (!shape || triangleCount(shape) > triangles * 0.75) continue;
+    // Not worth its corners unless it saves a tenth.
+    if (!shape || triangleCount(shape) > triangles * (1 - LOD_MIN_SAVING)) continue;
     triangles = triangleCount(shape);
-    cheaper.push({ shape, below: (1.5 * radius) / tolerance });
-    if (tolerance <= inShadow) shadow = cheaper.length;
+    cheaper.push({ shape, below: (pixels * radius) / tolerance });
+    if (tolerance <= inShadow) casts = cheaper.length;
   }
-  return cheaper.length > 0 ? withLevels(full, cheaper, shadow) : full;
+  return cheaper.length > 0 ? withLevels(full, cheaper, Math.max(1, casts)) : full;
 }
 
 /**

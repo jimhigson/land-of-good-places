@@ -8,7 +8,6 @@ export const HICCUPS: Story = {
   beats: [0, AT.table, AT.outside, AT.stop, AT.boo, AT.quiet],
   end: AT.end,
   lines: LINES,
-  afoot: true,
   fetch: () => KEEB_HOUSE_MODEL.load(),
   stage: stageHiccups,
 };

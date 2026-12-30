@@ -145,12 +145,12 @@ export function stageHide({ him: figure, her: kid, guests: pets }: Cast): StoryS
   };
   const howSheIs = (at: number): HerPose => {
     const face = herFace(at);
-    if (at < AT.book) return { x: HER[0], z: HER[1], yaw: 0.8 - 0.65 * ease(at, AT.count - 0.3, AT.count + 0.1), hide: ease(at, AT.count - 0.2, AT.count + 0.2), nod: 0.12 * swell(at, AT.count, AT.book, 0.3), lift: 0, face };
+    if (at < AT.book) return { x: HER[0], z: HER[1], yaw: 0.8 - 0.65 * ease(at, AT.count - 0.3, AT.count + 0.1), hide: ease(at, AT.count - 0.2, AT.count + 0.2), nod: 0.12 * swell(at, AT.count, AT.book, 0.3), face };
     for (const [from, to] of [[AT.book, AT.cushion], [AT.cushion, AT.pie], [AT.pie, AT.lost]] as const) {
       if (at >= to) continue;
       const come = ease(at, from + 0.1, from + 1.1);
       const laugh = foundIn(at, from, to);
-      return { x: MathUtils.lerp(-3.4, HER[0], come), z: HER[1], yaw: MathUtils.lerp(1.4, 0.85, come), walking: swell(at, from, from + 1.15, 0.05, 0.2), walked: come * 2.25, lean: 0.12 * swell(at, from + 0.9, from + FINDS + 0.6, 0.3), point: swell(at, from + FINDS - 0.1, to + 1, 0.2), lift: laugh * Math.abs(Math.sin(at * 6)) * 0.07, face };
+      return { x: MathUtils.lerp(-3.4, HER[0], come), z: HER[1], yaw: MathUtils.lerp(1.4, 0.85, come), walking: swell(at, from, from + 1.15, 0.05, 0.2), walked: come * 2.25, lean: 0.12 * swell(at, from + 0.9, from + FINDS + 0.6, 0.3), point: swell(at, from + FINDS - 0.1, to + 1, 0.2), hop: laugh * Math.abs(Math.sin(at * 6)) * 0.07, face };
     }
     if (at < AT.asleep) {
       // High and low, and everywhere but behind the box.
