@@ -358,7 +358,10 @@ function layFloor(pass: CastlePass, placed: Placed): void {
       [deep, left, right],
       [UNDER_Y, right, front],
     ] as const) {
-      tiles.add(at(x0, y, near), at(x1, y, near), at(x1, y, far), at(x0, y, far), FLOOR_COLOURS.under);
+      // The wider side, where the track passes near one wall, is too long for one tile to follow the ball.
+      const rows = sphereSegments(Math.hypot(x1 - x0, far - near));
+      const z = (k: number): number => near + ((far - near) * k) / rows;
+      for (let k = 0; k < rows; k += 1) tiles.add(at(x0, y, z(k)), at(x1, y, z(k)), at(x1, y, z(k + 1)), at(x0, y, z(k + 1)), FLOOR_COLOURS.under);
     }
     tiles.add(at(x1, deep, left), at(x0, deep, left), at(x0, UNDER_Y, left), at(x1, UNDER_Y, left), FLOOR_COLOURS.under);
     tiles.add(at(x0, deep, right), at(x1, deep, right), at(x1, UNDER_Y, right), at(x0, UNDER_Y, right), FLOOR_COLOURS.under);

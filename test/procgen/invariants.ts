@@ -15821,7 +15821,7 @@ const boothsFitTheirPlots: Invariant = (facts) => {
 const BOOTH_BESIDE_ITS_RIDE = 4.5;
 /** …and this far, walked, from the end of the ride's own path to the booth's window. */
 const BOOTH_FROM_ITS_PATH = 10;
-/** How high a thing must be to be in the way of a booth's front, out to behind her as she stands at its window. */
+/** How high off the ground under it a thing must be to be in the way of a booth's front, out to behind her as she stands at its window. */
 const BOOTH_FRONT_LOWEST = 0.35;
 /** How far towards the camera a booth's front is looked for from. */
 const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
@@ -15944,7 +15944,7 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
       eachDrawnVertex(mesh, null, (v) => {
         if (v.distanceToSquared(middle) > 64) return;
         booth.worldToLocal(inBooth.copy(v));
-        if (Math.abs(inBooth.x) < half && inBooth.z > nose && inBooth.z < front && inBooth.y > BOOTH_FRONT_LOWEST && inBooth.y < tall) before.add(nameOf(mesh));
+        if (Math.abs(inBooth.x) < half && inBooth.z > nose && inBooth.z < front && altitudeAt(v.x, v.y, v.z) > BOOTH_FRONT_LOWEST && inBooth.y < tall) before.add(nameOf(mesh));
       });
     }
     if (before.size > 0) wrong.push(`seed ${facts.seed}: ${[...before].join(', ')} within ${front.toFixed(1)} m of the front of the ${id} booth`);
