@@ -449,7 +449,11 @@ export function warmIcons(budgetMs: number): boolean {
   while (warmQueue.length > 0 && performance.now() - started < budgetMs) {
     const next = warmQueue.shift();
     if (typeof next === 'function') next();
-    else if (next) picture(next, 'small');
+    else if (next && picture(next, 'small') === 'wait') {
+      // Asked for again behind the next cover, and what it is drawn with is fetched for then.
+      warmQueued.delete(cacheKey(next, 'small'));
+      loadBodies(next)?.catch(() => undefined);
+    }
   }
   return warmQueue.length > 0;
 }
