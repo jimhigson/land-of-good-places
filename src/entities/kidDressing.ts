@@ -4,7 +4,7 @@ import { createGlasses } from '../art/models/glasses';
 import { KEYCHAIN_WORN_SCALE, keychainWornLift } from '../art/models/keychains';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import type { FacePaintId, GlassesFrameColour, GlassesKind, GlassesLensColour } from '../state';
-import { shopItem } from '../world/building/shops/catalogue';
+import { modelWhenHere, shopItem } from '../world/building/shops/catalogue';
 
 /**
  * **What a kid wears over her body, put on a kid who is standing still** —
@@ -58,7 +58,8 @@ export function dressKid(kid: KidHandle, dressing: KidDressing, keychainPivot: G
   // if so the *hat* is the one that does not get attached — hair is never
   // the thing that hides any more, see `art/models/hair.ts`'s
   // `HairPart.hideUnderHat`.
-  const hatAsset = kid.hairHidesHat ? undefined : shopItem(dressing.hatId)?.model(dressing.hatColour);
+  const hat = kid.hairHidesHat ? null : shopItem(dressing.hatId);
+  const hatAsset = hat ? modelWhenHere(hat, dressing.hatColour) : undefined;
   if (hatAsset) kid.hatAnchor.add(hatAsset.root);
   // Same courtesy `entities/WornHat.ts` does in the park: tell the model a
   // hat's attachment just changed, so its measured height re-checks. Not

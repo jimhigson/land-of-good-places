@@ -1,6 +1,8 @@
 import { PALETTE } from '../../../core/palette';
 import { isChristmas } from '../../../core/season';
 import { Rng } from '../../../core/mathUtils';
+import { Group } from 'three';
+import { arrive } from '../../../core/arrivals';
 import type { AssetHandle } from '../../../art/style/asset';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../../art/models/ripika';
 import { createBiscuit } from '../../../art/models/biscuit';
@@ -1172,6 +1174,26 @@ export function shopItem(id: string): ShopItem | null {
 /** Whether `model()` can build now: always, unless the item's {@link ShopItem.body} is still loading. */
 export function modelReady(item: ShopItem): boolean {
   return item.body === undefined || item.body.loaded !== null;
+}
+
+/**
+ * `model()`, or, while the item's {@link ShopItem.body} is still on its way, an
+ * empty `root` that the thing is put into when it is here, fading in if it is
+ * in the picture (`core/arrivals.ts`). For what somebody wears.
+ */
+export function modelWhenHere(item: ShopItem, colour?: number | null, here?: (made: AssetHandle) => void): AssetHandle {
+  if (modelReady(item)) return item.model(colour);
+  const root = new Group();
+  item.body!.load().then(
+    () => {
+      const made = item.model(colour);
+      root.add(made.root);
+      arrive(made.root);
+      here?.(made);
+    },
+    (error: unknown) => console.error(`Land of Good Places: ${item.displayName} did not load`, error),
+  );
+  return { root, height: 0 };
 }
 
 /**

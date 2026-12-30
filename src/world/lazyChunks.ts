@@ -89,6 +89,9 @@ export async function refetchChunk<T>(source: string, attempt: number): Promise<
  * no chunk for `source`.
  */
 export function chunkPart<T>(name: string, source: string, loader: () => Promise<T>, ...needs: readonly LazyPart<unknown>[]): LazyPart<T> {
-  const whole = async (module: Promise<T>): Promise<T> => (await Promise.all([module, ...needs.map((part) => part.load())]))[0];
-  return new LazyPart(name, () => whole(loader()), { refetch: (attempt) => whole(refetchChunk<T>(source, attempt)) });
+  const whole = async (module: Promise<T>, quiet: boolean): Promise<T> => (await Promise.all([module, ...needs.map((part) => part.load(quiet))]))[0];
+  return new LazyPart(name, (quiet) => whole(loader(), quiet), {
+    refetch: (attempt, quiet) => whole(refetchChunk<T>(source, attempt), quiet),
+    files: [source, ...needs.flatMap((part) => part.files)],
+  });
 }

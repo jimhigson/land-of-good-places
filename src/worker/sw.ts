@@ -29,10 +29,11 @@ declare const self: ServiceWorkerGlobalScope;
 
 /**
  * As many as a browser opens to one host over HTTP/1. Only for an update: on a
- * first visit the page itself is fetching the game over the same network, so
- * the worker stays out of its way with one.
+ * first visit she is playing meanwhile, and what a door or a ride wants comes
+ * over the same line, so the worker takes a few, and asks for each quietly.
  */
 const FILES_AT_ONCE = 6;
+const FILES_AT_ONCE_AT_FIRST = 2;
 
 const files = self.__WB_MANIFEST as PrecacheEntry[];
 const precache = new PrecacheController();
@@ -55,6 +56,7 @@ async function store(event: ExtendableEvent): Promise<void> {
   let arrived = 0;
   void say(arrived, missing.length);
   const next = missing.values();
+  const first = !self.registration.active;
   const fetchInTurn = async (): Promise<void> => {
     for (const { url, revision, integrity } of next) {
       // Always there: `addToCacheList` made one for each.
@@ -62,6 +64,7 @@ async function store(event: ExtendableEvent): Promise<void> {
       const request = new Request(url, {
         cache: revision ? 'reload' : 'default',
         credentials: 'same-origin',
+        ...(first ? { priority: 'low' } : {}),
         ...(integrity ? { integrity } : {}),
       });
       try {
@@ -73,7 +76,7 @@ async function store(event: ExtendableEvent): Promise<void> {
       }
     }
   };
-  await Promise.all(Array.from({ length: self.registration.active ? FILES_AT_ONCE : 1 }, fetchInTurn));
+  await Promise.all(Array.from({ length: first ? FILES_AT_ONCE_AT_FIRST : FILES_AT_ONCE }, fetchInTurn));
   if (wrong.length > 0) throw wrong[0];
 }
 

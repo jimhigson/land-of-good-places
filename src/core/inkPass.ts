@@ -4,7 +4,7 @@ import {
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkShownOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
 import { RainbowBand } from './rainbowBand';
@@ -200,7 +200,9 @@ export class InkPass {
       draw.polygonOffset = material.polygonOffset;
       draw.polygonOffsetFactor = material.polygonOffsetFactor;
       draw.polygonOffsetUnits = material.polygonOffsetUnits;
-      (draw.uniforms['part']!.value as Vector2).set(laid ? LAID[laid] : (mixed & 255) / 255, inked ? (1 + ((mixed >> 8) % 255)) / 255 : 0);
+      // A thing fading in says how much of its line is there, in place of half its number (`FADING`).
+      const shown = inked ? inkShownOf(material) : 1;
+      (draw.uniforms['part']!.value as Vector2).set(laid ? LAID[laid] : shown < 1 ? shown : (mixed & 255) / 255, shown < 1 ? 2 - (mixed % 3) / 255 : inked ? (1 + ((mixed >> 8) % 255)) / 255 : 0);
       draw.uniformsNeedUpdate = true;
       renderer.renderBufferDirect(camera, scene, geometry, draw, object, group);
       drawn += 1;
@@ -266,6 +268,9 @@ export class InkPass {
   }
 }
 
+/** A part's second byte is never above 252 of 255 but for a thing fading in, whose first byte is then how much of its line shows. */
+const FADING = '0.9915';
+
 /** Which way a surface faces, in two bytes, and which part it is, in two more. `bends`: grass, bent as its own shader bends it (`bladeBend.ts`). */
 function hiddenMaterial(side: Side, bends = false): ShaderMaterial {
   return notToon('ink', new ShaderMaterial({
@@ -306,7 +311,7 @@ function hiddenMaterial(side: Side, bends = false): ShaderMaterial {
         #ifdef USE_BATCHING
           own += vec2(dot(batchingMatrix[3].xyz, vec3(0.618, 0.414, 0.732)), dot(batchingMatrix[3].xyz, vec3(0.324, 0.755, 0.570)));
         #endif
-        vPart = part.y > 0.0 ? vec2(fract(part.x + own.x), 0.01 + 0.98 * fract(part.y + own.y)) : part;
+        vPart = part.y > 1.5 ? vec2(part.x, part.y - 1.0) : part.y > 0.0 ? vec2(fract(part.x + own.x), 0.01 + 0.98 * fract(part.y + own.y)) : part;
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vFacing;
@@ -348,14 +353,16 @@ function inkMaterial(): ShaderMaterial {
         if (n.z < 0.0) n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
         return normalize(n);
       }
-      vec4 h0; vec3 n0; float z0;
+      vec4 h0; vec3 n0; float z0; float shown = 1.0;
       // Whether a line lies between here and there: another part, a fold of 44 degrees or a step in distance.
       bool parted(vec2 p, float z) {
         vec4 h = texture2D(hidden, p);
         bool other = any(greaterThan(abs(h.zw - h0.zw), vec2(0.002)));
         // Neither has a line of its own: the edge of a path on the grass, or nothing.
         if (h.w == 0.0 && h0.w == 0.0) return other;
-        return (other || dot(facing(h.xy), n0) < ${INK_FOLD} || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
+        bool line = (other || dot(facing(h.xy), n0) < ${INK_FOLD} || abs(z - z0) > 0.03 * min(z, z0)) && (z < z0 ? h.w : h0.w) > 0.0;
+        if (line && h.w > ${FADING}) shown = min(shown, h.z);
+        return line;
       }
       bool parted(vec2 p) { return parted(p, away(p)); }
       // The share of a disc cut off by a straight edge this far from its middle, in radii.
@@ -374,6 +381,7 @@ function inkMaterial(): ShaderMaterial {
         if (nearest >= reach) discard;
         h0 = texture2D(hidden, at);
         n0 = facing(h0.xy);
+        if (h0.w > ${FADING}) shown = h0.z;
         bool any_ = false;
         for (int k = 0; k < 8; k++) if (parted(spots[k], zs[k])) { any_ = true; break; }
         if (!any_) discard;
@@ -403,6 +411,7 @@ function inkMaterial(): ShaderMaterial {
         }
         // It goes into the haze as the thing it is on does.
         cover *= wide.y * (1.0 - smoothstep(mist.x, mist.y, nearest));
+        cover *= shown;
         gl_FragColor = vec4(ink, 1.0);
         #include <colorspace_fragment>
         gl_FragColor = vec4(gl_FragColor.rgb * cover, cover);

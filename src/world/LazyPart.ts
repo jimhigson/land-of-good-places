@@ -137,17 +137,21 @@ export interface LazyPartOptions<T> {
    * module under a URL the browser has not seen: `lazyChunks.ts`'s
    * `refetchChunk` does, from the module's source path.
    */
-  readonly refetch?: (attempt: number) => Promise<T>;
+  readonly refetch?: (attempt: number, quiet: boolean) => Promise<T>;
+  /** What it is fetched from: a chunk's source (repo-relative) or a model's URL, its needs' included. For `check:boot-chunk`. */
+  readonly files?: readonly string[];
   /** {@link LAZY_PART_QUICK_RETRY_MS} unless a test needs it shorter. */
   readonly quickRetryMs?: readonly number[];
 }
 
 export class LazyPart<T> {
   readonly name: string;
-  private readonly loader: () => Promise<T>;
+  /** {@link LazyPartOptions.files}. */
+  readonly files: readonly string[];
+  private readonly loader: (quiet: boolean) => Promise<T>;
   private readonly timeoutMs: number | null;
   private readonly retryAfterMs: number;
-  private readonly refetch: ((attempt: number) => Promise<T>) | null;
+  private readonly refetch: ((attempt: number, quiet: boolean) => Promise<T>) | null;
   private readonly quickRetryMs: readonly number[];
   private value: T | null = null;
   private pending: Promise<T> | null = null;
@@ -165,8 +169,9 @@ export class LazyPart<T> {
   private lastError: unknown = null;
   private retryAt = 0;
 
-  constructor(name: string, loader: () => Promise<T>, options: LazyPartOptions<T> = {}) {
+  constructor(name: string, loader: (quiet: boolean) => Promise<T>, options: LazyPartOptions<T> = {}) {
     this.name = name;
+    this.files = options.files ?? [];
     this.loader = loader;
     this.timeoutMs = options.timeoutMs === undefined ? defaultTimeoutMs() : options.timeoutMs;
     this.retryAfterMs = options.retryAfterMs ?? LAZY_PART_RETRY_AFTER_MS;
@@ -193,9 +198,10 @@ export class LazyPart<T> {
    * {@link LAZY_PART_RETRY_AFTER_MS} has passed (before that it rejects at
    * once with the same failure), and then under a fresh URL ({@link
    * LazyPartOptions.refetch}), because the browser will not fetch the old one
-   * again.
+   * again. `quiet`: nobody is waiting for it, so the browser is told to put
+   * every other request first (`laterParts.ts`).
    */
-  load(): Promise<T> {
+  load(quiet = false): Promise<T> {
     if (this.value) return Promise.resolve(this.value);
     if (this.pending) return this.pending;
     if (this.failures > 0 && Date.now() < this.retryAt) return Promise.reject(this.lastError);
@@ -206,14 +212,14 @@ export class LazyPart<T> {
       // ({@link LAZY_PART_QUICK_RETRY_MS}) before anyone hears of it.
       const fetchIt = async (): Promise<T> => {
         try {
-          return await this.fetchOnce(attempt);
+          return await this.fetchOnce(attempt, quiet);
         } catch (error) {
           if (!this.refetch) throw error;
           let last: unknown = error;
           for (const [index, ms] of this.quickRetryMs.entries()) {
             await pause(ms);
             try {
-              return await this.fetchOnce(attempt + index + 1);
+              return await this.fetchOnce(attempt + index + 1, quiet);
             } catch (again) {
               last = again;
             }
@@ -275,10 +281,10 @@ export class LazyPart<T> {
    * goes through {@link refetch}, because the plain loader rejects at once
    * once the browser has seen it fail.
    */
-  private fetchOnce(attempt: number): Promise<T> {
-    if (attempt === 0 || !this.refetch) return this.loader();
+  private fetchOnce(attempt: number, quiet: boolean): Promise<T> {
+    if (attempt === 0 || !this.refetch) return this.loader(quiet);
     const refetch = this.refetch;
-    return this.loader().catch(() => refetch(attempt));
+    return this.loader(quiet).catch(() => refetch(attempt, quiet));
   }
 
   /** Hands over a module imported statically — Node's checks, which build every room up front. */

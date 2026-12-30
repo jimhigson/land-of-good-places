@@ -1,6 +1,7 @@
 import { Group, Vector3, type Camera, type Object3D } from 'three';
 import { KID_HAND_DROP } from '../art/models/kid';
-import { balloonKindFromItemId, bulkOf, createBalloon } from '../art/models/balloons';
+import { balloonKindFromItemId, bulkOf, createBalloon, TOY_BALLOONS_GLB } from '../art/models/balloons';
+import { arrive } from '../core/arrivals';
 import type { AssetHandle } from '../art/style/asset';
 import { disposeTree } from '../art/style/materials';
 import type { FrameContext } from '../core/types';
@@ -167,6 +168,19 @@ export class HeldBalloons {
   }
 
   private sync(state: GameState): void {
+    if (!TOY_BALLOONS_GLB.loaded) {
+      // None can be drawn yet, only if the start could not get them: they join her when they are here.
+      if (state.inventory.some(isHeldBalloon) && !TOY_BALLOONS_GLB.fetching) {
+        TOY_BALLOONS_GLB.load().then(
+          () => {
+            this.sync(gameStore.get());
+            for (const { handle } of this.held) arrive(handle.root);
+          },
+          () => undefined,
+        );
+      }
+      return;
+    }
     const owned = state.inventory.filter(isHeldBalloon).slice(0, MAX_HELD);
     const signature = owned.map((item) => item.uid).join(',');
     if (signature === this.signature) return;

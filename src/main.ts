@@ -1,25 +1,14 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
 import { loadFarShapes } from './boot/farShapesFile';
 import { loadPhysics } from './physics/rapier';
-import { LOG_FLUME_PART } from './world/flume/part';
-import { WEATHER_PART } from './world/weather/part';
-import { FAST_COASTER_PART } from './world/fastCoaster/part';
-import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
-import { WHEELCHAIR_GLB } from './art/models/wheelchair';
-import { TOY_BALLOONS_GLB } from './art/models/balloons';
+import { START_PARTS } from './startParts';
+import { fetchTheRest } from './world/laterParts';
 import { GLASSES_GLB } from './art/models/glasses';
-import { PICNIC_AREA_GLB } from './art/models/picnicArea';
-import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
-import { CASTLE_SHOW_GLB } from './world/building/castleShow/props';
 import { PET_CLOTHES, ownsPetClothes } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
-import { PLANETARIUM_EXTERIOR_GLB } from './world/planetarium/exteriorModel';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
-import { ARCADE_EXTERIOR_GLB } from './world/arcade/exteriorModel';
-import { REPTILE_HOUSE_EXTERIOR_GLB } from './world/reptileHouse/exteriorModel';
-import { CRUISER_STATION_MODEL } from './world/coaster/cruiserStationModel';
 import './core/installDeterministicMath';
 import './style.css';
 import { Vector3 } from 'three';
@@ -87,13 +76,7 @@ import { FOODS, interiorsToPreload } from './world/interiors';
 import { ARCADE_CLAW_STAND } from './world/arcade/layout';
 import { RIDE_DEEP_LINKS, SLOTS_PATH, isOtherDeepLinkPath, isParkRoot, type OtherDeepLinkPath } from './deepLinkPaths';
 import { installChunkImporter } from './world/lazyChunks';
-import { FERRIS_KIOSK_MODEL } from './minigames/ferrisWheel/kioskModel';
-import { TICKET_BOOTH_MODEL } from './world/ticketBooth/model';
 import { askForStory, isStoryName, STORY_NAMES } from './minigames/keebStories/names';
-import { KEEB_HOUSE_MODEL } from './world/keebHouse/model';
-import { CHIP_STALL_MODEL } from './world/chipStall/model';
-import { SPOOKY_HOUSE_MODEL } from './world/spookyHouse/model';
-import { WELCOME_SIGN_MODEL } from './world/entrance/welcomeSignModel';
 import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } from './minigames/keebKerb/api';
 
 /**
@@ -1078,7 +1061,12 @@ function startFresh(
   };
   // She made her on the page before this one, and a file of the park's did not come.
   if (made?.version === __APP_VERSION__) setOff(made.choice);
-  else new CharacterCreation(uiRoot, { onComplete: setOff });
+  else {
+    new CharacterCreation(uiRoot, { onComplete: setOff });
+    // What the creator needs is what the page asked for itself.
+    if (document.readyState === 'complete') fetchTheRest();
+    else window.addEventListener('load', fetchTheRest, { once: true });
+  }
 }
 
 /**
@@ -1095,47 +1083,15 @@ function startFresh(
 async function loadGame(): Promise<typeof import('./Game').Game> {
   // Rapier (`physics/rapier.ts`) is fetched alongside the game: the world's
   // solids are built in `new Game(...)`, so both must be in hand first. So is
-  // the Sky Cruiser's car and its station, the ferris wheel's ticket kiosk, the
-  // spooky house's outside and the welcome sign: each a chunk of its own to
-  // keep its model out of the boot set, but in the park from the first frame
-  // (`world/coaster/cruiserCarModel.ts`, `cruiserStationModel.ts`,
-  // `minigames/ferrisWheel/kioskModel.ts`, `world/spookyHouse/model.ts`,
-  // `world/entrance/welcomeSignModel.ts`). And the wheelchair, which a park's
-  // crowd has in it from the first frame (`art/models/wheelchair.ts`), and the
-  // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
-  // `world/reptileHouse/exteriorModel.ts`). And her glasses
-  // (`art/models/glasses.ts`), so a pair she wears is on her face from the
-  // first frame rather than arriving a moment after, and the toy balloons
-  // (`art/models/balloons.ts`), for the ones in her hand. And the fireworks picnic
-  // area's furniture (`art/models/picnicArea.ts`), the steps up to the
-  // slide on the castle's roof (`art/models/slideSteps.ts`), and the
-  // rollercoaster and the log flume (`world/fastCoaster/part.ts`, `world/flume/part.ts`).
+  // everything the park is built with (`startParts.ts`).
   const [module] = await Promise.all([
     import('./Game'),
     loadPhysics(),
     loadFarShapes(),
-    CRUISER_CAR_MODEL.load(),
-    CRUISER_STATION_MODEL.load(),
-    FERRIS_KIOSK_MODEL.load(),
-    TICKET_BOOTH_MODEL.load(),
-    SPOOKY_HOUSE_MODEL.load(),
-    KEEB_HOUSE_MODEL.load(),
-    CHIP_STALL_MODEL.load(),
-    WELCOME_SIGN_MODEL.load(),
-    WHEELCHAIR_GLB.load(),
-    ARCADE_EXTERIOR_GLB.load(),
-    PLANETARIUM_EXTERIOR_GLB.load(),
-    REPTILE_HOUSE_EXTERIOR_GLB.load(),
-    GLASSES_GLB.load(),
-    TOY_BALLOONS_GLB.load(),
-    PICNIC_AREA_GLB.load(),
-    FAST_COASTER_PART.load(),
-    LOG_FLUME_PART.load(),
-    WEATHER_PART.load(),
-    SLIDE_STEPS_GLB.load(),
-    CASTLE_SHOW_GLB.load(),
+    ...START_PARTS.map((part) => part.load()),
   ]);
   window.lgpAllHere?.();
+  fetchTheRest();
   dropSlotIntent();
   return module.Game;
 }
@@ -1963,6 +1919,7 @@ async function finishLaunch(
     // The pets' clothes, if one of hers has chosen any, so it is dressed on
     // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
     ...(ownsPetClothes(gameStore.get().inventory) ? [PET_CLOTHES] : []),
+    ...(gameStore.get().player.glassesKind ? [GLASSES_GLB] : []),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),

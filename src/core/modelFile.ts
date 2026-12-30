@@ -51,10 +51,10 @@ const RETRY_AFTER_MS = 500;
  */
 const AS_PRELOADED: RequestInit = { mode: 'no-cors', credentials: 'include' };
 
-async function fetchModel(url: string): Promise<ArrayBuffer> {
+async function fetchModel(url: string, quiet: boolean): Promise<ArrayBuffer> {
   // Without the `?later` its import carries: the worker keeps the file under
   // its plain name, so asked for with a query it is not there offline.
-  const response = await fetch(url.replace(/\?.*$/, ''), AS_PRELOADED);
+  const response = await fetch(url.replace(/\?.*$/, ''), quiet ? { ...AS_PRELOADED, priority: 'low' } : AS_PRELOADED);
   if (!response.ok) throw new Error(`model ${url}: HTTP ${response.status}`);
   const bytes = await response.arrayBuffer();
   // A server that answers a missing file with the page itself says 200.
@@ -62,14 +62,14 @@ async function fetchModel(url: string): Promise<ArrayBuffer> {
   return bytes;
 }
 
-function loadModel(url: string): Promise<void> {
+function loadModel(url: string, quiet: boolean): Promise<void> {
   if (read.has(url) || arrived.has(url)) return Promise.resolve();
   let loading = coming.get(url);
   if (!loading) {
-    loading = fetchModel(url)
+    loading = fetchModel(url, quiet)
       .catch(async () => {
         await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
-        return fetchModel(url);
+        return fetchModel(url, quiet);
       })
       .then((bytes) => {
         arrived.set(url, bytes);
@@ -80,10 +80,10 @@ function loadModel(url: string): Promise<void> {
   return loading;
 }
 
-/** Fetches every one of `urls` not here already. Rejects if one cannot be had; asking again tries it again. */
-export async function loadModels(urls: readonly string[]): Promise<void> {
+/** Fetches every one of `urls` not here already, `quiet`ly after everything else the page is fetching. Rejects if one cannot be had; asking again tries it again. */
+export async function loadModels(urls: readonly string[], quiet = false): Promise<void> {
   if (reader()) return;
-  await Promise.all(urls.map(loadModel));
+  await Promise.all(urls.map((url) => loadModel(url, quiet)));
 }
 
 /** A model's bytes, **handed over**: this lets go of them, so whoever asks keeps them or drops them. */
@@ -112,7 +112,10 @@ export interface ModelFile {
 /** A `LazyPart` that is one model file, imported as `./x.glb?later&url`. In Node it is always here. */
 export function modelPart(name: string, url: string): LazyPart<ModelFile> {
   const file: ModelFile = { bytes: () => modelBytes(url) };
-  const part = new LazyPart<ModelFile>(name, () => loadModels([url]).then(() => file), { refetch: () => loadModels([url]).then(() => file) });
+  const part = new LazyPart<ModelFile>(name, (quiet) => loadModels([url], quiet).then(() => file), {
+    refetch: (_attempt, quiet) => loadModels([url], quiet).then(() => file),
+    files: [url],
+  });
   if (reader()) part.provide(file);
   return part;
 }

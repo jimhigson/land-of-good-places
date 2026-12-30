@@ -66,7 +66,7 @@ export interface BalloonHandle extends AssetHandle {
 export const STRING_LENGTH = 0.95;
 
 /**
- * The model, fetched beside the game (`main.ts`'s `loadGame`) and not in the
+ * The model, fetched beside the game (`world/laterParts.ts`) and not in the
  * boot set, which has no room for it. A picture of a balloon wanted before then
  * waits for it (`ShopItem.body`, `ui/thingIcon.ts`).
  */
