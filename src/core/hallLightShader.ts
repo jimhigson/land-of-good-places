@@ -19,7 +19,7 @@ import { Matrix4, ShaderChunk, ShaderLib, Vector4 } from 'three';
  */
 
 /** The most spotlights in one picture. */
-export const HALL_SPOTS = 17;
+export const HALL_SPOTS = 18;
 
 /** three asks a uniform's value for a clone of itself: this one hands over itself. */
 function shared<T extends { clone(): unknown }>(value: T): T {

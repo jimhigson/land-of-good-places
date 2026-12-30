@@ -196,7 +196,7 @@ export class CastleShow {
     const seen = _seen.by(camera, this.root.matrixWorld);
     this.knights?.pose(_p.setFromMatrixPosition(camera.matrixWorld), seen);
     this.suits?.pose(this.suitsAt, seen);
-    this.lights?.shine(seen, this.openness);
+    this.lights?.shine(seen, this.root.worldToLocal(_p.setFromMatrixPosition(camera.matrixWorld)), this.openness);
     this.posed = true;
     for (const mesh of this.sections) mesh.visible = seen.frustum.intersectsBox(mesh.geometry.boundingBox!);
   }
@@ -242,6 +242,7 @@ export class CastleShow {
     }
     if (this.near.length === 0) for (const car of this.trains) if (isInside(_p.setFromMatrixPosition(car.matrixWorld), 6)) this.near.push(_inside.x);
     lights.update(dt, this.lit, this.near);
+    lights.follow(dt, this.sheIsIn && !riding ? this.root.worldToLocal(castleToWorld(_her.setY(_her.y + KID_HEIGHT / 2), _p)) : null);
     knights.update(dt, this.waves);
   }
   private readonly lit = new Float32Array(ALONG.length);

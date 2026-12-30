@@ -33,6 +33,10 @@ const FADES = 5;
 const ALONE = 0.12;
 const NEAR = [6.5, 2.5] as const;
 
+/** The light on her by herself: from how far, metres, half its spread, radians, and how bright. */
+const HERS = { from: 3.4, spread: 0.36, bright: 0.6 } as const;
+const _way = new Vector3();
+
 /** Which way a lamp's body faces: round to what it lights. */
 export const lampYaw = ({ x, z, at }: LampSpot): number => Math.atan2(at.x - x, at.z - z);
 
@@ -55,7 +59,7 @@ export class SpotLights {
   private readonly reach: readonly Sphere[];
 
   constructor(into: Group, pass: CastlePass, lamps: readonly LampSpot[], trench: { readonly half: number; readonly low: number }) {
-    if (lamps.length > HALL_SPOTS) throw new Error(`castleShow: ${lamps.length} lamps, and the shader has room for ${HALL_SPOTS}`);
+    if (lamps.length + 1 > HALL_SPOTS) throw new Error(`castleShow: ${lamps.length} lamps, and the shader has room for ${HALL_SPOTS}, hers among them`);
     this.lamps = lamps;
     this.levels = new Float32Array(lamps.map(({ knight }) => (knight === undefined ? ALONE : 0)));
     const toRoot = new Matrix4().copy(into.matrixWorld).invert();
@@ -107,8 +111,16 @@ export class SpotLights {
     });
   }
 
-  /** The hall is in the picture about to be drawn: `open`, how far its doors stand open, in the doorways' order. */
-  shine(seen: Seen, open: (doorway: number) => number): void {
+  /** `at`: the middle of her, in the root's frame, while she is in there by herself; null while she is not. */
+  follow(dt: number, at: Vector3 | null): void {
+    if (at) this.her.copy(at);
+    this.onHer = clamp(this.onHer + (at ? dt : -dt) * 3, 0, 1);
+  }
+  private readonly her = new Vector3();
+  private onHer = 0;
+
+  /** The hall is in the picture about to be drawn, as `eye` (in the root's frame) sees it: `open`, how far its doors stand open, in the doorways' order. */
+  shine(seen: Seen, eye: Vector3, open: (doorway: number) => number): void {
     const bright = this.beams.geometry.getAttribute('bright') as InstancedBufferAttribute;
     let lit = 0;
     this.lamps.forEach((lamp, i) => {
@@ -122,6 +134,14 @@ export class SpotLights {
       lit += 1;
     });
     bright.needsUpdate = true;
+    // A little light on her from where she is seen from, and no lamp or beam to it: she can always find herself.
+    if (this.onHer > 0) {
+      _way.subVectors(this.her, eye).normalize();
+      const { x, y, z } = _way;
+      hallLight.spot[lit]!.set(this.her.x - x * HERS.from, this.her.y - y * HERS.from, this.her.z - z * HERS.from, HERS.bright * this.onHer);
+      hallLight.way[lit]!.set(x, y, z, Math.cos(HERS.spread));
+      lit += 1;
+    }
     let west = 0, east = 0;
     CASTLE_WINDOWS.forEach(({ wall }, i) => {
       const wide = smoothstep(0, 1, open(i));
