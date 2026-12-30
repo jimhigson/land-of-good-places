@@ -64,11 +64,12 @@ jobs:
           runs: "3"
           ignore-low-priority: "true"
           measure-disk: "false"
+          step-timeout-ms: "120000"
           timeout-ms: "3300000"
           # `?seed=5`: every new game draws a park, and their files differ in size.
           journey: |
             [
               { "goto": "/?seed=5" },
               { "click": ".charcreate-go" },
-              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000 }
+              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000, "since": "0688194782700e702390de63fcd4f6324dc10ba1" }
             ]
