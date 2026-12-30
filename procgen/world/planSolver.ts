@@ -93,6 +93,7 @@ import { planRaceBars } from '../../src/world/railRace/simulate';
 import { clearPlanDecision, decidedSoFar, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, shapeGroundToTry, type TrainDecision } from '../../src/world/parkPlan';
 import { LAWN_GRADE_MOST, PATH_GRADE_MOST, RAIL_GRADE_MOST, HILLS_TOO_STEEP, steepestAlong, steepestGround, type SteepPlace } from '../../src/world/gentleGround';
 import { HILL_HEIGHT, HILL_WIDTH } from '../../src/world/hills';
+import { roughPlaces } from '../../src/world/coaster/comfort';
 import { cruiserTooLow } from '../../src/world/coaster/route';
 import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
 import { type ParkFile } from '../../src/world/prebuilt/parkFile';
@@ -276,8 +277,7 @@ function pinchedSample(
 /**
  * The cruiser finish's yields, for the boot's piece counts: the **structural
  * seams** are the yields that carry zero (a fixed property of
- * `coasterProfileSearch`; `check:park-boot` asserts exactly eight), the rest
- * are its vertical repair passes (`pass + 1`), which are data.
+ * `coasterProfileSearch`), which are all of them.
  */
 var cruiserFinishSeams = 0;
 var cruiserFinishPieces = 0;
@@ -466,7 +466,16 @@ function builders(): readonly FeatureBuilder[] {
         // sit 40-70 m out, which is why no one plot is the answer.
         return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'] });
       }
-      const planned = yield* countingSeams(finishCruiserPlanSearch(route, start.rng));
+      let planned: PlannedCoaster;
+      try {
+        planned = yield* countingSeams(finishCruiserPlanSearch(route, start.rng));
+      } catch (error) {
+        if (!(error instanceof RailRouteUnsolvable)) throw error;
+        return refusal(`sky cruiser: ${timeless(error.message)}`, { consumed: ['layout'] });
+      }
+      // And the ride itself is gentle, on the track as drawn (`coaster/comfort.ts`).
+      const rough = roughPlaces(planned.route);
+      if (rough.length > 0) return refusal(`sky cruiser: ${rough.join('; ')}`, { consumed: ['layout'] });
       // The search asked the plan; this asks the curve riders fly. Both are
       // `spanInsideCastle` (coaster/route.ts) — `crossesTheCastle` on the plan,
       // `CoasterRoute.castleSpan` on the built curve, which is the very field

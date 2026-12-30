@@ -101,8 +101,7 @@ export function* cruiserStartSearch(
  * Turns a route somebody else searched into the finished plan.
  *
  * The counterpart of `slide/solve.ts`'s `finishSlidePlan`: everything after the
- * search — the height profile, the station and castle carves, the vertical
- * repair, and the exit hunt — done from an already-solved plan view. Measured at
+ * search — its gentle line of heights and the exit hunt — done from an already-solved plan view. Measured at
  * ~10 ms, so it runs in one slice; it was never the expensive half.
  */
 export function finishCruiserPlan(solved: SolvedRailRoute, rng: Rng): PlannedCoaster {
@@ -113,18 +112,7 @@ export function finishCruiserPlan(solved: SolvedRailRoute, rng: Rng): PlannedCoa
   }
 }
 
-/**
- * {@link finishCruiserPlan}, a repair pass at a time.
- *
- * **This is the block CI actually failed on.** As one call it measured 18.9 ms
- * on an M4 Pro and 54.6 ms on CI's hardware, against a 24 ms ceiling — the
- * vertical repair rebuilds the whole curve ten times and never converged early,
- * with no yield anywhere inside it. `coasterProfileSearch` yields per pass.
- *
- * `cruiserStationExit` stays un-sliced deliberately: it is a bounded ring
- * search well under a millisecond, and slicing work that already fits buys
- * nothing but places for a bug to hide.
- */
+/** {@link finishCruiserPlan}, a phase at a time. */
 export function* finishCruiserPlanSearch(
   solved: SolvedRailRoute,
   rng: Rng,

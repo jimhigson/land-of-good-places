@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
+import { CHAIN_SPEED, cruiserFreeSpeed } from './cruiserSpeed';
 import { buildCruiserStation, type BuiltCruiserStation } from './stationBuild';
 import { CRUISER_STATION_PLOT_ID, STATION_PLOT_RADIUS } from './stationPlot';
 import type { Claim } from '../../boot/groundClaims';
@@ -132,9 +133,6 @@ export { RAIL_GAUGE };
  */
 export const TIE_STEP = 1;
 
-const CHAIN_SPEED = 3.4;
-const MIN_SPEED = 4.2;
-const MAX_SPEED = 15;
 const STATION_SPEED = 2.6;
 /**
  * **How fast the cars go through the castle**, metres a second, from one window
@@ -352,7 +350,6 @@ export interface BoardingShot {
   intoEyes: number;
 }
 
-const GRAVITY = 6.5; // gentler than earth; a cosy park has cosy physics
 // The eye within the seat. Written as the difference so that the two numbers
 // `cart.ts` publishes — where the seat is and where the eye ends up — cannot
 // disagree with where this actually puts the camera.
@@ -1548,8 +1545,7 @@ export class Coaster implements GameSystem {
    * a height above the ground — so it is the drawn car's real altitude.
    */
   private freeSpeedAt(distance: number): number {
-    const drop = Math.max(0, this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(this.route.wrap(distance)));
-    return Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
+    return cruiserFreeSpeed(this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(this.route.wrap(distance)));
   }
 
   /** How far along the track the next car ahead of this one is, metres. */
