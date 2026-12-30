@@ -679,11 +679,16 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     }
     assert(after?.has === true && after.pages.length === 0, `1. with the right answers back, the worker has ${after?.all} files, the one it lacked ${after?.has}, wrong ones ${after?.pages.length}`);
     // And one kept before there was a digest to refuse it by.
+    // The page is up first: one still starting opens itself again for this one's sake.
+    assert((await settled(page)) === 'open', '1. with the right answers back the park did not open');
     await page.evaluate(async (script) => {
       for (const name of await caches.keys()) {
         const cache = await caches.open(name);
         if (await cache.match(script)) await cache.put(script, new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }));
       }
+      // WebKit hands a page opened again within a second the script it still has in its
+      // memory, and never asks the worker. A request of another kind puts that out.
+      await fetch(script, { cache: 'no-cache' });
     }, file);
     const before = opened();
     await page.reload({ waitUntil: 'commit' });
