@@ -453,9 +453,9 @@ type DeepLink =
    * there first, read exactly as `/spawn` reads them; with no `pos` she starts
    * where `/spawn` with none would. A `/spawn` in every other respect —
    * creator, bus and saved place all skipped — so the split always opens on
-   * her in the park.
+   * her in the park. `/map?list` opens it on its list.
    */
-  | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null }
+  | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null; readonly list: boolean }
   /** `/selfie` — the park, with a selfie being taken as it opens (#1072); `pos` and `facing` as `/map` has them. */
   | { readonly kind: 'selfie'; readonly spawn: DebugSpawnParams | null }
   /** `/eat?food=ice.rainbowTriple`, `/eat?food=chips&sauce=kms` — in the park, eating it, over and over; `pos` and `facing` as `/map` has them. */
@@ -530,7 +530,10 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/claw-machine': () => ({ kind: 'arcade', at: ARCADE_CLAW_STAND }),
   '/keeb-kerb': parseKeebKerbLink,
   // No `pos` is the ordinary `/map`, not a mistake to warn about.
-  '/map': (search) => ({ kind: 'map', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
+  '/map': (search) => {
+    const params = new URLSearchParams(search);
+    return { kind: 'map', spawn: params.has('pos') ? parseDebugSpawn(search) : null, list: params.has('list') };
+  },
   '/statue': (search) => ({ kind: 'statue', timeOfDay: parseClockFraction(new URLSearchParams(search).get('timeOfDay')) ?? NIGHT_LINK }),
   '/invite': (search) => ({ kind: 'invite', ask: new URLSearchParams(search).get('ask') ?? 'bunny' }),
   '/selfie': (search) => ({ kind: 'selfie', spawn: new URLSearchParams(search).has('pos') ? parseDebugSpawn(search) : null }),
@@ -2074,7 +2077,7 @@ async function finishLaunch(
         }
         // Loud, like `/bridge`: a `/map` that opens no map is a link that
         // silently shows an ordinary park.
-        game.parkMap.openMap();
+        game.parkMap.openMap(false, deepLink.list ? 'list' : 'map');
         if (!game.parkMap.isOpen) {
           console.error(
             'Land of Good Places: /map did not open the map — ParkMap.openMap refuses while the ' +

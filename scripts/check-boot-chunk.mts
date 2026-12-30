@@ -58,6 +58,9 @@ const root = process.cwd();
  * its dynamic `import()` points, or the heavy kit behind it.
  */
 const LAZY_MODULES = [
+  // The map's tabs and its list — the first time the map opens (`ParkMap.fetchList`).
+  'src/ui/ParkMapList.ts',
+  'src/ui/parkMapGlide.ts',
   // The mall's stalls, with the castle's interior: their goods and keepers are in the boot.
   'src/art/models/mallStalls.ts',
   // Asking a pet to join her — fetched a few seconds into play (`petInvite/invites.ts`' `PET_INVITE`).

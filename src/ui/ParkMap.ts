@@ -18,7 +18,7 @@ import type { ControlOwner } from '../core/input/Controls';
 import type { InputSystem } from '../core/input/InputSystem';
 import { capture, wheelNotches } from '../core/input/PointerControls';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
-import { MAP_PALETTE, drawIcon, drawPicture, drawShadowUnder, mapIconLinePx, mapLabelFont, paintMapName } from './parkMapArt';
+import { MAP_PALETTE, drawGroundShadow, drawIcon, drawPicture, drawShadowUnder, mapIconLinePx, mapLabelFont, paintMapName } from './parkMapArt';
 import { MapChildren, childFacePicture, type FacePicture, type MapBox, type MapChild } from './parkMapChildren';
 import { focusRing } from './focusRing';
 import { iconLabel } from './Hud';
@@ -31,6 +31,8 @@ import {
   clampMapView,
   MAP_MIN_ZOOM,
   defaultMapView,
+  fitUnderButtons,
+  type MapFit,
   frameHalfExtent,
   outdoorParkMapProjection,
   pannedBy,
@@ -42,6 +44,7 @@ import type { World } from '../world/World';
 import type { Player } from '../entities/Player';
 import type { LeavableBuilding, WayOut } from '../world/wayOut';
 import { iconEl, iconSvg } from '../core/icons';
+import type { MapMarker, MapTab, ParkMapList } from './ParkMapList';
 
 /**
  * The park map — GAME_DESIGN.md #24, and the tap-to-travel half of it, #30d.
@@ -104,6 +107,11 @@ import { iconEl, iconSvg } from '../core/icons';
  * whatever is under them, and pressing a half gives it the controls. Drawn only
  * while the map was opened with a controller's button (Jim, 27 December 2026:
  * *"otherwise, it should have no border"*): see {@link ParkMap.openMap}.
+ *
+ * **Two tabs, Map and List** (Jim, 30 December 2026). The same attractions, A to
+ * Z, their pictures and names gliding between their places here and their rows
+ * there: `ParkMapList.ts`, fetched the first time the map opens. The map opens
+ * on Map every time; indoors the list is the same park's, since the map is.
  *
  * **It pauses nothing.** The park plays on beside it — she can walk, hop and
  * tap in her half while her marker moves on the map (redrawn only when it has
@@ -309,6 +317,8 @@ export interface ParkMapDeps {
    * for a check with no renderer (`check:park-map`).
    */
   readonly faceOf?: (child: MapChild) => FacePicture;
+  /** Fetches the tabs and the list. Absent, for a check with no page: a map with neither. */
+  readonly loadList?: () => Promise<typeof import('./ParkMapList')>;
 }
 
 /**
@@ -330,6 +340,15 @@ interface LabelPlacement {
   readonly size: number;
   readonly lineHeight: number;
   readonly box: LabelBox;
+}
+
+/** What was picked: the park point, and what stands or is pictured there. */
+interface Picked {
+  readonly x: number;
+  readonly z: number;
+  readonly tapped: { readonly building: LeavableBuilding; readonly onGround: boolean } | null;
+  /** The picture it was on, if not a building's. */
+  readonly picture: string | null;
 }
 
 /** A canvas a part of the map is kept on between redraws. */
@@ -406,6 +425,17 @@ export class ParkMap implements ControlOwner {
    */
   private pointing: { x: number; z: number } | null = null;
   private readonly pointer: HTMLElement;
+  private readonly tabs: HTMLElement;
+  private readonly compass: HTMLElement;
+  /** The tabs and the list, once fetched. */
+  private list: ParkMapList | null = null;
+  private listLoading = false;
+  /** Opened on the list, before it was here to show. */
+  private listWanted = false;
+  /** The attractions' pictures and names are the list's to move, so the canvas is painted without them. */
+  private lifted = false;
+  /** Where each name was written, by its feature's id. */
+  private readonly labelled = new Map<string, LabelPlacement>();
   /**
    * Counts the picks the map has acted on, so **the latest one wins**. A pick
    * from inside waits for the door's iris to open before its walk starts; by
@@ -465,6 +495,9 @@ export class ParkMap implements ControlOwner {
    */
   private drawnLabelNames: string[] = [];
   private missingLabelNames: string[] = [];
+  /** Where the whole park goes, clear of the buttons; and what it was worked out for. */
+  private fit!: MapFit;
+  private fittedTo = '';
   private canvasCssWidth = 0;
   private canvasCssHeight = 0;
   /** Rebuilt every render; see `placeLabel`. */
@@ -573,6 +606,11 @@ export class ParkMap implements ControlOwner {
     const [across, down] = PARK_MAP_FRAME.toFrame(NORTH.x, NORTH.z);
     compass.style.setProperty('--north', `${Math.atan2(across, -down)}rad`);
     this.canvasWrap.append(compass);
+    this.compass = compass;
+    // The tabs' place, kept from the start so the map does not move when they come.
+    this.tabs = document.createElement('div');
+    this.tabs.className = 'parkmap-tabs';
+    this.canvasWrap.append(this.tabs);
     this.pointer = document.createElement('div');
     this.pointer.className = 'parkmap-pointer';
     this.pointer.hidden = true;
@@ -624,7 +662,9 @@ export class ParkMap implements ControlOwner {
   private focus(map: boolean): void {
     this.mapHasControls = map;
     this.root.dataset.focus = map ? 'map' : 'game';
-    if (!map) this.point(null);
+    if (map) return;
+    this.point(null);
+    this.list?.light(null);
   }
 
   /**
@@ -640,6 +680,7 @@ export class ParkMap implements ControlOwner {
       this.close();
       return true;
     }
+    if (this.list?.control(input, dt)) return true;
     const zoom = input.zoomStep(dt);
     if (input.moveAmount > 0 || zoom !== 0) {
       const reach = POINTER_SPEED * Math.hypot(this.canvasCssWidth, this.canvasCssHeight) * dt;
@@ -649,13 +690,25 @@ export class ParkMap implements ControlOwner {
     return true;
   }
 
-  /** Walks her to what the pointer is on; the first press only brings the pointer out. */
+  /** From the map to the list or back: F, or X on a pad. */
+  turnOver(): void {
+    if (this.focused) this.list?.turnOver(true);
+  }
+
+  /** Walks her to what the pointer is on, or presses the tab or the row that is lit; the first press only brings the pointer out. */
   pickPointed(): void {
+    if (this.list?.press()) return;
     if (!this.pointing) {
       this.point(this.firstPointing());
       return;
     }
     const [px, py] = this.planeToCanvas(this.pointing.x, this.pointing.z);
+    const tab = this.list?.pointAt(px, py);
+    if (tab) {
+      this.point(null);
+      tab.click();
+      return;
+    }
     const rect = this.canvas.getBoundingClientRect();
     this.pickAt(px, py, rect.left + px, rect.top + py);
   }
@@ -667,7 +720,7 @@ export class ParkMap implements ControlOwner {
     const inset = (at: number, size: number): number => Math.min(size - POINTER_INSET_PX, Math.max(POINTER_INSET_PX, at));
     const [x, z] = this.canvasToPlane(inset(px + dx, this.canvasCssWidth), inset(py + dy, this.canvasCssHeight));
     const before = this.currentView();
-    const next = clampMapView({ zoom: before.zoom * factor, centreX: x, centreZ: z }, this.canvasCssWidth, this.canvasCssHeight);
+    const next = clampMapView({ zoom: before.zoom * factor, centreX: x, centreZ: z }, this.canvasCssWidth, this.canvasCssHeight, this.fit);
     if (next.zoom !== before.zoom || next.centreX !== before.centreX || next.centreZ !== before.centreZ) this.setView(next);
     this.point({ x, z });
   }
@@ -682,9 +735,13 @@ export class ParkMap implements ControlOwner {
   private point(at: { x: number; z: number } | null): void {
     this.pointing = at;
     this.pointer.hidden = at === null;
-    if (!at) return;
+    if (!at) {
+      this.list?.pointAt(-1, -1);
+      return;
+    }
     const [px, py] = this.planeToCanvas(at.x, at.z);
     this.pointer.style.transform = `translate(${px}px, ${py}px)`;
+    this.list?.pointAt(px, py);
   }
 
   /** The children's faces, one job each, for a cover to make before the map is ever opened. */
@@ -701,8 +758,8 @@ export class ParkMap implements ControlOwner {
     return target instanceof Node && this.root.contains(target);
   }
 
-  /** `byController`: a controller's button opened it, so the half with the controls is outlined until it shuts. */
-  openMap(byController = false): void {
+  /** `byController`: a controller's button opened it, so the half with the controls is outlined until it shuts. `tab`: what it opens on. */
+  openMap(byController = false, tab: MapTab = 'map'): void {
     if (this.open || this.mustShut()) return;
 
     this.open = true;
@@ -713,9 +770,58 @@ export class ParkMap implements ControlOwner {
     // Opened inside a building, it stays open there — see `update`.
     this.lastInside = this.deps.whereInPark()?.inside ?? null;
     this.children.reset();
+    this.lifted = false;
+    this.list?.reset();
     // Drawn now, on the opening frame: the split is laid out the moment
     // `data-open` changes, and measuring the canvas below forces that layout.
     this.render();
+    this.listWanted = tab === 'list';
+    if (this.list) this.showWantedList();
+    else this.fetchList();
+  }
+
+  private fetchList(): void {
+    if (this.listLoading || !this.deps.loadList) return;
+    this.listLoading = true;
+    this.deps
+      .loadList()
+      .then(({ ParkMapList }) => {
+        this.list = new ParkMapList({
+          root: this.root,
+          wrap: this.canvasWrap,
+          bar: this.tabs,
+          canvas: this.canvas,
+          compass: this.compass,
+          markers: () => this.markers(),
+          lift: (up) => {
+            this.lifted = up;
+            this.render();
+          },
+          drawFallback: (ctx, id, cx, cy, size) => {
+            const feature = this.features().find((each) => each.id === id);
+            if (feature) drawPicture(ctx, iconKey(feature), cx, cy, size, this.featureCopy(feature).accent);
+          },
+          pick: (id, clientX, clientY) => this.pickFeature(id, clientX, clientY),
+        });
+        if (this.open) this.showWantedList();
+      })
+      .catch((error: unknown) => {
+        this.listLoading = false;
+        console.error('Land of Good Places: the map has no list, because it could not be fetched', error);
+      });
+  }
+
+  private showWantedList(): void {
+    if (this.listWanted) this.list?.show('list', false, true);
+    this.listWanted = false;
+  }
+
+  /** Every attraction on the map, wherever it has got to, with its name where it was written. */
+  private markers(): readonly MapMarker[] {
+    return this.features().map((feature) => {
+      const { box, picture } = this.pictureAt(feature);
+      return { id: feature.id, name: this.featureCopy(feature).label, box, picture, label: this.labelled.get(feature.id) ?? null };
+    });
   }
 
   /**
@@ -747,7 +853,8 @@ export class ParkMap implements ControlOwner {
         return;
       }
     }
-    this.refreshPeople(at);
+    this.list?.prepare();
+    if (!this.list || this.list.atMap) this.refreshPeople(at);
   }
 
   close(): void {
@@ -792,6 +899,7 @@ export class ParkMap implements ControlOwner {
     const rect = this.canvasWrap.getBoundingClientRect();
     if (rect.width === this.canvasCssWidth && rect.height === this.canvasCssHeight) return;
     this.render();
+    this.list?.resized();
   }
 
   // --------------------------------------------------------- pan and zoom
@@ -804,12 +912,12 @@ export class ParkMap implements ControlOwner {
 
   /** The live view, framing the whole park until the child moves it. */
   private currentView(): MapView {
-    if (!this.view) this.view = defaultMapView(this.canvasCssWidth, this.canvasCssHeight);
+    if (!this.view) this.view = defaultMapView(this.canvasCssWidth, this.canvasCssHeight, this.fit);
     return this.view;
   }
 
   private setView(next: MapView): void {
-    this.view = clampMapView(next, this.canvasCssWidth, this.canvasCssHeight);
+    this.view = clampMapView(next, this.canvasCssWidth, this.canvasCssHeight, this.fit);
     this.render();
   }
 
@@ -861,6 +969,7 @@ export class ParkMap implements ControlOwner {
             centre.y,
             this.canvasCssWidth,
             this.canvasCssHeight,
+            this.fit,
           ),
         );
       }
@@ -876,7 +985,7 @@ export class ParkMap implements ControlOwner {
       if (tapDriftedTooFar(start, point.x, point.y)) this.gestureMoved = true;
     }
     if (this.gestureMoved) {
-      this.setViewByHand(pannedBy(this.currentView(), dx, dy, this.canvasCssWidth, this.canvasCssHeight));
+      this.setViewByHand(pannedBy(this.currentView(), dx, dy, this.canvasCssWidth, this.canvasCssHeight, this.fit));
     }
   }
 
@@ -920,6 +1029,7 @@ export class ParkMap implements ControlOwner {
         event.clientY - rect.top,
         this.canvasCssWidth,
         this.canvasCssHeight,
+        this.fit,
       ),
     );
   }
@@ -955,7 +1065,21 @@ export class ParkMap implements ControlOwner {
    * it does outdoors (#789).
    */
   private pickAt(px: number, py: number, clientX: number, clientY: number): void {
-    const [wx, wz] = this.canvasToPlane(px, py);
+    const [x, z] = this.canvasToPlane(px, py);
+    const tapped = this.buildingTapped(px, py, x, z);
+    this.pick({ x, z, tapped, picture: tapped ? null : this.pictureTapped(px, py) }, clientX, clientY);
+  }
+
+  /** **A pick from the list**: a tap on the middle of that attraction's picture, wherever the map has got to. */
+  private pickFeature(id: string, clientX: number, clientY: number): void {
+    const feature = this.features().find((each) => each.id === id);
+    if (!feature) return;
+    const { x, z } = feature;
+    const building = this.leavableOn(feature);
+    this.pick({ x, z, tapped: building && { building, onGround: true }, picture: building ? null : id }, clientX, clientY);
+  }
+
+  private pick({ x: wx, z: wz, tapped, picture }: Picked, clientX: number, clientY: number): void {
     const from = this.deps.whereInPark();
     if (!from) {
       console.error(
@@ -969,7 +1093,6 @@ export class ParkMap implements ControlOwner {
     // one she is in, it is refused before anything else is asked: it can only
     // mean "here", and taken it walked her out of the door and in again, or
     // out and round to the back.
-    const tapped = this.buildingTapped(px, py, wx, wz);
     if (tapped && tapped.building === from.inside) {
       this.showRefusal(clientX, clientY, "You're already here!");
       return;
@@ -980,7 +1103,7 @@ export class ParkMap implements ControlOwner {
     // platform or was refused. Up to it by the stairs, or by the lift for her
     // in her wheelchair (`world/lift/RideLifts.ts`). On a ride with a ticket
     // booth it is a tap on the booth.
-    const deck = tapped ? null : this.rideDeckTapped(px, py);
+    const deck = picture === null ? null : this.deps.world.rideDeck(picture);
     // Issue #309: the attraction first, so a tap that lands on one walks her
     // there and uses it. **Asked at the ground under the finger**: her own
     // height is no guide to it, the park's edge being 25 m lower than its
@@ -1000,7 +1123,7 @@ export class ParkMap implements ControlOwner {
       (door
         ? () => this.deps.walkTo(door.x, door.y, door.z)
         : null) ??
-      (tapped ? null : this.toEntrance(px, py)) ??
+      (picture === null ? null : this.toEntrance(picture)) ??
       (PARK_BOUNDARY.contains(wx, wz)
           ? () => this.deps.walkNear(wx, wz)
           : null);
@@ -1070,29 +1193,24 @@ export class ParkMap implements ControlOwner {
     return null;
   }
 
-  /** What a tap on the picture of a ride, a stall or a station does: use it, or walk to its way in. `null` for any other picture. */
-  private toEntrance(px: number, py: number): (() => void) | null {
+  /** The id of the picture on top under the finger, or `null`. */
+  private pictureTapped(px: number, py: number): string | null {
     for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
       const picture = this.pictures[i];
-      if (!picture?.silhouette.contains(px, py, pictureTapSlop())) continue;
-      const feature = this.features().find((each) => each.id === picture.id);
-      const use = feature ? this.deps.attractionAt(feature.x, terrainHeight(feature.x, feature.z), feature.z) : null;
-      if (use) return use;
-      const entry = PARK_LAYOUT.entries.get(picture.id);
-      if (!entry) return null;
-      const { entranceX: x, entranceZ: z } = entry;
-      return this.deps.attractionAt(x, terrainHeight(x, z), z) ?? (() => this.deps.walkNear(x, z));
+      if (picture?.silhouette.contains(px, py, pictureTapSlop())) return picture.id;
     }
     return null;
   }
 
-  /** Where she boards the ride whose picture is on top under the finger, from a deck or at its ticket booth; else `null`. */
-  private rideDeckTapped(px: number, py: number): { readonly x: number; readonly y: number; readonly z: number } | null {
-    for (let i = this.pictures.length - 1; i >= 0; i -= 1) {
-      const picture = this.pictures[i];
-      if (picture?.silhouette.contains(px, py, pictureTapSlop())) return this.deps.world.rideDeck(picture.id);
-    }
-    return null;
+  /** What a tap on the picture of a ride, a stall or a station does: use it, or walk to its way in. `null` for any other picture. */
+  private toEntrance(id: string): (() => void) | null {
+    const feature = this.features().find((each) => each.id === id);
+    const use = feature ? this.deps.attractionAt(feature.x, terrainHeight(feature.x, feature.z), feature.z) : null;
+    if (use) return use;
+    const entry = PARK_LAYOUT.entries.get(id);
+    if (!entry) return null;
+    const { entranceX: x, entranceZ: z } = entry;
+    return this.deps.attractionAt(x, terrainHeight(x, z), z) ?? (() => this.deps.walkNear(x, z));
   }
 
   /**
@@ -1177,27 +1295,31 @@ export class ParkMap implements ControlOwner {
     this.pictureBoxes.length = 0;
     this.pictures.length = 0;
     this.syncCanvasSize();
-    // The ✕ floats over the map's corner, so no name is written under it.
-    // Reserved as a picture is (`iconBoxes`), measured off the button as laid
-    // out, so it follows the button wherever `style.css` puts it.
+    // Reserved as pictures are, so no name is written under a button, and
+    // measured as laid out, so they follow `style.css`.
     const wrap = this.canvasWrap.getBoundingClientRect();
-    const cross = this.closeButton.getBoundingClientRect();
-    this.iconBoxes.push({
-      left: cross.left - wrap.left,
-      right: cross.right - wrap.left,
-      top: cross.top - wrap.top,
-      bottom: cross.bottom - wrap.top,
-    });
+    for (const button of [this.closeButton, this.compass, this.tabs]) {
+      const box = button.getBoundingClientRect();
+      if (box.width === 0) continue;
+      this.iconBoxes.push({ left: box.left - wrap.left, right: box.right - wrap.left, top: box.top - wrap.top, bottom: box.bottom - wrap.top });
+    }
+    this.pictureMs = 0;
+    const fittedTo = JSON.stringify([this.canvasCssWidth, this.canvasCssHeight, uiUnitPx(), this.iconBoxes, this.features().length]);
+    if (fittedTo !== this.fittedTo) {
+      this.fittedTo = fittedTo;
+      this.fit = fitUnderButtons(this.canvasCssWidth, this.canvasCssHeight, this.iconBoxes, (scale) =>
+        this.features().map((feature) => ({ x: feature.x, z: feature.z, ...this.pictureReach(feature, scale) })),
+      );
+    }
 
     // The viewport, from `parkMapProjection.ts` — the one owner of the
     // world-to-canvas transform, and the thing #234 was a bug in. Outdoors it
     // frames the real boundary's own extent, so nothing the park generated can
     // fall off the edge of the map whatever shape the seed rolled.
-    const projection = outdoorParkMapProjection(this.canvasCssWidth, this.canvasCssHeight, this.currentView());
+    const projection = outdoorParkMapProjection(this.canvasCssWidth, this.canvasCssHeight, this.currentView(), this.fit);
     this.projection = projection;
     this.scale = projection.scale;
 
-    this.pictureMs = 0;
     // The ground, kept; then everything standing on it, kept on its own.
     this.renderGround();
     this.keepAs(this.ground);
@@ -1389,7 +1511,7 @@ export class ParkMap implements ControlOwner {
     }
     ctx.restore();
 
-    const placed: { px: number; py: number; size: number; label: string }[] = [];
+    const placed: { id: string; px: number; py: number; size: number; label: string }[] = [];
     // Counted, not assumed: how many features are actually on screen at this
     // zoom. `dataset.featureCount` reports this rather than the whole park, so
     // "11 of 16" zoomed out and "5 of 5" zoomed in are both honest — a
@@ -1409,8 +1531,10 @@ export class ParkMap implements ControlOwner {
         continue;
       }
       visibleFeatures += 1;
-      const silhouette = this.paintPictureAt(ctx, feature, at, true);
-      this.pictures.push({ id: feature.id, building: this.leavableOn(feature), silhouette });
+      if (this.lifted) {
+        if (at.picture) drawShadowUnder(ctx, fx, box.bottom, box.right - box.left);
+        else drawGroundShadow(ctx, fx, fy, size);
+      } else this.pictures.push({ id: feature.id, building: this.leavableOn(feature), silhouette: this.paintPictureAt(ctx, feature, at, true) });
       // Reserve the picture's own box, so a *later* name cannot be written
       // across it — labels used to test only against other labels, which is
       // why "The Castle" painted straight over the Ball Pit.
@@ -1427,7 +1551,7 @@ export class ParkMap implements ControlOwner {
       };
       this.iconBoxes.push(core);
       this.pictureBoxes.push(box);
-      placed.push({ px: fx, py: fy, size, label });
+      placed.push({ id: feature.id, px: fx, py: fy, size, label });
     }
     this.visibleFeatureCount = visibleFeatures;
     // Under the picture by preference, above it if that spot is taken, then
@@ -1436,6 +1560,7 @@ export class ParkMap implements ControlOwner {
     // something, and is reported by name in `dataset.missingLabels`.
     this.drawnLabelNames = [];
     this.missingLabelNames = [];
+    this.labelled.clear();
     const placements: { placement: LabelPlacement; anchorX: number; anchorY: number }[] = [];
     for (const item of placed) {
       let placement: LabelPlacement | null = null;
@@ -1443,7 +1568,10 @@ export class ParkMap implements ControlOwner {
         placement = this.placeLabel(item.label, lx, ly);
         if (placement) break;
       }
-      if (placement) placements.push({ placement, anchorX: item.px, anchorY: item.py });
+      if (placement) {
+        placements.push({ placement, anchorX: item.px, anchorY: item.py });
+        this.labelled.set(item.id, placement);
+      }
       (placement ? this.drawnLabelNames : this.missingLabelNames).push(item.label);
     }
     // Every leader first, then every name — so no line can be stroked across a
@@ -1451,7 +1579,7 @@ export class ParkMap implements ControlOwner {
     for (const { placement, anchorX, anchorY } of placements) {
       this.drawLabelLeader(placement, anchorX, anchorY);
     }
-    for (const { placement } of placements) this.paintLabel(placement);
+    if (!this.lifted) for (const { placement } of placements) this.paintLabel(placement);
   }
 
   /**
@@ -1617,11 +1745,22 @@ export class ParkMap implements ControlOwner {
   private pictureAt(feature: MapFeature): PicturePlacement {
     const [fx, fy] = this.planeToCanvas(feature.x, feature.z);
     const size = featureIconPx(feature.kind, this.scale);
+    const { halfWidth, halfHeight } = this.pictureReach(feature, this.scale);
+    return {
+      fx,
+      fy,
+      size,
+      picture: this.modelPicture(feature),
+      box: { left: fx - halfWidth, right: fx + halfWidth, top: fy - halfHeight, bottom: fy + halfHeight },
+    };
+  }
+
+  /** How far a feature's picture reaches from its spot, with the map drawn at `scale`. */
+  private pictureReach(feature: MapFeature, scale: number): { halfWidth: number; halfHeight: number } {
+    const size = featureIconPx(feature.kind, scale);
     const picture = this.modelPicture(feature);
     const fit = picture ? size / Math.max(picture.canvas.width, picture.canvas.height) : 1;
-    const halfW = picture ? (picture.canvas.width * fit) / 2 : size / 2;
-    const halfH = picture ? (picture.canvas.height * fit) / 2 : size / 2;
-    return { fx, fy, size, picture, box: { left: fx - halfW, right: fx + halfW, top: fy - halfH, bottom: fy + halfH } };
+    return { halfWidth: picture ? (picture.canvas.width * fit) / 2 : size / 2, halfHeight: picture ? (picture.canvas.height * fit) / 2 : size / 2 };
   }
 
   /**
