@@ -503,7 +503,7 @@ export function buildRailFence(
       y: (a.y + b.y) / 2 + groundOver(a, b) + RAIL_CENTRE,
       yaw: Math.atan2(b.x - a.x, b.z - a.z),
       length: Math.hypot(b.x - a.x, b.z - a.z),
-      rise: b.y - a.y,
+      rise: b.y - a.y, // flat-ok: the y of the vector from foot to foot, for the rail's slope in the world: not a height
       from: a,
       to: b,
     });
@@ -529,7 +529,7 @@ export function buildRailFence(
         y: (from.y + to.y) / 2 + groundOver(from, to) + RAIL_CENTRE,
         yaw: Math.atan2(to.x - from.x, to.z - from.z),
         length: Math.hypot(to.x - from.x, to.z - from.z),
-        rise: to.y - from.y,
+        rise: to.y - from.y, // flat-ok: as above
         from,
         to: null, // the stub's open end, over the track: no post
       });

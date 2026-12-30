@@ -356,7 +356,7 @@ function fromLeaf(leaf: Doors['doorways'][number]['leaves'][number], point: Vect
   _q.copy(point).applyMatrix4(_m.copy(leaf.frame.matrixWorld).invert());
   _s.setFromMatrixScale(leaf.stretch);
   const off = (v: number, low: number, high: number): number => Math.max(0, low - v, v - high);
-  return Math.hypot(off(_q.x, leafBox.min.x * _s.x, leafBox.max.x * _s.x), off(_q.y, leafBox.min.y * _s.y, leafBox.max.y * _s.y), off(_q.z, leafBox.min.z, leafBox.max.z));
+  return Math.hypot(off(_q.x, leafBox.min.x * _s.x, leafBox.max.x * _s.x), off(_q.y, leafBox.min.y * _s.y, leafBox.max.y * _s.y), off(_q.z, leafBox.min.z, leafBox.max.z)); // flat-ok: the door leaf's own frame
 }
 /** The nearest any leaf's surface comes to the box any car sweeps, metres; under 0, in it. */
 function nearestCar(): number {
@@ -365,13 +365,13 @@ function nearestCar(): number {
   for (const body of bodies) {
     body.updateWorldMatrix(true, false);
     const mid = worldToCastle(_q.setFromMatrixPosition(body.matrixWorld), _q);
-    if (Math.abs(mid.x) > CASTLE_OUTER_X + 8 || mid.y > 12 || Math.abs(mid.z) > 14) continue;
+    if (Math.abs(mid.x) > CASTLE_OUTER_X + 8 || mid.y > 12 || Math.abs(mid.z) > 14) continue; // flat-ok: castle-local, the frame the hall and the pass are laid out in
     const toCar = new Matrix4().copy(body.matrixWorld).invert();
     for (const { leaves } of inside.doorways) {
       for (const leaf of leaves) {
         const toHere = new Matrix4().multiplyMatrices(toCar, leaf.frame.matrixWorld).multiply(leaf.stretch);
         for (let u = 0; u <= 10; u += 1) for (let v = 0; v <= 14; v += 1) for (const z of [leafBox.min.z, leafBox.max.z]) {
-          p.set(leafBox.min.x + ((leafBox.max.x - leafBox.min.x) * u) / 10, (leafBox.max.y * v) / 14, z).applyMatrix4(toHere);
+          p.set(leafBox.min.x + ((leafBox.max.x - leafBox.min.x) * u) / 10, (leafBox.max.y * v) / 14, z).applyMatrix4(toHere); // flat-ok: the door leaf's own frame
           const x = Math.abs(p.x) - CART_ENVELOPE.halfWidth;
           const y = Math.max(-CART_ENVELOPE.below - p.y, p.y - CART_ENVELOPE.above);
           const along = Math.abs(p.z) - CART_BODY_LENGTH / 2;
@@ -516,7 +516,7 @@ const farOff = at(60, 0, 0);
     const x0 = Math.abs(local.x);
     const inDoorway = x0 > CASTLE_INNER_X - 0.7 && x0 < CASTLE_OUTER_X + 0.7 && local.y > WINDOW_SILL_Y - 0.5 && local.y < WINDOW_HEAD_Y && Math.abs(local.z - pass!.zAt(local.x)) < 1;
     if (inDoorway && inside.doorways[CASTLE_WINDOWS.findIndex(({ wall }) => (wall === 'east') === local.x > 0)]!.open < 1) shutOn += 1;
-    const isIn = x0 < CASTLE_INNER_X && Math.abs(local.z) < CASTLE_INNER_Z && local.y > SHOW_TRENCH_Y - 0.4 && local.y < 8;
+    const isIn = x0 < CASTLE_INNER_X && Math.abs(local.z) < CASTLE_INNER_Z && local.y > SHOW_TRENCH_Y - 0.4 && local.y < 8; // flat-ok: castle-local, the same frame
     if (isIn && !looks(at(0, 30, 40), middle)) undrawn += 1;
     if (isIn && doors.shut) shutBehind += 1;
     // Seen through the castle turned to glass, as it often is with her at its walls: never open on an empty room.

@@ -105,7 +105,7 @@ export class CastleDoors {
     geometry.computeBoundingBox();
     const model = geometry.boundingBox!;
     this.doorways = CASTLE_WINDOWS.map((opening) => {
-      const leaves = ([1, -1] as const).map((side) => this.hang(opening, side, model.min.x, model.max.y, model.max.z));
+      const leaves = ([1, -1] as const).map((side) => this.hang(opening, side, model.min.x, model.max.y, model.max.z)); // flat-ok: the leaf model's own box, before it is hung
       return { opening, leaves, sweep: Math.hypot((opening.maxZ - opening.minZ) / 2 + 0.1, model.max.z * 2), open: 0, hers: false };
     });
     const all = this.doorways.flatMap(({ leaves }) => leaves);

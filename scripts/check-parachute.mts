@@ -46,6 +46,8 @@ import { Parade } from '../src/entities/parade/Parade.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { altitudeAt, groundRadiusAt, liftFromGround, upAt } from '../src/world/terrain.ts';
+import { parkPointOfWorld, worldOf } from '../src/world/geo/parkPoint.ts';
+import { readDrawnPark } from '../src/world/balloon/placement.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
 import { gameStore } from '../src/state/index.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
@@ -55,7 +57,7 @@ import { JUMP_FROM_HEIGHT } from '../src/world/balloon/BalloonRide.ts';
 import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_FLOOR_TOP, BALLOON_HEIGHT, BALLOON_HER_SPOT, BALLOON_RIM_TOP, BALLOON_THROAT_Y } from '../src/art/models/hotAirBalloon.ts';
 import { HerPack } from '../src/world/balloon/herPack.ts';
 import { CLEAR_OF_THE_BALLOON, ParachuteJump } from '../src/world/balloon/ParachuteJump.ts';
-import { LANDING_ROOM, PET_LANDING_ROOM } from '../src/world/balloon/landing.ts';
+import { LANDING_ROOM, PET_LANDING_ROOM, landingRefusal } from '../src/world/balloon/landing.ts';
 import { PARK_EDGE_SOLID } from '../src/world/parkEdgeLeash.ts';
 import { BalloonFlight } from '../src/world/balloon/BalloonFlight.ts';
 import type { ObstacleTops } from '../src/world/balloon/route.ts';
@@ -314,6 +316,39 @@ controls.push(`open ground near the gate: ${lawn ? `(${lawn.x.toFixed(1)}, ${law
 if (!lawn) fail('control: not one spot near the gate passes the measures — they refuse everything, so a refusal below means nothing');
 for (const line of controls) say(`  control: ${line}`);
 
+// ------------------------------------------------------------------ 1b. nowhere a train passes over is a landing spot
+//
+// The jumps below meet a car only if one is passing as they land, one run in
+// many. So every place under the room a train takes is asked, wherever the
+// trains are now: the car's own box, dropped to the ground along the park's up.
+{
+  const drawn = readDrawnPark(world).drawn;
+  drawn.askSolids(physics);
+  const ask = { physics, drawn };
+  const GRID = 0.2;
+  for (const ride of world.thrillRides) {
+    const { halfWidth, ahead, above, below } = ride.envelope;
+    const under = new Map<string, { x: number; z: number }>();
+    for (const { position, turn } of ride.sweep(0.5)) {
+      if (altitudeAt(position.x, position.y, position.z) > 5) continue;
+      for (const up of [-below, above]) for (const along of [0, ahead]) for (const side of [-1, -0.5, 0, 0.5, 1]) {
+        _from.set(side * halfWidth, up, along).applyQuaternion(turn).add(position);
+        worldOf(parkPointOfWorld(_from.x, _from.y, _from.z), 0, _ground);
+        // …and a pet's room out from it, less a hair: its body would be under the car's side.
+        for (let k = 0; k < 8; k += 1) {
+          const x = Math.round((_ground.x + Math.sin((k * Math.PI) / 4) * (PET_LANDING_ROOM - 0.05)) / GRID) * GRID;
+          const z = Math.round((_ground.z + Math.cos((k * Math.PI) / 4) * (PET_LANDING_ROOM - 0.05)) / GRID) * GRID;
+          if (Math.hypot(x - _ground.x, z - _ground.z) < PET_LANDING_ROOM) under.set(`${x},${z}`, { x, z });
+        }
+      }
+    }
+    const taken = [...under.values()].filter(({ x, z }) => landingRefusal(ask, x, z, PET_LANDING_ROOM) === null);
+    if (under.size < 100) fail(`only ${under.size} places under the ${ride.name}'s low cars were found: this asked nothing`);
+    say(`  ${under.size} places under or beside the ${ride.name}'s cars where they run low: ${taken.length} would be landed on`);
+    if (taken.length > 0) fail(`a pet may come down under the ${ride.name}'s cars at ${taken.length} of ${under.size} places: ${taken.slice(0, 5).map(({ x, z }) => `(${x}, ${z})`).join(', ')}`);
+  }
+}
+
 /** Her chute and her pack, as `BalloonRide` keeps them, for the jumps below made without a balloon. */
 const herChute = new Chute(HER_CHUTE);
 const herPack = new HerPack(player as never);
@@ -327,7 +362,7 @@ if (roof) {
   const blind = new ParachuteJump(
     {
       physics: { groundClear: () => true } as never,
-      drawn: { topUnder: () => -Infinity, topNear: () => -Infinity } as never,
+      drawn: { underRide: () => false, topUnder: () => -Infinity, topNear: () => -Infinity } as never,
     },
     player as never,
     herChute,

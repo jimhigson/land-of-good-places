@@ -180,6 +180,27 @@ const COLOURS = [
   PALETTE.ballPitE,
 ];
 
+/**
+ * **Three of the pit's balls in a little pile**, two and one on top, each
+ * touching the others: what the pit is pictured as on the map (Jim, 30 December
+ * 2026: *"three balls, not the whole pit"*). `dispose` lets go of the ball.
+ */
+export function createThreeBalls(): { readonly root: Group; dispose(): void } {
+  const root = new Group();
+  const ball = heapedBallLevels(BALL_RADIUS);
+  const pile = [
+    [-1, 0, PALETTE.ballPitD],
+    [1, 0, PALETTE.ballPitC],
+    [0, Math.sqrt(3), PALETTE.ballPitA],
+  ] as const;
+  for (const [across, up, colour] of pile) {
+    const mesh = new Mesh(ball, softMaterial(colour, 0.42));
+    mesh.position.set(across * BALL_RADIUS, up * BALL_RADIUS, 0);
+    root.add(mesh);
+  }
+  return { root, dispose: () => ball.dispose() };
+}
+
 const _v = /* @__PURE__ */ new Vector3();
 const _q = /* @__PURE__ */ new Quaternion();
 const _down = /* @__PURE__ */ new Vector3();

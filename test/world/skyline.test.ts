@@ -42,7 +42,7 @@ describe('the hills and the horizon', () => {
         const isHidden = horizon.hidesSphere(item.x, item.y, item.z, radius);
         // Its middle, and round the edge of it as the eye sees it.
         const along = item.clone().sub(eye).normalize();
-        const side = new Vector3(0, 1, 0).cross(along).normalize();
+        const side = new Vector3(0, 1, 0).cross(along).normalize(); // flat-ok: any axis across the line of sight will do, to go round the ball's edge
         const up = along.clone().cross(side);
         let any = false;
         for (let a = 0; a < 17 && !any; a += 1) {

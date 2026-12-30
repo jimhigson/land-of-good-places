@@ -46,6 +46,18 @@ import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 const BASE = (process.env.CHECK_SELFIE_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const SHOTS = process.env.CHECK_SELFIE_SHOTS ?? '/tmp/check-selfie';
 const BREAK = process.env.SELFIE_BREAK ?? '';
+/**
+ * **Three parts, on three runners** (`SELFIE_PART`): the photos (1 to 6, 9); in
+ * sight everywhere but by the big wheel (8); and by the wheel (8), asleep and in
+ * Keeb-Kerb (7). Whole, it ran out the clock there (30 Dec 2026). With none given, all.
+ */
+const PARTS = ['photos', 'sights', 'wheel'] as const;
+const PART = process.env.SELFIE_PART ?? '';
+if (PART !== '' && !(PARTS as readonly string[]).includes(PART)) {
+  console.error(`check:selfie: SELFIE_PART=${PART} is not one of ${PARTS.join(', ')}`);
+  process.exit(1);
+}
+const runs = (part: (typeof PARTS)[number]): boolean => PART === '' || PART === part;
 const BOOT_MS = 240_000;
 // CI draws in software, and the picture is a whole frame at the photo's size: 60 s ran out there once the
 // lines were drawn over everything (#1136, job 160794061811). It asks what is in the photo, never how fast.
@@ -240,6 +252,7 @@ try {
     { name: 'computer', width: 1280, height: 800, touch: false, pets: 8 },
     { name: 'upright phone', width: 390, height: 844, touch: true, pets: 1 },
   ]) {
+    if (!runs('photos')) break;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, acceptDownloads: true });
     const page = await context.newPage();
     page.on('pageerror', (error) => failures.push(`${name}: the page threw — ${String(error)}`));
@@ -445,41 +458,46 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
   page.on('pageerror', (error) => failures.push(`elsewhere: the page threw — ${String(error)}`));
-  await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}`);
-  await page.waitForSelector('#hud-menu .pill--selfie', { state: 'visible', timeout: BOOT_MS });
-  const sights = await selfieSights(page, BREAK);
-  expect(sights.length >= 6, `in sight: only ${sights.length} places had room for one`);
-  for (const { place, steps } of sights) {
+  if (runs('sights') || runs('wheel')) {
+    await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}`);
+    await page.waitForSelector('#hud-menu .pill--selfie', { state: 'visible', timeout: BOOT_MS });
+    const sights = await selfieSights(page, BREAK, PART === '' ? undefined : PART === 'wheel');
+    const least = PART === '' ? 10 : PART === 'wheel' ? 4 : 6;
+    expect(sights.length >= least, `in sight: only ${sights.length} places had room for one, not ${least}`);
+    for (const { place, steps } of sights) {
 
-    const hidden = steps.filter(([along, head, phone]) => along > 0.05 && (head < 0.5 || (phone !== null && phone < 0.5)));
-    const [along, head, phone] = hidden[0] ?? [0, 1, 1];
-    expect(hidden.length === 0, `${place}: hidden on ${hidden.length} of ${steps.length} steps in — first at ${along.toFixed(2)} of the way, ${(head * 100).toFixed(0)}% of her head and ${((phone ?? 1) * 100).toFixed(0)}% of the phone seen`);
+      const hidden = steps.filter(([along, head, phone]) => along > 0.05 && (head < 0.5 || (phone !== null && phone < 0.5)));
+      const [along, head, phone] = hidden[0] ?? [0, 1, 1];
+      expect(hidden.length === 0, `${place}: hidden on ${hidden.length} of ${steps.length} steps in — first at ${along.toFixed(2)} of the way, ${(head * 100).toFixed(0)}% of her head and ${((phone ?? 1) * 100).toFixed(0)}% of the phone seen`);
+    }
+    console.log(`check:selfie — in sight all the way in, least of her head: ${sights.map(({ place, steps }) => `${place} ${(Math.min(...steps.slice(1).map(([, head]) => head)) * 100).toFixed(0)}%`).join(', ')}`);
   }
-  console.log(`check:selfie — in sight all the way in, least of her head: ${sights.map(({ place, steps }) => `${place} ${(Math.min(...steps.slice(1).map(([, head]) => head)) * 100).toFixed(0)}%`).join(', ')}`);
 
-  await page.goto(`${BASE}/hotel-suite?seed=${CANONICAL_PARK_SEED}`);
-  const button = page.locator('#hud-menu .pill--selfie');
-  await button.waitFor({ state: 'visible', timeout: BOOT_MS });
-  await letAnywhere(page);
-  await page.evaluate(() => {
-    const { hotel } = (window as unknown as { game: any }).game.world;
-    hotel.interactZones().find((zone: { id: string }) => zone.id.startsWith('hotel-bed-')).actions()[0].run();
-  });
-  await page.waitForFunction(() => (window as unknown as { game: any }).game.world.hotel.isNapping, null, { timeout: WAIT_MS });
-  await page.waitForTimeout(300);
-  expect(!(await button.isVisible()), 'asleep: the button is there');
-  await page.keyboard.press('KeyP');
-  await page.waitForTimeout(300);
-  expect(!(await taking(page)), 'asleep: P took a selfie');
+  if (runs('wheel')) {
+    await page.goto(`${BASE}/hotel-suite?seed=${CANONICAL_PARK_SEED}`);
+    const button = page.locator('#hud-menu .pill--selfie');
+    await button.waitFor({ state: 'visible', timeout: BOOT_MS });
+    await letAnywhere(page);
+    await page.evaluate(() => {
+      const { hotel } = (window as unknown as { game: any }).game.world;
+      hotel.interactZones().find((zone: { id: string }) => zone.id.startsWith('hotel-bed-')).actions()[0].run();
+    });
+    await page.waitForFunction(() => (window as unknown as { game: any }).game.world.hotel.isNapping, null, { timeout: WAIT_MS });
+    await page.waitForTimeout(300);
+    expect(!(await button.isVisible()), 'asleep: the button is there');
+    await page.keyboard.press('KeyP');
+    await page.waitForTimeout(300);
+    expect(!(await taking(page)), 'asleep: P took a selfie');
 
-  await page.goto(`${BASE}/keeb-kerb?level=1&seed=${CANONICAL_PARK_SEED}`);
-  await page.waitForFunction(() => (window as unknown as { game?: any }).game?.miniGames.phase === 'play', null, { timeout: BOOT_MS });
-  await letAnywhere(page);
-  await plugPad(page);
-  await pressPad(page, 4); // LB
-  expect(!(await taking(page)), 'Keeb-Kerb: LB took a selfie');
+    await page.goto(`${BASE}/keeb-kerb?level=1&seed=${CANONICAL_PARK_SEED}`);
+    await page.waitForFunction(() => (window as unknown as { game?: any }).game?.miniGames.phase === 'play', null, { timeout: BOOT_MS });
+    await letAnywhere(page);
+    await plugPad(page);
+    await pressPad(page, 4); // LB
+    expect(!(await taking(page)), 'Keeb-Kerb: LB took a selfie');
+  }
   await context.close();
-  if (failures.length === 0) console.log('check:selfie — asleep there is no button, and LB in Keeb-Kerb is its own');
+  if (failures.length === 0 && runs('wheel')) console.log('check:selfie — asleep there is no button, and LB in Keeb-Kerb is its own');
 } finally {
   await browser.close().catch(() => {});
 }
