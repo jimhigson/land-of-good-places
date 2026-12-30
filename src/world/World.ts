@@ -41,6 +41,7 @@ import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
 import { placedEntry } from './parkLayout';
 import { DayNight } from './DayNight';
+import { shutIn } from '../core/shutIn';
 import { DrawnSpaces } from './DrawnSpaces';
 import { Building, type InteriorControls } from './building';
 import { ParkTrain } from './train';
@@ -1163,7 +1164,7 @@ export class World implements GameSystem {
    * lights go out — `building/InteriorLighting.ts` for the castle,
    * `hotel/lighting.ts` for the hotel.
    */
-  private get playerInAnyInterior(): boolean {
+  get playerInAnyInterior(): boolean {
     return (
       this.building.playerInRoofedInterior ||
       this.hotel.playerIsInside ||
@@ -1351,7 +1352,8 @@ export class World implements GameSystem {
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
       this.chipStall.update(context);
-      this.flowers.update(context);
+      // Only to look at: they rest while no camera could see one.
+      if (!shutIn.nothingOutside) this.flowers.update(context);
       this.dodgems.update(context);
     } else if (!parkDrawn) {
       this.weatherShow.passUnseen();

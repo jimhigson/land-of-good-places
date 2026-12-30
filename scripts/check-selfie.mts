@@ -39,6 +39,10 @@
  *
  * 11. **at the fireworks** there are fireworks in the photo, which is a secret, and the one on the Skyride was not.
  *
+ * 12. **in the dark, and outside at night, one flash** (`selfie/phoneLight.ts`): in the castle's hall and by the gate at
+ *    ten at night her face is well lit in the photo and what is far behind her still dark, and it goes once; at one in the afternoon there is none.
+ *
+ * `SELFIE_BREAK=noflash` has no light in the flash, `SELFIE_BREAK=always` flashes by day, `SELFIE_BREAK=never` not outside at night, `SELFIE_BREAK=strobe` twice, and `SELFIE_BREAK=evenly` lights all the park with it;
  * `SELFIE_BREAK=itself` takes the photo unasked, `SELFIE_BREAK=walkers` draws whoever comes between, `SELFIE_BREAK=twice` counts every press twice; `SELFIE_BREAK=stopped` stops the park for one on a ride, and `SELFIE_BREAK=nosparks` never draws a firework; `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
  * wherever she is, `SELFIE_BREAK=nophone` hides the phone half-way in,
@@ -56,11 +60,11 @@ const BASE = (process.env.CHECK_SELFIE_URL ?? 'http://127.0.0.1:5173').replace(/
 const SHOTS = process.env.CHECK_SELFIE_SHOTS ?? '/tmp/check-selfie';
 const BREAK = process.env.SELFIE_BREAK ?? '';
 /**
- * **Four parts, on four runners** (`SELFIE_PART`): the photos (1 to 6, 9, 12); in
+ * **Five parts, on five runners** (`SELFIE_PART`): the photos (1 to 6, 9); in
  * sight everywhere but by the big wheel (8); by the wheel (8), asleep and in
- * Keeb-Kerb (7); and on rides (10, 11), with every control by itself (4, 12). Whole, it ran out the clock there (30 Dec 2026). With none given, all.
+ * Keeb-Kerb (7); and on rides (10, 11), with every control by itself (4); and the flash (12). Whole, it ran out the clock there (30 Dec 2026). With none given, all.
  */
-const PARTS = ['photos', 'sights', 'wheel', 'rides'] as const;
+const PARTS = ['photos', 'sights', 'wheel', 'rides', 'flash'] as const;
 const PART = process.env.SELFIE_PART ?? '';
 if (PART !== '' && !(PARTS as readonly string[]).includes(PART)) {
   console.error(`check:selfie: SELFIE_PART=${PART} is not one of ${PARTS.join(', ')}`);
@@ -256,6 +260,20 @@ const letAnywhere = async (page: Page): Promise<void> => {
   if (BREAK === 'anywhere') await page.evaluate(() => void ((window as unknown as { game: any }).game.selfieMayStart = () => true));
 };
 
+/**
+ * Whether `page` draws the park. On a runner with no graphics card one drawn frame is seconds, and a ride comes to
+ * where it is wanted in hundreds of them: till there the game runs and its drawing is left out (`lib/drawing.mts`).
+ */
+const drawPark = async (page: Page, drawn: boolean): Promise<void> =>
+  page.evaluate(async (on) => {
+    const drawing = (window as unknown as { __drawing: { skipping: boolean } }).__drawing;
+    drawing.skipping = !on;
+    // The moving shadows and the lines come out of pictures of their own, drawn the frame before.
+    if (on) for (let i = 0; i < 4; i += 1) await new Promise(requestAnimationFrame);
+  }, drawn);
+/** Every page `page` opens from here on starts with the park not drawn. */
+const openUndrawn = (page: Page): Promise<unknown> => page.addInitScript(() => void ((window as unknown as { __drawing: { skipping: boolean } }).__drawing.skipping = true));
+
 const photo = (page: Page): Promise<unknown> => page.waitForSelector('.selfie-photo img', { timeout: WAIT_MS });
 /** Every shot of the shutter there has been: `Selfie.take`, counted. */
 const shots = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { shots?: number }).shots ?? 0);
@@ -293,22 +311,28 @@ const over = async (page: Page, how: string): Promise<void> => {
 
 /** Each control by itself: every one that takes the photo, and every one that leaves without. */
 const everyControl = async (page: Page): Promise<void> => {
-  let saves = 0;
-  page.on('download', () => (saves += 1));
+  let at = 'P, right, Space';
+  const saves: string[] = [];
+  page.on('download', () => saves.push(at));
   await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}`);
   await page.waitForSelector('#hud-menu .pill--selfie', { state: 'visible', timeout: BOOT_MS });
   await page.keyboard.press('KeyP');
   await shoot(page, 'P', () => page.keyboard.press('KeyP', { delay: 150 }));
-  await page.keyboard.press('ArrowRight', { delay: 150 });
+  // Held till it is seen: the arrows are read once a frame, a frame may be a long one, and Space is for whichever button is chosen when it comes.
+  await page.keyboard.down('ArrowRight');
+  await page.waitForFunction(() => document.activeElement?.textContent?.includes('Skip'), null, { timeout: WAIT_MS }).catch(() => failures.push('P, right: Skip is not chosen'));
+  await page.keyboard.up('ArrowRight');
   await page.keyboard.press('Space', { delay: 150 });
   await over(page, 'P, right, Space');
   // Held down well into the photo's own buttons being up.
   for (const key of ['Space', 'Enter']) {
+    at = key;
     await page.keyboard.press('KeyP');
     await shoot(page, key, () => page.keyboard.press(key, { delay: 1500 }));
     await page.keyboard.press('Escape', { delay: 150 });
     await over(page, `${key}, Escape`);
   }
+  at = 'a way out';
   const untaken = await shots(page);
   for (const [how, leave] of [
     ['Escape', () => page.keyboard.press('Escape', { delay: 150 })],
@@ -326,12 +350,13 @@ const everyControl = async (page: Page): Promise<void> => {
   await over(page, 'B');
   expect((await shots(page)) === untaken, `a way out took a photo`);
   for (const [button, index] of [['LB', 4], ['Y', 3], ['A', 0]] as const) {
+    at = button;
     await pressPad(page, 4);
     await shoot(page, button, () => pressPad(page, index));
     await pressPad(page, 1); // B
     await over(page, `${button}, B`);
   }
-  expect(saves === 0, `skipping saved ${saves} files`);
+  expect(saves.length === 0, `skipping saved ${saves.length} files, at ${saves.join('; ')}`);
   if (failures.length === 0) console.log('check:selfie — P, Space, Enter, LB, Y and A each take one photo, and Escape, B and the ✕ none');
 };
 
@@ -343,7 +368,9 @@ try {
   ]) {
     if (!runs('photos')) break;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, acceptDownloads: true });
+    context.setDefaultTimeout(WAIT_MS);
     const page = await context.newPage();
+    await openUndrawn(page);
     page.on('pageerror', (error) => failures.push(`${name}: the page threw — ${String(error)}`));
     let saves = 0;
     page.on('download', () => (saves += 1));
@@ -395,7 +422,11 @@ try {
         if (one === member) one.root.scale.y < 0.01 ? (seen.small += 1) : (seen.whole += 1); // flat-ok: her size, not a height
         commit(one);
       };
-      for (let i = 0; i < 10; i += 1) await new Promise(requestAnimationFrame);
+      // She walks on, and in ten long frames she would be well out of the way.
+      for (let i = 0; i < 10; i += 1) {
+        tallest.stepThroughDoor(at.x, at.y, at.z, 0);
+        await new Promise(requestAnimationFrame);
+      }
       crowd.commit = commit;
       return seen;
     }, BREAK);
@@ -423,6 +454,7 @@ try {
     }
     expect(placed[0]!.width >= 64, `${name}: the shutter is ${placed[0]!.width.toFixed(0)} px across`);
     expect(placed[1]!.y + placed[1]!.height <= placed[0]!.y, `${name}: SELFIE is not above the shutter`);
+    await drawPark(page, true);
     await shoot(page, `${name}, the shutter`, () => (touch ? page.locator('.selfie-shoot').tap() : page.locator('.selfie-shoot').click()));
     if (BREAK === 'crowd') {
       await page.evaluate(() => {
@@ -490,6 +522,7 @@ try {
         game.parade.update = () => {};
       });
     }
+    await drawPark(page, false);
     await over(page, `${name}, Save`);
     await page.waitForTimeout(100);
     const phone = await page.evaluate(() => (window as unknown as { phoneSeen: PhoneSeen[] }).phoneSeen);
@@ -536,7 +569,7 @@ try {
       selfie.update = () => update(selfie.along < 1 ? 0.05 : 0);
     }, BREAK);
     await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie.along === 1, null, { timeout: WAIT_MS });
-    await page.waitForTimeout(500);
+    await drawPark(page, true);
     const wanted = betweenBands(width / height);
     const [side, lid] = [(1 - wanted.wide) / 2, (1 - wanted.tall) / 2];
     const dark = await page.evaluate(
@@ -568,6 +601,7 @@ try {
     );
     await page.evaluate(() => (window as unknown as { game: any }).game.selfie.end());
     await page.addStyleTag({ content: '.selfie-shutter, .leave-x { opacity: 1 !important }' });
+    await drawPark(page, false);
     for (const [where, is, should] of [['left of', dark.left, side], ['right of', dark.right, side], ['above', dark.top, lid], ['below', dark.bottom, lid]] as const) {
       expect(Math.abs(is - should) < 0.005, `${name}: ${(is * 100).toFixed(1)}% of the screen is black ${where} the picture, not ${(should * 100).toFixed(1)}%`);
     }
@@ -595,6 +629,7 @@ try {
   }
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  context.setDefaultTimeout(WAIT_MS);
   const page = await context.newPage();
   page.on('pageerror', (error) => failures.push(`elsewhere: the page threw — ${String(error)}`));
   if (runs('sights') || runs('wheel')) {
@@ -614,7 +649,11 @@ try {
     console.log(`check:selfie — in sight all the way in, least of her head: ${sights.map(({ place, steps }) => `${place} ${(Math.min(...steps.slice(1).map(([, head]) => head)) * 100).toFixed(0)}%`).join(', ')}`);
   }
 
-  if (runs('rides')) await everyControl(page);
+  if (runs('rides')) {
+    // How many photos a press takes, and not what is in them.
+    await openUndrawn(page);
+    await everyControl(page);
+  }
   for (const { path, holder } of [
     { path: 'skyride', holder: 'the coaster' },
     { path: 'fireworks', holder: 'the fireworks' },
@@ -654,8 +693,10 @@ try {
     await held(page);
     // The shutter is hers to press when there is something in the sky.
     if (path === 'fireworks') await page.waitForFunction(() => (window as unknown as { game: any }).game.world.fireworks.clock > 16.5, null, { timeout: WAIT_MS });
+    await drawPark(page, true);
     await shoot(page, path, () => page.locator('.selfie-shoot').click());
     await page.screenshot({ path: `${SHOTS}/${path}.png` });
+    await drawPark(page, false);
     await page.keyboard.press('Escape');
     await over(page, path);
     const { ride, back, secret } = await page.evaluate(async () => {
@@ -669,6 +710,102 @@ try {
     expect(back, `${path}: its own view is not back afterwards`);
     expect(secret === (path === 'fireworks'), `${path}: the secret of fireworks in the photo is ${secret ? '' : 'not '}found`);
     console.log(`check:selfie — ${path}: ${ride.frames} frames of it, ${ride.stopped} still, ${ride.moved.toFixed(1)} m on, fireworks in the photo: ${String(secret)}`);
+  }
+
+  if (runs('flash')) {
+    await openUndrawn(page);
+    const place = `/selfie?seed=${CANONICAL_PARK_SEED}&pos=0,20&facing=0`;
+    for (const { where, path, flashes } of [
+      { where: 'by day', path: `${place}&timeOfDay=13:00`, flashes: 0 },
+      { where: 'outside at night', path: `${place}&timeOfDay=22:00`, flashes: 1 },
+      { where: "in the castle's hall", path: `/skyride-castle?seed=${CANONICAL_PARK_SEED}&selfie=1`, flashes: 1 },
+    ]) {
+      await page.goto(`${BASE}${path}`);
+      await page.waitForFunction(() => !!(window as unknown as { game?: any }).game?.selfie, null, { timeout: BOOT_MS });
+      if (path.startsWith('/skyride')) {
+        // Held in the middle of the hall, however slowly it is drawn here.
+        await page.waitForFunction(
+          () => {
+            const { coaster } = (window as unknown as { game?: any }).game?.world ?? {};
+            const [span, at] = [coaster?.route?.castleSpan, coaster?.herCar?.distance];
+            if (!span || !(at > (span.from + span.to) / 2 - 2 && at < span.to)) return false;
+            coaster.update = () => {};
+            return true;
+          },
+          null,
+          { timeout: BOOT_MS, polling: 'raf' },
+        );
+      }
+      await held(page);
+      await page.evaluate((broken) => {
+        const seen = window as unknown as { game: any; flash: { peaks: number; most: number; photo: HTMLCanvasElement | null } };
+        const { selfie } = seen.game;
+        const { light, host } = selfie;
+        const flash = (seen.flash = { peaks: 0, most: 0, photo: null as HTMLCanvasElement | null });
+        if (broken === 'noflash') light.fire = () => {};
+        if (broken === 'always') host.night = () => true;
+        if (broken === 'never') host.night = () => false;
+        if (broken === 'evenly') {
+          const shine = light.shine.bind(light);
+          light.shine = (dt: number, lens: unknown, _far: number, up: number) => shine(dt, lens, 1000, up);
+        }
+        if (broken === 'strobe') setTimeout(() => light.fire(), 700);
+        const picture = host.picture;
+        host.picture = (camera: unknown, width: number, ...rest: unknown[]) => {
+          const drawn = picture(camera, width, ...rest);
+          if (width > 1000) flash.photo = drawn;
+          return drawn;
+        };
+        let was = 0;
+        const look = (): void => {
+          const now = Number(document.querySelector<HTMLElement>('.selfie-flash')?.style.opacity ?? 0);
+          if (now > was) flash.peaks += 1;
+          flash.most = Math.max(flash.most, now);
+          was = now;
+          if (seen.game.selfie) requestAnimationFrame(look);
+        };
+        look();
+      }, BREAK);
+      await drawPark(page, true);
+      await shoot(page, where, () => page.locator('.selfie-shoot').click());
+      await page.screenshot({ path: `${SHOTS}/flash-${where.replaceAll(/[^a-z]+/g, '-')}.png` });
+      await drawPark(page, false);
+      // So a second one would have been seen.
+      await page.waitForTimeout(1500);
+      const { peaks, most, face, dark } = await page.evaluate(async () => {
+        const { flash, game } = window as unknown as { flash: { peaks: number; most: number; photo: HTMLCanvasElement }; game: any };
+        const three = '/node_modules/.vite/deps/three.js';
+        const { Color, SRGBColorSpace } = (await import(three)) as typeof import('three');
+        const small = document.createElement('canvas');
+        [small.width, small.height] = [160, 120];
+        const pen = small.getContext('2d')!;
+        pen.drawImage(flash.photo, 0, 0, 160, 120);
+        const lights = (x: number, y: number, w: number, h: number): number[] => {
+          const { data } = pen.getImageData(x, y, w, h);
+          const found: number[] = [];
+          for (let i = 0; i < data.length; i += 4) {
+            const { r, g, b } = new Color().setRGB(data[i]! / 255, data[i + 1]! / 255, data[i + 2]! / 255, SRGBColorSpace);
+            found.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+          }
+          return found.sort((one, two) => one - two);
+        };
+        const skin = new Color(game.selfie.host.skin());
+        const hers = lights(67, 72, 26, 29);
+        const all = lights(0, 0, 160, 120);
+        return { peaks: flash.peaks, most: flash.most, face: hers[hers.length >> 1]! / (0.2126 * skin.r + 0.7152 * skin.g + 0.0722 * skin.b), dark: all.filter((one) => one < 0.03).length / all.length };
+      });
+      expect(peaks === flashes, `${where}: ${peaks} flashes of one press, not ${flashes}`);
+      expect(face > 0.4 && face < 0.85, `${where}: her face gives back ${face.toFixed(2)} of the light in the photo, not 0.4 to 0.85`);
+      if (flashes) expect(dark > 0.1, `${where}: only ${(dark * 100).toFixed(0)}% of the photo is dark: the flash lights what is far behind her`);
+      await page.keyboard.press('Escape');
+      await over(page, where);
+      const left = await page.evaluate(async () => {
+        const shader = '/src/core/phoneLightShader.ts';
+        return (await import(shader)).phoneLight.at.w as number;
+      });
+      expect(left === 0, `${where}: the phone still shines, ${left}, with no phone`);
+      console.log(`check:selfie — ${where}: ${peaks} flashes, her face at ${face.toFixed(2)} of its own colour, ${(dark * 100).toFixed(0)}% of the photo dark`);
+    }
   }
 
   if (runs('wheel')) {

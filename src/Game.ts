@@ -99,6 +99,7 @@ import { selfieTaken } from './selfie/redSelfie';
 import { gameStore, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
 import { inkPassOf, renderInked } from './core/inkPass';
+import { shutIn } from './core/shutIn';
 import { showProblem } from './ui/ProblemScreen';
 import { PARK_SEED_ASKED } from './world/parkManifest';
 import { shopItem } from './world/building/shops/catalogue';
@@ -2558,6 +2559,7 @@ export class Game {
           aspect: () => this.engine.aspect,
           picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
           skin: () => gameStore.get().player.skinColour,
+          night: () => !inGame && !this.world.playerInAnyInterior && this.world.dayNight.isNight,
           taken: (sky) => selfieTaken(inGame ? null : this.player.eating.spicy, sky),
           finished: () => {
             this.selfie = null;
@@ -4164,6 +4166,7 @@ export class Game {
   private noteView(): PerspectiveCamera {
     const camera = this.view;
     camera.updateWorldMatrix(true, false);
+    this.world.castleShow.shutInFor(camera, this.parkWarmup.ready && !this.miniGames.hidesPark);
     this.world.fireworks?.seenThrough(camera, this.picturing ? this.pictureTall : this.engine.height);
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
@@ -4928,17 +4931,18 @@ export class Game {
       // Mist and rays go over the lines, from the same picture of how far
       // everything is; what they draw for themselves goes in before the screen.
       const pass = inkPassOf(renderer);
-      const air = pass !== null && this.world.layAir(true);
+      const air = pass !== null && this.world.layAir(!shutIn.nothingOutside);
       if (pass) pass.keepFar = air;
       const backdrop = (): void => {
         this.world.water.beforeScreen(renderer, this.engine.scene, camera);
         if (pass?.depth) this.world.ferrisWheel.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
         if (inked) {
-          if (renderer.getScissorTest()) clearBlack(renderer);
-          renderer.clear(true, true, true);
+          // Behind shut doors it is dark: no sky, and none of the canvas's own colour in a crack.
+          if (renderer.getScissorTest() || shutIn.nothingOutside) clearBlack(renderer);
+          renderer.clear(!shutIn.nothingOutside, true, true);
         }
-        this.sky.render(renderer);
+        if (!shutIn.nothingOutside) this.sky.render(renderer);
         renderer.clearDepth();
       };
       // The crowd was culled for `camera` in `render`, before the hold; every
@@ -4979,13 +4983,14 @@ export class Game {
 
 /** All of the screen black, whatever part of it is being drawn on. */
 function clearBlack(renderer: WebGLRenderer): void {
+  const within = renderer.getScissorTest();
   const colour = renderer.getClearColor(new Color());
   const alpha = renderer.getClearAlpha();
   renderer.setScissorTest(false);
   renderer.setClearColor(0x000000, 1);
   renderer.clear(true, false, false);
   renderer.setClearColor(colour, alpha);
-  renderer.setScissorTest(true);
+  renderer.setScissorTest(within);
 }
 
 /**

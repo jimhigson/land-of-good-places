@@ -400,14 +400,15 @@ Oct 2026 (#705).
 |---|---|---|
 | `check` | `checks.yml`, called by `ci.yml` ("Checks") | **yes** |
 | `test:procgen` | `procgen-invariants.yml`, called by `ci.yml` ("Procgen invariants") | **yes** |
+| `true-site-size` | `start-size.yml` ("Start size") | **yes** |
 | `check:coplanar` | `coplanar.yml` ("Coplanar faces") | not yet — needs adding |
 | `check:swept-bus` | `swept-bus.yml` ("Swept bus") | not yet — needs adding |
 | `build` | `deploy.yml`, `pr-preview.yml`, and `checks.yml` | — |
 
-**Both required checks are load-bearing by *name*.** A required status check is
+**All three required checks are load-bearing by *name*.** A required status check is
 matched by the job's `name:`, so renaming a job or a workflow stops it gating
 merges — and nothing goes red when that happens; PRs simply start passing
-faster. If you rename either, update the branch protection in the same change
+faster. If you rename any of them, update the branch protection in the same change
 and read it back:
 
 ```

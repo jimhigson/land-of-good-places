@@ -23,6 +23,7 @@ import { castingLevel, CASTS_CLOSE, GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SH
 import { tooSmall, TOO_SMALL_PX, UNSEEN_PX } from '../core/tooSmall';
 import { inkCopies } from '../core/inkLook';
 import { isLit } from '../core/rainbowBand';
+import { shutIn } from '../core/shutIn';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
@@ -234,6 +235,9 @@ class View {
   horizon: boolean;
   /** A lamp's, close over what it lights ({@link CASTS_CLOSE}). */
   close = false;
+  /** What {@link shutIn} said when it was set; and for a light, whether no shadow of its is in the picture. */
+  shut = 0;
+  blind = false;
   squareStamp = new Uint32Array(0);
   squareState = new Uint8Array(0);
 
@@ -585,7 +589,7 @@ abstract class Filed implements Drawn {
     for (let c = 0; c < cells.n; c += 1) {
       const state = cull.squareState(view, cells.slot[c]!);
       if (state === OUT) continue;
-      if (state === PARTIAL && boxAgainst(planes, cells.box, c * 6, view.end) === OUT) continue;
+      if (state === PARTIAL && (boxAgainst(planes, cells.box, c * 6, view.end) === OUT || (view.shut !== 0 && shutIn.hidesBox(cells.box, c * 6)))) continue;
       if (view.horizon && view.eye.hides(cells.cap, c * HORIZON_ITEM_STRIDE)) continue;
       let level = 0;
       if (levels || least > 0) {
@@ -1076,7 +1080,7 @@ class Sweep {
 
   visibleIn(view: View): boolean {
     if (this.stamps[view.id] === view.stamp) return this.verdicts[view.id]!;
-    let visible = boxAgainst(view.planes, this.box, 0, view.end) !== OUT;
+    let visible = !view.blind && boxAgainst(view.planes, this.box, 0, view.end) !== OUT && (view.shut === 0 || !shutIn.hidesBox(this.box));
     if (visible && view.horizon && view.eye.hides(this.cap, 0)) visible = false;
     this.stamps[view.id] = view.stamp;
     this.verdicts[view.id] = visible;
@@ -1128,6 +1132,7 @@ class Roamer {
     const e = this.root.matrixWorld.elements;
     const x = e[12]!, y = e[13]!, z = e[14]!;
     const { planes } = view;
+    if (view.blind || (view.shut !== 0 && shutIn.hidesSphere(x, y, z, this.radius))) return false;
     for (let p = 0; p < view.end; p += 4) if (planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! < -this.radius) return false;
     return !view.horizon || !view.eye.hidesSphere(x, y, z, this.radius);
   }
@@ -1135,7 +1140,8 @@ class Roamer {
     if (this.frame === cull.frame) return this.verdict;
     const t0 = performance.now();
     roamerScratch.setFromMatrixPosition(this.root.matrixWorld);
-    this.verdict = cull.mainView.eye.hidesSphere(roamerScratch.x, roamerScratch.y, roamerScratch.z, this.radius);
+    const { x, y, z } = roamerScratch;
+    this.verdict = cull.mainView.eye.hidesSphere(x, y, z, this.radius) || shutIn.hidesSphere(x, y, z, this.radius);
     this.frame = cull.frame;
     cull.planMs += performance.now() - t0;
     return this.verdict;
@@ -1210,7 +1216,7 @@ class Unfiled implements Drawn {
       const r = radius * maxScaleOf(a, o) * meshScale + this.within;
       let inside = true;
       for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
-      if (inside && !(view.horizon && view.eye.hidesSphere(x, y, z, r))) return true;
+      if (inside && !(view.horizon && view.eye.hidesSphere(x, y, z, r)) && !(view.shut !== 0 && shutIn.hidesSphere(x, y, z, r))) return true;
     }
     return false;
   }
@@ -1309,7 +1315,7 @@ class LivePack extends Left {
       if ((this.small[i] = tooSmall(pixels, this.small[i] === 1, this.least) ? 1 : 0) && !isLit(mesh, i)) continue;
       let inside = true;
       for (let p = 0; p < view.end && inside; p += 4) inside = planes[p]! * x + planes[p + 1]! * y + planes[p + 2]! * z + planes[p + 3]! >= -r;
-      if (!inside || view.eye.hidesSphere(x, y, z, r)) continue;
+      if (!inside || view.eye.hidesSphere(x, y, z, r) || shutIn.hidesSphere(x, y, z, r)) continue;
       const t = n * 16;
       for (let k = 0; k < 16; k += 1) out[t + k] = a[o + k]!;
       if (c && outColour) for (let k = 0; k < 3; k += 1) outColour[n * 3 + k] = c[i * 3 + k]!;
@@ -1372,6 +1378,11 @@ function leftByRule(object: Object3D): string | null {
 /** three's own (empty) shadow hooks: a mesh with others of its own decides per draw what it draws. */
 const protoBeforeShadow = Object3D.prototype.onBeforeShadow;
 const protoAfterShadow = Object3D.prototype.onAfterShadow;
+
+/** Half as far across as the biggest closed room there is, metres. */
+const ROOMS_REACH = 20;
+/** What can be with her in a closed room, by the name it is declared under or its own; and the lines over the whole screen. */
+const GOES_INSIDE: ReadonlySet<string> = new Set(['inkPass', 'her', 'parade', 'sky cruiser car', 'highlights', 'castle show', 'castle doors']);
 
 /** The culler: {@link apply} before the main pass, {@link restore} after it. */
 export class ItemCull {
@@ -1614,6 +1625,11 @@ export class ItemCull {
     const v = camera.matrixWorldInverse.elements;
     const key = view.key;
     let same = view.content === this.content && (horizon || view.eyeStamp === this.mainView.stamp);
+    const shut = horizon ? shutIn.state : 0;
+    const blind = !horizon && !shutIn.daylit;
+    if (view.shut !== shut || view.blind !== blind) same = false;
+    view.shut = shut;
+    view.blind = blind;
     for (let i = 0; i < 16 && same; i += 1) if (key[i] !== p[i] || key[16 + i] !== v[i]) same = false;
     if (same) return;
     for (let i = 0; i < 16; i += 1) {
@@ -1660,7 +1676,8 @@ export class ItemCull {
   squareState(view: View, slot: number): number {
     if (view.squareStamp[slot] === view.stamp) return view.squareState[slot]!;
     const squares = this.squares;
-    let state = boxAgainst(view.planes, squares.box, slot * 6, view.end);
+    let state = view.blind ? OUT : boxAgainst(view.planes, squares.box, slot * 6, view.end);
+    if (state !== OUT && view.shut !== 0) state = shutIn.hidesBox(squares.box, slot * 6) ? OUT : PARTIAL;
     if (state !== OUT && view.horizon && view.eye.hides(squares.cap, slot * HORIZON_ITEM_STRIDE)) state = OUT;
     view.squareStamp[slot] = view.stamp;
     view.squareState[slot] = state;
@@ -1686,6 +1703,7 @@ export class ItemCull {
         return;
       }
       if (isDepthMaterial(material) && (object.userData[NOT_IN_SHADOW_MAP] === true || (this.armed && camera !== this.mainCamera && this.throwsNothing(camera, object as Mesh)))) return;
+      if (this.armed && camera === this.mainCamera && this.isShutOut(object)) return;
       const record = this.armed ? (object as Recorded)[RECORD] : undefined;
       if (record === undefined) {
         if (this.armed && (levelsOf(geometry) !== undefined || this.joins(camera, material))) this.drawAsOne(camera, scene as Scene, geometry, material, object as Mesh, group);
@@ -1724,6 +1742,32 @@ export class ItemCull {
     size.under = false;
     return (size.is = this.smallNow(object, size) && !isLit(object));
   }
+
+  /**
+   * Whether a thing nobody asks part by part is outside the closed room the camera is in, where it cannot be seen
+   * (`core/shutIn.ts`). One whose bound three itself does not trust is taken to be in the park: only what goes
+   * about with her, or is the room's own, could be in here.
+   */
+  private isShutOut(object: Object3D): boolean {
+    if (shutIn.state === 0) return false;
+    const record = (object as Recorded)[RECORD];
+    if (record instanceof Filed || record instanceof Unfiled || record instanceof LivePack) return false;
+    let own = this.goesInside.get(object);
+    if (own === undefined) {
+      own = false;
+      for (let at: Object3D | null = object; at && !own; at = at.parent) own = GOES_INSIDE.has(this.roamers.get(at)?.name ?? this.lefts.get(at)?.name ?? at.name);
+      this.goesInside.set(object, own);
+    }
+    if (own) return false;
+    const mesh = object as InstancedMesh;
+    const bound = mesh.isInstancedMesh ? mesh.boundingSphere : (mesh.geometry?.boundingSphere ?? null);
+    if (!object.frustumCulled || bound === null || !(bound.radius > 0)) return shutIn.nothingOutside;
+    const { center, radius } = levelSphere.copy(bound).applyMatrix4(object.matrixWorld);
+    // Bigger than any room: it goes round it (the ground far off).
+    if (radius > ROOMS_REACH) return shutIn.nothingOutside;
+    return shutIn.hidesSphere(center.x, center.y, center.z, radius);
+  }
+  private readonly goesInside = new WeakMap<Object3D, boolean>();
 
   /** Whether a thing's own bound is all below the horizon, so not in the picture; its shadow may be. */
   private isUnder(object: Mesh): boolean {
@@ -1796,9 +1840,9 @@ export class ItemCull {
 
   /** Whether a thing's shadow cannot reach the picture. One three never culls is always drawn. */
   private throwsNothing(camera: Camera, object: Mesh): boolean {
-    if (!object.frustumCulled) return false;
     const view = this.viewFor(camera);
-    if (view === null) return false;
+    if (view?.blind) return true;
+    if (view === null || !object.frustumCulled) return false;
     const own = (object as Partial<InstancedMesh>).boundingSphere ?? object.geometry.boundingSphere;
     if (!own) return false;
     const { center, radius } = levelSphere.copy(own).applyMatrix4(object.matrixWorld);
@@ -2220,6 +2264,7 @@ export class ItemCull {
     const record = (object as Recorded)[RECORD];
     if (!this.armed) return { kind: 'whole' };
     for (let at: Object3D | null = object; at; at = at.parent) if (this.wholes.get(at)?.in.visibleIn(this.mainView) === false) return { kind: 'none' };
+    if (this.isShutOut(object)) return { kind: 'none' };
     if (record === undefined) return this.plannedAsOne(object);
     if (this.isTooSmall(object as Mesh) || this.isUnder(object as Mesh)) return { kind: 'none' };
     if (record instanceof SweepMember) return this.mainCamera && record.sweep.visibleIn(this.mainView) ? this.plannedAsOne(object) : { kind: 'none' };

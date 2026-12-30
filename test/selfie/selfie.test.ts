@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Vector3 } from 'three';
-import { petPlace, flashLift, inTheWay } from '../../src/selfie/Selfie';
+import { Color, Vector3 } from 'three';
+import { PALETTE } from '../../src/core/palette';
+import { photoLight } from '../../src/selfie/phoneLight';
+import { petPlace, inTheWay } from '../../src/selfie/Selfie';
 import { saveWay, selfieFileName } from '../../src/selfie/savePhoto';
 
 /** The parts of a selfie (#1072) that need no picture; `check:selfie` takes a real one. */
@@ -33,10 +35,15 @@ describe('the photo', () => {
     }
   });
 
-  it('is lifted by how dark the place is, never by the colour of her skin', () => {
-    for (const skin of [0.08, 0.3, 0.75]) {
-      expect(flashLift(skin * 0.55, skin)).toBe(1);
-      expect(flashLift(skin * 0.25, skin)).toBeCloseTo(2);
+  it('has a flash by how dark the place is, never by the colour of her skin, and always outside by night', () => {
+    // What each measured on the screen, 30 Dec 2026: by day in her own shade, and in a dim corner of the library.
+    for (const [skin, shade, library] of [[PALETTE.skin, 0.1522, 0.0785], [0x5a3825, 0.0209, 0.0069]] as const) {
+      const own = new Color(skin);
+      expect(photoLight(shade, own, false).flash).toBe(false);
+      expect(photoLight(shade, own, false).exposure).toBeGreaterThan(1);
+      expect(photoLight(library, own, false)).toEqual({ flash: true, exposure: 1 });
+      expect(photoLight(0.9, own, true)).toEqual({ flash: true, exposure: 1 });
+      expect(photoLight(0.9, own, false)).toEqual({ flash: false, exposure: 1 });
     }
   });
 

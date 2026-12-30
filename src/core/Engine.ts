@@ -14,6 +14,7 @@ import { setPictureHeight } from './detail';
 import { PALETTE } from './palette';
 import { teachBulbLight } from './bulbLightShader';
 import { teachHallLight } from './hallLightShader';
+import { teachPhoneLight } from './phoneLightShader';
 
 /**
  * Owns the WebGL renderer, the scene and the canvas sizing.
@@ -51,6 +52,7 @@ export class Engine {
     this.canvas = canvas;
     teachBulbLight();
     teachHallLight();
+    teachPhoneLight();
 
     this.renderer = new WebGLRenderer({
       canvas,
