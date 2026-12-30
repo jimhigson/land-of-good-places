@@ -5,3 +5,4 @@
 - Knights stand alternately, 3 m apart, each across from a suit (`ALONG` in `CastleShow.ts`). Torches and all glow are gone.
 - Daylight comes in as far as a door is open (`hallDay`).
 - `check:castle-show` part 8; `MUTATE=lamps` and `MUTATE=clock` turn it red.
+- Banners are shorter (`BANNER_LONG`): over the new gaps between the front rows they caught her head and held her in.

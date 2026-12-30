@@ -84,6 +84,8 @@ show.root.traverse((node) => {
   draws += 1;
   // Before the park is ready it is in the scene for whoever looks, so three has to be able to leave it out.
   if (!mesh.frustumCulled) wrong.push(`${mesh.name} is drawn wherever the camera looks`);
+  // The lamps' beams are light in the air: the cars go through them, as they are meant to.
+  const light = mesh.name === 'castle-show:beams';
   const position = mesh.geometry.getAttribute('position');
   const count = mesh.isInstancedMesh ? mesh.count : 1;
   triangles += ((mesh.geometry.getIndex()?.count ?? position.count) / 3) * count;
@@ -91,6 +93,7 @@ show.root.traverse((node) => {
   for (let k = 0; k < count; k += 1) {
     if (mesh.isInstancedMesh) mesh.getMatrixAt(k, matrix), matrix.premultiply(mesh.matrixWorld);
     for (let i = 0; i < position.count; i += 1) {
+      if (light) break;
       worldToCastle(p.fromBufferAttribute(position, i).applyMatrix4(matrix), n);
       const off = Math.abs(n.z - pass.zAt(n.x));
       if (n.y > 5.6 - CART_ENVELOPE.below - 0.4 && n.y < WINDOW_HEAD_Y) beside = Math.min(beside, off - CART_ENVELOPE.halfWidth);
