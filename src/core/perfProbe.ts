@@ -1,5 +1,6 @@
 import type { WebGLRenderer } from 'three';
 import { FrameAttribution } from './perfAttribution';
+import { FRAME_BUDGET_MS } from './perfTools';
 
 /**
  * **`?perf=1` — the frame, counted, in the game itself** (120 fps plan, step 0;
@@ -102,8 +103,6 @@ export interface PerfSummary {
   readonly heapNote: string | null;
 }
 
-/** 120 fps (CLAUDE.md, "The frame-rate target is 120 fps"). */
-export const FRAME_BUDGET_MS = 1000 / 120;
 /** Half-way between one and two 120 Hz frames: anything longer showed twice. */
 export const MISSED_VSYNC_MS = 12.5;
 /** One 60 Hz frame. */
@@ -111,10 +110,6 @@ export const SIXTY_HZ_FRAME_MS = 1000 / 60;
 
 /** ~10 s at 120 fps; enough for a p99 to mean something, small enough to sort per refresh. */
 const CAPACITY = 1200;
-
-export function perfRequested(search: string = typeof location === 'undefined' ? '' : location.search): boolean {
-  return new URLSearchParams(search).get('perf') === '1';
-}
 
 export function percentile(values: readonly number[], q: number): number {
   if (values.length === 0) return 0;

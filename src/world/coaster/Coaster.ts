@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { CoasterRoute, checkCoasterClearances } from './route';
+import { CHAIN_SPEED, cruiserFreeSpeed } from './cruiserSpeed';
 import { buildCruiserStation, type BuiltCruiserStation } from './stationBuild';
 import { CRUISER_STATION_PLOT_ID, STATION_PLOT_RADIUS } from './stationPlot';
 import type { Claim } from '../../boot/groundClaims';
@@ -47,6 +48,7 @@ import { setCruiserService } from './cruiserService';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import { stationRoute, stationWorld } from './stationWorld';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
+import { movesUp } from '../moveUp';
 import { pressAction, type InteractZone } from '../interact';
 import type { ModelThing } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
@@ -55,7 +57,6 @@ import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART
 // A type only: the model itself is a chunk of its own, fetched with the game (`cruiserCarModel.ts`).
 import type { CruiserCarPaint } from '../../art/models/cruiserCar';
 import { CRUISER_CAR_MODEL } from './cruiserCarModel';
-import { ART } from '../../art/style/artPalette';
 import { KID_HIP_HEIGHT } from '../../art/models/kid';
 import {
   drawnOnSphere,
@@ -65,6 +66,7 @@ import {
   type RailFrame,
   type RailSampler,
 } from '../rail/sweptRail';
+import { HallRun, type HallPass, type HallWait, type KnightStop } from './hallRun';
 import { decideBuilt } from '../prebuilt/built';
 import { RAIL_GAUGE } from './cruiserDimensions';
 import type { CruiserPylon } from './pylons';
@@ -72,7 +74,7 @@ import { POST_FOOT_RADIUS, POST_TOP_RADIUS } from '../railRace/trestleGeometry';
 import type { PlannedCoaster } from './plan';
 import { RideCamera } from '../../core/RideCamera';
 import { toonMaterial } from '../../art/style/materials';
-import { angleDelta, clamp01, lerp, smoothstep } from '../../core/mathUtils';
+import { angleDelta, clamp01, damp, lerp, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
@@ -132,20 +134,9 @@ export { RAIL_GAUGE };
  */
 export const TIE_STEP = 1;
 
-const CHAIN_SPEED = 3.4;
-const MIN_SPEED = 4.2;
-const MAX_SPEED = 15;
 const STATION_SPEED = 2.6;
-/**
- * **How fast the cars go through the castle**, metres a second, from one window
- * to the other whatever the track does: slow enough to look at the knights on
- * both sides. Jim, 29 Dec 2026: *"the car goes through it too quickly. Make the
- * car go through this part at a steady slow speed and then resume its normal
- * speed by accelerating on exiting"*. The hall is 29.5 m long: this is 11 s.
- */
-export const HALL_SPEED = 2.7;
-/** How far before the castle a car starts to slow, and how far after it is back to its own speed, metres. */
-export const HALL_EASE = 18;
+/** How far before the station a car starts to brake for it, metres. */
+const BRAKES_FROM = 24;
 /**
  * **Each car's colours, and so how many cars run on the loop at once** — one
  * list, so a car more or fewer, or a different colour, is one edit.
@@ -164,7 +155,6 @@ const CAR_PAINT: readonly CruiserCarPaint[] = [
   { tub: PALETTE.markerPink },
   { tub: PALETTE.markerLemon, trim: PALETTE.markerSky },
   { tub: PALETTE.leafDeep, seats: PALETTE.markerPink },
-  { tub: ART.jumperRed },
 ];
 
 /**
@@ -184,6 +174,9 @@ const SKYRIDE_CAR_THING: ModelThing = {
  * {@link CAR_PAINT}. They run in block sections, as a real coaster's do: one
  * stands in the station, the others go round spaced apart, and a car coming
  * home queues just short of the station until it is clear.
+ *
+ * Three, as the castle's hall takes one at a time for as long as its pauses
+ * last: a fourth carries no more children, and stands half a minute of every lap.
  */
 export const CAR_COUNT = CAR_PAINT.length;
 /**
@@ -242,8 +235,22 @@ const CAR_BRAKING = 6;
  * is the gap it keeps all the way round.
  */
 const DISPATCH_GAP = 25;
-/** How far short of the castle `/skyride-castle` puts her, metres: some five seconds, and a little before it starts to slow. */
-const CASTLE_LINK_LEAD = 24;
+/**
+ * …and when it goes to let one behind it in (`moveUp.ts`): 4.4 s ahead, which
+ * at the slowest any car goes ({@link STATION_SPEED}) is still 11.5 m,
+ * further than two trains ever come together ({@link CAR_SPACING}).
+ */
+const MOVE_UP_GAP = 15;
+/**
+ * How long the children who came round in a car may take to start getting out
+ * of it, seconds, with another waiting behind. Whoever has found no room on the
+ * platform by then stays in for another go.
+ */
+const OUT_PATIENCE = 3;
+/** How far short of the castle `/skyride-castle` puts her, metres: some seven seconds. */
+const CASTLE_LINK_LEAD = 34;
+/** How far short of the queue at the station `/skyride-queue` puts her, metres. */
+const QUEUE_LINK_LEAD = 45;
 /**
  * How long a car stands in the station, seconds, before it goes without
  * whoever is still on the way to it: everyone out, and the children on the
@@ -252,7 +259,6 @@ const CASTLE_LINK_LEAD = 24;
 const STATION_DWELL = 5;
 /** …and how long a child walking from the deck to a seat she was given may keep it waiting, seconds. */
 const BOARD_TIMEOUT = 9;
-/** How long children climbing out of a car that has come home may hold it, seconds, before it counts them out. */
 /**
  * How far below the deck's top her feet may be and still count as on it,
  * metres — she is on the deck or a riser below it, never on the ground under
@@ -289,6 +295,8 @@ const SIT_ON_SECONDS = 0.3;
 /** Getting out, how far onto the exit platform from its edge she lands, metres: her body clear of its track-side rail (`STATION_DOOR`'s note). */
 const LAND_IN_FROM_THE_EDGE = 0.85;
 
+/** With her head turned this far by herself, radians, she is looking at something else, and is left to. */
+const HER_OWN_LOOK = [0.12, 0.35] as const;
 /** How near the car a tap must land to pick it, metres — about its length. */
 const OFFER_PICK_RADIUS = 2.4;
 /**
@@ -320,8 +328,14 @@ export interface Car {
   speed: number;
   phase: 'station' | 'chain' | 'coasting' | 'braking';
   yaw: number;
+  /** Its way to where it waits its turn for the castle, while it does. */
+  wait: HallWait | null;
+  /** Its way through the castle, while it is on it. */
+  hall: HallPass | null;
   /** Seconds this visit to the station has lasted. */
   dwell: number;
+  /** Seconds it has stood still behind the car ahead, short of the station. */
+  held: number;
   readonly seats: Seat[];
   /** When each seat was claimed (`dwell`), for {@link BOARD_TIMEOUT}. */
   readonly claimedAt: number[];
@@ -352,7 +366,6 @@ export interface BoardingShot {
   intoEyes: number;
 }
 
-const GRAVITY = 6.5; // gentler than earth; a cosy park has cosy physics
 // The eye within the seat. Written as the difference so that the two numbers
 // `cart.ts` publishes — where the seat is and where the eye ends up — cannot
 // disagree with where this actually puts the camera.
@@ -401,6 +414,8 @@ export class Coaster implements GameSystem {
   private readonly drawn: RailSampler;
 
   rideView: RideCamera | null = null;
+  /** Radians to the right her seat turns her view, whatever she does with it herself: for the knight who is waving at her ({@link HallRun.turn}). */
+  private glance = 0;
   /**
    * She is in a car (`true`, as she starts to get in), or out of it: `home`
    * when the car brought her back and she is getting out at the station, seen
@@ -448,8 +463,8 @@ export class Coaster implements GameSystem {
    * next car in is hers, for as long as she stays on the entry platform.
    */
   private boardWhenIn = false;
-  /** `/skyride-castle`: her car, once it leaves the station, is put this side of the castle. A developer's link only. */
-  private castleNext = false;
+  /** `/skyride-castle`, `/skyride-queue`: where her car is put once it leaves the station. A developer's links only. */
+  private putNext: 'castle' | 'queue' | null = null;
   /** Scratch for {@link interactZones}. */
   private readonly offerAt = new Vector3();
   private readonly offerReach = new Vector3();
@@ -478,8 +493,12 @@ export class Coaster implements GameSystem {
    * evenly spaced rather than in a bunch with a long empty gap behind it.
    */
   private headway = 0;
+  /** How it goes through the castle; null on a loop that misses it. */
+  private hall: HallRun | null = null;
   /** Seconds since a car last left the station. */
   private sinceDispatch = Infinity;
+  /** How long the car in the station has been offered to her, seconds, or null while it is not. */
+  private offeredFor: number | null = null;
   /**
    * Where the cart stops: under the middle of the station's deck
    * ({@link CruiserStationPose.at}) — the loop's own station metre where a park
@@ -594,7 +613,15 @@ export class Coaster implements GameSystem {
       }
     }
 
-    this.headway = this.lapSeconds() / CAR_COUNT;
+    this.hall = HallRun.of(this.route, {
+      ownSpeed: (distance) => this.ownSpeedAt(distance),
+      eyeAhead: CART_ROWS.front,
+      spacing: CAR_SPACING,
+      station: this.stopDistance,
+      slows: BRAKES_FROM,
+    });
+    // No sooner than the castle takes them, one at a time: else they would wait outside it on every lap.
+    this.headway = Math.max(this.lapSeconds() / CAR_COUNT, (this.hall?.block ?? 0) + 1);
 
     // --- the cars --------------------------------------------------------
     // All queued at the station to begin with, the first in it: they set off
@@ -615,6 +642,20 @@ export class Coaster implements GameSystem {
     return this.along;
   }
   private readonly along: number[] = [];
+
+  /** Where a train pauses in the castle: a stop for each knight, in their order. */
+  get knightStops(): readonly KnightStop[] {
+    return this.hall?.stops ?? [];
+  }
+
+  /** How far along the route the front car of each train is, or of hers alone while she is on it. */
+  fronts(): readonly number[] {
+    this.atFront.length = 0;
+    if (this.riding && this.herCar) this.atFront.push(this.herCar.distance);
+    else for (const { distance } of this.cars) this.atFront.push(distance);
+    return this.atFront;
+  }
+  private readonly atFront: number[] = [];
 
   /** Every car of every train, as drawn. */
   trainCars(): Group[] {
@@ -680,9 +721,12 @@ export class Coaster implements GameSystem {
       eye,
       distance: this.trainStop(),
       speed: 0,
+      wait: null,
+      hall: null,
       phase: 'station',
       yaw: 0,
       dwell: 0,
+      held: 0,
       seats: Array.from({ length: TRAIN_SEATS }, (): Seat => 'empty'),
       claimedAt: Array.from({ length: TRAIN_SEATS }, () => 0),
     };
@@ -1078,8 +1122,38 @@ export class Coaster implements GameSystem {
    */
   requestCastlePass(): boolean {
     if (!this.route.castleSpan) return false;
-    this.castleNext = true;
+    this.putNext = 'castle';
     return this.requestBoard();
+  }
+
+  /**
+   * **The end of the ride, with a car stood in the station** (`/skyride-queue`):
+   * she boards as ever, and as she sets off the next car is in the station and
+   * hers is {@link QUEUE_LINK_LEAD} metres short of it, coming home.
+   */
+  requestQueue(): boolean {
+    this.putNext = 'queue';
+    return this.requestBoard();
+  }
+
+  /** Puts the cars where a developer's link asked for them, as hers leaves the station. */
+  private putCars(hers: Car): void {
+    const { putNext } = this;
+    const span = this.route.castleSpan;
+    this.putNext = null;
+    if (putNext === 'castle' && span) {
+      hers.distance = this.route.wrap(span.from - CASTLE_LINK_LEAD);
+      hers.phase = 'coasting';
+    } else if (putNext === 'queue') {
+      const others = this.cars.filter((car) => car !== hers);
+      others.forEach((car, i) => {
+        car.phase = 'chain';
+        car.distance = this.route.wrap(this.trainStop() + i * CAR_SPACING * 2);
+      });
+      if (others[0]) this.arrive(others[0]);
+      hers.distance = this.route.wrap(this.trainStop() - CAR_SPACING - QUEUE_LINK_LEAD);
+      hers.phase = 'coasting';
+    }
   }
 
   /**
@@ -1125,9 +1199,10 @@ export class Coaster implements GameSystem {
   /**
    * **The car offered to her**: the one standing in the station with every
    * seat empty — nobody still climbing out, nobody of the crowd given a seat
-   * in it — while she is on foot on the entry platform. It stays for as long
-   * as she does: it does not leave ({@link mayLeave}) and the crowd may not
-   * take it ({@link mayClaim}), so it is still there whenever she chooses it.
+   * in it — while she is on foot on the entry platform. The crowd may not take
+   * it ({@link mayClaim}), and it stays for as long as she does, or, with
+   * children sat waiting behind it, for long enough to choose it
+   * (`moveUp.ts`): then it goes, and the next one is hers to choose.
    */
   private offeredCar(): Car | null {
     if (!this.herOnPlatform('entry')) return null;
@@ -1180,11 +1255,12 @@ export class Coaster implements GameSystem {
    * *"npcs or the player get the next car"* (Jim, 17 Dec 2026), and the one
    * standing there while she is, or coming in, is hers to choose (Jim, 18 Dec:
    * it *"mustn't … be taken by an NPC while she is being offered it"*). A car
-   * she is in is hers and her companion's.
+   * she is in is hers and her companion's. And nobody starts for one that is
+   * about to go because somebody is waiting to come in behind it.
    */
   private mayClaim(car: Car, seat: number): boolean {
     if (car.phase !== 'station' || car === this.herCar || car.seats[seat] !== 'empty') return false;
-    return !this.herOnPlatform('entry');
+    return !this.herOnPlatform('entry') && !this.waitingBehind().behind;
   }
 
   /** Where a rider's feet go in a seat of a car: down into it along the car's own up, as hers do. */
@@ -1435,7 +1511,7 @@ export class Coaster implements GameSystem {
    * button, all read as one press by `Game.tick`. She is put down on the deck
    * by the door, exactly as at the end of a lap, and walks down herself
    * ({@link letHerOff}, the one way her ride ends). Her car runs on round
-   * empty rather than jumping home: with four on the loop, home may have a car
+   * empty rather than jumping home: with others on the loop, home may have a car
    * standing in it.
    */
   endRide(): void {
@@ -1447,10 +1523,12 @@ export class Coaster implements GameSystem {
     this.sinceDispatch += dt;
     for (const car of this.cars) this.moveCar(car, dt);
     const station = this.stationCar();
+    this.offeredFor = this.offeredCar() ? (this.offeredFor ?? 0) + dt : null;
     if (station) {
       station.dwell += dt;
       if (this.mayLeave(station)) this.dispatch(station);
     }
+    this.lookAtKnights(dt);
     for (const car of this.cars) this.placeCar(car);
     // An ask from off the deck takes the next car in, while she stays for it.
     if (this.boardWhenIn && (this.riding || !this.herOnPlatform('entry') || this.tryBoard())) this.boardWhenIn = false;
@@ -1477,6 +1555,18 @@ export class Coaster implements GameSystem {
     this.stepOut(dt);
   }
 
+  /** Turns her seat's view to the knight she stands at, as far as her picture needs; not while she looks about by herself. */
+  private lookAtKnights(dt: number): void {
+    const view = this.riding ? this.rideView : null;
+    let want = 0;
+    if (view && this.herCar && this.hall) {
+      const { fov, aspect } = view.camera;
+      const half = Math.atan(Math.tan((fov * Math.PI) / 360) * aspect);
+      want = this.hall.turn(this.herCar.distance, half) * smoothstep(HER_OWN_LOOK[1], HER_OWN_LOOK[0], Math.abs(view.heading));
+    }
+    this.glance = Math.abs(want - this.glance) < 1e-4 ? want : damp(this.glance, want, 0.12, dt);
+  }
+
   /**
    * **One car's move along the loop this frame.** Up the chain at its pace,
    * coasting on the energy it has fallen, braking into the station — and never
@@ -1490,50 +1580,37 @@ export class Coaster implements GameSystem {
     if (car.phase === 'station') return;
     const toStation = this.route.wrap(this.trainStop() - car.distance);
     if (car.phase === 'chain') {
-      car.speed = CHAIN_SPEED;
       const pastCrest =
         this.route.wrap(car.distance - this.stopDistance) > this.route.wrap(this.crestDistance - this.stopDistance);
       if (pastCrest) car.phase = 'coasting';
-    } else if (car.phase === 'coasting') {
-      car.speed = this.coastingSpeedAt(car.distance);
-      if (toStation < 24) car.phase = 'braking';
-    } else {
-      car.speed = Math.max(STATION_SPEED, car.speed - 9 * dt);
+    } else if (car.phase === 'coasting' && toStation < BRAKES_FROM) car.phase = 'braking';
+    // Through the castle, and as it waits its turn to go in, the hall's own plan has it.
+    let far = car.phase === 'braking' ? null : (this.hall?.step(car, this.cars, dt) ?? null);
+    if (far === null) {
+      car.speed = car.phase === 'braking' ? Math.max(STATION_SPEED, car.speed - 9 * dt) : this.ownSpeedAt(car.distance);
+      far = car.speed * dt;
     }
+    // Standing at a knight, or for its turn in the castle, is not standing behind another at the station.
+    const wouldGo = far > STATION_SPEED * dt * 0.1;
     let room = this.gapAhead(car) - CAR_SPACING;
     if (car.phase === 'braking') room = Math.min(room, toStation);
     room = Math.max(0, room);
-    car.speed = Math.min(car.speed, Math.sqrt(2 * CAR_BRAKING * room));
-    const step = Math.min(car.speed * dt, room);
+    const most = Math.sqrt(2 * CAR_BRAKING * room);
+    if (car.speed > most) {
+      car.speed = most;
+      far = Math.min(far, most * dt);
+      this.hall?.held(car);
+    }
+    const step = Math.min(far, room);
+    car.held = wouldGo && step < STATION_SPEED * dt * 0.1 ? car.held + dt : 0;
     car.distance = this.route.wrap(car.distance + step);
     if (car.phase === 'braking' && toStation - step < 0.02) this.arrive(car);
   }
 
-  /**
-   * **How fast a car coasts past a point of the track**, metres a second: its
-   * {@link freeSpeedAt}, but slow and steady through the castle
-   * ({@link HALL_SPEED}). Between the two it follows one smooth curve that sets
-   * off from its own speed, and from how that was already changing, so there is
-   * no step in the speed or in how hard it brakes. Where it is decides it and
-   * nothing else, so every car takes the same time over every metre.
-   */
-  private coastingSpeedAt(distance: number): number {
-    const span = this.route.castleSpan;
-    if (!span) return this.freeSpeedAt(distance);
-    const long = this.route.wrap(span.to - span.from);
-    const into = this.route.wrap(distance - span.from);
-    if (into <= long) return HALL_SPEED;
-    const after = into - long;
-    const before = this.route.length - into;
-    const off = Math.min(after, before);
-    if (off >= HALL_EASE) return this.freeSpeedAt(distance);
-    // The way out of the castle from here: on along the track, or back.
-    const out = after < before ? 1 : -1;
-    const edge = (out > 0 ? span.to : span.from) + out * HALL_EASE;
-    const own = this.freeSpeedAt(edge);
-    const changing = this.freeSpeedAt(edge + out * 0.5) - this.freeSpeedAt(edge - out * 0.5);
-    const u = off / HALL_EASE;
-    return lerp(HALL_SPEED, own, u * u * (3 - 2 * u)) + changing * HALL_EASE * u * u * (u - 1);
+  /** How fast a car goes past a point of the track by itself: at the chain's pace to the crest, and on the energy it has fallen from there. */
+  private ownSpeedAt(distance: number): number {
+    const along = this.route.wrap(distance - this.stopDistance);
+    return along <= this.route.wrap(this.crestDistance - this.stopDistance) ? CHAIN_SPEED : this.freeSpeedAt(distance);
   }
 
   /**
@@ -1548,8 +1625,7 @@ export class Coaster implements GameSystem {
    * a height above the ground — so it is the drawn car's real altitude.
    */
   private freeSpeedAt(distance: number): number {
-    const drop = Math.max(0, this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(this.route.wrap(distance)));
-    return Math.min(MAX_SPEED, Math.max(MIN_SPEED, Math.sqrt(2 * GRAVITY * drop + CHAIN_SPEED ** 2)));
+    return cruiserFreeSpeed(this.route.clearanceAt(this.crestDistance) - this.route.clearanceAt(this.route.wrap(distance)));
   }
 
   /** How far along the track the next car ahead of this one is, metres. */
@@ -1562,40 +1638,56 @@ export class Coaster implements GameSystem {
   }
 
   /**
+   * **Who is coming in behind the station's car to get off**, and how long
+   * they have stood there: her from the moment her car brakes for the station,
+   * children once theirs has had to stop.
+   */
+  private waitingBehind(): { readonly behind: 'her' | 'children' | null; readonly waited: number } {
+    const hers = this.herCar;
+    if (hers && hers.phase !== 'station' && (hers.phase === 'braking' || hers.held > 0)) return { behind: 'her', waited: hers.held };
+    let waited = 0;
+    for (const car of this.cars) if (car.seats.includes('aboard')) waited = Math.max(waited, car.held);
+    return { behind: waited > 0 ? 'children' : null, waited };
+  }
+
+  /**
    * **May the station's car go?** When the block ahead is clear, everyone off
    * it is off, and — unless it is hers, which goes as soon as the crowd
    * filling it is in ({@link seatHer}) — it has stood its
    * {@link STATION_DWELL} and the children given its seats are in them (or
-   * have had their {@link BOARD_TIMEOUT}). Never while it is offered to her
-   * ({@link offeredCar}): she has as long as she likes to choose it.
+   * have had their {@link BOARD_TIMEOUT}). Not while it is offered to her
+   * ({@link offeredCar}). And sooner than all that when somebody is waiting
+   * behind it to get off (`moveUp.ts`): empty, or with whoever is in it.
    */
   private mayLeave(car: Car): boolean {
-    if (car === this.offeredCar()) return false;
     // Hers waits while she gets in and the view reaches her eyes, and while she gets out.
     if (this.move?.car === car) return false;
     for (let i = 0; i < car.seats.length; i += 1) {
       const seat = car.seats[i];
       if (seat === 'claimed' && car.dwell - car.claimedAt[i]! >= BOARD_TIMEOUT) car.seats[i] = 'empty';
     }
-    if (this.gapAhead(car) < DISPATCH_GAP) return false;
+    const gap = this.gapAhead(car);
+    const { behind, waited } = this.waitingBehind();
+    const boarding = car.seats.includes('claimed') || (this.riders?.hopping(car) ?? false) || (car.seats.includes('off') && car.dwell < OUT_PATIENCE);
+    if (car !== this.herCar && movesUp({ behind, waited, boarding, offered: this.offeredFor })) return gap >= MOVE_UP_GAP;
+    if (this.offeredFor !== null || gap < DISPATCH_GAP) return false;
     if (car.seats.includes('off') || car.seats.includes('claimed')) return false;
     if (car === this.herCar) return !(this.riders?.fillPending ?? false);
     return car.dwell >= STATION_DWELL && this.sinceDispatch >= this.headway;
   }
 
-  /** Off it goes, up the chain. A seat given to a child who never reached it is nobody's. */
+  /** Off it goes, up the chain. A seat given to a child who never reached it is nobody's, and one still sat in hers goes round again. */
   private dispatch(car: Car): void {
-    for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'claimed') car.seats[i] = 'empty';
+    for (let i = 0; i < car.seats.length; i += 1) {
+      if (car.seats[i] === 'claimed') car.seats[i] = 'empty';
+      else if (car.seats[i] === 'off') car.seats[i] = 'aboard';
+    }
+    car.held = 0;
     car.phase = 'chain';
     car.speed = CHAIN_SPEED;
     car.dwell = 0;
     this.sinceDispatch = 0;
-    const span = this.route.castleSpan;
-    if (this.castleNext && car === this.herCar && span) {
-      this.castleNext = false;
-      car.distance = this.route.wrap(span.from - CASTLE_LINK_LEAD);
-      car.phase = 'coasting';
-    }
+    if (car === this.herCar) this.putCars(car);
   }
 
   /**
@@ -1606,13 +1698,14 @@ export class Coaster implements GameSystem {
    */
   private lapSeconds(): number {
     const step = 0.25;
-    const crest = this.route.wrap(this.crestDistance - this.stopDistance);
     let seconds = STATION_DWELL;
     let speed = CHAIN_SPEED;
+    if (this.hall) seconds += this.hall.seconds;
     for (let along = 0; along < this.route.length; along += step) {
       const toStation = this.route.length - along;
-      if (along < crest) speed = CHAIN_SPEED;
-      else if (toStation >= 24) speed = this.coastingSpeedAt(this.route.wrap(this.stopDistance + along));
+      const at = this.route.wrap(this.stopDistance + along);
+      if (this.hall?.covers(at)) continue;
+      if (toStation >= BRAKES_FROM) speed = this.ownSpeedAt(at);
       else speed = Math.max(STATION_SPEED, speed - (9 * step) / speed);
       seconds += step / speed;
     }
@@ -1625,6 +1718,7 @@ export class Coaster implements GameSystem {
     car.distance = this.trainStop();
     car.speed = 0;
     car.dwell = 0;
+    car.held = 0;
     for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'aboard') car.seats[i] = 'off';
     if (car === this.herCar) {
       this.placeCar(car);
@@ -1667,6 +1761,7 @@ export class Coaster implements GameSystem {
       car.yaws[k] = this.placeBody(car.bodies[k]!, this.route.wrap(car.distance - k * COUPLING));
     }
     car.yaw = car.yaws[0]!;
+    car.eye.rotation.y = Math.PI - (car === this.herCar ? this.glance : 0);
   }
 
   /** One car's model on the rails at `distance`; its yaw. */

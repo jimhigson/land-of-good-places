@@ -231,7 +231,7 @@ export function readCruiser(record: CruiserRecord): PlannedCoaster {
       readonly from: number;
       readonly to: number;
     } | null,
-    crestY: unnum(record.profile.crestY, 'cruiser.profile.crestY') + 2.5,
+    crestY: unnum(record.profile.crestY, 'cruiser.profile.crestY'),
   };
   return cruiserPlanFromDecisions(plan, profile, {
     exitX: unnum(record.exitX, 'cruiser.exitX'),

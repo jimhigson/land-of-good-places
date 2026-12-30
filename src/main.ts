@@ -1,4 +1,5 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
+import { loadPerfTools } from './core/perfTools';
 import { loadFarShapes } from './boot/farShapesFile';
 import { loadPhysics } from './physics/rapier';
 import { START_PARTS } from './startParts';
@@ -1089,6 +1090,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // everything the park is built with (`startParts.ts`).
   const [module] = await Promise.all([
     import('./Game'),
+    loadPerfTools(),
     loadPhysics(),
     loadFarShapes(),
     ...START_PARTS.map((part) => part.load()),
