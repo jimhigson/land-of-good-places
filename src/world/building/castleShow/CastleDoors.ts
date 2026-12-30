@@ -14,8 +14,8 @@ import { SURROUND_PROUD } from '../Shell';
 import { showThing } from './props';
 
 /** A train's nose this far short of a doorway starts its doors; at {@link OPEN_BY} they stand wide, metres along the track. */
-const STARTS_AT = 13;
-const OPEN_BY = 4.5;
+const STARTS_AT = 10.5;
+const OPEN_BY = 3.5;
 /** Its last car's tail this far past, and they begin to close; at {@link SHUT_BY} they may be shut. */
 const HOLDS_TO = 3;
 const SHUT_BY = 9;
@@ -47,6 +47,8 @@ export interface Flier {
   readonly isFlying: boolean;
   /** She has it on, and room to use it. */
   readonly canFlyHere: boolean;
+  /** She is on a ride: a train opens its own way. */
+  readonly riding: boolean;
 }
 
 interface Doorway {
@@ -106,7 +108,7 @@ export class CastleDoors {
       return { opening, leaves, sweep: Math.hypot((opening.maxZ - opening.minZ) / 2 + 0.1, model.max.z * 2), open: 0 };
     });
     const all = this.doorways.flatMap(({ leaves }) => leaves);
-    const mesh = new InstancedMesh(geometry, toonMaterial(0xffffff, { vertexColors: true }), all.length);
+    const mesh = new InstancedMesh(geometry, toonMaterial(0xffffff, { vertexColors: true, glow: 0.15 }), all.length);
     mesh.name = 'castle-doors:leaves';
     mesh.receiveShadow = true;
     mesh.userData[NOT_IN_SHADOW_MAP] = true;
@@ -169,6 +171,7 @@ export class CastleDoors {
 
   /** Whether they should open, or stay open, for her. */
   private forHer({ opening, sweep }: Doorway, her: Vector3, pack: Flier | null): boolean {
+    if (pack?.riding) return false;
     worldToCastle(her, _her);
     const out = (opening.wall === 'east' ? 1 : -1) * _her.x;
     const flight = HER_FASTEST * OPENS_IN + PLAYER_RADIUS;

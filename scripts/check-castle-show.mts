@@ -388,17 +388,15 @@ const farOff = at(60, 0, 0);
   const route = world.coaster.route;
   show.wallsAreGlass = false;
   const headway = ride.headway;
-  const watch = new Vector3();
   /** The four trains for `seconds`, `dt` a frame; every `skip`th frame the clock jumps by up to four seconds, or stands still. */
   const run = (what: string, seconds: number, dt: number, leaveEvery: number, skip = 0): void => {
     ride.headway = leaveEvery;
     let nearest = Infinity;
     let noseAt = 1;
     let passes = 0;
-    let shutFor = 0;
+    const shutFor = inside.doorways.map(() => 0);
     let lateShut = 0;
     let unseen = 0;
-    let two = 0;
     const was = inside.doorways.map(() => 0);
     let frame = 0;
     for (let t = 0; t < seconds; ) {
@@ -420,7 +418,6 @@ const farOff = at(60, 0, 0);
       for (const one of ride.cars) ride.placeCar(one);
       show.update(step, 0, farOff, null);
       nearest = Math.min(nearest, nearestCar());
-      let near = 0;
       const alongs = world.coaster.carsAlong();
       inside.doorways.forEach(({ opening, open }, i) => {
         // Every train's nose is its front car's.
@@ -428,10 +425,9 @@ const farOff = at(60, 0, 0);
         for (const d of alongs) {
           let ahead = route.wrap(opening.trackAt - d);
           if (ahead > route.length / 2) ahead -= route.length;
-          if (ahead > -CART_BODY_LENGTH / 2 - 2.5 && ahead < CART_BODY_LENGTH / 2 + 4) noseAt = Math.min(noseAt, open);
+          if (ahead > -CART_BODY_LENGTH / 2 - 2.5 && ahead < CART_BODY_LENGTH / 2 + 3) noseAt = Math.min(noseAt, open);
           if (Math.abs(ahead) < 16) close = true;
         }
-        if (close) near += 1;
         if (was[i] === 0 && open > 0) {
           passes += 1;
           // The very first picture with a gap in it has the room behind it.
@@ -439,16 +435,14 @@ const farOff = at(60, 0, 0);
           if (!looks(at((wall === 'east' ? 1 : -1) * (CASTLE_OUTER_X + 7), 6, (minZ + maxZ) / 2 + 1), middle)) unseen += 1;
         }
         was[i] = open;
-        if (!close && open > 0 && !still) lateShut = Math.max(lateShut, (shutFor += step));
+        shutFor[i] = close || open === 0 ? 0 : shutFor[i]! + step;
+        lateShut = Math.max(lateShut, shutFor[i]!);
       });
-      if (inside.doorways.every(({ open }) => open === 0)) shutFor = 0;
-      if (near > 1) two += 1;
     }
-    void watch;
-    said(`  doors, ${what}: opened ${passes} times; a leaf never nearer than ${nearest.toFixed(2)} m to a car, ${(noseAt * 100).toFixed(0)}% open at least with a train within 4 m; shut at most ${lateShut.toFixed(1)} s after it is 16 m gone.`);
+    said(`  doors, ${what}: opened ${passes} times; a leaf never nearer than ${nearest.toFixed(2)} m to a car, ${(noseAt * 100).toFixed(0)}% open at least with a train within 3 m; shut at most ${lateShut.toFixed(1)} s after it is 16 m gone.`);
     if (passes < 6) wrong.push(`doors, ${what}: opened only ${passes} times, so this run shows nothing`);
     if (nearest < 0.25) wrong.push(`doors, ${what}: a leaf comes within ${nearest.toFixed(2)} m of a car`);
-    if (noseAt < 1) wrong.push(`doors, ${what}: only ${(noseAt * 100).toFixed(0)}% open with a train in the doorway or within 4 m of it`);
+    if (noseAt < 1) wrong.push(`doors, ${what}: only ${(noseAt * 100).toFixed(0)}% open with a train in the doorway or within 3 m of it`);
     if (lateShut > 3) wrong.push(`doors, ${what}: still open ${lateShut.toFixed(1)} s after the last train was gone`);
     if (unseen > 0) wrong.push(`doors, ${what}: ${unseen} times a gap showed with nothing drawn behind it`);
   };
@@ -590,7 +584,7 @@ const farOff = at(60, 0, 0);
   for (const { wall, minZ, maxZ } of CASTLE_WINDOWS) for (const off of [-0.5, 0, 0.7, 1.4, 2.2]) for (const along of [-2.4, -1.2, 0, 1.2, 2.4]) for (const up of [8.9, 5]) for (const withTrain of [false, true]) {
     const out = wall === 'east' ? 1 : -1;
     const spot = at(out * (CASTLE_OUTER_X + off), up, (minZ + maxZ) / 2 + along);
-    if (!physics.standingSpot({ radius: PLAYER_RADIUS, height: KID_HEIGHT }, spot.x, spot.y, spot.z, 0, { people: false })) continue;
+    if (!player.player.fitsAt(spot)) continue;
     dropped += 1;
     player.put(spot);
     const trackAt = CASTLE_WINDOWS.find((one) => one.wall === wall)!.trackAt;
