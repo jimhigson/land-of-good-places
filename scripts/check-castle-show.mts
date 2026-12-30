@@ -24,11 +24,13 @@
  * 8. **the knights are lit, and wave, one at a time**, in order: each as a train
  *    stands at him, hers or not, and as she comes up to him by herself, either way
  *    along; nothing else is nearly as bright, and nothing flickers.
- * 9. on the ride, **every knight is in the picture while he is lit**, on an
+ * 9. **the lit knight has a shadow** in his lamp's light, on the floor or the wall, that waves as
+ *    he does, and nobody in the dark has one; on the ride, **every knight is in the picture while he is lit**, on an
  *    upright phone and on a wide screen; her view turns gently to have it so, and back.
  *
  * MUTATE=trains (deaf to trains) | her (deaf to her) | drawn (always drawn) | open (never shut) | late (drawn a moment after they open)
- * | lamps (every knight lit at once) | waves (all of them wave, always) | onward (no pauses) | crowd (deaf to the train before) | glance (her view never turns):
+ * | lamps (every knight lit at once) | waves (all of them wave, always) | onward (no pauses) | crowd (deaf to the train before) | glance (her view never turns)
+ * | shadow (nobody has one) | stiff (its arm keeps still):
  * each must go red.
  */
 import { buildHeadlessPark, quietly } from './park-harness.mts';
@@ -807,6 +809,16 @@ const waving = (show as unknown as { knights: { up: Float32Array; spots: readonl
   const spots = waving.spots;
   const seat = train as unknown as { eye: import('three').Object3D; mount: import('three').Object3D };
   const coaster = world.coaster as unknown as { herCar: Train | null; riding: boolean; rideView: unknown; glance: number; lookAtKnights(dt: number): void };
+  const shadows = lights.shadows as unknown as { of: number[]; parts: import('three').InstancedMesh[]; add(...all: unknown[]): void };
+  if (mutate === 'shadow') shadows.add = () => {};
+  if (mutate === 'stiff') {
+    const add = shadows.add.bind(shadows);
+    const first = new Map<unknown, Matrix4>();
+    shadows.add = (...all) => {
+      if (!first.has(all[0])) first.set(all[0], (all[6] as Matrix4).clone());
+      add(...all.slice(0, 6), first.get(all[0]));
+    };
+  }
   if (mutate === 'glance') coaster.lookAtKnights = () => {};
   const eye = new PerspectiveCamera(62, 1, 0.05, 500);
   eye.rotation.order = 'YXZ';
@@ -819,9 +831,36 @@ const waving = (show as unknown as { knights: { up: Float32Array; spots: readonl
   const flier: Flier = { isFlying: false, canFlyHere: false, riding: true };
   const her = new Vector3();
   const q = new Vector3();
+  /** Where the top of the waving hand's shadow falls, in the root's frame, from what the shader is given: null if on nothing, or out of his lamp's light. */
+  const handShadow = (slot: number): Vector3 | null => {
+    const spot = hallLight.cast.getComponent(slot);
+    const lamp = new Vector3().copy(hallLight.spot[spot]! as unknown as Vector3);
+    const back = hallLight.castTo[slot]!.clone().invert();
+    const points = (part: import('three').InstancedMesh): Vector3[] => {
+      const placed = new Matrix4();
+      part.getMatrixAt(slot, placed);
+      placed.premultiply(back);
+      const from = part.geometry.getAttribute('position');
+      return Array.from({ length: from.count }, (_, k) => new Vector3().fromBufferAttribute(from, k).applyMatrix4(placed));
+    };
+    const [body, arm] = shadows.parts;
+    const hand = points(arm!).reduce((best, one) => (one.y > best.y ? one : best));
+    const floor = Math.min(...points(body!).map(({ y }) => y));
+    const ray = hand.clone().sub(lamp);
+    const down = (floor - lamp.y) / ray.y;
+    const out = (Math.sign(ray.z) * CASTLE_INNER_Z - lamp.z) / ray.z;
+    const far = Math.min(down > 1 ? down : Infinity, out > 1 ? out : Infinity);
+    if (!Number.isFinite(far)) return null;
+    const fell = lamp.clone().addScaledVector(ray, far);
+    const way = hallLight.way[spot]!;
+    if (ray.normalize().dot(way as unknown as Vector3) < way.w || fell.distanceTo(hand) < 0.3) return null;
+    return fell;
+  };
   for (const [name, wide, high] of [['upright, 390 by 844', 390, 844], ['wide, 1280 by 720', 1280, 720]] as const) {
     fitCameraToViewport(eye, 62, wide, high);
     const seen = spots.map(() => ({ all: 0, light: 0, least: 1 }));
+    const hands = spots.map(() => ({ light: 0, cast: 0, from: new Vector3(Infinity, Infinity, Infinity), to: new Vector3(-Infinity, -Infinity, -Infinity) }));
+    let dark = 0;
     let most = 0;
     let fastest = 0;
     let before = 0;
@@ -836,6 +875,19 @@ const waving = (show as unknown as { knights: { up: Float32Array; spots: readonl
       before = coaster.glance;
       eye.updateWorldMatrix(true, false);
       eye.matrixWorldInverse.copy(eye.matrixWorld).invert();
+      show.showFor(eye);
+      dark += shadows.of.filter((i) => lights.levels[i]! <= 0).length;
+      spots.forEach((_, i) => {
+        if (waving.up[i]! < 1 || lights.levels[i]! < 0.9) return;
+        const one = hands[i]!;
+        one.light += DT;
+        const slot = shadows.of.indexOf(i);
+        const fell = slot < 0 ? null : handShadow(slot);
+        if (!fell) return;
+        one.cast += DT;
+        one.from.min(fell);
+        one.to.max(fell);
+      });
       spots.forEach((spot, i) => {
         if (lights.levels[i]! < 0.5) return;
         // Him with his arm up, as a cut-out standing square to her.
@@ -864,6 +916,12 @@ const waving = (show as unknown as { knights: { up: Float32Array; spots: readonl
     seen.forEach(({ all, light, least }, i) => {
       if (!(all / light >= 0.95) || least < 0.8) wrong.push(`${name}: knight ${i + 1} is ${((all / light) * 100).toFixed(0)}% in the picture while lit, ${(least * 100).toFixed(0)}% at the least`);
     });
+    said(`  ${name}: ${hands.map(({ light, cast, from, to }, i) => `knight ${i + 1}'s hand casts a shadow for ${cast.toFixed(1)} of the ${light.toFixed(1)} s he waves, and it moves ${cast > 0 ? from.distanceTo(to).toFixed(2) : 'no'} m`).join('; ')}.`);
+    hands.forEach(({ light, cast, from, to }, i) => {
+      if (!(light > 1) || cast < light * 0.95) wrong.push(`${name}: knight ${i + 1} waves in his light for ${light.toFixed(1)} s, his hand's shadow in it for ${cast.toFixed(1)}`);
+      else if (from.distanceTo(to) < 0.25) wrong.push(`${name}: knight ${i + 1}'s shadow does not wave: its hand moves ${from.distanceTo(to).toFixed(2)} m`);
+    });
+    if (dark > 0) wrong.push(`${name}: a knight in the dark has a shadow, in ${dark} pictures`);
     if (fastest > (30 * Math.PI) / 180) wrong.push(`${name}: her view swings ${degrees(fastest)} degrees a second`);
     if (coaster.glance !== 0) wrong.push(`${name}: her view does not come back`);
   }
