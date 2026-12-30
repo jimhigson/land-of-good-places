@@ -40,6 +40,7 @@ export const PAD_PILL_SHOWN_MS = 1800;
 export class Hud {
   private readonly root: HTMLElement;
   /** The top row: the purse and the icon buttons. See {@link setMenuAvailable}. */
+  private readonly bar: HTMLElement;
   private readonly menu: HTMLElement;
   private readonly moneyPill: HTMLElement;
   private readonly padPill: HTMLElement;
@@ -61,6 +62,7 @@ export class Hud {
 
     const top = document.createElement('div');
     top.className = 'hud-bar';
+    this.bar = top;
 
     // One row, always shown. `hud-menu` is also what `ParkMap` looks for when
     // it mounts its own button, so a panel that wants a button in the row says
@@ -202,7 +204,7 @@ export class Hud {
   private showRow(): void {
     const alone = !this.menuAvailable && this.selfieAvailable;
     this.menu.style.display = this.menuAvailable || alone ? '' : 'none';
-    this.menu.classList.toggle('hud-menu--selfie', alone);
+    this.bar.classList.toggle('hud-bar--selfie', alone);
   }
 
   /**

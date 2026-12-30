@@ -7250,7 +7250,12 @@ html[data-input='gamepad'] kbd.use-key {
 }
 
 /* On a ride: by itself. */
-.hud-menu--selfie > :not(.pill--selfie) {
+.hud-bar--selfie .hud-menu {
+  /* Over a ride's own words and a mini-game's layer. */
+  z-index: 41;
+}
+
+.hud-bar--selfie .hud-menu > :not(.pill--selfie) {
   display: none !important;
 }
 

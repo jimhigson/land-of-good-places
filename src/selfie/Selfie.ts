@@ -10,8 +10,8 @@ import type { InputSystem } from '../core/input/InputSystem';
 import type { ParadeMember } from '../entities/parade/ParadeMember';
 import type { Physics } from '../physics/Physics';
 import { playShutter } from '../ui/chime';
-import { type ArmRig, phoneHand, reachForPhone } from './phoneArm';
-import { KeptView, outOfHerEyes, SeatFrame, seenFromHerEyes, type RideSeat } from './rideSeat';
+import { phoneHand, reachForPhone } from './phoneArm';
+import { KeptView, outOfHerEyes, SeatFrame, seenFromHerEyes, type RideSeat, type SelfieSubject } from './rideSeat';
 import { PhotoPrint } from './PhotoPrint';
 import { betweenBands, PHOTO_ASPECT, PHOTO_HEIGHT, PHOTO_WIDTH } from './photoShape';
 import { selfieFileName } from './savePhoto';
@@ -128,20 +128,8 @@ export function petPlace(index: number, count: number): Place {
   return (count <= FEW.length ? FEW : MANY)[index]!;
 }
 
-export { RIDE_LENSES } from './rideSeat';
+export { asPerspective, RIDE_LENSES } from './rideSeat';
 
-/** As much of her as a selfie poses: her, or a small driver who looks like her. */
-export interface SelfieSubject {
-  readonly group: Object3D;
-  readonly position: Readonly<Vector3>;
-  readonly model: ArmRig & {
-    readonly root: Object3D;
-    readonly wheelchair: { readonly out: boolean } | null;
-    setExpression(face: 'happy' | 'neutral'): void;
-  };
-  readonly stringHand: number;
-  readonly umbrella: number;
-}
 
 export interface SelfieHost {
   readonly player: SelfieSubject;
@@ -253,7 +241,7 @@ export class Selfie {
     }
     sceneOf(group).add(this.phone);
     this.flashAt = this.poseSeconds();
-    if (this.seat?.flashAt) this.flashAt = this.seat.flashAt(this.flashAt, this.photoLens);
+    this.waitForSky();
     host.player.model.setExpression('happy');
     this.flash = document.createElement('div');
     this.flash.className = 'selfie-flash';
@@ -278,7 +266,7 @@ export class Selfie {
 
   /** The shares of the screen's width and height the picture has, between the black bands (`photoShape.ts`). */
   get between(): ReturnType<typeof betweenBands> {
-    return betweenBands(this.host.aspect(), this.ended ? 0 : this.still ? 1 : smoothstep(BANDS.from, BANDS.shut, this.along));
+    return betweenBands(this.host.aspect(), this.ended ? 0 : this.still || this.seat?.from === 'show' ? 1 : smoothstep(BANDS.from, BANDS.shut, this.along));
   }
 
   /** Each pet's place in the picture as posed, for the checks. */
@@ -391,6 +379,14 @@ export class Selfie {
     this.up.set(0, 1, 0).applyQuaternion(this.facing); // flat-ok: her own frame's up, turned into the world
     this.holdLens({ turn: seat.turn ?? 0, reach: (seat.reach ?? REACHES[1]) * this.size, score: 0 });
     if (seat.from === 'outside') this.glide.start(this.homeView.of(this.host.home(), group), this.face);
+  }
+
+  /** The flash goes when there is something in the sky of the photo. */
+  private waitForSky(): void {
+    if (!this.seat?.flashAt) return;
+    this.shapeLens(PHOTO_ASPECT);
+    this.flashAt = this.seat.flashAt(this.flashAt, this.lens, SPOT.copy(this.face).project(this.lens).x);
+    this.shapeLens(this.host.aspect());
   }
 
   /** The ride has put her down, or the way home has gone: from where the view is now to wherever the park's is. */
@@ -514,6 +510,7 @@ export class Selfie {
     this.lens.up.copy(this.up);
     this.lens.lookAt(AT.copy(this.face).addScaledVector(this.up, -AIM_DOWN * size));
     if (seat?.up) this.lens.rotateX(MathUtils.degToRad(seat.up));
+    if (seat?.aside) this.lens.rotateY(MathUtils.degToRad(seat.aside * Math.sign(turn)));
     this.lens.near = 0.05 * size;
     this.shapeLens(this.host.aspect());
     this.lens.updateMatrixWorld();
@@ -538,8 +535,12 @@ export class Selfie {
     this.comeIn(into, swing.behind);
     if (this.seat && this.seat.from !== 'outside') {
       if (this.seat.from === 'eyes') outOfHerEyes(this.camera, this.homeView.of(this.host.home(), this.host.player.group), this.lens, this.face, this.still ? into : along);
-      else this.camera.copy(this.comingIn, false);
-      this.camera.updateMatrixWorld(true);
+      else {
+        // A cut, as from any of the show's pictures to the next: straight into the phone as she turns to it.
+        this.camera.copy(this.lens, false);
+        this.camera.updateMatrixWorld(true);
+        return 1;
+      }
       return into;
     }
     const k = this.still ? into : smoothstep(0, AT_PHONE, along);
@@ -658,7 +659,7 @@ export class Selfie {
     const home = this.phase === 'home';
     const posed = home ? this.posedFor : this.phase === 'pose' ? this.t : Infinity;
     const reach = this.reach * PETS_AT;
-    const half = HALF_FRAME * PETS_AT;
+    const half = HALF_FRAME * PETS_AT * this.size;
     // Half the picture's height on the screen now, in halves of the photo's: they come up from under it.
     const between = this.between.tall / betweenBands(this.host.aspect()).tall;
     this.pets.forEach((pet, index) => {
@@ -675,8 +676,8 @@ export class Selfie {
       // Its ears and tail reach past the body it stands on.
       const wide = Math.max(pet.height, pet.bodyRadius * 2.6);
       // As big as its place has room for: no pet so small it is missed.
-      const scale = Math.min(1.5, (size * half) / wide);
-      const bob = Math.sin(this.clock * 5 + index * 1.7) * 0.02;
+      const scale = Math.min(1.5 * this.size, (size * half) / wide);
+      const bob = Math.sin(this.clock * 5 + index * 1.7) * 0.02 * this.size;
       const across = x * -this.hand * half * PHOTO_ASPECT;
       const over = MathUtils.lerp(-0.75 - between, y, risen) * half + bob - (pet.height * scale) / 2;
       AT.set(across, over, -reach).applyMatrix4(this.lens.matrixWorld);

@@ -63,6 +63,8 @@ const FETCH_WITHIN = 30;
 const STILL_HERE = 1;
 /** Asked for one picture, the show starts this long before its shot, seconds: the iris is still opening. */
 const BEFORE_PICTURE = 1.5;
+/** From the press of a selfie to its flash, seconds, about. */
+const SELFIE_TAKES = 2;
 /** How long one shell lights the park, seconds. */
 const SHELL_LIGHT = 1.6;
 
@@ -180,6 +182,30 @@ export class FireworksShow implements GameSystem, RainAudience {
   /** For `World` to register with the park's `LabelManager`. */
   get screenLabels(): readonly ManagedLabel[] {
     return [this.bubble];
+  }
+
+  /** A selfie from her bench now would have fireworks in it, or could wait the little while until it does. */
+  get selfieMayStart(): boolean {
+    if (this.phase !== 'on') return false;
+    const { anyBurst, SHELLS, SHOW_SECONDS } = theShow();
+    const earliest = this.clock + SELFIE_TAKES;
+    return earliest + 1 < SHOW_SECONDS && anyBurst(SHELLS, earliest);
+  }
+
+  /** The best moment for the flash through `lens`, no sooner than `earliest` seconds from now, `her` being where her face is across the picture. */
+  selfieMoment(earliest: number, lens: PerspectiveCamera, her: number): number {
+    const { bestMoment, SHELLS } = theShow();
+    return bestMoment(SHELLS, this.clock + earliest, lens, ({ x, y, z }) => new Vector3(x, y, z).applyMatrix4(this.frame), her) - this.clock;
+  }
+
+  /** The sparks drawn, or not: how a selfie tells whether any are in it. */
+  showSparks(shown: boolean): void {
+    if (this.sparks) this.sparks.mesh.visible = shown;
+  }
+
+  /** Whatever draws the show next, `tall` pixels high: its sparks are never finer than it can draw. */
+  seenThrough(camera: PerspectiveCamera, tall: number): void {
+    if (this.showing) this.sparks?.setLens(MathUtils.degToRad(camera.fov), tall);
   }
 
   /** What the sign is saying, or null: for the checks, which cannot read a sprite. */

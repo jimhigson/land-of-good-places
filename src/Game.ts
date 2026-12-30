@@ -331,7 +331,14 @@ export interface GameOptions {
 interface SelfieRide {
   readonly kind: import('./selfie/rideSeat').RideKind;
   readonly settle?: (on: boolean) => void;
+  /** The show going on over her head. */
+  readonly sky?: Pick<import('./world/fireworks/FireworksShow').FireworksShow, 'selfieMoment' | 'showSparks'>;
 }
+
+const skyBehindHer = (show: NonNullable<SelfieRide['sky']>): Pick<import('./selfie/rideSeat').RideSeat, 'flashAt' | 'sky'> => ({
+  flashAt: (earliest, lens, her) => show.selfieMoment(earliest, lens, her),
+  sky: (shown) => show.showSparks(shown),
+});
 
 /** Her selfie camera (#1072), fetched the first time she takes one. */
 const SELFIE = chunkPart<typeof import('./selfie/Selfie')>('selfie', 'src/selfie/Selfie.ts', () => import('./selfie/Selfie'));
@@ -2509,7 +2516,7 @@ export class Game {
   takeSelfie(): boolean {
     if (!this.selfieMayStart()) return false;
     SELFIE.load().then(
-      ({ Selfie, RIDE_LENSES }) => {
+      ({ Selfie, RIDE_LENSES, asPerspective }) => {
         // She may have walked on to a ride while it was fetched.
         if (!this.selfieMayStart()) return;
         this.parkMap.close();
@@ -2518,22 +2525,23 @@ export class Game {
         this.camera.cancelLook();
         const ride = this.selfieRide();
         const holder = this.player.rideHolder;
+        const inGame = this.miniGames.selfie;
         ride?.settle?.(true);
         const selfie = new Selfie({
-          player: this.player,
-          ...(ride ? { seat: { ...RIDE_LENSES[ride.kind], holding: () => this.player.rideHolder === holder, over: () => ride.settle?.(false) } } : {}),
-          // The ferris wheel draws the one in her car itself.
-          companions: () => (ride?.kind === 'ferris' ? this.parade.companions.filter(({ uid }) => uid !== this.parade.frontOfLine()?.uid) : this.parade.companions),
+          player: inGame?.subject ?? this.player,
+          ...(ride ? { seat: { ...RIDE_LENSES[ride.kind], holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder), over: () => ride.settle?.(false), ...(ride.sky ? skyBehindHer(ride.sky) : {}) } } : {}),
+          // The ferris wheel draws the one in her car itself, and no pet drives a dodgem.
+          companions: () => (inGame ? [] : ride?.kind === 'ferris' ? this.parade.companions.filter(({ uid }) => uid !== this.parade.frontOfLine()?.uid) : this.parade.companions),
           others: () => this.world.npcs.all.map((child) => ({ feet: child.position, height: child.drawnTop })),
           airy: () => this.world.seenNotSolid(),
           physics: this.world.physics,
           input: this.input,
           ui: this.selfieHost,
-          home: () => this.cameraOverride ?? this.camera.camera,
+          home: () => (inGame && this.miniGames.selfie ? asPerspective(inGame.camera, inGame.subject.position, this.engine.aspect) : (this.cameraOverride ?? this.camera.camera)),
           aspect: () => this.engine.aspect,
           picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
           skin: () => gameStore.get().player.skinColour,
-          taken: (sky) => selfieTaken(this.player.eating.spicy, sky),
+          taken: (sky) => selfieTaken(inGame ? null : this.player.eating.spicy, sky),
           finished: () => {
             this.selfie = null;
             this.selfiePause.sync(false);
@@ -2592,8 +2600,9 @@ export class Game {
    * on the screen — not on the way into it or out.
    */
   private selfieRide(): SelfieRide | null {
-    const { coaster, train, balloon, ferrisWheel, thrillRides, railRace, building } = this.world;
+    const { coaster, train, balloon, ferrisWheel, thrillRides, railRace, building, fireworks } = this.world;
     const own = this.cameraOverride;
+    if (this.miniGames.selfie) return { kind: 'dodgems' };
     const holding = this.player.rideHolder?.holding;
     if (holding === undefined) return null;
     if (own === null) {
@@ -2603,6 +2612,7 @@ export class Game {
       if (this.player.ridePosture === 'reclined') return { kind: 'slide' };
       return null;
     }
+    if (fireworks?.isRiding && own === fireworks.camera) return fireworks.selfieMayStart ? { kind: 'fireworks', sky: fireworks } : null;
     if (coaster.isRiding && own === coaster.rideView?.camera) return { kind: 'skyride' };
     if (train.isRiding && own === train.rideView?.camera) return { kind: 'train' };
     if (balloon?.isRiding && own === balloon.viewCamera) return { kind: 'balloon', settle: (on) => (balloon.eyesOnly = on) };
@@ -2619,11 +2629,10 @@ export class Game {
     return !(
       this.selfie ||
       this.shirtDrawing ||
-      this.panelIsOpen() ||
+      (!this.miniGames.selfie && (this.miniGames.active || this.panelIsOpen())) ||
       gameStore.get().paused ||
       this.dressUp ||
       ((this.cameraOverride || this.player.riding) && !this.selfieRide()) ||
-      this.miniGames.active ||
       this.transitions.wiping ||
       this.revealHold.holding ||
       this.bookGlance.active ||
@@ -2652,6 +2661,7 @@ export class Game {
     canvas.width = width;
     canvas.height = height;
     this.picturing = camera;
+    this.pictureTall = height;
     // The canvas's own pixels only, not its size on the page. The screen is
     // drawn again before the browser shows anything.
     renderer.setDrawingBufferSize(width, height, 1);
@@ -2659,7 +2669,7 @@ export class Game {
     renderer.toneMappingExposure = usual * exposure;
     try {
       this.sky.setView(skyViewFor(camera, this.camera.forward));
-      this.draw(this.noteView());
+      this.draw(this.miniGames.hidesPark ? camera : this.noteView());
       canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0, width, height);
     } finally {
       renderer.toneMappingExposure = usual;
@@ -2786,7 +2796,7 @@ export class Game {
       this.miniGames.ownsPadStartAndBack && ((pad?.has('menu') ?? false) || (pad?.has('inventory') ?? false));
     if (padStartOwnedByMiniGame) return;
     // Not in a curtain game: LB is a button of Keeb-Kerb's own.
-    if (!this.miniGames.active && input.justPressed('photo') && this.takeSelfie()) return;
+    if ((!this.miniGames.active || this.miniGames.selfie) && input.justPressed('photo') && this.takeSelfie()) return;
     if (input.justPressed('inventory')) {
       // Refuses over a shop.
       this.cuteODex.openBook();
@@ -4120,6 +4130,7 @@ export class Game {
    */
   private noteView(): PerspectiveCamera {
     const camera = this.view;
+    this.world.fireworks?.seenThrough(camera, this.picturing ? this.pictureTall : this.engine.height);
     cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
@@ -4223,6 +4234,7 @@ export class Game {
 
   /** A picture being taken, for this one draw ({@link picture}). */
   private picturing: PerspectiveCamera | null = null;
+  private pictureTall = 1;
 
   /**
    * Whoever has the view instead of the park's own camera, or null: a selfie
@@ -4872,7 +4884,10 @@ export class Game {
     // With the ink line on, both wait until its hidden picture is taken
     // (`InkPass.render`): nothing touches the screen before then.
     const inked = !this.miniGames.hidesPark;
-    if (!inked) renderer.clear(true, true, true);
+    if (!inked) {
+      if (renderer.getScissorTest()) clearBlack(renderer);
+      renderer.clear(true, true, true);
+    }
     // A mini-game paints its own sky, so the park's passes are skipped entirely
     // while one is on screen — the frame costs no more than it would at home.
     if (!this.miniGames.hidesPark) {
@@ -4921,7 +4936,7 @@ export class Game {
         this.cameraOverride.layers.set(0);
       }
     }
-    this.miniGames.render(renderer);
+    this.miniGames.render(renderer, this.picturing ?? this.selfie?.view ?? null);
     // A library book, open over everything else — its own scene and camera,
     // on a cleared depth buffer, in front of its own dim vignette.
     this.bookReader.render(renderer);

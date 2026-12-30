@@ -1,5 +1,6 @@
-import { MathUtils, Matrix4, PerspectiveCamera, Quaternion, Vector3, type Object3D } from 'three';
+import { MathUtils, Matrix4, PerspectiveCamera, Quaternion, Vector3, type Object3D, type OrthographicCamera } from 'three';
 import { smoothstep } from '../core/mathUtils';
+import type { ArmRig } from './phoneArm';
 
 /**
  * **A selfie from her seat** — Jim, 30 Dec 2026: *"the selfie button should stay live on most rides"*.
@@ -21,19 +22,35 @@ export interface RideSeat {
   readonly reach?: number;
   /** The lens looks up over her head by this much, degrees. */
   readonly up?: number;
+  /** …and this far to her outer side, away from what is behind her and towards it, degrees, on the side she turns by. */
+  readonly aside?: number;
   /** She is still in it. */
   holding(): boolean;
   /** It is over: the ride's own view as it was. Told once. */
   over?(): void;
-  /** When the flash is to go, seconds from the start and no sooner than `earliest`, for what is in the sky by then. */
-  flashAt?(earliest: number, lens: PerspectiveCamera): number;
+  /** When the flash is to go, seconds from the start and no sooner than `earliest`, for what is in the sky by then; `her`: where her face is across the picture. */
+  flashAt?(earliest: number, lens: PerspectiveCamera, her: number): number;
   /** Everything that must be in the photo for {@link SelfieHost.taken} to hear of it, shown or not. */
   sky?(shown: boolean): void;
 }
 
+/** As much of her as a selfie poses: her, or the driver who is her in a game of its own. */
+export interface SelfieSubject {
+  readonly group: Object3D;
+  /** Her feet. */
+  readonly position: Readonly<Vector3>;
+  readonly model: ArmRig & {
+    readonly root: Object3D;
+    readonly wheelchair: { readonly out: boolean } | null;
+    setExpression(face: 'happy' | 'neutral'): void;
+  };
+  readonly stringHand: number;
+  readonly umbrella: number;
+}
+
 /** Each ride's own way of holding the phone. */
-export type RideKind = 'skyride' | 'train' | 'balloon' | 'ferris' | 'big' | 'slide' | 'race' | 'tortoise' | 'parachute';
-export const RIDE_LENSES: Readonly<Record<RideKind, Pick<RideSeat, 'from' | 'turn' | 'low' | 'reach' | 'up'>>> = {
+export type RideKind = 'skyride' | 'train' | 'balloon' | 'ferris' | 'big' | 'slide' | 'race' | 'tortoise' | 'parachute' | 'dodgems' | 'fireworks';
+export const RIDE_LENSES: Readonly<Record<RideKind, Pick<RideSeat, 'from' | 'turn' | 'low' | 'reach' | 'up' | 'aside'>>> = {
   skyride: { from: 'eyes' },
   train: { from: 'eyes' },
   balloon: { from: 'eyes' },
@@ -43,6 +60,9 @@ export const RIDE_LENSES: Readonly<Record<RideKind, Pick<RideSeat, 'from' | 'tur
   race: { from: 'outside' },
   tortoise: { from: 'outside' },
   parachute: { from: 'outside' },
+  dodgems: { from: 'outside' },
+  // Her back to them, but not so squarely that her head is in front; and round to the side nobody sits at.
+  fireworks: { from: 'show', turn: 132, reach: 1.25, low: 8, up: 8, aside: 12 },
 };
 
 /** How quickly the lens follows her head as she leans about in her seat, a second. */
@@ -135,6 +155,26 @@ export function outOfHerEyes(camera: PerspectiveCamera, home: PerspectiveCamera,
   camera.far = Math.max(home.far, lens.far);
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld(true);
+}
+
+const FLAT_FROM = 60;
+const flat = /* @__PURE__ */ new PerspectiveCamera();
+
+/** The view of a camera that has no perspective, near enough, by one that has: from far off through a long lens. */
+export function asPerspective(from: OrthographicCamera, at: Readonly<Vector3>, aspect: number): PerspectiveCamera {
+  from.updateWorldMatrix(true, false);
+  const ahead = from.getWorldDirection(_up);
+  const reach = _at.copy(at).sub(from.getWorldPosition(flat.position)).dot(ahead);
+  flat.position.addScaledVector(ahead, reach - FLAT_FROM);
+  from.getWorldQuaternion(flat.quaternion);
+  flat.up.set(0, 1, 0).applyQuaternion(flat.quaternion); // flat-ok: the camera's own up, turned as it is
+  flat.fov = MathUtils.radToDeg(2 * Math.atan((from.top - from.bottom) / from.zoom / 2 / FLAT_FROM));
+  flat.aspect = aspect;
+  flat.near = 1;
+  flat.far = FLAT_FROM * 4;
+  flat.updateProjectionMatrix();
+  flat.updateMatrixWorld(true);
+  return flat;
 }
 
 /** What there is of her to draw from `camera`: no inside of her own head, nor a phone against the lens. */

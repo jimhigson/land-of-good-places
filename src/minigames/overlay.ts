@@ -33,6 +33,18 @@ body[data-minigame='true'] .screen-controls {
   pointer-events: none;
   transition: opacity 200ms ease, visibility 0s linear 200ms;
 }
+/* …but for the selfie button by itself, in a game that shows her: under the cross, where no game has anything of its own. */
+body[data-minigame='true'] .hud-bar--selfie {
+  position: absolute;
+  top: calc(5.75rem + env(safe-area-inset-top));
+  right: calc(1rem + env(safe-area-inset-right));
+}
+body[data-minigame='true'] .hud-bar--selfie,
+body[data-minigame='true'] .hud-bar--selfie .hud-menu {
+  opacity: 1;
+  visibility: visible;
+  transition: none;
+}
 
 .mg-layer {
   position: absolute;
