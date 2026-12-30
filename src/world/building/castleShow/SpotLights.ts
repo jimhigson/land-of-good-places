@@ -89,8 +89,12 @@ export class SpotLights {
     hallLight.size.set(CASTLE_OUTER_X - 0.03, CASTLE_INNER_Z + 0.1, CASTLE_OUTER_X - CASTLE_INNER_X, CASTLE_WALL_HEIGHT - BUILDING_SLAB + 0.05);
     // A bend through the trench's middle line at either end and in the middle.
     const [low, middle, high] = [pass.zAt(-CASTLE_INNER_X), pass.zAt(0), pass.zAt(CASTLE_INNER_X)];
-    hallLight.trench.set(middle, (high - low) / (CASTLE_INNER_X * 2), trench.half + 0.3, 1 / (2 * PLANET_RADIUS));
+    const slant = (high - low) / (CASTLE_INNER_X * 2);
     const bend = ((high + low) / 2 - middle) / CASTLE_INNER_X ** 2;
+    // The track may bend more at one end than that has it: as wide as takes the whole trench in.
+    let off = 0.2;
+    for (let x = -CASTLE_INNER_X; x <= CASTLE_INNER_X; x += 0.25) off = Math.max(off, Math.abs(pass.zAt(x) - middle - x * (slant + x * bend)));
+    hallLight.trench.set(middle, slant, trench.half + off + 0.1, 1 / (2 * PLANET_RADIUS));
     hallLight.low.set(trench.low - 0.06, WINDOW_SILL_Y + 0.35, (WINDOW_SILL_Y + WINDOW_HEAD_Y) / 2, Math.max(...CASTLE_WINDOWS.map(({ minZ, maxZ }) => (maxZ - minZ) / 2)) + 0.05);
     const doorway = (wall: 'east' | 'west'): number => {
       const hole = CASTLE_WINDOWS.find((each) => each.wall === wall);
