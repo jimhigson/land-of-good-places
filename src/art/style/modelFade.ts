@@ -1,7 +1,9 @@
-import { MeshDepthMaterial, RGBADepthPacking, type Material, type Mesh, type Object3D } from 'three';
+import type { Material, Object3D } from 'three';
 import { cloneMaterial } from './materials';
-import { notToon } from './notToon';
 import { fadeInk } from '../../core/inkLook';
+
+/** With `entire`, how much of it is there when its shadow is: a shadow is all there or not at all. */
+const SHADOW_FROM = 0.5;
 
 /** An object that draws with a material: a mesh, a sprite, a line. */
 interface Drawn extends Object3D {
@@ -41,8 +43,8 @@ const drawsWithMaterial = (object: Object3D): object is Drawn => (object as Part
  *
  * A material that is already see-through keeps its own blending and is only
  * thinned. The shadow is not faded (three's shadow pass ignores `alphaHash`):
- * it goes when the root is hidden. Unless `entire`: then its shadow and its ink
- * line come and go with it (`core/arrivals.ts`).
+ * it goes when the root is hidden. With `entire` its ink line comes and goes with
+ * it, and its shadow is there from half way (`core/arrivals.ts`).
  *
  * **Parts kept whole** (`keep`): the subtrees named are never faded — they keep
  * their own materials throughout — and at 0 the root stays shown, everything
@@ -66,14 +68,15 @@ export class ModelFade {
   /** What was kept whole when the clones went on: asked again each {@link set}, and the clones put on afresh if it changed. */
   private kept: readonly Object3D[] = [];
 
-  /** With `entire`, what the shadow is dissolved with, and whose own depth material it stands in for. */
-  private readonly shade: MeshDepthMaterial | null;
-  private readonly depths = new Map<Mesh, Material | undefined>();
+  /** The ink line and the shadow come and go too. */
+  private readonly entire: boolean;
+  /** With `entire`, what casts a shadow of its own and casts none just now. */
+  private readonly shadeless: Object3D[] = [];
 
   constructor(root: Object3D, keep: () => readonly Object3D[] = () => [], entire = false) {
     this.root = root;
     this.keep = keep;
-    this.shade = entire ? notToon('unseen', new MeshDepthMaterial({ depthPacking: RGBADepthPacking, alphaHash: true })) : null;
+    this.entire = entire;
   }
 
   /** How much of her is drawn: 1 all of her, 0 none. */
@@ -158,9 +161,17 @@ export class ModelFade {
     for (const { material, base } of this.clones.values()) {
       material.opacity = base * next;
       material.visible = next > 0;
-      if (this.shade) fadeInk(material, next);
+      if (this.entire) fadeInk(material, next);
     }
-    if (this.shade) this.shade.opacity = next;
+    if (this.entire && next < SHADOW_FROM && this.shadeless.length === 0) {
+      for (const object of this.originals.keys()) {
+        if (!object.castShadow) continue;
+        object.castShadow = false;
+        this.shadeless.push(object);
+      }
+    } else if (next >= SHADOW_FROM) {
+      this.shadowsBack();
+    }
   }
 
   /** True if this fade would hide all of the root at 0: nothing of it is kept whole. */
@@ -175,7 +186,6 @@ export class ModelFade {
     // Shown again only if this fade was what hid her: a first-person ride hides her too.
     if (this.amount < 1) this.root.visible = true;
     for (const { material } of this.clones.values()) material.dispose();
-    this.shade?.dispose();
     this.clones.clear();
     this.amount = 1;
   }
@@ -190,11 +200,12 @@ export class ModelFade {
   private unswap(): void {
     for (const [object, material] of this.originals) object.material = material;
     this.originals.clear();
-    for (const [mesh, depth] of this.depths) {
-      if (depth) mesh.customDepthMaterial = depth;
-      else delete mesh.customDepthMaterial;
-    }
-    this.depths.clear();
+    this.shadowsBack();
+  }
+
+  private shadowsBack(): void {
+    for (const object of this.shadeless) object.castShadow = true;
+    this.shadeless.length = 0;
   }
 
   private swap(): void {
@@ -210,7 +221,7 @@ export class ModelFade {
       }
       clone.material.opacity = clone.base * this.amount;
       clone.material.visible = this.amount > 0;
-      if (this.shade) fadeInk(clone.material, this.amount);
+      if (this.entire) fadeInk(clone.material, this.amount);
       return clone.material;
     };
     this.kept = [...this.keep()];
@@ -220,12 +231,6 @@ export class ModelFade {
       if (drawsWithMaterial(object)) {
         this.originals.set(object, object.material);
         object.material = Array.isArray(object.material) ? object.material.map(fading) : fading(object.material);
-        // One that has its own way of casting a shadow (a leaf, a bent thing) keeps it.
-        const mesh = object as unknown as Mesh;
-        if (this.shade && mesh.isMesh && mesh.castShadow && mesh.customDepthMaterial === undefined) {
-          this.depths.set(mesh, undefined);
-          mesh.customDepthMaterial = this.shade;
-        }
       }
       for (const child of object.children) visit(child);
     };

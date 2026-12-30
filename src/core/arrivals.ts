@@ -10,7 +10,7 @@ import { ShaderWarmup, type WarmLighting } from '../boot/shaderWarmup';
  * It is kept out of sight while its shaders and pictures are made ready, a
  * little each frame, so that its first frame costs no more than any other.
  * Then, if it is in the picture, it is dissolved in over {@link FADE_SECONDS}
- * with its ink line and its shadow ({@link ModelFade}, `entire`); if it is not,
+ * with its ink line, its shadow from half way ({@link ModelFade}, `entire`); if it is not,
  * it is simply there. Nothing of the fade is left on it afterwards.
  *
  * Where something stands in for it until then, the new thing is drawn whole
