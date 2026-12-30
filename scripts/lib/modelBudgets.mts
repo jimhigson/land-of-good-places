@@ -62,10 +62,11 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'foods.glb': 220,
   'gateArch.glb': 120,
   'glasses.glb': 160,
-  // The hotel's two halves (`src/art/models/hotelKitSplit.ts`): a 28 m tower,
-  // and the furniture, stairs and chandelier of the rooms. About 36 bytes a
+  // The hotel's three parts (`src/art/models/hotelKitSplit.ts`): a 28 m tower,
+  // the furniture, stairs and chandelier of the rooms, and what other rooms borrow. About 36 bytes a
   // triangle, because nearly every edge is sharp and splits its vertices.
-  'hotelOutside.glb': 300,
+  'hotelOutside.glb': 175,
+  'hotelShared.glb': 115,
   'hotelInside.glb': 450,
   // The hero with all five looks and a 2048 x 1024 face atlas.
   'keebKerb.glb': 1200,

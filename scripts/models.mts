@@ -5,9 +5,10 @@
  * (`src/core/modelFile.ts`), so most need nothing done. Every `blend:*` ends
  * with this for the ones that do:
  *
- * - `hotel.glb` and `library.glb` are each one authored file and two downloads:
- *   what the park needs, and what only the rooms inside need
- *   (`hotelKitSplit.ts` and `libraryKitSplit.ts` say which node is which).
+ * - `hotel.glb` and `library.glb` are each one authored file and more downloads:
+ *   what the park needs, what only the rooms inside need, and of the hotel's
+ *   what other rooms borrow (
+ *   `hotelKitSplit.ts` and `libraryKitSplit.ts` say which node is which).
  * - `bridgeShell.glb` likewise: the bridge as it is seen across the park, which
  *   the park opens with, and its stones up close, which come after. Each is
  *   given the corners it bends at (`lib/bridgeJoints.mts`).
@@ -20,7 +21,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isHotelBootPart } from '../src/art/models/hotelKitSplit.ts';
+import { isHotelBootPart, isHotelSharedPart } from '../src/art/models/hotelKitSplit.ts';
 import { isLibraryBootNode } from '../src/art/models/libraryKitSplit.ts';
 import { glbWithCorners } from './lib/bridgeJoints.mts';
 import { MODEL_BUDGET_KB, MODEL_DIR, overBudget } from './lib/modelBudgets.mts';
@@ -43,6 +44,7 @@ function split(whole: string, keeps: (name: string) => boolean, kept: string, re
 }
 
 split('hotel.glb', isHotelBootPart, 'hotelOutside.glb', 'hotelInside.glb');
+split('hotelInside.glb', isHotelSharedPart, 'hotelShared.glb', 'hotelInside.glb');
 split('library.glb', isLibraryBootNode, 'libraryBuilding.glb', 'libraryRoom.glb');
 split('bridgeShell.glb', (name) => name === 'bridge-far', 'bridgeFar.glb', 'bridgeNear.glb');
 for (const name of ['bridgeFar.glb', 'bridgeNear.glb']) writeFileSync(path(name), glbWithCorners(new Uint8Array(readFileSync(path(name)))));

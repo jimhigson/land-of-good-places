@@ -4,6 +4,7 @@ import { chunkPart } from './lazyChunks';
 import { KEEB_KERB_PET_BODY } from '../art/models/pets';
 import { TOY_BALLOONS_GLB } from '../art/models/balloons';
 import { DOOR_FRAMES_GLB } from '../art/models/doorFrames';
+import { HOTEL_SHARED_GLB } from '../art/models/hotelAssets';
 import { PET_CLOTHES } from '../art/models/petClothes';
 import { REPTILE_CREATURES_GLB } from '../art/models/reptileCreaturesAssets';
 import { buildSparkMesh } from '../art/effects/flyingSparks';
@@ -70,10 +71,10 @@ export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room',
 /** The planetarium's room and its show. It needs the stars as well (`STAR_DATA`), which the park's sky has usually fetched. */
 export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the planetarium room', 'src/world/planetarium/room.ts', () => import('./planetarium/room'));
 
-export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS, PET_CLOTHES, DOOR_FRAMES_GLB);
+export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS, PET_CLOTHES, DOOR_FRAMES_GLB, HOTEL_SHARED_GLB);
 
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, the mall's stalls, and `castle.glb`. */
-export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'), FOODS, DOOR_FRAMES_GLB, TOY_BALLOONS_GLB);
+export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'), FOODS, DOOR_FRAMES_GLB, TOY_BALLOONS_GLB, HOTEL_SHARED_GLB);
 
 /** The axolotl swimming in the fountain (#1070): fetched when she comes near and has not got it (`fountainAxolotlHome.ts`). */
 export const FOUNTAIN_AXOLOTL = chunkPart<typeof FountainAxolotlModule>('the axolotl in the fountain', 'src/world/fountainAxolotl.ts', () => import('./fountainAxolotl'));

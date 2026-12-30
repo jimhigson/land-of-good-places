@@ -7,6 +7,7 @@ import type { LongPlace } from './longBook';
 import type { OwlBook } from './owlBook';
 import { chunkPart } from '../../lazyChunks';
 import { LIBRARY_ROOM } from '../../interiors';
+import { HOTEL_SHARED_GLB } from '../../../art/models/hotelAssets';
 import { SPACE_ALIEN_GLB } from '../../../art/models/spaceAlien';
 
 /** The reader's chunk, the owl's book in it — a `LazyPart` for its timeout, so a hung fetch lets the held park go. */
@@ -56,9 +57,10 @@ export class LazyBookReader {
     if (this.loading) return this.loading;
     // The reading room first: a page that pictures the library draws the
     // room's own owl, desk and shelves, which are its chunk's, not the
-    // reader's (`pagePictures.ts`'s `libraryArt`). And the alien, who is in one
+    // reader's (`pagePictures.ts`'s `libraryArt`). The hotel's bowls and pet
+    // bed, which it draws too. And the alien, who is in one
     // book; that picture does without it if it cannot be had.
-    this.loading = Promise.all([READER.load(), LIBRARY_ROOM.load(), SPACE_ALIEN_GLB.load().catch(() => null)]).then(([{ BookReader }]) => {
+    this.loading = Promise.all([READER.load(), LIBRARY_ROOM.load(), HOTEL_SHARED_GLB.load(), SPACE_ALIEN_GLB.load().catch(() => null)]).then(([{ BookReader }]) => {
       const reader = new BookReader(this.options);
       if (this.disposed) {
         reader.dispose();

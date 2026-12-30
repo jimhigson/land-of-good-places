@@ -1,10 +1,11 @@
-import { modelBytes } from '../../core/modelFile';
+import { modelBytes, modelPart } from '../../core/modelFile';
 import { BufferAttribute, Group, Mesh, Vector3 } from 'three';
 import hotelOutsideUrl from '../assets/hotelOutside.glb?url';
+import hotelSharedUrl from '../assets/hotelShared.glb?later&url';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { readGlbParts, type GlbPart } from '../style/glb';
-import { isHotelBootPart } from './hotelKitSplit';
+import { isHotelBootPart, isHotelSharedPart } from './hotelKitSplit';
 import {
   addOutline,
   decal,
@@ -70,9 +71,10 @@ import { RIDER_HEADROOM } from '../../world/train/clearance';
 /**
  * Every authored part loaded so far, by node name.
  *
- * **Two kits, one table.** `pnpm run models` cuts `hotel.glb` in two
+ * **Three kits, one table.** `pnpm run models` cuts `hotel.glb` in three
  * (`hotelKitSplit.ts` owns the cut): the boot kit, read here, is the tower in
- * the park and the parts other places borrow; the inside kit arrives with the
+ * the park and the lift; the parts other places borrow are
+ * {@link HOTEL_SHARED_GLB}'s; the inside kit arrives with the
  * hotel's interior when she walks in (`world/hotel/interior.ts`), and
  * `hotelInsideKit.ts` adds its parts with {@link registerHotelParts}. Every
  * factory below asks this one table, so none of them knows which kit its parts
@@ -91,6 +93,10 @@ export function registerHotelParts(kit: ReadonlyMap<string, GlbPart>): void {
 }
 
 registerHotelParts(readGlbParts(modelBytes(hotelOutsideUrl)));
+
+/** What other rooms borrow: a room or a book that draws any of it needs this first (`world/interiors.ts`, `LazyBookReader.ts`). */
+export const HOTEL_SHARED_GLB = modelPart("the hotel's bowls and pet beds", hotelSharedUrl);
+let sharedRead = false;
 
 /** How a part is dressed. Colour and shading only — never shape. */
 interface PartStyle {
@@ -331,8 +337,14 @@ const STYLES: Record<string, PartStyle> = {
 
 /** One authored part, by name. Throws rather than returning a hole. */
 function hotelPart(name: string): GlbPart {
+  if (!sharedRead && isHotelSharedPart(name)) {
+    const file = HOTEL_SHARED_GLB.loaded;
+    if (!file) throw new Error(`hotelAssets: '${name}' has not loaded: whatever builds it must need HOTEL_SHARED_GLB`);
+    sharedRead = true;
+    registerHotelParts(readGlbParts(file.bytes()));
+  }
   const part = parts.get(name);
-  if (!part && !isHotelBootPart(name)) {
+  if (!part && !isHotelBootPart(name) && !isHotelSharedPart(name)) {
     throw new Error(
       `hotelAssets: '${name}' is in the hotel's inside kit, which has not been loaded — it ` +
         `arrives with the interior (world/hotel/interior.ts, hotelInsideKit.ts). Nothing at boot ` +
@@ -349,7 +361,7 @@ function hotelPart(name: string): GlbPart {
   return part;
 }
 
-/** Every part name loaded so far (both kits, once the inside one is in) — for checks, not for the game. */
+/** Every part name loaded so far (the inside kit's too, once it is in) — for checks, not for the game. */
 export function hotelAssetPartNames(): readonly string[] {
   return [...parts.keys()];
 }
