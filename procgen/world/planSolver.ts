@@ -58,7 +58,7 @@ import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/Garden';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET, PLATFORM_LENGTH, STATION_GAP } from '../../src/world/train/clearance';
 import { distanceToRailCorridor, nearestRailDistanceAlong } from '../../src/world/train/plan';
-import { PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants';
+import { PLAYER_RADIUS, WALKABLE_GAP, PATH_KERB_OVERHANG } from '../../src/core/constants';
 import type { PathSample } from '../../src/world/pathGraph';
 import { NAV_CELL } from '../../src/world/NavGrid';
 import { ARCH_STATIONS, PLATFORM_BAR_MARGIN, planRailRaceAt, platformAmongBars } from './railRace/plan';
@@ -1135,6 +1135,39 @@ export function withoutStubs(edge: PathEdge): PathEdge {
 const ROUND_AND_BACK = 3;
 
 /**
+ * The paths with each that goes a good way beside the walk in from the gate
+ * starting where it leaves it, or null where there is none. The search joins
+ * the library to the plaza, and now and then laid that its own lane up to the
+ * gate, touching the one that is always there (hills 6 m high, 30 Dec 2026).
+ */
+function besideTheWalkIn(edges: PathGraph['edges']): PathGraph['edges'] | null {
+  const walkIn = edges.find(({ route }) => route.name === 'gate-approach')!.route;
+  let cut = false;
+  const next = edges.map((edge) => {
+    const { route } = edge;
+    if (!edge.paved || route.closed || route === walkIn) return edge;
+    const touching = (route.width + walkIn.width) / 2 + PATH_KERB_OVERHANG;
+    let beside = 0;
+    let leaves: { readonly after: number; readonly from: PlanSpot } | null = null;
+    for (let i = 1; i < route.points.length; i += 1) {
+      const [a, b] = [route.points[i - 1]!, route.points[i]!];
+      const nearest = walkIn.points.slice(1).map((d, k) => nearestOf([b, b], [walkIn.points[k]!, d])).reduce((best, near) => (near.off < best.off ? near : best));
+      if (nearest.off > touching) {
+        beside = 0;
+        continue;
+      }
+      beside += Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (beside >= ROUND_AND_BACK * route.width) leaves = { after: i, from: nearest.at };
+    }
+    if (!leaves || leaves.after >= route.points.length - 1) return edge;
+    cut = true;
+    const on = route.points[leaves.after]!;
+    return { ...edge, route: { ...route, points: [[...leaves.from] as [number, number], ...route.points.slice(Math.hypot(leaves.from[0] - on[0], leaves.from[1] - on[1]) < 0.05 ? leaves.after + 1 : leaves.after)] } };
+  });
+  return cut ? next : null;
+}
+
+/**
  * **The network with every path taken up that is for nothing** (`needlessRibbons.ts`):
  * it leads to nothing no other path leads to, and saves nobody a walk. The
  * search joins every place to the network one at a time, so a path laid early
@@ -1170,6 +1203,11 @@ export function withoutNeedlessPaths(searched: PathGraph, track: TrainRoute): Pa
   );
   if (needless.length === 0) return graph;
   const going = new Set(needless.map(({ name }) => name));
+  if (going.has('gate-approach')) {
+    // Another path goes the whole way beside it, and it is that one which has no need to.
+    const edges = besideTheWalkIn(graph.edges);
+    if (edges) return withoutNeedlessPaths({ ...searched, edges }, track);
+  }
   return { ...graph, edges: graph.edges.map((edge) => (going.has(edge.route.name) ? { ...edge, paved: false } : edge)) };
 }
 
