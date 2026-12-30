@@ -1,5 +1,7 @@
 import { terrainHeight } from '../terrain';
-import { Group, Mesh, type BufferGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
+import { ModelFade } from '../../art/style/modelFade';
+import type { WarmVariant } from '../../boot/shaderWarmup';
 import type { TrainRoute } from './route';
 import type { LevelCrossing } from './crossings';
 import {
@@ -34,6 +36,7 @@ import {
   bridgeShellMaterial,
   bridgeShellModel,
   bridgeShellModelInSlices,
+  bridgeShellMaterialToCome,
   type BridgeStones,
   bridgeStonesDrawn,
 } from '../../art/models/bridgeShell';
@@ -354,6 +357,21 @@ function* laidLater(stones: BridgeStones, bend: BridgeBend, gone: () => boolean)
   if (!gone()) return geometry;
   geometry.dispose();
   return null;
+}
+
+/**
+ * **What the park's warm-up makes for the stones that come after it**
+ * (`Game.parkWarmup`), so that no shader is made for them once she is walking:
+ * theirs, and that of the far level as it dissolves off them. Nothing if they
+ * are here already.
+ */
+export function stonesToCome(): readonly WarmVariant[] {
+  if (BRIDGE_NEAR_GLB.loaded) return [];
+  const one = new BufferGeometry();
+  for (const [name, size] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2]] as const) one.setAttribute(name, new BufferAttribute(new Float32Array(3 * size), size));
+  const far = new Mesh(one, bridgeShellFarMaterial());
+  const fade = new ModelFade(far, undefined, true);
+  return [{ name: "the bridges' stones to come", roots: [new Mesh(one, bridgeShellMaterialToCome()), far], during: (fn) => fade.during(fn) }];
 }
 
 function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): OneBridge {

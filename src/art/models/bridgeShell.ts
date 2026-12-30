@@ -29,10 +29,10 @@ import {
   BufferAttribute,
   BufferGeometry,
   ClampToEdgeWrapping,
+  ImageLoader,
   RepeatWrapping,
   SRGBColorSpace,
   Texture,
-  TextureLoader,
   type Material,
 } from 'three';
 import bridgeFarUrl from '../assets/bridgeFar.glb?url';
@@ -151,18 +151,13 @@ export function bridgeShellSkeletonSha(stones: BridgeStones): string {
 }
 
 /**
- * One of the `.glb`'s images as a tiling texture. Decoded by the browser, so
- * the texture fills in a moment after the bridge is built; outside a browser
- * (the Node checks) there is nothing to decode with, and the bridge is drawn
- * untextured, which nothing there looks at.
+ * A tiling texture for one of the `.glb`'s images, blank until {@link drawImage}
+ * has decoded one into it. Outside a browser (the Node checks) there is nothing
+ * to decode with, and the bridge is drawn untextured, which nothing there looks at.
  */
-function imageTexture({ node, bytes }: Level, name: string, colour: boolean, tiles = true): Texture | null {
-  const image = readGlbImages(bytes).get(name);
-  if (!image) throw new Error(`bridgeShell: the bridge .glb has no '${name}' image.`);
+function blankTexture(colour: boolean, tiles = true): Texture | null {
   if (typeof Image === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
-  const url = URL.createObjectURL(new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mimeType }));
-  const texture = new TextureLoader().load(url, () => URL.revokeObjectURL(url));
-  if (node === NODE) nearPictures.push(texture);
+  const texture = new Texture();
   texture.wrapS = tiles ? RepeatWrapping : ClampToEdgeWrapping;
   texture.wrapT = tiles ? RepeatWrapping : ClampToEdgeWrapping;
   // glTF's UVs run `v` down from the image's top row: no flip.
@@ -171,41 +166,72 @@ function imageTexture({ node, bytes }: Level, name: string, colour: boolean, til
   return markShared(texture);
 }
 
-const nearPictures: Texture[] = [];
+/** `level`'s image `name`, decoded by the browser into `texture`: it is there a moment later. */
+function drawImage({ bytes }: Level, name: string, texture: Texture | null): void {
+  const image = readGlbImages(bytes).get(name);
+  if (!image) throw new Error(`bridgeShell: the bridge .glb has no '${name}' image.`);
+  if (!texture) return;
+  const url = URL.createObjectURL(new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mimeType }));
+  new ImageLoader().load(url, (picture) => {
+    texture.image = picture;
+    texture.needsUpdate = true;
+    URL.revokeObjectURL(url);
+  });
+}
+
+interface Stone {
+  readonly material: Material;
+  readonly colour: Texture | null;
+  readonly normal: Texture | null;
+}
+
+function stone(vertexColors: boolean, tiles: boolean): Stone {
+  const colour = blankTexture(true, tiles);
+  const normal = blankTexture(false, tiles);
+  const material = markShared(
+    toonMaterial(0xffffff, {
+      ...(colour ? { map: colour } : {}),
+      ...(normal ? { normalMap: normal, normalScale: [1, -1] as const } : {}),
+      ...(vertexColors ? { vertexColors } : {}),
+    }),
+  );
+  return { material, colour, normal };
+}
+
+let nearStone: Stone | null = null;
+/**
+ * The stone of the bridge up close with its pictures still to come: its shader
+ * can be made before they are here (`bridges.ts`' `stonesToCome`). To draw the
+ * bridge with it, {@link bridgeShellMaterial}.
+ */
+export function bridgeShellMaterialToCome(): Material {
+  return (nearStone ??= stone(true, true)).material;
+}
+
+let nearDrawn = false;
+/** The bridge's stone: the grain over the per-stone tone, and the normal map's swells. */
+export function bridgeShellMaterial(stones: BridgeStones): Material {
+  const material = bridgeShellMaterialToCome();
+  if (!nearDrawn && nearStone) {
+    nearDrawn = true;
+    drawImage(nearLevel(stones), 'bridge-stone-grain', nearStone.colour);
+    drawImage(nearLevel(stones), 'bridge-stone-normal', nearStone.normal);
+  }
+  return material;
+}
 
 /** Whether the stones up close have their pictures yet, or never will. */
 export function bridgeStonesDrawn(stones: BridgeStones): boolean {
   bridgeShellMaterial(stones);
-  return nearPictures.every((picture) => picture.image);
-}
-
-let materialCache: Material | null = null;
-/** The bridge's stone: the grain over the per-stone tone, and the normal map's swells. */
-export function bridgeShellMaterial(stones: BridgeStones): Material {
-  if (materialCache) return materialCache;
-  const grain = imageTexture(nearLevel(stones), 'bridge-stone-grain', true);
-  const normal = imageTexture(nearLevel(stones), 'bridge-stone-normal', false);
-  materialCache = markShared(
-    toonMaterial(0xffffff, {
-      ...(grain ? { map: grain } : {}),
-      ...(normal ? { normalMap: normal, normalScale: [1, -1] as const } : {}),
-      vertexColors: true,
-    }),
-  );
-  return materialCache;
+  return [nearStone?.colour, nearStone?.normal].every((picture) => !picture || picture.image);
 }
 
 let farMaterialCache: Material | null = null;
 /** The far level's stone: its baked colour and normal maps, nothing per vertex. */
 export function bridgeShellFarMaterial(): Material {
   if (farMaterialCache) return farMaterialCache;
-  const colour = imageTexture(farLevel(), 'bridge-far-colour', true, false);
-  const normal = imageTexture(farLevel(), 'bridge-far-normal', false, false);
-  farMaterialCache = markShared(
-    toonMaterial(0xffffff, {
-      ...(colour ? { map: colour } : {}),
-      ...(normal ? { normalMap: normal, normalScale: [1, -1] as const } : {}),
-    }),
-  );
-  return farMaterialCache;
+  const { material, colour, normal } = stone(false, false);
+  drawImage(farLevel(), 'bridge-far-colour', colour);
+  drawImage(farLevel(), 'bridge-far-normal', normal);
+  return (farMaterialCache = material);
 }
