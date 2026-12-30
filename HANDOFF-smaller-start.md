@@ -11,3 +11,5 @@ Branch `perf/smaller-start`. PR 1 of a row: the parts nobody sees at once are fe
 Second PR, `perf/bridges-later`: `bridgeShell.glb` is split at build time into `bridgeFar.glb` (the start) and `bridgeNear.glb` (late). The far level is the solid. The stones are bent to the park in slices (`src/core/slices.ts`, 1.5 ms a frame) and the far level is dissolved off them.
 
 Next, a PR each or a few together: hotel, log flume, Reptile House, Sky Cruiser station, Rail Race station, planetarium. The castle displays wait for `feat/skyride-all`. farShapes run-length packing on its own.
+
+The bridges' stones have their shaders made in the park's warm-up (`stonesToCome()` in `bridges.ts`): without that, four programs were made as the stones landed. The stones' file is a token too (`BridgeStones`); its bytes are read once and the near shapes kept.

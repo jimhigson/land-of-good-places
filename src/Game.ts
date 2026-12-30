@@ -123,6 +123,7 @@ import { RevealHold, type ViewWarmup } from './core/viewWarmup';
 import { ShaderWarmup } from './boot/shaderWarmup';
 import { Arrivals } from './core/arrivals';
 import { runSlices } from './core/slices';
+import { stonesToCome } from './world/train/bridges';
 import { CheckClock, checkClockRequested } from './core/checkClock';
 import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
 import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
@@ -1316,7 +1317,7 @@ export class Game {
     // of those was costing a walk round the park.
     this.parkWarmup = new ShaderWarmup(this.engine.renderer, this.engine.scene, this.camera.camera, {
       lightings: this.world.parkLightings(),
-      variants: [this.foliageFade.fadedVariant()],
+      variants: [this.foliageFade.fadedVariant(), ...stonesToCome()],
       ink: true,
       shadows: true,
       casters: this.shadowJoin.casters,
