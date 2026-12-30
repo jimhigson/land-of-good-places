@@ -90,7 +90,7 @@ const BATCH_TILE_M = ONE_TILE;
  *   twinkle and the lamps are lights: they stay.
  * - **The dodgems and the water fight**, as they stand in the park — floors,
  *   barriers, posts, the fake tree, the parked car, pools and hedges.
- * - **The hotel, library and reptile-house fronts**, each as one area (its
+ * - **The castle, hotel, library and reptile-house fronts**, each as one area (its
  *   anchor plot; the plot's `userData.anchor` is the plot's definition, not a
  *   handle, and a root's own `userData` never makes it live). They fade to
  *   glass when she is behind them (`buildingOccluder.ts`), which thins the
@@ -121,8 +121,7 @@ const BATCH_TILE_M = ONE_TILE;
  *
  * Not here: the slide is raycast by its own cameras; the fountain's statue
  * fades to glass when she stands behind it (`FoliageFade`), and one draw of it
- * would lose the parts seen through one another; the castle's front fades
- * its porch roof; the ball pit and the lamp posts hold too little to merge.
+ * would lose the parts seen through one another; the ball pit and the lamp posts hold too little to merge.
  */
 export function batchParkStatics(world: World): BatchCount[] {
   // Everything a rainbow outline can be drawn round, as the zones name it: a
@@ -138,6 +137,7 @@ export function batchParkStatics(world: World): BatchCount[] {
     area(world.fairyLights.group, 'fairy-lights', BATCH_TILE_M, { shareEqualMaterials: false, transparentToo: true }),
     area(world.anchorPlots.getGroup('dodgems'), 'dodgems', BATCH_TILE_M, { transparentToo: true }),
     area(world.anchorPlots.getGroup('waterFight'), 'water-fight', BATCH_TILE_M),
+    area(world.building.gardenRoot, 'castle-outside', ONE_TILE),
     area(world.anchorPlots.getGroup('hotel'), 'hotel-outside', ONE_TILE),
     area(world.anchorPlots.getGroup('library'), 'library-outside', ONE_TILE),
     area(world.anchorPlots.getGroup('arcade'), 'arcade-outside', ONE_TILE),

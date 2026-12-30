@@ -32,6 +32,9 @@ interface SolidMark {
 
 const KEY = 'solidMark';
 
+/** Is this `userData` entry a mark on something that never moves? Then it is nobody's handle on it: it has said what it had to once registered. */
+export const isStillMark = (key: string, value: unknown): boolean => key === KEY && !(value as SolidMark).moving;
+
 /** Marks `drawn` (a mesh, or a group and everything in it) solid as `shape`. Returns it. */
 export function markSolid<T extends Object3D>(drawn: T, shape: SolidShape, what: string): T {
   const mark: SolidMark = { shape, what, solids: null };

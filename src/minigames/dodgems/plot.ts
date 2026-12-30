@@ -1,20 +1,24 @@
 import {
   CircleGeometry,
+  Color,
   ConeGeometry,
   CylinderGeometry,
   Group,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   RingGeometry,
   SphereGeometry,
   TorusGeometry,
   Vector3,
+  type BufferGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { addOutline, decal, groundMaterial, solid, toonMaterial, GLOW } from '../../art/style/materials';
 import { revolvedSolid } from '../../art/style/shapes';
-import { bendOntoSphere, keepRigidOnSphere, SPHERE_WARP_MAX_SEGMENT } from '../../world/geo/warp';
+import { bendOntoSphere, SPHERE_WARP_MAX_SEGMENT } from '../../world/geo/warp';
 import { ANCHORS_BY_ID } from '../../world/anchors';
 import { hidesBooth } from '../../world/ticketBooth/spots';
 import { STALL_PLACEMENTS } from '../stallPlacement';
@@ -168,12 +172,22 @@ export function buildDodgemsPlot(
   }
 
   // --- posts, lights and flags ---------------------------------------------
-  const bulbMaterials = BULB_COLOURS.map((colour) =>
-    toonMaterial(colour, { emissive: colour, emissiveIntensity: 0.85 }),
-  );
+  // The bulbs and the flags, each kind one draw: a colour to each, on one glowing paint.
+  const lit = toonMaterial(0xffffff, { glow: 0.85 });
+  const alight = (geometry: BufferGeometry, at: readonly (readonly [Matrix4, number])[]): InstancedMesh => {
+    const mesh = decal(new InstancedMesh(geometry, lit, at.length));
+    const colour = new Color();
+    at.forEach(([matrix, value], i) => {
+      mesh.setMatrixAt(i, matrix);
+      mesh.setColorAt(i, colour.set(value));
+    });
+    root.add(mesh);
+    return mesh;
+  };
+  const flagsAt: [Matrix4, number][] = [];
+  const bulbsAt: [Matrix4, number][] = [];
   const bulbGeometry = new SphereGeometry(0.16, 10, 5);
   const postGeometry = new CylinderGeometry(0.11, POST_FOOT_RADIUS, POST_HEIGHT, 8);
-  const bulbs: Mesh[] = [];
 
   // The string hangs post to post, and is left out of any span that would hang
   // between the ride's ticket booth and the camera.
@@ -196,10 +210,7 @@ export function buildDodgemsPlot(
     // A post she can see is a post she bumps into, as drawn.
     physics.solid(post, 'hull', 'dodgems post');
 
-    const flag = decal(new Mesh(new ConeGeometry(0.24, 0.62, 3), bulbMaterials[i % 4] ?? padA));
-    flag.position.set(x, 3.6, z);
-    flag.rotation.z = -0.42;
-    root.add(flag);
+    flagsAt.push([new Matrix4().makeRotationZ(-0.42).setPosition(x, 3.6, z), BULB_COLOURS[i % BULB_COLOURS.length]!]);
   }
 
   const wireMaterial = toonMaterial(PALETTE.woodDark);
@@ -221,24 +232,10 @@ export function buildDodgemsPlot(
   for (let i = 0; i < 22; i += 1) {
     const angle = (i / 22) * TAU;
     if (open[Math.floor((((angle - 0.4 + TAU) % TAU) / TAU) * POSTS)]) continue;
-    const material = bulbMaterials[i % bulbMaterials.length];
-    if (!material) continue;
-    const bulb = decal(new Mesh(bulbGeometry, material));
-    bulb.position.set(
-      Math.cos(angle) * (RINK_RADIUS + 0.9),
-      3.16,
-      Math.sin(angle) * (RINK_RADIUS + 0.9),
-    );
-    // A handle on a driven node: `update` below scales it every frame, and a
-    // node carrying `userData` is left live by the browser's static passes
-    // (`world/staticFreeze.ts`, `world/staticBatch.ts`), which would otherwise
-    // freeze or merge it as furniture.
-    bulb.userData.twinkles = true;
-    // It pulses about its own middle: stood whole on the warped plot, never baked.
-    keepRigidOnSphere(bulb);
-    root.add(bulb);
-    bulbs.push(bulb);
+    bulbsAt.push([new Matrix4().makeTranslation(Math.cos(angle) * (RINK_RADIUS + 0.9), 3.16, Math.sin(angle) * (RINK_RADIUS + 0.9)), BULB_COLOURS[i % BULB_COLOURS.length]!]);
   }
+  alight(new ConeGeometry(0.24, 0.62, 3), flagsAt);
+  const bulbs = alight(bulbGeometry, bulbsAt);
 
   const railRing = solid(
     new Mesh(new TorusGeometry(RINK_RADIUS + 0.45, BARRIER_RAIL_TUBE, 6, 72), railMaterial),
@@ -288,17 +285,23 @@ export function buildDodgemsPlot(
   // planet once, here, before any of its solids is made from it.
   bendOntoSphere(plot);
 
+  // Where each bulb now is: it pulses about its own middle there.
+  const places = bulbsAt.map((_, i) => {
+    const place = new Matrix4();
+    bulbs.getMatrixAt(i, place);
+    return place;
+  });
+  const swell = new Vector3();
+  const now = new Matrix4();
+
   return {
     name: 'dodgemsPlot',
 
     update({ elapsed }: FrameContext): void {
       // The one moving part in the park: the lights round the ride, twinkling
       // the same way the rink's own do.
-      for (let i = 0; i < bulbs.length; i += 1) {
-        const bulb = bulbs[i];
-        if (!bulb) continue;
-        bulb.scale.setScalar(0.82 + 0.3 * Math.sin(elapsed * 3 + i * 0.7));
-      }
+      places.forEach((place, i) => bulbs.setMatrixAt(i, now.copy(place).scale(swell.setScalar(0.82 + 0.3 * Math.sin(elapsed * 3 + i * 0.7)))));
+      bulbs.instanceMatrix.needsUpdate = true;
     },
 
     dispose(): void {
@@ -314,7 +317,7 @@ export function buildDodgemsPlot(
       padB.dispose();
       railMaterial.dispose();
       woodMaterial.dispose();
-      for (const material of bulbMaterials) material.dispose();
+      lit.dispose();
       root.traverse((object) => {
         const mesh = object as Partial<Mesh>;
         mesh.geometry?.dispose();

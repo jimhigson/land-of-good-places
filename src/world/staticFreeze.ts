@@ -1,5 +1,6 @@
 import { Matrix4, type Object3D } from 'three';
 import { NOT_IN_SHADOW_MAP } from '../core/detail';
+import { isStillMark } from './building/solidMarks';
 
 /**
  * **Props that are placed once stop being re-derived every frame** (120 fps
@@ -51,12 +52,13 @@ type Marked = Object3D & { [FROZEN]?: FrozenLevel };
  *
  * - **anything carrying `userData`** — a tag is somebody's handle on the node
  *   (a flag's flutter phase, an anchor record), and a handle means it may be
- *   driven later ({@link NOT_IN_SHADOW_MAP} is not one: it says how to draw);
+ *   driven later ({@link NOT_IN_SHADOW_MAP} is not one: it says how to draw,
+ *   nor is a still thing's note that it is solid, `building/solidMarks.ts`);
  * - **instanced and skinned meshes, LODs, lights, cameras, bones** — each has
  *   an owner that manages it (culling, a rig, the shadow pass).
  */
 export function isLeftLive(node: Object3D): boolean {
-  for (const key in node.userData) if (key !== NOT_IN_SHADOW_MAP) return true;
+  for (const key in node.userData) if (key !== NOT_IN_SHADOW_MAP && !isStillMark(key, node.userData[key])) return true;
   const kind = node as Object3D & {
     isInstancedMesh?: boolean;
     isSkinnedMesh?: boolean;
