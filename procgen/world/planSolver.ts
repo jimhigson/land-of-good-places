@@ -31,7 +31,7 @@ import { layoutRestartSearch } from './parkLayout';
 import { layoutRestartBase } from './parkWarp';
 import { cruiserStartSearch, finishCruiserPlanSearch, type CruiserSearchStart } from './coaster/solve';
 import { type PlannedCoaster } from '../../src/world/coaster/planned';
-import { CruiserMissedTheCastle, cruiserRouteSearch } from './coaster/route';
+import { CruiserMissedTheCastle, cruiserRouteSearch, cruiserStillStands } from './coaster/route';
 
 /** Draws of the cruiser a castle miss is offered — see the cruiser builder's `supply`. */
 const CASTLE_MISS_DRAWS = 2;
@@ -41,7 +41,7 @@ import { TRACK_CLEARANCE, TrainRoute } from '../../src/world/train/route';
 import { archFeet } from '../../src/world/railRace/arch';
 import { TrainRouteUnsolvable, trainRouteSearch } from './train/route';
 import { planStations } from './train/stations';
-import { finishSlideSearch, slideRouteSearch, type SlideRefusal } from './slide/solve';
+import { finishSlideSearch, slideRouteSearch, type FoundChute, type SlideRefusal } from './slide/solve';
 import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
@@ -424,6 +424,12 @@ function builders(): readonly FeatureBuilder[] {
   // castle — read by its `supply` (below) at the moment the driver decides
   // whether to retry.
   let cruiserMissedTheCastle = false;
+  // **What was last built of each ride, kept through an unwind.** Where a plot
+  // was moved and nothing else, the ride is first asked whether it still
+  // stands (`rail/generate.ts`'s `stillStands`) before it is searched for.
+  let lastCruiser: SolvedRailRoute | null = null;
+  let lastLoop: SolvedRailRoute | null = null;
+  let lastChute: FoundChute | null = null;
   const cruiserBuilder = coarse<PlannedCoaster>({
     name: 'cruiser',
     deps: ['layout'],
@@ -448,7 +454,9 @@ function builders(): readonly FeatureBuilder[] {
       const start: CruiserSearchStart = yield* cruiserStartSearch(rng);
       let route: SolvedRailRoute;
       try {
-        route = yield* cruiserRouteSearch(start.briefs);
+        const kept = attempt === 0 && lastCruiser ? yield* cruiserStillStands(start.briefs, lastCruiser) : null;
+        route = kept ?? (yield* cruiserRouteSearch(start.briefs));
+        lastCruiser = route;
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         cruiserMissedTheCastle = error instanceof CruiserMissedTheCastle;
@@ -485,13 +493,28 @@ function builders(): readonly FeatureBuilder[] {
     },
   });
 
+  /**
+   * **No climb a train cannot take, and no cliff beside its bed**
+   * (`gentleGround.ts`): asked of the ground with this loop graded into it. The
+   * plots' levels are settled already, so where the loop would have to climb
+   * from one to another too fast it is the loop that is wrong. Nor may its bank
+   * lift the Rail Race's track off its platform.
+   */
+  const climbsOrLifts = (solved: SolvedRailRoute): string | null => {
+    const route = new TrainRoute(solved);
+    shapeGroundToTry({ train: { route, stations: planStations(route) } });
+    const why = tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }])?.toString() ?? raceTrackMissesItsStation(PARK_LAYOUT);
+    shapeGroundToTry();
+    return why;
+  };
   const trainBuilder = coarse<TrainDecision>({
     name: 'train',
     deps: ['layout', 'cruiser'],
     *solve(attempt) {
       let solvedRoute: SolvedRailRoute;
       try {
-        solvedRoute = yield* trainRouteSearch(attempt === 0 ? 0 : decisionSeed(PARK_SEED, 'train', 'solve', attempt));
+        solvedRoute = yield* trainRouteSearch(attempt === 0 ? 0 : decisionSeed(PARK_SEED, 'train', 'solve', attempt), climbsOrLifts, attempt === 0 ? lastLoop : null);
+        lastLoop = solvedRoute;
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         // **The layout, not the cruiser.** The train reads the cruiser only
@@ -519,18 +542,7 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(`railway loop: ${timeless(error.message)}${cruiserOnly}`, { consumed: ['layout'] });
       }
       const route = new TrainRoute(solvedRoute);
-      const train = { route, stations: planStations(route) };
-      // **No climb a train cannot take, and no cliff beside its bed**
-      // (`gentleGround.ts`): asked of the ground with this loop graded into it.
-      // The plots' levels are settled already, so where the loop would have to
-      // climb from one to another too fast it is the loop that is wrong.
-      yield 0;
-      shapeGroundToTry({ train });
-      // Nor may its bank lift the Rail Race's track off its platform.
-      const why = tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }])?.toString() ?? raceTrackMissesItsStation(PARK_LAYOUT);
-      shapeGroundToTry();
-      if (why) return refusal(`railway loop: ${why}`, { consumed: ['layout'] });
-      return train;
+      return { route, stations: planStations(route) };
     },
     set(train) {
       setPlanDecision('train', train);
@@ -670,7 +682,7 @@ function builders(): readonly FeatureBuilder[] {
    * stream, so the same inputs and attempt give the same route or refusal.
    */
   let slideSearchedUnder: { readonly layout: ParkLayout; readonly cruiser: PlannedCoaster } | null = null;
-  const slideSearched = new Map<number, { readonly route: SolvedRailRoute } | SlideRefusal>();
+  const slideSearched = new Map<number, FoundChute | SlideRefusal>();
   // Attempts on offer while the slide's search has not run out of pieces.
   let slideAttemptsOnOffer = COARSE_ATTEMPT_CAP;
   const slideBuilder = coarse<PlannedSlide>({
@@ -696,7 +708,8 @@ function builders(): readonly FeatureBuilder[] {
       }
       let found = slideSearched.get(attempt);
       if (found === undefined) {
-        found = yield* slideRouteSearch(attempt === 0 ? 0 : decisionSeed(PARK_SEED, 'slide', 'solve', attempt));
+        found = yield* slideRouteSearch(attempt === 0 ? 0 : decisionSeed(PARK_SEED, 'slide', 'solve', attempt), attempt === 0 ? lastChute : null);
+        if ('route' in found) lastChute = found;
         slideSearched.set(attempt, found);
       }
       const outcome = 'refused' in found ? found : yield* finishSlideSearch(found.route);
