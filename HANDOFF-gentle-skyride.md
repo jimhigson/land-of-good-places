@@ -12,3 +12,8 @@ Jim, 30 Dec 2026: "look into why the skyride ... has such sudden up/down ramps -
   it, `pnpm run save:park-answers`, `pnpm run validate:parks`.
 - See it: `scripts/measure-skyride-comfort.mts [park file]`. Invariant: "the Skyride climbs and dips gently, and floats".
 - Goes on top of the hills (PR #1297), merged in here; nothing is pushed to that branch.
+- OPEN: `check:prebuilt-park` and `check:swept-bus` solve park 5 afresh at the restart in the manifest (2). With this
+  rule that restart runs out of steps (Library path, railway on the hills), so both are red until a park is laid out by
+  this generator: `LGP_SEEDS=5 pnpm run solve:parks -- --force`. Restarts 0 to 13 tried 30 Dec: 4, 11 and 13 made whole
+  parks, none accepted. Only 4 had a Skyride fault: it flew into the Spooky House's roof (10 m), which `tallObstacles`
+  has never listed.
