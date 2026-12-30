@@ -489,6 +489,11 @@ export class RailRace implements GameSystem {
   /** The side-on view leaves her model on screen: watching her duck is the game. */
   readonly playerStaysVisible = true;
 
+  /** She is over the line, and nothing more is asked of her: she may take a selfie. */
+  get pastTheLine(): boolean {
+    return this.phase === 'finishing' && this.riding;
+  }
+
   /** Named `rideView` to match every other ride in `World`. */
   rideView: RaceCamera | null = null;
   /** Told, while a rival is in front of her in the picture, the place over her head (screen, -1..1); `null` when she is in view. */

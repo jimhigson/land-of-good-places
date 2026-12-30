@@ -1,4 +1,4 @@
-import type { WebGLRenderer } from 'three';
+import type { Camera, WebGLRenderer } from 'three';
 import { renderInked } from '../core/inkPass';
 import type { Engine } from '../core/Engine';
 import type { ViewWarmup } from '../core/viewWarmup';
@@ -164,6 +164,11 @@ export class MiniGameHost {
     return this.phase === 'play' || this.phase === 'out';
   }
 
+  /** Her in the game that is on, for a selfie: see {@link MiniGame.selfie}. */
+  get selfie(): ReturnType<NonNullable<MiniGame['selfie']>> {
+    return this.phase === 'play' && !this.revealing && !this.pendingResult ? (this.game?.selfie?.() ?? null) : null;
+  }
+
   /** True from the first frame of the entrance to the last of the return. */
   get active(): boolean {
     return this.phase !== 'idle';
@@ -287,14 +292,16 @@ export class MiniGameHost {
    * Draws whatever the framework owns this frame: the mini-game's world when it
    * is the one on screen, then the curtain over the top of everything.
    *
+   * `through`: a selfie's camera instead of the game's own.
+   *
    * Called from `Game.render` *after* the park has (or has not) been drawn.
    */
-  render(renderer: WebGLRenderer): void {
+  render(renderer: WebGLRenderer, through: Camera | null = null): void {
     if (this.phase === 'idle') return;
     if (this.hidesPark && this.game) {
       renderer.clearDepth();
-      if (this.game.render) this.game.render(renderer);
-      else renderInked(renderer, this.game.scene, this.game.camera);
+      if (this.game.render && !through) this.game.render(renderer);
+      else renderInked(renderer, this.game.scene, through ?? this.game.camera);
     }
     this.transition.render(renderer);
   }

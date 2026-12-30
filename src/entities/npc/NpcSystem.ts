@@ -3,7 +3,7 @@ import { CIRCULAR_PARK_AREA, PARK_BOUNDARY } from '../../world/boundary';
 import { ART } from '../../art/style/artPalette';
 import { PALETTE } from '../../core/palette';
 import { isChristmas } from '../../core/season';
-import { CHILD_FOOTPRINT, KID_SKIN_TONES } from '../../art/models/kid';
+import { CHILD_FOOTPRINT, KID_HEAD_HEIGHT, KID_SKIN_TONES } from '../../art/models/kid';
 import { CROWD_HAIR_STYLES, type HairStyle } from '../../art/models/hair';
 import {
   BAG_COLOURS,
@@ -578,6 +578,8 @@ interface Pet {
   bounce: number;
 }
 
+const HEAD_AT = /* @__PURE__ */ new Vector3();
+
 export class NpcSystem implements GameSystem {
   readonly name = 'npcs';
   readonly group = new Group();
@@ -1066,6 +1068,13 @@ export class NpcSystem implements GameSystem {
     return this.characters;
   }
 
+  /** Whoever this says is in the way, by where the middle of her head is, is not drawn: for a selfie, close among the others on a ride or with somebody walking by. `null`: everybody is. */
+  makeRoom(inTheWay: ((head: Vector3) => boolean) | null): void {
+    this.inTheWay = inTheWay;
+  }
+
+  private inTheWay: ((head: Vector3) => boolean) | null = null;
+
   /**
    * Every child in the crowd, for a system that wants to read or briefly take
    * over one of them — currently just `world/TreeClimbing.ts`, which reads
@@ -1235,7 +1244,16 @@ export class NpcSystem implements GameSystem {
       // Only set on an instanced `KidAvatar` — a one-off `CharacterModel`
       // avatar is a real scene object with no instance buffer to flush.
       const member = character.avatar.member;
-      if (member) this.kids.crowd.commit(member);
+      if (!member) continue;
+      const { root } = member;
+      const size = root.scale.y;
+      if (this.inTheWay) {
+        root.updateWorldMatrix(true, false);
+        // A thousandth of her, not nothing: that has no way back for whoever asks where her hand is.
+        if (this.inTheWay(HEAD_AT.set(0, KID_HEAD_HEIGHT, 0).applyMatrix4(root.matrixWorld))) root.scale.setScalar(size * 1e-3);
+      }
+      this.kids.crowd.commit(member);
+      root.scale.setScalar(size);
     }
     this.kids.crowd.flush();
 

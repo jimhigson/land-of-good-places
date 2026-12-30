@@ -263,8 +263,9 @@ jobs:
         # more than 28 on two slower). The links are two halves, in 13 and 15
         # (5 and 6 min before them); the selfie three parts, the photos in 8,
         # the big wheel in 26 with `check:served-invite-pets`, and the other
-        # places she is seen from in 27.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27]
+        # places she is seen from in 27. 28 (the same day) is its fourth, on
+        # rides and by every control.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28]
     steps:
       # When this job started, for the watchdog: its budget is the job's cap
       # less what the steps before it already spent, so a slow Chromium
