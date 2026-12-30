@@ -540,6 +540,12 @@ export class InputSystem {
     return this.anyPressValue;
   }
 
+  /** {@link anyPress} and {@link pointerPress} were for something: nobody further on sees them. */
+  takeAnyPress(): void {
+    this.anyPressValue = false;
+    this.takePointerPress();
+  }
+
   /**
    * **This frame's presses and pushes mean nothing further**: nobody
    * downstream sees them, `InteractRouter` included. For a moment that has her and reads

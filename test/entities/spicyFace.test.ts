@@ -10,7 +10,7 @@ import { EarSteam, STEAMS } from '../../src/entities/EarSteam.ts';
 import { Eating } from '../../src/entities/Eating.ts';
 import { FADES, RISES, STAYS } from '../../src/entities/SpicyFace.ts';
 import { selfieTaken } from '../../src/selfie/redSelfie.ts';
-import { gameStore, RED_SELFIE_SECRET, SECRETS } from '../../src/state/index.ts';
+import { gameStore, RED_SELFIE_SECRET, SECRETS, SPARKLY_SELFIE_SECRET } from '../../src/state/index.ts';
 
 /**
  * Jim, 28 December 2026: *"if they have spicy on them ... the character's
@@ -192,4 +192,15 @@ it.each(Object.entries(SKINS))('red reads on the %s skin', (_, skin) => {
   expect(Math.min(hsl.h, 1 - hsl.h), 'its hue is red').toBeLessThan(0.06);
   expect(hsl.s).toBeGreaterThan(0.5);
   expect(Math.hypot(red.r - own.r, red.g - own.g, red.b - own.b), 'far from her own').toBeGreaterThan(0.2);
+});
+
+it('finds the secret of fireworks in the sky of a selfie only with some in it', () => {
+  const sparkly = (): number => gameStore.get().collection[SPARKLY_SELFIE_SECRET]?.count ?? 0;
+  expect(SECRETS.some(({ id }) => id === SPARKLY_SELFIE_SECRET)).toBe(true);
+  selfieTaken(null);
+  selfieTaken({ isRed: true }, false);
+  expect(sparkly()).toBe(0);
+  selfieTaken(null, true);
+  selfieTaken(null, true);
+  expect(sparkly()).toBe(1);
 });

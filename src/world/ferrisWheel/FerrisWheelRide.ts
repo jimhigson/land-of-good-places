@@ -259,6 +259,8 @@ export class FerrisWheelRide implements GameSystem {
   /** She sees her car from outside just now; and the side it is seen from. */
   private outside = false;
   private side = 1;
+  /** She is taking a selfie: her in her seat, and no view of the car from outside. */
+  private selfie = false;
   /** Her car is drawn over the finished frame just now: {@link layCar}. */
   private carInFront = false;
   private calm = false;
@@ -418,7 +420,7 @@ export class FerrisWheelRide implements GameSystem {
    * ride ever comes between her and her car.
    */
   private layCar(altitude: number): void {
-    const inFront = !this.outside && (this.clouds?.among(altitude) ?? false);
+    const inFront = !this.outside && !this.selfie && (this.clouds?.among(altitude) ?? false);
     if (inFront === this.carInFront) return;
     this.carInFront = inFront;
     this.setCarLayer(inFront ? VIEWMODEL_LAYER : 0);
@@ -484,11 +486,22 @@ export class FerrisWheelRide implements GameSystem {
     player.group.visible = outside;
   }
 
+  /** She sits in her car to be seen, from the inside, for as long as she takes a selfie. */
+  set seatedForSelfie(seated: boolean) {
+    const { player } = this;
+    if (seated === this.selfie || !player) return;
+    if (seated) {
+      if (this.outside) this.cutView(false);
+      this.stoodAt.copy(player.position);
+    } else if (this.riding) player.setRidePose(this.stoodAt.x, this.stoodAt.y, this.stoodAt.z, player.facing);
+    this.selfie = seated;
+  }
+
   /** Everything her car's flight looks like from outside, and its fire. */
   private showFlight(): void {
     const { gondola, rideView, player, fire } = this;
     if (!gondola || !rideView || !player) return;
-    if (seenFromOutside(this.clock) !== this.outside) this.cutView(!this.outside);
+    if ((seenFromOutside(this.clock) && !this.selfie) !== this.outside) this.cutView(!this.outside);
     if (fire) {
       const burning = thrust(this.clock) * (this.outside ? 1 : FIRE_FROM_HER_SEAT) * (this.calm ? 0.6 : 1);
       fire.mesh.visible = burning > 0.01;
@@ -496,10 +509,11 @@ export class FerrisWheelRide implements GameSystem {
       // Thrown out ahead as she comes down: never blown back up past her windows.
       fire.burn(burning, this.scratch.set(0, -Math.max(0, climbing(this.clock)) * FLIGHT_METRES * FIRE_LEFT_BEHIND, 0));
     }
-    if (!this.outside) return;
-    // Said every frame: the glide into her eyes puts her away when it is done.
-    player.group.visible = true;
-    frameFromOutside(rideView.camera, gondola.carriage.position, this.clock, this.side, rideView.heading - this.lookedAt.yaw, this.calm);
+    if (this.outside) {
+      // Said every frame: the glide into her eyes puts her away when it is done.
+      player.group.visible = true;
+      frameFromOutside(rideView.camera, gondola.carriage.position, this.clock, this.side, rideView.heading - this.lookedAt.yaw, this.calm);
+    } else if (!this.selfie) return;
     gondola.car.updateWorldMatrix(true, false);
     gondola.car.getWorldQuaternion(this.turn);
     // She faces the car's front, `-Z`; every model faces `+Z`.

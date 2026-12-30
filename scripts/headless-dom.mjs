@@ -65,6 +65,10 @@ class StubElement {
       remove: (name) => {
         this.className = names().filter((n) => n !== name).join(' ');
       },
+      toggle: (name, on = !names().includes(name)) => {
+        this.className = [...names().filter((n) => n !== name), ...(on ? [name] : [])].join(' ');
+        return on;
+      },
     };
   }
 

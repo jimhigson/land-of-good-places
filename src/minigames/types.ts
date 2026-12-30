@@ -1,6 +1,7 @@
 import type { KeeperFace } from '../world/KeeperFaces';
 import type { Talker } from '../world/ferrisWheel/boothTalk';
-import type { Camera, Scene, WebGLRenderer } from 'three';
+import type { SelfieSubject } from '../selfie/rideSeat';
+import type { Camera, OrthographicCamera, Scene, WebGLRenderer } from 'three';
 import type { GamepadFrame } from '../core/input/InputSystem';
 import type { Group } from 'three';
 import type { Physics, Solid } from '../physics/Physics';
@@ -114,6 +115,13 @@ export interface MiniGame {
   /** Drawn by the framework every frame while the game is on screen. */
   readonly scene: Scene;
   readonly camera: Camera;
+
+  /**
+   * Her in it, for a selfie while it goes on (`selfie/rideSeat.ts`), and the
+   * camera she is seen by; null while there is none to be had. Omitted: a game
+   * whose own controls she needs both hands for, or that does not show her.
+   */
+  selfie?(): { readonly subject: SelfieSubject; readonly camera: OrthographicCamera } | null;
 
   init(context: MiniGameContext): void;
   update(frame: MiniGameFrame): void;
