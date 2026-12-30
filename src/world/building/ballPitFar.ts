@@ -31,6 +31,16 @@ const OVER = 0.08;
 /** How much further up it goes over the middle of a ball than between two, metres: the bumps. */
 const BUMP = 0.14;
 const TEXTURE_SIZE = 512;
+/** Round whoever stands in it, it dips: how far from their middle, and how deep there, metres. */
+const DIP_REACH = 1.2;
+const DIP = 0.75;
+
+/** Somebody in the pit, in its frame: their middle, and how high their feet are. */
+export interface InHeap {
+  readonly x: number;
+  readonly z: number;
+  readonly feet: number;
+}
 
 export class FarHeap {
   readonly mesh: Mesh;
@@ -40,6 +50,9 @@ export class FarHeap {
   private readonly balls: Float32Array;
   private readonly radius: number;
   private readonly colours: readonly number[];
+  /** How high each corner is with nobody in it. */
+  private level = new Float32Array(0);
+  private dipped = false;
 
   constructor(balls: Float32Array, radius: number, colours: readonly number[]) {
     this.balls = balls;
@@ -99,12 +112,31 @@ export class FarHeap {
       position.setXYZ(v, x, y + BUMP * this.overBall(x, z), z);
       uv.setXY(v, x / (2 * REACH) + 0.5, 0.5 - z / (2 * REACH));
     }
+    this.level = Float32Array.from({ length: position.count }, (_, v) => position.getY(v));
+    this.dipped = false;
     position.needsUpdate = true;
     uv.needsUpdate = true;
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();
     this.map.needsUpdate = true;
+  }
+
+  /** Dips it round everybody in it, as the balls part round them, so a child in the pit is not up to her eyes in it from afar. */
+  partFor(people: readonly InHeap[]): void {
+    if (people.length === 0 && !this.dipped) return;
+    this.dipped = people.length > 0;
+    const position = this.mesh.geometry.getAttribute('position') as BufferAttribute;
+    for (let v = 0; v < position.count; v += 1) {
+      const level = this.level[v]!;
+      let y = level;
+      for (const { x, z, feet } of people) {
+        const near = 1 - Math.hypot(position.getX(v) - x, position.getZ(v) - z) / DIP_REACH;
+        if (near > 0) y = Math.min(y, Math.max(level - DIP * Math.min(1, near * 2), feet));
+      }
+      position.setY(v, y);
+    }
+    position.needsUpdate = true;
   }
 
   /** The balls by where they lie, in squares as wide as {@link heightAt} looks: it asks nine of them, not 1100 balls. */

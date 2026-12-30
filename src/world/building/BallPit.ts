@@ -19,7 +19,7 @@ import { PALETTE } from '../../core/palette';
 import { heapedBallLevels, LEVEL_SLACK, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX } from '../../core/detail';
 import { isDrawn } from '../../core/drawn';
 import { castAndReceive, softMaterial } from './parts';
-import { FarHeap } from './ballPitFar';
+import { FarHeap, type InHeap } from './ballPitFar';
 import { BALL_PIT_COUNT, PLANET_PULL } from '../../core/constants';
 import {
   BALL_PIT_DEPTH,
@@ -623,25 +623,31 @@ export class BallPit {
    * found inside a body is thrown out of it at metres a second.
    */
   private clearOfPeople(physics: Physics): void {
-    const people: { x: number; z: number; low: number; high: number; radius: number }[] = [];
+    const people = this.peopleIn(physics);
+    if (people.length === 0) return;
+    const inSomebody = (x: number, y: number, z: number): boolean =>
+      people.some((one) => Math.hypot(x - one.x, y - Math.min(one.high, Math.max(one.low, y)), z - one.z) < one.radius + BALL_RADIUS);
+    const local = this.local;
+    const caught: number[] = [];
+    for (let i = 0; i < BALL_PIT_COUNT; i += 1) if (inSomebody(local[i * 3]!, local[i * 3 + 1]!, local[i * 3 + 2]!)) caught.push(i);
+    if (caught.length === 0) return;
+    this.putOnHeap(caught, inSomebody);
+  }
+
+  /** Every body in the pit or just over it, in its frame: a line from `low` to `high`, `radius` thick, with its `feet` under that. */
+  private peopleIn(physics: Physics): (InHeap & { readonly low: number; readonly high: number; readonly radius: number })[] {
+    const people: (InHeap & { low: number; high: number; radius: number })[] = [];
     physics.forEachBodily((collider) => {
       const p = collider.translation();
       _v.set(p.x, p.y, p.z).applyMatrix4(this.toLocal);
       if (Math.hypot(_v.x, _v.z) > BALL_PIT_WALL_FOOT_RADIUS + 1 || Math.abs(_v.y) > BALL_PIT_WALL_HEIGHT + 3) return;
       // A capsule stands along the pit's up, near enough; a slider's pieces are as good as round.
       const capsule = collider.shapeType() === physics.R.ShapeType.Capsule;
-      const radius = (capsule ? collider.radius() : SLIDER_ROUND) + BALL_RADIUS;
+      const radius = capsule ? collider.radius() : SLIDER_ROUND;
       const half = capsule ? collider.halfHeight() : 0;
-      people.push({ x: _v.x, z: _v.z, low: _v.y - half, high: _v.y + half, radius });
+      people.push({ x: _v.x, z: _v.z, low: _v.y - half, high: _v.y + half, radius, feet: _v.y - half - radius });
     });
-    if (people.length === 0) return;
-    const inSomebody = (x: number, y: number, z: number): boolean =>
-      people.some((one) => Math.hypot(x - one.x, y - Math.min(one.high, Math.max(one.low, y)), z - one.z) < one.radius);
-    const local = this.local;
-    const caught: number[] = [];
-    for (let i = 0; i < BALL_PIT_COUNT; i += 1) if (inSomebody(local[i * 3]!, local[i * 3 + 1]!, local[i * 3 + 2]!)) caught.push(i);
-    if (caught.length === 0) return;
-    this.putOnHeap(caught, inSomebody);
+    return people;
   }
 
   /**
@@ -1062,6 +1068,7 @@ export class BallPit {
     this.drawnSinceUpdate = false;
     this.updates += 1;
     if (this.unseenFor >= 0) this.unseenFor += dt;
+    if (this.farShare > 0 && isDrawn(this.group)) this.farHeap.partFor(this.peopleIn(physics));
     if (this.stopped) {
       this.keepStopped(physics);
       return;

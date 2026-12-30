@@ -12,7 +12,7 @@
  * 2. **Far off**: the heap kicked as hard as a child can, then the camera taken
  *    away. From the next step on no ball's body moves, no ball is drawn, the
  *    dome is, and two children playing in the pit wake nothing; they stand on
- *    its floor. A child's kick is still answered.
+ *    its floor, and the dome dips round them. A child's kick is still answered.
  * 3. **Near again**: all {@link BALL_PIT_COUNT} balls drawn, in the bowl, at
  *    rest, clear of whoever stands there, and none thrown.
  * 4. **To and fro {@link TIMES} times**, kicked each time, children in it: no
@@ -25,7 +25,8 @@
  * Shown red, 30 December 2026, park 5: with `stopPhysics` never called for the
  * size on the screen, 1 and 2 (1100 awake, one moved 10.7 m in 2 s); with
  * `meetLoose` and `keepStopped` left out, 2; with `clearOfPeople` left out, 3
- * (9 balls inside a child).
+ * (9 balls inside a child); with `partFor` left out, 2 (the dome 1.78 m up a
+ * child 1.3 m tall, 1.03 m with it).
  */
 import './headless-canvas.mjs';
 import { InstancedMesh, type Mesh, PerspectiveCamera, Quaternion, Vector3 } from 'three';
@@ -41,6 +42,8 @@ const DT = 1 / 60;
 const TIMES = 20;
 /** A ball that has been thrown goes faster than this, metres a second: falling into a gap, one does under 4.5. */
 const THROWN = 5;
+/** The dome comes no higher on a child 1.3 m tall in it, metres: her eyes are out of it. */
+const EYES = 1.1;
 /** The lenses the switch is looked for with, degrees: about the walking camera's and a ride's. */
 const LENSES = [15, 86] as const;
 
@@ -125,6 +128,17 @@ const missing = (): number => inner.bodies.filter((body) => !body.isEnabled()).l
 const drawnOff = (): number => Math.max(...bodyPlaces().map((p, i) => p.distanceTo(pit.ballPosition(i, new Vector3()))));
 const stood = (): number => Math.max(...children.map((child) => Math.abs(child.feet.clone().applyMatrix4(toLocal).y + BALL_PIT_DEPTH))); // flat-ok: in the pit's own frame
 
+/** How far up a child the dome comes, metres over her feet: the corners of it within 0.4 m of her. */
+const upTo = (): number => {
+  const corners = inner.farHeap.mesh.geometry.getAttribute('position');
+  let top = 0;
+  for (const child of children) {
+    const c = child.feet.clone().applyMatrix4(toLocal);
+    for (let v = 0; v < corners.count; v += 1) if (Math.hypot(corners.getX(v) - c.x, corners.getZ(v) - c.z) < 0.4) top = Math.max(top, corners.getY(v) - c.y); // flat-ok: in the pit's own frame
+  }
+  return top;
+};
+
 console.log(`check:ball-pit-far — park ${seed}, ${BALL_PIT_COUNT} balls`);
 // She stands well off from the pit, on foot.
 const off = inPit(45, 0, 0);
@@ -184,16 +198,19 @@ function goFar(what: string, view: () => void, dome: boolean): void {
   const before = bodyPlaces();
   let awake = 0;
   let furthest = 0;
+  let covered = 0;
   for (let t = 0; t < 2; t += DT) {
     frame();
     furthest = Math.max(furthest, most(before, bodyPlaces()));
     awake = Math.max(awake, inner.bodies.filter((body) => !body.isSleeping()).length);
     sunk = Math.max(sunk, stood());
+    covered = Math.max(covered, upTo());
   }
   const answered = kick();
-  console.log(`2. ${what}: in 2 s with two children running through it a ball's body moved ${(furthest * 1000).toFixed(1)} mm at most, ${awake} ever awake; ${ballsDrawn()} balls drawn, the dome ${inner.farHeap.mesh.visible ? 'is' : 'is not'}; the children's feet ${(sunk * 1000).toFixed(0)} mm off the floor at most; a kick answers ${answered}`);
+  console.log(`2. ${what}: in 2 s with two children running through it a ball's body moved ${(furthest * 1000).toFixed(1)} mm at most, ${awake} ever awake; ${ballsDrawn()} balls drawn, the dome ${inner.farHeap.mesh.visible ? 'is' : 'is not'}; the children's feet ${(sunk * 1000).toFixed(0)} mm off the floor at most${dome ? `, the dome up to ${covered.toFixed(2)} m on them` : ''}; a kick answers ${answered}`);
   must(furthest === 0 && awake === 0, `${what}: ${awake} balls awake, one moved ${(furthest * 1000).toFixed(1)} mm`);
   if (dome) must(ballsDrawn() === 0 && inner.farHeap.mesh.visible, `${what}: ${ballsDrawn()} balls drawn, the dome ${inner.farHeap.mesh.visible ? '' : 'not '}drawn`);
+  if (dome) must(covered > 0 && covered < EYES, `${what}: the dome comes ${covered.toFixed(2)} m up a child in it, over her eyes`);
   must(sunk < 0.1, `${what}: a child in the pit stands ${sunk.toFixed(2)} m off its floor`);
   must(answered > 0, `${what}: a child's kick finds no balls`);
 }
