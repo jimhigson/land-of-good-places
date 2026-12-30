@@ -972,7 +972,7 @@ async function runEngine(
     // itself again (`index.html`), or nothing of the game ever runs.
     server.drop = '/assets/InputSystem-';
     await page.goto(PAGE, { waitUntil: 'load' });
-    await until(20_000, (r) => r.controller !== 'none' || seen.boots.length > 0);
+    await until(20_000, () => seen.boots.length > 0);
     assert(server.drop === null, '1. no first file was asked for by the name dropped, so a dropped one was not exercised');
     assert(seen.boots.length > 0, '1. one of the first files was dropped once, and her game never started');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
