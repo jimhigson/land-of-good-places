@@ -35,7 +35,7 @@ import type { InteriorControls } from '../building';
 import type { LevelConnectors } from '../levelConnectors';
 import { groundUnder } from '../building/ground';
 import type { LiftPanelSource } from '../building/liftRide';
-import { interiorMaterial, softMaterial } from '../building/parts';
+import { INTERIOR_LIFT, interiorMaterial, softMaterial } from '../building/parts';
 import {
   basinParts,
   buildBasin,
@@ -50,6 +50,7 @@ import {
 import { highlightObject, type HighlightTarget } from '../highlight';
 import { livePicture, type ModelThing } from '../../ui/thingIcon';
 import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
+import { joinWalls, wallRun, wallSpan, type WallBlock } from '../joinedWalls';
 import { toonMaterial, solid, decal, inkTint } from '../../art/style/materials';
 import {
   BED_MATTRESS_TOP,
@@ -3462,77 +3463,49 @@ export class HotelInterior {
     // alcove it is the car's own floor plate (`fitLiftAlcove`).
     this.physics.solid(floor, 'mesh', 'hotel floor');
 
-    // Walls per side, minus the door and lift gaps, both visual and solid.
+    // **Every wall of the room is one skin** (Jim, 29 Dec 2026): the outer
+    // walls, the lift alcove's, the partitions and the suite's rainbow are said
+    // as blocks, and `joinedWalls.ts` draws the outside of all of them
+    // together. Each is its own solid, so what holds her is what is drawn.
+    const walls = new RoomWalls();
+    const hides = (side: 'north' | 'south' | 'east' | 'west'): boolean => room.nearWallsHidden === true && (side === 'south' || side === 'east');
     const sides = [
-      { side: 'north' as const, x1: -room.halfX, z1: -room.halfZ, x2: room.halfX, z2: -room.halfZ },
-      { side: 'south' as const, x1: -room.halfX, z1: room.halfZ, x2: room.halfX, z2: room.halfZ },
-      { side: 'west' as const, x1: -room.halfX, z1: -room.halfZ, x2: -room.halfX, z2: room.halfZ },
-      { side: 'east' as const, x1: room.halfX, z1: -room.halfZ, x2: room.halfX, z2: room.halfZ },
+      { side: 'north' as const, along: 'x' as const, at: -room.halfZ, end: room.halfX },
+      { side: 'south' as const, along: 'x' as const, at: room.halfZ, end: room.halfX },
+      { side: 'west' as const, along: 'z' as const, at: -room.halfX, end: room.halfZ },
+      { side: 'east' as const, along: 'z' as const, at: room.halfX, end: room.halfZ },
     ];
-    const wallMaterial = interiorMaterial(room.theme.wall);
-    for (const { side, x1, z1, x2, z2 } of sides) {
-      // Every wall is genuinely `room.wallHeight` tall now — issue #307, Jim
-      // playing the lobby: *"extend the walls upwards"*. The two the camera
-      // looks *through* (south, east) used to build shorter instead
-      // (`HotelRoom.nearWallHeight`, since removed) so the fixed rig could see
-      // past them; that made the room's own walls visibly stop short of its
-      // true height. See `HotelRoom.nearWallsHidden` for what replaced it.
-      const height = room.wallHeight;
-      const hideThisWall = room.nearWallsHidden === true && (side === 'south' || side === 'east');
+    for (const { side, along, at, end } of sides) {
       const gap = room.gaps[side];
-      const along = side === 'north' || side === 'south' ? 'x' : 'z';
-      const from = along === 'x' ? x1 : z1;
-      const to = along === 'x' ? x2 : z2;
       // The shared span arithmetic — `world/wallRuns.ts`, the same owner the
       // castle's storeys use.
-      const spans = segmentsMinusGaps(from, to, gap ? [gap] : []);
+      const spans = segmentsMinusGaps(-end, end, gap ? [gap] : []);
       // Every pane this side declares, clipped to the wall's own solid spans
-      // below — so a window can never end up floating across a doorway, and
+      // — so a window can never end up floating across a doorway, and
       // `layout.ts` never has to repeat where the doorways are. Panes clip to
       // the *logical* spans, never the corner-closed ones — a pane slid past
       // the room's half-extent would glaze the inside of a corner pillar.
       this.glazeWall(shell, room, side, spans);
-
-      // North and south take the corners; east and west butt between them —
-      // `wallRuns.ts`'s rule. Before this, all four walls stopped at the
-      // room's half-extent (the perpendicular wall's centre line), leaving an
-      // empty see-through column half a wall square at every outer corner:
-      // Jim's "the walls don't abut each other properly". Only the drawn box
-      // is extended; the collider keeps the logical span, which changes
-      // nothing a child can reach.
-      const cornered =
-        along === 'x' ? cornerClosedSpans(spans, from, to, WALL_HALF_DEPTH) : spans;
+      // North and south take the corners — `wallRuns.ts`'s rule.
+      // West and east run to the corner's far face as well, where the wall
+      // they meet is drawn when they are: their solids end where the drawing does.
+      const reach = (z: 'north' | 'south'): number => (hides(z) === hides(side) ? WALL_HALF_DEPTH : 0);
+      const cornered = along === 'x'
+        ? cornerClosedSpans(spans, -end, end, WALL_HALF_DEPTH)
+        : spans.map(([a, b]) => [a === -end ? a - reach('north') : a, b === end ? b + reach('south') : b] as const);
       // The lobby's south wall is drawn back from the front door by the
       // doorway frame's posts, which stand where its ends were (`doorFrames.ts`).
-      const exitGap = room === LOBBY && side === 'south' ? gap : undefined;
-      const drawn = exitGap ? drawnClearOfFrame(cornered, exitGap, 'hotel') : cornered;
-
-      for (const [index, [a, b]] of spans.entries()) {
+      const drawn = room === LOBBY && side === 'south' && gap ? drawnClearOfFrame(cornered, gap, 'hotel') : cornered;
+      // **Hidden, not shortened, not faded.** Every wall is `room.wallHeight`
+      // tall (issue #307: *"extend the walls upwards"*); the two the camera
+      // looks through are not drawn in a room that says so
+      // (`HotelRoom.nearWallsHidden`), and are as solid as any other.
+      const hidden = hides(side);
+      const rainbow = room === SUITE ? suiteRainbow(side) : [];
+      for (const [a, b] of drawn) {
         if (b - a < 0.05) continue;
-        const [drawnA, drawnB] = drawn[index] ?? [a, b];
-        const length = drawnB - drawnA;
-        const mid = (drawnA + drawnB) / 2;
-        const wall = solid(
-          new Mesh(
-            along === 'x'
-              ? new BoxGeometry(length, height, WALL_HALF_DEPTH * 2)
-              : new BoxGeometry(WALL_HALF_DEPTH * 2, height, length),
-            wallMaterial,
-          ),
-        );
-        wall.name = 'hotel.wall';
-        wall.position.set(along === 'x' ? mid : x1, height / 2, along === 'x' ? z1 : mid);
-        // **Hidden, not shortened, not faded.** `mesh.visible = false` drops
-        // the wall from every render pass — colour and shadow both — while
-        // leaving its name and geometry alone, so probes 15/18/19 (corner
-        // abutment, partition ends, rug clearance) keep seeing it exactly as
-        // if it were drawn. Its solid below is the same either way: a hidden
-        // wall is still a wall, just not one the fixed isometric rig is ever
-        // shown.
-        if (hideThisWall) wall.visible = false;
-        shell.add(wall);
-        // Solid as drawn, hidden or not — a hidden wall is still a wall.
-        this.physics.solid(wall, 'box', 'hotel wall');
+        const block = wallSpan({ along, at, half: WALL_HALF_DEPTH, top: room.wallHeight, colour: room.theme.wall, lift: INTERIOR_LIFT }, a, b);
+        walls.add([block, ...rainbow], 'hotel wall', hidden ? 'hidden' : 'shown');
       }
     }
 
@@ -3549,35 +3522,18 @@ export class HotelInterior {
     // The lift alcove: three walls poking out of the west gap, so the "car"
     // is a little crystal room of its own.
     if (room.liftZ !== null) {
-      const ax = -room.halfX;
-      const depth = LIFT_ALCOVE_DEPTH;
-      // The back wall runs 0.2 m (its own half-thickness) past each side wall,
-      // closing the alcove's outer corners the same way `cornerClosedSpans`
-      // closes the room's — one wall owns each corner, no notch, no doubled
-      // box.
-      for (const [x1, z1, x2, z2] of [
-        [ax - depth, room.liftZ - 1.7, ax, room.liftZ - 1.7],
-        [ax - depth, room.liftZ + 1.7, ax, room.liftZ + 1.7],
-        [ax - depth, room.liftZ - 1.9, ax - depth, room.liftZ + 1.9],
-      ] as const) {
-        const wall = solid(
-          new Mesh(
-            x1 === x2
-              ? new BoxGeometry(0.4, room.wallHeight, Math.abs(z2 - z1))
-              : new BoxGeometry(Math.abs(x2 - x1), room.wallHeight, 0.4),
-            interiorMaterial(room.theme.trim),
-          ),
-        );
-        wall.name = 'hotel.wall';
-        wall.position.set((x1 + x2) / 2, room.wallHeight / 2, (z1 + z2) / 2);
-        shell.add(wall);
-        this.physics.solid(wall, 'box', 'hotel wall');
-      }
+      const back = -room.halfX - LIFT_ALCOVE_DEPTH;
+      const look = { half: 0.2, top: room.wallHeight, colour: room.theme.trim, lift: INTERIOR_LIFT };
+      // The back wall runs its own half-thickness past each side wall, closing the alcove's outer corners.
+      walls.add([wallSpan({ along: 'x', at: room.liftZ - 1.7, ...look }, back, -room.halfX)], 'hotel wall', 'lift');
+      walls.add([wallSpan({ along: 'x', at: room.liftZ + 1.7, ...look }, back, -room.halfX)], 'hotel wall', 'lift');
+      walls.add([wallSpan({ along: 'z', at: back, ...look }, room.liftZ - 1.9, room.liftZ + 1.9)], 'hotel wall', 'lift');
       this.fitLiftAlcove(shell, room, room.liftZ);
     }
 
     if (room.mezzanine) this.buildMezzanine(shell, room, room.mezzanine);
-    if (room.partitions) this.partitionRoom(shell, room, room.partitions);
+    if (room.partitions) this.partitionRoom(walls, room, room.partitions);
+    walls.build(shell, this.physics);
   }
 
   /**
@@ -3596,7 +3552,7 @@ export class HotelInterior {
    * them stands between the camera and something.
    */
   private partitionRoom(
-    shell: Group,
+    walls: RoomWalls,
     room: HotelRoom,
     partitions: readonly SuitePartition[],
   ): void {
@@ -3604,41 +3560,20 @@ export class HotelInterior {
     const half = SUITE_DOOR_WIDTH / 2;
 
     for (const wall of partitions) {
-      // Doorways become the gaps between the solid spans — the same shared
-      // arithmetic (`world/wallRuns.ts`) the outer walls and the castle use.
-      // No corner-closing here: a partition's ends stop on a perpendicular
-      // wall's centre line and its box already reaches half a thickness into
-      // that wall's own band, so the joint is solid masonry as built.
-      const spans = segmentsMinusGaps(
-        wall.from,
-        wall.to,
-        wall.doors.map((door) => [door - half, door + half] as const),
-      );
-
-      for (const [a, b] of spans) {
-        if (b - a < 0.05) continue;
-        const mid = (a + b) / 2;
-        const alongX = wall.along === 'x';
-        const panel = solid(
-          new Mesh(
-            alongX
-              ? new BoxGeometry(b - a, height, SUITE_PARTITION_HALF * 2)
-              : new BoxGeometry(SUITE_PARTITION_HALF * 2, height, b - a),
-            interiorMaterial(room.theme.wall),
-          ),
-        );
-        panel.name = 'hotel.wall';
-        panel.position.set(alongX ? mid : wall.at, height / 2, alongX ? wall.at : mid);
-        shell.add(panel);
-        this.physics.solid(panel, 'box', 'hotel partition');
+      // Its ends are given as the crossing wall's centre line; it goes on to
+      // that wall's far face, so where two partitions' ends meet the corner is whole.
+      const { along, at, from, to } = wall;
+      const gaps = wall.doors.map((door) => [door - half, door + half] as const);
+      for (const block of wallRun({ along, at, from, to, past: SUITE_PARTITION_HALF, half: SUITE_PARTITION_HALF, gaps, top: height, colour: room.theme.wall, lift: INTERIOR_LIFT })) {
+        walls.add([block], 'hotel partition');
         // Guests never come in here (the suite is yours — `HotelGuests`' roster
         // says so), but the keep-out is registered anyway: it costs one entry
         // and it means a future roster change cannot put somebody in a wall.
         this.props.footprint(room, {
-          x: alongX ? mid : wall.at,
-          z: alongX ? wall.at : mid,
-          halfX: alongX ? (b - a) / 2 : SUITE_PARTITION_HALF,
-          halfZ: alongX ? SUITE_PARTITION_HALF : (b - a) / 2,
+          x: (block.minX + block.maxX) / 2,
+          z: (block.minZ + block.maxZ) / 2,
+          halfX: (block.maxX - block.minX) / 2,
+          halfZ: (block.maxZ - block.minZ) / 2,
           top: height,
           solid: false,
         });
@@ -3973,6 +3908,13 @@ export class HotelInterior {
     if (height <= 0) return;
     const centreY = (plan.sill + plan.head) / 2;
 
+    // The face against the wall is never seen, so it is not made: a box's faces are +x, -x, +y, -y, +z, -z, six indices each.
+    const back = (alongX ? 4 : 0) + (inward > 0 ? 1 : 0);
+    const backless = (box: BoxGeometry): BoxGeometry => {
+      box.setIndex([...box.getIndex()!.array].filter((_, i) => Math.floor(i / 6) !== back));
+      box.clearGroups();
+      return box;
+    };
     const glassMaterial = toonMaterial(PALETTE.glassTint, { emissive: PALETTE.glassTint, emissiveIntensity: 0.92 });
     const glowMaterial = toonMaterial(PALETTE.blossomWhite, { emissive: room.theme.glow, emissiveIntensity: 0.42 });
 
@@ -3986,17 +3928,17 @@ export class HotelInterior {
 
         const glow = decal(
           new Mesh(
-            alongX
+            backless(alongX
               ? new BoxGeometry(width + GLOW_MARGIN * 2, height + GLOW_MARGIN * 2, 0.06)
-              : new BoxGeometry(0.06, height + GLOW_MARGIN * 2, width + GLOW_MARGIN * 2),
+              : new BoxGeometry(0.06, height + GLOW_MARGIN * 2, width + GLOW_MARGIN * 2)),
             glowMaterial,
           ),
         );
         const pane = decal(
           new Mesh(
-            alongX
+            backless(alongX
               ? new BoxGeometry(width, height, 0.14)
-              : new BoxGeometry(0.14, height, width),
+              : new BoxGeometry(0.14, height, width)),
             glassMaterial,
           ),
         );
@@ -4979,57 +4921,6 @@ export class HotelInterior {
 
   private dressSuite(): void {
     const shell = this.roomShell(SUITE);
-
-    // Rainbow bands round the walls — "the room is rainbow coloured, only
-    // for the top room" — six stripes, the game's own rainbow.
-    //
-    // `ART.rainbow`, not six hand-typed hexes: they were six near-copies of
-    // it, and ART_DIRECTION §5's rule against a second definition of a colour
-    // the game already names is exactly the "two definitions kept in step by
-    // hand" trap CLAUDE.md opens with. The rug and the blankets below take the
-    // same six, so the suite is one rainbow rather than three.
-    // **The north run is broken around the windows.** The bands span y 0.43 to
-    // 2.87 and the suite's three north panes sit at 1.5–2.6, so an unbroken
-    // run would paint the rainbow straight across the glass — the stripes are
-    // `decal`s 5 cm proud of a pane that is itself 5 cm proud of the wall, so
-    // it would genuinely be a rainbow drawn over a window rather than a
-    // z-fight. Threading them through the wall's clear spans keeps both, which
-    // is the whole reason the panes are declared as data: the spans below are
-    // worked out from `SUITE.windows` rather than typed out beside it, so
-    // moving a window moves the gaps in the rainbow.
-    const panes = SUITE.windows.north;
-    const clearSpans: [number, number][] = [];
-    if (panes) {
-      let cursor = -SUITE.halfX + 0.15;
-      for (const at of [...panes.at].sort((a, b) => a - b)) {
-        clearSpans.push([cursor, at - panes.width / 2 - 0.15]);
-        cursor = at + panes.width / 2 + 0.15;
-      }
-      clearSpans.push([cursor, SUITE.halfX - 0.15]);
-    } else {
-      clearSpans.push([-SUITE.halfX + 0.15, SUITE.halfX - 0.15]);
-    }
-
-    ART.rainbow.forEach((colour, index) => {
-      const y = 0.6 + index * 0.42;
-      const material = toonMaterial(colour);
-      // North, in the clear spans only.
-      for (const [a, b] of clearSpans) {
-        if (b - a < 0.3) continue;
-        const stripe = decal(new Mesh(new BoxGeometry(b - a, 0.34, 0.12), material));
-        stripe.position.set((a + b) / 2, y, -SUITE.halfZ + 0.4);
-        shell.add(stripe);
-      }
-      // South and east, which have no windows and run unbroken.
-      for (const [w, d, x, z] of [
-        [SUITE.halfX * 2 - 0.3, 0.12, 0, SUITE.halfZ - 0.4],
-        [0.12, SUITE.halfZ * 2 - 0.3, SUITE.halfX - 0.4, 0],
-      ] as const) {
-        const stripe = decal(new Mesh(new BoxGeometry(w, 0.34, d), material));
-        stripe.position.set(x, y, z);
-        shell.add(stripe);
-      }
-    });
 
     // **One bed per bedroom now.** The suite is four rooms (Jim, 7 August
     // 2026), so the three beds that used to stand in a row along one wall get
@@ -6806,3 +6697,81 @@ function paintYours(plaque: Mesh): void {
   ctx.fillText('yours', 128, 66);
   plaque.material = toonMaterial(0xffffff, { map: glbCanvasTexture(canvas) });
 }
+
+/** The walls of one room as they are said, to be built together: one skin drawn, one never drawn, and a solid a block. */
+class RoomWalls {
+  private readonly walls = {
+    shown: [] as { readonly blocks: readonly WallBlock[]; readonly what: string }[],
+    /** The lift's shaft: its own colour, and out of the picture for most of a big room, so it is drawn on its own, from the wall out. */
+    lift: [] as { readonly blocks: readonly WallBlock[]; readonly what: string }[],
+    /** Solid, and never drawn. */
+    hidden: [] as { readonly blocks: readonly WallBlock[]; readonly what: string }[],
+  };
+
+  /** One wall, one solid: a block, or a block and what stands proud of it. */
+  add(blocks: readonly WallBlock[], what: string, where: 'shown' | 'lift' | 'hidden' = 'shown'): void {
+    this.walls[where].push({ blocks, what });
+  }
+
+  build(shell: Group, physics: Physics): void {
+    const { shown, lift, hidden } = this.walls;
+    const blocksOf = (list: readonly { readonly blocks: readonly WallBlock[] }[]): WallBlock[] => list.flatMap(({ blocks }) => [...blocks]);
+    for (const [list, beside, after] of [[shown, [], lift], [lift, shown, []], [hidden, [...shown, ...lift], []]] as const) {
+      for (const piece of piecesOf(list)) {
+        const skin = solid(new Mesh(joinWalls(blocksOf(piece), blocksOf(beside), blocksOf(after)), toonMaterial(0xffffff, { vertexColors: true, lift: true })));
+        skin.name = 'hotel.wall';
+        skin.visible = list !== hidden;
+        shell.add(skin);
+        for (const { blocks, what } of piece) physics.solidPart(skin, joinWalls(blocks), blocks.length === 1 ? 'box' : 'mesh', what);
+      }
+    }
+  }
+}
+
+/**
+ * Walls sorted into the pieces that hang together: every wall that touches
+ * another is in its piece, and is drawn in one skin with it. Pieces standing
+ * apart are drawn apart, so the ones out of the picture cost nothing.
+ */
+function piecesOf<T extends { readonly blocks: readonly WallBlock[] }>(walls: readonly T[]): T[][] {
+  const touch = (a: WallBlock, b: WallBlock): boolean =>
+    a.minX <= b.maxX + 1e-4 && b.minX <= a.maxX + 1e-4 && a.minZ <= b.maxZ + 1e-4 && b.minZ <= a.maxZ + 1e-4 && (a.bottom ?? 0) <= b.top + 1e-4 && (b.bottom ?? 0) <= a.top + 1e-4;
+  let pieces: T[][] = [];
+  for (const wall of walls) {
+    const joins = (piece: readonly T[]): boolean => piece.some((other) => other.blocks.some((a) => wall.blocks.some((b) => touch(a, b))));
+    pieces = [...pieces.filter((piece) => !joins(piece)), [...pieces.filter(joins).flat(), wall]];
+  }
+  return pieces;
+}
+
+/**
+ * **The rainbow round the suite's walls** — "the room is rainbow coloured, only
+ * for the top room": six stripes of `ART.rainbow`, the game's own, one on top
+ * of the next, proud of the walls and part of them, turning the corners with
+ * them. (With a groove between each, every wall that met them had a comb cut in
+ * it: 916 triangles for the suite's walls, not 484.)
+ *
+ * The north run stops either side of each window, worked out from
+ * `SUITE.windows`, so moving a window moves the gap in the rainbow. The west
+ * wall, with the front door in it, has none.
+ */
+function suiteRainbow(side: 'north' | 'south' | 'east' | 'west'): WallBlock[] {
+  const panes = SUITE.windows.north;
+  const gaps = (panes?.at ?? []).map((at) => [at - panes!.width / 2 - 0.15, at + panes!.width / 2 + 0.15] as const);
+  const runs = {
+    north: { along: 'x', at: -SUITE.halfZ, inward: 1, end: SUITE.halfX, gaps },
+    south: { along: 'x', at: SUITE.halfZ, inward: -1, end: SUITE.halfX, gaps: [] },
+    east: { along: 'z', at: SUITE.halfX, inward: -1, end: SUITE.halfZ, gaps: [] },
+  } as const;
+  if (side === 'west') return [];
+  const { along, at, inward, end, gaps: cut } = runs[side];
+  return ART.rainbow.flatMap((colour, index) => {
+    const bottom = index === 0 ? 0.43 : 0.39 + index * 0.42;
+    const top = index === ART.rainbow.length - 1 ? 2.87 : 0.81 + index * 0.42;
+    // From the wall's middle to the stripe's face, and along it to the faces of the walls it meets.
+    return wallRun({ along, at: at + (inward * SUITE_RAINBOW_FACE) / 2, half: SUITE_RAINBOW_FACE / 2, from: WALL_HALF_DEPTH - end, to: end - WALL_HALF_DEPTH, gaps: cut, bottom, top, colour });
+  });
+}
+
+/** How far the suite's stripes' faces stand off the walls' centre lines: the wall's half-thickness and 0.21 m. Her wardrobe's back is 4 cm in front (`SUITE_WARDROBE.backZ`). */
+const SUITE_RAINBOW_FACE = 0.46;
