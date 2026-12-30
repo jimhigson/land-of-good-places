@@ -8,6 +8,7 @@ import {
   type StationRoute,
   type StationWorld,
 } from '../../../src/world/coaster/cruiserStation';
+import { PATH_GRADE_MOST, steepestAlong } from '../../../src/world/gentleGround';
 import { STATION_APPROACH_WIDTH, stationGround, stationWalks, type StationWalks, type WalkPoint } from '../../../src/world/coaster/stationWalks';
 import { PATH_KERB_OVERHANG } from '../../../src/core/constants';
 import { drawnSamplesFor } from '../../../src/world/pathGraph';
@@ -227,7 +228,13 @@ function refusal(
         }
       }
     }
-    return null;
+    return walkClimbs(way);
   }, (paving, side) => approachPavingRefusal(paving, side, world));
   return walks;
+}
+
+/** Whether her walk to the station goes up or down a bank no path may, said, or null. */
+export function walkClimbs(way: readonly WalkPoint[]): string | null {
+  const { grade, x, z } = steepestAlong(way);
+  return grade > PATH_GRADE_MOST ? `climbs ${(grade * 100).toFixed(1)}% at (${x.toFixed(1)}, ${z.toFixed(1)})` : null;
 }

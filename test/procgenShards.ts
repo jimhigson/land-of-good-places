@@ -116,6 +116,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // The banquet's crowd shares the park crowd's far levels: milliseconds.
     'test/lazy/crowdLodTwins.test.ts',
     'test/lazy/hotelKitSplit.test.ts',
+    'test/bridgeJoints.test.ts',
+    'test/needlessRibbons.test.ts',
     'test/parkChangingSwitches.test.ts',
     'test/season.test.ts',
     'test/parkSolveBounded.test.ts',
@@ -218,6 +220,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/hotel/wardrobe-holds-her-clothes.test.ts',
     // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
     'test/balloonEye.test.ts',
+    'test/world/skyline.test.ts',
   ],
 ];
 

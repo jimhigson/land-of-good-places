@@ -2,7 +2,7 @@ import { Group, Matrix4, Quaternion, Vector3, type Object3D } from 'three';
 import { createPicnicPiece, type PicnicPiece } from '../../art/models/picnicArea';
 import type { Physics } from '../../physics/Physics';
 import type { SolidShape } from '../../physics/solids';
-import { groundPoint, terrainHeight } from '../terrain';
+import { groundPoint, terrainHeight, terrainNormal, upAt } from '../terrain';
 import { faceOnGround } from '../up';
 import type { PicnicSite } from './site';
 import { BENCH_HALF_DEPTH, seatsOf, TABLE_TOP, type Spot } from './picnicPlan';
@@ -63,6 +63,17 @@ export interface PicnicSeat extends PicnicPlace {
   readonly stand: PicnicPlace;
 }
 
+/** What lies or stands on four corners goes with the slope of the lawn under it; what stands on a post is plumb. */
+const LEANS_WITH_THE_LAWN: ReadonlySet<PicnicPiece> = new Set(['table', 'rug', 'basket', 'rockets']);
+const _plumb = new Vector3();
+const _lawn = new Vector3();
+const _lean = new Quaternion();
+
+function leanWithTheLawn(root: Object3D): void {
+  const { x, y, z } = root.position;
+  root.quaternion.premultiply(_lean.setFromUnitVectors(upAt(x, y, z, _plumb), terrainNormal(x, z, _lawn)));
+}
+
 /** Between a bench's outer edge and her feet when she gets up off it, metres. */
 const STAND_OFF = 0.87;
 
@@ -92,6 +103,7 @@ export class PicnicArea {
       root.name = `fireworksPicnic:${piece}`;
       root.position.set(x, terrainHeight(x, z), z);
       faceOnGround(root, site.facing + turn);
+      if (LEANS_WITH_THE_LAWN.has(piece)) leanWithTheLawn(root);
       (piece === 'table' ? this.tables : this.group).add(root);
       this.makeSolid(physics, root);
       return root;

@@ -245,6 +245,12 @@ import { onRailRaceStationPlatform } from '../src/world/railRace/station.ts';
  *   must find a hat through it.
  * - `shove-throws` (line): the crowd's shove fifteen times as strong — clause
  *   13's shove onto a station's bench must find her thrown clear.
+ * - `held-on-top` (park): once she is up on a low wall in clause 9, held where she
+ *   stands for a fifth of a second and then let go on over its end — a stop, not
+ *   a walk over it: clause 9 must say so.
+ * - `pushed-round` (park): once she is up on a low wall in clause 9, put down on the
+ *   ground past its end to go on from there — she went round it, not over it:
+ *   clause 9 must say so.
  * - `enclosures-shut` (core): the 9 Dec ruling taken away — the five enclosures she
  *   may climb into are failures again, so the reptile house's clause must go red.
  */
@@ -266,7 +272,7 @@ const PROOFS = [
   'no-headroom', 'auto-hop', 'tall-step', 'low-step', 'clock-step', 'spawn-highest', 'walled-tunnels', 'low-vault',
   'train-ignores-her', 'train-ignores-pets', 'train-ignores-npcs', 'platform-holds-train', 'pets-count-aboard', 'pets-stay-out', 'child-left-on-line',
   'ghost-train', 'frozen-train', 'train-ignores-on-top', 'train-blind-mid-jump', 'train-ignores-her-line', 'no-hold', 'riders-ghosts', 'riders-push-her',
-  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
+  'put-down-in-train', 'soft-canopy', 'low-canopy', 'shove-throws', 'enclosures-shut', 'held-on-top', 'pushed-round', 'knife-everywhere', 'no-ceilings', 'low-ceilings', 'wide-kerb', 'high-lid',
 ] as const;
 if (PROVE && !(PROOFS as readonly string[]).includes(PROVE)) {
   console.error(`check:solids: SOLIDS_PROVE is one of ${PROOFS.join(', ')}, not '${PROVE}'`);
@@ -1715,8 +1721,19 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   const SHELF = 0.1;
   /** A first level within a step of her feet that holds her middle for less than this is a knife-edge: climbed or held, either (a sofa's seat). */
   const KNIFE = 0.25;
+  /** Did the last {@link walkIn} go over the wall across its end? For the note of which faces were so. */
+  let overAnEnd = false;
   const walkIn = (wall: Collider, line: WallLine, from: Stand, dx: number, dz: number, clock: () => number, sprint: boolean, nx: number, nz: number, top: number, step: boolean, askCrowd = true): Outcome => {
     girl.place(from);
+    overAnEnd = false;
+    // From when she is first up on this wall: the way she has come on along her walk, the least of her pace in any
+    // frame of it, whether her feet have been on nothing else, and whether her middle has been over the wall itself.
+    let up = false;
+    let comeOn = 0;
+    let keptOn = true;
+    let onlyOnIt = true;
+    let middleOver = false;
+    let heldFor = PROVE === 'held-on-top' ? 0.2 : 0;
     const sideOf = (x: number, z: number): number => (x - line.cx) * nx + (z - line.cz) * nz;
     const startSide = sideOf(from.x, from.z);
     // **By steps, or in one**: the most she rose in a single frame with her feet on something at both ends of it
@@ -1729,14 +1746,35 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     for (let elapsed = 0; elapsed < 2; ) {
       const step = clock();
       elapsed += step;
+      const holding = up && heldFor > 0;
+      if (holding) heldFor -= step;
+      const heldAt = holding ? { ...girl.feet } : null;
       stepHer(girl, step, dx, dz, sprint);
+      // Put back where she was: letting go of the stick is no stop, she runs on across a table's end (0.4 m) by herself.
+      if (heldAt) girl.place(heldAt);
       const p = girl.real.position;
+      const cameOn = p.x * dx + p.z * dz;
+      if (up && cameOn - comeOn < 0.5 * PLAYER_MAX_SPEED * step) keptOn = false;
+      comeOn = cameOn;
       const now = altitudeAt(p.x, p.y, p.z);
       if (!girl.airborne && wasGrounded) snap = Math.max(snap, now - before);
       before = now;
       wasGrounded = !girl.airborne;
       if (girl.airborne) continue;
-      if (girl.on().collider === wall && now >= top - SHELF) return climbed();
+      const onIt = girl.on().collider === wall;
+      if (onIt && now >= top - SHELF) return climbed();
+      if (up && !onIt) onlyOnIt = false;
+      if (onIt && Math.abs(sideOf(p.x, p.z)) <= line.halfWidth) middleOver = true;
+      if (onIt && !up) {
+        up = true;
+        if (PROVE === 'pushed-round') {
+          const end = Math.sign((p.x - line.cx) * line.ux + (p.z - line.cz) * line.uz) * (line.half + PLAYER_RADIUS + 0.2);
+          const beside = sideOf(p.x, p.z);
+          const round = standsHere(line.cx + line.ux * end + nx * beside, line.cz + line.uz * end + nz * beside);
+          if (round) girl.place(round);
+          comeOn = girl.real.position.x * dx + girl.real.position.z * dz;
+        }
+      }
       if (sideOf(p.x, p.z) * startSide < 0 && Math.abs(sideOf(p.x, p.z)) > line.halfWidth + 0.05) {
         // **Past its end she went round it, not over it**: held at the face, she slid along it and off its end. A
         // face asked near an end has her body overlapping the end (the asks run to 0.8 of the half-length, nearer the
@@ -1745,7 +1783,18 @@ if (spacesInPart.length && !SKIP_CENSUS) {
         // six she reached the end and came round: the shop counter in the castle's mall (606.4, 594.2) and a garden
         // wall's coping on park 5 (85.7, 31.1), each 'up' at a 120 fps sprint and 'stopped' at the other eleven
         // (13 Dec 2026). The face never put her up; it held her.
-        if (Math.abs((p.x - line.cx) * line.ux + (p.z - line.cz) * line.uz) > line.half) return 'stopped';
+        //
+        // **Unless she crossed the wall on top of it.** Up on it near its end she hangs half over that end, and her round
+        // body rests lower on the edge than its top (0.15 m, a picnic table's end), so she never reads as at its top; at
+        // 30 fps at a sprint she ran up onto the table, across its end and off the far side and was called stopped (30 Dec
+        // 2026, seed 5). It is over it only if she stood on this wall with her middle over it, stood on nothing else from
+        // getting up to its far side, and came on at half her walk or better in every frame of that. Held on top
+        // (`SOLIDS_PROVE=held-on-top`) or put round its end (`pushed-round`), she is still 'stopped'.
+        if (Math.abs((p.x - line.cx) * line.ux + (p.z - line.cz) * line.uz) > line.half) {
+          if (!(up && middleOver && onlyOnIt && keptOn)) return 'stopped';
+          overAnEnd = true;
+          return climbed();
+        }
         return climbed();
       }
     }
@@ -1820,6 +1869,8 @@ if (spacesInPart.length && !SKIP_CENSUS) {
   };
   /** Faces held at as steps that, from where she was held, stand no lower than her step's band: each with its reading. */
   const tallerHeld = new Map<string, string>();
+  /** Every face she went over across the wall's end, never at its full height: once 'stopped', now 'up'. */
+  const crossedEnds = new Map<string, string>();
   /** How far apart, along her walk, her lifted body is asked whether another solid crowds her step. */
   const CROWD_SAMPLE = 0.05;
   /** A point's worth of body, for the floor straight under her middle. */
@@ -1917,6 +1968,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
           for (const sprint of [false, true]) {
             const start = { x: from.x + nx * side * phase, y: from.y, z: from.z + nz * side * phase };
             const outcome = walkIn(wall, line, start, -nx * side, -nz * side, clock, sprint, nx, nz, want === 'step' ? firstAlt : topAlt, want === 'step' && !knife);
+            if (overAnEnd && !crossedEnds.has(`${where}, ${sprint ? 'a sprint' : 'a walk'}`)) crossedEnds.set(`${where}, ${sprint ? 'a sprint' : 'a walk'}`, name);
             if (outcome === 'crowded' && !crowdedBy) crowdedBy = `${where} (${name}${sprint ? ', a sprint' : ''})`;
             const stoodOn = outcome === 'up' || outcome === 'steps';
             classes[sprint ? 'sprint' : 'walk'].add(want === 'edge' ? (stoodOn ? 'up' : 'held') : outcome === 'steps' ? 'up' : outcome);
@@ -1958,6 +2010,7 @@ if (spacesInPart.length && !SKIP_CENSUS) {
     say(edgeStood.length === 0, `${edgeFaces} faces of walls whose top is narrower than a foot (${FOOT_HALF_WIDTH * 2} m: a fence's rail, an edge and not a ledge), walked into at a walk and a sprint on ${CLOCKS.length} frame clocks: ${edgeStood.length} put her up on one${edgeStood.length ? ` — ${edgeStood.join('; ')}` : ''}${edgeFaces === 0 ? ' (none in this part: this asserts nothing here)' : ''}`);
     say(unsteady.length === 0, `every one of ${faces} faces got one answer on every frame clock at each speed (${runClimbs} where a run climbs and a walk is held): ${unsteady.length} did not${unsteady.length ? ` — ${unsteady.slice(0, 6).join('; ')}` : ''}`);
     note(`clause 9: ${tallerHeld.size} face(s) asked as steps, where she was held, stand no lower than her step's band over the floor she is held on (${BUILDING_STEP_UP - 0.05} m), so were not refused steps${tallerHeld.size ? ` — ${[...tallerHeld.values()].slice(0, 6).join('; ')}` : ''}`);
+    note(`clause 9: ${crossedEnds.size} face(s) at a speed were walked over across the wall's end, standing on it and never held${crossedEnds.size ? ` — ${[...crossedEnds].map(([face, clock]) => `${face} (${clock})`).join('; ')}` : ''}`);
     note(`clause 9: ${crowdedFaces} step-high face(s) where she was held and her step there was blocked by another solid were not asked${crowded.length ? ` (e.g. ${crowded.join('; ')})` : ''}; ${onItsEdge} face point(s) met with her body resting on the wall's own edge were measured from the floor under her middle`);
     note(`clause 9: ${onAGuard} face point(s) met from the top of a guard (${Object.keys(PERCH_KINDS).join(', ')}) were not asked: that is walking along a guard, not up a face; ${noRoom} face point(s) with no room for her body on the wall's top there (a wall to her, not a step) and ${blocked} where she cannot stand at the face or behind it were not walked into; faces within 5 cm of her step either way are not asked which they are`);
   }

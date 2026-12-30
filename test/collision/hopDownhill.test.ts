@@ -4,7 +4,9 @@ import { Physics } from '../../src/physics/Physics.ts';
 import type { CharacterBody } from '../../src/physics/CharacterBody.ts';
 import { GRAVITY, JUMP_SPEED, MAX_FRAME_DELTA, PLAYER_ACCELERATION, PLAYER_MAX_SPEED, PLAYER_SPRINT_MULTIPLIER } from '../../src/core/constants.ts';
 import { frame, herBody, stand } from './physicsBench.ts';
-import type { Vector3 } from 'three';
+import { Vector3 } from 'three';
+import { GROUND_SPHERE_RADIUS } from '../../src/world/parkSize.ts';
+import { terrainHeight } from '../../src/world/terrain.ts';
 
 /**
  * **A hop while she walks downhill comes down, and a walk off a slope falling
@@ -62,6 +64,9 @@ import type { Vector3 } from 'three';
  * the commit that put this on the bench for the transcript and the geometry.
  */
 
+/** From the ground at plan `x` to the bare ball, metres: the bench stands its ramps on that, whatever hill the park has there. */
+const offTheHill = (x: number): number => GROUND_SPHERE_RADIUS - new Vector3(x, terrainHeight(x, 0), 0).distanceTo(PLANET_CENTRE);
+
 const nameFps = (dt: number): number => Math.round(1 / dt);
 
 /** Her walk along world x (`sign`), as she walks it: `PLAYER_MAX_SPEED`, sprinting × the multiplier. */
@@ -89,7 +94,7 @@ describe('a hop while walking down a ramp', () => {
     const fps = nameFps(dt);
     it(`comes down when her flight meets the ramp, at ${fps} fps`, () => {
       const physics = new Physics();
-      const ramp = new RadialRamp({ x0: 0, rise: -SLOPE, length: 40, clearance: 0, halfWidth: 4, thickness: 0.3 });
+      const ramp = new RadialRamp({ x0: 0, rise: -SLOPE, length: 40, clearance: offTheHill(0), halfWidth: 4, thickness: 0.3 });
       ramp.build(physics);
       const start = ramp.surface(ramp.angleAlong(1), 0, -0.02);
       const body = herBody(physics);
@@ -148,7 +153,7 @@ describe('a walk off a ramp falling away from the middle of the park', () => {
       const how = sprint ? 'sprinting' : 'walking';
       it(`comes down on it, ${how} out from ${-x0} m down a gradient ${gradient}, at ${fps} fps`, () => {
         const physics = new Physics();
-        const ramp = new RadialRamp({ x0, rise: -gradient, length: 40, clearance: 0, halfWidth: 6, thickness: 0.3, direction: -1 });
+        const ramp = new RadialRamp({ x0, rise: -gradient, length: 40, clearance: offTheHill(x0), halfWidth: 6, thickness: 0.3, direction: -1 });
         ramp.build(physics);
         const start = ramp.surface(ramp.angleAlong(1), 0, -0.02);
         const body = herBody(physics);

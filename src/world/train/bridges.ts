@@ -1,3 +1,4 @@
+import { terrainHeight } from '../terrain';
 import { Group, Mesh } from 'three';
 import type { TrainRoute } from './route';
 import type { LevelCrossing } from './crossings';
@@ -419,7 +420,8 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
       // entire path mesh at boot.
       if ((x - origin0.x) ** 2 + (z - origin0.z) ** 2 > pavingReachSq) return null;
       if (!insideDrawnStone(x, z)) return null;
-      return shape.heightAt(x, z);
+      // At a ramp's foot the ground may roll up past the last of the hump.
+      return Math.max(shape.heightAt(x, z), terrainHeight(x, z));
     },
     soffitYAt: (x: number, z: number): number | null => {
       const projected = frame.project(x, z, shift);

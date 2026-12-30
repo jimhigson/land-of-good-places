@@ -4,7 +4,7 @@ import {
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, inkMetres, inkPartOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
 import { RainbowBand } from './rainbowBand';
@@ -173,12 +173,14 @@ export class InkPass {
     }
     const list = renderer.renderLists.get(scene, 0).opaque;
     let drawn = 0;
+    inkCopies.smallest = this.keepFar ? 0 : smallest;
     for (const item of list) {
       const { object, geometry, material, group } = item as unknown as { object: Object3D; geometry: BufferGeometry; material: Material; group: never };
       if (object === this.first || !(object as Mesh).isMesh || !material.depthWrite || !material.depthTest || !material.colorWrite) continue;
       object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
       const kind = kindOf(object);
       if (!this.keepFar) {
+        if (smallest > 0 && object.userData[COPIES_TOO_SMALL_FOR_INK] === true) continue;
         const sphere = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere;
         if (sphere) {
           const { center, radius } = _sphere.copy(sphere).applyMatrix4(object.modelViewMatrix);
@@ -203,6 +205,7 @@ export class InkPass {
       renderer.renderBufferDirect(camera, scene, geometry, draw, object, group);
       drawn += 1;
     }
+    inkCopies.smallest = 0;
     this.drawn = drawn;
     this.rainbow.picture(renderer, scene, camera, _size, before ? 0 : renderer.getPixelRatio(), target.depthTexture!, (object, geometry, side) => this.material(object, geometry, side));
     renderer.setClearColor(_clear, alpha);

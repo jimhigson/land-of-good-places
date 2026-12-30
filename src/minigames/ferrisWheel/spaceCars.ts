@@ -111,8 +111,8 @@ const HER_COLOURS: Readonly<Record<CarKind, readonly [skirt: number, rim: number
   moon: [PALETTE.skyDawnTop, PALETTE.moon],
 };
 
-/** `sides`: how round the round parts are. `from`: her own car, as it is drawn round her, is all window ({@link HER_WINDOW}). */
-export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her seat' = 'outside'): CarShapes {
+/** `sides`: how round the round parts are. `from`: her own car, as it is drawn round her, is all window ({@link HER_WINDOW}); `the sun` sees neither the bench inside nor the small boosters under it. */
+export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her seat' | 'the sun' = 'outside'): CarShapes {
   const hers = from === 'her seat';
   const { bars, seat, cushion, ...outside } = room(kind);
   const window = hers ? DOME(HER_WINDOW.sill, HER_WINDOW.head, HER_WINDOW.cap) : outside.window;
@@ -126,7 +126,7 @@ export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her se
   // The bar's sleeve, across the top of the car.
   if (!hers) body.push(painted(new CylinderGeometry(HANGER, HANGER, 0.9, 12), PALETTE.stoneGreyMid, stood([0, CAR_PIVOT_Y, 0], [0, 0, Math.PI / 2])));
   const bench = buildBench(sides < HER_SIDES, { base: bars, seat, rest: cushion });
-  if (!hers) body.push(...bench);
+  if (from === 'outside') body.push(...bench);
 
   const glass = [
     painted(shell(window, sides), PALETTE.glassTint, undefined, WINDOW_GLASS),
@@ -155,7 +155,7 @@ export function buildCar(kind: CarKind, sides: number, from: 'outside' | 'her se
   }
 
   const boosters = buildBoosters(kind, sides < HER_SIDES);
-  body.push(...boosters.body);
+  if (from !== 'the sun') body.push(...boosters.body);
   lamps.push(...boosters.lamps);
 
   // --- what makes it that kind -------------------------------------------------

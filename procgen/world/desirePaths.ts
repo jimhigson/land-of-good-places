@@ -61,6 +61,7 @@ import { planPart } from '../../src/world/parkPlan';
 import { latticeStateSnapshot, restoreLatticeState, type PathEdge, type RouteDefinition } from '../../src/world/paths';
 import type { DesireView } from '../../src/world/prebuilt/solverPort';
 import { curvePoints, pathDivisions, routeCurve } from '../../src/world/paths';
+import { PATH_GRADE_MOST, steepestAlong } from '../../src/world/gentleGround';
 import { SAVES_EVERYBODY, meanSaving, savesAWalk } from '../../src/world/pathPurpose';
 import { recordBuilt } from './builtLog';
 import { lawnScraps } from './lawnScraps';
@@ -208,6 +209,12 @@ export function wayIsPavedAlready(paving: PavedOnlyLattice, route: RouteDefiniti
   return meanSaving(spots.length, walk(paving), walk(cut)) < SAVES_EVERYBODY;
 }
 
+/** The line a route is drawn along. */
+function drawnLine(route: RouteDefinition): [number, number][] {
+  const curve = routeCurve(route);
+  return curvePoints(curve, pathDivisions(curve)).map(({ x, z }): [number, number] => [x, z]);
+}
+
 /**
  * Lay the park's desire streets (see the header) and record them as the
  * park's `built.desirePaths`. Prints one line to stderr whatever it did, so a
@@ -255,6 +262,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
   let refused = 0;
   let paved = 0;
   const underSolids: string[] = [];
+  let steep = 0;
   while (now.share < aim && edges.length < MAX_DESIRE_STREETS && asks < MAX_LAY_ASKS) {
     const lines = new Map<string, DesireLine>();
     for (const i of now.population) {
@@ -319,6 +327,12 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
             paved += 1;
             return false;
           }
+          // A street is laid on the ground as it is, so where that is a climb
+          // there is none: the walk is nudged to a gentler line, or stays grass.
+          if (steepestAlong(drawnLine(route)).grade > PATH_GRADE_MOST) {
+            steep += 1;
+            return false;
+          }
           const under = streetUnderASolid(view.physics, route);
           if (under) underSolids.push(under);
           return under === null;
@@ -348,7 +362,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
   nodeProcess?.stderr?.write(
     `desire-paths: ${(before * 100).toFixed(1)}% -> ${(now.share * 100).toFixed(1)}% of ${now.population.length} routes ` +
       `mostly paved (aim ${(aim * 100).toFixed(0)}%, bar ${(PAVED_SHARE * 100).toFixed(0)}%), ` +
-      `${edges.length} street(s), ${refused} refused (${paved} beside paving that goes there already, ${underSolids.length} under a solid` +
+      `${edges.length} street(s), ${refused} refused (${paved} beside paving that goes there already, ${steep} too steep, ${underSolids.length} under a solid` +
       `${underSolids.length ? `: ${[...new Set(underSolids)].join(', ')}` : ''}), ${asks} asked` +
       (now.share < aim ? ' — SHORT OF THE AIM: the measure decides' : '') +
       '\n',

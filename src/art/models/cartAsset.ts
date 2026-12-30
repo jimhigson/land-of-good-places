@@ -6,6 +6,9 @@ import { readGlbParts, type GlbPart } from '../style/glb';
 import { markShared } from '../style/materials';
 import type { CartPart } from '../../world/railRace/cart';
 
+/** A wheel's shadow, under the cart's own, may be this much rougher than what is drawn, metres. */
+const WHEEL_SHADOW = 0.12;
+
 /**
  * The Rail Race cart's authored geometry, read once at module load.
  *
@@ -30,7 +33,7 @@ import type { CartPart } from '../../world/railRace/cart';
  * down.
  */
 const parts: Map<string, GlbPart> = new Map(
-  [...readGlbParts(modelBytes(cartUrl))].map(([name, part]) => [name, { ...part, geometry: farLevels(part.geometry) }]),
+  [...readGlbParts(modelBytes(cartUrl))].map(([name, part]) => [name, { ...part, geometry: name.startsWith('wheel') ? farLevels(part.geometry, WHEEL_SHADOW) : farLevels(part.geometry) }]),
 );
 
 for (const part of parts.values()) markShared(part.geometry);

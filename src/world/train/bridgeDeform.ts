@@ -236,19 +236,46 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
     return { foundation, soffit, bed, top: canonicalTopAt(a0, side, canonicalCopedAt(a0, side, ON_RING)) };
   };
   /**
-   * The foundation under `(along, across)`: the ground's, less
-   * `BRIDGE_FOUNDATION`, at the bridge's two outer edges — and straight
-   * between them. Every course of the model below the road takes a share of
-   * it, and the ground beside the rail is not straight across the bridge;
-   * followed point by point, its curve bent the tunnel wall's long footing
-   * courses over. It is buried well under the ground, so nothing that is seen
-   * moves.
+   * The foundation along one outer edge of the bridge: straight from the end
+   * of a ramp to the tunnel wall, across the opening, and out to the other
+   * end, and nowhere nearer the ground than `BRIDGE_FOUNDATION`. The model's
+   * lowest edge has no corners between those four places, and the course over
+   * it has many: following a hill, the ground under a ramp bowed further than
+   * that course is deep and turned its faces over (seed 5, 29 December 2026).
+   */
+  const footing = (across: number): ((along: number) => number) => {
+    const deep = (along: number): number => {
+      const at = frame.worldAt(along, across, shift);
+      return shape.foundationY(at.x, at.z);
+    };
+    const alongs = [-lengthNeg, -RAMP_FROM, RAMP_FROM, lengthPos];
+    const ys = alongs.map(deep);
+    for (let k = 0; k < 3; k += 1) {
+      const [from, to] = [alongs[k] as number, alongs[k + 1] as number];
+      let lower = 0;
+      for (let t = 0.05; t < 1; t += 0.05) lower = Math.max(lower, (ys[k] as number) * (1 - t) + (ys[k + 1] as number) * t - deep(from + (to - from) * t));
+      ys[k] = (ys[k] as number) - lower;
+      ys[k + 1] = (ys[k + 1] as number) - lower;
+    }
+    return (along) => {
+      const k = along < -RAMP_FROM ? 0 : along < RAMP_FROM ? 1 : 2;
+      const [from, to] = [alongs[k] as number, alongs[k + 1] as number];
+      return (ys[k] as number) + ((ys[k + 1] as number) - (ys[k] as number)) * ((along - from) / (to - from));
+    };
+  };
+  const footingPlus = footing(halfAcross);
+  const footingMinus = footing(-halfAcross);
+  /**
+   * The foundation under `(along, across)`: the {@link footing}'s at the
+   * bridge's two outer edges, and straight between them. Every course of the
+   * model below the road takes a share of it, and the ground beside the rail
+   * is not straight across the bridge; followed point by point, its curve bent
+   * the tunnel wall's long footing courses over. It is buried well under the
+   * ground, so nothing that is seen moves.
    */
   const foundationAt = (a: number, c: number): number => {
-    const plus = frame.worldAt(a, halfAcross, shift);
-    const minus = frame.worldAt(a, -halfAcross, shift);
     const t = (c + halfAcross) / (2 * halfAcross);
-    return shape.foundationY(minus.x, minus.z) + (shape.foundationY(plus.x, plus.z) - shape.foundationY(minus.x, minus.z)) * t;
+    return footingMinus(a) + (footingPlus(a) - footingMinus(a)) * t;
   };
   const realLevels = (a: number, c: number, a0: number, x: number, z: number, from: Levels): Levels => {
     const side: 1 | -1 = c >= 0 ? 1 : -1;

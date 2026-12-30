@@ -17,12 +17,12 @@ import {
   type MeshToonMaterial,
   Quaternion,
   SphereGeometry,
+  ShapeUtils,
+  Vector2,
   Vector3,
 } from 'three';
 import {
   TERRAIN_RADIUS,
-  TERRAIN_HEIGHT_SCALE,
-  TERRAIN_SEGMENTS,
   TERRAIN_SEGMENTS_AROUND,
 } from '../core/constants';
 import { PALETTE } from '../core/palette';
@@ -30,7 +30,9 @@ import { isChristmas } from '../core/season';
 import { snowSettlesOn } from './lyingSnow';
 import { mowsLawn } from './mownLawn';
 import { grassTexture, pinkStoneTexture, snowyGrassTexture } from '../core/textures';
-import { placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
+import { HILL_HEIGHT, HILL_WIDTH, LATTICE_HALF, LATTICE_PITCH, wholeBlock } from './hills';
+import { GROUND_SPHERE_RADIUS } from './parkSize';
+import { planetRadiusAt, placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
 import { FarGround } from './farGround';
 import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
@@ -122,7 +124,6 @@ export class Garden {
  * The visible cut edge is masked by the treeline in `Scenery`.
  */
 function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Array } {
-  const rings = TERRAIN_SEGMENTS;
   const segments = TERRAIN_SEGMENTS_AROUND;
 
   const positions: number[] = [];
@@ -148,25 +149,79 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
     },
   };
 
-  for (let ring = 0; ring <= rings; ring += 1) {
-    // Squared distribution puts more detail where the player actually walks.
-    const radius = Math.pow(ring / rings, 1.35) * terrainEdgeRadius();
-    for (let segment = 0; segment <= segments; segment += 1) {
-      const { x, z } = terrainDiscColumn(segment, radius, column);
-      ground.addVertex(x, terrainHeight(x, z), z);
+  // The lattice the ground's height is kept on, corner for corner and cut the
+  // same way (`hills.ts`), out to a couple of cells short of the rim…
+  const edge = terrainEdgeRadius();
+  const cells = Math.ceil(edge / LATTICE_PITCH);
+  const corners = new Map<number, number>();
+  const cornerAt = (c: number, r: number): number => {
+    const key = (r + cells) * (2 * cells + 1) + c + cells;
+    let index = corners.get(key);
+    if (index === undefined) {
+      const x = c * LATTICE_PITCH;
+      const z = r * LATTICE_PITCH;
+      corners.set(key, (index = ground.addVertex(x, terrainHeight(x, z), z)));
+    }
+    return index;
+  };
+  const inside = (c: number, r: number): boolean => Math.hypot(c, r) * LATTICE_PITCH <= edge - RIM_BAND;
+  /** The lattice's own edge, as its triangles wind it: from corner to corner. */
+  const sides = new Map<string, readonly [number, number]>();
+  const triangle = (a: number, b: number, c: number): void => {
+    ground.indices.push(a, b, c);
+    for (const [from, to] of [[a, b], [b, c], [c, a]] as const) {
+      // A side both ways round is inside; once only, it is on the edge.
+      if (!sides.delete(`${to}>${from}`)) sides.set(`${from}>${to}`, [from, to]);
+    }
+  };
+  // Four cells that are flat are two triangles, not eight (`hills.ts`'s
+  // `wholeBlock`), taking in the corner halfway along any side they share with
+  // smaller ones, so the two meet corner for corner.
+  const drawnWhole = (c: number, r: number): boolean =>
+    wholeBlock(c, r) && [0, 1, 2].every((dc) => [0, 1, 2].every((dr) => inside(c + dc, r + dr)));
+  /** The triangles of a fan about `corners[0]`. */
+  const fan = (points: readonly number[]): void => {
+    for (let i = 1; i + 1 < points.length; i += 1) triangle(points[0] as number, points[i] as number, points[i + 1] as number);
+  };
+  for (let r = -LATTICE_HALF; r < LATTICE_HALF; r += 2) {
+    for (let c = -LATTICE_HALF; c < LATTICE_HALF; c += 2) {
+      if (drawnWhole(c, r)) {
+        const right = cornerAt(c + 2, r);
+        const down = cornerAt(c, r + 2);
+        const half = (whole: boolean, hc: number, hr: number): number[] => (whole ? [] : [cornerAt(hc, hr)]);
+        const west = half(drawnWhole(c - 2, r), c, r + 1);
+        const north = half(drawnWhole(c, r - 2), c + 1, r);
+        const south = half(drawnWhole(c, r + 2), c + 1, r + 2);
+        const east = half(drawnWhole(c + 2, r), c + 2, r + 1);
+        // Fanned from a corner no split side runs from, or from the split point itself: never three corners in a line.
+        const wedge = (from: number, one: number[], across: number, to: number, other: number[]): void => {
+          // from → (one) → across → to → (other), `across`-`to` being the diagonal.
+          if (one.length > 0) fan([one[0] as number, across, to, ...other, from]);
+          else if (other.length > 0) fan([other[0] as number, from, across, to]);
+          else fan([from, across, to]);
+        };
+        wedge(cornerAt(c, r), west, down, right, north);
+        wedge(cornerAt(c + 2, r + 2), east, right, down, south);
+        continue;
+      }
+      for (const [dc, dr] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+        const [i, j] = [c + dc, r + dr];
+        if (!inside(i, j) || !inside(i + 1, j) || !inside(i, j + 1) || !inside(i + 1, j + 1)) continue;
+        const right = cornerAt(i + 1, j);
+        const down = cornerAt(i, j + 1);
+        triangle(cornerAt(i, j), down, right);
+        triangle(right, down, cornerAt(i + 1, j + 1));
+      }
     }
   }
-
-  const stride = segments + 1;
-  for (let ring = 0; ring < rings; ring += 1) {
-    for (let segment = 0; segment < segments; segment += 1) {
-      const a = ring * stride + segment;
-      const b = a + 1;
-      const c = a + stride;
-      const d = c + 1;
-      ground.indices.push(a, b, c, b, d, c);
-    }
+  // …and from there a band of triangles out to the rim, which is the far
+  // ground's first ring vertex for vertex.
+  const rim = positions.length / 3;
+  for (let segment = 0; segment < segments; segment += 1) {
+    const { x, z } = terrainDiscColumn(segment, edge, column);
+    ground.addVertex(x, terrainHeight(x, z), z);
   }
+  zipToRim(ground, new Map(sides.values()), rim, segments);
 
   // The ball pit is sunk into the ground: the grass stops at its bowl's wall,
   // so she wades down onto its floor rather than walking over grass drawn
@@ -185,11 +240,10 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
   geometry.computeBoundingSphere();
 
   // The rim's normals, for the far ground's first ring (see `FarGroundSeam`).
-  // The rim is the last ring; the hole cut for the ball pit only appends.
   const normal = geometry.getAttribute('normal') as BufferAttribute;
   const rimNormals = new Float32Array(segments * 3);
   for (let segment = 0; segment < segments; segment += 1) {
-    const vertex = rings * stride + segment;
+    const vertex = rim + segment;
     rimNormals[segment * 3] = normal.getX(vertex);
     rimNormals[segment * 3 + 1] = normal.getY(vertex);
     rimNormals[segment * 3 + 2] = normal.getZ(vertex);
@@ -203,9 +257,95 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
+  // Where the rim's vertices start, for whoever checks the join.
+  mesh.userData['rimStart'] = rim;
   return { mesh, rimNormals };
 }
 
+/** How far short of the rim the lattice stops, metres: room for {@link zipToRim}'s triangles. */
+const RIM_BAND = 0.8;
+
+/**
+ * **Joins the lattice's stepped edge to the round rim**: the band between the
+ * two, cut into triangles in plan with every corner of both used, so there is
+ * no gap and no overlap.
+ */
+function zipToRim(ground: GroundMesh, open: ReadonlyMap<number, number>, rim: number, segments: number): void {
+  const loop: number[] = [];
+  const first = open.keys().next().value as number;
+  let at = first;
+  do {
+    loop.push(at);
+    at = open.get(at) as number;
+  } while (at !== first && loop.length <= open.size);
+  if (loop.length !== open.size) throw new Error(`terrain: the lattice's edge is not one loop (${loop.length} of ${open.size} corners)`);
+  const outer = Array.from({ length: segments }, (_unused, k) => rim + k);
+  const { positions, indices } = ground;
+  const inPlan = (vertex: number): Vector2 => new Vector2(positions[vertex * 3] as number, positions[vertex * 3 + 2] as number);
+  const corners = [...outer, ...loop];
+  const plan = corners.map(inPlan);
+  // Wound to face the sky: z before x, as the lattice's own are.
+  const triangles = (ShapeUtils.triangulateShape(outer.map(inPlan), [loop.map(inPlan)]) as Corners[]).map(([a, b, c]): Corners => (facesSky(plan, a, b, c) > 0 ? [a, b, c] : [a, c, b]));
+  joinNearest(plan, triangles);
+  for (const [a, b, c] of triangles) indices.push(corners[a] as number, corners[b] as number, corners[c] as number);
+}
+
+type Corners = [number, number, number];
+
+/** Twice a triangle's area in plan: positive if it is wound to face the sky. */
+function facesSky(plan: readonly Vector2[], a: number, b: number, c: number): number {
+  const [p, q, r] = [plan[a] as Vector2, plan[b] as Vector2, plan[c] as Vector2];
+  // flat-ok: a plan's own two axes, x and z; no height in it
+  return (q.y - p.y) * (r.x - p.x) - (q.x - p.x) * (r.y - p.y);
+}
+
+/**
+ * **Turns `triangles` until each joins corners near each other** (Delaunay's
+ * rule, a side at a time): cut any other way the band has slivers tens of metres
+ * long, and the ground between their ends is metres off the hill's.
+ */
+function joinNearest(plan: readonly Vector2[], triangles: Corners[]): void {
+  const bySide = new Map<number, number>();
+  const side = (a: number, b: number): number => a * plan.length + b;
+  const enter = (t: number): void => (triangles[t] as Corners).forEach((a, k, of) => bySide.set(side(a, of[(k + 1) % 3] as number), t));
+  triangles.forEach((_unused, t) => enter(t));
+  const angleAt = (a: number, b: number, c: number): number => {
+    const [o, p, q] = [plan[a] as Vector2, plan[b] as Vector2, plan[c] as Vector2];
+    // flat-ok: a plan's own two axes, x and z; no height in it
+    return Math.atan2(Math.abs((p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x)), (p.x - o.x) * (q.x - o.x) + (p.y - o.y) * (q.y - o.y));
+  };
+  for (let turned = 1, pass = 0; turned > 0 && pass < 50; pass += 1) {
+    turned = 0;
+    for (let t = 0; t < triangles.length; t += 1) {
+      for (let k = 0; k < 3; k += 1) {
+        const of = triangles[t] as Corners;
+        const [a, b, c] = [of[k], of[(k + 1) % 3], of[(k + 2) % 3]] as Corners;
+        const other = bySide.get(side(b, a));
+        if (other === undefined) continue;
+        const d = (triangles[other] as Corners).find((corner) => corner !== a && corner !== b) as number;
+        if (angleAt(c, a, b) + angleAt(d, a, b) <= Math.PI + 1e-6) continue;
+        if (facesSky(plan, a, d, c) <= 1e-6 || facesSky(plan, d, b, c) <= 1e-6) continue;
+        bySide.delete(side(a, b));
+        bySide.delete(side(b, a));
+        triangles[t] = [a, d, c];
+        triangles[other] = [d, b, c];
+        enter(t);
+        enter(other);
+        turned += 1;
+        break;
+      }
+    }
+  }
+}
+
+/** The hill height at which the lawn is as light, or as far down as dark, as it gets, metres. */
+const HILL_SHOWS_AT = 0.34 * HILL_HEIGHT;
+/** Which way in plan the painted light on the hills comes from: from her left as the camera looks, so a slope is lit across the screen. */
+const LIT_FROM_X = -0.6;
+const LIT_FROM_Z = 0.8;
+/** How much of its brightness the lawn gains or loses for each unit of slope — more where the hills are wide and low, or none would show — and the most it may. */
+const SLOPE_SHOWS = (0.195 * HILL_WIDTH) / HILL_HEIGHT;
+const SLOPE_SHOWS_MOST = 0.38;
 const GRASS = /* @__PURE__ */ new Color(PALETTE.grass);
 const GRASS_LIGHT = /* @__PURE__ */ new Color(PALETTE.grassLight);
 const GRASS_DARK = /* @__PURE__ */ new Color(PALETTE.grassDark);
@@ -221,15 +361,25 @@ const SNOW_SHADE = /* @__PURE__ */ new Color(PALETTE.snowShade);
  * `farGround.ts`), leaving the wobble's mean.
  */
 function grassColour(x: number, height: number, z: number, wobble: number, out: Color): void {
-  // High ground catches more light, hollows read cooler and darker.
-  const t = height / (TERRAIN_HEIGHT_SCALE * 1.3);
+  // High ground catches more light, hollows read cooler and darker: by how
+  // high the hill stands over the ball, whichever way up it is.
+  const t = (planetRadiusAt(x, height, z) - GROUND_SPHERE_RADIUS) / HILL_SHOWS_AT;
   const snowy = isChristmas();
   out.copy(snowy ? SNOW : GRASS);
   if (t >= 0) out.lerp(snowy ? SNOW_LIGHT : GRASS_LIGHT, Math.min(1, t));
   else out.lerp(snowy ? SNOW_SHADE : GRASS_DARK, Math.min(1, -t));
 
-  // A slow wobble breaks up the regularity of the sine hills.
-  const brightness = 0.94 + wobble * 0.12 * Math.sin(x * 0.31 + z * 0.27);
+  // One side of every hill is lighter and the other darker, as painted hills
+  // are: the lawn is lit in flat bands, and says nothing of a gentle slope by
+  // itself. Only near by, with the wobble.
+  let lean = 0;
+  if (wobble > 0) {
+    const over = (px: number, pz: number): number => planetRadiusAt(px, terrainHeight(px, pz), pz);
+    lean = (LIT_FROM_X * (over(x + 1, z) - over(x - 1, z)) + LIT_FROM_Z * (over(x, z + 1) - over(x, z - 1))) / 2;
+    lean = wobble * Math.max(-SLOPE_SHOWS_MOST, Math.min(SLOPE_SHOWS_MOST, lean * SLOPE_SHOWS));
+  }
+  // A slow wobble breaks up the regularity of the green.
+  const brightness = (0.94 + wobble * 0.08 * Math.sin(x * 0.31 + z * 0.27)) * (1 - lean);
   // Snow throws back nearly all the light there is.
   out.multiplyScalar(snowy ? brightness * 1.15 : brightness);
 }

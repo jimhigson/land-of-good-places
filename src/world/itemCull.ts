@@ -21,6 +21,7 @@ import {
 } from 'three';
 import { castingLevel, CASTS_CLOSE, GAP_TRIANGLES, levelFor, levelsOf, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX, stretchesOf, type Levels, type Stretches } from '../core/detail';
 import { tooSmall, TOO_SMALL_PX, UNSEEN_PX } from '../core/tooSmall';
+import { inkCopies } from '../core/inkLook';
 import { isLit } from '../core/rainbowBand';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
@@ -505,6 +506,9 @@ abstract class Filed implements Drawn {
   readonly cells = new Cells();
   /** Per view id. */
   protected readonly runs: Runs[] = [];
+  private readonly linedRuns: Runs[] = [];
+  /** Whether it is one thing drawn many times over, each a thing of its own to the drawn line. */
+  protected readonly copies: boolean = false;
   refiles = 0;
   dead = false;
   /** Under what size on the screen a cell is not drawn (`core/tooSmall.ts`); 0 where a cell is a piece of a thing and not a thing. */
@@ -551,16 +555,19 @@ abstract class Filed implements Drawn {
       cull.drawAsOne(camera, scene, geometry, material, object, group);
       return;
     }
-    const runs = this.runsFor(cull, view);
+    const runs = this.runsFor(cull, view, inkCopies.smallest * HALF_HEIGHT_PX);
     if (runs.n === 0) return;
     this.drawRuns(cull, runs, camera, scene, geometry, material, object);
   }
 
-  runsFor(cull: ItemCull, view: View): Runs {
-    let runs = this.runs[view.id];
+  /** The runs to draw through `view`: those of `lined` pixels or more, if only what gets a line is wanted. */
+  runsFor(cull: ItemCull, view: View, lined = 0): Runs {
+    if (!this.copies || !this.levels()) lined = 0;
+    const kept = lined > 0 ? this.linedRuns : this.runs;
+    let runs = kept[view.id];
     if (runs === undefined) {
       runs = { stamp: -1, content: -1, n: 0, start: new Int32Array(8), count: new Int32Array(8), level: new Uint8Array(8), cellLevel: new Uint8Array(0) };
-      this.runs[view.id] = runs;
+      kept[view.id] = runs;
     }
     if (runs.stamp === view.stamp && runs.content === this.content) return runs;
     const t0 = performance.now();
@@ -590,7 +597,7 @@ abstract class Filed implements Drawn {
         }
         if (levels) level = view.horizon ? levelFor(levels, runs.cellLevel[c]!, pixels) : view.close ? Math.max(0, levels.shadow - 1) : levels.shadow;
         runs.cellLevel[c] = level;
-        if (levels?.count[level] === 0) continue;
+        if (levels?.count[level] === 0 || pixels < lined) continue;
       }
       const s = this.startAt(c, level);
       const e = s + this.countAt(c, level);
@@ -878,6 +885,7 @@ const shadowMatrix = new Matrix4();
 
 /** An instanced mesh, filed by instance. */
 class FiledInstances extends Filed {
+  protected override readonly copies = true;
   private readonly instances: InstancedMesh;
   private matrixVersion = -1;
   private filedCount = -1;

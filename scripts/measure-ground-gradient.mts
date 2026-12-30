@@ -1,6 +1,10 @@
+import { PATH_GRAPH } from '../src/world/pathGraph.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
-import { TERRAIN_HEIGHT_SCALE } from '../src/core/constants.ts';
+import { HILL_HEIGHT, HILL_WIDTH } from '../src/world/hills.ts';
 import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
+
+// Asked first, because the ground is not the park's until its plan is read.
+const paths = PATH_GRAPH.edges.length;
 
 // ---- CONTROL: the instrument must report a known slope ----------------
 function gradOf(f: (x: number, z: number) => number, x: number, z: number, e: number) {
@@ -31,7 +35,7 @@ for (const e of [0.05, 0.1, 0.25, 0.6, 1.5]) {
 }
 
 // ---- THE MAP ----------------------------------------------------------
-console.log(`\nGROUND_SPHERE_RADIUS=${GROUND_SPHERE_RADIUS} TERRAIN_HEIGHT_SCALE=${TERRAIN_HEIGHT_SCALE}`);
+console.log(`\nGROUND_SPHERE_RADIUS=${GROUND_SPHERE_RADIUS}, hills ${HILL_HEIGHT} m high and ${HILL_WIDTH} m wide, ${paths} paths`);
 const E = 0.25; // half a stride; finer than the 0.6 terrainNormal uses
 type Row = { r: number; worst: number; wx: number; wz: number; mean: number; n: number; capOnly: number };
 const rows: Row[] = [];
@@ -75,32 +79,3 @@ console.log(`WORST ANYWHERE: ${(gWorst * 100).toFixed(2)}% (${((Math.atan(gWorst
 console.log('\ngradient histogram (whole-percent bucket: share of disc)');
 const keys = [...hist.keys()].sort((a, b) => a - b);
 for (const k of keys) console.log(`  ${k}-${k + 1}%  ${((hist.get(k)! / cells) * 100).toFixed(1)}%`);
-
-// what a smaller sphere would cost: worst grade including the sine waves
-console.log('\nif GROUND_SPHERE_RADIUS changed (sine waves unchanged, worst case adds ~same):');
-const sineWorst = (() => {
-  // measure the sine-wave part alone
-  const base = (x: number, z: number) => {
-    const broad = Math.sin(x * 0.055) * Math.cos(z * 0.048) * 0.62;
-    const medium = Math.sin(x * 0.108 + 1.7) * Math.sin(z * 0.094 - 0.6) * 0.3;
-    const fine = Math.cos((x + z) * 0.031) * 0.34;
-    return (broad + medium + fine) * TERRAIN_HEIGHT_SCALE;
-  };
-  let w = 0;
-  for (let x = -122; x <= 122; x += 0.5) for (let z = -122; z <= 122; z += 0.5) {
-    if (Math.hypot(x, z) > 122) continue;
-    const g = gradOf(base, x, z, E).mag;
-    if (g > w) w = g;
-  }
-  return w;
-})();
-console.log(`  the rolling sine waves alone reach ${(sineWorst * 100).toFixed(2)}% at their worst`);
-for (const R of [400, 500, 600, 800, 1000, 1200, 1600, 2000]) {
-  const capAt117 = 117 / Math.sqrt(R * R - 117 * 117);
-  const capAt105 = 105 / Math.sqrt(R * R - 105 * 105);
-  const drop117 = R - Math.sqrt(R * R - 117 * 117);
-  console.log(
-    `  R=${String(R).padStart(4)} m: cap grade @105 m ${(capAt105 * 100).toFixed(2)}%, @117 m ${(capAt117 * 100).toFixed(2)}%; ` +
-    `plausible worst-with-waves ~${((capAt117 + sineWorst) * 100).toFixed(1)}%; ground drops ${drop117.toFixed(2)} m over 117 m; horizon at ${(Math.sqrt(2 * R * 1.2)).toFixed(0)} m for 1.2 m eyes`,
-  );
-}

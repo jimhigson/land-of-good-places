@@ -1,3 +1,4 @@
+import { distanceToFerrisPier } from '../minigames/ferrisWheel/approach';
 import { PLANETARIUM_BASE_RADIUS, PLANETARIUM_DRUM_Z, PLANETARIUM_PORCH_FRONT_Z, PLANETARIUM_PORCH_HALF_X } from './planetarium/dimensions';
 import { BUILDING_CENTRE_NUDGE, BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, CASTLE_TURRET_BASE_RADIUS, CASTLE_TURRET_CORNERS, SPUR_PAVED_REACH } from '../core/constants';
 import { TOWER_JAMB_HALF_THICKNESS, TOWER_JAMB_REACH } from './hotel/towerDimensions';
@@ -910,6 +911,9 @@ export function distanceToBuiltSolids(x: number, z: number): number {
     const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
     best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
   }
+  // The ferris wheel's pier, which its own approach stops short of.
+  const wheel = PARK_LAYOUT.entries.get('ferrisWheel');
+  if (wheel && Math.hypot(x - wheel.x, z - wheel.z) - wheel.boundingRadius < best) best = Math.min(best, distanceToFerrisPier([wheel.x, wheel.z], [wheel.entranceX, wheel.entranceZ], x, z));
   // The planetarium: its round part, and the porch in front of it.
   const planetarium = PARK_LAYOUT.entries.get('planetarium');
   if (planetarium) {

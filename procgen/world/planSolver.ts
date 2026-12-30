@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { DISABLE_LEGIBILITY_SCREEN, STREET_PITCH, bridgesThatWallPathsIn, drawnEdgeOf, plannedPavingGround } from './paths';
 import { type PlannedFootprint } from '../../src/world/train/bridgeFootprint';
 import { computeCrossings } from '../../src/world/train/crossings';
@@ -23,6 +24,7 @@ import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
 import { BUILT_SOLID_MARGIN, distanceToBuiltSolids, PLAZA } from '../../src/world/paths';
 import { PARK_LAYOUT } from '../../src/world/parkLayout';
 import { CRUISER_STATION_PLOT_ID } from '../../src/world/coaster/stationPlot';
+import { needlessPaths } from './needlessRibbons';
 import { pathToNothing } from '../../src/world/pathPurpose';
 import { describeStrayJoin, junctionReach, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins';
 import { layoutRestartSearch } from './parkLayout';
@@ -43,7 +45,7 @@ import { finishSlideSearch, slideRouteSearch, type SlideRefusal } from './slide/
 import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
-import { resetPathsState, type PathGraph } from '../../src/world/paths';
+import { resetPathsState, type PathEdge, type PathGraph } from '../../src/world/paths';
 import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { distanceToDrawnPaving, drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
@@ -56,7 +58,7 @@ import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/Garden';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET, PLATFORM_LENGTH, STATION_GAP } from '../../src/world/train/clearance';
 import { distanceToRailCorridor, nearestRailDistanceAlong } from '../../src/world/train/plan';
-import { PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants';
+import { PLAYER_RADIUS, WALKABLE_GAP, PATH_KERB_OVERHANG } from '../../src/core/constants';
 import type { PathSample } from '../../src/world/pathGraph';
 import { NAV_CELL } from '../../src/world/NavGrid';
 import { ARCH_STATIONS, PLATFORM_BAR_MARGIN, planRailRaceAt, platformAmongBars } from './railRace/plan';
@@ -81,14 +83,17 @@ export var parkPlanSeams: ParkPlanSeams | undefined;
 export function setParkPlanSeams(seams: ParkPlanSeams | undefined): void {
   parkPlanSeams = seams;
 }
-import { RAIL_RACE_PLAN } from '../../src/world/railRace/plan';
+import { RAIL_RACE_PLAN, railRacePlanFrom } from '../../src/world/railRace/plan';
 import { HAZARD_LAYOUT } from '../../src/world/railRace/simulate';
 import { drawnQuadCutsRailCorridor, inRailCorridor, railCorridorAt } from './paths';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
-import { railRaceStationPier } from '../../src/world/railRace/station';
+import { railRaceStationPier, railRaceStationSitePier } from '../../src/world/railRace/station';
 import { planRaceBars } from '../../src/world/railRace/simulate';
-import { clearPlanDecision, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, type TrainDecision } from '../../src/world/parkPlan';
+import { clearPlanDecision, decidedSoFar, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, shapeGroundToTry, type TrainDecision } from '../../src/world/parkPlan';
+import { LAWN_GRADE_MOST, PATH_GRADE_MOST, RAIL_GRADE_MOST, HILLS_TOO_STEEP, steepestAlong, steepestGround, type SteepPlace } from '../../src/world/gentleGround';
+import { HILL_HEIGHT, HILL_WIDTH } from '../../src/world/hills';
+import { cruiserTooLow } from '../../src/world/coaster/route';
 import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
 import { type ParkFile } from '../../src/world/prebuilt/parkFile';
 import { encodeParkFile } from './parkFileWriter';
@@ -393,8 +398,16 @@ function builders(): readonly FeatureBuilder[] {
         restart,
         move && plot ? { entry: plot, dx: move.dx, dz: move.dz } : undefined,
       );
-      if (outcome.kind === 'layout') return outcome.layout;
-      return refusal(`layout restart ${restart}: ${outcome.reason}`);
+      if (outcome.kind !== 'layout') return refusal(`layout restart ${restart}: ${outcome.reason}`);
+      // Every candidate was judged on the bare hills. Now all of them have
+      // their level ground: is there a cliff between two, and does the Rail
+      // Race's platform still meet its track?
+      yield 0;
+      const { layout } = outcome;
+      shapeGroundToTry({ layout });
+      const why = tooSteep([])?.toString() ?? raceTrackMissesItsStation(layout);
+      shapeGroundToTry();
+      return why ? refusal(`layout: ${why}`) : layout;
     },
     set(layout) {
       pathRefusals().clear();
@@ -506,7 +519,18 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(`railway loop: ${timeless(error.message)}${cruiserOnly}`, { consumed: ['layout'] });
       }
       const route = new TrainRoute(solvedRoute);
-      return { route, stations: planStations(route) };
+      const train = { route, stations: planStations(route) };
+      // **No climb a train cannot take, and no cliff beside its bed**
+      // (`gentleGround.ts`): asked of the ground with this loop graded into it.
+      // The plots' levels are settled already, so where the loop would have to
+      // climb from one to another too fast it is the loop that is wrong.
+      yield 0;
+      shapeGroundToTry({ train });
+      // Nor may its bank lift the Rail Race's track off its platform.
+      const why = tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }])?.toString() ?? raceTrackMissesItsStation(PARK_LAYOUT);
+      shapeGroundToTry();
+      if (why) return refusal(`railway loop: ${why}`, { consumed: ['layout'] });
+      return train;
     },
     set(train) {
       setPlanDecision('train', train);
@@ -729,7 +753,7 @@ function builders(): readonly FeatureBuilder[] {
     *solve() {
       resetPathsState();
       resetPathSearchCaches();
-      const graph = yield* pathGraphSearch();
+      const searched = yield* pathGraphSearch();
       // The drawn paths must cross the railway only at proven sites. Asked here,
       // at the point of decision, of the CURVES as they will be drawn
       // (`crossingPredicate.ts`, stage 4 point 1) — `computeCrossings` cannot be
@@ -743,6 +767,13 @@ function builders(): readonly FeatureBuilder[] {
       // anything that asked `planPart('pathGraph')` between slices. The driver
       // binds it through `set()` once `graph` is returned, screened.
       const train = planPart('train');
+      yield 0;
+      const graph = withoutNeedlessPaths(searched, train.route);
+      // The walk in from the gate is always there, so what goes beside it all the way is what must not be: another loop, other paths.
+      if (graph.edges.some((edge) => edge.route.name === 'gate-approach' && !edge.paved)) {
+        const key = 'paths: the walk in from the gate goes where other paving goes already';
+        return refusal(key, { consumed: unlessTrainInnocent(key, train, ['crossings', 'train']) });
+      }
       const routes = graph.edges.filter((edge) => edge.paved).map((edge) => edge.route);
       // Each screen below is its own piece. Together they were one unbroken
       // 15.57 ms `next()` — the fattest single step of the whole plan drive,
@@ -795,7 +826,7 @@ function builders(): readonly FeatureBuilder[] {
       }
       if (under) {
         return refusal(
-          `paths: drawn run ${under.run} lays paving under a booth, a building or inside the railway's fences at ` +
+          `paths: ${routes[under.run]?.name ?? under.run} lays paving under a booth, a building or the wall at ` +
             `(${under.x.toFixed(1)}, ${under.z.toFixed(1)})`,
           { consumed: ['layout'], at: { x: under.x, z: under.z } },
         );
@@ -933,6 +964,19 @@ function builders(): readonly FeatureBuilder[] {
       if (stray) {
         return refusal(`paths: ${describeStrayJoin(stray)}`, { consumed: ['layout'], at: { x: stray.x, z: stray.z } });
       }
+      // **No path branches off at the gate itself.** Where paths end together at
+      // an angle a round of paving fills the outside of the corner, and in the
+      // gateway there is no room for one: a wedge of lawn was left there (seed 5,
+      // twice, for the arcade's path).
+      const gate = graph.nodes.find((node) => node.kind === 'gate');
+      const besideIt = graph.edges.find(({ from, to, paved, route }) => {
+        const start = route.points[0];
+        return gate && start && paved && from !== gate.id && to !== gate.id && Math.hypot(start[0] - gate.x, start[1] - gate.z) < route.width / 2;
+      });
+      if (besideIt) {
+        const [x, z] = besideIt.route.points[besideIt.route.points.length - 1] as readonly [number, number];
+        return refusal(`paths: ${besideIt.route.name} branches off in the gateway`, { consumed: ['layout'], at: { x, z } });
+      }
       // **No path to where a ride used to put her down** (`pathPurpose.ts`):
       // each ride's exit is a spot its own plan chose, so nothing about the
       // spot says the ride still uses it, or that anything stands there. The
@@ -966,11 +1010,30 @@ function builders(): readonly FeatureBuilder[] {
           at: { x: (worst.a.x + worst.b.x) / 2, z: (worst.a.z + worst.b.z) / 2 },
         });
       }
+      // **No path is a climb and no bank a cliff** (`gentleGround.ts`, the
+      // measure `theHillsAreGentle` holds the built park to): asked of the
+      // ground with these paths graded into it. What cannot be graded is a path
+      // or a bank squeezed between two levels too close together, so the plot
+      // nearest it is what moves.
+      yield 0;
+      shapeGroundToTry({ pathGraph: graph });
+      const climb = tooSteep(graph.edges.map((edge, index) => ({ what: 'a path', name: edge.route.name, most: PATH_GRADE_MOST, ...steepestAlong(drawnLines[index] as [number, number][]) })));
+      if (climb) return refusal(`paths: ${climb}`, { consumed: ['layout'], at: climb });
+      // **The Sky Cruiser still flies over the ground**, now the paths are
+      // graded into it: it was planned before there were any.
+      const low = cruiserTooLow(cruiserRoute);
+      if (low) return refusal(`paths: ${low}`, { consumed: ['cruiser'] });
+      const missed = raceTrackMissesItsStation(PARK_LAYOUT);
+      if (missed) return refusal(`paths: ${missed}`, { consumed: ['layout'] });
       return graph;
     },
-    set: setPathGraph,
+    set(graph) {
+      setPathGraph(graph);
+      ringsOnTheGround();
+    },
     clear() {
       clearPlanDecision('pathGraph');
+      ringsOnTheGround();
     },
   });
 
@@ -1010,6 +1073,187 @@ function builders(): readonly FeatureBuilder[] {
 
 
   return [layoutBuilder, cruiserBuilder, trainBuilder, railRaceBarsBuilder, slideBuilder, crossingsBuilder, pathGraphBuilder, roadBuilder];
+}
+
+/** Of two legs that meet, the cosine past which the second goes back the way the first came: 150 degrees. */
+const TURNS_BACK = -0.866;
+
+type PlanSpot = readonly [number, number];
+
+/** Where two straight stretches of a route come nearest each other: how near, and the spot on each. */
+function nearestOf([a, b]: readonly [PlanSpot, PlanSpot], [c, d]: readonly [PlanSpot, PlanSpot]): { readonly off: number; readonly on: PlanSpot; readonly at: PlanSpot } {
+  const onto = ([px, pz]: PlanSpot, [ax, az]: PlanSpot, [bx, bz]: PlanSpot): PlanSpot => {
+    const length2 = (bx - ax) ** 2 + (bz - az) ** 2;
+    const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / length2));
+    return [ax + (bx - ax) * t, az + (bz - az) * t];
+  };
+  const pairs: (readonly [PlanSpot, PlanSpot])[] = [[a, onto(a, c, d)], [b, onto(b, c, d)], [onto(c, a, b), c], [onto(d, a, b), d]];
+  const side = ([px, pz]: PlanSpot, [ax, az]: PlanSpot, [bx, bz]: PlanSpot): number => (bx - ax) * (pz - az) - (bz - az) * (px - ax);
+  const [sc, sd, sa, sb] = [side(c, a, b), side(d, a, b), side(a, c, d), side(b, c, d)];
+  if (sc * sd < 0 && sa * sb < 0) {
+    const t = sc / (sc - sd);
+    const cross: PlanSpot = [c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t];
+    pairs.push([cross, cross]);
+  }
+  return pairs
+    .map(([on, at]) => ({ off: Math.hypot(on[0] - at[0], on[1] - at[1]), on, at }))
+    .reduce((best, pair) => (pair.off < best.off ? pair : best));
+}
+
+/**
+ * A route without its stubs. The lattice's own way round now and then goes out
+ * and straight back again, or out and back beside itself nearer than a path is
+ * wide, and either is painted as a path that stops in the grass (seed 5, 4 m of
+ * one on the way to the spooky house). Where it comes back beside itself it is
+ * cut straight across, over ground its own paving covered already.
+ */
+export function withoutStubs(edge: PathEdge): PathEdge {
+  const { width } = edge.route;
+  let points = edge.route.points.map(([x, z]): PlanSpot => [x, z]);
+  for (let i = 1; i < points.length - 1; ) {
+    const [[ax, az], [bx, bz], [cx, cz]] = [points[i - 1]!, points[i]!, points[i + 1]!];
+    const [out, back] = [Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz)];
+    const turn = ((bx - ax) * (cx - bx) + (bz - az) * (cz - bz)) / (out * back || 1);
+    if (turn < TURNS_BACK && Math.max(out, back) > width / 2) {
+      points.splice(i, 1);
+      i = Math.max(1, i - 1);
+    } else i += 1;
+  }
+  const long = (line: readonly PlanSpot[]): number => line.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - line[i]![0], z - line[i]![1]), 0);
+  for (let i = 0; i < points.length - 3; i += 1) {
+    for (let j = points.length - 2; j > i + 1; j -= 1) {
+      const { off, on, at } = nearestOf([points[i]!, points[i + 1]!], [points[j]!, points[j + 1]!]);
+      if (off >= width || long([on, ...points.slice(i + 1, j + 1), at]) < ROUND_AND_BACK * width) continue;
+      points = [...points.slice(0, i + 1), on, at, ...points.slice(j + 1)].filter(([x, z], k, all) => k === 0 || Math.hypot(x - all[k - 1]![0], z - all[k - 1]![1]) > 0.05);
+      break;
+    }
+  }
+  return points.length === edge.route.points.length ? edge : { ...edge, route: { ...edge.route, points: points.map(([x, z]) => [x, z]) } };
+}
+
+/** How many of its widths a route has gone before coming back beside itself is a way round for nothing. */
+const ROUND_AND_BACK = 3;
+
+/**
+ * The paths with each that goes a good way beside the walk in from the gate
+ * starting where it leaves it, or null where there is none. The search joins
+ * the library to the plaza, and now and then laid that its own lane up to the
+ * gate, touching the one that is always there (hills 6 m high, 30 Dec 2026).
+ */
+function besideTheWalkIn(edges: PathGraph['edges']): PathGraph['edges'] | null {
+  const walkIn = edges.find(({ route }) => route.name === 'gate-approach')!.route;
+  let cut = false;
+  const next = edges.map((edge) => {
+    const { route } = edge;
+    if (!edge.paved || route.closed || route === walkIn) return edge;
+    const touching = (route.width + walkIn.width) / 2 + PATH_KERB_OVERHANG;
+    let beside = 0;
+    let leaves: { readonly after: number; readonly from: PlanSpot } | null = null;
+    for (let i = 1; i < route.points.length; i += 1) {
+      const [a, b] = [route.points[i - 1]!, route.points[i]!];
+      const nearest = walkIn.points.slice(1).map((d, k) => nearestOf([b, b], [walkIn.points[k]!, d])).reduce((best, near) => (near.off < best.off ? near : best));
+      if (nearest.off > touching) {
+        beside = 0;
+        continue;
+      }
+      beside += Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (beside >= ROUND_AND_BACK * route.width) leaves = { after: i, from: nearest.at };
+    }
+    if (!leaves || leaves.after >= route.points.length - 1) return edge;
+    cut = true;
+    const on = route.points[leaves.after]!;
+    // It branches off the paving now, and no longer sets out from a place.
+    return { ...edge, from: 'ring', route: { ...route, points: [[...leaves.from] as [number, number], ...route.points.slice(Math.hypot(leaves.from[0] - on[0], leaves.from[1] - on[1]) < 0.05 ? leaves.after + 1 : leaves.after)] } };
+  });
+  return cut ? next : null;
+}
+
+/**
+ * **The network with every path taken up that is for nothing** (`needlessRibbons.ts`):
+ * it leads to nothing no other path leads to, and saves nobody a walk. The
+ * search joins every place to the network one at a time, so a path laid early
+ * can end up with others all round it. The edge stays, unpaved, as a place's
+ * does that stands on the paving already.
+ *
+ * One over the railway stays paved unless another goes over there too: the
+ * crossing is made for it. And the walk in from the gate always stays.
+ */
+export function withoutNeedlessPaths(searched: PathGraph, track: TrainRoute): PathGraph {
+  const graph = { ...searched, edges: searched.edges.map((edge) => (edge.route.closed ? edge : withoutStubs(edge))) };
+  const onRail = new Vector3();
+  const fromTrack = (x: number, z: number): number => {
+    track.pointAt(track.distanceNear(x, z), onRail);
+    return Math.hypot(onRail.x - x, onRail.z - z);
+  };
+  const lines = new Map(graph.edges.filter((edge) => edge.paved).map((edge) => [edge, drawnPathPolyline(routeCurve(edge.route)) as [number, number][]]));
+  const pit = PARK_LAYOUT.entries.get('ballPit');
+  const { needless } = needlessPaths(
+    [...lines].map(([{ route }, line]) => {
+      const sides = line.map(([x, z]) => sideOfRailway(track, x, z));
+      // The side changes too where it is told by another stretch of the track, far off.
+      const crossings = line.filter(([x, z], i) => i > 0 && sides[i] !== sides[i - 1] && fromTrack(x, z) < route.width);
+      return { name: route.name, line, halfWidth: route.width / 2, asked: !route.closed, crossings };
+    }),
+    PLAZA,
+    [
+      // Where a ride puts her down is one too: the way up to the two stations starts there.
+      ...graph.nodes.map((node) => ({ id: node.id, x: node.x, z: node.z, reach: node.kind === 'plaza' ? PLAZA.radius : 0 })),
+      ...(pit ? [0, 1, 2, 3].map((side) => ({ id: 'ballPit', x: pit.x + Math.sin((side * Math.PI) / 2) * pit.boundingRadius, z: pit.z + Math.cos((side * Math.PI) / 2) * pit.boundingRadius })) : []),
+    ],
+    graph.nodes,
+  );
+  if (needless.length === 0) return graph;
+  const going = new Set(needless.map(({ name }) => name));
+  if (going.has('gate-approach')) {
+    // Another path goes the whole way beside it, and it is that one which has no need to.
+    const edges = besideTheWalkIn(graph.edges);
+    if (edges) return withoutNeedlessPaths({ ...searched, edges }, track);
+  }
+  return { ...graph, edges: graph.edges.map((edge) => (going.has(edge.route.name) ? { ...edge, paved: false } : edge)) };
+}
+
+/**
+ * **Lays the Rail Race's rings over the ground as it is now shaped**: they
+ * were planned before the paths' banks, and the park read from its file lays
+ * them over the finished ground.
+ */
+function ringsOnTheGround(): void {
+  const decided = decidedSoFar('railRaceBars');
+  if (!decided) return;
+  const { exitX, exitZ, raceRing } = decided.plan;
+  setPlanDecision('railRaceBars', { ...decided, plan: railRacePlanFrom(exitX, exitZ, { at: raceRing.startDistance, decidedBy: raceRing.archDecidedBy }) });
+}
+
+/** Why the Rail Race's track, over the ground as it is now shaped, would not meet the station's platform, or null. */
+function raceTrackMissesItsStation(layout: ParkLayout): string | null {
+  const station = layout.entries.get(RAIL_RACE_STATION_PLOT_ID);
+  return station ? railRaceStationSitePier(station.x, station.z).refusal : null;
+}
+
+interface Climb extends SteepPlace {
+  /** What kind of thing it is, first in what is said: {@link HILLS_TOO_STEEP}. */
+  readonly what: string;
+  readonly name: string;
+  readonly most: number;
+}
+
+/**
+ * What of `lines`, or of the lawn round them, is steeper than it may be on the
+ * ground as it is now shaped, and where: the worst, said so that somebody who
+ * has just changed the hills (`hills.ts`) can see which limit they met.
+ */
+function tooSteep(lines: readonly Climb[]): { readonly x: number; readonly z: number; toString(): string } | null {
+  const lawn = { what: 'the lawn', name: 'it', most: LAWN_GRADE_MOST, ...steepestGround(PARK_BOUNDARY.maxRadius, (x, z) => PARK_BOUNDARY.contains(x, z)) };
+  const worst = [...lines, lawn].filter((place) => place.grade > place.most).sort((a, b) => b.grade / b.most - a.grade / a.most)[0];
+  if (!worst) return null;
+  const { what, name, grade, most, x, z } = worst;
+  return {
+    x,
+    z,
+    toString: () =>
+      `${HILLS_TOO_STEEP} ${what}, which may climb ${(most * 100).toFixed(1)}% (gentleGround.ts): ${name} climbs ` +
+      `${(grade * 100).toFixed(1)}% at (${x.toFixed(1)}, ${z.toFixed(1)}), on hills ${HILL_HEIGHT} m high and ${HILL_WIDTH} m wide`,
+  };
 }
 
 /**

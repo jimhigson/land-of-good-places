@@ -9,6 +9,7 @@ import { boundarySolver } from './prebuilt/solverPort';
 import { parkFileProblem, unplain } from './prebuilt/plainData';
 import { RIM_OUTSET_END, SPUR_PAVED_REACH } from '../core/constants';
 import { GARDEN_PLAY_RADIUS } from './parkSize';
+import { LATTICE_PITCH, LATTICE_REACH } from './hills';
 import { ENTRANCE_ANGLE, ENTRANCE_WALL_RADIUS } from './entrance/layout';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from './parkManifest';
 
@@ -547,6 +548,8 @@ export interface ParkBoundaryOptions {
   readonly gateBearing: number;
   /** Distance from the origin to the gate. */
   readonly gateRadius: number;
+  /** The furthest from the origin the edge may come anywhere: the ground is laid out no further. */
+  readonly widest: number;
 }
 
 /**
@@ -669,6 +672,9 @@ export const PARK_AREA_MULTIPLIER = 2;
 /** The circular park this one replaces — the area the multiplier multiplies. */
 export const CIRCULAR_PARK_AREA = Math.PI * GARDEN_PLAY_RADIUS * GARDEN_PLAY_RADIUS;
 
+/** How far past the park's edge the terrain disc goes on, metres. */
+export const TERRAIN_APRON = RIM_OUTSET_END + 1.5;
+
 /**
  * **The park.** One per build, from `PARK_SEED`, exactly like the layout.
  *
@@ -681,6 +687,7 @@ export const PARK_BOUNDARY: ParkBoundary = generateParkBoundary({
   targetArea: CIRCULAR_PARK_AREA * PARK_AREA_MULTIPLIER,
   gateBearing: ENTRANCE_ANGLE,
   gateRadius: ENTRANCE_WALL_RADIUS,
+  widest: LATTICE_REACH - LATTICE_PITCH - TERRAIN_APRON,
 });
 
 /**
@@ -763,8 +770,6 @@ export function isBoundaryMasonry<T extends { readonly owner: string; readonly w
  * over it on seed 8: `noDrawnPavingUnderASolid`, 2 Oct 2026).
  */
 export const EXIT_INSIDE_EDGE = SPUR_PAVED_REACH + BOUNDARY_WALL_COLLISION_HALF + 0.1;
-
-export const TERRAIN_APRON = RIM_OUTSET_END + 1.5;
 
 /**
  * How far out the terrain disc is built. A function, not a constant: the

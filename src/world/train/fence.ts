@@ -16,6 +16,8 @@ import type { Physics } from '../../physics/Physics';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import { placeOnSphere, terrainHeight } from '../terrain';
+import { worldYAtRadius } from '../geo/ground';
+import { PLANET_RADIUS } from '../geo/Geo';
 import { closeTheRoute } from '../closures';
 import { isBoundaryMasonry } from '../boundary';
 import { noteAnswer, readAnswer } from '../prebuilt/answers';
@@ -54,6 +56,8 @@ const RAIL_DEPTH = 0.1;
 /** A rail's drawn width, and a post's drawn top radius: what of each she could put a foot on — not enough. */
 const RAIL_WIDTH = 0.09;
 const POST_TOP_RADIUS = 0.09;
+/** Where her middle is, to the side of a rail she has walked up to, metres. */
+const BODY_BESIDE = PLAYER_RADIUS + RAIL_WIDTH / 2;
 // Re-exported so existing importers keep one obvious home for it; the value
 // itself lives in the leaf module (see clearance.ts's own note).
 export { STATION_GAP } from './clearance';
@@ -80,6 +84,8 @@ interface Rail {
   readonly y: number;
   readonly yaw: number;
   readonly length: number;
+  /** How much higher the ground is at its end than at its start, metres; left out, it lies level where it stands. */
+  readonly rise?: number;
   readonly from: Post | null;
   readonly to: Post | null;
 }
@@ -93,6 +99,8 @@ interface RailPiece {
 
 const _flat = new Vector3();
 const _along = new Vector3();
+const _turned = new Quaternion();
+const ACROSS = new Vector3(1, 0, 0);
 
 /** Where a post is drawn: upright on the sphere at its foot. */
 function postPose(post: Post, position: Vector3, rotation: Quaternion): void {
@@ -103,14 +111,19 @@ function postPose(post: Post, position: Vector3, rotation: Quaternion): void {
 /**
  * Where the point `at` metres along a rail is drawn, and the rail's turn. A
  * rail is placed from its own midpoint while the two posts carrying it lean at
- * their own feet. Over a fence bay that is a fraction of a degree apart, and it
- * is what keeps the run reading as one fence rather than as posts and rails
+ * their own feet, and climbs from one to the other. Over a fence bay that is a
+ * fraction of a degree apart, and it is what keeps the run reading as one fence rather than as posts and rails
  * leaning by different amounts. A piece of a rail keeps the whole rail's pose,
  * so a trimmed rail is exactly the part of the rail it was cut from.
  */
 function railPose(rail: Rail, at: number, position: Vector3, rotation: Quaternion): void {
   _flat.set(rail.x, rail.y, rail.z);
   placeOnSphere(_flat, rail.yaw, position, rotation);
+  if (rail.rise !== undefined) {
+    // From post to post up the hill, not flat across the middle of it: a flat rail is a step's height at its upper end.
+    _along.set(Math.sin(rail.yaw) * rail.length, rail.rise, Math.cos(rail.yaw) * rail.length).applyQuaternion(_turned.copy(rotation).invert());
+    rotation.multiply(_turned.setFromAxisAngle(ACROSS, -Math.atan2(_along.y, _along.z)));
+  }
   position.add(_along.set(0, 0, at - rail.length / 2).applyQuaternion(rotation));
 }
 
@@ -441,13 +454,36 @@ export function buildRailFence(
   const posts: Post[] = [];
   const rails: Rail[] = [];
 
+  const groundAt = (x: number, z: number): Post => ({ x, z, y: terrainHeight(x, z) });
+  /** How high the ground stands over the bare ball there. */
+  const hillAt = (x: number, z: number): number => terrainHeight(x, z) - worldYAtRadius(x, z, PLANET_RADIUS);
+  /**
+   * How far the ground a child meets a rail from — under it, and as near each
+   * side as her body gets — comes up over the straight line between its two
+   * feet, metres: a rail hangs that much higher, or she would walk up it.
+   */
+  const groundOver = (a: Post, b: Post): number => {
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const foot = hillAt(a.x, a.z);
+    const climb = hillAt(b.x, b.z) - foot;
+    let over = 0;
+    for (let i = 0; i <= 4; i += 1) {
+      const t = i / 4;
+      for (const side of [-BODY_BESIDE, 0, BODY_BESIDE]) {
+        const x = a.x + (b.x - a.x) * t + ((b.z - a.z) / length) * side;
+        const z = a.z + (b.z - a.z) * t - ((b.x - a.x) / length) * side;
+        over = Math.max(over, hillAt(x, z) - foot - climb * t);
+      }
+    }
+    return over;
+  };
   /** The ground `across` metres to the right of the rails. */
   const beside = (distance: number, across: number): Post => {
     route.pointAt(distance, point);
     route.tangentAt(distance, tangent);
     const x = point.x + tangent.z * across;
     const z = point.z - tangent.x * across;
-    return { x, z, y: terrainHeight(x, z) };
+    return groundAt(x, z);
   };
   const sideAt = (distance: number, side: number): Post => beside(distance + seam, side * FENCE_OFFSET);
   /**
@@ -464,9 +500,10 @@ export function buildRailFence(
     rails.push({
       x: (a.x + b.x) / 2,
       z: (a.z + b.z) / 2,
-      y: (a.y + b.y) / 2 + RAIL_CENTRE,
+      y: (a.y + b.y) / 2 + groundOver(a, b) + RAIL_CENTRE,
       yaw: Math.atan2(b.x - a.x, b.z - a.z),
       length: Math.hypot(b.x - a.x, b.z - a.z),
+      rise: b.y - a.y, // flat-ok: the y of the vector from foot to foot, for the rail's slope in the world: not a height
       from: a,
       to: b,
     });
@@ -483,15 +520,16 @@ export function buildRailFence(
     const span = Math.hypot(b.x - a.x, b.z - a.z);
     const stub = Math.max(0, span / 2 - 1.1) / span; // fraction of the way in
     for (const [from, to] of [
-      [a, { x: a.x + (b.x - a.x) * stub, z: a.z + (b.z - a.z) * stub, y: a.y }],
-      [b, { x: b.x + (a.x - b.x) * stub, z: b.z + (a.z - b.z) * stub, y: b.y }],
+      [a, groundAt(a.x + (b.x - a.x) * stub, a.z + (b.z - a.z) * stub)],
+      [b, groundAt(b.x + (a.x - b.x) * stub, b.z + (a.z - b.z) * stub)],
     ] as const) {
       rails.push({
         x: (from.x + to.x) / 2,
         z: (from.z + to.z) / 2,
-        y: (from.y + to.y) / 2 + RAIL_CENTRE,
+        y: (from.y + to.y) / 2 + groundOver(from, to) + RAIL_CENTRE,
         yaw: Math.atan2(to.x - from.x, to.z - from.z),
         length: Math.hypot(to.x - from.x, to.z - from.z),
+        rise: to.y - from.y, // flat-ok: as above
         from,
         to: null, // the stub's open end, over the track: no post
       });
