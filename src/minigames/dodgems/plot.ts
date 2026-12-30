@@ -73,6 +73,10 @@ const POST_HEIGHT = 3.4;
 const POST_FOOT_RADIUS = 0.14;
 const POSTS = 8;
 
+/** How big a bulb is as it pulses, and how much bigger and smaller it gets. */
+const BULB_MIDDLE = 0.82;
+const BULB_SWELL = 0.3;
+
 export function buildDodgemsPlot(
   anchorPlots: AnchorPlots,
   physics: Physics,
@@ -303,6 +307,10 @@ export function buildDodgemsPlot(
   });
   const swell = new Vector3();
   const now = new Matrix4();
+  const pulse = (size: (i: number) => number): void => places.forEach((place, i) => bulbs.setMatrixAt(i, now.copy(place).scale(swell.setScalar(size(i)))));
+  // What they are culled by holds them at their biggest.
+  pulse(() => BULB_MIDDLE + BULB_SWELL);
+  bulbs.computeBoundingSphere();
 
   return {
     name: 'dodgemsPlot',
@@ -310,7 +318,7 @@ export function buildDodgemsPlot(
     update({ elapsed }: FrameContext): void {
       // The one moving part in the park: the lights round the ride, twinkling
       // the same way the rink's own do.
-      places.forEach((place, i) => bulbs.setMatrixAt(i, now.copy(place).scale(swell.setScalar(0.82 + 0.3 * Math.sin(elapsed * 3 + i * 0.7)))));
+      pulse((i) => BULB_MIDDLE + BULB_SWELL * Math.sin(elapsed * 3 + i * 0.7));
       bulbs.instanceMatrix.needsUpdate = true;
     },
 
