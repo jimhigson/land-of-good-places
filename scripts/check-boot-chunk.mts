@@ -229,6 +229,7 @@ const LAZY_MODELS = [
   'libraryRoom.glb',
   'parachutePack.glb',
   'petClothes.glb',
+  'petHats.glb',
   'planetarium.glb',
   'reptileCases.glb',
   'reptileHouse.glb',
