@@ -15,8 +15,9 @@ import { STORIES } from '../src/minigames/keebStories/stories.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import type { SaveFile } from '../src/state/save.ts';
 import { KEEB_STORIES_SECRET } from '../src/state/secrets.ts';
-import { gameStore } from '../src/state/store.ts';
-import { shopItem } from '../src/world/building/shops/catalogue.ts';
+import { gameStore, walksInParade } from '../src/state/store.ts';
+import { ALL_CATALOGUE_ITEMS, shopItem } from '../src/world/building/shops/catalogue.ts';
+import { KEEB_KERB_PET } from '../src/world/building/shops/keebKerbPet.ts';
 import { clashOf, nearest, shapeOf, type Shape } from './support/clashes.ts';
 
 /** Every story Keeb-Kerb has holds together, and she sees them all before one comes round again. */
@@ -181,7 +182,7 @@ describe.each([
   ['cake', 'petcake', CAKE_BITES, CAKE_AT.saved],
 ] as const)('the food he shares at the end of %s', (name, bit, bites, shares) => {
   // One of every body there is, and three at once.
-  const lines = [['pet.bunny'], ['pet.ripika', 'pet.mouse', 'pet.snakeMint'], ['pet.puff', 'pet.axolotl', 'pet.kitten'], ['pet.snakeRainbow', 'pet.ripikaWild', 'pet.puff']];
+  const lines = [['pet.bunny'], ['pet.ripika', 'pet.mouse', 'pet.snakeMint'], ['pet.puff', 'pet.axolotl', 'pet.kitten'], ['pet.snakeRainbow', 'pet.ripikaWild', 'pet.puff'], ['toy.star', 'toy.biscuit', 'egg.prize.star']];
   beforeEach(() => {
     // Trilla's notes are painted as she is made.
     const ink: object = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
@@ -233,6 +234,31 @@ describe.each([
     }
     for (const each of sizes) expect(new Set(each).size, 'sizes it is seen at').toBe(bites.length);
     stage.dispose();
+  }, 120_000);
+});
+
+describe('whoever is walking with her', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  // One that a story could not seat threw as it was built, and the curtain opened again on the park with nothing played.
+  it('can come in: every story opens with any pet or toy she can have out', async () => {
+    const ink: object = new Proxy({}, { get: () => () => ({ addColorStop() {} }) });
+    vi.stubGlobal('document', { createElement: () => ({ getContext: () => ink }) });
+    const companions = ALL_CATALOGUE_ITEMS.filter(({ id, kind }) => walksInParade(kind) && id !== KEEB_KERB_PET.id);
+    expect(companions.some(({ kind }) => kind === 'toy')).toBe(true);
+    const refused: string[] = [];
+    for (const item of companions) {
+      await item.body?.load();
+      for (const story of Object.values(STORIES)) {
+        await story.fetch?.();
+        try {
+          story.stage({ him: createKeebKerbGlbFigure(asset), her: createKid({ wheelchair: story.afoot }), guests: [item.model()], calm: false }).dispose();
+        } catch (error) {
+          refused.push(`${story.name}, ${item.id}: ${String(error)}`);
+        }
+      }
+    }
+    expect(refused).toEqual([]);
   }, 120_000);
 });
 
