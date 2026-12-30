@@ -21,8 +21,8 @@ import { BRIDGE_DECK_DEPTH, BRIDGE_RISE, BRIDGE_ROAD_BED_DROP } from './clearanc
 import { DECK_HALF_LENGTH, HUMP_BLEND } from './bridgeFootprint';
 import { TRACK_CLEARANCE } from './route';
 import { BUILDING_STEP_UP } from '../../core/constants';
-import { terrainHeight } from '../terrain';
-import { Geo, altitude, scratchGeo, worldYAtAltitude } from '../geo';
+import { smoothGroundHeight } from '../hills';
+import { Geo, groundRadiusToward, scratchGeo, worldYAtAltitude } from '../geo';
 
 // ---------------------------------------------------------------------------
 // The ground a bridge stands on.
@@ -43,17 +43,21 @@ export interface BridgeGround {
   groundFrame(x: number, z: number, origin: Vector3, up: Vector3): void;
 }
 
-/** The park's own ground: the terrain on the planet. */
+/** The park's own ground: the terrain on the planet, its creases rounded off for the masonry to bend over. */
 export const PLANET_GROUND: BridgeGround = {
-  groundY: terrainHeight,
-  yAtAltitude: worldYAtAltitude,
-  altitudeOf: (x, y, z) => altitude(scratchGeo().setFromWorld(x, y, z)),
+  groundY: smoothGroundHeight,
+  yAtAltitude: (x, z, alt) => worldYAtAltitude(x, z, alt, smoothGroundHeight),
+  altitudeOf: (x, y, z) => {
+    const geo = scratchGeo().setFromWorld(x, y, z);
+    return geo.radius() - groundRadiusToward(geo.up(_toward), smoothGroundHeight);
+  },
   groundFrame: (x, z, origin, up) => {
-    const geo = Geo.fromWorld(x, terrainHeight(x, z), z);
+    const geo = Geo.fromWorld(x, smoothGroundHeight(x, z), z);
     geo.up(up);
     geo.toWorld(origin);
   },
 };
+const _toward = new Vector3();
 
 /** A level plane at `y = 0` — the ground the canonical bridge is authored on. */
 export const FLAT_GROUND: BridgeGround = {

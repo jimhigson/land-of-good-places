@@ -1,4 +1,4 @@
-import { Group, Object3D, Vector3 } from 'three';
+import { Group, MathUtils, Object3D, Vector3 } from 'three';
 import { CIRCULAR_PARK_AREA, PARK_BOUNDARY } from '../../world/boundary';
 import { ART } from '../../art/style/artPalette';
 import { PALETTE } from '../../core/palette';
@@ -35,7 +35,7 @@ import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { InstancedCrowd, type CrowdMember } from './InstancedCrowd';
 import { BLUE_EYE_VARIANT, BROWN_EYE_VARIANT, EYE_VARIANT_COUNT, KidCrowd, type KidColours } from './kidCrowd';
-import { NpcCharacter } from './NpcCharacter';
+import { NPC_WALK_SPEED, NpcCharacter } from './NpcCharacter';
 import type { CharacterDriver } from './driver';
 import { characterModelAvatar, type NpcAvatar } from './npcAvatar';
 import { WaypointDriver, type Waypoint } from './waypointDriver';
@@ -1408,10 +1408,12 @@ export class NpcSystem implements GameSystem {
           first.aside.z -= nz * speed;
         } else {
           const speed = Math.min(inside * ASIDE_RATE, ASIDE_MOST);
-          first.aside.x -= nx * speed;
-          first.aside.z -= nz * speed;
-          second.aside.x += nx * speed;
-          second.aside.z += nz * speed;
+          // Walking at each other, each to her own right as well: straight back, both would only stop.
+          const right = speed * this.closing(a, b, nx, nz);
+          first.aside.x -= nx * speed + nz * right;
+          first.aside.z -= nz * speed - nx * right;
+          second.aside.x += nx * speed + nz * right;
+          second.aside.z += nz * speed - nx * right;
         }
       }
     }
@@ -1440,6 +1442,14 @@ export class NpcSystem implements GameSystem {
       const speed = Math.hypot(character.aside.x, character.aside.z);
       if (speed > FIXED_ASIDE_MOST) character.aside.multiplyScalar(FIXED_ASIDE_MOST / speed);
     }
+  }
+
+  /** How fast two children, by slot, are coming together along `(nx, nz)` from the first to the second: 1 is two walks. */
+  private closing(first: number, second: number, nx: number, nz: number): number {
+    const one = this.seen[first];
+    const other = this.seen[second];
+    if (!one || !other) return 0;
+    return MathUtils.clamp(((one.vx - other.vx) * nx + (one.vz - other.vz) * nz) / (2 * NPC_WALK_SPEED), 0, 1);
   }
 
   /**

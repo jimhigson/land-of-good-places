@@ -33,6 +33,7 @@ import {
 import bridgeShellUrl from '../assets/bridgeShell.glb?url';
 import { readGlbImages, readGlbNodeExtras, readGlbParts } from '../style/glb';
 import { markShared, toonMaterial } from '../style/materials';
+import { cornersAtTheJoints } from './bridgeJoints';
 
 /** The node the bridge is named in the `.glb`. */
 const NODE = 'bridge';
@@ -84,15 +85,19 @@ function readModel(name: string): BufferGeometry {
   if (!position || !uv || !colour || colour.itemSize !== 4 || !index) {
     throw new Error('bridgeShell: the bridge .glb wants positions, texture coordinates, a four-channel colour and an index.');
   }
-  const count = position.count;
   const { position: t, scale: s } = part;
+  const shell = cornersAtTheJoints(
+    { position: Array.from(position.array), uv: Array.from(uv.array), colour: Array.from(colour.array), index: Array.from(index.array) },
+    [s.x, s.y, s.z],
+  );
+  const count = shell.position.length / 3;
   const metres = new Float32Array(count * 3);
   const repeats = new Float32Array(count * 2);
   const tone = new Uint8Array(count * 3);
   const fan = new Uint8Array(count);
-  const rawPosition = position.array;
-  const rawUv = uv.array;
-  const rawColour = colour.array;
+  const rawPosition = shell.position;
+  const rawUv = shell.uv;
+  const rawColour = shell.colour;
   for (let i = 0; i < count; i += 1) {
     metres[i * 3] = (rawPosition[i * 3] as number) * s.x + t.x;
     metres[i * 3 + 1] = (rawPosition[i * 3 + 1] as number) * s.y + t.y;
@@ -109,7 +114,7 @@ function readModel(name: string): BufferGeometry {
   model.setAttribute('uv', new BufferAttribute(repeats, 2));
   model.setAttribute('color', new BufferAttribute(tone, 3, true));
   model.setAttribute('fan', new BufferAttribute(fan, 1));
-  model.setIndex(index);
+  model.setIndex(shell.index);
   model.computeBoundingSphere();
   return markShared(model);
 }

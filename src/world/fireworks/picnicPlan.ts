@@ -101,9 +101,9 @@ export const PICNIC_LAYOUTS: readonly PicnicLayout[] = [
   {
     radius: 5.5,
     tables: [
-      { x: -2.15, z: 0.3 },
-      { x: 2.15, z: 0.3 },
-      { x: 0, z: -3.0 },
+      { x: -2.15, z: 0.85 },
+      { x: 2.15, z: 0.85 },
+      { x: 0, z: -3.3 },
     ],
     lanterns: [
       { x: -4.1, z: -2.4 },
@@ -124,7 +124,7 @@ export const PICNIC_LAYOUTS: readonly PicnicLayout[] = [
       { x: 2.2, z: 2.7 },
       { x: -3.4, z: -1.35 },
       { x: 3.2, z: -1.35 },
-      { x: -1.3, z: -4.9 },
+      { x: -1.3, z: -5.1 },
     ],
   },
 ];

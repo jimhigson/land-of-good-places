@@ -7,6 +7,7 @@ import {
   type Material,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { roundedBox } from '../../core/detail';
 import { PALETTE, pinkStoneTexture, woodTexture, Rng } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleTop } from '../style/measure';
@@ -50,12 +51,12 @@ export function treeTrunkGeometry(): CylinderGeometry {
 }
 
 export function stoneBlockGeometry(): BufferGeometry {
-  stoneGeo ??= new RoundedBoxGeometry(2.4, 1.1, 0.44, 2, 0.12);
+  stoneGeo ??= roundedBox(2.4, 1.1, 0.44, 0.12);
   return stoneGeo;
 }
 
 export function stoneCopingGeometry(): BufferGeometry {
-  copingGeo ??= new RoundedBoxGeometry(2.56, 0.22, 0.6, 2, 0.09);
+  copingGeo ??= roundedBox(2.56, 0.22, 0.6, 0.09);
   return copingGeo;
 }
 

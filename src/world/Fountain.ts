@@ -63,6 +63,12 @@ export const WATER_HEIGHT = 0.82;
 const RIM_TUBE = 0.22;
 /** …whose centre line stands this high above the fountain's base. */
 const RIM_CREST_CENTRE = 1.05;
+/**
+ * How far the basin is let into the plaza, metres: its crest is 1.27 m over
+ * its own foot and her jump tops out at 1.28, so on level ground she would
+ * clear it by a hair or not at all.
+ */
+const SET_IN = 0.04;
 /** The basin wall rises to the crest's centre line, inside the torus. */
 const BASIN_WALL_TOP = RIM_CREST_CENTRE;
 /** The basin floor, under the water. */
@@ -157,7 +163,7 @@ export class Fountain implements GameSystem {
 
   constructor(physics: Physics, x = 0, z = 0) {
     this.group.name = 'fountain';
-    const groundY = terrainHeight(x, z);
+    const groundY = terrainHeight(x, z) - SET_IN;
     this.centre = new Vector3(x, groundY, z);
     this.group.position.copy(this.centre);
     // The fountain is built around an origin on the ground at its own centre,

@@ -165,8 +165,11 @@ const BUS_NEAR_Z = BUS_STOP_POINT.z + CAT_BUS_TRACK_WIDTH;
  * judge stand exactly in that falling band — which makes them *shorter* in the
  * shot than their own height suggests, and is why the corridor is not as wide
  * as it first looks.
+ *
+ * Asked each time, not once as this file is read: the ground is shaped when the
+ * park's plan is known, which is later (`hills.ts`).
  */
-const BUS_GROUND_Y = terrainHeight(BUS_STOP_POINT.x, BUS_STOP_POINT.z);
+const busGroundY = (): number => terrainHeight(BUS_STOP_POINT.x, BUS_STOP_POINT.z);
 
 /**
  * Does a thing standing here, this tall, hide any part of the arriving bus?
@@ -203,7 +206,7 @@ export function hidesTheArrivingBus(x: number, z: number, top: number, reach = 0
   const back = Math.max(0, (z - BUS_NEAR_Z) / TOWARDS_CAMERA.z);
   const topAtBus = top - TOWARDS_CAMERA.y * back;
   // Its whole silhouette lands below the kerb: it hides ground, not bus.
-  if (topAtBus <= BUS_GROUND_Y) return false;
+  if (topAtBus <= busGroundY()) return false;
 
   const xAtBus = x - TOWARDS_CAMERA.x * back;
   const zAtBus = z - TOWARDS_CAMERA.z * back;
@@ -229,6 +232,8 @@ export const ARRIVAL_SIGHTLINE = {
   stop: BUS_STOP_POINT,
   busFarZ: BUS_FAR_Z,
   busNearZ: BUS_NEAR_Z,
-  busGroundY: BUS_GROUND_Y,
+  get busGroundY(): number {
+    return busGroundY();
+  },
   busTop: CAT_BUS_TOP,
 } as const;

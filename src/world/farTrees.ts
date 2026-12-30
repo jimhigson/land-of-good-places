@@ -159,6 +159,7 @@ const _eye = new Vector3();
 const _frustum = new Frustum();
 const _viewProjection = new Matrix4();
 const _sphere = new Sphere();
+const _treeSphere = new Sphere();
 // flat-ok: the local axis a tree's quaternion is applied to; the tree is oriented along its own local up.
 const Y = new Vector3(0, 1, 0);
 
@@ -429,7 +430,7 @@ export class FarTrees {
       if (Math.acos(Math.min(1, Math.max(-1, dot))) - (this.patchAngle[p] as number) > horizon) continue;
       _sphere.center.set(spheres[p * 4] as number, spheres[p * 4 + 1] as number, spheres[p * 4 + 2] as number);
       _sphere.radius = spheres[p * 4 + 3] as number;
-      if (!_frustum.intersectsSphere(_sphere)) continue;
+      if (!_frustum.intersectsSphere(_sphere) || !this.anyTreeIn(p)) continue;
       const nearest = Math.hypot(_sphere.center.x - eyeX, _sphere.center.y - eyeY, _sphere.center.z - eyeZ) - _sphere.radius;
       const level = this.lod === 'off' ? 0 : this.lod === 'low' ? 1 : nearest < FAR_LEVEL_FROM ? 0 : 1;
       this.choice[length] = p * 2 + level;
@@ -442,6 +443,18 @@ export class FarTrees {
     this.chooseCount += 1;
     this.chooseMsTotal += took;
     this.slowestChooseMs = Math.max(this.slowestChooseMs, took);
+  }
+
+  /** Whether any tree of patch `p` is in the picture, `_frustum`: at its edge there are often none, only the patch's room. */
+  private anyTreeIn(p: number): boolean {
+    const start = this.patchStart[p] as number;
+    for (let k = start; k < start + (this.patchCount[p] as number); k += 1) {
+      const fact = this.facts[k] as FarTreeFact;
+      if (_frustum.intersectsSphere(_treeSphere.set(fact.canopy, fact.reach))) return true;
+      const half = fact.canopy.distanceTo(fact.foot) / 2 + fact.trunkRadius;
+      if (_frustum.intersectsSphere(_treeSphere.set(_treeUp.copy(fact.foot).lerp(fact.canopy, 0.5), half))) return true;
+    }
+    return false;
   }
 
   /** The patches inside the far ground's cap, widened by how far round a tree's top can still be seen. */

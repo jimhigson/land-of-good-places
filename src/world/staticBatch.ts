@@ -15,7 +15,7 @@ import {
   type Material,
 } from 'three';
 import { isLeftLive } from './staticFreeze';
-import { carryLevels, NOT_IN_SHADOW_MAP } from '../core/detail';
+import { carryLevels, farLevels, NOT_IN_SHADOW_MAP } from '../core/detail';
 import { laidOf, noInkOf } from '../core/inkLook';
 
 /**
@@ -206,6 +206,8 @@ export interface BatchAreaOptions {
    * the triangle (`itemCull.ts`) is not.
    */
   readonly keepLevels?: boolean;
+  /** As {@link keepLevels}, for meshes that carry no cheaper levels: worked out from the batch (`farLevels`). */
+  readonly makeLevels?: boolean;
   /**
    * Merge meshes whose materials differ **only in colour**: each mesh's colour
    * goes into a per-vertex `color` attribute, and the batch draws with a copy
@@ -745,7 +747,8 @@ export function batchStatic(root: Object3D, options: BatchAreaOptions): BatchCou
     const firstMaterial = first.material as Coloured;
     const folding = (bucket[0] as Candidate).fold && sources.some((source) => !(source.material as Coloured).color.equals(firstMaterial.color));
     const colours = folding ? sources.map((source) => { const c = (source.material as Coloured).color; return [c.r, c.g, c.b] as const; }) : null;
-    const { geometry, triangles } = mergeInto(sources, frameInverse, attributeNames, colours);
+    const { geometry: merged, triangles } = mergeInto(sources, frameInverse, attributeNames, colours);
+    const geometry = options.makeLevels === true ? farLevels(merged) : merged;
     if (options.keepLevels === true) {
       carryLevels(geometry, sources.map((source) => ({ geometry: source.geometry, turned: scratchMatrix.multiplyMatrices(frameInverse, source.matrixWorld).determinant() < 0 })));
     }

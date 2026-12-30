@@ -1835,12 +1835,13 @@ export class Game {
       available: () => this.world.parkDrawn,
       draw: (renderer, camera, target) => {
         const scene = this.engine.scene;
-        cullCrowdsFor(scene, camera);
+        camera.updateWorldMatrix(true, false);
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
         this.world.building.ballPit.chooseFor(camera);
         this.world.dayNight.fitFogTo(camera, 1);
         this.world.dayNight.fitShadowsTo(camera, 1);
+        cullCrowdsFor(scene, camera, this.world.dayNight.keyLight);
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
@@ -1848,12 +1849,13 @@ export class Game {
         renderer.clearDepth();
         renderInked(renderer, scene, camera);
         const own = this.view;
-        cullCrowdsFor(scene, own);
+        own.updateWorldMatrix(true, false);
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
         this.world.building.ballPit.chooseFor(own);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
         this.world.dayNight.fitShadowsTo(own, this.aloft(own));
+        cullCrowdsFor(scene, own, this.world.dayNight.keyLight);
         this.sky.setView(skyViewFor(this.ownView, this.camera.forward));
       },
       warm: (renderer, camera, target) => {
@@ -4140,13 +4142,14 @@ export class Game {
    */
   private noteView(): PerspectiveCamera {
     const camera = this.view;
+    camera.updateWorldMatrix(true, false);
     this.world.fireworks?.seenThrough(camera, this.picturing ? this.pictureTall : this.engine.height);
-    cullCrowdsFor(this.engine.scene, camera);
     chooseBridgeLevels(this.engine.scene, camera);
     chooseFarScenery(this.engine.scene, camera);
     this.world.building.ballPit.chooseFor(camera);
     this.world.dayNight.fitFogTo(camera, this.aloft(camera));
     this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
+    cullCrowdsFor(this.engine.scene, camera, this.world.dayNight.keyLight);
     noteNpcViewCamera(camera);
     return camera;
   }

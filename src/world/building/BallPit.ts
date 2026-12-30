@@ -1,3 +1,4 @@
+import { altitudeAt, groundRadiusAt } from '../terrain';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -64,6 +65,11 @@ const BALL_AIR = 0.4;
 const BALL_SPIN_DAMPING = 0.8;
 /** The same out on the grass, which stops a rolling ball: without it they crept over the lawn for good, and none ever slept. */
 const GRASS_SPIN_DAMPING = 6;
+/** Slower than this, metres a second, for this long, seconds, the grass holds it: or on a hill it would creep down it for good. */
+const GRASS_HOLDS = 0.6;
+const GRASS_HOLDS_AFTER = 0.5;
+/** How far ahead the lawn is looked at for how steeply a ball kicked over it must rise, metres. */
+const KICKED_OVER = 4;
 /** How much of a hit it gives back. */
 const BALL_BOUNCE = 0.7;
 /** How much it grips what it rolls on. */
@@ -276,6 +282,8 @@ export class BallPit {
   private readonly savedPile: string | null;
   /** Whether each ball has left the bowl (and is waiting to be put back). */
   private readonly away = new Uint8Array(BALL_PIT_COUNT);
+  /** How long each ball out on the lawn has been slow, seconds ({@link holdInGrass}). */
+  private readonly slowFor = new Float32Array(BALL_PIT_COUNT);
   /** Every ball's velocity in the world when {@link update} last read it (or a kick or going home set it): what tells a hit. */
   private readonly lastVelocity = new Float32Array(BALL_PIT_COUNT * 3);
   private awayCount = 0;
@@ -700,7 +708,8 @@ export class BallPit {
       const along = Math.min(1, this.kickAlong / KICK_REACH);
       const high = Math.min(1, Math.max(0, (this.kickUp - KICK_COLUMN_FOOT) / KICK_COLUMN));
       const speed = (KICK_ALONG_NEAR + (KICK_ALONG_FAR - KICK_ALONG_NEAR) * along) * jitter();
-      const lift = (KICK_LIFT_LOW + (KICK_LIFT_HIGH - KICK_LIFT_LOW) * high) * jitter();
+      // Out on the lawn, as much faster up as the hill in front of it rises.
+      const lift = (KICK_LIFT_LOW + (KICK_LIFT_HIGH - KICK_LIFT_LOW) * high) * jitter() + (this.away[i] ? speed * this.hillAhead(i, ahead) : 0);
       const spread = KICK_FAN * (this.kickAside / this.kickHalf) * jitter();
       // Under the edge of the slide: out from under it, along the floor.
       if (!this.away[i] && this.local[i * 3 + 1]! < FLOOR_Y + BALL_RADIUS * 1.5 && this.wayOut(i, _way)) {
@@ -864,7 +873,9 @@ export class BallPit {
       this.moved[Math.floor(i / WEDGE_BALLS)] = 1;
       if (!this.away[i]) stirring += 1;
       this.noteHit(i, body.linvel());
-      if (this.away[i]) this.pullDown(i, body, p);
+      if (!this.away[i]) return;
+      this.pullDown(i, body, p);
+      this.holdInGrass(i, body, dt);
     });
     this.soundHits();
 
@@ -946,6 +957,23 @@ export class BallPit {
 
   private worldOf(i: number, target: Vector3): Vector3 {
     return target.set(this.local[i * 3]!, this.local[i * 3 + 1]!, this.local[i * 3 + 2]!).applyMatrix4(this.toWorld);
+  }
+
+  /** How steeply the lawn rises from ball `i` along `ahead`, metres a metre; downhill, not at all. */
+  private hillAhead(i: number, ahead: Vector3): number {
+    const { x, z } = this.worldOf(i, _hitAt);
+    return Math.max(0, (groundRadiusAt(x + ahead.x * KICKED_OVER, z + ahead.z * KICKED_OVER) - groundRadiusAt(x, z)) / KICKED_OVER);
+  }
+
+  /** A ball lying in the grass, or as good as: to sleep there. */
+  private holdInGrass(i: number, body: RigidBody, dt: number): void {
+    const { x, y, z } = body.linvel();
+    const at = this.worldOf(i, _hitAt);
+    const slow = Math.hypot(x, y, z) < GRASS_HOLDS && altitudeAt(at.x, at.y, at.z) < BALL_RADIUS * 1.5;
+    this.slowFor[i] = slow ? this.slowFor[i]! + dt : 0;
+    if (this.slowFor[i]! < GRASS_HOLDS_AFTER) return;
+    this.slowFor[i] = 0;
+    body.sleep();
   }
 
   /** Records ball `i` at `at` (the group's frame), and whether that is out of the bowl. */

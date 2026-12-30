@@ -225,7 +225,7 @@ function archBarsAt(index: number): boolean {
   const arch = { at: archAtIndex(index), decidedBy: [] };
   let legal = true;
   try {
-    planRaceBars({ raceRing: new RailRaceRoute(RIDE_SCALE, arch), walkPastRing: new RailRaceRoute(1, arch) });
+    planRaceBars({ raceRing: new RailRaceRoute(RIDE_SCALE, arch, null), walkPastRing: new RailRaceRoute(1, arch, null) });
   } catch (error) {
     if (!(error instanceof DuckBarRefusal)) throw error;
     legal = false;

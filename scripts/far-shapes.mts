@@ -19,7 +19,8 @@ if (season !== undefined) {
   Object.assign(globalThis, { __LGP_FAR_SHAPES__: noted, location: { search: `?${season.slice(2)}` } });
   await import('./headless-canvas.mjs');
   const { buildHeadlessPark } = await import('./park-harness.mts');
-  buildHeadlessPark();
+  const { batchParkStatics } = await import('../src/world/parkStatics.ts');
+  batchParkStatics(buildHeadlessPark().world);
   await new Promise<void>((done) => process.stdout.write(`${MARK}${JSON.stringify([...noted])}\n`, () => done()));
   process.exit(0);
 }

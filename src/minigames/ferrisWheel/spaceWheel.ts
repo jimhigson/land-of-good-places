@@ -1,4 +1,5 @@
 import {
+  Box3,
   Color,
   CylinderGeometry,
   Euler,
@@ -16,7 +17,7 @@ import {
 } from 'three';
 import { PALETTE } from '../../core/palette';
 import { TAU } from '../../core/mathUtils';
-import { sphere } from '../../core/detail';
+import { castingFrom, LUMP, sphere } from '../../core/detail';
 import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
 import { CAR_COUNT, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from './carPlan';
 import type { Sparks } from '../../art/effects/flyingSparks';
@@ -199,7 +200,8 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       if (!near) {
         // A child is part of its car: no draw of its own but its face.
         const child = childIn(kind, 'the grass');
-        body = joined([shapes.body, child.body.clone().translate(child.seat.x, child.seat.y, child.seat.z)]);
+        const seated = (shape: BufferGeometry): BufferGeometry => shape.clone().translate(child.seat.x, child.seat.y, child.seat.z);
+        body = castingFrom(joined([shapes.body, seated(child.body)]), joined([buildCar(kind, 8, 'the sun').body, seated(roughly(child.body))]));
       }
       const name = near ? `near-car-${kind}` : `car-${kind}`;
       carry(name, body, paint, cars, null, true);
@@ -463,4 +465,18 @@ function starLamp(): BufferGeometry {
   const star = plate(points, 0.3);
   star.translate(0.15, 0, 0);
   return star;
+}
+
+/** A child on a bench as her shadow has her: a head and a body, each a little inside hers so she is not in her own shade. */
+function roughly(child: BufferGeometry): BufferGeometry {
+  const at = child.getAttribute('position');
+  const points = Array.from({ length: at.count }, (_, i) => new Vector3().fromBufferAttribute(at, i));
+  const whole = new Box3().setFromPoints(points);
+  const neck = whole.min.y + (whole.max.y - whole.min.y) * 0.5;
+  return joined([true, false].map((head) => {
+    const part = new Box3().setFromPoints(points.filter(({ y }) => y >= neck === head));
+    const middle = part.getCenter(new Vector3());
+    const size = part.getSize(new Vector3()).multiplyScalar(0.42);
+    return painted(sphere(1, LUMP), PALETTE.ink, new Matrix4().compose(middle, new Quaternion(), size));
+  }));
 }

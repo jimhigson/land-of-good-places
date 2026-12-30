@@ -67,6 +67,9 @@ export class BulbGlow {
     }
     this.mesh.name = name;
     this.mesh.renderOrder = 2;
+    // Light, not a thing: nothing bumps into it, and nothing is hidden behind it.
+    // (Its plane, as far as a ray can tell, lies at the foot of the post.)
+    this.mesh.raycast = () => {};
     // Boxed where it is drawn: up the post, and clear of it on the near side.
     this.mesh.geometry.boundingSphere = new Sphere(new Vector3(0, size.up, 0), size.reach * Math.SQRT2 + size.front);
     refreshInstanceBounds(this.mesh);

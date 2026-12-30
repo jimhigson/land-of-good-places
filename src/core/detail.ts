@@ -1,5 +1,6 @@
-import { BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry, TetrahedronGeometry } from 'three';
 import { LOD_MIN_SAVING, simplifyWithin, triangleCount } from './instancedLod';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -285,7 +286,9 @@ export function bulb(radius: number): BufferGeometry {
     [
       { shape: sphere(radius, { sides: 8, rings: 4 }), below: 10 },
       { shape: sphere(radius, LUMP), below: 5 },
-      { shape: new OctahedronGeometry(radius), below: 2 },
+      { shape: new OctahedronGeometry(radius), below: 3.2 },
+      // Two or three pixels, as nearly every bulb in the park is from anywhere: as big on the screen as the one before.
+      { shape: new TetrahedronGeometry(radius * 1.22), below: 2.2 },
     ],
     2,
   );
@@ -394,8 +397,8 @@ const FAR_STEPS = [
   { tolerance: 0.035, pixels: 1.5 },
   { tolerance: 0.12, pixels: 1.5 },
 ] as const;
-/** The coarsest of them that casts its shadow, metres. */
-const CASTS_WITHIN = 0.035;
+/** The furthest one that casts its shadow may stand from it: the sun's map has a dot every 2.5 cm, and is blurred over several. */
+const SHADOW_TOLERANCE = 0.035;
 
 /**
  * A modelled thing — a pet's head, a ride's car — with cheaper drawings of
@@ -403,9 +406,10 @@ const CASTS_WITHIN = 0.035;
  * `core/instancedLod.ts`), so there is no second model to keep in step.
  *
  * Each is drawn from where its whole tolerance is a pixel and a half or two; what a
- * simplified part is really out by measures about half that.
+ * simplified part is really out by measures about half that. Its shadow is cast
+ * by the cheapest within `inShadow` metres.
  */
-export function farLevels(full: BufferGeometry): BufferGeometry {
+export function farLevels(full: BufferGeometry, inShadow = SHADOW_TOLERANCE): BufferGeometry {
   full.computeBoundingSphere();
   const radius = full.boundingSphere!.radius;
   const cheaper: CheaperLevel[] = [];
@@ -417,10 +421,30 @@ export function farLevels(full: BufferGeometry): BufferGeometry {
     if (!shape || triangleCount(shape) > triangles * (1 - LOD_MIN_SAVING)) continue;
     triangles = triangleCount(shape);
     cheaper.push({ shape, below: (pixels * radius) / tolerance });
-    // A shadow is blurred by far more than this.
-    if (tolerance <= CASTS_WITHIN) casts = cheaper.length;
+    if (tolerance <= inShadow) casts = cheaper.length;
   }
   return cheaper.length > 0 ? withLevels(full, cheaper, Math.max(1, casts)) : full;
+}
+
+/**
+ * `full`, casting its shadow from `shadow` and drawn as itself at every size:
+ * for a thing whose shadow is out of proportion to what is seen of it.
+ */
+export function castingFrom(full: BufferGeometry, shadow: BufferGeometry): BufferGeometry {
+  return withLevels(full, [{ shape: shadow, below: 0 }]);
+}
+
+/**
+ * A box with rounded edges: with one bevel for a rounding once that is out by a
+ * pixel, and a plain box once its edges are.
+ */
+export function roundedBox(width: number, height: number, depth: number, radius: number): BufferGeometry {
+  const reach = Math.hypot(width, height, depth) / 2;
+  const box = (steps: number): BufferGeometry => (steps > 0 ? new RoundedBoxGeometry(width, height, depth, steps, radius) : new BoxGeometry(width, height, depth));
+  return withLevels(box(2), [
+    { shape: box(1), below: reach / (radius * 0.08) },
+    { shape: box(0), below: reach / (radius * 0.41) },
+  ]);
 }
 
 /** What {@link tubeLevels} leaves on a tube for the drawing side: the stretches it can change level at. */
