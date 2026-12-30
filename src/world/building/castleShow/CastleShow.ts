@@ -493,12 +493,15 @@ function dressWalls(placed: Placed, alight: Placed): void {
   }
 }
 
+/** What a hull would fill with air she then stands on: a seat, an open lid, the dip of a saddle. */
+const HOLLOW: ReadonlySet<string> = new Set(['dais', 'throne', 'chest', 'horse']);
+
 /** Behind the front rows: the throne and who is on it, the treasure, racks of swords and a horse. */
 function standShow(pass: CastlePass, placed: Placed): void {
   const on = (name: string, ahead: number, off: number, up = 0, turn = 0, cloth?: number): void => {
     const x = ahead * pass.along;
     const side = off < 0 ? -1 : 1;
-    stand(placed, showThing(name, cloth), x, SHOW_STAGE_Y + up, pass.zAt(x) + off, facing(pass, side) + turn, `castle show ${name}`, name === 'dais' || name === 'throne' ? 'mesh' : 'hull');
+    stand(placed, showThing(name, cloth), x, SHOW_STAGE_Y + up, pass.zAt(x) + off, facing(pass, side) + turn, `castle show ${name}`, HOLLOW.has(name) ? 'mesh' : 'hull');
   };
   const royal = SHOW_COLOURS.ruby;
   on('dais', -1.4, 6.6, 0, 0, royal);
