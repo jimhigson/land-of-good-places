@@ -604,7 +604,8 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     await page.goto(PAGE, { waitUntil: 'commit' });
     assert((await settled(page)) === 'open', '1. a second visit did not open');
     await page.waitForTimeout(3000);
-    const again = [...server.given.keys()].filter((asked) => asked !== '/version.txt');
+    // Its two questions whether there is a newer build: ours, and the browser's own about the worker.
+    const again = [...server.given.keys()].filter((asked) => asked !== '/version.txt' && asked !== '/sw.js');
     assert(again.length === 0, `1. downloaded again on a second visit: ${again.join(', ')}`);
 
     server.dropEvery = '/';
