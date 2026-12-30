@@ -222,7 +222,7 @@ export class BackpackPeek {
     const fit = outfit ? measurePetFit(id, handle) : null;
     this.worn = fit && outfit ? wearOutfit(fit, outfit) : null;
     handle.root.scale.setScalar(PEEK_HEIGHT / Math.max(0.12, this.size));
-    this.lean = Math.random() < 0.5 ? -LEAN : LEAN;
+    this.lean = this.leanOut();
     handle.root.position.set(0, DOWN_Y, 0);
     this.anchor().add(handle.root);
 
@@ -246,6 +246,16 @@ export class BackpackPeek {
     const others = candidates.filter((id) => id !== this.lastId);
     const pool = others.length > 0 ? others : candidates;
     return pool[Math.floor(Math.random() * pool.length)] ?? null;
+  }
+
+  /** Round either shoulder; but a bag hung to one side (`kid.ts`) has what is beside it to be seen. */
+  private leanOut(): number {
+    const { position, parent } = this.anchor();
+    // On her chair: straight up, between its handle and her number, and clear of her hair there.
+    if (Math.abs(parent?.position.x ?? 0) > LEAN / 3) return 0;
+    // On her back: round that shoulder, no further out than ever.
+    if (Math.abs(position.x) > LEAN / 3) return Math.sign(position.x) * LEAN - position.x;
+    return Math.random() < 0.5 ? -LEAN : LEAN;
   }
 
   /** `rise` 0..1 lifts it out of the bag; `pop` 0..1 scales it in. */

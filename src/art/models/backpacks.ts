@@ -80,6 +80,13 @@ export interface BackpackPart {
   readonly kinds: readonly BackpackKind[];
 }
 
+/** How far a bag hangs down, and to her side, from the middle of her back, metres. */
+export interface Hung {
+  readonly drop: number;
+  readonly aside: number;
+}
+export const IN_THE_MIDDLE: Hung = { drop: 0, aside: 0 };
+
 export interface BackpackOptions {
   /** The kid's `body` group. Every piece is parented here, like the old block. */
   readonly body: Group;
@@ -89,8 +96,8 @@ export interface BackpackOptions {
   readonly bagDarkMaterial: Material;
   /** Which kind is worn. */
   readonly kind: BackpackKind;
-  /** How far down it hangs from where it always does, metres. */
-  readonly drop?: number;
+  /** Where it hangs, from where it always does. */
+  readonly hung?: Hung;
   /** Which kinds are *built*, if more than the one worn. Defaults to `[kind]`. */
   readonly kinds?: readonly BackpackKind[];
 }
@@ -141,6 +148,8 @@ export interface BackpackRig {
    * chosen bag straight back — the creator's choice is never lost.
    */
   setHidden(hidden: boolean): void;
+  /** Hangs it, all but its straps, and both anchors, somewhere else. */
+  hang(hung: Hung): void;
   /** The kind worn now — what {@link setKind} last chose. */
   readonly kind: BackpackKind;
   /**
@@ -226,7 +235,7 @@ const BAG_Z = -0.32;
 export function buildBackpacks(options: BackpackOptions): BackpackRig {
   const { body, bagMaterial: bag, bagDarkMaterial: bagDark, kind } = options;
   const wanted = new Set(options.kinds ?? [kind]);
-  const drop = options.drop ?? 0;
+  let hung = IN_THE_MIDDLE;
 
   const parts: BackpackPart[] = [];
 
@@ -242,8 +251,6 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   const add = (kinds: readonly BackpackKind[], make: () => Object3D): void => {
     if (!kinds.some((k) => wanted.has(k))) return;
     const mesh = make();
-    // The straps, worn with every kind, stay at her shoulders.
-    if (kinds.length < BACKPACK_KINDS.length) mesh.position.y -= drop;
     body.add(mesh);
     parts.push({ mesh, kinds });
   };
@@ -364,9 +371,20 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   const apply = (): void => {
     for (const part of parts) part.mesh.visible = !hidden && part.kinds.includes(worn);
     const [y, z] = MOUTHS[worn];
-    anchor.position.set(0, y - drop, z);
+    anchor.position.set(hung.aside, y - hung.drop, z);
     const [keyringX, keyringY, keyringZ] = KEYRING_HANGS[worn];
-    keyringAnchor.position.set(keyringX, keyringY - drop, keyringZ);
+    keyringAnchor.position.set(keyringX + hung.aside, keyringY - hung.drop, keyringZ);
+  };
+
+  const hang = (next: Hung): void => {
+    for (const { mesh, kinds } of parts) {
+      // The straps, worn with every kind, stay at her shoulders.
+      if (kinds.length === BACKPACK_KINDS.length) continue;
+      mesh.position.x += next.aside - hung.aside;
+      mesh.position.y -= next.drop - hung.drop;
+    }
+    hung = next;
+    apply();
   };
 
   const setKind = (next: BackpackKind): void => {
@@ -378,6 +396,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
     apply();
   };
   apply();
+  if (options.hung) hang(options.hung);
 
   // Measured now, while the bag is on her back and she is at rest — the
   // wheelchair moves these parts onto its own back later, and a box taken
@@ -406,6 +425,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
     keyringAnchor,
     setKind,
     setHidden,
+    hang,
     get kind() {
       return worn;
     },

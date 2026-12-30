@@ -40,6 +40,7 @@ function choiceWith(hatId: string | null, name = 'Wren'): CharacterCreationChoic
     outfitArmsColour: 0xff8844,
     shirtKind: 'plain',
     footballKit: 'redWhite',
+    footballNumber: 10,
     bottomKind: 'plain',
     skirtColour: 0x9b7bea,
     hatColours: {},

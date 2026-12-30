@@ -45,6 +45,17 @@ describe('shirts and skirts in the save', () => {
   it('open the first previews’ football shirt in red and white', async () => {
     expect(await load({ name: 'Wren', shirtKind: 'arsenal' })).toMatchObject({ shirtKind: 'football', footballKit: 'redWhite' });
   });
+  it('open the Lionesses’ shirt, once one of its own, as that kit', async () => {
+    expect(await load({ name: 'Wren', shirtKind: 'lionesses' })).toMatchObject({ shirtKind: 'football', footballKit: 'lionesses' });
+    expect(await load({ name: 'Wren', shirtKind: 'lionesses', footballKit: 'orange' })).toMatchObject({ shirtKind: 'football', footballKit: 'lionesses' });
+    expect(await load({ name: 'Wren', shirtKind: 'football', footballKit: 'lionesses' })).toMatchObject({ shirtKind: 'football', footballKit: 'lionesses' });
+  });
+  it.each([1, 7, 23, 99])('keep number %d', async (footballNumber) => {
+    expect(await load({ name: 'Wren', shirtKind: 'football', footballNumber })).toMatchObject({ footballNumber });
+  });
+  it.each([undefined, 0, -3, 100, 7.5, '7', null, 1e9])('are number 10 where the save says %s', async (footballNumber) => {
+    expect(await load({ name: 'Wren', shirtKind: 'football', footballNumber })).toMatchObject({ footballNumber: 10 });
+  });
   it('are neither where the save says something unknown', async () => {
     const player = await load({ name: 'Wren', shirtKind: 'nonsense', bottomKind: 7 });
     expect(player).toMatchObject({ shirtKind: 'plain', bottomKind: 'plain' });

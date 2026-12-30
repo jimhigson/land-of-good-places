@@ -507,7 +507,7 @@ export class World implements GameSystem {
       lifts: this.rideLifts,
     });
     // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
-    this.castleShow = new CastleShow(this.coaster.route, this.coaster.trainCars(), this.physics);
+    this.castleShow = new CastleShow(this.coaster.route, this.coaster.trainCars(), () => this.coaster.carsAlong(), this.physics);
     if (this.coaster.stationPose) {
       this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
       this.labels.add(this.coaster.platformWait.label);
@@ -922,6 +922,7 @@ export class World implements GameSystem {
       this.train.group,
       this.coaster.group,
       this.castleShow.root,
+      this.castleShow.doors.root,
       this.railRace.group,
       this.rideLifts.group,
       this.entrance.group,
@@ -1304,7 +1305,7 @@ export class World implements GameSystem {
     if (crowdLive) this.train.update(context);
     if (parkRuns) {
       this.coaster.update(context);
-      this.castleShow.update(context.elapsed, context.playerPosition);
+      this.castleShow.update(context.dt, context.elapsed, context.playerPosition, this.her);
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);

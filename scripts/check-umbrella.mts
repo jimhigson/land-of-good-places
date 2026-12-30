@@ -250,7 +250,7 @@ type Insides = { gait: number; walkPhase: number; dashLean: number; airborne: bo
 function her(name: string, hair: (typeof HAIR_STYLES)[number], hat: (typeof SHOP_ITEMS)[number] | null, wheelchair = false): void {
   gameStore.completeCharacterCreation({
     name: 'Check', skinColour: 0xffd9b8, hairColour: 0x7a4a2b, hairStyle: hair, outfitColour: 0xf2607d, outfitArmsColour: 0xf2607d, eyeColour: 0x5b3fa0,
-    backpackKind: 'satchel', backpackColour: 0x4fb4dd, shoeKind: 'plain', shoeColour: 0xffffff, glassesKind: null, wheelchair, hat,
+    backpackKind: 'satchel', backpackColour: 0x4fb4dd, shoeKind: 'plain', shoeColour: 0xffffff, glassesKind: null, wheelchair, hat, hatColours: {},
     pet: SHOP_ITEMS.find((item) => item.kind === 'pet')!,
   });
   const player = quietly(() => new Player(new Physics(), camera, new Vector3()));

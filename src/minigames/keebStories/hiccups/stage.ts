@@ -18,6 +18,8 @@ const HER_X = -1.28;
 const HIS_X = 1.42;
 /** The table, smaller than for a feast. */
 const TABLE = [0.54, 0.92, 0.54] as const;
+/** How much lower it and his stool are for her in her wheelchair, who sits lower than on his chair. */
+const LOWER = 0.24;
 /** Behind him, where she cannot be seen; and up at his elbow. */
 const BEHIND = [1.45, -1.65] as const;
 const BOO = [0.15, -1.3] as const;
@@ -59,11 +61,13 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
 
   // ---- a table for two
   const table = put('table', 0, 0, 0);
-  table.scale.set(...TABLE);
-  // In her own wheelchair she needs none of his.
+  const lower = kid.wheelchair ? LOWER : 0;
+  table.scale.set(TABLE[0], TABLE[1] - lower / TABLE_HEIGHT, TABLE[2]);
+  // In her own wheelchair she needs none of his, and that place is hers.
   const chair = kid.wheelchair ? null : put('chair', HER_X - 0.14, 0, -0.12, 0.85);
   const stool = put('stool', HIS_X, 0, 0);
-  const top = TABLE_HEIGHT * TABLE[1];
+  stool.scale.y = 1 - lower / STOOL_HEIGHT;
+  const top = TABLE_HEIGHT * TABLE[1] - lower;
   // Higher up its beam: she jumps for joy under it with a hat on.
   lamp.position.y += 0.4;
   const laid = [
@@ -148,7 +152,7 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
     return {
       ...pose,
       x: HIS_X,
-      y: STOOL_HEIGHT + 0.05 + thrown(at) + shaken(at) + boo * 0.75 + bounce,
+      y: STOOL_HEIGHT - lower + 0.05 + thrown(at) + shaken(at) + boo * 0.75 + bounce,
       z: 0,
       yaw: MathUtils.lerp(-0.7, -0.15 + Math.sin(at * 2.4) * 0.55, seek),
     };
@@ -160,23 +164,28 @@ export function stageHiccups({ him: figure, her: kid, guests: pets, calm }: Cast
     if (at >= AT.houseHic && at < AT.bless + 0.4) return 'surprised';
     return blinking(at, 'happy');
   };
+  // Further back, for her wheels.
+  const behindZ = BEHIND[1] - (kid.wheelchair ? 0.2 : 0);
   const howSheIs = (at: number): HerPose => {
     const face = herFace(at);
     if (at >= AT.quiet) {
       const out = ease(at, AT.door + 0.5, AT.bless + 0.7);
       const z = MathUtils.lerp(3.8, OUT_Z, out);
       const laugh = swell(at, AT.bless + 0.8, AFTER, 0.3);
-      return { x: OUTSIDE_X - 0.1 - 0.65 * ease(z, 6.4, OUT_Z), z, yaw: 0.25, walking: out > 0 && out < 1 ? 1 : 0, walked: out * 3.8, lift: stepAt(z) + laugh * Math.abs(Math.sin(at * 6)) * 0.08, cheer: laugh * 0.6, face };
+      return { x: OUTSIDE_X - 0.1 - 0.65 * ease(z, 6.4, OUT_Z), z, yaw: 0.25, walking: out > 0 && out < 1 ? 1 : 0, walked: out * 3.8, lift: stepAt(z), hop: laugh * Math.abs(Math.sin(at * 6)) * 0.08, cheer: laugh * 0.6, face };
     }
     if (at >= AT.hide + 0.9) {
       const boo = ease(at, AT.boo - 0.12, AT.boo + 0.16);
       const glad = swell(at, AT.gone, AT.quiet, 0.3);
       return {
         x: MathUtils.lerp(BEHIND[0], BOO[0], boo),
-        z: MathUtils.lerp(BEHIND[1], BOO[1], boo),
+        z: MathUtils.lerp(behindZ, BOO[1], boo),
         yaw: 0.35 + boo * 0.35,
         sit: 1 - boo,
-        lift: hop(at, AT.boo - 0.05, 0.6) * 0.35 + glad * Math.abs(Math.sin(at * 6)) * 0.08,
+        // Down behind him in her wheelchair, too.
+        lean: kid.wheelchair ? 0.4 * (1 - boo) : 0,
+        nod: kid.wheelchair ? 0.3 * (1 - boo) : 0,
+        hop: hop(at, AT.boo - 0.05, 0.6) * 0.35 + glad * Math.abs(Math.sin(at * 6)) * 0.08,
         cheer: swell(at, AT.boo - 0.05, AT.boo + 1.5, 0.12, 0.4) + glad * 0.6,
         face,
       };

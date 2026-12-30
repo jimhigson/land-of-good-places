@@ -1809,13 +1809,13 @@ export class ItemCull {
     const levels = levelsOf(geometry);
     const range = geometry.drawRange;
     if (levels === undefined || group !== null || range.count !== Infinity) {
-      if (this.joins(camera, material) && this.takeAsOne(geometry, geometry.index, material, object, group)) return;
+      if (this.joins(camera, material) && this.takeAsOne(camera, geometry, geometry.index, material, object, group)) return;
       this.drawWhole(camera, scene, geometry, material, object, group);
       return;
     }
     const level = this.levelAsOne(camera, geometry, object, levels);
     if (levels.count[level] === 0) return;
-    if (this.joins(camera, material) && this.takeAsOne(geometry, levels.index, material, object, null, levels.start[level]!, levels.count[level]!)) return;
+    if (this.joins(camera, material) && this.takeAsOne(camera, geometry, levels.index, material, object, null, levels.start[level]!, levels.count[level]!)) return;
     const index = geometry.index;
     geometry.index = levels.index;
     range.start = levels.start[level]!;
@@ -1830,7 +1830,7 @@ export class ItemCull {
   }
 
   /** Hands a thing drawn as one to {@link shadowJoin}: the corners asked for that its group and its range both hold. */
-  private takeAsOne(geometry: BufferGeometry, index: BufferAttribute | null, material: Material, object: Mesh, group: unknown, from = 0, many = Infinity): boolean {
+  private takeAsOne(camera: Camera, geometry: BufferGeometry, index: BufferAttribute | null, material: Material, object: Mesh, group: unknown, from = 0, many = Infinity): boolean {
     const all = (index ?? (geometry.attributes['position'] as BufferAttribute)).count;
     const range = geometry.drawRange;
     const part = group as { start: number; count: number } | null;
@@ -1841,8 +1841,22 @@ export class ItemCull {
     this.oneCount[0] = end - start;
     if (!(object as InstancedMesh).isInstancedMesh) return this.shadowJoin.take(geometry, index, material, object, this.oneStart, this.oneCount, 1, start, end - start);
     const mesh = object as InstancedMesh;
-    return this.shadowJoin.takeInstances(geometry, index, material, mesh, 1, [0], [mesh.count], start, end - start);
+    if (geometry.boundingSphere === null) geometry.computeBoundingSphere();
+    this.throwing.view = mesh.frustumCulled ? this.viewFor(camera) : null;
+    this.throwing.each = geometry.boundingSphere!;
+    return this.shadowJoin.takeInstances(geometry, index, material, mesh, 1, [0], [mesh.count], start, end - start, this.instanceThrows);
   }
+  private readonly throwing: { view: View | null; each: Sphere } = { view: null, each: new Sphere() };
+  /** Whether one of many can throw its shadow into the picture: a child of the park's cannot, seen from in the castle. */
+  private readonly instanceThrows = (placed: Matrix4): boolean => {
+    const { view, each } = this.throwing;
+    if (view === null) return true;
+    const { center, radius } = levelSphere.copy(each).applyMatrix4(placed);
+    for (let p = 0; p < view.end; p += 4) {
+      if (view.planes[p]! * center.x + view.planes[p + 1]! * center.y + view.planes[p + 2]! * center.z + view.planes[p + 3]! < -radius) return false;
+    }
+    return true;
+  };
   private readonly oneStart = new Int32Array(1);
   private readonly oneCount = new Int32Array(1);
 
@@ -2303,6 +2317,8 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   leftToThree.push({ name: 'ferris ride', root: world.ferrisWheel.group });
   // In the scene only while it can be seen (`CastleShow.showFor`), and all of it in one room.
   leftToThree.push({ name: 'castle show', root: world.castleShow.root });
+  // Four leaves, one draw.
+  leftToThree.push({ name: 'castle doors', root: world.castleShow.doors.root });
   // One small animal, and only until it is her pet.
   leftToThree.push({ name: 'fountain axolotl', root: world.fountainAxolotl.root });
   // The fireworks' children cull and pack themselves, and their sparks are one draw flown in the shader.

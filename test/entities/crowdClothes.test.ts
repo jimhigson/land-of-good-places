@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { crowdClothes } from '../../src/art/models/kidLooks.ts';
-import { CROWD_NAMES, footballColours, KITS, packShirt, shirtCode, shirtName } from '../../src/art/models/shirts.ts';
+import { CROWD_NAMES, footballColours, packShirt, shirtCode, shirtName } from '../../src/art/models/shirts.ts';
 import { FOOTBALL_KITS, SHIRT_KINDS } from '../../src/state/types.ts';
 
 /** What the children of a crowd wear (Jim, 29 December 2026). */
@@ -12,9 +12,10 @@ describe('the crowd in new shirts', () => {
     expect(dressed.length).toBe(12);
     expect(dressed.some((child) => child.shirt === 'mine')).toBe(false);
     expect(new Set(dressed.map((child) => child.shirt)).size).toBe(SHIRT_KINDS.length - 2);
+    expect(dressed.some((child) => child.kit === 'lionesses')).toBe(true);
   });
   it('never has the same new shirt twice running', () => {
-    for (let i = 1; i < dressed.length; i += 1) expect(dressed[i]!.shirt).not.toBe(dressed[i - 1]!.shirt);
+    for (let i = 1; i < dressed.length; i += 1) expect(`${dressed[i]!.shirt} ${dressed[i]!.kit}`).not.toBe(`${dressed[i - 1]!.shirt} ${dressed[i - 1]!.kit}`);
   });
   it('has some skirts', () => {
     expect(children.filter((child) => child.skirt !== null).length).toBe(7);
@@ -49,7 +50,10 @@ describe('the football shirt', () => {
   const contrast = (a: number, b: number): number => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
 
   it('has a name and number that show on every kit', () => {
-    for (const kit of FOOTBALL_KITS) expect(contrast(KITS[kit].body, KITS[kit].letters), kit).toBeGreaterThan(3);
+    for (const kit of FOOTBALL_KITS) {
+      const { body, letters } = footballColours({ shirt: 'football', kit })!;
+      expect(contrast(body, letters), kit).toBeGreaterThan(3);
+    }
   });
   it('is red with white sleeves unless told', () => {
     expect(footballColours({ shirt: 'football' })).toEqual(footballColours({ shirt: 'football', kit: 'redWhite' }));
@@ -57,7 +61,7 @@ describe('the football shirt', () => {
   });
   it('has a number of its own for each kit, and room for the crowd’s names', () => {
     const codes = FOOTBALL_KITS.map((kit) => shirtCode({ shirt: 'football', kit, name: 'Zozo', number: 1, skirt: null }) % 32);
-    expect(new Set([...codes, shirtCode({ shirt: 'lionesses', name: 'Zozo', number: 1, skirt: null }) % 32]).size).toBe(FOOTBALL_KITS.length + 1);
+    expect(new Set(codes).size).toBe(FOOTBALL_KITS.length);
     expect(CROWD_NAMES).toBeLessThan(32);
   });
 });

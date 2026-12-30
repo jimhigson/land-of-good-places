@@ -25,7 +25,7 @@ describe('her wardrobe', () => {
     for (const kind of HAT_KINDS) expect(has).toContain(`hat ${kind}`);
     for (const kind of SHOE_KINDS) expect(has).toContain(`shoe ${kind}`);
     // Her own drawing is no picture of the game's: it is on her, and on the easel at the T-shirt stall.
-    for (const kind of SHIRT_KINDS) if (kind !== 'mine') expect(has).toContain(`shirt ${kind}`);
+    for (const kind of [...SHIRT_KINDS, 'lionesses']) if (kind !== 'mine') expect(has).toContain(`shirt ${kind}`);
   });
 
   it("holds the game's own hats, shoes and bags as they are now", () => {

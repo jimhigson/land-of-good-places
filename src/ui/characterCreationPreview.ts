@@ -322,6 +322,8 @@ const BACK_TURN = 2.2;
 
 /** How long each side of a football shirt is shown, seconds. */
 const SHIRT_SIDE_SECONDS = 4;
+/** …and her back, once a digit of its number is pressed. */
+const NUMBER_SECONDS = 8;
 
 // Scratch vectors — `aimCamera` runs every frame and must not allocate.
 const SCRATCH_CENTRE = new Vector3();
@@ -482,6 +484,8 @@ export class PreviewStage {
   /** The same, for her name on a football shirt; and since when she has had this shirt on. */
   private nameShow = 0;
   private shirtSince = 0;
+  /** Until when she stays turned round for the number on her back. */
+  private backUntil = 0;
   /**
    * The rock's phase, accumulated rather than read off `elapsed`.
    *
@@ -672,6 +676,13 @@ export class PreviewStage {
     this.focus = focus;
   }
 
+  /** Her number is being chosen: her back, and it stays round for a while after. */
+  showBack(): void {
+    this.backUntil = this.elapsed + NUMBER_SECONDS;
+    // Her front is what comes next.
+    this.shirtSince = this.backUntil - SHIRT_SIDE_SECONDS;
+  }
+
   /** Something was pressed: enough of her drawing close up. Straight back to all that is chosen from. */
   lookUp(): void {
     if (this.focus !== 'drawing' || this.focusUntil - this.elapsed > FOCUS_HOLD_SECONDS - DEAF_SECONDS) return;
@@ -737,6 +748,7 @@ export class PreviewStage {
   /** Shows her back in a football shirt, where her name is, then her front, turn about. */
   private showsName(): boolean {
     if (this.focus !== 'body' || !this.latest || !isFootball(this.latest.clothes.shirt)) return false;
+    if (this.elapsed < this.backUntil) return true;
     return (this.elapsed - this.shirtSince) % (2 * SHIRT_SIDE_SECONDS) < SHIRT_SIDE_SECONDS;
   }
 
@@ -1200,6 +1212,11 @@ export class CharacterPreview {
   /** See {@link PreviewStage.lookUp}. */
   lookUp(): void {
     this.stage.lookUp();
+  }
+
+  /** See {@link PreviewStage.showBack}. */
+  showBack(): void {
+    this.stage.showBack();
   }
 
   /** See {@link PreviewStage.setResting}. */
