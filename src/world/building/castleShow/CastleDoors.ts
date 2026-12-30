@@ -153,6 +153,7 @@ export class CastleDoors {
       return mesh;
     };
     const thick = model.max.z * 2;
+    // flat-ok: the leaf's own frame, as sculpted
     const tall = model.max.y;
     const x = (share: number): number => model.min.x * (1 - 2 * share);
     const beams: Mesh[] = [];

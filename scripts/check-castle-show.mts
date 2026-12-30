@@ -675,13 +675,16 @@ function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
       const [a, b, c] = triangle.map((corner) => worldToCastle(corner, new Vector3())) as [Vector3, Vector3, Vector3];
       // What is in the hole or in front of it: a rail's triangles are long, and go on past it both ways.
       if (Math.max(a.x * out, b.x * out, c.x * out) < CASTLE_INNER_X || Math.min(a.x * out, b.x * out, c.x * out) > CASTLE_OUTER_X + 0.24) continue;
+      // flat-ok: castle-local, square on to the doorway
       const area = (b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y);
       if (Math.abs(area) < 1e-9) continue;
       const cell = (value: number, from: number): number => (value - from) / CELL - 0.5;
       for (let i = Math.max(0, Math.ceil(cell(Math.min(a.z, b.z, c.z), opening.minZ))); i < wide && i <= cell(Math.max(a.z, b.z, c.z), opening.minZ); i += 1) {
         for (let j = Math.max(0, Math.ceil(cell(Math.min(a.y, b.y, c.y), WINDOW_SILL_Y))); j < tall && j <= cell(Math.max(a.y, b.y, c.y), WINDOW_SILL_Y); j += 1) {
           const [z, y] = [opening.minZ + (i + 0.5) * CELL, WINDOW_SILL_Y + (j + 0.5) * CELL];
+          // flat-ok: castle-local, square on to the doorway
           const u = ((z - a.z) * (c.y - a.y) - (c.z - a.z) * (y - a.y)) / area;
+          // flat-ok: castle-local, square on to the doorway
           const v = ((b.z - a.z) * (y - a.y) - (z - a.z) * (b.y - a.y)) / area;
           if (u >= 0 && v >= 0 && u + v <= 1) covered[i * tall + j] = 1;
         }
