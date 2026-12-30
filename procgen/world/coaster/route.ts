@@ -1052,9 +1052,8 @@ export function* coasterProfileSearch(
   // --- vertical: one gentle line ------------------------------------------
   const line = new GentleProfile(plan, stationS, spanInsideCastle((d, into) => plan.pointAt(d, into), plan.length));
   yield 0;
-  const wanted = line.waves(rng);
   yield 0;
-  const heights = line.fit(wanted) ?? line.fit();
+  const heights = line.float(rng);
   if (!heights) throw new RailRouteUnsolvable('the Skyride has no gentle line of heights over this route', plan.report);
   yield 0;
   const curve = line.curve(heights);

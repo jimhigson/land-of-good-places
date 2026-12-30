@@ -12,7 +12,7 @@ import { gentleLine, gentleRise } from './gentleLine';
 /**
  * **The Skyride's heights over one route**: level at the station and through the
  * castle's windows, over {@link CRUISE_FLOOR} between them as soon as a gentle
- * climb can be, and drawn towards long soft waves ({@link waves}) so that she
+ * climb can be, and drawn towards long soft waves ({@link GentleProfile.float}) so that she
  * floats up and down over the park. Build-time only.
  */
 export class GentleProfile {
@@ -84,7 +84,7 @@ export class GentleProfile {
    * stretch and the next, as many crests as give each about {@link WAVE} metres,
    * each its own height by chance.
    */
-  waves(rng: Rng): Float64Array {
+  private waves(rng: Rng, share: number): Float64Array {
     const n = this.controls;
     const wanted = Float64Array.from(this.floor);
     const free = (i: number): boolean => Number.isNaN(this.pinned[((i % n) + n) % n]!);
@@ -96,7 +96,7 @@ export class GentleProfile {
       const stretch = end - i;
       const crests = Math.round((stretch * this.spacing) / WAVE);
       if (crests > 0) {
-        const heights = Array.from({ length: crests }, () => rng.range(CREST_LEAST, CREST_MOST));
+        const heights = Array.from({ length: crests }, () => share * rng.range(CREST_LEAST, CREST_MOST));
         for (let k = i; k < end; k += 1) {
           const t = ((k - i + 0.5) / stretch) * crests;
           const lift = (heights[Math.floor(t)]! * (1 - Math.cos(t * TAU))) / 2;
@@ -106,6 +106,19 @@ export class GentleProfile {
       i = Math.max(end, i + 1);
     }
     return wanted;
+  }
+
+  /**
+   * The line drawn towards waves, as high ones as stay gentle: lower ones are
+   * tried where they do not, down to {@link LOWEST_SHARE} of their height. Null
+   * where even those cannot be had, as a flat line is no ride.
+   */
+  float(rng: Rng): Float64Array | null {
+    for (let share = 1; share >= LOWEST_SHARE; share -= 0.1) {
+      const line = this.fit(this.waves(rng, share));
+      if (line) return line;
+    }
+    return null;
   }
 
   /** The line's heights from the planet's surface without its hills, or null where no gentle one can be. */
@@ -140,6 +153,8 @@ const WAVE = 72;
 /** How far a crest stands over the dips beside it, metres, before the line is made smooth. */
 const CREST_LEAST = 2.6;
 const CREST_MOST = 3.8;
+/** The least of a wave's height that is still a rise and fall. */
+const LOWEST_SHARE = 0.5;
 /** Air left over the floor in the dips, metres. */
 const DIP_AIR = 0.3;
 /** What the ride's own check asks outside {@link STATION_RAMPS} (`checkCoasterClearances`), and a little. */

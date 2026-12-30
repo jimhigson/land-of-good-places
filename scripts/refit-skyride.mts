@@ -7,7 +7,8 @@
  * The heights are the generator's own (`procgen/world/coaster/gentleProfile.ts`);
  * the route over the ground, the station and everything else stay where they
  * are. A leg keeps its foot and is made as tall as the rail over it now is. The
- * railway was laid out under the old heights, so the line is held over it here.
+ * railway, trees, lamps and light poles were set out under the old heights, so
+ * the line is held over them here.
  * It stops, and writes nothing, where no gentle line is to be had.
  */
 import './headless-canvas.mjs';
@@ -34,7 +35,13 @@ const { GentleProfile } = await import('../procgen/world/coaster/gentleProfile.t
 const { RAIL_OVER_RAIL_AIR } = await import('../src/world/coaster/route.ts');
 const { rideComfort, roughPlaces } = await import('../src/world/coaster/comfort.ts');
 const { TRAIN_PLAN } = await import('../src/world/train/plan.ts');
-const { planetRadiusAt } = await import('../src/world/terrain.ts');
+const { planetRadiusAt, terrainHeight } = await import('../src/world/terrain.ts');
+const { TREE_REACH, TREE_TOP } = await import('../src/world/treeModel.ts');
+const { LAMP_RADIUS, LAMP_TOP } = await import('../src/world/LampPosts.ts');
+const { WIDEST_DRAWN_RADIUS } = await import('../src/world/FairyLights.ts');
+const { fairyOccupiedPoints } = await import('../procgen/world/fairyPoleBuilder.ts');
+const { CART_ENVELOPE } = await import('../src/world/coaster/cart.ts');
+const { PLAYER_RADIUS } = await import('../src/core/constants.ts');
 const { GROUND_SPHERE_RADIUS } = await import('../src/world/parkSize.ts');
 const { Rng } = await import('../src/core/mathUtils.ts');
 
@@ -50,6 +57,50 @@ const overTheRailway = (x: number, z: number): number => {
   if (Math.hypot(rail.x - x, rail.z - z) > NEAR_RAILWAY) return -Infinity;
   return planetRadiusAt(rail.x, rail.y, rail.z) - GROUND_SPHERE_RADIUS + RAIL_OVER_RAIL_AIR + 0.2;
 };
+/**
+ * What stands in the park already, set where it is under the old heights: each
+ * point the car keeps over, by the air the generator would leave (`clearOfCruiser`
+ * for trees and lamps, `fairyPoleBuilder.ts` for the light poles and their
+ * strings), and how near across the ground that counts.
+ */
+const { world } = file.features as unknown as {
+  world: {
+    trees: [number, number, keyof typeof TREE_TOP][];
+    lamps: ({ x: number; z: number } | null)[];
+    fairyPoles: { closed: boolean; slots: ({ x: number; z: number } | null)[] }[];
+  };
+};
+const standing: { readonly toward: Vector3; readonly top: number; readonly air: number; readonly reach: number }[] = [];
+const centre = new Vector3(0, -GROUND_SPHERE_RADIUS, 0);
+const toward = (p: Vector3): Vector3 => p.clone().sub(centre).normalize();
+/** Something `top` high over `p` and `reach` wide, that `air` is left round. */
+const keepOver = (p: Vector3, top: number, reach: number, air: number): void => {
+  standing.push({ toward: toward(p), top: p.distanceTo(centre) - GROUND_SPHERE_RADIUS + top, air, reach });
+};
+const groundAt = (x: number, z: number): Vector3 => new Vector3(x, terrainHeight(x, z), z);
+for (const [x, z, kind] of world.trees) keepOver(groundAt(x, z), TREE_TOP[kind], TREE_REACH[kind], 0);
+for (const lamp of world.lamps) if (lamp) keepOver(groundAt(lamp.x, lamp.z), LAMP_TOP, LAMP_RADIUS + 0.8, 0);
+for (const { closed, slots } of world.fairyPoles) {
+  slots.forEach((pole, i) => {
+    if (!pole) return;
+    const next = slots[i + 1] ?? (closed && i === slots.length - 1 ? slots[0] : null);
+    const air = WIDEST_DRAWN_RADIUS + PLAYER_RADIUS;
+    for (const p of fairyOccupiedPoints(pole.x, pole.z, next ? [next] : [])) keepOver(p, 0, 0, air);
+  });
+}
+/** A little to spare, for the curve between the line's points, metres. */
+const SPARE = 0.03;
+const overWhatStands = (x: number, z: number): number => {
+  const here = toward(groundAt(x, z));
+  let least = overTheRailway(x, z);
+  for (const thing of standing) {
+    const beside = here.distanceTo(thing.toward) * GROUND_SPHERE_RADIUS - thing.reach - CART_ENVELOPE.halfWidth - SPARE;
+    if (beside > thing.air) continue;
+    const above = Math.sqrt(thing.air ** 2 - Math.max(0, beside) ** 2);
+    least = Math.max(least, thing.top + CART_ENVELOPE.below + above + SPARE);
+  }
+  return least;
+};
 const span = spanInsideCastle((d, into) => plan.pointAt(d, into), plan.length);
 let stationS = 0;
 let nearest = Infinity;
@@ -62,8 +113,8 @@ for (let d = 0; d < plan.length; d += 1) {
     stationS = d;
   }
 }
-const line = new GentleProfile(plan, stationS, span, overTheRailway);
-const heights = line.fit(line.waves(new Rng(seed))) ?? line.fit();
+const line = new GentleProfile(plan, stationS, span, overWhatStands);
+const heights = line.float(new Rng(seed));
 if (!heights) throw new Error(`refit-skyride: seed ${seed} has no gentle line over its route`);
 const curve = line.curve(heights);
 const length = curve.getLength();
