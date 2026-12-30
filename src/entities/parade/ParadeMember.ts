@@ -527,6 +527,8 @@ export class ParadeMember {
    */
   keepOff: ((x: number, y: number, z: number, radius: number) => boolean) | null = null;
   private roomAskIn = 0;
+  /** On a scene's own floor, while one is set ({@link Parade.keepOffStage}). */
+  onStage: ((x: number, z: number, radius: number) => boolean) | null = null;
   /** Where it stands aside to, and for how much longer ({@link stepAside}). */
   private readonly aside = new Vector3();
   private asideFor = 0;
@@ -2204,6 +2206,7 @@ export class ParadeMember {
       if (this.bendCount > 0 && asked > 0 && this.bendsTo.equals(target)) this.walkRound(body, asked, dt);
       else body.walk(vx, vz, dt);
       this.bendCount = 0;
+      this.keepOffFloor(body);
       this.position.copy(body.feet);
       body.walkedOver(this.velocity, asked);
       this.minds(dt, asked, Math.hypot(this.position.x - previousX, this.position.z - previousZ));
@@ -2281,6 +2284,22 @@ export class ParadeMember {
     } else if (bed && body?.enabled && !this.flying && !this.leaving) {
       this.considerHopIn(bed, body, dt);
     }
+  }
+
+  /**
+   * **Never onto a scene's floor by a step it did not plan**: its strolls are
+   * planned round it ({@link PetWander}), but sliding along another pet takes it
+   * off its line. So a step from off the floor onto it is not taken, and it
+   * picks somewhere else from there.
+   */
+  private keepOffFloor(body: CrowdBody): void {
+    const { onStage } = this;
+    if (!onStage || this.bed || this.table) return;
+    const { feet } = body;
+    const { radius } = body.shape;
+    if (!onStage(feet.x, feet.z, radius) || onStage(this.position.x, this.position.z, radius)) return;
+    body.stepBack(this.position);
+    this.wander.settle(this.position, 0);
   }
 
   /** One frame's walk at `asked` metres a second through each of its {@link bends} in turn and on to {@link target}. */
