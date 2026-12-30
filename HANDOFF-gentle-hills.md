@@ -36,3 +36,14 @@ TIME AND RANGE: see beside the numbers.
 ## Measures proved red (on a solved park)
 Pads at 0.6 of size and a railway bed of 12%: all three hill invariants fail (paths 23%, railway
 9.5%, plots 2.0 m off level).
+
+## Where it stands (30 Dec, 10:00)
+- Render budgets are under main's limits (park 195k, race 935k). Cuts: `core/detail.ts`, `inkPass.ts`, `itemCull.ts`,
+  `InstancedCrowd.ts`, ferris `spaceWheel.ts`, dodgems pads, lamps, cart wheels.
+- Held for the castle PRs (#1306, #1307, #1311). A trial merge of #1307 was clean. Its `check:castle-show` fails only on
+  one Skyride post in a door's swing. Posts are in the park's `built` section, which `save:park-answers` does not redo:
+  it needs `LGP_SEEDS=5 pnpm run solve:parks -- --from-recorded --force`. The car no longer went more than 0.17 m into her.
+- Open: a picnic table on a slope stops a 30 fps sprint (`check:solids-park` clause 9); the fence fault there is fixed
+  but that check has not been run again. `check:served-cull-audit` and `check:served-shadows-darken` are to be run.
+- Tuning range: runs for 13/90, 10.3/72 and 10.3/140 are going in `gentle-hills-solve`.
+
