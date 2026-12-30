@@ -2145,7 +2145,7 @@ function petsNow(): string {
 }
 /** An errand's longest: it gives up walking there after 15 s, and looks and is admired for 4 (`hotel/petWardrobe.ts`). */
 const PET_ERRAND_SECONDS = 20;
-/** And it is beside her again within this long of that: 7 and 10 s were the slowest seen (30 Dec 2026). */
+/** And it is about her again within this long of that. */
 const PET_BACK_SECONDS = 20;
 /** How many mornings one of them was off choosing its clothes. */
 let petErrands = 0;
@@ -2201,18 +2201,26 @@ function petsFollowHer(): string | null {
   };
   // All but one: she is still in her bedroom, where one pet at a time goes off
   // to the pets' wardrobe to choose its clothes (`hotel/petWardrobe.ts`). That
-  // one must come back to her by itself once its errand is over.
+  // one must leave the stand for her by itself once its errand is over.
   const errands = (world.hotel as unknown as { interior: { petWardrobe: { busy: string | null } | null } | null }).interior?.petWardrobe;
   const lagging = PETS.filter((pet) => !withHer(pet));
   const choosing = lagging.find((pet) => pet.uid === errands?.busy);
   if (choosing) {
     for (let t = 0; t < PET_ERRAND_SECONDS && errands?.busy === choosing.uid; t += 0.1) tick(0.1);
-    // Back by her bed, eleven metres from the stand, she waits for it: pets
-    // stroll about her bedroom, so it need not be at her heels at once.
+    // Back by her bed, eleven metres from the stand, she waits for it. Pets
+    // stroll about her bedroom while she stands, so what it owes her is to
+    // leave the stand and to be no further off than it may stroll
+    // (`PetWander.leash`); at her heels is for when she walks.
+    const stand = parade.petState(choosing.uid)!;
+    const leash = (parade as unknown as { members: readonly { uid: string; wander: { leash: number } }[] }).members.find(({ uid }) => uid === choosing.uid)!.wander.leash;
+    const backWithHer = (): boolean => {
+      const now = parade.petState(choosing.uid);
+      return !!now && now.bedPhase === null && Math.hypot(now.x - stand.x, now.z - stand.z) > 1 && Math.hypot(now.x - player.position.x, now.z - player.position.z) <= leash;
+    };
     for (let t = 0; t < 3; t += 0.1) tick(0.1, stickAlong(from.x - player.position.x, from.z - player.position.z));
-    for (let t = 0; t < PET_BACK_SECONDS && !withHer(choosing); t += 0.1) tick(0.1);
+    for (let t = 0; t < PET_BACK_SECONDS && !backWithHer(); t += 0.1) tick(0.1);
     petErrands += 1;
-    if (withHer(choosing)) lagging.splice(lagging.indexOf(choosing), 1);
+    if (backWithHer()) lagging.splice(lagging.indexOf(choosing), 1);
   }
   if (lagging.length > 0 && process.env['EXITS_PETS_TRACE'] === '1') for (const line of petsTrace) process.stderr.write(`PETSTRACE ${line}\n`); // EXITS_PETS_TRACE
   return lagging.length === 0 ? null : `her pets did not get up and follow her${choosing ? `, the ${choosing.who} ${PET_BACK_SECONDS} s after its errand to choose its clothes` : ''} (${petsNow()})`;
