@@ -1162,7 +1162,7 @@ export class World implements GameSystem {
    * lights go out — `building/InteriorLighting.ts` for the castle,
    * `hotel/lighting.ts` for the hotel.
    */
-  private get playerInAnyInterior(): boolean {
+  get playerInAnyInterior(): boolean {
     return (
       this.building.playerInRoofedInterior ||
       this.hotel.playerIsInside ||
