@@ -18,8 +18,6 @@ import { RailRaceRoute, RIDE_SCALE } from '../../../src/world/railRace/route';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../../src/world/railRace/hazards';
 import { planRaceBars } from '../../../src/world/railRace/simulate';
 import { STATION_PLATFORM_WIDTH } from '../../../src/world/railRace/stationDimensions';
-import { RaceCamera } from '../../../src/world/railRace/camera';
-import { EYE_FACING_MIN, EYE_MARGIN_MIN, POSES, measureRaceCamera, measureRiderFace } from './raceCameraFindings';
 
 /** Something the arch's feet must not come down on. */
 export interface KeepOff {
@@ -214,23 +212,7 @@ export function platformAmongBars(after: number): boolean {
 const barsAtStation = new Map<number, boolean>();
 
 /**
- * **Does the race's camera hold its picture all round the lap?** — the ride
- * framed, and her face turned to it, as the finished park is asked by the same
- * two measures. Where the lanes hump and swap goes round with the arch, and on
- * hilly ground one arch in four or so has a bend where the camera, drawn in
- * and up, loses her. Asked first, being ten times cheaper than the bars.
- */
-function racePictureHolds(ring: RailRaceRoute): boolean {
-  const rig = new RaceCamera(ring);
-  if (measureRaceCamera(ring, rig).problems.length > 0) return false;
-  return POSES.every(({ w, h }) => {
-    const face = measureRiderFace(ring, rig, w, h, 1);
-    return face.worstFacing > EYE_FACING_MIN && face.worstOnScreen > EYE_MARGIN_MIN;
-  });
-}
-
-/**
- * **Does every duck bar have a legal slot, and the camera its picture, with the arch at grid station
+ * **Does every duck bar have a legal slot with the arch at grid station
  * `index`?** — `simulate.ts`'s `planRaceBars` on the two rings the plan would
  * build there, every lane rotation tried. Memoised: the bars are a function of
  * where the arch stands on the ring, the ring path and the ground, and all of
@@ -241,10 +223,9 @@ function archBarsAt(index: number): boolean {
   const known = barsAtStation.get(index);
   if (known !== undefined) return known;
   const arch = { at: archAtIndex(index), decidedBy: [] };
-  const raceRing = new RailRaceRoute(RIDE_SCALE, arch, null);
-  let legal = racePictureHolds(raceRing);
+  let legal = true;
   try {
-    if (legal) planRaceBars({ raceRing, walkPastRing: new RailRaceRoute(1, arch, null) });
+    planRaceBars({ raceRing: new RailRaceRoute(RIDE_SCALE, arch, null), walkPastRing: new RailRaceRoute(1, arch, null) });
   } catch (error) {
     if (!(error instanceof DuckBarRefusal)) throw error;
     legal = false;

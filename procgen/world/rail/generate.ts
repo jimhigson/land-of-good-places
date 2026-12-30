@@ -129,11 +129,7 @@ interface Sample {
  * The value yielded is the index of the attempt in progress, purely so a driver
  * can say how far along it is. Nothing reads it to make a decision.
  */
-export function* railRouteSearch(
-  brief: RouteBrief,
-  /** Ask only this: may the very track of a route solved before be laid again ({@link stillStands})? */
-  again?: readonly CubicSegment[],
-): Generator<number, SolvedRailRoute, void> {
+export function* railRouteSearch(brief: RouteBrief): Generator<number, SolvedRailRoute, void> {
   const started = Date.now();
   const rng = new Rng(brief.seed);
 
@@ -185,14 +181,7 @@ export function* railRouteSearch(
    * second loop and no second exit path to keep in step.
    */
   const attempts: { readonly start: Pose2; readonly finish: Pose2 }[] = [];
-  if (again) {
-    const [first, last] = [again[0], again[again.length - 1]];
-    if (first && last) {
-      const run = Math.hypot(first.x1 - first.x0, first.z1 - first.z0) || 1;
-      const start: Pose2 = { x: first.x0, z: first.z0, hx: (first.x1 - first.x0) / run, hz: (first.z1 - first.z0) / run };
-      attempts.push({ start, finish: brief.closed ? start : endPose(last) });
-    }
-  } else if (brief.closed) {
+  if (brief.closed) {
     for (const pose of brief.startPoses) attempts.push({ start: pose, finish: pose });
   } else {
     for (const start of brief.startPoses) {
@@ -747,10 +736,8 @@ export function* railRouteSearch(
     };
 
     // --- the search ------------------------------------------------------
-    const asBefore = again ? tryChain(again) : null;
-    for (const { seg, samples: produced } of asBefore ?? []) accept(seg, produced);
-    let alive = !again;
-    let solved = asBefore !== null;
+    let alive = true;
+    let solved = false;
     const stepLimit = brief.budgets.stepsPerStart ?? STEPS_PER_START;
     let steps = 0;
 
@@ -938,27 +925,6 @@ export function* railRouteSearch(
       `${rejected.tooLong} over the ${brief.maxLength ?? Infinity} m ceiling.`,
     report,
   );
-}
-
-
-/**
- * **May a route solved before still stand, now that something near it has
- * moved?** Its own pieces laid again, each asked what the search asks of every
- * piece, and the finished route asked what the brief asks of it. The route, or
- * null: then it has to be searched for.
- *
- * A park is mostly made by moving one plot a metre and drawing the paths
- * again, and a loop that passed forty metres off is as good as it was. Searched
- * for afresh each time it was nine tenths of a park's whole solve.
- */
-export function* stillStands(brief: RouteBrief, before: SolvedRailRoute): Generator<number, SolvedRailRoute | null, void> {
-  try {
-    const route = yield* railRouteSearch(brief, before.segments);
-    return route.report.satisfied ? route : null;
-  } catch (error) {
-    if (error instanceof RailRouteUnsolvable) return null;
-    throw error;
-  }
 }
 
 

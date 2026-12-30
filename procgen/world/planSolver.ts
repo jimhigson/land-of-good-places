@@ -21,7 +21,7 @@ import { ParkSolve, COARSE_ATTEMPT_CAP, type SolveBudget, type SolveStats } from
 import { NUDGE_LADDER, decisionSeed, refusal, type Advance, type FeatureBuilder, type Nudge, type Refusal } from '../boot/featureBuilder';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from '../../src/world/parkManifest';
 import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
-import { PLAZA } from '../../src/world/paths';
+import { BUILT_SOLID_MARGIN, distanceToBuiltSolids, PLAZA } from '../../src/world/paths';
 import { PARK_LAYOUT } from '../../src/world/parkLayout';
 import { CRUISER_STATION_PLOT_ID } from '../../src/world/coaster/stationPlot';
 import { needlessPaths } from './needlessRibbons';
@@ -31,7 +31,7 @@ import { layoutRestartSearch } from './parkLayout';
 import { layoutRestartBase } from './parkWarp';
 import { cruiserStartSearch, finishCruiserPlanSearch, type CruiserSearchStart } from './coaster/solve';
 import { type PlannedCoaster } from '../../src/world/coaster/planned';
-import { CruiserMissedTheCastle, cruiserRouteSearch, cruiserStillStands } from './coaster/route';
+import { CruiserMissedTheCastle, cruiserRouteSearch } from './coaster/route';
 
 /** Draws of the cruiser a castle miss is offered — see the cruiser builder's `supply`. */
 const CASTLE_MISS_DRAWS = 2;
@@ -41,15 +41,14 @@ import { TRACK_CLEARANCE, TrainRoute } from '../../src/world/train/route';
 import { archFeet } from '../../src/world/railRace/arch';
 import { TrainRouteUnsolvable, trainRouteSearch } from './train/route';
 import { planStations } from './train/stations';
-import { finishSlideSearch, slideRouteSearch, type FoundChute, type SlideRefusal } from './slide/solve';
+import { finishSlideSearch, slideRouteSearch, type SlideRefusal } from './slide/solve';
 import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathEdge, type PathGraph } from '../../src/world/paths';
-import { doormatNoPathReaches, pathGraphSearch, resetPathSearchCaches } from './paths';
-import { resetPlanCaches } from '../../src/boot/planCaches';
+import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
-import { distanceToDrawnPaving, drawnSamplesFor, routeCurve } from '../../src/world/pathGraph';
+import { distanceToDrawnPaving, drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
 import { longestRunWithoutASupportSpot } from './coaster/pylons';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons';
 import { describeDetour, disproportionateDetours, drawnPathPolyline, sideOfRailway, straightLinePassesRide } from '../../src/world/pathDetour';
@@ -86,14 +85,14 @@ export function setParkPlanSeams(seams: ParkPlanSeams | undefined): void {
 }
 import { RAIL_RACE_PLAN, railRacePlanFrom } from '../../src/world/railRace/plan';
 import { HAZARD_LAYOUT } from '../../src/world/railRace/simulate';
-import { drawnQuadInRailCorridor, drawnSampleUnderASolid } from './paths';
+import { drawnQuadCutsRailCorridor, inRailCorridor, railCorridorAt } from './paths';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
 import { railRaceStationPier, railRaceStationSitePier } from '../../src/world/railRace/station';
 import { planRaceBars } from '../../src/world/railRace/simulate';
 import { clearPlanDecision, decidedSoFar, parkPlanOrder, planPart, setLayout, setPathGraph, setPlanDecision, shapeGroundToTry, type TrainDecision } from '../../src/world/parkPlan';
 import { LAWN_GRADE_MOST, PATH_GRADE_MOST, RAIL_GRADE_MOST, HILLS_TOO_STEEP, steepestAlong, steepestGround, type SteepPlace } from '../../src/world/gentleGround';
-import { HILL_HEIGHT, HILL_WIDTH, padAcrossTwoLevels } from '../../src/world/hills';
+import { HILL_HEIGHT, HILL_WIDTH } from '../../src/world/hills';
 import { cruiserTooLow } from '../../src/world/coaster/route';
 import type { PlanSolverRun } from '../../src/world/prebuilt/solverPort';
 import { type ParkFile } from '../../src/world/prebuilt/parkFile';
@@ -425,12 +424,6 @@ function builders(): readonly FeatureBuilder[] {
   // castle — read by its `supply` (below) at the moment the driver decides
   // whether to retry.
   let cruiserMissedTheCastle = false;
-  // **What was last built of each ride, kept through an unwind.** Where a plot
-  // was moved and nothing else, the ride is first asked whether it still
-  // stands (`rail/generate.ts`'s `stillStands`) before it is searched for.
-  let lastCruiser: SolvedRailRoute | null = null;
-  let lastLoop: SolvedRailRoute | null = null;
-  let lastChute: FoundChute | null = null;
   const cruiserBuilder = coarse<PlannedCoaster>({
     name: 'cruiser',
     deps: ['layout'],
@@ -455,9 +448,7 @@ function builders(): readonly FeatureBuilder[] {
       const start: CruiserSearchStart = yield* cruiserStartSearch(rng);
       let route: SolvedRailRoute;
       try {
-        const kept = attempt === 0 && lastCruiser ? yield* cruiserStillStands(start.briefs, lastCruiser) : null;
-        route = kept ?? (yield* cruiserRouteSearch(start.briefs));
-        lastCruiser = route;
+        route = yield* cruiserRouteSearch(start.briefs);
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         cruiserMissedTheCastle = error instanceof CruiserMissedTheCastle;
@@ -494,49 +485,13 @@ function builders(): readonly FeatureBuilder[] {
     },
   });
 
-  /**
-   * **No climb a train cannot take, and no cliff beside its bed**
-   * (`gentleGround.ts`): asked of the ground with this loop graded into it. The
-   * plots' levels are settled already, so where the loop would have to climb
-   * from one to another too fast it is the loop that is wrong. Nor may its bank
-   * lift the Rail Race's track off its platform.
-   */
-  const climbsOrLifts = (solved: SolvedRailRoute): string | null => {
-    const route = new TrainRoute(solved);
-    shapeGroundToTry({ train: { route, stations: planStations(route) } });
-    const torn = padAcrossTwoLevels();
-    const why = (torn && `${torn.late} would stand across two levels, ${torn.by.toFixed(2)} m off ${torn.early}`) ?? tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }])?.toString() ?? raceTrackMissesItsStation(PARK_LAYOUT);
-    shapeGroundToTry();
-    return why ?? shutsADoorIn({ route, stations: planStations(route) });
-  };
-  /** Which door this loop, with the bridges it has room for, leaves no way to. */
-  const shutsADoorIn = (train: TrainDecision): string | null => {
-    setPlanDecision('train', train);
-    resetPlanCaches();
-    try {
-      const sites = crossingSitesSearch(0);
-      let step = sites.next();
-      while (!step.done) step = sites.next();
-      setPlanDecision('crossings', step.value);
-      const door = doormatNoPathReaches();
-      return door && `no path could be led to ${door} from the middle of the park`;
-    } catch (error) {
-      if (!(error instanceof Error) || !/NO bridge site/.test(error.message)) throw error;
-      return 'it leaves no room for a bridge anywhere';
-    } finally {
-      clearPlanDecision('crossings');
-      clearPlanDecision('train');
-      resetPlanCaches();
-    }
-  };
   const trainBuilder = coarse<TrainDecision>({
     name: 'train',
     deps: ['layout', 'cruiser'],
     *solve(attempt) {
       let solvedRoute: SolvedRailRoute;
       try {
-        solvedRoute = yield* trainRouteSearch(attempt === 0 ? 0 : decisionSeed(PARK_SEED, 'train', 'solve', attempt), climbsOrLifts, attempt === 0 ? lastLoop : null);
-        lastLoop = solvedRoute;
+        solvedRoute = yield* trainRouteSearch(attempt === 0 ? 0 : decisionSeed(PARK_SEED, 'train', 'solve', attempt));
       } catch (error) {
         if (!(error instanceof RailRouteUnsolvable)) throw error;
         // **The layout, not the cruiser.** The train reads the cruiser only
@@ -564,7 +519,18 @@ function builders(): readonly FeatureBuilder[] {
         return refusal(`railway loop: ${timeless(error.message)}${cruiserOnly}`, { consumed: ['layout'] });
       }
       const route = new TrainRoute(solvedRoute);
-      return { route, stations: planStations(route) };
+      const train = { route, stations: planStations(route) };
+      // **No climb a train cannot take, and no cliff beside its bed**
+      // (`gentleGround.ts`): asked of the ground with this loop graded into it.
+      // The plots' levels are settled already, so where the loop would have to
+      // climb from one to another too fast it is the loop that is wrong.
+      yield 0;
+      shapeGroundToTry({ train });
+      // Nor may its bank lift the Rail Race's track off its platform.
+      const why = tooSteep([{ what: 'the railway', name: 'the loop', most: RAIL_GRADE_MOST, ...steepestAlong(route.flatLine()) }])?.toString() ?? raceTrackMissesItsStation(PARK_LAYOUT);
+      shapeGroundToTry();
+      if (why) return refusal(`railway loop: ${why}`, { consumed: ['layout'] });
+      return train;
     },
     set(train) {
       setPlanDecision('train', train);
@@ -704,7 +670,7 @@ function builders(): readonly FeatureBuilder[] {
    * stream, so the same inputs and attempt give the same route or refusal.
    */
   let slideSearchedUnder: { readonly layout: ParkLayout; readonly cruiser: PlannedCoaster } | null = null;
-  const slideSearched = new Map<number, FoundChute | SlideRefusal>();
+  const slideSearched = new Map<number, { readonly route: SolvedRailRoute } | SlideRefusal>();
   // Attempts on offer while the slide's search has not run out of pieces.
   let slideAttemptsOnOffer = COARSE_ATTEMPT_CAP;
   const slideBuilder = coarse<PlannedSlide>({
@@ -730,8 +696,7 @@ function builders(): readonly FeatureBuilder[] {
       }
       let found = slideSearched.get(attempt);
       if (found === undefined) {
-        found = yield* slideRouteSearch(attempt === 0 ? 0 : decisionSeed(PARK_SEED, 'slide', 'solve', attempt), attempt === 0 ? lastChute : null);
-        if ('route' in found) lastChute = found;
+        found = yield* slideRouteSearch(attempt === 0 ? 0 : decisionSeed(PARK_SEED, 'slide', 'solve', attempt));
         slideSearched.set(attempt, found);
       }
       const outcome = 'refused' in found ? found : yield* finishSlideSearch(found.route);
@@ -1447,3 +1412,43 @@ export function parkPlanFile(world: WorldDecisions, built: Readonly<Record<strin
   );
 }
 
+/**
+ * The first drawn sample whose cross-section — centre and out to half its
+ * width plus the kerb either side, square to the run — reaches inside a booth
+ * or a building (`distanceToBuiltSolids`), or `null`.
+ */
+function drawnSampleUnderASolid(drawn: readonly PathSample[]): (PathSample & { readonly inRail: boolean }) | null {
+  let inRail = false;
+  const here = firstDrawnFootprint(drawn, (px, pz) => {
+    if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN) {
+      inRail = false;
+      return true;
+    }
+    if (inRailCorridor(px, pz)) {
+      inRail = true;
+      return true;
+    }
+    return false;
+  });
+  return here ? { ...here, inRail } : null;
+}
+
+/**
+ * **The first drawn quad that cuts into the railway's fenced ground between
+ * two cross-sections** each {@link drawnSampleUnderASolid} passed — where the
+ * corridor's exemption ends partway along the paving
+ * (`paths.ts`'s `drawnQuadCutsRailCorridor`). The ribbon is laid straight from
+ * one sample's outer edges to the next's, so those are the quad's corners.
+ */
+function drawnQuadInRailCorridor(drawn: readonly PathSample[]): PathSample | null {
+  for (let i = 0; i + 1 < drawn.length; i += 1) {
+    if ((drawn[i] as PathSample).run !== (drawn[i + 1] as PathSample).run) continue;
+    const a = drawnCrossSection(drawn, i);
+    const b = drawnCrossSection(drawn, i + 1);
+    if (!a || !b) continue;
+    const corners = [a[1], a[4], b[1], b[4]] as (readonly [number, number])[];
+    const answers = [...a, ...b].map(([x, z]) => railCorridorAt(x, z));
+    if (drawnQuadCutsRailCorridor(corners, answers)) return drawn[i + 1] as PathSample;
+  }
+  return null;
+}

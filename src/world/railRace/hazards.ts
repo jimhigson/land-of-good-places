@@ -539,15 +539,10 @@ function nearestLegalLayout(
   const digit = (code: number, lane: number): number => Math.floor(code / places[lane]!) % radix[lane]!;
   const cell = (i: number, last: number, code: number): number => i * stride + last * countStates + code;
   cost[cell(0, NONE, 0)] = 0;
-  // How many bars each count state still has to place. One slot takes one bar,
-  // so a state with more left than slots left can never finish, nor can any
-  // that follows from it: passing over those leaves the answer as it was.
-  const left = Array.from({ length: countStates }, (_unused, code) => need.reduce((sum, c, lane) => sum + c - digit(code, lane), 0));
   for (let i = 0; i < n; i += 1) {
     const slot = window.min + i;
     for (let last = 0; last <= NONE; last += 1) {
       for (let code = 0; code < countStates; code += 1) {
-        if (left[code]! > n - i) continue;
         const here = cost[cell(i, last, code)]!;
         if (here === Infinity) continue;
         // Leave this slot empty.

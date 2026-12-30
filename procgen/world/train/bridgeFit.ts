@@ -39,14 +39,6 @@ function boundaryDistanceAt(x: number, z: number): number {
 const ACROSS_SAMPLES: readonly number[] = [-1, -0.5, 0, 0.5, 1];
 
 
-/**
- * How far a bridge's foot, a metre past its ramp, stands from the park's wall:
- * a path and its kerb turning off beside it, metres. Seed 5 restart 0 had its
- * one bridge come down 1.8 m from the wall, and every path meant for it was
- * laid through a building instead.
- */
-const ROOM_AT_THE_FOOT = 3.5;
-
 /** Pitch the reach is marched at, metres. */
 const REACH_STEP = 0.5;
 
@@ -149,20 +141,7 @@ export function fitBridgeAcross(
         extraBlocked,
       );
       if (!deckClear || pos < SITE_RAMP_FLOOR || neg < SITE_RAMP_FLOOR) continue;
-      // A ramp may run right up to the park's wall and there is then nowhere to
-      // step off it: it stops short where a shorter one lands, and otherwise
-      // the bridge is none.
-      const landing = (reach: number, sign: 1 | -1): number => {
-        for (let run = reach; run >= SITE_RAMP_FLOOR; run -= REACH_STEP) {
-          const along = (DECK_HALF_LENGTH + run + 1) * sign;
-          if (boundaryDistanceAt(centreX + dirX * along, centreZ + dirZ * along) >= ROOM_AT_THE_FOOT) return run;
-        }
-        return 0;
-      };
-      const rampReachPos = landing(pos, 1);
-      const rampReachNeg = landing(neg, -1);
-      if (rampReachPos === 0 || rampReachNeg === 0) continue;
-      return { halfWidth, dirX, dirZ, rampReachPos, rampReachNeg, angleOffset };
+      return { halfWidth, dirX, dirZ, rampReachPos: pos, rampReachNeg: neg, angleOffset };
     }
   }
   return null;

@@ -11,7 +11,7 @@ import { Rng, TAU } from '../../../src/core/mathUtils';
 import { PARK_BOUNDARY, circleBoundary } from '../../../src/world/boundary';
 import { insetBoundarySearch, solverBoundary } from '../boundarySearch';
 import { PARK_SEED } from '../../../src/world/parkManifest';
-import { RailRouteUnsolvable, railRouteSearch, stillStands } from '../rail/generate';
+import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight } from '../../../src/world/terrain';
 import { stationToWorld } from '../../../src/world/coaster/cruiserStation';
@@ -818,13 +818,6 @@ export function coasterRouteBriefs(
   }
 }
 
-
-/** The loop there was before something moved, if it may still stand: the same stop at its booth, and every rule of the first tier asked again. */
-export function* cruiserStillStands(briefs: CoasterBriefs, before: SolvedRailRoute): Generator<number, SolvedRailRoute | null, void> {
-  const first = before.segments[0];
-  const stop = first && briefs.first.startPoses.some((pose) => Math.hypot(pose.x - first.x0, pose.z - first.z0) < 1e-6);
-  return stop ? yield* stillStands(briefs.first, before) : null;
-}
 
 /**
  * **The whole retry policy, in one place, for both cadences.**

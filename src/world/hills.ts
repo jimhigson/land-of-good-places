@@ -372,13 +372,6 @@ function settleLevels(pads: readonly LaidPad[], beds: readonly GroundBed[]): Flo
   const pairs: { a: Settled; b: Settled; most: number }[] = [];
   const nodes = pads.map((pad): Settled => ({ level: pad.level, weight: pad.reach * pad.reach, turn: pad.turn }));
   const gaps: { i: number; j: number; gap: number }[] = [];
-  const across: { readonly late: number; readonly early: number }[] = [];
-  const join = (keeps: Settled, goes: Settled): void => {
-    if (keeps === goes) return;
-    keeps.level = (keeps.level * keeps.weight + goes.level * goes.weight) / (keeps.weight + goes.weight);
-    keeps.weight += goes.weight;
-    nodes.forEach((node, k) => node === goes && (nodes[k] = keeps));
-  };
   for (let i = 0; i < pads.length; i += 1) {
     for (let j = i + 1; j < pads.length; j += 1) {
       const a = pads[i] as LaidPad;
@@ -392,25 +385,17 @@ function settleLevels(pads: readonly LaidPad[], beds: readonly GroundBed[]): Flo
       for (const o of b.over) gap = Math.min(gap, fromPad(a, o.p));
       gaps.push({ i, j, gap });
       // Two that overlap are one piece of level ground.
-      if (gap > 0) continue;
-      if (a.turn === b.turn) join(nodes[i] as Settled, nodes[j] as Settled);
-      else across.push(a.turn > b.turn ? { late: i, early: j } : { late: j, early: i });
+      const [one, other] = [nodes[i] as Settled, nodes[j] as Settled];
+      if (gap > 0 || one === other) continue;
+      const [keeps, goes] = other.turn < one.turn ? [other, one] : [one, other];
+      if (keeps.turn === goes.turn) {
+        keeps.level = (keeps.level * keeps.weight + goes.level * goes.weight) / (keeps.weight + goes.weight);
+        keeps.weight += goes.weight;
+      }
+      nodes.forEach((node, k) => node === goes && (nodes[k] = keeps));
     }
   }
-  // One laid later lies level with what it reaches over, and moves nothing
-  // that is settled: across two that stand at two levels it goes with the
-  // first, and whoever put it there is told.
-  for (const { late, early } of across) {
-    const [goes, keeps] = [nodes[late] as Settled, nodes[early] as Settled];
-    if (goes.turn > keeps.turn) nodes.forEach((node, k) => node === goes && (nodes[k] = keeps));
-  }
-  const beside: { readonly late: number; readonly early: number; readonly gap: number }[] = [];
-  for (const { i, j, gap } of gaps) {
-    const [late, early] = pads[i]!.turn > pads[j]!.turn ? [i, j] : [j, i];
-    // Level with an earlier one it lies on, a later pad can neither move nor be moved.
-    if (pads[late]!.turn > pads[early]!.turn && nodes[late]!.turn < pads[late]!.turn) beside.push({ late, early, gap });
-    else if (nodes[i] !== nodes[j]) pairs.push({ a: nodes[i] as Settled, b: nodes[j] as Settled, most: gap * BETWEEN_PADS });
-  }
+  for (const { i, j, gap } of gaps) if (nodes[i] !== nodes[j]) pairs.push({ a: nodes[i] as Settled, b: nodes[j] as Settled, most: gap * BETWEEN_PADS });
   interface Along extends Settled {
     readonly p: readonly [number, number, number];
     readonly bed: number;
@@ -465,12 +450,6 @@ function settleLevels(pads: readonly LaidPad[], beds: readonly GroundBed[]): Flo
     }
   }
   pads.forEach((pad, i) => (pad.level = (nodes[i] as Settled).level));
-  torn = null;
-  for (const { late, early, gap } of beside) {
-    const [a, b] = [pads[late] as LaidPad, pads[early] as LaidPad];
-    const by = Math.abs(a.level - b.level) - gap * STEEPEST_LAWN;
-    if (by > LATTICE_PITCH * STEEPEST_PAVED && by > (torn?.by ?? 0)) torn = { late: a.id, early: b.id, by };
-  }
   for (const pad of pads) {
     const most = pad.over.reduce((worst, o) => Math.max(worst, Math.abs(o.hill - pad.level)), 0);
     pad.bank = Math.max(BANK_LEAST, Math.min(BANK_MOST, most * BANK_RUN));
@@ -478,14 +457,6 @@ function settleLevels(pads: readonly LaidPad[], beds: readonly GroundBed[]): Flo
   }
   return lines.map((line) => Float64Array.from(line, (node) => node.level));
 }
-
-let torn: { readonly late: string; readonly early: string; readonly by: number } | null = null;
-
-/** The pad, as the ground is shaped now, that lies level with one earlier pad and too far from another's level for the lawn between: `late` is `by` metres more than that off `early`. */
-export function padAcrossTwoLevels(): typeof torn {
-  return torn;
-}
-
 /** Rounds of {@link settleLevels}, at the most: what still disagrees then has no answer, and the generator refuses it by its slope. */
 const SETTLE_PASSES = 1500;
 
