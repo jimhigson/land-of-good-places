@@ -220,6 +220,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/hotel/wardrobe-holds-her-clothes.test.ts',
     // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
     'test/balloonEye.test.ts',
+    'test/world/skyline.test.ts',
   ],
 ];
 
