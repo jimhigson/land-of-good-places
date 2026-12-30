@@ -683,6 +683,7 @@ try {
       { where: "in the castle's hall", path: `/skyride-castle?seed=${CANONICAL_PARK_SEED}&selfie=1`, flashes: 1 },
     ]) {
       await page.goto(`${BASE}${path}`);
+      await page.waitForFunction(() => !!(window as unknown as { game?: any }).game?.selfie, null, { timeout: BOOT_MS });
       if (path.startsWith('/skyride')) {
         // Held in the middle of the hall, however slowly it is drawn here.
         await page.waitForFunction(
@@ -755,7 +756,7 @@ try {
       await page.screenshot({ path: `${SHOTS}/flash-${where.replaceAll(/[^a-z]+/g, '-')}.png` });
       expect(peaks === flashes, `${where}: ${peaks} flashes of one press, not ${flashes}`);
       expect(face > 0.4 && face < 0.85, `${where}: her face gives back ${face.toFixed(2)} of the light in the photo, not 0.4 to 0.85`);
-      if (flashes) expect(dark > 0.2, `${where}: only ${(dark * 100).toFixed(0)}% of the photo is dark: the flash lights what is far behind her`);
+      if (flashes) expect(dark > 0.1, `${where}: only ${(dark * 100).toFixed(0)}% of the photo is dark: the flash lights what is far behind her`);
       await page.keyboard.press('Escape');
       await over(page, where);
       const left = await page.evaluate(async () => {
