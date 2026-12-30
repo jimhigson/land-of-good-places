@@ -188,13 +188,9 @@ interface Scene {
  * 264 / 180,002; library 294 / 243,715; reptile house 424 / 205,046; arcade
  * 164 / 89,722; castle 347 / 99,374; hotel 342 / 61,919; Rail Race 783 / 911,695.
  * The ticket booths beside the rides (#1204, 700127e2b) take the park to 294 / 188,888.
- * The hills (#1297) gave seed 5 another layout, and the views another set of things
- * in them: park 284 / 217,639; ferris on the wheel 714 / 818,899; Rail Race 976 /
- * 1,277,394, whose first bend now looks over the dodgems, the flume and the crowd by
- * them. The ground and the paths laid over it are some 11,000 triangles of that.
  */
 const BUDGETS: Readonly<Record<string, Scene>> = {
-  park: { path: '/spawn', space: 'garden', draws: 284, tris: 217_639 },
+  park: { path: '/spawn', space: 'garden', draws: 294, tris: 188_888 },
   library: { path: '/library', space: 'library', draws: 294, tris: 243_715 },
   'reptile house': { path: '/reptile-house', space: 'reptileHouse', draws: 424, tris: 205_046 },
   // The arcade (#791) **with the claw machine in it** (#825): its room, entered
@@ -250,10 +246,10 @@ const BUDGETS: Readonly<Record<string, Scene>> = {
   // Riding, so the space is whatever the track passes through; `riding` is the guard.
   // The Space Ferris Wheel on an upright phone, whose tall view takes in most of
   // the park: high on the wheel, her car seen from outside as it lets go, and in space.
-  'ferris: wheel': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 12, draws: 714, tris: 818_899 },
+  'ferris: wheel': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 12, draws: 637, tris: 782909 },
   'ferris: flight': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 27, draws: 634, tris: 688942 },
   'ferris: space': { path: '/ferris?car=saucer', space: '', riding: true, size: UPRIGHT, from: 52, draws: 108, tris: 61493 },
-  'rail race': { path: '/rail-race', space: '', riding: true, draws: 976, tris: 1_277_394 },
+  'rail race': { path: '/rail-race', space: '', riding: true, draws: 783, tris: 911_695 },
 };
 
 const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}&perf=1&clock=0`;
