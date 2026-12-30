@@ -1,3 +1,4 @@
+import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import { type BufferAttribute, CatmullRomCurve3, Mesh } from 'three';
 import {
   PATH_KERB_LIFT,
@@ -15,6 +16,7 @@ import {
   pathSurfaceMaterial,
   ribbonEdges,
   ribbonStations,
+  ribbonTurns,
   standsOnEdge,
 } from './pathSurface';
 import { dustsKerb } from './lyingSnow';
@@ -529,6 +531,8 @@ export function buildPaths(): Mesh[] {
   const kerbMesh = new Mesh(kerb.build(), pathKerbMaterial());
   kerbMesh.name = 'path-kerb';
   kerbMesh.receiveShadow = true;
+  // The lawn a hand's breadth under them is in the shadow map, and does for both.
+  for (const mesh of [surfaceMesh, kerbMesh]) mesh.userData[NOT_IN_SHADOW_MAP] = true;
   dustsKerb(kerbMesh);
 
   // Owners: an index into `ownerNames` (a route), or negative — the plaza
@@ -846,10 +850,14 @@ function addRibbonKerb(
   // Both are swept from one cross-section (`pathCrossSection`) by one call, so
   // the band follows the surface's edge, trimmed at a tight corner identically.
   const stations = ribbonStations(curve, divisions);
-  const [outerRight, right, left, outerLeft] = ribbonEdges(stations, pathCrossSection(width));
+  const edges = ribbonEdges(stations, pathCrossSection(width));
+  // The same cross-sections as its paving's, so the two follow one line.
+  const turns = ribbonTurns(stations, edges, (x, z) => discMayBeLaid(x, z, width / 2));
+  const at = <T>(all: readonly T[]): T[] => turns.map((i) => all[i] as T);
+  const [outerRight, right, left, outerLeft] = edges.map(at);
   const vAt = (travelled: number): number => travelled / Math.max(1, overhang);
-  addRibbonStrip(builder, stations, tuckedIn(left!, right!, outerLeft!, 1), outerLeft!, lift, vAt);
-  addRibbonStrip(builder, stations, outerRight!, tuckedIn(right!, left!, outerRight!, -1), lift, vAt);
+  addRibbonStrip(builder, at(stations), tuckedIn(left!, right!, outerLeft!, 1), outerLeft!, lift, vAt);
+  addRibbonStrip(builder, at(stations), outerRight!, tuckedIn(right!, left!, outerRight!, -1), lift, vAt);
 }
 
 /** How far a kerb runs in under its paving's edge, metres: past where the lowest camera could see in under it. */

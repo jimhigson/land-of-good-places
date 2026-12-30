@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry, TetrahedronGeometry } from 'three';
 import { simplifyWithin, triangleCount } from './instancedLod';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -285,7 +285,9 @@ export function bulb(radius: number): BufferGeometry {
     [
       { shape: sphere(radius, { sides: 8, rings: 4 }), below: 10 },
       { shape: sphere(radius, LUMP), below: 5 },
-      { shape: new OctahedronGeometry(radius), below: 2 },
+      { shape: new OctahedronGeometry(radius), below: 3.2 },
+      // Two or three pixels, as nearly every bulb in the park is from anywhere: as big on the screen as the one before.
+      { shape: new TetrahedronGeometry(radius * 1.22), below: 2.2 },
     ],
     2,
   );

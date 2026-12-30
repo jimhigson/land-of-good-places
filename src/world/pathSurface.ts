@@ -50,7 +50,7 @@ const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (
  * and must stay down under the paving that laps it.
  */
 const SHOWS = { brow: 0.015, hollow: 0.05 };
-export const KERB_SHOWS = { brow: 0.003, hollow: 0.03 };
+export const KERB_SHOWS = { brow: 0.012, hollow: 0.02 };
 /** A fold this near a corner, metres, is taken to run through it: cut there, all there is between them is a hairline. */
 const AT_A_CORNER = 0.015;
 /** A triangle no wider than this is a hairline from above, and may be turned along the slope it lies on, metres. */
@@ -314,7 +314,9 @@ export function addPathRibbon(
   const stations = ribbonStations(curve, divisions);
   const repaired = new Set<number>();
   const edges = ribbonEdges(stations, pathCrossSection(width), repaired);
-  addRibbonStrip(builder, stations, edges[1]!, edges[2]!, lift, (travelled) => pathRibbonV(travelled, width));
+  const turns = ribbonTurns(stations, edges, (x, z) => discAllowed(x, z, width / 2));
+  const at = <T>(all: readonly T[]): T[] => turns.map((i) => all[i] as T);
+  addRibbonStrip(builder, at(stations), at(edges[1]!), at(edges[2]!), lift, (travelled) => pathRibbonV(travelled, width));
   // Where the ribbon could not be swept as drawn, the paving is laid as what
   // it stands for: every point within half the path's width of the
   // centreline (`isOnPath`'s own discs). See `REPAIR_DISC_SEGMENTS`.
@@ -328,6 +330,49 @@ export function addPathRibbon(
     laid.push(station);
     addPavingDisc(builder, station.x, station.z, width / 2, lift);
   }
+}
+
+/** How far a ribbon's edge may stray from where it was swept, for a cross-section to be left out, metres in plan. */
+const STRAIGHT_WITHIN = 0.003;
+/** The longest a ribbon runs between two cross-sections, metres. */
+const LONGEST_STRAIGHT = 8;
+
+/**
+ * **The cross-sections a ribbon needs**, by station: where any of its `edges`
+ * turns. Between two of them it is straight, and the ground is
+ * {@link GeometryBuilder.layOnFolds}' to follow. Every one is kept where
+ * `mayThin` says no: on a bridge, whose hump lifts them afterwards.
+ */
+export function ribbonTurns(
+  stations: readonly RibbonStation[],
+  edges: readonly (readonly (readonly [number, number])[])[],
+  mayThin: (x: number, z: number) => boolean,
+): number[] {
+  const last = stations.length - 1;
+  const thin = stations.map(({ x, z }) => mayThin(x, z));
+  const straight = (from: number, to: number): boolean =>
+    edges.every((edge) => {
+      const [ax, az] = edge[from]!;
+      const [dx, dz] = [edge[to]![0] - ax, edge[to]![1] - az];
+      const long = Math.hypot(dx, dz);
+      if (long < 1e-6) return false;
+      let gone = 0;
+      for (let i = from + 1; i < to; i += 1) {
+        const [px, pz] = [edge[i]![0] - ax, edge[i]![1] - az];
+        const along = (px * dx + pz * dz) / long;
+        if (along < gone || along > long || Math.abs(px * dz - pz * dx) / long > STRAIGHT_WITHIN) return false;
+        gone = along;
+      }
+      return true;
+    });
+  const turns = [0];
+  for (let from = 0; from < last; ) {
+    let to = from + 1;
+    while (to < last && thin[from] && thin[to] && thin[to + 1] && stations[to + 1]!.travelled - stations[from]!.travelled <= LONGEST_STRAIGHT && straight(from, to + 1)) to += 1;
+    turns.push(to);
+    from = to;
+  }
+  return turns;
 }
 
 /**
