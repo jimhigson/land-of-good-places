@@ -297,7 +297,7 @@ for (const [label, measured] of [
  * is what stops it coming back.
  *
  * The edge distance is **measured off the built mesh**, not taken from
- * `PLATE_INSET` and `BEAM_WIDTH`, for the same reason as everything else in
+ * `BEAM_WIDTH`, for the same reason as everything else in
  * this file. The camera angle is imported from `constants.ts`, its owner — if
  * the park ever tilts, this assertion tilts with it and says so.
  */
@@ -590,11 +590,8 @@ const PLATE_BAND = BEAM_WIDTH;
  * - assertion 1 asks *how far does this thing stick out into the room*, which
  *   is measured from the masonry's room-side surface, `WALL_FACE_X`;
  * - assertion 2 asks *is this thing under the timber*, and the timber is not
- *   on the masonry's surface. `castleFabric.ts` puts the plate's centre at
- *   `INTERIOR_HALF_X - PLATE_INSET`, i.e. `BEAM_WIDTH / 2` in from the wall
- *   **centreline**, so the band it roofs runs from `INTERIOR_HALF_X` inward by
- *   `BEAM_WIDTH` — a shade further into the room than the wall face is, and
- *   the plate's own back half is buried in the masonry.
+ *   on the masonry's surface. `castleFabric.ts` reaches it `BEAM_WIDTH` in from
+ *   the wall's **centreline**, `INTERIOR_HALF_X`, with its back on the wall's face.
  *
  * So this is derived from `INTERIOR_HALF_X` on purpose, matching where the
  * plate is actually built. A reviewer read the two as an inconsistency, which
