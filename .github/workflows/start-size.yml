@@ -1,0 +1,74 @@
+name: Start size
+
+# What a new child's phone really downloads before she can play: her first
+# visit from an empty cache in a real browser, from the address to walking
+# about in the park, measured on the PR and on main and commented on the PR
+# (https://github.com/jimhigson/true-site-size). It reports; it is not a
+# required check, and `check:boot-chunk` is still what holds the start's limit.
+#
+# The start is what the game waits for. Whatever it fetches for later with
+# `fetch(…, { priority: 'low' })` is listed in the log and not counted.
+#
+# **It counts more than she downloads.** Its server compresses text only, and
+# Cloudflare also compresses the `.glb` models (`public/_headers`) and rapier's
+# `.wasm`. The change between main and a PR has the same slant.
+on:
+  pull_request:
+
+concurrency:
+  group: start-size-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # The comment on the PR.
+  issues: write
+  pull-requests: write
+
+jobs:
+  start-size:
+    name: Start size
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 4
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      # A runner has no graphics card: Chrome draws in software, as the checks
+      # that open a browser do with SWIFTSHADER=1.
+      - name: Chrome that can draw the park
+        run: |
+          printf '#!/bin/bash\nexec "%s" --use-angle=swiftshader --enable-unsafe-swiftshader "$@"\n' "$(command -v google-chrome)" > "$RUNNER_TEMP/chrome"
+          chmod +x "$RUNNER_TEMP/chrome"
+          echo "CHROME_PATH=$RUNNER_TEMP/chrome" >> "$GITHUB_ENV"
+
+      - name: Measure
+        uses: jimhigson/true-site-size@main
+        with:
+          install-command: pnpm install --frozen-lockfile
+          build-command: pnpm run build
+          serve-dir: dist
+          # What Cloudflare answers Chrome with, measured on the live site 30 Dec 2026.
+          compression: zstd
+          compression-level: "3"
+          runs: "3"
+          ignore-low-priority: "true"
+          measure-disk: "false"
+          timeout-ms: "3300000"
+          # `?seed=5`: every new game draws a park, and their files differ in size.
+          journey: |
+            [
+              { "goto": "/?seed=5" },
+              { "click": ".charcreate-go" },
+              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000 }
+            ]
