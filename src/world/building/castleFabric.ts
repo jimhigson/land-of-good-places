@@ -1,14 +1,15 @@
-import { BoxGeometry, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, type BufferGeometry, Color, Float32BufferAttribute, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import {
   BUILDING_FLOOR_HEIGHT,
   BUILDING_SLAB,
+  BUILDING_WALL_THICKNESS,
   INTERIOR_HALF_X,
   INTERIOR_HALF_Z,
 } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { castleCoursingTexture, castleFlagstoneTexture } from '../../core/textures';
 import { interiorMaterial, softMaterial } from './parts';
-import { insideInterior, TOP_DECK } from './layout';
+import { TOP_DECK } from './layout';
 import { TALLEST_CHILD_HEIGHT } from '../../art/models/kid';
 
 /**
@@ -85,6 +86,32 @@ export function castleWallMaterial(colour: number) {
   return softMaterial(colour, 0.78, castleCoursingTexture());
 }
 
+/**
+ * Joined walls (`joinedWalls.ts`) made ready for two materials: everything
+ * painted `stone` first, for {@link castleWallMaterial}, then the rest. The
+ * coursing is laid in metres, along the wall and up it.
+ */
+export function coursed(walls: BufferGeometry, stone: number): BufferGeometry {
+  const position = walls.getAttribute('position');
+  const normal = walls.getAttribute('normal');
+  const colour = walls.getAttribute('color');
+  const paint = new Color(stone);
+  const uv: number[] = [];
+  const [cut, painted]: [number[], number[]] = [[], []];
+  for (let i = 0; i < position.count; i += 1) {
+    const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
+    if (Math.abs(normal.getY(i)) > 0.5) uv.push(x, -z);
+    else uv.push(Math.abs(normal.getX(i)) > 0.5 ? -z : x, 1 - y);
+    const isStone = Math.max(Math.abs(colour.getX(i) - paint.r), Math.abs(colour.getY(i) - paint.g), Math.abs(colour.getZ(i) - paint.b)) < 1e-4;
+    (isStone ? cut : painted).push(i);
+  }
+  walls.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  walls.setIndex([...cut, ...painted]);
+  walls.addGroup(0, cut.length, 0);
+  walls.addGroup(cut.length, painted.length, 1);
+  return walls;
+}
+
 // ------------------------------------------------------------------- beams
 
 /**
@@ -125,9 +152,9 @@ const BEAM_DEPTH = 0.22;
  * 3D Artist spotted it before forty torches were placed under a beam that would
  * have hidden every one of them.
  *
- * So the plate is now **flush with the wall and narrower**: 0.40 m wide, its
- * back face on the wall face ({@link PLATE_INSET} is derived from the width, so
- * the two cannot drift). The hidden band starts at 2.77 m, comfortably above a
+ * So the plate is now **flush with the wall and narrower**: it reaches
+ * {@link BEAM_WIDTH} in from the wall's centre line, its back face on the wall's
+ * ({@link WALL_FACE}). The hidden band starts at 2.77 m, comfortably above a
  * sconce. That costs some of the chunkiness the 0.70 m width was chosen for,
  * and the trade is deliberate: Jim named lighting explicitly, and a torch you
  * cannot see is worth less than a timber that reads slightly slimmer. A
@@ -156,23 +183,8 @@ export const SCONCE_HEADROOM = 0.6;
  * 3.08 down a second time.
  */
 export const BEAM_UNDERSIDE = CASTLE_CEILING_CLEAR - BEAM_DEPTH;
-/**
- * Beams are cut into segments this long so a beam can stop at the edge of a
- * hole in the ceiling above it rather than sailing across the open shaft.
- *
- * They are instanced, so segments are very nearly free — the whole run is one
- * draw call however many pieces it is in.
- */
-const BEAM_SEGMENT = 2;
-
-/**
- * How far in from the wall face the plate's **centre** sits, in metres.
- *
- * Half its own width, so its back face is flush with the wall and the two
- * numbers cannot drift apart. See {@link BEAM_WIDTH} for why it is flush rather
- * than standing proud: a plate that overhangs hides the torches under it.
- */
-const PLATE_INSET = BEAM_WIDTH / 2;
+/** From the wall's centre line to its face in the room, where the plate's back is: none of it is inside the wall. */
+const WALL_FACE = BUILDING_WALL_THICKNESS / 2;
 
 /**
  * **A timber wall-plate round the top of the room**, on corbels — the castle's
@@ -194,18 +206,9 @@ const PLATE_INSET = BEAM_WIDTH / 2;
  * a top" — from a position the cutaway does not delete: **against the wall**,
  * where a child's eye already is, crossing nothing and hiding nothing.
  *
- * ## It used to stop at the holes; there are no holes now
+ * ## Four beams, one a wall
  *
- * The plate is fixed to the underside of this storey's ceiling, and that
- * ceiling used to be punched through by the stairs, the escalator, the lift,
- * the trampoline and the helter-skelter — several of which reached the wall, so
- * a run of plate over one of them was fixed to a ceiling that was not there.
- * Each segment therefore had to ask `deckIsSolid` about the deck above.
- *
- * Since the floors became separate spaces (#377/#380) there is no deck above
- * and no shaft anywhere: a storey's ceiling is unbroken from wall to wall. The
- * segments stay — they are still what keeps the run on the plate — but the
- * question each one asks is now simply whether it is over the floor at all.
+ * They meet at the corners and none passes through another, or into the wall.
  *
  * ## It clears the tallest child in the game
  *
@@ -228,43 +231,18 @@ export function buildCeilingBeams(deck: number): InstancedMesh | null {
   }
 
   const y = BEAM_UNDERSIDE + BEAM_DEPTH / 2;
-  const spots: { x: number; z: number; alongZ: boolean }[] = [];
-
-  /** Keeps a segment over the floor plate at both ends as well as in the middle. */
-  const solidRun = (x: number, z: number, alongZ: boolean): boolean => {
-    const half = BEAM_SEGMENT / 2;
-    const dx = alongZ ? 0 : half;
-    const dz = alongZ ? half : 0;
-    return (
-      insideInterior(x, z) &&
-      insideInterior(x - dx, z - dz) &&
-      insideInterior(x + dx, z + dz)
-    );
-  };
-
-  // The two long walls, running along X.
-  for (const z of [-INTERIOR_HALF_Z + PLATE_INSET, INTERIOR_HALF_Z - PLATE_INSET]) {
-    for (let x = -INTERIOR_HALF_X + BEAM_SEGMENT / 2; x < INTERIOR_HALF_X; x += BEAM_SEGMENT) {
-      if (solidRun(x, z, false)) spots.push({ x, z, alongZ: false });
-    }
-  }
-  // The two short walls, running along Z. Started one segment in from each end
-  // so the runs meet at the corner rather than crossing through it.
-  for (const x of [-INTERIOR_HALF_X + PLATE_INSET, INTERIOR_HALF_X - PLATE_INSET]) {
-    for (
-      let z = -INTERIOR_HALF_Z + PLATE_INSET + BEAM_SEGMENT / 2;
-      z < INTERIOR_HALF_Z - PLATE_INSET;
-      z += BEAM_SEGMENT
-    ) {
-      if (solidRun(x, z, true)) spots.push({ x, z, alongZ: true });
-    }
-  }
+  // The two long walls' beams run from wall to wall, and the short walls' between them.
+  const middle = (WALL_FACE + BEAM_WIDTH) / 2;
+  const spots = [-1, 1].flatMap((side) => [
+    { x: 0, z: side * (INTERIOR_HALF_Z - middle), alongZ: false, long: 2 * (INTERIOR_HALF_X - WALL_FACE) },
+    { x: side * (INTERIOR_HALF_X - middle), z: 0, alongZ: true, long: 2 * (INTERIOR_HALF_Z - BEAM_WIDTH) },
+  ]);
 
   const beams = new InstancedMesh(
     // Authored running along X; the Z runs are the same box, yawed.
-    new BoxGeometry(BEAM_SEGMENT, BEAM_DEPTH, BEAM_WIDTH),
+    new BoxGeometry(1, BEAM_DEPTH, BEAM_WIDTH - WALL_FACE),
     softMaterial(PALETTE.woodDark, 0.8),
-    Math.max(1, spots.length),
+    spots.length,
   );
   // **`castle-timber-`, never `castle-wall-`.** `test/procgen/parkFacts.ts`
   // measures the top of the castle's stonework by matching every mesh in the
@@ -302,6 +280,7 @@ export function buildCeilingBeams(deck: number): InstancedMesh | null {
   spots.forEach((spot, index) => {
     rotation.setFromAxisAngle(axis, spot.alongZ ? Math.PI / 2 : 0);
     position.set(spot.x, y, spot.z);
+    scale.x = spot.long;
     matrix.compose(position, rotation, scale);
     beams.setMatrixAt(index, matrix);
   });

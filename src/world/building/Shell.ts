@@ -53,8 +53,9 @@ import {
   planRect,
   softMaterial,
 } from './parts';
+import { joinWalls, type WallBlock } from '../joinedWalls';
 import { segmentsMinusGaps } from '../wallRuns';
-import { buildCeilingBeams, castleFloorMaterial, castleWallMaterial } from './castleFabric';
+import { buildCeilingBeams, castleFloorMaterial, castleWallMaterial, coursed } from './castleFabric';
 import {
   buildCastleTurrets,
   buildMerlons,
@@ -241,12 +242,9 @@ export class BuildingShell {
         // #455 — one for the roof garden too. See {@link buildInteriorPlaza}
         // for why the roof is now the exception.
         floor.add(buildInteriorPlaza());
-        // The storey's wall is solid to its ceiling as drawn: the painted
-        // stone, the glass over it and the trim band at the top (#891).
-        floor.add(markSolid(buildWalls(plan, deck, BUILDING_PARAPET), 'mesh', 'castle storey wall'));
-        floor.add(markSolid(buildGlass(plan, deck), 'mesh', 'castle storey wall'));
-        floor.add(markSolid(buildTrimBand(plan, deck), 'mesh', 'castle storey wall'));
-        floor.add(markSolidInstances(buildCornerPillars(plan), 'box', 'castle storey wall'));
+        // The storey's wall is solid to its ceiling as drawn (#891): the stone,
+        // its corners and the band at the top in one, and the glass between.
+        for (const mesh of buildStoreyWalls(plan, deck)) floor.add(markSolid(mesh, 'mesh', 'castle storey wall'));
         for (const mesh of buildWindows(plan, deck)) floor.add(mesh);
         const beams = buildCeilingBeams(deck);
         if (beams) floor.add(beams);
@@ -361,14 +359,17 @@ function framedDoorGap(plan: ShellPlan): [number, number] {
   return [plan.doorMinX - post, plan.doorMaxX + post];
 }
 
-/** Plan rectangles for one storey's walls, doorways left out. */
-function wallShapes(plan: ShellPlan, deck: number): Shape[] {
-  const shapes: Shape[] = [];
+/** Where a wall stands in plan. */
+type WallPlan = Pick<WallBlock, 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
+
+/** One storey's walls in plan, doorways left out. They abut, and are joined where they do (`joinedWalls.ts`). */
+function wallPlans(plan: ShellPlan, deck: number): WallPlan[] {
+  const walls: WallPlan[] = [];
   const ox = outerX(plan);
   const oz = outerZ(plan);
 
   // North face: never interrupted.
-  shapes.push(planRect(-ox, ox, -oz, -plan.halfZ + HALF_WALL));
+  walls.push({ minX: -ox, maxX: ox, minZ: -oz, maxZ: -plan.halfZ + HALF_WALL });
 
   // South face: the front door downstairs — drawn back by the doorway
   // frame's posts on the interior, which stand where the wall's ends were
@@ -376,13 +377,11 @@ function wallShapes(plan: ShellPlan, deck: number): Shape[] {
   const southGaps: [number, number][] = [];
   if (deck === 0) southGaps.push(framedDoorGap(plan));
   for (const [start, end] of segmentsMinusGaps(-ox, ox, southGaps)) {
-    shapes.push(planRect(start, end, plan.halfZ - HALF_WALL, oz));
+    walls.push({ minX: start, maxX: end, minZ: plan.halfZ - HALF_WALL, maxZ: oz });
   }
 
   // East face: never interrupted since the lift moved off it (#450).
-  shapes.push(
-    planRect(plan.halfX - HALF_WALL, ox, -plan.halfZ + HALF_WALL, plan.halfZ - HALF_WALL),
-  );
+  walls.push({ minX: plan.halfX - HALF_WALL, maxX: ox, minZ: -plan.halfZ + HALF_WALL, maxZ: plan.halfZ - HALF_WALL });
 
   // West face: the way into the lift, on every floor. It is the **far** wall
   // from the fixed camera, which is the whole reason the lift is in it — see
@@ -390,10 +389,10 @@ function wallShapes(plan: ShellPlan, deck: number): Shape[] {
   for (const [start, end] of segmentsMinusGaps(-plan.halfZ + HALF_WALL, plan.halfZ - HALF_WALL, [
     [LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z],
   ])) {
-    shapes.push(planRect(-ox, -plan.halfX + HALF_WALL, start, end));
+    walls.push({ minX: -ox, maxX: -plan.halfX + HALF_WALL, minZ: start, maxZ: end });
   }
 
-  return shapes;
+  return walls;
 }
 
 /**
@@ -428,42 +427,39 @@ function storeyColours(deck: number): StoreyColours {
       };
 }
 
-function buildWalls(plan: ShellPlan, deck: number, height: number): Mesh {
-  const colour = storeyColours(deck).wall;
+/** How wide a corner's column is, square. */
+const CORNER_COLUMN = 0.82;
+
+/**
+ * **A storey's walls: one skin of stone, corner columns and the band at the
+ * top, and the glass that fills the gap between.** The two meet and nothing of
+ * either is inside the other. The stone is coursed and the rest is painted, so
+ * the one skin has two materials; the glass is see-through, so what it stands
+ * on is drawn under it.
+ */
+function buildStoreyWalls(plan: ShellPlan, deck: number): [Mesh, Mesh] {
+  const { wall, trim } = storeyColours(deck);
+  const walls = wallPlans(plan, deck);
+  const half = CORNER_COLUMN / 2;
+  const [ox, oz] = [outerX(plan), outerZ(plan)];
+  const columns = [-ox, ox].flatMap((x) => [-oz, oz].map((z): WallBlock => (
+    { minX: x - half, maxX: x + half, minZ: z - half, maxZ: z + half, top: BUILDING_FLOOR_HEIGHT, colour: PALETTE.buildingTrim }
+  )));
+  const solid = [
+    ...columns,
+    ...walls.map((at): WallBlock => ({ ...at, top: BUILDING_PARAPET, colour: wall })),
+    ...walls.map((at): WallBlock => ({ ...at, bottom: GLASS_TOP, top: BUILDING_FLOOR_HEIGHT, colour: trim })),
+  ];
   const mesh = castAndReceive(
-    new Mesh(
-      extrudePlan(wallShapes(plan, deck), height),
-      // Coursed stone inside the castle; the facade keeps its flat paint,
-      // which is what makes it read as one storybook mass from across the
-      // park rather than as a wall with a texture on it.
-      plan.holes ? castleWallMaterial(colour) : softMaterial(colour, 0.78),
-    ),
+    new Mesh(coursed(joinWalls(solid), wall), [castleWallMaterial(wall), toonMaterial(0xffffff, { vertexColors: true, lift: true })]),
   );
   mesh.name = `walls-${deck}`;
-  return mesh;
-}
 
-function buildGlass(plan: ShellPlan, deck: number): Mesh {
-  const mesh = new Mesh(
-    extrudePlan(wallShapes(plan, deck), GLASS_TOP - BUILDING_PARAPET),
-    glassMaterial(0.22),
-  );
-  mesh.name = `glass-${deck}`;
-  mesh.position.y = BUILDING_PARAPET;
-  mesh.receiveShadow = false;
-  mesh.castShadow = false;
-  return mesh;
-}
-
-function buildTrimBand(plan: ShellPlan, deck: number): Mesh {
-  const mesh = new Mesh(
-    extrudePlan(wallShapes(plan, deck), BUILDING_FLOOR_HEIGHT - GLASS_TOP),
-    softMaterial(storeyColours(deck).trim, 0.7),
-  );
-  mesh.receiveShadow = true;
-  mesh.name = `trim-${deck}`;
-  mesh.position.y = GLASS_TOP;
-  return mesh;
+  const panes = joinWalls(walls.map((at): WallBlock => ({ ...at, bottom: BUILDING_PARAPET, top: GLASS_TOP, colour: PALETTE.glassTint })), solid);
+  panes.deleteAttribute('color');
+  const glass = new Mesh(panes, glassMaterial(0.22));
+  glass.name = `glass-${deck}`;
+  return [mesh, glass];
 }
 
 interface WindowSlot {
@@ -550,34 +546,6 @@ function blocked(along: number, gaps: readonly (readonly [number, number])[]): b
   return gaps.some(([start, end]) => along + half > start && along - half < end);
 }
 
-/** Chunky candy-stick columns at the four corners, one instanced mesh a floor. */
-function buildCornerPillars(plan: ShellPlan): InstancedMesh {
-  const pillars = new InstancedMesh(
-    new BoxGeometry(0.82, BUILDING_FLOOR_HEIGHT, 0.82),
-    softMaterial(PALETTE.buildingTrim, 0.7),
-    4,
-  );
-  pillars.name = 'corner-pillars';
-  pillars.castShadow = false;
-  pillars.receiveShadow = true;
-
-  const matrix = new Matrix4();
-  const rotation = new Quaternion();
-  const scale = new Vector3(1, 1, 1);
-  const position = new Vector3();
-  let index = 0;
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      position.set(sx * outerX(plan), BUILDING_FLOOR_HEIGHT / 2, sz * outerZ(plan));
-      matrix.compose(position, rotation, scale);
-      pillars.setMatrixAt(index, matrix);
-      index += 1;
-    }
-  }
-  pillars.instanceMatrix.needsUpdate = true;
-  return pillars;
-}
-
 // ----------------------------------------------------------- roof terrace
 
 /**
@@ -626,16 +594,15 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
 
   // A parapet all the way round, with a gap where you step out of the lift. The
   // slide goes out over it, as it does on the castle in the park.
-  const shapes: Shape[] = [];
   const band = ROOF_PARAPET_THICKNESS;
-  shapes.push(planRect(-ox, ox, -oz, -oz + band));
-  shapes.push(planRect(-ox, ox, oz - band, oz));
-  for (const [start, end] of segmentsMinusGaps(-oz + band, oz - band, [
-    [LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z],
-  ])) {
-    shapes.push(planRect(-ox, -ox + band, start, end));
-  }
-  shapes.push(planRect(ox - band, ox, -oz + band, oz - band));
+  const kerb = { top: ROOF_CRENEL_BASE, colour: CASTLE_STONE };
+  const lipWalls: WallBlock[] = [
+    { minX: -ox, maxX: ox, minZ: -oz, maxZ: -oz + band, ...kerb },
+    { minX: -ox, maxX: ox, minZ: oz - band, maxZ: oz, ...kerb },
+    ...segmentsMinusGaps(-oz + band, oz - band, [[LIFT_DOOR_MIN_Z, LIFT_DOOR_MAX_Z]])
+      .map(([minZ, maxZ]): WallBlock => ({ minX: -ox, maxX: -ox + band, minZ, maxZ, ...kerb })),
+    { minX: ox - band, maxX: ox, minZ: -oz + band, maxZ: oz - band, ...kerb },
+  ];
 
   // **The parapet is a battlement now** (#462). Jim, standing on the roof
   // garden: *"it needs the rooftop's near side to look like the external of the
@@ -652,7 +619,7 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
   // more sky and more cloud (#455) through the gaps than there was over the
   // top, and the silhouette gains the thing that says "castle" at a glance.
   const lip = castAndReceive(
-    new Mesh(extrudePlan(shapes, ROOF_CRENEL_BASE), softMaterial(CASTLE_STONE, 0.78)),
+    new Mesh(joinWalls(lipWalls), toonMaterial(0xffffff, { vertexColors: true, lift: true })),
   );
   lip.name = 'roof-parapet-lip';
   // Solid as drawn (#891): the kerb, and every merlon on it a box of its own,
@@ -682,7 +649,7 @@ function buildRoofTerrace(plan: ShellPlan, roof: Group): void {
 
   // Turrets at the corners, and the castle's own wall dropping away below them.
   roof.add(buildRoofTurrets());
-  roof.add(buildRoofCurtainWalls(plan));
+  roof.add(buildRoofCurtainWalls(plan, lipWalls));
 
   // A pavilion at the west end, to break up the terrace and give the roof a
   // shady corner. Same silhouette it always had, only bigger and standing on a
@@ -953,21 +920,21 @@ function buildRoofTurrets(): Group {
  * coursed ashlar, because this is the castle *seen from outside* — the same
  * decision `buildWalls` makes for the facade, and the reason the castle reads as
  * one storybook mass from across the park.
+ *
+ * `kerb`: the battlement's kerb, which stands on it.
  */
-function buildRoofCurtainWalls(plan: ShellPlan): Mesh {
+function buildRoofCurtainWalls(plan: ShellPlan, kerb: readonly WallBlock[]): Mesh {
   const ox = outerX(plan);
   const oz = outerZ(plan);
-  const shapes: Shape[] = [
+  const drop = { bottom: -ROOF_CURTAIN_DROP, top: 0, colour: CASTLE_STONE };
+  const walls: WallBlock[] = [
     // The east face, full depth.
-    planRect(ox - ROOF_PARAPET_THICKNESS, ox, -oz, oz),
+    { minX: ox - ROOF_PARAPET_THICKNESS, maxX: ox, minZ: -oz, maxZ: oz, ...drop },
     // The south face.
-    planRect(-ox, ox - ROOF_PARAPET_THICKNESS, oz - ROOF_PARAPET_THICKNESS, oz),
+    { minX: -ox, maxX: ox - ROOF_PARAPET_THICKNESS, minZ: oz - ROOF_PARAPET_THICKNESS, maxZ: oz, ...drop },
   ];
 
-  const wall = new Mesh(
-    extrudePlan(shapes, ROOF_CURTAIN_DROP),
-    softMaterial(CASTLE_STONE, 0.78),
-  );
+  const wall = new Mesh(joinWalls(walls, kerb), toonMaterial(0xffffff, { vertexColors: true, lift: true }));
   wall.name = 'roof-curtain-wall';
   // The battlement's own stone, carried on down (#891).
   markSolid(wall, 'mesh', 'castle roof battlement');
@@ -975,7 +942,6 @@ function buildRoofCurtainWalls(plan: ShellPlan): Mesh {
   // on nothing at all, and the shadow pass is already 57% of draw calls (#251).
   wall.castShadow = false;
   wall.receiveShadow = true;
-  wall.position.y = -ROOF_CURTAIN_DROP;
   return wall;
 }
 
