@@ -7249,6 +7249,77 @@ html[data-input='gamepad'] kbd.use-key {
   }
 }
 
+/* The shutter and its word, in the middle of the black at the picture's foot or side; where there is less of it than
+   they need, over that edge of the picture. Over a mini-game's layer, as the ✕ is. */
+.selfie-shutter {
+  position: absolute;
+  z-index: 44;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  pointer-events: none;
+}
+
+.selfie-shutter[hidden] {
+  display: none;
+}
+
+.selfie-shutter[data-at='foot'] {
+  inset: auto 0 0;
+  height: max(var(--band), 9rem + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.selfie-shutter[data-at='side'] {
+  inset: 0 0 0 auto;
+  width: max(var(--band), 5.75rem + env(safe-area-inset-right));
+  padding-right: env(safe-area-inset-right);
+}
+
+.selfie-mode {
+  padding: 0.125rem 0.5rem 0.125rem 0.625rem;
+  font-size: var(--lgp-text-min);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #9a9a9a;
+  /* Not seen on the black; what it is read against on the picture. */
+  background: #000;
+  border-radius: 999px;
+}
+
+.selfie-shoot {
+  appearance: none;
+  flex: none;
+  width: 5rem;
+  height: 5rem;
+  padding: 0.5rem;
+  /* The ring, the dark gap inside it, and the disc. Its own dark edge is for a white sky. */
+  border: 0.25rem solid #fff;
+  border-radius: 999px;
+  background: #000;
+  box-shadow: 0 0 0 0.125rem rgba(0, 0, 0, 0.55);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.selfie-shoot::before {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: #fff;
+  transition: transform 90ms ease-out;
+}
+
+.selfie-shoot[data-pressed]::before {
+  transform: scale(0.86);
+}
+
 /* On a ride: by itself. */
 .hud-bar--selfie .hud-menu {
   /* Over a ride's own words and a mini-game's layer. */

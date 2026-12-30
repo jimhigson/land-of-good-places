@@ -63,8 +63,8 @@ const FETCH_WITHIN = 30;
 const STILL_HERE = 1;
 /** Asked for one picture, the show starts this long before its shot, seconds: the iris is still opening. */
 const BEFORE_PICTURE = 1.5;
-/** From the press of a selfie to its flash, seconds, about. */
-const SELFIE_TAKES = 2;
+/** The phone up and a little time to press its shutter, seconds. */
+const SELFIE_TAKES = 3;
 /** The room a selfie needs from the other children, metres: round the lens, and from it towards the fireworks. */
 const SELFIE_ROOM = { near: 1.3, far: 4, wide: 1.2 } as const;
 /** How long one shell lights the park, seconds. */
@@ -186,19 +186,9 @@ export class FireworksShow implements GameSystem, RainAudience {
     return [this.bubble];
   }
 
-  /** A selfie from her bench now would have fireworks in it, or could wait the little while until it does. */
+  /** A selfie from her bench now would have the show behind it: not in its last seconds. */
   get selfieMayStart(): boolean {
-    if (this.phase !== 'on') return false;
-    const { anyBurst, SHELLS, SHOW_SECONDS } = theShow();
-    const earliest = this.clock + SELFIE_TAKES;
-    return earliest + 1 < SHOW_SECONDS && anyBurst(SHELLS, earliest);
-  }
-
-  /** The best moment for the flash through `lens`, no sooner than `earliest` seconds from now, `her` being where her face is across the picture. */
-  selfieMoment(earliest: number, lens: PerspectiveCamera, her: number): number {
-    const { bestMoment, SHELLS } = theShow();
-    this.makeRoomFor(lens);
-    return bestMoment(SHELLS, this.clock + earliest, lens, ({ x, y, z }) => new Vector3(x, y, z).applyMatrix4(this.frame), her) - this.clock;
+    return this.phase === 'on' && this.clock + SELFIE_TAKES < theShow().LAST_BURST_AT;
   }
 
   /** Nobody between a selfie's lens and the sky behind her, nor right against it; and everybody back, once it is over (`null`). */

@@ -332,11 +332,11 @@ interface SelfieRide {
   readonly kind: import('./selfie/rideSeat').RideKind;
   readonly settle?: (on: boolean) => void;
   /** The show going on over her head. */
-  readonly sky?: Pick<import('./world/fireworks/FireworksShow').FireworksShow, 'selfieMoment' | 'showSparks'>;
+  readonly sky?: Pick<import('./world/fireworks/FireworksShow').FireworksShow, 'makeRoomFor' | 'showSparks'>;
 }
 
-const skyBehindHer = (show: NonNullable<SelfieRide['sky']>): Pick<import('./selfie/rideSeat').RideSeat, 'flashAt' | 'sky'> => ({
-  flashAt: (earliest, lens, her) => show.selfieMoment(earliest, lens, her),
+const skyBehindHer = (show: NonNullable<SelfieRide['sky']>): Pick<import('./selfie/rideSeat').RideSeat, 'settled' | 'sky'> => ({
+  settled: (lens) => show.makeRoomFor(lens),
   sky: (shown) => show.showSparks(shown),
 });
 
@@ -1052,7 +1052,7 @@ export class Game {
       // `parkMap` is built further down; the closure only runs once play has
       // started.
       // While the mouse looks round, it points at nothing.
-      ignores: (target) => mouseLook.looking || this.parkMap.holds(target) || this.invites.holds,
+      ignores: (target) => mouseLook.looking || this.parkMap.holds(target) || this.invites.holds || this.selfie !== null,
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts
@@ -1468,6 +1468,12 @@ export class Game {
             name: 'bookReader',
             active: () => this.bookReader.isOpen,
             run: () => this.bookReader.pressFocused(),
+          },
+          {
+            // The phone held up: E, Enter or Y takes the photo, as Space, A, P and LB do in `Selfie.control`.
+            name: 'selfie',
+            active: () => this.selfie !== null,
+            run: () => this.selfie?.shoot(),
           },
           {
             // Sat at the hotel telly, the view on its screen: E, Enter or X
@@ -2502,6 +2508,7 @@ export class Game {
       this.cuteODex.isOpen ||
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
+      this.selfie !== null ||
       this.shirtDrawing !== null ||
       this.miniGames.frozen ||
       this.invites.holds ||
@@ -2531,7 +2538,9 @@ export class Game {
         ride?.settle?.(true);
         const selfie = new Selfie({
           player: inGame?.subject ?? this.player,
-          ...(ride ? { seat: { ...RIDE_LENSES[ride.kind], holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder), over: () => (this.world.npcs.makeRoom(null), ride.settle?.(false)), makeRoom: (blocks) => this.world.npcs.makeRoom(blocks), ...(ride.sky ? skyBehindHer(ride.sky) : {}) } } : {}),
+          ...(ride ? { seat: { ...RIDE_LENSES[ride.kind], over: () => ride.settle?.(false), ...(ride.sky ? skyBehindHer(ride.sky) : {}) } } : {}),
+          holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder && (ride !== null || !this.transitions.wiping)),
+          makeRoom: (blocks) => this.world.npcs.makeRoom(blocks),
           // The ferris wheel draws the one in her car itself, and no pet drives a dodgem.
           companions: () => (inGame ? [] : ride?.kind === 'ferris' ? this.parade.companions.filter(({ uid }) => uid !== this.parade.frontOfLine()?.uid) : this.parade.companions),
           others: () => this.world.npcs.all.map((child) => ({ feet: child.position, height: child.drawnTop })),
@@ -2546,7 +2555,6 @@ export class Game {
           taken: (sky) => selfieTaken(inGame ? null : this.player.eating.spicy, sky),
           finished: () => {
             this.selfie = null;
-            this.selfiePause.sync(false);
           },
         });
         this.selfie = selfie;
@@ -2556,7 +2564,7 @@ export class Game {
     return true;
   }
 
-  /** `?selfie=1` on a ride's link: one is taken by itself, `after` seconds from when there first could be one. */
+  /** `?selfie=1` on a ride's link: she holds the phone up by herself, `after` seconds from when there first could be one. */
   selfieSoon(after: number): void {
     let could = 0;
     const waiting = setInterval(() => {
@@ -2567,7 +2575,6 @@ export class Game {
   }
 
   private selfie: import('./selfie/Selfie').Selfie | null = null;
-  private readonly selfiePause = new OverlayPause();
 
   /** Her own T-shirt being drawn, over everything (`drawShirt/DrawShirt.ts`). */
   private shirtDrawing: import('./drawShirt/DrawShirt').DrawShirt | null = null;
@@ -2608,7 +2615,7 @@ export class Game {
   /**
    * **The moving ride she is on, for a selfie from her seat** while it goes on
    * (`selfie/rideSeat.ts`), or null, and then there is none to be had while
-   * anything has hold of her. On her feet the park waits for it instead. Only once the ride's own view is what is
+   * anything has hold of her. Only once the ride's own view is what is
    * on the screen — not on the way into it or out.
    */
   private selfieRide(): SelfieRide | null {
@@ -2680,12 +2687,15 @@ export class Game {
     const usual = renderer.toneMappingExposure;
     renderer.toneMappingExposure = usual * exposure;
     try {
+      this.sky.setAspect(width / height);
+      this.sky.setPicture(1, 1);
       this.sky.setView(skyViewFor(camera, this.camera.forward));
       this.draw(this.miniGames.hidesPark ? camera : this.noteView());
       canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0, width, height);
     } finally {
       renderer.toneMappingExposure = usual;
       renderer.setDrawingBufferSize(screen.x, screen.y, ratio);
+      this.sky.setAspect(this.engine.aspect);
       this.picturing = before;
     }
     return canvas;
@@ -2852,6 +2862,7 @@ export class Game {
       // Not before the pet has said yes.
       !this.invites.cardMayShow ||
       this.shirtDrawing !== null ||
+      this.selfie !== null ||
       this.whatsNew.isOpen ||
       this.bookReader.isOpen ||
       this.parkMap.isOpen ||
@@ -3647,6 +3658,8 @@ export class Game {
     if (this.input.justPressed('map')) this.parkMap.press(this.input.gamepadFrame?.held.has('map') === true);
     if (this.input.justPressed('debug')) gameStore.toggleDebugOverlay();
     if (this.controls.give(this.input, tick.dt)) this.parkControls(tick.dt);
+    // The phone is up: a press is for nothing of the ride's, as a tap on the picture is not (`ignores`).
+    if (this.selfie) this.input.takeAnyPress();
     // A mouse left lying points at nothing while she uses something else.
     if (this.input.lastDevice === 'gamepad' && !this.input.mouseInUse) this.selection.restPointer();
     else if (this.input.manualMoveActive) this.selection.restPointerWalking();
@@ -3681,7 +3694,6 @@ export class Game {
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
-    this.selfiePause.sync(this.selfie?.holdsPark ?? false);
     this.shirtPause.sync(this.shirtDrawing !== null);
     const paused = gameStore.get().paused || this.miniGames.frozen;
     this.world.dayNight.setPaused(paused);
@@ -4013,9 +4025,12 @@ export class Game {
     if (this.selfie) {
       this.world.labels.quiet = true;
       this.selfie.update(tick.dt);
-      // The park's own clock is stopped, and what comes between this camera and her still fades.
+      // What comes between this camera and her still fades.
       this.foliageFade.closeUp = this.selfie?.face ?? null;
       this.foliageFade.update({ ...this.frameContext, dt: tick.dt });
+      // A photo was laid out in its own shape; the screen has it between the bands. Over, there are none.
+      const { wide, tall } = this.selfie?.between ?? { wide: 1, tall: 1 };
+      this.sky.setPicture(wide, tall);
       this.sky.setView(skyViewFor(this.ownView, this.camera.forward));
     }
     // And after everything that poses her: the strings end in her hand as drawn.
@@ -4173,7 +4188,7 @@ export class Game {
     this.actionChips.pictureStill = this.world.stallView?.looks?.arrived === true;
     this.actionChips.hopTakes = jumpOut ? this.screenControls.hopTakes : 0;
     const onRide = this.endableRide() !== null;
-    this.screenControls.setLeave(onRide || this.miniGames.hidesPark);
+    this.screenControls.setLeave(onRide || this.miniGames.hidesPark || (this.selfie?.held ?? false));
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);

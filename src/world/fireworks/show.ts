@@ -6,7 +6,6 @@
  */
 export { isPicture, LAST_BURST_AT, pictureShotAt, SHELLS, SHOTS, SHOW_SECONDS, shotStart } from './programme';
 export { frameShot } from './shots';
-export { anyBurst, bestMoment } from './selfieMoment';
 export { FireworksSounds } from './sounds';
 export { buildSparks, CLIMB_SECONDS } from './sparks';
 export { WatchingCrowd } from './WatchingCrowd';

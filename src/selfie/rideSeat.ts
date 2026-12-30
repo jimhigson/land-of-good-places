@@ -24,14 +24,10 @@ export interface RideSeat {
   readonly up?: number;
   /** …and this far to her outer side, away from what is behind her and towards it, degrees, on the side she turns by. */
   readonly aside?: number;
-  /** She is still in it. */
-  holding(): boolean;
   /** It is over: the ride's own view as it was. Told once. */
   over?(): void;
-  /** When the flash is to go, seconds from the start and no sooner than `earliest`, for what is in the sky by then; `her`: where her face is across the picture. */
-  flashAt?(earliest: number, lens: PerspectiveCamera, her: number): number;
-  /** Whoever else on it `blocks` says is in the way, by the middle of her head, is not drawn; `null`: everybody is. */
-  makeRoom?(blocks: ((head: Vector3) => boolean) | null): void;
+  /** Where the lens is to be. Told once, at the start. */
+  settled?(lens: PerspectiveCamera): void;
   /** Everything that must be in the photo for {@link SelfieHost.taken} to hear of it, shown or not. */
   sky?(shown: boolean): void;
 }
