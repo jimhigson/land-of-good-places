@@ -29,7 +29,7 @@ import { BOWL_RADIUS, type Fountain } from './Fountain';
 import { JUMP_SPEED, PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../core/constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { CharacterBody } from '../physics/CharacterBody';
-import { PEOPLE_GROUPS, type Collider, type Physics } from '../physics/Physics';
+import { isPerson, type Collider, type Physics } from '../physics/Physics';
 import { terrainHeight } from './terrain';
 
 export interface FountainHopClause {
@@ -61,7 +61,7 @@ export function measureFountainHop(fountain: Fountain, physics: Physics): Founta
   // The people, out of the way for the measurement and back afterwards.
   const people: Collider[] = [];
   physics.world.forEachCollider((c) => {
-    if (c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) people.push(c);
+    if (c.isEnabled() && isPerson(c)) people.push(c);
   });
   for (const c of people) c.setEnabled(false);
   physics.stepWorld();
