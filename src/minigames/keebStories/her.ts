@@ -1,6 +1,6 @@
 import { MathUtils, Vector3 } from 'three';
 import { KID_HEAD_HEIGHT, type KidHandle } from '../../art/models/kid';
-import { poseInWheelchair } from '../../art/models/wheelchair';
+import { poseInWheelchair, tipWheelie } from '../../art/models/wheelchair';
 import type { Expression } from '../../art/style/faces';
 import type { Room } from './room';
 import { SEAT_HEIGHT } from './sizes';
@@ -15,6 +15,8 @@ export interface HerPose {
   readonly z: number;
   /** Metres off the floor, or off the chair. */
   readonly lift?: number;
+  /** Jumping for joy, metres up. In her wheelchair she does a wheelie, as she does in the park. */
+  readonly hop?: number;
   /** Which way she faces: 0 towards us, a quarter turn towards him. */
   readonly yaw: number;
   /** 0 still, 1 walking; and metres walked, for her stride and her wheels. */
@@ -51,6 +53,8 @@ export interface Her {
 }
 
 const STRIDE = 1.1;
+/** A hop this high is her whole wheelie. */
+const HIGH_HOP = 0.16;
 
 /** What her two arms do, each as [forward from hanging (negative), in towards the middle]. */
 const HOLD = [-1.3, 0.3] as const;
@@ -68,21 +72,27 @@ export function createHer(kid: KidHandle, room: Room, seat: 'chair' | 'afoot'): 
   const hands = new Vector3();
   const other = new Vector3();
   const top = kid.height - kid.head.getWorldPosition(new Vector3()).y;
+  const tipped = { rotation: { x: 0 }, position: { y: 0, z: 0 } };
   let face: Expression | null = null;
   return {
     hands,
     top,
     crown: (into) => kid.head.localToWorld(into.set(0, top + 0.12, 0)),
     pose(at, dt, how) {
-      const { lift = 0, walking = 0, walked = 0, hold = 0, cheer = 0, hide = 0, point = 0, sit = 0 } = how;
+      const { lift = 0, hop = 0, walking = 0, walked = 0, hold = 0, cheer = 0, hide = 0, point = 0, sit = 0 } = how;
       const { limbs, head, body, root } = kid;
-      root.position.set(how.x, floor + lift, how.z);
-      root.rotation.set(0, how.yaw, 0);
+      root.position.set(how.x, floor + lift + (wheels ? 0 : hop), how.z);
+      root.rotation.set(0, how.yaw, 0, 'YXZ');
       const breath = Math.sin(at * 1.7) * 0.012;
       const phase = walked / STRIDE;
       if (wheels) {
         poseInWheelchair({ body, head, ...limbs }, { phase: phase * Math.PI * 2, gait: walking, breathe: breath, headHeight: KID_HEAD_HEIGHT });
         wheels.chair.roll(walked);
+        tipWheelie(tipped, Math.min(1, hop / HIGH_HOP));
+        root.rotation.x = tipped.rotation.x;
+        root.position.x += Math.sin(how.yaw) * tipped.position.z;
+        root.position.y += tipped.position.y;
+        root.position.z += Math.cos(how.yaw) * tipped.position.z;
       } else if (seat === 'chair') {
         limbs.leftLeg.rotation.x = -1.35 + Math.sin(at * 3) * 0.07;
         limbs.rightLeg.rotation.x = -1.35 - Math.sin(at * 3) * 0.07;

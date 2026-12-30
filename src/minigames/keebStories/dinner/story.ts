@@ -16,6 +16,5 @@ export const DINNER: Story = {
   beats: [0, AT.eyeing, AT.breathe, AT.burp, AT.plate, AT.hidden],
   end: AT.end,
   lines: LINES,
-  afoot: false,
   stage: (cast) => stageDinner({ ...cast, menu: MENUS[visits++ % MENUS.length]! }),
 };

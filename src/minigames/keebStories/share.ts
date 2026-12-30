@@ -10,19 +10,19 @@ import { ease, swell, type Flight } from './timetable';
  * flies over to its mouth, is held there, and is less after each bite.
  */
 
-/** What each kind's face is painted on: its mouth is a third of the way up that. */
+/** What each kind's face is painted on: its mouth is a third of the way up that. One with none of these, a plush star, is all face. */
 const FACE = /^(ripika\.skull|pet\.critter-head|pet\.puff-ball|rr-snake-head|bakedFace)$/;
 const MOUTH_UP = 0.33;
 /** How big it is after each bite. */
 const LEFT = [1, 0.72, 0.46, 0] as const;
 
-/** The last picture is of her pets alone: what stands in front of them is put away for it by the stage. */
-export function endOnPets(shots: readonly Shot[], pets: number, from: number): readonly Shot[] {
+/** The last picture is of her pets alone: what stands in front of them is put away for it by the stage. `level`: how high the floor is. */
+export function endOnPets(shots: readonly Shot[], pets: number, from: number, level = 0): readonly Shot[] {
   if (pets === 0) return shots;
   const spots = PET_SPOTS.slice(0, pets);
   const xs = spots.map(([x]) => x);
   const [left, right] = [Math.min(...xs), Math.max(...xs)];
-  const view: View = { at: [(left + right) / 2, 1.5, spots.reduce((sum, [, z]) => sum + z, 0) / pets], wide: right - left + 1.8, tall: 2.4 + (pets - 1) * 0.25, round: 0, up: 0.1 };
+  const view: View = { at: [(left + right) / 2, level + 1.5, spots.reduce((sum, [, z]) => sum + z, 0) / pets], wide: right - left + 1.8, tall: 2.4 + (pets - 1) * 0.25, round: 0, up: 0.1 };
   return [...shots.filter((shot) => shot.from < from), { from, start: { ...view, wide: view.wide + 0.2, tall: view.tall + 0.2 }, end: view }];
 }
 
@@ -37,6 +37,13 @@ export interface Mouth {
   front(across: number, up: number): number;
 }
 
+/** How big it is drawn, corner to corner, metres. */
+function sizeOf(mesh: Mesh): number {
+  mesh.geometry.computeBoundingBox();
+  const { min, max } = mesh.geometry.boundingBox!.clone().applyMatrix4(mesh.matrixWorld);
+  return min.distanceTo(max);
+}
+
 /** Where a pet's mouth is, on the front of what is drawn there. It must be facing +Z, and not have moved when `front` is asked. */
 export function mouthOf({ root }: AssetHandle): Mouth {
   root.updateWorldMatrix(true, true);
@@ -48,8 +55,7 @@ export function mouthOf({ root }: AssetHandle): Mouth {
     meshes.push(object);
     if (!face && FACE.test(object.name)) face = object;
   });
-  const on = face as Mesh | null;
-  if (!on) throw new Error('a pet with no face that share.ts knows');
+  const on = (face as Mesh | null) ?? meshes.reduce((most, mesh) => (sizeOf(mesh) > sizeOf(most) ? mesh : most));
   on.geometry.computeBoundingBox();
   const { min, max } = on.geometry.boundingBox!.clone().applyMatrix4(on.matrixWorld);
   const from = new Vector3((min.x + max.x) / 2, min.y + (max.y - min.y) * MOUTH_UP, max.z + 3); // flat-ok: a story's own flat room, off the planet

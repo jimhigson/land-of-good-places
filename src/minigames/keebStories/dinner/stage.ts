@@ -1,5 +1,6 @@
 import { Group, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
-import type { KidHandle } from '../../../art/models/kid';
+import { KID_HEAD_HEIGHT, type KidHandle } from '../../../art/models/kid';
+import { poseInWheelchair } from '../../../art/models/wheelchair';
 import type { Expression } from '../../../art/style/faces';
 import { EAT_BITES, playBite, playBreathIn, playBurp, playEatingSound, playGulp, playOpenChime, playSurpriseChime } from '../../../ui/chime';
 import type { KeebKerbMouth } from '../../keebKerb/mouth';
@@ -40,6 +41,9 @@ const HELD_UP: Readonly<Vector3> = new Vector3(0.6, 0.3, 0.74);
 const TO_HIS_MOUTH: Readonly<Vector3> = new Vector3(-0.5, 0.32, 0.9);
 /** Where her pets' bit was in his half. */
 const END_OF_HIS: Readonly<Vector3> = new Vector3(0.11, 0.04, 0.21);
+/** In her wheelchair she rolls up to the table as the curtain opens: from this far back, metres, and there by then. */
+const ROLLS_UP = 0.7;
+const ROLLED_UP = 1.9;
 /** After it is all over: the last of it is held until the curtain is down. */
 const AFTER = AT.end + 9;
 
@@ -58,15 +62,25 @@ export interface DinnerStage extends StoryStage {
 }
 
 export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): DinnerStage {
-  const room = createRoom();
+  her.root.updateMatrixWorld(true);
+  const hips = her.limbs.leftLeg.getWorldPosition(new Vector3()).y;
+  const herSeat = SEAT_HEIGHT - hips + 0.12;
+  // In her own wheelchair the place at the table is hers and his chair is not
+  // there. She sits lower in it, so the table and his stool are lower too: all
+  // else is where it was, and the floor comes up to meet her wheels.
+  const wheels = her.wheelchair;
+  const level = wheels ? herSeat : 0;
+  const room = createRoom(level);
   const { scene, lamp, put } = room;
-  const eye = createEye(endOnPets(DINNER_SHOTS, pets.length, PETS_EAT), AT.end);
+  const eye = createEye(endOnPets(DINNER_SHOTS, pets.length, PETS_EAT, level), AT.end);
 
   // ---- the room
-  const table = put('table', 0, 0, 0);
+  const table = put('table', 0, level, 0);
+  table.scale.y = 1 - level / TABLE_HEIGHT;
   // Its back clear of the back of her head.
-  const chair = put('chair', HER_X - 0.22, 0, -0.07, Math.PI / 2 - TO_CAMERA);
-  const stool = put('stool', HIS_X, 0, 0);
+  const chair = wheels ? null : put('chair', HER_X - 0.22, 0, -0.07, Math.PI / 2 - TO_CAMERA);
+  const stool = put('stool', HIS_X, level, 0);
+  stool.scale.y = 1 - level / STOOL_HEIGHT;
 
   // ---- the feast
   const top = TABLE_HEIGHT + 0.03;
@@ -108,9 +122,6 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
   // ---- her
   her.root.rotation.y = Math.PI / 2 - TO_CAMERA;
   scene.add(her.root);
-  her.root.updateMatrixWorld(true);
-  const hips = her.limbs.leftLeg.getWorldPosition(new Vector3()).y;
-  const herSeat = SEAT_HEIGHT - hips + 0.12;
   her.root.position.set(HER_X, herSeat, 0);
   const shoulders = shouldersOf(her.limbs);
   let herFace: Expression | null = null;
@@ -239,15 +250,26 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
     const last = BITES.reduce((sum, bite, n) => sum + [0, 0.4, 0.6][n]! * MathUtils.smoothstep(at, bite - 0.35, bite - 0.05), 0);
     const biting = BITES.reduce((most, bite) => Math.max(most, swell(at, bite - 0.2, bite + 0.2, 0.18)), 0);
     const looking = swell(at, AT.caught - 0.2, AT.lift + 0.2, 0.3);
-    her.root.position.set(HER_X + wind * 0.1, herSeat + eager * Math.abs(Math.sin(at * 7)) * 0.05, 0);
+    const yaw = her.root.rotation.y;
+    const back = wheels ? ROLLS_UP * (1 - MathUtils.smootherstep(at, 0, ROLLED_UP)) : 0;
+    her.root.position.set(HER_X + wind * 0.1 - Math.sin(yaw) * back, herSeat + (wheels ? 0 : eager * Math.abs(Math.sin(at * 7)) * 0.05), -Math.cos(yaw) * back);
+    if (wheels) {
+      poseInWheelchair({ body: her.body, head: her.head, ...her.limbs }, { phase: -back * 5.7, gait: swell(at, 0.1, ROLLED_UP, 0.2, 0.5), breathe: 0, headHeight: KID_HEAD_HEIGHT });
+      wheels.chair.roll(wind * 0.1 - back);
+    }
     her.body.rotation.x = wind * 0.14 + Math.sin(at * 1.7) * 0.012;
     her.head.rotation.x = sad * 0.2 - eager * 0.05 + looking * 0.3 + (lift * 0.16 + biting * 0.16) * catching;
     her.head.rotation.y = swell(at, AT.feast + 0.3, AT.hungry, 0.4) * Math.sin((at - AT.feast) * 2.1) * 0.4;
-    her.limbs.leftLeg.rotation.x = -1.35 + Math.sin(at * 3) * 0.07 * (1 - sad);
-    her.limbs.rightLeg.rotation.x = -1.35 - Math.sin(at * 3) * 0.07 * (1 - sad);
+    if (!wheels) {
+      her.limbs.leftLeg.rotation.x = -1.35 + Math.sin(at * 3) * 0.07 * (1 - sad);
+      her.limbs.rightLeg.rotation.x = -1.35 - Math.sin(at * 3) * 0.07 * (1 - sad);
+    }
     const hands = -0.75 - eager * 1.5 - wind * 0.9 + sad * 0.45;
-    her.limbs.leftArm.rotation.set(hands + eager * Math.sin(at * 9) * 0.2, 0, 0);
-    her.limbs.rightArm.rotation.set(hands - eager * Math.sin(at * 9) * 0.2, 0, 0);
+    // Off her wheels once she is there.
+    const free = wheels ? MathUtils.smootherstep(at, ROLLED_UP - 0.4, ROLLED_UP + 0.2) : 1;
+    for (const [arm, sign] of [[her.limbs.leftArm, 1], [her.limbs.rightArm, -1]] as const) {
+      arm.rotation.set(MathUtils.lerp(arm.rotation.x, hands + sign * eager * Math.sin(at * 9) * 0.2, free), 0, arm.rotation.z * (1 - free));
+    }
     holdOut(her.limbs, shoulders, catching, lift, last, inHands);
     const face = faceOf(at);
     if (face !== herFace) her.setExpression((herFace = face));
@@ -285,13 +307,13 @@ export function stageDinner({ him, her, guests: pets, menu }: DinnerCast): Dinne
 
     // ---- her pets, watching it go, and sliding a little towards him
     const chew = shared.chewing(at);
-    guests.pose(at, dt, { face, look: [HIS_X * 0.4, 2.6], hop: eager + swell(at, AT.share, AFTER, 0.3) * (1 - 0.8 * chew), wind, chew });
+    guests.pose(at, dt, { face, look: [HIS_X * 0.4, 2.6], hop: eager + swell(at, AT.share, AFTER, 0.3) * (1 - 0.8 * chew), wind, lift: level, chew });
     shared.pose(at, (into, turned) => right.getWorldQuaternion(turned) && right.localToWorld(into.copy(END_OF_HIS)), found);
     lamp.rotation.z = Math.sin(at * 1.3) * 0.03 - wind * 0.3;
 
     // ---- and last her pets, with nobody in front of them
     const alone = pets.length > 0 && at >= PETS_EAT;
-    for (const one of [table, chair, stool, plate, him.root, her.root]) one.visible = !alone;
+    for (const one of [table, chair, stool, plate, him.root, her.root]) if (one) one.visible = !alone;
     if (alone) left.visible = right.visible = false;
 
     // ---- the air
