@@ -1,5 +1,5 @@
 import { solidInFrame } from '../../world/terrain';
-import { FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_STAND, FERRIS_KIOSK_WIDTH, FERRIS_PIER_X, ferrisKioskSide, ferrisKioskSpot, ferrisWheelYaw, wheelToWorld, FERRIS_GATE_TURN } from './wheelPlan';
+import { ferrisPierOutline, FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_STAND, FERRIS_KIOSK_WIDTH, FERRIS_PIER_X, ferrisKioskSide, ferrisKioskSpot, ferrisWheelYaw, wheelToWorld, FERRIS_GATE_TURN } from './wheelPlan';
 
 /**
  * **The paving runs right up to the ride.** Jim, 17 Dec 2026: *"the path needs
@@ -77,4 +77,25 @@ export function ferrisApproach(centre: readonly [number, number], entrance: read
   // Its near side meets the booth's plinth first: from abreast of that, it lies in under the two of them.
   const front = on(ferrisKioskSpot(side)[0] - FERRIS_KIOSK_WIDTH / 2 - FERRIS_KIOSK_PLINTH_PROUD);
   return { route: [stop], apron: [on(fromX), on(FERRIS_PIER_X + UNDER_THE_PIER)], front };
+}
+
+let pierOf = '';
+let pier: readonly (readonly [number, number])[] = [];
+
+/** How far `(x, z)` is from the pier the gate stands on, in plan; under it, less than nothing. For the paths, which keep off it. */
+export function distanceToFerrisPier(centre: readonly [number, number], entrance: readonly [number, number], x: number, z: number): number {
+  const wheel = `${centre},${entrance}`;
+  if (wheel !== pierOf) {
+    pierOf = wheel;
+    pier = ferrisPierOutline(ferrisKioskSide(centre, entrance)).map(([px, pz]) => ferrisGroundPoint(centre, entrance, px, pz));
+  }
+  let off = Infinity;
+  let inside = false;
+  pier.forEach(([ax, az], i) => {
+    const [bx, bz] = pier[(i + 1) % pier.length]!;
+    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
+    off = Math.min(off, Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z));
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
+  });
+  return inside ? -off : off;
 }

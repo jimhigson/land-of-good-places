@@ -50,7 +50,7 @@ const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (
  * and must stay down under the paving that laps it.
  */
 const SHOWS = { brow: 0.015, hollow: 0.05 };
-export const KERB_SHOWS = { brow: 0.0035, hollow: 0.02 };
+export const KERB_SHOWS = { brow: 0.003, hollow: 0.03 };
 /** A fold this near a corner, metres, is taken to run through it: cut there, all there is between them is a hairline. */
 const AT_A_CORNER = 0.015;
 /** A triangle no wider than this is a hairline from above, and may be turned along the slope it lies on, metres. */
@@ -231,6 +231,35 @@ export class GeometryBuilder {
       splits.set(key, split);
       return split;
     };
+    /** A new vertex where the ground stands highest through the triangle between its sides, on a corner of the ground's own, or null. */
+    const topInside = (a: number, b: number, c: number): number | null => {
+      const [[ax, ay, az], [bx, by, bz], [cx, cy, cz]] = [at(a), at(b), at(c)];
+      const twice = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+      if (Math.abs(twice) < 1e-6) return null;
+      let worst = shows.brow;
+      let best: { readonly x: number; readonly z: number; readonly u: number; readonly v: number } | null = null;
+      for (let i = Math.ceil(Math.min(ax, bx, cx) / LATTICE_PITCH); i * LATTICE_PITCH < Math.max(ax, bx, cx); i += 1) {
+        for (let j = Math.ceil(Math.min(az, bz, cz) / LATTICE_PITCH); j * LATTICE_PITCH < Math.max(az, bz, cz); j += 1) {
+          const [x, z] = [i * LATTICE_PITCH, j * LATTICE_PITCH];
+          const u = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / twice;
+          const v = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / twice;
+          // Off its sides by enough that no hairline is left beside it.
+          if (Math.min(u, v, 1 - u - v) < 0.02) continue;
+          const la = lift[a]!;
+          const up = terrainHeight(x, z) + la + (lift[b]! - la) * u + (lift[c]! - la) * v - (ay + (by - ay) * u + (cy - ay) * v);
+          if (up > worst) [worst, best] = [up, { x, z, u, v }];
+        }
+      }
+      if (!best) return null;
+      const { x, z, u, v } = best;
+      const mix = (of: (i: number) => number): number => of(a) + (of(b) - of(a)) * u + (of(c) - of(a)) * v;
+      const over = mix((i) => lift[i]!);
+      const vertex = this.vertexCount;
+      this.vertex(x, terrainHeight(x, z) + over, z, mix((i) => this.uvs[i * 2]!), mix((i) => this.uvs[i * 2 + 1]!));
+      lift.push(over);
+      madeFrom.push(a < first ? a : madeFrom[a - first]!);
+      return vertex;
+    };
     this.indices.length = 0;
     const lay = (a: number, b: number, c: number): void => {
       // Cut at the worst of its three sides, and each half looked at again.
@@ -242,7 +271,12 @@ export class GeometryBuilder {
       }
       const [[ax, , az], [bx, , bz], [cx, , cz]] = [at(a), at(b), at(c)];
       const long = Math.max(Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz), Math.hypot(ax - cx, az - cz));
-      if (!worst) return this.triangle(a, b, c);
+      if (!worst) {
+        const top = topInside(a, b, c);
+        if (top === null) return this.triangle(a, b, c);
+        for (const [p, q] of [[a, b], [b, c], [c, a]] as const) lay(p, q, top);
+        return;
+      }
       // A sliver across a fold — two cross-sections all but in one place — would
       // stand on edge there; the paving either side of it is cut to the ground, and meets.
       if (Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < SLIVER_WIDTH * long) return;

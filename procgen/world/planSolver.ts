@@ -821,7 +821,7 @@ function builders(): readonly FeatureBuilder[] {
       }
       if (under) {
         return refusal(
-          `paths: drawn run ${under.run} lays paving under a booth, a building or inside the railway's fences at ` +
+          `paths: ${routes[under.run]?.name ?? under.run} lays paving under a booth, a building or the wall at ` +
             `(${under.x.toFixed(1)}, ${under.z.toFixed(1)})`,
           { consumed: ['layout'], at: { x: under.x, z: under.z } },
         );
@@ -1073,22 +1073,61 @@ function builders(): readonly FeatureBuilder[] {
 /** Of two legs that meet, the cosine past which the second goes back the way the first came: 150 degrees. */
 const TURNS_BACK = -0.866;
 
+type PlanSpot = readonly [number, number];
+
+/** Where two straight stretches of a route come nearest each other: how near, and the spot on each. */
+function nearestOf([a, b]: readonly [PlanSpot, PlanSpot], [c, d]: readonly [PlanSpot, PlanSpot]): { readonly off: number; readonly on: PlanSpot; readonly at: PlanSpot } {
+  const onto = ([px, pz]: PlanSpot, [ax, az]: PlanSpot, [bx, bz]: PlanSpot): PlanSpot => {
+    const length2 = (bx - ax) ** 2 + (bz - az) ** 2;
+    const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / length2));
+    return [ax + (bx - ax) * t, az + (bz - az) * t];
+  };
+  const pairs: (readonly [PlanSpot, PlanSpot])[] = [[a, onto(a, c, d)], [b, onto(b, c, d)], [onto(c, a, b), c], [onto(d, a, b), d]];
+  const side = ([px, pz]: PlanSpot, [ax, az]: PlanSpot, [bx, bz]: PlanSpot): number => (bx - ax) * (pz - az) - (bz - az) * (px - ax);
+  const [sc, sd, sa, sb] = [side(c, a, b), side(d, a, b), side(a, c, d), side(b, c, d)];
+  if (sc * sd < 0 && sa * sb < 0) {
+    const t = sc / (sc - sd);
+    const cross: PlanSpot = [c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t];
+    pairs.push([cross, cross]);
+  }
+  return pairs
+    .map(([on, at]) => ({ off: Math.hypot(on[0] - at[0], on[1] - at[1]), on, at }))
+    .reduce((best, pair) => (pair.off < best.off ? pair : best));
+}
+
 /**
- * A route that goes out and straight back again on its way, without the stub:
- * the lattice's own way round now and then has one, and it is painted as a path
- * that stops in the grass (seed 5, 4 m of one on the way to the spooky house).
+ * A route without its stubs. The lattice's own way round now and then goes out
+ * and straight back again, or out and back beside itself nearer than a path is
+ * wide, and either is painted as a path that stops in the grass (seed 5, 4 m of
+ * one on the way to the spooky house). Where it comes back beside itself it is
+ * cut straight across, over ground its own paving covered already.
  */
-function withoutStubs(edge: PathEdge): PathEdge {
-  const points = edge.route.points.map(([x, z]) => [x, z] as const);
+export function withoutStubs(edge: PathEdge): PathEdge {
+  const { width } = edge.route;
+  let points = edge.route.points.map(([x, z]): PlanSpot => [x, z]);
   for (let i = 1; i < points.length - 1; ) {
     const [[ax, az], [bx, bz], [cx, cz]] = [points[i - 1]!, points[i]!, points[i + 1]!];
     const [out, back] = [Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz)];
     const turn = ((bx - ax) * (cx - bx) + (bz - az) * (cz - bz)) / (out * back || 1);
-    if (turn < TURNS_BACK && Math.max(out, back) > edge.route.width / 2) points.splice(i, 1);
-    else i += 1;
+    if (turn < TURNS_BACK && Math.max(out, back) > width / 2) {
+      points.splice(i, 1);
+      i = Math.max(1, i - 1);
+    } else i += 1;
+  }
+  const long = (line: readonly PlanSpot[]): number => line.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - line[i]![0], z - line[i]![1]), 0);
+  for (let i = 0; i < points.length - 3; i += 1) {
+    for (let j = points.length - 2; j > i + 1; j -= 1) {
+      const { off, on, at } = nearestOf([points[i]!, points[i + 1]!], [points[j]!, points[j + 1]!]);
+      if (off >= width || long([on, ...points.slice(i + 1, j + 1), at]) < ROUND_AND_BACK * width) continue;
+      points = [...points.slice(0, i + 1), on, at, ...points.slice(j + 1)].filter(([x, z], k, all) => k === 0 || Math.hypot(x - all[k - 1]![0], z - all[k - 1]![1]) > 0.05);
+      break;
+    }
   }
   return points.length === edge.route.points.length ? edge : { ...edge, route: { ...edge.route, points: points.map(([x, z]) => [x, z]) } };
 }
+
+/** How many of its widths a route has gone before coming back beside itself is a way round for nothing. */
+const ROUND_AND_BACK = 3;
 
 /**
  * **The network with every path taken up that is for nothing** (`needlessRibbons.ts`):
