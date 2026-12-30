@@ -362,8 +362,8 @@ export class BallPit {
   private readonly opening = new Float32Array(BALL_PIT_COUNT * 3);
   /** The balls' physics is stopped: none is stepped, nobody meets them, nothing wakes them. */
   private stopped = false;
-  /** Whether that camera is somewhere in the park it cannot see out of: the pit is as good as off the screen. */
-  hiddenFrom: (camera: Camera) => boolean = () => false;
+  /** Whether something shuts `where`, the pit, off from that camera, in its picture or not. */
+  hiddenFrom: (camera: Camera, where: Sphere) => boolean = () => false;
   /** How long the pit has been off the screen, seconds; negative while it is on it. */
   private unseenFor = -1;
   /** Balls still to be put back into the physics, bottom first, and how many lots have been ({@link layAgain}). */
@@ -523,7 +523,7 @@ export class BallPit {
     _seen.setFromProjectionMatrix(_seenThrough.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     _reach.center.setFromMatrixPosition(this.group.matrixWorld);
     _reach.radius = this.reach;
-    const seen = _seen.intersectsSphere(_reach) && !this.hiddenFrom(camera);
+    const seen = _seen.intersectsSphere(_reach) && !this.hiddenFrom(camera, _reach);
     if (seen) this.unseenFor = -1;
     else if (this.unseenFor < 0) this.unseenFor = 0;
     const her = this.fromHer();
