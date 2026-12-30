@@ -60,14 +60,16 @@
             }));
           });
         }
-        // Safari keeps a wrong answer in its memory and gives it a script again
-        // on every opening, without asking the host. A request of another kind
-        // for the same name puts it out. A second at most: this is on the way.
+        // Safari keeps a file that failed in its memory and fails it again on
+        // every opening, without asking the worker or the host. A request of
+        // another kind for the same name puts it out. Every file this page asks
+        // for, as it does not say which one failed; the worker has most of them.
+        // A second at most: this is on the way.
         function askAnew() {
+          var asked = document.querySelectorAll('link[href^="/assets/"], script[src^="/assets/"]');
           return Promise.race([
-            Promise.all(performance.getEntriesByType('resource').map(function (had) {
-              if (!/\/assets\/[^?]+\.(js|css)$/.test(had.name)) return;
-              return fetch(had.name, { cache: 'no-cache' }).catch(function () {});
+            Promise.all(Array.prototype.map.call(asked, function (each) {
+              return fetch(each.src || each.href, { cache: 'no-cache' }).catch(function () {});
             })),
             new Promise(function (done) {
               setTimeout(done, 1000);
