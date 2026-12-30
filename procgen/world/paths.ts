@@ -1,3 +1,4 @@
+import { drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, type PathSample } from '../../src/world/pathGraph';
 import { distanceToBuiltSolids, BUILT_SOLID_MARGIN } from '../../src/world/paths';
 import { EXIT_SPUR_WIDTH, SPUR_PAVED_REACH, WIDEST_SPUR_WIDTH } from '../../src/core/constants';
 import { DOORMAT_LEAD } from './parkLayout';
@@ -4100,6 +4101,14 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   // {@link gateApproachSearch}, which yields between them.
   const gateApproach = yield* gateApproachSearch(progress);
   progress = gateApproach.progress;
+  // Where no avenue of theirs would stand as drawn, she is walked round to the
+  // ring's paving by whatever way there is, as every spur is.
+  if (!spurStands([...gateApproach.points].reverse(), GATE_APPROACH_WIDTH)) {
+    yield (progress += 1);
+    const mouth = gateCorridorMouthCandidates().at(-1) as readonly [number, number];
+    const round = wayRoundToAnyRoute([ring], mouth, [], GATE_APPROACH_WIDTH);
+    if (round) gateApproach.points = round.reverse();
+  }
 
   const edges: PathEdge[] = [
     // The backbone, as an edge from itself to itself: everything hangs off it.
@@ -6585,12 +6594,127 @@ function fallbackSpurRoute(
   return snapRunsToLattice(routeLeg(bestBranchPoint(routes, target[0], target[1]), target, width));
 }
 
+/** How finely {@link doormatNoPathReaches} asks the ground, metres. */
+const REACH_CELL = 1;
+
+/**
+ * **A doormat no path could be led to** over the ground as it stands decided —
+ * the railway's loop and its bridges, the plots, what is solid — whatever way
+ * the routers went about it; null when there is a way to every one. A loop
+ * that shuts a door in behind it is refused for it while it is being chosen,
+ * where the next loop costs a moment, not once all the paths have failed.
+ */
+export function doormatNoPathReaches(): string | null {
+  const reach = SPUR_PAVED_REACH;
+  const half = Math.ceil(PARK_BOUNDARY.maxRadius / REACH_CELL);
+  const across = 2 * half + 1;
+  const plots = [...PARK_LAYOUT.entries.values()].filter((e) => e.id !== 'fountain');
+  /** 0 not asked, 1 open, 2 shut. */
+  const asked = new Int8Array(across * across);
+  const cell = (x: number, z: number): number => (Math.round(x / REACH_CELL) + half) * across + Math.round(z / REACH_CELL) + half;
+  const isOpen = (at: number): boolean => {
+    if (asked[at] !== 0) return asked[at] === 1;
+    const x = (Math.floor(at / across) - half) * REACH_CELL;
+    const z = ((at % across) - half) * REACH_CELL;
+    const open =
+      plots.every((e) => distanceToPlotEdge(e, x, z) > reach || Math.hypot(e.entranceX - x, e.entranceZ - z) < reach + DOORMAT_LEAD) &&
+      distanceToBuiltSolids(x, z) > reach &&
+      railInfoAt(x, z).dist >= FENCE_OFFSET + reach;
+    asked[at] = open ? 1 : 2;
+    return open;
+  };
+  const bridges = new Map<number, number>();
+  for (const site of CROSSING_SITES) {
+    const feet = crossingFeet(site);
+    const [a, b] = [feet.plus, feet.minus].map((foot) => cell(foot[0], foot[1])) as [number, number];
+    asked[a] = asked[b] = 1;
+    bridges.set(a, b);
+    bridges.set(b, a);
+  }
+  const reached = new Uint8Array(across * across);
+  const next: number[] = [];
+  const visit = (at: number): void => {
+    if (reached[at] || !isOpen(at)) return;
+    reached[at] = 1;
+    next.push(at);
+  };
+  for (let k = 0; k < 32; k += 1) {
+    const angle = (k / 32) * Math.PI * 2;
+    visit(cell(PLAZA.x + Math.cos(angle) * PLAZA.radius, PLAZA.z + Math.sin(angle) * PLAZA.radius));
+  }
+  while (next.length > 0) {
+    const at = next.pop() as number;
+    for (const to of [at + 1, at - 1, at + across, at - across]) visit(to);
+    const over = bridges.get(at);
+    if (over !== undefined) visit(over);
+  }
+  const doors = [
+    ...plots.map(({ id, entranceX: x, entranceZ: z }) => ({ id, x, z })),
+    ...TRAIN_PLAN.stations.map(({ index, approachX: x, approachZ: z }) => ({ id: `station-${index}`, x, z })),
+    { id: 'the gate', x: 0, z: GATE_CORRIDOR_START_Z },
+  ];
+  for (const { id, x, z } of doors) {
+    let near = false;
+    const side = railInfoAt(x, z).side;
+    for (let dx = -DOORMAT_LEAD - 1; dx <= DOORMAT_LEAD + 1 && !near; dx += REACH_CELL) {
+      for (let dz = -DOORMAT_LEAD - 1; dz <= DOORMAT_LEAD + 1 && !near; dz += REACH_CELL) {
+        near = reached[cell(x + dx, z + dz)] === 1 && railInfoAt(x + dx, z + dz).side === side;
+      }
+    }
+    if (!near) return id;
+  }
+  return null;
+}
+
+/**
+ * The first drawn sample whose cross-section — centre and out to half its
+ * width plus the kerb either side, square to the run — reaches inside a booth
+ * or a building (`distanceToBuiltSolids`), or `null`.
+ */
+export function drawnSampleUnderASolid(drawn: readonly PathSample[]): (PathSample & { readonly inRail: boolean }) | null {
+  let inRail = false;
+  const here = firstDrawnFootprint(drawn, (px, pz) => {
+    if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN) {
+      inRail = false;
+      return true;
+    }
+    if (inRailCorridor(px, pz)) {
+      inRail = true;
+      return true;
+    }
+    return false;
+  });
+  return here ? { ...here, inRail } : null;
+}
+
+/**
+ * **The first drawn quad that cuts into the railway's fenced ground between
+ * two cross-sections** each {@link drawnSampleUnderASolid} passed — where the
+ * corridor's exemption ends partway along the paving
+ * ({@link drawnQuadCutsRailCorridor}). The ribbon is laid straight from
+ * one sample's outer edges to the next's, so those are the quad's corners.
+ */
+export function drawnQuadInRailCorridor(drawn: readonly PathSample[]): PathSample | null {
+  for (let i = 0; i + 1 < drawn.length; i += 1) {
+    if ((drawn[i] as PathSample).run !== (drawn[i + 1] as PathSample).run) continue;
+    const a = drawnCrossSection(drawn, i);
+    const b = drawnCrossSection(drawn, i + 1);
+    if (!a || !b) continue;
+    const corners = [a[1], a[4], b[1], b[4]] as (readonly [number, number])[];
+    const answers = [...a, ...b].map(([x, z]) => railCorridorAt(x, z));
+    if (drawnQuadCutsRailCorridor(corners, answers)) return drawn[i + 1] as PathSample;
+  }
+  return null;
+}
+
 /** Does a spur, as it would be drawn, keep every rule the finished paths are asked about one route at a time? */
 function spurStands(points: readonly (readonly [number, number])[], width: number): boolean {
   const [x, z] = points[0] as readonly [number, number];
+  const drawn = drawnSamplesFor([{ name: 'spur', width, closed: false, points }]);
   return (
     Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) > GATEWAY_KEPT_CLEAR &&
-    routeClearsSolids(points, width) &&
+    drawnSampleUnderASolid(drawn) === null &&
+    drawnQuadInRailCorridor(drawn) === null &&
     routeClearsArchFeet(points, width) &&
     drawnMetresOnABridgeUncarried(points, width) === 0 &&
     longestOffAxisRun(points) <= MAX_OFF_AXIS_RUN &&
