@@ -3851,6 +3851,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 /* What the stick or the arrows are pointing at. Placed by `ParkMap.point`. */
 .parkmap-pointer {
   position: absolute;
+  z-index: 3;
   top: 0;
   left: 0;
   pointer-events: none;
@@ -3949,6 +3950,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .parkmap-refuse {
   position: absolute;
+  z-index: 4;
   transform: translate(-50%, -100%);
   background: rgba(255, 255, 255, 0.95);
   border: 0.125rem solid var(--lgp-pink-deep);

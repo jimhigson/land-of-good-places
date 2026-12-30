@@ -1,0 +1,194 @@
+/* The map's two tabs and its list (`ui/ParkMapList.ts`), loaded with them. */
+
+/* Between north and the ✕. Its own width decides whether the pictures fit. */
+.parkmap-tabs {
+  position: absolute;
+  z-index: 2;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  left: calc(4rem + env(safe-area-inset-left));
+  right: calc(4.5rem + env(safe-area-inset-right));
+  height: 3.25rem;
+  display: flex;
+  justify-content: center;
+  gap: 0.375rem;
+  container-type: inline-size;
+  pointer-events: none;
+}
+
+@media (orientation: portrait) {
+  .parkmap-tabs {
+    top: 0.75rem;
+  }
+}
+
+.parkmap-tab {
+  appearance: none;
+  pointer-events: auto;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  height: 100%;
+  padding: 0 0.7rem;
+  font-family: inherit;
+  font-size: var(--lgp-text-md);
+  font-weight: 800;
+  color: var(--lgp-ink);
+  background: var(--lgp-cream);
+  border: 0.1875rem solid #fff;
+  border-radius: 999px;
+  box-shadow: var(--lgp-shadow);
+}
+
+.parkmap-tab[aria-selected='true'] {
+  background: var(--lgp-pink);
+}
+
+.parkmap-tab .lgp-icon {
+  font-size: var(--lgp-text-lg);
+}
+
+@container (max-width: 10.25rem) {
+  .parkmap-tab .lgp-icon-wrap {
+    display: none;
+  }
+}
+
+/* The key that turns the map over, on the tab it turns to. */
+.parkmap-tab .use-key {
+  position: absolute;
+  left: 50%;
+  bottom: -1.1rem;
+  transform: translateX(-50%);
+  line-height: 1.2;
+}
+
+.parkmap-tab[aria-selected='true'] .use-key,
+.parkmap:not([data-focus='map']) .parkmap-tab .use-key {
+  display: none;
+}
+
+.parkmap-list {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.parkmap-list[hidden] {
+  display: none;
+}
+
+/* What the rows go under as they scroll up behind the tabs. */
+.parkmap-list-head {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  height: calc(4.625rem + env(safe-area-inset-top));
+  background: var(--lgp-sky);
+  pointer-events: none;
+}
+
+@media (orientation: portrait) {
+  .parkmap-list-head {
+    height: 4.625rem;
+  }
+}
+
+.parkmap-rows {
+  position: absolute;
+  inset: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding: calc(4.875rem + env(safe-area-inset-top)) 0.5rem calc(0.75rem + env(safe-area-inset-bottom));
+  scroll-padding: calc(5.125rem + env(safe-area-inset-top)) 0 calc(1rem + env(safe-area-inset-bottom));
+}
+
+@media (orientation: portrait) {
+  .parkmap-rows {
+    padding-top: 4.875rem;
+    scroll-padding-top: 5.125rem;
+  }
+}
+
+@media (orientation: landscape) {
+  .parkmap-rows {
+    padding-right: calc(0.5rem + env(safe-area-inset-right));
+  }
+}
+
+/* While they glide the rows are where they will be, and nothing may move them. */
+.parkmap-list[data-gliding='true'] .parkmap-rows {
+  overflow-y: hidden;
+  pointer-events: none;
+}
+
+.parkmap-row {
+  appearance: none;
+  cursor: pointer;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: min(100%, 26rem);
+  min-height: 3.75rem;
+  margin: 0 auto 0.5rem;
+  padding: 0.3125rem 1rem 0.3125rem 0.625rem;
+  text-align: left;
+  font-family: inherit;
+  color: var(--lgp-ink);
+  background: none;
+  border: 0;
+  border-radius: 1.125rem;
+}
+
+/* Under every picture and name, not only its own row's: they fly over it. */
+.parkmap-row-card {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background: #fff;
+  border: 0.1875rem solid rgba(74, 58, 82, 0.08);
+  border-radius: inherit;
+  box-shadow: 0 0.1875rem 0 rgba(74, 58, 82, 0.1);
+}
+
+.parkmap-row-picture {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+}
+
+.parkmap-row-picture canvas {
+  position: absolute;
+}
+
+/* The map's own lettering (`mapLabelFont`, `paintMapName`), bigger. */
+.parkmap-row-name {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  font-size: var(--lgp-text-lg);
+  font-weight: 700;
+  line-height: 1.15;
+  /* 3 px once it is the map's size, as `paintMapName` has it. */
+  -webkit-text-stroke: 3.9px rgba(255, 255, 255, 0.9);
+  paint-order: stroke fill;
+}
+
+.parkmap-row-name > span {
+  display: inline-block;
+  transform-origin: 0 0;
+}
+
+/* Faded right out, and nothing to draw. */
+.parkmap[data-view='list'] :is(.parkmap-canvas, .parkmap-compass),
+.parkmap:is([data-view='list'], [data-view='both']) .parkmap-pointer {
+  visibility: hidden;
+}
