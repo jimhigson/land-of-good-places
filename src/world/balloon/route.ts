@@ -47,7 +47,7 @@ const DOWN = 0.2;
 /** How far out past the park's wall the loop swings, metres — "somewhat over the park bounds". */
 export const OUT_PAST_THE_WALL = 9;
 /** How far in towards the middle the loop comes, as a share of the park's radius on that bearing. */
-const IN_TOWARDS_THE_MIDDLE = 0.52;
+const IN_TOWARDS_THE_MIDDLE = 0.54;
 /** Bearings of the loop's points from the deck's own, degrees: out, in, out, in, out — and home. */
 const OUT_BEARINGS = [50, 170, 290] as const;
 const IN_BEARINGS = [110, 230] as const;

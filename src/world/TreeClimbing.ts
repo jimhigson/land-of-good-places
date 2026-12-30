@@ -10,7 +10,7 @@ import type { NpcSystem } from '../entities/npc';
 import type { Hud } from '../ui/Hud';
 import { pressZone, type InteractZone } from './interact';
 import type { ClimbableTreeSeed } from './Scenery';
-import { placeOnSphere, terrainHeight } from './terrain';
+import { groundRadiusAt, placeOnSphere, terrainHeight } from './terrain';
 import { createTreeModel } from './treeModel';
 import type { ModelThing } from '../ui/thingIcon';
 
@@ -783,7 +783,9 @@ export function climbPose(
   // relative to her** than the flat description says; at 90° it stood 0.37 m
   // lower. `check:climb-wave`'s body clause read 0 px of her below the neck
   // across 180–345°. The correction is that difference, added back.
-  const edgeGroundLift = terrainHeight(edgeX, edgeZ) - terrainHeight(tree.x, tree.z);
+  // …but for the hill between the two, which the tree does not follow: it stands on the ground at its foot alone.
+  const uphill = groundRadiusAt(edgeX, edgeZ) - groundRadiusAt(tree.x, tree.z);
+  const edgeGroundLift = terrainHeight(edgeX, edgeZ) - terrainHeight(tree.x, tree.z) - uphill;
   const topY = tree.canopyTopY - headOffsetY + lift + edgeGroundLift;
 
   if (phase === 'peek') return onSphere(edgeX, topY, edgeZ, peekFacing);

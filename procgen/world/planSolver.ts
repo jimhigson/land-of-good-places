@@ -769,6 +769,11 @@ function builders(): readonly FeatureBuilder[] {
       const train = planPart('train');
       yield 0;
       const graph = withoutNeedlessPaths(searched, train.route);
+      // The walk in from the gate is always there, so what goes beside it all the way is what must not be: another loop, other paths.
+      if (graph.edges.some((edge) => edge.route.name === 'gate-approach' && !edge.paved)) {
+        const key = 'paths: the walk in from the gate goes where other paving goes already';
+        return refusal(key, { consumed: unlessTrainInnocent(key, train, ['crossings', 'train']) });
+      }
       const routes = graph.edges.filter((edge) => edge.paved).map((edge) => edge.route);
       // Each screen below is its own piece. Together they were one unbroken
       // 15.57 ms `next()` — the fattest single step of the whole plan drive,
@@ -1153,7 +1158,7 @@ export function withoutNeedlessPaths(searched: PathGraph, track: TrainRoute): Pa
       const sides = line.map(([x, z]) => sideOfRailway(track, x, z));
       // The side changes too where it is told by another stretch of the track, far off.
       const crossings = line.filter(([x, z], i) => i > 0 && sides[i] !== sides[i - 1] && fromTrack(x, z) < route.width);
-      return { name: route.name, line, halfWidth: route.width / 2, asked: !route.closed && route.name !== 'gate-approach', crossings };
+      return { name: route.name, line, halfWidth: route.width / 2, asked: !route.closed, crossings };
     }),
     PLAZA,
     [

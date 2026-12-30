@@ -93,6 +93,14 @@ export interface PaintedRibbon {
   readonly held?: readonly number[];
 }
 
+/**
+ * What a planned path must save over what a painted one must, metres, on some
+ * walk and on the average: the paint is drawn a little off the plan, and a path
+ * that only just earned its paving on the plan was found needless in the park
+ * built from it, 10 minutes later.
+ */
+const ON_THE_PLAN = { some: 0.6, mean: 0.05 } as const;
+
 export interface Needless {
   readonly needless: readonly NeedlessRibbon[];
   readonly asked: readonly string[];
@@ -107,7 +115,7 @@ export interface Needless {
  * and a needless one is left off for the rest, so of two that lie on each other
  * one is found and not both.
  */
-export function needlessAmong(raster: PurposeGrid, ribbons: readonly PaintedRibbon[], uses: readonly PathUse[], spots: readonly { readonly x: number; readonly z: number }[]): Needless {
+export function needlessAmong(raster: PurposeGrid, ribbons: readonly PaintedRibbon[], uses: readonly PathUse[], spots: readonly { readonly x: number; readonly z: number }[], over: { readonly some: number; readonly mean: number } = { some: 0, mean: 0 }): Needless {
   const layers = new Uint16Array(raster.cols * raster.rows);
   for (const { cells } of ribbons) for (const k of cells) layers[k]! += 1;
   const offCell = (spot: { readonly x: number; readonly z: number }, k: number): number => {
@@ -149,13 +157,13 @@ export function needlessAmong(raster: PurposeGrid, ribbons: readonly PaintedRibb
     if (serves) continue;
     const joins = [...new Set(own.flatMap((k) => [k - 1, k + 1, k - raster.cols, k + raster.cols]))].filter((k) => rest[k] === 1);
     let saves = 0;
-    for (let i = 0; i < 8 && !savesAWalk(saves, 0, width); i += 1) {
+    for (let i = 0; i < 8 && !savesAWalk(saves, 0, width + over.some); i += 1) {
       const from = joins[Math.floor((i * joins.length) / 8)];
       if (from === undefined) break;
       const [withIt, without] = [walksFrom(raster, from, all), walksFrom(raster, from, rest)];
       for (const k of joins) saves = Math.max(saves, without[k]! - withIt[k]!);
     }
-    if (savesAWalk(saves, 0, width)) continue;
+    if (savesAWalk(saves, 0, width + over.some)) continue;
     const left: number[] = [];
     for (let k = 0; k < layers.length; k += 1) if (rest[k] === 1) left.push(k);
     const from = spots.map((spot) => left.reduce((best, k) => (offCell(spot, k) < offCell(spot, best) ? k : best), left[0]!));
@@ -166,7 +174,7 @@ export function needlessAmong(raster: PurposeGrid, ribbons: readonly PaintedRibb
       return known;
     });
     const mean = meanSaving(from.length, (i, j) => round![i]![from[j]!]!, (i, j) => by![i]![from[j]!]!);
-    if (mean >= SAVES_EVERYBODY) continue;
+    if (mean >= SAVES_EVERYBODY + over.mean) continue;
     const middle = own.map((k) => cellCentre(raster, k)).reduce<Spot>((sum, p) => [sum[0] + p[0] / own.length, sum[1] + p[1] / own.length], [0, 0]);
     needless.push({ name, at: middle, own: area, saves, mean });
     asItStands = new Map(from.map((k, i) => [k, round[i]!]));
@@ -220,5 +228,5 @@ export function needlessPaths(paths: readonly PlannedRibbon[], plaza: { readonly
     const [x, z] = cellCentre(grid, k);
     if (Math.hypot(x - plaza.x, z - plaza.z) <= plaza.radius) disc.push(k);
   }
-  return needlessAmong(grid, [...ribbons, { name: 'the plaza', width: null, cells: disc }], uses, spots);
+  return needlessAmong(grid, [...ribbons, { name: 'the plaza', width: null, cells: disc }], uses, spots, ON_THE_PLAN);
 }
