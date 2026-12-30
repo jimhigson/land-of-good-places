@@ -620,11 +620,10 @@ function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
   const meshes: import('three').Mesh[] = [];
   const track = (thing: import('three').Object3D): void => {
     if (bodies.includes(thing as never) || thing.name.startsWith('skyCruiser-cart')) return;
-    if ((thing as import('three').Mesh).isMesh && thing.name !== 'castle-doors:beams') meshes.push(thing as import('three').Mesh);
+    if ((thing as import('three').Mesh).isMesh && thing.name !== 'castle-doors:beam') meshes.push(thing as import('three').Mesh);
     thing.children.forEach(track);
   };
   track(world.coaster.group);
-  const beams = (doors as unknown as { beams?: import('three').Mesh | null }).beams ?? null;
   const stand = (open: number): void => {
     inside.doorways.forEach((doorway) => (doorway.open = open));
     (doors as unknown as { pose(): void }).pose();
@@ -636,7 +635,7 @@ function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
       const copies = (mesh as import('three').InstancedMesh).isInstancedMesh ? (mesh as import('three').InstancedMesh).count : 0;
       return copies ? Array.from({ length: copies }, (_, i) => drawnNear(mesh, mid, REACH, i)).flat() : drawnNear(mesh, mid, REACH);
     });
-    const beam = beams ? drawnNear(beams, mid, REACH) : [];
+    const beam = doors.beams.flatMap((one) => drawnNear(one, mid, REACH));
     const own = (): Triangle[][] => leaves.map(({ frame }) => drawnNear(frame.children[0] as import('three').Mesh, mid, REACH * 2));
     let inTrack = 0;
     let inBeam = 0;

@@ -123,7 +123,7 @@ export class CastleShow {
     this.ride = ride;
     this.root.name = 'castle-show';
     this.doors = new CastleDoors(route, () => ride.carsAlong(), physics);
-    if (this.doors.beams) ride.group.attach(this.doors.beams);
+    for (const beam of this.doors.beams) ride.group.attach(beam);
     this.trains = cars;
     const pass = castlePass(route);
     if (!pass) {

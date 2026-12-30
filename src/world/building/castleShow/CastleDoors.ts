@@ -117,7 +117,7 @@ export class CastleDoors {
   readonly root = new Group();
   private readonly doorways: readonly Doorway[];
   /** What carries the track across each hole: part of the track, and drawn with it ({@link CastleShow}). */
-  readonly beams: Mesh | null = null;
+  readonly beams: readonly Mesh[];
   private readonly glass: GlassFade;
   private readonly route: CoasterRoute;
   private readonly cars: () => readonly number[];
@@ -133,6 +133,7 @@ export class CastleDoors {
     this.root.updateMatrixWorld(true);
     if (CASTLE_WINDOWS.length === 0) {
       this.doorways = [];
+      this.beams = [];
       return;
     }
     const whole = wholeThing('door');
@@ -154,7 +155,8 @@ export class CastleDoors {
     const thick = model.max.z * 2;
     const tall = model.max.y;
     const x = (share: number): number => model.min.x * (1 - 2 * share);
-    const beams: Vector3[] = [];
+    const beams: Mesh[] = [];
+    this.beams = beams;
     physics.ownedBy('castle doors', () => {
       for (const doorway of this.doorways) {
         const slots = doorway.leaves.map((leaf) => {
@@ -187,15 +189,17 @@ export class CastleDoors {
             : [block(min.x, max.x, 0, tall)];
           physics.addMover(frame, blocks, 'castle door', [{ object: mesh }]);
         });
-        if (slots[0]) beams.push(...carrier(doorway, slots[0], thick, route, this.root.matrixWorld));
+        if (!slots[0]) continue;
+        // Solid to nobody, like the track it is part of: she goes out by this hole on foot, and it is at the height of her middle.
+        const foot = doorway.leaves[0]!.hinge;
+        const corners = carrier(doorway, slots[0], thick, route, this.root.matrixWorld).flatMap((corner) => corner.clone().sub(foot).toArray());
+        const shape = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(corners), 3));
+        shape.computeVertexNormals();
+        const beam = drawn(painted(shape, SHOW_COLOURS.wood), 'castle-doors:beam', this.root);
+        beam.position.copy(foot);
+        beams.push(beam);
       }
     });
-    if (beams.length > 0) {
-      // Solid to nobody, like the track it is part of: she goes out by this hole on foot, and it is at the height of her middle.
-      const shape = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(beams.flatMap((corner) => corner.toArray())), 3));
-      shape.computeVertexNormals();
-      this.beams = drawn(painted(shape, SHOW_COLOURS.wood), 'castle-doors:beams', this.root);
-    }
     this.pose();
   }
 
