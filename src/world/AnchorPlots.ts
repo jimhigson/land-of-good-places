@@ -223,6 +223,11 @@ export class AnchorPlots implements GameSystem {
     this.ferrisWheel?.setVisible(visible);
   }
 
+  /** What of the ferris wheel a camera cannot see past now, in the world. */
+  ferrisWheelHides(): { readonly at: Vector3; readonly radius: number }[] {
+    return this.ferrisWheel?.hides() ?? [];
+  }
+
   /** The wheel's car at the launch pad now, and the wheel stood with a car there. */
   /** Stands `target` in the ferris wheel's hub, for the ride to hang its wheel there. */
   standAtFerrisHub(target: Object3D): void {

@@ -2,8 +2,8 @@
  * **When it is safe to take a new build without asking first.**
  *
  * Issue #341, and the reason this file exists at all: a returning player was
- * stuck on an old build *for ever*. `vite.config.ts` runs the service worker in
- * `prompt` mode — `skipWaiting: false`, `clientsClaim: false` — so a freshly
+ * stuck on an old build *for ever*. The service worker (`worker/sw.ts`) neither
+ * skips waiting nor claims open pages by itself, so a freshly
  * downloaded build installs and then sits in the browser's `waiting` state until
  * something sends it `SKIP_WAITING`. **A reload does not do that.** The tab
  * being reloaded stays a client of the old worker for the whole navigation, so
@@ -82,13 +82,19 @@
 export const ASK_SERVER_WITHIN_MS = 2_000;
 
 /**
- * How long the gate waits, "Getting it…", for a newer build to finish
- * downloading before it stands down and lets her play the build she has. The
- * whole precache is a few MB over the wire, so a phone on Wi-Fi needs a couple
- * of seconds; this is for the phone on one bar of signal, which would otherwise
- * be stuck on a card for as long as the download takes.
+ * How long the gate waits, "Getting it…", with **no file of the newer build
+ * arriving**, before it stands down and lets her play the build she has: the
+ * network has stopped. It used to be the time for the whole download, and a
+ * phone whose files were all coming, slowly, got the old game (29 Dec 2026).
  */
 export const FETCH_NEW_BUILD_WITHIN_MS = 20_000;
+
+/**
+ * And the longest it waits while files do keep arriving. A release is about a
+ * megabyte, so only a network under some 150 kbit/s meets this; she then plays
+ * the build she has and is asked when the new one is here.
+ */
+export const FETCH_NEW_BUILD_AT_MOST_MS = 60_000;
 
 /**
  * **The same two waits, when this build cannot answer the link it was opened

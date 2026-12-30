@@ -3172,6 +3172,11 @@ export class Game {
     this.camera.snapToPlayer(this.player.position);
   }
 
+  /** `/spawn?…&meet=eli`: that child of the crowd in front of her, facing her. Whether the park has one of that name. */
+  meetChild(name: string): boolean {
+    return this.world.npcs.bringToMeet(name, this.player.position, this.player.facing);
+  }
+
   /**
    * `/bridge` — stand her on a humpback railway bridge, whichever seed this
    * is. Issue #339.

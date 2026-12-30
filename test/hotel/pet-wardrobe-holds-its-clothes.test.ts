@@ -10,6 +10,9 @@ const { petWardrobe } = await import('../../src/world/hotel/dressing.ts');
 const { SUITE_PET_WARDROBE, SUITE_PET_WARDROBE_FRONT_Z, SUITE_PET_WARDROBE_DOOR_REACH, petWardrobeFootprint } = await import(
   '../../src/world/hotel/layout.ts'
 );
+const { PetWardrobeErrands } = await import('../../src/world/hotel/petWardrobe.ts');
+const { gameStore } = await import('../../src/state/index.ts');
+const { shopItem } = await import('../../src/world/building/shops/catalogue.ts');
 
 /**
  * **What hangs in the pets' wardrobe stays in it** (Dec 2026).
@@ -86,5 +89,25 @@ describe("the pets' wardrobe", () => {
     process.stderr.write(`pet wardrobe: measured ${garments.length} garments against its inside\n`);
     expect(garments.length, 'garments shown').toBeGreaterThan(10);
     expect(out, 'garments sticking out of the wardrobe').toEqual([]);
+  });
+});
+
+describe('pets taking turns at their wardrobe', () => {
+  // One went and her other pet stood bare for as long as anyone watched (Jim's
+  // family, 29 Dec 2026): a pause of up to half a minute followed every errand.
+  it('dresses every pet with her, one that cannot get there no hindrance, within half a minute each', () => {
+    const pets = ['pet.ripika', 'pet.kitten', 'pet.puff', 'pet.snakeMint'].map((id) => gameStore.givePetOnce(shopItem(id)!));
+    const stuck = pets[1]!;
+    let at: string | null = null;
+    const parade = {
+      petsInLine: () => pets.filter((pet) => pet.uid !== at).map((pet) => ({ uid: pet.uid, itemId: pet.id, x: 0, z: 0 })),
+      sendPetToPlace: (uid: string) => ((at = uid), true),
+      petAtPlace: (uid: string) => uid === at && uid !== stuck.uid,
+      callPetBack: () => void (at = null),
+    };
+    const errands = new PetWardrobeErrands({ x: 0, y: 0, z: 0, facing: 0 }, { minX: -1, maxX: 1, minZ: -1, maxZ: 1 });
+    const bare = () => pets.filter((pet) => !gameStore.get().inventory.find((item) => item.uid === pet.uid)?.outfit);
+    for (let t = 0; t < 30 * pets.length; t += 0.1) errands.update(0.1, parade, 0, 0);
+    expect(bare().map((pet) => pet.id)).toEqual([stuck.id]);
   });
 });

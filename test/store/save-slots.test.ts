@@ -66,6 +66,18 @@ beforeEach(() => {
 });
 
 describe('a save from before slots, on its first load', () => {
+  it("keeps the clothes a pet chose at the pets' wardrobe, and leaves a pet from an older save bare", async () => {
+    preSlotsProfile();
+    const { loadSave, writeSave } = await modules();
+    const file = loadSave(1)!;
+    const pet = file.game.inventory!.find((item) => item.id === 'pet.ripika')!;
+    expect(pet.outfit).toBeUndefined();
+    const outfit = { hat: 'petHat.sun', dress: 'petDress.party', shoes: 'petShoes.wellies' };
+    pet.outfit = { ...outfit };
+    expect(writeSave(file)).toBe(true);
+    expect(loadSave(1)!.game.inventory!.find((item) => item.id === 'pet.ripika')!.outfit).toEqual(outfit);
+  });
+
   it('is slot 1, read back exactly as it was written — not a field lost or changed', async () => {
     preSlotsProfile();
     const { loadSave, activeSlot } = await modules();

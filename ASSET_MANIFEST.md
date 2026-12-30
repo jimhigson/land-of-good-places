@@ -206,7 +206,8 @@ question asked is whether the bytes still match.
 | `wardrobe.glb` | `pnpm run sculpt:wardrobe` (Sculta) | 521 KB (174 KB sent) | her walk-in wardrobe, painted, with the game's own ten hats, eight shirts, three skirts, four pairs of shoes and two bags in it, and its two doors — 19 416 triangles, drawn as three meshes; fetched with the hotel's rooms. Run it again when one of those clothes changes |
 | `pets.glb` | `pnpm run blend:pets` | 79 KB | the pets (#56): the bunny's, kitten's and mouse's shared plush body and head, and each one's ears and tail; Trilla's curl and feet; RiPika's body, limbs, ears, tuft and tail (both their skulls are the shared head); the wardrobe's attach points — 26 nodes and 13 empties, 7 982 triangles, quantized, stripped |
 | `axolotlPet.glb` | `pnpm run sculpt:axolotl-pet` (Sculta) | 87 KB | the axolotl from the fountain (#1070), a pet: skin, fin, tummy, one leg, head, three gills — 6 108 triangles as assembled; a lazy chunk of its own |
-| `petClothes.glb` | `pnpm run blend:pet-clothes` | 212 KB | the pets' clothes (#57): four hats for every pet, three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 46 nodes, 27 740 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
+| `petClothes.glb` | `pnpm run lighten:pet-clothes` | 162 KB | the pets' clothes (#57): three jackets and two dresses for the critters and RiPika, three pairs of shoes for the critters, Trilla and RiPika — 38 nodes, 13 199 triangles, quantized, normals derived at load; a lazy chunk of its own, outside the boot set |
+| `petHats.glb` | `pnpm run sculpt:pet-hats` (Sculta) | 52 KB | the pets' four hats, for a head one unit wide — 8 nodes, 1 816 triangles; fetched with their clothes |
 
 **Two shapes of kit, and the difference matters.** Some are *models* a placer
 puts down whole (the castle's furniture, the hotel's fittings); some are **kits
@@ -1539,7 +1540,7 @@ Trilla's are `art/renders/pets/puff-before-after-*.png` (old left, new right),
 with `puff-creator-preview.png` and `puff-parade.png` from the production build.
 RiPika's are `ripika-before-after-*.png` and `ripika-statue.png`.
 
-### 57 — The pets' clothes (`src/art/models/petClothesKit.ts`, `art/blend/pet_clothes_*.py`)
+### 57 — The pets' clothes (`src/art/models/petClothesKit.ts`, `art/sculta/pet_hats.sculta`)
 
 Jim, 20 December 2026: *"They don't start with clothes but they can choose
 jackets and hats in their wardrobe. And where suitable, shoes. They can also
@@ -1612,13 +1613,12 @@ coat and shoes is 8 pieces and 8 outlines, 16 draw calls, more than the pet
 itself. Every piece's geometry and material is shared between all the pets
 wearing it.
 
-**The pipeline:** `pet_clothes_build.py` builds `pet_clothes.blend` from
-`pet_clothes_constants.py` (every shape number; the bodies are read from
-`pets_constants.py`) and asserts the node set, the fit and a 30 000-triangle
-budget. `pet_clothes_export.py` writes `src/art/assets/petClothes.glb`,
-quantized and stripped as #56's file is, with every normal derived at load.
-`pnpm run models` holds it to its budget. `pnpm run blend:pet-clothes` runs all three, and a rerun
-writes the same `.glb` byte for byte.
+**The pipeline:** the hats are `art/sculta/pet_hats.sculta`, built, checked and
+packed by `pnpm run sculpt:pet-hats`. The coats, dresses and shoes were first
+shaped by `pet_clothes_build.py`, as cloth with a lining. 29 December 2026:
+`scripts/lighten-pet-clothes.mts` took the linings out and simplified each piece
+by at most 1.2 mm (RiPika 2.4 mm), and the kit paints both sides of the cloth
+instead. All of it together went from 27 740 triangles to 15 015.
 
 **Renders** (`art/renders/pets/`): `clothes-lineup-{front,back,iso}.png`,
 every pet dressed; `clothes-{hats,jackets,dresses,shoes}.png`, each garment on

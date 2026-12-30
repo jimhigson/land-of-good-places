@@ -49,6 +49,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
     'test/coSolve.test.ts',
+    'test/joinedWalls.test.ts',
     // Balloons on their strings, on their own: milliseconds.
     'test/entities/balloonBunch.test.ts',
     // Her smooth shapes for a close-up, in everything she can wear: a second or two.
@@ -169,6 +170,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/drawShirt/shirt-button.test.ts',
     'test/drawShirt/shirt-shot.test.ts',
     'test/entities/crowdClothes.test.ts',
+    'test/entities/eli.test.ts',
     'test/entities/skirt.test.ts',
     'test/entities/shirtRim.test.ts',
     'test/store/overlay-pause.test.ts',

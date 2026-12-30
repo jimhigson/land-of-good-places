@@ -851,6 +851,32 @@ const CHECKS: DeepLinkCheck[] = [
     },
   })),
   {
+    // Eli, who is always in the park, put in front of her and facing her, and nobody else of that name.
+    path: '/spawn?pos=-2,9&facing=270&timeOfDay=12:00&meet=eli',
+    freezeBeforeAssert: true,
+    primerPath: '/spawn?pos=0,0',
+    assert: async (page) => {
+      const s = await page.evaluate(() => {
+        const g = (window as unknown as { game?: any }).game;
+        const found = g.world.npcs.children.filter((child: { name: string }) => child.name === 'Eli');
+        const eli = found[0];
+        const her = g.player;
+        if (!eli) return { count: 0, away: Infinity, ahead: 0, turned: 0 };
+        const dx = eli.position.x - her.position.x;
+        const dz = eli.position.z - her.position.z;
+        const away = Math.hypot(dx, dz);
+        return {
+          count: found.length as number,
+          away,
+          ahead: (dx * Math.sin(her.facing) + dz * Math.cos(her.facing)) / away,
+          turned: -(dx * Math.sin(eli.facingAngle) + dz * Math.cos(eli.facingAngle)) / away,
+        };
+      });
+      const ok = s.count === 1 && s.away > 1 && s.away < 4 && s.ahead > 0.9 && s.turned > 0.9;
+      return { ok, detail: `${s.count} Eli, ${s.away.toFixed(2)} m off, ahead of her ${s.ahead.toFixed(2)}, turned to her ${s.turned.toFixed(2)} (1 is exactly)` };
+    },
+  },
+  {
     // **`/arrive?at=` — that it really runs the sequence, and really stops.**
     //
     // `stepping-down` rather than `park` deliberately: it is the stricter of

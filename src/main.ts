@@ -11,8 +11,7 @@ import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { CASTLE_SHOW_GLB } from './world/building/castleShow/props';
-import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
-import { PET_CLOTHES } from './art/models/petClothes';
+import { PET_CLOTHES, ownsPetClothes } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
@@ -834,6 +833,8 @@ interface DebugSpawnParams {
  *   look at the middle of the park, so a URL with no bearing in it still opens
  *   on something.
  * - **`timeOfDay`** is `HH:MM`, the hour it opens at. Optional.
+ * - **`meet`** is a child of the crowd by name, put in front of her and facing
+ *   her: `/spawn?pos=-2,9&facing=270&timeOfDay=12:00&meet=eli` (`Game.meetChild`). Optional.
  *
  * **Nothing here throws on a hand-typed URL** — the same promise
  * {@link parseVector3} makes, and for the same reason: these are typed by
@@ -1554,11 +1555,6 @@ function launchGame(
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
   grantDebugBagPets(location.search);
-  // The pets' clothes, switched on for `/hotel-pet-wardrobe` alone — the same
-  // funnel, because the hotel decides whether to build the pets' wardrobe as
-  // it is built, in `new GameClass(...)`. Nowhere else turns them on until the
-  // Artist's real clothes replace the stand-ins (`state/petClothesPreview.ts`).
-  if (location.pathname === '/hotel-pet-wardrobe') setPetClothesLive(true);
   // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
   // `?wheelchair=1` (or `=0`) — the same funnel, for the same reason: her
@@ -1955,9 +1951,9 @@ async function finishLaunch(
   const preload = new Set([
     ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
     ...ownedLazyBodies(gameStore.get()),
-    // The pets' clothes, while they are on: the hotel hangs them on its rail
-    // as it is built (`art/models/petClothes.ts`' `PET_CLOTHES`).
-    ...(petClothesLive() ? [PET_CLOTHES] : []),
+    // The pets' clothes, if one of hers has chosen any, so it is dressed on
+    // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
+    ...(ownsPetClothes(gameStore.get().inventory) ? [PET_CLOTHES] : []),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),
@@ -2098,6 +2094,12 @@ async function finishLaunch(
             deepLink.spawn.facing,
             deepLink.spawn.timeOfDay,
           );
+        }
+        {
+          const meet = new URLSearchParams(location.search).get('meet');
+          if (meet !== null && !game.meetChild(meet)) {
+            console.warn(`Land of Good Places: /spawn?meet=${meet}: no child of that name is in this park.`);
+          }
         }
         break;
       case 'map':
