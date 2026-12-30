@@ -30,7 +30,7 @@ export async function createKeebStory({ name, counts }: Showing): Promise<MiniGa
   const asset = await kit.loadKeebKerbAsset('hero');
   // A link to look at his mouth by: `/keeb-dinner?mouth`.
   const mouthOnly = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mouth');
-  const her = createKidWithLook(kidLookOf(state), { wheelchair: story.afoot && state.player.wheelchair });
+  const her = createKidWithLook(kidLookOf(state), { wheelchair: state.player.wheelchair });
   const closeUp = new CloseUp();
   const stage = (mouthOnly ? stageMouth : story.stage)({
     him: kit.createKeebKerbGlbFigure(asset, { outlines: true, earPhysics: kit.TUNING }),

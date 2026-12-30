@@ -64,7 +64,7 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
 
   it.each([false, true])('can be played from end to end, whoever is in it (calm: %s)', async (calm) => {
     await story.fetch?.();
-    const stage = story.stage({ him: createKeebKerbGlbFigure(asset), her: createKid({ wheelchair: story.afoot && calm }), guests: [], calm });
+    const stage = story.stage({ him: createKeebKerbGlbFigure(asset), her: createKid({ wheelchair: calm }), guests: [], calm });
     const at3 = new Vector3();
     for (let at = 0; at < story.end + 3; at += 0.1) {
       stage.pose(at, 0.1);
@@ -107,7 +107,7 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
   });
 
   // The dinner has another menu each time it is laid, three in all.
-  const times: [boolean, number][] = [[false, 1], ...(story.afoot ? [[true, 1] as [boolean, number]] : []), ...(name === 'dinner' ? [[false, 2], [false, 3]] as [boolean, number][] : [])];
+  const times = (name === 'dinner' ? [1, 2, 3] : [1]).flatMap((time) => [[false, time], [true, time]] as [boolean, number][]);
   it.each(times)('has nobody and nothing going through anybody, the furniture, the toy box or the door frame (wheelchair: %s, time %i)', async (wheelchair) => {
     await story.fetch?.();
     const [her, him] = [createKid({ wheelchair }), createKeebKerbGlbFigure(asset)];
@@ -177,6 +177,40 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
   }, 120_000);
 });
 
+describe.each(STORY_NAMES)('in her wheelchair, %s', (name) => {
+  it('has her sat in it from beginning to end, its wheels on the floor, and a place for it where there was a seat for her', async () => {
+    const story = STORIES[name];
+    await story.fetch?.();
+    const her = createKid({ wheelchair: true });
+    const stage = story.stage({ him: createKeebKerbGlbFigure(asset), her, guests: [], calm: true });
+    const { chair } = her.wheelchair!;
+    const tyres = chair.meshes.filter((mesh) => mesh.name.startsWith('wheelchair.tyre'));
+    const rug = stage.scene.getObjectByName('keebHouse:rug')!;
+    expect(stage.scene.getObjectByName('keebHouse:chair'), 'his chair').toBeUndefined();
+    stage.scene.updateMatrixWorld(true);
+    const cloth = stage.scene.getObjectByName('keebHouse:cloth');
+    if (cloth) expect(shapeOf('cloth', [cloth])!.low.y, 'the tablecloth, off the floor').toBeGreaterThan(rug.position.y + 0.05); // flat-ok: as below
+    let [seen, down] = [0, 0];
+    const wrong = new Set<string>();
+    for (let at = 0; at < story.end; at += 0.1) {
+      stage.pose(at, 0.1);
+      if (!her.root.visible) continue;
+      seen += 1;
+      stage.scene.updateMatrixWorld(true);
+      if (!chair.root.visible || chair.root.parent !== her.root) wrong.add(`${at.toFixed(1)} s: out of it`);
+      // On her seat, with her feet out in front of her.
+      if (her.limbs.leftLeg.rotation.x > -0.9 || her.limbs.rightLeg.rotation.x > -0.9) wrong.add(`${at.toFixed(1)} s: stood up`);
+      const low = shapeOf('tyres', tyres)!.low.y - rug.position.y; // flat-ok: a story's own flat room, off the planet
+      if (low < -0.02) wrong.add(`${at.toFixed(1)} s: ${(low * -100).toFixed(0)} cm in the floor`);
+      if (low < 0.03) down += 1;
+    }
+    stage.dispose();
+    expect([...wrong]).toEqual([]);
+    // Thrown up by a hiccup, and over his doorstep; else on the floor.
+    expect(down / seen, 'of the time on the floor').toBeGreaterThan(name === 'hiccups' ? 0.8 : 0.99);
+  });
+});
+
 describe.each([
   ['dinner', 'petbit', DINNER_BITES, DINNER_AT.share],
   ['cake', 'petcake', CAKE_BITES, CAKE_AT.saved],
@@ -190,7 +224,7 @@ describe.each([
   });
   afterEach(() => void vi.unstubAllGlobals());
 
-  it.each(lines.flatMap((ids) => (STORIES[name].afoot ? [false, true] : [false]).map((wheelchair) => [ids.join(', '), wheelchair, ids] as const)))('gives %s a bit each, up to the mouth and less after each bite (wheelchair: %s)', async (_, wheelchair, ids) => {
+  it.each(lines.flatMap((ids) => [false, true].map((wheelchair) => [ids.join(', '), wheelchair, ids] as const)))('gives %s a bit each, up to the mouth and less after each bite (wheelchair: %s)', async (_, wheelchair, ids) => {
     const pets = await Promise.all(ids.map(async (id) => {
       const item = shopItem(id)!;
       await item.body?.load();
@@ -252,7 +286,7 @@ describe('whoever is walking with her', () => {
       for (const story of Object.values(STORIES)) {
         await story.fetch?.();
         try {
-          story.stage({ him: createKeebKerbGlbFigure(asset), her: createKid({ wheelchair: story.afoot }), guests: [item.model()], calm: false }).dispose();
+          story.stage({ him: createKeebKerbGlbFigure(asset), her: createKid({ wheelchair: true }), guests: [item.model()], calm: false }).dispose();
         } catch (error) {
           refused.push(`${story.name}, ${item.id}: ${String(error)}`);
         }
@@ -355,6 +389,21 @@ describe('which is next, as she watches', () => {
     expect(await watch(1)).toBe('dinner');
     expect(found).toEqual([KEEB_STORIES_SECRET]);
     stop();
+  });
+
+  it('plays each to its end for a child in a wheelchair, and she is in it', async () => {
+    load({ v: 2, at: 0, purchases: 0, game: { player: { wheelchair: true } }, flags: { createdCharacter: true } });
+    const seated: string[] = [];
+    for (const name of STORY_NAMES) {
+      const { stage } = STORIES[name];
+      vi.spyOn(STORIES[name], 'stage').mockImplementation((cast) => {
+        if (cast.her.wheelchair) seated.push(name);
+        return stage(cast);
+      });
+    }
+    for (const name of STORY_NAMES) expect(await watch(1)).toBe(name);
+    expect(seated).toEqual([...STORY_NAMES]);
+    expect(saveFlags.keebStories).toEqual([...STORY_NAMES]);
   });
 
   it('is no nearer for one shown by a link', async () => {
