@@ -208,6 +208,13 @@ export class CrowdBody {
     this.resting = body.grounded && body.vUp === 0 && _before.distanceToSquared(body.feet) < AT_REST * AT_REST;
   }
 
+  /** Back at rest where this frame's walk began, `from`: a step not taken. */
+  stepBack(from: Readonly<Vector3>): void {
+    this.body.place(from.x, from.y, from.z);
+    this.body.velocity.set(0, 0, 0);
+    this.resting = false;
+  }
+
   /** The walk taken without a sweep, if the world says the body fits where it ends. */
   private quickStep(vx: number, vz: number, speed: number, dt: number): boolean {
     const body = this.body;

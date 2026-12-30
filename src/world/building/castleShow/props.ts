@@ -41,11 +41,20 @@ export function showThing(name: string, cloth: number = SHOW_COLOURS.cloth): Buf
   return showPart(name, () => true, cloth);
 }
 
+/** {@link showThing}, for whoever cuts it about: just as sculpted, with no cheaper shapes for far off. */
+export function wholeThing(name: string): BufferGeometry {
+  return joined(name, () => true, SHOW_COLOURS.cloth);
+}
+
 /** {@link showThing}, of only the parts painted in the colours `takes` says yes to. */
 export function showPart(name: string, takes: (colour: ShowColour) => boolean, cloth: number = SHOW_COLOURS.cloth): BufferGeometry {
+  return farLevels(joined(name, takes, cloth));
+}
+
+function joined(name: string, takes: (colour: ShowColour) => boolean, cloth: number): BufferGeometry {
   const parts = kit().get(name)?.filter(({ colour }) => takes(colour));
   if (!parts?.length) throw new Error(`castleShow.glb has no such part of '${name}': run \`pnpm run sculpt:castle-show\``);
-  const joined = mergeGeometries(parts.map(({ colour, geometry }) => painted(geometry.clone(), colour === 'cloth' ? cloth : SHOW_COLOURS[colour])));
-  if (!joined) throw new Error(`castleShow.glb: the parts of '${name}' do not join`);
-  return farLevels(joined);
+  const whole = mergeGeometries(parts.map(({ colour, geometry }) => painted(geometry.clone(), colour === 'cloth' ? cloth : SHOW_COLOURS[colour])));
+  if (!whole) throw new Error(`castleShow.glb: the parts of '${name}' do not join`);
+  return whole;
 }

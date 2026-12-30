@@ -1,3 +1,4 @@
+import type { HotelKit } from '../../art/models/hotelAssets';
 import type { Group, Object3D } from 'three';
 import * as kiosk from './shops/kiosk';
 import * as fitouts from './shops/fitouts';
@@ -6,6 +7,7 @@ import type { Shops } from './shops/Shops';
 import type { Physics } from '../../physics/Physics';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 import { CASTLE_TABLE_TOP, createCastleFeastProp, type FeastProp } from '../../art/models/castleAssets';
+import type { ToyBalloons } from '../../art/models/balloons';
 import { CastleFire } from './castleLighting';
 import { dressCastle } from './castleDecor';
 import { GreatHallBanquet } from './greatHallBanquet';
@@ -67,15 +69,15 @@ export interface CastleInteriorContent {
  * and makes what was stood there solid. Call inside the castle's
  * `physics.ownedBy`, as the rest of the building is built.
  */
-export function furnishCastle(physics: Physics, floorGroups: readonly Group[], shops: Shops): CastleInteriorContent {
+export function furnishCastle(physics: Physics, floorGroups: readonly Group[], shops: Shops, toys: ToyBalloons, kit: HotelKit): CastleInteriorContent {
   const fire = new CastleFire();
   const banquet = new GreatHallBanquet();
-  shops.furnish(kiosk, fitouts);
+  shops.furnish(kiosk, fitouts, toys);
   shops.shirts.furnish(kiosk.buildKiosk, shirtsOnShow);
   floorGroups.forEach((floor, deck) => {
     // Fire, cloth, paint and the things that reward looking twice (#376).
     fire.dress(deck, floor);
-    dressCastle(deck, floor);
+    dressCastle(deck, floor, kit);
     // After `dressCastle`, because the benches the diners sit on are placed
     // by it — `greatHallSeats` reads the same bench list, so a hall that laid
     // out no furniture seats nobody rather than seating people in mid-air.

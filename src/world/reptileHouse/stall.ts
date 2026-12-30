@@ -131,7 +131,8 @@ export class ReptileStall {
     const onShelf = Math.max(1, items.length - 3);
     items.forEach((item, index) => {
       const balloon = item.id === 'balloon.snake';
-      const model = balloon ? createBalloon('snake', { includeString: false }) : item.model();
+      const model = balloon ? createBalloon(ctx.toys, 'snake', { includeString: false }) : item.model();
+      if (!model) throw new Error(`the reptile stall: ${item.id} is drawn with something the hall does not wait for`);
       const onCounter = index < 3;
       const x = onCounter ? [-1.2, 0.1, 0.75][index]! : -SHELF_HALF_WIDTH + 0.4 + ((index - 3) * (SHELF_HALF_WIDTH * 2 - 0.8)) / Math.max(1, onShelf - 1);
       // The balloon is on a string of its own, tied where the others stand.

@@ -1,6 +1,7 @@
 import { Group } from 'three';
 import { attachFacePaint, type KidHandle } from '../art/models/kid';
-import { createGlasses } from '../art/models/glasses';
+import type { LazyPart } from '../world/LazyPart';
+import { createGlasses, GLASSES_GLB } from '../art/models/glasses';
 import { KEYCHAIN_WORN_SCALE, keychainWornLift } from '../art/models/keychains';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import type { FacePaintId, GlassesFrameColour, GlassesKind, GlassesLensColour } from '../state';
@@ -33,6 +34,22 @@ export interface KidDressing {
   readonly glassesLens?: GlassesLensColour;
   /** A keyring's catalogue id, or `''` for none. */
   readonly keychainId: string;
+}
+
+/**
+ * What `dressing` is drawn with that is not here yet: what {@link dressKid}
+ * would put on her when it comes. A picture of her is made once, so whoever
+ * makes one waits for these first.
+ */
+export function lookParts({ hatId, keychainId, glasses }: Pick<KidDressing, 'hatId' | 'keychainId' | 'glasses'>): LazyPart<unknown>[] {
+  const bodies = [hatId, keychainId].map((id) => (id ? shopItem(id)?.body : undefined));
+  return [...bodies, glasses ? GLASSES_GLB : undefined].filter((part) => part !== undefined && part.loaded === null) as LazyPart<unknown>[];
+}
+
+/** Fetches them; `null` when they are all here. What cannot be had, she is drawn without. */
+export function loadLook(dressing: Parameters<typeof lookParts>[0]): Promise<unknown> | null {
+  const parts = lookParts(dressing);
+  return parts.length === 0 ? null : Promise.allSettled(parts.map((part) => part.load()));
 }
 
 /** True when `value` is one of the face-paint stall's designs (a saved id may be stale). */
@@ -84,7 +101,7 @@ export function dressKid(kid: KidHandle, dressing: KidDressing, keychainPivot: G
   // show a smaller keyring than the one she is about to actually wear.
   keychainPivot.clear();
   keychainPivot.removeFromParent();
-  const keychainAsset = dressing.keychainId ? shopItem(dressing.keychainId)?.model() : undefined;
+  const keychainAsset = dressing.keychainId ? shopItem(dressing.keychainId)?.model() : null;
   if (keychainAsset) {
     keychainAsset.root.position.y = -keychainAsset.height * KEYCHAIN_WORN_SCALE;
     keychainAsset.root.scale.setScalar(KEYCHAIN_WORN_SCALE);

@@ -1,3 +1,4 @@
+import type { AssetHandle } from '../../../art/style/asset';
 import { Group, Matrix4, Mesh, Vector3, type Box3, type Object3D } from 'three';
 import type { Turn } from '../../KeeperFaces';
 import { KEEPER_HEAD_HEIGHT, type KeeperHandle } from '../../../art/models/keeper';
@@ -20,7 +21,7 @@ import { PALETTE } from '../../../core/palette';
 import { COUNTER_STAND_OFF, GOOD_SEEN, herParts, herSize, pastHer, type SheHas } from '../../stallParts';
 import { boxPart, type ShotPart } from '../../stallShot';
 import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
-import { itemsForShop, modelReady, type ShopId, type ShopItem } from './catalogue';
+import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
 import { RainbowNews } from './rainbowNews';
 import { boxOf, joinedGood, ownedTick } from './goods';
 import { BALLOON_ROWS, COUNTER_DEPTH, COUNTER_TOP as BOARD_TOP, COUNTER_Z, GRASS, GRASS_AT, HAT_BLOCK, HAT_STEPS, ICE_BOX, TOY_BOX } from './stallSizes';
@@ -231,7 +232,7 @@ export class MallStall {
     this.holds = holds;
     this.root.name = `goods:${unit.id}`;
     detail.add(this.root);
-    if (itemsForShop(unit.id as ShopId).every(modelReady)) this.stock();
+    this.stock();
 
     this.view = new StallView<Good>({
       group: this.root,
@@ -271,7 +272,7 @@ export class MallStall {
 
   /** The goods, if what they are drawn from was not here when the stall was built (the toy balloons): before she can see it. */
   furnish(): void {
-    if (this.goods.length === 0) this.stock();
+    if (this.goods.length === 0 && !this.stock()) throw new Error(`MallStall: something ${this.unit.id} sells is not here with the castle's inside`);
   }
 
   standOn(under: Mesh): void {
@@ -322,7 +323,15 @@ export class MallStall {
       time: 0,
       then: () => {
         const won = prize();
-        const model = joinedGood(won.model().root);
+        const made = won.model();
+        if (!made) {
+          // Out of its shell with nothing to see: hers all the same.
+          cracked();
+          this.view.say(won.displayName);
+          then();
+          return;
+        }
+        const model = joinedGood(made.root);
         const box = boxOf(model);
         const scale = 0.52 / Math.max(box.max.y - box.min.y, box.max.x - box.min.x); // flat-ok: the model's own frame
         model.scale.setScalar(scale);
@@ -544,27 +553,32 @@ export class MallStall {
     return this.root.worldToLocal(this.scratch);
   }
 
-  /** Stands every good the catalogue sells here on its row. */
-  private stock(): void {
-    const items = itemsForShop(this.unit.id as ShopId);
+  /** Stands every good the catalogue sells here on its row, if what they are drawn from is here. */
+  private stock(): boolean {
+    const items = itemsForShop(this.unit.id as ShopId).flatMap((item) => {
+      const model = item.model();
+      return model ? [{ item, model }] : [];
+    });
+    if (items.length < itemsForShop(this.unit.id as ShopId).length) return false;
     const rows = ROWS[this.unit.id as ShopId];
     let next = 0;
     for (const row of rows) {
       const first = this.goods.length;
       for (let i = 0; i < row.count; i += 1) {
-        const item = items[next];
+        const each = items[next];
         next += 1;
-        if (!item) break;
-        this.goods.push(this.place(item, row, row.x + (i - (row.count - 1) / 2) * row.apart));
+        if (!each) break;
+        this.goods.push(this.place(each.item, each.model, row, row.x + (i - (row.count - 1) / 2) * row.apart));
       }
       if (row.stands !== undefined) this.under.push(...hatStands(row, row.y - row.stands, this.goods.slice(first)));
     }
     // One with nowhere to stand could not be had at all.
     if (next !== items.length) throw new Error(`MallStall: ${this.unit.id} sells ${items.length} things and has room for ${next}`);
+    return true;
   }
 
-  private place(item: ShopItem, row: Row, x: number): Good {
-    const drawn = joinedGood(item.model().root);
+  private place(item: ShopItem, model: AssetHandle, row: Row, x: number): Good {
+    const drawn = joinedGood(model.root);
     const box: Box3 = boxOf(drawn);
     const size = box.getSize(new Vector3());
     const scale = Math.min(row.tallest / size.y, row.widest / Math.max(size.x, size.z));

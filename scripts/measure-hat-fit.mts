@@ -40,13 +40,13 @@ import { Object3D } from 'three';
 import { createKid, KID_HAT_ANCHOR_Y, kidEyeTopAt } from '../src/art/models/kid.ts';
 import { visiblePoints } from '../src/art/style/measure.ts';
 import {
-  createHat,
   hatDisplayScale,
   hatSize,
   HAT_KINDS,
   HAT_STAND_SPACING,
   type HatKind,
 } from '../src/art/models/hats.ts';
+import { anyHat } from './lib/lateModels.mts';
 
 const TAU = Math.PI * 2;
 
@@ -244,7 +244,7 @@ const rows: Row[] = [];
 const failures: string[] = [];
 
 for (const kind of HAT_KINDS) {
-  const hat = createHat(kind);
+  const hat = anyHat(kind);
   kid.hatAnchor.add(hat.root);
   const worn = extentIn(hat.root, kid.hatAnchor);
   // Where the hat's band or brim meets the skull, and how wide the skull is

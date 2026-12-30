@@ -19,6 +19,7 @@ import { gameStore, walksInParade } from '../src/state/store.ts';
 import { ALL_CATALOGUE_ITEMS, shopItem } from '../src/world/building/shops/catalogue.ts';
 import { KEEB_KERB_PET } from '../src/world/building/shops/keebKerbPet.ts';
 import { clashOf, nearest, shapeOf, type Shape } from './support/clashes.ts';
+import { modelOf } from '../scripts/lib/lateModels.mts';
 
 /** Every story Keeb-Kerb has holds together, and she sees them all before one comes round again. */
 const asset = await readKeebKerbAsset('hero', modelBytes(keebKerbUrl), { images: false });
@@ -114,7 +115,7 @@ describe.each(STORY_NAMES.map((name) => [name, STORIES[name]] as const))('%s', (
     const pets = await Promise.all(['pet.ripika', 'pet.mouse', 'pet.snakeMint'].map(async (id) => {
       const item = shopItem(id)!;
       await item.body?.load();
-      return item.model();
+      return modelOf(item);
     }));
     const stage = story.stage({ him, her, guests: pets, calm: false });
     const { mouth } = him;
@@ -228,7 +229,7 @@ describe.each([
     const pets = await Promise.all(ids.map(async (id) => {
       const item = shopItem(id)!;
       await item.body?.load();
-      return item.model();
+      return modelOf(item);
     }));
     const [her, him] = [createKid({ wheelchair }), createKeebKerbGlbFigure(asset)];
     const stage = STORIES[name].stage({ him, her, guests: pets, calm: false });
@@ -286,7 +287,7 @@ describe('whoever is walking with her', () => {
       for (const story of Object.values(STORIES)) {
         await story.fetch?.();
         try {
-          story.stage({ him: createKeebKerbGlbFigure(asset), her: createKid({ wheelchair: true }), guests: [item.model()], calm: false }).dispose();
+          story.stage({ him: createKeebKerbGlbFigure(asset), her: createKid({ wheelchair: true }), guests: [modelOf(item)], calm: false }).dispose();
         } catch (error) {
           refused.push(`${story.name}, ${item.id}: ${String(error)}`);
         }

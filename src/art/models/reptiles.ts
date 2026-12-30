@@ -15,7 +15,7 @@ import { ART } from '../style/artPalette';
 import type { AssetHandle } from '../style/asset';
 import { visibleBounds } from '../style/measure';
 import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
-import { reptileCreatureBox, reptileCreatureMesh } from './reptileCreaturesAssets';
+import { reptileCreatureBox, reptileCreatureMesh, type ReptileCreatures } from './reptileCreaturesAssets';
 
 /**
  * **The house's reptiles that are not snakes** — the crocodile, the tortoises,
@@ -133,18 +133,18 @@ export interface CrocHandle extends ReptileHandle {
 }
 
 /** Snappy, 3.6 m nose to tail, floating or sat; four round cream bumps where teeth would be. */
-export function createCroc(seed: number): CrocHandle {
+export function createCroc(creatures: ReptileCreatures, seed: number): CrocHandle {
   const rng = new Rng(seed);
   const root = new Group();
   root.name = 'reptile.croc';
   const body = new Group();
   root.add(body);
-  body.add(reptileCreatureMesh('rr-croc-body'));
-  const head = reptileCreatureMesh('rr-croc-head');
+  body.add(reptileCreatureMesh(creatures, 'rr-croc-body'));
+  const head = reptileCreatureMesh(creatures, 'rr-croc-head');
   body.add(head);
-  const jaw = reptileCreatureMesh('rr-croc-jaw');
+  const jaw = reptileCreatureMesh(creatures, 'rr-croc-jaw');
   body.add(jaw);
-  const tail = reptileCreatureMesh('rr-croc-tail');
+  const tail = reptileCreatureMesh(creatures, 'rr-croc-tail');
   body.add(tail);
   for (const [x, z] of [
     [-0.62, 0.35],
@@ -212,16 +212,16 @@ export interface TortoiseHandle extends ReptileHandle {
   setWalkPhase(phase: number, speed: number): void;
 }
 
-export function createTortoise(seed: number, scale = 1): TortoiseHandle {
+export function createTortoise(creatures: ReptileCreatures, seed: number, scale = 1): TortoiseHandle {
   const rng = new Rng(seed);
   const root = new Group();
   root.name = 'reptile.tortoise';
   const body = new Group();
   body.scale.setScalar(scale);
   root.add(body);
-  const shell = reptileCreatureMesh('rr-tortoise-shell');
+  const shell = reptileCreatureMesh(creatures, 'rr-tortoise-shell');
   body.add(shell);
-  const head = reptileCreatureMesh('rr-tortoise-head');
+  const head = reptileCreatureMesh(creatures, 'rr-tortoise-head');
   const headRest = head.position.clone();
   body.add(head);
   const legs: Mesh[] = [];
@@ -299,11 +299,11 @@ export function createTortoise(seed: number, scale = 1): TortoiseHandle {
 const CAMMY_COLOURS = [PALETTE.leafMid, PALETTE.markerMint, PALETTE.blossomPink] as const;
 const RAINBOW = [PALETTE.markerPink, PALETTE.markerLemon, PALETTE.markerMint, PALETTE.markerSky, PALETTE.markerLilac] as const;
 
-export function createChameleon(seed: number): ReptileHandle {
+export function createChameleon(creatures: ReptileCreatures, seed: number): ReptileHandle {
   const rng = new Rng(seed);
   const root = new Group();
   root.name = 'reptile.chameleon';
-  const bodyMesh = reptileCreatureMesh('rr-chameleon-body');
+  const bodyMesh = reptileCreatureMesh(creatures, 'rr-chameleon-body');
   root.add(bodyMesh);
   const material = bodyMesh.material as MeshToonMaterial;
   const eyes: Mesh[] = [];
@@ -378,13 +378,13 @@ export interface FrogHandle extends ReptileHandle {
   readonly hopping: boolean;
 }
 
-export function createFrog(seed: number): FrogHandle {
+export function createFrog(creatures: ReptileCreatures, seed: number): FrogHandle {
   const rng = new Rng(seed);
   const root = new Group();
   root.name = 'reptile.frog';
   const body = new Group();
   root.add(body);
-  body.add(reptileCreatureMesh('rr-frog-body'));
+  body.add(reptileCreatureMesh(creatures, 'rr-frog-body'));
   geometryFace(body, 0.081, 0.2, 0.15, 0.03, false);
   wMouth(body, 0.09, 0.15, 0.018);
   const sac = solid(new Mesh(EYE, toonMaterial(ART.cream)));
@@ -439,10 +439,10 @@ export interface GeckoHandle extends ReptileHandle {
   scuttleTo(x: number, y: number, z: number): void;
 }
 
-export function createGecko(seed: number): GeckoHandle {
+export function createGecko(creatures: ReptileCreatures, seed: number): GeckoHandle {
   const root = new Group();
   root.name = 'reptile.gecko';
-  root.add(reptileCreatureMesh('rr-gecko-body'));
+  root.add(reptileCreatureMesh(creatures, 'rr-gecko-body'));
   geometryFace(root, 0.04, 0.09, 0.08, 0.016, false);
   for (let i = 0; i < 3; i += 1) {
     const spot = decal(new Mesh(BLUSH, toonMaterial(PALETTE.flowerYellow)));
@@ -475,10 +475,10 @@ export function createGecko(seed: number): GeckoHandle {
   };
 }
 
-export function createSkink(seed: number): ReptileHandle {
+export function createSkink(creatures: ReptileCreatures, seed: number): ReptileHandle {
   const root = new Group();
   root.name = 'reptile.skink';
-  root.add(reptileCreatureMesh('rr-skink-body'));
+  root.add(reptileCreatureMesh(creatures, 'rr-skink-body'));
   geometryFace(root, 0.06, 0.13, 0.36, 0.028);
   const tongue = decal(new Mesh(EYE, toonMaterial(PALETTE.markerSky)));
   tongue.position.set(0, 0.04, 0.45);
@@ -505,13 +505,13 @@ export function createSkink(seed: number): ReptileHandle {
   };
 }
 
-export function createIguana(seed: number): ReptileHandle {
+export function createIguana(creatures: ReptileCreatures, seed: number): ReptileHandle {
   const rng = new Rng(seed);
   const root = new Group();
   root.name = 'reptile.iguana';
   const body = new Group();
   root.add(body);
-  body.add(reptileCreatureMesh('rr-iguana-body'));
+  body.add(reptileCreatureMesh(creatures, 'rr-iguana-body'));
   const crest = new Group();
   body.add(crest);
   for (let i = 0; i < 6; i += 1) {
@@ -556,7 +556,7 @@ export interface EggHandle extends ReptileHandle {
   hatch(): void;
 }
 
-export function createEgg(seed: number, cracked: boolean): EggHandle {
+export function createEgg(creatures: ReptileCreatures, seed: number, cracked: boolean): EggHandle {
   const rng = new Rng(seed);
   const root = new Group();
   root.name = 'reptile.egg';
@@ -568,7 +568,7 @@ export function createEgg(seed: number, cracked: boolean): EggHandle {
   const peeper = new Group();
   peeper.position.set(0, 0.26, 0.04);
   peeper.scale.setScalar(0.001);
-  const head = reptileCreatureMesh('rr-snake-head');
+  const head = reptileCreatureMesh(creatures, 'rr-snake-head');
   head.scale.setScalar(0.45);
   head.rotation.x = -0.6;
   peeper.add(head);
@@ -606,6 +606,6 @@ export function createEgg(seed: number, cracked: boolean): EggHandle {
 }
 
 /** The snake head's own length, so a hatchery can space eggs by it. */
-export function snakeHeadLength(): number {
-  return reptileCreatureBox('rr-snake-head').maxZ;
+export function snakeHeadLength(creatures: ReptileCreatures): number {
+  return reptileCreatureBox(creatures, 'rr-snake-head').maxZ;
 }

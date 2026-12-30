@@ -13,6 +13,7 @@ import './headless-canvas.mjs';
 import { writeFileSync } from 'node:fs';
 import { Mesh } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
+import { stones } from './lib/lateModels.mts';
 import { bridgeShellFarModel, bridgeShellModel } from '../src/art/models/bridgeShell.ts';
 import { controlTheShellInstrument, measureBentShell, type ShellReading } from './lib/bridge-shell-measure.mts';
 
@@ -28,7 +29,7 @@ if (!OUT) throw new Error('measure-bridge-shell: set OUT to the file to write');
 const park = buildHeadlessPark();
 const train = park.world.train;
 const levels = [
-  { mesh: 'shell', suffix: '', model: bridgeShellModel().getAttribute('position') },
+  { mesh: 'shell', suffix: '', model: bridgeShellModel(stones()).getAttribute('position') },
   { mesh: 'shell-far', suffix: ' far', model: bridgeShellFarModel().getAttribute('position') },
 ] as const;
 const bridges: BridgeShellDocument['bridges'][number][] = [];

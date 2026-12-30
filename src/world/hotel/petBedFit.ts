@@ -1,6 +1,6 @@
 import { Box3, Object3D, Vector3 } from 'three';
 import { PARADE_MEMBER_RADIUS } from '../../core/constants';
-import { createPetBed, PET_BED_CUSHION_RADIUS, PET_BED_CUSHION_TOP } from '../../art/models/hotelAssets';
+import { createPetBed, PET_BED_CUSHION_RADIUS, PET_BED_CUSHION_TOP, type HotelKit } from '../../art/models/hotelAssets';
 import { ALL_CATALOGUE_ITEMS } from '../building/shops/catalogue';
 import { walksInParade } from '../../state';
 
@@ -197,11 +197,11 @@ let fit: PetBedFit | null = null;
  * asks for it — is imported by half the park. Every model it builds is thrown
  * away again before this returns.
  */
-export function petBedFit(): PetBedFit {
+export function petBedFit(shared: HotelKit): PetBedFit {
   if (fit) return fit;
 
   const largestSleeper = measureLargestSleeper();
-  const bed = measureBed();
+  const bed = measureBed(shared);
 
   // Big enough that the longest companion lies inside the bolster rim with
   // SLEEPER_RIM_MARGIN of bed showing all round it — and never smaller than
@@ -260,6 +260,8 @@ function measureLargestSleeper(): SleepingSize {
   for (const item of ALL_CATALOGUE_ITEMS) {
     if (!walksInParade(item.kind)) continue;
     const handle = item.model();
+    // Left out, every bed would be cut too small for it: the hotel is built only once every body is here (`Hotel`'s `HOTEL_PARTS`).
+    if (!handle) throw new Error(`petBedFit: ${item.id} is not here to be measured`);
     sleepingBox(handle.root).getSize(size);
     spanX = Math.max(spanX, size.x);
     spanZ = Math.max(spanZ, size.z);
@@ -270,7 +272,7 @@ function measureLargestSleeper(): SleepingSize {
 }
 
 /** The raw pet bed asset's own spans, measured off one built copy. */
-function measureBed(): {
+function measureBed(shared: HotelKit): {
   readonly bolsterSpanX: number;
   readonly bolsterSpanZ: number;
   readonly baseSpanX: number;
@@ -278,7 +280,7 @@ function measureBed(): {
   /** The whole bed's own box, at scale 1, about its origin. */
   readonly whole: Box3;
 } {
-  const bed = createPetBed();
+  const bed = createPetBed(shared);
   bed.root.updateMatrixWorld(true);
   const bolster = spanOf(bed.root, 'petbed-bolster');
   const base = spanOf(bed.root, 'petbed-base');

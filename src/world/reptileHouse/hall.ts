@@ -49,7 +49,7 @@ export function furnishReptileHall(
   new Planting(ctx);
   paintPaths(ctx);
   const stall = new ReptileStall(ctx);
-  const ride = new TortoiseRide(context.root, props, controls);
+  const ride = new TortoiseRide(context.root, context.creatures, props, controls);
   props.assertClear();
   addHallCeiling(physics);
   return { props, exhibits, stall, ride };

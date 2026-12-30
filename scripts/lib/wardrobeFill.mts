@@ -3,7 +3,8 @@ import { BufferAttribute, BufferGeometry, Color, Float32BufferAttribute, Group, 
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildBackpacks, type BackpackKind } from '../../src/art/models/backpacks.ts';
-import { createHat, hatDisplayScale, type HatKind } from '../../src/art/models/hats.ts';
+import { hatDisplayScale, type HatKind } from '../../src/art/models/hats.ts';
+import { anyHat } from './lateModels.mts';
 import { createShoe, type ShoeKind } from '../../src/art/models/shoes.ts';
 import { skirtGeometry } from '../../src/art/models/skirt.ts';
 import {
@@ -249,7 +250,7 @@ export function wardrobeGoods(): Piece[] {
   // The hats.
   const hat = (kind: HatKind, x: number, z: number, turn: number): void => {
     const faced = FACED.indexOf(kind);
-    const shape = modelShape(createHat(kind).root, hatDisplayScale(kind), faced < 0 ? undefined : faceCell(faced));
+    const shape = modelShape(anyHat(kind).root, hatDisplayScale(kind), faced < 0 ? undefined : faceCell(faced));
     const box = shape.boundingBox!;
     const wide = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
     const k = Math.min(hatDisplayScale(kind), HAT_ROOM.wide / wide, HAT_ROOM.high / (box.max.y - box.min.y)); // flat-ok: a hat's own box, stood upright

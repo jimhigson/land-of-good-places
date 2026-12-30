@@ -22,6 +22,7 @@ import { BalloonBunch, SAIL, STRING_POINTS, TetheredBalloon } from '../src/entit
 import { TiedBalloons } from '../src/entities/TiedBalloons.ts';
 import { BalloonSellersBunch } from '../src/world/building/shops/BalloonSellersBunch.ts';
 import { windAt } from '../src/world/wind.ts';
+import { toys } from './lib/lateModels.mts';
 
 const MUTATE = process.env['MUTATE'] ?? '';
 if (!['', 'knot'].includes(MUTATE)) throw new Error(`MUTATE=${MUTATE}: the mutation is 'knot'`);
@@ -129,13 +130,13 @@ const endOf = (balloon: TetheredBalloon): Vector3 => new Vector3().fromArray(bal
 const DT = 1 / 60;
 for (const kind of BALLOON_KINDS) {
   // The straight string of a picture and a counter: its top, on the way up through the root.
-  const stood = createBalloon(kind);
+  const stood = createBalloon(toys(), kind);
   const straight: Worst = { knot: 0, neck: 0, gap: 0 };
   measure(stood.root, new Vector3(0, STRING_LENGTH, 0), straight); // flat-ok: the model's own frame
   report(`${kind}, on a straight string`, straight);
 
   // In the hand, out in the wind, the hand led about.
-  const handle = createBalloon(kind, { includeString: false });
+  const handle = createBalloon(toys(), kind, { includeString: false });
   const body = new TetheredBalloon({ ...bulkOf(kind), string: 2.6 }, 1.3);
   const bunch = new BalloonBunch();
   bunch.balloons.push(body);
@@ -156,7 +157,7 @@ for (const kind of BALLOON_KINDS) {
   report(`${kind}, in her hand`, held);
 
   // Tied to something that stands still.
-  const tiedHandle = createBalloon(kind, { includeString: false });
+  const tiedHandle = createBalloon(toys(), kind, { includeString: false });
   const tied = new TiedBalloons([{ handle: tiedHandle, at: new Vector3(), facing: 0, size: { ...bulkOf(kind), string: STRING_LENGTH } }]);
   const still: Worst = { knot: 0, neck: 0, gap: 0 };
   for (let i = 0; i < 600; i += 1) {

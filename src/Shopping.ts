@@ -17,6 +17,7 @@ import {
   rainbowFlossAvailable,
   shopItem,
   type ShopItem,
+  whenHere,
 } from './world/building/shops/catalogue';
 import { gameStore, type PurchaseSpec } from './state';
 import { ShopPanel, type ShopPanelItem } from './ui/ShopPanel';
@@ -329,7 +330,18 @@ export class Shopping implements GameSystem {
   }
 
   private askToCome(item: ShopItem, from: Vector3): boolean {
-    const handle = item.model() as CreatureHandle;
+    const handle = item.model() as CreatureHandle | null;
+    if (!handle) {
+      // Asked as soon as it can be drawn.
+      whenHere(item).then(
+        (made) => {
+          (made as CreatureHandle).dispose?.();
+          this.askToCome(item, from);
+        },
+        (error: unknown) => console.error(`Land of Good Places: ${item.displayName} did not load`, error),
+      );
+      return true;
+    }
     if (this.invite({ spec: specFor(item), price: item.price, handle, from })) return true;
     handle.dispose?.();
     return false;

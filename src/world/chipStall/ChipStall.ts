@@ -140,7 +140,7 @@ export class ChipStall implements GameSystem {
     physics.ownedBy('booth', () => solids.map(({ mesh, shape, what }) => physics.solid([mesh], shape, what)));
 
     this.goods.add(this.apart);
-    this.carton = this.place(theChips(), CARTON_X);
+    this.carton = this.place(CARTON_X);
     const { COUNTER_PAINT, simpleBottle } = chipStallModel();
     this.sauces = new SauceStep(this.carton, COUNTER_PAINT, simpleBottle, TOPPINGS.map((sauce) => ({ sauce, at: bottleAt(sauce) })), ({ sauce, at }, root, box) => ({ ...this.where(at.x), zoneId: zoneOf(sauce), what: SAUCE_NAMES[sauce], root, ownBox: box, ...worldOf(this.group, at.x, at.y + BOTTLE_HIGH[sauce] / 2, at.z) }));
     this.sets = { plain: this.setOf(simpleBottle), labelled: null };
@@ -417,9 +417,10 @@ export class ChipStall implements GameSystem {
     return boxPart('the shopkeeper', this.keeper.root.matrixWorld, new Vector3(-half, from, -half * 0.6), new Vector3(half, to, half * 0.6), 0.99, false);
   }
 
-  private place(item: ShopItem, x: number): Carton {
+  private place(x: number): Carton {
+    const item = theChips();
     const drawn = new Group();
-    for (const mesh of [...item.model().root.children]) {
+    for (const mesh of [...chipStallModel().createChips().root.children]) {
       (mesh as Mesh).material = chipStallModel().COUNTER_PAINT;
       drawn.add(mesh);
     }

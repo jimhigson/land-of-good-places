@@ -159,6 +159,8 @@ function candidates(root: Object3D, ignore: readonly Object3D[]): Object3D[] {
     const mesh = object as Mesh;
     if (!mesh.isMesh && !(mesh as unknown as { isInstancedMesh?: boolean }).isInstancedMesh) return;
     if (isUnder(object, ignore)) return;
+    // The spotlights' light in the castle's air, with nothing to hit: the cars go through it, as they are meant to.
+    if (object.name === 'castle-show:beams') return;
     found.push(object);
   });
   return found;

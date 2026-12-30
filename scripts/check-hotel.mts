@@ -56,6 +56,7 @@ import './headless-canvas.mjs';
 import { insideSkin, skinsOf, type Skin } from './lib/wallShells.mts';
 import { BackSide, Box3, Mesh, type Object3D, Raycaster, SphereGeometry, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
+import { hotelKit } from './lib/lateModels.mts';
 import { NAV_CELL, NavGrid, MAX_ROUTE_WAYPOINTS } from '../src/world/NavGrid.ts';
 import { groundNear } from '../src/world/building/ground.ts';
 import { playerNavGrid } from '../src/world/playerLattice.ts';
@@ -857,14 +858,14 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
   const doors = doorwayClearanceZones(SUITE, PLAYER_RADIUS);
   const humanBed = SUITE_BED_SPOTS[1] ?? [0, 0];
   const bedsideX = SUITE_BEDSIDE_X[1] ?? 0;
-  const PET_BED_FOOTPRINT_RADIUS = petBedFootprintRadius();
+  const PET_BED_FOOTPRINT_RADIUS = petBedFootprintRadius(petBedFit(hotelKit()));
   // The middle bedroom's real capacity, asked of the generator rather than
   // written down here. It used to be the literal 27, which was true only
   // while a pet bed was 1.24 m across; the beds are now sized from the animal
   // that lies in them (`petBedFit.ts`) and a copied number would have gone red
   // for the bed getting *bigger*, which is not a regression. Two beds must
   // still fit, or the walk probe below has nothing to prove.
-  const capacity = petBedSlots(400).length;
+  const capacity = petBedSlots(petBedFit(hotelKit()), 400).length;
   if (capacity < 2) {
     problems.push(
       `the middle bedroom has room for only ${capacity} pet bed(s) — a child who owns two ` +
@@ -873,7 +874,7 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
   }
 
   for (const count of [1, 2, capacity, capacity + 3]) {
-    const slots = petBedSlots(count);
+    const slots = petBedSlots(petBedFit(hotelKit()), count);
     if (slots.length > count) {
       problems.push(`petBedSlots(${count}) returned ${slots.length} slots — more than asked for`);
       continue;
@@ -957,12 +958,12 @@ for (const [index, spot] of SUITE_BED_SPOTS.entries()) {
 // wedged in the crystals (check:solids on #792). Every slot at every count up
 // to that bedroom's capacity, against every crystal prop's footprint.
 {
-  const bedRadius = petBedFootprintRadius();
+  const bedRadius = petBedFootprintRadius(petBedFit(hotelKit()));
   let measured = 0;
   for (const bedIndex of SUITE_BED_SPOTS.keys()) {
-    const capacity = petBedSlots(400, bedIndex).length;
+    const capacity = petBedSlots(petBedFit(hotelKit()), 400, bedIndex).length;
     for (const count of new Set([1, 2, capacity])) {
-      for (const [index, slot] of petBedSlots(count, bedIndex).entries()) {
+      for (const [index, slot] of petBedSlots(petBedFit(hotelKit()), count, bedIndex).entries()) {
         measured += 1;
         for (const [name, crystal] of Object.entries(SUITE_CRYSTAL_SPOTS)) {
           const apart = Math.hypot(slot.x - crystal.x, slot.z - crystal.z);
@@ -2988,8 +2989,8 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
 // bigger than a side bedroom holds, this probe has stopped measuring the
 // change it exists for and says so, rather than passing on a tautology.
 {
-  const middleCapacity = petBedSlots(400, MIDDLE_BEDROOM_INDEX).length;
-  const sideCapacity = petBedSlots(400, 0).length;
+  const middleCapacity = petBedSlots(petBedFit(hotelKit()), 400, MIDDLE_BEDROOM_INDEX).length;
+  const sideCapacity = petBedSlots(petBedFit(hotelKit()), 400, 0).length;
   // Both widths measured off the same `clearFloorAround` the slot generator
   // uses, never a hand-typed span — a number typed into a coverage note is
   // exactly the copy this repo keeps finding wrong.
@@ -3112,7 +3113,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
 // line here has to mean "it went round", never "there was nothing to go
 // round".
 {
-  const sideCapacity = petBedSlots(400, 0).length;
+  const sideCapacity = petBedSlots(petBedFit(hotelKit()), 400, 0).length;
   const want = sideCapacity + 1;
   emptyProfile();
   gameStore.earn(100000);
@@ -3677,7 +3678,7 @@ function probeCompanionBeds(cast: string, owned: readonly BedCandidate[]): void 
 // everything and found it fine, so an `Infinity` here is a failure, not a
 // blank.
 {
-  const fit = petBedFit();
+  const fit = petBedFit(hotelKit());
   if (petBedReport.naps === 0 || !Number.isFinite(petBedReport.tightestSleeperGap)) {
     problems.push(
       `the pet-bed probes recorded ${petBedReport.naps} nap(s) and no sleeper-to-sleeper ` +

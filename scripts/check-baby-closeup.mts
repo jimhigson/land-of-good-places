@@ -36,6 +36,7 @@ import { HIDDEN_BABY_COUNT } from '../src/state/secrets.ts';
 import { PRIMARY_ACTION, type InteractZone } from '../src/world/interact.ts';
 import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../src/world/reptileHouse/layout.ts';
 import type { FrameContext } from '../src/core/types.ts';
+import { creatures } from './lib/lateModels.mts';
 
 /** The snake's height, or its width, is at least this much of the picture's. */
 const BIG = 0.4;
@@ -227,7 +228,7 @@ for (const [label, width, height] of VIEWPORTS) {
 
 {
   // The size the shot is framed by is the size it is drawn, reared right up.
-  const drawn = createBabySnake('mint');
+  const drawn = createBabySnake(creatures(), 'mint');
   drawn.rise(1);
   for (let i = 0; i < 120; i += 1) drawn.update(STEP, 0);
   const size = new Box3();

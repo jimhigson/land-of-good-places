@@ -8,10 +8,21 @@ import type { OwlBook } from './owlBook';
 import { chunkPart } from '../../lazyChunks';
 import { LIBRARY_ROOM } from '../../interiors';
 import { HOTEL_SHARED_GLB } from '../../../art/models/hotelAssets';
+import { TOY_BALLOONS_GLB } from '../../../art/models/balloons';
+import { REPTILE_CREATURES_GLB } from '../../../art/models/reptileCreaturesAssets';
+import { kidLookOf } from '../../../entities/kidLook';
+import { loadLook } from '../../../entities/kidDressing';
+import { gameStore } from '../../../state';
+import { allOf } from '../../LazyPart';
 import { SPACE_ALIEN_GLB } from '../../../art/models/spaceAlien';
 
 /** The reader's chunk, the owl's book in it — a `LazyPart` for its timeout, so a hung fetch lets the held park go. */
 const READER = chunkPart<typeof ReaderChunk>('the book reader', 'src/world/library/reader/readerChunk.ts', () => import('./readerChunk'));
+
+type LazyReaderOptions = Omit<BookReaderOptions, 'models'>;
+
+/** The reader, the reading room it draws, and what else its pictures are drawn with. */
+const READER_PARTS = allOf(READER, LIBRARY_ROOM, TOY_BALLOONS_GLB, REPTILE_CREATURES_GLB, HOTEL_SHARED_GLB);
 
 /**
  * **The book reader, fetched the first time a book is opened** — never at boot.
@@ -36,14 +47,14 @@ const READER = chunkPart<typeof ReaderChunk>('the book reader', 'src/world/libra
  * reads is forwarded, so the check reads the same object the game does.
  */
 export class LazyBookReader {
-  private readonly options: BookReaderOptions;
+  private readonly options: LazyReaderOptions;
   private reader: BookReader | null = null;
   private loading: Promise<BookReader> | null = null;
   /** The book asked for while the chunk was loading; opened when it lands. */
   private pendingBook: LibraryBook | null = null;
   private disposed = false;
 
-  constructor(options: BookReaderOptions) {
+  constructor(options: LazyReaderOptions) {
     this.options = options;
   }
 
@@ -60,8 +71,8 @@ export class LazyBookReader {
     // reader's (`pagePictures.ts`'s `libraryArt`). The hotel's bowls and pet
     // bed, which it draws too. And the alien, who is in one
     // book; that picture does without it if it cannot be had.
-    this.loading = Promise.all([READER.load(), LIBRARY_ROOM.load(), HOTEL_SHARED_GLB.load(), SPACE_ALIEN_GLB.load().catch(() => null)]).then(([{ BookReader }]) => {
-      const reader = new BookReader(this.options);
+    this.loading = Promise.all([READER_PARTS.load(), SPACE_ALIEN_GLB.load().catch(() => null)]).then(([[{ BookReader }, , toys, creatures, hotel]]) => {
+      const reader = new BookReader({ ...this.options, models: { toys, creatures, hotel } });
       if (this.disposed) {
         reader.dispose();
       } else {
@@ -148,22 +159,24 @@ export class LazyBookReader {
 
   /** `book`, for the owl to hold open and turn the pages of — once the reader, whose painting it is, is in. */
   async owlBook(book: LibraryBook, scene: Scene, camera: () => Camera): Promise<OwlBook> {
-    const [{ OwlBook }, reader] = await Promise.all([READER.load(), this.load()]);
-    return new OwlBook(this.options.renderer, book, () => reader.warmStep(), scene, camera);
+    const [[{ OwlBook }, , toys, creatures, hotel], reader] = await Promise.all([READER_PARTS.load(), this.load(), loadLook(kidLookOf(gameStore.get()))]);
+    return new OwlBook(this.options.renderer, { toys, creatures, hotel }, book, () => reader.warmStep(), scene, camera);
   }
 
-  /** Opens it, once its words are here if it is the long book. The park is held meanwhile, as for the chunk. */
+  /** Opens it, once all she wears in its pictures is here, and its words if it is the long book. The park is held meanwhile, as for the chunk. */
   private openNow(reader: BookReader, book: LibraryBook): boolean {
-    if (!book.long) return reader.openLibraryBook(book);
+    // Every picture of her is drawn once, so all she has on must be here first.
+    const dressed = loadLook(kidLookOf(gameStore.get()));
+    if (!book.long && !dressed) return reader.openLibraryBook(book);
     this.pendingBook = book;
-    reader.fetchLongBook(book).then(
-      (volume) => {
+    Promise.all([book.long ? reader.fetchLongBook(book) : null, dressed]).then(
+      ([volume]) => {
         if (this.disposed || this.pendingBook !== book) return;
         this.pendingBook = null;
         reader.openLibraryBook(book, volume);
       },
       (error: unknown) => {
-        console.error('Land of Good Places: the long book did not load', error);
+        console.error('Land of Good Places: the book did not load', error);
         if (this.pendingBook === book) this.pendingBook = null;
       },
     );

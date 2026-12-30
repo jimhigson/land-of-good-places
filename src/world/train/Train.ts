@@ -28,6 +28,7 @@ import { carPieces, highestTop, widestHalf } from './trainBodies';
 import { playChuff, playStationBell, playTrainWhistle, setTrainAudioCarry } from './trainSounds';
 import type { TrainPassenger } from './service';
 import type { OnTheLine } from './ParkTrain';
+import { movesUp } from '../moveUp';
 
 /**
  * **One train on the park's railway**: an engine and three open carriages,
@@ -68,6 +69,8 @@ const BRAKING = 2.4;
 
 /** Seconds spent at each station with the doors open. */
 export const DWELL_SECONDS = 8;
+/** …and the least, with somebody in the train behind waiting for the platform (`moveUp.ts`): time to hop off, or on. */
+export const LEAST_DWELL_SECONDS = 3;
 
 /**
  * **How far short of anyone on the line the train's nose stands**, metres —
@@ -91,6 +94,9 @@ export const TRAIN_STOPS_SHORT = 1.5;
  * comes to a smooth stop there: from cruising that takes 3.3 m.
  */
 export const TRAIN_KEEPS_BACK = 5;
+
+/** A train this near the one standing at the platform it is coming to is waiting for that platform, metres: nose to tail. */
+const NEARLY_IN = TRAIN_KEEPS_BACK + 4;
 
 /** How far down the line the train looks for someone on it, metres: well past its stopping distance at cruise. */
 const LOOK_AHEAD = 24;
@@ -212,6 +218,8 @@ export interface Railway {
   nearLine(x: number, y: number, z: number): { at: number; lateral: number; onPlatform: boolean } | null;
   /** How far `train`'s nose is from the back of the nearest other train ahead of it, metres: `Infinity` with none. */
   gapAhead(train: Train): number;
+  /** The train waiting for the platform `train` stands at, or `null`. */
+  behind(train: Train): Train | null;
 }
 
 export class Train {
@@ -247,6 +255,8 @@ export class Train {
   private dwellRemaining = 0;
   private stoppedStop: number | null = null;
   private nextStop = 0;
+  /** Seconds it has stood still behind the train ahead, short of its platform. */
+  private heldFor = 0;
   private chuffCarry = 0;
   private wheelSpin = 0;
   /** How loud it is where she is, 0..1 — every noise it makes is played at this. */
@@ -366,6 +376,21 @@ export class Train {
   /** The stop it is standing at right now, or `null` while it moves. */
   stoppedAt(): number | null {
     return this.stoppedStop;
+  }
+
+  /** Is it on its way in to this stop, and close behind the train standing there? */
+  waitsFor(stop: number): boolean {
+    return this.stoppedStop === null && this.nextStop === stop && this.line.gapAhead(this) <= NEARLY_IN;
+  }
+
+  /** Is it time to shut the doors early, for the train behind to come in (`moveUp.ts`)? */
+  private movesUp(): boolean {
+    if (this.dwellRemaining > DWELL_SECONDS - LEAST_DWELL_SECONDS || this.playerRiding) return false;
+    const next = this.line.behind(this);
+    if (!next) return false;
+    const behind = next.playerRiding ? 'her' : next.seats.some((seat) => seat.taken === 'npc') ? 'children' : null;
+    // Getting on or off a train is all at once: nobody is ever half way.
+    return movesUp({ behind, waited: next.heldFor, boarding: false, offered: null });
   }
 
   /** True while she is aboard. */
@@ -508,6 +533,7 @@ export class Train {
     this.sinceToot += dt;
     if (this.dwellRemaining > 0) {
       this.dwellRemaining -= dt;
+      if (this.movesUp()) this.dwellRemaining = 0;
       if (this.dwellRemaining > 0) return;
       // Doors closing: off it goes, as soon as the line ahead lets it — and
       // until it actually moves it is still standing at this platform, where
@@ -539,6 +565,7 @@ export class Train {
     const gap = this.line.gapAhead(this);
     const forTheTrainAhead = Number.isFinite(gap) ? this.speedFor(gap - TRAIN_KEEPS_BACK, dt) : Infinity;
     this.speed = Math.min(forTheStation, forTheLine, forTheTrainAhead);
+    this.heldFor = this.speed <= 0 && this.stoppedStop === null && forTheTrainAhead <= 0 ? this.heldFor + dt : 0;
     // Standing still — at a platform, still standing at it: she may get on
     // (by standing there) and "Get off" stays on offer however long it waits.
     if (this.speed <= 0) return;

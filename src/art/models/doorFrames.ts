@@ -41,7 +41,7 @@
  * width, asked of the kit — and the post's outer face meets the wall's end
  * face back to back (opposite normals never fight).
  */
-import { modelPart } from '../../core/modelFile';
+import { modelPart, type ModelFile } from '../../core/modelFile';
 import { BufferAttribute, Color, Group, Matrix4, Mesh, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
@@ -120,6 +120,9 @@ interface KitStyle {
  */
 export const DOOR_FRAMES_GLB = modelPart('the doorway frames', doorframesUrl);
 
+/** The frames' model, here: from {@link DOOR_FRAMES_GLB}, and nowhere else. */
+export type DoorFrameKit = ModelFile<'the doorway frames'>;
+
 let decoded: Map<string, KitStyle> | null = null;
 
 function boundsOf(parts: readonly GlbPart[]): { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number } {
@@ -141,11 +144,9 @@ function boundsOf(parts: readonly GlbPart[]): { minX: number; maxX: number; minY
 }
 
 /** The kit, decoded once and measured — every figure below is read off it. */
-function kit(style: DoorFrameStyle): KitStyle {
+function kit(frames: DoorFrameKit, style: DoorFrameStyle): KitStyle {
   if (!decoded) {
-    const glb = DOOR_FRAMES_GLB.loaded;
-    if (!glb) throw new Error(`doorFrames: ${DOOR_FRAMES_GLB.name} have not loaded: the room's part in world/interiors.ts must need them`);
-    const parts = readGlbParts(glb.bytes());
+    const parts = readGlbParts(frames.bytes());
     decoded = new Map();
     for (const name of DOOR_FRAME_STYLES) {
       const prefix = `doorframe-${name}-`;
@@ -322,8 +323,8 @@ function bakeFrame(parts: readonly PlacedPart[], name: string): { body: Mesh; ra
  * local metres). Add `group` to the room; make it solid with
  * {@link doorFrameSolid}.
  */
-export function buildDoorFrame(style: DoorFrameStyle, opening: DoorOpening): DoorFrame {
-  const k = kit(style);
+export function buildDoorFrame(frames: DoorFrameKit, style: DoorFrameStyle, opening: DoorOpening): DoorFrame {
+  const k = kit(frames, style);
   const group = new Group();
   group.name = `doorframe.${style}`;
   // Each post's inner face on its gap edge: the left post's +X face, the

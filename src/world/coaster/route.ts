@@ -10,8 +10,9 @@ import { type RouteBrief, type SolvedRailRoute } from '../rail/generate';
  *
  * A closed loop in the park's middle, elevated so it flies over lawns, paths,
  * stalls and the train, and steered *horizontally* around the two things too
- * tall to fly over — the castle and the ferris wheel. The height profile is
- * seeded hills over a cruise floor, with a dip to boarding height at the
+ * tall to fly over — the castle and the ferris wheel. Its heights are one
+ * gentle line of long soft waves over a cruise floor (`comfort.ts`,
+ * `procgen/world/coaster/gentleProfile.ts`), down to boarding height at the
  * station, which sits beside the old rail racer stall: that booth is now the
  * way onto the real ride.
  *
@@ -40,16 +41,6 @@ import { type RouteBrief, type SolvedRailRoute } from '../rail/generate';
  * track end to end and **rejects a piece that hits something** rather than
  * placing it and smoothing afterwards. There is no post-hoc smoothing step to
  * undo the avoidance, because avoidance is a precondition of a piece existing.
- *
- * ### What stayed
- *
- * The vertical pipeline, which was always the well-tested half: cruise floor,
- * seeded hills, the station carve, and the repair loop that measures the built
- * curve and lifts control points under any sag. It is unchanged in substance,
- * but it is now authored **along arc length** instead of along bearing. That
- * deletes a whole class of bug rather than fixing one: the carve used to have
- * to convert a bearing window into metres at an assumed radius, and got it
- * wrong for a station pulled further out. Arc length is already metres.
  */
 
 /** Cruise floor: above trees (~4 m), garlands (≤5.2 m) and the train (2.6 m). */

@@ -1,6 +1,6 @@
 import { Group, Vector3, type Camera, type Object3D } from 'three';
 import { KID_HAND_DROP } from '../art/models/kid';
-import { balloonKindFromItemId, bulkOf, createBalloon, TOY_BALLOONS_GLB } from '../art/models/balloons';
+import { balloonKindFromItemId, bulkOf, createBalloon, TOY_BALLOONS_GLB, type ToyBalloons } from '../art/models/balloons';
 import { arrive } from '../core/arrivals';
 import type { AssetHandle } from '../art/style/asset';
 import { disposeTree } from '../art/style/materials';
@@ -167,16 +167,24 @@ export class HeldBalloons {
     return umbrella < 0.05 && (riding || snowArm.taken || model.holdAnchor.children.some(isShown)) ? -1 : 1;
   }
 
+  /** She has some, and what they are drawn with is on its way. */
+  private waiting = false;
+
   private sync(state: GameState): void {
-    if (!TOY_BALLOONS_GLB.loaded) {
-      // None can be drawn yet, only if the start could not get them: they join her when they are here.
-      if (state.inventory.some(isHeldBalloon) && !TOY_BALLOONS_GLB.fetching) {
+    const toys = TOY_BALLOONS_GLB.loaded;
+    if (!toys) {
+      // None can be drawn yet: they join her when they are here.
+      if (state.inventory.some(isHeldBalloon) && !this.waiting) {
+        this.waiting = true;
         TOY_BALLOONS_GLB.load().then(
           () => {
+            this.waiting = false;
             this.sync(gameStore.get());
             for (const { handle } of this.held) arrive(handle.root);
           },
-          () => undefined,
+          () => {
+            this.waiting = false;
+          },
         );
       }
       return;
@@ -194,7 +202,7 @@ export class HeldBalloons {
     }
     for (const item of owned) {
       if (this.held.some((entry) => entry.uid === item.uid)) continue;
-      const made = makeBalloon(item.id);
+      const made = makeBalloon(toys, item.id);
       if (!made) continue;
       const seed = hashSeed(item.uid);
       const body = new TetheredBalloon({ ...made.size, string: HELD_STRING + Math.sin(seed * 5) * STRING_VARIES }, seed);
@@ -223,9 +231,9 @@ function disposeHeld({ handle }: Held): void {
 }
 
 /** A balloon with no string of its own, stood on its knot, and how big it is. */
-function makeBalloon(id: string): { handle: AssetHandle; size: Omit<BalloonSize, 'string'> } | null {
+function makeBalloon(toys: ToyBalloons, id: string): { handle: AssetHandle; size: Omit<BalloonSize, 'string'> } | null {
   const kind = balloonKindFromItemId(id);
-  return kind && { handle: createBalloon(kind, { includeString: false }), size: bulkOf(kind) };
+  return kind && { handle: createBalloon(toys, kind, { includeString: false }), size: bulkOf(kind) };
 }
 
 /** Owned, not tucked away, and actually a balloon. */
