@@ -30,6 +30,8 @@ export interface RideSeat {
   over?(): void;
   /** When the flash is to go, seconds from the start and no sooner than `earliest`, for what is in the sky by then; `her`: where her face is across the picture. */
   flashAt?(earliest: number, lens: PerspectiveCamera, her: number): number;
+  /** Whoever else on it `blocks` says is in the way, by the middle of her head, is not drawn; `null`: everybody is. */
+  makeRoom?(blocks: ((head: Vector3) => boolean) | null): void;
   /** Everything that must be in the photo for {@link SelfieHost.taken} to hear of it, shown or not. */
   sky?(shown: boolean): void;
 }

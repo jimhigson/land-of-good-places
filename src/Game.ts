@@ -2531,7 +2531,7 @@ export class Game {
         ride?.settle?.(true);
         const selfie = new Selfie({
           player: inGame?.subject ?? this.player,
-          ...(ride ? { seat: { ...RIDE_LENSES[ride.kind], holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder), over: () => ride.settle?.(false), ...(ride.sky ? skyBehindHer(ride.sky) : {}) } } : {}),
+          ...(ride ? { seat: { ...RIDE_LENSES[ride.kind], holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder), over: () => (this.world.npcs.makeRoom(null), ride.settle?.(false)), makeRoom: (blocks) => this.world.npcs.makeRoom(blocks), ...(ride.sky ? skyBehindHer(ride.sky) : {}) } } : {}),
           // The ferris wheel draws the one in her car itself, and no pet drives a dodgem.
           companions: () => (inGame ? [] : ride?.kind === 'ferris' ? this.parade.companions.filter(({ uid }) => uid !== this.parade.frontOfLine()?.uid) : this.parade.companions),
           others: () => this.world.npcs.all.map((child) => ({ feet: child.position, height: child.drawnTop })),

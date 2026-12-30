@@ -45,6 +45,8 @@ const COME_ROUND = 1.5;
 const ARM_OUT = 0.42;
 const AT_PHONE = 0.85;
 const INTO_PHONE = 0.45;
+/** Nobody on a ride with her is drawn whose head is this near the line from her face to the lens, or this far past the lens, metres. */
+const ROOM = { beside: 1.05, past: 0.75 } as const;
 /** A lowered lens is no further than this below level with her face, degrees. */
 const LEAST_UP = 4;
 /** By this much of the way into it the phone is out of the view, below and behind the lens. */
@@ -307,6 +309,8 @@ export class Selfie {
     this.t += dt;
     this.clock += dt;
     this.along = this.phase === 'home' ? Math.max(0, this.leftAt - this.t / GO_HOME) : this.phase === 'pose' ? Math.min(1, this.t / COME_ROUND) : 1;
+    // Through her own eyes, before the view turns to whoever sits beside the phone.
+    this.seat?.makeRoom?.(this.along > (this.seat.from === 'eyes' ? 0.12 : INTO_PHONE) ? this.blocks : null);
     if (this.phase === 'pose' && this.t >= this.flashAt) this.enter('flash');
     if (this.phase === 'flash') {
       const up = this.t / FLASH_IN;
@@ -390,6 +394,17 @@ export class Selfie {
     this.holdLens({ turn: seat.turn ?? 0, reach: (seat.reach ?? REACHES[1]) * this.size, score: 0 });
     if (seat.from === 'outside') this.glide.start(this.homeView.of(this.host.home(), group), this.face);
   }
+
+  /** Whether whoever has her head there is between the lens and her face, or so close to the lens as to be all there is. Behind her she is in the picture. */
+  private readonly blocks = (head: Vector3): boolean => {
+    const { size } = this;
+    const to = WAY.copy(this.lens.position).sub(this.face);
+    const far = to.length();
+    const from = SPOT.copy(head).sub(this.face);
+    const along = from.dot(to.divideScalar(far));
+    if (along < far * 0.3 || along > far + ROOM.past * size) return false;
+    return from.addScaledVector(to, -along).length() < ROOM.beside * size;
+  };
 
   /** The flash goes when there is something in the sky of the photo. */
   private waitForSky(): void {
@@ -850,6 +865,7 @@ const ROUND_THE_LENS: readonly (readonly [number, number])[] = [
 ];
 const ASIDE = new Vector3();
 const SPOT = new Vector3();
+const WAY = new Vector3();
 const TURN = new Quaternion();
 const AT = new Vector3();
 const LOOK = new Matrix4();
