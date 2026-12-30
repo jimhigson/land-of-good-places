@@ -1002,12 +1002,12 @@ const WALL_HEIGHT = 2 * COURSE_HEIGHT;
 const WALL_HALF_THICKNESS = 0.35;
 /**
  * How far the wall's faces run on under the grass. The stone is straight
- * between two sections while the ground under it curves with the planet and
- * the waves; the most the drawn ground rises over the wall's foot anywhere is
- * a few centimetres (measured: `check:boundary-wall`), so
- * this is margin, and nothing of it is a face anyone sees.
+ * between two sections while the ground under it curves with the hills: in a
+ * hollow it stood 0.26 m over the grass between two of them (seed 5, by
+ * (-3.9, -96.7), 30 Dec 2026), and 0.2 m of footing left a slit of daylight
+ * there (`check:boundary-wall`). Nothing of it is a face anyone sees.
  */
-const WALL_FOOTING = 0.2;
+const WALL_FOOTING = 0.32;
 /** Spacing of the dense line the sections are picked from, metres. */
 const WALL_LINE_STEP = 0.25;
 /** Longest the stone runs straight between two sections, metres. */
