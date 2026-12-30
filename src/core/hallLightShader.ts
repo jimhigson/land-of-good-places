@@ -1,4 +1,4 @@
-import { Matrix4, ShaderChunk, ShaderLib, Vector4 } from 'three';
+import { HalfFloatType, LinearFilter, Matrix4, RGFormat, ShaderChunk, ShaderLib, Vector4, WebGLRenderTarget } from 'three';
 
 /**
  * **The dark hall in the castle, lit by spotlights only** (Jim, 30 December
@@ -20,6 +20,8 @@ import { Matrix4, ShaderChunk, ShaderLib, Vector4 } from 'three';
 
 /** The most spotlights in one picture. */
 export const HALL_SPOTS = 18;
+/** The most of them whose light somebody's shadow falls in. */
+export const HALL_CASTS = 2;
 
 /** three asks a uniform's value for a clone of itself: this one hands over itself. */
 function shared<T extends { clone(): unknown }>(value: T): T {
@@ -27,6 +29,11 @@ function shared<T extends { clone(): unknown }>(value: T): T {
   return value;
 }
 const four = (): Vector4 => shared(new Vector4());
+
+/** How wide one knight's half of {@link hallShade} is. */
+const SHADE_SIZE = 256;
+/** Who stands in the light, as his lamp sees him: made here, as every material must know it from the start. */
+export const hallShade = new WebGLRenderTarget(SHADE_SIZE * HALL_CASTS, SHADE_SIZE, { format: RGFormat, type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false });
 
 /** All in the hall's own frame, metres: x along it, y up from the castle's floor. */
 export const hallLight = {
@@ -46,6 +53,12 @@ export const hallLight = {
   spot: Array.from({ length: HALL_SPOTS }, four),
   /** Which way it points, and the cosine of half its spread. */
   way: Array.from({ length: HALL_SPOTS }, four),
+  /** x, y: which spotlights have somebody standing in them: under 0 for none. z: how high the stage is that they shine on, and not past its edge into the trench. */
+  cast: shared(new Vector4(-1, -1, 0, 0)),
+  /** To what each of those sees: across and up it, 1 at its edge for each metre away; and how far away. */
+  castTo: Array.from({ length: HALL_CASTS }, () => shared(new Matrix4())),
+  /** The picture of who stands in them, side by side: how much of him is there, and that times how far from the lamp (`castleShow/KnightShadows.ts`). */
+  shade: [shared(hallShade.texture)],
 } as const;
 
 /** What is left where no lamp reaches: enough to make her and the cars out by. */
@@ -63,6 +76,20 @@ uniform vec4 hallLow;
 uniform vec4 hallDoors;
 uniform vec4 hallSpot[${HALL_SPOTS}];
 uniform vec4 hallWay[${HALL_SPOTS}];
+uniform vec4 hallCast;
+uniform mat4 hallCastTo[${HALL_CASTS}];
+uniform highp sampler2D hallShade[1];
+float hallShadow(const in mat4 to, const in float nth, const in vec3 at) {
+  vec3 c = (to * vec4(at, 1.0)).xyz;
+  vec2 on = c.xy / c.z * 0.5 + 0.5;
+  if (c.z <= 0.0 || on.x < 0.02 || on.x > 0.98 || on.y < 0.02 || on.y > 0.98) return 0.0;
+  on.x = (on.x + nth) * ${(1 / HALL_CASTS).toFixed(3)};
+  const vec2 off = vec2(${(1 / HALL_CASTS).toFixed(3)}, 1.0) * 0.006;
+  vec2 seen = textureLod(hallShade[0], on, 0.0).rg + textureLod(hallShade[0], on + off, 0.0).rg + textureLod(hallShade[0], on - off, 0.0).rg
+    + textureLod(hallShade[0], on + vec2(off.x, -off.y), 0.0).rg + textureLod(hallShade[0], on - vec2(off.x, -off.y), 0.0).rg;
+  if (seen.x < 0.5) return 0.0;
+  return smoothstep(1.3, 3.7, seen.x) * smoothstep(0.1, 0.25, c.z - seen.y / seen.x);
+}
 `;
 
 /**
@@ -70,6 +97,7 @@ uniform vec4 hallWay[${HALL_SPOTS}];
  *   outwards, is the doorway's own side or its door's inner face: it is the hall's while the doors are shut.
  * - A lamp's light has a bright round middle and a soft skirt, and falls whole on
  *   what faces it at all, as the cartoon shading elsewhere does.
+ * - A knight's shadow takes nearly all of his own lamp's light, and nothing of any other.
  */
 const LIGHT = /* glsl */ `
 #if defined( RE_Direct )
@@ -98,6 +126,9 @@ if (hallNow.x > 0.0) {
       float hallEdge = hallWay[i].w;
       if (hallMid > hallEdge - 0.14) {
         float hallPool = 0.08 * smoothstep(hallEdge - 0.14, hallEdge + 0.02, hallMid) + 0.92 * smoothstep(hallEdge, hallEdge + 0.012, hallMid);
+        if (i == int(hallCast.x) || i == int(hallCast.y)) hallPool *= smoothstep(hallCast.z - 0.5, hallCast.z - 0.1, hallUp);
+        if (i == int(hallCast.x)) hallPool *= 1.0 - 0.94 * hallShadow(hallCastTo[0], 0.0, hallAt);
+        else if (i == int(hallCast.y)) hallPool *= 1.0 - 0.94 * hallShadow(hallCastTo[1], 1.0, hallAt);
         hallLit += ${LAMP} * hallSpot[i].w * hallPool * smoothstep(-0.05, 0.3, dot(hallFacing, hallRay) / hallGone) * smoothstep(8.0, 4.0, hallGone);
       }
     }
@@ -131,6 +162,9 @@ export function teachHallLight(): void {
       hallDoors: { value: hallLight.doors },
       hallSpot: { value: hallLight.spot },
       hallWay: { value: hallLight.way },
+      hallCast: { value: hallLight.cast },
+      hallCastTo: { value: hallLight.castTo },
+      hallShade: { value: hallLight.shade },
     });
   }
 }

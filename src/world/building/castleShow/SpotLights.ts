@@ -9,6 +9,8 @@ import { PLANET_RADIUS } from '../../geo/Geo';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X, CASTLE_WALL_HEIGHT } from '../cruiserWindow';
 import { castleToWorld } from '../layout';
 import type { Seen } from './Copies';
+import { KnightShadows } from './KnightShadows';
+import type { Knights } from './Knights';
 import type { CastlePass } from './pass';
 
 /** One lamp under the roof, castle-local: where it hangs, and what it is turned to. */
@@ -53,12 +55,13 @@ export class SpotLights {
   /** How bright each lamp is now, 0 to 1. */
   readonly levels: Float32Array;
   readonly lamps: readonly LampSpot[];
+  readonly shadows = new KnightShadows();
   private readonly beams: InstancedMesh;
   private readonly at: readonly Vector3[];
   private readonly way: readonly Vector3[];
   private readonly reach: readonly Sphere[];
 
-  constructor(into: Group, pass: CastlePass, lamps: readonly LampSpot[], trench: { readonly half: number; readonly low: number }) {
+  constructor(into: Group, pass: CastlePass, lamps: readonly LampSpot[], trench: { readonly half: number; readonly low: number; readonly stage: number }) {
     if (lamps.length + 1 > HALL_SPOTS) throw new Error(`castleShow: ${lamps.length} lamps, and the shader has room for ${HALL_SPOTS}, hers among them`);
     this.lamps = lamps;
     this.levels = new Float32Array(lamps.map(({ knight }) => (knight === undefined ? ALONE : 0)));
@@ -100,6 +103,7 @@ export class SpotLights {
       const hole = CASTLE_WINDOWS.find((each) => each.wall === wall);
       return hole ? (hole.minZ + hole.maxZ) / 2 : 0;
     };
+    hallLight.cast.z = trench.stage;
     hallLight.doors.set(doorway('west'), doorway('east'), (WINDOW_HEAD_Y - WINDOW_SILL_Y) / 2 + 0.05, bend);
   }
 
@@ -124,7 +128,8 @@ export class SpotLights {
   private onHer = 0;
 
   /** The hall is in the picture about to be drawn, as `eye` (in the root's frame) sees it: `open`, how far its doors stand open, in the doorways' order. */
-  shine(seen: Seen, eye: Vector3, open: (doorway: number) => number): void {
+  shine(seen: Seen, eye: Vector3, open: (doorway: number) => number, knights: Knights): void {
+    this.shadows.none();
     const bright = this.beams.geometry.getAttribute('bright') as InstancedBufferAttribute;
     let lit = 0;
     this.lamps.forEach((lamp, i) => {
@@ -135,6 +140,7 @@ export class SpotLights {
       const way = this.way[i]!;
       hallLight.spot[lit]!.set(x, y, z, level * lamp.bright);
       hallLight.way[lit]!.set(way.x, way.y, way.z, Math.cos(lamp.spread));
+      if (lamp.knight !== undefined) this.shadows.add(lamp.knight, lit, this.at[i]!, way, lamp.spread, knights.bodyAt[lamp.knight]!, knights.armAt[lamp.knight]!);
       lit += 1;
     });
     bright.needsUpdate = true;
@@ -157,12 +163,13 @@ export class SpotLights {
 }
 
 /** The hall's light, on while `park` is drawn with the hall in it and at no other time. */
-export function hallLitIn(park: Scene, drawn: () => boolean): void {
+export function hallLitIn(park: Scene, drawn: () => boolean, shadows: KnightShadows | null): void {
   const before = park.onBeforeRender.bind(park);
   const after = park.onAfterRender.bind(park);
   park.onBeforeRender = (...picture): void => {
     before(...picture);
     hallLight.now.x = drawn() ? 1 : 0;
+    shadows?.draw(picture[0]);
   };
   park.onAfterRender = (...picture): void => {
     after(...picture);

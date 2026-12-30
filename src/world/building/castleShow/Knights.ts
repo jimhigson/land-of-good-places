@@ -43,8 +43,9 @@ export class Knights {
   private readonly stood: readonly Matrix4[];
   private readonly bodies: Copies;
   private readonly arms: Copies;
-  private readonly bodyAt: readonly Matrix4[];
-  private readonly armAt: readonly Matrix4[];
+  /** Where each one's body and his waving arm are, in the root's frame. */
+  readonly bodyAt: readonly Matrix4[];
+  readonly armAt: readonly Matrix4[];
 
   /** How far up each one's arm is, 0 to 1, and how far into his wave he is. */
   readonly up: Float32Array;

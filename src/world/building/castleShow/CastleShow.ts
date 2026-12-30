@@ -149,7 +149,7 @@ export class CastleShow {
     });
     for (const mesh of this.sections) mesh.userData[NOT_IN_SHADOW_MAP] = true;
     this.root.add(...this.sections);
-    this.lights = new SpotLights(this.root, pass, lamps, { half: SHOW_STAGE_GAP, low: SHOW_TRENCH_Y });
+    this.lights = new SpotLights(this.root, pass, lamps, { half: SHOW_STAGE_GAP, low: SHOW_TRENCH_Y, stage: SHOW_STAGE_Y });
     const toRoot = new Matrix4().copy(this.root.matrixWorld).invert();
     const suits = suitSpots(pass);
     this.suitsAt = suits.map(({ x, z, yaw }) => standing(new Vector3(x, SHOW_STAGE_Y + PLINTH, z), 1, toRoot).multiply(_place.makeRotationY(yaw)));
@@ -180,7 +180,7 @@ export class CastleShow {
 
   /** Its light and its dark are only in pictures of the park, and only in those it is in. */
   lightIn(park: Scene): void {
-    hallLitIn(park, () => this.root.visible && this.posed);
+    hallLitIn(park, () => this.root.visible && this.posed, this.lights?.shadows ?? null);
   }
 
   /** Puts it in the scene for this picture, or takes it out. Before the picture is drawn. */
@@ -196,7 +196,7 @@ export class CastleShow {
     const seen = _seen.by(camera, this.root.matrixWorld);
     this.knights?.pose(_p.setFromMatrixPosition(camera.matrixWorld), seen);
     this.suits?.pose(this.suitsAt, seen);
-    this.lights?.shine(seen, this.root.worldToLocal(_p.setFromMatrixPosition(camera.matrixWorld)), this.openness);
+    if (this.knights) this.lights?.shine(seen, this.root.worldToLocal(_p.setFromMatrixPosition(camera.matrixWorld)), this.openness, this.knights);
     this.posed = true;
     for (const mesh of this.sections) mesh.visible = seen.frustum.intersectsBox(mesh.geometry.boundingBox!);
   }
@@ -619,7 +619,7 @@ function lampSpots(pass: CastlePass): LampSpot[] {
     return { x: from, y: BEAM_LOW, z: pass.zAt(from) + off, at: new Vector3(x, y, z), ...look };
   };
   return [
-    ...knightSpots(pass).map(({ x, z }, i) => lamp(x * pass.along, -0.55 * Math.sign(z - pass.zAt(x)), x, z, SHOW_STAGE_Y + 1.25, { spread: 0.34, bright: 1.7, knight: i })),
+    ...knightSpots(pass).map(({ x, z }, i) => lamp(x * pass.along, FRONT_ROW * Math.sign(z - pass.zAt(x)), x, z, SHOW_STAGE_Y + 1.3, { spread: 0.52, bright: 1.7, knight: i })),
     ...suitSpots(pass).map(({ x, z }) => lamp(x * pass.along, -0.55 * Math.sign(z - pass.zAt(x)), x, z, SHOW_STAGE_Y + 1.35, { spread: 0.3, bright: 0.38 })),
     ...([
       [-1.4, 6.8, 1.2, 0.36],
