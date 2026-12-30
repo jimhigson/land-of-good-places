@@ -127,6 +127,9 @@ export const EYE_VARIANT_COUNT = EYE_VARIANTS.length + 1;
 /** The variant index reserved for Ethan's family-requested blue eyes. */
 export const BLUE_EYE_VARIANT = EYE_VARIANTS.indexOf(ART.kidEyeBlue) + 1;
 
+/** The same of brown eyes. */
+export const BROWN_EYE_VARIANT = EYE_VARIANTS.indexOf(ART.kidEyeBrown) + 1;
+
 /** How many of the biggest parts cast a shadow. Head, body and bag. */
 const SHADOW_CASTER_PARTS = 3;
 

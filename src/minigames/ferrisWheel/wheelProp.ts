@@ -87,6 +87,8 @@ export interface FerrisWheelProp {
    * ride, which draws this same wheel, on these same legs, with her car on it.
    */
   setVisible(visible: boolean): void;
+  /** What goes round, as balls a camera cannot see past, in the world (`SpaceWheel.hides`). */
+  hides(): { readonly at: Vector3; readonly radius: number }[];
   /** Stands `target` in the hub: the wheel's own frame, axle `X`, in the park. */
   poseAtHub(target: Object3D): void;
   /** The car at, or nearest, the launch pad now: the one she gets into. */
@@ -263,6 +265,8 @@ export function createFerrisWheelProp(
     setVisible(visible: boolean): void {
       space.setVisible(visible);
     },
+
+    hides: space.hides,
 
     poseAtHub(target: Object3D): void {
       space.root.updateWorldMatrix(true, false);

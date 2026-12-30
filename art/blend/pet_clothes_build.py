@@ -1,5 +1,10 @@
 """Builds the pets' clothes and saves ``art/blend/pet_clothes.blend``.
 
+**These scripts no longer make the shipped file.** The hats are Sculta's now
+(``art/sculta/pet_hats.sculta``), and the coats, dresses and shoes in
+``src/art/assets/petClothes.glb`` have since had their linings taken out
+(``scripts/lighten-pet-clothes.mts``). Kept as the record of how those were shaped.
+
     blender --background --factory-startup --python-exit-code 1 \
         --python art/blend/pet_clothes_build.py
 

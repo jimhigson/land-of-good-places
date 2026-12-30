@@ -77,7 +77,9 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'libraryDen.glb': 100,
   'logFlume.glb': 260,
   'parachutePack.glb': 200,
-  'petClothes.glb': 224,
+  'petClothes.glb': 180,
+  // Sculta writes 32-bit positions and normals.
+  'petHats.glb': 60,
   // In the starting download, and quantized (`art/blend/glb_quantize.py`).
   'pets.glb': 112,
   'olderRoom.glb': 95,
@@ -103,7 +105,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   // Thirty-one props; the sandwich heap and tower, the rainbow and the toy
   // wheel are the heavy ones.
   'storyProps.glb': 480,
-  'toyBalloons.glb': 100,
+  // The snake is its own whole skin, where the others share one: 27 KB of it.
+  'toyBalloons.glb': 125,
   'welcomeSign.glb': 150,
   // Sculta writes 32-bit positions and normals; each wheel is one mesh, placed twice.
   'wheelchair.glb': 160,

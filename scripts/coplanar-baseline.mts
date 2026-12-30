@@ -13,7 +13,7 @@
  * `seams` is how many distinct **facings** the two share on the worst single
  * seed, and on the worst single pair of real objects folded into the key. Two
  * objects can meet pointing more than one way, and two different objects can
- * share a path — `hotel.wall` appears twice below, because both meshes are
+ * share a path, because both meshes are
  * called that — so without a count a third wall joining an existing key would
  * pass in silence. Facings 15° or less apart are one facing: a surface that
  * bends is not two ways of meeting. A model the park builds twice is not two
@@ -41,23 +41,13 @@ export interface BaselineEntry {
 export const COPLANAR_BASELINE: Readonly<Record<string, BaselineEntry>> = {
   "castle.hall|the-big-building-inside/building-shell/building-shell-floor-1/castle-decor-1/castle-furniture-1/castle.feastTable/table-legs|the-big-building-inside/building-shell/building-shell-floor-1/castle-decor-1/castle-furniture-1/castle.feastTable/table-top/<Mesh:BufferGeometry>": { area: 8.3160, seams: 1, fighting: false },
   "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.bed/bed-mattress|the-land-hotel-inside/hotel:hotel.suite/hotel.napBlanket/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>": { area: 5.9577, seams: 1, fighting: false },
-  "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.wall|the-land-hotel-inside/hotel:hotel.lobby/hotel.wall": { area: 4.4500, seams: 3, fighting: true },
-  "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.artwork/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.lobby/hotel.wall": { area: 3.7500, seams: 1, fighting: false },
   "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.column/<Mesh:CylinderGeometry>/<Mesh:CylinderGeometry>|the-land-hotel-inside/hotel:hotel.lobby/hotel.column/<Mesh:CylinderGeometry>/<Mesh:CylinderGeometry>": { area: 3.0179, seams: 1, fighting: false },
   "castle.roof|the-big-building-inside/building-shell/building-shell-floor-2/castle-decor-2/castle-roof-burrows-2/castle-roof-burrow-mounds-2|the-big-building-inside/building-shell/building-shell-floor-2/castle-decor-2/castle-roof-burrows-2/castle-roof-burrow-mouths-2": { area: 2.9668, seams: 1, fighting: false },
   "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.artwork/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.lobby/hotel.artwork/<Mesh:PlaneGeometry>": { area: 2.2800, seams: 1, fighting: false },
   "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.column/<Mesh:CylinderGeometry>|the-land-hotel-inside/hotel:hotel.lobby/hotel.column/<Mesh:CylinderGeometry>": { area: 2.0203, seams: 1, fighting: true },
-  "hotel.breakfast|the-land-hotel-inside/hotel:hotel.breakfast/hotel.artwork/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.breakfast/hotel.wall": { area: 1.9200, seams: 1, fighting: false },
-  "hotel.garden|the-land-hotel-inside/hotel:hotel.garden/hotel.artwork/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.garden/hotel.wall": { area: 1.9200, seams: 1, fighting: false },
   "castle.hall|the-big-building-inside/building-shell/building-shell-floor-1/castle-decor-1/castle-paintings-1/castle-painting-1-dragon/<Mesh:BufferGeometry>|the-big-building-inside/building-shell/building-shell-floor-1/castle-decor-1/castle-paintings-1/castle-painting-1-dragon/<Mesh:PlaneGeometry>": { area: 1.8750, seams: 1, fighting: false },
   "castle.mall|the-big-building-inside/building-shell/building-shell-floor-0/castle-decor-0/castle-paintings-0/castle-painting-0-knight/<Mesh:BufferGeometry>|the-big-building-inside/building-shell/building-shell-floor-0/castle-decor-0/castle-paintings-0/castle-painting-0-knight/<Mesh:PlaneGeometry>": { area: 1.8750, seams: 1, fighting: false },
   "castle.mall|the-big-building-inside/building-shell/building-shell-floor-0/castle-decor-0/castle-paintings-0/castle-painting-0-lady/<Mesh:BufferGeometry>|the-big-building-inside/building-shell/building-shell-floor-0/castle-decor-0/castle-paintings-0/castle-painting-0-lady/<Mesh:PlaneGeometry>": { area: 1.8750, seams: 1, fighting: false },
-  "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.artwork/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.suite/hotel.wall": { area: 1.7250, seams: 1, fighting: false },
-  "hotel.garden|the-land-hotel-inside/hotel:hotel.garden/hotel.wall|the-land-hotel-inside/hotel:hotel.garden/hotel.wall": { area: 1.6000, seams: 3, fighting: true },
-  "hotel.ocean|the-land-hotel-inside/hotel:hotel.ocean/hotel.wall|the-land-hotel-inside/hotel:hotel.ocean/hotel.wall": { area: 1.5500, seams: 3, fighting: true },
-  "hotel.corridor|the-land-hotel-inside/hotel:hotel.corridor/hotel.wall|the-land-hotel-inside/hotel:hotel.corridor/hotel.wall": { area: 1.5000, seams: 3, fighting: true },
-  "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.wall|the-land-hotel-inside/hotel:hotel.suite/hotel.wall": { area: 1.5000, seams: 2, fighting: true },
-  "hotel.breakfast|the-land-hotel-inside/hotel:hotel.breakfast/hotel.wall|the-land-hotel-inside/hotel:hotel.breakfast/hotel.wall": { area: 1.5000, seams: 3, fighting: true },
   "hotel.breakfast|the-land-hotel-inside/hotel:hotel.breakfast/hotel.artwork/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.breakfast/hotel.artwork/<Mesh:PlaneGeometry>": { area: 1.1700, seams: 1, fighting: false },
   "hotel.garden|the-land-hotel-inside/hotel:hotel.garden/hotel.artwork/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.garden/hotel.artwork/<Mesh:PlaneGeometry>": { area: 1.1700, seams: 1, fighting: false },
   "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.artwork/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.suite/hotel.artwork/<Mesh:PlaneGeometry>": { area: 1.0200, seams: 1, fighting: false },
@@ -65,7 +55,6 @@ export const COPLANAR_BASELINE: Readonly<Record<string, BaselineEntry>> = {
   "castle.mall|the-big-building-inside/building-shell/building-shell-floor-0/corner-pillars|the-big-building-inside/building-shell/building-shell-floor-0/trim-0": { area: 0.6724, seams: 1, fighting: true },
   "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel:lobby/overhang/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.lobby/hotel:lobby/overhang/hotel.bridgeRailing/bridge-rail-plinth": { area: 0.5702, seams: 2, fighting: true },
   "castle.hall|the-big-building-inside/building-shell/building-shell-floor-1/castle-decor-1/castle-furniture-1/castle.bench/bench-plank|the-big-building-inside/building-shell/building-shell-floor-1/castle-decor-1/castle-furniture-1/castle.bench/bench-plank/<Mesh:BufferGeometry>": { area: 0.4517, seams: 2, fighting: false },
-  "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.wall|the-land-hotel-inside/hotel:hotel.lobby/hotel:lobby/overhang/hotel.sconce/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>": { area: 0.4400, seams: 1, fighting: false },
   "castle.hall|the-big-building-inside/building-shell/building-shell-floor-1/lift-alcove/hotel.liftDial/lift-dial|the-big-building-inside/building-shell/building-shell-floor-1/lift-alcove/hotel.liftDial/lift-dial-face": { area: 0.3652, seams: 1, fighting: false },
   "castle.mall|the-big-building-inside/building-shell/building-shell-floor-0/lift-alcove/hotel.liftDial/lift-dial|the-big-building-inside/building-shell/building-shell-floor-0/lift-alcove/hotel.liftDial/lift-dial-face": { area: 0.3652, seams: 1, fighting: false },
   "castle.roof|the-big-building-inside/building-shell/building-shell-floor-2/lift-alcove/hotel.liftDial/lift-dial|the-big-building-inside/building-shell/building-shell-floor-2/lift-alcove/hotel.liftDial/lift-dial-face": { area: 0.3652, seams: 1, fighting: false },
@@ -74,16 +63,10 @@ export const COPLANAR_BASELINE: Readonly<Record<string, BaselineEntry>> = {
   "hotel.garden|the-land-hotel-inside/hotel:hotel.garden/lift-alcove/hotel.liftDial/lift-dial|the-land-hotel-inside/hotel:hotel.garden/lift-alcove/hotel.liftDial/lift-dial-face": { area: 0.3652, seams: 1, fighting: false },
   "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/lift-alcove/hotel.liftDial/lift-dial|the-land-hotel-inside/hotel:hotel.lobby/lift-alcove/hotel.liftDial/lift-dial-face": { area: 0.3652, seams: 1, fighting: false },
   "hotel.ocean|the-land-hotel-inside/hotel:hotel.ocean/lift-alcove/hotel.liftDial/lift-dial|the-land-hotel-inside/hotel:hotel.ocean/lift-alcove/hotel.liftDial/lift-dial-face": { area: 0.3652, seams: 1, fighting: false },
-  "hotel.lobby|the-land-hotel-inside/hotel:hotel.lobby/hotel.sconce/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.lobby/hotel.wall": { area: 0.3300, seams: 2, fighting: false },
   "garden|anchor-plots/anchor:hotel/the-land-hotel-outside/hotel.tower/tower-door-jamb/<Mesh:BufferGeometry>|anchor-plots/anchor:hotel/the-land-hotel-outside/hotel.tower/tower-main/<Mesh:BufferGeometry>": { area: 0.3261, seams: 1, fighting: true },
   "hotel.breakfast|the-land-hotel-inside/hotel:hotel.breakfast/hotel.breakfastTable/table-leg|the-land-hotel-inside/hotel:hotel.breakfast/hotel.breakfastTable/table-top/<Mesh:BufferGeometry>": { area: 0.2762, seams: 1, fighting: false },
   "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.napBlanket/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.suite/hotel.napBlanket/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>": { area: 0.2700, seams: 2, fighting: true },
   "hotel.corridor|the-land-hotel-inside/hotel:hotel.corridor/hotel.yoursDoor/door-leaf/<Mesh:BufferGeometry>|the-land-hotel-inside/hotel:hotel.corridor/hotel.yoursDoor/door-plaque/<Mesh:BufferGeometry>": { area: 0.2303, seams: 1, fighting: false },
-  "hotel.garden|the-land-hotel-inside/hotel:hotel.garden/hotel.sconce/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.garden/hotel.wall": { area: 0.2200, seams: 2, fighting: false },
-  "hotel.corridor|the-land-hotel-inside/hotel:hotel.corridor/hotel.sconce/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.corridor/hotel.wall": { area: 0.2200, seams: 1, fighting: false },
-  "hotel.ocean|the-land-hotel-inside/hotel:hotel.ocean/hotel.sconce/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.ocean/hotel.wall": { area: 0.2200, seams: 1, fighting: false },
-  "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.sconce/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.suite/hotel.wall": { area: 0.2200, seams: 2, fighting: false },
-  "hotel.breakfast|the-land-hotel-inside/hotel:hotel.breakfast/hotel.sconce/<Mesh:BoxGeometry>/<Mesh:BoxGeometry>|the-land-hotel-inside/hotel:hotel.breakfast/hotel.wall": { area: 0.2200, seams: 1, fighting: false },
   "hotel.suite|the-land-hotel-inside/hotel:hotel.suite/hotel.petBed/petbed-blanket/<Mesh:BufferGeometry>|the-land-hotel-inside/hotel:hotel.suite/hotel.petBed/petbed-bolster": { area: 0.1855, seams: 1, fighting: false },
   "garden|entrance/cat-bus-arrival/cat-bus/chassis/cat-bus-step/<Mesh:RoundedBoxGeometry>|entrance/cat-bus-arrival/cat-bus/chassis/cat-bus-step/cat-bus-step-tread": { area: 0.1787, seams: 13, fighting: true },
   "castle.hall|the-big-building-inside/building-shell/building-shell-floor-1/lift-alcove/hotel.liftDoors/lift-door-left/<Mesh:BufferGeometry>|the-big-building-inside/building-shell/building-shell-floor-1/lift-alcove/hotel.liftDoors/lift-door-right": { area: 0.1732, seams: 1, fighting: false },

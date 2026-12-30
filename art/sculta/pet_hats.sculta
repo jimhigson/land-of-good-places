@@ -1,0 +1,30 @@
+# The pets' four hats: bobble hat, top hat, sun hat, party hat.
+#
+# Built, measured and packed by `scripts/build-pet-hats.mts`. The game paints
+# them (`PET_GARMENTS`, `src/art/models/petClothes.ts`); the colours here are
+# for the studio preview.
+#
+# **For a head one unit wide**, the origin the middle of the band. A hat is at
+# most about 125 pixels across on her phone (the sun hat's brim 200), which is
+# what the sides are worth. Z-up; the .glb is Y-up, and a pet faces -Y.
+# Every ring's third point is inside the hat it goes round: three, not four.
+
+SIDES = 18
+BRIM_SIDES = 24
+
+bobbleHat_main = revolve([(0, -0.04), (0.33, -0.04), (0.305, 0.075), (0.233, 0.172), (0.126, 0.237), (0, 0.26)], segs=SIDES) | smooth(80) | mat("wool", color=(0.95, 0.52, 0.69))
+_turnup = revolve([(0.318, -0.052), (0.352, -0.012), (0.358, 0.03), (0.345, 0.075), (0.3, 0.1), (0.318, -0.052)], segs=SIDES)
+bobbleHat_trim = _turnup | add(sphere(0.1, segs=10, rings=5) | move(0, 0, 0.33)) | smooth(80) | mat("cream", color=(0.96, 0.93, 0.86))
+
+topHat_main = revolve([(0, -0.01), (0.22, -0.01), (0.43, -0.005), (0.44, 0.012), (0.43, 0.022), (0.222, 0.04), (0.245, 0.42), (0, 0.424)], segs=SIDES) | smooth(50) | mat("lilac", color=(0.77, 0.64, 0.95))
+topHat_trim = revolve([(0.23, 0.043), (0.236, 0.12), (0.21, 0.08), (0.23, 0.043)], segs=SIDES) | smooth(50) | mat("yellow", color=(0.96, 0.84, 0.38))
+
+sunHat_main = revolve([(0, -0.02), (0.284, -0.02), (0.46, -0.03), (0.628, -0.082), (0.6, -0.068), (0.45, -0.007), (0.29, 0.03), (0.268, 0.112), (0.208, 0.182), (0.11, 0.232), (0, 0.25)], segs=BRIM_SIDES) | smooth(80) | mat("straw", color=(0.96, 0.84, 0.38))
+_petal = cyl(0.038, 0.024, segs=7) | move(0.047, 0, 0)
+_flower = _petal | add(_petal | rotate(0, 0, 72)) | add(_petal | rotate(0, 0, 144)) | add(_petal | rotate(0, 0, 216)) | add(_petal | rotate(0, 0, 288))
+sunHat_trim = revolve([(0.299, 0.03), (0.287, 0.09), (0.26, 0.05), (0.299, 0.03)], segs=BRIM_SIDES) | add(_flower | rotate(90, 0, 0) | move(0, -0.296, 0.06) | rotate(0, 0, -40)) | smooth(50) | mat("coral", color=(0.95, 0.52, 0.45))
+
+partyHat_main = revolve([(0, -0.02), (0.23, -0.02), (0.109, 0.27), (0, 0.56)], segs=SIDES) | smooth(80) | mat("sky", color=(0.47, 0.76, 0.93))
+_low = revolve([(0.165, 0.16), (0.151, 0.195), (0.13, 0.175), (0.165, 0.16)], segs=SIDES)
+_high = revolve([(0.081, 0.36), (0.066, 0.395), (0.05, 0.375), (0.081, 0.36)], segs=12)
+partyHat_trim = _low | add(_high) | add(sphere(0.075, segs=10, rings=5) | move(0, 0, 0.605)) | smooth(80) | mat("pink", color=(0.95, 0.52, 0.69))

@@ -135,6 +135,15 @@ const LANDED_TOGETHER = 7;
 /** How many spots too tight for her line she passes over before she takes the first after all. */
 const TIGHT_SPOTS = 5;
 
+/** A pet's body, for whether it is clear of what it floats over. */
+const PET_BODY = { radius: 0.35, height: 0.7 };
+/** The fastest one of her line comes down once it floats, metres a second: off the edge of a roof it had been over, it dropped the height of it. */
+const PET_COMES_DOWN = 6;
+/** She floats this far over her spot while any of her line is higher than that over her, metres… */
+const WAITS_AT = 0.6;
+/** …but no longer than this after she picked it, seconds: every jump lands. */
+const WAITS_AT_MOST = 11;
+
 /** Where each of her line floats while it comes down, round her and behind: rings, nearest first. */
 const SLOT_RINGS = [
   { distance: 3.1, count: 5, spread: 0.8 },
@@ -187,6 +196,8 @@ interface PetDrop {
   /** Its ground point and height over it. */
   readonly ground: { x: number; z: number };
   height: number;
+  /** How high what is under it stands, as {@link ParachuteJump.floorUnder}. */
+  floor: number;
   /** Where it is coming down, once she has picked her spot. */
   spot: { x: number; z: number } | null;
   readonly wearer: PetChuteWearer | null;
@@ -276,6 +287,8 @@ export class ParachuteJump {
   private floorNow = 0;
   /** Her spot, once she is low enough to pick it. */
   private spot: { x: number; z: number } | null = null;
+  /** When she picked it, on {@link t}. */
+  private spotAt = 0;
   private facing: number;
   private open = 0;
   private dt = 0;
@@ -418,6 +431,10 @@ export class ParachuteJump {
         // On her spot and it will not do after all: pick another.
         if (this.spot && across < 0.02) this.spot = null;
       }
+    }
+    // Nor before her line is down with her: one still over a roof was set on the ground out of the air.
+    if (this.spot && this.t < this.spotAt + WAITS_AT_MOST && this.drops.some((drop) => drop.height > this.height + WAITS_AT)) {
+      wanted = Math.max(wanted, Math.min(0, -(over - WAITS_AT) / 0.5));
     }
     this.fall(dt, wanted);
     // Never down into what is under her: over a tree or a roof she floats over it.
@@ -662,12 +679,19 @@ export class ParachuteJump {
   private commit(spot: { x: number; z: number }): void {
     const { hers, theirs } = this.roomyNear(spot);
     this.spot = hers;
+    this.spotAt = this.t;
     this.guideTo = hers;
     const taken = [hers, ...theirs.filter((found) => found !== null)];
     for (let slot = 0; slot < this.drops.length; slot += 1) {
-      const found = theirs[slot] ?? nearestLanding(this.ask, hers.x, hers.z, SEARCH_REACH, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART });
-      this.drops[slot]!.spot = found;
-      if (found && !theirs[slot]) taken.push(found);
+      const drop = this.drops[slot]!;
+      let found = theirs[slot] ?? nearestLanding(this.ask, hers.x, hers.z, SEARCH_REACH, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART });
+      if (found && this.wayTowards(drop.ground, found, drop.height) !== found) {
+        // Something tall between it and its spot: one on its own side, near enough to her.
+        const near = nearestLanding(this.ask, drop.ground.x, drop.ground.z, LANDED_TOGETHER, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART }, hers);
+        if (near && Math.hypot(near.x - hers.x, near.z - hers.z) <= LANDED_TOGETHER) found = near;
+      }
+      drop.spot = found;
+      if (found && found !== theirs[slot]) taken.push(found);
     }
   }
 
@@ -675,7 +699,7 @@ export class ParachuteJump {
   private spotsRound(hers: { x: number; z: number }): ({ x: number; z: number } | null)[] {
     const taken = [hers];
     return this.drops.map((_, slot) => {
-      const want = this.slotGround(slot, hers.x, hers.z);
+      const want = this.clearOfWalls(this.slotGround(slot, hers.x, hers.z), COMMIT_HEIGHT, hers);
       const found =
         nearestLanding(this.ask, want.x, want.z, 4, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART }, hers) ??
         nearestLanding(this.ask, hers.x, hers.z, LANDED_TOGETHER, PET_LANDING_ROOM, { spots: taken, apart: LANDED_APART });
@@ -691,23 +715,60 @@ export class ParachuteJump {
     if (this.stage === 'float') this.lineFrom += angleDelta(this.lineFrom, this.facing + Math.PI) * Math.min(1, LINE_TURNS * dt);
     for (let slot = 0; slot < this.drops.length; slot += 1) {
       const drop = this.drops[slot]!;
-      const goal = !out ? this.ground : drop.spot ?? this.slotGround(slot, this.ground.x, this.ground.z);
-      drop.ground.x += (goal.x - drop.ground.x) * k;
-      drop.ground.z += (goal.z - drop.ground.z) * k;
-      const floor = this.floorUnder(drop.ground.x, drop.ground.z, PET_LANDING_ROOM);
-      // Falling, it falls as she does.
-      if (this.stage === 'leap') drop.height += this.rise * dt;
       if (!out) {
-        drop.ground.x = goal.x;
-        drop.ground.z = goal.z;
+        drop.ground.x = this.ground.x;
+        drop.ground.z = this.ground.z;
         drop.height = this.height;
+        drop.floor = this.floorNow;
         continue;
       }
-      const settled = drop.spot !== null && Math.hypot(drop.spot.x - drop.ground.x, drop.spot.z - drop.ground.z) < 0.15;
+      // Falling, it falls as she does.
+      if (this.stage === 'leap') drop.height += this.rise * dt;
+      const goal = drop.spot ?? this.clearOfWalls(this.slotGround(slot, this.ground.x, this.ground.z), drop.height);
+      // Never into the side of anything, as she never is ({@link steerHer}): it
+      // waits beside it and is lifted over. It went straight in, and came out on
+      // top the same frame: up a 26 m tower, and into its spire (29 Dec 2026).
+      const nextX = drop.ground.x + (goal.x - drop.ground.x) * k;
+      const nextZ = drop.ground.z + (goal.z - drop.ground.z) * k;
+      const floor = this.floorUnder(nextX, nextZ, PET_LANDING_ROOM);
+      const wall = floor > drop.floor && drop.height < floor + OVER_THINGS - 0.05;
+      const settled = drop.spot !== null && Math.hypot(drop.spot.x - nextX, drop.spot.z - nextZ) < 0.15;
       const wanted = drop.spot && settled ? Math.min(this.height, Math.max(0, this.height - PETS_BELOW)) : Math.max(0.6, this.height - PETS_BELOW);
-      drop.height = Math.max(floor > 0 ? floor + OVER_THINGS : 0, drop.height + (wanted - drop.height) * k);
+      const down = (wanted - drop.height) * k;
+      const height = Math.max(floor > 0 ? floor + OVER_THINGS : 0, drop.height + (this.stage === 'leap' ? down : Math.max(down, -PET_COMES_DOWN * dt)));
+      if (wall || (floor > 0 && this.meetsSolid(nextX, nextZ, height))) {
+        drop.height = Math.max(drop.floor > 0 ? drop.floor + OVER_THINGS : 0, drop.height + LIFT_OVER * dt);
+        continue;
+      }
+      drop.ground.x = nextX;
+      drop.ground.z = nextZ;
+      drop.floor = floor;
+      drop.height = height;
       if (!this.spot) drop.height = Math.max(drop.height, 0.6);
     }
+  }
+
+  /** Is a pet's body there in something solid? The tip of a spire is too thin for {@link floorUnder}'s rays. */
+  private meetsSolid(x: number, z: number, height: number): boolean {
+    liftFromGround(x, z, height, _at);
+    return !this.ask.physics.standsClear(PET_BODY, _at.x, _at.y, _at.z);
+  }
+
+  /** `to`, or beside a wall as far out towards it from `from` (her) as nothing stands higher than a pet at `height`: her line draws in to her. */
+  private clearOfWalls(to: { x: number; z: number }, height: number, from: { readonly x: number; readonly z: number } = this.ground): { x: number; z: number } {
+    return this.floorUnder(to.x, to.z, PET_LANDING_ROOM) + OVER_THINGS <= height ? to : this.wayTowards(from, to, height);
+  }
+
+  /** How far a pet at `height` floats straight from one to the other before anything is in its way: `to` itself with nothing. */
+  private wayTowards(from: { readonly x: number; readonly z: number }, to: { x: number; z: number }, height: number): { x: number; z: number } {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const steps = Math.ceil(Math.hypot(dx, dz) / 0.6);
+    for (let i = 1; i <= steps; i += 1) {
+      const floor = this.floorUnder(from.x + (dx * i) / steps, from.z + (dz * i) / steps, PET_LANDING_ROOM);
+      if (floor > 0 && floor + OVER_THINGS > height) return { x: from.x + (dx * (i - 1)) / steps, z: from.z + (dz * (i - 1)) / steps };
+    }
+    return to;
   }
 
   /** Where the `slot`-th of her line floats, as a ground point, round her at (x, z). */
@@ -795,7 +856,7 @@ export class ParachuteJump {
       const chute = wearer ? new Chute(petChute(wearer.chuteScale, wearer.chuteColours)) : null;
       if (chute) this.group.add(chute.root);
       wearer?.wearPack('flying');
-      this.drops.push({ ground: { x: this.ground.x, z: this.ground.z }, height: Math.max(0, this.height), spot: null, wearer, chute });
+      this.drops.push({ ground: { x: this.ground.x, z: this.ground.z }, height: Math.max(0, this.height), floor: this.floorNow, spot: null, wearer, chute });
       if (this.spot) this.commit(this.spot);
     }
     const drop = this.drops[slot]!;

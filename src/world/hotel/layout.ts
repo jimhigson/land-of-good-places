@@ -2306,9 +2306,7 @@ function clearsWardrobe(x: number, z: number): boolean {
  * it from the camera. Her bed keeps 3.55 m clear behind its head; this takes
  * its doors' reach out of that and leaves 2 m, more than a walkway.
  *
- * **Built only behind `/hotel-pet-wardrobe`** (`petClothesLive`) until the
- * Artist's clothes land. The pet beds keep clear of it whether it is built or
- * not ({@link petWardrobeKeepClear}), so switching it on moves nothing.
+ * The pet beds keep clear of it ({@link petWardrobeKeepClear}).
  *
  * Suite-local metres, like everything here.
  */

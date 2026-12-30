@@ -9,7 +9,7 @@ import { startScreenLoop } from '../core/input/screenLoop';
 
 declare global {
   interface Window {
-    /** `index.html`: opens the page again after a wait; false once it has done so often enough, or cannot. */
+    /** `index.html`: opens the page again after a wait; false when a card should stand there meanwhile, or it cannot. */
     lgpOpenAgain?: () => boolean;
     /** `index.html`: puts up the card, with its button, and opens the page again when the internet is back. */
     lgpShowCard?: () => void;
@@ -53,13 +53,13 @@ export function neverCame(error: unknown): boolean {
  * and no way back but knowing to reload. So it carries a **Try again**, and
  * takes it by itself the moment the browser says the connection is back: a
  * chunk that would not load is a lost connection far more often than not, and
- * a fresh load is then the whole cure. It only ever reloads on a press or a
- * reconnect, so a real bug cannot set it looping.
+ * a fresh load is then the whole cure. For a fault in the game it only ever
+ * reloads on a press or a reconnect, so a real bug cannot set it looping.
  *
  * **A file that never came is tried again first, with no press**
  * ({@link neverCame}): the page's own `lgpOpenAgain` (`index.html`) opens it
- * again after a short wait, a few times at most, and she stays at the splash
- * meanwhile. Only when those are used up is there a card.
+ * again after a short wait, and she stays at the splash meanwhile. After a few
+ * of those there is a card, and the page goes on trying behind it.
  */
 export function showBootFailure(error: unknown): void {
   console.error(error);

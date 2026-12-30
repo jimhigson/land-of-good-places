@@ -52,7 +52,7 @@ export function mouthOf({ root }: AssetHandle): Mouth {
   if (!on) throw new Error('a pet with no face that share.ts knows');
   on.geometry.computeBoundingBox();
   const { min, max } = on.geometry.boundingBox!.clone().applyMatrix4(on.matrixWorld);
-  const from = new Vector3((min.x + max.x) / 2, min.y + (max.y - min.y) * MOUTH_UP, max.z + 3);
+  const from = new Vector3((min.x + max.x) / 2, min.y + (max.y - min.y) * MOUTH_UP, max.z + 3); // flat-ok: a story's own flat room, off the planet
   const ray = new Raycaster();
   const front = (across: number, up: number): number => {
     ray.ray.origin.copy(from).add(corner.set(across, up, 0));

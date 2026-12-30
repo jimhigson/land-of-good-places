@@ -6,12 +6,12 @@ import { WEATHER_PART } from './world/weather/part';
 import { FAST_COASTER_PART } from './world/fastCoaster/part';
 import { CRUISER_CAR_MODEL } from './world/coaster/cruiserCarModel';
 import { WHEELCHAIR_GLB } from './art/models/wheelchair';
+import { TOY_BALLOONS_GLB } from './art/models/balloons';
 import { GLASSES_GLB } from './art/models/glasses';
 import { PICNIC_AREA_GLB } from './art/models/picnicArea';
 import { SLIDE_STEPS_GLB } from './art/models/slideSteps';
 import { CASTLE_SHOW_GLB } from './world/building/castleShow/props';
-import { petClothesLive, setPetClothesLive } from './state/petClothesPreview';
-import { PET_CLOTHES } from './art/models/petClothes';
+import { PET_CLOTHES, ownsPetClothes } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
@@ -505,7 +505,8 @@ type DeepLink =
    * `?ask=` says which: `bunny`, `kitten`, `mouse`, `puff` or `ripika` on the
    * castle's roof (a bunny if it is left out), `keebKerb` in the arcade,
    * `axolotl` in the fountain, or `stall`, `toys` and `nursery` for the
-   * counters that have pets.
+   * counters that have pets. More wild pets after a comma
+   * (`?ask=bunny,kitten,puff,ripika`) stand round the two of them.
    */
   | { readonly kind: 'invite'; readonly ask: string }
   /** `/statue?timeOfDay=HH:MM` — before one of the statue's spotlights, wherever this park has them; at ten at night unless said. */
@@ -832,6 +833,8 @@ interface DebugSpawnParams {
  *   look at the middle of the park, so a URL with no bearing in it still opens
  *   on something.
  * - **`timeOfDay`** is `HH:MM`, the hour it opens at. Optional.
+ * - **`meet`** is a child of the crowd by name, put in front of her and facing
+ *   her: `/spawn?pos=-2,9&facing=270&timeOfDay=12:00&meet=eli` (`Game.meetChild`). Optional.
  *
  * **Nothing here throws on a hand-typed URL** — the same promise
  * {@link parseVector3} makes, and for the same reason: these are typed by
@@ -1102,7 +1105,8 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // arcade's and the Reptile House's outsides (`world/arcade/exteriorModel.ts`,
   // `world/reptileHouse/exteriorModel.ts`). And her glasses
   // (`art/models/glasses.ts`), so a pair she wears is on her face from the
-  // first frame rather than arriving a moment after. And the fireworks picnic
+  // first frame rather than arriving a moment after, and the toy balloons
+  // (`art/models/balloons.ts`), for the ones in her hand. And the fireworks picnic
   // area's furniture (`art/models/picnicArea.ts`), the steps up to the
   // slide on the castle's roof (`art/models/slideSteps.ts`), and the
   // rollercoaster and the log flume (`world/fastCoaster/part.ts`, `world/flume/part.ts`).
@@ -1123,6 +1127,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
     PLANETARIUM_EXTERIOR_GLB.load(),
     REPTILE_HOUSE_EXTERIOR_GLB.load(),
     GLASSES_GLB.load(),
+    TOY_BALLOONS_GLB.load(),
     PICNIC_AREA_GLB.load(),
     FAST_COASTER_PART.load(),
     LOG_FLUME_PART.load(),
@@ -1361,22 +1366,23 @@ const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi',
 
 /**
  * `?balloons=3` — that many balloons (one to six) in her hand, on any deep
- * link: `/spawn?pos=0,30&balloons=3`. Bought through the store's own door, and
+ * link: `/spawn?pos=0,30&balloons=3`; or these ones: `&balloons=snake,corgi`. Bought through the store's own door, and
  * never saved, as `?pets=` is not. With this link she has these and no others.
  */
 function grantDebugBalloons(search: string): void {
   const value = new URLSearchParams(search).get('balloons');
   if (value === null) return;
-  const count = Number(value);
-  if (!Number.isInteger(count) || count < 0 || count > 6) {
-    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6.`);
+  const named = /^[a-z]/i.test(value) ? value.split(',').map((kind) => `balloon.${kind}`) : null;
+  const count = named ? named.length : Number(value);
+  if (!Number.isInteger(count) || count < 0 || count > 6 || named?.some((id) => !DEBUG_BALLOONS.includes(id))) {
+    console.warn(`Land of Good Places: ?balloons=${value} not understood — expected 0 to 6, or up to six of ${DEBUG_BALLOONS.map((id) => id.slice('balloon.'.length)).join(', ')}.`);
     return;
   }
   makeSessionUnsavable();
   gameStore.quietly(() => {
     for (const owned of gameStore.get().inventory) if (owned.kind === 'balloon' && owned.following) gameStore.setFollowing(owned.uid, false);
     for (let i = 0; i < count; i += 1) {
-      const id = DEBUG_BALLOONS[i % DEBUG_BALLOONS.length]!;
+      const id = (named ?? DEBUG_BALLOONS)[i % (named ?? DEBUG_BALLOONS).length]!;
       const item = DEX_ITEMS.find((one) => one.id === id);
       if (!item) continue;
       gameStore.buy({
@@ -1390,6 +1396,26 @@ function grantDebugBalloons(search: string): void {
         carryable: item.carryable,
       });
     }
+  });
+}
+
+/** `?jetpack=1` — a jet pack on her back, on any deep link. Never saved, as `?pets=` is not. */
+function grantDebugJetpack(search: string): void {
+  if (new URLSearchParams(search).get('jetpack') !== '1') return;
+  const item = DEX_ITEMS.find((one) => one.kind === 'jetpack');
+  if (!item) return;
+  makeSessionUnsavable();
+  gameStore.quietly(() => {
+    gameStore.buy({
+      id: item.id,
+      kind: item.kind,
+      displayName: item.displayName,
+      icon: item.icon,
+      category: item.category,
+      shopId: item.shopId,
+      price: 0,
+      carryable: item.carryable,
+    });
   });
 }
 
@@ -1529,11 +1555,6 @@ function launchGame(
   // `/view` and `/spawn` are.
   grantDebugPets(location.search);
   grantDebugBagPets(location.search);
-  // The pets' clothes, switched on for `/hotel-pet-wardrobe` alone — the same
-  // funnel, because the hotel decides whether to build the pets' wardrobe as
-  // it is built, in `new GameClass(...)`. Nowhere else turns them on until the
-  // Artist's real clothes replace the stand-ins (`state/petClothesPreview.ts`).
-  if (location.pathname === '/hotel-pet-wardrobe') setPetClothesLive(true);
   // `?pet=puff` — the same funnel, for one species in particular (#803).
   grantDebugPet(location.search);
   // `?wheelchair=1` (or `=0`) — the same funnel, for the same reason: her
@@ -1545,6 +1566,7 @@ function launchGame(
   dressDebugClothes(location.search);
   wearDebugGlasses(location.search);
   grantDebugBalloons(location.search);
+  grantDebugJetpack(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
   // `DeepLink` kind for why that must never reach a real save.
   if (deepLink?.kind === 'book') makeSessionUnsavable();
@@ -1929,9 +1951,9 @@ async function finishLaunch(
   const preload = new Set([
     ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
     ...ownedLazyBodies(gameStore.get()),
-    // The pets' clothes, while they are on: the hotel hangs them on its rail
-    // as it is built (`art/models/petClothes.ts`' `PET_CLOTHES`).
-    ...(petClothesLive() ? [PET_CLOTHES] : []),
+    // The pets' clothes, if one of hers has chosen any, so it is dressed on
+    // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
+    ...(ownsPetClothes(gameStore.get().inventory) ? [PET_CLOTHES] : []),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),
@@ -2072,6 +2094,12 @@ async function finishLaunch(
             deepLink.spawn.facing,
             deepLink.spawn.timeOfDay,
           );
+        }
+        {
+          const meet = new URLSearchParams(location.search).get('meet');
+          if (meet !== null && !game.meetChild(meet)) {
+            console.warn(`Land of Good Places: /spawn?meet=${meet}: no child of that name is in this park.`);
+          }
         }
         break;
       case 'map':

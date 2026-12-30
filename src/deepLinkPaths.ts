@@ -148,9 +148,7 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/hotel-tv': 'hotelTv',
   // The pets' wardrobe (Jim, 20 Dec 2026), behind her bed in the same room:
   // stood beside it, turned to it, and the first of her pets sent to choose
-  // its clothes the moment the line catches up. The **only** way to see the
-  // pets' clothes until the Artist's meshes land — this link switches them on
-  // (`petClothesLive`), in `main.ts`'s `launchGame`. `?pet=kitten` or
+  // its clothes the moment the line catches up. `?pet=kitten` or
   // `?pets=4` for more than the one a fresh profile starts with.
   '/hotel-pet-wardrobe': 'hotelPetWardrobe',
   // The Spooky House's jump-scare cycle (#293) — same QA problem as every
@@ -192,6 +190,9 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/arcade-door': 'arcadeDoor',
   // The planetarium from outside. Its room is `/planetarium`, and the show `/star-show`.
   '/planetarium-door': 'planetariumDoor',
+  // The castle from outside, at its front door. With `?jetpack=1`, hold jump and
+  // fly up onto its roof: `/castle-door?jetpack=1&pets=2`.
+  '/castle-door': 'castleDoor',
   // The lift up to each ride's deck (Jim, 25 Dec 2026): stood at its bottom
   // door, facing it — `RideLifts.requestAtLift`. `?wheelchair=1` for her in
   // her wheelchair, who is taken up and down by it on her own.

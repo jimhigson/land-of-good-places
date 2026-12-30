@@ -4,11 +4,11 @@ import { Rng } from '../../../core/mathUtils';
 import type { AssetHandle } from '../../../art/style/asset';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../../art/models/ripika';
 import { createBiscuit } from '../../../art/models/biscuit';
-import { createBalloon } from '../../../art/models/balloons';
+import { createBalloon, TOY_BALLOONS_GLB } from '../../../art/models/balloons';
 import { createHat, HAT_COLOURS, type HatKind } from '../../../art/models/hats';
 import { createNoodlePlush, createPetSnake } from '../../../art/models/snake';
 import { ART } from '../../../art/style/artPalette';
-import { createJellySnakes, createSnakeBalloon } from '../../../art/models/snakeToys';
+import { createJellySnakes } from '../../../art/models/snakeToys';
 import { createJetpack } from '../../../art/models/jetpack';
 import { createPet, PET_KINDS, PUFF_DISPLAY_NAME, type PetKind } from '../../../art/models/pets';
 import {
@@ -191,7 +191,8 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
-    model: () => createSnakeBalloon(),
+    body: TOY_BALLOONS_GLB,
+    model: () => createBalloon('snake'),
     heldScale: 0.5,
     rare: false,
   },
@@ -392,6 +393,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
+    body: TOY_BALLOONS_GLB,
     model: () => createBalloon('dalmatian'),
     heldScale: 0.72,
     rare: false,
@@ -407,6 +409,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
+    body: TOY_BALLOONS_GLB,
     model: () => createBalloon('corgi'),
     heldScale: 0.72,
     rare: false,
@@ -422,6 +425,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
+    body: TOY_BALLOONS_GLB,
     model: () => createBalloon('chicken'),
     heldScale: 0.72,
     rare: false,
@@ -437,6 +441,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
+    body: TOY_BALLOONS_GLB,
     model: () => createBalloon('keebKerb'),
     heldScale: 0.72,
     rare: false,

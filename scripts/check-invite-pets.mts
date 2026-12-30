@@ -15,6 +15,8 @@
  *    front of each head, by rays), and the pet's head or body really goes down;
  * 4. **nothing pressed does anything**: she does not move, no book, map, menu or
  *    game opens, and nothing pressed happens afterwards either;
+ *    On the roof the other four wild pets are stood round the two of them as she
+ *    asks: they walk off first, and are all still there; and they go about again after;
  * 5. it ends with that pet in her line, once, and her own zoom back;
  * 6. the Cute-o-dex's button (or key) pressed **straight after** "Invite to join",
  *    before the game has had another frame, does nothing either (#1145). That
@@ -35,6 +37,7 @@
  * - `GRASS_LYING = 1.6` in `scene.ts`: 37% of the bunny is seen;
  * - `this.stage.holdButtons()` out of `PetInvites.ask`: the Cute-o-dex opens while it plays, and it never ends (27 Dec 2026, #1145);
  * - `this.nod(…)` out of `scene.ts`: the puff dips 0.009 m;
+ * - the wild pets left out of `keepOff` in `Game.ts`: SEE_BELOW;
  * - the arriving pet left out of `savedGame()`: closed halfway, it is not hers.
  */
 import { mkdirSync } from 'node:fs';
@@ -51,6 +54,10 @@ const WITH = DEVICES.find((one) => one === process.env.CHECK_INVITE_PETS_DEVICE)
 const BOOT_TIMEOUT_MS = 240_000;
 /** How late the game's next frame is made after she asks, for a second press to land before it. */
 const LATE_FRAME_MS = 400;
+/** `CHECK_INVITE_PETS_CPU_THROTTLE=n` slows the page n times (CDP), to reproduce a slow runner here. */
+const THROTTLE = Number(process.env.CHECK_INVITE_PETS_CPU_THROTTLE ?? 1);
+/** `CHECK_INVITE_PETS_ROUND=degrees` turns the ring the other wild pets are stood in. */
+const ROUND = (Number(process.env.CHECK_INVITE_PETS_ROUND ?? 0) * Math.PI) / 180;
 /** The scene, press to card, in the park's own seconds. */
 const LONGEST = 7;
 /** How much of each must be seen: the axolotl is asked half under the water. */
@@ -75,6 +82,11 @@ const SOURCES: readonly { readonly ask: string; readonly id: RegExp; readonly de
   { ask: 'toys', id: /^pet\.ripika$/, device: 'keys', counter: true },
   { ask: 'nursery', id: /^pet\.snake/, device: 'touch', counter: true },
 ];
+
+/** Another wild pet is walked, or nudged off its neighbour, no further than this in a frame past its trot, metres: further is a jump. */
+const JUMPED = 0.3;
+/** Those she asks on the castle's roof, among the others of its kind. */
+const ON_ROOF: readonly string[] = ['bunny', 'kitten', 'mouse', 'puff', 'ripika'];
 
 mkdirSync(SHOTS, { recursive: true });
 let failures = 0;
@@ -111,6 +123,11 @@ interface Record {
   readonly opened: string[];
   /** What was in front of either of them. */
   readonly inFront: string[];
+  /** The furthest another wild pet went in a frame, over what a walk takes it, metres, and any that vanished. */
+  readonly leapt: number;
+  readonly lost: string[];
+  /** Those that were still in the way as she asked. */
+  readonly stood: string[];
 }
 
 /** Watches the scene from inside the page, every frame, after it has moved. */
@@ -119,7 +136,7 @@ async function watch(page: Page): Promise<void> {
     const g = (globalThis as any).game;
     const scene = g.engine.scene;
     const V = g.player.position.constructor;
-    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[], inFront: [] as string[] };
+    const note = { beats: [] as string[], seconds: 0, past: -9, said: '', saidPast: -9, herSeen: 1, petSeen: 1, pitch: 0, over: -9, herFace: 3, petFace: 3, side: 1, nod: 0, strayed: 0, opened: [] as string[], inFront: [] as string[], leapt: 0, lost: [] as string[], stood: [] as string[] };
     (globalThis as any).inviteNote = note;
     const raycaster = new g.selection.raycaster.constructor();
     const from = new V();
@@ -201,12 +218,25 @@ async function watch(page: Page): Promise<void> {
     const invites = g.invites;
     const update = invites.update.bind(invites);
     let looked = '';
+    const wild = new Map<any, { x: number; z: number; near: boolean }>();
     invites.update = (dt: number, elapsed: number) => {
       update(dt, elapsed);
       const playing = invites.playing;
       const phase = playing?.phase;
       if (!playing || !phase || phase === 'over') return;
       if (note.beats.at(-1) !== phase) note.beats.push(phase);
+      const others = g.world.building.wildPets.live as any[];
+      for (const one of [...wild.keys()]) if (!others.includes(one)) {
+        // One further off than this may go home down its hole (`SAFE_DIVE_RANGE`).
+        if (wild.get(one)!.near) note.lost.push(one.uid);
+        wild.delete(one);
+      }
+      for (const one of others) {
+        const { x, z } = one.handle.root.position;
+        const was = wild.get(one);
+        if (was) note.leapt = Math.max(note.leapt, Math.hypot(x - was.x, z - was.z) - 3 * dt);
+        wild.set(one, { x, z, near: one.handle.root.getWorldPosition(new V()).distanceTo(g.player.position) < 8 });
+      }
       if (phase === 'card' || phase === 'home') return;
       note.seconds += dt;
       if (g.cuteODex.isOpen) note.opened.push('the Cute-o-dex');
@@ -245,6 +275,8 @@ async function watch(page: Page): Promise<void> {
       if (looked === phase) return;
       looked = phase;
       const all = drawnThings();
+      const { wildPets } = g.world.building;
+      for (const one of wildPets.live) if (wildPets.onStage(one, one.radius)) note.stood.push(`${one.uid} at ${phase}`);
       note.herSeen = Math.min(note.herSeen, seen(her, all));
       note.petSeen = Math.min(note.petSeen, seen(pet, all));
       const { handle } = playing.guest;
@@ -357,24 +389,33 @@ async function ask(page: Page, source: (typeof SOURCES)[number], zoomed?: (befor
   const until = Date.now() + BOOT_TIMEOUT_MS;
   await page.waitForFunction((label) => (globalThis as any).game?.selection?.actions?.some((action: any) => action.label.includes(label)), label, { timeout: BOOT_TIMEOUT_MS });
   await watch(page);
+  if (THROTTLE > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
   // The game's next frame after she asks, late; and said, so the second press lands before it.
   // The page itself is not kept busy: a finger's tap is only a press once the page has gone round again.
   let asking = (): void => {};
   const asked = new Promise<void>((done) => (asking = done));
   page.on('console', (message) => message.text() === 'check:asking' && asking());
-  await page.evaluate((ms) => {
-    const { invites, loop } = (globalThis as any).game;
+  await page.evaluate(([ms, crowd, round]) => {
+    const { invites, loop, player, world } = (globalThis as any).game;
     const was = invites.ask.bind(invites);
     invites.ask = (guest: unknown): boolean => {
       const answer = was(guest);
       if (answer) {
+        // The other wild pets, stood round the two of them: where one had wandered by chance on CI.
+        const at = (guest as any).handle.root.getWorldPosition(player.position.clone());
+        crowd.forEach((kind, i) => {
+          const turn = round + (i * 2 * Math.PI) / crowd.length;
+          world.building.wildPets.bringOut(kind, (at.x + player.position.x) / 2 + Math.sin(turn) * 1.6, (at.z + player.position.z) / 2 + Math.cos(turn) * 1.6);
+        });
+        // `bringOut` has one stand for a minute, for a link: these go about as any would.
+        for (const one of world.building.wildPets.live) one.spurt = Math.min(one.spurt, 1);
         loop.stop();
         setTimeout(() => loop.start(), ms);
         console.log('check:asking');
       }
       return answer;
     };
-  }, LATE_FRAME_MS);
+  }, [LATE_FRAME_MS, ON_ROOF.includes(source.ask) ? ON_ROOF.filter((kind) => kind !== source.ask) : [], ROUND] as const);
   zoomed?.((await state(page)).zoom);
   const openBook = await bookPress(page, source.device);
   const second = asked.then(openBook);
@@ -454,6 +495,13 @@ try {
     await page.waitForTimeout(1000);
     const moved = await page.evaluate((was) => Math.hypot((globalThis as any).game.player.position.x - was.x, (globalThis as any).game.player.position.z - was.z), rest);
 
+    // The other wild pets go about again: each one still out walks somewhere, given half a minute.
+    const goAbout = !ON_ROOF.includes(source.ask) || (await page.evaluate(() => {
+      const { wildPets } = (globalThis as any).game.world.building;
+      const was = wildPets.live.map((one: any) => ({ one, x: one.x, z: one.z }));
+      (globalThis as any).wildStill = () => was.filter(({ one, x, z }: any) => wildPets.live.includes(one) && Math.hypot(one.x - x, one.z - z) < 0.5).length;
+      return was.length;
+    })) > 0 && (await page.waitForFunction(() => (globalThis as any).wildStill() === 0, undefined, { timeout: 30_000 * THROTTLE }).then(() => true, () => false));
     const note = await page.evaluate(() => (globalThis as any).inviteNote as Record);
     const bad: string[] = [];
     const order = note.beats.join(' ');
@@ -471,6 +519,10 @@ try {
     if (note.side < 0.25) bad.push(`it is not seen from the side (${note.side.toFixed(2)})`);
     if (!(note.nod > 0.02)) bad.push(`it never nodded (${note.nod.toFixed(3)} m)`);
     if (go < 5) bad.push(`only ${go} presses while it played: that input does nothing is not measured`);
+    if (note.lost.length > 0) bad.push(`${note.lost.join(' and ')} vanished while it played`);
+    if (note.stood.length > 0) bad.push(`still in the way: ${note.stood.join(', ')}`);
+    if (!goAbout) bad.push('the other wild pets did not go about again after it');
+    if (note.leapt > JUMPED) bad.push(`another wild pet jumped ${note.leapt.toFixed(2)} m in one frame, past what it trots`);
     if (note.strayed > 0.05) bad.push(`she moved ${note.strayed.toFixed(2)} m while asking`);
     if (note.opened.length > 0) bad.push(`${[...new Set(note.opened)].join(' and ')} opened while it played`);
     if (rest.map || rest.book || rest.playing || rest.inert || moved > 0.1) bad.push(`something pressed during it happened after it (${JSON.stringify(rest)}, moved ${moved.toFixed(2)} m)`);

@@ -1723,7 +1723,7 @@ export function petWardrobe(): { readonly model: Group; readonly solids: readonl
   // hangs here is what a pet wears, sized to the pets and not to this, so a
   // slot's middle is only where a garment starts: it is then measured (its
   // drawn meshes, not the ink round them) and moved in off a side, out of the
-  // back, and — standing, a shoe — up onto the floor; shrunk only if it is
+  // back, and — standing, a shoe — up onto its rack; shrunk only if it is
   // wider than the whole inside. Set at fixed points, the authored clothes
   // stood a sun dress 128 mm out through the right side, a raincoat 67 mm out
   // through the left, and every shoe's sole 13-16 mm into the floor.
@@ -1743,7 +1743,7 @@ export function petWardrobe(): { readonly model: Group; readonly solids: readonl
     garment.position.x += Math.max(0, centreX - inside + clear - box.min.x) - Math.max(0, box.max.x - (centreX + inside - clear));
     garment.position.z += Math.max(0, inner + clear - box.min.z);
     // flat-ok: the wardrobe's own frame, before it is placed in a suite (indoors, where up is the model's +Y)
-    if (standing) garment.position.y -= box.min.y;
+    if (standing) garment.position.y += y - box.min.y;
   };
   const across = (count: number, index: number): number => -inside + ((index + 0.5) * inside * 2) / count;
 
@@ -1752,9 +1752,17 @@ export function petWardrobe(): { readonly model: Group; readonly solids: readonl
   const hanging = [...garmentsIn('jacket'), ...garmentsIn('dress')];
   hanging.forEach((garment, index) => hang(garment.id, across(hanging.length, index), railY - 0.03, railZ, 0.42));
   const shoes = garmentsIn('shoes');
+  // A shoe rack: two bars across the cabinet, their ends buried in its sides,
+  // the shoes standing on them clear of the floor.
+  const shoeZ = railZ + 0.04;
+  const barR = 0.012;
+  const barY = 0.06;
+  for (const [name, z] of [['shoe-bar-back', shoeZ - 0.05], ['shoe-bar-front', shoeZ + 0.05]] as const) {
+    part(name, new CylinderGeometry(barR, barR, inside * 2 + 0.06, 8), toonMaterial(PALETTE.liftFrame), 0, barY, z).rotation.z = Math.PI / 2;
+  }
   shoes.forEach((garment, index) => {
     for (const side of [-1, 1] as const) {
-      hang(garment.id, across(shoes.length, index) + side * 0.07, 0, railZ + 0.04, 0.55, side, true);
+      hang(garment.id, across(shoes.length, index) + side * 0.07, barY + barR, shoeZ, 0.55, side, true);
     }
   });
 

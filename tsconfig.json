@@ -29,5 +29,7 @@
     "noEmit": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "procgen", "vite.config.ts", "vite-config-env.d.ts"]
+  "include": ["src", "procgen", "vite.config.ts", "vite-config-env.d.ts"],
+  // `tsconfig.worker.json`'s.
+  "exclude": ["src/worker"]
 }

@@ -56,6 +56,34 @@ export interface StageFloor {
   readonly radius: number;
 }
 
+/**
+ * Whether `(x, z)` is within `more` of `stage`; `into` is then the way off it, a
+ * unit direction, and in its `y` how far. The one answer for everybody who walks
+ * off by themselves: the children (`NpcSystem`) and the wild pets (`WildPets`).
+ */
+export function wayOffStage(stage: StageFloor, x: number, z: number, more: number, into: Vector3): boolean {
+  const { points, radius } = stage;
+  const wide = radius + more;
+  let deepest = 0;
+  for (let i = 0; i + 3 < points.length; i += 2) {
+    const ax = points[i]!;
+    const az = points[i + 1]!;
+    const dx = points[i + 2]! - ax;
+    const dz = points[i + 3]! - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / Math.max(1e-6, dx * dx + dz * dz)));
+    const awayX = x - ax - dx * t;
+    const awayZ = z - az - dz * t;
+    const away = Math.hypot(awayX, awayZ);
+    if (wide - away <= deepest) continue;
+    deepest = wide - away;
+    // Square to the strip for somebody stood right on its line.
+    const along = Math.max(1e-6, Math.hypot(dx, dz));
+    if (away > 1e-3) into.set(awayX / away, deepest, awayZ / away);
+    else into.set(-dz / along, deepest, dx / along);
+  }
+  return deepest > 0;
+}
+
 /** What the scene needs of the game; `Game` makes it. */
 export interface InviteStage {
   readonly scene: Scene;
@@ -67,11 +95,11 @@ export interface InviteStage {
   holdButtons(): void;
   walk(x: number, y: number, z: number, done: () => void): boolean;
   stopWalk(): void;
-  /** Keeps her pets and the other children off `floor`; `null` gives it back. */
+  /** Keeps her pets, the other children and the wild pets off `floor`; `null` gives it back. */
   keepOff(floor: StageFloor | null): void;
   /** Another shot has the camera, and is giving it back. Asked every frame until it has. */
   cameraTaken(): boolean;
-  /** Whether her pets and the children are off it. */
+  /** Whether they are all off it. */
   clear(): boolean;
   /** Everybody who may be in the way and will not move, as somewhere to look round. */
   people(): Iterable<{ readonly at: Readonly<Vector3>; readonly radius: number; readonly height: number }>;

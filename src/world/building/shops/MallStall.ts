@@ -4,6 +4,7 @@ import { KEEPER_HEAD_HEIGHT, type KeeperHandle } from '../../../art/models/keepe
 import { KID_HEAD_HEIGHT, TALLEST_CHILD_HEIGHT } from '../../../art/models/kid';
 import { STRING_LENGTH } from '../../../art/models/balloons';
 import { levelShape } from '../../../core/detail';
+import { isDrawn } from '../../../core/drawn';
 import { DEG } from '../../../core/mathUtils';
 import { screenBasis3D } from '../../../core/screenBasis';
 import type { SpeechBubble } from '../../../ui/SpeechBubble';
@@ -11,6 +12,7 @@ import type { FrameContext } from '../../../core/types';
 import type { Player } from '../../../entities/Player';
 import type { ZoneAction } from '../../interact';
 import { turnBetween } from '../../shotPose';
+import { draughtAt, type Wind } from '../../wind';
 import { StallView, type StallNews, type StallThing } from '../../StallView';
 import { catalogueThing, queueIconWarm, thingIcon } from '../../../ui/thingIcon';
 import type { StallLook } from '../../StallCamera';
@@ -106,6 +108,10 @@ const PRIZE_SECONDS = 1.5;
 /** A fresh one comes up in the gap. */
 const RESTOCK_SECONDS = 0.35;
 const SHAKE_SECONDS = 0.4;
+/** How far a balloon on the counter leans in the draught, radians to a metre a second of it; and she is no further off than this, metres. */
+const LEANS = 0.11;
+const FLOATS_WITHIN = 30;
+const air: Wind = { x: 0, z: 0 };
 
 const RAINBOW = 'floss.rainbow';
 
@@ -113,6 +119,8 @@ interface Good extends StallThing {
   readonly item: ShopItem;
   /** The joined model, at the size it stands. */
   readonly drawn: Group;
+  /** How far under its middle the bottom of it is, metres, below nought. */
+  readonly foot: number;
   readonly tick: Mesh;
 }
 
@@ -347,12 +355,13 @@ export class MallStall {
 
   update(context: Pick<FrameContext, 'dt' | 'elapsed'>): void {
     this.view.update(context);
+    if (this.unit.id === 'balloon') this.float(context.elapsed);
     if (!this.view.isOpen) return;
     const { dt, elapsed } = context;
     // All of them look at whoever is choosing, from wherever that is.
     this.turned += (this.towardsCamera * 0.85 - this.turned) * Math.min(1, dt * 5);
     this.goods.forEach((good, i) => {
-      good.drawn.rotation.set(0, this.turned + Math.sin(elapsed * 0.9 + i * 1.3) * 0.18, 0);
+      good.drawn.rotation.y = this.turned + Math.sin(elapsed * 0.9 + i * 1.3) * 0.18;
     });
     this.updateHatching(dt);
     this.updateHandOver(dt);
@@ -373,6 +382,17 @@ export class MallStall {
   }
 
   // -------------------------------------------------------------- internals
+
+  /** The balloons on their strings, leaning about in the draught, each from the foot of its string; with her near enough to see it. */
+  private float(elapsed: number): void {
+    if (!this.player || !isDrawn(this.root) || this.root.getWorldPosition(this.scratch).distanceToSquared(this.player.position) > FLOATS_WITHIN * FLOATS_WITHIN) return;
+    this.goods.forEach(({ drawn, foot, item }, i) => {
+      draughtAt(elapsed, i * 1.7, air);
+      if (this.shaking?.good.item !== item) drawn.rotation.z = -air.x * LEANS;
+      drawn.rotation.x = air.z * LEANS;
+      drawn.position.set(0, foot, 0).sub(this.scratch.set(0, foot, 0).applyEuler(drawn.rotation));
+    });
+  }
 
   /** Of the rainbow candy floss, here or not. */
   private rainbowNews(): StallNews {
@@ -564,7 +584,7 @@ export class MallStall {
     ownBox.min.y = Math.max(ownBox.min.y, BOARD_TOP - root.position.y); // flat-ok: the stall's own frame
     // The world parts are filled in by `compose`: the castle's floors are not
     // where they will be until it is built.
-    return { item, drawn, tick, root, ownBox, zoneId: `shop-${this.unit.id}:${item.id}`, what: item.displayName, x: 0, y: 0, z: 0, standX: 0, standZ: 0 };
+    return { item, drawn, foot: -(size.y * scale) / 2, tick, root, ownBox, zoneId: `shop-${this.unit.id}:${item.id}`, what: item.displayName, x: 0, y: 0, z: 0, standX: 0, standZ: 0 };
   }
 
   /** Where everything is, once; then what is out today. */

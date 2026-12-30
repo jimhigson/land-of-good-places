@@ -364,6 +364,8 @@ const BROWSE_HEAD_LIFT = -0.22;
 const BROWSE_NOD = 0.08;
 
 const TABLE_ARRIVE_RADIUS = 0.55;
+/** …and to a place it only {@link PetTablePlace.browse}s at: beside it will do, with another of her pets stood there. */
+export const BROWSE_ARRIVE_RADIUS = 1.1;
 
 /**
  * How far a pet's head dips into its bowl, in radians; `chew.ts` is how much it chews.
@@ -772,17 +774,16 @@ export class ParadeMember {
    * **Puts on what this pet chose at its wardrobe**, or takes it all off —
    * `Parade` hands every member its saved outfit on each store change, so a
    * pet that has just chosen comes away from the wardrobe wearing it, and one
-   * loaded from a save walks out dressed. A no-op when nothing has changed,
-   * and what it chose is not drawn while the clothes are not live: the outfit
-   * is saved, not shown (`outfitToDraw`, which also gives the December hat).
+   * loaded from a save walks out dressed. A no-op when nothing has changed
+   * (`outfitToDraw` also gives the December hat).
    */
   wear(chosen: PetOutfit | undefined): void {
     const outfit = outfitToDraw(chosen);
     const key = outfit && this.fit ? JSON.stringify(outfit) : '';
     if (key === this.wornKey) return;
     // The real clothes are a chunk of their own (`PET_CLOTHES`): until they
-    // are here she wears nothing rather than a stand-in, and puts on the
-    // newest outfit she was handed the moment they arrive.
+    // are here she keeps what she has on, and puts on the newest outfit she
+    // was handed the moment they arrive.
     this.waitingFor = chosen;
     if (key && outfit && needsPetClothes(outfit) && !PET_CLOTHES.loaded) {
       loadPetClothes().then(
@@ -2233,7 +2234,7 @@ export class ParadeMember {
     const place = this.table;
     const arrived =
       place !== null &&
-      Math.hypot(this.position.x - place.x, this.position.z - place.z) <= TABLE_ARRIVE_RADIUS;
+      Math.hypot(this.position.x - place.x, this.position.z - place.z) <= (place.browse ? BROWSE_ARRIVE_RADIUS : TABLE_ARRIVE_RADIUS);
     this.eating = arrived && place?.bowl !== false;
 
     if (arrived && place) {

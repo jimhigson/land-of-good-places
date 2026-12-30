@@ -19,6 +19,9 @@
 // here before that body is provided would throw.
 import './keebKerbPetBody.mts';
 import '../../src/art/models/foods.ts';
+// The hotel's pets' wardrobe hangs these on its rail as it is built.
+import * as petClothesKit from '../../src/art/models/petClothesKit.ts';
+import { PET_CLOTHES } from '../../src/art/models/petClothes.ts';
 import { ARCADE_ROOM, CASTLE_INTERIOR, FERRIS_SHOW, FIREWORKS_SHOW, HOTEL_INTERIOR, LAZY_INTERIORS, LIBRARY_ROOM, REPTILE_HALL } from '../../src/world/interiors.ts';
 import { LAZY_BODIES } from '../../src/world/building/shops/catalogue.ts';
 import * as reptileHall from '../../src/world/reptileHouse/hall.ts';
@@ -53,6 +56,7 @@ import * as starData from '../../src/world/stars/starData.ts';
 import { STAR_DATA } from '../../src/world/stars/catalogue.ts';
 import { ARCADE_EXTERIOR_GLB } from '../../src/world/arcade/exteriorModel.ts';
 import { REPTILE_HOUSE_EXTERIOR_GLB } from '../../src/world/reptileHouse/exteriorModel.ts';
+import { TOY_BALLOONS_GLB } from '../../src/art/models/balloons.ts';
 import { GLASSES_GLB } from '../../src/art/models/glasses.ts';
 import * as logFlume from '../../src/world/flume/LogFlume.ts';
 import { LOG_FLUME_PART } from '../../src/world/flume/part.ts';
@@ -66,6 +70,7 @@ import { SLIDE_STEPS_GLB } from '../../src/art/models/slideSteps.ts';
 import * as parachuteKit from '../../src/world/balloon/parachuteKit.ts';
 import { PARACHUTE } from '../../src/world/balloon/parachutePart.ts';
 
+PET_CLOTHES.provide(petClothesKit);
 REPTILE_HALL.provide(reptileHall);
 FERRIS_SHOW.provide(ferrisShow);
 FIREWORKS_SHOW.provide(fireworksShow);
@@ -96,7 +101,7 @@ PARACHUTE.provide(parachuteKit);
 
 // The model files (`GLASSES_GLB` and its like) are read from the disk, so they
 // are always here (`src/core/modelFile.ts`); asked below all the same.
-const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, WEATHER_PART, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, TICKET_BOOTH_MODEL, SPOOKY_HOUSE_MODEL, KEEB_HOUSE_MODEL, CHIP_STALL_MODEL, SAUCE_BOTTLES, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, PLANETARIUM_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, CASTLE_SHOW_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
+const missing = [...LAZY_INTERIORS, ...LAZY_BODIES, WEATHER_PART, CRUISER_CAR_MODEL, CRUISER_STATION_MODEL, FERRIS_KIOSK_MODEL, TICKET_BOOTH_MODEL, SPOOKY_HOUSE_MODEL, KEEB_HOUSE_MODEL, CHIP_STALL_MODEL, SAUCE_BOTTLES, WELCOME_SIGN_MODEL, WHEELCHAIR_GLB, ARCADE_EXTERIOR_GLB, PLANETARIUM_EXTERIOR_GLB, REPTILE_HOUSE_EXTERIOR_GLB, GLASSES_GLB, TOY_BALLOONS_GLB, PICNIC_AREA_GLB, SLIDE_STEPS_GLB, CASTLE_SHOW_GLB, PARACHUTE, FAST_COASTER_PART, LOG_FLUME_PART].filter((part) => part.loaded === null).map((part) => part.name);
 if (missing.length > 0) {
   throw new Error(`eagerInteriors: ${missing.join(', ')} not provided — add it to scripts/lib/eagerInteriors.mts`);
 }
