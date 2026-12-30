@@ -6,22 +6,25 @@ import { toonMaterial } from '../../art/style/materials';
  * comes near his house (`host.ts`), so the park's warm-up behind the cover
  * (`boot/shaderWarmup.ts`) could not make his shaders, and she waited for them
  * on the walk to his door. This is one point, never shown, that asks for the
- * same three: skinned, with two morphs and painted corners as his body is, once
- * plain and once with a picture for his face. `check:no-midwalk-links` fails if
- * his body asks for any other.
+ * same: skinned and painted at the corners, with two morphs as his ears are, and
+ * with three as his body is (`mouthOpen` is the third), that one plain and with
+ * a picture for his face. `check:no-midwalk-links` fails if he asks for any other.
  */
 export function keebKerbShaders(): Group {
-  const geometry = new BufferGeometry();
   const nought = (size: number): Float32BufferAttribute => new Float32BufferAttribute(new Float32Array(3 * size), size);
-  geometry.setAttribute('position', nought(3));
-  geometry.setAttribute('normal', nought(3));
-  geometry.setAttribute('uv', nought(2));
-  geometry.setAttribute('color', nought(3));
-  geometry.setAttribute('skinIndex', new Uint16BufferAttribute(new Uint16Array(12), 4));
-  geometry.setAttribute('skinWeight', nought(4));
-  geometry.morphAttributes.position = [nought(3), nought(3)];
-  geometry.morphAttributes.normal = [nought(3), nought(3)];
-  geometry.morphTargetsRelative = true;
+  const point = (morphs: number): BufferGeometry => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', nought(3));
+    geometry.setAttribute('normal', nought(3));
+    geometry.setAttribute('uv', nought(2));
+    geometry.setAttribute('color', nought(3));
+    geometry.setAttribute('skinIndex', new Uint16BufferAttribute(new Uint16Array(12), 4));
+    geometry.setAttribute('skinWeight', nought(4));
+    geometry.morphAttributes.position = Array.from({ length: morphs }, () => nought(3));
+    geometry.morphAttributes.normal = Array.from({ length: morphs }, () => nought(3));
+    geometry.morphTargetsRelative = true;
+    return geometry;
+  };
 
   const face = new DataTexture(new Uint8Array(4), 1, 1);
   face.colorSpace = SRGBColorSpace;
@@ -33,7 +36,8 @@ export function keebKerbShaders(): Group {
   const bone = new Bone();
   group.add(bone);
   const skeleton = new Skeleton([bone]);
-  for (const map of [undefined, face]) {
+  const [ears, body] = [point(2), point(3)];
+  for (const [geometry, map] of [[ears, undefined], [body, undefined], [body, face]] as const) {
     const mesh = new SkinnedMesh(geometry, toonMaterial(0xffffff, { vertexColors: true, ...(map ? { map } : {}) }));
     mesh.name = 'keeb-kerb-shaders';
     mesh.bind(skeleton);
