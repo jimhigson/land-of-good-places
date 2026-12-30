@@ -277,6 +277,8 @@ export class Sky {
         uMoonVisible: { value: 0 },
         uStarStrength: { value: 0 },
         uAspect: { value: 1 },
+        // The shares of the screen's width and height the picture has ({@link Sky.setPicture}).
+        uPicture: { value: new Vector2(1, 1) },
         uTime: { value: 0 },
         // How far the whole sky has slid, in screen half-heights. Written by
         // {@link Sky.setParallax} from where the camera is standing.
@@ -335,6 +337,7 @@ export class Sky {
         uniform vec2 uMoonPosition;
         uniform float uMoonVisible;
         uniform float uAspect;
+        uniform vec2 uPicture;
         uniform float uHorizonY;
         uniform vec2 uSkyOffset;
         uniform float uPerspective;
@@ -347,7 +350,8 @@ export class Sky {
         ${bow}
         void main() {
           vec2 ndc = vUv * 2.0 - 1.0;
-          vec2 p = vec2(ndc.x * uAspect, ndc.y);
+          vec2 at = ndc / uPicture;
+          vec2 p = vec2(at.x * uAspect * uPicture.x / uPicture.y, at.y);
 
           // This pixel's own view ray, in world space, for the rainbow.
           vec3 ray = normalize(
@@ -365,7 +369,7 @@ export class Sky {
           // than from the bottom of the screen — only the top third or so of
           // the frame is ever sky, and the interesting colours live near the
           // horizon.
-          float h = clamp((vUv.y - uHorizonY) / max(0.05, 1.0 - uHorizonY), 0.0, 1.0);
+          float h = clamp((at.y * 0.5 + 0.5 - uHorizonY) / max(0.05, 1.0 - uHorizonY), 0.0, 1.0);
           vec3 colour = mix(uBottomColour, uTopColour, pow(h, 0.72));
 
           // Warm band hugging the horizon — this is what sells sunrise/sunset.
@@ -425,6 +429,11 @@ export class Sky {
     (this.material.uniforms.uAspect as { value: number }).value = aspect;
   }
 
+  /** The picture is only the middle of the screen, these shares of its width and height, with black round it: the sky is laid out in that. Before {@link setView}. */
+  setPicture(wide: number, tall: number): void {
+    (this.material.uniforms.uPicture as { value: Vector2 }).value.set(wide, tall);
+  }
+
   /**
    * Tells the sky which camera is drawing it, so it can turn.
    *
@@ -475,7 +484,7 @@ export class Sky {
     // would move correctly while the gradient and the horizon band stayed
     // nailed across the middle of the screen.
     const pitch = Math.asin(clamp(view.forward.y, -1, 1));
-    const halfFovY = Math.atan(view.tanHalfFovY);
+    const halfFovY = Math.atan(view.tanHalfFovY * (uniforms.uPicture as { value: Vector2 }).value.y);
     (uniforms.uHorizonY as { value: number }).value = clamp(
       HORIZON_Y_LEVEL - (pitch / halfFovY) * HORIZON_Y_LEVEL,
       0.02,

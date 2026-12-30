@@ -50,9 +50,9 @@ const atRest = new Quaternion();
 
 /**
  * Poses her with that arm `lift` (0 to 1) of the way out to a phone whose lens is `lens`, and puts `phone`
- * in the hand. `keep` is told of each thing before it is changed: whoever poses her puts them back.
+ * in the hand, both of them `size` times her own. `keep` is told of each thing before it is changed: whoever poses her puts them back.
  */
-export function reachForPhone(rig: ArmRig, side: 1 | -1, lens: Object3D, phone: Object3D, lift: number, sitting: boolean, keep: (object: Object3D) => void): void {
+export function reachForPhone(rig: ArmRig, side: 1 | -1, lens: Object3D, phone: Object3D, lift: number, sitting: boolean, keep: (object: Object3D) => void, size = 1): void {
   const arm = side > 0 ? rig.rightArm : rig.leftArm;
   keep(rig.body);
   keep(arm);
@@ -69,7 +69,7 @@ export function reachForPhone(rig: ArmRig, side: 1 | -1, lens: Object3D, phone: 
   GRIP.set(side * PHONE_GRIP.aside, PHONE_GRIP.up, PHONE_GRIP.back);
   // Straight from the shoulder to where the phone is held, and as long as that is.
   lens.updateWorldMatrix(true, false);
-  rig.body.worldToLocal(lens.localToWorld(grip.copy(GRIP)));
+  rig.body.worldToLocal(lens.localToWorld(grip.copy(GRIP).multiplyScalar(size)));
   dir.subVectors(grip, arm.position);
   const stretch = MathUtils.lerp(1, dir.length() / KID_HAND_DROP, lift);
   arm.quaternion.slerp(reachTurn.setFromUnitVectors(DOWN, dir.normalize()), lift);
@@ -81,7 +81,7 @@ export function reachForPhone(rig: ArmRig, side: 1 | -1, lens: Object3D, phone: 
 
   // Out of her pocket as the arm starts, and turned to the lens's own way as it gets there.
   arm.localToWorld(hand.copy(DOWN).multiplyScalar(KID_HAND_DROP));
-  phone.scale.setScalar(MathUtils.clamp(lift * 5, 1e-3, 1));
+  phone.scale.setScalar(MathUtils.clamp(lift * 5, 1e-3, 1) * size);
   rig.body.getWorldQuaternion(atRest);
   phone.quaternion.copy(atRest).slerp(lens.getWorldQuaternion(reachTurn), lift);
   phone.position.copy(GRIP).multiply(phone.scale).applyQuaternion(phone.quaternion).negate().add(hand);

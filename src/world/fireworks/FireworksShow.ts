@@ -63,6 +63,10 @@ const FETCH_WITHIN = 30;
 const STILL_HERE = 1;
 /** Asked for one picture, the show starts this long before its shot, seconds: the iris is still opening. */
 const BEFORE_PICTURE = 1.5;
+/** The phone up and a little time to press its shutter, seconds. */
+const SELFIE_TAKES = 3;
+/** The room a selfie needs from the other children, metres: round the lens, and from it towards the fireworks. */
+const SELFIE_ROOM = { near: 1.3, far: 4, wide: 1.2 } as const;
 /** How long one shell lights the park, seconds. */
 const SHELL_LIGHT = 1.6;
 
@@ -180,6 +184,37 @@ export class FireworksShow implements GameSystem, RainAudience {
   /** For `World` to register with the park's `LabelManager`. */
   get screenLabels(): readonly ManagedLabel[] {
     return [this.bubble];
+  }
+
+  /** A selfie from her bench now would have the show behind it: not in its last seconds. */
+  get selfieMayStart(): boolean {
+    return this.phase === 'on' && this.clock + SELFIE_TAKES < theShow().LAST_BURST_AT;
+  }
+
+  /** Nobody between a selfie's lens and the sky behind her, nor right against it; and everybody back, once it is over (`null`). */
+  makeRoomFor(lens: PerspectiveCamera | null): void {
+    if (!lens) {
+      this.crowd?.makeRoom(null);
+      return;
+    }
+    const from = lens.position;
+    const sky = new Vector3(SKY_MIDDLE.x, 0, SKY_MIDDLE.z).applyMatrix4(this.frame).sub(from).normalize();
+    const to = new Vector3();
+    this.crowd?.makeRoom((head) => {
+      const ahead = to.subVectors(head, from).dot(sky);
+      if (to.length() < SELFIE_ROOM.near) return true;
+      return ahead > 0 && ahead < SELFIE_ROOM.far && to.addScaledVector(sky, -ahead).length() < SELFIE_ROOM.wide;
+    });
+  }
+
+  /** The sparks drawn, or not: how a selfie tells whether any are in it. */
+  showSparks(shown: boolean): void {
+    if (this.sparks) this.sparks.mesh.visible = shown;
+  }
+
+  /** Whatever draws the show next, `tall` pixels high: its sparks are never finer than it can draw. */
+  seenThrough(camera: PerspectiveCamera, tall: number): void {
+    if (this.showing) this.sparks?.setLens(MathUtils.degToRad(camera.fov), tall);
   }
 
   /** What the sign is saying, or null: for the checks, which cannot read a sprite. */

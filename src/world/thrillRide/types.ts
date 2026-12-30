@@ -67,6 +67,8 @@ export interface ThrillRideSystem extends GameSystem {
   readonly isRiding: boolean;
   /** True while the view shows her from outside, so she must be drawn. */
   readonly showsHer: boolean;
+  /** No shot but through her own eyes, while she takes a selfie. */
+  eyesOnly: boolean;
   readonly lift: RideLift;
   onRideChange: ((riding: boolean) => void) | null;
   onCut: ShotCut | null;

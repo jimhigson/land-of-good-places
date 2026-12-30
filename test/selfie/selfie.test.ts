@@ -50,5 +50,8 @@ describe('the photo', () => {
     expect(minds(4, -0.8)).toBe(0);
     expect(minds(1, -5)).toBe(0);
     expect(minds(0, 3)).toBe(0);
+    // Where the phone would be, and just past it: it would be held out into her hair.
+    expect(minds(0, 2.1)).toBe(minds(0.2, 1));
+    expect(minds(0.3, 2.6)).toBe(minds(0.2, 1));
   });
 });

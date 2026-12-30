@@ -52,6 +52,8 @@ export class RideShots {
   readonly camera = new PerspectiveCamera(EYES_FOV, 1, NEAR, FAR);
   readonly eyes: RideCamera;
   private readonly shots: readonly RideShot[];
+  /** Only her own eyes: a selfie is being taken through them. */
+  eyesOnly = false;
   private readonly subject: ShotSubject;
   private now: RideShot;
   private width = 1;
@@ -83,6 +85,7 @@ export class RideShots {
 
   /** She has just sat down: from the first shot, looking ahead. */
   begin(): void {
+    this.eyesOnly = false;
     this.now = this.shots[0]!;
     this.eyes.board();
     this.eyes.point(0, -0.05);
@@ -92,7 +95,7 @@ export class RideShots {
   /** The shot for `along` metres round; true when that is a cut. */
   choose(along: number): boolean {
     let next = this.shots[0]!;
-    for (const shot of this.shots) if (along >= shot.from) next = shot;
+    for (const shot of this.shots) if (this.eyesOnly ? shot.view === 'eyes' : along >= shot.from) next = shot;
     if (next === this.now) return false;
     this.now = next;
     return true;
