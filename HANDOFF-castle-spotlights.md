@@ -1,8 +1,9 @@
-# Castle hall: dark, spotlights only
+# Castle spotlights and pauses (PR #1324)
 
-- Shader half: `src/core/hallLightShader.ts` (in every lit material from the start, one question while the hall is not drawn; no three.js light, no shadow map).
-- Drawn half: `src/world/building/castleShow/SpotLights.ts`: lamps, beams, the knights' turns (`knightLight`, by place along the hall, not a clock).
-- Knights stand alternately, 3 m apart, each across from a suit (`ALONG` in `CastleShow.ts`). Torches and all glow are gone.
-- Daylight comes in as far as a door is open (`hallDay`).
-- `check:castle-show` part 8; `MUTATE=lamps` and `MUTATE=clock` turn it red.
-- Banners are shorter (`BANNER_LONG`): over the new gaps between the front rows they caught her head and held her in.
+- `core/hallLightShader.ts`: the hall's own light, per pixel, in every lit material. Its box and trench are asked on the castle's plan (the walls lean out as they go up from the planet).
+- `coaster/hallRun.ts`: everything about speed in the castle. A pause at each knight, one train in the hall at a time, others wait 18 m short of it with its doors shut. The stops come from where the knights stand (`castleShow/frontRow.ts`) and an upright phone's view, so they follow the hall in any park. Outside it a car goes at its own speed, as before.
+- `Coaster`: departures are at least one hall's worth apart (`headway`), so on the timetable no train waits at the castle. If the station sends one sooner, it queues there.
+- `CastleShow.attend`: which knight is lit and waves (train standing at him, or her within 4.6 m by herself).
+- `check:castle-show` parts 5, 8 and 9. MUTATE=onward, crowd, lamps, waves, glance.
+- `parks/5.json` carries saved walking answers that follow the show's solids. After #1297 lands: merge, take main's `parks/`, run `pnpm run build:parks` (saves the answers again, no solve).
+- Known on main too: `check:coplanar` has a seam at `great-hall-diners-1/crowd`.
