@@ -684,7 +684,7 @@ const farOff = at(60, 0, 0);
   go('riding, with a stop on the way', -20, 14, HALL_SPEED, (ahead, dt) => show.update(dt, 0, here(ahead), flier), -2.5);
   for (const way of [1, -1]) go(`on foot, ${way > 0 ? 'the way the train goes' : 'the other way'}`, way * -10.5, way * 10.5, PLAYER_MAX_SPEED, (ahead, dt) => show.update(dt, 0, here(ahead), null));
   const inAt = Math.min(...CASTLE_WINDOWS.map(({ trackAt }) => trackAt));
-  go('a car with nobody she knows in it', -10, 22, HALL_SPEED, (ahead, dt) => {
+  go('a car with nobody she knows in it', -20, 22, HALL_SPEED, (ahead, dt) => {
     train.distance = world.coaster.route.wrap(inAt + CASTLE_OUTER_X + ahead);
     ride.placeCar(train);
     car.updateMatrixWorld(true);

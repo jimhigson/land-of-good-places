@@ -31,7 +31,7 @@ const LAMP = { drop: 0.2, glass: 0.205, down: (38 * Math.PI) / 180 } as const;
 const BEFORE_HER = 4.5;
 /** A knight is wholly lit within the first of these of that place, metres along the hall, and dark past the second: as it comes to him, and as it leaves him. They stand 3 m apart, so one hands on to the next. */
 const COMES = [0.7, 2.2] as const;
-const LEAVES = [1.2, 3] as const;
+const LEAVES = [1, 2.4] as const;
 /** The most a knight's light changes in a second, if she is put somewhere else at once. */
 const FADES = 5;
 

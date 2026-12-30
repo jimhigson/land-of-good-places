@@ -468,6 +468,8 @@ function beam(box: BoxGeometry): BoxGeometry {
 /** Where the beams cross, along the way she goes: clear of the plumes under them. */
 const BEAMS = [-9.6, -6.2, -3.4, -0.6, 2.2, 5.8, 9.6] as const;
 const BEAM_LOW = CASTLE_WALL_HEIGHT - BUILDING_SLAB - 0.3;
+/** As much of a banner's length as clears her head, with a hat on, where she walks under it between the front rows. */
+const BANNER_LONG = (BEAM_LOW - 0.03 - SHOW_STAGE_Y - KID_HEIGHT - 0.05) / 1.45;
 /** Off the middle line to a banner's own middle. */
 const BANNER_OFF = 3.35;
 
@@ -477,7 +479,7 @@ function hangCeiling(pass: CastlePass, placed: Placed): void {
     const x = ahead * pass.along;
     placed.add(painted(plain(beam(new BoxGeometry(0.34, 0.36, CASTLE_INNER_Z * 2, 1, 1, sphereSegments(CASTLE_INNER_Z * 2)))).translate(x, BEAM_LOW + 0.18, 0), SHOW_COLOURS.wood), 'castle show beam');
     for (const side of [-1, 1] as const) {
-      stand(placed, showThing('banner', SHOW_CLOTHS[(i * 2 + (side > 0 ? 3 : 0)) % SHOW_CLOTHS.length]), x, BEAM_LOW - 0.03, pass.zAt(x) + side * BANNER_OFF, (-pass.along * Math.PI) / 2, 'castle show banner');
+      stand(placed, showThing('banner', SHOW_CLOTHS[(i * 2 + (side > 0 ? 3 : 0)) % SHOW_CLOTHS.length]).scale(1, BANNER_LONG, 1), x, BEAM_LOW - 0.03, pass.zAt(x) + side * BANNER_OFF, (-pass.along * Math.PI) / 2, 'castle show banner');
     }
   });
   const flags = new Tiles();
