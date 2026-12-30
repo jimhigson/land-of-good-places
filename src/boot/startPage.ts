@@ -14,6 +14,12 @@ import type { OTHER_BUILD, TAKE_THIS_PAGE } from '../worker/messages';
  * A browser that offers no worker at all (a page over plain http, some apps'
  * own browsers) has the same page ask for the same files, and they come from
  * the host. That is not a second way of loading: only the worker is missing.
+ * One that has them and refuses them to this page by its own settings (all
+ * cookies blocked, say) is such a browser from here on, for everything that
+ * looks after us too. It says so before a worker is asked for: looking for
+ * the page's registration is refused, which no fault of ours or the host's
+ * does. What `register()` rejects with does not tell the two apart (a wrong
+ * answer for `sw.js` is a `SecurityError` as well).
  */
 export function startPage(takeThisPage: typeof TAKE_THIS_PAGE, otherBuild: typeof OTHER_BUILD): void {
   /** Longer than the slowest line needs for the worker's one small file. */
@@ -21,7 +27,18 @@ export function startPage(takeThisPage: typeof TAKE_THIS_PAGE, otherBuild: typeo
   const OPENED_FOR_WORKER = 'lgp-opened-for-worker';
   const game = (document.getElementById('game') as HTMLTemplateElement).content;
   const entry = game.querySelector('script') as HTMLScriptElement;
-  const workers = navigator.serviceWorker as ServiceWorkerContainer | undefined;
+  const offered = (): ServiceWorkerContainer | undefined => {
+    try {
+      return navigator.serviceWorker as ServiceWorkerContainer | undefined;
+    } catch {
+      refused();
+      return undefined;
+    }
+  };
+  const refused = (): void => {
+    Reflect.deleteProperty(Navigator.prototype, 'serviceWorker');
+  };
+  const workers = offered();
   let done = false;
 
   const start = (): void => {
@@ -69,8 +86,16 @@ export function startPage(takeThisPage: typeof TAKE_THIS_PAGE, otherBuild: typeo
   });
   workers.startMessages();
   void (async (): Promise<void> => {
+    let registration: ServiceWorkerRegistration | undefined;
+    try {
+      registration = await workers.getRegistration();
+    } catch {
+      refused();
+      start();
+      return;
+    }
     // There is a worker, and this page passed it by: a reload with the shift key does.
-    if ((await workers.getRegistration())?.active && openFromWorker()) return;
+    if (registration?.active && openFromWorker()) return;
     await workers.register('/sw.js', { scope: '/' });
     (await workers.ready).active?.postMessage({ type: takeThisPage, entry: entry.getAttribute('src') });
   })().catch(fail);

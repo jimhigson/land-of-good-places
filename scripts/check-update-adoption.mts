@@ -614,11 +614,34 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     server.dropEvery = null;
     assert(end === 'open', `1. everything is stored, the host is gone, and she has ${end}, not the game`);
   });
-  await visit('a browser with no worker at all', async (page) => {
-    await page.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
-    await page.goto(url, { waitUntil: 'commit' });
-    assert((await settled(page)) === 'open', '1. where the browser has no service worker the park does not open');
-  });
+  // What a browser with them does whose settings refuse them to a page: Chromium with all cookies blocked, and a page that may not even look.
+  const none: Record<string, () => void> = {
+    'has no worker at all': () => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'),
+    'refuses its workers to this page': () => {
+      const refuse = (): Promise<never> => Promise.reject(new DOMException('The user denied permission to use Service Worker.', 'NotSupportedError'));
+      Object.assign(ServiceWorkerContainer.prototype, { register: refuse, getRegistration: refuse, getRegistrations: refuse });
+    },
+    'throws when asked for its workers': () => {
+      Object.defineProperty(Navigator.prototype, 'serviceWorker', {
+        configurable: true,
+        get() {
+          throw new DOMException('Service worker is disabled here.', 'SecurityError');
+        },
+      });
+    },
+  };
+  for (const [what, rig] of Object.entries(none)) {
+    await visit(`a browser that ${what}`, async (page, opened) => {
+      const thrown: string[] = [];
+      page.on('pageerror', (error) => thrown.push(String(error)));
+      await page.addInitScript(rig);
+      server.given.clear();
+      await page.goto(url, { waitUntil: 'commit' });
+      assert((await settled(page)) === 'open', `1. where the browser ${what} the park does not open`);
+      const often = [...server.given].filter(([asked, times]) => times > 1 && asked !== '/version.txt');
+      assert(opened() === 1 && often.length === 0 && !server.given.has('/sw.js') && thrown.length === 0, `1. where the browser ${what}: opened ${opened()} time(s), more than once ${often.map(([asked]) => asked).join(', ') || 'nothing'}, thrown ${thrown.join(' | ') || 'nothing'}`);
+    });
+  }
   await visit('the page given for a file while the worker stores the rest', async (page, opened) => {
     const later = named('libraryRoom-', '.glb');
     const kept = (): Promise<{ all: number; pages: string[]; has: boolean }> =>
