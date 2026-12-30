@@ -45,7 +45,7 @@ const say = (ok: boolean, what: string): void => {
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type Held = Window & { game: any; held: { hold(): Promise<void>; release(): void; opened: () => boolean; import(path: string): Promise<any> } };
+type Held = Window & { game: any; held: { hold(): Promise<void>; release(): void; opened: () => boolean; missing: () => string; import(path: string): Promise<any> } };
 
 const browser = await launchServedBrowser(chromium, { args: ['--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
 try {
@@ -73,6 +73,7 @@ try {
     (window as unknown as Held).held = {
       import: (path) => import(/* @vite-ignore */ path),
       opened: () => false,
+      missing: () => '',
       release: () => undefined,
       async hold() {
         const { LATER_PARTS: parts } = await this.import('/src/world/laterParts.ts');
@@ -113,7 +114,8 @@ try {
       .waitForFunction(() => (window as unknown as Held).held.opened(), null, { timeout: network ? SOON_MS : 60_000 })
       .then(() => true, () => false);
     await page.waitForTimeout(300);
-    say(there, `${what}: there in the end`);
+    const missing = there ? '' : await page.evaluate(() => (window as unknown as Held).held.missing());
+    say(there, `${what}: there in the end${missing && ` (missing: ${missing})`}`);
     say(errors.length === before, `${what}: nothing thrown${errors.length > before ? `: ${errors[before]!.slice(0, 300)}` : ''}`);
   }
   const outside = async (): Promise<void> => {
@@ -156,7 +158,9 @@ try {
         const root = game.engine.scene.getObjectByName(name);
         return root !== undefined && root.children.length > 0;
       };
-      held.opened = () => drawn('balloon.dalmatian') && drawn('balloon.snake') && drawn('hat.snake') && drawn(`parade:${uid('pet.snakeMint')}`) && drawn(`parade:${uid('toy.noodlePlush')}`);
+      const all = ['balloon.dalmatian', 'balloon.snake', 'hat.snake', `parade:${uid('pet.snakeMint')}`, 'toy.noodlePlush'];
+      held.missing = () => all.filter((name) => !drawn(name)).join(', ');
+      held.opened = () => held.missing() === '';
     }, HERS),
   );
   await opens(`the book ${balloons.id}, with a balloon in and her in what she has on`, book(balloons.id));
@@ -177,10 +181,11 @@ try {
         { kind: 'glasses', glasses: 'star', frame: 'mint', lens: 'rose' },
         { kind: 'kid', look },
         { kind: 'kidHead', look },
-      ].map((thing) => thingIcon(thing, 'star', 'large'));
+      ].map((thing) => thingIcon(thing, 'star', 'big'));
       document.body.append(...icons);
+      held.missing = () => icons.map((icon, i) => (icon.querySelector('img') ? '' : `${i} ${icon.outerHTML.slice(0, 80)}`)).filter(Boolean).join(', ');
       held.opened = () => {
-        const done = icons.every((icon) => icon.querySelector('img') !== null);
+        const done = held.missing() === '';
         if (done) for (const icon of icons) icon.remove();
         return done;
       };
@@ -198,15 +203,14 @@ try {
   await page.evaluate(() => (window as unknown as Held).game.cuteODex.close());
 
   // ---- the rooms, through their doors
-  const room = (which: 'reptileHouse' | 'library' | 'castle' | 'hotel') => (at: Page): Promise<unknown> =>
+  const room = (which: 'reptileHouse' | 'library' | 'castle') => (at: Page): Promise<unknown> =>
     at.evaluate((name) => {
       const { game, held } = window as unknown as Held;
-      const house = { reptileHouse: game.world.reptileHouse, library: game.world.library, castle: game.world.building, hotel: game.world.hotel }[name];
+      const house = { reptileHouse: game.world.reptileHouse, library: game.world.library, castle: game.world.building }[name];
       held.opened = () => house.furnished !== false && house.playerIsInside && !game.transitions.wiping && (name !== 'reptileHouse' || house.stands.length > 0);
       if (name === 'reptileHouse') game.enterReptileSpawn();
       else if (name === 'library') game.enterLibrarySpawn();
-      else if (name === 'castle') game.enterCastleSpawn(0);
-      else house.requestEnterLobby();
+      else game.enterCastleSpawn(0);
     }, which);
   await opens('the Library', room('library'));
   await outside();
@@ -214,16 +218,15 @@ try {
   await outside();
   await opens('the castle, with its balloon stall', room('castle'));
   await outside();
-  await opens('the hotel', room('hotel'));
-  await opens('her wardrobe, a snake hat and glasses on', (at) =>
+  await opens('the hotel, straight into her wardrobe there with a snake hat and glasses on', (at) =>
     at.evaluate(() => {
       const { game, held } = window as unknown as Held;
-      game.world.hotel.requestEnterWardrobe();
-      held.opened = () => {
-        const hat = game.dressUp && game.engine.scene.getObjectByName('hat.snake');
-        const glasses = game.dressUp && game.engine.scene.getObjectByName('glasses.heart');
-        return Boolean(hat && glasses && hat.children.length > 0 && glasses.children.length > 0);
+      game.world.hotel.requestEnterDressing();
+      held.missing = () => {
+        if (!game.dressUp) return 'the wardrobe';
+        return ['hat.snake', 'glasses.heart'].filter((name) => !game.engine.scene.getObjectByName(name)?.children.length).join(', ');
       };
+      held.opened = () => held.missing() === '';
     }),
   );
   const saved = await page.evaluate(() => {

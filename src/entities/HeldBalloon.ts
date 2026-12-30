@@ -167,17 +167,24 @@ export class HeldBalloons {
     return umbrella < 0.05 && (riding || snowArm.taken || model.holdAnchor.children.some(isShown)) ? -1 : 1;
   }
 
+  /** She has some, and what they are drawn with is on its way. */
+  private waiting = false;
+
   private sync(state: GameState): void {
     const toys = TOY_BALLOONS_GLB.loaded;
     if (!toys) {
-      // None can be drawn yet, only if the start could not get them: they join her when they are here.
-      if (state.inventory.some(isHeldBalloon) && !TOY_BALLOONS_GLB.fetching) {
+      // None can be drawn yet: they join her when they are here.
+      if (state.inventory.some(isHeldBalloon) && !this.waiting) {
+        this.waiting = true;
         TOY_BALLOONS_GLB.load().then(
           () => {
+            this.waiting = false;
             this.sync(gameStore.get());
             for (const { handle } of this.held) arrive(handle.root);
           },
-          () => undefined,
+          () => {
+            this.waiting = false;
+          },
         );
       }
       return;
