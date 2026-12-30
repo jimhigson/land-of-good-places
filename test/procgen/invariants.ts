@@ -81,6 +81,7 @@ import {
 // centre", and a hand-written `Math.hypot(x, y + R, z)` beside it would be the
 // second definition CLAUDE.md's "two definitions of one thing" names.
 import { Geo } from '../../src/world/geo/Geo.ts';
+import { altitude } from '../../src/world/geo/ground.ts';
 import {
   DrawnSurface,
   drawnFarTrees,
@@ -162,7 +163,6 @@ import {
   WALKABLE_GAP,
   RIM_OUTSET_START,
   BUS_MAX_GRADE,
-  TERRAIN_HEIGHT_SCALE,
   BALL_PIT_COUNT,
   JUMP_SPEED,
 } from '../../src/core/constants.ts';
@@ -191,9 +191,22 @@ import {
   isInGateArchSpan,
   parkGateFeet,
 } from '../../src/world/entrance/gateArch.ts';
+import { STATION_LANDING_DEPTH } from '../../src/world/railRace/stationDimensions.ts';
 import { altitudeAt, liftFromGround, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
+import { HILL_MAX } from '../../src/world/hills.ts';
+import {
+  LAWN_GRADE_MOST,
+  PATH_GRADE_MOST,
+  RAIL_GRADE_MOST,
+  gradeBetween,
+  groundPointAt,
+  overBall,
+  steepestAlong,
+  steepestGround,
+} from '../../src/world/gentleGround.ts';
 // Leaf module (three types and `terrain.ts` only) — see its own header.
-import { enclosedLawns, needlessRibbons, offUse, pavingTips, PURPOSE_CELL, type PathUse } from './pavingPurpose.ts';
+import { offUse, PURPOSE_CELL, type PathUse } from '../../procgen/world/needlessRibbons.ts';
+import { enclosedLawns, needlessRibbons, pavingTips } from './pavingPurpose.ts';
 import { LEADS_TO } from '../../src/world/pathPurpose.ts';
 import { cellCentre, cellOf, distanceToCell, floodPaving, isPaved, rasterisePaving, PAVING_CELL, type PavingRaster } from './pavingReach.ts';
 // The road corridor's measurement, shared with `check:ground-claims` so the two
@@ -2378,8 +2391,8 @@ const pavingKeepsOutOfTheBallPit: Invariant = (facts) => {
  * cannot fall through a crack (`BALL_PIT_FLOOR_UNDER_LAWN`) — shows through
  * the grass. In the 8 m pit (#906) on the 6 m pit's sites, five of the sixteen
  * parks showed it (`scripts/physics/ball-pit.mts`, section 1, which this is,
- * on every seed): the layout now puts the pit where the lawn is level enough
- * (`ManifestEntry.level`), and this measures the pit that was built.
+ * on every seed): every big thing now stands on level ground of its own
+ * (`groundPads.ts`), and this measures the pit that was built.
  *
  * Looking down the pit's own up from 2 m over it, every 0.15 m out to a metre
  * past the wall's foot on 48 bearings, at the floor and the ground only:
@@ -4116,10 +4129,15 @@ const _outsetFoot = new Vector3();
 function railOutsetRange(
   ring: BuiltRing,
   boundary: ParkFacts['boundary'],
-): { min: number; max: number; vertices: number } {
+  route: ParkFacts['world']['railRace']['raceRoute'],
+): { min: number; max: number; width: number; vertices: number } {
   let min = Infinity;
   let max = -Infinity;
   let vertices = 0;
+  // How far apart the rails are up where they run, asked across the ring as it was
+  // laid out: the ups fan out, so rails high over a dip have feet closer together.
+  const acrosses: number[] = [];
+  const authored = new Vector3();
   ring.group.traverse((child) => {
     if (!(child instanceof Mesh)) return;
     if (!child.name.startsWith('railRace:rail-')) return;
@@ -4136,10 +4154,22 @@ function railOutsetRange(
       const outset = -boundary.distanceToEdge(_outsetFoot.x, _outsetFoot.z);
       if (outset < min) min = outset;
       if (outset > max) max = outset;
+      let along = route.path.distanceNear(_outsetFoot.x, _outsetFoot.z);
+      for (let turn = 0; turn < 6; turn += 1) {
+        route.unlean(along, _outsetVertex, authored);
+        along = route.path.distanceNear(authored.x, authored.z);
+      }
+      const centre = route.path.sampleAt(along);
+      acrosses.push((authored.x - centre.x) * centre.normalX + (authored.z - centre.z) * centre.normalZ);
       vertices += 1;
     }
   });
-  return { min, max, vertices };
+  // The outermost hundredth either side left out: a corner of rail on a tight bend
+  // stands a few centimetres off the line it was swept along.
+  acrosses.sort((a, b) => a - b);
+  const hundredth = Math.floor(acrosses.length / 100);
+  const width = vertices === 0 ? 0 : (acrosses[vertices - 1 - hundredth] as number) - (acrosses[hundredth] as number);
+  return { min, max, width, vertices };
 }
 
 /*
@@ -4541,12 +4571,12 @@ const railRaceRingsStandOutsideThePark: Invariant = (facts) => {
     facts.masonryHalfWidth,
   );
   for (const ring of rings) {
-    const { min, max, vertices } = railOutsetRange(ring, facts.boundary);
+    const { min, max, width, vertices } = railOutsetRange(ring, facts.boundary, facts.world.railRace.raceRoute);
     if (vertices === 0) {
       complaints.push(`the ${ring.label} ring has no rail geometry in the built scene to measure`);
       continue;
     }
-    widths.set(ring.label, max - min);
+    widths.set(ring.label, width);
     if (min < clearOfMasonry) {
       complaints.push(
         `the ${ring.label} ring's innermost rail comes ${min.toFixed(2)} m outside the park edge, ` +
@@ -9065,6 +9095,9 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
      */
     const controlFailures: string[] = [];
     {
+      // The bare ball, with no hills on it: the instrument is tried on ground
+      // whose grade is known, not on whatever the park has at that spot.
+      const bareBall = (x: number, z: number): number => Math.sqrt(GROUND_SPHERE_RADIUS ** 2 - x * x - z * z) - GROUND_SPHERE_RADIUS;
       const CONTROL_SPAN = 25;
       // The controls read through the very scan the assertion uses — an
       // `Math.abs` of its own here is what once let the controls see both
@@ -9077,7 +9110,7 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
         for (let d = 0; d <= CONTROL_SPAN + 1e-6; d += MARCH_STEP) {
           const x = fromX + (dirX / len) * d;
           const z = fromZ + (dirZ / len) * d;
-          out.push(new Vector3(x, terrainHeight(x, z), z));
+          out.push(new Vector3(x, bareBall(x, z), z));
         }
         return out;
       };
@@ -9092,7 +9125,7 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
         for (let d = 0; d <= CONTROL_SPAN + 1e-6; d += MARCH_STEP) {
           const x = fromX + dirX * d;
           const z = fromZ + dirZ * d;
-          const foot = Geo.fromWorld(x, terrainHeight(x, z), z);
+          const foot = Geo.fromWorld(x, bareBall(x, z), z);
           foot.toWorld(here);
           if (d > 0) walked += here.distanceTo(previous);
           previous.copy(here);
@@ -9108,13 +9141,13 @@ const everyBridgeIsWalkableAndReachable: Invariant = (facts) => {
 
       const far = worstOf(groundRun(140, 0, 1, 0));
       control(
-        'flat grass at r=140 disagrees as it must',
+        'the bare ball at r=140 disagrees as it must',
         far.world > 0.5 && far.local < 0.1,
         `world ${far.world.toFixed(3)} (want > 0.5, the dome), local ${far.local.toFixed(3)} (want < 0.1)`,
       );
-      const near = worstOf(groundRun(-10, 0, 1, 0));
+      const near = worstOf(groundRun(-CONTROL_SPAN / 2, 0, 1, 0));
       control(
-        'flat grass at the park centre agrees as it must',
+        'the bare ball at the park centre agrees as it must',
         near.world < 0.1 && near.local < 0.1 && Math.abs(near.world - near.local) < 0.05,
         `world ${near.world.toFixed(3)}, local ${near.local.toFixed(3)} (want both < 0.1 and within 0.05)`,
       );
@@ -9623,10 +9656,10 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
     return complaints;
   }
 
-  const carried: Record<string, number> = {};
+  const carried: Record<string, (readonly [number, number])[]> = {};
   for (const { name, mesh, lifts } of layers) {
     const position = mesh.geometry.getAttribute('position');
-    let count = 0;
+    const on: (readonly [number, number])[] = [];
     let worstOff = 0;
     let worstAt: readonly [number, number] = [0, 0];
     for (let i = 0; i < position.count; i += 1) {
@@ -9639,15 +9672,16 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
         if (here !== null && (surface === null || here > surface)) surface = here;
       }
       if (surface === null) continue;
-      count += 1;
+      on.push([x, z]);
       const above = y - surface;
-      const off = Math.min(...lifts.map((lift) => Math.abs(above - lift)));
+      // Between the two where the kerb is cut across itself, on a fold of the ground.
+      const off = Math.max(0, Math.min(...lifts) - above, above - Math.max(...lifts));
       if (off > worstOff) {
         worstOff = off;
         worstAt = [x, z];
       }
     }
-    carried[name] = count;
+    carried[name] = on;
     // A millimetre: the drape writes the height straight in, so anything
     // bigger than float noise means a vertex was missed, not rounded.
     if (worstOff > 0.001) {
@@ -9659,33 +9693,32 @@ const theDrawnPathRidesOverEveryBridge: Invariant = (facts) => {
     }
   }
 
-  // **Why twice, and not once.** This clause compared the two counts for
-  // equality, which was right while the kerb was one ribbon under the surface
-  // — same curve, same `divisions`, same vertex count. `pathGraph.ts` now draws
-  // the kerb as the **two bands you can actually see** (its middle was a face
-  // buried under the path, and `ART_DIRECTION.md` §7 says delete those rather
-  // than hold them apart with a lift), so a kerb that is riding its bridge
-  // perfectly has exactly twice the vertices. Measured: 92 against 46 on seed
-  // 11, and the same 2.000 ratio on every seed that carries a bridge.
-  //
-  // It is a structural constant of the geometry, not a tolerance — the ±15%
-  // beside it is the tolerance, and it is unchanged. A kerb genuinely torn off
-  // its paving still fails this.
-  const KERB_VERTICES_PER_SURFACE_VERTEX = 2;
-  const surfaceCount = carried['path-surface'] ?? 0;
-  const kerbCount = carried['path-kerb'] ?? 0;
+  // **The kerb is beside its paving all the way over.** Not by counting
+  // vertices — both are cut wherever the ground under them folds, each where it
+  // must be — but by looking for it: every corner of paving a bridge carries
+  // has kerb no further off than the widest path's own half-width and the
+  // furthest apart two corners along a kerb are.
+  const surfaceCount = carried['path-surface']?.length ?? 0;
   if (surfaceCount === 0) {
     complaints.push(
       `${bridges.length} bridge(s) are built and not one vertex of the drawn paving is on any ` +
         'of them — the path does not go over the bridges at all, and every check above ' +
         'passed by having nothing to measure',
     );
-  } else if (Math.abs(kerbCount - surfaceCount * KERB_VERTICES_PER_SURFACE_VERTEX) > surfaceCount * 0.15) {
-    complaints.push(
-      `the bridges carry ${surfaceCount} path-surface vertices but ${kerbCount} path-kerb ones, ` +
-        `against the ${KERB_VERTICES_PER_SURFACE_VERTEX}x the kerb's two bands should give — ` +
-        'the kerb is torn off the paving it borders somewhere over a bridge',
-    );
+  } else {
+    const reach = Math.max(...facts.pathEdges.map((edge) => edge.halfWidth)) + 2;
+    let furthest = 0;
+    let where: readonly [number, number] = [0, 0];
+    for (const [x, z] of carried['path-surface'] ?? []) {
+      const gap = Math.min(...(carried['path-kerb'] ?? []).map(([kx, kz]) => Math.hypot(kx - x, kz - z)));
+      if (gap > furthest) [furthest, where] = [gap, [x, z]];
+    }
+    if (furthest > reach) {
+      complaints.push(
+        `the nearest kerb on a bridge to the paving at (${fmt(where)}) is ${furthest.toFixed(2)} m from it, past ${reach.toFixed(2)} m — ` +
+          'the kerb is torn off the paving it borders over a bridge',
+      );
+    }
   }
 
   // 3. Nothing left lying in a tunnel — stated where the train is, not
@@ -14213,13 +14246,10 @@ const nothingGrowsInTheLaneButTheParksOwnTrees: Invariant = (facts) => {
  * the thing it exists for. `gradientAtParkRadius` in `core/constants.ts` is the
  * real form and returns `Infinity` past the equator, which is the honest answer.
  *
- * `terrainHeight` is imported statically, which was **forbidden until this
- * branch**: it used to reach `parkManifest` through `boundary.ts`, so a static
- * import pinned every seed to the default park (CLAUDE.md's 76-silent-skips
- * trap). The sphere removed that edge — `terrain.ts` imports nothing but
- * constants now — so the ground is no longer seed-dependent and this is safe.
- * If a later change gives terrain a seeded input again, this import must go
- * back to being read from `ParkFacts`.
+ * `terrainHeight` is imported statically. The ground depends on the seed
+ * (`hills.ts`), but only when it is **asked**: importing it reads no seed and
+ * loads no `parkManifest`, and the park's plan shapes it before any invariant
+ * runs, so this pins nothing (CLAUDE.md's 76-silent-skips trap).
  */
 const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
   const fouls: string[] = [];
@@ -14242,12 +14272,9 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
     for (let d = 5; d <= reach; d += 5) {
       const x = Math.cos(angle) * d;
       const z = Math.sin(angle) * d;
-      const expectedFall =
-        GROUND_SPHERE_RADIUS -
-        Math.sqrt(Math.max(0, GROUND_SPHERE_RADIUS * GROUND_SPHERE_RADIUS - d * d));
-      // The rolling sine waves ride on top of the cap, so compare against the
-      // cap plus the height at the centre rather than demanding an exact match.
-      const shapeError = Math.abs(terrainHeight(x, z) - (terrainHeight(0, 0) - expectedFall));
+      // The hills ride on top of the cap: how far the ground stands from it,
+      // out from the planet's middle.
+      const shapeError = Math.abs(overBall(groundPointAt(x, z)));
       if (shapeError > worstShapeError) worstShapeError = shapeError;
       // `tan θ`, via the one owner of it. NOT `d / GROUND_SPHERE_RADIUS`, which
       // is `sin θ` and saturates at 100% exactly where the ground goes vertical.
@@ -14259,13 +14286,12 @@ const theGroundIsTheSphereItClaimsToBe: Invariant = (facts) => {
     }
   }
 
-  // The sine waves' own amplitude is the honest tolerance for clause 1: they
-  // are the park's gentle undulation and they are supposed to be there.
-  const undulation = TERRAIN_HEIGHT_SCALE * 1.3;
+  // The hills' own bound is the honest tolerance for clause 1.
+  const undulation = HILL_MAX;
   if (worstShapeError > undulation) {
     fouls.push(
       `the drawn ground departs from its own spherical cap by ${worstShapeError.toFixed(2)} m, ` +
-        `past the ${undulation.toFixed(2)} m the rolling sine waves account for — the terrain ` +
+        `past the ${undulation.toFixed(2)} m the hills may stand — the terrain ` +
         'has stopped being the sphere GROUND_SPHERE_RADIUS says it is, so the gradient clause ' +
         'below is measuring something else',
     );
@@ -15108,8 +15134,13 @@ const platformLampsAreInNobodysWay: Invariant = (facts) => {
   const { lampPosts, thrillRides, railRace, coaster } = facts.world;
   const post = 0.23; // the base of a lamp as drawn: the widest it is where she walks
   const need = PLAYER_RADIUS + post;
-  // flat-ok: only tells the platform from the ground under it; both points are within a metre or so in plan where it matters
-  const flat = (a: Vector3, b: Vector3): number => (Math.abs(a.y - b.y) > 2 ? Infinity : Math.hypot(a.x - b.x, a.z - b.z));
+  // Along the platform, which leans as the ground does out there: a plan distance comes up short by that lean.
+  const up = new Vector3();
+  const apart = new Vector3();
+  const flat = (a: Vector3, b: Vector3): number => {
+    const high = apart.subVectors(a, b).dot(upAt(a.x, a.y, a.z, up));
+    return Math.abs(high) > 2 ? Infinity : Math.sqrt(Math.max(0, apart.lengthSq() - high * high));
+  };
   let closest = Infinity;
   const clear = (lamp: Vector3, at: Vector3, what: string, bar = need): void => {
     const gap = flat(lamp, at);
@@ -15504,6 +15535,8 @@ const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
   const [doorX, doorZ] = anchor.entrance;
   /** Walks her own body through `stops`, up steps as she climbs them: how far it got, metres, of how far, and where it was stopped. */
   const walk = (stops: readonly (readonly [number, number])[]): { got: number; of: number; stoppedAt: readonly [number, number] | null } => {
+    // A child of the crowd standing at the doormat is not the gate's doing.
+    const theyAreBack = sendTheCrowdAway(physics);
     const walker = new BodyWalker(physics, 'her, walking in to the ferris wheel');
     const [startX, startZ] = stops[0]!;
     walker.stand(startX, groundHeightAt(facts, startX, startZ), startZ);
@@ -15526,6 +15559,7 @@ const theFerrisGateIsPartOfTheWheel: Invariant = (facts) => {
       if (left > 0.3) stoppedAt = [walker.feet.x, walker.feet.z];
     });
     walker.dispose();
+    theyAreBack();
     return { got, of, stoppedAt };
   };
   const target = planOf((FERRIS_DECK_RECT.x0 + FERRIS_DECK_RECT.x1) / 2, 0);
@@ -15587,14 +15621,20 @@ function pathUses(facts: ParkFacts): PathUse[] {
   let root: Object3D = facts.world.garden.group;
   while (root.parent) root = root.parent;
   root.updateMatrixWorld(true);
-  const flight = root.getObjectByName('rail-race-station-flight-1');
-  if (flight) {
-    const foot = { up: Infinity, x: 0, z: 0 };
+  // The stairs up to a ride. She walks in to the Rail Race's under the front landing, so that is part of them.
+  const flights: [string, Object3D, number][] = [];
+  root.traverse((object) => {
+    if (object.name === 'rail-race-station-flight-1') flights.push(["the Rail Race's stairs", object, STATION_LANDING_DEPTH]);
+    if (/:stairs (in|out)$/.test(object.name)) flights.push(["a big ride's stairs", object, 0]);
+  });
+  for (const [id, flight, reach] of flights) {
+    // Its lowest tread: the flight's own foundation goes on down into the ground.
+    let foot = { up: Infinity, x: 0, z: 0 };
     eachDrawnVertex(flight, null, (vertex) => {
-      const up = altitudeAt(vertex.x, vertex.y, vertex.z);
-      if (up < foot.up) Object.assign(foot, { up, x: vertex.x, z: vertex.z });
+      const up = altitude(Geo.fromWorldVector(vertex));
+      if (up > 0.05 && up < foot.up) foot = { up, x: vertex.x, z: vertex.z };
     });
-    uses.push({ id: "the Rail Race's stairs", x: foot.x, z: foot.z });
+    uses.push({ id, x: foot.x, z: foot.z, reach });
   }
   // The balloon's stones lead on from the paving across the lawn.
   const stones = root.getObjectByName('hotAirBalloon:stones');
@@ -15625,8 +15665,6 @@ function pathUses(facts: ParkFacts): PathUse[] {
  *
  * The control lays that path again in thought: a ribbon of paint out on to the
  * barest lawn of the park, whose tip must be found, and lead to nothing.
- *
- * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const everyPathLeadsToSomething: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -15674,8 +15712,6 @@ const everyPathLeadsToSomething: Invariant = (facts) => {
  *
  * Every ribbon but the ring is asked. One with no paint of its own is not: there
  * is nothing of it to see. How many of each is said on every run.
- *
- * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const everyPathEarnsItsPaving: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -15703,8 +15739,6 @@ const LAWN_SEEN = 0.5;
  * side has room for a child to stand on it, her own radius all round, or it is
  * paved (`procgen/world/lawnScraps.ts`). Jim, 29 Dec 2026, of the tiny square
  * in the path south of park 5's arcade. Read off the paint and its kerbs.
- *
- * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const noScrapOfLawnInThePaving: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -15787,7 +15821,7 @@ const boothsFitTheirPlots: Invariant = (facts) => {
 const BOOTH_BESIDE_ITS_RIDE = 4.5;
 /** …and this far, walked, from the end of the ride's own path to the booth's window. */
 const BOOTH_FROM_ITS_PATH = 10;
-/** How high a thing must be to be in the way of a booth's front, out to behind her as she stands at its window. */
+/** How high off the ground under it a thing must be to be in the way of a booth's front, out to behind her as she stands at its window. */
 const BOOTH_FRONT_LOWEST = 0.35;
 /** How far towards the camera a booth's front is looked for from. */
 const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
@@ -15910,7 +15944,7 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
       eachDrawnVertex(mesh, null, (v) => {
         if (v.distanceToSquared(middle) > 64) return;
         booth.worldToLocal(inBooth.copy(v));
-        if (Math.abs(inBooth.x) < half && inBooth.z > nose && inBooth.z < front && inBooth.y > BOOTH_FRONT_LOWEST && inBooth.y < tall) before.add(nameOf(mesh));
+        if (Math.abs(inBooth.x) < half && inBooth.z > nose && inBooth.z < front && altitudeAt(v.x, v.y, v.z) > BOOTH_FRONT_LOWEST && inBooth.y < tall) before.add(nameOf(mesh));
       });
     }
     if (before.size > 0) wrong.push(`seed ${facts.seed}: ${[...before].join(', ')} within ${front.toFixed(1)} m of the front of the ${id} booth`);
@@ -17220,6 +17254,87 @@ const everyParkHasItsPicnicArea: Invariant = (facts) => {
   return complaints;
 };
 
+/** How far a building's own ground may be from one level, metres: less than a kerb. */
+const PAD_OFF_LEVEL_MOST = 0.06;
+
+/** **No path is a climb, and no lawn or bank is a cliff** — a pad's edge included: a step there is a slope too steep. */
+const theHillsAreGentle: Invariant = (facts) => {
+  const fouls: string[] = [];
+  const lawn = steepestGround(facts.boundary.maxRadius, (x, z) => facts.boundary.contains(x, z));
+  if (lawn.grade > LAWN_GRADE_MOST) {
+    fouls.push(`the ground at (${lawn.x}, ${lawn.z}) climbs ${(lawn.grade * 100).toFixed(0)}%, past ${LAWN_GRADE_MOST * 100}%`);
+  }
+  let pathWorst = 0;
+  let metres = 0;
+  for (const route of facts.routes) {
+    const worst = steepestAlong(route.points);
+    metres += route.length;
+    pathWorst = Math.max(pathWorst, worst.grade);
+    if (worst.grade > PATH_GRADE_MOST) {
+      fouls.push(`path '${route.name}' climbs ${(worst.grade * 100).toFixed(1)}% over 2 m at (${fmt([worst.x, worst.z])}), past ${PATH_GRADE_MOST * 100}%`);
+    }
+  }
+  if (lawn.looked === 0 || !(metres > 0)) fouls.push(`nothing was measured: ${lawn.looked} squares of ground, ${metres} m of path`);
+  process.stderr.write(
+    `[hills] ${lawn.looked} m² of ground, steepest ${(lawn.grade * 100).toFixed(1)}%; ${metres.toFixed(0)} m of path, steepest ${(pathWorst * 100).toFixed(1)}%\n`,
+  );
+  return fouls;
+};
+
+/** **The railway climbs no more than a train takes**, along the bed the trains ride. */
+const theRailwayIsGentle: Invariant = (facts) => {
+  const { route } = facts.world.train;
+  const fouls: string[] = [];
+  let worst = 0;
+  let offGround = 0;
+  for (let d = 0; d < route.length; d += 1) {
+    const here = route.pointAt(d, new Vector3()).clone();
+    const grade = gradeBetween(here, route.pointAt(d + 2, new Vector3()));
+    offGround = Math.max(offGround, Math.abs(overBall(here) - overBall(groundPointAt(here.x, here.z))));
+    worst = Math.max(worst, grade);
+    if (grade > RAIL_GRADE_MOST) fouls.push(`the railway climbs ${(grade * 100).toFixed(1)}% ${d} m along, past ${RAIL_GRADE_MOST * 100}%`);
+  }
+  if (offGround > PAD_OFF_LEVEL_MOST) fouls.push(`the railway's bed is ${offGround.toFixed(3)} m off the ground it lies on`);
+  if (!(route.length > 0)) fouls.push('the railway has no length: nothing was measured');
+  process.stderr.write(`[hills] ${route.length.toFixed(0)} m of railway, steepest ${(worst * 100).toFixed(1)}%, at most ${offGround.toFixed(3)} m off its ground\n`);
+  return fouls;
+};
+
+/**
+ * **Everything big stands on level ground, and its doormat is on that level**:
+ * the ground over a plot's whole footprint, and where its path arrives, is one
+ * distance from the planet's centre — so nothing is half buried or floating and
+ * no door is above or below its path.
+ */
+const bigThingsStandOnLevelGround: Invariant = (facts) => {
+  const fouls: string[] = [];
+  let worst = 0;
+  const doors = new Map(facts.entrances.map((entrance) => [entrance.id.replace(/^(anchor:|stall:)/, ''), entrance]));
+  let doorsSeen = 0;
+  for (const plot of facts.plots) {
+    const level = overBall(groundPointAt(plot.x, plot.z));
+    let off = 0;
+    for (let u = -1; u <= 1; u += 0.2) {
+      for (let v = -1; v <= 1; v += 0.2) {
+        // A round plot's corners are not its own.
+        if (plot.halfX === plot.halfZ && Math.hypot(u, v) > 1) continue;
+        off = Math.max(off, Math.abs(overBall(groundPointAt(plot.x + u * plot.halfX, plot.z + v * plot.halfZ)) - level));
+      }
+    }
+    worst = Math.max(worst, off);
+    if (off > PAD_OFF_LEVEL_MOST) fouls.push(`the ground under '${plot.id}' is ${off.toFixed(2)} m off level`);
+    const door = doors.get(plot.id.replace(/^stall\./, ''));
+    if (!door) continue;
+    doorsSeen += 1;
+    const step = Math.abs(overBall(groundPointAt(door.x, door.z)) - level);
+    worst = Math.max(worst, step);
+    if (step > PAD_OFF_LEVEL_MOST) fouls.push(`where the path reaches '${plot.id}' is ${step.toFixed(2)} m above or below it`);
+  }
+  if (facts.plots.length === 0 || doorsSeen === 0) fouls.push(`nothing was measured: ${facts.plots.length} plots, ${doorsSeen} doors`);
+  process.stderr.write(`[hills] ${facts.plots.length} plots and ${doorsSeen} doors, at most ${worst.toFixed(3)} m off level\n`);
+  return fouls;
+};
+
 const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   [
     'every scattered feature actually puts something in the park',
@@ -17239,6 +17354,9 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
     'the ground is the sphere it claims to be, and the park fits on it',
     theGroundIsTheSphereItClaimsToBe,
   ],
+  ['the hills are gentle: no path is a climb and no bank is a cliff', theHillsAreGentle],
+  ['the railway climbs no more than a train takes', theRailwayIsGentle],
+  ['every big thing stands on level ground, its door on a level with its path', bigThingsStandOnLevelGround],
   ["the road's corridor claim is the road it drew", theRoadsCorridorIsTheRoadItDrew],
   [
     'every stall is drawn, claimed and solid in the same place, and its counter still works',
@@ -17487,22 +17605,6 @@ export const PARK_ACCEPTANCE: readonly (readonly [string, Invariant])[] = [
   ...INVARIANTS,
 ];
 
-/**
- * **Rules a park being solved is told it breaks, and is not refused for.** The
- * generator still lays such paths from the plan's own network: solving seed 5
- * again on 29 Dec 2026, each of the six attempts that finished broke one. Until
- * it does not, refusing them would leave no park solvable. A checked-in park is
- * held to them (`validate:parks`, `test:procgen`).
- *
- * **So a green run here says that the park that ships is right. It is no proof
- * of the generator.** Take a name out once a fresh solve passes it.
- */
-export const REPORTED_WHEN_SOLVED: readonly string[] = [
-  'every path leads to something',
-  'no path is laid beside one that goes there already',
-  'no scrap of lawn is shut in by the paving',
-];
-
 /** Where the root acceptance loop lives — see the `beforeAll` below. */
 const ACCEPTED_PARK_MODULE = '../../scripts/lib/acceptedPark.mts';
 
@@ -17707,6 +17809,21 @@ function groundHeightAt(facts: ParkFacts, x: number, z: number): number {
   return hit ? 1000 - hit.timeOfImpact : terrainHeight(x, z);
 }
 
+/** Takes the crowd (the other children, her companions) out of the physics world; what it returns puts them back. */
+function sendTheCrowdAway(physics: ParkFacts['world']['physics']): () => void {
+  physics.flush();
+  const people: Collider[] = [];
+  physics.world.forEachCollider((c) => {
+    if (c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) people.push(c);
+  });
+  for (const c of people) c.setEnabled(false);
+  physics.stepWorld();
+  return () => {
+    for (const c of people) c.setEnabled(true);
+    physics.stepWorld();
+  };
+}
+
 /**
  * **Her body, walking, in the built park's physics world** — the game's own
  * controller (`CharacterBody`, her size and her rules), for a measure that
@@ -17718,13 +17835,7 @@ function groundHeightAt(facts: ParkFacts, x: number, z: number): number {
  */
 function withWalker<T>(facts: ParkFacts, what: string, run: (walker: Walker) => T): T {
   const physics = facts.world.physics;
-  physics.flush();
-  const people: Collider[] = [];
-  physics.world.forEachCollider((c) => {
-    if (c.isEnabled() && c.collisionGroups() === PEOPLE_GROUPS) people.push(c);
-  });
-  for (const c of people) c.setEnabled(false);
-  physics.stepWorld();
+  const theyAreBack = sendTheCrowdAway(physics);
   const body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, what);
   try {
     return run({
@@ -17746,8 +17857,7 @@ function withWalker<T>(facts: ParkFacts, what: string, run: (walker: Walker) => 
     });
   } finally {
     body.dispose();
-    for (const c of people) c.setEnabled(true);
-    physics.stepWorld();
+    theyAreBack();
   }
 }
 

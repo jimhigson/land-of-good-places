@@ -2,6 +2,7 @@ import { packShirt } from '../../art/models/shirts';
 import {
   Box3,
   Color,
+  type DirectionalLight,
   Frustum,
   type BufferGeometry,
   type Camera,
@@ -11,6 +12,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   Object3D,
+  type OrthographicCamera,
   Sphere,
   Vector3,
   type Material,
@@ -28,6 +30,7 @@ import {
   triangleCount,
 } from '../../core/instancedLod';
 import { GAP_TRIANGLES, LEVEL_SLACK, levelShape, NOT_IN_SHADOW_MAP, pictureShare, REFERENCE_HEIGHT_PX } from '../../core/detail';
+import { COPIES_TOO_SMALL_FOR_INK } from '../../core/inkLook';
 import { tooSmall } from '../../core/tooSmall';
 import { HorizonEye } from '../../world/horizon';
 
@@ -272,6 +275,8 @@ export class InstancedCrowd {
   private readonly level: Uint8Array;
   /** Whether each member is too small on the screen to draw (`core/tooSmall.ts`), as {@link cullTo} last found. */
   private readonly small: Uint8Array;
+  /** Whether each stands beside the sun's map, as {@link cullTo} last found: she throws no shadow into it. */
+  private readonly unshadowed: Uint8Array;
   /** Half the prototype's longest side, metres: how big a child is, before her own scale. */
   private readonly size: number;
 
@@ -347,6 +352,8 @@ export class InstancedCrowd {
       const far = materials.map((material) =>
         farGeometry === own || triangleCount(farGeometry) >= triangleCount(lowGeometry) ? null : build(material, farGeometry, ':far'),
       );
+      // A child that far off is under 25 pixels tall (`LOD_FAR_BELOW_PX_PER_METRE`).
+      for (const mesh of far) if (mesh) mesh.userData[COPIES_TOO_SMALL_FOR_INK] = true;
       parts.push({ source, variants, low, far, farTolerance, casts });
     }
 
@@ -363,6 +370,7 @@ export class InstancedCrowd {
     this.shadowOnly = new Int32Array(capacity);
     this.level = new Uint8Array(capacity).fill(LOD_FULL);
     this.small = new Uint8Array(capacity);
+    this.unshadowed = new Uint8Array(capacity);
     const whole = new Box3();
     for (const source of sources) if (source.visible) whole.expandByObject(source);
     const side = whole.getSize(cullEyePosition);
@@ -533,7 +541,7 @@ export class InstancedCrowd {
    * (see the class doc). A child off screen is the far level. Without `view`
    * the levels stay as they were.
    */
-  cullTo(frustum: Frustum, view?: CrowdLodView, horizon?: HorizonEye): void {
+  cullTo(frustum: Frustum, view?: CrowdLodView, horizon?: HorizonEye, sun?: OrthographicCamera): void {
     const memberTotal = this.members.length;
     const toWorld = this.group.matrixWorld;
     const scale = toWorld.getMaxScaleOnAxis();
@@ -545,6 +553,7 @@ export class InstancedCrowd {
       this.sphereOfBox(m * 6, this.memberBox, cullSphere);
       cullSphere.center.applyMatrix4(toWorld);
       cullSphere.radius *= scale;
+      this.unshadowed[m] = sun && besideMap(sun, cullSphere) ? 1 : 0;
       // A child wholly below the planet's curve is as gone as one off the screen.
       const inside = horizon?.hidesSphere(cullSphere.center.x, cullSphere.center.y, cullSphere.center.z, cullSphere.radius)
         ? -1
@@ -647,7 +656,7 @@ export class InstancedCrowd {
       if (this.committedChoice[m * partTotal + p] !== v) continue;
       const into = !keep || keep[m] ? this.drawAt(this.level[m]!, full, low, farUsed) : null;
       if (into) this.packMember(into, m, p);
-      if (castFrom && into !== castFrom && !(keep && this.small[m] === 1)) this.shadowOnly[shadowOnly++] = m;
+      if (castFrom && into !== castFrom && !(keep && (this.small[m] === 1 || this.unshadowed[m] === 1))) this.shadowOnly[shadowOnly++] = m;
     }
     full.main = full.written;
     if (low) low.main = low.written;
@@ -765,8 +774,11 @@ const EMPTY_SPHERE = new Sphere();
  * It also chooses each child's level of detail for this draw, by how tall she
  * is drawn through `camera` as a share of the picture — which needs nothing
  * from the canvas, so the choice is the same at every pixel ratio and size.
+ *
+ * With `sun`, laid where this draw will have it, a child beside its shadow map
+ * is left out of that too.
  */
-export function cullCrowdsFor(scene: Object3D, camera: Camera): void {
+export function cullCrowdsFor(scene: Object3D, camera: Camera, sun?: DirectionalLight): void {
   // Parents too: a ride's camera rides on something. Both of these repeat work
   // `render` is about to do anyway, so they cannot disagree with it.
   camera.updateWorldMatrix(true, false);
@@ -774,13 +786,34 @@ export function cullCrowdsFor(scene: Object3D, camera: Camera): void {
   cullFrustum.setFromProjectionMatrix(cullMatrix, camera.coordinateSystem, camera.reversedDepth);
   lodView.lensScale = camera.projectionMatrix.elements[5]! * pictureShare();
   cullEye.set(cullEyePosition.setFromMatrixPosition(camera.matrixWorld));
+  // Nobody is left out of a map the sun is not drawing: a lantern may be drawing its own.
+  const map = sun?.shadow.autoUpdate ? sun.shadow : null;
+  if (map) {
+    // Only to look through it: what is there now is still read through its own matrix.
+    mapMatrix.copy(map.matrix);
+    map.updateMatrices(sun!);
+    map.matrix.copy(mapMatrix);
+  }
   for (const crowd of LIVE_CROWDS) {
     // Not in this scene, or switched off (an interior she is not in): not drawn
     // by this render at all, so there is nothing to trim.
     if (!drawnIn(crowd.group, scene)) continue;
     crowd.group.updateWorldMatrix(true, false);
-    crowd.cullTo(cullFrustum, lodView, cullEye);
+    crowd.cullTo(cullFrustum, lodView, cullEye, map?.camera);
   }
+}
+
+const mapMatrix = new Matrix4();
+/** How far a shadow is blurred past what throws it at most, metres, and a little over. */
+const MAP_BLUR = 0.75;
+
+/** Whether what is in `sphere` stands wholly to one side of the map `sun` draws. */
+function besideMap(sun: OrthographicCamera, { center: { x, y, z }, radius }: Sphere): boolean {
+  const e = sun.matrixWorldInverse.elements;
+  const across = e[0]! * x + e[4]! * y + e[8]! * z + e[12]!;
+  const up = e[1]! * x + e[5]! * y + e[9]! * z + e[13]!;
+  const room = radius + MAP_BLUR;
+  return across < sun.left - room || across > sun.right + room || up < sun.bottom - room || up > sun.top + room;
 }
 
 /** 1 if `sphere` is wholly inside `frustum`, -1 if wholly outside, 0 if it straddles a plane. */

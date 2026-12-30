@@ -220,7 +220,7 @@ export class BalloonViews {
 
   /** Is it just coming onto one of the straightest stretches? */
   private atAStraight(flying: Flying): boolean {
-    return this.straights.some((from) => flying.along >= from && flying.along < from + 6);
+    return this.straights.some((from) => flying.along >= from && flying.along < from + 12);
   }
 
   /** Has this view had its time? The one from above is over when the balloon has gone by, and not before. */

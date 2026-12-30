@@ -1,101 +1,31 @@
 import { Quaternion, Vector3, type Object3D } from 'three';
-import { TERRAIN_HEIGHT_SCALE, TERRAIN_SEGMENTS_AROUND } from '../core/constants';
+import { TERRAIN_SEGMENTS_AROUND } from '../core/constants';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { bendOntoSphere } from './geo/warp';
+import { HILL_MAX, latticeHeight } from './hills';
 
 /**
- * The shape of the ground, as a pure function.
+ * **The ground's world `y` in the column `(x, z)`: the one owner of it.**
  *
- * Everything that needs to sit on the grass — the player's feet, tree trunks,
- * fence posts, path ribbons — calls {@link terrainHeight} rather than
- * ray-casting against the mesh. It is a handful of sine waves, so it is cheap
- * enough to call thousands of times per frame and, being deterministic, the
- * world looks identical on every reload.
+ * The ground is a ball ({@link GROUND_SPHERE_RADIUS}, #511) with gentle hills on
+ * it (`hills.ts`), levelled under the big things and graded along the railway
+ * and the paths. Everything that needs to sit on the grass — the player's feet,
+ * tree trunks, fence posts, path ribbons — asks here rather than ray-casting:
+ * the answer is read off the very triangles the terrain is drawn with, so it is
+ * the drawn ground exactly, and cheap enough to ask thousands of times a frame.
  *
- * Amplitude is deliberately tiny: the design calls for a "big flat-ish garden",
- * and steep ground would fight the fixed isometric camera.
+ * The hills stand on the ball: a hill of `h` metres is ground `R + h` from the
+ * planet's centre, whichever way that leans. For how high a point is over the
+ * ground, ask {@link altitudeAt}, never a subtraction of two `y`s.
  */
 export function terrainHeight(x: number, z: number): number {
-  const base = groundWaves(x, z);
-
-  // **The ground is a piece of a very large sphere (#511)** — tangent to
-  // horizontal at the park's centre, curving away on every bearing.
-  //
-  // What was here before was a `smoothstep` rim: flat inside the boundary, then
-  // a 17 m cliff just outside it, which put the park on a hilltop. Jim asked for
-  // that to go — *"just not make the park on a hill. Let the land spread out in
-  // all directions for a long way"* — and, when a flat apron was proposed as the
-  // fix for the road-versus-ride contention outside the wall, ruled that out
-  // too: *"there should be no 'flat ground' it is a sphere"*.
-  //
-  // **Why a sphere rather than simply deleting the rim.** The rim was not
-  // decoration; it was the only thing letting any sky be seen at ground level,
-  // because an orthographic camera pitched 38° never sees a horizon over a
-  // plane — sky appears only where the ground *runs out*. Deleting it alone
-  // gives a flat disc ending in a cut edge at eye level. A sphere restores a
-  // real horizon instead of a cliff, and it is the shape a child would draw for
-  // "the world". It only *reads* as a horizon under a perspective camera, which
-  // is why #511's ground work and the projection change are one piece of work
-  // and not two — see HANDOFF-no-hill-511.md.
-  //
-  // Exact spherical cap rather than the `d²/2R` paraboloid everyone writes: at
-  // these distances they differ by centimetres, but the exact form cannot
-  // quietly stop being a sphere far out, and one `sqrt` is nothing against the
-  // three trigonometric calls above it.
-  //
-  // `Math.max(0, …)` guards the horizon itself: past `GROUND_SPHERE_RADIUS` the
-  // cap has curved through vertical and there is no real square root. No ground
-  // is authored within two orders of magnitude of that, but a NaN leaking into
-  // `terrainHeight` would put every prop in the park at `NaN` height, and this
-  // is one line.
-  const distanceSquared = x * x + z * z;
-  const rise = Math.sqrt(
-    Math.max(0, GROUND_SPHERE_RADIUS * GROUND_SPHERE_RADIUS - distanceSquared),
-  );
-  const fall = GROUND_SPHERE_RADIUS - rise;
-
-  // **The waves ride on the sphere's surface, not on a flat plane under it.**
-  // Jim, 12 September 2026: *"that's fine, apply the sine waves on the surface
-  // of the sphere."*
-  //
-  // What that means geometrically: the wave is a displacement of `base` metres
-  // along the **local surface normal** — which on a sphere is the radial
-  // direction, the same "up" the rest of the outdoor world now uses. Its
-  // vertical component is therefore `base * cos(tilt)`, and `cos(tilt)` is
-  // `rise / R`. At the park's centre that is 1 and nothing changes; out at the
-  // road's reach the wave leans with the ground instead of standing stubbornly
-  // vertical over it.
-  //
-  // This is not cosmetic. Stacked the old way, the wave's gradient and the
-  // cap's gradient were both measured in the same vertical axis and simply
-  // added — which is why the ground's worst measured slope ran two to three
-  // points steeper than the cap alone. Displaced along the normal, the wave's
-  // slope is the slope a child feels **relative to her own up**, and it no
-  // longer inherits the cap's tilt. See HANDOFF-ground-gradient.md for the
-  // before-measurements.
-  return base * (rise / GROUND_SPHERE_RADIUS) - fall;
+  return latticeHeight(x, z);
 }
 
-/** The three waves' amplitudes, before {@link TERRAIN_HEIGHT_SCALE}; read by {@link GROUND_WAVE_MAX_DIP} too. */
-const WAVE_BROAD = 0.62;
-const WAVE_MEDIUM = 0.3;
-const WAVE_FINE = 0.34;
-
 /**
- * The rolling sine waves, in metres of displacement **along the local surface
- * normal** — not in metres of world Y.
+ * The sphere on its own — the ground with its hills taken off.
  *
- * Split out from {@link terrainHeight} so there is exactly one owner of the
- * wave field. `terrainHeight` leans it onto the sphere; anything that wants to
- * know how bumpy the ground is *in its own frame* (the gradient a child or the
- * cat bus feels, which is what `BUS_MAX_GRADE` is really about now) asks this
- * rather than differencing world heights and having the cap's tilt come back
- * in with the answer.
- */
-/**
- * The sphere on its own — the ground with the rolling waves switched off.
- *
- * `terrainHeight` is this plus {@link groundWaves} leant onto it, and the split
+ * `terrainHeight` is this with the hills (`hills.ts`) on it, and the split
  * matters to anything that **flies at a constant height**. A ride's rails are
  * not laid on the grass; they are held a fixed distance above the world, and
  * "the world" here is the sphere, not the bumps. A ring that followed
@@ -177,22 +107,14 @@ export function terrainDiscColumn(
   return target;
 }
 
-export function groundWaves(x: number, z: number): number {
-  const broad = Math.sin(x * 0.055) * Math.cos(z * 0.048) * WAVE_BROAD;
-  const medium = Math.sin(x * 0.108 + 1.7) * Math.sin(z * 0.094 - 0.6) * WAVE_MEDIUM;
-  const fine = Math.cos((x + z) * 0.031) * WAVE_FINE;
-  return (broad + medium + fine) * TERRAIN_HEIGHT_SCALE;
-}
-
 /**
- * **The deepest the ground can ever dip below the sphere**, in metres: every
- * wave of {@link groundWaves} at its trough at once. A bound, not a measured
- * low point — the three troughs need not coincide anywhere — so anything that
- * must never be wrong about what the ground can hide (the horizon test,
- * `world/horizon.ts`) can treat the planet as a sphere this much smaller and
- * know the real grass is never lower than that.
+ * **The deepest the ground can ever dip below the sphere**, in metres — and,
+ * the hills being bounded alike both ways, the highest it can stand above it.
+ * A bound, not a measured low point, so anything that must never be wrong about
+ * what the ground can hide (the horizon test, `world/horizon.ts`) can treat the
+ * planet as a sphere this much smaller and know the real grass is never lower.
  */
-export const GROUND_WAVE_MAX_DIP = (WAVE_BROAD + WAVE_MEDIUM + WAVE_FINE) * TERRAIN_HEIGHT_SCALE;
+export const GROUND_WAVE_MAX_DIP = HILL_MAX;
 
 /**
  * **"Up", outdoors: away from the centre of the ground sphere.**
@@ -278,7 +200,8 @@ export const INDOOR_UP = /* @__PURE__ */ new Vector3(0, 1, 0);
  * of code used them interchangeably.
  */
 export function terrainNormal(x: number, z: number, target = new Vector3()): Vector3 {
-  const e = 0.6;
+  // A cell of the drawn ground either way, so the answer turns as gently as its shading does.
+  const e = 1.6;
   const dx = terrainHeight(x + e, z) - terrainHeight(x - e, z);
   const dz = terrainHeight(x, z + e) - terrainHeight(x, z - e);
   return target.set(-dx, 2 * e, -dz).normalize();

@@ -4,10 +4,10 @@ import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_RIM_TOP, BA
 import { angleDelta, clamp, clamp01, smoothstep } from '../../core/mathUtils';
 import type { RigidBody } from '../../physics/Physics';
 import type { Rapier } from '../../physics/rapier';
-import { altitudeAt, liftFromGround, planetRadiusAt } from '../terrain';
+import { altitudeAt, groundRadiusAt, liftFromGround, planetRadiusAt } from '../terrain';
 import { upFor } from '../up';
 import { gustAt, windAt, type Wind } from '../wind';
-import { bendAhead, SAG, SETS_OFF_AT, type BalloonRoute, type Waypoint } from './route';
+import { bendAhead, SETS_OFF_AT, type BalloonRoute, type Waypoint } from './route';
 
 /**
  * **The balloon, flying** — Jim, 26 Dec 2026: *"I think it should have waypoints
@@ -98,24 +98,25 @@ const CALM_UNDER = 1.5;
 
 /** How far ahead the pilot looks, seconds. */
 const LOOKS_AHEAD = 4;
-const LOOKS_AHEAD_FOR_A_BLAST = 3.4;
-const LOOKS_AHEAD_BURNING = 9;
-/**
- * It lets the balloon rise and sink slowly round its height: once lit, the
- * burner is on until the balloon is on its way this far over what is wanted,
- * metres; and only this far over it is the vent opened.
- */
-const LETS_IT_RISE = 1.5;
-const TOO_HIGH = 6.5;
+/** …and how far on he reckons how fast it will be going, left as it is, seconds. */
+const RECKONS_AHEAD = 2;
+/** He flies this far over the way, metres, and puts right in about this many seconds what it is off that. */
+const OVER_THE_WAY = 1.5;
+const PUTS_RIGHT = 5;
+/** Once lit, the burner is on until it will climb this much faster than is wanted, metres a second; and this much faster, he opens the vent. */
+const LETS_IT_RISE = 0.3;
+const TOO_FAST = 0.6;
 /** It climbs no faster than this, metres a second. */
 const CLIMBS_AT_MOST = 2.7;
+/** …and is asked to come down no faster than this. */
+const SINKS_AT_MOST = 1.6;
 /** A blast and the rest after it, seconds: at least; and landing, when it only slows the fall. */
 const BLAST_LEAST = 1.5;
 const BLAST_MOST = 3;
 const REST_LEAST = 7;
-/** …but this short a rest where it must climb: it will be this far under what is wanted, metres. */
+/** …but this short a rest where it must climb: it will be climbing this much too slowly, metres a second. */
 const CLIMBING_REST = 1.2;
-const CLIMBING = 1;
+const CLIMBING = 0.4;
 const LANDING_BLAST = 0.3;
 const LANDING_REST = 0.5;
 /** The vent is open, or shut, for this long at least, seconds. */
@@ -428,16 +429,15 @@ export class BalloonFlight {
       burn = soon.climb < -clamp(0.35 + 0.15 * deckIsUnder, 0.45, 2.7);
       vent = this.coast(climb, 2.5).climb > -clamp(0.2 + 0.14 * deckIsUnder, 0.3, 2.2);
     } else {
-      const wants = this.heightAhead(LOOKS_AHEAD, route);
-      this.wanted = wants;
-      const will = this.height + this.coast(climb, LOOKS_AHEAD).rise;
-      // …or it is about to be under the way itself, here.
-      const low = this.height + this.coast(climb, 3).rise < this.wayHeight - SAG / 3;
-      climbing = low || will < wants - CLIMBING;
-      // Level, it need not hurry: the balloon sinks until it is nearly down to its height.
-      const soon = this.height + this.coast(climb, this.burning ? LOOKS_AHEAD_BURNING : LOOKS_AHEAD_FOR_A_BLAST).rise;
-      burn = (low || (climbing ? will : soon) < wants + (this.burning ? LETS_IT_RISE : 0)) && climb < CLIMBS_AT_MOST;
-      vent = will > wants + TOO_HIGH;
+      this.wanted = this.heightAhead(LOOKS_AHEAD, route);
+      // As fast up or down as the way itself goes from here, a hill under it and all, and what puts right how far off the way it is.
+      const here = this.heightAhead(0, route);
+      const goes = (this.wanted + this.uphill(LOOKS_AHEAD) - here) / LOOKS_AHEAD;
+      const wants = clamp(goes + (here + OVER_THE_WAY - this.height) / PUTS_RIGHT, -SINKS_AT_MOST, CLIMBS_AT_MOST);
+      const will = this.coast(climb, RECKONS_AHEAD).climb;
+      climbing = will < wants - CLIMBING;
+      burn = will < wants + (this.burning ? LETS_IT_RISE : 0);
+      vent = will > wants + TOO_FAST;
     }
     this.sinceVent += STEP_SECONDS;
     if (this.burning || burn) this.venting = false;
@@ -470,6 +470,12 @@ export class BalloonFlight {
     this.coasted.climb = climb;
     this.coasted.rise = rise;
     return this.coasted;
+  }
+
+  /** How far up a hill the ground is where it will be in `seconds`, from the ground under it now, metres. */
+  private uphill(seconds: number): number {
+    const { x, z } = this.foot;
+    return groundRadiusAt(x + this.pace.x * seconds, z + this.pace.z * seconds) - groundRadiusAt(x, z);
   }
 
   /** The height it wants where it will be in `seconds`: along the line between two waypoints. */

@@ -30,14 +30,7 @@ import {
   CRUISER_STATION_PLOT_ID,
   STATION_PLOT_RADIUS as CRUISER_STATION_RADIUS,
 } from './coaster/stationPlot';
-import {
-  BALL_PIT_DEPTH,
-  BALL_PIT_FLOOR_RADIUS,
-  BALL_PIT_REACH,
-  BALL_PIT_RIM_TOP,
-  BALL_PIT_STEP_IN,
-  BALL_PIT_WALL_FOOT_RADIUS,
-} from './building/ballPitSize';
+import { BALL_PIT_REACH } from './building/ballPitSize';
 import { PLOT_RADII, type PlotId } from './plotRadii';
 import { FAST_FOOTPRINT_RADIUS, FAST_STAIRS_REACH } from './fastCoaster/plot';
 import { FLUME_FOOTPRINT_RADIUS, FLUME_STAIRS_REACH } from './flume/plot';
@@ -130,7 +123,7 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  * (`ManifestEntry.door`), which moves their entrances on every seed.
  *
  * 6: the ball pit grew from 6 m to 8 (#906): a bigger plot further from the
- * castle, on level enough lawn (`ManifestEntry.level`).
+ * castle.
  *
  * 7: the Rail Race station's plot, and no Rail Race booth — the ride prompt
  * is on the station's platform.
@@ -163,19 +156,6 @@ export interface ManifestEntry {
    * min is the whole rule for that one pair.
    */
   readonly near?: { readonly id: string; readonly min: number; readonly max: number };
-  /**
-   * **A plot sunk into the lawn, square to the planet** — the ball pit (#906):
-   * its floor `under` metres below the grass at its middle and its kerb `over`
-   * metres above it, both along the middle's own up, while the lawn round it
-   * rises and falls with the ground's waves and the planet's curve. The lawn
-   * from `from` to `to` metres out (`terrain.ts`'s `lawnOffLevel`) must stay
-   * between them, so the floor is under the lawn and the kerb over it on every
-   * bearing. Asked of every candidate, so the solver puts the plot somewhere
-   * level enough rather than the park finding out afterwards
-   * (`scripts/physics/ball-pit.mts`, section 1, and the procgen invariant
-   * `theBallPitFloorStaysUnderTheLawn`).
-   */
-  readonly level?: { readonly from: number; readonly to: number; readonly under: number; readonly over: number };
   /**
    * Keep this entry's *edge* within [min, max] metres of the park boundary —
    * for the things whose whole point is the rim. Distance is measured from
@@ -354,17 +334,6 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     // a failing seed back without costing the near end anything a player can
     // see.
     near: { id: 'building', min: BALL_PIT_REACH + 17.45, max: BALL_PIT_REACH + 19.95 },
-    // The floor 3 cm under the lawn at least, and the kerb 2 cm over it: the
-    // margins the 6 m pit had on the worst of the sixteen parks (park 2, the
-    // lawn 0.29 m under the middle's level). And the lawn no further under
-    // the rim than she steps up onto it from there (`BALL_PIT_STEP_IN`): the
-    // lower of the two since the rim went up (14 Dec 2026), and the same 0.29.
-    level: {
-      from: BALL_PIT_WALL_FOOT_RADIUS,
-      to: BALL_PIT_FLOOR_RADIUS,
-      under: Math.min(BALL_PIT_DEPTH - 0.03, BALL_PIT_STEP_IN - (BALL_PIT_RIM_TOP - BALL_PIT_DEPTH)),
-      over: BALL_PIT_RIM_TOP - BALL_PIT_DEPTH - 0.02,
-    },
   },
   // The Land Hotel (issue #236, Eleri's own spec): a crystal tower CLOSE TO
   // THE CASTLE — the near relation is her requirement verbatim. Fifty

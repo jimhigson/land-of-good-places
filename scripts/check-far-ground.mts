@@ -102,7 +102,7 @@ if (!process.argv.includes('--one')) {
 const { buildHeadlessPark } = await import('./park-harness.mts');
 const { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } = await import('../src/world/geo/index.ts');
 const { GROUND_WAVE_MAX_DIP, terrainHeight, upAt } = await import('../src/world/terrain.ts');
-const { TERRAIN_SEGMENTS, TERRAIN_SEGMENTS_AROUND } = await import('../src/core/constants.ts');
+const { TERRAIN_SEGMENTS_AROUND } = await import('../src/core/constants.ts');
 const { terrainEdgeRadius } = await import('../src/world/boundary.ts');
 const { FarGround, groundInSightAngle, inSightAngle } = await import('../src/world/farGround.ts');
 type FarGround = InstanceType<typeof FarGround>;
@@ -166,7 +166,8 @@ const farNormal = far.mesh.geometry.getAttribute('normal') as BufferAttribute;
 const discPosition = terrain.geometry.getAttribute('position') as BufferAttribute;
 const discNormal = terrain.geometry.getAttribute('normal') as BufferAttribute;
 const around = TERRAIN_SEGMENTS_AROUND;
-const rimStart = TERRAIN_SEGMENTS * (around + 1);
+const rimStart = terrain.userData['rimStart'] as number;
+if (!Number.isInteger(rimStart)) throw new Error('the terrain mesh does not say where its rim starts');
 
 if (MUTATE === 'nudge') farPosition.setX(17, farPosition.getX(17) + 0.001);
 
@@ -185,7 +186,7 @@ for (let segment = 0; segment < around; segment += 1) {
 }
 // The disc's rim really is at the edge radius — so (1) compared the rim, not some inner ring.
 const rim0 = Math.hypot(discPosition.getX(rimStart), discPosition.getZ(rimStart));
-if (Math.abs(rim0 - terrainEdgeRadius()) > 1e-3) fail(`the disc's ring ${TERRAIN_SEGMENTS} stands at ${rim0} m, not the edge radius ${terrainEdgeRadius()} m`);
+if (Math.abs(rim0 - terrainEdgeRadius()) > 1e-3) fail(`the disc's rim stands at ${rim0} m, not the edge radius ${terrainEdgeRadius()} m`);
 console.log(`(1) join: ${seamChecked} rim vertices shared with the disc, positions and normals bit-exact, at ${rim0.toFixed(2)} m`);
 
 // -------------------------------------------------------- 2. not over the park

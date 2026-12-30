@@ -1,6 +1,8 @@
 import { Vector3 } from 'three';
 import { TAU } from '../../core/mathUtils';
-import { capHeight, terrainHeight, upAt } from '../terrain';
+import { planetRadiusAt, terrainHeight, upAt } from '../terrain';
+import { GROUND_SPHERE_RADIUS } from '../parkSize';
+import { RAIL_RACE_STATION_DECK } from '../../art/models/railRaceStation';
 import { laneState, leaperAt, type LaneState } from './laneSwaps';
 import { RingPath, type RingSample } from './ringPath';
 import {
@@ -164,6 +166,13 @@ export {
  * wall's centre line plus a player radius and forgot the stone had thickness.
  */
 export const RING_PATH = new RingPath(NOMINAL_OUTSET);
+
+/** Places round the ring its level is worked out at. */
+const BASE_SAMPLES = 360;
+/** How far each way the ring's level is eased, metres. */
+const BASE_EASED_OVER = 8;
+/** The steepest the ring's level climbs from one hill to the next, under the lanes' own humps, as a fraction. */
+const BASE_GRADE = 0.12;
 
 /**
  * The three harmonics every lane runs.
@@ -346,14 +355,12 @@ export class RailRaceRoute {
   readonly archDecidedBy: readonly string[];
 
   /**
-   * The level the four lanes undulate about, in world metres.
-   *
-   * Taken from the **highest** ground anywhere under the widest ring plus
-   * {@link BASE_HEIGHT}, so the promised clearance holds at the worst point
-   * rather than on average — the apron outside the wall is not perfectly flat,
-   * even if it is close — and so that both rings share one base exactly (see
-   * {@link WIDEST_HALF_SPAN}).
+   * How far over the bare ball the lanes' own level is, at {@link BASE_SAMPLES}
+   * places round the ring: {@link BASE_HEIGHT} over the highest ground near
+   * each, eased from one to the next, and the same for both rings.
    */
+  private readonly clearances: readonly number[];
+  /** The highest of them. */
   readonly clearance: number;
 
   private readonly scratch = new Vector3();
@@ -364,9 +371,10 @@ export class RailRaceRoute {
    * is the park file's recorded answer; in build tooling it is the arch search
    * (`procgen/world/railRace/plan.ts`'s `archStation`). Both rings of a park
    * take the same one: the station is a distance along the one ring path they
-   * share.
+   * share. `station` is where the station's plot is, or null for a ring asked
+   * about before there is one.
    */
-  constructor(scale: number, arch: ArchStation) {
+  constructor(scale: number, arch: ArchStation, station: { readonly x: number; readonly z: number } | null) {
     this.scale = scale;
     this.laneSpacing = LANE_SPACING_AT_PARK_SCALE * scale;
     this.slotOffsets = Array.from(
@@ -374,37 +382,56 @@ export class RailRaceRoute {
       (_unused, lane) => (lane - (LANE_COUNT - 1) / 2) * this.laneSpacing,
     );
     this.laneSpan = (LANE_COUNT - 1) * this.laneSpacing;
+    this.startDistance = arch.at;
+    this.archDecidedBy = arch.decidedBy;
 
-    let highest = -Infinity;
-    const samples = 360;
-    for (let i = 0; i < samples; i += 1) {
-      const sample = RING_PATH.sampleAt((i / samples) * RING_PATH.length);
-      // Sampled across the full width of the *widest* ring, not just the centre
-      // line and not just this ring's own lanes: the outer rails can be over
-      // higher ground than the middle is, and both rings must agree on the
-      // answer. Offsets are along the local normal now rather than radial.
-      //
-      // **The waves, not the ground.** This used to take the highest
-      // `terrainHeight` and use it as an absolute world `y` for the whole ring,
-      // which held the ride level in a park that was nearly level. It is a
-      // sphere now, and the boundary this ring follows runs from 58 m to 110 m
-      // out — so a level ring varies its clearance over the ground by **11 m**
-      // round its own circumference, riding high on one side and low on the
-      // other. The ring rides the sphere instead (see `heightAt`), and what is
-      // solved here is the part that is genuinely a constant: how far the
-      // rolling waves stand proud of the sphere at their worst, so the promised
-      // clearance still holds at the worst point rather than on average.
+    // How far the hills stand over the ball under the ring, sampled across the
+    // full width of the *widest* ring, not just the centre line and not just
+    // this ring's own lanes: the outer rails can be over higher ground than the
+    // middle is, and both rings must agree on the answer.
+    const proud = Array.from({ length: BASE_SAMPLES }, (_unused, i) => {
+      const sample = RING_PATH.sampleAt((i / BASE_SAMPLES) * RING_PATH.length);
+      let highest = -Infinity;
       for (const offset of [-WIDEST_HALF_SPAN, 0, WIDEST_HALF_SPAN]) {
         const x = sample.x + sample.normalX * offset;
         const z = sample.z + sample.normalZ * offset;
-        const proud = terrainHeight(x, z) - capHeight(x, z);
-        if (proud > highest) highest = proud;
+        const y = terrainHeight(x, z);
+        highest = Math.max(highest, planetRadiusAt(x, y, z) - GROUND_SPHERE_RADIUS);
+      }
+      return highest;
+    });
+    // …and where it passes its station it is up at the platform's own height
+    // over the station's ground, or the bridge out to it could not reach
+    // (`station.ts` ramps it a metre at most).
+    if (station) {
+      const foot = planetRadiusAt(station.x, terrainHeight(station.x, station.z), station.z) - GROUND_SPHERE_RADIUS;
+      const along = RING_PATH.distanceNear(station.x, station.z);
+      const beside = Math.round((along / RING_PATH.length) * BASE_SAMPLES) % BASE_SAMPLES;
+      // The innermost lane is the one at the platform, on its own hump or in its own dip or swap.
+      const level = foot + RAIL_RACE_STATION_DECK.top - this.aboveBaseAt(0, along);
+      proud[beside] = Math.max(proud[beside] as number, level - BASE_HEIGHT);
+    }
+    // The ring rides over the hills as a railway over a valley: never nearer
+    // the ground than {@link BASE_HEIGHT}, never following a bump, and going
+    // down into a dip only as steeply as {@link BASE_GRADE} — so its legs are
+    // as short as a gentle ride allows. Each place takes the highest ground
+    // within reach of it, holds up its neighbours as far as that grade says,
+    // and all is eased; being the mean of places all as high as this ground,
+    // the last cannot dip under any of it.
+    const step = RING_PATH.length / BASE_SAMPLES;
+    const reach = Math.max(1, Math.round(BASE_EASED_OVER / step));
+    const at = (of: readonly number[], i: number): number => of[((i % BASE_SAMPLES) + BASE_SAMPLES) % BASE_SAMPLES] as number;
+    const near = (of: readonly number[], i: number): number[] => Array.from({ length: 2 * reach + 1 }, (_each, k) => at(of, i + k - reach));
+    const held = proud.map((_unused, i) => Math.max(...near(proud, i)));
+    for (const way of [1, -1]) {
+      for (let k = 0; k < 2 * BASE_SAMPLES; k += 1) {
+        const i = (((way * k) % BASE_SAMPLES) + BASE_SAMPLES) % BASE_SAMPLES;
+        held[i] = Math.max(held[i] as number, at(held, i - way) - BASE_GRADE * step);
       }
     }
-    this.clearance = highest + BASE_HEIGHT;
+    this.clearances = held.map((_unused, i) => near(held, i).reduce((sum, v) => sum + v, 0) / (2 * reach + 1) + BASE_HEIGHT);
+    this.clearance = Math.max(...this.clearances);
 
-    this.startDistance = arch.at;
-    this.archDecidedBy = arch.decidedBy;
   }
 
 
@@ -514,13 +541,25 @@ export class RailRaceRoute {
    */
   baseAt(distance: number): number {
     const sample = RING_PATH.sampleAt(distance);
-    return capHeight(sample.x, sample.z) + this.clearance;
+    const i = (this.wrap(distance) / this.length) * BASE_SAMPLES;
+    const from = Math.floor(i);
+    const a = this.clearances[from % BASE_SAMPLES] as number;
+    const b = this.clearances[(from + 1) % BASE_SAMPLES] as number;
+    // The chart measures up from the ground in this column (see {@link lean}), so
+    // say it that way: what the ground itself falls short of that level by.
+    const ground = terrainHeight(sample.x, sample.z);
+    return ground + GROUND_SPHERE_RADIUS + a + (b - a) * (i - from) - planetRadiusAt(sample.x, ground, sample.z);
   }
 
   /** Height of a lane's rail head, in **chart** metres — see {@link lean}. */
   heightAt(lane: number, distance: number): number {
+    return this.baseAt(distance) + this.aboveBaseAt(lane, distance);
+  }
+
+  /** How far over that level a lane's rail is there: its humps, or where a swap has taken it. */
+  private aboveBaseAt(lane: number, distance: number): number {
     const swap = this.laneStateAt(lane, distance);
-    return this.baseAt(distance) + undulation(lane, this.phaseAt(distance)) * (1 - swap.weight) + swap.level * swap.weight;
+    return undulation(lane, this.phaseAt(distance)) * (1 - swap.weight) + swap.level * swap.weight;
   }
 
   /** Where in a lane swap `lane` is here (`laneSwaps.ts`). The one object it fills is reused by the next call. */
