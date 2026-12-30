@@ -45,14 +45,14 @@ const SLIVER_WIDTH = 1e-3;
 const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (_x, z) => z, (x, z) => x + z];
 /**
  * How far the ground may come up at paving between its corners, and fall away
- * under it, metres. Little, up: the kerb lies only {@link PATH_KERB_LIFT} over
- * the grass, and a brow would come through it. More, down: nobody sees under it.
+ * under it, metres. Little, up: a brow would come through it. More, down:
+ * nobody sees under it. And least for the kerb, which lies nearest the grass
+ * and must stay down under the paving that laps it.
  */
-const BROW_SHOWS = 0.005;
-const HOLLOW_SHOWS = 0.03;
-/** …and for the kerb, which lies nearest the grass and must stay down under paving that crosses it. */
-export const KERB_BROW_SHOWS = 0.003;
-export const KERB_HOLLOW_SHOWS = 0.012;
+const SHOWS = { brow: 0.005, hollow: 0.03 };
+export const KERB_SHOWS = { brow: 0.003, hollow: 0.01 };
+/** A fold this near a corner, metres, is taken to run through it: cut there, all there is between them is a hairline. */
+const AT_A_CORNER = 0.015;
 /** A triangle no wider than this is left out where the ground folds under it, metres. */
 const SLIVER = 0.005;
 
@@ -148,7 +148,7 @@ export class GeometryBuilder {
   /**
    * **Lays every triangle on the ground's folds**: the drawn ground
    * is flat triangles (`hills.ts`'s lattice), so a side of paving is split
-   * where it crosses a fold the ground turns at by enough to show ({@link BROW_SHOWS}),
+   * where it crosses a fold the ground turns at by enough to show ({@link SHOWS}),
    * instead of bridging a hollow or letting a brow through between its ends.
    * Where a side is split is decided by its two ends alone, so the triangles
    * either side of it always agree and no gap opens.
@@ -157,7 +157,7 @@ export class GeometryBuilder {
    * names, for each new one, a corner of the triangle it was cut out of, and
    * `cutFrom`, for each triangle as it now stands, the one it was.
    */
-  layOnFolds(hollow = HOLLOW_SHOWS, brow = BROW_SHOWS): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
+  layOnFolds(shows = SHOWS): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
     const whole = this.indices.slice();
     const first = this.vertexCount;
     const madeFrom: number[] = [];
@@ -182,11 +182,14 @@ export class GeometryBuilder {
       const lb = lift[b] as number;
       let worst = 1;
       let where = -1;
+      const { brow, hollow } = shows;
+      const corner = AT_A_CORNER / Math.max(AT_A_CORNER, Math.hypot(bx - ax, bz - az));
       for (const across of GROUND_FOLDS) {
         const from = across(ax, az) / LATTICE_PITCH;
         const to = across(bx, bz) / LATTICE_PITCH;
         for (let fold = Math.floor(Math.min(from, to)) + 1; fold < Math.max(from, to); fold += 1) {
           const t = (fold - from) / (to - from);
+          if (t < corner || t > 1 - corner) continue;
           const up = terrainHeight(ax + (bx - ax) * t, az + (bz - az) * t) + la + (lb - la) * t - ay - (by - ay) * t;
           // As a share of what shows.
           const off = up > 0 ? up / brow : -up / hollow;
@@ -671,7 +674,7 @@ const FACING_NOISE = 1e-12;
  * Positive when the plan triangle `a, b, c`, in that order, is wound to face
  * the sky under the winding this builder emits (see {@link addRibbonStrip}).
  */
-function facesSky(
+export function facesSky(
   a: readonly [number, number],
   b: readonly [number, number],
   c: readonly [number, number],

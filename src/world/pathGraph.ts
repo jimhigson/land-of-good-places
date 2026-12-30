@@ -8,8 +8,8 @@ import {
   addPathRibbon,
   addRibbonStrip,
   GeometryBuilder,
-  KERB_BROW_SHOWS,
-  KERB_HOLLOW_SHOWS,
+  KERB_SHOWS,
+  facesSky,
   pathKerbMaterial,
   pathCrossSection,
   pathSurfaceMaterial,
@@ -513,10 +513,10 @@ export function buildPaths(): Mesh[] {
 
   // Paving and kerb alike, so neither comes up through the other or the grass.
   for (const [builder, owners, vertexOwners, shows] of [
-    [surface, surfaceOwners, surfaceVertexOwners, []],
-    [kerb, kerbOwners, kerbVertexOwners, [KERB_HOLLOW_SHOWS, KERB_BROW_SHOWS]],
+    [surface, surfaceOwners, surfaceVertexOwners, undefined],
+    [kerb, kerbOwners, kerbVertexOwners, KERB_SHOWS],
   ] as const) {
-    const { madeFrom, cutFrom } = builder.layOnFolds(...shows);
+    const { madeFrom, cutFrom } = builder.layOnFolds(shows);
     for (const vertex of madeFrom) vertexOwners.push(vertexOwners[vertex] as number);
     const before = owners.slice();
     owners.length = 0;
@@ -828,10 +828,12 @@ export function drawnCrossSection(drawn: readonly PathSample[], i: number): read
  * ratchet reported it as worse. It was not worse — it was the same buried face
  * seen from more angles, which is what a buried face does when the park moves.
  *
- * The band's inner edge lies at the surface's own lift, on the surface's own
- * edge, and only its outer edge is lower. Laid flat it stood 25 mm under the
- * edge it meets, and wherever the camera looked at that edge from outside, a
- * thin strip of lawn showed through all along the path.
+ * The band runs {@link KERB_TUCK} in under the surface's edge, all of it at its
+ * own lift. Laid just up to that edge it stood 25 mm under it, and wherever the
+ * camera looked at that edge from outside, a thin strip of lawn showed through
+ * all along the path; raised to the edge, it had to be cut at every fold of the
+ * ground exactly where the paving was, and lay in one plane with any other
+ * path's paving that crossed it.
  */
 function addRibbonKerb(
   builder: GeometryBuilder,
@@ -841,15 +843,43 @@ function addRibbonKerb(
   divisions: number,
   lift: number,
 ): void {
-  // Inner edge exactly where the surface's own edge falls: both are swept from
-  // one cross-section (`pathCrossSection`) by one call, so the two edges are
-  // one line — trimmed at a tight corner identically — with no hairline
-  // between them to fill.
+  // Both are swept from one cross-section (`pathCrossSection`) by one call, so
+  // the band follows the surface's edge, trimmed at a tight corner identically.
   const stations = ribbonStations(curve, divisions);
   const [outerRight, right, left, outerLeft] = ribbonEdges(stations, pathCrossSection(width));
   const vAt = (travelled: number): number => travelled / Math.max(1, overhang);
-  addRibbonStrip(builder, stations, left!, outerLeft!, PATH_SURFACE_LIFT, vAt, lift);
-  addRibbonStrip(builder, stations, outerRight!, right!, lift, vAt, PATH_SURFACE_LIFT);
+  addRibbonStrip(builder, stations, tuckedIn(left!, right!, outerLeft!, 1), outerLeft!, lift, vAt);
+  addRibbonStrip(builder, stations, outerRight!, tuckedIn(right!, left!, outerRight!, -1), lift, vAt);
+}
+
+/** How far a kerb runs in under its paving's edge, metres: past where the lowest camera could see in under it. */
+const KERB_TUCK = 0.08;
+
+/** The surface's `edge`, moved {@link KERB_TUCK} in towards its `other` one, or half way where they are that near.
+ * On the inside of a tight corner the band would fold over, `outer` being drawn in there; it stays at the edge.
+ */
+function tuckedIn(
+  edge: readonly (readonly [number, number])[],
+  other: readonly (readonly [number, number])[],
+  outer: readonly (readonly [number, number])[],
+  side: 1 | -1,
+): (readonly [number, number])[] {
+  const tucked: (readonly [number, number])[] = edge.map(([x, z], i) => {
+    const [ox, oz] = other[i] as readonly [number, number];
+    const share = Math.min(0.5, KERB_TUCK / (Math.hypot(ox - x, oz - z) || 1));
+    return [x + (ox - x) * share, z + (oz - z) * share];
+  });
+  const folds = (i: number): boolean => {
+    const [a, b, c, d] = [tucked[i]!, outer[i]!, tucked[i + 1]!, outer[i + 1]!];
+    return side * facesSky(a, b, c) < 0 || side * facesSky(b, d, c) < 0;
+  };
+  for (let i = 0; i + 1 < edge.length; i += 1) {
+    if (!folds(i)) continue;
+    for (const k of [i, i + 1]) tucked[k] = edge[k]!;
+    // Which may fold it against the one before.
+    if (i > 0 && folds(i - 1)) tucked[i - 1] = edge[i - 1]!;
+  }
+  return tucked;
 }
 
 /** The plaza's kerb: the same idea round a disc, so its middle is not buried. */
@@ -864,12 +894,12 @@ function addAnnulusKerb(
 ): void {
   const first = builder.vertexCount;
   for (let r = 0; r <= 1; r += 1) {
-    const radiusAt = r === 0 ? innerRadius : outerRadius;
+    const radiusAt = r === 0 ? innerRadius - KERB_TUCK : outerRadius;
     for (let s = 0; s <= segments; s += 1) {
       const angle = (s / segments) * Math.PI * 2;
       const x = cx + Math.cos(angle) * radiusAt;
       const z = cz + Math.sin(angle) * radiusAt;
-      builder.vertex(x, terrainHeight(x, z) + (r === 0 ? PATH_SURFACE_LIFT : lift), z, x / 6, z / 6);
+      builder.vertex(x, terrainHeight(x, z) + lift, z, x / 6, z / 6);
     }
   }
   const stride = segments + 1;
@@ -1394,64 +1424,11 @@ class KerbCover {
   settle(): void {
     if (this.settled || !this.laid) return;
     this.settled = true;
-    this.sink();
     this.all = Array.from(this.kerbMesh.geometry.index?.array ?? []);
     const triangles = this.laid.kerb.triangleCount;
     // Its first number says how much kerb it was asked of.
     const [, ...buried] = savedAnswer('buriedKerb', () => [triangles, ...this.buried()], (saved) => saved[0] === triangles);
     this.leaveOut(new Set(buried));
-  }
-
-  /**
-   * **A kerb running in under another route's paving goes down under it**: its
-   * inner edge is laid level with its own paving, and level with the other's
-   * too, so where one path meets another the two would lie in one plane there.
-   */
-  private sink(): void {
-    const { surface, surfaceOwners, kerb } = this.laid!;
-    const layer = drawnLayers.find(({ mesh }) => mesh === this.kerbMesh)!;
-    const at = this.kerbMesh.geometry.getAttribute('position') as BufferAttribute;
-    const owners = this.kerbMesh.userData['vertexOwners'] as Int32Array;
-    const least = (PATH_KERB_LIFT + PATH_SURFACE_LIFT) / 2;
-    // Its first number says how much kerb it was asked of.
-    const [, ...sunk] = savedAnswer(
-      'sunkKerb',
-      () => {
-        const grid = new Map<number, number[]>();
-        for (let t = 0; t < surface.triangleCount; t += 1) {
-          const plan = surface.triangleAt(t).map((i) => surface.planAt(i));
-          if (facesUp(plan) <= 0) continue;
-          for (const key of cellsOf(boxOf(plan))) {
-            const list = grid.get(key);
-            if (list) list.push(t);
-            else grid.set(key, [t]);
-          }
-        }
-        const paving = this.surfaceMesh.geometry.getAttribute('position');
-        const under = (i: number): boolean => {
-          const [x, z] = kerb.planAt(i);
-          return cellsOf({ minX: x, maxX: x, minZ: z, maxZ: z }).some((key) =>
-            (grid.get(key) ?? []).some((t) => {
-              if (surfaceOwners[t] === owners[i]) return false;
-              const corners = surface.triangleAt(t);
-              const plan = corners.map((corner) => surface.planAt(corner));
-              if (!within(plan, x, z)) return false;
-              const over = planeHeight(plan, corners.map((corner) => paving.getY(corner)) as [number, number, number])(x, z) - at.getY(i);
-              return over >= -KERB_PROUD_MAX && over <= KERB_BURY_MAX;
-            }),
-          );
-        };
-        const found: number[] = [];
-        for (let i = 0; i < at.count; i += 1) if ((layer.lifts[i] as number) > least && under(i)) found.push(i);
-        return [at.count, ...found];
-      },
-      (saved) => saved[0] === at.count,
-    );
-    for (const i of sunk) {
-      at.setY(i, at.getY(i) - (layer.lifts[i] as number) + PATH_KERB_LIFT);
-      layer.lifts[i] = PATH_KERB_LIFT;
-    }
-    at.needsUpdate = true;
   }
 
   /** The plan half: once, and only if {@link buried} is asked. */
@@ -1581,19 +1558,6 @@ class KerbCover {
     }
     this.kerbMesh.geometry.setIndex(index);
   }
-}
-
-/** Is `(x, z)` in a plan triangle, whichever way round it is wound? */
-function within(plan: PlanPolygon, x: number, z: number): boolean {
-  let left = 0;
-  let right = 0;
-  plan.forEach(([ax, az], i) => {
-    const [bx, bz] = plan[(i + 1) % plan.length] as readonly [number, number];
-    const side = (bx - ax) * (z - az) - (bz - az) * (x - ax);
-    if (side > 0) left += 1;
-    else if (side < 0) right += 1;
-  });
-  return left === 0 || right === 0;
 }
 
 /**
