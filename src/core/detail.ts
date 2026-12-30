@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, SphereGeometry, type Camera, type TubeGeometry, OctahedronGeometry } from 'three';
-import { simplifyWithin, triangleCount } from './instancedLod';
+import { LOD_MIN_SAVING, simplifyWithin, triangleCount } from './instancedLod';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
@@ -381,15 +381,28 @@ export function carryLevels(joined: BufferGeometry, parts: readonly { readonly g
   joined.userData[LEVELS] = levels;
 }
 
-/** How far {@link farLevels}' shapes may stand from the real one, metres, nearest first. */
-const FAR_TOLERANCES = [0.01, 0.035, 0.12] as const;
+/**
+ * How far {@link farLevels}' shapes may stand from the real one, metres, and how
+ * many pixels that is where each begins, nearest first. The two after it are how the
+ * crowd's children are drawn (`LOD_LOW_TOLERANCE_M`): from where she stands, two
+ * pixels at the most and about one as measured.
+ */
+const FAR_STEPS = [
+  { tolerance: 0.01, pixels: 1.5 },
+  { tolerance: 0.015, pixels: 2 },
+  { tolerance: 0.025, pixels: 2 },
+  { tolerance: 0.035, pixels: 1.5 },
+  { tolerance: 0.12, pixels: 1.5 },
+] as const;
+/** The coarsest of them that casts its shadow, metres. */
+const CASTS_WITHIN = 0.035;
 
 /**
  * A modelled thing — a pet's head, a ride's car — with cheaper drawings of
  * itself for when it is far off, worked out from it (`simplifyWithin`,
  * `core/instancedLod.ts`), so there is no second model to keep in step.
  *
- * Each is drawn from where its whole tolerance is a pixel and a half; what a
+ * Each is drawn from where its whole tolerance is a pixel and a half or two; what a
  * simplified part is really out by measures about half that.
  */
 export function farLevels(full: BufferGeometry): BufferGeometry {
@@ -397,14 +410,17 @@ export function farLevels(full: BufferGeometry): BufferGeometry {
   const radius = full.boundingSphere!.radius;
   const cheaper: CheaperLevel[] = [];
   let triangles = triangleCount(full);
-  for (const tolerance of FAR_TOLERANCES) {
+  let casts = 0;
+  for (const { tolerance, pixels } of FAR_STEPS) {
     const shape = simplifyWithin(full, tolerance);
-    // Not worth its corners unless it saves a quarter.
-    if (!shape || triangleCount(shape) > triangles * 0.75) continue;
+    // Not worth its corners unless it saves a tenth.
+    if (!shape || triangleCount(shape) > triangles * (1 - LOD_MIN_SAVING)) continue;
     triangles = triangleCount(shape);
-    cheaper.push({ shape, below: (1.5 * radius) / tolerance });
+    cheaper.push({ shape, below: (pixels * radius) / tolerance });
+    // A shadow is blurred by far more than this.
+    if (tolerance <= CASTS_WITHIN) casts = cheaper.length;
   }
-  return cheaper.length > 0 ? withLevels(full, cheaper) : full;
+  return cheaper.length > 0 ? withLevels(full, cheaper, Math.max(1, casts)) : full;
 }
 
 /** What {@link tubeLevels} leaves on a tube for the drawing side: the stretches it can change level at. */
