@@ -186,8 +186,8 @@ function drawBack(ctx: CanvasRenderingContext2D, wide: number, high: number, nam
   if (text === '') return;
   ctx.fillStyle = css(letters);
   fitText(ctx, text, wide / 2, high * 0.15, wide * 0.94, high * 0.19);
-  // Between her hair and her bag, as she is seen walking about from above.
-  fitText(ctx, String(number), wide / 2, high * 0.5, wide * 0.6, high * 0.4);
+  // Between her hair, which comes lower as she leans into a walk, and her bag, as she is seen from above.
+  fitText(ctx, String(number), wide / 2, high * 0.64, wide * 0.6, high * 0.4);
 }
 
 function printTexture(paint: () => HTMLCanvasElement): CanvasTexture {
@@ -479,6 +479,43 @@ export function createShirt(colour: number, clothes: ShirtClothes): Shirt {
       name = next;
       back.needsUpdate = true;
     },
+  };
+}
+
+/** The back of a football shirt over the back of a wheelchair. */
+export interface ChairCloth {
+  readonly material: MeshToonMaterial;
+  setName(name: string): void;
+  /** Where the part with this material is on the chair, and how far back its middle is. */
+  hang(at: Matrix4, middle: number): void;
+}
+
+/** Her name and number on the back of her chair, metres: beside her bag, and as high as the backrest. */
+const ON_CHAIR = { x: -0.18, wide: 0.34, top: 0.71, high: 0.44 } as const;
+const CHAIR_W = 340;
+
+export function createChairCloth(clothes: ShirtClothes): ChairCloth | null {
+  const football = footballColours(clothes);
+  if (!football) return null;
+  let name = clothes.name;
+  const back = printTexture(() => {
+    const [canvas, ctx] = canvasOf(CHAIR_W, Math.round((CHAIR_W * ON_CHAIR.high) / ON_CHAIR.wide));
+    drawBack(ctx, canvas.width, canvas.height, name, clothes.number, football.letters);
+    return canvas;
+  });
+  const part = new Matrix4();
+  const material = printed(toonMaterial(football.body), FIRST_FOOTBALL + NAME_STEP, back, part);
+  ownTextures(material, [back]);
+  const across = BACK.wide / ON_CHAIR.wide / TORSO.x;
+  const up = BACK.high / ON_CHAIR.high;
+  return {
+    material,
+    setName(next) {
+      if (shirtName(next) === shirtName(name)) return;
+      name = next;
+      back.needsUpdate = true;
+    },
+    hang: (at, middle) => void part.set(across, 0, 0, -ON_CHAIR.x * across, 0, up, 0, BACK.top - TORSO.y - ON_CHAIR.top * up, 0, 0, 1, -middle, 0, 0, 0, 1).multiply(at),
   };
 }
 

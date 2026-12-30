@@ -1,4 +1,4 @@
-import { Color, Group, type BufferGeometry, Matrix4, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
+import { Box3, Color, Group, type BufferGeometry, Matrix4, Mesh, TorusGeometry, Vector3, type Material, type Object3D } from 'three';
 import { smoothstep } from '../../core/mathUtils';
 import { isChristmas } from '../../core/season';
 import { ART } from '../style/artPalette';
@@ -24,11 +24,11 @@ import {
 } from '../style/asset';
 import { visibleTop } from '../style/measure';
 import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair';
-import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
+import { buildBackpacks, IN_THE_MIDDLE, type BackpackKind, type BackpackPart, type Hung } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
 import { FIRST_NUMBER } from '../../state/types';
-import { createShirt, footballColours, shirtTrim, type ShirtClothes } from './shirts';
+import { createChairCloth, createShirt, footballColours, shirtTrim, type ChairCloth, type ShirtClothes } from './shirts';
 import type { ToneSwatch } from './skinTones';
 import { buildSkirt, hangSkirt } from './skirt';
 import { lerp } from '../../core/mathUtils';
@@ -949,9 +949,18 @@ export function reachWith(arm: Object3D, to: Readonly<Vector3>, on: number, hand
   hand?.set(0, -KID_HAND_DROP * arm.scale.y, 0).applyEuler(turn).add(arm.position);
 }
 
-/** How far a bag hangs down off her own drawing, metres; and off a football shirt, clear of the number. */
-const DRAWN_BAG_DROP = 0.18;
-const FOOTBALL_BAG_DROP = 0.25;
+/** How a bag hangs off her own drawing; and off a football shirt, clear of the number. */
+const OFF_A_DRAWING: Hung = { drop: 0.18, aside: 0 };
+const OFF_A_NUMBER: Readonly<Record<BackpackKind, Hung>> = {
+  satchel: { drop: 0.25, aside: 0 },
+  bubble: { drop: 0.25, aside: 0 },
+  heart: { drop: 0.25, aside: 0 },
+  // Too tall to go under it.
+  ripikaHead: { drop: 0.25, aside: 0.2 },
+  trillaHead: { drop: 0.25, aside: 0.2 },
+};
+/** …and on the back of her chair, which has the number on it instead: this far to one side. */
+const CHAIR_BAG_ASIDE = 0.18;
 
 export function createKid(options: KidOptions = {}): KidHandle {
   const {
@@ -1147,14 +1156,15 @@ export function createKid(options: KidOptions = {}): KidHandle {
   // does: the NPC crowd needs one prototype carrying several shapes at once
   // while the player wears exactly one. `backpack: false` (the pet-shop display
   // kids, say) builds nothing at all and leaves the anchor sitting at the origin.
+  const onHerBack = (kind: BackpackKind): Hung => (football ? OFF_A_NUMBER[kind] : drawn ? OFF_A_DRAWING : IN_THE_MIDDLE);
   const backpackRig = backpack
     ? buildBackpacks({
         body,
         bagMaterial: bagMat,
         bagDarkMaterial: bagDarkMat,
         kind: backpackKind,
-        // Down off her shoulders, so the name above it can be read.
-        drop: options.wheelchair ? 0 : football ? FOOTBALL_BAG_DROP : drawn ? DRAWN_BAG_DROP : 0,
+        // Down off her shoulders, so what is on her back can be seen.
+        hung: onHerBack(backpackKind),
         ...(options.backpackKinds ? { kinds: options.backpackKinds } : {}),
       })
     : null;
@@ -1184,11 +1194,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
   // Off `root`, not `body`: the chair stays still while she breathes and leans
   // into a push. Her bag — and everything hung off it — moves onto the chair's
   // back while she is sat in it (`setOut`), and back onto hers while she is not.
-  const wheelchair = options.wheelchair ? seatInWheelchair(root, body, backpackRig, [
-    backpackAnchor,
-    keychainAnchor,
-    jetpackAnchor,
-  ]) : null;
+  const chairCloth = football && options.wheelchair && options.clothes ? createChairCloth({ number: FIRST_NUMBER, ...clothes }) : null;
+  const wheelchair = options.wheelchair ? seatInWheelchair(root, body, backpackRig, onHerBack, chairCloth, jetpackAnchor, [backpackAnchor, keychainAnchor]) : null;
 
   // --- head --------------------------------------------------------------------
   // Everything below is authored at `× HEAD`. The pivot came *down* from 1.34 to
@@ -1381,6 +1388,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
     // worth of vertices for a number that cannot have changed.
     setBackpackKind: (kind: BackpackKind) => {
       backpackRig?.setKind(kind);
+      // Each hangs in its own place on her back; on her chair, all in one.
+      if (!wheelchair?.out) backpackRig?.hang(onHerBack(kind));
       // A different bag is a different depth: hang it against the backrest again.
       wheelchair?.refit();
     },
@@ -1429,7 +1438,10 @@ export function createKid(options: KidOptions = {}): KidHandle {
       drawn?.collar.color.setHex(shirtTrim(colour));
       for (const arms of outfitArmsMat) arms.color.setHex(armsColour);
     },
-    setShirtName: (name: string) => shirt?.setName(name),
+    setShirtName: (name: string) => {
+      shirt?.setName(name);
+      chairCloth?.setName(name);
+    },
     setShoeColour: (colour: number) => shoeMat.color.setHex(colour),
     wheelchair,
   };
@@ -1437,8 +1449,11 @@ export function createKid(options: KidOptions = {}): KidHandle {
 
 /**
  * Builds her chair under `root` and sits her in it. `carried` is what hangs off
- * her bag besides the bag itself (the mouth the pets peek from, the keyring,
- * the jet pack's strap point): it goes where the bag goes.
+ * her bag besides the bag itself (the mouth the pets peek from, the keyring):
+ * it goes where the bag goes.
+ *
+ * In a football shirt her chair wears it too (`cloth`), for its back is what is
+ * seen of hers: the name and number on one side, the bag hung on the other.
  *
  * The bag's parts keep their own `body`-metre placings; only their parent
  * changes, to the chair's `bagMount`, which is moved back by however far puts
@@ -1451,11 +1466,23 @@ function seatInWheelchair(
   root: Group,
   body: Group,
   backpackRig: ReturnType<typeof buildBackpacks> | null,
+  onHerBack: (kind: BackpackKind) => Hung,
+  cloth: ChairCloth | null,
+  jetpack: Object3D,
   carried: readonly Object3D[],
 ): KidWheelchair & { refit(): void } {
   const chair = createWheelchair();
   root.add(chair.root);
-  const bag: readonly Object3D[] = [...(backpackRig?.parts.map((part) => part.mesh) ?? []), ...carried];
+  const aside = cloth ? CHAIR_BAG_ASIDE : 0;
+  chair.bagMount.position.x = aside;
+  const rest = cloth && chair.meshes.find(({ name }) => name === 'wheelchair.back');
+  if (cloth && rest) {
+    (rest.material as Material).dispose();
+    rest.updateMatrix();
+    cloth.hang(rest.matrix, new Box3().setFromObject(rest, true).getCenter(new Vector3()).z);
+    rest.material = cloth.material;
+  }
+  const bag: readonly Object3D[] = [...(backpackRig?.parts.map((part) => part.mesh) ?? []), ...carried, jetpack];
   let out = false;
   const bagOffset = (kind: BackpackKind): number =>
     backpackRig ? wheelchairBackrestRearZ() - backpackRig.frontOf(kind) : 0;
@@ -1466,6 +1493,9 @@ function seatInWheelchair(
     chair.root.visible = out;
     const parent = out ? chair.bagMount : body;
     for (const object of bag) parent.add(object);
+    backpackRig?.hang(out ? IN_THE_MIDDLE : onHerBack(backpackRig.kind));
+    // In the middle of whichever back it is on.
+    jetpack.position.x = out ? -aside : 0;
   };
   refit();
   const handle = {
