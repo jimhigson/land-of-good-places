@@ -2317,6 +2317,8 @@ export function itemCullRoots(world: World, game: CullRootsOfGame): CullRoots {
   leftToThree.push({ name: 'ferris ride', root: world.ferrisWheel.group });
   // In the scene only while it can be seen (`CastleShow.showFor`), and all of it in one room.
   leftToThree.push({ name: 'castle show', root: world.castleShow.root });
+  // Four leaves, one draw.
+  leftToThree.push({ name: 'castle doors', root: world.castleShow.doors.root });
   // One small animal, and only until it is her pet.
   leftToThree.push({ name: 'fountain axolotl', root: world.fountainAxolotl.root });
   // The fireworks' children cull and pack themselves, and their sparks are one draw flown in the shader.

@@ -1,6 +1,6 @@
 import { lazyArrayView } from '../../boot/lazyView';
 import { registerPlanCache } from '../../boot/planCaches';
-import { type Object3D, Raycaster, Vector3 } from 'three';
+import { type Object3D, Quaternion, Raycaster, Vector3 } from 'three';
 import {
   CASTLE_INNER_X,
   CASTLE_INNER_Z,
@@ -20,6 +20,7 @@ import {
 } from '../building/cruiserWindow';
 import { CART_ENVELOPE, cartEnvelopePoint } from './cart';
 import { drawnOnSphere, railFrameAt, type RailFrame } from '../rail/sweptRail';
+import { placeOnSphere } from '../terrain';
 import { COASTER_PLANS } from './plan';
 import type { CoasterRoute } from './route';
 
@@ -34,6 +35,7 @@ const RAY_STEP = 0.2;
 
 /** Scratch for the envelope corner being asked about. */
 const _corner = /* @__PURE__ */ new Vector3();
+const _lean = /* @__PURE__ */ new Quaternion();
 
 /**
  * **The holes the Sky Cruiser makes in the castle** — measured off the solved
@@ -69,6 +71,8 @@ export interface WallOpening {
   /** Where the centre line itself passed through, for the boot assert. */
   readonly trackZ: number;
   readonly trackY: number;
+  /** How far along the route the middle of the wall is, metres. */
+  readonly trackAt: number;
 }
 
 /**
@@ -112,7 +116,7 @@ export function openingsFor(route: CoasterRoute): WallOpening[] {
   // opening produced one enormous slot spanning the gap between them — a
   // missing wall rather than a window. Each pass through the 0.45 m slab is its
   // own hole, and `segmentsMinusGaps` is happy to leave two gaps in one run.
-  let run: { wall: SideWall; minZ: number; maxZ: number; sumZ: number; sumY: number; n: number } | null = null;
+  let run: { wall: SideWall; minZ: number; maxZ: number; sumZ: number; sumY: number; sumD: number; n: number } | null = null;
   const close = (): void => {
     if (!run) return;
     openings.push({
@@ -121,6 +125,7 @@ export function openingsFor(route: CoasterRoute): WallOpening[] {
       maxZ: run.maxZ + WINDOW_HALF_WIDTH,
       trackZ: run.sumZ / run.n,
       trackY: run.sumY / run.n,
+      trackAt: run.sumD / run.n,
     });
     run = null;
   };
@@ -141,13 +146,14 @@ export function openingsFor(route: CoasterRoute): WallOpening[] {
     const wall: SideWall = lx > 0 ? 'east' : 'west';
     if (run && run.wall !== wall) close();
     if (!run) {
-      run = { wall, minZ: lz, maxZ: lz, sumZ: lz, sumY: ly, n: 1 };
+      run = { wall, minZ: lz, maxZ: lz, sumZ: lz, sumY: ly, sumD: d, n: 1 };
       continue;
     }
     run.minZ = Math.min(run.minZ, lz);
     run.maxZ = Math.max(run.maxZ, lz);
     run.sumZ += lz;
     run.sumY += ly;
+    run.sumD += d;
     run.n += 1;
   }
   close();
@@ -170,6 +176,25 @@ export const CASTLE_WINDOWS: readonly WallOpening[] = lazyArrayView(
 registerPlanCache(() => {
   castleWindowsMemo = null;
 });
+
+/** How far the stones round a hole stand out of the wall, metres; `Shell.ts` builds them. */
+export const SURROUND_PROUD = 0.22;
+
+/**
+ * **Whether a post under the track here would be in the way of the castle's
+ * doors** as they swing out (`CastleDoors.ts`): nearer a leaf's hinge than the
+ * leaf is long. `x`, `z` and the route are flat, as the planners have them.
+ */
+export function inTheDoorsSwing(route: CoasterRoute, x: number, z: number, radius: number): boolean {
+  return CASTLE_WINDOWS.some(({ wall, trackAt, minZ, maxZ }) => {
+    const { y } = route.pointAt(trackAt, _corner);
+    placeOnSphere(_corner.set(x, y, z), 0, _corner, _lean);
+    const { lx, lz } = toCastleLocal(_corner);
+    const out = (wall === 'east' ? lx : -lx) - CASTLE_OUTER_X - SURROUND_PROUD;
+    if (out < 0) return false;
+    return Math.min(Math.hypot(out, lz - minZ), Math.hypot(out, lz - maxZ)) < (maxZ - minZ) / 2 + radius + 0.1;
+  });
+}
 
 /**
  * **What the car actually hits**, cast against the scene that was built.

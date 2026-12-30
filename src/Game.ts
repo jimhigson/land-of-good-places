@@ -1264,6 +1264,9 @@ export class Game {
         occluder.setFade(alpha);
         this.world.castleShow.wallsAreGlass = alpha < 1;
       } });
+      // Its doors for the Skyride turn to glass with it, asked the same thing at the same moment.
+      const doors = this.world.castleShow.doors;
+      if (id === 'building') this.foliageFade.addOccluder({ ...occluder, root: doors.root, setFade: (alpha) => doors.setFade(alpha) });
     }
     // And the Rail Race station: five flights of stairs 8.5 m high, which she
     // stands behind at their foot whenever the camera sees the tower from
