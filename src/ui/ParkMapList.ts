@@ -105,6 +105,8 @@ export class ParkMapList {
   /** What the keys or the controller are on: a tab or a row. */
   private lit: HTMLElement | null = null;
   private lightOnLanding = false;
+  /** Newly opened: the list begins at A. */
+  private fromTheTop = true;
   /** Fading rather than gliding, this time. */
   private still = false;
   /** The square its pictures were made for, CSS pixels. */
@@ -154,7 +156,7 @@ export class ParkMapList {
     this.stop();
     this.light(null);
     this.lightOnLanding = false;
-    this.scroller.scrollTop = 0;
+    this.fromTheTop = true;
     this.showing = 'map';
     this.settled();
   }
@@ -188,6 +190,9 @@ export class ParkMapList {
     }
     if (tab === 'list') this.fill();
     this.root.hidden = false;
+    // Now, not on the reset: what is not shown cannot be scrolled.
+    if (this.fromTheTop) this.scroller.scrollTop = 0;
+    this.fromTheTop = false;
     if (atOnce) {
       this.settle();
       return;

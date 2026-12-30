@@ -194,6 +194,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/ui/actionPriority.test.ts',
     // The menu of pets in her backpack, by key, pad and press: milliseconds.
     'test/ui/petMenu.test.ts',
+    'test/ui/parkMapGlide.test.ts',
     // What the mouse points at, and what a click on it does: milliseconds.
     'test/ui/mousePointing.test.ts',
     'test/ui/keepersTalk.test.ts',
