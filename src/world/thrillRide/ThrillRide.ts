@@ -299,6 +299,12 @@ export class ThrillRide implements ThrillRideSystem {
     );
   }
 
+  sweptRoom(): readonly Vector3[] {
+    const { halfWidth, ahead, above } = this.envelope;
+    const corners = [0, above].flatMap((up) => [0, ahead].flatMap((along) => [-1, -0.5, 0, 0.5, 1].map((side) => new Vector3(side * halfWidth, up, along))));
+    return this.sweep(0.5).flatMap(({ position, turn }) => corners.map((corner) => corner.clone().applyQuaternion(turn).add(position)));
+  }
+
   sweep(step: number): readonly CoursePose[] {
     const { course, group } = this;
     const lean = group.getWorldQuaternion(new Quaternion());
