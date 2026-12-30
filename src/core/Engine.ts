@@ -13,6 +13,7 @@ import { pixelRatioCap } from './device';
 import { setPictureHeight } from './detail';
 import { PALETTE } from './palette';
 import { teachBulbLight } from './bulbLightShader';
+import { teachHallLight } from './hallLightShader';
 
 /**
  * Owns the WebGL renderer, the scene and the canvas sizing.
@@ -49,6 +50,7 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     teachBulbLight();
+    teachHallLight();
 
     this.renderer = new WebGLRenderer({
       canvas,

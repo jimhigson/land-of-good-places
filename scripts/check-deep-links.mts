@@ -681,6 +681,29 @@ const CHECKS: DeepLinkCheck[] = [
     },
   },
   {
+    // The Skyride coming home with another car stood in the station: that one goes, and she is let off.
+    path: '/skyride-queue',
+    assert: async (page) => {
+      const seen = async (what: string): Promise<boolean> =>
+        page
+          .waitForFunction(
+            (what) => {
+              const g = (window as unknown as { game?: any }).game;
+              const ride = g?.world?.coaster;
+              const hers = ride?.herCar;
+              if (what === 'off') return ride?.isRiding === false && g.player.riding === false;
+              return !!hers && hers.phase !== 'station' && ride.cars.some((car: any) => car !== hers && car.phase === 'station');
+            },
+            what,
+            { timeout: 45000 },
+          )
+          .then(() => true, () => false);
+      const queued = await seen('queued');
+      const off = queued && (await seen('off'));
+      return { ok: off, detail: off ? 'the car in front went, and she got off' : queued ? 'still aboard behind the other car' : 'never seen riding with another car in the station' };
+    },
+  },
+  {
     // Stood at the bottom door of the lift up to the Skyride's platform, on foot or in her wheelchair.
     path: '/skyride-lift',
     assert: async (page) => {

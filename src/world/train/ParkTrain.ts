@@ -271,6 +271,12 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
     return gap;
   }
 
+  /** The train waiting for the platform `train` stands at, or `null` — `train` then does not stand there long (`Train.movesUp`). */
+  behind(train: Train): Train | null {
+    const stop = train.stoppedAt();
+    return stop === null ? null : (this.trains.find((other) => other !== train && other.waitsFor(stop)) ?? null);
+  }
+
   /**
    * **The trains stop for her** (Jim, 19 Oct 2026: *"jumping onto the train
    * tracks sounds ok so long as the train stops if there's someone on the

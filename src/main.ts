@@ -1,4 +1,5 @@
 // First, before anything evaluates a Math function: see core/deterministicMath.ts.
+import { loadPerfTools } from './core/perfTools';
 import { loadFarShapes } from './boot/farShapesFile';
 import { loadPhysics } from './physics/rapier';
 import { LOG_FLUME_PART } from './world/flume/part';
@@ -1115,6 +1116,7 @@ async function loadGame(): Promise<typeof import('./Game').Game> {
   // rollercoaster and the log flume (`world/fastCoaster/part.ts`, `world/flume/part.ts`).
   const [module] = await Promise.all([
     import('./Game'),
+    loadPerfTools(),
     loadPhysics(),
     loadFarShapes(),
     CRUISER_CAR_MODEL.load(),
