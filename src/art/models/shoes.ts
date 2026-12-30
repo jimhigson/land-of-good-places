@@ -220,8 +220,10 @@ export function shoeStrapGeometry(
   thick: number,
   arc = 1.22,
   seg = 14,
-  ring = 6,
 ): BufferGeometry {
+  // An odd number round, a corner outwards: with six, each edge was a flat ring,
+  // and her two feet's straps cross in the plane of it.
+  const ring = 5;
   const halfW = (z1 - z0) * 0.5;
   const zc = (z0 + z1) * 0.5;
   const positions: number[] = [];
