@@ -13,3 +13,5 @@ Second PR, `perf/bridges-later`: `bridgeShell.glb` is split at build time into `
 Next, a PR each or a few together: hotel, log flume, Reptile House, Sky Cruiser station, Rail Race station, planetarium. The castle displays wait for `feat/skyride-all`. farShapes run-length packing on its own.
 
 The bridges' stones have their shaders made in the park's warm-up (`stonesToCome()` in `bridges.ts`): without that, four programs were made as the stones landed. The stones' file is a token too (`BridgeStones`); its bytes are read once and the near shapes kept.
+
+Third PR, `perf/buildings-later`: `hotelShared.glb` (bowls, pet beds, disco ball) is split off `hotelOutside.glb`; only rooms draw it. Its token is `HotelKit`, handed to the hotel, the castle's rooms and the book reader.
