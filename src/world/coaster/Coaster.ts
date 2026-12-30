@@ -257,6 +257,8 @@ const MOVE_UP_GAP = 15;
 const OUT_PATIENCE = 3;
 /** How far short of the castle `/skyride-castle` puts her, metres: some five seconds, and a little before it starts to slow. */
 const CASTLE_LINK_LEAD = 24;
+/** How far short of the queue at the station `/skyride-queue` puts her, metres. */
+const QUEUE_LINK_LEAD = 45;
 /**
  * How long a car stands in the station, seconds, before it goes without
  * whoever is still on the way to it: everyone out, and the children on the
@@ -462,8 +464,8 @@ export class Coaster implements GameSystem {
    * next car in is hers, for as long as she stays on the entry platform.
    */
   private boardWhenIn = false;
-  /** `/skyride-castle`: her car, once it leaves the station, is put this side of the castle. A developer's link only. */
-  private castleNext = false;
+  /** `/skyride-castle`, `/skyride-queue`: where her car is put once it leaves the station. A developer's links only. */
+  private putNext: 'castle' | 'queue' | null = null;
   /** Scratch for {@link interactZones}. */
   private readonly offerAt = new Vector3();
   private readonly offerReach = new Vector3();
@@ -1095,8 +1097,38 @@ export class Coaster implements GameSystem {
    */
   requestCastlePass(): boolean {
     if (!this.route.castleSpan) return false;
-    this.castleNext = true;
+    this.putNext = 'castle';
     return this.requestBoard();
+  }
+
+  /**
+   * **The end of the ride, with a car stood in the station** (`/skyride-queue`):
+   * she boards as ever, and as she sets off the next car is in the station and
+   * hers is {@link QUEUE_LINK_LEAD} metres short of it, coming home.
+   */
+  requestQueue(): boolean {
+    this.putNext = 'queue';
+    return this.requestBoard();
+  }
+
+  /** Puts the cars where a developer's link asked for them, as hers leaves the station. */
+  private putCars(hers: Car): void {
+    const { putNext } = this;
+    const span = this.route.castleSpan;
+    this.putNext = null;
+    if (putNext === 'castle' && span) {
+      hers.distance = this.route.wrap(span.from - CASTLE_LINK_LEAD);
+      hers.phase = 'coasting';
+    } else if (putNext === 'queue') {
+      const others = this.cars.filter((car) => car !== hers);
+      others.forEach((car, i) => {
+        car.phase = 'chain';
+        car.distance = this.route.wrap(this.trainStop() + i * CAR_SPACING * 2);
+      });
+      if (others[0]) this.arrive(others[0]);
+      hers.distance = this.route.wrap(this.trainStop() - CAR_SPACING - QUEUE_LINK_LEAD);
+      hers.phase = 'coasting';
+    }
   }
 
   /**
@@ -1632,12 +1664,7 @@ export class Coaster implements GameSystem {
     car.speed = CHAIN_SPEED;
     car.dwell = 0;
     this.sinceDispatch = 0;
-    const span = this.route.castleSpan;
-    if (this.castleNext && car === this.herCar && span) {
-      this.castleNext = false;
-      car.distance = this.route.wrap(span.from - CASTLE_LINK_LEAD);
-      car.phase = 'coasting';
-    }
+    if (car === this.herCar) this.putCars(car);
   }
 
   /**

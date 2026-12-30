@@ -1660,6 +1660,8 @@ export class World implements GameSystem {
     ['skyCruiser', () => this.coaster.requestBoard()],
     // The same ride, put just short of the castle as it sets off (`/skyride-castle`).
     ['skyCruiserCastle', () => this.coaster.requestCastlePass()],
+    // …and put on its way home, with another car stood in the station (`/skyride-queue`).
+    ['skyCruiserQueue', () => this.coaster.requestQueue()],
     ['spaceFerrisWheel', () => this.ferrisWheel.requestBoard()],
     // A short run from its booth, to be seen running up to it (`/ferris`).
     ['spaceFerrisWheelWalkUp', () => this.ferrisWheel.requestWalkUp()],
