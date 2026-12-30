@@ -127,3 +127,19 @@ horse_cream = (union([ball(0.3, 1.75, 1, 1, 9, 6) | move(0, 0, 0.92), rod([(0.4,
 horse_ruby = union([box(0.5, 0.64, 0.06, at=(-0.04, 0, 1.2)), box(0.5, 0.05, 0.4, at=(-0.04, -0.31, 1.02)), box(0.5, 0.05, 0.4, at=(-0.04, 0.31, 1.02))])
 horse_gold = (union([ball(0.1, 1.2, 0.7, 1, 6) | move(0.6 - k * 0.09, 0, 1.66 - k * 0.15) for k in range(5)] + [rod([(-0.5, 0, 0.98), (-0.72, 0, 0.9), (-0.78, 0, 0.6)], 0.07, 5)])) | decimate(0.6)
 horse_ink = union([ball(0.036, 1, 0.7, 1.2, 6) | move(0.82, y, 1.56) for y in (-0.165, 0.165)])
+
+# ---- one leaf of the doors the Skyride goes through (`castleShow/CastleDoors.ts`),
+# its hinge at -X. The same turned half round, for the leaf that meets it: so
+# both faces are alike, and the meeting edge is a half-lap with no way to see
+# through. The game stretches it to the hole it fills.
+_leaf = extrude2d([(-0.8, -0.07), (-0.4, -0.07), (-0.4, -0.052), (0, -0.052), (0, -0.07), (0.4, -0.07), (0.4, -0.052), (0.84, -0.052), (0.84, -0.005), (0.74, -0.005), (0.74, 0.052), (0.4, 0.052), (0.4, 0.07), (0, 0.07), (0, 0.052), (-0.4, 0.052), (-0.4, 0.07), (-0.8, 0.07)], 0, 3.7)
+_strap = plate([(-0.8, -0.14), (0.42, -0.14), (0.62, 0), (0.42, 0.14), (-0.8, 0.14)], -0.1, 0.1)
+_straps = union([_strap | move(0, 0, z) for z in (0.55, 3.15)])
+_ring = torus(0.15, 0.03, segs=8, rings=3) | rot(90, 0, 0)
+_pull = union([_ring | move(0.55, -0.075, 1.72), box(0.12, 0.05, 0.12, at=(0.55, -0.075, 1.87))])
+_stud = cone(0.065, 0, 0.035, segs=4) | rot(90, 0, 0)
+_studs = add([_stud | move(x, -0.1, z) for (x, z) in [(-0.6, 0.55), (-0.1, 0.55), (0.36, 0.55), (-0.6, 3.15), (-0.1, 3.15), (0.36, 3.15)]])
+def twice(m) = add(m, m | mirror(y))
+door_wood = _leaf | cut(_straps)
+door_dark = _straps
+door_gold = twice(add(_pull, _studs))

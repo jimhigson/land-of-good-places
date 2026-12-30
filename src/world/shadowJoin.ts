@@ -257,8 +257,8 @@ export class ShadowJoin {
     return true;
   }
 
-  /** The same for an instanced mesh: those corners, once for each instance of the runs. */
-  takeInstances(geometry: BufferGeometry, index: BufferAttribute | null, material: Material, mesh: InstancedMesh, runs: number, first: ArrayLike<number>, many: ArrayLike<number>, from: number, count: number): boolean {
+  /** The same for an instanced mesh: those corners, once for each instance of the runs that `throws` says is any use. */
+  takeInstances(geometry: BufferGeometry, index: BufferAttribute | null, material: Material, mesh: InstancedMesh, runs: number, first: ArrayLike<number>, many: ArrayLike<number>, from: number, count: number, throws?: (placed: Matrix4) => boolean): boolean {
     let total = 0;
     for (let r = 0; r < runs; r += 1) for (let i = 0; i < many[r]!; i += 1) if (!drawsNothing(mesh.instanceMatrix.array, (first[r]! + i) * 16)) total += 1;
     if (total > MOST_INSTANCES) return false;
@@ -271,7 +271,9 @@ export class ShadowJoin {
         const at = (first[r]! + i) * 16;
         if (drawsNothing(mesh.instanceMatrix.array, at)) continue;
         instance.fromArray(mesh.instanceMatrix.array, at);
-        into.hold(mesh, placed.multiplyMatrices(mesh.matrixWorld, instance), base, count, true);
+        placed.multiplyMatrices(mesh.matrixWorld, instance);
+        if (throws && !throws(placed)) continue;
+        into.hold(mesh, placed, base, count, true);
       }
     }
     return true;

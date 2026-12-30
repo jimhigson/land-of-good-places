@@ -146,7 +146,7 @@ export function stageCake({ him: figure, her: kid, guests: pets, calm }: Cast): 
       x: HER[0],
       z: HER[1],
       yaw: 0.8 - away * 1.65 - giving * -0.2,
-      lift: Math.abs(Math.sin(at * 6)) * 0.08 * (laugh + swell(at, AT.pop + 0.3, AFTER, 0.3)),
+      hop: Math.abs(Math.sin(at * 6)) * 0.08 * (laugh + swell(at, AT.pop + 0.3, AFTER, 0.3)),
       nod: looking * 0.2 - away * 0.05 + laugh * Math.sin(at * 14) * 0.05,
       // A hand to her brow would be too much: she looks this way and that.
       turn: away * Math.sin(at * 5) * 0.35,

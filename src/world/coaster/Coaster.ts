@@ -50,7 +50,7 @@ import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { pressAction, type InteractZone } from '../interact';
 import type { ModelThing } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
-import { CASTLE_WINDOWS, checkCastleWindows } from './castleWindows';
+import { CASTLE_WINDOWS, checkCastleWindows, inTheDoorsSwing } from './castleWindows';
 import { CART_BODY_LENGTH, CART_ENVELOPE, CART_EYE_HEIGHT, CART_RIDER_DROP, CART_ROW_PITCH, CART_ROWS, CART_SEAT_HEIGHT, cartSeatTop } from './cart';
 // A type only: the model itself is a chunk of its own, fetched with the game (`cruiserCarModel.ts`).
 import type { CruiserCarPaint } from '../../art/models/cruiserCar';
@@ -607,6 +607,14 @@ export class Coaster implements GameSystem {
       this.placeCar(car);
     }
   }
+
+  /** How far along the route the middle of every car of every train is, metres. */
+  carsAlong(): readonly number[] {
+    this.along.length = 0;
+    for (const car of this.cars) for (let k = 0; k < car.bodies.length; k += 1) this.along.push(this.route.wrap(car.distance - k * COUPLING));
+    return this.along;
+  }
+  private readonly along: number[] = [];
 
   /** Every car of every train, as drawn. */
   trainCars(): Group[] {
@@ -1805,7 +1813,9 @@ export class Coaster implements GameSystem {
           !this.train.bridges.some((bridge) => bridge.footprintNear(x, z, radius)) &&
           // Off her walk from the end of the path to the stairs: planted after
           // the station, a post is the one solid its planner cannot see there.
-          !this.onHerWalk(x, z, radius),
+          !this.onHerWalk(x, z, radius) &&
+          // Nor where the castle's doors swing.
+          !inTheDoorsSwing(this.route, x, z, radius),
         this.options.clearTreesNear,
       ),
     );

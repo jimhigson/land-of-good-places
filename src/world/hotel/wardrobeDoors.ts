@@ -83,13 +83,14 @@ export class WardrobeDoors {
     this.settle();
   }
 
-  /** Open or shut, now: for a check that walks a body in without playing the frames before it. */
+  /** Open or shut, now: for her put straight inside, and a check that walks a body in without playing the frames before it. */
   set(open: boolean): void {
     this.at = open ? 1 : 0;
     this.wanted = open;
     this.pose();
     this.physics.flush();
     this.settle();
+    this.physics.notePlaced();
   }
 
   private pose(): void {

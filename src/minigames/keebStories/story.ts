@@ -8,6 +8,7 @@ import type { Line } from './timetable';
 /** Who is in it, already dressed. The stage lets go of them all when it is taken down. */
 export interface Cast {
   readonly him: KeebKerbGlbFigure;
+  /** In her own wheelchair if she uses one, and then she stays in it: a story that seats her has a place for it (Jim, 30 Dec 2026). */
   readonly her: KidHandle;
   /** Her pets, no more than `room.ts` has spots for. */
   readonly guests: readonly AssetHandle[];
@@ -42,8 +43,6 @@ export interface Story {
   readonly beats: readonly number[];
   readonly end: number;
   readonly lines: readonly Line[];
-  /** She is on her feet, or in her wheelchair if she uses one; otherwise on his chair. */
-  readonly afoot: boolean;
   /** Anything it draws that is not fetched with the stories. */
   readonly fetch?: () => Promise<unknown>;
   stage(cast: Cast): StoryStage;

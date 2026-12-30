@@ -11,13 +11,10 @@ import { STRING_POINTS, type TetheredBalloon } from './balloonBunch';
  * in, and so must whatever it is added to be.
  */
 const SIDES = 3;
-const RINGS = STRING_POINTS;
 /** Half its thickness close to, metres; and never less than this many dots of the screen, up to the most a string may be: thicker than the knot it is tied to, it was a pole across the fireworks (29 Dec 2026). */
 const RADIUS = 0.0115;
 const RADIUS_DOTS = 0.9;
 const RADIUS_MOST = 0.024;
-/** Triangles one string costs. */
-export const STRING_TRIANGLES = (RINGS - 1) * SIDES * 2;
 
 const COS = Array.from({ length: SIDES }, (_, i) => Math.cos((i / SIDES) * Math.PI * 2));
 const SIN = Array.from({ length: SIDES }, (_, i) => Math.sin((i / SIDES) * Math.PI * 2));
@@ -28,21 +25,25 @@ export class BalloonStrings {
   private readonly material: Material;
   private readonly position: BufferAttribute;
   private readonly normal: BufferAttribute;
+  private readonly every: number;
   private radius = RADIUS;
   /** The box round every point of every string, and the ball round that: worked out as the points are written. */
   private readonly low = new Vector3();
   private readonly high = new Vector3();
   private readonly bound = new Sphere();
 
-  constructor(most: number) {
-    this.position = new BufferAttribute(new Float32Array(most * RINGS * SIDES * 3), 3).setUsage(DynamicDrawUsage);
-    this.normal = new BufferAttribute(new Float32Array(most * RINGS * SIDES * 3), 3).setUsage(DynamicDrawUsage);
+  /** A tube has a ring at every `every`th of a string's points, which it must have a whole number of. */
+  constructor(most: number, every = 1) {
+    this.every = every;
+    const rings = (STRING_POINTS - 1) / every + 1;
+    this.position = new BufferAttribute(new Float32Array(most * rings * SIDES * 3), 3).setUsage(DynamicDrawUsage);
+    this.normal = new BufferAttribute(new Float32Array(most * rings * SIDES * 3), 3).setUsage(DynamicDrawUsage);
     const index: number[] = [];
     for (let s = 0; s < most; s += 1) {
-      for (let r = 0; r < RINGS - 1; r += 1) {
+      for (let r = 0; r < rings - 1; r += 1) {
         for (let k = 0; k < SIDES; k += 1) {
-          const a = (s * RINGS + r) * SIDES + k;
-          const b = (s * RINGS + r) * SIDES + ((k + 1) % SIDES);
+          const a = (s * rings + r) * SIDES + k;
+          const b = (s * rings + r) * SIDES + ((k + 1) % SIDES);
           index.push(a, b, a + SIDES, b, b + SIDES, a + SIDES);
         }
       }
@@ -73,7 +74,7 @@ export class BalloonStrings {
       this.bound.center.addVectors(this.low, this.high).multiplyScalar(0.5);
       this.bound.radius = this.low.distanceTo(this.high) / 2 + this.radius;
     }
-    this.geometry.setDrawRange(0, balloons.length * STRING_TRIANGLES * 3);
+    this.geometry.setDrawRange(0, balloons.length * ((STRING_POINTS - 1) / this.every) * SIDES * 2 * 3);
     this.position.needsUpdate = true;
     this.normal.needsUpdate = true;
   }
@@ -90,16 +91,16 @@ export class BalloonStrings {
     let sz = 0;
     const at = this.position.array;
     const out = this.normal.array;
-    let v = which * RINGS * SIDES * 3;
-    const { low, high } = this;
-    for (let r = 0; r < RINGS; r += 1) {
+    const { low, high, every } = this;
+    let v = which * ((STRING_POINTS - 1) / every + 1) * SIDES * 3;
+    for (let r = 0; r < STRING_POINTS; r += every) {
       const x = curve[r * 3]!;
       const y = curve[r * 3 + 1]!;
       const z = curve[r * 3 + 2]!;
       low.set(Math.min(low.x, x), Math.min(low.y, y), Math.min(low.z, z));
       high.set(Math.max(high.x, x), Math.max(high.y, y), Math.max(high.z, z));
       const a = Math.max(0, r - 1) * 3;
-      const b = Math.min(RINGS - 1, r + 1) * 3;
+      const b = Math.min(STRING_POINTS - 1, r + 1) * 3;
       let tx = curve[b]! - curve[a]!;
       let ty = curve[b + 1]! - curve[a + 1]!;
       let tz = curve[b + 2]! - curve[a + 2]!;

@@ -29,6 +29,7 @@ const SEEN_FROM: Readonly<Record<string, SeenFrom | null>> = {
   shield: ON_WALL, crossed: ON_WALL, torch: ON_WALL,
   rack: { low: -10, high: 85, round: 100 },
   banner: { low: -60, high: 70, round: 180 },
+  door: { low: -70, high: 85, round: 180 },
   arm: { low: -90, high: 90, round: 180 },
 };
 const counts = dropHidden(glb, (thing) => (thing in SEEN_FROM ? (SEEN_FROM[thing] ?? null) : { low: -12, high: 88, round: 180 }));

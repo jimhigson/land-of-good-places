@@ -32,7 +32,8 @@ export interface Room {
   dispose(): void;
 }
 
-export function createRoom(): Room {
+/** `level`: how high its floor is, metres, with all that hangs on its walls. A story puts its own things in where it wants them. */
+export function createRoom(level = 0): Room {
   const scene = new Scene();
   scene.background = new Color(PALETTE.keebPlaster);
   const props = createHouseProps();
@@ -53,6 +54,7 @@ export function createRoom(): Room {
   // upright looks in from outside, and must not see past the edges.
   wall.scale.y = 1.7;
   const floor = new Mesh(own(new CircleGeometry(ROOM_RADIUS * 4, 40)), own(toonMaterial(PALETTE.woodLight)));
+  wall.position.y = floor.position.y = level;
   floor.rotation.x = -Math.PI / 2; // flat-ok: the floor of a room that is its own scene
   scene.add(wall, floor);
   const put = (name: string, x: number, y: number, z: number, yaw = 0): Group => {
@@ -63,16 +65,16 @@ export function createRoom(): Room {
     return thing;
   };
   /** Against the wall, `bearing` round from the back, facing in. */
-  const onWall = (name: string, bearing: number, y: number, from: number): Group => put(name, Math.sin(bearing) * from, y, -Math.cos(bearing) * from, -bearing);
-  put('rug', 0, 0, 0);
+  const onWall = (name: string, bearing: number, y: number, from: number): Group => put(name, Math.sin(bearing) * from, level + y, -Math.cos(bearing) * from, -bearing);
+  put('rug', 0, level, 0);
   onWall('oven', 0.62, 0, 4.3);
   onWall('window', -0.42, 1.25, 5.25);
   onWall('shelf', -1.12, 1.9, 4.95);
   onWall('shelf', 0.08, 2.35, 4.75);
-  put('beam', 0, 4.5, -1.2);
+  put('beam', 0, level + 4.5, -1.2);
   return {
     scene,
-    lamp: put('lamp', 0.1, 4.5, -1.2),
+    lamp: put('lamp', 0.1, level + 4.5, -1.2),
     put,
     make: props.make,
     own,
