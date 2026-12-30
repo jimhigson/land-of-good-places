@@ -1,4 +1,4 @@
-import { Group, Vector3 } from 'three';
+import { Group, Vector3, type Object3D } from 'three';
 import { ANIMAL_BALLOON } from '../art/models/balloonShape';
 import { STRING_LENGTH } from '../art/models/balloons';
 import type { AssetHandle } from '../art/style/asset';
@@ -8,6 +8,18 @@ import { BalloonStrings } from './balloonString';
 
 const wind: Wind = { x: 0, z: 0 };
 const SIZE: BalloonSize = { ...ANIMAL_BALLOON, string: STRING_LENGTH };
+
+const tiedParts = new WeakSet<Object3D>();
+
+/**
+ * Whether this is a tied balloon or its string, or a part of one. Those are soft,
+ * as the ones in her hand are: a balloon on a string moves aside for her. What it
+ * is tied to is not.
+ */
+export function isTiedBalloon(object: Object3D): boolean {
+  for (let part: Object3D | null = object; part; part = part.parent) if (tiedParts.has(part)) return true;
+  return false;
+}
 
 /**
  * **Balloons tied to something that stands still**, each by its own string: the
@@ -30,6 +42,7 @@ export class TiedBalloons {
   constructor(balloons: readonly { readonly handle: AssetHandle; readonly at: Vector3; readonly facing: number; readonly size?: BalloonSize }[]) {
     this.strings = new BalloonStrings(balloons.length);
     this.group.add(this.strings.mesh);
+    tiedParts.add(this.strings.mesh);
     for (const [i, { handle, at, facing, size = SIZE }] of balloons.entries()) {
       const body = new TetheredBalloon(size, i * 2.1);
       const bunch = new BalloonBunch();
@@ -38,6 +51,7 @@ export class TiedBalloons {
       const up = new Vector3(0, 1, 0); // flat-ok: the shop's own frame, which stands upright
       this.tied.push({ handle, body, bunch, air: { hand: at, up, wind: new Vector3(), eddies: 1, head: at, headTop: at, headRadius: 0, her: null, facing } });
       this.group.add(handle.root);
+      tiedParts.add(handle.root);
     }
     this.update(0, 0);
   }

@@ -13,7 +13,8 @@ export interface Sight {
 /** Steps of the way in: 1.5 s of it. */
 const STEPS = 18;
 
-export async function selfieSights(page: Page, broken: string): Promise<Sight[]> {
+/** `wheel`: only beside the big wheel, or only everywhere else; both if not said. */
+export async function selfieSights(page: Page, broken: string, wheel?: boolean): Promise<Sight[]> {
   const places = await page.evaluate(() => {
     const { world, player } = (window as unknown as { game: any }).game;
     // The last: which car the big wheel is stopped with at its launch pad, so that the cars hang in the same places every run.
@@ -37,6 +38,7 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
   });
   const sights: Sight[] = [];
   for (const [place, x, z, car] of places) {
+    if (wheel !== undefined && wheel !== (car !== undefined)) continue;
     const steps = await page.evaluate(
       async ([x, z, count, broken, car]) => {
         const three = '/node_modules/.vite/deps/three.js';
