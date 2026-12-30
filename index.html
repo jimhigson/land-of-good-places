@@ -60,13 +60,13 @@
             }));
           });
         }
-        // Safari keeps a wrong answer in its memory and gives it a script again
+        // Safari keeps a wrong answer in its memory and gives it a file again
         // on every opening, without asking the host. A request of another kind
         // for the same name puts it out. A second at most: this is on the way.
         function askAnew() {
           return Promise.race([
             Promise.all(performance.getEntriesByType('resource').map(function (had) {
-              if (!/\/assets\/[^?]+\.(js|css)$/.test(had.name)) return;
+              if (!/\/assets\/[^?]+\.(js|css|wasm|glb)$/.test(had.name)) return;
               return fetch(had.name, { cache: 'no-cache' }).catch(function () {});
             })),
             new Promise(function (done) {

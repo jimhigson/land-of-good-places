@@ -2,6 +2,7 @@ import { parkUnavailableIn } from '../world/prebuilt/parkUnavailable';
 import { PARK_SEED_POOL } from '../world/parkSeedPool';
 import { showParkUnavailable } from './ParkUnavailableScreen';
 import { report } from '../core/blackBox';
+import { sayStartIsHere } from '../startIsHere';
 import { copyReportButton } from './ProblemScreen';
 import { iconSvg } from '../core/icons';
 import { screens } from '../core/input/Screens';
@@ -63,6 +64,8 @@ export function neverCame(error: unknown): boolean {
  */
 export function showBootFailure(error: unknown): void {
   console.error(error);
+  // Nothing more is coming on this page: the worker may store the game now, for the next.
+  sayStartIsHere();
   const splash = document.getElementById('boot-splash');
   if (neverCame(error) && window.lgpOpenAgain?.()) {
     splash?.classList.remove('hidden');
