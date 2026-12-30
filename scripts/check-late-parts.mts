@@ -9,7 +9,8 @@
  * In a real browser (`src/world/laterParts.ts`, `src/core/arrivals.ts`):
  *
  * - no late model is asked for before every model the start waits for is here,
- *   and they are asked for in their order;
+ *   and those nobody is waiting for are asked for in their order, at the
+ *   browser's low priority;
  * - one that does not come is asked for again, and says nothing to her;
  * - a pair of glasses that lands on her while she is in the picture fades in,
  *   through values in between, with its line and its shadow, and nothing of the
@@ -112,7 +113,17 @@ try {
       await route.continue();
     },
   );
-  if (breakMode === 'early') await page.addInitScript((model) => void fetch(`/src/art/assets/${model}`), late.at(-1)!);
+  // What is asked for quietly, and not because something in the park wants it now.
+  await page.addInitScript(() => {
+    const quiet: string[] = [];
+    (window as unknown as { quietly: string[] }).quietly = quiet;
+    const own = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      if (init?.priority === 'low') quiet.push(String(input));
+      return own(input, init);
+    };
+  });
+  if (breakMode === 'early') await page.addInitScript((model) => void fetch(`/src/art/assets/${model}`, { priority: 'low' }), late.at(-1)!);
 
   await page.goto(`${BASE}/spawn?pos=0,60&seed=${CANONICAL_PARK_SEED}`);
   await page.waitForFunction(
@@ -132,8 +143,12 @@ try {
   const early = late.filter((model) => asked(model) < lastAtStart);
   say(atStart.every((model) => asked(model) >= 0), `all ${atStart.length} models of the start were fetched`);
   say(early.length === 0, `no late model is asked for before the start has its own${early.length ? `: ${early.join(', ')}` : ` (${late.length} late ones)`}`);
-  const turns = late.map(asked);
-  say(turns.every((turn, i) => turn >= 0 && (i === 0 || turn > turns[i - 1]!)), `they are asked for in their order (${late.join(', ')}: ${turns.join(', ')})`);
+  const quietly = [...new Set((await page.evaluate(() => (window as unknown as { quietly: string[] }).quietly)).map((url) => basename(url.replace(/\?.*$/, ''))))];
+  const inOrder = late.filter((model) => quietly.includes(model));
+  say(
+    late.every((model) => asked(model) >= 0) && quietly.length >= late.length - 2 && quietly.every((model, i) => model === inOrder[i]),
+    `they are asked for quietly, in their order (${quietly.join(', ')}; at once because the park wanted it: ${late.filter((model) => !quietly.includes(model)).join(', ') || 'none'})`,
+  );
 
   await page.evaluate(
     async ([source, pop]) => {
