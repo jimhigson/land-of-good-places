@@ -50,6 +50,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/skyride': 'skyCruiser',
   // …and put just short of the castle as it sets off, to look at what is inside it.
   '/skyride-castle': 'skyCruiserCastle',
+  // …or coming home with another car stood in the station, to see it go and let her in.
+  '/skyride-queue': 'skyCruiserQueue',
   // `?car=rocket` (or `saucer`, `planet`, `moon`) boards that kind of car.
   '/ferris': 'spaceFerrisWheel',
   // …and stood in front of it, with the whole wheel in view: `FerrisWheelRide.requestStand`.

@@ -81,7 +81,7 @@ export interface Surroundings {
   onStage: ((x: number, z: number, radius: number) => boolean) | null;
   /** How many times anybody has fallen in: counts up. */
   fallenIn: number;
-  /** This one's turn to look for somewhere to go: one pet a frame, so eight never all think at once. */
+  /** This one's turn to look for somewhere to go: one pet a frame, so eight never all think at once. One on a scene's floor does not wait for it. */
   turn: boolean;
 }
 
@@ -232,6 +232,8 @@ export class PetWander {
         this.wait = 0;
         this.tries = 0;
       }
+      // Already on its way off it: no strolling either.
+      this.pace = Math.max(this.pace, OFF_STAGE_PACE);
       this.going = null;
       this.looking = null;
     } else if (around.onStage && this.state === 'walk' && this.crosses(around.onStage, feet, this.spot.x, this.spot.z, radius)) {
@@ -248,7 +250,7 @@ export class PetWander {
       this.looking = null;
       this.wait = Math.min(this.wait, 0.3);
     }
-    if (this.wait > 0 || !around.turn) return;
+    if (this.wait > 0 || !(around.turn || intrudes)) return;
     if (this.pickSpot(body, around, taken)) {
       this.tries = 0;
       this.state = 'walk';

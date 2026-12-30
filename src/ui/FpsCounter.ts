@@ -1,4 +1,4 @@
-import { perfRequested } from '../core/perfProbe';
+import { perfRequested } from '../core/perfTools';
 
 /**
  * **F9: how many frames a second, in the bottom left corner; F9 again and it is gone.**

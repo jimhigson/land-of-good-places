@@ -55,6 +55,10 @@ const root = process.cwd();
  * its dynamic `import()` points, or the heavy kit behind it.
  */
 const LAZY_MODULES = [
+  // What `?perf=1` measures with (`core/perfTools.ts`): nobody playing needs it.
+  'src/core/perfAttribution.ts',
+  'src/core/perfProbe.ts',
+  'src/ui/PerfOverlay.ts',
   // The map's tabs and its list — the first time the map opens (`ParkMap.fetchList`).
   'src/ui/ParkMapList.ts',
   'src/ui/parkMapGlide.ts',

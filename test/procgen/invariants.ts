@@ -269,6 +269,7 @@ import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
 import { FLIGHTS_Z0, SIDE_SIGN, STATION_RISER, STATION_SIDES, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
+import { CRUISER_COMFORT, rideComfort, roughPlaces } from '../../src/world/coaster/comfort.ts';
 import { cruiserClearanceForPoints } from '../../src/world/coaster/clearance.ts';
 import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../../src/world/lift/rideLiftDimensions.ts';
 import { StationFrame, firstStepOnto } from '../../src/world/coaster/stationFrame.ts';
@@ -5963,6 +5964,19 @@ const rideLiftsStandClear: Invariant = (facts) => {
   }
   process.stderr.write(`  rideLiftsStandClear: seed ${facts.seed}, the cars pass ${gaps.join(', ')}\n`);
   return complaints;
+};
+
+/**
+ * **The Skyride is a gentle ride** (Jim, 30 Dec 2026): no slope, bend, push or
+ * jerk over what it promises (`coaster/comfort.ts`), read off the track as
+ * drawn at the cars' own speed; level through the castle; and it does float.
+ */
+const skyrideIsGentle: Invariant = (facts) => {
+  const { route } = facts.world.coaster;
+  const felt = rideComfort(route);
+  const named = (['slope', 'bend', 'push', 'jerk'] as const).map((what) => `${what} ${felt[what].worst.toFixed(3)} of ${CRUISER_COMFORT[what]} at ${felt[what].at.toFixed(0)} m`);
+  process.stderr.write(`  skyrideIsGentle: seed ${facts.seed}, ${route.length.toFixed(0)} m round, ${named.join(', ')}, floats ${felt.castle?.float.toFixed(1) ?? 'nowhere to say how many'} m over the castle\n`);
+  return roughPlaces(route);
 };
 
 /**
@@ -17472,6 +17486,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["each ride's lift stands clear, with room at its door", rideLiftsStandClear],
   ['each big ride has its air to itself, and its views', bigRidesHaveTheirAir],
   ['the Sky Cruiser built track turns as gently as it promises', skyCruiserTurnsGently],
+  ['the Skyride climbs and dips gently, and floats', skyrideIsGentle],
   [
     'the ginormous slide goes downhill all the way, lands in the ball pit, ' +
       'and never runs back inside the castle',
