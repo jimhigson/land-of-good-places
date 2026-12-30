@@ -14,7 +14,7 @@ Cute-o-dex total and its completion prize, and they are saved with her game.
 disagree, the file is right, and this page needs fixing (see CLAUDE.md,
 "Secrets").
 
-There are **13** secrets.
+There are **14** secrets.
 
 | | Secret | Card says, once found | Where |
 |---|---|---|---|
@@ -28,6 +28,7 @@ There are **13** secrets.
 | 🦎 | Axolotl fan | You watched the whole axolotl film! | The hotel suite's telly |
 | 🛝 | Water slider | You slid down the log flume with no log! | The Log Flume |
 | 🌶️ | Hot stuff | You took a selfie with a bright red face! | Anywhere, after the chips stall |
+| 🎆 | Sparkly selfie | You took a selfie with fireworks in the sky! | The fireworks |
 | 🎨 | Troublemaker | You kicked every single ball out of the ball pit! | The ball pit |
 | ❄️ | Snowball fight | You hit somebody with a snowball! | Anywhere, in the snow |
 | 💗 | Keeb-Kerb's best friend | You watched all of Keeb-Kerb's stories! | Keeb-Kerb's house |
@@ -47,6 +48,7 @@ do, never the exact action:
 | Axolotl fan | Something good is on the telly in the hotel. |
 | Water slider | Who says you need a log? |
 | Hot stuff | Some faces are worth a photo. |
+| Sparkly selfie | The night sky can look good in a photo. |
 | Troublemaker | Does the ball pit have to be so full? |
 | Snowball fight | Snow is good for more than walking on. |
 | Keeb-Kerb's best friend | Keeb-Kerb always has something going on at home. |
@@ -262,12 +264,30 @@ https://landofgoodplaces.blockstack.ing/spawn?pos=77.54,-16.38,-59.20&facing=-13
 1. At the chips stall put spicy sauce on her chips, with or without anything else:
    https://landofgoodplaces.blockstack.ing/chips
 2. She eats them. Her face fills with red, a bite at a time.
-3. Take a selfie: the camera button at the top, **P** on a keyboard, or **LB** on a
-   controller. The card comes when she has closed the photo.
+3. Hold up the camera: the camera button at the top, **P** on a keyboard, or **LB** on a
+   controller. Then press the round white button, or **P** or **LB** again. The card comes
+   when she has closed the photo.
 
 The red stays a minute. The Cute-o-dex, the menu and the camera itself do not use it
 up. Called away before the end of the carton, half of it or more is red enough: it
 is over her mouth by then. Eating them earns nothing by itself.
+
+## 🎆 Sparkly selfie
+
+**Take a selfie with fireworks in the sky behind her.**
+
+1. Sit down to watch the fireworks at the picnic area, which are on at night:
+   https://landofgoodplaces.blockstack.ing/fireworks
+2. Take a selfie: the camera button at the top left, **P** on a keyboard, or **LB** on
+   a controller. She turns her back to the show and holds the phone up for as long as you like.
+3. When there is a firework behind her, press the round white button, or **P** or **LB**
+   again. The card comes when she has closed the photo.
+
+It counts only if sparks can be seen in the photo. The camera button is not there in the
+last seconds of the show.
+
+To have her holding the phone up already:
+https://landofgoodplaces.blockstack.ing/fireworks?selfie=1
 
 ## 🎨 Troublemaker
 

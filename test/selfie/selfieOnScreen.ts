@@ -7,7 +7,7 @@ import type { Selfie as SelfieType, SelfieHost } from '../../src/selfie/Selfie';
 export function fakePage(): void {
   const page = globalThis as unknown as Record<string, unknown>;
   page['window'] ??= globalThis;
-  page['document'] ??= { createElement: () => ({ style: { setProperty: () => {} }, append: () => {}, remove: () => {}, classList: { add: () => {} } }) };
+  page['document'] ??= { createElement: () => ({ style: { setProperty: () => {} }, append: () => {}, setAttribute: () => {}, addEventListener: () => {}, dataset: {}, remove: () => {}, classList: { add: () => {} } }) };
 }
 
 export interface Stood {
@@ -39,7 +39,10 @@ export function standingSelfie(Selfie: typeof SelfieType, { wheelchair, facing, 
     others: () => [],
     airy: () => [],
     physics: { sweepClear: () => true },
-    ui: { append: () => {} },
+    ui: { append: () => {}, dataset: {} },
+    input: {},
+    holding: () => true,
+    makeRoom: () => {},
     home: () => home,
     aspect: () => aspect,
   } as unknown as SelfieHost;
