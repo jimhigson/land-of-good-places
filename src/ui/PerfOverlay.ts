@@ -1,5 +1,6 @@
 import { buildColour, buildIdentity, type BuildIdentity } from '../build-identity';
-import { FRAME_BUDGET_MS, type PerfProbe } from '../core/perfProbe';
+import type { PerfProbe } from '../core/perfProbe';
+import { FRAME_BUDGET_MS } from '../core/perfTools';
 
 /**
  * The `?perf=1` box: the frame rate, which build this is, and one button that
