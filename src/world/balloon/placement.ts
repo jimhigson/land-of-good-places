@@ -57,7 +57,7 @@ export interface BalloonPlacementWorld {
   readonly coaster: Group & { readonly route: RailRoute };
   readonly railRace: Group & { readonly walkPastRoute: LaneRoute; readonly raceRoute: LaneRoute; interactZones(): readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[] };
   readonly entrance: Group;
-  readonly thrillRides: readonly { tops(): readonly { readonly x: number; readonly y: number; readonly z: number }[] }[];
+  readonly thrillRides: readonly { tops(): readonly { readonly x: number; readonly y: number; readonly z: number }[]; sweptRoom(): readonly { readonly x: number; readonly y: number; readonly z: number }[] }[];
 }
 
 /** The last search, for an instrument to report — where the deck went, how many spots were tried, why the others were not. */
@@ -103,7 +103,10 @@ export function readDrawnPark(world: BalloonPlacementWorld): DrawnPark {
     drawn.addPoint(p.x, p.z, p.y + SKYRIDE_CAR_TOP);
     skyride.push({ x: p.x, z: p.z });
   }
-  for (const ride of world.thrillRides) for (const p of ride.tops()) drawn.addPoint(p.x, p.z, p.y);
+  for (const ride of world.thrillRides) {
+    for (const p of ride.tops()) drawn.addPoint(p.x, p.z, p.y);
+    for (const p of ride.sweptRoom()) drawn.addRide(p.x, p.y, p.z);
+  }
   for (const ring of [world.railRace.walkPastRoute, world.railRace.raceRoute]) {
     for (let lane = 0; lane < ring.slotOffsets.length; lane += 1) {
       for (let d = 0; d < ring.length; d += RAIL_STEP) {

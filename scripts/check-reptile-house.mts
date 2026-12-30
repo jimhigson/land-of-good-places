@@ -84,7 +84,8 @@
  * ```
  */
 import './headless-canvas.mjs';
-import { BackSide, Group, InstancedMesh, Matrix4, Mesh, Box3, Vector3, type BufferAttribute, type MeshToonMaterial, type Texture } from 'three';
+import { BackSide, Box3, BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type BufferAttribute, type MeshToonMaterial, type Object3D, type Texture } from 'three';
+import { isTiedBalloon } from '../src/entities/TiedBalloons.ts';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { Physics, Solid, type Collider } from '../src/physics/Physics.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
@@ -1030,8 +1031,30 @@ console.log('\nDRAWN ⇒ SOLID — every tall solid mesh under the hall root has
   }
 
   house.hallRoot.updateWorldMatrix(true, true);
+  // A balloon on a string moves aside for her, so it is soft: by being tied
+  // (`TiedBalloons`), never by its name. What it is tied to is asked like the rest.
+  const tied: Mesh[] = [];
+  house.hallRoot.traverse((object) => {
+    if (object instanceof Mesh && object.visible && object.castShadow && isTiedBalloon(object)) tied.push(object);
+  });
+  // CONTROL — a crate as big as each balloon, put beside it in the very same group, is no balloon, and is found bare.
+  for (const balloon of tied) {
+    const around = new Box3().setFromObject(balloon);
+    const crate = new Mesh(new BoxGeometry(...around.getSize(new Vector3()).toArray()));
+    let group: Object3D = balloon;
+    while (group.parent && isTiedBalloon(group)) group = group.parent;
+    group.attach(crate);
+    crate.position.copy(group.worldToLocal(around.getCenter(new Vector3())));
+    crate.quaternion.copy(group.getWorldQuaternion(new Quaternion()).invert());
+    crate.updateWorldMatrix(true, false);
+    box.setFromObject(crate);
+    say(counts(box) && !isTiedBalloon(crate) && bareIn(physics, box), `CONTROL: a crate the size of ${pathOf(balloon)} (${(box.max.y - box.min.y).toFixed(2)} m tall), where it hangs and in its own group, is asked about and has no collider`); // flat-ok: a prop box in the flat reptile hall (floor y 0, off the sphere)
+    crate.removeFromParent();
+  }
+  note(`soft because they are balloons on strings, moving aside for her: ${tied.length === 0 ? 'none in this hall' : tied.map(pathOf).join(', ')}; what they are tied to is asked like the rest`);
   house.hallRoot.traverse((object) => {
     if (!(object instanceof Mesh) || !object.visible) return;
+    if (isTiedBalloon(object)) return;
     if (object instanceof InstancedMesh) {
       // Outline hulls are drawn inside-out round their plant and are not a thing of their own.
       if ((object.material as { side?: number }).side === BackSide) return;

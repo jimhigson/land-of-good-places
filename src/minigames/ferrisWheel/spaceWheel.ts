@@ -472,7 +472,7 @@ function roughly(child: BufferGeometry): BufferGeometry {
   const at = child.getAttribute('position');
   const points = Array.from({ length: at.count }, (_, i) => new Vector3().fromBufferAttribute(at, i));
   const whole = new Box3().setFromPoints(points);
-  const neck = whole.min.y + (whole.max.y - whole.min.y) * 0.5;
+  const neck = whole.min.y + (whole.max.y - whole.min.y) * 0.5; // flat-ok: the child's own model, in its own frame
   return joined([true, false].map((head) => {
     const part = new Box3().setFromPoints(points.filter(({ y }) => y >= neck === head));
     const middle = part.getCenter(new Vector3());
