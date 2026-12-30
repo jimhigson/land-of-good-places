@@ -1347,10 +1347,10 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
 
   for (const [width, height, name] of [[640, 800, 'half a computer'], [390, 422, 'half a phone']] as const) {
     setViewport(width, height);
-    const box = (left: number, right: number, top: number, bottom: number) => (): object => ({ left, right, top, bottom, width: right - left });
-    map.closeButton.getBoundingClientRect = box(width - 57, width - 7, 7, 57);
-    map.compass.getBoundingClientRect = box(12, 57, 10, 55);
-    map.tabs.getBoundingClientRect = box(width / 2 - 115, width / 2 + 115, 10, 55);
+    // The map's top row, as `style.css` has it.
+    const box = (left: number, right: number, top: number, bottom: number) => ({ left, right, top, bottom, width: right - left });
+    const buttons = [box(width - 57, width - 7, 7, 57), box(12, 57, 10, 55), box(width / 2 - 115, width / 2 + 115, 10, 55)];
+    [map.closeButton, map.compass, map.tabs].forEach((each, i) => (each.getBoundingClientRect = () => buttons[i]));
     map.openMap();
     if (!map.isOpen) failures.push(`THE MAP DID NOT OPEN on ${name}: assertion 9 measured nothing there.`);
     for (let i = 0; i < 40; i += 1) frame();
@@ -1438,13 +1438,12 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
       });
       // Zoomed in, a child with plain room under her face has her name.
       if (zoom < NAMES_FROM_ZOOM) continue;
-      const cross = { left: width - 77, right: width - 12, top: 15, bottom: 80 };
       for (const face of faces) {
         const text = face.tag.slice('face:'.length);
         const box = boxOf({ text, x: (face.left + face.right) / 2, y: face.bottom });
         const roomy = { left: box.left - 16, right: box.right + 16, top: box.top - 16, bottom: box.bottom + 16 };
         if (roomy.left < 0 || roomy.right > width || roomy.bottom > height || roomy.top < 0) continue;
-        const inTheWay = [marker, cross, ...pictures, ...faces.filter((other) => other !== face), ...texts.filter((other) => other.text !== text).map(boxOf)];
+        const inTheWay = [marker, ...buttons, ...pictures, ...faces.filter((other) => other !== face), ...texts.filter((other) => other.text !== text).map(boxOf)];
         if (inTheWay.some((other) => overlapping(roomy, other))) continue;
         roomForName += 1;
         if (!names.some((each) => each.text === text)) failures.push(`NO NAME ${where}: ${text} has room under her face and no name.`);
