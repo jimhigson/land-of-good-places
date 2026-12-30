@@ -419,7 +419,7 @@ function starLamp(): BufferGeometry {
   return star;
 }
 
-/** A child on a bench as her shadow has her: a head and a body, each as big as hers. */
+/** A child on a bench as her shadow has her: a head and a body, each a little inside hers so she is not in her own shade. */
 function roughly(child: BufferGeometry): BufferGeometry {
   const at = child.getAttribute('position');
   const points = Array.from({ length: at.count }, (_, i) => new Vector3().fromBufferAttribute(at, i));
@@ -428,7 +428,7 @@ function roughly(child: BufferGeometry): BufferGeometry {
   return joined([true, false].map((head) => {
     const part = new Box3().setFromPoints(points.filter(({ y }) => y >= neck === head));
     const middle = part.getCenter(new Vector3());
-    const size = part.getSize(new Vector3()).multiplyScalar(0.5);
+    const size = part.getSize(new Vector3()).multiplyScalar(0.42);
     return painted(sphere(1, LUMP), PALETTE.ink, new Matrix4().compose(middle, new Quaternion(), size));
   }));
 }
