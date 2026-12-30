@@ -1278,6 +1278,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
       // Going to its bed or its bowl, that is where it is going; otherwise its
       // place in her line, wherever a route back to it has its target.
       member.stepAside(dt, this.stage ? this.offStageToo : this.offLimits, bed || place ? member.target : member.linePlace);
+      member.onStage = this.around.onStage;
       member.update(dt, elapsed);
     }
 

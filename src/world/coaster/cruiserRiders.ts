@@ -252,6 +252,11 @@ export class CruiserRiders implements CruiserService {
     return this.filling !== null;
   }
 
+  /** Is a child in the air, getting into this car or out of it? */
+  hopping(car: Car): boolean {
+    return this.riders.some((rider) => rider.car === car && (rider.phase === 'hopIn' || rider.phase === 'hopOut'));
+  }
+
   private fill(): void {
     const filling = this.filling;
     this.filling = null;
@@ -706,16 +711,27 @@ export class CruiserRiders implements CruiserService {
     // flat-ok: a same-deck test between two people a step apart; the planet leans that by a few cm, against 1.3 m of slack and a 1.5 m storey
     if (!rider.pastHer && her && Math.abs(her.y - rider.y) < 1.3 && nearer(this.deck.toStation(her), ME_AND_HER)) return 'her';
     if (!deckToo) return null;
-    // Another child she waits for — unless the two are each waiting for the
-    // other, which would be for ever: then, after a moment, she walks on. Only
-    // then: brushing past a child who was merely stood in the way put two of
+    // Another child she waits for — unless that one is waiting for her, or for
+    // somebody who is, however many there are in the ring: that would be for
+    // ever, the platform full and the cars behind held with it. Then, after a
+    // moment, she walks on. Only then: brushing past a child who was merely stood in the way put two of
     // the crowd 0.39 m apart (seed 5, 17 Dec).
     for (const other of this.riders) {
       if (other === rider || !ON_FOOT.has(other.phase) || !nearer(other.at, ME_AND_YOU)) continue;
-      if (rider.held > DECK_PATIENCE && other.heldBy === rider) continue;
+      if (rider.held > DECK_PATIENCE && this.waitsOn(other, rider)) continue;
       return other;
     }
     return null;
+  }
+
+  /** Is one child held up by another — or by somebody who is, and so on? */
+  private waitsOn(one: Rider, other: Rider): boolean {
+    let next = one.heldBy;
+    for (let i = 0; i < this.riders.length && next !== null && next !== 'her'; i += 1) {
+      if (next === other) return true;
+      next = next.heldBy;
+    }
+    return false;
   }
 
   /** One frame of a hop from `from` to `to`, over the rail: true once she has landed. */

@@ -39,7 +39,7 @@ import { steady } from './lib/drawing.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { ARCADE_CLAW_STAND, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../src/world/arcade/layout.ts';
 import { CLAW_GLASS_TOP_Y } from '../src/world/arcade/clawMachineDimensions.ts';
-import { FRAME_BUDGET_MS } from '../src/core/perfProbe.ts';
+import { FRAME_BUDGET_MS } from '../src/core/perfTools.ts';
 import { GL_WAITING_CALLS } from '../src/core/perfAttribution.ts';
 import { randomUUID } from 'node:crypto';
 
