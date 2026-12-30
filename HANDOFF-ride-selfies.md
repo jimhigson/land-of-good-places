@@ -6,3 +6,4 @@
 - Fireworks: `world/fireworks/selfieMoment.ts` picks when the flash goes; `FireworksShow.makeRoomFor` takes the children in the way out of the picture. The secret needs sparks to change pixels of the photo (`Selfie.take`).
 - Not on: the Rail Race before the line, ride and castle lifts, Water Fight, Spooky House, Keeb-Kerb's house, stories and game, the cat bus.
 - Links: `?selfie=1` on any ride's link takes one by itself, `/rollercoaster?selfie=1`, `/fireworks?selfie=1`.
+- On the hilly park the wheel's spot in check:selfie is on its launch pad, under the cars: she may be hidden for the first quarter there. Others on a ride who are in the way are not drawn (`NpcSystem.makeRoom`).
