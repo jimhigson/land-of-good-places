@@ -6,3 +6,9 @@
 # game asks for a model's bytes (src/core/modelFile.ts).
 /assets/*.glb
   Content-Type: application/wasm
+
+# Every name in here carries its content's hash, so what is behind it never
+# changes: the browser keeps it and does not ask again, and what the page has
+# fetched the service worker stores without fetching it a second time.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
