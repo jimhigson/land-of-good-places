@@ -5,6 +5,7 @@ import type { Physics } from '../../physics/Physics';
 import { ExhibitCamera, EXHIBIT_SHOT_EASE_CANCEL, asWhole, blendPose, type ExhibitShot, type Pose, type ShotInput, type ShotRoom, type ShotRules, type SolveReport } from '../reptileHouse/exhibitCamera';
 import type { CharacterModel } from '../../entities/CharacterModel';
 import { applyListeningPose } from '../../entities/ridePose';
+import { hangSkirt, SKIRT_HANGER } from '../../art/models/skirt';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { LIBRARY_FLOOR_Y, LIBRARY_FURNITURE, LIBRARY_INNER_X, LIBRARY_INNER_Z, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_STORY_CHAIR, LIBRARY_STORY_RUG, LIBRARY_WALL_HEIGHT } from './layout';
 import type { LibraryOwl } from './LibraryOwl';
@@ -296,10 +297,14 @@ function twin(live: Object3D, stand: Object3D, node: Object3D): Object3D {
  * (`applyListeningPose` at 0; the real one sways on the game's clock, so a
  * copy of it as it was would be a different copy every time she sat). Her
  * root is left as placed, never righted through an Euler — the reason
- * `NpcCharacter` writes a sitter's facing again after her pose.
+ * `NpcCharacter` writes a sitter's facing again after her pose. A skirt hangs
+ * from the copy's own legs: a copy does not carry over that it hangs from the
+ * live ones (`hangSkirt`), and kept the shape her last step had given it.
  */
 function poseListening(model: StoryListener, inStand: (node: Object3D) => Object3D): void {
   inStand(model.head).position.y = model.headHeight;
+  const hanger = inStand(model.root).getObjectByName(SKIRT_HANGER);
+  if (hanger) hangSkirt(hanger, inStand(model.leftLeg), inStand(model.rightLeg));
   applyListeningPose(
     {
       root: { rotation: { x: 0 } },
