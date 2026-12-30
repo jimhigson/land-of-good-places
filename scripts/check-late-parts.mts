@@ -13,8 +13,8 @@
  *   browser's low priority;
  * - one that does not come is asked for again, and says nothing to her;
  * - a pair of glasses that lands on her while she is in the picture fades in,
- *   through values in between, with its line and its shadow, and nothing of the
- *   fade is left on it; a pair out of the picture is simply there;
+ *   through values in between, with its line, its shadow from half way, and nothing
+ *   of the fade is left on it; a pair out of the picture is simply there;
  * - no frame that is drawn meanwhile has to make a shader.
  *
  * `LATE_PARTS_BREAK=early|pop` breaks it on purpose: a late model asked for with
@@ -160,7 +160,7 @@ try {
       };
       const look = (root: Part): Sample | null => {
         const mesh = root.children[0];
-        return mesh ? { shown: root.visible, opacity: mesh.material.opacity, dissolving: mesh.material.alphaHash, shadow: mesh.customDepthMaterial !== undefined, ink: mesh.material.userData.inkShown ?? 1 } : null;
+        return mesh ? { shown: root.visible, opacity: mesh.material.opacity, dissolving: mesh.material.alphaHash, shadow: mesh.castShadow, ink: mesh.material.userData.inkShown ?? 1 } : null;
       };
       const watch = (): void => {
         const [one, other] = [look(here), look(away)];
@@ -192,9 +192,9 @@ try {
   const between = seen.filter(({ shown, dissolving, opacity }) => shown && dissolving && opacity > 0.01 && opacity < 0.99);
   const rising = between.every(({ opacity }, i) => i === 0 || opacity >= between[i - 1]!.opacity);
   say(between.length >= 3 && rising, `in the picture they fade in (${between.length} frames in between: ${between.slice(0, 12).map(({ opacity }) => opacity.toFixed(2)).join(' ')})`);
-  say(between.length > 0 && between.every(({ shadow, ink, opacity }) => shadow && Math.abs(ink - opacity) < 1e-6), 'their shadow and their line with them');
+  say(between.length > 0 && between.every(({ shadow, ink, opacity }) => shadow === (opacity >= 0.5) && Math.abs(ink - opacity) < 1e-6), 'their line with them, and their shadow from half way');
   const whole = seen.findIndex(({ shown, dissolving }) => shown && !dissolving);
-  say(whole >= 0 && seen.slice(whole).every(({ shown, dissolving, shadow, opacity }) => shown && !dissolving && !shadow && opacity === 1), 'and nothing of the fade is left on them');
+  say(whole >= 0 && seen.slice(whole).every(({ shown, dissolving, shadow, opacity }) => shown && !dissolving && shadow && opacity === 1), 'and nothing of the fade is left on them');
   say(unseen.length > 0 && unseen.every(({ shown, dissolving }) => !(shown && dissolving)), `out of the picture they are simply there (${unseen.length} frames looked at)`);
   say(made === 0, `no frame drawn meanwhile made a shader (${made} made, ${frames} frames)`);
   say(complaints.length === 0, `no error on the page${complaints.length ? `: ${complaints[0]}` : ''}`);
