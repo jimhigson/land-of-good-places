@@ -25,7 +25,7 @@ export interface LampSpot {
 }
 
 /** `castle_show.sculta`'s `lamp`: how far under the beam its barrel turns, how far before that its glass is, and how far down it looks. */
-const LAMP = { drop: 0.2, glass: 0.21, down: (38 * Math.PI) / 180, radius: 0.12 } as const;
+const LAMP = { drop: 0.2, glass: 0.205, down: (38 * Math.PI) / 180 } as const;
 
 /** On a train the light runs this far before her, metres: nearer, and a knight is out at the side of a phone's picture before he is lit. */
 const BEFORE_HER = 4.5;
@@ -157,10 +157,13 @@ export function hallLitIn(park: Scene, drawn: () => boolean): void {
   };
 }
 
-/** One lamp's light in the air, along +y from its glass, a metre long and a metre wide at its end; and the glass, a bright round, `position.y` 0 or less. */
+/** The glass's half-width, metres. */
+const GLASS = 0.1;
+
+/** One lamp's light in the air, along +y from its glass, a metre long and a metre wide at its end, where each lamp's is stretched to its own size; and the glass itself, a bright round, `position.y` under 0. What is at the lamp is in metres, and not stretched. */
 function beamGeometry(): BufferGeometry {
-  const cone = new CylinderGeometry(1, 0.06, 1, 20, 1, true).translate(0, 0.5, 0);
-  const glass = new CylinderGeometry(0.075, 0.075, 0, 10, 1, false).translate(0, -0.001, 0);
+  const cone = new CylinderGeometry(1, GLASS, 1, 16, 1, true).translate(0, 0.5, 0);
+  const glass = new CylinderGeometry(GLASS, GLASS, 0, 8, 1, false).translate(0, -0.002, 0);
   // Its two ends are one round: only the one towards the hall.
   const index = [...glass.getIndex()!.array];
   const { start, count } = glass.groups[1]!;
@@ -186,7 +189,9 @@ function beamMaterial(): ShaderMaterial {
       void main() {
         along = position.y;
         shown = bright;
-        vec4 at = modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+        vec3 from = position;
+        if (along < 0.001) from = vec3(from.xz / length(instanceMatrix[0].xyz), 0.03 / length(instanceMatrix[1].xyz)).xzy;
+        vec4 at = modelViewMatrix * instanceMatrix * vec4(from, 1.0);
         facing = mat3(modelViewMatrix) * mat3(instanceMatrix) * normal;
         seen = -at.xyz;
         gl_Position = bright > 0.004 ? projectionMatrix * at : vec4(2.0, 2.0, 2.0, 1.0);
