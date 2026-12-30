@@ -27,10 +27,11 @@ export interface LampSpot {
 /** `castle_show.sculta`'s `lamp`: how far under the beam its barrel turns, how far before that its glass is, and how far down it looks. */
 const LAMP = { drop: 0.2, glass: 0.21, down: (38 * Math.PI) / 180, radius: 0.12 } as const;
 
-/** A train's light runs this far before her, metres, so each knight is lit just before she reaches him. */
-const BEFORE_HER = 1.1;
-/** A knight is wholly lit within the first of these of that place, metres along the hall, and dark past the second: they stand 3 m apart, so one hands on to the next. */
-const LIT = [0.7, 2.2] as const;
+/** On a train the light runs this far before her, metres: nearer, and a knight is out at the side of a phone's picture before he is lit. */
+const BEFORE_HER = 4.5;
+/** A knight is wholly lit within the first of these of that place, metres along the hall, and dark past the second: as it comes to him, and as it leaves him. They stand 3 m apart, so one hands on to the next. */
+const COMES = [0.7, 2.2] as const;
+const LEAVES = [1.2, 3] as const;
 /** The most a knight's light changes in a second, if she is put somewhere else at once. */
 const FADES = 5;
 
@@ -39,7 +40,8 @@ export const lampYaw = ({ x, z, at }: LampSpot): number => Math.atan2(at.x - x, 
 
 /** How much of a knight's light is on with the light `at` metres along the hall: by where, and nothing else. */
 export function knightLight(ahead: number, at: number): number {
-  return smoothstep(LIT[1], LIT[0], Math.abs(ahead - at));
+  const [whole, none] = at < ahead ? COMES : LEAVES;
+  return smoothstep(none, whole, Math.abs(ahead - at));
 }
 
 /**
@@ -94,12 +96,12 @@ export class SpotLights {
     hallLight.size.set(CASTLE_OUTER_X - 0.03, CASTLE_INNER_Z + 0.1, CASTLE_OUTER_X - CASTLE_INNER_X, CASTLE_WALL_HEIGHT - BUILDING_SLAB + 0.05);
     const [low, high] = [pass.zAt(-CASTLE_INNER_X), pass.zAt(CASTLE_INNER_X)];
     hallLight.trench.set((low + high) / 2, (high - low) / (CASTLE_INNER_X * 2), trench.half + 0.3, 1 / (2 * PLANET_RADIUS));
-    hallLight.low.set(trench.low - 0.06, WINDOW_SILL_Y + 0.35, (WINDOW_SILL_Y + WINDOW_HEAD_Y) / 2, 0);
+    hallLight.low.set(trench.low - 0.06, WINDOW_SILL_Y + 0.35, (WINDOW_SILL_Y + WINDOW_HEAD_Y) / 2, Math.max(...CASTLE_WINDOWS.map(({ minZ, maxZ }) => (maxZ - minZ) / 2)) + 0.05);
     const doorway = (wall: 'east' | 'west'): number => {
       const hole = CASTLE_WINDOWS.find((each) => each.wall === wall);
       return hole ? (hole.minZ + hole.maxZ) / 2 : 0;
     };
-    hallLight.doors.set(doorway('west'), doorway('east'), 0, 0);
+    hallLight.doors.set(doorway('west'), doorway('east'), (WINDOW_HEAD_Y - WINDOW_SILL_Y) / 2 + 0.05, 0);
   }
 
   /**

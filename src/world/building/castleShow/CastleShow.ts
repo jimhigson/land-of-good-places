@@ -197,18 +197,16 @@ export class CastleShow {
     this.lights?.update(dt, this.passing(her, pack?.riding === true));
   }
 
-  /** Whose way through the hall lights its knights, and how far along it they are: hers, in it or coming to doors open for her; or else the middle of a train's. */
+  /** Whose way through the hall lights its knights, and how far along it they are: hers, in it or coming to doors open for her; or else the car's that is nearest its middle. */
   private passing(her: Vector3, riding: boolean): { ahead: number; train: boolean } | null {
     const along = this.pass?.along ?? 1;
     if (this.isComing(her) && (this.sheIsIn || riding || this.doors.openForHer)) return { ahead: _inside.x * along, train: riding };
-    let first = Infinity;
-    let last = -Infinity;
+    let nearest = Infinity;
     for (const car of this.trains) {
       if (!this.isComing(_p.setFromMatrixPosition(car.matrixWorld))) continue;
-      first = Math.min(first, _inside.x * along);
-      last = Math.max(last, _inside.x * along);
+      if (Math.abs(_inside.x) < Math.abs(nearest)) nearest = _inside.x;
     }
-    return first > last ? null : { ahead: (first + last) / 2, train: true };
+    return Number.isFinite(nearest) ? { ahead: nearest * along, train: true } : null;
   }
 
   /** Whether `at` is in the hall, or before or past a doorway of it by less than its doors open for: leaves it castle-local in `_inside`. */

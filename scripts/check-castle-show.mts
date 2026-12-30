@@ -20,18 +20,23 @@
  *    jumps, shut again behind it, and touch nothing else in the park;
  * 7. they are wide for her before she is there, however fast she flies, never
  *    touch her while they move, never shut on her, and let her out again.
+ * 8. its spotlights light **the knights one at a time**, in the order she comes to
+ *    them, by where she is: riding at any speed, on foot or flying either way, for
+ *    a car she is not in, and after a pause; the rest stay lit, and nothing flickers.
  *
- * MUTATE=trains (deaf to trains) | her (deaf to her) | drawn (always drawn) | open (never shut) | late (drawn a moment after they open):
+ * MUTATE=trains (deaf to trains) | her (deaf to her) | drawn (always drawn) | open (never shut) | late (drawn a moment after they open)
+ * | lamps (every knight lit at once) | clock (the knights lit by time):
  * each must go red.
  */
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { RealPlayer } from './realPlayer.mts';
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
-import { PLAYER_RADIUS } from '../src/core/constants.ts';
+import { PLAYER_MAX_SPEED, PLAYER_RADIUS } from '../src/core/constants.ts';
 import { CART_BODY_LENGTH, CART_ENVELOPE } from '../src/world/coaster/cart.ts';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../src/world/coaster/castleWindows.ts';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X } from '../src/world/building/cruiserWindow.ts';
+import { hallLight } from '../src/core/hallLightShader.ts';
 import { SHOW_CLEARANCE, SHOW_STAGE_GAP, SHOW_STAGE_Y, SHOW_TRENCH_Y } from '../src/world/building/castleShow/CastleShow.ts';
 import { HALL_EASE, HALL_SPEED, TRAIN_SEAT_ALONG } from '../src/world/coaster/Coaster.ts';
 import type { CastleDoors, Flier } from '../src/world/building/castleShow/CastleDoors.ts';
@@ -625,6 +630,72 @@ const farOff = at(60, 0, 0);
   }
   said(`  dropped at ${dropped} places about the doorways with no pack, half of them before a train: held in ${held}.`);
   if (dropped < 30) wrong.push(`only ${dropped} drops about the doorways`);
+}
+
+// ---- 8. the knights lit one at a time
+{
+  const lights = show.lights!;
+  const knights = lights.lamps.flatMap(({ ahead }, i) => (ahead === undefined ? [] : [i]));
+  const others = lights.lamps.flatMap(({ ahead }, i) => (ahead === undefined ? [i] : []));
+  if (mutate === 'lamps') lights.update = () => lights.levels.fill(1);
+  if (mutate === 'clock') {
+    let clock = 0;
+    const own = lights.update.bind(lights);
+    lights.update = (dt, by) => own(dt, by && { ...by, ahead: -9 + ((clock += dt) * 2.7) % 18 });
+  }
+  const flier: Flier = { isFlying: false, canFlyHere: false, riding: true };
+  const settle = (): void => {
+    for (let t = 0; t < 4; t += DT) show.update(DT, 0, farOff, null);
+  };
+  let runs = 0;
+  let fastest = 0;
+  /** `move(ahead)` puts whoever it is that far along; `from` to `to` at `speed`, standing still for a while at `pauses`. */
+  const go = (what: string, from: number, to: number, speed: number, move: (ahead: number, dt: number) => void, pauses: number | null = null): void => {
+    runs += 1;
+    train.distance = home;
+    ride.placeCar(train);
+    car.updateMatrixWorld(true);
+    settle();
+    const way = Math.sign(to - from);
+    const order: number[] = [];
+    let most = 0;
+    let paused = 0;
+    let before = [...lights.levels];
+    for (let x = from; (to - x) * way > 0; ) {
+      if (pauses !== null && (x - pauses) * way > 0 && paused < 3) paused += DT;
+      else x += way * speed * DT;
+      move(x, DT);
+      const now = [...lights.levels];
+      fastest = Math.max(fastest, ...now.map((level, i) => Math.abs(level - before[i]!) / DT));
+      if (paused > 1 && paused < 3 && now.some((level, i) => level !== before[i])) wrong.push(`${what}: the lights go on changing while nobody moves`);
+      before = now;
+      const lit = knights.filter((i) => now[i]! > 0.6);
+      most = Math.max(most, lit.length);
+      for (const i of knights) if (now[i]! > 0.9 && order.at(-1) !== i) order.push(i);
+      if (others.some((i) => now[i] !== 1)) wrong.push(`${what}: a suit's or a display's light is not on`);
+      if (wrong.length > 40) return;
+    }
+    const want = way > 0 ? knights : [...knights].reverse();
+    if (order.join() !== want.join()) wrong.push(`${what}: the knights are lit in the order ${order.join(', ') || 'none'}, not ${want.join(', ')}`);
+    if (most > 1) wrong.push(`${what}: ${most} knights are lit at once`);
+  };
+  const here = (ahead: number): Vector3 => at(ahead * pass.along, 5, pass.zAt(ahead * pass.along));
+  for (const speed of [HALL_SPEED / 2, HALL_SPEED, HALL_SPEED * 2]) go(`riding at ${speed.toFixed(1)} m/s`, -20, 14, speed, (ahead, dt) => show.update(dt, 0, here(ahead), flier));
+  go('riding, with a stop on the way', -20, 14, HALL_SPEED, (ahead, dt) => show.update(dt, 0, here(ahead), flier), -2.5);
+  for (const way of [1, -1]) go(`on foot, ${way > 0 ? 'the way the train goes' : 'the other way'}`, way * -10.5, way * 10.5, PLAYER_MAX_SPEED, (ahead, dt) => show.update(dt, 0, here(ahead), null));
+  const inAt = Math.min(...CASTLE_WINDOWS.map(({ trackAt }) => trackAt));
+  go('a car with nobody she knows in it', -10, 22, HALL_SPEED, (ahead, dt) => {
+    train.distance = world.coaster.route.wrap(inAt + CASTLE_OUTER_X + ahead);
+    ride.placeCar(train);
+    car.updateMatrixWorld(true);
+    show.update(dt, 0, farOff, null);
+  });
+  train.distance = home;
+  ride.placeCar(train);
+  car.updateMatrixWorld(true);
+  if (fastest > 6) wrong.push(`a knight's light changes by ${fastest.toFixed(1)} of itself a second: a flicker`);
+  if (hallLight.now.x !== 0) wrong.push('the hall is dark while no picture of it is being drawn');
+  said(`its ${knights.length} knights lit one at a time and in order on ${runs} ways through, ${others.length} other lamps always on; no light changes faster than ${fastest.toFixed(1)} a second.`);
 }
 
 if (wrong.length > 0) {
