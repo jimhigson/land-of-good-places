@@ -62,6 +62,10 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
         for (let i = 0; i < 600 && !game.selfie; i += 1) await frames(1);
         const selfie = game.selfie;
         if (!selfie) return null;
+        // The park goes on for a selfie; here it stands still, so that what is in the way is what was put there.
+        const state = '/src/state/index.ts';
+        const { gameStore } = await import(state);
+        gameStore.setPaused(true);
         const update = selfie.update.bind(selfie);
         let dt = 0;
         selfie.update = () => {
@@ -137,6 +141,7 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
         }
         game.foliageFade.update = fade;
         selfie.end();
+        gameStore.setPaused(false);
         target.dispose();
         await frames(5);
         return steps;

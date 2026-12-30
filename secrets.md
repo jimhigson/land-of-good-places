@@ -264,8 +264,9 @@ https://landofgoodplaces.blockstack.ing/spawn?pos=77.54,-16.38,-59.20&facing=-13
 1. At the chips stall put spicy sauce on her chips, with or without anything else:
    https://landofgoodplaces.blockstack.ing/chips
 2. She eats them. Her face fills with red, a bite at a time.
-3. Take a selfie: the camera button at the top, **P** on a keyboard, or **LB** on a
-   controller. The card comes when she has closed the photo.
+3. Hold up the camera: the camera button at the top, **P** on a keyboard, or **LB** on a
+   controller. Then press the round white button, or **P** or **LB** again. The card comes
+   when she has closed the photo.
 
 The red stays a minute. The Cute-o-dex, the menu and the camera itself do not use it
 up. Called away before the end of the carton, half of it or more is red enough: it
@@ -278,13 +279,14 @@ is over her mouth by then. Eating them earns nothing by itself.
 1. Sit down to watch the fireworks at the picnic area, which are on at night:
    https://landofgoodplaces.blockstack.ing/fireworks
 2. Take a selfie: the camera button at the top left, **P** on a keyboard, or **LB** on
-   a controller. She turns her back to the show and the photo waits, up to a few
-   seconds, for a firework. The card comes when the photo is taken.
+   a controller. She turns her back to the show and holds the phone up for as long as you like.
+3. When there is a firework behind her, press the round white button, or **P** or **LB**
+   again. The card comes when she has closed the photo.
 
-It counts only if sparks can be seen in the photo. The button is not there when the
-show has nothing more to burst.
+It counts only if sparks can be seen in the photo. The camera button is not there in the
+last seconds of the show.
 
-To have the selfie taken by itself:
+To have her holding the phone up already:
 https://landofgoodplaces.blockstack.ing/fireworks?selfie=1
 
 ## 🎨 Troublemaker

@@ -31,9 +31,15 @@
  *    upright phone and at its sides on a computer (how long her arm looks there is `test/selfie/bands.test.ts`'s).
  *
  * 10. **on a ride** (the Skyride) the button is there, one is taken from her seat while the ride goes on, and the ride's own view is back after;
+ * 12. **the pose is held until the shutter is pressed**: ten seconds with no photo, the park going on, and nothing of a
+ *    tap on the picture or a walking key; the shutter and SELFIE are where nothing covers them, on the black where there
+ *    is enough; one press gives one photo, by the button, Space, Enter, P, A, Y and LB each by itself, and what
+ *    pressed it goes on to press nothing else; Escape, B and the ✕ leave without one; and another child
+ *    who comes between her and the lens is not drawn until it is over.
+ *
  * 11. **at the fireworks** there are fireworks in the photo, which is a secret, and the one on the Skyride was not.
  *
- * `SELFIE_BREAK=stopped` stops the park for one on a ride, and `SELFIE_BREAK=nosparks` never draws a firework; `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
+ * `SELFIE_BREAK=itself` takes the photo unasked, `SELFIE_BREAK=walkers` draws whoever comes between, `SELFIE_BREAK=twice` counts every press twice; `SELFIE_BREAK=stopped` stops the park for one on a ride, and `SELFIE_BREAK=nosparks` never draws a firework; `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
  * wherever she is, `SELFIE_BREAK=nophone` hides the phone half-way in,
  * `SELFIE_BREAK=apart` holds it a hand's breadth from the lens; each must turn this red.
@@ -120,18 +126,21 @@ const park = (page: Page): Promise<string> =>
   });
 interface Stood {
   readonly uid: string;
-  readonly at: readonly number[];
+  /** Over the ground it is on, metres. */
+  readonly up: number;
   readonly scale: number;
 }
 /** Notes where each pet stands on the last frame before a selfie and the first one after: they wander, so no other frames compare. */
 const watchPets = (page: Page): Promise<void> =>
-  page.evaluate(() => {
+  page.evaluate(async () => {
+    const terrain = '/src/world/terrain.ts';
+    const { terrainHeight } = await import(terrain);
     const seen = window as unknown as { game: any; petsBefore: Stood[]; petsAfter: Stood[] | null };
     let during = false;
     const look = (): void => {
       if (seen.game.selfie) during = true;
       else {
-        const now = seen.game.parade.companions.filter((pet: any) => !pet.waiting).map((pet: any) => ({ uid: pet.uid, at: pet.root.position.toArray(), scale: pet.root.scale.y }));
+        const now = seen.game.parade.companions.filter((pet: any) => !pet.waiting).map((pet: any) => ({ uid: pet.uid, up: pet.root.position.y - terrainHeight(pet.root.position.x, pet.root.position.z), scale: pet.root.scale.y }));
         if (!during) seen.petsBefore = now;
         else {
           seen.petsAfter = now;
@@ -236,6 +245,36 @@ const letAnywhere = async (page: Page): Promise<void> => {
 };
 
 const photo = (page: Page): Promise<unknown> => page.waitForSelector('.selfie-photo img', { timeout: WAIT_MS });
+/** Every shot of the shutter there has been: `Selfie.take`, counted. */
+const shots = (page: Page): Promise<number> => page.evaluate(() => (window as unknown as { shots?: number }).shots ?? 0);
+/** Until the camera is in and the pose is held. */
+const held = async (page: Page): Promise<void> => {
+  await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie?.along === 1, null, { timeout: WAIT_MS });
+  await page.waitForSelector('.selfie-shoot', { state: 'visible', timeout: WAIT_MS });
+  await page.evaluate((broken) => {
+    const seen = window as unknown as { game: any; shots?: number; counted?: true };
+    if (seen.counted) return;
+    seen.counted = true;
+    const kind = Object.getPrototypeOf(seen.game.selfie);
+    const { take } = kind;
+    kind.take = function (this: unknown) {
+      seen.shots = (seen.shots ?? 0) + 1;
+      if (broken === 'twice' && seen.shots % 2) kind.take.call(this);
+      take.call(this);
+    };
+  }, BREAK);
+};
+/** One press of `by`, and the one photo of it. */
+const shoot = async (page: Page, by: string, press: () => Promise<void>): Promise<void> => {
+  await held(page);
+  const before = await shots(page);
+  await press();
+  await photo(page).catch(() => failures.push(`${by}: no photo`));
+  await page.waitForTimeout(300);
+  const after = await shots(page);
+  expect(after - before === 1, `${by}: ${after - before} photos of one press`);
+  expect((await page.locator('.selfie-print').count()) === 1, `${by}: the press that took it closed it as well`);
+};
 const over = async (page: Page, how: string): Promise<void> => {
   await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie === null, null, { timeout: WAIT_MS }).catch(() => failures.push(`${how}: the selfie is still up`));
 };
@@ -271,7 +310,60 @@ try {
     const button = page.locator('#hud-menu .pill--selfie');
     if (touch) await button.tap();
     else await button.click();
-    await photo(page);
+    await held(page);
+    if (BREAK === 'itself') setTimeout(() => void page.evaluate(() => (window as unknown as { game: any }).game.selfie.shoot()), 3000);
+    const stoodAt = await page.evaluate(() => (window as unknown as { game: any }).game.elapsed);
+    if (touch) await page.touchscreen.tap(width / 2, height / 2);
+    else {
+      await page.mouse.click(width / 2, height / 2);
+      await page.keyboard.press('KeyW', { delay: 1000 });
+    }
+    // The tallest of the others comes to stand between her and the phone.
+    const walker = await page.evaluate(async (broken) => {
+      const { game } = window as unknown as { game: any };
+      const { npcs } = game.world;
+      if (broken === 'walkers') npcs.makeRoom = () => {};
+      const tallest = npcs.all.reduce((a: any, b: any) => (b.drawnTop > a.drawnTop ? b : a));
+      const { face, photoLens, up } = game.selfie;
+      const at = face.clone().lerp(photoLens.position, 0.75).addScaledVector(up, game.player.position.distanceTo(face) * -1);
+      tallest.stepThroughDoor(at.x, at.y, at.z, 0);
+      const { member } = tallest.avatar;
+      const { crowd } = npcs.kids;
+      const commit = crowd.commit.bind(crowd);
+      const seen = { small: 0, whole: 0 };
+      crowd.commit = (one: any) => {
+        if (one === member) one.root.scale.y < 0.01 ? (seen.small += 1) : (seen.whole += 1);
+        commit(one);
+      };
+      for (let i = 0; i < 10; i += 1) await new Promise(requestAnimationFrame);
+      crowd.commit = commit;
+      return seen;
+    }, BREAK);
+    expect(walker.small >= 8, `${name}: another child between her and the phone was drawn on ${walker.whole} of ${walker.whole + walker.small} frames`);
+    await page.waitForTimeout(10_000);
+    const [took, wentOn] = [await shots(page), (await page.evaluate(() => (window as unknown as { game: any }).game.elapsed)) - stoodAt];
+    expect(took === 0 && (await page.evaluate(() => (window as unknown as { game: any }).game.selfie?.state)) === 'pose', `${name}: ${took} photos in ten seconds with no press of the shutter`);
+    expect(wentOn > 2, `${name}: the park went on ${wentOn.toFixed(1)} s in ten`);
+    const placed = await page.evaluate(() =>
+      ['.selfie-shoot', '.selfie-mode', '.leave-x'].map((which) => {
+        const one = document.querySelector(which)!;
+        const { x, y, width, height } = one.getBoundingClientRect();
+        const top = document.elementFromPoint(x + width / 2, y + height / 2);
+        // The word lets a press through, to what is behind it.
+        return { which, x, y, width, height, clear: which === '.selfie-mode' || (top !== null && one.contains(top)) };
+      }),
+    );
+    const shut = betweenBands(width / height);
+    const picture0 = { right: (width * (1 + shut.wide)) / 2, bottom: (height * (1 + shut.tall)) / 2 };
+    for (const { which, x, y, width: w, height: h, clear } of placed) {
+      expect(clear && x >= 0 && y >= 0 && x + w <= width && y + h <= height, `${name}: ${which} is covered or off the screen, at ${x.toFixed(0)}, ${y.toFixed(0)}`);
+      if (which === '.leave-x') continue;
+      if (touch) expect(y > picture0.bottom && Math.abs(x + w / 2 - width / 2) < 2, `${name}: ${which} is not in the middle of the black under the picture`);
+      else expect(x + w / 2 > picture0.right, `${name}: ${which} is not on the black at the picture's right`);
+    }
+    expect(placed[0]!.width >= 64, `${name}: the shutter is ${placed[0]!.width.toFixed(0)} px across`);
+    expect(placed[1]!.y + placed[1]!.height <= placed[0]!.y, `${name}: SELFIE is not above the shutter`);
+    await shoot(page, `${name}, the shutter`, () => (touch ? page.locator('.selfie-shoot').tap() : page.locator('.selfie-shoot').click()));
     if (BREAK === 'crowd') {
       await page.evaluate(() => {
         const { game } = window as unknown as { game: any };
@@ -355,6 +447,7 @@ try {
       expect(far < 0.001 && turned < 0.002, `${name}: ${what} is ${far.toFixed(4)} m and ${turned.toFixed(4)} radians from the phone's own`);
     }
     console.log(`check:selfie — ${name}: the phone in her hand on ${phone.filter(({ out }) => out).length} frames, and the view its own lens to ${((taken?.toView[0] ?? NaN) * 1000).toFixed(2)} mm`);
+    console.log(`check:selfie — ${name}: held ten seconds with no photo, the park ${wentOn.toFixed(1)} s on; then one press, one photo`);
     const after = await park(page);
     expect(after === before, `${name}: not as it was — before "${before}", after "${after}"`);
     const { stood, now } = await page.evaluate(() => {
@@ -364,12 +457,14 @@ try {
     expect(stood.length > 0, `${name}: no pet was standing anywhere before it, so this proves nothing about where they are after`);
     for (const pet of stood) {
       const is = now.find((one) => one.uid === pet.uid);
-      const moved = is ? Math.hypot(...pet.at.map((value, index) => value - is.at[index]!)) : Infinity;
-      expect(!!is && moved < 0.3 && Math.abs(is.scale - pet.scale) < 0.1, `${name}: ${pet.uid} is ${moved.toFixed(2)} m from where it stood before the selfie, at ${is?.scale.toFixed(2)} its size`);
+      // It has had the park to wander about in meanwhile (`petWander.ts`): on the ground, at its own size.
+      const moved = is ? Math.abs(is.up - pet.up) : Infinity;
+      expect(!!is && moved < 0.6 && Math.abs(is.scale - pet.scale) < 0.1, `${name}: ${pet.uid} is ${moved.toFixed(2)} m higher or lower over the ground than before the selfie, at ${is?.scale.toFixed(2)} its size`);
     }
     expect(saves === 1, `${name}: ${saves} files saved by one Save`);
 
-    // Held where the bands are shut, before the flash.
+    // Held where the bands are shut, with only the picture on the screen.
+    await page.addStyleTag({ content: '.selfie-shutter, .leave-x { opacity: 0 }' });
     await page.evaluate(() => (window as unknown as { game: any }).game.takeSelfie());
     await page.waitForFunction(() => (window as unknown as { game: any }).game.selfie, null, { timeout: WAIT_MS });
     await page.evaluate((broken) => {
@@ -410,21 +505,46 @@ try {
       [(await page.screenshot()).toString('base64'), side, lid] as const,
     );
     await page.evaluate(() => (window as unknown as { game: any }).game.selfie.end());
+    await page.addStyleTag({ content: '.selfie-shutter, .leave-x { opacity: 1 !important }' });
     for (const [where, is, should] of [['left of', dark.left, side], ['right of', dark.right, side], ['above', dark.top, lid], ['below', dark.bottom, lid]] as const) {
       expect(Math.abs(is - should) < 0.005, `${name}: ${(is * 100).toFixed(1)}% of the screen is black ${where} the picture, not ${(should * 100).toFixed(1)}%`);
     }
 
     if (!touch) {
       await page.keyboard.press('KeyP');
-      await photo(page);
+      await shoot(page, 'P', () => page.keyboard.press('KeyP', { delay: 150 }));
       await page.keyboard.press('ArrowRight', { delay: 150 });
       await page.keyboard.press('Space', { delay: 150 });
       await over(page, 'P, right, Space');
+      // Held down well into the photo's own buttons being up.
+      for (const key of ['Space', 'Enter']) {
+        await page.keyboard.press('KeyP');
+        await shoot(page, key, () => page.keyboard.press(key, { delay: 1500 }));
+        await page.keyboard.press('Escape', { delay: 150 });
+        await over(page, `${key}, Escape`);
+      }
+      const untaken = await shots(page);
+      for (const [how, leave] of [
+        ['Escape', () => page.keyboard.press('Escape', { delay: 150 })],
+        ['the ✕', () => page.locator('.leave-x').click()],
+      ] as const) {
+        await page.keyboard.press('KeyP');
+        await held(page);
+        await leave();
+        await over(page, how);
+      }
       await plugPad(page);
       await pressPad(page, 4); // LB
-      await photo(page);
+      await held(page);
       await pressPad(page, 1); // B
-      await over(page, 'LB, B');
+      await over(page, 'B');
+      expect((await shots(page)) === untaken, `${name}: a way out took a photo`);
+      for (const [button, index] of [['LB', 4], ['Y', 3], ['A', 0]] as const) {
+        await pressPad(page, 4);
+        await shoot(page, button, () => pressPad(page, index));
+        await pressPad(page, 1); // B
+        await over(page, `${button}, B`);
+      }
       expect(saves === 1, `${name}: skipping saved ${saves - 1} files`);
 
       // No pets with her at all, and kept with one press.
@@ -435,7 +555,7 @@ try {
       });
       await page.waitForFunction(() => (window as unknown as { game: any }).game.parade.companions.length === 0, null, { timeout: WAIT_MS });
       await page.keyboard.press('KeyP');
-      await photo(page);
+      await shoot(page, 'P, alone', () => page.keyboard.press('KeyP', { delay: 150 }));
       const alone = await measure(page);
       expect(alone.pets.length === 0 && Math.abs(alone.face.x) < 0.2 && Math.abs(alone.face.y) < 0.4, `${name}: with no pets, ${alone.pets.length} pets, her face at ${alone.face.x.toFixed(2)}, ${alone.face.y.toFixed(2)}`);
       const kept = page.waitForEvent('download', { timeout: WAIT_MS });
@@ -500,7 +620,10 @@ try {
       look();
     }, BREAK);
     await pill.click();
-    await photo(page);
+    await held(page);
+    // The shutter is hers to press when there is something in the sky.
+    if (path === 'fireworks') await page.waitForFunction(() => (window as unknown as { game: any }).game.world.fireworks.clock > 16.5, null, { timeout: WAIT_MS });
+    await shoot(page, path, () => page.locator('.selfie-shoot').click());
     await page.screenshot({ path: `${SHOTS}/${path}.png` });
     await page.keyboard.press('Escape');
     await over(page, path);

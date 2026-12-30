@@ -1068,7 +1068,7 @@ export class NpcSystem implements GameSystem {
     return this.characters;
   }
 
-  /** Whoever this says is in the way, by where the middle of her head is, is not drawn: for a selfie on a ride, close among the others on it. `null`: everybody is. */
+  /** Whoever this says is in the way, by where the middle of her head is, is not drawn: for a selfie, close among the others on a ride or with somebody walking by. `null`: everybody is. */
   makeRoom(inTheWay: ((head: Vector3) => boolean) | null): void {
     this.inTheWay = inTheWay;
   }

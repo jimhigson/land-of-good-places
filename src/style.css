@@ -7295,7 +7295,7 @@ html[data-input='gamepad'] kbd.use-key {
   flex: none;
   width: 5rem;
   height: 5rem;
-  padding: 0.5rem;
+  padding: 0.3125rem;
   /* The ring, the dark gap inside it, and the disc. Its own dark edge is for a white sky. */
   border: 0.25rem solid #fff;
   border-radius: 999px;
@@ -7318,6 +7318,11 @@ html[data-input='gamepad'] kbd.use-key {
 
 .selfie-shoot[data-pressed]::before {
   transform: scale(0.86);
+}
+
+/* While it is up nothing else is over the picture: no ride's words, faces or buttons, but the way out and a change of place. */
+[data-selfie='true'] > :not(.selfie-shutter, .selfie-flash, .selfie-print, .leave-x, .iris, .flash) {
+  visibility: hidden;
 }
 
 /* On a ride: by itself. */

@@ -10,6 +10,7 @@ import type { InputSystem } from '../core/input/InputSystem';
 import type { ParadeMember } from '../entities/parade/ParadeMember';
 import type { Physics } from '../physics/Physics';
 import { upFor } from '../world/up';
+import { setDataFlag } from '../ui/dataFlag';
 import { Shutter } from './Shutter';
 import { playShutter } from '../ui/chime';
 import { phoneHand, reachForPhone } from './phoneArm';
@@ -347,6 +348,8 @@ export class Selfie {
       this.flash.style.opacity = '1';
     }
     this.shutter.show(this.held && this.along === 1, this.host.aspect());
+    // The ride's own words and faces make way for the picture (`style.css`).
+    setDataFlag(this.host.ui, 'selfie', String(this.phase !== 'home'));
   }
 
   /** Taken, and not yet a picture to show. */
@@ -438,6 +441,7 @@ export class Selfie {
 
   /** The others, and the ride's own view, as they were. */
   private letGo(): void {
+    setDataFlag(this.host.ui, 'selfie', 'false');
     this.host.makeRoom(null);
     this.seat?.over?.();
   }
