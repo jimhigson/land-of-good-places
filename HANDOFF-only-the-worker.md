@@ -1,0 +1,9 @@
+# Handoff: the game is downloaded only by the service worker (#1342)
+
+- `src/worker/sw.ts` downloads, checks, retries, hands over and stores. `src/boot/startPage.ts` is the page's first lines: worker first, then the game. `scripts/lib/workerFirstPlugin.mjs` moves everything the built page asks for into `<template id="game">` and copies the splash's styles out of `style.css`.
+- The page is inside `sw.js`, so page and files are always of one build.
+- The store keeps Workbox's name and keys: nobody downloads the game again.
+- No timeout falls back to the host. Only a browser with no `navigator.serviceWorker` asks the host itself. Playwright's `serviceWorkers: 'block'` is not that: it leaves `register()` there. Delete the property instead.
+- Safari remembers a file that failed and fails it again on every opening: `askAnew` in `index.html` puts it out.
+- With #1336: drop its delay of the worker (`startIsHere`, `register()` late, `FILES_AT_ONCE_AT_FIRST`) and its `askAnew` change; keep `laterParts.ts`.
+- Jim's size tool replaces `register()` by one that fails. It must delete `Navigator.prototype.serviceWorker` instead, or it measures the "Oh no!" card.
