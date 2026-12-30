@@ -89,6 +89,18 @@ const SEED = Number(process.env.CHECK_DEEP_LINKS_SEED ?? CANONICAL_PARK_SEED);
 const at = (path: string): string => `${BASE}${path}${path.includes('?') ? '&' : '?'}seed=${SEED}`;
 const SHOT_DIR = process.env.CHECK_DEEP_LINKS_SHOTS ?? '/tmp/check-deep-links';
 
+/**
+ * **Two parts, on two runners** (`DEEP_LINKS_PART=1` or `2`): every other link,
+ * so a new one falls in one of them by itself. Whole, it took 22 minutes there
+ * and ran out the clock (30 Dec 2026). With none given, every link.
+ */
+const PARTS = ['1', '2'];
+const PART = process.env.DEEP_LINKS_PART ?? '';
+if (PART !== '' && !PARTS.includes(PART)) {
+  console.error(`check:deep-links: DEEP_LINKS_PART=${PART} is not one of ${PARTS.join(', ')}`);
+  process.exit(1);
+}
+
 type CheckResult = { ok: boolean; detail: string };
 
 /** One deep link, and what "it actually did the thing" means for it. */
@@ -1019,7 +1031,7 @@ try {
   process.exit(1);
 }
 
-for (const check of CHECKS) {
+for (const check of CHECKS.filter((_, i) => PART === '' || i % PARTS.length === PARTS.indexOf(PART))) {
   said.push(`--- ${check.path} ---`);
 
   // ---- path 1: startFresh (save-less profile) ----
@@ -1103,4 +1115,4 @@ if (fouls.length > 0) {
   for (const foul of fouls) console.error(`  - ${foul}`);
   process.exit(1);
 }
-console.log('\ncheck:deep-links passed');
+console.log(`\ncheck:deep-links passed${PART === '' ? '' : ` — part ${PART} of ${PARTS.length}: the links between are the other's`}`);
