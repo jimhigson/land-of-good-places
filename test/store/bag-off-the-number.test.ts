@@ -23,7 +23,7 @@ describe.each(BACKPACK_KINDS)('the %s bag and the number', (kind) => {
     // The number is on the other half of the backrest.
     expect(bag.min.x).toBeGreaterThan(-0.06);
     expect(bag.max.x).toBeLessThan(0.42);
-    expect(bag.min.y).toBeGreaterThan(0.15);
+    expect(bag.min.y).toBeGreaterThan(0.15); // flat-ok: a child alone in a test, upright at the origin
     const mouth = mouthOf(createKid({ backpackKind: kind, wheelchair: true, clothes }));
     expect(mouth.x).toBeGreaterThan(bag.min.x);
     expect(mouth.x).toBeLessThan(bag.max.x);

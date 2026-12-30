@@ -3851,6 +3851,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 /* What the stick or the arrows are pointing at. Placed by `ParkMap.point`. */
 .parkmap-pointer {
   position: absolute;
+  z-index: 3;
   top: 0;
   left: 0;
   pointer-events: none;
@@ -3898,6 +3899,37 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   box-shadow: var(--lgp-shadow);
 }
 
+/* **The map's top row**: north, the two tabs, the ✕, on one line and small, for
+   the whole park goes below and between them (`fitUnderButtons`). The tabs fill
+   their box once they are loaded (`ui/ParkMapList.ts`). */
+.parkmap-close {
+  top: calc(0.375rem + env(safe-area-inset-top));
+  right: calc(0.375rem + env(safe-area-inset-right));
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+/* The corner, as `.leave-x` has it. */
+.parkmap-close::before {
+  content: '';
+  position: absolute;
+  inset: -0.375rem -0.375rem -0.25rem -0.5rem;
+  border-radius: inherit;
+}
+
+.parkmap-tabs {
+  position: absolute;
+  z-index: 2;
+  top: calc(0.5rem + env(safe-area-inset-top));
+  left: calc(50% + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
+  transform: translateX(-50%);
+  width: min(12rem, 100% - 8rem);
+  height: 2.25rem;
+  display: flex;
+  gap: 0.25rem;
+  container-type: inline-size;
+}
+
 /* Over a mini-game's own layer (z-index 40). */
 .leave-x {
   z-index: 45;
@@ -3915,8 +3947,8 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 .parkmap-compass {
   position: absolute;
   z-index: 1;
-  top: calc(1.25rem + env(safe-area-inset-top));
-  left: calc(1.25rem + env(safe-area-inset-left));
+  top: calc(0.5rem + env(safe-area-inset-top));
+  left: calc(0.625rem + env(safe-area-inset-left));
   display: grid;
   place-items: center;
   width: 2.25rem;
@@ -3943,12 +3975,18 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
    not over it — only the home bar, at the bottom. */
 @media (orientation: portrait) {
   .parkmap-close {
-    top: 0.75rem;
+    top: 0.375rem;
+  }
+
+  .parkmap-tabs,
+  .parkmap-compass {
+    top: 0.5rem;
   }
 }
 
 .parkmap-refuse {
   position: absolute;
+  z-index: 4;
   transform: translate(-50%, -100%);
   background: rgba(255, 255, 255, 0.95);
   border: 0.125rem solid var(--lgp-pink-deep);

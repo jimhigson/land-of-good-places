@@ -1143,6 +1143,7 @@ export class Game {
       // inside takes her out through that door first.
       whereInPark: () => this.whereInPark(),
       leaveBuilding: (then) => this.leaveBuilding(then),
+      loadList: () => import('./ui/ParkMapList'),
     });
     // After the map's, which mounts itself: last in the row.
     this.petMenu = new PetMenu({
@@ -1449,10 +1450,12 @@ export class Game {
           },
           {
             // The park map has the controls: E, F, Enter or Y walks her to what
-            // its pointer is on, as A and Space do.
+            // its pointer is on, as A and Space do. F or X turns it to its
+            // list, and back.
             name: 'parkMap',
             active: () => this.parkMap.focused,
             run: () => this.parkMap.pickPointed(),
+            second: () => this.parkMap.turnOver(),
           },
           {
             // The menu of pets in her backpack: E, F, Enter or Y brings out

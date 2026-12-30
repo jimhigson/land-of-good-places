@@ -13,9 +13,10 @@ import type { Player } from '../../entities/Player';
  * own plot, a station she boards from, and the views the ride cuts between.
  */
 
-/** The space a full car sweeps, in its own frame: out from the middle of the track, up over a child's head, and under it. */
+/** The space a full car sweeps, in its own frame: out from the middle of the track, up over a child's head, and under it; and how far ahead of the car's middle the first one reaches, nose and all. */
 export interface RideEnvelope {
   readonly halfWidth: number;
+  readonly ahead: number;
   readonly above: number;
   readonly below: number;
 }
@@ -93,6 +94,12 @@ export interface ThrillRideSystem extends GameSystem {
   endRide(): void;
   /** Points all round it, in the world, as wide as a car and as high as a rider's head: what anything flying over the park keeps off. */
   tops(): readonly Vector3[];
+  /**
+   * Points all through the room its cars take: their floors as well as their
+   * tops, which lean in off the track on a banked bend, and out to the nose,
+   * which swings wide of it. Nobody comes down under these.
+   */
+  sweptRoom(): readonly Vector3[];
   readonly envelope: RideEnvelope;
   /** A car's place every `step` metres round, in the world: with {@link envelope}, the air the ride needs. */
   sweep(step: number): readonly CoursePose[];
