@@ -10,3 +10,10 @@
 - Not on: the Rail Race before the line, ride and castle lifts, Water Fight, Spooky House, Keeb-Kerb's house, stories and game, the cat bus.
 - Links: `?selfie=1` on any ride's link holds the phone up by itself, and waits; on foot, `/selfie`, `/rollercoaster?selfie=1`, `/fireworks?selfie=1`.
 - On the hilly park the wheel's spot in check:selfie is on its launch pad, under the cars: she may be hidden for the first quarter there. Others on a ride who are in the way are not drawn (`NpcSystem.makeRoom`).
+
+# The flash (feat/selfie-flash)
+
+- `src/selfie/phoneLight.ts` owns when there is one (`photoLight`: outside by night, by `DayNight.isNight`; or her face darker than `DARK` of her own colour, measured in a small picture without the phone's light) and how bright. No flash: the photo is only brightened a little, as before.
+- `src/core/phoneLightShader.ts` is the light itself, in every lit material after the castle hall's dark. The same light at a lower level is the screen's glow while she holds the pose: it only fills up what is darker than itself, so by day it is nothing.
+- `.selfie-flash` is the lamp's burst and bloom over the picture, once; the photo is shown when it has gone.
+- `check:selfie`'s part `flash`, shard 29.
