@@ -1,7 +1,7 @@
 import { Group, Matrix4, Quaternion, SphereGeometry, Vector3, type Material } from 'three';
 import { createFacePatch } from '../../../art/style/faces';
 import { toonMaterial } from '../../../art/style/materials';
-import { angleDelta, clamp } from '../../../core/mathUtils';
+import { angleDelta, clamp, smoothstep } from '../../../core/mathUtils';
 import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
 import { Copies, type Seen } from './Copies';
 import { showPart } from './props';
@@ -24,13 +24,18 @@ const FACE = { radius: 0.285, y: 1.8, z: 0.02 } as const;
 const SHOULDER = new Matrix4().makeTranslation(-0.42, 1.3, 0);
 /** How far round it turns to look at who is passing. */
 const TURNS = 1;
-/** She is waved at hardest from here in, metres. */
-const NEAR = 9;
+/** His arm at his side, radians round from up by his head; and how much of the way up it goes in a second. */
+const AT_REST = 2.72;
+const LIFTS = 3;
+/** …and comes down again. */
+const DROPS = 6;
 
 /**
  * **The knights who wave.** All of them are one body, one arm and one face, each
- * drawn once for the lot: they turn to look at whoever is going by, and wave,
- * harder as she comes near.
+ * drawn once for the lot. Each stands quite still, his arm at his side, until somebody
+ * stops at him or comes up to him ({@link update}): then he turns to look at
+ * them and waves, and is still again as they go on (Jim, 30 December 2026: *"they wave
+ * when paused on, not all the time"*).
  */
 export class Knights {
   readonly group = new Group();
@@ -41,13 +46,19 @@ export class Knights {
   private readonly bodyAt: readonly Matrix4[];
   private readonly armAt: readonly Matrix4[];
 
+  /** How far up each one's arm is, 0 to 1, and how far into his wave he is. */
+  readonly up: Float32Array;
+  private readonly beat: Float32Array;
+
   constructor(spots: readonly KnightSpot[], toRoot: Matrix4) {
     this.group.name = 'castle-show:knights';
     this.spots = spots;
+    this.up = new Float32Array(spots.length);
+    this.beat = new Float32Array(spots.length);
     this.stood = spots.map(({ x, y, z }) => standing(new Vector3(x, y, z), KNIGHT_SIZE, toRoot));
     this.bodyAt = spots.map(() => new Matrix4());
     this.armAt = spots.map(() => new Matrix4());
-    this.place(0, null);
+    this.place(null);
     const paint = toonMaterial(0xffffff, { vertexColors: true });
     const plain = toonMaterial(0xffffff);
     const patch = createFacePatch({ radius: FACE.radius, size: 256, mouth: 'bigSmile', eyeGap: 0.36, spreadX: 1.75, spreadY: 1.75, tilt: 0.02 });
@@ -64,26 +75,44 @@ export class Knights {
     this.arms = new Copies(this.group, this.armAt, [{ name: 'knight-arm', geometry: showPart('arm', () => true), material: paint }]);
   }
 
-  /** At `elapsed` seconds, with somebody's eye at `eye` (world): the ones in `seen`. */
-  pose(elapsed: number, eye: Vector3, seen: Seen): void {
-    this.place(elapsed, eye);
+  /** The one nearest to `at` (castle-local), and how far off he is along the floor. */
+  nearest(at: Vector3): { readonly knight: number; readonly away: number } {
+    let knight = 0;
+    let away = Infinity;
+    this.spots.forEach(({ x, z }, i) => {
+      const off = Math.hypot(at.x - x, at.z - z);
+      if (off < away) (away = off), (knight = i);
+    });
+    return { knight, away };
+  }
+
+  /** Once a frame: which of them wave. */
+  update(dt: number, waves: readonly boolean[]): void {
+    this.spots.forEach((_, i) => {
+      const up = clamp(this.up[i]! + (waves[i] ? LIFTS : -DROPS) * dt, 0, 1);
+      this.up[i] = up;
+      this.beat[i] = up > 0 ? this.beat[i]! + dt * 9 : 0;
+    });
+  }
+
+  /** With somebody's eye at `eye` (world): the ones in `seen`. */
+  pose(eye: Vector3, seen: Seen): void {
+    this.place(eye);
     this.bodies.pose(this.bodyAt, seen);
     this.arms.pose(this.armAt, seen);
   }
 
-  /** Where each body and arm is. With nobody by they face the way they stand. */
-  private place(elapsed: number, eye: Vector3 | null): void {
+  /** Where each body and arm is. One who is not waving faces the way he stands. */
+  private place(eye: Vector3 | null): void {
     if (eye) worldToCastle(eye, _eye);
     this.spots.forEach((spot, i) => {
-      const dx = eye ? _eye.x - spot.x : 0;
-      const dz = eye ? _eye.z - spot.z : 0;
-      const turn = eye ? clamp(angleDelta(spot.yaw, Math.atan2(dx, dz)), -TURNS, TURNS) : 0;
-      const hard = eye ? clamp(NEAR / Math.max(NEAR, Math.hypot(dx, dz)), 0.5, 1) : 0.5;
-      const beat = elapsed * 9 + i * 1.7;
+      const up = smoothstep(0, 1, this.up[i]!);
+      const turn = eye ? clamp(angleDelta(spot.yaw, Math.atan2(_eye.x - spot.x, _eye.z - spot.z)), -TURNS, TURNS) * up : 0;
+      const beat = this.beat[i]!;
       const body = this.bodyAt[i]!.copy(this.stood[i]!).multiply(_turn.makeRotationY(spot.yaw + turn));
       // A little spring in the knees, twice to each wave.
-      body.multiply(_turn.makeTranslation(0, Math.abs(Math.sin(beat / 2)) * 0.05 * hard, 0));
-      this.armAt[i]!.copy(body).multiply(SHOULDER).multiply(_turn.makeRotationZ(-0.12 + Math.sin(beat) * 0.42 * hard));
+      body.multiply(_turn.makeTranslation(0, Math.abs(Math.sin(beat / 2)) * 0.05 * up, 0));
+      this.armAt[i]!.copy(body).multiply(SHOULDER).multiply(_turn.makeRotationZ(AT_REST + (Math.sin(beat) * 0.42 - 0.12 - AT_REST) * up));
     });
   }
 }

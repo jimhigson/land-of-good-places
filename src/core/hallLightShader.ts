@@ -49,10 +49,10 @@ export const hallLight = {
 } as const;
 
 /** What is left where no lamp reaches: enough to make her and the cars out by. */
-const DARK = 'vec3(0.05, 0.06, 0.125)';
+const DARK = 'vec3(0.026, 0.03, 0.068)';
 const LAMP = 'vec3(1.0, 0.9, 0.72)';
 /** Metres in from an open door the daylight goes. */
-const DAYLIGHT = '7.5';
+const DAYLIGHT = '3.5';
 
 const DECLARE = /* glsl */ `
 uniform vec4 hallNow;
@@ -95,7 +95,7 @@ if (hallNow.x > 0.0) {
       float hallMid = -dot(hallRay, hallWay[i].xyz) / hallGone;
       float hallEdge = hallWay[i].w;
       if (hallMid > hallEdge - 0.14) {
-        float hallPool = 0.22 * smoothstep(hallEdge - 0.14, hallEdge + 0.02, hallMid) + 0.78 * smoothstep(hallEdge, hallEdge + 0.025, hallMid);
+        float hallPool = 0.08 * smoothstep(hallEdge - 0.14, hallEdge + 0.02, hallMid) + 0.92 * smoothstep(hallEdge, hallEdge + 0.012, hallMid);
         hallLit += ${LAMP} * hallSpot[i].w * hallPool * smoothstep(-0.05, 0.3, dot(hallFacing, hallRay) / hallGone) * smoothstep(8.0, 4.0, hallGone);
       }
     }
