@@ -158,6 +158,9 @@ export class CastleDoors {
     const x = (share: number): number => model.min.x * (1 - 2 * share);
     const beams: Mesh[] = [];
     this.beams = beams;
+    // Hung and shut before they are made solid: a solid is put where its leaf is then, and follows it only from the first step on.
+    for (const { leaves } of this.doorways) for (const { frame } of leaves) this.root.add(keepRigidOnSphere(frame));
+    this.pose();
     physics.ownedBy('castle doors', () => {
       for (const doorway of this.doorways) {
         const slots = doorway.leaves.map((leaf) => {
@@ -171,7 +174,6 @@ export class CastleDoors {
             ? // Over the ends of the ties only as high as they are; from the rail on, as high as that.
               slotted(slotted(whole, x(slot.ties), slot.low * tall, slot.tieTop * tall), x(slot.rails), slot.tieTop * tall - 0.01, slot.high * tall)
             : whole.clone();
-          this.root.add(keepRigidOnSphere(frame));
           const mesh = drawn(farLevels(geometry.applyMatrix4(stretch)), 'castle-doors:leaf', frame);
           // Solid just as drawn, shut or open or on the way.
           const { min, max } = model;
@@ -201,7 +203,6 @@ export class CastleDoors {
         beams.push(beam);
       }
     });
-    this.pose();
   }
 
   /** What the track wants cut out of a leaf; null where no track comes through it. */
