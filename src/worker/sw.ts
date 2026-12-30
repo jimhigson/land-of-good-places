@@ -47,7 +47,7 @@ interface GameFile {
 const manifest = self.__WB_MANIFEST;
 const files: readonly GameFile[] = manifest
   .filter(({ page }) => page === undefined)
-  .map(({ url, revision, integrity }) => {
+  .map(({ url, revision, integrity = '' }) => {
     const at = new URL(url, self.location.href);
     const path = at.pathname;
     // Workbox stored them until 30 Dec 2026: the same names in the same store,

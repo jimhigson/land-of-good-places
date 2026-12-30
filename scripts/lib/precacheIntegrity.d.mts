@@ -4,7 +4,8 @@ import type { Plugin } from 'vite';
 export interface PrecacheFile {
   readonly url: string;
   readonly revision: string | null;
-  readonly integrity: string;
+  /** None on the icons and the manifest: the plugin adds those after. */
+  readonly integrity?: string;
   readonly page?: string;
 }
 
