@@ -30,7 +30,10 @@
  * 9. **what is on the screen is the photo's shape**, black above and below it on an
  *    upright phone and at its sides on a computer (how long her arm looks there is `test/selfie/bands.test.ts`'s).
  *
- * `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
+ * 10. **on a ride** (the Skyride) the button is there, one is taken from her seat while the ride goes on, and the ride's own view is back after;
+ * 11. **at the fireworks** there are fireworks in the photo, which is a secret, and the one on the Skyride was not.
+ *
+ * `SELFIE_BREAK=stopped` stops the park for one on a ride, and `SELFIE_BREAK=nosparks` never draws a firework; `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
  * wherever she is, `SELFIE_BREAK=nophone` hides the phone half-way in,
  * `SELFIE_BREAK=apart` holds it a hand's breadth from the lens; each must turn this red.
@@ -456,6 +459,59 @@ try {
     expect(hidden.length === 0, `${place}: hidden on ${hidden.length} of ${steps.length} steps in — first at ${along.toFixed(2)} of the way, ${(head * 100).toFixed(0)}% of her head and ${((phone ?? 1) * 100).toFixed(0)}% of the phone seen`);
   }
   console.log(`check:selfie — in sight all the way in, least of her head: ${sights.map(({ place, steps }) => `${place} ${(Math.min(...steps.slice(1).map(([, head]) => head)) * 100).toFixed(0)}%`).join(', ')}`);
+
+  for (const { path, holder } of [
+    { path: 'skyride', holder: 'the Skyride' },
+    { path: 'fireworks', holder: 'the fireworks' },
+  ]) {
+    await page.goto(`${BASE}/${path}?seed=${CANONICAL_PARK_SEED}`);
+    const pill = page.locator('.hud-bar--selfie .pill--selfie');
+    await pill.waitFor({ state: 'visible', timeout: BOOT_MS }).catch(() => failures.push(`${path}: there is no button`));
+    await page.evaluate((broken) => {
+      const seen = window as unknown as { game: any; ride: { frames: number; stopped: number; held: string[]; moved: number } };
+      const { game } = seen;
+      const ride = (seen.ride = { frames: 0, stopped: 0, held: [] as string[], moved: 0 });
+      if (broken === 'nosparks' && game.world.fireworks) {
+        const show = game.world.fireworks;
+        show.showSparks = () => (show.sparks.mesh.visible = false);
+      }
+      let last: any = null;
+      let during = false;
+      let time = game.world.fireworks.clock;
+      const look = (): void => {
+        if (game.selfie) {
+          during = true;
+          if (broken === 'stopped') game.world.coaster.update = () => {};
+          const at = game.player.position.clone();
+          const now = game.world.fireworks.clock;
+          const step = last ? at.distanceTo(last) : 1;
+          if (last && step === 0 && now === time) ride.stopped += 1;
+          ride.moved += last ? step : 0;
+          ride.frames += 1;
+          ride.held.push(game.player.rideHolder?.holding ?? 'nothing');
+          [last, time] = [at, now];
+        } else if (during) return;
+        requestAnimationFrame(look);
+      };
+      look();
+    }, BREAK);
+    await pill.click();
+    await photo(page);
+    await page.screenshot({ path: `${SHOTS}/${path}.png` });
+    await page.keyboard.press('Escape');
+    await over(page, path);
+    const { ride, back, secret } = await page.evaluate(async () => {
+      const { game, ride } = window as unknown as { game: any; ride: { frames: number; stopped: number; held: string[]; moved: number } };
+      const state = '/src/state/index.ts';
+      const { gameStore, SPARKLY_SELFIE_SECRET } = await import(state);
+      return { ride: { ...ride, held: [...new Set(ride.held)] }, back: game.cameraOverride !== null && game.view === game.cameraOverride, secret: gameStore.get().collection[SPARKLY_SELFIE_SECRET] !== undefined };
+    });
+    expect(ride.held.join() === holder, `${path}: during it she was held by ${ride.held.join(', ')}`);
+    expect(ride.frames > 5 && ride.stopped < ride.frames * 0.2, `${path}: it stood still on ${ride.stopped} of ${ride.frames} frames of a selfie`);
+    expect(back, `${path}: its own view is not back afterwards`);
+    expect(secret === (path === 'fireworks'), `${path}: the secret of fireworks in the photo is ${secret ? '' : 'not '}found`);
+    console.log(`check:selfie — ${path}: ${ride.frames} frames of it, ${ride.stopped} still, ${ride.moved.toFixed(1)} m on, fireworks in the photo: ${String(secret)}`);
+  }
 
   await page.goto(`${BASE}/hotel-suite?seed=${CANONICAL_PARK_SEED}`);
   const button = page.locator('#hud-menu .pill--selfie');

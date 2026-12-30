@@ -2071,6 +2071,8 @@ async function finishLaunch(
           const show = params.get('show');
           if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
         }
+        // `/rollercoaster?selfie=1`, or any other ride: once she is well on it, she takes a selfie.
+        if (new URLSearchParams(location.search).get('selfie') === '1') game.selfieSoon(3);
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
         if (!opened) {

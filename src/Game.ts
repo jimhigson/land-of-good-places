@@ -2554,6 +2554,16 @@ export class Game {
     return true;
   }
 
+  /** `?selfie=1` on a ride's link: one is taken by itself, `after` seconds from when there first could be one. */
+  selfieSoon(after: number): void {
+    let could = 0;
+    const waiting = setInterval(() => {
+      if (!this.selfieRide() || !this.selfieMayStart()) return;
+      could += 0.25;
+      if (could >= after && this.takeSelfie()) clearInterval(waiting);
+    }, 250);
+  }
+
   private selfie: import('./selfie/Selfie').Selfie | null = null;
   private readonly selfiePause = new OverlayPause();
 
@@ -2564,7 +2574,7 @@ export class Game {
   private readonly shirtShot: ShirtShot;
 
   /** Opens the drawing screen; done, she has the T-shirt on and turns about in it. False if anything has her or the screen. */
-  openShirtDrawing(mayOpen = (): boolean => this.selfieMayStart()): boolean {
+  openShirtDrawing(mayOpen = (): boolean => !this.selfieRide() && this.selfieMayStart()): boolean {
     if (!mayOpen()) return false;
     const { outfitColour } = gameStore.get().player;
     void openDrawShirt(this.uiRoot, {
