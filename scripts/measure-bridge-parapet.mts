@@ -79,7 +79,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { Mesh, type Object3D, Raycaster, Vector3 } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
-import { PARK_SEED } from '../src/world/parkManifest.ts';
+import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { PARK_SEED_POOL } from '../src/world/parkSeedPool.ts';
 import { PARAPET_GONE_HUMP } from '../src/world/train/bridges.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
@@ -268,7 +268,7 @@ function measureThisSeed(): { seed: number; bridges: BridgeResult[] } {
     results.push({ name: group.name, walled, seeThrough, noWall, outerOnly, worstBand, worstAt });
   }
 
-  return { seed: PARK_SEED, bridges: results };
+  return { seed: PARK_SEED_ASKED, bridges: results };
 }
 
 function report(result: { seed: number; bridges: BridgeResult[] }): void {
@@ -302,10 +302,10 @@ if (isChild) {
 if (!pool) {
   report(measureThisSeed());
 } else {
-  const seeds = [...new Set([PARK_SEED, ...PARK_SEED_POOL])].sort((a, b) => a - b);
+  const seeds = [...new Set([PARK_SEED_ASKED, ...PARK_SEED_POOL])].sort((a, b) => a - b);
   report(measureThisSeed());
   const run = promisify(execFile);
-  const queue = seeds.filter((seed) => seed !== PARK_SEED);
+  const queue = seeds.filter((seed) => seed !== PARK_SEED_ASKED);
   const collected: { seed: number; bridges: BridgeResult[] }[] = [];
   await Promise.all(
     Array.from({ length: 4 }, async () => {
