@@ -37,13 +37,13 @@ export class RoomSight {
     return this.inside(eye) || this.openings.some((opening) => this.through(opening, eye));
   }
 
-  /** From `camera`, in its own picture. */
-  by(camera: Camera): boolean {
+  /** From `camera`, in its own picture, by any opening there is a way through just now. */
+  by(camera: Camera, isOpen: (opening: number) => boolean = () => true): boolean {
     camera.updateWorldMatrix(true, false);
     _eye.setFromMatrixPosition(camera.matrixWorld);
     if (this.inside(_eye)) return true;
     _view.setFromProjectionMatrix(_matrix.multiplyMatrices(camera.projectionMatrix, _inverse.copy(camera.matrixWorld).invert()));
-    return this.openings.some((opening) => _view.intersectsBox(_box.setFromPoints(opening.corners as Vector3[])) && this.through(opening, _eye));
+    return this.openings.some((opening, i) => isOpen(i) && _view.intersectsBox(_box.setFromPoints(opening.corners as Vector3[])) && this.through(opening, _eye));
   }
 
   private through({ corners }: Opening, eye: Vector3): boolean {

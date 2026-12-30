@@ -608,6 +608,14 @@ export class Coaster implements GameSystem {
     }
   }
 
+  /** How far along the route the middle of every car of every train is, metres. */
+  carsAlong(): readonly number[] {
+    this.along.length = 0;
+    for (const car of this.cars) for (let k = 0; k < car.bodies.length; k += 1) this.along.push(this.route.wrap(car.distance - k * COUPLING));
+    return this.along;
+  }
+  private readonly along: number[] = [];
+
   /** Every car of every train, as drawn. */
   trainCars(): Group[] {
     return this.cars.flatMap((car) => [...car.bodies]);

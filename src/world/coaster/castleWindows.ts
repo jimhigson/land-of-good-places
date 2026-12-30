@@ -69,6 +69,8 @@ export interface WallOpening {
   /** Where the centre line itself passed through, for the boot assert. */
   readonly trackZ: number;
   readonly trackY: number;
+  /** How far along the route the middle of the wall is, metres. */
+  readonly trackAt: number;
 }
 
 /**
@@ -112,7 +114,7 @@ export function openingsFor(route: CoasterRoute): WallOpening[] {
   // opening produced one enormous slot spanning the gap between them — a
   // missing wall rather than a window. Each pass through the 0.45 m slab is its
   // own hole, and `segmentsMinusGaps` is happy to leave two gaps in one run.
-  let run: { wall: SideWall; minZ: number; maxZ: number; sumZ: number; sumY: number; n: number } | null = null;
+  let run: { wall: SideWall; minZ: number; maxZ: number; sumZ: number; sumY: number; sumD: number; n: number } | null = null;
   const close = (): void => {
     if (!run) return;
     openings.push({
@@ -121,6 +123,7 @@ export function openingsFor(route: CoasterRoute): WallOpening[] {
       maxZ: run.maxZ + WINDOW_HALF_WIDTH,
       trackZ: run.sumZ / run.n,
       trackY: run.sumY / run.n,
+      trackAt: run.sumD / run.n,
     });
     run = null;
   };
@@ -141,13 +144,14 @@ export function openingsFor(route: CoasterRoute): WallOpening[] {
     const wall: SideWall = lx > 0 ? 'east' : 'west';
     if (run && run.wall !== wall) close();
     if (!run) {
-      run = { wall, minZ: lz, maxZ: lz, sumZ: lz, sumY: ly, n: 1 };
+      run = { wall, minZ: lz, maxZ: lz, sumZ: lz, sumY: ly, sumD: d, n: 1 };
       continue;
     }
     run.minZ = Math.min(run.minZ, lz);
     run.maxZ = Math.max(run.maxZ, lz);
     run.sumZ += lz;
     run.sumY += ly;
+    run.sumD += d;
     run.n += 1;
   }
   close();

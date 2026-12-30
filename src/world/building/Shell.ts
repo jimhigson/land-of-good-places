@@ -1261,7 +1261,7 @@ const SURROUND_BAND = 0.55;
  * the wall face cannot float off it either. The outer faces are where they
  * always were, so the cruiser's clearance does not move.
  */
-const SURROUND_PROUD = 0.22;
+export const SURROUND_PROUD = 0.22;
 const SURROUND_PROUD_SHALLOW = 0.136;
 const SURROUND_SILL_PROUD = 0.31;
 /** Nominal height of one quoin up a jamb. */
