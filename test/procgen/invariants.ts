@@ -190,6 +190,7 @@ import {
   isInGateArchSpan,
   parkGateFeet,
 } from '../../src/world/entrance/gateArch.ts';
+import { STATION_LANDING_DEPTH } from '../../src/world/railRace/stationDimensions.ts';
 import { altitudeAt, liftFromGround, terrainHeight, unplaceFromSphere, upAt } from '../../src/world/terrain.ts';
 import { HILL_MAX } from '../../src/world/hills.ts';
 import {
@@ -203,7 +204,8 @@ import {
   steepestGround,
 } from '../../src/world/gentleGround.ts';
 // Leaf module (three types and `terrain.ts` only) — see its own header.
-import { enclosedLawns, needlessRibbons, offUse, pavingTips, PURPOSE_CELL, type PathUse } from './pavingPurpose.ts';
+import { offUse, PURPOSE_CELL, type PathUse } from '../../procgen/world/needlessRibbons.ts';
+import { enclosedLawns, needlessRibbons, pavingTips } from './pavingPurpose.ts';
 import { LEADS_TO } from '../../src/world/pathPurpose.ts';
 import { cellCentre, cellOf, distanceToCell, floodPaving, isPaved, rasterisePaving, PAVING_CELL, type PavingRaster } from './pavingReach.ts';
 // The road corridor's measurement, shared with `check:ground-claims` so the two
@@ -15620,12 +15622,15 @@ function pathUses(facts: ParkFacts): PathUse[] {
   root.updateMatrixWorld(true);
   const flight = root.getObjectByName('rail-race-station-flight-1');
   if (flight) {
-    const foot = { up: Infinity, x: 0, z: 0 };
+    // Its lowest tread: the flight's own foundation goes on down into the ground.
+    const treads: { up: number; x: number; z: number }[] = [];
     eachDrawnVertex(flight, null, (vertex) => {
-      const up = altitudeAt(vertex.x, vertex.y, vertex.z);
-      if (up < foot.up) Object.assign(foot, { up, x: vertex.x, z: vertex.z });
+      const up = vertex.y - terrainHeight(vertex.x, vertex.z);
+      if (up > 0.05) treads.push({ up, x: vertex.x, z: vertex.z });
     });
-    uses.push({ id: "the Rail Race's stairs", x: foot.x, z: foot.z });
+    const foot = treads.reduce((low, tread) => (tread.up < low.up ? tread : low), { up: Infinity, x: 0, z: 0 });
+    // She walks in to it under the front landing, so that is part of the stairs.
+    uses.push({ id: "the Rail Race's stairs", x: foot.x, z: foot.z, reach: STATION_LANDING_DEPTH });
   }
   // The balloon's stones lead on from the paving across the lawn.
   const stones = root.getObjectByName('hotAirBalloon:stones');
@@ -15656,8 +15661,6 @@ function pathUses(facts: ParkFacts): PathUse[] {
  *
  * The control lays that path again in thought: a ribbon of paint out on to the
  * barest lawn of the park, whose tip must be found, and lead to nothing.
- *
- * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const everyPathLeadsToSomething: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -15705,8 +15708,6 @@ const everyPathLeadsToSomething: Invariant = (facts) => {
  *
  * Every ribbon but the ring is asked. One with no paint of its own is not: there
  * is nothing of it to see. How many of each is said on every run.
- *
- * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const everyPathEarnsItsPaving: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -15734,8 +15735,6 @@ const LAWN_SEEN = 0.5;
  * side has room for a child to stand on it, her own radius all round, or it is
  * paved (`procgen/world/lawnScraps.ts`). Jim, 29 Dec 2026, of the tiny square
  * in the path south of park 5's arcade. Read off the paint and its kerbs.
- *
- * Not yet proof of the generator: {@link REPORTED_WHEN_SOLVED}.
  */
 const noScrapOfLawnInThePaving: Invariant = (facts) => {
   const layers = drawnPathLayers(facts);
@@ -17600,22 +17599,6 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
 export const PARK_ACCEPTANCE: readonly (readonly [string, Invariant])[] = [
   ['built the park it was asked for', theParkIsFurnished],
   ...INVARIANTS,
-];
-
-/**
- * **Rules a park being solved is told it breaks, and is not refused for.** The
- * generator still lays such paths from the plan's own network: solving seed 5
- * again on 29 Dec 2026, each of the six attempts that finished broke one. Until
- * it does not, refusing them would leave no park solvable. A checked-in park is
- * held to them (`validate:parks`, `test:procgen`).
- *
- * **So a green run here says that the park that ships is right. It is no proof
- * of the generator.** Take a name out once a fresh solve passes it.
- */
-export const REPORTED_WHEN_SOLVED: readonly string[] = [
-  'every path leads to something',
-  'no path is laid beside one that goes there already',
-  'no scrap of lawn is shut in by the paving',
 ];
 
 /** Where the root acceptance loop lives — see the `beforeAll` below. */

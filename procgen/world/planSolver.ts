@@ -23,6 +23,7 @@ import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
 import { BUILT_SOLID_MARGIN, distanceToBuiltSolids, PLAZA } from '../../src/world/paths';
 import { PARK_LAYOUT } from '../../src/world/parkLayout';
 import { CRUISER_STATION_PLOT_ID } from '../../src/world/coaster/stationPlot';
+import { needlessPaths } from './needlessRibbons';
 import { pathToNothing } from '../../src/world/pathPurpose';
 import { describeStrayJoin, junctionReach, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins';
 import { layoutRestartSearch } from './parkLayout';
@@ -43,7 +44,7 @@ import { finishSlideSearch, slideRouteSearch, type SlideRefusal } from './slide/
 import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
-import { resetPathsState, type PathGraph } from '../../src/world/paths';
+import { resetPathsState, type PathEdge, type PathGraph } from '../../src/world/paths';
 import { pathGraphSearch, resetPathSearchCaches } from './paths';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { distanceToDrawnPaving, drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, routeCurve } from '../../src/world/pathGraph';
@@ -751,7 +752,7 @@ function builders(): readonly FeatureBuilder[] {
     *solve() {
       resetPathsState();
       resetPathSearchCaches();
-      const graph = yield* pathGraphSearch();
+      const searched = yield* pathGraphSearch();
       // The drawn paths must cross the railway only at proven sites. Asked here,
       // at the point of decision, of the CURVES as they will be drawn
       // (`crossingPredicate.ts`, stage 4 point 1) — `computeCrossings` cannot be
@@ -765,6 +766,8 @@ function builders(): readonly FeatureBuilder[] {
       // anything that asked `planPart('pathGraph')` between slices. The driver
       // binds it through `set()` once `graph` is returned, screened.
       const train = planPart('train');
+      yield 0;
+      const graph = withoutNeedlessPaths(searched, train.route);
       const routes = graph.edges.filter((edge) => edge.paved).map((edge) => edge.route);
       // Each screen below is its own piece. Together they were one unbroken
       // 15.57 ms `next()` — the fattest single step of the whole plan drive,
@@ -1064,6 +1067,57 @@ function builders(): readonly FeatureBuilder[] {
 
 
   return [layoutBuilder, cruiserBuilder, trainBuilder, railRaceBarsBuilder, slideBuilder, crossingsBuilder, pathGraphBuilder, roadBuilder];
+}
+
+/** Of two legs that meet, the cosine past which the second goes back the way the first came: 150 degrees. */
+const TURNS_BACK = -0.866;
+
+/**
+ * A route that goes out and straight back again on its way, without the stub:
+ * the lattice's own way round now and then has one, and it is painted as a path
+ * that stops in the grass (seed 5, 4 m of one on the way to the spooky house).
+ */
+function withoutStubs(edge: PathEdge): PathEdge {
+  const points = edge.route.points.map(([x, z]) => [x, z] as const);
+  for (let i = 1; i < points.length - 1; ) {
+    const [[ax, az], [bx, bz], [cx, cz]] = [points[i - 1]!, points[i]!, points[i + 1]!];
+    const [out, back] = [Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz)];
+    const turn = ((bx - ax) * (cx - bx) + (bz - az) * (cz - bz)) / (out * back || 1);
+    if (turn < TURNS_BACK && Math.min(out, back) > edge.route.width / 2) points.splice(i, 1);
+    else i += 1;
+  }
+  return points.length === edge.route.points.length ? edge : { ...edge, route: { ...edge.route, points: points.map(([x, z]) => [x, z]) } };
+}
+
+/**
+ * **The network with every path taken up that is for nothing** (`needlessRibbons.ts`):
+ * it leads to nothing no other path leads to, and saves nobody a walk. The
+ * search joins every place to the network one at a time, so a path laid early
+ * can end up with others all round it. The edge stays, unpaved, as a place's
+ * does that stands on the paving already.
+ *
+ * One over the railway stays paved: the crossing is made for it.
+ */
+export function withoutNeedlessPaths(searched: PathGraph, track: TrainRoute): PathGraph {
+  const graph = { ...searched, edges: searched.edges.map((edge) => (edge.route.closed ? edge : withoutStubs(edge))) };
+  const lines = new Map(graph.edges.filter((edge) => edge.paved).map((edge) => [edge, drawnPathPolyline(routeCurve(edge.route)) as [number, number][]]));
+  const pit = PARK_LAYOUT.entries.get('ballPit');
+  const { needless } = needlessPaths(
+    [...lines].map(([{ route }, line]) => {
+      const side = sideOfRailway(track, line[0]![0], line[0]![1]);
+      return { name: route.name, line, halfWidth: route.width / 2, asked: !route.closed && line.every(([x, z]) => sideOfRailway(track, x, z) === side) };
+    }),
+    PLAZA,
+    [
+      // Where a ride puts her down is one too: the way up to the two stations starts there.
+      ...graph.nodes.map((node) => ({ id: node.id, x: node.x, z: node.z, reach: node.kind === 'plaza' ? PLAZA.radius : 0 })),
+      ...(pit ? [0, 1, 2, 3].map((side) => ({ id: 'ballPit', x: pit.x + Math.sin((side * Math.PI) / 2) * pit.boundingRadius, z: pit.z + Math.cos((side * Math.PI) / 2) * pit.boundingRadius })) : []),
+    ],
+    graph.nodes,
+  );
+  if (needless.length === 0) return graph;
+  const going = new Set(needless.map(({ name }) => name));
+  return { ...graph, edges: graph.edges.map((edge) => (going.has(edge.route.name) ? { ...edge, paved: false } : edge)) };
 }
 
 /**
