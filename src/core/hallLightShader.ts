@@ -80,13 +80,13 @@ if (hallNow.x > 0.0) {
   float hallEnd = hallAt.x < 0.0 ? -1.0 : 1.0;
   float hallDeep = hallSize.x - abs(hallAt.x);
   vec3 hallDoor = vec3(hallEnd * (hallSize.x + 0.6), hallLow.z, hallAt.x < 0.0 ? hallDoors.x : hallDoors.y) - hallAt;
-  bool hallLeaf = hallEnd * hallFacing.x < 0.3 && hallDeep > -0.5 && abs(hallDoor.z) < hallLow.w && abs(hallLow.z - hallUp) < hallDoors.z;
+  bool hallLeaf = hallEnd * hallFacing.x < 0.3 && hallDeep > -0.65 && abs(hallDoor.z) < hallLow.w && abs(hallLow.z - hallUp) < hallDoors.z;
   float hallFloor = abs(hallAt.z - hallTrench.x - hallTrench.y * hallAt.x) < hallTrench.z ? hallLow.x : hallLow.y;
   if ((hallDeep > 0.0 || hallLeaf) && abs(hallAt.z) < hallSize.y && hallUp > hallFloor && hallUp < hallSize.w) {
     float hallFar = length(hallDoor);
     float hallDay = smoothstep(${DAYLIGHT}, 0.8, hallFar) * smoothstep(0.3, 0.75, abs(hallDoor.x) / hallFar) * (0.4 + 0.6 * smoothstep(-0.2, 0.5, dot(hallFacing, hallDoor) / hallFar));
     hallDay = max(hallDay, 1.0 - smoothstep(0.0, hallSize.z, hallDeep)) * (hallAt.x < 0.0 ? hallNow.y : hallNow.z);
-    hallDay = max(hallDay, smoothstep(0.25, 0.5, -hallDeep));
+    hallDay = max(hallDay, smoothstep(0.42, 0.65, -hallDeep));
     vec3 hallLit = ${DARK} * (0.8 + 0.2 * hallFacing.y);
     for (int i = 0; i < ${HALL_SPOTS}; i ++) {
       if (i >= int(hallNow.w)) break;
