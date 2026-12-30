@@ -498,7 +498,7 @@ function paddedHeight(x: number, z: number, pads: readonly LaidPad[], natural?: 
 
 /** How far apart the lattice's corners are, metres in plan. */
 export const LATTICE_PITCH = 2;
-/** Corners each side of the middle: past the drawn terrain's rim, whatever size the park is. */
+/** Corners each side of the middle: past the drawn terrain's rim, which the park's edge is chosen to keep within it (`boundary.ts`'s `widest`). */
 export const LATTICE_HALF = Math.ceil((128 * PARK_GROWTH) / LATTICE_PITCH);
 const ACROSS = 2 * LATTICE_HALF + 1;
 /** How far from the middle a column may be and still be read off the lattice, metres. */
@@ -530,6 +530,9 @@ export function groundShaped(): number {
 export function shapeGround(pads: readonly GroundPad[], beds: readonly GroundBed[], land: Land): void {
   // Asked again: a search may start the park over from another seed of its own.
   hillSeed = seedOfPark();
+  if (Number.isFinite(land.rim) && land.rim > LATTICE_REACH - LATTICE_PITCH) {
+    throw new Error(`hills.ts: the ground is drawn out to ${land.rim.toFixed(1)} m from the middle and laid out only to ${LATTICE_REACH} m`);
+  }
   laidPads = pads.map(layPad);
   const along = settleLevels(laidPads, beds);
   lattice = bake(laidPads, beds, land, along);
