@@ -55,7 +55,9 @@ interface Level {
   readonly node: typeof NODE | typeof FAR_NODE;
   readonly bytes: ArrayBuffer;
 }
-const nearLevel = (stones: BridgeStones): Level => ({ node: NODE, bytes: stones.bytes() });
+let nearLevelCache: Level | null = null;
+/** Kept: a file's bytes are handed out once. */
+const nearLevel = (stones: BridgeStones): Level => (nearLevelCache ??= { node: NODE, bytes: stones.bytes() });
 let farLevelCache: Level | null = null;
 const farLevel = (): Level => (farLevelCache ??= { node: FAR_NODE, bytes: modelBytes(bridgeFarUrl) });
 
