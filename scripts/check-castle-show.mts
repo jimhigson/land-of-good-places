@@ -371,7 +371,7 @@ function nearestCar(): number {
       for (const leaf of leaves) {
         const toHere = new Matrix4().multiplyMatrices(toCar, leaf.frame.matrixWorld).multiply(leaf.stretch);
         for (let u = 0; u <= 10; u += 1) for (let v = 0; v <= 14; v += 1) for (const z of [leafBox.min.z, leafBox.max.z]) {
-          p.set(leafBox.min.x + ((leafBox.max.x - leafBox.min.x) * u) / 10, (leafBox.max.y * v) / 14, z).applyMatrix4(toHere);
+          p.set(leafBox.min.x + ((leafBox.max.x - leafBox.min.x) * u) / 10, (leafBox.max.y * v) / 14, z).applyMatrix4(toHere); // flat-ok: the door leaf's own frame
           const x = Math.abs(p.x) - CART_ENVELOPE.halfWidth;
           const y = Math.max(-CART_ENVELOPE.below - p.y, p.y - CART_ENVELOPE.above);
           const along = Math.abs(p.z) - CART_BODY_LENGTH / 2;
