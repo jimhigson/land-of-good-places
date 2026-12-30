@@ -7187,11 +7187,20 @@ html[data-input='gamepad'] kbd.use-key {
 /* ---------------------------------------------------------------- a selfie
 
    #1072. The flash, then the photo with a white edge and Save and Skip. */
+/* The phone's own little lamp going off: bright in one small place, and a bloom of it over the picture, never a white screen. */
 .selfie-flash {
   position: absolute;
   inset: 0;
   z-index: 40;
-  background: #fffdf6;
+  background: radial-gradient(
+    circle at 50% 11%,
+    rgba(255, 255, 255, 1) 0,
+    rgba(255, 255, 255, 0.95) 2.2vmin,
+    rgba(255, 253, 246, 0.55) 6vmin,
+    rgba(255, 253, 246, 0.24) 22vmin,
+    rgba(255, 253, 246, 0.1) 60vmin,
+    rgba(255, 253, 246, 0.05) 100%
+  );
   opacity: 0;
   pointer-events: none;
 }

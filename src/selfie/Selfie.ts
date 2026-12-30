@@ -15,6 +15,7 @@ import { Shutter } from './Shutter';
 import { playShutter } from '../ui/chime';
 import { phoneHand, reachForPhone } from './phoneArm';
 import { KeptView, outOfHerEyes, SeatFrame, seenFromHerEyes, type RideSeat, type SelfieSubject } from './rideSeat';
+import { luminance, PhoneLight, photoLight } from './phoneLight';
 import { PhotoPrint } from './PhotoPrint';
 import { betweenBands, PHOTO_ASPECT, PHOTO_HEIGHT, PHOTO_WIDTH } from './photoShape';
 import { selfieFileName } from './savePhoto';
@@ -27,7 +28,7 @@ import { selfieFileName } from './savePhoto';
  *
  * The park holds still ({@link Selfie.holdsPark}). She takes a phone out and
  * holds it up; the camera comes round to it and becomes it (`phoneArm.ts`), she
- * smiles, her pets jump up into the picture round her, one soft flash, and the
+ * smiles, her pets jump up into the picture round her, and the
  * photo is shown to keep or not. Then the camera draws back out of the phone,
  * she puts it away, and everything is where it was.
  *
@@ -36,7 +37,8 @@ import { selfieFileName } from './savePhoto';
  * asks where they are, and {@link Selfie.pose} sets them again after it has.
  *
  * The picture is taken by the game's own drawing of the park, at the photo's
- * own size, behind the flash.
+ * own size. In the dark, and outside by night, it is lit by the phone's flash
+ * (`phoneLight.ts`), and so is the park on the screen as it goes.
  *
  * **On a ride nothing waits** ({@link SelfieHost.seat}, `rideSeat.ts`): she and
  * the lens are measured afresh every frame from wherever it has carried her.
@@ -58,8 +60,6 @@ const BANDS = { from: 0.2, shut: 0.68 } as const;
 const FIRST_PET = 1.15;
 const BETWEEN_PETS = 0.09;
 const JUMP = 0.5;
-/** The flash is there at once and gone in this. */
-const FLASH_OUT = 0.4;
 /** On her feet, carried this far in one frame she is somewhere else, metres. */
 const ELSEWHERE = 3;
 const GO_HOME = 1.15;
@@ -163,6 +163,8 @@ export interface SelfieHost {
   picture(camera: PerspectiveCamera, width: number, height: number, exposure: number): HTMLCanvasElement;
   /** Her skin's own colour. */
   skin(): number;
+  /** Outside, and night by the game's own clock. */
+  night(): boolean;
   /** There is a photo of her; `sky`: with what {@link RideSeat.sky} shows in it. */
   taken(sky: boolean): void;
   /** Everything is as it was. */
@@ -201,6 +203,9 @@ export class Selfie {
   private readonly pets: readonly ParadeMember[];
   private readonly kept: Kept[] = [];
   private readonly flash: HTMLElement;
+  private readonly light = new PhoneLight();
+  /** The photo, while the flash of it is still going. */
+  private waiting: (() => void) | null = null;
   private print: PhotoPrint | null = null;
   private phase: Phase = 'pose';
   private t = 0;
@@ -324,6 +329,7 @@ export class Selfie {
       else this.followFeet(dt);
     }
     if (this.left) {
+      this.shine(dt);
       this.goBack(dt);
       return;
     }
@@ -333,7 +339,6 @@ export class Selfie {
     this.along = this.phase === 'home' ? Math.max(0, this.leftAt - this.t / GO_HOME) : this.phase === 'pose' ? Math.min(1, this.t / COME_ROUND) : 1;
     // Through her own eyes, before the view turns to whoever sits beside the phone.
     this.host.makeRoom(this.along > (this.seat?.from === 'eyes' ? 0.12 : INTO_PHONE) ? this.blocks : null);
-    if (this.phase === 'flash') this.flash.style.opacity = String(Math.max(0, 1 - this.t / FLASH_OUT));
     if (this.phase === 'home' && this.along <= 0) {
       this.end();
       return;
@@ -345,11 +350,23 @@ export class Selfie {
     if (this.pressed && this.held) {
       this.take();
       this.enter('flash');
-      this.flash.style.opacity = '1';
     }
+    this.shine(this.phase === 'flash' && this.t === 0 ? 0 : dt);
     this.shutter.show(this.held && this.along === 1, this.host.aspect());
     // The ride's own words and faces make way for the picture (`style.css`).
     setDataFlag(this.host.ui, 'selfie', String(this.phase !== 'home'));
+  }
+
+  /** Her own light: the screen's glow as she holds it up, and the one flash, on her and, a little burst of it, at the lens. */
+  private shine(dt: number): void {
+    this.light.shine(dt, this.lens.position, this.lens.position.distanceTo(this.face), smoothstep(ARM_OUT, 1, this.along));
+    const { wide, tall } = this.between;
+    // Over the picture, not the black beside it.
+    this.flash.style.inset = `${((1 - tall) * 50).toFixed(2)}% ${((1 - wide) * 50).toFixed(2)}%`;
+    this.flash.style.opacity = this.left ? '0' : this.light.left.toFixed(3);
+    if (this.light.left > 0 || !this.waiting) return;
+    this.waiting();
+    this.waiting = null;
   }
 
   /** Taken, and not yet a picture to show. */
@@ -373,6 +390,8 @@ export class Selfie {
     this.unpose();
     this.closeUp.end();
     this.ended = true;
+    this.light.off();
+    this.waiting = null;
     this.print?.dispose();
     this.print = null;
     this.flash.remove();
@@ -759,29 +778,38 @@ export class Selfie {
   private take(): void {
     playShutter();
     this.shapeLens(PHOTO_ASPECT);
-    // The flash lights her: a small picture first, to see how dark it is here.
-    const small = this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1);
-    const lift = flashLift(faceLight(small), luminance(TINT.setHex(this.host.skin())));
+    // A small picture first, to see what light there is on her but the phone's own.
+    const look = (): HTMLCanvasElement => this.light.without(() => this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1));
+    const small = look();
+    const { flash, exposure } = photoLight(faceLight(small), new Color(this.host.skin()), this.host.night());
     let sky = false;
     if (this.seat?.sky) {
       this.seat.sky(false);
-      sky = shareThatDiffers(small, this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1)) > ENOUGH_SKY;
+      sky = shareThatDiffers(small, look()) > ENOUGH_SKY;
       this.seat.sky(true);
     }
-    const canvas = this.host.picture(this.lens, PHOTO_WIDTH, PHOTO_HEIGHT, lift);
+    const photo = (): HTMLCanvasElement => this.host.picture(this.lens, PHOTO_WIDTH, PHOTO_HEIGHT, exposure);
+    if (flash) this.light.fire();
+    this.shine(0);
+    const canvas = flash ? photo() : this.light.without(photo);
     this.making = true;
     canvas.toBlob(
       (blob) => {
-        this.making = false;
         if (this.ended) return;
         if (!blob) {
+          this.making = false;
           console.error('Land of Good Places: the selfie could not be made into a picture.');
           this.goHome();
           return;
         }
         const file = new File([blob], selfieFileName(new Date()), { type: 'image/jpeg' });
         this.host.taken(sky);
-        this.print = new PhotoPrint(this.host.ui, file, () => this.goHome());
+        const show = (): void => {
+          this.making = false;
+          this.print = new PhotoPrint(this.host.ui, file, () => this.goHome());
+        };
+        if (this.light.left > 0) this.waiting = show;
+        else show();
       },
       'image/jpeg',
       0.92,
@@ -822,19 +850,6 @@ function shareThatDiffers(a: HTMLCanvasElement, b: HTMLCanvasElement): number {
 
 /** Width of the picture the light is judged by, pixels. */
 const SMALL = 160;
-/** How much of the light her skin gives back in a good picture of her: what a cloudless afternoon in the park measures. */
-const WELL_LIT = 0.5;
-const MOST_LIFT = 6;
-
-/**
- * How many times brighter the photo is than the park, for a face that measures
- * `seen` with skin of `skin`: against her own skin, so a dark one is never
- * taken for a dark place. Never less than one.
- */
-export function flashLift(seen: number, skin: number): number {
-  return MathUtils.clamp((WELL_LIT * skin) / Math.max(seen, 1e-4), 1, MOST_LIFT);
-}
-
 /** How bright her face is in `picture`: the middle one of the pixels from her brow to her chin. */
 function faceLight(picture: HTMLCanvasElement): number {
   const { width, height } = picture;
@@ -844,10 +859,6 @@ function faceLight(picture: HTMLCanvasElement): number {
   const light: number[] = [];
   for (let i = 0; i < data.length; i += 4) light.push(luminance(TINT.setRGB(data[i]! / 255, data[i + 1]! / 255, data[i + 2]! / 255, SRGBColorSpace)));
   return light.sort((a, b) => a - b)[light.length >> 1]!;
-}
-
-function luminance({ r, g, b }: Color): number {
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 const TINT = new Color();

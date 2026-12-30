@@ -39,6 +39,10 @@
  *
  * 11. **at the fireworks** there are fireworks in the photo, which is a secret, and the one on the Skyride was not.
  *
+ * 12. **in the dark, and outside at night, one flash** (`selfie/phoneLight.ts`): in the castle's hall and by the gate at
+ *    ten at night her face is well lit in the photo and what is far behind her still dark, and it goes once; at one in the afternoon there is none.
+ *
+ * `SELFIE_BREAK=noflash` has no light in the flash, `SELFIE_BREAK=always` flashes by day, `SELFIE_BREAK=never` not outside at night, `SELFIE_BREAK=strobe` twice, and `SELFIE_BREAK=evenly` lights all the park with it;
  * `SELFIE_BREAK=itself` takes the photo unasked, `SELFIE_BREAK=walkers` draws whoever comes between, `SELFIE_BREAK=twice` counts every press twice; `SELFIE_BREAK=stopped` stops the park for one on a ride, and `SELFIE_BREAK=nosparks` never draws a firework; `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
  * wherever she is, `SELFIE_BREAK=nophone` hides the phone half-way in,
@@ -56,11 +60,11 @@ const BASE = (process.env.CHECK_SELFIE_URL ?? 'http://127.0.0.1:5173').replace(/
 const SHOTS = process.env.CHECK_SELFIE_SHOTS ?? '/tmp/check-selfie';
 const BREAK = process.env.SELFIE_BREAK ?? '';
 /**
- * **Four parts, on four runners** (`SELFIE_PART`): the photos (1 to 6, 9, 12); in
+ * **Five parts, on five runners** (`SELFIE_PART`): the photos (1 to 6, 9); in
  * sight everywhere but by the big wheel (8); by the wheel (8), asleep and in
- * Keeb-Kerb (7); and on rides (10, 11), with every control by itself (4, 12). Whole, it ran out the clock there (30 Dec 2026). With none given, all.
+ * Keeb-Kerb (7); and on rides (10, 11), with every control by itself (4); and the flash (12). Whole, it ran out the clock there (30 Dec 2026). With none given, all.
  */
-const PARTS = ['photos', 'sights', 'wheel', 'rides'] as const;
+const PARTS = ['photos', 'sights', 'wheel', 'rides', 'flash'] as const;
 const PART = process.env.SELFIE_PART ?? '';
 if (PART !== '' && !(PARTS as readonly string[]).includes(PART)) {
   console.error(`check:selfie: SELFIE_PART=${PART} is not one of ${PARTS.join(', ')}`);
@@ -669,6 +673,98 @@ try {
     expect(back, `${path}: its own view is not back afterwards`);
     expect(secret === (path === 'fireworks'), `${path}: the secret of fireworks in the photo is ${secret ? '' : 'not '}found`);
     console.log(`check:selfie — ${path}: ${ride.frames} frames of it, ${ride.stopped} still, ${ride.moved.toFixed(1)} m on, fireworks in the photo: ${String(secret)}`);
+  }
+
+  if (runs('flash')) {
+    const place = `/selfie?seed=${CANONICAL_PARK_SEED}&pos=0,20&facing=0`;
+    for (const { where, path, flashes } of [
+      { where: 'by day', path: `${place}&timeOfDay=13:00`, flashes: 0 },
+      { where: 'outside at night', path: `${place}&timeOfDay=22:00`, flashes: 1 },
+      { where: "in the castle's hall", path: `/skyride-castle?seed=${CANONICAL_PARK_SEED}&selfie=1`, flashes: 1 },
+    ]) {
+      await page.goto(`${BASE}${path}`);
+      if (path.startsWith('/skyride')) {
+        // Held in the middle of the hall, however slowly it is drawn here.
+        await page.waitForFunction(
+          () => {
+            const { coaster } = (window as unknown as { game?: any }).game?.world ?? {};
+            const [span, at] = [coaster?.route?.castleSpan, coaster?.herCar?.distance];
+            if (!span || !(at > (span.from + span.to) / 2 - 2 && at < span.to)) return false;
+            coaster.update = () => {};
+            return true;
+          },
+          null,
+          { timeout: BOOT_MS, polling: 'raf' },
+        );
+      }
+      await held(page);
+      await page.evaluate((broken) => {
+        const seen = window as unknown as { game: any; flash: { peaks: number; most: number; photo: HTMLCanvasElement | null } };
+        const { selfie } = seen.game;
+        const { light, host } = selfie;
+        const flash = (seen.flash = { peaks: 0, most: 0, photo: null as HTMLCanvasElement | null });
+        if (broken === 'noflash') light.fire = () => {};
+        if (broken === 'always') host.night = () => true;
+        if (broken === 'never') host.night = () => false;
+        if (broken === 'evenly') {
+          const shine = light.shine.bind(light);
+          light.shine = (dt: number, lens: unknown, _far: number, up: number) => shine(dt, lens, 1000, up);
+        }
+        if (broken === 'strobe') setTimeout(() => light.fire(), 700);
+        const picture = host.picture;
+        host.picture = (camera: unknown, width: number, ...rest: unknown[]) => {
+          const drawn = picture(camera, width, ...rest);
+          if (width > 1000) flash.photo = drawn;
+          return drawn;
+        };
+        let was = 0;
+        const look = (): void => {
+          const now = Number(document.querySelector<HTMLElement>('.selfie-flash')?.style.opacity ?? 0);
+          if (now > was) flash.peaks += 1;
+          flash.most = Math.max(flash.most, now);
+          was = now;
+          if (seen.game.selfie) requestAnimationFrame(look);
+        };
+        look();
+      }, BREAK);
+      await shoot(page, where, () => page.locator('.selfie-shoot').click());
+      // So a second one would have been seen.
+      await page.waitForTimeout(1500);
+      const { peaks, most, face, dark } = await page.evaluate(async () => {
+        const { flash, game } = window as unknown as { flash: { peaks: number; most: number; photo: HTMLCanvasElement }; game: any };
+        const three = '/node_modules/.vite/deps/three.js';
+        const { Color, SRGBColorSpace } = (await import(three)) as typeof import('three');
+        const small = document.createElement('canvas');
+        [small.width, small.height] = [160, 120];
+        const pen = small.getContext('2d')!;
+        pen.drawImage(flash.photo, 0, 0, 160, 120);
+        const lights = (x: number, y: number, w: number, h: number): number[] => {
+          const { data } = pen.getImageData(x, y, w, h);
+          const found: number[] = [];
+          for (let i = 0; i < data.length; i += 4) {
+            const { r, g, b } = new Color().setRGB(data[i]! / 255, data[i + 1]! / 255, data[i + 2]! / 255, SRGBColorSpace);
+            found.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+          }
+          return found.sort((one, two) => one - two);
+        };
+        const skin = new Color(game.selfie.host.skin());
+        const hers = lights(67, 72, 26, 29);
+        const all = lights(0, 0, 160, 120);
+        return { peaks: flash.peaks, most: flash.most, face: hers[hers.length >> 1]! / (0.2126 * skin.r + 0.7152 * skin.g + 0.0722 * skin.b), dark: all.filter((one) => one < 0.03).length / all.length };
+      });
+      await page.screenshot({ path: `${SHOTS}/flash-${where.replaceAll(/[^a-z]+/g, '-')}.png` });
+      expect(peaks === flashes, `${where}: ${peaks} flashes of one press, not ${flashes}`);
+      expect(face > 0.4 && face < 0.85, `${where}: her face gives back ${face.toFixed(2)} of the light in the photo, not 0.4 to 0.85`);
+      if (flashes) expect(dark > 0.2, `${where}: only ${(dark * 100).toFixed(0)}% of the photo is dark: the flash lights what is far behind her`);
+      await page.keyboard.press('Escape');
+      await over(page, where);
+      const left = await page.evaluate(async () => {
+        const shader = '/src/core/phoneLightShader.ts';
+        return (await import(shader)).phoneLight.at.w as number;
+      });
+      expect(left === 0, `${where}: the phone still shines, ${left}, with no phone`);
+      console.log(`check:selfie — ${where}: ${peaks} flashes, her face at ${face.toFixed(2)} of its own colour, ${(dark * 100).toFixed(0)}% of the photo dark`);
+    }
   }
 
   if (runs('wheel')) {

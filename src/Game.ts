@@ -2558,6 +2558,7 @@ export class Game {
           aspect: () => this.engine.aspect,
           picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
           skin: () => gameStore.get().player.skinColour,
+          night: () => !inGame && !this.world.playerInAnyInterior && this.world.dayNight.isNight,
           taken: (sky) => selfieTaken(inGame ? null : this.player.eating.spicy, sky),
           finished: () => {
             this.selfie = null;
