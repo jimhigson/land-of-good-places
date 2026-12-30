@@ -4998,8 +4998,8 @@ export class HotelInterior {
       top: SUITE_WARDROBE.height,
       solidAs: wardrobe.pieces.map(({ name, geometry }) => ({
         drawn: wardrobe.inside,
-        // The case is hollow, and a bag's straps stand over it with a dip between.
-        shape: name.startsWith('case') || name.startsWith('bag') ? 'mesh' : 'hull',
+        // The case is hollow, a bag's straps stand over it with a dip between, and the Flower Crown is a ring.
+        shape: /^(case|bag|hat flower) /.test(name) ? 'mesh' : 'hull',
         part: { within: wardrobe.inside, geometry },
       })),
       what: WARDROBE_KIND,

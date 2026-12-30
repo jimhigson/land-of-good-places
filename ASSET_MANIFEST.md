@@ -1816,6 +1816,20 @@ It is made for a head **one unit wide**, its origin in the middle of the band, s
 `createSantaHat(headWidth)` in `src/art/models/santaHat.ts` fits her, the crowd,
 the pets and the RiPika statues with one shared geometry.
 
+## Flower Crown
+
+Jim, 29 December 2026: *"the flower crown flowers don't really look like
+flowers - make them use actual petals etc, not blobs, modelled"*.
+
+**Sculta.** `art/sculta/flower_crown.sculta` is the source;
+`node --import ./scripts/ts-extension-resolver-register.mjs scripts/build-flower-crown.mts`
+builds and checks `src/art/assets/flowerCrown.glb` (18 KB: its normals are worked out by the game). One closed mesh,
+`crown`, of 1240 triangles, painted in tags: red for the primroses' petals,
+green for the daisies', blue for the centres, black for the band and leaves.
+
+`flowerCrownGeometry(colours)` in `src/art/models/flowerCrown.ts` turns the tags
+into the colour she chose, a paler shade of it, yellow and green: one draw.
+
 ## Parachute pack (#1046)
 
 Jim, 25 December 2026: *"they should be wearing a parachute normally and the

@@ -179,9 +179,12 @@ function hullGeometry(source: BufferGeometry): BufferGeometry | null {
     for (const side of at) sum.add(side);
     if (sum.lengthSq() < 1e-6) sum.copy(at[0]!);
     sum.normalize();
+    // The two faces of a thin thing, a petal or a leaf, are never both beside its line: only its rim is.
+    const rim = at.filter((side) => !at.some((other) => other.dot(side) < -0.7));
+    const clear = rim.length > 0 ? rim : at;
     let least = 1;
-    for (const side of at) least = Math.min(least, side.dot(sum));
-    return sum.multiplyScalar(cornerReach(at, least));
+    for (const side of clear) least = Math.min(least, side.dot(sum));
+    return sum.multiplyScalar(cornerReach(clear, least));
   });
   const directions = new Float32Array(position.count * 3);
   for (let i = 0; i < position.count; i += 1) reached[pointOf[i]!]!.toArray(directions, i * 3);

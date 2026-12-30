@@ -35,6 +35,8 @@ export interface KidLook {
   readonly facePaint: FacePaintDesign | null;
   /** The worn hat's catalogue id, or `''`. */
   readonly hatId: string;
+  /** The colour she chose for it, or `null` for its own. */
+  readonly hatColour: number | null;
   /** The worn keyring's catalogue id, or `''`. */
   readonly keychainId: string;
 }
@@ -58,6 +60,7 @@ export function kidLookKey(look: KidLook): string {
     look.glassesLens,
     look.facePaint ?? '-',
     look.hatId || '-',
+    look.hatColour ?? '-',
     look.keychainId || '-',
   ].join(':');
 }
@@ -105,6 +108,7 @@ export function kidLookOf(state: Readonly<GameState>): KidLook {
     glassesLens: player.glassesLensColour,
     facePaint: isFacePaintDesign(player.facePaint) ? player.facePaint : null,
     hatId: worn(state.wornHatUid),
+    hatColour: player.hatColours[worn(state.wornHatUid)] ?? null,
     keychainId: worn(state.wornKeychainUid),
   };
 }
@@ -129,6 +133,7 @@ export function createKidWithLook(look: KidLook, { wheelchair = false }: { reado
   dressKid(kid, {
     facePaint: look.facePaint,
     hatId: look.hatId,
+    hatColour: look.hatColour,
     glasses: look.glasses,
     glassesFrame: look.glassesFrame,
     glassesLens: look.glassesLens,

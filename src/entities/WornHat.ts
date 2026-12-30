@@ -48,6 +48,8 @@ export class WornHat implements GameSystem {
 
   private mesh: Group | null = null;
   private currentUid: string | null = null;
+  /** The colour she chose for it, or `null` for its own. */
+  private currentColour: number | null = null;
   private currentHeight: number | null = null;
   private pop = 1;
   /** The last value {@link onWornChange} was told. See {@link update}. */
@@ -145,8 +147,11 @@ export class WornHat implements GameSystem {
   // -------------------------------------------------------------- internals
 
   private sync(state: GameState): void {
-    if (state.wornHatUid === this.currentUid) return;
+    const owned = state.inventory.find((item) => item.uid === state.wornHatUid);
+    const colour = (owned && state.player.hatColours[owned.id]) ?? null;
+    if (state.wornHatUid === this.currentUid && colour === this.currentColour) return;
     this.currentUid = state.wornHatUid;
+    this.currentColour = colour;
     this.clear();
     if (!state.wornHatUid) return;
 
@@ -156,12 +161,11 @@ export class WornHat implements GameSystem {
     // catalogue lookups below because it does not depend on either.
     if (this.hairHidesHat()) return;
 
-    const owned = state.inventory.find((item) => item.uid === state.wornHatUid);
     if (!owned) return;
     const catalogue = shopItem(owned.id);
     if (!catalogue) return;
 
-    const asset = catalogue.model();
+    const asset = catalogue.model(colour);
     this.pop = 0;
     asset.root.scale.setScalar(0.001);
     this.anchor().add(asset.root);

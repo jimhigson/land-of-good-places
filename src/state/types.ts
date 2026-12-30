@@ -401,6 +401,9 @@ export type PetOutfit = Partial<Record<PetGarmentSlot, string>>;
  */
 export type FacePaintId = string | null;
 
+/** The colour she chose for each hat, by its catalogue id; one that is not here is the colour it comes in. */
+export type HatColours = Readonly<Record<string, number>>;
+
 export interface PlayerState {
   name: string;
   kind: CharacterKind;
@@ -428,6 +431,8 @@ export interface PlayerState {
   /** What she wears below it, and the colour of her skirt, kept while she wears none. */
   bottomKind: BottomKind;
   skirtColour: number;
+  /** The colours she chose for her hats. */
+  hatColours: HatColours;
   /** The pictures she has drawn for her own T-shirts, packed (`shirtDrawing.ts`), empty for one not drawn yet; and which of them is on `mine`. */
   shirtDesigns: readonly string[];
   shirtDesign: number;

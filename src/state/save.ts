@@ -69,6 +69,7 @@ import {
   FOOTBALL_KITS,
   SHIRT_KINDS,
   BOTTOM_KINDS,
+  type HatColours,
 } from './types';
 import { DESIGN_COUNT, readDesigns } from './shirtDrawing';
 import { ACTIVE_SLOT_KEY, SAVE_SLOTS, activeSlot, saveKeyFor, type SaveSlot } from './slots';
@@ -262,6 +263,8 @@ export interface SavedPlayer {
   readonly footballKit?: FootballKit;
   readonly bottomKind?: BottomKind;
   readonly skirtColour?: number;
+  /** Absent on every save from before the hats could be coloured: each is its own colour. */
+  readonly hatColours?: HatColours;
   /** What she has drawn on her own T-shirts, and which she wears (`shirtDrawing.ts`). At most {@link DESIGN_COUNT} of {@link MOST_PACKED} characters. */
   readonly shirtDesigns?: readonly string[];
   readonly shirtDesign?: number;
@@ -645,6 +648,7 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'footballKit', readMember(value['footballKit'], FOOTBALL_KITS));
   put(player, 'bottomKind', readMember(value['bottomKind'], BOTTOM_KINDS));
   put(player, 'skirtColour', readColour(value['skirtColour']));
+  put(player, 'hatColours', readHatColours(value['hatColours']));
   put(player, 'shirtDesigns', readDesigns(value['shirtDesigns']));
   const design = readNumber(value['shirtDesign']);
   if (design !== undefined && Number.isInteger(design) && design >= 0 && design < DESIGN_COUNT) player.shirtDesign = design;
@@ -905,6 +909,17 @@ function readColour(value: unknown): number | undefined {
   const n = readNumber(value);
   if (n === undefined || !Number.isInteger(n) || n < 0 || n > 0xffffff) return undefined;
   return n;
+}
+
+/** Colours by hat: whatever in it is a colour, and nothing if it is no record. */
+function readHatColours(value: unknown): HatColours | undefined {
+  if (!isRecord(value)) return undefined;
+  const colours: Record<string, number> = {};
+  for (const [id, chosen] of Object.entries(value)) {
+    const colour = readColour(chosen);
+    if (id.startsWith('hat.') && colour !== undefined) colours[id] = colour;
+  }
+  return colours;
 }
 
 /** A list of small whole numbers (indices), or nothing: anything else in it is dropped. */
