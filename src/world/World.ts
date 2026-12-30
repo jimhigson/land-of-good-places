@@ -1307,7 +1307,7 @@ export class World implements GameSystem {
     if (crowdLive) this.train.update(context);
     if (parkRuns) {
       this.coaster.update(context);
-      this.castleShow.update(context.dt, context.elapsed, context.playerPosition, this.her?.isFlying ?? false);
+      this.castleShow.update(context.dt, context.elapsed, context.playerPosition, this.her);
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);

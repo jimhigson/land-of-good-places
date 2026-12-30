@@ -41,6 +41,14 @@ interface Leaf {
   readonly frame: Object3D;
 }
 
+/** Her, as far as her jetpack goes (`Player`); null for nobody. */
+export interface Flier {
+  /** It is holding her up. */
+  readonly isFlying: boolean;
+  /** She has it on, and room to use it. */
+  readonly canFlyHere: boolean;
+}
+
 interface Doorway {
   readonly opening: WallOpening;
   readonly leaves: readonly Leaf[];
@@ -133,13 +141,13 @@ export class CastleDoors {
     this.glass.set(alpha);
   }
 
-  /** Once a frame, after the trains have moved. `flying`: her jetpack is holding her up. */
-  update(dt: number, her: Vector3, flying: boolean): void {
+  /** Once a frame, after the trains have moved. `her`: her feet. */
+  update(dt: number, her: Vector3, pack: Flier | null): void {
     const cars = this.cars();
     let moved = false;
     for (const doorway of this.doorways) {
       const before = doorway.open;
-      const swung = this.forHer(doorway, her, flying) ? before + dt / OPENS_IN : before - dt / SHUTS_IN;
+      const swung = this.forHer(doorway, her, pack) ? before + dt / OPENS_IN : before - dt / SHUTS_IN;
       doorway.open = Math.min(1, Math.max(0, swung, this.forTrains(doorway, cars)));
       if (doorway.open !== before) moved = true;
     }
@@ -160,7 +168,7 @@ export class CastleDoors {
   }
 
   /** Whether they should open, or stay open, for her. */
-  private forHer({ opening, sweep }: Doorway, her: Vector3, flying: boolean): boolean {
+  private forHer({ opening, sweep }: Doorway, her: Vector3, pack: Flier | null): boolean {
     worldToCastle(her, _her);
     const out = (opening.wall === 'east' ? 1 : -1) * _her.x;
     const flight = HER_FASTEST * OPENS_IN + PLAYER_RADIUS;
@@ -169,9 +177,10 @@ export class CastleDoors {
     const beside = Math.max(0, opening.minZ - _her.z, _her.z - opening.maxZ);
     const over = Math.max(0, WINDOW_SILL_Y - _her.y - KID_HEIGHT, _her.y - WINDOW_HEAD_Y);
     const off = Math.max(0, out - CASTLE_OUTER_X, CASTLE_INNER_X - out);
-    // On foot or falling: only where a leaf could touch her, and not from the ground below, even at the top of a jump.
-    if (over < 0.2 && Math.hypot(beside, off) < sweep + PLAYER_RADIUS + 0.4) return true;
-    return flying && Math.hypot(beside, over, off) < sweep + flight;
+    // On foot or falling: only where a leaf could touch her. Not from the ground below, even at the top of a
+    // jump, unless she has her pack on: from there she could be at them sooner than they open.
+    if ((over < 0.2 || (pack?.canFlyHere === true && out > CASTLE_OUTER_X)) && Math.hypot(beside, off) < sweep + PLAYER_RADIUS + 0.4) return true;
+    return pack?.isFlying === true && Math.hypot(beside, over, off) < sweep + flight;
   }
 
   private hang(opening: WallOpening, side: 1 | -1, modelHinge: number, modelTop: number, modelFront: number): Leaf {

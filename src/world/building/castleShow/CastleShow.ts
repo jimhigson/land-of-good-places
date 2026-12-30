@@ -14,7 +14,7 @@ import { markBentOntoSphere, sphereSegments } from '../../geo/warp';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X, CASTLE_WALL_HEIGHT, WINDOW_HALF_WIDTH, WINDOW_TRACK_Y } from '../cruiserWindow';
 import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
 import { FLOOR_COLOURS, SHOW_CLOTHS, SHOW_COLOURS, SHOW_GLOWS } from './colours';
-import { CastleDoors, inHall } from './CastleDoors';
+import { CastleDoors, inHall, type Flier } from './CastleDoors';
 import { castlePass, type CastlePass } from './pass';
 import { Copies, Seen } from './Copies';
 import { KNIGHT_SIZE, Knights, standing, type KnightSpot } from './Knights';
@@ -171,10 +171,10 @@ export class CastleShow {
 
   private readonly isOpen = (doorway: number): boolean => this.doors.openness(doorway) > 0;
 
-  /** Once a frame, after the cars have moved. `flying`: her jetpack is holding her up. */
-  update(dt: number, elapsed: number, her: Vector3, flying: boolean): void {
+  /** Once a frame, after the cars have moved. */
+  update(dt: number, elapsed: number, her: Vector3, pack: Flier | null): void {
     this.elapsed = elapsed;
-    this.doors.update(dt, her, flying);
+    this.doors.update(dt, her, pack);
     this.sheIsIn = inHall(worldToCastle(her, _inside));
     this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
     this.cars?.update();
