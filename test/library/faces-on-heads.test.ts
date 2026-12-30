@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Mesh, Raycaster, Vector3, type Intersection, type Object3D } from 'three';
+import { creatures } from '../../scripts/lib/lateModels.mts';
 
 // Painting a face needs a canvas, which Node does not have.
 const HEADLESS_CANVAS = '../../scripts/headless-canvas.mjs';
@@ -47,7 +48,7 @@ function firstHit(root: Object3D, at: Vector3): Object3D | undefined {
 
 describe('faces on their heads', () => {
   it("Grandpa Tock's every face part is the first thing seen from in front", () => {
-    const tortoise = createTortoise(0x70c4);
+    const tortoise = createTortoise(creatures(), 0x70c4);
     tortoise.root.updateMatrixWorld(true);
     const head = tortoise.root.getObjectByName('rr-tortoise-head') as Mesh;
     const face = head.children.find((child) => child.type === 'Group');

@@ -45,7 +45,7 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { BUILDING_STEP_UP, GRAVITY } from '../core/constants';
 import { FOOT_HALF_WIDTH } from '../world/measuredTop';
 import { upFor } from '../world/up';
-import { ASK, ASK_PAST_PEOPLE, PEOPLE_GROUPS, SKIN, type Collider, type Mover, type Physics } from './Physics';
+import { ASK, ASK_PAST_PEOPLE, isPerson, SKIN, type Collider, type Mover, type Physics } from './Physics';
 import { rapier } from './rapier';
 
 /** Her size: a capsule `radius` round and `height` tall, feet to crown. */
@@ -769,16 +769,16 @@ export class CharacterBody {
    * are everyone that walks (`PEOPLE_GROUPS`): her pets, the crowd.
    */
   private personUnder(): RAPIER_NS.Collider | null {
-    if (this.grounded) return this.ground && this.ground.collisionGroups() === PEOPLE_GROUPS ? this.ground : null;
+    if (this.grounded) return this.ground && isPerson(this.ground) ? this.ground : null;
     const up = this.up;
     for (let i = 0; i < this.controller.numComputedCollisions(); i += 1) {
       const c = this.controller.computedCollision(i);
       const other = c?.collider;
-      if (!c || !other || other.collisionGroups() !== PEOPLE_GROUPS) continue;
+      if (!c || !other || !isPerson(other)) continue;
       if (c.normal1.x * up.x + c.normal1.y * up.y + c.normal1.z * up.z > HELD_UP) return other;
     }
     const hit = this.physics.groundBelow(this.feet.x, this.feet.y, this.feet.z, UNDER_REACH, { people: true, exclude: this.collider });
-    return hit && hit.collider.collisionGroups() === PEOPLE_GROUPS ? hit.collider : null;
+    return hit && isPerson(hit.collider) ? hit.collider : null;
   }
 
   /**
@@ -895,7 +895,7 @@ export class CharacterBody {
     for (let i = 0; i < this.controller.numComputedCollisions(); i += 1) {
       const hit = this.controller.computedCollision(i);
       const other = hit?.collider;
-      if (!hit || !other || other.collisionGroups() !== PEOPLE_GROUPS) continue;
+      if (!hit || !other || !isPerson(other)) continue;
       // `normal1` points from what she met back at her: head-on, against her walk.
       const n = hit.normal1;
       const against = -(n.x * this.tangent.x + n.y * this.tangent.y + n.z * this.tangent.z) / speed;
@@ -1321,7 +1321,7 @@ export class CharacterBody {
       this.rotation,
       (this.reachShape ??= new this.R.Capsule(this.capsule.halfHeight, this.shape.radius + this.rules.skin * 3)),
       (other) => {
-        if (other.collisionGroups() === PEOPLE_GROUPS) return true;
+        if (isPerson(other)) return true;
         const contact = this.collider.contactCollider(other, this.rules.skin * 3);
         if (!contact) return true;
         // `normal1` points out of her towards the other: it holds her up when it points down.
@@ -1914,7 +1914,7 @@ export class CharacterBody {
           // its own push — so only the world's solids turn her push. Slid off
           // her pets too, she was boxed in among them and could not walk away
           // (check:exits: 4 put-downs she walked at most 0.38-1.16 m from).
-          if (other.collisionGroups() === PEOPLE_GROUPS) return true;
+          if (isPerson(other)) return true;
           const contact = this.collider.contactCollider(other, TOUCHING);
           if (!contact) return true;
           const n = contact.normal1;

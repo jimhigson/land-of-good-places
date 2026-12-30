@@ -27,7 +27,7 @@ import type { GroundSampler, Player } from '../Player';
 import { CharacterModel } from '../CharacterModel';
 import { ParadeMember } from '../parade/ParadeMember';
 import { disposeTree } from '../../art/style/materials';
-import { createHat, type HatKind } from '../../art/models/hats';
+import { createHat, type PlainHatKind } from '../../art/models/hats';
 import { shopItem } from '../../world/building/shops/catalogue';
 import { gameStore } from '../../state';
 import { NameLabel } from '../../ui/NameLabel';
@@ -362,7 +362,7 @@ interface PinnedKidSpec {
   /** Individual-model-only: a literal eye colour. Defaults to `ART.kidEye`. */
   readonly eyeColour?: number;
   /** A hat, worn permanently — see `art/models/hats.ts`'s `HatKind`. */
-  readonly hat?: HatKind;
+  readonly hat?: PlainHatKind;
   /** A shop item id (`world/building/shops/catalogue.ts`) that trails this
    *  kid specifically, driven the same way the parade follows the player —
    *  see `buildPinnedPet`. */
@@ -1707,13 +1707,13 @@ export class NpcSystem implements GameSystem {
    * `petItemId` — a `ParadeMember` wrapping the same shop item's model
    * (`world/building/shops/catalogue.ts`'s `shopItem`), the same class and
    * the same catalogue the parade already uses to follow the player. `null`
-   * only if the id is not a real catalogue entry — defensive, since these are
-   * all string literals authored alongside their `PinnedKidSpec`.
+   * if the id is not a real catalogue entry, or is one whose model comes late:
+   * a pinned kid's pet is one that is here from the start.
    */
   private buildPinnedPet(itemId: string, ownerName: string): ParadeMember | null {
     const item = shopItem(itemId);
-    if (!item) return null;
-    return new ParadeMember(`pinned-pet:${ownerName}`, item);
+    const model = item?.model();
+    return item && model ? new ParadeMember(`pinned-pet:${ownerName}`, item, model) : null;
   }
 
   /**

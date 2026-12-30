@@ -5,7 +5,7 @@ import type { Expression } from '../style/faces';
 import { createFaceLife } from '../style/faceLife';
 import { readGlbParts } from '../style/glb';
 import { addOutline, markShared, showMap, solid, toonMaterial } from '../style/materials';
-import { reptileCreatureMesh } from './reptileCreaturesAssets';
+import { reptileCreatureMesh, type ReptileCreatures } from './reptileCreaturesAssets';
 import { snakeFaceTextures } from './snakeFace';
 import { snakeStripes, type SnakeColourway } from './snake';
 
@@ -67,7 +67,7 @@ function part(name: string): NonNullable<ReturnType<ReturnType<typeof readGlbPar
 const CHIN = new Vector3(0, 0.19, 0.056);
 const SCRATCH = new Vector3();
 
-export function createBabySnake(colourway: SnakeColourway): BabySnake {
+export function createBabySnake(creatures: ReptileCreatures, colourway: SnakeColourway): BabySnake {
   const { body, stripe } = snakeStripes(colourway);
   const root = new Group();
   root.name = `baby-snake.${colourway}`;
@@ -89,12 +89,12 @@ export function createBabySnake(colourway: SnakeColourway): BabySnake {
 
   const head = new Group();
   head.name = 'baby-snake.head';
-  const headMesh = reptileCreatureMesh('rr-snake-head', { colour: body, outline: INK / HEAD_SCALE });
+  const headMesh = reptileCreatureMesh(creatures, 'rr-snake-head', { colour: body, outline: INK / HEAD_SCALE });
   headMesh.scale.setScalar(HEAD_SCALE);
   const faces = snakeFaceTextures();
   const headMaterial = headMesh.material as MeshToonMaterial;
   showMap(headMaterial, faces.neutral);
-  const tongue = reptileCreatureMesh('rr-snake-tongue');
+  const tongue = reptileCreatureMesh(creatures, 'rr-snake-tongue');
   tongue.visible = false;
   headMesh.add(tongue);
   head.add(headMesh);

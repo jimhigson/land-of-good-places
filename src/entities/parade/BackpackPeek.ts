@@ -3,7 +3,7 @@ import { clamp01 } from '../../core/mathUtils';
 import { disposeTree } from '../../art/style/materials';
 import { visiblePoints } from '../../art/style/measure';
 import type { AssetHandle, CreatureHandle } from '../../art/style/asset';
-import { modelReady, shopItem } from '../../world/building/shops/catalogue';
+import { shopItem } from '../../world/building/shops/catalogue';
 import { measurePetFit, outfitToDraw, wearOutfit, type WornOutfit } from '../../art/models/petClothes';
 import type { PetOutfit } from '../../state/types';
 
@@ -200,13 +200,13 @@ export class BackpackPeek {
     // A body that is still a file on its way (Keeb-Kerb's) peeks out next
     // time instead. Asking for it here is enough: the parade, which owns
     // reporting a companion whose body will not load, says so if it fails.
-    if (!modelReady(item)) {
+    const handle = item.model();
+    if (!handle) {
       item.body?.load().catch(() => undefined);
       this.advance('waiting');
       return;
     }
 
-    const handle = item.model();
     // Scaled to the bag rather than to itself: a teddy and a sticker sheet both
     // have to fit through the same opening. Bounded by width as well as height
     // — a hat's defining dimension is often its brim, not its crown (the sun

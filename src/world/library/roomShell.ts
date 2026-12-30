@@ -9,7 +9,7 @@ import { LIBRARY_DEN_PLAN, type LibraryDenNiche, type LibraryDenPlan } from '../
 import { SHELF_LAMP_SOLID, shelfLampGeometry } from '../../art/models/shelfLamp';
 import { SHELF_LAMP_LENGTH } from '../../art/models/shelfLampPlan';
 import { bakedBodyMaterial } from '../../art/style/bake';
-import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrame, type DoorFrameKit } from '../../art/models/doorFrames';
 import { shelveDenNiches } from './furnish';
 import { LIBRARY_INTERIOR_LIFT } from './lighting';
 import type { LibraryProps } from './props';
@@ -108,7 +108,7 @@ export interface ReadingRoomShell {
  * Returns the solids and the west wall's group, for a check to open one
  * deliberately and for the west wall's fade.
  */
-export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoomShell {
+export function buildReadingRoomShell(root: Group, physics: Physics, frames: DoorFrameKit): ReadingRoomShell {
 
   // The floor: warm boards under the dim light, one slab with a little apron
   // past the walls so the doorway's threshold has floor under it.
@@ -189,7 +189,7 @@ export function buildReadingRoomShell(root: Group, physics: Physics): ReadingRoo
   // **The way out's doorway frame** (Jim, 11 Nov 2026): a frame of books
   // round the south gap, so the exit in the hidden wall can be seen.
   const [doorMin, doorMax] = libraryDoorGap();
-  const exitFrame = buildDoorFrame('library', { minX: doorMin, maxX: doorMax, z: LIBRARY_HALF_Z, floorY: 0 });
+  const exitFrame = buildDoorFrame(frames, 'library', { minX: doorMin, maxX: doorMax, z: LIBRARY_HALF_Z, floorY: 0 });
   root.add(exitFrame.group);
   const exitFrameSolid = doorFrameSolid(physics, exitFrame);
   // The bookcases' own lamp along its top as well, shining on the floor she first walks in on (`shelfLamps.ts`).

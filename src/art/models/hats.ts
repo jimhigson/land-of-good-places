@@ -26,6 +26,7 @@ import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects
 import { blob, type AssetHandle } from '../style/asset';
 import { createKidSantaHat, KID_HEAD_SCALE, kidEyeTopAt } from './kid';
 import { createSnake } from './snake';
+import type { ReptileCreatures } from './reptileCreaturesAssets';
 import { flowerCrownGeometry } from './flowerCrown';
 import {
   CHEERY_HOOD,
@@ -84,6 +85,9 @@ import {
  * sofa. One `FIT` group per hat fixes the lot and keeps them fixed.
  */
 export type HatKind = 'party' | 'crown' | 'bobble' | 'sun' | 'cap' | 'flower' | 'ripikaHat' | 'puff' | 'snake' | 'santa';
+
+/** Every hat whose model is here from the start. */
+export type PlainHatKind = Exclude<HatKind, 'snake'>;
 
 export const HAT_KINDS: readonly HatKind[] = [
   'party',
@@ -1059,7 +1063,7 @@ let puffHatCount = 0;
  * coil is a spiral path two turns round the crown, rising, with the head at
  * the front.
  */
-function createSnakeHat(): AssetHandle {
+export function createSnakeHat(creatures: ReptileCreatures): AssetHandle {
   const { root, fit } = hatGroups('hat.snake');
   const path: Vector3[] = [];
   const steps = 16;
@@ -1069,7 +1073,7 @@ function createSnakeHat(): AssetHandle {
     const r = 0.27 - t * 0.09;
     path.push(new Vector3(Math.cos(angle) * r, SIT + 0.06 + t * 0.2, Math.sin(angle) * r));
   }
-  const snake = createSnake({ length: 2.4, radius: 0.075, colourway: 'mint', seed: 0x4a7, path, headLookAt: new Vector3(0, SIT + 0.1, 2) });
+  const snake = createSnake(creatures, { length: 2.4, radius: 0.075, colourway: 'mint', seed: 0x4a7, path, headLookAt: new Vector3(0, SIT + 0.1, 2) });
   fit.add(snake.root);
   const band = ring(0.25, 0.03, PALETTE.markerPink);
   band.position.y = SIT + 0.02;
@@ -1090,7 +1094,7 @@ function createSantaHatForHer(): AssetHandle {
   return { root, height: visibleTop(root) };
 }
 
-const BUILDERS: Readonly<Record<HatKind, (main: number) => AssetHandle>> = {
+const BUILDERS: Readonly<Record<PlainHatKind, (main: number) => AssetHandle>> = {
   party: createPartyHat,
   crown: createCrown,
   bobble: createBobbleHat,
@@ -1099,16 +1103,16 @@ const BUILDERS: Readonly<Record<HatKind, (main: number) => AssetHandle>> = {
   flower: createFlowerCrown,
   ripikaHat: createRipikaHat,
   puff: createPuffHat,
-  snake: createSnakeHat,
   santa: createSantaHatForHer,
 };
 
 /**
- * A fresh hat. Parent it to `hatAnchor` (head) or to a shop stand. `colour` is
+ * A fresh hat, but for the snake one, which is drawn with a model that comes
+ * late ({@link createSnakeHat}). Parent it to `hatAnchor` (head) or to a shop stand. `colour` is
  * for a hat in {@link HAT_COLOURS}, whose trim follows it; the others have
  * their own, and so does any hat without one.
  */
-export function createHat(kind: HatKind, colour?: number | null): AssetHandle {
+export function createHat(kind: PlainHatKind, colour?: number | null): AssetHandle {
   const own = HAT_COLOURS[kind];
   return BUILDERS[kind](own === undefined ? 0 : (colour ?? own));
 }

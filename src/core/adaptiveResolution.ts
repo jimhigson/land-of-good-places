@@ -1,4 +1,4 @@
-import { FRAME_BUDGET_MS } from './perfProbe';
+import { FRAME_BUDGET_MS } from './perfTools';
 
 /**
  * **The quality governor: give up pixels before giving up frames** (120 fps

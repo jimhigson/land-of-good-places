@@ -153,6 +153,10 @@ export interface HeldUp {
   readonly radius: number;
 }
 export const PEOPLE_GROUPS = ((PEOPLE << 16) | (ALL & ~SLIDER)) >>> 0;
+/** Whether this is somebody walking ({@link PEOPLE_GROUPS}), whether or not the loose things are in play ({@link Physics.meetLoose}). */
+export function isPerson(collider: Collider): boolean {
+  return collider.collisionGroups() >>> 16 === PEOPLE;
+}
 /** How long the step that lets queries see a body put down is, seconds: long enough to step at all (a zero step rebuilds nothing). */
 const SEE_PLACED_DT = 1e-6;
 /** And with somebody jointed in the world (`Physics.seePlaced`), when the last frame was a paused one and so has no length to give, seconds. */
@@ -295,6 +299,11 @@ export class Physics {
   private readonly characters = new Set<CharacterBody>();
   private ownerNow = 'park';
   private pending: PendingSolid[] = [];
+  /** Everybody's colliders, walking or sliding: who shoves the loose things about. */
+  private readonly bodily = new Set<Collider>();
+  private looseMet = true;
+  /** Counts the engine's own steps, for whoever must wait for one. */
+  steps = 0;
   /** Solids whose drawing had no volume to build a collider from. */
   readonly unbuildable: string[] = [];
 
@@ -526,7 +535,32 @@ export class Physics {
   private build(desc: ColliderDesc, body?: RigidBody): Collider {
     const collider = this.world.createCollider(desc, body);
     collider.clearShapeCache();
+    const groups = collider.collisionGroups();
+    const member = groups >>> 16;
+    if (member === PEOPLE || member === SLIDER) {
+      this.bodily.add(collider);
+      if (!this.looseMet) collider.setCollisionGroups((groups & ~LOOSE) >>> 0);
+    }
     return collider;
+  }
+
+  /**
+   * **Whether people and the loose things meet at all.** Off, a child goes
+   * through the ball pit's balls as if they were not there, and wakes none of
+   * them; everything else about her is the same.
+   */
+  meetLoose(on: boolean): void {
+    if (on === this.looseMet) return;
+    this.looseMet = on;
+    for (const collider of this.bodily) {
+      const groups = collider.collisionGroups();
+      collider.setCollisionGroups((on ? groups | LOOSE : groups & ~LOOSE) >>> 0);
+    }
+  }
+
+  /** Everybody's colliders, walking or sliding, that are turned on. */
+  forEachBodily(each: (collider: Collider) => void): void {
+    for (const collider of this.bodily) if (collider.isEnabled()) each(collider);
   }
 
   /** Builds every solid registered since the last build, and steps so queries see them — and anything put down since ({@link seePlaced}). */
@@ -701,7 +735,10 @@ export class Physics {
 
   /** Takes a free body out of the world for good. */
   removeFreeBody(body: RigidBody): void {
-    for (let i = 0; i < body.numColliders(); i += 1) this.info.delete(body.collider(i).handle);
+    for (let i = 0; i < body.numColliders(); i += 1) {
+      this.info.delete(body.collider(i).handle);
+      this.bodily.delete(body.collider(i));
+    }
     this.world.removeRigidBody(body);
   }
 
@@ -709,6 +746,7 @@ export class Physics {
   remove(collider: Collider): void {
     this.noteChange(collider, false);
     this.info.delete(collider.handle);
+    this.bodily.delete(collider);
     this.moverOfCollider.delete(collider.handle);
     this.world.removeCollider(collider, false);
   }
@@ -717,6 +755,7 @@ export class Physics {
   removeMover(mover: Mover): void {
     for (const collider of mover.colliders) {
       this.info.delete(collider.handle);
+      this.bodily.delete(collider);
       this.moverOfCollider.delete(collider.handle);
     }
     this.movers.delete(mover.body.handle);
@@ -843,6 +882,7 @@ export class Physics {
   /** Steps the engine itself; see the class note for why not `World.step`. */
   stepWorld(): void {
     this.placedSinceStep = false;
+    this.steps += 1;
     const w = this.world;
     w.physicsPipeline.step(
       w.gravity,
@@ -1373,6 +1413,7 @@ export class Physics {
     this.movers.clear();
     this.moverOfCollider.clear();
     this.info.clear();
+    this.bodily.clear();
     this.world.free();
   }
 }

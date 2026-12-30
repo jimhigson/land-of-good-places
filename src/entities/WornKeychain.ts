@@ -183,6 +183,7 @@ export class WornKeychain implements GameSystem {
     if (!entry) return;
 
     const handle = entry.model();
+    if (!handle) return;
     // Hung from the top: the keyring stands up from its own base, so drop it by
     // its measured height (scaled up to worn size) and the pivot ends up at
     // its ring rather than its feet. `height` is measured off the finished

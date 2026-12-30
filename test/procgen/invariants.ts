@@ -230,7 +230,8 @@ import {
 // park's seed early the way a `trainModel.ts`/`route.ts` import would.
 import { applyRidePose } from '../../src/entities/ridePose.ts';
 import { HAIR_STYLES } from '../../src/art/models/hair.ts';
-import { HAT_KINDS, createHat } from '../../src/art/models/hats.ts';
+import { HAT_KINDS } from '../../src/art/models/hats.ts';
+import { anyHat } from '../../scripts/lib/lateModels.mts';
 // `train/trainDimensions.ts` and `train/clearance.ts` rather than
 // `train/trainModel.ts` — issue #226: the numbers belong somewhere a test can
 // read them without loading three.js and the track builder. Checked rather than
@@ -269,6 +270,7 @@ import { BALL_PIT_DEPTH, BALL_PIT_WALL_FOOT_RADIUS, ballPitInsideAt } from '../.
 import { SUPPORT_REACH_TOLERANCE as CRUISER_SUPPORT_REACH_TOLERANCE } from '../../src/world/coaster/cruiserDimensions.ts';
 import { CRUISER_MAX_UNSUPPORTED_SPAN } from '../../src/world/coaster/pylons.ts';
 import { FLIGHTS_Z0, SIDE_SIGN, STATION_RISER, STATION_SIDES, STATION_WAY_UP, stationToWorld } from '../../src/world/coaster/cruiserStation.ts';
+import { CRUISER_COMFORT, rideComfort, roughPlaces } from '../../src/world/coaster/comfort.ts';
 import { cruiserClearanceForPoints } from '../../src/world/coaster/clearance.ts';
 import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../../src/world/lift/rideLiftDimensions.ts';
 import { StationFrame, firstStepOnto } from '../../src/world/coaster/stationFrame.ts';
@@ -5966,6 +5968,19 @@ const rideLiftsStandClear: Invariant = (facts) => {
 };
 
 /**
+ * **The Skyride is a gentle ride** (Jim, 30 Dec 2026): no slope, bend, push or
+ * jerk over what it promises (`coaster/comfort.ts`), read off the track as
+ * drawn at the cars' own speed; level through the castle; and it does float.
+ */
+const skyrideIsGentle: Invariant = (facts) => {
+  const { route } = facts.world.coaster;
+  const felt = rideComfort(route);
+  const named = (['slope', 'bend', 'push', 'jerk'] as const).map((what) => `${what} ${felt[what].worst.toFixed(3)} of ${CRUISER_COMFORT[what]} at ${felt[what].at.toFixed(0)} m`);
+  process.stderr.write(`  skyrideIsGentle: seed ${facts.seed}, ${route.length.toFixed(0)} m round, ${named.join(', ')}, floats ${felt.castle?.float.toFixed(1) ?? 'nowhere to say how many'} m over the castle\n`);
+  return roughPlaces(route);
+};
+
+/**
  * **Each big ride (#1073) has its air to itself.** Its shape is the same in
  * every park and `check:fast-coaster` proves that; this is where the park put
  * it. All the way round, a full car meets nobody else's solid, no drawn tree
@@ -7882,7 +7897,7 @@ function measureTallestSeatedChild(): { height: number; what: string } {
     if (bare.hairHidesHat) continue;
     for (const kind of HAT_KINDS) {
       const kid = createKid({ hairStyle: style });
-      kid.hatAnchor.add(createHat(kind).root);
+      kid.hatAnchor.add(anyHat(kind).root);
       kid.setHatWorn(true);
       pose(kid);
       const top = visibleTop(kid.root);
@@ -17472,6 +17487,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["each ride's lift stands clear, with room at its door", rideLiftsStandClear],
   ['each big ride has its air to itself, and its views', bigRidesHaveTheirAir],
   ['the Sky Cruiser built track turns as gently as it promises', skyCruiserTurnsGently],
+  ['the Skyride climbs and dips gently, and floats', skyrideIsGentle],
   [
     'the ginormous slide goes downhill all the way, lands in the ball pit, ' +
       'and never runs back inside the castle',

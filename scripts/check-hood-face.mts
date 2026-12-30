@@ -28,13 +28,8 @@
  */
 import '../scripts/headless-canvas.mjs';
 import { Mesh, Object3D, Raycaster, Vector3, type Material } from 'three';
-import {
-  createHat,
-  RIPIKA_FACE_WINDOW,
-  RIPIKA_HOOD_FACE,
-  TRILLA_FACE_WINDOW,
-  TRILLA_HOOD_FACE,
-} from '../src/art/models/hats.ts';
+import { RIPIKA_FACE_WINDOW, RIPIKA_HOOD_FACE, TRILLA_FACE_WINDOW, TRILLA_HOOD_FACE } from '../src/art/models/hats.ts';
+import { anyHat } from './lib/lateModels.mts';
 import {
   CHEERY_HOOD,
   HOOD_PLAIN,
@@ -132,7 +127,7 @@ function checkFacedHood(
   window: HoodFaceWindow,
   paint: FacePaintOptions,
 ): void {
-  const hat = createHat(kind);
+  const hat = anyHat(kind);
   hat.root.updateMatrixWorld(true);
   const fit = fitOf(hat.root);
   const meshes = meshesOf(hat.root);
@@ -228,7 +223,7 @@ function checkFacedHood(
  * and comes with UVs three.js put there, which is nothing to do with this.)
  */
 function checkPlainHood(label: string, kind: HatKind, segments: number, rings: number): void {
-  const hat = createHat(kind);
+  const hat = anyHat(kind);
   const meshes = meshesOf(hat.root);
   check(
     !meshes.some((mesh) => mapOf(mesh) !== null),

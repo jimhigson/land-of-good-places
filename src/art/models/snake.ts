@@ -20,7 +20,7 @@ import type { Expression } from '../style/faces';
 import { createFaceLife, type FaceLife } from '../style/faceLife';
 import { visibleBounds } from '../style/measure';
 import { markShared, showMap, toonMaterial } from '../style/materials';
-import { reptileCreatureMesh } from './reptileCreaturesAssets';
+import { reptileCreatureMesh, type ReptileCreatures } from './reptileCreaturesAssets';
 import { PET_RENDER_HEIGHT } from './pets';
 import { snakeFaceTextures, type SnakeExpression } from './snakeFace';
 
@@ -257,7 +257,7 @@ export interface SnakeHandle extends CreatureHandle {
  * head looks that way); `body` holds everything, `head` is the authored head
  * group at the neck.
  */
-export function createSnake(options: SnakeOptions): SnakeHandle {
+export function createSnake(creatures: ReptileCreatures, options: SnakeOptions): SnakeHandle {
   const rng = new Rng(options.seed);
   const colourway = COLOURWAYS[options.colourway];
   const radius = options.radius;
@@ -282,7 +282,7 @@ export function createSnake(options: SnakeOptions): SnakeHandle {
   const head = new Group();
   head.name = 'snake.head';
   const headScale = radius / HEAD_NATIVE_RADIUS;
-  const headMesh = reptileCreatureMesh('rr-snake-head', {
+  const headMesh = reptileCreatureMesh(creatures, 'rr-snake-head', {
     colour: colourway.head ?? colourway.bands[0]!,
     outline: 0.012 / Math.max(0.3, headScale),
   });
@@ -290,7 +290,7 @@ export function createSnake(options: SnakeOptions): SnakeHandle {
   const faces = snakeFaceTextures();
   const headMaterial = headMesh.material as MeshToonMaterial;
   showMap(headMaterial, faces.neutral);
-  const tongue = reptileCreatureMesh('rr-snake-tongue');
+  const tongue = reptileCreatureMesh(creatures, 'rr-snake-tongue');
   // Hidden by visibility for the flick, not by a 0.001 scale along its
   // length — that leaves the tongue's flat silhouette on the snout.
   tongue.visible = false;
@@ -504,7 +504,7 @@ function restingS(length: number, radius: number): Vector3[] {
  * what makes the measurement honest. Walks in the parade as a walker: the
  * wave answers `setWalkPhase`.
  */
-export function createPetSnake(colourway: SnakeColourway): SnakeHandle {
+export function createPetSnake(creatures: ReptileCreatures, colourway: SnakeColourway): SnakeHandle {
   const radius = 0.11;
   const path = [
     new Vector3(-0.22, 0, -0.75),
@@ -514,7 +514,7 @@ export function createPetSnake(colourway: SnakeColourway): SnakeHandle {
     new Vector3(0, 0.42, 0.44),
     new Vector3(0, 0.78, 0.4),
   ];
-  const snake = createSnake({
+  const snake = createSnake(creatures, {
     length: 1.9,
     radius,
     colourway,
@@ -541,7 +541,7 @@ export function createPetSnake(colourway: SnakeColourway): SnakeHandle {
 }
 
 /** Noodle Plush — a soft coiled toy snake, 1.2 m across, origin at its base. A hopper in the parade. */
-export function createNoodlePlush(): AssetHandle {
+export function createNoodlePlush(creatures: ReptileCreatures): AssetHandle {
   const turns = 2.2;
   const path: Vector3[] = [];
   const steps = 18;
@@ -551,7 +551,7 @@ export function createNoodlePlush(): AssetHandle {
     const r = 0.5 - t * 0.38;
     path.push(new Vector3(Math.cos(angle) * r, t * 0.26, Math.sin(angle) * r));
   }
-  const snake = createSnake({ length: 3.6, radius: 0.12, colourway: 'mint', seed: 0x9100d, path, headLookAt: new Vector3(0, 0.5, 1.2) });
+  const snake = createSnake(creatures, { length: 3.6, radius: 0.12, colourway: 'mint', seed: 0x9100d, path, headLookAt: new Vector3(0, 0.5, 1.2) });
   snake.root.name = 'toy.noodlePlush';
   // Origin at the base, as the shop contract promises: the coil's lowest
   // sphere sits a few centimetres up its own path, so the body comes down by

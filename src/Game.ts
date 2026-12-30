@@ -117,7 +117,8 @@ import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
 import { playSurpriseChime } from './ui/chime';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
-import { PerfProbe, perfRequested } from './core/perfProbe';
+import type { PerfProbe } from './core/perfProbe';
+import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold, type ViewWarmup } from './core/viewWarmup';
 import { ShaderWarmup } from './boot/shaderWarmup';
 import { Arrivals } from './core/arrivals';
@@ -126,7 +127,7 @@ import { CheckClock, checkClockRequested } from './core/checkClock';
 import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
 import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
 import { staticBatchRequested } from './world/staticBatch';
-import { PerfOverlay } from './ui/PerfOverlay';
+import type { PerfOverlay } from './ui/PerfOverlay';
 import { localToWorld } from './world/spaceOrigins';
 import { attractionOwnsTheScreen } from './core/attraction';
 import { LazyBookReader } from './world/library/reader/LazyBookReader';
@@ -617,6 +618,7 @@ export class Game {
     // (`world/sunShadowCache.ts`, 120 fps plan step 12).
     this.world.dayNight.installShadowCache(this.engine.renderer);
     this.world.bulbLight.install(this.engine.renderer, this.engine.scene);
+    this.world.castleShow.lightIn(this.engine.scene);
 
     // Spawn at the park edge by the gate, looking into the park — or wherever a
     // continued game left off (see `resolveSpawn`), or, for a room this build
@@ -1854,7 +1856,7 @@ export class Game {
         camera.updateWorldMatrix(true, false);
         chooseBridgeLevels(scene, camera);
         chooseFarScenery(scene, camera);
-        this.world.building.ballPit.chooseFor(camera);
+        this.world.building.ballPit.chooseFor(camera, false);
         this.world.dayNight.fitFogTo(camera, 1);
         this.world.dayNight.fitShadowsTo(camera, 1);
         cullCrowdsFor(scene, camera, this.world.dayNight.keyLight);
@@ -1868,7 +1870,7 @@ export class Game {
         own.updateWorldMatrix(true, false);
         chooseBridgeLevels(scene, own);
         chooseFarScenery(scene, own);
-        this.world.building.ballPit.chooseFor(own);
+        this.world.building.ballPit.chooseFor(own, false);
         this.world.dayNight.fitFogTo(own, this.aloft(own));
         this.world.dayNight.fitShadowsTo(own, this.aloft(own));
         cullCrowdsFor(scene, own, this.world.dayNight.keyLight);
@@ -2184,10 +2186,11 @@ export class Game {
       note(`found ${id}`);
       queueMicrotask(() => this.saveSystem.flush());
     });
-    if (perfRequested()) {
-      const probe = new PerfProbe(this.engine.renderer, () => this.perfContext(), () => this.perfDetail());
+    const tools = perfTools();
+    if (tools) {
+      const probe = new tools.PerfProbe(this.engine.renderer, () => this.perfContext(), () => this.perfDetail());
       this.perfProbe = probe;
-      this.perfOverlay = new PerfOverlay(probe);
+      this.perfOverlay = new tools.PerfOverlay(probe);
       // A part landing is the next frame's news (`core/perfAttribution.ts`).
       watchLazyParts((name, event) => probe.attribution.noteLazyPart(name, event));
       this.loop = new Loop((tick) => {

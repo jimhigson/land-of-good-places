@@ -1,5 +1,5 @@
 import { Box3, Color, Group, InstancedMesh, LatheGeometry, Matrix4, Sphere, Vector2, Vector3, type Object3D } from 'three';
-import { BALLOON_KINDS, createBalloon, TOY_BALLOONS_GLB, type BalloonKind } from '../../../art/models/balloons';
+import { BALLOON_KINDS, createBalloon, TOY_BALLOONS_GLB, type BalloonKind, type ToyBalloons } from '../../../art/models/balloons';
 import { ANIMAL_BALLOON, BALLOON_SCALE, BALLOON_SHAPE } from '../../../art/models/balloonShape';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
@@ -93,15 +93,15 @@ export class BalloonSellersBunch {
     this.plain.boundingSphere = new Sphere(hand.clone(), REACH);
     this.group.add(this.plain, this.strings.mesh);
     for (let i = 0; i < SETTLING; i += 1) this.step(0.1);
-    if (TOY_BALLOONS_GLB.loaded) this.furnish();
+    if (TOY_BALLOONS_GLB.loaded) this.furnish(TOY_BALLOONS_GLB.loaded);
     this.update(0, 0, 0);
   }
 
   /** The characters among them, once their model is here: with the castle's inside at the latest. */
-  furnish(): void {
+  furnish(toys: ToyBalloons): void {
     for (const character of this.characters) {
       if (character.drawn) continue;
-      const drawn = joinedGood(createBalloon(character.kind, { includeString: false }).root, FINE);
+      const drawn = joinedGood(createBalloon(toys, character.kind, { includeString: false }).root, FINE);
       drawn.scale.multiplyScalar(SIZE);
       character.drawn = drawn;
       this.group.add(drawn);
