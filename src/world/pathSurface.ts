@@ -49,8 +49,8 @@ const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (
  * nobody sees under it. And least for the kerb, which lies nearest the grass
  * and must stay down under the paving that laps it.
  */
-const SHOWS = { brow: 0.005, hollow: 0.03 };
-export const KERB_SHOWS = { brow: 0.003, hollow: 0.01 };
+const SHOWS = { brow: 0.015, hollow: 0.05 };
+export const KERB_SHOWS = { brow: 0.0035, hollow: 0.02 };
 /** A fold this near a corner, metres, is taken to run through it: cut there, all there is between them is a hairline. */
 const AT_A_CORNER = 0.015;
 /** A triangle no wider than this is a hairline from above, and may be turned along the slope it lies on, metres. */
