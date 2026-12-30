@@ -1,6 +1,10 @@
 import { BoxGeometry, DirectionalLight, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, PointLight, Scene, type Light, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
-import { ItemCull } from '../../src/world/itemCull';
+import { shippedPlan } from '../shippedPlan';
+
+// What is behind the grass is asked of the ground, which a park shapes.
+await shippedPlan();
+const { ItemCull } = await import('../../src/world/itemCull');
 
 /** A whole group a pass cannot see is out of the scene for that pass, and only for it: `ItemCull`'s `Whole`. */
 describe('out of sight', () => {

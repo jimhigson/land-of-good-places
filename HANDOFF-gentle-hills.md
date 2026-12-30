@@ -8,7 +8,7 @@ hills look ok to me. Let's get them finished including updated procgen but with 
 I can tune later for height and width of the hill terrain."
 
 ## Tuning
-`HILL_HEIGHT` and `HILL_WIDTH`, top of `src/world/hills.ts`. Change one, run `LGP_SEEDS=5 pnpm run solve:parks`: it turns down a park laid out for
+`HILL_HEIGHT` and `HILL_WIDTH`, top of `src/world/hills.ts`. Change one, run `pnpm run solve:parks`: it turns down a park laid out for
 other hills and lays out a new one, 18 minutes at today's numbers. Parks have been found at 6 and 10.3 m high, 90 m wide.
 None at 13 / 90 or 10.3 / 140 in 18 layouts each; 16 / 90 is too steep for the railway. See #1322. If the hills are too steep
 to build on it stops after three goes and says which limit was met (`scripts/lib/beatenByTheHills.mts`).

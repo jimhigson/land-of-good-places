@@ -195,7 +195,7 @@ export function buildDodgemsPlot(
       mesh.setMatrixAt(i, matrix);
       mesh.setColorAt(i, colour.set(value));
     });
-    root.add(mesh);
+    plot.add(mesh);
     return mesh;
   };
   const flagsAt: [Matrix4, number][] = [];
@@ -248,7 +248,7 @@ export function buildDodgemsPlot(
     if (open[Math.floor((((angle - 0.4 + TAU) % TAU) / TAU) * POSTS)]) continue;
     bulbsAt.push([new Matrix4().makeTranslation(Math.cos(angle) * (RINK_RADIUS + 0.9), 3.16, Math.sin(angle) * (RINK_RADIUS + 0.9)), BULB_COLOURS[i % BULB_COLOURS.length]!]);
   }
-  alight(new ConeGeometry(0.24, 0.62, 3), flagsAt);
+  const flags = alight(new ConeGeometry(0.24, 0.62, 3), flagsAt);
   const bulbs = alight(bulbGeometry, bulbsAt);
 
   const railRing = solid(
@@ -336,6 +336,9 @@ export function buildDodgemsPlot(
       railMaterial.dispose();
       woodMaterial.dispose();
       lit.dispose();
+      flags.removeFromParent();
+      flags.geometry.dispose();
+      bulbs.removeFromParent();
       root.traverse((object) => {
         const mesh = object as Partial<Mesh>;
         mesh.geometry?.dispose();
