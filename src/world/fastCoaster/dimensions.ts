@@ -22,7 +22,7 @@ export const FAST_SEAT_Z = -0.25;
 /** The top of a car's side: low, so she is seen in it. */
 export const FAST_CAR_SIDE = 0.8;
 /** The space a full train sweeps through round the track's middle: a child's head at the top of it. */
-export const FAST_ENVELOPE = { halfWidth: FAST_CAR_HALF_WIDTH, above: 2.36, below: 0.2 } as const;
+export const FAST_ENVELOPE = { halfWidth: FAST_CAR_HALF_WIDTH, ahead: FAST_CAR_LENGTH / 2 + FAST_NOSE, above: 2.36, below: 0.2 } as const;
 
 /** Between the two running rails, and the spine's drop under them. */
 export const FAST_GAUGE = 1.1;

@@ -3,6 +3,7 @@ import { isOutlineMesh } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import type { BoundaryExtent } from '../boundary';
+import { parkPointOfWorld, worldOf } from '../geo/parkPoint';
 import { altitudeAt, liftFromGround, planetRadiusAt, terrainHeight, upAt } from '../terrain';
 import type { ObstacleTops } from './route';
 
@@ -48,6 +49,7 @@ const FLOATING = 45;
 const RAY_FROM = 160;
 
 const _corner = /* @__PURE__ */ new Vector3();
+const _under = /* @__PURE__ */ new Vector3();
 const _instance = /* @__PURE__ */ new Matrix4();
 const _matrix = /* @__PURE__ */ new Matrix4();
 const _from = /* @__PURE__ */ new Vector3();
@@ -60,6 +62,8 @@ export class DrawnTops implements ObstacleTops {
   private readonly rows: number;
   /** The highest top in each cell, as its radius from the planet's centre; -Infinity where nothing stands. */
   private readonly tops: Float32Array;
+  /** 1 in each cell a big ride's cars pass over, however high. */
+  private readonly rides: Uint8Array;
   private physics: Physics | null = null;
 
   constructor(extent: BoundaryExtent, margin: number) {
@@ -68,6 +72,7 @@ export class DrawnTops implements ObstacleTops {
     this.columns = Math.ceil((extent.maxX + margin - this.minX) / CELL) + 1;
     this.rows = Math.ceil((extent.maxZ + margin - this.minZ) / CELL) + 1;
     this.tops = new Float32Array(this.columns * this.rows).fill(Number.NEGATIVE_INFINITY);
+    this.rides = new Uint8Array(this.columns * this.rows);
   }
 
   /**
@@ -105,6 +110,29 @@ export class DrawnTops implements ObstacleTops {
     const i = this.cellOf(x, z);
     const top = planetRadiusAt(x, topY, z);
     if (i >= 0 && top > this.tops[i]!) this.tops[i] = top;
+  }
+
+  /** A point of a ride's cars, in the world: kept for the ground it is over along the planet's up. */
+  addRide(x: number, y: number, z: number): void {
+    const under = worldOf(parkPointOfWorld(x, y, z), 0, _under);
+    const i = this.cellOf(under.x, under.z);
+    if (i >= 0) this.rides[i] = 1;
+  }
+
+  underRide(x: number, z: number, radius: number): boolean {
+    const reach = Math.ceil(radius / CELL);
+    const cx = Math.round((x - this.minX) / CELL);
+    const cz = Math.round((z - this.minZ) / CELL);
+    for (let row = Math.max(0, cz - reach); row <= Math.min(this.rows - 1, cz + reach); row += 1) {
+      for (let column = Math.max(0, cx - reach); column <= Math.min(this.columns - 1, cx + reach); column += 1) {
+        if (this.rides[row * this.columns + column] === 0) continue;
+        // The nearest of the cell to the spot.
+        const dx = Math.max(0, Math.abs(this.minX + column * CELL - x) - CELL / 2);
+        const dz = Math.max(0, Math.abs(this.minZ + row * CELL - z) - CELL / 2);
+        if (Math.hypot(dx, dz) <= radius) return true;
+      }
+    }
+    return false;
   }
 
   /** Lets the solid reading in too ({@link topNear}'s rays). */

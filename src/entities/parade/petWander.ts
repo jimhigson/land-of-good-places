@@ -124,6 +124,11 @@ export class PetWander {
     this.joinAt = this.personality.joinAfter;
   }
 
+  /** How far from her it may be, while she stands, before it comes back, metres. */
+  get leash(): number {
+    return Math.max(LEASH_LEAST, this.personality.roams * LEASH);
+  }
+
   /**
    * **In her line or not**, asked once a frame. It falls in once she has
    * really walked — {@link Personality.joinAfter} metres from where she last
@@ -134,7 +139,7 @@ export class PetWander {
     this.herself ??= around.herself;
     const p = this.personality;
     const away = Math.hypot(feet.x - around.her.x, feet.z - around.her.z);
-    const leash = Math.max(LEASH_LEAST, p.roams * LEASH);
+    const { leash } = this;
     if (around.onStage) {
       if (this.inLine) this.leaveLine(feet, 0);
       this.coming = false;

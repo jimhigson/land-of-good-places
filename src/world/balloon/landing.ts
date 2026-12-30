@@ -55,6 +55,7 @@ const RING_STEP = 0.75;
 export function landingRefusal(ask: LandingAsk, x: number, z: number, room = LANDING_ROOM): string | null {
   if (!PARK_BOUNDARY.contains(x, z) || PARK_BOUNDARY.distanceToEdge(x, z) < LANDING_INSIDE_THE_WALL) return 'outside the park';
   if (!ask.physics.groundClear(x, z, room, COLUMN)) return 'something solid there';
+  if (ask.drawn.underRide(x, z, room)) return 'a ride passes over it';
   // A pool's rim is solid and its middle is not, so a pet fits in there. The plot is bent on to the ball: a hand's breadth more.
   if (paddlingPools().some((pool) => Math.hypot(pool.x - x, pool.z - z) < pool.radius + room + 0.25)) return 'in a paddling pool';
   const top = ask.drawn.topUnder(x, z, room);
