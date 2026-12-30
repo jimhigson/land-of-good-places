@@ -13,6 +13,10 @@ import { ShaderWarmup, type WarmLighting } from '../boot/shaderWarmup';
  * with its ink line and its shadow ({@link ModelFade}, `entire`); if it is not,
  * it is simply there. Nothing of the fade is left on it afterwards.
  *
+ * Where something stands in for it until then, the new thing is drawn whole
+ * inside its stand-in, and the stand-in is dissolved off it: there is never a
+ * moment with neither.
+ *
  * What is solid about it is not this file's: that is there from the start.
  */
 export const FADE_SECONDS = 0.5;
@@ -21,11 +25,22 @@ const READY_BUDGET_MS = 1.5;
 
 interface Coming {
   readonly root: Object3D;
+  /** Of `root` as it comes, or of what stands in for it as that goes. */
   readonly fade: ModelFade;
-  /** What is still to be made ready: the thing as it is, then as it is while it fades. */
-  readonly work: ShaderWarmup[];
+  readonly how: ArrivingHow;
+  /** What is still to be made ready: the thing as it is, then what fades as it is while it does. `null` before it is begun. */
+  work: ShaderWarmup[] | null;
   /** Seconds into the fade; −1 while it is made ready. */
   into: number;
+}
+
+export interface ArrivingHow {
+  /** What has been drawn in its place: as big as it or a little bigger, and hidden once `root` is whole. */
+  readonly inPlaceOf?: Object3D;
+  /** Not until this is so is it made ready: pictures still being read. */
+  readonly when?: () => boolean;
+  /** It is there, whole, and nothing of the fade is left. */
+  readonly then?: () => void;
 }
 
 const byScene = new WeakMap<Object3D, Arrivals>();
@@ -37,8 +52,16 @@ const topOf = (object: Object3D): Object3D => {
 };
 
 /** `root` has just been put into the scene, late. In a scene nobody watches it is simply there. */
-export function arrive(root: Object3D): void {
-  byScene.get(topOf(root))?.add(root);
+export function arrive(root: Object3D, how: ArrivingHow = {}): void {
+  const arrivals = byScene.get(topOf(root));
+  if (arrivals) arrivals.add(root, how);
+  else there(root, how);
+}
+
+function there(root: Object3D, how: ArrivingHow): void {
+  root.visible = true;
+  if (how.inPlaceOf) how.inPlaceOf.visible = false;
+  how.then?.();
 }
 
 export class Arrivals {
@@ -62,14 +85,9 @@ export class Arrivals {
     return this.coming.length;
   }
 
-  add(root: Object3D): void {
-    const options = { only: root, lightings: this.lightings(), ink: true, shadows: true, finish: true };
-    this.coming.push({
-      root,
-      fade: new ModelFade(root, undefined, true),
-      work: [new ShaderWarmup(this.renderer, this.scene, this.camera(), options), new ShaderWarmup(this.renderer, this.scene, this.camera(), options)],
-      into: -1,
-    });
+  add(root: Object3D, how: ArrivingHow = {}): void {
+    // A stand-in goes as it would have come: the same fade, the other way.
+    this.coming.push({ root, how, fade: new ModelFade(how.inPlaceOf ?? root, undefined, true), work: null, into: -1 });
     root.visible = false;
   }
 
@@ -89,13 +107,15 @@ export class Arrivals {
           continue;
         }
         one.into = 0;
-        one.fade.set(0.001);
+        one.root.visible = true;
+        one.fade.set(one.how.inPlaceOf ? 0.999 : 0.001);
         continue;
       }
       // One long frame is not the whole of the fade.
       one.into += Math.min(dt, 0.05);
-      if (one.into >= FADE_SECONDS) this.finish(i);
-      else one.fade.set(Math.max(0.001, one.into / FADE_SECONDS));
+      const come = one.into / FADE_SECONDS;
+      if (come >= 1) this.finish(i);
+      else one.fade.set(one.how.inPlaceOf ? 1 - come : come);
     }
   }
 
@@ -107,19 +127,25 @@ export class Arrivals {
   private finish(index: number): void {
     const [one] = this.coming.splice(index, 1);
     one!.fade.dispose();
-    one!.root.visible = true;
+    there(one!.root, one!.how);
   }
 
   /** A share of what is left to do before `one` can be drawn at no cost; true when there is none. */
   private ready(one: Coming): boolean {
-    const work = one.work[0];
+    if (!one.work) {
+      if (one.how.when && !one.how.when()) return false;
+      const made = (only: Object3D): ShaderWarmup => new ShaderWarmup(this.renderer, this.scene, this.camera(), { only, lightings: this.lightings(), ink: true, shadows: true, finish: true });
+      one.work = [made(one.root), made(one.how.inPlaceOf ?? one.root)];
+    }
+    const left = one.work;
+    const work = left[0];
     if (!work) return true;
     const step = (): void => {
-      if (work.advance(READY_BUDGET_MS)) one.work.shift();
+      if (work.advance(READY_BUDGET_MS)) left.shift();
     };
-    if (one.work.length === 1) one.fade.during(step);
+    if (left.length === 1) one.fade.during(step);
     else step();
-    return one.work.length === 0;
+    return left.length === 0;
   }
 
   private inPicture(root: Object3D): boolean {

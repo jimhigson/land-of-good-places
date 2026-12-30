@@ -20,8 +20,10 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'axolotlPet.glb': 150,
   'babySnake.glb': 110,
   // One model for every crossing of every park: 14,850 triangles with its two
-  // tiling maps, and a far level of 1,316 under a baked atlas.
-  'bridgeShell.glb': 800,
+  // tiling maps, and a far level of 1,316 under a baked atlas. What ships is
+  // the two halves of `bridgeShell.glb`.
+  'bridgeFar.glb': 160,
+  'bridgeNear.glb': 480,
   'cart.glb': 150,
   'castle.glb': 200,
   // Half of it the 36-capsule pile the zoom comes in close on.

@@ -1,5 +1,5 @@
 import { terrainHeight } from '../terrain';
-import { Group, Mesh } from 'three';
+import { Group, Mesh, type BufferGeometry } from 'three';
 import type { TrainRoute } from './route';
 import type { LevelCrossing } from './crossings';
 import {
@@ -16,7 +16,9 @@ import { offeredParkFile, parkFileMissingReason } from '../prebuilt/parkFileStor
 import { ParkUnavailable } from '../prebuilt/parkUnavailable';
 import { parkSolver } from '../prebuilt/solverPort';
 import { readBridges } from '../prebuilt/parkFile';
+import { arrive } from '../../core/arrivals';
 import { PATH_CARRIER_SLACK, PATH_KERB_OVERHANG } from '../../core/constants';
+import { inSlices, type Slices } from '../../core/slices';
 import {
   ARCH_SPAN_HALF,
   PLANET_GROUND,
@@ -24,8 +26,16 @@ import {
   parapetLineOf,
   type BridgeShape,
 } from './bridgeShape';
-import { bendGeometry, bridgeBend, type BridgeBend } from './bridgeDeform';
-import { bridgeShellFarMaterial, bridgeShellFarModel, bridgeShellMaterial, bridgeShellModel } from '../../art/models/bridgeShell';
+import { bendGeometry, bendInSlices, bridgeBend, type BridgeBend } from './bridgeDeform';
+import {
+  BRIDGE_NEAR_GLB,
+  bridgeShellFarMaterial,
+  bridgeShellFarModel,
+  bridgeShellMaterial,
+  bridgeShellModel,
+  bridgeShellModelInSlices,
+  bridgeStonesDrawn,
+} from '../../art/models/bridgeShell';
 import { addBridgeLevels } from './bridgeLod';
 
 export {
@@ -216,7 +226,7 @@ export interface BuiltBridges {
   readonly group: Group;
   readonly bridges: readonly Bridge[];
   /** Every bridge's drawn model, bent onto its crossing: deck, ramps, parapets, arch and abutments in one mesh. */
-  readonly shells: readonly Mesh[];
+  readonly solids: readonly Mesh[];
   /** Takes every bridge out of the level-of-detail choice (`bridgeLod.ts`) — for the train's `dispose`. */
   readonly forgetLevels: () => void;
 }
@@ -275,7 +285,7 @@ export function buildBridges(
   const group = new Group();
   group.name = 'railway-bridges';
   const bridges: Bridge[] = [];
-  const shells: Mesh[] = [];
+  const solids: Mesh[] = [];
   const forget: (() => void)[] = [];
 
   // One footprint per crossing, same order — the single owner of every
@@ -299,7 +309,7 @@ export function buildBridges(
     }
     const built = buildOneBridge(crossing, footprint);
     bridges.push(built.bridge);
-    shells.push(built.shell);
+    solids.push(built.solid);
     forget.push(built.forgetLevels);
     group.add(built.group);
   }
@@ -307,12 +317,12 @@ export function buildBridges(
   const forgetLevels = (): void => {
     for (const f of forget.splice(0)) f();
   };
-  return { group, bridges, shells, forgetLevels };
+  return { group, bridges, solids, forgetLevels };
 }
 
 interface OneBridge {
   readonly bridge: Bridge;
-  readonly shell: Mesh;
+  readonly solid: Mesh;
   readonly group: Group;
   readonly forgetLevels: () => void;
 }
@@ -336,6 +346,15 @@ export function bendForCrossing(footprint: BridgeFootprint): BridgeBend {
   return bridgeBend(shape);
 }
 
+/** The stones up close bent onto a bridge, a bit at a time, and their pictures with them; `null` if the park has gone meanwhile. */
+function* laidLater(bend: BridgeBend, gone: () => boolean): Slices<BufferGeometry | null> {
+  if (gone()) return null;
+  const geometry = yield* bendInSlices(yield* bridgeShellModelInSlices(), bend);
+  if (!gone()) return geometry;
+  geometry.dispose();
+  return null;
+}
+
 function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): OneBridge {
   const bend = bendForCrossing(footprint);
   const shape: BridgeShape = bend.shape;
@@ -347,23 +366,43 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
   const bridgeGroup = new Group();
   // The same name the invariants find this crossing's own group under.
   bridgeGroup.name = bridgeGroupName(crossing.railDistance);
-  const shell = new Mesh(bendGeometry(bridgeShellModel(), bend), bridgeShellMaterial());
-  shell.name = 'shell';
-  shell.castShadow = true;
-  shell.receiveShadow = true;
-  bridgeGroup.add(shell);
-  // And its far level, bent the same way: drawn instead of the model up close
-  // once the bridge is small in the picture (`bridgeLod.ts`), hidden until a
-  // frame chooses it. Never both at once, which the coplanar sweep — blind to
-  // `visible` — is told (`shownAlone`).
+  // First its far level: drawn instead of the model up close once the bridge is
+  // small in the picture (`bridgeLod.ts`), and for as long as that is all there
+  // is. It is what the bridge is solid as, too: the stones up close stand
+  // nowhere more than a centimetre outside it.
   const far = new Mesh(bendGeometry(bridgeShellFarModel(), bend), bridgeShellFarMaterial());
   far.name = 'shell-far';
   far.castShadow = true;
   far.receiveShadow = true;
   bridgeGroup.add(far);
-  shell.userData['shownAlone'] = { set: bridgeGroup.name, member: 'near' };
   far.userData['shownAlone'] = { set: bridgeGroup.name, member: 'far' };
-  const forgetLevels = addBridgeLevels(shell, far);
+  const levels = addBridgeLevels(far);
+  let gone = false;
+  const forgetLevels = (): void => {
+    gone = true;
+    levels.forget();
+  };
+  // And its stones up close, bent the same way. Never both at once, which the
+  // coplanar sweep — blind to `visible` — is told (`shownAlone`).
+  const stonesUpClose = (geometry: BufferGeometry): Mesh => {
+    const shell = new Mesh(geometry, bridgeShellMaterial());
+    shell.name = 'shell';
+    shell.castShadow = true;
+    shell.receiveShadow = true;
+    shell.userData['shownAlone'] = { set: bridgeGroup.name, member: 'near' };
+    bridgeGroup.add(shell);
+    return shell;
+  };
+  if (BRIDGE_NEAR_GLB.loaded) levels.nearIsHere(stonesUpClose(bendGeometry(bridgeShellModel(), bend)));
+  else {
+    BRIDGE_NEAR_GLB.whenHere(() => {
+      void inSlices(laidLater(bend, () => gone)).then((geometry) => {
+        if (!geometry) return;
+        const shell = stonesUpClose(geometry);
+        arrive(shell, { inPlaceOf: far, when: bridgeStonesDrawn, then: () => levels.nearIsHere(shell) });
+      });
+    });
+  }
 
   // --- the paving's lift ----------------------------------------------------
   const line = parapetLineOf(shape);
@@ -437,5 +476,5 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
     },
   };
 
-  return { bridge, shell, group: bridgeGroup, forgetLevels };
+  return { bridge, solid: far, group: bridgeGroup, forgetLevels };
 }

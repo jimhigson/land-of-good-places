@@ -121,6 +121,7 @@ import { PerfProbe, perfRequested } from './core/perfProbe';
 import { RevealHold, type ViewWarmup } from './core/viewWarmup';
 import { ShaderWarmup } from './boot/shaderWarmup';
 import { Arrivals } from './core/arrivals';
+import { runSlices } from './core/slices';
 import { CheckClock, checkClockRequested } from './core/checkClock';
 import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
 import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
@@ -259,6 +260,8 @@ const DOOR_WENT_THROUGH = 3;
  * Small, because these are frames she is playing in.
  */
 const LEFTOVER_WARMUP_BUDGET_MS = 2;
+/** Of a frame, for building what is fetched after the start (`core/slices.ts`). */
+const LATE_WORK_MS = 1.5;
 
 /**
  * Every pad button's action but `interact` (that one reaches the Cute-o-dex
@@ -3994,7 +3997,10 @@ export class Game {
     }
     this.owlFade?.apply(this.drawnEye);
     // Not while a cover is up: nobody sees it come, and the cover's own work comes first.
-    if (this.parkWarmup.readyToDraw && !this.miniGames.hidesPark && !this.revealHold.holding) this.arrivals.update(tick.dt);
+    if (this.parkWarmup.readyToDraw && !this.miniGames.hidesPark && !this.revealHold.holding) {
+      runSlices(LATE_WORK_MS);
+      this.arrivals.update(tick.dt);
+    }
     this.perfProbe?.attribution.renderBegin();
     this.render();
     this.perfProbe?.attribution.renderEnd();

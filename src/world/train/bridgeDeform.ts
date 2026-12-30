@@ -42,6 +42,7 @@ import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import type { BridgeShape } from './bridgeShape';
 import { ARCH_SPAN_HALF, BRIDGE_FOUNDATION, COPING_LIFT, parapetLineOf } from './bridgeShape';
 import { BRIDGE_ROAD_BED_DROP } from './clearance';
+import { atOnce, type Slices } from '../../core/slices';
 import { scratchGeo } from '../geo';
 import { upAt } from '../terrain';
 import {
@@ -339,52 +340,72 @@ export function bridgeBend(shape: BridgeShape): BridgeBend {
  * `bridgeShellModel`) share one here.
  */
 export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeometry {
+  return atOnce(bendInSlices(model, bend));
+}
+
+/** Corners bent, or faces measured, between two looks at the clock. */
+const AT_A_TIME = 256;
+
+/** Which corners of a model go together, whatever it is bent onto. */
+interface Together {
+  /** The first corner at the same place as this one: itself, if it is the first. */
+  readonly twin: Uint32Array;
+  /** Its smoothing group: copies of one point in one fan of the model. */
+  readonly group: Uint32Array;
+  readonly groups: number;
+}
+
+const togetherOf = new WeakMap<BufferGeometry, Together>();
+
+function* together(model: BufferGeometry): Slices<Together> {
+  const known = togetherOf.get(model);
+  if (known) return known;
   const position = model.getAttribute('position');
   const fan = model.getAttribute('fan');
-  const index = model.getIndex();
-  if (!position || !fan || !index) throw new Error('bridgeDeform: the bridge model has no positions, smoothing fans or index.');
   const count = position.count;
-  const out = new Float32Array(count * 3);
-  const keyOf = (x: number, y: number, z: number): string => `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
-  const done = new Map<string, number>();
-  const scratch = new Vector3();
+  const twin = new Uint32Array(count);
+  const group = new Uint32Array(count);
+  const places = new Map<string, number>();
+  const groups = new Map<number, number>();
   for (let i = 0; i < count; i += 1) {
-    const x = position.getX(i);
-    const y = position.getY(i);
-    const z = position.getZ(i);
-    const key = keyOf(x, y, z);
-    const twin = done.get(key);
-    if (twin !== undefined) {
-      out[i * 3] = out[twin * 3] as number;
-      out[i * 3 + 1] = out[twin * 3 + 1] as number;
-      out[i * 3 + 2] = out[twin * 3 + 2] as number;
-      continue;
-    }
-    bend.point(x, y, z, scratch);
-    out[i * 3] = scratch.x;
-    out[i * 3 + 1] = scratch.y;
-    out[i * 3 + 2] = scratch.z;
-    done.set(key, i);
-  }
-
-  // Smoothing groups: copies of one point in one fan of the model.
-  const group = new Int32Array(count);
-  const groups = new Map<string, number>();
-  for (let i = 0; i < count; i += 1) {
-    const key = `${keyOf(position.getX(i), position.getY(i), position.getZ(i))}|${fan.getX(i)}`;
-    let g = groups.get(key);
-    if (g === undefined) {
-      g = groups.size;
-      groups.set(key, g);
-    }
+    if (i % AT_A_TIME === AT_A_TIME - 1) yield;
+    const key = `${Math.round(position.getX(i) * 1e4)},${Math.round(position.getY(i) * 1e4)},${Math.round(position.getZ(i) * 1e4)}`;
+    let first = places.get(key);
+    if (first === undefined) places.set(key, (first = i));
+    twin[i] = first;
+    const inFan = first * 256 + fan.getX(i);
+    let g = groups.get(inFan);
+    if (g === undefined) groups.set(inFan, (g = groups.size));
     group[i] = g;
   }
-  const sums = new Float64Array(groups.size * 3);
+  const found = { twin, group, groups: groups.size };
+  togetherOf.set(model, found);
+  return found;
+}
+
+/** {@link bendGeometry}, a bit at a time. */
+export function* bendInSlices(model: BufferGeometry, bend: BridgeBend): Slices<BufferGeometry> {
+  const position = model.getAttribute('position');
+  const index = model.getIndex();
+  if (!position || !model.getAttribute('fan') || !index) throw new Error('bridgeDeform: the bridge model has no positions, smoothing fans or index.');
+  const { twin, group, groups } = yield* together(model);
+  const count = position.count;
+  const out = new Float32Array(count * 3);
+  const scratch = new Vector3();
+  for (let i = 0; i < count; i += 1) {
+    if (i % AT_A_TIME === AT_A_TIME - 1) yield;
+    const first = twin[i] as number;
+    if (first !== i) out.copyWithin(i * 3, first * 3, first * 3 + 3);
+    else bend.point(position.getX(i), position.getY(i), position.getZ(i), scratch).toArray(out, i * 3);
+  }
+
+  const sums = new Float64Array(groups * 3);
   const a = new Vector3();
   const b = new Vector3();
   const c = new Vector3();
   const idx = index.array;
   for (let t = 0; t < idx.length; t += 3) {
+    if (t % (AT_A_TIME * 3) === 0) yield;
     const i0 = idx[t] as number;
     const i1 = idx[t + 1] as number;
     const i2 = idx[t + 2] as number;
@@ -401,6 +422,7 @@ export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeo
   }
   const normals = new Float32Array(count * 3);
   for (let i = 0; i < count; i += 1) {
+    if (i % AT_A_TIME === AT_A_TIME - 1) yield;
     const g = (group[i] as number) * 3;
     a.set(sums[g] as number, sums[g + 1] as number, sums[g + 2] as number);
     // A fan with no area at all (never, in a closed model): the ground's up
@@ -412,6 +434,7 @@ export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeo
     normals[i * 3 + 2] = a.z;
   }
 
+  yield;
   const bent = new BufferGeometry();
   bent.setAttribute('position', new BufferAttribute(out, 3));
   bent.setAttribute('normal', new BufferAttribute(normals, 3));
@@ -422,6 +445,7 @@ export function bendGeometry(model: BufferGeometry, bend: BridgeBend): BufferGeo
     if (attribute) bent.setAttribute(name, attribute.clone());
   }
   bent.setIndex(index.clone());
+  yield;
   bent.computeBoundingSphere();
   bent.computeBoundingBox();
   return bent;

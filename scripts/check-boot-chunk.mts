@@ -213,6 +213,7 @@ const LAZY_MODULES = [
  * own (`src/startParts.ts`), or after it (`src/world/laterParts.ts`).
  */
 const LAZY_MODELS = [
+  'bridgeNear.glb',
   'arcade.glb',
   'arcadeRoom.glb',
   'castle.glb',

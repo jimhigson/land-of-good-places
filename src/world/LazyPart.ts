@@ -154,6 +154,8 @@ export class LazyPart<T> {
   private readonly refetch: ((attempt: number, quiet: boolean) => Promise<T>) | null;
   private readonly quickRetryMs: readonly number[];
   private value: T | null = null;
+  /** {@link whenHere}. */
+  private readonly waiting: (() => void)[] = [];
   private pending: Promise<T> | null = null;
   /**
    * The fetch itself, without the deadline — **kept when the deadline gives up
@@ -182,6 +184,22 @@ export class LazyPart<T> {
   /** The module, once it is here; `null` until then. */
   get loaded(): T | null {
     return this.value;
+  }
+
+  /**
+   * Calls `then` once it is here, at once if it is, and does not ask
+   * for it: for what is fetched after the start in its own turn
+   * (`laterParts.ts`).
+   */
+  whenHere(then: () => void): void {
+    if (this.value) then();
+    else this.waiting.push(then);
+  }
+
+  private here(value: T): void {
+    if (this.value) return;
+    this.value = value;
+    for (const then of this.waiting.splice(0)) then();
   }
 
   /** Is it on its way, or lately failed and not to be asked for again yet? For a caller that asks every frame. */
@@ -235,7 +253,7 @@ export class LazyPart<T> {
       started.then(
         (value) => {
           fetching -= 1;
-          this.value = value;
+          this.here(value);
           if (this.inflight === started) this.inflight = null;
           watcher?.(this.name, 'loaded');
         },
@@ -260,7 +278,7 @@ export class LazyPart<T> {
       .finally(() => clearTimeout(timer))
       .then(
         (value) => {
-          this.value = value;
+          this.here(value);
           this.pending = null;
           return value;
         },
@@ -289,6 +307,6 @@ export class LazyPart<T> {
 
   /** Hands over a module imported statically — Node's checks, which build every room up front. */
   provide(value: T): void {
-    this.value = value;
+    this.here(value);
   }
 }

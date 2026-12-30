@@ -14,7 +14,10 @@
  * - a pair of glasses that lands on her while she is in the picture fades in,
  *   through values in between, with its line and its shadow, and nothing of the
  *   fade is left on it; a pair out of the picture is simply there;
- * - no frame that is drawn meanwhile has to make a shader.
+ * - no frame that is drawn meanwhile has to make a shader;
+ * - a bridge she stands on is there and solid before its stones up close have
+ *   come, and while they come: every frame draws one level or the other whole,
+ *   and the far one is dissolved off the stones.
  *
  * `LATE_PARTS_BREAK=early|pop` breaks it on purpose: a late model asked for with
  * the start, and things shown the moment they land.
@@ -54,6 +57,19 @@ interface Peek {
     parkWarmup: { readyToDraw: boolean };
   };
   late: { here: Part; away: Part; seen: Sample[]; unseen: Sample[]; made: number; frames: number };
+}
+
+interface Level {
+  readonly name: string;
+  readonly visible: boolean;
+  readonly material: { readonly opacity: number; readonly alphaHash: boolean };
+}
+interface Bridges {
+  game: Peek['game'] & {
+    player: { position: { y: number } };
+    world: { train: { group: { getObjectByName(name: string): { children: { children: Level[] }[] } | undefined } } };
+  };
+  levels: { near: boolean | null; far: boolean; opacity: number; dissolving: boolean; feet: number; made: number }[];
 }
 
 const problems: string[] = [];
@@ -96,7 +112,7 @@ try {
       await route.continue();
     },
   );
-  if (breakMode === 'early') await page.addInitScript((model) => void fetch(`/src/art/assets/${model}`), late[1]!);
+  if (breakMode === 'early') await page.addInitScript((model) => void fetch(`/src/art/assets/${model}`), late.at(-1)!);
 
   await page.goto(`${BASE}/spawn?pos=0,60&seed=${CANONICAL_PARK_SEED}`);
   await page.waitForFunction(
@@ -183,6 +199,72 @@ try {
   say(unseen.length > 0 && unseen.every(({ shown, dissolving }) => !(shown && dissolving)), `out of the picture they are simply there (${unseen.length} frames looked at)`);
   say(made === 0, `no frame drawn meanwhile made a shader (${made} made, ${frames} frames)`);
   say(complaints.length === 0, `no error on the page${complaints.length ? `: ${complaints[0]}` : ''}`);
+  await page.close();
+
+  // ------------------------------------------------ a bridge and its stones
+  const other = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  other.on('pageerror', (error) => complaints.push(String(error)));
+  let letTheStonesCome = (): void => undefined;
+  const stonesAllowed = new Promise<void>((resolve) => (letTheStonesCome = resolve));
+  await other.route(
+    (url) => nameOf(url.href) === 'bridgeNear.glb' && !url.search.includes('url'),
+    async (route) => {
+      await stonesAllowed;
+      await route.continue();
+    },
+  );
+  await other.goto(`${BASE}/bridge?seed=${CANONICAL_PARK_SEED}`);
+  await other.waitForFunction(
+    () => {
+      const { game } = window as unknown as Partial<Bridges>;
+      return game?.parkWarmup.readyToDraw === true && document.querySelector<HTMLElement>('#ui-root')?.style.visibility !== 'hidden';
+    },
+    null,
+    { timeout: SOON_MS },
+  );
+  await other.evaluate((pop) => {
+    const peek = window as unknown as Bridges;
+    const { game } = peek;
+    if (pop) game.arrivals.update = function () {
+      while (this.count > 0) this.finish(0);
+    };
+    peek.levels = [];
+    const { renderer } = game.engine;
+    const render = renderer.render;
+    let made = 0;
+    renderer.render = function (...args) {
+      const before = renderer.info.programs.length;
+      render.apply(this, args);
+      made += renderer.info.programs.length - before;
+    };
+    const look = (): void => {
+      const group = game.world.train.group.getObjectByName('railway-bridges')!.children[0]!;
+      const far = group.children.find(({ name }) => name === 'shell-far')!;
+      const near = group.children.find(({ name }) => name === 'shell');
+      peek.levels.push({ near: near ? near.visible : null, far: far.visible, opacity: far.material.opacity, dissolving: far.material.alphaHash, feet: game.player.position.y, made });
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  }, breakMode === 'pop');
+  await other.waitForTimeout(1_000);
+  const before = await other.evaluate(() => (window as unknown as Bridges).levels.at(-1)!);
+  say(before.near === null && before.far && !before.dissolving, 'control: the bridge is there, and its stones up close are not yet');
+  letTheStonesCome();
+  await other.waitForFunction(() => {
+    const { levels, game } = window as unknown as Bridges;
+    const last = levels.at(-1)!;
+    return last.near === true && !last.far && game.arrivals.count === 0;
+  }, null, { timeout: SOON_MS });
+  await other.waitForTimeout(500);
+  const levels = await other.evaluate(() => (window as unknown as Bridges).levels);
+  say(levels.every(({ near, far, dissolving }) => (far && !dissolving) || near === true), `there is a whole bridge on every frame (${levels.length} looked at)`);
+  const going = levels.filter(({ near, far, dissolving, opacity }) => near && far && dissolving && opacity > 0.01 && opacity < 0.99);
+  say(going.length >= 3 && going.every(({ opacity }, i) => i === 0 || opacity <= going[i - 1]!.opacity), `the far level is dissolved off the stones (${going.length} frames in between)`);
+  const heights = levels.map(({ feet }) => feet);
+  const moved = Math.max(...heights) - Math.min(...heights);
+  say(moved < 0.01, `and she stands still on it throughout (${(moved * 1000).toFixed(1)} mm)`);
+  say(levels.at(-1)!.made === 0, `no frame drawn meanwhile made a shader (${levels.at(-1)!.made} made)`);
+  say(complaints.length === 0, `no error on that page${complaints.length ? `: ${complaints[0]}` : ''}`);
 } finally {
   await browser.close();
 }
