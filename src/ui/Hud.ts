@@ -202,7 +202,7 @@ export class Hud {
 
   /** On a ride the selfie button may be there by itself (Jim, 30 Dec 2026), and nothing else of the row with it. */
   private showRow(): void {
-    const alone = !this.menuAvailable && this.selfieAvailable;
+    const alone = !this.menuAvailable && this.selfiePill !== null && this.selfieAvailable;
     this.menu.style.display = this.menuAvailable || alone ? '' : 'none';
     this.bar.classList.toggle('hud-bar--selfie', alone);
   }

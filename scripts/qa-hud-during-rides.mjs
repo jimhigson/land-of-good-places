@@ -62,7 +62,7 @@ async function state(page) {
       return {
         riding: g?.player?.riding ?? null,
         nextDay: vis('.pill--next-day'),
-        mapPill: vis('.pill--map'),
+        mapPill: vis('.pill--map:not(.pill--selfie)'),
       };
     },
     [VIS],
