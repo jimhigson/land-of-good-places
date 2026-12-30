@@ -1358,7 +1358,7 @@ function runHugsPaving(run: WallRun): boolean {
  * {@link BENCH_CANDIDATES} are raised to match, because Jim asked for the same
  * number of walls in better places, not for fewer walls.
  */
-function pickBorderAnchor(rng: Rng): BorderAnchor | null {
+function pickBorderAnchor(rng: Rng, flush: boolean): BorderAnchor | null {
   const segments = pathBorderSegments();
   if (segments.length === 0) return null;
 
@@ -1396,7 +1396,10 @@ function pickBorderAnchor(rng: Rng): BorderAnchor | null {
   // places". The top scales with `seg.halfWidth`, so a wall beside the 3.6 m
   // main loop may sit further out than one beside a 2.6 m spur, and no two
   // walls in the park share one typed stand-off distance.
-  const offset = rng.range(0, seg.halfWidth * PATH_BORDER_OFFSET_PATH_WIDTHS);
+  // Every other candidate stands against the kerb itself: left to the draw, a
+  // park of few walls could end up with hardly one flush (seed 5 on low hills).
+  const verge = rng.range(0, seg.halfWidth * PATH_BORDER_OFFSET_PATH_WIDTHS);
+  const offset = flush ? 0 : verge;
   const distance = seg.halfWidth + WALL_PAVING_CLEARANCE + offset;
   const x = px + Math.cos(perp) * side * distance;
   const z = pz + Math.sin(perp) * side * distance;
@@ -1466,7 +1469,7 @@ function generateWallMaze(placed: WallRun[]): WallRun[] {
     // depending on which test refused it, which is precisely how a longer path
     // spur used to relocate a garden wall onto an unrelated kiosk's doorstep.
     const rng = candidateRng(MAZE_SALT, attempts);
-    const anchor = pickBorderAnchor(rng);
+    const anchor = pickBorderAnchor(rng, attempts % 2 === 0);
     if (!anchor) continue;
     const { x: cx, z: cz, axisYaw, outward } = anchor;
     if (cornerPoints.some(([px, pz]) => Math.hypot(cx - px, cz - pz) < MAZE_CORNER_APART)) {
@@ -1588,7 +1591,7 @@ function generateStoneRuns(placed: WallRun[]): WallRun[] {
     // random `rng.range(0, Math.PI)` yaw this used to roll, which is exactly
     // what put stonework at nonsensical diagonal angles out among the bushes
     // with nothing to do with anything nearby.
-    const anchor = pickBorderAnchor(bench);
+    const anchor = pickBorderAnchor(bench, attempt % 2 === 0);
     if (!anchor) continue;
     const { x: cx, z: cz, axisYaw } = anchor;
     // Density, the same way the maze does it — see {@link BENCH_SPREAD}. Only

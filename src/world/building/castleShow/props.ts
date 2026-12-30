@@ -2,6 +2,7 @@ import { BufferAttribute, Color, Matrix4, type BufferGeometry } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import castleShowUrl from '../../../art/assets/castleShow.glb?later&url';
 import { expandQuantizedPart, readGlbParts } from '../../../art/style/glb';
+import { farLevels } from '../../../core/detail';
 import { modelPart } from '../../../core/modelFile';
 import { SHOW_COLOURS, type ShowColour } from './colours';
 
@@ -46,5 +47,5 @@ export function showPart(name: string, takes: (colour: ShowColour) => boolean, c
   if (!parts?.length) throw new Error(`castleShow.glb has no such part of '${name}': run \`pnpm run sculpt:castle-show\``);
   const joined = mergeGeometries(parts.map(({ colour, geometry }) => painted(geometry.clone(), colour === 'cloth' ? cloth : SHOW_COLOURS[colour])));
   if (!joined) throw new Error(`castleShow.glb: the parts of '${name}' do not join`);
-  return joined;
+  return farLevels(joined);
 }

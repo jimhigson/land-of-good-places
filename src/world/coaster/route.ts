@@ -416,6 +416,25 @@ export interface CoasterBriefs extends CoasterBriefPair {
   readonly rescue: () => CoasterBriefPair;
 }
 
+/** Whether the track `d` along, at `point`, is too near the ground for anywhere but its station, said. */
+function tooLowAt(route: CoasterRoute, d: number, point: Vector3): string | null {
+  const above = point.y - terrainHeight(point.x, point.z);
+  const toStation = Math.min(Math.abs(d - route.stationDistance), route.length - Math.abs(d - route.stationDistance));
+  if (toStation < STATION_FLAT + STATION_RAMP + 4 || above >= CRUISE_FLOOR - 1.2) return null;
+  return `coaster at ${d.toFixed(0)} m is only ${above.toFixed(1)} m above ground outside the station window`;
+}
+
+/** The first place the ride is too low over the ground as it is now shaped, or null: {@link checkCoasterClearances}' rule, for the generator to ask before anything is built. */
+export function cruiserTooLow(route: CoasterRoute): string | null {
+  const point = new Vector3();
+  for (let d = 0; d < route.length; d += 2) {
+    route.pointAt(d, point);
+    const low = tooLowAt(route, d, point);
+    if (low) return low;
+  }
+  return null;
+}
+
 /**
  * Boot assert (the claim-versus-fact rule): cruise really clears, the station
  * segment really is low, the loop really goes round the ferris wheel rather
@@ -449,18 +468,8 @@ export function checkCoasterClearances(
   const worst = new Map<string, number>();
   for (let d = 0; d < route.length; d += 2) {
     route.pointAt(d, point);
-    const above = point.y - terrainHeight(point.x, point.z);
-    const nearStation =
-      Math.min(
-        Math.abs(d - route.stationDistance),
-        route.length - Math.abs(d - route.stationDistance),
-      ) <
-      STATION_FLAT + STATION_RAMP + 4;
-    if (!nearStation && above < CRUISE_FLOOR - 1.2) {
-      complaints.push(
-        `coaster at ${d.toFixed(0)} m is only ${above.toFixed(1)} m above ground outside the station window`,
-      );
-    }
+    const low = tooLowAt(route, d, point);
+    if (low) complaints.push(low);
     const train = trainPointNear(point.x, point.z);
     if (train.distance < 3 && point.y - train.y < RAIL_OVER_RAIL_AIR) {
       complaints.push(

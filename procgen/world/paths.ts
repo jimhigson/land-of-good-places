@@ -45,6 +45,7 @@ import { JUNCTION_SNAP, PLAZA, curvePoints, drawnCurveOf, latticeStateSnapshot, 
  * which keeps the path types, the paving state the drawing reads and the
  * drawing itself. Build-time only (`docs/design/PREBUILT-PARKS.md`).
  */
+import { FOUNTAIN_RIM_RADIUS } from '../../src/world/Fountain';
 import { registerPlanCache } from '../../src/boot/planCaches';
 
 // ------------------------------------------------------------ search caches
@@ -2109,18 +2110,19 @@ function latticeEdgeKey(a: number, b: number): string {
 }
 
 
+/** Is the fountain's middle nearer than `reach` to the segment from `a` to `b`? */
+function fountainWithin([ax, az]: readonly [number, number], [bx, bz]: readonly [number, number], reach: number): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const t = Math.max(0, Math.min(1, ((PLAZA.x - ax) * dx + (PLAZA.z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(PLAZA.x - (ax + dx * t), PLAZA.z - (az + dz * t)) < reach;
+}
+
 /** True if the segment keeps genuinely clear of the statue circle — streets
  * never cut through the ring's own ground (the plaza and statue live there,
  * and the ring must stay a clean circle with exactly four compass taps). */
 function segmentClearOfRing(ax: number, az: number, bx: number, bz: number): boolean {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const lengthSq = dx * dx + dz * dz;
-  const t =
-    lengthSq > 1e-9
-      ? Math.max(0, Math.min(1, ((PLAZA.x - ax) * dx + (PLAZA.z - az) * dz) / lengthSq))
-      : 0;
-  return Math.hypot(PLAZA.x - (ax + dx * t), PLAZA.z - (az + dz * t)) >= RING_RADIUS + 0.5;
+  return !fountainWithin([ax, az], [bx, bz], RING_RADIUS + 0.5);
 }
 
 
@@ -5278,6 +5280,12 @@ function chooseConnector(
     // desire street whose junctions both snapped to the same spot on the
     // network, as `desire-10` did on seed 2 restart 8 of the combined layout.
     if (!drawnCurveOf({ name: candidateName, width: CONNECTOR_WIDTH, closed: false, points })) return 'draws nothing';
+    // The continuous router and the short leg steer round plots, and the
+    // fountain is none (its square is paving): on seed 5 restart 18, with the
+    // hills 6 m high, a connector ran straight through the water.
+    if (points.some(([x, z], i) => i > 0 && fountainWithin(points[i - 1]!, [x, z], FOUNTAIN_RIM_RADIUS + CONNECTOR_WIDTH / 2))) {
+      return 'goes through the fountain';
+    }
     // A doorstep-to-doorstep link (the ferris wheel and its own kiosk are
     // 2.3 m apart) is exempt from the corridor screen: both ends' spurs
     // already carry lamps there, so the marginal lamp risk is nil, while a

@@ -59,6 +59,9 @@ import { offeredParkFile, parkFileMissingReason } from './prebuilt/parkFileStore
 import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { parkSolver, type PlanSolverRun } from './prebuilt/solverPort';
 import { readCruiser, readCrossings, readLayout, readPathGraph, readRailRaceBars, readSlide, readTrain, type ParkFile, PARK_FILE_FEATURES } from './prebuilt/parkFile';
+import { shapeGround, type Land } from './hills';
+import { PARK_BOUNDARY, terrainEdgeRadius } from './boundary';
+import { padsOfLayout, padsOfStations, pathBed, railwayBed } from './groundPads';
 import { parkFileProblem } from './prebuilt/plainData';
 
 export interface TrainDecision {
@@ -169,19 +172,72 @@ export function worldPlanClaims(): GroundClaims {
   return solvedClaims.copy();
 }
 
-export function setLayout(layout: ParkLayout): void {
+/** The land the park is on: walked on to a little past its wall, drawn to the terrain disc's rim. */
+const theLand = (): Land => ({ walkedOn: (x, z) => PARK_BOUNDARY.distanceToEdge(x, z) > -4, rim: terrainEdgeRadius() });
+
+/** Decisions the ground follows. */
+type ToTry = Partial<Pick<PlanState, 'layout' | 'train' | 'pathGraph'>>;
+
+/**
+ * **Shapes the ground for what is decided so far** (`hills.ts`): every plot's
+ * level pad, the platforms' and the railway's bed once there is a railway, the
+ * paths' beds once there are paths, and the bare hills before any. So whatever is chosen next is chosen on the
+ * ground as it will be.
+ */
+function shapeForDecisions({ layout = state.layout, train = state.train, pathGraph: graph = state.pathGraph }: ToTry = {}): void {
+  if (!layout) return shapeGround([], [], theLand());
+  shapeGround(
+    [...padsOfLayout(layout), ...(train ? padsOfStations(train.stations) : [])],
+    [...(train ? [railwayBed(train.route)] : []), ...(graph?.edges ?? []).map((edge) => pathBed(edge.route))],
+    theLand(),
+  );
+}
+
+/**
+ * The ground with a decision not taken yet, for the search to judge before it
+ * takes it; with none, as it is decided so far. {@link setPathGraph} or {@link clearPlanDecision}
+ * follows and says what it is to be.
+ */
+export function shapeGroundToTry(tried: ToTry = {}): void {
+  shapeForDecisions(tried);
+}
+
+/**
+ * Records the layout and shapes the ground for it, before anything asks how
+ * high the ground is. A park read from its file has everything graded in the
+ * one go, for the same ground its search ended with.
+ */
+export function setLayout(layout: ParkLayout, file: ParkFile | null = null): void {
   state.layout = layout;
+  if (file) {
+    const { graph } = readPathGraph(file.features.pathGraph);
+    const train = readTrain(file.features.train);
+    shapeGround(
+      [...padsOfLayout(layout), ...padsOfStations(train.stations)],
+      [railwayBed(train.route), ...graph.edges.map((edge) => pathBed(edge.route))],
+      theLand(),
+    );
+  } else {
+    shapeForDecisions();
+  }
   bindCastlePlacement(layout);
 }
 
 export function setPathGraph(graph: PathGraph): void {
   state.pathGraph = graph;
   state.pathLattice = latticeStateSnapshot();
+  if (!hydrateFrom) shapeForDecisions();
 }
 
 /** Record a decision the plan search made (`procgen/world/planSolver.ts`). */
 export function setPlanDecision<K extends 'cruiser' | 'train' | 'railRaceBars' | 'slide' | 'crossings'>(key: K, value: NonNullable<PlanState[K]>): void {
   state[key] = value;
+  if (key === 'train') shapeForDecisions();
+}
+
+/** What the plan search has decided of `key`, or nothing yet; {@link planPart} is for whoever cannot do without it. */
+export function decidedSoFar<K extends keyof PlanState>(key: K): PlanState[K] {
+  return state[key];
 }
 
 /** Forget a decision the plan search has withdrawn. */
@@ -191,6 +247,7 @@ export function clearPlanDecision(key: keyof PlanState): void {
     delete state.pathLattice;
     resetPathsState();
   }
+  if (key === 'layout' || key === 'pathGraph' || key === 'train') shapeForDecisions();
 }
 
 /**
@@ -201,7 +258,7 @@ export function clearPlanDecision(key: keyof PlanState): void {
 function hydrateFeature(feature: string, file: ParkFile): FeatureContribution {
   switch (feature) {
     case 'layout':
-      setLayout(readLayout(file.features.layout));
+      setLayout(readLayout(file.features.layout), file);
       break;
     case 'cruiser':
       state.cruiser = readCruiser(file.features.cruiser);
@@ -230,6 +287,13 @@ function hydrateFeature(feature: string, file: ParkFile): FeatureContribution {
     default:
       throw new ParkUnavailable(PARK_SEED_ASKED, `its park file names a plan feature this game does not know: '${feature}'`);
   }
+  return { claims: [] };
+}
+
+/** One decision of a park file, set in a plan that is being searched (`scripts/lib/replayedPlan.mts`). */
+export function replayDecision(feature: string, file: ParkFile): FeatureContribution {
+  if (feature !== 'layout') return hydrateFeature(feature, file);
+  setLayout(readLayout(file.features.layout));
   return { claims: [] };
 }
 

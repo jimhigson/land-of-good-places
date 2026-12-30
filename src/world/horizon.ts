@@ -1,6 +1,8 @@
 import type { Vector3 } from 'three';
 import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
-import { GROUND_WAVE_MAX_DIP } from './terrain';
+import { terrainEdgeRadius } from './boundary';
+import { groundShaped, LATTICE_REACH } from './hills';
+import { GROUND_WAVE_MAX_DIP, terrainHeight } from './terrain';
 import { isOutdoors } from './up';
 
 /**
@@ -37,6 +39,14 @@ import { isOutdoors } from './up';
  * one over the sphere. So the occluding ball here is that much smaller than the
  * planet: what it hides, the real grass hides too, everywhere.
  *
+ * ## And the hills hide more
+ *
+ * The hills go {@link GROUND_WAVE_MAX_DIP} either side of the sphere, so a ball
+ * under every hollow hides little: it left a third more of the park in the
+ * picture than the old, flat ground did. What the ball lets by is asked of the
+ * ground itself, by the {@link Skyline}: how high the grass stands, seen from
+ * the eye, before each distance each way she looks.
+ *
  * ## Outdoors only
  *
  * Interiors are disjoint spaces hundreds of metres from the park
@@ -48,7 +58,7 @@ import { isOutdoors } from './up';
 export const HORIZON_OCCLUDER_RADIUS = PLANET_RADIUS - GROUND_WAVE_MAX_DIP;
 
 /** Floats per item in a {@link writeHorizonItem} record. */
-export const HORIZON_ITEM_STRIDE = 5;
+export const HORIZON_ITEM_STRIDE = 7;
 
 /**
  * Writes the part of the test that belongs to the item alone — its direction
@@ -167,10 +177,159 @@ function writeCap(out: Float64Array, at: number, ux: number, uy: number, uz: num
   out[at + 2] = uz;
   out[at + 3] = cosS * c - s * sinC;
   out[at + 4] = s * c + cosS * sinC;
+  out[at + 5] = Math.atan2(s, cosS);
+  out[at + 6] = top;
 }
 
 /** A cosine no real angle has: marks an item the horizon never hides. */
 const NEVER = 2;
+
+/** The ground's distance from the centre by direction, in squares of this side laid on the sphere in plan; metres. */
+const CELL = 2;
+/** How far from the middle the cells go, in plan. */
+const KNOWN = LATTICE_REACH - 4 * CELL;
+const CELLS_HALF = Math.ceil(KNOWN / CELL) + 1;
+const CELLS_ACROSS = 2 * CELLS_HALF;
+
+/** The lowest the ground is in each cell, or 0 past the drawn terrain's rim: the far ground is drawn more coarsely than it is known, and hides nothing. Made again when the ground is shaped again. */
+let lowest: Float32Array | null = null;
+let lowestShaping = -1;
+function lowestGround(): Float32Array {
+  if (lowest && lowestShaping === groundShaped()) return lowest;
+  const across = CELLS_ACROSS + 1;
+  const corners = new Float32Array(across * across);
+  for (let j = 0; j < across; j += 1) {
+    for (let i = 0; i < across; i += 1) {
+      const x = (i - CELLS_HALF) * CELL;
+      const z = (j - CELLS_HALF) * CELL;
+      // Out along this direction to the ground, which is not in the column it starts in.
+      let radius = PLANET_RADIUS;
+      for (let pass = 0; pass < 3; pass += 1) {
+        const k = radius / PLANET_RADIUS;
+        const y = terrainHeight(x * k, z * k) - PLANET_CENTRE_WORLD_Y;
+        radius = Math.sqrt(x * k * x * k + z * k * z * k + y * y);
+      }
+      corners[j * across + i] = radius;
+    }
+  }
+  const cells = new Float32Array(CELLS_ACROSS * CELLS_ACROSS);
+  const rim = Math.min(KNOWN, terrainEdgeRadius() - 2 * CELL);
+  for (let j = 0; j < CELLS_ACROSS; j += 1) {
+    for (let i = 0; i < CELLS_ACROSS; i += 1) {
+      if (Math.hypot(i + 0.5 - CELLS_HALF, j + 0.5 - CELLS_HALF) * CELL > rim) continue; // flat-ok: cells laid out in plan
+      const at = j * across + i;
+      cells[j * CELLS_ACROSS + i] = Math.min(corners[at]!, corners[at + 1]!, corners[at + across]!, corners[at + across + 1]!);
+    }
+  }
+  lowestShaping = groundShaped();
+  return (lowest = cells);
+}
+
+/** Ways round the eye the ground is looked along, and steps of {@link STEP} metres along each. */
+const WAYS = 360;
+const STEPS = 40;
+const STEP = 4;
+/** Metres the ground is taken to be lower than it is, for what is between the places it is looked at. */
+const SLACK = 0.3;
+
+/**
+ * **The grass as the eye sees it**: each way round, how high it stands up to
+ * each distance (a slope: up over along, in the eye's own upright frame). A way
+ * is worked out when something that way is first asked of.
+ *
+ * An item is behind the grass when its top is lower than the grass before it is,
+ * over its whole width. It is taken as widely as its cap reaches and as high as
+ * its top, and the grass only where it was looked at, so what is hidden here is
+ * hidden from her.
+ */
+class Skyline {
+  private readonly slopes = new Float32Array(WAYS * STEPS);
+  private readonly known = new Uint8Array(WAYS);
+  private ground: Float32Array | null = null;
+  private readonly eye = [0, 1, 0, 0];
+  /** Two ways square to the eye's up, and to each other. */
+  private readonly a = [1, 0, 0];
+  private readonly b = [0, 0, 1];
+
+  set(ex: number, ey: number, ez: number, distance: number): void {
+    const { eye, a, b } = this;
+    eye[0] = ex;
+    eye[1] = ey;
+    eye[2] = ez;
+    eye[3] = distance;
+    this.known.fill(0);
+    this.ground = lowestGround();
+    // Under the grass (in a tunnel, or swung through a bank) there is no skyline.
+    const here = this.groundAlong(ex, ey, ez);
+    if (!(here > 0 && distance > here + SLACK)) this.ground = null;
+    const l = Math.sqrt(ex * ex + ey * ey);
+    a[0] = ey / l;
+    a[1] = -ex / l;
+    a[2] = 0;
+    b[0] = -a[1]! * ez;
+    b[1] = a[0]! * ez;
+    b[2] = ex * a[1]! - ey * a[0]!;
+  }
+
+  /** The ground's distance from the centre in a direction, or 0 where it is not known. */
+  private groundAlong(dx: number, dy: number, dz: number): number {
+    if (dy <= 0) return 0;
+    const x = dx * PLANET_RADIUS;
+    const z = dz * PLANET_RADIUS;
+    if (x * x + z * z > KNOWN * KNOWN) return 0;
+    return this.ground![(Math.floor(z / CELL) + CELLS_HALF) * CELLS_ACROSS + Math.floor(x / CELL) + CELLS_HALF]!;
+  }
+
+  private look(way: number): void {
+    this.known[way] = 1;
+    const { eye, a, b } = this;
+    const turn = (way / WAYS) * 2 * Math.PI;
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    const wx = a[0]! * c + b[0]! * s;
+    const wy = a[1]! * c + b[1]! * s;
+    const wz = a[2]! * c + b[2]! * s;
+    let highest = -Infinity;
+    for (let step = 0; step < STEPS; step += 1) {
+      const cos = COS_AT[step]!;
+      const sin = SIN_AT[step]!;
+      const ground = this.groundAlong(eye[0]! * cos + wx * sin, eye[1]! * cos + wy * sin, eye[2]! * cos + wz * sin);
+      if (ground > 0) highest = Math.max(highest, (cos - eye[3]! / (ground - SLACK)) / sin);
+      this.slopes[way * STEPS + step] = highest;
+    }
+  }
+
+  /** `cosAngle`: of the angle at the centre between the eye and the item's cap. */
+  hides(items: Float64Array, at: number, cosAngle: number): boolean {
+    if (!this.ground) return false;
+    const ux = items[at]!;
+    const uy = items[at + 1]!;
+    const uz = items[at + 2]!;
+    const half = items[at + 5]!;
+    const top = items[at + 6]!;
+    const { eye, a, b } = this;
+    const angle = Math.acos(Math.min(1, cosAngle));
+    const near = angle - half;
+    const step = Math.min(STEPS - 1, Math.floor((near * PLANET_RADIUS) / STEP) - 1);
+    if (step < 0) return false;
+    // Sunk in the ground (a ball pit's ball): seen down through the hole it is in.
+    if (!(top > this.groundAlong(ux, uy, uz))) return false;
+    // Its top looks highest where it is nearest, or a little farther off if it is well under the eye.
+    const from = top < eye[3]! ? Math.min(angle + half, Math.max(near, Math.acos(top / eye[3]!))) : near;
+    const highest = (Math.cos(from) - eye[3]! / top) / Math.sin(from);
+    const width = Math.asin(Math.min(1, Math.sin(half) / Math.sin(angle)));
+    const way = Math.atan2(ux * b[0]! + uy * b[1]! + uz * b[2]!, ux * a[0]! + uy * a[1]! + uz * a[2]!);
+    const last = Math.ceil(((way + width) / (2 * Math.PI)) * WAYS);
+    for (let i = Math.floor(((way - width) / (2 * Math.PI)) * WAYS); i <= last; i += 1) {
+      const w = ((i % WAYS) + WAYS) % WAYS;
+      if (!this.known[w]) this.look(w);
+      if (!(this.slopes[w * STEPS + step]! > highest)) return false;
+    }
+    return true;
+  }
+}
+const COS_AT = Float64Array.from({ length: STEPS }, (_, i) => Math.cos(((i + 1) * STEP) / PLANET_RADIUS));
+const SIN_AT = Float64Array.from({ length: STEPS }, (_, i) => Math.sin(((i + 1) * STEP) / PLANET_RADIUS));
 
 /**
  * The eye's half of the test, for one view. {@link set} it from the camera's
@@ -184,6 +343,7 @@ export class HorizonEye {
   private ez = 0;
   private cosA = 1;
   private sinA = 0;
+  private readonly skyline = new Skyline();
 
   set(eye: Vector3): this {
     const dx = eye.x;
@@ -198,6 +358,7 @@ export class HorizonEye {
     this.ez = dz / e;
     this.cosA = R / e;
     this.sinA = Math.sqrt(1 - this.cosA * this.cosA);
+    this.skyline.set(this.ex, this.ey, this.ez, e);
     return this;
   }
 
@@ -212,7 +373,7 @@ export class HorizonEye {
     const sinSum = this.sinA * cosB + this.cosA * sinB;
     if (sinSum < 0) return false;
     const cosAngle = items[at]! * this.ex + items[at + 1]! * this.ey + items[at + 2]! * this.ez;
-    return cosAngle < cosSum;
+    return cosAngle < cosSum || this.skyline.hides(items, at, cosAngle);
   }
 
   /** {@link hides} for a sphere met once: writes it into a scratch record first. */

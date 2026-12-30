@@ -173,8 +173,10 @@ export function dressWaterFightPlot(plots: AnchorPlots, physics: Physics): void 
   }
 
   // --- hedges to duck behind ------------------------------------------------------
+  // Clear of the pools by more than she is wide: the first stood its end in one,
+  // and a way led her into the notch between the two, where she stuck.
   for (const [x, z, extent] of [
-    [-2.6, -6.2, 2.4],
+    [-0.6, -6.2, 2.4],
     [7.2, 2.6, 1.8],
   ] as const) {
     if (!clearOfDoor(x, z, extent)) continue;

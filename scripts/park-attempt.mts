@@ -69,7 +69,6 @@ import {
   type NotAsked,
   type Stage,
   type StageMeasure,
-  REPORTED_ONLY,
 } from './lib/attemptStages.mts';
 
 /**
@@ -410,16 +409,11 @@ if (facts) {
       ? { failures: [{ measure: name, count: voids.length, first: voids.slice(0, FIRST) }], broken: `${name}: ${voids[0]}` }
       : { failures: faults.length > 0 ? [{ measure: name, count: faults.length, first: faults.slice(0, FIRST) }] : [], broken: null };
 
-  const { PARK_ACCEPTANCE, REPORTED_WHEN_SOLVED } = await import('../test/procgen/invariants.ts');
+  const { PARK_ACCEPTANCE } = await import('../test/procgen/invariants.ts');
   const invariants: StageMeasure[] = PARK_ACCEPTANCE.map(([name, measure]) => ({
     name,
     cpu: 'invariants' as const,
-    run: () => {
-      const faults = measure(parkFacts);
-      if (unsolved || !REPORTED_WHEN_SOLVED.includes(name)) return outcome(name, faults, []);
-      for (const fault of faults) process.stderr.write(`${REPORTED_ONLY}restart ${restart}, ${name}: ${fault}\n`);
-      return outcome(name, [], []);
-    },
+    run: () => outcome(name, measure(parkFacts), []),
   }));
   const parkCheck = ([name, measure]: (typeof ACCEPTANCE_CHECK_MEASURES)[number]): StageMeasure => ({
     name,

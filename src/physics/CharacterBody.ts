@@ -387,6 +387,8 @@ export class CharacterBody {
   private readonly tangent = new Vector3();
   private readonly ask = new Vector3();
   private enabled = true;
+  /** Something holds her still, and will say again next frame where ({@link place}'s `carried`): nothing that moves into her moves her. */
+  private held = false;
   /** Her hop off a narrow perch ({@link leavePerch}): the end of each leg, and the leg she is on, or -1. */
   private readonly perchPath = [new Vector3(), new Vector3(), new Vector3()];
   private perchLeg = -1;
@@ -438,6 +440,7 @@ export class CharacterBody {
     this.supported = false;
     this.ground = null;
     this.perchLeg = -1;
+    this.held = carried;
     this.pose();
   }
 
@@ -469,6 +472,7 @@ export class CharacterBody {
    */
   move(dt: number, gravity = this.rules.gravity): void {
     if (!this.enabled || dt <= 0) return;
+    this.held = false;
     this.pose();
     // Hopping off a narrow perch: the hop is the frame's move ({@link followPerch}).
     if (this.perchLeg >= 0) {
@@ -1808,7 +1812,10 @@ export class CharacterBody {
     this.carried.set(0, 0, 0);
     this.carriedYaw = 0;
     this.pushed.set(0, 0, 0);
-    if (!this.enabled) return;
+    // Held, as a child riding in a flume's log is: asked how far she is into
+    // the log round her, which is a mesh, she cost 1.3 ms a frame, and was put
+    // back in it the next.
+    if (!this.enabled || this.held) return;
     const mover = this.ground ? this.physics.moverOf(this.ground) : undefined;
     if (mover) this.carryOn(mover);
     this.pushOut();

@@ -215,8 +215,8 @@ export async function proveScatterDecoupled(park: ScatterPark, options: { readon
   // procgen shard 1 without an answer.
   const otherSeed = seed === 10 ? 0 : 10;
   const [baseline, bowed, other] = await Promise.all([
-    buildDigest(park.env),
-    buildDigest({ ...park.env, LGP_PARK_RESTART: String(restart), LGP_SPUR_STRETCH: String(BOW) }),
+    buildDigest({ ...park.env, LGP_PLAN_REPLAYED: '1', LGP_PARK_RESTART: String(restart) }),
+    buildDigest({ ...park.env, LGP_PLAN_REPLAYED: '1', LGP_PARK_RESTART: String(restart), LGP_SPUR_STRETCH: String(BOW) }),
     // An explicit restart, the shipped one asked above: the child hydrates
     // that park file. Before parks were checked in, leaving it unset made the
     // resolver run the whole acceptance loop (442 s on #705's CI, over the

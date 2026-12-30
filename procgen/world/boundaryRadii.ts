@@ -63,7 +63,7 @@ const ATTEMPTS = 2000;
 
 
 export function solveBoundaryRadii(options: ParkBoundaryOptions): number[] {
-  const { seed, targetArea, gateBearing, gateRadius } = options;
+  const { seed, targetArea, gateBearing, gateRadius, widest } = options;
   const rng = new Rng(seed);
   const areaOverPi = targetArea / Math.PI;
 
@@ -107,6 +107,10 @@ export function solveBoundaryRadii(options: ParkBoundaryOptions): number[] {
     }
     // A profile that dips to nothing is not a park.
     if (smallest < gateRadius * 0.5) continue;
+    // Nor is one that runs out past the ground (`hills.ts`'s LATTICE_REACH):
+    // seed 5's restarts 4 and 15 did, by up to 3 m, and every layout on them
+    // was refused.
+    if (radii.some((r) => r > widest)) continue;
 
     // Keep the gentlest candidate rather than the first acceptable one. See
     // ATTEMPTS: first-acceptable found nothing at all and fell back to a
