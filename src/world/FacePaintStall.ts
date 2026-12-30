@@ -738,6 +738,7 @@ export function playerLook(): FacePaintLook {
     shoes: state.player.shoeKind,
     shoesColour: state.player.shoeColour,
     hatId: worn?.id ?? '',
+    hatColour: state.player.hatColours[worn?.id ?? ''] ?? null,
     petId: '',
     glasses: state.player.glassesKind,
     glassesFrame: state.player.glassesFrameColour,
