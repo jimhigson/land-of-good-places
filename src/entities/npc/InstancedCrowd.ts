@@ -1,4 +1,5 @@
 import { packShirt } from '../../art/models/shirts';
+import { shutIn } from '../../core/shutIn';
 import {
   Box3,
   Color,
@@ -554,8 +555,9 @@ export class InstancedCrowd {
       cullSphere.center.applyMatrix4(toWorld);
       cullSphere.radius *= scale;
       this.unshadowed[m] = sun && besideMap(sun, cullSphere) ? 1 : 0;
-      // A child wholly below the planet's curve is as gone as one off the screen.
-      const inside = horizon?.hidesSphere(cullSphere.center.x, cullSphere.center.y, cullSphere.center.z, cullSphere.radius)
+      // A child wholly below the planet's curve, or outside the closed room the camera is in, is as gone as one off the screen.
+      const { x, y, z } = cullSphere.center;
+      const inside = horizon && (horizon.hidesSphere(x, y, z, cullSphere.radius) || shutIn.hidesSphere(x, y, z, cullSphere.radius))
         ? -1
         : sphereSide(frustum, cullSphere);
       if (view) {
