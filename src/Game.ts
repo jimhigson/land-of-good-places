@@ -118,14 +118,15 @@ import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
 import { playSurpriseChime } from './ui/chime';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
-import { PerfProbe, perfRequested } from './core/perfProbe';
+import type { PerfProbe } from './core/perfProbe';
+import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold, type ViewWarmup } from './core/viewWarmup';
 import { ShaderWarmup } from './boot/shaderWarmup';
 import { CheckClock, checkClockRequested } from './core/checkClock';
 import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
 import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
 import { staticBatchRequested } from './world/staticBatch';
-import { PerfOverlay } from './ui/PerfOverlay';
+import type { PerfOverlay } from './ui/PerfOverlay';
 import { localToWorld } from './world/spaceOrigins';
 import { attractionOwnsTheScreen } from './core/attraction';
 import { LazyBookReader } from './world/library/reader/LazyBookReader';
@@ -2179,10 +2180,11 @@ export class Game {
       note(`found ${id}`);
       queueMicrotask(() => this.saveSystem.flush());
     });
-    if (perfRequested()) {
-      const probe = new PerfProbe(this.engine.renderer, () => this.perfContext(), () => this.perfDetail());
+    const tools = perfTools();
+    if (tools) {
+      const probe = new tools.PerfProbe(this.engine.renderer, () => this.perfContext(), () => this.perfDetail());
       this.perfProbe = probe;
-      this.perfOverlay = new PerfOverlay(probe);
+      this.perfOverlay = new tools.PerfOverlay(probe);
       // A part landing is the next frame's news (`core/perfAttribution.ts`).
       watchLazyParts((name, event) => probe.attribution.noteLazyPart(name, event));
       this.loop = new Loop((tick) => {
