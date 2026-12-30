@@ -70,6 +70,8 @@ export interface ObstacleTops {
    * over the wall is not standing on (`parachute.ts`).
    */
   topUnder(x: number, z: number, radius: number): number;
+  /** Do a big ride's cars pass over any of the ground within `radius` of (x, z)? */
+  underRide(x: number, z: number, radius: number): boolean;
 }
 
 /** Somewhere to aim for. */

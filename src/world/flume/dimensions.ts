@@ -15,7 +15,7 @@ export const FLUME_FEET = -0.06;
 export const FLUME_SEAT_X = 0.45;
 export const FLUME_ROWS = [0.3, -0.75] as const;
 /** The space a log and its riders sweep: a child's head at the top of it. */
-export const FLUME_ENVELOPE = { halfWidth: FLUME_LOG_HALF_WIDTH + 0.12, above: 2.05, below: FLUME_LOG_DRAUGHT } as const;
+export const FLUME_ENVELOPE = { halfWidth: FLUME_LOG_HALF_WIDTH + 0.12, ahead: FLUME_LOG_HALF_LENGTH, above: 2.05, below: FLUME_LOG_DRAUGHT } as const;
 
 /** The channel: half the water's width, its walls and the ribs round them, its floor under the water and its rim over it. */
 export const FLUME_CHANNEL_HALF = 1.36;

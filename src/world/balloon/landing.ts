@@ -54,6 +54,7 @@ const RING_STEP = 0.75;
 export function landingRefusal(ask: LandingAsk, x: number, z: number, room = LANDING_ROOM): string | null {
   if (!PARK_BOUNDARY.contains(x, z) || PARK_BOUNDARY.distanceToEdge(x, z) < LANDING_INSIDE_THE_WALL) return 'outside the park';
   if (!ask.physics.groundClear(x, z, room, COLUMN)) return 'something solid there';
+  if (ask.drawn.underRide(x, z, room)) return 'a ride passes over it';
   const top = ask.drawn.topUnder(x, z, room);
   if (Number.isFinite(top) && top > groundRadiusAt(x, z) + KNEE_HIGH) return 'something drawn there';
   return null;
