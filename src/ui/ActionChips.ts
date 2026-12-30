@@ -117,7 +117,7 @@ export interface Corner {
 const NO_CORNER: Readonly<Corner> = { right: 0, bottom: 0 };
 /** At a stall, how much further from her than need be the row is put, and how much further yet it may be left, CSS px: the picture sways, and a button must not. */
 const SWAY = 12;
-const LEFT_BE = 72;
+const LEFT_BE = 36;
 /** Scratch for {@link keepClearOfHer}, which runs in the frame. */
 const at = { x: 0, y: 0 };
 
