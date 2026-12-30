@@ -1,4 +1,4 @@
-import { CASTLE_OUTER_X, WINDOW_HALF_WIDTH, WINDOW_TRACK_Y, castleClear, castleDeckClearanceAt, crossingBand, insideCastleFootprint } from '../../../src/world/building/cruiserWindow';
+import { CASTLE_OUTER_X, WINDOW_HALF_WIDTH, castleClear, crossingBand, insideCastleFootprint } from '../../../src/world/building/cruiserWindow';
 import { type RouteBrief, type RouteInfluence, type SolvedRailRoute } from '../../../src/world/rail/generate';
 import { lazyView } from '../../../src/boot/lazyView';
 import { registerPlanCache } from '../../../src/boot/planCaches';
@@ -16,13 +16,15 @@ import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight } from '../../../src/world/terrain';
 import { stationToWorld } from '../../../src/world/coaster/cruiserStation';
 import { stationGround, stationWalks } from '../../../src/world/coaster/stationWalks';
+import { gentleRamp } from './gentleLine';
+import { GentleProfile } from './gentleProfile';
 import { walkClimbs } from './station';
 import { stairFootRefusal } from '../../../src/world/coaster/stationFrame';
 import { cruiserStationExit } from './stationExit';
 import { PLAYER_RADIUS } from '../../../src/core/constants';
 import { STATION_PLATFORM_HALF_LENGTH } from '../../../src/world/coaster/cruiserStationDimensions';
 import { STATION_PLOT_CENTRE, STATION_PLOT_OFFSETS } from '../../../src/world/coaster/stationPlot';
-import { CRUISE_FLOOR, MIN_TURN_RADIUS, STATION_FLAT, STATION_HEIGHT, STATION_RAMP, WINDOW_FLAT, coasterCurve, outsideSpan, tallObstacles, type CoasterBriefPair, type CoasterBriefs, type CoasterProfile, type CoasterRouteOptions, type TallObstacle } from '../../../src/world/coaster/route';
+import { MIN_TURN_RADIUS, STATION_FLAT, WINDOW_FLAT, outsideSpan, tallObstacles, type CoasterBriefPair, type CoasterBriefs, type CoasterProfile, type CoasterRouteOptions, type TallObstacle } from '../../../src/world/coaster/route';
 /**
  * **The Sky Cruiser's search** — station poses, route briefs, the retry
  * ladder and the height profile. Moved verbatim from
@@ -86,7 +88,7 @@ const SELF_CLEARANCE = 5;
  * curve did not respect what had been validated. Validating a plan and shipping
  * a rebuild of it is that bug one layer down, in newer code.
  *
- * The fix is both halves, because either alone is thin. {@link CONTROL_SPACING}
+ * The fix is both halves, because either alone is thin. `CONTROL_SPACING` (`gentleProfile.ts`)
  * makes the rebuild faithful, which is the actual cause; this headroom covers
  * what is left, because the loss is not a smooth function of spacing — it
  * depends where a control point happens to fall relative to the tightest bend,
@@ -96,25 +98,16 @@ const SELF_CLEARANCE = 5;
 const PLAN_TURN_RADIUS = MIN_TURN_RADIUS + 1;
 
 
+/**
+ * How far over its station the track is before a plot may stand under it,
+ * metres: 5.3 m up, over a stall's roof.
+ */
+const LOW_WINDOW_RISE = 2.3;
+
+
 /** Metres of track wanted. The old loop came out at 221 m; this holds that. */
 const DESIRED_LENGTH = 220;
 
-
-
-/**
- * Roughly this far apart, in metres, along the loop.
- *
- * Two metres rather than the three it started at. This is the half of the
- * turning-radius fix that addresses the cause rather than the symptom: closer
- * control points mean the rebuilt spline tracks the solved plan more closely,
- * which took the worst rebuild loss across the CI seeds from 1.38 m to 0.46 m.
- *
- * Not finer still, because the vertical repair loop below works in control
- * points and starts to get grainy when they are packed tighter than its own
- * scan; two metres keeps the two in step. The rest of the margin is bought by
- * {@link PLAN_TURN_RADIUS} instead.
- */
-const CONTROL_SPACING = 2;
 
 
 /**
@@ -187,14 +180,7 @@ function crossesTheCastle(candidate: SolvedRailRoute): boolean {
 }
 
 
-/**
- * Metres the profile takes to blend from window height back to the hills.
- *
- * Shorter than the station's 26 m ramp on purpose: the station ramp has to be
- * gentle because riders are boarding at walking pace, whereas this is mid-ride
- * at cruise and a brisker rise and fall *is* the moment — the loop drops to
- * thread the window and climbs away again.
- */
+/** The least track between the castle's level run and the station's, metres; {@link hasAGentleLine} asks for what more the climb needs. */
 const WINDOW_RAMP = 16;
 
 
@@ -204,10 +190,9 @@ const CASTLE_SPAN_PAD = 2;
 
 /**
  * **Metres of track between a raised station's stop and the castle's level
- * run** that leave the deck level: half the deck, the castle's flat and its
- * ramp — inside that, the castle carve (applied last, and winning outright in
- * `coasterProfileSearch`) tilts the track beside the deck she boards from —
- * and a metre for the plan and the built curve's ~1.5% disagreement.
+ * run** that leave the deck level: half the deck, the castle's flat and the
+ * least there may be between, and a metre for the plan and the built curve's
+ * ~1.5% disagreement.
  */
 const STATION_CLEAR_OF_CASTLE = STATION_PLATFORM_HALF_LENGTH + WINDOW_FLAT + WINDOW_RAMP + 1;
 
@@ -220,6 +205,17 @@ const STATION_CLEAR_OF_CASTLE = STATION_PLATFORM_HALF_LENGTH + WINDOW_FLAT + WIN
 function castleLeavesTheStationLevel(candidate: SolvedRailRoute): boolean {
   const span = spanInsideCastle((d, into) => candidate.pointAt(d, into), candidate.length);
   return span === null || outsideSpan(span, 0, candidate.length) >= STATION_CLEAR_OF_CASTLE;
+}
+
+
+/**
+ * **Is there a gentle ride over this route?** Asked as the route is chosen, so
+ * that one whose station, castle windows and hills are too near each other for
+ * soft climbs is passed over for another.
+ */
+function hasAGentleLine(candidate: SolvedRailRoute): boolean {
+  const span = spanInsideCastle((d, into) => candidate.pointAt(d, into), candidate.length);
+  return new GentleProfile(candidate, 0, span).fit() !== null;
 }
 
 
@@ -673,7 +669,7 @@ export function* coasterRouteBriefSearch(
 
   // --- horizontal: the generator solves the plan view --------------------
   const wantedLength = options.desiredLength ?? DESIRED_LENGTH;
-  const lowWindow = STATION_FLAT + STATION_RAMP * 0.65;
+  const lowWindow = STATION_FLAT + gentleRamp(LOW_WINDOW_RISE);
   const clear = (x: number, z: number, radius: number, distanceAlong: number): boolean => {
     for (let i = 0; i < obstacles.length; i += 1) {
       const tall = obstacles[i] as TallObstacle;
@@ -753,7 +749,7 @@ export function* coasterRouteBriefSearch(
     // With a raised station, the castle's level run may not reach its deck:
     // the castle carve wins outright (`coasterProfileSearch`), so a window
     // whose ramp reached the stop would tilt the deck she boards from.
-    satisfies: options.stationPlotId === undefined ? crossesTheCastle : (candidate) => crossesTheCastle(candidate) && castleLeavesTheStationLevel(candidate),
+    satisfies: (candidate) => crossesTheCastle(candidate) && (options.stationPlotId === undefined || castleLeavesTheStationLevel(candidate)) && hasAGentleLine(candidate),
   };
 
     // The escalation valve Decision 7 implies but never built: a weight
@@ -1023,76 +1019,20 @@ function wrapAround(distance: number, length: number): number {
 
 
 /**
- * **How much of a control point `s` metres along the plan the castle window's
- * carve leaves to the hills**: 0 on the flat run through the masonry (the
- * carve owns it outright), easing up to 1 over {@link WINDOW_RAMP} either side,
- * and `null` beyond, where the carve does not reach. The carve sets a height
- * `h` to `wanted + (h − wanted) · ease`.
+ * **The loop, finished**: everything after the plan-view search. Its heights
+ * are one gentle line (`gentleProfile.ts`), and its curve goes through them.
  *
- * Its own function so that `scripts/recarve-cruiser-window.mts` re-carves the
- * checked-in parks' stretch through the castle with exactly the solve's carve.
- */
-export function castleCarveEase(castleSpan: { readonly from: number; readonly to: number }, s: number, planLength: number): number | null {
-  const away = outsideSpan(castleSpan, s, planLength);
-  if (away < WINDOW_FLAT) return 0;
-  if (away >= WINDOW_FLAT + WINDOW_RAMP) return null;
-  const t = (away - WINDOW_FLAT) / WINDOW_RAMP;
-  return t * t * (3 - 2 * t);
-}
-
-/**
- * **The loop, finished — a repair pass at a time.**
- *
- * Everything after the plan-view search: the hill profile, the station and
- * castle carves, the vertical repair, and the crest. Lifted out of
- * `CoasterRoute`'s constructor so it can be driven either way, because as one
- * indivisible block it was the single worst frame in the whole park build.
- *
- * Measured: 18.9 ms on an M4 Pro and **54.6 ms in CI**, against a 24 ms ceiling.
- * That is the number CI failed on. It is one block because the repair loop
- * rebuilds the curve ten times and nothing inside it ever yielded.
- *
- * ### Why the prologue and the tail yield too (9 August 2026)
- *
- * The first version yielded **only** inside the repair loop, which left
- * everything before the first pass — sampling the plan, finding the station on
- * it, the hill profile, both carves, and the first build of the curve and its
- * 1600-sample arc-length table — as one indivisible step, and everything after
- * the last pass as another. Profiled a unit at a time (drive `advance(0)` and
- * every loop does exactly one step), that prologue was **6.2 ms cold on an M4
- * Max against an 8 ms frame budget**: by a distance the largest single
- * un-interruptible piece of work in the whole park build, and 2.6x the next
- * one. Scaled by the ~2.4x a GitHub runner measures, it is the 27.6 ms
- * `check:park-boot` went red on (run 31288279104), and on a phone it is a
- * dropped frame in the orbit whatever CI says.
- *
- * It is *cold* that costs: run a second time in the same process the same
- * prologue is 1.1 ms, so most of it is first-execution compilation of this
- * body, `spanInsideCastle`, `terrainHeight` and `CatmullRomCurve3`. A boot is
- * always cold, so the cold number is the real one.
- *
- * The yields below are placed between the phases that already existed rather
- * than inside any of them — each is a natural seam where the next phase reads
- * only what the previous one finished writing.
- *
- * Suspending cannot move the result, by the same argument the searches make:
- * every piece of state is a local of this function, the single `rng` draw
- * (`hillPhase`) happens before the first yield, and there is no clock or shared
- * state to interleave with. `check:park-boot` proves it rather than asserting
- * it, by hashing the sliced cruiser against a straight-through `planCruiser()`.
+ * It yields between its phases, always as often, so that a driver can spread it
+ * over frames; its state is its own, so suspending it cannot move the result.
+ * Throws {@link RailRouteUnsolvable} where no gentle line can be, which
+ * {@link hasAGentleLine} has already turned a searched route down for.
  */
 export function* coasterProfileSearch(
   plan: SolvedRailRoute,
   rng: Rng,
   stall: { readonly x: number; readonly z: number },
 ): Generator<number, CoasterProfile, void> {
-  const controls = Math.max(24, Math.round(plan.length / CONTROL_SPACING));
-  const flat: Vec2[] = [];
   const probe2: Vec2 = { x: 0, z: 0 };
-  for (let i = 0; i < controls; i += 1) {
-    plan.pointAt((i / controls) * plan.length, probe2);
-    flat.push({ x: probe2.x, z: probe2.z });
-  }
   yield 0;
 
   // Where along the plan the station sits — measured, not assumed to be zero,
@@ -1109,185 +1049,24 @@ export function* coasterProfileSearch(
   }
   yield 0;
 
-  // --- vertical: seeded hills over the cruise floor ----------------------
-  // Authored along **arc length**, in metres. Integer harmonics of the loop
-  // fraction, so the profile closes seamlessly where the loop meets itself —
-  // a fractional harmonic would leave a step at the join that the swept rail
-  // would have to smooth over and the physics would feel as a kink.
-  const heights = new Float64Array(controls);
-  const hillPhase = rng.range(0, TAU);
-  for (let i = 0; i < controls; i += 1) {
-    const angle = (i / controls) * TAU;
-    const hills =
-      Math.max(0, Math.sin(angle * 3 + hillPhase)) * 3.4 +
-      Math.max(0, Math.sin(angle * 5 + hillPhase * 1.7)) * 1.4;
-    heights[i] = CRUISE_FLOOR + hills;
-  }
-  // The station carve. No bearing-to-metres conversion any more: `along` is
-  // already the metres of track between this control and the platform.
-  for (let i = 0; i < controls; i += 1) {
-    const s = (i / controls) * plan.length;
-    const raw = Math.abs(s - stationS);
-    const along = Math.min(raw, plan.length - raw);
-    if (along < STATION_FLAT) heights[i] = STATION_HEIGHT;
-    else if (along < STATION_FLAT + STATION_RAMP) {
-      const t = (along - STATION_FLAT) / STATION_RAMP;
-      const eased = t * t * (3 - 2 * t);
-      heights[i] = STATION_HEIGHT + (heights[i]! - STATION_HEIGHT) * eased;
-    }
-  }
+  // --- vertical: one gentle line ------------------------------------------
+  const line = new GentleProfile(plan, stationS, spanInsideCastle((d, into) => plan.pointAt(d, into), plan.length));
   yield 0;
-
-  // The castle window carve (issue #113). Applied **after** the station's,
-  // and that order is load-bearing rather than incidental.
-  //
-  // The cruiser's booth is placed 21-26 m from the castle, so the station and
-  // the castle are always near neighbours, and the station's 26 m ramp
-  // reaches the castle on most seeds. Carving the castle first and letting
-  // the station ramp run over it was tried and measured: **one crossing came
-  // out pinned at window height and the other at 2-4 m**, halfway down the
-  // ramp — an opening that would have been cut through the courtyard floor.
-  // The flat run through the masonry is the one part of the profile that
-  // cannot be blended with anything, because a hole was cut to fit it, so it
-  // is applied last and wins outright.
-  //
-  // What the station keeps is its own flat: the two flats overlapping would
-  // tilt the boarding deck, so `checkCoasterClearances` complains if they come
-  // within reach of each other rather than letting either quietly deform.
-  //
-  // Level, not merely low: both openings then sit at the same height, the
-  // masonry surround is a plain rectangle rather than a swept slot, and the
-  // cart flies straight at the window instead of arriving at it climbing.
-  // Measured on the **plan**, because the curve this carves does not exist
-  // yet. The public `castleSpan` below is re-measured on the finished curve:
-  // the two parameterisations are not the same length, and treating one as
-  // the other is a bug this had — plan metres ran ~1.5% short of curve metres,
-  // so the span stopped just before the second wall crossing and one of the
-  // two windows was silently never cut. Three of the five CI seeds caught it.
-  const castleSpan = spanInsideCastle((d, into) => plan.pointAt(d, into), plan.length);
+  const wanted = line.waves(rng);
   yield 0;
-  if (castleSpan) {
-    // **The window's height is a plane, not a number.** This was one
-    // `windowY = BUILDING_BASE_Y + WINDOW_TRACK_Y` held across the whole
-    // traverse — "level, not merely low", which is still exactly what is
-    // wanted, but *level* now means level **with the castle's own deck**
-    // rather than with world `+Y`. The shell leans 12.44°, so a constant
-    // world `y` rises out of the window over the ~20 m the loop spends inside
-    // the building, by up to 4.3 m: out through the lintel on one side and
-    // into the stonework on the other. Asked per column, both openings sit at
-    // the same castle-local height and the surround stays a plain rectangle,
-    // which is what the paragraph above asked for in the first place.
-    for (let i = 0; i < controls; i += 1) {
-      const s = (i / controls) * plan.length;
-      const eased = castleCarveEase(castleSpan, s, plan.length);
-      if (eased === null) continue;
-      const spot = flat[i]!;
-      const wanted = castleDeckClearanceAt(WINDOW_TRACK_Y, spot.x, spot.z);
-      if (eased === 0) heights[i] = wanted;
-      else heights[i] = wanted + (heights[i]! - wanted) * eased;
-    }
-  }
+  const heights = line.fit(wanted) ?? line.fit();
+  if (!heights) throw new RailRouteUnsolvable('the Skyride has no gentle line of heights over this route', plan.report);
   yield 0;
-
-  const makeCurve = (): CatmullRomCurve3 => {
-    const points: Vector3[] = [];
-    for (let i = 0; i < controls; i += 1) {
-      const spot = flat[i]!;
-      points.push(
-        new Vector3(spot.x, terrainHeight(spot.x, spot.z) + (heights[i] ?? CRUISE_FLOOR), spot.z),
-      );
-    }
-    return coasterCurve(points);
-  };
-
-  const stationOn = (curve: CatmullRomCurve3, length: number): number => stationOnCurve(curve, length, stall);
-
-  // --- vertical repair: measure the finished curve, not the plan ---------
-  // Control-point heights are claims; between them the spline interpolates
-  // while the terrain does what it likes, so a rise between two samples can
-  // eat the cruise floor. Scan exactly the way the boot assert will (but with
-  // a slightly narrower station exemption, so everything the assert measures
-  // is either exempt or repaired), raise the control points under any
-  // deficit, and re-measure until the track really clears.
-  let curve = makeCurve();
-  let length = curve.getLength();
+  const curve = line.curve(heights);
+  const length = curve.getLength();
   yield 0;
-  let station = stationOn(curve, length);
-  const probe = new Vector3();
-  for (let pass = 0; pass < 10; pass += 1) {
-    // One repair pass per slice. The loop rebuilds the whole curve and its
-    // 1600-sample arc-length table each pass and, on the canonical seed, never
-    // converges early — so all ten always run, and as one block they measured
-    // 18.9 ms here and 54.6 ms on CI. Re-measured 9 August 2026, a pass is
-    // **0.55-0.8 ms**, comfortably inside the 8 ms a frame is given.
-    // `pass + 1`, never `pass`, so that **zero is reserved for the structural
-    // seams above**. Those eight always run; this loop's count is data — it
-    // breaks the moment a pass finds nothing to lift, so a park whose profile
-    // already clears the terrain legitimately takes one pass where the
-    // canonical seed takes ten. `check:park-boot` has to be able to tell the
-    // two apart: counting them together says only "eleven pieces", which
-    // cannot distinguish a seam that was skipped from a repair that was not
-    // needed, and it went red on the second while claiming the first.
-    yield pass + 1;
-    // Worst deficit per control point, so a run of low samples under one
-    // control raises it once by what it needs, not once per sample. The same
-    // sweep records how close to the station each control's track actually
-    // runs — measured on the curve, because a control's own nominal position
-    // along the loop drifts once height is added to it.
-    const lifts = new Map<number, number>();
-    const ownsStationTrack = new Map<number, number>();
-    for (let d = 0; d < length; d += 2) {
-      curve.getPointAt(d / length, probe);
-      const toStation = Math.min(Math.abs(d - station), length - Math.abs(d - station));
-      const control = Math.round((d / length) * controls) % controls;
-      ownsStationTrack.set(
-        control,
-        Math.min(ownsStationTrack.get(control) ?? Infinity, toStation),
-      );
-      if (toStation < STATION_FLAT + STATION_RAMP) continue;
-      const above = probe.y - terrainHeight(probe.x, probe.z);
-      if (above < CRUISE_FLOOR) {
-        const lift = CRUISE_FLOOR - above + 0.4;
-        lifts.set(control, Math.max(lifts.get(control) ?? 0, lift));
-      }
-    }
-    // Never lift a control that owns boarding-flat or early-ramp track — a
-    // half-lift bleeding onto the platform would tilt it. Mid-ramp and beyond
-    // is fair game: steepening the ramp's tail is exactly how a sag just past
-    // the window gets fixed.
-    // A control carrying the level run through the castle is not liftable
-    // either, and for a sharper reason than the station's: lifting it would
-    // raise the track *inside a hole cut to fit it*, which is the one place
-    // in the park where gaining height is how you hit something rather than
-    // how you miss it. The ramp's outer two-thirds stay liftable, exactly as
-    // the station's do, so a sag just past the castle can still be repaired.
-    const holdsWindow = (index: number): boolean =>
-      castleSpan !== null &&
-      outsideSpan(castleSpan, (index / controls) * plan.length, plan.length) <
-        WINDOW_FLAT + WINDOW_RAMP * 0.35;
-    const liftable = (index: number): boolean =>
-      (ownsStationTrack.get(index) ?? Infinity) > STATION_FLAT + STATION_RAMP * 0.65 &&
-      !holdsWindow(index);
-    for (const [control, lift] of lifts) {
-      if (liftable(control)) heights[control] = (heights[control] ?? CRUISE_FLOOR) + lift;
-      for (const side of [-1, 1]) {
-        const neighbour = (control + side + controls) % controls;
-        if (liftable(neighbour))
-          heights[neighbour] = (heights[neighbour] ?? CRUISE_FLOOR) + lift * 0.5;
-      }
-    }
-    if (lifts.size === 0) break;
-    curve = makeCurve();
-    length = curve.getLength();
-    station = stationOn(curve, length);
-  }
+  const station = stationOnCurve(curve, length, stall);
   yield 0;
 
   // The span riders actually fly, in the metres every other consumer counts
   // in: `openingsFor`, the swept-car assert and the station-overlap check all
   // index the built curve, so this is measured on the built curve.
-  // Named apart from the plan-space `castleSpan` above, which carved the height
-  // profile. These are two different measurements of the same stretch — plan
+  // Named apart from the plan's span, which the heights were made level over. These are two different measurements of the same stretch — plan
   // metres run ~1.5% short of curve metres — and treating one as the other is a
   // bug this file has already had.
   const builtCastleSpan = castleSpanOnCurve(curve, length);

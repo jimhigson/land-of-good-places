@@ -40,7 +40,7 @@ for (let i = 0; i < n; i += 1) if (clear[i]! > clear[crest]!) crest = i;
 const span = route.castleSpan;
 const stop = route.stationDistance;
 const speed: number[] = [];
-const free = (i: number): number => Math.min(15, Math.max(4.2, Math.sqrt(2 * 9.81 * Math.max(0, clear[crest]! - clear[w(i)]!) + 3.4 ** 2)));
+const free = (i: number): number => Math.min(15, Math.max(4.2, Math.sqrt(2 * 6.5 * Math.max(0, clear[crest]! - clear[w(i)]!) + 3.4 ** 2)));
 for (let i = 0; i < n; i += 1) {
   const s = i * step;
   const along = route.wrap(s - stop);
