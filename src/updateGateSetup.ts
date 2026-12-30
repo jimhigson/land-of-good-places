@@ -12,7 +12,25 @@ import {
 } from './update-adoption';
 import { isUpdateProgress } from './updateProgress';
 import { startVersionCheck } from './version-check';
+import { ALL_STORED, STORE_THE_REST } from './worker/messages';
 import { writeBeforeUpdateReload } from './updateReload';
+
+/** How often the worker is asked again to store the rest: a browser stops one nobody has talked to for thirty seconds. */
+const STORE_AGAIN_EVERY_MS = 20_000;
+
+/**
+ * **Has the worker store what this page did not ask for**, so that all of the
+ * game opens offline. It does so only while the page wants nothing
+ * (`worker/sw.ts`), so there is no waiting for the park here.
+ */
+function storeTheRest(): void {
+  const ask = (): void => navigator.serviceWorker.controller?.postMessage({ type: STORE_THE_REST });
+  const again = window.setInterval(ask, STORE_AGAIN_EVERY_MS);
+  navigator.serviceWorker.addEventListener('message', ({ data }) => {
+    if ((data as { type?: unknown } | null)?.type === ALL_STORED) window.clearInterval(again);
+  });
+  ask();
+}
 
 /** How the page was opened, as far as updates care. */
 export interface UpdateGateOptions {
@@ -163,6 +181,7 @@ export function setupUpdateGate(options: UpdateGateOptions = {}): UpdateGateSetu
     });
     // A page's messages are otherwise kept back until it has finished loading.
     navigator.serviceWorker.startMessages();
+    storeTheRest();
   }
 
   /** `true` once the new build is here; `false` once nothing of it has come for `stillFor`, or after `atMost`. */

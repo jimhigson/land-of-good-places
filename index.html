@@ -111,7 +111,7 @@
         document.addEventListener('error', function (event) {
           var what = event.target;
           if (!what || (what.type !== 'module' && what.rel !== 'stylesheet')) return;
-          if (!window.lgpOpenAgain() && what.type === 'module') window.lgpShowCard();
+          if (!window.lgpOpenAgain()) window.lgpShowCard();
         }, true);
       })();
     </script>

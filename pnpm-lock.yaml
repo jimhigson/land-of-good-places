@@ -140,12 +140,6 @@ importers:
       vitest:
         specifier: ^4.1.10
         version: 4.1.11(vite@8.3.8(terser@5.51.2))
-      workbox-precaching:
-        specifier: ^7.4.1
-        version: 7.4.1
-      workbox-routing:
-        specifier: ^7.4.1
-        version: 7.4.1
 
 packages:
 
