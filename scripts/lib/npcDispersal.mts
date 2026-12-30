@@ -72,7 +72,20 @@ export async function npcDispersal(
    * visibly pooled well inside this.
    */
   const RUN_SECONDS = Number(process.env['SECONDS'] ?? 240);
-  const FRAMES = Math.ceil(RUN_SECONDS / DT);
+  /**
+   * **And on, up to so long, until enough samples tell**: with no more children
+   * free than may clump, no clump could be too big, and the spread is of a
+   * handful.
+   *
+   * It was more than half of the 19 samples of one 240 s run, and one run is one
+   * throw of 24 dice: which of them are on a ride, all within its limit, for
+   * minutes together. Over streams of their random numbers 4 in 12 fell short on
+   * a sound park (29 Dec 2026), and the check ran on a stream picked because it
+   * did not; the hills moved the park and that one fell short too (8 of 19,
+   * 30 Dec). So it asks for the same ten samples, and watches till it has them.
+   */
+  const TELLING = 10;
+  const LONGEST_SECONDS = 900;
   /**
    * Measurement starts here. The first seconds are the arrival — eleven children
    * genuinely are in one place, standing on the cat bus, and that is the game
@@ -154,23 +167,6 @@ export async function npcDispersal(
    * at measuring this got it wrong.
    */
   const kids = world.npcs.all.filter((c) => c.driver instanceof WanderDriver);
-
-  /**
-   * **How far each child's own random numbers are moved on before the first
-   * frame**: which crowd this measures, and no bar of it.
-   *
-   * What a child does next is drawn from a stream of its own, so one run is one
-   * throw of 24 dice, and whether enough of them are out walking to measure
-   * (`telling`, below) turns on it. Counted on 29 Dec 2026 over 12 streams, 0 to
-   * 11 numbers on, on park seed 5: main b0fe337d9 fell short in 4 of the 12 (2,
-   * 6, 9 and 10 on) with a mean of 12.3 telling samples of 19, and the branch
-   * that moved the ferris wheel's booth in 4 of the 12 (0, 2, 6 and 7) with a
-   * mean of 12.5. As good as each other, and the unmoved stream had been a lucky
-   * one. At 4 on, all 19 samples tell on both, so the clump and the spread are
-   * asked of a full garden every time.
-   */
-  const MOVED_ON = 4;
-  for (const { driver } of kids) for (let i = 0; i < MOVED_ON; i += 1) (driver as WanderDriver).rng.unit();
 
   /**
    * The children this check measures: **out in the garden**, and not held by an
@@ -302,7 +298,9 @@ export async function npcDispersal(
   const wentInside = new Set<string>();
 
   const samples: Sample[] = [];
-  for (let frame = 0; frame < FRAMES; frame += 1) {
+  const maximumClump = Math.floor(kids.length * MAX_CLUMP_FRACTION);
+  const telling = (): number => samples.filter(({ free }) => free > maximumClump).length;
+  for (let frame = 0; frame * DT < (telling() < TELLING ? LONGEST_SECONDS : RUN_SECONDS); frame += 1) {
     const context: FrameContext = {
       dt: DT,
       elapsed: frame * DT,
@@ -335,6 +333,8 @@ export async function npcDispersal(
   }
 
   // -------------------------------------------------------------- assertions
+
+  const ran = samples[samples.length - 1]!.t.toFixed(0);
 
   const decisions: string[] = [];
   const code: string[] = [];
@@ -405,7 +405,7 @@ export async function npcDispersal(
 
   check(
     wentInside.size > 0 && shopsChosen.size > 0,
-    `no child ever went inside the castle across ${RUN_SECONDS}s ` +
+    `no child ever went inside the castle across ${ran}s ` +
       `(${wentInside.size} children indoors, ${shopsChosen.size} shops chosen). Jim asked for the ` +
       'castle by name — "This can include things inside the castle" — and the first cut of #350 ' +
       'shipped the shops, the castle lattice and the deck connectors as unreachable code because ' +
@@ -421,14 +421,11 @@ export async function npcDispersal(
   const mostIndoors = samples.reduce((x, y) => (y.inside > x.inside ? y : x));
   check(mostIndoors.inside <= MAX_INSIDE, `${mostIndoors.inside} children were in the castle at t=${mostIndoors.t.toFixed(0)}s, and the game lets in ${MAX_INSIDE}`, 'code');
 
-  // And enough are left to measure: with no more free than may clump, no clump
-  // could be too big, and the spread is of a handful.
-  const maximumClump = Math.floor(kids.length * MAX_CLUMP_FRACTION);
-  const telling = samples.filter(({ free }) => free > maximumClump).length;
+  // And enough are left to measure ({@link TELLING}).
   check(
-    telling * 2 > samples.length,
-    `only ${telling} of ${samples.length} samples had more than ${maximumClump} children free in the garden (fewest ${worstFree.free} at ` +
-      `t=${worstFree.t.toFixed(0)}s), so the clump below could hardly have failed and the spread is of a handful`,
+    telling() >= TELLING,
+    `only ${telling()} of ${samples.length} samples had more than ${maximumClump} children free in the garden (fewest ${worstFree.free} at ` +
+      `t=${worstFree.t.toFixed(0)}s), ${TELLING} wanted, so the clump below could hardly have failed and the spread is of a handful`,
     'decision',
   );
 
@@ -473,7 +470,7 @@ export async function npcDispersal(
       `uniform-scatter RMS ${UNIFORM_RMS.toFixed(2)} m, clump radius ${CLUMP_RADIUS.toFixed(1)} m`,
   );
   notes.push(
-    `ran ${RUN_SECONDS}s, sampled every 10s from ${SETTLE_SECONDS}s (${samples.length} samples)`,
+    `ran ${ran}s, sampled every 10s from ${SETTLE_SECONDS}s (${samples.length} samples)`,
   );
   notes.push(
     `mean spread: RMS ${meanRms.toFixed(2)} m = ${((meanRms / UNIFORM_RMS) * 100).toFixed(0)}% of uniform ` +
@@ -494,7 +491,7 @@ export async function npcDispersal(
   );
   notes.push(
     `fewest measured (in the garden, no activity holding them): ${worstFree.free} at ` +
-      `t=${worstFree.t.toFixed(0)}s; more than ${maximumClump} of ${kids.length} in ${telling} of ${samples.length} samples`,
+      `t=${worstFree.t.toFixed(0)}s; more than ${maximumClump} of ${kids.length} in ${telling()} of ${samples.length} samples (needs ${TELLING})`,
     `most held at once: ${LIMITS.map(({ what, most }, i) => `${Math.max(...samples.map(({ held }) => held[i]!))} of ${most} ${what}`).join(', ')}`,
   );
   return { voids: [], decisions, code, notes: notes.map((note, i) => (i === 0 ? note : `  ${note}`)) };
