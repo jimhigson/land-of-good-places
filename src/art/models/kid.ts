@@ -27,7 +27,8 @@ import { buildHair, styleUnderHat, type HairPart, type HairStyle } from './hair'
 import { buildBackpacks, type BackpackKind, type BackpackPart } from './backpacks';
 import { buildShoes, type ShoeKind, type ShoePart } from './shoes';
 import { kidAssetMesh } from './kidAsset';
-import { createShirt, footballColours, HER_NUMBER, shirtTrim, type ShirtClothes } from './shirts';
+import { FIRST_NUMBER } from '../../state/types';
+import { createShirt, footballColours, shirtTrim, type ShirtClothes } from './shirts';
 import type { ToneSwatch } from './skinTones';
 import { buildSkirt, hangSkirt } from './skirt';
 import { lerp } from '../../core/mathUtils';
@@ -592,7 +593,7 @@ function sideTag(side: -1 | 1): 'l' | 'r' {
   return side < 0 ? 'l' : 'r';
 }
 
-/** {@link ShirtClothes}, for one child: the number is {@link HER_NUMBER} unless told. */
+/** {@link ShirtClothes}, for one child: the number is {@link FIRST_NUMBER} unless told. */
 export type KidClothes = Omit<ShirtClothes, 'number'> & { readonly number?: number };
 
 const PLAIN_CLOTHES: KidClothes = { shirt: 'plain', name: '', skirt: null };
@@ -989,7 +990,7 @@ export function createKid(options: KidOptions = {}): KidHandle {
   const earMat = options.facePatch ? skinMat : toonMaterial(skin);
   // A child nobody chose clothes for (a race rider, a shopkeeper) has a material like
   // any other, so she can be drawn in one with the rest of her (`world/staticBatch.ts`).
-  const shirt = options.clothes ? createShirt(outfit, { number: HER_NUMBER, ...clothes }) : null;
+  const shirt = options.clothes ? createShirt(outfit, { number: FIRST_NUMBER, ...clothes }) : null;
   const outfitMat = shirt?.material ?? toonMaterial(outfit);
   // One she has drawn on has her drawing on every part of it.
   const drawn = shirt?.rest;

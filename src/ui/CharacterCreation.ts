@@ -7,13 +7,15 @@ import { hatsToWear, itemsForShop, shopItem, type ShopItem } from '../world/buil
 import { defaultGlassesColours, gameStore } from '../state';
 import type { BackpackKind, BottomKind, CharacterCreationChoice, ClothesChoice, FootballKit, GlassesKind, HairStyle, PlayerState, ShirtKind, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
-import { isFootball, KITS, type Kit } from '../art/models/shirts';
+import { footballColours, isFootball, KITS, type Kit } from '../art/models/shirts';
 import type { KidClothes } from '../art/models/kid';
 import { CharacterPreview, type PreviewChoice, type PreviewFocus, type PreviewStage } from './characterCreationPreview';
 import { isFacePaintDesign } from '../entities/kidDressing';
 import { ColourWheelPicker } from './ColourWheelPicker';
 import { catalogueThing, thingIcon, thingIconHtml, thingKey, type IconThing } from './thingIcon';
 import { spellWithButtons } from './spellWithButtons';
+import { FIRST_NUMBER } from '../state/types';
+import { DIGIT_KEYS, NumberPad } from './NumberPad';
 import { OptionCarousel } from './OptionCarousel';
 import { clothesOf, type KidLook } from '../entities/kidLook';
 import { iconSvg, type IconName } from '../core/icons';
@@ -247,7 +249,6 @@ const SHIRT_OPTIONS: Readonly<Record<ShirtKind, string>> = {
   castle: 'Castle',
   ferris: 'Space wheel',
   football: 'Football',
-  lionesses: 'Lionesses',
   // The joiner keeps it from being broken after its hyphen.
   mine: 'My T-\u2060shirt',
 };
@@ -256,6 +257,7 @@ const SHIRTS = (Object.keys(SHIRT_OPTIONS) as ShirtKind[]).map((value): Choice<S
 /** What each football kit looks like, in words, and never whose it is. */
 const KIT_LABELS: Readonly<Record<FootballKit, string>> = {
   redWhite: 'Red and white',
+  lionesses: 'Lionesses',
   red: 'Red',
   skyWhite: 'Sky blue and white',
   blueWhite: 'Royal blue and white',
@@ -271,8 +273,16 @@ const KIT_LABELS: Readonly<Record<FootballKit, string>> = {
   blueWhiteStripes: 'Light blue and white stripes',
 };
 
-/** A kit on its button: striped or hooped as it is, two halves for sleeves of another colour, or a corner of its trim. */
-function kitSwatch({ body, other, pattern, otherSleeves }: Kit): string {
+/**
+ * A kit on its button: striped or hooped as it is, two halves for sleeves of
+ * another colour, or a corner of its trim. The Lionesses' is blue down its sides.
+ */
+function kitSwatch(kit: FootballKit): string {
+  if (kit === 'lionesses') {
+    const blue = hexToCss(ART.englandBlue);
+    return `linear-gradient(90deg, ${blue} 0.75rem, ${hexToCss(ART.shirtWhite)} 0 calc(100% - 0.75rem), ${blue} 0)`;
+  }
+  const { body, other, pattern, otherSleeves }: Kit = KITS[kit];
   const [a, b] = [hexToCss(body), hexToCss(other)];
   if (pattern !== 'plain') return `repeating-linear-gradient(${pattern === 'hoops' ? 180 : 90}deg, ${b} 0 20%, ${a} 20% 40%)`;
   return `linear-gradient(135deg, ${a} ${otherSleeves ? 50 : 72}%, ${b} 0)`;
@@ -588,6 +598,7 @@ export class CharacterCreation {
     update(choice: PreviewChoice, focus?: PreviewFocus): void;
     setResting(focus: PreviewFocus): void;
     lookUp(): void;
+    showBack(): void;
   };
   /** Whether the room is the picture and this is only the buttons along the bottom. */
   private readonly inScene: boolean;
@@ -617,6 +628,8 @@ export class CharacterCreation {
   private outfitArmsColour: number;
   private shirtKind: ShirtKind;
   private footballKit: FootballKit;
+  private footballNumber: number;
+  private readonly numberPad: NumberPad;
   private bottomKind: BottomKind;
   private skirtColour: number;
   private eyeColour: number;
@@ -695,7 +708,7 @@ export class CharacterCreation {
    */
   private readonly pictures = new Map<string, LivePicture>();
   /** Her rows of choices as loops, by the tab they are in — in the room only, so far ({@link loopRows}). */
-  private readonly carousels = new Map<TabId, OptionCarousel[]>();
+  private readonly carousels = new Map<TabId, (OptionCarousel | NumberPad)[]>();
   /** The tab strip's tabs, in order, and how to open one — for {@link nav}. */
   private readonly tabOrder: { readonly id: TabId; readonly button: HTMLButtonElement; readonly open: () => void }[] = [];
   private openTab: TabId | null = null;
@@ -727,6 +740,7 @@ export class CharacterCreation {
     this.outfitArmsColour = current?.player.outfitArmsColour ?? PALETTE.outfit;
     this.shirtKind = current?.player.shirtKind ?? 'plain';
     this.footballKit = current?.player.footballKit ?? 'redWhite';
+    this.footballNumber = current?.player.footballNumber ?? FIRST_NUMBER;
     this.bottomKind = current?.player.bottomKind ?? 'plain';
     this.skirtColour = current?.player.skirtColour ?? PALETTE.flowerViolet;
     this.eyeColour = current?.player.eyeColour ?? ART.kidEye;
@@ -928,14 +942,21 @@ export class CharacterCreation {
       },
       (show) => (this.showOutfitColour = show),
     );
-    // A football shirt's colours are its own: the one comes in several kits, the Lionesses' in theirs.
+    // A football shirt's colours are its own: it comes in several kits, and with her number.
     outfitSection.hidden = isFootball(this.shirtKind);
+    this.numberPad = new NumberPad(this.footballNumber, (number) => {
+      this.footballNumber = number;
+      this.refreshPreview('body');
+      this.shown.showBack();
+    });
     const kitSection = this.buildKitSection();
-    kitSection.hidden = this.shirtKind !== 'football';
+    const numberSection = this.buildNumberSection();
+    kitSection.hidden = numberSection.hidden = !isFootball(this.shirtKind);
     const shirtSection = this.buildChoiceSection('Shirt', SHIRTS, this.shirtKind, (kind) => {
       this.shirtKind = kind;
       outfitSection.hidden = isFootball(kind);
-      kitSection.hidden = kind !== 'football';
+      kitSection.hidden = numberSection.hidden = !isFootball(kind);
+      this.numberPad.close();
       this.refreshPreview('body');
     });
     shirtSection.classList.add('charcreate-shirts');
@@ -1054,7 +1075,7 @@ export class CharacterCreation {
       hair: this.buildTabPanel('hair', [hairColourSection, hairStyleSection]),
       eyes: this.buildTabPanel('eyes', [eyeColourSection]),
       glasses: this.buildTabPanel('glasses', [glassesSection]),
-      outfit: this.buildTabPanel('outfit', [shirtSection, outfitSection, kitSection]),
+      outfit: this.buildTabPanel('outfit', [shirtSection, outfitSection, kitSection, numberSection]),
       skirt: this.buildTabPanel('skirt', [skirtSection, skirtColourSection]),
       shoes: this.buildTabPanel('shoes', [shoeKindSection, shoeColourSection]),
       wheelchair: this.buildTabPanel('wheelchair', [wheelchairSection]),
@@ -1187,8 +1208,13 @@ export class CharacterCreation {
     if (firstTab) this.navLine = (this.carousels.get(firstTab.id)?.length ?? 0) > 0 ? 1 : 0;
     // `/wardrobe?shirt=football` is about the shirt: it opens where one is chosen.
     const asked = new URLSearchParams(location.search);
-    const about = asked.has('shirt') || asked.has('kit') ? 'outfit' : asked.has('skirt') ? 'skirt' : null;
+    const about = asked.has('shirt') || asked.has('kit') || asked.has('number') ? 'outfit' : asked.has('skirt') ? 'skirt' : null;
     if (this.inScene && about) this.tabOrder.find((tab) => tab.id === about)?.open();
+    // …and with a number, on the number.
+    if (asked.has('number') && about === 'outfit' && isFootball(this.shirtKind)) {
+      this.navLine = this.navRows().indexOf(this.numberPad) + 1;
+      this.shown.showBack();
+    }
 
     // --- footer ----------------------------------------------------------
     const footer = document.createElement('div');
@@ -1233,6 +1259,9 @@ export class CharacterCreation {
       isOpen: () => !this.closed,
       // Her wardrobe's rows are loops with their own way along them.
       ...(this.inScene ? { move: (dx: number, dy: number) => this.nav(dx, dy), back: () => this.finish() } : {}),
+      // The keyboard's own numbers, where one is being chosen.
+      keys: () => (this.numberPad.row.offsetParent && document.activeElement !== this.nameInput ? DIGIT_KEYS : null),
+      key: (code) => this.numberPad.press(Number(code.at(-1))),
       start: () => this.nameInput ?? goButton,
     });
 
@@ -1414,7 +1443,12 @@ export class CharacterCreation {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'charcreate-swatch';
-      button.style.background = kitSwatch(KITS[kit]);
+      button.style.background = kitSwatch(kit);
+      if (kit === 'lionesses') {
+        button.classList.add('charcreate-swatch--named');
+        button.textContent = KIT_LABELS[kit];
+        button.style.color = hexToCss(ART.englandBlue);
+      }
       button.setAttribute('aria-label', KIT_LABELS[kit]);
       button.title = KIT_LABELS[kit];
       const show = (on: boolean): void => {
@@ -1425,6 +1459,8 @@ export class CharacterCreation {
       button.addEventListener('click', () => {
         this.footballKit = kit;
         for (const other of buttons) other.show(other.button === button);
+        this.numberPad.close();
+        this.colourNumber();
         this.refreshPreview('body');
       });
       return { button, show };
@@ -1432,6 +1468,23 @@ export class CharacterCreation {
     row.append(...buttons.map(({ button }) => button));
     section.append(labelEl, row);
     return section;
+  }
+
+  private buildNumberSection(): HTMLElement {
+    const section = document.createElement('div');
+    section.className = 'charcreate-section';
+    const labelEl = document.createElement('p');
+    labelEl.className = 'charcreate-label';
+    labelEl.textContent = 'Number';
+    this.colourNumber();
+    section.append(labelEl, this.numberPad.row);
+    return section;
+  }
+
+  /** The number so far, in the colours it is on her back. */
+  private colourNumber(): void {
+    const colours = footballColours({ shirt: 'football', kit: this.footballKit });
+    if (colours) this.numberPad.colours(hexToCss(colours.body), hexToCss(colours.letters));
   }
 
   /**
@@ -1518,10 +1571,10 @@ export class CharacterCreation {
 
   /** What she has on, as chosen here; the name being typed is the one on her back. */
   private get clothes(): KidClothes {
-    const { shirtKind, footballKit, bottomKind, skirtColour } = this;
+    const { shirtKind, footballKit, footballNumber, bottomKind, skirtColour } = this;
     const name = this.nameInput?.value ?? gameStore.get().player.name;
     const { shirtDesigns, shirtDesign } = gameStore.get().player;
-    return clothesOf({ name, shirtKind, footballKit, bottomKind, skirtColour, shirtDesigns, shirtDesign });
+    return clothesOf({ name, shirtKind, footballKit, footballNumber, bottomKind, skirtColour, shirtDesigns, shirtDesign });
   }
 
   /**
@@ -1830,7 +1883,12 @@ export class CharacterCreation {
   private loopRows(id: TabId, panel: HTMLElement): void {
     for (const old of this.carousels.get(id) ?? []) old.dispose();
     const rows = [...panel.querySelectorAll<HTMLElement>('.charcreate-swatches, .charcreate-styles, .charcreate-grid')];
-    this.carousels.set(id, rows.map((row) => new OptionCarousel(row)));
+    this.carousels.set(id, [...rows.map((row) => new OptionCarousel(row)), ...(panel.contains(this.numberPad.row) ? [this.numberPad] : [])]);
+  }
+
+  /** The open tab's rows. One not offered just now (a football shirt has no colour to choose) is stepped over. */
+  private navRows(): (OptionCarousel | NumberPad)[] {
+    return ((this.openTab && this.carousels.get(this.openTab)) || []).filter(({ row }) => !row.closest('[hidden]'));
   }
 
   /**
@@ -1839,9 +1897,9 @@ export class CharacterCreation {
    * the next tab, or the next choice, which is put on at once.
    */
   nav(dx: number, dy: number): void {
-    // A row not offered just now (a football shirt has no colour to choose) is stepped over.
-    const rows = ((this.openTab && this.carousels.get(this.openTab)) || []).filter(({ row }) => !row.closest('[hidden]'));
+    const rows = this.navRows();
     if (dy !== 0) this.navLine = Math.max(0, Math.min(rows.length, this.navLine + Math.sign(dy)));
+    if (rows[this.navLine - 1] === this.numberPad) this.shown.showBack();
     if (dx !== 0) {
       if (this.navLine === 0) {
         const shown = this.tabOrder.filter((tab) => !tab.button.hidden);
@@ -1897,6 +1955,7 @@ export class CharacterCreation {
         outfitArmsColour: this.outfitArmsColour,
         shirtKind: this.shirtKind,
         footballKit: this.footballKit,
+        footballNumber: this.footballNumber,
         bottomKind: this.bottomKind,
         skirtColour: this.skirtColour,
         shoeKind: this.shoeKind,
@@ -1923,6 +1982,7 @@ export class CharacterCreation {
         outfitArmsColour: this.outfitArmsColour,
         shirtKind: this.shirtKind,
         footballKit: this.footballKit,
+        footballNumber: this.footballNumber,
         bottomKind: this.bottomKind,
         skirtColour: this.skirtColour,
         eyeColour: this.eyeColour,
@@ -1978,6 +2038,7 @@ export function defaultCharacterChoice(): CharacterCreationChoice {
     outfitArmsColour: PALETTE.outfit,
     shirtKind: 'plain',
     footballKit: 'redWhite',
+    footballNumber: FIRST_NUMBER,
     bottomKind: 'plain',
     skirtColour: PALETTE.flowerViolet,
     eyeColour: ART.kidEye,

@@ -505,7 +505,7 @@ export function thingKey(thing: IconThing): string {
     case 'outfit': {
       // Its front, so no name.
       const { skin, outfit, outfitArms, clothes } = thing.look;
-      return `outfit:${[skin, outfit, outfitArms, clothesKey({ ...clothes, name: '' })].join(',')}`;
+      return `outfit:${[skin, outfit, outfitArms, clothesKey({ ...clothes, name: '', number: 0 })].join(',')}`;
     }
   }
 }

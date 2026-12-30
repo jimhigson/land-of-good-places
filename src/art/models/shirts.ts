@@ -45,8 +45,12 @@ export interface Kit {
 const kit = (body: number, other: number, letters: number, pattern: KitPattern = 'plain', otherSleeves = false): Kit => ({ body, other, letters, pattern, otherSleeves });
 const WHITE = ART.shirtWhite;
 
+/** Every kit but the Lionesses', whose print is a picture of its own (`shirtPictures.ts`). */
+export type PlainKit = Exclude<FootballKit, 'lionesses'>;
+const PLAIN_KITS = FOOTBALL_KITS.filter((name): name is PlainKit => name !== 'lionesses');
+
 /** The colours the football shirt comes in, the first of them the one it starts in. */
-export const KITS: Readonly<Record<FootballKit, Kit>> = {
+export const KITS: Readonly<Record<PlainKit, Kit>> = {
   redWhite: kit(ART.kitRed, WHITE, WHITE, 'plain', true),
   red: kit(ART.kitRed, ART.kitDarkRed, WHITE),
   skyWhite: kit(ART.kitSky, WHITE, ART.kitNavy),
@@ -65,31 +69,31 @@ export const KITS: Readonly<Record<FootballKit, Kit>> = {
 
 const LIONESSES: FootballColours = { body: WHITE, sleeves: WHITE, collar: ART.englandBlue, letters: ART.englandBlue };
 
-export const isFootball = (kind: ShirtKind): boolean => kind === 'football' || kind === 'lionesses';
+export const isFootball = (kind: ShirtKind): boolean => kind === 'football';
 
-const kitOf = (clothes: Pick<CrowdClothes, 'shirt' | 'kit'>): FootballKit | null => (clothes.shirt === 'football' ? (clothes.kit ?? 'redWhite') : null);
+const isLionesses = (clothes: Pick<CrowdClothes, 'shirt' | 'kit'>): boolean => isFootball(clothes.shirt) && clothes.kit === 'lionesses';
+
+const kitOf = ({ shirt, kit = 'redWhite' }: Pick<CrowdClothes, 'shirt' | 'kit'>): PlainKit | null => (isFootball(shirt) && kit !== 'lionesses' ? kit : null);
+
+/** Which picture is on a shirt that has one. */
+const pictureOf = (clothes: Pick<CrowdClothes, 'shirt' | 'kit'>): keyof typeof SHIRT_PICTURES | null =>
+  clothes.shirt === 'plain' || clothes.shirt === 'mine' ? null : isLionesses(clothes) ? 'lionesses' : clothes.shirt;
 
 /** The colours of a football shirt, which are its own and not the shirt colour she chose; `null` for any other. */
 export function footballColours(clothes: Pick<CrowdClothes, 'shirt' | 'kit'>): FootballColours | null {
-  if (clothes.shirt === 'lionesses') return LIONESSES;
+  if (isLionesses(clothes)) return LIONESSES;
   const name = kitOf(clothes);
   if (!name) return null;
   const { body, other, otherSleeves, letters } = KITS[name];
   return { body, sleeves: otherSleeves ? other : body, collar: other, letters };
 }
 
-/**
- * The number on her own football shirt: 10, the playmaker's, and her name reads
- * above it. The crowd have others.
- */
-export const HER_NUMBER = 10;
-
 const PICTURES = Object.keys(SHIRT_PICTURES) as (keyof typeof SHIRT_PICTURES)[];
 const FIRST_FOOTBALL = PICTURES.indexOf('football') + 1;
 /** The football shirt's pictures are numbered from here instead, one for each kit; all have the one badge. */
 const FIRST_KIT = PICTURES.length + 1;
 /** Her own drawing, after them all: it is on no sheet, and no crowd wears it. */
-const MINE = FIRST_KIT + FOOTBALL_KITS.length;
+const MINE = FIRST_KIT + PLAIN_KITS.length;
 
 /** How many stripes go half way round her, and how deep a hoop is, in body metres. */
 const STRIPES = 9;
@@ -259,8 +263,9 @@ export interface CrowdClothes {
 /** Which picture, from 1; 0 for a plain shirt. */
 function pictureCode(clothes: Pick<CrowdClothes, 'shirt' | 'kit'>): number {
   const kit = kitOf(clothes);
-  if (kit) return FIRST_KIT + FOOTBALL_KITS.indexOf(kit);
-  return clothes.shirt === 'plain' || clothes.shirt === 'mine' ? 0 : PICTURES.indexOf(clothes.shirt) + 1;
+  if (kit) return FIRST_KIT + PLAIN_KITS.indexOf(kit);
+  const picture = pictureOf(clothes);
+  return picture ? PICTURES.indexOf(picture) + 1 : 0;
 }
 
 /** A shirt as one whole number: which picture, whose name, and whether shorts show under it. */
@@ -299,7 +304,7 @@ const FRAGMENT = `#include <common>
 varying vec3 vShirtAt;
 varying float vShirtCode;
 uniform sampler2D shirtSheet;
-uniform vec4 shirtKits[${FOOTBALL_KITS.length}];
+uniform vec4 shirtKits[${PLAIN_KITS.length}];
 #ifndef SHIRT_CROWD
 uniform sampler2D shirtBack;
 #endif`;
@@ -383,7 +388,7 @@ const FRAGMENT_COLOUR = `#include <color_fragment>
 }`;
 
 /** Each kit's other colour, and which pattern it is in. */
-const KIT_UNIFORM = /* @__PURE__ */ FOOTBALL_KITS.map((name) => {
+const KIT_UNIFORM = /* @__PURE__ */ PLAIN_KITS.map((name) => {
   const { other, pattern } = KITS[name];
   const { r, g, b } = new Color(other);
   return new Vector4(r, g, b, pattern === 'stripes' ? 1 : pattern === 'hoops' ? 2 : 0);
@@ -502,7 +507,7 @@ function drawKit(ctx: CanvasRenderingContext2D, { body, other, pattern }: Kit): 
  * `px` along its longer side. No child in it, so the print is as large as it can be.
  */
 export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawing'>, colour: number, sleeves: number, px: number): HTMLCanvasElement {
-  const kind = clothes.shirt;
+  const picture = pictureOf(clothes);
   const football = footballColours(clothes);
   const kit = kitOf(clothes);
   const scale = px / FLAT.wide;
@@ -525,7 +530,7 @@ export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawin
   ctx.fill(body);
   ctx.save();
   ctx.clip(body);
-  if (kind !== 'plain' && kind !== 'mine') {
+  if (picture) {
     ctx.save();
     // A football shirt's trim runs from side to side; a picture is as big as the body holds.
     const cell = football ? (FLAT_BODY.right - FLAT_BODY.left) / (CELL_W * 0.86) : 0.92;
@@ -533,7 +538,7 @@ export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawin
     ctx.scale(cell, cell);
     ctx.translate(-CELL_W / 2, football ? 0 : -CELL_H / 2);
     if (kit) drawKit(ctx, KITS[kit]);
-    drawPicture(ctx, SHIRT_PICTURES[kind]());
+    drawPicture(ctx, SHIRT_PICTURES[picture]());
     ctx.restore();
   }
   ctx.strokeStyle = INK_LINE.colour;
@@ -544,7 +549,7 @@ export function shirtFront(clothes: Pick<ShirtClothes, 'shirt' | 'kit' | 'drawin
   ctx.stroke(neck);
   ctx.restore();
   // Her own drawing goes over all of it, rim and sleeves too.
-  const hers = kind === 'mine' ? openDrawing(clothes.drawing) : null;
+  const hers = clothes.shirt === 'mine' ? openDrawing(clothes.drawing) : null;
   if (hers) {
     ctx.save();
     const on = new Path2D(FLAT.body);

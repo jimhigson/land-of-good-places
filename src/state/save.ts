@@ -67,6 +67,7 @@ import {
   type ShirtKind,
   type BottomKind,
   FOOTBALL_KITS,
+  isShirtNumber,
   SHIRT_KINDS,
   BOTTOM_KINDS,
 } from './types';
@@ -260,6 +261,7 @@ export interface SavedPlayer {
   /** These three are absent on every save from before the printed shirts and skirts: she wears neither. */
   readonly shirtKind?: ShirtKind;
   readonly footballKit?: FootballKit;
+  readonly footballNumber?: number;
   readonly bottomKind?: BottomKind;
   readonly skirtColour?: number;
   /** What she has drawn on her own T-shirts, and which she wears (`shirtDrawing.ts`). At most {@link DESIGN_COUNT} of {@link MOST_PACKED} characters. */
@@ -640,9 +642,12 @@ function readPlayer(value: unknown): SavedPlayer | undefined {
   put(player, 'hairStyle', readMember(value['hairStyle'], HAIR_STYLES));
   put(player, 'outfitColour', readColour(value['outfitColour']));
   put(player, 'outfitArmsColour', readColour(value['outfitArmsColour']));
-  // `arsenal` is what the football shirt was called in its first previews.
-  put(player, 'shirtKind', value['shirtKind'] === 'arsenal' ? 'football' : readMember(value['shirtKind'], SHIRT_KINDS));
-  put(player, 'footballKit', readMember(value['footballKit'], FOOTBALL_KITS));
+  // `arsenal` is what the football shirt was called in its first previews, and
+  // the Lionesses' was a shirt of its own, whatever kit the other one was in.
+  const lionesses = value['shirtKind'] === 'lionesses';
+  put(player, 'shirtKind', lionesses || value['shirtKind'] === 'arsenal' ? 'football' : readMember(value['shirtKind'], SHIRT_KINDS));
+  put(player, 'footballKit', lionesses ? 'lionesses' : readMember(value['footballKit'], FOOTBALL_KITS));
+  if (isShirtNumber(value['footballNumber'])) player.footballNumber = value['footballNumber'];
   put(player, 'bottomKind', readMember(value['bottomKind'], BOTTOM_KINDS));
   put(player, 'skirtColour', readColour(value['skirtColour']));
   put(player, 'shirtDesigns', readDesigns(value['shirtDesigns']));
