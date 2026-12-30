@@ -18,7 +18,7 @@ name: Start size
 # `fetch` counts as that: a late script is fetched so first, and then imported.
 #
 # **There is a limit**, `maxBytes` in the journey, and it is red above it. It
-# was 4,226,181 bytes on 30 Dec 2026 and this is 2 % more: room for ordinary
+# was 4,226,298 bytes on 30 Dec 2026 and this is 2 % more: room for ordinary
 # work, not for another model the park cannot open without. Over it, have
 # something come later instead (`src/world/LazyPart.ts`).
 on:
