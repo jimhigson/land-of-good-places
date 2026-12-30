@@ -17,7 +17,10 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
   const places = await page.evaluate(() => {
     const { world, player } = (window as unknown as { game: any }).game;
     // The last: which car the big wheel is stopped with at its launch pad, so that the cars hang in the same places every run.
-    const out: [string, number, number, number?][] = [['the default spawn', player.position.x, player.position.z]];
+    const { x: homeX, z: homeZ } = player.position;
+    const out: [string, number, number, number?, number?][] = [['the default spawn', homeX, homeZ]];
+    // And the last of all: the tallest child, come to stand this far in front of her, where the phone would go (30 Dec 2026).
+    for (const away of [1.2, 1.6, 2.2]) out.push([`a child ${away} m before her`, homeX, homeZ, undefined, away]);
     const trees = world.scenery.foliageOccluders;
     for (const i of [16, 40]) out.push([`tree ${i}`, trees[i].footX + Math.cos(trees[i].footX) * 1.6, trees[i].footZ + Math.sin(trees[i].footX) * 1.6]);
     for (const i of [0, 12]) {
@@ -36,9 +39,9 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
     return out;
   });
   const sights: Sight[] = [];
-  for (const [place, x, z, car] of places) {
+  for (const [place, x, z, car, child] of places) {
     const steps = await page.evaluate(
-      async ([x, z, count, broken, car]) => {
+      async ([x, z, count, broken, car, child]) => {
         const three = '/node_modules/.vite/deps/three.js';
         const T = (await import(three)) as typeof import('three');
         const { game } = window as unknown as { game: any };
@@ -49,6 +52,12 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
         await frames(40);
         if (car !== null) game.world.anchorPlots.standFerrisWheelAt(car);
         await frames(2);
+        if (child !== null) {
+          const { player, world } = game;
+          const tallest = world.npcs.all.reduce((a: any, b: any) => (b.drawnTop > a.drawnTop ? b : a));
+          tallest.stepThroughDoor(player.position.x + Math.sin(player.facing) * child, player.position.y, player.position.z + Math.cos(player.facing) * child, player.facing + Math.PI);
+          await frames(1);
+        }
         game.takeSelfie();
         for (let i = 0; i < 600 && !game.selfie; i += 1) await frames(1);
         const selfie = game.selfie;
@@ -132,7 +141,7 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
         await frames(5);
         return steps;
       },
-      [x, z, STEPS, broken, car ?? null] as const,
+      [x, z, STEPS, broken, car ?? null, child ?? null] as const,
     );
     if (steps) sights.push({ place, steps });
   }

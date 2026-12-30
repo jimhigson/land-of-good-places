@@ -4,6 +4,7 @@ import { createSelfiePhone } from '../art/models/selfiePhone';
 import { smoothstep } from '../core/mathUtils';
 import { RideGlide } from '../core/rideGlide';
 import { besideLine } from '../core/besideLine';
+import { KID_HEAD_HEIGHT } from '../art/models/kid';
 import { SWINGS, type Ball, type Swing } from './clearSwing';
 import type { InputSystem } from '../core/input/InputSystem';
 import type { ParadeMember } from '../entities/parade/ParadeMember';
@@ -98,21 +99,24 @@ const MANY: readonly Place[] = [
 /** Where the camera comes to the phone from: over it, metres, and up over its top; and half the height it sees between the bands there, a metre off. */
 const OVER = { start: 0.45, top: 0.32, view: 0.62 } as const;
 
+/** How far out from the middle of a child's head her hair goes, all but the tips of the widest, metres (measured, 30 Dec 2026). */
+const HEAD_ROUND = 0.88;
 /** Behind her by this much, metres, another child is part of the park again. */
 const FAR_ENOUGH = 3.5;
 
 /**
  * How much another child spoils the picture taken from `reach` along `way`:
- * between her and the lens, a great deal; right behind her, where that big face
+ * between her and the lens, or right at the lens, a great deal; right behind her, where that big face
  * would fill the space beside hers, less the further off; out of it, nothing.
  * `from` is from her face to that child.
  */
 export function inTheWay(from: Readonly<Vector3>, way: Readonly<Vector3>, side: Readonly<Vector3>, reach: number): number {
   const behind = -from.dot(way);
   const depth = reach + behind;
-  if (depth < 0.2 || behind > FAR_ENOUGH) return 0;
+  // Beyond the lens she is out of the picture, but it must not be held out into her hair.
+  if (depth < -HEAD_ROUND || behind > FAR_ENOUGH) return 0;
   // Half the picture there, and half a child.
-  if (Math.abs(from.dot(side)) > (HALF_FRAME * PHOTO_ASPECT * depth) / reach + 0.6) return 0;
+  if (Math.abs(from.dot(side)) > (HALF_FRAME * PHOTO_ASPECT * Math.max(0, depth)) / reach + 0.6) return 0;
   return behind < 0 ? 5 : 3 * (1 - behind / FAR_ENOUGH);
 }
 
@@ -125,8 +129,8 @@ export interface SelfieHost {
   readonly player: Player;
   /** The companions out with her, whether or not there is room for all of them round her now. */
   companions(): readonly ParadeMember[];
-  /** Where the other children stand, their feet. */
-  others(): readonly Readonly<Vector3>[];
+  /** Where the other children stand, their feet; and how tall each is with all that is on her head. */
+  others(): readonly { readonly feet: Readonly<Vector3>; readonly height: number }[];
   /** What hides her and is not solid: leaves, the rides' tracks, strings of lights (`World.seenNotSolid`). */
   airy(): readonly Ball[];
   readonly physics: Physics;
@@ -324,7 +328,12 @@ export class Selfie {
     this.up.set(0, 1, 0).applyQuaternion(player.group.quaternion); // flat-ok: her own frame's up, turned into the world
     player.model.head.getWorldPosition(this.face).addScaledVector(this.up, FACE_UP);
     const airy = this.host.airy().filter(({ at, radius }) => at.distanceTo(this.face) < FAR_OFF + radius);
-    const others = this.host.others().map((feet) => ({ at: feet.clone().addScaledVector(this.up, 1.1), radius: 0.75 }));
+    // A ball for her body and arms, one for her head and hair, and one up to the top of her hat.
+    const others = this.host.others().flatMap(({ feet, height }) => [
+      { at: feet.clone().addScaledVector(this.up, 1.1), radius: 0.75 },
+      { at: feet.clone().addScaledVector(this.up, KID_HEAD_HEIGHT), radius: HEAD_ROUND },
+      { at: feet.clone().addScaledVector(this.up, height - HEAD_ROUND), radius: HEAD_ROUND },
+    ]);
     return { views: this.frameUp(airy), hiding: [...others, ...airy] };
   }
 
@@ -354,7 +363,7 @@ export class Selfie {
         let score = -Math.abs(turn) / 60;
         // Leaves over the lens are not solid, and hide her as well.
         if (hiding.some(({ at, radius }) => besideLine(at, from, to) < radius)) score -= 6;
-        for (const at of others) score -= inTheWay(to.copy(at).sub(this.face), way, side, reach);
+        for (const { feet } of others) score -= inTheWay(to.copy(feet).sub(this.face), way, side, reach);
         for (const x of [-1, 1]) {
           for (const down of [0, 0.75]) {
             if (clear(from.copy(this.face).addScaledVector(way, reach), to.copy(this.face).addScaledVector(way, reach * (1 - PETS_AT)).addScaledVector(side, x * 0.8).addScaledVector(this.up, -down))) score += 1;

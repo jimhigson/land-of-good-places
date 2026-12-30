@@ -2513,7 +2513,7 @@ export class Game {
         const selfie = new Selfie({
           player: this.player,
           companions: () => this.parade.companions,
-          others: () => this.world.npcs.all.map((child) => child.position),
+          others: () => this.world.npcs.all.map((child) => ({ feet: child.position, height: child.drawnTop })),
           airy: () => this.world.seenNotSolid(),
           physics: this.world.physics,
           input: this.input,

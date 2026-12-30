@@ -24,7 +24,7 @@
  * 7. where a press would take none (asleep), there is no button, and in
  *    Keeb-Kerb, where LB is the game's own, LB takes none.
  *
- * 8. at the default spawn, by trees, walls and stalls, **she and the phone are in
+ * 8. at the default spawn, by trees, walls and stalls, and with another child in front of her, **she and the phone are in
  *    sight all the way in** (`lib/selfieSight.mts`; the way out is the same one back).
  *
  * 9. **what is on the screen is the photo's shape**, black above and below it on an
@@ -448,7 +448,7 @@ try {
   await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}`);
   await page.waitForSelector('#hud-menu .pill--selfie', { state: 'visible', timeout: BOOT_MS });
   const sights = await selfieSights(page, BREAK);
-  expect(sights.length >= 6, `in sight: only ${sights.length} places had room for one`);
+  expect(sights.length >= 9, `in sight: only ${sights.length} places had room for one`);
   for (const { place, steps } of sights) {
 
     const hidden = steps.filter(([along, head, phone]) => along > 0.05 && (head < 0.5 || (phone !== null && phone < 0.5)));
