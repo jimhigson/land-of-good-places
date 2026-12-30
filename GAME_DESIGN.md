@@ -1512,6 +1512,9 @@ Rough order of construction, each step playable:
     of the whole outdoor area over the gameplay. Indoors: shows the
     current building floor-by-floor, up/down changes floor, starting on
     the player's current floor and location.
+    Two tabs, Map and List (30 December 2026): each attraction glides from
+    its place on the map to its row in one list, A to Z, and back again,
+    while the map fades out and in.
 25. **The train** — a train rides around the edge of the park with a
     couple of stations. Player AND NPCs can ride it.
 26. **DEV badge** — dev-server builds show a large red "DEV" text in the
