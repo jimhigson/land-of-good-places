@@ -19,6 +19,8 @@
  * 6. **its doors** (`CastleDoors.ts`) stand wide before a train's nose is near,
  *    keep clear of every car of every train at any frame rate and when the clock
  *    jumps, shut again behind it, and touch nothing else in the park;
+ *    and **no leaf goes through the track**, the beam or a car, drawn triangle by drawn
+ *    triangle, at any moment of its swing; shut, there is no daylight;
  * 7. they are wide for her before she is there, however fast she flies, never
  *    touch her while they move, never shut on her, and let her out again.
  * 8. **the knights are lit, and wave, one at a time**, in order: each as a train
@@ -30,7 +32,7 @@
  *
  * MUTATE=trains (deaf to trains) | her (deaf to her) | drawn (always drawn) | open (never shut) | late (drawn a moment after they open)
  * | lamps (every knight lit at once) | waves (all of them wave, always) | onward (no pauses) | crowd (deaf to the train before) | glance (her view never turns)
- * | shadow (nobody has one) | stiff (its arm keeps still):
+ * | slab (no slot in the doors for the track) | shadow (nobody has one) | stiff (its arm keeps still):
  * each must go red.
  */
 import { buildHeadlessPark, quietly } from './park-harness.mts';
@@ -48,6 +50,7 @@ import { SHOW_CLEARANCE, SHOW_STAGE_GAP } from '../src/world/building/castleShow
 import { TRAIN_SEAT_ALONG } from '../src/world/coaster/Coaster.ts';
 import { AWAY, EASE, PAUSE_SECONDS, type HallRun } from '../src/world/coaster/hallRun.ts';
 import type { CastleDoors, Flier } from '../src/world/building/castleShow/CastleDoors.ts';
+import { wholeThing } from '../src/world/building/castleShow/props.ts';
 import { castlePass } from '../src/world/building/castleShow/pass.ts';
 import { castleToWorld, worldToCastle } from '../src/world/building/layout.ts';
 
@@ -57,7 +60,6 @@ const pass = castlePass(world.coaster.route);
 const doors = show.doors;
 interface Doors {
   doorways: { opening: { trackAt: number; wall: string; minZ: number; maxZ: number }; open: number; sweep: number; leaves: { frame: import('three').Object3D; stretch: Matrix4 }[] }[];
-  leaves: import('three').InstancedMesh;
   forTrains(): number;
   forHer(): boolean;
 }
@@ -432,7 +434,11 @@ said(`${tries - through} of ${tries} times a car put her aside rather than going
 
 // ---- 6. its doors and the trains
 /** How far `point` (world) is from a leaf as drawn, metres: 0 in it. */
-const leafBox = inside.leaves.geometry.boundingBox!;
+/** A leaf before it is stretched to its hole. */
+const model = wholeThing('door');
+model.computeBoundingBox();
+const leafBox = model.boundingBox!;
+if (mutate === 'slab') for (const { leaves } of inside.doorways) for (const { frame, stretch } of leaves) (frame.children[0] as import('three').Mesh).geometry = model.clone().applyMatrix4(stretch);
 const _q = new Vector3();
 const _m = new Matrix4();
 const _s = new Vector3();
@@ -560,6 +566,143 @@ const farOff = at(60, 0, 0);
   (doors as unknown as { pose(): void }).pose();
   physics.step(0);
   for (const [what, open] of hits) wrong.push(`a leaf swings into ${what} (${(open * 100).toFixed(0)}% open at the most)`);
+}
+
+// ---- 6b. its doors and the track they go round, as drawn (the track is solid to nobody, so the engine has nothing to say of it)
+type Triangle = readonly [Vector3, Vector3, Vector3];
+/** What is drawn of `mesh` (one of its copies, if `instance`), in the world, near `mid`. */
+function drawnNear(mesh: import('three').Mesh, mid: Vector3, reach: number, instance?: number): Triangle[] {
+  mesh.updateWorldMatrix(true, false);
+  const placed = mesh.matrixWorld.clone();
+  if (instance !== undefined) {
+    const own = new Matrix4();
+    (mesh as import('three').InstancedMesh).getMatrixAt(instance, own);
+    placed.multiply(own);
+  }
+  const { index } = mesh.geometry;
+  const position = mesh.geometry.getAttribute('position');
+  const { start, count } = mesh.geometry.drawRange;
+  const all = index?.count ?? position.count;
+  const found: Triangle[] = [];
+  for (let i = start; i + 2 < Math.min(all, start + count); i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(position, index ? index.getX(i + k) : i + k).applyMatrix4(placed)) as [Vector3, Vector3, Vector3];
+    const [low, high] = [a.clone().min(b).min(c), a.clone().max(b).max(c)];
+    if (new Vector3().copy(mid).clamp(low, high).distanceTo(mid) < reach) found.push([a, b, c]);
+  }
+  return found;
+}
+/** Whether any edge of one goes through the other, either way about. */
+function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
+  const box = (triangle: Triangle) => ({ triangle, low: triangle[0].clone().min(triangle[1]).min(triangle[2]), high: triangle[0].clone().max(triangle[1]).max(triangle[2]) });
+  const e1 = new Vector3(), e2 = new Vector3(), way = new Vector3(), h = new Vector3(), s = new Vector3(), k = new Vector3();
+  const through = (edges: Triangle, [a, b, c]: Triangle): boolean => [0, 1, 2].some((i) => {
+    const from = edges[i]!;
+    way.subVectors(edges[(i + 1) % 3]!, from);
+    e1.subVectors(b, a);
+    e2.subVectors(c, a);
+    const det = e1.dot(h.crossVectors(way, e2));
+    if (Math.abs(det) < 1e-12) return false;
+    const u = s.subVectors(from, a).dot(h) / det;
+    const v = way.dot(k.crossVectors(s, e1)) / det;
+    const t = e2.dot(k) / det;
+    return u >= 0 && v >= 0 && u + v <= 1 && t >= 0 && t <= 1;
+  });
+  const near = others.map(box);
+  return ones.map(box).some((one) => near.some((other) =>
+    one.low.x <= other.high.x && one.high.x >= other.low.x && one.low.y <= other.high.y && one.high.y >= other.low.y && one.low.z <= other.high.z && one.high.z >= other.low.z &&
+    (through(one.triangle, other.triangle) || through(other.triangle, one.triangle))));
+}
+{
+  const REACH = 5;
+  const bodies = world.coaster.trainCars();
+  const meshes: import('three').Mesh[] = [];
+  const track = (thing: import('three').Object3D): void => {
+    if (bodies.includes(thing as never) || thing.name.startsWith('skyCruiser-cart')) return;
+    if ((thing as import('three').Mesh).isMesh) meshes.push(thing as import('three').Mesh);
+    thing.children.forEach(track);
+  };
+  track(world.coaster.group);
+  const beams = (doors as unknown as { beams?: import('three').Mesh | null }).beams ?? null;
+  const stand = (open: number): void => {
+    inside.doorways.forEach((doorway) => (doorway.open = open));
+    (doors as unknown as { pose(): void }).pose();
+  };
+  inside.doorways.forEach(({ opening, leaves }) => {
+    const out = opening.wall === 'east' ? 1 : -1;
+    const mid = at(out * CASTLE_OUTER_X, (WINDOW_SILL_Y + WINDOW_HEAD_Y) / 2, (opening.minZ + opening.maxZ) / 2);
+    const rails = meshes.flatMap((mesh) => {
+      const copies = (mesh as import('three').InstancedMesh).isInstancedMesh ? (mesh as import('three').InstancedMesh).count : 0;
+      return copies ? Array.from({ length: copies }, (_, i) => drawnNear(mesh, mid, REACH, i)).flat() : drawnNear(mesh, mid, REACH);
+    });
+    const beam = beams ? drawnNear(beams, mid, REACH) : [];
+    const own = (): Triangle[][] => leaves.map(({ frame }) => drawnNear(frame.children[0] as import('three').Mesh, mid, REACH * 2));
+    let inTrack = 0;
+    let inBeam = 0;
+    const STEPS = 48;
+    for (let k = 0; k <= STEPS; k += 1) {
+      stand(k / STEPS);
+      for (const leaf of own()) {
+        if (meet(leaf, rails)) inTrack += 1;
+        if (meet(leaf, beam)) inBeam += 1;
+      }
+    }
+    // A train coming through, as its doors stand for it: every part of it that is drawn.
+    let inTrain = 0;
+    let looked = 0;
+    for (let off = -13; off <= 13; off += 0.25) {
+      train.distance = world.coaster.route.wrap(opening.trackAt + off);
+      ride.placeCar(train);
+      stand(0);
+      show.update(0, farOff, null);
+      const drawn: Triangle[] = [];
+      for (const body of bodies) body.traverse((part) => {
+        if ((part as import('three').Mesh).isMesh) drawn.push(...drawnNear(part as import('three').Mesh, mid, 3.2));
+      });
+      if (drawn.length === 0) continue;
+      looked += 1;
+      if (meet(own().flat(), drawn) || meet(beam, drawn)) inTrain += 1;
+    }
+    train.distance = home;
+    ride.placeCar(train);
+    // Shut: what shows through, square on, a centimetre at a time.
+    stand(0);
+    const CELL = 0.01;
+    const wide = Math.round((opening.maxZ - opening.minZ) / CELL);
+    const tall = Math.round((WINDOW_HEAD_Y - WINDOW_SILL_Y) / CELL);
+    const covered = new Uint8Array(wide * tall);
+    for (const triangle of [...own().flat(), ...beam, ...rails]) {
+      const [a, b, c] = triangle.map((corner) => worldToCastle(corner, new Vector3())) as [Vector3, Vector3, Vector3];
+      if (Math.min(a.x * out, b.x * out, c.x * out) < CASTLE_INNER_X || Math.max(a.x * out, b.x * out, c.x * out) > CASTLE_OUTER_X + 0.45) continue;
+      const area = (b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y);
+      if (Math.abs(area) < 1e-9) continue;
+      const cell = (value: number, from: number): number => (value - from) / CELL - 0.5;
+      for (let i = Math.max(0, Math.ceil(cell(Math.min(a.z, b.z, c.z), opening.minZ))); i < wide && i <= cell(Math.max(a.z, b.z, c.z), opening.minZ); i += 1) {
+        for (let j = Math.max(0, Math.ceil(cell(Math.min(a.y, b.y, c.y), WINDOW_SILL_Y))); j < tall && j <= cell(Math.max(a.y, b.y, c.y), WINDOW_SILL_Y); j += 1) {
+          const [z, y] = [opening.minZ + (i + 0.5) * CELL, WINDOW_SILL_Y + (j + 0.5) * CELL];
+          const u = ((z - a.z) * (c.y - a.y) - (c.z - a.z) * (y - a.y)) / area;
+          const v = ((b.z - a.z) * (y - a.y) - (z - a.z) * (b.y - a.y)) / area;
+          if (u >= 0 && v >= 0 && u + v <= 1) covered[i * tall + j] = 1;
+        }
+      }
+    }
+    // The biggest square with nothing in it.
+    const square = new Uint16Array(wide * tall);
+    let widest = 0;
+    for (let i = 0; i < wide; i += 1) for (let j = 0; j < tall; j += 1) {
+      const here = i * tall + j;
+      if (covered[here]) continue;
+      square[here] = i && j ? 1 + Math.min(square[here - 1]!, square[here - tall]!, square[here - tall - 1]!) : 1;
+      widest = Math.max(widest, square[here]!);
+    }
+    const name = `the ${opening.wall} doorway`;
+    said(`  ${name}, as drawn: of ${(STEPS + 1) * 2} ways a leaf can stand, ${inTrack} are through the track (${rails.length} triangles of it near) and ${inBeam} through the beam; ${inTrain} of ${looked} places a train can be in has it in a leaf or the beam; shut, the widest gap is ${widest} cm.`);
+    if (rails.length < 100 || looked < 20) wrong.push(`${name}: found ${rails.length} triangles of track and ${looked} places for a train, so this shows nothing`);
+    if (inTrack > 0) wrong.push(`${name}: a leaf goes through the track in ${inTrack} of ${(STEPS + 1) * 2} ways it can stand`);
+    if (inBeam > 0) wrong.push(`${name}: a leaf goes through the beam in ${inBeam} of ${(STEPS + 1) * 2} ways it can stand`);
+    if (inTrain > 0) wrong.push(`${name}: a car goes through a leaf or the beam`);
+    if (widest > 3) wrong.push(`${name}: shut, a gap ${widest} cm wide shows daylight`);
+  });
+  show.update(0, farOff, null);
 }
 
 // ---- 7. its doors and her
@@ -831,10 +974,11 @@ const waving = (show as unknown as { knights: { up: Float32Array; spots: readonl
   const flier: Flier = { isFlying: false, canFlyHere: false, riding: true };
   const her = new Vector3();
   const q = new Vector3();
-  /** Where the top of the waving hand's shadow falls, in the root's frame, from what the shader is given: null if on nothing, or out of his lamp's light. */
-  const handShadow = (slot: number): Vector3 | null => {
+  /** Where the waving arm's shadow falls, corner by corner, in the root's frame, from what the shader is given: null for a corner's that is on nothing, or out of his lamp's light. */
+  const armShadow = (slot: number): (Vector3 | null)[] => {
     const spot = hallLight.cast.getComponent(slot);
     const lamp = new Vector3().copy(hallLight.spot[spot]! as unknown as Vector3);
+    const way = hallLight.way[spot]!;
     const back = hallLight.castTo[slot]!.clone().invert();
     const points = (part: import('three').InstancedMesh): Vector3[] => {
       const placed = new Matrix4();
@@ -844,22 +988,21 @@ const waving = (show as unknown as { knights: { up: Float32Array; spots: readonl
       return Array.from({ length: from.count }, (_, k) => new Vector3().fromBufferAttribute(from, k).applyMatrix4(placed));
     };
     const [body, arm] = shadows.parts;
-    const hand = points(arm!).reduce((best, one) => (one.y > best.y ? one : best));
     const floor = Math.min(...points(body!).map(({ y }) => y));
-    const ray = hand.clone().sub(lamp);
-    const down = (floor - lamp.y) / ray.y;
-    const out = (Math.sign(ray.z) * CASTLE_INNER_Z - lamp.z) / ray.z;
-    const far = Math.min(down > 1 ? down : Infinity, out > 1 ? out : Infinity);
-    if (!Number.isFinite(far)) return null;
-    const fell = lamp.clone().addScaledVector(ray, far);
-    const way = hallLight.way[spot]!;
-    if (ray.normalize().dot(way as unknown as Vector3) < way.w || fell.distanceTo(hand) < 0.3) return null;
-    return fell;
+    return points(arm!).map((point) => {
+      const ray = point.clone().sub(lamp);
+      const down = (floor - lamp.y) / ray.y;
+      const out = (Math.sign(ray.z) * CASTLE_INNER_Z - lamp.z) / ray.z;
+      const far = Math.min(down > 1 ? down : Infinity, out > 1 ? out : Infinity);
+      if (!Number.isFinite(far)) return null;
+      const fell = lamp.clone().addScaledVector(ray, far);
+      return ray.normalize().dot(way as unknown as Vector3) < way.w || fell.distanceTo(point) < 0.3 ? null : fell;
+    });
   };
   for (const [name, wide, high] of [['upright, 390 by 844', 390, 844], ['wide, 1280 by 720', 1280, 720]] as const) {
     fitCameraToViewport(eye, 62, wide, high);
     const seen = spots.map(() => ({ all: 0, light: 0, least: 1 }));
-    const hands = spots.map(() => ({ light: 0, cast: 0, from: new Vector3(Infinity, Infinity, Infinity), to: new Vector3(-Infinity, -Infinity, -Infinity) }));
+    const hands = spots.map(() => ({ light: 0, cast: 0, least: 1, from: [] as Vector3[], to: [] as Vector3[] }));
     let dark = 0;
     let most = 0;
     let fastest = 0;
@@ -882,11 +1025,15 @@ const waving = (show as unknown as { knights: { up: Float32Array; spots: readonl
         const one = hands[i]!;
         one.light += DT;
         const slot = shadows.of.indexOf(i);
-        const fell = slot < 0 ? null : handShadow(slot);
-        if (!fell) return;
-        one.cast += DT;
-        one.from.min(fell);
-        one.to.max(fell);
+        const fell = slot < 0 ? [] : armShadow(slot);
+        const share = fell.filter((one) => one).length / (fell.length || 1);
+        one.least = Math.min(one.least, share);
+        if (share > 0.4) one.cast += DT;
+        fell.forEach((at, k) => {
+          if (!at) return;
+          (one.from[k] ??= at.clone()).min(at);
+          (one.to[k] ??= at.clone()).max(at);
+        });
       });
       spots.forEach((spot, i) => {
         if (lights.levels[i]! < 0.5) return;
@@ -916,10 +1063,11 @@ const waving = (show as unknown as { knights: { up: Float32Array; spots: readonl
     seen.forEach(({ all, light, least }, i) => {
       if (!(all / light >= 0.95) || least < 0.8) wrong.push(`${name}: knight ${i + 1} is ${((all / light) * 100).toFixed(0)}% in the picture while lit, ${(least * 100).toFixed(0)}% at the least`);
     });
-    said(`  ${name}: ${hands.map(({ light, cast, from, to }, i) => `knight ${i + 1}'s hand casts a shadow for ${cast.toFixed(1)} of the ${light.toFixed(1)} s he waves, and it moves ${cast > 0 ? from.distanceTo(to).toFixed(2) : 'no'} m`).join('; ')}.`);
-    hands.forEach(({ light, cast, from, to }, i) => {
-      if (!(light > 1) || cast < light * 0.95) wrong.push(`${name}: knight ${i + 1} waves in his light for ${light.toFixed(1)} s, his hand's shadow in it for ${cast.toFixed(1)}`);
-      else if (from.distanceTo(to) < 0.25) wrong.push(`${name}: knight ${i + 1}'s shadow does not wave: its hand moves ${from.distanceTo(to).toFixed(2)} m`);
+    const moved = hands.map(({ from, to }) => Math.max(0, ...from.flatMap((low, k) => (low ? [low.distanceTo(to[k]!)] : []))));
+    said(`  ${name}: ${hands.map(({ light, cast, least }, i) => `knight ${i + 1}'s waving arm has its shadow in his light for ${cast.toFixed(1)} of ${light.toFixed(1)} s, ${(least * 100).toFixed(0)}% of it at the least, and it moves ${moved[i]!.toFixed(2)} m`).join('; ')}.`);
+    hands.forEach(({ light, cast }, i) => {
+      if (!(light > 1) || cast < light * 0.95) wrong.push(`${name}: knight ${i + 1} waves in his light for ${light.toFixed(1)} s, and his arm's shadow is in it for ${cast.toFixed(1)}`);
+      else if (moved[i]! < 0.25) wrong.push(`${name}: knight ${i + 1}'s shadow does not wave: its arm moves ${moved[i]!.toFixed(2)} m`);
     });
     if (dark > 0) wrong.push(`${name}: a knight in the dark has a shadow, in ${dark} pictures`);
     if (fastest > (30 * Math.PI) / 180) wrong.push(`${name}: her view swings ${degrees(fastest)} degrees a second`);

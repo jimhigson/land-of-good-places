@@ -1,16 +1,20 @@
-import { Group, InstancedMesh, Matrix4, Object3D, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three';
 import { GlassFade } from '../../../art/style/glassFade';
 import { toonMaterial } from '../../../art/style/materials';
-import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
+import { farLevels, NOT_IN_SHADOW_MAP } from '../../../core/detail';
 import { BUILDING_SLAB, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../../core/constants';
 import { KID_HEIGHT } from '../../../art/models/kidHeight';
 import type { Physics } from '../../../physics/Physics';
 import { CART_BODY_LENGTH } from '../../coaster/cart';
 import { CASTLE_WINDOWS, SURROUND_PROUD, WINDOW_HEAD_Y, WINDOW_SILL_Y, type WallOpening } from '../../coaster/castleWindows';
+import { RAIL_RADIUS } from '../../coaster/cruiserDimensions';
 import type { CoasterRoute } from '../../coaster/route';
+import { drawnOnSphere } from '../../rail/sweptRail';
 import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X, CASTLE_OUTER_Z, CASTLE_WALL_HEIGHT, TOWER_KEEPOUT_RADIUS } from '../cruiserWindow';
 import { castleQuaternionAt, castleToWorld, worldToCastle } from '../layout';
-import { showThing } from './props';
+import { SHOW_COLOURS } from './colours';
+import { painted, wholeThing } from './props';
+import { slotted, trackAtHinge } from './trackSlot';
 
 /** A train's nose this far short of a doorway starts its doors; at {@link OPEN_BY} they stand wide, metres along the track. */
 const STARTS_AT = 10.5;
@@ -25,6 +29,12 @@ const SHUTS_IN = 1.8;
 const HER_FASTEST = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
 /** Air round a leaf that fills its half of the doorway, metres. */
 const GAP = 0.008;
+/** Air between a leaf and the track that goes through it, metres. */
+const TRACK_GAP = 0.015;
+/** Across the track from its middle, metres: just inside the rails, and just outside the wheels that run beside them (`cruiser_car`); and how far under the rails' middles those hang, with air to spare. */
+const WHEELS = { from: 0.46, to: 0.755, drop: 0.045 } as const;
+/** How far the beam under the track goes on down behind the leaves, so that there is no seeing in under it. */
+const BEAM_LAP = 0.12;
 /** Never opened further than this, nor so far that a leaf touches a corner tower. */
 const WIDEST = (168 * Math.PI) / 180;
 
@@ -32,11 +42,16 @@ const WIDEST = (168 * Math.PI) / 180;
 interface Leaf {
   readonly hinge: Vector3;
   readonly up: Vector3;
+  /** Hinge to meeting edge, and foot to head, metres. */
+  readonly tall: number;
+  readonly long: number;
+  /** Square out from the wall, about. */
+  readonly outwards: Vector3;
   /** How far it turns to stand wide open, radians, with its sign. */
   readonly wide: number;
   readonly shut: Matrix4;
   readonly stretch: Matrix4;
-  /** What the engine follows: the leaf's own frame, with no stretch in it. */
+  /** The leaf's own frame, that it is drawn on and the engine follows, with no stretch in it. */
   readonly frame: Object3D;
 }
 
@@ -48,6 +63,16 @@ export interface Flier {
   readonly canFlyHere: boolean;
   /** She is on a ride: a train opens its own way. */
   readonly riding: boolean;
+}
+
+/** What is cut out of a leaf for the track, in shares of its height and of its length from the hinge. */
+interface Slot {
+  readonly low: number;
+  /** As high as it goes from `ties` on, for the ties' ends; and from `rails` on. */
+  readonly tieTop: number;
+  readonly high: number;
+  readonly ties: number;
+  readonly rails: number;
 }
 
 interface Doorway {
@@ -76,6 +101,11 @@ interface Doorway {
  *   stay open while she is anywhere a leaf could touch her. From inside they
  *   open as she comes near on foot, too, so there is always a way out.
  *
+ * **The track goes through them.** The hole starts well under the rails, so each leaf has a
+ * slot in it, cut for the track as it is there (`trackSlot.ts`), and swings with the rails
+ * and ties passing through that. A beam across the hole, behind them, carries the rails and
+ * fills the slot when they are shut.
+ *
  * They swing outwards, right back to the wall: clear of the cars and of
  * whoever is flying in. Scripted, not pushed by the engine: a leaf that blew
  * about on its hinge could be in a train's way.
@@ -83,7 +113,8 @@ interface Doorway {
 export class CastleDoors {
   readonly root = new Group();
   private readonly doorways: readonly Doorway[];
-  private readonly leaves: InstancedMesh | null = null;
+  /** What carries the track across each hole. */
+  readonly beams: Mesh | null = null;
   private readonly glass: GlassFade;
   private readonly route: CoasterRoute;
   private readonly cars: () => readonly number[];
@@ -101,32 +132,84 @@ export class CastleDoors {
       this.doorways = [];
       return;
     }
-    const geometry = showThing('door');
-    geometry.computeBoundingBox();
-    const model = geometry.boundingBox!;
+    const whole = wholeThing('door');
+    whole.computeBoundingBox();
+    const model = whole.boundingBox!;
     this.doorways = CASTLE_WINDOWS.map((opening) => {
       const leaves = ([1, -1] as const).map((side) => this.hang(opening, side, model.min.x, model.max.y, model.max.z));
       return { opening, leaves, sweep: Math.hypot((opening.maxZ - opening.minZ) / 2 + 0.1, model.max.z * 2), open: 0, hers: false };
     });
-    const all = this.doorways.flatMap(({ leaves }) => leaves);
-    const mesh = new InstancedMesh(geometry, toonMaterial(0xffffff, { vertexColors: true, glow: 0.15 }), all.length);
-    mesh.name = 'castle-doors:leaves';
-    mesh.receiveShadow = true;
-    mesh.userData[NOT_IN_SHADOW_MAP] = true;
-    this.leaves = mesh;
-    this.root.add(mesh, ...all.map(({ frame }) => frame));
-    this.pose();
-    // One ball round all of them however they stand, for three's own culling.
-    mesh.computeBoundingSphere();
-    mesh.boundingSphere!.radius += 4;
-    // Solid just as drawn, shut or open or on the way.
+    const paint = toonMaterial(0xffffff, { vertexColors: true, glow: 0.15 });
+    const drawn = (geometry: BufferGeometry, name: string, on: Object3D): Mesh => {
+      const mesh = new Mesh(geometry, paint);
+      mesh.name = name;
+      mesh.receiveShadow = true;
+      mesh.userData[NOT_IN_SHADOW_MAP] = true;
+      on.add(mesh);
+      return mesh;
+    };
+    const thick = model.max.z * 2;
+    const tall = model.max.y;
+    const x = (share: number): number => model.min.x * (1 - 2 * share);
+    const beams: Vector3[] = [];
     physics.ownedBy('castle doors', () => {
-      all.forEach(({ frame, stretch }, instance) => {
-        const size = new Vector3().subVectors(model.max, model.min).applyMatrix4(stretch);
-        const middle = new Vector3().addVectors(model.max, model.min).multiplyScalar(0.5).applyMatrix4(stretch);
-        physics.addMover(frame, [physics.R.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2).setTranslation(middle.x, middle.y, middle.z)], 'castle door', [{ object: mesh, instance }]);
-      });
+      for (const doorway of this.doorways) {
+        const slots = doorway.leaves.map((leaf) => {
+          const about = this.slotFor(doorway.opening, leaf, thick);
+          // As far back as it goes at that height: its handles and hinges are elsewhere.
+          return about && this.slotFor(doorway.opening, leaf, model.max.z + halfThick(whole, about.low * tall, about.high * tall));
+        });
+        doorway.leaves.forEach(({ frame, stretch }, i) => {
+          const slot = slots[i];
+          const geometry = slot
+            ? // Over the ends of the ties only as high as they are; from the rail on, as high as that.
+              slotted(slotted(whole, x(slot.ties), slot.low * tall, slot.tieTop * tall), x(slot.rails), slot.tieTop * tall - 0.01, slot.high * tall)
+            : whole.clone();
+          this.root.add(frame);
+          const mesh = drawn(farLevels(geometry.applyMatrix4(stretch)), 'castle-doors:leaf', frame);
+          // Solid just as drawn, shut or open or on the way.
+          const { min, max } = model;
+          const block = (x0: number, x1: number, y0: number, y1: number) => {
+            const size = new Vector3(x1 - x0, y1 - y0, thick).applyMatrix4(stretch);
+            const middle = new Vector3((x0 + x1) / 2, (y0 + y1) / 2, 0).applyMatrix4(stretch);
+            return physics.R.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2).setTranslation(middle.x, middle.y, middle.z);
+          };
+          const blocks = slot
+            ? [
+                block(min.x, max.x, 0, slot.low * tall),
+                block(min.x, max.x, slot.high * tall, tall),
+                block(min.x, x(slot.ties), slot.low * tall, slot.high * tall),
+                block(x(slot.ties), x(slot.rails), slot.tieTop * tall, slot.high * tall),
+              ]
+            : [block(min.x, max.x, 0, tall)];
+          physics.addMover(frame, blocks, 'castle door', [{ object: mesh }]);
+        });
+        if (slots[0]) beams.push(...carrier(doorway, slots[0], thick, route, this.root.matrixWorld));
+      }
     });
+    if (beams.length > 0) {
+      // Solid to nobody, like the track it is part of: she goes out by this hole on foot, and it is at the height of her middle.
+      const shape = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(beams.flatMap((corner) => corner.toArray())), 3));
+      shape.computeVertexNormals();
+      this.beams = drawn(painted(shape, SHOW_COLOURS.wood), 'castle-doors:beams', this.root);
+    }
+    this.pose();
+  }
+
+  /** What the track wants cut out of a leaf; null where no track comes through it. */
+  private slotFor(opening: WallOpening, { hinge, up, outwards, long, tall }: Leaf, thick: number): Slot | null {
+    const toRoot = new Matrix4().copy(this.root.matrixWorld).invert();
+    const track = trackAtHinge(this.route, opening.trackAt, toRoot, hinge, up, outwards, Math.hypot(long + 0.1, thick), thick);
+    if (!track) return null;
+    // It turns about its front corner, so its back comes round nearer the hinge than its front.
+    const share = (near: number): number => (Math.sqrt(Math.max(0, near ** 2 - thick ** 2)) - TRACK_GAP - GAP) / long;
+    return {
+      low: (track.ties.low - TRACK_GAP - GAP) / tall,
+      tieTop: (track.ties.high + TRACK_GAP - GAP) / tall,
+      high: (track.rails.high + TRACK_GAP - GAP) / tall,
+      ties: share(track.ties.near),
+      rails: share(track.rails.near),
+    };
   }
 
   /** Whether every door is right shut: there is no gap to see in by. */
@@ -153,12 +236,12 @@ export class CastleDoors {
   whileWide<T>(ask: () => T): T {
     const was = this.doorways.map(({ open }) => open);
     for (const doorway of this.doorways) doorway.open = 1;
-    if (this.leaves) this.pose();
+    this.pose();
     try {
       return ask();
     } finally {
       this.doorways.forEach((doorway, i) => (doorway.open = was[i]!));
-      if (this.leaves) this.pose();
+      this.pose();
     }
   }
 
@@ -235,6 +318,9 @@ export class CastleDoors {
     return {
       hinge: foot,
       up,
+      long: wide,
+      tall,
+      outwards: outwards.clone().normalize(),
       wide: turn * Math.sign(new Vector3().crossVectors(up, along).dot(outwards)),
       shut: new Matrix4().makeBasis(along, up, front).setPosition(centre),
       stretch: new Matrix4().makeScale(wide / (-2 * modelHinge), tall / modelTop, 1),
@@ -244,20 +330,84 @@ export class CastleDoors {
 
   /** Stands every leaf where its doorway's `open` has it. */
   private pose(): void {
-    let i = 0;
     for (const { leaves, open } of this.doorways) {
       const eased = open * open * (3 - 2 * open);
-      for (const { hinge, up, wide, shut, stretch, frame } of leaves) {
+      for (const { hinge, up, wide, shut, frame } of leaves) {
         _matrix.makeRotationFromQuaternion(_turn.setFromAxisAngle(up, wide * eased));
         _matrix.setPosition(_p.copy(hinge).applyQuaternion(_turn).negate().add(hinge)).multiply(shut);
         _matrix.decompose(frame.position, frame.quaternion, frame.scale);
         frame.updateMatrixWorld(true);
-        this.leaves!.setMatrixAt(i, _matrix.multiply(stretch));
-        i += 1;
       }
     }
-    this.leaves!.instanceMatrix.needsUpdate = true;
   }
+}
+
+/** How far to either side of its middle `shape` goes anywhere between the heights `low` and `high`. */
+function halfThick(shape: BufferGeometry, low: number, high: number): number {
+  const at = shape.getAttribute('position');
+  const corners = shape.index?.count ?? at.count;
+  let half = 0;
+  for (let i = 0; i < corners; i += 3) {
+    const three = [0, 1, 2].map((k) => shape.index?.getX(i + k) ?? i + k);
+    const heights = three.map((k) => at.getY(k));
+    if (Math.min(...heights) < high && Math.max(...heights) > low) half = Math.max(half, ...three.map((k) => Math.abs(at.getZ(k))));
+  }
+  return half;
+}
+
+/**
+ * The beam that carries the track across a doorway, behind its leaves from side to side: as
+ * high as the rails but where the wheels run, and as low as hides the slot. Three corners to a
+ * triangle, in the frame of `root`.
+ */
+function carrier({ opening, leaves }: Doorway, slot: Slot, thick: number, route: CoasterRoute, root: Matrix4): Vector3[] {
+  const [one, other] = leaves as [Leaf, Leaf];
+  const { hinge, up, tall } = one;
+  const across = other.hinge.clone().sub(hinge);
+  const wide = across.length();
+  across.divideScalar(wide);
+  const inwards = new Vector3().crossVectors(across, up).normalize();
+  if (inwards.dot(one.outwards) > 0) inwards.negate();
+  const at = (deep: number, high: number, along: number): Vector3 => hinge.clone().addScaledVector(inwards, deep).addScaledVector(up, high).addScaledVector(across, along);
+  const rails = GAP + slot.high * tall - TRACK_GAP - RAIL_RADIUS;
+  const top = rails + RAIL_RADIUS - 0.01;
+  const low = GAP + slot.low * tall - BEAM_LAP;
+  const front = thick + TRACK_GAP;
+  const back = CASTLE_OUTER_X + SURROUND_PROUD - CASTLE_INNER_X;
+  // Where the track's middle crosses, and how much further it is across it there than square on.
+  const toRoot = new Matrix4().copy(root).invert();
+  const drawn = drawnOnSphere(route);
+  const [near, far] = [-0.3, 0.3].map((off) => {
+    const point = drawn.pointAt(route.wrap(opening.trackAt + off), new Vector3()).applyMatrix4(toRoot).sub(hinge);
+    return { deep: point.dot(inwards), along: point.dot(across) };
+  }) as [{ deep: number; along: number }, { deep: number; along: number }];
+  const slant = (far.along - near.along) / (far.deep - near.deep);
+  const edge = (deep: number, off: number): number => near.along + (deep - near.deep) * slant + off * Math.hypot(1, slant);
+  const { from, drop } = WHEELS;
+  // A car's middle runs inside a bend, and its wheels with it.
+  const ends = [-1, 0, 1].map((way) => drawn.pointAt(route.wrap(opening.trackAt + (way * CART_BODY_LENGTH) / 2), new Vector3())) as [Vector3, Vector3, Vector3];
+  const to = WHEELS.to + ends[0].add(ends[2]).multiplyScalar(0.5).distanceTo(ends[1]);
+  const corners: Vector3[] = [];
+  const side = (a: Vector3, b: Vector3, c: Vector3, d: Vector3, way: Vector3): void => {
+    const turned = new Vector3().subVectors(c, a).cross(new Vector3().subVectors(d, b)).dot(way) < 0;
+    corners.push(...(turned ? [a, c, b, a, d, c] : [a, b, c, a, c, d]));
+  };
+  const down = up.clone().negate();
+  const outwards = inwards.clone().negate();
+  const dip = rails - drop;
+  /** Each length of it, by where it ends at `deep`, and how high it is. */
+  const lengths = (deep: number): number[] => [0, edge(deep, -to), edge(deep, -from), edge(deep, from), edge(deep, to), wide];
+  const [ahead, behind] = [lengths(front), lengths(back)];
+  [top, dip, top, dip, top].forEach((high, i) => {
+    const [a, b, c, d] = [ahead[i]!, ahead[i + 1]!, behind[i + 1]!, behind[i]!];
+    side(at(front, high, a), at(front, high, b), at(back, high, c), at(back, high, d), up);
+    side(at(front, low, a), at(front, high, a), at(front, high, b), at(front, low, b), outwards);
+    side(at(back, low, d), at(back, high, d), at(back, high, c), at(back, low, c), inwards);
+    // The step up to the next length, or down to it.
+    if (i < 4) side(at(front, dip, b), at(front, top, b), at(back, top, c), at(back, dip, c), high === top ? across : across.clone().negate());
+  });
+  side(at(front, low, 0), at(front, low, wide), at(back, low, wide), at(back, low, 0), down);
+  return corners;
 }
 
 /** Whether her feet, castle-local, are in the hall the doors shut off: over its floor, under its roof. */
