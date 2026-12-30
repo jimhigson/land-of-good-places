@@ -16,7 +16,8 @@ const STEPS = 18;
 export async function selfieSights(page: Page, broken: string): Promise<Sight[]> {
   const places = await page.evaluate(() => {
     const { world, player } = (window as unknown as { game: any }).game;
-    const out: [string, number, number][] = [['the default spawn', player.position.x, player.position.z]];
+    // The last: which car the big wheel is stopped with at its launch pad, so that the cars hang in the same places every run.
+    const out: [string, number, number, number?][] = [['the default spawn', player.position.x, player.position.z]];
     const trees = world.scenery.foliageOccluders;
     for (const i of [16, 40]) out.push([`tree ${i}`, trees[i].footX + Math.cos(trees[i].footX) * 1.6, trees[i].footZ + Math.sin(trees[i].footX) * 1.6]);
     for (const i of [0, 12]) {
@@ -28,14 +29,16 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
     for (const id of ['dodgems', 'ferrisWheel']) {
       const { position } = world.anchorPlots.getGroup(id);
       const share = 1 - 6 / Math.hypot(position.x, position.z);
-      out.push([`by the ${id}`, position.x * share, position.z * share]);
+      const [x, z] = [position.x * share, position.z * share];
+      if (id === 'ferrisWheel') for (const car of [0, 1, 2, 3]) out.push([`by the ${id}, car ${car} down`, x, z, car]);
+      else out.push([`by the ${id}`, x, z]);
     }
     return out;
   });
   const sights: Sight[] = [];
-  for (const [place, x, z] of places) {
+  for (const [place, x, z, car] of places) {
     const steps = await page.evaluate(
-      async ([x, z, count, broken]) => {
+      async ([x, z, count, broken, car]) => {
         const three = '/node_modules/.vite/deps/three.js';
         const T = (await import(three)) as typeof import('three');
         const { game } = window as unknown as { game: any };
@@ -44,6 +47,8 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
         };
         game.enterDebugSpawn(x, z);
         await frames(40);
+        if (car !== null) game.world.anchorPlots.standFerrisWheelAt(car);
+        await frames(2);
         game.takeSelfie();
         for (let i = 0; i < 600 && !game.selfie; i += 1) await frames(1);
         const selfie = game.selfie;
@@ -127,7 +132,7 @@ export async function selfieSights(page: Page, broken: string): Promise<Sight[]>
         await frames(5);
         return steps;
       },
-      [x, z, STEPS, broken] as const,
+      [x, z, STEPS, broken, car ?? null] as const,
     );
     if (steps) sights.push({ place, steps });
   }

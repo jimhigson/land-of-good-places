@@ -73,6 +73,8 @@ export interface SpaceWheel {
   update(time: number, angleAt: (time: number) => number, lit: number, clock?: number): void;
   /** Puts it away, its light by name: a light under a hidden wheel is found all the same (`ShaderWarmup.drawEverything`). */
   setVisible(visible: boolean): void;
+  /** **What of it a camera cannot see past**, as it is turned now: a ball round each piece, in the world. */
+  hides(): { readonly at: Vector3; readonly radius: number }[];
   dispose(): void;
 }
 
@@ -177,6 +179,8 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
     carried.push({ mesh, cars, own, seat });
     root.add(mesh);
   };
+  /** Each kind's body as balls, in the car's own frame. */
+  const bodyOf = new Map<CarKind, readonly Sphere[]>();
   const ofKind = (cars: readonly number[], kind: CarKind): number[] => cars.filter((car) => carKindAt(car) === kind);
   // From her own car she sees into the two beside it; the rest are drawn as they are from the grass.
   const beside = close ? taken.filter((car) => [1, CAR_COUNT - 1].includes((car - hers + CAR_COUNT) % CAR_COUNT)) : [];
@@ -199,6 +203,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       }
       const name = near ? `near-car-${kind}` : `car-${kind}`;
       carry(name, body, paint, cars, null, true);
+      bodyOf.set(kind, carBalls(body));
       carry(`${name}-lamps`, shapes.lamps, light, cars, null, false);
       carry(`${name}-glass`, shapes.glass, pane, cars, null, false);
       if (near) seatedAs(childIn(kind, 'a car'), [kind], `child-${kind}`);
@@ -345,6 +350,12 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       root.visible = visible;
       sunLight.visible = visible;
     },
+    hides() {
+      if (!root.visible) return [];
+      root.updateWorldMatrix(true, true);
+      const cars = taken.flatMap((car) => bodyOf.get(carKindAt(car))!.map(({ center, radius }) => ({ at: center.clone().applyMatrix4(carAt[car]!).applyMatrix4(root.matrixWorld), radius })));
+      return [...cars, ...wheelBalls().map(({ at, radius }) => ({ at: at.applyMatrix4(wheel.matrixWorld), radius }))];
+    },
     dispose() {
       disposeTree(root);
       stars.dispose();
@@ -358,6 +369,43 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
 
 /** Hub to the small planets, inside where the cars ever come. */
 const ORBIT = 3.5;
+/** A ray's half-width at the sun, where it starts, and at the rim. */
+const RAY = { from: 1.5, wide: 0.8, narrow: 0.36 } as const;
+
+/** A car as drawn, as balls: three one over another, as wide as it is, and a ring round its foot, which is as wide as its middle. */
+function carBalls(body: BufferGeometry): Sphere[] {
+  body.computeBoundingBox();
+  const { min, max } = body.boundingBox!;
+  const wide = Math.max(max.x - min.x, max.z - min.z) / 2;
+  const middle = new Vector3((min.x + max.x) / 2, 0, (min.z + max.z) / 2);
+  const [low, high] = [min.y + wide * 0.8, max.y - wide * 0.8];
+  const foot = Array.from({ length: 8 }, (_, i) => new Vector3(Math.sin((i / 8) * TAU) * wide * 0.55, min.y + wide * 0.3, Math.cos((i / 8) * TAU) * wide * 0.55));
+  return [
+    ...[low, (low + high) / 2, high].map((y) => new Sphere(new Vector3(0, y, 0).add(middle), wide)),
+    ...foot.map((at) => new Sphere(at.add(middle), wide * 0.55)),
+  ];
+}
+
+/** {@link wheelShape} and the sun as balls in the wheel's own frame, for {@link SpaceWheel.hides}: near enough together that nothing is seen between two. */
+function wheelBalls(): { readonly at: Vector3; readonly radius: number }[] {
+  const balls: { at: Vector3; radius: number }[] = [];
+  const add = (x: number, out: number, a: number, radius: number): void => void balls.push({ at: new Vector3(x, -Math.cos(a) * out, Math.sin(a) * out), radius });
+  const ring = (x: number, out: number, tube: number): void => {
+    const count = Math.ceil((TAU * out) / (tube * 2));
+    for (let i = 0; i < count; i += 1) add(x, out, (i / count) * TAU, tube * 1.4);
+  };
+  for (const x of [-RIM_HALF_GAP, RIM_HALF_GAP]) {
+    ring(x, WHEEL_RADIUS, RIM_TUBE);
+    ring(x, ORBIT, 0.3);
+    add(x, 0, 0, 2.4);
+    for (let i = 0; i < CAR_COUNT; i += 1) {
+      for (let out = RAY.from; out < WHEEL_RADIUS; out += RAY.narrow * 2) {
+        add(x, out, (i / CAR_COUNT) * TAU, RAY.wide + ((RAY.narrow - RAY.wide) * (out - RAY.from)) / (WHEEL_RADIUS - RAY.from));
+      }
+    }
+  }
+  return balls;
+}
 
 /** Rims, rays, bars, orbits and the planets on them: everything of the wheel that is only painted. */
 function wheelShape(close: boolean): BufferGeometry {
@@ -375,7 +423,7 @@ function wheelShape(close: boolean): BufferGeometry {
     }
     // The sun's rays: broad at the sun, narrow where they carry a car.
     for (let i = 0; i < CAR_COUNT; i += 1) {
-      const ray = plate([[-0.8, 1.5], [0.8, 1.5], [0.36, WHEEL_RADIUS], [-0.36, WHEEL_RADIUS]], 0.38);
+      const ray = plate([[-RAY.wide, RAY.from], [RAY.wide, RAY.from], [RAY.narrow, WHEEL_RADIUS], [-RAY.narrow, WHEEL_RADIUS]], 0.38);
       parts.push(painted(ray, PALETTE.markerLemon, stood([x, 0, 0], [(i / CAR_COUNT) * TAU, 0, 0])));
     }
   }
