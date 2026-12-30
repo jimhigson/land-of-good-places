@@ -9,7 +9,6 @@ export const TRIANGLE_DEBTS: Readonly<Record<string, { triangles: number; why: s
   "rr-tortoise-shell > baby-snake.coral > baby-snake-coil": { triangles: 1088, why: "The model, simplified as far as its coil keeps its curve." },
   "claw-machine > claw-machine-at-rest > claw-machine-at-rest-body": { triangles: 8234, why: "The model, of 40 parts in one: it needs a lighter one." },
   "claw-machine > claw-machine-body > claw-machine-body-body": { triangles: 12428, why: "The model, of 40 parts in one: it needs a lighter one." },
-  "building-shell-floor-# > great-hall-diners-# > crowd:BufferGeometry": { triangles: 1348, why: "A child's hair, drawn in full only for one who nearly fills the picture." },
   "castle-furniture-# > castle.feast.goblet > feast-goblet": { triangles: 160, why: "The castle's model." },
   "hotel:hotel.lobby > hotel.breakfast.cheerios > food-cheerios": { triangles: 600, why: "The breakfast's model, on one table." },
   "far-scenery > far-trees-trunks": { triangles: 24, why: "Spread round the whole planet; the horizon hides all but about a hundred at once." },
