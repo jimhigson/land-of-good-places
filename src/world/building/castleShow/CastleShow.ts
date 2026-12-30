@@ -1,4 +1,4 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type Camera, type Object3D, type Scene } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type Camera, type Object3D, type Scene, type Sphere } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KID_SKIN_TONES } from '../../../art/models/kid';
 import type { Physics } from '../../../physics/Physics';
@@ -202,6 +202,12 @@ export class CastleShow {
     if (this.knights) this.lights?.shine(seen, this.root.worldToLocal(_p.setFromMatrixPosition(camera.matrixWorld)), this.openness, this.knights);
     this.posed = true;
     for (const mesh of this.sections) mesh.visible = seen.frustum.intersectsBox(mesh.geometry.boundingBox!);
+  }
+
+  /** Whether `camera` is in the hall and `thing`, out in the park, is not to be seen by any open door in its picture. */
+  hides(thing: Sphere, camera: Camera): boolean {
+    if (!this.sight || this.wallsAreGlass || !inHall(worldToCastle(_p.setFromMatrixPosition(camera.matrixWorld), _inside))) return false;
+    return !this.sight.out(thing, camera, this.isOpen);
   }
 
   private readonly openness = (doorway: number): number => this.doors.openness(doorway);
