@@ -278,9 +278,121 @@ export const MAP_MIN_ZOOM = 1;
  */
 export const MAP_MAX_ZOOM = 4;
 
+/** A box on the page, in canvas CSS pixels. */
+export interface PageBox {
+  readonly left: number;
+  readonly right: number;
+  readonly top: number;
+  readonly bottom: number;
+}
+
+/** Something drawn at a spot in the park, and how far it reaches from there on the page, in pixels. */
+export interface MapThing {
+  readonly x: number;
+  readonly z: number;
+  readonly halfWidth: number;
+  readonly halfHeight: number;
+}
+
+/**
+ * **Where the whole park goes on the page**: the projection at zoom 1, and how
+ * deep the row of buttons along the top is. Zoomed in, she can pan the park's
+ * far edge down clear of that row.
+ */
+export interface MapFit {
+  readonly base: MapProjection;
+  readonly top: number;
+  /** Lawn's width of air kept round the park, metres: {@link MAP_EDGE_MARGIN_M} where there is room. */
+  readonly margin: number;
+}
+
+/** The whole page, with nothing on it but the park. */
+function clearFit(canvasWidth: number, canvasHeight: number): MapFit {
+  return { base: frameExtent(mapFramedExtent(), canvasWidth, canvasHeight, MAP_EDGE_MARGIN_M, PARK_MAP_FRAME), top: 0, margin: MAP_EDGE_MARGIN_M };
+}
+
+/** Air between a button and the park or a picture, CSS pixels. */
+const BUTTON_AIR_PX = 4;
+/** The least air round the park, metres, when the buttons would otherwise make it smaller. */
+const SNUG_MARGIN_M = 2;
+/** Places tried across the page, and halvings of the size, in {@link fitUnderButtons}. */
+const ACROSS_TRIES = 24;
+const SIZE_TRIES = 12;
+
+/**
+ * **The biggest the whole park goes with none of it under a button** (Jim's
+ * map, 30 December 2026). The buttons hang along the top of the page. The park
+ * is round and they are not one bar, so it may rise between them: it is slid
+ * across and down before it is made any smaller.
+ *
+ * `thingsAt` answers the pictures at a scale, since a picture's size follows it.
+ */
+export function fitUnderButtons(
+  canvasWidth: number,
+  canvasHeight: number,
+  buttons: readonly PageBox[],
+  thingsAt: (scale: number) => readonly MapThing[],
+): MapFit {
+  const clear = clearFit(canvasWidth, canvasHeight);
+  const { canvasWidth: width, canvasHeight: height } = clear.base;
+  const taken = buttons.map((each) => ({ left: each.left - BUTTON_AIR_PX, right: each.right + BUTTON_AIR_PX, bottom: each.bottom + BUTTON_AIR_PX }));
+  const framed = mapFramedExtent();
+  const outline = outlineInFrame();
+
+  /** The origin nearest the middle of the page at which all is clear, or `null` at this size. */
+  const originAt = (scale: number, margin: number): readonly [number, number] | null => {
+    const things = thingsAt(scale).map((each) => ({ each, at: PARK_MAP_FRAME.toFrame(each.x, each.z) }));
+    const least = (margin - framed.minX) * scale;
+    const most = width - (framed.maxX + margin) * scale;
+    const lowest = height - (framed.maxZ + margin) * scale;
+    let best: readonly [number, number] | null = null;
+    for (let i = 0; i <= ACROSS_TRIES; i += 1) {
+      // The middle first, then a step either side of it, and so on out.
+      const out = (Math.ceil(i / 2) / (ACROSS_TRIES / 2)) * (i % 2 === 0 ? 0.5 : -0.5);
+      const originX = least + (most - least) * (0.5 + out);
+      let highest = (margin - framed.minZ) * scale;
+      const keepClear = (left: number, right: number, top: number): void => {
+        for (const box of taken) if (right > box.left && left < box.right && box.bottom - top > highest) highest = box.bottom - top;
+      };
+      for (const [across, down] of outline) keepClear(originX + across * scale, originX + across * scale, down * scale);
+      for (const { each, at } of things) {
+        const [across, down] = [originX + at[0] * scale, at[1] * scale];
+        keepClear(across - each.halfWidth, across + each.halfWidth, down - each.halfHeight);
+      }
+      if (highest > lowest + 1e-6) continue;
+      const middle = height / 2 - ((framed.minZ + framed.maxZ) / 2) * scale;
+      best = [originX, Math.min(lowest, Math.max(highest, middle))];
+      break;
+    }
+    return best;
+  };
+
+  let scale = clear.base.scale;
+  let margin = MAP_EDGE_MARGIN_M;
+  let origin = originAt(scale, margin);
+  if (!origin) {
+    margin = SNUG_MARGIN_M;
+    let small = scale / 2;
+    let big = scale;
+    for (let i = 0; i < SIZE_TRIES; i += 1) {
+      const between = (small + big) / 2;
+      const found = originAt(between, margin);
+      if (found) [small, origin] = [between, found];
+      else big = between;
+    }
+    scale = small;
+  }
+  // No room for a park at half its size: a page smaller than any screen.
+  if (!origin) return clear;
+  return { base: projectionThrough(PARK_MAP_FRAME, scale, origin[0], origin[1], width, height), top: Math.max(0, ...taken.map((each) => each.bottom)), margin };
+}
+
+/** How far in she is before the whole of the buttons' row is hers to pan into. */
+const TOP_ROOM_BY_ZOOM = 1.25;
+
 /** The default view: the whole park, centred as #334 framed it. */
-export function defaultMapView(canvasWidth: number, canvasHeight: number): MapView {
-  const base = outdoorParkMapProjection(canvasWidth, canvasHeight);
+export function defaultMapView(canvasWidth: number, canvasHeight: number, fit?: MapFit): MapView {
+  const { base } = fit ?? clearFit(canvasWidth, canvasHeight);
   const [centreX, centreZ] = base.toPlane(base.canvasWidth / 2, base.canvasHeight / 2);
   return { zoom: MAP_MIN_ZOOM, centreX, centreZ };
 }
@@ -300,11 +412,12 @@ export function clampMapView(
   view: MapView,
   canvasWidth: number,
   canvasHeight: number,
+  fit: MapFit = clearFit(canvasWidth, canvasHeight),
 ): MapView {
   // All of this is worked in the map's turned frame — across and down the
   // page — where the canvas is a plain rectangle; the view's centre goes in
   // and comes out in world metres.
-  const base = outdoorParkMapProjection(canvasWidth, canvasHeight);
+  const { base } = fit;
   const zoom = Math.min(MAP_MAX_ZOOM, Math.max(MAP_MIN_ZOOM, view.zoom));
 
   // **The park, not the framing.** This used to clamp against the world
@@ -319,26 +432,32 @@ export function clampMapView(
   // lawn margin the map draws, which is the same rectangle `frameExtent` is
   // given and contains no letterbox by construction.
   const framed = mapFramedExtent();
-  const contentMinX = framed.minX - MAP_EDGE_MARGIN_M;
-  const contentMaxX = framed.maxX + MAP_EDGE_MARGIN_M;
-  const contentMinZ = framed.minZ - MAP_EDGE_MARGIN_M;
-  const contentMaxZ = framed.maxZ + MAP_EDGE_MARGIN_M;
+  const contentMinX = framed.minX - fit.margin;
+  const contentMaxX = framed.maxX + fit.margin;
+  // And above it, the row of buttons, so the far edge comes out from under
+  // them. Let in gradually from zoom 1, whose one place is `fit`'s own.
+  const buttons = (fit.top * Math.min(1, (zoom - MAP_MIN_ZOOM) / (TOP_ROOM_BY_ZOOM - MAP_MIN_ZOOM))) / (base.scale * zoom);
+  const contentMinZ = framed.minZ - fit.margin - buttons;
+  const contentMaxZ = framed.maxZ + fit.margin;
 
   // Half the world span still visible once magnified.
   const halfX = base.canvasWidth / 2 / (base.scale * zoom);
   const halfZ = base.canvasHeight / 2 / (base.scale * zoom);
 
   /**
-   * Keeps the visible span inside the content span — and **centres instead of
-   * clamping when the content is smaller than the view**, which is what makes
+   * Keeps the visible span inside the content span — and **holds the content
+   * where zoom 1 has it when it is smaller than the view**, which is what makes
    * zoom 1 come out exactly as #353 shipped it. At zoom 1 the constrained axis
    * fits exactly (`half === content half`) and the slack axis is larger than
-   * the content, so both axes centre and the framing is the default one.
+   * the content, so both axes hold still and the framing is the default one.
    */
-  const fitRange = (lo: number, hi: number, half: number): readonly [number, number] =>
-    half * 2 >= hi - lo ? [(lo + hi) / 2, (lo + hi) / 2] : [lo + half, hi - half];
-  const [boxMinX, boxMaxX] = fitRange(contentMinX, contentMaxX, halfX);
-  const [boxMinZ, boxMaxZ] = fitRange(contentMinZ, contentMaxZ, halfZ);
+  const fitRange = (lo: number, hi: number, half: number, home: number): readonly [number, number] => {
+    if (half * 2 < hi - lo) return [lo + half, hi - half];
+    const at = Math.min(lo + half, Math.max(hi - half, home));
+    return [at, at];
+  };
+  const [boxMinX, boxMaxX] = fitRange(contentMinX, contentMaxX, halfX, (base.canvasWidth / 2 - base.originPxX) / base.scale);
+  const [boxMinZ, boxMaxZ] = fitRange(contentMinZ, contentMaxZ, halfZ, (base.canvasHeight / 2 - base.originPxY) / base.scale);
 
   // **And the centre stays on the park itself, not merely inside its box.**
   // The rectangle above is the park's *bounding box*, and the park is a lobed
@@ -514,8 +633,9 @@ export function pannedBy(
   dyPx: number,
   canvasWidth: number,
   canvasHeight: number,
+  fit?: MapFit,
 ): MapView {
-  const projection = outdoorParkMapProjection(canvasWidth, canvasHeight, view);
+  const projection = outdoorParkMapProjection(canvasWidth, canvasHeight, view, fit);
   // The drag is across and down the turned page; a frame is a turn alone, so
   // the same turn takes the move back into world metres.
   const [dx, dz] = PARK_MAP_FRAME.fromFrame(-dxPx / projection.scale, -dyPx / projection.scale);
@@ -527,6 +647,7 @@ export function pannedBy(
     },
     canvasWidth,
     canvasHeight,
+    fit,
   );
 }
 
@@ -549,12 +670,13 @@ export function zoomedAboutPoint(
   focalPxY: number,
   canvasWidth: number,
   canvasHeight: number,
+  fit?: MapFit,
 ): MapView {
-  const before = outdoorParkMapProjection(canvasWidth, canvasHeight, view);
+  const before = outdoorParkMapProjection(canvasWidth, canvasHeight, view, fit);
   const [worldX, worldZ] = before.toPlane(focalPxX, focalPxY);
   const [focalAcross, focalDown] = PARK_MAP_FRAME.toFrame(worldX, worldZ);
 
-  const base = outdoorParkMapProjection(canvasWidth, canvasHeight);
+  const base = outdoorParkMapProjection(canvasWidth, canvasHeight, undefined, fit);
   const zoom = Math.min(MAP_MAX_ZOOM, Math.max(MAP_MIN_ZOOM, nextZoom));
   const scale = base.scale * zoom;
 
@@ -562,7 +684,7 @@ export function zoomedAboutPoint(
     focalAcross + (base.canvasWidth / 2 - focalPxX) / scale,
     focalDown + (base.canvasHeight / 2 - focalPxY) / scale,
   );
-  return clampMapView({ zoom, centreX, centreZ }, canvasWidth, canvasHeight);
+  return clampMapView({ zoom, centreX, centreZ }, canvasWidth, canvasHeight, fit);
 }
 
 /**
@@ -584,15 +706,16 @@ export function outdoorParkMapProjection(
   canvasWidth: number,
   canvasHeight: number,
   view?: MapView,
+  fit: MapFit = clearFit(canvasWidth, canvasHeight),
 ): MapProjection {
-  const base = frameExtent(mapFramedExtent(), canvasWidth, canvasHeight, MAP_EDGE_MARGIN_M, PARK_MAP_FRAME);
+  const { base } = fit;
   if (!view) return base;
 
   // Zoom and pan reach the transform *only* here, and only by multiplying the
   // scale and re-centring the origin. Same one affine map as before, same
   // `toCanvas`/`toPlane` pair derived from it — so a tap still inverts exactly
   // what was drawn, at any zoom. See the note on `MapView`.
-  const { zoom, centreX, centreZ } = clampMapView(view, canvasWidth, canvasHeight);
+  const { zoom, centreX, centreZ } = clampMapView(view, canvasWidth, canvasHeight, fit);
   const scale = base.scale * zoom;
   const [centreAcross, centreDown] = PARK_MAP_FRAME.toFrame(centreX, centreZ);
   const originPxX = base.canvasWidth / 2 - centreAcross * scale;

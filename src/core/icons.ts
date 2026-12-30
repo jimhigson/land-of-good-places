@@ -117,6 +117,11 @@ const DRAWINGS = {
     shape('M3 6.500l6-2.500 6 2.500 6-2.500v13.500l-6 2.500-6-2.500-6 2.500z', CREAM) +
     line('M9 4v13.500M15 6.500V20', INK, 1.400) +
     disc(17, 10.500, 1.800, RED),
+  list:
+    box(3.500, 4, 17, 16, 3, CREAM) +
+    line('M11 9h6M11 15h6', INK, 1.800) +
+    disc(7.500, 9, 1.500, RED) +
+    disc(7.500, 15, 1.500, BLUE),
   // A photo with a white edge: somebody smiling, with the sky and the grass behind.
   photo:
     box(3, 2.500, 18, 19, 2, SHINE) +

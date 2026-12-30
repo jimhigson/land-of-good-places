@@ -4,9 +4,10 @@ import { createCatBus } from '../world/entrance/catBus';
 import { createHotAirBalloon } from '../art/models/hotAirBalloon';
 import { createPicnicPiece } from '../art/models/picnicArea';
 import { createOwnCart } from '../world/railRace/RailRace';
+import { createThreeBalls } from '../world/building/BallPit';
 import type { World } from '../world/World';
 import type { AnchorId } from '../world/anchors';
-import { renderModelIcon, type BatchedSources, type ModelIcon, type ModelIconView } from './modelIcon';
+import { FRONT_VIEW, renderModelIcon, type BatchedSources, type ModelIcon, type ModelIconView } from './modelIcon';
 import type { MapFeature } from './parkMapContent';
 
 /**
@@ -28,13 +29,13 @@ export const MAP_PICTURE_PITCH = 0;
 
 /**
  * **A thing that is barely there from the front is drawn as the game sees it.**
- * A ball pit, the dodgems' arena or the water-fight pools, in a level front
+ * The dodgems' arena or the water-fight pools, in a level front
  * elevation, are a strip a few pixels high: their whole look is on top. A
  * picture less than this share as tall as it is wide is drawn again from the
  * park camera's own tilt (`CAMERA_PITCH_DEGREES`) — the angle she sees it
- * from in the game. Measured off the level pictures: the ball pit 0.16, the
- * water fight 0.06, the dodgems 0.32, the Skyride's deck 0.32; the flattest
- * building, the cat bus side on, 0.42.
+ * from in the game. Measured off the level pictures: the water fight 0.06, the
+ * dodgems 0.32, the Skyride's deck 0.32; the flattest building, the cat bus
+ * side on, 0.42.
  */
 export const FLAT_FROM_THE_FRONT = 0.35;
 
@@ -94,6 +95,10 @@ export function mapModelOf(world: World, feature: MapFeature): MapModel | null {
     case 'anchor':
       // The rollercoaster and the log flume (#1073), as what she rides in: a whole track is a few hairlines this small.
       for (const ride of world.thrillRides) if (ride.name === feature.id) return { root: ride.vehicle, view: VEHICLE_VIEW, dispose: keep };
+      if (feature.id === 'ballPit') {
+        const balls = createThreeBalls();
+        return { root: balls.root, view: FRONT_VIEW, dispose: () => balls.dispose() };
+      }
       return live(world.anchorPlots.getGroup(feature.id as AnchorId));
     case 'stall':
       if (feature.id === 'facePaint') return live(world.facePaintStall.group);
