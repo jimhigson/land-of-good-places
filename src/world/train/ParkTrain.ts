@@ -209,9 +209,9 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
     this.bridges = built.bridges;
     this.forgetBridgeLevels = built.forgetLevels;
     this.group.add(built.group);
-    // **Each bridge is its drawn model, as a mesh** — deck, ramps, parapets,
+    // **Each bridge is its own drawn faces, as a mesh** — deck, ramps, parapets,
     // masonry and the tunnel open. The line runs on under it.
-    for (const shell of built.shells) physics.solid(shell, 'mesh', 'railway bridge');
+    for (const bridge of built.solids) physics.solid(bridge, 'mesh', 'railway bridge');
     // **The track's stone bed is solid as drawn**: a hand's height off the
     // ground, so she steps up onto it if she hops the fence and walks the line.
     for (const bed of this.track.beds) physics.solid(bed, 'mesh', 'railway ballast');

@@ -25,9 +25,10 @@ import { createBiscuit } from '../../../art/models/biscuit';
 import type { KidHandle } from '../../../art/models/kid';
 import { createKidWithLook, kidLookKey, type KidLook } from '../../../entities/kidLook';
 import { createRipikaStatue } from '../../../art/models/ripikaStatue';
-import { createBalloon, type BalloonKind } from '../../../art/models/balloons';
+import type { ReptileCreatures } from '../../../art/models/reptileCreaturesAssets';
+import { createBalloon, type BalloonKind, type ToyBalloons } from '../../../art/models/balloons';
 import { createKeychain, KEYCHAIN_KINDS, type KeychainKind } from '../../../art/models/keychains';
-import { createBreakfastBowl, createPetBed, type BreakfastKind } from '../../../art/models/hotelAssets';
+import { createBreakfastBowl, createPetBed, type BreakfastKind, type HotelKit } from '../../../art/models/hotelAssets';
 import { createCandyFloss, createFlossStick, createStarToy, createSurpriseEgg, type FlossFlavour } from '../../../art/models/shopItems';
 import { duckBarAssetGeometry } from '../../../art/models/duckBarAsset';
 import { createMini, type MiniHandle } from '../../../art/models/mini';
@@ -146,6 +147,13 @@ export { PICTURE_HEIGHT, PICTURE_WIDTH };
  * picker draws her with too.
  */
 export type ReaderLook = KidLook;
+
+/** What the pictures are drawn with that the park opens without. */
+export interface PictureModels {
+  readonly toys: ToyBalloons;
+  readonly creatures: ReptileCreatures;
+  readonly hotel: HotelKit;
+}
 
 /** A stable string for a look, so a cached picture of her is redrawn when she changes. */
 export const lookKey = kidLookKey;
@@ -303,7 +311,7 @@ function poseTortoise(root: Object3D, actor: PictureActor): void {
 }
 
 /** Builds one actor's model. Every branch is a factory the park itself uses. */
-function buildActor(actor: PictureActor, look: ReaderLook): AssetHandle {
+function buildActor(actor: PictureActor, look: ReaderLook, models: PictureModels): AssetHandle {
   const colour = actor.colour ? PALETTE[actor.colour] : undefined;
   switch (actor.model) {
     case 'kid':
@@ -356,15 +364,15 @@ function buildActor(actor: PictureActor, look: ReaderLook): AssetHandle {
       } as AssetHandle;
     }
     case 'balloon':
-      return createBalloon((actor.variant as BalloonKind | undefined) ?? 'dalmatian');
+      return createBalloon(models.toys, (actor.variant as BalloonKind | undefined) ?? 'dalmatian');
     case 'keychain': {
       const kind = actor.variant as KeychainKind | undefined;
       return createKeychain(kind && KEYCHAIN_KINDS.includes(kind) ? kind : 'star');
     }
     case 'bowl':
-      return createBreakfastBowl((actor.variant as BreakfastKind | undefined) ?? 'cheerios');
+      return createBreakfastBowl(models.hotel, (actor.variant as BreakfastKind | undefined) ?? 'cheerios');
     case 'petBed':
-      return createPetBed();
+      return createPetBed(models.hotel);
     case 'star':
       return createStarToy(colour ?? PALETTE.flowerYellow);
     case 'dragon':
@@ -378,7 +386,7 @@ function buildActor(actor: PictureActor, look: ReaderLook): AssetHandle {
     case 'pinkWall':
       return createPinkWall({ length: 2 });
     case 'tortoise': {
-      const tortoise = createTortoise(PICTURE_TORTOISE_SEED);
+      const tortoise = createTortoise(models.creatures, PICTURE_TORTOISE_SEED);
       // Settled at rest (his head bobs and blinks on a clock) — or, for
       // `stretch`, his poke at its fullest reach.
       if (actor.pose === 'stretch') tortoise.poke();
@@ -397,7 +405,7 @@ function buildActor(actor: PictureActor, look: ReaderLook): AssetHandle {
     case 'discoBall': {
       // It hangs from its chain in the hotel; in a picture it stands on its
       // lowest point, like every other model here.
-      const ball = createDiscoBall();
+      const ball = createDiscoBall(models.hotel);
       const root = new Group();
       ball.root.position.y = -visibleBounds(ball.root).bottom;
       root.add(ball.root);
@@ -678,7 +686,7 @@ function addLights(scene: Scene, picture: PagePicture): void {
  * program is kept in `pins` for good, and everything else is let go. Nothing
  * here is ever drawn, so no texture or buffer is ever uploaded.
  */
-export function pictureWarmSteps(renderer: WebGLRenderer, look: ReaderLook, pins: Material[]): (() => void)[] {
+export function pictureWarmSteps(renderer: WebGLRenderer, look: ReaderLook, models: PictureModels, pins: Material[]): (() => void)[] {
   const actors = new Map<string, PictureActor>();
   for (const model of PICTURE_MODELS) actors.set(model, { model });
   // What a bare model does not show: a firing jet pack (its flames are hidden
@@ -709,7 +717,7 @@ export function pictureWarmSteps(renderer: WebGLRenderer, look: ReaderLook, pins
   const steps: (() => void)[] = [];
   for (const actor of actors.values()) {
     steps.push(() => {
-      const handle = buildActor(actor, look);
+      const handle = buildActor(actor, look, models);
       dressActor(handle, actor);
       built.push(handle.root);
     });
@@ -817,18 +825,18 @@ const LINEAR_TO_SRGB = (() => {
  * {@link PICTURE_HEIGHT}, transparent where no model is. Restores everything it
  * changes on the renderer.
  */
-export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook): RenderedPicture {
+export function renderPicture(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook, models: PictureModels): RenderedPicture {
   const pixels = new Uint8Array(PICTURE_WIDTH * PICTURE_HEIGHT * 4);
-  const target = drawPicture(renderer, picture, look);
+  const target = drawPicture(renderer, picture, look, models);
   renderer.readRenderTargetPixels(target, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT, pixels);
   target.dispose();
   return developPicture(pixels);
 }
 
 /** The same picture without waiting for the GPU to finish it: for one drawn while the park goes on (the owl's book). */
-export async function renderPictureLater(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook): Promise<RenderedPicture> {
+export async function renderPictureLater(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook, models: PictureModels): Promise<RenderedPicture> {
   const pixels = new Uint8Array(PICTURE_WIDTH * PICTURE_HEIGHT * 4);
-  const target = drawPicture(renderer, picture, look);
+  const target = drawPicture(renderer, picture, look, models);
   try {
     await renderer.readRenderTargetPixelsAsync(target, 0, 0, PICTURE_WIDTH, PICTURE_HEIGHT, pixels);
   } finally {
@@ -838,14 +846,14 @@ export async function renderPictureLater(renderer: WebGLRenderer, picture: PageP
 }
 
 /** Draws `picture` on the GPU. The caller reads and disposes the target. */
-function drawPicture(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook): WebGLRenderTarget {
+function drawPicture(renderer: WebGLRenderer, picture: PagePicture, look: ReaderLook, models: PictureModels): WebGLRenderTarget {
   const scene = new Scene();
   addLights(scene, picture);
 
   const cast: Object3D[] = [];
   const handles: AssetHandle[] = [];
   for (const actor of picture.cast) {
-    const handle = buildActor(actor, look);
+    const handle = buildActor(actor, look, models);
     handles.push(handle);
     const root = handle.root;
     assertDrawsSomething(root, actor);

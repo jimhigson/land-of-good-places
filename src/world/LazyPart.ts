@@ -102,6 +102,31 @@ export function lazyPartsFetching(): number {
   return fetching;
 }
 
+/** Of those, the ones somebody is waiting for: asked for at least once without `quiet`. */
+let wanted = 0;
+
+/** How many lazy parts on their way somebody is waiting for: what nobody has asked for yet stands back for these (`laterParts.ts`). */
+export function lazyPartsWanted(): number {
+  return wanted;
+}
+
+type Values<Parts extends readonly LazyPart<unknown>[]> = { readonly [I in keyof Parts]: Parts[I] extends LazyPart<infer T> ? T : never };
+
+/**
+ * **Several parts that are only any use together** — a room and the models it
+ * is built with. One list to fetch and to be handed, so that a room cannot be
+ * built with something nobody has waited for.
+ */
+export function allOf<const Parts extends readonly LazyPart<unknown>[]>(...parts: Parts): { readonly loaded: Values<Parts> | null; load(): Promise<Values<Parts>> } {
+  return {
+    get loaded() {
+      const values = parts.map((part) => part.loaded);
+      return values.includes(null) ? null : (values as unknown as Values<Parts>);
+    },
+    load: () => Promise.all(parts.map((part) => part.load())) as unknown as Promise<Values<Parts>>,
+  };
+}
+
 /** What a {@link LazyPart} tells a watcher: a fetch started, landed, or failed. */
 export type LazyPartEvent = 'started' | 'loaded' | 'failed';
 
@@ -137,19 +162,25 @@ export interface LazyPartOptions<T> {
    * module under a URL the browser has not seen: `lazyChunks.ts`'s
    * `refetchChunk` does, from the module's source path.
    */
-  readonly refetch?: (attempt: number) => Promise<T>;
+  readonly refetch?: (attempt: number, quiet: boolean) => Promise<T>;
+  /** What it is fetched from: a chunk's source (repo-relative) or a model's URL, its needs' included. For `check:boot-chunk`. */
+  readonly files?: readonly string[];
   /** {@link LAZY_PART_QUICK_RETRY_MS} unless a test needs it shorter. */
   readonly quickRetryMs?: readonly number[];
 }
 
 export class LazyPart<T> {
   readonly name: string;
-  private readonly loader: () => Promise<T>;
+  /** {@link LazyPartOptions.files}. */
+  readonly files: readonly string[];
+  private readonly loader: (quiet: boolean) => Promise<T>;
   private readonly timeoutMs: number | null;
   private readonly retryAfterMs: number;
-  private readonly refetch: ((attempt: number) => Promise<T>) | null;
+  private readonly refetch: ((attempt: number, quiet: boolean) => Promise<T>) | null;
   private readonly quickRetryMs: readonly number[];
   private value: T | null = null;
+  /** {@link whenHere}. */
+  private readonly waiting: (() => void)[] = [];
   private pending: Promise<T> | null = null;
   /**
    * The fetch itself, without the deadline — **kept when the deadline gives up
@@ -163,10 +194,15 @@ export class LazyPart<T> {
   private failures = 0;
   /** The last failure, and when another attempt may be made. */
   private lastError: unknown = null;
+  /** The last failure was of a fetch nobody was waiting for, and so is not her answer. */
+  private failedQuietly = false;
+  /** Somebody is waiting for the fetch on its way. */
+  private isWanted = false;
   private retryAt = 0;
 
-  constructor(name: string, loader: () => Promise<T>, options: LazyPartOptions<T> = {}) {
+  constructor(name: string, loader: (quiet: boolean) => Promise<T>, options: LazyPartOptions<T> = {}) {
     this.name = name;
+    this.files = options.files ?? [];
     this.loader = loader;
     this.timeoutMs = options.timeoutMs === undefined ? defaultTimeoutMs() : options.timeoutMs;
     this.retryAfterMs = options.retryAfterMs ?? LAZY_PART_RETRY_AFTER_MS;
@@ -177,6 +213,25 @@ export class LazyPart<T> {
   /** The module, once it is here; `null` until then. */
   get loaded(): T | null {
     return this.value;
+  }
+
+  /**
+   * Calls `then` once it is here, at once if it is, and does not ask
+   * for it: for what is fetched after the start in its own turn
+   * (`laterParts.ts`).
+   */
+  whenHere(then: (value: T) => void): void {
+    if (this.value) then(this.value);
+    else
+      this.waiting.push(() => {
+        if (this.value) then(this.value);
+      });
+  }
+
+  private here(value: T): void {
+    if (this.value) return;
+    this.value = value;
+    for (const then of this.waiting.splice(0)) then();
   }
 
   /** Is it on its way, or lately failed and not to be asked for again yet? For a caller that asks every frame. */
@@ -193,12 +248,20 @@ export class LazyPart<T> {
    * {@link LAZY_PART_RETRY_AFTER_MS} has passed (before that it rejects at
    * once with the same failure), and then under a fresh URL ({@link
    * LazyPartOptions.refetch}), because the browser will not fetch the old one
-   * again.
+   * again. `quiet`: nobody is waiting for it, so the browser is told to put
+   * every other request first (`laterParts.ts`).
    */
-  load(): Promise<T> {
+  load(quiet = false): Promise<T> {
     if (this.value) return Promise.resolve(this.value);
-    if (this.pending) return this.pending;
-    if (this.failures > 0 && Date.now() < this.retryAt) return Promise.reject(this.lastError);
+    if (this.pending) {
+      // Given up on for whoever was not waiting is not given up on for her: it is asked for again.
+      const joined = this.pending;
+      if (quiet || this.isWanted) return joined;
+      this.want();
+      return joined.catch(() => this.load());
+    }
+    if (this.failures > 0 && Date.now() < this.retryAt && (quiet || !this.failedQuietly)) return Promise.reject(this.lastError);
+    if (!quiet) this.want();
     const attempt = this.failures;
     let fetch = this.inflight;
     if (!fetch) {
@@ -206,14 +269,14 @@ export class LazyPart<T> {
       // ({@link LAZY_PART_QUICK_RETRY_MS}) before anyone hears of it.
       const fetchIt = async (): Promise<T> => {
         try {
-          return await this.fetchOnce(attempt);
+          return await this.fetchOnce(attempt, quiet);
         } catch (error) {
           if (!this.refetch) throw error;
           let last: unknown = error;
           for (const [index, ms] of this.quickRetryMs.entries()) {
             await pause(ms);
             try {
-              return await this.fetchOnce(attempt + index + 1);
+              return await this.fetchOnce(attempt + index + 1, quiet);
             } catch (again) {
               last = again;
             }
@@ -229,7 +292,7 @@ export class LazyPart<T> {
       started.then(
         (value) => {
           fetching -= 1;
-          this.value = value;
+          this.here(value);
           if (this.inflight === started) this.inflight = null;
           watcher?.(this.name, 'loaded');
         },
@@ -251,15 +314,20 @@ export class LazyPart<T> {
             }),
           ]);
     const pending = raced
-      .finally(() => clearTimeout(timer))
+      .finally(() => {
+        clearTimeout(timer);
+        if (this.isWanted) wanted -= 1;
+        this.isWanted = false;
+      })
       .then(
         (value) => {
-          this.value = value;
+          this.here(value);
           this.pending = null;
           return value;
         },
         (error: unknown) => {
           this.pending = null;
+          this.failedQuietly = quiet;
           this.failures += 1;
           this.lastError = error;
           this.retryAt = Date.now() + this.retryAfterMs;
@@ -270,19 +338,25 @@ export class LazyPart<T> {
     return pending;
   }
 
+  private want(): void {
+    if (this.isWanted) return;
+    this.isWanted = true;
+    wanted += 1;
+  }
+
   /**
    * One fetch. The first ever is the plain `import()`; any after a failure
    * goes through {@link refetch}, because the plain loader rejects at once
    * once the browser has seen it fail.
    */
-  private fetchOnce(attempt: number): Promise<T> {
-    if (attempt === 0 || !this.refetch) return this.loader();
+  private fetchOnce(attempt: number, quiet: boolean): Promise<T> {
+    if (attempt === 0 || !this.refetch) return this.loader(quiet);
     const refetch = this.refetch;
-    return this.loader().catch(() => refetch(attempt));
+    return this.loader(quiet).catch(() => refetch(attempt, quiet));
   }
 
   /** Hands over a module imported statically — Node's checks, which build every room up front. */
   provide(value: T): void {
-    this.value = value;
+    this.here(value);
   }
 }

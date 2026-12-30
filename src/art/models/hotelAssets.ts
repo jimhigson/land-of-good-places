@@ -1,10 +1,11 @@
-import { modelBytes } from '../../core/modelFile';
+import { modelBytes, modelPart, type ModelFile } from '../../core/modelFile';
 import { BufferAttribute, Group, Mesh, Vector3 } from 'three';
 import hotelOutsideUrl from '../assets/hotelOutside.glb?url';
+import hotelSharedUrl from '../assets/hotelShared.glb?later&url';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { readGlbParts, type GlbPart } from '../style/glb';
-import { isHotelBootPart } from './hotelKitSplit';
+import { isHotelBootPart, isHotelSharedPart } from './hotelKitSplit';
 import {
   addOutline,
   decal,
@@ -70,9 +71,10 @@ import { RIDER_HEADROOM } from '../../world/train/clearance';
 /**
  * Every authored part loaded so far, by node name.
  *
- * **Two kits, one table.** `pnpm run models` cuts `hotel.glb` in two
+ * **Three kits, one table.** `pnpm run models` cuts `hotel.glb` in three
  * (`hotelKitSplit.ts` owns the cut): the boot kit, read here, is the tower in
- * the park and the parts other places borrow; the inside kit arrives with the
+ * the park and the lift; the parts other places borrow are
+ * {@link HOTEL_SHARED_GLB}'s; the inside kit arrives with the
  * hotel's interior when she walks in (`world/hotel/interior.ts`), and
  * `hotelInsideKit.ts` adds its parts with {@link registerHotelParts}. Every
  * factory below asks this one table, so none of them knows which kit its parts
@@ -91,6 +93,18 @@ export function registerHotelParts(kit: ReadonlyMap<string, GlbPart>): void {
 }
 
 registerHotelParts(readGlbParts(modelBytes(hotelOutsideUrl)));
+
+/** What other rooms borrow: a room or a book that draws any of it needs this first (`world/interiors.ts`, `LazyBookReader.ts`). */
+export const HOTEL_SHARED_GLB = modelPart("the hotel's bowls and pet beds", hotelSharedUrl);
+/** Those parts, had from {@link HOTEL_SHARED_GLB}. */
+export type HotelKit = ModelFile<"the hotel's bowls and pet beds">;
+let sharedRead = false;
+/** Puts them in the table, the first time anything is made of them. */
+function takeShared(shared: HotelKit): void {
+  if (sharedRead) return;
+  sharedRead = true;
+  registerHotelParts(readGlbParts(shared.bytes()));
+}
 
 /** How a part is dressed. Colour and shading only — never shape. */
 interface PartStyle {
@@ -332,7 +346,7 @@ const STYLES: Record<string, PartStyle> = {
 /** One authored part, by name. Throws rather than returning a hole. */
 function hotelPart(name: string): GlbPart {
   const part = parts.get(name);
-  if (!part && !isHotelBootPart(name)) {
+  if (!part && !isHotelBootPart(name) && !isHotelSharedPart(name)) {
     throw new Error(
       `hotelAssets: '${name}' is in the hotel's inside kit, which has not been loaded — it ` +
         `arrives with the interior (world/hotel/interior.ts, hotelInsideKit.ts). Nothing at boot ` +
@@ -349,7 +363,7 @@ function hotelPart(name: string): GlbPart {
   return part;
 }
 
-/** Every part name loaded so far (both kits, once the inside one is in) — for checks, not for the game. */
+/** Every part name loaded so far (the inside kit's too, once it is in) — for checks, not for the game. */
 export function hotelAssetPartNames(): readonly string[] {
   return [...parts.keys()];
 }
@@ -505,7 +519,8 @@ export function createHotelBed(): HotelBedHandle {
  * sphere with a shiny material would read as a balloon, and there is no
  * specular in this park to do it with anyway (§2: metalness is never above 0).
  */
-export function createDiscoBall(): AssetHandle {
+export function createDiscoBall(shared: HotelKit): AssetHandle {
+  takeShared(shared);
   const { root } = assemble('hotel.discoBall', ['disco-rod', 'disco-ball']);
   const { top, bottom } = visibleBounds(root);
   return { root, height: top - bottom, dispose: () => disposeTree(root) };
@@ -547,7 +562,8 @@ const BREAKFAST_PARTS: Record<BreakfastKind, readonly string[]> = {
  * for the cheerios, little rounded squares for the shreddies, a honey spiral
  * for the yoghurt.
  */
-export function createBreakfastBowl(kind: BreakfastKind): AssetHandle {
+export function createBreakfastBowl(shared: HotelKit, kind: BreakfastKind): AssetHandle {
+  takeShared(shared);
   const { root } = assemble(`hotel.breakfast.${kind}`, BREAKFAST_PARTS[kind]);
   return { root, height: measuredHeight(root), dispose: () => disposeTree(root) };
 }
@@ -676,7 +692,8 @@ export interface PetBedHandle extends AssetHandle {
  * passes it in, and everything this handle reports comes back scaled to match,
  * so nothing downstream has to remember to multiply.
  */
-export function createPetBed(scale = 1): PetBedHandle {
+export function createPetBed(shared: HotelKit, scale = 1): PetBedHandle {
+  takeShared(shared);
   const { root, meshes } = assemble('hotel.petBed', [
     'petbed-base',
     'petbed-cushion',
@@ -713,7 +730,8 @@ export function createPetBed(scale = 1): PetBedHandle {
  * rather than as the pet's. This one is wide, low and shallow, which is what
  * makes it read as a pet bowl from above at ten metres.
  */
-export function createPetBowl(): AssetHandle {
+export function createPetBowl(shared: HotelKit): AssetHandle {
+  takeShared(shared);
   const { root } = assemble('hotel.petBowl', ['petbowl-bowl', 'petbowl-food']);
   return { root, height: measuredHeight(root), dispose: () => disposeTree(root) };
 }

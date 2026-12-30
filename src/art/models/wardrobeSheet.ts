@@ -5,6 +5,7 @@ import { FOOTBALL_KITS, type FootballKit, type ShirtKind } from '../../state/typ
 import { ART } from '../style/artPalette';
 import { markShared } from '../style/materials';
 import { createHat, type HatKind } from './hats';
+import { snakeFaceTextures } from './snakeFace';
 import { shirtFront } from './shirts';
 
 /**
@@ -103,7 +104,7 @@ export function pictureSheet(): CanvasTexture {
     SHIRTS.forEach((shirt, i) => drawShirt(ctx, shirtCell(i), shirt));
     FACED.forEach((kind, i) => {
       const cell = faceCell(i);
-      ctx.drawImage(hatFace(createHat(kind).root).source.data as HTMLCanvasElement, cell.x, cell.y, cell.w, cell.h);
+      ctx.drawImage((kind === 'snake' ? snakeFaceTextures().neutral : hatFace(createHat(kind).root)).source.data as HTMLCanvasElement, cell.x, cell.y, cell.w, cell.h);
     });
     // The lining: lilac, a rainbow along the top of the walls.
     ctx.fillStyle = css(PALETTE.markerLilac);

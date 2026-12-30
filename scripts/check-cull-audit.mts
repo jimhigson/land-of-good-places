@@ -1557,10 +1557,103 @@ try {
   );
 }
 
+/**
+ * **In the castle's hall, nothing of the park is drawn that cannot be seen**
+ * (`core/shutIn.ts`). At each moment the frame is drawn with the rule and
+ * without it: the two pictures must be the same, and what is drawn with it is
+ * the hall's own while the door ahead is shut, and has the park in it, but
+ * less than all of it, while that door is part open.
+ */
+const HALL_MOMENTS = [
+  { clock: 30, ahead: 'shut' },
+  { clock: 40, ahead: 'part open' },
+] as const;
+/** What there is to see in the hall: its own, the castle's walls round it, the track and its cars, and her. The ground is cut under the trench. */
+const HALLS_OWN = ['castle-show', 'castle-doors', 'skyCruiser', 'player', 'parade', 'highlights', 'inkPass', 'anchor-plots/anchor:building', 'garden/terrain'];
+/** Pixels of 700,000 that may differ: a crack at a shut door has no daylight behind it to show. */
+const HALL_SPARE_PIXELS = 150;
+
+async function auditHall(): Promise<string[]> {
+  const wrong: string[] = [];
+  const browser = await launchServedBrowser(chromium, { channel: 'chromium', headless: true, args: ['--mute-audio', ...(process.env.SWIFTSHADER === '1' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [])] });
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1000, height: 700 }, deviceScaleFactor: 1 })).newPage();
+    let was = 0;
+    for (const { clock, ahead } of HALL_MOMENTS) {
+      const scene: Scene = { path: '/skyride-castle', clock, space: '', riding: true, offDraws: 0, offTris: 0 };
+      if (was === 0) await page.goto(at(scene), { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      else await page.evaluate((more) => (window as unknown as { __checkClock: { extend(s: number): void } }).__checkClock.extend(more), clock - was);
+      was = clock;
+      await settle(page, scene, []);
+      const seen = await page.evaluate((own) => {
+        type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+        const game = (window as Any).game;
+        const show = game.world.castleShow;
+        const renderer = game.engine.renderer;
+        const gl = renderer.getContext();
+        const drawn = (rule: boolean): { park: Map<string, number>; draws: number; pixels: Uint8Array } => {
+          const park = new Map<string, number>();
+          let draws = 0;
+          const direct = renderer.renderBufferDirect;
+          const [w, h] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+          const pixels = new Uint8Array(w * h * 4);
+          show.wallsAreGlass = !rule;
+          // Outside the culler's own wrap, so each is counted by what the graphics card is then given.
+          renderer.renderBufferDirect = (camera: Any, scene: Any, geometry: Any, material: Any, object: Any, group: Any): void => {
+            const before = renderer.info.render.calls;
+            direct.call(renderer, camera, scene, geometry, material, object, group);
+            const more = renderer.info.render.calls - before;
+            if (more === 0 || camera !== game.view) return;
+            draws += more;
+            const path: string[] = [];
+            for (let up = object; up && !up.isScene; up = up.parent) path.unshift(up.name || up.type);
+            const where = path.slice(0, 2).join('/');
+            if (!own.some((one) => where === one || where.startsWith(`${one}/`))) park.set(where, (park.get(where) ?? 0) + more);
+          };
+          try {
+            game.render();
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          } finally {
+            renderer.renderBufferDirect = direct;
+            show.wallsAreGlass = false;
+          }
+          return { park, draws, pixels };
+        };
+        const all = drawn(false);
+        const cut = drawn(true);
+        let differ = 0;
+        let lit = 0;
+        for (let i = 0; i < cut.pixels.length; i += 4) {
+          if (cut.pixels[i]! + cut.pixels[i + 1]! + cut.pixels[i + 2]! > 60) lit += 1;
+          if (Math.max(Math.abs(cut.pixels[i]! - all.pixels[i]!), Math.abs(cut.pixels[i + 1]! - all.pixels[i + 1]!), Math.abs(cut.pixels[i + 2]! - all.pixels[i + 2]!)) > 6) differ += 1;
+        }
+        const sum = (park: Map<string, number>): number => [...park.values()].reduce((a, b) => a + b, 0);
+        return { doors: [show.doors.openness(0), show.doors.openness(1)] as number[], differ, lit, park: [...cut.park.keys()], parkDraws: sum(cut.park), allParkDraws: sum(all.park), draws: cut.draws, allDraws: all.draws };
+      }, HALLS_OWN);
+      const open = seen.doors[1]!;
+      say(`the hall       at ${clock} s, the door ahead ${(open * 100).toFixed(0)}% open: ${seen.draws} draws where there were ${seen.allDraws}; of the park ${seen.parkDraws} of ${seen.allParkDraws}; ${seen.differ} pixels differ, ${seen.lit} lit`);
+      if (ahead === 'shut' ? open !== 0 : !(open > 0.2 && open < 0.8)) wrong.push(`the hall: at ${clock} s the door ahead is ${(open * 100).toFixed(0)}% open, not ${ahead}, so this measures nothing`);
+      if (!(seen.lit > 1000) || seen.allParkDraws < 50) wrong.push(`the hall: CONTROL — at ${clock} s only ${seen.lit} pixels were lit and ${seen.allParkDraws} draws of the park are made without the rule`);
+      if (seen.differ > HALL_SPARE_PIXELS) wrong.push(`the hall: at ${clock} s, the door ahead ${ahead}, ${seen.differ} pixels change when what cannot be seen is left out (${HALL_SPARE_PIXELS} at most): something seen is not drawn`);
+      if (ahead === 'shut' && seen.parkDraws > 0) wrong.push(`the hall: ${seen.parkDraws} draws of the park behind shut doors: ${seen.park.slice(0, 6).join(', ')}`);
+      if (ahead !== 'shut' && (seen.parkDraws === 0 || seen.parkDraws >= seen.allParkDraws)) wrong.push(`the hall: ${seen.parkDraws} of ${seen.allParkDraws} draws of the park through a part-open door, where some and not all can be seen`);
+    }
+  } catch (error) {
+    wrong.push(`the hall: ${String((error as Error)?.message ?? error).split('\n')[0]}`);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+  return wrong;
+}
+
 const only = process.env.ONLY ? new Set(process.env.ONLY.split(',')) : null;
 const failures: string[] = [];
 const dump: Record<string, unknown> = {};
 let measured = 0;
+if (!only || only.has('hall')) {
+  measured += 1;
+  failures.push(...(await auditHall()));
+}
 for (const [name, scene] of Object.entries(BUDGETS)) {
   if (only && !only.has(name)) continue;
   const started = Date.now();

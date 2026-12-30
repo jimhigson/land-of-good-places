@@ -1,5 +1,7 @@
 import type { Group } from 'three';
 import type { Rng } from '../../core/mathUtils';
+import type { ToyBalloons } from '../../art/models/balloons';
+import type { ReptileCreatures } from '../../art/models/reptileCreaturesAssets';
 import type { SnakeSegmentPool } from '../../art/models/snake';
 import type { HiddenBaby } from './exhibits';
 import type { LocalPoint } from './layout';
@@ -19,6 +21,10 @@ export interface HallContext {
   readonly root: Group;
   readonly props: ReptileProps;
   readonly atlas: SignAtlas;
+  /** What every animal here is drawn with. */
+  readonly creatures: ReptileCreatures;
+  /** And the stall's balloon. */
+  readonly toys: ToyBalloons;
   /** Every adult snake's body segments, one draw call. */
   readonly adults: SnakeSegmentPool;
   /** Every baby's and grove snake's segments, one draw call. */

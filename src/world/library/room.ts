@@ -5,7 +5,7 @@ import { BoxGeometry, Group, Mesh, type Material, type MeshToonMaterial, type Ob
 import type { Physics, Solid } from '../../physics/Physics';
 import type { InteriorControls } from '../building/Building';
 import type { SpeechBubble } from '../../ui/SpeechBubble';
-import type { PlacedDoorFrame } from '../../art/models/doorFrames';
+import type { DoorFrameKit, PlacedDoorFrame } from '../../art/models/doorFrames';
 import { KID_HIP_HEIGHT } from '../../art/models/kid';
 import { libraryCushionSize } from '../../art/models/libraryAssets';
 import { LibraryLighting } from './lighting';
@@ -165,16 +165,16 @@ function stumps(root: Group, material: Material, feet: readonly { readonly x: nu
 }
 
 /** Furnishes the reading room into `deps.roomRoot`: every solid registered, every keep-out held clear. */
-export function furnishLibraryRoom(deps: LibraryRoomDeps): LibraryRoomContent {
+export function furnishLibraryRoom(deps: LibraryRoomDeps, frames: DoorFrameKit): LibraryRoomContent {
   const { roomRoot, denRoot, physics, controls } = deps;
-  const shell = buildReadingRoomShell(roomRoot, physics);
+  const shell = buildReadingRoomShell(roomRoot, physics, frames);
   const props = new LibraryProps(physics);
   // The den (#719) before the furniture, drawn from the Artist's kit, its
   // walls through the same props, so every one is held clear of every stand
   // spot like any bookcase; its lintel hung in the west wall.
   const denShell = buildLibraryDenShell(denRoot, props, shell);
   // The older readers' room, off the east aisle; its cases, chairs and lamps are furnished with the rest.
-  const older = buildOlderReadersRoom(roomRoot, props, physics);
+  const older = buildOlderReadersRoom(roomRoot, props, physics, frames);
   const furnished = furnishReadingRoom(roomRoot, props);
   // The owl (#718): after the furniture, whose shelf books her glow lights,
   // and before `assertClear`, so her solid is checked against every keep-out.

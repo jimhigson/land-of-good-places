@@ -13,43 +13,60 @@
  * stone rather than flat paint. The per-stone tone is the mesh's own vertex
  * colour.
  *
- * **And its far level** (`bridge-far` in the same file): the envelope of the
+ * **And its far level** (`bridge-far`): the envelope of the
  * same masonry, flat, with the stones baked into a colour map and a normal map
  * from the model up close by the same build script, laid out so they land
  * where the near model's stones are. `src/world/train/bridgeLod.ts` chooses
  * between the two by how much of the picture a bridge fills.
+ *
+ * Each is a file of its own, cut from the authored one by `pnpm run models`.
+ * The park opens with the far level, and the stones up close come after it
+ * ({@link BRIDGE_NEAR_GLB}, `src/world/laterParts.ts`).
  */
-import { modelBytes } from '../../core/modelFile';
+import { modelBytes, modelPart, type ModelFile } from '../../core/modelFile';
+import { atOnce, type Slices } from '../../core/slices';
 import {
   BufferAttribute,
   BufferGeometry,
   ClampToEdgeWrapping,
+  ImageLoader,
   RepeatWrapping,
   SRGBColorSpace,
   Texture,
-  TextureLoader,
   type Material,
 } from 'three';
-import bridgeShellUrl from '../assets/bridgeShell.glb?url';
+import bridgeFarUrl from '../assets/bridgeFar.glb?url';
+import bridgeNearUrl from '../assets/bridgeNear.glb?later&url';
 import { readGlbImages, readGlbNodeExtras, readGlbParts } from '../style/glb';
 import { markShared, toonMaterial } from '../style/materials';
-import { cornersAtTheJoints } from './bridgeJoints';
 
 /** The node the bridge is named in the `.glb`. */
 const NODE = 'bridge';
 /** The node its far level is named in. */
 const FAR_NODE = 'bridge-far';
 
-let bytesCache: ArrayBuffer | null = null;
-const bytes = (): ArrayBuffer => (bytesCache ??= modelBytes(bridgeShellUrl));
+/** The bridge up close. */
+export const BRIDGE_NEAR_GLB = modelPart("the bridges' stones", bridgeNearUrl);
+/** What the bridge up close is made of, had from {@link BRIDGE_NEAR_GLB}. */
+export type BridgeStones = ModelFile<"the bridges' stones">;
+
+/** A level's node, and the file it is in. */
+interface Level {
+  readonly node: typeof NODE | typeof FAR_NODE;
+  readonly bytes: ArrayBuffer;
+}
+let nearLevelCache: Level | null = null;
+/** Kept: a file's bytes are handed out once. */
+const nearLevel = (stones: BridgeStones): Level => (nearLevelCache ??= { node: NODE, bytes: stones.bytes() });
+let farLevelCache: Level | null = null;
+const farLevel = (): Level => (farLevelCache ??= { node: FAR_NODE, bytes: modelBytes(bridgeFarUrl) });
 
 let modelCache: BufferGeometry | null = null;
 /**
  * **The canonical bridge's geometry** — `x` along the spine, `z` across it,
  * `y` up, on level ground at `y = 0`. Shared: never mutate it; bend a copy.
  *
- * The file is packed tight because it ships in the boot
- * (`art/blend/bridge_shell_export.py`): its positions are 16-bit integers that
+ * The file is packed tight (`art/blend/bridge_shell_export.py`): its positions are 16-bit integers that
  * the node's translation and scale carry back to metres, its texture
  * coordinates 16-bit steps of a repeat (`texcoordSteps` in the node's extras),
  * and it has no normals. Each copy of a point says instead which of that
@@ -57,8 +74,13 @@ let modelCache: BufferGeometry | null = null;
  * the `fan` attribute, which is all `bendGeometry` needs a normal for. The
  * colour keeps its three channels of tone.
  */
-export function bridgeShellModel(): BufferGeometry {
-  return (modelCache ??= readModel(NODE));
+export function bridgeShellModel(stones: BridgeStones): BufferGeometry {
+  return atOnce(bridgeShellModelInSlices(stones));
+}
+
+/** {@link bridgeShellModel}, read a bit at a time. */
+export function* bridgeShellModelInSlices(stones: BridgeStones): Slices<BufferGeometry> {
+  return (modelCache ??= yield* readModel(nearLevel(stones)));
 }
 
 let farModelCache: BufferGeometry | null = null;
@@ -68,14 +90,17 @@ let farModelCache: BufferGeometry | null = null;
  * colour channels are white: the stones' tone is in the atlas.
  */
 export function bridgeShellFarModel(): BufferGeometry {
-  return (farModelCache ??= readModel(FAR_NODE));
+  return (farModelCache ??= atOnce(readModel(farLevel())));
 }
 
-function readModel(name: string): BufferGeometry {
-  const part = readGlbParts(bytes()).get(name);
+/** Corners read or worked out between two looks at the clock. */
+const AT_A_TIME = 512;
+
+function* readModel({ node: name, bytes }: Level): Slices<BufferGeometry> {
+  const part = readGlbParts(bytes).get(name);
   if (!part) throw new Error(`bridgeShell: the bridge .glb has no '${name}' node.`);
   if (part.quaternion.w !== 1) throw new Error(`bridgeShell: the '${name}' node is rotated; the model must be authored in place.`);
-  const steps = readGlbNodeExtras(bytes(), name)['texcoordSteps'];
+  const steps = readGlbNodeExtras(bytes, name)['texcoordSteps'];
   if (typeof steps !== 'number' || !(steps > 0)) throw new Error(`bridgeShell: the '${name}' node has no texcoordSteps.`);
   const packed = part.geometry;
   const position = packed.getAttribute('position');
@@ -85,20 +110,18 @@ function readModel(name: string): BufferGeometry {
   if (!position || !uv || !colour || colour.itemSize !== 4 || !index) {
     throw new Error('bridgeShell: the bridge .glb wants positions, texture coordinates, a four-channel colour and an index.');
   }
+  yield;
   const { position: t, scale: s } = part;
-  const shell = cornersAtTheJoints(
-    { position: Array.from(position.array), uv: Array.from(uv.array), colour: Array.from(colour.array), index: Array.from(index.array) },
-    [s.x, s.y, s.z],
-  );
-  const count = shell.position.length / 3;
+  const count = position.count;
   const metres = new Float32Array(count * 3);
   const repeats = new Float32Array(count * 2);
   const tone = new Uint8Array(count * 3);
   const fan = new Uint8Array(count);
-  const rawPosition = shell.position;
-  const rawUv = shell.uv;
-  const rawColour = shell.colour;
+  const rawPosition = position.array;
+  const rawUv = uv.array;
+  const rawColour = colour.array;
   for (let i = 0; i < count; i += 1) {
+    if (i % AT_A_TIME === AT_A_TIME - 1) yield;
     metres[i * 3] = (rawPosition[i * 3] as number) * s.x + t.x;
     metres[i * 3 + 1] = (rawPosition[i * 3 + 1] as number) * s.y + t.y;
     metres[i * 3 + 2] = (rawPosition[i * 3 + 2] as number) * s.z + t.z;
@@ -114,30 +137,27 @@ function readModel(name: string): BufferGeometry {
   model.setAttribute('uv', new BufferAttribute(repeats, 2));
   model.setAttribute('color', new BufferAttribute(tone, 3, true));
   model.setAttribute('fan', new BufferAttribute(fan, 1));
-  model.setIndex(shell.index);
+  model.setIndex(index);
+  yield;
   model.computeBoundingSphere();
   return markShared(model);
 }
 
 /** The skeleton hash the model was built from (`check:bridge-shell` compares it with the game's). */
-export function bridgeShellSkeletonSha(): string {
-  const sha = readGlbNodeExtras(bytes(), NODE)['skeletonSha256'];
-  if (typeof sha !== 'string') throw new Error(`bridgeShell: the '${NODE}' node has no skeletonSha256.`);
+export function bridgeShellSkeletonSha(stones: BridgeStones): string {
+  const [sha, far] = [nearLevel(stones), farLevel()].map(({ node, bytes }) => readGlbNodeExtras(bytes, node)['skeletonSha256']);
+  if (typeof sha !== 'string' || sha !== far) throw new Error('bridgeShell: the two levels do not say they were built from one skeleton.');
   return sha;
 }
 
 /**
- * One of the `.glb`'s images as a tiling texture. Decoded by the browser, so
- * the texture fills in a moment after the bridge is built; outside a browser
- * (the Node checks) there is nothing to decode with, and the bridge is drawn
- * untextured, which nothing there looks at.
+ * A tiling texture for one of the `.glb`'s images, blank until {@link drawImage}
+ * has decoded one into it. Outside a browser (the Node checks) there is nothing
+ * to decode with, and the bridge is drawn untextured, which nothing there looks at.
  */
-function imageTexture(name: string, colour: boolean, tiles = true): Texture | null {
-  const image = readGlbImages(bytes()).get(name);
-  if (!image) throw new Error(`bridgeShell: the bridge .glb has no '${name}' image.`);
+function blankTexture(colour: boolean, tiles = true): Texture | null {
   if (typeof Image === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return null;
-  const url = URL.createObjectURL(new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mimeType }));
-  const texture = new TextureLoader().load(url, () => URL.revokeObjectURL(url));
+  const texture = new Texture();
   texture.wrapS = tiles ? RepeatWrapping : ClampToEdgeWrapping;
   texture.wrapT = tiles ? RepeatWrapping : ClampToEdgeWrapping;
   // glTF's UVs run `v` down from the image's top row: no flip.
@@ -146,33 +166,72 @@ function imageTexture(name: string, colour: boolean, tiles = true): Texture | nu
   return markShared(texture);
 }
 
-let materialCache: Material | null = null;
-/** The bridge's stone: the grain over the per-stone tone, and the normal map's swells. */
-export function bridgeShellMaterial(): Material {
-  if (materialCache) return materialCache;
-  const grain = imageTexture('bridge-stone-grain', true);
-  const normal = imageTexture('bridge-stone-normal', false);
-  materialCache = markShared(
+/** `level`'s image `name`, decoded by the browser into `texture`: it is there a moment later. */
+function drawImage({ bytes }: Level, name: string, texture: Texture | null): void {
+  const image = readGlbImages(bytes).get(name);
+  if (!image) throw new Error(`bridgeShell: the bridge .glb has no '${name}' image.`);
+  if (!texture) return;
+  const url = URL.createObjectURL(new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: image.mimeType }));
+  new ImageLoader().load(url, (picture) => {
+    texture.image = picture;
+    texture.needsUpdate = true;
+    URL.revokeObjectURL(url);
+  });
+}
+
+interface Stone {
+  readonly material: Material;
+  readonly colour: Texture | null;
+  readonly normal: Texture | null;
+}
+
+function stone(vertexColors: boolean, tiles: boolean): Stone {
+  const colour = blankTexture(true, tiles);
+  const normal = blankTexture(false, tiles);
+  const material = markShared(
     toonMaterial(0xffffff, {
-      ...(grain ? { map: grain } : {}),
+      ...(colour ? { map: colour } : {}),
       ...(normal ? { normalMap: normal, normalScale: [1, -1] as const } : {}),
-      vertexColors: true,
+      ...(vertexColors ? { vertexColors } : {}),
     }),
   );
-  return materialCache;
+  return { material, colour, normal };
+}
+
+let nearStone: Stone | null = null;
+/**
+ * The stone of the bridge up close with its pictures still to come: its shader
+ * can be made before they are here (`bridges.ts`' `stonesToCome`). To draw the
+ * bridge with it, {@link bridgeShellMaterial}.
+ */
+export function bridgeShellMaterialToCome(): Material {
+  return (nearStone ??= stone(true, true)).material;
+}
+
+let nearDrawn = false;
+/** The bridge's stone: the grain over the per-stone tone, and the normal map's swells. */
+export function bridgeShellMaterial(stones: BridgeStones): Material {
+  const material = bridgeShellMaterialToCome();
+  if (!nearDrawn && nearStone) {
+    nearDrawn = true;
+    drawImage(nearLevel(stones), 'bridge-stone-grain', nearStone.colour);
+    drawImage(nearLevel(stones), 'bridge-stone-normal', nearStone.normal);
+  }
+  return material;
+}
+
+/** Whether the stones up close have their pictures yet, or never will. */
+export function bridgeStonesDrawn(stones: BridgeStones): boolean {
+  bridgeShellMaterial(stones);
+  return [nearStone?.colour, nearStone?.normal].every((picture) => !picture || picture.image);
 }
 
 let farMaterialCache: Material | null = null;
 /** The far level's stone: its baked colour and normal maps, nothing per vertex. */
 export function bridgeShellFarMaterial(): Material {
   if (farMaterialCache) return farMaterialCache;
-  const colour = imageTexture('bridge-far-colour', true, false);
-  const normal = imageTexture('bridge-far-normal', false, false);
-  farMaterialCache = markShared(
-    toonMaterial(0xffffff, {
-      ...(colour ? { map: colour } : {}),
-      ...(normal ? { normalMap: normal, normalScale: [1, -1] as const } : {}),
-    }),
-  );
-  return farMaterialCache;
+  const { material, colour, normal } = stone(false, false);
+  drawImage(farLevel(), 'bridge-far-colour', colour);
+  drawImage(farLevel(), 'bridge-far-normal', normal);
+  return (farMaterialCache = material);
 }

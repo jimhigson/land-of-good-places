@@ -24,6 +24,7 @@
  */
 import './headless-canvas.mjs';
 import { Box3, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, Raycaster, Vector3, type Object3D, type Texture } from 'three';
+import { hotelKit } from './lib/lateModels.mts';
 import { CASTLE_FLOORS, CASTLE_ROOF, FLOOR_SPACE_SPACING } from '../src/world/building/floors.ts';
 import { createRoofClouds } from '../src/world/building/roofClouds.ts';
 import {
@@ -471,7 +472,7 @@ interface Placed {
 function placedOn(deck: number): Placed[] {
   const floor = new Group();
   new CastleFire().dress(deck, floor);
-  dressCastle(deck, floor);
+  dressCastle(deck, floor, hotelKit());
   floor.updateMatrixWorld(true);
 
   const found: Placed[] = [];
@@ -1177,7 +1178,7 @@ function allSurfacesOf(root: Object3D, name: string): Box3[] {
 const CONTRACT_TOLERANCE = 1e-3;
 
 const hallFloor = new Group();
-dressCastle(CASTLE_GREAT_HALL_DECK, hallFloor);
+dressCastle(CASTLE_GREAT_HALL_DECK, hallFloor, hotelKit());
 hallFloor.updateMatrixWorld(true);
 
 const hall = hallFloor.getObjectByName(castleFurnitureGroupName(CASTLE_GREAT_HALL_DECK));
@@ -2098,7 +2099,7 @@ const FEAST_RUNS_ASKED_FOR = 2;
     // contain the thing it is about, and a mutation putting the braziers back
     // on the wrong list sailed through green. Both dressers run here.
     const lit = new Group();
-    dressCastle(CASTLE_GREAT_HALL_DECK, lit);
+    dressCastle(CASTLE_GREAT_HALL_DECK, lit, hotelKit());
     new CastleFire().dress(CASTLE_GREAT_HALL_DECK, lit);
     lit.updateMatrixWorld(true);
 

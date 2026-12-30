@@ -23,7 +23,8 @@ import { Vector3 } from 'three';
 import { createKid, KID_HIP_HEIGHT } from '../src/art/models/kid.ts';
 import { CROWD_HAIR_STYLES, HAIR_STYLES } from '../src/art/models/hair.ts';
 import { visiblePoints } from '../src/art/style/measure.ts';
-import { createHat, HAT_KINDS } from '../src/art/models/hats.ts';
+import { HAT_KINDS } from '../src/art/models/hats.ts';
+import { anyHat } from './lib/lateModels.mts';
 import type { BackpackKind } from '../src/art/models/backpacks.ts';
 import { createPet, PET_KINDS } from '../src/art/models/pets.ts';
 import { TRAIN_SEAT_ALONG } from '../src/world/coaster/Coaster.ts';
@@ -51,7 +52,7 @@ for (const hairStyle of HAIR_STYLES) {
 }
 for (const hat of HAT_KINDS) {
   const kid = createKid({ hairStyle: 'bunches', backpackKind: 'satchel' });
-  kid.hatAnchor.add(createHat(hat).root);
+  kid.hatAnchor.add(anyHat(hat).root);
   kid.setHatWorn(true);
   rows.push(depthOf(kid, `hat ${hat}`));
 }

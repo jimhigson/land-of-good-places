@@ -5,8 +5,9 @@
  * a face as wide as the joint (3.5 cm) reaches half a metre along to its end.
  * Bent, the edge stays a straight line while the joint follows the bend, and
  * the thin face turns over. So each such edge is given a corner opposite the
- * joint, once, as the model is read.
+ * joint, once, as the model is made ready to ship (`pnpm run models`).
  */
+import { readGlb, writeGlb } from './splitGlb.mts';
 
 /** A model's faces as they are packed: whole steps of position, and what goes with each corner. */
 export interface PackedShell {
@@ -120,4 +121,73 @@ export function cornersAtTheJoints(shell: PackedShell, metres: readonly [number,
     if (changed.size === 0) break;
   }
   return { position, uv, colour, index };
+}
+
+/** `bytes`, a `.glb` of one packed bridge (`art/blend/bridge_shell_export.py`), with {@link cornersAtTheJoints}. */
+export function glbWithCorners(bytes: Uint8Array): Uint8Array {
+  const { json, bin } = readGlb(bytes);
+  const node = json.nodes[0];
+  const primitive = json.meshes[0]?.primitives[0];
+  const scale = node?.['scale'] as [number, number, number] | undefined;
+  if (json.nodes.length !== 1 || !primitive || primitive.indices === undefined || !scale) throw new Error('bridgeJoints: wanted a .glb of one packed bridge.');
+  const read = (accessor: number, wants: number, size: number): { view: number; stride: number; numbers: number[] } => {
+    const from = json.accessors[accessor] as { bufferView: number; componentType: number; count: number };
+    const view = json.bufferViews[from.bufferView]!;
+    if (from.componentType !== wants) throw new Error(`bridgeJoints: accessor ${accessor} is of type ${from.componentType}, not ${wants}.`);
+    const data = new DataView(bin.buffer, bin.byteOffset + (view.byteOffset ?? 0), view.byteLength);
+    const wide = wants === BYTE ? 1 : 2;
+    const stride = (view['byteStride'] as number | undefined) ?? size * wide;
+    const numbers: number[] = [];
+    for (let i = 0; i < from.count; i += 1) for (let k = 0; k < size; k += 1) numbers.push(get(data, wants, i * stride + k * wide));
+    return { view: from.bufferView, stride, numbers };
+  };
+  const { POSITION, TEXCOORD_0, COLOR_0 } = primitive.attributes as { POSITION: number; TEXCOORD_0: number; COLOR_0: number };
+  const own = {
+    position: [POSITION, read(POSITION, SHORT, 3), 3, SHORT],
+    uv: [TEXCOORD_0, read(TEXCOORD_0, SHORT, 2), 2, SHORT],
+    colour: [COLOR_0, read(COLOR_0, BYTE, 4), 4, BYTE],
+    index: [primitive.indices, read(primitive.indices, USHORT, 1), 1, USHORT],
+  } as const;
+  const shell = cornersAtTheJoints({ position: own.position[1].numbers, uv: own.uv[1].numbers, colour: own.colour[1].numbers, index: own.index[1].numbers }, scale);
+  if (shell.position.length / 3 > 65535) throw new Error('bridgeJoints: more corners than a 16-bit index can name.');
+
+  const written = new Map<number, Uint8Array>();
+  for (const key of ['position', 'uv', 'colour', 'index'] as const) {
+    const [accessor, { view, stride }, size, type] = own[key];
+    const numbers = shell[key];
+    const count = numbers.length / size;
+    const bytesOf = new Uint8Array(count * stride);
+    const data = new DataView(bytesOf.buffer);
+    const wide = type === BYTE ? 1 : 2;
+    for (let i = 0; i < numbers.length; i += 1) put(data, type, Math.floor(i / size) * stride + (i % size) * wide, numbers[i]!);
+    json.accessors[accessor]!['count'] = count;
+    written.set(view, bytesOf);
+  }
+  const chunks: Uint8Array[] = [];
+  let at = 0;
+  json.bufferViews.forEach((view, i) => {
+    const chunk = written.get(i) ?? bin.subarray(view.byteOffset ?? 0, (view.byteOffset ?? 0) + view.byteLength);
+    view.byteOffset = at;
+    view.byteLength = chunk.length;
+    const padding = new Uint8Array((4 - (chunk.length % 4)) % 4);
+    chunks.push(chunk, padding);
+    at += chunk.length + padding.length;
+  });
+  json.buffers = [{ byteLength: at }];
+  return writeGlb(json, chunks);
+}
+
+/** glTF's names for the three kinds of number the packed bridge has. */
+const BYTE = 5121;
+const SHORT = 5122;
+const USHORT = 5123;
+
+function get(data: DataView, type: number, at: number): number {
+  return type === BYTE ? data.getUint8(at) : type === SHORT ? data.getInt16(at, true) : data.getUint16(at, true);
+}
+
+function put(data: DataView, type: number, at: number, value: number): void {
+  if (type === BYTE) data.setUint8(at, value);
+  else if (type === SHORT) data.setInt16(at, value, true);
+  else data.setUint16(at, value, true);
 }

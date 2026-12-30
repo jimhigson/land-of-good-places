@@ -3,7 +3,7 @@ import { clamp01 } from '../core/mathUtils';
 import { disposeTree } from '../art/style/materials';
 import type { FrameContext, GameSystem } from '../core/types';
 import { gameStore, type GameState } from '../state';
-import { shopItem } from '../world/building/shops/catalogue';
+import { modelWhenHere, shopItem } from '../world/building/shops/catalogue';
 
 /**
  * Whatever hat the player is wearing on their head.
@@ -165,7 +165,9 @@ export class WornHat implements GameSystem {
     const catalogue = shopItem(owned.id);
     if (!catalogue) return;
 
-    const asset = catalogue.model(colour);
+    const asset = modelWhenHere(catalogue, colour, (made) => {
+      if (this.mesh === asset.root) this.currentHeight = made.height;
+    });
     this.pop = 0;
     asset.root.scale.setScalar(0.001);
     this.anchor().add(asset.root);

@@ -42,7 +42,8 @@ export const BRIDGE_FAR_BELOW_SHARE = 0.52;
 export const BRIDGE_FULL_ABOVE_SHARE = 0.62;
 
 interface BridgeLevels {
-  readonly near: Mesh;
+  /** The model up close, once it is here and whole ({@link addBridgeLevels}). */
+  near: Mesh | null;
   readonly far: Mesh;
   level: number;
 }
@@ -62,19 +63,31 @@ export function setBridgeLodMode(next: LodMode): void {
   mode = next;
 }
 
+/** One bridge's place in the choice. */
+export interface BridgeLevelsHandle {
+  /** The model up close is here and whole: from now on it is chosen too. */
+  readonly nearIsHere: (near: Mesh) => void;
+  /** Takes the bridge out of the choice. */
+  readonly forget: () => void;
+}
+
 /**
- * Puts one bridge's two meshes in the choice: `near` drawn, `far` hidden, until
- * the first frame says otherwise — so a headless park, which draws no frames,
- * is always the model up close. Returns the call that takes it out again.
+ * Puts one bridge in the choice, `far` drawn for as long as that is all there
+ * is of it. Once it has its model up close that is drawn, and `far` hidden,
+ * until the next frame says otherwise — so a headless park, which draws no
+ * frames, is always the model up close.
  */
-export function addBridgeLevels(near: Mesh, far: Mesh): () => void {
-  near.geometry.computeBoundingSphere();
-  near.visible = true;
-  far.visible = false;
-  const levels: BridgeLevels = { near, far, level: LOD_FULL };
+export function addBridgeLevels(far: Mesh): BridgeLevelsHandle {
+  const levels: BridgeLevels = { near: null, far, level: LOD_FULL };
   LIVE.add(levels);
-  return () => {
-    LIVE.delete(levels);
+  return {
+    nearIsHere: (near) => {
+      near.geometry.computeBoundingSphere();
+      near.visible = true;
+      far.visible = false;
+      levels.near = near;
+    },
+    forget: () => void LIVE.delete(levels),
   };
 }
 
@@ -84,15 +97,17 @@ export function chooseBridgeLevels(scene: Object3D, camera: Camera): void {
   viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   const lensScale = camera.projectionMatrix.elements[5]!;
   for (const levels of LIVE) {
-    const parent = levels.near.parent;
+    const { near, far } = levels;
+    if (!near) continue;
+    const parent = near.parent;
     if (!parent || !drawnIn(parent, scene)) continue;
-    const bounds = levels.near.geometry.boundingSphere;
+    const bounds = near.geometry.boundingSphere;
     if (!bounds) continue;
-    sphere.copy(bounds).applyMatrix4(levels.near.matrixWorld);
+    sphere.copy(bounds).applyMatrix4(near.matrixWorld);
     const share = projectedShare(viewProjection, lensScale, sphere.center.x, sphere.center.y, sphere.center.z, sphere.radius);
     levels.level = lodLevelBetween(levels.level, share, BRIDGE_FULL_ABOVE_SHARE, BRIDGE_FAR_BELOW_SHARE, mode);
-    levels.near.visible = levels.level === LOD_FULL;
-    levels.far.visible = !levels.near.visible;
+    near.visible = levels.level === LOD_FULL;
+    far.visible = !near.visible;
   }
 }
 

@@ -2,7 +2,7 @@ import { CylinderGeometry, Group, LatheGeometry, Matrix4, Mesh, type BufferGeome
 import { createKeebKerbFigure } from '../../minigames/keebKerb/figure';
 import { KEEB_KERB_LOOK } from '../../minigames/keebKerb/look';
 import { simplifyWithin } from '../../core/instancedLod';
-import { modelPart } from '../../core/modelFile';
+import { modelPart, type ModelFile } from '../../core/modelFile';
 import toyBalloonsUrl from '../assets/toyBalloons.glb?later&url';
 import { type AssetHandle } from '../style/asset';
 import { ART } from '../style/artPalette';
@@ -66,17 +66,17 @@ export interface BalloonHandle extends AssetHandle {
 export const STRING_LENGTH = 0.95;
 
 /**
- * The model, fetched beside the game (`main.ts`'s `loadGame`) and not in the
+ * The model, fetched beside the game (`world/laterParts.ts`) and not in the
  * boot set, which has no room for it. A picture of a balloon wanted before then
  * waits for it (`ShopItem.body`, `ui/thingIcon.ts`).
  */
 export const TOY_BALLOONS_GLB = modelPart('the toy balloons', toyBalloonsUrl);
+/** The toy balloons' model, here: from {@link TOY_BALLOONS_GLB}, and nowhere else. */
+export type ToyBalloons = ModelFile<'the toy balloons'>;
 let parts: ReturnType<typeof readGlbParts> | null = null;
-function balloonParts(): ReturnType<typeof readGlbParts> {
+function balloonParts(toys: ToyBalloons): ReturnType<typeof readGlbParts> {
   if (parts) return parts;
-  const file = TOY_BALLOONS_GLB.loaded;
-  if (!file) throw new Error('balloons: toyBalloons.glb is asked for before it has been fetched');
-  parts = readGlbParts(file.bytes());
+  parts = readGlbParts(toys.bytes());
   for (const part of parts.values()) markShared(part.geometry);
   return parts;
 }
@@ -89,12 +89,12 @@ let paint: MeshToonMaterial | null = null;
 export const balloonPaint = (): MeshToonMaterial => (paint ??= markShared(bakedBodyMaterial()));
 
 /** The whole of one animal but its face: one shape, its colours on its corners. */
-export function skinOf(animal: Animal): BufferGeometry {
+export function skinOf(toys: ToyBalloons, animal: Animal): BufferGeometry {
   let skin = skins.get(animal);
   if (!skin) {
     const whole = new Group();
     for (const [name, colour] of Object.entries(BALLOON_PARTS[animal])) {
-      const part = balloonParts().get(name);
+      const part = balloonParts(toys).get(name);
       if (!part) throw new Error(`balloons: toyBalloons.glb has no part '${name}'. Re-run scripts/build-toy-balloons.mts.`);
       whole.add(new Mesh(part.geometry, toonMaterial(colour)));
     }
@@ -115,10 +115,10 @@ const ties = new Map<Animal, Vector3>();
  * **Where the string is tied on**: the middle of the narrowest ring of its
  * knot, read off the skin it is drawn with, metres as modelled.
  */
-export function tieOf(animal: Animal): Vector3 {
+export function tieOf(toys: ToyBalloons, animal: Animal): Vector3 {
   const known = ties.get(animal);
   if (known) return known;
-  const at = skinOf(animal).getAttribute('position');
+  const at = skinOf(toys, animal).getAttribute('position');
   const rings: { y: number; points: Vector3[] }[] = [];
   for (let i = 0; i < at.count; i += 1) {
     const point = new Vector3().fromBufferAttribute(at, i);
@@ -214,7 +214,7 @@ function ontoSkin(animal: Animal): Matrix4 {
   return new Matrix4().makeRotationX(-looksUp).setPosition(x, y, z);
 }
 
-export function createBalloon(kind: BalloonKind, { includeString = true }: BalloonOptions = {}): BalloonHandle {
+export function createBalloon(toys: ToyBalloons, kind: BalloonKind, { includeString = true }: BalloonOptions = {}): BalloonHandle {
   const root = new Group();
   root.name = `balloon.${kind}`;
   if (includeString) root.add(makeString());
@@ -224,10 +224,10 @@ export function createBalloon(kind: BalloonKind, { includeString = true }: Ballo
   const balloon = new Group();
   balloon.scale.setScalar(BALLOON_SCALE);
   // The tie of its knot at the top of the string, wherever the model has it.
-  balloon.position.copy(tieOf(animal)).multiplyScalar(-BALLOON_SCALE);
+  balloon.position.copy(tieOf(toys, animal)).multiplyScalar(-BALLOON_SCALE);
   balloon.position.y += foot; // flat-ok: the balloon's own frame
   root.add(balloon);
-  const skin = solid(new Mesh(skinOf(animal), balloonPaint()));
+  const skin = solid(new Mesh(skinOf(toys, animal), balloonPaint()));
   skin.name = `balloon.${kind}.skin`;
   balloon.add(skin);
 

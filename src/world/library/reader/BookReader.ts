@@ -40,7 +40,7 @@ import { paintCover, type PaintedCover } from './coverFaces';
 import { LIFT_SECONDS, smootherstep, TURN_SECONDS, writeLeaf, type LeafGrid } from './pageCurl';
 import { Ribbon, RIBBON_ROOM } from './ribbon';
 import { bookFaces, chapterBookFits, measureWords, PAGE_CANVAS_HEIGHT, PageArtist, type ContentsMarks, type PageFace, type PaintedFace } from './pageFaces';
-import { pictureWarmSteps, pinPrograms, type ReaderLook } from './pagePictures';
+import { pictureWarmSteps, pinPrograms, type PictureModels, type ReaderLook } from './pagePictures';
 import { LONG_BOOK_CHIPS, READER_WORDS } from './readerWords';
 import type { ContentsRow, LongBookVolume, LongPage, LongPlace } from './longBook';
 import { COVER_DRAWING } from '../longBooks/trollLayout';
@@ -301,6 +301,7 @@ interface Swing {
 
 export interface BookReaderOptions {
   readonly renderer: WebGLRenderer;
+  readonly models: PictureModels;
   /** Where the buttons go — the HUD's root. */
   readonly container: HTMLElement;
   /** Called once each time a book is read to its last page. */
@@ -330,6 +331,7 @@ export class BookReader {
   private readonly onFinished: (book: LibraryBook) => void;
   private readonly onClosed: (() => void) | null;
   private readonly renderer: WebGLRenderer;
+  private readonly models: PictureModels;
   private readonly artist: PageArtist;
   /**
    * One material for every shader program the reader draws with, kept for
@@ -448,7 +450,8 @@ export class BookReader {
     this.onFinished = options.onFinished;
     this.onClosed = options.onClosed ?? null;
     this.renderer = options.renderer;
-    this.artist = new PageArtist(options.renderer);
+    this.models = options.models;
+    this.artist = new PageArtist(options.renderer, options.models);
     this.canvas = options.renderer.domElement;
 
     this.scene.name = 'library.reader';
@@ -1132,7 +1135,7 @@ export class BookReader {
     if (!this.warmQueue) {
       this.warmQueue = [
         () => this.warmBook(),
-        ...pictureWarmSteps(this.renderer, readerLookFromPlayer(gameStore.get()), this.pinned),
+        ...pictureWarmSteps(this.renderer, readerLookFromPlayer(gameStore.get()), this.models, this.pinned),
       ];
     }
     this.warmQueue.shift()?.();

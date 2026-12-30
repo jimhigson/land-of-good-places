@@ -6,7 +6,8 @@ import '../../src/art/models/chipStall.ts';
 import { CHIP, CHIP_HALF } from '../../src/art/models/chipsPlan.ts';
 import { squeezesFrom, type Squeezes } from '../../src/art/models/saucePlan.ts';
 import { HAIR_STYLES } from '../../src/art/models/hair.ts';
-import { createHat, HAT_KINDS } from '../../src/art/models/hats.ts';
+import { HAT_KINDS } from '../../src/art/models/hats.ts';
+import { anyHat, hotelKit } from '../../scripts/lib/lateModels.mts';
 import { KID_HAND_RADIUS, kidMouthCentre, type KidOptions } from '../../src/art/models/kid.ts';
 import { CharacterModel } from '../../src/entities/CharacterModel.ts';
 import { Eating } from '../../src/entities/Eating.ts';
@@ -37,7 +38,7 @@ interface Moment {
 function eat(id: FoodId, look: (moment: Moment) => void, { size = 1, sat = false, options = {} as KidOptions, hat = null as (typeof HAT_KINDS)[number] | null, squeezes = [] as Squeezes } = {}): void {
   const kid = new CharacterModel({ skin: 0xf2c9a5, hair: 0x7a4a2a, outfit: 0xe58fb0, outfitArms: 0xe58fb0, shoe: 0x7a5cc0 }, { seasonalHat: false, ...options });
   kid.root.scale.setScalar(size);
-  if (hat) kid.hatAnchor.add(createHat(hat).root);
+  if (hat) kid.hatAnchor.add(anyHat(hat).root);
   const eating = new Eating(() => kid, { quiet: true });
   let bite: number | null = null;
   eating.start(id, (bitten) => (bite = bitten), squeezes);
@@ -192,7 +193,7 @@ it.each(LOOKS)('with %s, no treat goes through it', (_, options, hat) => {
 
 it('a bowl empties, a spoonful at a time', () => {
   for (const kind of ['cheerios', 'shreddies', 'yoghurt'] as const) {
-    const bowl = layBreakfast(kind);
+    const bowl = layBreakfast(hotelKit(), kind);
     const inIt = (): number => {
       let top = 0;
       bowl.root.traverse((part) => {

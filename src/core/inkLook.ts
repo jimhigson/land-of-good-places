@@ -86,6 +86,12 @@ export const laidOf = (material: Material): Laid | null => (material.userData['l
 /** Why this is drawn without a line, or null: it has one. */
 export const noInkOf = (material: Material): NoInk | null => (material.userData['noInk'] as NoInk | undefined) ?? null;
 
+/** How much of the line round whatever is drawn with `material` shows, 0..1, while it fades in (`art/style/modelFade.ts`). */
+export function fadeInk(material: Material, shown: number): void {
+  material.userData['inkShown'] = shown;
+}
+export const inkShownOf = (material: Material): number => (material.userData['inkShown'] as number | undefined) ?? 1;
+
 /** The number by which a thing is told from what it touches: there is a line where two differ. */
 export const inkPartOf = (object: Object3D): number => (object.userData['inkPart'] as number | undefined) ?? object.id;
 

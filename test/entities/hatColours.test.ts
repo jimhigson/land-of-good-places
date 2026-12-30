@@ -1,6 +1,7 @@
 import { Color, InstancedMesh, Mesh, type MeshToonMaterial } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { createHat, HAT_COLOURS, HAT_KINDS, type HatKind } from '../../src/art/models/hats.ts';
+import { HAT_COLOURS, HAT_KINDS, type HatKind } from '../../src/art/models/hats.ts';
+import { anyHat } from '../../scripts/lib/lateModels.mts';
 
 beforeAll(async () => {
   const headlessCanvas = '../../scripts/headless-canvas.mjs';
@@ -10,7 +11,7 @@ beforeAll(async () => {
 /** The colours in a hat, its ink left out, main part first. */
 function colours(kind: HatKind, colour?: number): number[] {
   const seen: number[] = [];
-  createHat(kind, colour).root.traverse((one) => {
+  anyHat(kind, colour).root.traverse((one) => {
     if (!(one instanceof Mesh || one instanceof InstancedMesh)) return;
     const material = one.material as MeshToonMaterial;
     if (material.type !== 'MeshToonMaterial') return;

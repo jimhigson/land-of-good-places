@@ -6,7 +6,7 @@ import { cornerClosedSpans, segmentsMinusGaps } from '../wallRuns';
 import type { PortalBand } from '../tapSpacing';
 import { PALETTE } from '../../core/palette';
 import { whitens } from '../lyingSnow';
-import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type PlacedDoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrameKit, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import { solid, decal, groundMaterial, toonMaterial } from '../../art/style/materials';
 import {
   REPTILE_ARCH_WIDTH,
@@ -186,13 +186,9 @@ export function buildForecourt(root: Group, physics: Physics, originX: number, o
 }
 
 /**
- * The hall's floor plate, walls and rib arches, in `root` (at the hall origin),
- * and the doorway frame round its way out — which it returns.
+ * The hall's floor plate, walls and rib arches, in `root` (at the hall origin).
  */
-export function buildHallShell(root: Group, physics: Physics): PlacedDoorFrame {
-  const originX = REPTILE_HOUSE_ORIGIN_X;
-  const originZ = REPTILE_HOUSE_ORIGIN_Z;
-
+export function buildHallShell(root: Group, physics: Physics): void {
   const floor = solid(
     new Mesh(
       new BoxGeometry((REPTILE_HALF_X + REPTILE_FLOOR_APRON) * 2, 0.5, (REPTILE_HALF_Z + REPTILE_FLOOR_APRON) * 2),
@@ -266,13 +262,18 @@ export function buildHallShell(root: Group, physics: Physics): PlacedDoorFrame {
     root.add(rib);
     physics.solid(rib, 'mesh', REPTILE_RIB_SOLID);
   }
+}
 
-  // **The way out's doorway frame** (Jim, 11 Nov 2026): mossy stone and a
-  // snake round the south gap, so the exit in the hidden wall can be seen.
+/**
+ * **The way out's doorway frame** (Jim, 11 Nov 2026): mossy stone and a snake
+ * round the south gap, so the exit in the hidden wall can be seen. Stood with
+ * the hall's furnishings, when its kit is here.
+ */
+export function standHallExitFrame(root: Group, physics: Physics, frames: DoorFrameKit): PlacedDoorFrame {
   const [doorMin, doorMax] = reptileDoorGap();
-  const frame = buildDoorFrame('reptile', { minX: doorMin, maxX: doorMax, z: REPTILE_HALF_Z, floorY: 0 });
+  const frame = buildDoorFrame(frames, 'reptile', { minX: doorMin, maxX: doorMax, z: REPTILE_HALF_Z, floorY: 0 });
   root.add(frame.group);
-  return { frame, solid: doorFrameSolid(physics, frame), originX, originZ, originY: REPTILE_HOUSE_FLOOR_Y };
+  return { frame, solid: doorFrameSolid(physics, frame), originX: REPTILE_HOUSE_ORIGIN_X, originZ: REPTILE_HOUSE_ORIGIN_Z, originY: REPTILE_HOUSE_FLOOR_Y };
 }
 
 /** A polyline the rib tube follows. */

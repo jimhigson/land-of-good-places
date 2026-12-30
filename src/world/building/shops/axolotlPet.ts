@@ -1,5 +1,6 @@
 import { AXOLOTL_DISPLAY_NAME, AXOLOTL_PET_BODY, createPet } from '../../../art/models/pets';
 import type { GameState } from '../../../state';
+import { drawnWith } from './drawnWith';
 import type { ShopItem } from './catalogue';
 
 /**
@@ -22,10 +23,9 @@ export const AXOLOTL_PET: ShopItem = {
   kind: 'pet',
   category: 'pet',
   carryable: true,
-  model: () => createPet('axolotl'),
+  ...drawnWith(AXOLOTL_PET_BODY, () => createPet('axolotl')),
   heldScale: 0.45,
   rare: false,
-  body: AXOLOTL_PET_BODY,
 };
 
 /** She has the axolotl, so the fountain has none: there is one, as there is one Keeb-Kerb. */

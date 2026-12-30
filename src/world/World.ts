@@ -41,6 +41,7 @@ import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
 import { placedEntry } from './parkLayout';
 import { DayNight } from './DayNight';
+import { shutIn } from '../core/shutIn';
 import { DrawnSpaces } from './DrawnSpaces';
 import { Building, type InteriorControls } from './building';
 import { ParkTrain } from './train';
@@ -260,10 +261,8 @@ export class World implements GameSystem {
    * trigger band, each asked of its own room — what a tap in a doorway is
    * steered through (`entities/doorwayTap.ts`) and `check:doorframes` walks.
    *
-   * **The Library's and the hotel's only once their rooms are furnished.**
-   * Each of those rooms — its south wall and so the frame standing in it — is
-   * a lazy chunk fetched on the way in (`world/interiors.ts`'s `LIBRARY_ROOM`
-   * and `HOTEL_INTERIOR`), and this is asked on every tap, in the park as well
+   * **Each only once its room is furnished.** The frame is stood with the
+   * room's furnishings, fetched on the way in (`world/interiors.ts`), and this is asked on every tap, in the park as well
    * as indoors: until the room is there it has no way out to tap, and she
    * cannot be standing in it. `check:doorframes` holds this list to all four
    * on a park built with every room furnished.
@@ -273,9 +272,9 @@ export class World implements GameSystem {
     if (!lobbyExit) throw new Error('World: the hotel lobby has no exit band');
     return [
       ...(this.hotel.furnished ? [{ placed: this.hotel.exitDoorFrame, band: lobbyExit }] : []),
-      { placed: this.reptileHouse.exitDoorFrame, band: reptileExitBand() },
+      ...(this.reptileHouse.furnished ? [{ placed: this.reptileHouse.exitDoorFrame, band: reptileExitBand() }] : []),
       ...(this.library.furnished ? [{ placed: this.library.exitDoorFrame, band: libraryExitBand() }] : []),
-      { placed: this.building.exitDoorFrame, band: castleExitBand() },
+      ...(this.building.furnished ? [{ placed: this.building.exitDoorFrame, band: castleExitBand() }] : []),
     ];
   }
   readonly stalls: MiniGameStalls;
@@ -1351,7 +1350,8 @@ export class World implements GameSystem {
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
       this.chipStall.update(context);
-      this.flowers.update(context);
+      // Only to look at: they rest while no camera could see one.
+      if (!shutIn.nothingOutside) this.flowers.update(context);
       this.dodgems.update(context);
     } else if (!parkDrawn) {
       this.weatherShow.passUnseen();

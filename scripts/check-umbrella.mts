@@ -35,7 +35,8 @@ const { KidCrowd } = await import('../src/entities/npc/kidCrowd.ts');
 const { characterModelAvatar, forEachDrawnPart } = await import('../src/entities/npc/npcAvatar.ts');
 const { CharacterModel } = await import('../src/entities/CharacterModel.ts');
 const { HAIR_STYLES, CROWD_HAIR_STYLES } = await import('../src/art/models/hair.ts');
-const { createHat, HAT_KINDS } = await import('../src/art/models/hats.ts');
+const { HAT_KINDS } = await import('../src/art/models/hats.ts');
+const { anyHat } = await import('./lib/lateModels.mts');
 const { SKULL_RADIUS, KID_HAND_RADIUS } = await import('../src/art/models/kid.ts');
 const { WornHat } = await import('../src/entities/WornHat.ts');
 const { WeatherShow } = await import('../src/world/weather/show.ts');
@@ -297,7 +298,7 @@ her('her in a wheelchair, hat on', 'bunches', hats[0]!, true);
   for (const kind of HAT_KINDS) {
     const model = new CharacterModel(undefined, { hairStyle: 'short', seasonalHat: false });
     model.root.scale.setScalar(0.92);
-    model.hatAnchor.add(createHat(kind).root);
+    model.hatAnchor.add(anyHat(kind).root);
     model.setHatWorn(true);
     avatars.push({ name: `child 0.92, ${kind} hat`, avatar: characterModelAvatar(model) });
   }

@@ -1,11 +1,15 @@
 import { PALETTE } from '../../../core/palette';
 import { isChristmas } from '../../../core/season';
 import { Rng } from '../../../core/mathUtils';
+import { Group } from 'three';
+import { arrive } from '../../../core/arrivals';
 import type { AssetHandle } from '../../../art/style/asset';
 import { createRipika, WILD_RIPIKA_PALETTE } from '../../../art/models/ripika';
 import { createBiscuit } from '../../../art/models/biscuit';
 import { createBalloon, TOY_BALLOONS_GLB } from '../../../art/models/balloons';
-import { createHat, HAT_COLOURS, type HatKind } from '../../../art/models/hats';
+import { createHat, createSnakeHat, HAT_COLOURS, type PlainHatKind } from '../../../art/models/hats';
+import { REPTILE_CREATURES_GLB } from '../../../art/models/reptileCreaturesAssets';
+import { drawnWith } from './drawnWith';
 import { createNoodlePlush, createPetSnake } from '../../../art/models/snake';
 import { ART } from '../../../art/style/artPalette';
 import { createJellySnakes } from '../../../art/models/snakeToys';
@@ -115,8 +119,12 @@ export interface ShopItem {
   readonly category: CuteCategory;
   /** Can be held in the hand (and later join the parade). */
   readonly carryable: boolean;
-  /** Fresh model, origin at the base, facing +Z. */
-  readonly model: (colour?: number | null) => AssetHandle;
+  /**
+   * Fresh model, origin at the base, facing +Z; `null` while its {@link body}
+   * is still on its way: {@link whenHere} waits for it, {@link modelWhenHere}
+   * puts it in when it comes.
+   */
+  readonly model: (colour?: number | null) => AssetHandle | null;
   /** The colour it comes in, for a thing she can choose the colour of: the plain hats (`HAT_COLOURS`). */
   readonly ownColour?: number;
   /** Scale to use when it is in the player's hand. */
@@ -161,7 +169,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'toy',
     category: 'toy',
     carryable: true,
-    model: () => createNoodlePlush(),
+    ...drawnWith(REPTILE_CREATURES_GLB, (creatures) => createNoodlePlush(creatures)),
     heldScale: 0.4,
     rare: false,
   },
@@ -176,7 +184,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
-    ...hat('snake'),
+    ...drawnWith(REPTILE_CREATURES_GLB, createSnakeHat),
     heldScale: 0.7,
     rare: false,
   },
@@ -191,8 +199,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
-    body: TOY_BALLOONS_GLB,
-    model: () => createBalloon('snake'),
+    ...drawnWith(TOY_BALLOONS_GLB, (toys) => createBalloon(toys, 'snake')),
     heldScale: 0.5,
     rare: false,
   },
@@ -242,7 +249,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'pet',
     category: 'pet',
     carryable: true,
-    model: () => createPetSnake('mint'),
+    ...drawnWith(REPTILE_CREATURES_GLB, (creatures) => createPetSnake(creatures, 'mint')),
     heldScale: 0.45,
     rare: false,
   },
@@ -257,7 +264,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'pet',
     category: 'pet',
     carryable: true,
-    model: () => createPetSnake('coral'),
+    ...drawnWith(REPTILE_CREATURES_GLB, (creatures) => createPetSnake(creatures, 'coral')),
     heldScale: 0.45,
     rare: false,
   },
@@ -272,7 +279,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'pet',
     category: 'pet',
     carryable: true,
-    model: () => createPetSnake('rainbow'),
+    ...drawnWith(REPTILE_CREATURES_GLB, (creatures) => createPetSnake(creatures, 'rainbow')),
     heldScale: 0.45,
     rare: true,
   },
@@ -282,7 +289,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
 const SANTA_HAT_ID = 'hat.santa';
 
 /** A hat's model, and the colour it comes in where she can choose one. */
-function hat(kind: HatKind): Pick<ShopItem, 'model' | 'ownColour'> {
+function hat(kind: PlainHatKind): Pick<ShopItem, 'model' | 'ownColour'> {
   const ownColour = HAT_COLOURS[kind];
   return { model: (colour) => createHat(kind, colour), ...(ownColour === undefined ? {} : { ownColour }) };
 }
@@ -393,8 +400,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
-    body: TOY_BALLOONS_GLB,
-    model: () => createBalloon('dalmatian'),
+    ...drawnWith(TOY_BALLOONS_GLB, (toys) => createBalloon(toys, 'dalmatian')),
     heldScale: 0.72,
     rare: false,
   },
@@ -409,8 +415,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
-    body: TOY_BALLOONS_GLB,
-    model: () => createBalloon('corgi'),
+    ...drawnWith(TOY_BALLOONS_GLB, (toys) => createBalloon(toys, 'corgi')),
     heldScale: 0.72,
     rare: false,
   },
@@ -425,8 +430,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
-    body: TOY_BALLOONS_GLB,
-    model: () => createBalloon('chicken'),
+    ...drawnWith(TOY_BALLOONS_GLB, (toys) => createBalloon(toys, 'chicken')),
     heldScale: 0.72,
     rare: false,
   },
@@ -441,8 +445,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
     kind: 'balloon',
     category: 'balloon',
     carryable: true,
-    body: TOY_BALLOONS_GLB,
-    model: () => createBalloon('keebKerb'),
+    ...drawnWith(TOY_BALLOONS_GLB, (toys) => createBalloon(toys, 'keebKerb')),
     heldScale: 0.72,
     rare: false,
   },
@@ -1072,7 +1075,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     kind: 'pet',
     category: 'egg',
     carryable: true,
-    model: () => createPetSnake('corn'),
+    ...drawnWith(REPTILE_CREATURES_GLB, (creatures) => createPetSnake(creatures, 'corn')),
     heldScale: 0.45,
     rare: false,
   },
@@ -1087,7 +1090,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     kind: 'pet',
     category: 'egg',
     carryable: true,
-    model: () => createPetSnake('emerald'),
+    ...drawnWith(REPTILE_CREATURES_GLB, (creatures) => createPetSnake(creatures, 'emerald')),
     heldScale: 0.45,
     rare: false,
   },
@@ -1102,7 +1105,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     kind: 'pet',
     category: 'egg',
     carryable: true,
-    model: () => createPetSnake('milk'),
+    ...drawnWith(REPTILE_CREATURES_GLB, (creatures) => createPetSnake(creatures, 'milk')),
     heldScale: 0.45,
     rare: false,
   },
@@ -1163,6 +1166,36 @@ export function shopItem(id: string): ShopItem | null {
 /** Whether `model()` can build now: always, unless the item's {@link ShopItem.body} is still loading. */
 export function modelReady(item: ShopItem): boolean {
   return item.body === undefined || item.body.loaded !== null;
+}
+
+/** `model()`, as soon as there is one. Rejects if what it is drawn with cannot be had. */
+export async function whenHere(item: ShopItem, colour?: number | null): Promise<AssetHandle> {
+  const now = item.model(colour);
+  if (now) return now;
+  await item.body?.load();
+  const made = item.model(colour);
+  if (!made) throw new Error(`${item.id}: no model, and what it is drawn with is here`);
+  return made;
+}
+
+/**
+ * `model()`, or, while the item's {@link ShopItem.body} is still on its way, an
+ * empty `root` that the thing is put into when it is here, fading in if it is
+ * in the picture (`core/arrivals.ts`). For what somebody wears.
+ */
+export function modelWhenHere(item: ShopItem, colour?: number | null, here?: (made: AssetHandle) => void): AssetHandle {
+  const now = item.model(colour);
+  if (now) return now;
+  const root = new Group();
+  whenHere(item, colour).then(
+    (made) => {
+      root.add(made.root);
+      arrive(made.root);
+      here?.(made);
+    },
+    (error: unknown) => console.error(`Land of Good Places: ${item.displayName} did not load`, error),
+  );
+  return { root, height: 0 };
 }
 
 /**

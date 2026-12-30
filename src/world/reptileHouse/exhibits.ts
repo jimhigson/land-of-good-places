@@ -511,7 +511,7 @@ export class Exhibits {
       new Vector3(1.8, floor, 0.4),
       new Vector3(0.2, floor, 0.7),
     ];
-    const boa = createSnake({ length: 3.2, radius: 0.2, colourway: 'rainbow', seed: 101, path: loop, crawl: 0.18, pool: this.ctx.adults });
+    const boa = createSnake(this.ctx.creatures, { length: 3.2, radius: 0.2, colourway: 'rainbow', seed: 101, path: loop, crawl: 0.18, pool: this.ctx.adults });
     group.add(boa.root);
     const boaBody = bodyMarkers(group, loop, 'boa');
     const centre = this.shapeCentre(placement.shape);
@@ -544,7 +544,7 @@ export class Exhibits {
       [1.6, -0.3, true],
     ];
     for (const [index, [x, z, cracked]] of spots.entries()) {
-      const egg = createEgg(200 + index, cracked);
+      const egg = createEgg(this.ctx.creatures, 200 + index, cracked);
       egg.root.position.set(x, floor, z);
       egg.root.rotation.y = this.ctx.rng.range(-0.5, 0.5);
       group.add(egg.root);
@@ -552,7 +552,7 @@ export class Exhibits {
     }
     const hatchlings: SnakeHandle[] = [];
     for (let i = 0; i < 3; i += 1) {
-      const baby = createSnake({ length: 0.3, radius: 0.05, colourway: i === 1 ? 'coral' : 'mint', seed: 210 + i, pool: this.ctx.babies });
+      const baby = createSnake(this.ctx.creatures, { length: 0.3, radius: 0.05, colourway: i === 1 ? 'coral' : 'mint', seed: 210 + i, pool: this.ctx.babies });
       baby.root.position.set(-1.2 + i * 1.1, floor, 0.75);
       baby.root.rotation.y = Math.PI + this.ctx.rng.range(-0.6, 0.6);
       group.add(baby.root);
@@ -602,7 +602,7 @@ export class Exhibits {
         new Vector3(x + 0.7, floor, z + 0.2),
         new Vector3(x, floor, z + 0.6),
       ];
-      const snake = createSnake({ length: 1.6, radius: 0.1, colourway: 'corn', seed: 300 + index, path: loop, crawl: 0.12 + index * 0.03, pool: this.ctx.adults });
+      const snake = createSnake(this.ctx.creatures, { length: 1.6, radius: 0.1, colourway: 'corn', seed: 300 + index, path: loop, crawl: 0.12 + index * 0.03, pool: this.ctx.adults });
       group.add(snake.root);
       snakes.push(snake);
       cornBodies.push(...bodyMarkers(group, loop, `corn-${index}`));
@@ -630,7 +630,7 @@ export class Exhibits {
     branch.position.set(-1.4, floor, -0.5);
     branch.rotation.y = -0.4;
     group.add(branch);
-    const cammy = createChameleon(400);
+    const cammy = createChameleon(this.ctx.creatures, 400);
     cammy.root.position.set(0.3, floor, 0.1);
     cammy.root.rotation.y = 0.3;
     group.add(cammy.root);
@@ -656,7 +656,7 @@ export class Exhibits {
       [1.7, 1.3],
     ];
     for (let i = 0; i < 5; i += 1) {
-      const gecko = createGecko(500 + i);
+      const gecko = createGecko(this.ctx.creatures, 500 + i);
       const [x, y] = anchors[i]!;
       if (i === 4) {
         // One upside down on the rim.
@@ -709,7 +709,7 @@ export class Exhibits {
       new Vector3(0.7, floor + 1.3, -0.3),
       new Vector3(1.0, floor + 0.5, 0.5),
     ];
-    const emmy = createSnake({ length: 2.4, radius: 0.14, colourway: 'emerald', seed: 600, path: loops, headLookAt: new Vector3(1.2, floor + 0.3, 1.5), pool: this.ctx.adults });
+    const emmy = createSnake(this.ctx.creatures, { length: 2.4, radius: 0.14, colourway: 'emerald', seed: 600, path: loops, headLookAt: new Vector3(1.2, floor + 0.3, 1.5), pool: this.ctx.adults });
     group.add(emmy.root);
     const emmyBody = bodyMarkers(group, loops, 'emmy');
     const centre = this.shapeCentre(placement.shape);
@@ -736,7 +736,7 @@ export class Exhibits {
       new Vector3(-1.4, floor, 0.4),
       new Vector3(-0.9, floor, 0.7),
     ];
-    const minty = createSnake({ length: 2, radius: 0.12, colourway: 'milk', seed: 700, path, pool: this.ctx.adults });
+    const minty = createSnake(this.ctx.creatures, { length: 2, radius: 0.12, colourway: 'milk', seed: 700, path, pool: this.ctx.adults });
     group.add(minty.root);
     // Only the coils out in the open: the rest of her is in her log on purpose.
     const mintyBody = bodyMarkers(group, path.slice(2), 'minty');
@@ -752,7 +752,7 @@ export class Exhibits {
 
   private buildSkink(placement: ExhibitPlacement): Exhibit {
     const group = this.buildCase(placement);
-    const smudge = createSkink(800);
+    const smudge = createSkink(this.ctx.creatures, 800);
     smudge.root.position.set(0, REPTILE_CASE_PLINTH_HEIGHT, 0.2);
     group.add(smudge.root);
     const centre = this.shapeCentre(placement.shape);
@@ -840,7 +840,7 @@ export class Exhibits {
         new Vector3(-0.18 * side, -1.1, -0.06),
         new Vector3(0.12 * side, -1.65, 0.18),
       ];
-      const snake = createSnake({
+      const snake = createSnake(this.ctx.creatures, {
         length: 2,
         radius: 0.12,
         colourway: 'grove',
@@ -900,18 +900,18 @@ export class Exhibits {
   private buildTortoiseGarden(placement: ExhibitPlacement): Exhibit {
     const group = this.buildWall(placement, 'rc-tortoise-wall');
     group.add(this.stadiumFloor(placement.shape, 0.4, 0.1, toonMaterial(PALETTE.barkDark)));
-    const tock = createTortoise(1000);
+    const tock = createTortoise(this.ctx.creatures, 1000);
     group.add(tock.root);
     const sleepers: TortoiseHandle[] = [];
     for (const [index, [x, z]] of ([[-2.2, 1.6], [2.6, -1.6]] as const).entries()) {
-      const small = createTortoise(1010 + index, 0.42);
+      const small = createTortoise(this.ctx.creatures, 1010 + index, 0.42);
       small.root.position.set(x, 0.1, z);
       small.root.rotation.y = index * 2.4;
       group.add(small.root);
       sleepers.push(small);
     }
     // Hidden baby #4 rides on Tock's shell.
-    const rider = createBabySnake('coral');
+    const rider = createBabySnake(this.ctx.creatures, 'coral');
     tock.shell.add(rider.root);
     // On the very top of it, measured off the drawing.
     tock.shell.geometry.computeBoundingBox();
@@ -974,9 +974,9 @@ export class Exhibits {
       [...Array(8)].map((_, i) => ({ x: Math.cos(i * 0.8) * (1.6 + (i % 2) * 1.2), y: 0.31, z: Math.sin(i * 0.8) * 1.6, yaw: i, scale: 0.9 })),
     );
     group.add(...pads);
-    const snappy = createCroc(1100);
+    const snappy = createCroc(this.ctx.creatures, 1100);
     group.add(snappy.root);
-    const baby = createCroc(1101);
+    const baby = createCroc(this.ctx.creatures, 1101);
     baby.root.scale.setScalar(0.33);
     baby.root.position.set(0.5, 0.7, -0.8);
     baby.root.rotation.y = 2.4;
@@ -1042,7 +1042,7 @@ export class Exhibits {
     }
     const iguanas: ReptileHandle[] = [];
     for (const [index, [x, y, z, yaw]] of ([[-0.9, 0.42, 0.4, 0.9], [0.8, 0.5, -0.3, 0.2]] as const).entries()) {
-      const iguana = createIguana(1200 + index);
+      const iguana = createIguana(this.ctx.creatures, 1200 + index);
       iguana.root.position.set(x, y, z);
       iguana.root.rotation.y = yaw;
       group.add(iguana.root);
@@ -1097,7 +1097,7 @@ export class Exhibits {
       new Vector3(1.1, 0.16, 0.5),
       new Vector3(0.6, 0.15, 1.2),
     ];
-    const tail = createSnake({ length: 2.6, radius: 0.3, colourway: 'mint', seed: 1300, path: tailPath, headless: true, taper: 0.25, pool: this.ctx.adults });
+    const tail = createSnake(this.ctx.creatures, { length: 2.6, radius: 0.3, colourway: 'mint', seed: 1300, path: tailPath, headless: true, taper: 0.25, pool: this.ctx.adults });
     group.add(tail.root);
     // Not the first point: that is where the tail comes out of its mound.
     const tailBody = bodyMarkers(group, tailPath.slice(1), 'nursery-tail');
@@ -1115,7 +1115,7 @@ export class Exhibits {
       const [length, radius] = sizes[i % 3]!;
       const angle = (i / 12) * Math.PI * 2 + 0.4;
       const r = 0.5 + (i % 4) * 0.35;
-      const baby = createSnake({ length, radius, colourway: colourways[i % 4]!, seed: 1310 + i, pool: this.ctx.babies });
+      const baby = createSnake(this.ctx.creatures, { length, radius, colourway: colourways[i % 4]!, seed: 1310 + i, pool: this.ctx.babies });
       baby.root.position.set(Math.cos(angle) * r, 0.14 + (i % 3) * 0.08, Math.sin(angle) * r);
       baby.root.rotation.y = this.ctx.rng.range(0, Math.PI * 2);
       group.add(baby.root);
@@ -1194,7 +1194,7 @@ export class Exhibits {
     const frogs: FrogHandle[] = [];
     const timers: number[] = [];
     for (let i = 0; i < 5; i += 1) {
-      const frog = createFrog(1400 + i);
+      const frog = createFrog(this.ctx.creatures, 1400 + i);
       const spot = padSpots[i]!;
       frog.root.position.set(spot.x, floor + 0.1, spot.z);
       frog.root.rotation.y = i * 1.3;
@@ -1203,7 +1203,7 @@ export class Exhibits {
       timers.push(this.ctx.rng.range(3, 7));
     }
     // Hidden baby #5, wearing a lily pad as a hat.
-    const baby = createBabySnake('mint');
+    const baby = createBabySnake(this.ctx.creatures, 'mint');
     const hatSpot = padSpots[5]!;
     baby.root.rotation.y = 0.8;
     group.add(baby.root);
@@ -1381,7 +1381,7 @@ export class Exhibits {
       this.logWorms.push(worm);
     }
     const knothole = reptilePlantAnchor('rp-log-knothole');
-    const baby = createBabySnake('coral');
+    const baby = createBabySnake(this.ctx.creatures, 'coral');
     log.add(baby.root);
     // Tucked back in the hole; found, it comes out to sit on the hole's lip.
     const at: LocalPoint = { x: REPTILE_LOG_CENTRE_X + knothole.x, z: knothole.z };
@@ -1411,7 +1411,7 @@ export class Exhibits {
     group.add(sheet);
     group.add(...instancedPlant('rp-lily-pad', [0, 1, 2, 3, 4, 5].map((i) => ({ x: basinX + Math.cos(i * 1.1) * 0.7, y: 0.32, z: basinZ + Math.sin(i * 1.1) * 0.7, yaw: i, scale: 0.7 }))));
     // In the open water in the middle, clear of the ring of lily pads: only its eyes over the water until it is found.
-    const baby = createBabySnake('mint');
+    const baby = createBabySnake(this.ctx.creatures, 'mint');
     group.add(baby.root);
     this.hiddenBaby(1, baby, grottoLocal(basinX, basinZ), new Vector3(basinX, 0.17, basinZ), new Vector3(basinX, 0.29, basinZ), HIDDEN_BABY_SPOTS[1]!, 'the grotto pool');
   }
@@ -1432,7 +1432,7 @@ export class Exhibits {
     // Solid as drawn (#891): the pot, not the leaves over it.
     this.ctx.props.drawn('the foyer pot', pot, 'hull');
     // In the soil in front of the leaves: the top of its head shows, then all of it.
-    const baby = createBabySnake('rainbow');
+    const baby = createBabySnake(this.ctx.creatures, 'rainbow');
     baby.root.rotation.y = 0.3;
     group.add(baby.root);
     this.hiddenBaby(2, baby, { x: FOYER_POT.x + 0.1, z: FOYER_POT.z + 0.29 }, new Vector3(0.1, 0.76, 0.29), new Vector3(0.1, 0.9, 0.29), HIDDEN_BABY_SPOTS[2]!, 'the banana pot');

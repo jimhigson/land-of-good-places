@@ -1,5 +1,9 @@
 import type { Material, Object3D } from 'three';
 import { cloneMaterial } from './materials';
+import { fadeInk } from '../../core/inkLook';
+
+/** With `entire`, how much of it is there when its shadow is: a shadow is all there or not at all. */
+const SHADOW_FROM = 0.5;
 
 /** An object that draws with a material: a mesh, a sprite, a line. */
 interface Drawn extends Object3D {
@@ -39,7 +43,8 @@ const drawsWithMaterial = (object: Object3D): object is Drawn => (object as Part
  *
  * A material that is already see-through keeps its own blending and is only
  * thinned. The shadow is not faded (three's shadow pass ignores `alphaHash`):
- * it goes when the root is hidden.
+ * it goes when the root is hidden. With `entire` its ink line comes and goes with
+ * it, and its shadow is there from half way (`core/arrivals.ts`).
  *
  * **Parts kept whole** (`keep`): the subtrees named are never faded — they keep
  * their own materials throughout — and at 0 the root stays shown, everything
@@ -63,9 +68,15 @@ export class ModelFade {
   /** What was kept whole when the clones went on: asked again each {@link set}, and the clones put on afresh if it changed. */
   private kept: readonly Object3D[] = [];
 
-  constructor(root: Object3D, keep: () => readonly Object3D[] = () => []) {
+  /** The ink line and the shadow come and go too. */
+  private readonly entire: boolean;
+  /** With `entire`, what casts a shadow of its own and casts none just now. */
+  private readonly shadeless: Object3D[] = [];
+
+  constructor(root: Object3D, keep: () => readonly Object3D[] = () => [], entire = false) {
     this.root = root;
     this.keep = keep;
+    this.entire = entire;
   }
 
   /** How much of her is drawn: 1 all of her, 0 none. */
@@ -150,6 +161,16 @@ export class ModelFade {
     for (const { material, base } of this.clones.values()) {
       material.opacity = base * next;
       material.visible = next > 0;
+      if (this.entire) fadeInk(material, next);
+    }
+    if (this.entire && next < SHADOW_FROM && this.shadeless.length === 0) {
+      for (const object of this.originals.keys()) {
+        if (!object.castShadow) continue;
+        object.castShadow = false;
+        this.shadeless.push(object);
+      }
+    } else if (next >= SHADOW_FROM) {
+      this.shadowsBack();
     }
   }
 
@@ -179,6 +200,12 @@ export class ModelFade {
   private unswap(): void {
     for (const [object, material] of this.originals) object.material = material;
     this.originals.clear();
+    this.shadowsBack();
+  }
+
+  private shadowsBack(): void {
+    for (const object of this.shadeless) object.castShadow = true;
+    this.shadeless.length = 0;
   }
 
   private swap(): void {
@@ -194,6 +221,7 @@ export class ModelFade {
       }
       clone.material.opacity = clone.base * this.amount;
       clone.material.visible = this.amount > 0;
+      if (this.entire) fadeInk(clone.material, this.amount);
       return clone.material;
     };
     this.kept = [...this.keep()];

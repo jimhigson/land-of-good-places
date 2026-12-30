@@ -2,7 +2,7 @@ import { CanvasTexture, LinearMipmapLinearFilter, SRGBColorSpace, type WebGLRend
 import { hexToCss, PALETTE } from '../../../core/palette';
 import { Rng } from '../../../core/mathUtils';
 import { BOOK_MOST_PAGES, type LibraryBook, type PagePicture, type PictureDecor } from '../books';
-import { lookKey, renderPicture, renderPictureLater, type ReaderLook, type RenderedPicture } from './pagePictures';
+import { lookKey, renderPicture, renderPictureLater, type PictureModels, type ReaderLook, type RenderedPicture } from './pagePictures';
 import {
   CHAPTER_DESIGN_SCALE,
   CHAPTER_LINE_HEIGHT,
@@ -217,11 +217,13 @@ const GAP = PAGE_GAP;
  */
 export class PageArtist {
   private readonly renderer: WebGLRenderer;
+  private readonly models: PictureModels;
   /** Rendered pictures by `book:page:look`, oldest first (a tiny LRU). */
   private readonly pictures = new Map<string, RenderedPicture>();
 
-  constructor(renderer: WebGLRenderer) {
+  constructor(renderer: WebGLRenderer, models: PictureModels) {
     this.renderer = renderer;
+    this.models = models;
   }
 
   /** Paints one face into a new texture. The caller owns (and disposes) the texture. */
@@ -283,7 +285,7 @@ export class PageArtist {
     const face = bookFaces(book)[faceIndex];
     const picture = face?.kind === 'title' ? book.titlePicture : face?.kind === 'story' ? book.pages[face.page]?.picture : undefined;
     if (!face || !picture) return;
-    this.keep(`${book.id}:${face.page}:${lookKey(look)}`, await renderPictureLater(this.renderer, picture, look));
+    this.keep(`${book.id}:${face.page}:${lookKey(look)}`, await renderPictureLater(this.renderer, picture, look, this.models));
   }
 
   /** Paints a page of the long book. `drawing` gives the author's picture, or null while it is on its way. */
@@ -346,7 +348,7 @@ export class PageArtist {
       this.pictures.set(key, cached);
       return cached;
     }
-    return this.keep(key, renderPicture(this.renderer, picture, look));
+    return this.keep(key, renderPicture(this.renderer, picture, look, this.models));
   }
 
   private keep(key: string, rendered: RenderedPicture): RenderedPicture {

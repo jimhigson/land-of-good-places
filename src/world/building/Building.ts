@@ -1,4 +1,4 @@
-import { doorFrameSolid, type PlacedDoorFrame } from '../../art/models/doorFrames';
+import { DOOR_FRAMES_GLB, doorFrameSolid, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
 import { isDrawn } from '../../core/drawn';
@@ -76,7 +76,10 @@ import type { PetTableLink } from './greatHallBanquet';
 import type { GreatHallSeat } from './castleFurniture';
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { CastleInteriorContent } from './castleInterior';
+import { HOTEL_SHARED_GLB } from '../../art/models/hotelAssets';
+import { TOY_BALLOONS_GLB } from '../../art/models/balloons';
 import { CASTLE_INTERIOR } from '../interiors';
+import { allOf } from '../LazyPart';
 import type { WayOut } from '../wayOut';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { WildPets } from './WildPets';
@@ -525,6 +528,9 @@ const SLIDE_TOP_PARTS: ReadonlySet<string> = new Set(['slide-roof-mouth', 'slide
 const _tap = /* @__PURE__ */ new Raycaster();
 const _tapAt = /* @__PURE__ */ new Vector2();
 
+/** The castle's inside, and what it is built with. */
+const CASTLE_PARTS = allOf(CASTLE_INTERIOR, DOOR_FRAMES_GLB, TOY_BALLOONS_GLB, HOTEL_SHARED_GLB);
+
 export class Building implements GameSystem {
   readonly name = 'building';
   /** The declared ways between levels (the hotel lobby's stair): `NavGrid`'s route data, not a floor. */
@@ -872,7 +878,7 @@ export class Building implements GameSystem {
 
   private readonly shell = new BuildingShell('interior');
   /** The doorway frame round the ground floor's way out (`doorFrames.ts`). */
-  readonly exitDoorFrame: PlacedDoorFrame;
+  private exitFrame: PlacedDoorFrame | null = null;
   private readonly facade = new BuildingShell('facade');
   /** The facade, the ginormous slide, and the grown-up while they ride it. */
   /**
@@ -1118,17 +1124,6 @@ export class Building implements GameSystem {
     // group is in its place. Each floor is its own space 279 m from the next,
     // so a solid on one blocks nothing on another. The trampoline's pad is a
     // moving solid, posed by its own squash every step (`Trampoline.ts`).
-
-    // The ground floor's doorway frame (`doorFrames.ts`), solid beside the walls.
-    const exitFrame = this.shell.exitFrame;
-    if (!exitFrame) throw new Error('Building: the interior shell built no doorway frame');
-    this.exitDoorFrame = {
-      frame: exitFrame,
-      solid: doorFrameSolid(physics, exitFrame),
-      originX: floorX(CASTLE_MALL, 0),
-      originZ: floorZ(CASTLE_MALL, 0),
-      originY: BUILDING_BASE_Y,
-    };
 
     // The banquet's runs (#453) and everything the dressing stands on the
     // floor (17 Oct 2026) are solid too — registered by `castleInterior.ts` in
@@ -1747,12 +1742,12 @@ export class Building implements GameSystem {
     if (
       !this.castle &&
       !this.inside &&
-      CASTLE_INTERIOR.loaded === null &&
+      CASTLE_PARTS.loaded === null &&
       (player.isFlying
         ? Math.hypot(player.position.x - BUILDING_CENTRE_X, player.position.z - BUILDING_CENTRE_Z) < CASTLE_PREFETCH_RADIUS * 2
         : distanceToBand(castleEntranceBand(), player.position.x, player.position.z) < CASTLE_PREFETCH_RADIUS)
     ) {
-      CASTLE_INTERIOR.load().catch(() => {
+      CASTLE_PARTS.load().catch(() => {
         // The door asks again, and says so if it still cannot.
       });
     }
@@ -2146,7 +2141,7 @@ export class Building implements GameSystem {
     const player = this.player;
     const floor = this.currentFloor();
     if (!player || !floor) return;
-    if (CASTLE_INTERIOR.loaded) {
+    if (CASTLE_PARTS.loaded) {
       try {
         this.furnishIfLoaded();
         this.inside = true;
@@ -2166,6 +2161,12 @@ export class Building implements GameSystem {
   /** Set once there is a crowd: what stands in the castle now may be where a child is. */
   onFurnished: (() => void) | null = null;
 
+  /** The frame round the way out: there once the interior is furnished. */
+  get exitDoorFrame(): PlacedDoorFrame {
+    if (!this.exitFrame) throw new Error('Building.exitDoorFrame: the interior is not built — furnish() first');
+    return this.exitFrame;
+  }
+
   /** True once the interior's furnishings are built (`castleInterior.ts`). */
   get furnished(): boolean {
     return this.castle !== null;
@@ -2179,15 +2180,27 @@ export class Building implements GameSystem {
    */
   furnish(): Promise<void> {
     if (this.castle) return Promise.resolve();
-    return CASTLE_INTERIOR.load().then(() => this.furnishIfLoaded());
+    return CASTLE_PARTS.load().then(() => this.furnishIfLoaded());
   }
 
   /** Builds the interior's furnishings if their chunk is here and nobody has yet. */
   private furnishIfLoaded(): void {
-    const module = CASTLE_INTERIOR.loaded;
-    if (this.castle || !module) return;
+    const parts = CASTLE_PARTS.loaded;
+    if (this.castle || !parts) return;
+    const [module, frames, toys, kit] = parts;
     const physics = this.physics;
-    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups, this.shops));
+    this.castle = physics.ownedBy('castle', () => {
+      // The ground floor's doorway frame (`doorFrames.ts`), solid beside the walls.
+      const frame = this.shell.standExitFrame(frames);
+      this.exitFrame = {
+        frame,
+        solid: doorFrameSolid(physics, frame),
+        originX: floorX(CASTLE_MALL, 0),
+        originZ: floorZ(CASTLE_MALL, 0),
+        originY: BUILDING_BASE_Y,
+      };
+      return module.furnishCastle(physics, this.shell.floorGroups, this.shops, toys, kit);
+    });
     this.onFurnished?.();
   }
 
@@ -2218,8 +2231,8 @@ export class Building implements GameSystem {
    */
   private changeToInterior(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
     this.spaces.changeToFurnished(
-      () => CASTLE_INTERIOR.loaded !== null,
-      () => CASTLE_INTERIOR.load(),
+      () => CASTLE_PARTS.loaded !== null,
+      () => CASTLE_PARTS.load(),
       () => {
         try {
           this.furnishIfLoaded();

@@ -6,6 +6,7 @@ import type { SolidShape } from '../../../physics/solids';
 import { toonMaterial } from '../../../art/style/materials';
 import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
 import { smoothstep } from '../../../core/mathUtils';
+import { planesRound, shutIn } from '../../../core/shutIn';
 import { KID_HEIGHT } from '../../../art/models/kidHeight';
 import { BUILDING_SLAB } from '../../../core/constants';
 import { CART_ENVELOPE } from '../../coaster/cart';
@@ -178,6 +179,13 @@ export class CastleShow {
       this.cars = new SolidCars(physics, cars, (car) => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3));
     });
 
+    const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map((axis) => axis.applyQuaternion(this.root.quaternion)); // flat-ok: the castle's own axes in its own frame, turned as it stands
+    this.rooms = [boxes(UNDER_Y, ROOM_TOP), boxes(SHOW_TRENCH_Y - TRENCH_THICK, UNDER_Y, trenchReach(pass))].map((part) => planesRound(part.flat(), axes, 0.05));
+    this.ways = openings().map(({ corners }) => corners);
+    this.daylight = CASTLE_WINDOWS.map(({ wall, minZ, maxZ }) => {
+      const side = wall === 'east' ? 1 : -1;
+      return [0, DAYLIGHT_REACH].flatMap((into) => [SHOW_TRENCH_Y, ROOM_TOP].flatMap((y) => [minZ - DAYLIGHT_REACH, maxZ + DAYLIGHT_REACH].map((z) => castleToWorld(new Vector3(side * (CASTLE_INNER_X - into), y, z), new Vector3()))));
+    });
     this.sight = new RoomSight(openings(), [...boxes(UNDER_Y, CASTLE_WALL_HEIGHT), ...boxes(SHOW_TRENCH_Y - TRENCH_THICK, UNDER_Y, trenchReach(pass))], (eye) => isInside(eye, CASTLE_OUTER_X - CASTLE_INNER_X));
   }
 
@@ -185,6 +193,22 @@ export class CastleShow {
   lightIn(park: Scene): void {
     hallLitIn(park, () => this.root.visible && this.posed, this.lights?.shadows ?? null);
   }
+
+  /**
+   * Says what `camera` sees of the world outside the room, if it is in it: before anything is picked for its
+   * picture. The camera decides, not where she is, and the doors as they are in this very picture.
+   */
+  shutInFor(camera: Camera, readied: boolean): void {
+    const eye = worldToCastle(_p.setFromMatrixPosition(camera.matrixWorld), _inside);
+    const within = this.sight !== null && readied && !this.wallsAreGlass && Math.abs(eye.x) < CASTLE_INNER_X && Math.abs(eye.z) < CASTLE_INNER_Z && eye.y > SHOW_TRENCH_Y && eye.y < ROOM_TOP;
+    if (within) shutIn.look(camera, this.rooms, this.ways, this.daylight, this.isOpen);
+    else shutIn.clear();
+  }
+  /** Its two parts, the hall and the trench in its floor, as planes facing in. */
+  private rooms: readonly Float64Array[] = [];
+  private ways: readonly (readonly Vector3[])[] = [];
+  /** As far in from each doorway as the park's own light comes. */
+  private daylight: readonly (readonly Vector3[])[] = [];
 
   /** Puts it in the scene for this picture, or takes it out. Before the picture is drawn. */
   showFor(camera: Camera): void {
@@ -321,6 +345,11 @@ function trenchReach(pass: CastlePass): [number, number] {
   }
   return [low, high];
 }
+
+/** The underside of its ceiling's slab, near enough. */
+const ROOM_TOP = CASTLE_WALL_HEIGHT - BUILDING_SLAB;
+/** `DAYLIGHT` in `core/hallLightShader.ts`, and a little over. */
+const DAYLIGHT_REACH = 4;
 
 /** How near the room, metres, she counts as being in it: before she could touch anything there. */
 const HER_REACH = 3;

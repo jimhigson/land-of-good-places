@@ -1,5 +1,5 @@
 import { TOWER_SHELL_RADIUS, TOWER_BACK_ALONG, TOWER_DOOR_BAND_OUTER } from './towerDimensions';
-import type { PlacedDoorFrame } from '../../art/models/doorFrames';
+import { DOOR_FRAMES_GLB, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import { Group, type Mesh, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import { glbCanvasTexture } from '../../art/style/glb';
 import { PALETTE } from '../../core/palette';
@@ -12,7 +12,7 @@ import type { OpenAreaPoint } from '../dismount';
 import type { InteriorControls } from '../building';
 import type { LevelConnectors } from '../levelConnectors';
 import type { LiftPanelSource } from '../building/liftRide';
-import { createEntranceDoors, createHotelTower, type SlidingDoorsHandle } from '../../art/models/hotelAssets';
+import { createEntranceDoors, createHotelTower, HOTEL_SHARED_GLB, type SlidingDoorsHandle } from '../../art/models/hotelAssets';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import type { ResidentSpec } from '../../entities/npc';
@@ -29,7 +29,7 @@ import { terrainHeight } from '../terrain';
 import { HOTEL_INTERIOR } from '../interiors';
 import { LAZY_BODIES } from '../building/shops/catalogue';
 import type { KeeperFace } from '../KeeperFaces';
-import type { LazyPart } from '../LazyPart';
+import { allOf } from '../LazyPart';
 import type { WayOut } from '../wayOut';
 import type { HotelDeps, HotelInterior, PetParadeLink } from './interior';
 import type { TvWatch } from './tv/SuiteTv';
@@ -90,7 +90,7 @@ const HOTEL_PREFETCH_RADIUS = 24;
  */
 const NOBODY: readonly KeeperFace[] = [];
 
-const HOTEL_PARTS: readonly LazyPart<unknown>[] = [HOTEL_INTERIOR, ...LAZY_BODIES];
+const HOTEL_PARTS = allOf(HOTEL_INTERIOR, DOOR_FRAMES_GLB, HOTEL_SHARED_GLB, ...LAZY_BODIES);
 
 /** What the door says when the interior could not be fetched. */
 const DOOR_REFUSED_LINE = 'The hotel is still getting your room ready — try again in a moment!';
@@ -300,13 +300,14 @@ export class Hotel implements GameSystem {
    */
   furnish(): Promise<void> {
     if (this.interior) return Promise.resolve();
-    return Promise.all(HOTEL_PARTS.map((part) => part.load())).then(() => this.furnishIfLoaded());
+    return HOTEL_PARTS.load().then(() => this.furnishIfLoaded());
   }
 
   private furnishIfLoaded(): void {
     if (this.interior) return;
-    const module = HOTEL_INTERIOR.loaded;
-    if (!module || !HOTEL_PARTS.every((part) => part.loaded !== null)) return;
+    const parts = HOTEL_PARTS.loaded;
+    if (!parts) return;
+    const [module, frames, kit] = parts;
     const late = this.onLateResidents;
     const interior = this.physics.ownedBy('hotel', () =>
       new module.HotelInterior(this.physics, this.controls, this.connectors, this.deps, {
@@ -321,7 +322,7 @@ export class Hotel implements GameSystem {
           towerHeight: this.towerHeight,
         },
         wayOut: () => this.wayOut(),
-      }),
+      }, frames, kit),
     );
     this.interior = interior;
     if (this.player) interior.attachPlayer(this.player);
@@ -813,11 +814,9 @@ export class Hotel implements GameSystem {
     // walking up costs nothing; the door then builds it behind its iris
     // without waiting on the network.
     if (!this.interior && Math.hypot(player.position.x - this.facadeX, player.position.z - this.facadeZ) < HOTEL_PREFETCH_RADIUS) {
-      for (const part of HOTEL_PARTS) {
-        part.load().catch(() => {
-          // The door asks again, and says so if it still cannot.
-        });
-      }
+      HOTEL_PARTS.load().catch(() => {
+        // The door asks again, and says so if it still cannot.
+      });
     }
     if (!this.spaces.isChanging && !player.riding) this.checkTowerDoor(player);
   }

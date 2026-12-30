@@ -41,6 +41,7 @@ import { promisify } from 'node:util';
 import { SUPPORTED_PARK_SEEDS } from '../src/world/parkSeedPool.ts';
 import { canonicalSkeleton } from './lib/bridgeCanonicalSkeleton.mts';
 import { bridgeShellSkeletonSha } from '../src/art/models/bridgeShell.ts';
+import { stones } from './lib/lateModels.mts';
 import type { BridgeShellDocument } from './measure-bridge-shell.mts';
 
 const started = performance.now();
@@ -48,7 +49,7 @@ const failures: string[] = [];
 
 // 1. The model is the game's own.
 const want = canonicalSkeleton().sha256;
-const have = bridgeShellSkeletonSha();
+const have = bridgeShellSkeletonSha(stones());
 console.log(`check:bridge-shell — the model was built from skeleton ${have.slice(0, 12)}; the game's canonical bridge is ${want.slice(0, 12)}`);
 if (want !== have) {
   failures.push(

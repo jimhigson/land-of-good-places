@@ -1,8 +1,8 @@
-import { modelBytes } from '../../core/modelFile';
+import { modelPart, type ModelFile } from '../../core/modelFile';
 import type { Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import reptileCreaturesUrl from '../assets/reptileCreatures.glb?url';
+import reptileCreaturesUrl from '../assets/reptileCreatures.glb?later&url';
 import type { GlbPart } from '../style/glb';
 import { REPTILE_SNAKE_HEAD_LENGTH } from '../../world/reptileHouse/layout';
 import { assertMeasured, loadReptileKit, partBox, type PartStyle } from './reptileKit';
@@ -43,27 +43,37 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
   'rr-iguana-body': { colour: PALETTE.leafDeep, outline: 0.012 },
 };
 
+/**
+ * The kit's bytes. Fetched before the park opens only if she owns something
+ * drawn with it (`ShopItem.body`); otherwise soon after (`world/laterParts.ts`),
+ * or with the Reptile House if she is quicker.
+ */
+export const REPTILE_CREATURES_GLB = modelPart('the snakes and reptiles', reptileCreaturesUrl);
+
+/** The creature kit's model, here: from {@link REPTILE_CREATURES_GLB}, and nowhere else. */
+export type ReptileCreatures = ModelFile<'the snakes and reptiles'>;
+
 let kit: ReturnType<typeof loadReptileKit> | null = null;
 
-function creaturesKit(): ReturnType<typeof loadReptileKit> {
+function creaturesKit(creatures: ReptileCreatures): ReturnType<typeof loadReptileKit> {
   if (kit) return kit;
-  kit = loadReptileKit('reptileCreatures.glb', modelBytes(reptileCreaturesUrl), STYLES);
+  kit = loadReptileKit('reptileCreatures.glb', creatures.bytes(), STYLES);
   const head = partBox(kit.part('rr-snake-head'));
   assertMeasured('reptileCreatures.glb', 'the snake head length', head.maxZ, REPTILE_SNAKE_HEAD_LENGTH, 0.01);
   return kit;
 }
 
 /** The raw part, with its hinge translation where it has one. */
-export function reptileCreaturePart(name: string): GlbPart {
-  return creaturesKit().part(name);
+export function reptileCreaturePart(creatures: ReptileCreatures, name: string): GlbPart {
+  return creaturesKit(creatures).part(name);
 }
 
 /** One dressed mesh, carrying its node translation, in the kit's colours or `style`'s. */
-export function reptileCreatureMesh(name: string, style?: PartStyle): Mesh {
-  return creaturesKit().mesh(name, style);
+export function reptileCreatureMesh(creatures: ReptileCreatures, name: string, style?: PartStyle): Mesh {
+  return creaturesKit(creatures).mesh(name, style);
 }
 
 /** A part's bounding box in its own metres. */
-export function reptileCreatureBox(name: string): ReturnType<typeof partBox> {
-  return partBox(creaturesKit().part(name));
+export function reptileCreatureBox(creatures: ReptileCreatures, name: string): ReturnType<typeof partBox> {
+  return partBox(creaturesKit(creatures).part(name));
 }
