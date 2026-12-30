@@ -109,6 +109,8 @@
  * - `bus-lets-go-early`: the cat bus lets her companion out of its seat as she
  *   starts walking, as it did before PR #742's QA, while she is still outside
  *   the park's bounds — 4c's stepping off must find it flung.
+ * - `pet-stays-choosing`: a pet sent to the pets' wardrobe is never called
+ *   back — "Next day" (5) must find it still away from her.
  * - `host-in-doorway`: Keeb-Kerb stood in his own doorway instead of beside it.
  * - `bus-in-backpack`: the cat bus with no seat for her companion, as it was
  *   before PR #722's follow-up — 4c must find a ride with nobody beside her.
@@ -180,6 +182,7 @@ import { FLUME_PLOT_CENTRE } from '../src/world/flume/plot.ts';
 import { RidePlace } from '../src/world/thrillRide/frame.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
 import { WornJetpack } from '../src/entities/WornJetpack.ts';
+import { StepOut } from '../src/ui/StepOut.ts';
 
 /**
  * **Which part of the check this run is: `--part=places`, `--part=rides` or
@@ -600,7 +603,7 @@ scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
 const PROVE = process.env['EXITS_PROVE'] ?? '';
-const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling', 'host-in-doorway'];
+const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling', 'host-in-doorway', 'pet-stays-choosing'];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`EXITS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 if (PROVE === 'bus-lets-go-early') {
   const arrival = world.entrance.arrival as unknown as { companionSeatPose(seat: unknown): boolean; playerPose: { walking: boolean } } | null;
@@ -621,6 +624,7 @@ if (PROVE === 'seat-says-backpack') {
     return begin(swapped.get(holder)!);
   };
 }
+if (PROVE === 'pet-stays-choosing') parade.callPetBack = () => undefined;
 if (PROVE === 'pets-stay-out') {
   (Parade.prototype as unknown as { embark: (holder: RideHolder) => void }).embark = function (this: { aboard: unknown }, holder: RideHolder) {
     this.aboard = { holder, ride: 'not a ride', companion: null, stays: true };
@@ -2139,6 +2143,10 @@ function petsNow(): string {
     return `the ${pet.who}: ${state.bedPhase ?? 'up'}, ${away.toFixed(1)} m from her (${Math.max(PET_HEEL_REACH, place + PET_LINE_SLACK).toFixed(1)} allowed: its place ${place.toFixed(2)} m back)`;
   }).join(', ');
 }
+/** There, a look along the rail, dressed, and back to her: about 7 s, with the walk each way (`hotel/petWardrobe.ts`). */
+const PET_ERRAND_SECONDS = 12;
+/** How many mornings one of them was off choosing its clothes. */
+let petErrands = 0;
 /**
  * **Up, and her pets come with her**: she walks for three seconds toward the
  * suite's door, and every pet must be out of its bed and at her heels.
@@ -2183,13 +2191,24 @@ function petsFollowHer(): string | null {
   // At her heels, or at its own place in her line: she catches wild pets in
   // the roof garden on the way through (4), and her line is as long as she has
   // companions out.
-  const lagging = PETS.filter((pet) => {
+  const withHer = (pet: (typeof PETS)[number]): boolean => {
     const state = parade.petState(pet.uid);
     const reach = Math.max(PET_HEEL_REACH, (parade.followDistance(pet.uid) ?? 0) + PET_LINE_SLACK);
-    return !state || state.bedPhase !== null || Math.hypot(state.x - player.position.x, state.z - player.position.z) > reach;
-  });
+    return state !== null && state !== undefined && state.bedPhase === null && Math.hypot(state.x - player.position.x, state.z - player.position.z) <= reach;
+  };
+  // All but one: she is still in her bedroom, where one pet at a time goes off
+  // to the pets' wardrobe to choose its clothes (`hotel/petWardrobe.ts`). That
+  // one must be back with her once its errand is over.
+  const errands = (world.hotel as unknown as { interior: { petWardrobe: { busy: string | null } | null } | null }).interior?.petWardrobe;
+  const lagging = PETS.filter((pet) => !withHer(pet));
+  const choosing = lagging.find((pet) => pet.uid === errands?.busy);
+  if (choosing) {
+    for (let t = 0; t < PET_ERRAND_SECONDS && !withHer(choosing); t += 0.1) tick(0.1);
+    petErrands += 1;
+    if (withHer(choosing)) lagging.splice(lagging.indexOf(choosing), 1);
+  }
   if (lagging.length > 0 && process.env['EXITS_PETS_TRACE'] === '1') for (const line of petsTrace) process.stderr.write(`PETSTRACE ${line}\n`); // EXITS_PETS_TRACE
-  return lagging.length === 0 ? null : `her pets did not get up and follow her (${petsNow()})`;
+  return lagging.length === 0 ? null : `her pets did not get up and follow her${choosing ? `, the ${choosing.who} ${PET_ERRAND_SECONDS} s after it went to choose its clothes` : ''} (${petsNow()})`;
 }
 /** Out of the suite by its own door, then back by the corridor's: the space she ends in. */
 function outAndBackIn(): SpaceId {
@@ -2467,6 +2486,20 @@ function waitForTheSeat(stallId: string, what: string): void {
   notes.push(`${what} skyCruiser: ${player.riding ? `seated ${t.toFixed(1)} s after asking` : `still not seated ${t.toFixed(0)} s after asking`}`);
 }
 
+/** Twenty past eight in the evening: well into the night the fireworks are asked for in. */
+const EVENING = 20.33 / 24;
+/**
+ * A booth ride asked for as a child gets it. The fireworks begin only at night:
+ * by day she is told when to come (#1280), so the asking there puts her nowhere.
+ */
+function boardBooth(stallId: string): boolean {
+  if (stallId === 'fireworks') {
+    if (world.dayNight.isNight) world.dayNight.setTimeOfDay(0.5);
+    if (!world.boardStallRide(stallId) || player.riding) fail('the fireworks, asked for by day: she was to be told when to come, on her own feet');
+    world.dayNight.setTimeOfDay(EVENING);
+  }
+  return world.boardStallRide(stallId);
+}
 // The world rides, boarded as their chips board them (`World.boardStallRide`:
 // the Rail Race's on its station's platform, the ferris wheel's on its booth,
 // the Sky Cruiser's next car from its station's deck, and the hot air
@@ -2479,7 +2512,7 @@ for (const stallId of inPart('rides') ? ['railRacer', 'skyCruiser', 'spaceFerris
   // The Rail Race boarded with her line waiting in her backpack: her companion
   // must still be drawn in the seat beside her (see `boardedWaiting`).
   const waiting = stallId === 'railRacer' ? lineWaits() : 0;
-  const boarded = world.boardStallRide(stallId);
+  const boarded = boardBooth(stallId);
   if (waiting > 0 && player.rideHolder) boardedWaiting.set(player.rideHolder.holding, waiting);
   tick(0.5);
   if (boarded) waitForTheSeat(stallId, 'boarded and let go:');
@@ -2958,10 +2991,9 @@ if (inPart('rides')) {
   }
 }
 
-// Her wardrobe's "All done!": she is given back where she was dressed, inside
-// it facing out (`ui/DressUpScene.ts`'s `release`, through `endRide`'s
-// put-down onto `Hotel.dressingSpot`) — the spot the /wardrobe link stands her
-// on through the same rule — and from there she walks out of the suite.
+// Her wardrobe's "All done!": from where she was dressed, inside it, she walks
+// out to clear floor in front of it (`ui/StepOut.ts`, as `Game` starts it), is
+// put down there, and from there she walks out of the suite.
 if (inPart('rides')) {
   const label = 'her wardrobe\'s "All done!"';
   settle();
@@ -2976,6 +3008,16 @@ if (inPart('rides')) {
     else if (!spot || Math.hypot(player.position.x - spot.x, player.position.z - spot.z) > 0.05) {
       fail(`${label}: the put-down moved her off where she is dressed (${spot ? `${spot.x.toFixed(2)}, ${spot.z.toFixed(2)}` : 'no spot'}) to ${player.position.x.toFixed(2)}, ${player.position.z.toFixed(2)}`);
     } else {
+      const before = player.putDowns;
+      const walk = new StepOut(player, spot, 1.5);
+      for (let t = 0; t < 3 && !walk.done; t += 1 / 30) {
+        walk.update(1 / 30);
+        tick(1 / 30);
+      }
+      if (!walk.done || player.riding) fail(`${label}: her walk out of it never ended`);
+      judge(label, before, 'her walk out of her wardrobe', 'its own end', 0);
+      const off = Math.hypot(player.position.x - spot.out.x, player.position.z - spot.out.z);
+      if (off > 0.05) fail(`${label}: put down ${off.toFixed(2)} m off the clear floor in front of it`);
       const out = walksOut();
       arrivals.push(`${label}: now in ${spaceAt(player.position.x, player.position.z)}, out=${out.out}`);
       if (!out.out) fail(`${label}: put her where she cannot walk out — ${out.why}`);
@@ -2993,7 +3035,7 @@ for (const stallId of inPart('ends') ? ['railRacer', 'skyCruiser', 'spaceFerrisW
   settle();
   SPACES[0]!.enter();
   tick(0.5);
-  if (!world.boardStallRide(stallId) || (tick(0.5), waitForTheSeat(stallId, 'ridden to its end:'), !player.riding)) {
+  if (!boardBooth(stallId) || (tick(0.5), waitForTheSeat(stallId, 'ridden to its end:'), !player.riding)) {
     fail(`booth ride ${stallId}: would not board, so its ride to the end asserts nothing`);
     continue;
   }
@@ -3131,8 +3173,8 @@ if (inPart('ends')) nextDayFrom('the Rail Race', () => {
  * elsewhere in the file leaves them standing; a changed line must be named again.
  */
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
-  'src/ui/DressUpScene.ts: player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing: spot.facing });':
-    "her wardrobe's \"All done!\" (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down onto Hotel.dressingSpot that the /wardrobe link drives, and her wardrobe's \"All done!\" case walks out from",
+  'src/ui/DressUpScene.ts: player.endRide({ ...spot.out, y: spot.y, facing: spot.facing });':
+    "her wardrobe shut without her walk out of it (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down, onto the same spot, that ends the walk out (StepOut), driven by her wardrobe's \"All done!\" case",
   'src/ui/DressUpScene.ts: player.beginRide(this.holder);':
     "stepping into her wardrobe (DressUpScene): built over the game's UI, so not constructible headless — the holder whose way out is the put-down named above",
   'src/Game.ts: ride.endRide();':
@@ -3181,6 +3223,8 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
  * named must drive it, or this fails there. Another may as well, on its way.
  */
 const DRIVEN_IN: Readonly<Record<string, Part>> = {
+  'src/ui/StepOut.ts: player.beginRide(this.holder);': 'rides',
+  'src/ui/StepOut.ts: if (this.player.rideHolder === this.holder) this.player.endRide({ ...this.spot.out, y: this.spot.y, facing: this.spot.facing });': 'rides',
   'src/world/StallView.ts: player.beginRide(this.holder);': 'places',
   'src/world/StallView.ts: player.teleport(this.stand.x, this.stand.z);': 'places',
   'src/world/StallView.ts: player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: this.facing });': 'places',
@@ -3350,7 +3394,7 @@ say(
     (routerWrong.length ? `:\n  ${routerWrong.join('\n  ')}` : ''),
 );
 say(`check:exits — arrivals:\n  ${arrivals.join('\n  ')}`);
-say(`check:exits — Next day:\n  ${nextDays.join('\n  ')}`);
+say(`check:exits — Next day (a pet was off choosing its clothes on ${petErrands} of them, and was asked back):\n  ${nextDays.join('\n  ')}`);
 say(`check:exits — her companions on every holder she was boarded onto (${companionsAsked.size}):\n  ${[...companionsAsked.values()].join('\n  ')}`);
 say(`check:exits — her companion off its seat on every ride with one (${steppedOff.size}):\n  ${[...steppedOff.values()].join('\n  ') || 'NONE — nothing asked'}`);
 if (steppedOff.size === 0) fail('her companion stepping off: no ride seated her companion, so nothing was asked');
