@@ -5,6 +5,7 @@
 import type { AssetHandle } from '../../src/art/style/asset.ts';
 import { TOY_BALLOONS_GLB, type ToyBalloons } from '../../src/art/models/balloons.ts';
 import { DOOR_FRAMES_GLB, type DoorFrameKit } from '../../src/art/models/doorFrames.ts';
+import { BRIDGE_NEAR_GLB, type BridgeStones } from '../../src/art/models/bridgeShell.ts';
 import { createHat, createSnakeHat, type HatKind } from '../../src/art/models/hats.ts';
 import { REPTILE_CREATURES_GLB, type ReptileCreatures } from '../../src/art/models/reptileCreaturesAssets.ts';
 import type { ShopItem } from '../../src/world/building/shops/catalogue.ts';
@@ -16,6 +17,7 @@ function here<T>(part: { readonly name: string; readonly loaded: T | null }): T 
 
 export const toys = (): ToyBalloons => here(TOY_BALLOONS_GLB);
 export const creatures = (): ReptileCreatures => here(REPTILE_CREATURES_GLB);
+export const stones = (): BridgeStones => here(BRIDGE_NEAR_GLB);
 export const frames = (): DoorFrameKit => here(DOOR_FRAMES_GLB);
 
 /** Any hat at all. */

@@ -220,9 +220,12 @@ export class LazyPart<T> {
    * for it: for what is fetched after the start in its own turn
    * (`laterParts.ts`).
    */
-  whenHere(then: () => void): void {
-    if (this.value) then();
-    else this.waiting.push(then);
+  whenHere(then: (value: T) => void): void {
+    if (this.value) then(this.value);
+    else
+      this.waiting.push(() => {
+        if (this.value) then(this.value);
+      });
   }
 
   private here(value: T): void {

@@ -231,7 +231,7 @@ import {
 import { applyRidePose } from '../../src/entities/ridePose.ts';
 import { HAIR_STYLES } from '../../src/art/models/hair.ts';
 import { HAT_KINDS } from '../../src/art/models/hats.ts';
-import { anyHat } from '../../scripts/lib/lateModels.mts';
+import { anyHat, stones } from '../../scripts/lib/lateModels.mts';
 // `train/trainDimensions.ts` and `train/clearance.ts` rather than
 // `train/trainModel.ts` — issue #226: the numbers belong somewhere a test can
 // read them without loading three.js and the track builder. Checked rather than
@@ -8407,7 +8407,7 @@ const fairyStringsNeverDoubleBack: Invariant = (facts) => {
 const everyBridgeIsOneClosedShell: Invariant = (facts) => {
   const complaints: string[] = [];
   const { crossings, bridges } = facts.world.train;
-  const modelPosition = bridgeShellModel().getAttribute('position');
+  const modelPosition = bridgeShellModel(stones()).getAttribute('position');
   let measured = 0;
   let triangles = 0;
   let worstCos = 1;

@@ -34,6 +34,7 @@ import {
   bridgeShellMaterial,
   bridgeShellModel,
   bridgeShellModelInSlices,
+  type BridgeStones,
   bridgeStonesDrawn,
 } from '../../art/models/bridgeShell';
 import { addBridgeLevels } from './bridgeLod';
@@ -347,9 +348,9 @@ export function bendForCrossing(footprint: BridgeFootprint): BridgeBend {
 }
 
 /** The stones up close bent onto a bridge, a bit at a time, and their pictures with them; `null` if the park has gone meanwhile. */
-function* laidLater(bend: BridgeBend, gone: () => boolean): Slices<BufferGeometry | null> {
+function* laidLater(stones: BridgeStones, bend: BridgeBend, gone: () => boolean): Slices<BufferGeometry | null> {
   if (gone()) return null;
-  const geometry = yield* bendInSlices(yield* bridgeShellModelInSlices(), bend);
+  const geometry = yield* bendInSlices(yield* bridgeShellModelInSlices(stones), bend);
   if (!gone()) return geometry;
   geometry.dispose();
   return null;
@@ -384,8 +385,8 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
   };
   // And its stones up close, bent the same way. Never both at once, which the
   // coplanar sweep — blind to `visible` — is told (`shownAlone`).
-  const stonesUpClose = (geometry: BufferGeometry): Mesh => {
-    const shell = new Mesh(geometry, bridgeShellMaterial());
+  const stonesUpClose = (stones: BridgeStones, geometry: BufferGeometry): Mesh => {
+    const shell = new Mesh(geometry, bridgeShellMaterial(stones));
     shell.name = 'shell';
     shell.castShadow = true;
     shell.receiveShadow = true;
@@ -393,13 +394,14 @@ function buildOneBridge(crossing: LevelCrossing, footprint: BridgeFootprint): On
     bridgeGroup.add(shell);
     return shell;
   };
-  if (BRIDGE_NEAR_GLB.loaded) levels.nearIsHere(stonesUpClose(bendGeometry(bridgeShellModel(), bend)));
+  const here = BRIDGE_NEAR_GLB.loaded;
+  if (here) levels.nearIsHere(stonesUpClose(here, bendGeometry(bridgeShellModel(here), bend)));
   else {
-    BRIDGE_NEAR_GLB.whenHere(() => {
-      void inSlices(laidLater(bend, () => gone)).then((geometry) => {
+    BRIDGE_NEAR_GLB.whenHere((stones) => {
+      void inSlices(laidLater(stones, bend, () => gone)).then((geometry) => {
         if (!geometry) return;
-        const shell = stonesUpClose(geometry);
-        arrive(shell, { inPlaceOf: far, when: bridgeStonesDrawn, then: () => levels.nearIsHere(shell) });
+        const shell = stonesUpClose(stones, geometry);
+        arrive(shell, { inPlaceOf: far, when: () => bridgeStonesDrawn(stones), then: () => levels.nearIsHere(shell) });
       });
     });
   }
