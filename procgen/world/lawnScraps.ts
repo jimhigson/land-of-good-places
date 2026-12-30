@@ -13,8 +13,9 @@ const CELL = 0.2;
  * on paving. Read once the last street is down and before anything is planted,
  * so there is never anything on one.
  *
- * A slit between two paths laid side by side is not one: discs along it would
- * bulge past the paths' kerbs. It is left, and counted in `slits`.
+ * A slit between two paths is paved by a few small discs along it instead. One
+ * so long that {@link SLIT_DISCS} do not cover it, or where a disc would bulge
+ * past the paths' kerbs, is left, and counted in `slits`.
  *
  * `kept`: the width of the smallest enclosed lawn left as it is, metres.
  */
@@ -72,7 +73,43 @@ export function lawnScraps(): { fills: PavedScrap[]; kept: number; slits: number
     const radius = Math.max(...patch.map((_, i) => Math.hypot(xs[i]! - x, zs[i]! - z))) + CELL + PATH_KERB_OVERHANG;
     const rim = Array.from({ length: 64 }, (_, i) => (i * Math.PI) / 32);
     if (rim.every((a) => distanceToPath(x + Math.cos(a) * radius, z + Math.sin(a) * radius) < CELL)) fills.push({ x, z, radius });
-    else slits += 1;
+    else {
+      const along = slitDiscs(patch.map((k) => [at(k % side), at((k / side) | 0)] as const), grass);
+      if (along) fills.push(...along);
+      else slits += 1;
+    }
   }
   return { fills, kept, slits };
+}
+
+/** The most discs one slit is paved with. */
+const SLIT_DISCS = 8;
+
+/** Discs that take in all of a slit's `cells` and lie on paving otherwise, or null. `grass`: how far a spot is from the kerbs. */
+function slitDiscs(cells: readonly (readonly [number, number])[], grass: (x: number, z: number) => number): PavedScrap[] | null {
+  let bare = [...cells];
+  const discs: PavedScrap[] = [];
+  while (bare.length > 0) {
+    if (discs.length === SLIT_DISCS) return null;
+    // The disc that takes in the most of what is left, of those that stay on the paving all round.
+    let best: { readonly disc: PavedScrap; readonly left: (readonly [number, number])[] } | null = null;
+    for (const [x, z] of bare) {
+      for (const over of [1, 0.6, 0.3]) {
+        const radius = Math.max(0, grass(x, z)) + PATH_KERB_OVERHANG + CELL + over;
+        const bulges = Array.from({ length: 32 }, (_, i) => (i * Math.PI) / 16).some((a) => {
+          const [px, pz] = [x + Math.cos(a) * radius, z + Math.sin(a) * radius];
+          // On the slit's own kerbs, which run on past its grass where the two paths close, is on paving.
+          return grass(px, pz) > CELL - PATH_KERB_OVERHANG && !cells.some(([cx, cz]) => Math.hypot(cx - px, cz - pz) < CELL + 2 * PATH_KERB_OVERHANG);
+        });
+        if (bulges) continue;
+        const left = bare.filter(([cx, cz]) => Math.hypot(cx - x, cz - z) > radius - PATH_KERB_OVERHANG);
+        if (!best || left.length < best.left.length) best = { disc: { x, z, radius }, left };
+        break;
+      }
+    }
+    if (!best) return null;
+    discs.push(best.disc);
+    bare = best.left;
+  }
+  return discs;
 }
