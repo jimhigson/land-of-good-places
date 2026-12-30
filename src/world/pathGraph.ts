@@ -876,8 +876,8 @@ function tuckedIn(
   for (let i = 0; i + 1 < edge.length; i += 1) {
     if (!folds(i)) continue;
     for (const k of [i, i + 1]) tucked[k] = edge[k]!;
-    // Which may fold it against the one before.
-    if (i > 0 && folds(i - 1)) tucked[i - 1] = edge[i - 1]!;
+    // Which may fold it against the one before, and that against the one before it.
+    for (let k = i - 1; k >= 0 && folds(k); k -= 1) tucked[k] = edge[k]!;
   }
   return tucked;
 }
