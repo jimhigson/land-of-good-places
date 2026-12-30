@@ -674,7 +674,8 @@ const CHECKS: DeepLinkCheck[] = [
             return g?.player?.riding === true && !!span && at > span.from && at < span.to && g.world.castleShow.root.visible === true;
           },
           undefined,
-          { timeout: 20000 },
+          // She is some seven seconds of the park's own time short of it, and drawing in software one frame there took 6.5 s of the clock and counts for a fraction (CI, 30 Dec).
+          { timeout: 45000 },
         )
         .then(() => true, () => false);
       return { ok: inThere, detail: inThere ? 'riding through the castle, the show drawn' : 'never seen riding inside the castle with the show drawn' };
