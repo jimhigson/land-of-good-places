@@ -38,7 +38,7 @@ const GLASSES = 'glasses.glb';
 interface Part {
   visible: boolean;
   position: { set(x: number, y: number, z: number): void };
-  customDepthMaterial?: object;
+  castShadow: boolean;
   material: { opacity: number; alphaHash: boolean; userData: { inkShown?: number } };
   children: Part[];
   add(part: Part): void;
