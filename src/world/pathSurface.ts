@@ -53,7 +53,7 @@ const SHOWS = { brow: 0.005, hollow: 0.03 };
 export const KERB_SHOWS = { brow: 0.003, hollow: 0.01 };
 /** A fold this near a corner, metres, is taken to run through it: cut there, all there is between them is a hairline. */
 const AT_A_CORNER = 0.015;
-/** A triangle no wider than this is left out where the ground folds under it, metres. */
+/** A triangle no wider than this is a hairline from above, and may be turned along the slope it lies on, metres. */
 const SLIVER = 0.005;
 
 /**
@@ -169,6 +169,15 @@ export class GeometryBuilder {
       const [x, y, z] = at(i);
       lift.push(y - terrainHeight(x, z));
     }
+    // How many triangles have each side: one, and it is a border, where another
+    // piece of paving may meet it. Both have to be cut at the same folds, or
+    // the lawn shows in specks along the join.
+    const sides = new Map<string, number>();
+    whole.forEach((one, i) => {
+      const other = whole[i % 3 === 2 ? i - 2 : i + 1] as number;
+      const key = `${Math.min(one, other)},${Math.max(one, other)}`;
+      sides.set(key, (sides.get(key) ?? 0) + 1);
+    });
     const splits = new Map<string, { readonly vertex: number; readonly off: number } | null>();
     const splitOf = (one: number, other: number): { readonly vertex: number; readonly off: number } | null => {
       const a = Math.min(one, other);
@@ -182,7 +191,8 @@ export class GeometryBuilder {
       const lb = lift[b] as number;
       let worst = 1;
       let where = -1;
-      const { brow, hollow } = shows;
+      const border = sides.get(key) === 1;
+      const { brow, hollow } = border ? KERB_SHOWS : shows;
       const corner = AT_A_CORNER / Math.max(AT_A_CORNER, Math.hypot(bx - ax, bz - az));
       for (const across of GROUND_FOLDS) {
         const from = across(ax, az) / LATTICE_PITCH;
@@ -206,6 +216,8 @@ export class GeometryBuilder {
         const z = mix(az, bz);
         const over = mix(la, lb);
         split = { vertex: this.vertexCount, off: worst };
+        // Its halves are border too; the new vertex has the highest number yet.
+        if (border) for (const end of [a, b]) sides.set(`${end},${split.vertex}`, 1);
         this.vertex(
           x,
           terrainHeight(x, z) + over,
@@ -233,7 +245,7 @@ export class GeometryBuilder {
       if (!worst) return this.triangle(a, b, c);
       // A sliver across a fold — two cross-sections all but in one place — would
       // stand on edge there; the paving either side of it is cut to the ground, and meets.
-      if (Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < SLIVER * long) return;
+      if (Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < SLIVER_WIDTH * long) return;
       lay(from, worst.vertex, far);
       lay(worst.vertex, to, far);
     };
