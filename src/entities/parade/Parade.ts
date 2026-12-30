@@ -636,8 +636,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
   /**
    * **Where her line forms up again when she gets off**, laid as a trail of
    * her own steps: the longest clear run out from where she stands — behind
-   * her first, then round to her sides and ahead — that stays on her floor
-   * (within a step), off every solid her companions are as tall as and wide
+   * her first, then round to her sides and ahead — that stays on the floor
+   * (never more than a step at once), off every solid her companions are as tall as and wide
    * as, out of every closure (the railway's corridor) and inside the space's
    * bounds. Her line samples it exactly as it samples her walking, so each
    * companion comes back out of her backpack on clear ground behind her
@@ -653,34 +653,28 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     // A place in the line fits the widest of them, as their bodies are.
     const radius = this.members.reduce((widest, member) => Math.max(widest, solidRadius(member)), MEMBER_RADIUS);
     const body: BodyShape = { radius, height: Math.max(FORM_UP_HEIGHT, 2 * radius) };
-    let bestX = 0;
-    let bestZ = 0;
-    let best = 0;
+    let best: { readonly x: number; readonly y: number; readonly z: number }[] = [];
     for (const turn of FORM_UP_BEARINGS) {
       const ux = -Math.sin(facing + turn);
       const uz = -Math.cos(facing + turn);
-      let reached = 0;
+      const run: typeof best = [];
       for (let d = FORM_UP_STEP; d <= FORM_UP_REACH + 1e-9; d += FORM_UP_STEP) {
         const x = at.x + ux * d;
         const z = at.z + uz * d;
-        // A companion's body stands here — on a floor within a step of hers,
-        // clear of every solid (people aside: they move) — or the run ends.
-        const spot = this.world.physics.restsAt(body, x, floor, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
+        // A companion's body stands here — on a floor within a step of the last
+        // (not of hers: 7 m down a hill is a metre lower), clear of every solid
+        // (people aside: they move) — or the run ends.
+        const spot = this.world.physics.restsAt(body, x, run.at(-1)?.y ?? floor, z, BUILDING_STEP_UP, DEFAULT_RULES.maxClimbDeg, { people: false });
         if (!spot) break;
         if (this.offLimits?.(x, spot.y, z, radius)) break;
-        reached = d;
+        run.push({ x, y: this.groundAt(x, z, spot.y), z });
       }
-      if (reached > best + 1e-9) {
-        best = reached;
-        bestX = ux;
-        bestZ = uz;
-      }
-      if (best >= FORM_UP_REACH - 1e-9) break;
+      if (run.length > best.length) best = run;
+      if (best.length >= Math.floor(FORM_UP_REACH / FORM_UP_STEP + 1e-9)) break;
     }
-    this.trail.reset(at.x + bestX * best, this.groundAt(at.x + bestX * best, at.z + bestZ * best, floor), at.z + bestZ * best);
-    for (let d = best - FORM_UP_STEP; d > 1e-9; d -= FORM_UP_STEP) {
-      this.trail.push(at.x + bestX * d, this.groundAt(at.x + bestX * d, at.z + bestZ * d, floor), at.z + bestZ * d);
-    }
+    const end = best.at(-1) ?? { x: at.x, y: this.groundAt(at.x, at.z, floor), z: at.z };
+    this.trail.reset(end.x, end.y, end.z);
+    for (let i = best.length - 2; i >= 0; i -= 1) this.trail.push(best[i]!.x, best[i]!.y, best[i]!.z);
     this.trail.push(at.x, floor, at.z);
   }
 

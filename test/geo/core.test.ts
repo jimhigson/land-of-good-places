@@ -113,9 +113,10 @@ describe('Geo: chord and arc are different questions', () => {
   it('control: they agree to within a millimetre at furniture scale', () => {
     // The pair-with-a-margin that makes the divergence above meaningful: over a
     // metre the two metrics are the same number, so converting a short-range
-    // call site cannot change an answer.
-    const a = Geo.fromWorld(10, terrainHeight(10, 0), 0);
-    const b = Geo.fromWorld(11, terrainHeight(11, 0), 0);
+    // call site cannot change an answer. On the bare ball: on a hill the two
+    // spots are at two heights, which the chord counts and the arc does not.
+    const onTheBall = (x: number): Geo => Geo.fromWorld(x, Math.sqrt(GROUND_SPHERE_RADIUS ** 2 - x ** 2) - GROUND_SPHERE_RADIUS, 0);
+    const [a, b] = [onTheBall(10), onTheBall(11)];
     expect(Math.abs(a.arcTo(b) - a.chordTo(b))).toBeLessThan(1e-3);
   });
 

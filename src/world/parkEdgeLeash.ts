@@ -14,8 +14,11 @@ import { upFor } from './up';
  * hold her on that floor are the park's edge too, and carry this name.
  */
 export const PARK_EDGE_SOLID = 'park edge (not drawn)';
-/** How far the park's edge holds her in above the ground there, metres: over the 12 m she flies to. */
-export const LEASH_HEIGHT = 30;
+/**
+ * How far the park's edge holds her in above the ground there, metres: twice the 12 m she flies to. It stands on
+ * the ground at the edge, so beside a hill it is higher still over the ground, and the balloon goes over it.
+ */
+export const LEASH_HEIGHT = 24;
 /** …and below it, so nothing slips under where the ground dips between two posts. */
 const LEASH_BELOW = 3;
 const LEASH_THICKNESS = 0.5;

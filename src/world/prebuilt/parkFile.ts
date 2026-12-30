@@ -114,7 +114,12 @@ export interface ParkFile {
    * doormat rung), which only the solve printed, for `check:every-seed-builds`'
    * acceptance clause on a hydrated park.
    */
-  readonly measures: { readonly bushGround: Json; readonly layoutTrace?: readonly string[] };
+  /**
+   * …and `hills`: how high and wide the hills were (`hills.ts`'s `HILL_HEIGHT`
+   * and `HILL_WIDTH`) that everything here was placed on. Others are another
+   * land, and `validate:parks` refuses the park for it.
+   */
+  readonly measures: { readonly bushGround: Json; readonly layoutTrace?: readonly string[]; readonly hills?: { readonly height: number; readonly width: number } };
   readonly features: {
     readonly layout: LayoutRecord;
     readonly cruiser: CruiserRecord;
@@ -182,7 +187,7 @@ function vectors(flat: readonly Json[], path: string): Vector3[] {
 
 export const SEGMENT_KEYS = ['x0', 'z0', 'x1', 'z1', 'x2', 'z2', 'x3', 'z3', 'length', 'turn', 'kind'] as const;
 
-function readRoute(record: RouteRecord, path: string): SolvedRailRoute {
+export function readRoute(record: RouteRecord, path: string): SolvedRailRoute {
   const segments = record.segments.map((s, i): CubicSegment => {
     if (s.length !== SEGMENT_KEYS.length) throw new Error(`park file: ${path}.segments[${i}] has ${s.length} fields`);
     return {
@@ -226,7 +231,7 @@ export function readCruiser(record: CruiserRecord): PlannedCoaster {
       readonly from: number;
       readonly to: number;
     } | null,
-    crestY: unnum(record.profile.crestY, 'cruiser.profile.crestY'),
+    crestY: unnum(record.profile.crestY, 'cruiser.profile.crestY') + 2.5,
   };
   return cruiserPlanFromDecisions(plan, profile, {
     exitX: unnum(record.exitX, 'cruiser.exitX'),

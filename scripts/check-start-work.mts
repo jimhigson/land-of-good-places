@@ -38,7 +38,9 @@ Physics.prototype.stepWorld = function (this: InstanceType<typeof Physics>) {
 
 const { buildHeadlessPark } = await import('./park-harness.mts');
 const { PARK_ANSWER_KEYS } = await import('../src/world/prebuilt/answers.ts');
+const { batchParkStatics } = await import('../src/world/parkStatics.ts');
 const { world } = buildHeadlessPark();
+batchParkStatics(world);
 const { layHerLatticeNow, playerNavGrid } = await import('../src/world/playerLattice.ts');
 const { GARDEN_PLAY_BOUNDARY } = await import('../src/world/boundary.ts');
 const garden = () => GARDEN_PLAY_BOUNDARY;

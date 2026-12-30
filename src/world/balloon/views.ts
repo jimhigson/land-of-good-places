@@ -109,6 +109,8 @@ const ABOVE_AFTER = 4;
 const ENVELOPE_UP = BALLOON_THROAT_Y + BALLOON_ENVELOPE_RADIUS * 1.25;
 /** How far short of the balloon's own cloth a sweep stops, metres: it leans. */
 const LEANS = 4;
+/** …and, from the close view, how far short of the middle of the frame over the basket: at 2.4 the frame, leaning as it rose over a hill, was in its own way. */
+const FRAME_LEANS = 3.2;
 /** The ball swept for what is in the way, metres. */
 const SWEPT = 0.4;
 
@@ -220,7 +222,7 @@ export class BalloonViews {
 
   /** Is it just coming onto one of the straightest stretches? */
   private atAStraight(flying: Flying): boolean {
-    return this.straights.some((from) => flying.along >= from && flying.along < from + 6);
+    return this.straights.some((from) => flying.along >= from && flying.along < from + 12);
   }
 
   /** Has this view had its time? The one from above is over when the balloon has gone by, and not before. */
@@ -439,7 +441,7 @@ export class BalloonViews {
     if (view === 'close') {
       // To just short of the basket: past that it is the balloon's own.
       const to = this.at.copy(flying.root.position).addScaledVector(this.up, CLOSE_UP);
-      to.addScaledVector(this.tmp.subVectors(this.camera.position, to).normalize(), 2.4);
+      to.addScaledVector(this.tmp.subVectors(this.camera.position, to).normalize(), FRAME_LEANS);
       return this.clear(this.camera.position, to);
     }
     if (view === 'above') return this.clear(this.camera.position, this.at.copy(flying.root.position).addScaledVector(this.up, BALLOON_HEIGHT + LEANS));

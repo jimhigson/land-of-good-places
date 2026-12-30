@@ -1,3 +1,4 @@
+import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import { type BufferAttribute, CatmullRomCurve3, Mesh } from 'three';
 import {
   PATH_KERB_LIFT,
@@ -8,11 +9,15 @@ import {
   addPathRibbon,
   addRibbonStrip,
   GeometryBuilder,
+  KERB_SHOWS,
+  facesSky,
   pathKerbMaterial,
   pathCrossSection,
   pathSurfaceMaterial,
   ribbonEdges,
   ribbonStations,
+  ribbonTurns,
+  standsOnEdge,
 } from './pathSurface';
 import { dustsKerb } from './lyingSnow';
 import { terrainHeight } from './terrain';
@@ -508,6 +513,17 @@ export function buildPaths(): Mesh[] {
   layScraps();
   publishPaths();
 
+  // Paving and kerb alike, so neither comes up through the other or the grass.
+  for (const [builder, owners, vertexOwners, shows] of [
+    [surface, surfaceOwners, surfaceVertexOwners, undefined],
+    [kerb, kerbOwners, kerbVertexOwners, KERB_SHOWS],
+  ] as const) {
+    const { madeFrom, cutFrom } = builder.layOnFolds(shows);
+    for (const vertex of madeFrom) vertexOwners.push(vertexOwners[vertex] as number);
+    const before = owners.slice();
+    owners.length = 0;
+    for (const triangle of cutFrom) owners.push(before[triangle] as number);
+  }
   const surfaceMesh = new Mesh(surface.build(), pathSurfaceMaterial());
   surfaceMesh.name = 'path-surface';
   surfaceMesh.receiveShadow = true;
@@ -515,6 +531,8 @@ export function buildPaths(): Mesh[] {
   const kerbMesh = new Mesh(kerb.build(), pathKerbMaterial());
   kerbMesh.name = 'path-kerb';
   kerbMesh.receiveShadow = true;
+  // The lawn a hand's breadth under them is in the shadow map, and does for both.
+  for (const mesh of [surfaceMesh, kerbMesh]) mesh.userData[NOT_IN_SHADOW_MAP] = true;
   dustsKerb(kerbMesh);
 
   // Owners: an index into `ownerNames` (a route), or negative — the plaza
@@ -814,10 +832,12 @@ export function drawnCrossSection(drawn: readonly PathSample[], i: number): read
  * ratchet reported it as worse. It was not worse — it was the same buried face
  * seen from more angles, which is what a buried face does when the park moves.
  *
- * The band's inner edge lies at the surface's own lift, on the surface's own
- * edge, and only its outer edge is lower. Laid flat it stood 25 mm under the
- * edge it meets, and wherever the camera looked at that edge from outside, a
- * thin strip of lawn showed through all along the path.
+ * The band runs {@link KERB_TUCK} in under the surface's edge, all of it at its
+ * own lift. Laid just up to that edge it stood 25 mm under it, and wherever the
+ * camera looked at that edge from outside, a thin strip of lawn showed through
+ * all along the path; raised to the edge, it had to be cut at every fold of the
+ * ground exactly where the paving was, and lay in one plane with any other
+ * path's paving that crossed it.
  */
 function addRibbonKerb(
   builder: GeometryBuilder,
@@ -827,15 +847,47 @@ function addRibbonKerb(
   divisions: number,
   lift: number,
 ): void {
-  // Inner edge exactly where the surface's own edge falls: both are swept from
-  // one cross-section (`pathCrossSection`) by one call, so the two edges are
-  // one line — trimmed at a tight corner identically — with no hairline
-  // between them to fill.
+  // Both are swept from one cross-section (`pathCrossSection`) by one call, so
+  // the band follows the surface's edge, trimmed at a tight corner identically.
   const stations = ribbonStations(curve, divisions);
-  const [outerRight, right, left, outerLeft] = ribbonEdges(stations, pathCrossSection(width));
+  const edges = ribbonEdges(stations, pathCrossSection(width));
+  // The same cross-sections as its paving's, so the two follow one line.
+  const turns = ribbonTurns(stations, edges, (x, z) => discMayBeLaid(x, z, width / 2));
+  const at = <T>(all: readonly T[]): T[] => turns.map((i) => all[i] as T);
+  const [outerRight, right, left, outerLeft] = edges.map(at);
   const vAt = (travelled: number): number => travelled / Math.max(1, overhang);
-  addRibbonStrip(builder, stations, left!, outerLeft!, PATH_SURFACE_LIFT, vAt, lift);
-  addRibbonStrip(builder, stations, outerRight!, right!, lift, vAt, PATH_SURFACE_LIFT);
+  addRibbonStrip(builder, at(stations), tuckedIn(left!, right!, outerLeft!, 1), outerLeft!, lift, vAt);
+  addRibbonStrip(builder, at(stations), outerRight!, tuckedIn(right!, left!, outerRight!, -1), lift, vAt);
+}
+
+/** How far a kerb runs in under its paving's edge, metres: past where the lowest camera could see in under it. */
+const KERB_TUCK = 0.08;
+
+/** The surface's `edge`, moved {@link KERB_TUCK} in towards its `other` one, or half way where they are that near.
+ * On the inside of a tight corner the band would fold over, `outer` being drawn in there; it stays at the edge.
+ */
+function tuckedIn(
+  edge: readonly (readonly [number, number])[],
+  other: readonly (readonly [number, number])[],
+  outer: readonly (readonly [number, number])[],
+  side: 1 | -1,
+): (readonly [number, number])[] {
+  const tucked: (readonly [number, number])[] = edge.map(([x, z], i) => {
+    const [ox, oz] = other[i] as readonly [number, number];
+    const share = Math.min(0.5, KERB_TUCK / (Math.hypot(ox - x, oz - z) || 1));
+    return [x + (ox - x) * share, z + (oz - z) * share];
+  });
+  const folds = (i: number): boolean => {
+    const [a, b, c, d] = [tucked[i]!, outer[i]!, tucked[i + 1]!, outer[i + 1]!];
+    return side * facesSky(a, b, c) < 0 || side * facesSky(b, d, c) < 0;
+  };
+  for (let i = 0; i + 1 < edge.length; i += 1) {
+    if (!folds(i)) continue;
+    for (const k of [i, i + 1]) tucked[k] = edge[k]!;
+    // Which may fold it against the one before, and that against the one before it.
+    for (let k = i - 1; k >= 0 && folds(k); k -= 1) tucked[k] = edge[k]!;
+  }
+  return tucked;
 }
 
 /** The plaza's kerb: the same idea round a disc, so its middle is not buried. */
@@ -850,12 +902,12 @@ function addAnnulusKerb(
 ): void {
   const first = builder.vertexCount;
   for (let r = 0; r <= 1; r += 1) {
-    const radiusAt = r === 0 ? innerRadius : outerRadius;
+    const radiusAt = r === 0 ? innerRadius - KERB_TUCK : outerRadius;
     for (let s = 0; s <= segments; s += 1) {
       const angle = (s / segments) * Math.PI * 2;
       const x = cx + Math.cos(angle) * radiusAt;
       const z = cz + Math.sin(angle) * radiusAt;
-      builder.vertex(x, terrainHeight(x, z) + (r === 0 ? PATH_SURFACE_LIFT : lift), z, x / 6, z / 6);
+      builder.vertex(x, terrainHeight(x, z) + lift, z, x / 6, z / 6);
     }
   }
   const stride = segments + 1;
@@ -1507,8 +1559,9 @@ class KerbCover {
   /** Rewrites the kerb's index without `dropped`. */
   private leaveOut(dropped: ReadonlySet<number>): void {
     const index: number[] = [];
+    const at = this.kerbMesh.geometry.getAttribute('position').array;
     for (let t = 0; t < this.all.length / 3; t += 1) {
-      if (dropped.has(t)) continue;
+      if (dropped.has(t) || standsOnEdge(at, this.all[t * 3] as number, this.all[t * 3 + 1] as number, this.all[t * 3 + 2] as number)) continue;
       index.push(this.all[t * 3] as number, this.all[t * 3 + 1] as number, this.all[t * 3 + 2] as number);
     }
     this.kerbMesh.geometry.setIndex(index);

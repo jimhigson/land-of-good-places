@@ -3,6 +3,8 @@ import { EXIT_INSIDE_EDGE } from '../boundary';
 import { RailRaceRoute, type ArchStation } from './route';
 import type { BarPlanDecision } from './hazards';
 import { planPart } from '../parkPlan';
+import { placedEntry } from '../parkLayout';
+import { RAIL_RACE_STATION_PLOT_ID } from './stationPlot';
 // **Straight from the leaf, not through `route.ts`'s re-export.** The read
 // below is inside a function today, so the re-export would serve it — but a
 // re-export does not rescue a module-scope reader, and it is order-*dependent*:
@@ -89,8 +91,9 @@ export interface RailRaceDecision {
 
 /** The Rail Race's rings, given its exit and where its arch stands. Pure: no search. */
 export function railRacePlanFrom(exitX: number, exitZ: number, arch: ArchStation): PlannedRailRace {
-  const walkPastRing = new RailRaceRoute(1, arch);
-  const raceRing = new RailRaceRoute(RIDE_SCALE, arch);
+  const station = placedEntry(RAIL_RACE_STATION_PLOT_ID);
+  const walkPastRing = new RailRaceRoute(1, arch, station);
+  const raceRing = new RailRaceRoute(RIDE_SCALE, arch, station);
   return {
     name: 'railRace',
     walkPastRing,

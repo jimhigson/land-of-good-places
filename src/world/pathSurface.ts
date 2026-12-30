@@ -2,7 +2,8 @@ import { BufferAttribute, BufferGeometry, CatmullRomCurve3, type MeshToonMateria
 import { PATH_KERB_LIFT, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { pathTexture } from '../core/textures';
-import { terrainHeight, terrainNormal } from './terrain';
+import { terrainHeight, terrainNormal, upAt } from './terrain';
+import { LATTICE_PITCH } from './hills';
 import { laidOnGround } from '../core/inkLook';
 import { groundMaterial } from '../art/style/materials';
 
@@ -39,6 +40,35 @@ export function pathKerbMaterial(): MeshToonMaterial {
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */
 const SLIVER_WIDTH = 1e-3;
+
+/** The three ways the drawn ground's triangles are cut (`hills.ts`): each a family of straight lines in plan. */
+const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (_x, z) => z, (x, z) => x + z];
+/**
+ * How far the ground may come up at paving between its corners, and fall away
+ * under it, metres. Little, up: a brow would come through it. More, down:
+ * nobody sees under it. And least for the kerb, which lies nearest the grass
+ * and must stay down under the paving that laps it.
+ */
+const SHOWS = { brow: 0.015, hollow: 0.05 };
+export const KERB_SHOWS = { brow: 0.0035, hollow: 0.02 };
+/** A fold this near a corner, metres, is taken to run through it: cut there, all there is between them is a hairline. */
+const AT_A_CORNER = 0.015;
+/** A triangle no wider than this is a hairline from above, and may be turned along the slope it lies on, metres. */
+const SLIVER = 0.005;
+
+/**
+ * Is a triangle a hairline seen from above and turned along the ground, or into
+ * it? One with its corners at two heights can be: it would be culled, or drawn as an edge.
+ */
+export function standsOnEdge(p: ArrayLike<number>, a: number, b: number, c: number): boolean {
+  const side = (to: number, axis: number): number => (p[to * 3 + axis] as number) - (p[a * 3 + axis] as number);
+  const [bx, by, bz, cx, cy, cz] = [side(b, 0), side(b, 1), side(b, 2), side(c, 0), side(c, 1), side(c, 2)];
+  const longest = Math.max(Math.hypot(bx, bz), Math.hypot(cx, cz), Math.hypot(cx - bx, cz - bz));
+  if (Math.abs(bz * cx - bx * cz) >= 2 * SLIVER * longest) return false;
+  const up = upAt(p[a * 3] as number, p[a * 3 + 1] as number, p[a * 3 + 2] as number, _edgeUp);
+  return (by * cz - bz * cy) * up.x + (bz * cx - bx * cz) * up.y + (bx * cy - by * cx) * up.z <= 0;
+}
+const _edgeUp = /* @__PURE__ */ new Vector3();
 
 /**
  * Minimal geometry accumulator so the whole path network collapses into a
@@ -111,7 +141,153 @@ export class GeometryBuilder {
       Math.hypot(x(a) - x(c), z(a) - z(c)),
     );
     if (longest === 0 || twiceArea / longest < SLIVER_WIDTH) return;
+    if (standsOnEdge(this.positions, a, b, c)) return;
     this.indices.push(a, b, c);
+  }
+
+  /**
+   * **Lays every triangle on the ground's folds**: the drawn ground
+   * is flat triangles (`hills.ts`'s lattice), so a side of paving is split
+   * where it crosses a fold the ground turns at by enough to show ({@link SHOWS}),
+   * instead of bridging a hollow or letting a brow through between its ends.
+   * Where a side is split is decided by its two ends alone, so the triangles
+   * either side of it always agree and no gap opens.
+   *
+   * The vertices there were keep their numbers and new ones follow; `madeFrom`
+   * names, for each new one, a corner of the triangle it was cut out of, and
+   * `cutFrom`, for each triangle as it now stands, the one it was.
+   */
+  layOnFolds(shows = SHOWS): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
+    const whole = this.indices.slice();
+    const first = this.vertexCount;
+    const madeFrom: number[] = [];
+    const cutFrom: number[] = [];
+    const lift: number[] = [];
+    const at = (i: number): readonly [number, number, number] =>
+      [this.positions[i * 3] as number, this.positions[i * 3 + 1] as number, this.positions[i * 3 + 2] as number];
+    for (let i = 0; i < first; i += 1) {
+      const [x, y, z] = at(i);
+      lift.push(y - terrainHeight(x, z));
+    }
+    // How many triangles have each side: one, and it is a border, where another
+    // piece of paving may meet it. Both have to be cut at the same folds, or
+    // the lawn shows in specks along the join.
+    const sides = new Map<string, number>();
+    whole.forEach((one, i) => {
+      const other = whole[i % 3 === 2 ? i - 2 : i + 1] as number;
+      const key = `${Math.min(one, other)},${Math.max(one, other)}`;
+      sides.set(key, (sides.get(key) ?? 0) + 1);
+    });
+    const splits = new Map<string, { readonly vertex: number; readonly off: number } | null>();
+    const splitOf = (one: number, other: number): { readonly vertex: number; readonly off: number } | null => {
+      const a = Math.min(one, other);
+      const b = Math.max(one, other);
+      const key = `${a},${b}`;
+      const known = splits.get(key);
+      if (known !== undefined) return known;
+      const [ax, ay, az] = at(a);
+      const [bx, by, bz] = at(b);
+      const la = lift[a] as number;
+      const lb = lift[b] as number;
+      let worst = 1;
+      let where = -1;
+      const border = sides.get(key) === 1;
+      const { brow, hollow } = border ? KERB_SHOWS : shows;
+      const corner = AT_A_CORNER / Math.max(AT_A_CORNER, Math.hypot(bx - ax, bz - az));
+      for (const across of GROUND_FOLDS) {
+        const from = across(ax, az) / LATTICE_PITCH;
+        const to = across(bx, bz) / LATTICE_PITCH;
+        for (let fold = Math.floor(Math.min(from, to)) + 1; fold < Math.max(from, to); fold += 1) {
+          const t = (fold - from) / (to - from);
+          if (t < corner || t > 1 - corner) continue;
+          const up = terrainHeight(ax + (bx - ax) * t, az + (bz - az) * t) + la + (lb - la) * t - ay - (by - ay) * t;
+          // As a share of what shows.
+          const off = up > 0 ? up / brow : -up / hollow;
+          if (off > worst) {
+            worst = off;
+            where = t;
+          }
+        }
+      }
+      let split: { vertex: number; off: number } | null = null;
+      if (where > 0) {
+        const mix = (from: number, to: number): number => from + (to - from) * where;
+        const x = mix(ax, bx);
+        const z = mix(az, bz);
+        const over = mix(la, lb);
+        split = { vertex: this.vertexCount, off: worst };
+        // Its halves are border too; the new vertex has the highest number yet.
+        if (border) for (const end of [a, b]) sides.set(`${end},${split.vertex}`, 1);
+        this.vertex(
+          x,
+          terrainHeight(x, z) + over,
+          z,
+          mix(this.uvs[a * 2] as number, this.uvs[b * 2] as number),
+          mix(this.uvs[a * 2 + 1] as number, this.uvs[b * 2 + 1] as number),
+        );
+        lift.push(over);
+        madeFrom.push(a < first ? a : (madeFrom[a - first] as number));
+      }
+      splits.set(key, split);
+      return split;
+    };
+    /** A new vertex where the ground stands highest through the triangle between its sides, on a corner of the ground's own, or null. */
+    const topInside = (a: number, b: number, c: number): number | null => {
+      const [[ax, ay, az], [bx, by, bz], [cx, cy, cz]] = [at(a), at(b), at(c)];
+      const twice = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+      if (Math.abs(twice) < 1e-6) return null;
+      let worst = shows.brow;
+      let best: { readonly x: number; readonly z: number; readonly u: number; readonly v: number } | null = null;
+      for (let i = Math.ceil(Math.min(ax, bx, cx) / LATTICE_PITCH); i * LATTICE_PITCH < Math.max(ax, bx, cx); i += 1) {
+        for (let j = Math.ceil(Math.min(az, bz, cz) / LATTICE_PITCH); j * LATTICE_PITCH < Math.max(az, bz, cz); j += 1) {
+          const [x, z] = [i * LATTICE_PITCH, j * LATTICE_PITCH];
+          const u = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / twice;
+          const v = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / twice;
+          // Off its sides by enough that no hairline is left beside it.
+          if (Math.min(u, v, 1 - u - v) < 0.02) continue;
+          const la = lift[a]!;
+          const up = terrainHeight(x, z) + la + (lift[b]! - la) * u + (lift[c]! - la) * v - (ay + (by - ay) * u + (cy - ay) * v);
+          if (up > worst) [worst, best] = [up, { x, z, u, v }];
+        }
+      }
+      if (!best) return null;
+      const { x, z, u, v } = best;
+      const mix = (of: (i: number) => number): number => of(a) + (of(b) - of(a)) * u + (of(c) - of(a)) * v;
+      const over = mix((i) => lift[i]!);
+      const vertex = this.vertexCount;
+      this.vertex(x, terrainHeight(x, z) + over, z, mix((i) => this.uvs[i * 2]!), mix((i) => this.uvs[i * 2 + 1]!));
+      lift.push(over);
+      madeFrom.push(a < first ? a : madeFrom[a - first]!);
+      return vertex;
+    };
+    this.indices.length = 0;
+    const lay = (a: number, b: number, c: number): void => {
+      // Cut at the worst of its three sides, and each half looked at again.
+      let [from, to, far] = [a, b, c];
+      let worst = splitOf(a, b);
+      for (const [p, q, r] of [[b, c, a], [c, a, b]] as const) {
+        const split = splitOf(p, q);
+        if (split && split.off > (worst?.off ?? 0)) [worst, from, to, far] = [split, p, q, r];
+      }
+      const [[ax, , az], [bx, , bz], [cx, , cz]] = [at(a), at(b), at(c)];
+      const long = Math.max(Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz), Math.hypot(ax - cx, az - cz));
+      if (!worst) {
+        const top = topInside(a, b, c);
+        if (top === null) return this.triangle(a, b, c);
+        for (const [p, q] of [[a, b], [b, c], [c, a]] as const) lay(p, q, top);
+        return;
+      }
+      // A sliver across a fold — two cross-sections all but in one place — would
+      // stand on edge there; the paving either side of it is cut to the ground, and meets.
+      if (Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az)) < SLIVER_WIDTH * long) return;
+      lay(from, worst.vertex, far);
+      lay(worst.vertex, to, far);
+    };
+    for (let t = 0; t < whole.length; t += 3) {
+      lay(whole[t] as number, whole[t + 1] as number, whole[t + 2] as number);
+      while (cutFrom.length < this.triangleCount) cutFrom.push(t / 3);
+    }
+    return { madeFrom, cutFrom };
   }
 
   build(): BufferGeometry {
@@ -138,7 +314,9 @@ export function addPathRibbon(
   const stations = ribbonStations(curve, divisions);
   const repaired = new Set<number>();
   const edges = ribbonEdges(stations, pathCrossSection(width), repaired);
-  addRibbonStrip(builder, stations, edges[1]!, edges[2]!, lift, (travelled) => pathRibbonV(travelled, width));
+  const turns = ribbonTurns(stations, edges, (x, z) => discAllowed(x, z, width / 2));
+  const at = <T>(all: readonly T[]): T[] => turns.map((i) => all[i] as T);
+  addRibbonStrip(builder, at(stations), at(edges[1]!), at(edges[2]!), lift, (travelled) => pathRibbonV(travelled, width));
   // Where the ribbon could not be swept as drawn, the paving is laid as what
   // it stands for: every point within half the path's width of the
   // centreline (`isOnPath`'s own discs). See `REPAIR_DISC_SEGMENTS`.
@@ -152,6 +330,49 @@ export function addPathRibbon(
     laid.push(station);
     addPavingDisc(builder, station.x, station.z, width / 2, lift);
   }
+}
+
+/** How far a ribbon's edge may stray from where it was swept, for a cross-section to be left out, metres in plan. */
+const STRAIGHT_WITHIN = 0.003;
+/** The longest a ribbon runs between two cross-sections, metres. */
+const LONGEST_STRAIGHT = 8;
+
+/**
+ * **The cross-sections a ribbon needs**, by station: where any of its `edges`
+ * turns. Between two of them it is straight, and the ground is
+ * {@link GeometryBuilder.layOnFolds}' to follow. Every one is kept where
+ * `mayThin` says no: on a bridge, whose hump lifts them afterwards.
+ */
+export function ribbonTurns(
+  stations: readonly RibbonStation[],
+  edges: readonly (readonly (readonly [number, number])[])[],
+  mayThin: (x: number, z: number) => boolean,
+): number[] {
+  const last = stations.length - 1;
+  const thin = stations.map(({ x, z }) => mayThin(x, z));
+  const straight = (from: number, to: number): boolean =>
+    edges.every((edge) => {
+      const [ax, az] = edge[from]!;
+      const [dx, dz] = [edge[to]![0] - ax, edge[to]![1] - az];
+      const long = Math.hypot(dx, dz);
+      if (long < 1e-6) return false;
+      let gone = 0;
+      for (let i = from + 1; i < to; i += 1) {
+        const [px, pz] = [edge[i]![0] - ax, edge[i]![1] - az];
+        const along = (px * dx + pz * dz) / long;
+        if (along < gone || along > long || Math.abs(px * dz - pz * dx) / long > STRAIGHT_WITHIN) return false;
+        gone = along;
+      }
+      return true;
+    });
+  const turns = [0];
+  for (let from = 0; from < last; ) {
+    let to = from + 1;
+    while (to < last && thin[from] && thin[to] && thin[to + 1] && stations[to + 1]!.travelled - stations[from]!.travelled <= LONGEST_STRAIGHT && straight(from, to + 1)) to += 1;
+    turns.push(to);
+    from = to;
+  }
+  return turns;
 }
 
 /**
@@ -544,7 +765,7 @@ const FACING_NOISE = 1e-12;
  * Positive when the plan triangle `a, b, c`, in that order, is wound to face
  * the sky under the winding this builder emits (see {@link addRibbonStrip}).
  */
-function facesSky(
+export function facesSky(
   a: readonly [number, number],
   b: readonly [number, number],
   c: readonly [number, number],

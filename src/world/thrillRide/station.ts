@@ -26,7 +26,8 @@ export interface StationPlan {
 
 export const STAIR_WIDTH = 1.9;
 const TREAD = 0.32;
-const RISE = 0.21;
+/** At 0.21 the Rollercoaster's took a sixteenth step, and left 1.4 m of landing between the stairs' head and the rail: a body and 4 cm. */
+const RISE = 0.22;
 /** Between the two staircases' feet, in the middle: she stands between them. */
 const FEET_APART = 1.6;
 /** Between the deck's end and the lift's shaft, so neither is in the other once both follow the planet. */

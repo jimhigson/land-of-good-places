@@ -1,3 +1,4 @@
+import { HILL_HEIGHT, HILL_WIDTH } from '../../src/world/hills';
 import { LAYOUT_TRACE } from '../../src/world/parkLayout';
 import { bushScatterLedger } from './sceneryBuilders';
 import { Vector3 } from 'three';
@@ -125,6 +126,7 @@ export function encodeParkFile(seed: number, restart: number, plan: DecidedPlan,
       // The layout search's summary lines (decision zeros, the doormat rung):
       // `check:every-seed-builds`' acceptance clause reads them, and only the
       // solve that made this park printed them.
+      hills: { height: HILL_HEIGHT, width: HILL_WIDTH },
       layoutTrace: LAYOUT_TRACE.filter((line) => /decision-zero-reached=|rung-1-fired=/.test(line)),
     },
     features: {

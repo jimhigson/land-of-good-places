@@ -8,7 +8,7 @@ import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import { savedAnswer } from '../prebuilt/answers';
-import { groundRadiusAt, liftFromGround } from '../terrain';
+import { groundRadiusAt, liftFromGround, terrainHeight, terrainNormal } from '../terrain';
 import { faceOnGround } from '../up';
 import { PICNIC_LAYOUTS, SKY_MIDDLE, type PicnicLayout } from './picnicPlan';
 
@@ -38,6 +38,9 @@ const COLUMN = 4;
 const OVER_HEADS = 4;
 /** The most the lawn may rise or fall from its middle to its edge, metres. */
 const MOST_UNEVEN = 0.55;
+/** How far a rug reaches from its middle, and the most the lawn under it may come away from it, metres: less than its cloth is thick. */
+const RUG_REACH = 1.3;
+const MOST_ROLL = 0.009;
 /** How far the walk in from a path may be, metres, and the gap it needs: her, with room for a wheelchair. */
 const LONGEST_WALK_IN = 26;
 const WALK_IN_HALF_WIDTH = PLAYER_RADIUS + 0.15;
@@ -118,6 +121,10 @@ function search(ask: PicnicAsk): PicnicSearch {
           continue;
         }
         const { facing, hidden } = bestView(ask, x, z);
+        if (lawnRollsUnder(layout, { x, z, facing })) {
+          refusals['the lawn rolls under a rug'] = (refusals['the lawn rolls under a rug'] ?? 0) + 1;
+          continue;
+        }
         const score = far + walk * 0.35 + hidden * HIDDEN_COST + Math.abs(angleDelta(Math.atan2(-x, -z), facing)) * TURN_COST;
         if (score < bestScore) {
           bestScore = score;
@@ -160,6 +167,22 @@ function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): 
     if (top > 1.2 && top < OVER_HEADS) return 'something drawn low over it';
   }
   return null;
+}
+
+/** Is the lawn under a rug more than a gentle slope — would the cloth, laid with it, come out of the grass or go under it? */
+function lawnRollsUnder(layout: PicnicLayout, { x, z, facing }: { readonly x: number; readonly z: number; readonly facing: number }): boolean {
+  const [sin, cos] = [Math.sin(facing), Math.cos(facing)];
+  return layout.rugs.some((rug) => {
+    const [rx, rz] = [x + rug.x * cos + rug.z * sin, z - rug.x * sin + rug.z * cos];
+    const lawn = terrainNormal(rx, rz, _way);
+    const middle = terrainHeight(rx, rz);
+    for (let k = 0; k < 16; k += 1) {
+      const out = k % 2 === 0 ? RUG_REACH : RUG_REACH / 2;
+      const [dx, dz] = [Math.sin((k / 16) * Math.PI * 2) * out, Math.cos((k / 16) * Math.PI * 2) * out];
+      if (Math.abs(terrainHeight(rx + dx, rz + dz) - middle + (lawn.x * dx + lawn.z * dz) / lawn.y) > MOST_ROLL) return true;
+    }
+    return false;
+  });
 }
 
 /** A spread of points over a disc of lawn, 2 m apart: the grid what is drawn is read on. */

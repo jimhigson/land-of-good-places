@@ -247,7 +247,7 @@ export class LampPosts implements GameSystem {
     const body = withLevels(near.body, [
       { shape: far.body, below: 110 },
       { shape: tiny.body, below: 32 },
-    ]);
+    ], 2);
 
     for (const foot of this.feet) this.lanterns.push(upAt(foot.x, foot.y, foot.z, new Vector3()).multiplyScalar(LANTERN_Y).add(foot));
     const lamps = this.feet.map((foot) => new Matrix4().compose(foot, tiltToSphere(foot.x, foot.y, foot.z, scratchQuaternion), UNIT_SCALE));

@@ -366,7 +366,10 @@ function layFloor(pass: CastlePass, placed: Placed): void {
       [deep, left, right],
       [UNDER_Y, right, front],
     ] as const) {
-      tiles.add(at(x0, y, near), at(x1, y, near), at(x1, y, far), at(x0, y, far), FLOOR_COLOURS.under);
+      // The wider side, where the track passes near one wall, is too long for one tile to follow the ball.
+      const rows = sphereSegments(Math.hypot(x1 - x0, far - near));
+      const z = (k: number): number => near + ((far - near) * k) / rows;
+      for (let k = 0; k < rows; k += 1) tiles.add(at(x0, y, z(k)), at(x1, y, z(k)), at(x1, y, z(k + 1)), at(x0, y, z(k + 1)), FLOOR_COLOURS.under);
     }
     tiles.add(at(x1, deep, left), at(x0, deep, left), at(x0, UNDER_Y, left), at(x1, UNDER_Y, left), FLOOR_COLOURS.under);
     tiles.add(at(x0, deep, right), at(x1, deep, right), at(x1, UNDER_Y, right), at(x0, UNDER_Y, right), FLOOR_COLOURS.under);
@@ -501,12 +504,15 @@ function dressWalls(placed: Placed, alight: Placed): void {
   }
 }
 
+/** What a hull would fill with air she then stands on: a seat, an open lid, the dip of a saddle. */
+const HOLLOW: ReadonlySet<string> = new Set(['dais', 'throne', 'chest', 'horse']);
+
 /** Behind the front rows: the throne and who is on it, the treasure, racks of swords and a horse. */
 function standShow(pass: CastlePass, placed: Placed): void {
   const on = (name: string, ahead: number, off: number, up = 0, turn = 0, cloth?: number): void => {
     const x = ahead * pass.along;
     const side = off < 0 ? -1 : 1;
-    stand(placed, showThing(name, cloth), x, SHOW_STAGE_Y + up, pass.zAt(x) + off, facing(pass, side) + turn, `castle show ${name}`, name === 'dais' || name === 'throne' ? 'mesh' : 'hull');
+    stand(placed, showThing(name, cloth), x, SHOW_STAGE_Y + up, pass.zAt(x) + off, facing(pass, side) + turn, `castle show ${name}`, HOLLOW.has(name) ? 'mesh' : 'hull');
   };
   const royal = SHOW_COLOURS.ruby;
   on('dais', -1.4, 6.6, 0, 0, royal);

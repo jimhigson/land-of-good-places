@@ -2,11 +2,10 @@
 // shim every `scripts/check-*.mts` that builds a model uses. First import, so
 // it is in place before anything reaches for `document`.
 import '../../scripts/headless-canvas.mjs';
-// The park solver lives in build-time code (`procgen/`); this test reads the
-// default park's plan (`SLIDE_PLAN`, `keepOutsFor`), so it plugs the solver in
-// before anything forces the plan. Vitest does not load the scripts' resolver
-// hook that does this lazily elsewhere (`src/world/prebuilt/solverPort.ts`).
-import '../../procgen/install.ts';
+// This test reads the default park's plan (`SLIDE_PLAN`, `keepOutsFor`): the
+// shipped one, before anything forces it. Searched for, it was restart 0, which
+// is no shipped park and need not even have a plan.
+import '../shippedPark';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Vector3 } from 'three';
 import { INVITE_KEEP_RADIUS, INVITE_OFFER_RADIUS, WildPets } from '../../src/world/building/WildPets';

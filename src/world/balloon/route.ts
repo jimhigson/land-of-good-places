@@ -30,7 +30,7 @@ import { groundRadiusAt } from '../terrain';
 export const CRUISE_HEIGHT = 36;
 /** How high it goes straight up off the deck, metres, before the wind takes it, still climbing: over the trees. */
 export const SETS_OFF_AT = 14;
-/** How steadily it climbs from there to its cruise, and comes down from it at the end, metres up per metre along. */
+/** How steadily it climbs from there to its cruise, metres up per metre along. */
 const CLIMB = 0.32;
 /** The least air between the basket's bottom and anything under or beside it, metres. */
 export const CLEARANCE = 4;
@@ -40,18 +40,22 @@ export const SWEEP_RADIUS = 7.5;
 export const DRIFT = 5;
 /** …and how far under the height it wants the pilot may let it sag, metres: asked for on top. */
 export const SAG = 3;
-/** The steepest it is asked to climb or come down, metres up per metre along. */
-const GRADE = 0.36;
+/** The steepest it is asked to climb, metres up per metre along. */
+const GRADE = 0.3;
+/** …and to come down, on its way home too: a balloon let go cold to sink faster is slow to catch again. */
+const DOWN = 0.2;
 /** How far out past the park's wall the loop swings, metres — "somewhat over the park bounds". */
 export const OUT_PAST_THE_WALL = 9;
 /** How far in towards the middle the loop comes, as a share of the park's radius on that bearing. */
-const IN_TOWARDS_THE_MIDDLE = 0.42;
+const IN_TOWARDS_THE_MIDDLE = 0.54;
 /** Bearings of the loop's points from the deck's own, degrees: out, in, out, in, out — and home. */
 const OUT_BEARINGS = [50, 170, 290] as const;
 const IN_BEARINGS = [110, 230] as const;
 /** Between two waypoints, metres, about; and between two places its way is measured. */
 const APART = 18;
 const STEP = 2;
+/** How many waypoints either way the ground is looked at for a hill to cruise over. */
+const HILLS_NEAR = 2;
 
 /**
  * **The highest thing near a point, as built**: the top of the tallest thing
@@ -109,15 +113,20 @@ export function planRoute(deckX: number, deckZ: number, deckHeight: number, obst
     return need;
   });
   const apart = length / legs;
-  const heights = points.map((_, i) => {
-    const fromTheDeck = Math.min(i, legs - i) * apart;
+  // How far the ground here is up a hill from the deck's: what it climbs is the hill's rise and its own together.
+  const uphill = points.map(({ x, z }) => groundRadiusAt(x, z) - groundRadiusAt(deckX, deckZ));
+  const climbs = points.map((_, i) => {
+    const fromTheDeck = Math.min(i * CLIMB, (legs - i) * DOWN) * apart;
+    // Level over the hollows: its cruise is over the highest ground near, not up and down with every hill.
+    const cruise = CRUISE_HEIGHT + Math.max(...uphill.slice(Math.max(0, i - HILLS_NEAR), i + HILLS_NEAR + 1)) - uphill[i]!;
+    const height = Math.min(cruise, SETS_OFF_AT + fromTheDeck - uphill[i]!);
     // High enough for the leg either side, so that every place on the way between two is.
-    return Math.max(Math.min(CRUISE_HEIGHT, SETS_OFF_AT + fromTheDeck * CLIMB), needs[i - 1] ?? 0, needs[i] ?? 0);
+    return Math.max(height, needs[i - 1] ?? 0, needs[i] ?? 0) + uphill[i]!;
   });
   // In good time for a tower, and down from it no faster.
-  for (let i = 1; i < heights.length; i += 1) heights[i] = Math.max(heights[i]!, heights[i - 1]! - GRADE * apart);
-  for (let i = heights.length - 2; i >= 0; i -= 1) heights[i] = Math.max(heights[i]!, heights[i + 1]! - GRADE * apart);
-  const waypoints = points.map(({ x, z }, i) => ({ x, z, height: heights[i]! }));
+  for (let i = 1; i < climbs.length; i += 1) climbs[i] = Math.max(climbs[i]!, climbs[i - 1]! - DOWN * apart);
+  for (let i = climbs.length - 2; i >= 0; i -= 1) climbs[i] = Math.max(climbs[i]!, climbs[i + 1]! - GRADE * apart);
+  const waypoints = points.map(({ x, z }, i) => ({ x, z, height: climbs[i]! - uphill[i]! }));
   return { deck: { x: deckX, z: deckZ, height: deckHeight }, waypoints, length };
 }
 
