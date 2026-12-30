@@ -3,8 +3,15 @@ name: Start size
 # What a new child's phone really downloads before she can play: her first
 # visit from an empty cache in a real browser, from the address to walking
 # about in the park, measured on the PR and on main and commented on the PR
-# (https://github.com/jimhigson/true-site-size). It reports; it is not a
-# required check, and `check:boot-chunk` is still what holds the start's limit.
+# (https://github.com/jimhigson/true-site-size).
+#
+# **Meant as a required check**, and branch protection finds one by its job's
+# name: "Start size". Renaming the job, or giving another the same name, stops
+# it holding merges with nothing going red. So no `paths:` and no `if:` either:
+# a PR on which it never reports could not merge. A newer push cancels the run
+# of the one before, and reports for itself.
+#
+# A mark that never comes is red, not a green run without a number.
 #
 # The start is what the game waits for. Whatever it fetches for later with
 # `fetch(…, { priority: 'low' })` is listed in the log and not counted. Only
@@ -15,6 +22,13 @@ name: Start size
 # `.wasm`. The change between main and a PR has the same slant.
 on:
   pull_request:
+
+env:
+  # The most the start may be: 9.10 MB as the action writes it (1,048,576 bytes
+  # each), which is main's 8.92 of 30 Dec 2026 and 2 % for a small thing or two.
+  # Lower it as parts move out of the start.
+  # Nothing reads it until the action can take a limit.
+  START_LIMIT_BYTES: "9542000"
 
 concurrency:
   group: start-size-${{ github.ref }}
@@ -30,7 +44,7 @@ jobs:
   start-size:
     name: Start size
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -45,19 +59,14 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
 
-      # A runner has no graphics card: Chrome draws in software, as the checks
-      # that open a browser do with SWIFTSHADER=1.
-      - name: Chrome that can draw the park
-        run: |
-          printf '#!/bin/bash\nexec "%s" --use-angle=swiftshader --enable-unsafe-swiftshader "$@"\n' "$(command -v google-chrome)" > "$RUNNER_TEMP/chrome"
-          chmod +x "$RUNNER_TEMP/chrome"
-          echo "CHROME_PATH=$RUNNER_TEMP/chrome" >> "$GITHUB_ENV"
-
       - name: Measure
-        uses: jimhigson/true-site-size@main
-        env:
-          TRUE_SITE_SIZE_OUTPUT_FILE: ${{ runner.temp }}/start-size.md
+        # By commit: what holds merges must not change by itself.
+        uses: jimhigson/true-site-size@64b7939f5aa18fd5700cd442447cff71b18ef031
         with:
+          fail-on-unmeasured: "true"
+          # A runner has no graphics card: WebGL runs in software, as in the
+          # checks that open a browser with SWIFTSHADER=1.
+          chrome-args: '["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]'
           install-command: pnpm install --frozen-lockfile
           build-command: pnpm run build
           serve-dir: dist
@@ -68,8 +77,11 @@ jobs:
           runs: "1"
           ignore-low-priority: "true"
           measure-disk: "false"
+          # She can play after 89 to 114 seconds on a runner. One three times as
+          # slow still gets there, for the PR, main and a PR below it in a stack.
           step-timeout-ms: "120000"
-          timeout-ms: "1200000"
+          settle-timeout-ms: "60000"
+          timeout-ms: "2100000"
           # The script: nothing is drawn. A runner draws a frame a second and took
           # over ten minutes to get off the bus; without, under two, and the game
           # asks for the same files (30 Dec 2026).
@@ -79,12 +91,5 @@ jobs:
               { "goto": "/?seed=5" },
               { "script": "for (const draw of ['drawArrays', 'drawElements', 'drawRangeElements', 'drawArraysInstanced', 'drawElementsInstanced']) WebGL2RenderingContext.prototype[draw] = () => {}" },
               { "click": ".charcreate-go" },
-              { "row": "playing", "mark": "playing", "markTimeoutMs": 300000 }
+              { "row": "playing", "mark": "playing", "markTimeoutMs": 420000 }
             ]
-
-      # The action says "unable to measure" and ends well: here that is red.
-      - name: There is a number
-        if: always()
-        run: |
-          test -s "$RUNNER_TEMP/start-size.md"
-          ! grep "unable to measure" "$RUNNER_TEMP/start-size.md"
