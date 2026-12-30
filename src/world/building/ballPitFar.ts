@@ -1,16 +1,17 @@
-import { BufferAttribute, BufferGeometry, CanvasTexture, Mesh, type MeshToonMaterial, SRGBColorSpace } from 'three';
+import { BufferAttribute, BufferGeometry, CanvasTexture, Color, Mesh, type MeshToonMaterial, SRGBColorSpace } from 'three';
 import { toonMaterial } from '../../art/style/materials';
-import { hexToCss, PALETTE } from '../../core/palette';
+import { PALETTE } from '../../core/palette';
 import { NOT_IN_SHADOW_MAP } from '../../core/detail';
 import { paintOnDemand } from '../../core/paintedTexture';
 import { BALL_PIT_FLOOR_RADIUS, BALL_PIT_WALL_HEIGHT, BALL_PIT_DEPTH, ballPitInsideAt } from './ballPitSize';
 
 /**
- * **The heap of balls from far off: one dome, with the balls painted on it.**
+ * **The heap of balls from far off: one bumpy solid, with the balls painted on it.**
  *
  * Jim, 26 December 2026: *"balls in the ball pit from a certain distance can be
  * a single dome mesh with a colourful texture that suggests the balls, fading
- * as a crossfade as you get closer"*.
+ * as a crossfade as you get closer"*; and on 30 December *"one modelled solid
+ * past the ability to see individual balls, and give it a ball-like texture"*.
  *
  * Every ball is painted from above where it lies in the heap, in its own
  * colour, and the dome lies just over the balls' tops. So it fades in and out
@@ -18,15 +19,17 @@ import { BALL_PIT_FLOOR_RADIUS, BALL_PIT_WALL_HEIGHT, BALL_PIT_DEPTH, ballPitIns
  * says when, by how big one ball is on the screen.
  */
 
-/** Rings and sectors of the dome: 432 triangles. */
-const RINGS = 9;
-const SECTORS = 24;
+/** Rings and sectors of it: 972 triangles, a corner about every ball and a half. */
+const RINGS = 14;
+const SECTORS = 36;
 /** How far out it reaches: where the wall's inside is as high as the lowest balls. */
 const REACH = BALL_PIT_FLOOR_RADIUS - 0.45;
 /** How far a ball lifts the dome round it, metres from its own edge. */
 const DRAPE = 0.45;
 /** How far over the balls' tops it lies, metres. */
 const OVER = 0.08;
+/** How much further up it goes over the middle of a ball than between two, metres: the bumps. */
+const BUMP = 0.14;
 const TEXTURE_SIZE = 512;
 
 export class FarHeap {
@@ -79,6 +82,7 @@ export class FarHeap {
 
   /** Lays it over the balls as they lie now, and has them painted again. */
   lay(): void {
+    this.sortByPlace();
     const geometry = this.mesh.geometry;
     const position = geometry.getAttribute('position') as BufferAttribute;
     const uv = geometry.getAttribute('uv') as BufferAttribute;
@@ -92,7 +96,7 @@ export class FarHeap {
       // Smoothed over its neighbours: a heap, not a row of steps.
       let y = 0;
       for (let k = 0; k < 6; k += 1) y += this.heightAt(x + Math.sin(k * (Math.PI / 3)) * DRAPE, z + Math.cos(k * (Math.PI / 3)) * DRAPE) / 6;
-      position.setXYZ(v, x, y, z);
+      position.setXYZ(v, x, y + BUMP * this.overBall(x, z), z);
       uv.setXY(v, x / (2 * REACH) + 0.5, 0.5 - z / (2 * REACH));
     }
     position.needsUpdate = true;
@@ -103,19 +107,53 @@ export class FarHeap {
     this.map.needsUpdate = true;
   }
 
+  /** The balls by where they lie, in squares as wide as {@link heightAt} looks: it asks nine of them, not 1100 balls. */
+  private readonly squares = new Map<number, number[]>();
+
+  private sortByPlace(): void {
+    this.squares.clear();
+    for (let i = 0; i < this.balls.length; i += 3) {
+      const square = this.squareOf(this.balls[i]!, this.balls[i + 2]!);
+      const there = this.squares.get(square);
+      if (there) there.push(i);
+      else this.squares.set(square, [i]);
+    }
+  }
+
+  private squareOf(x: number, z: number, dx = 0, dz = 0): number {
+    const wide = this.radius + DRAPE;
+    return (Math.floor(x / wide) + dx + 512) * 1024 + Math.floor(z / wide) + dz + 512;
+  }
+
+  private near(x: number, z: number, each: (top: number, away: number) => void): void {
+    const balls = this.balls;
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        for (const i of this.squares.get(this.squareOf(x, z, dx, dz)) ?? []) each(balls[i + 1]! + this.radius, Math.hypot(balls[i]! - x, balls[i + 2]! - z));
+      }
+    }
+  }
+
   /** Over every ball near here, or the bowl where there is none. */
   private heightAt(x: number, z: number): number {
-    const balls = this.balls;
-    const reach = this.radius + DRAPE;
     let top = -BALL_PIT_DEPTH + (ballPitInsideAt(Math.hypot(x, z)) || 0);
-    // A ball on its way through the air is not the heap.
-    const most = BALL_PIT_WALL_HEIGHT + 2;
-    for (let i = 0; i < balls.length; i += 3) {
-      const dx = balls[i]! - x, dz = balls[i + 2]! - z;
-      const y = balls[i + 1]! + this.radius;
-      if (y > top && y < most && dx * dx + dz * dz < reach * reach) top = y;
-    }
+    this.near(x, z, (y, away) => {
+      // A ball on its way through the air is not the heap.
+      if (y > top && y < BALL_PIT_WALL_HEIGHT + 2 && away < this.radius + DRAPE) top = y;
+    });
     return top + OVER;
+  }
+
+  /** How nearly over the middle of the topmost ball here this is: 1 there, 0 at its edge. */
+  private overBall(x: number, z: number): number {
+    let top = -Infinity;
+    let over = 0;
+    this.near(x, z, (y, away) => {
+      if (y <= top || y > BALL_PIT_WALL_HEIGHT + 2 || away >= this.radius) return;
+      top = y;
+      over = 1 - away / this.radius;
+    });
+    return over;
   }
 
   private paint(): HTMLCanvasElement {
@@ -126,21 +164,15 @@ export class FarHeap {
     const balls = this.balls;
     const scale = TEXTURE_SIZE / (2 * REACH);
     const r = this.radius * scale;
-    const dot = (x: number, y: number, size: number, colour: string): void => {
-      ctx.fillStyle = colour;
-      ctx.beginPath();
-      ctx.arc(x, y, size, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    // From the bottom up, so the ones on top are on top.
+    const stamps = this.colours.map((colour) => stampOf(colour, r));
+    // From the bottom up, so the ones on top are on top. The gaps between them
+    // first: seen from the side the balls hide those, so they are a ball in shade.
     const order = Array.from({ length: balls.length / 3 }, (_, i) => i).sort((a, b) => balls[a * 3 + 1]! - balls[b * 3 + 1]!);
-    // Seen from the side the balls hide the gaps between them: filled here with their own colours.
-    for (const i of order) dot((balls[i * 3]! + REACH) * scale, (balls[i * 3 + 2]! + REACH) * scale, r * 1.5, hexToCss(this.colours[i % this.colours.length]!));
-    for (const i of order) {
-      const x = (balls[i * 3]! + REACH) * scale;
-      const y = (balls[i * 3 + 2]! + REACH) * scale;
-      dot(x, y, r, hexToCss(PALETTE.ink));
-      dot(x, y, r * 0.86, hexToCss(this.colours[i % this.colours.length]!));
+    for (const part of ['shade', 'ball'] as const) {
+      for (const i of order) {
+        const stamp = stamps[i % stamps.length]![part];
+        ctx.drawImage(stamp, (balls[i * 3]! + REACH) * scale - stamp.width / 2, (balls[i * 3 + 2]! + REACH) * scale - stamp.height / 2);
+      }
     }
     return canvas;
   }
@@ -150,4 +182,32 @@ export class FarHeap {
     this.material.dispose();
     this.map.dispose();
   }
+}
+
+/** A ball of this colour, `r` pixels in radius, as it looks from above: its rim turning away into shade, its top catching the light; and the shade about it. */
+function stampOf(colour: number, r: number): { readonly ball: HTMLCanvasElement; readonly shade: HTMLCanvasElement } {
+  const lit = new Color(colour);
+  const ink = new Color(PALETTE.ink);
+  const dots = (reach: number, rounds: readonly (readonly [size: number, colour: Color])[]): HTMLCanvasElement => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = Math.ceil(r * reach * 2) + 2;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('ballPitFar: no 2D canvas');
+    for (const [size, tone] of rounds) {
+      ctx.fillStyle = tone.getStyle();
+      ctx.beginPath();
+      ctx.arc(canvas.width / 2, canvas.height / 2, r * size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return canvas;
+  };
+  return {
+    ball: dots(1, [
+      [1, lit.clone().lerp(ink, 0.92)],
+      [0.85, lit.clone().lerp(ink, 0.25)],
+      [0.7, lit],
+      [0.3, lit.clone().lerp(new Color(0xffffff), 0.15)],
+    ]),
+    shade: dots(1.2, [[1.2, lit.clone().lerp(ink, 0.45)]]),
+  };
 }
