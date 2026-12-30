@@ -28,6 +28,9 @@ TIME AND RANGE: see beside the numbers.
 - Layout, railway and path graph are each judged on the ground as they would shape it, and
   refused naming the place if too steep. After the paths: the Rail Race's rings are laid again over the
   finished ground, and the race platform and the Sky Cruiser's height asked again.
+- **No path for nothing**: the network's needless paths are taken up and stubs cut off
+  (`withoutNeedlessPaths`, `needlessRibbons.ts`), so the three rules that were only reported while solving
+  (#1259, #1269) now refuse a park. Slits of grass between paths are paved (`lawnScraps.ts`).
 - A park file records the hills it was made for (`measures.hills`).
 
 ## Measures proved red (on a solved park)
