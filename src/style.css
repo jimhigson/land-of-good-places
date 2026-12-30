@@ -4383,6 +4383,10 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   cursor: pointer;
 }
 
+.charcreate-draw[hidden] {
+  display: none;
+}
+
 /* A finger gets the phone's own keyboard. */
 @media (hover: none) and (pointer: coarse) {
   .name-letters {
@@ -4424,8 +4428,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 }
 
 /* The one kit with a name on it. */
-.charcreate-swatch--named,
-.charcreate--scene .charcreate-swatch--named {
+.charcreate-swatches .charcreate-swatch.charcreate-swatch--named {
   width: auto;
   padding: 0 1.25rem;
   font: inherit;
@@ -4436,7 +4439,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
    ten digits beside it in two lines. */
 .charcreate-number {
   display: grid;
-  grid-template-columns: auto repeat(5, minmax(2.75rem, 3.75rem));
+  grid-template-columns: auto repeat(5, minmax(0, 3.75rem));
   gap: 0.5rem;
   justify-content: center;
   padding: 0.25rem 0;
@@ -4446,10 +4449,10 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   grid-row: 1 / span 2;
   display: grid;
   place-items: center;
-  width: 4.5rem;
+  width: 3.75rem;
   border: 0.1875rem solid var(--lgp-ink);
   border-radius: 1rem;
-  font-size: 2.25rem;
+  font-size: 1.875rem;
   font-weight: 900;
 }
 
@@ -5110,6 +5113,10 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
   .charcreate--scene .charcreate-tabpanel > .charcreate-section:has(.charcreate-number) {
     flex: none;
+  }
+
+  .charcreate--scene .charcreate-number {
+    grid-template-columns: auto repeat(5, 2.75rem);
   }
 }
 

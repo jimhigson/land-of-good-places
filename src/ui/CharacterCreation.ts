@@ -956,6 +956,7 @@ export class CharacterCreation {
       this.shirtKind = kind;
       outfitSection.hidden = isFootball(kind);
       kitSection.hidden = numberSection.hidden = !isFootball(kind);
+      draw.hidden = isFootball(kind);
       this.numberPad.close();
       this.refreshPreview('body');
     });
@@ -967,6 +968,8 @@ export class CharacterCreation {
     draw.className = 'charcreate-draw';
     draw.innerHTML = `${iconSvg('brush')}<span>Draw a T-shirt</span>`;
     draw.addEventListener('click', () => this.drawShirt(container, mine));
+    // Its place is wanted for the kits and the number.
+    draw.hidden = isFootball(this.shirtKind);
     shirtSection.append(draw);
 
     // Skirt -------------------------------------------------------------------
