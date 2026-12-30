@@ -17,6 +17,7 @@ import { spellWithButtons } from './spellWithButtons';
 import { OptionCarousel } from './OptionCarousel';
 import { clothesOf, type KidLook } from '../entities/kidLook';
 import { iconSvg, type IconName } from '../core/icons';
+import { openDrawShirt } from '../drawShirt/openDrawShirt';
 
 /**
  * The character creator: name, skin tone, hair colour and style, eye colour,
@@ -247,6 +248,8 @@ const SHIRT_OPTIONS: Readonly<Record<ShirtKind, string>> = {
   ferris: 'Space wheel',
   football: 'Football',
   lionesses: 'Lionesses',
+  // The joiner keeps it from being broken after its hyphen.
+  mine: 'My T-\u2060shirt',
 };
 const SHIRTS = (Object.keys(SHIRT_OPTIONS) as ShirtKind[]).map((value): Choice<ShirtKind> => ({ value, label: SHIRT_OPTIONS[value], glyph: 'shirt' }));
 
@@ -486,7 +489,7 @@ function tabPicture(id: TabId, look: KidLook): IconThing | null {
 
 /** `shirt` by itself, in the colours she would wear it in. */
 function shirtPicture(look: KidLook, shirt: ShirtKind): IconThing {
-  return { kind: 'shirt', shirt, kit: look.clothes.kit ?? 'redWhite', colour: look.outfit, sleeves: look.outfitArms };
+  return { kind: 'shirt', shirt, kit: look.clothes.kit ?? 'redWhite', colour: look.outfit, sleeves: look.outfitArms, drawing: look.clothes.drawing ?? '' };
 }
 
 /**
@@ -584,6 +587,7 @@ export class CharacterCreation {
   private readonly shown: {
     update(choice: PreviewChoice, focus?: PreviewFocus): void;
     setResting(focus: PreviewFocus): void;
+    lookUp(): void;
   };
   /** Whether the room is the picture and this is only the buttons along the bottom. */
   private readonly inScene: boolean;
@@ -926,6 +930,7 @@ export class CharacterCreation {
         this.outfitArmsColour = armsColour;
         this.refreshPreview('body');
       },
+      (show) => (this.showOutfitColour = show),
     );
     // A football shirt's colours are its own: the one comes in several kits, the Lionesses' in theirs.
     outfitSection.hidden = isFootball(this.shirtKind);
@@ -939,6 +944,13 @@ export class CharacterCreation {
     });
     shirtSection.classList.add('charcreate-shirts');
     this.pictureChoices(shirtSection, SHIRTS, shirtPicture);
+    const mine = shirtSection.querySelectorAll<HTMLButtonElement>('.charcreate-style-btn')[SHIRTS.findIndex(({ value }) => value === 'mine')]!;
+    const draw = document.createElement('button');
+    draw.type = 'button';
+    draw.className = 'charcreate-draw';
+    draw.innerHTML = `${iconSvg('brush')}<span>Draw a T-shirt</span>`;
+    draw.addEventListener('click', () => this.drawShirt(container, mine));
+    shirtSection.append(draw);
 
     // Skirt -------------------------------------------------------------------
     const skirtColourSection = this.buildSwatchSection('Skirt colour', SKIRT_SWATCHES, this.skirtColour, (colour) => {
@@ -1292,6 +1304,8 @@ export class CharacterCreation {
     swatches: readonly Swatch[],
     initial: number,
     onPick: (colour: number, armsColour: number) => void,
+    /** Given the way to show a colour chosen somewhere else. */
+    onBuilt?: (show: (colour: number) => void) => void,
   ): HTMLElement {
     const section = document.createElement('div');
     section.className = 'charcreate-section';
@@ -1366,6 +1380,16 @@ export class CharacterCreation {
       onOpenChange: (open) => {
         for (const button of buttons) button.hidden = open;
       },
+    });
+    onBuilt?.((colour) => {
+      current = colour;
+      const curated = buttons[swatches.findIndex((swatch) => swatch.colour === colour && swatch.armsColour === undefined)];
+      if (curated) return selectCurated(curated);
+      for (const other of buttons) {
+        other.dataset.selected = 'false';
+        other.setAttribute('aria-pressed', 'false');
+      }
+      picker.setSelected(true);
     });
     // Starts selected when the field's starting colour is not one of the
     // curated presets at all — e.g. a save file carrying an earlier custom
@@ -1474,11 +1498,34 @@ export class CharacterCreation {
     });
   }
 
+  private showOutfitColour: (colour: number) => void = () => {};
+
+  /** Off to draw on her own T-shirt, and back with it on: `mine` is its button. */
+  private drawShirt(container: HTMLElement, mine: HTMLButtonElement): void {
+    void openDrawShirt(container, {
+      cloth: this.outfitColour,
+      look: () => this.previewed(),
+      mayOpen: () => !this.closed,
+      onDone: (cloth) => {
+        if (cloth !== this.outfitColour) {
+          this.outfitColour = this.outfitArmsColour = cloth;
+          this.showOutfitColour(cloth);
+        }
+        mine.click();
+        this.refreshPreview('drawing');
+        // Until she presses anything: the press is the screen's as well.
+        const listening = { capture: true, signal: AbortSignal.timeout(3000) };
+        for (const kind of ['pointerdown', 'keydown', 'click', 'focusin']) window.addEventListener(kind, () => this.shown.lookUp(), listening);
+      },
+    });
+  }
+
   /** What she has on, as chosen here; the name being typed is the one on her back. */
   private get clothes(): KidClothes {
     const { shirtKind, footballKit, bottomKind, skirtColour } = this;
     const name = this.nameInput?.value ?? gameStore.get().player.name;
-    return clothesOf({ name, shirtKind, footballKit, bottomKind, skirtColour });
+    const { shirtDesigns, shirtDesign } = gameStore.get().player;
+    return clothesOf({ name, shirtKind, footballKit, bottomKind, skirtColour, shirtDesigns, shirtDesign });
   }
 
   /**
@@ -1715,13 +1762,18 @@ export class CharacterCreation {
    * what it is about and the preview camera goes there, then drifts back.
    */
   private refreshPreview(focus: PreviewFocus = 'all'): void {
+    this.shown.update(this.previewed(), focus);
+    this.refreshPictures();
+  }
+
+  private previewed(): PreviewChoice {
     // What she has on that this screen does not change — her face paint and
     // the keyring on her bag — shown as she wears them, since the wardrobe is
     // a picture of *her* (the face-paint stall's `playerLook` does the same).
     const state = this.wardrobe ? gameStore.get() : null;
     const keychain = state?.inventory.find((item) => item.uid === state.wornKeychainUid);
     const paint = state?.player.facePaint ?? null;
-    this.shown.update({
+    return {
       skin: this.skinColour,
       hair: this.hairColour,
       hairStyle: this.hairStyle,
@@ -1747,8 +1799,7 @@ export class CharacterCreation {
       keychainId: keychain?.id ?? '',
       facePaint: isFacePaintDesign(paint) ? paint : null,
       wheelchair: this.wheelchair,
-    }, focus);
-    this.refreshPictures();
+    };
   }
 
   /**

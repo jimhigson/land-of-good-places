@@ -3,7 +3,7 @@ import { interiorMaterial } from './parts';
 import {
   SHOP_RECESS_DEPTH,
   SHOP_SCALE,
-  SHOP_UNITS,
+  MALL_STALLS,
   shopForecourtRegion,
   shopGroupName,
   shopHasForecourt,
@@ -11,7 +11,7 @@ import {
 } from './layout';
 
 /**
- * Where the mall's seven shops go: for each an empty `Group` named `shop:<id>`
+ * Where the mall's stalls go: for each an empty `Group` named `shop:<id>`
  * at the unit's front-centre on the deck, facing into the room. `Shops` builds
  * into it.
  *
@@ -24,7 +24,7 @@ export class ShopUnits {
 
   /** Builds every unit straight into the floor group it belongs to. */
   constructor(floorGroups: readonly Group[]) {
-    for (const unit of SHOP_UNITS) {
+    for (const unit of MALL_STALLS) {
       const floor = floorGroups[unit.deck];
       if (!floor) continue;
 

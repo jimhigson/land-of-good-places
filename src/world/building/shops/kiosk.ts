@@ -4,9 +4,10 @@ import { MALL_STALL_PAINT, type StallPaint } from '../../../art/models/mallStall
 import { PALETTE } from '../../../core/palette';
 import type { ShopUnitDefinition } from '../layout';
 import { markSolid } from '../solidMarks';
+import { onRail } from './shirtPlaces';
 import type { ShopId } from './catalogue';
 import { TAU } from '../../../core/mathUtils';
-import { BACK_PANEL_FACE_Z, COUNTER_FRONT_Z, COUNTER_TOP, GRASS, GRASS_AT, SIGN_Z, SIGN_FOOT, WEIGHTS } from './stallSizes';
+import { BACK_PANEL_FACE_Z, COUNTER_FRONT_Z, COUNTER_TOP, EASEL, GRASS, GRASS_AT, SIGN_Z, SIGN_FOOT, SHIRTS_ON_RAIL, WEIGHTS } from './stallSizes';
 
 /**
  * # A stall as it is modelled
@@ -51,7 +52,13 @@ function eggs(): StallPiece[] {
   });
 }
 
-const PLANS: Readonly<Record<ShopId, Plan>> = {
+/** What the T-shirts on the rail are made of, left to right. */
+const CLOTHS = [PALETTE.markerSky, PALETTE.flowerYellow, PALETTE.blossomWhite];
+const PAINTS = [PALETTE.flowerRed, PALETTE.flowerYellow, PALETTE.leafMid, PALETTE.markerSky];
+const PAINT_AT = PAINTS.map((_, i) => at(-0.02 + i * 0.24, COUNTER_TOP, i % 2 === 0 ? 1.34 : 1.18));
+const JAR = at(-1.48, COUNTER_TOP, 1.2);
+
+const PLANS: Readonly<Record<ShopId | 'shirt', Plan>> = {
   toy: {
     standing: ['toy_post', 'toy_brick_white', 'toy_brick_pink', 'toy_mark_pink', 'toy_mark_white', 'toy_plinth', 'toy_chest', 'toy_lid', 'toy_strap'],
     roof: ['toy_shingles', 'toy_trim', 'toy_sign_post'],
@@ -89,6 +96,22 @@ const PLANS: Readonly<Record<ShopId, Plan>> = {
     standing: ['egg_post', 'egg_shell', ['egg_basket', at(...BASKET)], ['egg_weave', at(...BASKET)], ...eggs()],
     roof: ['egg_cloth', 'egg_beam', 'egg_pennants', 'egg_sign_post'],
   },
+  shirt: {
+    standing: [
+      'shirt_pencil_post',
+      'shirt_ferrule',
+      'shirt_rubber',
+      'shirt_run_pink',
+      'shirt_run_lemon',
+      'shirt_run_sky',
+      ['shirt_easel', at(EASEL.x, COUNTER_TOP, EASEL.z)],
+      ['shirt_jar', JAR],
+      ['shirt_brush', JAR],
+      ['shirt_bristle', JAR],
+      ...PAINT_AT.flatMap((stood, i): StallPiece[] => [['shirt_pot', stood], ['shirt_paint', stood, PAINTS[i]!]]),
+    ],
+    roof: ['shirt_rail', ...SHIRTS_ON_RAIL.xs.flatMap((_, i): StallPiece[] => [['shirt_flat', onRail(i), CLOTHS[i]!], ['shirt_peg', onRail(i)]])],
+  },
 };
 
 /** What is on a counter's front, on the front and behind. */
@@ -100,7 +123,7 @@ export const buildUnder = (unit: ShopUnitDefinition, pieces: readonly StallPiece
 
 /** One stall, all but its shopkeeper and what it sells, with `faces` on its sign (`signFaces.ts`). */
 export function buildKiosk(unit: ShopUnitDefinition, faces: readonly Mesh[]): Group {
-  const id = unit.id as ShopId;
+  const id = unit.id as ShopId | 'shirt';
   const plan = PLANS[id];
   const group = new Group();
   group.name = `kiosk:${unit.id}`;

@@ -24,8 +24,9 @@ import {
   ROOF_PAVILION_Z,
   roofTurretSpots,
   SHOP_SCALE,
-  SHOP_UNITS,
+  MALL_STALLS,
   HALL_DECK,
+  LIFT_FRONT,
   MALL_DECK,
   TOILET_DECK,
   TOILET_ROOM,
@@ -542,12 +543,17 @@ function buildBenches(deck: number, spots: readonly BenchSpot[]): InstancedMesh 
  * nobody has got to them yet. That is a backlog, not a rule.
  */
 export function keepOutsFor(deck: number): KeepOut[] {
-  const blocked: KeepOut[] = [
-    // The stairs pad and the lane in front of it.
-    // The lift lobby, on the east wall. Every floor has one, because the lift
-    // is the only way between them.
-    { x: INTERIOR_HALF_X - 2, z: 5, radius: 4 },
-  ];
+  const blocked: KeepOut[] = [];
+  if (deck === MALL_DECK) {
+    // All of the lift's front, with half a bench round it.
+    const { minX, maxX, minZ, maxZ } = LIFT_FRONT;
+    blocked.push({ x: (minX + maxX) / 2, z: (minZ + maxZ) / 2, radius: Math.hypot(maxX - minX, maxZ - minZ) / 2 + BENCH_LENGTH / 2 });
+  } else {
+    // Meant for the lift's lobby, and on the wall opposite it: the lift moved to
+    // the west wall. The banquet reaches where it should be, and the roof's
+    // planting is laid out round it.
+    blocked.push({ x: INTERIOR_HALF_X - 2, z: 5, radius: 4 });
+  }
 
   // **A disc for the roundel only on a floor that has a roundel, and one for
   // the front door only on the floor the front door is on** (issue #449).
@@ -617,7 +623,7 @@ export function keepOutsFor(deck: number): KeepOut[] {
     });
   }
 
-  for (const unit of SHOP_UNITS) {
+  for (const unit of MALL_STALLS) {
     if (unit.deck !== deck) continue;
     blocked.push(...shopKeepOut(unit));
   }

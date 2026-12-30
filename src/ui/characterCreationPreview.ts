@@ -19,7 +19,8 @@ import { PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
 import { CloseUp } from '../art/closeUp';
-import { isFootball } from '../art/models/shirts';
+import { DRAWN } from '../art/models/drawnShirt';
+import { isFootball, TORSO } from '../art/models/shirts';
 import { createKid, type KidClothes, type KidHandle } from '../art/models/kid';
 import { WHEELCHAIR_GLB } from '../art/models/wheelchair';
 import { TRAILING_HAIR_STYLES } from '../art/models/hair';
@@ -161,8 +162,11 @@ const RESTING_FOCUS: Readonly<Record<PreviewFraming, PreviewFocus>> = {
  * *front* of the child, in plain sight from the same dead-on view every other
  * close-up already uses, so it is simply a tighter, lower box (see
  * {@link CharacterPreview.boxFor}).
+ *
+ * `drawing` is what she has drawn on her own T-shirt, just drawn: opened on, not
+ * travelled to, with her standing still for it.
  */
-export type PreviewFocus = 'all' | 'head' | 'hair' | 'face' | 'body' | 'backpack' | 'feet' | 'pet';
+export type PreviewFocus = 'all' | 'head' | 'hair' | 'face' | 'body' | 'drawing' | 'backpack' | 'feet' | 'pet';
 
 /**
  * Where the camera sits relative to whatever it is framing: dead in front, and
@@ -199,6 +203,7 @@ const FOCUS_MARGIN: Readonly<Record<PreviewFocus, number>> = {
   hair: 1.18,
   face: 1.24,
   body: 1.14,
+  drawing: 1.1,
   // A bag on a back seen three-quarters on is a small subject with a whole
   // child beside it; the margin keeps her shoulder in shot for scale.
   backpack: 1.2,
@@ -228,6 +233,8 @@ const FACE_AIM_LIFT = 0.06;
 
 /** Seconds a framing is held after the last change before easing back to `all`. */
 const FOCUS_HOLD_SECONDS = 2.4;
+/** What shut the drawing screen does not end the look at the drawing, seconds. */
+const DEAF_SECONDS = 0.25;
 
 /**
  * How briskly the camera moves between framings, as an exponential-damping
@@ -568,6 +575,10 @@ export class PreviewStage {
     this.lookKey = `${choice.hairStyle}|${choice.hatId}|${wantsChair && chairHere}`;
     this.focus = focus;
     this.focusUntil = this.elapsed + FOCUS_HOLD_SECONDS;
+    if (focus === 'drawing') {
+      this.framed = false;
+      this.rockPhase = this.tailShow = this.backShow = this.nameShow = 0;
+    }
     this.trailingHair = TRAILING_HAIR_STYLES.includes(choice.hairStyle);
 
     const group = new Group();
@@ -661,6 +672,13 @@ export class PreviewStage {
     this.focus = focus;
   }
 
+  /** Something was pressed: enough of her drawing close up. Straight back to all that is chosen from. */
+  lookUp(): void {
+    if (this.focus !== 'drawing' || this.focusUntil - this.elapsed > FOCUS_HOLD_SECONDS - DEAF_SECONDS) return;
+    this.focus = this.resting;
+    this.framed = false;
+  }
+
   /**
    * One frame of her: the turntable, the hair it swings, the keyring's dangle
    * and her face — everything but the camera ({@link aimCamera}) and the
@@ -739,7 +757,7 @@ export class PreviewStage {
 
     const amplitude = this.rockAmplitude + (TAIL_ROCK_AMPLITUDE - this.rockAmplitude) * this.tailShow;
     const rate = ROCK_RATE + (TAIL_ROCK_RATE - ROCK_RATE) * this.tailShow;
-    this.rockPhase += dt * rate;
+    if (this.focus !== 'drawing') this.rockPhase += dt * rate;
 
     this.group.rotation.y =
       TAIL_TURN * this.tailShow +
@@ -968,6 +986,15 @@ export class PreviewStage {
         // containing the head is as wide as the whole character and "clothes
         // colour" would barely zoom at all.
         const torso = kid.root.getObjectByName('torso');
+        if (focus === 'drawing' && torso) {
+          box = this.atRest((drawn) => {
+            for (const side of [-1, 1]) {
+              for (const y of [DRAWN.top, DRAWN.top - DRAWN.high]) drawn.expandByPoint(torso.localToWorld(new Vector3((side * DRAWN.wide) / 2 / TORSO.x, y - TORSO.y, DRAWN.front)));
+            }
+          });
+          this.boxes.set(focus, box);
+          return box;
+        }
         box = this.measure(
           ...(torso ? [torso] : []),
           kid.limbs.leftArm,
@@ -1168,6 +1195,11 @@ export class CharacterPreview {
   /** See {@link PreviewStage.update}. */
   update(choice: PreviewChoice, focus?: PreviewFocus): void {
     this.stage.update(choice, focus);
+  }
+
+  /** See {@link PreviewStage.lookUp}. */
+  lookUp(): void {
+    this.stage.lookUp();
   }
 
   /** See {@link PreviewStage.setResting}. */

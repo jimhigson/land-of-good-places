@@ -942,6 +942,14 @@ export const CASTLE_LIFT_ALCOVE = { wallX: LIFT_WALL_X, wallZ: LIFT_DOOR_Z, yaw:
 /** How far back from the doors the call panel still appears. */
 export const LIFT_LOBBY_REACH = 4;
 
+/**
+ * **The floor in front of the lift, that nothing stands on**: out from its doors
+ * for a child, two waiting behind her and their pets, and past them on both
+ * sides. Jim, of the T-shirt stall that stood 1.9 m from the doors, 29 December
+ * 2026: *"too close to the lift"*.
+ */
+export const LIFT_FRONT = rect(LIFT_WALL_X, LIFT_WALL_X + 6, LIFT_DOOR_MIN_Z - 3, LIFT_DOOR_MAX_Z + 3);
+
 // ------------------------------------------------------------------ ramps
 
 /**
@@ -1331,7 +1339,9 @@ export interface ShopUnitDefinition {
    * (`ui/thingIcon.ts`).
    */
   readonly showcase?: string;
-  /** Two of the things it sells, by catalogue id, painted either side of its name on the board over it. */
+  /** What its chip says, where that is not "See the …!". */
+  readonly chip?: string;
+  /** Two of the things it sells, by catalogue id (or `icon:` and a drawing of `core/icons.ts`), painted either side of its name on the board over it. */
   readonly pictures: readonly [string, string];
   /** The emoji its chip and panel fall back to where no picture can be drawn (no WebGL). */
   readonly glyph: IconName;
@@ -1534,7 +1544,7 @@ interface MarketRow {
 }
 
 /**
- * # Four along the back wall, three in front of them
+ * # Four along the back wall, four in front of them
  *
  * Jim, of a market of small stalls huddled in the middle (#446): *"Market
  * stalls are all clumped together in the middle of a large room — spread them
@@ -1546,18 +1556,20 @@ interface MarketRow {
  *
  * The front row stands half a pitch along from the back one, so from the aisle
  * you look through a gap and see another stall. South of it the front door, the
- * roundel and its planters have the floor.
+ * roundel and its planters have the floor. The two rows together are in the
+ * middle of the room: the front one's west end is as far from the side wall as
+ * the lift's front needs ({@link LIFT_FRONT}), and there is room to walk round
+ * both ends.
  */
 const MARKET_ROWS: readonly MarketRow[] = [
-  { z: MARKET_BACK_Z, yaw: FACE_SOUTH, cols: [-1.5, -0.5, 0.5, 1.5] },
-  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1, 0, 1] },
+  { z: MARKET_BACK_Z, yaw: FACE_SOUTH, cols: [-1.75, -0.75, 0.25, 1.25] },
+  { z: MARKET_FRONT_Z, yaw: FACE_SOUTH, cols: [-1.25, -0.25, 0.75, 1.75] },
 ];
 
 /**
  * Centre of the stall in column `col` of rank `row`, floor-local.
  *
- * Every rank is centred on the market's own mid-line, so a short rank sits
- * symmetrically against a long one instead of trailing off one end.
+ * The two ranks are centred on the market's own mid-line together.
  */
 export function marketCell(row: number, col: number): [number, number] {
   const rank = MARKET_ROWS[row];
@@ -1570,7 +1582,9 @@ export function marketCell(row: number, col: number): [number, number] {
  * gets which stall is a thing a six-year-old should be allowed an opinion
  * about, and it should be editable without touching any arithmetic.
  *
- * What she looks for hardest — pets and surprise eggs — is at the far corners.
+ * Pets are in the far corner; what she wears, hats and T-shirts, is side by
+ * side, and so is what she eats, at the end of the front row away from the
+ * roundel, whose planters would stand before the camera as she eats it.
  * Things to eat and the balloons are in the front row, which looks the way the
  * back row does, and not into the aisle — Jim, 27 December 2026: *"Rotate
  * candy floss and balloon stalls 180° so they more face the camera"*, and the
@@ -1579,11 +1593,12 @@ export function marketCell(row: number, col: number): [number, number] {
 const MARKET_PLAN: readonly (readonly [row: number, col: number])[] = [
   [0, 1], // toy
   [1, 0], // balloon
-  [1, 2], // candyFloss
-  [1, 1], // iceCream
+  [1, 3], // candyFloss
+  [1, 2], // iceCream
   [0, 2], // hat
   [0, 0], // stickerPet
-  [0, 3], // surpriseEgg
+  [1, 1], // surpriseEgg
+  [0, 3], // shirt
 ];
 
 function stall(index: number): { x: number; z: number; yaw: number } {
@@ -1616,6 +1631,18 @@ export const SHOP_UNITS: readonly ShopUnitDefinition[] = [
   { id: 'stickerPet', deck: MALL_DECK, ...stall(5), title: 'Stickers & Pets', sells: 'Pets', showcase: 'pet.bunny', pictures: ['pet.bunny', 'pet.kitten'], glyph: 'paw', accent: PALETTE.markerLemon },
   { id: 'surpriseEgg', deck: MALL_DECK, ...stall(6), title: 'Surprise Eggs', sells: 'Surprise Eggs', pictures: ['egg.surprise', 'egg.surprise'], glyph: 'egg', accent: PALETTE.flowerViolet },
 ];
+
+/**
+ * **Where she draws her own T-shirt** (Jim, 29 December 2026: *"a custom t-shirt
+ * stall in the mall"*). A stall like the others, that sells nothing: pressed, it
+ * opens the drawing screen (`shops/ShirtStall.ts`).
+ */
+export const SHIRT_STALL: ShopUnitDefinition = {
+  id: 'shirt', deck: MALL_DECK, ...stall(7), title: 'T-shirt stall', sells: 'T-shirts', pictures: ['icon:shirt', 'icon:brush'], glyph: 'brush', chip: 'Draw a T-shirt!', accent: PALETTE.markerSky,
+};
+
+/** Every stall that stands in the mall. */
+export const MALL_STALLS: readonly ShopUnitDefinition[] = [...SHOP_UNITS, SHIRT_STALL];
 
 /** Scene-graph name for a shop unit's anchor group. */
 export function shopGroupName(id: string): string {

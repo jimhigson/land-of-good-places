@@ -47,8 +47,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'ferrisCarParts.glb': 50,
   'ferrisKiosk.glb': 60,
   'ticketBooth.glb': 20,
-  // The mall's stalls: the frame all seven share, and what each has of its own.
-  'mallStalls.glb': 400,
+  // The mall's stalls: the frame all eight share, and what each has of its own.
+  'mallStalls.glb': 430,
   // The stall, its table and the carton sold there, and a heap of 54 chips, no two alike.
   'chipStall.glb': 104,
   // The three bottles of sauce there, fetched as she opens it.

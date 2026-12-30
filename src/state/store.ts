@@ -26,6 +26,7 @@ import type {
   HatColours,
 } from './types';
 import { defaultGlassesColours } from './types';
+import { DESIGN_COUNT } from './shirtDrawing';
 import type { IconName } from '../core/icons';
 
 /**
@@ -555,9 +556,16 @@ class GameStore {
    * the developer's way to see her in one on any deep link (`main.ts`).
    * Her model is built from it, so it must be set before the park is.
    */
-  /** `?shirt=` and `?skirt=` (`main.ts`): what she has on, for a link typed by a developer. */
-  setClothes(clothes: Partial<Pick<PlayerState, 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour'>>): void {
+  /** `?shirt=` and `?skirt=` (`main.ts`): what she has on, for a link typed by a developer. And the T-shirt she has just drawn. */
+  setClothes(clothes: Partial<Pick<PlayerState, 'shirtKind' | 'footballKit' | 'bottomKind' | 'skirtColour' | 'outfitColour' | 'outfitArmsColour'>>): void {
     Object.assign(this.state.player, clothes);
+    this.notify();
+  }
+
+  /** What she has drawn on her own T-shirts, packed, and which of them she wears. */
+  setShirtDesigns(designs: readonly string[], worn: number): void {
+    this.state.player.shirtDesigns = designs;
+    this.state.player.shirtDesign = worn;
     this.notify();
   }
 
@@ -1186,6 +1194,8 @@ class GameStore {
       if (p.bottomKind !== undefined) next.player.bottomKind = p.bottomKind;
       if (p.skirtColour !== undefined) next.player.skirtColour = p.skirtColour;
       if (p.hatColours !== undefined) next.player.hatColours = p.hatColours;
+      if (p.shirtDesigns !== undefined) next.player.shirtDesigns = p.shirtDesigns;
+      if (p.shirtDesign !== undefined) next.player.shirtDesign = p.shirtDesign;
       if (p.eyeColour !== undefined) next.player.eyeColour = p.eyeColour;
       if (p.backpackKind !== undefined) next.player.backpackKind = p.backpackKind;
       if (p.backpackColour !== undefined) next.player.backpackColour = p.backpackColour;
@@ -1365,6 +1375,8 @@ function createInitialState(): GameState {
       bottomKind: 'plain',
       skirtColour: PALETTE.flowerViolet,
       hatColours: {},
+      shirtDesigns: Array.from({ length: DESIGN_COUNT }, () => ''),
+      shirtDesign: 0,
       eyeColour: PALETTE.iris,
       backpackKind: 'satchel',
       backpackColour: PALETTE.backpack,
