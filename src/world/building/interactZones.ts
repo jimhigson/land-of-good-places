@@ -19,7 +19,7 @@ import {
   LIFT_STAND_X,
   SHOP_PICK_RADIUS,
   SHOP_SCALE,
-  SHOP_UNITS,
+  MALL_STALLS,
   TOILET_DECK,
   TOILET_STAND_X,
   TOILET_STAND_Z,
@@ -260,7 +260,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // child nothing about which one she was standing at. The words come from the
   // shop's own definition (`unit.sells`), so a new stall arrives with its own
   // prompt and there is no list here to forget to update.
-  for (const unit of SHOP_UNITS) {
+  for (const unit of MALL_STALLS) {
     if (state.shopRests(unit.id)) continue;
     const [counterX, counterZ] = shopLocalToBuilding(unit, 0, COUNTER_Z * SHOP_SCALE);
     const [standX, standZ] = shopLocalToBuilding(unit, 0, SHOP_STAND_Z);
@@ -280,8 +280,8 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
           outline: [highlightObject(state.shopFront(unit.id))],
         },
         () => state.openShop(unit.id),
-        'bag',
-        `See the ${unit.sells.toLowerCase()}!`,
+        unit.chip ? unit.glyph : 'bag',
+        unit.chip ?? `See the ${unit.sells.toLowerCase()}!`,
         // The chip shows what the shop sells, as itself: the Ice Cream
         // counter's chip is our ice cream (`ui/thingIcon.ts`).
         () => (unit.showcase ? catalogueThing(unit.showcase) : null) ?? firstOnSale(unit.id),

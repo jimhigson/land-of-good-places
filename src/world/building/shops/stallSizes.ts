@@ -71,7 +71,7 @@ export const SIGN_POST_X = BOARD_WIDTH * 0.32;
 export const PARASOL = { z: 0.2, rim: 2.04, x: 1.64, deep: 1.12 } as const;
 
 /** How far forward each stall's sign stands. */
-export const SIGN_Z = { toy: POST_Z, balloon: POST_Z, candyFloss: PARASOL.z, iceCream: 0.37, hat: -0.3, stickerPet: POST_Z, surpriseEgg: 0.62 } as const;
+export const SIGN_Z = { toy: POST_Z, balloon: POST_Z, candyFloss: PARASOL.z, iceCream: 0.37, hat: -0.3, stickerPet: POST_Z, surpriseEgg: 0.62, shirt: POST_Z } as const;
 
 // ------------------------------------------------------- what the goods stand on
 
@@ -103,3 +103,10 @@ export const BALLOON_ROWS = [
   { x: -0.6, z: SHELF_Z, apart: 0.9, top: SHELF_TOP + 0.24 },
 ] as const;
 export const WEIGHTS = BALLOON_ROWS.flatMap(({ x, z, apart, top }) => [-0.5, 0.5].map((i) => ({ x: x + i * apart, z, top })));
+
+/** The T-shirt stall's: the rail and the T-shirts pegged along it, the necks of which are here. */
+export const SHIRT_RAIL_Y = 2;
+export const SHIRTS_ON_RAIL = { y: 1.9, xs: [-1.13, -0.28, 0.57] } as const;
+export const SHIRT_THICK = 0.05;
+/** Its easel on the counter: how far its top is back for its height, and what a T-shirt stands on. */
+export const EASEL = { x: -0.85, z: 1.14, lean: 0.17, ledge: 0.13 } as const;

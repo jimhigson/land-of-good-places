@@ -40,6 +40,8 @@ import {
   insideInterior,
   INTERIOR_DOOR_MAX_X,
   INTERIOR_DOOR_MIN_X,
+  LIFT_DOOR_MAX_Z,
+  LIFT_DOOR_MIN_Z,
   TOP_DECK,
 } from './layout';
 
@@ -221,7 +223,7 @@ function bannerRun(deck: number, anchors: readonly WallAnchor[]): InstancedMesh 
   // with their own list of wall positions, is exactly how the 3D Artist ended
   // up with forty sconces inside their own tapestries.
   const spots = betweenNeighbours(anchors).filter(
-    (spot) => !isTapestryBay(deck, spot.x, spot.z),
+    (spot) => !isTapestryBay(deck, spot.x, spot.z) && !overLift(spot),
   );
   if (spots.length === 0) return null;
 
@@ -262,6 +264,9 @@ function bannerRun(deck: number, anchors: readonly WallAnchor[]): InstancedMesh 
   banners.instanceMatrix.needsUpdate = true;
   return banners;
 }
+
+/** On the lift's wall, where its doors and its dial are. */
+const overLift = ({ z, out }: WallAnchor): boolean => out.x > 0 && z > LIFT_DOOR_MIN_Z - 1 && z < LIFT_DOOR_MAX_Z + 1;
 
 /**
  * Midpoints between neighbouring anchors on the same wall, every other gap.
@@ -474,7 +479,7 @@ function paintings(deck: number, anchors: readonly WallAnchor[], rng: Rng): Grou
   // exists.
   const spots = betweenNeighbours(anchors)
     .filter((_, index) => index % 3 === 1)
-    .filter((spot) => !isTapestryBay(deck, spot.x, spot.z));
+    .filter((spot) => !isTapestryBay(deck, spot.x, spot.z) && !overLift(spot));
   const subjects: readonly CastlePainting[] = ['lady', 'dragon', 'knight'];
 
   spots.slice(0, 3).forEach((spot, index) => {
