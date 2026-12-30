@@ -134,13 +134,13 @@ interface Stood {
 const watchPets = (page: Page): Promise<void> =>
   page.evaluate(async () => {
     const terrain = '/src/world/terrain.ts';
-    const { terrainHeight } = await import(terrain);
+    const { altitudeAt } = await import(terrain);
     const seen = window as unknown as { game: any; petsBefore: Stood[]; petsAfter: Stood[] | null };
     let during = false;
     const look = (): void => {
       if (seen.game.selfie) during = true;
       else {
-        const now = seen.game.parade.companions.filter((pet: any) => !pet.waiting).map((pet: any) => ({ uid: pet.uid, up: pet.root.position.y - terrainHeight(pet.root.position.x, pet.root.position.z), scale: pet.root.scale.y }));
+        const now = seen.game.parade.companions.filter((pet: any) => !pet.waiting).map((pet: any) => ({ uid: pet.uid, up: altitudeAt(pet.root.position.x, pet.root.position.y, pet.root.position.z), scale: pet.root.scale.y }));
         if (!during) seen.petsBefore = now;
         else {
           seen.petsAfter = now;
@@ -322,7 +322,10 @@ try {
     const walker = await page.evaluate(async (broken) => {
       const { game } = window as unknown as { game: any };
       const { npcs } = game.world;
-      if (broken === 'walkers') npcs.makeRoom = () => {};
+      if (broken === 'walkers') {
+        npcs.makeRoom = () => {};
+        npcs.inTheWay = null;
+      }
       const tallest = npcs.all.reduce((a: any, b: any) => (b.drawnTop > a.drawnTop ? b : a));
       const { face, photoLens, up } = game.selfie;
       const at = face.clone().lerp(photoLens.position, 0.75).addScaledVector(up, game.player.position.distanceTo(face) * -1);
@@ -332,7 +335,7 @@ try {
       const commit = crowd.commit.bind(crowd);
       const seen = { small: 0, whole: 0 };
       crowd.commit = (one: any) => {
-        if (one === member) one.root.scale.y < 0.01 ? (seen.small += 1) : (seen.whole += 1);
+        if (one === member) one.root.scale.y < 0.01 ? (seen.small += 1) : (seen.whole += 1); // flat-ok: her size, not a height
         commit(one);
       };
       for (let i = 0; i < 10; i += 1) await new Promise(requestAnimationFrame);
@@ -392,6 +395,8 @@ try {
       expect(!(across > 0.02 && up > 0.02), `${name}: ${pet.uid} is over her face by ${across.toFixed(2)} by ${up.toFixed(2)}`);
     }
     const saving = page.waitForEvent('download', { timeout: WAIT_MS });
+    // Where something fails before it is waited for, that is what to say.
+    saving.catch(() => {});
     const save = page.locator('.selfie-button', { hasText: 'Save' });
     if (touch) await save.tap();
     else await save.click();
@@ -457,9 +462,9 @@ try {
     expect(stood.length > 0, `${name}: no pet was standing anywhere before it, so this proves nothing about where they are after`);
     for (const pet of stood) {
       const is = now.find((one) => one.uid === pet.uid);
-      // It has had the park to wander about in meanwhile (`petWander.ts`): on the ground, at its own size.
+      // It has had the park to wander about in meanwhile (`petWander.ts`): on the ground or in a hop off it, at its own size.
       const moved = is ? Math.abs(is.up - pet.up) : Infinity;
-      expect(!!is && moved < 0.6 && Math.abs(is.scale - pet.scale) < 0.1, `${name}: ${pet.uid} is ${moved.toFixed(2)} m higher or lower over the ground than before the selfie, at ${is?.scale.toFixed(2)} its size`);
+      expect(!!is && moved < 1.5 && Math.abs(is.scale - pet.scale) < 0.1, `${name}: ${pet.uid} is ${moved.toFixed(2)} m higher or lower over the ground than before the selfie, at ${is?.scale.toFixed(2)} its size`);
     }
     expect(saves === 1, `${name}: ${saves} files saved by one Save`);
 
@@ -663,6 +668,8 @@ try {
   expect(!(await taking(page)), 'Keeb-Kerb: LB took a selfie');
   await context.close();
   if (failures.length === 0) console.log('check:selfie — asleep there is no button, and LB in Keeb-Kerb is its own');
+} catch (error) {
+  failures.push(`stopped there — ${String(error).split('\n')[0]}`);
 } finally {
   await browser.close().catch(() => {});
 }

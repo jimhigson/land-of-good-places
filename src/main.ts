@@ -473,7 +473,7 @@ type DeepLink =
    * her in the park.
    */
   | { readonly kind: 'map'; readonly spawn: DebugSpawnParams | null }
-  /** `/selfie` — the park, with a selfie being taken as it opens (#1072); `pos` and `facing` as `/map` has them. */
+  /** `/selfie` — the park, with her holding the phone up for a selfie as it opens (#1072), waiting for the shutter; `pos` and `facing` as `/map` has them. */
   | { readonly kind: 'selfie'; readonly spawn: DebugSpawnParams | null }
   /** `/eat?food=ice.rainbowTriple`, `/eat?food=chips&sauce=kms` — in the park, eating it, over and over; `pos` and `facing` as `/map` has them. */
   | { readonly kind: 'eat'; readonly food: string; readonly sauce: Squeezes; readonly spawn: DebugSpawnParams | null }
@@ -2071,7 +2071,7 @@ async function finishLaunch(
           const show = params.get('show');
           if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
         }
-        // `/rollercoaster?selfie=1`, or any other ride: once she is well on it, she takes a selfie.
+        // `/rollercoaster?selfie=1`, or any other ride: once she is well on it, she holds the phone up for a selfie, and waits for the shutter.
         if (new URLSearchParams(location.search).get('selfie') === '1') game.selfieSoon(3);
         const boarded = game.miniGames.boardRide?.(deepLink.stallId) ?? false;
         const opened = boarded || game.miniGames.open(deepLink.stallId);
