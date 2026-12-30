@@ -36,11 +36,11 @@ export const hallLight = {
   to: shared(new Matrix4()),
   /** x, y: half its length and half its width, to just inside the walls' outer face and just past their inner one. z: how thick the end walls are. w: its top. */
   size: four(),
-  /** x, y: the trench's middle line, z = x + y * along. z: half its width. w: one over twice the planet's radius. */
+  /** x, y: the trench's middle line, z = x + y * along + doors.w * along * along. z: half its width. w: one over twice the planet's radius. */
   trench: four(),
   /** How low the hall goes in the trench, and beside it; then how high the doorways' middle is, and half their width. */
   low: four(),
-  /** The middle of the doorway at the low end, and at the high one; then half their height. */
+  /** The middle of the doorway at the low end, and at the high one; then half their height; and the trench's bend. */
   doors: four(),
   /** Where each lamp is, and how bright. */
   spot: Array.from({ length: HALL_SPOTS }, four),
@@ -77,12 +77,14 @@ if (hallNow.x > 0.0) {
   vec3 hallAt = (hallTo * vec4(cameraPosition + geometryPosition * mat3(viewMatrix), 1.0)).xyz;
   vec3 hallFacing = mat3(hallTo) * (geometryNormal * mat3(viewMatrix));
   float hallUp = hallAt.y + dot(hallAt.xz, hallAt.xz) * hallTrench.w;
+  // The walls lean out from one another as they go up from a round planet: where it stands on the castle's plan.
+  vec2 hallPlan = hallAt.xz / (1.0 + 2.0 * hallTrench.w * hallUp);
   float hallEnd = hallAt.x < 0.0 ? -1.0 : 1.0;
-  float hallDeep = hallSize.x - abs(hallAt.x);
+  float hallDeep = hallSize.x - abs(hallPlan.x);
   vec3 hallDoor = vec3(hallEnd * (hallSize.x + 0.6), hallLow.z, hallAt.x < 0.0 ? hallDoors.x : hallDoors.y) - hallAt;
   bool hallLeaf = hallEnd * hallFacing.x < 0.3 && hallDeep > -0.65 && abs(hallDoor.z) < hallLow.w && abs(hallLow.z - hallUp) < hallDoors.z;
-  float hallFloor = abs(hallAt.z - hallTrench.x - hallTrench.y * hallAt.x) < hallTrench.z ? hallLow.x : hallLow.y;
-  if ((hallDeep > 0.0 || hallLeaf) && abs(hallAt.z) < hallSize.y && hallUp > hallFloor && hallUp < hallSize.w) {
+  float hallFloor = abs(hallPlan.y - hallTrench.x - hallPlan.x * (hallTrench.y + hallPlan.x * hallDoors.w)) < hallTrench.z ? hallLow.x : hallLow.y;
+  if ((hallDeep > 0.0 || hallLeaf) && abs(hallPlan.y) < hallSize.y && hallUp > hallFloor && hallUp < hallSize.w) {
     float hallFar = length(hallDoor);
     float hallDay = smoothstep(${DAYLIGHT}, 0.8, hallFar) * smoothstep(0.3, 0.75, abs(hallDoor.x) / hallFar) * (0.4 + 0.6 * smoothstep(-0.2, 0.5, dot(hallFacing, hallDoor) / hallFar));
     hallDay = max(hallDay, 1.0 - smoothstep(0.0, hallSize.z, hallDeep)) * (hallAt.x < 0.0 ? hallNow.y : hallNow.z);

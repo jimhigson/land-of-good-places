@@ -83,14 +83,16 @@ export class SpotLights {
 
     hallLight.to.copy(into.matrixWorld).invert();
     hallLight.size.set(CASTLE_OUTER_X - 0.03, CASTLE_INNER_Z + 0.1, CASTLE_OUTER_X - CASTLE_INNER_X, CASTLE_WALL_HEIGHT - BUILDING_SLAB + 0.05);
-    const [low, high] = [pass.zAt(-CASTLE_INNER_X), pass.zAt(CASTLE_INNER_X)];
-    hallLight.trench.set((low + high) / 2, (high - low) / (CASTLE_INNER_X * 2), trench.half + 0.3, 1 / (2 * PLANET_RADIUS));
+    // A bend through the trench's middle line at either end and in the middle.
+    const [low, middle, high] = [pass.zAt(-CASTLE_INNER_X), pass.zAt(0), pass.zAt(CASTLE_INNER_X)];
+    hallLight.trench.set(middle, (high - low) / (CASTLE_INNER_X * 2), trench.half + 0.3, 1 / (2 * PLANET_RADIUS));
+    const bend = ((high + low) / 2 - middle) / CASTLE_INNER_X ** 2;
     hallLight.low.set(trench.low - 0.06, WINDOW_SILL_Y + 0.35, (WINDOW_SILL_Y + WINDOW_HEAD_Y) / 2, Math.max(...CASTLE_WINDOWS.map(({ minZ, maxZ }) => (maxZ - minZ) / 2)) + 0.05);
     const doorway = (wall: 'east' | 'west'): number => {
       const hole = CASTLE_WINDOWS.find((each) => each.wall === wall);
       return hole ? (hole.minZ + hole.maxZ) / 2 : 0;
     };
-    hallLight.doors.set(doorway('west'), doorway('east'), (WINDOW_HEAD_Y - WINDOW_SILL_Y) / 2 + 0.05, 0);
+    hallLight.doors.set(doorway('west'), doorway('east'), (WINDOW_HEAD_Y - WINDOW_SILL_Y) / 2 + 0.05, bend);
   }
 
   /** `lit`: how much of each knight's light is wanted; `near`: how far along the hall whoever is in it is, castle-local. */
