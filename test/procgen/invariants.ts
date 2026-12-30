@@ -15620,17 +15620,20 @@ function pathUses(facts: ParkFacts): PathUse[] {
   let root: Object3D = facts.world.garden.group;
   while (root.parent) root = root.parent;
   root.updateMatrixWorld(true);
-  const flight = root.getObjectByName('rail-race-station-flight-1');
-  if (flight) {
+  // The stairs up to a ride. She walks in to the Rail Race's under the front landing, so that is part of them.
+  const flights: [string, Object3D, number][] = [];
+  root.traverse((object) => {
+    if (object.name === 'rail-race-station-flight-1') flights.push(["the Rail Race's stairs", object, STATION_LANDING_DEPTH]);
+    if (/:stairs (in|out)$/.test(object.name)) flights.push(["a big ride's stairs", object, 0]);
+  });
+  for (const [id, flight, reach] of flights) {
     // Its lowest tread: the flight's own foundation goes on down into the ground.
-    const treads: { up: number; x: number; z: number }[] = [];
+    let foot = { up: Infinity, x: 0, z: 0 };
     eachDrawnVertex(flight, null, (vertex) => {
       const up = vertex.y - terrainHeight(vertex.x, vertex.z);
-      if (up > 0.05) treads.push({ up, x: vertex.x, z: vertex.z });
+      if (up > 0.05 && up < foot.up) foot = { up, x: vertex.x, z: vertex.z };
     });
-    const foot = treads.reduce((low, tread) => (tread.up < low.up ? tread : low), { up: Infinity, x: 0, z: 0 });
-    // She walks in to it under the front landing, so that is part of the stairs.
-    uses.push({ id: "the Rail Race's stairs", x: foot.x, z: foot.z, reach: STATION_LANDING_DEPTH });
+    uses.push({ id, x: foot.x, z: foot.z, reach });
   }
   // The balloon's stones lead on from the paving across the lawn.
   const stones = root.getObjectByName('hotAirBalloon:stones');

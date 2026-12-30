@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { DISABLE_LEGIBILITY_SCREEN, STREET_PITCH, bridgesThatWallPathsIn, drawnEdgeOf, plannedPavingGround } from './paths';
 import { type PlannedFootprint } from '../../src/world/train/bridgeFootprint';
 import { computeCrossings } from '../../src/world/train/crossings';
@@ -1083,7 +1084,7 @@ function withoutStubs(edge: PathEdge): PathEdge {
     const [[ax, az], [bx, bz], [cx, cz]] = [points[i - 1]!, points[i]!, points[i + 1]!];
     const [out, back] = [Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz)];
     const turn = ((bx - ax) * (cx - bx) + (bz - az) * (cz - bz)) / (out * back || 1);
-    if (turn < TURNS_BACK && Math.min(out, back) > edge.route.width / 2) points.splice(i, 1);
+    if (turn < TURNS_BACK && Math.max(out, back) > edge.route.width / 2) points.splice(i, 1);
     else i += 1;
   }
   return points.length === edge.route.points.length ? edge : { ...edge, route: { ...edge.route, points: points.map(([x, z]) => [x, z]) } };
@@ -1096,16 +1097,24 @@ function withoutStubs(edge: PathEdge): PathEdge {
  * can end up with others all round it. The edge stays, unpaved, as a place's
  * does that stands on the paving already.
  *
- * One over the railway stays paved: the crossing is made for it.
+ * One over the railway stays paved unless another goes over there too: the
+ * crossing is made for it. And the walk in from the gate always stays.
  */
 export function withoutNeedlessPaths(searched: PathGraph, track: TrainRoute): PathGraph {
   const graph = { ...searched, edges: searched.edges.map((edge) => (edge.route.closed ? edge : withoutStubs(edge))) };
+  const onRail = new Vector3();
+  const fromTrack = (x: number, z: number): number => {
+    track.pointAt(track.distanceNear(x, z), onRail);
+    return Math.hypot(onRail.x - x, onRail.z - z);
+  };
   const lines = new Map(graph.edges.filter((edge) => edge.paved).map((edge) => [edge, drawnPathPolyline(routeCurve(edge.route)) as [number, number][]]));
   const pit = PARK_LAYOUT.entries.get('ballPit');
   const { needless } = needlessPaths(
     [...lines].map(([{ route }, line]) => {
-      const side = sideOfRailway(track, line[0]![0], line[0]![1]);
-      return { name: route.name, line, halfWidth: route.width / 2, asked: !route.closed && line.every(([x, z]) => sideOfRailway(track, x, z) === side) };
+      const sides = line.map(([x, z]) => sideOfRailway(track, x, z));
+      // The side changes too where it is told by another stretch of the track, far off.
+      const crossings = line.filter(([x, z], i) => i > 0 && sides[i] !== sides[i - 1] && fromTrack(x, z) < route.width);
+      return { name: route.name, line, halfWidth: route.width / 2, asked: !route.closed && route.name !== 'gate-approach', crossings };
     }),
     PLAZA,
     [

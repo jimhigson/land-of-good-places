@@ -89,6 +89,8 @@ export interface PaintedRibbon {
   readonly name: string;
   readonly width: number | null;
   readonly cells: readonly number[];
+  /** Cells that some other paving must cover before it can go: a crossing it goes over. */
+  readonly held?: readonly number[];
 }
 
 export interface Needless {
@@ -117,7 +119,7 @@ export function needlessAmong(raster: PurposeGrid, ribbons: readonly PaintedRibb
   const needless: NeedlessRibbon[] = [];
   const asked: string[] = [];
   let unseen = 0;
-  for (const { name, width, cells: painted } of ribbons) {
+  for (const { name, width, cells: painted, held } of ribbons) {
     if (width === null) continue;
     const own = painted.filter((k) => layers[k] === 1);
     const area = own.length * PURPOSE_CELL ** 2;
@@ -129,6 +131,7 @@ export function needlessAmong(raster: PurposeGrid, ribbons: readonly PaintedRibb
     const all = Uint8Array.from(layers, (n) => (n > 0 ? 1 : 0));
     const rest = all.slice();
     for (const k of own) rest[k] = 0;
+    if (held?.some((k) => rest[k] !== 1)) continue;
     const serves = uses.some((use) => {
       let by = Infinity;
       for (const k of own) by = Math.min(by, offUse(use, cellCentre(raster, k)));
@@ -179,6 +182,8 @@ export interface PlannedRibbon {
   readonly line: readonly Spot[];
   readonly halfWidth: number;
   readonly asked: boolean;
+  /** Where it goes over the railway: it stays unless another path goes over there too. */
+  readonly crossings?: readonly Spot[];
 }
 
 /** {@link needlessAmong} of paths not laid yet, last-laid first; the `plaza` is paved for good. */
@@ -189,7 +194,7 @@ export function needlessPaths(paths: readonly PlannedRibbon[], plaza: { readonly
   const high = (all: readonly number[]): number => all.reduce((a, b) => Math.max(a, b), -Infinity) + 5;
   const [minX, minZ] = [low(xs), low(zs)];
   const grid = { cell: PURPOSE_CELL, minX, minZ, cols: Math.ceil((high(xs) - minX) / PURPOSE_CELL), rows: Math.ceil((high(zs) - minZ) / PURPOSE_CELL) };
-  const ribbons = [...paths].reverse().map(({ name, line, halfWidth, asked }) => {
+  const ribbons = [...paths].reverse().map(({ name, line, halfWidth, asked, crossings }) => {
     const cells = new Set<number>();
     for (let i = 1; i < line.length; i += 1) {
       const [[ax, az], [bx, bz]] = [line[i - 1]!, line[i]!];
@@ -207,7 +212,8 @@ export function needlessPaths(paths: readonly PlannedRibbon[], plaza: { readonly
         }
       }
     }
-    return { name, width: asked ? halfWidth * 2 : null, cells: [...cells] };
+    const held = (crossings ?? []).map(([x, z]) => Math.floor((x - minX) / PURPOSE_CELL) + Math.floor((z - minZ) / PURPOSE_CELL) * grid.cols);
+    return { name, width: asked ? halfWidth * 2 : null, cells: [...cells], held };
   });
   const disc: number[] = [];
   for (let k = 0; k < grid.cols * grid.rows; k += 1) {

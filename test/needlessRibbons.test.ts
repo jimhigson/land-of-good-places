@@ -23,3 +23,9 @@ test('nor is a path out on to bare lawn', () => {
 test('one that cuts a long way round is', () => {
   expect(needless(path('cut', [0, 0], [60, 40]))).not.toContain('cut');
 });
+
+test('one over a crossing goes only where another goes over it too', () => {
+  const lane = path('lane', [10, 0], [12, 4], [40, 4], [42, 0]);
+  expect(needless({ ...lane, crossings: [[30, 4]] })).toEqual([]);
+  expect(needless({ ...lane, crossings: [[11, 0.2]] })).toEqual(['lane']);
+});
