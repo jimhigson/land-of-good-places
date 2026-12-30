@@ -41,12 +41,12 @@
  * width, asked of the kit — and the post's outer face meets the wall's end
  * face back to back (opposite normals never fight).
  */
-import { modelBytes } from '../../core/modelFile';
+import { modelPart } from '../../core/modelFile';
 import { BufferAttribute, Color, Group, Matrix4, Mesh, type BufferGeometry, type Material } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import doorframesUrl from '../assets/doorframes.glb?url';
+import doorframesUrl from '../assets/doorframes.glb?later&url';
 import { readGlbParts, type GlbPart } from '../style/glb';
 import { markShared, solid, toonMaterial } from '../style/materials';
 import type { Physics, Solid } from '../../physics/Physics';
@@ -114,6 +114,12 @@ interface KitStyle {
   readonly lintelHalfZ: number;
 }
 
+/**
+ * The kit's bytes, fetched with whichever room she goes into (`world/interiors.ts`):
+ * every frame stands inside one, so none is asked for before.
+ */
+export const DOOR_FRAMES_GLB = modelPart('the doorway frames', doorframesUrl);
+
 let decoded: Map<string, KitStyle> | null = null;
 
 function boundsOf(parts: readonly GlbPart[]): { minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number } {
@@ -137,7 +143,9 @@ function boundsOf(parts: readonly GlbPart[]): { minX: number; maxX: number; minY
 /** The kit, decoded once and measured — every figure below is read off it. */
 function kit(style: DoorFrameStyle): KitStyle {
   if (!decoded) {
-    const parts = readGlbParts(modelBytes(doorframesUrl));
+    const glb = DOOR_FRAMES_GLB.loaded;
+    if (!glb) throw new Error(`doorFrames: ${DOOR_FRAMES_GLB.name} have not loaded: the room's part in world/interiors.ts must need them`);
+    const parts = readGlbParts(glb.bytes());
     decoded = new Map();
     for (const name of DOOR_FRAME_STYLES) {
       const prefix = `doorframe-${name}-`;
@@ -156,6 +164,9 @@ function kit(style: DoorFrameStyle): KitStyle {
       const post = boundsOf(posts);
       const stone = boundsOf(posts.filter((p) => !p.name.endsWith(DRESSING_SUFFIX)));
       const lintel = boundsOf(lintels);
+      if (Math.abs(post.maxX - post.minX - POST_WIDTH[name]) > 1e-6) {
+        throw new Error(`doorFrames: a ${name} post is ${post.maxX - post.minX} m wide, and POST_WIDTH says ${POST_WIDTH[name]}: write the new width there`);
+      }
       decoded.set(name, {
         posts,
         lintels,
@@ -176,11 +187,19 @@ function kit(style: DoorFrameStyle): KitStyle {
 /**
  * **A post's width across the wall** — how far each room draws its wall back
  * from the gap edge, so the post stands where the wall's end was and no two
- * faces share a plane. Measured, the drawn post's whole footprint.
+ * faces share a plane. The drawn post's whole footprint, as the kit measures
+ * (held to it as the kit is read): the castle's and the Reptile House's walls
+ * are built with the park, before the kit is here.
  */
+const POST_WIDTH: Readonly<Record<DoorFrameStyle, number>> = {
+  hotel: 0.4399999976158142,
+  library: 0.5600000023841858,
+  reptile: 0.6000000238418579,
+  castle: 0.6200000047683716,
+};
+
 export function doorFramePostWidth(style: DoorFrameStyle): number {
-  const { post } = kit(style);
-  return post.maxX - post.minX;
+  return POST_WIDTH[style];
 }
 
 /** Where a frame goes: the gap, in the room's own frame, on a wall running along X. */

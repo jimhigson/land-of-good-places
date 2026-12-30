@@ -287,7 +287,9 @@ export class Shops {
    * castle, not at the park's start.
    */
   furnish({ buildKiosk, buildUnder }: Pick<typeof KioskModule, 'buildKiosk' | 'buildUnder'>, { buildFitout }: Pick<typeof FitoutsModule, 'buildFitout'>): void {
+    this.held?.bunch.furnish();
     for (const { unit, detail, faces, stall } of this.shops) {
+      stall.furnish();
       const kiosk = buildKiosk(unit, faces);
       leaveTheShadowPass(kiosk);
       detail.parent!.add(kiosk);

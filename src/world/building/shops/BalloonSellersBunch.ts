@@ -1,5 +1,5 @@
 import { Box3, Color, Group, InstancedMesh, LatheGeometry, Matrix4, Sphere, Vector2, Vector3, type Object3D } from 'three';
-import { BALLOON_KINDS, createBalloon } from '../../../art/models/balloons';
+import { BALLOON_KINDS, createBalloon, TOY_BALLOONS_GLB, type BalloonKind } from '../../../art/models/balloons';
 import { ANIMAL_BALLOON, BALLOON_SCALE, BALLOON_SHAPE } from '../../../art/models/balloonShape';
 import { toonMaterial } from '../../../art/style/materials';
 import { PALETTE } from '../../../core/palette';
@@ -56,7 +56,7 @@ export class BalloonSellersBunch {
 
   private readonly plain = new InstancedMesh(plainShape(), lit(toonMaterial(0xffffff)), PLAIN);
   private readonly round: TetheredBalloon[] = [];
-  private readonly characters: { readonly drawn: Object3D; readonly body: TetheredBalloon }[] = [];
+  private readonly characters: { readonly kind: BalloonKind; drawn: Object3D | null; readonly body: TetheredBalloon }[] = [];
   private readonly strings = new BalloonStrings(PLAIN + CHARACTERS.length, 2);
   private readonly air: BunchAir;
   private readonly matrix = new Matrix4();
@@ -87,16 +87,25 @@ export class BalloonSellersBunch {
         this.round.push(body);
         continue;
       }
-      const drawn = joinedGood(createBalloon(kind, { includeString: false }).root, FINE);
-      drawn.scale.multiplyScalar(SIZE);
-      this.characters.push({ drawn, body });
-      this.group.add(drawn);
+      this.characters.push({ kind, drawn: null, body });
     }
     this.plain.name = 'balloon-sellers-bunch:plain';
     this.plain.boundingSphere = new Sphere(hand.clone(), REACH);
     this.group.add(this.plain, this.strings.mesh);
     for (let i = 0; i < SETTLING; i += 1) this.step(0.1);
+    if (TOY_BALLOONS_GLB.loaded) this.furnish();
     this.update(0, 0, 0);
+  }
+
+  /** The characters among them, once their model is here: with the castle's inside at the latest. */
+  furnish(): void {
+    for (const character of this.characters) {
+      if (character.drawn) continue;
+      const drawn = joinedGood(createBalloon(character.kind, { includeString: false }).root, FINE);
+      drawn.scale.multiplyScalar(SIZE);
+      character.drawn = drawn;
+      this.group.add(drawn);
+    }
   }
 
   /** All of it, to be looked at: in the picture, and not behind the seller or her. */
@@ -126,6 +135,7 @@ export class BalloonSellersBunch {
     }
     plain.instanceMatrix.needsUpdate = true;
     for (const { drawn, body } of this.characters) {
+      if (!drawn) continue;
       drawn.position.copy(body.knot);
       drawn.quaternion.copy(body.turn);
     }

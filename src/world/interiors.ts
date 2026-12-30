@@ -2,7 +2,10 @@ import type { LazyPart } from './LazyPart';
 import { PET_INVITE } from './petInvite/invites';
 import { chunkPart } from './lazyChunks';
 import { KEEB_KERB_PET_BODY } from '../art/models/pets';
+import { TOY_BALLOONS_GLB } from '../art/models/balloons';
+import { DOOR_FRAMES_GLB } from '../art/models/doorFrames';
 import { PET_CLOTHES } from '../art/models/petClothes';
+import { REPTILE_CREATURES_GLB } from '../art/models/reptileCreaturesAssets';
 import { buildSparkMesh } from '../art/effects/flyingSparks';
 import { LAZY_BODIES } from './building/shops/catalogue';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
@@ -46,7 +49,7 @@ Object.freeze([buildSparkMesh, ScreenPass]);
 export const FOODS = chunkPart<typeof FoodsModule>('the foods', 'src/art/models/foods.ts', () => import('../art/models/foods'));
 
 /** The Reptile House's hall floor: cases, enclosures, planting, the stall and the tortoise. */
-export const REPTILE_HALL = chunkPart<typeof ReptileHallModule>('the Reptile House hall', 'src/world/reptileHouse/hall.ts', () => import('./reptileHouse/hall'), FOODS);
+export const REPTILE_HALL = chunkPart<typeof ReptileHallModule>('the Reptile House hall', 'src/world/reptileHouse/hall.ts', () => import('./reptileHouse/hall'), FOODS, DOOR_FRAMES_GLB, REPTILE_CREATURES_GLB, TOY_BALLOONS_GLB);
 
 /** The Space Ferris Wheel's sky show: clouds, space, the four friends and the sparks — built on boarding. */
 export const FERRIS_SHOW = chunkPart<typeof FerrisShowModule>('the ferris wheel sky show', 'src/world/ferrisWheel/show.ts', () => import('./ferrisWheel/show'));
@@ -55,7 +58,7 @@ export const FERRIS_SHOW = chunkPart<typeof FerrisShowModule>('the ferris wheel 
 export const FIREWORKS_SHOW = chunkPart<typeof FireworksShowModule>('the fireworks show', 'src/world/fireworks/show.ts', () => import('./fireworks/show'));
 
 /** The Library's reading room and secret den: shell, furniture, books, the owl, the dragon, the cat. */
-export const LIBRARY_ROOM = chunkPart<typeof LibraryRoomModule>('the Library reading room', 'src/world/library/room.ts', () => import('./library/room'));
+export const LIBRARY_ROOM = chunkPart<typeof LibraryRoomModule>('the Library reading room', 'src/world/library/room.ts', () => import('./library/room'), DOOR_FRAMES_GLB);
 
 /** The Land Hotel's inside: five rooms, their furniture and solids, the guests, and the hotel kit's inside half. */
 /**
@@ -67,10 +70,10 @@ export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room',
 /** The planetarium's room and its show. It needs the stars as well (`STAR_DATA`), which the park's sky has usually fetched. */
 export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the planetarium room', 'src/world/planetarium/room.ts', () => import('./planetarium/room'));
 
-export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS, PET_CLOTHES);
+export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS, PET_CLOTHES, DOOR_FRAMES_GLB);
 
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, the mall's stalls, and `castle.glb`. */
-export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'), FOODS);
+export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castle interior', 'src/world/building/castleInterior.ts', () => import('./building/castleInterior'), FOODS, DOOR_FRAMES_GLB, TOY_BALLOONS_GLB);
 
 /** The axolotl swimming in the fountain (#1070): fetched when she comes near and has not got it (`fountainAxolotlHome.ts`). */
 export const FOUNTAIN_AXOLOTL = chunkPart<typeof FountainAxolotlModule>('the axolotl in the fountain', 'src/world/fountainAxolotl.ts', () => import('./fountainAxolotl'));

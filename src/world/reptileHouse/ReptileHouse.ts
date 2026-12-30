@@ -51,6 +51,7 @@ import { REPTILE_HALL } from '../interiors';
 import {
   buildForecourt,
   buildHallShell,
+  standHallExitFrame,
   facadeToWorld,
   reptileEntryBand,
   reptileExitBand,
@@ -201,7 +202,7 @@ export class ReptileHouse implements GameSystem {
   /** The greenhouse's inside, filled: its hull (see the constructor). A check opening the shell takes this out too. */
   readonly greenhouseFill: Solid;
   /** The doorway frame round the hall's way out (`doorFrames.ts`). */
-  readonly exitDoorFrame: PlacedDoorFrame;
+  private exitFrame: PlacedDoorFrame | null = null;
 
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
@@ -282,7 +283,7 @@ export class ReptileHouse implements GameSystem {
     this.hallRoot.position.set(REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z);
     this.hallRoot.visible = false;
     this.hallRoot.add(new ReptileLighting(0, 0).group);
-    this.exitDoorFrame = buildHallShell(this.hallRoot, physics);
+    buildHallShell(this.hallRoot, physics);
     const atlas = new SignAtlas();
     this.hearts = new SpritePuffs(this.hallRoot, 12);
     this.hallRoot.add(this.bubble.sprite);
@@ -418,6 +419,12 @@ export class ReptileHouse implements GameSystem {
   /** True once the hall's floor has been built (`hall.ts`). */
   get furnished(): boolean {
     return this.hall !== null;
+  }
+
+  /** The frame round the way out: there once the hall is furnished. */
+  get exitDoorFrame(): PlacedDoorFrame {
+    if (!this.exitFrame) throw new Error('ReptileHouse.exitDoorFrame: the hall is not built — furnish() first');
+    return this.exitFrame;
   }
 
   /**
@@ -964,7 +971,10 @@ export class ReptileHouse implements GameSystem {
   private furnishIfLoaded(): void {
     const module = REPTILE_HALL.loaded;
     if (this.hall || !module) return;
-    this.hall = this.physics.ownedBy('reptile house', () => module.furnishReptileHall(this.physics, this.controls, this.hallContext));
+    this.hall = this.physics.ownedBy('reptile house', () => {
+      this.exitFrame = standHallExitFrame(this.hallRoot, this.physics);
+      return module.furnishReptileHall(this.physics, this.controls, this.hallContext);
+    });
     if (this.player) this.hall.ride.attachPlayer(this.player);
   }
 

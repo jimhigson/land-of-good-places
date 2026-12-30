@@ -872,7 +872,7 @@ export class Building implements GameSystem {
 
   private readonly shell = new BuildingShell('interior');
   /** The doorway frame round the ground floor's way out (`doorFrames.ts`). */
-  readonly exitDoorFrame: PlacedDoorFrame;
+  private exitFrame: PlacedDoorFrame | null = null;
   private readonly facade = new BuildingShell('facade');
   /** The facade, the ginormous slide, and the grown-up while they ride it. */
   /**
@@ -1118,17 +1118,6 @@ export class Building implements GameSystem {
     // group is in its place. Each floor is its own space 279 m from the next,
     // so a solid on one blocks nothing on another. The trampoline's pad is a
     // moving solid, posed by its own squash every step (`Trampoline.ts`).
-
-    // The ground floor's doorway frame (`doorFrames.ts`), solid beside the walls.
-    const exitFrame = this.shell.exitFrame;
-    if (!exitFrame) throw new Error('Building: the interior shell built no doorway frame');
-    this.exitDoorFrame = {
-      frame: exitFrame,
-      solid: doorFrameSolid(physics, exitFrame),
-      originX: floorX(CASTLE_MALL, 0),
-      originZ: floorZ(CASTLE_MALL, 0),
-      originY: BUILDING_BASE_Y,
-    };
 
     // The banquet's runs (#453) and everything the dressing stands on the
     // floor (17 Oct 2026) are solid too — registered by `castleInterior.ts` in
@@ -2166,6 +2155,12 @@ export class Building implements GameSystem {
   /** Set once there is a crowd: what stands in the castle now may be where a child is. */
   onFurnished: (() => void) | null = null;
 
+  /** The frame round the way out: there once the interior is furnished. */
+  get exitDoorFrame(): PlacedDoorFrame {
+    if (!this.exitFrame) throw new Error('Building.exitDoorFrame: the interior is not built — furnish() first');
+    return this.exitFrame;
+  }
+
   /** True once the interior's furnishings are built (`castleInterior.ts`). */
   get furnished(): boolean {
     return this.castle !== null;
@@ -2187,7 +2182,18 @@ export class Building implements GameSystem {
     const module = CASTLE_INTERIOR.loaded;
     if (this.castle || !module) return;
     const physics = this.physics;
-    this.castle = physics.ownedBy('castle', () => module.furnishCastle(physics, this.shell.floorGroups, this.shops));
+    this.castle = physics.ownedBy('castle', () => {
+      // The ground floor's doorway frame (`doorFrames.ts`), solid beside the walls.
+      const frame = this.shell.standExitFrame();
+      this.exitFrame = {
+        frame,
+        solid: doorFrameSolid(physics, frame),
+        originX: floorX(CASTLE_MALL, 0),
+        originZ: floorZ(CASTLE_MALL, 0),
+        originY: BUILDING_BASE_Y,
+      };
+      return module.furnishCastle(physics, this.shell.floorGroups, this.shops);
+    });
     this.onFurnished?.();
   }
 

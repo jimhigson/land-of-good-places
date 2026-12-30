@@ -6,6 +6,7 @@ import { createRipika, WILD_RIPIKA_PALETTE } from '../../../art/models/ripika';
 import { createBiscuit } from '../../../art/models/biscuit';
 import { createBalloon, TOY_BALLOONS_GLB } from '../../../art/models/balloons';
 import { createHat, HAT_COLOURS, type HatKind } from '../../../art/models/hats';
+import { REPTILE_CREATURES_GLB } from '../../../art/models/reptileCreaturesAssets';
 import { createNoodlePlush, createPetSnake } from '../../../art/models/snake';
 import { ART } from '../../../art/style/artPalette';
 import { createJellySnakes } from '../../../art/models/snakeToys';
@@ -161,6 +162,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'toy',
     category: 'toy',
     carryable: true,
+    body: REPTILE_CREATURES_GLB,
     model: () => createNoodlePlush(),
     heldScale: 0.4,
     rare: false,
@@ -176,6 +178,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'hat',
     category: 'hat',
     carryable: true,
+    body: REPTILE_CREATURES_GLB,
     ...hat('snake'),
     heldScale: 0.7,
     rare: false,
@@ -242,6 +245,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'pet',
     category: 'pet',
     carryable: true,
+    body: REPTILE_CREATURES_GLB,
     model: () => createPetSnake('mint'),
     heldScale: 0.45,
     rare: false,
@@ -257,6 +261,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'pet',
     category: 'pet',
     carryable: true,
+    body: REPTILE_CREATURES_GLB,
     model: () => createPetSnake('coral'),
     heldScale: 0.45,
     rare: false,
@@ -272,6 +277,7 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     kind: 'pet',
     category: 'pet',
     carryable: true,
+    body: REPTILE_CREATURES_GLB,
     model: () => createPetSnake('rainbow'),
     heldScale: 0.45,
     rare: true,
@@ -1072,6 +1078,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     kind: 'pet',
     category: 'egg',
     carryable: true,
+    body: REPTILE_CREATURES_GLB,
     model: () => createPetSnake('corn'),
     heldScale: 0.45,
     rare: false,
@@ -1087,6 +1094,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     kind: 'pet',
     category: 'egg',
     carryable: true,
+    body: REPTILE_CREATURES_GLB,
     model: () => createPetSnake('emerald'),
     heldScale: 0.45,
     rare: false,
@@ -1102,6 +1110,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
     kind: 'pet',
     category: 'egg',
     carryable: true,
+    body: REPTILE_CREATURES_GLB,
     model: () => createPetSnake('milk'),
     heldScale: 0.45,
     rare: false,

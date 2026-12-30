@@ -192,16 +192,12 @@ export class BuildingShell {
 
   readonly kind: ShellKind;
 
-  /**
-   * **The doorway frame round the ground floor's way out** (Jim, 11 Nov 2026),
-   * in the ground floor's own metres — stone, under the castle's ceiling. Its
-   * solids are `Building`'s to register, beside the walls. Null on the facade.
-   */
-  readonly exitFrame: DoorFrame | null = null;
+  private readonly plan: ShellPlan;
 
   constructor(kind: ShellKind = 'interior') {
     this.kind = kind;
     const plan = planFor(kind);
+    this.plan = plan;
     this.group.name = kind === 'interior' ? 'building-shell' : 'building-facade';
 
     if (kind === 'facade') {
@@ -256,10 +252,20 @@ export class BuildingShell {
     const ground = this.floorGroups[0];
     if (ground) {
       buildInteriorPorch(plan, ground);
-      const frame = buildDoorFrame('castle', { minX: plan.doorMinX, maxX: plan.doorMaxX, z: plan.halfZ, floorY: 0 });
-      ground.add(frame.group);
-      this.exitFrame = frame;
     }
+  }
+
+  /**
+   * **The doorway frame round the ground floor's way out** (Jim, 11 Nov 2026),
+   * in the ground floor's own metres — stone, under the castle's ceiling.
+   * Stood with the rest of the furnishings, when its kit is here. Its solid is
+   * `Building`'s to register.
+   */
+  standExitFrame(): DoorFrame {
+    const { plan } = this;
+    const frame = buildDoorFrame('castle', { minX: plan.doorMinX, maxX: plan.doorMaxX, z: plan.halfZ, floorY: 0 });
+    this.floorGroups[0]!.add(frame.group);
+    return frame;
   }
 }
 

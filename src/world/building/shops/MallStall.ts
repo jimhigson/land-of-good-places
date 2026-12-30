@@ -20,7 +20,7 @@ import { PALETTE } from '../../../core/palette';
 import { COUNTER_STAND_OFF, GOOD_SEEN, herParts, herSize, pastHer, type SheHas } from '../../stallParts';
 import { boxPart, type ShotPart } from '../../stallShot';
 import { SHOP_SCALE, type ShopUnitDefinition } from '../layout';
-import { itemsForShop, type ShopId, type ShopItem } from './catalogue';
+import { itemsForShop, modelReady, type ShopId, type ShopItem } from './catalogue';
 import { RainbowNews } from './rainbowNews';
 import { boxOf, joinedGood, ownedTick } from './goods';
 import { BALLOON_ROWS, COUNTER_DEPTH, COUNTER_TOP as BOARD_TOP, COUNTER_Z, GRASS, GRASS_AT, HAT_BLOCK, HAT_STEPS, ICE_BOX, TOY_BOX } from './stallSizes';
@@ -231,7 +231,7 @@ export class MallStall {
     this.holds = holds;
     this.root.name = `goods:${unit.id}`;
     detail.add(this.root);
-    this.stock();
+    if (itemsForShop(unit.id as ShopId).every(modelReady)) this.stock();
 
     this.view = new StallView<Good>({
       group: this.root,
@@ -267,6 +267,11 @@ export class MallStall {
       onOpen: () => this.compose(),
       onClose: () => this.finish(),
     });
+  }
+
+  /** The goods, if what they are drawn from was not here when the stall was built (the toy balloons): before she can see it. */
+  furnish(): void {
+    if (this.goods.length === 0) this.stock();
   }
 
   standOn(under: Mesh): void {

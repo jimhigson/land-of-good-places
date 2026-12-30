@@ -1,8 +1,8 @@
-import { modelBytes } from '../../core/modelFile';
+import { modelPart } from '../../core/modelFile';
 import type { Mesh } from 'three';
 import { PALETTE } from '../../core/palette';
 import { ART } from '../style/artPalette';
-import reptileCreaturesUrl from '../assets/reptileCreatures.glb?url';
+import reptileCreaturesUrl from '../assets/reptileCreatures.glb?later&url';
 import type { GlbPart } from '../style/glb';
 import { REPTILE_SNAKE_HEAD_LENGTH } from '../../world/reptileHouse/layout';
 import { assertMeasured, loadReptileKit, partBox, type PartStyle } from './reptileKit';
@@ -43,11 +43,20 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
   'rr-iguana-body': { colour: PALETTE.leafDeep, outline: 0.012 },
 };
 
+/**
+ * The kit's bytes. Fetched before the park opens only if she owns something
+ * drawn with it (`ShopItem.body`); otherwise soon after (`world/laterParts.ts`),
+ * or with the Reptile House if she is quicker.
+ */
+export const REPTILE_CREATURES_GLB = modelPart('the snakes and reptiles', reptileCreaturesUrl);
+
 let kit: ReturnType<typeof loadReptileKit> | null = null;
 
 function creaturesKit(): ReturnType<typeof loadReptileKit> {
   if (kit) return kit;
-  kit = loadReptileKit('reptileCreatures.glb', modelBytes(reptileCreaturesUrl), STYLES);
+  const glb = REPTILE_CREATURES_GLB.loaded;
+  if (!glb) throw new Error(`reptileCreatures: ${REPTILE_CREATURES_GLB.name} have not loaded: ask modelReady() first, or load the part`);
+  kit = loadReptileKit('reptileCreatures.glb', glb.bytes(), STYLES);
   const head = partBox(kit.part('rr-snake-head'));
   assertMeasured('reptileCreatures.glb', 'the snake head length', head.maxZ, REPTILE_SNAKE_HEAD_LENGTH, 0.01);
   return kit;
