@@ -178,17 +178,20 @@ for (const [k, { what, speed }] of kinds.entries()) {
         before = walker.feet.clone();
         was = height();
       }
-      const share = ((walker.feet.x - mx) * dx + (walker.feet.z - mz) * dz + REACH) / (2 * REACH);
+      // Against the same walk with no kerb: uphill, less of it is over the plan.
+      let bare = 0;
+      for (let m = -REACH; m < REACH - 1e-6; m += 0.1) bare += Math.hypot(0.1, terrainHeight(mx + dx * (m + 0.1), mz + dz * (m + 0.1)) - terrainHeight(mx + dx * m, mz + dz * m));
+      const share = (((walker.feet.x - mx) * dx + (walker.feet.z - mz) * dz + REACH) * bare) / (2 * REACH) ** 2;
       if (share < mean.share) mean = { share, at: `${place(mx, mz)} at ${degrees}°` };
       if ((walker.feet.x - mx) * dx + (walker.feet.z - mz) * dz < REACH * 0.7) stopped = { count: stopped.count + 1, at: `${place(mx, mz)} at ${degrees}°` };
     }
   }
-  console.log(`${what}: ${crossings} crossings, ${stopped.count} did not get over; ${(slowest.share * 100).toFixed(0)}% of the speed at the slowest ${slowest.at}, ${(mean.share * 100).toFixed(0)}% all the way over ${mean.at}, ${(step.by * 100).toFixed(1)} cm up or down in a frame at most ${step.at}, ${airborne.frames} frames off the ground at most ${airborne.at}`);
+  console.log(`${what}: ${crossings} crossings, ${stopped.count} did not get over; ${(slowest.share * 100).toFixed(0)}% of the speed at the slowest ${slowest.at}, ${(mean.share * 100).toFixed(0)}% of the same walk with no kerb ${mean.at}, ${(step.by * 100).toFixed(1)} cm up or down in a frame at most ${step.at}, ${airborne.frames} frames off the ground at most ${airborne.at}`);
   if (crossings < 200) problems.push(`only ${crossings} crossings by ${what}`);
   if (stopped.count > 0) problems.push(`${what} did not get over the kerb ${stopped.count} times, one at ${stopped.at}`);
-  // Going up anything takes a little off a walk over the plan: a tenth of a second of it here.
+  // For a frame or two, going up it on a bank already.
   if (slowest.share < 0.65) problems.push(`${what} is held back to ${(slowest.share * 100).toFixed(0)}% at ${slowest.at}`);
-  if (mean.share < 0.88) problems.push(`${what} takes ${(100 / mean.share - 100).toFixed(0)}% longer to cross at ${mean.at}`);
+  if (mean.share < 0.9) problems.push(`${what} takes ${(100 / mean.share - 100).toFixed(0)}% longer to cross at ${mean.at}`);
   // As steep as the hump is drawn, and no more.
   if (step.by > 0.006 + speed * DT * 0.62) problems.push(`${what} goes up or down ${(step.by * 100).toFixed(1)} cm in one frame at ${step.at}`);
 }

@@ -165,7 +165,9 @@ export function kerbStrip(runs: readonly KerbRun[]): Mesh<BufferGeometry, MeshTo
   const inside = INSIDE / KERB_WIDTH;
   const geometry = swept(runs, (run, along) => {
     const top = kerbHeight(run, along) - UNDER_TOPS;
-    return [[-0.01, -0.02], [2 * inside, top], [1 - 2 * inside, top], [1 - inside, -0.06]];
+    // Its inner foot is in under the paving, and further in at a corner, so no lawn shows between the two.
+    const foot = run.points.some((p) => p.corner && Math.abs(p.along - along) < 1e-6) ? 0.07 : 0.03;
+    return [[-foot / KERB_WIDTH, 0.03], [0.008 / KERB_WIDTH, top], [1 - 2 * inside, top], [1 - inside, -0.06]];
   }, true);
   geometry.computeVertexNormals();
   const mesh = new Mesh(geometry, kerbStoneMaterial());
