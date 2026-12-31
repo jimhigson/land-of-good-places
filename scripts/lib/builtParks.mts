@@ -58,7 +58,7 @@ const SEARCH_SCRIPTS = new Set([
   'scatter-digest.mts',
   'check-every-seed-builds.mts',
   // The one place the stalls builder a world-phase *search* drove is measured
-  // (on the canonical seed, in the check chain). Every acceptance attempt and
+  // (on seed 0, in the check chain). Every acceptance attempt and
   // every validation of a checked-in park asks the same measure of the
   // hydrated park, over a builder resumed from its registry
   // (`stallBuilder.ts`' `resumedStallBuilder`), so this solve is coverage of

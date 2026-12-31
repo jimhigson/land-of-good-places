@@ -440,8 +440,6 @@ function describe(place: string, count: number, r: Tally): string {
 }
 process.stdout.write(`the parade with 8 out: ${(costSeconds / Math.max(1, costFrames)).toFixed(3)} ms a frame, mean of ${String(costFrames)}\n`);
 // A scene with her in it (`Parade.keepOffStage`): she faces somebody, the camera off to one side.
-/** The longest a scene waits for one of her pets to be on its floor before it begins, seconds. */
-const SCENE_WAIT = 30;
 /** Scenes in each place, facing another way each time and begun a little later: with one, whether a pet came back was chance (main, 30 Dec 2026: none in that one, 15 of 80 over many). */
 const SCENES = 10;
 const scenes: { place: string; onIt: number; clearIn: number; backOn: number; cameBack: boolean }[] = [];
@@ -451,18 +449,15 @@ if (typeof (parade as { keepOffStage?: unknown }).keepOffStage === 'function') {
     await start(place, 0.3 + k * 0.7, 8);
     run(2 + k * 0.37, false);
     const stage = parade as unknown as { keepOffStage(stage: { points: number[]; radius: number } | null): void; stageClear: boolean };
+    // Begun with one of hers on its floor, or it is asked to clear nothing: so she faces the nearest of them, as
+    // she would to talk to somebody there. Facing wherever she had been left, it waited up to 30 s for one to
+    // stroll across, and on the lawn that was chance (nobody came, main's CI, 26 and 30 Dec 2026).
     const { x, z } = player.position;
-    const f = player.facing;
+    const away = (m: MemberView): number => Math.hypot(m.root.position.x - x, m.root.position.z - z);
+    const nearest = members().filter(out).sort((a, b) => away(a) - away(b))[0]!;
+    const f = Math.atan2(nearest.root.position.x - x, nearest.root.position.z - z);
     const points = [x + Math.sin(f) * 2.5, z + Math.cos(f) * 2.5, x, z, x + Math.sin(f + 1.2) * 4, z + Math.cos(f + 1.2) * 4];
     stage.keepOffStage({ points, radius: 1.2 });
-    // Begun with one of hers on its floor, or it is asked to clear nothing. Where they stand two seconds in is
-    // chance, and moved with the lawn when the park grew (nobody there, main's CI, 26 Dec 2026): so it waits for
-    // one to stroll onto it, {@link SCENE_WAIT} at most, and fails below if none does.
-    for (let waited = 0; stage.stageClear && waited < SCENE_WAIT; waited += 0.25) {
-      stage.keepOffStage(null);
-      run(0.25, false);
-      stage.keepOffStage({ points, radius: 1.2 });
-    }
     const onIt = stage.stageClear ? 0 : 1;
     let clearIn = Infinity;
     let backOn = 0;

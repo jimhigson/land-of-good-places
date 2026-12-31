@@ -119,7 +119,7 @@ import { execFile } from 'node:child_process';
 import { cpus } from 'node:os';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { PARK_SEED } from '../src/world/parkManifest.ts';
+import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { PARK_SEED_POOL } from '../src/world/parkSeedPool.ts';
 import {
   CONTROL_LIFT,
@@ -176,7 +176,7 @@ if (isChild) {
  * of that question, and the canonical seed is folded in because it is the park
  * every other check measures.
  */
-const seeds = [...new Set([PARK_SEED, ...PARK_SEED_POOL])].sort((a, b) => a - b);
+const seeds = [...new Set([PARK_SEED_ASKED, ...PARK_SEED_POOL])].sort((a, b) => a - b);
 
 const limit = Math.max(1, Math.min(seeds.length, cpus().length - 1));
 const reports: SeedReport[] = [];

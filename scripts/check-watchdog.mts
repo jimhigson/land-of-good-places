@@ -48,6 +48,8 @@
  * uncovered on purpose — it is genuinely comfortable, and it is not a
  * required check.
  *
+ * A shard runs all its steps, whichever of them fail (`run-steps.mts`).
+ *
  * Usage (CI, and locally if you want the same view):
  *   pnpm run check:watchdog check:shard-3      # what each CI shard runs
  *   pnpm run check:watchdog                    # the whole chain — but timed
@@ -185,7 +187,9 @@ say(
  *
  * So: own group, and signal the *group* (`-pid`) rather than the process.
  */
-const child = spawn('pnpm', ['run', script], {
+// A shard to its end, whichever of its steps fail: `run-steps.mts`.
+const command = script.startsWith('check:shard-') ? ['exec', 'node', 'scripts/run-steps.mts', script] : ['run', script];
+const child = spawn('pnpm', command, {
   stdio: ['inherit', 'pipe', 'pipe'],
   env: process.env,
   detached: true,

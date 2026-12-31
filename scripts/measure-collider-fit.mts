@@ -750,10 +750,19 @@ for (const shape of shapes) {
       const y = ground + level;
       if (y <= baseHere + 0.02 || y >= top - 0.02) continue;
       // Where the collider's face is on this line at this height.
-      const fromX = px + nx * REACH;
-      const fromZ = pz + nz * REACH;
-      const toFace = shape.faceAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH);
+      let fromX = px + nx * REACH;
+      let fromZ = pz + nz * REACH;
+      let toFace = shape.faceAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH);
       if (toFace === null) continue;
+      // **The drawing is asked from REACH out of that face, so the collider is too.** Its outline is at her ankle at
+      // its middle; on something tilted and hollow the line at this height can begin inside its outer face, and found
+      // the inner one, where the drawing's line, begun further out, found the outer: a flume log tilted 26 degrees
+      // read 0.62 m off itself at one probe of 43 (30 Dec 2026).
+      for (let k = 0; k < 8 && toFace < REACH - 1e-4; k += 1) {
+        fromX += nx * (REACH - toFace);
+        fromZ += nz * (REACH - toFace);
+        toFace = shape.faceAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH) ?? REACH;
+      }
       const face = shape.faceNormalAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH);
       // The collider's face met here is a top or an underside (a roof's slope), not a side at her feet: the drawn
       // sides it is held against are only faces steeper than SIDE_MAX_NY, so neither is this one.

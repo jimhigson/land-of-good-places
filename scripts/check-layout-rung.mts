@@ -188,7 +188,13 @@ if (exempted.length > 0) failures.push('a plot within the arrival exemption refu
 // appear and the solve must still end. The geometry half above is what proves
 // real blockers are named; this proves the ladder climbs.
 //
-// **On park seed 17** (28 Dec 2026): all forty
+// **On park seed 12** (30 Dec 2026, the gentle hills): all forty refusals, 14
+// rung-1 and 25 rung-2 redraws, decision zero once, four layouts solved, and it
+// ends. Seed 17, which it was from 28 Dec (below), ran out of pieces on the
+// hills at restart 13. Measured the same day: 9, 14, 16 and 18 to 23 run out; 2
+// ends without decision zero; 8 and 12 reach every rung and end, 12 sooner.
+//
+// **It was park seed 17** (28 Dec 2026): all forty
 // refusals, 14 rung-1 and 25 rung-2 redraws, decision zero once,
 // two layouts solved. Seed 14, which it was from #946 (below), ran out of pieces
 // once the park had grown: its Rail Race kept meeting its own station's landing
@@ -214,7 +220,7 @@ if (exempted.length > 0) failures.push('a plot within the arrival exemption refu
 // a child can be given. No kept seed can take its place, measured that day:
 // 0, 1, 6, 10 and 13 take all forty refusals without reaching decision zero,
 // and 11 reaches it but its solve does not end (5 and 15: above).
-const MACHINERY_SEED = 17;
+const MACHINERY_SEED = 12;
 const child = spawnSync(
   process.execPath,
   [

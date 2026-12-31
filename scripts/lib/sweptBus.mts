@@ -144,7 +144,7 @@ export async function measureSweptBus(park: HeadlessPark): Promise<SeedReport> {
     entranceBusVanishAt,
     entranceRoadExtent,
   } = await import('../../src/world/entrance/roadRoute.ts');
-  const { PARK_SEED: seed } = await import('../../src/world/parkManifest.ts');
+  const { PARK_SEED_ASKED: seed } = await import('../../src/world/parkManifest.ts');
   const { Box3 } = await import('three');
 
   // --- the bus, as it is drawn and as it is really placed -------------------

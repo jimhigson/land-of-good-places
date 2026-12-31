@@ -75,7 +75,7 @@ import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import type { Collider } from '../src/physics/Physics.ts';
 import { planetRadiusAt, terrainHeight } from '../src/world/terrain.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
-import { fromBoxFrame, inBoxFrame, plantBox } from './lib/plantedBox.mts';
+import { altitudeOverTerrain, fromBoxFrame, inBoxFrame, plantBox } from './lib/plantedBox.mts';
 
 const note = (line: string): void => process.stderr.write(`${line}\n`);
 
@@ -106,6 +106,8 @@ const problems: string[] = [];
 const GROUND_REACH = 12;
 /** How far along her path from the wall's middle she starts, metres: room to reach a sprint and take off early. */
 const RUN_UP = 8;
+/** Her feet no further over the ground than this, metres: she is down on it (stood, they rest 0.013 m over it). */
+const ON_FLOOR = 0.05;
 /** The wall's length: long enough for a 40° approach, short enough that the planet does not drop from under its ends. */
 const WALL_HALF_LENGTH = 7;
 
@@ -117,15 +119,18 @@ class Rig {
   halfThickness = 0;
   /**
    * The step she took onto the wall in the last {@link attempt}, where she
-   * took it: its top over the floor she stood on at its face, there. `null`
-   * if she never stood over it.
+   * took it: its top over the floor at its face, where she was on the last
+   * frame she was still down on that floor. `null` if she never stood over it.
    *
    * The wall's top is flat and the ground under it is not: walking aslant
    * into it, she slides along its face, and 2.4 m along (the 40° rows) the
    * terrain under her had risen 4 cm, so a wall 0.665 m over the floor at
    * its middle was 0.626 m over hers where she went up — her step and its
    * margin, which she is right to take. A wall's height is only a fact
-   * about where she stood.
+   * about where she stood — **on the floor**, not where her middle came over
+   * the wall: that is up to half a metre further along, and on the hills
+   * (30 Dec 2026) the ground along this wall falls 9 cm a metre, so a step of
+   * 0.63 m was read as 0.69.
    */
   climbedStep: number | null = null;
 
@@ -180,18 +185,21 @@ class Rig {
     for (let f = 0; f < 3; f += 1) her.step(1 / fps, 0, 0, false);
     const past = this.halfThickness + PLAYER_RADIUS + 0.05;
     this.climbedStep = null;
+    let stoodAt = 0;
     let pressed = false;
     let jumpedFrame = -1;
     // Four seconds: a child holding the stick into a wall holds it.
     const frames = Math.ceil(fps * 4);
     for (let frame = 0; frame < frames; frame += 1) {
       const z = this.across();
+      const from = her.position;
+      if (altitudeOverTerrain(from.x, from.y, from.z) < ON_FLOOR) stoodAt = inBoxFrame(this.wall!, from.x, from.y, from.z).x;
       const jump = jumpAt !== null && !pressed && z >= -jumpAt;
       if (jump) pressed = true;
       her.step(1 / fps, dirX, dirZ, sprint, jump);
       if (jump && her.insides.body.vUp > 0) jumpedFrame = frame;
       const local = inBoxFrame(this.wall!, her.position.x, her.position.y, her.position.z);
-      if (this.climbedStep === null && local.z > -this.halfThickness) this.climbedStep = this.stepAt(local.x);
+      if (this.climbedStep === null && local.z > -this.halfThickness) this.climbedStep = this.stepAt(stoodAt);
       // Round the end is not over: slid along the face to the end, she has
       // gone round it.
       if (Math.abs(local.x) > WALL_HALF_LENGTH - PLAYER_RADIUS) return false;

@@ -78,7 +78,7 @@ import { edgeRadiusAt, isBoundaryMasonry, PARK_BOUNDARY } from '../src/world/bou
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { terrainHeight } from '../src/world/terrain.ts';
 import { floorUnderfoot } from './lib/floorUnderfoot.mts';
-import { PARK_SEED } from '../src/world/parkManifest.ts';
+import { PARK_SEED_ASKED } from '../src/world/parkManifest.ts';
 import { PARK_SEED_POOL } from '../src/world/parkSeedPool.ts';
 
 const printMap = process.argv.includes('--map');
@@ -113,7 +113,7 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
     physics.standingSpot(kid, x, feetAt(x, z), z, 0, { people: false }) !== null;
 
   const fouls: Foul[] = [];
-  const foul = (what: string): void => fouls.push({ seed: PARK_SEED, what });
+  const foul = (what: string): void => fouls.push({ seed: PARK_SEED_ASKED, what });
 
   // The walk runs inward along the gate's own radial; across it is the
   // perpendicular. Derived from the gate rather than assumed to be the x axis,
@@ -272,7 +272,7 @@ function measureThisSeed(): { fouls: Foul[]; open: number; total: number; map: s
 if (isChild) {
   const { fouls, open, total, map, masonrySegments } = measureThisSeed();
   process.stdout.write(
-    `${JSON.stringify({ seed: PARK_SEED, fouls, open, total, map, masonrySegments })}\n`,
+    `${JSON.stringify({ seed: PARK_SEED_ASKED, fouls, open, total, map, masonrySegments })}\n`,
   );
   process.exit(0);
 }
@@ -284,7 +284,7 @@ if (isChild) {
  * resolved to — asking `parkSeedPool.ts` rather than listing seeds here, so a
  * seventeenth vetted seed is covered on the day somebody adds it.
  */
-const seeds = [...new Set([PARK_SEED, ...PARK_SEED_POOL])].sort((a, b) => a - b);
+const seeds = [...new Set([PARK_SEED_ASKED, ...PARK_SEED_POOL])].sort((a, b) => a - b);
 
 interface SeedResult {
   readonly seed: number;
@@ -298,11 +298,11 @@ interface SeedResult {
 const results: SeedResult[] = [];
 {
   const { fouls, open, total, map, masonrySegments } = measureThisSeed();
-  results.push({ seed: PARK_SEED, fouls, open, total, map, masonrySegments });
+  results.push({ seed: PARK_SEED_ASKED, fouls, open, total, map, masonrySegments });
 }
 
 const lanes = Math.max(2, Math.min(6, cpus().length));
-const queue = seeds.filter((seed) => seed !== PARK_SEED);
+const queue = seeds.filter((seed) => seed !== PARK_SEED_ASKED);
 const run = promisify(execFile);
 await Promise.all(
   Array.from({ length: lanes }, async () => {

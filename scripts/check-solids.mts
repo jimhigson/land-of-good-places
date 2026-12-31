@@ -3905,6 +3905,32 @@ if (inPart('line')) {
     }
     const hatsThrough: string[] = [];
     const hatSamples = { platform: 0, top: 0, tightest: Infinity, tightestOnTop: Infinity, onTrain: 0 };
+    /** Her feet at a place under the canopy that takes up `e`: is there room over them for the tallest hat? */
+    const stoodUnder = (e: { readonly x: number; readonly z: number }, feet: Stand, on: string | undefined): void => {
+      const headroom = roomOver(physics, feet);
+      if (!Number.isFinite(headroom)) return;
+      const onTop = on !== 'station platform';
+      if (onTop) hatSamples.top += 1;
+      else hatSamples.platform += 1;
+      if (onTop) hatSamples.tightestOnTop = Math.min(hatSamples.tightestOnTop, headroom);
+      hatSamples.tightest = Math.min(hatSamples.tightest, headroom);
+      if (headroom < TALLEST_CHILD_HEIGHT && hatsThrough.length < 4) hatsThrough.push(`under the station canopy at (${e.x.toFixed(1)}, ${e.z.toFixed(1)}), at /spawn?pos=${feet.x.toFixed(2)},${feet.y.toFixed(2)},${feet.z.toFixed(2)}&seed=${seed}, feet on ${on}: ${headroom.toFixed(2)} m of room against the tallest child's ${TALLEST_CHILD_HEIGHT.toFixed(2)}`);
+    };
+    // And along the top of each bench, on purpose: of a bench she stands only on
+    // its back, 0.1 m thick, between the canopy's posts, and it is under the
+    // canopy along its own up, not straight down. Whether the grid below met it
+    // was luck: 0 places on seed 5 once the hills had moved it (30 Dec 2026).
+    for (const { collider } of ofKind('station bench')) {
+      const half = (collider! as unknown as { halfExtents(): { x: number; y: number; z: number } }).halfExtents();
+      const at = collider!.translation();
+      const turn = collider!.rotation();
+      upFor(at.x, at.y, at.z, _upHat);
+      for (let along = -half.z; along <= half.z; along += 0.1) {
+        const top = new Vector3(0, half.y, along).applyQuaternion(_yawQ.set(turn.x, turn.y, turn.z, turn.w)).add(at).addScaledVector(_upHat, 0.05);
+        const feet = physics.floorBelow(HER, top.x, top.y, top.z, 0.3, { people: false });
+        if (feet && physics.standsClear(HER, feet.x, feet.y, feet.z, { people: false })) stoodUnder(at, feet, 'station bench');
+      }
+    }
     for (const canopy of canopies) {
       const e = extentOf(canopy);
       for (let x = e.minX; x <= e.maxX; x += 0.2) {
@@ -3923,14 +3949,7 @@ if (inPart('line')) {
           // Where her feet can be: her body standing clear there.
           const feet = physics.floorBelow(HER, under.x, under.y + 0.05, under.z, 0.3, { people: false });
           if (!feet || !physics.standsClear(HER, feet.x, feet.y, feet.z, { people: false })) continue;
-          const headroom = roomOver(physics, feet);
-          if (!Number.isFinite(headroom)) continue;
-          const onTop = physics.infoOf(under.collider)?.what !== 'station platform';
-          if (onTop) hatSamples.top += 1;
-          else hatSamples.platform += 1;
-          if (onTop) hatSamples.tightestOnTop = Math.min(hatSamples.tightestOnTop, headroom);
-          hatSamples.tightest = Math.min(hatSamples.tightest, headroom);
-          if (headroom < TALLEST_CHILD_HEIGHT && hatsThrough.length < 4) hatsThrough.push(`under the station canopy at (${e.x.toFixed(1)}, ${e.z.toFixed(1)}), at /spawn?pos=${x.toFixed(2)},${feet.y.toFixed(2)},${z.toFixed(2)}&seed=${seed}, feet on ${physics.infoOf(under.collider)?.what}: ${headroom.toFixed(2)} m of room against the tallest child's ${TALLEST_CHILD_HEIGHT.toFixed(2)}`);
+          stoodUnder(e, feet, physics.infoOf(under.collider)?.what);
         }
       }
     }

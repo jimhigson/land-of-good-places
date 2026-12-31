@@ -42,6 +42,9 @@
  *
  * ## Proved red
  *
+ * 30 Dec 2026, on the hills, with her up as world +Y again: apex 1.05 m at
+ * 157 m, sideways 0.0000 (wanted 0.6008), 43 rows red. Exit 1.
+ *
  * On main b4b8b4be (the old engine, gravity along world `y`), see
  * `HANDOFF-sphere-locomotion.md`: apex 1.2267 m at the origin and **0.8616 m
  * at 157 m**; sideways excursion **0** everywhere. On her body (#891, 8 Dec
@@ -56,7 +59,8 @@
  */
 import { Physics } from '../src/physics/Physics.ts';
 import { GARDEN_PLAY_BOUNDARY, edgeRadiusAt } from '../src/world/boundary.ts';
-import { planetRadiusAt } from '../src/world/terrain.ts';
+import { planetRadiusAt, terrainNormal, upAt } from '../src/world/terrain.ts';
+import { GRAVITY } from '../src/core/constants.ts';
 import { GROUND_SPHERE_RADIUS } from '../src/world/parkSize.ts';
 import { DEFAULT_RULES } from '../src/physics/CharacterBody.ts';
 import { RealPlayer, layTerrainGround } from './realPlayer.mts';
@@ -92,6 +96,15 @@ interface Hop {
   airborneFrames: number;
   /** `sin θ` of the up where she took off. */
   sinLean: number;
+  /**
+   * How far the slope she lands on can carry her, metres: the ground stops
+   * her part way through a frame, and what is left of that frame's fall goes
+   * along it — at most the whole frame's, by the slope's sine. 0 on a deck.
+   * Until the hills (30 Dec 2026) the ground had no slope to its own up, and
+   * this was nothing: at 30 fps on the 5 degrees now at the park's middle it
+   * is 1.9 cm, and she comes to rest 1.4 cm down it.
+   */
+  downSlope: number;
 }
 
 /**
@@ -139,13 +152,15 @@ function hopAt(x: number, z: number, fps = 60, deck = 0, offVertex = OFF_VERTEX)
     her.step(dt, 0, 0, false, frame === 0);
     if (her.insides.airborne) airborneFrames += 1;
     apex = Math.max(apex, planetRadiusAt(her.position.x, her.position.y, her.position.z) - startRadius);
-    lateral = Math.max(lateral, Math.hypot(her.position.x - start.x, her.position.z - start.z));
+    // In the air: what the ground does with her once she is down is `drift`.
+    if (her.insides.airborne) lateral = Math.max(lateral, Math.hypot(her.position.x - start.x, her.position.z - start.z));
     if (!her.insides.airborne && frame > 2) {
       settleFrames = settleFrames < 0 ? 0 : settleFrames + 1;
       if (settleFrames >= 5) break;
     }
   }
-  return { apex, drift: Math.hypot(her.position.x - start.x, her.position.z - start.z), lateral, airborneFrames, sinLean };
+  const slope = deck > 0 ? 0 : Math.sin(terrainNormal(x, z).angleTo(upAt(start.x, start.y, start.z)));
+  return { apex, drift: Math.hypot(her.position.x - start.x, her.position.z - start.z), lateral, airborneFrames, sinLean, downSlope: Math.sqrt(2 * GRAVITY * apex) * dt * slope };
 }
 
 let failed = false;
@@ -172,7 +187,7 @@ note('');
 // little with the frame clock and the wave field under her, never with how
 // far out she stands.
 const APEX_TOLERANCE = 0.06;
-// She must settle on the column she took off from.
+// She must settle on the column she took off from, give or take what the slope she lands on carries her (`Hop.downSlope`).
 const DRIFT_TOLERANCE = 0.01;
 // How far the sideways excursion may be from `apex · sin θ`. A hop that does
 // not move sideways is out by 0.875 m at 157 m and 0.39 m at the park's rim.
@@ -195,14 +210,14 @@ function judge(label: string, x: number, z: number, always: boolean, fps = 60, d
   worstDrift = Math.max(worstDrift, hop.drift);
   worstLateral = Math.max(worstLateral, lateralError);
   const grounded = hop.airborneFrames >= 5;
-  const bad = !grounded || apexError > APEX_TOLERANCE || hop.drift > DRIFT_TOLERANCE || lateralError > LATERAL_TOLERANCE;
+  const bad = !grounded || apexError > APEX_TOLERANCE || hop.drift > DRIFT_TOLERANCE + hop.downSlope || lateralError > LATERAL_TOLERANCE;
   if (bad) failed = true;
   if (bad || always) {
     note(
       `  ${label} d=${d.toFixed(1).padStart(5)} m (lean ${lean.toFixed(1).padStart(4)} deg): ` +
         `apex ${hop.apex.toFixed(4)} m (${(hop.apex - control.apex).toFixed(4)} vs origin), ` +
         `across ${hop.lateral.toFixed(4)} m (wanted ${expectedLateral.toFixed(4)}, out by ${lateralError.toFixed(4)}), ` +
-        `drift ${hop.drift.toFixed(4)} m` +
+        `drift ${hop.drift.toFixed(4)} m (the slope's ${hop.downSlope.toFixed(4)})` +
         (grounded ? '' : `, ONLY ${hop.airborneFrames} FRAMES IN THE AIR`) +
         (bad ? '   <-- FAILED' : ''),
     );
@@ -471,7 +486,7 @@ for (const deg of [26, 28.5]) {
 note('');
 note(
   `Measured ${measured} standing hops. Worst apex error ${worstApex.toFixed(4)} m (tolerance ${APEX_TOLERANCE}); ` +
-    `worst landing drift ${worstDrift.toFixed(4)} m (tolerance ${DRIFT_TOLERANCE}); ` +
+    `worst landing drift ${worstDrift.toFixed(4)} m (tolerance ${DRIFT_TOLERANCE} and the slope's); ` +
     `worst sideways error ${worstLateral.toFixed(4)} m (tolerance ${LATERAL_TOLERANCE}). ` +
     `Running landings: deepest ${worstSink.toFixed(4)} m into the ground (${-IN_THE_GROUND}), ` +
     `highest ${worstHover.toFixed(4)} m over her own run (${OVER_HER_RUN}), speed kept ${worstRunKept.toFixed(3)} (${KEPT_SPEED}); ` +
