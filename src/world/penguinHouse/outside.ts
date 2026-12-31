@@ -4,6 +4,7 @@ import outsideUrl from '../../art/assets/penguinHouseOutside.glb?url';
 import { stillPenguin } from '../../art/models/penguins';
 import { readGlbParts } from '../../art/style/glb';
 import { toonMaterial } from '../../art/style/materials';
+import { shadedOnly } from '../../core/inkLook';
 import { PALETTE } from '../../core/palette';
 import { modelBytes } from '../../core/modelFile';
 import { PENGUIN_DOME_HEIGHT, PENGUIN_DOME_RADIUS, PENGUIN_DOME_Z, PENGUIN_TOP_Y } from './dimensions';
@@ -50,7 +51,7 @@ export function buildPenguinOutside(): { readonly root: Group; readonly solids: 
   });
   const igloo = mergeGeometries(pieces);
   if (!igloo) throw new Error('penguin house: its outside would not merge');
-  const body = new Mesh(igloo, toonMaterial(0xffffff, { vertexColors: true }));
+  const body = new Mesh(igloo, shadedOnly(toonMaterial(0xffffff, { vertexColors: true })));
   body.name = 'penguin-house-outside';
   body.castShadow = true;
   body.receiveShadow = true;
