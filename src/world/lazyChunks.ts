@@ -51,9 +51,9 @@ export function installChunkImporter(importer: (url: string) => Promise<unknown>
   importUrl = importer;
 }
 
-function chunkMap(): Promise<LazyChunkMap> {
+function chunkMap(quiet = false): Promise<LazyChunkMap> {
   if (!map) {
-    const loading = fetch(`/${lazyChunkMapFile(__APP_VERSION__)}`, { cache: 'no-store' }).then((response) => {
+    const loading = fetch(`/${lazyChunkMapFile(__APP_VERSION__)}`, { cache: 'no-store', priority: quiet ? 'low' : 'auto' }).then((response) => {
       if (!response.ok) throw new Error(`lazy chunk map: HTTP ${response.status}`);
       if (!response.headers.get('content-type')?.includes('json')) throw new Error('lazy chunk map: not JSON');
       return response.json() as Promise<LazyChunkMap>;
@@ -81,6 +81,21 @@ export async function refetchChunk<T>(source: string, attempt: number): Promise<
 }
 
 /**
+ * Has the browser fetch `source`'s chunk after everything else it is fetching:
+ * an `import()` cannot say so, and then finds it here. Without the map or the
+ * file it is the `import()` that fetches it, and that tells what went wrong.
+ */
+async function fetchQuietly(source: string): Promise<void> {
+  if (import.meta.env.DEV) return;
+  try {
+    const file = (await chunkMap(true))[source];
+    if (file) await (await fetch(`/${file}`, { priority: 'low' })).arrayBuffer();
+  } catch {
+    // The import() that follows asks for it itself.
+  }
+}
+
+/**
  * A `LazyPart` for a lazy chunk, retried under a fresh URL after a failure.
  *
  * `source` must be the repo-relative path of the very module `loader`
@@ -90,7 +105,7 @@ export async function refetchChunk<T>(source: string, attempt: number): Promise<
  */
 export function chunkPart<T>(name: string, source: string, loader: () => Promise<T>, ...needs: readonly LazyPart<unknown>[]): LazyPart<T> {
   const whole = async (module: Promise<T>, quiet: boolean): Promise<T> => (await Promise.all([module, ...needs.map((part) => part.load(quiet))]))[0];
-  return new LazyPart(name, (quiet) => whole(loader(), quiet), {
+  return new LazyPart(name, (quiet) => whole(quiet ? fetchQuietly(source).then(loader) : loader(), quiet), {
     refetch: (attempt, quiet) => whole(refetchChunk<T>(source, attempt), quiet),
     files: [source, ...needs.flatMap((part) => part.files)],
   });
