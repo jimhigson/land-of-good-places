@@ -1201,6 +1201,7 @@ function describeInsideHit(hit: Intersection, seats: readonly Object3D[]): strin
       return 'a solid pane where the glazing should be';
     case 'cat-bus-lining':
     case 'cat-bus-coat':
+    case 'cat-bus-door-lining':
     case 'cat-bus-door-panel':
     case 'cat-bus-face':
       return 'bare bodywork';
