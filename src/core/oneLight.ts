@@ -1,52 +1,96 @@
-import { ShaderChunk } from 'three';
+import { Color, ShaderChunk, ShaderLib, Vector4 } from 'three';
+import { emptyField, shared } from './bulbLightShader';
+import { PALETTE } from './palette';
 
 /**
  * **All the light on a toon thing, snapped once** (Jim, 31 December 2026: *"shadow and lighting should snap to the same
  * palette colours as everything else, including our shader textures"*). An experiment: `?ground=blended` is the game without it.
  *
  * three snaps how a surface faces a light, and then multiplies by the shadow and adds the sky, both smooth, so what is on
- * the screen is no colour of the ramp's. Here the sun, its shadow, the other lights and the sky are gathered into one
- * number, 0 to 1, and that is looked up in the material's ramp. So at one moment a surface has as many colours as its ramp
- * has steps, and in shadow it is one of the same. How bright the steps are follows the hour smoothly; which step a point is
- * on moves with the sun, except that what faces up is always on the top one, or every roof and lawn would drop a step at once.
+ * the screen is no colour of the ramp's. Here it is one number, 0 to 1, looked up in the material's ramp: how the surface
+ * faces the sun, the moon and the sky together, and no more than {@link IN_SHADOW} of it in a cast shadow.
  *
- * Lamps come after: what they change is in steps too ({@link LAMPS}); `?lamps=smooth` leaves them as they were, to compare.
+ * **Only what is seen to move may move a step.** Whatever feeds a snap must be steady, or a whole surface jumps at once
+ * where smooth light only breathed. So:
+ * - How strong a shadow is (dusk, clouds) is not how deep it is: a shadow is always the same steps down, and their colour
+ *   comes and goes between the unshadowed one and its own. How bright all the steps are follows the hour the same way.
+ * - What faces up is always on the top step ({@link LOWEST_SUN}), or every roof and lawn would drop one together.
+ * - A flat wall takes about a second to go from a step to the next ({@link MELTS}).
+ * - The lamps that stand still are one picture of the park (`world/BulbLight.ts`), the same wherever she is, without the
+ *   shimmer: twinkling is for the bulbs themselves. The fairy lights flick on at dusk; the street lamps, in a picture of
+ *   their own, come on over some seconds, each pool growing from its lamp ({@link LAMP_COMES}).
+ *
+ * **Lamps lift the night by a step or two and never more**, however many shine on one place: {@link LAMP_STEP}, tinted by
+ * the lamp's colour. A light that moves (a flame, a headlight, a train's) counts as one of them.
  *
  * A material can have colours of its own in place of its ramp's shares of one: it defines `OWN_TONES`, and a function
- * `vec3 ownTone(float light, float flat_)`, given the light and what flat open ground has.
+ * `vec3 ownTone(float light, float shadow)`: how much more light falls on it than on flat open ground, and how deep in
+ * shadow it is, 0 to 1.
  */
 const asked = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? ''));
 export const oneLook = asked.get('ground') !== 'blended';
 
 /** As high as the sun is taken to be at the lowest, as the sine: above half, so that what faces up is on the top step. */
 const LOWEST_SUN = 0.56;
-/** What the sky counts for beside the sun, as a share of its light. Little: it is most of what is left in a shadow. */
+/** What the sky counts for beside the sun, as a share of its light. */
 const SKY_COUNTS = 0.25;
-/** Steps the lamps' light goes up by, to one of a white thing's whole brightness on the screen. */
-const LAMP_STEPS = 5;
+/** The most light there is in a cast shadow, 0 to 1. */
+const IN_SHADOW = 0.37;
+/** How much of a step a flat thing is between two of them. */
+const MELTS = 0.02;
+/** One step of lamplight on a white thing, and how many steps there are: about as much as the night has itself. */
+const LAMP_STEP = 0.075;
+const LAMP_LIFTS = 2;
+/** How much of a coloured bulb's colour its light has: the rest is white. */
+const LAMP_TINT = 0.5;
+/** A street lamp's own colour. */
+const LAMP_COLOUR = `vec3(${new Color(PALETTE.fairyWarm).toArray().map((part) => part.toFixed(3)).join(', ')})`;
+/** How much light of a moving lamp counts for half of one that stands close by. */
+const MOVING_HALF = 0.1;
+/** Steps indoors, where the lamps are the light there is, to one of a white thing's whole brightness on the screen. */
+const ROOM_STEPS = 5;
+
+/** The street lamps' picture, over the same ground as `bulbLight.field`: where each place's light comes from times how much of it there is, and how much. x of `now`: how far they have come on, 0 to 1. */
+export const streetLamps = { field: shared(emptyField()), now: shared(new Vector4()) } as const;
+/** Seconds the street lamps take to come on, or go out: all of them, and one. */
+export const LAMPS_TAKE = 6;
+const ONE_TAKES = 4;
+/** GLSL: how far on the lamp at `place` is, on the ground: each a little before or after the next. */
+export const LAMP_COMES = /* glsl */ `
+float lampComes(float all, vec2 place) {
+  float late = 0.5 + 0.5 * sin(dot(place, vec2(0.37, 0.53)));
+  return smoothstep(0.0, 1.0, (all * ${LAMPS_TAKE.toFixed(1)} - late * ${(LAMPS_TAKE - ONE_TAKES).toFixed(1)}) / ${ONE_TAKES.toFixed(1)});
+}`;
 
 const PARS = /* glsl */ `
+#define ONE_LIGHT
+uniform highp sampler2D lampField;
+uniform vec4 lampNow;
+${LAMP_COMES}
 #ifdef EDGES
 #define leant(to) dot(edgeLean, to)
+#define EDGE_DEEP (1.0 - edgeHeight)
 #else
 #define leant(to) 0.0
+#define EDGE_DEEP 0.0
 #define shifted(value) (value)
 #define ragged(value) (value)
 #endif
-float oneFacing = 0.0, oneOpen = 0.0, oneFlat = 0.0, oneWhole = 0.0;
+float oneFacing = 0.0, oneFlat = 0.0, oneWhole = 0.0;
+/** How deep in the sun's or the moon's shadow, and how strong that is at this hour. And whether a room's own light is all there is. */
+float oneShadow = 0.0, oneStrong = 0.0, oneRoom = 0.0;
 vec3 oneColour = vec3(0.0), oneBase = vec3(0.0);
 const vec3 oneEye = vec3(0.2126, 0.7152, 0.0722);
 /** A shadow's soft edge made narrow, and the faint speckle on what the sun only grazes made none. \`?shade=off\` has no shadows: the colours left must be the same. */
 float oneShade(float open) { return ${asked.get('shade') === 'off' ? '1.0' : 'smoothstep(0.12, 0.72, open)'}; }
-/** Takes a far-off light into account, of which \`open\` gets past what is in its way. */
-void oneLight(const in IncidentLight light, const in vec3 normal, const in float open) {
+/** Takes a far-off light into account. */
+void oneLight(const in IncidentLight light, const in vec3 normal) {
   vec3 up = viewMatrix[1].xyz;
   float high = dot(light.direction, up), raised = max(high, ${LOWEST_SUN.toFixed(2)});
   vec3 along = light.direction - up * high;
   vec3 to = along * sqrt((1.0 - raised * raised) / max(dot(along, along), 1e-4)) + up * raised;
-  float facing = (ragged(dot(normal, to)) + leant(to)) * 0.5 + 0.5, counts = dot(light.color, oneEye);
-  oneFacing += counts * min(facing, open);
-  oneOpen += counts * facing;
+  float counts = dot(light.color, oneEye);
+  oneFacing += counts * ((ragged(dot(normal, to)) + leant(to)) * 0.5 + 0.5);
   oneFlat += counts * (raised * 0.5 + 0.5);
   oneWhole += counts;
   oneColour += light.color;
@@ -54,70 +98,122 @@ void oneLight(const in IncidentLight light, const in vec3 normal, const in float
 /** The same for the sky, whose light is that of the ground below and, the more so the more a surface faces up, its own. */
 vec3 oneSky(const in HemisphereLight sky, const in vec3 normal) {
   vec3 own = max(sky.skyColor - sky.groundColor, vec3(0.0));
-  float facing = ragged(dot(normal, sky.direction)) * 0.5 + 0.5, counts = ${SKY_COUNTS.toFixed(2)} * dot(own, oneEye);
-  oneFacing += counts * facing;
-  oneOpen += counts * facing;
+  float counts = ${SKY_COUNTS.toFixed(2)} * dot(own, oneEye);
+  oneFacing += counts * (ragged(dot(normal, sky.direction)) * 0.5 + 0.5);
   oneFlat += counts;
   oneWhole += counts;
   oneColour += own;
   return min(sky.skyColor, sky.groundColor);
 }
-/** The ramp at \`light\`, one step or the next: a pixel an edge runs through has some of both. */
+/** Whole steps, but for the pixel an edge runs through, which has some of both. */
+vec3 oneSteps(vec3 at) {
+  vec3 edge = floor(at) + 0.5;
+  return edge - 0.5 + clamp((at - edge) / clamp(fwidth(at), vec3(${MELTS.toFixed(3)}), vec3(1.0)) + 0.5, 0.0, 1.0);
+}
+/** The ramp at \`light\`. */
 float oneStep(float light) {
 #ifdef USE_GRADIENTMAP
   int last = textureSize(gradientMap, 0).x - 1;
   float at = light * float(last + 1), edge = floor(at + 0.5);
   int over = int(edge);
   return mix(texelFetch(gradientMap, ivec2(clamp(over - 1, 0, last), 0), 0).r, texelFetch(gradientMap, ivec2(clamp(over, 0, last), 0), 0).r,
-    clamp((at - edge) / clamp(fwidth(at), 1e-5, 1.0) + 0.5, 0.0, 1.0));
+    clamp((at - edge) / clamp(fwidth(at), ${MELTS.toFixed(3)}, 1.0) + 0.5, 0.0, 1.0));
 #else
   return light < 0.7 ? 0.7 : 1.0;
 #endif
 }
 #ifdef OWN_TONES
-vec3 ownTone(float light, float flat_);
+vec3 ownTone(float light, float shadow);
 #endif
 `;
+
+/** In the sun's loop, once \`sunOpen\` holds how much of this light gets here. */
+const GATHER = /* glsl */ `oneLight( directLight, geometryNormal );
+#if defined( USE_SHADOWMAP ) && ( UNROLLED_LOOP_INDEX < NUM_DIR_LIGHT_SHADOWS )
+      if (directionalLightShadow.shadowIntensity > 0.0 && receiveShadow) {
+        oneStrong = directionalLightShadow.shadowIntensity;
+        oneShadow = 1.0 - oneShade( clamp( 1.0 - ( 1.0 - sunOpen ) / oneStrong, 0.0, 1.0 ) );
+      }
+#endif`;
 
 /** Once every far-off light and the sky are in. */
 const SNAP = /* glsl */ `
 #ifdef TOON
 {
-  float whole = max(oneWhole, 1e-5), oneNow = 1.0, oneUnshaded = 1.0;
+  float whole = max(oneWhole, 1e-5);
 #ifdef OWN_TONES
-  material.diffuseColor = ownTone(oneFacing / whole, oneFlat / whole);
+  float light = (oneFacing - oneFlat) / whole;
+  vec3 open = ownTone(light, 0.0), now = oneStrong > 0.0 ? mix(open, ownTone(light, oneShadow), oneStrong) : open;
+  material.diffuseColor = now;
+  oneBase = RECIPROCAL_PI * (oneColour + irradiance);
 #else
-  oneNow = oneStep(oneFacing / whole);
-  oneUnshaded = oneStep(oneOpen / whole);
+  float light = oneFacing / whole, open = oneStep(light);
+  float now = oneStrong > 0.0 ? mix(open, oneStep(min(light, mix(1.0, ${IN_SHADOW.toFixed(2)}, oneShadow))), oneStrong) : open;
+  oneBase = RECIPROCAL_PI * (oneColour * now + irradiance);
 #endif
-  vec3 all = BRDF_Lambert(material.diffuseColor) * oneColour;
-  reflectedLight.directDiffuse += all * oneNow;
-  shadowTook += all * max(0.0, oneUnshaded - oneNow);
-  oneBase = RECIPROCAL_PI * (oneColour * oneNow + irradiance);
+  vec3 all = RECIPROCAL_PI * oneColour;
+#ifdef OWN_TONES
+  reflectedLight.directDiffuse += all * now;
+  shadowTook += all * max(vec3(0.0), open - now);
+#else
+  reflectedLight.directDiffuse += all * material.diffuseColor * now;
+  shadowTook += all * material.diffuseColor * max(0.0, open - now);
+#endif
 }
 #endif
 `;
 
 /**
- * What lamps, bulbs and beams have added, or a dark hall taken away, goes up and down in steps as the eye sees them, in each
- * of red, green and blue: a pool of coloured light has rings of a few flat tints.
+ * The lamps. Outdoors, `lamp` is how near the closest is that stands still, 0 to 1, and its colour times that, from the
+ * picture; with whatever a moving one gives, it is a step or two more than the night. Under water marks, bricks and blades it
+ * has their edges. Indoors what lamps add, or a dark hall takes away, goes in steps of red, green and blue.
  */
 const LAMPS = /* glsl */ `
 #ifdef TOON
 {
   vec3 own = max(material.diffuseColor, vec3(0.01));
-  vec3 was = pow(oneBase, vec3(0.4545)), more = pow(max((reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / own, vec3(0.0)), vec3(0.4545)) - was;
-  if (max(abs(more.r), max(abs(more.g), abs(more.b))) > 0.004) {
-    vec3 at = more * ${LAMP_STEPS.toFixed(1)}, edge = floor(at) + 0.5;
-    at = edge - 0.5 + clamp((at - edge) / clamp(fwidth(at), vec3(1e-5), vec3(1.0)) + 0.5, 0.0, 1.0);
-    reflectedLight.directDiffuse = own * pow(max(was + at / ${LAMP_STEPS.toFixed(1)}, vec3(0.0)), vec3(2.2)) - reflectedLight.indirectDiffuse;
+  vec3 more = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / own - oneBase;
+  if (bulbNow.w > 0.0 || oneRoom > 0.0) {
+    vec3 was = pow(oneBase, vec3(0.4545));
+    more = pow(max(more + oneBase, vec3(0.0)), vec3(0.4545)) - was;
+    if (max(abs(more.r), max(abs(more.g), abs(more.b))) > 0.004)
+      reflectedLight.directDiffuse = own * pow(max(was + oneSteps(more * ${ROOM_STEPS.toFixed(1)}) / ${ROOM_STEPS.toFixed(1)}, vec3(0.0)), vec3(2.2)) - reflectedLight.indirectDiffuse;
+  } else {
+    vec4 lamp = vec4(0.0);
+    if (bulbNow.x + lampNow.x > 0.0) {
+      vec3 at = cameraPosition + geometryPosition * mat3(viewMatrix);
+      vec2 spot = clamp((at.xz - bulbGround.xy) * bulbGround.zw, 0.0, 1.0);
+      vec4 from = textureLod(bulbField, vec2(spot.x, spot.y * 0.5 + 0.5), 0.0);
+      if (from.w > 0.004) {
+        vec3 way = from.xyz / from.w + vec3(bulbGround.x + 0.5 / bulbGround.z, 0.0, bulbGround.y + 0.5 / bulbGround.w) - at;
+        float falls = bulbNow.x * (1.0 - smoothstep(4.5, 7.5, abs(way.y))) * smoothstep(-0.35, 0.1, dot(geometryNormal * mat3(viewMatrix), normalize(way)));
+        lamp = vec4(max(textureLod(bulbField, vec2(spot.x, spot.y * 0.5), 0.0).rgb, vec3(0.0)), min(from.w, 1.0)) * falls;
+      }
+      from = textureLod(lampField, spot, 0.0);
+      if (lampNow.x > 0.0 && from.w > 0.004) {
+        vec3 way = from.xyz / from.w + vec3(bulbGround.x + 0.5 / bulbGround.z, 0.0, bulbGround.y + 0.5 / bulbGround.w) - at;
+        float falls = lampComes(lampNow.x, way.xz + at.xz) * (1.0 - smoothstep(4.5, 7.5, abs(way.y))) * smoothstep(-0.35, 0.1, dot(geometryNormal * mat3(viewMatrix), normalize(way)));
+        lamp = vec4(lamp.rgb + ${LAMP_COLOUR} * from.w * falls, max(lamp.w, from.w * falls));
+      }
+    }
+    more = max(more, vec3(0.0));
+    float moving = dot(more, oneEye);
+    moving = moving < 0.004 ? 0.0 : moving / (moving + ${MOVING_HALF.toFixed(2)});
+    float lift = 1.0 - (1.0 - lamp.w) * (1.0 - moving);
+    vec3 tint = lamp.rgb + more * moving / max(max(more.r, max(more.g, more.b)), 1e-4);
+    tint = shifted(tint / max(max(tint.r, max(tint.g, tint.b)), 1e-4));
+    lift = oneSteps(vec3(shifted(lift) * ${LAMP_LIFTS.toFixed(1)} + 0.5 - 0.3 * EDGE_DEEP)).x;
+    lift = clamp(lift, 0.0, ${LAMP_LIFTS.toFixed(1)});
+    tint = mix(vec3(1.0), oneSteps(tint * 2.0 + 0.5) * 0.5, ${LAMP_TINT.toFixed(2)});
+    reflectedLight.directDiffuse = own * (oneBase + ${LAMP_STEP.toFixed(3)} * lift * tint) - reflectedLight.indirectDiffuse;
   }
 }
 #endif
 `;
 
-function swap(chunk: string, asks: string, gives: string): string {
-  if (!chunk.includes(asks)) throw new Error(`oneLight: the shaders no longer say ${asks.slice(0, 60)}`);
+/** `asks` a pattern where the words are our own: the build takes their spaces out. */
+function swap(chunk: string, asks: string | RegExp, gives: string): string {
+  if (typeof asks === 'string' ? !chunk.includes(asks) : !asks.test(chunk)) throw new Error(`oneLight: the shaders no longer say ${String(asks).slice(0, 60)}`);
   return chunk.replace(asks, () => gives);
 }
 
@@ -128,9 +224,13 @@ export function teachOneLight(): void {
   let chunk = ShaderChunk.lights_fragment_begin;
   const from = chunk.indexOf('sunWas = reflectedLight.directDiffuse;'), last = 'shadowTook += sunWas;', to = chunk.indexOf(last, from);
   if (from < 0 || to < 0) throw new Error('oneLight: bulbLightShader no longer counts the sun’s shadow the same way');
-  chunk = chunk.slice(0, from) + 'oneLight( directLight, geometryNormal, oneShade( sunOpen ) );' + chunk.slice(to + last.length);
+  chunk = chunk.slice(0, from) + GATHER + chunk.slice(to + last.length);
   const sky = 'irradiance += getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal );';
   chunk = swap(chunk, sky, `#ifdef TOON\n irradiance += oneSky( hemisphereLights[ i ], geometryNormal );\n#else\n ${sky}\n#endif`);
   ShaderChunk.lights_fragment_begin = swap(chunk, '#ifdef USE_LIGHT_PROBES_GRID', `${SNAP}\n#ifdef USE_LIGHT_PROBES_GRID`);
-  if (asked.get('lamps') !== 'smooth') ShaderChunk.aomap_fragment += LAMPS;
+  // The picture of the lamps is read below, once, for the park; `bulbLightShader`'s own way with it is left for a room's.
+  ShaderChunk.lights_fragment_end = swap(ShaderChunk.lights_fragment_end, /if\s*\(\s*bulbNow\.x\s*>\s*0\.0\s*\)\s*\{/, '#ifdef TOON\nif (bulbNow.x > 0.0 && bulbNow.w > 0.0) {\n#else\nif (bulbNow.x > 0.0) {\n#endif');
+  ShaderChunk.lights_fragment_end = swap(ShaderChunk.lights_fragment_end, /shadowTook\s*\*=\s*hallDay;/, 'shadowTook *= hallDay;\n#ifdef ONE_LIGHT\noneRoom = 1.0;\n#endif');
+  ShaderChunk.aomap_fragment += LAMPS;
+  Object.assign(ShaderLib.toon!.uniforms, { lampField: { value: streetLamps.field }, lampNow: { value: streetLamps.now } });
 }

@@ -100,22 +100,24 @@ export const crumbs = (name: string, size: number, throw_: number, drift: number
 /** How big a crumb of snow is. */
 const SNOW_CRUMB_METRES = 0.2;
 /**
- * Bricks `wide` by twice that, in a herringbone: it suits a path going any way, and has no seam where two meet. Each asks
- * for its light at its own middle, so an edge goes round whole bricks. Some stand a little proud and go over it sooner.
+ * Bricks `wide` by twice that, in a herringbone: it suits a path going any way, and has no seam where two meet. They are
+ * a height and no more: an edge of light goes straight through a stone, but reaches the gaps first, then the rounded
+ * sides of the stones, then their tops.
  */
 export const bricks = (name: string, wide: number): EdgeKind => ({
   name,
   size: wide,
   fade: [5, 9],
-  reach: /* glsl */ `
-  vec4 brick = brickAt(at / ${f(wide)});
-  float own = fract(sin(dot(at / ${f(wide)} + brick.xy, vec2(12.99, 78.23))) * 437.5);
-  return (brick.xy + 0.7 * (own - 0.5)) * ${f(wide)} * smoothstep(0.03, 0.05, brick.z);`,
+  reach: 'return vec2(0.0);',
   height: /* glsl */ `
-  vec4 brick = brickAt(at / ${f(wide)});
-  float side = 1.0 - smoothstep(0.05, 0.2, brick.z);
-  return vec3(smoothstep(0.03, 0.12, brick.z), (brick.w > 0.5 ? vec2(sign(brick.x), 0.0) : vec2(0.0, sign(brick.y))) * side);`,
+  return stoneHigh(brickAt(at / ${f(wide)}).z);`,
 });
+/** GLSL: how high a stone is, 0 in the gap to 1 on top, `in_` from its side in stones' widths. */
+const STONES = /* glsl */ `
+#ifndef STONES
+#define STONES
+float stoneHigh(float in_) { return 0.55 * smoothstep(0.02, 0.07, in_) + 0.3 * smoothstep(0.05, 0.2, in_) + 0.15 * smoothstep(0.15, 0.5, in_); }
+#endif`;
 /** GLSL: from a point to the middle of its brick (`xy`), how far in from its side it is (`z`), and whether that side is one across x (`w`). A brick is 1 by 2. */
 const BRICKS = /* glsl */ `
 #ifndef BRICKS
@@ -148,9 +150,10 @@ float snowCrumb(vec2 metres) {
 #endif
 `;
 
-/** How far the steepest side of a {@link EdgeKind.height} turns the normal. */
-const LEAN = 0.12;
-
+/** How far each way a shadow is asked for again to make its edge wide enough for a stone's height to show in it, metres. */
+const SOFT = 0.13;
+/** How much sooner the bottom of a gap goes dark than the top of a stone, of all there is between light and shadow. */
+const GAP = 0.8;
 
 export interface RaggedEdges {
   /**
@@ -170,6 +173,8 @@ export interface RaggedEdges {
    * is two of its colours down from the open: each row is one. Asks for the shadow twice.
    */
   readonly rows?: number;
+  /** Shadows and lamps fall on it as on stones, whose `edgeHeight` the material works out itself, whatever `kind` its edges are. */
+  readonly stones?: boolean;
 }
 
 /** No pattern at all. */
@@ -180,13 +185,14 @@ export const PLAIN_EDGE: EdgeKind = { name: 'plain', size: 1, fade: [0, 1], reac
  * `#include <map_fragment>` on, a shader has `shifted(value)`: the value asked for that way off; `edgePlace`, which is `at`; and
  * `edgePixel`, the metres a pixel covers.
  */
-export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway = breezeClock, shadows = true, rows = 0 }: RaggedEdges): void {
+export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway = breezeClock, shadows = true, rows = 0, stones = false }: RaggedEdges): void {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const shaped = kind.height !== undefined;
+  const relief = shaped || stones;
   const kinds = over ? [kind, over.kind] : [kind];
   const reaches = kinds.map(({ reach }, i) => `vec2 edgeReach${i}(vec2 at, float sway) {${reach}\n}`).join('\n');
-  const height = shaped ? `vec3 edgeShape(vec2 at, float sway) {${kind.height}\n}` : '';
+  const height = shaped ? `float edgeShape(vec2 at, float sway) {${kind.height}\n}` : '';
   const seen = ({ size, fade, upright }: EdgeKind, i: number): string =>
     `edgeReach${i}(edgePlace, edgeSway) * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / ${upright ? 'max(length(vec2(right.x, up.x)), 1e-6)' : 'edgePixel'})`;
   const own = at.includes('edgeAt');
@@ -210,21 +216,28 @@ ${own ? 'varying vec3 edgeAt;' : ''}
 /** How far off to ask, in pixels. */
 vec2 edgeShift, edgeSecond, edgePlace;
 #define EDGES
+${relief ? `// How open to the sun a stone is that a soft \`seen\` of it is: where some is and some is not, the deeper it is the less.
+#define edgeStones(seen, strong) edgeRelief(clamp(1.0 - (1.0 - (seen)) / (strong), 0.0, 1.0))
+float edgeRelief(float open);` : ''}
 float edgePixel;
-/** The surface's own shape: how high here, and how it leans the normal, in the camera's space. */
+/** How high the surface's own shape is here, 0 to 1. */
 float edgeHeight = 1.0;
-vec3 edgeLean = vec3(0.0);
+const vec3 edgeLean = vec3(0.0);
 float shifted(float value) { return value + dot(edgeShift, vec2(dFdx(value), dFdy(value))); }
 vec3 shifted(vec3 value) { return value + dFdx(value) * edgeShift.x + dFdy(value) * edgeShift.y; }
 vec4 second(vec4 value) { return value + dFdx(value) * edgeSecond.x + dFdy(value) * edgeSecond.y; }
+mat2 edgeToPixels;
+vec4 aside(vec4 value, vec2 metres) { vec2 by = edgeToPixels * metres; return value + dFdx(value) * by.x + dFdy(value) * by.y; }
 #define ragged(value) shifted(value)
 vec4 shifted(vec4 value) { return value + dFdx(value) * edgeShift.x + dFdy(value) * edgeShift.y; }
 ${STRANDS}
 ${CRUMBS}
 ${BRICKS}
+${STONES}
 ${reaches}
 ${height}
-${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) )${shaped ? ' + dot( edgeLean, lightDirection )' : ''};`)}`,
+${relief ? `float edgeRelief(float open) { return open - ${f(GAP)} * (1.0 - edgeHeight) * min(1.0, 5.0 * open * (1.0 - open)); }` : ''}
+${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) );`)}`,
       )
       .replace(
         '#include <map_fragment>',
@@ -236,15 +249,10 @@ ${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) )${shap
           vec2 off = ${seen(kind, 0)};
           ${over ? `off = mix(off, ${seen(over.kind, 1)}, ${over.share});` : ''}
           mat2 toPixels = mat2(up.y, -right.y, -up.x, right.x) / (abs(turn) < 1e-9 ? 1e-9 : turn);
+          edgeToPixels = toPixels;
           edgeShift = toPixels * off;
           ${rows ? `edgeSecond = toPixels * (off * 0.8 - vec2(0.0, ${f(rows)}));` : ''}
-          ${shaped ? `vec3 shape = edgeShape(edgePlace, edgeSway);
-          float whole = smoothstep(${f(kind.fade[0])}, ${f(kind.fade[1])}, ${f(kind.size)} / edgePixel);
-          edgeHeight = mix(1.0, shape.x, whole);
-          // One metre along each axis, in pixels, and so in the camera's space (\`vViewPosition\` points at the camera).
-          vec2 downhill = -shape.yz * whole * ${f(LEAN)};
-          vec2 pixels = toPixels * downhill;
-          edgeLean = -(dFdx(vViewPosition) * pixels.x + dFdy(vViewPosition) * pixels.y);` : ''}
+          ${shaped ? `edgeHeight = mix(1.0, edgeShape(edgePlace, edgeSway), smoothstep(${f(kind.fade[0])}, ${f(kind.fade[1])}, ${f(kind.size)} / edgePixel));` : ''}
         }
         #include <map_fragment>`,
       );
@@ -252,13 +260,20 @@ ${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) )${shap
       const asked = /getShadow\( (directionalShadowMap\[ i \][^?]*?) vDirectionalShadowCoord\[ i \] \)/;
       const chunk = ShaderChunk.lights_fragment_begin;
       if (!asked.test(chunk)) throw new Error('raggedEdges: three.js no longer asks for the sun’s shadow the same way');
-      const at_ = (moved: string, rest: string): string => `getShadow( ${rest} ${moved}( vDirectionalShadowCoord[ i ] ) )`;
+      const at_ = (moved: string, rest: string, more = ''): string => `getShadow( ${rest} ${moved}( vDirectionalShadowCoord[ i ]${more} ) )`;
+      const strong = 'directionalLightShadow.shadowIntensity';
+      const open = (asked_: string): string => `oneShade( clamp( 1.0 - ( 1.0 - ${asked_} ) / ${strong}, 0.0, 1.0 ) )`;
+      const own = (rest: string): string =>
+        relief
+          ? `edgeStones( 0.25 * ( ${[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, y]) => at_('aside', rest, `, vec2( ${f(x! * SOFT)}, ${f(y! * SOFT)} )`)).join(' + ')} ), ${strong} )`
+          : rows ? `0.5 * ( ${open(at_('shifted', rest))} + ${open(at_('second', rest))} )` : open(at_('shifted', rest));
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <lights_fragment_begin>',
-        chunk.replace(asked, (_, rest: string) => (rows ? `0.5 * ( oneShade( ${at_('shifted', rest)} ) + oneShade( ${at_('second', rest)} ) )` : at_('shifted', rest)))
-          .replace(/oneShade\(\s*sunOpen\s*\)/, rows ? 'sunOpen' : 'oneShade( sunOpen )'),
+        chunk
+          .replace(asked, (_, rest: string) => own(rest))
+          .replace(/oneShade\(\s*clamp\(\s*1\.0\s*-\s*\(\s*1\.0\s*-\s*sunOpen\s*\)\s*\/\s*oneStrong,\s*0\.0,\s*1\.0\s*\)\s*\)/, 'sunOpen'),
       );
     }
   };
-  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${over?.share ?? ''} ${shadows} ${rows}`;
+  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${over?.share ?? ''} ${shadows} ${rows} ${stones}`;
 }

@@ -2,6 +2,7 @@ import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3,
 import { BEAMS, BULB_REACH, BULB_SEES, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets, SPOT_COLOUR } from '../core/bulbLightShader';
 import { CASTS_CLOSE } from '../core/detail';
 import { clamp01, smoothstep } from '../core/mathUtils';
+import { oneLook, streetLamps } from '../core/oneLight';
 import type { FairyBulbs } from './FairyBulbs';
 import { upAt } from './terrain';
 
@@ -24,7 +25,8 @@ import { upAt } from './terrain';
  */
 export type BulbLightMode = 'off' | 'light' | 'shadows';
 const asked = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('bulbLight');
-export const BULB_LIGHT_MODE: BulbLightMode = asked === 'off' || asked === 'light' ? asked : 'shadows';
+/** `core/oneLight.ts` has no shadows of the nearest bulbs: they came and went as she walked, a whole step at a time. */
+export const BULB_LIGHT_MODE: BulbLightMode = asked === 'off' || asked === 'light' ? asked : oneLook ? 'light' : 'shadows';
 
 const BULBS_PER_SOURCE = 5;
 /** Metres from a bulb, height and all, past which it has no shadow for her: more than from the ground at the edge of its light. */
@@ -45,6 +47,8 @@ const SHADOWS = [new Color(0.44, 0.2, 0.86), new Color(0.12, 0.34, 0.95), new Co
 
 /** A street lamp's: they shine warm white, so all of theirs are one soft violet. */
 const LAMP_SHADOW = new Color(0.42, 0.3, 0.78);
+/** How far its light goes along the ground in the experiment (`core/oneLight.ts`), where the lamps have a picture too. */
+const LAMP_POOL = 8;
 /** Metres its shadows reach: inside the pool of light it lays on the ground, and as far as it can look down to. */
 const LAMP_REACH = 5.6;
 const LAMP_LOOK = (60 * Math.PI) / 180;
@@ -153,6 +157,8 @@ export class BulbLight {
   flame = 0;
   private park: BulbPicture | null = null;
   private showing: BulbPicture | null = null;
+  /** How far the street lamps have come on, 0 to 1 ({@link streetLamps}). */
+  lamps = 0;
   /** How strong each headlight beam is now (`fastCoaster/headlights.ts`). */
   readonly beams = new Float32Array(BEAMS);
   /** How much of each source's shadow shows now: it comes no faster than {@link MELT}, and goes as she walks off. */
@@ -174,7 +180,7 @@ export class BulbLight {
       }
       first += points.length;
     }
-    this.paint([...this.sources, ...windows], spots);
+    this.paint([...this.sources.map(({ at, colour }) => ({ at, colour })), ...windows], spots, oneLook ? lanterns : []);
     for (const lantern of lanterns) this.sources.push({ at: upAt(lantern.x, lantern.y, lantern.z, new Vector3()).multiplyScalar(LAMP_OVER).add(lantern), colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: LAMP_REACH, from: LAMP_OVER + below + 0.05, look: LAMP_LOOK, lamp: true, casts: true });
     for (const { at, way, shades } of spots) this.sources.push({ at, colour: LAMP_SHADOW, shadow: LAMP_SHADOW, reach: shades, from: 0.25, look: SPILL_LOOK, lamp: false, casts: true, way: new Vector3(way.x, Math.hypot(way.x, way.z) / SPILL_UP, way.z).normalize() });
     this.shown = new Float32Array(this.sources.length);
@@ -186,14 +192,14 @@ export class BulbLight {
     return bulbLight.field.image.width * bulbLight.field.image.height * 8 + BULB_SHADOWS * BULB_SHADOW_SIZE * BULB_SHADOW_SIZE * 12;
   }
 
-  private paint(glows: readonly Glow[], spots: readonly Spill[]): void {
+  private paint(glows: readonly Glow[], spots: readonly Spill[], lamps: readonly Vector3[]): void {
     if (glows.length === 0) return;
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (const { at } of [...glows, ...spots]) {
+    for (const { at } of [...glows, ...spots, ...lamps.map((lamp) => ({ at: lamp }))]) {
       x0 = Math.min(x0, at.x); x1 = Math.max(x1, at.x);
       z0 = Math.min(z0, at.z); z1 = Math.max(z1, at.z);
     }
-    const margin = BULB_REACH + 2 * TEXEL;
+    const margin = (lamps.length > 0 ? LAMP_POOL : BULB_REACH) + 2 * TEXEL;
     x0 -= margin; z0 -= margin;
     const wide = Math.ceil((x1 + margin - x0) / TEXEL);
     const deep = Math.ceil((z1 + margin - z0) / TEXEL);
@@ -236,15 +242,39 @@ export class BulbLight {
         }
       }
     }
+    if (lamps.length > 0) this.paintLamps(lamps, { wide, deep, x0, z0, midX, midZ });
     this.show((this.park = { data, wide, deep, x0, z0, texel: TEXEL }));
+  }
+
+  /** The street lamps' own ({@link streetLamps}), over the same ground: at each place as much light as the nearest gives. */
+  private paintLamps(lamps: readonly Vector3[], { wide, deep, x0, z0, midX, midZ }: Readonly<Record<'wide' | 'deep' | 'x0' | 'z0' | 'midX' | 'midZ', number>>): void {
+    const sum = new Float32Array(wide * deep * 4);
+    for (const at of lamps) {
+      for (let j = Math.max(0, Math.floor((at.z - LAMP_POOL - z0) / TEXEL)); j < Math.min(deep, (at.z + LAMP_POOL - z0) / TEXEL); j += 1) {
+        for (let i = Math.max(0, Math.floor((at.x - LAMP_POOL - x0) / TEXEL)); i < Math.min(wide, (at.x + LAMP_POOL - x0) / TEXEL); i += 1) {
+          const dx = x0 + (i + 0.5) * TEXEL - at.x, dz = z0 + (j + 0.5) * TEXEL - at.z;
+          const w = Math.max(0, 1 - Math.hypot(dx, dz) / LAMP_POOL) ** 4;
+          [at.x - midX, at.y, at.z - midZ, 1].forEach((part, c) => { sum[(j * wide + i) * 4 + c]! += part * w; });
+        }
+      }
+    }
+    const data = new Uint16Array(sum.length);
+    for (let n = 0; n < sum.length; n += 4) {
+      const all = sum[n + 3]!, much = all > 0 ? Math.min(1, all ** 0.25) / all : 0;
+      for (let c = 0; c < 4; c += 1) data[n + c] = DataUtils.toHalfFloat(sum[n + c]! * much);
+    }
+    streetLamps.field.dispose();
+    streetLamps.field.image = { data, width: wide, height: deep };
+    streetLamps.field.needsUpdate = true;
   }
 
   /** Puts a picture on the graphics card in place of the one there: a change of place, never a frame's work. */
   private show(picture: BulbPicture | null): void {
-    if (!picture || picture === this.showing) return;
+    if (!picture) return;
+    bulbLight.now.w = picture.fades ?? 0;
+    if (picture === this.showing) return;
     this.showing = picture;
-    const { data, wide, deep, x0, z0, texel, fades = 0 } = picture;
-    bulbLight.now.w = fades;
+    const { data, wide, deep, x0, z0, texel } = picture;
     const field = bulbLight.field;
     field.dispose();
     field.image = { data, width: wide, height: deep * 2 };
@@ -271,6 +301,7 @@ export class BulbLight {
       const casting = this.night > 0 && this.casting.length > 0 && (camera.layers.mask & 1) !== 0;
       if (!casting || !this.myTurn || this.changed || lights.some(unmapped)) own(lights, scene, camera);
       bulbLight.now.x = this.night;
+      streetLamps.now.x = this.mode === 'off' ? 0 : this.lamps;
       bulbLight.flame.w = this.mode === 'off' ? 0 : this.flame;
       for (let i = 0; i < BEAMS; i += 1) bulbLight.beam[i]!.w = this.mode === 'off' ? 0 : this.beams[i]!;
       if (!casting || !(this.myTurn || this.changed)) return;
@@ -284,6 +315,7 @@ export class BulbLight {
     park.onAfterRender = (...drawn): void => {
       after(...drawn);
       bulbLight.now.x = 0;
+      streetLamps.now.x = 0;
       bulbLight.flame.w = 0;
       for (const beam of bulbLight.beam) beam.w = 0;
     };
@@ -345,6 +377,8 @@ export class BulbLight {
    */
   rest(room: BulbPicture | null = null): void {
     this.show(room);
+    // A room's own lamps are all the light it has: `core/oneLight.ts` asks.
+    if (!room) bulbLight.now.w = 1;
     this.night = room && this.mode !== 'off' ? 1 : 0;
     this.casting.length = 0;
     bulbLight.now.y = 0;

@@ -25,8 +25,9 @@ const GREENS = [0x2f7f3f, 0x469a45, PALETTE.grassDark, PALETTE.grass, PALETTE.gr
 const SNOWS = [0x5f78a8, 0x7f95c0, 0xaabfe0, PALETTE.snowShade, PALETTE.snow];
 /** For a path, kerb or gravel, shares of its own colour: in shadow, between, and in the open. */
 const SHARES = ['vec3(0.42, 0.42, 0.55)', 'vec3(0.68, 0.66, 0.74)', 'vec3(1.0)'];
-/** Colours down for all of the light there can be: it is a cast shadow's two, with the sky's share left. */
+/** Colours down for all of the light there can be, by how the ground leans; and a cast shadow's. */
 const FALL = 2.7;
+const SHADOW_FALL = 1.9;
 /** One tuft to a square this wide, metres, in this share of them. */
 const TUFTS = { apart: 1.9, share: 0.4 } as const;
 
@@ -43,8 +44,8 @@ ${toned('greenTone', colours(GREENS))}
 ${toned('snowTone', colours(SNOWS))}
 /** The paint here, how far into the snow or out of it, and how much of a tuft. */
 float lawnPaint, lawnSnow, lawnTuft;
-vec3 ownTone(float light, float flat_) {
-  float level = lawnPaint + ${f(FALL)} * (light - flat_);
+vec3 ownTone(float light, float shadow) {
+  float level = lawnPaint + ${f(FALL)} * light - ${f(SHADOW_FALL)} * shadow;
   // Snow is in lighter colours than its paint: in the open it is nearly all white.
   ${christmas ? 'return snowTone(level + 1.0);' : /* glsl */ `vec3 tone = mix(greenTone(level), greenTone(max(level, 1.0) - 1.0), lawnTuft);
   return lyingSnow > 0.0 ? mix(tone, snowTone(level + 1.0), clamp(shifted(lawnSnow) / clamp(fwidth(lawnSnow), 1e-5, 1.0) + 0.5, 0.0, 1.0)) : tone;`}
@@ -64,7 +65,7 @@ float tuftAt(vec2 at) {
 const SHARED = /* glsl */ `
 ${toned('shareTone', SHARES)}
 vec3 groundOwn;
-vec3 ownTone(float light, float flat_) { return groundOwn * shareTone(2.0 + ${f(FALL)} * (light - flat_) - 0.3 * (1.0 - edgeHeight)); }
+vec3 ownTone(float light, float shadow) { return groundOwn * shareTone(2.0 - 2.0 * shadow); }
 /** 1 on a pebble, about one to every few squares of \`size\`. */
 float pebbleAt(vec2 at, float size, float share) {
   vec2 square = floor(at / size);
@@ -137,12 +138,15 @@ export function grainsGround<T extends MeshToonMaterial>(material: T, of: 'path'
       // Its own bricks, side by side along the path, with a joint between: the kerb is all rim, so they always show.
       float along = fract(vUv.y * ${f(PATH_KERB_OVERHANG / KERB_BRICK)}) * ${f(KERB_BRICK)};
       float joint = clamp(0.5 - (min(along, ${f(KERB_BRICK)} - along) - 0.02) / edgePixel, 0.0, 1.0) * smoothstep(5.0, 9.0, ${f(KERB_BRICK)} / edgePixel);
-      diffuseColor.rgb = mix(diffuseColor.rgb, ${vec3(new Color(PALETTE.pathSandDark))}, joint);` : ''}
+      diffuseColor.rgb = mix(diffuseColor.rgb, ${vec3(new Color(PALETTE.pathSandDark))}, joint);
+      // From here on it is stone, not the grass that leans in over it.
+      edgeShift = vec2(0.0);
+      edgeHeight = mix(1.0, stoneHigh(min(min(along, ${f(KERB_BRICK)} - along), vUv.x * ${f(PATH_KERB_OVERHANG)}) / ${f(KERB_BRICK)}), smoothstep(5.0, 9.0, ${f(KERB_BRICK)} / edgePixel));` : ''}
       ${of === 'gravel' && ragged ? `diffuseColor.rgb = mix(diffuseColor.rgb, ${vec3(new Color(PALETTE.stoneGreyDeep))}, pebbleAt(edgePlace, 0.24, 0.75));` : ''}
       groundOwn = diffuseColor.rgb;`,
     ),
   );
   const kind = !ragged ? PLAIN_EDGE : verge ? (isChristmas() ? SNOW_EDGE : VERGE_EDGE) : of === 'gravel' ? SAND_EDGE : BRICK_EDGE;
-  raggedEdges(material, { at: verge ? UP_SCREEN : 'edgeAt.xz', kind, rows: 0.17 });
+  raggedEdges(material, { at: verge ? UP_SCREEN : 'edgeAt.xz', kind, ...(verge ? { stones: true } : {}), rows: 0.17 });
   return material;
 }

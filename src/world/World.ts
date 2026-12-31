@@ -37,6 +37,8 @@ import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
 import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
+import { LAMPS_TAKE, oneLook } from '../core/oneLight';
+import { clamp } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
@@ -221,6 +223,9 @@ export class World implements GameSystem {
   readonly treeLights: TreeLights;
   /** The colour both kinds of string throw on what is near them. */
   readonly bulbLight: BulbLight;
+  /** How far the street lamps have come on, 0 to 1, and the time of day that was at: one that has jumped is not waited for. */
+  private lampsOn = 0;
+  private lampsSeen = -1;
   readonly fireflies: Fireflies;
   /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
   readonly weather: Weather = new (weatherKit().Weather)();
@@ -1232,9 +1237,14 @@ export class World implements GameSystem {
     // Fan the time-of-day out to everything that changes with it. Systems read
     // a plain number rather than subscribing, which keeps the ordering obvious.
     const night = this.dayNight.nightFactor;
-    const eveningGlow = this.dayNight.lightsOn ? night : night * 0.25;
+    // In the experiment (`core/oneLight.ts`) the strings flick on, and the street lamps come on once, over some seconds: by
+    // the night's own factor both jumped from a quarter to all of it in the frame `lightsOn` came.
+    const eveningGlow = oneLook ? (this.dayNight.lightsOn || this.dayNight.spaceFactor > 0.5 ? 1 : 0) : this.dayNight.lightsOn ? night : night * 0.25;
+    this.lampsOn = Math.abs(this.dayNight.timeOfDay - this.lampsSeen) > 0.01 ? eveningGlow : clamp(this.lampsOn + (Math.sign(eveningGlow - this.lampsOn) * context.dt) / LAMPS_TAKE, 0, 1);
+    this.lampsSeen = this.dayNight.timeOfDay;
+    this.bulbLight.lamps = this.lampsOn;
     this.fairyLights.nightFactor = eveningGlow;
-    this.lampPosts.nightFactor = eveningGlow;
+    this.lampPosts.nightFactor = oneLook ? this.lampsOn : eveningGlow;
     this.lampPosts.clockNight = Math.min(eveningGlow, this.dayNight.clockNight);
     this.treeLights.nightFactor = eveningGlow;
     // Fireflies follow the real night rather than the park's lighting-up

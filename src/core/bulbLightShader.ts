@@ -39,7 +39,7 @@ const SPOT_FULL = Math.cos(SPOT_HALF_ANGLE - 0.05);
 export const SPOT_COLOUR = [1, 0.88, 0.66] as const;
 export const SPOT_RGB = `vec3(${SPOT_COLOUR.map((part) => part.toFixed(2)).join(', ')})`;
 
-const emptyField = (): DataTexture => {
+export const emptyField = (): DataTexture => {
   const texture = new DataTexture(new Uint16Array(4), 1, 1, RGBAFormat, HalfFloatType);
   texture.minFilter = texture.magFilter = LinearFilter;
   texture.needsUpdate = true;
@@ -47,7 +47,7 @@ const emptyField = (): DataTexture => {
 };
 
 /** three asks a uniform's value for a clone of itself: this one hands over itself. */
-function shared<T extends { clone(): unknown }>(value: T): T {
+export function shared<T extends { clone(): unknown }>(value: T): T {
   value.clone = () => value;
   return value;
 }
