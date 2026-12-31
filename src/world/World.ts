@@ -29,6 +29,7 @@ import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
 import { fallingSnow, lyingSnow } from './lyingSnow';
+import { laySnowOnTops, snowSettlesOnTopsOf } from './snowOnTops';
 import type { Snowballs } from './snowballs/Snowballs';
 import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
@@ -1017,6 +1018,20 @@ export class World implements GameSystem {
     this.weatherShow.beforeAir(renderer, camera, depth, this.dayNight.keyLight);
   }
 
+  /** Has snow settle on the tops of everything out of doors but the living. Before anything is merged: what is merged keeps it. */
+  letSnowSettle(): void {
+    const bare = new Set<Object3D>([
+      this.npcs.group,
+      this.fountainAxolotl.root,
+      this.castleShow.root,
+      this.snowfall.group,
+      this.footprints.group,
+      this.snowballs.group,
+      ...this.weatherShow.groups,
+    ]);
+    for (const root of this.parkRoots) snowSettlesOnTopsOf(root, 1, bare);
+  }
+
   /** All of the park is put away and stands still, she being above the ferris wheel's clouds: nothing in it moves, and nobody. */
   get parkAway(): boolean {
     return !this.parkShown;
@@ -1221,6 +1236,7 @@ export class World implements GameSystem {
     );
     lyingSnow.value = this.weather.mix.lying;
     fallingSnow.value = this.weather.mix.snow;
+    laySnowOnTops(this.parkDrawn ? this.weather.mix.lying : 0);
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);
 

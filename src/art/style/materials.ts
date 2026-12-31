@@ -9,6 +9,7 @@ import {
   MeshToonMaterial,
   NearestFilter,
   RedFormat,
+  RGFormat,
   ShaderChunk,
   UnsignedByteType,
   BufferAttribute,
@@ -19,6 +20,7 @@ import { shadedOnly } from '../../core/inkLook';
 import { ART } from './artPalette';
 import { inkFace } from './faceLine';
 import { notToon } from './notToon';
+import { teachSnowTops } from './snowTops';
 
 /**
  * The house material system for Land of Good Places.
@@ -207,6 +209,26 @@ export function toonRamp(): DataTexture {
   return texture;
 }
 
+const snowyRamps = new Map<number, DataTexture>();
+
+/**
+ * Lets snow settle on `material` (`snowTops.ts`): `holds` is 1 for what stands
+ * still, and under that for what moves. Only on what is shaded with the
+ * ordinary {@link toonRamp}: not the ground, water or fur.
+ */
+export function holdSnow(material: MeshToonMaterial, holds: number): void {
+  if (material.gradientMap !== rampTexture || !rampTexture) return;
+  let ramp = snowyRamps.get(holds);
+  if (!ramp) {
+    ramp = rampTexture.clone();
+    ramp.image = { ...rampTexture.image, data: Uint8Array.from({ length: TOON_RAMP.length * 2 }, (_, i) => (i % 2 ? holds : (TOON_RAMP[i >> 1] ?? 1)) * 255 + 0.5) };
+    ramp.format = RGFormat;
+    ramp.needsUpdate = true;
+    snowyRamps.set(holds, markShared(ramp));
+  }
+  material.gradientMap = ramp;
+}
+
 /** Steps between dark and fully lit on the ground, and how much of each step is blend. */
 const GROUND_STEPS = 4;
 const GROUND_BLEND = 0.7;
@@ -266,6 +288,7 @@ function teachShaders(): void {
   if (ShaderChunk.emissivemap_fragment.includes('TOON_GLOW')) return;
   ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_LIFT\n\ttotalEmissiveRadiance *= diffuseColor.rgb * diffuseColor.a;\n\tdiffuseColor.a = 1.0;\n#endif';
   ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_GLOW\n\ttotalEmissiveRadiance *= diffuseColor.rgb;\n\tdiffuseColor.rgb *= 1.0 - emissive;\n#endif\n';
+  teachSnowTops();
   const asks = '? getShadow( directionalShadowMap';
   if (!ShaderChunk.lights_fragment_begin.includes(asks)) throw new Error('toonMaterial: three.js no longer asks for the sun’s shadow the same way');
   ShaderChunk.lights_fragment_begin =
@@ -472,6 +495,8 @@ export function decal<T extends Mesh>(mesh: T): T {
 export function disposeMaterialCache(): void {
   rampTexture?.dispose();
   rampTexture = null;
+  for (const ramp of snowyRamps.values()) ramp.dispose();
+  snowyRamps.clear();
   groundRampTexture?.dispose();
   groundRampTexture = null;
   furRampTexture?.dispose();
