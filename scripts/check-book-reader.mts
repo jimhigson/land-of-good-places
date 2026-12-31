@@ -2665,6 +2665,12 @@ async function theShelf(): Promise<void> {
 
     // 12. Something she already has is no find.
     said.push('\ncollecting the same thing again:');
+    // While the book is open they wait.
+    const turnTo = (open: boolean): Promise<void> => shelfPage.evaluate((wanted) => {
+      const dex = (window as unknown as { game: any }).game.cuteODex;
+      if (dex.isOpen !== wanted) dex.toggle();
+    }, open);
+    await turnTo(false);
     await flown(shelfPage);
     const eatIceCreams = (times: number): Promise<void> =>
       shelfPage.evaluate(async (count) => {
@@ -2679,6 +2685,8 @@ async function theShelf(): Promise<void> {
     await eatIceCreams(3);
     const nextTimes = await flown(shelfPage);
     const countedAgain = await number();
+    await turnTo(true);
+    await nextFrames(shelfPage);
     const iceCream = await shelfPage.evaluate(async () => {
       const { gameStore } = await import('/src/state/index.ts');
       const cubby = (window as unknown as { game: any }).game.cuteODex.shelfProbe()?.cubby('ice.minty');
