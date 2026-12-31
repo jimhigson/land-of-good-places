@@ -976,7 +976,7 @@ function densify(
  * at `terrainHeight + 0.06`, so the drawn road is the *chord* between those
  * heights while the ground under it is the curve — and over the hilltop's brow
  * the ground is convex, so it bulges up towards the road between vertices. At
- * eight columns the 9.46 m road spans over a metre a quad, the bulge sags the
+ * eight columns the 7.78 m road spans about a metre a quad, the bulge sags the
  * surface 5.2 cm of its 6 cm lift, and the ground comes within **8.5 mm** of
  * the road: two faces the coplanar sweep rightly calls one plane, 1.434 m² of
  * it on seed 208.
