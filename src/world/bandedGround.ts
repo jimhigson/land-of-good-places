@@ -87,7 +87,7 @@ export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain:
         // A tuft is in the next darker green, or on the darkest the next lighter.
         past = mix(past, past.x < 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(past.y, past.z, 0.0), tuft);` : ''}
         diffuseColor.rgb *= ${christmas ? 'snowTone(past)' : `greenTone(past)`};
-        ${christmas ? '' : 'if (lyingSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(past) * 1.5, clamp(shifted(snowOver) / max(fwidth(snowOver), 1e-6) + 0.5, 0.0, 1.0));'}
+        ${christmas ? '' : 'if (lyingSnow > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, snowTone(past) * 1.12, clamp(shifted(snowOver) / max(fwidth(snowOver), 1e-6) + 0.5, 0.0, 1.0));'}
         #define MOWN_BY(outside) (shifted(outside) / max(fwidth(outside), 1e-6))`,
       )
       .replace(
@@ -130,7 +130,7 @@ export function grainsGround<T extends MeshToonMaterial>(material: T, of: 'path'
       ),
     );
   }
-  raggedEdges(material, { at: verge ? `${upScreen} * edgeAt.xz` : 'edgeAt.xz', kind: !ragged ? PLAIN_EDGE : verge ? VERGE_EDGE : of === 'gravel' ? SAND_EDGE : BRICK_EDGE, shadows: ragged, hardShadows: true });
+  raggedEdges(material, { at: verge ? `${upScreen} * edgeAt.xz` : 'edgeAt.xz', kind: !ragged ? PLAIN_EDGE : verge ? (isChristmas() ? SNOW_EDGE : VERGE_EDGE) : of === 'gravel' ? SAND_EDGE : BRICK_EDGE, shadows: ragged, hardShadows: true });
   return material;
 }
 
