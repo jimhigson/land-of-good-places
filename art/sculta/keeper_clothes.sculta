@@ -1,19 +1,11 @@
-# What the Penguin House's two keepers wear: a penguin hat and a warm coat.
+# The warm coats of the Penguin House's two keepers. Their penguin hats are in
+# `penguin_suit.sculta`: it is the suit's hood as well.
 #
 # Jim, 31 December 2026: "a zoo keeper and stall keeper both with penguin hats on",
 # "And warm coats".
 #
 # Built by `scripts/sculpt-penguin-house.mts`; put on by `src/art/models/keeperClothes.ts`,
 # which paints them. Z-up, facing -Y; the .glb is Y-up and faces +Z.
-
-# --- the hat --------------------------------------------------------------------------
-# For a head one unit wide, its origin the middle of the band, as the Santa hat is.
-# A soft penguin's head pulled down over the ears: one skin, in and out, with a rolled edge.
-_cap = revolve([(0.5, -0.17), (0.56, -0.2), (0.62, -0.17), (0.635, -0.08), (0.62, 0.12), (0.565, 0.34), (0.44, 0.54), (0.25, 0.665), (0, 0.7), (0, 0.62), (0.22, 0.58), (0.39, 0.46), (0.49, 0.28), (0.535, 0.06), (0.53, -0.08)], segs=26)
-def flap(s) = sphere(1, segs=10, rings=8) | scale(0.055, 0.15, 0.25) | rot(0, 24 * s, 0) | move(0.66 * s, 0.05, -0.24)
-_tuft = union([cone(0.045, 0.012, 0.22, segs=6) | move(0, 0, 0.09) | rot(-16 + 8 * k * k, 28 * k, 0) | move(0, 0, 0.66) for k in [-1, 0, 1]])
-hat = _cap | add(flap(-1)) | add(flap(1)) | add(_tuft) | decimate(faces=1100) | smooth(60)
-hat_beak = sphere(1, segs=12, rings=8) | scale(0.13, 0.17, 0.075) | move(0, -0.62, 0.1) | cut(_cap) | smooth(70)
 
 # --- the coat ---------------------------------------------------------------------------
 # In metres, the wearer's feet on the origin: padded, in rolls, to over their knees.

@@ -1,6 +1,7 @@
 import { Group, Mesh, type Object3D } from 'three';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
-import { createPenguinHat, warmCoat } from '../../art/models/keeperClothes';
+import { warmCoat } from '../../art/models/keeperClothes';
+import { createPenguinHat } from '../../art/models/penguinSuit';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { bucketShapes } from '../../art/models/penguins';
 import { toonMaterial } from '../../art/style/materials';

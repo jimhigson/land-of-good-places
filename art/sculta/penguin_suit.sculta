@@ -1,0 +1,34 @@
+# The penguin suit: a whole outfit, worn in place of her clothes.
+#
+# Jim, 30 December 2026: "It should be possible to buy a penguin suit at a stall
+# at the penguin house".
+#
+# Built by `scripts/sculpt-penguin-house.mts`; put on by `src/art/models/penguinSuit.ts`,
+# which paints its white front. The hood is the Penguin House's keepers' hat too. In metres and in
+# her own frames (`src/art/models/kid.ts`): the body stands on the ground, a sleeve hangs
+# from her shoulder, a leg from her hip. Z-up, facing -Y; the .glb is Y-up and faces +Z.
+
+# --- the body: a padded pear, closed under her chin and between her legs -----------------
+_body = revolve([(0, 0.17), (0.17, 0.175), (0.29, 0.215), (0.365, 0.3), (0.385, 0.4), (0.38, 0.5), (0.355, 0.63), (0.325, 0.76), (0.295, 0.87), (0.24, 0.96), (0.13, 1.01), (0, 1.02)], segs=24) | scale(1, 0.92, 1)
+_tail = cone(0.085, 0.016, 0.24, segs=10) | scale(1, 0.5, 1) | rot(-112, 0, 0) | move(0, 0.3, 0.3)
+suit_body = _body | add(_tail) | smooth(70)
+
+# --- a sleeve ending in a flipper; her hand comes out inside it ----------------------------
+_sleeve = revolve([(0, 0.105), (0.075, 0.09), (0.12, 0.03), (0.13, -0.06), (0.135, -0.16), (0.142, -0.235), (0.132, -0.262), (0.1, -0.268), (0, -0.25)], segs=14)
+def flipper(s) = sphere(1, segs=12, rings=9) | scale(0.034, 0.125, 0.2) | rot(0, 0 - 7 * s, 0) | move(0.128 * s, 0.01, -0.245)
+suit_sleeve_l = _sleeve | add(flipper(-1)) | smooth(70)
+suit_sleeve_r = _sleeve | add(flipper(1)) | smooth(70)
+
+# --- a leg, and its webbed foot --------------------------------------------------------------
+suit_leg = revolve([(0, 0.03), (0.11, 0.02), (0.135, -0.05), (0.14, -0.15), (0.128, -0.2), (0.09, -0.215), (0, -0.215)], segs=14) | smooth(70)
+_toes = union([sphere(1, segs=10, rings=7) | scale(0.066, 0.16, 0.058) | move(0, -0.1, 0) | rot(0, 0, 25 * k) for k in [-1, 0, 1]])
+suit_foot = sphere(1, segs=14, rings=8) | scale(0.13, 0.145, 0.1) | move(0, 0, 0.03) | add(_toes) | move(0, 0, -0.298) | decimate(faces=420) | smooth(70)
+
+# --- the hat --------------------------------------------------------------------------
+# For a head one unit wide, its origin the middle of the band, as the Santa hat is.
+# A soft penguin's head pulled down over the ears: one skin, in and out, with a rolled edge.
+_cap = revolve([(0.5, -0.17), (0.56, -0.2), (0.62, -0.17), (0.635, -0.08), (0.62, 0.12), (0.565, 0.34), (0.44, 0.54), (0.25, 0.665), (0, 0.7), (0, 0.62), (0.22, 0.58), (0.39, 0.46), (0.49, 0.28), (0.535, 0.06), (0.53, -0.08)], segs=26)
+def flap(s) = sphere(1, segs=10, rings=8) | scale(0.055, 0.15, 0.25) | rot(0, 24 * s, 0) | move(0.66 * s, 0.05, -0.24)
+_tuft = union([cone(0.045, 0.012, 0.22, segs=6) | move(0, 0, 0.09) | rot(-16 + 8 * k * k, 28 * k, 0) | move(0, 0, 0.66) for k in [-1, 0, 1]])
+hat = _cap | add(flap(-1)) | add(flap(1)) | add(_tuft) | decimate(faces=1100) | smooth(60)
+hat_beak = sphere(1, segs=12, rings=8) | scale(0.13, 0.17, 0.075) | move(0, -0.62, 0.1) | cut(_cap) | smooth(70)

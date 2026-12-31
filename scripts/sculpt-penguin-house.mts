@@ -108,3 +108,7 @@ holdToBudget(penguins);
 const clothes = resolve(repo, 'src/art/assets/keeperClothes.glb');
 sculta(['eval', '--scene', '--out', clothes, resolve(repo, 'art/sculta/keeper_clothes.sculta')]);
 holdToBudget(clothes);
+
+const suit = resolve(repo, 'src/art/assets/penguinSuit.glb');
+sculta(['eval', '--scene', '--out', suit, resolve(repo, 'art/sculta/penguin_suit.sculta')]);
+holdToBudget(suit);
