@@ -5,6 +5,7 @@
  * `src/world/railRace/route.ts` and `plan.ts`, which build the rings the
  * park file names. Build-time only (`docs/design/PREBUILT-PARKS.md`).
  */
+import { groundShaped } from '../../../src/world/hills';
 import { Vector3 } from 'three';
 import { placedEntry, PARK_LAYOUT } from '../../../src/world/parkLayout';
 import { EXIT_INSIDE_EDGE, PARK_BOUNDARY } from '../../../src/world/boundary';
@@ -212,6 +213,15 @@ export function platformAmongBars(after: number): boolean {
 }
 
 const barsAtStation = new Map<number, boolean>();
+/** The shaping of the ground {@link barsAtStation} answers for. */
+let barsAskedOn = -1;
+
+/**
+ * How much more squarely than she must her face meets the lens when the arch
+ * is chosen: the paths are not laid yet, and their beds move the ground under
+ * the ring by a little (park 5: 0.353 on the plots' pads, 0.345 on the finished ground).
+ */
+const FACE_TO_SPARE = 0.012;
 
 /**
  * **Does the race's camera hold its picture all round the lap?** — the ride
@@ -225,19 +235,23 @@ function racePictureHolds(ring: RailRaceRoute): boolean {
   if (measureRaceCamera(ring, rig).problems.length > 0) return false;
   return POSES.every(({ w, h }) => {
     const face = measureRiderFace(ring, rig, w, h, 1);
-    return face.worstFacing > EYE_FACING_MIN && face.worstOnScreen > EYE_MARGIN_MIN;
+    return face.worstFacing > EYE_FACING_MIN + FACE_TO_SPARE && face.worstOnScreen > EYE_MARGIN_MIN;
   });
 }
 
 /**
  * **Does every duck bar have a legal slot, and the camera its picture, with the arch at grid station
  * `index`?** — `simulate.ts`'s `planRaceBars` on the two rings the plan would
- * build there, every lane rotation tried. Memoised: the bars are a function of
- * where the arch stands on the ring, the ring path and the ground, and all of
- * those are fixed for the process. About 0.7 s a station, so it is asked only
+ * build there, every lane rotation tried. Memoised until the ground is shaped
+ * again: the bars are a function of where the arch stands on the ring, the ring
+ * path and the ground, and each decision taken levels ground of its own. About 0.7 s a station, so it is asked only
  * of a station everything cheaper has passed, and never twice.
  */
 function archBarsAt(index: number): boolean {
+  if (barsAskedOn !== groundShaped()) {
+    barsAtStation.clear();
+    barsAskedOn = groundShaped();
+  }
   const known = barsAtStation.get(index);
   if (known !== undefined) return known;
   const arch = { at: archAtIndex(index), decidedBy: [] };

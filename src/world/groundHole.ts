@@ -126,7 +126,7 @@ export function cutRoundHole(
   const hole = rim.map((i) => across(i, new Vector2()));
   const corners = [...outer, ...rim];
   const fill: number[] = [];
-  for (const [a, b, c] of ShapeUtils.triangulateShape(contour, [hole]) as [number, number, number][]) {
+  for (const [a, b, c] of shortened(ShapeUtils.triangulateShape(contour, [hole]) as [number, number, number][], [...contour, ...hole])) {
     const ia = corners[a]!, ib = corners[b]!, ic = corners[c]!;
     _a.fromArray(positions, ia * 3);
     _b.fromArray(positions, ib * 3).sub(_a);
@@ -136,6 +136,46 @@ export function cutRoundHole(
     else fill.push(ia, ic, ib);
   }
   mesh.indices = [...kept, ...fill];
+}
+
+/**
+ * The same filling with its long diagonals turned to the short way (Delaunay).
+ * As it comes, a triangle can run a third of the way round the hole, and its
+ * chord lay 10 cm under the round of the lawn.
+ */
+function shortened(triangles: readonly [number, number, number][], points: readonly Vector2[]): [number, number, number][] {
+  const out = triangles.map((t): [number, number, number] => [...t]);
+  const area = (a: number, b: number, c: number): number => {
+    const [p, q, r] = [points[a]!, points[b]!, points[c]!];
+    return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  };
+  const angleAt = (a: number, b: number, c: number): number => {
+    const [p, q, r] = [points[a]!, points[b]!, points[c]!];
+    return Math.abs(Math.atan2(area(a, b, c), (q.x - p.x) * (r.x - p.x) + (q.y - p.y) * (r.y - p.y)));
+  };
+  for (let turned = true, passes = 0; turned && passes < 5000; passes += 1) {
+    turned = false;
+    const beside = new Map<string, number>();
+    for (let t = 0; t < out.length && !turned; t += 1) {
+      for (let k = 0; k < 3; k += 1) {
+        const [a, b, c] = [out[t]![k]!, out[t]![(k + 1) % 3]!, out[t]![(k + 2) % 3]!];
+        const key = a < b ? `${a},${b}` : `${b},${a}`;
+        const other = beside.get(key);
+        if (other === undefined) {
+          beside.set(key, t);
+          continue;
+        }
+        const d = out[other]!.find((corner) => corner !== a && corner !== b)!;
+        // Turned only where the two make a quadrilateral with no dent, and the other way is the shorter.
+        if (area(c, d, a) * area(c, d, b) >= -1e-12 || angleAt(c, a, b) + angleAt(d, a, b) <= Math.PI + 1e-9) continue;
+        out[t] = [a, d, c];
+        out[other] = [b, c, d];
+        turned = true;
+        break;
+      }
+    }
+  }
+  return out;
 }
 
 /** How near the origin a triangle comes, across the plane it is drawn in. */
