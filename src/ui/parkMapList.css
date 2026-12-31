@@ -176,7 +176,7 @@
 }
 
 /* Faded right out, and nothing to draw. */
-.parkmap[data-view='list'] :is(.parkmap-canvas, .parkmap-compass),
+.parkmap[data-view='list'] .parkmap-canvas,
 .parkmap:is([data-view='list'], [data-view='both']) .parkmap-pointer {
   visibility: hidden;
 }
