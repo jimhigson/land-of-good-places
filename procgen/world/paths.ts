@@ -6821,7 +6821,12 @@ function openGroundFor(target: readonly [number, number], width: number, feet: r
   // Over the railway only by its bridges, each from foot to foot along its own middle.
   const bridges = new Map<number, { readonly to: number; readonly over: readonly (readonly [number, number])[] }>();
   for (const site of CROSSING_SITES) {
-    const ends = crossingFeet(site);
+    // Out past each foot by the path's own breadth: one that turned off at the foot itself had its near side on the ramp.
+    const out = (reachOfRamp: number, sign: 1 | -1): readonly [number, number] => {
+      const along = sign * (DECK_HALF_LENGTH + reachOfRamp + RAMP_SCREEN_MARGIN + reach + 0.3);
+      return [site.x + site.dirX * along, site.z + site.dirZ * along];
+    };
+    const ends = { plus: out(site.rampReachPos, 1), minus: out(site.rampReachNeg, -1) };
     const landing = (foot: readonly [number, number], on: 1 | -1): number => {
       let best = -1;
       let nearest = WAY_ROUND_STEP;
