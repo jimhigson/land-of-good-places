@@ -149,6 +149,15 @@ export class GeometryBuilder {
     this.indices.push(a, b, c);
   }
 
+  /** Leaves out every triangle `wanted` says no to. Returns which are left, by the numbers they had. */
+  keep(wanted: (triangle: number) => boolean): number[] {
+    const kept = Array.from({ length: this.triangleCount }, (_, t) => t).filter(wanted);
+    const index = kept.flatMap((t) => this.triangleAt(t));
+    this.indices.length = 0;
+    for (const vertex of index) this.indices.push(vertex);
+    return kept;
+  }
+
   /**
    * **Lays every triangle on the ground's folds**: the drawn ground
    * is flat triangles (`hills.ts`'s lattice), so a side of paving is split

@@ -1270,6 +1270,7 @@ export class World implements GameSystem {
     const crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
     if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
     if (parkRuns) {
+      this.garden.update(context.playerPosition);
       this.fountain.update(context);
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);

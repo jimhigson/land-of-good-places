@@ -221,6 +221,7 @@ const LAZY_MODULES = [
  */
 const LAZY_MODELS = [
   'bridgeNear.glb',
+  'kerbStones.glb',
   'arcade.glb',
   'arcadeRoom.glb',
   'castle.glb',

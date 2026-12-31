@@ -1,4 +1,5 @@
 import type { PavedDisc } from './pathCamber';
+import { KERB_WIDTH } from './kerbSize';
 
 /**
  * **Where the kerb runs: round the outside of all the paving together.** Read
@@ -7,8 +8,6 @@ import type { PavedDisc } from './pathCamber';
  * lays the stones along it, and the ground feet meet is laid along it too.
  */
 
-/** How wide a kerb stone is, metres. */
-export const KERB_WIDTH = 0.3;
 /** A narrower one than this is not laid: the tip of the lawn where two paths part. */
 const NARROWEST = 0.1;
 /** This far out from an edge there is lawn, or the edge is inside other paving, metres. */
@@ -22,7 +21,7 @@ const SHORTEST = 0.7;
 /** Nearer than this along one run, metres, a kerb is going round a bend and not coming back past itself. */
 const BESIDE_ITSELF = 0.8;
 /** Points along a kerb are no further apart than this, metres. */
-const POINT_EVERY = 0.6;
+const POINT_EVERY = 1.2;
 /** A corner turning more than this has a stone end at it, radians. */
 const CORNER = 0.6;
 
@@ -231,7 +230,7 @@ export function madeRoom(runs: readonly KerbRun[]): KerbRun[] {
     return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
   };
   return runs.flatMap((run) => {
-    const room = run.points.map((p, i) => {
+    const room = run.points.map((p) => {
       const wide = Math.hypot(p.outX, p.outZ);
       const own = (side: Side): boolean => {
         if (side.run !== run) return false;
