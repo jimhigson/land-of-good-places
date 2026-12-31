@@ -93,7 +93,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'railwayTrackPieces.glb': 40,
   'reptileCases.glb': 180,
   // A hill of ice with a slide wound round it, the snow, the pool and an igloo's inside, its edges real blocks with their thickness (Jim, 31 Dec 2026). Loaded with the house only.
-  'penguinHouseRoom.glb': 376,
+  'penguinHouseRoom.glb': 345,
   // One penguin in its parts, a fish and a bucket.
   'penguins.glb': 70,
   // The penguin suit, and its hood, which the keepers wear as a hat.

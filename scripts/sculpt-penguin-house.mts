@@ -12,7 +12,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BufferGeometry, Vector3 } from 'three';
+import { BufferGeometry, Vector3, type BufferAttribute, type InterleavedBufferAttribute } from 'three';
 import { simplifyWithin } from '../src/core/instancedLod.ts';
 import { CAMERA_PITCH_DEGREES } from '../src/core/constants.ts';
 import * as L from '../src/world/penguinHouse/layout.ts';
@@ -70,8 +70,43 @@ if (process.argv[2]) {
   sculta(['render', '--scene', '--view', process.argv[3] ?? 'iso', '--size', '1100', '--out', resolve(process.argv[2]), source]);
 }
 
+/** Further out than this from the igloo's face is the wall's far side, metres. */
+const FAR_SIDE = 0.4;
 /** Which way the camera is from everything, in the picture's frame. */
 const CAMERA = new Vector3(0, Math.sin((CAMERA_PITCH_DEGREES * Math.PI) / 180), Math.cos((CAMERA_PITCH_DEGREES * Math.PI) / 180));
+
+/** The biggest piece of what is left that hangs together: the rest are scraps of the wall's far side. */
+function inOnePiece(at: BufferAttribute | InterleavedBufferAttribute, faces: readonly number[]): number[] {
+  const place = (i: number): string => [at.getX(i), at.getY(i), at.getZ(i)].map((n) => n.toFixed(3)).join();
+  const joined = new Map<string, string>();
+  const root = (one: string): string => {
+    let up = one;
+    while (joined.has(up)) up = joined.get(up)!;
+    return up;
+  };
+  for (let k = 0; k < faces.length; k += 3) {
+    for (const i of [1, 2]) {
+      const [a, b] = [root(place(faces[k]!)), root(place(faces[k + i]!))];
+      if (a !== b) joined.set(a, b);
+    }
+  }
+  const pieces = new Map<string, number[]>();
+  for (let k = 0; k < faces.length; k += 3) {
+    const piece = root(place(faces[k]!));
+    if (!pieces.has(piece)) pieces.set(piece, []);
+    pieces.get(piece)!.push(faces[k]!, faces[k + 1]!, faces[k + 2]!);
+  }
+  return [...pieces.values()].sort((a, b) => b.length - a.length)[0]!;
+}
+
+/** Is this on the far side of the wall, at the back, and not on its last course, whose thickness shows? */
+function farSide(at: Vector3): boolean {
+  const [x, y, z] = [at.x / L.PENGUIN_ROOM_RADIUS, at.y / L.IGLOO_TOP, at.z / L.PENGUIN_ROOM_RADIUS]; // flat-ok: a model's own frame
+  if (Math.hypot(x, y, z) < 1 + FAR_SIDE / L.PENGUIN_ROOM_RADIUS || z > -0.02) return false;
+  const round = Math.atan2(-at.x, -at.z);
+  const all = Math.min(...[-0.12, 0, 0.12].map((k) => L.coursesAt(round + k)));
+  return Math.atan2(at.y, Math.hypot(at.x, at.z)) < L.COURSE.first + L.COURSE.each * (all - 2); // flat-ok: as above
+}
 
 /** The faces somebody can see. A face is told by its own plane, not by its corners' smoothed normals. */
 function seen(name: string, part: BufferGeometry): BufferGeometry {
@@ -86,16 +121,19 @@ function seen(name: string, part: BufferGeometry): BufferGeometry {
     middle.copy(a).add(b).add(c).divideScalar(3);
     const low = Math.max(a.y, b.y, c.y);
     n.copy(b).sub(a).cross(c.sub(a)).normalize();
-    // The wall's own outer face, at the back, looks away from the camera, and nobody else is ever out there.
-    const outward = n.x * middle.x + n.z * middle.z > 0;
-    const shown = name === 'dome' ? n.dot(middle.normalize()) < 0.12 : name === 'blocks' ? !outward || n.dot(CAMERA) > -0.25 : name === 'water' ? n.y > 0.2 : name === 'floor' ? n.y > 0.2 || (low > -0.65 && n.dot(CAMERA) > -0.1) : low > 0.002 || n.y > -0.9; // flat-ok: a model's own frame
+    // The wall's far side, where it stands between the camera and nothing: by its place, not each face's own way, so a joint there goes whole or not at all.
+    const corners = [a, b, c.fromBufferAttribute(at, corner(k + 2))];
+    // A face that looks up goes with any corner of it there, one that looks down only with all: what is left has no top without its underside, so what is in the wall can still be told.
+    const far = name === 'blocks' && (n.y > 0 ? corners.some(farSide) : corners.every(farSide)); // flat-ok: a model's own frame
+    const shown = name === 'dome' ? n.dot(middle.normalize()) < 0.12 : name === 'blocks' ? !far : name === 'water' ? n.y > 0.2 : name === 'floor' ? n.y > 0.2 || (low > -0.65 && n.dot(CAMERA) > -0.1) : low > 0.002 || n.y > -0.9; // flat-ok: a model's own frame
     if (shown) kept.push(corner(k), corner(k + 1), corner(k + 2));
   }
+  if (name === 'blocks') kept.splice(0, kept.length, ...inOnePiece(at, kept));
   const out = new BufferGeometry();
   for (const [key, attribute] of Object.entries(part.attributes)) out.setAttribute(key, attribute);
   out.setIndex(kept);
   // Where blocks run into each other the cut leaves slivers.
-  return name === 'blocks' || name === 'floor' ? (simplifyWithin(out, name === 'blocks' ? 0.004 : 0.012) ?? out) : out;
+  return name === 'blocks' || name === 'floor' ? (simplifyWithin(out, name === 'blocks' ? 0.001 : 0.012) ?? out) : out;
 }
 const { out } = rewriteGlb(readFileSync(glbPath), seen, (name, { full, simple }) => console.log(`  ${name}: ${(full.index?.count ?? 0) / 3} -> ${(simple.index?.count ?? 0) / 3} triangles`));
 writeFileSync(glbPath, out);

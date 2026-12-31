@@ -119,7 +119,7 @@ export class Drips {
       const falls = drop.age - SWELLS;
       const lands = SWELLS + drop.fell;
       if (drop.age < lands) {
-        const grown = Math.min(1, drop.age / SWELLS) ** 0.5 * DROP;
+        const grown = Math.sqrt(Math.min(1, drop.age / SWELLS)) * DROP;
         const y = falls > 0 ? from.y - (GRAVITY * falls * falls) / 2 : from.y - grown;
         this.put(this.water, i, from.x, y, from.z, grown, grown * (1 + Math.min(0.6, Math.max(0, falls) * 0.6)));
         continue;

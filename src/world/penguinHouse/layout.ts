@@ -204,7 +204,7 @@ export const WALL_THICK = 0.62;
 /** Out past the wall, the ice the whole of it stands on, metres. */
 export const GROUND_RADIUS = PENGUIN_ROOM_RADIUS + WALL_THICK + 0.4;
 /** The lowest course, and each over it: radians up, seen from the middle of the floor. */
-const COURSE = { first: 0.058, each: 0.086, all: 11 } as const;
+export const COURSE = { first: 0.058, each: 0.086, all: 11 } as const;
 /** How many courses there are, so far `round` from the back. */
 export function coursesAt(round: number): number {
   const turn = Math.abs(((round + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
@@ -252,7 +252,7 @@ export function iglooBlocks(): SnowBlock[] {
       const wide = (one / whole) * Math.PI * 2;
       const round = (gone + wide / 2) % (Math.PI * 2);
       gone += wide;
-      const [back, askew] = [0.04 * chance(), 0.8 * chance()];
+      const [back, askew] = [0.028 * chance(), 0.55 * chance()];
       if (course >= coursesAt(round)) continue;
       const across = (at: number): number => (iglooRadius(at) * Math.cos(at) * wide) / 2;
       const beside = [-0.75, 0, 0.75].map((k) => round + k * wide);

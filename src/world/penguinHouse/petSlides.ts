@@ -26,6 +26,8 @@ const HOP_OVER = 0.35;
 const TAKE_OFF = 0.75;
 /** It waits for a penguin this near before it, metres, but no longer than this, seconds; and on the flat it goes round one after so long. */
 const PENGUIN_NEAR = 0.95;
+/** Up the steps, once it is this high over the hall's own flat floor, metres. */
+const STEPS_FROM = 0.1;
 const PATIENCE = 14;
 const ROUND_IT = 1.2;
 /** Behind whoever is in front, metres. */
@@ -170,13 +172,14 @@ export class PetIceSlides {
     }
     const [dx, dz] = [goal.x - going.x, goal.z - going.z];
     const far = Math.hypot(dx, dz);
+    const onTheFlat = going.y <= STEPS_FROM;
     // After a penguin that is in its way, not through it.
     const blocked = this.penguins.all.some((one) => {
       const [px, pz] = [one.x - going.x, one.z - going.z];
       return Math.abs(one.y - going.y) < 1 && Math.hypot(px, pz) < PENGUIN_NEAR && px * dx + pz * dz > 0; // flat-ok: the hall is its own flat space, off the sphere
     });
     going.waited = blocked ? going.waited + dt : 0;
-    if (blocked && going.waited > ROUND_IT && going.y < 0.1 && going.way.length < 6) {
+    if (blocked && going.waited > ROUND_IT && onTheFlat && going.way.length < 6) {
       // It is not going anywhere: round it.
       going.waited = 0;
       const side = this.rng.unit() < 0.5 ? 1 : -1;
@@ -191,7 +194,7 @@ export class PetIceSlides {
       this.lay(going, 0);
       return;
     }
-    const step = Math.min(far, dt * (going.y > 0.1 ? CLIMB : TROT));
+    const step = Math.min(far, dt * (onTheFlat ? TROT : CLIMB));
     if (far > 1e-4) {
       going.x += (dx / far) * step;
       going.z += (dz / far) * step;
