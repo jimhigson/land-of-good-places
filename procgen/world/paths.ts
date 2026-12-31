@@ -1,4 +1,5 @@
 import { distanceToBuiltSolids, BUILT_SOLID_MARGIN } from '../../src/world/paths';
+import { withoutSpikes } from './pathSpikes';
 import { EXIT_SPUR_WIDTH, SPUR_PAVED_REACH, WIDEST_SPUR_WIDTH } from '../../src/core/constants';
 import { DOORMAT_LEAD } from './parkLayout';
 import { STALL_PLACEMENTS } from '../../src/minigames/stallPlacement';
@@ -4621,10 +4622,20 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   // the invariant's own arithmetic).
   if (!DISABLE_INTERCONNECTS) yield* addInterconnects(nodes, edges, progress);
 
+  cutSpikes(edges);
   squareJunctionCorners(edges);
   return { nodes, edges, ring };
 }
 
+
+/** Every route without the stubs its search left in it (`pathSpikes.ts`). */
+function cutSpikes(edges: PathEdge[]): void {
+  edges.forEach((edge, i) => {
+    if (!edge.paved || edge.route.closed) return;
+    const joins = edges.flatMap((other, k) => (k === i || !other.paved ? [] : [other.route.points[0]!, other.route.points[other.route.points.length - 1]!]));
+    edges[i] = { ...edge, route: { ...edge.route, points: withoutSpikes(edge.route.points, edge.route.width, joins) } };
+  });
+}
 
 /**
  * The straight-through drain of {@link pathGraphSearch} — what `pathGraph.ts`

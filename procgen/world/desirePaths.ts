@@ -64,6 +64,7 @@ import { curvePoints, pathDivisions, routeCurve } from '../../src/world/paths';
 import { SAVES_EVERYBODY, meanSaving, savesAWalk } from '../../src/world/pathPurpose';
 import { recordBuilt } from './builtLog';
 import { lawnScraps } from './lawnScraps';
+import { needlessPaths } from './needlessPaths';
 import { desireJunction, layDesireStreet } from './paths';
 import {
   PAVED_FLOOR,
@@ -174,14 +175,15 @@ const STREET_PROBE_RADIUS = 0.05;
  * asks the finished park the same question.
  */
 function streetUnderASolid(physics: Physics, route: RouteDefinition): string | null {
-  const found: { what: string | null } = { what: null };
-  firstDrawnFootprint(drawnSamplesFor([route]), (x, z) => {
-    const solid = physics.groundBlockers(x, z, STREET_PROBE_RADIUS, KID_HEIGHT)?.find((c) => !c.isSensor());
-    if (!solid) return false;
-    found.what = physics.infoOf(solid)?.what ?? 'an unnamed solid';
-    return true;
-  });
-  return found.what;
+  let what: string | null = null;
+  firstDrawnFootprint(drawnSamplesFor([route]), (x, z) => (what = solidOver(physics, x, z)) !== null);
+  return what;
+}
+
+/** The solid body a child would walk into at a spot, by name, or `null`. */
+function solidOver(physics: Physics, x: number, z: number): string | null {
+  const solid = physics.groundBlockers(x, z, STREET_PROBE_RADIUS, KID_HEIGHT)?.find((c) => !c.isSensor());
+  return solid ? (physics.infoOf(solid)?.what ?? 'an unnamed solid') : null;
 }
 
 
@@ -222,6 +224,14 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
     nodeProcess.stderr?.write('desire-paths: LEFT OUT (LGP_NO_DESIRE_PATHS=1) — the park keeps the paving its plan drew\n');
     return recordBuilt('desirePaths', { edges: [], lattice: latticeStateSnapshot() });
   }
+
+  /** The plan's own paths the park would not miss: gone before the streets are, which may then join only what is there. */
+  let lifted: readonly string[] = [];
+  const lay = (streets: readonly PathEdge[], without: readonly string[]): void => {
+    layDesireStreets(streets, [], without);
+    view.relay();
+  };
+  lifted = needlessPaths((names) => lay([], names));
 
   let grid = playerGrid(view);
   const { probes } = junctionProbes(view, grid);
@@ -281,11 +291,9 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
     const paving = pavedOnlyLattice();
     /** The paving with this street in it as well; the park is left as it was. */
     const pavedWith = (route: RouteDefinition): PavedOnlyLattice => {
-      layDesireStreets([...edges, { from: 'ring', to: 'ring', paved: true, route }]);
-      view.relay();
+      lay([...edges, { from: 'ring', to: 'ring', paved: true, route }], lifted);
       const lattice = pavedOnlyLattice();
-      layDesireStreets(edges);
-      view.relay();
+      lay(edges, lifted);
       return lattice;
     };
     for (const line of ranked) {
@@ -329,8 +337,7 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
         }
         edges.push(edge);
         laidEnds.push([from, to]);
-        layDesireStreets(edges);
-        view.relay();
+        lay(edges, lifted);
         streets.push(
           `${name} for ${line.walkers} walk(s) over ${line.grass.toFixed(1)} m of grass, ` +
             `(${from[0].toFixed(1)}, ${from[1].toFixed(1)}) -> (${to[0].toFixed(1)}, ${to[1].toFixed(1)})` +
@@ -354,9 +361,18 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
       '\n',
   );
   for (const street of streets) nodeProcess?.stderr?.write(`desire-paths:   ${street}\n`);
-  const { fills, kept, slits } = lawnScraps();
-  layDesireStreets(edges, fills);
+  // Asked again with the streets down: one of them may have made another needless.
+  const all = [...edges];
+  lifted = needlessPaths((names) => {
+    edges.splice(0, edges.length, ...all.filter((edge) => !names.includes(edge.route.name)));
+    lay(edges, [...lifted, ...names]);
+  }).concat(lifted);
+  const { fills, kept, slits } = lawnScraps((x, z) => solidOver(view.physics, x, z) !== null);
+  layDesireStreets(edges, fills, lifted);
   view.relay();
-  nodeProcess?.stderr?.write(`desire-paths: ${fills.length} scrap(s) of lawn paved over, ${slits} slit(s) between paths left; the smallest left is ${kept.toFixed(2)} m wide\n`);
-  return recordBuilt('desirePaths', { edges, lattice: latticeStateSnapshot(), fills });
+  nodeProcess?.stderr?.write(
+    `desire-paths: ${lifted.length} needless path(s) lifted (${lifted.join(', ') || 'none'}); ${fills.length} disc(s) laid over scraps of lawn (${fills.map((d) => `${d.radius.toFixed(2)} m at ${d.x.toFixed(1)}, ${d.z.toFixed(1)}`).join('; ')}), ` +
+      `${slits} slit(s) between paths left; the smallest lawn left is ${kept.toFixed(2)} m wide\n`,
+  );
+  return recordBuilt('desirePaths', { edges, lattice: latticeStateSnapshot(), fills, lifted });
 }

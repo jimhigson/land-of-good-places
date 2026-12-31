@@ -5,20 +5,72 @@ import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary';
 /** How finely the lawn is read, metres. */
 const CELL = 0.2;
 
+type Spot = readonly [number, number];
+
+/** Does something built stand here? */
+type SolidAt = (x: number, z: number) => boolean;
+
+/** The most discs one scrap is worth. */
+const MOST_DISCS = 6;
+
+/**
+ * Discs that take in the whole of a scrap, kerbs and all, and otherwise lie on
+ * paving, clear of everything built; the fewest a greedy choice finds, or null.
+ */
+function coverOf(patch: readonly Spot[], solidAt: SolidAt): PavedScrap[] | null {
+  const rim = Array.from({ length: 32 }, (_, i) => (i * Math.PI) / 16);
+  const inPatch = (x: number, z: number): boolean => patch.some(([px, pz]) => Math.hypot(px - x, pz - z) < CELL);
+  // Its own kerb falls on paint too, or its rim would bulge past a path's edge into the kerb there.
+  const roomy = (x: number, z: number, radius: number): boolean =>
+    rim.every((a) =>
+      [radius, radius + PATH_KERB_OVERHANG].every((far) => {
+        const [rx, rz] = [x + Math.cos(a) * far, z + Math.sin(a) * far];
+        return (distanceToPath(rx, rz) <= PATH_KERB_OVERHANG || inPatch(rx, rz)) && !solidAt(rx, rz);
+      }),
+    );
+  const xs = patch.map(([x]) => x);
+  const zs = patch.map(([, z]) => z);
+  const middle: Spot = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
+  const sized = [middle, ...patch].flatMap(([x, z]) => {
+    let radius = 0;
+    while (radius < 4 && roomy(x, z, radius + CELL)) radius += CELL;
+    return radius > 0 ? [{ x, z, radius }] : [];
+  });
+  const under = CELL + PATH_KERB_OVERHANG;
+  let left = [...patch];
+  const discs: PavedScrap[] = [];
+  while (left.length > 0 && discs.length < MOST_DISCS) {
+    const takes = (disc: PavedScrap): Spot[] => left.filter(([x, z]) => Math.hypot(x - disc.x, z - disc.z) <= disc.radius - under);
+    const best = sized.reduce<{ disc: PavedScrap; got: number } | null>((b, disc) => {
+      const got = takes(disc).length;
+      return got > (b?.got ?? 0) ? { disc, got } : b;
+    }, null);
+    if (!best) return null;
+    const got = new Set(takes(best.disc));
+    // No larger than it needs to be.
+    const radius = Math.max(...[...got].map(([x, z]) => Math.hypot(x - best.disc.x, z - best.disc.z))) + under;
+    discs.push({ ...best.disc, radius });
+    left = left.filter((spot) => !got.has(spot));
+  }
+  return left.length === 0 ? discs : null;
+}
+
 /**
  * **Scraps of lawn: grass with paving all round it, and no room in it for a
  * child to stand off the paving.** Jim, 29 Dec 2026, of the arcade's corner,
  * where a short cut left a tiny square of grass in the middle of the path. Each
- * is paved over by one disc, which takes in the whole of it and otherwise lies
- * on paving. Read once the last street is down and before anything is planted,
+ * is paved over by a disc or a few, which take in the whole of it and otherwise
+ * lie on paving. Read once the last street is down and before anything is planted,
  * so there is never anything on one.
  *
  * A slit between two paths laid side by side is not one: discs along it would
  * bulge past the paths' kerbs. It is left, and counted in `slits`.
  *
+ * Nor is one with a booth or a building in it: nothing is paved under those.
+ *
  * `kept`: the width of the smallest enclosed lawn left as it is, metres.
  */
-export function lawnScraps(): { fills: PavedScrap[]; kept: number; slits: number } {
+export function lawnScraps(solidAt: SolidAt): { fills: PavedScrap[]; kept: number; slits: number } {
   const reach = GARDEN_PLAY_BOUNDARY.maxRadius + 2;
   const side = Math.ceil((reach * 2) / CELL);
   const at = (i: number): number => -reach + i * CELL;
@@ -65,13 +117,8 @@ export function lawnScraps(): { fills: PavedScrap[]; kept: number; slits: number
       kept = Math.min(kept, best.room * 2);
       continue;
     }
-    const xs = patch.map((k) => at(k % side));
-    const zs = patch.map((k) => at((k / side) | 0));
-    const [x, z] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
-    // Out to the paving's own edge, under the kerb.
-    const radius = Math.max(...patch.map((_, i) => Math.hypot(xs[i]! - x, zs[i]! - z))) + CELL + PATH_KERB_OVERHANG;
-    const rim = Array.from({ length: 64 }, (_, i) => (i * Math.PI) / 32);
-    if (rim.every((a) => distanceToPath(x + Math.cos(a) * radius, z + Math.sin(a) * radius) < CELL)) fills.push({ x, z, radius });
+    const discs = coverOf(patch.map((k): Spot => [at(k % side), at((k / side) | 0)]), solidAt);
+    if (discs) fills.push(...discs);
     else slits += 1;
   }
   return { fills, kept, slits };

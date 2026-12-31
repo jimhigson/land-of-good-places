@@ -5,18 +5,14 @@ import { PATH_KERB_OVERHANG } from '../core/constants';
  *
  * Jim, 29 Dec 2026: *"get an agent looking for other pointless paths and make
  * sure the procgen doesn't make them any more"*. Two kinds were found in the
- * park, and each has its rule here, asked by the generator as it decides and by
- * `test/procgen/invariants.ts` of the painted ground:
- *
- * - **a path to nothing**: a spur to a spot where a ride used to put her down
- *   (`procgen/world/planSolver.ts` refuses the plan, {@link pathToNothing});
- * - **the same way twice**: a desire street beside paving that already went
- *   there (`procgen/world/desirePaths.ts` lays none, {@link savesAWalk}).
+ * park: **a path to nothing**, to a spot where a ride used to put her down, and
+ * **the same way twice**, beside paving that already went there. The generator
+ * lifts the first and the plan's own second (`procgen/world/needlessPaths.ts`),
+ * lays no street that would be the second (`procgen/world/desirePaths.ts`), and
+ * `test/procgen/invariants.ts` asks both of the painted ground.
  *
  * Pure: it reads no park state, so the invariants may import it statically.
  */
-
-type Spot = { readonly x: number; readonly z: number };
 
 /** How far from the end of a path what it leads to may stand, metres. */
 export const LEADS_TO = 5;
@@ -55,9 +51,4 @@ export function meanSaving(count: number, round: (i: number, j: number) => numbe
     }
   }
   return walks === 0 ? 0 : sum / walks;
-}
-
-/** The first spot where a path ends with nothing a child can use within {@link LEADS_TO}, or null. `reach`: how far a thing goes out from its middle. */
-export function pathToNothing<End extends Spot>(ends: readonly End[], uses: readonly (Spot & { readonly reach?: number })[]): End | null {
-  return ends.find((end) => uses.every((use) => Math.hypot(use.x - end.x, use.z - end.z) - (use.reach ?? 0) > LEADS_TO)) ?? null; // flat-ok: a few metres of lawn
 }

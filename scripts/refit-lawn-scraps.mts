@@ -1,7 +1,7 @@
 /**
  * **Paves over the scraps of lawn in the park that ships**
  * (`procgen/world/lawnScraps.ts`), as a park solved now has them, and moves
- * nothing. Run `save:park-answers` and `validate:parks` after it.
+ * nothing. It does not ask what stands on them; `validate:parks` does. Run `save:park-answers` and `validate:parks` after it.
  */
 import './headless-canvas.mjs';
 import { readFileSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { checkedInParkText, parkFilePath, parkFileSha, readParksManifest, writeP
 
 const SEED = 5;
 buildHeadlessPark();
-const { fills, kept, slits } = lawnScraps();
+const { fills, kept, slits } = lawnScraps(() => false);
 const root = process.cwd();
 const park = JSON.parse(readFileSync(parkFilePath(root, SEED), 'utf8'));
 park.features.built.desirePaths.fills = [...(park.features.built.desirePaths.fills ?? []), ...fills];

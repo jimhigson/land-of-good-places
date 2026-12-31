@@ -80,6 +80,8 @@ export interface DesireStreets {
   readonly lattice: LatticeStateSnapshot;
   /** Scraps of lawn paved over once the streets were down. A park solved before they were has none. */
   readonly fills?: readonly PavedScrap[];
+  /** The plan's own paths that lead nowhere and shorten no walk, by name: not drawn, nor the ride exits only they went to (`procgen/world/needlessPaths.ts`). */
+  readonly lifted?: readonly string[];
 }
 
 /** A disc of paving over a patch of grass too small for a child to stand on (`procgen/world/lawnScraps.ts`). */
@@ -90,7 +92,7 @@ export interface PavedScrap {
 }
 
 /** The desire streets, and the plan graph they were laid on — a re-decided graph has none. */
-let desire: { readonly on: PathGraph; readonly edges: readonly PathEdge[]; readonly fills: readonly PavedScrap[] } | null = null;
+let desire: { readonly on: PathGraph; readonly edges: readonly PathEdge[]; readonly fills: readonly PavedScrap[]; readonly lifted: ReadonlySet<string> } | null = null;
 /**
  * **The Sky Cruiser's paved approaches** (`coaster/stationWalks.ts`): the
  * path on from the end of the ride's spur to the foot of each of its
@@ -106,13 +108,18 @@ let graphMemo: { readonly from: PathGraph; readonly graph: PathGraph } | null = 
 function graphNow(): PathGraph {
   const plan = planPart('pathGraph');
   if (graphMemo?.from !== plan) {
-    const streets = desire?.on === plan ? desire.edges : [];
+    const laid = desire?.on === plan ? desire : null;
     const approach = approaches?.on === plan ? approaches : null;
+    const lifted = laid?.lifted ?? new Set<string>();
+    const joined = [...plan.edges, ...(approach?.edges ?? []), ...(laid?.edges ?? [])];
+    const drawn = lifted.size > 0 ? joined.filter((edge) => !lifted.has(edge.route.name)) : joined;
+    // A ride's put-down spot no path goes to is no place on the network.
+    const nodes = lifted.size > 0 ? plan.nodes.filter((node) => node.kind !== 'exit' || drawn.some((edge) => edge.from === node.id || edge.to === node.id)) : plan.nodes;
     graphMemo = {
       from: plan,
       graph:
-        streets.length > 0 || approach
-          ? { ...plan, nodes: [...plan.nodes, ...(approach?.nodes ?? [])], edges: [...plan.edges, ...(approach?.edges ?? []), ...streets] }
+        laid || approach
+          ? { ...plan, nodes: [...nodes, ...(approach?.nodes ?? [])], edges: drawn }
           : plan,
     };
   }
@@ -137,8 +144,8 @@ export function layStationApproaches(nodes: readonly PathNode[], edges: readonly
  * forgotten, so the next {@link layPaths} publishes the network
  * with them; laying it again is the caller's ({@link layPaths}).
  */
-export function layDesireStreets(edges: readonly PathEdge[], fills: readonly PavedScrap[] = []): void {
-  desire = { on: planPart('pathGraph'), edges: [...edges], fills: [...fills] };
+export function layDesireStreets(edges: readonly PathEdge[], fills: readonly PavedScrap[] = [], lifted: readonly string[] = []): void {
+  desire = { on: planPart('pathGraph'), edges: [...edges], fills: [...fills], lifted: new Set(lifted) };
   graphMemo = null;
   routesMemo = null;
   cachedBorderSegments = null;
