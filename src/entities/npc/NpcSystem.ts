@@ -19,7 +19,7 @@ import { Rng, TAU } from '../../core/mathUtils';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { Physics } from '../../physics/Physics';
-import { NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { CAMERA_FACING_YAW, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import type { OnTheLine } from '../../world/train/ParkTrain';
 import { trainService, type TrainPassenger } from '../../world/train/service';
 import { terrainHeight } from '../../world/terrain';
@@ -42,13 +42,16 @@ import { WaypointDriver, type Waypoint } from './waypointDriver';
 import { PoiGraph } from './poiGraph';
 import { JourneyPlanner } from './journey';
 import type { RouteScheduler } from '../../world/routeScheduler';
-import { castleAttractions, gardenAttractions, type Attraction } from './attractions';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
+import { castleAttractions, gardenAttractions, outdoorAttraction, type Attraction } from './attractions';
 import type { RouteConnector } from '../../world/NavGrid';
 import type { ShopStand } from '../../world/building/shops/Shops';
 import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
 import { PARK_FLY_CEILING } from '../Player';
 import type { AirMap } from './together/airMap';
+import { APART } from './together/outing';
 import { Outings, type Outgoer } from './together/outings';
+import { OpenSky } from './together/openSky';
 import { WanderDriver, type ClimberBudget } from './wanderDriver';
 import type { ActivityBudget } from './activities/activity';
 import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
@@ -191,6 +194,8 @@ const WHEELCHAIR_EVERY = 10;
  */
 const JETPACK_SHARE = 0.05;
 const FEWEST_JETPACKS = 2;
+/** How far in front of her `/jetpacks` and `/together` put two of them, metres. */
+const SHOWN_FROM = 4.5;
 
 /**
  * **A child's personal space**: closer than this and two children step aside
@@ -1162,6 +1167,48 @@ export class NpcSystem implements GameSystem {
     child.stepThroughDoor(at.x + Math.sin(facing) * MEET_DISTANCE, at.y, at.z + Math.cos(facing) * MEET_DISTANCE, back);
     this.wanderDrivers[index]?.waitHere(MEET_SECONDS);
     return true;
+  }
+
+  /**
+   * **`/jetpacks` and `/together`**: two of the children put down in front of
+   * her in the open — two with jet packs, to go up, round the park and down
+   * here again, or two without, to walk off somewhere side by side. `her` is
+   * told where to stand and which way to look. Whether there was room.
+   */
+  showTogether(byAir: boolean, stand: (x: number, z: number, facing: number) => void): boolean {
+    const { air, physics, grid, children } = this.outings;
+    const two = children.filter((one) => one.jetpack === byAir && one.free()).slice(0, 2);
+    const [first, other] = two;
+    if (!air || !first || !other) return false;
+    air.beginFrame(Infinity);
+    const sky = new OpenSky(air, physics, grid, PARK_FLY_CEILING);
+    const away = CAMERA_FACING_YAW + Math.PI;
+    for (const place of this.planner.destinationsIn(SPACE_GARDEN)) {
+      if (place.space !== SPACE_GARDEN) continue;
+      sky.look(place.x, place.z, 2, away + Math.PI / 2);
+      while (sky.state === 'looking') sky.step();
+      if (sky.state !== 'ready') continue;
+      const x = sky.x + Math.sin(CAMERA_FACING_YAW) * SHOWN_FROM;
+      const z = sky.z + Math.cos(CAMERA_FACING_YAW) * SHOWN_FROM;
+      // Open for her too, and nothing in the camera's way.
+      if (!physics.groundClear(x, z, PLAYER_RADIUS, KID_HEIGHT)) continue;
+      let hidden = false;
+      for (let out = 0; out < SHOWN_FROM * 3; out += 2) hidden ||= (air.topNear(sky.x + Math.sin(CAMERA_FACING_YAW) * out, sky.z + Math.cos(CAMERA_FACING_YAW) * out, 1) ?? 0) > 1.5;
+      if (hidden) continue;
+      stand(x, z, away);
+      for (const [i, one] of two.entries()) {
+        const side = APART * (i - 0.5);
+        const atX = sky.x + sky.facingZ * side;
+        const atZ = sky.z - sky.facingX * side;
+        one.character.setDown(atX, terrainHeight(atX, atZ), atZ);
+      }
+      const far = this.planner.destinationsIn(SPACE_GARDEN).filter((to) => to.space === SPACE_GARDEN && to !== place);
+      const goal = byAir ? outdoorAttraction('jetpack:sky', sky.x, sky.z, terrainHeight(sky.x, sky.z)) : far[0];
+      if (!goal) return false;
+      this.outings.begin(two, goal, byAir, byAir);
+      return true;
+    }
+    return false;
   }
 
   /**

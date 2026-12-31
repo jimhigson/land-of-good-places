@@ -179,11 +179,16 @@ export class Outings implements OutingWorld {
   }
 
   /** These set off for `goal` together, now. */
-  begin(who: readonly Outgoer[], goal: Attraction, byAir: boolean): Outing {
-    const outing = new Outing(this, who.map((one) => one.character), goal, byAir, this.rng);
+  begin(who: readonly Outgoer[], goal: Attraction, byAir: boolean, roundTrip = false): Outing {
+    const outing = new Outing(this, who.map((one) => one.character), goal, byAir, this.rng, roundTrip);
     for (const one of who) one.set(outing);
     this.all.push(outing);
     return outing;
+  }
+
+  /** Every child who may go on one, and what she wears. */
+  get children(): readonly Outgoer[] {
+    return this.options.children;
   }
 
   /** Whoever wears a jet pack, has somewhere to go, and has been on the ground long enough. */
@@ -213,7 +218,7 @@ export class Outings implements OutingWorld {
       const coming = this.begin([other], { ...goal, id: 'jetpack:friend', x, y, z }, true);
       waiting.waitFor(coming);
       coming.then = () => {
-        if (waiting.phase !== 'waiting' || !other.character.onOwnFeet) return;
+        if (waiting.phase !== 'waiting' || !coming.flew || this.elsewhere(other.character)) return;
         waiting.join(other.character);
         other.set(waiting);
       };

@@ -111,6 +111,8 @@ export class Outing {
   flew = false;
   /** What happens once it is over: whoever she flew to is told she has come. */
   then: (() => void) | null = null;
+  /** For the flight itself: up from here and back to here. */
+  private readonly roundTrip: boolean;
   /** Who one of them is waiting for (`'waiting'`). */
   expecting: Outing | null = null;
 
@@ -152,7 +154,8 @@ export class Outing {
   /** Which way they stand to go up, or come down. */
   private readonly stance = new Vector3(0, 0, 1);
 
-  constructor(world: OutingWorld, members: readonly NpcCharacter[], goal: Attraction, byAir: boolean, rng: Rng) {
+  constructor(world: OutingWorld, members: readonly NpcCharacter[], goal: Attraction, byAir: boolean, rng: Rng, roundTrip = false) {
+    this.roundTrip = roundTrip;
     this.world = world;
     this.members = [...members];
     this.goal = goal;
@@ -328,7 +331,7 @@ export class Outing {
 
   private gather(behind: number): void {
     if (this.byAir) {
-      if (this.world.nearerOnFoot(this.at, this.goal)) {
+      if (!this.roundTrip && this.world.nearerOnFoot(this.at, this.goal)) {
         if (this.members.length > 1) this.setOutOnFoot();
         else this.end();
         return;

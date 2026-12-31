@@ -1684,11 +1684,18 @@ export class World implements GameSystem {
     ['fireworksPicnic', () => this.fireworks?.requestStand() ?? false],
     // Beside the fountain, where the axolotl lives (`/axolotl`, #1070).
     ['fountainAxolotl', () => this.fountainAxolotl.requestStand()],
+    // In front of two children about to fly, or to walk, together (`/jetpacks`, `/together`).
+    ['jetpacks', () => this.npcs.showTogether(true, this.standPlayer)],
+    ['together', () => this.npcs.showTogether(false, this.standPlayer)],
     // On the grass among the children (`/snowballs`).
     ['snowballs', () => this.snowballs.requestStand(this.leavesAndWheel())],
     // On the doormat of Keeb-Kerb's house (`/keeb-house`).
     ['keebHouseDoor', () => this.keebHouse.requestStand()],
   ]);
+
+  private readonly standPlayer = (x: number, z: number, facing: number): void => {
+    this.her?.teleport(x, z, facing);
+  };
 
   /** What may stand before somebody and has nothing solid to it: bushes, treetops, and the ferris wheel. */
   private leavesAndWheel(): Sphere[] {
