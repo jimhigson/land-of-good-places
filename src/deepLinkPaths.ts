@@ -77,6 +77,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // Two children with jet packs going up in front of her, for a flight round the
   // park and back; and two setting off on a walk side by side.
   '/jetpacks': 'jetpacks',
+  // The same, with one on her own back: hold jump.
+  '/my-jetpack': 'myJetpack',
   '/together': 'together',
   // In the snow with some children, to throw snowballs at them.
   [SNOWBALLS_PATH]: 'snowballs',
