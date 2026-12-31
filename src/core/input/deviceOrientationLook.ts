@@ -124,67 +124,25 @@ interface PermissionCapableEventConstructor {
 }
 
 /** Does this device demand a permission prompt before it will report? */
-export function needsOrientationPermission(): boolean {
+function needsOrientationPermission(): boolean {
   if (!isOrientationLookSupported()) return false;
   const constructor = window.DeviceOrientationEvent as unknown as PermissionCapableEventConstructor;
   return typeof constructor.requestPermission === 'function';
 }
 
-/**
- * Cached answer, so the prompt is asked for **once per page load** rather than
- * once per ride. iOS only shows the dialog the first time anyway; asking again
- * from outside a gesture just produces a rejected promise and a console error
- * for something we already know the answer to.
- */
-let permission: 'unasked' | 'granted' | 'denied' = 'unasked';
-let permissionInFlight: Promise<boolean> | null = null;
+let permission: 'unasked' | 'asking' | 'granted' | 'denied' = 'unasked';
 
-/**
- * Ask iOS for the motion sensors. **Must be called from inside a user gesture**
- * — a tap handler, not a timer, not a promise continuation a few ticks later,
- * or iOS refuses it out of hand and the child silently gets no gyro.
- *
- * Safe to call anywhere and as often as you like: devices that need no
- * permission resolve `true` immediately, and the answer is cached after the
- * first real ask. Boarding a ride is the natural place, which is why it is
- * exported separately from {@link createOrientationLook} — the tap that starts
- * the ride is a gesture, and the frame where the camera is built is not.
- */
-export async function requestOrientationPermission(): Promise<boolean> {
-  if (!isOrientationLookSupported()) return false;
-  if (permission === 'granted') return true;
-  if (permission === 'denied') return false;
-  if (permissionInFlight) return permissionInFlight;
+/** Kept once the phone itself has said no, so that it is not asked on another visit. */
+const REFUSED_KEY = 'lgp-tilt-refused';
+/** What she told a question of the park's own, until 31 Dec 2026. That was not the phone's no. */
+const OLD_KEY = 'lgp-tilt-look';
 
-  if (!needsOrientationPermission()) {
-    permission = 'granted';
-    return true;
-  }
-
-  const constructor = window.DeviceOrientationEvent as unknown as PermissionCapableEventConstructor;
-  permissionInFlight = (async () => {
-    try {
-      const answer = await constructor.requestPermission?.();
-      permission = answer === 'granted' ? 'granted' : 'denied';
-    } catch {
-      // Asked outside a tap, which is nobody's refusal: the next one may do.
-      // Meanwhile the child drags, and that is a working ride.
-    }
-    permissionInFlight = null;
-    return permission === 'granted';
-  })();
-
-  return permissionInFlight;
-}
-
-const ANSWER_KEY = 'lgp-tilt-look';
-
-/** What she said when asked, `null` if she has not been, or it could not be kept. */
-function answer(): string | null {
+function refusedBefore(): boolean {
   try {
-    return window.localStorage.getItem(ANSWER_KEY);
+    window.localStorage.removeItem(OLD_KEY);
+    return window.localStorage.getItem(REFUSED_KEY) !== null;
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -193,78 +151,59 @@ function heldInTheHand(): boolean {
   return window.matchMedia?.('(pointer: coarse)').matches ?? false;
 }
 
-/** She is on a ride the phone could turn her head on: {@link tiltQuestionDue} from now. */
-let rideWantsTilt = false;
-
-/** A ride with a tilt view has set off. */
-export function noteTiltRide(): void {
-  rideWantsTilt = true;
-}
-
-/**
- * Is it time to ask (`ui/TiltQuestion.ts`)? Once ever, on her first such ride,
- * and only on a phone or tablet that must be asked. That it has a permission to
- * ask for is not enough: Chrome on a computer has one too.
- */
-export function tiltQuestionDue(): boolean {
-  if (!rideWantsTilt) return false;
-  rideWantsTilt = false;
-  return heldInTheHand() && needsOrientationPermission() && permission === 'unasked' && answer() === null;
-}
-
-function keepAnswer(yes: boolean): void {
+/** Asks the phone, **from inside a tap**. */
+async function askThePhone(): Promise<void> {
+  permission = 'asking';
   try {
-    window.localStorage.setItem(ANSWER_KEY, yes ? 'yes' : 'no');
+    const constructor = window.DeviceOrientationEvent as unknown as PermissionCapableEventConstructor;
+    permission = (await constructor.requestPermission?.()) === 'granted' ? 'granted' : 'denied';
   } catch {
-    // Not kept: she is asked again another day.
+    // Not a tap to the phone, a drag's end for one, which is nobody's refusal: the next may be.
+    permission = 'unasked';
+    return;
+  }
+  if (permission === 'granted') return;
+  try {
+    window.localStorage.setItem(REFUSED_KEY, 'yes');
+  } catch {
+    // Not kept: the phone is asked again next visit.
   }
 }
 
-/** Asks the phone, and keeps what it said: turned down there is a no as well, and she is not pestered. */
-async function askThePhone(): Promise<void> {
-  await requestOrientationPermission();
-  if (permission !== 'unasked') keepAnswer(permission === 'granted');
-}
-
-/** Her answer. **From inside her tap**, or iOS will not give the sensors. */
-export function answerTiltQuestion(yes: boolean): void {
-  if (yes) void askThePhone();
-  else keepAnswer(false);
-}
+const TYPED_IN = 'input, textarea';
+const CLICKED = 'button, a, label, select, [role=button]';
 
 /**
- * Gets the sensor back for somebody who has said yes ({@link answerTiltQuestion}),
- * **on the first thing she touches**: an iPhone forgets between visits.
+ * **The phone's own question, once, on her first tap** (Jim, 31 December 2026:
+ * *"just ask for permissions once on boot, and then use the orientation sensors
+ * if available, or else don't if not"*). Call it at boot. An iPhone or iPad
+ * refuses to ask without a tap, so that is the earliest there is; it forgets a
+ * yes between visits, so it is asked on each visit's first tap unless it has
+ * said no. Phones with nothing to ask just tilt. That a machine has a
+ * permission is not enough: Chrome on a computer has one too.
  *
- * Call it at boot. It waits for the first real gesture of the session — any
- * tap, any key — asks then, and unhooks itself.
- *
- * There is no such thing as asking "at startup" on iOS: the permission is only
- * granted from inside a user gesture, and a page that has just loaded has not
- * had one. So the earliest honest moment is the first one there is.
- *
- * **Asking per-ride was actively harmful, not merely late.** A ride is boarded
- * from the frame loop — `input.justPressed` reads a key that was pressed in an
- * earlier task — so `requestPermission()` threw "not a user gesture", and the
- * `catch` above caches that as `denied` **for the rest of the session**. One
- * ride boarded at the wrong moment therefore killed the sensor for every ride
- * after it, including ones boarded perfectly well. Jim found the train working
- * and the others not, which is exactly the shape of that bug.
+ * Never from a ride: boarding runs in the frame loop, which is no tap.
  */
 export function askForOrientationOnFirstGesture(): void {
-  if (!isOrientationLookSupported()) return;
-  if (needsOrientationPermission() && answer() !== 'yes') return;
+  if (!needsOrientationPermission() || refusedBefore() || !heldInTheHand()) return;
 
   // The ends of touches, not their beginnings: a finger going down is not yet
   // a tap to iOS, and asking then is refused.
   const taps = ['touchend', 'click', 'keydown'] as const;
-  const ask = (): void => {
-    for (const tap of taps) window.removeEventListener(tap, ask, true);
-    if (needsOrientationPermission()) void askThePhone();
-    else void requestOrientationPermission();
+  const ask = (event: Event): void => {
+    if (permission === 'unasked') {
+      const on = event.target as Partial<Element> | null;
+      // Her name is being typed: not over that.
+      if (on?.closest?.(TYPED_IN)) return;
+      // A button is pressed by the click that comes last, and the phone's box could swallow it.
+      if (event.type !== 'click' && on?.closest?.(CLICKED)) return;
+      void askThePhone();
+    } else if (permission !== 'asking') {
+      for (const tap of taps) window.removeEventListener(tap, ask, true);
+    }
   };
-  // Capture, so a handler that stops propagation cannot swallow the one gesture
-  // this gets. Passive: it never touches the event, it only notices it.
+  // Capture, so a handler that stops propagation cannot swallow the tap.
+  // Passive: it never touches the event, it only notices it.
   for (const tap of taps) window.addEventListener(tap, ask, { capture: true, passive: true });
 }
 
@@ -400,7 +339,7 @@ function screenAngle(): number {
  * let the reading decide whether the thumb or the phone is driving.
  *
  * Constructing this does **not** ask for permission — see
- * {@link requestOrientationPermission}, which needs a gesture this is not
+ * {@link askForOrientationOnFirstGesture}, which needs a tap this is not
  * called from.
  */
 export function createOrientationLook(): OrientationLook {

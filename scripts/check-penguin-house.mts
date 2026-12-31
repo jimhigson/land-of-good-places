@@ -9,19 +9,25 @@ import { Rng } from '../src/core/mathUtils.ts';
 import { SECRETS } from '../src/state/secrets.ts';
 import { PENGUIN_HOUSE_IN_PARK } from '../src/world/penguinHouse/dimensions.ts';
 import { gameStore } from '../src/state/store.ts';
-import { PENGUIN_SLIDE_SECRET } from '../src/world/penguinHouse/iceSlide.ts';
 import { quietly } from './park-harness.mts';
 import { RealPlayer } from './realPlayer.mts';
 import { Physics } from '../src/physics/Physics.ts';
 import { FeedingGame } from '../src/world/penguinHouse/feedingGame.ts';
-import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SLIDE_TOP_SPOT, KEEPER_SPOT, ZOO_KEEPER, amongPenguins, fenceZ, inWater, gripAt, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
-import type { Penguin } from '../src/world/penguinHouse/Penguins.ts';
+import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, HALL_LAMPS, SLIDE_TOP_SPOT, KEEPER_SPOT, ZOO_KEEPER, amongPenguins, fenceZ, inWater, gripAt, penguinStandSpots, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
+import { mirrorRime, RIME_FROM } from '../src/world/penguinHouse/rime.ts';
+import { WATER_BOX } from '../src/world/penguinHouse/water.ts';
+import { type Penguin, Penguins } from '../src/world/penguinHouse/Penguins.ts';
+import { IceSlide, PENGUIN_SLIDE_SECRET } from '../src/world/penguinHouse/iceSlide.ts';
+import { PetIceSlides } from '../src/world/penguinHouse/petSlides.ts';
+import { furnishPenguinRoom } from '../src/world/penguinHouse/room.ts';
+import { flakesOver } from '../src/world/penguinHouse/snowMachine.ts';
 import { PAINT_SPOT, STALL_KEEPER, SUIT_SPOT, SUIT_STAND, stallToPicture } from '../src/world/penguinHouse/stallPlan.ts';
 import { PENGUIN_SUIT } from '../src/world/penguinHouse/suit.ts';
-import { CATCHES, dressedAsPenguin, LIES, MISSES_BY, WAITS } from '../src/world/penguinHouse/fishForHer.ts';
+import { CATCHES, dressedAsPenguin, FishForHer, fishSnack, LIES, MISSES_BY, WAITS } from '../src/world/penguinHouse/fishForHer.ts';
 import { PENGUIN_SUIT_ITEM } from '../src/world/building/shops/catalogue.ts';
 import { bitePoses } from '../src/entities/eatingPose.ts';
-import { flakesOver, furnishPenguinRoom, IceSlide, fishSnack, FishForHer, Penguins, PenguinStall, PetIceSlides, ZooKeeper } from '../src/world/penguinHouse/room.ts';
+import { PenguinStall } from '../src/world/penguinHouse/stall.ts';
+import { ZooKeeper } from '../src/world/penguinHouse/ZooKeeper.ts';
 
 let failures = 0;
 const say = (ok: boolean, line: string): void => {
@@ -171,6 +177,12 @@ console.log('The snow and the sheet of water');
   const flakes = flakesOver(tops);
   const snowed = new Set(flakes.map(({ x, z }) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`));
   let [cells, white] = [0, 0];
+  const { data, width } = mirrorRime(WATER_BOX).image as { data: Uint8Array; width: number };
+  const frosted = (x: number, z: number): boolean => {
+    const [i, j] = [((x - WATER_BOX.x) / WATER_BOX.halfX + 1) / 2, ((z - WATER_BOX.z) / WATER_BOX.halfZ + 1) / 2].map((at) => Math.min(width - 1, Math.max(0, Math.floor(at * width))));
+    return data[(j! * width + i!) * 2]! / 255 > RIME_FROM.light;
+  };
+  const clear = { people: 0, penguins: 0 };
   const [floor, mirror] = [{ people: 0, penguins: 0 }, { people: 0, penguins: 0 }];
   for (let i = -10; i < 10; i += 1) for (let j = -10; j < 10; j += 1) {
     if (Math.hypot((i + 0.5) * CELL, (j + 0.5) * CELL) > PENGUIN_ROOM_RADIUS - 0.7) continue;
@@ -185,14 +197,20 @@ console.log('The snow and the sheet of water');
     const side = amongPenguins(x, z) ? 'penguins' : 'people';
     floor[side] += 1;
     if (inWater(x, z)) mirror[side] += 1;
+    if (inWater(x, z) && !frosted(x, z)) clear[side] += 1;
   }
   const all = (mirror.people + mirror.penguins) / (floor.people + floor.penguins);
   const [people, theirs] = [mirror.people / floor.people, mirror.penguins / floor.penguins];
   say(Math.abs(all - 0.45) < 0.04 && people > 1 / 3 && theirs > 1 / 3, `the sheet covers ${(all * 100).toFixed(1)}% of the floor there is to walk on, about 45% wanted: ${(people * 100).toFixed(0)}% of the people's side and ${(theirs * 100).toFixed(0)}% of the penguins', a third of each at the least`);
+  const [plain, ours, birds] = [(clear.people + clear.penguins) / (mirror.people + mirror.penguins), clear.people / mirror.people, clear.penguins / mirror.penguins];
+  say(plain > 0.5 && plain < 0.68 && Math.min(ours, birds) > 0.4, `${(plain * 100).toFixed(0)}% of the sheet is clear mirror, half to two thirds wanted, and the rest frosted: ${(ours * 100).toFixed(0)}% of the people's side and ${(birds * 100).toFixed(0)}% of the penguins' clear, 40% of each at the least`);
 }
 
 // --------------------------------------------------------------- the ice slide
 console.log('Her on the ice slide');
+// Nobody moves the penguins from here on: down off the steps, or whoever was last on them stands in her way for good.
+penguins.settle();
+physics.step(1 / 60);
 /** How high the bottom of the trough is by a place on it. */
 const path = slidePath();
 function iceUnder({ x, z }: { x: number; z: number }): number {
@@ -279,7 +297,7 @@ console.log('Gliding');
     }
     return letGo ? Math.hypot(player.position.x - letGo.x, player.position.z - letGo.z) : Number.NaN;
   };
-  const across = [{ x: -5, z: 9 }, { x: 6, z: 9 }] as const;
+  const across = [{ x: -4, z: 9.4 }, { x: 7, z: 9.4 }] as const;
   for (const fps of [30, 60, 120]) {
     const [walk, sprint, plain] = [run(...across, 4, false, fps, true), run(...across, 5, true, fps, true), run(...across, 4, false, fps, false)];
     say(walk > 1.1 && walk < 2 && sprint > walk && sprint < 4 && plain < 1, `${fps} fps: she glides ${walk.toFixed(2)} m from a walk and ${sprint.toFixed(2)} m from a sprint; without ice ${plain.toFixed(2)} m`);
@@ -336,6 +354,27 @@ console.log('Gliding');
     say(did.filter((_, i) => i % 2).join() === 'true,false,true' && gameStore.get().inventory.filter(({ id }) => id === 'hat.penguinSuit').length === 1, `collected it is on her, then off, then on again, and she has one: ${did.join(', ')}`);
     paintZone!.actions()[0]!.run();
     say(painted === 1, 'and the paints ask what to paint');
+  }
+
+  // ------------------------------------------------------------ the street lamps
+  console.log('The street lamps');
+  for (const lamp of HALL_LAMPS) {
+    const at = world(lamp.x, lamp.z);
+    let nearest = Infinity;
+    let reached = 0;
+    for (let k = 0; k < 8; k += 1) {
+      const [sin, cos] = [Math.sin((k * Math.PI) / 4), Math.cos((k * Math.PI) / 4)];
+      her.teleportTo(at.x + sin * 1.3, PENGUIN_FLOOR_Y, at.z + cos * 1.3);
+      for (let t = 0; t < 1; t += 1 / 60) {
+        her.step(1 / 60, -sin, -cos, false);
+        nearest = Math.min(nearest, Math.hypot(player.position.x - at.x, player.position.z - at.z));
+      }
+      if (nearest < 1.2) reached += 1;
+    }
+    const spots = [...penguinStandSpots(), PAINT_SPOT, SUIT_SPOT].map((spot) => Math.hypot(PENGUIN_ORIGIN_X + spot.x - at.x, PENGUIN_ORIGIN_Z + spot.z - at.z));
+    // From the camera, what stands in front of the keeper or their bubble is before them and less than the bubble's half width aside.
+    const hides = lamp.z > ZOO_KEEPER.z - 0.5 && Math.abs(lamp.x - ZOO_KEEPER.x) < 3.7;
+    say(nearest > 0.3 && nearest < 1.2 && reached === 8 && Math.min(...spots) > 1.4 && !hides, `the one at (${lamp.x}, ${lamp.z}): she comes no nearer to its middle than ${nearest.toFixed(2)} m, from 8 sides; ${Math.min(...spots).toFixed(1)} m from the nearest place she stands, 1.4 at the least; ${hides ? 'in front of' : 'clear of'} the zoo keeper and their bubble`);
   }
 
   // ------------------------------------------------------------- never stuck

@@ -49,7 +49,7 @@ import { SPOOKY_HOUSE_MODEL } from '../../src/world/spookyHouse/model.ts';
 import * as welcomeSign from '../../src/art/models/welcomeSign.ts';
 import { WELCOME_SIGN_MODEL } from '../../src/world/entrance/welcomeSignModel.ts';
 import { WHEELCHAIR_GLB } from '../../src/art/models/wheelchair.ts';
-import * as penguinRoom from '../../src/world/penguinHouse/room.ts';
+import * as penguinRoom from '../../src/world/penguinHouse/hall.ts';
 import * as penguinSuit from '../../src/art/models/penguinSuit.ts';
 import { PENGUIN_SUIT } from '../../src/world/penguinHouse/suit.ts';
 import * as planetariumRoom from '../../src/world/planetarium/room.ts';

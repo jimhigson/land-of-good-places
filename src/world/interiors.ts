@@ -18,7 +18,7 @@ import type * as FerrisShowModule from './ferrisWheel/show';
 import type * as FireworksShowModule from './fireworks/show';
 import type * as LibraryRoomModule from './library/room';
 import type * as ArcadeRoomModule from './arcade/room';
-import type * as PenguinRoomModule from './penguinHouse/room';
+import type * as PenguinHallModule from './penguinHouse/hall';
 import { PENGUIN_SUIT } from './penguinHouse/suit';
 import type * as PlanetariumRoomModule from './planetarium/room';
 import { STAR_DATA } from './stars/catalogue';
@@ -74,7 +74,7 @@ export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room',
 export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the planetarium room', 'src/world/planetarium/room.ts', () => import('./planetarium/room'));
 
 /** The Penguin House's hall: the snow, the slide of ice and the penguins. */
-export const PENGUIN_ROOM = chunkPart<typeof PenguinRoomModule>('the Penguin House hall', 'src/world/penguinHouse/room.ts', () => import('./penguinHouse/room'), PENGUIN_SUIT);
+export const PENGUIN_ROOM = chunkPart<typeof PenguinHallModule>('the Penguin House hall', 'src/world/penguinHouse/hall.ts', () => import('./penguinHouse/hall'), PENGUIN_SUIT);
 
 export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS, PET_CLOTHES, DOOR_FRAMES_GLB, HOTEL_SHARED_GLB);
 

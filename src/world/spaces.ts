@@ -37,7 +37,7 @@
  */
 
 import { PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANETARIUM_SPACE_RADIUS } from './planetarium/layout';
-import { PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_SPACE_RADIUS } from './penguinHouse/layout';
+import { PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_SPACE_RADIUS } from './penguinHouse/dimensions';
 import {
   HOTEL_BREAKFAST_Z,
   HOTEL_CORRIDOR_Z,
