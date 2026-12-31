@@ -154,12 +154,12 @@ const BUS_SPEED = 11;
  * follow the bus, and the road's dashes and slabs repeat every
  * {@link ROAD_TILE_METRES} along `v` ({@link applyRoadUvs}). If the loop were not
  * an exact multiple of that tile the shift would jump the road markings even
- * though the hills stayed put, so the loop is defined *as* 46 road tiles —
- * ≈358 m, a little over eleven seconds of driving, longer than the ~7 s the three
+ * though the hills stayed put, so the loop is defined *as* 38 road tiles —
+ * ≈359 m, a little over eleven seconds of driving, longer than the ~7 s the three
  * incommensurable sines used to take to stop repeating. A normal ride goes round
  * about one and a third times, the camera on another bearing the second time.
  */
-const ROAD_TILES_PER_LOOP = 46;
+const ROAD_TILES_PER_LOOP = 38;
 export const LANE_LOOP = ROAD_TILE_METRES * ROAD_TILES_PER_LOOP;
 
 /** Base angular frequency of the loop — one full wave over {@link LANE_LOOP}. */

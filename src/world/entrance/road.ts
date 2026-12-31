@@ -1,7 +1,7 @@
 import type { BufferAttribute, BufferGeometry } from 'three';
 import { toonMaterial } from '../../art/style/materials';
 import { roadTexture, type RoadTone } from '../../core/textures';
-import { CAT_BUS_WIDTH } from './catBus';
+import { CAT_BUS_SWEPT_HALF_WIDTH } from './catBus';
 import { laidOnGround } from '../../core/inkLook';
 
 /**
@@ -31,32 +31,20 @@ import { laidOnGround } from '../../core/inkLook';
  * width or loses its markings) still cannot happen.
  */
 
+/** Road to spare either side of her as she sways. */
+const ROAD_ROOM_EACH_SIDE = 1;
+
 /**
- * Half the carriageway, in metres — **derived from the bus, so "narrow" stays
- * true.**
+ * Half the carriageway, in metres: **the bus as she drives, and room each side**.
  *
- * *"A narrow lane"* is a relationship, not a number: the lane is narrow when the
- * bus nearly fills it. A hand-picked 5.2 gave a carriageway 1.6 times the bus's
- * width, which on screen read as a wide sandy road with a bus somewhere on it. A
- * verge of about half a bus-width in total is a lane a bus only just belongs on,
- * and it moves on its own if the bus is ever resized again.
+ * Jim, 31 December 2026: *"it is wider so the road needs to be wider to match."*
+ * Taken from the room she sweeps, haunches and lean and all, not from her body
+ * between the wheels, so it follows her if she is ever resized.
  *
- * **Still the bodywork, and #364 is why that is worth a paragraph.** The
- * wheels doubled and moved outboard, so the vehicle now measures 7.25 m across
- * its tyres against a 5.28 m body, and the obvious response — derive this from
- * `CAT_BUS_TRACK_WIDTH` instead — was made and reverted. It gives a 9.75 m
- * carriageway, and **the gate arch the road drives through is 8.6 m wide**:
- * five procgen seeds went red at once with *"the road is not going through the
- * arch, it is spilling across the park"* and the roadside walls of the journey
- * lane standing 0.43 m inside their own carriageway.
- *
- * It was also unnecessary. The track is 7.25 m and this road is 7.78 m, so the
- * tyres run on tarmac with 0.26 m to spare either side — narrower verges than
- * the paragraph above describes, but a bus that fits. That margin is asserted
- * in `check:cat-bus-suspension` rather than left as a sentence here, because a
- * sentence promising two numbers agree is not a mechanism.
+ * The road is wider than the gate's arch, and need not go through it: it runs
+ * past the gate, and a path leads in from its kerb (`roadRoute.ts`).
  */
-export const ROAD_HALF_WIDTH = CAT_BUS_WIDTH / 2 + 1.25;
+export const ROAD_HALF_WIDTH = CAT_BUS_SWEPT_HALF_WIDTH + ROAD_ROOM_EACH_SIDE;
 
 /**
  * How many metres of road one tile of {@link roadTexture} covers, along its

@@ -726,6 +726,13 @@ export const CAT_BUS_ARCH_GAP =
  * is the leading edge, whichever way `FENDER_ARC` is later widened.
  */
 const FENDER_INNER_RADIUS = WHEEL_RADIUS + CAT_BUS_ARCH_GAP;
+
+/**
+ * Half the room she takes as she drives: her haunches, leaned over as far as the
+ * suspension lets her. `road.ts`'s `ROAD_HALF_WIDTH` is this and a margin.
+ */
+export const CAT_BUS_SWEPT_HALF_WIDTH =
+  CAT_BUS_TRACK_WIDTH / 2 + (WHEEL_RADIUS - CAT_BUS_RIDE_LIFT + FENDER_INNER_RADIUS) * Math.sin(CAT_BUS_MAX_ROLL);
 const FENDER_OUTER_RADIUS = FENDER_INNER_RADIUS + FENDER_THICKNESS;
 const FENDER_ARC_FROM = Math.PI / 2 - FENDER_ARC / 2;
 const FENDER_ARC_TO = Math.PI / 2 + FENDER_ARC / 2;
