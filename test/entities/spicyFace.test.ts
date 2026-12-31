@@ -9,8 +9,7 @@ import { CharacterModel } from '../../src/entities/CharacterModel.ts';
 import { EarSteam, STEAMS } from '../../src/entities/EarSteam.ts';
 import { Eating } from '../../src/entities/Eating.ts';
 import { FADES, RISES, STAYS } from '../../src/entities/SpicyFace.ts';
-import { selfieTaken } from '../../src/selfie/redSelfie.ts';
-import { gameStore, RED_SELFIE_SECRET, SECRETS, SPARKLY_SELFIE_SECRET } from '../../src/state/index.ts';
+import { gameStore, SELFIES, selfieTaken as taken, type SelfieBeing } from '../../src/state/index.ts';
 
 /**
  * Jim, 28 December 2026: *"if they have spicy on them ... the character's
@@ -139,11 +138,14 @@ it('steam out of both ears once she is red all over, a few puffs at a time, and 
   expect(eating.spicy.red, 'and red for longer').toBe(1);
 });
 
-const found = (): number => gameStore.get().collection[RED_SELFIE_SECRET]?.count ?? 0;
+/** Its id from when it was a secret, as saves have it. */
+const RED_SELFIE = 'secret.spicyChips';
+const selfieTaken = (spicy: { readonly isRed: boolean }): void => taken({ on: null, being: spicy.isRed ? (['red'] satisfies SelfieBeing[]) : [], seen: [] });
+const found = (): number => gameStore.get().collection[RED_SELFIE]?.count ?? 0;
 const load = (collection: Record<string, unknown>): void => gameStore.hydrate({ v: 2, at: 0, purchases: 0, game: { collection }, flags: {} } as unknown as Parameters<typeof gameStore.hydrate>[0]);
 
-it('the secret is a selfie with a red face: not eating them, nor any other selfie', () => {
-  expect(SECRETS.some(({ id }) => id === RED_SELFIE_SECRET)).toBe(true);
+it('the selfie is one with a red face: not eating them, nor any other selfie', () => {
+  expect(SELFIES.some(({ id }) => id === RED_SELFIE)).toBe(true);
   load({});
   const { eating, run, meal } = child(SKINS.middling);
   selfieTaken(eating.spicy);
@@ -192,15 +194,4 @@ it.each(Object.entries(SKINS))('red reads on the %s skin', (_, skin) => {
   expect(Math.min(hsl.h, 1 - hsl.h), 'its hue is red').toBeLessThan(0.06);
   expect(hsl.s).toBeGreaterThan(0.5);
   expect(Math.hypot(red.r - own.r, red.g - own.g, red.b - own.b), 'far from her own').toBeGreaterThan(0.2);
-});
-
-it('finds the secret of fireworks in the sky of a selfie only with some in it', () => {
-  const sparkly = (): number => gameStore.get().collection[SPARKLY_SELFIE_SECRET]?.count ?? 0;
-  expect(SECRETS.some(({ id }) => id === SPARKLY_SELFIE_SECRET)).toBe(true);
-  selfieTaken(null);
-  selfieTaken({ isRed: true }, false);
-  expect(sparkly()).toBe(0);
-  selfieTaken(null, true);
-  selfieTaken(null, true);
-  expect(sparkly()).toBe(1);
 });

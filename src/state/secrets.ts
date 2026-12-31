@@ -42,8 +42,6 @@ export interface Secret {
   readonly model?: 'axolotl';
 }
 
-export const RED_SELFIE_SECRET = 'secret.spicyChips';
-export const SPARKLY_SELFIE_SECRET = 'secret.sparklySelfie';
 export const BALL_PIT_SECRET = 'secret.troublemaker';
 export const KEEB_STORIES_SECRET = 'secret.keebStories';
 
@@ -136,22 +134,6 @@ export const SECRETS: readonly Secret[] = [
     icon: 'waterslide',
     hint: 'Who says you need a log?',
     done: 'You slid down the log flume with no log!',
-  },
-  // A selfie taken while her face is red from spicy sauce (Jim, 28 Dec 2026). Awarded by `selfie/redSelfie.ts` once there is a photo.
-  {
-    id: RED_SELFIE_SECRET,
-    name: 'Hot stuff',
-    icon: 'hotChilli',
-    hint: 'Some faces are worth a photo.',
-    done: 'You took a selfie with a bright red face!',
-  },
-  // A selfie with fireworks in the sky behind her (Jim, 30 Dec 2026). Awarded by `selfie/redSelfie.ts`, which is told only of sparks that can be seen in the photo.
-  {
-    id: SPARKLY_SELFIE_SECRET,
-    name: 'Sparkly selfie',
-    icon: 'firework',
-    hint: 'The night sky can look good in a photo.',
-    done: 'You took a selfie with fireworks in the sky!',
   },
   // Not a ball left in the ball pit (Jim, 28 Dec 2026). Awarded by `Building` when the last is out.
   {

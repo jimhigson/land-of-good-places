@@ -95,8 +95,7 @@ import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
 import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
-import { selfieTaken } from './selfie/redSelfie';
-import { gameStore, type ClothesChoice } from './state';
+import { gameStore, selfieTaken, type SelfieBeing, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
 import { inkPassOf, renderInked } from './core/inkPass';
 import { shutIn } from './core/shutIn';
@@ -339,13 +338,10 @@ interface SelfieRide {
   readonly kind: import('./selfie/rideSeat').RideKind;
   readonly settle?: (on: boolean) => void;
   /** The show going on over her head. */
-  readonly sky?: Pick<import('./world/fireworks/FireworksShow').FireworksShow, 'makeRoomFor' | 'showSparks'>;
+  readonly sky?: Pick<import('./world/fireworks/FireworksShow').FireworksShow, 'makeRoomFor'>;
 }
 
-const skyBehindHer = (show: NonNullable<SelfieRide['sky']>): Pick<import('./selfie/rideSeat').RideSeat, 'settled' | 'sky'> => ({
-  settled: (lens) => show.makeRoomFor(lens),
-  sky: (shown) => show.showSparks(shown),
-});
+const skyBehindHer = (show: NonNullable<SelfieRide['sky']>): Pick<import('./selfie/rideSeat').RideSeat, 'settled'> => ({ settled: (lens) => show.makeRoomFor(lens) });
 
 /** Her selfie camera (#1072), fetched the first time she takes one. */
 const SELFIE = chunkPart<typeof import('./selfie/Selfie')>('selfie', 'src/selfie/Selfie.ts', () => import('./selfie/Selfie'));
@@ -2565,10 +2561,10 @@ export class Game {
           ui: this.selfieHost,
           home: () => (inGame && this.miniGames.selfie ? asPerspective(inGame.camera, inGame.subject.position, this.engine.aspect) : (this.cameraOverride ?? this.camera.camera)),
           aspect: () => this.engine.aspect,
-          picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
+          picture: (...how) => this.picture(...how),
           skin: () => gameStore.get().player.skinColour,
           night: () => !inGame && !this.world.playerInAnyInterior && this.world.dayNight.isNight,
-          taken: (sky) => selfieTaken(inGame ? null : this.player.eating.spicy, sky),
+          taken: (seen) => selfieTaken({ on: ride?.kind ?? null, being: inGame ? [] : this.selfieBeing(), seen }),
           finished: () => {
             this.selfie = null;
           },
@@ -2578,6 +2574,16 @@ export class Game {
       (error: unknown) => console.error('Land of Good Places: the selfie camera did not load', error),
     );
     return true;
+  }
+
+  /** How she and the park are, for the selfies that are of that. */
+  private selfieBeing(): SelfieBeing[] {
+    const { dayNight, weather, playerInAnyInterior: inside } = this.world;
+    const being: SelfieBeing[] = [];
+    if (this.player.eating.spicy?.isRed) being.push('red');
+    if (!inside && dayNight.spaceFactor > 0.6) being.push('up in space');
+    else if (!inside && Math.max(weather.mix.lying, weather.mix.snow) > 0.5) being.push('in the snow');
+    return being;
   }
 
   /** `?selfie=1` on a ride's link: she holds the phone up by herself, `after` seconds from when there first could be one. */
@@ -2687,8 +2693,9 @@ export class Game {
   }
 
   /** The park through `camera`, this once, as a picture of its own `width` by `height` pixels, `exposure` times as bright. */
-  private picture(camera: PerspectiveCamera, width: number, height: number, exposure: number): HTMLCanvasElement {
+  private picture(camera: PerspectiveCamera, width: number, height: number, exposure: number, sameShadows = false): HTMLCanvasElement {
     const { renderer } = this.engine;
+    const { autoUpdate } = renderer.shadowMap;
     const screen = renderer.getSize(new Vector2());
     const ratio = renderer.getPixelRatio();
     const before = this.picturing;
@@ -2702,6 +2709,7 @@ export class Game {
     renderer.setDrawingBufferSize(width, height, 1);
     const usual = renderer.toneMappingExposure;
     renderer.toneMappingExposure = usual * exposure;
+    if (sameShadows) renderer.shadowMap.autoUpdate = false;
     try {
       this.sky.setAspect(width / height);
       this.sky.setPicture(1, 1);
@@ -2709,6 +2717,7 @@ export class Game {
       this.draw(this.miniGames.hidesPark ? camera : this.noteView());
       canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0, width, height);
     } finally {
+      renderer.shadowMap.autoUpdate = autoUpdate;
       renderer.toneMappingExposure = usual;
       renderer.setDrawingBufferSize(screen.x, screen.y, ratio);
       this.sky.setAspect(this.engine.aspect);

@@ -47,7 +47,7 @@ import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { clothesOf } from './entities/kidLook';
 import { FOOTBALL_KITS, isShirtNumber, SHIRT_KINDS } from './state/types';
-import { FLOWER_COLOURS, GLASSES_KINDS, SECRETS, discoverSecret, gameStore, walksInParade, type CharacterCreationChoice } from './state';
+import { FLOWER_COLOURS, GLASSES_KINDS, SECRETS, SELFIES, discoverSecret, grantSelfie, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
@@ -473,6 +473,8 @@ type DeepLink =
    * **It leaves no durable mark** (`makeSessionUnsavable`): a debug link typed
    * on the machine holding Eleri's save must not fill her collection for her.
    *
+   * `?page=selfie` opens it at that page: a category of `SECTIONS`.
+   *
    * `?collect=toy.teddy` collects that thing (or several, comma-separated)
    * once the park is up, the ordinary way, instead of opening the shelf — so
    * the collect reveal, the thing big and then flying into its space, can be
@@ -483,7 +485,7 @@ type DeepLink =
    * `?show=pet.kitten` opens the shelf with that thing, left unfound, already
    * chosen: greyed out up front with its hint over it.
    */
-  | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[]; readonly show: string | null }
+  | { readonly kind: 'cuteODex'; readonly all: boolean; readonly collect: readonly string[]; readonly page: string | null; readonly show: string | null }
   /**
    * `/invite` — in front of a pet, ready to be asked to join her (#1085).
    * `?ask=` says which: `bunny`, `kitten`, `mouse`, `puff` or `ripika` on the
@@ -545,7 +547,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/cute-o-dex': (search) => {
     const params = new URLSearchParams(search);
     const collect = (params.get('collect') ?? '').split(',').filter((id) => id.length > 0);
-    return { kind: 'cuteODex', all: params.has('all'), collect, show: params.get('show') };
+    return { kind: 'cuteODex', all: params.has('all'), collect, show: params.get('show'), page: params.get('page') };
   },
 };
 
@@ -1444,6 +1446,7 @@ function stockDexShowcase(all: boolean, except: readonly string[]): void {
   }
   for (const book of all ? BOOKS : BOOKS.slice(0, 1)) if (!except.includes(bookCollectionId(book.id))) markBookRead(book);
   for (const secret of all ? SECRETS : SECRETS.slice(0, 1)) if (!except.includes(secret.id)) discoverSecret(secret.id);
+  for (const selfie of all ? SELFIES : SELFIES.slice(0, 2)) if (!except.includes(selfie.id)) grantSelfie(selfie.id);
   giveLibraryCard();
 }
 
@@ -1471,6 +1474,7 @@ function collectForDeepLink(ids: readonly string[]): void {
     } else if (colour) gameStore.collectFlower(colour);
     else if (book) markBookRead(book);
     else if (SECRETS.some((secret) => secret.id === id)) discoverSecret(id);
+    else if (SELFIES.some((selfie) => selfie.id === id)) grantSelfie(id);
     else console.warn(`/cute-o-dex?collect=${id}: nothing in the Cute-o-dex has that id, so nothing was collected.`);
   }
 }
@@ -2224,7 +2228,9 @@ async function finishLaunch(
         break;
       case 'cuteODex':
         if (deepLink.collect.length > 0) collectForDeepLink(deepLink.collect);
-        else if (deepLink.show === null) game.cuteODex.openBook();
+        else if (deepLink.page !== null) {
+          if (!game.cuteODex.openAt(deepLink.page)) console.error(`Land of Good Places: /cute-o-dex?page=${deepLink.page} — the Cute-o-dex has no such page.`);
+        } else if (deepLink.show === null) game.cuteODex.openBook();
         else if (!game.cuteODex.showThing(deepLink.show)) {
           console.error(`Land of Good Places: /cute-o-dex?show=${deepLink.show} — nothing in the Cute-o-dex has that id.`);
         }

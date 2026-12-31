@@ -28,8 +28,6 @@ export interface RideSeat {
   over?(): void;
   /** Where the lens is to be. Told once, at the start. */
   settled?(lens: PerspectiveCamera): void;
-  /** Everything that must be in the photo for {@link SelfieHost.taken} to hear of it, shown or not. */
-  sky?(shown: boolean): void;
 }
 
 /** As much of her as a selfie poses: her, or the driver who is her in a game of its own. */

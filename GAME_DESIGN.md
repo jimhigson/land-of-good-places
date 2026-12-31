@@ -1225,6 +1225,11 @@ Every cute thing you buy or find:
   you have **done** rather than things you own (27 July 2026 — built): they
   are listed in `state/secrets.ts`, count towards the total and the
   completion prize, and show only a silhouette until you happen upon them.*
+  *Its **Selfies** page (31 December 2026, Jim: "let's make selfies its own category in the
+  cute-o-dex, for selfies taken at different locations and with different things, not as
+  secrets") says from the start what each photo is to be of: greyed until taken, in colour
+  after. `state/selfies.ts` is the list; "with" something counts only when it can be seen in
+  the photo.*
 - Can be displayed in **your own bedroom** in the building, arranged on shelves
 - You can **carry your favourite** in your hands as you walk
 
@@ -1276,7 +1281,7 @@ stays where it had got to, with no steam.
 
 Then: *"change the spicy secret to having to take a selfie with a red face"*. So the red
 stays a minute of play, and a photo taken while it is over her mouth or higher finds "Hot
-stuff" (`src/selfie/redSelfie.ts`). Steam lasts as long as before.
+stuff" (on the Selfies page since 31 December: `state/selfies.ts`). Steam lasts as long as before.
 
 ### Troublemaker (28 December 2026)
 

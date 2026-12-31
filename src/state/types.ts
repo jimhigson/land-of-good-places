@@ -222,6 +222,8 @@ export const CUTE_CATEGORIES = [
   'egg',
   'flower',
   'secret',
+  /** A photo of herself with a place on the Selfies page (`state/selfies.ts`), filed as a secret is. */
+  'selfie',
   'keychain',
   /**
    * A library book read to the end (#717) — `world/library/books.ts`'s

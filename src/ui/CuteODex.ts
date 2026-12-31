@@ -3,6 +3,7 @@ import {
   FLOWER_HINT,
   FLOWER_ICON,
   SECRETS,
+  SELFIES,
   gameStore,
   secretProgressLabel,
   type CuteCategory,
@@ -131,6 +132,8 @@ const SECTIONS: readonly { category: CuteCategory; title: string; glyph: IconNam
   { category: 'book', title: 'Books', glyph: 'books' },
   // Things you *do* rather than things you own, so they come from `SECRETS`
   // rather than the shop catalogue, and their cubbies hold their emoji.
+  // Photos of herself with things and in places, from `SELFIES`. No secret: each card is named from the start.
+  { category: 'selfie', title: 'Selfies', glyph: 'photo' },
   { category: 'secret', title: 'Secrets', glyph: 'star' },
 ];
 
@@ -194,6 +197,7 @@ interface ShelfEntry {
   readonly found: boolean;
   /** Where to look for it. `null` only for a keepsake, which has no space until it is hers. */
   readonly hint: string | null;
+  readonly named?: true;
 }
 
 /** One cubby on the shelf, in shelf order. */
@@ -270,7 +274,7 @@ export class CuteODex {
 
   constructor(container: HTMLElement) {
     // The headings' and secrets' drawings, decoded now, behind the loading cover, so the shelf has them the moment it paints.
-    warmIcons([...SECTIONS.map((section) => section.glyph), KEEPSAKES.glyph, 'star', ...SECRETS.map((secret) => secret.icon)], CANVAS_ICON_PX);
+    warmIcons([...SECTIONS.map((section) => section.glyph), KEEPSAKES.glyph, 'star', ...[...SECRETS, ...SELFIES].map(({ icon }) => icon)], CANVAS_ICON_PX);
     // --- the menu pill ----------------------------------------------------
     this.pill = document.createElement('button');
     this.pill.type = 'button';
@@ -530,6 +534,15 @@ export class CuteODex {
     if (!this.open || !this.cubbies.some((cubby) => cubby.entry.id === id)) return false;
     this.choose(id);
     this.view(id);
+    return true;
+  }
+
+  /** Opens the book at the first card of one page of it. */
+  openAt(page: string): boolean {
+    this.openBook();
+    const first = SECTIONS.some(({ category }) => category === page) && sectionThings(page as CuteCategory)[0];
+    if (!this.open || !first) return false;
+    this.choose(first.id);
     return true;
   }
 
@@ -987,7 +1000,7 @@ export class CuteODex {
     words.append(name, where);
 
     const uses = this.usesFor(cubby, state);
-    if (!entry.found) where.textContent = 'Not found yet';
+    if (!entry.found) where.textContent = named(entry) ? 'Not taken yet' : 'Not found yet';
     else if (entry.thing.kind === 'secret') where.textContent = entry.thing.secret.done;
     else if (entry.thing.kind === 'book') where.textContent = 'Read it!';
     else where.textContent = dexWhere(entry.id, state);
@@ -1070,6 +1083,8 @@ function sectionThings(category: CuteCategory): (Omit<ShelfEntry, 'found'> & { r
       return BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, thing: { kind: 'book', book }, hint: book.hint }));
     case 'secret':
       return SECRETS.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret }, hint: secret.hint }));
+    case 'selfie':
+      return SELFIES.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret }, hint: secret.hint, named: true }));
     default:
       return DEX_ITEMS.filter((item) => item.category === category).map((item) => ({
         id: item.id,
@@ -1110,9 +1125,12 @@ function keepsakeEntries(state: GameState): ShelfEntry[] {
   return entries;
 }
 
-/** What a thing is called: its name once found, `???` until then — or how far along a secret is. */
+/** Whether its card has its name before she has it: a selfie is no secret. */
+const named = (entry: ShelfEntry): boolean => entry.named === true;
+
+/** What a thing is called: its name once found (a selfie's always), `???` until then — or how far along a secret is. */
 function shownName(entry: ShelfEntry): string {
-  return entry.found ? entry.name : (secretProgressLabel(entry.id) ?? '???');
+  return entry.found || named(entry) ? entry.name : (secretProgressLabel(entry.id) ?? '???');
 }
 
 function flowerName(colour: FlowerColour): string {

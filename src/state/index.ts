@@ -23,7 +23,8 @@ export {
   GLASSES_LENS_COLOURS,
   defaultGlassesColours,
 } from './types';
-export { BALL_PIT_SECRET, RED_SELFIE_SECRET, SPARKLY_SELFIE_SECRET, SECRETS, HIDDEN_BABY_COUNT, discoverSecret, secretProgressLabel, type Secret } from './secrets';
+export { BALL_PIT_SECRET, SECRETS, HIDDEN_BABY_COUNT, discoverSecret, secretProgressLabel, type Secret } from './secrets';
+export { SELFIES, SIGHTS, grantSelfie, selfiesToLookFor, selfieTaken, type SelfieBeing, type SelfieCard } from './selfies';
 export type {
   BackpackKind,
   CharacterKind,
