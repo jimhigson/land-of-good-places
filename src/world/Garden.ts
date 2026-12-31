@@ -29,7 +29,7 @@ import { PALETTE } from '../core/palette';
 import { isChristmas } from '../core/season';
 import { bandsLawn } from './bandedGround';
 import { mowsLawn } from './mownLawn';
-import { pinkStoneTexture } from '../core/textures';
+import { layWallStone, wallStone } from '../art/style/fences';
 import { HILL_HEIGHT, HILL_WIDTH, LATTICE_HALF, LATTICE_PITCH, wholeBlock } from './hills';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { planetRadiusAt, placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
@@ -438,7 +438,7 @@ function buildBoundaryWall(physics: Physics): Group {
 
   const pillarCount = pillarStations.length;
   const pillarGeometry = pillarBox();
-  const pillarMaterial = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1), ownShade: true });
+  const pillarMaterial = wallStone({ ownShade: true });
   const pillars = new InstancedMesh(pillarGeometry, pillarMaterial, pillarCount);
   pillars.name = 'boundary-pillars';
   pillars.castShadow = true;
@@ -528,6 +528,7 @@ function pillarBox(): BoxGeometry {
       uv.setY(i, (uv.getY(i) * (PILLAR_HEIGHT + WALL_FOOTING) - WALL_FOOTING) / PILLAR_HEIGHT);
     }
   }
+  layWallStone(geometry, 2 * PILLAR_HALF_WIDTH, PILLAR_HEIGHT);
   return geometry;
 }
 
@@ -830,7 +831,7 @@ function buildWallStone(runs: readonly WallLinePoint[][]): Mesh {
   geometry.computeBoundingSphere();
   geometry.userData[STONE_SOLID_PIECES] = pieces;
 
-  const material = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1), ownShade: true });
+  const material = wallStone({ ownShade: true });
   const mesh = new Mesh(geometry, material);
   mesh.name = 'boundary-stone';
   // A wall round the park, not the ground it stands on (see NOT_GROUND).

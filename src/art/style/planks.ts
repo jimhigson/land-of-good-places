@@ -1,5 +1,5 @@
 import { BufferAttribute, type BufferGeometry, type MeshToonMaterial, Vector3 } from 'three';
-import { BOARD_EDGE, raggedEdges } from './raggedEdges';
+import { BOARD_EDGE, courses, type EdgeKind, raggedEdges } from './raggedEdges';
 
 /** How much darker a gap is than its boards wherever the light is the same, and a board here and there than the rest. */
 const GAP_HINT = 0.14;
@@ -41,7 +41,14 @@ export function boarded<T extends BufferGeometry>(geometry: T, way: BoardWay): T
  * manipulate their cell-shaded lighting to suggest planks of wood floors"*). Of `material`'s own colour, whatever it is: a
  * ride's paint is painted boards. In the open and in deep shadow there is a hint of the gaps and no more. Snow covers it. Its geometry must be {@link boarded}.
  */
-export function planked<T extends MeshToonMaterial>(material: T): T {
+export const planked = <T extends MeshToonMaterial>(material: T): T => told(material, BOARD_EDGE, 'vUv');
+
+/** The same for pink blocks: a wall's `uv` is 1 for this many metres along it and up it, and has two courses of three. */
+export const STONE_REPEATS = { wide: 1.7, tall: 0.62 } as const;
+const BLOCK_EDGE = courses('blocks', STONE_REPEATS.wide / 3, STONE_REPEATS.tall / 2);
+export const blocked = <T extends MeshToonMaterial>(material: T): T => told(material, BLOCK_EDGE, `vUv * vec2(${STONE_REPEATS.wide.toFixed(2)}, ${STONE_REPEATS.tall.toFixed(2)})`);
+
+function told<T extends MeshToonMaterial>(material: T, kind: EdgeKind, at: string): T {
   // three only hands on the `uv` of a material with a map, unless told.
   material.defines = { ...material.defines, USE_UV: '' };
   const before = material.onBeforeCompile;
@@ -51,7 +58,7 @@ export function planked<T extends MeshToonMaterial>(material: T): T {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-      diffuseColor.rgb *= 1.0 - smoothstep(4.0, 8.0, ${BOARD_EDGE.size.toFixed(2)} / edgePixel) * dot(edgeBoard, vec2(${GAP_HINT}, ${BOARD_HINT}));`,
+      diffuseColor.rgb *= 1.0 - smoothstep(4.0, 8.0, ${kind.size.toFixed(2)} / edgePixel) * dot(edgeBoard, vec2(${GAP_HINT}, ${BOARD_HINT}));`,
     ).replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>
@@ -59,7 +66,7 @@ export function planked<T extends MeshToonMaterial>(material: T): T {
       if (snowTop.x > 0.0) edgeHeight = mix(edgeHeight, 1.0, snowCover);`,
     );
   };
-  material.customProgramCacheKey = () => `${key} planked`;
-  raggedEdges(material, { at: 'vUv', kind: BOARD_EDGE });
+  material.customProgramCacheKey = () => `${key} hints`;
+  raggedEdges(material, { at, kind });
   return material;
 }

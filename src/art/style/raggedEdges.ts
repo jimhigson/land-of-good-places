@@ -189,6 +189,22 @@ export const boards = (name: string, wide: number, long: number): EdgeKind => ({
   float grain = smoothstep(0.55, 0.95, sin(line * line * ${f(9 / wide / wide)} * (1.6 + own) + own * 30.0));
   return min(smoothstep(0.004, 0.03, gap), 1.0 - 0.42 * grain - 0.22 * smoothstep(0.1, 0.0, min(end, ${f(long)} - end)) - 0.2 * own);`,
 });
+/** Rounded blocks `wide` by `tall`, bonded, each its own height. A height, as {@link bricks} are. */
+export const courses = (name: string, wide: number, tall: number): EdgeKind => ({
+  name,
+  size: tall,
+  fade: [5, 9],
+  reach: 'return vec2(0.0);',
+  height: /* glsl */ `
+  float row = floor(at.y / ${f(tall)}), along = at.x / ${f(wide)} + 0.5 * mod(row, 2.0), block = floor(along);
+  float own = fract(sin(row * 78.233 + block * 39.346) * 43758.5453);
+  // Its corners are round: how far in from its side, in heights.
+  vec2 in_ = 0.5 * vec2(${f(wide / tall)}, 1.0) - abs((vec2(along - block, at.y / ${f(tall)} - row) - 0.5) * vec2(${f(wide / tall)}, 1.0));
+  vec2 round_ = max(vec2(0.2) - in_, vec2(0.0));
+  float side = min(min(in_.x, in_.y), 0.2 - length(round_));
+  edgeBoard = vec2(smoothstep(0.07, 0.03, side), step(0.7, own));
+  return stoneHigh(max(side - 0.02, 0.0)) * (1.0 - 0.15 * own);`,
+});
 /** GLSL: how high a stone is, 0 in the gap to 1 on top, `in_` from its side in stones' widths. */
 const STONES = /* glsl */ `
 #ifndef STONES
@@ -325,7 +341,7 @@ float edgeRelief(float open);` : ''}
 float edgePixel;
 /** How high the surface's own shape is here, 0 to 1. */
 float edgeHeight = 1.0;
-/** On boards: 1 in a gap, and 1 on one of the few that are a little darker. */
+/** On boards and blocks: 1 in a gap, and 1 on one of the few that are a little darker. */
 vec2 edgeBoard = vec2(0.0);
 const vec3 edgeLean = vec3(0.0);
 float shifted(float value) { return value + dot(edgeShift, vec2(dFdx(value), dFdy(value))); }
