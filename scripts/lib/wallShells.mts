@@ -74,7 +74,11 @@ export function pathOf(object: Object3D): string {
   return steps.slice(-3).join('/') || object.type;
 }
 
-/** Is this point inside the skin? Counts what a line straight up from it goes through, so an open foot does not matter. */
+/**
+ * Is this point inside the skin? Counts what a line straight up from it goes out
+ * through, less what it comes in through, so an open foot does not matter; nor a
+ * skin with only the side that is seen, as the igloo's is: under it is not inside it.
+ */
 export function insideSkin(skin: Skin, x: number, y: number, z: number): boolean {
   // flat-ok: a room indoors is built flat, in its own frame
   if (x <= skin.box.min.x || x >= skin.box.max.x || z <= skin.box.min.z || z >= skin.box.max.z || y >= skin.box.max.y || y <= skin.box.min.y) return false;
@@ -89,9 +93,9 @@ export function insideSkin(skin: Skin, x: number, y: number, z: number): boolean
     const sum = wa + wb + wc;
     if (Math.abs(sum) < 1e-12) continue;
     if (!((wa >= 0 && wb >= 0 && wc >= 0) || (wa <= 0 && wb <= 0 && wc <= 0))) continue;
-    if ((wa * t[k + 1]! + wb * t[k + 4]! + wc * t[k + 7]!) / sum > y) up += 1;
+    if ((wa * t[k + 1]! + wb * t[k + 4]! + wc * t[k + 7]!) / sum > y) up += sum < 0 ? 1 : -1;
   }
-  return up % 2 === 1;
+  return up > 0;
 }
 
 export const WALL_TALL = 1.2;

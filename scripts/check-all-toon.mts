@@ -68,6 +68,9 @@ const ASKED: Record<NotToon, Record<string, number>> = {
     'world/Snowfall.ts': 2,
     'art/effects/flyingSparks.ts': 1,
     'world/hotel/tv/axolotlShow.ts': 1,
+    // The igloo's splashes and its snow machine's flakes.
+    'world/penguinHouse/drips.ts': 1,
+    'world/penguinHouse/snowMachine.ts': 1,
     'world/railRace/sparks.ts': 1,
   },
   picture: {
@@ -82,6 +85,8 @@ const ASKED: Record<NotToon, Record<string, number>> = {
     'world/hotel/tv/SuiteTv.ts': 1,
     'world/hotel/tv/keebKerbShow.ts': 1,
     'world/hotel/tv/parkTourShow.ts': 2,
+    // The fish or the heart over each penguin at feeding time.
+    'world/penguinHouse/feeding.ts': 1,
   },
   marker: {
     'art/effects/rainbowOutline.ts': 1,

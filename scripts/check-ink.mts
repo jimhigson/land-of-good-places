@@ -38,6 +38,8 @@ const WITHOUT: Readonly<Record<string, Why>> = {
   'entrance-gateway-path-kerb-left': 'ground',
   'entrance-gateway-path-kerb-right': 'ground',
   'track-ballast': 'gravel',
+  'penguin-house-drops': 'effect',
+  'penguin-house-spray': 'effect',
 };
 /** Whatever goes without inside one of these, too: their grounds, waters and effects are parts with no names of their own. */
 const WITHOUT_WITHIN: Readonly<Record<string, readonly Why[]>> = {

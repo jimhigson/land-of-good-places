@@ -35,7 +35,7 @@ const nameOf = (face: KeeperFace): string => {
   return 'somebody';
 };
 console.log(`  ${faces.length} keepers: ${faces.map(nameOf).join(', ')}`);
-say(faces.length === 16, `16 of them: eight in the mall, chips, face painting, the reptile house, two in the hotel and three ticket windows`);
+say(faces.length === 17, `${faces.length} of them (17): eight in the mall, chips, face painting, the reptile house, two in the hotel, three ticket windows and the zoo keeper`);
 
 // Rooms she is not in are out of the scene: each keeper's own is put up for the check.
 const scene = new Scene();
@@ -360,7 +360,7 @@ for (const face of faces) {
   say(!hit && points.length > 60 && hands > 5 && from.length > 0, `${nameOf(face)}: turned ${right.toFixed(2)} to ${left.toFixed(2)} at most and the neck past that, to ${FURTHEST_ROUND.toFixed(2)}, ${points.length} points of them (${hands} on the hands) against ${from.length} triangles: ${hit || 'touches nothing'}`);
 }
 
-say(offered.length === 9, `${offered.length} of them hold a hand out as they hand a thing over (9: the mall's, chips and the ferris wheel's)`);
+say(offered.length === 10, `${offered.length} of them hold a hand out as they hand a thing over (10: the mall's, chips, the ferris wheel's and the zoo keeper)`);
 
 // The balloon seller's bunch: every string from the fist, nothing through the stall, still when the air is, and cheap.
 {

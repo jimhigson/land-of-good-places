@@ -8,6 +8,7 @@
  * player confused"*). One short, true sentence for a six-year-old, for every space there is (`test/ui/dexHints.test.ts`).
  */
 export const DEX_HINTS: Readonly<Record<string, string>> = {
+  'hat.penguinSuit': 'The penguins know a stall with one your size.',
   'pet.ripika': 'A yellow friend sits with the toys in the castle.',
   'toy.biscuit': 'Somebody in the castle sells cuddly friends.',
   'toy.star': 'Something squishy twinkles in the castle toy shop.',
@@ -79,6 +80,7 @@ export const DEX_HINTS: Readonly<Record<string, string>> = {
   'secret.babyDragon': 'One Library bookcase is not like the others.',
   'secret.axolotlFilm': 'Something good is on the telly in the hotel.',
   'secret.flumeSlide': 'Who says you need a log?',
+  'secret.penguinSlide': 'Penguins know how to have fun. Do as they do.',
   'secret.troublemaker': 'Does the ball pit have to be so full?',
   'secret.snowball': 'Snow is good for more than walking on.',
   'secret.keebStories': 'Keeb-Kerb always has something going on at home.',
@@ -112,6 +114,7 @@ export const DEX_DONE: Readonly<Record<string, string>> = {
   'secret.babyDragon': 'You found the baby dragon in the den!',
   'secret.axolotlFilm': 'You watched the whole axolotl film!',
   'secret.flumeSlide': 'You slid down the log flume with no log!',
+  'secret.penguinSlide': 'You slid down the penguins’ own ice slide!',
   'secret.troublemaker': 'You kicked every single ball out of the ball pit!',
   'secret.snowball': 'You hit somebody with a snowball!',
   'secret.keebStories': "You watched all of Keeb-Kerb's stories!",

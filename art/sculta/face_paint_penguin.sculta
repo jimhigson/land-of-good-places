@@ -1,0 +1,22 @@
+# Penguin: a dark blue head with the white face of a penguin on it, a white
+# patch round each eye running down into round cheeks, a dark peak between the
+# eyes, a big orange beak above her smile, and rosy cheeks. The Penguin House's
+# stall paints it (Jim, 30 December 2026: "also get penguin face paint").
+
+penguin_00_penguinCoat = ground() | mat("penguinCoat", color=C_penguinCoat)
+
+# The white: up over each eye, down between them to a point, round the cheeks and the chin.
+_mask = seg(0, 6, 3, 22, 14, 33, 25, 31) + seg(25, 31, 41, 28, 47, 10, 43, -8) + seg(43, -8, 40, -28, 22, -46, 0, -46) + mseg(43, -8, 40, -28, 22, -46, 0, -46) + mseg(25, 31, 41, 28, 47, 10, 43, -8) + mseg(0, 6, 3, 22, 14, 33, 25, 31)
+penguin_01_white = slab(_mask, 1) | mat("white", color=C_white)
+
+_cheek = ell(34, -15, 7.5, 5.2, -12)
+penguin_02_nosePink = slabs([_cheek, flipx(_cheek)], 2) | mat("nosePink", color=C_nosePink)
+
+# The beak: wide and soft, its top just under the peak, its point over her smile.
+_beak = seg(0, 3, 6, 3, 12, -1, 11.5, -4) + seg(11.5, -4, 10, -8, 4, -12.5, 0, -12.5) + mseg(11.5, -4, 10, -8, 4, -12.5, 0, -12.5) + mseg(0, 3, 6, 3, 12, -1, 11.5, -4)
+penguin_03_tigerOrange = slab(_beak, 3) | mat("tigerOrange", color=C_tigerOrange)
+
+penguin_04_tigerDeep = slab(lune(-9.5, -5, 0, -8.5, 9.5, -5, 0.7), 4) | mat("tigerDeep", color=C_tigerDeep)
+penguin_05_shine = slab(ell(-4, -0.6, 2.4, 1.1, 14, 14), 5) | mat("shine", color=C_shine)
+
+preview_face = preview_face() | mat("previewInk", color=C_ink)

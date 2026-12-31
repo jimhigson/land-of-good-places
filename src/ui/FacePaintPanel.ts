@@ -96,6 +96,8 @@ export class FacePaintPanel {
   private readonly handlers: FacePaintPanelHandlers;
   private rows: HTMLButtonElement[] = [];
   private selected = 0;
+  /** What this stall paints. */
+  private designs: readonly FacePaintDesign[] = FACE_PAINT_DESIGNS;
   private open = false;
   private momentTimers: number[] = [];
   private readonly leaveScreens: () => void;
@@ -237,13 +239,14 @@ export class FacePaintPanel {
    * player can change between visits — a hat bought at the hat shop, and one
    * day whatever else alters her appearance.
    */
-  openWith(current: FacePaintDesign | null, look: FacePaintLook): void {
+  openWith(current: FacePaintDesign | null, look: FacePaintLook, designs: readonly FacePaintDesign[] = FACE_PAINT_DESIGNS): void {
     this.clearMoment();
     this.look = look;
-    this.selected = Math.max(0, FACE_PAINT_DESIGNS.indexOf(current ?? FACE_PAINT_DESIGNS[0]!));
+    this.designs = designs;
+    this.selected = Math.max(0, designs.indexOf(current ?? designs[0]!));
 
     this.grid.innerHTML = '';
-    this.rows = FACE_PAINT_DESIGNS.map((design, index) => this.buildRow(design, index));
+    this.rows = designs.map((design, index) => this.buildRow(design, index));
     for (const row of this.rows) this.grid.append(row);
     this.washOffButton.disabled = current === null;
 
@@ -345,7 +348,7 @@ export class FacePaintPanel {
   }
 
   private showSelected(): void {
-    this.showDesign(FACE_PAINT_DESIGNS[this.selected] ?? null);
+    this.showDesign(this.designs[this.selected] ?? null);
   }
 
   private buildRow(design: FacePaintDesign, index: number): HTMLButtonElement {
@@ -390,7 +393,7 @@ export class FacePaintPanel {
   }
 
   private pickSelected(): void {
-    const design = FACE_PAINT_DESIGNS[this.selected];
+    const design = this.designs[this.selected];
     if (!design || this.isRevealing) return;
     this.handlers.onPick(design);
   }

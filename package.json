@@ -269,7 +269,7 @@
     "check:shard-26": "pnpm run check:served-selfie-wheel && pnpm run check:served-invite-pets",
     "check:shard-27": "pnpm run check:served-selfie-sights && pnpm run check:served-finds-fly",
     "check:shard-28": "pnpm run check:served-selfie-rides && pnpm run check:served-late-parts && pnpm run check:served-late-held",
-    "check:shard-29": "pnpm run check:served-selfie-flash && pnpm run check:served-selfie-page",
+    "check:shard-29": "pnpm run check:served-selfie-flash && pnpm run check:penguin-suit && pnpm run check:penguin-house && pnpm run check:served-selfie-page",
     "check:served-walking": "pnpm run with-dev-server pnpm run check:walking",
     "check:served-camera-framing": "CHECK_CAMERA_FRAMING_ONLY=desktop pnpm run with-dev-server pnpm run check:camera-framing",
     "check:served-camera-framing-iphone": "CHECK_CAMERA_FRAMING_ONLY=iphone pnpm run with-dev-server pnpm run check:camera-framing",
@@ -386,7 +386,11 @@
     "check:path-snow": "node --no-warnings scripts/check-path-snow.mts",
     "check:served-path-snow": "pnpm run with-dev-server pnpm run check:path-snow",
     "check:served-snow-stays": "pnpm run with-dev-server pnpm run check:snow-stays",
-    "check:snow-on-tops": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-snow-on-tops.mts"
+    "check:snow-on-tops": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-snow-on-tops.mts",
+    "check:penguin-suit": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-penguin-suit.mts",
+    "check:penguin-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-penguin-house.mts",
+    "sculpt:penguin-stall": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-penguin-stall.mts",
+    "sculpt:penguin-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-penguin-house.mts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

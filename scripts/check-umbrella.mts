@@ -256,7 +256,7 @@ function her(name: string, hair: (typeof HAIR_STYLES)[number], hat: (typeof SHOP
   });
   const player = quietly(() => new Player(new Physics(), camera, new Vector3()));
   // As `Game` wires it, and popped up to its full size.
-  const worn = new WornHat(() => player.model.hatAnchor, () => player.model.hairHidesHat, (on) => player.model.setHatWorn(on));
+  const worn = new WornHat(() => player.model, (on) => player.model.setHatWorn(on));
   player.wornHat = worn;
   for (let i = 0; i < 90; i += 1) worn.update({ dt: 1 / 30, elapsed: i / 30 } as never);
   if (hat && !player.hatShape) throw new Error(`check-umbrella: ${name} is not wearing it`);

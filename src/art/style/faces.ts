@@ -13,6 +13,9 @@ import {
 import { PALETTE } from '../../core/palette';
 import { paintedTexture } from '../../core/paintedTexture';
 import { FACE_PAINT_ART } from '../assets/facePaintArt';
+import type * as PenguinArt from '../assets/facePaintPenguin';
+import type { LazyPart } from '../../world/LazyPart';
+import { chunkPart } from '../../world/lazyChunks';
 import { ART } from './artPalette';
 import { decal, isShared, markShared, ownTextures, showMap, toonMaterial } from './materials';
 import type { IconName } from '../../core/icons';
@@ -1051,9 +1054,10 @@ export type FacePaintDesign =
   | 'rainbowCheeks'
   | 'flowerCheeks'
   | 'starEye'
-  | 'ripikaCheeks';
+  | 'ripikaCheeks'
+  | 'penguin';
 
-/** In the picker's order. */
+/** In the picker's order at the face-painting stall. The penguin is the Penguin House's own. */
 export const FACE_PAINT_DESIGNS: readonly FacePaintDesign[] = [
   'tiger',
   'butterfly',
@@ -1077,6 +1081,7 @@ export const FACE_PAINT_INFO: Record<FacePaintDesign, { label: string; glyph: Ic
   flowerCheeks: { label: 'Flower Garden', glyph: 'flower' },
   starEye: { label: 'Star and Moon', glyph: 'moon' },
   ripikaCheeks: { label: 'RiPika', glyph: 'heart' },
+  penguin: { label: 'Penguin', glyph: 'penguin' },
 };
 
 /**
@@ -1124,6 +1129,7 @@ export const FACE_PAINT_COLOURS = {
   ripikaCheek: ART.ripikaCheek,
   ripikaTip: ART.ripikaTip,
   ripikaBelly: ART.ripikaBelly,
+  penguinCoat: 0x3d4a78,
 } as const;
 
 export type FacePaintColour = keyof typeof FACE_PAINT_COLOURS;
@@ -1203,8 +1209,14 @@ export function hostToAuthoredPercent(u: number, v: number, host: Required<FaceW
   return [(au - 0.5) * 100, (0.5 - av) * 100];
 }
 
+/** Its artwork comes when somebody wears or is offered it, and not before. */
+const PENGUIN_FACE_PAINT = /* @__PURE__ */ chunkPart<typeof PenguinArt>('the penguin face paint', 'src/art/assets/facePaintPenguin.ts', () => import('../assets/facePaintPenguin'));
+
+/** What `design` is drawn with that is not here yet, or `null`: load it before it is painted on. */
+export const facePaintToCome = (design: string | null): LazyPart<unknown> | null => (design === 'penguin' && PENGUIN_FACE_PAINT.loaded === null ? PENGUIN_FACE_PAINT : null);
+
 function artFor(design: FacePaintDesign): FacePaintArt {
-  const art = FACE_PAINT_ART[design];
+  const art = design === 'penguin' ? PENGUIN_FACE_PAINT.loaded?.PENGUIN_ART : FACE_PAINT_ART[design];
   if (!art) throw new Error(`face paint '${design}' has no artwork — re-run scripts/build-face-paints.mts.`);
   return art;
 }

@@ -346,9 +346,19 @@ export class FacePaintStall implements GameSystem {
    * may have picked up somebody else in the meantime.
    */
   private requestPaint(): void {
+    this.paintAt();
+  }
+
+  /** Its picker is up, or only just put away: it wants its frames wherever she is. */
+  get painting(): boolean {
+    return this.uiOpen || this.wasPausedByUs;
+  }
+
+  /** Another stall's paint, chosen and put on just as here: the Penguin House's. */
+  paintAt(designs?: readonly FacePaintDesign[]): void {
     if (!this.player || !this.panel) return;
     if (this.uiOpen || this.player.riding) return;
-    this.openPanel();
+    this.openPanel(designs);
   }
 
   /**
@@ -373,9 +383,9 @@ export class FacePaintStall implements GameSystem {
 
   // -------------------------------------------------------------- internals
 
-  private openPanel(): void {
+  private openPanel(designs?: readonly FacePaintDesign[]): void {
     const current = gameStore.get().player.facePaint;
-    this.panel?.openWith(isFacePaintDesign(current) ? current : null, playerLook());
+    this.panel?.openWith(isFacePaintDesign(current) ? current : null, playerLook(), designs);
     playOpenChime();
   }
 

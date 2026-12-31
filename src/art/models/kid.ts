@@ -5,6 +5,7 @@ import { ART } from '../style/artPalette';
 import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import {
   createBakedFace,
+  facePaintToCome,
   flushedSkin,
   remapSphereFaceUv,
   type BakedFace,
@@ -1546,9 +1547,17 @@ function seatInWheelchair(
 export function attachFacePaint(model: {
   setFacePaint(design: FacePaintDesign | null): void;
 }): FacePaintControl {
+  let wanted: FacePaintDesign | null = null;
   return {
     setDesign(design: FacePaintDesign | null) {
-      model.setFacePaint(design);
+      wanted = design;
+      const coming = facePaintToCome(design);
+      if (!coming) model.setFacePaint(design);
+      else
+        coming.load().then(
+          () => wanted === design && model.setFacePaint(design),
+          (error: unknown) => console.error('Land of Good Places: her face paint did not load', error),
+        );
     },
   };
 }

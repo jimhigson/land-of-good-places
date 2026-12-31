@@ -9,6 +9,7 @@ import { PET_CLOTHES, ownsPetClothes } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
+import { facePaintToCome } from './art/style/faces';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import './core/installDeterministicMath';
 import './style.css';
@@ -52,7 +53,7 @@ import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
 import { readingSpot } from './world/library/shelfBooks';
-import { ALL_CATALOGUE_ITEMS, DEX_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
+import { ALL_CATALOGUE_ITEMS, PENGUIN_SUIT_ITEM, DEX_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
 import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
@@ -423,6 +424,8 @@ type DeepLink =
    *   rule. Everything still works in-session, bookmarks and prize included.
    */
   | { readonly kind: 'book'; readonly bookId: string | null }
+  /** `/penguin-house`: into its hall. */
+  | { readonly kind: 'penguinHouse'; readonly search: string }
   /** `/planetarium`: into its room; `/star-show`: sat down with the show on. */
   | { readonly kind: 'planetarium'; readonly seat: boolean; readonly at?: PlanetariumPlace; readonly from?: string }
   /**
@@ -527,6 +530,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/library': parseLibraryLink,
   '/book': parseBookLink,
   '/arcade': parseArcadeLink,
+  '/penguin-house': (search) => ({ kind: 'penguinHouse', search }),
   '/planetarium': (search) => parsePlanetariumLink(search, false),
   '/star-show': (search) => parsePlanetariumLink(search, true),
   '/claw-machine': () => ({ kind: 'arcade', at: ARCADE_CLAW_STAND }),
@@ -1332,6 +1336,15 @@ function wearDebugGlasses(search: string): void {
   gameStore.setGlasses(kind);
 }
 
+/** `?penguin`: her in the penguin suit and the penguin face paint, on any boot path; never saved, as {@link seatDebugWheelchair}'s. */
+function dressDebugPenguin(search: string): void {
+  if (!new URLSearchParams(search).has('penguin')) return;
+  makeSessionUnsavable();
+  gameStore.quietly(() => gameStore.buy(PENGUIN_SUIT_ITEM));
+  gameStore.setWornHat(gameStore.get().inventory.find(({ id }) => id === PENGUIN_SUIT_ITEM.id)?.uid ?? null);
+  gameStore.setFacePaint('penguin');
+}
+
 /** What `?balloons=` hands her, in turn: every kind the shops sell. */
 const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake', 'balloon.keebKerb'];
 
@@ -1538,6 +1551,7 @@ function launchGame(
   seatDebugWheelchair(location.search);
   dressDebugClothes(location.search);
   wearDebugGlasses(location.search);
+  dressDebugPenguin(location.search);
   grantDebugBalloons(location.search);
   grantDebugJetpack(location.search);
   // `/book` files a bookmark when a book is read to the end — see its
@@ -1928,6 +1942,7 @@ async function finishLaunch(
     // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
     ...(ownsPetClothes(gameStore.get().inventory) ? [PET_CLOTHES] : []),
     ...(gameStore.get().player.glassesKind ? [GLASSES_GLB] : []),
+    ...[facePaintToCome(gameStore.get().player.facePaint)].filter((part) => part !== null),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),
@@ -2162,6 +2177,11 @@ async function finishLaunch(
             'Land of Good Places: /arcade did not enter the arcade — see Arcade.requestEnter ' +
               '(she may be riding, or a change of space is already running).',
           );
+        }
+        break;
+      case 'penguinHouse':
+        if (!game.enterPenguinHouseSpawn(deepLink.search)) {
+          console.error('Land of Good Places: the Penguin House was not entered: she may be riding, or a change of space is already running.');
         }
         break;
       case 'planetarium':

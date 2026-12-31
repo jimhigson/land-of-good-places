@@ -6,7 +6,7 @@
 // (see FacePaintArt).
 import type { FacePaintArt, FacePaintDesign } from '../style/faces';
 
-export const FACE_PAINT_ART: Readonly<Record<FacePaintDesign, FacePaintArt>> = {
+export const FACE_PAINT_ART: Readonly<Record<Exclude<FacePaintDesign, 'penguin'>, FacePaintArt>> = {
   tiger: {
     base: 'tigerOrange',
     layers: [

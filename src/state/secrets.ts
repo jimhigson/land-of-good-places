@@ -2,6 +2,7 @@ import { gameStore } from './store';
 import { saveFlags } from './flags';
 // Data only (the index and the six chapter books it lists import nothing but types), so a state module may read it without pulling the world in.
 import { CHAPTER_BOOKS } from '../world/library/chapterBooks/index';
+import { PENGUIN_HOUSE_IN_PARK } from '../world/penguinHouse/dimensions';
 import type { IconName } from '../core/icons';
 
 /**
@@ -40,6 +41,16 @@ export interface Secret {
 
 export const BALL_PIT_SECRET = 'secret.troublemaker';
 export const KEEB_STORIES_SECRET = 'secret.keebStories';
+
+/**
+ * Down the penguins' own slide (Jim, 30 Dec 2026). Awarded by
+ * `world/penguinHouse/iceSlide.ts` as she hits the pool.
+ */
+const PENGUIN_SLIDE: Secret = {
+  id: 'secret.penguinSlide',
+  name: 'Honorary penguin',
+  icon: 'penguin',
+};
 
 export const SECRETS: readonly Secret[] = [
   {
@@ -113,6 +124,8 @@ export const SECRETS: readonly Secret[] = [
     name: 'Water slider',
     icon: 'waterslide',
   },
+  // Listed once the Penguin House stands in the park: until then nobody could find it.
+  ...(PENGUIN_HOUSE_IN_PARK ? [PENGUIN_SLIDE] : []),
   // Not a ball left in the ball pit (Jim, 28 Dec 2026). Awarded by `Building` when the last is out.
   {
     id: BALL_PIT_SECRET,
@@ -135,7 +148,8 @@ export const SECRETS: readonly Secret[] = [
   },
 ];
 
-const BY_ID = new Map<string, Secret>(SECRETS.map((secret) => [secret.id, secret]));
+/** Every one there is, on the page or not yet. */
+const BY_ID = new Map<string, Secret>([...SECRETS, PENGUIN_SLIDE].map((secret) => [secret.id, secret]));
 
 /**
  * How many baby snakes hide in the Reptile House — the "Snake spotter" total.
@@ -174,5 +188,8 @@ export function discoverSecret(id: string): void {
   if (gameStore.get().collection[id]?.discovered === true) return;
   const secret = BY_ID.get(id);
   if (!secret) return;
-  gameStore.collect(secret.id, secret.name, 'secret', 'shelf');
+  const keep = (): void => gameStore.collect(secret.id, secret.name, 'secret', 'shelf');
+  // Not on the page yet: hers all the same, and nothing is said of it.
+  if (SECRETS.includes(secret)) keep();
+  else gameStore.quietly(keep);
 }

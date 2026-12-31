@@ -45,8 +45,8 @@ export interface WaterBody {
   update(dt: number, elapsed: number): void;
   /** How much of the picture it fills, 0 to 1: 0 is not on it, or too small to make anything out. */
   look(camera: Camera, pixels: Readonly<Vector2>): number;
-  /** Whether it can have the mirror, and what else is to be drawn in it, though it be large. */
-  readonly mirrors: { readonly frame: Object3D; readonly level: number; readonly view: PoolView; readonly also: (object: Object3D) => boolean } | null;
+  /** Whether it can have the mirror, and what else is to be drawn in it, though it be large; and what is not, while the device is behind. */
+  readonly mirrors: { readonly frame: Object3D; readonly level: number; readonly view: PoolView; readonly sharp: number; readonly most: number; readonly spares: ((object: Object3D) => boolean) | null; readonly also: (object: Object3D) => boolean } | null;
   /** This frame's own drawing is next, with the mirror's picture or without. */
   show(mirror: WaterMirror | null): void;
 }
@@ -57,6 +57,8 @@ const TAKES = 1.4;
 export class ParkWater {
   readonly mirror = new WaterMirror();
   readonly look: WaterLook;
+  /** The device is behind with its frames (`core/adaptiveResolution.ts`): pools leave out what they can spare. */
+  strained = false;
   private readonly bodies: WaterBody[] = [];
   private readonly surfaces = new Set<Object3D>();
   private readonly around: WaterSurroundings;
@@ -79,12 +81,15 @@ export class ParkWater {
       waterShine: { value: new Vector3() },
       waterMirror: { value: this.mirror.texture },
     };
+    for (const body of bodies) this.add(body);
+  }
+
+  /** One more: a room's, furnished later. */
+  add(body: WaterBody): void {
     if (this.look === 'off') return;
-    for (const body of bodies) {
-      body.join(this.shared, around);
-      this.bodies.push(body);
-      this.surfaces.add(body.surface);
-    }
+    body.join(this.shared, this.around);
+    this.bodies.push(body);
+    this.surfaces.add(body.surface);
   }
 
   update(dt: number, elapsed: number): void {
@@ -110,7 +115,7 @@ export class ParkWater {
     this.shared.waterShineFrom.value.copy(from);
     this.shared.waterShine.value.set(colour.r, colour.g, colour.b).multiplyScalar(strength);
     const holder = this.look === 'mirror' ? this.holder : null;
-    if (holder?.mirrors) this.mirror.draw(renderer, scene, camera, holder.mirrors.frame.matrixWorld, holder.mirrors, this.surfaces, holder.mirrors.also);
+    if (holder?.mirrors) this.mirror.size(holder.mirrors.sharp, holder.mirrors.sharp > 1 && this.pixels.y > this.pixels.x).draw(renderer, scene, camera, holder.mirrors.frame.matrixWorld, holder.mirrors, this.surfaces, holder.mirrors.also, holder.mirrors.most, this.strained ? holder.mirrors.spares : null);
     for (const body of this.bodies) body.show(body === holder ? this.mirror : null);
   }
 

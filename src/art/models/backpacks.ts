@@ -262,6 +262,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   for (const side of [-1, 1] as const) {
     add(BACKPACK_KINDS, () => {
       const strap = solid(new Mesh(new RoundedBoxGeometry(0.07, 0.36, 0.08, 1, 0.03), bagDark));
+      strap.name = 'backpack.strap';
       strap.position.set(side * 0.17, 0.64, -0.16);
       strap.rotation.x = -0.12;
       return strap;
@@ -282,6 +283,7 @@ export function buildBackpacks(options: BackpackOptions): BackpackRig {
   });
   add(['satchel'], () => {
     const flap = solid(new Mesh(new RoundedBoxGeometry(0.32, 0.14, 0.17, 1, 0.06), bagDark));
+    flap.name = 'backpack.flap';
     flap.position.set(0, 0.69, -0.34);
     return flap;
   });

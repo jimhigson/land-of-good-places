@@ -34,6 +34,9 @@ import {
 import { CHIP_STALL_MODEL, chipStallModel } from '../../chipStall/model';
 import type { CuteCategory, GameState, InventoryKind } from '../../../state';
 import { opensWhenBought } from '../../../state/store';
+import type { HatOn, HatWearer } from '../../../entities/kidDressing';
+import { PENGUIN_HOUSE_IN_PARK } from '../../penguinHouse/dimensions';
+import { PENGUIN_SUIT } from '../../penguinHouse/suit';
 import type { LazyPart } from '../../LazyPart';
 import type { IconName } from '../../../core/icons';
 
@@ -99,7 +102,7 @@ export interface ShopItem {
    * `Record<ShopId, …>` tables in `fitouts.ts`/`Shops.ts` never have to know
    * about a shop that doesn't physically exist.
    */
-  readonly shopId: ShopId | 'christmas' | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade' | 'fountain' | 'chipStall';
+  readonly shopId: ShopId | 'christmas' | 'spookyHouse' | 'keychainStall' | 'roofGarden' | 'reptileStall' | 'reptileNursery' | 'arcade' | 'fountain' | 'chipStall' | 'penguinStall';
   readonly displayName: string;
   /** One cheerful line under the name in the purchase panel. */
   readonly blurb: string;
@@ -130,6 +133,8 @@ export interface ShopItem {
    * {@link modelReady} first, and loads this when the answer is no.
    */
   readonly body?: LazyPart<unknown>;
+  /** A `hat` that is a whole outfit with a hood: how she puts it on, or `null` while its {@link body} is on its way. */
+  readonly outfit?: (her: HatWearer) => HatOn | null;
 }
 
 export const ICE_SCOOPS = {
@@ -267,6 +272,23 @@ export const REPTILE_ITEMS: readonly ShopItem[] = [
     rare: true,
   },
 ];
+
+/** The Penguin House's stall (`world/penguinHouse/stall.ts`), and what it sells. */
+export const PENGUIN_SUIT_ITEM: ShopItem = {
+  id: 'hat.penguinSuit',
+  shopId: 'penguinStall',
+  displayName: 'Penguin Suit',
+  blurb: 'Put it on and waddle!',
+  icon: 'penguin',
+  price: 40,
+  kind: 'hat',
+  category: 'hat',
+  carryable: true,
+  ...drawnWith(PENGUIN_SUIT, (suit) => suit.createPenguinSuit()),
+  outfit: (her) => PENGUIN_SUIT.loaded?.wearPenguinSuit(her) ?? null,
+  heldScale: 0.4,
+  rare: false,
+};
 
 /** The Santa hat's catalogue id. */
 const SANTA_HAT_ID = 'hat.santa';
@@ -1064,7 +1086,7 @@ export const EGG_PRIZES: readonly ShopItem[] = [
  * written out at a call site is a list that stops being every entry the day a
  * third table appears.
  */
-export const ALL_CATALOGUE_ITEMS: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_PRIZES];
+export const ALL_CATALOGUE_ITEMS: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_PRIZES, PENGUIN_SUIT_ITEM];
 
 /**
  * Every catalogue entry the Cute-o-dex has a space for — the one list its
@@ -1079,7 +1101,8 @@ export const ALL_CATALOGUE_ITEMS: readonly ShopItem[] = [...SHOP_ITEMS, ...EGG_P
  */
 export const DEX_ITEMS: readonly ShopItem[] = ALL_CATALOGUE_ITEMS.filter(
   // Nor the Santa hat: a space that could only be filled in December would hold back her 100% all year.
-  (item) => !opensWhenBought(item.kind) && item.id !== SANTA_HAT_ID,
+  // Nor what the Penguin House sells, until it stands in the park.
+  (item) => !opensWhenBought(item.kind) && item.id !== SANTA_HAT_ID && (PENGUIN_HOUSE_IN_PARK || item !== PENGUIN_SUIT_ITEM),
 );
 
 /**

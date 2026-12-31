@@ -11,7 +11,7 @@ import { createKid, type KidHandle } from '../art/models/kid';
 import { shirtFront } from '../art/models/shirts';
 import { createShoe } from '../art/models/shoes';
 import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, FootballKit, HairStyle, ShirtKind, ShoeKind } from '../state';
-import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
+import { FACE_PAINT_DESIGNS, facePaintToCome, type FacePaintDesign } from '../art/style/faces';
 import { modelReady, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { shelfModel, type ShelfThing } from './dexShelfModels';
 import { outlinedForEm } from './inkOutline';
@@ -353,7 +353,7 @@ function picture(thing: IconThing, size: IconSize): string | null | 'wait' {
   if (thing.kind === 'facePaint') {
     // One kid for every design: the face is repainted between pictures
     // rather than a whole kid built six times.
-    renderFacePaintPictures(renderer, size);
+    renderFacePaintPictures(renderer, size, thing.design);
     return pictures.get(key) ?? null;
   }
 
@@ -396,6 +396,7 @@ function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
   if (thing.kind === 'model') return thing.body && thing.body.loaded === null ? [thing.body] : [];
   if (thing.kind === 'kid') return lookParts(thing.look);
   if (thing.kind === 'kidHead') return lookParts({ ...thing.look, keychainId: '' });
+  if (thing.kind === 'facePaint') return [facePaintToCome(thing.design)].filter((part) => part !== null);
   if (thing.kind === 'glasses') return GLASSES_GLB.loaded === null ? [GLASSES_GLB] : [];
   if (thing.kind !== 'item' && thing.kind !== 'petHead') return [];
   return thing.item.body && !modelReady(thing.item) ? [thing.item.body] : [];
@@ -678,12 +679,12 @@ function itemModel(item: ShopItem, colour?: number | null): AssetHandle | null {
  * the stall paints the real player with, on a freshly built kid — and only the
  * head drawn, square on.
  */
-function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize): void {
+function renderFacePaintPictures(renderer: WebGLRenderer, size: IconSize, asked: FacePaintDesign): void {
   // Her resting face, eyes open: the happy one shuts them, and the star-eye
   // design is painted round an eye.
   const kid = createKid({ seasonalHat: false });
   try {
-    for (const design of FACE_PAINT_DESIGNS) {
+    for (const design of FACE_PAINT_DESIGNS.includes(asked) ? FACE_PAINT_DESIGNS : [asked]) {
       const key = cacheKey({ kind: 'facePaint', design }, size);
       if (pictures.has(key)) continue;
       kid.setFacePaint(design);

@@ -70,7 +70,7 @@ const uiRoot = document.createElement('div');
 shops.mountUi(uiRoot);
 const shopping = new Shopping(uiRoot, player, world, () => false);
 const balloons = quietly(() => new HeldBalloons(player, world.physics));
-const hat = new WornHat(() => player.model.hatAnchor, () => player.model.hairHidesHat, (on) => player.model.setHatWorn(on));
+const hat = new WornHat(() => player.model, (on) => player.model.setHatWorn(on));
 const jetpack = new WornJetpack(() => player.model.jetpackAnchor, (on) => player.model.setJetpackWorn(on));
 player.wornHat = hat;
 player.wornJetpack = jetpack;
