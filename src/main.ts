@@ -20,7 +20,7 @@ import { Vector3 } from 'three';
 // in front of a blank screen. A type import is erased, so the park's code is
 // now fetched and evaluated by {@link loadGame} at a moment of our choosing —
 // which is while a bus is on screen. See `boot/parkGeneration.ts`.
-import type { Game, GameOptions } from './Game';
+import type { Game, GameOptions, Park } from './Game';
 import { Engine } from './core/Engine';
 import { Loop } from './core/Loop';
 import { BusJourney } from './world/entrance/BusJourney';
@@ -33,7 +33,7 @@ import {
   OVERRUN_GENERATION_BUDGET_MS,
   ParkGeneration,
 } from './boot/parkGeneration';
-import { loadingDone, loadingReached, loadingStep, nextTask } from './boot/loadingBar';
+import { loadingDone, loadingReached, loadingStep, nextFrame, nextTask, type LoadingStep } from './boot/loadingBar';
 import { loadPrebuiltPark } from './boot/prebuiltPark';
 import type { Slices } from './core/slices';
 import { startRecording } from './core/blackBox';
@@ -226,8 +226,10 @@ function openSlotPicker(
   slots: ReturnType<typeof loadSlots>,
 ): void {
   const here = activeSlot();
+  let asking = true;
   new SlotPicker(uiRoot, slots, slots.some((entry) => entry.slot === here && entry.save) ? here : null, {
     onResume: (slot) => {
+      asking = false;
       const save = playableSave(loadSave(slot));
       if (!save) return;
       if (slot !== here && parkSeedSource() !== 'pinned') {
@@ -238,12 +240,27 @@ function openSlotPicker(
       continueGame(canvas, uiRoot, splash, save);
     },
     onNew: (slot) => {
+      asking = false;
       setActiveSlot(slot);
       startFresh(canvas, uiRoot, splash);
     },
     onDelete: (slot) => deleteSlot(slot),
   });
   splash?.classList.add('hidden');
+  const save = playableSave(loadSave());
+  // The picker is drawn first.
+  if (save) void nextFrame().then(nextFrame).then(() => asking && beginAhead(canvas, save));
+}
+
+/** Begins {@link ahead}. */
+function beginAhead(canvas: HTMLCanvasElement, save: SaveFile): void {
+  // What a link asks for (`launchGame`) can change what the park is built from.
+  if ([...new URLSearchParams(location.search).keys()].some((asked) => asked !== 'seed')) return;
+  gameStore.hydrate(save);
+  saveFlags.hydrate(save.flags);
+  aheadInStore = true;
+  // The bus has a park of its own to build.
+  if (!arrivalIsDue()) ahead = openPark(new Engine(canvas), optionsFrom(save), true);
 }
 
 /**
@@ -967,10 +984,14 @@ function continueGame(
   saveFlags.hydrate(save.flags);
   if (deepLink?.kind === 'ride') grantRideCompanion();
   if (!deepLink) leaveSlotIntent({ slot: activeSlot(), action: 'resume' });
-  // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
-  const options: GameOptions =
-    save.place && placeIsInThisPark(save.place) && deepLink === undefined ? { startPlace: save.place } : {};
+  const options = deepLink === undefined ? optionsFrom(save) : {};
   launchGame(canvas, uiRoot, splash, options, deepLink);
+}
+
+/** A game carried on from `save`, where she left it. */
+function optionsFrom(save: SaveFile): GameOptions {
+  // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
+  return save.place && placeIsInThisPark(save.place) ? { startPlace: save.place } : {};
 }
 
 /**
@@ -1046,6 +1067,11 @@ function startFresh(
   if (source === 'remembered' || (source === 'drawn' && parkSeedSlot() !== activeSlot())) {
     forgetParkSeed();
     reloadIntoSlot({ slot: activeSlot(), action: 'new', ...(made ? { made } : {}) });
+    return;
+  }
+  // Another game is in this page already.
+  if (aheadInStore) {
+    reloadIntoSlot({ slot: activeSlot(), action: 'new' });
     return;
   }
   if (deepLink) {
@@ -1549,7 +1575,7 @@ function launchGame(
     grantDexShowcase(deepLink.all, deepLink.show === null ? deepLink.collect : [...deepLink.collect, deepLink.show]);
   }
 
-  const engine = new Engine(canvas);
+  const engine = ahead?.engine ?? new Engine(canvas);
   // Icons of things (`ui/thingIcon.ts`) draw on the park's own renderer from
   // here on, rather than holding a WebGL context of their own.
   useRendererForIcons(engine.renderer);
@@ -1713,8 +1739,9 @@ function rideInThenPlay(
   // Built the moment the park is, because it needs that park's scene and
   // camera. Null until then, which is also `shouldWarmShaders`'s answer.
   let warmup: ShaderWarmup | null = null;
+  let GameClass: Awaited<ReturnType<typeof loadGame>> | null = null;
   /** The park while it is being built. */
-  let building: Slices<Game> | null = null;
+  let building: Slices<Park> | null = null;
 
   const leave = (): void => {
     loop.stop();
@@ -1809,8 +1836,9 @@ function rideInThenPlay(
       // Already fetched and evaluated by the generation above, so this settles
       // on the next frame rather than going to the network.
       void loadGame()
-        .then((GameClass) => {
-          building = GameClass.inSlices(engine, uiRoot, options);
+        .then((module) => {
+          GameClass = module;
+          building = GameClass.parkInSlices(engine, options);
         })
         // **Without this the ride has no bottom.** The generation-failure path
         // above covers a park that cannot be *solved*; this covers the chunk
@@ -1827,14 +1855,14 @@ function rideInThenPlay(
 
     // The park itself, a share of a frame at a time: built in one go, the bus
     // stood still for it, 2 s on a Mac and 9 s on one four times slower.
-    if (building) {
+    if (building && GameClass) {
       const until = performance.now() + director.overrunAwareBudgetMs(BUILD_BUDGET_MS, OVERRUN_BUILD_BUDGET_MS);
       try {
         while (building && performance.now() < until) {
           const part = building.next();
           if (!part.done) continue;
           building = null;
-          handOverGame = part.value;
+          handOverGame = new GameClass(engine, uiRoot, options, part.value);
           // **The completion signal, and there is only one.** A park object in
           // hand — not a timer that hopes to match how long one takes to build.
           director.noteParkReady();
@@ -1903,24 +1931,96 @@ function rideInThenPlay(
 /** The park, once there is one — built by {@link rideInThenPlay} or here. */
 let handOverGame: Game | null = null;
 
-/** Of a frame of the bus ride, for building the park: as long as the ride runs, and once it only waits for the park. */
+/** How many parts {@link Game.parkInSlices} comes in, near enough, for the bar. */
+const PARK_PARTS = 55;
+/** Of a frame, for building the park behind something else: the bus or the slot picker; and once the bus only waits for it. */
 const BUILD_BUDGET_MS = 12;
 const OVERRUN_BUILD_BUDGET_MS = 24;
 /** The park is built for this long at a time behind the loading bar. */
 const BUILD_AT_A_TIME_MS = 40;
 
-/** The park and the game, a part at a time, with the bar moving over them. */
-async function buildGame(GameClass: typeof Game, engine: Engine, uiRoot: HTMLElement, options: GameOptions): Promise<Game> {
-  await loadingStep('park');
-  const work = GameClass.inSlices(engine, uiRoot, options);
-  let from = performance.now();
-  for (;;) {
-    const part = work.next();
-    if (part.done) return part.value;
-    if (performance.now() - from < BUILD_AT_A_TIME_MS) continue;
-    await nextTask();
-    from = performance.now();
-  }
+/** Fetches the game and all that the park is built with, for a game with `options`. */
+async function loadForPark(options: GameOptions): Promise<Awaited<ReturnType<typeof loadGame>>> {
+  // The prebuilt park first (`boot/prebuiltPark.ts`): `new Game` forces the
+  // plan, and the plan's driver reads the offered file once, when it starts.
+  // Already settled when the ride built the park; on a continued save, a deep
+  // link, `/view` or `/spawn` this is where the whole search is saved.
+  await loadPrebuiltPark();
+  // A room she starts inside — a save that restores in one, a deep link that
+  // opens in one — is fetched now, alongside the game, so the building finds
+  // it here and furnishes it in its constructor (`world/interiors.ts`). Every
+  // other room waits for its door. A room that will not load (offline on a
+  // first visit) is not fatal: its building says so and fetches it again.
+  // So too the body of any companion she owns that is a lazy file (Keeb-Kerb's,
+  // #799), so her line is whole on the first frame; one that will not load
+  // joins her line when it does (`Parade.joinOnceLoaded`).
+  const preload = new Set([
+    ...interiorsToPreload(options.startPlace?.space, location.pathname),
+    ...ownedLazyBodies(gameStore.get()),
+    // The pets' clothes, if one of hers has chosen any, so it is dressed on
+    // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
+    ...(ownsPetClothes(gameStore.get().inventory) ? [PET_CLOTHES] : []),
+    ...(gameStore.get().player.glassesKind ? [GLASSES_GLB] : []),
+  ]);
+  const [GameClass] = await Promise.all([
+    loadGame(),
+    ...[...preload].map((part) =>
+      part.load().catch((error: unknown) => console.error(`Land of Good Places: ${part.name} failed to load`, error)),
+    ),
+  ]);
+  return GameClass;
+}
+
+/** A park on its way, and what a game is made of it with. */
+interface Opening {
+  readonly engine: Engine;
+  readonly park: Promise<readonly [GameClass: Awaited<ReturnType<typeof loadGame>>, park: Park]>;
+  /** Behind something she is using, a little each frame, until this is called: then the loading bar is up, and all the time is its. */
+  hurry(): Promise<void>;
+}
+
+/**
+ * The game she most likely carries on, begun while she is asked which: the wait
+ * after she presses is what is left of it. Only its park: her own game makes the
+ * page anew, and she is still using it.
+ */
+let ahead: Opening | null = null;
+/** Whether the game asked about is already in this page's store, for {@link ahead}. */
+let aheadInStore = false;
+
+/** Fetches what the park is built with and builds it a part at a time. `quietly`: see {@link Opening.hurry}. */
+function openPark(engine: Engine, options: GameOptions, quietly: boolean): Opening {
+  let step: LoadingStep = 'game';
+  const next = async (to: LoadingStep): Promise<void> => {
+    step = to;
+    if (!quietly) await loadingStep(to);
+  };
+  const open = async (): Promise<readonly [Awaited<ReturnType<typeof loadGame>>, Park]> => {
+    await next('game');
+    const GameClass = await loadForPark(options);
+    await next('park');
+    const work = GameClass.parkInSlices(engine, options);
+    let from = performance.now();
+    for (let parts = 1; ; parts += 1) {
+      const part = work.next();
+      if (part.done) return [GameClass, part.value];
+      if (!quietly) loadingReached(parts / PARK_PARTS);
+      if (performance.now() - from < (quietly ? BUILD_BUDGET_MS : BUILD_AT_A_TIME_MS)) continue;
+      await (quietly ? nextFrame() : nextTask());
+      from = performance.now();
+    }
+  };
+  const park = open();
+  // Said when it is waited for.
+  park.catch(() => undefined);
+  return {
+    engine,
+    park,
+    hurry: () => {
+      quietly = false;
+      return loadingStep(step);
+    },
+  };
 }
 
 /** Shows the bar how far the first frames have got, each frame until they are drawn. */
@@ -1936,44 +2036,23 @@ async function finishLaunch(
   gameOptions: GameOptions,
   deepLink?: DeepLink,
 ): Promise<void> {
-  // Free when the ride has already loaded it; the full four seconds of
-  // module-scope solving when nothing has — a continued save, a ride deep link,
-  // `/view` or `/spawn`, none of which play an arrival. Those are exactly the paths that
-  // paid it before this change too, so none of them got slower.
-  // The prebuilt park first (`boot/prebuiltPark.ts`): `new Game` forces the
-  // plan, and the plan's driver reads the offered file once, when it starts.
-  // Already settled when the ride built the park; on a continued save, a deep
-  // link, `/view` or `/spawn` this is where the whole search is saved.
-  const rodeIn = handOverGame !== null;
-  if (!rodeIn) await loadingStep('game');
-  await loadPrebuiltPark();
-  // A room she starts inside — a save that restores in one, a deep link that
-  // opens in one — is fetched now, alongside the game, so the building finds
-  // it here and furnishes it in its constructor (`world/interiors.ts`). Every
-  // other room waits for its door. A room that will not load (offline on a
-  // first visit) is not fatal: its building says so and fetches it again.
-  // So too the body of any companion she owns that is a lazy file (Keeb-Kerb's,
-  // #799), so her line is whole on the first frame; one that will not load
-  // joins her line when it does (`Parade.joinOnceLoaded`).
-  const preload = new Set([
-    ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
-    ...ownedLazyBodies(gameStore.get()),
-    // The pets' clothes, if one of hers has chosen any, so it is dressed on
-    // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
-    ...(ownsPetClothes(gameStore.get().inventory) ? [PET_CLOTHES] : []),
-    ...(gameStore.get().player.glassesKind ? [GLASSES_GLB] : []),
-  ]);
-  const [GameClass] = await Promise.all([
-    loadGame(),
-    ...[...preload].map((part) =>
-      part.load().catch((error: unknown) => console.error(`Land of Good Places: ${part.name} failed to load`, error)),
-    ),
-  ]);
   // Built behind the bus — and its programs compiled there (`ShaderWarmup`),
   // and her route lattice laid there — or built just now, with nothing
   // compiled or laid at all.
-  const game = handOverGame ?? (await buildGame(GameClass, engine, uiRoot, gameOptions));
-  handOverGame = null;
+  const rodeIn = handOverGame !== null;
+  let game: Game;
+  if (handOverGame) {
+    await loadForPark(gameOptions);
+    game = handOverGame;
+  } else {
+    const opening = ahead ?? openPark(engine, gameOptions, false);
+    if (ahead) await ahead.hurry();
+    const [GameClass, park] = await opening.park;
+    // Its note of which game this is was left after it had loaded.
+    dropSlotIntent();
+    game = new GameClass(engine, uiRoot, gameOptions, park);
+  }
+  handOverGame = ahead = null;
   // **No finished bus ride, so the first frames are held back until the view
   // she starts in is warm — and, in the park, the whole park**
   // (`core/viewWarmup.ts`, `Game.parkWarmup`). A continued save or a deep
@@ -1987,8 +2066,8 @@ async function finishLaunch(
   // After the bus too, now: the warm-up's last step is a draw of the whole
   // park, which needs a frame that paints the real picture over it.
   const held = !(rodeIn && game.parkWarmup.ready && iconWarmPending() === 0);
-  // Nor does a bus that was got off early stand still: the splash again.
-  if (held && rodeIn) await loadingStep('frames');
+  // Got off the bus before all but that draw was done: the splash again, not a bus that stands still.
+  if (rodeIn && !(game.parkWarmup.readyToDraw && iconWarmPending() === 0)) await loadingStep('frames');
   const firstFramesWarm = held ? game.holdFirstFrames() : Promise.resolve();
   // Whether or not a ride hid it (see `rideInThenPlay`), the park's HUD is the
   // park's, and the park is what is about to be on screen.

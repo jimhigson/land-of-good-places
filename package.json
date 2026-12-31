@@ -292,6 +292,8 @@
     "check:served-keepers-talk": "pnpm run with-dev-server pnpm run check:keepers-talk",
     "check:late-parts": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-late-parts.mts",
     "check:late-held": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-late-held.mts",
+    "check:loading-bar": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-loading-bar.mts",
+    "check:served-loading-bar": "pnpm run with-dev-server pnpm run check:loading-bar",
     "check:served-late-held": "pnpm run with-dev-server pnpm run check:late-held",
     "check:served-late-parts": "pnpm run with-dev-server pnpm run check:late-parts",
     "check:served-menu-reach": "pnpm run with-dev-server pnpm run check:menu-reach",

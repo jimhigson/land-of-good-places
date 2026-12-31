@@ -359,7 +359,7 @@ const NO_ZONES: readonly InteractZone[] = [];
 const ITEM_CULL = chunkPart<typeof import('./world/itemCull')>('item culling', 'src/world/itemCull.ts', () => import('./world/itemCull'));
 
 /** What {@link buildPark} makes: the park, with what it is built with. */
-interface Park {
+export interface Park {
   readonly world: World;
   readonly camera: IsoCamera;
   readonly sky: Sky;
@@ -597,10 +597,8 @@ export class Game {
 
   private readonly uiRoot: HTMLElement;
 
-  /** A game made a part at a time, so that what covers it can go on moving. */
-  static *inSlices(engine: Engine, uiRoot: HTMLElement, options: GameOptions): Slices<Game> {
-    return new Game(engine, uiRoot, options, yield* buildPark(engine, options));
-  }
+  /** The park for a game to be, a part at a time, so that what covers it can go on moving. */
+  static readonly parkInSlices = buildPark;
 
   constructor(
     /**
@@ -622,7 +620,7 @@ export class Game {
     // after the constructor has returned.
     uiRoot: HTMLElement,
     options: GameOptions = {},
-    // The park, built beforehand a part at a time ({@link inSlices}), or all of it now.
+    // The park, built beforehand a part at a time ({@link parkInSlices}), or all of it now.
     park: Park = atOnce(buildPark(engine, options)),
   ) {
     this.uiRoot = uiRoot;

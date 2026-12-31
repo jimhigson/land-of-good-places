@@ -125,6 +125,11 @@ function drawn(): Promise<void> {
   });
 }
 
+/** Resolves in the next frame, which draws what is on the page now. */
+export function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
 /** Lets the page do what else is waiting, and goes on at once. */
 export function nextTask(): Promise<void> {
   return new Promise((resolve) => {
