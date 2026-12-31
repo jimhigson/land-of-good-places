@@ -324,6 +324,10 @@ export class CharacterBody {
   supported = false;
   /** What she stands on, if anything. */
   ground: Collider | null = null;
+  /** What that is called, or null. */
+  get standsOn(): string | null {
+    return this.ground ? (this.physics.infoOf(this.ground)?.what ?? null) : null;
+  }
   /** How far the last step carried her, and how much it turned her (radians about up). */
   readonly carried = new Vector3();
   carriedYaw = 0;

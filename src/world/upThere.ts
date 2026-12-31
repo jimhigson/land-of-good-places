@@ -10,6 +10,9 @@ import { altitudeAt } from './terrain';
  * On the ground, or riding, nothing of this is in the world, so platforms, passengers and the engine's work are as they were.
  */
 
+/** What the Skyride's station is called in the physics world. Its deck is high, but stood on it she is waiting for a car, not up among them. */
+export const CRUISER_STATION = 'sky cruiser station';
+
 /** From this far over the ground, metres: over a station's deck, and under the lowest car she might fly into. */
 const UP = 2.2;
 
@@ -20,7 +23,7 @@ export const herUpThere = (): Player | null => her;
 
 /** Once a frame, before {@link nearHerUpThere} is asked. */
 export function lookForHerUpThere(player: Player | null): void {
-  her = player && !player.riding && altitudeAt(player.position.x, player.position.y, player.position.z) > UP ? player : null;
+  her = player && !player.riding && player.standsOn !== CRUISER_STATION && altitudeAt(player.position.x, player.position.y, player.position.z) > UP ? player : null;
 }
 
 const _at = /* @__PURE__ */ new Vector3();

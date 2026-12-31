@@ -28,6 +28,7 @@ import {
   STATION_PLATFORM_OUTER_X,
   STATION_STAIR_TREAD,
 } from './cruiserStationDimensions';
+import { CRUISER_STATION } from '../upThere';
 import type { CoasterRoute } from './route';
 
 /** The station as it stands: what `Coaster` moves after it is built. */
@@ -150,7 +151,7 @@ export function buildCruiserStation(physics: Physics, route: CoasterRoute, pose:
     physics.solid(
       [...model.solidParts.filter((part) => !stairs.has(part)), ...boards],
       'mesh',
-      'sky cruiser station',
+      CRUISER_STATION,
     );
     const nose = deckNose(model.decks.entry);
     for (const side of STATION_SIDES) stairRamps(physics, model.root, model.stairs[side], nose, flip * SIDE_SIGN[side]);

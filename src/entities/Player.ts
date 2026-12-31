@@ -1239,6 +1239,11 @@ export class Player implements GameSystem {
     return !this.ridingFlag || this.ridePosture === 'walking' || this.ridePosture === 'seated' || this.ridePosture === 'dining';
   }
 
+  /** What the solid she stands on is called, or null off her feet. */
+  get standsOn(): string | null {
+    return this.body.standsOn;
+  }
+
   /** True while a ride is driving the character instead of the player. */
   get riding(): boolean {
     return this.ridingFlag;
