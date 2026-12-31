@@ -243,7 +243,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     const count = navGrid.findRoute(
       ENTRANCE_X,
       ENTRANCE_Z,
-      park.sample(ENTRANCE_X, ENTRANCE_Z, 0),
+      park.lawn(ENTRANCE_X, ENTRANCE_Z),
       x,
       z,
       level,
@@ -389,10 +389,10 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
     const points = navGrid.findRoute(
       ENTRANCE_X,
       ENTRANCE_Z,
-      park.sample(ENTRANCE_X, ENTRANCE_Z, 0),
+      park.lawn(ENTRANCE_X, ENTRANCE_Z),
       target.x,
       target.z,
-      target.y ?? park.sample(target.x, target.z, 0),
+      target.y ?? park.lawn(target.x, target.z),
       route,
     );
 
@@ -527,7 +527,7 @@ export function measureParkFindings(park: HeadlessPark, ratchetEnforced: boolean
   // refusal was false. With the rung armed there is nothing to prove and this
   // says so.
   {
-    const entranceY = park.sample(ENTRANCE_X, ENTRANCE_Z, 0);
+    const entranceY = park.lawn(ENTRANCE_X, ENTRANCE_Z);
     const reachable = navGrid.reachableFrom(ENTRANCE_X, ENTRANCE_Z, entranceY);
     if (LAYOUT_REFUSALS_IGNORED.length === 0) {
       // Said on every run, on stderr, so it can be heard on a green one: with
