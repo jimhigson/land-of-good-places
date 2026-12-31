@@ -230,6 +230,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
       const next = line[i + 1];
       if (!next || !twoWay) return;
       const spans = Math.round(p.distanceTo(next) / POSTS_APART);
+      // flat-ok: in the station's own frame, along a rail that slopes with its stairs.
       for (let k = 1; k < spans; k += 1) post(p.x + ((next.x - p.x) * k) / spans, p.y + ((next.y - p.y) * k) / spans, p.z + ((next.z - p.z) * k) / spans, POST_SUNK);
     });
   };

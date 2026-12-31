@@ -147,10 +147,12 @@ function shortened(triangles: readonly [number, number, number][], points: reado
   const out = triangles.map((t): [number, number, number] => [...t]);
   const area = (a: number, b: number, c: number): number => {
     const [p, q, r] = [points[a]!, points[b]!, points[c]!];
+    // flat-ok: Vector2s across the hole's own plane, not heights
     return (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   };
   const angleAt = (a: number, b: number, c: number): number => {
     const [p, q, r] = [points[a]!, points[b]!, points[c]!];
+    // flat-ok: Vector2s across the hole's own plane, not heights
     return Math.abs(Math.atan2(area(a, b, c), (q.x - p.x) * (r.x - p.x) + (q.y - p.y) * (r.y - p.y)));
   };
   for (let turned = true, passes = 0; turned && passes < 5000; passes += 1) {
