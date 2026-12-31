@@ -84,12 +84,14 @@ const leafMaterial = markShared(toonMaterial(PALETTE.markerSky));
 const carFloorMaterial = markShared(toonMaterial(PALETTE.wood));
 const carMaterial = markShared(toonMaterial(PALETTE.woodLight));
 const bakedBody = markShared(bakedBodyMaterial());
+/** What is under the shaft's roof, where no snow comes: a material of its own, so the shaft's may have some. */
+const bakedInside = markShared(bakedBodyMaterial());
 const bakedInk = markShared(bakedOutlineMaterial());
 
 /** Parts built one by one under `parts`, drawn as one body and its ink (`style/bake.ts`): two draws, however many parts. */
-function baked(parts: Group, name: string): Mesh {
+function baked(parts: Group, name: string, material = bakedBody): Mesh {
   const { body, outline } = bakeModel(parts);
-  const mesh = solid(new Mesh(body, bakedBody));
+  const mesh = solid(new Mesh(body, material));
   mesh.name = name;
   if (outline) {
     const ink = new Mesh(outline, bakedInk);
@@ -260,7 +262,7 @@ export function createRideLift(rise: number): RideLiftModel {
   const leafParts = new Group();
   leafParts.add(box(leafMaterial, -leafHalf, leafHalf, -leafTall / 2, leafTall / 2, -LEAF / 2, LEAF / 2, 0.012));
   const leafBaked = bakeModel(leafParts);
-  const leaves = solid(new InstancedMesh(leafBaked.body, bakedBody, 4));
+  const leaves = solid(new InstancedMesh(leafBaked.body, bakedInside, 4));
   leaves.name = 'ride-lift-leaves';
   // No shadow of their own: they stand in the shaft's doorways, and its shadow is the lift's.
   leaves.castShadow = false;
@@ -317,7 +319,7 @@ export function createRideLift(rise: number): RideLiftModel {
     }
     carParts.add(box(frameMaterial, sx * (cw - 0.12) - 0.025, sx * (cw - 0.12) + 0.025, 0.92, 0.97, -cd + 0.1, cd - 0.1, 0.008));
   }
-  car.add(baked(carParts, 'ride-lift-car-body'));
+  car.add(baked(carParts, 'ride-lift-car-body', bakedInside));
   root.add(car);
 
   const leavesAt = (stop: 0 | 1): HighlightTarget[] => [0, 1].map((i) => highlightInstance(leaves, stop * 2 + i));
