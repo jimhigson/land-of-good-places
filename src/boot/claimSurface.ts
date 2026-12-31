@@ -130,6 +130,7 @@ const angleBetween = (a: Readonly<Vector3>, b: Readonly<Vector3>): number => {
 
 /** **How far a child walks between two world `(x, z)` points.** */
 export const arcBetween = (ax: number, az: number, bx: number, bz: number): number => {
+  if (ax === bx && az === bz) return 0; // `acos` of a rounded 1 is not quite nought
   bearingOf(ax, az, _a);
   bearingOf(bx, bz, _b);
   return R * angleBetween(_a, _b);

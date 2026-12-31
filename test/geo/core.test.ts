@@ -496,7 +496,8 @@ describe('geodesic: walking keeps the surface', () => {
     const sag = mid.radius() - lerped.radius();
     process.stderr.write(`[geo] a straight lerp over 150 m sits ${sag.toFixed(2)} m under the geodesic\n`);
     expect(sag).toBeGreaterThan(5);
-    expect(Math.abs(mid.radius() - a.radius())).toBeLessThan(1.5); // waves only
+    // Half way between the two ends' own heights, whatever hills they stand on.
+    expect(mid.radius()).toBeCloseTo((a.radius() + b.radius()) / 2, 6);
   });
 });
 
