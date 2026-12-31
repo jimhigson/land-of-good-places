@@ -1,5 +1,6 @@
 import { type Camera, type Object3D, Scene, Vector3 } from 'three';
 import { clamp } from '../../core/mathUtils';
+import { CULLS_ITSELF } from '../../world/cullSquares';
 import { boosterSparks, COVER, PERIOD } from '../../minigames/ferrisWheel/boosterFire';
 import { JETPACK_MOUTHS, type PackFire } from '../models/jetpack';
 import { buildSparkMesh, type Jets, type Sparks } from './flyingSparks';
@@ -19,8 +20,8 @@ const SHARE = 0.5;
 const MOST = 20;
 /** A pack burning less than this is out. */
 const OUT = 0.02;
-/** From this far off, metres, a fire is drawn with less and less in it, down to `LEAST` of it. */
-const THINS_FROM = 25;
+/** A metre of it smaller than this on the screen, as a share of its height, it is drawn with less and less in it, down to `LEAST` of it. */
+const THINS_UNDER = 0.03;
 const LEAST = 0.4;
 /** Faster than this, metres a second, it was put somewhere else and did not fly there. */
 const FASTEST = 40;
@@ -47,6 +48,7 @@ export class PackFires {
     for (const spark of sparks) spark.origin.z += JETPACK_MOUTHS.back;
     this.sparks = buildSparkMesh(sparks, 'pack-fires', { period: PERIOD, cover: COVER, jets: most });
     this.jets = this.sparks.jets!;
+    this.mesh.userData[CULLS_ITSELF] = 'jet pack fires: wherever the packs are';
     this.mesh.onBeforeRender = (_renderer, scene, camera) => this.gather(scene, camera);
   }
 
@@ -76,7 +78,8 @@ export class PackFires {
       const going = this.follow(pack);
       if (pack.thrust <= OUT || !seenIn(scene, pack.at)) continue;
       frames[lit]!.copy(pack.at.matrixWorld);
-      const thin = clamp(THINS_FROM / eye.distanceTo(at), LEAST, 1);
+      const metre = camera.projectionMatrix.elements[5]! / (2 * eye.distanceTo(at));
+      const thin = clamp(metre / THINS_UNDER, LEAST, 1);
       burning[lit]!.set(-going.x, -going.y, -going.z, pack.thrust * thin);
       lit += 1;
     }
