@@ -28,7 +28,8 @@
  *
  * Proved red with `--mutate=…`: `low` (the old height), `plummet` (nothing holds
  * her back on the way down), `ghost` (the tracks as they were, nothing solid), `late` (the pack
- * lights half a second after she has left the edge), `kerb` (it lights at any step), `lowedge` (the park's edge as it was, 24 m).
+ * lights half a second after she has left the edge), `kerb` (it lights at any step), `away` (she
+ * leans the way she did, back), `lowedge` (the park's edge as it was, 24 m).
  */
 import './headless-canvas.mjs';
 import { InstancedMesh, Matrix4, Vector3, type Object3D } from 'three';
@@ -281,7 +282,8 @@ const walkOff = (dx: number, dz: number, seconds: number, sprint: boolean): void
     // From the highest she was over anything on this way down: what she passes over may be nearer than what she left.
     const before = highest;
     highest = player.isAirborne ? Math.max(highest, player.heightAboveGround) : 0;
-    if (player.isAirborne && down > gently(highest)) {
+    // (A drop no deeper than a step is only a step: she comes down off it as she always did.)
+    if (player.isAirborne && highest > KERB && down > gently(highest)) {
       fell.push(`${at}, ${player.heightAboveGround.toFixed(1)} m up at ${down.toFixed(1)} m/s`);
       break;
     }
@@ -440,8 +442,9 @@ if (ONLY.includes('7')) {
       const ahead = head.x - middle.setFromMatrixPosition(model.body.matrixWorld).x;
       const lean = (Math.asin(Math.max(-1, Math.min(1, ahead / head.distanceTo(middle)))) * 180) / Math.PI;
       const upright = (Math.asin(player.up.x) * 180) / Math.PI;
-      leanMost = Math.max(leanMost, lean - upright);
-      if (time > 0.3) away = Math.min(away, lean - upright);
+      const over = (lean - upright) * (mutate === 'away' ? -1 : 1);
+      leanMost = Math.max(leanMost, over);
+      if (time > 0.3) away = Math.min(away, over);
       if (time > 1.6) heights.push(model.body.position.y);
       if (half === Infinity && Math.hypot(player.velocity.x, player.velocity.z) > PLAYER_MAX_SPEED / 2) half = time;
     });
