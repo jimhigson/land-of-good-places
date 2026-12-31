@@ -15901,7 +15901,8 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
   root.updateMatrixWorld(true);
   const scenery: Mesh[] = [];
   root.traverseVisible((object) => {
-    if (object instanceof Mesh) scenery.push(object);
+    // A lamp's pool of light on the grass stands nowhere and hides nothing.
+    if (object instanceof Mesh && ![object, object.parent].some((one) => one?.name.startsWith('lamp-ground-glow'))) scenery.push(object);
   });
   const zones = facts.world.interactZones();
   const ray = new Raycaster();
