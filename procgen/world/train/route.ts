@@ -19,7 +19,7 @@ import { fitBridgeAcross, railCorridorBlocked } from './bridgeFit';
 import { TrainRoute } from '../../../src/world/train/route';
 import { stationsHaveRoom } from './stations';
 import { DECK_HALF_LENGTH } from '../../../src/world/train/bridgeFootprint';
-import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
+import { RailRouteUnsolvable, railRouteSearch, stillStands } from '../rail/generate';
 /**
  * **The railway loop's search.** Moved verbatim from `src/world/train/route.ts`,
  * which keeps `TrainRoute` (built from the decided loop). Build-time only
@@ -252,7 +252,7 @@ export class TrainRouteUnsolvable extends RailRouteUnsolvable {
  * landed in one `ParkGeneration.advance()` — 100.1 ms against an 8 ms budget,
  * and `check:park-boot` red. See `bridgeableCrossingPosesSearch`'s own note.
  */
-function* buildTrainContext(): Generator<number, TrainContext, void> {
+function trainClearance(): Pick<TrainContext, 'clear' | 'cruiserRejections'> {
   const { obstacles, fromLayout } = trainObstacles();
   let cruiserRejections = 0;
   const ox = Float64Array.from(obstacles, (o) => o.x);
@@ -355,6 +355,11 @@ function* buildTrainContext(): Generator<number, TrainContext, void> {
     return true;
   };
 
+  return { clear, cruiserRejections: () => cruiserRejections };
+}
+
+function* buildTrainContext(): Generator<number, TrainContext, void> {
+  const { clear, cruiserRejections } = trainClearance();
   // Candidate start poses spread round the rim, each heading along it, so the
   // search grows a park-circling loop rather than a knot in the middle. A pose
   // inside a plot simply has no legal first piece and the search moves on.
@@ -385,7 +390,7 @@ function* buildTrainContext(): Generator<number, TrainContext, void> {
   // crossing the literal design called for.
   const startPoses: Pose2[] = yield* bridgeableCrossingPosesSearch(PARK_SEED);
 
-  return { clear, startPoses, perimeter, cruiserRejections: () => cruiserRejections };
+  return { clear, startPoses, perimeter, cruiserRejections };
 }
 
 
@@ -729,10 +734,12 @@ function loopLeavesEveryDestinationOnTheCrossing(
 
 /** One ladder rung's brief: the shared context aimed at a particular length. */
 function briefForLength(
-  context: TrainContext,
+  context: Pick<TrainContext, 'clear' | 'startPoses'>,
   desiredLength: number,
   salt: number,
   seedSalt: number,
+  /** What the builder asks of a closed loop besides its crossing. */
+  accepts: (route: SolvedRailRoute) => boolean,
 ): RouteBrief {
   return {
     seed: (PARK_SEED ^ 0x7241 ^ salt ^ seedSalt) >>> 0,
@@ -746,7 +753,7 @@ function briefForLength(
     selfClearance: SELF_CLEARANCE,
     minRadius: TRAIN_MIN_TURN_RADIUS,
     budgets: { perJoint: 16, restarts: context.startPoses.length },
-    satisfies: loopKeepsItsCrossing,
+    satisfies: (route) => loopKeepsItsCrossing(route) && accepts(route),
   };
 }
 
@@ -771,7 +778,26 @@ function briefForLength(
 export function* trainRouteSearch(
   /** The park driver's retry: 0 is the search the park always made. */
   seedSalt = 0,
+  /**
+   * What the builder asks of a loop besides its crossing, or null for nothing
+   * wrong: **asked of every loop that closes**, so one that climbs too steeply
+   * sends the search on to its next start, not the park back to its layout.
+   */
+  complaintOf: (route: SolvedRailRoute) => string | null = () => null,
+  /** The loop there was before something moved: kept, if it may still stand there. */
+  before: SolvedRailRoute | null = null,
 ): Generator<number, SolvedRailRoute, void> {
+  let complaint: string | null = null;
+  const accepts = (route: SolvedRailRoute): boolean => {
+    const why = complaintOf(route);
+    complaint ??= why;
+    return why === null;
+  };
+  if (before) {
+    const kept = yield* stillStands(briefForLength({ clear: trainClearance().clear, startPoses: [] }, before.length, 0, 0, accepts), before);
+    if (kept) return kept;
+    complaint = null;
+  }
   const context = yield* buildTrainContext();
   let lastFailure: RailRouteUnsolvable | null = null;
   // **A rung that solved but did not satisfy does not end the ladder.**
@@ -800,7 +826,7 @@ export function* trainRouteSearch(
     const fraction = TRAIN_LENGTH_FRACTIONS[i] as number;
     // A distinct seed salt per rung, so a shorter fallback explores differently
     // rather than re-walking the longer rung's dead ends at a new length.
-    const brief = briefForLength(context, context.perimeter * fraction, (i + 1) * 0x1000, seedSalt);
+    const brief = briefForLength(context, context.perimeter * fraction, (i + 1) * 0x1000, seedSalt, accepts);
     try {
       const route = yield* railRouteSearch(brief);
       if (route.report.satisfied) return route;
@@ -811,6 +837,7 @@ export function* trainRouteSearch(
     }
   }
   if (unsatisfied) {
+    if (complaint !== null) throw new TrainRouteUnsolvable(new RailRouteUnsolvable(complaint, unsatisfied.report), context.cruiserRejections());
     const miss = crossingMiss(unsatisfied);
     throw new TrainRouteUnsolvable(
       new RailRouteUnsolvable(
