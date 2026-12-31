@@ -11,6 +11,7 @@ import {
   BALLOON_THROAT_Y,
 } from '../../art/models/hotAirBalloon';
 import { addOutline, solid as castsShadow, toonMaterial } from '../../art/style/materials';
+import { boarded, BOARDS_X, planked } from '../../art/style/planks';
 import { PLAYER_RADIUS } from '../../core/constants';
 import { angleDelta, clamp01, damp, lerp, smoothstep } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
@@ -214,7 +215,7 @@ export class BalloonRide implements GameSystem {
     const sunk = 0.18;
     const deckGeometry = new CylinderGeometry(DECK_RADIUS, DECK_RADIUS + 0.08, DECK_HEIGHT + sunk, 32, 1);
     deckGeometry.translate(0, (DECK_HEIGHT - sunk) / 2, 0);
-    const deck = new Mesh(deckGeometry, toonMaterial(PALETTE.woodLight));
+    const deck = new Mesh(boarded(deckGeometry, BOARDS_X), planked(toonMaterial(PALETTE.woodLight)));
     deck.name = 'hotAirBalloon:deck';
     deck.position.set(site.x, deckGround, site.z);
     faceOnGround(deck, site.facing);

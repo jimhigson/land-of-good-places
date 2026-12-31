@@ -18,6 +18,7 @@ import {
 import slideStepsUrl from '../assets/slideSteps.glb?later&url';
 import { readGlbParts, type GlbPart } from '../style/glb';
 import { solid, toonMaterial } from '../style/materials';
+import { boarded, BOARDS_X, planked } from '../style/planks';
 
 /**
  * **The steps up to the top of the ginormous slide**, stood on a roof at
@@ -90,10 +91,16 @@ export function createSlideSteps(place: SlideStepsPlace): Group {
   const f = stepsForward(place);
   const at = stepsPoint(place, 0, 0);
   const stand = new Matrix4().set(f.z, 0, f.x, at.x, 0, 1, 0, rise, -f.x, 0, f.z, at.z, 0, 0, 0, 1);
-  const mesh = (name: string, colour: number, pieces: BufferGeometry[]): Mesh => {
+  const mesh = (name: string, colour: number, pieces: BufferGeometry[], boards = false): Mesh => {
     const merged = mergeGeometries(pieces, false);
     if (!merged) throw new Error(`slideSteps: the ${name}'s pieces do not go together`);
-    const made = solid(new Mesh(merged.applyMatrix4(stand), toonMaterial(colour)));
+    const material = toonMaterial(colour);
+    // Across the way she climbs, on the treads and the platform alike.
+    if (boards) {
+      boarded(merged, BOARDS_X);
+      planked(material);
+    }
+    const made = solid(new Mesh(merged.applyMatrix4(stand), material));
     made.name = `slide-steps-${name}`;
     return made;
   };
@@ -135,10 +142,10 @@ export function createSlideSteps(place: SlideStepsPlace): Group {
   root.name = 'slide-steps';
   const flight = new Group();
   flight.name = 'slide-steps-flight';
-  flight.add(mesh('stringers', PALETTE.slideChuteDeep, [lengthened('stringers', rise)]), mesh('treads', PALETTE.slideChute, treads));
+  flight.add(mesh('stringers', PALETTE.slideChuteDeep, [lengthened('stringers', rise)]), mesh('treads', PALETTE.slideChute, treads, true));
   root.add(
     markSolid(flight, 'hull', 'slide steps'),
-    markSolid(mesh('platform', PALETTE.slideChute, [piece('platform')]), 'mesh', 'slide steps'),
+    markSolid(mesh('platform', PALETTE.slideChute, [piece('platform')], true), 'mesh', 'slide steps'),
     markSolid(mesh('rails', PALETTE.slideRail, [lengthened('rails', rise), ...uprights]), 'mesh', 'slide steps rail'),
   );
   return root;

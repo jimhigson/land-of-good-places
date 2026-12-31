@@ -51,7 +51,16 @@ const GUST_MOST = 3.4;
 /** How far to one side it may come from, radians. */
 const GUST_TURNS = 0.7;
 /** How fast a gust crosses the park, metres a second. */
-const GUST_CROSSES = 9;
+export const GUST_CROSSES = 9;
+
+/**
+ * How hard it blows on whatever grows, beside a fair day's: a light breeze then, livelier in rain, and still once snow
+ * falls or lies. `World` keeps it. What flies has the fair day's wind in any weather.
+ */
+export const windBlows = { now: 1 };
+export function windInWeather({ rain, snow, lying }: { readonly rain: number; readonly snow: number; readonly lying: number }): void {
+  windBlows.now = (1 + 0.7 * rain) * (1 - Math.max(snow, lying));
+}
 
 /** A number from 0 to 1 that is always the same for the same two. */
 function chance(gust: number, which: number): number {

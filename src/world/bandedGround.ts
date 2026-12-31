@@ -58,7 +58,7 @@ float tuftAt(vec2 at) {
   vec2 own = fract(sin(vec2(dot(square, vec2(12.9898, 78.233)), dot(square, vec2(39.346, 11.135)))) * 43758.5453);
   if (own.x > ${f(TUFTS.share)}) return 0.0;
   vec2 in_ = at - (square + 0.25 + 0.5 * vec2(own.y, fract(own.x * 17.0))) * ${f(TUFTS.apart)};
-  float lean = 0.05 * sin(edgeSway * 1.3 + own.y * 20.0), blade = clamp(floor(in_.x / 0.07 + 0.5), -1.0, 1.0);
+  float lean = 0.06 * blownAt(at, own.y * 20.0), blade = clamp(floor(in_.x / 0.07 + 0.5), -1.0, 1.0);
   float tall = 0.25 - 0.07 * abs(blade) - 0.04 * blade, up = in_.y / tall;
   float off = abs(in_.x - blade * (0.05 + 0.09 * up * up) - lean * up * up) - 0.03 * (1.0 - up * up);
   return up < 0.0 || up > 1.0 ? 0.0 : clamp(0.5 - off / edgePixel, 0.0, 1.0) * smoothstep(1.7, 3.0, 0.09 / edgePixel);

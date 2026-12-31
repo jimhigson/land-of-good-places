@@ -28,7 +28,8 @@ import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
-import { blowBreeze } from '../art/style/raggedEdges';
+import { blowLawn } from './lawnWind';
+import { windInWeather } from './wind';
 import { fallingSnow, lyingSnow } from './lyingSnow';
 import { laySnowOnTops, snowSettlesOnTopsOf } from './snowOnTops';
 import type { Snowballs } from './snowballs/Snowballs';
@@ -1226,7 +1227,8 @@ export class World implements GameSystem {
       !this.parkDrawn,
     );
     lyingSnow.value = this.weather.mix.lying;
-    blowBreeze(context.dt);
+    windInWeather(this.weather.mix);
+    blowLawn(context.dt);
     fallingSnow.value = this.weather.mix.snow;
     laySnowOnTops(this.parkDrawn ? this.weather.mix.lying : 0);
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);

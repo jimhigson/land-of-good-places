@@ -3,6 +3,7 @@ import { BufferAttribute, Group, Mesh, type BufferGeometry } from 'three';
 import cruiserStationUrl from '../assets/cruiserStation.glb?url';
 import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, markShared, solid, toonMaterial } from '../style/materials';
+import { boarded, BOARDS_X, BOARDS_Z, type BoardWay, planked } from '../style/planks';
 import { PALETTE } from '../../core/palette';
 import {
   FLIGHTS,
@@ -50,6 +51,8 @@ interface PartStyle {
   readonly colour: number;
   /** Outline width; omitted, none (the letters: an outline would fill their counters). */
   readonly outline?: number;
+  /** Of boards, that run this way. */
+  readonly boards?: BoardWay;
 }
 
 /**
@@ -60,8 +63,8 @@ interface PartStyle {
  * the newels.
  */
 const STYLES: Readonly<Record<string, PartStyle>> = {
-  'cs-deck': { colour: PALETTE.woodLight, outline: 0.02 },
-  'cs-stairs': { colour: PALETTE.wood, outline: 0.02 },
+  'cs-deck': { colour: PALETTE.woodLight, outline: 0.02, boards: BOARDS_Z },
+  'cs-stairs': { colour: PALETTE.wood, outline: 0.02, boards: BOARDS_X },
   'cs-posts': { colour: PALETTE.buildingWall, outline: 0.015 },
   'cs-sign': { colour: PALETTE.signBoard, outline: 0.02 },
   'cs-letters': { colour: PALETTE.markerPink },
@@ -89,14 +92,16 @@ function part(name: string): GlbPart {
   return found;
 }
 
-/** One material per colour, shared. */
-const materials = new Map<number, ReturnType<typeof toonMaterial>>();
-function paint(colour: number): ReturnType<typeof toonMaterial> {
-  let material = materials.get(colour);
+/** One material per colour and whether of boards, shared. */
+const materials = new Map<string, ReturnType<typeof toonMaterial>>();
+function paint({ colour, boards }: PartStyle): ReturnType<typeof toonMaterial> {
+  const key = `${colour} ${boards !== undefined}`;
+  let material = materials.get(key);
   if (!material) {
     material = toonMaterial(colour);
+    if (boards) planked(material);
     markShared(material);
-    materials.set(colour, material);
+    materials.set(key, material);
   }
   return material;
 }
@@ -153,10 +158,12 @@ for (const [what, underside, z] of [
   }
 }
 
+const laid = new WeakSet<BufferGeometry>();
 /** A node drawn, in its colour's shared material. */
 function placed(name: string, geometry: BufferGeometry): Mesh {
   const style = STYLES[name]!;
-  const mesh = new Mesh(geometry, paint(style.colour));
+  if (style.boards && !laid.has(geometry)) laid.add(boarded(geometry, style.boards));
+  const mesh = new Mesh(geometry, paint(style));
   mesh.name = name;
   solid(mesh);
   if (style.outline !== undefined) addOutline(mesh, style.outline);

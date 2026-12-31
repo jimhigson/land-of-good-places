@@ -6,7 +6,7 @@ import { toonMaterial } from '../../art/style/materials';
 import type { Collider, Physics } from '../../physics/Physics';
 import { markNudgeable } from '../cullSquares';
 import { playRustle } from '../leafSound';
-import { BREEZE_WAY, windAt, type Wind } from '../wind';
+import { BREEZE_WAY, windAt, windBlows, type Wind } from '../wind';
 import { GrassSprings } from './grassSprings';
 import type { PlantedTuft } from './roofMeadow';
 
@@ -134,7 +134,7 @@ export class RoofGrass extends InstancedMesh {
   private blowAt(share: number, into: { set(x: number, y: number): unknown }): void {
     const along = this.alongFrom + this.alongFor * share;
     windAt(along * BREEZE_WAY.x, along * BREEZE_WAY.z, this.time, _wind);
-    into.set(_wind.x * BLOWN, _wind.z * BLOWN);
+    into.set(_wind.x * BLOWN * windBlows.now, _wind.z * BLOWN * windBlows.now);
   }
 
   private readonly inTheGrass = (collider: Collider): void => {

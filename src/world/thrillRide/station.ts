@@ -2,6 +2,7 @@ import { BoxGeometry, CylinderGeometry, Group, Matrix4, Mesh, Quaternion, Vector
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
+import { boarded, BOARDS_X, BOARDS_Z, type BoardWay, planked } from '../../art/style/planks';
 import { sphereGridSegments } from '../geo/warp';
 import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../lift/rideLiftDimensions';
 import type { RideLiftSite } from '../lift/RideLift';
@@ -90,14 +91,16 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   const group = new Group();
   group.name = `${name}:station`;
   place.flat.add(group);
-  const wood = toonMaterial(PALETTE.woodLight);
+  const wood = planked(toonMaterial(PALETTE.woodLight));
+  const paint = planked(toonMaterial(PALETTE.stonePinkLight));
   const stone = toonMaterial(PALETTE.stonePinkLight);
   const trim = toonMaterial(PALETTE.markerPink);
 
-  const add = (parts: BufferGeometry[], material: typeof wood, part: string): Mesh => {
+  const add = (parts: BufferGeometry[], material: typeof wood, part: string, way?: BoardWay): Mesh => {
     const geometry = mergeGeometries(parts);
     if (!geometry) throw new Error(`${name}: its ${part} would not merge`);
     for (const p of parts) p.dispose();
+    if (way) boarded(geometry, way);
     const mesh = new Mesh(geometry, material);
     mesh.name = `${name}:${part}`;
     mesh.castShadow = true;
@@ -108,7 +111,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): BufferGeometry =>
     new BoxGeometry(x1 - x0, y1 - y0, z1 - z0, sphereGridSegments(x1 - x0), 1, 1).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
 
-  const deck = add([box(-half, half, deckY - SLAB, deckY, edgeZ, front)], wood, 'deck');
+  const deck = add([box(-half, half, deckY - SLAB, deckY, edgeZ, front)], wood, 'deck', BOARDS_X);
   const footZ = front + STAIR_WIDTH / 2;
   const footY = Math.min(ground(-FEET_APART / 2, footZ), ground(FEET_APART / 2, footZ));
   const risers = Math.ceil((deckY - footY) / RISE);
@@ -152,7 +155,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
     const headX = x0 + side * run;
     const end = side * half;
     steps.push(box(Math.min(headX, end), Math.max(headX, end), deckY - SLAB, deckY, front, front + STAIR_WIDTH));
-    flights.push(add(steps, stone, side < 0 ? 'stairs in' : 'stairs out'));
+    flights.push(add(steps, paint, side < 0 ? 'stairs in' : 'stairs out', BOARDS_Z));
     const outer = front + STAIR_WIDTH;
     // Up the stair's outside, round the landing's end, and back to the track.
     const line = [
