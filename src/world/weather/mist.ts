@@ -209,7 +209,7 @@ const MIST_THERE = /* glsl */ `
     float high = heightOf(eye);
     float drop = (high - low) / DEEP;
     // How much mist lies along the way: thickest on the ground, thinning upwards.
-    float along = exp(-max(low, 0.0) / DEEP) * (abs(drop) > 0.01 ? (1.0 - exp(-drop)) / drop : 1.0) * far;
+    float along = exp(-max(low, air.z > 0.5 ? 0.0 : -1.5) / DEEP) * (abs(drop) > 0.01 ? (1.0 - exp(-drop)) / drop : 1.0) * far;
 
     // Looked at where the ray is at three heights, so a bank has a top and a side.
     float slope = far / max(high - low, 0.01);
@@ -254,7 +254,7 @@ const MIST_FRAGMENT = /* glsl */ `
       if (air.z < 0.5) {
         // Three flat steps of it, and two of light, whose edges are wisps.
         end = seenAt(eye, ray, far);
-        float wisp = wispAt(end * 1.7, air.xy * 1.7), deep = cover * 5.6 + 0.4 * wisp * smoothstep(0.0, 0.5, cover * 5.6);
+        float wisp = wispAt(end * 1.7, air.xy * 1.7), deep = cover * 5.6 + 0.9 * wisp * smoothstep(0.0, 0.8, cover * 5.6);
         float wide = clamp(fwidth(deep), 0.02, 1.0), edge = floor(deep + 0.5);
         cover = clamp(edge - 1.0 + clamp((deep - edge) / wide + 0.5, 0.0, 1.0), 0.0, 3.0) * 0.19;
         float glow = there.x * 2.0 + 0.3 * wisp;

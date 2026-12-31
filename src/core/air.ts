@@ -28,10 +28,8 @@ float wispAt(vec3 at, vec2 gone) {
   const vec2 wind = ${WIND_ALONG} / 1.0966;
   vec2 on = at.xz - gone;
   float along = dot(on, wind), across = dot(on, vec2(-wind.y, wind.x)) + 1.3 * at.y;
-  float sway = sin(along * 0.11 + 1.6 * sin(across * 0.09));
-  float broad = sin(across * 0.34 + 1.9 * sway + 0.05 * along);
-  float thin = sin(across * 1.13 - 2.3 * sway + 1.4 * sin(along * 0.31));
-  return 0.62 * broad + 0.38 * thin * (0.6 + 0.4 * sway);
+  float row = (across + 1.6 * sin(along * 0.05 + 0.4 * sin(across * 0.3)) + 0.6 * sin(along * 0.17 + across * 0.2)) * 0.385;
+  return 0.48 * sin(row * 2.2 + 0.9 * sin(along * 0.07 + row)) * (1.0 + sin(along * 0.09 + 2.1 * row)) + 0.4 * sin(row * 6.1 + along * 0.06) - 0.1;
 }
 #endif`;
 
@@ -58,7 +56,7 @@ float airShare() {
   // A step's edge is a pixel of its own slope wide, so it neither crawls nor shimmers.
   float wide = clamp(fwidth(far), 0.01, 1.0), edge = floor(far + 0.5);
   float share = clamp(edge - 0.5 + clamp((far - edge) / wide + 0.5, 0.0, 1.0) - 0.5, 0.0, ${STEPS.toFixed(1)}) / ${STEPS.toFixed(1)};
-  return share * (0.4 + 0.6 * share);
+  return share * (0.6 + 0.4 * share);
 }
 #endif`;
   ShaderChunk.fog_fragment = '#ifdef USE_FOG\ngl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, airShare());\n#endif';
