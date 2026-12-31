@@ -63,11 +63,11 @@ export const EAVES: readonly Eaves[] = [
 /** No use under this. */
 const SHORTEST = 0.12;
 /** In from the edge, so that they end inside it. */
-const INSET = 0.08;
+const INSET = 0.14;
 /** Farther from her than this they are not drawn. */
 const NEAR = 60;
 /** They begin when so much snow lies, and so come and go a little after it. */
-const BEGIN = 0.15;
+const BEGIN = 0.1;
 const DROPS = 10;
 /** How long a frame may spend on looking where they go, once, after the start. */
 const PLACING_MS = 1;
@@ -149,7 +149,7 @@ export function* placeIcicles(parts: readonly Mesh[], physics: Physics): Generat
         const at = t + wide / 2;
         const long = eaves.longest * (0.4 + 0.6 * random());
         const flip = random() < 0.5 ? 1 : -1;
-        const deep = 1.2 + random() * 0.4;
+        const deep = 0.8 + random() * 0.2;
         // If there is no place for it here, there may be a little further on.
         t += 0.25;
         if (at + wide / 2 > to || Math.abs(at - middle) < (eaves.bare ?? 0) + wide / 2) continue;
@@ -212,7 +212,7 @@ class Icicles {
       if (!done) continue;
       const part = readGlbParts(ICICLES_GLB.loaded!.bytes()).get('icicles');
       if (!part) throw new Error("icicles.glb has no 'icicles'");
-      const mesh = new InstancedMesh(part.geometry, toonMaterial(PALETTE.glassTint), this.hung.length + DROPS);
+      const mesh = new InstancedMesh(part.geometry, toonMaterial(PALETTE.glassTint, { emissive: PALETTE.glassTint, emissiveIntensity: 0.3 }), this.hung.length + DROPS);
       mesh.name = 'icicles';
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.frustumCulled = false;
@@ -237,7 +237,7 @@ class Icicles {
     if (melting && this.nextDrop < 0 && drops.length < DROPS) {
       this.nextDrop = 0.15 + Math.random() * 0.3;
       const of = this.hung[Math.floor(Math.random() * this.hung.length)];
-      if (of && of.at.distanceTo(playerPosition) < NEAR / 2) drops.push({ of, fallen: of.long * grown, speed: 0 });
+      if (of && of.at.distanceTo(playerPosition) < NEAR / 2) drops.push({ of, fallen: of.long * grown ** 0.8, speed: 0 });
     }
     if (drops.length === 0 && near === this.near && Math.abs(grown - this.drawn) < 0.004) return;
     this.near = near;
@@ -245,8 +245,7 @@ class Icicles {
     let count = 0;
     for (const one of this.hung) {
       const { at, turn, wide, deep, long } = one;
-      // The smaller come last and go first.
-      const now = Math.min(long, grown * (0.4 + long) - 0.4 * (1 - grown)) * shown(one, playerPosition);
+      const now = long * grown ** 0.8 * shown(one, playerPosition);
       if (now < 0.02) continue;
       const share = now / long;
       mesh.setMatrixAt(count, matrix.compose(at, turn, size.set(wide * (0.5 + 0.5 * share), now, deep * (0.4 + 0.6 * share))));

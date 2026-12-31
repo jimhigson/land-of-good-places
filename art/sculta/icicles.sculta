@@ -1,7 +1,7 @@
 # A cluster of icicles, as they hang from an eave: `pnpm run sculpt:icicles`.
 #
 # Jim, 31 December 2026: "make icicles grow and hang down from the library's
-# porch area when snowing". One joined mesh: six of them, no two alike, a
+# porch area when snowing". One joined mesh: five of them, no two alike, a
 # little bent and knobbly, run together at the top where the water froze first.
 #
 # Z-up; the .glb is Y-up. It hangs from z = 0 along x, and the longest is one
@@ -12,11 +12,10 @@
 def one(x, l, r, b, f, turn) = revolve([(0, -l), (r * 0.2, -l * 0.9), (r * 0.34, -l * 0.7), (r * 0.62, -l * 0.52), (r * 0.6, -l * 0.36), (r * 0.98, -l * 0.17), (r * 1.1, 0.03), (0, 0.03)], segs=6) | rot(0, 0, turn) | deform("curve", path=bezier([(b, f, -l), (b * 0.3, f * 0.3, -l * 0.6), (0, 0, -l * 0.3), (0, 0, 0.03)], segs=6), axis=z) | move(x, 0, 0)
 
 _all = [
-  one(-0.43, 0.34, 0.06, -0.03, 0.01, 0),
-  one(-0.25, 0.72, 0.085, 0.04, 0.02, 20),
-  one(-0.06, 0.42, 0.07, -0.02, -0.02, 40),
-  one(0.12, 1.0, 0.1, 0.05, -0.02, 10),
-  one(0.3, 0.55, 0.075, -0.03, 0.02, 30),
-  one(0.45, 0.26, 0.055, 0.02, 0.0, 50),
+  one(-0.4, 0.42, 0.095, -0.03, 0.01, 0),
+  one(-0.19, 0.78, 0.125, 0.04, 0.02, 20),
+  one(0.0, 0.36, 0.09, -0.02, -0.02, 40),
+  one(0.19, 1.0, 0.145, 0.05, -0.02, 10),
+  one(0.4, 0.55, 0.1, -0.03, 0.02, 30),
 ]
-icicles = union(_all + [icosphere(1, subdiv=1) | scale(0.54, 0.075, 0.06)]) | decimate(faces=250) | smooth(50) | mat("ice", color=(0.72, 0.87, 0.97))
+icicles = union(_all + [icosphere(1, subdiv=1) | scale(0.52, 0.1, 0.07)]) | decimate(faces=220) | smooth(50) | mat("ice", color=(0.72, 0.87, 0.97))
