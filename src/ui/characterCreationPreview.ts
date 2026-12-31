@@ -18,6 +18,7 @@ import { renderInked } from '../core/inkPass';
 import { PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
+import { Arrivals } from '../core/arrivals';
 import { CloseUp } from '../art/closeUp';
 import { DRAWN } from '../art/models/drawnShirt';
 import { isFootball, TORSO } from '../art/models/shirts';
@@ -28,7 +29,7 @@ import { FACE_FILL_INSET, isBakedFaceMesh, type Expression, type FacePaintDesign
 import { createFaceLife } from '../art/style/faceLife';
 import type { BackpackKind, GlassesFrameColour, GlassesKind, GlassesLensColour, HairStyle, ShoeKind } from '../state';
 import { pixelRatioCap } from '../core/device';
-import { shopItem } from '../world/building/shops/catalogue';
+import { modelWhenHere, shopItem } from '../world/building/shops/catalogue';
 import { dressKid } from '../entities/kidDressing';
 import {
   KEYCHAIN_SWAY_X,
@@ -637,7 +638,8 @@ export class PreviewStage {
     // — the same scale it will actually walk behind the player at in the
     // parade (see `entities/parade/ParadeMember.ts`; nothing there rescales a
     // paradeable thing).
-    const petAsset = shopItem(choice.petId)?.model();
+    const pet = shopItem(choice.petId);
+    const petAsset = pet ? modelWhenHere(pet) : undefined;
     if (petAsset) {
       petAsset.root.position.set(0.92, 0, 0.32);
       petAsset.root.rotation.y = -0.5;
@@ -1155,6 +1157,7 @@ export class CharacterPreview {
 
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
+  private readonly arrivals: Arrivals;
   private readonly camera: PerspectiveCamera;
   private readonly stage: PreviewStage;
   private rafHandle: number | null = null;
@@ -1179,6 +1182,7 @@ export class CharacterPreview {
     this.camera.position.set(0, 1.32, 4.3);
     this.camera.lookAt(0, 1.02, 0);
 
+    this.arrivals = new Arrivals(this.renderer, this.scene, () => this.camera);
     this.scene.add(this.stage.group);
 
     // Same three-light rig as the park (`world/DayNight.ts`): a hemisphere
@@ -1258,6 +1262,7 @@ export class CharacterPreview {
     this.disposed = true;
     if (this.rafHandle !== null) cancelAnimationFrame(this.rafHandle);
     this.rafHandle = null;
+    this.arrivals.dispose();
     this.stage.dispose();
     this.renderer.dispose();
   }
@@ -1268,6 +1273,7 @@ export class CharacterPreview {
     this.lastTime = time;
     this.stage.tick(dt);
     this.stage.aimCamera(this.camera, dt);
+    this.arrivals.update(dt);
     renderInked(this.renderer, this.scene, this.camera);
     this.rafHandle = requestAnimationFrame(this.frame);
   };

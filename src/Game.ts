@@ -122,6 +122,9 @@ import type { PerfProbe } from './core/perfProbe';
 import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold, type ViewWarmup } from './core/viewWarmup';
 import { ShaderWarmup } from './boot/shaderWarmup';
+import { Arrivals } from './core/arrivals';
+import { runSlices } from './core/slices';
+import { stonesToCome } from './world/train/bridges';
 import { CheckClock, checkClockRequested } from './core/checkClock';
 import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
 import { batchParkStatics, freezeParkStatics } from './world/parkStatics';
@@ -260,6 +263,8 @@ const DOOR_WENT_THROUGH = 3;
  * Small, because these are frames she is playing in.
  */
 const LEFTOVER_WARMUP_BUDGET_MS = 2;
+/** Of a frame, for building what is fetched after the start (`core/slices.ts`). */
+const LATE_WORK_MS = 1.5;
 
 /**
  * Every pad button's action but `interact` (that one reaches the Cute-o-dex
@@ -429,6 +434,8 @@ export class Game {
    * and does not lift until it is done ({@link revealHold}'s work).
    */
   readonly parkWarmup: ShaderWarmup;
+  /** Whatever comes late into the picture (`core/arrivals.ts`). */
+  private readonly arrivals: Arrivals;
   readonly liftPanel: LiftPanel;
   readonly hotelLiftPanel: LiftPanel;
   /** One more of the same panel for each ride's lift (`world/lift/RideLifts.ts`), in the park. */
@@ -1311,7 +1318,7 @@ export class Game {
     // of those was costing a walk round the park.
     this.parkWarmup = new ShaderWarmup(this.engine.renderer, this.engine.scene, this.camera.camera, {
       lightings: this.world.parkLightings(),
-      variants: [this.foliageFade.fadedVariant()],
+      variants: [this.foliageFade.fadedVariant(), ...stonesToCome()],
       ink: true,
       shadows: true,
       casters: this.shadowJoin.casters,
@@ -1319,6 +1326,7 @@ export class Game {
       draw: true,
     });
     const parkWarmup = this.parkWarmup;
+    this.arrivals = new Arrivals(this.engine.renderer, this.engine.scene, () => this.cameraOverride ?? this.camera.camera, () => (this.parkWarmupCanRun() ? this.world.parkLightings() : []));
     // The pictures the park's action chips can show (`ui/thingIcon.ts`): each
     // is drawn under its own lights into a render target, so made mid-walk it
     // would link programs the park's warm-up never did. Made here instead,
@@ -4071,6 +4079,11 @@ export class Game {
       return;
     }
     this.owlFade?.apply(this.drawnEye);
+    // Not while a cover is up: nobody sees it come, and the cover's own work comes first.
+    if (this.parkWarmup.readyToDraw && !this.miniGames.hidesPark && !this.revealHold.holding) {
+      runSlices(LATE_WORK_MS);
+      this.arrivals.update(tick.dt);
+    }
     this.perfProbe?.attribution.renderBegin();
     this.render();
     this.perfProbe?.attribution.renderEnd();

@@ -1,5 +1,5 @@
 import { Group, Vector3, type MeshToonMaterial, type Object3D } from 'three';
-import type { PlacedDoorFrame } from '../../art/models/doorFrames';
+import { DOOR_FRAMES_GLB, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import type { Physics, Solid } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import type { InteriorControls } from '../building/Building';
@@ -34,6 +34,7 @@ import type { LibraryFootprint, LibrarySolid, LibraryStandable } from './props';
 import type { FurnishedShelfBook, StackFader } from './furnish';
 import type { LibraryRoomContent, PlayerSeat } from './room';
 import { LIBRARY_ROOM } from '../interiors';
+import { allOf } from '../LazyPart';
 import { LIBRARY_CHIPS } from './libraryLines';
 import { shelfBookZoneId } from './shelfBooks';
 import type { LibraryOwl, OwlBystander } from './LibraryOwl';
@@ -321,6 +322,9 @@ export interface LibraryKid {
 const FACE_ON = { yaw: 0.35, pitch: 0.12 } as const;
 const LIBRARY_CARD_THING: IconThing = { kind: 'card', id: LIBRARY_CARD.id };
 
+/** The reading room, and the frames round its doorways. */
+const ROOM_PARTS = allOf(LIBRARY_ROOM, DOOR_FRAMES_GLB);
+
 export class Library implements GameSystem {
   readonly name = 'library';
   /** The reading room, at its own origin, hidden unless she is inside. */
@@ -554,7 +558,7 @@ export class Library implements GameSystem {
    */
   furnish(): Promise<void> {
     if (this.room) return Promise.resolve();
-    return LIBRARY_ROOM.load().then(() => this.furnishIfLoaded());
+    return ROOM_PARTS.load().then(() => this.furnishIfLoaded());
   }
 
   /** The furnished room, or a throw: for whatever only ever runs with her inside, or a check. */
@@ -566,8 +570,9 @@ export class Library implements GameSystem {
 
   /** Furnishes the reading room if its chunk is here and nobody has yet, and builds its zones and story time on it. */
   private furnishIfLoaded(): void {
-    const module = LIBRARY_ROOM.loaded;
-    if (this.room || !module) return;
+    const parts = ROOM_PARTS.loaded;
+    if (this.room || !parts) return;
+    const [module, frames] = parts;
     const content = this.physics.ownedBy('library', () =>
       module.furnishLibraryRoom({
         roomRoot: this.roomRoot,
@@ -577,7 +582,7 @@ export class Library implements GameSystem {
         owlBubble: this.owlBubble,
         owlBystanders: () => this.owlBystanders(),
         sayCreature: (item, line, at) => this.sayCreature(item, line, at),
-      }),
+      }, frames),
     );
     const storyTime = new StoryTime(content.owl, () => this.kidsAttached, () => this.listener());
     if (this.storyWanted) storyTime.requestStoryTime();

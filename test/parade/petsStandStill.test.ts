@@ -6,6 +6,7 @@ import { ParadeMember } from '../../src/entities/parade/ParadeMember.ts';
 import { ALL_CATALOGUE_ITEMS, type ShopItem } from '../../src/world/building/shops/catalogue.ts';
 import { walksInParade } from '../../src/state/store.ts';
 import type { PetBedSpot } from '../../src/world/hotel/interior.ts';
+import { modelOf } from '../../scripts/lib/lateModels.mts';
 
 /**
  * Jim, 29 Dec 2026, on RiPika beside her at the wardrobe: *"look too into why
@@ -40,7 +41,7 @@ const WAYS: Readonly<Record<string, (member: ParadeMember) => void>> = {
 
 /** Times a second its place, turn or size (whichever does it most) goes one way and then the other, and the furthest it went in a frame. */
 function backAndForth(item: ShopItem, stand: (member: ParadeMember) => void, frameTime: (frame: number) => number) {
-  const member = new ParadeMember(`test:${item.id}`, item);
+  const member = new ParadeMember(`test:${item.id}`, item, modelOf(item));
   member.placeAt(4, 0, -3, 0.6);
   let last: number[] | null = null;
   const way: number[] = [];

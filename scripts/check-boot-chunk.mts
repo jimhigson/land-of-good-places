@@ -46,6 +46,9 @@ import { PRECACHE_FILE_LIMIT_BYTES } from '../src/boot/precacheLimit.ts';
 import { overBudget, MODEL_BUDGET_KB, MODEL_DIR } from './lib/modelBudgets.mts';
 import { modelsReachedBy } from './lib/modelClosure.mjs';
 import { BOOT_DYNAMIC, BOOT_ENTRY } from './lib/modelFilesPlugin.mjs';
+import { START_PARTS } from '../src/startParts.ts';
+import { LATER_PARTS } from '../src/world/laterParts.ts';
+import { LAZY_INTERIORS } from '../src/world/interiors.ts';
 
 const root = process.cwd();
 
@@ -214,19 +217,22 @@ const LAZY_MODULES = [
 /**
  * Models that must not be in the starting download: what only a room, a ride
  * or a mini-game draws, and what is fetched beside the game as a part of its
- * own ({@link WITH_THE_GAME}).
+ * own (`src/startParts.ts`), or after it (`src/world/laterParts.ts`).
  */
 const LAZY_MODELS = [
+  'bridgeNear.glb',
   'arcade.glb',
   'arcadeRoom.glb',
   'castle.glb',
   'clawMachine.glb',
   'cruiserCar.glb',
   'cruiserStation.glb',
+  'doorframes.glb',
   'ferrisCarParts.glb',
   'ferrisKiosk.glb',
   'glasses.glb',
   'hotelInside.glb',
+  'hotelShared.glb',
   'keebDinner.glb',
   'keebHouse.glb',
   'keebStories.glb',
@@ -241,6 +247,7 @@ const LAZY_MODELS = [
   'petHats.glb',
   'planetarium.glb',
   'reptileCases.glb',
+  'reptileCreatures.glb',
   'reptileHouse.glb',
   'reptileNoodle.glb',
   'reptilePlants.glb',
@@ -254,14 +261,6 @@ const LAZY_MODELS = [
   'welcomeSign.glb',
   'wheelchair.glb',
 ];
-
-/**
- * Models that are parts of their own (`src/core/modelFile.ts`'s `modelPart`)
- * and are fetched **while the game loads** (`main.ts`'s `loadGame`), beside the
- * code and models counted in the boot set. Not in its budget, and printed with
- * it on every run, so nobody takes the one figure for the whole download.
- */
-const WITH_THE_GAME = ['arcade.glb', 'glasses.glb', 'picnicArea.glb', 'planetarium.glb', 'reptileHouse.glb', 'slideSteps.glb', 'toyBalloons.glb', 'wheelchair.glb'];
 
 const MiB = 1024 * 1024;
 /** No single boot chunk above this: three-fifths of the precache limit. */
@@ -518,23 +517,54 @@ try {
   for (const fileName of boot) if (!page.includes(fileName)) failures.push(`${fileName} is in the boot set and the page does not ask for it: on a slow connection it is fetched only when the boot comes to it`);
   if (!/rapier_wasm3d_bg[^"]*\.wasm/.test(page)) failures.push('the page does not ask for the physics engine');
   let lazyModelBytes = 0;
-  let withTheGame = 0;
   for (const [name, file] of modelFiles) {
     const inBoot = bootModels.some((model) => model.name === name);
-    if (WITH_THE_GAME.includes(name)) withTheGame += file.bytes;
-    else if (!inBoot) lazyModelBytes += file.bytes;
+    if (!inBoot) lazyModelBytes += file.bytes;
     if (!sw.includes(`"${file.fileName}"`)) failures.push(`${file.fileName} is not in sw.js's precache manifest — it would not open offline`);
     if (page.includes(file.fileName) !== inBoot) failures.push(`${name} is ${inBoot ? 'not ' : ''}preloaded by the page, and is ${inBoot ? '' : 'not '}in the boot set`);
     const wrong = overBudget(name, statSync(join(root, MODEL_DIR, name)).size);
     if (wrong) failures.push(wrong);
   }
-  for (const name of [...Object.keys(MODEL_BUDGET_KB), ...WITH_THE_GAME]) if (!modelFiles.has(name)) failures.push(`control: ${name} is listed, and the build wrote no file for it`);
+  for (const name of Object.keys(MODEL_BUDGET_KB)) if (!modelFiles.has(name)) failures.push(`control: ${name} is listed, and the build wrote no file for it`);
+
+  // -------------------------- 6. what comes after the start is not in it
+  // How much is really downloaded before she can play is measured in a browser
+  // on every PR (`.github/workflows/start-size.yml`), not here.
+  const pageItself = new Set(['index.html', ...boot, ...bootModels.map((model) => modelFiles.get(model.name)!.fileName)]);
+  /** The built files a part's own files (`LazyPart.files`) mean: a chunk, all it imports and the models it reads, or a model. */
+  const builtFor = (sources: readonly string[]): string[] => {
+    const found: string[] = [];
+    for (const source of sources) {
+      if (/\.glb$/.test(source)) {
+        const model = modelFiles.get(basename(source));
+        if (model) found.push(model.fileName);
+        else failures.push(`control: the build wrote no file for ${source}`);
+        continue;
+      }
+      const chunk = byModule.get(source);
+      if (!chunk) {
+        failures.push(`control: no chunk holds ${source}`);
+        continue;
+      }
+      const wanted = [chunk.fileName];
+      for (const name of wanted) for (const next of chunks.get(name)?.imports ?? []) if (!wanted.includes(next)) wanted.push(next);
+      found.push(...wanted);
+      for (const path of modelsReachedBy([join(root, source)])) found.push(modelFiles.get(basename(path))!.fileName);
+    }
+    return found;
+  };
+  for (const part of [...START_PARTS, ...LATER_PARTS, ...LAZY_INTERIORS]) if (part.files.length === 0) failures.push(`control: ${part.name} does not say what it is fetched from, so it is not looked at`);
+  const start = new Set(START_PARTS.flatMap((part) => builtFor(part.files)));
+  for (const part of [...LATER_PARTS, ...LAZY_INTERIORS]) {
+    const slipped = builtFor(part.files).filter((file) => start.has(file) && !pageItself.has(file));
+    if (slipped.length > 0) failures.push(`${part.name} comes after the start, and the start waits for ${slipped.join(', ')}`);
+  }
+  process.stderr.write(`check:boot-chunk: ${LATER_PARTS.length + LAZY_INTERIORS.length} late parts looked for among what the start waits for\n`);
 
   process.stderr.write(
     `check:boot-chunk: boot set ${boot.size} chunks and ${bootModels.length} models, ${kb(bootBytes)} (budget ${kb(BOOT_SET_BUDGET)}); ` +
       `largest ${bootList[0]?.fileName} ${kb(bootList[0]?.bytes ?? 0)} (budget ${kb(BOOT_CHUNK_BUDGET)}); ` +
-      `fetched beside it while the game loads, and not in that budget: ${WITH_THE_GAME.length} models, ${kb(withTheGame)}; ` +
-      `${chunks.size - boot.size} lazy chunks, ${kb(lazyBytes)}, and the rest of the ${modelFiles.size} models, ${kb(lazyModelBytes)}; ${LAZY_MODULES.length} lazy modules asserted; ` +
+      `${chunks.size - boot.size} lazy chunks, ${kb(lazyBytes)}, and the ${modelFiles.size - bootModels.length} models not in it, ${kb(lazyModelBytes)}; ${LAZY_MODULES.length} lazy modules asserted; ` +
       `${calls} chunkPart sources matched to the build's map; ${LAZY_KITS.length} lazy kit(s) each one chunk\n`,
   );
   for (const chunk of bootList) process.stderr.write(`  boot  ${kb(chunk.bytes).padStart(8)}  ${chunk.fileName}\n`);

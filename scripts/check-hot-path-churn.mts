@@ -24,6 +24,7 @@ import './headless-canvas.mjs';
 import { CatmullRomCurve3, DoubleSide, Material, Mesh, Vector3 } from 'three';
 import { createSnake, sampleSpine } from '../src/art/models/snake.ts';
 import { SlideRide } from '../src/world/building/SlideRide.ts';
+import { creatures } from './lib/lateModels.mts';
 
 const failures: string[] = [];
 const say = (line: string): void => {
@@ -113,7 +114,7 @@ const measure = (label: string, crawl: number | null, perSegmentBudget: number):
     seed: 101,
     path: [new Vector3(-1, 0, -1), new Vector3(1, 0, -1), new Vector3(1, 0, 1), new Vector3(-1, 0, 1)],
   };
-  const snake = createSnake(crawl === null ? options : { ...options, crawl });
+  const snake = createSnake(creatures(), crawl === null ? options : { ...options, crawl });
   calls = 0;
   targetless = 0;
   for (let frame = 0; frame < FRAMES; frame += 1) snake.update(1 / 120, frame / 120);

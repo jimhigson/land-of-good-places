@@ -21,7 +21,7 @@ import {
   type SpaceId,
 } from '../spaces';
 import type { PortalBand } from '../tapSpacing';
-import { petBedFit } from './petBedFit';
+import type { PetBedFit } from './petBedFit';
 
 /**
  * The Land Hotel's floor plan — rooms as data, in each room's own local
@@ -1792,8 +1792,8 @@ export const SUITE_CRYSTAL_SPOTS = {
  * relationship at all to the animal that lies in the bed. See `petBedFit.ts`
  * for what replaced it and why.
  */
-export function petBedFootprintRadius(): number {
-  return petBedFit().footprintRadius;
+export function petBedFootprintRadius(bed: PetBedFit): number {
+  return bed.footprintRadius;
 }
 
 /**
@@ -1811,8 +1811,8 @@ export function petBedFootprintRadius(): number {
  * and halfway between the two rows is the only place that is. A hand-picked
  * distance there would be a second number to keep in step with this one.
  */
-export function petBedPitch(): number {
-  return petBedFit().pitch;
+export function petBedPitch(bed: PetBedFit): number {
+  return bed.pitch;
 }
 
 /**
@@ -1854,10 +1854,10 @@ const PET_BED_WALL_GAP = 0.1;
  * never so close that the floor between two beds, as drawn (`planBox`, toy
  * and all), is narrower than {@link PET_BED_WALKWAY}.
  */
-function petBedStep(axis: 'x' | 'z'): number {
-  const box = petBedFit().planBox;
+function petBedStep(bed: PetBedFit, axis: 'x' | 'z'): number {
+  const box = bed.planBox;
   const span = axis === 'x' ? box.maxX - box.minX : box.maxZ - box.minZ;
-  return Math.max(petBedPitch(), span + PET_BED_WALKWAY);
+  return Math.max(petBedPitch(bed), span + PET_BED_WALKWAY);
 }
 
 /**
@@ -1877,12 +1877,12 @@ function petBedStep(axis: 'x' | 'z'): number {
  * camera's whole field of view away from where any pet lies down, so it
  * looked exactly like nothing had happened. See {@link petBedSlots}.
  */
-function humanFurnitureKeepOutX(bedIndex: number): { readonly minX: number; readonly maxX: number } {
+function humanFurnitureKeepOutX(bed: PetBedFit, bedIndex: number): { readonly minX: number; readonly maxX: number } {
   const [bedX] = SUITE_BED_SPOTS[bedIndex] ?? [0, 0];
   const bedsideX = SUITE_BEDSIDE_X[bedIndex] ?? 0;
   // A pet bed west of the furniture turns its +X side (its toy) to it, one
   // east of it its -X side: each kept a walkway off as drawn.
-  const box = petBedFit().planBox;
+  const box = bed.planBox;
   return {
     minX: Math.min(bedX - SUITE_BED_HALF_X, bedsideX - BEDSIDE_TABLE_RADIUS) - PET_BED_WALKWAY - box.maxX,
     maxX: Math.max(bedX + SUITE_BED_HALF_X, bedsideX + BEDSIDE_TABLE_RADIUS) + PET_BED_WALKWAY - box.minX,
@@ -1899,12 +1899,12 @@ function humanFurnitureKeepOutX(bedIndex: number): { readonly minX: number; read
  * shape of floor this layout exists not to make, and against the wall there
  * is no strip at all.
  */
-function petBedColumns(start: number, wall: number, direction: -1 | 1): number[] {
+function petBedColumns(bed: PetBedFit, start: number, wall: number, direction: -1 | 1): number[] {
   // How far the drawn bed reaches toward this wall: its toy, on +X, is 0.2 m
   // further out than its bolster on -X (`PetBedFit.planBox`).
-  const box = petBedFit().planBox;
+  const box = bed.planBox;
   const reach = direction > 0 ? box.maxX : -box.minX;
-  const step = petBedStep('x');
+  const step = petBedStep(bed, 'x');
   const xs: number[] = [];
   for (let x = start; direction * (wall - x) >= reach + PET_BED_WALL_GAP; x += direction * step) xs.push(x);
   const last = xs.length - 1;
@@ -1926,16 +1926,16 @@ function petBedColumns(start: number, wall: number, direction: -1 | 1): number[]
  * x is the bedroom's own bed — always inside its own bedroom's column by
  * construction, whichever of the three bedrooms `bedIndex` names.
  */
-function petBedRowsZ(bedIndex: number): number[] {
+function petBedRowsZ(bed: PetBedFit, bedIndex: number): number[] {
   const [bedX, bedZ] = SUITE_BED_SPOTS[bedIndex] ?? [0, 0];
   const rect = clearFloorAround(SUITE, bedX, bedZ);
   const southLimit = rect.maxZ - PET_BED_DOORWAY_MARGIN;
-  const box = petBedFit().planBox;
+  const box = bed.planBox;
   const rows: number[] = [];
   for (
     let z = rect.minZ - box.minZ + PET_BED_WALL_GAP;
     z + box.maxZ <= southLimit;
-    z += petBedStep('z')
+    z += petBedStep(bed, 'z')
   ) {
     rows.push(z);
   }
@@ -1960,8 +1960,8 @@ function petBedRowsZ(bedIndex: number): number[] {
  * doorways produce is what actually proves the whole footprint clears them,
  * not just the row that carries it.
  */
-function clearsDoorways(x: number, z: number, doors: readonly DoorwayZone[]): boolean {
-  const radius = petBedFootprintRadius();
+function clearsDoorways(bed: PetBedFit, x: number, z: number, doors: readonly DoorwayZone[]): boolean {
+  const radius = petBedFootprintRadius(bed);
   return doors.every((door) => {
     const nearestX = Math.max(door.minX, Math.min(x, door.maxX));
     const nearestZ = Math.max(door.minZ, Math.min(z, door.maxZ));
@@ -1974,9 +1974,9 @@ function clearsDoorways(x: number, z: number, doors: readonly DoorwayZone[]): bo
  * {@link SUITE_CRYSTAL_SPOTS}? Footprint to footprint: the bed's own radius
  * and the crystal prop's.
  */
-function clearsCrystals(x: number, z: number): boolean {
-  const bed = petBedFootprintRadius();
-  return Object.values(SUITE_CRYSTAL_SPOTS).every((crystal) => Math.hypot(x - crystal.x, z - crystal.z) >= bed + crystal.radius);
+function clearsCrystals(bed: PetBedFit, x: number, z: number): boolean {
+  const radius = petBedFootprintRadius(bed);
+  return Object.values(SUITE_CRYSTAL_SPOTS).every((crystal) => Math.hypot(x - crystal.x, z - crystal.z) >= radius + crystal.radius);
 }
 
 /**
@@ -2019,26 +2019,27 @@ function clearsCrystals(x: number, z: number): boolean {
  * everywhere else in the park.
  */
 export function petBedSlots(
+  bed: PetBedFit,
   count: number,
   bedIndex = MIDDLE_BEDROOM_INDEX,
 ): readonly { readonly x: number; readonly z: number }[] {
-  const keepOut = humanFurnitureKeepOutX(bedIndex);
+  const keepOut = humanFurnitureKeepOutX(bed, bedIndex);
   const bedX = (SUITE_BED_SPOTS[bedIndex] ?? [0, 0])[0];
   const doors = doorwayClearanceZones(SUITE, PLAYER_RADIUS);
   const slots: { readonly x: number; readonly z: number }[] = [];
-  for (const z of petBedRowsZ(bedIndex)) {
+  for (const z of petBedRowsZ(bed, bedIndex)) {
     const rect = clearFloorAround(SUITE, bedX, z);
     // Her wardrobe only where it stands: in the corner of the middle bedroom
     // its keep-clear reaches within a walkway of the east bedroom's beds, but
     // with the partition between them (20 Dec 2026, it took all of them).
     const wardrobeHere = SUITE_WARDROBE.x >= rect.minX && SUITE_WARDROBE.x <= rect.maxX;
     const clear = (x: number): boolean =>
-      clearsDoorways(x, z, doors) &&
-      clearsCrystals(x, z) &&
-      (!wardrobeHere || clearsWardrobe(x, z)) &&
-      clearsPetWardrobe(x, z);
-    const west = petBedColumns(keepOut.minX, rect.minX, -1).filter(clear);
-    const east = petBedColumns(keepOut.maxX, rect.maxX, 1).filter(clear);
+      clearsDoorways(bed, x, z, doors) &&
+      clearsCrystals(bed, x, z) &&
+      (!wardrobeHere || clearsWardrobe(bed, x, z)) &&
+      clearsPetWardrobe(bed, x, z);
+    const west = petBedColumns(bed, keepOut.minX, rect.minX, -1).filter(clear);
+    const east = petBedColumns(bed, keepOut.maxX, rect.maxX, 1).filter(clear);
     // Closest to the human furniture first, alternating west and east.
     const columns = Math.max(west.length, east.length);
     for (let i = 0; i < columns && slots.length < count; i += 1) {
@@ -2281,8 +2282,8 @@ export function suiteWardrobeBand(): PortalBand {
  * wardrobe's east side came 0.96 m off the next column of beds, a gap under
  * her width, which walled in the floor between that column's two rows.
  */
-function clearsWardrobe(x: number, z: number): boolean {
-  const box = petBedFit().planBox;
+function clearsWardrobe(bed: PetBedFit, x: number, z: number): boolean {
+  const box = bed.planBox;
   const rect = wardrobeKeepClear();
   return (
     x + box.maxX + PET_BED_WALKWAY <= rect.minX ||
@@ -2367,8 +2368,8 @@ export function petWardrobeKeepClear(): ClearRect {
 }
 
 /** Does a pet bed centred at `(x, z)` stand clear of {@link petWardrobeKeepClear}? Footprint to rectangle. */
-function clearsPetWardrobe(x: number, z: number): boolean {
-  const radius = petBedFootprintRadius();
+function clearsPetWardrobe(bed: PetBedFit, x: number, z: number): boolean {
+  const radius = petBedFootprintRadius(bed);
   const rect = petWardrobeKeepClear();
   const nearestX = Math.max(rect.minX, Math.min(x, rect.maxX));
   const nearestZ = Math.max(rect.minZ, Math.min(z, rect.maxZ));

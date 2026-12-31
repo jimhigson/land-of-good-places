@@ -3,7 +3,7 @@ import { clamp01 } from '../core/mathUtils';
 import { disposeTree } from '../art/style/materials';
 import type { AssetHandle } from '../art/style/asset';
 import { dressAsChosen } from '../art/models/petClothes';
-import { modelReady, shopItem } from '../world/building/shops/catalogue';
+import { shopItem } from '../world/building/shops/catalogue';
 import { gameStore, type GameState } from '../state';
 
 /**
@@ -121,7 +121,8 @@ export class CarriedItem {
     // Held before its body has loaded (Keeb-Kerb's is a lazy file): it is in
     // her hand the moment it lands. The parade, which owns reporting a body
     // that will not load, says so if it fails.
-    if (!modelReady(item)) {
+    const handle = item.model();
+    if (!handle) {
       const uid = owned.uid;
       this.currentUid = null;
       item.body?.load().then(
@@ -133,7 +134,6 @@ export class CarriedItem {
       return;
     }
 
-    const handle = item.model();
     handle.root.name = item.id;
     dressAsChosen(item.id, handle, owned.outfit);
     this.scale = item.heldScale;

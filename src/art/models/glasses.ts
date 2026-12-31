@@ -1,3 +1,4 @@
+import { arrive } from '../../core/arrivals';
 import { modelPart } from '../../core/modelFile';
 import {
   BufferAttribute,
@@ -59,10 +60,10 @@ import {
  * ## A chunk of its own
  *
  * The model is a lazy chunk, {@link GLASSES_GLB}: the boot set has no room
- * for it, and most children wear no glasses. `main.ts`'s `loadGame()` fetches
- * it with the game; anything that asks for a pair before then (the creator's
- * preview, the wardrobe, an icon) gets an empty `root` at once that the pair
- * is put into the moment the chunk lands — the pets' clothes do the same.
+ * for it, and most children wear no glasses. It comes with the game if she
+ * wears a pair, and otherwise just after it (`world/laterParts.ts`); anything
+ * that asks for a pair before then (the creator's preview, the wardrobe, an
+ * icon) gets an empty `root` at once that the pair fades into when it lands.
  * Node checks provide it up front (`scripts/lib/eagerInteriors.mts`).
  */
 export type { GlassesKind } from '../../state/types';
@@ -278,7 +279,10 @@ export function createGlasses(
     return { root, height: visibleTop(root) };
   } else {
     GLASSES_GLB.load().then(
-      () => dress(root, kind, frameSwatch, lensSwatch),
+      () => {
+        dress(root, kind, frameSwatch, lensSwatch);
+        arrive(root);
+      },
       (error: unknown) => console.error('Land of Good Places: the glasses failed to load', error),
     );
   }

@@ -276,9 +276,11 @@ describe('throwing it', () => {
   it('has a child hit off the snow go to some and throw from there', () => {
     // Room for the child to walk on a little while the ball is on its way.
     stand(3.2, true);
-    const [child] = gather(1);
+    let [child] = gather(1);
     player.snowArm.scoop();
     step(1);
+    // One who has set off for a ride in that second only laughs and walks on.
+    if (!free(child!)) [child] = gather(1);
     // Just before the throw: a second is long enough to wander out of its way.
     child!.setDown(player.position.x + sin(player.facing) * 1.6, player.position.y, player.position.z + cos(player.facing) * 1.6);
     const them = world.snowballs.whose(child!.position)!;

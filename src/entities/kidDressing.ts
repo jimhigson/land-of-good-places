@@ -1,10 +1,11 @@
 import { Group } from 'three';
 import { attachFacePaint, type KidHandle } from '../art/models/kid';
-import { createGlasses } from '../art/models/glasses';
+import type { LazyPart } from '../world/LazyPart';
+import { createGlasses, GLASSES_GLB } from '../art/models/glasses';
 import { KEYCHAIN_WORN_SCALE, keychainWornLift } from '../art/models/keychains';
 import { FACE_PAINT_DESIGNS, type FacePaintDesign } from '../art/style/faces';
 import type { FacePaintId, GlassesFrameColour, GlassesKind, GlassesLensColour } from '../state';
-import { shopItem } from '../world/building/shops/catalogue';
+import { modelWhenHere, shopItem } from '../world/building/shops/catalogue';
 
 /**
  * **What a kid wears over her body, put on a kid who is standing still** —
@@ -35,6 +36,22 @@ export interface KidDressing {
   readonly keychainId: string;
 }
 
+/**
+ * What `dressing` is drawn with that is not here yet: what {@link dressKid}
+ * would put on her when it comes. A picture of her is made once, so whoever
+ * makes one waits for these first.
+ */
+export function lookParts({ hatId, keychainId, glasses }: Pick<KidDressing, 'hatId' | 'keychainId' | 'glasses'>): LazyPart<unknown>[] {
+  const bodies = [hatId, keychainId].map((id) => (id ? shopItem(id)?.body : undefined));
+  return [...bodies, glasses ? GLASSES_GLB : undefined].filter((part) => part !== undefined && part.loaded === null) as LazyPart<unknown>[];
+}
+
+/** Fetches them; `null` when they are all here. What cannot be had, she is drawn without. */
+export function loadLook(dressing: Parameters<typeof lookParts>[0]): Promise<unknown> | null {
+  const parts = lookParts(dressing);
+  return parts.length === 0 ? null : Promise.allSettled(parts.map((part) => part.load()));
+}
+
 /** True when `value` is one of the face-paint stall's designs (a saved id may be stale). */
 export function isFacePaintDesign(value: FacePaintId): value is FacePaintDesign {
   return value !== null && (FACE_PAINT_DESIGNS as readonly string[]).includes(value);
@@ -58,7 +75,8 @@ export function dressKid(kid: KidHandle, dressing: KidDressing, keychainPivot: G
   // if so the *hat* is the one that does not get attached — hair is never
   // the thing that hides any more, see `art/models/hair.ts`'s
   // `HairPart.hideUnderHat`.
-  const hatAsset = kid.hairHidesHat ? undefined : shopItem(dressing.hatId)?.model(dressing.hatColour);
+  const hat = kid.hairHidesHat ? null : shopItem(dressing.hatId);
+  const hatAsset = hat ? modelWhenHere(hat, dressing.hatColour) : undefined;
   if (hatAsset) kid.hatAnchor.add(hatAsset.root);
   // Same courtesy `entities/WornHat.ts` does in the park: tell the model a
   // hat's attachment just changed, so its measured height re-checks. Not
@@ -83,7 +101,7 @@ export function dressKid(kid: KidHandle, dressing: KidDressing, keychainPivot: G
   // show a smaller keyring than the one she is about to actually wear.
   keychainPivot.clear();
   keychainPivot.removeFromParent();
-  const keychainAsset = dressing.keychainId ? shopItem(dressing.keychainId)?.model() : undefined;
+  const keychainAsset = dressing.keychainId ? shopItem(dressing.keychainId)?.model() : null;
   if (keychainAsset) {
     keychainAsset.root.position.y = -keychainAsset.height * KEYCHAIN_WORN_SCALE;
     keychainAsset.root.scale.setScalar(KEYCHAIN_WORN_SCALE);

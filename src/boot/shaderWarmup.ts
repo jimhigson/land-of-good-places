@@ -91,6 +91,8 @@ export interface ShaderWarmupOptions {
   readonly lightings?: readonly WarmLighting[];
   /** Material states switched into during play. */
   readonly variants?: readonly WarmVariant[];
+  /** Only this part of the scene, lit as the scene is; omitted, all of it. */
+  readonly only?: Object3D;
   /** The shadow pass's depth programs, for every caster in the scene, seen or not. */
   readonly shadows?: boolean;
   /**
@@ -376,7 +378,8 @@ export class ShaderWarmup {
 
   private start(): void {
     this.startedFlag = true;
-    const queue = buildQueue(this.scene);
+    const root = this.options.only ?? this.scene;
+    const queue = buildQueue(root);
     this.slicesTotal = queue.length;
     for (const node of queue) {
       this.jobs.push(() => {
@@ -391,7 +394,7 @@ export class ShaderWarmup {
     if (this.options.ink) {
       this.jobs.push(() => {
         const objects: Object3D[] = [];
-        this.scene.traverse((object) => objects.push(object));
+        root.traverse((object) => objects.push(object));
         inkPassOf(this.renderer).warm(this.renderer, objects, this.scene, this.camera);
       });
     }
@@ -399,7 +402,7 @@ export class ShaderWarmup {
       this.jobs.push(() => {
         // Every caster in one walk — no GL calls, so cheap — then their depth
         // programs a slice at a time, like the materials'.
-        const proxies = depthProxies(this.scene, this.camera, this.renderer.shadowMap.type === VSMShadowMap, this.options.casters);
+        const proxies = depthProxies(root, this.camera, this.renderer.shadowMap.type === VSMShadowMap, this.options.casters);
         for (let i = 0; i < proxies.length; i += MAX_MESHES_PER_SLICE) {
           const chunk = proxies.slice(i, i + MAX_MESHES_PER_SLICE);
           this.jobs.push(() => this.underEachLighting(() => this.compileDepth(chunk)));

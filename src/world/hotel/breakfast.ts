@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Mesh, type Group } from 'three';
-import { createBreakfastBowl, type BreakfastKind } from '../../art/models/hotelAssets';
+import { createBreakfastBowl, type BreakfastKind, type HotelKit } from '../../art/models/hotelAssets';
 import { simplifyWithin } from '../../core/instancedLod';
 import { solid } from '../../art/style/materials';
 import { foods } from '../../entities/food';
@@ -18,8 +18,8 @@ export interface Breakfast {
   eaten(spoonfuls: number): void;
 }
 
-export function layBreakfast(kind: BreakfastKind): Breakfast {
-  const { root } = createBreakfastBowl(kind);
+export function layBreakfast(shared: HotelKit, kind: BreakfastKind): Breakfast {
+  const { root } = createBreakfastBowl(shared, kind);
   const inIt: Mesh[] = [];
   root.traverse((part) => {
     if (part instanceof Mesh && !part.name.endsWith('-bowl')) inIt.push(part);

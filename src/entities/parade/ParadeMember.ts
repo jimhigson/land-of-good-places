@@ -730,13 +730,14 @@ export class ParadeMember {
   /** Scratch: the recline as a turn, composed onto the seat's. */
   private readonly recline = new Quaternion();
 
-  constructor(uid: string, item: ShopItem) {
+  /** `model`: a fresh one of `item`'s, which only its parade can say is here. */
+  constructor(uid: string, item: ShopItem, model: AssetHandle) {
     this.uid = uid;
     this.itemId = item.id;
     this.kind = item.kind;
     this.displayName = item.displayName;
 
-    this.handle = item.model();
+    this.handle = model;
     this.root = this.handle.root;
     this.root.name = `parade:${uid}`;
 

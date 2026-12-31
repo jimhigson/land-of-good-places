@@ -14,7 +14,7 @@ const _screen = new Vector3();
 const _join = new Vector3();
 /** Scratch for {@link Parade.nearestRiderBody}, so a per-frame call allocates nothing. */
 const SLIDE_BODY_BOX = new Box3();
-import { modelReady, shopItem, type ShopItem } from '../../world/building/shops/catalogue';
+import { shopItem, type ShopItem } from '../../world/building/shops/catalogue';
 import type { LazyPart } from '../../world/LazyPart';
 import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
 import type { PetOutfit } from '../../state/types';
@@ -2020,11 +2020,12 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
       if (!catalogue) continue;
       // A companion whose body is a lazy file (Keeb-Kerb's) joins once it has
       // loaded, never as a stand-in: a member is measured once, as built.
-      if (!modelReady(catalogue)) {
+      const model = catalogue.model();
+      if (!model) {
         this.joinOnceLoaded(catalogue);
         continue;
       }
-      const member = new ParadeMember(item.uid, catalogue);
+      const member = new ParadeMember(item.uid, catalogue, model);
       // Never put down on the railway: asked as it stands when it is put down,
       // so a `keepOff` given after it joined holds too.
       member.unseen = () => this.offScreen(member.root.position);

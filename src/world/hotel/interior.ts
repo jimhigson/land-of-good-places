@@ -1,4 +1,4 @@
-import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type PlacedDoorFrame } from '../../art/models/doorFrames';
+import { buildDoorFrame, doorFrameSolid, drawnClearOfFrame, type DoorFrameKit, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import {
   BoxGeometry,
   type PerspectiveCamera,
@@ -69,6 +69,8 @@ import {
   createLandingNosing,
   createPetBed,
   createPetBowl,
+  HOTEL_SHARED_GLB,
+  type HotelKit,
   createReceptionDesk,
   createStraightStaircase,
   createYoursDoor,
@@ -89,7 +91,7 @@ import {
   type BreakfastKind,
   type SlidingDoorsHandle,
 } from '../../art/models/hotelAssets';
-import { petBedFit } from './petBedFit';
+import { petBedFit, type PetBedFit } from './petBedFit';
 import { createRipikaStatue, type RipikaStatueHandle } from '../../art/models/ripikaStatue';
 import { dressForSeason, measurePetFit, outfitToDraw, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
@@ -352,8 +354,8 @@ function petStatue(kind: PetKind): { model: Group; top: number; footprint: numbe
  * hand" trap CLAUDE.md opens with, so this is derived from `layout.ts`'s own
  * {@link petBedPitch} rather than typed.
  */
-function petBedtimeRunUp(): number {
-  return petBedPitch() / 2;
+function petBedtimeRunUp(bed: PetBedFit): number {
+  return petBedPitch(bed) / 2;
 }
 
 /**
@@ -812,7 +814,7 @@ const FACE_ON_VIEW = { yaw: 0.3, pitch: 0.08 } as const;
 
 /** A chip's picture of a breakfast: the very bowl she is served (`ui/thingIcon.ts`). */
 function breakfastThing(kind: BreakfastKind): ModelThing {
-  return { kind: 'model', id: `hotel:breakfast:${kind}`, build: () => createBreakfastBowl(kind), view: { yaw: 0.4, pitch: 0.55 } };
+  return { kind: 'model', id: `hotel:breakfast:${kind}`, body: HOTEL_SHARED_GLB, build: () => HOTEL_SHARED_GLB.loaded && createBreakfastBowl(HOTEL_SHARED_GLB.loaded, kind), view: { yaw: 0.4, pitch: 0.55 } };
 }
 
 /** The three breakfasts, exactly as Eleri listed them. */
@@ -1422,13 +1424,20 @@ export class HotelInterior {
   /** The hotel's own light rig — kept as a field so a nap can dim it. */
   private readonly lighting: HotelLighting;
 
+  private readonly frames: DoorFrameKit;
+  private readonly kit: HotelKit;
+
   constructor(
     physics: Physics,
     controls: InteriorControls,
     connectors: LevelConnectors,
     deps: HotelDeps,
     shared: HotelShared,
+    frames: DoorFrameKit,
+    kit: HotelKit,
   ) {
+    this.frames = frames;
+    this.kit = kit;
     // The inside kit's parts join `hotelAssets.ts`'s table before any piece
     // of furniture is built — see `hotelInsideKit.ts`.
     loadHotelInsideKit();
@@ -3049,7 +3058,7 @@ export class HotelInterior {
 
   /** A bowl on the table in front of a chair. */
   private layAt(chair: Chair, kind: BreakfastKind): Breakfast {
-    const breakfast = layBreakfast(kind);
+    const breakfast = layBreakfast(this.kit, kind);
     breakfast.root.position.set(chair.x + Math.sin(chair.facing) * BOWL_REACH, TABLE_TOP, chair.z + Math.cos(chair.facing) * BOWL_REACH);
     this.hotelRoot.add(breakfast.root);
     return breakfast;
@@ -3127,7 +3136,7 @@ export class HotelInterior {
     }
     const petBowl = this.feast?.petBowl ?? new Group();
     if (!this.feast) {
-      petBowl.add(createPetBowl().root);
+      petBowl.add(createPetBowl(this.kit).root);
       this.hotelRoot.add(pet.root, petBowl);
     }
     petBowl.position.set(
@@ -3517,7 +3526,7 @@ export class HotelInterior {
     // looks through — so a child can see where the door is.
     const exitGap = room === LOBBY ? room.gaps.south : undefined;
     if (exitGap) {
-      const frame = buildDoorFrame('hotel', { minX: exitGap[0], maxX: exitGap[1], z: room.halfZ, floorY: 0 });
+      const frame = buildDoorFrame(this.frames, 'hotel', { minX: exitGap[0], maxX: exitGap[1], z: room.halfZ, floorY: 0 });
       shell.add(frame.group);
       this.lobbyExitFrame = { frame, solid: doorFrameSolid(this.physics, frame), originX: room.originX, originZ: room.originZ, originY: 0 };
     }
@@ -5163,7 +5172,7 @@ export class HotelInterior {
   private dressPetBeds(shell: Group): void {
     const companions = this.ownedCompanions();
     for (const bedIndex of [0, 1, 2] as const) {
-      for (const [index, slot] of petBedSlots(companions.length, bedIndex).entries()) {
+      for (const [index, slot] of petBedSlots(petBedFit(this.kit), companions.length, bedIndex).entries()) {
         const companion = companions[index];
         if (companion === undefined) continue;
         this.placePetBed(shell, slot.x, slot.z, bedIndex, companion.uid);
@@ -5183,8 +5192,8 @@ export class HotelInterior {
     // bolster (1.35 m) and works out the factor. Every number below comes off
     // the handle it hands back, so the bed a child sees, the platform she
     // bounces on and the height a companion sleeps at are one measurement.
-    const fit = petBedFit();
-    const bed = createPetBed(fit.scale);
+    const fit = petBedFit(this.kit);
+    const bed = createPetBed(this.kit, fit.scale);
     // Solid and standable, like every other flat-topped prop now — QA
     // found it walk-through, and a pet bed is a cushion, which is a thing
     // a child may absolutely bounce onto.
@@ -5205,7 +5214,7 @@ export class HotelInterior {
       spot: {
         runUpX: SUITE.originX + x,
         runUpY: 0,
-        runUpZ: SUITE.originZ + z + petBedtimeRunUp(),
+        runUpZ: SUITE.originZ + z + petBedtimeRunUp(petBedFit(this.kit)),
         cushionX: SUITE.originX + x,
         cushionZ: SUITE.originZ + z,
         cushionTop: bed.cushionTop,
@@ -5436,7 +5445,7 @@ export class HotelInterior {
       glyphs: this.makeNapGlyphSet(0x50a1, 'hotel.napGlyph.player'),
     });
 
-    const fit = petBedFit();
+    const fit = petBedFit(this.kit);
     this.petBedRoster.forEach((bed, index) => {
       const worldX = SUITE.originX + bed.x;
       const worldZ = SUITE.originZ + bed.z;
@@ -6036,7 +6045,7 @@ export class HotelInterior {
     for (let i = 0; i < count; i += 1) {
       const food = BREAKFASTS[i % BREAKFASTS.length];
       if (!food) continue;
-      const bowl = createBreakfastBowl(food.kind);
+      const bowl = createBreakfastBowl(this.kit, food.kind);
       bowl.root.position.set(
         x - length / 2 + 0.9 + (i / (count - 1)) * (length - 1.8),
         BUFFET_TOP,
@@ -6347,7 +6356,7 @@ export class HotelInterior {
     beam.name = 'hotel.discoBeam';
     beam.position.set(x, y + 0.08, z);
     shell.add(beam);
-    const ball = createDiscoBall();
+    const ball = createDiscoBall(this.kit);
     const spin = new Group();
     spin.position.set(x, y, z);
     spin.scale.setScalar(scale);
@@ -6427,7 +6436,7 @@ export class HotelInterior {
     // TABLE_TOP: a jump onto the breakfast table works, and should.
     this.props.place(shell, room, table.root, { x, z, spin, radius: 0.6, top: TABLE_TOP });
     BREAKFASTS.forEach((food, index) => {
-      const bowl = createBreakfastBowl(food.kind);
+      const bowl = createBreakfastBowl(this.kit, food.kind);
       // Turned so that neither chair has one where its own bowl goes.
       const angle = (index / BREAKFASTS.length) * Math.PI * 2 - spin;
       bowl.root.position.set(x + Math.cos(angle) * 0.3, 0.74, z + Math.sin(angle) * 0.3);

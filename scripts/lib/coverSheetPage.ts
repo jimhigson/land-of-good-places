@@ -10,8 +10,12 @@ import { WebGLRenderer } from 'three';
 import { PALETTE } from '../../src/core/palette';
 import { ART } from '../../src/art/style/artPalette';
 import { COVER_COLUMNS, COVER_TILE_HEIGHT as TH, COVER_TILE_WIDTH as TW } from '../../src/art/models/displayBookPlan';
+import { HOTEL_SHARED_GLB } from '../../src/art/models/hotelAssets';
+import { TOY_BALLOONS_GLB } from '../../src/art/models/balloons';
+import { REPTILE_CREATURES_GLB } from '../../src/art/models/reptileCreaturesAssets';
+import { loadLook } from '../../src/entities/kidDressing';
 import { BOOKS, type LibraryBook } from '../../src/world/library/books';
-import { renderPicture, type ReaderLook } from '../../src/world/library/reader/pagePictures';
+import { renderPicture, type PictureModels, type ReaderLook } from '../../src/world/library/reader/pagePictures';
 
 const css = (hex: number): string => `#${hex.toString(16).padStart(6, '0')}`;
 const WHITE = 8;
@@ -46,7 +50,7 @@ function cutOut(canvas: HTMLCanvasElement): { x: number; y: number; w: number; h
   return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
-function paintCover(renderer: WebGLRenderer, book: LibraryBook, look: ReaderLook): HTMLCanvasElement {
+function paintCover(renderer: WebGLRenderer, book: LibraryBook, look: ReaderLook, models: PictureModels): HTMLCanvasElement {
   const tile = document.createElement('canvas');
   tile.width = TW;
   tile.height = TH;
@@ -60,7 +64,7 @@ function paintCover(renderer: WebGLRenderer, book: LibraryBook, look: ReaderLook
   ctx.fill();
   // No ground: the hill it would stand on fills the picture from edge to edge.
   const { ground: _ground, ...picture } = book.titlePicture;
-  const { canvas } = renderPicture(renderer, picture, look);
+  const { canvas } = renderPicture(renderer, picture, look, models);
   const box = cutOut(canvas);
   const scale = Math.min((TW * 0.86) / box.w, (TH * 0.8) / box.h);
   ctx.imageSmoothingQuality = 'high';
@@ -103,7 +107,9 @@ function paintRead(bright: HTMLCanvasElement): HTMLCanvasElement {
 }
 
 /** The whole sheet as a WebP, base64, and what `displayBook.ts` needs to read it. */
-export function paintCoverSheet(look: ReaderLook): { readonly webp: string; readonly rows: number; readonly whiteShare: number } {
+export async function paintCoverSheet(look: ReaderLook): Promise<{ readonly webp: string; readonly rows: number; readonly whiteShare: number }> {
+  const [toys, creatures, hotel] = await Promise.all([TOY_BALLOONS_GLB.load(), REPTILE_CREATURES_GLB.load(), HOTEL_SHARED_GLB.load(), loadLook(look)]);
+  const models = { toys, creatures, hotel };
   const rows = Math.ceil(BOOKS.length / COVER_COLUMNS);
   const sheet = document.createElement('canvas');
   sheet.width = TW * COVER_COLUMNS * 2;
@@ -115,7 +121,7 @@ export function paintCoverSheet(look: ReaderLook): { readonly webp: string; read
   for (const [i, book] of BOOKS.entries()) {
     const x = (i % COVER_COLUMNS) * TW;
     const y = Math.floor(i / COVER_COLUMNS) * TH;
-    const bright = paintCover(renderer, book, look);
+    const bright = paintCover(renderer, book, look, models);
     ctx.drawImage(bright, x, y);
     ctx.drawImage(paintRead(bright), x + sheet.width / 2, y);
   }

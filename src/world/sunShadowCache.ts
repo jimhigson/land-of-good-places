@@ -179,6 +179,8 @@ interface Entry {
   /** Flags saved while a pass hides it. */
   savedCast: boolean;
   savedReceive: boolean;
+  /** Whether it cast a shadow when last looked at: one fading in begins to half way (`ModelFade`). */
+  casts: boolean;
 }
 
 /** What the last frame did, for `?perf=1`, checks and the PR's measurements. */
@@ -658,6 +660,7 @@ export class SunShadowCache {
         seen: 0,
         savedCast: false,
         savedReceive: false,
+        casts: false,
       };
       this.entries.set(object, entry);
       this.snapshot(object, entry);
@@ -703,7 +706,7 @@ export class SunShadowCache {
   }
 
   private changed(object: Object3D, entry: Entry): boolean {
-    if (deformsInShader(object)) return true;
+    if (deformsInShader(object) || object.castShadow !== entry.casts) return true;
     const m = object.matrixWorld.elements;
     const s = entry.matrix;
     for (let i = 0; i < 16; i++) if (m[i] !== s[i]) return true;
@@ -742,6 +745,7 @@ export class SunShadowCache {
   }
 
   private snapshot(object: Object3D, entry: Entry): void {
+    entry.casts = object.castShadow;
     entry.matrix.set(object.matrixWorld.elements);
     const mesh = object as Mesh;
     const geometry = (mesh.geometry as BufferGeometry | undefined) ?? null;

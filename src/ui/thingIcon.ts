@@ -1,10 +1,11 @@
+import { lookParts } from '../entities/kidDressing';
 import { iconEl, iconSvg, type IconName } from '../core/icons';
 import { Color, Group, Mesh, WebGLRenderer, type Object3D } from 'three';
 import { hasWalk, type AssetHandle } from '../art/style/asset';
 import { ART } from '../art/style/artPalette';
 import { disposeTree, toonMaterial } from '../art/style/materials';
 import { buildBackpacks } from '../art/models/backpacks';
-import { balloonKindFromItemId, createBalloon } from '../art/models/balloons';
+import { balloonKindFromItemId, createBalloon, TOY_BALLOONS_GLB } from '../art/models/balloons';
 import { createGlasses, GLASSES_GLB } from '../art/models/glasses';
 import { createKid, type KidHandle } from '../art/models/kid';
 import { shirtFront } from '../art/models/shirts';
@@ -248,8 +249,9 @@ export function thingIconHtml(
   const url = thing ? (cachedOnly ? (pictures.get(cacheKey(thing, size)) ?? null) : picture(thing, size)) : null;
   if (url === 'wait') {
     // Text cannot fill itself in later: the drawn stand-in this time, and the body is
-    // fetched so the next time this is drawn it is the picture.
-    if (thing) loadBodies(thing)?.catch(() => undefined);
+    // fetched so the next time this is drawn it is the picture. Quietly: nobody is
+    // waiting, and the character creator's glasses would otherwise hold up the park.
+    if (thing) loadBodies(thing, true)?.catch(() => undefined);
   } else if (url !== null) {
     return `<span class="thing-icon" aria-hidden="true"><img alt="" src="${url}"></span>`;
   }
@@ -269,20 +271,51 @@ export function thingIconPicture(thing: IconThing, size: IconSize = 'small'): st
   return url;
 }
 
+/** Told whether its element is in view, once the page is laid out and at every change. */
+const whenSeen = new WeakMap<Element, (seen: boolean) => void>();
+let watching: IntersectionObserver | null = null;
+
+/**
+ * Calls `told` with whether `element` is in view now, and again at every
+ * change, until it is let go of. Without an `IntersectionObserver`, it is.
+ */
+function watch(element: Element, told: (seen: boolean) => void): () => void {
+  if (typeof IntersectionObserver === 'undefined') {
+    told(true);
+    return () => undefined;
+  }
+  const observer = (watching ??= new IntersectionObserver((entries) => {
+    for (const { target, isIntersecting } of entries) whenSeen.get(target)?.(isIntersecting);
+  }));
+  whenSeen.set(element, told);
+  observer.observe(element);
+  return () => {
+    whenSeen.delete(element);
+    observer.unobserve(element);
+  };
+}
+
 function fill(element: HTMLElement, thing: IconThing | null, fallback: IconName, size: IconSize): void {
   const url = thing ? picture(thing, size) : null;
-  const loading = url === 'wait' && thing ? loadBodies(thing) : null;
-  if (loading) {
+  if (url === 'wait' && thing) {
     element.classList.add('thing-icon--waiting');
-    loading
-      .then(() => {
-        element.classList.remove('thing-icon--waiting');
-        fill(element, thing, fallback, size);
-      })
-      .catch(() => {
-        element.classList.remove('thing-icon--waiting');
-        fill(element, null, fallback, size);
-      });
+    let done = false;
+    const finish = (what: IconThing | null): void => {
+      if (done) return;
+      done = true;
+      letGo();
+      element.classList.remove('thing-icon--waiting');
+      fill(element, what, fallback, size);
+    };
+    // On a tab she has not opened, nobody is waiting for it.
+    const letGo = watch(element, (seen) => {
+      (loadBodies(thing, !seen) ?? Promise.resolve()).then(
+        () => finish(thing),
+        () => {
+          if (seen) finish(null);
+        },
+      );
+    });
     return;
   }
   element.replaceChildren();
@@ -361,28 +394,17 @@ function holdsAMesh(part: Object3D): boolean {
  */
 function unloadedBodies(thing: IconThing): LazyPart<unknown>[] {
   if (thing.kind === 'model') return thing.body && thing.body.loaded === null ? [thing.body] : [];
-  const items =
-    thing.kind === 'item' || thing.kind === 'petHead'
-      ? [thing.item]
-      : thing.kind === 'kid'
-        ? [thing.look.hatId, thing.look.keychainId].map((id) => (id ? shopItem(id) : null))
-        : thing.kind === 'kidHead'
-          ? [thing.look.hatId ? shopItem(thing.look.hatId) : null]
-          : [];
-  const bodies: LazyPart<unknown>[] = [];
-  for (const item of items) if (item && !modelReady(item) && item.body) bodies.push(item.body);
-  // Glasses are a chunk of their own (`GLASSES_GLB`): a picture drawn before
-  // it lands would show an empty face, and be kept.
-  const wearsGlasses =
-    thing.kind === 'glasses' || ((thing.kind === 'kid' || thing.kind === 'kidHead') && thing.look.glasses !== null);
-  if (wearsGlasses && GLASSES_GLB.loaded === null) bodies.push(GLASSES_GLB);
-  return bodies;
+  if (thing.kind === 'kid') return lookParts(thing.look);
+  if (thing.kind === 'kidHead') return lookParts({ ...thing.look, keychainId: '' });
+  if (thing.kind === 'glasses') return GLASSES_GLB.loaded === null ? [GLASSES_GLB] : [];
+  if (thing.kind !== 'item' && thing.kind !== 'petHead') return [];
+  return thing.item.body && !modelReady(thing.item) ? [thing.item.body] : [];
 }
 
-/** Fetches what {@link unloadedBodies} names, or `null` when nothing is outstanding. */
-function loadBodies(thing: IconThing): Promise<unknown> | null {
+/** Fetches what {@link unloadedBodies} names, `quiet`ly when nobody is waiting for it, or `null` when nothing is outstanding. */
+function loadBodies(thing: IconThing, quiet = false): Promise<unknown> | null {
   const bodies = unloadedBodies(thing);
-  return bodies.length > 0 ? Promise.all(bodies.map((body) => body.load())) : null;
+  return bodies.length > 0 ? Promise.all(bodies.map((body) => body.load(quiet))) : null;
 }
 
 /**
@@ -459,7 +481,11 @@ export function warmIcons(budgetMs: number): boolean {
   while (warmQueue.length > 0 && performance.now() - started < budgetMs) {
     const next = warmQueue.shift();
     if (typeof next === 'function') next();
-    else if (next) picture(next, 'small');
+    else if (next && picture(next, 'small') === 'wait') {
+      // Asked for again behind the next cover, and what it is drawn with is fetched for then.
+      warmQueued.delete(cacheKey(next, 'small'));
+      loadBodies(next, true)?.catch(() => undefined);
+    }
   }
   return warmQueue.length > 0;
 }
@@ -550,11 +576,13 @@ interface Model {
 /** A fresh model of `thing`, to draw once and throw away. */
 function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' | 'shirt' }>): Model | null {
   const whole = (handle: PictureModel): Model => ({ handle, drawn: handle.root });
+  const orNone = (handle: PictureModel | null): Model | null => handle && whole(handle);
   switch (thing.kind) {
     case 'item':
-      return whole(itemModel(thing.item, thing.colour));
+      return orNone(itemModel(thing.item, thing.colour));
     case 'petHead': {
       const pet = thing.item.model();
+      if (!pet) return null;
       // Keeb-Kerb's figure is drawn all of a piece, and its `head` is an empty joint.
       return { handle: pet, drawn: hasWalk(pet) && holdsAMesh(pet.head) ? pet.head : pet.root };
     }
@@ -566,10 +594,8 @@ function modelFor(thing: Exclude<IconThing, { readonly kind: 'facePaint' | 'shir
       return whole(backpackModel(thing.backpack, thing.colour));
     case 'kid':
       return whole(createKidWithLook(thing.look));
-    case 'model': {
-      const handle = thing.build();
-      return handle ? whole(handle) : null;
-    }
+    case 'model':
+      return orNone(thing.build());
     case 'kidHead': {
       // Her, built as she looks by the one builder every picture of her uses,
       // and only her head drawn — with all of her hair and the hat on it.
@@ -641,9 +667,9 @@ function backpackModel(kind: BackpackKind, colour: number = ART.kidBackpack): As
  * shelf string is a metre of thread under a balloon a third of that, so a
  * picture of the whole thing is mostly string and the balloon is a dot.
  */
-function itemModel(item: ShopItem, colour?: number | null): AssetHandle {
+function itemModel(item: ShopItem, colour?: number | null): AssetHandle | null {
   const balloon = item.kind === 'balloon' ? balloonKindFromItemId(item.id) : null;
-  if (balloon) return createBalloon(balloon, { includeString: false });
+  if (balloon) return TOY_BALLOONS_GLB.loaded && createBalloon(TOY_BALLOONS_GLB.loaded, balloon, { includeString: false });
   return item.model(colour);
 }
 

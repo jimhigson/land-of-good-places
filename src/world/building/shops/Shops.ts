@@ -1,3 +1,4 @@
+import type { ToyBalloons } from '../../../art/models/balloons';
 import { Group, Vector3, type Mesh, type Object3D } from 'three';
 import { PALETTE } from '../../../core/palette';
 import { createKeeper, type KeeperHandle } from '../../../art/models/keeper';
@@ -229,7 +230,8 @@ export class Shops {
       detail.name = `shop-detail:${unit.id}`;
 
       const worn = itemsForShop(unit.id as ShopId).find((item) => item.id === skin.wears);
-      const keeper = createKeeper({ look: KEEPER_LOOKS[unit.id as ShopId], speaks: true, leftHandUp: skin.holdsBunch ?? false, ...(worn && { hat: joinedGood(worn.model().root) }) });
+      const hat = worn?.model();
+      const keeper = createKeeper({ look: KEEPER_LOOKS[unit.id as ShopId], speaks: true, leftHandUp: skin.holdsBunch ?? false, ...(hat && { hat: joinedGood(hat.root) }) });
       const at = keeperAt(unit.id);
       keeper.root.position.copy(at);
       // They are in metres, and their stall is not.
@@ -286,8 +288,10 @@ export class Shops {
    * (`castleInterior.ts`), since their model is fetched as she comes to the
    * castle, not at the park's start.
    */
-  furnish({ buildKiosk, buildUnder }: Pick<typeof KioskModule, 'buildKiosk' | 'buildUnder'>, { buildFitout }: Pick<typeof FitoutsModule, 'buildFitout'>): void {
+  furnish({ buildKiosk, buildUnder }: Pick<typeof KioskModule, 'buildKiosk' | 'buildUnder'>, { buildFitout }: Pick<typeof FitoutsModule, 'buildFitout'>, toys: ToyBalloons): void {
+    this.held?.bunch.furnish(toys);
     for (const { unit, detail, faces, stall } of this.shops) {
+      stall.furnish();
       const kiosk = buildKiosk(unit, faces);
       leaveTheShadowPass(kiosk);
       detail.parent!.add(kiosk);

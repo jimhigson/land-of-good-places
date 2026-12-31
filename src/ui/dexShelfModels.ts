@@ -6,7 +6,7 @@ import { addOutline, solid, toonMaterial } from '../art/style/materials';
 import { AXOLOTL_PINK, createAxolotl } from '../art/models/axolotl';
 import type { AssetHandle } from '../art/style/asset';
 import { FLOWER_HEX, type FlowerColour, type Secret } from '../state';
-import { modelReady, type ShopItem } from '../world/building/shops/catalogue';
+import type { ShopItem } from '../world/building/shops/catalogue';
 import type { LibraryBook } from '../world/library/books';
 
 /**
@@ -37,7 +37,8 @@ export type ShelfThing =
 export function shelfModel(thing: ShelfThing): AssetHandle | null | 'wait' {
   switch (thing.kind) {
     case 'item': {
-      if (modelReady(thing.item)) return thing.item.model();
+      const made = thing.item.model();
+      if (made) return made;
       thing.item.body?.load().catch(() => undefined);
       return 'wait';
     }

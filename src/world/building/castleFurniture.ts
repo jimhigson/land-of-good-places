@@ -3,7 +3,7 @@ import { BoxGeometry, Group, Mesh, type Object3D } from 'three';
 import { PALETTE } from '../../art/style/bridge';
 import { addOutline, toonMaterial, solid } from '../../art/style/materials';
 import { INTERIOR_HALF_X, INTERIOR_HALF_Z, PARADE_MEMBER_RADIUS } from '../../core/constants';
-import { createPetBowl } from '../../art/models/hotelAssets';
+import { createPetBowl, type HotelKit } from '../../art/models/hotelAssets';
 import {
   CASTLE_ARMOUR_TOP,
   CASTLE_BENCH_HALF_LENGTH,
@@ -1062,7 +1062,7 @@ export function greatHallPetPlaces(deck: number): readonly PetPlace[] {
  * is built on; a second castle-flavoured pet bowl would be a second thing to
  * keep in step and would look, at this camera, exactly the same.
  */
-function petTable(x: number, z: number, places: readonly PetPlace[]): Object3D[] {
+function petTable(kit: HotelKit, x: number, z: number, places: readonly PetPlace[]): Object3D[] {
   const out: Object3D[] = [];
 
   const top = new BoxGeometry(PET_TABLE_HALF_X * 2, PET_TABLE_PLANK, PET_TABLE_HALF_Z * 2);
@@ -1092,7 +1092,7 @@ function petTable(x: number, z: number, places: readonly PetPlace[]): Object3D[]
   // One bowl per place, laid on the table's measured top in front of whoever
   // is standing there — never a second list of bowl positions.
   for (const place of places) {
-    const bowl = createPetBowl();
+    const bowl = createPetBowl(kit);
     bowl.root.position.set(
       towards(place.x, x, PET_TABLE_HALF_X - PET_BOWL_INSET),
       GREAT_HALL_PET_TABLE_TOP,
@@ -1198,7 +1198,7 @@ export function footprintSolid(
  * inside `check:castle`'s prop assertions for free — they walk the built group
  * and ask nothing about what a prop *is*.
  */
-export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
+export function dressGreatHall(deck: number, floor: Group, kit: HotelKit): CastleDecorSolid[] {
   const plan = greatHallPlan(deck);
   if (!plan) return [];
   const solids: CastleDecorSolid[] = [];
@@ -1260,7 +1260,7 @@ export function dressGreatHall(deck: number, floor: Group): CastleDecorSolid[] {
   // else — and from the same `greatHallPetPlaces` the parade is handed, so
   // every bowl has an animal in front of it.
   const pets = greatHallPetTable(deck);
-  if (pets) group.add(...petTable(pets.x, pets.z, greatHallPetPlaces(deck)));
+  if (pets) group.add(...petTable(kit, pets.x, pets.z, greatHallPetPlaces(deck)));
 
   // A bench by the fire, where `castleDecor.ts` has already put the cat and the
   // woodpile. Its Z comes from the hearth's own constant, so it cannot end up

@@ -13,12 +13,12 @@
  * the committed file again and compare the shipped modules to it byte for byte.
  *
  * Only the shape of glTF the Artist's exports have is accepted — root nodes,
- * each a mesh at a translation, no materials, textures, skins, animations or
- * cameras — and anything else throws, so a richer export is a loud failure here
+ * each a mesh at a translation, with or without a material and its pictures, no
+ * skins, animations or cameras — and anything else throws, so a richer export is a loud failure here
  * rather than a quietly dropped part.
  */
 
-interface GltfJson {
+export interface GltfJson {
   asset: unknown;
   scene?: number;
   scenes: { name?: string; nodes: number[] }[];
@@ -27,15 +27,19 @@ interface GltfJson {
   accessors: { bufferView?: number; [key: string]: unknown }[];
   bufferViews: { buffer: number; byteOffset?: number; byteLength: number; [key: string]: unknown }[];
   buffers: { byteLength: number }[];
+  materials?: { [key: string]: unknown }[];
+  textures?: { sampler?: number; source?: number; extensions?: Record<string, { source: number }> }[];
+  images?: { bufferView: number; [key: string]: unknown }[];
+  samplers?: unknown[];
   [key: string]: unknown;
 }
 
 const GLB_MAGIC = 0x46546c67;
 const CHUNK_JSON = 0x4e4f534a;
 const CHUNK_BIN = 0x004e4942;
-const KNOWN_KEYS = new Set(['asset', 'scene', 'scenes', 'nodes', 'meshes', 'accessors', 'bufferViews', 'buffers']);
+const KNOWN_KEYS = new Set(['asset', 'scene', 'scenes', 'nodes', 'meshes', 'accessors', 'bufferViews', 'buffers', 'materials', 'textures', 'images', 'samplers', 'extensionsUsed', 'extensionsRequired']);
 
-function readGlb(bytes: Uint8Array): { json: GltfJson; bin: Uint8Array } {
+export function readGlb(bytes: Uint8Array): { json: GltfJson; bin: Uint8Array } {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.getUint32(0, true) !== GLB_MAGIC) throw new Error('splitGlb: no glTF magic');
   const jsonLength = view.getUint32(12, true);
@@ -100,6 +104,47 @@ export function glbSubset(bytes: Uint8Array, keep: (name: string) => boolean): U
     accessorMap.set(old, index);
     return index;
   };
+  const materials: NonNullable<GltfJson['materials']> = [];
+  const textures: NonNullable<GltfJson['textures']> = [];
+  const images: NonNullable<GltfJson['images']> = [];
+  const materialMap = new Map<number, number>();
+  /** A picture used by two materials is copied for each: none here is. */
+  const textureIndex = (old: number): number => {
+    const source = json.textures?.[old];
+    if (!source) throw new Error(`splitGlb: no texture ${old}`);
+    const imageIndex = (oldImage: number): number => {
+      const image = json.images?.[oldImage];
+      if (!image) throw new Error(`splitGlb: no image ${oldImage}`);
+      images.push({ ...image, bufferView: viewIndex(image.bufferView) });
+      return images.length - 1;
+    };
+    textures.push({
+      ...source,
+      ...(source.source === undefined ? {} : { source: imageIndex(source.source) }),
+      ...(source.extensions === undefined ? {} : { extensions: Object.fromEntries(Object.entries(source.extensions).map(([key, value]) => [key, { ...value, source: imageIndex(value.source) }])) }),
+    });
+    return textures.length - 1;
+  };
+  /** `value` with every texture it names (`{ index }` under a key ending in `Texture`) copied and renumbered. */
+  const withTextures = (value: unknown): unknown => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, inner]) => {
+        const copy = withTextures(inner);
+        const named = key.endsWith('Texture') ? (copy as { index: number }) : null;
+        return [key, named ? { ...named, index: textureIndex(named.index) } : copy];
+      }),
+    );
+  };
+  const materialIndex = (old: number): number => {
+    const known = materialMap.get(old);
+    if (known !== undefined) return known;
+    const source = json.materials?.[old];
+    if (!source) throw new Error(`splitGlb: no material ${old}`);
+    materials.push(withTextures(source) as { [key: string]: unknown });
+    materialMap.set(old, materials.length - 1);
+    return materials.length - 1;
+  };
   const meshIndex = (old: number): number => {
     const known = meshMap.get(old);
     if (known !== undefined) return known;
@@ -108,9 +153,14 @@ export function glbSubset(bytes: Uint8Array, keep: (name: string) => boolean): U
     const copy = {
       ...source,
       primitives: source.primitives.map((primitive) => {
-        if ('material' in primitive || 'targets' in primitive) throw new Error(`splitGlb: mesh ${source.name} has a material or morph targets`);
+        if ('targets' in primitive) throw new Error(`splitGlb: mesh ${source.name} has morph targets`);
         const attributes = Object.fromEntries(Object.entries(primitive.attributes).map(([key, accessor]) => [key, accessorIndex(accessor)]));
-        return primitive.indices === undefined ? { ...primitive, attributes } : { ...primitive, attributes, indices: accessorIndex(primitive.indices) };
+        return {
+          ...primitive,
+          attributes,
+          ...(primitive.indices === undefined ? {} : { indices: accessorIndex(primitive.indices) }),
+          ...(typeof primitive['material'] === 'number' ? { material: materialIndex(primitive['material']) } : {}),
+        };
       }),
     };
     const index = meshes.length;
@@ -138,8 +188,16 @@ export function glbSubset(bytes: Uint8Array, keep: (name: string) => boolean): U
     accessors,
     bufferViews,
     buffers: [{ byteLength: binLength }],
+    ...(materials.length > 0 ? { materials, textures, images, samplers: json.samplers ?? [] } : {}),
+    ...Object.fromEntries(['extensionsUsed', 'extensionsRequired'].filter((key) => json[key] !== undefined).map((key) => [key, json[key]])),
   };
-  const jsonBytes = new TextEncoder().encode(JSON.stringify(out));
+  return writeGlb(out, chunks);
+}
+
+/** A `.glb` of `json` and its binary chunk, which is `chunks` in a row. */
+export function writeGlb(json: GltfJson, chunks: readonly Uint8Array[]): Uint8Array {
+  const binLength = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(json));
   const jsonPadded = pad4(jsonBytes.length);
   const total = 12 + 8 + jsonPadded + 8 + binLength;
   const result = new Uint8Array(total);

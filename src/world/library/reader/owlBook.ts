@@ -1,3 +1,4 @@
+import type { PictureModels } from './pagePictures';
 import { BufferGeometry, Group, Mesh, PlaneGeometry, type BufferAttribute, type MeshToonMaterial, type Camera, type Scene, type Texture, type WebGLRenderer } from 'three';
 import { bakeModel, bakedBodyMaterial } from '../../../art/style/bake';
 import { ViewWarmup } from '../../../core/viewWarmup';
@@ -69,14 +70,14 @@ export class OwlBook {
   private readonly book: LibraryBook;
   private readonly warm: () => boolean;
 
-  constructor(renderer: WebGLRenderer, book: LibraryBook, warm: () => boolean, scene: Scene, camera: () => Camera) {
+  constructor(renderer: WebGLRenderer, models: PictureModels, book: LibraryBook, warm: () => boolean, scene: Scene, camera: () => Camera) {
     this.renderer = renderer;
     this.warmup = new ViewWarmup(renderer);
     this.scene = scene;
     this.camera = camera;
     this.book = book;
     this.warm = warm;
-    this.artist = new PageArtist(renderer);
+    this.artist = new PageArtist(renderer, models);
     this.textures = bookFaces(book).map(() => null);
 
     const cover = createReaderCover(PALETTE[book.cover]).root;

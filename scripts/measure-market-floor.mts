@@ -25,6 +25,7 @@
  */
 import './headless-canvas.mjs';
 import { Box3, Group, InstancedMesh, Matrix4, Vector3, type Object3D } from 'three';
+import { hotelKit } from './lib/lateModels.mts';
 import { INTERIOR_HALF_X, INTERIOR_HALF_Z, PLAYER_RADIUS } from '../src/core/constants.ts';
 import {
   BUILDING_SHAFTS,
@@ -84,7 +85,7 @@ boxes.push({
 
 // The great hall, measured off the furniture that was actually built.
 const hall = new Group();
-dressGreatHall(0, hall);
+dressGreatHall(0, hall, hotelKit());
 let hallBoxes = 0;
 const walk = (object: Object3D): void => {
   if (object instanceof InstancedMesh) {

@@ -1,3 +1,4 @@
+import type { HotelKit } from '../../art/models/hotelAssets';
 import {
   BoxGeometry,
   BufferGeometry,
@@ -89,7 +90,7 @@ export function castleDecorGroupName(deck: number): string {
   return `castle-decor-${deck}`;
 }
 
-export function dressCastle(deck: number, floor: Group): CastleDecorSolid[] {
+export function dressCastle(deck: number, floor: Group, kit: HotelKit): CastleDecorSolid[] {
   if (deck >= TOP_DECK) return dressRoofGarden(deck, floor);
   const solids: CastleDecorSolid[] = [];
 
@@ -130,7 +131,7 @@ export function dressCastle(deck: number, floor: Group): CastleDecorSolid[] {
   // armour and the chest (#368). Inside this group on purpose: `check:castle`'s
   // prop assertions walk what `dressCastle` builds, so everything placed there
   // is measured for free and nothing has to remember to add it.
-  solids.push(...dressGreatHall(deck, group));
+  solids.push(...dressGreatHall(deck, group, kit));
 
   const hole = mouseHole(deck, anchors);
   if (hole) group.add(hole);
