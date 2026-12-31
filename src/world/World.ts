@@ -39,6 +39,7 @@ import type { Spray } from './weather/sprayBow';
 import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
 import { LAMPS_TAKE, oneLook } from '../core/oneLight';
+import { castLampShadows, type Figure } from './lampShadows';
 import { clamp } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
 import { Fireflies } from './Fireflies';
@@ -1164,6 +1165,13 @@ export class World implements GameSystem {
     if (this.parade) yield* this.parade.standing();
   }
 
+  /** Everybody whose shadow a street lamp casts, and their size beside a child's. */
+  private *figures(): Iterable<Figure> {
+    if (this.her) yield { at: this.her.position, size: 1 };
+    for (const child of this.npcs.children) if (child.onOwnFeet) yield { at: child.position, size: 1 };
+    if (this.parade) for (const at of this.parade.standing()) yield { at, size: 0.5 };
+  }
+
   /**
    * **Is the player in an interior — any interior?**
    *
@@ -1260,6 +1268,7 @@ export class World implements GameSystem {
     this.lampsOn = Math.abs(this.dayNight.timeOfDay - this.lampsSeen) > 0.01 ? eveningGlow : clamp(this.lampsOn + (Math.sign(eveningGlow - this.lampsOn) * context.dt) / LAMPS_TAKE, 0, 1);
     this.lampsSeen = this.dayNight.timeOfDay;
     this.bulbLight.lamps = this.lampsOn;
+    if (oneLook && this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], this.her.position, this.figures());
     this.fairyLights.nightFactor = eveningGlow;
     this.lampPosts.nightFactor = oneLook ? this.lampsOn : eveningGlow;
     this.lampPosts.clockNight = Math.min(eveningGlow, this.dayNight.clockNight);

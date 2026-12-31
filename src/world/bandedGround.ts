@@ -98,7 +98,7 @@ const UP_SCREEN = `mat2(${cos}, -${sin}, -${sin}, -${cos}) * edgeAt.xz`;
 function ownTones(material: MeshToonMaterial, name: string, declare: string, swap: (fragment: string) => string): void {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
-  material.defines = { ...material.defines, OWN_TONES: '' };
+  material.defines = { ...material.defines, OWN_TONES: '', LAMP_FIGURES: '' };
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
     shader.uniforms['lyingSnow'] = lyingSnow;

@@ -1,5 +1,7 @@
 import { Color, ShaderChunk, ShaderLib, Vector4 } from 'three';
-import { emptyField, shared } from './bulbLightShader';
+import { emptyField, shared, teachBulbLight } from './bulbLightShader';
+import { teachHallLight } from './hallLightShader';
+import { teachPhoneLight } from './phoneLightShader';
 import { PALETTE } from './palette';
 
 /**
@@ -45,6 +47,7 @@ const DARKEST = 0.42;
 const RICHER = 0.45;
 const PLAINER = 0.85;
 const SHADE_HUE = 'vec3(1.05, 0.97, 1.1)';
+const BOUNCE_HUE = 'vec3(1.03, 0.995, 0.94)';
 /** How much of a step a flat thing is between two of them. */
 const MELTS = 0.02;
 /** One step of lamplight on a white thing, and how many steps there are: about as much as the night has itself. */
@@ -69,7 +72,7 @@ const MOVING_HALF = 0.1;
 /** Steps indoors, where the lamps are the light there is, to one of a white thing's whole brightness on the screen. */
 const ROOM_STEPS = 5;
 
-/** The street lamps' picture, over the same ground as `bulbLight.field`: where each place's light comes from times how much of it there is, and how much. x of `now`: how far they have come on, 0 to 1. */
+/** The street lamps' picture, over the same ground as `bulbLight.field`: where each place's light comes from times how much of it there is, and how much. x of `now`: how far they have come on, 0 to 1; y: how many {@link figureShadows}. */
 export const streetLamps = { field: shared(emptyField()), now: shared(new Vector4()) } as const;
 /** Seconds the street lamps take to come on, or go out: all of them, and one. */
 export const LAMPS_TAKE = 6;
@@ -81,11 +84,44 @@ float lampComes(float all, vec2 place) {
   return smoothstep(0.0, 1.0, (all * ${LAMPS_TAKE.toFixed(1)} - late * ${(LAMPS_TAKE - ONE_TAKES).toFixed(1)}) / ${ONE_TAKES.toFixed(1)});
 }`;
 
+/** How far a street lamp's light reaches over the ground, metres. */
+export const LAMP_POOL = 8;
+/** As many shadows of children and pets in lamplight as the ground draws: one for each lamp that has each of them in its pool. */
+export const FIGURE_SHADOWS = 16;
+const places = (): Vector4[] => Array.from({ length: FIGURE_SHADOWS }, () => shared(new Vector4()));
+/** Set by `world/lampShadows.ts`: feet, and size beside a child's; and the lamp. How many is y of {@link streetLamps}'s `now`. */
+export const figureShadows = { at: places(), lamp: places() } as const;
+/**
+ * GLSL: how much of the `power` of the street lamps at `at` on the ground gets past whoever stands in the way. The way
+ * from each lamp to here goes by a figure at some height: is that within its outline, a body with a big round head?
+ */
+const FIGURES = /* glsl */ `
+#ifdef LAMP_FIGURES
+uniform vec4 figureAt[${FIGURE_SHADOWS}];
+uniform vec4 figureLamp[${FIGURE_SHADOWS}];
+float pastFigures(float power, vec3 at, float open) {
+  for (int i = 0; i < int(lampNow.y); i++) {
+    vec3 lamp = figureLamp[i].xyz, feet = figureAt[i].xyz;
+    vec2 to = at.xz - lamp.xz, way = feet.xz - lamp.xz;
+    float far = max(length(to), 1e-3), by = dot(way, to) / far, size = figureAt[i].w;
+    float light = 1.0 - far / ${LAMP_POOL.toFixed(1)};
+    if (light <= 0.0 || by <= 0.0) continue;
+    float high = (mix(lamp.y, at.y, min(by / far, 1.0)) - feet.y) / size, off = abs(way.x * to.y - way.y * to.x) / far / size;
+    // In front of the feet there is only as much of it as they are wide.
+    float past = max(0.0, by - far) / size;
+    float inside = max(0.62 - length(vec2(off, high - 1.45)), min(0.4 - length(vec2(off, past)), 1.5 - high)) - ${(0.12).toFixed(2)} * open;
+    if (high > -0.3 && inside > 0.0) power -= light * light;
+  }
+  return max(power, 0.0);
+}
+#endif`;
+
 const PARS = /* glsl */ `
 #define ONE_LIGHT
 uniform highp sampler2D lampField;
 uniform vec4 lampNow;
 ${LAMP_COMES}
+${FIGURES}
 #ifdef EDGES
 #define leant(to) dot(edgeLean, to)
 #define EDGE_DEEP (1.0 - edgeHeight)
@@ -172,7 +208,7 @@ const SNAP = /* glsl */ `
   float now = oneStrong > 0.0 ? mix(open, oneStep(min(light, mix(1.0, ${IN_SHADOW.toFixed(2)}, oneShadow))), oneStrong) : open;
   // The darker a step, the more it is of the surface's own colour, and the less of the light's.
   // What the grass throws up is light, but not green: it is on every step, and pale skin and white looked ill.
-  vec3 lights = oneColour * now + mix(irradiance, dot(irradiance, oneEye) * ${SHADE_HUE}, ${PLAINER.toFixed(2)});
+  vec3 lights = oneColour * now + mix(irradiance, dot(irradiance, oneEye) * ${BOUNCE_HUE}, ${PLAINER.toFixed(2)});
   float deep = (1.0 - now) / ${(1 - DARKEST).toFixed(2)}, most = max(material.diffuseColor.r, max(material.diffuseColor.g, material.diffuseColor.b));
   material.diffuseColor *= pow(max(material.diffuseColor / max(most, 1e-4), vec3(0.02)), vec3(${RICHER.toFixed(2)} * deep));
   lights = mix(lights, dot(lights, oneEye) * ${SHADE_HUE}, ${PLAINER.toFixed(2)} * min(1.0, deep * 1.6));
@@ -207,8 +243,8 @@ const LAMPS = /* glsl */ `
       reflectedLight.directDiffuse = own * pow(max(was + oneSteps(more * ${ROOM_STEPS.toFixed(1)}) / ${ROOM_STEPS.toFixed(1)}, vec3(0.0)), vec3(2.2)) - reflectedLight.indirectDiffuse;
   } else {
     vec4 lamp = vec4(0.0);
+    vec3 at = cameraPosition + geometryPosition * mat3(viewMatrix), onEdge = shifted(at);
     if (bulbNow.x + lampNow.x > 0.0) {
-      vec3 at = cameraPosition + geometryPosition * mat3(viewMatrix);
       vec2 spot = clamp((at.xz - bulbGround.xy) * bulbGround.zw, 0.0, 1.0);
       vec4 from = textureLod(bulbField, vec2(spot.x, spot.y * 0.5 + 0.5), 0.0);
       if (from.w > 0.004) {
@@ -220,7 +256,11 @@ const LAMPS = /* glsl */ `
       if (lampNow.x > 0.0 && from.w > 0.004) {
         vec3 way = from.xyz / from.w + vec3(bulbGround.x + 0.5 / bulbGround.z, 0.0, bulbGround.y + 0.5 / bulbGround.w) - at;
         float falls = lampComes(lampNow.x, way.xz + at.xz) * (1.0 - smoothstep(4.5, 7.5, abs(way.y))) * smoothstep(-0.35, 0.1, dot(geometryNormal * mat3(viewMatrix), normalize(way)));
-        lamp = vec4(lamp.rgb + ${LAMP_COLOUR} * from.w * falls, lamp.w + from.w * falls);
+        float gets = from.w;
+#ifdef LAMP_FIGURES
+        if (lampNow.y > 0.0) gets = sqrt(pastFigures(gets * gets, onEdge, 1.0 - EDGE_DEEP));
+#endif
+        lamp = vec4(lamp.rgb + ${LAMP_COLOUR} * gets * falls, lamp.w + gets * falls);
       }
     }
     more = max(more, vec3(0.0));
@@ -254,8 +294,8 @@ function swap(chunk: string, asks: string | RegExp, gives: string): string {
   return chunk.replace(asks, () => gives);
 }
 
-/** Once, before anything is drawn, after \`teachBulbLight\` and the other lamps, whose words it changes. */
-export function teachOneLight(): void {
+/** After `teachBulbLight` and the other lamps, whose words it changes. */
+function teachOneLight(): void {
   if (!oneLook || ShaderChunk.lights_toon_pars_fragment.includes('oneFacing')) return;
   ShaderChunk.lights_toon_pars_fragment += PARS;
   let chunk = ShaderChunk.lights_fragment_begin;
@@ -269,5 +309,13 @@ export function teachOneLight(): void {
   ShaderChunk.lights_fragment_end = swap(ShaderChunk.lights_fragment_end, /if\s*\(\s*bulbNow\.x\s*>\s*0\.0\s*\)\s*\{/, '#ifdef TOON\nif (bulbNow.x > 0.0 && bulbNow.w > 0.0) {\n#else\nif (bulbNow.x > 0.0) {\n#endif');
   ShaderChunk.lights_fragment_end = swap(ShaderChunk.lights_fragment_end, /shadowTook\s*\*=\s*hallDay;/, 'shadowTook *= hallDay;\n#ifdef ONE_LIGHT\noneRoom = 1.0;\n#endif');
   ShaderChunk.aomap_fragment += LAMPS;
-  Object.assign(ShaderLib.toon!.uniforms, { lampField: { value: streetLamps.field }, lampNow: { value: streetLamps.now } });
+  Object.assign(ShaderLib.toon!.uniforms, { lampField: { value: streetLamps.field }, lampNow: { value: streetLamps.now }, figureAt: { value: figureShadows.at }, figureLamp: { value: figureShadows.lamp } });
+}
+
+/** Everything the shaders know of lamps and of light. Once, before anything is drawn: the character screen is drawn before there is a park. */
+export function teachLight(): void {
+  teachBulbLight();
+  teachHallLight();
+  teachPhoneLight();
+  teachOneLight();
 }

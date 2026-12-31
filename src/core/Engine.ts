@@ -12,10 +12,7 @@ import { AdaptiveResolution, adaptiveResolutionRequested } from './adaptiveResol
 import { pixelRatioCap } from './device';
 import { setPictureHeight } from './detail';
 import { PALETTE } from './palette';
-import { teachBulbLight } from './bulbLightShader';
-import { teachOneLight } from './oneLight';
-import { teachHallLight } from './hallLightShader';
-import { teachPhoneLight } from './phoneLightShader';
+import { teachLight } from './oneLight';
 
 /**
  * Owns the WebGL renderer, the scene and the canvas sizing.
@@ -51,10 +48,7 @@ export class Engine {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    teachBulbLight();
-    teachHallLight();
-    teachPhoneLight();
-    teachOneLight();
+    teachLight();
 
     this.renderer = new WebGLRenderer({
       canvas,

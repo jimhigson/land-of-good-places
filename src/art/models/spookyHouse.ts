@@ -2,7 +2,8 @@ import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh } from 'three';
 import spookyHouseUrl from '../assets/spookyHouse.glb?url';
 import { readGlbParts, type GlbPart } from '../style/glb';
-import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
+import { addOutline, disposeTree, groundLook, solid, toonMaterial } from '../style/materials';
+import { raggedEdges, SLATE_EDGE } from '../style/raggedEdges';
 import { visibleBounds } from '../style/measure';
 import { PALETTE } from '../../core/palette';
 import { createSpookyGhosts } from './spookyGhosts';
@@ -33,6 +34,8 @@ interface PartStyle {
   readonly outline?: number;
   /** Lit from within: the windows. */
   readonly glow?: true;
+  /** Where its shades meet, they do so slate by slate. */
+  readonly slates?: true;
 }
 
 /**
@@ -46,9 +49,9 @@ const STYLES: Readonly<Record<string, PartStyle>> = {
   'spooky-windows': { colour: PALETTE.spookyWindow, glow: true },
   'spooky-door': { colour: PALETTE.woodDark, outline: 0.02 },
   'spooky-boards': { colour: PALETTE.wood, outline: 0.015 },
-  'spooky-roof': { colour: PALETTE.spookyPurpleLight, outline: 0.03 },
+  'spooky-roof': { colour: PALETTE.spookyPurpleLight, outline: 0.03, slates: true },
   'spooky-roof-trim': { colour: PALETTE.spookyPurpleDeep, outline: 0.02 },
-  'spooky-hood': { colour: PALETTE.spookyPurpleLight, outline: 0.02 },
+  'spooky-hood': { colour: PALETTE.spookyPurpleLight, outline: 0.02, slates: true },
   'spooky-chimney': { colour: PALETTE.stoneGreyDeep, outline: 0.025 },
   'spooky-ghost': { colour: 0xffffff, outline: 0.02 },
   'spooky-ghost-face': { colour: PALETTE.ink },
@@ -109,6 +112,7 @@ function houseMesh(name: string): Mesh {
     part.geometry,
     toonMaterial(style.colour, style.glow ? { emissive: style.colour, emissiveIntensity: 0.7 } : {}),
   );
+  if (style.slates && groundLook === 'grass') raggedEdges(mesh.material, { on: 'slopes', kind: SLATE_EDGE });
   mesh.name = name;
   // Every node is authored in the house's own frame with its placement baked
   // in — `spooky_house_export.py` asserts no node carries a transform.

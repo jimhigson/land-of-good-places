@@ -17,7 +17,7 @@ import {
   type Texture,
 } from 'three';
 import { shadedOnly } from '../../core/inkLook';
-import { oneLook } from '../../core/oneLight';
+import { oneLook, teachLight } from '../../core/oneLight';
 import { ART } from './artPalette';
 import { inkFace } from './faceLine';
 import { notToon } from './notToon';
@@ -309,6 +309,7 @@ function teachShaders(): void {
 \t\t\tfloat faded = smoothstep( ${SHADOW_FADES_FROM.toFixed(2)}, 1.0, max( fromMiddle.x, max( fromMiddle.y, fromMiddle.z ) ) );
 \t\t\treturn mix( 1.0, shadow, shadowIntensity * ( 1.0 - faded ) );`,
     ) + ShaderChunk.shadowmap_pars_fragment.slice(flat.length);
+  teachLight();
 }
 
 /** three's `copy`, and so its `clone`, leaves `defines` behind. */

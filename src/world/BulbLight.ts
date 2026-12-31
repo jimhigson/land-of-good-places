@@ -2,7 +2,7 @@ import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3,
 import { BEAMS, BULB_REACH, BULB_SEES, BULB_SHADOW_SIZE, BULB_SHADOWS, bulbFalloff, bulbLight, bulbShadowTargets, SPOT_COLOUR } from '../core/bulbLightShader';
 import { CASTS_CLOSE } from '../core/detail';
 import { clamp01, smoothstep } from '../core/mathUtils';
-import { oneLook, streetLamps } from '../core/oneLight';
+import { LAMP_POOL, oneLook, streetLamps } from '../core/oneLight';
 import type { FairyBulbs } from './FairyBulbs';
 import { upAt } from './terrain';
 
@@ -47,8 +47,6 @@ const SHADOWS = [new Color(0.44, 0.2, 0.86), new Color(0.12, 0.34, 0.95), new Co
 
 /** A street lamp's: they shine warm white, so all of theirs are one soft violet. */
 const LAMP_SHADOW = new Color(0.42, 0.3, 0.78);
-/** How far its light goes along the ground in the experiment (`core/oneLight.ts`), where the lamps have a picture too. */
-const LAMP_POOL = 8;
 /** Metres its shadows reach: inside the pool of light it lays on the ground, and as far as it can look down to. */
 const LAMP_REACH = 5.6;
 const LAMP_LOOK = (60 * Math.PI) / 180;

@@ -97,6 +97,34 @@ export const crumbs = (name: string, size: number, throw_: number, drift: number
   return crumb.xy * ${f(drift)} + crumb.zw * ${f(throw_)};`,
 });
 
+/**
+ * Leaves `long` by `wide`, pointed at both ends, lying `turned` this way and that, radians, in two layers whose rows lean
+ * `rows` radians to either side of upright. All of a leaf is in the light there is at its middle, so an edge is made of whole ones.
+ */
+export const leaves = (name: string, long: number, wide: number, turned: number, rows: number): EdgeKind => ({
+  name,
+  size: wide,
+  fade: [2, 4],
+  reach: /* glsl */ `
+  vec3 leaf = leafAt(at, ${f(rows)}, vec2(${f(wide)}, ${f(long)}), ${f(turned)}, 0.0);
+  if (leaf.z < 0.5) leaf = leafAt(at + ${f(0.37 * long)}, ${f(-rows)}, vec2(${f(wide)}, ${f(long)}), ${f(turned)}, 9.0);
+  return leaf.xy * leaf.z;`,
+});
+/** GLSL: from a point to the middle of the leaf it is on (`xy`), and whether it is on one (`z`). */
+const LEAVES = /* glsl */ `
+#ifndef LEAVES
+#define LEAVES
+vec3 leafAt(vec2 at, float rows, vec2 size, float turned, float seed) {
+  mat2 lean = mat2(cos(rows), sin(rows), -sin(rows), cos(rows));
+  // As much room as the most turned of them takes up.
+  vec2 room = vec2(max(size.x, size.y * sin(min(turned, 1.5))), size.y) * 1.02, on = at * lean, cell = floor(on / room);
+  vec2 own = fract(sin(vec2(dot(cell, vec2(12.9898, 78.233)) + seed, dot(cell, vec2(39.346, 11.135)) + seed)) * 43758.5453);
+  float turn = (own.x * 2.0 - 1.0) * turned;
+  vec2 to = (cell + 0.5) * room - on, in_ = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * to / (size * (0.8 + 0.2 * own.y));
+  return vec3(lean * to, step(abs(in_.x), 0.5 - 2.0 * in_.y * in_.y));
+}
+#endif`;
+
 /** How big a crumb of snow is. */
 const SNOW_CRUMB_METRES = 0.2;
 /**
@@ -111,6 +139,20 @@ export const bricks = (name: string, wide: number): EdgeKind => ({
   reach: 'return vec2(0.0);',
   height: /* glsl */ `
   return stoneHigh(brickAt(at / ${f(wide)}).z);`,
+});
+/** Slates `wide` by `tall` in level rows, each row half a slate along from the one below, no two quite alike. A height, as {@link bricks} are. */
+export const slates = (name: string, wide: number, tall: number): EdgeKind => ({
+  name,
+  size: tall,
+  fade: [6, 11],
+  reach: 'return vec2(0.0);',
+  height: /* glsl */ `
+  float row = floor(at.y / ${f(tall)}), along = at.x / ${f(wide)} + 0.5 * row + 0.12 * sin(row * 5.3), slate = floor(along);
+  float own = fract(sin(slate * 12.9898 + row * 78.233) * 43758.5453), next = fract(sin((slate + 1.0) * 12.9898 + row * 78.233) * 43758.5453);
+  // Its sides lean a little, and its foot hangs a little lower or higher than its neighbour's.
+  float in_ = along - slate, up = at.y / ${f(tall)} - row;
+  float side = min(in_ - 0.09 * own * up, 1.0 - in_ + 0.09 * next * up) * ${f(wide / tall)}, foot = up - 0.14 * own;
+  return stoneHigh(max(0.0, min(side, foot)));`,
 });
 /** GLSL: how high a stone is, 0 in the gap to 1 on top, `in_` from its side in stones' widths. */
 const STONES = /* glsl */ `
@@ -134,6 +176,9 @@ vec4 brickAt(vec2 at) {
 export const GRASS_EDGE = strands('grass', 0.09, 0.36);
 export const SNOW_EDGE = crumbs('snow', SNOW_CRUMB_METRES, 0.34, 0.15);
 export const BRICK_EDGE = bricks('bricks', 0.3);
+export const LEAF_EDGE = leaves('leaf', 0.34, 0.17, 1.5, 0.5);
+export const NEEDLE_EDGE = leaves('needle', 0.34, 0.055, 0.25, 0.6);
+export const SLATE_EDGE = slates('slate', 0.62, 0.42);
 export const SAND_EDGE = crumbs('sand', 0.11, 0.17, 0.04);
 
 /**
@@ -160,7 +205,13 @@ export interface RaggedEdges {
    * GLSL for where a point is on the surface, metres, a `vec2`. It may use `vMapUv` (a material with a map) and
    * `edgeAt`, the vertex's position in the mesh's own space. For the ground, the world; for what moves, itself.
    */
-  readonly at: string;
+  readonly at?: string;
+  /**
+   * In place of `at`, for what has sides, metres on the thing itself, so that it stays stuck to it however it is moved,
+   * turned, stretched or instanced: `slopes`, flat ones, each with its x level and its y up it; or `crowns`, round, seen from
+   * whichever of six ways it faces most, with y up.
+   */
+  readonly on?: 'slopes' | 'crowns';
   readonly kind: EdgeKind;
   /** A second kind that takes over as `share`, GLSL for 0..1, goes up: snow over grass. */
   readonly over?: { readonly kind: EdgeKind; readonly share: string };
@@ -177,6 +228,23 @@ export interface RaggedEdges {
   readonly stones?: boolean;
 }
 
+/** For `on`: a vertex's place in metres on the thing it is of, which way it faces there, and a start of its own for each thing. */
+const OWN_PLACE = /* glsl */ `#include <begin_vertex>
+{
+  mat4 whole = modelMatrix;
+#ifdef USE_INSTANCING
+  whole = modelMatrix * instanceMatrix;
+#endif
+  edgeAt = position * vec3(length(whole[0].xyz), length(whole[1].xyz), length(whole[2].xyz));
+  edgeOut = normal;
+  edgeOwn = fract(whole[3].xz * 3.7) * 8.0;
+}`;
+/** GLSL for the two ways along the surface, `across` and `upward`. */
+const WAYS = {
+  slopes: /* glsl */ `vec3 across = normalize(cross(vec3(0.0, 1.0, 1e-4), edgeOut)), upward = normalize(cross(edgeOut, across));`,
+  crowns: /* glsl */ `vec3 most = abs(edgeOut), across = most.x > max(most.y, most.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), upward = most.y > max(most.x, most.z) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);`,
+} as const;
+
 /** No pattern at all. */
 export const PLAIN_EDGE: EdgeKind = { name: 'plain', size: 1, fade: [0, 1], reach: 'return vec2(0.0);' };
 
@@ -185,7 +253,7 @@ export const PLAIN_EDGE: EdgeKind = { name: 'plain', size: 1, fade: [0, 1], reac
  * `#include <map_fragment>` on, a shader has `shifted(value)`: the value asked for that way off; `edgePlace`, which is `at`; and
  * `edgePixel`, the metres a pixel covers.
  */
-export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway = breezeClock, shadows = true, rows = 0, stones = false }: RaggedEdges): void {
+export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, over, sway = breezeClock, shadows = true, rows = 0, stones = false }: RaggedEdges): void {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const shaped = kind.height !== undefined;
@@ -195,7 +263,7 @@ export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway =
   const height = shaped ? `float edgeShape(vec2 at, float sway) {${kind.height}\n}` : '';
   const seen = ({ size, fade, upright }: EdgeKind, i: number): string =>
     `edgeReach${i}(edgePlace, edgeSway) * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / ${upright ? 'max(length(vec2(right.x, up.x)), 1e-6)' : 'edgePixel'})`;
-  const own = at.includes('edgeAt');
+  const own = on !== undefined || at.includes('edgeAt');
   const nl = 'float dotNL = dot( normal, lightDirection );';
   const toon = ShaderChunk.gradientmap_pars_fragment;
   if (!toon.includes(nl)) throw new Error('raggedEdges: three.js no longer asks how a surface faces the light the same way');
@@ -206,13 +274,15 @@ export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway =
     if (own) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 edgeAt;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nedgeAt = position;');
+        .replace('#include <begin_vertex>', on ? OWN_PLACE : '#include <begin_vertex>\nedgeAt = position;');
+      if (on) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 edgeOut;\nvarying vec2 edgeOwn;');
     }
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <gradientmap_pars_fragment>',
         /* glsl */ `uniform float edgeSway;
 ${own ? 'varying vec3 edgeAt;' : ''}
+${on ? 'varying vec3 edgeOut;\nvarying vec2 edgeOwn;' : ''}
 /** How far off to ask, in pixels. */
 vec2 edgeShift, edgeSecond, edgePlace;
 #define EDGES
@@ -232,6 +302,7 @@ vec4 aside(vec4 value, vec2 metres) { vec2 by = edgeToPixels * metres; return va
 vec4 shifted(vec4 value) { return value + dFdx(value) * edgeShift.x + dFdy(value) * edgeShift.y; }
 ${STRANDS}
 ${CRUMBS}
+${LEAVES}
 ${BRICKS}
 ${STONES}
 ${reaches}
@@ -242,8 +313,12 @@ ${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) );`)}`,
       .replace(
         '#include <map_fragment>',
         /* glsl */ `{
-          edgePlace = ${at};
-          vec2 right = dFdx(edgePlace), up = dFdy(edgePlace);
+          ${on ? `${WAYS[on]}
+          edgePlace = vec2(dot(edgeAt, across), dot(edgeAt, upward)) + edgeOwn;
+          // Of the place, not of the way it is looked at, which changes from one pixel to the next where two sides meet.
+          vec3 toRight = dFdx(edgeAt), toUp = dFdy(edgeAt);
+          vec2 right = vec2(dot(toRight, across), dot(toRight, upward)), up = vec2(dot(toUp, across), dot(toUp, upward));` : `edgePlace = ${at};
+          vec2 right = dFdx(edgePlace), up = dFdy(edgePlace);`}
           float turn = right.x * up.y - right.y * up.x;
           edgePixel = max(sqrt(max(dot(right, right), dot(up, up))), 1e-6);
           vec2 off = ${seen(kind, 0)};
@@ -275,5 +350,5 @@ ${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) );`)}`,
       );
     }
   };
-  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${over?.share ?? ''} ${shadows} ${rows} ${stones}`;
+  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${on} ${over?.share ?? ''} ${shadows} ${rows} ${stones}`;
 }

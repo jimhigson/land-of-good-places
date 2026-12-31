@@ -16,7 +16,8 @@ import {
 import { roundFrom, withLevels } from '../core/detail';
 import { PALETTE } from '../core/palette';
 import { Rng, TAU } from '../core/mathUtils';
-import { toonMaterial } from '../art/style/materials';
+import { groundLook, toonMaterial, type ToonOptions } from '../art/style/materials';
+import { LEAF_EDGE, NEEDLE_EDGE, raggedEdges } from '../art/style/raggedEdges';
 import { placeOnSphere } from './terrain';
 import type { AssetHandle } from '../art/style/asset';
 
@@ -449,15 +450,21 @@ export function fileTreeParts(
 }
 
 /**
- * Foliage is toon-shaded like every other toy object in the park.
- *
- * `roughness` is retained in the signature for call-site compatibility and is
- * deliberately ignored — under toon shading it is the ramp, not a roughness
- * value, that decides how leaves shade. (Dead parameter; delete it once nothing
- * passes one.)
+ * Foliage is toon-shaded like every other toy object in the park. `of` is what its shades end in: whole leaves, or needles
+ * (`art/style/raggedEdges.ts`). `ball` for a lumpy ball that is to be lit as a smooth one: a flat facet has one shade all
+ * over, and so nowhere for a leaf to show.
  */
-export function foliageMaterial(_roughness: number): MeshToonMaterial {
-  return toonMaterial(0xffffff);
+export function foliageMaterial(of: 'bark' | 'leaves' | 'needles', { ball = false, ...options }: ToonOptions & { readonly ball?: boolean } = {}): MeshToonMaterial {
+  const material = toonMaterial(0xffffff, options);
+  if (of === 'bark' || groundLook !== 'grass') return material;
+  if (ball) {
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = normalize(position);');
+    };
+    material.customProgramCacheKey = () => 'ball';
+  }
+  raggedEdges(material, { on: 'crowns', kind: of === 'leaves' ? LEAF_EDGE : NEEDLE_EDGE, rows: 0.2 });
+  return material;
 }
 
 /** Composes a list of {@link InstanceItem}s into one `InstancedMesh`. */
