@@ -7,7 +7,7 @@
  * is named: `… outside.png iso`.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,7 +59,9 @@ const sizes: Record<string, number> = {
 const source = `${Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n')}
 BLOCKS = [${blocks.map((block) => `(${block.map((n) => n.toFixed(4)).join(', ')})`).join(', ')}]
 ${readFileSync(resolve(repo, 'art/sculta/penguin_house_outside.sculta'), 'utf8')}`;
-const path = join(mkdtempSync(join(tmpdir(), 'penguin-house-outside-')), 'outside.sculta');
+const scratch = mkdtempSync(join(tmpdir(), 'penguin-house-outside-'));
+process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
+const path = join(scratch, 'outside.sculta');
 const glb = resolve(repo, 'src/art/assets/penguinHouseOutside.glb');
 const sculta = (...args: string[]): void => {
   execFileSync('pnpm', ['dlx', 'sculta-3d@0.4.7', ...args], { cwd: repo, stdio: 'inherit' });

@@ -8,7 +8,7 @@
  * `art/sculta/penguins.sculta` to `penguins.glb`.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,7 +57,9 @@ const lists = [
   `ISLANDS = [${L.ISLANDS.map((island) => `[${island.map(({ x, z }) => `(${x.toFixed(4)}, ${(-z).toFixed(4)})`).join(', ')}]`).join(', ')}]`,
 ].join('\n');
 const read = (name: string): string => readFileSync(resolve(repo, `art/sculta/${name}.sculta`), 'utf8');
-const source = join(mkdtempSync(join(tmpdir(), 'penguin-house-')), 'room.sculta');
+const scratch = mkdtempSync(join(tmpdir(), 'penguin-house-'));
+process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
+const source = join(scratch, 'room.sculta');
 writeFileSync(source, `# Sizes from src/world/penguinHouse/layout.ts\n${header}\n${lists}\n\n${read('penguin_house_slide')}\n${read('penguin_house_snow')}`);
 const glbPath = resolve(repo, 'src/art/assets/penguinHouseRoom.glb');
 const sculta = (args: readonly string[]): void => {
