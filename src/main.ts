@@ -1934,6 +1934,8 @@ let handOverGame: Game | null = null;
 
 /** How many parts {@link Game.parkInSlices} comes in, near enough, for the bar. */
 const PARK_PARTS = 55;
+/** The rest of the bar's share for the park is for the game made with it. */
+const PARK_AT_MOST = 0.85;
 /** Of a frame, for building the park behind something else: the bus or the slot picker; and once the bus only waits for it. */
 const BUILD_BUDGET_MS = 12;
 const OVERRUN_BUILD_BUDGET_MS = 24;
@@ -1992,6 +1994,9 @@ let aheadInStore = false;
 /** Fetches what the park is built with and builds it a part at a time. `quietly`: see {@link Opening.hurry}. */
 function openPark(engine: Engine, options: GameOptions, quietly: boolean): Opening {
   let step: LoadingStep = 'game';
+  let built = 0;
+  /** How much of the park was built before the bar was up. */
+  let before = 0;
   const next = async (to: LoadingStep): Promise<void> => {
     step = to;
     if (!quietly) await loadingStep(to);
@@ -2005,7 +2010,8 @@ function openPark(engine: Engine, options: GameOptions, quietly: boolean): Openi
     for (let parts = 1; ; parts += 1) {
       const part = work.next();
       if (part.done) return [GameClass, part.value];
-      if (!quietly) loadingReached(parts / PARK_PARTS);
+      built = Math.min(parts / PARK_PARTS, PARK_AT_MOST);
+      if (!quietly) loadingReached((built - before) / (1 - before));
       if (performance.now() - from < (quietly ? BUILD_BUDGET_MS : BUILD_AT_A_TIME_MS)) continue;
       await (quietly ? nextFrame() : nextTask());
       from = performance.now();
@@ -2019,7 +2025,8 @@ function openPark(engine: Engine, options: GameOptions, quietly: boolean): Openi
     park,
     hurry: () => {
       quietly = false;
-      return loadingStep(step);
+      before = built;
+      return loadingStep(step, built);
     },
   };
 }

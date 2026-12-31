@@ -22,7 +22,7 @@ const STEPS = {
   page: 350,
   /** The game's code and the files the park is built with. */
   game: 200,
-  /** The park, a part at a time (`Game.inSlices`), and her in it. */
+  /** The park, a part at a time (`Game.parkInSlices`), and her in it. */
   park: 2600,
   /** Shaders, textures and pictures, and the first frames (`Game.holdFirstFrames`). */
   frames: 1300,
@@ -75,23 +75,25 @@ function drift(from: number, to: number, due: number): void {
 /**
  * The next step begins. **Wait for this before work that holds the page**: it
  * resolves once the bar has been drawn moving. It also puts the splash up, at
- * once, if something else was on screen (the slot picker, the bus).
+ * once, if something else was on screen (the slot picker, the bus). `done`: how
+ * much of the step was done behind that, 0 to 1.
  */
-export function loadingStep(next: LoadingStep): Promise<void> {
+export function loadingStep(next: LoadingStep, done = 0): Promise<void> {
   const now = performance.now();
-  if (step) {
+  const cover = splash();
+  const fill = bar();
+  const wasDown = cover?.classList.contains('hidden') ?? false;
+  // While the splash was down she was choosing, not waiting.
+  if (step && !wasDown) {
     took += now - began;
     expected += STEPS[step];
   }
-  const cover = splash();
-  const fill = bar();
-  const start = endOf(next) - STEPS[next] / TOTAL;
-  const from = !fill ? 0 : cover?.classList.contains('hidden') ? start : filled(fill);
+  const from = !fill ? 0 : wasDown ? endOf(next) - ((1 - done) * STEPS[next]) / TOTAL : filled(fill);
   cover?.classList.remove('hidden');
   step = next;
   began = countedAt = now;
   // No faster than measured: a step that was quick says little about the next.
-  drift(from, endOf(next), STEPS[next] * Math.max(1, expected > 0 ? took / expected : 1));
+  drift(from, endOf(next), (1 - done) * STEPS[next] * Math.max(1, expected > 0 ? took / expected : 1));
   return drawn();
 }
 
