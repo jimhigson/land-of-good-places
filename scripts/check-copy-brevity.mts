@@ -81,6 +81,7 @@ import { DRAGONS_BOOK } from '../src/world/library/longBooks/index.ts';
 import { libraryCopyForBrevity } from '../src/world/library/libraryLines.ts';
 import { LONG_BOOK_CHIPS, LONG_BOOK_WORDS, READER_WORDS } from '../src/world/library/reader/readerWords.ts';
 import { SECRETS } from '../src/state/secrets.ts';
+import { SELFIES } from '../src/state/selfies.ts';
 import { FLOWER_HINT } from '../src/state/store.ts';
 
 /**
@@ -303,6 +304,11 @@ function collect(): Copy[] {
     copy.push({ key: `secretName:${secret.id}`, where: 'src/state/secrets.ts', shape: 'title', text: secret.name });
     copy.push({ key: `secretHint:${secret.id}`, where: 'src/state/secrets.ts', shape: 'line', text: secret.hint });
     copy.push({ key: `secretDone:${secret.id}`, where: 'src/state/secrets.ts', shape: 'line', text: secret.done });
+  }
+  for (const { id, name, hint, done } of SELFIES) {
+    copy.push({ key: `selfieName:${id}`, where: 'src/state/selfies.ts', shape: 'title', text: name });
+    copy.push({ key: `selfieHint:${id}`, where: 'src/state/selfies.ts', shape: 'line', text: hint });
+    copy.push({ key: `selfieDone:${id}`, where: 'src/state/selfies.ts', shape: 'line', text: done });
   }
   if (SECRETS.length === 0) throw new Error('check:brevity: SECRETS is empty — the secrets loop measured nothing');
   process.stderr.write(`check:brevity: the secrets — ${SECRETS.length} names and ${SECRETS.length} lines\n`);

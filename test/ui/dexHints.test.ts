@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLOWER_COLOURS, FLOWER_HINT, SECRETS } from '../../src/state/index.ts';
+import { FLOWER_COLOURS, FLOWER_HINT, SECRETS, SELFIES } from '../../src/state/index.ts';
 import { DEX_ITEMS } from '../../src/world/building/shops/catalogue.ts';
 import { BOOKS } from '../../src/world/library/books.ts';
 
@@ -14,6 +14,8 @@ const SPACES: readonly { readonly name: string; readonly hint: string }[] = [
   ...FLOWER_COLOURS.map((colour) => ({ name: `${colour} flower`, hint: FLOWER_HINT[colour] })),
   ...BOOKS.map((book) => ({ name: book.title, hint: book.hint })),
   ...SECRETS.map((secret) => ({ name: secret.name, hint: secret.hint })),
+  // Not hidden, but a hint that says the name over again is no hint.
+  ...SELFIES.map((selfie) => ({ name: selfie.name, hint: selfie.hint })),
 ];
 
 describe('the Cute-o-dex hints', () => {
