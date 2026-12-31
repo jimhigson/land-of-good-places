@@ -151,9 +151,9 @@ float snowCrumb(vec2 metres) {
 `;
 
 /** How far each way a shadow is asked for again to make its edge wide enough for a stone's height to show in it, metres. */
-const SOFT = 0.13;
+const SOFT = 0.07;
 /** How much sooner the bottom of a gap goes dark than the top of a stone, of all there is between light and shadow. */
-const GAP = 0.8;
+const GAP = 0.6;
 
 export interface RaggedEdges {
   /**

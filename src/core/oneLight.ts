@@ -39,10 +39,10 @@ const IN_SHADOW = 0.37;
 /** How much of a step a flat thing is between two of them. */
 const MELTS = 0.02;
 /** One step of lamplight on a white thing, and how many steps there are: about as much as the night has itself. */
-const LAMP_STEP = 0.075;
+const LAMP_STEP = 0.115;
 const LAMP_LIFTS = 2;
 /** How much of a coloured bulb's colour its light has: the rest is white. */
-const LAMP_TINT = 0.5;
+const LAMP_TINT = 0.75;
 /** A street lamp's own colour. */
 const LAMP_COLOUR = `vec3(${new Color(PALETTE.fairyWarm).toArray().map((part) => part.toFixed(3)).join(', ')})`;
 /** How much light of a moving lamp counts for half of one that stands close by. */
