@@ -403,7 +403,7 @@ export const furTufts = new URLSearchParams(typeof location === 'undefined' ? ''
 /** Which of {@link FUR_RAMP}'s shades are bands: few enough that a tuft of one shows on the next. */
 const FUR_BANDS = [0, 0, 0, 0, 0, 6, 6, 6, 9, 9] as const;
 /** Her bands where the sun's shadow is one of them (`core/oneLight.ts`): lighter at the dark end, or the shade of a tree makes her stripes an army lorry's. */
-const FUR_IN_ONE = [0.5, 0.5, 0.5, 0.5, 0.5, 0.74, 0.74, 0.74, 1, 1] as const;
+const FUR_IN_ONE = [0.42, 0.42, 0.42, 0.42, 0.42, 0.7, 0.7, 0.7, 1, 1] as const;
 
 let furRampTexture: DataTexture | null = null;
 

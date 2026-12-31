@@ -105,6 +105,5 @@ export function tuftEdges(material: MeshToonMaterial, at: string, sway: { value:
   const kind: EdgeKind = clean
     ? { ...COAT_EDGE, name: `fur ${clean.name}`, reach: `if (${clean.share} < 0.5) return vec2(0.0);${COAT_EDGE.reach}` }
     : COAT_EDGE;
-  // A shadow is some of her own steps down: a row of tufts for each half of it.
-  raggedEdges(material, { at, kind, sway, most: 0.32, rows: 0.24 });
+  raggedEdges(material, { at, kind, sway, most: 0.32 });
 }
