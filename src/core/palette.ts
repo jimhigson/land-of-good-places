@@ -29,6 +29,11 @@ export const PALETTE = {
   bark: 0xa9755a,
   barkDark: 0x8a5a45,
 
+  // the cat bus
+  catBusOrange: 0xffa24d,
+  catBusStripe: 0xe8712a,
+  catBusCream: 0xfff0d8,
+
   // blossom / flowers
   blossomPink: 0xffa9d4,
   blossomWhite: 0xfff3f8,

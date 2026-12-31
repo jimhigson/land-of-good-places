@@ -1,4 +1,4 @@
-import { BufferAttribute, CanvasTexture, Color, RepeatWrapping, type BufferGeometry } from 'three';
+import { BufferAttribute, CanvasTexture, Color, RepeatWrapping, SRGBColorSpace, type BufferGeometry } from 'three';
 import { smoothstep } from '../../core/mathUtils';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { markShared } from '../../art/style/materials';
@@ -130,7 +130,7 @@ export function tigerStripeTexture(): CanvasTexture {
   // "one surface, one texture" move `paintFaceOnFill` makes — everything the
   // stripes do not cover comes out exactly the bodywork's flat colour, from the
   // one map, with no second material to disagree with.
-  ctx.fillStyle = hexToCss(PALETTE.pathEdge);
+  ctx.fillStyle = hexToCss(PALETTE.catBusOrange);
   ctx.fillRect(0, 0, STRIPE_CANVAS, STRIPE_CANVAS);
 
   // Hairs over the cream, and again over the stripes: they lie down the drape, off her spine.
@@ -153,6 +153,7 @@ export function tigerStripeTexture(): CanvasTexture {
   texture.wrapS = RepeatWrapping;
   texture.wrapT = RepeatWrapping;
   texture.anisotropy = 4;
+  texture.colorSpace = SRGBColorSpace;
   cached = markShared(texture);
   return texture;
 }
@@ -196,7 +197,7 @@ function paintStripe(
   for (const point of [...right].reverse()) ctx.lineTo(...point);
   ctx.closePath();
 
-  ctx.fillStyle = hexToCss(PALETTE.woodDark);
+  ctx.fillStyle = hexToCss(PALETTE.catBusStripe);
   ctx.fill();
   // A bold ink edge, per ART_DIRECTION §4 — never black, always `PALETTE.ink`.
   // This is what stops a flat fill reading as a stain and makes it read as a
@@ -204,7 +205,6 @@ function paintStripe(
   ctx.strokeStyle = hexToCss(PALETTE.ink);
   ctx.lineWidth = size * 0.008;
   ctx.lineJoin = 'round';
-  ctx.stroke();
 }
 
 /**

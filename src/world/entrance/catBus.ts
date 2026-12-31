@@ -19,6 +19,7 @@ import { expandQuantizedPart, readGlbParts } from '../../art/style/glb';
 import { modelBytes } from '../../core/modelFile';
 import catBusUrl from '../../art/assets/catBus.glb?url';
 import { paintHairs, shadeFolds } from './catFur';
+import { catBusFaceTexture, type FaceDesign } from './catBusFace';
 import { seatFaceTexture, seatUvs } from './catSeat';
 import { COAT_COLOUR, drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
 import { keepRigidOnSphere } from '../geo/warp';
@@ -95,7 +96,7 @@ function shadeFoldsOnce(): void {
 }
 
 /** Where each ear grows from the head, and how it leans out: the `+x` one; the other mirrors it. */
-const EAR = { x: 1.62, y: 3.86, z: 5.75, lean: -0.2 } as const;
+const EAR = { x: 1.8, y: 3.76, z: 5.75, lean: -0.44 } as const;
 
 /** An ear's own frame on the chassis. */
 function earMatrix(side: number): Matrix4 {
@@ -353,8 +354,10 @@ export function createCatBus(): CatBusHandle {
   const layers = { under: paintFaceFur, over: paintOverFace };
   const faceMaterial = applyStaticBakedFace(head, { fill: COAT_COLOUR, ...CAT_BUS_FACE_PAINT }, layers, { uvsAuthored: true });
   asFur(faceMaterial);
+  const design = ((globalThis as { __face?: string }).__face ?? 'a') as FaceDesign;
+  faceMaterial.map = catBusFaceTexture(design, 'awake', paintDestinationBoard);
   const eyesOpen = faceMaterial.map;
-  const eyesShut = paintFaceOnFill(COAT_COLOUR, { ...CAT_BUS_FACE_PAINT, ...CAT_BUS_HAPPY_EYES }, paintFaceFur, paintOverFace);
+  const eyesShut = catBusFaceTexture(design, 'welcome', paintDestinationBoard);
   chassis.add(head);
   // One skin, in two pieces only for its paint.
   inkedAsOne([coat, head]);
@@ -369,7 +372,7 @@ export function createCatBus(): CatBusHandle {
     frame.setPosition(0, 0, 0);
     const ear = joined(
       [
-        { name: 'ear', geometry: painted(PARTS.ear, CAT_BUS_ROOF_COLOUR, frame) },
+        { name: 'ear', geometry: painted(PARTS.ear, PALETTE.catBusOrange, frame) },
         { name: 'ear', geometry: painted(PARTS.ear_inside, PALETTE.stonePinkLight, frame) },
       ],
       trimMaterial,
@@ -829,11 +832,11 @@ export const CAT_BUS_ROUTE_NUMBER = '67';
 
 function paintDestinationBoard(ctx: CanvasRenderingContext2D, size: number): void {
   // The band above the eyes: from metres on her forehead, and never down over them.
-  const top = faceY(4.2, size);
-  const bottom = Math.min(faceY(3.36, size), size * (CAT_BUS_FACE_PAINT.eyeY - CAT_BUS_FACE_PAINT.eyeH * 0.62));
+  const top = faceY(3.93, size);
+  const bottom = faceY(3.23, size);
   const height = bottom - top;
-  const left = faceX(-1.55, size);
-  const right = faceX(1.55, size);
+  const left = faceX(-1.3, size);
+  const right = faceX(1.3, size);
   ctx.save();
   ctx.translate(size / 2, (top + bottom) / 2);
   ctx.rotate(-0.026);
