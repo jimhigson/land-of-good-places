@@ -52,8 +52,8 @@ belly, splashes, swims, hops out and shakes.
 ## Feeding time
 
 - It opens 12 s after she first comes in, and **stays open until they are fed**;
-  the next comes 60 s later. A bell, a bubble from the keeper and the clock on
-  the wall say so. She presses at the bucket and looks out over the wall.
+  the next comes 60 s later. A bell and the zoo keeper say so. She presses at
+  the bucket or the keeper and looks out over the wall.
 - Tap or click: a fish flies there. Keys or stick move a ring, and the button
   throws. As many fish as she likes.
 - Every hungry penguin runs to it. The first one there eats it. **It is fair to
@@ -94,4 +94,3 @@ casts a shadow in here.
   `FLOOR_GRIP` of what the ground does elsewhere (`Player.grip`), but not on steps,
   in water or by the door.
 - `PENGUIN_HOUSE_IN_PARK` (`dimensions.ts`) is off until the park has its plot: the
-  links go in, and nothing in the game speaks of it.
