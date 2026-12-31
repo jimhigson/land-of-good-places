@@ -9,8 +9,10 @@ import {
   Vector2,
   Vector3,
   Vector4,
+  type Camera,
   type WebGLRenderer,
 } from 'three';
+import { groundFillsView } from './horizon';
 import { PALETTE } from '../core/palette';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { DEG, angleDelta, clamp } from '../core/mathUtils';
@@ -176,7 +178,8 @@ export function skyViewFor(
 }
 
 /**
- * The sky, drawn as a full-screen backdrop pass before the world.
+ * The sky, drawn behind the world: after everything solid, wherever that has
+ * left room, and not at all while the ground fills the picture ({@link render}).
  *
  * Why not a sky *dome*? Because the game camera is orthographic. With parallel
  * projection every ray points the same way, so a dome would render as one flat
@@ -262,7 +265,8 @@ export class Sky {
   /** `bow` is the big rainbow's GLSL (`weather/skyBow.ts`), which comes with the weather's own chunk; a sky made without it has none. */
   constructor(bow = NO_BOW) {
     this.material = notToon('sky', new ShaderMaterial({
-      depthTest: false,
+      // At the far end of the picture: only the pixels nothing stands before are worked out.
+      depthTest: true,
       depthWrite: false,
       fog: false,
       uniforms: {
@@ -319,7 +323,7 @@ export class Sky {
         varying vec2 vUv;
         void main() {
           vUv = uv;
-          gl_Position = vec4(position.xy, 0.0, 1.0);
+          gl_Position = vec4(position.xy, 1.0, 1.0);
         }
       `,
       fragmentShader: /* glsl */ `
@@ -589,8 +593,23 @@ export class Sky {
     );
   }
 
-  /** Draws the backdrop. Call before rendering the world, with autoClear off. */
-  render(renderer: WebGLRenderer): void {
+  /** False: drawn even where the ground fills the picture, to compare the two. */
+  skips = true;
+  /** Pictures it was drawn in, and those it was not, for the measuring scripts. */
+  readonly count = { drawn: 0, skipped: 0 };
+
+  /**
+   * Draws it behind what is on the screen already, which must have written its
+   * depth; with autoClear off. Nothing is drawn while none of it can be seen,
+   * but once at the start, so that no shader is made when it first is.
+   * `ground`: the park's ground is in this picture, seen by `camera`.
+   */
+  render(renderer: WebGLRenderer, camera: Camera, ground: boolean): void {
+    if (this.skips && this.stars.warmed && ground && groundFillsView(camera)) {
+      this.count.skipped += 1;
+      return;
+    }
+    this.count.drawn += 1;
     this.stars.ready(renderer.getCurrentViewport(VIEWPORT).w);
     renderer.render(this.scene, this.camera);
   }

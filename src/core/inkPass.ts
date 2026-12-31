@@ -19,7 +19,7 @@ import { RainbowBand } from './rainbowBand';
  * drawn wherever that picture changes from one pixel to the next: round every
  * thing, along every fold, and where two parts meet.
  *
- * The order in a frame is: hidden picture, solid scene, lines, **weather**
+ * The order in a frame is: hidden picture, solid scene, sky, lines, **weather**
  * ({@link WEATHER_ORDER}), then glass, water and labels. {@link InkPass.depth}
  * is how far everything is, and any later full-screen effect may read it:
  * no second drawing of the scene is needed.
@@ -53,6 +53,7 @@ export class InkPass {
   readonly rainbow = new RainbowBand(this.root);
   private armed: Camera | null = null;
   private backdrop: () => void = () => undefined;
+  private behind: () => void = () => undefined;
 
   constructor() {
     const screen = new BufferGeometry();
@@ -79,6 +80,8 @@ export class InkPass {
     this.root.userData[CULLS_ITSELF] = 'ink lines: the whole screen, always';
     this.root.visible = false;
     this.first.onBeforeRender = (renderer, view, camera) => { if (camera !== this.armed) return; this.picture(renderer, view as Scene, camera); this.backdrop(); };
+    // The first of the see-through queue: all the solid things are drawn.
+    this.lines.onBeforeRender = (_renderer, _view, camera) => { if (camera === this.armed) this.behind(); };
   }
 
   /** How far away every solid thing is, as the hidden picture has it: a depth buffer, `1` where there is only sky. Null before the first frame. */
@@ -88,14 +91,15 @@ export class InkPass {
   get bytes(): number { return this.target ? this.target.width * this.target.height * 8 : 0; }
 
   /**
-   * Draws `scene` with its lines. `backdrop` paints whatever lies behind it, sky
-   * and clearing and all, once the hidden picture is taken: nothing may touch
-   * the screen before that, or a phone must put its half-drawn screen away and
-   * fetch it back.
+   * Draws `scene` with its lines. `backdrop` clears the screen for it, once the
+   * hidden picture is taken: nothing may touch the screen before that, or a
+   * phone must put its half-drawn screen away and fetch it back. `behind` paints
+   * what lies behind it all, the sky, where the solid things have left room.
    */
-  render(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop: () => void = () => undefined): void {
+  render(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop: () => void = () => undefined, behind: () => void = () => undefined): void {
     this.armed = camera;
     this.backdrop = backdrop;
+    this.behind = behind;
     if (this.root.parent !== scene) scene.add(this.root);
     this.root.visible = true;
     this.rainbow.prepare(scene);
@@ -442,7 +446,7 @@ export function inkPassOf(renderer: WebGLRenderer): InkPass {
   return pass;
 }
 
-/** `renderer.render`, with the ink line: how every picture of the toy world is drawn. `backdrop` as {@link InkPass.render}. */
-export function renderInked(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop?: () => void): void {
-  inkPassOf(renderer).render(renderer, scene, camera, backdrop);
+/** `renderer.render`, with the ink line: how every picture of the toy world is drawn. `backdrop` and `behind` as {@link InkPass.render}. */
+export function renderInked(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop?: () => void, behind?: () => void): void {
+  inkPassOf(renderer).render(renderer, scene, camera, backdrop, behind);
 }
