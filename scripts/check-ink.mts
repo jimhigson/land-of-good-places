@@ -10,14 +10,14 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
  * opaque thing whose material does not say why it has none (`withoutInk`,
  * `core/inkLook.ts`), so a thing can only go missing by saying so. This holds
  * the whole list to what is written here, both ways: something new going
- * without a line fails, and so does the ground getting one. The paths are laid in
- * the ground and have a line round their outside only (`laidOnGround`).
+ * without a line fails, and so does the ground getting one. The paths are ground:
+ * grass leans in over their edge (`world/bandedGround.ts`), and has no line.
  *
  * ```
  * pnpm run check:ink
  * MUTATE=poles pnpm run check:ink     # control: the fairy lights' poles are left out
  * MUTATE=ground pnpm run check:ink    # control: the ground is inked
- * MUTATE=paths pnpm run check:ink     # control: the paths have no edge
+ * MUTATE=paths pnpm run check:ink     # control: the paths are inked
  * ```
  */
 
@@ -32,6 +32,11 @@ const reasonFor = (material: Material): Why | null => {
 const WITHOUT: Readonly<Record<string, Why>> = {
   terrain: 'ground',
   'far-ground': 'ground',
+  'path-surface': 'ground',
+  'path-kerb': 'ground',
+  'entrance-gateway-path': 'ground',
+  'entrance-gateway-path-kerb-left': 'ground',
+  'entrance-gateway-path-kerb-right': 'ground',
   'track-ballast': 'gravel',
 };
 /** Whatever goes without inside one of these, too: their grounds, waters and effects are parts with no names of their own. */
@@ -44,7 +49,7 @@ const WITHOUT_WITHIN: Readonly<Record<string, readonly Why[]>> = {
   'the-reptile-house-inside': ['floor'],
 };
 /** Asked for by name: these must be there, solid, and have a line. */
-const WITH = ['path-surface', 'path-kerb', 'entrance-gateway-path', 'fairy-pole-', 'fairy-knob-', 'fairy-bulbs', 'lamp-post'];
+const WITH = ['fairy-pole-', 'fairy-knob-', 'fairy-bulbs', 'lamp-post'];
 
 const park = quietly(() => buildHeadlessPark());
 const complaints: string[] = [];
@@ -63,12 +68,9 @@ park.scene.traverse((object) => {
   for (const material of [object.material].flat() as Material[]) {
     if (process.env['MUTATE'] === 'poles' && asked === 'fairy-pole-') material.userData['noInk'] = 'effect';
     if (process.env['MUTATE'] === 'ground' && object.name === 'terrain') delete material.userData['noInk'];
-    if (process.env['MUTATE'] === 'paths' && object.name === 'path-surface') material.userData['laid'] = 'road';
+    if (process.env['MUTATE'] === 'paths' && object.name === 'path-surface') delete material.userData['noInk'];
     if (material.transparent) continue;
     const reason = reasonFor(material);
-    // Two numbers here would draw a line between a path and its own border.
-    const laid = laidOf(material);
-    if (object.name.startsWith('path-') && (laid === null || LAID[laid] !== LAID.path)) complaints.push(`${object.name} is not laid as a path, so its edge is wrong`);
     if (WITHOUT[object.name] !== undefined) seen.add(object.name);
     if (reason === null) {
       if (WITHOUT[object.name] !== undefined) complaints.push(`${object.name} would be drawn with lines across it: it is ${WITHOUT[object.name]}`);
