@@ -114,6 +114,8 @@ export class Outing {
   readonly byAir: boolean;
   /** Whether it got off the ground. */
   flew = false;
+  /** On foot: whose own trip it is, that the others came along on. */
+  guide: NpcCharacter | null = null;
   /** What happens once it is over: whoever she flew to is told she has come. */
   then: (() => void) | null = null;
   /** For the flight itself: up from here and back to here. */

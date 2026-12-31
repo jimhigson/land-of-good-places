@@ -187,10 +187,10 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly roof: RoofSlideTrip;
   private readonly snowballs: SnowballFight;
   /** Going somewhere with somebody, or by jet pack: `NpcSystem`'s `Outings` says when. */
-  private readonly together = new OutTogether((outing) => {
-    // She was on her way somewhere before a flight, and has been brought nearer; a walk with somebody was the whole of it.
+  private readonly together = new OutTogether((outing, hers) => {
+    // She was on her way somewhere, and has been brought nearer; for whoever came along, that was the whole of it.
     this.pausing = false;
-    if (outing.byAir && outing.members.length < 2 && this.journey.underway) {
+    if (hers && this.journey.underway) {
       // Down near enough to it: she has a look round before she is off again. A shop indoors she still walks in to.
       const aim = this.journey.aim;
       const at = outing.at;
@@ -362,7 +362,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
 
   /** …and its id, which is what `check:npc-dispersal` counts distinct ones of. */
   get destinationId(): string | null {
-    return this.journey.destination?.id ?? null;
+    return this.together.now?.goal.id ?? this.journey.destination?.id ?? null;
   }
 
   /** Nothing on her mind but wandering: she could go somewhere with somebody. */

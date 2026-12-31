@@ -63,7 +63,7 @@ export interface OutingWorld {
   player(): Readonly<Vector3> | null;
   elsewhere(child: NpcCharacter): boolean;
   /** Too near to be worth going by air. */
-  nearerOnFoot(from: Readonly<Vector3>, goal: Attraction): boolean;
+  nearerOnFoot(from: Readonly<Vector3>, goal: { readonly x: number; readonly z: number }): boolean;
   /** Is anybody but `them` below her, where she is coming down? */
   somebodyUnder(child: NpcCharacter, them: readonly NpcCharacter[]): boolean;
 }
@@ -132,7 +132,7 @@ export class Outings implements OutingWorld {
     return this.options.elsewhere(child);
   }
 
-  nearerOnFoot(from: Readonly<Vector3>, goal: Attraction): boolean {
+  nearerOnFoot(from: Readonly<Vector3>, goal: { readonly x: number; readonly z: number }): boolean {
     return Math.hypot(goal.x - from.x, goal.z - from.z) < WORTH_FLYING;
   }
 
@@ -201,8 +201,7 @@ export class Outings implements OutingWorld {
       const aim = one.aim();
       const heading = one.heading();
       if (!aim || !heading || Math.hypot(aim.x - one.character.position.x, aim.z - one.character.position.z) < WORTH_FLYING) continue;
-      // To where it takes her next: the castle's own door, for a shop inside it.
-      const goal: Attraction = heading.space === SPACE_GARDEN ? heading : { ...heading, x: aim.x, y: aim.y, z: aim.z, space: SPACE_GARDEN };
+      const goal = outdoors(heading, aim);
       const other = heading.space === SPACE_GARDEN && this.rng.chance(ASKS_ALONG) ? this.anotherFlyer(one) : null;
       if (!other) {
         this.begin([one], goal, true);
@@ -251,6 +250,13 @@ export class Outings implements OutingWorld {
         with_.push(other);
       }
       if (with_.length < 2) continue;
+      // Where the first was off to, if that is far enough, and the others go with her; else somewhere they fancy.
+      const heading = one.heading();
+      const aim = one.aim();
+      if (heading && aim && !this.nearerOnFoot(one.character.position, aim)) {
+        this.begin(with_, outdoors(heading, aim), false).guide = one.character;
+        return;
+      }
       const goals = this.planner.destinationsIn(SPACE_GARDEN).filter((a) => a.space === SPACE_GARDEN && !this.nearerOnFoot(one.character.position, a));
       if (goals.length === 0) return;
       this.begin(with_, goals[this.rng.int(0, goals.length - 1)]!, false);
@@ -278,6 +284,11 @@ export class Outings implements OutingWorld {
     }
     return true;
   }
+}
+
+/** Where a trip to `heading` takes her next, out of doors: the castle's own door, for a shop inside it. */
+function outdoors(heading: Attraction, aim: { readonly x: number; readonly y: number; readonly z: number }): Attraction {
+  return heading.space === SPACE_GARDEN ? heading : { ...heading, x: aim.x, y: aim.y, z: aim.z, space: SPACE_GARDEN };
 }
 
 function under(above: Readonly<Vector3>, below: Readonly<Vector3>): boolean {

@@ -13,9 +13,9 @@ export class OutTogether implements Activity {
   readonly hold: ActivityHold = 'child';
   private outing: Outing | null = null;
   private me: NpcCharacter | null = null;
-  private readonly onOver: (outing: Outing) => void;
+  private readonly onOver: (outing: Outing, hers: boolean) => void;
 
-  constructor(onOver: (outing: Outing) => void) {
+  constructor(onOver: (outing: Outing, hers: boolean) => void) {
     this.onOver = onOver;
   }
 
@@ -43,7 +43,8 @@ export class OutTogether implements Activity {
     if (!outing || !me) return false;
     if (outing.phase === 'over' || !outing.members.includes(me)) {
       this.outing = null;
-      this.onOver(outing);
+      // A flight by herself, or a walk the others came along on, was her own way somewhere.
+      this.onOver(outing, outing.byAir ? outing.members.length < 2 : outing.guide === me);
       return false;
     }
     outing.steer(me, intent);
