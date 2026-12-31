@@ -358,6 +358,9 @@ const NO_ZONES: readonly InteractZone[] = [];
  */
 const ITEM_CULL = chunkPart<typeof import('./world/itemCull')>('item culling', 'src/world/itemCull.ts', () => import('./world/itemCull'));
 
+/** `?sky=blended`, on any link: the sky as it was before its bands, to compare. */
+const SKY_BLENDED = new URLSearchParams(location.search).get('sky') === 'blended';
+
 /**
  * Wires everything together and owns the frame.
  *
@@ -581,7 +584,7 @@ export class Game {
     const canvas = engine.canvas;
     this.camera = new IsoCamera();
     this.input = new InputSystem();
-    this.sky = new Sky(WEATHER_PART.loaded?.SKY_BOW);
+    this.sky = new Sky(WEATHER_PART.loaded?.SKY_BOW, SKY_BLENDED ? '' : WEATHER_PART.loaded?.SKY_BANDS);
     this.sky.loadStars().catch((error: unknown) => console.error('Land of Good Places: the stars did not load.', error));
 
     // The building needs a way to move the camera, the clock and the screen
