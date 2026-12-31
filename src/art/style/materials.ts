@@ -388,7 +388,7 @@ export function groundMaterial(colour: number, options: ToonOptions = {}): MeshT
  * How fur takes the light, from turned right away to facing it: three flat shades,
  * the edges between them a little soft, as hairs at every angle leave them.
  */
-const FUR_RAMP = [0.3, 0.3, 0.3, 0.3, 0.32, 0.6, 0.64, 0.66, 0.96, 1.0] as const;
+const FUR_RAMP = [0.42, 0.42, 0.42, 0.42, 0.44, 0.68, 0.71, 0.73, 0.96, 1.0] as const;
 
 let furRampTexture: DataTexture | null = null;
 

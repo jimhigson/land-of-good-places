@@ -66,7 +66,10 @@ function paint(ctx: Ctx, look: CatBusLook): void {
   // Her paws and chin, off the sides and the bottom of the canvas.
   ctx.fillStyle = CREAM;
   ctx.fillRect(-3, 0, 6, 0.42);
-  for (const s of [-1, 1]) ctx.fillRect(s * 2.75 - 0.03, 0, 0.06, 1.42);
+  for (const s of [-1, 1]) {
+    blob(ctx, s * 2.95, 0.66, 0.95, 0.46);
+    ctx.fill();
+  }
   marks(ctx);
   muzzle(ctx);
   for (const side of [-1, 1] as const) {
@@ -245,14 +248,14 @@ function nose(ctx: Ctx): void {
   ctx.stroke();
 }
 
-/** Two bold ones each side. */
+/** Two bold ones each side, ending short of the canvas's edge, which is drawn out round her sides. */
 function whiskers(ctx: Ctx): void {
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.055;
   for (const s of [-1, 1]) for (const [y0, y1] of [[1.62, 1.72], [1.32, 1.12]] as const) {
     ctx.beginPath();
     ctx.moveTo(s * 2.2, y0);
-    ctx.quadraticCurveTo(s * 2.5, (y0 + y1) / 2 + 0.05, s * 2.72, y1);
+    ctx.quadraticCurveTo(s * 2.42, (y0 + y1) / 2 + 0.05, s * 2.6, y1);
     ctx.stroke();
   }
 }
