@@ -83,6 +83,12 @@ under a striped awning, a keeper in a penguin hat and a pink coat.
 - **Penguin face paint** is painted by the garden stall's own panel (`FacePaintStall.paintAt`),
   offered only here; its artwork comes late too (`facePaintToCome`).
 - While `PENGUIN_HOUSE_IN_PARK` is off the Cute-o-dex has no space for the suit.
+- **A fish for her** (`fishForHer.ts`): with the suit and the face paint both on
+  (`dressedAsPenguin`), near the zoo keeper and in front of them, she is called and thrown a
+  fish out of their bucket: the first straight to her, later ones up to a step or two off, 15 to
+  28 s apart, sooner when she comes back. She eats it (`Eating.have`) and hops. It is no
+  part of feeding time, and none comes while she slides, sits, feeds the penguins, shops
+  or takes a selfie. A surprise: no sign tells of it. `/penguin-house?at=keeper&penguin`.
 - `check:penguin-suit`: nothing of hers shows through the suit. `check:penguin-house`: the
   stall is solid, and what it sells goes on and off.
 

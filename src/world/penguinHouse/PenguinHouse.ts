@@ -54,6 +54,8 @@ const NEXT_FEED = 60;
 /** What the zoo keeper says. */
 const LINES = { time: 'Feeding time! Come and help!', here: 'Here you are!', done: 'Well done! They love you!', fish: 'Here, little penguin!' } as const;
 const clearAt = new Vector3();
+/** Asked this far over the snow, which is not itself in the way. */
+const OFF_THE_FLOOR = 0.06;
 /** Up off the snow, metres a second. */
 const HAPPY_HOP = 3;
 /** How far before a chair's middle she sits, metres: her legs hang down its front. */
@@ -381,7 +383,7 @@ export class PenguinHouse implements GameSystem {
   /** She could stand at a place in the picture's frame. */
   private isClear(at: Spot): boolean {
     const { x, z } = toRoom(at.x, at.z);
-    return this.player !== null && this.player.fitsAt(clearAt.set(PENGUIN_ORIGIN_X + x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + z));
+    return this.player !== null && this.player.fitsAt(clearAt.set(PENGUIN_ORIGIN_X + x, PENGUIN_FLOOR_Y + OFF_THE_FLOOR, PENGUIN_ORIGIN_Z + z));
   }
 
   /** The zoo keeper's fish: down in one, and a happy hop. */

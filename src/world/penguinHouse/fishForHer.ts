@@ -16,7 +16,7 @@ export function dressedAsPenguin(): boolean {
 }
 
 /** How near the zoo keeper she has to be, and how far round from the way they stand, metres and radians. At the stall she is out of reach, and left in peace. */
-export const SEES_HER = { from: 1.1, to: 6, round: 1.35 } as const;
+export const SEES_HER = { from: 1.1, to: 6, round: 1.2 } as const;
 /** Until the first, until the next, and when she comes back, seconds. */
 export const WAITS = { first: 1.2, least: 15, most: 28, back: 5 } as const;
 /** She has been away when she was out of sight this long, seconds. */
@@ -30,9 +30,10 @@ export const MISSES_BY = 1.7;
 export const CATCHES = 0.75;
 /** Over her feet she can reach it in the air, metres. */
 const REACH_UP = 1.9;
-/** It lies this long, and is as big as this. */
+/** It lies this long. */
 export const LIES = 10;
-const SIZE = 1.25;
+/** Bigger than the penguins' own: this one is seen from the park's camera, not from her eyes. */
+const SIZE = 1.7;
 
 export interface FishDeps {
   readonly picture: Group;

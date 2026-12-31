@@ -332,8 +332,8 @@ export const BUCKET: Spot = { x: 1.2, z: fenceZ(1.2) + 0.65 };
 export const FEED_SPOT: PenguinSpot = spot('the bucket', 0, fenceZ(0) + FENCE_HALF + PLAYER_RADIUS + 0.35, 180);
 /** Where the zoo keeper stands, their back to the wall and out of the feeding picture; and which way they look. */
 export const ZOO_KEEPER = { x: 3.1, z: fenceZ(3.1) + 1.15, turn: -0.25 } as const;
-/** By the zoo keeper, looking at them. */
-export const KEEPER_SPOT: PenguinSpot = spot('the zoo keeper', ZOO_KEEPER.x - 0.6, ZOO_KEEPER.z + 2.6, 180);
+/** Beside the zoo keeper, so that what they do is between the two of them for the camera. */
+export const KEEPER_SPOT: PenguinSpot = spot('the zoo keeper', ZOO_KEEPER.x + 2, ZOO_KEEPER.z + 1.7, 230);
 /** At the top of the ice steps, looking along to the slide. */
 export const SLIDE_TOP_SPOT: PenguinSpot = spot('the top of the ice slide', STEPS.topX + 0.9, STEPS.z, 90, SLIDE.top);
 /** By the wall where the slide is best seen from. */
