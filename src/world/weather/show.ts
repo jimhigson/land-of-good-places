@@ -5,6 +5,7 @@ import type { Player } from '../../entities/Player';
 import { visiblePoints } from '../../art/style/measure';
 import { isOutdoors } from '../up';
 import { Mist } from './mist';
+import { air } from '../../core/air';
 import { Pollen } from './pollen';
 import { Parting } from './parting';
 import { Rain } from './rain';
@@ -158,6 +159,9 @@ export class WeatherShow {
     const up = smoothstep(0.03, 0.2, sun.y);
     const here = 1 - Math.min(1, space * 2.5);
     const beams = up * (0.9 * mix.sun + 0.5 * mix.mist) * (1 - mix.rain) * (1 - 0.6 * mix.cloud);
+    // A light wind, always.
+    air.x = 0.9 * elapsed;
+    air.y = 0.4 * elapsed;
     this.mist.update(dt, elapsed, mix.mist * here, beams * here, sun, light, haze);
     if (mix.mist > 0.003) this.parting.update(dt, this.mist, middle);
   }

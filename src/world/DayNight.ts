@@ -24,6 +24,10 @@ import {
   FOG_NEAR,
   NIGHT_FOG_FAR,
   NIGHT_FOG_NEAR,
+  HAZE_FAR,
+  HAZE_NEAR,
+  NIGHT_HAZE_FAR,
+  NIGHT_HAZE_NEAR,
   SHADOW_AREA,
   VIEWMODEL_LAYER,
 } from '../core/constants';
@@ -35,6 +39,7 @@ import type { Sky } from './Sky';
 import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
+import { OLD_MIST } from '../core/air';
 import { sunArc } from './sunArc';
 import type { Weather, WeatherMix } from './weather/weather';
 import { fitShadowBox, type ShadowBox } from './shadowBox';
@@ -1267,12 +1272,12 @@ export class DayNight implements GameSystem {
       // first and then back out again would be a fight rather than a fade.
       // Climbing pushes fog past everything instead — see SPACE_FOG_NEAR.
       fog.near = lerp(
-        lerp(FOG_NEAR, NIGHT_FOG_NEAR, clockNight),
+        OLD_MIST ? lerp(FOG_NEAR, NIGHT_FOG_NEAR, clockNight) : lerp(HAZE_NEAR, NIGHT_HAZE_NEAR, clockNight),
         SPACE_FOG_NEAR,
         this.spaceFactorValue,
       );
       fog.far = lerp(
-        lerp(FOG_FAR, NIGHT_FOG_FAR, clockNight),
+        OLD_MIST ? lerp(FOG_FAR, NIGHT_FOG_FAR, clockNight) : lerp(HAZE_FAR, NIGHT_HAZE_FAR, clockNight),
         SPACE_FOG_FAR,
         this.spaceFactorValue,
       );
@@ -1280,8 +1285,14 @@ export class DayNight implements GameSystem {
       const { rain, mist: misty } = this.weather;
       this.haze.copy(fog.color);
       const byDay = (1 - clockNight) * (1 - this.spaceFactorValue);
-      fog.near -= (RAIN_HAZE.near * rain + MIST_HAZE.near * misty) * byDay;
-      fog.far -= (RAIN_HAZE.far * rain + MIST_HAZE.far * misty) * byDay;
+      if (OLD_MIST) {
+        fog.near -= (RAIN_HAZE.near * rain + MIST_HAZE.near * misty) * byDay;
+        fog.far -= (RAIN_HAZE.far * rain + MIST_HAZE.far * misty) * byDay;
+      } else {
+        const { sun, cloud, snow } = this.weather;
+        fog.near += (3 * sun - 3 * Math.max(rain, misty, snow)) * byDay;
+        fog.far += (60 * sun - Math.max(30 * cloud, 75 * rain, 85 * snow, 105 * misty)) * byDay;
+      }
       // What a climbing camera may push it out to: all of it by day, none at
       // night — see `fitFogTo`.
       this.noteFog(fog, 1 - clockNight);

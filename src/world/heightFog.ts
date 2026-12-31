@@ -1,4 +1,5 @@
-import { FOG_FAR, FOG_NEAR } from '../core/constants';
+import { FOG_FAR, FOG_NEAR, HAZE_FAR, HAZE_NEAR } from '../core/constants';
+import { OLD_MIST } from '../core/air';
 import { groundInSightDistance, inSightDistance } from './farGround';
 import { PLANET_RADIUS } from './geo';
 import { GROUND_WAVE_MAX_DIP } from './terrain';
@@ -36,7 +37,7 @@ import { TREELINE_TREE_TOP } from './treeModel';
  * Daytime only: night fog is close on purpose — the distance falls away into
  * the dark — and `DayNight` weights this by how much daylight there is.
  */
-export const HAZE_BEGINS = 0.85;
+export const HAZE_BEGINS = OLD_MIST ? 0.85 : 0.45;
 export const HAZE_FULL = 1.25;
 
 /** The tallest thing commonly standing over the horizon: a treeline tree on the highest grass. */
@@ -50,7 +51,7 @@ export interface FogDistances {
 /** The daytime fog for an eye `eyeRadius` from the planet's centre: never nearer than the park's own. */
 export function hazeForEye(eyeRadius: number): FogDistances {
   return {
-    near: Math.max(FOG_NEAR, HAZE_BEGINS * groundInSightDistance(eyeRadius)),
-    far: Math.max(FOG_FAR, HAZE_FULL * inSightDistance(eyeRadius, TREETOP_RADIUS)),
+    near: Math.max(OLD_MIST ? FOG_NEAR : HAZE_NEAR, HAZE_BEGINS * groundInSightDistance(eyeRadius)),
+    far: Math.max(OLD_MIST ? FOG_FAR : HAZE_FAR, HAZE_FULL * inSightDistance(eyeRadius, TREETOP_RADIUS)),
   };
 }

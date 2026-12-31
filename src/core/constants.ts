@@ -1107,6 +1107,16 @@ export const FOG_FAR = CAMERA_DISTANCE + 168;
 export const NIGHT_FOG_NEAR = CAMERA_DISTANCE;
 export const NIGHT_FOG_FAR = CAMERA_DISTANCE + 32;
 
+/**
+ * The haze out of doors, by day and by night, in flat steps (`core/air.ts`): offsets from {@link CAMERA_DISTANCE} for the
+ * same reason. A walk shows some 13 m of ground beyond her and a high ride all of the park, so the steps start just past
+ * her and lie closer together near by.
+ */
+export const HAZE_NEAR = CAMERA_DISTANCE + 5;
+export const HAZE_FAR = CAMERA_DISTANCE + 170;
+export const NIGHT_HAZE_NEAR = CAMERA_DISTANCE + 2;
+export const NIGHT_HAZE_FAR = CAMERA_DISTANCE + 48;
+
 // ------------------------------------------------------------------ input
 
 /** Radial dead-zone applied to gamepad sticks. */
