@@ -53,6 +53,7 @@ import {
   entranceRoadFacing,
 } from './roadRoute';
 import { bendOntoSphere } from '../geo/warp';
+import { leanFrom, newWayOffPose, poseOnWayOff, wayOffBus, type WayOff } from './wayOffBus';
 
 /**
  * **The cat bus arrival — the scripted timeline.**
@@ -108,6 +109,9 @@ import { bendOntoSphere } from '../geo/warp';
  * vision, which is where a departing bus belongs.
  */
 
+/** Two of them round the corner by the door are nearer each other than their places in the line are. */
+const CORNER_ROOM = 1.27;
+
 /**
  * How long a child needs to be clear of the doorway before the next one may
  * follow — **derived, not chosen**.
@@ -119,7 +123,10 @@ import { bendOntoSphere } from '../geo/warp';
  * Jim reported — that version used a 0.42 s gap against children it believed to
  * be 0.6 m wide.
  */
-const KID_DOORWAY_GAP = CHILD_FOOTPRINT / NPC_WALK_SPEED;
+const KID_DOORWAY_GAP = (CHILD_FOOTPRINT * CORNER_ROOM) / NPC_WALK_SPEED;
+
+/** How long after the doors begin to open the first of them gets up: she is off, and clear, before they reach the doorway. */
+const SHE_GOES_FIRST = 1.6;
 
 /** A little extra, varied, so the queue is not a metronome. */
 const KID_DAWDLE = 0.3;
@@ -145,7 +152,7 @@ const ARRIVAL_SEED = 20260807;
 const KID_DELAYS: readonly number[] = (() => {
   const rng = createRandom(ARRIVAL_SEED);
   const delays: number[] = [];
-  let when = 0;
+  let when = SHE_GOES_FIRST;
   for (let index = 0; index < CAT_BUS_SEAT_COUNT - 1; index += 1) {
     delays.push(when);
     when += KID_DOORWAY_GAP + rng() * KID_DAWDLE;
@@ -178,7 +185,7 @@ const LAST_KID_DELAY = KID_DELAYS[KID_DELAYS.length - 1] ?? 0;
 /** How long each phase lasts, in seconds. Exported so a check can drive it. */
 const ROLLING_IN = 3.0;
 const DOORS_OPENING = 0.8;
-const STEPPING_DOWN = 1.0;
+const STEPPING_DOWN = 1.7;
 const WALKING_IN = 4.5;
 /** The bus actually driving off, once it is empty. */
 const BUS_PULLS_AWAY = 3.0;
@@ -1036,7 +1043,7 @@ export function arrivalShot(elapsed: number, archPass: ArchPass): ArrivalShot | 
     // Measured in the page at his own 1.82 aspect, ray-picking a 3x9 grid of
     // the frame at seven beats across the whole 9.3 s shot: `terrain` was hit
     // **once in 189 picks**. At t=1.5, 3.2 and 4.0 the entire frame is
-    // `cat-bus-shell-lower`/`cat-bus-door-panel`; at t=6.5 two of the three
+    // `cat-bus-coat`/`cat-bus-door-panel`; at t=6.5 two of the three
     // columns are `NOTHING` from top to bottom. A 21-rung ladder down the
     // frame returned `hitY == rayY` at every rung — the rays never descend,
     // which is the mechanism itself, read off the running game.
@@ -1324,6 +1331,12 @@ function bezier(a: Vector2Like, c: Vector2Like, b: Vector2Like, t: number): { x:
 
 /** Reused rather than allocated every frame — `getWorldPosition` needs a target. */
 const SCRATCH = new Vector3();
+const SCRATCH_AHEAD = new Vector3();
+const WAY_POSE = newWayOffPose();
+/** Half the head start, in metres, that puts a child on the door's side before the one across from her. */
+const DOOR_SIDE_FIRST = 0.25;
+/** How far a child has got up before she no longer leans out of anybody's way. */
+const UPRIGHT_AFTER = 0.8;
 
 /** How fast anyone in this sequence turns to face where they are going, rad/s. */
 const TURN_RATE = 7;
@@ -1422,7 +1435,10 @@ interface KidWalk {
   readonly speed: number;
   /** Where this child sits, and how long their walk to the door takes. */
   seat: Group | null;
+  wayOff: WayOff | null;
   aisleSeconds: number;
+  /** When she gets up, on the clock that starts with the doors. */
+  leavesAt: number;
   /** Lateral correction from the push-apart, carried between frames. */
   nudgeX: number;
   nudgeZ: number;
@@ -1449,6 +1465,9 @@ export class ArrivalSequence {
   readonly group = new Group();
 
   private readonly bus: CatBusHandle;
+  /** Her own way off, and where she is on it while she is still on the bus. */
+  private playerWayOff: WayOff | null = null;
+  private playerAboard: { readonly x: number; readonly z: number } | null = null;
   private readonly busDriver: BusDriver;
   private readonly playerRoute: WalkRoute;
   private readonly kidWalks: readonly KidWalk[];
@@ -1589,7 +1608,9 @@ export class ArrivalSequence {
         // what every other child in the park walks at, and it showed.
         speed: NPC_WALK_SPEED * (0.94 + rng() * 0.12),
         seat: null,
+        wayOff: null,
         aisleSeconds: 0,
+        leavesAt: 0,
         nudgeX: 0,
         nudgeZ: 0,
         released: false,
@@ -1772,20 +1793,15 @@ export class ArrivalSequence {
     //   from a point 36 m away, which is the 0.02 s gap reported as "two
     //   children left the bus at once".
     //
-    // The seat's offset from the door is a property of the bus, not of where the
-    // bus is parked, so it is measured where it does not move — the same cure
-    // `check:cat-bus` itself was given the day the bus started driving a curve.
-    // {@link CatBusHandle.doorDrop} is the drop in those same local coordinates,
-    // which is why the two are directly comparable.
-    const door = this.bus.doorDrop;
-    this.bus.root.updateMatrixWorld(true);
+    // The way from a seat to the door is a property of the bus, not of where the
+    // bus is parked, so it is measured where it does not move, along the way she
+    // walks it (`wayOffBus.ts`). Nearest first also empties the seats in the order
+    // they are passed.
     const free = this.bus.seats
       .filter((seat) => seat !== this.bus.passengerSeat && seat !== this.bus.companionSeat)
-      .map((seat) => {
-        const at = this.bus.root.worldToLocal(seat.getWorldPosition(new Vector3()));
-        return { seat, distance: Math.hypot(at.x - door.x, at.z - door.z) };
-      })
-      .sort((a, b) => a.distance - b.distance);
+      .map((seat) => ({ seat, distance: wayOffBus(seat.position.x, seat.position.z).length }))
+      // Of a pair, the one on the door's side goes first: the others go out past her.
+      .sort((a, b) => a.distance - b.distance + (Math.sign(a.seat.position.x) - Math.sign(b.seat.position.x)) * DOOR_SIDE_FIRST);
 
     for (let index = 0; index < this.kidWalks.length; index += 1) {
       const walk = this.kidWalks[index];
@@ -1793,6 +1809,10 @@ export class ArrivalSequence {
       if (!walk || !slot) continue;
       walk.seat = slot.seat;
       walk.aisleSeconds = slot.distance / NPC_WALK_SPEED;
+      // Never so soon that a shorter way brings her to the door on the heels of the one before.
+      const before = this.kidWalks[index - 1];
+      const doorIsClear = before ? before.leavesAt + before.aisleSeconds + KID_DOORWAY_GAP : 0;
+      walk.leavesAt = Math.max(KID_DELAYS[index] ?? 0, doorIsClear - walk.aisleSeconds);
     }
     this.seatKids();
   }
@@ -2017,25 +2037,38 @@ export class ArrivalSequence {
 
     const player = this.player;
     if (!player) return;
-    const seat = this.bus.passengerSeat.getWorldPosition(SCRATCH);
-    const drop = this.playerRoute.from;
-    const eased = smoothstep(0, 1, t);
-    const x = lerp(seat.x, drop.x, eased);
-    const z = lerp(seat.z, drop.z, eased);
-    const ground = terrainHeight(x, z);
-    const y = lerp(seat.y, ground, eased) + Math.sin(eased * Math.PI) * 0.16;
+    const way = (this.playerWayOff ??= this.wayFrom(this.bus.passengerSeat, this.playerRoute.from));
+    const at = way.length * smoothstep(0, 1, t);
+    const facing = this.standOnWayOff(way, at);
+    this.playerAboard = at < way.stepAt ? { x: WAY_POSE.at.x, z: WAY_POSE.at.z } : null;
+    this.playerFacing = turnTowards(this.playerFacing, facing, TURN_RATE * 2 * dt);
+    this.setPlayerPose(SCRATCH.x, SCRATCH.y, SCRATCH.z, this.playerFacing, true, 2.2);
+  }
 
-    this.playerFacing = turnTowards(
-      this.playerFacing,
-      Math.atan2(drop.x - seat.x, drop.z - seat.z),
-      TURN_RATE * dt,
-    );
-    this.setPlayerPose(x, y, z, this.playerFacing, true, 1.1 * eased);
+  /** The way off from this seat to the spot on the pavement she lands on. */
+  private wayFrom(seat: Group, drop: Vector2Like): WayOff {
+    const lands = seat.parent!.worldToLocal(SCRATCH.set(drop.x, terrainHeight(drop.x, drop.z), drop.z));
+    return wayOffBus(seat.position.x, seat.position.z, lands);
+  }
+
+  /**
+   * Puts {@link SCRATCH} where somebody `at` metres along the way off is in the
+   * world, leaves her place on the bus in {@link WAY_POSE}, and answers which way she faces.
+   */
+  private standOnWayOff(way: WayOff, at: number): number {
+    const chassis = this.bus.passengerSeat.parent!;
+    const pose = poseOnWayOff(way, at, WAY_POSE);
+    const ahead = chassis.localToWorld(SCRATCH_AHEAD.copy(pose.ahead));
+    chassis.localToWorld(SCRATCH.copy(pose.at));
+    const facing = Math.atan2(ahead.x - SCRATCH.x, ahead.z - SCRATCH.z);
+    SCRATCH.y = lerp(SCRATCH.y, terrainHeight(SCRATCH.x, SCRATCH.z), pose.down) + pose.hop;
+    return facing;
   }
 
   /** Through the gate and into the park, the other children spilling out behind. */
   private walkIn(t: number, dt: number): void {
     this.busSpeed = 0;
+    this.playerAboard = null;
 
     const player = this.player;
     if (!player) return;
@@ -2261,12 +2294,21 @@ export class ArrivalSequence {
     }
   }
 
+  /** Everybody on their feet on the bus now, in its own frame. */
+  private *passing(but = -1): Generator<{ readonly x: number; readonly z: number }> {
+    if (this.playerAboard) yield this.playerAboard;
+    for (let index = 0; index < this.kidWalks.length; index += 1) {
+      const walk = this.kidWalks[index]!;
+      const moving = this.kidClock - walk.leavesAt;
+      if (index === but || !walk.wayOff || moving <= 0 || moving >= walk.aisleSeconds) continue;
+      yield poseOnWayOff(walk.wayOff, (moving / walk.aisleSeconds) * walk.wayOff.length, WAY_POSE).at;
+    }
+  }
+
   /** Has this child finished walking down the bus and stepped onto the kerb? */
   private onThePavement(index: number): boolean {
     const walk = this.kidWalks[index];
-    const delay = KID_DELAYS[index];
-    if (!walk || delay === undefined) return false;
-    return this.kidClock - delay >= walk.aisleSeconds;
+    return walk !== undefined && this.kidClock - walk.leavesAt >= walk.aisleSeconds;
   }
 
   /**
@@ -2279,15 +2321,16 @@ export class ArrivalSequence {
   private advanceKid(index: number, dt: number): void {
     const kid = this.kids[index];
     const walk = this.kidWalks[index];
-    const delay = KID_DELAYS[index];
-    if (!kid || !walk || delay === undefined) return;
+    if (!kid || !walk) return;
     if (walk.released) return;
 
-    const moving = this.kidClock - delay;
+    const moving = this.kidClock - walk.leavesAt;
     if (moving <= 0) {
       // Still in their seat, waiting their turn.
       if (walk.seat) {
-        walk.seat.getWorldPosition(SCRATCH);
+        const { x, y, z } = walk.seat.position;
+        const lean = leanFrom(x, z, this.passing());
+        walk.seat.parent!.localToWorld(SCRATCH.set(x + lean.x, y, z + lean.z));
         kid.setScriptedPose(SCRATCH.x, SCRATCH.y, SCRATCH.z, this.stopFacing, 0);
       }
       return;
@@ -2298,18 +2341,18 @@ export class ArrivalSequence {
     // faster than a child walks — which is what `check:jitter` is asserting and
     // what the old single-frame jump violated by a factor of three.
     if (moving < walk.aisleSeconds && walk.seat) {
-      const seat = walk.seat.getWorldPosition(SCRATCH);
-      const eased = clamp01(moving / Math.max(0.001, walk.aisleSeconds));
-      const to = walk.route.from;
-      const x = lerp(seat.x, to.x, eased);
-      const z = lerp(seat.z, to.z, eased);
-      // Down off the floor onto the pavement over the last of it, with the same
-      // little hop the player's own step down has.
-      const ground = terrainHeight(x, z);
-      const step = smoothstep(0.72, 1, eased);
-      const y = lerp(seat.y, ground, step) + Math.sin(step * Math.PI) * 0.14;
-      const facing = Math.atan2(to.x - seat.x, to.z - seat.z);
-      kid.setScriptedPose(x, y, z, facing, walk.speed);
+      walk.wayOff ??= this.wayFrom(walk.seat, walk.route.from);
+      const at = (moving / Math.max(0.001, walk.aisleSeconds)) * walk.wayOff.length;
+      const facing = this.standOnWayOff(walk.wayOff, at);
+      // Up from wherever she was leaning, not from the middle of her seat.
+      const upright = smoothstep(0, UPRIGHT_AFTER, at);
+      if (upright < 1) {
+        const from = walk.seat.position;
+        const lean = leanFrom(from.x, from.z, this.passing(index));
+        const { x, y, z } = poseOnWayOff(walk.wayOff, at, WAY_POSE).at;
+        walk.seat.parent!.localToWorld(SCRATCH.set(x + lean.x * (1 - upright), y, z + lean.z * (1 - upright)));
+      }
+      kid.setScriptedPose(SCRATCH.x, SCRATCH.y, SCRATCH.z, facing, walk.speed);
       return;
     }
 

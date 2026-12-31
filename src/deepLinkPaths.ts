@@ -74,6 +74,10 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   // The fountain, with the axolotl swimming in it to be asked home (#1070): stood
   // beside it — `FountainAxolotlHome.requestStand`.
   '/axolotl': 'fountainAxolotl',
+  // Two children with jet packs going up in front of her, for a flight round the
+  // park and back; and two setting off on a walk side by side.
+  '/jetpacks': 'jetpacks',
+  '/together': 'together',
   // In the snow with some children, to throw snowballs at them.
   [SNOWBALLS_PATH]: 'snowballs',
   // The ginormous slide, whose entrance is on the castle roof — the one ride

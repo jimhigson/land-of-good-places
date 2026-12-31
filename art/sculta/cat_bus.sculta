@@ -1,0 +1,129 @@
+# The cat bus: one sculpted cat with a cabin inside it, in Sculta-Pipe
+# (sculta-3d 0.4.7).
+#
+# Jim, 31 December 2026: "The cat bus - it's a bit over-made from geometric
+# primitives. Make these also modelled in our usual software. It should be more
+# expressive and less geometric looking."
+#
+# Not run on its own: `scripts/build-cat-bus.mts` writes
+# `cat_bus_constants.sculta` from `src/world/entrance/catBusSize.ts`, puts it in
+# front of this file, runs Sculta, and measures and packs what comes out. Every
+# number a child, the road or the camera cares about (floor, sill, rows, door,
+# wheels) comes from there. The numbers here are only the cat's own looks.
+#
+# Written in the bus's own frame: x across, y up from the road it is drawn on,
+# z forward. each part is turned to z up at the end, and the .glb export turns it back.
+
+def pos(v) = (v + abs(v)) / 2
+# A signed square root: a circle's cos and sin through it make a soft square.
+def soft(v) = v / sqrt(abs(v) + 0.0001)
+# 1 above the middle and 0 below it, and the other way about.
+def under0(v) = pos(v + 0.0000001) / abs(v + 0.0000001)
+def under1(v) = 1 - under0(v)
+# 1, falling to 0 as v reaches 1, along a soft square's corner.
+def round4(v) = sqrt(sqrt(pos(1 - v * v * v * v * 0.999)))
+def ball(x, y, z, rx, ry, rz) = sphere(1, segs=32, rings=16) | rot(3, 5, 7) | scale(rx, ry, rz) | move(x, y, z)
+def pair(m) = union([m, m | mirror(x)])
+
+# ---- the trunk: a long soft loaf, a little hollow-backed, with a round rump ----
+MID = 2.45
+def rump(z) = sqrt(pos(1 - pos(-5.1 - z) * pos(-5.1 - z) * pos(-5.1 - z) / 10.65))
+# In front it goes on inside the head, as far as the cabin does.
+def neck(z) = 0.62 + 0.38 * round4(pos(z - 4.3) / 2.3)
+def back_line(z) = 4.3 + 0.12 * cos((z + 4.4) * pi / 4.4)
+_circ = [(soft(cos(2 * pi * i / 40)), soft(sin(2 * pi * i / 40)), cos(2 * pi * i / 40), sin(2 * pi * i / 40)) for i in range(40)]
+_along = [(z, rump(z) * neck(z), back_line(z)) for z in [-7.298, -7.28, -7.22, -7.1, -6.9, -6.6, -6.2, -5.8, -5.2, -4.4, -3.3, -2.2, -1.1, 0, 1.1, 2.2, 3.3, 4.3, 4.7, 5.0, 5.3, 5.6, 5.9, 6.2, 6.4, 6.5]]
+# The top half of a section is the softer one: `x` and `y` are its corner, `a` and
+# `b` the squarer corner of the bottom half.
+_loaf = [(x * under0(y) + soft(x) * under1(y), pos(y), soft(pos(0 - y))) for (x, y, u, v) in _circ]
+_trunk = loft([(z, [(HALF * r * x, MID + (0.35 + 0.65 * r) * ((t + BELLY) / 2 - MID) + (t - BELLY) / 2 * r * (y - b)) for (x, y, b) in _loaf]) for (z, r, t) in _along])
+
+# ---- the head: wide and low, with full cheeks, a muzzle, a chin and a nose ----
+SX = 2.62           # the skull, each way from its middle
+SY = 2.08
+SZ = 1.42
+SKY = 2.42          # its middle
+SKZ = 5.95
+_dome = [(sin(k * pi / 20), sqrt(cos(k * pi / 20))) for k in [-9.9, -9.6, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9.6, 9.9]]
+_skull = loft([(SKZ + SZ * s, [(SX * c * (0.78 * u + 0.22 * x), SKY + SY * c * (0.85 * v + 0.15 * y)) for (x, y, u, v) in _circ]) for (s, c) in _dome])
+_cheeks = pair(ball(1.72, 1.72, 6.35, 1.24, 0.95, 0.98))
+_muzzle = union([pair(ball(0.46, 1.62, 7.12, 0.74, 0.54, 0.64)), ball(0, 1.3, 6.75, 1.15, 0.62, 0.62)])
+_chin = union([ball(0, 1.12, 7.08, 0.72, 0.44, 0.52), ball(0, 1.42, 6.45, 2.1, 0.92, 0.92)])
+_nose = union([ball(0, 1.8, 7.18, 0.5, 0.46, 0.56), ball(0, 2.02, 7.52, 0.3, 0.2, 0.26)])
+
+# ---- the legs: haunches wrapped round the wheels, down to soft paws in front ----
+# The room round each wheel (ARCH) is cut last of all, so nothing of a leg is ever nearer.
+def sleeve(r, x) = revolve([(0, x - 1.1), (r - 0.05, x - 1.1), (r, x - 0.45), (r - 0.03, x - 0.22), (r - 0.09, x - 0.07), (r - 0.2, x), (0, x)], segs=56) | rot(0, 90, 0)
+_low = box(9, 4, 5.03, at=(2.4, -1.457, -0.76))
+def under(y) = box(9, 4, 9, at=(2.4, y - 2, 0.01))
+# Its innermost slice is smaller, to leave a lip under the windows above it.
+_room = union([cyl(ARCH - 0.13, 2, segs=48, axis=x) | move(WHEEL_IN + 1, AXLE_Y, 0), cyl(ARCH, 2, segs=48, axis=x) | move(WHEEL_IN + 1.13, AXLE_Y, 0)])
+_rooms = pair(union([_room | move(0, 0, AXLE_F), _room | move(0, 0, AXLE_B)]))
+# In front: held up, soles forward, as she runs along the road.
+_paw_f = union([ball(LEG_X - 0.03, 0.86, 2.3, 0.44, 0.5, 0.62), ball(LEG_X - 0.02, 0.86, 2.72, 0.44, 0.46, 0.3), ball(LEG_X - 0.28, 1.2, 2.72, 0.17, 0.17, 0.24), ball(LEG_X - 0.02, 1.27, 2.72, 0.17, 0.17, 0.24), ball(LEG_X + 0.23, 1.2, 2.72, 0.17, 0.17, 0.24)])
+_leg_f = union([sleeve(ARCH + 0.3, LEG_X + 0.42) | move(0, AXLE_Y, 0) | cut(_low) | cut(under(0.42)), _paw_f, ball(2.5, 1.3, -0.5, 0.75, 1.05, 1.8), ball(2.7, 1.02, -2.02, 0.76, 0.62, 0.5), ball(2.5, 1.15, 1.75, 0.62, 0.72, 0.8)])
+# Behind: lower and flatter, because the left one is the step up to the door. Its
+# shin is thin in front of the wheel, where a child comes past it.
+_paw_b = union([ball(LEG_X - 0.03, 0.24, 2.44, 0.46, 0.38, 0.7), ball(LEG_X - 0.29, 0.13, 3.0, 0.19, 0.28, 0.28), ball(LEG_X - 0.02, 0.13, 3.11, 0.2, 0.29, 0.28), ball(LEG_X + 0.24, 0.13, 3.0, 0.19, 0.28, 0.28)])
+_shin_b = ball(LEG_X - 0.03, 0.3, 1.72, 0.42, 0.42, 0.18)
+_leg_b = union([sleeve(ARCH + 0.19, LEG_X + 0.42) | move(0, AXLE_Y, 0) | cut(_low) | cut(under(0.0)), _shin_b, _paw_b, ball(2.55, 1.35, -0.95, 0.85, 1.05, 1.5), ball(2.62, 1.2, -1.85, 0.86, 0.9, 0.62)])
+_legs = pair(union([_leg_f | move(0, 0, AXLE_F), _leg_b | move(0, 0, AXLE_B)]))
+
+# ---- all of it one skin ---------------------------------------------------------
+# `fine` is only for the build: the skin that ships has a sixth of its triangles and
+# takes the way each point faces from it, and `room` tells the build what is inside.
+_fine = union([_trunk, _skull, _cheeks, _muzzle, _chin, _nose, _legs]) | remesh(0.09) | subsurf(levels=1)
+_solid = _fine | decimate(faces=SKIN_FACES)
+fine = _fine | smooth(180) | rot(90, 0, 0)
+
+# ---- the cabin inside, its windows and its doorway -------------------------------
+def rump_in(z) = round4(pos(-5.05 - z) / 1.5)
+def nose_in(z) = round4(pos(z - 4.3) / 2.15)
+_inside = [(z, rump_in(z) * nose_in(z), back_line(z) - 0.42 - MID) for z in [-6.547, -6.5, -6.35, -6.1, -5.7, -5.05, 4.3, 4.8, 5.2, 5.6, 5.9, 6.1, 6.25, 6.38, 6.43]]
+_ring20 = [(soft(cos(2 * pi * i / 20)), soft(sin(2 * pi * i / 20)), cos(2 * pi * i / 20), sin(2 * pi * i / 20)) for i in range(20)]
+_room20 = [(x * under0(y) + soft(x) * under1(y), pos(y), soft(pos(0 - y))) for (x, y, u, v) in _ring20]
+_cabin = loft([(z, [((HALF - WALL) * r * x, MID + (t * y - 1.82 * b) * r) for (x, y, b) in _room20]) for (z, r, t) in _inside]) | cut(box(9, 4, 20, at=(0.01, FLOOR - 2, 0.013)))
+room = _cabin | rot(90, 0, 0)
+_corner = [(cos(a * pi / 8), sin(a * pi / 8)) for a in range(5)]
+def pane(z, w, y0, y1, r) = [(z + w / 2 - r + r * c, y1 - r + r * s) for (c, s) in _corner] + [(z - w / 2 + r - r * s, y1 - r + r * c) for (c, s) in _corner] + [(z - w / 2 + r - r * c, y0 + r - r * s) for (c, s) in _corner] + [(z + w / 2 - r + r * s, y0 + r - r * c) for (c, s) in _corner]
+# A shape drawn (z along, y up), made solid across the bus from x0 to x1.
+def across(shape, x0, x1) = extrude2d([(0 - a, b) for (a, b) in shape], x0, x1) | rot(0, 90, 0)
+def window(z, x0, x1, grow) = across(pane(z, WINDOW_W + grow, SILL - grow / 2, HEAD + grow / 2, 0.42), x0, x1)
+
+_holes = union([window(z, 2.0, 2.71, 0) for z in ROWS_RIGHT] + [window(z, -2.71, -2.0, 0) for z in ROWS_LEFT])
+# The doorway leaves the shin in front of the wheel alone, and so does the door.
+def hatch(x0, x1, gap, shin) = across(pane(DOOR_MID, DOOR_W + 2 * gap, DOOR_Y0 - gap, DOOR_Y1 + gap, 0.45), x0, x1) | cut(cyl(shin, 3, segs=48, axis=x) | move(-2.51, AXLE_Y, AXLE_B))
+skin = _solid | cut([_rooms, _cabin, _holes, hatch(-2.71, -1.8, 0, ARCH + 0.17)]) | smooth(75) | rot(90, 0, 0) | mat("fur", color=CREAM)
+
+# The door is the piece of flank the doorway took out, with its own window.
+_door_window = pane(DOOR_MID + 0.13, 1.3, SILL, HEAD, 0.42)
+door = _trunk | cut(_cabin) | intersect(hatch(-3.4, -1.7, -0.03, ARCH + 0.2)) | cut(across(_door_window, -3.1, -2.0)) | smooth(50) | rot(90, 0, 0) | mat("fur", color=CREAM)
+
+# Glass: the build keeps one face of each pane.
+glass = union([window(z, GLASS_X - 0.01, GLASS_X + 0.01, 0.03) for z in ROWS_RIGHT] + [window(z, 0 - GLASS_X - 0.01, 0.01 - GLASS_X, 0.03) for z in ROWS_LEFT]) | rot(90, 0, 0) | mat("glass", color=CREAM)
+door_glass = across(pane(DOOR_MID + 0.13, 1.33, SILL - 0.015, HEAD + 0.015, 0.42), 0 - GLASS_X - 0.01, 0.01 - GLASS_X) | rot(90, 0, 0) | mat("glass", color=CREAM)
+
+# ---- an ear, about its own root: a leaf of fur, cupped to the front --------------
+_leaf = loft([(h, [(w * cos(2 * pi * i / 20) + lean, d * sin(2 * pi * i / 20) - 0.1 * h) for i in range(20)]) for (h, w, d, lean) in [(-0.35, 0.78, 0.36, 0), (0.0, 0.84, 0.34, 0.0), (0.35, 0.77, 0.28, 0.03), (0.7, 0.6, 0.22, 0.08), (1.0, 0.4, 0.17, 0.14), (1.2, 0.22, 0.12, 0.19), (1.3, 0.08, 0.05, 0.22)]]) | rot(-90, 0, 0)
+_cup = loft([(h, [(w * cos(2 * pi * i / 16) + lean, d * sin(2 * pi * i / 16)) for i in range(16)]) for (h, w, d, lean) in [(-0.02, 0.4, 0.16, 0.0), (0.1, 0.56, 0.24, 0.01), (0.4, 0.5, 0.24, 0.04), (0.75, 0.32, 0.17, 0.09), (1.0, 0.1, 0.07, 0.14)]]) | rot(-90, 0, 0) | move(0, 0, 0.32)
+hollow = _cup | rot(90, 0, 0)
+ear = _leaf | cut(_cup) | smooth(60) | rot(90, 0, 0) | mat("ear", color=CREAM)
+
+# ---- a wheel, about its own middle, the road side out along +x -------------------
+# One turned shape: a fat tyre and a domed hub in its dish. The build parts them
+# by colour. Both faces are drawn, because the bus is seen from below its sides.
+_profile = [(0.0, 0.52), (0.2, 0.5), (0.36, 0.43), (0.46, 0.34), (0.5, 0.33), (0.6, 0.42), (0.76, 0.5), (0.9, 0.45), (0.98, 0.3), (1, 0), (0.98, -0.3), (0.9, -0.45), (0.76, -0.5), (0.6, -0.42), (0.5, -0.33), (0.46, -0.34), (0.36, -0.43), (0.2, -0.5), (0.0, -0.52)]
+wheel = revolve([(WHEEL_R * r, WHEEL_W * w) for (r, w) in _profile], segs=24) | smooth(50) | rot(0, 90, 0) | rot(90, 0, 0) | mat("tyre", color=CREAM)
+
+# ---- a seat, about the middle of its cushion's top: the back has a cat's ears ----
+SEAT_HALF = SEAT_W / 2
+SB = SEAT_BACK
+_cushion = loft([(y, [(SEAT_HALF * g * x, 0 - SEAT_D / 2 * g * z) for (x, z, u, v) in _ring20]) for (y, g) in [(0 - PAD, 0.9), (0.07 - PAD, 0.98), (-0.1, 1.0), (-0.03, 0.985), (0, 0.93)]]) | rot(-90, 0, 0)
+_right = [(0.62, -0.2), (0.7, -0.1), (0.755, 0.1), (0.774, SB - 0.4), (0.768, SB - 0.2), (0.735, SB - 0.05), (0.67, SB), (0.6, SB - 0.03), (0.48, SB - 0.15), (0.32, SB - 0.21)]
+_left = [(-0.32, SB - 0.21), (-0.48, SB - 0.15), (-0.6, SB - 0.03), (-0.67, SB), (-0.735, SB - 0.05), (-0.768, SB - 0.2), (-0.774, SB - 0.4), (-0.755, 0.1), (-0.7, -0.1), (-0.62, -0.2)]
+_outline = _right + _left
+_back = loft([(z, [(g * x * SEAT_HALF / 0.774, 0.3 + (y - 0.3) * g) for (x, y) in _outline]) for (z, g) in [(-0.13, 0.9), (-0.09, 0.97), (-0.02, 1.0), (0.05, 0.98), (0.1, 0.9)]]) | move(0, 0, 0.12 - SEAT_D / 2)
+seat = union([_cushion, _back]) | smooth(70) | rot(90, 0, 0) | mat("seat", color=CREAM)
+
+# ---- a toe bean: a soft drop, lying in the xy plane and proud along +z -----------
+bean = sphere(1, segs=10, rings=6) | scale(1, 1, 0.4) | rot(90, 0, 0) | mat("bean", color=CREAM)

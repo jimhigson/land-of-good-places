@@ -282,7 +282,7 @@ export class Snowballs implements CrowdSnowballs {
   requestStand(screens: readonly Sphere[]): boolean {
     const player = this.her?.who as Player | undefined;
     if (!player || player.riding) return false;
-    const coming = this.children.filter((child) => this.mayHit(child) && !(child.who as NpcCharacter & { driver: { occupied?: boolean } }).driver.occupied).slice(0, PLACES.length);
+    const coming = this.children.filter((child) => this.mayHit(child) && (child.who as NpcCharacter & { driver: { mayFight?: boolean } }).driver.mayFight).slice(0, PLACES.length);
     let best = 0;
     for (let out = 10; out < 90 && best < coming.length; out += 2.5) {
       for (let i = 0; i < out && best < coming.length; i += 1) {

@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three';
+import { Vector3 } from 'three';
 import type { Expression } from '../../art/style/faces';
 
 /**
@@ -56,6 +56,10 @@ export interface CharacterIntent {
    * writes the swing frame by frame; the body lays it over the walk.
    */
   kick: number;
+  /** Up on her jet pack this frame: {@link fly} is then all of her movement, and {@link moveX} is not read. */
+  flying: boolean;
+  /** How she wants to be going, world metres a second, all three ways. Written in place; read only while {@link flying}. */
+  readonly fly: Vector3;
 }
 
 /** Intent length that counts as a full run. Below 1 is a walk. */
@@ -119,6 +123,8 @@ export function createIntent(): CharacterIntent {
     expression: 'neutral',
     wave: 0,
     kick: 0,
+    flying: false,
+    fly: new Vector3(),
   };
 }
 
@@ -132,4 +138,5 @@ export function clearIntent(intent: CharacterIntent): void {
   intent.expression = 'neutral';
   intent.wave = 0;
   intent.kick = 0;
+  intent.flying = false;
 }

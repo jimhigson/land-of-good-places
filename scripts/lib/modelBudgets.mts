@@ -25,6 +25,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'bridgeFar.glb': 160,
   'bridgeNear.glb': 480,
   'cart.glb': 150,
+  'catBus.glb': 170,
   'castle.glb': 200,
   // Half of it the 36-capsule pile the zoom comes in close on.
   'clawMachine.glb': 560,

@@ -55,6 +55,11 @@ export class HallWater extends LivePool {
       stir: 0.25,
       sharp: 4,
       most: 150,
+      // Her pets are most of what it draws, eight of them.
+      spares: (object) => {
+        for (let at = object.parent; at; at = at.parent) if (at.name === 'parade') return true;
+        return false;
+      },
       also: ({ name }) => name === 'penguin-house-hill' || name === 'penguin-house-blocks' || name === 'penguin-house-door_frame' || name === 'penguin-house-ice-chairs' || name === 'penguin-house-fence' || name.startsWith('crowd:penguin.'),
       stirred: (pool, dt) => {
         for (const at of penguins.feet) pool.stir(at, dt, 0.22, 0.04);

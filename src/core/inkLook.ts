@@ -83,6 +83,13 @@ export function laidOnGround<T extends Material>(material: T, as: Laid): T {
 
 export const laidOf = (material: Material): Laid | null => (material.userData['laid'] as Laid | undefined) ?? null;
 
+/** Says the colours on this material's corners are shade on one surface, not many parts in one mesh: no line where they change. */
+export function shadedOnly<T extends Material>(material: T): T {
+  material.userData['shadedOnly'] = true;
+  return material;
+}
+export const isShadedOnly = (material: Material): boolean => material.userData['shadedOnly'] === true;
+
 /** Why this is drawn without a line, or null: it has one. */
 export const noInkOf = (material: Material): NoInk | null => (material.userData['noInk'] as NoInk | undefined) ?? null;
 
