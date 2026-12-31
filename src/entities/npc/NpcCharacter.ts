@@ -2,9 +2,10 @@ import { Quaternion, Vector3 } from 'three';
 import {
   PLAYER_BOB_CYCLES_PER_METRE,
   PLAYER_BOB_HEIGHT,
+  PLAYER_MAX_SPEED,
   PLAYER_TURN_SPEED,
 } from '../../core/constants';
-import { clamp01, damp, lerp, smoothstep, TAU, turnTowards } from '../../core/mathUtils';
+import { clamp, clamp01, damp, lerp, smoothstep, TAU, turnTowards } from '../../core/mathUtils';
 import type { Physics } from '../../physics/Physics';
 import { terrainHeight } from '../../world/terrain';
 import { faceOnGround } from '../../world/up';
@@ -13,6 +14,7 @@ import { createIntent, clearIntent, RUN_INTENT, type CharacterDriver, type Chara
 import type { NpcAvatar } from './npcAvatar';
 import { applyRidePose, type RidePosture } from '../ridePose';
 import { layKick } from '../kickPose';
+import { layFlight } from '../flightPose';
 import { SnowArm } from '../SnowArm';
 import { holdUmbrella, UMBRELLA_TOPS } from '../umbrellaPose';
 import { poseInWheelchair } from '../../art/models/wheelchair';
@@ -58,6 +60,15 @@ export const NPC_WALK_SPEED = 2.55;
 const NPC_ACCELERATION = 18;
 const NPC_DECELERATION = 16;
 
+/** How fast a child with a jet pack flies, metres a second: as fast as the player does (`Player.fly`). */
+export const NPC_FLY_SPEED = PLAYER_MAX_SPEED;
+/** How quickly she gets to it, and the most she rolls into a turn, radians, and how much for each radian a second she turns. */
+const FLY_ACCELERATION = 13;
+const FLY_BANK_MOST = 0.42;
+const FLY_BANK = 0.3;
+/** Slower than this along the ground, metres a second, she hovers, and does not turn to face it. */
+const HOVERS = 0.6;
+
 /** Narrower than the player, so two children pass each other on a path. */
 export { NPC_RADIUS } from '../../core/constants';
 import { NPC_RADIUS } from '../../core/constants';
@@ -77,6 +88,7 @@ const ESCORT_SPEED = 3;
 /** How far from where she is let go a floor she fits on is looked for, metres. */
 const BACK_REACH = 2;
 const _spot = new Vector3();
+const _change = /* @__PURE__ */ new Vector3();
 /** Places she is walked to, each taken before she gets there, until she is simply put down: she is never walked about for ever. Four were too few: a pet going her way took all four, and she jumped 0.25 m. */
 const ESCORT_PLACES = 12;
 /**
@@ -131,6 +143,18 @@ export class NpcCharacter {
   /** How many places she has been walked to so far, this time ({@link ESCORT_PLACES}). */
   private escorts = 0;
   private expression: Expression = 'neutral';
+
+  // --- flying (see together/outing.ts) --------------------------------------
+  // Her own movement, unlike the owners below: her driver asks to fly, and her
+  // body is swept through the world as it is when she walks, with nothing
+  // pulling it down.
+  private flyingFlag = false;
+  /** How she is flying, world metres a second. */
+  private readonly flight = new Vector3();
+  /** How much of the flying pose she is in, how far she rolls into a turn, and how hard her jet pack burns. */
+  private flightPose = 0;
+  private bank = 0;
+  private thrust = 0;
 
   // --- tree climbing (see world/TreeClimbing.ts) ---------------------------
   // Deliberately the same shape as Player's beginRide/setRidePose/endRide:
@@ -254,6 +278,11 @@ export class NpcCharacter {
 
   get isAirborne(): boolean {
     return this.body.enabled && this.body.airborne;
+  }
+
+  /** Up on her jet pack. */
+  get flying(): boolean {
+    return this.flyingFlag;
   }
 
   /** True while `TreeClimbing` owns this character's position instead of `move()`. */
@@ -684,9 +713,15 @@ export class NpcCharacter {
     } else if (this.escorting) {
       // Walked out to where she fits; her legs wind down meanwhile.
       this.gait = damp(this.gait, 0, 0.07, dt);
+    } else if (this.intent.flying) {
+      this.fly(dt);
     } else {
+      if (this.flyingFlag) this.velocity.set(this.flight.x, 0, this.flight.z);
+      this.flyingFlag = false;
       this.move(dt);
     }
+    if (!this.flyingFlag) this.thrust = damp(this.thrust, 0, 0.06, dt);
+    this.flightPose = damp(this.flightPose, this.flyingFlag ? 1 : 0, 0.08, dt);
     // Read before the reset below clears the carry — see `animate`'s own note
     // on why the posture has to be decided here rather than inside it. Sitting
     // listens; being carried holds on; anything else walks.
@@ -714,9 +749,9 @@ export class NpcCharacter {
     return this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting || this.holdsGround;
   }
 
-  /** Is she getting about by herself, rather than carried, sat, up a tree or in a script's hands? */
+  /** Is she getting about by herself, on the ground, rather than carried, sat, up a tree, flying or in a script's hands? */
   get onOwnFeet(): boolean {
-    return !(this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting);
+    return !(this.flyingFlag || this.scriptedFlag || this.seatedFlag || this.climbingFlag || this.carriedFlag || this.escorting);
   }
 
   /** How far up her umbrella is, 0..1: her left arm holds it (`world/weather/show.ts` says, every frame). */
@@ -845,6 +880,46 @@ export class NpcCharacter {
   }
 
   /**
+   * One frame up on her jet pack: her flight eased towards what her driver
+   * asks, her body swept through the world by it (`CrowdBody.fly`), turned to
+   * where she is going and rolled into the turn.
+   */
+  private fly(dt: number): void {
+    if (!this.flyingFlag) {
+      this.flyingFlag = true;
+      this.flight.set(this.velocity.x, 0, this.velocity.z);
+      this.bank = 0;
+    }
+    this.aside.set(0, 0, 0);
+    const { flight } = this;
+    _change.subVectors(this.intent.fly, flight);
+    const most = FLY_ACCELERATION * dt;
+    if (_change.lengthSq() > most * most) _change.setLength(most);
+    flight.add(_change);
+
+    this.previousPosition.copy(this.position);
+    this.body.fly(flight, dt);
+    this.position.copy(this.body.feet);
+
+    const rise = flight.dot(this.body.body.up);
+    const speed = Math.sqrt(Math.max(0, flight.lengthSq() - rise * rise));
+    const was = this.facing;
+    if (speed > HOVERS) this.facing = turnTowards(this.facing, Math.atan2(flight.x, flight.z), PLAYER_TURN_SPEED * dt);
+    else if (this.intent.lookAt !== null) this.facing = turnTowards(this.facing, this.intent.lookAt, 4.5 * dt);
+    const turned = Math.atan2(Math.sin(this.facing - was), Math.cos(this.facing - was)) / dt;
+    this.bank = damp(this.bank, -clamp(turned * FLY_BANK, -FLY_BANK_MOST, FLY_BANK_MOST) * clamp01(speed / NPC_FLY_SPEED), 0.14, dt);
+    this.thrust = damp(this.thrust, 0.6 + 0.4 * clamp01(Math.max(rise / 3, speed / NPC_FLY_SPEED)), 0.05, dt);
+
+    // Where her velocity is read (`setScriptedPose`, the train's list), it is this.
+    this.velocity.set(flight.x, 0, flight.z);
+    const root = this.avatar.rig.root;
+    root.position.copy(this.position);
+    faceOnGround(root, this.facing);
+    this.gait = damp(this.gait, 0, 0.07, dt);
+    this.walkPhase = (this.walkPhase + speed * 0.35 * PLAYER_BOB_CYCLES_PER_METRE * TAU * dt) % TAU;
+  }
+
+  /**
    * The house walk cycle, posed onto the rig — or, when `update` names a
    * `posture`, that `ridePose.ts` posture instead: `'seated'` for a rider
    * `setCarriedPose` touched this frame, `'listening'` for a child sitting on
@@ -933,7 +1008,7 @@ export class NpcCharacter {
     }
     const gait = this.gait;
     const phase = this.walkPhase;
-    const airborne = this.isAirborne;
+    const airborne = this.isAirborne && !this.flyingFlag;
     // The little tuck a child pulls their knees into on the way up from a hop —
     // scaled by how far off the ground they are, which is fine for a hop and
     // **wrong for a climb**, where "off the ground" is the whole height of the
@@ -987,6 +1062,8 @@ export class NpcCharacter {
     // A kick at the ball pit's balls, laid over the walk: the player's own
     // swing (`kickPose.ts`).
     if (this.intent.kick > 0) layKick(rig, this.intent.kick);
+    layFlight(rig, this.flightPose, clamp01(Math.hypot(this.velocity.x, this.velocity.z) / NPC_FLY_SPEED), phase, this.bank);
+    this.avatar.jetpack?.burn(this.thrust, elapsed);
     this.snowArm.pose(rig, gait);
 
     // A texture swap, so only ever on a transition.

@@ -135,6 +135,16 @@ export class DrawnTops implements ObstacleTops {
     return false;
   }
 
+  /** Every cell something is drawn in: its middle in plan, and its highest top as a radius from the planet's centre. For a map of the air of another shape (`entities/npc/together/airMap.ts`). */
+  forEachTop(visit: (x: number, z: number, top: number) => void): void {
+    for (let row = 0; row < this.rows; row += 1) {
+      for (let column = 0; column < this.columns; column += 1) {
+        const top = this.tops[row * this.columns + column]!;
+        if (top !== Number.NEGATIVE_INFINITY) visit(this.minX + column * CELL, this.minZ + row * CELL, top);
+      }
+    }
+  }
+
   /** Lets the solid reading in too ({@link topNear}'s rays). */
   askSolids(physics: Physics): void {
     this.physics = physics;
@@ -179,26 +189,7 @@ export class DrawnTops implements ObstacleTops {
 
   /** The radius from the planet's centre of the top of whatever is solid straight down the planet's up at (x, z), or -Infinity. */
   private solidTop(x: number, z: number, drawnOnly: boolean): number {
-    const physics = this.physics;
-    if (!physics) return Number.NEGATIVE_INFINITY;
-    const R = physics.R;
-    liftFromGround(x, z, RAY_FROM, _from);
-    upAt(x, terrainHeight(x, z), z, _up);
-    const hit = physics.world.castRay(
-      new R.Ray({ x: _from.x, y: _from.y, z: _from.z }, { x: -_up.x, y: -_up.y, z: -_up.z }),
-      RAY_FROM,
-      true,
-      R.QueryFilterFlags.EXCLUDE_SENSORS,
-      undefined,
-      undefined,
-      undefined,
-      (collider) => {
-        const what = physics.infoOf(collider)?.what;
-        return what !== 'ground' && physics.moverOf(collider) === undefined && !(drawnOnly && what === PARK_EDGE_SOLID);
-      },
-    );
-    if (!hit) return Number.NEGATIVE_INFINITY;
-    return planetRadiusAt(_from.x - _up.x * hit.timeOfImpact, _from.y - _up.y * hit.timeOfImpact, _from.z - _up.z * hit.timeOfImpact);
+    return this.physics ? solidTopAt(this.physics, x, z, drawnOnly) : Number.NEGATIVE_INFINITY;
   }
 
   /** One mesh (or one instance of it) placed by `matrix`: by its own box if it may be (`byBox`) and is small, else by its vertices. */
@@ -258,4 +249,30 @@ export class DrawnTops implements ObstacleTops {
     if (column < 0 || row < 0 || column >= this.columns || row >= this.rows) return -1;
     return row * this.columns + column;
   }
+}
+
+/**
+ * The radius from the planet's centre of the top of whatever is solid straight
+ * down the planet's up onto the ground at (x, z), or -Infinity: nothing that
+ * moves, and with `drawnOnly` not the park edge's undrawn leash either.
+ */
+export function solidTopAt(physics: Physics, x: number, z: number, drawnOnly = false): number {
+  const R = physics.R;
+  liftFromGround(x, z, RAY_FROM, _from);
+  upAt(x, terrainHeight(x, z), z, _up);
+  const hit = physics.world.castRay(
+    new R.Ray({ x: _from.x, y: _from.y, z: _from.z }, { x: -_up.x, y: -_up.y, z: -_up.z }),
+    RAY_FROM,
+    true,
+    R.QueryFilterFlags.EXCLUDE_SENSORS,
+    undefined,
+    undefined,
+    undefined,
+    (collider) => {
+      const what = physics.infoOf(collider)?.what;
+      return what !== 'ground' && physics.moverOf(collider) === undefined && !(drawnOnly && what === PARK_EDGE_SOLID);
+    },
+  );
+  if (!hit) return Number.NEGATIVE_INFINITY;
+  return planetRadiusAt(_from.x - _up.x * hit.timeOfImpact, _from.y - _up.y * hit.timeOfImpact, _from.z - _up.z * hit.timeOfImpact);
 }

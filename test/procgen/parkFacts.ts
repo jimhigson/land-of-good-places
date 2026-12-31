@@ -21,6 +21,7 @@ import { createKid } from '../../src/art/models/kid.ts';
 import { KID_HEIGHT } from '../../src/art/models/kidHeight.ts';
 import { HAIR_STYLES } from '../../src/state/types.ts';
 import { createCatBus } from '../../src/world/entrance/catBus.ts';
+import { catBusCabin } from '../../scripts/lib/catBusPieces.mts';
 import type { World } from '../../src/world/World.ts';
 import type { HeadlessPark } from '../../scripts/park-harness.mts';
 import { floorUnderfoot } from '../../scripts/lib/floorUnderfoot.mts';
@@ -1870,17 +1871,9 @@ function measureCatBusFit(): {
   }
 
   const bus = createCatBus();
-  const shell = new Box3();
-  shell.makeEmpty();
-  let bands = 0;
-  bus.root.traverse((object) => {
-    if (object.name === 'cat-bus-shell-lower' || object.name === 'cat-bus-shell-upper') {
-      shell.expandByObject(object);
-      bands += 1;
-    }
-  });
+  const shell = catBusCabin(bus.root);
   const seatCount = bus.seats.length;
-  if (bands !== 2) {
+  if (shell.isEmpty()) {
     bus.dispose();
     // Reported as an impossible protrusion rather than silently as zero: a
     // measurement that cannot find its subject must not read as a pass.

@@ -3,7 +3,7 @@ import { createBlinkClock, type BlinkClock } from '../../art/style/faceLife';
 import { clamp01 } from '../../core/mathUtils';
 import { RUN_INTENT, type CharacterDriver, type CharacterIntent, type DriverContext } from './driver';
 import type { PoiGraph } from './poiGraph';
-import { spaceAt } from '../../world/spaces';
+import { SPACE_GARDEN, spaceAt } from '../../world/spaces';
 import { Journey, type RoutePlanner } from './journey';
 import type { Portal } from './portals';
 // The things a child does instead of wandering. See `activities/activity.ts`
@@ -19,6 +19,11 @@ import { ChatToPlayer } from './activities/chatToPlayer';
 import { FacePaintVisit } from './activities/facePaintVisit';
 import { BallPitPlay } from './activities/ballPitPlay';
 import { SnowballFight } from './activities/snowballFight';
+import { OutTogether } from './activities/outTogether';
+import type { Outing } from './together/outing';
+import { FURTHEST } from './together/openSky';
+import type { NpcCharacter } from './NpcCharacter';
+import type { Attraction } from './attractions';
 import { RoofSlideTrip } from './activities/roofSlideTrip';
 // Chatting: the budget is handed to every driver by `NpcSystem`; the state
 // machine itself lives in `activities/chatToPlayer.ts`.
@@ -83,6 +88,9 @@ const RUN_CHANCE = 0.2;
 /** Chance of a little hop on arriving somewhere good. */
 const ARRIVAL_HOP_CHANCE = 0.22;
 
+/** How often a child with a jet pack who fancies something indoors goes in for it. */
+const FLYER_GOES_IN = 0.25;
+
 /** The player has to be this close before a child notices them at all. */
 const NOTICE_RANGE = 6.5;
 
@@ -134,6 +142,8 @@ export interface WanderOptions {
   readonly cruiserBudget?: ActivityBudget;
   /** The same for each of the two big rides. */
   readonly thrillBudgets?: Readonly<Record<ThrillRideName, ActivityBudget>>;
+  /** This child gets about by jet pack: she stays out of doors, mostly. */
+  readonly jetpack?: boolean;
   /** This child uses a wheelchair: up and down by a ride's lift, never its stairs. */
   readonly wheelchair?: boolean;
   /** Shared across every child, so standing still draws one or two chatters, not a mob. */
@@ -156,6 +166,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly graph: PoiGraph;
   readonly rng: Rng;
   readonly pace: number;
+  private readonly jetpack: boolean;
 
   /**
    * Everything this child does instead of wandering, in the order they are
@@ -175,6 +186,21 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly ballPit: BallPitPlay;
   private readonly roof: RoofSlideTrip;
   private readonly snowballs: SnowballFight;
+  /** Going somewhere with somebody, or by jet pack: `NpcSystem`'s `Outings` says when. */
+  private readonly together = new OutTogether((outing, hers) => {
+    // She was on her way somewhere, and has been brought nearer; for whoever came along, that was the whole of it.
+    this.pausing = false;
+    if (hers && this.journey.underway) {
+      // Down near enough to it: she has a look round before she is off again. A shop indoors she still walks in to.
+      const aim = this.journey.aim;
+      const at = outing.at;
+      if (outing.flew && aim && this.journey.portalRequest === null && !this.journey.goesIndoors && Math.hypot(aim.x - at.x, aim.z - at.z) < FURTHEST) this.lookAround();
+      else this.journey.fromHere();
+    } else this.journey.abandon();
+    this.onOutingOver?.(outing);
+  });
+  /** Told when an outing of hers is over. */
+  onOutingOver: ((outing: Outing) => void) | null = null;
 
   /** Where this child is going, and the route there. The one owner. */
   private readonly journey: Journey;
@@ -206,6 +232,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     this.planner = options.planner;
     this.rng = options.rng;
     this.pace = options.pace ?? 1;
+    this.jetpack = options.jetpack ?? false;
     this.journey = new Journey(this.rng);
     this.blinkClock = createBlinkClock(() => this.rng.range(0, 1));
     // Activities are constructed exactly where their state used to be
@@ -244,7 +271,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     this.roof = new RoofSlideTrip({ landed: (host, context) => this.ballPit.startInPit(host, context) });
 
     // Draws nothing until there is a fight.
-    this.snowballs = new SnowballFight(options.snowballBudget, this.chat);
+    this.snowballs = new SnowballFight(options.snowballBudget, this.chat, this.together);
 
     // The order the frame is offered in. Unchanged from the chain of `if`s
     // this replaced — the climb pre-empts everything (see `ActivityHold`), then
@@ -264,7 +291,10 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     //
     // The roof goes after the ball pit, which it hands her to in the balls:
     // offered the frame first, the pit picks up her play the frame after.
-    this.activities = [this.bus, this.climb, this.snowballs, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
+    //
+    // An outing goes before all the rest: nothing else may take a child
+    // who is in the air. A walk with somebody she leaves for a snowball fight.
+    this.activities = [this.bus, this.climb, this.snowballs, this.together, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */
@@ -313,6 +343,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
 
   /** Put down somewhere to be met (`NpcSystem.bringToMeet`): stand here and do nothing else, then go on as ever. */
   waitHere(seconds: number): void {
+    this.together.leave();
     this.journey.abandon();
     this.waiting = seconds;
   }
@@ -331,7 +362,32 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
 
   /** …and its id, which is what `check:npc-dispersal` counts distinct ones of. */
   get destinationId(): string | null {
-    return this.journey.destination?.id ?? null;
+    return this.together.now?.goal.id ?? this.journey.destination?.id ?? null;
+  }
+
+  /** Nothing on her mind but wandering: she could go somewhere with somebody. */
+  get free(): boolean {
+    return this.waiting <= 0 && !this.occupied;
+  }
+
+  /** What she is walking to, once she has chosen; `null` while she stands about. */
+  get heading(): Attraction | null {
+    return this.pausing ? null : this.journey.destination;
+  }
+
+  /** …and where that takes her first, in the space she is in. */
+  get aim(): { readonly x: number; readonly z: number; readonly y: number } | null {
+    return this.pausing ? null : this.journey.aim;
+  }
+
+  /** Off with `outing`, as `me`. */
+  goOut(outing: Outing | null, me: NpcCharacter): void {
+    this.together.set(outing, me);
+  }
+
+  /** The outing she is on, if any. */
+  get outing(): Outing | null {
+    return this.together.now;
   }
 
   // The climb's public surface, read by `world/TreeClimbing.ts`. Delegated
@@ -391,7 +447,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // they are standing there waiting for. The announcement is the fallback,
     // so "I'm going to the Hat Shop" goes out through the one bubble path
     // `NpcSystem.updateBubbles` already reads rather than a second one.
-    return this.chat.bubbleText ?? this.journey.bubbleText;
+    return this.chat.bubbleText ?? (this.together.busy ? null : this.journey.bubbleText);
   }
 
   /** The seat this child is in, if any. `ParkTrain` reads this every frame —
@@ -590,11 +646,17 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     return false;
   }
 
+  /** Doing nothing she would not leave for a snowball fight. */
+  get mayFight(): boolean {
+    return !this.snowballs.busy && !this.othersBusy(this.snowballs);
+  }
+
   /** True if any activity other than `asking` is mid-something. */
   othersBusy(asking: Activity): boolean {
     for (let i = 0; i < this.activities.length; i += 1) {
       const activity = this.activities[i];
       if (!activity || activity === asking) continue;
+      if (activity === this.together && asking === this.snowballs && this.together.onFoot) continue;
       if (activity.busy) return true;
     }
     return false;
@@ -741,14 +803,18 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // nodes paid the pause over and over — and with one pause per *trip*
     // rather than per waypoint it cannot pool anybody.
     if (this.rng.chance(PAUSE_CHANCE)) {
-      this.pausing = true;
-      this.pauseRemaining = this.rng.range(1.4, 4.2);
-      this.lookRemaining = 0;
+      this.lookAround();
       if (this.hopCooldown <= 0 && this.rng.chance(ARRIVAL_HOP_CHANCE)) this.hopRequest = true;
       return;
     }
 
     this.chooseDestination(context);
+  }
+
+  private lookAround(): void {
+    this.pausing = true;
+    this.pauseRemaining = this.rng.range(1.4, 4.2);
+    this.lookRemaining = 0;
   }
 
   /**
@@ -765,6 +831,10 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
       spaceAt(context.position.x, context.position.z),
       this.planner,
     );
+    if (this.jetpack && this.journey.goesIndoors && !this.rng.chance(FLYER_GOES_IN)) {
+      // Where there is sky.
+      this.journey.chooseDestination(SPACE_GARDEN, this.planner, true);
+    }
     this.running = this.rng.chance(RUN_CHANCE);
   }
 
