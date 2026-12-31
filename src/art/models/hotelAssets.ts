@@ -1,5 +1,5 @@
 import { modelBytes, modelPart, type ModelFile } from '../../core/modelFile';
-import { BufferAttribute, Group, Mesh, Vector3 } from 'three';
+import { BufferAttribute, type BufferGeometry, Group, Mesh, type MeshToonMaterial, Vector3 } from 'three';
 import hotelOutsideUrl from '../assets/hotelOutside.glb?url';
 import hotelSharedUrl from '../assets/hotelShared.glb?later&url';
 import { PALETTE } from '../style/bridge';
@@ -426,8 +426,8 @@ function measuredHeight(root: Group): number {
 export interface HotelTowerHandle extends AssetHandle {
   /** The blank slab above the door. Code paints the hotel's name onto its UVs. */
   readonly signboard: Mesh;
-  /** Every lit window in one mesh — retune its emissive for day and night. */
-  readonly windows: Mesh;
+  /** Every lit window in one mesh — `world/hotel/towerWindows.ts` says which are lit. */
+  readonly windows: Mesh<BufferGeometry, MeshToonMaterial>;
   /** The warm panel at the back of the doorway recess. */
   readonly doorGlow: Mesh;
 }
@@ -466,7 +466,7 @@ export function createHotelTower(): HotelTowerHandle {
     root,
     height: measuredHeight(root),
     signboard: required(meshes, 'tower-signboard'),
-    windows: required(meshes, 'tower-windows'),
+    windows: required(meshes, 'tower-windows') as HotelTowerHandle['windows'],
     doorGlow: required(meshes, 'tower-door-glow'),
     dispose: () => disposeTree(root),
   };

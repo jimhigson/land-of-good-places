@@ -1,3 +1,4 @@
+import { lightsTowerWindows } from './towerWindows';
 import { TOWER_SHELL_RADIUS, TOWER_BACK_ALONG, TOWER_DOOR_BAND_OUTER } from './towerDimensions';
 import { DOOR_FRAMES_GLB, type PlacedDoorFrame } from '../../art/models/doorFrames';
 import { Group, type Mesh, type PerspectiveCamera, type WebGLRenderer } from 'three';
@@ -222,6 +223,7 @@ export class Hotel implements GameSystem {
     // whole porch; the signboard is its own node and stays put.
     tower.root.getObjectByName('tower-porch')?.position.setY(0.62);
     paintSign(tower.signboard);
+    lightsTowerWindows(tower.windows);
     this.gardenRoot.add(tower.root);
     this.gardenRoot.name = 'the-land-hotel-outside';
 
