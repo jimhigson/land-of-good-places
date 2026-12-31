@@ -87,13 +87,19 @@ def short(x):
     return float(f"{x:.9g}")
 
 
-def quantize_glb(path, derived_normals=frozenset()):
+def quantize_glb(path, derived_normals=frozenset(), grid=None, normal_grid=1):
     """Rewrite ``path`` in place; returns ``{node name: bytes of its mesh}``.
 
     ``derived_normals`` names nodes whose normals are nothing but their own
     mesh's area-weighted vertex normals: those ship none, and the game derives
     the same ones at load (``petAsset.ts``) — four bytes a vertex saved, and
     rounder normals than a byte holds.
+
+    ``grid`` puts every position of every mesh on one grid that far apart, in
+    metres, and ``normal_grid`` rounds the normal bytes to its multiples. Neither
+    makes the file smaller, but what is sent is compressed, and that is: fewer
+    different numbers, and each vertex numbered as the triangles come to it. Two
+    meshes that meet on the grid still meet exactly.
     """
     gltf, blob = read_glb(path)
     assert not gltf.get("images") and not gltf.get("materials"), "quantize_glb handles shape-only files"
@@ -139,11 +145,25 @@ def quantize_glb(path, derived_normals=frozenset()):
         # POSITION: symmetric about the mesh's own origin, one step for all
         # three axes — a uniform scale, so the normals' directions survive it.
         reach = max(max(abs(v) for v in p) for p in positions)
-        step = short(max(reach, 1e-6) / 32767)
+        step = short(max(reach, 1e-6) / 32767 if grid is None else grid)
+        assert grid is None or reach <= grid * 32767, f"{node['name']}: too big for a {grid} m grid"
         quantized = [tuple(max(-32767, min(32767, round(v / step))) for v in p) for p in positions]
         node["scale"] = [step, step, step]
         if "translation" in node:
             node["translation"] = [short(v) for v in node["translation"]]
+
+        indices = [i for (i,) in read_accessor(gltf, blob, prim["indices"])]
+        triangles = [tuple(indices[k : k + 3]) for k in range(0, len(indices), 3)]
+        if grid is not None:
+            assert "TEXCOORD_0" not in attrs, f"{node['name']}: a grid does not carry UVs yet"
+            triangles = [t for t in triangles if len({quantized[i] for i in t}) == 3]
+            order = list(dict.fromkeys(stripify(triangles)))
+            place = {old: new for new, old in enumerate(order)}
+            triangles = [tuple(place[i] for i in t) for t in triangles]
+            indices = [i for t in triangles for i in t]
+            quantized = [quantized[i] for i in order]
+            normals = [normals[i] for i in order]
+            count = len(order)
 
         size = 0
         out = {}
@@ -160,7 +180,7 @@ def quantize_glb(path, derived_normals=frozenset()):
         # NORMAL: bytes. A uniform node scale only changes a normal's length,
         # which every renderer renormalizes.
         if node["name"] not in derived_normals:
-            packed = [tuple(max(-127, min(127, round(v * 127))) for v in n) for n in normals]
+            packed = [tuple(max(-127, min(127, round(v * 127 / normal_grid) * normal_grid)) for v in n) for n in normals]
             data = b"".join(struct.pack("<bbbb", *n, 0) for n in packed)
             size += len(data)
             out["NORMAL"] = add_accessor("normal", put("normal", data, 4, ARRAY_BUFFER, 4), BYTE, "VEC3", count, True)
@@ -170,12 +190,10 @@ def quantize_glb(path, derived_normals=frozenset()):
             size += len(data)
             out["TEXCOORD_0"] = add_accessor("uv", put("uv", data, 8, ARRAY_BUFFER, 8), FLOAT, "VEC2", count)
 
-        indices = [i for (i,) in read_accessor(gltf, blob, prim["indices"])]
         # A strip where it is shorter — one index a triangle, not three — which
         # is everywhere but a faceted part whose triangles share no edges
         # (`glb_strip.py`; the game unrolls it at load, `glb.ts`). Proved here,
         # not trusted: the strip must unroll to exactly the list, windings and all.
-        triangles = [tuple(indices[k : k + 3]) for k in range(0, len(indices), 3)]
         strip = stripify(triangles)
         if len(strip) < len(indices):
             assert sorted(map(canonical, unstrip(strip))) == sorted(map(canonical, triangles)), f"{node['name']}: strip lost a triangle"
