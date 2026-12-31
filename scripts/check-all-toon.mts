@@ -28,6 +28,8 @@ const ASKED: Record<NotToon, Record<string, number>> = {
   sky: {
     'minigames/keebKerb/view.ts': 1,
     'world/Sky.ts': 1,
+    // The bus ride's, driven before there is a park: the same sky, and its sun.
+    'world/entrance/rideSunrise.ts': 2,
     'world/stars/StarPoints.ts': 1,
     'world/planetarium/show.ts': 4,
   },

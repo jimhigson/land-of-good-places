@@ -8,25 +8,27 @@ import {
   Mesh,
   SphereGeometry,
   Vector3,
+  type CanvasTexture,
   type MeshToonMaterial,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, hexToCss } from '../../core/palette';
-import { angleDelta, clamp, clamp01, lerp } from '../../core/mathUtils';
-import { asFur, decal, furMaterial, solid, toonMaterial } from '../../art/style/materials';
-import { applyStaticBakedFace, paintFaceOnFill, type FacePaintOptions } from '../../art/style/faces';
+import { angleDelta, clamp, clamp01, lerp, smoothstep } from '../../core/mathUtils';
+import { decal, furMaterial, solid, toonMaterial } from '../../art/style/materials';
+import { markBakedFace } from '../../art/style/faces';
 import { expandQuantizedPart, readGlbParts } from '../../art/style/glb';
 import { modelBytes } from '../../core/modelFile';
 import catBusUrl from '../../art/assets/catBus.glb?url';
-import { paintHairs, shadeFolds } from './catFur';
+import { shadeFolds } from './catFur';
+import { CAT_BUS_LOOKS, FACE_WINDOW, catBusFaceTexture, type CatBusLook } from './catBusFace';
 import { seatFaceTexture, seatUvs } from './catSeat';
-import { COAT_COLOUR, drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
+import { drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
 import { keepRigidOnSphere } from '../geo/warp';
 import { inkedAsOne } from '../../core/inkLook';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
 import {
   BODY_WIDTH,
-  CAT_BUS_BODY_COLOUR,
+  CAT_BUS_LINING_COLOUR,
   CAT_BUS_BODY_TOP_Y,
   CAT_BUS_DOOR_DROP,
   CAT_BUS_MAX_HEAVE,
@@ -34,7 +36,6 @@ import {
   CAT_BUS_MAX_ROLL,
   CAT_BUS_PARTS,
   CAT_BUS_RIDE_LIFT,
-  CAT_BUS_ROOF_COLOUR,
   CAT_BUS_SEAT_Y,
   DOOR_SWING,
   DOOR_WIDTH,
@@ -95,7 +96,7 @@ function shadeFoldsOnce(): void {
 }
 
 /** Where each ear grows from the head, and how it leans out: the `+x` one; the other mirrors it. */
-const EAR = { x: 1.62, y: 3.86, z: 5.75, lean: -0.2 } as const;
+const EAR = { x: 1.8, y: 3.76, z: 5.75, lean: -0.44 } as const;
 
 /** An ear's own frame on the chassis. */
 function earMatrix(side: number): Matrix4 {
@@ -305,7 +306,7 @@ export function createCatBus(): CatBusHandle {
   const root = new Group();
   root.name = 'cat-bus';
 
-  // White under its map: the map already carries the coat's own cream.
+  // White under its map: the map carries the coat's own colours.
   const coatMaterial = furMaterial({ map: tigerStripeTexture() });
   const trimMaterial = toonMaterial(0xffffff, { vertexColors: true });
   const seatMaterial = toonMaterial(0xffffff, { map: seatFaceTexture() });
@@ -335,7 +336,7 @@ export function createCatBus(): CatBusHandle {
   /** A striped part, unwrapped from where it sits on the bus so the stripes run on across parts. */
   const striped = (part: BufferGeometry, name: string): Mesh => {
     const geometry = part.clone();
-    drapeStripeUvs(geometry, CAT_BUS_BODY_TOP_Y, RUMP);
+    drapeStripeUvs(geometry, RUMP);
     const mesh = solid(new Mesh(geometry, coatMaterial));
     mesh.name = name;
     return mesh;
@@ -350,11 +351,10 @@ export function createCatBus(): CatBusHandle {
   headGeometry.setAttribute('uv', faceUvs(headGeometry));
   const head = solid(new Mesh(headGeometry, coatMaterial));
   head.name = 'cat-bus-face';
-  const layers = { under: paintFaceFur, over: paintOverFace };
-  const faceMaterial = applyStaticBakedFace(head, { fill: COAT_COLOUR, ...CAT_BUS_FACE_PAINT }, layers, { uvsAuthored: true });
-  asFur(faceMaterial);
-  const eyesOpen = faceMaterial.map;
-  const eyesShut = paintFaceOnFill(COAT_COLOUR, { ...CAT_BUS_FACE_PAINT, ...CAT_BUS_HAPPY_EYES }, paintFaceFur, paintOverFace);
+  const looks = Object.fromEntries(CAT_BUS_LOOKS.map((look) => [look, catBusFaceTexture(look, paintDestinationBoard)])) as Record<CatBusLook, CanvasTexture>;
+  const faceMaterial = furMaterial({ map: looks.awake });
+  head.material = faceMaterial;
+  markBakedFace(head);
   chassis.add(head);
   // One skin, in two pieces only for its paint.
   inkedAsOne([coat, head]);
@@ -369,7 +369,7 @@ export function createCatBus(): CatBusHandle {
     frame.setPosition(0, 0, 0);
     const ear = joined(
       [
-        { name: 'ear', geometry: painted(PARTS.ear, CAT_BUS_ROOF_COLOUR, frame) },
+        { name: 'ear', geometry: painted(PARTS.ear, PALETTE.catBusOrange, frame) },
         { name: 'ear', geometry: painted(PARTS.ear_inside, PALETTE.stonePinkLight, frame) },
       ],
       trimMaterial,
@@ -383,7 +383,7 @@ export function createCatBus(): CatBusHandle {
   // --- everything else that rides on the chassis, in one draw -------------------
   // Cream walls and a timber floor, so a child looked at through a window stands out.
   const trim = [
-    { name: 'lining', geometry: painted(PARTS.lining, CAT_BUS_BODY_COLOUR) },
+    { name: 'lining', geometry: painted(PARTS.lining, CAT_BUS_LINING_COLOUR) },
     { name: 'floor', geometry: painted(PARTS.floor, new Color(PALETTE.woodLight).multiplyScalar(0.8)) },
   ];
   const seats: Group[] = [];
@@ -443,7 +443,7 @@ export function createCatBus(): CatBusHandle {
   const doorPanel = striped(PARTS.door, 'cat-bus-door-panel');
   const doorGlass = decal(new Mesh(PARTS.door_glass.clone(), glassMaterial));
   doorGlass.name = 'cat-bus-window';
-  const doorLining = decal(new Mesh(painted(PARTS.door_lining, CAT_BUS_BODY_COLOUR), trimMaterial));
+  const doorLining = decal(new Mesh(painted(PARTS.door_lining, CAT_BUS_LINING_COLOUR), trimMaterial));
   doorLining.name = 'cat-bus-door-lining';
   doorLining.receiveShadow = true;
   for (const mesh of [doorPanel, doorLining, doorGlass]) {
@@ -528,8 +528,10 @@ export function createCatBus(): CatBusHandle {
   let lastSpeed = 0;
   let lastYaw = root.rotation.y;
 
-  const showEyes = (shut: boolean): void => {
-    faceMaterial.map = shut ? eyesShut : eyesOpen;
+  /** The grin grows as the door opens, and a blink waits until it is shut. */
+  const showLook = (): void => {
+    const look = doorOpenAmount > 0.6 ? 'welcome' : doorOpenAmount > 0.12 ? 'pleased' : blinkClock > BLINK_EVERY - BLINK_FOR ? 'blink' : 'awake';
+    faceMaterial.map = looks[look];
   };
 
   return {
@@ -546,7 +548,7 @@ export function createCatBus(): CatBusHandle {
     setDoorOpen(amount01: number): void {
       doorOpenAmount = clamp01(amount01);
       doorGroup.rotation.y = DOOR_SWING * doorOpenAmount;
-      showEyes(doorOpenAmount > 0.5);
+      showLook();
     },
 
     animate(dt: number, speed: number): void {
@@ -634,9 +636,9 @@ export function createCatBus(): CatBusHandle {
         group.rotation.z = side * clamp(frontVelocity * 0.1, -0.1, 0.1);
       }
 
-      // A slow blink now and then, and her eyes happily shut while her door is open.
+      // A slow blink now and then.
       blinkClock = (blinkClock + dt) % BLINK_EVERY;
-      showEyes(doorOpenAmount > 0.5 || blinkClock > BLINK_EVERY - BLINK_FOR);
+      showLook();
     },
 
     dispose(): void {
@@ -648,8 +650,7 @@ export function createCatBus(): CatBusHandle {
       trimMaterial.dispose();
       seatMaterial.dispose();
       glassMaterial.dispose();
-      eyesOpen?.dispose();
-      eyesShut.dispose();
+      for (const look of CAT_BUS_LOOKS) looks[look].dispose();
       faceMaterial.dispose();
     },
   };
@@ -711,18 +712,17 @@ function flankAt(coat: BufferGeometry): (y: number, z: number) => number {
   };
 }
 
-/** What of her front the face's canvas covers, in the chassis's own metres. */
-const FACE_WINDOW = { halfWidth: 2.75, bottom: 0.2, top: 4.6 } as const;
-
 /** The face looked at from straight ahead: the canvas is laid on her front, and its plain edge runs round her sides. */
 function faceUvs(head: BufferGeometry): BufferAttribute {
   const position = head.getAttribute('position');
   const uv = new BufferAttribute(new Float32Array(position.count * 2), 2);
   for (let i = 0; i < position.count; i += 1) {
+    // Her front paws are held up before her chest: towards their tips they take their colour from lower down, so all of the paw is cream.
+    const paw = smoothstep(2.65, 2.95, Math.abs(position.getX(i))) * smoothstep(5.9, 6.8, position.getZ(i));
     uv.setXY(
       i,
       0.5 + position.getX(i) / (2 * FACE_WINDOW.halfWidth),
-      (position.getY(i) - FACE_WINDOW.bottom) / (FACE_WINDOW.top - FACE_WINDOW.bottom),
+      (position.getY(i) - 0.75 * paw - FACE_WINDOW.bottom) / (FACE_WINDOW.top - FACE_WINDOW.bottom),
     );
   }
   return uv;
@@ -731,45 +731,6 @@ function faceUvs(head: BufferGeometry): BufferAttribute {
 /** Canvas places on her face, from metres on the chassis. */
 const faceX = (x: number, size: number): number => size * (0.5 + x / (2 * FACE_WINDOW.halfWidth));
 const faceY = (y: number, size: number): number => (size * (FACE_WINDOW.top - y)) / (FACE_WINDOW.top - FACE_WINDOW.bottom);
-
-/**
- * The cat's face, as paint options for the shared painter, so a change to how
- * an eye is drawn reaches the bus too. The whiskers, her tabby marks and the
- * destination board are hers alone and go into the same canvas over it.
- */
-const CAT_BUS_FACE_PAINT = {
-  size: 512,
-  eyeY: 0.45,
-  eyeGap: 0.46,
-  eyeW: 0.122,
-  eyeH: 0.158,
-  eyeStyle: 'open',
-  iris: PALETTE.markerSky,
-  mouth: 'cat',
-  mouthW: 0.11,
-  mouthDrop: 0.24,
-  blush: PALETTE.cheek,
-  blushStyle: 'soft',
-  blushR: 0.085,
-  nose: PALETTE.cheek,
-} as const satisfies FacePaintOptions;
-
-/** Eyes shut for a blink, and for as long as somebody is getting off: a pleased cat's. */
-const CAT_BUS_HAPPY_EYES = { eyeStyle: 'closedHappy' } as const satisfies Partial<FacePaintOptions>;
-
-/** The hair on her face, lying outwards from her nose, under everything else painted there. It stops short of the canvas's edge, which is drawn out round her sides. */
-function paintFaceFur(ctx: CanvasRenderingContext2D, size: number): void {
-  paintHairs(ctx, size, { count: 1500, length: 0.032, width: 0.006, tiles: false }, (x, y) => {
-    if (Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)) > 0.45) return null;
-    return Math.atan2(y - 0.6, x - 0.5);
-  });
-}
-
-function paintOverFace(ctx: CanvasRenderingContext2D, size: number): void {
-  paintTabbyMarks(ctx, size);
-  paintWhiskers(ctx, size);
-  paintDestinationBoard(ctx, size);
-}
 
 /**
  * **The park's name and the route number, on the front of the bus.**
@@ -789,7 +750,7 @@ function paintOverFace(ctx: CanvasRenderingContext2D, size: number): void {
  *
  * One surface, one texture. It cannot come adrift from the face because it *is*
  * the face's canvas, and it cannot crowd it because the band is measured
- * against {@link CAT_BUS_FACE_PAINT}'s own `eyeY` rather than guessed.
+ * against her eyes in `catBusFace.ts`.
  *
  * ## The lettering
  *
@@ -829,11 +790,11 @@ export const CAT_BUS_ROUTE_NUMBER = '67';
 
 function paintDestinationBoard(ctx: CanvasRenderingContext2D, size: number): void {
   // The band above the eyes: from metres on her forehead, and never down over them.
-  const top = faceY(4.2, size);
-  const bottom = Math.min(faceY(3.36, size), size * (CAT_BUS_FACE_PAINT.eyeY - CAT_BUS_FACE_PAINT.eyeH * 0.62));
+  const top = faceY(3.93, size);
+  const bottom = faceY(3.23, size);
   const height = bottom - top;
-  const left = faceX(-1.55, size);
-  const right = faceX(1.55, size);
+  const left = faceX(-1.3, size);
+  const right = faceX(1.3, size);
   ctx.save();
   ctx.translate(size / 2, (top + bottom) / 2);
   ctx.rotate(-0.026);
@@ -895,48 +856,4 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, width: number, hei
     px = Math.max(1, px * (width / measured));
     ctx.font = font(px);
   }
-}
-
-/** Three soft dabs on each cheek, wide where they start and running out to a point. */
-function paintTabbyMarks(ctx: CanvasRenderingContext2D, size: number): void {
-  ctx.fillStyle = hexToCss(PALETTE.woodDark);
-  for (const side of [-1, 1] as const) {
-    for (const [x0, y0, x1, y1, wide] of [
-      [2.42, 2.95, 1.98, 2.8, 0.1],
-      [2.5, 2.6, 2.05, 2.52, 0.1],
-    ] as const) {
-      const ax = faceX(side * x0, size);
-      const ay = faceY(y0, size);
-      const bx = faceX(side * x1, size);
-      const by = faceY(y1, size);
-      const w = wide * size * 0.2;
-      ctx.beginPath();
-      ctx.moveTo(ax, ay - w);
-      ctx.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 - w, bx, by);
-      ctx.quadraticCurveTo((ax + bx) / 2, (ay + by) / 2 + w, ax, ay + w);
-      ctx.quadraticCurveTo(ax + side * w, ay, ax, ay - w);
-      ctx.fill();
-    }
-  }
-}
-
-function paintWhiskers(ctx: CanvasRenderingContext2D, size: number): void {
-  ctx.strokeStyle = hexToCss(PALETTE.ink);
-  ctx.lineCap = 'round';
-  ctx.lineWidth = size * 0.009;
-  ctx.globalAlpha = 0.78;
-  for (const side of [-1, 1] as const) {
-    for (let i = -1; i <= 1; i += 1) {
-      ctx.beginPath();
-      ctx.moveTo(faceX(side * 0.98, size), faceY(1.68 - i * 0.1, size));
-      ctx.quadraticCurveTo(
-        faceX(side * 1.6, size),
-        faceY(1.76 - i * 0.2, size),
-        faceX(side * 2.3, size),
-        faceY(1.68 - i * 0.34, size),
-      );
-      ctx.stroke();
-    }
-  }
-  ctx.globalAlpha = 1;
 }
