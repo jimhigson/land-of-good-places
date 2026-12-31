@@ -85,7 +85,7 @@ export class PenguinStall {
 /** A head to show the paint on: the very paint, put on as it is on hers. */
 function showHead(): Mesh {
   const face = createBakedFace({ ...KID_FACE, size: 256, fill: ART.kidSkin, iris: ART.kidEye, mouth: 'smile', blush: ART.blush, blushStyle: 'soft', blushR: 0.1 });
-  const head = solid(new Mesh(new SphereGeometry(SHOW_HEAD.radius, 20, 14), face.material));
+  const head = solid(new Mesh(new SphereGeometry(SHOW_HEAD.radius, 14, 9), face.material));
   head.name = 'penguin-stall-head';
   head.position.set(SHOW_HEAD.x, COUNTER_TOP + SHOW_HEAD.radius * 0.94, SHOW_HEAD.z);
   // Looking up a little, at the camera.
