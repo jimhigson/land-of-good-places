@@ -187,6 +187,7 @@ let walks = 0;
 let step = 0;
 let slowest = Infinity;
 let highest = 0;
+let sunk = 0;
 for (let i = 20; i + 1 < samples.length && walks < 12; i += Math.floor(samples.length / 60)) {
   const [a, s, b] = [samples[i - 1]!, samples[i]!, samples[i + 1]!];
   const long = Math.hypot(b.x - a.x, b.z - a.z);
@@ -216,9 +217,16 @@ for (let i = 20; i + 1 < samples.length && walks < 12; i += Math.floor(samples.l
     step = Math.max(step, Math.abs(height() - was));
     highest = Math.max(highest, height());
   }
+  // Put down in the middle at the lawn's height, as the crowd is: she stands on the paving, not in it.
+  [driver.x, driver.z] = [0, 0];
+  npc.setDown(s.x, terrainHeight(s.x, s.z), s.z);
+  for (let f = 0; f < 30; f += 1) tick();
+  sunk = Math.max(sunk, Math.abs(height() - ((drawnAt(npc.position.x, npc.position.z) ?? Infinity) - terrainHeight(npc.position.x, npc.position.z))));
   npc.dispose();
 }
 console.log(`${walks} walks over: up to ${(highest * 100).toFixed(1)} cm, ${(step * 100).toFixed(1)} cm up or down in a frame at most, ${slowest.toFixed(2)} m/s at the slowest of ${NPC_WALK_SPEED}`);
+console.log(`put down on a path she is within ${(sunk * 100).toFixed(1)} cm of the paving`);
+if (sunk > 0.03) problems.push(`put down on a path she is ${(sunk * 100).toFixed(1)} cm off the paving`);
 if (walks < 5) problems.push(`only ${walks} places to walk over a path`);
 if (step > 0.03) problems.push(`walking over a path she goes up or down ${(step * 100).toFixed(1)} cm in one frame: a step`);
 if (slowest < NPC_WALK_SPEED * 0.8) problems.push(`walking over a path she is held back to ${slowest.toFixed(2)} m/s`);
