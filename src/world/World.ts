@@ -55,6 +55,7 @@ import { RideLifts } from './lift/RideLifts';
 import type { RideLift } from './lift/RideLift';
 import { railRaceLiftSite } from './railRace/station';
 import { Hotel } from './hotel/Hotel';
+import { towerWindowsAt } from './hotel/towerWindows';
 import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
 import { Arcade } from './arcade/Arcade';
@@ -1241,6 +1242,7 @@ export class World implements GameSystem {
     this.fireflies.nightFactor = isChristmas() ? night : night * (1 - Math.max(this.weather.mix.snow, this.weather.mix.lying));
 
     this.train.nightFactor = night;
+    towerWindowsAt(this.dayNight);
 
     // **Nothing of the park is updated while it is not drawn** (120 fps plan,
     // step 3) — its water, its lights, its rides, its flowers, its gate. She
