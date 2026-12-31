@@ -4,7 +4,7 @@ import { terrainHeight } from '../../../world/terrain';
 import type { NavGrid } from '../../../world/NavGrid';
 import type { AirMap } from './airMap';
 import { NOTHING_THERE, OVER } from './flightPath';
-import { APART, FURTHEST } from './numbers';
+import { APART } from './outing';
 
 /**
  * **The nearest spot with nothing overhead**, to go up from or come down on:
@@ -14,7 +14,8 @@ import { APART, FURTHEST } from './numbers';
  * ring, a few spots a frame.
  */
 
-/** How far apart the spots tried are, metres. */
+/** How far off is still "here", metres, and how far apart the spots tried are. */
+export const FURTHEST = 24;
 const RING = 1.5;
 /** Spots tried a frame. */
 const TRIES = 14;

@@ -2009,7 +2009,7 @@ export class Coaster implements GameSystem {
           ...(stretch ? { stretch } : {}),
         }),
         SKYRIDE_TRACK_SOLID,
-        { drawn: [...rails, ties].map((object) => ({ object })) },
+        { track: true, drawn: [...rails, ties].map((object) => ({ object })) },
       );
     const span = this.route.castleSpan;
     if (!span) solid();

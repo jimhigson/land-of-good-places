@@ -9,8 +9,7 @@ import type { Attraction } from '../attractions';
 import type { RoutePlanner } from '../journey';
 import type { NpcCharacter } from '../NpcCharacter';
 import type { AirMap } from './airMap';
-import { APART } from './numbers';
-import { Outing } from './outing';
+import { APART, Outing } from './outing';
 
 /**
  * **Every outing in the park** ({@link Outing}): who sets off with whom, and

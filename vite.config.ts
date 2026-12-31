@@ -320,7 +320,14 @@ export default defineConfig({
         // Every model's URL in one small chunk. Each is a module of one string,
         // imported by whoever reads the model and by whoever fetches it first,
         // so left alone each became a request of its own at the start.
-        codeSplitting: { groups: [{ name: 'models', test: /\.glb\?/ }] },
+        // The crowd, and what it is made of (her too, and the core), in one: it was in over a hundred chunks, all asked
+        // for at the start, and one compresses better: 70 KB less to fetch before she plays (31 December 2026).
+        codeSplitting: {
+          groups: [
+            { name: 'models', test: /\.glb\?/ },
+            { name: 'crowd', test: /src\/entities\/npc\// },
+          ],
+        },
       },
     },
   },

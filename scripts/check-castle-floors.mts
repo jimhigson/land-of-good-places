@@ -559,7 +559,8 @@ for (const floor of CASTLE_FLOORS) {
       const there = Math.hypot(dx, dz) < 0.4;
       // Up the side of the castle first, then across, then down.
       const high = last.up > 2;
-      step(high && !there ? dx : 0, high && !there ? dz : 0, !there);
+      // (No higher than she needs: from far up, the way down is long.)
+      step(high && !there ? dx : 0, high && !there ? dz : 0, !there && last.up < 6);
     }
     if (spaceNow() !== CASTLE_ROOF.space) {
       say(`she flew over it and came down, and is in '${spaceNow()}' ${last.up.toFixed(2)} m over the castle's roof, not in '${CASTLE_ROOF.space}'`);

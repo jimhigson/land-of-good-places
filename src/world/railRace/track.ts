@@ -1109,7 +1109,7 @@ export function buildRailRaceTrack(
       physics.addStatic(
         trackSolid(physics.R, lane, { halfWidth: sleeperScale.x / 2, top, bottom: top - sleeperScale.y, gauge: railGauge, railRadius, step: 1.5 }),
         RAIL_RACE_TRACK_SOLID,
-        { drawn: [{ object: group }] },
+        { track: true, drawn: [{ object: group }] },
       );
     }
   };

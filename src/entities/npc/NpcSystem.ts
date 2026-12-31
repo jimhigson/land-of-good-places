@@ -19,7 +19,7 @@ import { Rng, TAU } from '../../core/mathUtils';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { Physics } from '../../physics/Physics';
-import { NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import type { OnTheLine } from '../../world/train/ParkTrain';
 import { trainService, type TrainPassenger } from '../../world/train/service';
 import { terrainHeight } from '../../world/terrain';
@@ -42,14 +42,16 @@ import { WaypointDriver, type Waypoint } from './waypointDriver';
 import { PoiGraph } from './poiGraph';
 import { JourneyPlanner } from './journey';
 import type { RouteScheduler } from '../../world/routeScheduler';
-import { castleAttractions, gardenAttractions, type Attraction } from './attractions';
+import { KID_HEIGHT } from '../../art/models/kidHeight';
+import { castleAttractions, gardenAttractions, outdoorAttraction, type Attraction } from './attractions';
 import type { RouteConnector } from '../../world/NavGrid';
 import type { ShopStand } from '../../world/building/shops/Shops';
 import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
-import { VISITORS_FLY_CEILING } from './together/numbers';
+import { VISITORS_FLY_CEILING } from './together/flightPath';
 import type { AirMap } from './together/airMap';
-import type { Outgoer, Outings, OutingsOptions } from './together/outings';
-import { TOGETHER } from './together/part';
+import { APART } from './together/outing';
+import { Outings, type Outgoer } from './together/outings';
+import { OpenSky } from './together/openSky';
 import { WanderDriver, type ClimberBudget } from './wanderDriver';
 import type { ActivityBudget } from './activities/activity';
 import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
@@ -192,8 +194,10 @@ const WHEELCHAIR_EVERY = 10;
  */
 const JETPACK_SHARE = 0.05;
 const FEWEST_JETPACKS = 2;
-/** Seconds of play before {@link TOGETHER} is fetched. */
-const TOGETHER_AFTER = 6;
+/** How far in front of her `/jetpacks` and `/together` put two of them, metres. */
+const SHOWN_FROM = 4.5;
+/** …and how far round them she is from the camera's side, radians. */
+const SHOWN_ROUND = Math.PI + 0.7;
 
 /**
  * **A child's personal space**: closer than this and two children step aside
@@ -715,12 +719,8 @@ export class NpcSystem implements GameSystem {
    */
   private player: Player | null = null;
 
-  /** Who is going about with whom, on foot and by jet pack: `null` until that part is here ({@link TOGETHER}). */
-  outings: Outings | null = null;
-  private readonly outingsOptions: OutingsOptions;
-  private air: AirMap | null = null;
-  /** Seconds she has been playing. */
-  private played = 0;
+  /** Who is going about with whom, on foot and by jet pack. */
+  readonly outings: Outings;
 
   private readonly camera: IsoCamera;
   private readonly arrivingByBus: number;
@@ -988,7 +988,7 @@ export class NpcSystem implements GameSystem {
       this.bubbles.push(bubble);
     }
 
-    this.outingsOptions = {
+    this.outings = new Outings({
       physics,
       boundary: PARK_BOUNDARY,
       planner: this.planner,
@@ -999,9 +999,8 @@ export class NpcSystem implements GameSystem {
       everybody: this.characters,
       player: () => (this.player && spaceAt(this.playerPosition.x, this.playerPosition.z) === SPACE_GARDEN ? this.playerPosition : null),
       elsewhere: (child) => this.elsewhere.has(child) && !child.flying,
-    };
-    for (const one of outgoers) (one.character.driver as WanderDriver).onOutingOver = (outing) => this.outings?.over(outing, one);
-    this.goTogether();
+    });
+    for (const one of outgoers) (one.character.driver as WanderDriver).onOutingOver = (outing) => this.outings.over(outing, one);
 
     // --- pets ----------------------------------------------------------------
     const petPrototype = createPetBlob();
@@ -1091,24 +1090,7 @@ export class NpcSystem implements GameSystem {
 
   /** The air over the finished park, for the ones with jet packs: until they have it, they walk. */
   openAir(air: AirMap): void {
-    this.air = air;
-    if (this.outings) this.outings.air = air;
-  }
-
-  /** She has been playing for another `dt` seconds: soon she may see two of them out together. */
-  isPlaying(dt: number): void {
-    if (this.played >= TOGETHER_AFTER) return;
-    this.played += dt;
-    if (this.played >= TOGETHER_AFTER) TOGETHER.load(true).catch(() => undefined);
-  }
-
-  /** {@link outings}, made as soon as the part is here. */
-  private goTogether(): Outings | null {
-    if (!this.outings && TOGETHER.loaded) {
-      this.outings = new TOGETHER.loaded.Outings(this.outingsOptions);
-      this.outings.air = this.air;
-    }
-    return this.outings;
+    this.outings.air = air;
   }
 
   /** One child as {@link Outings} knows her. */
@@ -1193,13 +1175,48 @@ export class NpcSystem implements GameSystem {
    * **`/jetpacks` and `/together`**: two of the children put down in front of
    * her in the open — two with jet packs, to go up, round the park and down
    * here again, or two without, to walk off somewhere side by side. `her` is
-   * told where to stand and which way to look. As soon as that part is here.
+   * told where to stand and which way to look. Whether there was room.
    */
   showTogether(byAir: boolean, stand: (x: number, z: number, facing: number) => void): boolean {
-    void TOGETHER.load().then(({ showTogether }) => {
-      const outings = this.goTogether();
-      if (!outings || !showTogether(outings, this.planner, byAir, stand)) console.error('Land of Good Places: no room to show two children together.');
-    });
+    const { air, physics, grid, children } = this.outings;
+    const two = children.filter((one) => one.jetpack === byAir && one.free()).slice(0, 2);
+    const [first, other] = two;
+    if (!air || !first || !other) return false;
+    air.beginFrame(Infinity);
+    const sky = new OpenSky(air, physics, grid, VISITORS_FLY_CEILING);
+    const toX = Math.sin(CAMERA_FACING_YAW);
+    const toZ = Math.cos(CAMERA_FACING_YAW);
+    // Behind them from the camera, and to one side: they go up past her on the screen, and she hides neither.
+    const herX = Math.sin(CAMERA_FACING_YAW + SHOWN_ROUND) * SHOWN_FROM;
+    const herZ = Math.cos(CAMERA_FACING_YAW + SHOWN_ROUND) * SHOWN_FROM;
+    const places = this.planner.destinationsIn(SPACE_GARDEN).filter((place) => place.space === SPACE_GARDEN);
+    // Where the least stands between them and the camera, and her with them.
+    let best: { readonly x: number; readonly z: number; readonly facingX: number; readonly facingZ: number; readonly near: Attraction } | null = null;
+    let least = Infinity;
+    for (const near of places) {
+      for (const beyond of [0, 9, 18]) {
+        sky.look(near.x, near.z, 2, CAMERA_FACING_YAW, beyond);
+        while (sky.state === 'looking') sky.step();
+        if (sky.state !== 'ready' || !physics.groundClear(sky.x + herX, sky.z + herZ, PLAYER_RADIUS, KID_HEIGHT)) continue;
+        let hides = 0;
+        for (let out = 0; out < 24; out += 2) hides = Math.max(hides, (air.topNear(sky.x + toX * out, sky.z + toZ * out, 1) ?? 0) - Math.max(0, out - SHOWN_FROM) * Math.tan((CAMERA_PITCH_DEGREES * Math.PI) / 180));
+        if (hides >= least) continue;
+        least = hides;
+        best = { x: sky.x, z: sky.z, facingX: sky.facingX, facingZ: sky.facingZ, near };
+      }
+    }
+    if (!best) return false;
+    const { x, z, facingX, facingZ, near } = best;
+    stand(x + herX, z + herZ, CAMERA_FACING_YAW + SHOWN_ROUND + Math.PI);
+    for (const [i, one] of two.entries()) {
+      const side = APART * (i - 0.5);
+      const atX = x + facingZ * side;
+      const atZ = z - facingX * side;
+      one.character.setDown(atX, terrainHeight(atX, atZ), atZ);
+    }
+    const goal = byAir ? outdoorAttraction('jetpack:sky', x, z, terrainHeight(x, z)) : places.find((to) => to !== near && !this.outings.nearerOnFoot(first.character.position, to));
+    if (!goal) return false;
+    this.outings.begin(two, goal, byAir, byAir);
     return true;
   }
 
@@ -1268,7 +1285,7 @@ export class NpcSystem implements GameSystem {
     this.updateIndoorVisits(dt);
     this.stepAside();
     this.tellVisitors(dt);
-    if (this.crowdLive) this.goTogether()?.update(dt);
+    if (this.crowdLive) this.outings.update(dt);
 
     // The player's hop is the cue for the giggle-hop. Reading the action rather
     // than the Player keeps this system's only dependency the physics world.

@@ -40,10 +40,9 @@ import { CrowdBody } from '../src/entities/npc/crowdBody.ts';
 import { NPC_RADIUS, NPC_WALK_SPEED, type NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
 import { NPC_COUNT, NpcSystem } from '../src/entities/npc/NpcSystem.ts';
 import { AirMap } from '../src/entities/npc/together/airMap.ts';
-import { FlightPath, type FlightPoint } from '../src/entities/npc/together/flightPath.ts';
-import { APART, VISITORS_FLY_CEILING } from '../src/entities/npc/together/numbers.ts';
+import { FlightPath, VISITORS_FLY_CEILING, type FlightPoint } from '../src/entities/npc/together/flightPath.ts';
 import { OpenSky } from '../src/entities/npc/together/openSky.ts';
-import { Outing } from '../src/entities/npc/together/outing.ts';
+import { APART, Outing } from '../src/entities/npc/together/outing.ts';
 import type { FrameContext } from '../src/core/types.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
 import { parkPointOfWorld, worldOf } from '../src/world/geo/parkPoint.ts';
@@ -74,7 +73,6 @@ const check = (ok: boolean, message: string): void => {
 const { world } = buildHeadlessPark();
 const { npcs, physics } = world;
 const { outings } = npcs;
-if (!outings) throw new Error('nobody goes about together: the part is not here (lib/eagerInteriors.mts)');
 if (mutate === 'none') outings.air = null;
 if (mutate === 'merge') {
   (NpcSystem.prototype as unknown as { stepAside(): void }).stepAside = () => undefined;

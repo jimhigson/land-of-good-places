@@ -1354,7 +1354,6 @@ export class World implements GameSystem {
     if (parkRuns) this.entrance.update(context);
 
     if (this.parkShown) this.npcs.update(context);
-    if (this.her && this.entrance.arrival?.finished !== false) this.npcs.isPlaying(context.dt);
     if (parkRuns) this.packFires.update(context.elapsed);
     if (parkRuns) {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);

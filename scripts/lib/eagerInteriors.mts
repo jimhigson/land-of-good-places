@@ -22,8 +22,6 @@ import '../../src/art/models/foods.ts';
 // The hotel's pets' wardrobe hangs these on its rail as it is built.
 import * as petClothesKit from '../../src/art/models/petClothesKit.ts';
 import { PET_CLOTHES } from '../../src/art/models/petClothes.ts';
-import * as together from '../../src/entities/npc/together/late.ts';
-import { TOGETHER } from '../../src/entities/npc/together/part.ts';
 import { ARCADE_ROOM, CASTLE_INTERIOR, FERRIS_SHOW, FIREWORKS_SHOW, HOTEL_INTERIOR, LAZY_INTERIORS, LIBRARY_ROOM, REPTILE_HALL } from '../../src/world/interiors.ts';
 import { LAZY_BODIES } from '../../src/world/building/shops/catalogue.ts';
 import * as reptileHall from '../../src/world/reptileHouse/hall.ts';
@@ -73,7 +71,6 @@ import * as parachuteKit from '../../src/world/balloon/parachuteKit.ts';
 import { PARACHUTE } from '../../src/world/balloon/parachutePart.ts';
 
 PET_CLOTHES.provide(petClothesKit);
-TOGETHER.provide(together);
 REPTILE_HALL.provide(reptileHall);
 FERRIS_SHOW.provide(ferrisShow);
 FIREWORKS_SHOW.provide(fireworksShow);

@@ -10,7 +10,6 @@ import type { CharacterIntent } from '../driver';
 import { Journey } from '../journey';
 import { NPC_FLY_SPEED, NPC_WALK_SPEED, type NpcCharacter } from '../NpcCharacter';
 import { FlightPath, type FlightPoint } from './flightPath';
-import { APART } from './numbers';
 import { OpenSky } from './openSky';
 import type { OutingWorld } from './outings';
 
@@ -33,6 +32,8 @@ import type { OutingWorld } from './outings';
  * is stopped by whatever stops anybody.
  */
 
+/** How far apart two of them keep, metres: room for both heads, and past the crowd's own stepping aside. */
+export const APART = CHILD_FOOTPRINT + 0.1;
 /** Metres between the spots kept of the way the point has come, and how many. */
 const TRAIL_STEP = 0.3;
 const TRAIL = 32;
