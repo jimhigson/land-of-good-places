@@ -42,7 +42,7 @@ interface Seen {
   /** How much of the picture is its commonest colour, 0 to 1. */
   readonly flat: number;
   readonly colour: string;
-  /** How full the bar is drawn, 0 to 1. */
+  /** How full the bar is drawn, 0 to 1, or -1 while its card is still on its way in, or going. */
   readonly bar: number;
 }
 
@@ -85,9 +85,10 @@ try {
             if (colour.every((part, k) => Math.abs(pixels[i + k]! - part) < 14)) near += 1;
           }
           const row = context.getImageData(Math.round(box.x), Math.round(box.y + box.height / 2), Math.round(box.width), 1).data;
-          let end = 0;
+          const last = 4 * (Math.round(box.width) - 12);
+          let end = [233, 224, 217].some((part, k) => Math.abs(row[last + k]! - part) > 12) ? -1 : 0;
           // The bar is a colour and what it runs in is not.
-          for (let i = 0; i < row.length; i += 4) if (Math.max(row[i]!, row[i + 1]!, row[i + 2]!) - Math.min(row[i]!, row[i + 1]!, row[i + 2]!) > 30) end = (i / 4 + 1) / box.width;
+          for (let i = 0; end >= 0 && i < row.length; i += 4) if (Math.max(row[i]!, row[i + 1]!, row[i + 2]!) - Math.min(row[i]!, row[i + 1]!, row[i + 2]!) > 30) end = (i / 4 + 1) / box.width;
           out.push({ at, flat: near / of, colour: colour.join(','), bar: end });
         }
         return out;
@@ -140,7 +141,7 @@ try {
     say(from >= 0 && seen.length > 20, `${name}: ${seen.length} pictures of it, the last ${whole(seen.at(-1)?.at ?? 0)} in`);
     say(longest.ms <= FLAT_AT_MOST_MS, `${name}: at most ${whole(longest.ms)} of one flat colour together (${longest.colour}, ${whole(longest.at)} in; no more than ${whole(FLAT_AT_MOST_MS)})`);
     if (splashOnly) {
-      const bars = seen.filter(({ at }, i) => i >= from && at < hidden - began);
+      const bars = seen.filter(({ at, bar }) => bar >= 0 && at < hidden - began);
       let back = 0;
       let still = 0;
       let since = bars[0]?.at ?? 0;
