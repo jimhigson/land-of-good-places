@@ -110,11 +110,13 @@ export const BLUE_YELLOW_LIVERY: TrainLivery = {
  * material they were given, so sharing changes nothing about the picture.
  */
 const materials = new Map<number, Material>();
-function paint(colour: number): Material {
-  let material = materials.get(colour);
+/** Wheels have paint of their own, as no snow lies on what rolls. */
+const wheelMaterials = new Map<number, Material>();
+function paint(colour: number, kept = materials): Material {
+  let material = kept.get(colour);
   if (!material) {
     material = toonMaterial(colour);
-    materials.set(colour, material);
+    kept.set(colour, material);
   }
   return material;
 }
@@ -168,16 +170,14 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   root.add(chassis);
 
   // --- boiler --------------------------------------------------------------
-  const boiler = solidMesh(new CylinderGeometry(0.55, 0.55, 2.2, 16), bodyMaterial, true);
-  boiler.rotation.x = Math.PI / 2;
+  // Laid down in its shape and not by a turn: snow lies on what is up for the mesh (`art/style/snowTops.ts`).
+  const boiler = solidMesh(new CylinderGeometry(0.55, 0.55, 2.2, 16).rotateX(Math.PI / 2), bodyMaterial, true);
   boiler.position.set(0, CAR_FLOOR_Y + 0.55, 0.55);
   root.add(boiler);
 
   // Bands round the boiler, because a plain tube reads as a pipe.
   for (const z of [0, 1.1] as const) {
-    const band = solidMesh(new TorusGeometry(0.56, 0.05, 8, 16), trimMaterial);
-    band.rotation.y = Math.PI / 2;
-    band.rotation.x = Math.PI / 2;
+    const band = solidMesh(new TorusGeometry(0.56, 0.05, 8, 16).rotateY(Math.PI / 2).rotateX(Math.PI / 2), trimMaterial);
     band.position.set(0, CAR_FLOOR_Y + 0.55, z);
     root.add(band);
   }
@@ -256,7 +256,7 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
   root.add(lamp);
   lamps.push(lampMaterial);
 
-  addWheels(root, wheels, darkMaterial, trimMaterial, [-1.2, -0.35, 0.9], 0.26, true);
+  addWheels(root, wheels, paint(PALETTE.ink, wheelMaterials), paint(livery.trim, wheelMaterials), [-1.2, -0.35, 0.9], 0.26, true);
 
   return { root, wheels, seats: [], lamps, funnelTip, face };
 }
@@ -365,7 +365,7 @@ export function createCarriage(colours: CarriagePaint, index: number): TrainCar 
   lamps.push(lanternMaterial);
 
   // No hub caps on the carriages: eight more little cylinders nobody looks at.
-  addWheels(root, wheels, darkMaterial, trimMaterial, [-0.78, 0.78], 0.2, false);
+  addWheels(root, wheels, paint(PALETTE.ink, wheelMaterials), paint(colours.trim, wheelMaterials), [-0.78, 0.78], 0.2, false);
 
   return { root, wheels, seats, lamps };
 }
@@ -411,6 +411,7 @@ function addWheels(
   for (const z of positions) {
     for (const side of [-1, 1] as const) {
       const axle = new Group();
+      axle.name = 'train-axle';
       axle.position.set(side * WHEEL_OFFSET, RAIL_HEIGHT + radius, z);
       // Spun as the train rolls (`ParkTrain`): a handle, so it stays live.
       axle.userData.spins = true;

@@ -1,8 +1,10 @@
-import { type Material, type Mesh, MeshToonMaterial, type Object3D, RGFormat, ShaderLib } from 'three';
+import { type Material, Matrix4, type Mesh, MeshToonMaterial, type Object3D, RGFormat, ShaderLib, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
-import { snowTop } from '../src/art/style/snowTops';
+import { IsoCamera } from '../src/core/IsoCamera.ts';
+import { Player } from '../src/entities/Player.ts';
+import { HOLDS, snowTop } from '../src/art/style/snowTops';
 import { createCatBus } from '../src/world/entrance/catBus';
-import { laySnowOnTops, MOVES, NO_SNOW, STATUE } from '../src/world/snowOnTops';
+import { laySnowOnTops, MOVES, NO_SNOW, STATUE, SWAYS } from '../src/world/snowOnTops';
 
 /**
  * **`check:snow-on-tops` — snow gathers on what stands out of doors, and on
@@ -15,6 +17,8 @@ import { laySnowOnTops, MOVES, NO_SNOW, STATUE } from '../src/world/snowOnTops';
  * - No room has.
  * - Every name in the lists of what has none, or a thin coat, is of something
  *   there: one that is renamed would quietly turn white.
+ * - What turns or tips as the park goes on takes its snow from itself, not from
+ *   the world, or it would slide over it (`check:snow-stays` looks at that).
  *
  * It cannot see the picture: that the shader whitens by the way up was looked at.
  */
@@ -44,7 +48,7 @@ function namesIn(list: RegExp): RegExp[] {
   };
   return each(list.source.slice(1)).map((name) => new RegExp(`^${name}`));
 }
-const NAMES = [...namesIn(NO_SNOW), ...namesIn(MOVES)];
+const NAMES = [...namesIn(NO_SNOW), ...namesIn(MOVES), ...namesIn(SWAYS)];
 if (NAMES.length < 20) throw new Error(`check:snow-on-tops: only ${NAMES.length} names were read from the lists`);
 
 const complaints: string[] = [];
@@ -87,7 +91,7 @@ for (const name of MUST) {
   for (const root of world.parkRoots) root.traverse((object) => {
     if (object.name === name) object.traverse((part) => { for (const material of materialsOf(part)) most = Math.max(most, holdsOf(material)); });
   });
-  if (most < 1) complaints.push(most < 0 ? `there is no ${name} to look at` : `${name} holds ${most.toFixed(2)} of the snow, and stands out of doors`);
+  if (most < (name === STATUE ? 0.97 : 1)) complaints.push(most < 0 ? `there is no ${name} to look at` : `${name} holds ${most.toFixed(2)} of the snow, and stands out of doors`);
 }
 
 // The rooms. What a room shares with something out of doors is as the thing outside is: none lies while she is in a room.
@@ -103,6 +107,50 @@ for (const [name, root] of Object.entries({ castle: world.building.interiorRoot,
   });
 }
 
+// The park goes on for a while, and whatever turns must not have the world's snow.
+interface Posed { readonly mesh: Mesh; readonly was: Matrix4; turns: number; tips: number }
+const own = new Vector3();
+const then = new Vector3();
+const angle = (a: Matrix4, b: Matrix4, column: number): number => own.setFromMatrixColumn(a, column).angleTo(then.setFromMatrixColumn(b, column));
+const lit = (material: Material): boolean => material.defines?.['TOON_GLOW'] !== undefined;
+const posed: Posed[] = [];
+for (const root of world.parkRoots) {
+  root.updateMatrixWorld(true);
+  root.traverse((object) => {
+    if (materialsOf(object).some((one) => holdsOf(one) > 0 && !lit(one))) posed.push({ mesh: object as Mesh, was: object.matrixWorld.clone(), turns: 0, tips: 0 });
+  });
+}
+const camera = new IsoCamera();
+const player = quietly(() => new Player(world.physics, camera, new Vector3(0, 0, 30)));
+world.attachPlayer(player as never);
+const still = { moveX: 0, moveY: 0, moveAmount: 0, manualMoveActive: false, isDown: () => false, justPressed: () => false, setMouseCaptureActive: (): void => {}, setNavigationMove: (): void => {}, setNavigationSprint: (): void => {} };
+for (let i = 1; i <= 200; i += 1) {
+  quietly(() => world.update({ dt: 0.1, elapsed: i / 10, frame: i, input: still, playerPosition: player.position, cameraForward: camera.forward } as never));
+  if (i % 20 > 0) continue;
+  for (const root of world.parkRoots) root.updateMatrixWorld(true);
+  for (const one of posed) {
+    one.turns = Math.max(one.turns, angle(one.mesh.matrixWorld, one.was, 0), angle(one.mesh.matrixWorld, one.was, 2));
+    one.tips = Math.max(one.tips, angle(one.mesh.matrixWorld, one.was, 1));
+  }
+}
+/** How far its own way up is from that of what it rides on. */
+const leaning = (mesh: Object3D): number => {
+  let car = mesh;
+  while (car.parent && !MOVES.test(car.name) && !SWAYS.test(car.name)) car = car.parent;
+  return angle(mesh.matrixWorld, car.matrixWorld, 1);
+};
+let turning = 0;
+for (const { mesh, turns, tips } of posed) {
+  if (Math.max(turns, tips) < 0.02) continue;
+  turning += 1;
+  const holds = Math.max(...materialsOf(mesh).map(holdsOf));
+  // The statue's raised arm lies over, and turns with the rest of it.
+  const statue = Math.abs(holds - HOLDS.turns) < 0.005;
+  if (holds > HOLDS.turns + 0.005) complaints.push(`${pathOf(mesh)} turns, and its snow would slide over it`);
+  else if (!statue && leaning(mesh) > 1.2) complaints.push(`${pathOf(mesh)} lies on its side, and would have its snow there`);
+}
+if (turning < 60) complaints.push(`only ${turning} parts with snow were seen to turn`);
+
 laySnowOnTops(0.5);
 if (snowTop.now.x !== 0.5 || ShaderLib.toon!.uniforms['snowTop']?.value !== snowTop.now) complaints.push('the shader is not told how much snow lies');
 if (!ShaderLib.toon!.fragmentShader.includes('#include <emissivemap_fragment>')) complaints.push('three.js no longer has the place the snow is put in');
@@ -112,5 +160,5 @@ if (complaints.length > 0) {
   for (const complaint of complaints.slice(0, 40)) console.error(`  - ${complaint}`);
   process.exit(1);
 }
-console.log(`check:snow-on-tops: ${NAMES.length} names; ${snowy} parts take snow, ${bareParts} are kept clear of it, ${inside} parts of rooms have none; ${MUST.length} kinds of thing out of doors are held to it.`);
+console.log(`check:snow-on-tops: ${NAMES.length} names; ${snowy} parts take snow, ${turning} of them turn, ${bareParts} are kept clear of it, ${inside} parts of rooms have none; ${MUST.length} kinds of thing out of doors are held to it.`);
 process.exit(0);

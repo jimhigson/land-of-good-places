@@ -17,6 +17,9 @@ export const snowTop = {
 // three asks a uniform's value for a clone of itself: this one hands over itself.
 snowTop.now.clone = () => snowTop.now;
 
+/** How much settles on what stands, on what turns about its middle, on what sways, and on what goes about. The shader tells them apart by it. */
+export const HOLDS = { stands: 1, turns: 0.98, sways: 0.94, goes: 0.6 } as const;
+
 /** As bright as the snow on the lawn, whose light is blended and not in bands. */
 const BRIGHT = 1.5;
 
@@ -25,9 +28,15 @@ const vec3 = (colour: number): string => {
   return `vec3(${(r * BRIGHT).toFixed(4)}, ${(g * BRIGHT).toFixed(4)}, ${(b * BRIGHT).toFixed(4)})`;
 };
 
+/** Many drawn as one, each hung its own way: the big wheel's cars. Only their corners know which way up they are. */
+const COUNTED = '#if defined( USE_INSTANCING ) && defined( USE_COLOR_ALPHA ) && ! defined( TOON_LIFT )\n';
+
 const DECLARE = /* glsl */ `
 #if defined( TOON ) && defined( USE_GRADIENTMAP )
 uniform vec4 snowTop;
+uniform mat4 modelMatrix;
+${COUNTED}varying vec3 snowUpward;
+#endif
 float snowBit(vec2 at) { return fract(sin(dot(mod(at, 512.0), vec2(12.9898, 78.233))) * 43758.5453); }
 float snowLump(vec2 at) {
   vec2 c = floor(at), f = at - c;
@@ -40,9 +49,12 @@ float snowLump(vec2 at) {
 /**
  * It starts in patches on what is flat, which meet, and then creeps over the
  * edges on to what is steeper; it melts back the same way. Its rim is a cooler
- * white. What moves about has a thinner coat with a plain edge: lumps that stay
- * still in the world would slide over it. A lit thing has none, unless its
- * corners' colours say which of them do, by a fourth number.
+ * white. Its lumps are the world's on what stands still, which is baked and
+ * batched. What turns has its own ({@link HOLDS}), or they would
+ * slide over it, and what tips has its own way up too: snow stays where it lay,
+ * and does not run round to whatever is on top just now. A thin coat has a plain
+ * edge. A lit thing has none, unless its corners' colours say which of them do,
+ * by a fourth number.
  */
 const SETTLE = /* glsl */ `
 #if defined( TOON ) && defined( USE_GRADIENTMAP ) && ( ! defined( TOON_GLOW ) || defined( USE_COLOR_ALPHA ) )
@@ -53,8 +65,18 @@ if (snowTop.x > 0.0) {
 #endif
   if (snowHolds > 0.0) {
     vec3 snowAt = cameraPosition - vViewPosition * mat3(viewMatrix);
-    float snowUp = dot(normal, (viewMatrix * vec4(normalize(snowAt - snowTop.yzw), 0.0)).xyz);
-    float snowLumps = snowHolds < 0.95 ? 0.0 : 0.26 * (snowLump(snowAt.xz * 2.3) - 0.5) + 0.16 * (snowLump(snowAt.xz * 7.0 + 9.0) - 0.5);
+    vec3 snowSky = normalize(snowAt - snowTop.yzw);
+    if (snowHolds < 0.99) {
+      mat3 own = mat3(normalize(modelMatrix[0].xyz), normalize(modelMatrix[1].xyz), normalize(modelMatrix[2].xyz));
+      if (snowHolds < 0.96) snowSky = own[1];
+${COUNTED}      snowSky = normalize(snowUpward);
+#endif
+      snowAt = (snowAt - modelMatrix[3].xyz) * own;
+      vec3 most = abs(snowSky * own);
+      snowAt = most.y > 0.7 ? snowAt : most.x > most.z ? snowAt.yxz : snowAt.xzy;
+    }
+    float snowUp = dot(normal, mat3(viewMatrix) * snowSky);
+    float snowLumps = snowHolds < 0.9 ? 0.0 : 0.26 * (snowLump(snowAt.xz * 2.3) - 0.5) + 0.16 * (snowLump(snowAt.xz * 7.0 + 9.0) - 0.5);
     float snowDeep = snowUp + snowLumps - mix(1.2, 0.37, snowTop.x * snowHolds);
     float snowEdge = max(fwidth(snowDeep), 0.01);
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(${vec3(PALETTE.snowShade)}, ${vec3(PALETTE.snow)}, smoothstep(0.0, snowEdge, snowDeep - 0.14)), smoothstep(-0.5 * snowEdge, 0.5 * snowEdge, snowDeep));
@@ -66,6 +88,8 @@ if (snowTop.x > 0.0) {
 /** Once, with the rest of what the toon shader is taught (`materials.ts`). Before the glow and the lift, which take their share of the colour. */
 export function teachSnowTops(): void {
   ShaderChunk.gradientmap_pars_fragment += DECLARE;
+  ShaderChunk.color_pars_vertex += `\n${COUNTED}varying vec3 snowUpward;\n#endif`;
+  ShaderChunk.project_vertex += `\n${COUNTED}snowUpward = mat3(modelMatrix) * instanceMatrix[1].xyz;\n#endif`;
   ShaderChunk.emissivemap_fragment = SETTLE + ShaderChunk.emissivemap_fragment;
   Object.assign(ShaderLib.toon!.uniforms, { snowTop: { value: snowTop.now } });
 }
