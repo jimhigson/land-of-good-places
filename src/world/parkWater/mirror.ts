@@ -113,9 +113,9 @@ export class WaterMirror {
   /**
    * Takes the picture, from inside the frame's own drawing, for a pool standing
    * so in `frame`. No `water` is in it, for that draws with this very picture;
-   * a large thing is only if `also` says so.
+   * a large thing is only if `also` says so, and nothing `without` does.
    */
-  draw(renderer: WebGLRenderer, scene: Scene, camera: Camera, frame: Matrix4, { level, view: { left, right, low, high } }: { readonly level: number; readonly view: PoolView }, water: ReadonlySet<Object3D>, also: (object: Object3D) => boolean, most: number): void {
+  draw(renderer: WebGLRenderer, scene: Scene, camera: Camera, frame: Matrix4, { level, view: { left, right, low, high } }: { readonly level: number; readonly view: PoolView }, water: ReadonlySet<Object3D>, also: (object: Object3D) => boolean, most: number, without: ((object: Object3D) => boolean) | null = null): void {
     const { eye } = this;
     // Only that part of the screen, and left for right: a mirror turns a thing inside out, and this turns it back.
     const [wide, tall] = [2 / (right - left), 2 / (high - low)];
@@ -157,7 +157,7 @@ export class WaterMirror {
         if (!(material instanceof MeshToonMaterial) || !(object as Mesh).isMesh || water.has(object) || (object.parent !== null && water.has(object.parent))) continue;
         if (noInkOf(material) !== null || laidOf(material) !== null) continue;
         const sphere = (object as InstancedMesh).isInstancedMesh ? (object as InstancedMesh).boundingSphere : geometry.boundingSphere;
-        if (!sphere || !this.inIt(_sphere.copy(sphere).applyMatrix4(object.matrixWorld), also(object))) continue;
+        if (!sphere || !this.inIt(_sphere.copy(sphere).applyMatrix4(object.matrixWorld), also(object)) || without?.(object)) continue;
         object.modelViewMatrix.multiplyMatrices(view, object.matrixWorld);
         object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
         if ((object as BatchedMesh).isBatchedMesh) object.onBeforeRender(renderer, scene, eye, geometry, material, group);

@@ -52,6 +52,8 @@ export interface LivePoolPlan {
   readonly gloss?: number;
   /** Wide enough, and near enough to the eye, for a picture of so many times the size, each way. */
   readonly sharp?: number;
+  /** What it goes without while the device is behind with its frames. */
+  readonly spares?: (object: Object3D) => boolean;
   /** The most things in it at once: a room's, whose crowd is known. */
   readonly most?: number;
   /** What it shows is this much deeper than what is there, as in dark ice: the colour it is seen through, and its contrast. What has a strong colour of its own keeps more of it. */
@@ -86,7 +88,7 @@ export class LivePool implements WaterBody {
   constructor(plan: LivePoolPlan) {
     this.plan = plan;
     this.surface = plan.water;
-    this.mirrors = { frame: plan.frame, level: plan.level, view: this.view, sharp: plan.sharp ?? 1, most: plan.most ?? MOST, also: plan.also ?? (() => false) };
+    this.mirrors = { frame: plan.frame, level: plan.level, view: this.view, sharp: plan.sharp ?? 1, most: plan.most ?? MOST, spares: plan.spares ?? null, also: plan.also ?? (() => false) };
     this.waves = new PoolWaves(plan.shape, plan.speed);
     const { shape } = plan;
     this.uniforms = {
