@@ -417,6 +417,20 @@ function shapeOf(c: Collider, owner: string, kind: string, min: Vector3, max: Ve
   };
 }
 
+/** How far out along a line the solid it begins inside ends, metres; 0 where it begins in the open. */
+function outOfSolid(shape: Shape, x: number, y: number, z: number, nx: number, nz: number): number {
+  let out = 0;
+  let first = 0;
+  let faces = 0;
+  for (; faces < 16; faces += 1) {
+    const on = shape.faceAlong(x + nx * out, y, z + nz * out, nx, nz, PROTRUDE);
+    if (on === null) break;
+    out += on + 1e-3;
+    if (faces === 0) first = out;
+  }
+  return faces % 2 === 1 ? first : 0;
+}
+
 /**
  * How wide the level part of a collider's top is round `(x, z)`, metres: the
  * narrowest, over four directions, of how far its top stays within
@@ -758,9 +772,13 @@ for (const shape of shapes) {
       // its middle; on something tilted and hollow the line at this height can begin inside its outer face, and found
       // the inner one, where the drawing's line, begun further out, found the outer: a flume log tilted 26 degrees
       // read 0.62 m off itself at one probe of 43 (30 Dec 2026).
-      for (let k = 0; k < 8 && toFace < REACH - 1e-4; k += 1) {
-        fromX += nx * (REACH - toFace);
-        fromZ += nz * (REACH - toFace);
+      for (let k = 0; k < 8; k += 1) {
+        // Begun inside the solid itself (within the end of a log tilted 30 degrees, 31 Dec 2026), it met the outer
+        // face from behind and took it for the near one, 0.78 m out: it begins outside what it is in.
+        const back = toFace < REACH - 1e-4 ? REACH - toFace : outOfSolid(shape, fromX, y, fromZ, nx, nz);
+        if (back === 0) break;
+        fromX += nx * back;
+        fromZ += nz * back;
         toFace = shape.faceAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH) ?? REACH;
       }
       const face = shape.faceNormalAlong(fromX, y, fromZ, -nx, -nz, 2 * REACH);
