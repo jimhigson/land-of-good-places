@@ -15,7 +15,7 @@ import { toonMaterial } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
 import type { RidePlace } from '../thrillRide/frame';
 import type { CoursePose } from '../thrillRide/types';
-import type { StationPlan } from '../thrillRide/station';
+import { TWO_WAY_STAIRS, type StationPlan } from '../thrillRide/station';
 import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_STAND_OUT } from '../lift/rideLiftDimensions';
 import { FAST_CIRCUIT, FAST_LENGTH, FAST_STATION_HEIGHT, FAST_STATION_LANE } from './circuit';
 import { FAST_COURSE } from './course';
@@ -150,6 +150,7 @@ export const FAST_STATION: StationPlan = {
   edgeZ: FAST_STATION_LANE + FAST_CAR_HALF_WIDTH + FAST_DECK_GAP,
   depth: FAST_DECK_DEPTH,
   half: FAST_DECK_HALF,
+  stairs: TWO_WAY_STAIRS,
 };
 /** Past the deck's ends, metres: the lift, and room to stand at its bottom door. */
 const PAST_THE_DECK = 2 * RIDE_LIFT_HALF_DEPTH + RIDE_LIFT_STAND_OUT + 1;

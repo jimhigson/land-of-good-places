@@ -44,10 +44,7 @@
  *    position, claims and colliders — which is the failure mode that would
  *    otherwise ship a booth whose collider is a metre from its mesh.
  *
- * Run: `pnpm run check:stall-accommodate`: it searches out seed 0, which this
- * generator lays out at the first go. It was the canonical seed at its shipped
- * restart, which it no longer can (`check-prebuilt-park.mts` says why); the
- * park that ships is asked the same measure by `validate:parks`.
+ * Run: `pnpm run check:stall-accommodate` (`LGP_SEED=n` for any seed).
  */
 import './headless-canvas.mjs';
 import { buildHeadlessPark } from './park-harness.mts';

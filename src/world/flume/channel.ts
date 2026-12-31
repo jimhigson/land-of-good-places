@@ -2,7 +2,7 @@ import { BoxGeometry, CylinderGeometry, Matrix4, Mesh, Quaternion, Vector3, type
 import { PALETTE } from '../../core/palette';
 import type { Physics } from '../../physics/Physics';
 import type { RidePlace } from '../thrillRide/frame';
-import type { StationPlan } from '../thrillRide/station';
+import { NARROW_STAIRS, type StationPlan } from '../thrillRide/station';
 import type { CoursePose } from '../thrillRide/types';
 import { FLUME_CIRCUIT, FLUME_LENGTH, FLUME_MARKS, FLUME_STATION_LANE, FLUME_WATER } from './circuit';
 import { FLUME_WAY } from './course';
@@ -32,6 +32,7 @@ export const FLUME_STATION: StationPlan = {
   edgeZ: FLUME_STATION_LANE + FLUME_OUTSIDE + FLUME_DECK_GAP,
   depth: FLUME_DECK_DEPTH,
   half: FLUME_DECK_HALF,
+  stairs: NARROW_STAIRS,
 };
 
 /** Where the channel runs, metres round: out of the pool, by the station, and on until it is in the pool again. */

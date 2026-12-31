@@ -1,3 +1,5 @@
+import { JUNCTION_ON_CENTRELINE, pointToSegment } from '../../src/world/spurJoins';
+import { drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, type PathSample } from '../../src/world/pathGraph';
 import { distanceToBuiltSolids, BUILT_SOLID_MARGIN } from '../../src/world/paths';
 import { EXIT_SPUR_WIDTH, SPUR_PAVED_REACH, WIDEST_SPUR_WIDTH } from '../../src/core/constants';
 import { DOORMAT_LEAD } from './parkLayout';
@@ -22,8 +24,8 @@ import { ARRIVAL_EXEMPT_NEAR, DEPARTURE_EXEMPT_NEAR } from '../../src/world/stre
 import { ENTRANCE_GATE_HALF_WIDTH, ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from '../../src/world/entrance/layout';
 import type { DrawnEdge } from '../../src/world/gridAxes';
 import {
-  backboneRadius,
   drawnCentreLine,
+  backboneRadius,
   longDiagonalsCarriedBy,
   offLatticeStreetRuns,
   type PavingGround,
@@ -286,6 +288,7 @@ const DISABLE_INTERCONNECTS = stringFromEnv('LGP_DISABLE_INTERCONNECTS') !== nul
 /** Debug hook: log why a spur fell back off the street lattice. Node-only,
  * zero/default in the game, exactly like the hooks above. */
 const DEBUG_STREETS = stringFromEnv('LGP_DEBUG_STREETS') !== null;
+export const DEBUG_WAY_ROUND = stringFromEnv('LGP_DEBUG_WAY_ROUND') !== null;
 /**
  * `LGP_DISABLE_LEGIBILITY_SCREEN=1` turns off the path graph's grid screens
  * (`pavingLegibility.ts`: the connector screen in {@link addInterconnects} and
@@ -2944,6 +2947,31 @@ function commitLatticePath(nodes: readonly number[]): void {
 }
 
 
+/**
+ * **A crossroads no path runs over any more is not paved.** A route is told to
+ * the streets as it was planned, and may be bent off a bridge after that: a
+ * later path then set out from a crossroads 10 m from any paving (seed 5
+ * restart 1, on the hills at 12.9 m).
+ */
+function forgetStreetsNotLaid(laid: readonly RouteDefinition[]): void {
+  const lattice = streetLattice();
+  const gone = new Set<number>();
+  for (const node of pavedLatticeNodes) {
+    const [x, z] = [lattice.xs[node] as number, lattice.zs[node] as number];
+    const under = laid.some(({ points, closed }) =>
+      points.some((b, i) => {
+        const a = i > 0 ? points[i - 1] : closed ? points[points.length - 1] : undefined;
+        return a !== undefined && pointToSegment(x, z, a, b) <= PAVED_NODE_ON_RIBBON;
+      }),
+    );
+    if (!under) gone.add(node);
+  }
+  if (gone.size === 0) return;
+  for (const node of gone) pavedLatticeNodes.delete(node);
+  for (const key of pavedLatticeEdges) if (key.split('-').some((end) => gone.has(Number(end)))) pavedLatticeEdges.delete(key);
+}
+
+
 /** World points of a lattice node path, collapsed to its corners — a pinch
  * link contributes its chamfer's own intermediate points. */
 function latticePathPoints(nodes: readonly number[]): (readonly [number, number])[] {
@@ -4040,6 +4068,20 @@ function gateApproachSolvers(mouth: readonly [number, number]): readonly GateApp
 
 
 /**
+ * **What an earlier try at these very paths was refused for**, and so what
+ * this one does otherwise: connectors not laid, and paths to somewhere led by
+ * the way round, clear of each place where they would not do.
+ */
+export interface PathsTold {
+  readonly leftOut: ReadonlySet<string>;
+  readonly ledRound: ReadonlyMap<string, readonly Blocker[]>;
+  /** Paths whose steps stay steps ({@link slantTheSteps}): slanted, the network was refused for them. */
+  readonly asSteps: ReadonlySet<string>;
+}
+export const NOTHING_TOLD: PathsTold = { leftOut: new Set(), ledRound: new Map(), asSteps: new Set() };
+let pathsTold = NOTHING_TOLD;
+
+/**
  * Stitch the authored corridor onto a solved tail, dropping the seam's own
  * dead end.
  *
@@ -4074,7 +4116,8 @@ function assembleGateApproach(
 }
 
 
-export function* pathGraphSearch(): Generator<number, PathGraph, void> {
+export function* pathGraphSearch(told: PathsTold = NOTHING_TOLD): Generator<number, PathGraph, void> {
+  pathsTold = told;
   let progress = 0;
   // **The street lattice first, sliced, before anything asks for it.** It is
   // memoised and 15.7 ms to build, so whoever touched it first paid the lot in
@@ -4100,6 +4143,14 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   // {@link gateApproachSearch}, which yields between them.
   const gateApproach = yield* gateApproachSearch(progress);
   progress = gateApproach.progress;
+  // Where no avenue of theirs would stand as drawn, she is walked round to the
+  // ring's paving by whatever way there is, as every spur is.
+  if (!spurStands([...gateApproach.points].reverse(), GATE_APPROACH_WIDTH)) {
+    yield (progress += 1);
+    const mouth = gateCorridorMouthCandidates().at(-1) as readonly [number, number];
+    const round = wayRoundToAnyRoute([ring], mouth, [], GATE_APPROACH_WIDTH);
+    if (round) gateApproach.points = round.reverse();
+  }
 
   const edges: PathEdge[] = [
     // The backbone, as an edge from itself to itself: everything hangs off it.
@@ -4153,7 +4204,9 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   // doormat once, and the junction waypoint seeded inside the booth.
   const network = (): readonly RouteDefinition[] => {
     squareJunctionCorners(edges);
-    return edges.filter((edge) => edge.paved).map((edge) => edge.route);
+    const paved = edges.filter((edge) => edge.paved).map((edge) => edge.route);
+    forgetStreetsNotLaid(paved);
+    return paved;
   };
 
   /**
@@ -4359,6 +4412,18 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
         walked += segment;
       }
     }
+    // Judged as it is to be drawn, whichever router it came from and whatever
+    // was mended since: one that would not stand gives way to the way round,
+    // where there is one.
+    const standing = (): (readonly [number, number])[] => {
+      const whole = [...routed, ...past];
+      const shuns = pathsTold.ledRound.get(`spur-${id}`);
+      if (!shuns && (SPUR_STRETCH > 0 || spurStands(keepRouteOffBridges(whole, width), width))) return commitRouteOffBridges(`spur-${id}`, whole, width);
+      const round = wayRoundToAnyRoute(network(), routeTarget, spurTail, width, shuns);
+      if (!round) return commitRouteOffBridges(`spur-${id}`, whole, width);
+      restoreLatticeState(beforeStreets);
+      return [...round, ...spurTail];
+    };
     edges.push({
       from: 'ring',
       to: id,
@@ -4367,7 +4432,7 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
         name: `spur-${id}`,
         width,
         closed: false,
-        points: commitRouteOffBridges(`spur-${id}`, [...routed, ...past], width),
+        points: already ? commitRouteOffBridges(`spur-${id}`, [...routed, ...past], width) : standing(),
       },
     });
     if (beforeUnpaved) restoreLatticeState(beforeUnpaved);
@@ -4547,7 +4612,18 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
         tail = [stand];
       }
     }
+    const beforeStreets = latticeStateSnapshot();
     if (chosen) commitStreetPlan(chosen);
+    let points = [...(chosen?.points ?? fallbackSpurRoute(network(), stationLead)), ...tail];
+    // As every other spur: one that would not stand as drawn gives way to the way round, where there is one.
+    const shuns = pathsTold.ledRound.get(`spur-${id}`);
+    if (shuns || !spurStands(keepRouteOffBridges(points, SPUR_WIDTH), SPUR_WIDTH)) {
+      const round = wayRoundToAnyRoute(network(), stationLead, [approach, stand], SPUR_WIDTH, shuns);
+      if (round) {
+        restoreLatticeState(beforeStreets);
+        points = [...round, approach, stand];
+      }
+    }
 
     edges.push({
       from: 'ring',
@@ -4557,11 +4633,7 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
         name: `spur-${id}`,
         width: 2.6,
         closed: false,
-        points: commitRouteOffBridges(
-          `spur-${id}`,
-          [...(chosen?.points ?? fallbackSpurRoute(network(), stationLead)), ...tail],
-          2.6,
-        ),
+        points: commitRouteOffBridges(`spur-${id}`, points, SPUR_WIDTH),
       },
     });
     yield (progress += 1);
@@ -4624,6 +4696,8 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   if (!DISABLE_INTERCONNECTS) yield* addInterconnects(nodes, edges, progress);
 
   squareJunctionCorners(edges);
+  meetTheSquaredCorners(edges);
+  slantTheSteps(edges);
   return { nodes, edges, ring };
 }
 
@@ -5101,6 +5175,7 @@ function* addInterconnects(
     // genuinely must not be linked still is not.
     if (paved < straight * CONNECTOR_RATIO_THRESHOLD) continue;
     if (paved - straight < minWaste) continue;
+    if (pathsTold.leftOut.has(`connector-${a.id}-${b.id}`)) continue;
 
     const chosen = chooseConnector(
       { id: a.id, x: a.x, z: a.z, lead: arrivalLead(a) },
@@ -5388,6 +5463,10 @@ function chooseConnector(
     // Nor does it lay its paving under a booth (see {@link routeClearsBooths}).
     if (!routeClearsSolids(points, CONNECTOR_WIDTH)) {
       return 'runs under a booth';
+    }
+    // Nor would it with any of its corners square, as another path that joins it there has them drawn.
+    if (drawnSampleUnderASolid(drawnSamplesFor([{ name: candidateName, width: CONNECTOR_WIDTH, closed: false, points, squareCorners: points.slice(1, -1) }]))) {
+      return 'would run under a booth with its corners square';
     }
     // **An optional connector never stands on a bridge it does not cross.**
     // Its paving would be lifted onto the ramp where it overlaps the stone
@@ -6140,6 +6219,150 @@ function squareJunctionCorners(edges: PathEdge[]): void {
 }
 
 
+/** How far a junction may have been left off the middle of a path by its corner being squared: a fillet's own depth. */
+const LEFT_BY_A_FILLET = 1.2;
+
+/**
+ * **A path that joined another on a rounded corner is led on to it.** A later
+ * path meeting that corner has it drawn square ({@link squareJunctionCorners}),
+ * and what had joined it on the round was left up to 0.7 m off its middle.
+ */
+function meetTheSquaredCorners(edges: PathEdge[]): void {
+  for (let i = 0; i < edges.length; i += 1) {
+    const edge = edges[i] as PathEdge;
+    const start = edge.route.points[0];
+    if (!edge.paved || edge.route.closed || edge.from !== 'ring' || !start) continue;
+    let best: readonly [number, number] | null = null;
+    let off = Infinity;
+    for (const other of edges) {
+      if (other === edge || !other.paved) continue;
+      const meets = nearestPointOnRoute(other.route, start[0], start[1]);
+      const gap = meets ? Math.hypot(meets[0] - start[0], meets[1] - start[1]) : Infinity;
+      if (gap < off) [best, off] = [meets, gap];
+    }
+    if (!best || off <= JUNCTION_ON_CENTRELINE || off > LEFT_BY_A_FILLET) continue;
+    edges[i] = { ...edge, route: { ...edge.route, points: [best, ...edge.route.points] } };
+  }
+}
+
+/** The paths {@link slantTheSteps} slanted when it last ran, by name. */
+const slanted = new Set<string>();
+export const wasSlanted = (name: string): boolean => slanted.has(name);
+
+/** A leg this short between two others is a step, metres: well under a street's pitch of 12. */
+const STEP_LEG = 7.5;
+/** Streets this near the statue's circle keep their square corners, metres past its drawn middle: they stand square round it. */
+const ROUND_THE_STATUE = 11;
+/** Lawn between two paths narrower than this is a sliver, metres: a slanted run makes no more of it than the steps did. */
+const SLANT_LAWN = 1.5;
+/** A leg that is slanted already may be part of a flight up to this long, metres: a street's pitch and a little. */
+const SLANTED_LEG = 13;
+/**
+ * How far before the first step and after the last the slanted run reaches,
+ * metres, best first; under nothing, it begins that far past the first and ends
+ * that far short of the last, for a flight too long to be one run on the slant.
+ */
+const STEP_EASES = [2.3, 1.2, 0.4, -3, -5] as const;
+
+/**
+ * **A flight of short steps is laid as one slanted run.** The lattice's side
+ * steps are 4 m, a path is 2.6 m wide, and each corner is rounded by itself: a
+ * path that went round something in two or three such steps had an edge like a
+ * scallop shell (31 Dec 2026, seed 5, by the paddling pools and on the way to the
+ * rollercoaster). So the steps between two longer legs become one straight line,
+ * begun a little before the first of them and ended a little after the last.
+ *
+ * Only where the path would still stand as drawn ({@link spurStands}), and never
+ * across a spot where another path joins it. The longest flight is tried first,
+ * then shorter ones, then with a shorter run-in; steps nothing answers stay as
+ * they are.
+ */
+function slantTheSteps(edges: PathEdge[]): void {
+  slanted.clear();
+  const ground = plannedPavingGround();
+  const ring = edges.find(({ route }) => route.closed);
+  const ringRadius = ring ? backboneRadius([drawnEdgeOf(ring.route)], ground.plaza) : 0;
+  const between = (a: readonly [number, number], b: readonly [number, number]): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const towards = (a: readonly [number, number], b: readonly [number, number], by: number): readonly [number, number] => {
+    const t = by / between(a, b);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  };
+  for (let i = 0; i < edges.length; i += 1) {
+    const edge = edges[i] as PathEdge;
+    if (!edge.paved || edge.route.closed || pathsTold.asSteps.has(edge.route.name)) continue;
+    const { width } = edge.route;
+    const others = edges.filter((other, k) => k !== i && other.paved).map(({ route }) => drawnEdgeOf(route));
+    /** What the park's paving is refused for that this route draws (`pavingLegibility.ts`). */
+    const illegible = (points: readonly (readonly [number, number])[]): number => {
+      const drawn = drawnEdgeOf({ ...edge.route, points });
+      return offLatticeStreetRuns([drawn], ground, STREET_PITCH, ringRadius).length + longDiagonalsCarriedBy([...others, drawn], edge.route.name, ground).length;
+    };
+    const wasIllegible = illegible(edge.route.points);
+    const joins = edges.flatMap((other, k) => {
+      if (k === i || !other.paved || other.route.closed) return [];
+      const { points } = other.route;
+      return [points[0] as readonly [number, number], points[points.length - 1] as readonly [number, number]];
+    });
+    /** How many metres of a line run with less than `lawn` between it and another path. */
+    const metresBeside = (line: readonly (readonly [number, number])[], lawn: number): number => {
+      const near = edges.filter((other, k) => k !== i && other.paved).map(({ route }) => ({ reach: (width + route.width) / 2 + 2 * PATH_KERB_OVERHANG + lawn, theirs: drawnSamplesOf(route) }));
+      let metres = 0;
+      for (let n = 1; n < line.length; n += 1) {
+        const long = between(line[n - 1]!, line[n]!);
+        const pieces = Math.ceil(long / BRANCH_SAMPLE_PITCH);
+        for (let k = 0; k < pieces; k += 1) {
+          const [x, z] = towards(line[n - 1]!, line[n]!, ((k + 0.5) * long) / pieces);
+          if (near.some(({ reach, theirs }) => theirs.some((at) => Math.hypot(at[0] - x, at[1] - z) < reach))) metres += long / pieces;
+        }
+      }
+      return metres;
+    };
+    const isStep = (a: readonly [number, number], b: readonly [number, number]): boolean => {
+      const long = between(a, b);
+      return long <= STEP_LEG || (long <= SLANTED_LEG && Math.min(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) > 0.15 * long);
+    };
+    const wasOffTheLattice = spurFault(edge.route.points, width) === 'off lattice';
+    /** Does it stand as drawn, or fail only as the route did before? */
+    const stands = (points: readonly (readonly [number, number])[]): boolean =>
+      (spurStands(points, width) || (wasOffTheLattice && spurFault(points, width) === 'off lattice')) && routeClearsSolids(points, width) && illegible(points) <= wasIllegible;
+    /** The route with its corners `first` to `last` made one slanted run, or null where that will not do. */
+    const asOneRun = (points: readonly (readonly [number, number])[], first: number, last: number): (readonly [number, number])[] | null => {
+      const [before, from, to, after] = [points[first - 1]!, points[first]!, points[last]!, points[last + 1]!];
+      // One that comes back the way it went is a way round something, not a step aside.
+      if ((from[0] - before[0]) * (after[0] - to[0]) + (from[1] - before[1]) * (after[1] - to[1]) < 0) return null;
+      if (points.slice(first, last + 1).some(([x, z]) => Math.hypot(x - PLAZA.x, z - PLAZA.z) < ringRadius + ROUND_THE_STATUE)) return null;
+      for (const ease of STEP_EASES) {
+        const start = towards(from, before, Math.min(ease, between(before, from) * 0.45));
+        const end = towards(to, after, Math.min(ease, between(to, after) * 0.45));
+        const replaced = [start, ...points.slice(first, last + 1), end];
+        if (joins.some((join) => replaced.some((point, k) => k > 0 && distanceToSegmentXZ(join[0], join[1], replaced[k - 1]![0], replaced[k - 1]![1], point[0], point[1]) < width))) continue;
+        const now = [...points.slice(0, first), start, end, ...points.slice(last + 1)];
+        if (ease < 0 && ((end[0] - start[0]) * (from[0] - before[0]) + (end[1] - start[1]) * (from[1] - before[1]) <= 0 || (end[0] - start[0]) * (after[0] - to[0]) + (end[1] - start[1]) * (after[1] - to[1]) <= 0)) continue;
+        if ([0, SLANT_LAWN].some((lawn) => metresBeside([start, end], lawn) > metresBeside(replaced, lawn))) continue;
+        if (stands(now)) return now;
+      }
+      return null;
+    };
+    let points = edge.route.points;
+    let changed = false;
+    for (let first = 1; first < points.length - 2; first += 1) {
+      let last = first;
+      while (last < points.length - 2 && isStep(points[last]!, points[last + 1]!)) last += 1;
+      for (; last > first; last -= 1) {
+        const now = asOneRun(points, first, last);
+        if (!now) continue;
+        points = now;
+        changed = true;
+        first += 1;
+        break;
+      }
+    }
+    if (!changed) continue;
+    edges[i] = { ...edge, route: { ...edge.route, points } };
+    slanted.add(edge.route.name);
+  }
+}
+
 /**
  * A route's own drawn centreline, sampled — cached per route object, because
  * every spur asks every paved route for a branch point and the fillet pass is
@@ -6572,6 +6795,339 @@ function fallbackSpurRoute(
     console.log(`[streets] fallback for (${target[0].toFixed(1)}, ${target[1].toFixed(1)}): no candidate clears the rainbow's feet`);
   }
   return snapRunsToLattice(routeLeg(bestBranchPoint(routes, target[0], target[1]), target, width));
+}
+
+/**
+ * **A door no path could be led to** over the ground as it stands decided — the
+ * railway's loop and its bridges, the plots, what is solid — whatever way the
+ * routers went about it; null when there is a way to every one. A loop that
+ * shuts a door in behind it is refused for it while it is being chosen, where
+ * the next loop costs a moment, not once all the paths have failed.
+ *
+ * Asked over the ground the last of the routers walks ({@link wayRoundToAnyRoute}),
+ * at the width the path to that door has: a coarser look of its own passed two
+ * loops in three that then left a door shut (park 5, 31 Dec 2026).
+ */
+export function doormatNoPathReaches(): string | null {
+  // Where each spur is led to: a little way out in front of its door or counter.
+  const before = (id: string, x: number, z: number, width: number) => {
+    const [outX, outZ] = entranceFacing(PARK_LAYOUT.entries.get(id)!);
+    return { id, x: x + outX * DOORMAT_LEAD, z: z + outZ * DOORMAT_LEAD, width, to: [x, z] as const };
+  };
+  const doors = [
+    ...ANCHORS.map(({ id, entrance: [x, z] }) => before(id, x, z, id === 'building' ? WIDEST_SPUR_WIDTH : SPUR_WIDTH)),
+    ...STALL_STANDS.filter(({ id }) => PARK_LAYOUT.entries.has(`stall.${id}`)).map(({ id, x, z }) => before(`stall.${id}`, x, z, SPUR_WIDTH)),
+    ...TRAIN_PLAN.stations.map(({ index, leadX: x, leadZ: z }) => ({ id: `station-${index}`, x, z, width: SPUR_WIDTH, to: null })),
+    { id: 'the gate', x: 0, z: GATE_CORRIDOR_START_Z, width: GATE_APPROACH_WIDTH, to: null },
+  ];
+  // The last of it, up to the door itself, is the same whichever way it came: a loop over that shuts the door too.
+  const railOnItsDoorstep = ({ x, z, width, to }: (typeof doors)[number]): boolean =>
+    to !== null && drawnSampleUnderASolid(drawnSamplesFor([{ name: 'doorstep', width, closed: false, points: [[x, z], to] }]))?.inRail === true;
+  return doors.find((door) => railOnItsDoorstep(door) || !reachesTheMiddle([door.x, door.z], door.width))?.id ?? null;
+}
+
+/** Whether there is open ground for a path of `width` all the way from `target` to the ring round the fountain. */
+function reachesTheMiddle(target: readonly [number, number], width: number): boolean {
+  const { xs, zs, across, count, isOpen, walkable, point, bridges, start } = openGroundFor(target, width, []);
+  const seen = new Uint8Array(count);
+  const next = [start];
+  seen[start] = 1;
+  for (let k = 0; k < next.length; k += 1) {
+    const node = next[k] as number;
+    const [x, z] = point(node);
+    if (Math.hypot(x - PLAZA.x, z - PLAZA.z) < RING_RADIUS + 2 * WAY_ROUND_STEP) return true;
+    const visit = (to: number): void => {
+      if (seen[to]) return;
+      seen[to] = 1;
+      next.push(to);
+    };
+    const bridge = bridges.get(node);
+    if (bridge) visit(bridge.to);
+    const [i, j] = [Math.floor(node / across), node % across];
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const [ni, nj] = [i + di, j + dj];
+      if (ni < 0 || nj < 0 || ni >= xs.length || nj >= zs.length || seen[ni * across + nj]) continue;
+      const there = isOpen(ni, nj);
+      if (there === 0 || (node !== start && there !== isOpen(i, j))) continue;
+      const [nx, nz] = point(ni * across + nj);
+      if (walkable(nx, nz, x, z)) visit(ni * across + nj);
+    }
+  }
+  return false;
+}
+
+/**
+ * The first drawn sample whose cross-section — centre and out to half its
+ * width plus the kerb either side, square to the run — reaches inside a booth
+ * or a building (`distanceToBuiltSolids`), or `null`.
+ */
+export function drawnSampleUnderASolid(drawn: readonly PathSample[]): (PathSample & { readonly inRail: boolean }) | null {
+  let inRail = false;
+  const here = firstDrawnFootprint(drawn, (px, pz) => {
+    if (distanceToBuiltSolids(px, pz) < BUILT_SOLID_MARGIN) {
+      inRail = false;
+      return true;
+    }
+    if (inRailCorridor(px, pz)) {
+      inRail = true;
+      return true;
+    }
+    return false;
+  });
+  return here ? { ...here, inRail } : null;
+}
+
+/**
+ * **The first drawn quad that cuts into the railway's fenced ground between
+ * two cross-sections** each {@link drawnSampleUnderASolid} passed — where the
+ * corridor's exemption ends partway along the paving
+ * ({@link drawnQuadCutsRailCorridor}). The ribbon is laid straight from
+ * one sample's outer edges to the next's, so those are the quad's corners.
+ */
+export function drawnQuadInRailCorridor(drawn: readonly PathSample[]): PathSample | null {
+  for (let i = 0; i + 1 < drawn.length; i += 1) {
+    if ((drawn[i] as PathSample).run !== (drawn[i + 1] as PathSample).run) continue;
+    const a = drawnCrossSection(drawn, i);
+    const b = drawnCrossSection(drawn, i + 1);
+    if (!a || !b) continue;
+    const corners = [a[1], a[4], b[1], b[4]] as (readonly [number, number])[];
+    const answers = [...a, ...b].map(([x, z]) => railCorridorAt(x, z));
+    if (drawnQuadCutsRailCorridor(corners, answers)) return drawn[i + 1] as PathSample;
+  }
+  return null;
+}
+
+/** Does a spur, as it would be drawn, keep every rule the finished paths are asked about one route at a time? */
+function spurStands(points: readonly (readonly [number, number])[], width: number): boolean {
+  const [x, z] = points[0] as readonly [number, number];
+  const drawn = drawnSamplesFor([{ name: 'spur', width, closed: false, points }]);
+  return (
+    Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) > GATEWAY_KEPT_CLEAR &&
+    drawnSampleUnderASolid(drawn) === null &&
+    drawnQuadInRailCorridor(drawn) === null &&
+    routeClearsArchFeet(points, width) &&
+    drawnMetresOnABridgeUncarried(points, width) === 0 &&
+    longestOffAxisRun(points) <= MAX_OFF_AXIS_RUN &&
+    !carriesAnOffLatticeStreetRun(points)
+  );
+}
+
+/** The first rule of {@link spurStands} a route breaks, for the trace. */
+function spurFault(points: readonly (readonly [number, number])[], width: number): string {
+  const drawn = drawnSamplesFor([{ name: 'spur', width, closed: false, points }]);
+  const under = drawnSampleUnderASolid(drawn);
+  const quad = drawnQuadInRailCorridor(drawn);
+  if (under) return `${under.inRail ? 'rail' : 'solid'} at ${under.x.toFixed(1)}, ${under.z.toFixed(1)}`;
+  if (quad) return `rail quad at ${quad.x.toFixed(1)}, ${quad.z.toFixed(1)}`;
+  if (!routeClearsArchFeet(points, width)) return 'arch feet';
+  if (drawnMetresOnABridgeUncarried(points, width) !== 0) return 'on a bridge';
+  if (longestOffAxisRun(points) > MAX_OFF_AXIS_RUN) return 'off axis';
+  if (carriesAnOffLatticeStreetRun(points)) return 'off lattice';
+  return 'the gate';
+}
+
+/** Nothing branches off within this of the gate's middle, metres. */
+const GATEWAY_KEPT_CLEAR = 6;
+
+/** How far apart {@link wayRoundToAnyRoute}'s own lines are: a whole share of a street's pitch, so every street line is one of them. */
+const WAY_ROUND_STEP = 2;
+/** What a corner costs it, in metres: a way with few is worth walking a little further for. */
+const WAY_ROUND_CORNER = 6;
+/** How many times its length a run off the street lines costs it, past the last metres to the door, where any line will do. */
+const WAY_ROUND_OFF_STREET = 3;
+const WAY_ROUND_DOOR = 15;
+const NOT_ASKED = 2;
+/** Ways that would not stand before it asks for none with a long run off the street lines: they mostly fall for the same run. */
+const ENOUGH_FELL = 40;
+/** Lawn it leaves between its kerb and a plot, metres. */
+const WAY_ROUND_OFF_A_PLOT = 0.4;
+
+/**
+ * **The open ground a path of `width` to `target` may be laid on**: lines
+ * square to the park, where they cross, which crossings are open, and the
+ * bridges over the railway.
+ */
+function openGroundFor(target: readonly [number, number], width: number, feet: readonly Blocker[]) {
+  const reach = width / 2 + PATH_KERB_OVERHANG;
+  const lines = (at: number, anchor: number): { at: number; street: boolean }[] => {
+    const all = [{ at, street: false }];
+    const half = Math.ceil(PARK_BOUNDARY.maxRadius / WAY_ROUND_STEP);
+    for (let k = -half; k <= half; k += 1) {
+      const line = anchor + k * WAY_ROUND_STEP;
+      const street = k % (STREET_PITCH / WAY_ROUND_STEP) === 0;
+      // The doormat's own line stands in for the one beside it: no jog of a foot or two between them.
+      if (Math.abs(line - at) < WAY_ROUND_STEP * 0.75 && !street) continue;
+      all.push({ at: line, street });
+    }
+    return all.sort((a, b) => a.at - b.at);
+  };
+  const xs = lines(target[0], PLAZA.x);
+  const zs = lines(target[1], PLAZA.z);
+  const across = zs.length;
+  const count = xs.length * across;
+  // Plots by the ground they really take, not the round bounds the routers
+  // before this one keep off: between those there was often no way left. The
+  // one she is going to is held off by its solids alone.
+  const plots = [...PARK_LAYOUT.entries.values()].filter((e) => e.id !== 'fountain' && distanceToPlotEdge(e, target[0], target[1]) > reach + DOORMAT_LEAD);
+  /** 0 shut, else which side of the railway it is open on. */
+  const open = new Int8Array(count).fill(NOT_ASKED);
+  const isOpen = (i: number, j: number): number => {
+    const node = i * across + j;
+    if (open[node] !== NOT_ASKED) return open[node] as number;
+    const x = (xs[i] as { at: number }).at;
+    const z = (zs[j] as { at: number }).at;
+    const clear =
+      Math.hypot(x, z) < PARK_BOUNDARY.maxRadius &&
+      plots.every((e) => distanceToPlotEdge(e, x, z) > reach + WAY_ROUND_OFF_A_PLOT) &&
+      distanceToBuiltSolids(x, z) > reach + BUILT_SOLID_MARGIN &&
+      ([[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]] as const).every(([dx, dz]) => railCorridorAt(x + dx, z + dz) === 'clear');
+    return (open[node] = clear ? railInfoAt(x, z).side : 0);
+  };
+  const walkable = (ax: number, az: number, bx: number, bz: number): boolean =>
+    segmentClearOfBlockers(ax, az, bx, bz, ROUTE_WALKER_PAD, feet) &&
+    !segmentEntersABridge(ax, az, bx, bz) &&
+    !segmentPassesTheGate(ax, az, bx, bz) &&
+    segmentClearOfRing(ax, az, bx, bz);
+  const point = (node: number): readonly [number, number] => [(xs[Math.floor(node / across)] as { at: number }).at, (zs[node % across] as { at: number }).at];
+  // Over the railway only by its bridges, each from foot to foot along its own middle.
+  const bridges = new Map<number, { readonly to: number; readonly over: readonly (readonly [number, number])[] }>();
+  for (const site of CROSSING_SITES) {
+    // Out past each foot by the path's own breadth: one that turned off at the foot itself had its near side on the ramp.
+    const out = (reachOfRamp: number, sign: 1 | -1): readonly [number, number] => {
+      const along = sign * (DECK_HALF_LENGTH + reachOfRamp + RAMP_SCREEN_MARGIN + reach + 0.3);
+      return [site.x + site.dirX * along, site.z + site.dirZ * along];
+    };
+    const ends = { plus: out(site.rampReachPos, 1), minus: out(site.rampReachNeg, -1) };
+    const landing = (foot: readonly [number, number], on: 1 | -1): number => {
+      let best = -1;
+      let nearest = WAY_ROUND_STEP;
+      const [i0, j0] = [xs.findIndex((l) => l.at > foot[0]), zs.findIndex((l) => l.at > foot[1])];
+      for (let i = Math.max(0, i0 - 2); i < Math.min(xs.length, i0 + 2); i += 1) {
+        for (let j = Math.max(0, j0 - 2); j < Math.min(across, j0 + 2); j += 1) {
+          const [x, z] = point(i * across + j);
+          const d = Math.hypot(x - foot[0], z - foot[1]);
+          if (d < nearest && isOpen(i, j) === on) [nearest, best] = [d, i * across + j];
+        }
+      }
+      return best;
+    };
+    const [a, b] = [landing(ends.plus, 1), landing(ends.minus, -1)];
+    if (a < 0 || b < 0) continue;
+    const deck = [DECK_HALF_LENGTH, 0, -DECK_HALF_LENGTH].map((d) => [site.x + site.dirX * d, site.z + site.dirZ * d] as const);
+    const over = [ends.plus, ...deck, ends.minus];
+    bridges.set(a, { to: b, over });
+    bridges.set(b, { to: a, over: [...over].reverse() });
+  }
+  const start = xs.findIndex((l) => l.at === target[0]) * across + zs.findIndex((l) => l.at === target[1]);
+  return { xs, zs, across, count, isOpen, walkable, point, bridges, start };
+}
+
+/**
+ * **The shortest way from a doormat to any paving there is**, or null if there
+ * is none: a walk over all the open ground between, on lines square to the
+ * park, that keeps the drawn ribbon off every solid, plot, bridge and fence.
+ *
+ * The last thing a spur tries. What comes before it goes for one point of each
+ * route, the nearest, by one or two corners or round by a bounded search; and
+ * where every one of those was shut the spur was laid straight through the
+ * booth in between, and the whole layout refused for it. Of eighteen such
+ * refusals (seed 5 on 13 m hills), seventeen had open ground all the way to
+ * some paving.
+ */
+function wayRoundToAnyRoute(
+  routes: readonly RouteDefinition[],
+  target: readonly [number, number],
+  extra: readonly (readonly [number, number])[],
+  width: number,
+  shuns: readonly Blocker[] = [],
+  /** Whether a run off the street lines is let be long enough to read as a street of its own; tried first, for where the streets are shut. */
+  longOffStreet = true,
+): (readonly [number, number])[] | null {
+  const { xs, zs, across, count, isOpen, walkable, point, bridges, start } = openGroundFor(target, width, [...BLOCKERS.filter((b) => b.kind === 'archFoot'), ...shuns]);
+  const drawn = routes.map((route): RouteDefinition => {
+    const curve = drawnCurveOf(route);
+    return curve ? { ...route, closed: false, points: curvePoints(curve, pathDivisions(curve)).map((p) => [p.x, p.z] as const) } : route;
+  });
+  // Eight states a node: come along x or along z, for what a corner costs, and
+  // how many steps straight on off the street lines.
+  let fell = 0;
+  const cost = new Float64Array(8 * count).fill(Infinity);
+  const walked = new Float64Array(8 * count);
+  const from = new Int32Array(8 * count).fill(-1);
+  const done = new Uint8Array(8 * count);
+  const heap = new MinHeap(cost);
+  for (const way of [0, 1]) {
+    cost[8 * start + way] = 0;
+    heap.push(8 * start + way);
+  }
+  while (heap.size > 0 && (fell < ENOUGH_FELL || !longOffStreet)) {
+    const state = heap.pop();
+    if (done[state]) continue;
+    done[state] = 1;
+    const node = state >> 3;
+    const i = Math.floor(node / across);
+    const j = node % across;
+    const [x, z] = point(node);
+    for (const line of drawn) {
+      const meets = nearestPointOnRoute(line, x, z);
+      if (!meets || Math.hypot(meets[0] - x, meets[1] - z) > WAY_ROUND_STEP / 2) continue;
+      // From the middle of that path as it is drawn, or it joins nothing.
+      const points: (readonly [number, number])[] = Math.hypot(meets[0] - x, meets[1] - z) > 0.01 ? [meets] : [];
+      for (let s = state; s !== -1; s = from[s] as number) {
+        points.push(point(s >> 3));
+        const bridge = bridges.get(s >> 3);
+        if (bridge && from[s] !== -1 && (from[s] as number) >> 3 === bridge.to) points.push(...bridge.over);
+      }
+      const way = collapseCollinear(points as [number, number][]);
+      if (way.length < 2) continue;
+      const whole = [...way, ...extra];
+      if (spurStands(whole, width)) return way;
+      fell += 1;
+      if (DEBUG_WAY_ROUND && fell <= 3) console.error(`[way round] falls: ${spurFault(whole, width)} ${JSON.stringify(whole.map((p) => p.map((v) => Number(v.toFixed(1)))))}`);
+    }
+    const bridge = bridges.get(node);
+    if (bridge) {
+      const long = polylineLength(bridge.over);
+      for (const way of [0, 1]) {
+        const next = 8 * bridge.to + way;
+        if (done[next] || (cost[state] as number) + long >= (cost[next] as number)) continue;
+        cost[next] = (cost[state] as number) + long;
+        walked[next] = (walked[state] as number) + long;
+        from[next] = state;
+        heap.push(next);
+      }
+    }
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const ni = i + di;
+      const nj = j + dj;
+      if (ni < 0 || nj < 0 || ni >= xs.length || nj >= across) continue;
+      const there = isOpen(ni, nj);
+      if (there === 0 || (node !== start && there !== isOpen(i, j))) continue;
+      const way = di !== 0 ? 0 : 1;
+      const nx = (xs[ni] as { at: number }).at;
+      const nz = (zs[nj] as { at: number }).at;
+      if (!walkable(nx, nz, x, z)) continue;
+      const long = Math.abs(nx - x) + Math.abs(nz - z);
+      const onStreet = (way === 0 ? (zs[nj] as { street: boolean }) : (xs[ni] as { street: boolean })).street;
+      const steps = longOffStreet || onStreet ? 0 : (state % 2 === way ? (state >> 1) & 3 : 0) + Math.max(1, Math.round(long / WAY_ROUND_STEP));
+      if (steps > 3) continue;
+      const next = 8 * (ni * across + nj) + 2 * steps + way;
+      if (done[next]) continue;
+      const far = (walked[state] as number) + long > WAY_ROUND_DOOR;
+      const total =
+        (cost[state] as number) + long * (onStreet || !far ? 1 : WAY_ROUND_OFF_STREET) + (state % 2 === way || node === start ? 0 : WAY_ROUND_CORNER);
+      if (total >= (cost[next] as number)) continue;
+      cost[next] = total;
+      walked[next] = (walked[state] as number) + long;
+      from[next] = state;
+      heap.push(next);
+    }
+  }
+  if (DEBUG_WAY_ROUND) {
+    const seen = done.reduce((n, d, k) => n + (d && k % 8 === 0 ? 1 : 0), 0);
+    console.error(`[way round] none from (${target[0].toFixed(1)}, ${target[1].toFixed(1)}): ${seen} of ${count} places reached, ${fell} ways fell, ${bridges.size / 2} of ${CROSSING_SITES.length} bridges`);
+  }
+  return longOffStreet && fell > 0 ? wayRoundToAnyRoute(routes, target, extra, width, shuns, false) : null;
 }
 
 

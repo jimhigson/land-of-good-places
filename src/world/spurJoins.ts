@@ -55,7 +55,7 @@ export interface StrayJoin {
   readonly gap: number;
 }
 
-function pointToSegment(px: number, pz: number, a: readonly [number, number], b: readonly [number, number]): number {
+export function pointToSegment(px: number, pz: number, a: readonly [number, number], b: readonly [number, number]): number {
   const dx = b[0] - a[0];
   const dz = b[1] - a[1];
   const lengthSq = dx * dx + dz * dz;

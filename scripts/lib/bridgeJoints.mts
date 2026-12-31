@@ -123,7 +123,69 @@ export function cornersAtTheJoints(shell: PackedShell, metres: readonly [number,
   return { position, uv, colour, index };
 }
 
-/** `bytes`, a `.glb` of one packed bridge (`art/blend/bridge_shell_export.py`), with {@link cornersAtTheJoints}. */
+/** A face this low over a side at least {@link REACH} long is a sliver, metres. */
+const SLIVER = 0.03;
+/** How nearly in one plane two faces are, to be cut the other way across: the cosine between them. */
+const FLAT = 0.9999;
+
+/**
+ * `shell` with no needless slivers. The model's flat walls were cut into faces
+ * with no thought to their shape, and one 2 m long and 1 cm high turns over
+ * where the bend sags by more than that: so did two on a bridge rounder than
+ * the model (31 Dec 2026). Where a sliver and the face along its long side lie
+ * in one plane, the two are cut the other way across. No point moves and no
+ * edge is opened; there are as many faces as there were.
+ */
+export function sliversCutAcross(shell: PackedShell, metres: readonly [number, number, number]): PackedShell {
+  const index = [...shell.index];
+  const at = (i: number, k: number): number => shell.position[i * 3 + k]! * metres[k]!;
+  const cross = (a: number, b: number, c: number): [number, number, number] => {
+    const [ux, uy, uz] = [at(b, 0) - at(a, 0), at(b, 1) - at(a, 1), at(b, 2) - at(a, 2)];
+    const [vx, vy, vz] = [at(c, 0) - at(a, 0), at(c, 1) - at(a, 1), at(c, 2) - at(a, 2)];
+    return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+  };
+  const between = (i: number, j: number): number => Math.hypot(at(i, 0) - at(j, 0), at(i, 1) - at(j, 1), at(i, 2) - at(j, 2));
+  const height = (a: number, b: number, c: number): number => Math.hypot(...cross(a, b, c)) / Math.max(between(a, b), between(b, c), between(c, a));
+  const place = (i: number): string => shell.position.slice(i * 3, i * 3 + 3).join();
+  for (let pass = 0; pass < 8; pass += 1) {
+    const byEdge = new Map<string, number>();
+    const joined = new Set<string>();
+    for (let t = 0; t < index.length; t += 3) {
+      for (let e = 0; e < 3; e += 1) {
+        const [p, q] = [index[t + e]!, index[t + ((e + 1) % 3)]!];
+        byEdge.set(`${p}>${q}`, t);
+        joined.add(`${place(p)}>${place(q)}`);
+      }
+    }
+    const changed = new Set<number>();
+    for (let t = 0; t < index.length; t += 3) {
+      if (changed.has(t)) continue;
+      for (let e = 0; e < 3; e += 1) {
+        const [a, c, b] = [index[t + e]!, index[t + ((e + 1) % 3)]!, index[t + ((e + 2) % 3)]!];
+        const low = height(a, c, b);
+        if (between(a, c) < REACH || between(a, c) < between(c, b) || between(a, c) < between(b, a) || low > SLIVER) continue;
+        const beside = byEdge.get(`${c}>${a}`);
+        if (beside === undefined || changed.has(beside)) continue;
+        const d = [0, 1, 2].map((k) => index[beside + k]!).find((i) => i !== a && i !== c)!;
+        // [a, c, b] and [c, a, d], cut from b to d instead: [a, d, b] and [d, c, b].
+        const was = cross(c, a, d);
+        const faces = [cross(a, d, b), cross(d, c, b)];
+        const flat = faces.every((n) => (n[0] * was[0] + n[1] * was[1] + n[2] * was[2]) / (Math.hypot(...n) * Math.hypot(...was)) > FLAT);
+        if (!flat || Math.min(height(a, d, b), height(d, c, b)) <= Math.min(low, height(c, a, d))) continue;
+        if (joined.has(`${place(b)}>${place(d)}`) || joined.has(`${place(d)}>${place(b)}`)) continue;
+        [a, d, b].forEach((i, k) => (index[t + k] = i));
+        [d, c, b].forEach((i, k) => (index[beside + k] = i));
+        joined.add(`${place(b)}>${place(d)}`).add(`${place(d)}>${place(b)}`);
+        changed.add(t).add(beside);
+        break;
+      }
+    }
+    if (changed.size === 0) break;
+  }
+  return { ...shell, index };
+}
+
+/** `bytes`, a `.glb` of one packed bridge (`art/blend/bridge_shell_export.py`), with {@link cornersAtTheJoints} and {@link sliversCutAcross}. */
 export function glbWithCorners(bytes: Uint8Array): Uint8Array {
   const { json, bin } = readGlb(bytes);
   const node = json.nodes[0];
@@ -148,7 +210,7 @@ export function glbWithCorners(bytes: Uint8Array): Uint8Array {
     colour: [COLOR_0, read(COLOR_0, BYTE, 4), 4, BYTE],
     index: [primitive.indices, read(primitive.indices, USHORT, 1), 1, USHORT],
   } as const;
-  const shell = cornersAtTheJoints({ position: own.position[1].numbers, uv: own.uv[1].numbers, colour: own.colour[1].numbers, index: own.index[1].numbers }, scale);
+  const shell = sliversCutAcross(cornersAtTheJoints({ position: own.position[1].numbers, uv: own.uv[1].numbers, colour: own.colour[1].numbers, index: own.index[1].numbers }, scale), scale);
   if (shell.position.length / 3 > 65535) throw new Error('bridgeJoints: more corners than a 16-bit index can name.');
 
   const written = new Map<number, Uint8Array>();

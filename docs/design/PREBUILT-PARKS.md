@@ -60,7 +60,7 @@ in step by hand"*. That is withdrawn. They are kept in step by a machine:
   hydrated attempt solve the seed again just for it; it now resumes the same
   builder over the hydrated park's registry and booths
   (`stallBuilder.ts`' `resumedStallBuilder`). `check-stall-accommodate.mts` in
-  shard 7 still solves a park (seed 0), so the builder a search drove is
+  shard 7 still solves the canonical seed, so the builder a search drove is
   measured too.
 - **A returning player's save** is stamped with `sha256(layout + source hash)`
   (`parkStampOf` in `scripts/lib/checked-in-parks.mjs`, one owner for `vite build` and the dev server), not the mesh digest, so a saved position is
@@ -85,9 +85,8 @@ the merged code (it re-solves only what that code rejects), commit.
 
 - The shipped park need not be the park this source's generator would solve at
   that restart — only a park this source *accepts*. That is the owner's ruling.
-  `check:prebuilt-park` said on every run whether the canonical seed still
-  solved to byte-identical decisions, until it no longer solved at all
-  (#1334); it proves the codec on seed 0 now, and nothing says so.
+  `check:prebuilt-park` says on every run whether the canonical seed still
+  solves to byte-identical decisions.
 - The layout rung's false-refusal proof is a second solve, so validation cannot
   ask it; it is asked when a park is solved, and only arises on a park whose
   rung fired (none of the shipped parks today). `validate:parks` says so every run.
@@ -577,7 +576,7 @@ fresh draw from `PARK_SEED_POOL` (10 seeds; `CANONICAL_PARK_SEED` =
 
 ## 5. Checks
 
-- **`check:prebuilt-park`** (seed 0; in the `check` chain): process A
+- **`check:prebuilt-park`** (canonical seed; in the `check` chain): process A
   solves fresh, builds the headless park, takes the `park-digest`, writes the
   file; process B hydrates from the file, builds, takes the digest. They must
   match. Two controls every run: B's driver must report **zero pieces** for

@@ -1,3 +1,4 @@
+import { PATH_KERB_OVERHANG } from '../../core/constants';
 import { solidInFrame } from '../../world/terrain';
 import { ferrisPierOutline, FERRIS_KIOSK_PLINTH_PROUD, FERRIS_KIOSK_STAND, FERRIS_KIOSK_WIDTH, FERRIS_PIER_X, ferrisKioskSide, ferrisKioskSpot, ferrisWheelYaw, wheelToWorld, FERRIS_GATE_TURN } from './wheelPlan';
 
@@ -74,8 +75,10 @@ export function ferrisApproach(centre: readonly [number, number], entrance: read
   // The apron is laid over the last of the approach, from well before the booth, in one straight line to `PIER_Z`.
   const fromX = stopX - OUT_OF;
   const on = (x: number): readonly [number, number] => at(x, (PIER_Z * (x - fromX)) / (FERRIS_PIER_X - fromX));
-  // Its near side meets the booth's plinth first: from abreast of that, it lies in under the two of them.
-  const front = on(ferrisKioskSpot(side)[0] - FERRIS_KIOSK_WIDTH / 2 - FERRIS_KIOSK_PLINTH_PROUD);
+  // Its near side meets the booth's plinth first: from abreast of that, it lies in under the two of them. It runs
+  // aslant, so its near side is abreast a little after its middle is.
+  const aslant = ((FERRIS_APPROACH_WIDTH / 2 + PATH_KERB_OVERHANG) * PIER_Z) / (FERRIS_PIER_X - fromX);
+  const front = on(ferrisKioskSpot(side)[0] - FERRIS_KIOSK_WIDTH / 2 - FERRIS_KIOSK_PLINTH_PROUD - aslant);
   return { route: [stop], apron: [on(fromX), on(FERRIS_PIER_X + UNDER_THE_PIER)], front };
 }
 

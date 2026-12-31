@@ -246,7 +246,7 @@
     "check:ground-claims": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-ground-claims.mts",
     "check:every-seed-builds": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-every-seed-builds.mts",
     "check:layout-rung": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-layout-rung.mts",
-    "check:stall-accommodate": "LGP_SEED=0 LGP_PARK_RESTART=0 node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-stall-accommodate.mts",
+    "check:stall-accommodate": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-stall-accommodate.mts",
     "check:shard-8": "pnpm run check:served-walking && pnpm run check:served-selfie-photos",
     "check:shard-9": "pnpm run check:served-book-reader-books",
     "check:shard-10": "pnpm run check:served-render-budget",

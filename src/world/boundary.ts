@@ -8,7 +8,7 @@ import { ParkUnavailable } from './prebuilt/parkUnavailable';
 import { boundarySolver } from './prebuilt/solverPort';
 import { parkFileProblem, unplain } from './prebuilt/plainData';
 import { RIM_OUTSET_END, SPUR_PAVED_REACH } from '../core/constants';
-import { GARDEN_PLAY_RADIUS } from './parkSize';
+import { GARDEN_PLAY_RADIUS, PARK_AREA_MULTIPLIER } from './parkSize';
 import { LATTICE_PITCH, LATTICE_REACH } from './hills';
 import { ENTRANCE_ANGLE, ENTRANCE_WALL_RADIUS } from './entrance/layout';
 import { PARK_RESTART, PARK_SEED, PARK_SEED_ASKED } from './parkManifest';
@@ -649,25 +649,7 @@ function decideBoundaryRadii(options: ParkBoundaryOptions): readonly number[] {
   return solve(options);
 }
 
-/**
- * How much bigger the generated park is than the circular one it replaces.
- *
- * REQUIREMENTS-2026-07-28 §6 asks for "about 2x current". *Current* has never
- * been written down anywhere — the park's area was only ever implied by
- * whichever circle you took as its edge — so this multiplies the honest one:
- * `GARDEN_PLAY_RADIUS`, the soft wall the player is actually held inside.
- *
- * **This is deliberately one number.** Which circle "2x" is measured against
- * changes the park a great deal and is a family decision, not an engineering
- * one, and every candidate needs the same work underneath. Everything else
- * derives from the boundary, so changing the answer is changing this line.
- *
- * It is not a free dial, though: the gap between the resulting mean radius and
- * the pinned gate is what the outline has to swell to cover, and that swelling
- * is where the difference between two seeds' parks comes from. A smaller
- * multiplier is gentler on the outer shell and makes every park more alike.
- */
-export const PARK_AREA_MULTIPLIER = 2;
+export { PARK_AREA_MULTIPLIER };
 
 /** The circular park this one replaces — the area the multiplier multiplies. */
 export const CIRCULAR_PARK_AREA = Math.PI * GARDEN_PLAY_RADIUS * GARDEN_PLAY_RADIUS;

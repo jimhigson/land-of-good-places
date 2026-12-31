@@ -1966,7 +1966,7 @@ export async function buildParkFacts(seed: number, restart = 0): Promise<ParkFac
   const { bushScatterLedger } = await import('../../procgen/world/sceneryBuilders.ts');
   bushScatterLedger.measureGround = true;
   const headless = buildHeadlessPark();
-  const { world, scene, buildMs, sample } = headless;
+  const { world, scene, buildMs, lawn } = headless;
   // A park hydrated from its file ran no scatter: the solve measured the
   // ground and the file carries it (`measures.bushGround`).
   const { offeredParkFile } = await import('../../src/world/prebuilt/parkFileStore.ts');
@@ -3362,15 +3362,12 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   const routeBuffer = new Float32Array(MAX_ROUTE_WAYPOINTS * 2);
   // `goalY` defaults to ground level for every existing caller, which is
   // every ordinary stand point in the park; a bridge deck sits several
-  // metres above the ground `sample(x, z, 0)` would otherwise find there
-  // (the ground sampler excludes anything more than
-  // a step above the `y` it was asked about), so a caller that wants the
-  // deck has to say so.
-  const reachableFromEntrance = (x: number, z: number, goalY = 0): boolean => {
+  // metres above it, so a caller that wants the deck has to say so.
+  const reachableFromEntrance = (x: number, z: number, goalY = lawn(x, z)): boolean => {
     const count = navGrid.findRoute(
       ENTRANCE_PLAYER_X,
       ENTRANCE_PLAYER_Z,
-      sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0),
+      lawn(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z),
       x,
       z,
       goalY,
@@ -3385,7 +3382,7 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
   let reachableGroundMemo: Float64Array | null = null;
   const reachableGroundCells = (): Float64Array => {
     if (reachableGroundMemo) return reachableGroundMemo;
-    const flood = navGrid.floodFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0));
+    const flood = navGrid.floodFrom(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, lawn(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z));
     const cells: number[] = [];
     flood?.forEachCell((x, z) => cells.push(x, z));
     reachableGroundMemo = Float64Array.from(cells);

@@ -2434,7 +2434,9 @@ const theBallPitFloorStaysUnderTheLawn: Invariant = (facts) => {
         ok = what === 'ball pit floor' && Math.abs(along + BALL_PIT_DEPTH) < 0.03;
         if (ok) floors += 1;
       } else {
-        const lawn = new Vector3(from.x, terrainHeight(from.x, from.z), from.z).sub(foot).dot(up);
+        // The lawn where the ray comes down, not in the column it starts in: up leans there.
+        const landed = from.clone().addScaledVector(up, along - 2);
+        const lawn = landed.setY(terrainHeight(landed.x, landed.z)).sub(foot).dot(up);
         ok = what === 'ground' && Math.abs(along - lawn) < 0.1;
         if (ok) grounds += 1;
       }

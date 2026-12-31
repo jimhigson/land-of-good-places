@@ -9,6 +9,8 @@ import { KID_HEIGHT } from '../../src/art/models/kidHeight';
 import { NUDGE_LADDER, refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
 import { Rng, TAU, candidateRng } from '../../src/core/mathUtils';
 import { TREE_REACH, TREE_TOP, pickTreeKind, rollTree, type RolledTree, type TreeKind } from '../../src/world/treeModel';
+import { BALLOON_FEATURE } from '../../src/world/balloon/site';
+import { PICNIC_FEATURE } from '../../src/world/fireworks/site';
 import { hidesTheArrivingBus } from '../../src/world/entrance/arrivalSightline';
 import { terrainHeight } from '../../src/world/terrain';
 import { distanceToPath, isOnPath, pathBorderSegments, pathCentreline, type PathBorderSegment } from '../../src/world/pathGraph';
@@ -318,6 +320,8 @@ export function treeBuilder(
     const claim = disc(x, z, TREE_TRUNK_CLAIM);
     if (claims.blockers('trees', [claim]).length > 0) return null;
     if (!clearOfClaims(claim, keepClearOf)) return null;
+    // Its whole canopy, not only its trunk, stays off the balloon's ground and the picnic's.
+    if ([BALLOON_FEATURE, PICNIC_FEATURE].flatMap((feature) => claims.claimsOf(feature)).some(({ shape }) => shape.shape === 'disc' && Math.hypot(x - shape.x, z - shape.z) < shape.radius + reach)) return null;
     const tree = rollTree(rng, kind, x, terrainHeight(x, z), z);
     if (requireClimbable && tree.topBallRadius < CLIMBABLE_MIN_CANOPY_RADIUS) return null;
     return tree;
@@ -341,7 +345,7 @@ export function treeBuilder(
 
   return {
     name: 'trees',
-    deps: ['walls'],
+    deps: ['walls', BALLOON_FEATURE, PICNIC_FEATURE],
     movable: true,
     *advance() {
       if (phase === 'scatter') {
@@ -596,7 +600,7 @@ export function bushBuilder(
 
   return {
     name: 'bushes',
-    deps: ['walls', 'trees'],
+    deps: ['walls', BALLOON_FEATURE, PICNIC_FEATURE, 'trees'],
     movable: true,
     *advance() {
       while (attempts < BUSH_BUDGET) {

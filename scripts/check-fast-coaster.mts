@@ -16,6 +16,7 @@ import { FAST_HER_EYE, FAST_SHOTS } from '../src/world/fastCoaster/FastCoaster.t
 import { RidePlace } from '../src/world/thrillRide/frame.ts';
 import type { ThrillRide } from '../src/world/thrillRide/ThrillRide.ts';
 import { runTrains } from './lib/trainsApart.mts';
+import { rideStairsOnFoot } from './lib/rideStairsOnFoot.mts';
 import { stationLift } from '../src/world/thrillRide/station.ts';
 
 const problems: string[] = [];
@@ -175,6 +176,8 @@ say(ran.problems.length === 0, `none stops but at the platform, nor passes anoth
 say(ran.ridden.size === ride.trainCount && ran.longestWait < 20, `she gets into each of them (${ran.ridden.size}), after ${ran.longestWait.toFixed(0)} s on the platform at the longest`);
 say(ran.ride[0] > FAST_COURSE.seconds + 2 && ran.ride[1] < FAST_COURSE.seconds + 8, `her ride is as long as ever, ${ran.ride[0].toFixed(1)} to ${ran.ride[1].toFixed(1)} s`);
 say(ran.carrying > 0.5, `${(100 * ran.carrying).toFixed(0)}% of the trains out on the track have children in them`);
+
+rideStairsOnFoot(world, ride, place, say);
 
 if (problems.length > 0) {
   console.error(`check:fast-coaster: ${problems.length} problem(s)`);

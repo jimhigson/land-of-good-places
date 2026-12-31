@@ -39,6 +39,14 @@ export interface LevelCrossing {
    */
   readonly halfGap: number;
   /**
+   * The longest ramp either side, along {@link pathDirX} and against it: what
+   * the site was proven for (`CrossingSite.rampReachPos`), and where the paths
+   * were told its feet come down. A ramp run on past that ran into the side of
+   * the paths that join at its foot.
+   */
+  readonly rampMostPos: number;
+  readonly rampMostNeg: number;
+  /**
    * Half the paved width of the actual drawn path that crosses here — read
    * off the path's own centreline samples (`paths.ts`'s `PathSample.
    * halfWidth`, the same number `addRibbon` paves with), never re-chosen.
@@ -372,6 +380,8 @@ export function computeCrossings(
           railDistance: site.railDistance,
           pathDirX: site.dirX,
           pathDirZ: site.dirZ,
+          rampMostPos: site.rampReachPos,
+          rampMostNeg: site.rampReachNeg,
           // Capped at the width the site was actually proven feasible at —
           // `halfGap` is also the bridge search's deck-width FLOOR, so a
           // floor above the proven width would doom a narrow site's search

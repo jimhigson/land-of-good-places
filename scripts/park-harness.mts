@@ -25,6 +25,7 @@ import './lib/eagerInteriors.mts';
 import { Scene } from 'three';
 import { World } from '../src/world/World.ts';
 import { groundNear } from '../src/world/building/ground.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
 import { Sky } from '../src/world/Sky.ts';
 import { IsoCamera } from '../src/core/IsoCamera.ts';
 import type { InteriorControls } from '../src/world/building/Building.ts';
@@ -146,6 +147,8 @@ export interface HeadlessPark {
    * there is no player in a headless build.
    */
   readonly sample: (x: number, z: number, y: number) => number;
+  /** What she stands on at ground level there: the hills lift some of the park over y 0, so nothing may be asked from 0. */
+  readonly lawn: (x: number, z: number) => number;
   /** Milliseconds the world took to construct. */
   readonly buildMs: number;
 }
@@ -168,6 +171,7 @@ export function buildHeadlessPark(): HeadlessPark {
     camera,
     said,
     sample: (x, z, y) => groundNear(world.physics, x, z, y),
+    lawn: (x, z) => groundNear(world.physics, x, z, terrainHeight(x, z)),
     buildMs,
   };
 }

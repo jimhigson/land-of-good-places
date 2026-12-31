@@ -855,10 +855,9 @@ function buildGatewayPath(
       x: point.x,
       z: columnReach(point.x, point.z, ballastMargin, layer, reach.z),
     }));
-    // A row per metre or so of run, for the same reason the road is sampled at
-    // a metre: the ground under the arch is not flat and a ribbon laid in two
-    // rows cuts the corner of it.
-    const rows = Math.max(2, Math.round(Math.abs((road[0] as { z: number }).z - reach.z)));
+    // Two rows to a metre or so of run: the ground under the arch is not flat, and
+    // where its bank begins a row a metre long came 3 mm nearer the grass than a path may.
+    const rows = Math.max(2, Math.round(2 * Math.abs((road[0] as { z: number }).z - reach.z)));
     const builder = new GeometryBuilder();
     addPathQuilt(builder, road, park, rows, lift);
     const mesh = new Mesh(builder.build(), material);
@@ -969,6 +968,9 @@ function densify(
   return out;
 }
 
+/** The widest a quad of the road may be, metres: see {@link ROAD_COLUMNS}. */
+const ROAD_COLUMN_MOST = 0.49;
+
 /**
  * How many quads the road is cut into across its width.
  *
@@ -987,7 +989,7 @@ function densify(
  * Raising the lift instead would be the stand-off §7 forbids, and it would go
  * stale the moment the terrain moved.
  */
-export const ROAD_COLUMNS = 16;
+export const ROAD_COLUMNS = Math.ceil((2 * ROAD_HALF_WIDTH) / ROAD_COLUMN_MOST);
 
 /**
  * How far the curved road is laid above the terrain, metres. Its own number,

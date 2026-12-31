@@ -10,4 +10,4 @@ export const FAST_PLOT_CENTRE = { x: 0.5, z: 1.5 } as const;
 export const FAST_FOOTPRINT_RADIUS = 28.6;
 export const FAST_BOUNDING_RADIUS = FAST_FOOTPRINT_RADIUS + 0.5;
 /** How far from the plot's middle her walk in from the path ends: the foot of the station's stairs. */
-export const FAST_STAIRS_REACH = 19;
+export const FAST_STAIRS_REACH = 20.3;

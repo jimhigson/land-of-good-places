@@ -6,6 +6,7 @@ import type { Physics } from '../../physics/Physics';
 import type { ObstacleTops } from '../balloon/route';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
 import { distanceToPath } from '../pathGraph';
+import { distanceToBuiltSolids } from '../paths';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import { savedAnswer } from '../prebuilt/answers';
 import { groundRadiusAt, liftFromGround, terrainHeight, terrainNormal } from '../terrain';
@@ -43,11 +44,11 @@ const RUG_REACH = 1.3;
 const MOST_ROLL = 0.009;
 /** How far the walk in from a path may be, metres, and the gap it needs: her, with room for a wheelchair. */
 const LONGEST_WALK_IN = 26;
-const WALK_IN_HALF_WIDTH = PLAYER_RADIUS + 0.15;
+export const WALK_IN_HALF_WIDTH = PLAYER_RADIUS + 0.15;
 /** The share of the way out to the wall it likes best: out from the middle, so the park lies in front of the tables. */
-const BEST_SHARE = 0.68;
+export const BEST_SHARE = 0.68;
 /** What a sky wholly hidden behind the castle costs a spot: more than anything else about it can. */
-const HIDDEN_COST = 60;
+export const HIDDEN_COST = 60;
 
 export interface PicnicSite {
   readonly x: number;
@@ -69,6 +70,18 @@ export interface PicnicAsk {
   /** Points along rails that run overhead (the Skyride's), to keep from under. */
   readonly rails: readonly { readonly x: number; readonly z: number }[];
 }
+
+/**
+ * Does something with a tap target reaching `reach` round (x, z) leave the lawn
+ * kept for the picnic (`procgen/world/keptLawns.ts`) free to be used? The same
+ * distance {@link refusalAt} holds it to.
+ */
+export function clearOfPicnicLawn(claims: GroundClaims, x: number, z: number, reach: number): boolean {
+  return claims.claimsOf(PICNIC_FEATURE).every(({ shape }) => shape.shape !== 'disc' || Math.hypot(x - shape.x, z - shape.z) >= shape.radius + reach + FROM_OTHER_TARGETS);
+}
+
+/** What stands in the way of the sky. */
+export type SkyAsk = Pick<PicnicAsk, 'physics' | 'screens' | 'buildings'>;
 
 export interface PicnicSearch {
   readonly site: PicnicSite | null;
@@ -115,16 +128,18 @@ function search(ask: PicnicAsk): PicnicSearch {
           refusals[why] = (refusals[why] ?? 0) + 1;
           continue;
         }
-        const walk = walkIn(ask, layout, x, z);
-        if (walk === null) {
+        const way = walkIn(ask.physics, layout, x, z);
+        if (way === null) {
           refusals['no way in from a path'] = (refusals['no way in from a path'] ?? 0) + 1;
           continue;
         }
-        const { facing, hidden } = bestView(ask, x, z);
-        if (lawnRollsUnder(layout, { x, z, facing })) {
+        const view = bestView(ask, layout, x, z);
+        if (view === null) {
           refusals['the lawn rolls under a rug'] = (refusals['the lawn rolls under a rug'] ?? 0) + 1;
           continue;
         }
+        const { facing, hidden } = view;
+        const { walk } = way;
         const score = far + walk * 0.35 + hidden * HIDDEN_COST + Math.abs(angleDelta(Math.atan2(-x, -z), facing)) * TURN_COST;
         if (score < bestScore) {
           bestScore = score;
@@ -138,11 +153,30 @@ function search(ask: PicnicAsk): PicnicSearch {
   return { site: null, hidden: 1, refusals };
 }
 
-/** Why `layout` may not stand at (x, z), or null if it may. */
-function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): string | null {
+/**
+ * Why the lawn itself will not do for `layout` at (x, z), or null if it will:
+ * what the generator asks before it plants round it (`procgen/world/keptLawns.ts`),
+ * and this search asks again of the park as built.
+ */
+export function groundRefusal(layout: PicnicLayout, x: number, z: number): string | null {
   const radius = layout.radius;
   if (PARK_BOUNDARY.distanceToEdge(x, z) < radius + INSIDE_THE_WALL) return 'too near the wall';
   if (distanceToPath(x, z) < radius + OFF_THE_PATH) return 'on a path';
+  // Where a building is still to be built, nothing solid says so yet.
+  if (distanceToBuiltSolids(x, z) < radius) return 'by a building';
+  const middle = groundRadiusAt(x, z);
+  for (let k = 0; k < 12; k += 1) {
+    const a = (k / 12) * Math.PI * 2;
+    if (Math.abs(groundRadiusAt(x + Math.sin(a) * radius, z + Math.cos(a) * radius) - middle) > MOST_UNEVEN) return 'not level';
+  }
+  return null;
+}
+
+/** Why `layout` may not stand at (x, z), or null if it may. */
+function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): string | null {
+  const radius = layout.radius;
+  const ground = groundRefusal(layout, x, z);
+  if (ground !== null) return ground;
   if (ask.claims && !ask.claims.allows(PICNIC_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x, z, radius } })) return 'on claimed ground';
   for (const target of ask.targets) {
     if (Math.hypot(target.x - x, target.z - z) < target.pickRadius + radius + FROM_OTHER_TARGETS) return 'by another tap target';
@@ -151,10 +185,6 @@ function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): 
     if (Math.hypot(rail.x - x, rail.z - z) < radius + 1) return 'under the Skyride';
   }
   const middle = groundRadiusAt(x, z);
-  for (let k = 0; k < 12; k += 1) {
-    const a = (k / 12) * Math.PI * 2;
-    if (Math.abs(groundRadiusAt(x + Math.sin(a) * radius, z + Math.cos(a) * radius) - middle) > MOST_UNEVEN) return 'not level';
-  }
   if (!ask.physics.groundClear(x, z, radius, COLUMN)) return 'something solid on it';
   // And bit by bit: a thin floor laid on the grass (the water fight's lawn) can lie wholly inside the big column, meeting none of its sides.
   for (const spot of across(radius)) {
@@ -197,17 +227,17 @@ function across(radius: number): readonly { readonly x: number; readonly z: numb
 /** Each radius's spread, made once: the search asks at thousands of spots. */
 const spreads = new Map<number, readonly { readonly x: number; readonly z: number }[]>();
 
-/** How long the straight walk in from the nearest path is, metres past the area's edge, or null if there is none she fits down. */
-function walkIn(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): number | null {
-  let shortest: number | null = null;
+/** The shortest straight walk in from a path: how long past the area's edge, metres, and where it leaves the path; null if there is none she fits down. */
+export function walkIn(physics: Physics, layout: PicnicLayout, x: number, z: number): { readonly walk: number; readonly from: readonly [number, number] } | null {
+  let shortest: { walk: number; from: readonly [number, number] } | null = null;
   for (let k = 0; k < 32; k += 1) {
     const a = (k / 32) * Math.PI * 2;
-    for (let out = 0; out <= (shortest ?? LONGEST_WALK_IN); out += 0.5) {
+    for (let out = 0; out <= (shortest?.walk ?? LONGEST_WALK_IN); out += 0.5) {
       const px = x + Math.sin(a) * (layout.radius + out);
       const pz = z + Math.cos(a) * (layout.radius + out);
-      if (!PARK_BOUNDARY.contains(px, pz) || !ask.physics.groundClear(px, pz, WALK_IN_HALF_WIDTH, 2)) break;
+      if (!PARK_BOUNDARY.contains(px, pz) || !physics.groundClear(px, pz, WALK_IN_HALF_WIDTH, 2)) break;
       if (distanceToPath(px, pz) <= 0) {
-        shortest = out;
+        shortest = { walk: out, from: [px, pz] };
         break;
       }
     }
@@ -220,12 +250,16 @@ const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.1, -1.1, 1.4, -1
 /** What a turn off straight in costs, a radian. */
 const TURN_COST = 1.6;
 
-/** The way to face for the clearest sky over the park, and how much of it is still hidden, 0..1. */
-function bestView(ask: PicnicAsk, x: number, z: number): { facing: number; hidden: number } {
+/**
+ * The way to face for the clearest sky over the park, of those the rugs lie flat
+ * for, and how much of it is still hidden, 0..1; null if they lie flat for none.
+ */
+export function bestView(ask: SkyAsk, layout: PicnicLayout, x: number, z: number): { facing: number; hidden: number } | null {
   const straightIn = Math.atan2(-x, -z);
-  let best = { facing: straightIn, hidden: Number.POSITIVE_INFINITY };
+  let best: { facing: number; hidden: number } | null = null;
   let bestCost = Number.POSITIVE_INFINITY;
   for (const turn of TURNS) {
+    if (lawnRollsUnder(layout, { x, z, facing: straightIn + turn })) continue;
     const hidden = hiddenSky(ask, x, z, straightIn + turn);
     const cost = hidden * HIDDEN_COST + Math.abs(turn) * TURN_COST;
     if (cost < bestCost) {
@@ -241,7 +275,7 @@ function bestView(ask: PicnicAsk, x: number, z: number): { facing: number; hidde
  * the benches: a ray to each of a spread of points over it
  * (`programme.ts`'s `SKY_MIDDLE`, and a burst's width round it).
  */
-function hiddenSky(ask: PicnicAsk, x: number, z: number, facing: number): number {
+function hiddenSky(ask: SkyAsk, x: number, z: number, facing: number): number {
   const { physics } = ask;
   liftFromGround(x, z, EYES, _eye);
   _stand.position.copy(_eye);

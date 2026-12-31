@@ -192,6 +192,9 @@ const EXPECTED_FEATURES = [
   'stalls',
   'fountain',
   'walls',
+  // The lawns kept for the balloon and the fireworks' picnic (`procgen/world/keptLawns.ts`).
+  'hotAirBalloon',
+  'fireworksPicnic',
   'trees',
   'bushes',
   'fairyLights',

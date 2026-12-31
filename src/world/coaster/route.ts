@@ -146,6 +146,7 @@ const STATUE_TALL_RADIUS = 3.5;
 
 export function tallObstacles(): TallObstacle[] {
   const wheel = placedEntry('ferrisWheel');
+  const hotel = placedEntry('hotel');
   return [
     { x: wheel.x, z: wheel.z, radius: wheel.boundingRadius },
     // The RiPika statue in the fountain (#121/#200). It reaches 10.81 m against
@@ -162,61 +163,19 @@ export function tallObstacles(): TallObstacle[] {
     // Nothing kept the loop off the plaza at all before this, which is the
     // actual hole; the statue merely made it visible.
     { x: PARK_LAYOUT.fountain.x, z: PARK_LAYOUT.fountain.z, radius: STATUE_TALL_RADIUS },
-    // The Land Hotel (#236): 28 m of crystal against a 6.2 m cruise floor —
-    // the third member of the statue's category, added the way the statue's
-    // own comment predicted the next one would be: a tall thing merged on a
-    // branch with no cruiser sweep to run, made visible when the loop
-    // re-rolled (seed 5 flew the car straight through the tower's spires).
-    hotelTallObstacle(),
-    // The Reptile House (#708): Sunny's coil stands ~11 m against the same
-    // 6.2 m cruise floor — the fourth member, missed exactly as the hotel's
-    // comment says the next one would be. The four-arm acceptance run caught
-    // it: 7 of 64 attempts with the house in the park flew the car through
-    // `rh-coil` or `rh-house-wall`, none with it unplaced. Its bounding
-    // radius already holds every drawn vertex (`REPTILE_BOUNDING_RADIUS`).
-    reptileTallObstacle(),
-    // The Library (#716): a 12 m pillared building, over the same cruise
-    // floor. Its bounding radius holds every drawn vertex.
-    libraryTallObstacle(),
-    // The arcade (#791): a walk-in cabinet `ARCADE_TOP_Y` (12.2 m) tall to its
-    // star's tip. Its bounding radius holds every drawn vertex (the Artist's
-    // build asserts it).
-    arcadeTallObstacle(),
-    // The planetarium: its ringed planet tops out at 11 m.
-    planetariumTallObstacle(),
-    // The fast coaster's lift stands 24 m and the flume's is as tall as a
-    // house: the loop goes round both.
-    ...(['fastCoaster', 'logFlume'] as const).map((id) => {
-      const ride = placedEntry(id);
-      return { x: ride.x, z: ride.z, radius: ride.boundingRadius };
+    { x: hotel.x, z: hotel.z, radius: hotel.boundingRadius + 1 },
+    // The rest stand higher than the loop flies, and the circle round each
+    // plot holds everything drawn there. A tall thing left out of this list is
+    // one the loop is flown through: the hotel, the Reptile House and the
+    // Spooky House's chimneys each were.
+    ...TALL_PLOTS.map((id) => {
+      const plot = placedEntry(id);
+      return { x: plot.x, z: plot.z, radius: plot.boundingRadius };
     }),
   ];
 }
 
-function planetariumTallObstacle(): TallObstacle {
-  const planetarium = placedEntry('planetarium');
-  return { x: planetarium.x, z: planetarium.z, radius: planetarium.boundingRadius };
-}
-
-function arcadeTallObstacle(): TallObstacle {
-  const arcade = placedEntry('arcade');
-  return { x: arcade.x, z: arcade.z, radius: arcade.boundingRadius };
-}
-
-function libraryTallObstacle(): TallObstacle {
-  const library = placedEntry('library');
-  return { x: library.x, z: library.z, radius: library.boundingRadius };
-}
-
-function reptileTallObstacle(): TallObstacle {
-  const house = placedEntry('reptileHouse');
-  return { x: house.x, z: house.z, radius: house.boundingRadius };
-}
-
-function hotelTallObstacle(): TallObstacle {
-  const hotel = placedEntry('hotel');
-  return { x: hotel.x, z: hotel.z, radius: hotel.boundingRadius + 1 };
-}
+const TALL_PLOTS = ['reptileHouse', 'library', 'arcade', 'planetarium', 'penguinHouse', 'stall.spookyHouse', 'fastCoaster', 'logFlume'] as const;
 
 /** Metres of level flight held either side of the castle before the hills resume. */
 export const WINDOW_FLAT = 5;

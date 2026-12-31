@@ -5,6 +5,7 @@
  * `src/world/railRace/route.ts` and `plan.ts`, which build the rings the
  * park file names. Build-time only (`docs/design/PREBUILT-PARKS.md`).
  */
+import { groundShaped } from '../../../src/world/hills';
 import { Vector3 } from 'three';
 import { placedEntry, PARK_LAYOUT } from '../../../src/world/parkLayout';
 import { EXIT_INSIDE_EDGE, PARK_BOUNDARY } from '../../../src/world/boundary';
@@ -18,6 +19,8 @@ import { RailRaceRoute, RIDE_SCALE } from '../../../src/world/railRace/route';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../../src/world/railRace/hazards';
 import { planRaceBars } from '../../../src/world/railRace/simulate';
 import { STATION_PLATFORM_WIDTH } from '../../../src/world/railRace/stationDimensions';
+import { RaceCamera } from '../../../src/world/railRace/camera';
+import { EYE_FACING_MIN, EYE_MARGIN_MIN, POSES, measureRaceCamera, measureRiderFace } from './raceCameraFindings';
 
 /** Something the arch's feet must not come down on. */
 export interface KeepOff {
@@ -210,22 +213,46 @@ export function platformAmongBars(after: number): boolean {
 }
 
 const barsAtStation = new Map<number, boolean>();
+/** The shaping of the ground {@link barsAtStation} answers for. */
+let barsAskedOn = -1;
 
 /**
- * **Does every duck bar have a legal slot with the arch at grid station
+ * **Does the race's camera hold its picture all round the lap?** — the ride
+ * framed, and her face turned to it, as the finished park is asked by the same
+ * two measures. Where the lanes hump and swap goes round with the arch, and on
+ * hilly ground one arch in four or so has a bend where the camera, drawn in
+ * and up, loses her. Asked first, being ten times cheaper than the bars; and
+ * again of the finished ground, by the plan, the paths' beds moving it a little.
+ */
+export function racePictureHolds(ring: RailRaceRoute): boolean {
+  const rig = new RaceCamera(ring);
+  if (measureRaceCamera(ring, rig).problems.length > 0) return false;
+  return POSES.every(({ w, h }) => {
+    const face = measureRiderFace(ring, rig, w, h, 1);
+    return face.worstFacing > EYE_FACING_MIN && face.worstOnScreen > EYE_MARGIN_MIN;
+  });
+}
+
+/**
+ * **Does every duck bar have a legal slot, and the camera its picture, with the arch at grid station
  * `index`?** — `simulate.ts`'s `planRaceBars` on the two rings the plan would
- * build there, every lane rotation tried. Memoised: the bars are a function of
- * where the arch stands on the ring, the ring path and the ground, and all of
- * those are fixed for the process. About 0.7 s a station, so it is asked only
+ * build there, every lane rotation tried. Memoised until the ground is shaped
+ * again: the bars are a function of where the arch stands on the ring, the ring
+ * path and the ground, and each decision taken levels ground of its own. About 0.7 s a station, so it is asked only
  * of a station everything cheaper has passed, and never twice.
  */
 function archBarsAt(index: number): boolean {
+  if (barsAskedOn !== groundShaped()) {
+    barsAtStation.clear();
+    barsAskedOn = groundShaped();
+  }
   const known = barsAtStation.get(index);
   if (known !== undefined) return known;
   const arch = { at: archAtIndex(index), decidedBy: [] };
-  let legal = true;
+  const raceRing = new RailRaceRoute(RIDE_SCALE, arch, null);
+  let legal = racePictureHolds(raceRing);
   try {
-    planRaceBars({ raceRing: new RailRaceRoute(RIDE_SCALE, arch, null), walkPastRing: new RailRaceRoute(1, arch, null) });
+    if (legal) planRaceBars({ raceRing, walkPastRing: new RailRaceRoute(1, arch, null) });
   } catch (error) {
     if (!(error instanceof DuckBarRefusal)) throw error;
     legal = false;
