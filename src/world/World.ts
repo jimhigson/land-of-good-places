@@ -1023,13 +1023,12 @@ export class World implements GameSystem {
     const bare = new Set<Object3D>([
       this.npcs.group,
       this.fountainAxolotl.root,
-      this.castleShow.root,
       this.snowfall.group,
       this.footprints.group,
       this.snowballs.group,
       ...this.weatherShow.groups,
     ]);
-    for (const root of this.parkRoots) snowSettlesOnTopsOf(root, 1, bare);
+    for (const root of this.parkRoots) snowSettlesOnTopsOf(root, bare);
   }
 
   /** All of the park is put away and stands still, she being above the ferris wheel's clouds: nothing in it moves, and nobody. */

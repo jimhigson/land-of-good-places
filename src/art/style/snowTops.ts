@@ -41,17 +41,21 @@ float snowLump(vec2 at) {
  * It starts in patches on what is flat, which meet, and then creeps over the
  * edges on to what is steeper; it melts back the same way. Its rim is a cooler
  * white. What moves about has a thinner coat with a plain edge: lumps that stay
- * still in the world would slide over it.
+ * still in the world would slide over it. A lit thing has none, unless its
+ * corners' colours say which of them do, by a fourth number.
  */
 const SETTLE = /* glsl */ `
-#if defined( TOON ) && defined( USE_GRADIENTMAP ) && ! defined( TOON_GLOW )
+#if defined( TOON ) && defined( USE_GRADIENTMAP ) && ( ! defined( TOON_GLOW ) || defined( USE_COLOR_ALPHA ) )
 if (snowTop.x > 0.0) {
   float snowHolds = texture2D(gradientMap, vec2(0.5)).g;
+#if defined( USE_COLOR_ALPHA ) && ! defined( TOON_LIFT )
+    snowHolds *= vColor.a;
+#endif
   if (snowHolds > 0.0) {
     vec3 snowAt = cameraPosition - vViewPosition * mat3(viewMatrix);
     float snowUp = dot(normal, (viewMatrix * vec4(normalize(snowAt - snowTop.yzw), 0.0)).xyz);
-    float snowLumps = snowHolds < 0.9 ? 0.0 : 0.26 * (snowLump(snowAt.xz * 2.3) - 0.5) + 0.16 * (snowLump(snowAt.xz * 7.0 + 9.0) - 0.5);
-    float snowDeep = snowUp + snowLumps - mix(1.2, 0.37, snowTop.x * (snowHolds < 0.9 ? 0.55 : 1.0));
+    float snowLumps = snowHolds < 0.95 ? 0.0 : 0.26 * (snowLump(snowAt.xz * 2.3) - 0.5) + 0.16 * (snowLump(snowAt.xz * 7.0 + 9.0) - 0.5);
+    float snowDeep = snowUp + snowLumps - mix(1.2, 0.37, snowTop.x * snowHolds);
     float snowEdge = max(fwidth(snowDeep), 0.01);
     diffuseColor.rgb = mix(diffuseColor.rgb, mix(${vec3(PALETTE.snowShade)}, ${vec3(PALETTE.snow)}, smoothstep(0.0, snowEdge, snowDeep - 0.14)), smoothstep(-0.5 * snowEdge, 0.5 * snowEdge, snowDeep));
   }

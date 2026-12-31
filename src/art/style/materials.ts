@@ -213,16 +213,16 @@ const snowyRamps = new Map<number, DataTexture>();
 
 /**
  * Lets snow settle on `material` (`snowTops.ts`): `holds` is 1 for what stands
- * still, and under that for what moves. Only on what is shaded with the
+ * still, under that for what moves, and 0 for none. What it is told first
+ * stays. Only on what is shaded with the
  * ordinary {@link toonRamp}: not the ground, water or fur.
  */
 export function holdSnow(material: MeshToonMaterial, holds: number): void {
   if (material.gradientMap !== rampTexture || !rampTexture) return;
   let ramp = snowyRamps.get(holds);
   if (!ramp) {
-    ramp = rampTexture.clone();
-    ramp.image = { ...rampTexture.image, data: Uint8Array.from({ length: TOON_RAMP.length * 2 }, (_, i) => (i % 2 ? holds : (TOON_RAMP[i >> 1] ?? 1)) * 255 + 0.5) };
-    ramp.format = RGFormat;
+    const data = Uint8Array.from({ length: TOON_RAMP.length * 2 }, (_, i) => Math.round((i % 2 ? holds : (TOON_RAMP[i >> 1] ?? 1)) * 255));
+    ramp = new DataTexture(data, TOON_RAMP.length, 1, RGFormat, UnsignedByteType);
     ramp.needsUpdate = true;
     snowyRamps.set(holds, markShared(ramp));
   }
