@@ -30,7 +30,7 @@ export const PALETTE = {
   barkDark: 0x8a5a45,
 
   // the cat bus
-  catBusOrange: 0xffa24d,
+  catBusOrange: 0xff9d42,
   catBusStripe: 0xe8712a,
   catBusCream: 0xfff0d8,
 

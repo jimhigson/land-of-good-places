@@ -50,13 +50,11 @@ import {
 } from '../src/world/entrance/BusJourney.ts';
 import { ROAD_TILE_METRES } from '../src/world/entrance/road.ts';
 import {
-  CAT_BUS_BODY_COLOUR,
   CAT_BUS_CABIN_CEILING_Y,
   CAT_BUS_BODY_BOTTOM_Y,
   CAT_BUS_FLOOR_Y,
   catBusPieceAt,
   CAT_BUS_LENGTH,
-  CAT_BUS_ROOF_COLOUR,
   CAT_BUS_SEAT_COUNT,
   CAT_BUS_SEAT_Y,
 } from '../src/world/entrance/catBus.ts';

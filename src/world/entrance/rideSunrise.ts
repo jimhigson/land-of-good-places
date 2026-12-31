@@ -30,7 +30,7 @@ const SKY_RADIUS = 700;
 const MIST_NEAR = 30;
 const MIST_FAR = 170;
 /** How much of the sky it takes to go from the mist to the blue: little, since the camera looks down and sees only the lowest of it. */
-const SKY_TURNS_BY = 0.2;
+const SKY_TURNS_BY = 0.13;
 /** The sun's share of its strength in the park. The lawn there takes the light by its slope; nothing here does, and the cat would go pale. */
 const SUN_SHARE = 0.74;
 /** How much more light there is inside the bus, thrown back off the cream walls, and its colour: the faces are what is looked at. */

@@ -2,12 +2,23 @@ import { CanvasTexture, SRGBColorSpace } from 'three';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { paintedTexture } from '../../core/paintedTexture';
 
+/**
+ * **Her face**: half-shut golden eyes under heavy lids and a grin from cheek to
+ * cheek. Jim, 31 December 2026: *"make the cat more orange, with orange eyes and
+ * it is currently a bit uncanny valley - make it look a bit more chessire cat-ish"*,
+ * and of the three he was shown, *"cat bus 1 pls"*. A drawing, not a real cat's
+ * face: flat shapes, one ink line, and nothing sharp in the smile.
+ */
+
 /** What of her front the face's canvas covers, in the chassis's own metres. */
 export const FACE_WINDOW = { halfWidth: 2.75, bottom: 0.2, top: 4.6 } as const;
-const SIZE = 1024;
+const SIZE = 768;
 
-export type CatBusLook = 'awake' | 'blink' | 'welcome';
-export type FaceDesign = 'a' | 'b' | 'c';
+/** Driving; for an instant now and then; and as her door opens, her eyes narrowing and then shut with the grin at its widest. */
+export type CatBusLook = 'awake' | 'blink' | 'pleased' | 'welcome';
+export const CAT_BUS_LOOKS: readonly CatBusLook[] = ['awake', 'blink', 'pleased', 'welcome'];
+/** How far each has the grin grown, 0..1. */
+const GRIN: Readonly<Record<CatBusLook, number>> = { awake: 0, blink: 0, pleased: 0.5, welcome: 1 };
 type Ctx = CanvasRenderingContext2D;
 type P = readonly [number, number];
 
@@ -18,6 +29,8 @@ const CREAM = hexToCss(PALETTE.catBusCream);
 const TOOTH = '#fffaf0';
 const MOUTH = '#8a2f3c';
 const PINK = '#f58a93';
+const IRIS = '#ffa81f';
+const IRIS_LOW = '#ffd04a';
 
 /** A quadratic from `a` to `b` whose middle is at height `mid`. */
 const arc = (a: P, b: P, mid: number) => (t: number): P => {
@@ -26,13 +39,13 @@ const arc = (a: P, b: P, mid: number) => (t: number): P => {
   return [a[0] + (b[0] - a[0]) * t, u * u * a[1] + 2 * u * t * cy + t * t * b[1]];
 };
 
-export function catBusFaceTexture(design: FaceDesign, look: CatBusLook, over: (ctx: Ctx, size: number) => void): CanvasTexture {
+export function catBusFaceTexture(look: CatBusLook, over: (ctx: Ctx, size: number) => void): CanvasTexture {
   const texture = paintedTexture(() => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = SIZE;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('catBusFace: no 2D canvas');
-    paint(ctx, design, look);
+    paint(ctx, look);
     over(ctx, SIZE);
     return canvas;
   });
@@ -41,7 +54,7 @@ export function catBusFaceTexture(design: FaceDesign, look: CatBusLook, over: (c
   return texture;
 }
 
-function paint(ctx: Ctx, design: FaceDesign, look: CatBusLook): void {
+function paint(ctx: Ctx, look: CatBusLook): void {
   ctx.fillStyle = ORANGE;
   ctx.fillRect(0, 0, SIZE, SIZE);
   // Metres from here on: x across, y up.
@@ -55,15 +68,15 @@ function paint(ctx: Ctx, design: FaceDesign, look: CatBusLook): void {
   ctx.fillRect(-3, 0, 6, 0.42);
   for (const s of [-1, 1]) ctx.fillRect(s * 2.75 - 0.03, 0, 0.06, 1.42);
   marks(ctx);
-  muzzle(ctx, design);
+  muzzle(ctx);
   for (const side of [-1, 1] as const) {
     ctx.save();
-    ctx.translate(side * (design === 'c' ? 1.08 : 1.12), design === 'c' ? 2.52 : 2.5);
+    ctx.translate(side * 1.12, 2.5);
     ctx.scale(side, 1); // from here +x is away from her nose
-    eye(ctx, design, look, side);
+    eye(ctx, look, side);
     ctx.restore();
   }
-  grin(ctx, design, look === 'welcome');
+  grin(ctx, GRIN[look]);
   nose(ctx);
   whiskers(ctx);
   ctx.restore();
@@ -94,115 +107,107 @@ function marks(ctx: Ctx): void {
   }
 }
 
-function muzzle(ctx: Ctx, design: FaceDesign): void {
+function muzzle(ctx: Ctx): void {
   ctx.fillStyle = CREAM;
-  if (design === 'c') {
-    for (const s of [-1, 1]) { blob(ctx, s * 0.72, 1.38, 1.0, 0.78); ctx.fill(); }
-    blob(ctx, 0, 0.85, 1.25, 0.6); ctx.fill();
-    return;
+  for (const s of [-1, 1]) {
+    blob(ctx, s * 0.95, 1.42, 1.28, 0.84, s * 0.2);
+    ctx.fill();
   }
-  for (const s of [-1, 1]) { blob(ctx, s * 0.95, 1.42, 1.28, 0.84, s * 0.2); ctx.fill(); }
-  blob(ctx, 0, 0.9, 1.7, 0.72); ctx.fill();
+  blob(ctx, 0, 0.9, 1.7, 0.72);
+  ctx.fill();
 }
 
-function eye(ctx: Ctx, design: FaceDesign, look: CatBusLook, side: number): void {
-  const r = design === 'c' ? 0.7 : 0.74;
-  if (look !== 'awake') {
+/** One eye, about its own middle, with +x away from her nose. */
+function eye(ctx: Ctx, look: CatBusLook, side: number): void {
+  const r = 0.74;
+  if (look === 'blink' || look === 'welcome') {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 0.13;
     ctx.beginPath();
     ctx.moveTo(-r * 0.95, -0.18);
-    ctx.quadraticCurveTo(0, look === 'welcome' ? 0.72 : -0.62, r * 0.95, -0.18 + (look === 'blink' ? 0.12 : 0));
+    ctx.quadraticCurveTo(0, look === 'welcome' ? 0.72 : -0.62, r * 0.95, look === 'welcome' ? -0.18 : -0.06);
     ctx.stroke();
     return;
   }
-  // The lid's lower edge: from the nose side to the far side, drooping to the nose.
-  const [near, far, bow] = design === 'a' ? [0.24, 0.12, 0.13] : design === 'b' ? [0.16, 0.24, 0.1] : side > 0 ? [0.44, 0.34, 0.2] : [0.22, 0.2, 0.08];
-  const open = (): void => {
-    // The part of the ball under the lid.
-    ctx.beginPath();
-    ctx.moveTo(-1.2, near - 0.05);
-    ctx.quadraticCurveTo(0, (near + far) / 2 + bow * 2, 1.2, far + 0.05);
-    ctx.lineTo(1.2, -1.2);
-    ctx.lineTo(-1.2, -1.2);
-    ctx.closePath();
+  /** The edge of the upper lid, dipping to her nose, and of the lower one, which comes up as she smiles. */
+  const upper = (): void => {
+    ctx.moveTo(-1.2, 0.19);
+    ctx.quadraticCurveTo(0, 0.44, 1.2, 0.17);
   };
-  // Lid: the whole ball, in fur.
-  ctx.fillStyle = STRIPE;
-  blob(ctx, 0, 0, r, r); ctx.fill();
+  const lift = look === 'pleased' ? 0.34 : 0;
+  const lower = (): void => {
+    ctx.moveTo(-1.2, -0.9 + lift);
+    ctx.quadraticCurveTo(0, -0.56 + lift * 1.5, 1.2, -0.9 + lift);
+  };
+  const ball = (): void => blob(ctx, 0, 0, r, r);
   ctx.save();
-  blob(ctx, 0, 0, r, r); ctx.clip();
-  open(); ctx.clip();
-  const looking = design === 'b' ? -0.12 : -0.06;
-  if (design === 'b') {
-    ctx.fillStyle = '#fff6dc'; ctx.fillRect(-1, -1, 2, 2);
-    ctx.fillStyle = '#ff8a1c'; blob(ctx, looking, -0.06, 0.5, 0.52); ctx.fill();
-    ctx.strokeStyle = '#d95d10'; ctx.lineWidth = 0.07; ctx.stroke();
-  } else {
-    ctx.fillStyle = '#ffa81f'; ctx.fillRect(-1, -1, 2, 2);
-    ctx.fillStyle = '#ffd04a'; blob(ctx, looking, -0.42, 0.62, 0.4); ctx.fill();
-  }
+  ball();
+  ctx.clip();
+  ctx.fillStyle = IRIS;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.fillStyle = IRIS_LOW;
+  blob(ctx, -0.06, -0.42, 0.62, 0.4);
+  ctx.fill();
   ctx.fillStyle = INK;
-  blob(ctx, looking, -0.1, design === 'c' ? 0.24 : 0.18, 0.5); ctx.fill();
+  blob(ctx, -0.06, -0.1, 0.18, 0.5);
+  ctx.fill();
   ctx.fillStyle = '#ffffff';
-  blob(ctx, looking + 0.2 * side, 0.02, 0.1, 0.13); ctx.fill();
+  blob(ctx, -0.06 + 0.2 * side, 0.02, 0.1, 0.13);
+  ctx.fill();
+  // The lids, in fur, each with its own bold edge.
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.11;
+  for (const [edge, beyond] of lift > 0 ? ([[upper, 1.2], [lower, -1.2]] as const) : ([[upper, 1.2]] as const)) {
+    ctx.beginPath();
+    edge();
+    ctx.lineTo(1.2, beyond);
+    ctx.lineTo(-1.2, beyond);
+    ctx.fillStyle = beyond > 0 ? STRIPE : ORANGE;
+    ctx.fill();
+    ctx.beginPath();
+    edge();
+    ctx.stroke();
+  }
   ctx.restore();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.075;
-  blob(ctx, 0, 0, r, r); ctx.stroke();
-  ctx.save();
-  blob(ctx, 0, 0, r, r); ctx.clip();
-  ctx.lineWidth = design === 'b' ? 0.15 : 0.11;
-  ctx.beginPath();
-  ctx.moveTo(-1.2, near - 0.05);
-  ctx.quadraticCurveTo(0, (near + far) / 2 + bow * 2, 1.2, far + 0.05);
+  ball();
   ctx.stroke();
-  ctx.restore();
 }
 
-function grin(ctx: Ctx, design: FaceDesign, wider: boolean): void {
-  const g = wider ? 1.06 : 1;
-  const half = (design === 'c' ? 1.72 : 2.12) * g;
-  const end = design === 'c' ? 1.72 : 1.98;
-  const upper = arc([-half, end], [half, end], design === 'a' ? 1.46 : design === 'b' ? 1.44 : 1.38);
-  const lower = arc([-half, end], [half, end], (design === 'a' ? 0.82 : design === 'b' ? 0.72 : 0.98) - (wider ? 0.14 : 0));
-  const trace = (f: (t: number) => P, from: number, to: number, first: boolean): void => {
-    for (let i = 0; i <= 24; i += 1) {
-      const [x, y] = f(from + ((to - from) * i) / 24);
-      if (i === 0 && first) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
+const TEETH = 11;
+
+/** The grin, all teeth: a crescent from one cheek to the other, `grown` 0..1 wider and deeper. */
+function grin(ctx: Ctx, grown: number): void {
+  const half = 2.12 + 0.13 * grown;
+  const end = 1.98 + 0.06 * grown;
+  const upper = arc([-half, end], [half, end], 1.46);
+  const lower = arc([-half, end], [half, end], 0.82 - 0.24 * grown);
+  const crescent = (): void => {
+    ctx.beginPath();
+    for (let i = 0; i <= 24; i += 1) ctx.lineTo(...upper(i / 24));
+    for (let i = 24; i >= 0; i -= 1) ctx.lineTo(...lower(i / 24));
+    ctx.closePath();
   };
-  const crescent = (): void => { ctx.beginPath(); trace(upper, 0, 1, true); trace(lower, 1, 0, false); ctx.closePath(); };
   crescent();
   ctx.fillStyle = MOUTH;
   ctx.fill();
   ctx.save();
   crescent();
   ctx.clip();
-  if (design === 'b') {
-    ctx.fillStyle = PINK;
-    blob(ctx, 0, 0.62, 0.8, 0.34); ctx.fill();
-  }
   // Teeth: the same width along the curve, each with round corners.
-  const count = design === 'a' ? 11 : design === 'b' ? 10 : 9;
-  const reach = design === 'b' ? 0.55 : 1;
   ctx.fillStyle = TOOTH;
-  ctx.strokeStyle = design === 'b' ? MOUTH : INK;
-  ctx.lineWidth = design === 'b' ? 0.05 : 0.04;
-  for (let i = 0; i < count; i += 1) {
-    const t0 = 0.03 + (0.94 * i) / count;
-    const t1 = 0.03 + (0.94 * (i + 1)) / count;
-    const a = upper(t0), b = upper(t1);
-    const down = (t: number): P => { const u = upper(t), l = lower(t); return [u[0] + (l[0] - u[0]) * reach, u[1] + (l[1] - u[1]) * reach]; };
-    const c = down(t1), d = down(t0);
-    ctx.beginPath();
-    const mid: P = [(d[0] + c[0]) / 2, (d[1] + c[1]) / 2 - (reach < 1 ? 0.03 : 0)];
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.04;
+  for (let i = 0; i < TEETH; i += 1) {
+    const [from, to] = [0.03 + (0.94 * i) / TEETH, 0.03 + (0.94 * (i + 1)) / TEETH];
+    const [a, b, c, d] = [upper(from), upper(to), lower(to), lower(from)];
     const k = 0.35;
+    ctx.beginPath();
     ctx.moveTo(a[0], a[1] + 0.05);
     ctx.lineTo(b[0], b[1] + 0.05);
     ctx.lineTo(b[0] + (c[0] - b[0]) * (1 - k), b[1] + (c[1] - b[1]) * (1 - k));
-    ctx.quadraticCurveTo(c[0], c[1], mid[0], mid[1]);
+    ctx.quadraticCurveTo(c[0], c[1], (d[0] + c[0]) / 2, (d[1] + c[1]) / 2);
     ctx.quadraticCurveTo(d[0], d[1], d[0] + (a[0] - d[0]) * k, d[1] + (a[1] - d[1]) * k);
     ctx.closePath();
     ctx.fill();
