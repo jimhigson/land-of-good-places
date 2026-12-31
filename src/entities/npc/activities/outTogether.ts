@@ -10,13 +10,17 @@ import type { Activity, ActivityHold, ActivityHost } from './activity';
  */
 export class OutTogether implements Activity {
   readonly name = 'outTogether';
-  readonly hold: ActivityHold = 'child';
   private outing: Outing | null = null;
   private me: NpcCharacter | null = null;
   private readonly onOver: (outing: Outing, hers: boolean) => void;
 
   constructor(onOver: (outing: Outing, hers: boolean) => void) {
     this.onOver = onOver;
+  }
+
+  /** All of her while she is out to fly; on foot she still sees who comes by. */
+  get hold(): ActivityHold {
+    return this.onFoot ? 'intent' : 'child';
   }
 
   get busy(): boolean {
@@ -32,7 +36,12 @@ export class OutTogether implements Activity {
     this.me = me;
   }
 
-  /** Taken off to do something else (`WanderDriver.waitHere`). */
+  /** Only walking with somebody, which she may leave for something better: nobody is up in the air. */
+  get onFoot(): boolean {
+    return this.outing !== null && !this.outing.byAir;
+  }
+
+  /** Taken off to do something else (`WanderDriver.waitHere`, a snowball fight). */
   leave(): void {
     if (this.me) this.outing?.leave(this.me);
     this.outing = null;
