@@ -36,13 +36,28 @@ const LOWEST_SUN = 0.56;
 const SKY_COUNTS = 0.25;
 /** The most light there is in a cast shadow, 0 to 1. */
 const IN_SHADOW = 0.37;
+/**
+ * Shade keeps a thing's own hue: skin goes rosier, cream to tan, grey to a cool grey. All of the light made dimmer is still
+ * the sun's yellow and the grass's green, and a face in it was olive. So the darkest step ({@link DARKEST} of the light) has
+ * its colour as much stronger as {@link RICHER} says, in light that is mostly {@link SHADE_HUE}.
+ */
+const DARKEST = 0.42;
+const RICHER = 0.45;
+const PLAINER = 0.85;
+const SHADE_HUE = 'vec3(1.05, 0.97, 1.1)';
 /** How much of a step a flat thing is between two of them. */
 const MELTS = 0.02;
 /** One step of lamplight on a white thing, and how many steps there are: about as much as the night has itself. */
 const LAMP_STEP = 0.115;
 const LAMP_LIFTS = 2;
-/** How much of a coloured bulb's colour its light has: the rest is white. */
-const LAMP_TINT = 0.75;
+/** The colours lamplight can have, as strong as a bulb's own (`world/FairyBulbs.ts`) but all about as bright: a street lamp's first. One place has one of them, the nearest lamp's. */
+const TINTS = [PALETTE.fairyWarm, PALETTE.fairyPink, PALETTE.fairyMint, PALETTE.fairyBlue].map((hex) => {
+  const pure = new Color(hex), most = Math.max(pure.r, pure.g, pure.b);
+  return pure.setRGB((pure.r / most) ** 2.2, (pure.g / most) ** 2.2, (pure.b / most) ** 2.2);
+});
+const TINT_BRIGHT = 0.72;
+/** How much of the colour lamplight has on anything is its own, whatever it falls on: true pink light on green grass is black. */
+const LAMP_OWN = 0.4;
 /** A street lamp's own colour. */
 const LAMP_COLOUR = `vec3(${new Color(PALETTE.fairyWarm).toArray().map((part) => part.toFixed(3)).join(', ')})`;
 /** How much light of a moving lamp counts for half of one that stands close by. */
@@ -149,14 +164,19 @@ const SNAP = /* glsl */ `
 #else
   float light = oneFacing / whole, open = oneStep(light);
   float now = oneStrong > 0.0 ? mix(open, oneStep(min(light, mix(1.0, ${IN_SHADOW.toFixed(2)}, oneShadow))), oneStrong) : open;
-  oneBase = RECIPROCAL_PI * (oneColour * now + irradiance);
+  // The darker a step, the more it is of the surface's own colour, and the less of the light's.
+  vec3 lights = oneColour * now + irradiance;
+  float deep = (1.0 - now) / ${(1 - DARKEST).toFixed(2)}, most = max(material.diffuseColor.r, max(material.diffuseColor.g, material.diffuseColor.b));
+  material.diffuseColor *= pow(max(material.diffuseColor / max(most, 1e-4), vec3(0.02)), vec3(${RICHER.toFixed(2)} * deep));
+  lights = mix(lights, dot(lights, oneEye) * ${SHADE_HUE}, ${PLAINER.toFixed(2)} * min(1.0, deep * 1.6));
+  oneBase = RECIPROCAL_PI * lights;
 #endif
   vec3 all = RECIPROCAL_PI * oneColour;
 #ifdef OWN_TONES
   reflectedLight.directDiffuse += all * now;
   shadowTook += all * max(vec3(0.0), open - now);
 #else
-  reflectedLight.directDiffuse += all * material.diffuseColor * now;
+  reflectedLight.directDiffuse += (oneBase - RECIPROCAL_PI * irradiance) * material.diffuseColor;
   shadowTook += all * material.diffuseColor * max(0.0, open - now);
 #endif
 }
@@ -165,8 +185,8 @@ const SNAP = /* glsl */ `
 
 /**
  * The lamps. Outdoors, `lamp` is how near the closest is that stands still, 0 to 1, and its colour times that, from the
- * picture; with whatever a moving one gives, it is a step or two more than the night. Under water marks, bricks and blades it
- * has their edges. Indoors what lamps add, or a dark hall takes away, goes in steps of red, green and blue.
+ * pictures; with whatever a moving one gives, it is a step or two more than the night, in one of {@link TINTS}. On grass, snow
+ * and stone it has their edges. Indoors what lamps add, or a dark hall takes away, goes in steps of red, green and blue.
  */
 const LAMPS = /* glsl */ `
 #ifdef TOON
@@ -193,19 +213,24 @@ const LAMPS = /* glsl */ `
       if (lampNow.x > 0.0 && from.w > 0.004) {
         vec3 way = from.xyz / from.w + vec3(bulbGround.x + 0.5 / bulbGround.z, 0.0, bulbGround.y + 0.5 / bulbGround.w) - at;
         float falls = lampComes(lampNow.x, way.xz + at.xz) * (1.0 - smoothstep(4.5, 7.5, abs(way.y))) * smoothstep(-0.35, 0.1, dot(geometryNormal * mat3(viewMatrix), normalize(way)));
-        lamp = vec4(lamp.rgb + ${LAMP_COLOUR} * from.w * falls, max(lamp.w, from.w * falls));
+        lamp = vec4(lamp.rgb + ${LAMP_COLOUR} * from.w * falls, lamp.w + from.w * falls);
       }
     }
     more = max(more, vec3(0.0));
     float moving = dot(more, oneEye);
     moving = moving < 0.004 ? 0.0 : moving / (moving + ${MOVING_HALF.toFixed(2)});
-    float lift = 1.0 - (1.0 - lamp.w) * (1.0 - moving);
-    vec3 tint = lamp.rgb + more * moving / max(max(more.r, max(more.g, more.b)), 1e-4);
-    tint = shifted(tint / max(max(tint.r, max(tint.g, tint.b)), 1e-4));
-    lift = oneSteps(vec3(shifted(lift) * ${LAMP_LIFTS.toFixed(1)} + 0.5 - 0.3 * EDGE_DEEP)).x;
-    lift = clamp(lift, 0.0, ${LAMP_LIFTS.toFixed(1)});
-    tint = mix(vec3(1.0), oneSteps(tint * 2.0 + 0.5) * 0.5, ${LAMP_TINT.toFixed(2)});
-    reflectedLight.directDiffuse = own * (oneBase + ${LAMP_STEP.toFixed(3)} * lift * tint) - reflectedLight.indirectDiffuse;
+    // All of them together, and then the steps: pools that meet are one pool.
+    float lift = lamp.w + moving;
+    vec3 hue = shifted(lamp.rgb + more * moving / max(max(more.r, max(more.g, more.b)), 1e-4));
+    hue /= max(length(hue), 1e-4);
+    // Whichever of the colours it is most like: one flat one, with a pixel of both where two meet.
+    vec3 tint = vec3(0.0), next = vec3(0.0);
+    float like = -1.0, nextLike = -1.0, alike;
+${TINTS.map((c) => { const { r, g, b } = c, long = Math.hypot(r, g, b), bright = TINT_BRIGHT / (0.2126 * r + 0.7152 * g + 0.0722 * b); const v = (k: number): string => `vec3(${[r, g, b].map((x) => (x * k).toFixed(3)).join(', ')})`; return `    alike = dot(hue, ${v(1 / long)});
+    if (alike > like) { next = tint; nextLike = like; tint = ${v(bright)}; like = alike; } else if (alike > nextLike) { next = ${v(bright)}; nextLike = alike; }`; }).join('\n')}
+    tint = mix(next, tint, clamp(0.5 + (like - nextLike) / max(fwidth(like - nextLike), 1e-4), 0.0, 1.0));
+    lift = clamp(oneSteps(vec3(shifted(lift) * ${LAMP_LIFTS.toFixed(1)} + 0.5 - 0.3 * EDGE_DEEP)).x, 0.0, ${LAMP_LIFTS.toFixed(1)});
+    reflectedLight.directDiffuse = own * oneBase + ${LAMP_STEP.toFixed(3)} * lift * tint * mix(own, vec3(max(own.r, max(own.g, own.b))), ${LAMP_OWN.toFixed(2)}) - reflectedLight.indirectDiffuse;
   }
 }
 #endif

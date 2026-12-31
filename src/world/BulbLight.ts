@@ -246,21 +246,21 @@ export class BulbLight {
     this.show((this.park = { data, wide, deep, x0, z0, texel: TEXEL }));
   }
 
-  /** The street lamps' own ({@link streetLamps}), over the same ground: at each place as much light as the nearest gives. */
+  /** The street lamps' own ({@link streetLamps}), over the same ground: at each place a little more than the nearest gives, so that two that are near run together. */
   private paintLamps(lamps: readonly Vector3[], { wide, deep, x0, z0, midX, midZ }: Readonly<Record<'wide' | 'deep' | 'x0' | 'z0' | 'midX' | 'midZ', number>>): void {
     const sum = new Float32Array(wide * deep * 4);
     for (const at of lamps) {
       for (let j = Math.max(0, Math.floor((at.z - LAMP_POOL - z0) / TEXEL)); j < Math.min(deep, (at.z + LAMP_POOL - z0) / TEXEL); j += 1) {
         for (let i = Math.max(0, Math.floor((at.x - LAMP_POOL - x0) / TEXEL)); i < Math.min(wide, (at.x + LAMP_POOL - x0) / TEXEL); i += 1) {
           const dx = x0 + (i + 0.5) * TEXEL - at.x, dz = z0 + (j + 0.5) * TEXEL - at.z;
-          const w = Math.max(0, 1 - Math.hypot(dx, dz) / LAMP_POOL) ** 4;
+          const w = Math.max(0, 1 - Math.hypot(dx, dz) / LAMP_POOL) ** 2;
           [at.x - midX, at.y, at.z - midZ, 1].forEach((part, c) => { sum[(j * wide + i) * 4 + c]! += part * w; });
         }
       }
     }
     const data = new Uint16Array(sum.length);
     for (let n = 0; n < sum.length; n += 4) {
-      const all = sum[n + 3]!, much = all > 0 ? Math.min(1, all ** 0.25) / all : 0;
+      const all = sum[n + 3]!, much = all > 0 ? Math.min(1, all ** 0.5) / all : 0;
       for (let c = 0; c < 4; c += 1) data[n + c] = DataUtils.toHalfFloat(sum[n + c]! * much);
     }
     streetLamps.field.dispose();
