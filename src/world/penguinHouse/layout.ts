@@ -281,11 +281,12 @@ export const SNOW_MACHINE = { up: (58 * Math.PI) / 180, axle: 1.02, muzzle: 0.78
 export const SNOW_MACHINES: readonly (Spot & { readonly turn: number })[] = [{ x: 9.4, z: 2.9, turn: (-128 * Math.PI) / 180 }, { x: -5.8, z: 12.4, turn: (158 * Math.PI) / 180 }];
 
 /**
- * The street lamps: one beside the zoo keeper, at the mirror's edge; one by the way in and
- * the chairs; and one among the penguins, behind the foot of the steps, far enough from them
- * to go between.
+ * The street lamps: one along the wall of ice from the zoo keeper, its foot in the shallow
+ * water, past the end of what they say from where the camera is; one by the way in and the
+ * chairs; and one among the penguins, behind the foot of the steps, far enough from them to
+ * go between.
  */
-export const HALL_LAMPS: readonly Spot[] = [{ x: 4.05, z: 3.6 }, { x: -5.6, z: 8.7 }, { x: -5.2, z: -10.8 }];
+export const HALL_LAMPS: readonly Spot[] = [{ x: 7.2, z: 2.8 }, { x: -5.6, z: 8.7 }, { x: -5.2, z: -10.8 }];
 
 /** The ice chairs, in a row that looks at the penguins; far enough apart for a wheelchair to stop between, or go through. */
 export const CHAIR = { half: 0.46, deep: 0.42, back: 1.02 } as const;

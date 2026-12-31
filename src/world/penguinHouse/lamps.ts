@@ -5,7 +5,7 @@ import type { Physics } from '../../physics/Physics';
 import type { BulbPicture } from '../BulbLight';
 import { LAMP_LANTERN_Y, lampFlare, lampPostShape } from '../LampPosts';
 import type { BulbGlow } from '../bulbGlow';
-import { HALL_LAMPS, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, toRoom } from './layout';
+import { HALL_LAMPS, onSheet, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SHEET_DEPTH, toRoom } from './layout';
 
 /**
  * **The hall's street lamps** (Jim, 31 December 2026: the hall *"should remain
@@ -56,7 +56,7 @@ export class HallLamps {
     this.solid = solid;
     this.posts = new InstancedMesh(body, toonMaterial(0xffffff, { vertexColors: true }), HALL_LAMPS.length);
     this.posts.name = 'penguin-house-lamps';
-    HALL_LAMPS.forEach(({ x, z }, i) => this.posts.setMatrixAt(i, new Matrix4().makeTranslation(x, 0, z)));
+    HALL_LAMPS.forEach(({ x, z }, i) => this.posts.setMatrixAt(i, new Matrix4().makeTranslation(x, onSheet(x, z) ? -SHEET_DEPTH : 0, z)));
     this.flare = lampFlare('penguin-house-lamp-flare', this.posts);
     this.flare.update(1);
     this.root.name = 'penguin-house-street-lamps';
