@@ -1,0 +1,44 @@
+# The Penguin House's inside: snow, a pool, a wall of ice, and a hill of ice with a
+# slide wound round it.
+#
+# Jim, 30 December 2026: "a penguin house with a spiraling slide made out of ice."
+#
+# Built and packed by `scripts/sculpt-penguin-house.mts`, which reads this file and
+# then `penguin_house_snow.sculta`; the numbers in capitals come from
+# `src/world/penguinHouse/layout.ts`. Z-up; the .glb is Y-up. As the camera sees it:
+# +X to the right, -Y towards the camera, the floor at 0.
+
+# --- the hill and its slide ------------------------------------------------------
+# One solid to the ground. A half turn of it is a straight bar, whose section is the
+# hill's from its middle out, bent round exactly half a circle.
+DEEP = -0.3         # what stands on the floor goes in this far, and is cut off level with it
+N = 7               # sections to a half turn; the bend puts more between them
+WALL = 1.05         # from the middle of the trough to the outside of its wall
+PEAK = 1.0          # the snowy top, over the slide's start
+
+def r(t) = SLIDE_R + PER_TURN * t
+def h(t) = SLIDE_TOP - DROP * t
+# The trough, from its outer wall's foot up and over the rim, down, and up its inner side.
+def trough(t) = [(r(t) + WALL, DEEP), (r(t) + WALL, h(t) + 0.4), (r(t) + 0.94, h(t) + 0.5), (r(t) + 0.82, h(t) + 0.4), (r(t) + 0.64, h(t) + 0.15), (r(t) + 0.34, h(t) + 0.03), (r(t), h(t)), (r(t) - 0.34, h(t) + 0.03), (r(t) - 0.64, h(t) + 0.15), (r(t) - 0.82, h(t) + 0.4)]
+# Inside it, the hill's own top: a peak in the first turn; after that, the wall of the turn within.
+def core(t) = trough(t) + [(r(t) - 0.95, max(h(t) + 0.5, SLIDE_TOP + 0.35)), ((r(t) - 0.95) * 0.5, SLIDE_TOP + 0.35 + (PEAK - 0.35) * 0.7), (0.02, SLIDE_TOP + PEAK), (0.02, DEEP)]
+def ring(t) = trough(t) + [(r(t) - 0.95, h(t) + 0.5), (r(t) - 1.3, h(t) + 0.5), (r(t) - 1.3, DEEP)]
+def placed(m, long, turn) = m | deform("bend", axis=z, angle=180) | mirror(x) | move(0, 0, 0 - long * 0.5) | rot(90, 0, 0) | rot(0, 0, turn) | move(SLIDE_X, SLIDE_Y, 0)
+
+# A bar as long as half a circle at the middle of its section, so the bend's middle is the hill's.
+FAR1 = r(0.5) + WALL
+LONG1 = pi * (FAR1 + 0.02) * 0.5
+_first = placed(loft([(LONG1 * k / N, [(0 - x, y) for (x, y) in core(0.5 * k / N)]) for k in range(N + 1)]), LONG1, 0)
+FAR2 = r(1) + WALL
+LONG2 = pi * (FAR2 + 0.02) * 0.5
+_second = placed(loft([(LONG2 * k / N, [(0 - x, y) for (x, y) in core(0.5 + 0.5 * k / N)]) for k in range(N + 1)]), LONG2, 180)
+FAR3 = r(1.5) + WALL
+NEAR3 = r(1) - 1.3
+LONG3 = pi * (FAR3 + NEAR3) * 0.5
+_third = placed(loft([(LONG3 * k / N, [(0 - x, y) for (x, y) in ring(1 + 0.5 * k / N)]) for k in range(N + 1)]), LONG3, 0)
+
+# Straight on out of the spiral, over the water's edge, its walls sinking to nothing much.
+FOOT = h(1.5)
+FOOT_Y = SLIDE_Y - r(1.5)
+def level(y, w) = [(0 - WALL, DEEP), (0 - WALL, y + 0.4 * w), (-0.94, y + 0.5 * w), (-0.82, y + 0.4 * w), (-0.64, y + 0.15 * w), (-0.34, y + 0.03 * w), (0, y), (0.34, y + 0.03 * w), (0.64, y + 0.15 * w), (0.82, y + 0.4 * w), (0.94, y + 0.5 * w), (WALL, y + 0.4 * w), (WALL, DEEP)]
+_run = loft([((SLIDE_X - END_X) * k / 4, level(FOOT + (END_H - FOOT) * k / 4, 1 - 0.155 * k)) for k in range(5)]) | rot(90, 0, 0) | rot(0, 0, -90) | move(SLIDE_X, FOOT_Y, 0)

@@ -9,7 +9,7 @@ import { PET_CLOTHES } from '../art/models/petClothes';
 import { REPTILE_CREATURES_GLB } from '../art/models/reptileCreaturesAssets';
 import { buildSparkMesh } from '../art/effects/flyingSparks';
 import { LAZY_BODIES } from './building/shops/catalogue';
-import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PENGUIN_HOUSE, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
 import { ScreenPass } from './weather/screenPass';
 import { castleFloorFor } from './building/floors';
 import type * as FoodsModule from '../art/models/foods';
@@ -18,6 +18,7 @@ import type * as FerrisShowModule from './ferrisWheel/show';
 import type * as FireworksShowModule from './fireworks/show';
 import type * as LibraryRoomModule from './library/room';
 import type * as ArcadeRoomModule from './arcade/room';
+import type * as PenguinRoomModule from './penguinHouse/room';
 import type * as PlanetariumRoomModule from './planetarium/room';
 import { STAR_DATA } from './stars/catalogue';
 import type * as HotelInteriorModule from './hotel/interior';
@@ -71,6 +72,9 @@ export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room',
 /** The planetarium's room and its show. It needs the stars as well (`STAR_DATA`), which the park's sky has usually fetched. */
 export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the planetarium room', 'src/world/planetarium/room.ts', () => import('./planetarium/room'));
 
+/** The Penguin House's hall: the snow, the slide of ice and the penguins. */
+export const PENGUIN_ROOM = chunkPart<typeof PenguinRoomModule>('the Penguin House hall', 'src/world/penguinHouse/room.ts', () => import('./penguinHouse/room'));
+
 export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS, PET_CLOTHES, DOOR_FRAMES_GLB, HOTEL_SHARED_GLB);
 
 /** The castle's interior: fire, cloth and clutter on every storey, the great hall's banquet, the mall's stalls, and `castle.glb`. */
@@ -80,7 +84,7 @@ export const CASTLE_INTERIOR = chunkPart<typeof CastleInteriorModule>('the castl
 export const FOUNTAIN_AXOLOTL = chunkPart<typeof FountainAxolotlModule>('the axolotl in the fountain', 'src/world/fountainAxolotl.ts', () => import('./fountainAxolotl'));
 
 /** Every lazy room, for the boot's preloading and Node's providing. */
-export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, FIREWORKS_SHOW, LIBRARY_ROOM, ARCADE_ROOM, PLANETARIUM_ROOM, STAR_DATA, HOTEL_INTERIOR, CASTLE_INTERIOR];
+export const LAZY_INTERIORS: readonly LazyPart<unknown>[] = [REPTILE_HALL, FERRIS_SHOW, FIREWORKS_SHOW, LIBRARY_ROOM, ARCADE_ROOM, PLANETARIUM_ROOM, PENGUIN_ROOM, STAR_DATA, HOTEL_INTERIOR, CASTLE_INTERIOR];
 
 /**
  * The rooms a boot must load before the game is built: the one a restored save
@@ -103,6 +107,7 @@ export function interiorsToPreload(space: SpaceId | undefined, pathname: string)
   if (space === SPACE_ARCADE) parts.add(ARCADE_ROOM);
   if (pathname === '/arcade' || pathname === '/keeb-kerb' || pathname === '/claw-machine') parts.add(ARCADE_ROOM);
   if (space === SPACE_PLANETARIUM || pathname === '/planetarium' || pathname === '/star-show') for (const part of [PLANETARIUM_ROOM, STAR_DATA]) parts.add(part);
+  if (space === SPACE_PENGUIN_HOUSE || pathname === '/penguin-house') parts.add(PENGUIN_ROOM);
   if (HOTEL_ROOM_Z.some(([room]) => room === space)) parts.add(HOTEL_INTERIOR);
   if (pathname === '/hotel' || pathname.startsWith('/hotel-')) parts.add(HOTEL_INTERIOR);
   // A save on any castle deck restores onto it (`Building.adoptRestoredPlayer`).

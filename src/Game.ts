@@ -116,6 +116,7 @@ import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKe
 import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
 import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
 import { playSurpriseChime } from './ui/chime';
+import type { PenguinPlace } from './world/penguinHouse/PenguinHouse';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import type { PerfProbe } from './core/perfProbe';
@@ -645,6 +646,7 @@ export class Game {
     // …and the arcade's room (#791).
     this.world.arcade.adoptRestoredPlayer();
     this.world.planetarium.adoptRestoredPlayer();
+    this.world.penguinHouse.adoptRestoredPlayer();
     // …and the castle's decks.
     this.world.building.adoptRestoredPlayer();
     this.bookGlance = new BookGlance(this.world.library);
@@ -3487,6 +3489,11 @@ export class Game {
 
   /** What `/invite` does once she is through the door; tried each frame until it says it is done. */
   private whenThere: (() => boolean) | null = null;
+
+  /** `/penguin-house`. */
+  enterPenguinHouseSpawn(at?: PenguinPlace): boolean {
+    return this.world.penguinHouse.requestEnter(at);
+  }
 
   /** `/planetarium`, and `/star-show` with `seat`. */
   enterPlanetariumSpawn(at?: PlanetariumPlace, seat = false, from?: string): boolean {
