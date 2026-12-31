@@ -5,7 +5,7 @@ import { pathTexture } from '../core/textures';
 import { terrainHeight, terrainNormal, upAt } from './terrain';
 import { LATTICE_PITCH } from './hills';
 import { laidOnGround } from '../core/inkLook';
-import { groundMaterial } from '../art/style/materials';
+import { groundMaterial, outdoorGround } from '../art/style/materials';
 
 /**
  * **What a park path is made of — the one owner.**
@@ -30,12 +30,12 @@ import { groundMaterial } from '../art/style/materials';
 
 /** The sandy walking surface. */
 export function pathSurfaceMaterial(): MeshToonMaterial {
-  return laidOnGround(groundMaterial(0xffffff, { map: pathTexture(1), polygonOffset: -2 }), 'path');
+  return laidOnGround(outdoorGround(groundMaterial(0xffffff, { map: pathTexture(1), polygonOffset: -2 })), 'path');
 }
 
 /** The cream border that frames it, drawn a touch lower and a touch wider. */
 export function pathKerbMaterial(): MeshToonMaterial {
-  return laidOnGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 }), 'kerb');
+  return laidOnGround(outdoorGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 })), 'kerb');
 }
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */

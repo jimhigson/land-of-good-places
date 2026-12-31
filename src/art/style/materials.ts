@@ -384,6 +384,49 @@ export function groundMaterial(colour: number, options: ToonOptions = {}): MeshT
 }
 
 /**
+ * **An experiment: the ground outdoors in crisp steps too** (Jim, 31 December 2026). `?ground=` says how:
+ * `crisp` (the toys' own four steps), `soft` (those, with a narrow blend at each edge), `steps` (the
+ * ground's own four, which go down with the hour, unblended) or `blended` (as it was).
+ */
+type GroundLook = 'crisp' | 'soft' | 'steps' | 'blended';
+const GROUND_LOOKS: readonly GroundLook[] = ['crisp', 'soft', 'steps', 'blended'];
+const askedLook = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? '')).get('ground');
+export const groundLook: GroundLook = GROUND_LOOKS.find((look) => look === askedLook) ?? 'crisp';
+/** Half as wide as a `soft` edge, in N·L. */
+const SOFT_EDGE = 0.02;
+let outdoorRamp: DataTexture | null = null;
+
+/** Lawns, hills, paths and gravel outdoors, in the look `?ground=` asks for. */
+export function outdoorGround<T extends MeshToonMaterial>(material: T): T {
+  if (groundLook === 'blended') return material;
+  if (groundLook === 'crisp') {
+    material.gradientMap = toonRamp();
+    return material;
+  }
+  if (!outdoorRamp) {
+    const data = new Uint8Array(1024);
+    for (let i = 0; i < data.length; i += 1) {
+      const facing = ((i + 0.5) / data.length) * 2 - 1;
+      let light = groundLook === 'steps' ? Math.floor(Math.max(0, facing) * GROUND_STEPS + 0.5) / GROUND_STEPS : TOON_RAMP[0];
+      if (groundLook === 'soft') {
+        for (let step = 1; step < TOON_RAMP.length; step += 1) {
+          const t = Math.min(1, Math.max(0, (facing - (step / 2 - 1) + SOFT_EDGE) / (2 * SOFT_EDGE)));
+          light += ((TOON_RAMP[step] as number) - (TOON_RAMP[step - 1] as number)) * t * t * (3 - 2 * t);
+        }
+      }
+      data[i] = Math.round(light * 255);
+    }
+    outdoorRamp = new DataTexture(data, data.length, 1, RedFormat, UnsignedByteType);
+    outdoorRamp.minFilter = outdoorRamp.magFilter = groundLook === 'soft' ? LinearFilter : NearestFilter;
+    outdoorRamp.generateMipmaps = false;
+    outdoorRamp.needsUpdate = true;
+    markShared(outdoorRamp);
+  }
+  material.gradientMap = outdoorRamp;
+  return material;
+}
+
+/**
  * Mixes a colour towards the ink plum and darkens it — the outline colour.
  *
  * Outlines are NEVER black. A black line around a pastel yellow mouse makes it
