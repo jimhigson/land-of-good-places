@@ -80,6 +80,7 @@ import { buildDodgemsPlot, type DodgemsPlot } from '../minigames/dodgems/plot';
 import type { InteractZone } from './interact';
 import { PLAZA } from './paths';
 import type { Sky } from './Sky';
+import { atOnce, type Slices } from '../core/slices';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
@@ -214,58 +215,58 @@ export class World implements GameSystem {
    */
   readonly groundClaims: GroundClaims = worldPlanClaims();
 
-  readonly garden: Garden;
-  readonly scenery: Scenery;
+  readonly garden!: Garden;
+  readonly scenery!: Scenery;
   /** The bushes' leaves, giving way round whoever is in them. */
-  readonly softBushes: SoftBushes;
-  readonly flowers: Flowers;
-  readonly fountain: Fountain;
+  readonly softBushes!: SoftBushes;
+  readonly flowers!: Flowers;
+  readonly fountain!: Fountain;
   /** The axolotl living in it, until it is her pet (#1070). */
-  readonly fountainAxolotl: FountainAxolotlHome;
+  readonly fountainAxolotl!: FountainAxolotlHome;
   /** Keeb-Kerb at his front door, asking her in for dinner. */
-  readonly keebHouse: KeebHouseHost;
+  readonly keebHouse!: KeebHouseHost;
   /** The paddling pools on the water fight's lawn. */
   readonly pools = paddlingPools();
-  readonly fairyLights: FairyLights;
+  readonly fairyLights!: FairyLights;
   /** The bulbs of every string of fairy lights, wherever it hangs. */
-  readonly fairyBulbs: FairyBulbs;
-  readonly statueLights: StatueLights;
-  readonly lampPosts: LampPosts;
-  readonly treeLights: TreeLights;
+  readonly fairyBulbs!: FairyBulbs;
+  readonly statueLights!: StatueLights;
+  readonly lampPosts!: LampPosts;
+  readonly treeLights!: TreeLights;
   /** The colour both kinds of string throw on what is near them. */
-  readonly bulbLight: BulbLight;
+  readonly bulbLight!: BulbLight;
   /** How far the street lamps have come on, 0 to 1, and the time of day that was at: one that has jumped is not waited for. */
   private lampsOn = 0;
   private lampsSeen = -1;
-  readonly fireflies: Fireflies;
+  readonly fireflies!: Fireflies;
   /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
   readonly weather: Weather = new (weatherKit().Weather)();
-  readonly weatherShow: WeatherShow;
+  readonly weatherShow!: WeatherShow;
   /** The snow falling, whenever the weather has any. */
   readonly snowfall: Snowfall = new (weatherKit().Snowfall)();
   /** Her footprints in it, and her pets'. */
   readonly footprints = new Footprints();
-  readonly snowballs: Snowballs;
-  readonly anchorPlots: AnchorPlots;
-  readonly building: Building;
-  readonly hotel: Hotel;
+  readonly snowballs!: Snowballs;
+  readonly anchorPlots!: AnchorPlots;
+  readonly building!: Building;
+  readonly hotel!: Hotel;
   /** The Reptile House (Jim, 2 Oct 2026): snakes behind glass and over walls, one expansive floor. */
-  readonly reptileHouse: ReptileHouse;
+  readonly reptileHouse!: ReptileHouse;
   /** The Library (#714/#716): a pillared building whose door leads to a dim one-floor reading room. */
-  readonly library: Library;
+  readonly library!: Library;
   /** The video game arcade (#791): a giant walk-in arcade cabinet whose door leads to a room of cabinets. */
-  readonly arcade: Arcade;
+  readonly arcade!: Arcade;
   /** The planetarium: a dome whose door leads to a show of the real constellations. */
-  readonly planetarium: Planetarium;
+  readonly planetarium!: Planetarium;
   /** The Penguin House: penguins, a slide of ice and feeding time. */
-  readonly penguinHouse: PenguinHouse;
+  readonly penguinHouse!: PenguinHouse;
   /**
    * **The Keeb-Kerb wandering the arcade's room** (#799): the roof
    * garden's `WildPets`, in the arcade's habitat (`arcade/wildKeebKerb.ts`).
    * Hung off the room's root in room-local metres; lives while she is in the
    * room and banks the time while she is not, as the roof's do.
    */
-  readonly arcadeWildlife: WildPets;
+  readonly arcadeWildlife!: WildPets;
 
   /**
    * **Every place pets potter about** — the roof garden's and the arcade's — for
@@ -297,39 +298,39 @@ export class World implements GameSystem {
       ...(this.building.furnished ? [{ placed: this.building.exitDoorFrame, band: castleExitBand() }] : []),
     ];
   }
-  readonly stalls: MiniGameStalls;
-  readonly train: ParkTrain;
-  readonly coaster: Coaster;
+  readonly stalls!: MiniGameStalls;
+  readonly train!: ParkTrain;
+  readonly coaster!: Coaster;
   /** What the Skyride flies past inside the castle. */
-  readonly castleShow: CastleShow;
+  readonly castleShow!: CastleShow;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
-  readonly thrillRides: readonly ThrillRideSystem[];
-  private readonly fastCars: SolidCars;
+  readonly thrillRides!: readonly ThrillRideSystem[];
+  private fastCars!: SolidCars;
   /** What the fountain's water and the log flume's reflect. */
-  readonly water: ParkWater;
-  private readonly headlights: Headlights;
-  readonly railRace: RailRace;
+  readonly water!: ParkWater;
+  private headlights!: Headlights;
+  readonly railRace!: RailRace;
   /**
    * **Every ride's lift**, beside the stairs up to it (Jim, 19 Dec 2026):
    * built by each ride with its station, kept here for the frame, the tap
    * targets and `Game`'s panels.
    */
-  readonly rideLifts: RideLifts;
+  readonly rideLifts!: RideLifts;
   /** The Rail Race's, among them (the Skyride's two are `coaster.lifts`). */
-  readonly railRaceLift: RideLift;
-  readonly dodgems: DodgemsPlot;
+  readonly railRaceLift!: RideLift;
+  readonly dodgems!: DodgemsPlot;
   /** The Space Ferris Wheel, ridden in the park itself. See its own header. */
-  readonly ferrisWheel: FerrisWheelRide;
+  readonly ferrisWheel!: FerrisWheelRide;
   /** The hot air balloon and its launch deck (`balloon/`), or null on a park with no open lawn for the deck. */
-  readonly balloon: BalloonRide | null;
+  readonly balloon!: BalloonRide | null;
   /** The picnic area and the fireworks watched from it (`fireworks/`), or null on a park with no lawn for the tables. */
-  readonly fireworks: FireworksShow | null;
+  readonly fireworks!: FireworksShow | null;
   /** What comes out of every jet pack in the park. */
   readonly packFires = new PackFires(WORN_PACKS);
-  readonly dayNight: DayNight;
-  readonly npcs: NpcSystem;
+  readonly dayNight!: DayNight;
+  readonly npcs!: NpcSystem;
   /** Everyone behind a counter, turning to whoever is nearest. */
-  readonly keeperFaces: KeeperFaces;
+  readonly keeperFaces!: KeeperFaces;
   /**
    * **The one owner of every text label drawn over the park** — chips, name
    * pills, speech bubbles. See `ui/LabelManager.ts` and `docs/design/LABELS.md`.
@@ -338,17 +339,17 @@ export class World implements GameSystem {
    */
   readonly labels = new LabelManager();
   /** The face-painting stall (additive). See `FacePaintStall.ts`. */
-  readonly facePaintStall: FacePaintStall;
+  readonly facePaintStall!: FacePaintStall;
   /** The keychain stall (additive). See `KeychainShop.ts`. */
-  readonly keychainShop: KeychainShop;
+  readonly keychainShop!: KeychainShop;
   /** The giant carton of chips (`chipStall/ChipStall.ts`). */
-  readonly chipStall: ChipStall;
+  readonly chipStall!: ChipStall;
   /** The park's front gate, its bus-stop shelter, and the cat bus arrival. */
-  readonly entrance: Entrance;
+  readonly entrance!: Entrance;
   /** The far ground, the road round the planet and the countryside's trees: see `farScenery.ts`. */
-  readonly farScenery: FarScenery;
+  readonly farScenery!: FarScenery;
   /** Every group that makes up the park itself. See {@link setParkVisible}. */
-  private readonly parkGroups: readonly Object3D[];
+  private parkGroups!: readonly Object3D[];
   /**
    * **The park, as a space** (120 fps plan, steps 2 and 3): every park group
    * but the crowd's, each registered with {@link drawnSpaces} as a root of the
@@ -373,35 +374,54 @@ export class World implements GameSystem {
    * graph everywhere, as it always has; the crowd's own culling
    * (`cullCrowdsFor`) already draws only the children the camera can see.
    */
-  readonly parkRoots: readonly Object3D[];
+  readonly parkRoots!: readonly Object3D[];
   /**
    * Which spaces are in the graph the renderer walks — the one owner
    * (`DrawnSpaces.ts`, 120 fps plan steps 2 and 3). Every root that is not the
    * park is registered with it in the constructor.
    */
-  readonly drawnSpaces: DrawnSpaces;
+  readonly drawnSpaces!: DrawnSpaces;
   /** False while {@link setParkVisible} has the park away: the children go with it. */
   private parkShown = true;
   /** What {@link setElsewhereVisible} hid, to put back exactly that. */
   private elsewhereWas: boolean | null = null;
 
+  /**
+   * `later`, when given, is handed the building of the park to do a part at a
+   * time ({@link Slices}), so that whatever covers it can go on moving; until
+   * that has been run through there is no park here. Left out, it is all built
+   * now.
+   */
   constructor(
     scene: Scene,
     sky: Sky,
     interiorControls: InteriorControls,
     camera: IsoCamera,
     options: WorldOptions = {},
+    later?: (building: Slices<void>) => void,
   ) {
-    this.garden = new Garden(this.physics);
+    const building = this.build(scene, sky, interiorControls, camera, options);
+    if (later) later(building);
+    else atOnce(building);
+  }
+
+  /** Everything in the park, in its order. A `yield` stands between two parts. */
+  private *build(scene: Scene, sky: Sky, interiorControls: InteriorControls, camera: IsoCamera, options: WorldOptions): Slices<void> {
+    // Its own first writing of what nobody else may write.
+    const own = this as { -readonly [K in keyof World]: World[K] };
+    own.garden = new Garden(this.physics);
     // The scenery, fountain, fairy lights and lamp posts are decided by the
     // world phase below, after every fixed structure has registered its
     // colliders, and drawn from those decisions; the flowers come after them.
     // Tap zones the flowers must keep clear of are collected meanwhile.
     const tapZones: { x: number; z: number; pickRadius: number }[] = [];
-    this.anchorPlots = new AnchorPlots(this.physics);
+    yield;
+    own.anchorPlots = new AnchorPlots(this.physics);
+    yield;
     // Built into the reserved plots, so it must come after AnchorPlots.
     // Owned, so a measure can ask what a solid is (`Physics.ownedBy`).
-    this.building = this.physics.ownedBy('castle', () => new Building(this.physics, this.anchorPlots, interiorControls, camera));
+    own.building = this.physics.ownedBy('castle', () => new Building(this.physics, this.anchorPlots, interiorControls, camera));
+    yield;
     // The Land Hotel (issue #236): a crystal tower near the castle whose door
     // leads to rooms that are each their own space. It declares its stair's
     // way between levels to the building's `LevelConnectors`; its floor plates
@@ -409,7 +429,7 @@ export class World implements GameSystem {
     // The camera sizes the receptionist's speech bubble on screen; the clock is
     // read as a closure because `dayNight` is built further down this
     // constructor and a time read eagerly here would be dawn for ever.
-    this.hotel = this.physics.ownedBy('hotel', () => new Hotel(
+    own.hotel = this.physics.ownedBy('hotel', () => new Hotel(
       this.physics,
       this.anchorPlots,
       interiorControls,
@@ -428,49 +448,54 @@ export class World implements GameSystem {
     // and let it replant anything caught underneath, rather than shrinking
     // the zone back down and losing the pin's reachability fix.
     tapZones.push(...this.hotel.interactZones());
+    yield;
     // The Reptile House: a hall that is its own space, and an exterior that is
     // just another building in the park — Sunny on her plinth on the
     // `reptileHouse` plot, her mouth the door. Its solids are owned like the
     // hotel's, so a measure can ask what a collider is. The night is a closure
     // for the reason the hotel's clock is: `dayNight` is built further down
     // this constructor.
-    this.reptileHouse = this.physics.ownedBy('reptile house', () => new ReptileHouse(this.physics, interiorControls, {
+    own.reptileHouse = this.physics.ownedBy('reptile house', () => new ReptileHouse(this.physics, interiorControls, {
       plot: placedEntry('reptileHouse'),
       anchorPlots: this.anchorPlots,
       camera,
       nightFactor: () => this.dayNight.nightFactor,
     }));
     tapZones.push(...this.reptileHouse.interactZones());
+    yield;
     // The Library (#716): the pillared building on the `library` plot, its door
     // the way into a reading room that is its own space. Owned like the
     // hotel's solids, so a measure can ask what a collider is.
-    this.library = this.physics.ownedBy('library', () => new Library(this.physics, interiorControls, {
+    own.library = this.physics.ownedBy('library', () => new Library(this.physics, interiorControls, {
       plot: placedEntry('library'),
       anchorPlots: this.anchorPlots,
       camera,
     }));
     tapZones.push(...this.library.interactZones());
+    yield;
     // The arcade (#791): the walk-in cabinet on the `arcade` plot, its
     // coin-door the way into a room of cabinets that is its own space.
-    this.arcade = this.physics.ownedBy('arcade', () => new Arcade(this.physics, interiorControls, {
+    own.arcade = this.physics.ownedBy('arcade', () => new Arcade(this.physics, interiorControls, {
       plot: placedEntry('arcade'),
       anchorPlots: this.anchorPlots,
       camera,
     }));
     tapZones.push(...this.arcade.interactZones());
-    this.planetarium = this.physics.ownedBy('planetarium', () => new Planetarium(this.physics, interiorControls, {
+    yield;
+    own.planetarium = this.physics.ownedBy('planetarium', () => new Planetarium(this.physics, interiorControls, {
       plot: placedEntry('planetarium'),
       anchorPlots: this.anchorPlots,
       camera,
     }));
     tapZones.push(...this.planetarium.interactZones());
-    this.penguinHouse = this.physics.ownedBy('penguinHouse', () => new PenguinHouse(this.physics, interiorControls, {
+    own.penguinHouse = this.physics.ownedBy('penguinHouse', () => new PenguinHouse(this.physics, interiorControls, {
       gate: { x: ENTRANCE_PLAYER_X, y: terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), z: ENTRANCE_PLAYER_Z, facing: Math.PI },
       camera,
       paint: () => this.facePaintStall.paintAt(['penguin']),
     }));
+    yield;
     // No collider: a creature she may ask home is not furniture, on the roof or here.
-    this.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
+    own.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
     this.arcade.roomRoot.add(this.arcadeWildlife.root);
     // The water-fight garden's shop window: takes the "coming soon" sign off the
     // `waterFight` plot and lays it out as a water-fight corner — pools, hedges,
@@ -478,13 +503,15 @@ export class World implements GameSystem {
     // mini-game in its own world, entered from the stall standing in that plot.
     dressWaterFightPlot(this.anchorPlots, this.physics);
 
+    yield;
     // Fun-fair stalls: each one is a doorway into a mini-game (see
     // `minigames/stalls.ts`). They stand on open lawn rather than in an anchor
     // plot, so they are built last and simply keep out of everyone's way.
-    this.stalls = new MiniGameStalls(this.physics);
+    own.stalls = new MiniGameStalls(this.physics);
     // A chip may be a picture of a ride standing in an anchor plot (`ui/thingIcon.ts`).
     this.stalls.live = (anchor) => this.anchorPlots.getGroup(anchor);
 
+    yield;
     // The park train. Built after everything solid, because it does not have a
     // route until it has one: it solves its loop against the finished collision
     // world, so a tree planted across the park edge bends the track rather than
@@ -493,7 +520,7 @@ export class World implements GameSystem {
     // No tree exists yet when the railway builds — the world phase plants
     // them afterwards, against the bridges' footprints — so there is nothing
     // to fell and nothing fellable.
-    this.train = new ParkTrain(
+    own.train = new ParkTrain(
       this.physics,
       () => 0,
       () => false,
@@ -509,6 +536,7 @@ export class World implements GameSystem {
     // world's: each is solid as drawn.)
     tapZones.push(...this.train.stationTapAreas());
 
+    yield;
     // Two rollercoasters (family ruling, 28 July): the Sky Cruiser, a
     // serene first-person ride, and the Rail Race, third person with
     // barriers to duck. Both routes are solved already — `coaster/plan.ts`
@@ -524,19 +552,22 @@ export class World implements GameSystem {
     // hanging in mid-air over a stump nobody can see. Building the coaster
     // first means every garland below is generated from the trees the park
     // actually keeps.
-    this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
-    this.thrillRides = this.buildThrillRides();
+    own.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
+    own.thrillRides = this.buildThrillRides();
     // The flume's logs are solid of their own.
     this.fastCars = this.physics.ownedBy('fastCoaster', () => new SolidCars(this.physics, this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.cars : [])), { ...FAST_ENVELOPE, length: FAST_CAR_LENGTH }, 'rollercoaster car', (car) => nearHerUpThere(car, CAR_REACH), herUpThere));
+    yield;
     this.headlights = new Headlights(this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.frontCars : [])));
-    this.coaster = new Coaster(this.physics, this.train, {
+    yield;
+    own.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
       camera: 'firstPerson',
       clearTreesNear: () => 0,
       lifts: this.rideLifts,
     });
+    yield;
     // Her "Waiting for the next car…" on the deck, until there is one to choose (Jim, 17-18 Dec 2026).
-    this.castleShow = new CastleShow(this.coaster.route, this.coaster, this.physics);
+    own.castleShow = new CastleShow(this.coaster.route, this.coaster, this.physics);
     this.building.ballPit.hiddenFrom = (camera, where) => this.castleShow.hides(where, camera);
     if (this.coaster.stationPose) {
       this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
@@ -572,15 +603,17 @@ export class World implements GameSystem {
     // and the fake wooden tree, visible from right across the garden. Built
     // after AnchorPlots (it fills that plot and retires its "coming soon"
     // dressing); the ride you climb into is the mini-game behind the kiosk.
-    this.dodgems = buildDodgemsPlot(this.anchorPlots, this.physics);
-    this.dayNight = new DayNight(scene, sky);
+    own.dodgems = buildDodgemsPlot(this.anchorPlots, this.physics);
+    yield;
+    own.dayNight = new DayNight(scene, sky);
 
+    yield;
     // The ferris wheel's ride. Built after `anchorPlots` (whose wheel it stands
     // in for while somebody is aboard) and after `dayNight` (whose sky it takes
     // past night and into space). Both are handed in as narrow closures rather
     // than whole objects: this ride needs to raise a sky and hide a wheel, and
     // nothing else.
-    this.ferrisWheel = new FerrisWheelRide(this.physics, {
+    own.ferrisWheel = new FerrisWheelRide(this.physics, {
       setSpaceFactor: (value) => this.dayNight.setSpaceFactor(value),
       lightFrom: (into) => void into.copy(this.dayNight.castingFrom),
       setParkWheelVisible: (visible) => this.anchorPlots.setFerrisWheelVisible(visible),
@@ -597,6 +630,7 @@ export class World implements GameSystem {
       setElsewhereVisible: (visible) => this.setElsewhereVisible(visible),
     });
 
+    yield;
     // The face-painting stall (additive): built here, before the NPCs, because
     // it makes its solids in the physics world and `NpcSystem` must be
     // built last of all (see below) — the order genuinely matters for the
@@ -604,14 +638,17 @@ export class World implements GameSystem {
     // it also registers with (`wanderDriver.ts`) does not care which order the
     // two are constructed in, since every `WanderDriver` reads that
     // module-level target on its own next update regardless.
-    this.facePaintStall = new FacePaintStall(this.physics);
+    own.facePaintStall = new FacePaintStall(this.physics);
 
+    yield;
     // The keychain stall (#119/#225): same reasoning, same build-order
     // requirement — it makes its own solids before `NpcSystem`'s waypoint
     // graph is validated against the finished physics world.
-    this.keychainShop = new KeychainShop(this.physics);
-    this.chipStall = new ChipStall(this.physics);
+    own.keychainShop = new KeychainShop(this.physics);
+    yield;
+    own.chipStall = new ChipStall(this.physics);
 
+    yield;
     // The front gate, its bus-stop shelter, and — for a player who has not
     // arrived yet — the cat bus that brings her in. Built before the NPCs for
     // the same reason the stall above is: the arch's piers and the shelter
@@ -630,7 +667,7 @@ export class World implements GameSystem {
     // picked before the loop existed (issue #303 QA) — see
     // `Entrance.findWelcomeSignSpot`. `this.train` above is built well before
     // this line for exactly that reason.
-    this.entrance = new Entrance(this.physics, this.train.route, options.entrance ?? {});
+    own.entrance = new Entrance(this.physics, this.train.route, options.entrance ?? {});
 
     // **The road claims its ground, from the road's own owner.**
     //
@@ -659,6 +696,7 @@ export class World implements GameSystem {
     // replant anything that landed underneath.
     tapZones.push(...this.entrance.interactZones());
 
+    yield;
     // The Rail Race is no longer a coaster at all (reform of 31 July 2026): it
     // is four parallel rails round the park's rim, raced side-on with the park
     // itself as the backdrop. Its own module owns the route, the physics, the
@@ -704,6 +742,7 @@ export class World implements GameSystem {
       routeConnectors: this.routeConnectors,
       relay: layPaths,
     });
+    yield;
     // The network has its last street: drawn now, once. It goes up and over
     // each bridge, rather than a bridge growing its own separate floor (Jim,
     // 2026-08-24): the paving is the same mesh either side of the ramp feet.
@@ -718,16 +757,21 @@ export class World implements GameSystem {
         return plot ? [{ kind: 'footprint', shape: { shape: 'disc', x: plot.x, z: plot.z, radius: plot.boundingRadius } }] : [];
       }),
     });
+    yield;
     const phase = decideWorldPhase(
       this.physics,
       this.groundClaims,
       this.coaster.route,
       (id) => this.stalls.boothPlacement(id),
     );
-    this.scenery = new Scenery(this.physics, phase.scenery);
-    this.softBushes = new SoftBushes(this.scenery);
-    this.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
-    this.water = new ParkWater(
+    yield;
+    own.scenery = new Scenery(this.physics, phase.scenery);
+    yield;
+    own.softBushes = new SoftBushes(this.scenery);
+    yield;
+    own.fountain = new Fountain(this.physics, PLAZA.x, PLAZA.z);
+    yield;
+    own.water = new ParkWater(
       {
       sky: sky.uniforms,
       shining: () => {
@@ -743,37 +787,44 @@ export class World implements GameSystem {
       [this.fountain.pool, ...this.thrillRides.flatMap((ride) => ride.waters ?? [])],
     );
     this.penguinHouse.joinWater(this.water);
-    this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
-    this.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
-    this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
-    this.railRace = phase.railRace;
+    own.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
+    own.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
+    own.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
+    own.railRace = phase.railRace;
+    yield;
     // Up on the platforms too, the Rail Race's first: those on its platform go when it does (`update`).
-    this.lampPosts = new LampPosts(this.physics, phase.lamps, [...this.railRace.lampFeet, ...this.coaster.lampFeet(), ...this.thrillRides.flatMap((ride) => ride.lampFeet())]);
+    own.lampPosts = new LampPosts(this.physics, phase.lamps, [...this.railRace.lampFeet, ...this.coaster.lampFeet(), ...this.thrillRides.flatMap((ride) => ride.lampFeet())]);
+    yield;
     // The Rail Race's lift, beside its tower's top landing (Jim, 19 Dec 2026).
-    this.railRaceLift = this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
+    own.railRaceLift = this.physics.ownedBy('rail race', () => this.rideLifts.build(this.physics, railRaceLiftSite()));
+    yield;
     // Living, pickable flowers — no collision, and they re-seat themselves
     // against the finished park below, so they come after everything solid.
-    this.flowers = new Flowers(this.physics);
+    own.flowers = new Flowers(this.physics);
     this.flowers.keepClearOfTapZones([...tapZones, ...this.rideLifts.interactZones()]);
-    this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
-    this.fireflies = new Fireflies(this.scenery, [...this.fairyLights.bulbPoints, ...this.treeLights.bulbPoints]);
-    this.fairyBulbs = new FairyBulbs([
+    own.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
+    own.fireflies = new Fireflies(this.scenery, [...this.fairyLights.bulbPoints, ...this.treeLights.bulbPoints]);
+    own.fairyBulbs = new FairyBulbs([
       { points: this.fairyLights.bulbPoints, lights: true },
       { points: this.treeLights.bulbPoints, lights: true },
       ...this.treeLights.wound.flatMap(woundRuns),
       ...this.arcade.bulbs,
     ]);
     this.fairyLights.group.add(this.fairyBulbs.group);
-    this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
+    yield;
+    own.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
     this.fairyLights.group.add(this.statueLights.group);
-    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()], this.statueLights.spills);
+    own.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()], this.statueLights.spills);
+    yield;
 
+    yield;
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
     // who are built after it and walk round the deck like anything else.
     // Chosen, not solved: see `balloon/placement.ts`.
     const drawnPark = readDrawnPark(this);
-    this.balloon = placeBalloon(this, tapZones, drawnPark);
+    yield;
+    own.balloon = placeBalloon(this, tapZones, drawnPark);
     if (this.balloon) {
       const { x, z } = this.balloon.site;
       const [boothX, boothZ] = this.balloon.site.booth;
@@ -784,6 +835,7 @@ export class World implements GameSystem {
       ]);
     }
 
+    yield;
     // The fireworks' picnic area, on the best lawn left once the balloon has
     // its deck. Chosen the same way: see `fireworks/site.ts`.
     const picnicSite = parkPicnicSite(() => ({
@@ -800,11 +852,12 @@ export class World implements GameSystem {
         ...(this.balloon?.site.stones ?? []).map(([stoneX, stoneZ]) => ({ x: stoneX, z: stoneZ, pickRadius: STONE_RADIUS })),
       ],
     }));
-    this.fireworks = picnicSite ? new FireworksShow(this.physics, this.dayNight, camera, picnicSite) : null;
+    own.fireworks = picnicSite ? new FireworksShow(this.physics, this.dayNight, camera, picnicSite) : null;
     if (picnicSite) {
       this.flowers.keepClearOfTapZones([{ x: picnicSite.x, z: picnicSite.z, pickRadius: picnicSite.layout.radius }]);
     }
 
+    yield;
     // The other children in the park. Built last, because the waypoint graph
     // they wander is validated against the finished collision world — every
     // route is walked at build time and dropped if a wall or a tree is in the
@@ -840,7 +893,8 @@ export class World implements GameSystem {
     // down steps the engine, and eleven hundred balls still awake took longer
     // over it than she did.
     this.building.ballPit.fitToWorld();
-    this.npcs = new NpcSystem(
+    yield;
+    own.npcs = new NpcSystem(
       this.physics,
       camera,
       (x, z, y) => groundNear(this.physics, x, z, y),
@@ -857,7 +911,7 @@ export class World implements GameSystem {
     // …and the air over all of it, for the ones who go by jet pack.
     this.npcs.openAir(parkAir(this, drawnPark.drawn, this.anchorPlots.getGroup('ferrisWheel')));
 
-    this.keeperFaces = new KeeperFaces(
+    own.keeperFaces = new KeeperFaces(
       [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall, this.penguinHouse],
       {
         player: () => this.her,
@@ -909,6 +963,7 @@ export class World implements GameSystem {
       this.labels.add(label);
     }
 
+    yield;
     // The park is complete, so the meadow can finally be asked the one question
     // it could not answer when it was sown two hundred lines above: is any
     // flower standing inside something solid? The lamp posts, the stalls, the
@@ -918,14 +973,17 @@ export class World implements GameSystem {
     // `Flowers.settleAgainstTheFinishedPark`.
     this.flowers.settleAgainstTheFinishedPark();
 
+    yield;
     // **The countryside past the park** (`farScenery.ts`): built last, from the
     // park as it stands — its trees give way to the treeline as planted, and
     // its road starts on the kerb ribbon's own corners, in the kerb's own
     // material, so it is the same road.
-    this.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
+    own.farScenery = new FarScenery(this.garden.farGround, entranceRoadMaterial(this.entrance.group), treelineObstacles(this.scenery.group));
 
-    this.snowballs = new (weatherKit().Snowballs)(this.physics, this.npcs.children);
-    this.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.fireworks, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
+    yield;
+    own.snowballs = new (weatherKit().Snowballs)(this.physics, this.npcs.children);
+    yield;
+    own.weatherShow = new (weatherKit().WeatherShow)(this.physics, this.npcs.children, this.fireworks, this.sprays(), this.train.trains.flatMap((train) => train.cars.map((car) => car.root)));
     this.dayNight.setWeather(this.weather);
     this.weatherShow.pollen.lightsFrom(this.lampPosts.positions, PALETTE.fairyWarm, [this.fairyBulbs.bulbs]);
 
@@ -977,6 +1035,7 @@ export class World implements GameSystem {
       // see `Garden.farGround`.
       this.farScenery.root,
     ];
+    yield;
     // **Each of these is a space of its own, and is in the graph only while it
     // is drawn** (120 fps plan, step 2). Registered rather than `scene.add`ed:
     // from here on the `visible` its owner already writes on the way in and
@@ -990,7 +1049,7 @@ export class World implements GameSystem {
     // registered under another stem is in the graph. A space added later
     // registers its root on this list and is covered by that check without
     // anything else being told.
-    this.drawnSpaces = new DrawnSpaces(scene);
+    own.drawnSpaces = new DrawnSpaces(scene);
     // The park first, each group a `garden` root of its own (see
     // {@link parkRoots}) — all but the crowd's, which is everywhere the crowd
     // is — added in the order the scene always had them, so a headless park
@@ -1009,7 +1068,7 @@ export class World implements GameSystem {
       this.drawnSpaces.register(SPACE_GARDEN, group);
       parkRoots.push(group);
     }
-    this.parkRoots = parkRoots;
+    own.parkRoots = parkRoots;
     scene.add(this.ferrisWheel.group);
     this.drawnSpaces.register('castle', this.building.interiorRoot);
     this.drawnSpaces.register('hotel', this.hotel.hotelRoot);
@@ -1022,6 +1081,7 @@ export class World implements GameSystem {
     this.drawnSpaces.register('arcade', this.arcade.roomRoot);
     this.drawnSpaces.register('planetarium', this.planetarium.roomRoot);
     this.drawnSpaces.register('penguinHouse', this.penguinHouse.roomRoot);
+    yield;
     // **The park's solids are built now**, from every drawing where it was
     // built: the live game goes straight on to merge its static meshes into
     // batches (`batchParkStatics`), which takes each one out of the group it

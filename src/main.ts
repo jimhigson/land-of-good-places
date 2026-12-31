@@ -21,7 +21,7 @@ import { Vector3 } from 'three';
 // in front of a blank screen. A type import is erased, so the park's code is
 // now fetched and evaluated by {@link loadGame} at a moment of our choosing —
 // which is while a bus is on screen. See `boot/parkGeneration.ts`.
-import type { Game, GameOptions } from './Game';
+import type { Game, GameOptions, Park } from './Game';
 import { Engine } from './core/Engine';
 import { Loop } from './core/Loop';
 import { BusJourney } from './world/entrance/BusJourney';
@@ -34,7 +34,9 @@ import {
   OVERRUN_GENERATION_BUDGET_MS,
   ParkGeneration,
 } from './boot/parkGeneration';
+import { loadingDone, loadingReached, loadingStep, nextFrame, nextTask, type LoadingStep } from './boot/loadingBar';
 import { loadPrebuiltPark } from './boot/prebuiltPark';
+import type { Slices } from './core/slices';
 import { startRecording } from './core/blackBox';
 import { showBootFailure } from './ui/bootFailure';
 import { listenForFpsKey } from './ui/FpsCounter';
@@ -154,10 +156,8 @@ function boot(): void {
   const save = playableSave(loadSave());
   const deepLink = parseDeepLink(location.pathname, location.search) ?? undefined;
 
-  // Every branch below supplies its own full-screen backdrop immediately (the
-  // picker, the creator, or the park's own load cover), so the generic
-  // "building the garden…" splash card would only be a flash behind them.
-  splash?.classList.add('hidden');
+  // The splash stays up until there is something else to see: the picker, the
+  // creator, the bus or, last, the park (`boot/loadingBar.ts`).
 
   // The picker reloaded into this slot to play it, or to start a new game in
   // it: do what was asked rather than asking again. A deep link still rides
@@ -218,7 +218,8 @@ function boot(): void {
  * park is another seed cannot be built on this page — the same reason "start
  * again" has always reloaded. The reload carries a note (`reloadIntoSlot`) so
  * it goes straight into that game rather than asking again. A `?seed=` pin
- * builds the pinned park whichever slot is chosen, so it never reloads.
+ * builds the pinned park whichever slot is chosen, so it reloads only if
+ * another game is already begun ({@link beginAhead}).
  */
 function openSlotPicker(
   canvas: HTMLCanvasElement,
@@ -227,11 +228,13 @@ function openSlotPicker(
   slots: ReturnType<typeof loadSlots>,
 ): void {
   const here = activeSlot();
+  let asking = true;
   new SlotPicker(uiRoot, slots, slots.some((entry) => entry.slot === here && entry.save) ? here : null, {
     onResume: (slot) => {
+      asking = false;
       const save = playableSave(loadSave(slot));
       if (!save) return;
-      if (slot !== here && parkSeedSource() !== 'pinned') {
+      if (slot !== here && (aheadInStore || parkSeedSource() !== 'pinned')) {
         reloadIntoSlot({ slot, action: 'resume' });
         return;
       }
@@ -239,11 +242,27 @@ function openSlotPicker(
       continueGame(canvas, uiRoot, splash, save);
     },
     onNew: (slot) => {
+      asking = false;
       setActiveSlot(slot);
       startFresh(canvas, uiRoot, splash);
     },
     onDelete: (slot) => deleteSlot(slot),
   });
+  splash?.classList.add('hidden');
+  const save = playableSave(loadSave());
+  // The picker is drawn first.
+  if (save) void nextFrame().then(nextFrame).then(() => asking && beginAhead(canvas, save));
+}
+
+/** Begins {@link ahead}. */
+function beginAhead(canvas: HTMLCanvasElement, save: SaveFile): void {
+  // What a link asks for (`launchGame`) can change what the park is built from.
+  if ([...new URLSearchParams(location.search).keys()].some((asked) => asked !== 'seed')) return;
+  gameStore.hydrate(save);
+  saveFlags.hydrate(save.flags);
+  aheadInStore = true;
+  // The bus has a park of its own to build.
+  if (!arrivalIsDue()) ahead = openPark(new Engine(canvas), optionsFrom(save), true);
 }
 
 /**
@@ -971,10 +990,14 @@ function continueGame(
   saveFlags.hydrate(save.flags);
   if (deepLink?.kind === 'ride') grantRideCompanion();
   if (!deepLink) leaveSlotIntent({ slot: activeSlot(), action: 'resume' });
-  // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
-  const options: GameOptions =
-    save.place && placeIsInThisPark(save.place) && deepLink === undefined ? { startPlace: save.place } : {};
+  const options = deepLink === undefined ? optionsFrom(save) : {};
   launchGame(canvas, uiRoot, splash, options, deepLink);
+}
+
+/** A game carried on from `save`, where she left it. */
+function optionsFrom(save: SaveFile): GameOptions {
+  // Omitted rather than passed as undefined — `exactOptionalPropertyTypes`.
+  return save.place && placeIsInThisPark(save.place) ? { startPlace: save.place } : {};
 }
 
 /**
@@ -1052,6 +1075,11 @@ function startFresh(
     reloadIntoSlot({ slot: activeSlot(), action: 'new', ...(made ? { made } : {}) });
     return;
   }
+  // Another game is in this page already.
+  if (aheadInStore) {
+    reloadIntoSlot({ slot: activeSlot(), action: 'new' });
+    return;
+  }
   if (deepLink) {
     // `defaultCharacterChoice` includes the default pet and
     // `completeCharacterCreation` grants it following her, so a brand-new profile
@@ -1072,6 +1100,7 @@ function startFresh(
   if (made?.version === __APP_VERSION__) setOff(made.choice);
   else {
     new CharacterCreation(uiRoot, { onComplete: setOff });
+    splash?.classList.add('hidden');
     // What the creator needs is what the page asked for itself.
     if (document.readyState === 'complete') fetchTheRest();
     else window.addEventListener('load', fetchTheRest, { once: true });
@@ -1564,7 +1593,7 @@ function launchGame(
     grantDexShowcase(deepLink.all, deepLink.show === null ? deepLink.collect : [...deepLink.collect, deepLink.show]);
   }
 
-  const engine = new Engine(canvas);
+  const engine = ahead?.engine ?? new Engine(canvas);
   // Icons of things (`ui/thingIcon.ts`) draw on the park's own renderer from
   // here on, rather than holding a WebGL context of their own.
   useRendererForIcons(engine.renderer);
@@ -1605,20 +1634,15 @@ function launchGame(
     // the route already in the file is not worth keeping for the loading card
     // it would show.
     if (deepLink?.kind === 'arrive' && deepLink.beat !== undefined) {
-      // `boot()` hid the splash because a deep link normally has its own
-      // backdrop; this one has several seconds of park-building in front of it
-      // and nothing else to show, so put the card back. `finishLaunch` hides it
-      // again on the first rendered frame.
-      splash?.classList.remove('hidden');
-      finishLaunch(engine, uiRoot, splash, gameOptions, deepLink).catch(showBootFailure);
+      finishLaunch(engine, uiRoot, gameOptions, deepLink).catch(showBootFailure);
       return;
     }
     rideInThenPlay(engine, uiRoot, splash, gameOptions, () => {
-      finishLaunch(engine, uiRoot, splash, gameOptions, deepLink).catch(showBootFailure);
+      finishLaunch(engine, uiRoot, gameOptions, deepLink).catch(showBootFailure);
     });
     return;
   }
-  finishLaunch(engine, uiRoot, splash, gameOptions, deepLink).catch(showBootFailure);
+  finishLaunch(engine, uiRoot, gameOptions, deepLink).catch(showBootFailure);
 }
 
 /**
@@ -1733,17 +1757,27 @@ function rideInThenPlay(
   // Built the moment the park is, because it needs that park's scene and
   // camera. Null until then, which is also `shouldWarmShaders`'s answer.
   let warmup: ShaderWarmup | null = null;
+  let GameClass: Awaited<ReturnType<typeof loadGame>> | null = null;
+  /** The park while it is being built. */
+  let building: Slices<Park> | null = null;
 
-  const finish = (): void => {
-    if (done) return;
-    done = true;
+  const leave = (): void => {
     loop.stop();
     skip.dispose();
     title.dispose();
     wait.dispose();
     words.dispose();
     journey.dispose();
+  };
+  const finish = (): void => {
+    if (done) return;
+    done = true;
+    leave();
     handOver();
+  };
+  const failed = (error: unknown): void => {
+    leave();
+    showBootFailure(error);
   };
 
   skip.onPress(() => {
@@ -1802,13 +1836,7 @@ function rideInThenPlay(
       // for a `ready` that will never come — see `showBootFailure`.
       const problem = generation.failed;
       if (problem) {
-        loop.stop();
-        skip.dispose();
-        title.dispose();
-        wait.dispose();
-        words.dispose();
-        journey.dispose();
-        showBootFailure(problem);
+        failed(problem);
         return;
       }
     }
@@ -1826,8 +1854,33 @@ function rideInThenPlay(
       // Already fetched and evaluated by the generation above, so this settles
       // on the next frame rather than going to the network.
       void loadGame()
-        .then((GameClass) => {
-          handOverGame = new GameClass(engine, uiRoot, options);
+        .then((module) => {
+          GameClass = module;
+          building = GameClass.parkInSlices(engine, options);
+        })
+        // **Without this the ride has no bottom.** The generation-failure path
+        // above covers a park that cannot be *solved*; this covers the chunk
+        // failing to load, and {@link failed} is the constructor throwing too.
+        // Neither of those sets `generation.failed`. Every escape route is downstream of
+        // `noteParkReady()`: the skip is only shown there, `skipOffered` reads
+        // `parkReady`, and `shouldBuildPark()` will not fire twice because
+        // `parkStartedOnFrame` is already set. So a rejection here left the bus
+        // idling at the gate for ever with no skip, no error and no retry —
+        // the one way a first-run player could genuinely be stuck, and the
+        // exact shape of the thing Jim reported seeing.
+        .catch(failed);
+    }
+
+    // The park itself, a share of a frame at a time: built in one go, the bus
+    // stood still for it, 2 s on a Mac and 9 s on one four times slower.
+    if (building && GameClass) {
+      const until = performance.now() + director.overrunAwareBudgetMs(BUILD_BUDGET_MS, OVERRUN_BUILD_BUDGET_MS);
+      try {
+        while (building && performance.now() < until) {
+          const part = building.next();
+          if (!part.done) continue;
+          building = null;
+          handOverGame = new GameClass(engine, uiRoot, options, part.value);
           // **The completion signal, and there is only one.** A park object in
           // hand — not a timer that hopes to match how long one takes to build.
           director.noteParkReady();
@@ -1843,26 +1896,11 @@ function rideInThenPlay(
           // counts are part of every program's key.
           warmup = handOverGame.parkWarmup;
           skip.show();
-        })
-        // **Without this the ride has no bottom.** The generation-failure path
-        // above covers a park that cannot be *solved*; this covers the chunk
-        // failing to load and the constructor throwing, and neither of those
-        // sets `generation.failed`. Every escape route is downstream of
-        // `noteParkReady()`: the skip is only shown here, `skipOffered` reads
-        // `parkReady`, and `shouldBuildPark()` will not fire twice because
-        // `parkStartedOnFrame` is already set. So a rejection here left the bus
-        // idling at the gate for ever with no skip, no error and no retry —
-        // the one way a first-run player could genuinely be stuck, and the
-        // exact shape of the thing Jim reported seeing.
-        .catch((error: unknown) => {
-          loop.stop();
-          skip.dispose();
-          title.dispose();
-          wait.dispose();
-          words.dispose();
-          journey.dispose();
-          showBootFailure(error);
-        });
+        }
+      } catch (error) {
+        failed(error);
+        return;
+      }
     }
 
     // **The park's shader programs, a few milliseconds at a time.**
@@ -1911,17 +1949,18 @@ function rideInThenPlay(
 /** The park, once there is one — built by {@link rideInThenPlay} or here. */
 let handOverGame: Game | null = null;
 
-async function finishLaunch(
-  engine: Engine,
-  uiRoot: HTMLElement,
-  splash: HTMLElement | null,
-  gameOptions: GameOptions,
-  deepLink?: DeepLink,
-): Promise<void> {
-  // Free when the ride has already loaded it; the full four seconds of
-  // module-scope solving when nothing has — a continued save, a ride deep link,
-  // `/view` or `/spawn`, none of which play an arrival. Those are exactly the paths that
-  // paid it before this change too, so none of them got slower.
+/** How many parts {@link Game.parkInSlices} comes in, near enough, for the bar. */
+const PARK_PARTS = 55;
+/** The rest of the bar's share for the park is for the game made with it. */
+const PARK_AT_MOST = 0.85;
+/** Of a frame, for building the park behind something else: the bus or the slot picker; and once the bus only waits for it. */
+const BUILD_BUDGET_MS = 12;
+const OVERRUN_BUILD_BUDGET_MS = 24;
+/** The park is built for this long at a time behind the loading bar. */
+const BUILD_AT_A_TIME_MS = 40;
+
+/** Fetches the game and all that the park is built with, for a game with `options`. */
+async function loadForPark(options: GameOptions): Promise<Awaited<ReturnType<typeof loadGame>>> {
   // The prebuilt park first (`boot/prebuiltPark.ts`): `new Game` forces the
   // plan, and the plan's driver reads the offered file once, when it starts.
   // Already settled when the ride built the park; on a continued save, a deep
@@ -1936,7 +1975,7 @@ async function finishLaunch(
   // #799), so her line is whole on the first frame; one that will not load
   // joins her line when it does (`Parade.joinOnceLoaded`).
   const preload = new Set([
-    ...interiorsToPreload(gameOptions.startPlace?.space, location.pathname),
+    ...interiorsToPreload(options.startPlace?.space, location.pathname),
     ...ownedLazyBodies(gameStore.get()),
     // The pets' clothes, if one of hers has chosen any, so it is dressed on
     // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
@@ -1950,12 +1989,96 @@ async function finishLaunch(
       part.load().catch((error: unknown) => console.error(`Land of Good Places: ${part.name} failed to load`, error)),
     ),
   ]);
+  return GameClass;
+}
+
+/** A park on its way, and what a game is made of it with. */
+interface Opening {
+  readonly engine: Engine;
+  readonly park: Promise<readonly [GameClass: Awaited<ReturnType<typeof loadGame>>, park: Park]>;
+  /** Behind something she is using, a little each frame, until this is called: then the loading bar is up, and all the time is its. */
+  hurry(): Promise<void>;
+}
+
+/**
+ * The game she most likely carries on, begun while she is asked which: the wait
+ * after she presses is what is left of it. Only its park: her own game makes the
+ * page anew, and she is still using it.
+ */
+let ahead: Opening | null = null;
+/** Whether the game asked about is already in this page's store, for {@link ahead}. */
+let aheadInStore = false;
+
+/** Fetches what the park is built with and builds it a part at a time. `quietly`: see {@link Opening.hurry}. */
+function openPark(engine: Engine, options: GameOptions, quietly: boolean): Opening {
+  let step: LoadingStep = 'game';
+  let built = 0;
+  /** How much of the park was built before the bar was up. */
+  let before = 0;
+  const next = async (to: LoadingStep): Promise<void> => {
+    step = to;
+    if (!quietly) await loadingStep(to);
+  };
+  const open = async (): Promise<readonly [Awaited<ReturnType<typeof loadGame>>, Park]> => {
+    await next('game');
+    const GameClass = await loadForPark(options);
+    await next('park');
+    const work = GameClass.parkInSlices(engine, options);
+    let from = performance.now();
+    for (let parts = 1; ; parts += 1) {
+      const part = work.next();
+      if (part.done) return [GameClass, part.value];
+      built = Math.min(parts / PARK_PARTS, PARK_AT_MOST);
+      if (!quietly) loadingReached((built - before) / (1 - before));
+      if (performance.now() - from < (quietly ? BUILD_BUDGET_MS : BUILD_AT_A_TIME_MS)) continue;
+      await (quietly ? nextFrame() : nextTask());
+      from = performance.now();
+    }
+  };
+  const park = open();
+  // Said when it is waited for.
+  park.catch(() => undefined);
+  return {
+    engine,
+    park,
+    hurry: () => {
+      quietly = false;
+      before = built;
+      return loadingStep(step, built);
+    },
+  };
+}
+
+/** Shows the bar how far the first frames have got, each frame until they are drawn. */
+function countFrames(game: Game): void {
+  if (!game.revealHold.holding) return;
+  loadingReached(game.madeReady);
+  requestAnimationFrame(() => countFrames(game));
+}
+
+async function finishLaunch(
+  engine: Engine,
+  uiRoot: HTMLElement,
+  gameOptions: GameOptions,
+  deepLink?: DeepLink,
+): Promise<void> {
   // Built behind the bus — and its programs compiled there (`ShaderWarmup`),
   // and her route lattice laid there — or built just now, with nothing
   // compiled or laid at all.
   const rodeIn = handOverGame !== null;
-  const game = handOverGame ?? new GameClass(engine, uiRoot, gameOptions);
-  handOverGame = null;
+  let game: Game;
+  if (handOverGame) {
+    await loadForPark(gameOptions);
+    game = handOverGame;
+  } else {
+    const opening = ahead ?? openPark(engine, gameOptions, false);
+    if (ahead) await ahead.hurry();
+    const [GameClass, park] = await opening.park;
+    // Its note of which game this is was left after it had loaded.
+    dropSlotIntent();
+    game = new GameClass(engine, uiRoot, gameOptions, park);
+  }
+  handOverGame = ahead = null;
   // **No finished bus ride, so the first frames are held back until the view
   // she starts in is warm — and, in the park, the whole park**
   // (`core/viewWarmup.ts`, `Game.parkWarmup`). A continued save or a deep
@@ -1969,6 +2092,8 @@ async function finishLaunch(
   // After the bus too, now: the warm-up's last step is a draw of the whole
   // park, which needs a frame that paints the real picture over it.
   const held = !(rodeIn && game.parkWarmup.ready && iconWarmPending() === 0);
+  // Got off the bus before all but that draw was done: the splash again, not a bus that stands still.
+  if (rodeIn && !(game.parkWarmup.readyToDraw && iconWarmPending() === 0)) await loadingStep('frames');
   const firstFramesWarm = held ? game.holdFirstFrames() : Promise.resolve();
   // Whether or not a ride hid it (see `rideInThenPlay`), the park's HUD is the
   // park's, and the park is what is about to be on screen.
@@ -2305,7 +2430,11 @@ async function finishLaunch(
   // above draw anything, so nothing on screen waits on it. The bus ride lays
   // it behind the bus a slice a frame and is left exactly as it was. See
   // `Game.layNavigationNow`.
-  if (!rodeIn) game.layNavigationNow();
+  if (!rodeIn) {
+    game.layNavigationNow();
+    void loadingStep('frames');
+  }
+  if (held) countFrames(game);
 
   // Unmissable red "DEV" watermark — never present in a production build.
   DevBadge.mountIfDev(uiRoot);
@@ -2315,7 +2444,7 @@ async function finishLaunch(
   void firstFramesWarm.then(() => {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        splash?.classList.add('hidden');
+        loadingDone();
         markPlaying(game);
       });
     });

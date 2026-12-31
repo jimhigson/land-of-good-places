@@ -7,6 +7,7 @@ import { startScreenLoop } from './core/input/screenLoop';
 import { setupUpdateGate } from './updateGateSetup';
 import { pathThisBuildAnswers } from './deepLinkPaths';
 import { loadFarShapes } from './boot/farShapesFile';
+import { loadingStep } from './boot/loadingBar';
 import { loadPrebuiltPark } from './boot/prebuiltPark';
 import { takeCrash } from './core/blackBox';
 import { showBootFailure } from './ui/bootFailure';
@@ -39,6 +40,7 @@ import { parkSeedAsked } from './world/parkSeedPool';
  *    `ParkUnavailable` card is shown instead, before the character creator or
  *    anything else she could put work into.
  */
+void loadingStep('page');
 startScreenLoop();
 // A link this build does not answer is a newer build's: wait longer for it.
 const updates = setupUpdateGate({ linkUnanswered: !pathThisBuildAnswers(location.pathname) });

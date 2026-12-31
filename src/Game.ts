@@ -120,7 +120,7 @@ import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold, type ViewWarmup } from './core/viewWarmup';
 import { ShaderWarmup } from './boot/shaderWarmup';
 import { Arrivals } from './core/arrivals';
-import { runSlices } from './core/slices';
+import { atOnce, runSlices, type Slices } from './core/slices';
 import { stonesToCome } from './world/train/bridges';
 import { CheckClock, checkClockRequested } from './core/checkClock';
 import { lazyPartsFetching, watchLazyParts } from './world/LazyPart';
@@ -354,6 +354,48 @@ const NO_ZONES: readonly InteractZone[] = [];
  */
 const ITEM_CULL = chunkPart<typeof import('./world/itemCull')>('item culling', 'src/world/itemCull.ts', () => import('./world/itemCull'));
 
+/** What {@link buildPark} makes: the park, with what it is built with. */
+export interface Park {
+  readonly world: World;
+  readonly camera: IsoCamera;
+  readonly sky: Sky;
+  /** Empty until there is a {@link Game} to answer: nothing in the park calls one before its first frame. */
+  readonly controls: InteriorControls;
+}
+
+/** **The park itself**, a part at a time: most of the work of a {@link Game}. */
+function* buildPark(engine: Engine, options: GameOptions): Slices<Park> {
+  const camera = new IsoCamera();
+  const sky = new Sky(WEATHER_PART.loaded?.SKY_BOW);
+  sky.loadStars().catch((error: unknown) => console.error('Land of Good Places: the stars did not load.', error));
+  // The building needs a way to move the camera, the clock and the screen
+  // wipe when a child walks through its front door into its own space. It is
+  // handed one rather than reaching up into the game.
+  const controls = {} as InteriorControls;
+  // `arriveByBus` is threaded in rather than read from the flag in here, so
+  // there is one owner of "is the bus coming?" and `Entrance` is it. Built
+  // conditionally rather than spread, because `exactOptionalPropertyTypes`
+  // forbids handing an optional property an explicit `undefined`.
+  const worldOptions: WorldOptions = options.arriveByBus === undefined ? {} : { entrance: { arriveByBus: options.arriveByBus } };
+  let building: Slices<void> | null = null;
+  // The camera goes in too: NPC name labels are screen-space, so the crowd needs it.
+  const world = new World(engine.scene, sky, controls, camera, worldOptions, (work) => (building = work));
+  if (building) yield* building as Slices<void>;
+  yield;
+  world.letSnowSettle();
+  yield;
+  // Everything above is placed: the props that never move again stop being
+  // re-derived every frame (`world/parkStatics.ts`, 120 fps plan step 13).
+  freezeParkStatics(world);
+  yield;
+  // …and the ones that share a material are drawn a tile at a time rather
+  // than a mesh at a time (`world/parkStatics.ts`, step 14). `?staticBatch=0`
+  // leaves them drawing themselves, for comparing the two pictures.
+  if (staticBatchRequested()) batchParkStatics(world);
+  yield;
+  return { world, camera, sky, controls };
+}
+
 /**
  * Wires everything together and owns the frame.
  *
@@ -469,6 +511,8 @@ export class Game {
   private steerFresh: ScreenPoint | null = null;
   private readonly frameContext: MutableFrameContext;
   private started = false;
+  /** Pictures made behind a cover so far. */
+  private iconsMade = 0;
 
   /**
    * How fast the world runs: real time, except while a long tapped journey
@@ -551,6 +595,9 @@ export class Game {
 
   private readonly uiRoot: HTMLElement;
 
+  /** The park for a game to be, a part at a time, so that what covers it can go on moving. */
+  static readonly parkInSlices = buildPark;
+
   constructor(
     /**
      * The renderer, the scene and the canvas sizing — built by the **caller**,
@@ -571,41 +618,17 @@ export class Game {
     // after the constructor has returned.
     uiRoot: HTMLElement,
     options: GameOptions = {},
+    // The park, built beforehand a part at a time ({@link parkInSlices}), or all of it now.
+    park: Park = atOnce(buildPark(engine, options)),
   ) {
     this.uiRoot = uiRoot;
     this.engine = engine;
     const canvas = engine.canvas;
-    this.camera = new IsoCamera();
+    this.camera = park.camera;
     this.input = new InputSystem();
-    this.sky = new Sky(WEATHER_PART.loaded?.SKY_BOW);
-    this.sky.loadStars().catch((error: unknown) => console.error('Land of Good Places: the stars did not load.', error));
-
-    // The building needs a way to move the camera, the clock and the screen
-    // wipe when a child walks through its front door into its own space. It is
-    // handed one rather than reaching up in here; the closures are only ever
-    // called from a frame, long after everything below is built. The camera
-    // goes in too: NPC name labels are screen-space, so the crowd needs it.
-    // `arriveByBus` is threaded in rather than read from the flag in here, so
-    // there is one owner of "is the bus coming?" and `Entrance` is it. Built
-    // conditionally rather than spread, because `exactOptionalPropertyTypes`
-    // forbids handing an optional property an explicit `undefined`.
-    const worldOptions: WorldOptions =
-      options.arriveByBus === undefined ? {} : { entrance: { arriveByBus: options.arriveByBus } };
-    this.world = new World(
-      this.engine.scene,
-      this.sky,
-      this.interiorControls(),
-      this.camera,
-      worldOptions,
-    );
-    this.world.letSnowSettle();
-    // Everything above is placed: the props that never move again stop being
-    // re-derived every frame (`world/parkStatics.ts`, 120 fps plan step 13).
-    freezeParkStatics(this.world);
-    // …and the ones that share a material are drawn a tile at a time rather
-    // than a mesh at a time (`world/parkStatics.ts`, step 14). `?staticBatch=0`
-    // leaves them drawing themselves, for comparing the two pictures.
-    if (staticBatchRequested()) batchParkStatics(this.world);
+    this.sky = park.sky;
+    this.world = park.world;
+    Object.assign(park.controls, this.interiorControls());
     // The live game takes every space she is not in out of the scene graph
     // (120 fps plan, step 2). Here rather than in `World`, on purpose: a
     // headless `World` built by a check keeps the one graph it always had —
@@ -1331,14 +1354,14 @@ export class Game {
     queueIconWarm([...chipThings(this.world.interactZones()), ...companionThings()]);
     // And every child's face on the map, for the same reason.
     queuePictureWarm(this.parkMap.faceJobs());
-    let iconsMade = 0;
     let iconsAskedFor = false;
+    const iconsMade = (): number => this.iconsMade;
     this.revealHold.setWork({
       get pending() {
         return !parkWarmup.ready || iconWarmPending() > 0;
       },
       get progress() {
-        return parkWarmup.workDone + iconsMade;
+        return parkWarmup.workDone + iconsMade();
       },
       // Behind a cover the frame shows nothing new, so it may take a long
       // share — but only where the park is what is behind it, lit as the
@@ -1353,7 +1376,7 @@ export class Game {
         // The pictures need no park lighting, so any cover will do for them.
         const before = iconWarmPending();
         const more = warmIcons(HELD_WARMUP_BUDGET_MS);
-        iconsMade += before - iconWarmPending();
+        this.iconsMade += before - iconWarmPending();
         return !more;
       },
       // …and its last step, every pipeline built by drawing the whole park
@@ -4917,6 +4940,14 @@ export class Game {
   holdFirstFrames(): Promise<void> {
     this.perfFirstFramesHeld = true;
     return this.revealHold.request('boot');
+  }
+
+  /** How much of what the first frames wait for is made, 0 to 1 — for the loading bar. */
+  get madeReady(): number {
+    const { done, remaining } = this.parkWarmup.progress;
+    const programs = this.parkWarmup.readyToDraw ? 1 : 0.8 * (done / Math.max(1, done + remaining));
+    const pictures = this.iconsMade / Math.max(1, this.iconsMade + iconWarmPending());
+    return 0.95 * (0.65 * programs + 0.35 * pictures);
   }
 
   private draw(camera: Camera): void {

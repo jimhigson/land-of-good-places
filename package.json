@@ -269,7 +269,7 @@
     "check:shard-26": "pnpm run check:served-selfie-wheel && pnpm run check:served-invite-pets",
     "check:shard-27": "pnpm run check:served-selfie-sights && pnpm run check:served-finds-fly",
     "check:shard-28": "pnpm run check:served-selfie-rides && pnpm run check:served-late-parts && pnpm run check:served-late-held",
-    "check:shard-29": "pnpm run check:served-selfie-flash && pnpm run check:penguin-suit && pnpm run check:penguin-house && pnpm run check:served-selfie-page",
+    "check:shard-29": "pnpm run check:served-selfie-flash && pnpm run check:served-loading-bar && pnpm run check:penguin-suit && pnpm run check:penguin-house && pnpm run check:served-selfie-page",
     "check:served-walking": "pnpm run with-dev-server pnpm run check:walking",
     "check:served-camera-framing": "CHECK_CAMERA_FRAMING_ONLY=desktop pnpm run with-dev-server pnpm run check:camera-framing",
     "check:served-camera-framing-iphone": "CHECK_CAMERA_FRAMING_ONLY=iphone pnpm run with-dev-server pnpm run check:camera-framing",
@@ -396,7 +396,9 @@
     "check:icicles": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-icicles.mts",
     "sculpt:icicles": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/build-icicles.mts",
     "check:tower-windows": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-tower-windows.mts",
-    "check:served-tower-windows": "pnpm run with-dev-server pnpm run check:tower-windows"
+    "check:served-tower-windows": "pnpm run with-dev-server pnpm run check:tower-windows",
+    "check:loading-bar": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-loading-bar.mts",
+    "check:served-loading-bar": "pnpm run with-dev-server pnpm run check:loading-bar"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
