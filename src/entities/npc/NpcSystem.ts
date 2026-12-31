@@ -19,7 +19,7 @@ import { Rng, TAU } from '../../core/mathUtils';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { Physics } from '../../physics/Physics';
-import { CAMERA_FACING_YAW, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
 import type { OnTheLine } from '../../world/train/ParkTrain';
 import { trainService, type TrainPassenger } from '../../world/train/service';
 import { terrainHeight } from '../../world/terrain';
@@ -196,6 +196,8 @@ const JETPACK_SHARE = 0.05;
 const FEWEST_JETPACKS = 2;
 /** How far in front of her `/jetpacks` and `/together` put two of them, metres. */
 const SHOWN_FROM = 4.5;
+/** …and how far round them she is from the camera's side, radians. */
+const SHOWN_ROUND = Math.PI + 0.7;
 
 /**
  * **A child's personal space**: closer than this and two children step aside
@@ -1182,33 +1184,40 @@ export class NpcSystem implements GameSystem {
     if (!air || !first || !other) return false;
     air.beginFrame(Infinity);
     const sky = new OpenSky(air, physics, grid, PARK_FLY_CEILING);
-    const away = CAMERA_FACING_YAW + Math.PI;
-    for (const place of this.planner.destinationsIn(SPACE_GARDEN)) {
-      if (place.space !== SPACE_GARDEN) continue;
-      sky.look(place.x, place.z, 2, away + Math.PI / 2);
-      while (sky.state === 'looking') sky.step();
-      if (sky.state !== 'ready') continue;
-      const x = sky.x + Math.sin(CAMERA_FACING_YAW) * SHOWN_FROM;
-      const z = sky.z + Math.cos(CAMERA_FACING_YAW) * SHOWN_FROM;
-      // Open for her too, and nothing in the camera's way.
-      if (!physics.groundClear(x, z, PLAYER_RADIUS, KID_HEIGHT)) continue;
-      let hidden = false;
-      for (let out = 0; out < SHOWN_FROM * 3; out += 2) hidden ||= (air.topNear(sky.x + Math.sin(CAMERA_FACING_YAW) * out, sky.z + Math.cos(CAMERA_FACING_YAW) * out, 1) ?? 0) > 1.5;
-      if (hidden) continue;
-      stand(x, z, away);
-      for (const [i, one] of two.entries()) {
-        const side = APART * (i - 0.5);
-        const atX = sky.x + sky.facingZ * side;
-        const atZ = sky.z - sky.facingX * side;
-        one.character.setDown(atX, terrainHeight(atX, atZ), atZ);
+    const toX = Math.sin(CAMERA_FACING_YAW);
+    const toZ = Math.cos(CAMERA_FACING_YAW);
+    // Behind them from the camera, and to one side: they go up past her on the screen, and she hides neither.
+    const herX = Math.sin(CAMERA_FACING_YAW + SHOWN_ROUND) * SHOWN_FROM;
+    const herZ = Math.cos(CAMERA_FACING_YAW + SHOWN_ROUND) * SHOWN_FROM;
+    const places = this.planner.destinationsIn(SPACE_GARDEN).filter((place) => place.space === SPACE_GARDEN);
+    // Where the least stands between them and the camera, and her with them.
+    let best: { readonly x: number; readonly z: number; readonly facingX: number; readonly facingZ: number; readonly near: Attraction } | null = null;
+    let least = Infinity;
+    for (const near of places) {
+      for (const beyond of [0, 9, 18]) {
+        sky.look(near.x, near.z, 2, CAMERA_FACING_YAW, beyond);
+        while (sky.state === 'looking') sky.step();
+        if (sky.state !== 'ready' || !physics.groundClear(sky.x + herX, sky.z + herZ, PLAYER_RADIUS, KID_HEIGHT)) continue;
+        let hides = 0;
+        for (let out = 0; out < 24; out += 2) hides = Math.max(hides, (air.topNear(sky.x + toX * out, sky.z + toZ * out, 1) ?? 0) - Math.max(0, out - SHOWN_FROM) * Math.tan((CAMERA_PITCH_DEGREES * Math.PI) / 180));
+        if (hides >= least) continue;
+        least = hides;
+        best = { x: sky.x, z: sky.z, facingX: sky.facingX, facingZ: sky.facingZ, near };
       }
-      const far = this.planner.destinationsIn(SPACE_GARDEN).filter((to) => to.space === SPACE_GARDEN && to !== place);
-      const goal = byAir ? outdoorAttraction('jetpack:sky', sky.x, sky.z, terrainHeight(sky.x, sky.z)) : far[0];
-      if (!goal) return false;
-      this.outings.begin(two, goal, byAir, byAir);
-      return true;
     }
-    return false;
+    if (!best) return false;
+    const { x, z, facingX, facingZ, near } = best;
+    stand(x + herX, z + herZ, CAMERA_FACING_YAW + SHOWN_ROUND + Math.PI);
+    for (const [i, one] of two.entries()) {
+      const side = APART * (i - 0.5);
+      const atX = x + facingZ * side;
+      const atZ = z - facingX * side;
+      one.character.setDown(atX, terrainHeight(atX, atZ), atZ);
+    }
+    const goal = byAir ? outdoorAttraction('jetpack:sky', x, z, terrainHeight(x, z)) : places.find((to) => to !== near && !this.outings.nearerOnFoot(first.character.position, to));
+    if (!goal) return false;
+    this.outings.begin(two, goal, byAir, byAir);
+    return true;
   }
 
   /**

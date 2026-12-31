@@ -32,6 +32,10 @@ const PLAINER_AFTER_DRAWN = 300;
 /** How often a flight goes right round by somewhere else first, or by two. */
 const GOES_ROUND = 0.75;
 const GOES_ROUND_BY_TWO = 0.4;
+/** Nearer than this, metres, it is a round trip: out this far, by these — how far round from the way out, and how much of the way. */
+const ROUND_TRIP = 12;
+const LOOPS_OUT = [22, 70] as const;
+const LOOP = [[-0.9, 0.7], [-0.3, 1.1], [0.3, 1.1], [0.9, 0.7]] as const;
 /** No shorter than this, metres, while there is another way: it is for the flying as much as the getting there. */
 const WORTH_IT = 75;
 /** Somewhere else is at least this far inside the park's edge, metres. */
@@ -166,7 +170,16 @@ export class FlightPath {
       const plain = this.lookedAt > PLAINER_AFTER || this.drawn > PLAINER_AFTER_DRAWN;
       via.length = 0;
       via.push(from);
-      if (!plain && rng.chance(GOES_ROUND)) {
+      if (Math.hypot(dx, dz) < ROUND_TRIP) {
+        // Up and round and down where she was: a loop out to one side.
+        const out = rng.range(...LOOPS_OUT);
+        const way = rng.range(0, Math.PI * 2);
+        const turns = rng.chance(0.5) ? 1 : -1;
+        for (const [round, far] of LOOP) {
+          const reach = out * far * rng.range(0.8, 1.25);
+          via.push({ x: from.x + Math.sin(way + round * turns) * reach, z: from.z + Math.cos(way + round * turns) * reach });
+        }
+      } else if (!plain && rng.chance(GOES_ROUND)) {
         const { minX, maxX, minZ, maxZ } = this.boundary.extent;
         const places = rng.chance(GOES_ROUND_BY_TWO) ? 2 : 1;
         for (let k = 0; k < places; k += 1) via.push({ x: rng.range(minX, maxX), z: rng.range(minZ, maxZ) });

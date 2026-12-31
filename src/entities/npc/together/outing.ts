@@ -73,6 +73,8 @@ const LANDS_ELSEWHERE_BY = 6;
 /** Another flyer this near along the ground and this near in height, metres, and one of them goes over. */
 const NEAR_IN_THE_AIR = 8;
 const LEVEL_WITH = 3.4;
+/** Before a flight for the flight's own sake, seconds: whoever came to watch is looking by then. */
+const READY_IN = 2.5;
 /** How long they stay and talk when they get there, seconds. */
 const TALKS_FOR = [2.5, 6] as const;
 
@@ -331,6 +333,7 @@ export class Outing {
 
   private gather(behind: number): void {
     if (this.byAir) {
+      if (this.roundTrip && this.since < READY_IN) return;
       if (!this.roundTrip && this.world.nearerOnFoot(this.at, this.goal)) {
         if (this.members.length > 1) this.setOutOnFoot();
         else this.end();
