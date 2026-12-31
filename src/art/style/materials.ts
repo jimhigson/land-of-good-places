@@ -404,12 +404,14 @@ const FUR_RAMP = [0.17, 0.2, 0.26, 0.36, 0.52, 0.72, 0.86, 0.93, 0.97, 1.0] as c
 export const furTufts = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? '')).get('fur') !== 'blended';
 /** Which of {@link FUR_RAMP}'s shades are bands: few enough that a tuft of one shows on the next. */
 const FUR_BANDS = [0, 0, 2, 2, 4, 4, 6, 6, 9, 9] as const;
+/** Her bands where the sun's shadow is one of them (`core/oneLight.ts`): lighter at the dark end, or the shade of a tree makes her stripes an army lorry's. */
+const FUR_IN_ONE = [0.5, 0.5, 0.62, 0.62, 0.75, 0.75, 0.88, 0.88, 1, 1] as const;
 
 let furRampTexture: DataTexture | null = null;
 
 function furRamp(): DataTexture {
   if (furRampTexture) return furRampTexture;
-  const texture = new DataTexture(Uint8Array.from(FUR_RAMP, (step, i) => Math.round((furTufts ? FUR_RAMP[FUR_BANDS[i]!]! : step) * 255)), FUR_RAMP.length, 1, RedFormat, UnsignedByteType);
+  const texture = new DataTexture(Uint8Array.from(FUR_RAMP, (step, i) => Math.round((furTufts ? (oneLook ? FUR_IN_ONE[i]! : FUR_RAMP[FUR_BANDS[i]!]!) : step) * 255)), FUR_RAMP.length, 1, RedFormat, UnsignedByteType);
   texture.minFilter = texture.magFilter = furTufts ? NearestFilter : LinearFilter;
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
