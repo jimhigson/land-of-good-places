@@ -50,20 +50,20 @@ interface Eaves {
 }
 export const EAVES: readonly Eaves[] = [
   // The library's porch: under the cornice, but for its name, and between the columns.
-  { on: /^shell-entablature$/, longest: 0.8, bare: 3.4 },
-  { on: /^shell-entablature$/, longest: 0.8, within: 0.32, bare: 1.3 },
-  { on: /^station-canopy$/, longest: 0.8 },
-  // The arcade's awning, and the edge of its roof, short and at its ends, so that they hang before none of its lights.
-  { on: /^arcade-exterior-body$/, longest: 0.8, over: 4.6 },
-  { on: /^arcade-exterior-body$/, longest: 0.5, over: 8.3, within: 1.4, bare: 3.8, head: UNDER_A_PLATFORM },
+  { on: /^shell-entablature$/, longest: 1.6, bare: 3.4 },
+  { on: /^shell-entablature$/, longest: 1.6, within: 0.32, bare: 1.3 },
+  { on: /^station-canopy$/, longest: 1.6 },
+  // The arcade's awning, but for its door, and the edge of its roof, short and at its ends, so that they hang before none of its lights.
+  { on: /^arcade-exterior-body$/, longest: 1.6, over: 4.6, bare: 1.7 },
+  { on: /^arcade-exterior-body$/, longest: 1, over: 8.3, within: 1.4, bare: 3.8, head: UNDER_A_PLATFORM },
   // The platforms she climbs to.
-  { on: /deck$|stairs |station-(landing|platform|bridge)|steps-platform/, longest: 0.6, head: UNDER_A_PLATFORM },
+  { on: /deck$|stairs |station-(landing|platform|bridge)|steps-platform/, longest: 1.2, head: UNDER_A_PLATFORM },
 ];
 
 /** No use under this. */
-const SHORTEST = 0.12;
+const SHORTEST = 0.2;
 /** In from the edge, so that they end inside it. */
-const INSET = 0.14;
+const INSET = 0.27;
 /** Farther from her than this they are not drawn. */
 const NEAR = 60;
 /** They begin when so much snow lies, and so come and go a little after it. */
@@ -141,37 +141,49 @@ export function* placeIcicles(parts: readonly Mesh[], physics: Physics): Generat
         return null;
       };
       const across = (alongX ? X : Z).clone().transformDirection(matrixWorld);
-      let t = from + 0.1 + random() * 0.4;
+      // A short eave, a station's, would hardly show any with gaps in it.
+      const short = to - from < 5;
+      let t = from + 0.1 + (short ? 0 : random() * 0.4);
       let left = 2 + Math.floor(random() * 3);
-      while (t + 0.8 < to) {
+      while (t + 0.7 < to) {
         yield null;
-        const wide = 0.8 + random() * 0.6;
-        const at = t + wide / 2;
-        const long = eaves.longest * (0.4 + 0.6 * random());
+        const most = short ? (to - from - 0.2) / 2 : 1.6 + random() * 1.2;
+        const long = eaves.longest * (short ? 0.6 + 0.4 * random() : 0.4 + 0.6 * random());
         const flip = random() < 0.5 ? 1 : -1;
-        const deep = 0.8 + random() * 0.2;
-        // If there is no place for it here, there may be a little further on.
-        t += 0.25;
-        if (at + wide / 2 > to || Math.abs(at - middle) < (eaves.bare ?? 0) + wide / 2) continue;
-        const place = eave(at);
-        const ends = [eave(at - wide * 0.45), eave(at + wide * 0.45)];
-        if (!place || ends.some((end) => !end || Math.abs(end.clone().sub(place).dot(up)) > 0.08)) continue;
-        const sky = upFor(place.x, place.y, place.z);
-        // The least room under any of it.
-        let room = 30;
-        for (const [a, b] of [[0, 0], [-0.4, 0], [0.4, 0], [0, 0.15]] as const) {
-          const start = place.clone().addScaledVector(across, a * wide).addScaledVector(out, b * deep).addScaledVector(sky, -0.12);
-          room = Math.min(room, (physics.stillBelow(start.x, start.y, start.z, -sky.x, -sky.y, -sky.z, 30) ?? 0) + 0.12);
+        const deep = 1.6 + random() * 0.4;
+        // As wide as there is an edge and room for. If there is none here, there may be a little further on.
+        let place: Vector3 | null = null;
+        let wide = most;
+        let room = 0;
+        let full = 0;
+        for (const share of [1, 0.75, 0.5]) {
+          wide = most * share;
+          const at = t + wide / 2;
+          if (at + wide / 2 > to || Math.abs(at - middle) < (eaves.bare ?? 0) + wide / 2) continue;
+          const here = eave(at);
+          if (!here || [eave(at - wide * 0.45), eave(at + wide * 0.45)].some((end) => !end || Math.abs(end.clone().sub(here).dot(up)) > 0.08)) continue;
+          // The least room under any of it.
+          const sky = upFor(here.x, here.y, here.z);
+          room = 30;
+          for (const [a, b] of [[0, 0], [-0.4, 0], [0.4, 0], [0, 0.15]] as const) {
+            const start = here.clone().addScaledVector(across, a * wide).addScaledVector(out, b * deep).addScaledVector(sky, -0.12);
+            room = Math.min(room, (physics.stillBelow(start.x, start.y, start.z, -sky.x, -sky.y, -sky.z, 30) ?? 0) + 0.12);
+          }
+          full = Math.min(long, room - (eaves.head ?? HEADROOM));
+          if (full < SHORTEST) continue;
+          place = here;
+          break;
         }
-        const full = Math.min(long, room - (eaves.head ?? HEADROOM));
-        if (full < SHORTEST) continue;
+        t += 0.25;
+        if (!place) continue;
+        const sky = upFor(place.x, place.y, place.z);
         const forward = across.clone().cross(sky).normalize().multiplyScalar(flip);
         const turn = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(sky.clone().cross(forward).normalize(), sky, forward));
         t += wide * 0.95 - 0.25;
         left -= 1;
-        if (left < 1) {
+        if (left < 1 && !short) {
           // On to the next few.
-          t += 0.15 + random() * 0.8;
+          t += 0.3 + random() * 1.2;
           left = 2 + Math.floor(random() * 3);
         }
         yield { at: place, turn, wide, deep, long: full, room, part: mesh.name, paint: ([] as Material[]).concat(mesh.material)[0]! };
