@@ -1,6 +1,7 @@
 import { type Material, type Mesh, MeshToonMaterial, type Object3D, RGFormat, ShaderLib } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { snowTop } from '../src/art/style/snowTops';
+import { createCatBus } from '../src/world/entrance/catBus';
 import { laySnowOnTops, MOVES, NO_SNOW, STATUE } from '../src/world/snowOnTops';
 
 /**
@@ -20,6 +21,32 @@ import { laySnowOnTops, MOVES, NO_SNOW, STATUE } from '../src/world/snowOnTops';
 const { world } = quietly(() => buildHeadlessPark());
 quietly(() => world.letSnowSettle());
 
+/** Each name in one of the lists by itself: `a|b(c|d)` is a, bc and bd. */
+function namesIn(list: RegExp): RegExp[] {
+  const each = (source: string): string[] => {
+    const parts: string[] = [];
+    let depth = 0;
+    let from = 0;
+    for (let i = 0; i <= source.length; i += 1) {
+      if (i === source.length || (source[i] === '|' && depth === 0)) {
+        const part = source.slice(from, i);
+        const open = part.indexOf('(');
+        if (open < 0) parts.push(part);
+        else {
+          const close = part.lastIndexOf(')');
+          for (const inner of each(part.slice(open + 1, close))) parts.push(part.slice(0, open) + inner + part.slice(close + 1));
+        }
+        from = i + 1;
+      } else if (source[i] === '(') depth += 1;
+      else if (source[i] === ')') depth -= 1;
+    }
+    return parts;
+  };
+  return each(list.source.slice(1)).map((name) => new RegExp(`^${name}`));
+}
+const NAMES = [...namesIn(NO_SNOW), ...namesIn(MOVES)];
+if (NAMES.length < 20) throw new Error(`check:snow-on-tops: only ${NAMES.length} names were read from the lists`);
+
 const complaints: string[] = [];
 const holdsOf = (material: Material): number => {
   const ramp = material instanceof MeshToonMaterial ? material.gradientMap : null;
@@ -35,8 +62,8 @@ const seen = new Map<RegExp, number>();
 let bareParts = 0;
 let snowy = 0;
 const walk = (object: Object3D, none: boolean, statue: boolean): void => {
-  for (const name of [...NO_SNOW, ...MOVES]) if (name.test(object.name)) seen.set(name, (seen.get(name) ?? 0) + 1);
-  const bare = none || (!statue && [...NO_SNOW, ...NEVER].some((name) => name.test(object.name)));
+  for (const name of NAMES) if (name.test(object.name)) seen.set(name, (seen.get(name) ?? 0) + 1);
+  const bare = none || (!statue && [NO_SNOW, ...NEVER].some((name) => name.test(object.name)));
   for (const material of materialsOf(object)) {
     if (holdsOf(material) > 0) snowy += 1;
     if (!bare) continue;
@@ -47,7 +74,11 @@ const walk = (object: Object3D, none: boolean, statue: boolean): void => {
 };
 for (const root of world.parkRoots) walk(root, false, false);
 walk(world.npcs.group, true, false);
-for (const name of [...NO_SNOW, ...MOVES]) if (!seen.has(name)) complaints.push(`nothing in the park is called ${name}`);
+// The bus is there only when she arrives by it, so it is asked for its name.
+const bus = quietly(() => createCatBus()).root.name;
+for (const name of NAMES) if (name.test(bus)) seen.set(name, 1);
+if (!NO_SNOW.test(bus)) complaints.push(`the cat bus, ${bus}, would whiten`);
+for (const name of NAMES) if (!seen.has(name)) complaints.push(`nothing in the park is called ${name}`);
 
 // What must have it.
 const MUST = ['tree-canopies', 'tree-cones', 'bushes', 'far-trees-canopies', 'far-trees-canopies-far', 'lamp-post', 'boundary-stone', 'building-facade', 'hotel.tower', 'reptileHouse.exterior', 'library.exterior', 'arcade-exterior', 'planetarium-exterior', 'keebHouse:dome', 'spooky-roof', 'ticket-booth-awning', 'chip-stall:awning', 'chip-stall:chips', 'cs-deck', 'ride-lift-shaft', 'shell-far', 'track-sleepers', 'track-sleepers-flat', 'railRace:station', 'bus-shelter', 'fireworksPicnic:table', STATUE] as const;
@@ -81,5 +112,5 @@ if (complaints.length > 0) {
   for (const complaint of complaints.slice(0, 40)) console.error(`  - ${complaint}`);
   process.exit(1);
 }
-console.log(`check:snow-on-tops: ${snowy} parts take snow, ${bareParts} are kept clear of it, ${inside} parts of rooms have none; ${MUST.length} kinds of thing out of doors are held to it.`);
+console.log(`check:snow-on-tops: ${NAMES.length} names; ${snowy} parts take snow, ${bareParts} are kept clear of it, ${inside} parts of rooms have none; ${MUST.length} kinds of thing out of doors are held to it.`);
 process.exit(0);
