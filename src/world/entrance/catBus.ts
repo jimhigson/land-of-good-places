@@ -718,7 +718,7 @@ function faceUvs(head: BufferGeometry): BufferAttribute {
   const uv = new BufferAttribute(new Float32Array(position.count * 2), 2);
   for (let i = 0; i < position.count; i += 1) {
     // Her front paws are held up before her chest: towards their tips they take their colour from lower down, so all of the paw is cream.
-    const paw = smoothstep(2.45, 2.85, Math.abs(position.getX(i))) * smoothstep(5.9, 6.8, position.getZ(i));
+    const paw = smoothstep(2.65, 2.95, Math.abs(position.getX(i))) * smoothstep(5.9, 6.8, position.getZ(i));
     uv.setXY(
       i,
       0.5 + position.getX(i) / (2 * FACE_WINDOW.halfWidth),

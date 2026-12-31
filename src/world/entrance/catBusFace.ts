@@ -252,10 +252,10 @@ function nose(ctx: Ctx): void {
 function whiskers(ctx: Ctx): void {
   ctx.strokeStyle = INK;
   ctx.lineWidth = 0.055;
-  for (const s of [-1, 1]) for (const [y0, y1] of [[1.62, 1.72], [1.32, 1.12]] as const) {
+  for (const s of [-1, 1]) for (const [y0, y1] of [[1.62, 1.72], [1.34, 1.24]] as const) {
     ctx.beginPath();
-    ctx.moveTo(s * 2.2, y0);
-    ctx.quadraticCurveTo(s * 2.42, (y0 + y1) / 2 + 0.05, s * 2.6, y1);
+    ctx.moveTo(s * 2.1, y0);
+    ctx.quadraticCurveTo(s * 2.32, (y0 + y1) / 2 + 0.05, s * 2.52, y1);
     ctx.stroke();
   }
 }
