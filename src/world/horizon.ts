@@ -1,4 +1,4 @@
-import type { Vector3 } from 'three';
+import { Vector3, type Camera } from 'three';
 import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
 import { terrainEdgeRadius } from './boundary';
 import { groundShaped, LATTICE_REACH } from './hills';
@@ -385,3 +385,40 @@ export class HorizonEye {
 }
 
 const scratch = new Float64Array(HORIZON_ITEM_STRIDE);
+
+/** Metres the ball is taken to be smaller still, for the flat faces the ground is drawn with. */
+export const VIEW_MARGIN = 1;
+const _near = /* @__PURE__ */ new Vector3();
+const _far = /* @__PURE__ */ new Vector3();
+
+/**
+ * **Does the ground lie behind the whole of this picture?** Then no sky is in it.
+ *
+ * What of a picture a ball fills is convex, through any lens, so if the ball
+ * under every hollow is behind its four corners it is behind all of it. The
+ * near corners must be over the highest hill, or the picture could begin
+ * underground, where the grass is not drawn. Indoors there is no telling.
+ *
+ * Asks for the camera's world matrix and its inverse as they are drawn with.
+ */
+export function groundFillsView(camera: Camera, margin = VIEW_MARGIN): boolean {
+  const { elements: m } = camera.matrixWorld;
+  if (!isOutdoors(m[12]!, m[14]!)) return false;
+  const low = HORIZON_OCCLUDER_RADIUS - margin;
+  const high = PLANET_RADIUS + GROUND_WAVE_MAX_DIP;
+  for (let corner = 0; corner < 4; corner += 1) {
+    const x = corner & 1 ? 1 : -1;
+    const y = corner & 2 ? 1 : -1;
+    _near.set(x, y, -1).unproject(camera);
+    _far.set(x, y, 1).unproject(camera).sub(_near);
+    _near.y -= PLANET_CENTRE_WORLD_Y;
+    const out = _near.lengthSq();
+    if (out < high * high) return false;
+    // Where along the ray to the far end it enters the ball: before the end, or it is not seen there.
+    const a = _far.lengthSq();
+    const b = _near.dot(_far);
+    const under = b * b - a * (out - low * low);
+    if (b >= 0 || under < 0 || -b - Math.sqrt(under) > a) return false;
+  }
+  return true;
+}

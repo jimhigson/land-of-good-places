@@ -1866,9 +1866,7 @@ export class Game {
         this.sky.setView(skyViewFor(camera, this.camera.forward));
         renderer.setRenderTarget(target);
         renderer.clear(true, true, true);
-        this.sky.render(renderer);
-        renderer.clearDepth();
-        renderInked(renderer, scene, camera);
+        renderInked(renderer, scene, camera, undefined, () => this.sky.render(renderer, camera, true));
         const own = this.view;
         own.updateWorldMatrix(true, false);
         chooseBridgeLevels(scene, own);
@@ -4930,10 +4928,9 @@ export class Game {
     // The suite telly's picture, into its own target, before anything is
     // drawn to the screen — so it is this frame's picture on the glass.
     if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);
-    // The sky is a full-screen backdrop drawn first with depth testing off; the
-    // depth buffer is then cleared so the world composites cleanly on top.
-    // With the ink line on, both wait until its hidden picture is taken
-    // (`InkPass.render`): nothing touches the screen before then.
+    // With the ink line on, clearing waits until its hidden picture is taken
+    // (`InkPass.render`): nothing touches the screen before then. The sky is
+    // drawn after everything solid, where that has left room.
     const inked = !this.miniGames.hidesPark;
     if (!inked) {
       if (renderer.getScissorTest()) clearBlack(renderer);
@@ -4956,8 +4953,9 @@ export class Game {
           if (renderer.getScissorTest() || shutIn.nothingOutside) clearBlack(renderer);
           renderer.clear(!shutIn.nothingOutside, true, true);
         }
-        if (!shutIn.nothingOutside) this.sky.render(renderer);
-        renderer.clearDepth();
+      };
+      const behind = (): void => {
+        if (!shutIn.nothingOutside) this.sky.render(renderer, camera, !this.world.parkAway && this.world.parkDrawn);
       };
       // The crowd was culled for `camera` in `render`, before the hold; every
       // other item is culled here, and put back the moment the pass is drawn.
@@ -4969,7 +4967,7 @@ export class Game {
       if (itemCull) this.engine.scene.updateMatrixWorld();
       itemCull?.apply(this.engine.scene, camera, renderer);
       try {
-        renderInked(renderer, this.engine.scene, camera, backdrop);
+        renderInked(renderer, this.engine.scene, camera, backdrop, behind);
       } finally {
         this.world.layAir(false);
         itemCull?.restore();
