@@ -62,6 +62,7 @@
     "check:exits": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-exits.mts --part=places",
     "check:exits-rides": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-exits.mts --part=rides",
     "check:exits-ends": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-exits.mts --part=ends",
+    "check:penguin-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-penguin-house.mts",
     "check:reptile-house": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-reptile-house.mts",
     "check:library": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-library.mts",
     "check:nav-spaces": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-nav-spaces.mts && pnpm run check:nav-warm && pnpm run check:nav-frame",

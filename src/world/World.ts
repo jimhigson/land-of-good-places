@@ -1791,6 +1791,7 @@ export class World implements GameSystem {
     // The arcade's claw machine (#825): its words and its ✕ while she plays.
     this.arcade.mountUi(uiRoot);
     this.planetarium.mountUi(uiRoot);
+    this.penguinHouse.mountUi(uiRoot);
   }
 
   /**

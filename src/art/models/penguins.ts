@@ -1,4 +1,5 @@
-import { Group, Mesh, type BufferGeometry, type CanvasTexture, BufferAttribute, Matrix4, SRGBColorSpace, type MeshToonMaterial } from 'three';
+import { Group, Mesh, type BufferGeometry, type CanvasTexture, BufferAttribute, Color, Matrix4, SRGBColorSpace, type MeshToonMaterial } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { modelBytes } from '../../core/modelFile';
 import { paintedTexture } from '../../core/paintedTexture';
 import { readGlbParts } from '../style/glb';
@@ -48,7 +49,7 @@ const HIP = { x: 0.12, z: 0.1 } as const;
 /** How far round it is, and so how high it lies on its belly. */
 export const PENGUIN_GIRTH = 0.3;
 
-type PartName = 'body' | 'head' | 'beak_top' | 'beak_low' | 'flipper_l' | 'flipper_r' | 'foot' | 'tail' | 'fluff' | 'crest' | 'fish' | 'bucket' | 'handle';
+type PartName = 'body' | 'head' | 'beak_top' | 'beak_low' | 'flipper_l' | 'flipper_r' | 'foot' | 'tail' | 'fluff' | 'crest' | 'fish' | 'fish_eyes' | 'bucket' | 'handle';
 let shapes: Map<string, BufferGeometry> | null = null;
 
 function shape(name: PartName): BufferGeometry {
@@ -173,5 +174,38 @@ export function penguinPrototype(): Group {
   return root;
 }
 
-export const fishShape = (): BufferGeometry => shape('fish');
+/** The fish, painted on its corners: orange, pale below, with dark eyes. */
+export function fishShape(): BufferGeometry {
+  const painted = (name: PartName, colour: (up: number) => Color): BufferGeometry => {
+    const flat = shape(name).toNonIndexed();
+    const normal = flat.getAttribute('normal');
+    const colours = new Float32Array(normal.count * 3);
+    // A face is one colour: its corners' together.
+    for (let k = 0; k < normal.count; k += 3) {
+      const paint = colour((normal.getY(k) + normal.getY(k + 1) + normal.getY(k + 2)) / 3);
+      for (let i = k; i < k + 3; i += 1) paint.toArray(colours, i * 3);
+    }
+    flat.setAttribute('color', new BufferAttribute(colours, 3));
+    for (const key of Object.keys(flat.attributes)) if (!['position', 'normal', 'color'].includes(key)) flat.deleteAttribute(key);
+    return flat;
+  };
+  const [back, belly, eye] = [new Color(0xff8f4f), new Color(0xffe3b0), new Color(0x1d2136)];
+  const whole = mergeGeometries([painted('fish', (up) => (up < -0.35 ? belly : back)), painted('fish_eyes', () => eye)]);
+  if (!whole) throw new Error('penguins: the fish and its eyes would not merge');
+  return whole;
+}
 export const bucketShapes = (): { readonly bucket: BufferGeometry; readonly handle: BufferGeometry } => ({ bucket: shape('bucket'), handle: shape('handle') });
+
+/** One penguin's head by itself, for its picture. */
+export function penguinHead(look: PenguinLook): Group {
+  const root = new Group();
+  const plain = (name: PartName, colour: number | string, y: number, z: number): void => {
+    const mesh = new Mesh(shape(name), toonMaterial(new Color(colour).getHex()));
+    mesh.position.set(0, y, z);
+    root.add(mesh);
+  };
+  root.add(new Mesh(painted('head'), toonMaterial(0xffffff, { map: skin(look, 'awake') })));
+  plain('beak_top', look.beak, 0.115, 0.235);
+  if (look.top) plain(look.top, look.coat, look.top === 'fluff' ? 0.385 : 0.375, look.top === 'fluff' ? 0 : -0.02);
+  return root;
+}

@@ -81,12 +81,22 @@ const DRAUGHT = 0.9;
 /** Held up this long, seconds, it thinks of somewhere else to go. */
 const GIVES_UP = 1.6;
 const EAT_SECONDS = 1.1;
+/** After this many fish it is full, and sits down for a nap. */
+export const FULL = 3;
+/** One that has eaten runs this much as fast. */
+const FED_PACE = 0.8;
+/** Where each sleeps it off. */
+const BEDS: readonly Spot[] = [{ x: -9.3, z: -4.4 }, { x: -9.4, z: -6 }, { x: -8.6, z: -7.6 }, { x: -7.4, z: -8.8 }, { x: -10.6, z: -5 }, { x: -9.8, z: -8.2 }];
+/** At feeding time they wait here, in front of her. */
+const WAITING: readonly Spot[] = [{ x: -5.6, z: 0.2 }, { x: -3.8, z: 0.8 }, { x: -2, z: 0.9 }, { x: -0.4, z: 0.9 }, { x: 1.4, z: 0.6 }, { x: -7, z: -0.3 }];
 
 export interface Fish {
   /** In the water or on the snow, there for the taking. */
   readonly landed: boolean;
   readonly x: number;
   readonly z: number;
+  /** Where it comes down, or lies. */
+  readonly to: Spot;
   taken: boolean;
 }
 
@@ -95,6 +105,7 @@ export interface Penguin {
   readonly character: Character;
   /** Its feet, in the picture's frame. */
   readonly x: number;
+  readonly y: number;
   readonly z: number;
   readonly doing: Doing;
   /** Fish it has had this feeding time. */
@@ -116,7 +127,7 @@ interface Live {
   until: number;
   way: Spot[];
   /** What it means to do when it gets there. */
-  then: 'stand' | 'slide' | 'swim';
+  then: 'stand' | 'slide' | 'swim' | 'nap';
   held: number;
   along: number;
   speed: number;
@@ -128,6 +139,8 @@ interface Live {
   fish: Fish | null;
   notices: number;
 }
+
+const who = (one: Live): number => PENGUINS.indexOf(one.look);
 
 /** A place on the slide, `s` metres down it. */
 function onSlide(s: number, out: { x: number; y: number; z: number; slope: number; facing: number }): void {
@@ -164,6 +177,8 @@ export class Penguins {
   private readonly live: Live[] = [];
   private readonly at = { x: 0, y: 0, z: 0, slope: 0, facing: 0 };
   private time = 0;
+  /** It is feeding time: they come to the wall, and nobody goes off to the slide. */
+  private hungryHour = false;
   /** One of them went into the water, or somebody else did: how hard, 0 to 1. */
   onSplash: (x: number, z: number, hard: number) => void = () => undefined;
   onEat: (who: Penguin, fish: Fish) => void = () => undefined;
@@ -240,6 +255,16 @@ export class Penguins {
 
   private think(one: Live): void {
     const { rng, character } = one;
+    if (this.hungryHour && one.eaten >= FULL) return this.toBed(one);
+    if (this.hungryHour) {
+      const place = WAITING[this.live.indexOf(one)]!;
+      one.then = 'stand';
+      one.held = 0;
+      if (Math.hypot(place.x - one.x, place.z - one.z) < 1.2) return this.stand(one, rng.range(1, 2.5));
+      one.way = wayTo(one, place);
+      one.doing = 'walk';
+      return;
+    }
     const roll = rng.range(0, 10);
     if (roll < character.slides) {
       one.then = 'slide';
@@ -266,12 +291,45 @@ export class Penguins {
   /** Off after a fish that has been thrown; `null`, it was somebody else's. */
   chase(id: PenguinId, fish: Fish | null): void {
     const one = this.live.find(({ look }) => look.id === id);
-    if (!one || one.doing === 'slide' || one.doing === 'eat' || one.doing === 'nap' || one.doing === 'dance') return;
-    if (one.fish === fish) return;
+    if (!one || one.fish === fish || !this.mayChase(one)) return;
     one.fish = fish;
     one.notices = this.time + one.character.slow;
     if (fish) one.doing = 'chase';
     else if (one.doing === 'chase') this.stand(one, 0.5);
+  }
+
+  /** The fish it is after. */
+  fishOf(one: Penguin): Fish | null {
+    return (one as Live).fish;
+  }
+
+  /** Full: off to the back for a nap, out of the way of those still hungry. */
+  private toBed(one: Live): void {
+    one.then = 'nap';
+    one.way = wayTo(one, BEDS[who(one)]!);
+    one.doing = 'walk';
+    one.held = 0;
+  }
+
+  /** Its mind is on nothing else, and it is not up on the steps: from there the way down is the slide. */
+  private mayChase(one: Live): boolean {
+    return one.doing !== 'slide' && one.doing !== 'eat' && one.doing !== 'nap' && one.doing !== 'dance' && one.y < 0.5;
+  }
+
+  /** It is time: whoever is on its feet comes to the wall to be fed. */
+  gather(on: boolean): void {
+    this.hungryHour = on;
+    if (on) for (const one of this.live) if (one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand')) this.stand(one, one.rng.range(0, 1.2));
+  }
+
+  /** Feeding time begins, and nobody has eaten; or it is over. */
+  feedingTime(on: boolean): void {
+    this.hungryHour = on;
+    for (const one of this.live) {
+      if (on) one.eaten = 0;
+      one.fish = null;
+      if (one.doing === 'chase' || (on && one.doing === 'nap') || (on && one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand'))) this.stand(one, one.rng.range(0, 0.6));
+    }
   }
 
   private stand(one: Live, seconds: number): void {
@@ -308,7 +366,10 @@ export class Penguins {
     let speed = 0;
     const deep = poolDepth(one.x, one.z) - POOL.water;
     if (one.doing === 'stand' && this.time > one.until) this.think(one);
-    if (one.doing === 'eat' && this.time > one.until) this.stand(one, 0.4);
+    if (one.doing === 'eat' && this.time > one.until) {
+      this.stand(one, 0.4);
+      if (this.hungryHour && one.eaten >= FULL) this.toBed(one);
+    }
     if (one.doing === 'walk' || one.doing === 'swim') {
       goal = one.way[0];
       speed = character.walk * (deep > 0.1 ? 1.35 : 1);
@@ -321,7 +382,8 @@ export class Penguins {
           if (this.slideClear()) return this.startSlide(one);
         } else if (one.then === 'swim' && one.rng.range(0, 1) < 0.75) {
           one.way = [{ x: POOL.x + one.rng.range(-2.6, 2.6), z: POOL.z + one.rng.range(-1.4, 1.4) }];
-        } else this.stand(one, one.rng.range(1.5, 5));
+        } else if (one.then === 'nap') one.doing = 'nap';
+        else this.stand(one, one.rng.range(1.5, 5));
       }
     }
     if (one.doing === 'chase' && one.fish) {
@@ -329,12 +391,15 @@ export class Penguins {
         one.fish = null;
         this.stand(one, 0.6);
       } else if (this.time > one.notices) {
-        const way = wayTo(one, one.fish);
+        const way = wayTo(one, one.fish.to);
         goal = way[0];
-        speed = character.run * (one.eaten === 0 ? 1 : 0.55);
-        const near = Math.hypot(one.fish.x - one.x, one.fish.z - one.z);
+        speed = character.run * (one.eaten === 0 ? 1 : FED_PACE);
+        const near = Math.hypot(one.fish.to.x - one.x, one.fish.to.z - one.z);
         if (way.length === 1 && near < 0.3) speed = 0;
-        if (one.fish.landed && near < 0.42 + PENGUIN_GIRTH * one.look.tall * one.look.wide) this.eat(one, one.fish);
+        const { fish } = one;
+        // Whose beak is nearest has it, when they get there together: if any can reach it, that one can.
+        const reach = (other: Live): number => Math.hypot(fish.to.x - other.x, fish.to.z - other.z) - PENGUIN_GIRTH * other.look.tall * other.look.wide;
+        if (fish.landed && reach(one) < 0.42 && this.live.every((other) => other.fish !== fish || reach(other) >= reach(one))) this.eat(one, fish);
       }
     }
     if (dt <= 0) return;
@@ -351,8 +416,14 @@ export class Penguins {
     const went = Math.hypot(one.x - was.x, one.z - was.z) / dt;
     one.held = pace > 0 && went < pace * 0.3 ? one.held + dt : shy ? one.held + dt : 0;
     if (one.held > GIVES_UP && one.doing === 'walk') this.stand(one, one.rng.range(0.2, 1.2));
+    // Somebody is in the way of its fish: a step to the side, and round.
+    if (one.held > 0.5 && one.doing === 'chase') {
+      const side = toRoom((-dz / long) * 1.2 * (who(one) % 2 ? 1 : -1), (dx / long) * 1.2 * (who(one) % 2 ? 1 : -1));
+      body.walk(side.x, side.z, dt);
+      this.readBody(one);
+    }
     if (pace > 0) one.facing += angleDelta(one.facing, Math.atan2(dx, dz)) * Math.min(1, dt * 7);
-    else if (her && one.doing === 'stand' && Math.hypot(her.x - one.x, her.z - one.z) < 5) one.facing += angleDelta(one.facing, Math.atan2(her.x - one.x, her.z - one.z)) * Math.min(1, dt * 1.6);
+    else if (her && (one.doing === 'dance' || (one.doing === 'stand' && Math.hypot(her.x - one.x, her.z - one.z) < 5))) one.facing += angleDelta(one.facing, Math.atan2(her.x - one.x, her.z - one.z)) * Math.min(1, dt * 1.6);
     one.gait += ((pace > 0 ? 1 : 0) - one.gait) * Math.min(1, dt * 9);
     one.stride += dt * went * (4.6 / one.look.tall);
     const now = poolDepth(one.x, one.z) - POOL.water;

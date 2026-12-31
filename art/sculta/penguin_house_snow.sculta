@@ -24,7 +24,7 @@ HIGH = EGG_OVER + POOL_DEEP
 RIM = sqrt(1 - (EGG_OVER / HIGH) * (EGG_OVER / HIGH))
 _egg = sphere(1, segs=40, rings=40) | scale(POOL_HALF_X / RIM, POOL_HALF_Y / RIM, HIGH) | move(POOL_X, POOL_Y, EGG_OVER)
 def heap(x, y, a, b, c) = sphere(1, segs=20, rings=12) | scale(a, b, c) | move(x, y, 0)
-_heaps = union([heap(-10.6, 1.6, 2.2, 1.5, 0.62), heap(-11.2, 6.2, 1.9, 2.4, 0.9), heap(12.3, 2.2, 1.5, 1.8, 0.6), heap(-3.5, 12.6, 3.4, 1.7, 0.85), heap(-7.6, 11, 2.1, 1.6, 0.55)])
+_heaps = union([heap(-10.8, 3.9, 1.7, 1.5, 0.62), heap(-11.2, 6.2, 1.9, 2.4, 0.9), heap(12.7, 5, 1.5, 1.7, 0.6), heap(-3.5, 12.6, 3.4, 1.7, 0.85), heap(-7.6, 11, 2.1, 1.6, 0.55)])
 _doorstep = box(DOOR_HALF * 2 + 0.6, 2.6, 1) | align(z, max, -0.004) | move(0, 0 - ROOM_R - 0.6, 0) | rot(0, 0, DOOR_TURN)
 _ground = cyl(ROOM_R + 0.4, 2, segs=72) | align(z, max, 0) | add(_heaps) | add(_doorstep)
 floor = _ground | cut(_egg) | cut(_whole) | smooth(50)

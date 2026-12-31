@@ -1837,7 +1837,8 @@ export class Game {
     // The planetarium's show: her view goes up into the dome, and comes back
     // to her when she gets up. Behind a link's iris it cuts.
     this.world.planetarium.walker = this.world.rideLifts.walker;
-    this.world.planetarium.onWatch = (camera) => {
+    // And feeding time at the Penguin House, the same way.
+    const throughHerEyes = (camera: PerspectiveCamera | null): void => {
       if (camera) {
         this.tapNavigator.cancel();
         if (this.transitions.wiping) {
@@ -1850,6 +1851,8 @@ export class Game {
       if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
       else this.player.group.visible = true;
     };
+    this.world.planetarium.onWatch = throughHerEyes;
+    this.world.penguinHouse.onWatch = throughHerEyes;
     // The park tour on that telly is the real park, drawn live: the sky, then
     // the world, through the show's camera — culled for it, then put back for
     // the game's own view, which is drawn straight after.
@@ -2683,6 +2686,7 @@ export class Game {
       this.world.stallView !== null ||
       this.world.arcade.clawPlaying ||
       this.world.planetarium.watching ||
+      this.world.penguinHouse.feeding ||
       this.world.rideLifts.onTrip ||
       (arrival && !arrival.finished)
     );
@@ -2844,7 +2848,7 @@ export class Game {
     }
     // Escape is a mini-game's way out, and the claw machine's, which read it
     // later this frame; the park must not pause behind them as well.
-    if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying && !this.world.planetarium.watching) {
+    if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying && !this.world.planetarium.watching && !this.world.penguinHouse.feeding) {
       gameStore.setPaused(!gameStore.get().paused);
     }
   }
@@ -3490,9 +3494,9 @@ export class Game {
   /** What `/invite` does once she is through the door; tried each frame until it says it is done. */
   private whenThere: (() => boolean) | null = null;
 
-  /** `/penguin-house`. */
-  enterPenguinHouseSpawn(at?: PenguinPlace): boolean {
-    return this.world.penguinHouse.requestEnter(at);
+  /** `/penguin-house`, and at feeding time with `feeding`. */
+  enterPenguinHouseSpawn(at?: PenguinPlace, feeding = false): boolean {
+    return this.world.penguinHouse.requestEnter(at, feeding);
   }
 
   /** `/planetarium`, and `/star-show` with `seat`. */
@@ -4219,7 +4223,7 @@ export class Game {
     const onRide = this.endableRide() !== null;
     this.screenControls.setLeave(onRide || this.miniGames.hidesPark || (this.selfie?.held ?? false));
     // The pointer comes back for anything with buttons in it.
-    mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || gameStore.get().paused);
+    mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || this.world.penguinHouse.feeding || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
     if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
     // Words at the foot of the screen stand over the buttons there, never under them.
@@ -4237,6 +4241,7 @@ export class Game {
       !this.dressUp &&
       !this.world.arcade.clawPlaying &&
       !this.world.planetarium.watching &&
+      !this.world.penguinHouse.feeding &&
       this.world.stallView === null;
     this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way
@@ -4246,6 +4251,7 @@ export class Game {
     this.tvSubtitles.update(tvArrived);
     const starShow = this.world.planetarium.show;
     if (starShow) this.world.planetarium.viewArrived(this.cameraOverride === starShow.camera);
+    if (this.world.penguinHouse.feeding) this.world.penguinHouse.viewArrived(this.cameraOverride === this.world.penguinHouse.feedingCamera);
     // The hop button re-skins itself into the fly button on exactly the same
     // question the take-off itself asks — a pack on her back and room here to
     // use it — so a control that looks like it will fly and a take-off that is

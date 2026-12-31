@@ -1,16 +1,18 @@
-import { Group } from 'three';
+import { Group, type PerspectiveCamera } from 'three';
 import type { FrameContext, GameSystem } from '../../core/types';
-import type { Player } from '../../entities/Player';
+import type { Player, RideHolder } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import type { InteriorControls } from '../building/Building';
 import type { OpenAreaPoint } from '../dismount';
-import type { InteractZone } from '../interact';
+import { highlightObject } from '../highlight';
+import { pressAction, type InteractZone } from '../interact';
 import { PENGUIN_ROOM } from '../interiors';
 import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { SPACE_PENGUIN_HOUSE, spaceAt } from '../spaces';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import type { WayOut } from '../wayOut';
-import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, toPicture } from './layout';
+import { BUCKET, FEED_SPOT, PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, toPicture, toRoom } from './layout';
+import type { Feeding } from './feeding';
 import type { Penguins } from './Penguins';
 import type * as RoomModule from './room';
 import type { PenguinRoomContent } from './room';
@@ -20,6 +22,10 @@ export interface PenguinHouseDeps {
   /** Where the way out leads while the park has no plot for the house: the park's own way in. */
   readonly gate: WayOut;
 }
+
+/** Feeding time: this long after she first comes in, and this long after the last one, seconds. It waits for her. */
+const FIRST_FEED = 12;
+const NEXT_FEED = 60;
 
 /** Where a link or a save puts her in the room, room-local. */
 export interface PenguinPlace {
@@ -40,14 +46,22 @@ export interface PenguinPlace {
 export class PenguinHouse implements GameSystem {
   readonly name = 'penguinHouse';
   readonly roomRoot = new Group();
+  /** `Game` puts her view here at feeding time, and back on her with null. */
+  onWatch: (camera: PerspectiveCamera | null) => void = () => undefined;
 
   private readonly physics: Physics;
   private readonly deps: PenguinHouseDeps;
   private readonly controls: InteriorControls;
   private readonly spaces: SpaceManager;
   private player: Player | null = null;
-  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins } | null = null;
+  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding } | null = null;
   private inside = false;
+  private uiRoot: HTMLElement | null = null;
+  private feedIn = FIRST_FEED;
+  /** A link's: feeding time at once. */
+  private feedAtOnce = false;
+  private readonly feeder: RideHolder = { holding: 'the fish bucket', letGo: () => this.stopFeeding(), companion: 'not a ride' };
+  private feedZone: InteractZone | null = null;
   private restoreInto: PenguinPlace | null = null;
 
   constructor(physics: Physics, controls: InteriorControls, deps: PenguinHouseDeps) {
@@ -79,8 +93,14 @@ export class PenguinHouse implements GameSystem {
       const content = module.furnishPenguinRoom({ roomRoot: this.roomRoot, physics: this.physics });
       const penguins = new module.Penguins(this.physics);
       this.roomRoot.add(penguins.root);
-      return { content, penguins };
+      penguins.onSplash = (_x, _z, hard) => module.playPenguinSplash(hard);
+      const feeding = new module.Feeding({ picture: content.picture, penguins, leave: () => this.stopFeeding() });
+      feeding.setBucketFull(false);
+      this.roomRoot.updateMatrixWorld(true);
+      this.physics.solid(feeding.pail, 'hull', 'penguin house fish bucket');
+      return { content, penguins, feeding };
     });
+    if (this.uiRoot) this.room.feeding.mountUi(this.uiRoot);
   }
 
   private changeToRoom(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
@@ -108,6 +128,26 @@ export class PenguinHouse implements GameSystem {
     return this.room?.penguins ?? null;
   }
 
+  /** She is at the bucket, throwing fish. */
+  get feeding(): boolean {
+    return this.room?.feeding.playing ?? false;
+  }
+
+  /** What she sees feeding time through. */
+  get feedingCamera(): PerspectiveCamera | null {
+    return this.room?.feeding.camera ?? null;
+  }
+
+  /** `Game`, every frame she feeds them: is the view there yet? */
+  viewArrived(there: boolean): void {
+    this.room?.feeding.arrived(there);
+  }
+
+  mountUi(uiRoot: HTMLElement): void {
+    this.uiRoot = uiRoot;
+    this.room?.feeding.mountUi(uiRoot);
+  }
+
   attachPlayer(player: Player): void {
     this.player = player;
   }
@@ -130,9 +170,10 @@ export class PenguinHouse implements GameSystem {
   // --------------------------------------------------------------- doors
 
   /** `/penguin-house`, and `?at=x,z&facing=deg` in the room's own metres. */
-  requestEnter(at?: PenguinPlace): boolean {
+  requestEnter(at?: PenguinPlace, feeding = false): boolean {
     const player = this.player;
     if (!player || player.riding || this.spaces.isChanging) return false;
+    this.feedAtOnce = feeding;
     this.changeToRoom(() => this.enterRoom(at));
     return true;
   }
@@ -153,7 +194,73 @@ export class PenguinHouse implements GameSystem {
   }
 
   interactZones(): InteractZone[] {
-    return [];
+    if (!this.inside || !this.room || this.feedIn > 0 || this.feeding) return [];
+    this.feedZone ??= this.bucketZone(this.room.feeding);
+    return [this.feedZone];
+  }
+
+  private bucketZone(feeding: Feeding): InteractZone {
+    const at = toRoom(BUCKET.x, BUCKET.z);
+    return {
+      id: 'penguins:feed',
+      label: 'Feeding time!',
+      x: PENGUIN_ORIGIN_X + at.x,
+      y: PENGUIN_FLOOR_Y + 0.5,
+      z: PENGUIN_ORIGIN_Z + at.z,
+      pickRadius: 0.8,
+      standX: PENGUIN_ORIGIN_X + FEED_SPOT.x,
+      standZ: PENGUIN_ORIGIN_Z + FEED_SPOT.z,
+      standRadius: 2.2,
+      verb: 'Feed',
+      highlight: highlightObject(feeding.bucket),
+      actions: () => pressAction('Feed them!', () => this.startFeeding(), 'fish'),
+    };
+  }
+
+  // -------------------------------------------------------- feeding time
+
+  startFeeding(): boolean {
+    const { player, room } = this;
+    if (!player || !room || player.riding || !this.inside || this.feeding) return false;
+    player.beginRide(this.feeder);
+    player.ridePosture = 'walking';
+    player.setScriptedWalk(0);
+    player.setRidePose(PENGUIN_ORIGIN_X + FEED_SPOT.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + FEED_SPOT.z, (FEED_SPOT.facing * Math.PI) / 180);
+    room.feeding.start();
+    this.onWatch(room.feeding.camera);
+    return true;
+  }
+
+  /** All fed, or she has had enough: back on her own feet by the bucket. */
+  private stopFeeding(): void {
+    const { player, room } = this;
+    if (!room || !this.feeding) return;
+    // Fed: the next time is a while off. Left early: it waits for her.
+    if (room.feeding.game.won) this.feedIn = NEXT_FEED;
+    room.feeding.stop();
+    room.feeding.setBucketFull(this.feedIn <= 0);
+    if (player?.rideHolder === this.feeder) player.endRide({ x: PENGUIN_ORIGIN_X + FEED_SPOT.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + FEED_SPOT.z, facing: (FEED_SPOT.facing * Math.PI) / 180 });
+    this.onWatch(null);
+  }
+
+  private feedingTime(room: NonNullable<PenguinHouse['room']>, dt: number): void {
+    if (this.feeding) {
+      if (!room.feeding.update(dt)) this.stopFeeding();
+      return;
+    }
+    if (this.feedAtOnce && !this.spaces.isChanging) {
+      this.feedAtOnce = false;
+      this.feedIn = 0;
+      room.feeding.setBucketFull(true);
+      this.startFeeding();
+      return;
+    }
+    if (this.feedIn <= 0) return;
+    this.feedIn -= dt;
+    if (this.feedIn > 0) return;
+    room.feeding.setBucketFull(true);
+    PENGUIN_ROOM.loaded?.playFeedingBell();
+    room.penguins.gather(true);
   }
 
   openArea(): OpenAreaPoint[] {
@@ -163,6 +270,7 @@ export class PenguinHouse implements GameSystem {
   /** Taken somewhere else behind another's iris ("Next day"). */
   releasePlayer(): void {
     if (!this.inside) return;
+    this.stopFeeding();
     this.inside = false;
     this.roomRoot.visible = false;
   }
@@ -182,6 +290,7 @@ export class PenguinHouse implements GameSystem {
     }
     if (!this.inside || !this.room) return;
     const her = toPicture(player.position.x - PENGUIN_ORIGIN_X, player.position.z - PENGUIN_ORIGIN_Z);
+    this.feedingTime(this.room, context.dt);
     this.room.penguins.update(context.dt, { ...her, along: null });
     if (this.spaces.isChanging || player.riding) return;
     if (bandWalkedThrough(penguinExitBand(), player)) this.spaces.throughDoor(() => this.standOutside());
@@ -192,6 +301,7 @@ export class PenguinHouse implements GameSystem {
   }
 
   dispose(): void {
+    this.room?.feeding.dispose();
     this.room?.penguins.dispose();
   }
 

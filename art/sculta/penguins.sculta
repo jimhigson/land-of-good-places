@@ -36,6 +36,8 @@ _fish = revolve([(0, -0.17), (0.036, -0.145), (0.062, -0.09), (0.07, -0.02), (0.
 _tail = extrude2d([(0, 0.095), (0.075, 0.215), (0.02, 0.19), (0, 0.18), (-0.02, 0.19), (-0.075, 0.215)], -0.009, 0.009) | rot(0, 90, 0)
 _fin = extrude2d([(0.055, -0.05), (0.11, 0.03), (0.045, 0.05)], -0.007, 0.007) | rot(0, -90, 0)
 fish = _fish | add(_tail) | add(_fin) | smooth(50)
+# Its eyes, a button each side, sunk halfway into its cheeks.
+fish_eyes = union([sphere(1, segs=8, rings=5) | scale(0.012, 0.02, 0.02) | move(0.031 * s, -0.1, 0.018) for s in [-1, 1]]) | smooth(80)
 
 # The bucket: one skin, in and out, with a rolled lip; and its handle, lying down.
 bucket = revolve([(0, 0), (0.27, 0), (0.29, 0.03), (0.37, 0.56), (0.41, 0.57), (0.41, 0.62), (0.35, 0.62), (0.335, 0.56), (0.3, 0.3), (0, 0.3)], segs=22) | smooth(40)

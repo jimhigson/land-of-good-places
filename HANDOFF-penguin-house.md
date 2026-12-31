@@ -8,4 +8,4 @@ Engineer and 3D Artist: Opus 5.6, spawned and chosen by the Overseer. The plan i
 - Order: (a) penguins and slide, draft PR; (b) feeding; (c) jumping in, sliding,
   the secret; (d) suit and paint; (e) finished house.
 
-State: the outside's numbers are in and sent; modelling started.
+State: draft PR 1349. Room, slide, penguins and feeding time are in and played; `pnpm run check:penguin-house` (being written) plays the feeding game headless.
