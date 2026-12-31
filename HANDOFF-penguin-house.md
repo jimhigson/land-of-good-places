@@ -8,8 +8,11 @@ Engineer and 3D Artist: Opus 5.6, spawned and chosen by the Overseer. The plan i
 - Order: (a) penguins and slide, draft PR; (b) feeding; (c) jumping in, sliding,
   the secret; (d) suit and paint; (e) finished house.
 
-State: PR 1349 is the first release, reached by links only (`PENGUIN_HOUSE_IN_PARK` false):
-enclosure, feeding, blocks, drips, mirrors, snow machine, chairs, zoo keeper, her slide and the
-gliding floor. A second PR has the rest: stall and its keeper (`KEEPER_LOOKS.penguinStall` and
-the hat and coat are ready), penguin suit, face paint, the outside, and the wiring of a building
-in the park (as the planetarium's).
+State: PR 1349 is the first release, reached by links only (`PENGUIN_HOUSE_IN_PARK` false).
+PR 1353 (`feat/penguin-stall`) follows it: thick walls, mirror sheet, footprints, two snow machines,
+faster slide, playing penguins, her pets on the slide. `feat/penguin-stall-suit` (another engineer)
+has the stall, its keeper, suit and paint. After that: the outside in Sculta inside
+`dimensions.ts`, the map icon and the wiring once the park has its plot.
+
+`check:walls` samples 3 mm off each face, so the wall must have no slit thinner than that: change
+the blocks' shape (`SLABS`, `PLAIN`) and run it.
