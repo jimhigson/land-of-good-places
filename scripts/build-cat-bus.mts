@@ -357,8 +357,10 @@ if (failures.length > 0) {
   console.error(`\n✗ build-cat-bus: not packed:\n  - ${failures.join('\n  - ')}`);
   process.exit(1);
 }
+/** What her points are rounded to: 4 mm, near enough, and a whole number of them down a wheel, so she stands on the road and not in it. */
+const GRID = WHEEL_RADIUS / Math.round(WHEEL_RADIUS / 0.004);
 writeGlb(glbPath);
-const quantize = spawnSync('python3', ['-c', 'import sys; from glb_quantize import quantize_glb; quantize_glb(sys.argv[1], grid=0.004, normal_grid=12)', glbPath], { cwd: resolve(repo, 'art/blend'), encoding: 'utf8' });
+const quantize = spawnSync('python3', ['-c', 'import sys; from glb_quantize import quantize_glb; quantize_glb(sys.argv[1], grid=float(sys.argv[2]), normal_grid=12)', glbPath, String(GRID)], { cwd: resolve(repo, 'art/blend'), encoding: 'utf8' });
 process.stdout.write(quantize.stdout);
 process.stderr.write(quantize.stderr);
 if (quantize.status !== 0) process.exit(1);

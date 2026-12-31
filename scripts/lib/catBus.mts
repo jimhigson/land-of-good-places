@@ -628,7 +628,7 @@ export async function catBus(
         .filter(({ kid }) => kid.scripted);
       if (gettingOff.looks === 0) {
         const over = chassis.localToWorld(new Vector3(CAT_BUS_STEP.x, CAT_BUS_STEP.y + 0.5, CAT_BUS_STEP.z));
-        const hit = new Raycaster(over, new Vector3(0, -1, 0), 0, 1).intersectObject(chassis, true)[0];
+        const hit = new Raycaster(over, new Vector3(0, -1, 0), 0, 1).intersectObject(chassis, true)[0]; // flat-ok: half a metre down onto a paw
         paw = hit ? chassis.worldToLocal(hit.point.clone()).y : null;
       }
       gettingOff.look(chassis, [

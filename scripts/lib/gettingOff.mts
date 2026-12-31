@@ -113,7 +113,7 @@ export class CutBus {
             const a = corner[k]!;
             const b = corner[(k + 1) % 3]!;
             if (a.y < y === b.y < y) continue;
-            const t = (y - a.y) / (b.y - a.y);
+            const t = (y - a.y) / (b.y - a.y); // flat-ok: in the bus's own frame
             cross.push(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t);
           }
           if (cross.length !== 4) continue;
@@ -178,7 +178,7 @@ export function overlap(a: Place, b: Place): Touch {
   if (Math.hypot(a.x - b.x, a.z - b.z) > 2) return { deep, what };
   for (let up = 0; up < a.body.length; up += 1) {
     const cut = a.body[up];
-    const other = b.body[Math.round((a.y - b.y) / LAYER) + up];
+    const other = b.body[Math.round((a.y - b.y) / LAYER) + up]; // flat-ok: in the bus's own frame
     if (!cut || !other) continue;
     for (let corner = 0; corner < CORNERS; corner += 1) {
       const angle = (corner / CORNERS) * Math.PI * 2;
