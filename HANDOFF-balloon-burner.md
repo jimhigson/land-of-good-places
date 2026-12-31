@@ -10,7 +10,7 @@ Branch `feat/balloon-burner`, off `feat/fairy-glow` (PR 1121). Try it at `/ballo
 - The pilot: blasts of 1.5 to 3 s, about 8 to 16 s apart in the cruise; the balloon drifts 2 to 5 m over its height and may sag `SAG` (3 m) under its way, which the route allows for.
 
 ## Second PR: `feat/balloon-free-fall` (from main, after #1144)
-- Words at the foot of the screen (`.look-hint`, `.tilt-question`) stand over whatever buttons are there: `--foot-taken`, set in `Game.updateHud`.
+- Words at the foot of the screen (`.look-hint`) stand over whatever buttons are there: `--foot-taken`, set in `Game.updateHud`.
 - The jump (`ParachuteJump.ts`): hop onto the rim (held to the basket), leap, free fall with drag, chute at `CLEAR_OF_THE_BALLOON`, or sooner when only `heightToSlow` + `ROOM_TO_LAND` is left over what is under her.
 - Found and fixed on the way: `_frame.position` was never set, so she leant as at the park's middle; her height was read from the ground beside her.
 - `check:parachute` section 3ab: 100 jumps out of a flown balloon, with a control.

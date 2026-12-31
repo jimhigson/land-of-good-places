@@ -105,7 +105,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/parade/petsStandStill.test.ts',
     'test/parade/offTheStage.test.ts',
     'test/input/text-entry-guard.test.ts',
-    'test/input/tilt-question.test.ts',
+    'test/input/tilt-permission.test.ts',
     'test/input/wheel-zoom.test.ts',
     // A second finger steers while the first holds the jetpack's button: milliseconds.
     'test/input/steer-while-holding.test.ts',
