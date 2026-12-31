@@ -17,7 +17,7 @@ import {
   type Texture,
 } from 'three';
 import { shadedOnly } from '../../core/inkLook';
-import { oneLook, teachLight } from '../../core/oneLight';
+import { teachLight } from '../../core/oneLight';
 import { ART } from './artPalette';
 import { inkFace } from './faceLine';
 import { notToon } from './notToon';
@@ -232,35 +232,6 @@ export function holdSnow(material: MeshToonMaterial, holds: number, hung = false
   if (hung) material.defines = { ...material.defines, SNOW_HUNG: '' };
 }
 
-/** Steps between dark and fully lit on the ground, and how much of each step is blend. */
-const GROUND_STEPS = 4;
-const GROUND_BLEND = 0.7;
-
-let groundRampTexture: DataTexture | null = null;
-
-/**
- * The ground's gradient map: the same idea as {@link toonRamp}, with each step
- * melting into the next. It climbs as the light on the ground really does, so
- * the lawn keeps the brightness of the hour, and no edge runs across it.
- */
-function groundRamp(): DataTexture {
-  if (groundRampTexture) return groundRampTexture;
-  const data = new Uint8Array(128);
-  for (let i = 0; i < data.length; i += 1) {
-    const facing = Math.max(0, ((i + 0.5) / data.length) * 2 - 1) * GROUND_STEPS;
-    const step = Math.floor(facing);
-    const t = Math.min(1, Math.max(0, (facing - step - (1 - GROUND_BLEND) / 2) / GROUND_BLEND));
-    data[i] = Math.round(((step + t * t * (3 - 2 * t)) / GROUND_STEPS) * 255);
-  }
-  const texture = new DataTexture(data, data.length, 1, RedFormat, UnsignedByteType);
-  texture.minFilter = LinearFilter;
-  texture.magFilter = LinearFilter;
-  texture.generateMipmaps = false;
-  texture.needsUpdate = true;
-  groundRampTexture = markShared(texture);
-  return texture;
-}
-
 /**
  * How much of its colour a lamp, a bulb or a lit sign makes for itself: enough
  * to read as lit after dark, with the rest left for the shading to shape.
@@ -404,18 +375,14 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
   return material;
 }
 
-/** {@link toonMaterial} for lawns, paths, water, glass and wide floors: its steps are blended ({@link groundRamp}). */
+/** {@link toonMaterial} for lawns, paths, water, glass and wide floors. */
 export function groundMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
   const material = toonMaterial(colour, options);
-  material.gradientMap = oneLook ? toonRamp() : groundRamp();
+  material.gradientMap = toonRamp();
   // The snow on the ground is its own (`world/lyingSnow.ts`).
   holdSnow(material, 0);
   return material;
 }
-
-/** `?ground=`: `blended` is the game as it was before the experiment (`core/oneLight.ts`); `crisp` is it without the patterns at the edges (`world/bandedGround.ts`). */
-export const groundLook: 'grass' | 'crisp' | 'blended' =
-  !oneLook ? 'blended' : typeof location !== 'undefined' && new URLSearchParams(location.search ?? '').get('ground') === 'crisp' ? 'crisp' : 'grass';
 
 /**
  * How fur takes the light, from turned right away to facing it. No bands: hairs at
@@ -507,8 +474,6 @@ export function disposeMaterialCache(): void {
   rampTexture = null;
   for (const ramp of snowyRamps.values()) ramp.dispose();
   snowyRamps.clear();
-  groundRampTexture?.dispose();
-  groundRampTexture = null;
   furRampTexture?.dispose();
   furRampTexture = null;
 }

@@ -27,10 +27,9 @@ import {
 } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { isChristmas } from '../core/season';
-import { snowSettlesOn } from './lyingSnow';
 import { bandsLawn } from './bandedGround';
 import { mowsLawn } from './mownLawn';
-import { grassTexture, pinkStoneTexture, snowyGrassTexture } from '../core/textures';
+import { pinkStoneTexture } from '../core/textures';
 import { HILL_HEIGHT, HILL_WIDTH, LATTICE_HALF, LATTICE_PITCH, wholeBlock } from './hills';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { planetRadiusAt, placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
@@ -45,7 +44,7 @@ import { NOT_GROUND } from './measuredTop';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
 import { withoutInk } from '../core/inkLook';
-import { groundLook, groundMaterial, toonMaterial } from '../art/style/materials';
+import { groundMaterial, toonMaterial } from '../art/style/materials';
 
 /**
  * The ground itself: grassy terrain, the winding paths and the pink stone
@@ -261,10 +260,7 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
     rimNormals[segment * 3 + 2] = normal.getZ(vertex);
   }
 
-  const flat = groundLook !== 'blended';
-  const material = withoutInk(groundMaterial(0xffffff, { ...(flat ? {} : { map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1) }), vertexColors: true }), 'ground');
-  // At Christmas it is snow from the start, painted so.
-  if (!isChristmas() && !flat) snowSettlesOn(material, GRASS_TILE_METRES);
+  const material = withoutInk(groundMaterial(0xffffff, { vertexColors: true }), 'ground');
   mowsLawn(material, GRASS_TILE_METRES);
   bandsLawn(material, GRASS_TILE_METRES, isChristmas() ? SNOW : GRASS);
 

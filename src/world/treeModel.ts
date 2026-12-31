@@ -16,7 +16,7 @@ import {
 import { roundFrom, withLevels } from '../core/detail';
 import { PALETTE } from '../core/palette';
 import { Rng, TAU } from '../core/mathUtils';
-import { groundLook, toonMaterial, type ToonOptions } from '../art/style/materials';
+import { toonMaterial, type ToonOptions } from '../art/style/materials';
 import { LEAF_EDGE, NEEDLE_EDGE, raggedEdges } from '../art/style/raggedEdges';
 import { placeOnSphere } from './terrain';
 import type { AssetHandle } from '../art/style/asset';
@@ -456,7 +456,7 @@ export function fileTreeParts(
  */
 export function foliageMaterial(of: 'bark' | 'leaves' | 'needles', { ball = false, ...options }: ToonOptions & { readonly ball?: boolean } = {}): MeshToonMaterial {
   const material = toonMaterial(0xffffff, options);
-  if (of === 'bark' || groundLook !== 'grass') return material;
+  if (of === 'bark') return material;
   if (ball) {
     material.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = normalize(position);');

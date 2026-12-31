@@ -15,7 +15,7 @@ import { startPage } from './src/boot/startPage';
 import { OTHER_BUILD, TAKE_THIS_PAGE } from './src/worker/messages';
 import { precacheIntegrity } from './scripts/lib/precacheIntegrity.mjs';
 import { devParksMiddleware } from './scripts/lib/dev-parks.mjs';
-import { smallShaders } from './scripts/lib/smallShader';
+import { smallShaders, smallThree } from './scripts/lib/smallShader';
 
 // No `@types/node` in this project (a browser game has no business seeing
 // `process`, `Buffer`, `require`, etc as ambient globals in `src/`) — the
@@ -163,6 +163,7 @@ function smallStringsPlugin(): Plugin {
     enforce: 'pre',
     apply: 'build',
     transform(code, id) {
+      if (id.includes('/three/build/three.module')) return { code: smallThree(code), map: null };
       if (!id.includes('/src/') || !/\/\* (glsl|css) \*\//.test(code)) return null;
       return {
         code: smallShaders(code.replace(/(\/\* css \*\/\s*`)([^`]*)`/g, (_, open: string, sheet: string) =>

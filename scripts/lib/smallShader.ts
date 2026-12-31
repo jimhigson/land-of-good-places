@@ -4,7 +4,7 @@
  * needs. A line with no `${}` in it loses the spaces round its signs too; one that has keeps them, as code of ours looks
  * for words in some of those.
  */
-export function smallShaders(code: string): string {
+export function smallShaders(code: string, spaces: 'kept' | 'dropped' = 'dropped'): string {
   let out = '';
   let at = 0;
   for (const mark = /\/\* glsl \*\/\s*`/g; ; ) {
@@ -12,14 +12,14 @@ export function smallShaders(code: string): string {
     const found = mark.exec(code);
     if (!found) return out + code.slice(at);
     out += code.slice(at, mark.lastIndex);
-    const [shader, end] = template(code, mark.lastIndex);
+    const [shader, end] = template(code, mark.lastIndex, spaces);
     out += `${shader}\``;
     at = end;
   }
 }
 
 /** The template whose text starts at `from`, made small, and where it ends, past its closing backtick. */
-function template(code: string, from: number): [string, number] {
+function template(code: string, from: number, spaces: 'kept' | 'dropped'): [string, number] {
   const texts: string[] = [];
   const holes: string[] = [];
   let at = from;
@@ -29,7 +29,7 @@ function template(code: string, from: number): [string, number] {
     else if (code[at] === '`') break;
     else if (code[at] === '$' && code[at + 1] === '{') {
       texts.push(code.slice(start, at));
-      const [hole, end] = expression(code, at + 2);
+      const [hole, end] = expression(code, at + 2, spaces);
       holes.push(hole);
       at = start = end;
     } else if (at >= code.length) throw new Error('smallShaders: a template that never ends');
@@ -50,14 +50,14 @@ function template(code: string, from: number): [string, number] {
     .replace(/\n\s+/g, '\n')
     .split('\n')
     // A `#` line keeps its spaces, and so do plus and minus: `a - -b` is not `a--b`.
-    .map((line) => (line.startsWith('#') || line.includes('\0') ? line : line.replace(/ *([=,;{}()*?:<>&|]) */g, '$1')))
+    .map((line) => (spaces === 'kept' || line.startsWith('#') || line.includes('\0') ? line : line.replace(/ *([=,;{}()*?:<>&|]) */g, '$1')))
     .join('\n');
   let next = 0;
   return [small.replace(/\0/g, () => `\${${holes[kept[next++]!]!}}`), at + 1];
 }
 
 /** What is in a `${}` that starts at `from`, its own templates made small, and where it ends, past its closing brace. */
-function expression(code: string, from: number): [string, number] {
+function expression(code: string, from: number, spaces: 'kept' | 'dropped'): [string, number] {
   let out = '';
   let at = from;
   let deep = 0;
@@ -65,7 +65,7 @@ function expression(code: string, from: number): [string, number] {
     const c = code[at];
     if (c === undefined) throw new Error('smallShaders: a ${ that never ends');
     if (c === '`') {
-      const [inner, end] = template(code, at + 1);
+      const [inner, end] = template(code, at + 1, spaces);
       out += `\`${inner}\``;
       at = end;
       continue;
@@ -86,4 +86,9 @@ function expression(code: string, from: number): [string, number] {
     out += c;
     at += 1;
   }
+}
+
+/** The same for three's own shaders, which its build has as quoted strings. Only the tabs: our code looks for words in them, spaces and all. */
+export function smallThree(code: string): string {
+  return smallShaders(code, 'kept').replace(/^(?:var|const) [\w$]+ = "(?:[^"\\\n]|\\.)*"/gm, (string) => string.replace(/\\n(?:\\t|\\n)+/g, '\\n'));
 }

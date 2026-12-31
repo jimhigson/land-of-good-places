@@ -2,7 +2,7 @@ import { AddEquation, Color, CustomBlending, InstancedBufferAttribute, Instanced
 import { notToon } from '../art/style/notToon';
 import { refreshInstanceBounds } from '../core/tiledInstances';
 import { smoothstep } from '../core/mathUtils';
-import { LAMP_COMES, oneLook } from '../core/oneLight';
+import { LAMP_COMES } from '../core/oneLight';
 
 /**
  * **The flare round a lit bulb or lantern: the one owner**, for the fairy
@@ -58,7 +58,7 @@ export class BulbGlow {
   /** `colour` for lights that are all one colour; without it, each has its own from `own`. */
   constructor(name: string, own: Pick<InstancedMesh, 'instanceMatrix' | 'instanceColor' | 'count'>, look: Partial<GlowSize> = {}, colour?: number) {
     const size = { ...BULB, ...look };
-    this.comes = oneLook && size.comes === true;
+    this.comes = size.comes === true;
     this.material = glowMaterial(size, this.comes);
     this.mesh = new InstancedMesh(new PlaneGeometry(size.reach * 2, size.reach * 2), this.material, 0);
     // The lights' own buffers, not copies: a flare is where its light is, and as bright.

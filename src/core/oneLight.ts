@@ -6,7 +6,7 @@ import { PALETTE } from './palette';
 
 /**
  * **All the light on a toon thing, snapped once** (Jim, 31 December 2026: *"shadow and lighting should snap to the same
- * palette colours as everything else, including our shader textures"*). An experiment: `?ground=blended` is the game without it.
+ * palette colours as everything else, including our shader textures"*).
  *
  * three snaps how a surface faces a light, and then multiplies by the shadow and adds the sky, both smooth, so what is on
  * the screen is no colour of the ramp's. Here it is one number, 0 to 1, looked up in the material's ramp: how the surface
@@ -29,9 +29,6 @@ import { PALETTE } from './palette';
  * `vec3 ownTone(float light, float shadow)`: how much more light falls on it than on flat open ground, and how deep in
  * shadow it is, 0 to 1.
  */
-const asked = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? ''));
-export const oneLook = asked.get('ground') !== 'blended';
-
 /** As high as the sun is taken to be at the lowest, as the sine: above half, so that what faces up is on the top step. */
 const LOWEST_SUN = 0.56;
 /** What the sky counts for beside the sun, as a share of its light. */
@@ -144,8 +141,8 @@ float oneFacing = 0.0, oneFlat = 0.0, oneWhole = 0.0;
 float oneShadow = 0.0, oneStrong = 0.0, oneRoom = 0.0;
 vec3 oneColour = vec3(0.0), oneBase = vec3(0.0);
 const vec3 oneEye = vec3(0.2126, 0.7152, 0.0722);
-/** A shadow's soft edge made narrow, and the faint speckle on what the sun only grazes made none. \`?shade=off\` has no shadows: the colours left must be the same. */
-float oneShade(float open) { return ${asked.get('shade') === 'off' ? '1.0' : 'smoothstep(0.12, 0.72, open)'}; }
+/** A shadow's soft edge made narrow, and the faint speckle on what the sun only grazes made none. */
+float oneShade(float open) { return smoothstep(0.12, 0.72, open); }
 /** Takes a far-off light into account. */
 void oneLight(const in IncidentLight light, const in vec3 normal) {
   vec3 up = viewMatrix[1].xyz;
@@ -302,7 +299,7 @@ function swap(chunk: string, asks: string | RegExp, gives: string): string {
 
 /** After `teachBulbLight` and the other lamps, whose words it changes. */
 function teachOneLight(): void {
-  if (!oneLook || ShaderChunk.lights_toon_pars_fragment.includes('oneFacing')) return;
+  if (ShaderChunk.lights_toon_pars_fragment.includes('oneFacing')) return;
   ShaderChunk.lights_toon_pars_fragment += PARS;
   let chunk = ShaderChunk.lights_fragment_begin;
   const from = chunk.indexOf('sunWas = reflectedLight.directDiffuse;'), last = 'shadowTook += sunWas;', to = chunk.indexOf(last, from);

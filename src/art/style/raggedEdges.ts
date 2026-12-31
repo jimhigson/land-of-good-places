@@ -245,8 +245,6 @@ const WAYS = {
   crowns: /* glsl */ `vec3 most = abs(edgeOut), across = most.x > max(most.y, most.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), upward = most.y > max(most.x, most.z) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);`,
 } as const;
 
-/** No pattern at all. */
-export const PLAIN_EDGE: EdgeKind = { name: 'plain', size: 1, fade: [0, 1], reach: 'return vec2(0.0);' };
 
 /**
  * Gives `material`'s edges a pattern. Chains with any `onBeforeCompile` it has, so call it after those. From

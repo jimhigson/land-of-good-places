@@ -71,7 +71,8 @@ export function farShapeKey(arrays: readonly { readonly name: string; readonly a
     mixed = mixWords(mixed, array instanceof Float32Array ? new Int32Array(array.buffer, array.byteOffset, array.length) : array instanceof Int32Array ? array : Int32Array.from(array));
   }
   const [a, b] = mixed;
-  return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+  // Eight letters are enough: a key is all the file cannot be packed smaller by, and there are fifteen hundred of them.
+  return ((a >>> 0).toString(36) + (b >>> 0).toString(36)).slice(0, 8);
 }
 
 /** The letters a number is written in: the first half end it, the second half say there is more. */
@@ -83,9 +84,10 @@ const FOR_BACKSLASH = 33;
 
 /**
  * A shape as text. `corners` is the model's: three numbers a triangle, which of
- * its corners each uses. A run of triangles dropped and a run kept, in turn;
- * for each kept one, how far each corner's number has moved — mostly nowhere.
- * `shape` is the same length as `corners`, with -1 for a dropped triangle.
+ * its corners each uses. A run of triangles dropped, a run kept as they are and
+ * a run kept with a corner moved, in turn; for each of the last, how far each
+ * corner's number has moved. `shape` is the same length as `corners`, with -1
+ * for a dropped triangle.
  */
 export function writeCorners(shape: Int32Array, corners: Int32Array): string {
   let text = '';
@@ -97,17 +99,19 @@ export function writeCorners(shape: Int32Array, corners: Int32Array): string {
       if (!more) return;
     }
   };
+  const isDropped = (t: number): boolean => shape[t]! < 0;
+  const isStill = (t: number): boolean => shape[t] === corners[t] && shape[t + 1] === corners[t + 1] && shape[t + 2] === corners[t + 2];
+  const isMoved = (t: number): boolean => !isDropped(t) && !isStill(t);
   let t = 0;
   while (t < corners.length) {
-    for (const kept of [false, true]) {
+    for (const each of [isDropped, isStill, isMoved]) {
       const from = t;
-      while (t < corners.length && shape[t]! >= 0 === kept) t += 3;
+      while (t < corners.length && each(t)) t += 3;
       put((t - from) / 3);
-      if (kept) {
-        for (let i = from; i < t; i += 1) {
-          const moved = shape[i]! - corners[i]!;
-          put(moved < 0 ? -2 * moved - 1 : 2 * moved);
-        }
+      if (each !== isMoved) continue;
+      for (let i = from; i < t; i += 1) {
+        const moved = shape[i]! - corners[i]!;
+        put(moved < 0 ? -2 * moved - 1 : 2 * moved);
       }
     }
   }
@@ -130,6 +134,7 @@ export function readCorners(text: string, corners: Int32Array): Int32Array {
   let i = 0;
   while (at < text.length) {
     i += next() * 3;
+    for (const end = i + next() * 3; i < end; i += 1) shape[i] = corners[i]!;
     for (const end = i + next() * 3; i < end; i += 1) {
       const moved = next();
       shape[i] = corners[i]! + (moved & 1 ? -(moved + 1) / 2 : moved / 2);

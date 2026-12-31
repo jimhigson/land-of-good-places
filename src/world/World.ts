@@ -24,7 +24,7 @@ import { StatueLights } from './StatueLights';
 import { woundRuns } from './woundTrees';
 import { FairyBulbs } from './FairyBulbs';
 import { FairyLights } from './FairyLights';
-import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
+import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
@@ -38,7 +38,7 @@ import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
 import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
-import { LAMPS_TAKE, oneLook } from '../core/oneLight';
+import { LAMPS_TAKE } from '../core/oneLight';
 import { castLampShadows, type Figure } from './lampShadows';
 import { clamp } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
@@ -736,15 +736,15 @@ export class World implements GameSystem {
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
     this.fireflies = new Fireflies(this.scenery, [...this.fairyLights.bulbPoints, ...this.treeLights.bulbPoints]);
     this.fairyBulbs = new FairyBulbs([
-      { points: this.fairyLights.bulbPoints, lights: 'colour and shadows' },
-      { points: this.treeLights.bulbPoints, lights: 'colour and shadows' },
+      { points: this.fairyLights.bulbPoints, lights: true },
+      { points: this.treeLights.bulbPoints, lights: true },
       ...this.treeLights.wound.flatMap(woundRuns),
       ...this.arcade.bulbs,
     ]);
     this.fairyLights.group.add(this.fairyBulbs.group);
     this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
     this.fairyLights.group.add(this.statueLights.group);
-    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()], this.statueLights.spills);
+    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()], this.statueLights.spills);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -1109,23 +1109,6 @@ export class World implements GameSystem {
   }
 
   /**
-   * **The two ways the park is lit — by day and by night — for the shader
-   * warm-up** (`boot/shaderWarmup.ts`).
-   *
-   * Every program's key holds the number of lights in the scene, for every
-   * material, lit or not, so the park's materials are two programs each: one
-   * for the frames before dusk and one for the frames after. Only the lamps'
-   * and the fairy lights' real lights change between the two, and they change
-   * together, on one switch (`PARK_LIGHTS_ON_ABOVE`); so a lighting here is
-   * just those lights put on or off for the length of `fn`, and back after.
-   * Asked of the light pools themselves, so a light added to either is in
-   * both lightings without anyone listing it.
-   *
-   * Only meaningful with her in the park — the park's own lights and the sun
-   * are the scene's lights there and nowhere else — which is the only place
-   * `Game` lets the warm-up run.
-   */
-  /**
    * **A ride is lighting the scene its own way** — the Rail Race's headlamps,
    * the ferris wheel's ride, with the park away under the clouds. Every
    * other ride, the cat bus's arrival among them, leaves the park's lights as
@@ -1137,23 +1120,13 @@ export class World implements GameSystem {
     return this.railRace.lightsTheScene || !this.parkShown;
   }
 
+  /**
+   * **The ways the park is lit, for the shader warm-up** (`boot/shaderWarmup.ts`). Every program's key holds the number
+   * of lights in the scene, and that is the same by day and by night: the lamps and the fairy lights are a picture
+   * (`BulbLight`), so there is only the one.
+   */
   parkLightings(): WarmLighting[] {
-    const switched = this.lampPosts.switchedLights;
-    const lighting = (name: string, on: boolean): WarmLighting => ({
-      name,
-      during: (fn) => {
-        const was = switched.map((light) => light.visible);
-        for (const light of switched) light.visible = on;
-        try {
-          fn();
-        } finally {
-          switched.forEach((light, i) => {
-            light.visible = was[i] ?? light.visible;
-          });
-        }
-      },
-    });
-    return [lighting('day', false), lighting('night', true)];
+    return [{ name: 'park', during: (fn) => fn() }];
   }
 
   private her: Player | null = null;
@@ -1262,16 +1235,15 @@ export class World implements GameSystem {
     // Fan the time-of-day out to everything that changes with it. Systems read
     // a plain number rather than subscribing, which keeps the ordering obvious.
     const night = this.dayNight.nightFactor;
-    // In the experiment (`core/oneLight.ts`) the strings flick on, and the street lamps come on once, over some seconds: by
-    // the night's own factor both jumped from a quarter to all of it in the frame `lightsOn` came.
-    const eveningGlow = oneLook ? (this.dayNight.lightsOn || this.dayNight.spaceFactor > 0.5 ? 1 : 0) : this.dayNight.lightsOn ? night : night * 0.25;
+    // The strings flick on, and the street lamps come on once, over some seconds (`core/oneLight.ts`): by the night's
+    // own factor both jumped from a quarter to all of it in the frame `lightsOn` came.
+    const eveningGlow = this.dayNight.lightsOn || this.dayNight.spaceFactor > 0.5 ? 1 : 0;
     this.lampsOn = Math.abs(this.dayNight.timeOfDay - this.lampsSeen) > 0.01 ? eveningGlow : clamp(this.lampsOn + (Math.sign(eveningGlow - this.lampsOn) * context.dt) / LAMPS_TAKE, 0, 1);
     this.lampsSeen = this.dayNight.timeOfDay;
     this.bulbLight.lamps = this.lampsOn;
-    if (oneLook && this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], this.her.position, this.figures());
+    if (this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], this.her.position, this.figures());
     this.fairyLights.nightFactor = eveningGlow;
-    this.lampPosts.nightFactor = oneLook ? this.lampsOn : eveningGlow;
-    this.lampPosts.clockNight = Math.min(eveningGlow, this.dayNight.clockNight);
+    this.lampPosts.nightFactor = this.lampsOn;
     this.treeLights.nightFactor = eveningGlow;
     // Fireflies follow the real night rather than the park's lighting-up
     // time — they are not part of the fairy-light rig, they are wildlife.
@@ -1313,9 +1285,9 @@ export class World implements GameSystem {
       this.fairyLights.update(context);
       for (let i = 0; i < this.railRace.platformLamps; i += 1) this.lampPosts.setRaisedShown(i, this.railRace.platformShown);
       this.fairyBulbs.update(eveningGlow, context);
-      this.lampPosts.update(context);
+      this.lampPosts.update();
       this.treeLights.update(context);
-      this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
+      this.bulbLight.update(eveningGlow, context.elapsed);
       this.statueLights.update(eveningGlow, context.playerPosition, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
       this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);

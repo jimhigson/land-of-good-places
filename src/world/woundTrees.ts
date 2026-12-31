@@ -58,7 +58,7 @@ export function windTrees(trees: readonly FoliageOccluder[]): WoundTree[] {
 export function woundRuns({ points }: WoundTree): BulbRun[] {
   const half = Math.ceil(points.length / 2);
   return [
-    { points: points.slice(0, half), size: SIZE, lights: 'colour' },
+    { points: points.slice(0, half), size: SIZE, lights: true },
     { points: points.slice(half), size: SIZE },
   ];
 }
