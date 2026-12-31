@@ -1,5 +1,5 @@
 import { NOT_IN_SHADOW_MAP } from '../core/detail';
-import { type BufferAttribute, CatmullRomCurve3, Mesh } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Mesh } from 'three';
 import {
   PATH_KERB_LIFT,
   PATH_KERB_OVERHANG,
@@ -55,6 +55,8 @@ import { lazyArrayView, lazyView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
 import { planPart } from './parkPlan';
 import { publishDrawnPath, publishPaving } from './paving';
+import { camberOf, type Camber, type FlatPlace } from './pathCamber';
+import { TRACK_CLEARANCE } from './train/route';
 import { savedAnswer } from './prebuilt/answers';
 
 /**
@@ -418,11 +420,65 @@ function laySamples(points: Parameters<typeof routeCurve>[0], width: number): vo
   recordSamples(curve, pathDivisions(curve), width / 2);
 }
 
+/** What the paths go over that they were not laid with: the railway's crossings, and its bridges. */
+export interface PathGround {
+  /** The height a bridge carries the paving at, or null off every bridge. */
+  readonly bridgeAt: (x: number, z: number) => number | null;
+  readonly crossings: readonly { readonly x: number; readonly z: number; readonly pathHalfWidth: number }[];
+}
+const OPEN_GROUND: PathGround = { bridgeAt: () => null, crossings: [] };
+
+export interface DrawnPaths {
+  readonly kerb: Mesh;
+  readonly surface: Mesh;
+  /** What feet meet: the paving as drawn and a slope up to it over the kerb. None on a bridge, which has its own deck. */
+  readonly underfoot: BufferGeometry;
+}
+
+/** Room round a doorway, and round a crossing's rails, that the paving lies flat in, metres. */
+const FLAT_AT_A_DOOR = 1;
+
+/** Where the paving lies as flat as the ground: doors and stands, the plaza, the railway, the gate. */
+function flatPlaces({ bridgeAt, crossings }: PathGround): FlatPlace[] {
+  const flats: FlatPlace[] = [
+    { ...pointOf(PLAZA), radius: PLAZA.radius, sill: false },
+    { x: 0, z: GATE_CORRIDOR_START_Z, radius: FLAT_AT_A_DOOR, sill: true },
+    ...PATH_GRAPH.nodes.map((node) => ({ ...pointOf(node), radius: FLAT_AT_A_DOOR, sill: node.kind !== 'stall' && node.kind !== 'plaza' })),
+    ...doorAprons().flatMap(({ points, front }) => [...points, front].map(([x, z]) => ({ x, z, radius: FLAT_AT_A_DOOR, sill: true }))),
+    ...crossings.map((crossing) => ({ ...pointOf(crossing), radius: crossing.pathHalfWidth + TRACK_CLEARANCE, sill: true })),
+  ];
+  for (const { x, z, halfWidth } of samples) if (bridgeAt(x, z) !== null) flats.push({ x, z, radius: halfWidth + PATH_KERB_OVERHANG, sill: true });
+  return flats;
+}
+
+const pointOf = ({ x, z }: { readonly x: number; readonly z: number }): { x: number; z: number } => ({ x, z });
+
+/** The two drawn layers' triangles as feet meet them ({@link DrawnPaths.underfoot}). */
+function underfootOf(surface: BufferGeometry, kerb: BufferGeometry, camber: Camber): BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (const layer of [surface, kerb]) {
+    const first = positions.length / 3;
+    const at = layer.getAttribute('position');
+    const over = Array.from({ length: at.count }, (_, i) => camber.underfoot(at.getX(i), at.getZ(i)));
+    over.forEach((up, i) => positions.push(at.getX(i), terrainHeight(at.getX(i), at.getZ(i)) + up, at.getZ(i)));
+    const index = layer.index!.array;
+    for (let t = 0; t < index.length; t += 3) {
+      const corners = [index[t]!, index[t + 1]!, index[t + 2]!];
+      if (corners.some((i) => over[i]! > 1e-3)) indices.push(...corners.map((i) => first + i));
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
 /**
  * Builds the whole path network as two meshes: a cream kerb and the sandy
  * surface sitting a few centimetres proud of it. Lays it too ({@link layPaths}).
  */
-export function buildPaths(): Mesh[] {
+export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   // The junctions are read off the routes alone, so the doors' come after.
   layRoutes();
 
@@ -513,12 +569,13 @@ export function buildPaths(): Mesh[] {
   layScraps();
   publishPaths();
 
+  const camber = camberOf(samples, [{ ...pointOf(PLAZA), radius: PLAZA.radius }, ...aprons], flatPlaces(ground));
   // Paving and kerb alike, so neither comes up through the other or the grass.
-  for (const [builder, owners, vertexOwners, shows] of [
-    [surface, surfaceOwners, surfaceVertexOwners, undefined],
-    [kerb, kerbOwners, kerbVertexOwners, KERB_SHOWS],
+  for (const [builder, owners, vertexOwners, shows, rise] of [
+    [surface, surfaceOwners, surfaceVertexOwners, undefined, camber.rise],
+    [kerb, kerbOwners, kerbVertexOwners, KERB_SHOWS, undefined],
   ] as const) {
-    const { madeFrom, cutFrom } = builder.layOnFolds(shows);
+    const { madeFrom, cutFrom } = builder.layOnFolds(shows, rise);
     for (const vertex of madeFrom) vertexOwners.push(vertexOwners[vertex] as number);
     const before = owners.slice();
     owners.length = 0;
@@ -527,6 +584,9 @@ export function buildPaths(): Mesh[] {
   const surfaceMesh = new Mesh(surface.build(), pathSurfaceMaterial());
   surfaceMesh.name = 'path-surface';
   surfaceMesh.receiveShadow = true;
+  // How much of each corner's height is the path's round, for whoever asks how it lies without it.
+  const rises = Float32Array.from({ length: surface.vertexCount }, (_, i) => camber.rise(...surface.planAt(i)));
+  surfaceMesh.userData['rises'] = rises;
 
   const kerbMesh = new Mesh(kerb.build(), pathKerbMaterial());
   kerbMesh.name = 'path-kerb';
@@ -549,9 +609,9 @@ export function buildPaths(): Mesh[] {
   surfaceMesh.userData['doorAllowances'] = doorAllowances;
 
   drawnLayers = [drawnLayer(kerbMesh), drawnLayer(surfaceMesh)];
-  kerbCover = new KerbCover(surface, surfaceOwners, kerb, kerbOwners, kerbMesh, surfaceMesh);
+  kerbCover = new KerbCover(surface, surfaceOwners, kerb, kerbOwners, kerbMesh, surfaceMesh, rises);
 
-  return [kerbMesh, surfaceMesh];
+  return { kerb: kerbMesh, surface: surfaceMesh, underfoot: underfootOf(surfaceMesh.geometry, kerbMesh.geometry, camber) };
 }
 
 /** Says where the paths lie, to whoever asks `world/paving.ts`. */
@@ -1412,6 +1472,8 @@ class KerbCover {
   private readonly candidates: KerbCandidate[] = [];
   private readonly kerbMesh: Mesh;
   private readonly surfaceMesh: Mesh;
+  /** The round of the paving, taken off its height: it hides what it would lying flat, being higher only further in. */
+  private readonly rises: Float32Array;
   /** What {@link find} has yet to read; null once it has. */
   private laid: { surface: GeometryBuilder; surfaceOwners: readonly number[]; kerb: GeometryBuilder; kerbOwners: readonly number[] } | null;
 
@@ -1422,7 +1484,9 @@ class KerbCover {
     kerbOwners: readonly number[],
     kerbMesh: Mesh,
     surfaceMesh: Mesh,
+    rises: Float32Array,
   ) {
+    this.rises = rises;
     this.kerbMesh = kerbMesh;
     this.surfaceMesh = surfaceMesh;
     this.laid = { surface, surfaceOwners, kerb, kerbOwners };
@@ -1534,7 +1598,7 @@ class KerbCover {
           if (overlap.length === 0) continue;
           const coverHeight = planeHeight(
             cover.plan,
-            cover.corners.map((i) => surfaceY.getY(i)) as [number, number, number],
+            cover.corners.map((i) => surfaceY.getY(i) - this.rises[i]!) as [number, number, number],
           );
           const onTop = overlap.every(([x, z]) => {
             const gap = coverHeight(x, z) - kerbHeight(x, z);
