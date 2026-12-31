@@ -5,7 +5,7 @@ import { holdSnow, toonMaterial } from '../../src/art/style/materials';
 import { laySnowOnTops, snowSettlesOnTopsOf } from '../../src/world/snowOnTops';
 import { createLocomotive } from '../../src/world/train/trainModel';
 
-const SIZE = 256;
+const SIZE = 512;
 const renderer = new WebGLRenderer({ canvas: Object.assign(document.createElement('canvas'), { width: SIZE, height: SIZE }), antialias: false });
 renderer.setSize(SIZE, SIZE, false);
 renderer.setClearColor(new Color(0x808080));
@@ -15,7 +15,7 @@ function oneOfMany(): { root: Object3D; pose: (by: Matrix4) => void } {
   const ball = new SphereGeometry(2, 40, 30);
   ball.setAttribute('color', new BufferAttribute(new Float32Array(ball.getAttribute('position').count * 4).fill(1), 4));
   const paint = toonMaterial(0x4060ff, { vertexColors: true, glow: 0 });
-  holdSnow(paint, 0.8);
+  holdSnow(paint, 0.8, true);
   const many = new InstancedMesh(ball, paint, 1);
   many.frustumCulled = false;
   return { root: many, pose: (by) => { many.setMatrixAt(0, by); many.instanceMatrix.needsUpdate = true; } };

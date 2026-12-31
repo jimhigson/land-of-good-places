@@ -214,10 +214,11 @@ const snowyRamps = new Map<number, DataTexture>();
 /**
  * Lets snow settle on `material` (`snowTops.ts`): `holds` is 1 for what stands
  * still, under that for what moves, and 0 for none. What it is told first
- * stays. Only on what is shaded with the
+ * stays. `hung` is for the big wheel's cars: drawn as one, and each tipped by
+ * itself. Only on what is shaded with the
  * ordinary {@link toonRamp}: not the ground, water or fur.
  */
-export function holdSnow(material: MeshToonMaterial, holds: number): void {
+export function holdSnow(material: MeshToonMaterial, holds: number, hung = false): void {
   if (material.gradientMap !== rampTexture || !rampTexture) return;
   let ramp = snowyRamps.get(holds);
   if (!ramp) {
@@ -227,6 +228,7 @@ export function holdSnow(material: MeshToonMaterial, holds: number): void {
     snowyRamps.set(holds, markShared(ramp));
   }
   material.gradientMap = ramp;
+  if (hung) material.defines = { ...material.defines, SNOW_HUNG: '' };
 }
 
 /** Steps between dark and fully lit on the ground, and how much of each step is blend. */

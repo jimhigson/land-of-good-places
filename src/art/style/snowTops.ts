@@ -28,8 +28,8 @@ const vec3 = (colour: number): string => {
   return `vec3(${(r * BRIGHT).toFixed(4)}, ${(g * BRIGHT).toFixed(4)}, ${(b * BRIGHT).toFixed(4)})`;
 };
 
-/** Many drawn as one, each hung its own way: the big wheel's cars. Only their corners know which way up they are. */
-const COUNTED = '#if defined( USE_INSTANCING ) && defined( USE_COLOR_ALPHA ) && ! defined( TOON_LIFT )\n';
+/** Many drawn as one, each hung its own way (`holdSnow`'s `hung`). Only their corners know which way up they are. */
+const COUNTED = '#ifdef SNOW_HUNG\n';
 
 const DECLARE = /* glsl */ `
 #if defined( TOON ) && defined( USE_GRADIENTMAP )
