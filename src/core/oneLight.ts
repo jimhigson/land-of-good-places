@@ -89,9 +89,11 @@ ${LAMP_COMES}
 #ifdef EDGES
 #define leant(to) dot(edgeLean, to)
 #define EDGE_DEEP (1.0 - edgeHeight)
+#define EDGE_MELTS 0.004
 #else
 #define leant(to) 0.0
 #define EDGE_DEEP 0.0
+#define EDGE_MELTS ${MELTS.toFixed(3)}
 #define shifted(value) (value)
 #define ragged(value) (value)
 #endif
@@ -169,7 +171,8 @@ const SNAP = /* glsl */ `
   float light = oneFacing / whole, open = oneStep(light);
   float now = oneStrong > 0.0 ? mix(open, oneStep(min(light, mix(1.0, ${IN_SHADOW.toFixed(2)}, oneShadow))), oneStrong) : open;
   // The darker a step, the more it is of the surface's own colour, and the less of the light's.
-  vec3 lights = oneColour * now + irradiance;
+  // What the grass throws up is light, but not green: it is on every step, and pale skin and white looked ill.
+  vec3 lights = oneColour * now + mix(irradiance, dot(irradiance, oneEye) * ${SHADE_HUE}, ${PLAINER.toFixed(2)});
   float deep = (1.0 - now) / ${(1 - DARKEST).toFixed(2)}, most = max(material.diffuseColor.r, max(material.diffuseColor.g, material.diffuseColor.b));
   material.diffuseColor *= pow(max(material.diffuseColor / max(most, 1e-4), vec3(0.02)), vec3(${RICHER.toFixed(2)} * deep));
   lights = mix(lights, dot(lights, oneEye) * ${SHADE_HUE}, ${PLAINER.toFixed(2)} * min(1.0, deep * 1.6));
@@ -234,7 +237,11 @@ const LAMPS = /* glsl */ `
 ${TINTS.map((c) => `    alike = dot(hue, ${lamplight(c, 1 / Math.hypot(c.r, c.g, c.b))});
     if (alike > like) { next = tint; nextLike = like; tint = ${lamplight(c)}; like = alike; } else if (alike > nextLike) { next = ${lamplight(c)}; nextLike = alike; }`).join('\n')}
     tint = mix(next, tint, clamp(0.5 + (like - nextLike) / max(fwidth(like - nextLike), 1e-4), 0.0, 1.0));
-    lift = clamp(oneSteps(vec3(shifted(lift) * ${LAMP_LIFTS.toFixed(1)} + 0.5 - 0.3 * EDGE_DEEP)).x, 0.0, ${LAMP_LIFTS.toFixed(1)});
+    // An edge is a pixel of the pool's own slope wide: measured after the blades have moved it, they would all be blurred away.
+    float wide = clamp(fwidth(lift) * ${LAMP_LIFTS.toFixed(1)}, EDGE_MELTS, 1.0);
+    lift = shifted(lift) * ${LAMP_LIFTS.toFixed(1)} + 0.5 - 0.4 * EDGE_DEEP;
+    float edge = floor(lift) + 0.5;
+    lift = clamp(edge - 0.5 + clamp((lift - edge) / wide + 0.5, 0.0, 1.0), 0.0, ${LAMP_LIFTS.toFixed(1)});
     reflectedLight.directDiffuse = own * oneBase + ${LAMP_STEP.toFixed(3)} * (min(lift, 1.0) * plain + max(lift - 1.0, 0.0) * mix(plain, tint, ${TINT_LEANS.toFixed(2)})) * mix(own, vec3(max(own.r, max(own.g, own.b))), ${LAMP_OWN.toFixed(2)}) - reflectedLight.indirectDiffuse;
   }
 }

@@ -407,6 +407,8 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
 export function groundMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
   const material = toonMaterial(colour, options);
   material.gradientMap = oneLook ? toonRamp() : groundRamp();
+  // The snow on the ground is its own (`world/lyingSnow.ts`).
+  holdSnow(material, 0);
   return material;
 }
 
