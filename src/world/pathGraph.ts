@@ -608,8 +608,9 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   // Feet keep it clear at doors, stalls, stations, the gate and bridges; the plaza has only its middle kept so.
   const [, ...busy] = flats;
   snowDriftsOn(surfaceMesh, (x, z) => {
-    const off = Math.min(...busy.map((flat) => Math.hypot(x - flat.x, z - flat.z) - flat.radius));
-    return [Math.max(0, -distanceToPath(x, z)), smoothstep(1, 4, off) + 0.5 * smoothstep(12, 30, off)];
+    let off = Infinity;
+    for (const flat of busy) off = Math.min(off, Math.sqrt((x - flat.x) ** 2 + (z - flat.z) ** 2) - flat.radius);
+    return [Math.max(0, camber.within(x, z)), smoothstep(1, 4, off) + 0.5 * smoothstep(12, 30, off)];
   });
 
   // Owners: an index into `ownerNames` (a route), or negative — the plaza
