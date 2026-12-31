@@ -332,6 +332,9 @@ const JOG_PARALLEL_COS = 0.9;
  *   at (16.75, 38.53). The corner before the stub is dropped, so the last leg
  *   runs straight to the end point, which does not move: the end is a
  *   doorway, the corner was only where the lattice line happened to be.
+ *   Only the last few metres of a long leg lean over to it ({@link JOG_EASE}):
+ *   leant from its start, a street 60 m long left the paths that join it on
+ *   the way up to 0.63 m off its middle (31 Dec 2026).
  *
  * A corner another route starts on (a square junction corner) is never moved
  * — that route's paving is drawn from it.
@@ -346,6 +349,13 @@ function easeJogsAndStubs(
   const gap = (a: readonly [number, number], b: readonly [number, number]): number =>
     Math.hypot(b[0] - a[0], b[1] - a[1]);
 
+  /** The leg from `a` to `corner` kept until near its end, and led to `end` from there: none of it, if it is that short. */
+  const easedInto = (a: readonly [number, number], corner: readonly [number, number], end: readonly [number, number]): [number, number][] => {
+    const long = gap(a, corner);
+    const back = 2 * JOG_EASE * gap(corner, end);
+    return long - back < SHORT_LEG ? [] : [[corner[0] + ((a[0] - corner[0]) * back) / long, corner[1] + ((a[1] - corner[1]) * back) / long]];
+  };
+
   // Stubs, at either end. **Never when dropping the corner leaves no leg**: an
   // out-and-back `A → B → A` (seed 15 restart 7: a bridge-repair detour 0.86 m
   // out and straight back) has a "stub" last leg, and dropping `B` left `A → A`
@@ -359,7 +369,7 @@ function easeJogsAndStubs(
       !isJunction(corner) &&
       gap(src[last - 2] as [number, number], src[last] as [number, number]) >= COINCIDENT
     ) {
-      src.splice(last - 1, 1);
+      src.splice(last - 1, 1, ...easedInto(src[last - 2] as [number, number], corner, src[last] as [number, number]));
     }
   }
   if (src.length >= 3) {
@@ -369,7 +379,7 @@ function easeJogsAndStubs(
       !isJunction(corner) &&
       gap(src[0] as [number, number], src[2] as [number, number]) >= COINCIDENT
     ) {
-      src.splice(1, 1);
+      src.splice(1, 1, ...easedInto(src[2] as [number, number], corner, src[0] as [number, number]));
     }
   }
 
