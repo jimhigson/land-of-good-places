@@ -1,3 +1,4 @@
+import { JUNCTION_ON_CENTRELINE } from '../../src/world/spurJoins';
 import { drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, type PathSample } from '../../src/world/pathGraph';
 import { distanceToBuiltSolids, BUILT_SOLID_MARGIN } from '../../src/world/paths';
 import { EXIT_SPUR_WIDTH, SPUR_PAVED_REACH, WIDEST_SPUR_WIDTH } from '../../src/core/constants';
@@ -4651,6 +4652,7 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   if (!DISABLE_INTERCONNECTS) yield* addInterconnects(nodes, edges, progress);
 
   squareJunctionCorners(edges);
+  meetTheSquaredCorners(edges);
   return { nodes, edges, ring };
 }
 
@@ -6166,6 +6168,32 @@ function squareJunctionCorners(edges: PathEdge[]): void {
   }
 }
 
+
+/** How far a junction may have been left off the middle of a path by its corner being squared: a fillet's own depth. */
+const LEFT_BY_A_FILLET = 1.2;
+
+/**
+ * **A path that joined another on a rounded corner is led on to it.** A later
+ * path meeting that corner has it drawn square ({@link squareJunctionCorners}),
+ * and what had joined it on the round was left up to 0.7 m off its middle.
+ */
+function meetTheSquaredCorners(edges: PathEdge[]): void {
+  for (let i = 0; i < edges.length; i += 1) {
+    const edge = edges[i] as PathEdge;
+    const start = edge.route.points[0];
+    if (!edge.paved || edge.route.closed || edge.from !== 'ring' || !start) continue;
+    let best: readonly [number, number] | null = null;
+    let off = Infinity;
+    for (const other of edges) {
+      if (other === edge || !other.paved) continue;
+      const meets = nearestPointOnRoute(other.route, start[0], start[1]);
+      const gap = meets ? Math.hypot(meets[0] - start[0], meets[1] - start[1]) : Infinity;
+      if (gap < off) [best, off] = [meets, gap];
+    }
+    if (!best || off <= JUNCTION_ON_CENTRELINE || off > LEFT_BY_A_FILLET) continue;
+    edges[i] = { ...edge, route: { ...edge.route, points: [best, ...edge.route.points] } };
+  }
+}
 
 /**
  * A route's own drawn centreline, sampled — cached per route object, because
