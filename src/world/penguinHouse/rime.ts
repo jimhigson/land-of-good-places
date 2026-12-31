@@ -64,7 +64,7 @@ export function mirrorRime(box: { readonly x: number; readonly z: number; readon
       sheet[j * ROUGH + i] = 1;
       const wall = Math.min(PENGUIN_ROOM_RADIUS - Math.hypot(x, z), Math.abs(Math.hypot(x, z - FENCE_MIDDLE_Z) - FENCE_RADIUS));
       const swept = Math.max(...SWEPT.map(([a, b]) => near(toLine(x, z, a, b), 1.5)));
-      rim[j * ROUGH + i] = 0.36 * near(far, 0.9) + 0.14 * near(wall, 2) - 0.18 * swept - (poolDepth(x, z) > 0 ? 0.12 : 0);
+      rim[j * ROUGH + i] = 0.36 * near(far, 0.9) + 0.14 * near(wall, 2) - 0.18 * swept;
     }
   }
   const roughly = (i: number, j: number): number => {
@@ -87,6 +87,8 @@ export function mirrorRime(box: { readonly x: number; readonly z: number; readon
       const [c, s] = [Math.cos(way), Math.sin(way)];
       const ridge = 1 - Math.abs(2 * hills((x * c + z * s) * 1.1, (z * c - x * s) * 4.6, 4) - 1);
       const value = hills(bentX * 0.42, bentZ * 0.42, 5) + 0.3 * hills(bentX * 0.8, bentZ * 0.8, 6) + 0.11 * ridge + roughly(i, j);
+      // The penguins' pool is water, and has none.
+      if (poolDepth(x, z) > 0) continue;
       frost[j * ACROSS + i] = value;
       if ((i + 2 * j) % 5 === 0 && inWater(x, z)) wet.push(value);
     }
@@ -111,10 +113,17 @@ export function mirrorRime(box: { readonly x: number; readonly z: number; readon
       x += Math.sin(turn) * across * 0.5;
       z += Math.cos(turn) * across * 0.5;
       for (const beside of n % 3 === 0 ? [0, 0.16] : [0]) {
-        const i = Math.floor((((x + Math.cos(turn) * beside - box.x) / box.halfX + 1) / 2) * ACROSS);
-        const j = Math.floor((((z - Math.sin(turn) * beside - box.z) / box.halfZ + 1) / 2) * ACROSS);
-        if (i < 0 || j < 0 || i >= ACROSS || j >= ACROSS) continue;
-        bytes[(j * ACROSS + i) * 2 + 1] = Math.round(255 * strong * Math.min(1, 4 * Math.min(gone, long - gone) / long));
+        // Each square by how near the line is to its middle, so that it is a line close to and not a stair.
+        const [u, v] = [((x + Math.cos(turn) * beside - box.x) / box.halfX + 1) * (ACROSS / 2) - 0.5, ((z - Math.sin(turn) * beside - box.z) / box.halfZ + 1) * (ACROSS / 2) - 0.5];
+        const ends = strong * Math.min(1, (4 * Math.min(gone, long - gone)) / long);
+        for (let j = Math.floor(v) - 1; j <= v + 2; j += 1) {
+          for (let i = Math.floor(u) - 1; i <= u + 2; i += 1) {
+            if (i < 0 || j < 0 || i >= ACROSS || j >= ACROSS) continue;
+            const at = (j * ACROSS + i) * 2 + 1;
+            const spot = place(i, j, ACROSS);
+            if (poolDepth(spot.x, spot.z) === 0) bytes[at] = Math.max(bytes[at]!, Math.round(255 * ends * near(Math.hypot(i - u, j - v), 1.7)));
+          }
+        }
       }
     }
   }
