@@ -157,6 +157,7 @@ export async function catBus(
   const STRIPED = new Set([
     'cat-bus-coat',
     'cat-bus-door-panel',
+    'cat-bus-seats',
   ]);
 
   /** The words painted since this was last called, and by whom. */
