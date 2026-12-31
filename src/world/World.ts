@@ -684,8 +684,9 @@ export class World implements GameSystem {
     // The network has its last street: drawn now, once. It goes up and over
     // each bridge, rather than a bridge growing its own separate floor (Jim,
     // 2026-08-24): the paving is the same mesh either side of the ramp feet.
-    this.garden.drawPaths();
-    drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
+    const bridgeAt = (x: number, z: number): number | null => bridgePavingHeightAt(this.train.bridges, x, z);
+    this.garden.drawPaths({ bridgeAt, crossings: this.train.crossings });
+    drapePathsOverBridges(bridgeAt);
     settlePaths();
     // The big rides' ground, before anything asks where it may stand.
     this.groundClaims.commit('thrillRides', {
@@ -809,6 +810,7 @@ export class World implements GameSystem {
     // so it has guests to offer by the time the crowd is made.
     // Every solid is in, and nobody has planned a walk yet.
     this.scenery.clearTightStems();
+    this.garden.walkOnPaths(this.physics);
     // The ball pit's heap, laid clear of every solid: the slide's chute comes
     // in low over it (`BallPit.fitToWorld`). Before the crowd: each child put
     // down steps the engine, and eleven hundred balls still awake took longer

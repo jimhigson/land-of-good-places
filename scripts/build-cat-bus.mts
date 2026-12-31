@@ -23,8 +23,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Box3, Triangle as Face, Vector3, type BufferGeometry } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Triangle as Face, Vector3 } from 'three';
 import { readGlbParts } from '../src/art/style/glb.ts';
+import { simplifyWithin } from '../src/core/instancedLod.ts';
 import { PALETTE } from '../src/core/palette.ts';
 import {
   BODY_BOTTOM_Y,
@@ -270,6 +271,8 @@ for (const [name, part] of raw) {
         put('head', clip(smooth, NECK_Z, true));
       }
     }
+  } else if (name === 'door') {
+    for (const t of triangles) put(isLining(t) ? 'door_lining' : 'door', [t]);
   } else if (name === 'glass' || name === 'door_glass') {
     // A sheet: the outward face of each pane.
     put(name, triangles.filter((t) => t.every((c) => c[3] * Math.sign(c[0]) > 0.7)));
@@ -286,6 +289,48 @@ for (const [name, part] of raw) {
     put(name, triangles.filter((t) => !t.every((c) => c[1] < 0.001 - SEAT_PAD_HEIGHT && c[4] < -0.9)));
   } else if (name === 'bean') put(name, triangles.filter((t) => t.some((c) => c[2] > 0.001)));
   else put(name, triangles);
+}
+
+// --- take out the triangles that do nothing for the shape ----------------------
+
+/** How far, in metres, a point may move off the surface it stood for: two steps of the grid she is rounded to. Cutting a window out of the skin leaves a splinter at every one of its edges it crosses. */
+const TOLERANCE = 0.008;
+/** Parts that share an edge go together, so that they still meet on it. */
+for (const together of [['coat', 'head', 'lining', 'floor'], ['door', 'door_lining'], ['ear', 'ear_inside'], ['wheel', 'hub'], ['seat']]) {
+  const all = together.flatMap((name, part) => (made.get(name) ?? []).map((t) => ({ t, part })));
+  // Asked of the shape alone: a splinter's own normals would hold it where it is.
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(all.flatMap(({ t }) => t.flatMap((c) => c.slice(0, 3)))), 3));
+  geometry.setAttribute('part', new BufferAttribute(new Float32Array(all.flatMap(({ part }) => [part, part, part])), 1));
+  const simple = simplifyWithin(geometry, TOLERANCE);
+  if (!simple) continue;
+  // Every point left is one that was there, so its normal is too: the one there that is nearest the way its triangle faces.
+  const there = new Map<string, Corner[]>();
+  const at = (part: number, x: number, y: number, z: number): string => [part, x, y, z].map(Math.fround).join();
+  for (const { t, part } of all) {
+    for (const c of t) {
+      const key = at(part, c[0], c[1], c[2]);
+      const list = there.get(key);
+      if (list) list.push(c);
+      else there.set(key, [c]);
+    }
+  }
+  const position = simple.getAttribute('position');
+  const parts = simple.getAttribute('part');
+  const index = simple.getIndex();
+  const count = (index?.count ?? position.count) / 3;
+  const kept: Triangle[][] = together.map(() => []);
+  for (let t = 0; t < count; t += 1) {
+    const ids = [0, 1, 2].map((k) => (index ? index.getX(t * 3 + k) : t * 3 + k));
+    const [a, b, c] = ids.map((i) => new Vector3().fromBufferAttribute(position, i)) as [Vector3, Vector3, Vector3];
+    const face = b.clone().sub(a).cross(c.clone().sub(a));
+    const part = parts.getX(ids[0]!);
+    kept[part]!.push([a, b, c].map(({ x, y, z }) => {
+      const toward = (corner: Corner): number => corner[3] * face.x + corner[4] * face.y + corner[5] * face.z;
+      return there.get(at(part, x, y, z))!.reduce((best, corner) => (toward(corner) > toward(best) ? corner : best));
+    }) as unknown as Triangle);
+  }
+  together.forEach((name, part) => made.set(name, kept[part]!));
 }
 
 // --- measure ------------------------------------------------------------------

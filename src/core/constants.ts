@@ -228,6 +228,8 @@ export const PARADE_MEMBER_RADIUS = 0.22;
 
 /** How far the sandy path surface is lifted above the ground it is draped on. */
 export const PATH_SURFACE_LIFT = 0.055;
+/** The most a path's middle stands over its edges, metres (`pathCamber.ts`). */
+export const PATH_CROWN_MOST = 0.12;
 
 /** How far the cream kerb under it is lifted — deliberately less, so the
  * surface reads as sitting *on* the kerb rather than z-fighting it. */

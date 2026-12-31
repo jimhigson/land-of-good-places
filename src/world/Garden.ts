@@ -37,7 +37,7 @@ import { planetRadiusAt, placeOnSphere, terrainDiscColumn, terrainHeight, tiltTo
 import { FarGround } from './farGround';
 import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
-import { buildPaths, layPaths } from './pathGraph';
+import { buildPaths, layPaths, type DrawnPaths, type PathGround } from './pathGraph';
 import type { Physics } from '../physics/Physics';
 import { BOUNDARY_MASONRY_SOLIDS, BOUNDARY_WALL_COLLISION_HALF, BOUNDARY_WALL_OWNER } from './boundary';
 import { parkEdgeLeash } from './parkEdgeLeash';
@@ -86,6 +86,7 @@ export class Garden {
    * and goes with the park without being read as part of it.
    */
   readonly farGround: FarGround;
+  private paths: DrawnPaths | null = null;
 
   constructor(physics: Physics) {
     this.group.name = 'garden';
@@ -107,8 +108,18 @@ export class Garden {
   }
 
   /** Draws the path network, once `World` has added the last street to it: until then it is only laid ({@link layPaths}). */
-  drawPaths(): void {
-    for (const mesh of buildPaths()) this.group.add(mesh);
+  drawPaths(ground?: PathGround): void {
+    this.paths = buildPaths(ground);
+    this.group.add(this.paths.kerb, this.paths.surface);
+  }
+
+  /**
+   * Feet on the paving she sees. Called once everything has been placed: until
+   * then the ground is the lawn, which is what a saved park was laid on.
+   */
+  walkOnPaths(physics: Physics): void {
+    const { kerb, surface, underfoot } = this.paths!;
+    physics.solidPart([surface, kerb], underfoot, 'mesh', 'ground');
   }
 }
 
