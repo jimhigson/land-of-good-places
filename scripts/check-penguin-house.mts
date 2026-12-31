@@ -15,6 +15,8 @@ import { RealPlayer } from './realPlayer.mts';
 import { Physics } from '../src/physics/Physics.ts';
 import { FeedingGame } from '../src/world/penguinHouse/feedingGame.ts';
 import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SLIDE_TOP_SPOT, amongPenguins, fenceZ, inWater, gripAt, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
+import { mirrorRime, RIME_FROM } from '../src/world/penguinHouse/rime.ts';
+import { WATER_BOX } from '../src/world/penguinHouse/water.ts';
 import type { Penguin } from '../src/world/penguinHouse/Penguins.ts';
 import { flakesOver, furnishPenguinRoom, IceSlide, Penguins, PetIceSlides } from '../src/world/penguinHouse/room.ts';
 
@@ -161,6 +163,12 @@ console.log('The snow and the sheet of water');
   const flakes = flakesOver(tops);
   const snowed = new Set(flakes.map(({ x, z }) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`));
   let [cells, white] = [0, 0];
+  const { data, width } = mirrorRime(WATER_BOX).image as { data: Uint8Array; width: number };
+  const frosted = (x: number, z: number): boolean => {
+    const [i, j] = [((x - WATER_BOX.x) / WATER_BOX.halfX + 1) / 2, ((z - WATER_BOX.z) / WATER_BOX.halfZ + 1) / 2].map((at) => Math.min(width - 1, Math.max(0, Math.floor(at * width))));
+    return data[(j! * width + i!) * 2]! / 255 > RIME_FROM.light;
+  };
+  const clear = { people: 0, penguins: 0 };
   const [floor, mirror] = [{ people: 0, penguins: 0 }, { people: 0, penguins: 0 }];
   for (let i = -10; i < 10; i += 1) for (let j = -10; j < 10; j += 1) {
     if (Math.hypot((i + 0.5) * CELL, (j + 0.5) * CELL) > PENGUIN_ROOM_RADIUS - 0.7) continue;
@@ -175,10 +183,13 @@ console.log('The snow and the sheet of water');
     const side = amongPenguins(x, z) ? 'penguins' : 'people';
     floor[side] += 1;
     if (inWater(x, z)) mirror[side] += 1;
+    if (inWater(x, z) && !frosted(x, z)) clear[side] += 1;
   }
   const all = (mirror.people + mirror.penguins) / (floor.people + floor.penguins);
   const [people, theirs] = [mirror.people / floor.people, mirror.penguins / floor.penguins];
   say(Math.abs(all - 0.45) < 0.04 && people > 1 / 3 && theirs > 1 / 3, `the sheet covers ${(all * 100).toFixed(1)}% of the floor there is to walk on, about 45% wanted: ${(people * 100).toFixed(0)}% of the people's side and ${(theirs * 100).toFixed(0)}% of the penguins', a third of each at the least`);
+  const [plain, ours, birds] = [(clear.people + clear.penguins) / (mirror.people + mirror.penguins), clear.people / mirror.people, clear.penguins / mirror.penguins];
+  say(plain > 0.5 && plain < 0.68 && Math.min(ours, birds) > 0.4, `${(plain * 100).toFixed(0)}% of the sheet is clear mirror, half to two thirds wanted, and the rest frosted: ${(ours * 100).toFixed(0)}% of the people's side and ${(birds * 100).toFixed(0)}% of the penguins' clear, 40% of each at the least`);
 }
 
 // --------------------------------------------------------------- the ice slide
