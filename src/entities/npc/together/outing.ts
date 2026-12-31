@@ -3,6 +3,7 @@ import { CHILD_FOOTPRINT } from '../../../art/models/kid';
 import { clamp, clamp01, damp, type Rng } from '../../../core/mathUtils';
 import { SPACE_GARDEN } from '../../../world/spaces';
 import { altitudeAt, liftFromGround, terrainHeight } from '../../../world/terrain';
+import { parkPointOfWorld, worldOf } from '../../../world/geo/parkPoint';
 import { upFor } from '../../../world/up';
 import { outdoorAttraction, type Attraction } from '../attractions';
 import type { CharacterIntent } from '../driver';
@@ -70,6 +71,8 @@ const OVER_THEIR_HEADS = 4;
 const WAITS_TO_LAND = 5;
 /** …this far from there, metres. */
 const LANDS_ELSEWHERE_BY = 6;
+/** Ways round something she has met in the air before she just comes down. */
+const MOST_WAYS = 5;
 /** Another flyer this near along the ground and this near in height, metres, and one of them goes over. */
 const NEAR_IN_THE_AIR = 8;
 const LEVEL_WITH = 3.4;
@@ -471,9 +474,29 @@ export class Outing {
     this.liftTo();
     if (left < 0.25) {
       this.speed = 0;
+      this.stuck = false;
       this.enter('down');
-    }
+    } else if (this.heldUp > HELD_UP_FOR) this.goAnotherWay();
   }
+
+  /** Something is in the way that was not there when the flight was planned: another from where they are. */
+  private goAnotherWay(): void {
+    this.ways += 1;
+    if (this.ways > MOST_WAYS) return this.end();
+    const { x, y, z } = this.members[0]!.position;
+    const foot = worldOf(parkPointOfWorld(x, y, z), 0, _slot);
+    this.spot.x = foot.x;
+    this.spot.z = foot.z;
+    this.spot.height = altitudeAt(x, y, z);
+    this.speed = 0;
+    this.dodge = 0;
+    this.stuck = true;
+    this.enter('down');
+    this.waited = WAITS_TO_LAND + 1;
+  }
+  /** In the middle of a flight, and not to come down here. */
+  private stuck = false;
+  private ways = 0;
 
   /** How much higher, for somebody else in the air near here: the later outing goes over the earlier, and everybody over her. */
   private goesOver(): number {
@@ -499,7 +522,7 @@ export class Outing {
       this.touchedDown();
       return;
     }
-    const clear = this.members.every((member) => this.landed(member) || !this.world.somebodyUnder(member, this.members));
+    const clear = !this.stuck && this.members.every((member) => this.landed(member) || !this.world.somebodyUnder(member, this.members));
     this.waited = clear ? 0 : this.waited + dt;
     // Somebody is standing there: a little up out of their way, and after a while somewhere else.
     const to = clear ? -1 : Math.max(spot.height, OVER_THEIR_HEADS);
