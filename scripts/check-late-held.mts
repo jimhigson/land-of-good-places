@@ -103,6 +103,8 @@ try {
   /** Opens it with everything late held back, and sees that it is there once they are let go. */
   async function opens(what: string, open: (page: Page) => Promise<unknown>, { network = false } = {}): Promise<void> {
     const before = errors.length;
+    // Not the last one's answer: a slow page is asked before `open` has given its own.
+    await page.evaluate(() => void ((window as unknown as Held).held.opened = () => false));
     if (!network) await page.evaluate(() => (window as unknown as Held).held.hold());
     await open(page);
     await page.waitForTimeout(HELD_MS);
