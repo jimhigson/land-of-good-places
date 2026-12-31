@@ -105,9 +105,11 @@ for (let i = 1; i + 1 < samples.length; i += 4) {
   const [ox, oz] = [-(b.z - a.z) / long, (b.x - a.x) / long];
   const open = PATH_GRAPH.nodes.every((n) => Math.hypot(n.x - s.x, n.z - s.z) > 6) && ![0, 1, 2, 3, 4, 5, 6, 7].some((k) => onBridge(s.x + 6 * Math.cos(k * Math.PI / 4), s.z + 6 * Math.sin(k * Math.PI / 4)));
   if (open) {
-    const drawn = drawnAt(s.x + ox * 0.02, s.z + oz * 0.02) ?? drawnAt(s.x + ox * 0.1, s.z + oz * 0.1);
+    // A little off the cross-section it is drawn from, as well as off the middle.
+    const [mx, mz] = [s.x + ox * 0.02 - oz * 0.05, s.z + oz * 0.02 + ox * 0.05];
+    const drawn = drawnAt(mx, mz);
     if (drawn === null) problems.push(`no paving is drawn down the middle of a path at ${place(s.x, s.z)}`);
-    else crowns.push(drawn - terrainHeight(s.x + ox * 0.02, s.z + oz * 0.02) - PATH_SURFACE_LIFT);
+    else crowns.push(drawn - terrainHeight(mx, mz) - PATH_SURFACE_LIFT);
   }
   // Off the middle by a little: a ray straight down a triangle's side can miss it.
   for (let share = -0.89; share <= 0.92; share += 0.3) {
