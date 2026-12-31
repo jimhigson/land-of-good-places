@@ -23,7 +23,7 @@ def trough(t) = [(r(t) + WALL, DEEP), (r(t) + WALL, h(t) + 0.4), (r(t) + 0.94, h
 # Inside it, the hill's own top: a peak in the first turn; after that, the wall of the turn within.
 def core(t) = trough(t) + [(r(t) - 0.95, max(h(t) + 0.5, SLIDE_TOP + 0.35)), ((r(t) - 0.95) * 0.5, SLIDE_TOP + 0.35 + (PEAK - 0.35) * 0.7), (0.02, SLIDE_TOP + PEAK), (0.02, DEEP)]
 def ring(t) = trough(t) + [(r(t) - 0.95, h(t) + 0.5), (r(t) - 1.3, h(t) + 0.5), (r(t) - 1.3, DEEP)]
-def placed(m, long, turn) = m | deform("bend", axis=z, angle=180) | mirror(x) | move(0, 0, 0 - long * 0.5) | rot(90, 0, 0) | rot(0, 0, turn) | move(SLIDE_X, SLIDE_Y, 0)
+def placed(m, long, turn) = m | deform("bend", axis=z, angle=180) | scale(-1, 1, 1) | move(0, 0, 0 - long * 0.5) | rot(90, 0, 0) | rot(0, 0, turn) | move(SLIDE_X, SLIDE_Y, 0)
 
 # A bar as long as half a circle at the middle of its section, so the bend's middle is the hill's.
 FAR1 = r(0.5) + WALL

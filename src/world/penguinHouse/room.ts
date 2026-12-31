@@ -1,7 +1,6 @@
 import { DirectionalLight, Group, HemisphereLight } from 'three';
 import { penguinRoomParts, type PenguinRoomParts } from '../../art/models/penguinHouseAssets';
 import { CAMERA_FACING_YAW } from '../../core/constants';
-import { PALETTE } from '../../core/palette';
 import type { Physics } from '../../physics/Physics';
 import { addCeiling } from '../ceilings';
 import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_DOOR_HALF, PENGUIN_ROOM_RADIUS, PENGUIN_WALL_HEIGHT } from './layout';
@@ -54,8 +53,8 @@ export function furnishPenguinRoom(deps: { readonly roomRoot: Group; readonly ph
     );
   }
 
-  const fill = new HemisphereLight(0xffffff, 0xb9dcf5, 1.35);
-  const key = new DirectionalLight(PALETTE.fairyWarm, 1.15);
+  const fill = new HemisphereLight(0xffffff, 0xc9e4fa, 2.0);
+  const key = new DirectionalLight(0xffffff, 1.5);
   key.position.set(4, 34, 30);
   key.castShadow = false;
   roomRoot.add(fill, key, key.target);

@@ -1,4 +1,4 @@
-import { Group, Mesh, type BufferGeometry, type CanvasTexture, BufferAttribute, Matrix4, type MeshToonMaterial } from 'three';
+import { Group, Mesh, type BufferGeometry, type CanvasTexture, BufferAttribute, Matrix4, SRGBColorSpace, type MeshToonMaterial } from 'three';
 import { modelBytes } from '../../core/modelFile';
 import { paintedTexture } from '../../core/paintedTexture';
 import { readGlbParts } from '../style/glb';
@@ -30,10 +30,10 @@ export interface PenguinLook {
 
 export const PENGUINS: readonly PenguinLook[] = [
   { id: 'pip', name: 'Pip', tall: 0.66, wide: 1.06, coat: '#9fb0c6', front: '#f4f7fb', cheeks: '#f6c3cf', beak: 0x5b6379, feet: 0x6d7690, top: 'fluff', brows: null },
-  { id: 'waddles', name: 'Waddles', tall: 1.05, wide: 1.24, coat: '#3d4c72', front: '#fffaf0', cheeks: '#ffc27a', beak: 0xf59a3c, feet: 0xf59a3c, top: null, brows: null },
-  { id: 'zoom', name: 'Zoom', tall: 0.95, wide: 0.88, coat: '#5a4a86', front: '#ffffff', cheeks: '#f3b5de', beak: 0xf0703e, feet: 0xf0703e, top: 'crest', brows: null },
+  { id: 'waddles', name: 'Waddles', tall: 1.05, wide: 1.24, coat: '#4d6096', front: '#fffaf0', cheeks: '#ffc27a', beak: 0xf59a3c, feet: 0xf59a3c, top: null, brows: null },
+  { id: 'zoom', name: 'Zoom', tall: 0.95, wide: 0.88, coat: '#7461b0', front: '#ffffff', cheeks: '#f3b5de', beak: 0xf0703e, feet: 0xf0703e, top: 'crest', brows: null },
   { id: 'dot', name: 'Dot', tall: 0.74, wide: 1.02, coat: '#7d8fc9', front: '#fffdfa', cheeks: '#ff9db4', beak: 0xf7ae5c, feet: 0xf7ae5c, top: null, brows: null },
-  { id: 'captain', name: 'Captain', tall: 1.26, wide: 0.96, coat: '#272f4c', front: '#ffffff', cheeks: '#ffd45e', beak: 0xe88b2e, feet: 0x474f6b, top: null, brows: '#ffcf45' },
+  { id: 'captain', name: 'Captain', tall: 1.26, wide: 0.96, coat: '#353f66', front: '#ffffff', cheeks: '#ffd45e', beak: 0xe88b2e, feet: 0x474f6b, top: null, brows: '#ffcf45' },
   { id: 'bubbles', name: 'Bubbles', tall: 0.88, wide: 1.14, coat: '#3a8fc4', front: '#f3fcff', cheeks: '#8fe0ea', beak: 0xffb23f, feet: 0xffb23f, top: 'fluff', brows: null },
 ];
 
@@ -84,7 +84,7 @@ function painted(name: 'head' | 'body'): BufferGeometry {
 const SIDE = 256;
 
 function skin(look: PenguinLook, face: PenguinFace): CanvasTexture {
-  return paintedTexture(() => {
+  const texture = paintedTexture(() => {
     const canvas = document.createElement('canvas');
     canvas.width = SIDE * 2;
     canvas.height = SIDE;
@@ -125,6 +125,8 @@ function skin(look: PenguinLook, face: PenguinFace): CanvasTexture {
     if (look.brows) oval(SIDE + 128, 66, 46, 22, look.cheeks);
     return canvas;
   });
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
 }
 
 /** Every material a penguin's part may have: its skins on the head and the body, a plain white to be tinted on the rest. */
