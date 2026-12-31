@@ -1063,7 +1063,16 @@ function builders(): readonly FeatureBuilder[] {
     yield 0;
     shapeGroundToTry({ pathGraph: graph });
     const climb = tooSteep(graph.edges.map((edge, index) => ({ what: 'a path', name: edge.route.name, most: PATH_GRADE_MOST, ...steepestAlong(drawnLines[index] as [number, number][]) })));
-    if (climb) return refusal(`paths: ${climb}`, { consumed: ['layout'], at: climb });
+    if (climb) {
+      // The lawn was gentle before these paths were graded into it: it is one of those beside the place that made it steep.
+      const beside = graph.edges
+        .flatMap(({ paved, route: { name } }, index) => {
+          const off = Math.min(...(drawnLines[index] as [number, number][]).map(([x, z]) => Math.hypot(x - climb.x, z - climb.z)));
+          return paved && off < BESIDE_A_PATH ? [{ name, off }] : [];
+        })
+        .sort((a, b) => a.off - b.off);
+      return refusal(`paths: ${climb}${beside.length > 0 ? `, beside ${beside.map(({ name }) => name).join(', ')}` : ''}`, { consumed: ['layout'], at: climb });
+    }
     // **The Sky Cruiser still flies over the ground**, now the paths are
     // graded into it: it was planned before there were any.
     const low = cruiserTooLow(cruiserRoute);
@@ -1160,6 +1169,8 @@ function builders(): readonly FeatureBuilder[] {
   return [layoutBuilder, cruiserBuilder, trainBuilder, railRaceBarsBuilder, slideBuilder, crossingsBuilder, pathGraphBuilder, roadBuilder];
 }
 
+/** How far from a path its bed tells on the lawn: its half width and its bank, and a little (`groundPads.ts`), metres. */
+const BESIDE_A_PATH = 7;
 /** How often the same decisions' paths are laid, at the most. */
 const PATHS_LAID_MOST = 8;
 /** How far from a place where it would not do a path is led, metres past its own half width. */
