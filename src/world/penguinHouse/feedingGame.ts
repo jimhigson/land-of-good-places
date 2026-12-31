@@ -119,7 +119,7 @@ export class FeedingGame {
       const { from, to } = fish;
       fish.x = from.x + ((to.x - from.x) * t) / FLIGHT;
       fish.z = from.z + ((to.z - from.z) * t) / FLIGHT;
-      fish.y = from.y + ((to.y - from.y) / FLIGHT + (GRAVITY * FLIGHT) / 2) * t - (GRAVITY * t * t) / 2;
+      fish.y = from.y + ((to.y - from.y) / FLIGHT + (GRAVITY * FLIGHT) / 2) * t - (GRAVITY * t * t) / 2; // flat-ok: the hall is its own flat space, off the sphere
       if (!fish.landed && fish.age >= FLIGHT) {
         fish.landed = true;
         if (to.y < 0) this.penguins.onSplash(to.x, to.z, 0.2);

@@ -1,5 +1,5 @@
 import { Color, Group, type Object3D, type Vector3 } from 'three';
-import { NECK_Y, PENGUINS, PENGUIN_FACES, PENGUIN_GIRTH, penguinMaterials, penguinNode, penguinPrototype, type PenguinFace, type PenguinId, type PenguinLook, type PenguinNode } from '../../art/models/penguins';
+import { NECK_Y, penguinHeight, PENGUINS, PENGUIN_FACES, PENGUIN_GIRTH, penguinMaterials, penguinNode, penguinPrototype, type PenguinFace, type PenguinId, type PenguinLook, type PenguinNode } from '../../art/models/penguins';
 import { GRAVITY } from '../../core/constants';
 import { Rng, angleDelta, smoothstep } from '../../core/mathUtils';
 import { CrowdBody } from '../../entities/npc/crowdBody';
@@ -70,7 +70,7 @@ const PATH = slidePath();
 /** How far along the slide each point of it is, metres. */
 const ALONG: readonly number[] = PATH.reduce<number[]>((far, p, i) => {
   const before = PATH[i - 1];
-  far.push(before ? far[i - 1]! + Math.hypot(p.x - before.x, p.y - before.y, p.z - before.z) : 0);
+  far.push(before ? far[i - 1]! + Math.hypot(p.x - before.x, p.y - before.y, p.z - before.z) : 0); // flat-ok: the hall is its own flat space, off the sphere
   return far;
 }, []);
 export const SLIDE_LENGTH = ALONG[ALONG.length - 1]!;
@@ -162,9 +162,9 @@ function onSlide(s: number, out: { x: number; y: number; z: number; slope: numbe
   const long = ALONG[i]! - ALONG[i - 1]!;
   const k = Math.min(1, Math.max(0, (s - ALONG[i - 1]!) / long));
   out.x = a.x + (b.x - a.x) * k;
-  out.y = a.y + (b.y - a.y) * k;
+  out.y = a.y + (b.y - a.y) * k; // flat-ok: the hall is its own flat space, off the sphere
   out.z = a.z + (b.z - a.z) * k;
-  out.slope = (a.y - b.y) / long;
+  out.slope = (a.y - b.y) / long; // flat-ok: the hall is its own flat space, off the sphere
   out.facing = Math.atan2(b.x - a.x, b.z - a.z);
 }
 
@@ -221,14 +221,20 @@ export class Penguins {
         character: CHARACTERS[look.id],
         member,
         nodes: { tilt: node('tilt'), head: node('head'), beak: node('beak'), flipperLeft: node('flipperLeft'), flipperRight: node('flipperRight'), footLeft: node('footLeft'), footRight: node('footRight'), tail: node('tail') },
-        body: new CrowdBody(physics, { radius, height: Math.max(look.tall, radius * 2 + 0.01) }, `penguin: ${look.id}`),
+        body: new CrowdBody(physics, { radius, height: Math.max(penguinHeight(look), radius * 2 + 0.01) }, `penguin: ${look.id}`),
         rng: new Rng(0x9e11 + who * 77),
         x: haunt.x, y: 0, z: haunt.z,
         facing: who, doing: 'stand', until: 1 + who * 0.9, way: [], then: 'stand', held: 0, along: 0, speed: 0, glide: { x: 0, z: 0 }, gait: 0, stride: 0, belly: 0, eaten: 0, fish: null, notices: 0,
       });
       this.feet.push(this.live[who]!.body.feet);
       member.root.scale.set(look.tall * look.wide, look.tall, look.tall * look.wide);
+      // Where it is from the first: a body nobody has put anywhere stands in the middle of the park.
+      const at = toRoom(haunt.x, haunt.z);
+      this.live[who]!.body.hold(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + at.z);
+      this.pose(this.live[who]!, 0);
+      this.crowd.commit(member);
     });
+    this.crowd.flush();
   }
 
   get all(): readonly Penguin[] {
@@ -335,13 +341,13 @@ export class Penguins {
 
   /** Its mind is on nothing else, and it is not up on the steps: from there the way down is the slide. */
   private mayChase(one: Live): boolean {
-    return one.doing !== 'slide' && one.doing !== 'eat' && one.doing !== 'nap' && one.doing !== 'dance' && one.y < 0.5;
+    return one.doing !== 'slide' && one.doing !== 'eat' && one.doing !== 'nap' && one.doing !== 'dance' && one.y < 0.5; // flat-ok: the hall is its own flat space, off the sphere
   }
 
   /** It is time: whoever is on its feet comes to the wall to be fed. */
   gather(on: boolean): void {
     this.hungryHour = on;
-    if (on) for (const one of this.live) if (one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand')) this.stand(one, one.rng.range(0, 1.2));
+    if (on) for (const one of this.live) if (one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand')) this.stand(one, one.rng.range(0, 1.2)); // flat-ok: the hall is its own flat space, off the sphere
   }
 
   /** Feeding time begins, and nobody has eaten; or it is over. */
@@ -350,7 +356,7 @@ export class Penguins {
     for (const one of this.live) {
       if (on) one.eaten = 0;
       one.fish = null;
-      if (one.doing === 'chase' || (on && one.doing === 'nap') || (on && one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand'))) this.stand(one, one.rng.range(0, 0.6));
+      if (one.doing === 'chase' || (on && one.doing === 'nap') || (on && one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand'))) this.stand(one, one.rng.range(0, 0.6)); // flat-ok: the hall is its own flat space, off the sphere
     }
   }
 
@@ -518,7 +524,7 @@ export class Penguins {
     const { nodes, look } = one;
     const t = this.time + one.stride * 0.1 + look.tall * 9;
     const deep = poolDepth(one.x, one.z) - POOL.water;
-    const swims = one.doing !== 'slide' && one.y < 0.05 && deep > 0.16;
+    const swims = one.doing !== 'slide' && one.y < 0.05 && deep > 0.16; // flat-ok: the hall is its own flat space, off the sphere
     const lies = one.doing === 'slide' || swims ? 1 : one.doing === 'nap' ? 0.12 : 0;
     one.belly += (lies - one.belly) * Math.min(1, dt * 8);
     const b = smoothstep(0, 1, one.belly);

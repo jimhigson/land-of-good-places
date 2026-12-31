@@ -44,6 +44,8 @@ export type PenguinFace = (typeof PENGUIN_FACES)[number];
 
 /** Where its parts turn, on the model a metre tall. */
 export const NECK_Y = 0.66;
+/** How tall it stands in all, its feathers too, for one of `tall`. */
+export const penguinHeight = ({ tall, top }: PenguinLook): number => tall * (NECK_Y + (top === 'fluff' ? 0.57 : top === 'crest' ? 0.5 : 0.4));
 const SHOULDER = { x: 0.215, y: 0.57 } as const;
 const HIP = { x: 0.12, z: 0.1 } as const;
 /** How far round it is, and so how high it lies on its belly. */

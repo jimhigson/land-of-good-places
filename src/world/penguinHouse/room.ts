@@ -47,7 +47,7 @@ export function furnishPenguinRoom(deps: { readonly roomRoot: Group; readonly ph
   physics.solid(parts.floor, 'mesh', 'penguin house snow');
   // Smooth: on its bare triangles whoever slides caught on every seam, and came down at walking pace however little the ice rubbed.
   physics.solid(parts.hill, 'smooth', 'penguin house ice slide');
-  physics.solid(parts.fence, 'mesh', 'penguin house ice wall');
+  physics.solid(parts.fence, 'mesh', 'penguin house ice fence');
   physics.solid(parts.door_frame, 'mesh', 'penguin house door frame');
 
   physics.solid(parts.blocks, 'mesh', 'penguin house wall');

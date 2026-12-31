@@ -51,11 +51,12 @@ fence = _ring | intersect(_inside) | cut(_below) | smooth(40)
 GAP = 0.09
 WORN = 0.054
 EDGE = 0.135
-def cushion(low, high, half, up, far, back, roll, askew, round) = loft([(-0.5, [(-0.22 - low, -0.22 - half), (low - -0.22, -0.22 - half), (high - -0.22, half - -0.22), (-0.22 - high, half - -0.22)]), (-0.05, [(WORN - low, WORN - half), (low - WORN, WORN - half), (high - WORN, half - WORN), (WORN - high, half - WORN)]), (0, [(EDGE - low, EDGE - half), (low - EDGE, EDGE - half), (high - EDGE, half - EDGE), (EDGE - high, half - EDGE)]), (0.045, [(0.34 - low, 0.34 - half), (low - 0.34, 0.34 - half), (high - 0.34, half - 0.34), (0.34 - high, half - 0.34)])]) | rot(0, 0, 0 - roll) | rot(90 + askew, 0, askew) | move(0, far + back, 0) | rot(up, 0, 0) | rot(0, 0, round)
+def cushion(low, high, half, up, far, back, roll, askew, round) = loft([(-0.32, [(-0.22 - low, -0.22 - half), (low - -0.22, -0.22 - half), (high - -0.22, half - -0.22), (-0.22 - high, half - -0.22)]), (-0.05, [(WORN - low, WORN - half), (low - WORN, WORN - half), (high - WORN, half - WORN), (WORN - high, half - WORN)]), (0, [(EDGE - low, EDGE - half), (low - EDGE, EDGE - half), (high - EDGE, half - EDGE), (EDGE - high, half - EDGE)]), (0.045, [(0.34 - low, 0.34 - half), (low - 0.34, 0.34 - half), (high - 0.34, half - 0.34), (0.34 - high, half - 0.34)])]) | rot(0, 0, 0 - roll) | rot(90 + askew, 0, askew) | move(0, far + back, 0) | rot(up, 0, 0) | rot(0, 0, round)
 _near_blocks = union([cushion(low, high, half, up, far, back, roll, askew, round) for (low, high, half, up, far, back, roll, askew, round) in BLOCKS])
 _icicles = union([cone(0.035 * sqrt(long), 0.13 * sqrt(long), long, segs=7) | align(z, max, 0.12) | move(px, py, pz) for (px, py, pz, long) in ICICLES])
 def doorway(m, foot) = [(0 - DOOR_HALF - m, foot), (DOOR_HALF + m, foot), (DOOR_HALF + m, DOOR_H - 0.9), (DOOR_HALF * 0.75 + m * 0.8, DOOR_H - 0.25 + m * 0.6), (0, DOOR_H + m), (0 - DOOR_HALF * 0.75 - m * 0.8, DOOR_H - 0.25 + m * 0.6), (0 - DOOR_HALF - m, DOOR_H - 0.9)]
-_doorway = loft([(-1.5, doorway(0, -1)), (1.5, doorway(0, -1))]) | rot(90, 0, 0) | move(0, 0 - ROOM_R, 0) | rot(0, 0, DOOR_TURN)
+# Cut wider than the way out: the arch round it covers the edge.
+_doorway = loft([(-1.5, doorway(0.2, -1)), (1.5, doorway(0.2, -1))]) | rot(90, 0, 0) | move(0, 0 - ROOM_R, 0) | rot(0, 0, DOOR_TURN)
 blocks = _near_blocks | add(_icicles) | cut(_doorway) | cut(_below) | smooth(48)
 # Over them the rest of the igloo is one plain skin, its blocks painted on it by the game.
 def bowl(k, more) = ((ROOM_R + more) * cos(0.5 * pi * k / 9), (IGLOO_TOP + more) * sin(0.5 * pi * k / 9))

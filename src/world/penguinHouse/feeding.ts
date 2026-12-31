@@ -85,7 +85,7 @@ export class Feeding {
     deps.picture.add(stand);
     this.bucket = stand;
     this.pail = pail;
-    this.ring = new Mesh(new TorusGeometry(0.42, 0.045, 6, 28).rotateX(Math.PI / 2), toonMaterial(0xff5fa2));
+    this.ring = new Mesh(new TorusGeometry(0.42, 0.045, 6, 28).rotateX(Math.PI / 2), toonMaterial(0xff5fa2)); // flat-ok: the hall is its own flat space, off the sphere
     this.ring.name = 'where the fish will go';
     this.hungrySign = sign('fish');
     this.fedSign = sign('heart');
@@ -252,7 +252,7 @@ export class Feeding {
     }
     if (hit) return hit;
     // Over the far wall, or up in the roof: as far as there is snow that way.
-    const far = way.y < -0.05 ? Math.min(20, (from.y + POOL.water) / -way.y) : 20;
+    const far = way.y < -0.05 ? Math.min(20, (from.y + POOL.water) / -way.y) : 20; // flat-ok: the hall is its own flat space, off the sphere
     return { x: from.x + way.x * far, z: from.z + way.z * far };
   }
 
@@ -340,7 +340,7 @@ export class Feeding {
     this.penguins.all.forEach((one, i) => {
       const at = this.signs[i]!;
       at.material = one.eaten > 0 ? this.fedSign : this.hungrySign;
-      const swims = one.y < -0.2 ? 0.55 : one.look.tall;
+      const swims = one.y < -0.2 ? 0.55 : one.look.tall; // flat-ok: the hall is its own flat space, off the sphere
       at.position.set(one.x, Math.max(one.y, -POOL.water) + swims + SIGN_UP + Math.sin(this.time * 3 + i) * 0.03, one.z);
     });
   }

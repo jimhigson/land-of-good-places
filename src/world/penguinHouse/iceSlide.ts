@@ -104,7 +104,7 @@ export class IceWay implements SlideWay {
       const [dx, dz] = [b.x - a.x, b.z - a.z];
       const k = Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
       const off = Math.hypot(p.x - a.x - dx * k, p.z - a.z - dz * k);
-      const high = p.y - (a.y + (b.y - a.y) * k) - troughFloor(off);
+      const high = p.y - (a.y + (b.y - a.y) * k) - troughFloor(off); // flat-ok: the hall is its own flat space, off the sphere
       if (off < least && high < over && high > -0.4) [least, best] = [off, this.far[i - 1]! + long * k];
     }
     return best;

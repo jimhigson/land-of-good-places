@@ -25,7 +25,7 @@ export function topsOf(meshes: readonly (Mesh | InstancedMesh)[]): Tops {
           const v = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / area;
           const w = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / area;
           if (v < -0.01 || w < -0.01 || v + w > 1.01) continue;
-          const y = a.y + (b.y - a.y) * v + (c.y - a.y) * w;
+          const y = a.y + (b.y - a.y) * v + (c.y - a.y) * w; // flat-ok: the hall is its own flat space, off the sphere
           if (y > high[j * ACROSS + i]!) high[j * ACROSS + i] = y;
         }
       }

@@ -33,6 +33,10 @@ const WITHOUT: Readonly<Record<string, Why>> = {
   terrain: 'ground',
   'far-ground': 'ground',
   'track-ballast': 'gravel',
+  // The igloo's inside is behind everything, as the ground is under it: with a line, every joint of it had two.
+  'penguin-house-blocks': 'ground',
+  'penguin-house-dome': 'ground',
+  'penguin-house-drops': 'effect',
 };
 /** Whatever goes without inside one of these, too: their grounds, waters and effects are parts with no names of their own. */
 const WITHOUT_WITHIN: Readonly<Record<string, readonly Why[]>> = {

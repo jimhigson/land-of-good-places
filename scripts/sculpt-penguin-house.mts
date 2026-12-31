@@ -69,6 +69,9 @@ if (process.argv[2]) {
   sculta(['render', '--scene', '--view', process.argv[3] ?? 'iso', '--size', '1100', '--out', resolve(process.argv[2]), source]);
 }
 
+/** Further out than this from the igloo's face nobody sees any of it, metres. */
+const BEHIND_JOINTS = 0.25;
+
 /** The faces somebody can see. A face is told by its own plane, not by its corners' smoothed normals. */
 function seen(name: string, part: BufferGeometry): BufferGeometry {
   const at = part.getAttribute('position');
@@ -80,9 +83,11 @@ function seen(name: string, part: BufferGeometry): BufferGeometry {
     b.fromBufferAttribute(at, corner(k + 1));
     c.fromBufferAttribute(at, corner(k + 2));
     middle.copy(a).add(b).add(c).divideScalar(3);
+    // Behind the foot of every joint between two blocks: scraps of their far sides.
+    if (name === 'blocks' && Math.hypot(Math.hypot(middle.x, middle.z) / L.PENGUIN_ROOM_RADIUS, middle.y / L.IGLOO_TOP) > 1 + BEHIND_JOINTS / L.PENGUIN_ROOM_RADIUS) continue;
     const low = Math.max(a.y, b.y, c.y);
     n.copy(b).sub(a).cross(c.sub(a)).normalize();
-    const shown = name === 'dome' || name === 'blocks' ? n.dot(middle.normalize()) < 0.12 : name === 'floor' || name === 'water' ? n.y > 0.2 : low > 0.002 || n.y > -0.9;
+    const shown = name === 'dome' || name === 'blocks' ? n.dot(middle.normalize()) < 0.12 : name === 'floor' || name === 'water' ? n.y > 0.2 : low > 0.002 || n.y > -0.9; // flat-ok: a model's own frame
     if (shown) kept.push(corner(k), corner(k + 1), corner(k + 2));
   }
   const out = new BufferGeometry();

@@ -43,7 +43,7 @@ export class ZooKeeper {
     this.hold(0);
     this.face = new KeeperFace({
       ...this.keeper,
-      front: 0.4,
+      front: 0.75,
       turn: RIGHT_ROUND,
       counter: 2.5,
       handing: () => this.giving > 0,
