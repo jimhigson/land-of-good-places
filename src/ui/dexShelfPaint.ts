@@ -312,7 +312,8 @@ function paintPlate(
   ctx.textAlign = 'center';
   if (!found) {
     ctx.globalAlpha = MISSING_PLATE_ALPHA;
-    ctx.letterSpacing = `${unit * 0.125}px`;
+    // "???" and "1/5" are spread out; a name is as wide as it was measured.
+    if (!/[a-z]/i.test(lines.join(''))) ctx.letterSpacing = `${unit * 0.125}px`;
   }
   const line = PLATE_LINE * unit;
   const top = y + rect.h / 2 - (line * lines.length) / 2;
