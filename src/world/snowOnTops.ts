@@ -15,7 +15,6 @@ export const NO_SNOW: readonly RegExp[] = [
   /^spooky-ghosts/,
   /^balls-/,
   /^living-flower-/,
-  /^keychain\./,
   /^chips-counter$/,
   /^railracer:confetti$/,
   /^ride-lift-(leaves|car)$/,
@@ -24,7 +23,7 @@ export const NO_SNOW: readonly RegExp[] = [
   /^ginormous-slide-chute$/,
 ];
 /** What goes about has a thin coat, `THIN` of the full one. */
-export const MOVES: readonly RegExp[] = [/^train-(locomotive|carriage-\d)$/, /^skyCruiser-cart/, /^fastCoaster:car-/, /^logFlume:log-/, /^railRace:cart$/, /^dodgems:car$/];
+export const MOVES: readonly RegExp[] = [/^train-(locomotive|carriage-\d)$/, /^skyCruiser-cart/, /^fastCoaster:car-/, /^logFlume:log-/, /^railRace:cart$/];
 const THIN = 0.6;
 /** Drawn as if you could see through it, to fade or for its picture, but solid. */
 const SOLID = 'track-sleepers-flat';
