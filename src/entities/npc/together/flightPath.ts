@@ -68,6 +68,9 @@ export interface FlightPoint {
   height: number;
 }
 
+/** How high the visitors fly, metres over the ground: among the tree tops and the lower roofs, where she sees them from the paths. She may go higher. */
+export const VISITORS_FLY_CEILING = 12;
+
 export class FlightPath {
   private readonly xs = new Float32Array(MOST_POINTS);
   private readonly zs = new Float32Array(MOST_POINTS);

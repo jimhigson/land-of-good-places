@@ -125,6 +125,9 @@ export class Outing {
   then: (() => void) | null = null;
   /** For the flight itself: up from here and back to here. */
   private readonly roundTrip: boolean;
+  /** Whoever of them is stopped to talk to the player, and whoever has on this stop. */
+  private readonly chatting: NpcCharacter[] = [];
+  private readonly chatted: NpcCharacter[] = [];
   /** Who one of them is waiting for (`'waiting'`). */
   expecting: Outing | null = null;
 
@@ -206,6 +209,7 @@ export class Outing {
     const i = this.members.indexOf(member);
     if (i < 0) return;
     this.members.splice(i, 1);
+    this.talks(member, false);
     const [place] = this.places.splice(i, 1);
     if (place) this.places.push(place);
     if (this.members.length === 0 || (!this.byAir && this.members.length < 2)) this.end();
@@ -218,6 +222,22 @@ export class Outing {
     this.expecting = null;
     this.meet();
     this.enter('gather');
+  }
+
+  /** `member` is, or is not, stopped to talk to the player: they all stop for it, and then walk on. */
+  talks(member: NpcCharacter, now: boolean): void {
+    const i = this.chatting.indexOf(member);
+    if (now === i >= 0) return;
+    if (now) {
+      this.chatting.push(member);
+      if (!this.chatted.includes(member)) this.chatted.push(member);
+    } else this.chatting.splice(i, 1);
+    if (this.chatting.length === 0) this.chatted.length = 0;
+  }
+
+  /** Whether `member` is to join in with one of them who has stopped to talk to the player. */
+  joinsIn(member: NpcCharacter): boolean {
+    return this.chatting.length > 0 && !this.chatted.includes(member);
   }
 
   end(): void {
@@ -239,6 +259,11 @@ export class Outing {
     this.since += dt;
     this.dropStragglers();
     if ((this.phase as Phase) === 'over') return;
+    if (this.chatting.length > 0) {
+      this.speed = 0;
+      this.since -= dt;
+      return;
+    }
     const behind = this.furthestOffHerPlace();
     this.heldUp = behind < (this.aloft ? WAITS_IN_THE_AIR[1] : WAITS_ON_FOOT[1]) ? 0 : this.heldUp + dt;
 
@@ -308,6 +333,11 @@ export class Outing {
     if (this.phase === 'talk' || this.phase === 'waiting' || this.phase === 'down') {
       const other = this.phase === 'talk' ? this.members[i === 0 ? 1 : 0] : this.expecting?.members[0];
       if (other && other !== member) intent.lookAt = Math.atan2(other.position.x - member.position.x, other.position.z - member.position.z);
+      return;
+    }
+    const talker = this.chatting[0];
+    if (talker) {
+      intent.lookAt = Math.atan2(talker.position.x - member.position.x, talker.position.z - member.position.z);
       return;
     }
     const away = Math.hypot(_to.x, _to.z);

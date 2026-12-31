@@ -760,6 +760,24 @@ and control where you fly instead of walking."*
   on the park steers her, the way it is from her; or tap where to go first, a
   roof or past a battlement too, then hold the button. A mouse does the second.
 - **Her whole parade takes off with her**, each one wearing its own jet pack.
+- *Jim, 31 December 2026: "allow flying about 3x as high", then "double again":*
+  outdoors she flies up to 72 m over whatever is beneath her (over the roof
+  garden, 12 m; the flying visitors keep to 12 m).
+- *"falling is too fast with the jetpack, make it always on so that it lets down
+  gently":* while she wears it and is off the ground it burns: hold hop to climb,
+  let go and it lets her down, 2.5 m/s near the ground and faster high up.
+  Walking off a roof, a track or a platform lights it too, with nothing pressed;
+  a kerb or a stair does not. Rides, slides and the trampoline are as they were.
+- *"can fly through the skyride track - should be able to land on it":* what she
+  can fly up to is solid: the Skyride's, the Rollercoaster's and the Rail Race's
+  tracks, their cars, the big wheel and its cars. A car that comes along moves
+  her aside.
+- *"moving with jetpack should mean leaning into the direction of travel, not away
+  from it and not bobbing about, also, use real physics":* she leans the way she
+  flies, up to 30°, the pack pushes her along that lean against her weight and the
+  air (`entities/jetpackFlight.ts`), and she drifts to a stop; nothing of the walk
+  shows. Her pets and the flying visitors lean too, a wheelchair with its child.
+- High up the camera comes in close behind and above her, the park spread below.
 
 *This is squarely a CONTROL RULE feature and it obeys it: steering in the air
 is the same code as steering on the ground, so pressing left goes left in the

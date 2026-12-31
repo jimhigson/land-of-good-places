@@ -3,14 +3,14 @@ import { clamp, clamp01, TAU, turnTowards } from '../../core/mathUtils';
 import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
-import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
+import { createJetpack, type JetpackHandle, WORN_PACKS } from '../../art/models/jetpack';
 import { coloursOf } from '../../art/models/parachute';
 import type { ParachutePackHandle } from '../../art/models/parachutePack';
 import { PARACHUTE } from '../../world/balloon/parachutePart';
 import { PET_CLOTHES, loadPetClothes, measurePetFit, needsPetClothes, outfitToDraw, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
 import type { PetOutfit } from '../../state/types';
 import { KID_HEIGHT } from '../../art/models/kid';
-import { BUILDING_STEP_UP, PLAYER_RADIUS } from '../../core/constants';
+import { BUILDING_STEP_UP, PLAYER_RADIUS, PLAYER_MAX_SPEED } from '../../core/constants';
 import { chewNod } from './chew';
 import { HerWay, type WayPoint } from './herWay';
 import type { Interest } from './interests';
@@ -56,6 +56,8 @@ interface Expressive {
 
 /** How fast a follower has to travel to count as "flat out", in m/s. */
 const TOP_SPEED = 4.2;
+/** How far it leans the way it flies, at her pace, radians. */
+const FLY_LEAN = 0.42;
 
 /** Seconds for the follow spring to close most of the gap. Bigger = dreamier. */
 const FOLLOW_SMOOTH = 0.19;
@@ -602,6 +604,8 @@ export class ParadeMember {
   private chutePack: ParachutePackHandle | null = null;
   private colours: readonly [number, number] | null = null;
   private flying = false;
+  /** How far it leans forwards as it flies, radians. */
+  private lean = 0;
 
   /**
    * This one's own bed in the hotel suite while the player naps, or `null`
@@ -2080,14 +2084,15 @@ export class ParadeMember {
    * rocket on its back is exactly the sort of thing this game is for, and
    * "everything you own comes with you" is already the rule the parade lives by.
    */
-  setFlying(flying: boolean): void {
+  setFlying(flying: boolean, burn = 1): void {
+    if (flying && this.flying) this.jetpack?.setThrust(burn);
     if (flying === this.flying) return;
     this.flying = flying;
     if (flying && !this.jetpack) this.jetpack = this.buildJetpack();
     const pack = this.jetpack;
     if (pack) {
       pack.root.visible = flying;
-      pack.setThrust(flying ? 1 : 0);
+      pack.setThrust(flying ? burn : 0);
     }
     // Delighted, obviously.
     if (flying) this.rejoice();
@@ -2224,7 +2229,9 @@ export class ParadeMember {
 
     const moved = Math.hypot(this.position.x - previousX, this.position.z - previousZ);
     const speed = dt > 0 ? moved / dt : 0;
-    this.gait += (clamp01(speed / TOP_SPEED) - this.gait) * clamp01(dt * 9);
+    // In the air nothing trots or bounces: it leans the way it goes.
+    this.gait += ((this.flying ? 0 : clamp01(speed / TOP_SPEED)) - this.gait) * clamp01(dt * 9);
+    this.lean += ((this.flying ? FLY_LEAN * clamp01(speed / PLAYER_MAX_SPEED) : 0) - this.lean) * clamp01(dt * 7);
 
     // **Arrived at its own place at the pets' table?** Asked of the body that
     // is about to be drawn, never of {@link target}, which has been the place
@@ -2266,9 +2273,8 @@ export class ParadeMember {
     // there anyway, and that branch reads its own yaw back off `root.rotation`
     // — which only stays honest while nothing has leant it.
     faceOnGround(this.root, this.facing);
+    if (this.lean > 1e-3) this.root.rotateX(this.lean);
     this.handle.update?.(dt, elapsed);
-    // Flickers the flames. Only while lit — see `createJetpack`.
-    if (this.flying) this.jetpack?.update?.(dt, elapsed);
 
     // Arrived at its own bed? Asked of the body that was just drawn, never of
     // {@link target}, which has been the run-up spot since the first frame.
@@ -2383,6 +2389,7 @@ export class ParadeMember {
     if (this.jetpack) {
       this.jetpack.root.removeFromParent();
       disposeTree(this.jetpack.root);
+      WORN_PACKS.delete(this.jetpack.fire);
       this.jetpack = null;
     }
     if (this.handle.dispose) this.handle.dispose();
@@ -2588,6 +2595,7 @@ export class ParadeMember {
     // anchor sits at (0.56 / 2.12 up, 0.32 / 2.12 back — see `art/models/kid.ts`).
     pack.root.position.set(0, height * 0.26, -height * 0.15);
     (this.creature?.body ?? this.root).add(pack.root);
+    WORN_PACKS.add(pack.fire);
     return pack;
   }
 

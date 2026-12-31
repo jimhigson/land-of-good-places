@@ -10,7 +10,8 @@ side; the flyers sometimes fly together.
 - `flightPath.ts` plans a flight over `airMap.ts` (what stands how high; put
   together by `parkAir.ts`); `openSky.ts` finds where to go up and come down.
 - `activities/outTogether.ts` is one child's part in it. `crowdBody.fly` moves her.
-- `kidCrowd.ts` draws the pack and its flames, merged, in the crowd's instancing.
+- `kidCrowd.ts` draws the pack in the crowd's instancing; everybody's fire is one
+  draw, `art/effects/packFires.ts` (the big wheel cars' own sparks).
 - `/jetpacks` puts two flyers in front of her (up, round, down again there);
   `/together` two walkers. `NpcSystem.showTogether`.
 

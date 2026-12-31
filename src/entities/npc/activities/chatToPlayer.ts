@@ -54,6 +54,8 @@ export class ChatToPlayer implements Activity {
   readonly hold: ActivityHold = 'steering';
 
   private readonly slot: BudgetSlot;
+  /** Whoever she is walking with, who stops for a chat as she does. */
+  private readonly together: { readonly joinsIn: boolean; talks(now: boolean): void };
   private state: 'none' | 'approaching' | 'talking' | 'leaving' = 'none';
   private cooldown: number;
   private rollTimer = 0;
@@ -71,7 +73,8 @@ export class ChatToPlayer implements Activity {
     throughBallPit: false,
   });
 
-  constructor(rng: Rng, budget: ChatBudget | undefined) {
+  constructor(rng: Rng, budget: ChatBudget | undefined, together: ChatToPlayer['together']) {
+    this.together = together;
     // A missing budget means "nobody chats", which is how the chat block read
     // it before this refactor — the opposite of the climb's reading. See
     // `BudgetSlot`.
@@ -110,12 +113,13 @@ export class ChatToPlayer implements Activity {
 
     if (this.state === 'none') {
       this.rollTimer -= dt;
-      if (this.cooldown > 0) return false;
+      const joins = this.together.joinsIn;
+      if (this.cooldown > 0 && !joins) return false;
       // Never poaches a child already committed to the train or the paint
       // stall — and a climbing child never reaches this line at all, since the
       // climb holds the whole child and is offered the frame first.
       if (host.othersBusy(this)) return false;
-      if (this.rollTimer > 0) return false;
+      if (this.rollTimer > 0 && !joins) return false;
       this.rollTimer = host.rng.range(CHAT_ROLL_MIN, CHAT_ROLL_MAX);
 
       if (context.playerStationaryFor < CHAT_TRIGGER_STATIONARY) return false;
@@ -124,15 +128,17 @@ export class ChatToPlayer implements Activity {
       const dz = context.playerPosition.z - context.position.z;
       if (dx * dx + dz * dz > CHAT_RADIUS * CHAT_RADIUS) return false;
 
-      if (this.slot.full) {
+      // Those walking together are one chat between them, however many they are.
+      if (this.slot.full && !joins) {
         // Capped for the whole park right now — try again soon rather than
         // queuing, exactly like a full face-paint stall.
         this.cooldown = host.rng.range(2, 5);
         return false;
       }
-      if (!host.rng.chance(CHAT_START_CHANCE)) return false;
+      if (!joins && !host.rng.chance(CHAT_START_CHANCE)) return false;
 
-      this.slot.claim();
+      if (!joins) this.slot.claim();
+      this.together.talks(true);
       this.state = 'approaching';
       this.approach.begin(context);
     }
@@ -229,6 +235,7 @@ export class ChatToPlayer implements Activity {
    */
   releaseForFreeze(): void {
     this.slot.release();
+    this.together.talks(false);
     this.state = 'none';
     this.line = null;
   }
@@ -240,6 +247,7 @@ export class ChatToPlayer implements Activity {
    */
   private endChat(host: ActivityHost, context: DriverContext): void {
     this.slot.release();
+    this.together.talks(false);
     this.state = 'none';
     this.line = null;
     this.cooldown = host.rng.range(CHAT_COOLDOWN_MIN, CHAT_COOLDOWN_MIN + CHAT_COOLDOWN_RANGE);

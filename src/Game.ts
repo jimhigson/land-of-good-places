@@ -2032,6 +2032,12 @@ export class Game {
         });
         return this.world.building.requestBoardSlide(false);
       }
+      // Beside the two about to fly, with a jet pack of her own on.
+      if (stallId === 'myJetpack') {
+        const spec = shopItem('gear.jetpack');
+        if (spec) gameStore.quietly(() => gameStore.setWornJetpack(gameStore.givePetOnce(spec).uid));
+        return this.world.boardStallRide('jetpacks') ?? false;
+      }
       // Not a ride: the hotel's front door, for its deep link.
       if (stallId === 'hotelLobby') return this.world.hotel.requestEnterLobby();
       // Not a ride either: the keychain stall's picker, for its own deep
@@ -3969,6 +3975,7 @@ export class Game {
       this.player.velocity,
       this.player.framePath,
       this.player.topHeight,
+      this.player.flightHeight,
     );
     this.advanceSweep(this.frameContext.dt);
     this.advanceTvFade();

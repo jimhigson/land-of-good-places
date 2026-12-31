@@ -35,6 +35,7 @@ import {
   type RailFrame,
   type RailSampler,
 } from '../rail/sweptRail';
+import { trackSolid } from '../rail/trackSolid';
 import { ALERT_RANGE, BARS_FROM_LEVEL, DUCK_CLEARANCE_AT_PARK_SCALE, RIDER_HEAD_TOP_AT_PARK_SCALE, trestleGridIndex, ZONES_FROM_LEVEL, type HazardLayout, type RaceLevel } from './hazards';
 import { withLevels } from '../../core/detail';
 import { BAR_HALF_SPAN_AT_PARK_SCALE, BEAM_DROP, forkPlan, STRUT_RADII, RAIL_GAUGE_AT_PARK_SCALE, RAIL_RADIUS_AT_PARK_SCALE, SLEEPER_ALONG_TRACK, SLEEPER_OVERHANG, SLEEPER_SPACING, SLEEPER_THICKNESS } from './trestleGeometry';
@@ -125,6 +126,9 @@ const ARCH_SHOULDER_ROOM = 2.4;
 export const DUCKBAR_PARTS = ['post', 'bar'] as const;
 export type DuckBarPart = (typeof DUCKBAR_PARTS)[number];
 
+
+/** A lane of the Rail Race's track in the physics world. */
+export const RAIL_RACE_TRACK_SOLID = 'rail race track';
 
 export interface RailRaceTrack {
   readonly group: Group;
@@ -460,6 +464,7 @@ export function buildRailRaceTrack(
   const railRadius = RAIL_RADIUS_AT_PARK_SCALE * ringSizeVsRace * RIDE_SCALE;
   const sleeperDrop = railRadius + (SLEEPER_THICKNESS * ringSizeVsRace) / 2;
 
+  const lanes: RailSampler[] = [];
   for (let lane = 0; lane < LANE_COUNT; lane += 1) {
     const laneColour = new Color(LANE_COLOURS[lane % LANE_COLOURS.length]!);
     // The adapter that makes a lane of this ring look like any other route in
@@ -482,6 +487,7 @@ export function buildRailRaceTrack(
     // lane's sleepers 1.254 m apart and the outer lane's 0.830 m apart on a
     // 17.7 m bend (seed 3). Same count on every lane, so each lane's spacing is
     // its own lap over that count: the same everywhere on it.
+    lanes.push(sampler);
     const stations = stationsEvenlyAlongDrawn(sampler, sleepersPerLane);
     for (let i = 0; i < sleepersPerLane; i += 1) {
       railFrameAt(sampler, stations[i]!, sleeperFrame);
@@ -1097,6 +1103,15 @@ export function buildRailRaceTrack(
   // any head and were never solid).
   const registerCollision = (): void => {
     physics.solidInstances(legs, 'hull', 'rail race trestle');
+    // And the lanes on top of them, for her who comes down on one with her jet pack.
+    const top = sleeperScale.y / 2 - sleeperDrop;
+    for (const lane of lanes) {
+      physics.addStatic(
+        trackSolid(physics.R, lane, { halfWidth: sleeperScale.x / 2, top, bottom: top - sleeperScale.y, gauge: railGauge, railRadius, step: 1.5 }),
+        RAIL_RACE_TRACK_SOLID,
+        { track: true, drawn: [{ object: group }] },
+      );
+    }
   };
 
   return {

@@ -49,6 +49,9 @@ import { PlatformWait } from './platformWait';
 import { Coaster } from './coaster/Coaster';
 import { CastleShow } from './building/castleShow/CastleShow';
 import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
+import { CAR_REACH, SolidCars } from './coaster/SolidCars';
+import { FAST_CAR_LENGTH, FAST_ENVELOPE } from './fastCoaster/dimensions';
+import { herUpThere, lookForHerUpThere, nearHerUpThere } from './upThere';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
 import { RideLifts } from './lift/RideLifts';
@@ -121,6 +124,8 @@ import { FAST_COASTER_PART } from './fastCoaster/part';
 import { LOG_FLUME_PART } from './flume/part';
 import { ParkWater } from './parkWater/ParkWater';
 import type { ThrillRideSystem } from './thrillRide/types';
+import { PackFires } from '../art/effects/packFires';
+import { WORN_PACKS } from '../art/models/jetpack';
 import { FireworksShow } from './fireworks/FireworksShow';
 import { parkPicnicSite } from './fireworks/site';
 
@@ -285,6 +290,7 @@ export class World implements GameSystem {
   readonly castleShow: CastleShow;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
   readonly thrillRides: readonly ThrillRideSystem[];
+  private readonly fastCars: SolidCars;
   /** What the fountain's water and the log flume's reflect. */
   readonly water: ParkWater;
   private readonly headlights: Headlights;
@@ -304,6 +310,8 @@ export class World implements GameSystem {
   readonly balloon: BalloonRide | null;
   /** The picnic area and the fireworks watched from it (`fireworks/`), or null on a park with no lawn for the tables. */
   readonly fireworks: FireworksShow | null;
+  /** What comes out of every jet pack in the park. */
+  readonly packFires = new PackFires(WORN_PACKS);
   readonly dayNight: DayNight;
   readonly npcs: NpcSystem;
   /** Everyone behind a counter, turning to whoever is nearest. */
@@ -499,6 +507,8 @@ export class World implements GameSystem {
     // actually keeps.
     this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
     this.thrillRides = this.buildThrillRides();
+    // The flume's logs are solid of their own.
+    this.fastCars = this.physics.ownedBy('fastCoaster', () => new SolidCars(this.physics, this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.cars : [])), { ...FAST_ENVELOPE, length: FAST_CAR_LENGTH }, 'rollercoaster car', (car) => nearHerUpThere(car, CAR_REACH), herUpThere));
     this.headlights = new Headlights(this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.frontCars : [])));
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
@@ -936,6 +946,7 @@ export class World implements GameSystem {
       this.footprints.group,
       this.snowballs.group,
       ...this.weatherShow.groups,
+      this.packFires.root,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
       // (`farScenery.ts`): last, so every older root keeps its place in the
@@ -1267,6 +1278,7 @@ export class World implements GameSystem {
     const parkRuns = parkDrawn && this.parkShown;
     const crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
     if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
+    lookForHerUpThere(parkRuns ? this.her : null);
     if (parkRuns) {
       this.fountain.update(context);
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
@@ -1319,6 +1331,7 @@ export class World implements GameSystem {
       }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
+      this.fastCars.update(context.dt);
       this.water.update(context.dt, context.elapsed);
       this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
     } else if (!parkDrawn) {
@@ -1341,6 +1354,7 @@ export class World implements GameSystem {
     if (parkRuns) this.entrance.update(context);
 
     if (this.parkShown) this.npcs.update(context);
+    if (parkRuns) this.packFires.update(context.elapsed);
     if (parkRuns) {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
@@ -1904,6 +1918,7 @@ export class World implements GameSystem {
     this.fireflies.dispose();
     this.snowfall.dispose();
     this.weatherShow.dispose();
+    this.packFires.dispose();
     this.footprints.dispose();
     this.snowballs.dispose();
     this.stalls.dispose();

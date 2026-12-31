@@ -3,7 +3,7 @@ import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
 import { isDrawn } from '../../core/drawn';
 import { Group, Object3D, Quaternion, Raycaster, Vector2, Vector3, type PerspectiveCamera } from 'three';
-import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, SLIDE_SPEED } from '../../core/constants';
+import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, PARK_FLY_CEILING, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
 import { bandContains, bandWalkedThrough, distanceToBand, type PortalBand } from '../tapSpacing';
 import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
@@ -34,7 +34,7 @@ import { RideCamera } from '../../core/RideCamera';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import { standFrameInPlot, type AnchorPlots } from '../AnchorPlots';
-import { INDOOR_FLY_CEILING, PARK_FLY_CEILING, type Player, type RestPoint, type RideExit, type RideHolder } from '../../entities/Player';
+import { INDOOR_FLY_CEILING, ROOF_FLY_CEILING, type Player, type RestPoint, type RideExit, type RideHolder } from '../../entities/Player';
 import type { OpenAreaPoint } from '../dismount';
 
 import { BALL_PIT_SECRET, discoverSecret } from '../../state';
@@ -1762,10 +1762,10 @@ export class Building implements GameSystem {
 
     // How high she may fly: in a storey with a ceiling the jet pack is a hover,
     // enough to lift her over the furniture and never through the roof of the
-    // room. The roof garden has none, and she flies there as in the park. Written
+    // room. The roof garden has none, and she flies there, less high than in the park. Written
     // every frame from one place, the way `speedMultiplier` already is — see
     // `entities/Player.ts`.
-    player.flyCeiling = this.inside && this.currentFloor()?.roofed !== false ? INDOOR_FLY_CEILING : PARK_FLY_CEILING;
+    player.flyCeiling = !this.inside ? PARK_FLY_CEILING : this.currentFloor()?.roofed !== false ? INDOOR_FLY_CEILING : ROOF_FLY_CEILING;
 
     // Breathing and blinking, nothing she could arrive in the middle of: only
     // while the grown-up is drawn (`check:undrawn-still` found it posed in

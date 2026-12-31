@@ -11,10 +11,15 @@ import { BOOSTERS, type CarKind } from './carPlan';
  *
  * As the car climbs, what it has thrown out is left behind. As it comes down the
  * fire goes ahead of it and never back up past her windows.
+ *
+ * And the fire under every jet pack in the park, small (Jim, 30 Dec 2026: *"make
+ * the jet pack use the same flame effects as the ferris wheel cars"*).
  */
 
 /** Every puff comes again after this long, seconds: the oldest smoke is gone by then. */
-const PERIOD = 1.4;
+export const PERIOD = 1.4;
+/** How much of what is behind it the fire hides. */
+export const COVER = 0.85;
 /** What there is to each car's fire. */
 const FLAMES = 230;
 const PUFFS = 110;
@@ -23,7 +28,19 @@ const SPARKS = 50;
 
 /** `share`: how much there is of it, for a car seen from further off. */
 export function createBoosterFire(kind: CarKind, share = 1): Sparks {
-  const { bearings, out, lip, size } = BOOSTERS[kind];
+  return buildSparkMesh(boosterSparks(BOOSTERS[kind], share), 'booster-fire', { period: PERIOD, cover: COVER });
+}
+
+/** Where fire comes out: the bearings of its mouths about the middle, how far out they are, how high, and their size (1 is a car's rocket). */
+export interface Mouths {
+  readonly bearings: readonly number[];
+  readonly out: number;
+  readonly lip: number;
+  readonly size: number;
+}
+
+/** What is thrown out of `mouths`. */
+export function boosterSparks({ bearings, out, lip, size }: Mouths, share: number): Spark[] {
   const rng = new Rng(0xf12e);
   const [flame, ember, smoke] = [new Color(0xff9426), new Color(0xe8491c), new Color(0xb9aeb4)];
   const sparks: Spark[] = [];
@@ -52,5 +69,5 @@ export function createBoosterFire(kind: CarKind, share = 1): Sparks {
   add(PUFFS, 0.36, 0.8, [6, 9], [0.35, 0.65], 1.6, 0, [flame, ember]);
   add(FLAMES, 0.34, 0.45, [7, 10], [0.22, 0.42], 1.2, 0.1, [flame, ember]);
   add(SPARKS, 0.06, 2.2, [9, 15], [0.4, 0.8], 0.8, 0.06, [flame, ember]);
-  return buildSparkMesh(sparks, 'booster-fire', { period: PERIOD, cover: 0.85 });
+  return sparks;
 }

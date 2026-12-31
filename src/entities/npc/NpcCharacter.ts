@@ -66,6 +66,8 @@ export const NPC_FLY_SPEED = PLAYER_MAX_SPEED;
 const FLY_ACCELERATION = 13;
 const FLY_BANK_MOST = 0.42;
 const FLY_BANK = 0.3;
+/** How far a flying child leans the way she goes, flat out, radians. */
+const FLY_LEAN = 0.44;
 /** Slower than this along the ground, metres a second, she hovers, and does not turn to face it. */
 const HOVERS = 0.6;
 
@@ -154,6 +156,8 @@ export class NpcCharacter {
   /** How much of the flying pose she is in, how far she rolls into a turn, and how hard her jet pack burns. */
   private flightPose = 0;
   private bank = 0;
+  /** How far she leans the way she flies, radians. */
+  private pitch = 0;
   private thrust = 0;
 
   // --- tree climbing (see world/TreeClimbing.ts) ---------------------------
@@ -908,6 +912,7 @@ export class NpcCharacter {
     else if (this.intent.lookAt !== null) this.facing = turnTowards(this.facing, this.intent.lookAt, 4.5 * dt);
     const turned = Math.atan2(Math.sin(this.facing - was), Math.cos(this.facing - was)) / dt;
     this.bank = damp(this.bank, -clamp(turned * FLY_BANK, -FLY_BANK_MOST, FLY_BANK_MOST) * clamp01(speed / NPC_FLY_SPEED), 0.14, dt);
+    this.pitch = damp(this.pitch, FLY_LEAN * clamp01(speed / NPC_FLY_SPEED), 0.1, dt);
     this.thrust = damp(this.thrust, 0.6 + 0.4 * clamp01(Math.max(rise / 3, speed / NPC_FLY_SPEED)), 0.05, dt);
 
     // Where her velocity is read (`setScriptedPose`, the train's list), it is this.
@@ -1028,7 +1033,7 @@ export class NpcCharacter {
     const hopHeight = this.climbingFlag || this.scriptedFlag || !airborne ? 0 : Math.max(0, this.position.y - this.takeoffY);
 
     const bob = Math.abs(Math.sin(phase)) * PLAYER_BOB_HEIGHT * gait;
-    const breathe = Math.sin(elapsed * 1.9 + this.walkPhase) * 0.014 * (1 - gait);
+    const breathe = Math.sin(elapsed * 1.9 + this.walkPhase) * 0.014 * (1 - gait) * (1 - this.flightPose);
     rig.body.position.y = bob + breathe + hopHeight * 0.12;
 
     const squash = 1 - Math.cos(phase * 2) * 0.045 * gait;
@@ -1062,8 +1067,8 @@ export class NpcCharacter {
     // A kick at the ball pit's balls, laid over the walk: the player's own
     // swing (`kickPose.ts`).
     if (this.intent.kick > 0) layKick(rig, this.intent.kick);
-    layFlight(rig, this.flightPose, clamp01(Math.hypot(this.velocity.x, this.velocity.z) / NPC_FLY_SPEED), phase, this.bank);
-    this.avatar.jetpack?.burn(this.thrust, elapsed);
+    layFlight(rig, this.flightPose, this.pitch, this.bank);
+    this.avatar.jetpack?.burn(this.thrust);
     this.snowArm.pose(rig, gait);
 
     // A texture swap, so only ever on a transition.

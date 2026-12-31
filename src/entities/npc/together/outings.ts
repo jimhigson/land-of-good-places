@@ -35,7 +35,7 @@ const THREE = 0.2;
 const RESTS_FOR = [8, 30] as const;
 /** How often one with a jet pack asks another along, and how long she waits for her, seconds. */
 const ASKS_ALONG = 0.75;
-const WAITS_FOR_HER = 60;
+const WAITS_FOR_HER = 20;
 /** Seconds on the ground between one flight and the next. */
 const BETWEEN_FLIGHTS = [1, 4] as const;
 /** After a flight that could not be, seconds. */

@@ -324,6 +324,10 @@ export class CharacterBody {
   supported = false;
   /** What she stands on, if anything. */
   ground: Collider | null = null;
+  /** What that is called, or null. */
+  get standsOn(): string | null {
+    return this.ground ? (this.physics.infoOf(this.ground)?.what ?? null) : null;
+  }
   /** How far the last step carried her, and how much it turned her (radians about up). */
   readonly carried = new Vector3();
   carriedYaw = 0;
@@ -1651,6 +1655,31 @@ export class CharacterBody {
       this.collider,
     );
     return hit ? hit.time_of_impact : Infinity;
+  }
+
+  /** What is solid straight under the middle of her feet, no further than `reach`: where, and which way its surface faces. False for nothing. */
+  under(reach: number, point: Vector3, normal: Vector3): boolean {
+    if (!this.enabled) return false;
+    const { up } = this;
+    const ray = (this._ray ??= new this.R.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 }));
+    ray.origin.x = this.feet.x;
+    ray.origin.y = this.feet.y;
+    ray.origin.z = this.feet.z;
+    ray.dir.x = -up.x;
+    ray.dir.y = -up.y;
+    ray.dir.z = -up.z;
+    const hit = this.physics.world.castRayAndGetNormal(
+      ray,
+      reach,
+      true,
+      this.R.QueryFilterFlags.EXCLUDE_SENSORS,
+      ASK,
+      this.collider,
+    );
+    if (!hit) return false;
+    point.copy(this.feet).addScaledVector(up, -hit.timeOfImpact);
+    normal.set(hit.normal.x, hit.normal.y, hit.normal.z);
+    return true;
   }
 
   /**

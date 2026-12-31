@@ -1,15 +1,15 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type Camera, type Object3D, type Scene, type Sphere } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KID_SKIN_TONES } from '../../../art/models/kid';
-import type { Physics } from '../../../physics/Physics';
+import type { Collider, Physics } from '../../../physics/Physics';
 import type { SolidShape } from '../../../physics/solids';
 import { toonMaterial } from '../../../art/style/materials';
 import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
 import { smoothstep } from '../../../core/mathUtils';
 import { planesRound, shutIn } from '../../../core/shutIn';
 import { KID_HEIGHT } from '../../../art/models/kidHeight';
-import { BUILDING_SLAB } from '../../../core/constants';
-import { CART_ENVELOPE } from '../../coaster/cart';
+import { BUILDING_SLAB, PLAYER_RADIUS } from '../../../core/constants';
+import { CART_BODY_LENGTH, CART_ENVELOPE } from '../../coaster/cart';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../../coaster/castleWindows';
 import type { KnightStop } from '../../coaster/hallRun';
 import type { CoasterRoute } from '../../coaster/route';
@@ -23,7 +23,8 @@ import { castlePass, type CastlePass } from './pass';
 import { Copies, Seen } from './Copies';
 import { KNIGHT_SIZE, Knights, standing, type KnightSpot } from './Knights';
 import { painted, showPart, showThing } from './props';
-import { SolidCars } from './SolidCars';
+import { CAR_REACH, SolidCars } from '../../coaster/SolidCars';
+import { herUpThere, nearHerUpThere } from '../../upThere';
 import { hallLitIn, lampYaw, SpotLights, type LampSpot } from './SpotLights';
 import { RoomSight, type Opening } from './sight';
 
@@ -36,6 +37,11 @@ const UNDER_Y = 3.9;
 const TRENCH_THICK = 0.12;
 /** The two stages' top: high enough that a knight looks her in the eye. */
 export const SHOW_STAGE_Y = SHOW_FLOOR_Y + 1.1;
+/** Her feet this far under the rails, metres, are under the track; and this near them again, coming up through it, are over it. */
+const UNDER_TRACK = 0.4;
+const OVER_TRACK = 0.1;
+/** This near the wall, metres, the track lets her down to the window's sill: over it she would be stood against the wall above. */
+const AT_THE_WALL = PLAYER_RADIUS + 1;
 const CARPET_HALF = 1.05;
 const TILE = 1.5;
 const PLINTH = 0.32;
@@ -66,6 +72,8 @@ interface ShowRide {
   /** How far along the front car of each train is: of hers alone while she rides. */
   fronts(): readonly number[];
   readonly knightStops: readonly KnightStop[];
+  /** The solid of its track in there. */
+  readonly trackInCastle: Collider | null;
 }
 
 /** A knight's light comes on over this far before a train stands at him, metres, and goes over this far after: two of them are never both lit. */
@@ -176,7 +184,12 @@ export class CastleShow {
         as.quaternion.copy(this.root.quaternion);
         physics.solid(as, shape, what);
       }
-      this.cars = new SolidCars(physics, cars, (car) => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3));
+      // In the castle, the one place on the loop with a floor under the track high enough to stand in their way; and wherever she has flown up to them.
+      const solid = (car: Object3D): boolean => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3) || nearHerUpThere(car, CAR_REACH);
+      this.cars = new SolidCars(physics, cars, { ...CART_ENVELOPE, length: CART_BODY_LENGTH }, 'sky cruiser car', solid, () => {
+        const up = herUpThere();
+        return up && !isInside(up.position, 3) ? up : null;
+      });
     });
 
     const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map((axis) => axis.applyQuaternion(this.root.quaternion)); // flat-ok: the castle's own axes in its own frame, turned as it stands
@@ -241,8 +254,16 @@ export class CastleShow {
   update(dt: number, her: Vector3, pack: Flier | null): void {
     this.doors.update(dt, her, pack);
     this.sheIsIn = inHall(worldToCastle(her, _inside));
+    // Over its track, up to the castle's wall, it holds her. In a window there is no room for her over it nor under it, so
+    // there, in the trench and coming up at a window from outside, she goes through between its rails, as ever.
+    const track = this.ride?.trackInCastle;
+    if (track) {
+      const over = _inside.y > WINDOW_TRACK_Y - (track.isEnabled() ? UNDER_TRACK : OVER_TRACK);
+      const holds = over && Math.abs(_inside.x) > CASTLE_OUTER_X + AT_THE_WALL;
+      if (holds !== track.isEnabled()) track.setEnabled(holds);
+    }
     this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
-    this.cars?.update();
+    this.cars?.update(dt);
     this.attend(dt, her, pack?.riding === true);
   }
 

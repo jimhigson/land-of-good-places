@@ -1,6 +1,7 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import type { Collider, Physics } from '../physics/Physics';
+import { PARK_FLY_CEILING } from '../core/constants';
 import { PARK_BOUNDARY } from './boundary';
 import { terrainHeight } from './terrain';
 import { upFor } from './up';
@@ -15,10 +16,15 @@ import { upFor } from './up';
  */
 export const PARK_EDGE_SOLID = 'park edge (not drawn)';
 /**
- * How far the park's edge holds her in above the ground there, metres: twice the 12 m she flies to. It stands on
- * the ground at the edge, so beside a hill it is higher still over the ground, and the balloon goes over it.
+ * How far the park's edge holds her in above the ground there, metres: twice what she flies to over whatever is
+ * under her ({@link PARK_FLY_CEILING}), so over the tallest thing in the park too (`check:fly-high`).
  */
-export const LEASH_HEIGHT = 24;
+export const LEASH_HEIGHT = PARK_FLY_CEILING * 2;
+/**
+ * How much of that the balloon goes over, metres over the ground at the edge (`balloon/obstacles.ts`). The rest is only
+ * there for her: nothing is drawn of it, and nothing but she is held by it.
+ */
+export const EDGE_IN_THE_BALLOONS_WAY = 24;
 /** …and below it, so nothing slips under where the ground dips between two posts. */
 const LEASH_BELOW = 3;
 const LEASH_THICKNESS = 0.5;

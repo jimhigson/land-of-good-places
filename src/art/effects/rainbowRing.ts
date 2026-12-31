@@ -51,6 +51,14 @@ const RISE = 0.34;
 /** Clearance above the ground, so the ring does not z-fight with the grass. */
 const GROUND_CLEARANCE = 0.06;
 
+/** The held ring: seen from this high up, metres, its radius on the ground and what each metre over it adds, and how strong it is. */
+const MARK_FROM = 1;
+const MARK_RADIUS = 0.7;
+const MARK_GROWS = 0.03;
+const MARK_OPACITY = 0.9;
+/** The way a flat ring's geometry faces. */
+const FACE = /* @__PURE__ */ new Vector3(0, 0, 1);
+
 export interface RainbowRings {
   /** Parent this in **world space** — the rings must not follow the player. */
   readonly root: Group;
@@ -61,6 +69,9 @@ export interface RainbowRings {
    * little sparkle rather than a second full rainbow.
    */
   burst(x: number, y: number, z: number, strength?: number): void;
+  /** Holds one ring still on a surface that faces `up`, for somebody `height` metres over it: bigger from higher, so it can be seen from up there. */
+  mark(at: Readonly<Vector3>, up: Readonly<Vector3>, height: number): void;
+  unmark(): void;
   /** Advances every live ring. Safe (and free) to call when none are alive. */
   update(dt: number): void;
   dispose(): void;
@@ -149,8 +160,28 @@ export function createRainbowRings(): RainbowRings {
     strengths.push(1);
   }
 
+  // The held one ({@link RainbowRings.mark}): as many draws as there are flights of hers.
+  const heldMaterial = materials[0]!.clone();
+  const held = decal(new Mesh(geometry, heldMaterial));
+  held.visible = false;
+  held.renderOrder = 4;
+  root.add(held);
+
   return {
     root,
+
+    mark(at, up, height) {
+      heldMaterial.opacity = MARK_OPACITY * Math.min(1, Math.max(0, height - MARK_FROM));
+      held.visible = heldMaterial.opacity > 0;
+      if (!held.visible) return;
+      held.position.copy(at).addScaledVector(up, GROUND_CLEARANCE);
+      held.quaternion.setFromUnitVectors(FACE, up);
+      held.scale.setScalar(MARK_RADIUS + MARK_GROWS * height);
+    },
+
+    unmark() {
+      held.visible = false;
+    },
 
     burst(x, y, z, strength = 1) {
       const index = next;
@@ -199,6 +230,7 @@ export function createRainbowRings(): RainbowRings {
     dispose() {
       geometry.dispose();
       for (const material of materials) material.dispose();
+      heldMaterial.dispose();
     },
   };
 }

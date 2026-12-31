@@ -58,6 +58,8 @@ export interface SolidInfo {
    * which cannot read a bent mesh.
    */
   readonly warped?: true;
+  /** She may stand on it, but nobody is ever put down on it: a track, along which a train comes. */
+  readonly track?: true;
   /**
    * **The drawing it was made from**, where it was made from one: the objects
    * handed to {@link Physics.solid} or {@link Physics.movingSolid} (each with
@@ -595,12 +597,13 @@ export class Physics {
    * the planet ({@link SolidInfo.warped}). `drawn`: what it was built from,
    * when its builder made it from a drawing ({@link SolidInfo.drawn}).
    */
-  addStatic(desc: ColliderDesc, what: string, options: { readonly warped?: true; readonly drawn?: readonly DrawnSource[] } = {}): Collider {
+  addStatic(desc: ColliderDesc, what: string, options: { readonly warped?: true; readonly track?: true; readonly drawn?: readonly DrawnSource[] } = {}): Collider {
     const collider = this.build(desc);
     this.info.set(collider.handle, {
       owner: this.ownerNow,
       what,
       ...(options.warped ? { warped: true } : {}),
+      ...(options.track ? { track: true } : {}),
       ...(options.drawn ? { drawn: options.drawn } : {}),
     });
     this.noteChange(collider, true);
@@ -1029,7 +1032,7 @@ export class Physics {
    * nothing there or the body already within a skin of something where it
    * starts.
    */
-  floorBelow(shape: BodyShape, x: number, y: number, z: number, distance: number, asking: Asking = {}): { x: number; y: number; z: number } | null {
+  floorBelow(shape: BodyShape, x: number, y: number, z: number, distance: number, asking: Asking = {}): { x: number; y: number; z: number; readonly collider: Collider } | null {
     this.flush();
     const up = this.standAt(shape, x, y, z);
     const hit = this.world.castShape(
@@ -1046,7 +1049,7 @@ export class Physics {
     );
     if (!hit || hit.time_of_impact <= 0) return null;
     const t = hit.time_of_impact;
-    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t };
+    return { x: x - up.x * t, y: y - up.y * t, z: z - up.z * t, collider: hit.collider };
   }
 
   /**
@@ -1107,7 +1110,7 @@ export class Physics {
     // People are never the floor, only in the way: a pet once came off the
     // balloon perched on the next one's shoulder, 0.7 m up (#1046).
     const floor = this.floorBelow(shape, x + up.x * step, y + up.y * step, z + up.z * step, step * 2, { ...asking, people: false });
-    if (floor === null) return null;
+    if (floor === null || this.info.get(floor.collider.handle)?.track) return null;
     upFor(floor.x, floor.y, floor.z, up);
     const asked = { x: floor.x + up.x * FIT_PLAY, y: floor.y + up.y * FIT_PLAY, z: floor.z + up.z * FIT_PLAY };
     if (!this.clearAt(shape, asked.x, asked.y, asked.z, asking, true)) return null;

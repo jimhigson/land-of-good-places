@@ -289,13 +289,14 @@ function planeOf(sparks: readonly Seen[]): { right: Vector3; up: Vector3 } {
 }
 
 /** `source` as the graphics card gets it, with `PERIOD` defined or not, and its comments out. */
-function compiled(source: string, period: boolean): string {
+function compiled(source: string, period: boolean, jets = false): string {
   const taken: boolean[] = [];
   const lines: string[] = [];
   for (const line of source.replace(/\/\/.*$/gm, '').split('\n')) {
     const word = line.trim();
     if (word === '#ifdef PERIOD') taken.push(period);
     else if (word === '#ifndef PERIOD') taken.push(!period);
+    else if (word === '#ifdef JETS') taken.push(jets);
     else if (word === '#else') taken.push(!taken.pop());
     else if (word === '#endif') taken.pop();
     else if (taken.every(Boolean)) lines.push(line);
@@ -446,10 +447,10 @@ if (umbrellas().length > 0) fail('umbrellas are up in the snow');
   if (Math.abs(uRight!.value.length() - 1) > 1e-6 || Math.abs(uUp!.value.length() - 1) > 1e-6) fail("with less motion asked for, the train's wheels are not held as they are");
 }
 
-// The wheel's rocket fire is the same shader, with its own parts: whatever either uses, it must declare, or nothing of it is drawn.
-for (const [whose, sparks] of [['the fireworks', undefined], ["the wheel's fire", { period: 1, cover: 1 }]] as const) {
+// The wheel's rocket fire and the jet packs' are the same shader, with its own parts: whatever either uses, it must declare, or nothing of it is drawn.
+for (const [whose, sparks] of [['the fireworks', undefined], ["the wheel's fire", { period: 1, cover: 1 }], ["the jet packs' fire", { period: 1, cover: 1, jets: 2 }]] as const) {
   const { vertexShader } = buildSparkMesh([], 'check', sparks).mesh.material as ShaderMaterial;
-  const code = compiled(vertexShader, sparks !== undefined);
+  const code = compiled(vertexShader, sparks !== undefined, sparks !== undefined && 'jets' in sparks);
   const declared = new Set([...code.matchAll(/(?:uniform|attribute)\s+\w+\s+(\w+)/g)].map((found) => found[1]));
   const missing = new Set([...code.matchAll(/\b[au][A-Z]\w*/g)].map((found) => found[0]).filter((name) => !declared.has(name)));
   if (declared.size === 0 || missing.size > 0) fail(`${whose}: the shader uses ${[...missing].join(', ') || 'nothing'} without declaring it`);

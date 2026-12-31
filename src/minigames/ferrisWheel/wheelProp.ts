@@ -6,6 +6,7 @@ import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/material
 import { gameStore } from '../../state';
 import { keepRigidOnSphere } from '../../world/geo/warp';
 import { groundInPlot } from '../../world/AnchorPlots';
+import { nearHerUpThere } from '../../world/upThere';
 import { closeTheRoute } from '../../world/closures';
 import { PLANET_RADIUS } from '../../world/geo';
 import type { AnchorDefinition } from '../../world/anchors';
@@ -53,6 +54,8 @@ import { createParkTurn } from './parkTurn';
  * on the launch pad (`check:ferris-cars`). Its top is then under 23 m.
  */
 export const HUB_Y = 14.15;
+/** How near the hub she must be for what turns to be solid, metres: past the cars, and well before she can touch one. */
+const WHEEL_REACH = WHEEL_RADIUS + 9;
 /** The bars between the feet: their height and thickness. */
 const BRACE_Y = 2.4;
 const BRACE_R = 0.28;
@@ -202,6 +205,14 @@ export function createFerrisWheelProp(
   // It turns, so it stands whole and is not bent to the ground.
   root.add(keepRigidOnSphere(space.root));
 
+  // Solid too, for her who has flown up to it: from the ground nobody reaches it.
+  const { wheel, drawn, cars } = space.solidParts();
+  const turning = [
+    physics.movingSolid(wheel, 'mesh', 'ferris wheel', drawn),
+    ...cars.map(({ frame, body }) => physics.addMover(frame, [physics.R.ColliderDesc.convexHull(new Float32Array(body.getAttribute('position').array))!], 'ferris wheel car')),
+  ];
+  for (const mover of turning) physics.setMoverEnabled(mover, false);
+
   // --- the launch pad ------------------------------------------------------------
   const deck = new Group();
   deck.position.set(FERRIS_DECK_X, ferrisDeckBase(anchor), 0);
@@ -286,6 +297,8 @@ export function createFerrisWheelProp(
     standAt: going.stopAt,
 
     update(dt: number): void {
+      const near = space.root.visible && nearHerUpThere(space.root, WHEEL_REACH);
+      for (const mover of turning) physics.setMoverEnabled(mover, near);
       if (!space.root.visible) return;
       const step = going.advance(dt);
       if (step !== 0) space.swing.nudge(going.carAtThePad, step);

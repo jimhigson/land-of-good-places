@@ -18,24 +18,29 @@
  *    and walk off; two are sent up together from `/jetpacks`'s own spot and keep
  *    beside each other; and those walking together are side by side most of the
  *    way, in file some of it, and never inside each other.
+ * 4. **She stands still beside a pair out walking**: both of them stop to talk
+ *    to her, and then they walk on together.
  *
  * Proved red with `--mutate=…`: `none` (no air to fly in), `blind` (the map of
  * the air says nothing stands anywhere), `ghost` (blind, and a flyer's body
  * goes through things), `anywhere` (she goes up and comes down under
  * anything), `file` (never room abreast), `merge` (every place is the same
- * place, nobody steps aside, and bodies pass through each other).
+ * place, nobody steps aside, and bodies pass through each other), `alone`
+ * (nobody joins in when the one beside her stops to talk), `cold` (no pack's
+ * fire is drawn).
  */
 import './headless-canvas.mjs';
-import { Vector3 } from 'three';
+import { type BufferGeometry, type Mesh, PerspectiveCamera, Scene, type ShaderMaterial, Vector3, type WebGLRenderer } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { Rng } from '../src/core/mathUtils.ts';
-import { PARK_FLY_CEILING } from '../src/entities/Player.ts';
+import { CLOCK, THROWN } from '../src/art/effects/flyingSparks.ts';
+import { WORN_PACKS } from '../src/art/models/jetpack.ts';
 import { CrowdBody } from '../src/entities/npc/crowdBody.ts';
 import { NPC_RADIUS, NPC_WALK_SPEED, type NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
 import { NPC_COUNT, NpcSystem } from '../src/entities/npc/NpcSystem.ts';
 import { AirMap } from '../src/entities/npc/together/airMap.ts';
-import { FlightPath, type FlightPoint } from '../src/entities/npc/together/flightPath.ts';
+import { FlightPath, VISITORS_FLY_CEILING, type FlightPoint } from '../src/entities/npc/together/flightPath.ts';
 import { OpenSky } from '../src/entities/npc/together/openSky.ts';
 import { APART, Outing } from '../src/entities/npc/together/outing.ts';
 import type { FrameContext } from '../src/core/types.ts';
@@ -57,6 +62,7 @@ const INSIDE_BY = 0.06;
 const mutate = process.argv.find((arg) => arg.startsWith('--mutate='))?.slice('--mutate='.length) ?? '';
 if (mutate === 'blind' || mutate === 'ghost') AirMap.prototype.topNear = () => 0;
 if (mutate === 'anywhere') (OpenSky.prototype as unknown as { open(): boolean }).open = () => true;
+if (mutate === 'alone') Outing.prototype.joinsIn = () => false;
 if (mutate === 'file') (Outing.prototype as unknown as { roomAbreast(): boolean }).roomAbreast = () => false;
 
 const failures: string[] = [];
@@ -128,7 +134,7 @@ if (air) {
   const hits: string[] = [];
   for (const many of [1, 2]) {
     const skies = places.map((place) => {
-      const sky = new OpenSky(air, physics, outings.grid, PARK_FLY_CEILING);
+      const sky = new OpenSky(air, physics, outings.grid, VISITORS_FLY_CEILING);
       sky.look(place.x, place.z, many, 1);
       while (sky.state === 'looking') sky.step();
       return sky;
@@ -139,7 +145,7 @@ if (air) {
       for (const to of skies) {
         if (from.state !== 'ready' || to.state !== 'ready' || from === to) continue;
         planned += 1;
-        const path = new FlightPath(air, PARK_BOUNDARY, rng, PARK_FLY_CEILING);
+        const path = new FlightPath(air, PARK_BOUNDARY, rng, VISITORS_FLY_CEILING);
         path.plan(from.x, from.z, to.x, to.z, many > 1);
         while (path.state === 'looking') path.look();
         if (path.state !== 'ready') continue;
@@ -158,7 +164,7 @@ if (air) {
         middleAt(from.x, from.z, first, _a);
         for (let s = 1; s < path.length; s += 1) {
           path.pointAt(s, point);
-          if (point.height > PARK_FLY_CEILING + 0.01) hits.push(`${point.height.toFixed(1)} m up at (${point.x.toFixed(0)}, ${point.z.toFixed(0)}), over the ceiling of ${PARK_FLY_CEILING}`);
+          if (point.height > VISITORS_FLY_CEILING + 0.01) hits.push(`${point.height.toFixed(1)} m up at (${point.x.toFixed(0)}, ${point.z.toFixed(0)}), over the ceiling of ${VISITORS_FLY_CEILING}`);
           if (PARK_BOUNDARY.distanceToEdge(point.x, point.z) < BALL) hits.push(`out of the park at (${point.x.toFixed(0)}, ${point.z.toFixed(0)})`);
           middleAt(point.x, point.z, point.height, _b);
           const met = meets(_a, _b);
@@ -200,9 +206,19 @@ const parties = new Set<Outing>();
 let walkFrames = 0;
 let sideBySide = 0;
 let inFile = 0;
+/** Frames the park's fire was drawn with somebody up, and those where any had just come out. */
+if (mutate === 'cold') WORN_PACKS.clear();
+let fireLooks = 0;
+let fireSeen = 0;
+const fires = world.packFires.root.children[0] as Mesh<BufferGeometry, ShaderMaterial>;
+const thrown = (fires.geometry.getAttribute('aThrown') as unknown as { data: { array: Float32Array } }).data.array;
+const looker = new PerspectiveCamera(50, 1, 0.1, 500);
+looker.position.set(0, 60, 60); // flat-ok: only somewhere to look from
+const nowhere = new Scene();
 let pairInTheAir = 0;
 let pairBeside = 0;
 
+const high = ({ position: { x, y, z } }: NpcCharacter): number => altitudeAt(x, y, z);
 const watch = (): void => {
   for (const one of flyers) {
     const { x, y, z } = one.position;
@@ -211,19 +227,28 @@ const watch = (): void => {
       flyingFrames += 1;
       if (!wasFlying.has(one)) flights.set(one, flights.get(one)! + 1);
       wasFlying.add(one);
-      const high = altitudeAt(x, y, z);
-      highest = Math.max(highest, high);
+      const up = high(one);
+      highest = Math.max(highest, up);
       const shape = { radius: one.body.shape.radius - INSIDE_BY, height: one.body.shape.height - INSIDE_BY * 2 };
       const clear = physics.standsClear(shape, x + _up.x * INSIDE_BY, y + _up.y * INSIDE_BY, z + _up.z * INSIDE_BY, { people: false, exclude: one.body.body.collider });
-      if (!clear) inside.push(`${one.name} at ${(frame * DT).toFixed(1)} s, (${x.toFixed(1)}, ${z.toFixed(1)}), ${high.toFixed(1)} m up`);
+      if (!clear) inside.push(`${one.name} at ${(frame * DT).toFixed(1)} s, (${x.toFixed(1)}, ${z.toFixed(1)}), ${up.toFixed(1)} m up`);
       const foot = worldOf(parkPointOfWorld(x, y, z), 0, _a);
       if (PARK_BOUNDARY.distanceToEdge(foot.x, foot.z) < 0) outside.push(`${one.name} at (${x.toFixed(1)}, ${z.toFixed(1)})`);
-      if (high > 3) speeds.push(last.get(one)!.distanceTo(one.position) / DT);
+      if (up > 3) speeds.push(last.get(one)!.distanceTo(one.position) / DT);
     } else if (wasFlying.delete(one)) {
       landed += 1;
       if (!outings.grid.isOpenAt(x, z, y) || !physics.standsClear(one.body.shape, x, y + 0.05, z, { people: false, exclude: one.body.body.collider })) landings.push(`${one.name} at (${x.toFixed(1)}, ${z.toFixed(1)}), ${altitudeAt(x, y, z).toFixed(1)} m up`); // flat-ok: a nudge off the floor, 5 cm
     }
     last.get(one)!.copy(one.position);
+  }
+  if (flyers.some((one) => one.flying && high(one) > 3)) {
+    // What is handed to the picture as it is drawn.
+    fires.onBeforeRender({} as WebGLRenderer, nowhere, looker, fires.geometry, fires.material, null as never);
+    fireLooks += 1;
+    const now = (frame * DT) % CLOCK;
+    let fresh = false;
+    for (let o = 0; o < thrown.length; o += THROWN) fresh ||= thrown[o + 7]! > 0 && now - thrown[o + 6]! < 0.2;
+    if (fires.visible && fresh) fireSeen += 1;
   }
   for (const outing of outings.all) {
     const { members } = outing;
@@ -252,6 +277,53 @@ for (let i = 0; i < SECONDS / DT; i += 1) {
   watch();
 }
 
+// ------------------------------------------- 4. stood still beside a pair
+
+/** Pairs she stood by, those that both stopped to talk, and those that then walked on together. */
+let stoodBy = 0;
+let bothTalked = 0;
+let walkedOn = 0;
+/** What a child's driver keeps about chatting. */
+interface Chatting {
+  readonly chatBubbleText: string | null;
+  readonly chat: { cooldown: number; readonly slot: { readonly full: boolean } };
+}
+const { wanderDrivers } = npcs as unknown as { wanderDrivers: Chatting[] };
+const chatOf = (one: NpcCharacter): Chatting => wanderDrivers[npcs.children.indexOf(one)]!;
+const saying = (one: NpcCharacter): boolean => chatOf(one).chatBubbleText !== null;
+for (let i = 0; i < 300 / DT && stoodBy < 6; i += 1) {
+  tick();
+  const pair = outings.all.find((outing) => outing.phase === 'walk' && !outing.byAir && outing.members.length === 2);
+  if (!pair) continue;
+  const [one, other] = [...pair.members] as [NpcCharacter, NpcCharacter];
+  // Beside them, a little ahead.
+  const x = pair.at.x + Math.sin(one.facingAngle) * 3 + 1;
+  const z = pair.at.z + Math.cos(one.facingAngle) * 3;
+  const y = outings.grid.floorNear(x, z, pair.at.y);
+  if (!outings.grid.isOpenAt(x, z, y)) continue;
+  if (chatOf(one).chat.slot.full) continue;
+  // One is ready for a chat, and the other would not be for a minute but for her friend.
+  chatOf(one).chat.cooldown = 0;
+  chatOf(other).chat.cooldown = 60;
+  playerPosition.set(x, y, z);
+  stoodBy += 1;
+  let both = false;
+  let went = false;
+  for (let j = 0; j < 40 / DT; j += 1) {
+    tick();
+    both ||= saying(one) && saying(other);
+    if (both && !saying(one) && !saying(other) && pair.phase === 'walk' && pair.abreast) went = true;
+    if (went) break;
+  }
+  if (both) bothTalked += 1;
+  if (went) walkedOn += 1;
+}
+if (mutate !== 'none') {
+  check(stoodBy >= 3, `only ${stoodBy} pairs to stand beside in 300 s`);
+  check(bothTalked >= stoodBy * 0.6, `she stood still beside ${stoodBy} pairs, and both of them stopped to talk in ${bothTalked}`);
+  check(walkedOn >= bothTalked * 0.6, `${bothTalked} pairs talked to her, and ${walkedOn} of them walked on together`);
+}
+
 speeds.sort((a, b) => a - b);
 const fast = speeds[speeds.length >> 1] ?? 0;
 check([...flights.values()].every((many) => many >= Math.max(1, Math.floor(SECONDS / 120))), `flights in ${SECONDS} s: ${[...flights].map(([one, many]) => `${one.name} ${many}`).join(', ')}`);
@@ -260,6 +332,7 @@ check(fast > NPC_WALK_SPEED * 2, `they fly at ${fast.toFixed(1)} m/s, half the t
 check(inside.length === 0, `a flyer's body was inside something solid for ${inside.length} frames of ${flyingFrames}: ${inside.slice(0, 4).join('; ')}`);
 check(outside.length === 0, `a flyer was out of the park for ${outside.length} frames: ${outside.slice(0, 3).join('; ')}`);
 check(landings.length === 0, `${landings.length} of ${landed} landings were where a child cannot stand: ${landings.slice(0, 4).join('; ')}`);
+check(fireLooks > 0 && fireSeen > fireLooks * 0.9, `with somebody up in the air, fire came out of a jet pack in ${fireSeen} pictures of ${fireLooks}`);
 check(pairInTheAir / 60 > 3, `two flew together for ${(pairInTheAir * DT).toFixed(1)} s`);
 check(pairBeside > pairInTheAir * 0.8, `two flying together were both within a metre of their places ${((100 * pairBeside) / Math.max(1, pairInTheAir)).toFixed(0)}% of the time`);
 check(parties.size >= 3, `${parties.size} parties walked together in ${SECONDS} s`);
@@ -271,6 +344,7 @@ process.stderr.write(
     `${found} of ${planned} flights planned, ${(metres / 1000).toFixed(1)} km swept; in ${SECONDS} s ${[...flights.values()].reduce((a, b) => a + b, 0)} flights, ` +
     `${landed} landings, up to ${highest.toFixed(1)} m, ${fast.toFixed(1)} m/s; two together in the air ${(pairInTheAir * DT).toFixed(0)} s, beside each other ${((100 * pairBeside) / Math.max(1, pairInTheAir)).toFixed(0)}%; ` +
     `${parties.size} parties on foot, side by side ${((100 * sideBySide) / Math.max(1, walkFrames)).toFixed(0)}%, in file ${((100 * inFile) / Math.max(1, walkFrames)).toFixed(0)}%. ` +
+    `She stood by ${stoodBy} pairs: ${bothTalked} both talked to her, ${walkedOn} walked on together. ` +
     `Nothing here says how it looks.\n`,
 );
 if (failures.length > 0) {

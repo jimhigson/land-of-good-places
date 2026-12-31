@@ -67,7 +67,7 @@ jet pack's own harness colour) rather than showing a second control.
 the width-widening media query for the old two-button cluster are removed;
 added `.screen-btn--jetpack` for the re-skin.
 
-## Fuel/altitude/speed caps — untouched
+## Fuel/altitude/speed caps — untouched then (now: `HANDOFF-jetpack.md`, "Numbers")
 
 `PARK_FLY_CEILING` (12 m), `INDOOR_FLY_CEILING` (1.2 m, also disables
 take-off indoors), `FLY_CEILING_EASE`, `FLY_RISE_SPEED`,

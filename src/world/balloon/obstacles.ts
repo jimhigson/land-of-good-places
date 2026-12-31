@@ -1,7 +1,7 @@
 import { InstancedMesh, Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { isOutlineMesh } from '../../art/style/materials';
-import type { Physics } from '../../physics/Physics';
-import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
+import type { Collider, Physics } from '../../physics/Physics';
+import { EDGE_IN_THE_BALLOONS_WAY, PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import type { BoundaryExtent } from '../boundary';
 import { parkPointOfWorld, worldOf } from '../geo/parkPoint';
 import { altitudeAt, liftFromGround, planetRadiusAt, terrainHeight, upAt } from '../terrain';
@@ -260,19 +260,13 @@ export function solidTopAt(physics: Physics, x: number, z: number, drawnOnly = f
   const R = physics.R;
   liftFromGround(x, z, RAY_FROM, _from);
   upAt(x, terrainHeight(x, z), z, _up);
-  const hit = physics.world.castRay(
-    new R.Ray({ x: _from.x, y: _from.y, z: _from.z }, { x: -_up.x, y: -_up.y, z: -_up.z }),
-    RAY_FROM,
-    true,
-    R.QueryFilterFlags.EXCLUDE_SENSORS,
-    undefined,
-    undefined,
-    undefined,
-    (collider) => {
-      const what = physics.infoOf(collider)?.what;
-      return what !== 'ground' && physics.moverOf(collider) === undefined && !(drawnOnly && what === PARK_EDGE_SOLID);
-    },
-  );
-  if (!hit) return Number.NEGATIVE_INFINITY;
-  return planetRadiusAt(_from.x - _up.x * hit.timeOfImpact, _from.y - _up.y * hit.timeOfImpact, _from.z - _up.z * hit.timeOfImpact);
+  const ray = new R.Ray({ x: _from.x, y: _from.y, z: _from.z }, { x: -_up.x, y: -_up.y, z: -_up.z });
+  /** How far down the ray the first of these is, or -1. */
+  const first = (wanted: (what: string | undefined, collider: Collider) => boolean): number =>
+    physics.world.castRay(ray, RAY_FROM, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, (collider) => wanted(physics.infoOf(collider)?.what, collider))?.timeOfImpact ?? -1;
+  let down = first((what, collider) => what !== 'ground' && what !== PARK_EDGE_SOLID && physics.moverOf(collider) === undefined);
+  // The edge stands much higher than this for her: only the lowest of it counts.
+  if (!drawnOnly && first((what) => what === PARK_EDGE_SOLID) >= 0) down = Math.min(down < 0 ? Infinity : down, RAY_FROM - EDGE_IN_THE_BALLOONS_WAY);
+  if (down < 0) return Number.NEGATIVE_INFINITY;
+  return planetRadiusAt(_from.x - _up.x * down, _from.y - _up.y * down, _from.z - _up.z * down);
 }

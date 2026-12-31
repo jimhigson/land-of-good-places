@@ -8,6 +8,7 @@ import { HOTEL_SHARED_GLB } from '../art/models/hotelAssets';
 import { PET_CLOTHES } from '../art/models/petClothes';
 import { REPTILE_CREATURES_GLB } from '../art/models/reptileCreaturesAssets';
 import { buildSparkMesh } from '../art/effects/flyingSparks';
+import { createBoosterFire } from '../minigames/ferrisWheel/boosterFire';
 import { LAZY_BODIES } from './building/shops/catalogue';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
 import { ScreenPass } from './weather/screenPass';
@@ -44,7 +45,7 @@ import type * as FountainAxolotlModule from './fountainAxolotl';
  * never be fetched again if it once failed (`check:boot-chunk`). Used here, or
  * the bundler takes it for unwanted.
  */
-Object.freeze([buildSparkMesh, ScreenPass]);
+Object.freeze([buildSparkMesh, createBoosterFire, ScreenPass]);
 
 /** Everything anybody eats, bite by bite: each room that has some waits for it. */
 export const FOODS = chunkPart<typeof FoodsModule>('the foods', 'src/art/models/foods.ts', () => import('../art/models/foods'));

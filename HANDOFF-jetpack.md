@@ -89,9 +89,11 @@ The model faces its direction of travel, which is decoration only.
 
 ## Numbers, if they need retuning
 
-Rise 4.4 m/s · drift down 3.0 m/s · held down 6.0 m/s · vertical acceleration
-24 m/s² · park ceiling 12 m (soft over the last 2.5 m) · indoor ceiling 1.2 m.
-All in `entities/Player.ts`.
+Since 31 December 2026: rise 4.4 m/s, 14 m/s from 24 m up · let down at 2.5 m/s,
+0.11 m/s more for every metre over 2 m, 1.8 m/s at the ground · vertical
+acceleration 24 m/s² · park ceiling 72 m (`PARK_FLY_CEILING`, `core/constants.ts`)
+· roof garden 12 m · indoor ceiling 1.2 m. The rest in `entities/Player.ts`;
+`check:fly-high` holds it to them.
 
 ## State of play
 

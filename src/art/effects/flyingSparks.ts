@@ -3,9 +3,12 @@ import {
   Color,
   CustomBlending,
   DoubleSide,
+  DynamicDrawUsage,
   Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  InstancedInterleavedBuffer,
+  InterleavedBufferAttribute,
   Mesh,
   OneFactor,
   OneMinusSrcAlphaFactor,
@@ -58,6 +61,9 @@ export interface Plane {
   readonly turn: number;
 }
 
+/** The clock of a fire of many comes round again after this long, seconds, so that a long visit does not coarsen it. */
+export const CLOCK = 512;
+
 /** How quickly a wheel gets up to its speed, a second. */
 const SPIN_UP = 0.8;
 
@@ -76,6 +82,25 @@ export function spunBy(turn: number, t: number): number {
 export interface Burning {
   readonly period: number;
   readonly cover: number;
+  /**
+   * The same fire out of up to this many things at once, in the one draw. Its
+   * sparks do not come again by themselves: each is written as it leaves,
+   * in the world, and is nobody's from then on ({@link Sparks.jets}).
+   */
+  readonly jets?: number;
+}
+
+/** How many numbers {@link Jets.thrown} has for each spark. */
+export const THROWN = 9;
+
+/** A fire of many: what is in the air of each. */
+export interface Jets {
+  /** Each spark's, all of the first one's and then the next one's: where in the world it left, how fast, when, how long it lasts (0: it is not there), and its size. */
+  readonly thrown: Float32Array;
+  /** Jet `jet` has had some of `thrown` written. */
+  wrote(jet: number): void;
+  /** Only the first `many` are drawn. */
+  show(many: number): void;
 }
 
 const VERTEX = /* glsl */ `
@@ -85,6 +110,9 @@ const VERTEX = /* glsl */ `
   #ifdef PERIOD
     uniform float uMany;
     varying float vSolid;
+    #ifdef JETS
+      attribute vec3 aThrown; // birth, life, size
+    #endif
   #else
     uniform vec3 uRight;
     uniform vec3 uUp;
@@ -105,6 +133,9 @@ const VERTEX = /* glsl */ `
     float k = aLife.z;
     float e = (1.0 - exp(-k * t)) / k;
     vec3 at = aOrigin + aVelocity * e;
+    #ifdef JETS
+      return at;
+    #endif
     at.y -= aLife.w * (t - e) / k;
     #ifdef PERIOD
       // It leaves with the booster, and the air slows it: only then is it left behind.
@@ -117,14 +148,29 @@ const VERTEX = /* glsl */ `
     return at;
   }
 
+  vec4 seenAt(float t) {
+    #ifdef JETS
+      return viewMatrix * vec4(whereAt(t), 1.0);
+    #else
+      return modelViewMatrix * vec4(whereAt(t), 1.0);
+    #endif
+  }
+
   void main() {
+    float lasts = aLife.y;
     #ifdef PERIOD
+      float size = 1.0;
       float age = mod(uTime + aLife.x, PERIOD);
       if (aLook.z > uMany) age = -1.0;
+      #ifdef JETS
+        age = mod(uTime - aThrown.x, CLOCK);
+        lasts = aThrown.y;
+        size = aThrown.z;
+      #endif
     #else
       float age = uTime - aLife.x;
     #endif
-    if (age < 0.0 || age > aLife.y) {
+    if (age < 0.0 || age >= lasts) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       vAt = vec2(0.0);
       vRound = 0.0;
@@ -132,15 +178,15 @@ const VERTEX = /* glsl */ `
       return;
     }
     vRound = step(aLook.y, 0.0);
-    float burnt = age / aLife.y;
+    float burnt = age / lasts;
     #ifndef PERIOD
       // One of a picture is alight in a moment, and stays so while there is a picture.
       if (aPiece.x > 0.0) burnt = age < aPiece.x ? 0.45 * smoothstep(0.0, 0.8, age) : mix(0.45, 1.0, (age - aPiece.x) / (aLife.y - aPiece.x));
     #endif
-    vec4 head = modelViewMatrix * vec4(whereAt(age), 1.0);
-    vec4 tail = modelViewMatrix * vec4(whereAt(max(0.0, age - aLook.y)), 1.0);
+    vec4 head = seenAt(age);
+    vec4 tail = seenAt(max(0.0, age - aLook.y));
     #ifdef PERIOD
-      float swell = 0.6 + 1.1 * burnt;
+      float swell = (0.6 + 1.1 * burnt) * size;
     #else
       float swell = 1.0 - 0.45 * burnt;
     #endif
@@ -223,17 +269,23 @@ export interface Sparks {
   blow(wind: Readonly<Vector3>): void;
   /** Of a fire: how many of its sparks there are, 0 to 1, and what blows them along, metres a second. */
   burn(many: number, wind: Readonly<Vector3>): void;
+  /** Of a fire of many ({@link Burning.jets}). */
+  readonly jets: Jets | null;
   dispose(): void;
 }
 
 /** `sparks`, in one draw. `fire`: they burn on ({@link Burning}). `plane`: how its wheels are held. */
 export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Burning, plane?: Plane): Sparks {
+  const jets = fire?.jets ?? 0;
+  // Of a fire of many, each one's sparks after the last one's, so that the first few are drawn alone.
+  const copies = jets || 1;
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
   const column = (size: number, write: (spark: Spark, into: Float32Array, at: number) => void): InstancedBufferAttribute => {
-    const values = new Float32Array(sparks.length * size);
+    const values = new Float32Array(copies * sparks.length * size);
     sparks.forEach((spark, i) => write(spark, values, i * size));
+    for (let copy = 1; copy < copies; copy += 1) values.copyWithin(copy * sparks.length * size, 0, sparks.length * size);
     return new InstancedBufferAttribute(values, size);
   };
   geometry.setAttribute('aOrigin', column(3, (s, v, i) => s.origin.toArray(v, i)));
@@ -243,7 +295,9 @@ export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Bu
   geometry.setAttribute('aColour', column(3, (s, v, i) => s.colour.toArray(v, i)));
   geometry.setAttribute('aSecond', column(3, (s, v, i) => s.second.toArray(v, i)));
   if (!fire) geometry.setAttribute('aPiece', column(4, ({ piece, wind = 0 }, v, i) => v.set([piece?.shines ?? 0, ...(piece?.spoke ?? [0, 0]), wind], i)));
-  geometry.instanceCount = sparks.length;
+  const thrown = jets ? new InstancedInterleavedBuffer(new Float32Array(jets * sparks.length * THROWN), THROWN).setUsage(DynamicDrawUsage) : null;
+  if (thrown) for (const [name, at] of [['aOrigin', 0], ['aVelocity', 3], ['aThrown', 6]] as const) geometry.setAttribute(name, new InterleavedBufferAttribute(thrown, 3, at));
+  geometry.instanceCount = jets ? 0 : sparks.length;
   geometry.boundingSphere = new Sphere(new Vector3(), 500);
 
   const uniforms = { uTime: { value: -1 }, uThinnest: { value: 0.0016 }, uMany: { value: 0 }, uWind: { value: new Vector3() }, uRight: { value: plane?.right ?? new Vector3() }, uUp: { value: plane?.up ?? new Vector3() }, uTurn: { value: plane?.turn ?? 0 } };
@@ -254,7 +308,7 @@ export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Bu
     transparent: true,
     depthWrite: false,
     ...(fire
-      ? { defines: { PERIOD: fire.period.toFixed(3), COVER: fire.cover.toFixed(3) }, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor }
+      ? { defines: { PERIOD: fire.period.toFixed(3), COVER: fire.cover.toFixed(3), ...(jets ? { JETS: 1, CLOCK: CLOCK.toFixed(1) } : {}) }, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor }
       : { defines: { SPIN_UP: SPIN_UP.toFixed(3) }, blending: AdditiveBlending }),
     side: DoubleSide,
   }));
@@ -262,11 +316,28 @@ export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Bu
   mesh.name = name;
   mesh.frustumCulled = false;
   mesh.renderOrder = 5;
+  // Kept, for a frame to make nothing new: only those written go to the graphics card.
+  const ranges = Array.from({ length: jets }, () => ({ start: 0, count: 0 }));
   return {
     mesh,
     count: sparks.length,
+    jets: thrown
+      ? {
+          thrown: thrown.array as Float32Array,
+          wrote(jet: number): void {
+            const range = ranges[jet]!;
+            if (!thrown.updateRanges.includes(range)) thrown.updateRanges.push(range);
+            range.start = jet * sparks.length * THROWN;
+            range.count = sparks.length * THROWN;
+            thrown.needsUpdate = true;
+          },
+          show(many: number): void {
+            geometry.instanceCount = many * sparks.length;
+          },
+        }
+      : null,
     setTime(seconds: number): void {
-      uniforms.uTime.value = seconds;
+      uniforms.uTime.value = jets ? seconds % CLOCK : seconds;
     },
     setLens(fovRadians: number, heightPixels: number): void {
       uniforms.uThinnest.value = (2.4 * Math.tan(fovRadians / 2)) / Math.max(1, heightPixels);
