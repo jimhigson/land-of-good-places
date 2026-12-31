@@ -170,7 +170,8 @@ console.log('The snow and the sheet of water');
   const CELL = 1.5;
   const flakes = flakesOver(tops);
   const snowed = new Set(flakes.map(({ x, z }) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`));
-  let [cells, white, floor, mirror] = [0, 0, 0, 0];
+  let [cells, white] = [0, 0];
+  const [floor, mirror] = [{ people: 0, penguins: 0 }, { people: 0, penguins: 0 }];
   for (let i = -10; i < 10; i += 1) for (let j = -10; j < 10; j += 1) {
     if (Math.hypot((i + 0.5) * CELL, (j + 0.5) * CELL) > PENGUIN_ROOM_RADIUS - 0.7) continue;
     cells += 1;
@@ -179,10 +180,15 @@ console.log('The snow and the sheet of water');
   say(white / cells > 0.8, `of the hall's ${cells} squares ${CELL} m wide, a flake comes down on ${((white / cells) * 100).toFixed(0)}% in every round of puffs; 80% wanted; ${flakes.length} flakes`);
   for (let x = -PENGUIN_ROOM_RADIUS; x < PENGUIN_ROOM_RADIUS; x += 0.1) for (let z = -PENGUIN_ROOM_RADIUS; z < PENGUIN_ROOM_RADIUS; z += 0.1) {
     if (Math.hypot(x, z) > PENGUIN_ROOM_RADIUS || poolDepth(x, z) > 0) continue;
-    floor += 1;
-    if (inWater(x, z)) mirror += 1;
+    // What stands on it is not floor.
+    if (tops(x, z) > 0.12) continue;
+    const side = amongPenguins(x, z) ? 'penguins' : 'people';
+    floor[side] += 1;
+    if (inWater(x, z)) mirror[side] += 1;
   }
-  say(Math.abs(mirror / floor - 0.3) < 0.05, `the sheet covers ${((mirror / floor) * 100).toFixed(1)}% of the floor, about 30% wanted`);
+  const all = (mirror.people + mirror.penguins) / (floor.people + floor.penguins);
+  const [people, theirs] = [mirror.people / floor.people, mirror.penguins / floor.penguins];
+  say(Math.abs(all - 0.45) < 0.04 && people > 1 / 3 && theirs > 1 / 3, `the sheet covers ${(all * 100).toFixed(1)}% of the floor there is to walk on, about 45% wanted: ${(people * 100).toFixed(0)}% of the people's side and ${(theirs * 100).toFixed(0)}% of the penguins', a third of each at the least`);
 }
 
 // --------------------------------------------------------------- the ice slide

@@ -74,35 +74,44 @@ const POOL_WET = ((): number => {
 export const POOL_WATER = { x: POOL.x, z: POOL.z, halfX: POOL.halfX * POOL_WET, halfZ: POOL.halfZ * POOL_WET } as const;
 
 /**
- * **The sheet of shallow water** (Jim, 31 December 2026: *"one big surface
- * covering about 30% of the floor, the rest being ice"*): cut into the ice this
- * deep, its water level with the pool's, so that one mirror does for both. It
- * winds from the front of the hall, round by the left and under the wall of ice
- * to the penguins. Its edge is a smooth line through these places.
+ * **The sheet of shallow water** (Jim, 31 December 2026: *"one big surface"*, and
+ * then *"there aren't as many reflective floors, which needs fixing"*): nearly half
+ * of the floor there is to walk on, on both sides of the wall of ice. It is cut into
+ * the ice this deep, its water level with the pool's, so that one mirror does for
+ * both. Its edge is a smooth line through these places, and there are islands of
+ * ice in it, where the bucket and the snow machine stand.
  */
 export const SHEET_DEPTH = 0.075;
-const SHEET_THROUGH: readonly (readonly [number, number])[] = [
-  [6.8, 11.6], [3.4, 12.2], [0.2, 13.4], [-3.4, 13.2], [-5.5, 11], [-6.8, 8.7], [-9.4, 7.9], [-12.4, 6.5], [-13.6, 2.8], [-12.9, -1.2], [-13.4, -4.4], [-12.2, -7.8], [-9.6, -8.4],
-  [-8.9, -5.9], [-9, -2.6], [-8.2, -0.6], [-6, 0.35], [-3.4, 0.45], [-1.2, 0.6], [0.1, 1.7], [-0.9, 3.4], [0.6, 4.6], [2.4, 5], [4.8, 4.4], [7, 4.5], [6.8, 6.7], [5.6, 8.3], [6.4, 9.9],
-];
+type Through = readonly (readonly [number, number])[];
 const PER_STRETCH = 5;
-/** Its edge, place by place. */
-export const SHEET: readonly Spot[] = SHEET_THROUGH.flatMap((_, i) => {
-  const [a, b, c, d] = [-1, 0, 1, 2].map((k) => SHEET_THROUGH[(i + k + SHEET_THROUGH.length) % SHEET_THROUGH.length]!) as [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
+/** The smooth line round through these places. */
+const roundThrough = (places: Through): readonly Spot[] => places.flatMap((_, i) => {
+  const [a, b, c, d] = [-1, 0, 1, 2].map((k) => places[(i + k + places.length) % places.length]!) as [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
   return Array.from({ length: PER_STRETCH }, (_unused, k) => {
     const t = k / PER_STRETCH;
     const on = (n: 0 | 1): number => 0.5 * (2 * b[n] + (c[n] - a[n]) * t + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * t * t + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * t * t * t);
     return { x: on(0), z: on(1) };
   });
 });
-export function onSheet(x: number, z: number): boolean {
-  let within = false;
-  for (let i = 0, j = SHEET.length - 1; i < SHEET.length; j = i, i += 1) {
-    const [a, b] = [SHEET[i]!, SHEET[j]!];
-    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) within = !within;
+/** Its edge, place by place. */
+export const SHEET = roundThrough([
+  [10, 9.8], [7.6, 10.5], [5, 10.2], [2.8, 11.2], [0.6, 12.3], [-1.8, 11.4], [-3, 9.4], [-4.8, 7.7], [-7.4, 6.2], [-9.8, 5], [-12.4, 4.4], [-13.8, 1.8], [-13.9, -1.6], [-13.2, -5], [-11.6, -8.2], [-9.4, -9.2],
+  [-7.2, -8.8], [-6.2, -7.2], [-4, -6.9], [-1.8, -6.8], [-2.2, -6.1], [-4, -6.3], [-6.8, -5.7], [-8.6, -4.2], [-8.9, -2.6], [-8, -0.9], [-6, 0.05], [-4, 0.35], [-1.8, 0.2], [0, -0.45],
+  [2, -0.55], [4.4, -0.55], [6.6, -0.75], [8.4, -1.5], [10.2, -2.9], [11.8, -2.6], [13.4, -1.2], [13.9, 1], [13.2, 3.6], [11.9, 5], [10.4, 4.7], [8.6, 4.6], [6.8, 5.6], [6, 7.6], [7, 9.3],
+]);
+export const ISLANDS = [
+  roundThrough([[-0.6, 3], [0.6, 4.2], [2.4, 4.8], [4.4, 4.4], [5, 2.8], [4, 1.8], [2, 1.5], [0.2, 1.8]]),
+  roundThrough([[8.3, 2.9], [8.7, 3.8], [9.6, 4], [10.5, 3.4], [10.5, 2.4], [9.6, 1.8], [8.7, 2]]),
+];
+const within = (edge: readonly Spot[], x: number, z: number): boolean => {
+  let odd = false;
+  for (let i = 0, j = edge.length - 1; i < edge.length; j = i, i += 1) {
+    const [a, b] = [edge[i]!, edge[j]!];
+    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) odd = !odd;
   }
-  return within;
-}
+  return odd;
+};
+export const onSheet = (x: number, z: number): boolean => within(SHEET, x, z) && !ISLANDS.some((island) => within(island, x, z));
 export const inWater = (x: number, z: number): boolean => Math.hypot((x - POOL_WATER.x) / POOL_WATER.halfX, (z - POOL_WATER.z) / POOL_WATER.halfZ) < 1 || onSheet(x, z);
 
 // ----------------------------------------------------------------- the slide

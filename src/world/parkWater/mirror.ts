@@ -22,8 +22,8 @@ export const MIRROR_BYTES = MIRROR_WIDE * MIRROR_TALL * 8;
 
 /** Bigger round than this and it is not a thing by the pool but the ground, or a whole crowd in one draw. */
 const WIDEST = 5;
-/** The most it draws. */
-const MOST = 60;
+/** The most it draws, if a pool does not say. */
+export const MOST = 60;
 /** What is further over the water than this is not in it, metres. */
 const TALL = 14;
 /** Fewer pixels across the screen than the first and the pool shows only sky; by the second it shows all. */
@@ -102,10 +102,11 @@ export class WaterMirror {
     return this.sized().texture;
   }
 
-  /** The picture so many times the usual size, each way. */
-  size(times: number): this {
+  /** The picture so many times the usual size, each way; on its end for a screen that is. */
+  size(times: number, upright: boolean): this {
     const target = this.sized();
-    if (target.width !== MIRROR_WIDE * times) target.setSize(MIRROR_WIDE * times, MIRROR_TALL * times);
+    const [wide, tall] = upright ? [MIRROR_TALL * times, MIRROR_WIDE * times] : [MIRROR_WIDE * times, MIRROR_TALL * times];
+    if (target.width !== wide || target.height !== tall) target.setSize(wide, tall);
     return this;
   }
 
@@ -114,7 +115,7 @@ export class WaterMirror {
    * so in `frame`. No `water` is in it, for that draws with this very picture;
    * a large thing is only if `also` says so.
    */
-  draw(renderer: WebGLRenderer, scene: Scene, camera: Camera, frame: Matrix4, { level, view: { left, right, low, high } }: { readonly level: number; readonly view: PoolView }, water: ReadonlySet<Object3D>, also: (object: Object3D) => boolean): void {
+  draw(renderer: WebGLRenderer, scene: Scene, camera: Camera, frame: Matrix4, { level, view: { left, right, low, high } }: { readonly level: number; readonly view: PoolView }, water: ReadonlySet<Object3D>, also: (object: Object3D) => boolean, most: number): void {
     const { eye } = this;
     // Only that part of the screen, and left for right: a mirror turns a thing inside out, and this turns it back.
     const [wide, tall] = [2 / (right - left), 2 / (high - low)];
@@ -152,7 +153,7 @@ export class WaterMirror {
     for (const queue of [list.opaque, list.transparent]) {
       for (const item of queue) {
         const { object, geometry, material, group } = item as unknown as { object: Object3D; geometry: BufferGeometry; material: Material; group: never };
-        if (this.drawn >= MOST) break;
+        if (this.drawn >= most) break;
         if (!(material instanceof MeshToonMaterial) || !(object as Mesh).isMesh || water.has(object) || (object.parent !== null && water.has(object.parent))) continue;
         if (noInkOf(material) !== null || laidOf(material) !== null) continue;
         const sphere = (object as InstancedMesh).isInstancedMesh ? (object as InstancedMesh).boundingSphere : geometry.boundingSphere;

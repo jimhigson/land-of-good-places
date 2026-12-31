@@ -49,9 +49,12 @@ export class HallWater extends LivePool {
         outline: EDGES.map(({ x, z }) => [x - MIDDLE.x, z - MIDDLE.z] as const),
       },
       at: `position.xz - vec2(${MIDDLE.x.toFixed(3)}, ${MIDDLE.z.toFixed(3)})`,
-      relief: 2,
-      gloss: 0.6,
-      sharp: true,
+      relief: 1.2,
+      gloss: 0.88,
+      deep: { tint: [0.47, 0.71, 0.89], contrast: 1.6 },
+      stir: 0.25,
+      sharp: 4,
+      most: 150,
       also: ({ name }) => name === 'penguin-house-hill' || name === 'penguin-house-blocks' || name === 'penguin-house-door_frame' || name === 'penguin-house-ice-chairs' || name === 'penguin-house-fence' || name.startsWith('crowd:penguin.'),
       stirred: (pool, dt) => {
         for (const at of penguins.feet) pool.stir(at, dt, 0.22, 0.04);
