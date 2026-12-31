@@ -330,7 +330,7 @@ export class ThrillRiders implements CruiserService {
   /** Is one of the crowd, or she, on this staircase or at its foot? */
   private stairsBusy(side: -1 | 1): boolean {
     if (this.riders.some((r) => (r.phase === (side < 0 ? 'climb' : 'descend') && r.leg < r.path.length) || (r.phase === 'back' && r.resume === (side < 0 ? 'atFoot' : 'atTop')))) return true;
-    return this.herIsHere && this.her.x * side > -0.4 && this.deps.station.onStairs(this.her.x, this.her.z);
+    return this.herIsHere && this.her.x * side > -0.4 && this.deps.station.onStairs(this.her.x, this.her.z) && !this.deps.station.besideTheLane(this.her.z);
   }
 
   private step(rider: Rider, dt: number): void {
