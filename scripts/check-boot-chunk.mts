@@ -178,6 +178,9 @@ const LAZY_MODULES = [
   'src/world/arcade/clawPrize.ts',
   'src/art/models/clawMachineAssets.ts',
   'src/art/models/clawMachineStyles.ts',
+  // The Penguin House's hall and who lives in it.
+  'src/world/penguinHouse/room.ts',
+  'src/world/penguinHouse/Penguins.ts',
   // The planetarium's room, its show, and the stars themselves.
   'src/world/planetarium/room.ts',
   'src/world/planetarium/show.ts',
@@ -244,6 +247,8 @@ const LAZY_MODELS = [
   'libraryRoom.glb',
   'parachutePack.glb',
   'petClothes.glb',
+  'penguinHouseRoom.glb',
+  'penguins.glb',
   'petHats.glb',
   'planetarium.glb',
   'reptileCases.glb',

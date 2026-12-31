@@ -998,10 +998,12 @@ export class TapNavigator implements GameSystem {
     // Ease off for the destination only. Slowing for a corner she is merely
     // passing through reads as hesitation, and the corners have already been
     // smoothed down to the ones a person would actually turn at.
+    // On ice from further off: she takes longer to stop.
+    const slow = SLOW_RADIUS / this.player.grip;
     const throttle =
-      !onFinalLeg || distance >= SLOW_RADIUS || this.handsOffWay.length > 0
+      !onFinalLeg || distance >= slow || this.handsOffWay.length > 0
         ? 1
-        : MIN_APPROACH + (1 - MIN_APPROACH) * (distance / SLOW_RADIUS);
+        : MIN_APPROACH + (1 - MIN_APPROACH) * (distance / slow);
 
     // The stick is camera-relative, so project the world-space direction back
     // onto the camera's ground basis. Player.update turns it straight round

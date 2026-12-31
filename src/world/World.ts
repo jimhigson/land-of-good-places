@@ -59,6 +59,7 @@ import { ReptileHouse } from './reptileHouse/ReptileHouse';
 import { Library } from './library/Library';
 import { Arcade } from './arcade/Arcade';
 import { arcadeHabitat, askForWildKeebKerb } from './arcade/wildKeebKerb';
+import { PenguinHouse } from './penguinHouse/PenguinHouse';
 import { Planetarium } from './planetarium/Planetarium';
 import { ARCADE_ROOM } from './interiors';
 import { WildPets } from './building/WildPets';
@@ -83,6 +84,7 @@ import {
   SPACE_GARDEN,
   SPACE_LIBRARY,
   SPACE_ARCADE,
+  SPACE_PENGUIN_HOUSE,
   SPACE_PLANETARIUM,
   SPACE_REPTILE_FORECOURT,
   SPACE_REPTILE_HOUSE,
@@ -239,6 +241,8 @@ export class World implements GameSystem {
   readonly arcade: Arcade;
   /** The planetarium: a dome whose door leads to a show of the real constellations. */
   readonly planetarium: Planetarium;
+  /** The Penguin House: penguins, a slide of ice and feeding time. */
+  readonly penguinHouse: PenguinHouse;
   /**
    * **The Keeb-Kerb wandering the arcade's room** (#799): the roof
    * garden's `WildPets`, in the arcade's habitat (`arcade/wildKeebKerb.ts`).
@@ -441,6 +445,10 @@ export class World implements GameSystem {
       camera,
     }));
     tapZones.push(...this.planetarium.interactZones());
+    this.penguinHouse = this.physics.ownedBy('penguinHouse', () => new PenguinHouse(this.physics, interiorControls, {
+      gate: { x: ENTRANCE_PLAYER_X, y: terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), z: ENTRANCE_PLAYER_Z, facing: Math.PI },
+      camera,
+    }));
     // No collider: a creature she may ask home is not furniture, on the roof or here.
     this.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
     this.arcade.roomRoot.add(this.arcadeWildlife.root);
@@ -711,6 +719,7 @@ export class World implements GameSystem {
       },
       [this.fountain.pool, ...this.thrillRides.flatMap((ride) => ride.waters ?? [])],
     );
+    this.penguinHouse.joinWater(this.water);
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
@@ -823,7 +832,7 @@ export class World implements GameSystem {
     );
 
     this.keeperFaces = new KeeperFaces(
-      [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall],
+      [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall, this.penguinHouse],
       {
         player: () => this.her,
         others: this.npcs.all,
@@ -863,6 +872,7 @@ export class World implements GameSystem {
       ...this.hotel.screenLabels,
       ...this.reptileHouse.screenLabels,
       ...this.library.screenLabels,
+      ...this.penguinHouse.screenLabels,
       ...this.building.screenLabels,
       ...this.arcadeWildlife.screenLabels,
       ...this.fountainAxolotl.screenLabels,
@@ -984,6 +994,7 @@ export class World implements GameSystem {
     this.drawnSpaces.register('library', this.library.roomRoot, this.library.kidsRoot);
     this.drawnSpaces.register('arcade', this.arcade.roomRoot);
     this.drawnSpaces.register('planetarium', this.planetarium.roomRoot);
+    this.drawnSpaces.register('penguinHouse', this.penguinHouse.roomRoot);
     // **The park's solids are built now**, from every drawing where it was
     // built: the live game goes straight on to merge its static meshes into
     // batches (`batchParkStatics`), which takes each one out of the group it
@@ -1169,7 +1180,8 @@ export class World implements GameSystem {
       this.reptileHouse.playerIsInside ||
       this.library.playerIsInside ||
       this.arcade.playerIsInside ||
-      this.planetarium.playerIsInside
+      this.planetarium.playerIsInside ||
+      this.penguinHouse.playerIsInside
     );
   }
 
@@ -1291,6 +1303,7 @@ export class World implements GameSystem {
     this.library.update(context);
     this.arcade.update(context);
     this.planetarium.update(context);
+    this.penguinHouse.update(context);
     // The Keeb-Kerb's body is a lazy file: asked for once the arcade's
     // room has been (she came within its prefetch radius), so it is usually
     // here before the iris opens.
@@ -1478,6 +1491,7 @@ export class World implements GameSystem {
     if (space === SPACE_LIBRARY) return this.library.openArea();
     if (space === SPACE_ARCADE) return this.arcade.openArea();
     if (space === SPACE_PLANETARIUM) return this.planetarium.openArea();
+    if (space === SPACE_PENGUIN_HOUSE) return this.penguinHouse.openArea();
     return [];
   }
 
@@ -1498,6 +1512,7 @@ export class World implements GameSystem {
     if (space === SPACE_LIBRARY) return this.library;
     if (space === SPACE_ARCADE) return this.arcade;
     if (space === SPACE_PLANETARIUM) return this.planetarium;
+    if (space === SPACE_PENGUIN_HOUSE) return this.penguinHouse;
     return null;
   }
 
@@ -1527,7 +1542,9 @@ export class World implements GameSystem {
                 ? this.arcade
                 : stem === 'planetarium'
                   ? this.planetarium
-                  : null;
+                  : stem === 'penguinHouse'
+                    ? this.penguinHouse
+                    : null;
     return building?.wayOut() ?? null;
   }
 
@@ -1716,6 +1733,7 @@ export class World implements GameSystem {
       this.library.releasePlayer();
       this.arcade.releasePlayer();
       this.planetarium.releasePlayer();
+      this.penguinHouse.releasePlayer();
     });
   }
 
@@ -1733,6 +1751,7 @@ export class World implements GameSystem {
       ...this.library.interactZones(),
       ...this.arcade.interactZones(),
       ...this.planetarium.interactZones(),
+      ...this.penguinHouse.interactZones(),
       ...(this.arcade.playerIsInside ? this.arcadeWildlife.interactZones() : []),
       ...this.stalls.interactZones(),
       ...this.railRace.interactZones(),
@@ -1775,6 +1794,7 @@ export class World implements GameSystem {
     // The arcade's claw machine (#825): its words and its ✕ while she plays.
     this.arcade.mountUi(uiRoot);
     this.planetarium.mountUi(uiRoot);
+    this.penguinHouse.mountUi(uiRoot);
   }
 
   /**
@@ -1797,6 +1817,7 @@ export class World implements GameSystem {
     this.library.attachPlayer(player);
     this.arcade.attachPlayer(player);
     this.planetarium.attachPlayer(player);
+    this.penguinHouse.attachPlayer(player);
     // So she can walk into the Spooky House's door — see `MiniGameStalls.checkDoors`.
     this.stalls.attachPlayer(player);
     this.facePaintStall.attachPlayer(player);
@@ -1880,6 +1901,7 @@ export class World implements GameSystem {
     this.library.dispose();
     this.arcade.dispose();
     this.planetarium.dispose();
+    this.penguinHouse.dispose();
     this.arcadeWildlife.dispose();
     this.fountainAxolotl.dispose();
     this.keebHouse.dispose();

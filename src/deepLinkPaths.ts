@@ -221,6 +221,7 @@ export const OTHER_DEEP_LINK_PATHS = [
   '/library',
   '/book',
   '/arcade',
+  '/penguin-house',
   '/planetarium',
   '/star-show',
   '/claw-machine',

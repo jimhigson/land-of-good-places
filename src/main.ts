@@ -9,6 +9,8 @@ import { PET_CLOTHES, ownsPetClothes } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
+import type { PenguinPlace } from './world/penguinHouse/PenguinHouse';
+import { FEED_SPOT, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT } from './world/penguinHouse/layout';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import './core/installDeterministicMath';
 import './style.css';
@@ -423,6 +425,8 @@ type DeepLink =
    *   rule. Everything still works in-session, bookmarks and prize included.
    */
   | { readonly kind: 'book'; readonly bookId: string | null }
+  /** `/penguin-house`: into its hall. */
+  | { readonly kind: 'penguinHouse'; readonly at?: PenguinPlace; readonly feeding?: true }
   /** `/planetarium`: into its room; `/star-show`: sat down with the show on. */
   | { readonly kind: 'planetarium'; readonly seat: boolean; readonly at?: PlanetariumPlace; readonly from?: string }
   /**
@@ -526,6 +530,7 @@ const OTHER_DEEP_LINKS: { readonly [P in OtherDeepLinkPath]: (search: string) =>
   '/library': parseLibraryLink,
   '/book': parseBookLink,
   '/arcade': parseArcadeLink,
+  '/penguin-house': parsePenguinLink,
   '/planetarium': (search) => parsePlanetariumLink(search, false),
   '/star-show': (search) => parsePlanetariumLink(search, true),
   '/claw-machine': () => ({ kind: 'arcade', at: ARCADE_CLAW_STAND }),
@@ -565,6 +570,23 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   if (stallId) return { kind: 'ride', stallId };
   if (isOtherDeepLinkPath(pathname)) return OTHER_DEEP_LINKS[pathname](search);
   return { kind: 'unanswered', path: pathname };
+}
+
+/** `/penguin-house`, and `?at=slide` beside the slide, `?at=top` at the top of it, `?feeding=1` throwing them fish, or `?at=x,z&facing=deg` in the room's own metres. */
+function parsePenguinLink(search: string): DeepLink {
+  const params = new URLSearchParams(search);
+  if (params.has('feeding')) return { kind: 'penguinHouse', at: FEED_SPOT, feeding: true };
+  const raw = params.get('at');
+  if (raw === null) return { kind: 'penguinHouse' };
+  if (raw === 'slide') return { kind: 'penguinHouse', at: SLIDE_LOOK_SPOT };
+  if (raw === 'top') return { kind: 'penguinHouse', at: SLIDE_TOP_SPOT };
+  const [x, z] = raw.split(',').map(Number);
+  if (x === undefined || z === undefined || !Number.isFinite(x) || !Number.isFinite(z)) {
+    console.warn(`Land of Good Places: /penguin-house could not read at=${raw}; expected "slide", "top" or "x,z" in the room's own metres.`);
+    return { kind: 'penguinHouse' };
+  }
+  const facing = params.has('facing') ? Number(params.get('facing')) : Number.NaN;
+  return { kind: 'penguinHouse', at: Number.isFinite(facing) ? { x, z, facing } : { x, z } };
 }
 
 /** `/planetarium?at=x,z&facing=deg`, in the room's own metres; `/star-show`, sat down in it to choose a sky, or `?from=australia` with that one on. */
@@ -2159,6 +2181,11 @@ async function finishLaunch(
             'Land of Good Places: /arcade did not enter the arcade — see Arcade.requestEnter ' +
               '(she may be riding, or a change of space is already running).',
           );
+        }
+        break;
+      case 'penguinHouse':
+        if (!game.enterPenguinHouseSpawn(deepLink.at, deepLink.feeding)) {
+          console.error('Land of Good Places: the Penguin House was not entered: she may be riding, or a change of space is already running.');
         }
         break;
       case 'planetarium':

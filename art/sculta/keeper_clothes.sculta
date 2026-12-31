@@ -1,0 +1,26 @@
+# What the Penguin House's two keepers wear: a penguin hat and a warm coat.
+#
+# Jim, 31 December 2026: "a zoo keeper and stall keeper both with penguin hats on",
+# "And warm coats".
+#
+# Built by `scripts/sculpt-penguin-house.mts`; put on by `src/art/models/keeperClothes.ts`,
+# which paints them. Z-up, facing -Y; the .glb is Y-up and faces +Z.
+
+# --- the hat --------------------------------------------------------------------------
+# For a head one unit wide, its origin the middle of the band, as the Santa hat is.
+# A soft penguin's head pulled down over the ears: one skin, in and out, with a rolled edge.
+_cap = revolve([(0.5, -0.17), (0.56, -0.2), (0.62, -0.17), (0.635, -0.08), (0.62, 0.12), (0.565, 0.34), (0.44, 0.54), (0.25, 0.665), (0, 0.7), (0, 0.62), (0.22, 0.58), (0.39, 0.46), (0.49, 0.28), (0.535, 0.06), (0.53, -0.08)], segs=26)
+def flap(s) = sphere(1, segs=10, rings=8) | scale(0.055, 0.15, 0.25) | rot(0, 24 * s, 0) | move(0.66 * s, 0.05, -0.24)
+_tuft = union([cone(0.045, 0.012, 0.22, segs=6) | move(0, 0, 0.09) | rot(-16 + 8 * k * k, 28 * k, 0) | move(0, 0, 0.66) for k in [-1, 0, 1]])
+hat = _cap | add(flap(-1)) | add(flap(1)) | add(_tuft) | decimate(faces=1100) | smooth(60)
+hat_beak = sphere(1, segs=12, rings=8) | scale(0.13, 0.17, 0.075) | move(0, -0.62, 0.1) | cut(_cap) | smooth(70)
+
+# --- the coat ---------------------------------------------------------------------------
+# In metres, the wearer's feet on the origin: padded, in rolls, to over their knees.
+coat = revolve([(0, 0.6), (0.36, 0.56), (0.45, 0.52), (0.505, 0.56), (0.525, 0.65), (0.5, 0.745), (0.478, 0.765), (0.505, 0.79), (0.522, 0.885), (0.495, 0.985), (0.468, 1.005), (0.488, 1.03), (0.495, 1.115), (0.465, 1.205), (0.436, 1.222), (0.448, 1.245), (0.42, 1.36), (0.33, 1.45), (0.2, 1.5), (0, 1.5)], segs=22) | scale(1, 0.94, 1) | smooth(38)
+_ruff = torus(0.255, 0.1, segs=18, rings=8) | scale(1.08, 1, 0.95) | move(0, 0, 1.475)
+_toggles = union([sphere(1, segs=8, rings=6) | scale(0.05, 0.035, 0.05) | move(0, 0 - y, z) for (y, z) in [(0.475, 0.9), (0.462, 1.1), (0.41, 1.3)]])
+coat_fur = _ruff | add(_toggles) | smooth(80)
+# A sleeve hangs down from the shoulder.
+sleeve = revolve([(0, 0.13), (0.09, 0.115), (0.135, 0.05), (0.145, -0.04), (0.128, -0.115), (0.12, -0.125), (0.132, -0.14), (0.138, -0.21), (0.12, -0.285), (0.112, -0.295), (0.122, -0.31), (0.126, -0.375), (0.108, -0.43), (0, -0.43)], segs=12) | smooth(40)
+sleeve_fur = torus(0.092, 0.042, segs=12, rings=6) | move(0, 0, -0.43) | smooth(80)

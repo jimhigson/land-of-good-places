@@ -55,6 +55,8 @@ export const KEEPER_LOOKS = {
   spaceFerrisWheel: { skin: skin('Caramel'), hair: BROWN, hairStyle: 'short', eyes: kidEyeBrown, shirt: PALETTE.markerLilac, apron: PALETTE.markerSky, trousers: NAVY, shoe: POLISHED },
   painter: { skin: skin('Honey'), hair: BLACK, hairStyle: 'bob', eyes: kidEyeBrown, shirt: ART.cream, apron: PALETTE.markerMint, trousers: DENIM, shoe: LACED, beret: ART.jumperRed },
   chips: { skin: skin('Fair'), hair: GINGER, hairStyle: 'short', eyes: kidEyeBlue, shirt: ART.cream, apron: PALETTE.markerSky, trousers: NAVY, shoe: ART.jumperRed },
+  penguinZoo: { skin: skin('Umber'), hair: BLACK, hairStyle: 'short', eyes: kidEyeBrown, shirt: PALETTE.markerSky, apron: PALETTE.markerSky, trousers: NAVY, shoe: LACED },
+  penguinStall: { skin: skin('Porcelain'), hair: GINGER, hairStyle: 'bob', eyes: kidEyeGreen, shirt: ART.cream, apron: PALETTE.markerPink, trousers: DENIM, shoe: POLISHED },
 } as const satisfies Record<string, KeeperLook>;
 
 export type KeeperName = keyof typeof KEEPER_LOOKS;

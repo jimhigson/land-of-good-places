@@ -1,0 +1,305 @@
+import { CAMERA_FACING_YAW, PLAYER_RADIUS } from '../../core/constants';
+import { PENGUIN_DOOR_HALF, PENGUIN_LEAVES_Z, PENGUIN_PORCH_FRONT_Z } from './dimensions';
+
+/**
+ * **Where the Penguin House's room is and what stands where in it** — a leaf of
+ * numbers, so `spaces.ts`, the models' build (`scripts/sculpt-penguin-house.mts`)
+ * and the checks read it without the room.
+ *
+ * The room is laid out **as the camera sees it**: +X to the right of the
+ * picture, +Z towards the camera, metres from its middle. The whole of it is
+ * then turned by the camera's own yaw ({@link toRoom}), so the penguins are at
+ * the back of the picture, the people at the front, and nothing hides the slide.
+ */
+export const PENGUIN_ORIGIN_X = 600;
+export const PENGUIN_ORIGIN_Z = -1200;
+export const PENGUIN_FLOOR_Y = 0;
+/** How far from the origin still counts as being in it (`spaces.ts`): the library's figure. */
+export const PENGUIN_SPACE_RADIUS = 70;
+
+export const PENGUIN_ROOM_RADIUS = 15;
+/** The soft edge, past the walls. */
+export const PENGUIN_PLAY_RADIUS = PENGUIN_ROOM_RADIUS + 5;
+/** The igloo closes over them: this is the outside of its top. */
+export const PENGUIN_WALL_HEIGHT = 16.7;
+export const PENGUIN_ROOM_DOOR_HALF = 1.5;
+export const PENGUIN_ROOM_DOOR_HEIGHT = 3.2;
+
+/** A place in the room as the camera sees it. */
+export interface Spot {
+  readonly x: number;
+  readonly z: number;
+}
+
+const C = Math.cos(CAMERA_FACING_YAW);
+const S = Math.sin(CAMERA_FACING_YAW);
+/** From the picture's frame to the room's own (+X east, +Z south). */
+export const toRoom = (x: number, z: number): Spot => ({ x: x * C + z * S, z: -x * S + z * C });
+/** And back. */
+export const toPicture = (x: number, z: number): Spot => ({ x: x * C - z * S, z: x * S + z * C });
+
+// ------------------------------------------------------------------ the wall
+
+/** The low wall of ice between people and penguins: part of a ring round a middle far behind it. */
+export const FENCE_MIDDLE_Z = -17;
+export const FENCE_RADIUS = 19;
+/** Too high to step over (0.62), low enough to hop onto (1.28). */
+export const FENCE_HEIGHT = 0.85;
+export const FENCE_HALF = 0.2;
+/** Whether a place is on the penguins' side, by at least `clear` metres. */
+export const amongPenguins = (x: number, z: number, clear = 0): boolean => Math.hypot(x, z - FENCE_MIDDLE_Z) < FENCE_RADIUS - FENCE_HALF - clear;
+/** The wall's line at a given x. */
+export const fenceZ = (x: number, radius = FENCE_RADIUS): number => FENCE_MIDDLE_Z + Math.sqrt(radius * radius - x * x);
+
+// ------------------------------------------------------------------ the pool
+
+export const POOL = { x: -4, z: -3, halfX: 4.3, halfZ: 2.8, depth: 0.6, water: 0.03 } as const;
+/** The bowl is part of a big flat egg, whose middle is this far over the floor. */
+export const POOL_EGG_OVER = 1.4;
+
+/** How deep the bowl is at a place, metres; nothing outside it. */
+export function poolDepth(x: number, z: number): number {
+  const high = POOL_EGG_OVER + POOL.depth;
+  const rim = Math.sqrt(1 - (POOL_EGG_OVER / high) ** 2);
+  const out = Math.hypot((x - POOL.x) / POOL.halfX, (z - POOL.z) / POOL.halfZ) * rim;
+  return out >= rim ? 0 : high * Math.sqrt(1 - out * out) - POOL_EGG_OVER;
+}
+
+/** A puddle in the snow: a shallow dip, its water level with the pool's, so that one mirror does for them all. */
+export interface Puddle extends Spot {
+  readonly halfX: number;
+  readonly halfZ: number;
+}
+export const PUDDLE = { depth: 0.07, eggOver: 0.3 } as const;
+/** Two that overlap make one of a softer shape. */
+export const PUDDLES: readonly Puddle[] = [
+  { x: -5, z: 5.3, halfX: 1.5, halfZ: 0.85 },
+  { x: -3.9, z: 5.9, halfX: 0.95, halfZ: 0.6 },
+  { x: 6.4, z: 4.1, halfX: 1.05, halfZ: 0.65 },
+  { x: 1.6, z: 9.6, halfX: 1.6, halfZ: 0.85 },
+  { x: 0.4, z: 9.1, halfX: 0.9, halfZ: 0.6 },
+  { x: -10.7, z: -1.4, halfX: 0.95, halfZ: 0.75 },
+];
+/** How much of a dip's half width its water has, that far down in it. */
+const wetShare = (over: number, depth: number): number => {
+  const high = over + depth;
+  return Math.sqrt(1 - ((over + POOL.water) / high) ** 2) / Math.sqrt(1 - (over / high) ** 2);
+};
+/** All the still water, each a flat oval, as wide as it is wet. */
+export const WATERS: readonly Puddle[] = [
+  { x: POOL.x, z: POOL.z, share: wetShare(POOL_EGG_OVER, POOL.depth), halfX: POOL.halfX, halfZ: POOL.halfZ },
+  ...PUDDLES.map((puddle) => ({ ...puddle, share: wetShare(PUDDLE.eggOver, PUDDLE.depth) })),
+].map(({ x, z, share, halfX, halfZ }) => ({ x, z, halfX: halfX * share, halfZ: halfZ * share }));
+export const inWater = (x: number, z: number): boolean => WATERS.some((one) => Math.hypot((x - one.x) / one.halfX, (z - one.z) / one.halfZ) < 1);
+
+// ----------------------------------------------------------------- the slide
+
+/**
+ * The spiral: from the back of the hill, clockwise as seen from above, out by
+ * {@link SLIDE.perTurn} and down by {@link SLIDE.dropPerTurn} each turn.
+ */
+export const SLIDE = {
+  x: 5.5,
+  z: -6.6,
+  top: 5,
+  radius: 1.7,
+  perTurn: 2,
+  turns: 1.5,
+  dropPerTurn: 3.03,
+  /** The run-out: straight on to the left, down to this over the water's edge. */
+  endX: -0.1,
+  endHeight: 0.1,
+} as const;
+/** The trough's section: how high its ice is over its bottom, so far out from the middle, metres. */
+export const TROUGH: readonly (readonly [number, number])[] = [[0.34, 0.03], [0.64, 0.15], [0.82, 0.4]];
+export function troughFloor(across: number): number {
+  let [out, up] = [0, 0];
+  for (const [x, y] of TROUGH) {
+    if (Math.abs(across) <= x) return up + ((y - up) * (Math.abs(across) - out)) / (x - out);
+    [out, up] = [x, y];
+  }
+  return up;
+}
+/**
+ * Its outer side is banked up higher, as a bobsleigh's run is: she takes the
+ * bends fast. So high over the trough's bottom, metres, `turns` round from the
+ * top; it sinks again on the straight.
+ */
+export const BANK = { out: 0.98, low: 0.5, high: 1, by: 0.4 } as const;
+/** How little the ice of the slide holds anybody back: its friction, and the air's drag per metre. For her and for the penguins. */
+export const SLIDE_ICE = { friction: 0.002, air: 0.004 } as const;
+/** The floor of the trough where it leaves the spiral. */
+export const SLIDE_FOOT = SLIDE.top - SLIDE.turns * SLIDE.dropPerTurn;
+
+/** The steps of ice up to the top, from the left; and the way across to the slide. */
+export const STEPS = { count: 15, tread: 0.42, topX: 0.9, z: SLIDE.z - SLIDE.radius, half: 0.8 } as const;
+export const STEPS_FOOT_X = STEPS.topX - STEPS.count * STEPS.tread;
+
+/** The bottom of the trough, point by point from the top into the pool, in the picture's frame. */
+export function slidePath(): { readonly x: number; readonly y: number; readonly z: number }[] {
+  const points: { x: number; y: number; z: number }[] = [];
+  const per = 24;
+  for (let i = 0; i <= SLIDE.turns * per; i += 1) {
+    const t = i / per;
+    const r = SLIDE.radius + SLIDE.perTurn * t;
+    const a = t * Math.PI * 2;
+    points.push({ x: SLIDE.x + Math.sin(a) * r, y: SLIDE.top - SLIDE.dropPerTurn * t, z: SLIDE.z - Math.cos(a) * r });
+  }
+  const last = points[points.length - 1]!;
+  for (let i = 1; i <= 6; i += 1) points.push({ x: last.x + ((SLIDE.endX - last.x) * i) / 6, y: last.y + ((SLIDE.endHeight - last.y) * i) / 6, z: last.z });
+  return points;
+}
+
+// ------------------------------------------------------------- the icy floor
+
+/**
+ * **How much grip the floor gives** (Jim, 31 December 2026: *"Make the floors here
+ * generally low friction to give a sliding feel"*): this share of what the ground
+ * gives everywhere else, both to get going and to stop. 1 is no ice at all.
+ */
+export const FLOOR_GRIP = 0.5;
+/** Within this of the way out the snow is trodden, and nobody is carried out of the door, metres. */
+const TRODDEN = 2.8;
+/** The grip at a place in the picture's frame, `up` over the floor: the ice is the floor's own, and not the steps' nor the pool's. */
+export function gripAt({ x, z }: Spot, up: number): number {
+  if (up > 0.12 || up < -0.1) return 1;
+  const door = toPicture(PENGUIN_ARRIVAL.x, PENGUIN_ARRIVAL.z);
+  return Math.hypot(x - door.x, z - door.z) < TRODDEN ? 1 : FLOOR_GRIP;
+}
+
+// ----------------------------------------------------------------- the igloo
+
+/** How high its top is: an egg on end. */
+export const IGLOO_TOP = 16;
+/** How far its inner face is from the middle of the floor, looking up so far, radians. */
+export const iglooRadius = (up: number): number => 1 / Math.hypot(Math.cos(up) / PENGUIN_ROOM_RADIUS, Math.sin(up) / IGLOO_TOP);
+
+/**
+ * One block of cut snow, on the way up a spiral, as an igloo's are laid; each
+ * its own width, a little further in or out than the next, and a little askew.
+ */
+export interface SnowBlock {
+  /** Its middle: round from the back of the picture, anticlockwise from above, and up; radians from the middle of the floor. */
+  readonly round: number;
+  readonly up: number;
+  /** Half its width at its foot and at its head, and half its height, metres. */
+  readonly low: number;
+  readonly high: number;
+  readonly half: number;
+  /** Further from the middle of the room than it might be, metres. */
+  readonly back: number;
+  /** Turned on its face, for the climb of its row; and askew, degrees. */
+  readonly roll: number;
+  readonly askew: number;
+}
+const BLOCK_WIDE = 2.7;
+/** One row's height, radians from the middle of the floor. */
+const ROW = 0.11;
+/**
+ * The blocks that are modelled: over her head, and on the far side of the room,
+ * whose wall the camera looks at. The others are painted on one skin. From
+ * behind, their joints would be seen edge on.
+ */
+export const isLaid = ({ up, round }: Pick<SnowBlock, 'up' | 'round'>): boolean => up < 0.24 && Math.cos(round) > 0.3;
+/** Above this one round block closes it. */
+export const IGLOO_CLOSES = 1.3;
+
+export function iglooBlocks(): SnowBlock[] {
+  const blocks: SnowBlock[] = [];
+  let seed = 0.37;
+  const chance = (): number => (seed = (seed * 997.13 + 0.7131) % 1) * 2 - 1;
+  for (let gone = 0; ; ) {
+    const up = ROW * (gone / (Math.PI * 2) - 0.5);
+    if (up > IGLOO_CLOSES) return blocks;
+    const far = iglooRadius(up);
+    const wide = (BLOCK_WIDE * (1 + 0.16 * chance())) / (far * Math.cos(up));
+    const across = (at: number): number => (iglooRadius(at) * Math.cos(at) * wide) / 2;
+    blocks.push({
+      round: (gone + wide / 2) % (Math.PI * 2),
+      up,
+      low: across(up - ROW / 2),
+      high: across(up + ROW / 2),
+      half: (far * ROW) / 2,
+      back: 0.05 * chance(),
+      roll: (Math.atan(ROW / (Math.PI * 2 * Math.cos(up))) * 180) / Math.PI,
+      askew: 1.3 * chance(),
+    });
+    gone += wide;
+  }
+}
+
+/** Icicles, on the far side where the eye finds them: round, up (as a block's), and how long, metres. */
+export const ICICLES: readonly { readonly round: number; readonly up: number; readonly long: number }[] = [
+  [1.25, 0.6, 0.9], [1.12, 0.68, 0.6], [0.72, 0.7, 1.1], [0.64, 0.63, 0.7], [0.2, 0.66, 0.8], [0.12, 0.74, 1.2], [-0.02, 0.69, 0.6],
+  [-0.45, 0.7, 1], [-0.55, 0.62, 0.65], [-0.95, 0.66, 1.15], [-1.05, 0.72, 0.7], [-1.35, 0.6, 0.8],
+].map(([round, up, long]) => ({ round: round!, up: up!, long: long! }));
+/** A place on the igloo's face, in the picture's frame. */
+export function onIgloo(round: number, up: number): { readonly x: number; readonly y: number; readonly z: number } {
+  const far = iglooRadius(up);
+  return { x: -Math.sin(round) * Math.cos(up) * far, y: Math.sin(up) * far, z: -Math.cos(round) * Math.cos(up) * far };
+}
+/** How high the igloo is over a place on the floor. */
+export const iglooOver = (x: number, z: number): number => IGLOO_TOP * Math.sqrt(Math.max(0, 1 - (x * x + z * z) / PENGUIN_ROOM_RADIUS ** 2));
+
+// ------------------------------------------------------------- on the floor
+
+/** The snow machine, on the people's side by the wall: where it stands, and which way it blows (from +Z towards +X, radians) and how far up. */
+export const SNOW_MACHINE = { x: 9.4, z: 2.9, turn: (-128 * Math.PI) / 180, up: (58 * Math.PI) / 180, axle: 1.02, muzzle: 0.78 } as const;
+
+/** The ice chairs, in a row that looks at the penguins; far enough apart for a wheelchair to stop between, or go through. */
+export const CHAIR = { half: 0.46, deep: 0.42, back: 1.02 } as const;
+export const CHAIRS: readonly (Spot & { readonly turn: number })[] = [-3.4, -0.9, 1.6, 4.1].map((x) => {
+  const z = 6.9 - Math.abs(x - 0.3) * 0.14;
+  // Each looks at the pool and the end of the slide.
+  return { x, z, turn: Math.atan2(0.6 - x, -4 - z) };
+});
+
+// --------------------------------------------------------------- the doorways
+
+/** Which way out of the middle the doorway is, radians in the picture's frame, from +Z towards +X: the room's south. */
+export const DOOR_TURN = -CAMERA_FACING_YAW;
+
+/** The band in the tunnel that takes her in, building-local z. */
+export const PENGUIN_ENTRY_INNER_Z = PENGUIN_LEAVES_Z + 0.3;
+export const PENGUIN_ENTRY_OUTER_Z = PENGUIN_PORCH_FRONT_Z + 0.2;
+export const PENGUIN_ENTRY_HALF = PENGUIN_DOOR_HALF;
+export const PENGUIN_EXIT_HALF_ALONG = 0.6;
+
+/** A place on the room's own floor (+X east, +Z south), and which way she faces there (`Player.facing`, degrees). */
+export interface PenguinSpot extends Spot {
+  readonly what: string;
+  readonly facing: number;
+  /** Not on the floor: how high. */
+  readonly y?: number;
+}
+
+const spot = (what: string, x: number, z: number, facing: number, y?: number): PenguinSpot => ({
+  what,
+  ...toRoom(x, z),
+  facing: facing + (CAMERA_FACING_YAW * 180) / Math.PI,
+  ...(y === undefined ? {} : { y }),
+});
+
+export const PENGUIN_ARRIVAL: PenguinSpot = { what: 'the arrival', x: 0, z: PENGUIN_ROOM_RADIUS - 2.2, facing: 180 };
+
+/** The fish bucket, up against the wall; she throws from beside it. */
+export const BUCKET: Spot = { x: 1.2, z: fenceZ(1.2) + 0.65 };
+export const FEED_SPOT: PenguinSpot = spot('the bucket', 0, fenceZ(0) + FENCE_HALF + PLAYER_RADIUS + 0.35, 180);
+/** Where the zoo keeper stands, their back to the wall and out of the feeding picture; and which way they look. */
+export const ZOO_KEEPER = { x: 3.1, z: fenceZ(3.1) + 1.15, turn: -0.25 } as const;
+/** At the top of the ice steps, looking along to the slide. */
+export const SLIDE_TOP_SPOT: PenguinSpot = spot('the top of the ice slide', STEPS.topX + 0.9, STEPS.z, 90, SLIDE.top);
+/** By the wall where the slide is best seen from. */
+export const SLIDE_LOOK_SPOT: PenguinSpot = spot('beside the slide', 5.2, fenceZ(5.2) + 1.2, 180);
+
+/** Every spot she must be able to stand on: the put-down rule and the checks ask this. */
+export function penguinStandSpots(): PenguinSpot[] {
+  return [
+    PENGUIN_ARRIVAL,
+    { what: 'the doorway', x: 0, z: PENGUIN_ROOM_RADIUS - PLAYER_RADIUS, facing: 0 },
+    FEED_SPOT,
+    SLIDE_LOOK_SPOT,
+    // Before each chair, where she walks to and gets up.
+    ...CHAIRS.map(({ x, z, turn }, i) => spot(`before ice chair ${i + 1}`, x + Math.sin(turn) * (CHAIR.deep + PLAYER_RADIUS), z + Math.cos(turn) * (CHAIR.deep + PLAYER_RADIUS), 180)),
+  ];
+}

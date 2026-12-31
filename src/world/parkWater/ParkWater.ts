@@ -79,12 +79,15 @@ export class ParkWater {
       waterShine: { value: new Vector3() },
       waterMirror: { value: this.mirror.texture },
     };
+    for (const body of bodies) this.add(body);
+  }
+
+  /** One more: a room's, furnished later. */
+  add(body: WaterBody): void {
     if (this.look === 'off') return;
-    for (const body of bodies) {
-      body.join(this.shared, around);
-      this.bodies.push(body);
-      this.surfaces.add(body.surface);
-    }
+    body.join(this.shared, this.around);
+    this.bodies.push(body);
+    this.surfaces.add(body.surface);
   }
 
   update(dt: number, elapsed: number): void {

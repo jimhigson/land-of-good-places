@@ -1,0 +1,44 @@
+# A penguin in its parts, its fish, and the bucket they come in.
+#
+# Jim, 30 December 2026: "Penguins etc all modelled in our modelling software pls."
+#
+# Built, thinned and packed by `scripts/sculpt-penguins.mts`. One penguin, a metre
+# tall; the game makes six of it, each its own size, shape and colours
+# (`src/art/models/penguins.ts`), puts the parts together and moves them. Each
+# part stands on its own origin, the place it turns about. The game paints the
+# face and the white front on the head's and the body's own skin.
+#
+# Z-up, facing -Y; the .glb is Y-up and faces +Z.
+
+# --- the penguin ---------------------------------------------------------------
+# A pear, flattened a little front to back. Its origin is the ground between its feet.
+body = revolve([(0, 0.05), (0.13, 0.055), (0.225, 0.095), (0.29, 0.18), (0.312, 0.28), (0.298, 0.4), (0.255, 0.52), (0.2, 0.62), (0.13, 0.7), (0, 0.73)], segs=20) | scale(1, 0.92, 1) | smooth(80)
+# Its origin is the neck.
+head = revolve([(0, -0.09), (0.12, -0.075), (0.205, -0.02), (0.252, 0.07), (0.262, 0.16), (0.24, 0.26), (0.178, 0.345), (0.09, 0.39), (0, 0.4)], segs=20) | scale(1, 0.95, 1) | smooth(80)
+# The beak, in two, hinged where it leaves the face.
+def beak(long, wide, high, sag) = sphere(1, segs=10, rings=6) | scale(wide, long, high) | move(0, 0 - long * 0.45, sag)
+beak_top = beak(0.105, 0.066, 0.04, 0.012) | smooth(80)
+beak_low = beak(0.082, 0.052, 0.026, -0.012) | smooth(80)
+# A flipper hangs from the shoulder, broad in the middle, and turned out at its tip.
+def flipper(s) = sphere(1, segs=10, rings=9) | scale(0.036, 0.095, 0.2) | move(0, 0, -0.17) | deform("bend", axis=z, angle=0 - 24 * s) | decimate(faces=100) | smooth(80)
+flipper_l = flipper(1)
+flipper_r = flipper(-1)
+# A foot: a flat pad with three toes. Its origin is the ankle, over its heel.
+foot = union([sphere(1, segs=10, rings=5) | scale(0.036, 0.075, 0.024) | move(0, -0.075, 0) | rot(0, 0, 26 * k) for k in [-1, 0, 1]]) | move(0, 0.03, 0.024) | decimate(faces=96) | smooth(70)
+tail = cone(0.075, 0.012, 0.19, segs=8) | scale(1, 0.45, 1) | rot(-118, 0, 0) | smooth(70)
+# On top: a chick's fluff, and feathers swept back.
+fluff = union([cone(0.024, 0.006, 0.14, segs=6) | move(0, 0, 0.06) | rot(-14 + 6 * k * k, 24 * k, 0) for k in [-1, 0, 1]]) | decimate(faces=60) | smooth(70)
+crest = union([sphere(1, segs=6, rings=5) | scale(0.022, 0.034, 0.11) | move(0, 0, 0.085) | rot(-46 - 20 * k * k, 26 * k, 0) for k in [-1, 0, 1]]) | decimate(faces=100) | smooth(70)
+
+# --- what it eats -----------------------------------------------------------------
+# A little fish, its middle on its origin, its head to -Y.
+_fish = revolve([(0, -0.17), (0.036, -0.145), (0.062, -0.09), (0.07, -0.02), (0.052, 0.06), (0.024, 0.125), (0, 0.13)], segs=10) | rot(-90, 0, 0) | scale(0.62, 1, 1)
+_tail = extrude2d([(0, 0.095), (0.075, 0.215), (0.02, 0.19), (0, 0.18), (-0.02, 0.19), (-0.075, 0.215)], -0.009, 0.009) | rot(0, 90, 0)
+_fin = extrude2d([(0.055, -0.05), (0.11, 0.03), (0.045, 0.05)], -0.007, 0.007) | rot(0, -90, 0)
+fish = _fish | add(_tail) | add(_fin) | smooth(50)
+# Its eyes, a button each side, sunk halfway into its cheeks.
+fish_eyes = union([sphere(1, segs=8, rings=5) | scale(0.012, 0.02, 0.02) | move(0.031 * s, -0.1, 0.018) for s in [-1, 1]]) | smooth(80)
+
+# The bucket: one skin, in and out, with a rolled lip; and its handle, lying down.
+bucket = revolve([(0, 0), (0.27, 0), (0.29, 0.03), (0.37, 0.56), (0.41, 0.57), (0.41, 0.62), (0.35, 0.62), (0.335, 0.56), (0.3, 0.3), (0, 0.3)], segs=22) | smooth(40)
+handle = tube([(0.4 * cos(a * pi / 8), 0 - 0.44 * sin(a * pi / 8), 0.56 - 0.1 * sin(a * pi / 8)) for a in range(9)], r=0.018, segs=6) | smooth(60)
