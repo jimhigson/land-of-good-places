@@ -17,6 +17,8 @@ export function resolveModelUrl(specifier, context) {
 }
 
 export function loadModelUrl(url, context, next) {
+  // A style sheet a part of the game brings with it: nothing here to style.
+  if (url.endsWith('.css')) return { format: 'module', shortCircuit: true, source: '' };
   if (!MODEL.test(url)) return next(url, context);
   return { format: 'module', shortCircuit: true, source: `export default ${JSON.stringify(url.replace(/\?.*$/, ''))};` };
 }

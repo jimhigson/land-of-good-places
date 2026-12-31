@@ -1,3 +1,4 @@
+import './feedingHud.css';
 import { PENGUINS, penguinHead, type PenguinLook } from '../../art/models/penguins';
 import { disposeTree } from '../../art/style/materials';
 import { iconEl } from '../../core/icons';

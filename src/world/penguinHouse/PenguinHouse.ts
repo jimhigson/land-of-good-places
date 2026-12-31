@@ -30,9 +30,6 @@ export interface PenguinHouseDeps {
   readonly camera: IsoCamera;
 }
 
-/** A place a link names (`hall.ts`). */
-export type PenguinPlaceName = 'bucket' | 'slide' | 'top';
-
 const NOBODY: readonly KeeperFace[] = [];
 
 /** Where a link or a save puts her in the room, room-local. */
@@ -194,13 +191,14 @@ export class PenguinHouse implements GameSystem {
 
   // --------------------------------------------------------------- doors
 
-  /** `/penguin-house`, and `?at=x,z&facing=deg` in the room's own metres. */
-  requestEnter(at?: PenguinPlace | PenguinPlaceName, feeding = false): boolean {
+  /** `/penguin-house` with what the link says after it, which the hall reads; or to a place in it. */
+  requestEnter(to?: PenguinPlace | string, feeding = false): boolean {
     const player = this.player;
     if (!player || player.riding || this.spaces.isChanging) return false;
     this.changeToRoom(() => {
-      this.enterRoom(at);
-      if (this.hall) this.hall.feedAtOnce = feeding;
+      const asked = typeof to === 'string' ? this.hall!.askedFor(to) : { at: to, feeding };
+      this.enterRoom(asked.at);
+      this.hall!.feedAtOnce = asked.feeding;
     });
     return true;
   }
@@ -279,10 +277,9 @@ export class PenguinHouse implements GameSystem {
     this.hall?.dispose();
   }
 
-  private enterRoom(to: PenguinPlace | PenguinPlaceName = PENGUIN_ARRIVAL): void {
+  private enterRoom(at: PenguinPlace = PENGUIN_ARRIVAL): void {
     const { player, hall } = this;
     if (!player || !hall) return;
-    const at = hall.placeOf(to);
     this.inside = true;
     this.roomRoot.visible = true;
     hall.settle();

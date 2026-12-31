@@ -320,7 +320,20 @@ export default defineConfig({
         // Every model's URL in one small chunk. Each is a module of one string,
         // imported by whoever reads the model and by whoever fetches it first,
         // so left alone each became a request of its own at the start.
-        codeSplitting: { groups: [{ name: 'models', test: /\.glb\?/ }] },
+        // The other groups are what the start needs and a room fetched later needs
+        // as well, which left alone comes to a small chunk each: together they
+        // are a kilobyte or two less.
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            { name: 'models', test: /\.glb\?/ },
+            { name: 'water', test: /src\/world\/(parkWater\/|Footprints\.ts|thrillRide\/wind\.ts)/ },
+            { name: 'keepers', test: /src\/art\/models\/(keeper|keeperLooks|balloonString)\.ts|src\/world\/KeeperFaces\.ts/ },
+            // A few hundred bytes each, and all of them wanted by the start.
+            { name: 'small', test: /src\/world\/([^/]+\/dimensions|cullSquares|lyingSnow|bareLawn|shotPose|paving|wallRuns|bowColour|highlight|interact|ceilings|train\/trainDimensions|railRace\/duckPose|building\/frontDoor|flume\/faceLight)\.ts/ },
+            { name: 'little', test: /src\/(core\/(besideLine|season|Spring|cameraRig|screenBasis|drawn)|art\/models\/(saucePlan|chipsPlan|nameBoard|keeperSize)|entities\/(umbrellaPose|food|parade\/chew|npc\/laugh|npc\/activities\/crowdSnowballs))\.ts/ },
+          ],
+        },
       },
     },
   },

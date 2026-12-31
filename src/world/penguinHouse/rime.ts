@@ -1,4 +1,5 @@
-import { DataTexture, LinearFilter, RGFormat, UnsignedByteType } from 'three';
+import { Color, DataTexture, LinearFilter, RGFormat, UnsignedByteType } from 'three';
+import type { PoolCoat } from '../parkWater/LivePool';
 import { Rng } from '../../core/mathUtils';
 import { BUCKET, CHAIRS, FENCE_MIDDLE_Z, FENCE_RADIUS, inWater, ISLANDS, PENGUIN_ARRIVAL, PENGUIN_ROOM_RADIUS, poolDepth, SHEET, STALL, toPicture, type Spot } from './layout';
 
@@ -132,4 +133,35 @@ export function mirrorRime(box: { readonly x: number; readonly z: number; readon
   texture.minFilter = texture.magFilter = LinearFilter;
   texture.needsUpdate = true;
   return texture;
+}
+
+const glsl = (hex: number): string => `vec3(${new Color(hex).toArray().map((n) => n.toFixed(4)).join(', ')})`;
+const [LIGHT_RIME, THICK_RIME] = [glsl(0xa9d3ee), glsl(0xd3e6f5)];
+const over = (from: number): string => `smoothstep(${from.toFixed(3)} - poolSoft, ${from.toFixed(3)} + poolSoft, poolRimed.r)`;
+
+/**
+ * The hall's mirror: deeper in colour than what it shows, as dark ice is, though
+ * what has a strong colour of its own keeps more of it; and with frost on it, in
+ * steps a hand wide at their softest, where it shows less, and that blurred.
+ */
+export function icyCoat(box: Parameters<typeof mirrorRime>[0]): PoolCoat {
+  return {
+    uniforms: { poolRime: { value: mirrorRime(box) } },
+    declare: 'uniform sampler2D poolRime;\n',
+    first: /* glsl */ `
+  vec2 poolRimed = texture2D(poolRime, vPool / (2.0 * poolSize.xz) + 0.5).rg;
+  float poolSoft = max(fwidth(poolRimed.r), 0.012);
+  float poolThin = ${over(RIME_FROM.light)};
+  float poolThick = ${over(RIME_FROM.thick)};
+  vec3 poolIce = mix(${LIGHT_RIME}, ${THICK_RIME}, poolThick) * outgoingLight / max(diffuseColor.rgb, vec3(0.01));
+  float poolFrosted = max(0.42 * poolThin + 0.36 * poolThick, 0.45 * smoothstep(0.3, 0.6, poolRimed.g));
+`,
+    spread: '(0.75 + 4.5 * poolThin + 6.0 * poolThick)',
+    last: /* glsl */ `
+  float poolMost = max(poolOver.r, max(poolOver.g, poolOver.b));
+  float poolOwn = smoothstep(0.35, 0.6, 1.0 - min(poolOver.r, min(poolOver.g, poolOver.b)) / max(poolMost, 0.001)) * poolThing.a;
+  poolOver = mix(pow(max(poolOver, vec3(0.0)), vec3(1.6)) * vec3(0.47, 0.71, 0.89), poolOver * vec3(0.8, 0.86, 0.94), poolOwn);
+  poolOver = mix(poolOver, poolIce, poolFrosted);
+`,
+  };
 }

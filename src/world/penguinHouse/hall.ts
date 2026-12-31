@@ -13,7 +13,7 @@ import type { KeeperFace } from '../KeeperFaces';
 import { pressAction, type InteractZone } from '../interact';
 import { RideWind } from '../thrillRide/wind';
 import { BUCKET, CHAIR, CHAIRS, FEED_SPOT, ZOO_KEEPER, gripAt, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, POOL, SLIDE, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT, toPicture, toRoom, type Spot } from './layout';
-import type { PenguinPlace, PenguinPlaceName } from './PenguinHouse';
+import type { PenguinPlace } from './PenguinHouse';
 import { Drips } from './drips';
 import { Feeding } from './feeding';
 import { IceSlide } from './iceSlide';
@@ -52,7 +52,7 @@ const WHIZZ = { zoom: 0.85, hers: 0.35, wind: 1.5 } as const;
 /** So far down it, metres, the bends are behind her. */
 const OUT_OF_THE_BENDS = 28;
 /** The places a link names. */
-const NAMED: Readonly<Record<PenguinPlaceName, PenguinPlace>> = { bucket: FEED_SPOT, slide: SLIDE_LOOK_SPOT, top: SLIDE_TOP_SPOT };
+const NAMED: ReadonlyMap<string, PenguinPlace> = new Map([['slide', SLIDE_LOOK_SPOT], ['top', SLIDE_TOP_SPOT]]);
 
 interface Room {
   readonly content: PenguinRoomContent;
@@ -167,8 +167,19 @@ export class PenguinHall {
     this.room.petSlides.line = pets;
   }
 
-  placeOf(at: PenguinPlace | PenguinPlaceName): PenguinPlace {
-    return typeof at === 'string' ? NAMED[at] : at;
+  /** What a link says: `?at=slide` beside the slide, `?at=top` at the top of it, `?feeding=1` throwing them fish, or `?at=x,z&facing=deg` in the room's own metres. */
+  askedFor(search: string): { readonly at: PenguinPlace | undefined; readonly feeding: boolean } {
+    const params = new URLSearchParams(search);
+    if (params.has('feeding')) return { at: FEED_SPOT, feeding: true };
+    const raw = params.get('at');
+    let at = raw === null ? undefined : NAMED.get(raw);
+    if (raw !== null && !at) {
+      const [x = NaN, z = NaN] = raw.split(',').map(Number);
+      const facing = Number(params.get('facing') ?? NaN);
+      if (Number.isFinite(x + z)) at = Number.isFinite(facing) ? { x, z, facing } : { x, z };
+      else console.warn(`Land of Good Places: /penguin-house could not read at=${raw}; expected ${[...NAMED.keys()].join(', ')} or "x,z" in the room's own metres.`);
+    }
+    return { at, feeding: false };
   }
 
   interactZones(): InteractZone[] {
