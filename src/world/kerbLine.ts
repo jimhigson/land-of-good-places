@@ -46,6 +46,7 @@ export interface KerbRun {
 }
 
 const CELL = 1;
+const SPOTS = 2 ** 20;
 const keyOf = (i: number, j: number): number => (i + 32768) * 65536 + j + 32768;
 
 /** Files things under each square metre they reach. */
@@ -75,8 +76,15 @@ const turned = (a: Plan, b: Plan, x: number, z: number): number => (b[0] - a[0])
  */
 export function kerbRuns(paving: readonly (readonly [Plan, Plan, Plan])[], stops: readonly PavedDisc[]): KerbRun[] {
   const paved = new Squares<readonly [Plan, Plan, Plan]>();
-  const sides = new Map<string, readonly [Plan, Plan]>();
-  const named = ([x, z]: Plan): string => `${Math.round(x * 500)},${Math.round(z * 500)}`;
+  // By the two spots at its ends, to 2 mm, each spot numbered as it comes.
+  const sides = new Map<number, readonly [Plan, Plan]>();
+  const spots = new Map<number, number>();
+  const named = ([x, z]: Plan): number => {
+    const at = (Math.round(x * 500) + SPOTS / 2) * SPOTS + Math.round(z * 500) + SPOTS / 2;
+    let spot = spots.get(at);
+    if (spot === undefined) spots.set(at, (spot = spots.size));
+    return spot;
+  };
   for (const [a, b, c] of paving) {
     const way = turned(a, b, c[0], c[1]);
     if (Math.abs(way) < 1e-7) continue;
@@ -86,7 +94,7 @@ export function kerbRuns(paving: readonly (readonly [Plan, Plan, Plan])[], stops
     for (let i = 0; i < 3; i += 1) {
       const [from, to] = [triangle[i]!, triangle[(i + 1) % 3]!];
       const [f, t] = [named(from), named(to)];
-      if (f !== t && !sides.delete(`${t}|${f}`)) sides.set(`${f}|${t}`, [from, to]);
+      if (f !== t && !sides.delete(t * SPOTS + f)) sides.set(f * SPOTS + t, [from, to]);
     }
   }
   const stopped = new Squares<PavedDisc>();
@@ -123,7 +131,7 @@ export function kerbRuns(paving: readonly (readonly [Plan, Plan, Plan])[], stops
       const [x, z] = at(s);
       return open(x, z) && !onPaving(x + dz * JUST_OUTSIDE, z - dx * JUST_OUTSIDE) && !doubled(x, z, side);
     };
-    const looks = Math.max(2, Math.ceil(long / 0.15));
+    const looks = Math.max(2, Math.ceil(long / 0.25));
     const change = (from: number, to: number): number => {
       const was = bare(from);
       let [low, high] = [from, to];
