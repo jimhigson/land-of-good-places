@@ -772,6 +772,12 @@ and control where you fly instead of walking."*
   can fly up to is solid: the Skyride's, the Rollercoaster's and the Rail Race's
   tracks, their cars, the big wheel and its cars. A car that comes along moves
   her aside.
+- *"moving with jetpack should mean leaning into the direction of travel, not away
+  from it and not bobbing about, also, use real physics":* she leans the way she
+  flies, up to 30°, the pack pushes her along that lean against her weight and the
+  air (`entities/jetpackFlight.ts`), and she drifts to a stop; nothing of the walk
+  shows. Her pets and the flying visitors lean too, a wheelchair with its child.
+- High up the camera comes in close behind and above her, the park spread below.
 
 *This is squarely a CONTROL RULE feature and it obeys it: steering in the air
 is the same code as steering on the ground, so pressing left goes left in the
