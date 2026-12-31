@@ -27,6 +27,8 @@ import { Spray } from './spray';
 import { HallWater, WATER_MIDDLE } from './water';
 import { ZooKeeper } from './ZooKeeper';
 
+export { buildPenguinOutside } from './outside';
+
 export interface PenguinHallDeps {
   readonly roomRoot: Group;
   readonly physics: Physics;

@@ -10,8 +10,8 @@ import { PENGUIN_DOME_HEIGHT, PENGUIN_DOME_RADIUS, PENGUIN_DOME_Z, PENGUIN_TOP_Y
 
 /**
  * **The Penguin House from outside** (`art/sculta/penguin_house_outside.sculta`):
- * an igloo with a tunnel, and a big penguin on its roof. A chunk of its own,
- * fetched after the start. Origin on the ground at the plot's middle, +Z out
+ * an igloo with a tunnel, and a big penguin on its roof. It comes with the hall
+ * (`hall.ts`), quietly after the start. Origin on the ground at the plot's middle, +Z out
  * through the door. All of it is solid as drawn.
  */
 const [SNOW, JOINT, DOOR, FISH] = [new Color(PALETTE.snow), new Color(0x9cc4ea), new Color(0x74bdec), new Color(0xffb067)];

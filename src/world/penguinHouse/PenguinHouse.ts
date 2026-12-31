@@ -19,7 +19,7 @@ import { segmentAlongGround } from '../geo/segmentAlongGround';
 import type { KeeperFace } from '../KeeperFaces';
 import type { ParkWater } from '../parkWater/ParkWater';
 import type { InteractZone } from '../interact';
-import { PENGUIN_OUTSIDE, PENGUIN_ROOM } from '../interiors';
+import { PENGUIN_ROOM } from '../interiors';
 import type { PlacedEntry } from '../parkLayout';
 import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { SPACE_PENGUIN_HOUSE, spaceAt } from '../spaces';
@@ -125,13 +125,13 @@ export class PenguinHouse implements GameSystem {
 
   /** The igloo, as soon as it is here: solid as drawn. */
   private standOutsideUp(): void {
-    const module = PENGUIN_OUTSIDE.loaded;
+    const module = PENGUIN_ROOM.loaded;
     if (this.outside || !module) return;
     const { root, solids } = module.buildPenguinOutside();
     segmentAlongGround(root);
     this.stand(root);
     root.updateMatrixWorld(true);
-    this.physics.ownedBy('penguinHouse', () => solids.forEach((part) => this.physics.solid(part, 'mesh', 'Penguin House')));
+    this.physics.ownedBy('penguin house', () => solids.forEach((part) => this.physics.solid(part, 'mesh', 'Penguin House')));
     this.outside = root;
     this.onStood?.();
   }
