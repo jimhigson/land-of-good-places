@@ -19,11 +19,11 @@ import { DEG } from '../core/mathUtils';
 /** Her mass with the pack on, kilograms. */
 const MASS = 30;
 /** The air's drag, newtons for each metre a second: at a walk's pace through the air she leans 21° to hold it, at a sprint's 30°. */
-const DRAG = 27;
+const DRAG = 26;
 /** The hardest the pack pushes, newtons. */
 const THRUST_MOST = 1500;
 /** The furthest she leans, getting up to speed, and leaning back to stop. */
-const LEAN_MOST = Math.tan(33 * DEG);
+const LEAN_MOST = Math.tan(30 * DEG);
 const LEAN_BACK_MOST = Math.tan(20 * DEG);
 /** How quickly she wants the speed she asks for, 1/seconds, and how quickly she leans, its half-life in seconds. */
 const EAGER = 4;
