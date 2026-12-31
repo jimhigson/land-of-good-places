@@ -262,7 +262,7 @@ export function buildChannel(physics: Physics, place: RidePlace): { readonly bea
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   place.flat.add(mesh);
-  physics.solid(mesh, 'mesh', 'log flume');
+  physics.solid(mesh, 'smooth', 'log flume');
 
   // She floats by towards its face: it looks back down the channel, across the post.
   const beaverYaw = Math.atan2(-way.x, -way.z);
