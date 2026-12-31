@@ -1349,8 +1349,8 @@ function onTheGameScreen(dx: number, dz: number): readonly [number, number] {
     setViewport(width, height);
     // The map's top row, as `style.css` has it.
     const box = (left: number, right: number, top: number, bottom: number) => ({ left, right, top, bottom, width: right - left });
-    const buttons = [box(width - 57, width - 7, 7, 57), box(12, 57, 10, 55), box(width / 2 - 115, width / 2 + 115, 10, 55)];
-    [map.closeButton, map.compass, map.tabs].forEach((each, i) => (each.getBoundingClientRect = () => buttons[i]));
+    const buttons = [box(width - 57, width - 7, 7, 57), box(width / 2 - 115, width / 2 + 115, 10, 55)];
+    [map.closeButton, map.tabs].forEach((each, i) => (each.getBoundingClientRect = () => buttons[i]));
     map.openMap();
     if (!map.isOpen) failures.push(`THE MAP DID NOT OPEN on ${name}: assertion 9 measured nothing there.`);
     for (let i = 0; i < 40; i += 1) frame();
