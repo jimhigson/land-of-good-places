@@ -31,6 +31,7 @@ import { BalloonFlight, STEP_SECONDS } from '../src/world/balloon/BalloonFlight.
 import { CLEARANCE, DRIFT, SAG, SETS_OFF_AT, type BalloonRoute } from '../src/world/balloon/route.ts';
 import { DECK_HEIGHT } from '../src/world/balloon/site.ts';
 import { PARK_BOUNDARY } from '../src/world/boundary.ts';
+import { EDGE_IN_THE_BALLOONS_WAY, PARK_EDGE_SOLID } from '../src/world/parkEdgeLeash.ts';
 import { altitudeAt, planetRadiusAt } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
 import { PARK_SEED } from '../src/world/parkManifest.ts';
@@ -74,8 +75,11 @@ function touching(at: Vector3, turn: Quaternion): string | null {
     found = `${info?.owner ?? '?'}/${info?.what ?? '?'}`;
     return false;
   };
+  // The unseen edge of the park is there for the balloon only so far up; the rest of it is for her with her jet pack.
+  const overTheEdge = altitudeAt(at.x, at.y, at.z) > EDGE_IN_THE_BALLOONS_WAY;
   const skip = (collider: Collider): boolean => {
     const what = physics.infoOf(collider)?.what;
+    if (what === PARK_EDGE_SOLID && overTheEdge) return false;
     return what !== 'ground' && what !== 'balloon deck' && physics.moverOf(collider) === undefined && !collider.isSensor();
   };
   // flat-ok: the balloon's own up, by its own turn
