@@ -1,4 +1,4 @@
-import { DoubleSide, DynamicDrawUsage, InstancedMesh, type Material, Matrix4, Mesh, MeshBasicMaterial, type Object3D, Quaternion, Raycaster, Vector3 } from 'three';
+import { DoubleSide, DynamicDrawUsage, InstancedMesh, type Material, Matrix4, Mesh, type Object3D, Quaternion, Raycaster, Vector3 } from 'three';
 import { TALLEST_CHILD_HEIGHT } from '../art/models/kid';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { readGlbParts } from '../art/style/glb';
@@ -108,7 +108,7 @@ const Z = new Vector3(0, 0, 1);
 /** Where they hang in the whole park: `long` when full grown. One at a time, since the looking takes a tenth of a second in all. */
 export function* placeIcicles(parts: readonly Mesh[], physics: Physics): Generator<Hung | null, void> {
   const ray = new Raycaster();
-  const solid = new MeshBasicMaterial({ side: DoubleSide });
+  const solid = toonMaterial(PALETTE.glassTint, { side: DoubleSide });
   const random = dice(31);
   function* hang(mesh: Mesh, eaves: Eaves): Generator<Hung | null, void> {
     const { geometry, matrixWorld } = mesh;
