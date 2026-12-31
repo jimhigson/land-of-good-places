@@ -21,6 +21,7 @@ import { HAND_UP, holdStrings } from './balloonPose';
 import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
 import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
+import { layFlight } from './flightPose';
 import { SnowArm } from './SnowArm';
 import { DASH_CADENCE_SPEED } from './tapDash';
 import { createFramePath, type FramePath } from './framePath';
@@ -2302,10 +2303,8 @@ export class Player implements GameSystem {
    *
    * Eased in and out on {@link flightPose} rather than switched, so taking off
    * and landing are a moment rather than a snap — and so the pose survives the
-   * frame she touches down on, which is the frame `flying` goes false.
-   *
-   * Angles follow the rig's own convention (forward is +Z), where a **negative**
-   * `rotation.x` pitches a body or a limb forwards.
+   * frame she touches down on, which is the frame `flying` goes false. The
+   * pose itself is `flightPose.ts`'s, which a flying child of the crowd shares.
    */
   private applyFlightPose(dt: number): void {
     const wanted = this.flying ? 1 : 0;
@@ -2313,33 +2312,12 @@ export class Player implements GameSystem {
     const weight = this.flightPose;
     if (weight <= 0.002) return;
 
-    const model = this.model;
-    const planarSpeed = Math.hypot(this.velocity.x, this.velocity.z);
     // Lean into the travel — but off *speed*, not off direction, because the
     // model is already turned to face the way it is going. A lean derived from
     // the direction would be the facing feeding back into the pose, and the
     // whole point of the CONTROL RULE is that it never does.
-    const lean = clamp01(planarSpeed / PLAYER_MAX_SPEED);
-
-    model.body.rotation.x = lerp(model.body.rotation.x, -0.34 * lean - 0.06, weight);
-    model.body.rotation.z = lerp(model.body.rotation.z, 0, weight);
-
-    // Arms out and back, palms trailing — the shape a child makes when she
-    // pretends to fly, which is the only reference that matters here.
-    model.leftArm.rotation.x = lerp(model.leftArm.rotation.x, 0.55, weight);
-    model.rightArm.rotation.x = lerp(model.rightArm.rotation.x, 0.55, weight);
-    model.leftArm.rotation.z = lerp(model.leftArm.rotation.z, 1.05, weight);
-    model.rightArm.rotation.z = lerp(model.rightArm.rotation.z, -1.05, weight);
-
-    // Legs together and trailing, with the smallest kick apart so she is not a
-    // plank. Off the walk phase, so they keep paddling at the pace she moves.
-    const kick = Math.sin(this.walkPhase) * 0.12 * lean;
-    model.leftLeg.rotation.x = lerp(model.leftLeg.rotation.x, 0.34 + kick, weight);
-    model.rightLeg.rotation.x = lerp(model.rightLeg.rotation.x, 0.34 - kick, weight);
-
-    // Chin up, looking where she is going rather than at her own shoes.
-    model.head.rotation.x = lerp(model.head.rotation.x, 0.16, weight);
-    model.head.rotation.z = lerp(model.head.rotation.z, 0, weight);
+    const lean = clamp01(Math.hypot(this.velocity.x, this.velocity.z) / PLAYER_MAX_SPEED);
+    layFlight(this.model, weight, lean, this.walkPhase);
   }
 
   /**

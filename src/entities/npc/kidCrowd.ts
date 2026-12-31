@@ -12,6 +12,7 @@ import {
 import { crowdShirtMaterial, footballColours, isFootball, shirtCode, shirtTrim, type CrowdClothes } from '../../art/models/shirts';
 import { hangSkirt, SKIRT_HANGER } from '../../art/models/skirt';
 import { createKid } from '../../art/models/kid';
+import { createJetpackForCrowd, flameLength } from '../../art/models/jetpack';
 import { wheelchairRoller } from '../../art/models/wheelchair';
 import { CROWD_HAIR_STYLES, styleUnderHat, type HairStyle } from '../../art/models/hair';
 import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpacks';
@@ -168,6 +169,8 @@ export interface KidCrowdOptions {
    * pays for no chair parts at all.
    */
   readonly wheelchairs?: boolean;
+  /** The same for a jet pack ({@link KidCrowd.spawn}). */
+  readonly jetpacks?: boolean;
   /** `false`: nobody wears a bag, and none is drawn. For a crowd sat in chairs with backs. */
   readonly backpacks?: false;
   /** Coarser far shapes than the park's children (metres, `CrowdOptions.farToleranceFor`): the head and hair, and everything else (ears too: coarser, they sink in under the hair and cannot show through it). */
@@ -267,6 +270,8 @@ export class KidCrowd {
   /** Her shirt's hem and her skirt: she wears one of them. And every part of every bag. */
   private readonly bottoms: { readonly hem: number; readonly skirt: number };
   private readonly bagParts: readonly number[];
+  /** The jet pack's two parts, on a crowd built {@link KidCrowdOptions.jetpacks}: shown only on a child who wears one. */
+  private readonly jetpack: { readonly pack: number; readonly flames: number } | null;
   /**
    * The wheelchair, on a crowd built {@link KidCrowdOptions.wheelchairs}: its
    * part indices (shown only on a child who uses one), the way from the
@@ -333,6 +338,11 @@ export class KidCrowd {
     }
     handle.setHairStyle(PROTOTYPE_STYLE);
     this.heights = heights;
+
+    // After the heights: a jet pack is no part of how tall she is.
+    const jetpack = options.jetpacks ? createJetpackForCrowd() : null;
+    if (jetpack) handle.jetpackAnchor.add(jetpack.pack, jetpack.flames);
+    const jetpackMeshes = new Set<Mesh>(jetpack ? [jetpack.pack, jetpack.flames] : []);
 
     // Name the joints so every member can find its own copies by name.
     handle.body.name = NODE_BODY;
@@ -437,7 +447,7 @@ export class KidCrowd {
       largestParts(
         this.prototype,
         SHADOW_CASTER_PARTS,
-        (mesh) => !hairMeshes.has(mesh) && !chairMeshes.has(mesh) && !hatMeshes.has(mesh),
+        (mesh) => !hairMeshes.has(mesh) && !chairMeshes.has(mesh) && !hatMeshes.has(mesh) && !jetpackMeshes.has(mesh),
       ),
     );
 
@@ -449,7 +459,7 @@ export class KidCrowd {
     const shirtMaterial = crowdShirtMaterial();
     this.crowd = new InstancedCrowd(this.prototype, capacity, {
       materialsFor: (source) =>
-        source === faceMesh && faceMaterials.length > 0 ? faceMaterials : source.name === 'torso' ? [shirtMaterial] : [bodyMaterial],
+        source === faceMesh && faceMaterials.length > 0 ? faceMaterials : source.name === 'torso' ? [shirtMaterial] : jetpackMeshes.has(source) ? [source.material as Material] : [bodyMaterial],
       castShadowFor: (source) => options.shadows !== false && casters.has(source),
       receiveShadow: false,
       ...(far ? { farToleranceFor: (source: Mesh) => (chairMeshes.has(source) ? LOD_LOW_TOLERANCE_M : inHead.has(source) && !source.name.startsWith('ear') ? far.head : far.body) } : {}),
@@ -460,6 +470,7 @@ export class KidCrowd {
     this.roles = sources.map((source) => classify(source, source === faceMesh));
     this.bottoms = { hem: sources.findIndex((source) => source.name === 'hem'), skirt: sources.findIndex((source) => source.name === 'skirt') };
     this.bagParts = handle.backpackParts.map((part) => sources.indexOf(part.mesh as Mesh)).filter((index) => index >= 0);
+    this.jetpack = jetpack ? { pack: sources.indexOf(jetpack.pack), flames: sources.indexOf(jetpack.flames) } : null;
     this.fixedColours = sources.map((source) => materialColour(source));
     this.inHats = handle.seasonalHatParts.length > 0;
 
@@ -519,6 +530,7 @@ export class KidCrowd {
    * the extras (see {@link EYE_VARIANT_COUNT}, {@link BLUE_EYE_VARIANT}).
    * `backpack` must be one of {@link CROWD_BACKPACK_KINDS}; anything else
    * would hide every bag part and leave a child in bare straps.
+   * `jetpack`: she wears one, and no bag.
    * `shoe` must be one of {@link CROWD_SHOE_KINDS}; anything else would hide
    * every shoe part — safe for `'plain'`, which has none, but a themed pair's
    * toe cap or strap would simply vanish.
@@ -531,6 +543,7 @@ export class KidCrowd {
     backpack: BackpackKind = PROTOTYPE_BACKPACK,
     shoe: ShoeKind = PROTOTYPE_SHOE,
     wheelchair = false,
+    jetpack = false,
   ): KidAvatar {
     const hairStyle = this.inHats ? styleUnderHat(wantedStyle) : wantedStyle;
     const member = this.crowd.spawn();
@@ -550,6 +563,8 @@ export class KidCrowd {
     // No bag over the name on her back; one hangs on a wheelchair out of its way.
     if (colours.clothes && isFootball(colours.clothes.shirt) && !wheelchair) for (const part of this.bagParts) member.shown[part] = 0;
 
+    const flames = this.strapJetpack(member, jetpack);
+
     const rig = resolveRig(member.root);
     const hanger = member.root.getObjectByName(SKIRT_HANGER);
     if (hanger && skirted) hangSkirt(hanger, rig.leftLeg, rig.rightLeg);
@@ -560,6 +575,7 @@ export class KidCrowd {
       rig,
       member,
       ...(chair ? { wheelchair: chair } : {}),
+      ...(flames ? { jetpack: flames } : {}),
       headBaseY: rig.head.position.y,
       // This child's own style, not the prototype's: a name label sized off
       // `modelHeight` would sit inside a spiky-haired child's hair.
@@ -652,6 +668,27 @@ export class KidCrowd {
     };
     handle.setOut(true);
     return handle;
+  }
+
+  /** Her jet pack, instead of a bag, if she wears one — otherwise its parts hidden on her. */
+  private strapJetpack(member: CrowdMember, wanted: boolean): NpcAvatar['jetpack'] {
+    const parts = this.jetpack;
+    if (!parts) return undefined;
+    member.shown[parts.flames] = 0;
+    if (!wanted) {
+      member.shown[parts.pack] = 0;
+      return undefined;
+    }
+    for (const part of this.bagParts) member.shown[part] = 0;
+    const flames = member.proxies[parts.flames]!;
+    const own = member.index;
+    return {
+      burn(thrust: number, elapsed: number): void {
+        const length = flameLength(thrust, elapsed, own);
+        member.shown[parts.flames] = length > 0 ? 1 : 0;
+        if (length > 0) flames.scale.y = length; // flat-ok: a flame's own length, in the pack's frame
+      },
+    };
   }
 
   private colourFor(part: number, colours: KidColours): number {

@@ -75,6 +75,8 @@ export interface NpcAvatar {
    * instance buffer to flush, so it has none.
    */
   readonly member?: CrowdMember;
+  /** Her jet pack, if she wears one, and how hard it burns, 0..1. Absent for everybody else. */
+  readonly jetpack?: { burn(thrust: number, elapsed: number): void };
   /** Her wheelchair, if she uses one. Absent for everybody else. */
   readonly wheelchair?: NpcWheelchair;
 }
