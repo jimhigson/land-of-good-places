@@ -447,9 +447,11 @@ export class World implements GameSystem {
     }));
     tapZones.push(...this.planetarium.interactZones());
     this.penguinHouse = this.physics.ownedBy('penguinHouse', () => new PenguinHouse(this.physics, interiorControls, {
-      gate: { x: ENTRANCE_PLAYER_X, y: terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), z: ENTRANCE_PLAYER_Z, facing: Math.PI },
+      plot: placedEntry('penguinHouse'),
+      anchorPlots: this.anchorPlots,
       camera,
     }));
+    tapZones.push(...this.penguinHouse.interactZones());
     // No collider: a creature she may ask home is not furniture, on the roof or here.
     this.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
     this.arcade.roomRoot.add(this.arcadeWildlife.root);
@@ -1480,7 +1482,7 @@ export class World implements GameSystem {
       const points: OpenAreaPoint[] = [{ x: ENTRANCE_PLAYER_X, z: ENTRANCE_PLAYER_Z }];
       // Each building's own doormat, through its one owner (`wayOut`), rather
       // than the plot's numbers read again by hand here.
-      for (const building of [this.hotel, this.reptileHouse, this.library, this.arcade, this.planetarium]) {
+      for (const building of [this.hotel, this.reptileHouse, this.library, this.arcade, this.planetarium, this.penguinHouse]) {
         const out = building.wayOut();
         if (out) points.push({ x: out.x, z: out.z });
       }
@@ -1566,6 +1568,7 @@ export class World implements GameSystem {
       { anchor: 'reptileHouse', building: this.reptileHouse },
       { anchor: 'arcade', building: this.arcade },
       { anchor: 'planetarium', building: this.planetarium },
+      { anchor: 'penguinHouse', building: this.penguinHouse },
     ];
   }
 

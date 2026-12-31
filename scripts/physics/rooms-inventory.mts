@@ -18,6 +18,8 @@ const roots: [string, Object3D][] = [
   ['arcade park', w.arcade.parkRoot],
   ['planetarium room', w.planetarium.roomRoot],
   ['planetarium park', w.planetarium.parkRoot],
+  ['penguin house room', w.penguinHouse.roomRoot],
+  ['penguin house park', w.anchorPlots.getGroup('penguinHouse')],
 ];
 const only = process.argv[2];
 for (const [name, root] of roots) {

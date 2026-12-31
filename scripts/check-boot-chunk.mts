@@ -180,6 +180,7 @@ const LAZY_MODULES = [
   'src/art/models/clawMachineStyles.ts',
   // The Penguin House's hall and who lives in it.
   'src/world/penguinHouse/hall.ts',
+  'src/world/penguinHouse/outside.ts',
   'src/world/penguinHouse/layout.ts',
   'src/world/penguinHouse/room.ts',
   'src/world/penguinHouse/Penguins.ts',
@@ -250,6 +251,7 @@ const LAZY_MODELS = [
   'parachutePack.glb',
   'petClothes.glb',
   'penguinHouseRoom.glb',
+  'penguinHouseOutside.glb',
   'penguins.glb',
   'petHats.glb',
   'planetarium.glb',

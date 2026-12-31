@@ -46,6 +46,7 @@ import { bandCrossed, type PortalBand } from '../../src/world/tapSpacing.ts';
 import type { InteractZone } from '../../src/world/interact.ts';
 import { REPTILE_ARRIVAL_X, REPTILE_ARRIVAL_Z, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from '../../src/world/reptileHouse/layout.ts';
 import { LIBRARY_ARRIVAL } from '../../src/world/library/layout.ts';
+import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z } from '../../src/world/penguinHouse/dimensions.ts';
 import { PLANETARIUM_ARRIVAL, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z } from '../../src/world/planetarium/layout.ts';
 import { ARCADE_ARRIVAL, ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from '../../src/world/arcade/layout.ts';
 
@@ -142,6 +143,13 @@ const buildings: Building[] = [
     bands: w.planetarium.doorBands(),
     arrival: { x: PLANETARIUM_ORIGIN_X + PLANETARIUM_ARRIVAL.x, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + PLANETARIUM_ARRIVAL.z },
     zones: zonesInside(w.planetarium, []),
+  },
+  {
+    name: 'penguin house',
+    doormat: w.penguinHouse.doormat,
+    bands: w.penguinHouse.doorBands(),
+    arrival: { x: PENGUIN_ORIGIN_X + PENGUIN_ARRIVAL.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + PENGUIN_ARRIVAL.z },
+    zones: zonesInside(w.penguinHouse, []),
   },
 ].filter((b) => !ONLY || b.name.startsWith(ONLY));
 

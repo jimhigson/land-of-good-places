@@ -1,5 +1,5 @@
 import { CAMERA_FACING_YAW, PLAYER_RADIUS } from '../../core/constants';
-import { PENGUIN_ARRIVAL, PENGUIN_DOOR_HALF, PENGUIN_LEAVES_Z, PENGUIN_PORCH_FRONT_Z, PENGUIN_ROOM_RADIUS } from './dimensions';
+import { PENGUIN_ARRIVAL, PENGUIN_ROOM_RADIUS } from './dimensions';
 
 /**
  * **Where the Penguin House's room is and what stands where in it** — a leaf of
@@ -308,11 +308,6 @@ export const STALL = { x: 9.3, z: 6.7, turn: -0.5, half: 1.7, deep: 0.9, front: 
 
 /** Which way out of the middle the doorway is, radians in the picture's frame, from +Z towards +X: the room's south. */
 export const DOOR_TURN = -CAMERA_FACING_YAW;
-
-/** The band in the tunnel that takes her in, building-local z. */
-export const PENGUIN_ENTRY_INNER_Z = PENGUIN_LEAVES_Z + 0.3;
-export const PENGUIN_ENTRY_OUTER_Z = PENGUIN_PORCH_FRONT_Z + 0.2;
-export const PENGUIN_ENTRY_HALF = PENGUIN_DOOR_HALF;
 
 /** A place on the room's own floor (+X east, +Z south), and which way she faces there (`Player.facing`, degrees). */
 export interface PenguinSpot extends Spot {

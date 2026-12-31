@@ -498,6 +498,13 @@ const DRAWINGS = {
     shape('M10.300 11h3.400L12 13.200z', ORANGE) +
     dot(9.300, 9.700, 0.9) +
     dot(14.700, 9.700, 0.9),
+  /** The Penguin House, wherever it is named. Its outermost shape comes first, for {@link iconWithoutRim}. */
+  penguinHead:
+    shape('M10.600 4.100 9.300 1.500l2.700 1.200 1.900-1.500-.3 2.900c4.900.7 8 4.300 8 9 0 5.300-3.900 9.400-9.600 9.400S2.400 18.400 2.400 13.100c0-4.700 3.200-8.300 8.200-9z', '#3f4f8c') +
+    `<g stroke="none">${shape('M12 9.600C10 6.200 4.600 7.400 4.600 13c0 4.500 3.200 7.300 7.400 7.300s7.400-2.800 7.400-7.300c0-5.600-5.400-6.800-7.400-3.400z', SHINE)}${oval(6.800, 16, 1.500, 1.100, BLOSSOM)}${oval(17.200, 16, 1.500, 1.100, BLOSSOM)}</g>` +
+    dot(8.300, 12.500, 1.500) +
+    dot(15.700, 12.500, 1.500) +
+    `<g stroke-width="1">${shape('M8.800 14.600c2-1.300 4.400-1.300 6.400 0-.6 2.300-1.800 3.500-3.200 3.500s-2.600-1.200-3.200-3.500z', ORANGE)}</g>`,
 } as const satisfies Record<string, string>;
 
 /** The name of a picture in the set. */
@@ -555,12 +562,15 @@ export function iconEl(name: IconName): HTMLElement {
  * paints rather than lays out — a canvas heading, a texture. The `<svg>` needs
  * an explicit pixel size to be drawn at all, which the in-page one gets from CSS.
  */
-export function iconDataUrl(name: IconName, pixels = 96): string {
+export function iconDataUrl(name: IconName, pixels = 96, drawing: string = DRAWINGS[name]): string {
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="${pixels}" height="${pixels}" ` +
-    `stroke="${INK}" stroke-width="${LINE}" stroke-linejoin="round" stroke-linecap="round">${DRAWINGS[name]}</svg>`;
+    `stroke="${INK}" stroke-width="${LINE}" stroke-linejoin="round" stroke-linecap="round">${drawing}</svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
+
+/** A drawing without the line round its first, outermost shape, for the park map, which draws that round every picture alike. */
+export const iconWithoutRim = (name: IconName, pixels: number): string => iconDataUrl(name, pixels, DRAWINGS[name].replace('<path ', '<path stroke="none" '));
 
 const images = new Map<string, HTMLImageElement>();
 

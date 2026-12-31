@@ -1294,6 +1294,11 @@ export class Game {
       const doors = this.world.castleShow.doors;
       if (id === 'building') this.foliageFade.addOccluder({ ...occluder, root: doors.root, setFade: (alpha) => doors.setFade(alpha) });
     }
+    // The Penguin House's igloo comes after the start: it joins when it stands.
+    this.world.penguinHouse.whenStood(() => {
+      const occluder = buildingOccluder(this.world.anchorPlots.getGroup('penguinHouse'));
+      if (occluder) this.foliageFade.addOccluder(occluder);
+    });
     // And the Rail Race station: five flights of stairs 8.5 m high, which she
     // stands behind at their foot whenever the camera sees the tower from
     // outside the park, and climbs behind flight by flight. A part at a time,
@@ -2103,6 +2108,7 @@ export class Game {
       if (stallId === 'castleDoor') return this.world.building.requestAtDoor();
       if (stallId === 'arcadeDoor') return this.world.arcade.requestEnterDoor();
       if (stallId === 'planetariumDoor') return this.world.planetarium.requestEnterDoor();
+      if (stallId === 'penguinHouseDoor') return this.world.penguinHouse.requestEnterDoor();
       // Not rides either: the bottom door of the lift up to each ride's deck
       // (`/skyride-lift`, `/rail-race-lift`).
       if (stallId === 'skyrideLift') return this.world.rideLifts.requestAtLift(this.world.coaster.lifts.entry);

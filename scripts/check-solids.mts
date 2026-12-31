@@ -572,6 +572,7 @@ const DOORS: readonly PortalBand[] = [
   ...world.reptileHouse.doorBands(),
   ...world.arcade.doorBands(),
   ...world.planetarium.doorBands(),
+  ...world.penguinHouse.doorBands(),
 ];
 const throughADoor = (x: number, z: number): boolean => DOORS.some((band) => bandContains(band, x, z));
 /** A band is on her storey when its floor is within this of her feet (a lift alcove on another floor shares the plan). */

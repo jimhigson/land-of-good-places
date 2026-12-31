@@ -9,12 +9,11 @@
  */
 
 /**
- * **Whether it stands in the park.** Not until the park is laid out with its
- * plot: till then only the `/penguin-house` links go in, and nothing in the game
- * speaks of it, its secret's card in the Cute-o-dex included. The layout that
- * places it turns this on.
+ * **Whether it stands in the park.** Without it only the `/penguin-house` links
+ * go in, and nothing in the game speaks of it, its secret's card in the
+ * Cute-o-dex included.
  */
-export const PENGUIN_HOUSE_IN_PARK: boolean = false;
+export const PENGUIN_HOUSE_IN_PARK: boolean = true;
 
 // -------------------------------------------------------------- the outside
 
@@ -34,6 +33,11 @@ export const PENGUIN_DOOR_HALF = 1.5;
 export const PENGUIN_DOOR_HEIGHT = 3.2;
 /** The inner doors, at the back of the tunnel. */
 export const PENGUIN_LEAVES_Z = 4.9;
+
+/** The band in the tunnel that takes her in, building-local z. */
+export const PENGUIN_ENTRY_INNER_Z = PENGUIN_LEAVES_Z + 0.3;
+export const PENGUIN_ENTRY_OUTER_Z = PENGUIN_PORCH_FRONT_Z + 0.2;
+export const PENGUIN_ENTRY_HALF = PENGUIN_DOOR_HALF;
 
 /** How far the building goes on under its own ground line, so none of it hangs over the planet's curve. */
 export const PENGUIN_SKIRT = 0.8;
