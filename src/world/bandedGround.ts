@@ -1,13 +1,12 @@
 import { Color, type MeshToonMaterial } from 'three';
-import { groundLook } from '../art/style/materials';
-import { BRICK_EDGE, type EdgeKind, GRASS_EDGE, PLAIN_EDGE, raggedEdges, SAND_EDGE, SNOW_EDGE, strands } from '../art/style/raggedEdges';
+import { BRICK_EDGE, type EdgeKind, GRASS_EDGE, raggedEdges, SAND_EDGE, SNOW_EDGE, strands } from '../art/style/raggedEdges';
 import { CAMERA_YAW_DEGREES, PATH_KERB_OVERHANG } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { isChristmas } from '../core/season';
 import { DRIFTS, lyingSnow, vec3 } from './lyingSnow';
 
 /**
- * **An experiment: the ground outdoors without a painted texture anywhere** (Jim, 31 December 2026: *"textures on the ground
+ * **The ground outdoors, without a painted texture anywhere** (Jim, 31 December 2026: *"textures on the ground
  * would be replaced with shaders that suggest texture on the boundaries instead"*).
  *
  * A ground has a few flat colours, dark to light, and every point of it is one of them. Which one is a single number: the
@@ -17,7 +16,6 @@ import { DRIFTS, lyingSnow, vec3 } from './lyingSnow';
  * few tufts stand about on the lawn in the next colour down, and a path's kerb is a row of bricks.
  */
 const f = (n: number): string => n.toFixed(4);
-const ragged = groundLook === 'grass';
 
 /** The painted light, as a share of plain grass, that is the edge of the two darkest greens, and from each edge to the next. */
 const PAINT = { from: 0.66, apart: 0.133 } as const;
@@ -108,12 +106,11 @@ function ownTones(material: MeshToonMaterial, name: string, declare: string, swa
     shader.uniforms['lyingSnow'] = lyingSnow;
     shader.fragmentShader = swap(shader.fragmentShader).replace('#include <gradientmap_pars_fragment>', `#include <gradientmap_pars_fragment>\n${declare}`);
   };
-  material.customProgramCacheKey = () => `${key} tones ${name} ${ragged}`;
+  material.customProgramCacheKey = () => `${key} tones ${name}`;
 }
 
 /** The lawn's `material`, drawn in the world's own space, whose vertex colours are `plain` where nothing shades it. `tileMetres` is what `mowsLawn` measures by. Call it last. */
 export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain: Readonly<Color>): void {
-  if (groundLook === 'blended') return;
   const christmas = isChristmas();
   ownTones(material, `lawn ${christmas}`, (christmas ? '' : DRIFTS) + LAWN(christmas), (fragment) =>
     fragment
@@ -125,7 +122,7 @@ export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain:
           float across = edgeAt.z / ${f(MOWN.wide)}, pixel = max(fwidth(across), 1e-5), at = shifted(across), side = floor(at + 0.5);
           lawnStripe = (mod(side, 2.0) * 2.0 - 1.0) * clamp((at - side) / pixel, -1.0, 1.0) * smoothstep(0.16, 0.06, pixel) * clamp(shifted(mownIn) / max(fwidth(mownIn), 1e-5), 0.0, 1.0);
         }`}
-        lawnTuft = ${ragged && !christmas ? 'tuftAt(edgePlace) * step(lawnSnow, 0.0)' : '0.0'};`,
+        lawnTuft = ${!christmas ? 'tuftAt(edgePlace) * step(lawnSnow, 0.0)' : '0.0'};`,
       )
       .replace(
         '#include <map_fragment>',
@@ -137,7 +134,7 @@ export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain:
       // The mown lawn is a colour up from the rest.
       .replace(/diffuseColor\.rgb = mix\(diffuseColor\.rgb, vec3\([^)]*\), clamp\(0\.5 - outside \/ fwidth\(outside\), 0\.0, 1\.0\)\);/, 'lawnPaint += step(shifted(outside), 0.0);'),
   );
-  const kind = !ragged ? PLAIN_EDGE : christmas ? SNOW_EDGE : GRASS_EDGE;
+  const kind = christmas ? SNOW_EDGE : GRASS_EDGE;
   if (!christmas) {
     const before = material.onBeforeCompile;
     material.onBeforeCompile = (shader, renderer) => {
@@ -147,7 +144,7 @@ export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain:
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nmownIn = mown;');
     };
   }
-  raggedEdges(material, { at: UP_SCREEN, kind, ...(ragged && !christmas ? { over: { kind: SNOW_EDGE, share: 'step(0.0, lawnSnow)' } } : {}), rows: 0.17 });
+  raggedEdges(material, { at: UP_SCREEN, kind, ...(!christmas ? { over: { kind: SNOW_EDGE, share: 'step(0.0, lawnSnow)' } } : {}), rows: 0.17 });
 }
 
 /** Shorter blades than the lawn's, for a kerb to have standing over it. */
@@ -157,8 +154,7 @@ const KERB_BRICK = 0.36;
 
 /** A path, its kerb (`verge` where grass leans in over its outer edge, whose `uv.x` is 0 there and 1 at the paving), or gravel. */
 export function grainsGround<T extends MeshToonMaterial>(material: T, of: 'path' | 'kerb' | 'verge' | 'gravel'): T {
-  if (groundLook === 'blended') return material;
-  const verge = of === 'verge' && ragged;
+  const verge = of === 'verge';
   // three only hands on the `uv` of a material with a map, unless told.
   if (verge) material.defines = { ...material.defines, USE_UV: '' };
   ownTones(material, of, SHARED, (fragment) =>
@@ -176,13 +172,13 @@ export function grainsGround<T extends MeshToonMaterial>(material: T, of: 'path'
       // From here on it is stone, not the grass that leans in over it.
       edgeShift = vec2(0.0);
       edgeHeight = mix(1.0, stoneHigh(min(min(along, ${f(KERB_BRICK)} - along), vUv.x * ${f(PATH_KERB_OVERHANG)}) / ${f(KERB_BRICK)}), smoothstep(5.0, 9.0, ${f(KERB_BRICK)} / edgePixel));` : ''}
-      ${of === 'gravel' && ragged ? `diffuseColor.rgb = mix(diffuseColor.rgb, ${vec3(new Color(PALETTE.stoneGreyDeep))}, pebbleAt(edgePlace, 0.24, 0.75));` : ''}
+      ${of === 'gravel' ? `diffuseColor.rgb = mix(diffuseColor.rgb, ${vec3(new Color(PALETTE.stoneGreyDeep))}, pebbleAt(edgePlace, 0.24, 0.75));` : ''}
       groundOwn = diffuseColor.rgb;
       // Snow fills the gaps between the stones.
       if (groundSnow > 0.0) edgeHeight = 1.0;`,
     ),
   );
-  const kind = !ragged ? PLAIN_EDGE : verge ? (isChristmas() ? SNOW_EDGE : VERGE_EDGE) : of === 'gravel' ? SAND_EDGE : BRICK_EDGE;
-  raggedEdges(material, { at: verge ? UP_SCREEN : 'edgeAt.xz', kind, ...(verge ? { stones: true } : {}), ...(of === 'path' && ragged ? { over: { kind: SNOW_EDGE, share: 'step(0.0, groundSnow)' } } : {}), rows: 0.17 });
+  const kind = verge ? (isChristmas() ? SNOW_EDGE : VERGE_EDGE) : of === 'gravel' ? SAND_EDGE : BRICK_EDGE;
+  raggedEdges(material, { at: verge ? UP_SCREEN : 'edgeAt.xz', kind, ...(verge ? { stones: true } : {}), ...(of === 'path' ? { over: { kind: SNOW_EDGE, share: 'step(0.0, groundSnow)' } } : {}), rows: 0.17 });
   return material;
 }

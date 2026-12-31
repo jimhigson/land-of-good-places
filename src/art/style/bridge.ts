@@ -11,8 +11,6 @@
  */
 export { PALETTE, hexToCss, type PaletteKey } from '../../core/palette';
 export {
-  grassTexture,
-  pathTexture,
   pinkStoneTexture,
   woodTexture,
   nameLabelTexture,

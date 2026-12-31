@@ -1,12 +1,11 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, type MeshToonMaterial, Vector3 } from 'three';
 import { PATH_KERB_LIFT, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
 import { PALETTE } from '../core/palette';
-import { pathTexture } from '../core/textures';
 import { grainsGround } from './bandedGround';
 import { terrainHeight, terrainNormal, upAt } from './terrain';
 import { LATTICE_PITCH } from './hills';
-import { laidOnGround, withoutInk } from '../core/inkLook';
-import { groundLook, groundMaterial } from '../art/style/materials';
+import { withoutInk } from '../core/inkLook';
+import { groundMaterial } from '../art/style/materials';
 
 /**
  * **What a park path is made of — the one owner.**
@@ -23,7 +22,7 @@ import { groundLook, groundMaterial } from '../art/style/materials';
  * like cannot ask it without paying for, and re-ordering, the park's
  * generation. `Entrance.ts` is precisely such a caller and already avoids that
  * module by name (it reads `paving.ts` rather than `pathGraph.ts` for the same
- * reason). This file imports the terrain, the palette and a texture, and solves
+ * reason). This file imports the terrain, and the palette, and solves
  * nothing.
  *
  * The lifts themselves stay in `core/constants.ts`, which already owns them.
@@ -31,18 +30,16 @@ import { groundLook, groundMaterial } from '../art/style/materials';
 
 /** The sandy walking surface. */
 export function pathSurfaceMaterial(): MeshToonMaterial {
-  const flat = groundLook !== 'blended';
-  return linedPath(grainsGround(groundMaterial(flat ? PALETTE.pathSand : 0xffffff, { ...(flat ? {} : { map: pathTexture(1) }), polygonOffset: -2 }), 'path'), 'path');
+  return linedPath(grainsGround(groundMaterial(PALETTE.pathSand, { polygonOffset: -2 }), 'path'));
 }
 
 /** The cream border that frames it, drawn a touch lower and a touch wider. `overgrown` if its `uv` is laid as `addRibbonKerb`'s, 0 at the outer edge: grass can lean over it. */
 export function pathKerbMaterial(overgrown = false): MeshToonMaterial {
-  return linedPath(grainsGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 }), overgrown ? 'verge' : 'kerb'), 'kerb');
+  return linedPath(grainsGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 }), overgrown ? 'verge' : 'kerb'));
 }
 
 /** A black line down a path's side, but not where blades of grass lean over it: the line would run straight through them. */
-const linedPath = (material: MeshToonMaterial, as: 'path' | 'kerb'): MeshToonMaterial =>
-  groundLook === 'grass' ? withoutInk(material, 'ground') : laidOnGround(material, as);
+const linedPath = (material: MeshToonMaterial): MeshToonMaterial => withoutInk(material, 'ground');
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */
 const SLIVER_WIDTH = 1e-3;

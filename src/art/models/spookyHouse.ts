@@ -2,7 +2,7 @@ import { modelBytes } from '../../core/modelFile';
 import { Group, Mesh } from 'three';
 import spookyHouseUrl from '../assets/spookyHouse.glb?url';
 import { readGlbParts, type GlbPart } from '../style/glb';
-import { addOutline, disposeTree, groundLook, solid, toonMaterial } from '../style/materials';
+import { addOutline, disposeTree, solid, toonMaterial } from '../style/materials';
 import { raggedEdges, SLATE_EDGE } from '../style/raggedEdges';
 import { visibleBounds } from '../style/measure';
 import { PALETTE } from '../../core/palette';
@@ -112,7 +112,7 @@ function houseMesh(name: string): Mesh {
     part.geometry,
     toonMaterial(style.colour, style.glow ? { emissive: style.colour, emissiveIntensity: 0.7 } : {}),
   );
-  if (style.slates && groundLook === 'grass') raggedEdges(mesh.material, { on: 'slopes', kind: SLATE_EDGE });
+  if (style.slates) raggedEdges(mesh.material, { on: 'slopes', kind: SLATE_EDGE });
   mesh.name = name;
   // Every node is authored in the house's own frame with its placement baked
   // in — `spooky_house_export.py` asserts no node carries a transform.

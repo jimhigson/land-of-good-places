@@ -74,8 +74,6 @@ const SKIRTS = 0.4;
 /** Metres from the lamp it is half gone, and where it ends. */
 const HALF_GONE = 4;
 const SPILL_ENDS = [9, 6] as const;
-/** Metres from the lamp the shadows in it go: past the fountain's wall, and not to the statue. */
-const SPILL_SHADES = 7.4;
 /** Metres before a lamp that {@link StatueLights.beforeIt} is. */
 const BEFORE = 2.4;
 /** Metres from the fountain's middle within which there is none, and where it is whole: inside the wall it lights. */
@@ -207,7 +205,7 @@ export class StatueLights {
 
   /** What each throws on the ground and on whoever is by it, for {@link BulbLight}'s picture. */
   get spills(): Spill[] {
-    return this.lamps.map((lamp) => ({ at: lamp.at, way: lamp.way, falls: (x, z) => falls(lamp, this.centre, x, z), reach: SPILL_ENDS[0], shades: SPILL_SHADES }));
+    return this.lamps.map((lamp) => ({ at: lamp.at, way: lamp.way, falls: (x, z) => falls(lamp, this.centre, x, z), reach: SPILL_ENDS[0] }));
   }
 
   /** In a lamp's light, and the bearing that turns her half to it and half to the camera; `null` if there is no lamp. For `/statue`. */
