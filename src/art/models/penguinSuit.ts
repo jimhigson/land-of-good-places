@@ -91,9 +91,9 @@ let hoodLook: CapLook | null = null;
 /** White all round her face, and over it the penguin's own eyes. */
 function hoodPicture(): MeshToonMaterial {
   return picture((ctx, oval) => {
-    oval(128, 217, 112, 98, '#fffdf7');
+    oval(128, 217, 104, 92, '#fffdf7');
     for (const s of [-1, 1]) {
-      oval(128 + s * 36, 112, 40, 40, '#fffdf7', s * -0.18);
+      oval(128 + s * 36, 112, 37, 38, '#fffdf7', s * -0.18);
       oval(128 + s * 38, 104, 11, 15, '#1d2136');
       oval(128 + s * 38 + 4, 97, 4, 5, '#ffffff');
     }
