@@ -2,6 +2,7 @@ import { Color, Object3D, Vector3, type Mesh, type MeshToonMaterial } from 'thre
 import { LivePool } from '../parkWater/LivePool';
 import type { SharedUniforms, WaterSurroundings } from '../parkWater/ParkWater';
 import type { Penguins } from './Penguins';
+import { mirrorRime, RIME_FROM } from './rime';
 import { inWater, POOL, POOL_WATER, SHEET, type Spot } from './layout';
 
 /** Round all of the water, metres, in the picture's frame. */
@@ -19,6 +20,8 @@ const EDGE = {
 const MIDDLE = { x: (EDGE.left + EDGE.right) / 2, z: (EDGE.back + EDGE.front) / 2 };
 /** Its ripples are measured from here. */
 export const WATER_MIDDLE: Spot = MIDDLE;
+/** All that the water lies in. */
+export const WATER_BOX = { ...MIDDLE, halfX: (EDGE.right - EDGE.left) / 2, halfZ: (EDGE.front - EDGE.back) / 2 } as const;
 
 /** What is over the water where nothing else is: the igloo's snow. */
 const OVER = { uTopColour: new Color(0xb7dcf2), uBottomColour: new Color(0x86bfe2), uHorizonColour: new Color(0x74b2da) };
@@ -42,8 +45,8 @@ export class HallWater extends LivePool {
       frame,
       level: -POOL.water,
       shape: {
-        halfX: (EDGE.right - EDGE.left) / 2,
-        halfZ: (EDGE.front - EDGE.back) / 2,
+        halfX: WATER_BOX.halfX,
+        halfZ: WATER_BOX.halfZ,
         square: 0.2,
         has: (x, z) => inWater(x + MIDDLE.x, z + MIDDLE.z),
         outline: EDGES.map(({ x, z }) => [x - MIDDLE.x, z - MIDDLE.z] as const),
@@ -52,6 +55,7 @@ export class HallWater extends LivePool {
       relief: 1.2,
       gloss: 0.88,
       deep: { tint: [0.47, 0.71, 0.89], contrast: 1.6 },
+      rime: { picture: mirrorRime(WATER_BOX), ...RIME_FROM, colours: [new Color(0xa9d3ee), new Color(0xd3e6f5)] },
       stir: 0.25,
       sharp: 4,
       most: 150,
