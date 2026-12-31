@@ -47,7 +47,7 @@ try {
   // A lamp is yellow, glass is blue: by night, and by day less so.
   const lit = (all: readonly number[][]): boolean[] => all.map(([r, , b]) => r! > b!);
   const night = await look(3, 0.9, 1, 0.8);
-  const late = await look(4, 0.15, 1, 0.8);
+  const late = await look(4, 0.13, 1, 0.8);
   const share = (all: readonly boolean[]): number => all.filter(Boolean).length / all.length;
   // By day the same windows, by night's light, to know which are lit, then by day's.
   const byDay = lit(await look(3, 0.5, 1, 0.8));

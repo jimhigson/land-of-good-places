@@ -8,7 +8,7 @@ import { PALETTE } from '../../core/palette';
  * intervals, not all on all the time, and also make the lights being on more
  * obvious at night than in the day"*.
  *
- * Each window has a while of its own, 48 s to 6 minutes, and at the end of each
+ * Each window has a while of its own, 72 s to 8 minutes, and at the end of each
  * it chooses again; it is lit if its choice is under the share lit at that hour.
  * All of it is a function of the park's clock and the window's number, worked out
  * in the windows' own shader: nothing is counted or remembered, and a stopped
@@ -21,12 +21,12 @@ const now = { value: new Vector3() };
 const AROUND = 64;
 
 /** The hours, as shares of a day: lights come on through the evening, go off as people go to bed, and the last at dawn. */
-const EVENING = [0.7, 0.86] as const;
+const EVENING = [0.64, 0.9] as const;
 /** Past midnight. */
-const BEDTIME = [0.9, 1.12] as const;
-const DAWN = [0.17, 0.3] as const;
+const BEDTIME = [0.9, 1.14] as const;
+const DAWN = [0.14, 0.34] as const;
 const DAY = 0.1;
-const NIGHT = 0.62;
+const NIGHT = 0.6;
 const LATE = 0.4;
 
 const past = ([from, to]: readonly [number, number], time: number): number => clamp01((time - from) / (to - from));
@@ -60,7 +60,7 @@ export function lightsTowerWindows({ geometry, material }: Mesh<BufferGeometry, 
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${CHOOSES}`).replace(
       '#include <begin_vertex>',
       /* glsl */ `#include <begin_vertex>
-      float whiles = floor(mix(32.0, 240.0, pow(chance(pane, 0.5), 3.0)));
+      float whiles = floor(mix(24.0, 160.0, pow(chance(pane, 0.5), 3.0)));
       float turn = mod(floor(towerNow.x * whiles / ${AROUND}.0 + chance(pane, 1.5)), whiles);
       paneLit = vec2(step(chance(pane, turn + 2.0), towerNow.y), chance(pane, 0.7));
       paneUp = position.y;`,
