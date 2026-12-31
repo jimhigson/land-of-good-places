@@ -70,7 +70,7 @@ export class PenguinStall {
 
   /** As drawn, each. */
   makeSolid(physics: Physics): void {
-    this.root.updateMatrixWorld(true);
+    this.root.updateWorldMatrix(true, true);
     physics.solid(this.stall, 'mesh', 'penguin house stall');
     for (const part of [this.keeper.root, this.suit, this.paints]) physics.solid(part, 'hull', 'penguin house stall');
   }

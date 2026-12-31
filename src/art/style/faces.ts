@@ -1213,7 +1213,7 @@ export function hostToAuthoredPercent(u: number, v: number, host: Required<FaceW
 const PENGUIN_FACE_PAINT = /* @__PURE__ */ chunkPart<typeof PenguinArt>('the penguin face paint', 'src/art/assets/facePaintPenguin.ts', () => import('../assets/facePaintPenguin'));
 
 /** What `design` is drawn with that is not here yet, or `null`: load it before it is painted on. */
-export const facePaintToCome = (design: FacePaintDesign | null): LazyPart<unknown> | null => (design === 'penguin' && PENGUIN_FACE_PAINT.loaded === null ? PENGUIN_FACE_PAINT : null);
+export const facePaintToCome = (design: string | null): LazyPart<unknown> | null => (design === 'penguin' && PENGUIN_FACE_PAINT.loaded === null ? PENGUIN_FACE_PAINT : null);
 
 function artFor(design: FacePaintDesign): FacePaintArt {
   const art = design === 'penguin' ? PENGUIN_FACE_PAINT.loaded?.PENGUIN_ART : FACE_PAINT_ART[design];

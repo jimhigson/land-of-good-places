@@ -10,6 +10,7 @@ import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
 import type { PenguinPlace } from './world/penguinHouse/PenguinHouse';
+import { facePaintToCome } from './art/style/faces';
 import { FEED_SPOT, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT } from './world/penguinHouse/layout';
 import { STALL_SPOT } from './world/penguinHouse/stallPlan';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
@@ -1949,6 +1950,7 @@ async function finishLaunch(
     // the first frame wherever it is (`art/models/petClothes.ts`' `PET_CLOTHES`).
     ...(ownsPetClothes(gameStore.get().inventory) ? [PET_CLOTHES] : []),
     ...(gameStore.get().player.glassesKind ? [GLASSES_GLB] : []),
+    ...[facePaintToCome(gameStore.get().player.facePaint)].filter((part) => part !== null),
   ]);
   const [GameClass] = await Promise.all([
     loadGame(),

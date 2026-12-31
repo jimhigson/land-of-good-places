@@ -560,6 +560,9 @@ const SCENE_ONLY_TABS: ReadonlySet<TabId> = new Set<TabId>(['look']);
  */
 const HAT_EXCLUSIVE_HAIR_STYLES: ReadonlySet<HairStyle> = new Set<HairStyle>(['mohican']);
 
+/** Whether `hatId` goes on over hair like that: a whole outfit's hood takes in any of it. */
+const goesOver = (style: HairStyle, hatId: string | null): boolean => !HAT_EXCLUSIVE_HAIR_STYLES.has(style) || (hatId !== null && shopItem(hatId)?.outfit !== undefined);
+
 /**
  * The player's current look, if she already has one — read fresh every time
  * this screen is built, so the constructor can seed every field from it
@@ -766,7 +769,7 @@ export class CharacterCreation {
     // `/wardrobe?hat=bobble`: that hat on, to look at.
     const linked = this.inScene ? shopItem(`hat.${new URLSearchParams(location.search).get('hat')}`) : null;
     const resolvedHatId = linked?.id ?? (current ? current.hatId : DEFAULT_HAT_ID);
-    if (HAT_EXCLUSIVE_HAIR_STYLES.has(this.hairStyle)) {
+    if (!goesOver(this.hairStyle, resolvedHatId)) {
       this.hatId = null;
       this.hatIdBeforeExclusiveHair = resolvedHatId;
     } else {
@@ -1173,7 +1176,7 @@ export class CharacterCreation {
         // shown then immediately hidden, on a reopened screen that starts
         // already on one (`this.hairStyle` is seeded above, before this loop
         // runs).
-        button.hidden = HAT_EXCLUSIVE_HAIR_STYLES.has(this.hairStyle);
+        button.hidden = this.hatOptions().length === 0;
       }
     }
     this.hatPanel = panels.hat;
@@ -1674,7 +1677,15 @@ export class CharacterCreation {
    * as "bare-headed" perfectly happily — the mechanism already existed for
    * the Mohican case, this only adds a second, deliberate way to reach it.
    */
+  /** The hats she may choose from: every one, and in her wardrobe any whole outfit she has; over a style no hat goes on, only that. */
+  private hatOptions(): readonly ShopItem[] {
+    const hers = this.wardrobe ? gameStore.get().inventory.map(({ id }) => shopItem(id)) : [];
+    const outfits = [...new Set(hers)].filter((item) => item !== null && item.outfit !== undefined) as ShopItem[];
+    return [...HAT_OPTIONS, ...outfits].filter(({ id }) => goesOver(this.hairStyle, id));
+  }
+
   private buildHatSections(): HTMLElement[] {
+    const hats = this.hatOptions();
     // A row of colours for each hat that has a choice of them, and hers shown.
     const colours = new Map(
       HAT_OPTIONS.flatMap(({ id, ownColour }) => {
@@ -1696,12 +1707,12 @@ export class CharacterCreation {
     const section = this.buildCardSection(
       // In the wardrobe it is simply the hat she puts on, not one to start with.
       this.wardrobe ? 'Hat' : 'Starting hat',
-      HAT_OPTIONS,
+      hats,
       this.hatId ?? '',
       (item) => {
         this.hatId = item.id;
         showColours();
-        this.refreshPreview('head');
+        this.refreshPreview(item.outfit ? 'all' : 'head');
       },
       {
         icon: NO_HAT_GLYPH,
@@ -1727,7 +1738,7 @@ export class CharacterCreation {
     }
     // Each hat in the colour she chose for it.
     section.querySelectorAll<HTMLElement>('.charcreate-row .row-icon').forEach((slot, nth) => {
-      const item = HAT_OPTIONS[nth - 1];
+      const item = hats[nth - 1];
       if (!item || item.ownColour === undefined) return;
       const picture = (): IconThing => ({ kind: 'item', item, colour: this.hatColours[item.id] ?? null });
       this.pictures.set(`hat:${item.id}`, { slot, fallback: item.icon, picture, key: '' });
@@ -1779,12 +1790,14 @@ export class CharacterCreation {
     // first, touch the preview last.
     const isExclusive = HAT_EXCLUSIVE_HAIR_STYLES.has(style);
     if (isExclusive !== wasExclusive) {
-      this.hatTabButton.hidden = isExclusive;
+      this.hatTabButton.hidden = this.hatOptions().length === 0;
 
       if (isExclusive) {
-        this.hatIdBeforeExclusiveHair = this.hatId;
-        this.hatId = null;
-      } else {
+        if (!goesOver(style, this.hatId)) {
+          this.hatIdBeforeExclusiveHair = this.hatId;
+          this.hatId = null;
+        }
+      } else if (this.hatId === null) {
         // `!== undefined`, not `??`: `hatIdBeforeExclusiveHair` being `null`
         // is itself a real, stashed answer since the Hat tab's own "No hat"
         // card landed — she may have entered the exclusive style already
@@ -1795,16 +1808,13 @@ export class CharacterCreation {
         // falls back to {@link DEFAULT_HAT_ID}.
         this.hatId = this.hatIdBeforeExclusiveHair !== undefined ? this.hatIdBeforeExclusiveHair : DEFAULT_HAT_ID;
         this.hatIdBeforeExclusiveHair = undefined;
-        // Only the card grid's *content* needs rebuilding — which card shows
-        // selected. The panel's own visibility is untouched here on purpose:
-        // she is on the Hair tab making this change, the Hat tab cannot be
-        // the active one (its button was hidden the whole time she could
-        // have picked an exclusive style), and `selectTab` alone decides
-        // when a panel is shown, the moment she actually taps its
-        // now-visible button.
-        this.hatPanel.replaceChildren(...this.buildHatSections());
-        if (this.inScene) this.loopRows('hat', this.hatPanel);
       }
+      // Only the card grid's *content* needs rebuilding — which cards there
+      // are and which shows selected. The panel's own visibility is untouched
+      // here on purpose: she is on the Hair tab making this change, and
+      // `selectTab` alone decides when a panel is shown.
+      this.hatPanel.replaceChildren(...this.buildHatSections());
+      if (this.inScene) this.loopRows('hat', this.hatPanel);
     }
 
     this.refreshPreview('hair');

@@ -42,7 +42,9 @@ import {
   drawFacePaint,
   FACE_FILL_INSET,
   FACE_PAINT_AUTHORED,
-  FACE_PAINT_DESIGNS,
+  FACE_PAINT_INFO,
+  facePaintToCome,
+  type FacePaintDesign,
   isBakedFaceMesh,
   type FacePaintOptions,
 } from '../src/art/style/faces.ts';
@@ -52,6 +54,9 @@ type FaceSpan = { spreadX: number; spreadY: number; tilt: number };
 
 /** How far the UV under a ray hit may sit from where the feature was painted. */
 const UV_TOLERANCE = 0.02;
+
+// The one design that comes late.
+await facePaintToCome('penguin')?.load();
 
 const failures: string[] = [];
 const notes: string[] = [];
@@ -267,7 +272,7 @@ function checkFacePaintPlacement(): void {
   ];
 
   /** The canvas coordinates a design really draws at, the context's own transform folded in. */
-  const capture = (design: (typeof FACE_PAINT_DESIGNS)[number], w: FaceSpan): [number, number][] => {
+  const capture = (design: FacePaintDesign, w: FaceSpan): [number, number][] => {
     const points: [number, number][] = [];
     let tx = 0;
     let ty = 0;
@@ -291,7 +296,8 @@ function checkFacePaintPlacement(): void {
 
   let worst = 0;
   let measured = 0;
-  for (const design of FACE_PAINT_DESIGNS) {
+  const designs = Object.keys(FACE_PAINT_INFO) as FacePaintDesign[];
+  for (const design of designs) {
     const before = capture(design, AUTHORED);
     if (before.length === 0) failures.push(`face paint '${design}': recorded no points at all — this check is measuring nothing`);
     for (const [label, host] of hosts) {
@@ -315,7 +321,7 @@ function checkFacePaintPlacement(): void {
       `FACE_PAINT_AUTHORED in faces.ts.`,
   );
   notes.push(
-    `  face paint: all ${FACE_PAINT_DESIGNS.length} designs land within ${worst.toFixed(4)} mm of where they were authored ` +
+    `  face paint: all ${designs.length} designs land within ${worst.toFixed(4)} mm of where they were authored ` +
       `(${measured} points, on ${hosts.length} windows)`,
   );
 }

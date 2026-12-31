@@ -16,7 +16,9 @@ import { Physics } from '../src/physics/Physics.ts';
 import { FeedingGame } from '../src/world/penguinHouse/feedingGame.ts';
 import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SLIDE_TOP_SPOT, fenceZ, gripAt, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
 import type { Penguin } from '../src/world/penguinHouse/Penguins.ts';
-import { furnishPenguinRoom, IceSlide, Penguins } from '../src/world/penguinHouse/room.ts';
+import { PAINT_SPOT, STALL_KEEPER, SUIT_SPOT, SUIT_STAND, stallToPicture } from '../src/world/penguinHouse/stallPlan.ts';
+import { PENGUIN_SUIT } from '../src/world/penguinHouse/suit.ts';
+import { furnishPenguinRoom, IceSlide, Penguins, PenguinStall } from '../src/world/penguinHouse/room.ts';
 
 let failures = 0;
 const say = (ok: boolean, line: string): void => {
@@ -27,7 +29,12 @@ const say = (ok: boolean, line: string): void => {
 const physics = new Physics();
 const roomRoot = new Group();
 roomRoot.position.set(PENGUIN_ORIGIN_X, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z);
-furnishPenguinRoom({ roomRoot, physics });
+const { picture } = furnishPenguinRoom({ roomRoot, physics });
+await PENGUIN_SUIT.load();
+let painted = 0;
+const stall = new PenguinStall(() => (painted += 1));
+picture.add(stall.root);
+stall.makeSolid(physics);
 roomRoot.updateMatrixWorld(true);
 const penguins = new Penguins(physics);
 physics.step(1 / 60);
@@ -186,6 +193,52 @@ console.log('Gliding');
   const glide = run(inside, door, 7 - 2.7, true, 60, true);
   const left = Math.hypot(spot().x, spot().z);
   say(left < PENGUIN_ROOM_RADIUS - 1.5, `sprinting at the door and letting go ${glide.toFixed(2)} m of glide leaves her ${(PENGUIN_ROOM_RADIUS - left).toFixed(2)} m inside the wall`);
+
+  // ---------------------------------------------------------------- the stall
+  console.log('The stall');
+  {
+    const counter = { x: -0.66, z: 0.5 };
+    const into: string[] = [];
+    let ways = 0;
+    for (const [what, at, near] of [['the counter', counter, 0.35], ['the suit', SUIT_STAND, 0.3], ['the keeper', STALL_KEEPER, 0.3]] as const) {
+      const mid = stallToPicture(at);
+      for (let k = 0; k < 16; k += 1) {
+        const [s, c] = [Math.sin((k * Math.PI) / 8), Math.cos((k * Math.PI) / 8)];
+        const from = world(mid.x + s * 4, mid.z + c * 4);
+        const inward = toRoom(-s, -c);
+        const ground = physics.groundBelow(from.x, PENGUIN_FLOOR_Y + 1, from.z, 3);
+        if (!ground || Math.hypot(mid.x + s * 4, mid.z + c * 4) > PENGUIN_ROOM_RADIUS - 1 || mid.z + c * 4 < fenceZ(mid.x + s * 4) + 0.6) continue;
+        ways += 1;
+        her.put(new Vector3(from.x, ground.y + 0.05, from.z));
+        let closest = Infinity;
+        for (let i = 0; i < 120; i += 1) {
+          player.grip = 1;
+          her.push(1 / 40, inward.x, inward.z);
+          physics.step(1 / 40);
+          closest = Math.min(closest, Math.hypot(spot().x - mid.x, spot().z - mid.z));
+        }
+        if (closest < near) into.push(`${what} from ${((k * 180) / 8).toFixed(0)} degrees (${closest.toFixed(2)} m, up ${(player.position.y - PENGUIN_FLOOR_Y).toFixed(2)})`);
+      }
+    }
+    say(ways > 20 && into.length === 0, `walked at from ${ways} sides, nobody gets inside it: ${into.join(', ') || 'none'}`);
+    for (const spotOf of [PAINT_SPOT, SUIT_SPOT]) {
+      const at = { x: PENGUIN_ORIGIN_X + spotOf.x, z: PENGUIN_ORIGIN_Z + spotOf.z };
+      const stands = her.insides.body.standingSpot(at.x, PENGUIN_FLOOR_Y, at.z, 0.4);
+      const reached = stall.zones.some(({ standX, standZ, standRadius }) => Math.hypot(at.x - standX, at.z - standZ) < standRadius);
+      say(stands !== null && reached, `she can stand before ${spotOf.what}, and is offered it there`);
+    }
+    const [suitZone, paintZone] = stall.zones;
+    const press = (): string => {
+      const [action] = suitZone!.actions();
+      quietly(() => action?.run());
+      return action?.label ?? 'nothing';
+    };
+    const worn = (): boolean => gameStore.get().inventory.some(({ id, uid }) => id === 'hat.penguinSuit' && uid === gameStore.get().wornHatUid);
+    const did = [press(), worn(), press(), worn(), press(), worn()];
+    say(did.filter((_, i) => i % 2).join() === 'true,false,true' && gameStore.get().inventory.filter(({ id }) => id === 'hat.penguinSuit').length === 1, `collected it is on her, then off, then on again, and she has one: ${did.join(', ')}`);
+    paintZone!.actions()[0]!.run();
+    say(painted === 1, 'and the paints ask what to paint');
+  }
 
   // ------------------------------------------------------------- never stuck
   console.log('Never stuck');
