@@ -15,6 +15,7 @@ import { PENGUIN_SUIT_ITEM as SUIT } from '../building/shops/catalogue';
 import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone, type ZoneAction } from '../interact';
 import { KeeperFace } from '../KeeperFaces';
+import { PENGUIN_HOUSE_IN_PARK } from './dimensions';
 import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, STALL, toRoom, type PenguinSpot, type Spot } from './layout';
 import { COUNTER_TOP, PAINT_POTS, PAINT_SPOT, SHOW_HEAD, STALL_KEEPER, stallToPicture, SUIT_SPOT, SUIT_STAND } from './stallPlan';
 import { PENGUIN_SUIT } from './suit';
@@ -122,7 +123,7 @@ function suitActions(): readonly ZoneAction[] {
   const hers = inventory.filter(({ id }) => id === SUIT.id);
   const wear = (uid: string | null): void => {
     gameStore.setWornHat(uid);
-    if (uid) gameStore.tellAgain(SUIT.id);
+    if (uid && PENGUIN_HOUSE_IN_PARK) gameStore.tellAgain(SUIT.id);
     playOpenChime();
   };
   if (hers.some(({ uid }) => uid === wornHatUid)) return press('Take off', () => wear(null), 'bag');
@@ -132,9 +133,13 @@ function suitActions(): readonly ZoneAction[] {
   if (moneyIsFinite && money < SUIT.price) return [];
   return pressAction(`${words.verb} the ${SUIT.displayName}!${words.showPrice ? ` ${SUIT.price}` : ''}`, () => {
     const { id, kind, displayName, icon, category, shopId, price, carryable } = SUIT;
-    const bought = gameStore.buy({ id, kind, displayName, icon, category, shopId, price, carryable });
-    if (bought.outcome !== 'kept') return;
-    gameStore.setWornHat(bought.item.uid);
+    const buy = (): void => {
+      const bought = gameStore.buy({ id, kind, displayName, icon, category, shopId, price, carryable });
+      if (bought.outcome === 'kept') gameStore.setWornHat(bought.item.uid);
+    };
+    // Until the house stands in the park, the Cute-o-dex has no space to open at.
+    if (PENGUIN_HOUSE_IN_PARK) buy();
+    else gameStore.quietly(buy);
     playPurchaseChime();
   }, SUIT.icon, { kind: 'item', item: SUIT });
 }

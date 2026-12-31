@@ -66,7 +66,9 @@ export interface HatWearer {
   readonly leftLeg: Object3D;
   readonly rightLeg: Object3D;
   readonly hatAnchor: Object3D;
-  /** Her hair stands where a hat would: she wears none, and of a whole outfit all but its hood. */
+  /** Her hair, every part of it. */
+  readonly hairParts: readonly { readonly mesh: Object3D }[];
+  /** Her hair stands where a hat would: she wears none, but a hood takes it all in. */
   readonly hairHidesHat: boolean;
 }
 
@@ -154,8 +156,8 @@ export function dressKid(kid: KidHandle, dressing: KidDressing, keychainPivot: G
   // the thing that hides any more, see `art/models/hair.ts`'s
   // `HairPart.hideUnderHat`.
   const hat = shopItem(dressing.hatId);
-  const { body, hatAnchor, hairHidesHat } = kid;
-  const hatOn = hat && kid.limbs ? putHatOn({ ...kid.limbs, body, hatAnchor, hairHidesHat }, hat, dressing.hatColour) : null;
+  const { body, hatAnchor, hairParts, hairHidesHat } = kid;
+  const hatOn = hat && kid.limbs ? putHatOn({ ...kid.limbs, body, hatAnchor, hairParts, hairHidesHat }, hat, dressing.hatColour) : null;
   // Same courtesy `entities/WornHat.ts` does in the park: tell the model a
   // hat's attachment just changed, so its measured height re-checks. Not
   // "is a hat worn" any more — see `KidHandle.setHatWorn`'s doc comment.

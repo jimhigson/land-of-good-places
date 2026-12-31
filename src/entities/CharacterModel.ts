@@ -62,6 +62,11 @@ export class CharacterModel {
     return this.kid.hairHidesHat;
   }
 
+  /** Her hair, for a hood to go over. */
+  get hairParts(): KidHandle['hairParts'] {
+    return this.kid.hairParts;
+  }
+
   /** Resting height of the head pivot, in metres. The animator nudges around it. */
   readonly headHeight = KID_HEAD_HEIGHT;
 

@@ -5,23 +5,23 @@ import { paintedTexture } from '../../core/paintedTexture';
 import { visibleTop } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
 import type { HatOn, HatWearer } from '../../entities/kidDressing';
-import { readGlbParts } from '../style/glb';
+import { expandQuantizedPart, readGlbParts } from '../style/glb';
 import { markShared, solid, toonMaterial } from '../style/materials';
 import { KID_ARM, KID_HEAD_HEIGHT, KID_HIP_HEIGHT, SKULL_RADIUS } from './kid';
 import suitUrl from '../assets/penguinSuit.glb?url';
 
 /**
  * **The penguin suit** (`art/sculta/penguin_suit.sculta`): a whole outfit, worn in
- * place of her clothes, and its hood, which the Penguin House's keepers wear as a
- * hat. A lazy file of its own (`PENGUIN_SUIT`, `world/penguinHouse/suit.ts`), sold as a hat is: the hood is where one would go, so she wears the one or the other.
+ * place of her clothes, its hood over all her hair; and the hat of the Penguin House's keepers. A lazy file of its own (`PENGUIN_SUIT`, `world/penguinHouse/suit.ts`), sold as a hat is: the hood is where one would go, so she wears the one or the other.
  */
-type Part = 'suit_body' | 'suit_sleeve_l' | 'suit_sleeve_r' | 'suit_leg' | 'suit_foot' | 'hat' | 'hat_beak';
+type Part = 'suit_body' | 'suit_sleeve_l' | 'suit_sleeve_r' | 'suit_leg' | 'suit_foot' | 'hood' | 'hood_beak' | 'hat' | 'hat_beak';
 let parts: ReturnType<typeof readGlbParts> | null = null;
 function shape(name: Part): BufferGeometry {
   parts ??= readGlbParts(modelBytes(suitUrl));
   const part = parts.get(name);
-  if (!part) throw new Error(`the penguin suit: the model has no part named '${name}'. Re-run pnpm run sculpt:penguin-house.`);
-  return part.geometry.clone().applyMatrix4(new Matrix4().compose(part.position, part.quaternion, part.scale));
+  if (!part) throw new Error(`the penguin suit: the model has no part named '${name}'. Re-run pnpm run sculpt:penguin-stall.`);
+  const { geometry, position } = expandQuantizedPart(part);
+  return geometry.clone().applyMatrix4(new Matrix4().makeTranslation(position));
 }
 
 const COAT = '#3d4a78';
@@ -50,33 +50,64 @@ function picture(paint: (ctx: CanvasRenderingContext2D, oval: Oval) => void): Me
   return markShared(toonMaterial(0xffffff, { map: markShared(texture) }));
 }
 
-/** What of the hat's front its picture takes in: half as wide, and from its middle up, for a head one unit wide. */
-const FRONT = { half: 0.7, y: 0.22 } as const;
+/** What of its front its picture takes in: half as wide, and its middle's height; and how far forward the front begins. The hat's for a head one unit wide, the hood's in metres. */
+const FRONT = { hat: { half: 0.7, y: 0.22, from: 0.15 }, hood: { half: 0.75, y: 0.4, from: -0.02 } } as const;
 
-/** The penguin's face, laid on the hat from in front; its back and flippers all one colour. */
-function painted(): BufferGeometry {
-  const lay = (name: 'hat' | 'hat_beak'): BufferGeometry => {
+/** The penguin's face, laid on it from in front; its back all one colour. */
+function painted(cap: 'hat' | 'hood'): BufferGeometry {
+  const { half, y, from } = FRONT[cap];
+  const lay = (name: typeof cap | `${typeof cap}_beak`): BufferGeometry => {
     const whole = shape(name).toNonIndexed();
     const at = whole.getAttribute('position');
     const normal = whole.getAttribute('normal');
     const uv = new Float32Array(at.count * 2);
     for (let k = 0; k < at.count; k += 3) {
       const sum = (read: (i: number) => number): number => read(k) + read(k + 1) + read(k + 2);
-      const front = name === 'hat' && sum((i) => at.getZ(i)) > 0.45 && sum((i) => normal.getZ(i)) > 0.2;
+      const front = name === cap && sum((i) => at.getZ(i)) > 3 * from && sum((i) => normal.getZ(i)) > 0.05;
       for (let i = k; i < k + 3; i += 1) {
-        uv[i * 2] = name === 'hat_beak' ? 0.97 : front ? (at.getX(i) / FRONT.half + 1) / 2 : 0.01;
-        uv[i * 2 + 1] = name === 'hat_beak' ? 0.03 : front ? (at.getY(i) - FRONT.y) / FRONT.half / 2 + 0.5 : 0.99;
+        uv[i * 2] = name !== cap ? 0.97 : front ? (at.getX(i) / half + 1) / 2 : 0.01;
+        uv[i * 2 + 1] = name !== cap ? 0.97 : front ? (at.getY(i) - y) / half / 2 + 0.5 : 0.99;
       }
     }
     whole.setAttribute('uv', new BufferAttribute(uv, 2));
     return whole;
   };
-  const whole = mergeGeometries([lay('hat'), lay('hat_beak')]);
-  if (!whole) throw new Error('the penguin suit: the hat and its beak would not merge');
+  const whole = mergeGeometries([lay(cap), lay(`${cap}_beak`)]);
+  if (!whole) throw new Error(`the penguin suit: its ${cap} and beak would not merge`);
   return whole;
 }
 
-let hatLook: { readonly geometry: BufferGeometry; readonly material: MeshToonMaterial } | null = null;
+/** The corner, clear of the painted front, that every beak takes its colour from. */
+const beakCorner = (ctx: CanvasRenderingContext2D): void => {
+  ctx.fillStyle = BEAK;
+  ctx.fillRect(SIDE - 18, 0, 18, 18);
+};
+
+interface CapLook {
+  readonly geometry: BufferGeometry;
+  readonly material: MeshToonMaterial;
+}
+let hoodLook: CapLook | null = null;
+/** White all round her face, and over it the penguin's own eyes. */
+function hoodPicture(): MeshToonMaterial {
+  return picture((ctx, oval) => {
+    oval(128, 217, 112, 98, '#fffdf7');
+    for (const s of [-1, 1]) {
+      oval(128 + s * 36, 112, 40, 40, '#fffdf7', s * -0.18);
+      oval(128 + s * 38, 104, 11, 15, '#1d2136');
+      oval(128 + s * 38 + 4, 97, 4, 5, '#ffffff');
+    }
+    beakCorner(ctx);
+  });
+}
+
+/** The suit's hood, its origin the middle of her skull. */
+function createHood(): Mesh {
+  hoodLook ??= { geometry: markShared(painted('hood')), material: hoodPicture() };
+  return named('penguinSuit.hood', hoodLook.geometry, hoodLook.material);
+}
+
+let hatLook: CapLook | null = null;
 function hatPicture(): MeshToonMaterial {
   return picture((ctx, oval) => {
     for (const s of [-1, 1]) oval(128 + s * 32, 128, 42, 48, '#fffdf7', s * -0.18);
@@ -86,8 +117,7 @@ function hatPicture(): MeshToonMaterial {
       oval(128 + s * 34, 124, 12, 16, '#1d2136');
       oval(128 + s * 34 + 4, 117, 4.5, 5.5, '#ffffff');
     }
-    ctx.fillStyle = BEAK;
-    ctx.fillRect(SIDE - 18, SIDE - 18, 18, 18);
+    beakCorner(ctx);
   });
 }
 
@@ -96,7 +126,7 @@ const BAND_Y = -0.1;
 
 /** A penguin hat, as `KeeperOptions.hat` and a child's `hatAnchor` take one. */
 export function createPenguinHat(): Group {
-  hatLook ??= { geometry: markShared(painted()), material: hatPicture() };
+  hatLook ??= { geometry: markShared(painted('hat')), material: hatPicture() };
   const root = new Group();
   root.name = 'penguinHat';
   const mesh = solid(new Mesh(hatLook.geometry, hatLook.material));
@@ -170,22 +200,26 @@ function clothesOf(her: HatWearer): Object3D[] {
 
 /** Puts one on her. */
 export function wearPenguinSuit(her: HatWearer): HatOn {
-  const under = clothesOf(her);
+  const crown = her.hatAnchor.parent;
+  if (!crown) throw new Error('the penguin suit: her hat has no head to be on');
+  // Her hair goes inside the hood whichever way she wears it, and with it her ears and the flower in her hair.
+  const inHood = [...her.hairParts.map(({ mesh }) => mesh), ...crown.children.filter(({ name }) => /^(ear-|hairAnchor)/.test(name))].filter((part) => part.visible);
+  const under = [...clothesOf(her), ...inHood];
   for (const part of under) part.visible = false;
-  const hood = her.hairHidesHat ? null : createPenguinHat();
-  const hoodHeight = hood ? visibleTop(hood) : 0;
+  const hood = createHood();
+  const height = visibleTop(hood) - her.hatAnchor.position.y;
   const on: [Object3D, Object3D][] = [
     [her.body, named('penguinSuit.body', look().body, look().front)],
     [her.leftArm, newSleeve(0)],
     [her.rightArm, newSleeve(1)],
     [her.leftLeg, newLeg()],
     [her.rightLeg, newLeg()],
+    [crown, hood],
   ];
-  if (hood) on.push([her.hatAnchor, hood]);
   for (const [place, part] of on) place.add(part);
   return {
     shape: hood,
-    height: hood ? hoodHeight : null,
+    height,
     // Never so small that there is nothing between her head and her feet.
     setSize: (amount) => {
       for (const [, part] of on) part.scale.setScalar(0.8 + 0.2 * amount);
@@ -211,8 +245,8 @@ export function createPenguinSuit(): AssetHandle {
     leg.position.set(out * 0.155, KID_HIP_HEIGHT, 0);
     root.add(sleeve, leg);
   }
-  const hood = createPenguinHat();
-  hood.position.y = KID_HEAD_HEIGHT - 0.12;
+  const hood = createHood();
+  hood.position.y = KID_HEAD_HEIGHT;
   root.add(hood);
   return { root, height: visibleTop(root) };
 }
