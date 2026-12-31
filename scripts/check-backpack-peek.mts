@@ -30,7 +30,7 @@ import '../scripts/headless-canvas.mjs';
 // Some of what the shops sell is a lazy file in the browser; Node provides it.
 import './lib/shopBodies.mts';
 import { visiblePoints } from '../src/art/style/measure.ts';
-import { SHOP_ITEMS, EGG_PRIZES } from '../src/world/building/shops/catalogue.ts';
+import { ALL_CATALOGUE_ITEMS } from '../src/world/building/shops/catalogue.ts';
 import { PEEK_HEIGHT, footprint } from '../src/entities/parade/BackpackPeek.ts';
 
 /**
@@ -55,7 +55,7 @@ interface Row {
 const rows: Row[] = [];
 const failures: string[] = [];
 
-for (const item of [...SHOP_ITEMS, ...EGG_PRIZES]) {
+for (const item of ALL_CATALOGUE_ITEMS) {
   const handle = item.model();
   let top = 0;
   let bottom = 0;

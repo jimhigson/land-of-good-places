@@ -25,6 +25,8 @@ import type { IceSlide } from './iceSlide';
 import type { Penguins } from './Penguins';
 import type * as RoomModule from './room';
 import type { PenguinRoomContent } from './room';
+import type { PenguinStall } from './stall';
+import { PAINT_SPOT, SUIT_SPOT } from './stallPlan';
 import type { ZooKeeper } from './ZooKeeper';
 import { penguinExitBand } from './shell';
 
@@ -33,6 +35,8 @@ export interface PenguinHouseDeps {
   readonly gate: WayOut;
   /** For sizing what is said on the screen. */
   readonly camera: IsoCamera;
+  /** Offers her penguin face paint. */
+  readonly paint: () => void;
 }
 
 /** Feeding time: this long after she first comes in, and this long after the last one, seconds. It waits for her. */
@@ -72,7 +76,7 @@ export class PenguinHouse implements GameSystem {
   private readonly controls: InteriorControls;
   private readonly spaces: SpaceManager;
   private player: Player | null = null;
-  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding; readonly slide: IceSlide; readonly drips: Drips; readonly zooKeeper: ZooKeeper; readonly pool: WaterBody } | null = null;
+  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding; readonly slide: IceSlide; readonly drips: Drips; readonly zooKeeper: ZooKeeper; readonly stall: PenguinStall; readonly pool: WaterBody } | null = null;
   private inside = false;
   private uiRoot: HTMLElement | null = null;
   private feedIn = FIRST_FEED;
@@ -129,11 +133,13 @@ export class PenguinHouse implements GameSystem {
       this.parkWater?.add(pool);
       const drips = new module.Drips(content.tops, pool, module.WATER_MIDDLE);
       const zooKeeper = new module.ZooKeeper();
-      content.picture.add(drips.root, zooKeeper.root, this.bubble.sprite);
+      const stall = new module.PenguinStall(this.deps.paint);
+      content.picture.add(drips.root, zooKeeper.root, stall.root, this.bubble.sprite);
       this.bubble.anchorAt(ZOO_KEEPER.x, zooKeeper.height + 0.25, ZOO_KEEPER.z);
       zooKeeper.root.updateMatrixWorld(true);
       this.physics.solid(zooKeeper.solid, 'hull', 'penguin house zoo keeper');
-      return { content, penguins, feeding, slide, drips, zooKeeper, pool };
+      stall.makeSolid(this.physics);
+      return { content, penguins, feeding, slide, drips, zooKeeper, stall, pool };
     });
     if (this.uiRoot) this.room.feeding.mountUi(this.uiRoot);
   }
@@ -238,9 +244,10 @@ export class PenguinHouse implements GameSystem {
   interactZones(): InteractZone[] {
     if (!this.inside || !this.room || this.feeding) return [];
     this.chairZones ??= CHAIRS.map((_, which) => this.chairZone(this.room!, which));
-    if (this.feedIn > 0) return this.chairZones;
+    const always = [...this.room.stall.zones, ...this.chairZones];
+    if (this.feedIn > 0) return always;
     this.feedZones ??= [this.bucketZone(this.room.feeding), this.keeperZone(this.room.zooKeeper)];
-    return [...this.feedZones, ...this.chairZones];
+    return [...this.feedZones, ...always];
   }
 
   /** The zoo keeper hands her the bucket: the same feeding time as the bucket on the snow. */
@@ -340,7 +347,7 @@ export class PenguinHouse implements GameSystem {
 
   /** Where the keepers look. */
   get keeperFaces(): readonly KeeperFace[] {
-    return this.room ? (this.faces ??= [this.room.zooKeeper.face]) : NOBODY;
+    return this.room ? (this.faces ??= [this.room.zooKeeper.face, this.room.stall.face]) : NOBODY;
   }
   private faces: readonly KeeperFace[] | null = null;
 
@@ -417,7 +424,7 @@ export class PenguinHouse implements GameSystem {
   }
 
   openArea(): OpenAreaPoint[] {
-    return penguinStandSpots().map((spot) => ({ x: PENGUIN_ORIGIN_X + spot.x, z: PENGUIN_ORIGIN_Z + spot.z }));
+    return [...penguinStandSpots(), PAINT_SPOT, SUIT_SPOT].map((spot) => ({ x: PENGUIN_ORIGIN_X + spot.x, z: PENGUIN_ORIGIN_Z + spot.z }));
   }
 
   /** Taken somewhere else behind another's iris ("Next day"). */
@@ -463,7 +470,7 @@ export class PenguinHouse implements GameSystem {
   }
 
   /** The drips, the snow machine and the zoo keeper, a frame on. */
-  private liven({ content, penguins, drips, zooKeeper }: NonNullable<PenguinHouse['room']>, context: FrameContext, her: Spot): void {
+  private liven({ content, penguins, drips, zooKeeper, stall }: NonNullable<PenguinHouse['room']>, context: FrameContext, her: Spot): void {
     const { dt, elapsed } = context;
     const { snow } = content;
     drips.update(dt, her);
@@ -474,6 +481,7 @@ export class PenguinHouse implements GameSystem {
     snow.update(dt, Math.max(0, 1 - Math.hypot(her.x - SNOW_MACHINE.x, her.z - SNOW_MACHINE.z) / 12));
     if (snow.blowing && !blew) penguins.lookUp();
     zooKeeper.update(dt, elapsed);
+    stall.update(dt, elapsed);
     if (this.bubbleFor > 0) {
       this.bubbleFor -= dt;
       if (this.bubbleFor <= 0) this.hush();

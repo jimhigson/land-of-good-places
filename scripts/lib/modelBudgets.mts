@@ -98,6 +98,8 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'penguins.glb': 70,
   // The penguin suit, and its hood, which the keepers wear as a hat.
   'penguinSuit.glb': 90,
+  // Its stall of snow and ice.
+  'penguinStall.glb': 60,
   // Its two keepers' warm coat.
   'keeperClothes.glb': 80,
   // A round building in many smooth sides, and eleven letters.

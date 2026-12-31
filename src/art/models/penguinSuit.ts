@@ -4,15 +4,16 @@ import { modelBytes } from '../../core/modelFile';
 import { paintedTexture } from '../../core/paintedTexture';
 import { visibleTop } from '../style/measure';
 import type { AssetHandle } from '../style/asset';
+import type { HatOn, HatWearer } from '../../entities/kidDressing';
 import { readGlbParts } from '../style/glb';
-import { solid, toonMaterial } from '../style/materials';
+import { markShared, solid, toonMaterial } from '../style/materials';
 import { KID_ARM, KID_HEAD_HEIGHT, KID_HIP_HEIGHT, SKULL_RADIUS } from './kid';
 import suitUrl from '../assets/penguinSuit.glb?url';
 
 /**
  * **The penguin suit** (`art/sculta/penguin_suit.sculta`): a whole outfit, worn in
  * place of her clothes, and its hood, which the Penguin House's keepers wear as a
- * hat. A lazy file of its own (`PENGUIN_SUIT`, `world/penguinHouse/suit.ts`).
+ * hat. A lazy file of its own (`PENGUIN_SUIT`, `world/penguinHouse/suit.ts`), sold as a hat is: the hood is where one would go, so she wears the one or the other.
  */
 type Part = 'suit_body' | 'suit_sleeve_l' | 'suit_sleeve_r' | 'suit_leg' | 'suit_foot' | 'hat' | 'hat_beak';
 let parts: ReturnType<typeof readGlbParts> | null = null;
@@ -46,7 +47,7 @@ function picture(paint: (ctx: CanvasRenderingContext2D, oval: Oval) => void): Me
     return canvas;
   });
   texture.colorSpace = SRGBColorSpace;
-  return toonMaterial(0xffffff, { map: texture });
+  return markShared(toonMaterial(0xffffff, { map: markShared(texture) }));
 }
 
 /** What of the hat's front its picture takes in: half as wide, and from its middle up, for a head one unit wide. */
@@ -95,7 +96,7 @@ const BAND_Y = -0.1;
 
 /** A penguin hat, as `KeeperOptions.hat` and a child's `hatAnchor` take one. */
 export function createPenguinHat(): Group {
-  hatLook ??= { geometry: painted(), material: hatPicture() };
+  hatLook ??= { geometry: markShared(painted()), material: hatPicture() };
   const root = new Group();
   root.name = 'penguinHat';
   const mesh = solid(new Mesh(hatLook.geometry, hatLook.material));
@@ -136,13 +137,13 @@ function look(): SuitLook {
   }
   body.setAttribute('uv', new BufferAttribute(uv, 2));
   suitLook = {
-    body,
+    body: markShared(body),
     front: picture((_ctx, oval) => oval(128, 150, 74, 100, '#fffdf7')),
-    cloth: toonMaterial(COLOUR.coat),
-    web: toonMaterial(COLOUR.beak),
-    sleeves: [shape('suit_sleeve_l'), shape('suit_sleeve_r')],
-    leg: shape('suit_leg'),
-    foot: shape('suit_foot'),
+    cloth: markShared(toonMaterial(COLOUR.coat)),
+    web: markShared(toonMaterial(COLOUR.beak)),
+    sleeves: [markShared(shape('suit_sleeve_l')), markShared(shape('suit_sleeve_r'))],
+    leg: markShared(shape('suit_leg')),
+    foot: markShared(shape('suit_foot')),
   };
   return suitLook;
 }
@@ -160,38 +161,19 @@ const newLeg = (): Object3D => {
   return leg;
 };
 
-/** Whoever puts one on: the player's model, or a child's limbs with her body and her hat's place. */
-export interface SuitWearer {
-  readonly body: Object3D;
-  readonly leftArm: Object3D;
-  readonly rightArm: Object3D;
-  readonly leftLeg: Object3D;
-  readonly rightLeg: Object3D;
-  readonly hatAnchor: Object3D;
-  /** Her hair stands where a hood would: she wears the rest of it. */
-  readonly hairHidesHat: boolean;
-}
-
-export interface WornPenguinSuit {
-  /** From her hat's place to the top of the hood; `null` where she has none on. */
-  readonly hoodHeight: number | null;
-  /** `amount` 0..1, for popping it on. */
-  setSize(amount: number): void;
-  takeOff(): void;
-}
-
 /** What she has on under it, which it goes on in place of: the clothes on her body, her sleeves, her legs and her shoes. Her hands stay. */
-function clothesOf(her: SuitWearer): Object3D[] {
+function clothesOf(her: HatWearer): Object3D[] {
   const cloth = her.body.children.filter((part) => /^(torso|collar|hem|skirt)/.test(part.name));
   const sleeves = [her.leftArm, her.rightArm].flatMap((arm) => arm.children.filter((part) => part.name.startsWith('arm-upper')));
   return [...cloth, ...sleeves, ...her.leftLeg.children, ...her.rightLeg.children].filter((part) => part.visible);
 }
 
 /** Puts one on her. */
-export function wearPenguinSuit(her: SuitWearer): WornPenguinSuit {
+export function wearPenguinSuit(her: HatWearer): HatOn {
   const under = clothesOf(her);
   for (const part of under) part.visible = false;
   const hood = her.hairHidesHat ? null : createPenguinHat();
+  const hoodHeight = hood ? visibleTop(hood) : 0;
   const on: [Object3D, Object3D][] = [
     [her.body, named('penguinSuit.body', look().body, look().front)],
     [her.leftArm, newSleeve(0)],
@@ -202,9 +184,11 @@ export function wearPenguinSuit(her: SuitWearer): WornPenguinSuit {
   if (hood) on.push([her.hatAnchor, hood]);
   for (const [place, part] of on) place.add(part);
   return {
-    hoodHeight: hood ? visibleTop(hood) : null,
+    shape: hood,
+    height: hood ? hoodHeight : null,
+    // Never so small that there is nothing between her head and her feet.
     setSize: (amount) => {
-      for (const [, part] of on) part.scale.setScalar(amount);
+      for (const [, part] of on) part.scale.setScalar(0.8 + 0.2 * amount);
     },
     takeOff: () => {
       for (const [, part] of on) part.removeFromParent();

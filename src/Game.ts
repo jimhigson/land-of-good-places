@@ -700,8 +700,7 @@ export class Game {
     // is what lets `WornHat` decline to draw a hat that Mohican's crest
     // cannot share the head with, without touching `wornHatUid` itself.
     this.wornHat = new WornHat(
-      () => this.player.model.hatAnchor,
-      () => this.player.model.hairHidesHat,
+      () => this.player.model,
       (worn) => this.player.model.setHatWorn(worn),
     );
     this.addSystem(this.wornHat);

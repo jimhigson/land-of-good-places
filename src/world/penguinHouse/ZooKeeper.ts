@@ -1,12 +1,12 @@
 import { Group, Mesh, type Object3D } from 'three';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { warmCoat } from '../../art/models/keeperClothes';
-import { createPenguinHat } from '../../art/models/penguinSuit';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
 import { bucketShapes } from '../../art/models/penguins';
 import { toonMaterial } from '../../art/style/materials';
 import { KeeperFace, RIGHT_ROUND } from '../KeeperFaces';
 import { ZOO_KEEPER } from './layout';
+import { PENGUIN_SUIT } from './suit';
 
 /**
  * **The keeper of the penguins** (Jim, 31 December 2026: *"a zoo keeper and
@@ -31,7 +31,7 @@ export class ZooKeeper {
   private given: (() => void) | null = null;
 
   constructor() {
-    this.keeper = createKeeper({ look: KEEPER_LOOKS.penguinZoo, hat: createPenguinHat(), coat: warmCoat(COAT), speaks: true });
+    this.keeper = createKeeper({ look: KEEPER_LOOKS.penguinZoo, hat: PENGUIN_SUIT.loaded!.createPenguinHat(), coat: warmCoat(COAT), speaks: true });
     this.root.name = 'penguin-house-zoo-keeper';
     this.root.position.set(ZOO_KEEPER.x, 0, ZOO_KEEPER.z);
     this.root.rotation.y = ZOO_KEEPER.turn;

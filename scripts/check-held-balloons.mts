@@ -188,7 +188,7 @@ for (const [name, hairStyle, hat, wheelchair] of LOOKS) {
   held.dispose();
   Object.assign(gameStore.get().player, { hairStyle, wheelchair });
   player = quietly(() => new Player(physics, camera, new Vector3(6, 0, 34)));
-  const worn = new WornHat(() => player.model.hatAnchor, () => player.model.hairHidesHat, (on) => player.model.setHatWorn(on));
+  const worn = new WornHat(() => player.model, (on) => player.model.setHatWorn(on));
   if (hat) quietly(() => gameStore.buy({ id: `hat.${hat}`, kind: 'hat', displayName: hat, icon: '', category: 'hats', shopId: 'hats', price: 0 } as never));
   gameStore.setWornHat(gameStore.get().inventory.find((item) => item.id === `hat.${hat}`)?.uid ?? null);
   await Promise.resolve();

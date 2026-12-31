@@ -45,3 +45,4 @@ C_ripikaYellow = (1.0000, 0.8392, 0.2471)  # FACE_PAINT_COLOURS.ripikaYellow
 C_ripikaCheek = (1.0000, 0.3725, 0.3529)  # FACE_PAINT_COLOURS.ripikaCheek
 C_ripikaTip = (0.4784, 0.3255, 0.2510)  # FACE_PAINT_COLOURS.ripikaTip
 C_ripikaBelly = (1.0000, 0.9412, 0.6902)  # FACE_PAINT_COLOURS.ripikaBelly
+C_penguinCoat = (0.2392, 0.2902, 0.4706)  # FACE_PAINT_COLOURS.penguinCoat

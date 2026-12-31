@@ -525,6 +525,9 @@ const _carried = /* @__PURE__ */ new Vector3();
 
 export type { RideExit } from '../world/dismount';
 
+/** How far she rolls from side to side walking in the penguin suit, radians. */
+const WADDLE = 0.17;
+
 /**
  * The player character: movement, collision, and the walk animation.
  *
@@ -2417,7 +2420,7 @@ export class Player implements GameSystem {
     // pelting flat out, not a walk played fast (`dashLean`).
     const dash = this.dashLean;
     model.body.rotation.x = lerp(0, -0.13, gait) - 0.22 * dash + (this.airborne ? -0.1 : 0);
-    model.body.rotation.z = Math.sin(phase) * 0.045 * gait;
+    model.body.rotation.z = Math.sin(phase) * (this.wornHat?.inOutfit ? WADDLE : 0.045) * gait;
 
     // Head lags behind the body a touch — a tiny bit of secondary motion does
     // more for the feeling of weight than anything else here.

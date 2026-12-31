@@ -72,7 +72,7 @@
  */
 import { readFileSync } from 'node:fs';
 import '../scripts/headless-canvas.mjs';
-import { SHOP_ITEMS, EGG_PRIZES } from '../src/world/building/shops/catalogue.ts';
+import { ALL_CATALOGUE_ITEMS } from '../src/world/building/shops/catalogue.ts';
 import { NO_RAINBOW, RAINBOW_CAME, RAINBOW_GONE, RAINBOW_TODAY } from '../src/world/building/shops/rainbowNews.ts';
 import { ANCHORS } from '../src/world/anchors.ts';
 import { EXHIBITS } from '../src/world/reptileHouse/exhibits.ts';
@@ -196,7 +196,7 @@ function collect(): Copy[] {
     });
   }
 
-  for (const item of [...SHOP_ITEMS, ...EGG_PRIZES]) {
+  for (const item of ALL_CATALOGUE_ITEMS) {
     copy.push({
       key: `displayName:${item.id}`,
       where: 'src/world/building/shops/catalogue.ts',

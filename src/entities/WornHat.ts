@@ -1,9 +1,9 @@
-import type { Group, Object3D } from 'three';
+import type { Object3D } from 'three';
 import { clamp01 } from '../core/mathUtils';
-import { disposeTree } from '../art/style/materials';
 import type { FrameContext, GameSystem } from '../core/types';
 import { gameStore, type GameState } from '../state';
-import { modelWhenHere, shopItem } from '../world/building/shops/catalogue';
+import { shopItem } from '../world/building/shops/catalogue';
+import { putHatOn, type HatOn, type HatWearer } from './kidDressing';
 
 /**
  * Whatever hat the player is wearing on their head.
@@ -38,26 +38,23 @@ export class WornHat implements GameSystem {
   /**
    * Read live, not captured once — see {@link rebind}. Her wardrobe
    * rebuilds the player's own model in place (`Player.replaceModel`), so the
-   * `hatAnchor` this should be drawing into can change under it; a plain
-   * `Group` field would silently keep pointing at the disposed one.
+   * one this should be drawing on can change under it; a plain field would silently keep pointing at the disposed one.
    */
-  private readonly anchor: () => Group;
-  private readonly hairHidesHat: () => boolean;
+  private readonly her: () => HatWearer;
   private readonly unsubscribe: () => void;
   private readonly onWornChange: ((worn: boolean) => void) | null;
 
-  private mesh: Group | null = null;
+  private on: HatOn | null = null;
+  private outfit = false;
   private currentUid: string | null = null;
   /** The colour she chose for it, or `null` for its own. */
   private currentColour: number | null = null;
-  private currentHeight: number | null = null;
   private pop = 1;
   /** The last value {@link onWornChange} was told. See {@link update}. */
   private notifiedWorn = false;
 
   /**
-   * `anchor` is the character's `hatAnchor`.
-   *
+   * `her` is the character's model. Its
    * `hairHidesHat` is read fresh every time `wornHatUid` changes (see
    * {@link sync}) — a live check rather than a value captured once. That is
    * no longer the hypothetical it was written as: her wardrobe changes her
@@ -66,15 +63,14 @@ export class WornHat implements GameSystem {
    * told about it.
    *
    * `onWornChange` is told whenever a hat mesh actually appears or
-   * disappears — driven off `this.mesh`, so it already reads "nothing was
+   * disappears — driven off `this.on`, so it already reads "nothing was
    * drawn" the same way whether that's because nothing is worn or because
    * `hairHidesHat()` said no. Optional, because a hat worn on a character
    * with no hair opinions (a display stand, a future NPC) needs no such
    * courtesy.
    */
-  constructor(anchor: () => Group, hairHidesHat: () => boolean, onWornChange?: (worn: boolean) => void) {
-    this.anchor = anchor;
-    this.hairHidesHat = hairHidesHat;
+  constructor(her: () => HatWearer, onWornChange?: (worn: boolean) => void) {
+    this.her = her;
     this.onWornChange = onWornChange ?? null;
     this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
   }
@@ -85,10 +81,10 @@ export class WornHat implements GameSystem {
    * `wornHatUid` itself has not necessarily changed, so an ordinary store
    * notification would see the same uid it already has and do nothing (see
    * `sync`'s own early return) — forgetting `currentUid` first is what makes
-   * the redraw happen anyway, onto whatever `anchor()` now resolves to.
+   * the redraw happen anyway, onto whatever `her()` now is.
    *
    * `notifiedWorn` has to be forgotten for the same reason, and it is easy to
-   * miss: `clear()` then `sync()` takes `this.mesh` null and non-null again
+   * miss: `clear()` then `sync()` takes `this.on` null and non-null again
    * inside this one call, so {@link update}'s edge detector never sees a
    * change and `onWornChange` never fires. The *new* model would then never be
    * told a hat is on it — and that call (`Player`'s `setHatWorn`) is what
@@ -109,16 +105,21 @@ export class WornHat implements GameSystem {
    * `Player`.
    */
   get hatHeight(): number | null {
-    return this.currentHeight;
+    return this.on?.height ?? null;
   }
 
   /** The worn hat as drawn, its middle where her head's is; `null` bare-headed. It pops up to size as it goes on. */
   get shape(): Object3D | null {
-    return this.mesh;
+    return this.on?.shape ?? null;
+  }
+
+  /** She has a whole outfit on, feet and all (`ShopItem.outfit`): she waddles in it. */
+  get inOutfit(): boolean {
+    return this.outfit;
   }
 
   update({ dt }: FrameContext): void {
-    // Deliberately here, and deliberately derived from `this.mesh` rather than
+    // Deliberately here, and deliberately derived from `this.on` rather than
     // fired from inside `sync`: `sync` has several early returns (an item that
     // has gone from the inventory, a catalogue entry that no longer exists),
     // and it is about to be rewritten by the backpack "wear this" route, which
@@ -126,17 +127,17 @@ export class WornHat implements GameSystem {
     // creator ever did. A one-boolean-compare-per-frame edge detector cannot
     // be broken by any of that; a notification threaded through five exit
     // paths in somebody else's file certainly can.
-    const worn = this.mesh !== null;
+    const worn = this.on !== null;
     if (worn !== this.notifiedWorn) {
       this.notifiedWorn = worn;
       this.onWornChange?.(worn);
     }
 
-    if (!this.mesh || this.pop >= 1) return;
+    if (!this.on || this.pop >= 1) return;
     this.pop = clamp01(this.pop + dt / POP_SECONDS);
     // Same overshoot-then-settle pop every purchase and pick uses.
     const eased = 1 + Math.sin(this.pop * Math.PI) * 0.35;
-    this.mesh.scale.setScalar(eased * this.pop);
+    this.on.setSize(eased * this.pop);
   }
 
   dispose(): void {
@@ -155,31 +156,22 @@ export class WornHat implements GameSystem {
     this.clear();
     if (!state.wornHatUid) return;
 
-    // The hairstyle, not the hat, decides whether anything actually shows —
-    // see this class's own doc comment. `wornHatUid` stays exactly what it
-    // was asked to be; only the drawing stops. Checked before the inventory/
-    // catalogue lookups below because it does not depend on either.
-    if (this.hairHidesHat()) return;
-
     if (!owned) return;
     const catalogue = shopItem(owned.id);
     if (!catalogue) return;
 
-    const asset = modelWhenHere(catalogue, colour, (made) => {
-      if (this.mesh === asset.root) this.currentHeight = made.height;
-    });
+    // The hairstyle, not the hat, decides whether anything actually shows —
+    // see this class's own doc comment. `wornHatUid` stays exactly what it
+    // was asked to be; only the drawing stops.
+    this.on = putHatOn(this.her(), catalogue, colour);
+    this.outfit = catalogue.outfit !== undefined;
     this.pop = 0;
-    asset.root.scale.setScalar(0.001);
-    this.anchor().add(asset.root);
-    this.mesh = asset.root;
-    this.currentHeight = asset.height;
+    this.on?.setSize(0.001);
   }
 
   private clear(): void {
-    this.currentHeight = null;
-    if (!this.mesh) return;
-    this.anchor().remove(this.mesh);
-    disposeTree(this.mesh);
-    this.mesh = null;
+    this.on?.takeOff();
+    this.on = null;
+    this.outfit = false;
   }
 }

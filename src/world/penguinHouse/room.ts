@@ -15,6 +15,7 @@ export { IceSlide } from './iceSlide';
 export { HallWater, WATER_MIDDLE } from './water';
 export { Drips } from './drips';
 export { ZooKeeper } from './ZooKeeper';
+export { PenguinStall } from './stall';
 export { playFeedingBell, playPenguinSplash } from './sound';
 
 /**

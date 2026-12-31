@@ -11,6 +11,7 @@ import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
 import type { PenguinPlace } from './world/penguinHouse/PenguinHouse';
 import { FEED_SPOT, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT } from './world/penguinHouse/layout';
+import { STALL_SPOT } from './world/penguinHouse/stallPlan';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import './core/installDeterministicMath';
 import './style.css';
@@ -572,17 +573,18 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   return { kind: 'unanswered', path: pathname };
 }
 
-/** `/penguin-house`, and `?at=slide` beside the slide, `?at=top` at the top of it, `?feeding=1` throwing them fish, or `?at=x,z&facing=deg` in the room's own metres. */
+/** `/penguin-house`, and `?at=slide` beside the slide, `?at=stall` at the stall, `?at=top` at the top of it, `?feeding=1` throwing them fish, or `?at=x,z&facing=deg` in the room's own metres. */
 function parsePenguinLink(search: string): DeepLink {
   const params = new URLSearchParams(search);
   if (params.has('feeding')) return { kind: 'penguinHouse', at: FEED_SPOT, feeding: true };
   const raw = params.get('at');
   if (raw === null) return { kind: 'penguinHouse' };
   if (raw === 'slide') return { kind: 'penguinHouse', at: SLIDE_LOOK_SPOT };
+  if (raw === 'stall') return { kind: 'penguinHouse', at: STALL_SPOT };
   if (raw === 'top') return { kind: 'penguinHouse', at: SLIDE_TOP_SPOT };
   const [x, z] = raw.split(',').map(Number);
   if (x === undefined || z === undefined || !Number.isFinite(x) || !Number.isFinite(z)) {
-    console.warn(`Land of Good Places: /penguin-house could not read at=${raw}; expected "slide", "top" or "x,z" in the room's own metres.`);
+    console.warn(`Land of Good Places: /penguin-house could not read at=${raw}; expected "slide", "stall", "top" or "x,z" in the room's own metres.`);
     return { kind: 'penguinHouse' };
   }
   const facing = params.has('facing') ? Number(params.get('facing')) : Number.NaN;

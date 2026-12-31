@@ -448,6 +448,7 @@ export class World implements GameSystem {
     this.penguinHouse = this.physics.ownedBy('penguinHouse', () => new PenguinHouse(this.physics, interiorControls, {
       gate: { x: ENTRANCE_PLAYER_X, y: terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), z: ENTRANCE_PLAYER_Z, facing: Math.PI },
       camera,
+      paint: () => this.facePaintStall.paintAt(['penguin']),
     }));
     // No collider: a creature she may ask home is not furniture, on the roof or here.
     this.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
