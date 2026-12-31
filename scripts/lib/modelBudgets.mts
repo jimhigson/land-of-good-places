@@ -93,7 +93,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'railwayTrackPieces.glb': 40,
   'reptileCases.glb': 180,
   // A hill of ice with a slide wound round it, the snow, the pool and an igloo's inside.
-  'penguinHouseRoom.glb': 260,
+  'penguinHouseRoom.glb': 180,
   // One penguin in its parts, a fish and a bucket.
   'penguins.glb': 70,
   // Its two keepers' penguin hat and warm coat.

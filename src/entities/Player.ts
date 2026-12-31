@@ -753,6 +753,16 @@ export class Player implements GameSystem {
   leafDrag = 1;
 
   /**
+   * **How much grip the ground under her gives**, 1 everywhere but on ice: the
+   * share of her push that gets her going, turns her and stops her. Written,
+   * like {@link speedMultiplier}, by whoever owns the ground she is on (the
+   * Penguin House's floor, `world/penguinHouse/layout.ts`), who sets it back.
+   */
+  grip = 1;
+  /** How much she is gliding on it, 0..1: moving, and not walking. See `animate`. */
+  private glide = 0;
+
+  /**
    * How much of a dash is showing in her pose, 0..1 — damped from her speed
    * above a sprint, so the extra lean comes on and goes off rather than
    * snapping. See `animate`.
@@ -1787,7 +1797,7 @@ export class Player implements GameSystem {
 
     // --- acceleration -------------------------------------------------------
     const rate = inputLength > 1e-4 ? PLAYER_ACCELERATION : PLAYER_DECELERATION;
-    approach(this.velocity, this.desiredVelocity, rate * dt);
+    approach(this.velocity, this.desiredVelocity, rate * this.grip * dt);
     return inputLength;
   }
 
@@ -1990,14 +2000,17 @@ export class Player implements GameSystem {
     faceOnGround(this.group, this.facingAngle);
 
     // --- animation ----------------------------------------------------------
-    this.gait = damp(this.gait, clamp01(planarSpeed / PLAYER_MAX_SPEED), 0.07, dt);
+    // Let go on ice, she stops walking and goes on: her feet stand, her arms balance.
+    const gliding = this.grip < 1 && !this.airborne && this.desiredVelocity.lengthSq() === 0 && planarSpeed > 0.6;
+    this.glide = damp(this.glide, gliding ? clamp01(planarSpeed / PLAYER_MAX_SPEED) : 0, 0.07, dt);
+    this.gait = damp(this.gait, gliding ? 0 : clamp01(planarSpeed / PLAYER_MAX_SPEED), 0.07, dt);
     // The legs stop speeding up at `DASH_CADENCE_SPEED` **on the wall clock**;
     // past it each stride covers more ground. In real time — every walk and
     // sprint — this is the stride-locked cycle it always was. While a long
     // journey fast-forwards the world (`timeWarp.ts`) a walk would cycle ten
     // times a frame's worth and strobe, so the cap comes down with the scale.
     const cadence = DASH_CADENCE_SPEED / Math.max(1, context.timeScale ?? 1);
-    this.walkPhase += Math.min(planarSpeed, cadence) * PLAYER_BOB_CYCLES_PER_METRE * TAU * dt;
+    if (!gliding) this.walkPhase += Math.min(planarSpeed, cadence) * PLAYER_BOB_CYCLES_PER_METRE * TAU * dt;
     if (this.walkPhase > TAU) this.walkPhase -= TAU;
     // How far past a sprint she is going, as a share of a sprint: 0 at a
     // sprint and below, 1 at twice a sprint and above. Only a dash gets there.
@@ -2423,6 +2436,15 @@ export class Player implements GameSystem {
     const legSwing = Math.sin(phase) * (0.85 * gait + 0.3 * dash);
     model.leftLeg.rotation.x = -legSwing;
     model.rightLeg.rotation.x = legSwing;
+
+    if (this.glide > 0.01) {
+      const { glide } = this;
+      model.body.rotation.x += 0.16 * glide;
+      model.leftArm.rotation.z += 0.95 * glide;
+      model.rightArm.rotation.z -= 0.95 * glide;
+      model.leftLeg.rotation.x -= 0.32 * glide;
+      model.rightLeg.rotation.x += 0.22 * glide;
+    }
 
     // In her wheelchair: the walk above becomes a push, and the flourishes
     // below (a flower, a kick, flying) layer over her sitting just as they do

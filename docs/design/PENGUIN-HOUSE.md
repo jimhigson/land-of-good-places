@@ -22,7 +22,7 @@ turned to the camera. Nothing outside says there is a slide to ride.
 A round snowy hall, 15 m in radius, the way out at the south.
 
 - **South half**: where people walk. The fish bucket at the wall in the middle,
-  the stall in the east, the feeding clock on the back wall.
+  the stall in the east.
 - **North half**: the penguins' place, behind a low curved wall of ice, 0.85 m
   high: too high to step over, low enough to hop. Hopping is the only way in,
   and out again; snow is banked against its inner side, so out is a walk up.
@@ -51,8 +51,8 @@ belly, splashes, swims, hops out and shakes.
 
 ## Feeding time
 
-- It opens 15 s after she first comes in, and **stays open until they are fed**;
-  the next comes 90 s later. A bell, a bubble from the keeper and the clock on
+- It opens 12 s after she first comes in, and **stays open until they are fed**;
+  the next comes 60 s later. A bell, a bubble from the keeper and the clock on
   the wall say so. She presses at the bucket and looks out over the wall.
 - Tap or click: a fish flies there. Keys or stick move a ring, and the button
   throws. As many fish as she likes.
@@ -81,3 +81,17 @@ and the penguin face paint.
 Nothing in the first download. Room under 40 draws and 60,000 triangles;
 penguins one instanced crowd; three model files under 500 KB together. No light
 casts a shadow in here.
+
+## Added 31 December 2026
+
+- The igloo is laid in blocks of snow, a spiral: modelled over her head and on the
+  far side, painted on one skin elsewhere. Drips fall from its icicles; the pool and
+  the puddles mirror what is over them (the park's one mirror, `parkWater/`).
+- A snow machine puffs flakes that settle and melt; four ice chairs to sit on.
+- The zoo keeper, in a penguin hat and a warm coat, says when it is feeding time and hands
+  over the bucket.
+- The slide's ice rubs `SLIDE_ICE`; its outer side is banked up. The floor grips
+  `FLOOR_GRIP` of what the ground does elsewhere (`Player.grip`), but not on steps,
+  in water or by the door.
+- `PENGUIN_HOUSE_IN_PARK` (`dimensions.ts`) is off until the park has its plot: the
+  links go in, and nothing in the game speaks of it.

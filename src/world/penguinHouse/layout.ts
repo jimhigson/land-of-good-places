@@ -120,6 +120,14 @@ export function troughFloor(across: number): number {
   }
   return up;
 }
+/**
+ * Its outer side is banked up higher, as a bobsleigh's run is: she takes the
+ * bends fast. So high over the trough's bottom, metres, `turns` round from the
+ * top; it sinks again on the straight.
+ */
+export const BANK = { out: 0.98, low: 0.5, high: 1, by: 0.4 } as const;
+/** How little the ice of the slide holds anybody back: its friction, and the air's drag per metre. For her and for the penguins. */
+export const SLIDE_ICE = { friction: 0.002, air: 0.004 } as const;
 /** The floor of the trough where it leaves the spiral. */
 export const SLIDE_FOOT = SLIDE.top - SLIDE.turns * SLIDE.dropPerTurn;
 
@@ -140,6 +148,23 @@ export function slidePath(): { readonly x: number; readonly y: number; readonly 
   const last = points[points.length - 1]!;
   for (let i = 1; i <= 6; i += 1) points.push({ x: last.x + ((SLIDE.endX - last.x) * i) / 6, y: last.y + ((SLIDE.endHeight - last.y) * i) / 6, z: last.z });
   return points;
+}
+
+// ------------------------------------------------------------- the icy floor
+
+/**
+ * **How much grip the floor gives** (Jim, 31 December 2026: *"Make the floors here
+ * generally low friction to give a sliding feel"*): this share of what the ground
+ * gives everywhere else, both to get going and to stop. 1 is no ice at all.
+ */
+export const FLOOR_GRIP = 0.5;
+/** Within this of the way out the snow is trodden, and nobody is carried out of the door, metres. */
+const TRODDEN = 2.8;
+/** The grip at a place in the picture's frame, `up` over the floor: the ice is the floor's own, and not the steps' nor the pool's. */
+export function gripAt({ x, z }: Spot, up: number): number {
+  if (up > 0.12 || up < -0.1) return 1;
+  const door = toPicture(PENGUIN_ARRIVAL.x, PENGUIN_ARRIVAL.z);
+  return Math.hypot(x - door.x, z - door.z) < TRODDEN ? 1 : FLOOR_GRIP;
 }
 
 // ----------------------------------------------------------------- the igloo

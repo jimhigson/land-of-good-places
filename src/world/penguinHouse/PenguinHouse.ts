@@ -18,7 +18,7 @@ import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { SPACE_PENGUIN_HOUSE, spaceAt } from '../spaces';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import type { WayOut } from '../wayOut';
-import { BUCKET, CHAIR, CHAIRS, FEED_SPOT, SNOW_MACHINE, ZOO_KEEPER, PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, toPicture, toRoom, type Spot } from './layout';
+import { BUCKET, CHAIR, CHAIRS, FEED_SPOT, SNOW_MACHINE, ZOO_KEEPER, gripAt, PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, toPicture, toRoom, type Spot } from './layout';
 import type { Drips } from './drips';
 import type { Feeding } from './feeding';
 import type { IceSlide } from './iceSlide';
@@ -426,8 +426,7 @@ export class PenguinHouse implements GameSystem {
     this.stopFeeding();
     this.standUp();
     this.hush();
-    this.inside = false;
-    this.roomRoot.visible = false;
+    this.outside();
   }
 
   // --------------------------------------------------------------- a frame
@@ -446,6 +445,8 @@ export class PenguinHouse implements GameSystem {
     if (!this.inside || !this.room) return;
     this.room.slide.update(context.dt, player);
     const her = toPicture(player.position.x - PENGUIN_ORIGIN_X, player.position.z - PENGUIN_ORIGIN_Z);
+    // flat-ok: over the hall's own flat floor. In the air she keeps the grip she left it with.
+    if (!player.isAirborne) player.grip = gripAt(her, player.position.y - PENGUIN_FLOOR_Y);
     this.feedingTime(this.room, context.dt);
     this.room.penguins.update(context.dt, { ...her, slide: this.room.slide.going });
     this.liven(this.room, context, her);
@@ -496,12 +497,17 @@ export class PenguinHouse implements GameSystem {
     player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);
   }
 
+  private outside(): void {
+    this.inside = false;
+    this.roomRoot.visible = false;
+    if (this.player) this.player.grip = 1;
+  }
+
   private standOutside(): void {
     const player = this.player;
     if (!player) return;
     this.hush();
-    this.inside = false;
-    this.roomRoot.visible = false;
+    this.outside();
     const out = this.wayOut();
     player.teleportTo(out.x, out.y, out.z, out.facing);
   }

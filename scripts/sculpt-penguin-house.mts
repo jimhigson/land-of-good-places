@@ -29,6 +29,7 @@ if (!hip) throw new Error('no KID_HIP_HEIGHT in kid.ts');
 const degrees = (radians: number): number => (radians * 180) / Math.PI;
 const sizes: Record<string, number> = {
   SLIDE_X: L.SLIDE.x, SLIDE_Y: -L.SLIDE.z, SLIDE_TOP: L.SLIDE.top, SLIDE_R: L.SLIDE.radius, PER_TURN: L.SLIDE.perTurn, DROP: L.SLIDE.dropPerTurn,
+  BANK_LOW: L.BANK.low, BANK_HIGH: L.BANK.high, BANK_BY: L.BANK.by, BANK_OUT: L.BANK.out,
   END_X: L.SLIDE.endX, END_H: L.SLIDE.endHeight,
   STEPS_N: L.STEPS.count, TREAD: L.STEPS.tread, STEPS_X: L.STEPS.topX, STEPS_Y: -L.STEPS.z, STEPS_HALF: L.STEPS.half,
   EGG_OVER: L.POOL_EGG_OVER, POOL_DEEP: L.POOL.depth, POOL_WATER: L.POOL.water, POOL_X: L.POOL.x, POOL_Y: -L.POOL.z, POOL_HALF_X: L.POOL.halfX, POOL_HALF_Y: L.POOL.halfZ,

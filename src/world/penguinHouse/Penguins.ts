@@ -15,6 +15,8 @@ import {
   STEPS_FOOT_X,
   amongPenguins,
   poolDepth,
+  SLIDE_ICE,
+  gripAt,
   slidePath,
   toPicture,
   toRoom,
@@ -74,8 +76,10 @@ const ALONG: readonly number[] = PATH.reduce<number[]>((far, p, i) => {
 export const SLIDE_LENGTH = ALONG[ALONG.length - 1]!;
 /** Behind whoever is in front on the slide, metres. */
 const SLIDE_GAP = 2.4;
-const ICE_RUB = 0.25;
-const ICE_AIR = 0.05;
+/** How hard a penguin's feet can push on good ground, m/s². */
+const GLIDE = 6;
+/** What the bends take off them besides, leaning on the bank, per metre: about what they take off her. */
+const BENDS = 0.03;
 /** How deep in the water one floats, as a share of its girth. */
 const DRAUGHT = 0.9;
 /** Held up this long, seconds, it thinks of somewhere else to go. */
@@ -137,6 +141,8 @@ interface Live {
   held: number;
   along: number;
   speed: number;
+  /** How it goes over the floor, in the picture's frame, m/s. */
+  readonly glide: { x: number; z: number };
   gait: number;
   stride: number;
   /** 0 on its feet, 1 on its belly. */
@@ -218,7 +224,7 @@ export class Penguins {
         body: new CrowdBody(physics, { radius, height: Math.max(look.tall, radius * 2 + 0.01) }, `penguin: ${look.id}`),
         rng: new Rng(0x9e11 + who * 77),
         x: haunt.x, y: 0, z: haunt.z,
-        facing: who, doing: 'stand', until: 1 + who * 0.9, way: [], then: 'stand', held: 0, along: 0, speed: 0, gait: 0, stride: 0, belly: 0, eaten: 0, fish: null, notices: 0,
+        facing: who, doing: 'stand', until: 1 + who * 0.9, way: [], then: 'stand', held: 0, along: 0, speed: 0, glide: { x: 0, z: 0 }, gait: 0, stride: 0, belly: 0, eaten: 0, fish: null, notices: 0,
       });
       this.feet.push(this.live[who]!.body.feet);
       member.root.scale.set(look.tall * look.wide, look.tall, look.tall * look.wide);
@@ -426,7 +432,14 @@ export class Penguins {
     const pace = long < 1e-4 || shy ? 0 : Math.min(speed, long / dt);
     const [vx, vz] = long < 1e-4 ? [0, 0] : [(dx / long) * pace, (dz / long) * pace];
     const was = { x: one.x, z: one.z };
-    const v = toRoom(vx, vz);
+    // On the icy floor a waddle takes its time to get going, and glides to a stop. Not after a fish: that is the game's own pace.
+    const slips = one.doing === 'walk' || one.doing === 'stand';
+    const most = slips ? GLIDE * gripAt(one, one.y) * dt : Infinity;
+    const [gx, gz] = [vx - one.glide.x, vz - one.glide.z];
+    const share = Math.min(1, most / Math.max(1e-6, Math.hypot(gx, gz)));
+    one.glide.x += gx * share;
+    one.glide.z += gz * share;
+    const v = toRoom(one.glide.x, one.glide.z);
     body.walk(v.x, v.z, dt);
     this.readBody(one);
     const went = Math.hypot(one.x - was.x, one.z - was.z) / dt;
@@ -462,10 +475,11 @@ export class Penguins {
   private slide(one: Live, dt: number, hers: Her['slide']): void {
     const { at } = this;
     onSlide(one.along, at);
-    let ahead = hers && hers.along > one.along ? hers.along : Infinity;
-    for (const other of this.live) if (other !== one && other.doing === 'slide' && other.along > one.along) ahead = Math.min(ahead, other.along);
-    one.speed = Math.max(0.6, one.speed + (GRAVITY * at.slope - ICE_RUB - ICE_AIR * one.speed * one.speed) * dt);
-    if (ahead - one.along < SLIDE_GAP) one.speed = Math.min(one.speed, 0.6);
+    let ahead: { readonly along: number; readonly speed: number } | null = hers && hers.along > one.along ? hers : null;
+    for (const other of this.live) if (other !== one && other.doing === 'slide' && other.along > one.along && (!ahead || other.along < ahead.along)) ahead = other;
+    one.speed = Math.max(0.6, one.speed + (GRAVITY * (at.slope - SLIDE_ICE.friction) - (SLIDE_ICE.air + BENDS) * one.speed * one.speed) * dt);
+    // Close behind somebody it goes no faster than they do.
+    if (ahead && ahead.along - one.along < SLIDE_GAP) one.speed = Math.min(one.speed, Math.max(0.6, ahead.speed * 0.9));
     // She is right behind: on it goes, as fast as she does.
     if (hers && hers.along <= one.along && one.along - hers.along < SLIDE_GAP) one.speed = Math.max(one.speed, hers.speed + 0.4);
     one.along += one.speed * dt;

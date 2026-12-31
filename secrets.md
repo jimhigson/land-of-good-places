@@ -27,6 +27,7 @@ There are **14** secrets.
 | 🐉 | Dragon friend | You found the baby dragon in the den! | The Library's secret den |
 | 🦎 | Axolotl fan | You watched the whole axolotl film! | The hotel suite's telly |
 | 🛝 | Water slider | You slid down the log flume with no log! | The Log Flume |
+| 🐧 | Honorary penguin | You slid down the penguins’ own ice slide! | The Penguin House (listed once it stands in the park) |
 | 🌶️ | Hot stuff | You took a selfie with a bright red face! | Anywhere, after the chips stall |
 | 🎆 | Sparkly selfie | You took a selfie with fireworks in the sky! | The fireworks |
 | 🎨 | Troublemaker | You kicked every single ball out of the ball pit! | The ball pit |
@@ -47,6 +48,7 @@ do, never the exact action:
 | Dragon friend | One Library bookcase is not like the others. |
 | Axolotl fan | Something good is on the telly in the hotel. |
 | Water slider | Who says you need a log? |
+| Honorary penguin | Penguins know how to have fun. Do as they do. |
 | Hot stuff | Some faces are worth a photo. |
 | Sparkly selfie | The night sky can look good in a photo. |
 | Troublemaker | Does the ball pit have to be so full? |
@@ -249,6 +251,22 @@ after those 8 seconds.
 
 It has to be the fall from high up. Climbing in at the bottom from the pool only
 slides her back out, and riding down in a log doesn't count.
+
+---
+
+## 🐧 Honorary penguin
+
+**Slide down the penguins' own ice slide.** Until the Penguin House stands in the
+park (`PENGUIN_HOUSE_IN_PARK`) its card is not in the book; whoever has done it has it when it is.
+
+1. Go into the Penguin House (<https://landofgoodplaces.blockstack.ing/penguin-house>)
+   and jump over the wall of ice.
+2. Climb the ice steps at the back, on the left, and walk on across the top.
+3. Her feet go from under her and down she slides, round and round and into the
+   pool. The card comes as she hits the water.
+
+It has to be from the top. Getting onto the ice lower down slides her in all the
+same, but doesn't count.
 
 To stand in the water just above the fall (it is ahead of her, to the left of
 the screen):

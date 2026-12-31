@@ -8,6 +8,14 @@
  * - **Room**: see `layout.ts`.
  */
 
+/**
+ * **Whether it stands in the park.** Not until the park is laid out with its
+ * plot: till then only the `/penguin-house` links go in, and nothing in the game
+ * speaks of it, its secret's card in the Cute-o-dex included. The layout that
+ * places it turns this on.
+ */
+export const PENGUIN_HOUSE_IN_PARK: boolean = false;
+
 // -------------------------------------------------------------- the outside
 
 export const PENGUIN_DOME_Z = -1.4;

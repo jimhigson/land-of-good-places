@@ -4,7 +4,7 @@ import type { Physics } from '../../physics/Physics';
 import { discoverSecret } from '../../state/secrets';
 import { liftClear, SlideFrame } from '../building/SlideRide';
 import { SLIDE_TUNING, SlideBody, type SlideWater, type SlideWay } from '../slide/SlideBody';
-import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, POOL, SLIDE, poolDepth, slidePath, toPicture, toRoom, troughFloor } from './layout';
+import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, POOL, SLIDE, SLIDE_ICE, poolDepth, slidePath, toPicture, toRoom, troughFloor } from './layout';
 
 /**
  * **She slides down the penguins' slide** (Jim, 30 December 2026: *"The player
@@ -31,8 +31,7 @@ const FASTEST_IN = 5;
 const TUMBLE = 0.28;
 /** Gone on from above this, it was the slide from its top. */
 const TOP_TURN = 0.3;
-/** The spiral is tight: ice that rubs a little, or she would be over its wall. */
-const ICE = { ...SLIDE_TUNING, push: 3, pushBelow: 2.2, friction: 0.03, air: 0.045 };
+const ICE = { ...SLIDE_TUNING, push: 3, pushBelow: 2.2, ...SLIDE_ICE };
 const POOL_DRAG = 0.4;
 const STOPPING = 1.1;
 const STOPPED_FOR = 0.3;
@@ -113,7 +112,7 @@ export class IceWay implements SlideWay {
 }
 
 export class IceSlide implements SlideWater {
-  drag = ICE.air;
+  drag: number = ICE.air;
   readonly way = new IceWay();
   private readonly physics: Physics;
   private readonly onSplash: (x: number, z: number) => void;
@@ -143,6 +142,11 @@ export class IceSlide implements SlideWater {
 
   get sliding(): boolean {
     return this.body?.sliding ?? false;
+  }
+
+  /** Where her middle is, in the world, while she is on it. */
+  lyingAt(target: Vector3): void {
+    if (this.body?.sliding) this.body.position(target);
   }
 
   /** How far she is from the middle of the ice, metres. */

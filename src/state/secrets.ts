@@ -2,6 +2,7 @@ import { gameStore } from './store';
 import { saveFlags } from './flags';
 // Data only (the index and the six chapter books it lists import nothing but types), so a state module may read it without pulling the world in.
 import { CHAPTER_BOOKS } from '../world/library/chapterBooks/index';
+import { PENGUIN_HOUSE_IN_PARK } from '../world/penguinHouse/dimensions';
 import type { IconName } from '../core/icons';
 
 /**
@@ -46,6 +47,18 @@ export const RED_SELFIE_SECRET = 'secret.spicyChips';
 export const SPARKLY_SELFIE_SECRET = 'secret.sparklySelfie';
 export const BALL_PIT_SECRET = 'secret.troublemaker';
 export const KEEB_STORIES_SECRET = 'secret.keebStories';
+
+/**
+ * Down the penguins' own slide (Jim, 30 Dec 2026). Awarded by
+ * `world/penguinHouse/iceSlide.ts` as she hits the pool.
+ */
+const PENGUIN_SLIDE: Secret = {
+  id: 'secret.penguinSlide',
+  name: 'Honorary penguin',
+  icon: 'penguin',
+  hint: 'Penguins know how to have fun. Do as they do.',
+  done: 'You slid down the penguins’ own ice slide!',
+};
 
 export const SECRETS: readonly Secret[] = [
   {
@@ -137,15 +150,8 @@ export const SECRETS: readonly Secret[] = [
     hint: 'Who says you need a log?',
     done: 'You slid down the log flume with no log!',
   },
-  // Down the penguins' own slide (Jim, 30 Dec 2026). Awarded by
-  // `world/penguinHouse/iceSlide.ts` as she hits the pool.
-  {
-    id: 'secret.penguinSlide',
-    name: 'Honorary penguin',
-    icon: 'penguin',
-    hint: 'Penguins know how to have fun. Do as they do.',
-    done: 'You slid down the penguins’ own ice slide!',
-  },
+  // Listed once the Penguin House stands in the park: until then nobody could find it.
+  ...(PENGUIN_HOUSE_IN_PARK ? [PENGUIN_SLIDE] : []),
   // A selfie taken while her face is red from spicy sauce (Jim, 28 Dec 2026). Awarded by `selfie/redSelfie.ts` once there is a photo.
   {
     id: RED_SELFIE_SECRET,
@@ -190,7 +196,8 @@ export const SECRETS: readonly Secret[] = [
   },
 ];
 
-const BY_ID = new Map<string, Secret>(SECRETS.map((secret) => [secret.id, secret]));
+/** Every one there is, on the page or not yet. */
+const BY_ID = new Map<string, Secret>([...SECRETS, PENGUIN_SLIDE].map((secret) => [secret.id, secret]));
 
 /**
  * How many baby snakes hide in the Reptile House — the "Snake spotter" total.
@@ -229,5 +236,8 @@ export function discoverSecret(id: string): void {
   if (gameStore.get().collection[id]?.discovered === true) return;
   const secret = BY_ID.get(id);
   if (!secret) return;
-  gameStore.collect(secret.id, secret.name, 'secret', 'shelf');
+  const keep = (): void => gameStore.collect(secret.id, secret.name, 'secret', 'shelf');
+  // Not on the page yet: hers all the same, and nothing is said of it.
+  if (SECRETS.includes(secret)) keep();
+  else gameStore.quietly(keep);
 }
