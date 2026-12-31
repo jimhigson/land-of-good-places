@@ -288,7 +288,7 @@ const DISABLE_INTERCONNECTS = stringFromEnv('LGP_DISABLE_INTERCONNECTS') !== nul
 /** Debug hook: log why a spur fell back off the street lattice. Node-only,
  * zero/default in the game, exactly like the hooks above. */
 const DEBUG_STREETS = stringFromEnv('LGP_DEBUG_STREETS') !== null;
-const DEBUG_WAY_ROUND = stringFromEnv('LGP_DEBUG_WAY_ROUND') !== null;
+export const DEBUG_WAY_ROUND = stringFromEnv('LGP_DEBUG_WAY_ROUND') !== null;
 /**
  * `LGP_DISABLE_LEGIBILITY_SCREEN=1` turns off the path graph's grid screens
  * (`pavingLegibility.ts`: the connector screen in {@link addInterconnects} and
@@ -4068,6 +4068,18 @@ function gateApproachSolvers(mouth: readonly [number, number]): readonly GateApp
 
 
 /**
+ * **What an earlier try at these very paths was refused for**, and so what
+ * this one does otherwise: connectors not laid, and paths to somewhere led by
+ * the way round, clear of each place where they would not do.
+ */
+export interface PathsTold {
+  readonly leftOut: ReadonlySet<string>;
+  readonly ledRound: ReadonlyMap<string, readonly Blocker[]>;
+}
+const NOTHING_TOLD: PathsTold = { leftOut: new Set(), ledRound: new Map() };
+let pathsTold = NOTHING_TOLD;
+
+/**
  * Stitch the authored corridor onto a solved tail, dropping the seam's own
  * dead end.
  *
@@ -4102,7 +4114,8 @@ function assembleGateApproach(
 }
 
 
-export function* pathGraphSearch(): Generator<number, PathGraph, void> {
+export function* pathGraphSearch(told: PathsTold = NOTHING_TOLD): Generator<number, PathGraph, void> {
+  pathsTold = told;
   let progress = 0;
   // **The street lattice first, sliced, before anything asks for it.** It is
   // memoised and 15.7 ms to build, so whoever touched it first paid the lot in
@@ -4402,8 +4415,9 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
     // where there is one.
     const standing = (): (readonly [number, number])[] => {
       const whole = [...routed, ...past];
-      if (SPUR_STRETCH > 0 || spurStands(keepRouteOffBridges(whole, width), width)) return commitRouteOffBridges(`spur-${id}`, whole, width);
-      const round = wayRoundToAnyRoute(network(), routeTarget, spurTail, width);
+      const shuns = pathsTold.ledRound.get(`spur-${id}`);
+      if (!shuns && (SPUR_STRETCH > 0 || spurStands(keepRouteOffBridges(whole, width), width))) return commitRouteOffBridges(`spur-${id}`, whole, width);
+      const round = wayRoundToAnyRoute(network(), routeTarget, spurTail, width, shuns);
       if (!round) return commitRouteOffBridges(`spur-${id}`, whole, width);
       restoreLatticeState(beforeStreets);
       return [...round, ...spurTail];
@@ -4600,8 +4614,9 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
     if (chosen) commitStreetPlan(chosen);
     let points = [...(chosen?.points ?? fallbackSpurRoute(network(), stationLead)), ...tail];
     // As every other spur: one that would not stand as drawn gives way to the way round, where there is one.
-    if (!spurStands(keepRouteOffBridges(points, SPUR_WIDTH), SPUR_WIDTH)) {
-      const round = wayRoundToAnyRoute(network(), stationLead, [approach, stand], SPUR_WIDTH);
+    const shuns = pathsTold.ledRound.get(`spur-${id}`);
+    if (shuns || !spurStands(keepRouteOffBridges(points, SPUR_WIDTH), SPUR_WIDTH)) {
+      const round = wayRoundToAnyRoute(network(), stationLead, [approach, stand], SPUR_WIDTH, shuns);
       if (round) {
         restoreLatticeState(beforeStreets);
         points = [...round, approach, stand];
@@ -5157,6 +5172,7 @@ function* addInterconnects(
     // genuinely must not be linked still is not.
     if (paved < straight * CONNECTOR_RATIO_THRESHOLD) continue;
     if (paved - straight < minWaste) continue;
+    if (pathsTold.leftOut.has(`connector-${a.id}-${b.id}`)) continue;
 
     const chosen = chooseConnector(
       { id: a.id, x: a.x, z: a.z, lead: arrivalLead(a) },
@@ -6902,10 +6918,11 @@ function wayRoundToAnyRoute(
   target: readonly [number, number],
   extra: readonly (readonly [number, number])[],
   width: number,
+  shuns: readonly Blocker[] = [],
   /** Whether a run off the street lines is let be long enough to read as a street of its own; tried first, for where the streets are shut. */
   longOffStreet = true,
 ): (readonly [number, number])[] | null {
-  const { xs, zs, across, count, isOpen, walkable, point, bridges, start } = openGroundFor(target, width, BLOCKERS.filter((b) => b.kind === 'archFoot'));
+  const { xs, zs, across, count, isOpen, walkable, point, bridges, start } = openGroundFor(target, width, [...BLOCKERS.filter((b) => b.kind === 'archFoot'), ...shuns]);
   const drawn = routes.map((route): RouteDefinition => {
     const curve = drawnCurveOf(route);
     return curve ? { ...route, closed: false, points: curvePoints(curve, pathDivisions(curve)).map((p) => [p.x, p.z] as const) } : route;
@@ -6989,7 +7006,7 @@ function wayRoundToAnyRoute(
     const seen = done.reduce((n, d, k) => n + (d && k % 8 === 0 ? 1 : 0), 0);
     console.error(`[way round] none from (${target[0].toFixed(1)}, ${target[1].toFixed(1)}): ${seen} of ${count} places reached, ${fell} ways fell, ${bridges.size / 2} of ${CROSSING_SITES.length} bridges`);
   }
-  return longOffStreet && fell > 0 ? wayRoundToAnyRoute(routes, target, extra, width, false) : null;
+  return longOffStreet && fell > 0 ? wayRoundToAnyRoute(routes, target, extra, width, shuns, false) : null;
 }
 
 
