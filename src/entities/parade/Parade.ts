@@ -1182,7 +1182,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
 
     const her = this.player.position;
     for (const member of this.members) {
-      member.setFlying(flying);
+      member.setFlying(flying, player.packBurns);
       member.followPace = followPace;
       // A pet on its way to bed aims at its bed's own run-up spot instead of
       // at a trail sample. That is the *only* difference: the same spring,

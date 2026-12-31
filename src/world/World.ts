@@ -51,7 +51,7 @@ import { CastleShow } from './building/castleShow/CastleShow';
 import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
 import { CAR_REACH, SolidCars } from './coaster/SolidCars';
 import { FAST_CAR_LENGTH, FAST_ENVELOPE } from './fastCoaster/dimensions';
-import { lookForHerUpThere, nearHerUpThere } from './upThere';
+import { herUpThere, lookForHerUpThere, nearHerUpThere } from './upThere';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
 import { RideLifts } from './lift/RideLifts';
@@ -508,7 +508,7 @@ export class World implements GameSystem {
     this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
     this.thrillRides = this.buildThrillRides();
     // The flume's logs are solid of their own.
-    this.fastCars = this.physics.ownedBy('fastCoaster', () => new SolidCars(this.physics, this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.cars : [])), { ...FAST_ENVELOPE, length: FAST_CAR_LENGTH }, 'rollercoaster car', (car) => nearHerUpThere(car, CAR_REACH)));
+    this.fastCars = this.physics.ownedBy('fastCoaster', () => new SolidCars(this.physics, this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.cars : [])), { ...FAST_ENVELOPE, length: FAST_CAR_LENGTH }, 'rollercoaster car', (car) => nearHerUpThere(car, CAR_REACH), herUpThere));
     this.headlights = new Headlights(this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.frontCars : [])));
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
@@ -1331,7 +1331,7 @@ export class World implements GameSystem {
       }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
-      this.fastCars.update();
+      this.fastCars.update(context.dt);
       this.water.update(context.dt, context.elapsed);
       this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
     } else if (!parkDrawn) {

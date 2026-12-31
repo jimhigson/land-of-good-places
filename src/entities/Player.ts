@@ -23,6 +23,7 @@ import { holdUmbrella, UMBRELLA_TOPS } from './umbrellaPose';
 import { applyRidePose, type RidePosture } from './ridePose';
 import { KICK_SECONDS, kickSwing, layKick } from './kickPose';
 import { layFlight } from './flightPose';
+import { JetpackFlight } from './jetpackFlight';
 import { SnowArm } from './SnowArm';
 import { DASH_CADENCE_SPEED } from './tapDash';
 import { createFramePath, type FramePath } from './framePath';
@@ -35,7 +36,7 @@ import { localToWorld } from '../world/spaceOrigins';
 import { faceOnGround } from '../world/up';
 import { CharacterModel } from './CharacterModel';
 import { createGlasses } from '../art/models/glasses';
-import { poseInWheelchair, tipWheelie } from '../art/models/wheelchair';
+import { leanWheelchair, poseInWheelchair, tipWheelie } from '../art/models/wheelchair';
 import { clothesOf } from './kidLook';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { createFaceLife, type FaceLife } from '../art/style/faceLife';
@@ -255,12 +256,23 @@ const FLY_TOUCHDOWN = 1.8;
 export const FLY_DESCENT = 2.5;
 export const FLY_SOFTENS_AT = 2;
 export const FLY_DESCENT_PER_METRE = 0.11;
+/** How hard she slows, coming up to the ceiling, metres/second²: her weight alone does it. */
+const FLY_SLOWS_AT = 11;
 /** How the climb turns into the way down, metres/second²: under half of a fall. */
 const FLY_LET_GO = 7;
 /** A drop beneath her deeper than this, metres, is more than a step down: the pack lights. A kerb or a stair is only walking. */
 const OFF_THE_GROUND = BUILDING_STEP_UP;
 /** …and this far over it she is flying, not hopping: over the top of a hop. */
 const OVER_A_HOP = 1.6;
+/** Up, hopping out of a train's way: over the rail beside her. */
+const HOP_ASIDE = 3.4;
+/** Her name in flight, seen from steeply over her: this share of its own height over her hat, so it is never on it. */
+const NAME_CLEAR = 0.85;
+/** The most of a push that something running into her gives her in the air, metres a second. */
+const SHOVED_MOST = 6;
+const _shoved = /* @__PURE__ */ new Vector3();
+const _flown = /* @__PURE__ */ new Vector3();
+const _still = /* @__PURE__ */ new Vector3();
 /** This near what is under her, metres, she is on it. */
 const TOUCHING = 0.1;
 
@@ -695,6 +707,8 @@ export class Player implements GameSystem {
   private flying = false;
   /** 0..1, eased, so the flying pose fades on and off rather than snapping. */
   private flightPose = 0;
+  private readonly flight = new JetpackFlight();
+  private burns = 0;
   /**
    * How high her feet are above the ground under them right now — 0 on her
    * feet, positive mid-jump or in flight: how far her body would drop to land
@@ -1440,6 +1454,19 @@ export class Player implements GameSystem {
   }
 
   /**
+   * **Hops her out of the way of something that is coming** — a train, on a track she has landed on: up and to the side
+   * along `(dx, dz)`, metres a second, for `seconds`, whatever her stick says; her pack lets her down from there.
+   */
+  hopAside(dx: number, dz: number, seconds: number): void {
+    this.asideVelocity.set(dx, 0, dz);
+    this.asideFor = seconds;
+    this.body.vUp = Math.max(this.body.vUp, HOP_ASIDE);
+  }
+
+  private readonly asideVelocity = new Vector3();
+  private asideFor = 0;
+
+  /**
    * Shoves the character sideways without them asking — escalators, a moving
    * walkway, a child brushing past. Her body is swept along the shove, so
    * whatever is in the way stops it, and it changes neither her walk nor her
@@ -1828,7 +1855,13 @@ export class Player implements GameSystem {
 
     // --- acceleration -------------------------------------------------------
     const rate = inputLength > 1e-4 ? PLAYER_ACCELERATION : PLAYER_DECELERATION;
-    approach(this.velocity, this.desiredVelocity, rate * dt);
+    // In the air her pack does it (`JetpackFlight`).
+    if (!this.flying || this.hopClearance <= TOUCHING) approach(this.velocity, this.desiredVelocity, rate * dt);
+    if (this.asideFor > 0) {
+      this.asideFor -= dt;
+      this.desiredVelocity.copy(this.asideVelocity);
+      if (!this.flying) this.velocity.copy(this.asideVelocity);
+    }
     return inputLength;
   }
 
@@ -1908,7 +1941,6 @@ export class Player implements GameSystem {
     // Getting up: not walking yet (`getUpFrom`).
     if (this.gettingUpNow) this.velocity.set(0, 0, 0);
     this.previousPosition.copy(this.position);
-    const speedBefore = Math.hypot(this.velocity.x, this.velocity.z);
     const wasFlying = this.flying;
 
     // --- hop, and — held past a beat — the jet pack --------------------------
@@ -1938,19 +1970,32 @@ export class Player implements GameSystem {
     // Let go: gravity, and there is nothing else to press to come down — held
     // back from a hard landing ({@link FLY_DESCENT_AT_GROUND}).
     const thrusting = this.flying && input.isDown('jump');
-    if (thrusting) {
-      const rise = FLY_RISE_SPEED + (FLY_RISE_SPEED_HIGH - FLY_RISE_SPEED) * clamp01(this.hopClearance / FLY_RISES_FASTEST_AT);
-      // Room to slow down in, however fast she is coming up to it.
-      const headroom = clamp01((this.flyCeiling - this.hopClearance) / Math.max(FLY_CEILING_EASE, (rise * rise) / FLY_VERTICAL_ACCELERATION));
-      body.vUp = approachScalar(body.vUp, rise * headroom, FLY_VERTICAL_ACCELERATION * dt);
+    // How fast she would go down: gently, and gentler still at the ground.
+    const high = this.hopClearance - FLY_SOFTENS_AT;
+    const most = high > 0 ? FLY_DESCENT + FLY_DESCENT_PER_METRE * high : FLY_DESCENT + ((FLY_DESCENT - FLY_TOUCHDOWN) * high) / FLY_SOFTENS_AT;
+    let gravity: number = GRAVITY;
+    const flew = this.flying && dt > 0 && (thrusting || this.hopClearance > TOUCHING);
+    if (flew) {
+      let wantUp = -most;
+      if (thrusting) {
+        const rise = FLY_RISE_SPEED + (FLY_RISE_SPEED_HIGH - FLY_RISE_SPEED) * clamp01(this.hopClearance / FLY_RISES_FASTEST_AT);
+        // Room to slow down in, however fast she is coming up to it.
+        wantUp = rise * clamp01((this.flyCeiling - this.hopClearance) / Math.max(FLY_CEILING_EASE, (rise * rise) / FLY_SLOWS_AT));
+      }
+      // What ran into her since (a train, `CharacterBody.afterStep`) gave her its push.
+      const { pushed } = body;
+      const push = pushed.length();
+      if (push > 1e-4) this.velocity.addScaledVector(_shoved.set(pushed.x, 0, pushed.z), Math.min(push / dt, SHOVED_MOST) / push);
+      this.flight.advance(dt, this.velocity, this.gettingUpNow ? _still : this.desiredVelocity, body.vUp, wantUp, FLY_VERTICAL_ACCELERATION, thrusting ? GRAVITY : FLY_LET_GO);
+      gravity = (body.vUp - this.flight.rises) / dt;
+      _flown.copy(this.velocity).sub(this.flight.mean);
+      this.velocity.copy(this.flight.mean);
+    } else {
+      this.flight.rest(dt);
+      // (Down on a roof she slides off it under her own weight; and a hop goes up as it always did.)
+      if (this.aloft && this.hopClearance > TOUCHING && body.vUp <= 0 && dt > 0) gravity = Math.max(-FLY_VERTICAL_ACCELERATION, Math.min(FLY_LET_GO, (body.vUp + most) / dt));
     }
-    let gravity = thrusting ? 0 : GRAVITY;
-    // (Down on a roof she slides off it under her own weight; and a hop goes up as it always did.)
-    if (this.aloft && !thrusting && this.hopClearance > TOUCHING && (this.flying || body.vUp <= 0) && dt > 0) {
-      const high = this.hopClearance - FLY_SOFTENS_AT;
-      const most = high > 0 ? FLY_DESCENT + FLY_DESCENT_PER_METRE * high : FLY_DESCENT + ((FLY_DESCENT - FLY_TOUCHDOWN) * high) / FLY_SOFTENS_AT;
-      gravity = Math.max(-FLY_VERTICAL_ACCELERATION, Math.min(FLY_LET_GO, (body.vUp + most) / dt));
-    }
+    const speedBefore = Math.hypot(this.velocity.x, this.velocity.z);
 
     // --- the move -------------------------------------------------------------
     body.velocity.set(this.velocity.x, 0, this.velocity.z);
@@ -1992,6 +2037,8 @@ export class Player implements GameSystem {
         const scale = across > 1e-9 ? moved / across : 0;
         this.velocity.set(planX * scale, 0, planZ * scale);
       }
+      // Swept at the frame's mean speed; she goes on at its last, less whatever she met took.
+      if (flew) this.velocity.add(_flown);
     }
 
     // --- where she is: on the ground, or how high over it ---------------------
@@ -2001,7 +2048,8 @@ export class Player implements GameSystem {
       const drop = body.drop(LOOK_DOWN);
       hopHeight = Number.isFinite(drop) ? drop : LOOK_DOWN;
       this.groundHeight = this.position.y - hopHeight * body.up.y;
-      this.wornJetpack?.setThrust(thrusting ? 1 : this.aloft ? FLY_IDLE_THRUST : 0);
+      this.burns = thrusting ? 1 : this.aloft ? FLY_IDLE_THRUST : 0;
+      this.wornJetpack?.setThrust(this.burns);
     } else {
       this.groundHeight = this.position.y;
       // And a rainbow on the way back in, so landing from a flight is an event too.
@@ -2034,8 +2082,10 @@ export class Player implements GameSystem {
     const { dt } = context;
     // --- facing -------------------------------------------------------------
     const planarSpeed = Math.hypot(this.velocity.x, this.velocity.z);
-    if (planarSpeed > 0.35) {
-      const target = Math.atan2(this.velocity.x, this.velocity.z);
+    // In the air, where she steers: not round again as she drifts to a stop.
+    const heading = this.flying ? this.desiredVelocity : this.velocity;
+    if (planarSpeed > 0.35 && Math.hypot(heading.x, heading.z) > 0.35) {
+      const target = Math.atan2(heading.x, heading.z);
       this.facingAngle = turnTowards(this.facingAngle, target, PLAYER_TURN_SPEED * dt);
     }
     // She stands perpendicular to the ground she is on, which out in the park
@@ -2247,6 +2297,16 @@ export class Player implements GameSystem {
    * clears, so a hat that reaches above the hair changes the answer and a
    * low one does not; `model.height` alone is the bare rig and never moves.
    */
+  /** How hard her pack burns now, 0..1. */
+  get packBurns(): number {
+    return this.burns;
+  }
+
+  /** Her own up, where she is. Not to be written to. */
+  get up(): Vector3 {
+    return this.body.up;
+  }
+
   get topHeight(): number {
     return this.labelTopHeight();
   }
@@ -2369,8 +2429,8 @@ export class Player implements GameSystem {
   }
 
   /**
-   * The flying pose: arms out like wings, legs together and trailing, leaning
-   * into wherever she is going.
+   * The flying pose: arms out like wings, legs trailing, leaning the way her
+   * pack is pushing her.
    *
    * Eased in and out on {@link flightPose} rather than switched, so taking off
    * and landing are a moment rather than a snap — and so the pose survives the
@@ -2383,12 +2443,14 @@ export class Player implements GameSystem {
     const weight = this.flightPose;
     if (weight <= 0.002) return;
 
-    // Lean into the travel — but off *speed*, not off direction, because the
-    // model is already turned to face the way it is going. A lean derived from
-    // the direction would be the facing feeding back into the pose, and the
-    // whole point of the CONTROL RULE is that it never does.
-    const lean = clamp01(Math.hypot(this.velocity.x, this.velocity.z) / PLAYER_MAX_SPEED);
-    layFlight(this.model, weight, lean, this.walkPhase);
+    // The lean that carries her (`JetpackFlight.lean`), as she faces: turned into the way she goes, it is forwards.
+    const { lean } = this.flight;
+    const sin = Math.sin(this.facingAngle);
+    const cos = Math.cos(this.facingAngle);
+    const pitch = Math.atan(lean.x * sin + lean.z * cos);
+    const roll = -Math.atan(lean.x * cos - lean.z * sin);
+    if (this.model.wheelchair && !this.ridingFlag) leanWheelchair(this.model.root, pitch * weight, roll * weight);
+    else layFlight(this.model, weight, pitch, roll);
   }
 
   /**
@@ -2412,6 +2474,7 @@ export class Player implements GameSystem {
       // (written after this) owns the turn from here.
       this.wheelie = 0;
       tipWheelie(model.root, 0);
+      leanWheelchair(model.root, 0, 0);
       this.chairAt.set(Number.NaN, 0, 0);
       return;
     }
@@ -2426,22 +2489,25 @@ export class Player implements GameSystem {
     }
     this.chairAt.copy(this.position);
     chair.chair.roll(this.chairRolled);
-    this.wheelie = damp(this.wheelie, this.airborne && !this.ridingFlag ? 1 : 0, 0.06, dt);
+    this.wheelie = damp(this.wheelie, this.airborne && !this.flying && !this.ridingFlag ? 1 : 0, 0.06, dt);
     tipWheelie(model.root, this.wheelie);
+    leanWheelchair(model.root, 0, 0);
   }
 
   private animate(context: FrameContext, hopHeight: number, dt: number = context.dt): void {
     const { elapsed } = context;
     const model = this.model;
     // Applied at the very end of this method — see `railRaceDuck`.
-    const gait = this.gait;
+    // Nothing of the walk, nor of standing about, while she flies.
+    const flown = 1 - this.flightPose;
+    const gait = this.gait * flown;
     const phase = this.walkPhase;
 
     // Bob: the body rises on each step. Two bumps per stride, hence phase * 2.
     const bob = Math.abs(Math.sin(phase)) * PLAYER_BOB_HEIGHT * gait;
     // Idle breathing keeps the character alive when standing still.
-    const breathe = Math.sin(elapsed * 1.9) * 0.014 * (1 - gait);
-    model.body.position.y = bob + breathe + Math.min(hopHeight, JUMP_APEX_HEIGHT) * 0.12;
+    const breathe = Math.sin(elapsed * 1.9) * 0.014 * (1 - gait) * flown;
+    model.body.position.y = bob + breathe + Math.min(hopHeight, JUMP_APEX_HEIGHT) * 0.12 * flown;
 
     // Squash and stretch: compressed at the bottom of the step, stretched at
     // the top. Small numbers — any more and it looks like jelly.
@@ -2589,7 +2655,7 @@ export class Player implements GameSystem {
     // Over her umbrella, or over her balloons, which are never quite straight up.
     const nameTop = this.labelTopHeight();
     this.nameUp = damp(this.nameUp, this.stringHand === 0 ? 0 : Math.max(0, HAND_UP + this.stringTop - 0.5 - nameTop), 0.12, dt);
-    this.label.sprite.position.y = nameTop + Math.max(this.umbrella * UMBRELLA_TOPS, this.nameUp) + 0.42 + bob + Math.sin(elapsed * 1.3) * 0.03;
+    this.label.sprite.position.y = nameTop + Math.max(this.umbrella * UMBRELLA_TOPS, this.nameUp) + Math.max(0.42, this.label.sprite.scale.y * NAME_CLEAR * clamp01(this.flightHeight / FLY_SOFTENS_AT)) + bob + Math.sin(elapsed * 1.3) * 0.03;
     // Kept a constant size on screen rather than in the world — see
     // `NameLabel.updateScreenSize` for why a fixed world scale is the bug.
     // Distance is measured from what the camera is *looking at*, not from the
@@ -2601,13 +2667,6 @@ export class Player implements GameSystem {
       this.camera.focusPoint.distanceTo(this.position),
     );
   }
-}
-
-/** Moves one number towards another by at most `maxDelta`. */
-function approachScalar(current: number, target: number, maxDelta: number): number {
-  const delta = target - current;
-  if (Math.abs(delta) <= maxDelta) return target;
-  return current + Math.sign(delta) * maxDelta;
 }
 
 /** Moves `current` towards `target` by at most `maxDelta`, componentwise in XZ. */

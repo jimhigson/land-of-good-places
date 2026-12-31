@@ -24,7 +24,7 @@ import { Copies, Seen } from './Copies';
 import { KNIGHT_SIZE, Knights, standing, type KnightSpot } from './Knights';
 import { painted, showPart, showThing } from './props';
 import { CAR_REACH, SolidCars } from '../../coaster/SolidCars';
-import { nearHerUpThere } from '../../upThere';
+import { herUpThere, nearHerUpThere } from '../../upThere';
 import { hallLitIn, lampYaw, SpotLights, type LampSpot } from './SpotLights';
 import { RoomSight, type Opening } from './sight';
 
@@ -179,7 +179,10 @@ export class CastleShow {
       }
       // In the castle, the one place on the loop with a floor under the track high enough to stand in their way; and wherever she has flown up to them.
       const solid = (car: Object3D): boolean => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3) || nearHerUpThere(car, CAR_REACH);
-      this.cars = new SolidCars(physics, cars, { ...CART_ENVELOPE, length: CART_BODY_LENGTH }, 'sky cruiser car', solid);
+      this.cars = new SolidCars(physics, cars, { ...CART_ENVELOPE, length: CART_BODY_LENGTH }, 'sky cruiser car', solid, () => {
+        const up = herUpThere();
+        return up && !isInside(up.position, 3) ? up : null;
+      });
     });
 
     const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map((axis) => axis.applyQuaternion(this.root.quaternion)); // flat-ok: the castle's own axes in its own frame, turned as it stands
@@ -245,7 +248,7 @@ export class CastleShow {
     this.doors.update(dt, her, pack);
     this.sheIsIn = inHall(worldToCastle(her, _inside));
     this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
-    this.cars?.update();
+    this.cars?.update(dt);
     this.attend(dt, her, pack?.riding === true);
   }
 

@@ -18,7 +18,7 @@ import {
   cameraViewHalfHeight,
 } from './constants';
 import { KID_HEIGHT } from '../art/models/kidHeight';
-import { clamp, damp, DEG } from './mathUtils';
+import { clamp, damp, DEG, smoothstep } from './mathUtils';
 import { cameraOffset } from './cameraRig';
 import { screenBasis } from './screenBasis';
 import { cameraBreath, CAMERA_BREATH_REFERENCE_FOV, CAMERA_BREATH_REFERENCE_REACH, type CameraBreath } from './cameraBreath';
@@ -198,7 +198,9 @@ export class IsoCamera {
 
   /** How high her jet pack has her, metres, eased ({@link widenForFlight}). */
   private flightHeight = 0;
-  private flightWas = 0;
+  /** 0 on foot, 1 in the whole of the flight's view; and how far that moves the eye off {@link offset}. */
+  private flown = 0;
+  private readonly flightOffset = new Vector3();
   private zoomValue = 1;
   private zoomTarget = 1;
   /** Eye-to-focus distance the perspective lens was last solved for. See {@link update}. */
@@ -553,10 +555,8 @@ export class IsoCamera {
    * itself is left exactly as it was; only the door now opens on it.
    */
   private followAim(feet: Readonly<Vector3>, velocity: Readonly<Vector3> | null, dt: number, up: Vector3, out: Vector3): number {
-    // In the air it aims lower: half way to the ground under her, no lower
-    // than keeps her in the top of the picture.
-    const below = Math.min(this.flightHeight / 2, (FLIGHT_UP_THE_FRAME * 2 * this.halfHeightAtFocus()) / Math.cos(CAMERA_PITCH_DEGREES * DEG));
-    const lift = cameraFocusLift(this.zoomValue) - below;
+    // High up it aims a little under her: the park below is what there is to see.
+    const lift = cameraFocusLift(this.zoomValue) - (this.flown * FLIGHT_UP_THE_FRAME * 2 * this.halfHeightAtFocus()) / Math.cos(FLIGHT_PITCH_DEGREES * DEG);
     // **Up her own body, not up the world's `y` (#790).** The lift used to be
     // an altitude in the *column* above her feet, which out on the sphere is
     // not the line her body stands along: the ground leans a degree for every
@@ -871,7 +871,7 @@ export class IsoCamera {
    * origin rather than against the thing being drawn.
    */
   private get eyeToFocusDistance(): number {
-    return SCRATCH_EYE_DISTANCE.copy(this.offset).add(this.poseOffset).length();
+    return SCRATCH_EYE_DISTANCE.copy(this.offset).add(this.flightOffset).add(this.poseOffset).length();
   }
 
   // -------------------------------------------------- drag to look around
@@ -1229,7 +1229,8 @@ export class IsoCamera {
       this.focusAltitude = damp(
         this.focusAltitude,
         desiredAltitude,
-        CAMERA_FOLLOW_HALF_LIFE * 2,
+        // Going up with her pack she climbs faster than she walks: it keeps up with her.
+        CAMERA_FOLLOW_HALF_LIFE * (2 - 1.7 * this.flown),
         dt,
       );
       this.focus.y = yAtAltitude(this.focus.x, this.focus.z, this.focusAltitude);
@@ -1378,7 +1379,7 @@ export class IsoCamera {
     // stand it clear of the grass, and it had its own flat copy of those four
     // lines. So did `check:arrival-camera`. One owner, so a shot cannot be
     // solved against a camera the rig does not build — see that function.
-    this.rigOffset.copy(this.offset).add(this.poseOffset);
+    this.rigOffset.copy(this.offset).add(this.flightOffset).add(this.poseOffset);
     eyeForFocus(this.viewFocus, this.rigOffset, this.camera.position, this.frameUp);
     this.camera.up.copy(this.frameUp);
     this.camera.lookAt(this.viewFocus);
@@ -1485,26 +1486,31 @@ export class IsoCamera {
   }
 
   /**
-   * **High up with her jet pack she sees more of the park, and where she would come down**: the picture is made tall
-   * enough to hold both her and the ground straight under her, and the aim drops to between them ({@link followAim}).
-   * At the walking framing that is from about 12 m up; below it nothing is any wider than it was. Her own zoom still
-   * counts: pinched in, it is that much closer. A shot with a subject of its own has none of it.
+   * **High up with her jet pack the camera comes in close behind her and a little over her**, on a wide lens, and goes up
+   * with her: she is still clearly herself, near the middle of the picture, and the whole park lies spread out small under
+   * her. From {@link FLIGHT_FROM} m up it eases in; below that it is the walking view. The same way up the screen, and her
+   * own zoom still counts. A shot with a subject of its own has none of it.
    */
   private widenForFlight(height: number, dt: number): void {
     const wanted = this.focusOverrideActive || this.poseTarget.lengthSq() > 0 ? 0 : height;
     this.flightHeight = damp(this.flightHeight, wanted, FLIGHT_FRAME_HALF_LIFE, dt);
     if (wanted === 0 && this.flightHeight < 0.01) this.flightHeight = 0;
-    if (this.flightHeight === this.flightWas) return;
-    this.flightWas = this.flightHeight;
+    const flown = smoothstep(FLIGHT_FROM, FLIGHT_ALL, this.flightHeight);
+    if (flown === 0 && this.flown === 0) return;
+    this.flown = flown;
+    const away = Math.min(CAMERA_DISTANCE, this.halfHeightAtFocus() / Math.tan((FLIGHT_LENS_DEGREES * DEG) / 2));
+    const pitch = FLIGHT_PITCH_DEGREES * DEG;
+    const yaw = CAMERA_YAW_DEGREES * DEG;
+    this.flightOffset
+      .set(Math.sin(yaw) * Math.cos(pitch) * away, Math.sin(pitch) * away, Math.cos(yaw) * Math.cos(pitch) * away)
+      .sub(this.offset)
+      .multiplyScalar(flown);
     this.applyFrustum();
   }
 
-  /** Half the frame's height at the focus, metres: the zoom's, or as much more as a flight needs ({@link widenForFlight}). */
+  /** Half the frame's height at the focus, metres: the zoom's, and somewhat more in flight ({@link widenForFlight}). */
   private halfHeightAtFocus(): number {
-    const base = this.frustumBase();
-    const own = base / this.zoomValue;
-    const needed = (this.flightHeight * Math.cos(CAMERA_PITCH_DEGREES * DEG)) / FLIGHT_SPAN / 2;
-    return Math.max(own, Math.min(needed, own * Math.max(1, needed / base)));
+    return (this.frustumBase() / this.zoomValue) * (1 + (FLIGHT_FRAME - 1) * this.flown);
   }
 
   /** Solves the lens. See {@link frustumBase} for the framing rule. */
@@ -1685,10 +1691,16 @@ export const CAMERA_FOCUS_LIFT = 1.25;
  */
 const LOOK_HOME_EPSILON = 0.001;
 
-/** A flight's framing ({@link IsoCamera.widenForFlight}): from her to the ground under her is this much of the picture's height; */
-const FLIGHT_SPAN = 0.68;
-/** …she is no further over its middle than this; and it eases over roofs and tree tops with this half-life, seconds. */
-const FLIGHT_UP_THE_FRAME = 0.33;
+/** A flight's view ({@link IsoCamera.widenForFlight}): it begins this high, metres over what is under her, and is all there at this. */
+const FLIGHT_FROM = 4;
+const FLIGHT_ALL = 34;
+/** How much more the picture holds than on foot, where she is: she is drawn at 1 over this of her usual size. */
+const FLIGHT_FRAME = 1.5;
+/** The lens, top to bottom, and how far down it looks: over the park's own horizon, which is 40° down from the top. */
+const FLIGHT_LENS_DEGREES = 58;
+const FLIGHT_PITCH_DEGREES = 50;
+/** She is this share of the picture over its middle; and it eases over roofs and tree tops with this half-life, seconds. */
+const FLIGHT_UP_THE_FRAME = 0.06;
 const FLIGHT_FRAME_HALF_LIFE = 0.3;
 
 /**

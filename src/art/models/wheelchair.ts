@@ -381,3 +381,19 @@ export function tipWheelie(
   root.position.y = at.y - (at.y * c - at.z * s);
   root.position.z = at.z - (at.y * s + at.z * c);
 }
+
+/** How much of a flying child's lean her chair takes: she is sat in it, all in one piece. */
+const CHAIR_LEAN = 0.6;
+/** The middle of her in her chair, metres over the ground: what she leans about. */
+const CHAIR_MIDDLE = 0.8;
+
+/** **Her and her chair leant as one**, flying: `pitch` forwards and `roll` to her right, radians. Onto `root`, after {@link tipWheelie}. */
+export function leanWheelchair(root: { rotation: { x: number; z: number }; position: { x: number; y: number; z: number } }, pitch: number, roll: number): void {
+  const x = pitch * CHAIR_LEAN;
+  const z = roll * CHAIR_LEAN;
+  root.rotation.x += x;
+  root.rotation.z = z;
+  root.position.x = Math.sin(z) * CHAIR_MIDDLE;
+  root.position.y += (1 - Math.cos(x) * Math.cos(z)) * CHAIR_MIDDLE;
+  root.position.z -= Math.sin(x) * CHAIR_MIDDLE;
+}

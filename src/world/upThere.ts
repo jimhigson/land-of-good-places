@@ -13,16 +13,19 @@ import { altitudeAt } from './terrain';
 /** From this far over the ground, metres: over a station's deck, and under the lowest car she might fly into. */
 const UP = 2.2;
 
-let her: Vector3 | null = null;
+let her: Player | null = null;
+
+/** Her, while she is up there on her own feet or her pack. */
+export const herUpThere = (): Player | null => her;
 
 /** Once a frame, before {@link nearHerUpThere} is asked. */
-export function lookForHerUpThere(player: Pick<Player, 'position' | 'riding'> | null): void {
-  her = player && !player.riding && altitudeAt(player.position.x, player.position.y, player.position.z) > UP ? player.position : null;
+export function lookForHerUpThere(player: Player | null): void {
+  her = player && !player.riding && altitudeAt(player.position.x, player.position.y, player.position.z) > UP ? player : null;
 }
 
 const _at = /* @__PURE__ */ new Vector3();
 
 /** Is she up there, and within `reach` metres of `object`'s middle? Its world matrix is this frame's. */
 export function nearHerUpThere(object: Object3D, reach: number): boolean {
-  return her !== null && _at.setFromMatrixPosition(object.matrixWorld).distanceToSquared(her) < reach * reach;
+  return her !== null && _at.setFromMatrixPosition(object.matrixWorld).distanceToSquared(her.position) < reach * reach;
 }

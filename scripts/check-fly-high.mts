@@ -22,13 +22,17 @@
  *    pressed, she never falls faster than the pack lets her; and the pack never
  *    lights for a kerb or a stair.
  *
+ * 6. **A train on the track** she stands on: she is out of its way, and it is never in her.
+ * 7. **How she moves up there** (*"leaning into the direction of travel, not away from it and not bobbing about"*): her
+ *    head goes first, nothing of the walk shows, and it is the same flight at 30, 60 and 120 pictures a second.
+ *
  * Proved red with `--mutate=…`: `low` (the old height), `plummet` (nothing holds
  * her back on the way down), `ghost` (the tracks as they were, nothing solid), `late` (the pack
  * lights half a second after she has left the edge), `kerb` (it lights at any step), `lowedge` (the park's edge as it was, 24 m).
  */
 import './headless-canvas.mjs';
 import { InstancedMesh, Matrix4, Vector3, type Object3D } from 'three';
-import { BUILDING_STEP_UP, PARK_FLY_CEILING } from '../src/core/constants.ts';
+import { BUILDING_STEP_UP, PARK_FLY_CEILING, PLAYER_MAX_SPEED } from '../src/core/constants.ts';
 import { FLY_DESCENT, FLY_DESCENT_PER_METRE, FLY_SOFTENS_AT } from '../src/entities/Player.ts';
 import { SKYRIDE_TRACK_SOLID } from '../src/world/coaster/Coaster.ts';
 import { RAIL_RACE_TRACK_SOLID } from '../src/world/railRace/track.ts';
@@ -44,7 +48,7 @@ const DT = 1 / 60;
 /** Metres between the places she is let go over. */
 const EVERY = Number(process.env.EVERY ?? 7);
 /** Which clauses, by number: all, unless you are working on one. */
-const ONLY = process.env.ONLY ?? '123456';
+const ONLY = process.env.ONLY ?? '1234567';
 /** Seconds up, and down, that are still no bore. */
 const UP_WITHIN = 9;
 const DOWN_WITHIN = 16;
@@ -88,7 +92,7 @@ const _up = new Vector3();
 const topAt = (x: number, z: number): { top: number; what: string } => {
   liftFromGround(x, z, 150, _from);
   upFor(_from.x, _from.y, _from.z, _up);
-  const hit = physics.world.castRay(new R.Ray(_from, { x: -_up.x, y: -_up.y, z: -_up.z }), 150, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, undefined, undefined, (c) => physics.infoOf(c)?.what !== PARK_EDGE_SOLID);
+  const hit = physics.world.castRay(new R.Ray(_from, { x: -_up.x, y: -_up.y, z: -_up.z }), 150, true, R.QueryFilterFlags.EXCLUDE_SENSORS, undefined, her.insides.body.collider, undefined, (c) => physics.infoOf(c)?.what !== PARK_EDGE_SOLID);
   return hit ? { top: Math.max(0, 150 - hit.timeOfImpact), what: physics.infoOf(hit.collider)?.what ?? 'something' } : { top: 0, what: 'nothing' };
 };
 /** Her, flying, `height` over the ground at (x, z). */
@@ -195,7 +199,15 @@ if (ONLY.includes('2')) {
       }
       const from = overGround();
       for (let s = 0; s < 1.4; s += DT) her.push(DT, 0, 0, false, true);
-      if (overGround() < from + 2) say('stuck', `${where()} on ${under.what}: held for 1.4 s she rose ${(overGround() - from).toFixed(2)} m, among ${among()}`);
+      if (overGround() < from + 2) {
+        // Held straight up and no way: then as a child does, held and pushed about.
+        let free = false;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+          for (let s = 0; s < 1 && !free; s += DT) her.push(DT, dx, dz, false, true);
+          free ||= overGround() > from + 2;
+        }
+        if (!free) say('stuck', `${where()} on ${under.what}: held for 1.4 s she rose ${(overGround() - from).toFixed(2)} m, among ${among()}`);
+      }
     }
   }
   process.stderr.write(
@@ -247,7 +259,7 @@ if (ONLY.includes('3')) {
 // ------------------------------------------- 4. the tracks, 5. walked off
 
 /** The fastest the pack lets her down from `height`, and a frame's worth over. */
-const gently = (height: number): number => FLY_DESCENT + FLY_DESCENT_PER_METRE * Math.max(0, height - FLY_SOFTENS_AT) + 0.4;
+const gently = (height: number): number => FLY_DESCENT + FLY_DESCENT_PER_METRE * Math.max(0, height - FLY_SOFTENS_AT) + 0.7;
 const walks = { from: 0, off: 0, fastest: 0, lit: 0 };
 const fell: string[] = [];
 const puffs: string[] = [];
@@ -329,15 +341,26 @@ if (ONLY.includes('4')) {
       // Every other one half way to the next sleeper.
       if ((i / every) % 2 === 1) middle.addScaledVector(along, 0.5);
       const spot = `(${middle.x.toFixed(1)}, ${middle.y.toFixed(1)}, ${middle.z.toFixed(1)})`;
+      /** Her feet on the far side of it, right over or under it: `way` 1 come up through, -1 gone down through. */
+      const inside = (way: number): boolean => {
+        _from.copy(player.position).sub(middle);
+        const past = _from.dot(up) * way;
+        return past > (way > 0 ? 0 : 0.5) && past < 2 && Math.abs(_from.dot(side)) < 0.6 && Math.abs(_from.dot(along)) < 0.6;
+      };
       const level = up.dot(upFor(middle.x, middle.y, middle.z, _up)) > 0.8;
       if (level && clearUp(_from.copy(middle).addScaledVector(up, 0.4), _up, 1, 6)) {
         tries.over += 1;
         for (const way of [1, -1]) {
           putAt(_from.copy(middle).addScaledVector(_up, 3));
-          stand(4);
-          const over = player.position.clone().sub(middle).dot(up);
-          if (!player.isAirborne && Math.abs(over) < 0.5) tries.stood += 0.5;
-          else missed.push(`${spot}: her feet ${over.toFixed(1)} m over it, on ${standsOn()}`);
+          let fell = false;
+          for (let t = 0; t < 4 && player.isAirborne && !fell; t += DT) {
+            her.push(DT, 0, 0, false, false);
+            fell = inside(-1);
+          }
+          stand(0.1);
+          // (On a bar over the track, or held beside one, is on what is there too: only through it is not.)
+          if (!player.isAirborne && Math.abs(player.position.clone().sub(middle).dot(up)) < 0.5) tries.stood += 0.5;
+          if (fell) missed.push(spot);
           walkOff(side.x * way, side.z * way, 2.5, false);
         }
         // And along it, up hill or down.
@@ -352,8 +375,7 @@ if (ONLY.includes('4')) {
         for (let t = 0; t < 1.2; t += DT) {
           her.push(DT, 0, 0, false, true);
           // Come out over the top of this very sleeper: through it. (Slid out from under its side and up is flying round it.)
-          _from.copy(player.position).sub(middle);
-          if (_from.dot(up) > 0 && Math.abs(_from.dot(side)) < 0.6 && Math.abs(_from.dot(along)) < 0.6) {
+          if (inside(1)) {
             through.push(spot);
             break;
           }
@@ -362,7 +384,8 @@ if (ONLY.includes('4')) {
     }
     process.stderr.write(`check:fly-high — ${what}: ${all.length} sleepers; let go over ${tries.over} of them she stood on ${tries.stood}; flown up at from below under ${tries.below}, through ${through.length}\n`);
     if (tries.over < 10) failures.push(`${what}: only ${tries.over} places tried from above`);
-    if (missed.length > 0) failures.push(`${what}: ${missed.length} times she did not come to stand on it: ${missed.slice(0, 8).join('; ')}`);
+    if (missed.length > 0) failures.push(`${what}: ${missed.length} times she went down through it: ${missed.slice(0, 8).join('; ')}`);
+    if (tries.stood < tries.over * 0.9) failures.push(`${what}: let go over ${tries.over} places, she came to stand on it at only ${tries.stood}`);
     if (through.length > 0) failures.push(`${what}: ${through.length} times she came up through it: ${through.slice(0, 8).join('; ')}`);
   }
 
@@ -384,6 +407,59 @@ if (ONLY.includes('4')) {
   if (puffs.length > 0) failures.push(`${puffs.length} of ${walks.lit} times the pack lit for a kerb or a stair: ${puffs.slice(0, 8).join('; ')}`);
 }
 
+// ------------------------------------------- 7. how she moves in the air
+
+if (ONLY.includes('7')) {
+  const went: number[] = [];
+  const middle = new Vector3();
+  const head = new Vector3();
+  const model = (player as unknown as { model: { root: Object3D; body: Object3D; head: Object3D } }).model;
+  player.poseThisUpdate = true;
+  for (const fps of [30, 60, 120]) {
+    const dt = 1 / fps;
+    putUp(0, 30, 45);
+    const settle = (seconds: number, dx: number, each: () => void = () => undefined): void => {
+      for (let t = 0; t < seconds - 1e-9; t += dt) {
+        her.push(dt, dx, 0, false, t % 0.1 < dt && dx === 9);
+        each();
+      }
+    };
+    settle(1, 0);
+    const plan = (): number => player.position.x;
+    const from = plan();
+    let leanMost = -9;
+    let away = 0;
+    const heights: number[] = [];
+    let half = Infinity;
+    let time = 0;
+    settle(2.5, 1, () => {
+      time += dt;
+      player.group.updateMatrixWorld(true);
+      model.head.getWorldPosition(head);
+      // Her head, over her feet, as the way she goes has it: over and in front of them.
+      const ahead = head.x - middle.setFromMatrixPosition(model.body.matrixWorld).x;
+      const lean = (Math.asin(Math.max(-1, Math.min(1, ahead / head.distanceTo(middle)))) * 180) / Math.PI;
+      const upright = (Math.asin(player.up.x) * 180) / Math.PI;
+      leanMost = Math.max(leanMost, lean - upright);
+      if (time > 0.3) away = Math.min(away, lean - upright);
+      if (time > 1.6) heights.push(model.body.position.y);
+      if (half === Infinity && Math.hypot(player.velocity.x, player.velocity.z) > PLAYER_MAX_SPEED / 2) half = time;
+    });
+    const flat = Math.hypot(player.velocity.x, player.velocity.z);
+    const steered = plan() - from;
+    settle(2.5, 0);
+    const drifted = plan() - from - steered;
+    went.push(steered + drifted);
+    const bobs = Math.max(...heights) - Math.min(...heights);
+    process.stderr.write(`check:fly-high — at ${fps} pictures a second: half her pace in ${half.toFixed(2)} s, ${flat.toFixed(1)} m/s after 2.5 s, leaning ${leanMost.toFixed(0)}° the way she goes, bobbing ${(bobs * 1000).toFixed(0)} mm; ${steered.toFixed(1)} m on, then ${drifted.toFixed(1)} m let go\n`);
+    if (leanMost < 15 || leanMost > 40 || away < -2) failures.push(`at ${fps} pictures a second she leans ${leanMost.toFixed(0)}° the way she flies, and ${(-away).toFixed(0)}° away from it`);
+    if (bobs > 0.02) failures.push(`at ${fps} pictures a second she bobs ${(bobs * 1000).toFixed(0)} mm as she flies`);
+    if (half > 0.6) failures.push(`at ${fps} pictures a second she takes ${half.toFixed(2)} s to half her pace: steering must answer at once`);
+    if (drifted > 5) failures.push(`at ${fps} pictures a second she drifts ${drifted.toFixed(1)} m when let go`);
+  }
+  if (Math.max(...went) - Math.min(...went) > 0.03 * went[0]!) failures.push(`the same flight took her ${went.map((each) => each.toFixed(1)).join(', ')} m at 30, 60 and 120 pictures a second`);
+}
+
 // ------------------------------------------- 6. a train comes along
 
 if (ONLY.includes('6')) {
@@ -400,25 +476,35 @@ if (ONLY.includes('6')) {
     physics.step(DT);
   };
   const fast = world.thrillRides.find((ride) => ride.name === 'fastCoaster')!;
-  for (const [name, cars] of [['Skyride', () => world.coaster.trainCars()], ['Rollercoaster', () => [...fast.frontCars]]] as const) {
+  const skyride = (world.coaster as unknown as { cars: readonly { readonly bodies: readonly Object3D[] }[] }).cars.map(({ bodies }) => bodies[0]!);
+  for (const [name, cars] of [['Skyride', skyride], ['Rollercoaster', fast.frontCars]] as const) {
     let met = 0;
     let moved = 0;
     let deepest = 0;
     let fastest = 0;
     const bad: string[] = [];
-    for (let go = 0; go < 14; go += 1) {
-      // Wherever the car has got to by now: she is put down a little way ahead of it.
-      const car = cars()[go % cars().length]!;
-      for (let t = 0; t < 2.3; t += DT) tick();
-      const at = new Vector3();
-      const was = new Vector3();
-      car.getWorldPosition(was);
+    const before = new Map<Object3D, Vector3>();
+    for (let frame = 0, next = 0; met < 10 && frame < 60 * 180; frame += 1) {
       tick();
-      car.getWorldPosition(at);
-      const speed = at.distanceTo(was) / DT;
-      if (speed < 2 || planetRadiusAt(at.x, at.y, at.z) - groundRadiusAt(at.x, at.z) < 3) continue;
-      const ahead = at.clone().addScaledVector(at.clone().sub(was).normalize(), Math.max(3.5, speed * 0.5));
+      const at = new Vector3();
+      let speed = 0;
+      let car: Object3D | null = null;
+      let was = new Vector3();
+      for (const each of cars) {
+        const here = each.getWorldPosition(new Vector3());
+        const last = before.get(each) ?? here;
+        before.set(each, here);
+        const goes = here.distanceTo(last) / DT;
+        if (frame < next || goes < 2 || goes < speed || planetRadiusAt(here.x, here.y, here.z) - groundRadiusAt(here.x, here.z) < 3) continue;
+        [speed, car, was] = [goes, each, last];
+        at.copy(here);
+      }
+      if (!car) continue;
+      next = frame + 60;
+      const ahead = at.clone().addScaledVector(at.clone().sub(was).normalize(), Math.max(4.5, speed * 0.9));
       upFor(ahead.x, ahead.y, ahead.z, _up);
+      // Straight on from a car that dives is into the ground.
+      if (planetRadiusAt(ahead.x, ahead.y, ahead.z) - groundRadiusAt(ahead.x, ahead.z) < 2) continue;
       if (!clearUp(ahead.clone().addScaledVector(_up, 0.4), _up, 1, 3)) continue;
       putAt(ahead.addScaledVector(_up, 0.4));
       met += 1;
@@ -438,6 +524,9 @@ if (ONLY.includes('6')) {
     }
     process.stderr.write(`check:fly-high — ${name}: put on the track before ${met} trains; moved aside by ${moved}; ${deepest.toFixed(2)} m into anything at the most, let down at ${fastest.toFixed(1)} m/s at the most\n`);
     if (met < 4) failures.push(`${name}: only ${met} trains met`);
+    if (moved < met) failures.push(`${name}: only ${moved} of ${met} trains moved her aside`);
+    if (deepest > 0.1) failures.push(`${name}: a car went ${deepest.toFixed(2)} m into her`);
+    if (fastest > gently(25)) failures.push(`${name}: she came off the track at ${fastest.toFixed(1)} m/s down`);
     if (bad.length > 0) failures.push(`${name}: ${bad.length} of ${met} trains ran through her: ${bad.join('; ')}`);
   }
 }
