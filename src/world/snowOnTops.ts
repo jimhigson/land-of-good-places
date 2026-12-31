@@ -14,6 +14,10 @@ const SOLID = 'track-sleepers-flat';
 /** Turns on its plinth, and is made of what would have none if it were alive. */
 export const STATUE = 'statueTurntable';
 
+/** What icicles hang from (`icicles.ts`), found on the way: it is asked for them after most have been batched away. */
+export const EAVES_OF = /^(shell-entablature|station-canopy|arcade-exterior-body|cs-deck|(fastCoaster|logFlume):(deck|stairs in|stairs out)|rail-race-station-(landing.*|platform|bridge)|slide-steps-platform)$/;
+export const eaves: Mesh[] = [];
+
 /** Lets snow settle on all of `root` but what is in `bare` or {@link NO_SNOW}: see `art/style/snowTops.ts`. */
 export function snowSettlesOnTopsOf(root: Object3D, bare: ReadonlySet<Object3D>, holds: number = HOLDS.stands): void {
   const statue = holds === HOLDS.turns;
@@ -21,6 +25,7 @@ export function snowSettlesOnTopsOf(root: Object3D, bare: ReadonlySet<Object3D>,
   const { name } = root;
   const held = MOVES.test(name) ? HOLDS.goes : SWAYS.test(name) ? HOLDS.sways : name === STATUE ? HOLDS.turns : holds;
   const { material } = root as Partial<Mesh>;
+  if (EAVES_OF.test(name)) eaves.push(root as Mesh);
   for (const one of ([] as (Material | undefined)[]).concat(material)) {
     if (one instanceof MeshToonMaterial && (!one.transparent || name === SOLID)) holdSnow(one, held);
   }

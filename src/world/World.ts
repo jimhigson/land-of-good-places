@@ -30,9 +30,10 @@ import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
 import { blowBreeze } from '../art/style/raggedEdges';
 import { fallingSnow, lyingSnow } from './lyingSnow';
-import { laySnowOnTops, snowSettlesOnTopsOf } from './snowOnTops';
+import { eaves, laySnowOnTops, snowSettlesOnTopsOf } from './snowOnTops';
 import type { Snowballs } from './snowballs/Snowballs';
 import type { Snowfall } from './Snowfall';
+import { ICICLES_PART } from './iciclesPart';
 import { WEATHER_PART } from './weather/part';
 import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
@@ -1299,6 +1300,7 @@ export class World implements GameSystem {
     // but all of it is put away: only the wheel she is on goes on.
     const parkDrawn = this.parkDrawn;
     const parkRuns = parkDrawn && this.parkShown;
+    ICICLES_PART.loaded?.growIcicles(this, context, parkRuns ? this.weather.mix.lying : 0, eaves);
     const crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
     if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
     lookForHerUpThere(parkRuns ? this.her : null);
