@@ -188,7 +188,8 @@ export async function npcDispersal(
   function measuredKids(): typeof kids {
     return kids.filter(
       (k) =>
-        !(k.driver as WanderDriver).occupied &&
+        // Going somewhere with a friend, or by jet pack, is going somewhere.
+        (!(k.driver as WanderDriver).occupied || (k.driver as WanderDriver).outing !== null) &&
         spaceAt(k.position.x, k.position.z) === SPACE_GARDEN,
     );
   }

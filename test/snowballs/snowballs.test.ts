@@ -292,7 +292,11 @@ describe('throwing it', () => {
   });
 
   it('hits her too, when the child she hit throws one back straight, and takes nothing away from her', () => {
-    const [child] = gather(1);
+    let [child] = gather(1);
+    world.snowballs.scoop();
+    step(1);
+    // One who has set off for a ride in that second only laughs and walks on.
+    if (!free(child!)) [child] = gather(1);
     const hits = world.snowballs.hitsOnHer;
     throwOne([child!]);
     const facing = player.facing;
