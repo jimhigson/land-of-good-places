@@ -27,7 +27,7 @@ import { notToon } from '../../art/style/notToon';
 import { STAR_GLSL, STAR_SPOT_GLSL, starGeometry } from '../stars/StarPoints';
 import { starCatalogue, STAR_DATA, type StarCatalogue } from '../stars/catalogue';
 import { BV_FROM, BV_TO, MAG_FROM, MAG_TO } from '../stars/starPack';
-import { SKY_KEYS } from '../DayNight';
+import { SKY_KEYS } from '../skyLook';
 import { starsToWorld } from '../stars/starTime';
 import { PLANETARIUM_ROOM_RADIUS, PLANETARIUM_WALL_HEIGHT } from './dimensions';
 import { SHOW_FIGURES, type Figure } from './figures';

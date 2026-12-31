@@ -29,13 +29,13 @@ import {
 } from '../core/constants';
 import { shadowMapSize } from '../core/device';
 import { PALETTE } from '../core/palette';
-import { angleDelta, clamp, clamp01, lerp, smoothstep, TAU } from '../core/mathUtils';
+import { angleDelta, clamp, clamp01, lerp, smoothstep } from '../core/mathUtils';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Sky } from './Sky';
 import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
-import { sunArc } from './sunArc';
+import { NIGHT_FOG_COLOUR, SKY_KEYS, mixKeys, skyKeyAt, sunAt, type SkyKey } from './skyLook';
 import type { Weather, WeatherMix } from './weather/weather';
 import { fitShadowBox, type ShadowBox } from './shadowBox';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
@@ -80,197 +80,8 @@ export function sunStepNeeded(placed: Vector3, sun: Vector3): boolean {
  * One full day takes DAY_LENGTH_SECONDS (see constants.ts).
  */
 
-interface SkyKey {
-  /** Normalised time of day this key applies at. */
-  readonly t: number;
-  readonly top: number;
-  readonly bottom: number;
-  readonly horizon: number;
-  readonly horizonStrength: number;
-  /** Colour and strength of the key light (sun by day, moon by night). */
-  readonly sun: number;
-  readonly sunIntensity: number;
-  /** Hemisphere light: sky tint, ground bounce tint, strength. */
-  readonly ambientSky: number;
-  readonly ambientGround: number;
-  readonly ambientIntensity: number;
-  /** Fog colour — always close to the horizon colour or the world detaches. */
-  readonly fog: number;
-}
-
-/**
- * The colour distance fades to at midnight.
- *
- * Deliberately **darker than the night sky's own horizon band**
- * (`skyNightBottom`, 0x36407a), and close to the top of the sky
- * (`skyNightTop`, 0x121a3d). Fog that matches the horizon makes distant things
- * *vanish*; fog darker than it makes them read as silhouettes against a
- * lighter sky, which is what "distant items are less visible" actually looks
- * like at night — and it is the half of this the distances cannot do on their
- * own. It was 0x354272, near enough the horizon band to read as pale mist.
- *
- * Still a colour and not black: deep indigo, in keeping with ART_DIRECTION's
- * rule that nothing in this park bottoms out at black.
- */
-const NIGHT_FOG_COLOUR = 0x1a2145;
-
 /** {@link NIGHT_FOG_COLOUR} as a Color, so the per-frame blend allocates nothing. */
 const NIGHT_FOG = new Color(NIGHT_FOG_COLOUR);
-
-export const SKY_KEYS: readonly SkyKey[] = [
-  {
-    t: 0.0, // deep night
-    top: PALETTE.skyNightTop,
-    bottom: PALETTE.skyNightBottom,
-    horizon: 0x4a5590,
-    horizonStrength: 0.3,
-    sun: PALETTE.moon,
-    // The key light is the *sun* only now — below the horizon it fades out
-    // and {@link DayNight.moonLight} takes over (see MOON_INTENSITY). This
-    // value is what the fill light and the sky tint still read at night, so
-    // it stays non-zero.
-    sunIntensity: 0.34,
-    // Lifted alongside the moonlight (from 0x4a5691 / 0x252b48 / 0.52). The
-    // hemisphere is what decides how dark the *darkest* thing in the park
-    // can get, and midnight was bottoming out barely off black — against the
-    // "no black in this game" rule in ART_DIRECTION. Warmer and paler now, so
-    // the shadow side of a toy at midnight is still obviously its own colour.
-    ambientSky: 0x5d6cad,
-    ambientGround: 0x3a3f66,
-    ambientIntensity: 0.62,
-    fog: NIGHT_FOG_COLOUR,
-  },
-  {
-    t: 0.21, // first light
-    top: 0x737ccc,
-    bottom: 0xf4bcd8,
-    horizon: 0xffabc4,
-    horizonStrength: 0.75,
-    sun: 0xffb0bc,
-    sunIntensity: 0.9,
-    ambientSky: 0xccbeee,
-    ambientGround: 0x988496,
-    ambientIntensity: 0.72,
-    fog: 0xecb4cc,
-  },
-  {
-    t: 0.262, // sunrise: pink, on the ground and in the haze as in the sky
-    top: 0x8fa2ea,
-    bottom: 0xffcade,
-    horizon: 0xffb0c6,
-    horizonStrength: 0.7,
-    sun: 0xffb2bc,
-    sunIntensity: 3.2,
-    ambientSky: 0xf0d0f2,
-    ambientGround: 0xd6b0c0,
-    ambientIntensity: 1.06,
-    fog: 0xfac6d8,
-  },
-  {
-    t: 0.31, // morning
-    top: 0x62b6f2,
-    bottom: 0xd8f0ff,
-    horizon: 0xffe0bd,
-    horizonStrength: 0.4,
-    sun: 0xfff0cf,
-    sunIntensity: 1.35,
-    ambientSky: PALETTE.ambientDay,
-    ambientGround: 0x9ec98a,
-    ambientIntensity: 0.72,
-    fog: 0xd5edff,
-  },
-  {
-    t: 0.5, // noon
-    top: PALETTE.skyDayTop,
-    bottom: PALETTE.skyDayBottom,
-    horizon: 0xdff2ff,
-    horizonStrength: 0.28,
-    sun: PALETTE.sunDay,
-    sunIntensity: 1.75,
-    ambientSky: PALETTE.ambientDay,
-    ambientGround: 0xa9d68f,
-    ambientIntensity: 0.78,
-    fog: 0xcfeaff,
-  },
-  {
-    t: 0.59, // afternoon
-    top: 0x4ba4e8,
-    bottom: 0xd9e9f4,
-    horizon: 0xffe6c4,
-    horizonStrength: 0.35,
-    sun: 0xffecc4,
-    sunIntensity: 1.85,
-    ambientSky: 0xd9e6fa,
-    ambientGround: 0xb4d294,
-    ambientIntensity: 0.82,
-    fog: 0xe3e8ec,
-  },
-  {
-    t: 0.65, // the golden hour begins
-    top: 0x6f90da,
-    bottom: 0xffc6a8,
-    horizon: 0xffb060,
-    horizonStrength: 0.8,
-    sun: 0xffbc58,
-    sunIntensity: 3.9,
-    ambientSky: 0xe2cbee,
-    ambientGround: 0xccb49c,
-    ambientIntensity: 1.12,
-    fog: 0xffcca2,
-  },
-  {
-    t: 0.70, // gold
-    top: 0x8a7ccc,
-    bottom: 0xffa09c,
-    horizon: 0xff9a4c,
-    horizonStrength: 0.85,
-    sun: 0xffa440,
-    sunIntensity: 4.9,
-    ambientSky: 0xd8baee,
-    ambientGround: 0xc4a896,
-    ambientIntensity: 1.14,
-    fog: 0xffb488,
-  },
-  {
-    t: 0.755, // rose
-    top: 0x6a58b0,
-    bottom: 0xf486ac,
-    horizon: 0xff8250,
-    horizonStrength: 0.88,
-    sun: 0xff8c4a,
-    sunIntensity: 4.8,
-    ambientSky: 0xccaaea,
-    ambientGround: 0xb08c98,
-    ambientIntensity: 1.1,
-    fog: 0xfa9e92,
-  },
-  {
-    t: 0.785, // the sun has gone: afterglow
-    top: 0x443f8c,
-    bottom: 0xc46ca6,
-    horizon: 0xf4748a,
-    horizonStrength: 0.85,
-    sun: 0xf08c90,
-    sunIntensity: 1.4,
-    ambientSky: 0xb496da,
-    ambientGround: 0x84708e,
-    ambientIntensity: 0.9,
-    fog: 0xb8749c,
-  },
-  {
-    t: 0.82, // dusk
-    top: 0x2f3873,
-    bottom: 0x8a6ba8,
-    horizon: 0xd4738a,
-    horizonStrength: 0.6,
-    sun: 0xc9a0d8,
-    sunIntensity: 0.45,
-    ambientSky: 0x8578b0,
-    ambientGround: 0x54506e,
-    ambientIntensity: 0.6,
-    fog: 0x8a6f9e,
-  },
-];
 
 /**
  * **Space, as one more keyframe past the far end of night.**
@@ -407,12 +218,6 @@ const SUN_GONE = 0.95;
 /** How dark it is by the clock, 0..1: the sun crosses the horizon in the middle of it. */
 function clockNightOf(sunUp: number): number {
   return 1 - smoothstep(-0.12, 0.12, sunUp);
-}
-
-/** Which way the sun is at `time`: sunrise in the east (+X) at 0.25, noon overhead, sunset in the west. It leans north so midday shadows fall towards the camera and the park never looks flat. */
-function sunAt(time: number, into: Vector3): Vector3 {
-  const theta = (sunArc(time) - 0.25) * TAU;
-  return into.set(Math.cos(theta), Math.sin(theta), -0.42 * Math.sin(theta) - 0.28).normalize();
 }
 
 /**
@@ -1081,7 +886,7 @@ export class DayNight implements GameSystem {
     const altitude = Math.asin(clamp(sunDirection.y, -1, 1));
     const nightFactor = Math.max(clockNightOf(sunDirection.y), this.spaceFactorValue);
 
-    const sky = weathered(sampleSkyKeys(time), this.weather);
+    const sky = weathered(skyKeyAt(time), this.weather);
     const look = this.spaceFactorValue > 0 ? mixKeys(sky, SPACE_KEY, this.spaceFactorValue) : sky;
 
     this.paintSkyQuad(sunDirection, altitude, look, nightFactor);
@@ -1184,7 +989,7 @@ export class DayNight implements GameSystem {
     // strength, the two discs, all four lights, the fog — is decided from
     // `look` and nothing else, which is exactly why space can be one more
     // keyframe blended in here rather than a second lighting rig.
-    const sky = weathered(sampleSkyKeys(time), this.weather);
+    const sky = weathered(skyKeyAt(time), this.weather);
     const look = this.spaceFactorValue > 0 ? mixKeys(sky, SPACE_KEY, this.spaceFactorValue) : sky;
 
     this.paintSkyQuad(this.sunDirection, altitude, look, this.nightFactorValue);
@@ -1411,51 +1216,6 @@ export class DayNight implements GameSystem {
   }
 }
 
-/** Interpolates the keyframe table at `time`, wrapping around midnight. */
-function sampleSkyKeys(time: number): SkyKey {
-  const count = SKY_KEYS.length;
-  let index = count - 1;
-  for (let i = 0; i < count; i += 1) {
-    const key = SKY_KEYS[i] as SkyKey;
-    if (key.t <= time) index = i;
-    else break;
-  }
-  const from = SKY_KEYS[index] as SkyKey;
-  const to = SKY_KEYS[(index + 1) % count] as SkyKey;
-  // The final segment wraps past 1.0 back to the first key.
-  const span = to.t > from.t ? to.t - from.t : to.t + 1 - from.t;
-  const along = time >= from.t ? time - from.t : time + 1 - from.t;
-  const t = clamp01(span > 0 ? along / span : 0);
-
-  const look = mixKeys(from, to, t);
-  return { ...look, t: time };
-}
-
-/**
- * Blends one look into another, field by field.
- *
- * Pulled out of {@link sampleSkyKeys} so the clock's own interpolation and the
- * blend towards {@link SPACE_KEY} are the *same* arithmetic. Two copies of this
- * would be two places to add a field to, and the one that got missed would fail
- * silently — a sky that is almost right is much harder to spot than one that
- * is obviously wrong.
- */
-function mixKeys(from: SkyKey, to: SkyKey, t: number): SkyKey {
-  return {
-    t: from.t,
-    top: mixHex(from.top, to.top, t),
-    bottom: mixHex(from.bottom, to.bottom, t),
-    horizon: mixHex(from.horizon, to.horizon, t),
-    horizonStrength: lerp(from.horizonStrength, to.horizonStrength, t),
-    sun: mixHex(from.sun, to.sun, t),
-    sunIntensity: lerp(from.sunIntensity, to.sunIntensity, t),
-    ambientSky: mixHex(from.ambientSky, to.ambientSky, t),
-    ambientGround: mixHex(from.ambientGround, to.ambientGround, t),
-    ambientIntensity: lerp(from.ambientIntensity, to.ambientIntensity, t),
-    fog: mixHex(from.fog, to.fog, t),
-  };
-}
-
 /**
  * The clock's look as the weather leaves it. Cloud takes the colour out of the
  * sky and the strength out of the sun, and gives some of it back as even light,
@@ -1496,8 +1256,3 @@ function cloudy(hex: number, grey: number, deeper: number): number {
 const MIX_A = new Color();
 const MIX_B = new Color();
 
-function mixHex(a: number, b: number, t: number): number {
-  MIX_A.setHex(a);
-  MIX_B.setHex(b);
-  return MIX_A.lerp(MIX_B, t).getHex();
-}
