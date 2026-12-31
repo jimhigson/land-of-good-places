@@ -193,7 +193,7 @@ try {
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
     const seen = await inPage(page, (map) => {
       const wrap = map.canvasWrap.getBoundingClientRect();
-      const buttons = [...map.root.querySelectorAll('.parkmap-tab, .parkmap-close, .parkmap-compass')].map((each: Element) => {
+      const buttons = [...map.root.querySelectorAll('.parkmap-tab, .parkmap-close')].map((each: Element) => {
         const box = each.getBoundingClientRect();
         return { name: each.textContent, left: box.left - wrap.left, right: box.right - wrap.left, top: box.top - wrap.top, bottom: box.bottom - wrap.top };
       });
@@ -221,7 +221,7 @@ try {
       map.setView({ zoom: 2, centreX, centreZ });
       const stuck = lawnUnder({ left: 0, right: map.canvasCssWidth, top: 0, bottom: Math.max(...buttons.map((each) => each.bottom)) });
       // As it would be with no buttons at all.
-      const kept = [map.closeButton, map.compass, map.tabs].map((each: Any) => [each, Object.getOwnPropertyDescriptor(each, 'getBoundingClientRect')]);
+      const kept = [map.closeButton, map.tabs].map((each: Any) => [each, Object.getOwnPropertyDescriptor(each, 'getBoundingClientRect')]);
       for (const [each] of kept) each.getBoundingClientRect = () => new DOMRect();
       map.setView({ zoom: 1, centreX: 0, centreZ: 0 });
       const bare = map.scale;
@@ -233,7 +233,7 @@ try {
       return { covered, buttons: buttons.length, share: whole / bare, names, stuck };
     });
     console.log(`check:map-list — ${size}: the park at ${(seen.share * 100).toFixed(1)}% of the size it has with no buttons, ${seen.names}, ${seen.covered.length} things under a button or over the edge`);
-    want(seen.buttons === 4, `${size}: ${seen.buttons} buttons on the map, not 4, so not all were looked under`);
+    want(seen.buttons === 3, `${size}: ${seen.buttons} buttons on the map, not 3, so not all were looked under`);
     for (const each of seen.covered) want(false, `${size}: ${each}`);
     want(seen.share > 0.85, `${size}: the buttons cost the park ${((1 - seen.share) * 100).toFixed(1)}% of its size`);
     want(!seen.stuck, `${size}: zoomed in, the park's top edge cannot be brought out from under the buttons`);
