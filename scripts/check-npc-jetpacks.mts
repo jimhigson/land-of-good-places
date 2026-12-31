@@ -30,10 +30,11 @@
  * fire is drawn).
  */
 import './headless-canvas.mjs';
-import { type BufferGeometry, type Mesh, PerspectiveCamera, Scene, type ShaderMaterial, Vector3, type Vector4, type WebGLRenderer } from 'three';
+import { type BufferGeometry, type Mesh, PerspectiveCamera, Scene, type ShaderMaterial, Vector3, type WebGLRenderer } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { Rng } from '../src/core/mathUtils.ts';
+import { CLOCK, THROWN } from '../src/art/effects/flyingSparks.ts';
 import { WORN_PACKS } from '../src/art/models/jetpack.ts';
 import { PARK_FLY_CEILING } from '../src/entities/Player.ts';
 import { CrowdBody } from '../src/entities/npc/crowdBody.ts';
@@ -206,11 +207,12 @@ const parties = new Set<Outing>();
 let walkFrames = 0;
 let sideBySide = 0;
 let inFile = 0;
-/** Frames the park's fire was drawn with somebody up, and those where any was alight. */
+/** Frames the park's fire was drawn with somebody up, and those where any had just come out. */
 if (mutate === 'cold') WORN_PACKS.clear();
 let fireLooks = 0;
 let fireSeen = 0;
 const fires = world.packFires.root.children[0] as Mesh<BufferGeometry, ShaderMaterial>;
+const thrown = (fires.geometry.getAttribute('aThrown') as unknown as { data: { array: Float32Array } }).data.array;
 const looker = new PerspectiveCamera(50, 1, 0.1, 500);
 looker.position.set(0, 60, 60); // flat-ok: only somewhere to look from
 const nowhere = new Scene();
@@ -240,13 +242,14 @@ const watch = (): void => {
     }
     last.get(one)!.copy(one.position);
   }
-  if (frame % 60 === 0 && flyers.some((one) => one.flying && high(one) > 3)) {
+  if (flyers.some((one) => one.flying && high(one) > 3)) {
     // What is handed to the picture as it is drawn.
     fires.onBeforeRender({} as WebGLRenderer, nowhere, looker, fires.geometry, fires.material, null as never);
     fireLooks += 1;
-    // The first alight, or under 0 when none is; those after it are only last time's.
-    const first = (fires.material.uniforms.uBurning!.value as Vector4[])[0]!;
-    if (fires.visible && first.w > 0) fireSeen += 1;
+    const now = (frame * DT) % CLOCK;
+    let fresh = false;
+    for (let o = 0; o < thrown.length; o += THROWN) fresh ||= thrown[o + 7]! > 0 && now - thrown[o + 6]! < 0.2;
+    if (fires.visible && fresh) fireSeen += 1;
   }
   for (const outing of outings.all) {
     const { members } = outing;

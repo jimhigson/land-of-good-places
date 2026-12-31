@@ -880,7 +880,7 @@ function drawPicture(renderer: WebGLRenderer, picture: PagePicture, look: Reader
   for (const handle of handles) (handle as Partial<KidHandle>).resetHair?.();
   const fires = pictured.length > 0 ? new PackFires(pictured, MOST_PICTURED) : null;
   if (fires) {
-    fires.update(PICTURED_AT);
+    fires.hold(PICTURED_AT);
     scene.add(fires.root);
   }
 
