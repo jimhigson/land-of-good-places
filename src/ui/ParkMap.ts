@@ -1,5 +1,3 @@
-import { NORTH } from '../world/stars/compass';
-import { PARK_MAP_FRAME } from './parkMapProjection';
 import { Vector3, type Object3D, type WebGLRenderer } from 'three';
 import { terrainHeight } from '../world/terrain';
 import { PALETTE, hexToCss } from '../core/palette';
@@ -426,7 +424,6 @@ export class ParkMap implements ControlOwner {
   private pointing: { x: number; z: number } | null = null;
   private readonly pointer: HTMLElement;
   private readonly tabs: HTMLElement;
-  private readonly compass: HTMLElement;
   /** The tabs and the list, once fetched. */
   private list: ParkMapList | null = null;
   private listLoading = false;
@@ -598,15 +595,6 @@ export class ParkMap implements ControlOwner {
     });
     this.closeButton = close;
 
-    // Which way is north, the sun's and the stars' (`world/stars/compass.ts`).
-    const compass = document.createElement('div');
-    compass.className = 'parkmap-compass';
-    compass.textContent = 'N';
-    compass.setAttribute('aria-label', 'North');
-    const [across, down] = PARK_MAP_FRAME.toFrame(NORTH.x, NORTH.z);
-    compass.style.setProperty('--north', `${Math.atan2(across, -down)}rad`);
-    this.canvasWrap.append(compass);
-    this.compass = compass;
     // The tabs' place, kept from the start so the map does not move when they come.
     this.tabs = document.createElement('div');
     this.tabs.className = 'parkmap-tabs';
@@ -791,7 +779,6 @@ export class ParkMap implements ControlOwner {
           wrap: this.canvasWrap,
           bar: this.tabs,
           canvas: this.canvas,
-          compass: this.compass,
           markers: () => this.markers(),
           lift: (up) => {
             this.lifted = up;
@@ -1298,7 +1285,7 @@ export class ParkMap implements ControlOwner {
     // Reserved as pictures are, so no name is written under a button, and
     // measured as laid out, so they follow `style.css`.
     const wrap = this.canvasWrap.getBoundingClientRect();
-    for (const button of [this.closeButton, this.compass, this.tabs]) {
+    for (const button of [this.closeButton, this.tabs]) {
       const box = button.getBoundingClientRect();
       if (box.width === 0) continue;
       this.iconBoxes.push({ left: box.left - wrap.left, right: box.right - wrap.left, top: box.top - wrap.top, bottom: box.bottom - wrap.top });
