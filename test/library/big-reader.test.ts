@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEX_DONE, DEX_HINTS } from '../../src/ui/dexWords.ts';
 import { gameStore, SECRETS } from '../../src/state/index.ts';
 import { BOOKS, CHAPTER_BOOKS, PICTURE_BOOKS, type LibraryBook } from '../../src/world/library/books.ts';
 import {
@@ -64,7 +65,9 @@ describe('Big reader', () => {
   it('is a Cute-o-dex secret with the words the brief gave it', () => {
     const row = SECRETS.find((secret) => secret.id === BIG_READER_SECRET_ID);
     expect(row, `SECRETS has no '${BIG_READER_SECRET_ID}' row — discoverSecret would silently do nothing`).toBeDefined();
-    expect(row).toEqual({ id: 'secret.bigReader', name: 'Big reader', icon: 'books', done: 'You read every chapter book!', hint: 'One Library shelf is for very good readers.' });
+    expect(row).toEqual({ id: 'secret.bigReader', name: 'Big reader', icon: 'books' });
+    expect(DEX_DONE[BIG_READER_SECRET_ID]).toBe('You read every chapter book!');
+    expect(DEX_HINTS[BIG_READER_SECRET_ID]).toBe('One Library shelf is for very good readers.');
   });
 
   it('reads three fixture chapter books after the twelve picture books (the mock took)', () => {

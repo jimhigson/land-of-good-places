@@ -1,6 +1,5 @@
 import {
   FLOWER_COLOURS,
-  FLOWER_HINT,
   FLOWER_ICON,
   SECRETS,
   SELFIES,
@@ -20,9 +19,9 @@ import { everyPictureBookRead } from '../world/library/readBooks';
 import type { DexShelfView, ShelfCubbySpec, ShelfProbe, ShelfSectionSpec } from './DexShelfView';
 import type { ShelfThing } from './dexShelfModels';
 import { dexInUse, dexUses, dexWhere, type DexUse } from './dexUse';
-import { DEX_PRIZE_COPY, DexPrize, hasSeenDexPrize, markDexPrizeSeen, type PrizeCopy, type PrizeParadeItem } from './DexPrize';
+import type { DexPrize, PrizeCopy, PrizeParadeItem } from './DexPrize';
 import { note } from '../core/blackBox';
-import { DexReveal } from './DexReveal';
+import type { DexReveal } from './DexReveal';
 import { thingIcon, thingIconPicture } from './thingIcon';
 import { playFound, playIntoBook } from './chime';
 import { iconLabel } from './Hud';
@@ -75,26 +74,6 @@ import { CANVAS_ICON_PX, iconSvg, warmIcons, type IconName } from '../core/icons
  * grown-up who missed it the first time.
  */
 
-/**
- * The library's prize (#717): every picture book read. The Cute-o-dex prize's
- * celebration with its own words — see `DexPrize`'s `PrizeCopy`.
- *
- * Tied to the picture books alone ({@link everyPictureBookRead}), so the
- * littlest reader's road to it is exactly what it was before the chapter books
- * came; reading every chapter book is the Big reader card instead
- * (`readBooks.ts`). Its words say "picture book" because she may well have
- * chapter books still unread when it bursts out — "every book" would be a fib
- * a six-year-old would catch.
- */
-const BOOK_PRIZE_COPY: PrizeCopy = {
-  label: 'You read every picture book!',
-  title: 'YOU READ EVERY PICTURE BOOK!',
-  note: (name) =>
-    `Dear Mummy or Daddy: <strong>${name}</strong> read every picture book in the ` +
-    'library. Please award one extra bedtime story.<br>' +
-    '<span class="dexprize-sign">— The Library</span>',
-};
-
 /** The parade of books the library prize marches across the screen. */
 const BOOK_PARADE_ICONS = ['book', 'book', 'book', 'book'] as const;
 
@@ -142,8 +121,6 @@ export interface DexEntry {
   readonly id: string;
   readonly name: string;
   readonly category: CuteCategory;
-  /** Where to look for it, shown until she has it. */
-  readonly hint: string;
 }
 
 /**
@@ -160,7 +137,7 @@ export interface DexEntry {
  */
 export function dexEntries(): readonly DexEntry[] {
   return SECTIONS.flatMap(({ category }) =>
-    sectionThings(category).map(({ id, name, hint }) => ({ id, name, category, hint })),
+    sectionThings(category).map(({ id, name }) => ({ id, name, category })),
   );
 }
 
@@ -199,8 +176,6 @@ interface ShelfEntry {
   readonly name: string;
   readonly thing: ShelfThing;
   readonly found: boolean;
-  /** Where to look for it. `null` only for a keepsake, which has no space until it is hers. */
-  readonly hint: string | null;
   readonly named?: true;
 }
 
@@ -231,17 +206,10 @@ export class CuteODex {
   /** The space whose thing is out of it, up front or flying home. */
   private heldId: string | null = null;
   private disposed = false;
-  private readonly prize: DexPrize;
-  /** The every-book-read celebration (#717) — the same prize, its own words. */
-  private readonly bookPrize: DexPrize;
-  /**
-   * **Every other prize moment in the park** — the same celebration with its
-   * own words, raised by whoever knows the moment has come (the arcade's
-   * Keeb-Kerb keychain, #791: `celebrate`). Kept here, one per copy, so the
-   * screen gating that already knows about the two above (`isOpen`, `close`)
-   * covers them without a third list anywhere else.
-   */
-  private readonly moments = new Map<PrizeCopy, DexPrize>();
+  /** The full-screen celebrations shown so far, by their words: the whole book's, every picture book's, the arcade's. */
+  private readonly prizes = new Map<PrizeCopy, DexPrize>();
+  /** One is being fetched, and has the screen already. */
+  private prizeComes = false;
   private readonly prizeContainer: HTMLElement;
   private readonly unsubscribe: () => void;
   /** The library's reader, once `Game` has built it. */
@@ -251,7 +219,7 @@ export class CuteODex {
   /** True when we are the reason the park is paused — see `Shopping.setPaused`. */
   private pausedByUs = false;
   /** Guards the automatic celebration so it only ever fires once per browser. */
-  private prizeAutoShown = hasSeenDexPrize();
+  private prizeAutoShown = saveFlags.dexPrizeSeen;
   /** The same guard for the book prize. */
   private bookPrizeAutoShown = saveFlags.bookPrizeSeen;
 
@@ -263,7 +231,11 @@ export class CuteODex {
   private steerArmed = true;
 
   /** One of her things up front for a look. */
-  private readonly reveal: DexReveal;
+  private reveal: DexReveal | null = null;
+  /** What the book says of each thing; it comes with the shelf. */
+  private words: typeof import('./dexWords') | null = null;
+  /** A thing asked for up front before the shelf had arrived. */
+  private wantUp: string | null = null;
   /** What is still to fly to the button, oldest first; `fresh` when it is a find. */
   private readonly flights: { readonly id: string; readonly fresh: boolean }[] = [];
   /** Finds in the air: the button's number does not count them yet. */
@@ -325,7 +297,7 @@ export class CuteODex {
     this.starButton.innerHTML = iconSvg('star');
     this.starButton.addEventListener('click', () => {
       this.starButton.blur();
-      this.prize.show(this.paradeItems(gameStore.get()), gameStore.get().player.name);
+      this.burst('dex', this.paradeItems(gameStore.get()));
     });
 
     const close = document.createElement('button');
@@ -360,19 +332,12 @@ export class CuteODex {
     this.tray.className = 'dex-tray';
 
     card.append(head, progress, this.viewport, this.tray);
-    // Over the card: a press anywhere on it puts the thing back.
-    this.reveal = new DexReveal(() => this.putBack());
-    this.root.append(card, this.reveal.root);
+    this.root.append(card);
     container.append(this.root);
 
     // The full-screen celebration. A separate class (its own confetti,
     // fireworks and parade), but triggered from here — see the class doc.
-    // Closing either one looks again, because the other may be waiting for
-    // the screen: the two never show at once.
-    const lookAgain = (): void => this.refresh();
     this.prizeContainer = container;
-    this.prize = new DexPrize(container, DEX_PRIZE_COPY, lookAgain);
-    this.bookPrize = new DexPrize(container, BOOK_PRIZE_COPY, lookAgain);
 
     window.addEventListener('keydown', this.onKeyDown);
     this.unsubscribe = gameStore.subscribe((state) => this.render(state));
@@ -474,16 +439,16 @@ export class CuteODex {
 
   /** A thing of hers is up front for a look, or on its way back: every press is for it. */
   get viewing(): boolean {
-    return this.reveal.active;
+    return this.reveal?.active === true;
   }
 
   /** A click, a tap or any other key or button while a thing is up front: back to its space. */
   putBack(): void {
-    this.reveal.press();
+    this.reveal?.press();
   }
 
   get isOpen(): boolean {
-    return this.open || this.prize.isOpen || this.bookPrize.isOpen || [...this.moments.values()].some((moment) => moment.isOpen);
+    return this.open || this.prizeShowing();
   }
 
   /**
@@ -493,13 +458,26 @@ export class CuteODex {
    * another prize: one already showing is left alone and this one is dropped.
    */
   celebrate(copy: PrizeCopy, items: readonly PrizeParadeItem[]): void {
-    if (this.isOpen) return;
-    let moment = this.moments.get(copy);
-    if (!moment) {
-      moment = new DexPrize(this.prizeContainer, copy, () => this.refresh());
-      this.moments.set(copy, moment);
-    }
-    moment.show(items, gameStore.get().player.name);
+    if (!this.isOpen) this.burst(copy, items);
+  }
+
+  /** Fetches the celebration, which hardly any visit has, and shows it. Closing it looks again: the other may be waiting for the screen. */
+  private burst(which: PrizeCopy | 'dex' | 'book', items: readonly PrizeParadeItem[]): void {
+    this.prizeComes = true;
+    import('./DexPrize').then(
+      ({ DexPrize, DEX_PRIZE_COPY, BOOK_PRIZE_COPY }) => {
+        this.prizeComes = false;
+        if (this.disposed) return;
+        const copy = which === 'dex' ? DEX_PRIZE_COPY : which === 'book' ? BOOK_PRIZE_COPY : which;
+        let prize = this.prizes.get(copy);
+        if (!prize) this.prizes.set(copy, (prize = new DexPrize(this.prizeContainer, copy, () => this.refresh())));
+        prize.show(items, gameStore.get().player.name);
+      },
+      (error: unknown) => {
+        this.prizeComes = false;
+        console.error('Cute-o-dex: the prize could not be loaded.', error);
+      },
+    );
   }
 
   /**
@@ -581,22 +559,16 @@ export class CuteODex {
     // if it's showing, a "close" gesture (Escape, the HUD, `Game.tick`'s
     // "the dex has the screen" branch) means "close that", not the book
     // underneath it.
-    if (this.prize.isOpen) {
-      this.prize.close();
-      return;
-    }
-    if (this.bookPrize.isOpen) {
-      this.bookPrize.close();
-      return;
-    }
-    for (const moment of this.moments.values()) {
-      if (moment.isOpen) {
-        moment.close();
+    if (this.prizeComes) return;
+    for (const prize of this.prizes.values()) {
+      if (prize.isOpen) {
+        prize.close();
         return;
       }
     }
     if (!this.open) return;
-    if (this.reveal.active) {
+    this.wantUp = null;
+    if (this.reveal?.active) {
       this.reveal.cancel();
       this.heldId = null;
       this.shelf?.hold(null);
@@ -624,7 +596,7 @@ export class CuteODex {
    * choice one cubby that way; holding does not race along the shelf.
    */
   steer(moveX: number, moveY: number): void {
-    if (!this.open || this.prizeShowing() || this.reveal.active) return;
+    if (!this.open || this.prizeShowing() || this.reveal?.active) return;
     const push = Math.max(Math.abs(moveX), Math.abs(moveY));
     if (push < STEER_REARM) {
       this.steerArmed = true;
@@ -644,7 +616,7 @@ export class CuteODex {
    */
   pressChosen(): void {
     if (!this.open || this.prizeShowing()) return;
-    if (this.reveal.active) {
+    if (this.reveal?.active) {
       // Up front for a look: pressing again uses it.
       this.reveal.usePress();
       return;
@@ -663,11 +635,9 @@ export class CuteODex {
     window.removeEventListener('keydown', this.onKeyDown);
     this.unsubscribe();
     this.stopListening();
-    this.reveal.dispose();
+    this.reveal?.dispose();
     this.shelf?.dispose();
-    this.prize.dispose();
-    this.bookPrize.dispose();
-    for (const moment of this.moments.values()) moment.dispose();
+    for (const prize of this.prizes.values()) prize.dispose();
     this.root.remove();
     this.pill.remove();
   }
@@ -690,10 +660,14 @@ export class CuteODex {
   private ensureShelf(): void {
     if (this.shelf || this.shelfLoading) return;
     this.shelfLoading = true;
-    import('./DexShelfView')
-      .then(({ DexShelfView }) => {
+    Promise.all([import('./DexShelfView'), import('./DexReveal'), import('./dexWords')])
+      .then(([{ DexShelfView }, { DexReveal }, words]) => {
         this.shelfLoading = false;
         if (this.disposed) return;
+        this.words = words;
+        // Over the card: a press anywhere on it puts the thing back.
+        this.reveal = new DexReveal(() => this.putBack());
+        this.root.append(this.reveal.root);
         const shelf = new DexShelfView(this.viewport, {
           pick: (id) => {
             this.choose(id, true);
@@ -702,7 +676,7 @@ export class CuteODex {
           // The books' heading ⭐ (#717) replays the library's celebration,
           // the way the book's own ⭐ replays the dex's.
           star: (key) => {
-            if (key === 'book') this.bookPrize.show(bookParade(), gameStore.get().player.name);
+            if (key === 'book') this.burst('book', bookParade());
           },
         });
         this.shelf = shelf;
@@ -713,6 +687,11 @@ export class CuteODex {
         this.wantInView = null;
         shelf.setRunning(this.open);
         this.reveal.warm();
+        // Said without its words until now.
+        this.applyChoice(gameStore.get());
+        const up = this.wantUp;
+        this.wantUp = null;
+        if (up !== null && this.open) this.view(up);
       })
       .catch((error: unknown) => {
         this.shelfLoading = false;
@@ -735,7 +714,7 @@ export class CuteODex {
 
   /** True while one of the full-screen celebrations is up. */
   prizeShowing(): boolean {
-    return this.prize.isOpen || this.bookPrize.isOpen || [...this.moments.values()].some((moment) => moment.isOpen);
+    return this.prizeComes || [...this.prizes.values()].some((prize) => prize.isOpen);
   }
 
   /**
@@ -754,7 +733,7 @@ export class CuteODex {
     // The screen's buttons are off while a pet is being asked (`Game.tick`), and so is this one's key.
     if (this.root.closest('[inert]')) return;
     // Up front for a look: the use keys use it; any other key puts it back.
-    if (this.reveal.active) {
+    if (this.reveal?.active) {
       event.preventDefault();
       if (event.code === 'Enter' || event.code === 'Space' || event.code === 'KeyE') this.reveal.usePress();
       else this.putBack();
@@ -800,21 +779,21 @@ export class CuteODex {
     // can be shown off again on request.
     // Nor while one is up front, nor before the last thing she needed has
     // flown to the book: `fly` comes back here as it lands.
-    const waits = this.reveal.active || coming > 0;
+    const waits = this.reveal?.active === true || coming > 0 || this.prizeShowing();
 
     this.starButton.hidden = !complete;
     if (complete && !this.prizeAutoShown && !bookOpen && !waits) {
       this.prizeAutoShown = true;
-      markDexPrizeSeen();
-      this.prize.show(this.paradeItems(state), state.player.name);
+      saveFlags.markDexPrizeSeen();
+      this.burst('dex', this.paradeItems(state));
     }
 
     // Every picture book read: the library's own celebration, once, the same
     // way and under the same two waits.
-    if (pictureBooksAllRead && !this.bookPrizeAutoShown && !bookOpen && !this.prize.isOpen && !waits) {
+    if (pictureBooksAllRead && !this.bookPrizeAutoShown && !bookOpen && !this.prizeShowing() && !waits) {
       this.bookPrizeAutoShown = true;
       saveFlags.markBookPrizeSeen();
-      this.bookPrize.show(bookParade(), state.player.name);
+      this.burst('book', bookParade());
     }
 
     if (!this.open) return;
@@ -920,7 +899,12 @@ export class CuteODex {
    * look over it (Jim, the same day).
    */
   private view(id: string): void {
-    if (this.reveal.active || this.prizeShowing()) return;
+    if (this.prizeShowing()) return;
+    if (!this.reveal) {
+      this.wantUp = id;
+      return;
+    }
+    if (this.reveal.active) return;
     const cubby = this.cubbies.find((candidate) => candidate.entry.id === id);
     if (!cubby) return;
     const { entry } = cubby;
@@ -935,7 +919,7 @@ export class CuteODex {
         name: shownName(entry),
         home: () => this.shelf?.homeRect(id) ?? null,
         use,
-        ...(entry.found || entry.hint === null ? {} : { hint: entry.hint }),
+        ...(entry.found ? {} : { hint: entry.thing.kind === 'book' ? entry.thing.book.hint : (this.words?.DEX_HINTS[id] ?? '') }),
       },
       () => this.landed(id),
     );
@@ -985,7 +969,7 @@ export class CuteODex {
 
     const uses = this.usesFor(cubby, state);
     if (!entry.found) where.textContent = named(entry) ? 'Not taken yet' : 'Not found yet';
-    else if (entry.thing.kind === 'secret') where.textContent = entry.thing.secret.done;
+    else if (entry.thing.kind === 'secret') where.textContent = this.words?.DEX_DONE[entry.id] ?? '';
     else if (entry.thing.kind === 'book') where.textContent = 'Read it!';
     else where.textContent = dexWhere(entry.id, state);
 
@@ -1054,27 +1038,25 @@ export class CuteODex {
  * {@link sectionEntries} draws. Flowers, books and secrets are not sold, so
  * they are read off their own lists rather than `DEX_ITEMS`.
  */
-function sectionThings(category: CuteCategory): (Omit<ShelfEntry, 'found'> & { readonly hint: string })[] {
+function sectionThings(category: CuteCategory): Omit<ShelfEntry, 'found'>[] {
   switch (category) {
     case 'flower':
       return FLOWER_COLOURS.map((colour) => ({
         id: `flower.${colour}`,
         name: flowerName(colour),
         thing: { kind: 'flower', colour },
-        hint: FLOWER_HINT[colour],
       }));
     case 'book':
-      return BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, thing: { kind: 'book', book }, hint: book.hint }));
+      return BOOKS.map((book) => ({ id: bookCollectionId(book.id), name: book.title, thing: { kind: 'book', book } }));
     case 'secret':
-      return SECRETS.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret }, hint: secret.hint }));
+      return SECRETS.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret } }));
     case 'selfie':
-      return SELFIES.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret }, hint: secret.hint, named: true }));
+      return SELFIES.map((secret) => ({ id: secret.id, name: secret.name, thing: { kind: 'secret', secret }, named: true }));
     default:
       return DEX_ITEMS.filter((item) => item.category === category).map((item) => ({
         id: item.id,
         name: item.displayName,
         thing: { kind: 'item', item },
-        hint: item.hint,
       }));
   }
 }
@@ -1104,7 +1086,7 @@ function keepsakeEntries(state: GameState): ShelfEntry[] {
   for (const item of state.inventory) {
     if (item.kind !== 'card' || seen.has(item.id)) continue;
     seen.add(item.id);
-    entries.push({ id: item.id, name: item.displayName, thing: { kind: 'card', id: item.id }, found: true, hint: null });
+    entries.push({ id: item.id, name: item.displayName, thing: { kind: 'card', id: item.id }, found: true });
   }
   return entries;
 }

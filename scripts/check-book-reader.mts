@@ -156,6 +156,7 @@
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
 import { flown, watchFlights } from './lib/flights.mts';
+import { DEX_HINTS } from '../src/ui/dexWords.ts';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { BOOKS, BOOK_PAGE_COUNTS, CHAPTER_BOOKS, PICTURE_MODELS, bookCollectionId, type LibraryBook } from '../src/world/library/books.ts';
 import { LONG_BOOKS } from '../src/world/library/longBooks/index.ts';
@@ -2337,11 +2338,11 @@ async function theBooks(): Promise<void> {
   await page.waitForFunction(() => !(window as unknown as { game: any }).game.bookReader.isOpen, undefined, { timeout: 10_000 });
   // Its bookmark is a find: it flies to the Cute-o-dex, which stays shut.
   const flew = await flown(page);
-  const opened = await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.isOpen as boolean);
+  const openedItself = await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.isOpen as boolean);
   assert(
-    flew.includes(bookCollectionId(READ_THROUGH)) && !opened,
+    flew.includes(bookCollectionId(READ_THROUGH)) && !openedItself,
     'closing it sends its bookmark to the Cute-o-dex, and nothing opens',
-    `flew: ${JSON.stringify(flew)}; the Cute-o-dex ${opened ? 'open' : 'shut'}`,
+    `flew: ${JSON.stringify(flew)}; the Cute-o-dex ${openedItself ? 'open' : 'shut'}`,
   );
   await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.openBook());
   // The shelf is drawn in 3D, not built of buttons: where the bookmark's space
@@ -2758,7 +2759,7 @@ async function theShelf(): Promise<void> {
     const mystery = await upFront();
     await shelfPage.screenshot({ path: `${SHOTS}/cute-o-dex-not-found.png` });
     assert(
-      rose && mystery.name === '???' && mystery.hint === wanted.hint && !mystery.usable,
+      rose && mystery.name === '???' && mystery.hint === DEX_HINTS[wanted.id] && !mystery.usable,
       'a click on an unfound space brings it up, still "???", with its own hint and nothing to use',
       `phase ${mystery.phase}, "${mystery.name}", hint ${JSON.stringify(mystery.hint)}, use button ${mystery.usable ? 'SHOWN' : 'hidden'}`,
     );
@@ -2790,7 +2791,10 @@ async function theShelf(): Promise<void> {
     const all = await shelfPage.evaluate(async () => {
       const dex = (window as unknown as { game: any }).game.cuteODex;
       const { dexEntries } = await import('/src/ui/CuteODex.ts');
-      const hints = new Map((dexEntries() as { id: string; hint: string }[]).map((entry) => [entry.id, entry.hint]));
+      const { DEX_HINTS } = await import('/src/ui/dexWords.ts');
+      const { BOOKS, bookCollectionId } = await import('/src/world/library/books.ts');
+      const ofBooks = new Map((BOOKS as { id: string; hint: string }[]).map((book) => [bookCollectionId(book.id), book.hint]));
+      const hints = new Map((dexEntries() as { id: string }[]).map(({ id }) => [id, ofBooks.get(id) ?? DEX_HINTS[id]]));
       const { gameStore } = await import('/src/state/index.ts');
       const programs = dex.reveal.renderer.info.programs as { cacheKey: string }[];
       const known = new Set(programs.map((program) => program.cacheKey));

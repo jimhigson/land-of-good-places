@@ -16,7 +16,7 @@ export type SelfieNeeds =
   | { readonly being: SelfieBeing };
 export type SelfieBeing = 'red' | 'up in space' | 'in the snow';
 
-/** A selfie with a place on the Selfies page. Unlike a secret's its name says from the start what to take; its `hint` says where. */
+/** A selfie with a place on the Selfies page. Unlike a secret's its name says from the start what to take; its hint (`ui/dexWords.ts`) says where. */
 export interface SelfieCard extends Secret {
   readonly needs: SelfieNeeds;
 }
@@ -29,22 +29,22 @@ export interface SelfieCard extends Secret {
  * The first two were secrets until then, and keep their ids: whoever had found them has them here.
  */
 export const SELFIES: readonly SelfieCard[] = [
-  { id: 'selfie.parkSign', name: 'With the park sign', icon: 'sign', hint: 'It stands just inside the gate.', done: 'You and the park sign!', needs: { seen: ['welcome-sign', 'park-gate-arch'], share: 0.012, sight: true } },
-  { id: 'selfie.castle', name: 'With the castle', icon: 'castle', hint: 'Stand outside it, so its towers show.', done: 'You and the castle!', needs: { seen: ['anchor:building'], share: 0.03, sight: true } },
-  { id: 'selfie.fountain', name: 'With the fountain', icon: 'drop', hint: 'It splashes in the middle of the park.', done: 'You and the fountain!', needs: { seen: ['fountain'], share: 0.02, sight: true } },
-  { id: 'selfie.owl', name: 'With the owl', icon: 'owl', hint: 'She works in the library.', done: 'You and the library owl!', needs: { seen: ['library.owl'], share: 0.008, sight: true } },
-  { id: 'selfie.pet', name: 'With a pet', icon: 'paw', hint: 'Take a little friend along with you.', done: 'You and your pet!', needs: { seen: ['parade'], share: 0.01 } },
-  { id: 'selfie.friend', name: 'With another child', icon: 'kid', hint: 'Find somebody to stand near.', done: 'You and a friend!', needs: { seen: ['npcs'], share: 0.01 } },
-  { id: 'selfie.wheel', name: 'On the big wheel', icon: 'ferris', hint: 'Take it from your seat, going round.', done: 'You on the big wheel!', needs: { on: 'ferris' } },
-  { id: 'selfie.space', name: 'Up in space', icon: 'rocket', hint: 'The big wheel goes very, very high.', done: 'You, up with the stars!', needs: { being: 'up in space' } },
-  { id: 'selfie.skyride', name: 'On the Skyride', icon: 'cart', hint: 'Take it from your cart, up in the air.', done: 'You on the Skyride!', needs: { on: 'skyride' } },
-  { id: 'selfie.train', name: 'On the train', icon: 'train', hint: 'Hop on at a station.', done: 'You on the train!', needs: { on: 'train' } },
-  { id: 'selfie.slide', name: 'Going down a slide', icon: 'slide', hint: 'Be quick, before you get to the bottom!', done: 'You, whooshing down!', needs: { on: 'slide' } },
-  { id: 'selfie.dodgem', name: 'In a dodgem', icon: 'car', hint: 'Take it while you drive.', done: 'You in your dodgem!', needs: { on: 'dodgems' } },
-  { id: 'selfie.tortoise', name: 'On the tortoise', icon: 'turtle', hint: 'He gives slow rides in the Reptile House.', done: 'You on the tortoise!', needs: { on: 'tortoise' } },
-  { id: 'selfie.snow', name: 'In the snow', icon: 'snowball', hint: 'Wait for a white day, and go outside.', done: 'You in the snow!', needs: { being: 'in the snow' } },
-  { id: 'secret.spicyChips', name: 'With a red face', icon: 'hotChilli', hint: 'Eat chips with spicy sauce first.', done: 'You with a hot, hot face!', needs: { being: 'red' } },
-  { id: 'secret.sparklySelfie', name: 'With fireworks', icon: 'firework', hint: 'Watch the show from the picnic, at night.', done: 'You and the fireworks!', needs: { seen: ['fireworks:sparks'], share: 0.004 } },
+  { id: 'selfie.parkSign', name: 'With the park sign', icon: 'sign', needs: { seen: ['welcome-sign', 'park-gate-arch'], share: 0.012, sight: true } },
+  { id: 'selfie.castle', name: 'With the castle', icon: 'castle', needs: { seen: ['anchor:building'], share: 0.03, sight: true } },
+  { id: 'selfie.fountain', name: 'With the fountain', icon: 'drop', needs: { seen: ['fountain'], share: 0.02, sight: true } },
+  { id: 'selfie.owl', name: 'With the owl', icon: 'owl', needs: { seen: ['library.owl'], share: 0.008, sight: true } },
+  { id: 'selfie.pet', name: 'With a pet', icon: 'paw', needs: { seen: ['parade'], share: 0.01 } },
+  { id: 'selfie.friend', name: 'With another child', icon: 'kid', needs: { seen: ['npcs'], share: 0.01 } },
+  { id: 'selfie.wheel', name: 'On the big wheel', icon: 'ferris', needs: { on: 'ferris' } },
+  { id: 'selfie.space', name: 'Up in space', icon: 'rocket', needs: { being: 'up in space' } },
+  { id: 'selfie.skyride', name: 'On the Skyride', icon: 'cart', needs: { on: 'skyride' } },
+  { id: 'selfie.train', name: 'On the train', icon: 'train', needs: { on: 'train' } },
+  { id: 'selfie.slide', name: 'Going down a slide', icon: 'slide', needs: { on: 'slide' } },
+  { id: 'selfie.dodgem', name: 'In a dodgem', icon: 'car', needs: { on: 'dodgems' } },
+  { id: 'selfie.tortoise', name: 'On the tortoise', icon: 'turtle', needs: { on: 'tortoise' } },
+  { id: 'selfie.snow', name: 'In the snow', icon: 'snowball', needs: { being: 'in the snow' } },
+  { id: 'secret.spicyChips', name: 'With a red face', icon: 'hotChilli', needs: { being: 'red' } },
+  { id: 'secret.sparklySelfie', name: 'With fireworks', icon: 'firework', needs: { seen: ['fireworks:sparks'], share: 0.004 } },
 ];
 
 const has = (id: string): boolean => gameStore.get().collection[id]?.discovered === true;

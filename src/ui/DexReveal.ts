@@ -1,3 +1,4 @@
+import './dexReveal.css';
 import {
   BufferGeometry,
   DoubleSide,

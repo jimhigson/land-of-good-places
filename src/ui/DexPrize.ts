@@ -1,5 +1,5 @@
+import './dexPrize.css';
 import { gameStore } from '../state';
-import { saveFlags } from '../state/flags';
 import { thingIcon, type IconThing } from './thingIcon';
 import type { IconName } from '../core/icons';
 
@@ -20,16 +20,6 @@ import type { IconName } from '../core/icons';
  * put it in; it now lives in `state/flags.ts` with the other one-time things
  * and rides to disk on the autosave.
  */
-
-/** True once the celebration has fired for this save, ever. */
-export function hasSeenDexPrize(): boolean {
-  return saveFlags.dexPrizeSeen;
-}
-
-/** Marks the celebration as fired, so it never auto-fires again. */
-export function markDexPrizeSeen(): void {
-  saveFlags.markDexPrizeSeen();
-}
 
 /**
  * The words on a prize card. The Cute-o-dex's own is {@link DEX_PRIZE_COPY};
@@ -52,6 +42,26 @@ export const DEX_PRIZE_COPY: PrizeCopy = {
     `Dear Mummy or Daddy: <strong>${name}</strong> completed the whole ` +
     'Cute-o-dex. Please award real-life sweeties immediately.<br>' +
     '<span class="dexprize-sign">— Land of Good Places management</span>',
+};
+
+/**
+ * The library's prize (#717): every picture book read. The Cute-o-dex prize's
+ * celebration with its own words.
+ *
+ * Tied to the picture books alone (`readBooks.ts`), so the
+ * littlest reader's road to it is exactly what it was before the chapter books
+ * came; reading every chapter book is the Big reader card instead
+ * (`readBooks.ts`). Its words say "picture book" because she may well have
+ * chapter books still unread when it bursts out — "every book" would be a fib
+ * a six-year-old would catch.
+ */
+export const BOOK_PRIZE_COPY: PrizeCopy = {
+  label: 'You read every picture book!',
+  title: 'YOU READ EVERY PICTURE BOOK!',
+  note: (name) =>
+    `Dear Mummy or Daddy: <strong>${name}</strong> read every picture book in the ` +
+    'library. Please award one extra bedtime story.<br>' +
+    '<span class="dexprize-sign">— The Library</span>',
 };
 
 /** One cutie's worth of parade — just enough to draw its icon and say its name. */

@@ -82,7 +82,7 @@ import { libraryCopyForBrevity } from '../src/world/library/libraryLines.ts';
 import { LONG_BOOK_CHIPS, LONG_BOOK_WORDS, READER_WORDS } from '../src/world/library/reader/readerWords.ts';
 import { SECRETS } from '../src/state/secrets.ts';
 import { SELFIES } from '../src/state/selfies.ts';
-import { FLOWER_HINT } from '../src/state/store.ts';
+import { DEX_DONE, DEX_HINTS } from '../src/ui/dexWords.ts';
 
 /**
  * The longest a title may be, in characters.
@@ -210,7 +210,6 @@ function collect(): Copy[] {
       shape: 'line',
       text: item.blurb,
     });
-    copy.push({ key: `hint:${item.id}`, where: 'src/world/building/shops/catalogue.ts', shape: 'line', text: item.hint });
   }
 
   // The Reptile House's nameplates and chips — fifteen exhibits, one table.
@@ -295,23 +294,19 @@ function collect(): Copy[] {
       `${library.filter((entry) => entry.shape === 'title').length} titles (the chips and the card)\n`,
   );
 
-  for (const [colour, hint] of Object.entries(FLOWER_HINT)) {
-    copy.push({ key: `hint:flower.${colour}`, where: 'src/state/store.ts', shape: 'line', text: hint });
+  for (const [what, words] of [['hint', DEX_HINTS], ['done', DEX_DONE]] as const) {
+    for (const [id, text] of Object.entries(words)) copy.push({ key: `${what}:${id}`, where: 'src/ui/dexWords.ts', shape: 'line', text });
   }
 
   // The Cute-o-dex's secrets: a found card shows its name and what she did.
   for (const secret of SECRETS) {
     copy.push({ key: `secretName:${secret.id}`, where: 'src/state/secrets.ts', shape: 'title', text: secret.name });
-    copy.push({ key: `secretHint:${secret.id}`, where: 'src/state/secrets.ts', shape: 'line', text: secret.hint });
-    copy.push({ key: `secretDone:${secret.id}`, where: 'src/state/secrets.ts', shape: 'line', text: secret.done });
   }
-  for (const { id, name, hint, done } of SELFIES) {
+  for (const { id, name } of SELFIES) {
     copy.push({ key: `selfieName:${id}`, where: 'src/state/selfies.ts', shape: 'title', text: name });
-    copy.push({ key: `selfieHint:${id}`, where: 'src/state/selfies.ts', shape: 'line', text: hint });
-    copy.push({ key: `selfieDone:${id}`, where: 'src/state/selfies.ts', shape: 'line', text: done });
   }
   if (SECRETS.length === 0) throw new Error('check:brevity: SECRETS is empty — the secrets loop measured nothing');
-  process.stderr.write(`check:brevity: the secrets — ${SECRETS.length} names and ${SECRETS.length} lines\n`);
+  process.stderr.write(`check:brevity: the secrets — ${SECRETS.length} names\n`);
 
   Object.entries({ NO_RAINBOW, RAINBOW_CAME, RAINBOW_GONE, RAINBOW_TODAY }).forEach(([name, text]) => copy.push({ key: `rainbowFloss:${name}`, where: 'src/world/building/shops/rainbowNews.ts', shape: 'line', text }));
 
