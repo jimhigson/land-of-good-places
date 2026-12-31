@@ -46,7 +46,7 @@ import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathEdge, type PathGraph } from '../../src/world/paths';
-import { DEBUG_WAY_ROUND, doormatNoPathReaches, pathGraphSearch, resetPathSearchCaches, type PathsTold } from './paths';
+import { DEBUG_WAY_ROUND, doormatNoPathReaches, NOTHING_TOLD, pathGraphSearch, resetPathSearchCaches, wasSlanted, type PathsTold } from './paths';
 import { resetPlanCaches } from '../../src/boot/planCaches';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { distanceToDrawnPaving, drawnSamplesFor, routeCurve } from '../../src/world/pathGraph';
@@ -1109,7 +1109,7 @@ function builders(): readonly FeatureBuilder[] {
      * up, where it costs the layout, the cruiser, the railway and the slide.
      */
     *solve() {
-      let told: PathsTold = { leftOut: new Set(), ledRound: new Map() };
+      let told: PathsTold = NOTHING_TOLD;
       for (let tries = 1; ; tries += 1) {
         const seenBefore = new Map(pathRefusals());
         const laid = yield* layPaths(told);
@@ -1186,6 +1186,9 @@ function toldBy(refused: Refusal, graph: PathGraph, told: PathsTold): PathsTold 
   const named = graph.edges
     .filter(({ paved, route: { name } }) => paved && new RegExp(`(^|[^\\w.-])${name.replace(/\./g, '\\.')}(?![\\w-]|\\.\\w)`).test(refused.reason))
     .map(({ route }) => route);
+  // Its steps made one slanted run is the last thing done to a path, and the first undone.
+  const slanted = named.filter(({ name }) => wasSlanted(name) && !told.asSteps.has(name));
+  if (slanted.length > 0) return { ...told, asSteps: new Set([...told.asSteps, ...slanted.map(({ name }) => name)]) };
   const connector = named.find(({ name }) => name.startsWith('connector-'));
   if (connector) return { ...told, leftOut: new Set([...told.leftOut, connector.name]) };
   const spur = named.find(({ name }) => name.startsWith('spur-'));

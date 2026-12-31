@@ -25,6 +25,12 @@
  * load). Both report the restart they built, and `parkFiles.mts` requires both
  * to be the restart the loop accepted.
  *
+ * With `LGP_KEEP_PLACES=1` a solve takes every ride, building, railway and
+ * bridge where the committed park has it, and lays only the paths and what
+ * follows them anew (`scripts/lib/replayedPlan.mts`): for a layout Jim has
+ * approved, when what stands between its places changes. A park that will not
+ * take the new paths fails, and says why.
+ *
  * `perturb` hydrates from the file with the Sky Cruiser's track raised half a
  * metre and its first tree moved a metre east: the control on both
  * instruments. The whole-park digest (`park`) and the placement digest
@@ -76,6 +82,7 @@ if (!solving) {
 if (solving) {
   const { bushScatterLedger } = await import('../procgen/world/sceneryBuilders.ts');
   bushScatterLedger.measureGround = true;
+  if (process.env['LGP_KEEP_PLACES'] === '1') await (await import('./lib/replayedPlan.mts')).replayUpToThePaths(Number(process.env['LGP_SEED']));
 }
 
 // Dynamic, so the offer above lands first whatever the import graph does.

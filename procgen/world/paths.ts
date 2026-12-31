@@ -24,8 +24,8 @@ import { ARRIVAL_EXEMPT_NEAR, DEPARTURE_EXEMPT_NEAR } from '../../src/world/stre
 import { ENTRANCE_GATE_HALF_WIDTH, ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from '../../src/world/entrance/layout';
 import type { DrawnEdge } from '../../src/world/gridAxes';
 import {
-  backboneRadius,
   drawnCentreLine,
+  backboneRadius,
   longDiagonalsCarriedBy,
   offLatticeStreetRuns,
   type PavingGround,
@@ -4075,8 +4075,10 @@ function gateApproachSolvers(mouth: readonly [number, number]): readonly GateApp
 export interface PathsTold {
   readonly leftOut: ReadonlySet<string>;
   readonly ledRound: ReadonlyMap<string, readonly Blocker[]>;
+  /** Paths whose steps stay steps ({@link slantTheSteps}): slanted, the network was refused for them. */
+  readonly asSteps: ReadonlySet<string>;
 }
-const NOTHING_TOLD: PathsTold = { leftOut: new Set(), ledRound: new Map() };
+export const NOTHING_TOLD: PathsTold = { leftOut: new Set(), ledRound: new Map(), asSteps: new Set() };
 let pathsTold = NOTHING_TOLD;
 
 /**
@@ -6243,14 +6245,24 @@ function meetTheSquaredCorners(edges: PathEdge[]): void {
   }
 }
 
+/** The paths {@link slantTheSteps} slanted when it last ran, by name. */
+const slanted = new Set<string>();
+export const wasSlanted = (name: string): boolean => slanted.has(name);
+
 /** A leg this short between two others is a step, metres: well under a street's pitch of 12. */
 const STEP_LEG = 7.5;
+/** Streets this near the statue's circle keep their square corners, metres past its drawn middle: they stand square round it. */
+const ROUND_THE_STATUE = 11;
 /** Lawn between two paths narrower than this is a sliver, metres: a slanted run makes no more of it than the steps did. */
 const SLANT_LAWN = 1.5;
 /** A leg that is slanted already may be part of a flight up to this long, metres: a street's pitch and a little. */
 const SLANTED_LEG = 13;
-/** How far before the first step and after the last the slanted run reaches, metres, best first. */
-const STEP_EASES = [2.3, 1.2, 0.4] as const;
+/**
+ * How far before the first step and after the last the slanted run reaches,
+ * metres, best first; under nothing, it begins that far past the first and ends
+ * that far short of the last, for a flight too long to be one run on the slant.
+ */
+const STEP_EASES = [2.3, 1.2, 0.4, -3, -5] as const;
 
 /**
  * **A flight of short steps is laid as one slanted run.** The lattice's side
@@ -6266,6 +6278,10 @@ const STEP_EASES = [2.3, 1.2, 0.4] as const;
  * they are.
  */
 function slantTheSteps(edges: PathEdge[]): void {
+  slanted.clear();
+  const ground = plannedPavingGround();
+  const ring = edges.find(({ route }) => route.closed);
+  const ringRadius = ring ? backboneRadius([drawnEdgeOf(ring.route)], ground.plaza) : 0;
   const between = (a: readonly [number, number], b: readonly [number, number]): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
   const towards = (a: readonly [number, number], b: readonly [number, number], by: number): readonly [number, number] => {
     const t = by / between(a, b);
@@ -6273,16 +6289,23 @@ function slantTheSteps(edges: PathEdge[]): void {
   };
   for (let i = 0; i < edges.length; i += 1) {
     const edge = edges[i] as PathEdge;
-    if (!edge.paved || edge.route.closed) continue;
+    if (!edge.paved || edge.route.closed || pathsTold.asSteps.has(edge.route.name)) continue;
     const { width } = edge.route;
+    const others = edges.filter((other, k) => k !== i && other.paved).map(({ route }) => drawnEdgeOf(route));
+    /** What the park's paving is refused for that this route draws (`pavingLegibility.ts`). */
+    const illegible = (points: readonly (readonly [number, number])[]): number => {
+      const drawn = drawnEdgeOf({ ...edge.route, points });
+      return offLatticeStreetRuns([drawn], ground, STREET_PITCH, ringRadius).length + longDiagonalsCarriedBy([...others, drawn], edge.route.name, ground).length;
+    };
+    const wasIllegible = illegible(edge.route.points);
     const joins = edges.flatMap((other, k) => {
       if (k === i || !other.paved || other.route.closed) return [];
       const { points } = other.route;
       return [points[0] as readonly [number, number], points[points.length - 1] as readonly [number, number]];
     });
-    /** How many metres of a line run with less than {@link SLANT_LAWN} between it and another path. */
-    const metresBeside = (line: readonly (readonly [number, number])[]): number => {
-      const near = edges.filter((other, k) => k !== i && other.paved).map(({ route }) => ({ reach: (width + route.width) / 2 + 2 * PATH_KERB_OVERHANG + SLANT_LAWN, theirs: drawnSamplesOf(route) }));
+    /** How many metres of a line run with less than `lawn` between it and another path. */
+    const metresBeside = (line: readonly (readonly [number, number])[], lawn: number): number => {
+      const near = edges.filter((other, k) => k !== i && other.paved).map(({ route }) => ({ reach: (width + route.width) / 2 + 2 * PATH_KERB_OVERHANG + lawn, theirs: drawnSamplesOf(route) }));
       let metres = 0;
       for (let n = 1; n < line.length; n += 1) {
         const long = between(line[n - 1]!, line[n]!);
@@ -6301,19 +6324,21 @@ function slantTheSteps(edges: PathEdge[]): void {
     const wasOffTheLattice = spurFault(edge.route.points, width) === 'off lattice';
     /** Does it stand as drawn, or fail only as the route did before? */
     const stands = (points: readonly (readonly [number, number])[]): boolean =>
-      (spurStands(points, width) || (wasOffTheLattice && spurFault(points, width) === 'off lattice')) && routeClearsSolids(points, width);
+      (spurStands(points, width) || (wasOffTheLattice && spurFault(points, width) === 'off lattice')) && routeClearsSolids(points, width) && illegible(points) <= wasIllegible;
     /** The route with its corners `first` to `last` made one slanted run, or null where that will not do. */
-    const slanted = (points: readonly (readonly [number, number])[], first: number, last: number): (readonly [number, number])[] | null => {
+    const asOneRun = (points: readonly (readonly [number, number])[], first: number, last: number): (readonly [number, number])[] | null => {
       const [before, from, to, after] = [points[first - 1]!, points[first]!, points[last]!, points[last + 1]!];
       // One that comes back the way it went is a way round something, not a step aside.
       if ((from[0] - before[0]) * (after[0] - to[0]) + (from[1] - before[1]) * (after[1] - to[1]) < 0) return null;
+      if (points.slice(first, last + 1).some(([x, z]) => Math.hypot(x - PLAZA.x, z - PLAZA.z) < ringRadius + ROUND_THE_STATUE)) return null;
       for (const ease of STEP_EASES) {
         const start = towards(from, before, Math.min(ease, between(before, from) * 0.45));
         const end = towards(to, after, Math.min(ease, between(to, after) * 0.45));
         const replaced = [start, ...points.slice(first, last + 1), end];
         if (joins.some((join) => replaced.some((point, k) => k > 0 && distanceToSegmentXZ(join[0], join[1], replaced[k - 1]![0], replaced[k - 1]![1], point[0], point[1]) < width))) continue;
         const now = [...points.slice(0, first), start, end, ...points.slice(last + 1)];
-        if (metresBeside([start, end]) > metresBeside(replaced)) continue;
+        if (ease < 0 && ((end[0] - start[0]) * (from[0] - before[0]) + (end[1] - start[1]) * (from[1] - before[1]) <= 0 || (end[0] - start[0]) * (after[0] - to[0]) + (end[1] - start[1]) * (after[1] - to[1]) <= 0)) continue;
+        if ([0, SLANT_LAWN].some((lawn) => metresBeside([start, end], lawn) > metresBeside(replaced, lawn))) continue;
         if (stands(now)) return now;
       }
       return null;
@@ -6324,7 +6349,7 @@ function slantTheSteps(edges: PathEdge[]): void {
       let last = first;
       while (last < points.length - 2 && isStep(points[last]!, points[last + 1]!)) last += 1;
       for (; last > first; last -= 1) {
-        const now = slanted(points, first, last);
+        const now = asOneRun(points, first, last);
         if (!now) continue;
         points = now;
         changed = true;
@@ -6332,7 +6357,9 @@ function slantTheSteps(edges: PathEdge[]): void {
         break;
       }
     }
-    if (changed) edges[i] = { ...edge, route: { ...edge.route, points } };
+    if (!changed) continue;
+    edges[i] = { ...edge, route: { ...edge.route, points } };
+    slanted.add(edge.route.name);
   }
 }
 
