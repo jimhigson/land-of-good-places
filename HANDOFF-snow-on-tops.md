@@ -3,4 +3,6 @@
 - Shader: `src/art/style/snowTops.ts` (in every toon material from the start; no define). What takes snow says so in the second channel of its light ramp (`holdSnow` in `materials.ts`).
 - What takes it: `World.letSnowSettle()` before batching, `src/world/snowOnTops.ts`.
 - How much: `Weather.mix.lying`, 0 while she is indoors.
-- To do: opt out the living in the park's groups, moving ride cars `holds` under 1, under-cover floors, costs, check.
+- What has none, or a thin coat: the lists in `src/world/snowOnTops.ts`, by name; `check:snow-on-tops` (shard 20) holds them to the built park.
+- The wheel's cars say it corner by corner (a fourth number in their colours), as each child is part of its car's mesh.
+- Joining experiment/cel-ground: call `holdSnow(material, 0)` in its outdoor `groundMaterial()`, or the lawn is snowed on twice; and use its `snowCrumb(vec2 metres)` in place of `snowLump`.

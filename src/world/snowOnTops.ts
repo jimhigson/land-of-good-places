@@ -21,6 +21,7 @@ export const NO_SNOW: readonly RegExp[] = [
   /^ride-lift-(leaves|car)$/,
   /^hotAirBalloon:(burner|envelope)$/,
   /^castle-show$/,
+  /^ginormous-slide-chute$/,
 ];
 /** What goes about has a thin coat, `THIN` of the full one. */
 export const MOVES: readonly RegExp[] = [/^train-(locomotive|carriage-\d)$/, /^skyCruiser-cart/, /^fastCoaster:car-/, /^logFlume:log-/, /^railRace:cart$/, /^dodgems:car$/];

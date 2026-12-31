@@ -50,7 +50,7 @@ walk(world.npcs.group, true, false);
 for (const name of [...NO_SNOW, ...MOVES]) if (!seen.has(name)) complaints.push(`nothing in the park is called ${name}`);
 
 // What must have it.
-const MUST = ['tree-canopies', 'tree-cones', 'bushes', 'far-trees-canopies', 'far-trees-canopies-far', 'lamp-post', 'boundary-stone', 'building-facade', 'hotel.tower', 'reptileHouse.exterior', 'library.exterior', 'arcade-exterior', 'planetarium-exterior', 'keebHouse:dome', 'spooky-roof', 'ticket-booth-awning', 'chip-stall:awning', 'chip-stall:chips', 'cs-deck', 'ride-lift-shaft', 'shell-far', 'track-sleepers', 'track-sleepers-flat', 'railRace:station', 'bus-shelter', 'fireworksPicnic:table', 'ginormous-slide-chute', STATUE] as const;
+const MUST = ['tree-canopies', 'tree-cones', 'bushes', 'far-trees-canopies', 'far-trees-canopies-far', 'lamp-post', 'boundary-stone', 'building-facade', 'hotel.tower', 'reptileHouse.exterior', 'library.exterior', 'arcade-exterior', 'planetarium-exterior', 'keebHouse:dome', 'spooky-roof', 'ticket-booth-awning', 'chip-stall:awning', 'chip-stall:chips', 'cs-deck', 'ride-lift-shaft', 'shell-far', 'track-sleepers', 'track-sleepers-flat', 'railRace:station', 'bus-shelter', 'fireworksPicnic:table', STATUE] as const;
 for (const name of MUST) {
   let most = -1;
   for (const root of world.parkRoots) root.traverse((object) => {
