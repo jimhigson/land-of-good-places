@@ -8,7 +8,6 @@ import type { FrameContext } from '../core/types';
 import { PALETTE } from '../core/palette';
 import type { Physics } from '../physics/Physics';
 import { ICICLES_GLB } from './iciclesPart';
-import { eaves } from './snowOnTops';
 import { upFor } from './up';
 
 /**
@@ -210,9 +209,9 @@ class Icicles {
   private near = -1;
   private nextDrop = 0;
 
-  constructor(park: Park) {
+  constructor(park: Park, from: readonly Mesh[]) {
     this.park = park;
-    this.placing = placeIcicles(eaves.splice(0), park.physics);
+    this.placing = placeIcicles(from, park.physics);
   }
 
   /** A little each frame, and the last of it makes the one mesh. */
@@ -288,8 +287,9 @@ const size = new Vector3();
 let icicles: Icicles | null = null;
 
 /** Every frame, with how much snow lies (0 while the park is put away). Their places are looked for at once, snow or none, so that nothing is left to do when it falls. */
-export function growIcicles(park: Park, context: FrameContext, lying: number): InstancedMesh | null {
-  if (icicles?.park !== park) icicles = new Icicles(park);
+/** `eaves`: what they hang from (`snowOnTops.ts`), handed over, so that this comes as one file of its own. */
+export function growIcicles(park: Park, context: FrameContext, lying: number, eaves: Mesh[]): InstancedMesh | null {
+  if (icicles?.park !== park) icicles = new Icicles(park, eaves.splice(0));
   icicles.update(context, lying);
   return icicles.mesh;
 }
