@@ -2,6 +2,7 @@ import { BufferAttribute, CanvasTexture, Color, RepeatWrapping, type BufferGeome
 import { smoothstep } from '../../core/mathUtils';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { markShared } from '../../art/style/materials';
+import { paintHairs } from './catFur';
 
 /**
  * **Tiger stripes for the cat bus** — one tiling canvas, painted into the
@@ -27,8 +28,9 @@ import { markShared } from '../../art/style/materials';
  * like something that could have been built as geometry, just wasn't.* So a
  * stripe here is a **flat fill with a bold ink outline**, in the house palette,
  * with a clear silhouette: no gradient, no soft edge, no painted shading. It is
- * drawn the way a stripe cut out of felt and stuck on would look, which is the
- * point.
+ * drawn the way a stripe cut out of felt and stuck on would look. Since 31 Dec
+ * 2026 its edges are tufted and there are hairs over it (`catFur.ts`), because Jim
+ * asked for the outside to suggest fur.
  *
  * ## The unwrap, and why it is one line
  *
@@ -94,7 +96,9 @@ const STRIPES: readonly { at: number; width: number; wander: number; phase: numb
 ];
 
 /** How many steps each stripe's outline is drawn in, down the tile. */
-const STRIPE_STEPS = 48;
+const STRIPE_STEPS = 72;
+/** How far the hairs at a stripe's edge stand out of it, as a fraction of the tile: 6 cm on the bus. */
+const TUFT = 0.01;
 
 /**
  * What the bodywork between the stripes looks like. The map is read as it stands,
@@ -129,6 +133,11 @@ export function tigerStripeTexture(): CanvasTexture {
   ctx.fillStyle = hexToCss(PALETTE.pathEdge);
   ctx.fillRect(0, 0, STRIPE_CANVAS, STRIPE_CANVAS);
 
+  // Hairs over the cream, and again over the stripes: they lie down the drape, off her spine.
+  const hairs = { count: 1500, length: 0.05, width: 0.0055, tiles: true } as const;
+  const down = (): number => Math.PI / 2;
+  paintHairs(ctx, STRIPE_CANVAS, hairs, down);
+
   // Each stripe drawn three times — at its own u, and one tile either side —
   // so a stripe that runs off the right edge arrives on the left. Nothing is
   // clipped, so this is simply how the seam closes.
@@ -137,6 +146,8 @@ export function tigerStripeTexture(): CanvasTexture {
       paintStripe(ctx, stripe, wrap);
     }
   }
+
+  paintHairs(ctx, STRIPE_CANVAS, { ...hairs, count: 500 }, down);
 
   const texture = new CanvasTexture(canvas);
   texture.wrapS = RepeatWrapping;
@@ -163,7 +174,8 @@ function paintStripe(
   // tapers towards the belly.
   const left: [number, number][] = [];
   const right: [number, number][] = [];
-  for (let step = 0; step <= STRIPE_STEPS; step += 1) {
+  // On past both ends of the canvas, or its ink would run across where one tile meets the next.
+  for (let step = -3; step <= STRIPE_STEPS + 3; step += 1) {
     const v = step / STRIPE_STEPS;
     const angle = v * Math.PI * 2 + stripe.phase;
     const centre = (stripe.at + wrap) * size + Math.sin(angle) * stripe.wander * size;
@@ -171,8 +183,11 @@ function paintStripe(
     // to nothing loses its ink outline to mip-mapping and reads as a smudge.
     const half = ((stripe.width * (1 - stripe.taper * (0.5 + 0.5 * Math.cos(angle)))) * size) / 2;
     const y = v * size;
-    left.push([centre - half, y]);
-    right.push([centre + half, y]);
+    // Every third step a tuft, so the edge is fur grown in two colours and not a cut one.
+    const turn = (step + STRIPE_STEPS) % STRIPE_STEPS;
+    const tuft = turn % 3 === 1 ? TUFT * size * (0.55 + ((turn * 7) % 10) / 10) : 0;
+    left.push([centre - half - tuft, y]);
+    right.push([centre + half + tuft, y]);
   }
 
   ctx.beginPath();

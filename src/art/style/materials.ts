@@ -15,6 +15,7 @@ import {
   type Material,
   type Texture,
 } from 'three';
+import { shadedOnly } from '../../core/inkLook';
 import { ART } from './artPalette';
 import { inkFace } from './faceLine';
 import { notToon } from './notToon';
@@ -384,6 +385,39 @@ export function groundMaterial(colour: number, options: ToonOptions = {}): MeshT
 }
 
 /**
+ * How fur takes the light, from turned right away to facing it. No bands: hairs at
+ * every angle blur the edge a smooth toy has, and hold more shade between them, so
+ * its dark side is darker than {@link TOON_RAMP}'s. The last step up is the soft
+ * bright edge where the light comes through the tips.
+ */
+const FUR_RAMP = [0.17, 0.2, 0.26, 0.36, 0.52, 0.72, 0.86, 0.93, 0.97, 1.0] as const;
+
+let furRampTexture: DataTexture | null = null;
+
+function furRamp(): DataTexture {
+  if (furRampTexture) return furRampTexture;
+  const texture = new DataTexture(Uint8Array.from(FUR_RAMP, (step) => Math.round(step * 255)), FUR_RAMP.length, 1, RedFormat, UnsignedByteType);
+  texture.minFilter = LinearFilter;
+  texture.magFilter = LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  furRampTexture = markShared(texture);
+  return texture;
+}
+
+/** {@link toonMaterial} for a furry coat: more between its lit side and its dark one ({@link FUR_RAMP}), and each corner's own shade (`world/entrance/catFur.ts`). */
+export function furMaterial(options: ToonOptions = {}): MeshToonMaterial {
+  return asFur(toonMaterial(0xffffff, { ...options, vertexColors: true }));
+}
+
+/** The same for a toon material made elsewhere, such as a face's. */
+export function asFur(material: MeshToonMaterial): MeshToonMaterial {
+  material.gradientMap = furRamp();
+  material.vertexColors = true;
+  return shadedOnly(material);
+}
+
+/**
  * Mixes a colour towards the ink plum and darkens it — the outline colour.
  *
  * Outlines are NEVER black. A black line around a pastel yellow mouse makes it
@@ -440,6 +474,8 @@ export function disposeMaterialCache(): void {
   rampTexture = null;
   groundRampTexture?.dispose();
   groundRampTexture = null;
+  furRampTexture?.dispose();
+  furRampTexture = null;
 }
 
 /** Frees `texture` unless a cache owns it, or this walk has already freed it. */

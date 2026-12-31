@@ -506,11 +506,11 @@ const INSIDE_FOV = 52;
 /**
  * How far beyond the end row the pan begins, in seat rows.
  *
- * Just over a third of a row clear of the endmost cushion: far enough that the
+ * Over half a row clear of the endmost cushion: far enough that the
  * first row is in front of the lens rather than either side of it, and not so
  * far that the lens is in the bulkhead.
  */
-const INSIDE_CAMERA_ROWS_BACK = 0.35;
+const INSIDE_CAMERA_ROWS_BACK = 0.6;
 
 /**
  * **How far off the aisle the inside camera looks, in degrees.**

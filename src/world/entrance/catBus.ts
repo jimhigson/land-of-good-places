@@ -13,11 +13,13 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { angleDelta, clamp, clamp01, lerp } from '../../core/mathUtils';
-import { decal, solid, toonMaterial } from '../../art/style/materials';
+import { asFur, decal, furMaterial, solid, toonMaterial } from '../../art/style/materials';
 import { applyStaticBakedFace, paintFaceOnFill, type FacePaintOptions } from '../../art/style/faces';
 import { expandQuantizedPart, readGlbParts } from '../../art/style/glb';
 import { modelBytes } from '../../core/modelFile';
 import catBusUrl from '../../art/assets/catBus.glb?url';
+import { paintHairs, shadeFolds } from './catFur';
+import { seatFaceTexture, seatUvs } from './catSeat';
 import { COAT_COLOUR, drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
 import { keepRigidOnSphere } from '../geo/warp';
 import { inkedAsOne } from '../../core/inkLook';
@@ -84,6 +86,13 @@ const PARTS: Readonly<Record<Part, BufferGeometry>> = (() => {
     }),
   ) as Record<Part, BufferGeometry>;
 })();
+
+/** The shade in her folds, worked out for the first bus there is and kept on the parts every bus is made from. */
+function shadeFoldsOnce(): void {
+  if (PARTS.coat.getAttribute('color')) return;
+  shadeFolds([PARTS.coat, PARTS.head]);
+  shadeFolds([PARTS.door]);
+}
 
 /** Where each ear grows from the head, and how it leans out: the `+x` one; the other mirrors it. */
 const EAR = { x: 1.62, y: 3.86, z: 5.75, lean: -0.2 } as const;
@@ -297,8 +306,9 @@ export function createCatBus(): CatBusHandle {
   root.name = 'cat-bus';
 
   // White under its map: the map already carries the coat's own cream.
-  const coatMaterial = toonMaterial(0xffffff, { map: tigerStripeTexture() });
+  const coatMaterial = furMaterial({ map: tigerStripeTexture() });
   const trimMaterial = toonMaterial(0xffffff, { vertexColors: true });
+  const seatMaterial = toonMaterial(0xffffff, { map: seatFaceTexture() });
   const glassMaterial = toonMaterial(PALETTE.buildingWindow, {
     emissive: PALETTE.buildingWindow,
     emissiveIntensity: 0.08,
@@ -331,6 +341,7 @@ export function createCatBus(): CatBusHandle {
     return mesh;
   };
 
+  shadeFoldsOnce();
   const coat = striped(PARTS.coat, 'cat-bus-coat');
   chassis.add(coat);
 
@@ -339,10 +350,11 @@ export function createCatBus(): CatBusHandle {
   headGeometry.setAttribute('uv', faceUvs(headGeometry));
   const head = solid(new Mesh(headGeometry, coatMaterial));
   head.name = 'cat-bus-face';
-  const layers = { over: paintOverFace };
+  const layers = { under: paintFaceFur, over: paintOverFace };
   const faceMaterial = applyStaticBakedFace(head, { fill: COAT_COLOUR, ...CAT_BUS_FACE_PAINT }, layers, { uvsAuthored: true });
+  asFur(faceMaterial);
   const eyesOpen = faceMaterial.map;
-  const eyesShut = paintFaceOnFill(COAT_COLOUR, { ...CAT_BUS_FACE_PAINT, ...CAT_BUS_HAPPY_EYES }, undefined, paintOverFace);
+  const eyesShut = paintFaceOnFill(COAT_COLOUR, { ...CAT_BUS_FACE_PAINT, ...CAT_BUS_HAPPY_EYES }, paintFaceFur, paintOverFace);
   chassis.add(head);
   // One skin, in two pieces only for its paint.
   inkedAsOne([coat, head]);
@@ -375,15 +387,16 @@ export function createCatBus(): CatBusHandle {
     { name: 'floor', geometry: painted(PARTS.floor, new Color(PALETTE.woodLight).multiplyScalar(0.8)) },
   ];
   const seats: Group[] = [];
-  const seatAt = (x: number, z: number): (typeof trim)[number] => ({
+  const seating: { name: string; geometry: BufferGeometry }[] = [];
+  const seatAt = (x: number, z: number): (typeof seating)[number] => ({
     name: 'seat',
-    geometry: painted(PARTS.seat, PALETTE.stonePink, new Matrix4().makeTranslation(x, CAT_BUS_SEAT_Y, z)),
+    geometry: seatUvs(PARTS.seat.clone()).translate(x, CAT_BUS_SEAT_Y, z),
   });
   for (let row = 0; row < SEAT_ROWS; row += 1) {
     for (let column = 0; column < SEATS_PER_ROW; column += 1) {
       const side = column === 0 ? -1 : 1;
       const x = side * SEAT_OFFSET_X;
-      trim.push(seatAt(x, rowZ(row, side)));
+      seating.push(seatAt(x, rowZ(row, side)));
       // Where a child goes: **on the cushion**, facing the front of the bus.
       const seat = new Group();
       seat.name = `cat-bus-seat-${seats.length}`;
@@ -393,7 +406,11 @@ export function createCatBus(): CatBusHandle {
     }
   }
   // At the wheel, on the far side from the door.
-  trim.push(seatAt(SEAT_OFFSET_X, DRIVER_Z));
+  seating.push(seatAt(SEAT_OFFSET_X, DRIVER_Z));
+  const seatMesh = decal(joined(seating, seatMaterial));
+  seatMesh.name = 'cat-bus-seats';
+  seatMesh.receiveShadow = true;
+  chassis.add(seatMesh);
   const flankRay = flankAt(PARTS.coat);
   for (const side of [-1, 1] as const) {
     for (const [z, y] of FLANK_PRINTS) {
@@ -626,6 +643,7 @@ export function createCatBus(): CatBusHandle {
       });
       coatMaterial.dispose();
       trimMaterial.dispose();
+      seatMaterial.dispose();
       glassMaterial.dispose();
       eyesOpen?.dispose();
       eyesShut.dispose();
@@ -735,6 +753,14 @@ const CAT_BUS_FACE_PAINT = {
 
 /** Eyes shut for a blink, and for as long as somebody is getting off: a pleased cat's. */
 const CAT_BUS_HAPPY_EYES = { eyeStyle: 'closedHappy' } as const satisfies Partial<FacePaintOptions>;
+
+/** The hair on her face, lying outwards from her nose, under everything else painted there. It stops short of the canvas's edge, which is drawn out round her sides. */
+function paintFaceFur(ctx: CanvasRenderingContext2D, size: number): void {
+  paintHairs(ctx, size, { count: 1500, length: 0.032, width: 0.006, tiles: false }, (x, y) => {
+    if (Math.max(Math.abs(x - 0.5), Math.abs(y - 0.5)) > 0.45) return null;
+    return Math.atan2(y - 0.6, x - 0.5);
+  });
+}
 
 function paintOverFace(ctx: CanvasRenderingContext2D, size: number): void {
   paintTabbyMarks(ctx, size);
