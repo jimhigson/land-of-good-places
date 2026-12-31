@@ -15,6 +15,7 @@ import { startPage } from './src/boot/startPage';
 import { OTHER_BUILD, TAKE_THIS_PAGE } from './src/worker/messages';
 import { precacheIntegrity } from './scripts/lib/precacheIntegrity.mjs';
 import { devParksMiddleware } from './scripts/lib/dev-parks.mjs';
+import { smallShaders } from './scripts/lib/smallShader';
 
 // No `@types/node` in this project (a browser game has no business seeing
 // `process`, `Buffer`, `require`, etc as ambient globals in `src/`) — the
@@ -164,16 +165,8 @@ function smallStringsPlugin(): Plugin {
     transform(code, id) {
       if (!id.includes('/src/') || !/\/\* (glsl|css) \*\//.test(code)) return null;
       return {
-        code: code.replace(/(\/\* css \*\/\s*`)([^`]*)`/g, (_, open: string, sheet: string) =>
-          `${open}${sheet.replace(/\/\*[^]*?\*\//g, '').replace(/\n\s+/g, '\n')}\``,
-        ).replace(/(\/\* glsl \*\/\s*`)([^`]*)`/g, (_, open: string, shader: string) =>
-          `${open}${shader
-            .replace(/[ \t]*\/\/[^\n]*/g, '')
-            .replace(/\n\s+/g, '\n')
-            .split('\n')
-            // A `#` line keeps its spaces, and so do plus and minus: `a - -b` is not `a--b`.
-            .map((line) => (line.startsWith('#') || line.includes('${') ? line : line.replace(/ *([=,;{}()*?:<>&|]) */g, '$1')))
-            .join('\n')}\``),
+        code: smallShaders(code.replace(/(\/\* css \*\/\s*`)([^`]*)`/g, (_, open: string, sheet: string) =>
+          `${open}${sheet.replace(/\/\*[^]*?\*\//g, '').replace(/\n\s+/g, '\n')}\``)),
         map: null,
       };
     },
