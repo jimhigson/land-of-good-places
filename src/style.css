@@ -2565,7 +2565,7 @@ kbd {
 }
 
 /* Held shut while a room is still on its way (a lazy chunk, `Transitions.irisWipe`'s
-   `ready`): three soft dots breathe in the middle, so a slow fetch reads as
+   `ready`) or being made ready to draw: three soft dots breathe in the middle, so a slow fetch reads as
    "on its way" rather than a stuck flat screen (QA on #749). Only after a
    moment, so an ordinary door never shows them. */
 .iris-wait {

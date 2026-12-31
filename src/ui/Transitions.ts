@@ -54,8 +54,8 @@ export class Transitions {
     this.eye = eye;
     eye.className = 'iris-eye';
     this.iris.append(eye);
-    // The "still on its way" dots, shown only while a held wipe waits on a
-    // room (`irisWipe`'s `ready`) — see `.iris-wait` in style.css.
+    // The "still on its way" dots, shown only while a wipe is held shut for a
+    // while (`irisWipe`'s `ready`, {@link holdOpen}) — see `.iris-wait` in style.css.
     const wait = document.createElement('div');
     wait.className = 'iris-wait';
     wait.append(document.createElement('span'), document.createElement('span'), document.createElement('span'));
@@ -139,6 +139,7 @@ export class Transitions {
     const reveal = (): void => {
       // A newer wipe started while this one held: it owns the iris now.
       if (serial !== this.wipeSerial) return;
+      delete this.iris.dataset.waiting;
       this.iris.dataset.closed = 'false';
       onOpening?.();
       this.openTimer = window.setTimeout(() => {
@@ -156,8 +157,10 @@ export class Transitions {
       // of a new room is the one that links its programs — 44–111 ms measured,
       // on the frame the iris starts opening.
       const held = this.holdOpen?.();
-      if (held) held.then(reveal, reveal);
-      else reveal();
+      if (held) {
+        this.iris.dataset.waiting = 'true';
+        held.then(reveal, reveal);
+      } else reveal();
     };
     this.closeTimer = window.setTimeout(
       () =>
@@ -168,11 +171,7 @@ export class Transitions {
             return;
           }
           this.iris.dataset.waiting = 'true';
-          const done = (): void => {
-            delete this.iris.dataset.waiting;
-            open();
-          };
-          waitFor.then(done, done);
+          waitFor.then(open, open);
         }),
       IRIS_CLOSE_SECONDS * 1000,
     );
