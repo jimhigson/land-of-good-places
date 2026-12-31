@@ -2031,7 +2031,6 @@ kbd {
   display: grid;
   place-items: center;
   background: radial-gradient(circle at 50% 35%, #bfe9ff 0%, #7ec8f0 55%, #6bb6e6 100%);
-  transition: opacity 520ms ease;
   z-index: 10;
 }
 
@@ -2052,8 +2051,10 @@ kbd {
   -webkit-user-select: text;
 }
 
+/* It fades away, and comes back at once: what it covers then is not to be seen. */
 #boot-splash.hidden {
   opacity: 0;
+  transition: opacity 520ms ease;
   pointer-events: none;
 }
 
@@ -2087,6 +2088,30 @@ kbd {
   font-weight: 700;
   opacity: 0.6;
   animation: boot-breathe 1.4s ease-in-out infinite;
+}
+
+/* Moved by `boot/loadingBar.ts`, and by itself until that is here. */
+.boot-bar {
+  height: 0.875rem;
+  margin-top: 0.875rem;
+  border-radius: 999px;
+  background: rgba(74, 58, 82, 0.12);
+  overflow: hidden;
+}
+
+.boot-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--lgp-mint), var(--lgp-pink-deep));
+  transform: translateX(-100%);
+  animation: boot-bar-first 30s cubic-bezier(0, 0.6, 0.2, 1) forwards;
+}
+
+@keyframes boot-bar-first {
+  to {
+    transform: translateX(-93%);
+  }
 }
 
 @keyframes boot-pop {
