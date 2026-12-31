@@ -1367,7 +1367,8 @@ export class World implements GameSystem {
       // Only to look at: they rest while no camera could see one.
       if (!shutIn.nothingOutside) this.flowers.update(context);
       this.dodgems.update(context);
-    } else if (!parkDrawn) {
+    } else if (this.facePaintStall.painting) this.facePaintStall.update(context);
+    if (!parkRuns && !parkDrawn) {
       this.weatherShow.passUnseen();
       this.snowballs.passUnseen();
     }

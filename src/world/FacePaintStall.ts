@@ -349,6 +349,11 @@ export class FacePaintStall implements GameSystem {
     this.paintAt();
   }
 
+  /** Its picker is up, or only just put away: it wants its frames wherever she is. */
+  get painting(): boolean {
+    return this.uiOpen || this.wasPausedByUs;
+  }
+
   /** Another stall's paint, chosen and put on just as here: the Penguin House's. */
   paintAt(designs?: readonly FacePaintDesign[]): void {
     if (!this.player || !this.panel) return;

@@ -119,16 +119,16 @@ function zone(id: string, label: string, at: Spot, pickRadius: number, stand: Pe
 /** Collected, it is on her at once; pressed again it comes off, and on, as a hat does at its counter. */
 function suitActions(): readonly ZoneAction[] {
   const { inventory, wornHatUid, moneyIsFinite, money } = gameStore.get();
-  const press = (verb: string, run: () => void, glyph = SUIT.icon): readonly ZoneAction[] => pressAction(`${verb} the ${SUIT.displayName}!`, run, glyph, { kind: 'item', item: SUIT });
+  const picture = { kind: 'item', item: SUIT } as const;
   const hers = inventory.filter(({ id }) => id === SUIT.id);
   const wear = (uid: string | null): void => {
     gameStore.setWornHat(uid);
     if (uid && PENGUIN_HOUSE_IN_PARK) gameStore.tellAgain(SUIT.id);
     playOpenChime();
   };
-  if (hers.some(({ uid }) => uid === wornHatUid)) return press('Take off', () => wear(null), 'bag');
+  if (hers.some(({ uid }) => uid === wornHatUid)) return pressAction('Take it off!', () => wear(null), 'bag', picture);
   const last = hers.at(-1);
-  if (last) return press('Wear', () => wear(last.uid));
+  if (last) return pressAction(`Wear the ${SUIT.displayName}!`, () => wear(last.uid), SUIT.icon, picture);
   const words = shopWords();
   if (moneyIsFinite && money < SUIT.price) return [];
   return pressAction(`${words.verb} the ${SUIT.displayName}!${words.showPrice ? ` ${SUIT.price}` : ''}`, () => {
@@ -141,5 +141,5 @@ function suitActions(): readonly ZoneAction[] {
     if (PENGUIN_HOUSE_IN_PARK) buy();
     else gameStore.quietly(buy);
     playPurchaseChime();
-  }, SUIT.icon, { kind: 'item', item: SUIT });
+  }, SUIT.icon, picture);
 }
