@@ -286,6 +286,7 @@ ${on ? 'varying vec3 edgeOut;\nvarying vec2 edgeOwn;' : ''}
 /** How far off to ask, in pixels. */
 vec2 edgeShift, edgeSecond, edgePlace;
 #define EDGES
+${on ? '#define EDGES_ON_SIDES' : ''}
 ${relief ? `// How open to the sun a stone is that a soft \`seen\` of it is: where some is and some is not, the deeper it is the less.
 #define edgeStones(seen, strong) edgeRelief(clamp(1.0 - (1.0 - (seen)) / (strong), 0.0, 1.0))
 float edgeRelief(float open);` : ''}

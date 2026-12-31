@@ -133,6 +133,12 @@ ${FIGURES}
 #define shifted(value) (value)
 #define ragged(value) (value)
 #endif
+#if defined( EDGES_ON_SIDES ) || ! defined( EDGES )
+// A crown is so round that its lamps' light, moved by its slope as far as a leaf, is somewhere else altogether: it came out as speckle.
+#define lampShifted(value) (value)
+#else
+#define lampShifted(value) shifted(value)
+#endif
 float oneFacing = 0.0, oneFlat = 0.0, oneWhole = 0.0;
 /** How deep in the sun's or the moon's shadow, and how strong that is at this hour. And whether a room's own light is all there is. */
 float oneShadow = 0.0, oneStrong = 0.0, oneRoom = 0.0;
@@ -243,7 +249,7 @@ const LAMPS = /* glsl */ `
       reflectedLight.directDiffuse = own * pow(max(was + oneSteps(more * ${ROOM_STEPS.toFixed(1)}) / ${ROOM_STEPS.toFixed(1)}, vec3(0.0)), vec3(2.2)) - reflectedLight.indirectDiffuse;
   } else {
     vec4 lamp = vec4(0.0);
-    vec3 at = cameraPosition + geometryPosition * mat3(viewMatrix), onEdge = shifted(at);
+    vec3 at = cameraPosition + geometryPosition * mat3(viewMatrix), onEdge = lampShifted(at);
     if (bulbNow.x + lampNow.x > 0.0) {
       vec2 spot = clamp((at.xz - bulbGround.xy) * bulbGround.zw, 0.0, 1.0);
       vec4 from = textureLod(bulbField, vec2(spot.x, spot.y * 0.5 + 0.5), 0.0);
@@ -268,7 +274,7 @@ const LAMPS = /* glsl */ `
     moving = moving < 0.004 ? 0.0 : moving / (moving + ${MOVING_HALF.toFixed(2)});
     // All of them together, and then the steps: pools that meet are one pool.
     float lift = lamp.w + moving;
-    vec3 hue = shifted(lamp.rgb + more * moving / max(max(more.r, max(more.g, more.b)), 1e-4));
+    vec3 hue = lampShifted(lamp.rgb + more * moving / max(max(more.r, max(more.g, more.b)), 1e-4));
     hue /= max(length(hue), 1e-4);
     const vec3 plain = ${lamplight(TINTS[0]!)};
     // Whichever of the colours it is most like: one flat one, with a pixel of both where two meet.
@@ -279,7 +285,7 @@ ${TINTS.map((c) => `    alike = dot(hue, ${lamplight(c, 1 / Math.hypot(c.r, c.g,
     tint = mix(next, tint, clamp(0.5 + (like - nextLike) / max(fwidth(like - nextLike), 1e-4), 0.0, 1.0));
     // An edge is a pixel of the pool's own slope wide: measured after the blades have moved it, they would all be blurred away.
     float wide = clamp(fwidth(lift) * ${LAMP_LIFTS.toFixed(1)}, EDGE_MELTS, 1.0);
-    lift = shifted(lift) * ${LAMP_LIFTS.toFixed(1)} + 0.5 - 0.4 * EDGE_DEEP;
+    lift = lampShifted(lift) * ${LAMP_LIFTS.toFixed(1)} + 0.5 - 0.4 * EDGE_DEEP;
     float edge = floor(lift) + 0.5;
     lift = clamp(edge - 0.5 + clamp((lift - edge) / wide + 0.5, 0.0, 1.0), 0.0, ${LAMP_LIFTS.toFixed(1)});
     reflectedLight.directDiffuse = own * oneBase + ${LAMP_STEP.toFixed(3)} * (min(lift, 1.0) * plain + max(lift - 1.0, 0.0) * mix(plain, tint, ${TINT_LEANS.toFixed(2)})) * mix(own, vec3(max(own.r, max(own.g, own.b))), ${LAMP_OWN.toFixed(2)}) - reflectedLight.indirectDiffuse;
