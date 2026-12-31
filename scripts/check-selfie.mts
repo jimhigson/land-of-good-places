@@ -824,7 +824,7 @@ try {
       const stood = await page.evaluate(
         async ([wanted, bearing, way, broken]) => {
           const three = '/node_modules/.vite/deps/three.js';
-          const { Box3, BoxGeometry, Mesh, MeshBasicMaterial, Sphere, Vector3 } = (await import(three)) as typeof import('three');
+          const { Box3, BoxGeometry, Frustum, Matrix4, Mesh, MeshBasicMaterial, Sphere, Vector3 } = (await import(three)) as typeof import('three');
           const state = '/src/state/index.ts';
           const { gameStore, SELFIES } = await import(state);
           const { game } = window as unknown as { game: any };
@@ -832,7 +832,8 @@ try {
           gameStore.quietly(() => {
             for (const card of SELFIES) if (card.id !== wanted) gameStore.collect(card.id, card.name, 'selfie', 'shelf');
           });
-          if (gameStore.get().collection[wanted]) throw new Error(`${wanted} is in the book already`);
+          // An earlier photo may have had more than its own thing in it.
+          Reflect.deleteProperty(gameStore.get().collection, wanted);
           let scene = game.player.group;
           while (scene.parent) scene = scene.parent;
           const thing = scene.getObjectByName(SELFIES.find((card: any) => card.id === wanted).needs.seen[0]);
@@ -843,10 +844,10 @@ try {
           await new Promise((done) => setTimeout(done, 600));
           const at = new Vector3().copy(game.player.position);
           // Not where she was asked to be: something is there.
-          if (Math.hypot(at.x - center.x - Math.sin(angle) * off, at.z - center.z - Math.cos(angle) * off) > 1.5) return false;
+          if (Math.hypot(at.x - center.x - Math.sin(angle) * off, at.z - center.z - Math.cos(angle) * off) > 1.5) return 'moved';
           const inPhoto = '/src/selfie/inPhoto.ts';
           await import(inPhoto);
-          if (!game.takeSelfie()) return false;
+          if (!game.takeSelfie()) return 'refused';
           while (!game.selfie) await new Promise((done) => setTimeout(done, 50));
           const { host } = game.selfie;
           const picture = host.picture;
@@ -855,9 +856,20 @@ try {
             if (again && broken === 'anything') drawn.getContext('2d').fillRect(0, 0, width, height);
             return again && broken === 'unlooked' ? (window as unknown as { was: HTMLCanvasElement }).was : ((window as unknown as { was: HTMLCanvasElement }).was = drawn);
           };
+          // The view has gone into the phone: the lens is where it will be.
+          while (!game.selfie.held) await new Promise((done) => setTimeout(done, 50));
+          await new Promise((done) => setTimeout(done, 300));
+          const { photoLens, face } = game.selfie;
+          if (way === 'facing it') {
+            // She may have turned right round for it, near one of the things worth a turn: then it is in the photo, and rightly.
+            photoLens.updateMatrixWorld();
+            const seen = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(photoLens.projectionMatrix, photoLens.matrixWorldInverse));
+            if (seen.intersectsBox(new Box3().setFromObject(thing))) {
+              return 'in it';
+            }
+          }
           if (way === 'behind a wall') {
             // Square across the lens, just behind her.
-            const { photoLens, face } = game.selfie;
             const wall = new Mesh(new BoxGeometry(60, 60, 0.2), new MeshBasicMaterial({ color: 0x8899aa }));
             wall.name = 'the wall of the check';
             wall.position.copy(face).add(new Vector3().subVectors(face, photoLens.position).setLength(2.2));
@@ -868,7 +880,12 @@ try {
         },
         [id, round, how, BREAK] as const,
       );
-      if (!stood) return null;
+      if (stood === 'in it') {
+        await page.keyboard.press('Escape');
+        await over(page, id);
+      }
+      if (stood === 'refused') throw new Error(`${id} ${how}: the button took none`);
+      if (stood !== true) return null;
       await shoot(page, `${id} ${how}`, () => page.locator('.selfie-shoot').click());
       const got = await page.evaluate(async (wanted) => {
         const state = '/src/state/index.ts';
@@ -906,7 +923,9 @@ try {
       expect(round < 8, `${id}: not in the book from any of ${tried} places round it`);
       if (round === 8) continue;
       expect((await one(id, round, 'behind a wall')) === false, `${id}: in the book with a wall between it and her`);
-      expect((await one(id, round, 'facing it')) === false, `${id}: in the book with it behind the camera`);
+      let facing: boolean | null = null;
+      for (let from = 0; from < 8 && facing === null; from += 1) facing = await one(id, from, 'facing it');
+      expect(facing === false, `${id}: ${facing === null ? 'it was in the picture from every place round it' : 'in the book with it out of the picture'}`);
       console.log(`check:selfie — ${id}: in the book from place ${round}, the ${tried}th she could stand on; not behind a wall, nor facing it`);
     }
   }
