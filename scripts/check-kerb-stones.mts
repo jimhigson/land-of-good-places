@@ -41,11 +41,11 @@ if (MUTATION) {
   Garden.prototype.walkOnPaths = function (physics): void {
     const { underfoot, runs } = (this as unknown as { paths: DrawnPaths }).paths;
     const at = underfoot.getAttribute('position');
-    // The kerb's corners are the last laid, four across at every station.
+    // The kerb's corners are the last laid, eight across at every station.
     const first = underfoot.userData['kerbFrom'] as number;
     if (!(first > 0) || runs.length === 0) throw new Error('the kerb is not in what feet meet: nothing to break');
     for (let i = first; i < at.count; i += 1) {
-      const middle = (i - first) % 4 === 1 || (i - first) % 4 === 2;
+      const middle = (i - first) % 8 > 1 && (i - first) % 8 < 7;
       if (middle) at.setY(i, at.getY(i) + (MUTATION === 'wall' ? 1 : -0.135));
     }
     own.call(this, physics);

@@ -80,8 +80,8 @@ export function kerbStoneMaterial(): MeshToonMaterial {
 /** Corners across the kerb: how far out, as a share of its width, and how far up. */
 type Section = readonly (readonly [out: number, up: number])[];
 
-/** How high the bar's ledge under the paving's edge is, metres: well under it, and over the lawn. */
-const LEDGE = 0.035;
+/** How high the bar's ledge under the paving's edge is, metres: over a centimetre from it, and from the flat border where the two pass. */
+const LEDGE = 0.042;
 
 /** The ground may be this far off a straight between two of the bar's corners, metres. */
 const OFF_GROUND = 0.008;
@@ -180,14 +180,24 @@ export function kerbStrip(runs: readonly KerbRun[]): Mesh<BufferGeometry, MeshTo
   return mesh;
 }
 
-/** The way up on to the kerb and down off it starts and ends this far from the paving's edge, metres, in over the paving and out over the lawn: no steeper than she walks without slowing. */
-const RAMP_FROM = -0.16;
-const RAMP_TO = 0.5;
+/**
+ * **The hump feet meet**: how far from the paving's edge, metres, out over the
+ * lawn, and how high there, as a share of the stones' height. Rounded, so a
+ * walk goes up and over it without a hitch, and no steeper than anybody walks
+ * without slowing.
+ */
+const HUMP: readonly (readonly [out: number, share: number])[] = [[0.02, 0.77], [0.1, 0.93], [0.18, 0.93], [0.28, 0.73], [0.41, 0.32]];
+/** Where it starts, in over the paving, and ends, out on the lawn, metres. */
+const HUMP_FROM = -0.18;
+const HUMP_PAVING = -0.08;
+const HUMP_TO = 0.55;
+
 /** What feet meet along the kerb: up over it from the paving's edge and down to the lawn, with no step in it. */
 export function kerbUnderfoot(runs: readonly KerbRun[]): BufferGeometry {
-  const out = (metres: number): number => metres / KERB_WIDTH;
   return swept(runs, (run, along) => {
     const top = kerbHeight(run, along);
-    return [[out(RAMP_FROM), PATH_SURFACE_LIFT - 0.005], [out(0.04), top], [out(0.2), top], [out(RAMP_TO), -0.005]];
+    const paving = PATH_SURFACE_LIFT - 0.005;
+    const at = (out: number, up: number): readonly [number, number] => [out / KERB_WIDTH, up];
+    return [at(HUMP_FROM, paving), at(HUMP_PAVING, paving + (top - paving) * 0.2), ...HUMP.map(([out, share]) => at(out, share * top)), at(HUMP_TO, -0.005)];
   }, false);
 }

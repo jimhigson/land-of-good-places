@@ -484,7 +484,7 @@ function kerbOpenings({ bridgeAt, crossings }: PathGround): PavedDisc[] {
     // A path's end, where she stands at a stall: open, with the kerb up both its sides.
     ...samples.filter(({ run }, i) => samples[i - 1]?.run !== run || samples[i + 1]?.run !== run).map(({ x, z, halfWidth }) => ({ x, z, radius: halfWidth - 0.02 })),
     ...doorAprons().flatMap(({ points, front, width }) => [front, points[points.length - 1]!].map(([x, z]) => ({ x: x!, z: z!, radius: width / 2 + KERB_STOPS_SHORT }))),
-    ...crossings.map((crossing) => ({ ...pointOf(crossing), radius: crossing.pathHalfWidth + TRACK_CLEARANCE })),
+    ...crossings.map((crossing) => ({ ...pointOf(crossing), radius: crossing.pathHalfWidth + TRACK_CLEARANCE + KERB_STOPS_SHORT })),
   ];
   for (const { x, z, halfWidth } of samples) if (bridgeAt(x, z) !== null) openings.push({ x, z, radius: halfWidth + PATH_KERB_OVERHANG + KERB_STOPS_SHORT });
   return openings;
