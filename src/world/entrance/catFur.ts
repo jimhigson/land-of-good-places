@@ -2,20 +2,20 @@ import { BufferAttribute, Vector3, type BufferGeometry } from 'three';
 import type { MeshToonMaterial } from 'three';
 import { furTufts } from '../../art/style/materials';
 import { raggedEdges, type EdgeKind } from '../../art/style/raggedEdges';
-import { clamp01, createRandom } from '../../core/mathUtils';
+import { clamp01 } from '../../core/mathUtils';
 
 /**
  * **What makes the cat bus's coat fur** (Jim, 31 Dec 2026: *"more impacted by dark
  * and light in its material, to suggest fur on the outside"*), with nothing more to
- * draw: a shade on each corner of her skin, darker in her folds and underneath, and
- * short hairs painted into her two textures. How the light falls away round her is
- * `furMaterial`'s.
+ * draw: a shade on each corner of her skin, darker in her folds and underneath. How
+ * the light falls away round her is `furMaterial`'s, and the tufts along her stripes
+ * and her belly are `tigerStripes.ts`'s.
  */
 
 /** How far round a point on her skin a fold is looked for, in metres. */
 const FOLD_REACH = 0.5;
-/** How dark the bottom of a fold, and her underside, are: what each colour is multiplied by. Warm, so cream goes to fawn and not to grey. */
-const DEEPEST = [0.5, 0.4, 0.33] as const;
+/** How dark the bottom of a fold, and her underside, are: what each colour is multiplied by. A deeper orange, never brown. */
+const DEEPEST = [0.9, 0.66, 0.52] as const;
 
 /**
  * Writes the shade of every corner of these parts of one skin as its colour. A
@@ -75,53 +75,8 @@ export function shadeFolds(parts: readonly BufferGeometry[]): void {
   }
 }
 
-/** The two hairs a coat is painted with, over whatever colour is under them: one in shade and one in the light. */
-const HAIRS = ['rgba(120, 72, 38, 0.25)', 'rgba(255, 255, 255, 0.34)'] as const;
-
-/**
- * Short hairs over a square canvas, each lying the way `lies` says there: an angle
- * in radians, clockwise from the right, or null for none. Broad enough to be hairs
- * near to and only a softness from the gate, and the texture's own smaller sizes
- * keep them from shimmering.
- */
-export function paintHairs(
-  ctx: CanvasRenderingContext2D,
-  size: number,
-  hairs: { readonly count: number; readonly length: number; readonly width: number; readonly tiles: boolean },
-  lies: (x: number, y: number) => number | null,
-): void {
-  const rng = createRandom(20261231);
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineWidth = hairs.width * size;
-  for (let hair = 0; hair < hairs.count; hair += 1) {
-    const x = rng() * size;
-    const y = rng() * size;
-    const sway = (rng() - 0.5) * 0.7;
-    const length = hairs.length * size * (0.6 + rng() * 0.8);
-    const lie = lies(x / size, y / size);
-    if (lie === null) continue;
-    ctx.strokeStyle = HAIRS[hair % HAIRS.length]!;
-    const dx = Math.cos(lie + sway) * length;
-    const dy = Math.sin(lie + sway) * length;
-    // Drawn again off the opposite edge, so a tile closes.
-    for (const across of hairs.tiles ? [-size, 0, size] : [0]) {
-      for (const down of hairs.tiles ? [-size, 0, size] : [0]) {
-        const px = x + across;
-        const py = y + down;
-        if (px < -length || py < -length || px > size + length || py > size + length) continue;
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.quadraticCurveTo(px + dx * 0.5 - dy * 0.12, py + dy * 0.5 + dx * 0.12, px + dx, py + dy);
-        ctx.stroke();
-      }
-    }
-  }
-  ctx.restore();
-}
-
 /** A tuft, metres: how wide at the root, and the longest. */
-const TUFT = { wide: 0.075, long: 0.24 } as const;
+const TUFT = { wide: 0.2, long: 0.52 } as const;
 /**
  * Tufts side by side, each bent a little its own way and each starting at its own place down the coat, so that the edge
  * of one patch of shade is never the same as the next one's.
@@ -132,7 +87,7 @@ const COAT_EDGE: EdgeKind = {
   upright: true,
   fade: [1.7, 3],
   reach: /* glsl */ `
-  float across = (at.x + 0.028 * sin(at.y * 7.0 + at.x * 3.0)) / ${TUFT.wide.toFixed(3)}, tuft = floor(across);
+  float across = (at.x + 0.07 * sin(at.y * 2.8 + at.x * 1.2)) / ${TUFT.wide.toFixed(3)}, tuft = floor(across);
   float row = floor(at.y / ${(TUFT.long * 1.4).toFixed(3)} + fract(tuft * 0.618));
   vec2 own = fract(sin(vec2(dot(vec2(tuft, row), vec2(12.9898, 78.233)), dot(vec2(tuft, row), vec2(39.346, 11.135)))) * 43758.5453);
   float tip = 0.25 + 0.5 * own.x + 0.12 * sin(sway * 2.7 + own.y * 6.28);
@@ -151,5 +106,5 @@ export function tuftEdges(material: MeshToonMaterial, at: string, sway: { value:
     ? { ...COAT_EDGE, name: `fur ${clean.name}`, reach: `if (${clean.share} < 0.5) return vec2(0.0);${COAT_EDGE.reach}` }
     : COAT_EDGE;
   // A shadow is some of her own steps down: a row of tufts for each half of it.
-  raggedEdges(material, { at, kind, sway, most: 0.14, rows: 0.1 });
+  raggedEdges(material, { at, kind, sway, most: 0.32, rows: 0.24 });
 }

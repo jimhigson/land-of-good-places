@@ -1004,8 +1004,12 @@ export const CAMERA_LOOK_MAX_DISTANCE = 18;
  */
 export const DAY_LENGTH_SECONDS = 180;
 
-/** Normalised time of day the game starts at (0 = midnight, 0.5 = noon). */
-export const DAY_START_TIME = 0.34;
+/**
+ * Normalised time of day the game starts at (0 = midnight, 0.5 = noon): sunrise,
+ * twenty-four minutes to seven. Jim, 31 Dec 2026: *"making it look like sunrise, and then
+ * start the game at sunrise too"*. The bus ride there is lit by the same hour.
+ */
+export const DAY_START_TIME = 0.275;
 
 /** Normalised time when fairy lights switch on / off (dusk, dawn). */
 export const FAIRY_LIGHT_ON = 0.735;

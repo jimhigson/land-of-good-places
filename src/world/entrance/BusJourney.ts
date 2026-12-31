@@ -2,10 +2,7 @@ import {
   Box3,
   BoxGeometry,
   BufferAttribute,
-  DirectionalLight,
-  Fog,
   Group,
-  HemisphereLight,
   InstancedMesh,
   Matrix4,
   Mesh,
@@ -72,6 +69,7 @@ import {
   ENTRANCE_GATE_HALF_WIDTH as GATE_HALF_WIDTH,
 } from './layout';
 import { buildGateArch } from './gateArch';
+import { RideSunrise } from './rideSunrise';
 import { withoutInk } from '../../core/inkLook';
 
 /**
@@ -480,6 +478,12 @@ const ORBIT = {
  * chosen, so a bus that grows is still fully in shot.
  */
 const CAMERA_BACK = 26;
+
+/**
+ * How far down the ride looks. Lower than the park's camera, which it comes up
+ * to at the end, so that the sunrise is in the picture.
+ */
+const RIDE_PITCH_DEGREES = 25;
 /** How far along towards the cat's face the camera aims when it is dead ahead of the bus, in metres. */
 const FACE_AIM = CAT_BUS_LENGTH * 0.4;
 const CAMERA_LIFT = 11;
@@ -834,27 +838,16 @@ export class BusJourney {
   /** The lens's height, and how far ahead of it the aim lands. */
   private panEyeHeight = 0;
   private panReach = 1;
+  private readonly sunrise: RideSunrise;
+
   constructor(rider: JourneyRider) {
     this.scene.name = 'cat-bus-journey';
-    // The same linear fog the park uses, pulled in tight: the lane has to end
-    // somewhere, and it should end in haze rather than in a visible edge.
-    this.scene.fog = new Fog(PALETTE.skyDayBottom, 60, 235);
-
     // `near` at 0.2 rather than 0.5 because this camera also goes *inside* the
     // bus, where 0.5 m clips away the nearest row of children entirely.
     this.camera = new PerspectiveCamera(CAMERA_FOV, 1, 0.2, 900);
 
-    // --- lighting -----------------------------------------------------------
-    // `DayNight`'s own daytime rig, at its daytime values. Not shared with it:
-    // `DayNight` needs a `Scene` and a `Sky` and drives a clock, none of which
-    // exist yet, and one bus ride does not have a time of day.
-    const key = new DirectionalLight(PALETTE.sunDay, 2.2);
-    key.position.set(-40, 70, 30);
-    this.scene.add(key, key.target);
-    const fill = new DirectionalLight(PALETTE.skyDayBottom, 0.5);
-    fill.position.set(30, 20, -40);
-    this.scene.add(fill);
-    this.scene.add(new HemisphereLight(PALETTE.ambientDay, PALETTE.grass, 1.1));
+    // The light, the sky, and the mist the lane ends in.
+    this.sunrise = new RideSunrise(this.scene);
 
     this.scene.add(this.lane);
     // The park is its own group, hidden until the jump-cut reveals it. Added to
@@ -1786,6 +1779,7 @@ export class BusJourney {
       // decide here beyond the lens — the pan down the aisle is what makes a
       // tall frame work, and it is the same pan a wide one gets.
     }
+    this.sunrise.follow(this.bus.root.position, this.camera, this.viewMode === 'inside');
     renderInked(renderer, this.scene, this.camera);
   }
 
@@ -1830,7 +1824,7 @@ export function cameraPoseAt(t: number): {
   const parkPitch = CAMERA_PITCH_DEGREES * DEG;
   const settle = t > settleStart ? smoothstep(0, 1, clamp01((t - settleStart) / ORBIT.settleSeconds)) : 0;
   const drift = Math.sin(t * 0.42) * 0.09;
-  const pitch = lerp(parkPitch + drift, parkPitch, settle);
+  const pitch = lerp(RIDE_PITCH_DEGREES * DEG + drift, parkPitch, settle);
   const distance = lerp(CAMERA_BACK + Math.sin(t * 0.31) * 3.5, CAMERA_BACK, settle);
 
   return {
@@ -1860,7 +1854,7 @@ export function loopCameraPoseAt(t: number): {
   readonly lift: number;
 } {
   const yaw = ORBIT.startYawDegrees * DEG + (t / JOURNEY_SECONDS) * ORBIT.turns * Math.PI * 2;
-  const pitch = CAMERA_PITCH_DEGREES * DEG + Math.sin(t * 0.42) * 0.09;
+  const pitch = RIDE_PITCH_DEGREES * DEG + Math.sin(t * 0.42) * 0.09;
   const distance = CAMERA_BACK + Math.sin(t * 0.31) * 3.5;
   return {
     yaw,

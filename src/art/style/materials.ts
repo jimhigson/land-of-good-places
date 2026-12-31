@@ -390,12 +390,10 @@ export const groundLook: 'grass' | 'crisp' | 'blended' =
   !oneLook ? 'blended' : typeof location !== 'undefined' && new URLSearchParams(location.search ?? '').get('ground') === 'crisp' ? 'crisp' : 'grass';
 
 /**
- * How fur takes the light, from turned right away to facing it. No bands: hairs at
- * every angle blur the edge a smooth toy has, and hold more shade between them, so
- * its dark side is darker than {@link TOON_RAMP}'s. The last step up is the soft
- * bright edge where the light comes through the tips.
+ * How fur takes the light, from turned right away to facing it: three flat shades,
+ * the edges between them a little soft, as hairs at every angle leave them.
  */
-const FUR_RAMP = [0.17, 0.2, 0.26, 0.36, 0.52, 0.72, 0.86, 0.93, 0.97, 1.0] as const;
+const FUR_RAMP = [0.3, 0.3, 0.3, 0.3, 0.32, 0.6, 0.64, 0.66, 0.96, 1.0] as const;
 
 /**
  * **An experiment: her fur in bands of its own shades, each one's edge made of tufts** (Jim, 31 December 2026:
@@ -403,9 +401,9 @@ const FUR_RAMP = [0.17, 0.2, 0.26, 0.36, 0.52, 0.72, 0.86, 0.93, 0.97, 1.0] as c
  */
 export const furTufts = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? '')).get('fur') !== 'blended';
 /** Which of {@link FUR_RAMP}'s shades are bands: few enough that a tuft of one shows on the next. */
-const FUR_BANDS = [0, 0, 2, 2, 4, 4, 6, 6, 9, 9] as const;
+const FUR_BANDS = [0, 0, 0, 0, 0, 6, 6, 6, 9, 9] as const;
 /** Her bands where the sun's shadow is one of them (`core/oneLight.ts`): lighter at the dark end, or the shade of a tree makes her stripes an army lorry's. */
-const FUR_IN_ONE = [0.5, 0.5, 0.62, 0.62, 0.75, 0.75, 0.88, 0.88, 1, 1] as const;
+const FUR_IN_ONE = [0.5, 0.5, 0.5, 0.5, 0.5, 0.74, 0.74, 0.74, 1, 1] as const;
 
 let furRampTexture: DataTexture | null = null;
 

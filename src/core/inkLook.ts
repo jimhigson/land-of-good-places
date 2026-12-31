@@ -49,6 +49,8 @@ export const COPIES_TOO_SMALL_FOR_INK = 'copiesTooSmallForInk';
  * whatever it is made of, unless its material says which of these it is.
  */
 export type NoInk =
+  /** The sky, which is behind everything. */
+  | 'sky'
   /** The ground, which runs on under everything. */
   | 'ground'
   /** A pattern painted on a floor. */
