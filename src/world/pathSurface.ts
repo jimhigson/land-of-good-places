@@ -49,10 +49,12 @@ const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (
  * nobody sees under it. And least for the kerb, which lies nearest the grass
  * and must stay down under the paving that laps it.
  */
-const SHOWS = { brow: 0.02, hollow: 0.05 };
+const SHOWS = { brow: 0.02, hollow: 0.025 };
 export const KERB_SHOWS = { brow: 0.0035, hollow: 0.02 };
 /** A fold this near a corner, metres, is taken to run through it: cut there, all there is between them is a hairline. */
 const AT_A_CORNER = 0.015;
+/** The most a rounded path's outside edge may stand up as a lip, metres: the lawn would show in under it. */
+const EDGE_LIP = 0.012;
 /** Half the step the round's slope is read over, metres. */
 const ROUND_STEP = 0.05;
 /** A triangle no wider than this is a hairline from above, and may be turned along the slope it lies on, metres. */
@@ -208,7 +210,7 @@ export class GeometryBuilder {
         const chord = (ah: number, bh: number): number => ah + (bh - ah) * t;
         // As a share of what shows. A border is the finer judged, by the ground alone: it is as round as what it meets.
         const share = (up: number, most: typeof SHOWS): number => (up > 0 ? up / most.brow : -up / most.hollow);
-        let off = share(ground + chord(la - ay, lb - by) + (rise?.(x, z) ?? 0), rise ? shows : most);
+        let off = share(ground + chord(la - ay, lb - by) + (rise?.(x, z) ?? 0), !rise ? most : border ? { brow: shows.brow, hollow: EDGE_LIP } : shows);
         if (rise && border) off = Math.max(off, share(ground - chord(terrainHeight(ax, az), terrainHeight(bx, bz)), most));
         if (off > worst) {
           worst = off;

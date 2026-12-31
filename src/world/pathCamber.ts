@@ -40,10 +40,10 @@ export interface PavedDisc {
 }
 
 export interface Camber {
-  /** How far the paving stands over where it would lie flat. */
+  /** How far the paving stands over where it would lie flat: nothing at the outside of the network, wherever that is. */
   rise(x: number, z: number): number;
-  /** How far what feet meet stands over the ground: up the kerb, and on the paving. */
-  underfoot(x: number, z: number): number;
+  /** How far what feet meet stands over the ground: on the paving, or on the slope up to it over the kerb. */
+  underfoot(x: number, z: number, on: 'paving' | 'kerb'): number;
 }
 
 const CELL = 4;
@@ -69,11 +69,24 @@ class Near<T> {
   }
 }
 
-function offSegment(a: PathSample, b: PathSample, x: number, z: number): number {
+/** A length of a path between two samples, and whether the path ends at either. */
+interface Length {
+  readonly a: PathSample;
+  readonly b: PathSample;
+  readonly first: boolean;
+  readonly last: boolean;
+}
+
+/** How far a point is along a length, as a share of it. */
+function alongLength({ a, b }: Length, x: number, z: number): number {
   const [dx, dz] = [b.x - a.x, b.z - a.z];
   const long = dx * dx + dz * dz;
-  const t = long > 0 ? Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / long)) : 0;
-  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+  return long > 0 ? ((x - a.x) * dx + (z - a.z) * dz) / long : 0;
+}
+
+function offLength({ a, b }: Length, along: number, x: number, z: number): number {
+  const t = Math.max(0, Math.min(1, along));
+  return Math.hypot(x - a.x - (b.x - a.x) * t, z - a.z - (b.z - a.z) * t);
 }
 
 /**
@@ -87,12 +100,12 @@ function meet(a: number, b: number): number {
 }
 
 export function camberOf(samples: readonly PathSample[], discs: readonly PavedDisc[], flats: readonly FlatPlace[]): Camber {
-  const paths = new Near<readonly [PathSample, PathSample]>();
+  const paths = new Near<Length>();
   const paved = new Near<PavedDisc>();
   const level = new Near<FlatPlace>();
   samples.forEach((b, i) => {
     const a = samples[i - 1];
-    if (a?.run === b.run) paths.add([a, b], a.x, a.z, b.x, b.z, b.halfWidth + PATH_KERB_OVERHANG);
+    if (a?.run === b.run) paths.add({ a, b, first: samples[i - 2]?.run !== b.run, last: samples[i + 1]?.run !== b.run }, a.x, a.z, b.x, b.z, b.halfWidth + PATH_KERB_OVERHANG);
     // One alone is a scrap of lawn paved over.
     else if (samples[i + 1]?.run !== b.run) paved.add({ x: b.x, z: b.z, radius: b.halfWidth }, b.x, b.z, b.x, b.z, b.halfWidth + PATH_KERB_OVERHANG);
   });
@@ -109,24 +122,29 @@ export function camberOf(samples: readonly PathSample[], discs: readonly PavedDi
     return least;
   };
   const rise = (x: number, z: number): number => {
-    const nearest = new Map<number, number>();
-    const halves = new Map<number, number>();
-    for (const [a, b] of paths.at(x, z)) {
-      const off = offSegment(a, b, x, z);
-      if (off >= b.halfWidth || off >= (nearest.get(b.run) ?? Infinity)) continue;
-      nearest.set(b.run, off);
-      halves.set(b.run, b.halfWidth);
+    const nearest = new Map<number, { off: number; half: number; past: boolean }>();
+    for (const length of paths.at(x, z)) {
+      const along = alongLength(length, x, z);
+      const off = offLength(length, along, x, z);
+      const { run, halfWidth: half } = length.b;
+      if (off < half && off < (nearest.get(run)?.off ?? Infinity)) nearest.set(run, { off, half, past: (length.first && along < 0) || (length.last && along > 1) });
     }
     if (nearest.size === 0) return 0;
-    const crowns = [...nearest].map(([run, off]) => crownAt(off, halves.get(run)!)).sort((a, b) => b - a);
-    return Math.min(CROWN_MOST, crowns.reduce(meet)) * clearOf(x, z, false);
+    const crowns = (past: boolean): number[] => [...nearest.values()].filter((path) => path.past === past).map(({ off, half }) => crownAt(off, half));
+    const beside = crowns(false);
+    // Past its end a path's round runs on, round the end, only as far in as there is other paving under it to be raised.
+    const under = Math.max(0, ...beside, ...paved.at(x, z).map((disc) => crownAt(Math.hypot(x - disc.x, z - disc.z), disc.radius)));
+    const all = [...beside, ...crowns(true).map((crown) => Math.min(crown, under))].sort((one, other) => other - one);
+    return Math.min(CROWN_MOST, all.reduce(meet)) * clearOf(x, z, false);
   };
-  const underfoot = (x: number, z: number): number => {
+  const underfoot = (x: number, z: number, on: 'paving' | 'kerb'): number => {
+    const clear = clearOf(x, z, true);
+    if (on === 'paving') return PATH_SURFACE_LIFT * clear + rise(x, z);
     let past = Infinity;
-    for (const [a, b] of paths.at(x, z)) past = Math.min(past, offSegment(a, b, x, z) - b.halfWidth);
+    for (const length of paths.at(x, z)) past = Math.min(past, offLength(length, alongLength(length, x, z), x, z) - length.b.halfWidth);
     for (const disc of paved.at(x, z)) past = Math.min(past, Math.hypot(x - disc.x, z - disc.z) - disc.radius);
-    const up = 1 - Math.max(0, past) / PATH_KERB_OVERHANG;
-    return up <= 0 ? 0 : PATH_SURFACE_LIFT * up * clearOf(x, z, true) + rise(x, z);
+    const up = 1 - past / PATH_KERB_OVERHANG;
+    return PATH_SURFACE_LIFT * Math.max(0, Math.min(1, up)) * clear;
   };
   return { rise, underfoot };
 }

@@ -457,10 +457,10 @@ const pointOf = ({ x, z }: { readonly x: number; readonly z: number }): { x: num
 function underfootOf(surface: BufferGeometry, kerb: BufferGeometry, camber: Camber): BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
-  for (const layer of [surface, kerb]) {
+  for (const [layer, on] of [[surface, 'paving'], [kerb, 'kerb']] as const) {
     const first = positions.length / 3;
     const at = layer.getAttribute('position');
-    const over = Array.from({ length: at.count }, (_, i) => camber.underfoot(at.getX(i), at.getZ(i)));
+    const over = Array.from({ length: at.count }, (_, i) => camber.underfoot(at.getX(i), at.getZ(i), on));
     over.forEach((up, i) => positions.push(at.getX(i), terrainHeight(at.getX(i), at.getZ(i)) + up, at.getZ(i)));
     const index = layer.index!.array;
     for (let t = 0; t < index.length; t += 3) {
