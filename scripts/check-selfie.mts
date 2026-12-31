@@ -42,8 +42,8 @@
  * 12. **in the dark, and outside at night, one flash** (`selfie/phoneLight.ts`): in the castle's hall and by the gate at
  *    ten at night her face is well lit in the photo and what is far behind her still dark, and it goes once; at one in the afternoon there is none.
  *
- * 13. **the Selfies page** (`state/selfies.ts`): by the park sign, the castle and the fountain a selfie goes into the book, which
- *    opens to show it by its name; with a wall between them and her, or with her facing it, it does not.
+ * 13. **the Selfies page** (`state/selfies.ts`): by the park sign, the castle and the fountain a selfie flies to the book,
+ *    which stays shut; with a wall between them and her, or with her facing it, it does not.
  *
  * `SELFIE_BREAK=anything` finds whatever it is asked for in every photo, and `SELFIE_BREAK=unlooked` nothing;
  * `SELFIE_BREAK=noflash` has no light in the flash, `SELFIE_BREAK=always` flashes by day, `SELFIE_BREAK=never` not outside at night, `SELFIE_BREAK=strobe` twice, and `SELFIE_BREAK=evenly` lights all the park with it;
@@ -54,6 +54,7 @@
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { flown, watchFlights } from './lib/flights.mts';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { betweenBands } from '../src/selfie/photoShape.ts';
 import { selfieSights } from './lib/selfieSight.mts';
@@ -813,6 +814,7 @@ try {
   }
 
   if (runs('page')) {
+    await watchFlights(page);
     await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}&timeOfDay=13:00`);
     await page.locator('#hud-menu .pill--selfie').waitFor({ state: 'visible', timeout: BOOT_MS });
     await drawPark(page, true);
@@ -826,7 +828,7 @@ try {
           const state = '/src/state/index.ts';
           const { gameStore, SELFIES } = await import(state);
           const { game } = window as unknown as { game: any };
-          // Nothing in the book but this may be new, or the reveals of the others come first.
+          // Nothing in the book but this may be new, or the others fly too.
           gameStore.quietly(() => {
             for (const card of SELFIES) if (card.id !== wanted) gameStore.collect(card.id, card.name, 'selfie', 'shelf');
           });
@@ -875,23 +877,15 @@ try {
       await page.keyboard.press('Escape');
       await over(page, id);
       if (got) {
-        const shown = await page
-          .waitForFunction(() => (window as unknown as { game: any }).game.cuteODex.isOpen && document.body.innerText, null, { timeout: WAIT_MS })
-          .then((text) => text.jsonValue() as Promise<string>)
-          .catch(() => '');
-        const name = await page.evaluate(async (wanted) => {
+        const flew = await flown(page, 500);
+        const { opened, name } = await page.evaluate(async (wanted) => {
           const state = '/src/state/index.ts';
           const { gameStore, SELFIES } = await import(state);
           const { game } = window as unknown as { game: any };
-          for (let i = 0; i < 40 && game.cuteODex.isOpen; i += 1) {
-            game.cuteODex.close();
-            await new Promise((done) => setTimeout(done, 100));
-          }
-          const { [wanted]: _, ...collection } = gameStore.get().collection;
-          gameStore.quietly(() => gameStore.hydrate({ v: 2, at: 0, purchases: 0, game: { ...gameStore.get(), collection }, flags: {} }));
-          return SELFIES.find((card: any) => card.id === wanted).name as string;
+          Reflect.deleteProperty(gameStore.get().collection, wanted);
+          return { opened: game.cuteODex.isOpen as boolean, name: SELFIES.find((card: any) => card.id === wanted).name as string };
         }, id);
-        expect(shown.toLowerCase().includes(name.toLowerCase()), `${id}: the book did not open to show “${name}”`);
+        expect(flew.includes(id) && !opened, `${id}: “${name}” did not fly to the book (what did: ${flew.join(', ') || 'nothing'}), or the book opened`);
       }
       await page.evaluate(() => {
         let scene = (window as unknown as { game: any }).game.player.group;

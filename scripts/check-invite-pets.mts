@@ -58,7 +58,7 @@ const LATE_FRAME_MS = 400;
 const THROTTLE = Number(process.env.CHECK_INVITE_PETS_CPU_THROTTLE ?? 1);
 /** `CHECK_INVITE_PETS_ROUND=degrees` turns the ring the other wild pets are stood in. */
 const ROUND = (Number(process.env.CHECK_INVITE_PETS_ROUND ?? 0) * Math.PI) / 180;
-/** The scene, press to card, in the park's own seconds. */
+/** The scene, until the camera goes back, in the park's own seconds. */
 const LONGEST = 7;
 /** How much of each must be seen: the axolotl is asked half under the water. */
 const SEEN = 0.7;
@@ -237,7 +237,7 @@ async function watch(page: Page): Promise<void> {
         if (was) note.leapt = Math.max(note.leapt, Math.hypot(x - was.x, z - was.z) - 3 * dt);
         wild.set(one, { x, z, near: one.handle.root.getWorldPosition(new V()).distanceTo(g.player.position) < 8 });
       }
-      if (phase === 'card' || phase === 'home') return;
+      if (phase === 'home') return;
       note.seconds += dt;
       if (g.cuteODex.isOpen) note.opened.push('the Cute-o-dex');
       if (g.parkMap.isOpen) note.opened.push('the map');
@@ -355,7 +355,7 @@ const press = async (page: Page, device: Device, label: string): Promise<boolean
   return true;
 };
 
-const state = (page: Page): Promise<{ line: string[]; owned: string[]; zoom: number; asking: boolean; holds: boolean; card: boolean; phase: string | null }> =>
+const state = (page: Page): Promise<{ line: string[]; owned: string[]; zoom: number; asking: boolean; phase: string | null }> =>
   page.evaluate(() => {
     const g = (globalThis as any).game;
     return {
@@ -363,8 +363,6 @@ const state = (page: Page): Promise<{ line: string[]; owned: string[]; zoom: num
       owned: (JSON.parse(localStorage.getItem('lgp:save') ?? 'null')?.game?.inventory ?? []).filter((item: any) => item.following).map((item: any) => item.id as string),
       zoom: g.camera.targetZoom,
       asking: g.invites.active,
-      holds: g.invites.holds,
-      card: g.invites.playing?.cardTime === true && g.cuteODex.isOpen,
       phase: g.invites.playing?.phase ?? null,
     };
   });
@@ -469,7 +467,7 @@ try {
     const shots = new Set<string>();
     const until = Date.now() + 90_000;
     let now = await state(page);
-    while (now.holds && Date.now() < until) {
+    while (now.asking && Date.now() < until) {
       await hammer(page, device, go, width, height);
       go += 1;
       now = await state(page);
@@ -477,14 +475,6 @@ try {
         shots.add(now.phase);
         await page.screenshot({ path: `${SHOTS}/${source.ask}-${device}-${now.phase}.png` });
       }
-    }
-    // Its card, if it has one, put away the way she would: one key, over and over, until
-    // the book is shut (it goes on its shelf, then the book closes). Two keys in turn is
-    // another thing: on a slow machine each E came when it was home and took it off the
-    // shelf again, and each C put it back, for ever (seen 28 Dec 2026).
-    for (let i = 0; i < 40 && (await state(page)).asking; i += 1) {
-      await page.waitForTimeout(700);
-      if ((await state(page)).card) await page.keyboard.press('KeyC');
     }
     await page.waitForTimeout(1200);
     const after = await state(page);
@@ -505,7 +495,7 @@ try {
     const note = await page.evaluate(() => (globalThis as any).inviteNote as Record);
     const bad: string[] = [];
     const order = note.beats.join(' ');
-    if (!/^come ask nod( out)? card home$/.test(order)) bad.push(`its beats were "${order}"`);
+    if (!/^come ask nod( out)? home$/.test(order)) bad.push(`its beats were "${order}"`);
     if (note.seconds > LONGEST) bad.push(`it took ${note.seconds.toFixed(1)} s, over ${LONGEST}`);
     if (note.past > 0) bad.push(`one of them is ${(note.past * 50).toFixed(0)}% of the picture past its edge`);
     if (note.said !== ASKED) bad.push(`she says "${note.said}"`);

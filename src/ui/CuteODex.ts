@@ -413,6 +413,7 @@ export class CuteODex {
     const thing = SECTIONS.flatMap(({ category }) => sectionThings(category)).find((entry) => entry.id === id)?.thing;
     const picture = thing?.kind === 'secret' ? thingIcon(null, thing.secret.icon) : thingIcon(thing ?? null, 'sparkle');
     picture.classList.add('dex-flight');
+    picture.dataset['find'] = id;
     const layer = this.root.parentElement!;
     layer.append(picture);
     const box = layer.getBoundingClientRect();

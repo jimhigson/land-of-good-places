@@ -43,6 +43,7 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { flown, watchFlights } from './lib/flights.mts';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { CANONICAL_PARK_SEED } from '../src/world/parkSeedPool.ts';
 import { ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, arcadeFloorClear, arcadeFloorKeepOuts } from '../src/world/arcade/layout.ts';
@@ -290,38 +291,6 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 /**
- * **Catching it is a collect**, so the Cute-o-dex opens with Keeb-Kerb big
- * over the park and waits for a press (the collect reveal, `ui/DexReveal.ts`).
- * Sent home with a key, which {@link guardAim} does not hold back, and the book
- * then closed with Escape, so what follows is the park running again rather
- * than paused behind the book. Returns the name it showed, or null if none came.
- */
-async function putTheRevealAway(page: Page): Promise<string | null> {
-  // The phase goes in as an argument: the function runs in the page, where
-  // nothing it closes over here exists.
-  const phase = (want: string) =>
-    // The card comes after the whole scene of asking, some 7 s of the game's
-    // time, which CI draws several times slower than the clock.
-    page.waitForFunction((w) => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === w, want, { timeout: 90_000 });
-  const shown = await phase('big').then(
-    () => true,
-    (error: unknown) => {
-      if (!(error instanceof Error && error.name === 'TimeoutError')) throw error;
-      return false;
-    },
-  );
-  if (!shown) return null;
-  const name = (await page.textContent('.dex-reveal-name')) ?? '';
-  // `DexReveal`'s ARM_SECONDS, in real time: a press sooner than this is ignored.
-  await page.waitForTimeout(700);
-  await page.keyboard.press('KeyX');
-  await phase('off');
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.querySelector<HTMLElement>('.cutodex')?.dataset.open !== 'true', undefined, { timeout: 10_000 });
-  return name;
-}
-
-/**
  * Presses the *"Invite to join"* chip if one is offered within `timeoutMs`: by a
  * click where it is drawn, because it rides on the running creature and never
  * holds still for Playwright's `click()`. Never any other chip — standing at
@@ -368,6 +337,7 @@ const browser = await launchServedBrowser(chromium, { draws: 'when pictured', he
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
+  await watchFlights(page);
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
 
@@ -450,9 +420,8 @@ try {
       let chips = 0;
       let walks = 0;
       // Asked, it is hers at once, but it joins her line only when the scene is
-      // over, and the scene waits for the Cute-o-dex's card to be put away
-      // (`petInvite/scene.ts`): so the chase ends at the asking, and the line is
-      // looked at after the card. Waiting for the line first waited for ever.
+      // over (`petInvite/scene.ts`): so the chase ends at the asking, and the
+      // line is looked at after.
       const asked = (): Promise<boolean> => page.evaluate(() => (globalThis as { game?: any }).game.invites.active === true);
       const lunge = async (): Promise<void> => {
         // Let her go, the way a child waits; look at it all the while.
@@ -501,10 +470,11 @@ try {
         }
         await lunge();
       }
-      const shownOff = (await asked()) ? await putTheRevealAway(page) : null;
+      const didAsk = await asked();
       await page
         .waitForFunction((id) => (globalThis as { game?: any }).game.parade.members.some((member: any) => member.itemId === id), PET_ID, { timeout: 30_000 })
         .catch(() => {}); // said below, off the line itself
+      const flew = didAsk ? await flown(page) : [];
       r = await room(page);
       const held = Object.entries(await withheld(page));
       process.stderr.write(
@@ -519,8 +489,9 @@ try {
         ok(`asked: Keeb-Kerb is in her line after ${taps} clicks on it, ${chips} "Invite to join" presses and ${walks} walks towards it, ${((Date.now() - chaseStarted) / 1000).toFixed(1)} s`);
         await page.waitForTimeout(1500);
         await shot(page, '2-caught');
-        if (shownOff === null) fail('asked, but the Cute-o-dex never opened to show it off');
-        else ok(`the Cute-o-dex showed "${shownOff}" off, and was put away`);
+        const open = await page.evaluate(() => (globalThis as { game?: any }).game.cuteODex.isOpen === true);
+        if (!flew.includes(PET_ID) || open) fail(`asked, and what flew to the Cute-o-dex was [${flew.join(', ')}], with it ${open ? 'open' : 'shut'}`);
+        else ok('it flew to the Cute-o-dex, which stayed shut');
       }
 
       // 5 and 6 are about the catch, so they are asked only once she has made
