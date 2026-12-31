@@ -209,6 +209,28 @@ That is not a corrupt store and not a repo problem — it means **the first
 12.1.0 — it is 11.20.0 that self-switches to 12.1.0, which is exactly what
 yours should be doing too.
 
+### Clear out as soon as you are done with it
+
+Jim, 31 December 2026, after 535 leftover worktrees had filled this Mac's
+926 GB disk to the last 140 MB and builds were failing for everyone: *"a
+standing instruction to all agents to clear out old worktrees etc as soon as
+they are no longer needed"*. So, as part of finishing, not some day:
+
+- **Your worktree goes the moment its PR is merged, or its branch is dropped or
+  only kept for later.** Push first, then `git worktree remove <path>` (without
+  `--force`: if it refuses, something in there is not on GitHub yet, so look).
+  The branch stays; anyone can check it out again in seconds.
+- **One worktree per task.** Extra ones for a comparison, an old commit or a
+  build to look at go the same hour, with their server stopped by PID.
+- **Your scratch goes too:** copied `dist` folders, screenshots, recordings,
+  browser profiles, unpacked downloads, in the scratchpad and in the temporary
+  folder. Test scripts remove what they make, also when they fail.
+- **Only your own.** Another agent's worktree or files, anything with work not
+  on GitHub, and Jim's own files are never yours to delete: report them.
+- **The Overseer checks `df -h /System/Volumes/Data` when starting a batch of
+  work and after each release,** removes the worktrees of what was just
+  released, and acts below 50 GB free rather than at zero.
+
 ## Who does what
 
 Five roles. You are told which one you are; if you were not told, you are an

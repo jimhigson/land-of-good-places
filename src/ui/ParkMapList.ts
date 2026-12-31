@@ -57,7 +57,6 @@ export interface MapListHost {
   readonly root: HTMLElement;
   readonly wrap: HTMLElement;
   readonly canvas: HTMLCanvasElement;
-  readonly compass: HTMLElement;
   /** Where the tabs go: an empty box, already in its place. */
   readonly bar: HTMLElement;
   markers(): readonly MapMarker[];
@@ -361,7 +360,7 @@ export class ParkMapList {
 
   /** Reduced motion: the map for the list, faded, with nothing travelling. */
   private fades(): Animation[] {
-    return [fade(this.root, 0, 1), fade(this.host.canvas, 1, 0), fade(this.host.compass, 1, 0)];
+    return [fade(this.root, 0, 1), fade(this.host.canvas, 1, 0)];
   }
 
   private moves(): Animation[] {
@@ -378,7 +377,7 @@ export class ParkMapList {
       lines: row.lines.map((line) => line.getBoundingClientRect()),
     }));
     const letters = lettering(this.rows[0]?.words ?? this.root);
-    const list: Animation[] = [fade(this.host.canvas, 1, 0), fade(this.host.compass, 1, 0), fade(this.head, 0, 1)];
+    const list: Animation[] = [fade(this.host.canvas, 1, 0), fade(this.head, 0, 1)];
     for (const { row, picture, lines } of rest) {
       const marker = markers.get(row.id);
       list.push(fade(row.card, 0, 1));
