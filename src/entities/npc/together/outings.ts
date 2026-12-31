@@ -35,7 +35,7 @@ const THREE = 0.2;
 const RESTS_FOR = [8, 30] as const;
 /** How often one with a jet pack asks another along, and how long she waits for her, seconds. */
 const ASKS_ALONG = 0.75;
-const WAITS_FOR_HER = 30;
+const WAITS_FOR_HER = 60;
 /** Seconds on the ground between one flight and the next. */
 const BETWEEN_FLIGHTS = [1, 4] as const;
 /** After a flight that could not be, seconds. */
@@ -207,28 +207,42 @@ export class Outings implements OutingWorld {
         this.begin([one], goal, true);
         continue;
       }
+      const theirs = this.all.find((outing) => outing.members.includes(other.character));
+      if (theirs) {
+        // She is up already: off after her, to go on together from where she comes down.
+        this.flyTo(one, other, theirs, theirs.goal, goal);
+        continue;
+      }
       if (this.canWalkTo(one.character, other.character)) {
         this.begin([one, other], goal, true);
         continue;
       }
       // She waits, and the other flies to her.
-      const waiting = this.begin([one], goal, true);
       const { x, y, z } = one.character.position;
-      const coming = this.begin([other], { ...goal, id: 'jetpack:friend', x, y, z }, true);
-      waiting.waitFor(coming);
-      coming.then = () => {
-        if (waiting.phase !== 'waiting' || !coming.flew || this.elsewhere(other.character)) return;
-        waiting.join(other.character);
-        other.set(waiting);
-      };
+      this.flyTo(other, one, this.begin([one], goal, true), { ...goal, id: 'jetpack:friend', x, y, z }, goal);
     }
   }
 
+  /** `coming` flies to `there`, where `friend`, on her own outing `hers`, waits for her; then they are both off to `goal`. */
+  private flyTo(coming: Outgoer, friend: Outgoer, hers: Outing, there: Attraction, goal: Attraction): void {
+    const flight = this.begin([coming], there, true);
+    flight.comingTo = hers;
+    hers.waitFor(flight);
+    flight.then = () => {
+      if (hers.phase !== 'waiting' || !flight.reachedHer || this.elsewhere(coming.character) || this.elsewhere(friend.character)) return;
+      hers.join(coming.character, goal);
+      coming.set(hers);
+    };
+  }
+
+  /** Another with a jet pack: free, or flying by herself with nobody on the way to her. */
   private anotherFlyer(one: Outgoer): Outgoer | null {
     const { children } = this.options;
     for (let i = 0; i < children.length; i += 1) {
       const other = children[i]!;
-      if (other !== one && other.jetpack && other.free()) return other;
+      if (other === one || !other.jetpack) continue;
+      const hers = this.all.find((outing) => outing.members.includes(other.character));
+      if (hers ? hers.aloft && hers.members.length === 1 && !hers.expecting && !hers.comingTo : other.free()) return other;
     }
     return null;
   }

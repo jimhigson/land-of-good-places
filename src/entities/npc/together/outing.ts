@@ -57,6 +57,8 @@ const THERE = 0.3;
 /** Seconds they have to find each other, and one of them may be held up on the way, before it is off. */
 const GATHERS_FOR = 9;
 const HELD_UP_FOR = 7;
+/** Seconds they will walk to where there is sky overhead: it is round by somewhere else if it takes longer. */
+const WALKS_TO_SKY_FOR = 25;
 /** Further than this from her place, metres, she is no longer with them. */
 const LOST = 14;
 /** Metres a second a second she speeds up and slows down along a flight. */
@@ -116,6 +118,9 @@ export class Outing {
   flew = false;
   /** On foot: whose own trip it is, that the others came along on. */
   guide: NpcCharacter | null = null;
+  /** The outing of whoever she is going to join, and whether she has reached her. */
+  comingTo: Outing | null = null;
+  reachedHer = false;
   /** What happens once it is over: whoever she flew to is told she has come. */
   then: (() => void) | null = null;
   /** For the flight itself: up from here and back to here. */
@@ -206,9 +211,10 @@ export class Outing {
     if (this.members.length === 0 || (!this.byAir && this.members.length < 2)) this.end();
   }
 
-  /** `member` has come to join them. */
-  join(member: NpcCharacter): void {
+  /** `member` has come to join them, and they are all off to `goal`. */
+  join(member: NpcCharacter, goal: Attraction): void {
     this.members.push(member);
+    this.goal = goal;
     this.expecting = null;
     this.meet();
     this.enter('gather');
@@ -219,10 +225,10 @@ export class Outing {
     this.phase = 'over';
   }
 
-  /** Waits here for `other` to come. */
+  /** Waits for `other` to come: here, or where they come down if they are up. */
   waitFor(other: Outing): void {
     this.expecting = other;
-    this.enter('waiting');
+    if (!this.aloft && this.phase !== 'toOpenSky' && this.phase !== 'plan') this.enter('waiting');
   }
 
   // ------------------------------------------------------------- every frame
@@ -240,15 +246,21 @@ export class Outing {
       case 'waiting':
         if (!this.expecting || this.expecting.phase === 'over' || this.since > this.world.waitsFor) {
           this.expecting = null;
-          this.enter('gather');
+          // She has been and gone, or never came: on by herself.
+          if (this.flew) this.end();
+          else this.enter('gather');
         }
         break;
       case 'gather':
         this.gather(behind);
         break;
       case 'walk':
-        if (this.walk(dt, behind)) this.talk();
-        else if (this.heldUp > HELD_UP_FOR) this.end();
+        if (this.walk(dt, behind)) {
+          this.reachedHer = this.comingTo !== null;
+          if (this.reachedHer) this.end();
+          else this.talk();
+        }
+        else if (this.heldUp > HELD_UP_FOR || (this.comingTo && this.since > this.world.waitsFor)) this.end();
         break;
       case 'toOpenSky':
         this.toOpenSky(dt, behind);
@@ -341,6 +353,7 @@ export class Outing {
       if (this.roundTrip && this.since < READY_IN) return;
       if (!this.roundTrip && this.world.nearerOnFoot(this.at, this.goal)) {
         if (this.members.length > 1) this.setOutOnFoot();
+        else if (this.comingTo) this.walkToHer();
         else this.end();
         return;
       }
@@ -356,6 +369,16 @@ export class Outing {
       if (behind < WAITS_ON_FOOT[0]) this.enter('walk');
     }
     if (this.since > GATHERS_FOR) this.end();
+  }
+
+  /** On foot the last of the way to whoever is waiting for her, or will be there. */
+  private walkToHer(): void {
+    const her = this.comingTo?.members[0];
+    if (!her || this.comingTo?.phase !== 'waiting') return this.end();
+    const { x, y, z } = her.position;
+    this.goal = outdoorAttraction('jetpack:friend', x, z, y);
+    this.meet();
+    this.setOutOnFoot();
   }
 
   private setOutOnFoot(): void {
@@ -392,7 +415,7 @@ export class Outing {
 
   private toOpenSky(dt: number, behind: number): void {
     const { sky, journey } = this;
-    if (!sky || sky.state === 'none' || this.heldUp > HELD_UP_FOR) {
+    if (!sky || sky.state === 'none' || this.heldUp > HELD_UP_FOR || this.since > WALKS_TO_SKY_FOR) {
       this.end();
       return;
     }
@@ -414,6 +437,7 @@ export class Outing {
     this.speed = 0;
     this.stance.set(sky.facingX, 0, sky.facingZ);
     this.landing.look(this.goal.x, this.goal.z, this.members.length, this.rng.range(0, Math.PI * 2));
+    this.planned = false;
     this.enter('plan');
   }
 
@@ -429,12 +453,12 @@ export class Outing {
       return;
     }
     if (landing.state === 'none' || this.since > 12) return this.end();
-    if (path.state === 'none') {
-      if (this.planned) return this.end();
+    if (!this.planned) {
       this.planned = true;
       path.plan(sky.x, sky.z, landing.x, landing.z, this.members.length > 1);
     }
     path.look();
+    if (path.state === 'none') return this.end();
     if (path.state !== 'ready' || (behind > 0.5 && this.since < 4)) return;
     spot.x = sky.x;
     spot.z = sky.z;
@@ -585,7 +609,11 @@ export class Outing {
   /** Down: on together on foot, if there are more than one of them and it is not a door they are going in by. */
   private touchedDown(): void {
     if (this.members.length < 2) {
-      this.end();
+      if (this.expecting && this.expecting.phase !== 'over') {
+        this.meet();
+        this.enter('waiting');
+      } else if (this.comingTo) this.walkToHer();
+      else this.end();
       return;
     }
     this.meet();
