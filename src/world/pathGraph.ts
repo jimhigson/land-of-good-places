@@ -587,6 +587,8 @@ function publishPaths(): void {
   // cross-sections (it rounds the ends the strip cuts square), and overstating
   // is the safe direction here: a caller stops a hair early and leaves nothing
   // behind, where understating puts two surfaces in one plane.
+  // A door's own paving is drawn as well, where she is let in before she walks on it and no sample of it is kept.
+  const upToDoors = drawnSamplesFor(doorAprons().filter(({ walkable }) => !walkable));
   publishDrawnPath((x, z, layer) => {
     const overhang = layer === 'kerb' ? PATH_KERB_OVERHANG : 0;
     // The plaza's kerb is an annulus drawn out to `radius + OVERHANG * 2`, not
@@ -608,7 +610,10 @@ function publishPaths(): void {
         if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < reach) return true;
       }
     }
-    return false;
+    return upToDoors.some((b, i) => {
+      const a = upToDoors[i - 1];
+      return a?.run === b.run && distanceToSegment(x, z, a.x, a.z, b.x, b.z) < b.halfWidth + overhang;
+    });
   });
 }
 

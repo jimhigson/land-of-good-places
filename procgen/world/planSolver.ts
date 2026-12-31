@@ -1077,6 +1077,9 @@ function builders(): readonly FeatureBuilder[] {
     // graded into it: it was planned before there were any.
     const low = cruiserTooLow(cruiserRoute);
     if (low) return refusal(`paths: ${low}`, { consumed: ['cruiser'] });
+    // …and is the gentle ride it was: the track is drawn over the ground under it, which these paths' beds moved a little.
+    const rough = roughPlaces(cruiserRoute);
+    if (rough.length > 0) return refusal(`sky cruiser: over the paths, ${rough.join('; ')}`, { consumed: ['cruiser'] });
     const missed = raceTrackMissesItsStation(PARK_LAYOUT);
     if (missed) return refusal(`paths: ${missed}`, { consumed: ['layout'] });
     // **The race's camera still holds its picture** over the finished ground:

@@ -262,16 +262,12 @@ const PARK_AHEAD_Z = JOURNEY_GATE_Z;
  * the arch — and a bus that halts short of a park with a cone in the road ahead
  * of it has exactly one reading available to a player.
  *
- * **The number is the wall's own.** `buildParkAhead` already lays its masonry
- * from `GATE_HALF_WIDTH + 1.2` outward; the things standing behind that wall
- * now start at the same place, so they line up with it instead of floating in
- * the gateway. Taking the gate's number rather than the road's is deliberate:
- * it is the wider of the two (4.3 against `ROAD_HALF_WIDTH`'s 3.89), so the
- * guard in `test/procgen/invariants.ts` — which measures against the *road*,
- * the game's own number, never this one — keeps real headroom rather than
- * sitting exactly on the line it is checking.
+ * **The number is the wall's own**, so what stands behind the wall lines up
+ * with it instead of floating in the gateway: clear of the gate, and of the
+ * road, whichever is the wider. The gate was, until the road was widened for
+ * the new bus (31 Dec 2026) and ran 0.29 m into the first block of the wall.
  */
-const PARK_AHEAD_CLEAR = GATE_HALF_WIDTH + 1.2;
+const PARK_AHEAD_CLEAR = Math.max(GATE_HALF_WIDTH + 0.14, ROAD_HALF_WIDTH + 0.25);
 
 /**
  * **The lane's two scatters draw from the park's seed, not from a literal.**
@@ -1483,7 +1479,7 @@ export class BusJourney {
     for (const side of [-1, 1] as const) {
       for (let i = 0; i < perSide; i += 1) {
         // Starts clear of the gate opening and marches outward.
-        const x = side * (GATE_HALF_WIDTH + 1.2 + i * BLOCK);
+        const x = side * (PARK_AHEAD_CLEAR + BLOCK * (i + 0.48));
         at.set(x, groundHeight(x, gateZ) + WALL_HEIGHT / 2 - 0.3, gateZ);
         matrix.compose(at, spin, one);
         wall.setMatrixAt(laid, matrix);
