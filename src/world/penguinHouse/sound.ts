@@ -51,3 +51,29 @@ export function playMeep(tall: number): void {
 export function playFeedingBell(): void {
   for (const [i, note] of [784, 988, 784].entries()) chirp(note, note * 0.995, i * 0.28, 0.5, 0.035, 'sine');
 }
+
+/** A drop lands. */
+export function playPlink(near: number, own: number): void {
+  chirp(1150 + own * 700, 1700 + own * 900, 0, 0.07, 0.011 * near, 'sine');
+}
+
+/** The snow machine lets go a puff. */
+export function playPuff(near: number): void {
+  const ctx = audioContext();
+  if (!ctx) return;
+  const at = ctx.currentTime + 0.01;
+  const source = ctx.createBufferSource();
+  source.buffer = noiseFor(ctx);
+  source.loop = true;
+  const tone = ctx.createBiquadFilter();
+  tone.type = 'lowpass';
+  tone.frequency.setValueAtTime(900, at);
+  tone.frequency.exponentialRampToValueAtTime(420, at + 1.4);
+  const level = ctx.createGain();
+  level.gain.setValueAtTime(0.0001, at);
+  level.gain.linearRampToValueAtTime(0.03 * near, at + 0.12);
+  level.gain.exponentialRampToValueAtTime(0.0004, at + 1.5);
+  source.connect(tone).connect(level).connect(ctx.destination);
+  source.start(at);
+  source.stop(at + 1.55);
+}

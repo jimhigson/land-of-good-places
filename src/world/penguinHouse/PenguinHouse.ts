@@ -1,32 +1,49 @@
 import { Group, type PerspectiveCamera } from 'three';
+import type { IsoCamera } from '../../core/IsoCamera';
+import { CAMERA_FACING_YAW } from '../../core/constants';
+import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import type { InteriorControls } from '../building/Building';
+import type { ManagedLabel } from '../../ui/LabelManager';
+import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { OpenAreaPoint } from '../dismount';
-import { highlightObject } from '../highlight';
+import { highlightInstance, highlightObject } from '../highlight';
+import type { KeeperFace } from '../KeeperFaces';
+import type { ParkWater, WaterBody } from '../parkWater/ParkWater';
 import { pressAction, type InteractZone } from '../interact';
 import { PENGUIN_ROOM } from '../interiors';
 import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { SPACE_PENGUIN_HOUSE, spaceAt } from '../spaces';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import type { WayOut } from '../wayOut';
-import { BUCKET, FEED_SPOT, PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, toPicture, toRoom } from './layout';
+import { BUCKET, CHAIR, CHAIRS, FEED_SPOT, SNOW_MACHINE, ZOO_KEEPER, PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, toPicture, toRoom, type Spot } from './layout';
+import type { Drips } from './drips';
 import type { Feeding } from './feeding';
 import type { IceSlide } from './iceSlide';
 import type { Penguins } from './Penguins';
 import type * as RoomModule from './room';
 import type { PenguinRoomContent } from './room';
+import type { ZooKeeper } from './ZooKeeper';
 import { penguinExitBand } from './shell';
 
 export interface PenguinHouseDeps {
   /** Where the way out leads while the park has no plot for the house: the park's own way in. */
   readonly gate: WayOut;
+  /** For sizing what is said on the screen. */
+  readonly camera: IsoCamera;
 }
 
 /** Feeding time: this long after she first comes in, and this long after the last one, seconds. It waits for her. */
 const FIRST_FEED = 12;
 const NEXT_FEED = 60;
+
+/** What the zoo keeper says. */
+const LINES = { time: 'Feeding time! Come and help!', here: 'Here you are!', done: 'Well done! They love you!' } as const;
+/** How far before a chair's middle she sits, metres: her legs hang down its front. */
+const SITS_FORWARD = 0.36;
+const NOBODY: readonly KeeperFace[] = [];
 
 /** Where a link or a save puts her in the room, room-local. */
 export interface PenguinPlace {
@@ -55,14 +72,21 @@ export class PenguinHouse implements GameSystem {
   private readonly controls: InteriorControls;
   private readonly spaces: SpaceManager;
   private player: Player | null = null;
-  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding; readonly slide: IceSlide } | null = null;
+  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding; readonly slide: IceSlide; readonly drips: Drips; readonly zooKeeper: ZooKeeper; readonly pool: WaterBody } | null = null;
   private inside = false;
   private uiRoot: HTMLElement | null = null;
   private feedIn = FIRST_FEED;
   /** A link's: feeding time at once. */
   private feedAtOnce = false;
   private readonly feeder: RideHolder = { holding: 'the fish bucket', letGo: () => this.stopFeeding(), companion: 'not a ride' };
-  private feedZone: InteractZone | null = null;
+  private feedZones: InteractZone[] | null = null;
+  /** What the zoo keeper says, and for how much longer, seconds. */
+  private readonly bubble = new SpeechBubble({ id: 'penguin-house-say', item: '', kind: 'actionFeedback' }, PALETTE.markerSky);
+  private bubbleFor = 0;
+  /** The ice chair she is sitting on, or null. */
+  private seatedOn: number | null = null;
+  private readonly chairHolder: RideHolder = { holding: 'an ice chair', letGo: () => this.standUp(), companion: 'not a ride' };
+  private chairZones: InteractZone[] | null = null;
   private restoreInto: PenguinPlace | null = null;
 
   constructor(physics: Physics, controls: InteriorControls, deps: PenguinHouseDeps) {
@@ -100,10 +124,26 @@ export class PenguinHouse implements GameSystem {
       this.roomRoot.updateMatrixWorld(true);
       this.physics.solid(feeding.pail, 'hull', 'penguin house fish bucket');
       const slide = new module.IceSlide(this.physics, (x, z) => penguins.onSplash(x, z, 1));
-      return { content, penguins, feeding, slide };
+      const { water } = content.parts;
+      const pool = new module.HallWater(water, content.picture, penguins);
+      this.parkWater?.add(pool);
+      const drips = new module.Drips(content.tops, pool, module.WATER_MIDDLE);
+      const zooKeeper = new module.ZooKeeper();
+      content.picture.add(drips.root, zooKeeper.root, this.bubble.sprite);
+      this.bubble.anchorAt(ZOO_KEEPER.x, zooKeeper.height + 0.25, ZOO_KEEPER.z);
+      zooKeeper.root.updateMatrixWorld(true);
+      this.physics.solid(zooKeeper.solid, 'hull', 'penguin house zoo keeper');
+      return { content, penguins, feeding, slide, drips, zooKeeper, pool };
     });
     if (this.uiRoot) this.room.feeding.mountUi(this.uiRoot);
   }
+
+  /** The park's water, which has the one mirror there is: made after this house. */
+  joinWater(water: ParkWater): void {
+    this.parkWater = water;
+    if (this.room) water.add(this.room.pool);
+  }
+  private parkWater: ParkWater | null = null;
 
   private changeToRoom(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
     this.spaces.changeToFurnished(
@@ -196,10 +236,113 @@ export class PenguinHouse implements GameSystem {
   }
 
   interactZones(): InteractZone[] {
-    if (!this.inside || !this.room || this.feedIn > 0 || this.feeding) return [];
-    this.feedZone ??= this.bucketZone(this.room.feeding);
-    return [this.feedZone];
+    if (!this.inside || !this.room || this.feeding) return [];
+    this.chairZones ??= CHAIRS.map((_, which) => this.chairZone(this.room!, which));
+    if (this.feedIn > 0) return this.chairZones;
+    this.feedZones ??= [this.bucketZone(this.room.feeding), this.keeperZone(this.room.zooKeeper)];
+    return [...this.feedZones, ...this.chairZones];
   }
+
+  /** The zoo keeper hands her the bucket: the same feeding time as the bucket on the snow. */
+  private keeperZone(keeper: ZooKeeper): InteractZone {
+    const at = toRoom(ZOO_KEEPER.x, ZOO_KEEPER.z);
+    const stand = toRoom(ZOO_KEEPER.x - 0.3, ZOO_KEEPER.z + 1.5);
+    return {
+      id: 'penguins:keeper',
+      label: 'The zoo keeper',
+      x: PENGUIN_ORIGIN_X + at.x,
+      y: PENGUIN_FLOOR_Y + 1,
+      z: PENGUIN_ORIGIN_Z + at.z,
+      pickRadius: 0.9,
+      standX: PENGUIN_ORIGIN_X + stand.x,
+      standZ: PENGUIN_ORIGIN_Z + stand.z,
+      standRadius: 1.8,
+      verb: 'Feed',
+      highlight: highlightObject(keeper.root),
+      actions: () => {
+        if (keeper.handing || this.player?.riding) return [];
+        return pressAction('Feed them!', () => {
+          this.say(LINES.here);
+          keeper.handOver(() => this.startFeeding());
+        }, 'fish');
+      },
+    };
+  }
+
+  // --------------------------------------------------------- the ice chairs
+
+  /** A seat's shape in full, as the library's cushions have it (`Library.sitZones`). */
+  private chairZone(room: NonNullable<PenguinHouse['room']>, which: number): InteractZone {
+    const chair = CHAIRS[which]!;
+    const at = toRoom(chair.x, chair.z);
+    const before = toRoom(chair.x + Math.sin(chair.turn) * (CHAIR.deep + 0.65), chair.z + Math.cos(chair.turn) * (CHAIR.deep + 0.65));
+    return {
+      id: `penguins:chair-${which}`,
+      label: 'an ice chair',
+      x: PENGUIN_ORIGIN_X + at.x,
+      y: PENGUIN_FLOOR_Y + 0.6,
+      z: PENGUIN_ORIGIN_Z + at.z,
+      pickRadius: 0.8,
+      standX: PENGUIN_ORIGIN_X + before.x,
+      standZ: PENGUIN_ORIGIN_Z + before.z,
+      standRadius: 1,
+      selectableWhileRiding: true,
+      verb: 'Sit',
+      highlight: highlightInstance(room.content.chairs, which),
+      actions: () => {
+        if (this.seatedOn === which) return [{ id: 'get-up', label: 'Get up', run: () => this.standUp() }];
+        if (this.player?.riding) return [];
+        return pressAction('Sit down', () => this.sit(which), 'seat');
+      },
+    };
+  }
+
+  private sit(which: number): void {
+    const { player } = this;
+    const chair = CHAIRS[which];
+    if (!player || !chair || !this.inside || player.riding || this.spaces.isChanging) return;
+    const at = toRoom(chair.x + Math.sin(chair.turn) * SITS_FORWARD, chair.z + Math.cos(chair.turn) * SITS_FORWARD);
+    player.beginRide(this.chairHolder);
+    player.setRidePose(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + at.z, chair.turn + CAMERA_FACING_YAW);
+    player.ridePosture = 'listening';
+    this.seatedOn = which;
+  }
+
+  private standUp(): void {
+    const { player } = this;
+    const chair = this.seatedOn === null ? undefined : CHAIRS[this.seatedOn];
+    this.seatedOn = null;
+    if (!chair || player?.rideHolder !== this.chairHolder) return;
+    const out = CHAIR.deep + 0.65;
+    const at = toRoom(chair.x + Math.sin(chair.turn) * out, chair.z + Math.cos(chair.turn) * out);
+    player.endRide({ x: PENGUIN_ORIGIN_X + at.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + at.z, facing: chair.turn + CAMERA_FACING_YAW });
+  }
+
+  // --------------------------------------------------------- the zoo keeper
+
+  private say(line: string): void {
+    this.bubble.identity.item = 'penguins:keeper';
+    this.bubble.setText(line);
+    this.bubbleFor = 1.6 + line.length * 0.07;
+    if (this.room) this.room.zooKeeper.saying = line;
+  }
+
+  private hush(): void {
+    this.bubble.setText(null);
+    this.bubbleFor = 0;
+    if (this.room) this.room.zooKeeper.saying = null;
+  }
+
+  /** For the park's `LabelManager`. */
+  get screenLabels(): readonly ManagedLabel[] {
+    return [this.bubble];
+  }
+
+  /** Where the keepers look. */
+  get keeperFaces(): readonly KeeperFace[] {
+    return this.room ? (this.faces ??= [this.room.zooKeeper.face]) : NOBODY;
+  }
+  private faces: readonly KeeperFace[] | null = null;
 
   private bucketZone(feeding: Feeding): InteractZone {
     const at = toRoom(BUCKET.x, BUCKET.z);
@@ -229,6 +372,9 @@ export class PenguinHouse implements GameSystem {
     player.setScriptedWalk(0);
     player.setRidePose(PENGUIN_ORIGIN_X + FEED_SPOT.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + FEED_SPOT.z, (FEED_SPOT.facing * Math.PI) / 180);
     room.feeding.start();
+    this.hush();
+    room.zooKeeper.hasBucket(false);
+    room.content.snow.thin = true;
     this.onWatch(room.feeding.camera);
     return true;
   }
@@ -238,11 +384,15 @@ export class PenguinHouse implements GameSystem {
     const { player, room } = this;
     if (!room || !this.feeding) return;
     // Fed: the next time is a while off. Left early: it waits for her.
-    if (room.feeding.game.won) this.feedIn = NEXT_FEED;
+    const { won } = room.feeding.game;
+    if (won) this.feedIn = NEXT_FEED;
+    room.zooKeeper.hasBucket(true);
+    room.content.snow.thin = false;
     room.feeding.stop();
     room.feeding.setBucketFull(this.feedIn <= 0);
     if (player?.rideHolder === this.feeder) player.endRide({ x: PENGUIN_ORIGIN_X + FEED_SPOT.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + FEED_SPOT.z, facing: (FEED_SPOT.facing * Math.PI) / 180 });
     this.onWatch(null);
+    if (won && this.inside) this.say(LINES.done);
   }
 
   private feedingTime(room: NonNullable<PenguinHouse['room']>, dt: number): void {
@@ -263,6 +413,7 @@ export class PenguinHouse implements GameSystem {
     room.feeding.setBucketFull(true);
     PENGUIN_ROOM.loaded?.playFeedingBell();
     room.penguins.gather(true);
+    this.say(LINES.time);
   }
 
   openArea(): OpenAreaPoint[] {
@@ -273,6 +424,8 @@ export class PenguinHouse implements GameSystem {
   releasePlayer(): void {
     if (!this.inside) return;
     this.stopFeeding();
+    this.standUp();
+    this.hush();
     this.inside = false;
     this.roomRoot.visible = false;
   }
@@ -295,6 +448,11 @@ export class PenguinHouse implements GameSystem {
     const her = toPicture(player.position.x - PENGUIN_ORIGIN_X, player.position.z - PENGUIN_ORIGIN_Z);
     this.feedingTime(this.room, context.dt);
     this.room.penguins.update(context.dt, { ...her, slide: this.room.slide.going });
+    this.liven(this.room, context, her);
+    if (this.seatedOn !== null) {
+      if (!player.riding) this.seatedOn = null;
+      else if (context.input.justPressed('jump')) this.standUp();
+    }
     if (this.spaces.isChanging || player.riding) return;
     if (bandWalkedThrough(penguinExitBand(), player)) this.spaces.throughDoor(() => this.standOutside());
     if (player.position.y < PENGUIN_FLOOR_Y - 3) { // flat-ok: three metres under its floor; the room is its own flat space, off the sphere
@@ -303,7 +461,28 @@ export class PenguinHouse implements GameSystem {
     }
   }
 
+  /** The drips, the snow machine and the zoo keeper, a frame on. */
+  private liven({ content, penguins, drips, zooKeeper }: NonNullable<PenguinHouse['room']>, context: FrameContext, her: Spot): void {
+    const { dt, elapsed } = context;
+    const { snow } = content;
+    drips.update(dt, her);
+    penguins.all.forEach(({ x, y, z, look }, i) => snow.warm(i, x, y + look.tall / 2, z, look.tall * 0.42));
+    // flat-ok: over the hall's own flat floor
+    snow.warm(penguins.all.length, her.x, (this.player?.position.y ?? 0) - PENGUIN_FLOOR_Y + 1.1, her.z, 0.6);
+    const blew = snow.blowing;
+    snow.update(dt, Math.max(0, 1 - Math.hypot(her.x - SNOW_MACHINE.x, her.z - SNOW_MACHINE.z) / 12));
+    if (snow.blowing && !blew) penguins.lookUp();
+    zooKeeper.update(dt, elapsed);
+    if (this.bubbleFor > 0) {
+      this.bubbleFor -= dt;
+      if (this.bubbleFor <= 0) this.hush();
+      else this.bubble.updateScreenSize(this.deps.camera);
+    }
+  }
+
   dispose(): void {
+    this.room?.drips.dispose();
+    this.room?.content.snow.dispose();
     this.room?.feeding.dispose();
     this.room?.penguins.dispose();
   }
@@ -320,6 +499,7 @@ export class PenguinHouse implements GameSystem {
   private standOutside(): void {
     const player = this.player;
     if (!player) return;
+    this.hush();
     this.inside = false;
     this.roomRoot.visible = false;
     const out = this.wayOut();

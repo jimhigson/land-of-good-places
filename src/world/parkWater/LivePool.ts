@@ -48,6 +48,8 @@ export interface LivePoolPlan {
   readonly lamplit?: number;
   /** How much a ripple's near side is shaded and its far side lit, for water whose paint has hard steps and shows none. */
   readonly relief?: number;
+  /** How much of what is over it shows however bright it is or steep the look, 0 to 1: more than the open air's own. */
+  readonly gloss?: number;
   /** Large things to reflect too. */
   readonly also?: (object: Object3D) => boolean;
   /** What else stirs it, each frame that it is seen. */
@@ -99,7 +101,7 @@ export class LivePool implements WaterBody {
       vertex: `vPool = ${plan.at};`,
       declare: `${DECLARE}${plan.flow ? flowing(plan.flow) : ''}`,
       facing: FACING(plan.flow !== undefined),
-      reflect: REFLECT(spread, plan.lamplit ?? 1, plan.relief ?? 0),
+      reflect: REFLECT(spread, plan.lamplit ?? 1, plan.relief ?? 0, plan.gloss ?? 0),
     });
   }
 
@@ -235,7 +237,7 @@ if (poolNow.x > 0.0) {
  * the park's own camera has none and the whole of it would show one spot of
  * sky. The things by the pool go over the sky.
  */
-const REFLECT = (spread: number, lamplit: number, relief: number): string => /* glsl */ `
+const REFLECT = (spread: number, lamplit: number, relief: number, gloss: number): string => /* glsl */ `
 if (poolNow.x > 0.0) {
   vec3 poolAt = (poolFrame * vec4(vPool.x, poolSize.y, vPool.y, 1.0)).xyz;
   vec3 poolLook = -geometryViewDir * mat3(viewMatrix);
@@ -258,7 +260,8 @@ ${relief > 0 ? `  outgoingLight *= 1.0 + clamp(${relief.toFixed(2)} * dot(poolSl
     }
     poolThing.a *= poolNow.y;
   }
-  outgoingLight = mix(outgoingLight, mix(poolSky, poolThing.rgb, poolThing.a), poolNow.x * waterShare(poolLook, poolFacing, outgoingLight, poolThing.a));
+  float poolShare = waterShare(poolLook, poolFacing, outgoingLight, poolThing.a);
+${gloss > 0 ? `  poolShare = mix(poolShare, 1.0, ${gloss.toFixed(2)});\n  diffuseColor.a = max(diffuseColor.a, poolShare * poolNow.x);\n` : ''}  outgoingLight = mix(outgoingLight, mix(poolSky, poolThing.rgb, poolThing.a), poolNow.x * poolShare);
   outgoingLight += waterGlint(poolRay, length(poolSlope)) * poolNow.x;
 }
 `;

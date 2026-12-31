@@ -447,6 +447,7 @@ export class World implements GameSystem {
     tapZones.push(...this.planetarium.interactZones());
     this.penguinHouse = this.physics.ownedBy('penguinHouse', () => new PenguinHouse(this.physics, interiorControls, {
       gate: { x: ENTRANCE_PLAYER_X, y: terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z), z: ENTRANCE_PLAYER_Z, facing: Math.PI },
+      camera,
     }));
     // No collider: a creature she may ask home is not furniture, on the roof or here.
     this.arcadeWildlife = new WildPets(arcadeHabitat(this.physics), camera);
@@ -718,6 +719,7 @@ export class World implements GameSystem {
       },
       [this.fountain.pool, ...this.thrillRides.flatMap((ride) => ride.waters ?? [])],
     );
+    this.penguinHouse.joinWater(this.water);
     this.fountainAxolotl = new FountainAxolotlHome(this.fountain, camera);
     this.keebHouse = new KeebHouseHost(this.stalls, camera, this.physics);
     this.fairyLights = new FairyLights(this.physics, phase.fairyPoles, (point) => this.rideLifts.all.some((lift) => lift.encloses(point, 0.3)));
@@ -830,7 +832,7 @@ export class World implements GameSystem {
     );
 
     this.keeperFaces = new KeeperFaces(
-      [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall],
+      [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall, this.penguinHouse],
       {
         player: () => this.her,
         others: this.npcs.all,
@@ -870,6 +872,7 @@ export class World implements GameSystem {
       ...this.hotel.screenLabels,
       ...this.reptileHouse.screenLabels,
       ...this.library.screenLabels,
+      ...this.penguinHouse.screenLabels,
       ...this.building.screenLabels,
       ...this.arcadeWildlife.screenLabels,
       ...this.fountainAxolotl.screenLabels,

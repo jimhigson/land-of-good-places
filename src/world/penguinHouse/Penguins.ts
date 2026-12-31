@@ -1,4 +1,4 @@
-import { Color, Group, type Object3D } from 'three';
+import { Color, Group, type Object3D, type Vector3 } from 'three';
 import { NECK_Y, PENGUINS, PENGUIN_FACES, PENGUIN_GIRTH, penguinMaterials, penguinNode, penguinPrototype, type PenguinFace, type PenguinId, type PenguinLook, type PenguinNode } from '../../art/models/penguins';
 import { GRAVITY } from '../../core/constants';
 import { Rng, angleDelta, smoothstep } from '../../core/mathUtils';
@@ -220,6 +220,7 @@ export class Penguins {
         x: haunt.x, y: 0, z: haunt.z,
         facing: who, doing: 'stand', until: 1 + who * 0.9, way: [], then: 'stand', held: 0, along: 0, speed: 0, gait: 0, stride: 0, belly: 0, eaten: 0, fish: null, notices: 0,
       });
+      this.feet.push(this.live[who]!.body.feet);
       member.root.scale.set(look.tall * look.wide, look.tall, look.tall * look.wide);
     });
   }
@@ -227,6 +228,15 @@ export class Penguins {
   get all(): readonly Penguin[] {
     return this.live;
   }
+
+  /** Where each one's feet are, in the world: the same objects from frame to frame. */
+  readonly feet: Readonly<Vector3>[] = [];
+
+  /** The snow machine blows: whoever is standing about looks up and flaps. */
+  lookUp(): void {
+    this.snowsUntil = this.time + 2.6;
+  }
+  private snowsUntil = 0;
 
   /** She has come in: everybody at a place of its own, one of them already at the top of the slide. */
   settle(): void {
@@ -510,18 +520,20 @@ export class Penguins {
     const slope = one.doing === 'slide' ? Math.atan(this.at.slope) : 0;
     nodes.tilt.rotation.set((Math.PI / 2) * b + slope * b + 0.05 * one.gait, 0, swing * 0.17 * one.gait * (1 - b) + (one.doing === 'dance' ? Math.sin(t * 5.2) * 0.14 : 0));
     const pecks = one.doing === 'eat' ? Math.sin(((one.until - this.time) / EAT_SECONDS) * Math.PI) : 0;
+    const up = one.doing === 'stand' ? Math.max(0, Math.sin(Math.PI * Math.min(1, (this.snowsUntil - this.time) / 2.6))) : 0;
     nodes.head.position.y = NECK_Y - (one.doing === 'nap' ? 0.05 : 0);
-    nodes.head.rotation.set(-1.25 * b + pecks * 0.75 * (1 - b) + Math.sin(t * 0.9) * 0.05, Math.sin(t * 0.55) * 0.35 * (1 - one.gait) * (1 - b), -swing * 0.12 * one.gait * (1 - b));
+    nodes.head.rotation.set(-1.25 * b + pecks * 0.75 * (1 - b) + Math.sin(t * 0.9) * 0.05 - up * 0.55, Math.sin(t * 0.55) * 0.35 * (1 - one.gait) * (1 - b), -swing * 0.12 * one.gait * (1 - b));
     nodes.beak.rotation.x = one.doing === 'eat' ? Math.abs(Math.sin(t * 13)) * 0.45 : 0;
     const flaps = one.doing === 'dance' ? 0.9 + Math.sin(t * 17) * 0.55 : one.doing === 'slide' ? 0.75 : swims ? 0.55 + Math.sin(t * 6) * 0.35 : one.doing === 'chase' ? 0.65 + Math.sin(t * 15) * 0.2 : 0.14 + Math.abs(swing) * 0.22 * one.gait + Math.max(0, Math.sin(t * 0.7) - 0.93) * 9 * Math.abs(Math.sin(t * 16)) * (1 - one.gait);
-    nodes.flipperLeft.rotation.z = flaps;
-    nodes.flipperRight.rotation.z = -flaps;
+    const out = flaps + up * (0.5 + Math.sin(t * 15) * 0.4);
+    nodes.flipperLeft.rotation.z = out;
+    nodes.flipperRight.rotation.z = -out;
     nodes.footLeft.rotation.x = Math.max(0, swing) * -0.5 * one.gait * (1 - b) + 1.2 * b;
     nodes.footRight.rotation.x = Math.max(0, -swing) * -0.5 * one.gait * (1 - b) + 1.2 * b;
     nodes.footLeft.position.y = Math.max(0, swing) * 0.07 * one.gait * (1 - b);
     nodes.footRight.position.y = Math.max(0, -swing) * 0.07 * one.gait * (1 - b);
     nodes.tail.rotation.y = Math.sin(t * (one.doing === 'dance' ? 18 : 3)) * 0.3;
-    this.face(one, one.doing === 'slide' || one.doing === 'dance' || one.doing === 'eat' ? 'glad' : one.doing === 'nap' || t % 3.7 < 0.13 ? 'shut' : 'awake');
+    this.face(one, one.doing === 'slide' || one.doing === 'dance' || one.doing === 'eat' || up > 0.3 ? 'glad' : one.doing === 'nap' || t % 3.7 < 0.13 ? 'shut' : 'awake');
   }
 
   /** Whether a fish may land here: somewhere they can get to. */

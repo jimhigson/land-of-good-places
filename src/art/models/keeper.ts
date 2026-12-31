@@ -11,6 +11,16 @@ import type { CreatureHandle } from '../style/asset';
 import { createKid, HAT_ANCHOR_UP, hangArm, KID_ARM, KID_HAND_DROP, KID_HAND_RADIUS, reachWith, SKULL_RADIUS } from './kid';
 import type { KeeperLook } from './keeperLooks';
 
+/** A thick coat, over them instead of the shirt and the apron (`keeperClothes.ts`). */
+export interface KeeperCoat {
+  /** Tells one coat from another. */
+  readonly key: string;
+  /** In metres, their feet at the origin. */
+  readonly body: () => Object3D;
+  /** In metres, hanging down from the shoulder. */
+  readonly sleeve: () => Object3D;
+}
+
 /**
  * **Whoever runs a shop: a grown-up made of a child** (`kid.ts`), whose head,
  * face, hair, arms, legs and clothes they have, a bit taller and with a smaller
@@ -21,6 +31,7 @@ import type { KeeperLook } from './keeperLooks';
  * In metres, their feet at the origin, facing +Z.
  */
 export interface KeeperOptions {
+  readonly coat?: KeeperCoat;
   /** How much of their own colour they show in the shade: there is a lamp in their stall. */
   readonly lamp?: number;
   readonly look: KeeperLook;
@@ -64,6 +75,8 @@ const ARM = ARM_LONG / KID_HAND_DROP;
 
 /** Where a hand is, for the one at +X: at rest before them, held up with something in it, and held out over the counter to her. */
 const AT_REST: Readonly<Vector3> = new Vector3(0.26, 1.16, 0.46);
+/** In a coat their hands are further out, and further apart, as round a bucket. */
+const AT_REST_COATED: Readonly<Vector3> = new Vector3(0.33, 1.08, 0.5);
 const HELD_UP: Readonly<Vector3> = new Vector3(0.8, 1.6, 0.26);
 const HELD_OUT: Readonly<Vector3> = new Vector3(0.2, 1.32, 0.9);
 /** Waving: up beside their head, and how far it goes to and fro. */
@@ -117,7 +130,7 @@ function between(part: Object3D, from: number, to: number): Object3D {
 }
 
 /** An arm like a child's, as long as theirs; both are drawn at once, {@link ARM} times the size. */
-function buildArm({ shirt, skin }: KeeperLook): Object3D {
+function buildArm({ shirt, skin }: KeeperLook, coat?: KeeperCoat): Object3D {
   const arm = new Group();
   const hung = new Group();
   hangArm(hung, 1, toonMaterial(shirt), toonMaterial(skin));
@@ -130,7 +143,7 @@ function buildArm({ shirt, skin }: KeeperLook): Object3D {
   wrist.position.y = -ARM_LONG + KID_HAND_DROP * HAND;
   wrist.scale.setScalar(HAND);
   wrist.add(hand);
-  arm.add(lengthen, wrist);
+  arm.add(coat ? coat.sleeve() : lengthen, wrist);
   const drawn = new Group();
   arm.scale.setScalar(1 / ARM);
   drawn.add(arm);
@@ -227,7 +240,8 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
   head.add(worn);
   worn.add(face);
 
-  const key = `${JSON.stringify(look)}:${options.hat ? 'hat' : ''}`;
+  const key = `${JSON.stringify(look)}:${options.hat ? 'hat' : ''}:${options.coat?.key ?? ''}`;
+  const rest = options.coat ? AT_REST_COATED : AT_REST;
   const headMesh = solid(new Mesh(shapeOf(`head:${key}`, () => {
     const whole = new Group();
     const all = new Group();
@@ -249,20 +263,23 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
 
   const bodyMesh = solid(new Mesh(shapeOf(`body:${key}`, () => {
     const whole = new Group();
-    const trunk = new Group();
-    const clothes = [between(part('torso'), 0.36, 0.84), part('collar'), plainer(part('hem'), 'ring')];
-    trunk.add(...clothes);
-    trunk.updateMatrixWorld(true);
-    const cloth = toonMaterial(look.apron);
-    const apron = new Mesh(apronOver(clothes), cloth);
-    const tie = new Mesh(new TorusGeometry(0.352, 0.034, 3, 12), cloth);
-    tie.rotation.x = Math.PI / 2; // flat-ok: round their own waist
-    tie.scale.set(1.06, 0.95, 1);
-    tie.position.y = 0.555;
-    trunk.add(apron, tie);
-    trunk.scale.set(TRUNK.wide, TRUNK.tall, TRUNK.wide);
-    trunk.position.y = TRUNK.up;
-    whole.add(trunk);
+    if (options.coat) whole.add(options.coat.body());
+    else {
+      const trunk = new Group();
+      const clothes = [between(part('torso'), 0.36, 0.84), part('collar'), plainer(part('hem'), 'ring')];
+      trunk.add(...clothes);
+      trunk.updateMatrixWorld(true);
+      const cloth = toonMaterial(look.apron);
+      const apron = new Mesh(apronOver(clothes), cloth);
+      const tie = new Mesh(new TorusGeometry(0.352, 0.034, 3, 12), cloth);
+      tie.rotation.x = Math.PI / 2; // flat-ok: round their own waist
+      tie.scale.set(1.06, 0.95, 1);
+      tie.position.y = 0.555;
+      trunk.add(apron, tie);
+      trunk.scale.set(TRUNK.wide, TRUNK.tall, TRUNK.wide);
+      trunk.position.y = TRUNK.up;
+      whole.add(trunk);
+    }
     const trousers = toonMaterial(look.trousers);
     const hips = new Mesh(new SphereGeometry(1, 10, 4), trousers);
     hips.scale.set(0.355, 0.21, 0.31);
@@ -292,7 +309,7 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     shoulder.scale.setScalar(ARM);
     return shoulder;
   });
-  const armMesh = solid(new InstancedMesh(shapeOf(`arm:${look.shirt}:${look.skin}`, () => buildArm(look)), bakedBodyMaterial(options.lamp), 2));
+  const armMesh = solid(new InstancedMesh(shapeOf(`arm:${look.shirt}:${look.skin}:${options.coat?.key ?? ''}`, () => buildArm(look, options.coat)), bakedBodyMaterial(options.lamp), 2));
   armMesh.name = 'shopkeeper:arms';
   body.add(armMesh);
   const goal = new Vector3();
@@ -308,10 +325,10 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     armMesh.setMatrixAt(index, shoulder.matrix);
     armMesh.instanceMatrix.needsUpdate = true;
   };
-  pose(-1, AT_REST, AT_REST, 0);
+  pose(-1, rest, rest, 0);
   const handUp = options.leftHandUp ? new Vector3() : null;
   if (handUp) pose(1, HELD_UP, HELD_UP, 0, handUp);
-  else pose(1, AT_REST, AT_REST, 0);
+  else pose(1, rest, rest, 0);
   // Round all that they do, so they are not left out of the picture half way.
   armMesh.boundingSphere = new Sphere(new Vector3(0, SHOULDER.up, 0), SHOULDER.out + ARM_LONG + KID_HAND_RADIUS * HAND);
 
@@ -347,8 +364,8 @@ export function createKeeper(options: KeeperOptions): KeeperHandle {
     body,
     head,
     handUp,
-    offer: (on) => pose(handUp ? -1 : 1, AT_REST, HELD_OUT, on),
-    wave: (on, swing) => pose(-1, AT_REST, waving.copy(WAVING).setX(WAVING.x + swing * WAVES), on),
+    offer: (on) => pose(handUp ? -1 : 1, rest, HELD_OUT, on),
+    wave: (on, swing) => pose(-1, rest, waving.copy(WAVING).setX(WAVING.x + swing * WAVES), on),
     face: (dt, saying) => show(clock.expressionFor(dt, talk.expressionFor(dt, saying, resting))),
     limbs: null,
     seen: { from: SHOULDERS, to: top - bottom + 0.02, half: Math.max(max.x, -min.x) + 0.02 },
