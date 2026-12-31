@@ -13,6 +13,7 @@ import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import type { WayOut } from '../wayOut';
 import { BUCKET, FEED_SPOT, PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, toPicture, toRoom } from './layout';
 import type { Feeding } from './feeding';
+import type { IceSlide } from './iceSlide';
 import type { Penguins } from './Penguins';
 import type * as RoomModule from './room';
 import type { PenguinRoomContent } from './room';
@@ -54,7 +55,7 @@ export class PenguinHouse implements GameSystem {
   private readonly controls: InteriorControls;
   private readonly spaces: SpaceManager;
   private player: Player | null = null;
-  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding } | null = null;
+  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding; readonly slide: IceSlide } | null = null;
   private inside = false;
   private uiRoot: HTMLElement | null = null;
   private feedIn = FIRST_FEED;
@@ -98,7 +99,8 @@ export class PenguinHouse implements GameSystem {
       feeding.setBucketFull(false);
       this.roomRoot.updateMatrixWorld(true);
       this.physics.solid(feeding.pail, 'hull', 'penguin house fish bucket');
-      return { content, penguins, feeding };
+      const slide = new module.IceSlide(this.physics, (x, z) => penguins.onSplash(x, z, 1));
+      return { content, penguins, feeding, slide };
     });
     if (this.uiRoot) this.room.feeding.mountUi(this.uiRoot);
   }
@@ -289,9 +291,10 @@ export class PenguinHouse implements GameSystem {
       this.changeToRoom(() => this.enterRoom(restore));
     }
     if (!this.inside || !this.room) return;
+    this.room.slide.update(context.dt, player);
     const her = toPicture(player.position.x - PENGUIN_ORIGIN_X, player.position.z - PENGUIN_ORIGIN_Z);
     this.feedingTime(this.room, context.dt);
-    this.room.penguins.update(context.dt, { ...her, along: null });
+    this.room.penguins.update(context.dt, { ...her, slide: this.room.slide.going });
     if (this.spaces.isChanging || player.riding) return;
     if (bandWalkedThrough(penguinExitBand(), player)) this.spaces.throughDoor(() => this.standOutside());
     if (player.position.y < PENGUIN_FLOOR_Y - 3) { // flat-ok: three metres under its floor; the room is its own flat space, off the sphere

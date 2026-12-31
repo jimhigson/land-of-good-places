@@ -100,6 +100,12 @@ export interface Fish {
   taken: boolean;
 }
 
+/** Her, as they see her. */
+export interface Her extends Spot {
+  /** How far down the slide she is, metres, and how fast she goes. */
+  readonly slide: { readonly along: number; readonly speed: number } | null;
+}
+
 export interface Penguin {
   readonly look: PenguinLook;
   readonly character: Character;
@@ -348,11 +354,11 @@ export class Penguins {
 
   // --------------------------------------------------------------- a frame
 
-  /** `her`: where she is, in the picture's frame, and whether she is on the slide. */
-  update(dt: number, her: { readonly x: number; readonly z: number; readonly along: number | null } | null): void {
+  /** `her`: where she is, in the picture's frame, and how far down the slide she is, if she is on it. */
+  update(dt: number, her: Her | null): void {
     this.time += dt;
     for (const one of this.live) {
-      if (one.doing === 'slide') this.slide(one, dt, her?.along ?? null);
+      if (one.doing === 'slide') this.slide(one, dt, her?.slide ?? null);
       else this.onFoot(one, dt, her);
       this.pose(one, dt);
       this.crowd.commit(one.member);
@@ -360,7 +366,7 @@ export class Penguins {
     this.crowd.flush();
   }
 
-  private onFoot(one: Live, dt: number, her: { readonly x: number; readonly z: number } | null): void {
+  private onFoot(one: Live, dt: number, her: Her | null): void {
     const { body, character } = one;
     let goal: Spot | undefined;
     let speed = 0;
@@ -379,7 +385,7 @@ export class Penguins {
       }
       if (!goal) {
         if (one.then === 'slide' && one.y > SLIDE.top - 0.5) {
-          if (this.slideClear()) return this.startSlide(one);
+          if (this.slideClear(her?.slide ?? null)) return this.startSlide(one);
         } else if (one.then === 'swim' && one.rng.range(0, 1) < 0.75) {
           one.way = [{ x: POOL.x + one.rng.range(-2.6, 2.6), z: POOL.z + one.rng.range(-1.4, 1.4) }];
         } else if (one.then === 'nap') one.doing = 'nap';
@@ -439,17 +445,19 @@ export class Penguins {
     this.onEat(one, fish);
   }
 
-  private slideClear(): boolean {
-    return this.live.every((other) => other.doing !== 'slide' || other.along > SLIDE_GAP);
+  private slideClear(hers: Her['slide']): boolean {
+    return (!hers || hers.along > SLIDE_GAP) && this.live.every((other) => other.doing !== 'slide' || other.along > SLIDE_GAP);
   }
 
-  private slide(one: Live, dt: number, hers: number | null): void {
+  private slide(one: Live, dt: number, hers: Her['slide']): void {
     const { at } = this;
     onSlide(one.along, at);
-    let ahead = hers !== null && hers > one.along ? hers : Infinity;
+    let ahead = hers && hers.along > one.along ? hers.along : Infinity;
     for (const other of this.live) if (other !== one && other.doing === 'slide' && other.along > one.along) ahead = Math.min(ahead, other.along);
     one.speed = Math.max(0.6, one.speed + (GRAVITY * at.slope - ICE_RUB - ICE_AIR * one.speed * one.speed) * dt);
     if (ahead - one.along < SLIDE_GAP) one.speed = Math.min(one.speed, 0.6);
+    // She is right behind: on it goes, as fast as she does.
+    if (hers && hers.along <= one.along && one.along - hers.along < SLIDE_GAP) one.speed = Math.max(one.speed, hers.speed + 0.4);
     one.along += one.speed * dt;
     if (one.along >= SLIDE_LENGTH) {
       // Off the end and into the water, still going.

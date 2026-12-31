@@ -8,6 +8,7 @@ import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_DOOR_
 // What lives in the room rides in its lazy chunk.
 export { Penguins } from './Penguins';
 export { Feeding } from './feeding';
+export { IceSlide } from './iceSlide';
 export { playFeedingBell, playPenguinSplash } from './sound';
 
 /**

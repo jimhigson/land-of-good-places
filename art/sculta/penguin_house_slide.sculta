@@ -19,7 +19,7 @@ PEAK = 1.0          # the snowy top, over the slide's start
 def r(t) = SLIDE_R + PER_TURN * t
 def h(t) = SLIDE_TOP - DROP * t
 # The trough, from its outer wall's foot up and over the rim, down, and up its inner side.
-def trough(t) = [(r(t) + WALL, DEEP), (r(t) + WALL, h(t) + 0.4), (r(t) + 0.94, h(t) + 0.5), (r(t) + 0.82, h(t) + 0.4), (r(t) + 0.64, h(t) + 0.15), (r(t) + 0.34, h(t) + 0.03), (r(t), h(t)), (r(t) - 0.34, h(t) + 0.03), (r(t) - 0.64, h(t) + 0.15), (r(t) - 0.82, h(t) + 0.4)]
+def trough(t) = [(r(t) + WALL, DEEP), (r(t) + WALL, h(t) + 0.4), (r(t) + 0.94, h(t) + 0.5)] + [(r(t) + a, h(t) + b) for (a, b) in TROUGH]
 # Inside it, the hill's own top: a peak in the first turn; after that, the wall of the turn within.
 def core(t) = trough(t) + [(r(t) - 0.95, max(h(t) + 0.5, SLIDE_TOP + 0.35)), ((r(t) - 0.95) * 0.5, SLIDE_TOP + 0.35 + (PEAK - 0.35) * 0.7), (0.02, SLIDE_TOP + PEAK), (0.02, DEEP)]
 def ring(t) = trough(t) + [(r(t) - 0.95, h(t) + 0.5), (r(t) - 1.3, h(t) + 0.5), (r(t) - 1.3, DEEP)]
@@ -40,5 +40,5 @@ _third = placed(loft([(LONG3 * k / N, [(0 - x, y) for (x, y) in ring(1 + 0.5 * k
 # Straight on out of the spiral, over the water's edge, its walls sinking to nothing much.
 FOOT = h(1.5)
 FOOT_Y = SLIDE_Y - r(1.5)
-def level(y, w) = [(0 - WALL, DEEP), (0 - WALL, y + 0.4 * w), (-0.94, y + 0.5 * w), (-0.82, y + 0.4 * w), (-0.64, y + 0.15 * w), (-0.34, y + 0.03 * w), (0, y), (0.34, y + 0.03 * w), (0.64, y + 0.15 * w), (0.82, y + 0.4 * w), (0.94, y + 0.5 * w), (WALL, y + 0.4 * w), (WALL, DEEP)]
+def level(y, w) = [(0 - WALL, DEEP), (0 - WALL, y + 0.4 * w), (-0.94, y + 0.5 * w)] + [(0 - a, y + b * w) for (a, b) in TROUGH] + [(0.94, y + 0.5 * w), (WALL, y + 0.4 * w), (WALL, DEEP)]
 _run = loft([((SLIDE_X - END_X) * k / 4, level(FOOT + (END_H - FOOT) * k / 4, 1 - 0.155 * k)) for k in range(5)]) | rot(90, 0, 0) | rot(0, 0, -90) | move(SLIDE_X, FOOT_Y, 0)

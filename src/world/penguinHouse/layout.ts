@@ -83,8 +83,16 @@ export const SLIDE = {
   endX: -0.1,
   endHeight: 0.1,
 } as const;
-/** Half the trough, to its walls' tops. */
-export const TROUGH_HALF = 0.82;
+/** The trough's section: how high its ice is over its bottom, so far out from the middle, metres. */
+export const TROUGH: readonly (readonly [number, number])[] = [[0.34, 0.03], [0.64, 0.15], [0.82, 0.4]];
+export function troughFloor(across: number): number {
+  let [out, up] = [0, 0];
+  for (const [x, y] of TROUGH) {
+    if (Math.abs(across) <= x) return up + ((y - up) * (Math.abs(across) - out)) / (x - out);
+    [out, up] = [x, y];
+  }
+  return up;
+}
 /** The floor of the trough where it leaves the spiral. */
 export const SLIDE_FOOT = SLIDE.top - SLIDE.turns * SLIDE.dropPerTurn;
 

@@ -6,11 +6,15 @@
 import './headless-canvas.mjs';
 import { Group } from 'three';
 import { Rng } from '../src/core/mathUtils.ts';
+import { gameStore } from '../src/state/store.ts';
+import { PENGUIN_SLIDE_SECRET } from '../src/world/penguinHouse/iceSlide.ts';
+import { quietly } from './park-harness.mts';
+import { RealPlayer } from './realPlayer.mts';
 import { Physics } from '../src/physics/Physics.ts';
-import { FeedingGame, landing } from '../src/world/penguinHouse/feedingGame.ts';
-import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, fenceZ } from '../src/world/penguinHouse/layout.ts';
+import { FeedingGame } from '../src/world/penguinHouse/feedingGame.ts';
+import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, SLIDE_TOP_SPOT, fenceZ, poolDepth, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
 import type { Penguin } from '../src/world/penguinHouse/Penguins.ts';
-import { furnishPenguinRoom, Penguins } from '../src/world/penguinHouse/room.ts';
+import { furnishPenguinRoom, IceSlide, Penguins } from '../src/world/penguinHouse/room.ts';
 
 let failures = 0;
 const say = (ok: boolean, line: string): void => {
@@ -48,7 +52,7 @@ for (const [what, thrower] of Object.entries(THROWERS)) {
     const rng = new Rng(seed * 7919);
     penguins.settle();
     for (let t = 0; t < seed * 3; t += DT) {
-      penguins.update(DT, { x: 0, z: 3.2, along: null });
+      penguins.update(DT, { x: 0, z: 3.2, slide: null });
       physics.step(DT);
     }
     const game = new FeedingGame(penguins);
@@ -65,7 +69,7 @@ for (const [what, thrower] of Object.entries(THROWERS)) {
       }
       if (game.hungry.length === 1) final = game.hungry[0]!.look.id;
       game.update(DT);
-      penguins.update(DT, { x: 0, z: 3.2, along: null });
+      penguins.update(DT, { x: 0, z: 3.2, slide: null });
       physics.step(DT);
       t += DT;
       if (game.won && penguins.all.some(({ eaten }) => eaten === 0)) early += 1;
@@ -79,7 +83,49 @@ for (const [what, thrower] of Object.entries(THROWERS)) {
   say(took.every(Number.isFinite), `${what}: all six fed in ${took.map((t) => t.toFixed(0)).join(', ')} s, with ${threw.join(', ')} fish; last to eat: ${[...last].map(([id, n]) => `${id} ${n}`).join(', ')}`);
   say(early === 0, `${what}: won with nobody hungry, ${early} times otherwise`);
 }
-void landing;
+
+// --------------------------------------------------------------- the ice slide
+console.log('Her on the ice slide');
+{
+  const OX = PENGUIN_ORIGIN_X;
+  const OZ = PENGUIN_ORIGIN_Z;
+  const slide = new IceSlide(physics, () => undefined);
+  const found = (): boolean => gameStore.get().collection[PENGUIN_SLIDE_SECRET]?.discovered === true;
+  for (const wheelchair of [false, true]) {
+    for (const fps of [60, 30, 120]) {
+      gameStore.setWheelchair(wheelchair);
+      const her = quietly(() => new RealPlayer(physics, OX, OZ));
+      const { player } = her;
+      const already = found();
+      her.teleportTo(OX + SLIDE_TOP_SPOT.x, PENGUIN_FLOOR_Y + SLIDE_TOP_SPOT.y!, OZ + SLIDE_TOP_SPOT.z);
+      const onward = toRoom(1, 0);
+      let t = 0;
+      let slid = false;
+      let fastest = 0;
+      let off = 0;
+      const foot = { x: 0, y: 0, z: 0 };
+      while (t < 30) {
+        const dt = 1 / fps;
+        t += dt;
+        const walk = !slid;
+        her.push(dt, walk ? onward.x * 3 : 0, walk ? onward.z * 3 : 0, false, false);
+        slide.update(dt, player);
+        physics.step(dt);
+        if (slide.sliding) {
+          slid = true;
+          fastest = Math.max(fastest, slide.going?.speed ?? 0);
+          off = Math.max(off, slide.offLine);
+        } else if (slid) break;
+      }
+      const at = toPicture(player.position.x - OX, player.position.z - OZ);
+      Object.assign(foot, { x: at.x, y: player.position.y - PENGUIN_FLOOR_Y, z: at.z });
+      const inPoolNow = poolDepth(at.x, at.z) > 0;
+      say(slid && !player.riding && inPoolNow, `${wheelchair ? 'in her wheelchair, ' : ''}${fps} fps: down in ${t.toFixed(1)} s, ${fastest.toFixed(1)} m/s at the fastest, ${off.toFixed(2)} m from the ice's middle at the most; got up at (${foot.x.toFixed(1)}, ${foot.y.toFixed(1)}, ${foot.z.toFixed(1)})`);
+      if (!already) say(found(), 'the secret is hers');
+      her.teleportTo(0, 0, 0);
+    }
+  }
+}
 
 process.exitCode = failures > 0 ? 1 : 0;
 console.log(failures === 0 ? 'check:penguin-house: ok' : `check:penguin-house: ${failures} clause(s) FAILED`);

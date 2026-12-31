@@ -137,6 +137,15 @@ export const SECRETS: readonly Secret[] = [
     hint: 'Who says you need a log?',
     done: 'You slid down the log flume with no log!',
   },
+  // Down the penguins' own slide (Jim, 30 Dec 2026). Awarded by
+  // `world/penguinHouse/iceSlide.ts` as she hits the pool.
+  {
+    id: 'secret.penguinSlide',
+    name: 'Honorary penguin',
+    icon: 'penguin',
+    hint: 'Penguins know how to have fun. Do as they do.',
+    done: 'You slid down the penguins’ own ice slide!',
+  },
   // A selfie taken while her face is red from spicy sauce (Jim, 28 Dec 2026). Awarded by `selfie/redSelfie.ts` once there is a photo.
   {
     id: RED_SELFIE_SECRET,

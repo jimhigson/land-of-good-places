@@ -29,7 +29,10 @@ const sizes: Record<string, number> = {
   FENCE_Y: L.FENCE_MIDDLE_Z, FENCE_R: L.FENCE_RADIUS, FENCE_H: L.FENCE_HEIGHT, FENCE_HALF: L.FENCE_HALF,
   ROOM_R: L.PENGUIN_ROOM_RADIUS, DOOR_HALF: L.PENGUIN_ROOM_DOOR_HALF, DOOR_H: L.PENGUIN_ROOM_DOOR_HEIGHT, DOOR_TURN: (L.DOOR_TURN * 180) / Math.PI,
 };
-const header = Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n');
+// The trough's section, from its outer side to its inner one.
+const half = L.TROUGH.map(([across, up]) => `(${across}, ${up})`);
+const trough = [...half].reverse().concat('(0, 0)', L.TROUGH.map(([across, up]) => `(${-across}, ${up})`));
+const header = `${Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n')}\nTROUGH = [${trough.join(', ')}]`;
 const read = (name: string): string => readFileSync(resolve(repo, `art/sculta/${name}.sculta`), 'utf8');
 const source = join(mkdtempSync(join(tmpdir(), 'penguin-house-')), 'room.sculta');
 writeFileSync(source, `# Sizes from src/world/penguinHouse/layout.ts\n${header}\n\n${read('penguin_house_slide')}\n${read('penguin_house_snow')}`);
