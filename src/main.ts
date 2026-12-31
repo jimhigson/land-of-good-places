@@ -217,7 +217,8 @@ function boot(): void {
  * park is another seed cannot be built on this page — the same reason "start
  * again" has always reloaded. The reload carries a note (`reloadIntoSlot`) so
  * it goes straight into that game rather than asking again. A `?seed=` pin
- * builds the pinned park whichever slot is chosen, so it never reloads.
+ * builds the pinned park whichever slot is chosen, so it reloads only if
+ * another game is already begun ({@link beginAhead}).
  */
 function openSlotPicker(
   canvas: HTMLCanvasElement,
@@ -232,7 +233,7 @@ function openSlotPicker(
       asking = false;
       const save = playableSave(loadSave(slot));
       if (!save) return;
-      if (slot !== here && parkSeedSource() !== 'pinned') {
+      if (slot !== here && (aheadInStore || parkSeedSource() !== 'pinned')) {
         reloadIntoSlot({ slot, action: 'resume' });
         return;
       }
