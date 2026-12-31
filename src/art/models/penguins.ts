@@ -46,6 +46,8 @@ export type PenguinFace = (typeof PENGUIN_FACES)[number];
 export const NECK_Y = 0.66;
 /** How tall it stands in all, its feathers too, for one of `tall`. */
 export const penguinHeight = ({ tall, top }: PenguinLook): number => tall * (NECK_Y + (top === 'fluff' ? 0.57 : top === 'crest' ? 0.5 : 0.4));
+/** The top of the head, on the model a metre tall. */
+const CROWN = NECK_Y + 0.4;
 const SHOULDER = { x: 0.215, y: 0.57 } as const;
 const HIP = { x: 0.12, z: 0.1 } as const;
 /** How far round it is, and so how high it lies on its belly. */
@@ -209,5 +211,43 @@ export function penguinHead(look: PenguinLook): Group {
   root.add(new Mesh(painted('head'), toonMaterial(0xffffff, { map: skin(look, 'awake') })));
   plain('beak_top', look.beak, 0.115, 0.235);
   if (look.top) plain(look.top, look.coat, look.top === 'fluff' ? 0.385 : 0.375, look.top === 'fluff' ? 0 : -0.02);
+  return root;
+}
+
+/** The one on the roof of the Penguin House: nobody's name, a yellow brow, and a flipper up to say hello. */
+const ROOF: PenguinLook = { id: 'captain', name: '', tall: 1, wide: 1.1, coat: '#3f4f8c', front: '#fffdf6', cheeks: '#ffb3c4', beak: 0xf59a3c, feet: 0xf59a3c, top: 'crest', brows: null };
+
+/** A penguin that keeps still, so high, its feet on the origin, facing +Z: one mesh with its skin on, and one for the rest of it. */
+export function stillPenguin(high: number): Group {
+  const add = (geometry: BufferGeometry, x: number, y: number, z: number, turn = 0): BufferGeometry => geometry.applyMatrix4(new Matrix4().makeRotationZ(turn).setPosition(x, y, z)); // flat-ok: the model's own frame
+  const coloured = (name: PartName, colour: number | string, x: number, y: number, z: number, turn = 0): BufferGeometry => {
+    const whole = shape(name).index ? shape(name).toNonIndexed() : shape(name).clone();
+    for (const key of Object.keys(whole.attributes)) if (key !== 'position' && key !== 'normal') whole.deleteAttribute(key);
+    const [paint, all] = [new Color(colour), new Float32Array(whole.getAttribute('position').count * 3)];
+    for (let i = 0; i < all.length; i += 3) paint.toArray(all, i);
+    whole.setAttribute('color', new BufferAttribute(all, 3));
+    return add(whole, x, y, z, turn);
+  };
+  const root = new Group();
+  const put = (name: string, pieces: BufferGeometry[], material: MeshToonMaterial): void => {
+    const whole = mergeGeometries(pieces);
+    if (!whole) throw new Error('penguins: the one on the roof would not merge');
+    const size = high / CROWN;
+    const mesh = new Mesh(whole.scale(size * ROOF.wide, size, size * ROOF.wide), material);
+    mesh.name = `roof-penguin-${name}`;
+    mesh.castShadow = true;
+    root.add(mesh);
+  };
+  put('skin', [add(painted('body'), 0, 0, 0), add(painted('head'), 0, NECK_Y, 0)], toonMaterial(0xffffff, { map: skin(ROOF, 'awake') }));
+  put('rest', [
+    coloured('beak_top', ROOF.beak, 0, NECK_Y + 0.115, 0.235),
+    coloured('beak_low', ROOF.beak, 0, NECK_Y + 0.115, 0.23),
+    coloured('crest', ROOF.coat, 0, NECK_Y + 0.375, -0.02),
+    coloured('flipper_l', ROOF.coat, SHOULDER.x, SHOULDER.y, 0, 2.35),
+    coloured('flipper_r', ROOF.coat, -SHOULDER.x, SHOULDER.y, 0, -0.3),
+    coloured('foot', ROOF.feet, HIP.x, 0, HIP.z),
+    coloured('foot', ROOF.feet, -HIP.x, 0, HIP.z),
+    coloured('tail', ROOF.coat, 0, 0.14, -0.25),
+  ], toonMaterial(0xffffff, { vertexColors: true }));
   return root;
 }
