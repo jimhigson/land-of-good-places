@@ -1623,7 +1623,7 @@ if (LANE_MAX_GRADIENT < Math.tan((3 * Math.PI) / 180)) {
       // **The side, not the silhouette**: her flank, which has no chin or ears.
       const coat = chassis.getObjectByName('cat-bus-coat');
       const sideBottom = CAT_BUS_BODY_BOTTOM_Y;
-      const sideTop = coat ? boxIn(coat, toBus).max.y : CAT_BUS_CABIN_CEILING_Y;
+      const sideTop = coat ? boxIn(coat, toBus).max.y : CAT_BUS_CABIN_CEILING_Y; // flat-ok: measured in the bus's own frame, upright
       const upTheSide = ((glass.min.y - sideBottom) / (sideTop - sideBottom)) * 100;
 
       // Two landmarks off the built, seated children — one for each way the
