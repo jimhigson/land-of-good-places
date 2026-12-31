@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, CatmullRomCurve3, type MeshToonMateria
 import { PATH_KERB_LIFT, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { pathTexture } from '../core/textures';
+import { grainsGround } from './bandedGround';
 import { terrainHeight, terrainNormal, upAt } from './terrain';
 import { LATTICE_PITCH } from './hills';
 import { laidOnGround } from '../core/inkLook';
@@ -30,7 +31,7 @@ import { groundMaterial, outdoorGround } from '../art/style/materials';
 
 /** The sandy walking surface. */
 export function pathSurfaceMaterial(): MeshToonMaterial {
-  return laidOnGround(outdoorGround(groundMaterial(0xffffff, { map: pathTexture(1), polygonOffset: -2 })), 'path');
+  return laidOnGround(grainsGround(outdoorGround(groundMaterial(0xffffff, { map: pathTexture(1), polygonOffset: -2 })), 6), 'path');
 }
 
 /** The cream border that frames it, drawn a touch lower and a touch wider. */

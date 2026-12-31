@@ -11,6 +11,7 @@ import {
   Vector3,
 } from 'three';
 import { NOT_IN_SHADOW_MAP, withLevels } from '../../core/detail';
+import { grainsGround } from '../bandedGround';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { ballastTexture, woodTexture } from '../../core/textures';
@@ -354,7 +355,7 @@ export function buildTrack(route: TrainRoute): Track {
   const iron = new Color(ART.castleIron);
 
   // One material of each, shared by every section.
-  const bedMaterial = laidOnGround(outdoorGround(groundMaterial(0xffffff, { map: ballastTexture() })), 'gravel');
+  const bedMaterial = laidOnGround(grainsGround(outdoorGround(groundMaterial(0xffffff, { map: ballastTexture() })), BALLAST_TILE), 'gravel');
   const railMaterial = toonMaterial(0xffffff, { vertexColors: true });
   const sleeperMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
   const stoneMaterial = toonMaterial(0xffffff);

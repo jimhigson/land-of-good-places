@@ -385,7 +385,7 @@ export function groundMaterial(colour: number, options: ToonOptions = {}): MeshT
 
 /**
  * **An experiment: the ground outdoors in crisp steps too** (Jim, 31 December 2026). `?ground=` says how:
- * `grass` (crisp, the lawn's edges made of blades: `world/bandedGrass.ts`), `grass-bands` (the same, the shadows' edges plain), `crisp` (the toys' own four steps), `soft` (those, with a narrow blend at each edge), `steps` (the
+ * `grass` (crisp, the lawn's edges made of blades: `world/bandedGround.ts`), `grass-bands` (the same, the shadows' edges plain), `crisp` (the toys' own four steps), `soft` (those, with a narrow blend at each edge), `steps` (the
  * ground's own four, which go down with the hour, unblended) or `blended` (as it was).
  */
 type GroundLook = 'grass' | 'grass-bands' | 'crisp' | 'soft' | 'steps' | 'blended';
