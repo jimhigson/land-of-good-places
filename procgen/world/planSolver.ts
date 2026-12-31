@@ -62,7 +62,7 @@ import { distanceToRailCorridor, nearestRailDistanceAlong } from '../../src/worl
 import { DOORMAT_LEAD, PLAYER_RADIUS, WALKABLE_GAP, PATH_KERB_OVERHANG } from '../../src/core/constants';
 import type { PathSample } from '../../src/world/pathGraph';
 import { NAV_CELL } from '../../src/world/NavGrid';
-import { ARCH_STATIONS, PLATFORM_BAR_MARGIN, planRailRaceAt, platformAmongBars } from './railRace/plan';
+import { ARCH_STATIONS, PLATFORM_BAR_MARGIN, planRailRaceAt, platformAmongBars, racePictureHolds } from './railRace/plan';
 import { barSlotWithNoSupportRoom } from './railRace/trestleSearch';
 
 /**
@@ -1070,6 +1070,16 @@ function builders(): readonly FeatureBuilder[] {
     if (low) return refusal(`paths: ${low}`, { consumed: ['cruiser'] });
     const missed = raceTrackMissesItsStation(PARK_LAYOUT);
     if (missed) return refusal(`paths: ${missed}`, { consumed: ['layout'] });
+    // **The race's camera still holds its picture** over the finished ground:
+    // the arch was chosen before the paths' beds moved it (0.353 to 0.345 of
+    // the rider's face on park 5, needing 0.35). The next arch is tried.
+    yield 0;
+    const { exitX, exitZ, raceRing } = planPart('railRaceBars').plan;
+    if (!racePictureHolds(railRacePlanFrom(exitX, exitZ, { at: raceRing.startDistance, decidedBy: raceRing.archDecidedBy }).raceRing)) {
+      return refusal(`rail race: its camera loses the rider on the ground as the paths leave it, with the arch at ${raceRing.startDistance.toFixed(2)} m`, {
+        consumed: ['railRaceBars'],
+      });
+    }
     return graph;
   }
 

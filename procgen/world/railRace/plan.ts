@@ -217,25 +217,19 @@ const barsAtStation = new Map<number, boolean>();
 let barsAskedOn = -1;
 
 /**
- * How much more squarely than she must her face meets the lens when the arch
- * is chosen: the paths are not laid yet, and their beds move the ground under
- * the ring by a little (park 5: 0.353 on the plots' pads, 0.345 on the finished ground).
- */
-const FACE_TO_SPARE = 0.012;
-
-/**
  * **Does the race's camera hold its picture all round the lap?** — the ride
  * framed, and her face turned to it, as the finished park is asked by the same
  * two measures. Where the lanes hump and swap goes round with the arch, and on
  * hilly ground one arch in four or so has a bend where the camera, drawn in
- * and up, loses her. Asked first, being ten times cheaper than the bars.
+ * and up, loses her. Asked first, being ten times cheaper than the bars; and
+ * again of the finished ground, by the plan, the paths' beds moving it a little.
  */
-function racePictureHolds(ring: RailRaceRoute): boolean {
+export function racePictureHolds(ring: RailRaceRoute): boolean {
   const rig = new RaceCamera(ring);
   if (measureRaceCamera(ring, rig).problems.length > 0) return false;
   return POSES.every(({ w, h }) => {
     const face = measureRiderFace(ring, rig, w, h, 1);
-    return face.worstFacing > EYE_FACING_MIN + FACE_TO_SPARE && face.worstOnScreen > EYE_MARGIN_MIN;
+    return face.worstFacing > EYE_FACING_MIN && face.worstOnScreen > EYE_MARGIN_MIN;
   });
 }
 
