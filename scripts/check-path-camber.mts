@@ -208,7 +208,7 @@ for (let i = 20; i + 1 < samples.length && walks < 12; i += Math.floor(samples.l
   for (let f = 0; f < 30; f += 1) tick();
   [driver.x, driver.z] = [ox, oz];
   for (let f = 0; f < 20; f += 1) tick();
-  const height = (): number => npc.position.y - terrainHeight(npc.position.x, npc.position.z);
+  const height = (): number => npc.position.y - terrainHeight(npc.position.x, npc.position.z); // flat-ok: judged against the drawn paving in the same plan column
   for (let f = 0; f < ((2 * reach - 1.5) / NPC_WALK_SPEED) * 60; f += 1) {
     const [x, z, was] = [npc.position.x, npc.position.z, height()];
     tick();
