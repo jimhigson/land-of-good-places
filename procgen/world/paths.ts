@@ -1,4 +1,4 @@
-import { JUNCTION_ON_CENTRELINE } from '../../src/world/spurJoins';
+import { JUNCTION_ON_CENTRELINE, pointToSegment } from '../../src/world/spurJoins';
 import { drawnCrossSection, drawnSamplesFor, firstDrawnFootprint, type PathSample } from '../../src/world/pathGraph';
 import { distanceToBuiltSolids, BUILT_SOLID_MARGIN } from '../../src/world/paths';
 import { EXIT_SPUR_WIDTH, SPUR_PAVED_REACH, WIDEST_SPUR_WIDTH } from '../../src/core/constants';
@@ -2947,6 +2947,31 @@ function commitLatticePath(nodes: readonly number[]): void {
 }
 
 
+/**
+ * **A crossroads no path runs over any more is not paved.** A route is told to
+ * the streets as it was planned, and may be bent off a bridge after that: a
+ * later path then set out from a crossroads 10 m from any paving (seed 5
+ * restart 1, on the hills at 12.9 m).
+ */
+function forgetStreetsNotLaid(laid: readonly RouteDefinition[]): void {
+  const lattice = streetLattice();
+  const gone = new Set<number>();
+  for (const node of pavedLatticeNodes) {
+    const [x, z] = [lattice.xs[node] as number, lattice.zs[node] as number];
+    const under = laid.some(({ points, closed }) =>
+      points.some((b, i) => {
+        const a = i > 0 ? points[i - 1] : closed ? points[points.length - 1] : undefined;
+        return a !== undefined && pointToSegment(x, z, a, b) <= PAVED_NODE_ON_RIBBON;
+      }),
+    );
+    if (!under) gone.add(node);
+  }
+  if (gone.size === 0) return;
+  for (const node of gone) pavedLatticeNodes.delete(node);
+  for (const key of pavedLatticeEdges) if (key.split('-').some((end) => gone.has(Number(end)))) pavedLatticeEdges.delete(key);
+}
+
+
 /** World points of a lattice node path, collapsed to its corners — a pinch
  * link contributes its chamfer's own intermediate points. */
 function latticePathPoints(nodes: readonly number[]): (readonly [number, number])[] {
@@ -4164,7 +4189,9 @@ export function* pathGraphSearch(): Generator<number, PathGraph, void> {
   // doormat once, and the junction waypoint seeded inside the booth.
   const network = (): readonly RouteDefinition[] => {
     squareJunctionCorners(edges);
-    return edges.filter((edge) => edge.paved).map((edge) => edge.route);
+    const paved = edges.filter((edge) => edge.paved).map((edge) => edge.route);
+    forgetStreetsNotLaid(paved);
+    return paved;
   };
 
   /**
@@ -5418,6 +5445,10 @@ function chooseConnector(
     if (!routeClearsSolids(points, CONNECTOR_WIDTH)) {
       return 'runs under a booth';
     }
+    // Nor would it with any of its corners square, as another path that joins it there has them drawn.
+    if (drawnSampleUnderASolid(drawnSamplesFor([{ name: candidateName, width: CONNECTOR_WIDTH, closed: false, points, squareCorners: points.slice(1, -1) }]))) {
+      return 'would run under a booth with its corners square';
+    }
     // **An optional connector never stands on a bridge it does not cross.**
     // Its paving would be lifted onto the ramp where it overlaps the stone
     // and left on the lawn where it does not — the canonical seed's
@@ -6644,15 +6675,18 @@ export function doormatNoPathReaches(): string | null {
   // Where each spur is led to: a little way out in front of its door or counter.
   const before = (id: string, x: number, z: number, width: number) => {
     const [outX, outZ] = entranceFacing(PARK_LAYOUT.entries.get(id)!);
-    return { id, x: x + outX * DOORMAT_LEAD, z: z + outZ * DOORMAT_LEAD, width };
+    return { id, x: x + outX * DOORMAT_LEAD, z: z + outZ * DOORMAT_LEAD, width, to: [x, z] as const };
   };
   const doors = [
     ...ANCHORS.map(({ id, entrance: [x, z] }) => before(id, x, z, id === 'building' ? WIDEST_SPUR_WIDTH : SPUR_WIDTH)),
     ...STALL_STANDS.filter(({ id }) => PARK_LAYOUT.entries.has(`stall.${id}`)).map(({ id, x, z }) => before(`stall.${id}`, x, z, SPUR_WIDTH)),
-    ...TRAIN_PLAN.stations.map(({ index, leadX: x, leadZ: z }) => ({ id: `station-${index}`, x, z, width: SPUR_WIDTH })),
-    { id: 'the gate', x: 0, z: GATE_CORRIDOR_START_Z, width: GATE_APPROACH_WIDTH },
+    ...TRAIN_PLAN.stations.map(({ index, leadX: x, leadZ: z }) => ({ id: `station-${index}`, x, z, width: SPUR_WIDTH, to: null })),
+    { id: 'the gate', x: 0, z: GATE_CORRIDOR_START_Z, width: GATE_APPROACH_WIDTH, to: null },
   ];
-  return doors.find(({ x, z, width }) => !reachesTheMiddle([x, z], width))?.id ?? null;
+  // The last of it, up to the door itself, is the same whichever way it came: a loop over that shuts the door too.
+  const railOnItsDoorstep = ({ x, z, width, to }: (typeof doors)[number]): boolean =>
+    to !== null && drawnSampleUnderASolid(drawnSamplesFor([{ name: 'doorstep', width, closed: false, points: [[x, z], to] }]))?.inRail === true;
+  return doors.find((door) => railOnItsDoorstep(door) || !reachesTheMiddle([door.x, door.z], door.width))?.id ?? null;
 }
 
 /** Whether there is open ground for a path of `width` all the way from `target` to the ring round the fountain. */
