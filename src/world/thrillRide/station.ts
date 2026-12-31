@@ -36,10 +36,17 @@ export interface StairPlan {
   readonly feetApart: number;
   /** A handrail on both sides all the way, and the crowd keeping to one side of it, so that others pass. */
   readonly twoWay: boolean;
+  /** The handrails: how high, how thick their bars, and how thick their posts (radius). */
+  readonly rail: { readonly height: number; readonly bar: number; readonly post: number };
 }
 
-/** A handrail's posts, round. */
-const RAIL_POST = 0.06;
+/**
+ * Its lower bar is over her step up ({@link LOW_BAR}): at 0.95 m, pushed into it
+ * on the way down, she stepped onto that bar and went over. Its posts are
+ * thinner than its bars, so that she slides along it on the way down: posts
+ * that stood out from it were bumps that threw her into the air, and over.
+ */
+const TWO_WAY_RAIL = { height: 1.18, bar: 0.11, post: 0.045 } as const;
 /** To spare between two who pass on the stairs. */
 const PASSING_ROOM = 0.2;
 /**
@@ -51,20 +58,22 @@ const PASSING_ROOM = 0.2;
  * of them as well.
  */
 export const TWO_WAY_STAIRS: StairPlan = {
-  width: 4 * PLAYER_RADIUS + PASSING_ROOM + 2 * RAIL_POST,
+  width: 4 * PLAYER_RADIUS + PASSING_ROOM + TWO_WAY_RAIL.bar,
   out: 0.5,
   feetApart: 4 * PLAYER_RADIUS + PASSING_ROOM,
   twoWay: true,
+  rail: TWO_WAY_RAIL,
 };
 /** The first stairs, one child wide and against the deck, with a rail on the outside only: the Log Flume's still. */
-export const NARROW_STAIRS: StairPlan = { width: 1.9, out: 0, feetApart: 1.6, twoWay: false };
+export const NARROW_STAIRS: StairPlan = { width: 1.9, out: 0, feetApart: 1.6, twoWay: false, rail: { height: 0.95, bar: 0.09, post: 0.06 } };
 
 const TREAD = 0.32;
 /** At 0.21 the Rollercoaster's took a sixteenth step, and left 1.4 m of landing between the stairs' head and the rail: a body and 4 cm. */
 const RISE = 0.22;
 /** Between the deck's end and the lift's shaft, so neither is in the other once both follow the planet. */
 const LIFT_GAP = 0.12;
-const RAIL = 0.95;
+/** A rail's lower bar, as a share of its height. */
+const LOW_BAR = 0.55;
 const SLAB = 0.3;
 /** A flight's thickness, straight down from its treads' noses. */
 const FLIGHT_DEPTH = 1.1;
@@ -78,10 +87,9 @@ const LAMP_IN = 0.22;
 
 /**
  * **A rail along `points`**, one closed mesh with its corners mitred: a square
- * bar `RAIL_BAR` thick whose middle runs `rise` over them.
+ * bar `thick` whose middle runs `rise` over them.
  */
-const RAIL_BAR = 0.09;
-function railAlong(points: readonly Vector3[], rise: number): BufferGeometry {
+function railAlong(points: readonly Vector3[], rise: number, thick: number): BufferGeometry {
   // A point a metre, so that it bends with the planet as the deck under it does.
   const line: { at: Vector3; x: number; z: number }[] = [];
   const across = (a: Vector3, b: Vector3): { x: number; z: number } => {
@@ -98,7 +106,7 @@ function railAlong(points: readonly Vector3[], rise: number): BufferGeometry {
     const pieces = Math.ceil(point.distanceTo(next));
     for (let k = 1; k < pieces; k += 1) line.push({ at: new Vector3().lerpVectors(point, next, k / pieces), ...away });
   });
-  const half = RAIL_BAR / 2;
+  const half = thick / 2;
   const ring = ({ at, x, z }: (typeof line)[number]): Vector3[] =>
     ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([side, up]) => new Vector3(at.x + side * half * x, at.y + rise + up * half, at.z + side * half * z));
   const position: number[] = [];
@@ -173,7 +181,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   const ground = (x: number, z: number): number => place.ground(x, z);
   const front = edgeZ + depth;
   /** The stairs' two sides, towards the deck and away from it. */
-  const { twoWay } = plan.stairs;
+  const { twoWay, rail } = plan.stairs;
   const inner = front + plan.stairs.out;
   const outer = inner + plan.stairs.width;
   const stairFoot = plan.stairs.feetApart / 2;
@@ -216,11 +224,11 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   const flights: Mesh[] = [];
   const rails: BufferGeometry[] = [];
   const post = (x: number, y: number, z: number, sunk = 0): void => {
-    rails.push(new CylinderGeometry(RAIL_POST, RAIL_POST, RAIL + sunk, 6).translate(x, y + (RAIL - sunk) / 2, z));
+    rails.push(new CylinderGeometry(rail.post, rail.post, rail.height + sunk, 6).translate(x, y + (rail.height - sunk) / 2, z));
   };
   /** Two bars along a line, and a post at each of its corners — and between them where two pass. */
   const fence = (line: readonly Vector3[]): void => {
-    for (const rise of [RAIL, RAIL * 0.55]) rails.push(railAlong(line, rise));
+    for (const rise of [rail.height, rail.height * LOW_BAR]) rails.push(railAlong(line, rise, rail.bar));
     line.forEach((p, i) => {
       post(p.x, p.y, p.z);
       const next = line[i + 1];
@@ -292,7 +300,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   });
 
   // Where two pass, the crowd keeps to the stairs' inside, and leaves the outside to whoever comes the other way.
-  const lane = RAIL_POST + NPC_RADIUS + LANE_OFF_RAIL;
+  const lane = rail.bar / 2 + NPC_RADIUS + LANE_OFF_RAIL;
   const laneZ = twoWay ? inner + lane : footZ;
   const landing = twoWay ? stairHead + lane : (stairHead + half) / 2;
   const out = twoWay ? stairFoot - NPC_RADIUS - 0.1 : 0.2;

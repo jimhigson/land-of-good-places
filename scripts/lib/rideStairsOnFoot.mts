@@ -81,7 +81,7 @@ export function rideStairsOnFoot(world: HeadlessPark['world'], ride: ThrillRide,
     physics.setMoverEnabled(body, false);
     say(stuck.length === 0 && passed === 12, `the stairs, ${who}: ${far > near ? (far - near).toFixed(2) : '?'} m wide, and she passed somebody on them ${passed} times of 12${stuck.length > 0 ? `; ${stuck.slice(0, 4).join('; ')}` : ''}`);
 
-    // ---- pushed every way from every part of both, walking and running: never off the side
+    // ---- pushed every way from every part of both, walking and running: never off the side (a jump over the rail is hers to make, as over every rail in the park)
     const off: string[] = [];
     let pushes = 0;
     for (const side of [-1, 1]) {
