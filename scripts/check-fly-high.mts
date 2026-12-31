@@ -518,6 +518,7 @@ if (ONLY.includes('6')) {
         if (mutate === 'ghost') physics.world.forEachCollider((c) => (physics.infoOf(c)?.what ?? '').endsWith('car') && c.setEnabled(false));
         car.updateWorldMatrix(true, false);
         const inCar = car.worldToLocal(player.position.clone());
+        // flat-ok: in the car's own frame, where up is up.
         if (Math.abs(inCar.x) < 0.5 && Math.abs(inCar.z) < 0.7 && inCar.y > -0.3 && inCar.y < 1) touched = true;
         deepest = Math.max(deepest, (her.insides.body as unknown as { overlapDepth(): number }).overlapDepth());
         if (player.isAirborne) fastest = Math.max(fastest, -player.verticalSpeed);
