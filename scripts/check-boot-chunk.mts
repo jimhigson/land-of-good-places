@@ -179,6 +179,8 @@ const LAZY_MODULES = [
   'src/art/models/clawMachineAssets.ts',
   'src/art/models/clawMachineStyles.ts',
   // The Penguin House's hall and who lives in it.
+  'src/world/penguinHouse/hall.ts',
+  'src/world/penguinHouse/layout.ts',
   'src/world/penguinHouse/room.ts',
   'src/world/penguinHouse/Penguins.ts',
   // The planetarium's room, its show, and the stars themselves.

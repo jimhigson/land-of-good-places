@@ -90,7 +90,11 @@ casts a shadow in here.
   Its far side is left out. Drips fall from its icicles.
 - One winding sheet of mirror water (`SHEET`) covers about 45 % of the floor, at least a third of each side; it and the pool
   mirror what is over them (the park's one mirror, `parkWater/`, here four times as sharp, and deeper in colour than what it shows). The rest
-  is frosted, and takes footprints from the lawn's own system (`Footprints.ts`, `prints.ts`).
+  is snow-white ice, and takes footprints from the lawn's own system (`Footprints.ts`, `prints.ts`).
+- The sheet has frost on it, in two steps (`rime.ts`): thick at the rim and by the walls, thinner in patches, about 60 % clear mirror.
+- Three of the park's street lamps stand in it (`HALL_LAMPS`, `lamps.ts`), always lit and steady, orange on the blue. Their light is a picture the materials read already (`BulbLight.ts`), not lights of three's.
+- Only the door (`PenguinHouse.ts`) is in the first download; all that goes on inside is `hall.ts`, fetched behind the iris or quietly after the start.
+  Drawn once as the hall is furnished; the pool has none.
 - Two snow machines (`SNOW_MACHINES`) between them bring a flake down on nearly every square of
   the hall in each round of puffs; four ice chairs to sit on.
 - Between feeds the penguins are always up to something; one or two at a time come to look at her.

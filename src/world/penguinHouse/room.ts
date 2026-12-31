@@ -2,25 +2,12 @@ import { DirectionalLight, Group, HemisphereLight, type InstancedMesh } from 'th
 import { iceChairs, penguinRoomParts, type PenguinRoomParts } from '../../art/models/penguinHouseAssets';
 import { CAMERA_FACING_YAW } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
+import type { BulbPicture } from '../BulbLight';
 import { addCeiling } from '../ceilings';
 import { CHAIRS, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, PENGUIN_WALL_HEIGHT } from './layout';
-
+import { hallLampLight, HallLamps } from './lamps';
 import { SnowMachine } from './snowMachine';
 import { topsOf, type Tops } from './tops';
-
-// What lives in the room rides in its lazy chunk.
-export { Penguins } from './Penguins';
-export { Feeding } from './feeding';
-export { IceSlide } from './iceSlide';
-export { PetIceSlides } from './petSlides';
-export { HallWater, WATER_MIDDLE } from './water';
-export { flakesOver } from './snowMachine';
-export { Spray } from './spray';
-export { RideWind } from '../thrillRide/wind';
-export { Drips } from './drips';
-export { HallPrints, websOf } from './prints';
-export { ZooKeeper } from './ZooKeeper';
-export { playFeedingBell, playPenguinSplash } from './sound';
 
 /**
  * **The Penguin House's room, furnished** (`world/interiors.ts`'s
@@ -34,6 +21,8 @@ export interface PenguinRoomContent {
   readonly parts: PenguinRoomParts;
   readonly chairs: InstancedMesh;
   readonly snow: SnowMachine;
+  readonly lamps: HallLamps;
+  readonly lampLight: BulbPicture;
   /** How high what stands in it is. */
   readonly tops: Tops;
 }
@@ -66,7 +55,10 @@ export function furnishPenguinRoom(deps: { readonly roomRoot: Group; readonly ph
   const chairs = iceChairs(CHAIRS);
   picture.add(chairs);
   physics.solidInstances(chairs, 'mesh', 'penguin house ice chair');
-  const tops = topsOf([parts.floor, parts.hill, parts.fence, chairs]);
+  const lamps = new HallLamps();
+  picture.add(lamps.root);
+  lamps.makeSolid(physics);
+  const tops = topsOf([parts.floor, parts.hill, parts.fence, chairs, lamps.posts]);
   const snow = new SnowMachine(tops);
   picture.add(snow.root);
   snow.makeSolid(physics);
@@ -86,5 +78,5 @@ export function furnishPenguinRoom(deps: { readonly roomRoot: Group; readonly ph
     floorY: PENGUIN_FLOOR_Y,
     wallTop: PENGUIN_WALL_HEIGHT,
   });
-  return { picture, parts, chairs, snow, tops };
+  return { picture, parts, chairs, snow, lamps, lampLight: hallLampLight(), tops };
 }

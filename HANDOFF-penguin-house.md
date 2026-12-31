@@ -10,7 +10,8 @@ Engineer and 3D Artist: Opus 5.6, spawned and chosen by the Overseer. The plan i
 
 State: PR 1349 is the first release, reached by links only (`PENGUIN_HOUSE_IN_PARK` false).
 PR 1353 (`feat/penguin-stall`) follows it: thick walls, mirror sheet, footprints, two snow machines,
-faster slide, playing penguins, her pets on the slide. `feat/penguin-stall-suit` (another engineer)
+faster slide, playing penguins, her pets on the slide, frost on the mirror, street lamps, and the hall's
+code (`hall.ts`) out of the first download. `feat/penguin-stall-suit` (another engineer)
 has the stall, its keeper, suit and paint. After that: the outside in Sculta inside
 `dimensions.ts`, the map icon and the wiring once the park has its plot.
 

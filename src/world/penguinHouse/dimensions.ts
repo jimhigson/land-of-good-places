@@ -43,3 +43,23 @@ export const PENGUIN_FOOTPRINT_RADIUS = 7.7;
 export const PENGUIN_BOUNDING_RADIUS = 8.1;
 /** The top of the big penguin on the roof. */
 export const PENGUIN_TOP_Y = 10.2;
+
+// ------------------------------------------------- the hall, from the door
+
+/** Where the hall is, its floor's middle. What is in it is `layout.ts`'s, which comes with it. */
+export const PENGUIN_ORIGIN_X = 600;
+export const PENGUIN_ORIGIN_Z = -1200;
+export const PENGUIN_FLOOR_Y = 0;
+/** How far from the origin still counts as being in it (`spaces.ts`): the library's figure. */
+export const PENGUIN_SPACE_RADIUS = 70;
+
+export const PENGUIN_ROOM_RADIUS = 15;
+/** The soft edge, past the walls. */
+export const PENGUIN_PLAY_RADIUS = PENGUIN_ROOM_RADIUS + 5;
+/** The igloo closes over them: this is the outside of its top. */
+export const PENGUIN_WALL_HEIGHT = 16.7;
+export const PENGUIN_ROOM_DOOR_HALF = 1.5;
+export const PENGUIN_ROOM_DOOR_HEIGHT = 3.2;
+export const PENGUIN_EXIT_HALF_ALONG = 0.6;
+/** Where she stands on coming in, on the room's own floor, and which way she faces, degrees. */
+export const PENGUIN_ARRIVAL = { what: 'the arrival', x: 0, z: PENGUIN_ROOM_RADIUS - 2.2, facing: 180 } as const;

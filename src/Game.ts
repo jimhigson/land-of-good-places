@@ -68,9 +68,7 @@ import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
-import { askAboutTilt } from './ui/TiltQuestion';
 import { mouseLook } from './core/input/mouseLook';
-import { tiltQuestionDue } from './core/input/deviceOrientationLook';
 import { DressUpScene, type DressingSpot } from './ui/DressUpScene';
 import { StepOut } from './ui/StepOut';
 import { FastForwardOverlay } from './ui/FastForward';
@@ -116,7 +114,6 @@ import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKe
 import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
 import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
 import { playSurpriseChime } from './ui/chime';
-import type { PenguinPlace } from './world/penguinHouse/PenguinHouse';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import type { PerfProbe } from './core/perfProbe';
@@ -3497,9 +3494,9 @@ export class Game {
   /** What `/invite` does once she is through the door; tried each frame until it says it is done. */
   private whenThere: (() => boolean) | null = null;
 
-  /** `/penguin-house`, and at feeding time with `feeding`. */
-  enterPenguinHouseSpawn(at?: PenguinPlace, feeding = false): boolean {
-    return this.world.penguinHouse.requestEnter(at, feeding);
+  /** `/penguin-house`, with what the link says after it. */
+  enterPenguinHouseSpawn(search: string): boolean {
+    return this.world.penguinHouse.requestEnter(search);
   }
 
   /** `/planetarium`, and `/star-show` with `seat`. */
@@ -4230,7 +4227,6 @@ export class Game {
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || this.world.penguinHouse.feeding || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
-    if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
     // Words at the foot of the screen stand over the buttons there, never under them.
     const footTaken = Math.round(Math.max(this.actionChips.footTaken, this.screenControls.footTaken));
     if (footTaken !== this.footTaken) {
