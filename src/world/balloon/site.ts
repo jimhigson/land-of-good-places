@@ -1,15 +1,16 @@
 import { Object3D, Vector3 } from 'three';
-import type { GroundClaims } from '../../boot/groundClaims';
+import type { Claim, GroundClaims } from '../../boot/groundClaims';
 import { BALLOON_BASKET_HALF_WIDTH, BALLOON_ENVELOPE_RADIUS, BALLOON_HEIGHT } from '../../art/models/hotAirBalloon';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, PLAYER_RADIUS, WALKABLE_GAP } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
-import { clearOfPlots } from '../parkLayout';
 import { distanceToPath } from '../pathGraph';
+import { distanceToBuiltSolids } from '../paths';
+import { clearOfPicnicLawn } from '../fireworks/site';
 import { groundRadiusAt, terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
-import { RIDE_SIGN_HEIGHT, RIDE_SIGN_LIFT, RIDE_SIGN_WIDTH, TICKET_BOOTH_AWNING, TICKET_BOOTH_DEPTH, TICKET_BOOTH_LEDGE, TICKET_BOOTH_PLINTH_PROUD, TICKET_BOOTH_SILL, TICKET_BOOTH_WALL_TOP, TICKET_BOOTH_WIDTH, TICKET_BOOTH_WINDOW_TOP } from '../ticketBooth/dimensions';
+import { RIDE_SIGN_HEIGHT, RIDE_SIGN_LIFT, RIDE_SIGN_WIDTH, TICKET_BOOTH_AWNING, TICKET_BOOTH_DEPTH, TICKET_BOOTH_LEDGE, TICKET_BOOTH_PLINTH_PROUD, TICKET_BOOTH_SILL, TICKET_BOOTH_STAND, TICKET_BOOTH_WALL_TOP, TICKET_BOOTH_WIDTH, TICKET_BOOTH_WINDOW_TOP } from '../ticketBooth/dimensions';
 import { BOOTH_FACING, boothOpenGround, boothStand, boothView, distanceToBooth } from '../ticketBooth/spots';
 import { STONE_RADIUS, stonesFor } from './steppingStones';
 import { SETS_OFF_AT, type ObstacleTops } from './route';
@@ -57,6 +58,8 @@ const FROM_RAILS = BALLOON_ENVELOPE_RADIUS + 3;
 const COLUMN = BALLOON_HEIGHT + SETS_OFF_AT;
 /** Room to walk round the deck's edge with nothing solid in it, metres: her width and a little. */
 const ROOM_ROUND_IT = 2 * PLAYER_RADIUS + 0.2;
+/** How far round the deck's middle nothing tall may be drawn, metres. */
+const ENVELOPE_ROOM = BALLOON_ENVELOPE_RADIUS + 1.5;
 /** The most the lawn may rise or fall across the deck, metres. */
 const MOST_UNEVEN = 0.3;
 /** The share of the way out to the wall the best spot stands at: out towards the edge, with room round it. */
@@ -121,6 +124,21 @@ export function findBalloonSite(ask: SiteAsk): SiteSearch {
   return { site: null, tried, refusals };
 }
 
+/**
+ * The ground a site found before the park is planted needs kept free, for the
+ * generator to claim (`procgen/world/keptLawns.ts`): the round the deck and the
+ * envelope over it need, the booth's and the way to it, and the stones.
+ */
+export function balloonGround(site: BalloonSite): readonly Claim[] {
+  const round = (x: number, z: number, radius: number): Claim => ({ kind: 'footprint', shape: { shape: 'disc', x, z, radius } });
+  return [
+    round(site.x, site.z, Math.max(DECK_RADIUS + ROOM_ROUND_IT, ENVELOPE_ROOM) + 0.1),
+    round(site.booth[0], site.booth[1], BOOTH_REACH + ROOM_ROUND_IT),
+    ...boothOpenGround(site.booth, []),
+    ...site.stones.map(([x, z]) => round(x, z, PLAYER_RADIUS)),
+  ];
+}
+
 const CAMERA_PITCH = (CAMERA_PITCH_DEGREES * Math.PI) / 180;
 
 /** Clear walking between the deck and the booth, metres. */
@@ -176,9 +194,10 @@ function boothBeside(ask: SiteAsk, x: number, z: number): readonly [number, numb
 
 function boothMayStand(ask: SiteAsk, at: readonly [number, number], deck: readonly [number, number]): boolean {
   if (PARK_BOUNDARY.distanceToEdge(at[0], at[1]) < BOOTH_REACH + ROOM_ROUND_IT) return false;
-  if (distanceToPath(at[0], at[1]) < BOOTH_REACH) return false;
+  if (distanceToPath(at[0], at[1]) < BOOTH_REACH || distanceToBuiltSolids(at[0], at[1]) < BOOTH_REACH + ROOM_ROUND_IT) return false;
   const [body, ...open] = [{ kind: 'footprint', shape: { shape: 'disc', x: at[0], z: at[1], radius: BOOTH_REACH } } as const, ...boothOpenGround(at, [])];
   if (ask.claims && ![body, ...open].every((claim) => claim && ask.claims?.allows(BALLOON_FEATURE, claim))) return false;
+  if (ask.claims && !clearOfPicnicLawn(ask.claims, at[0], at[1], TICKET_BOOTH_STAND)) return false;
   if (!ask.physics.groundClear(at[0], at[1], BOOTH_REACH + ROOM_ROUND_IT, BOOTH_TOP)) return false;
   if (ask.drawn.topNear(at[0], at[1], BOOTH_REACH) > groundRadiusAt(at[0], at[1]) + 1) return false;
   // Where she stands at its window.
@@ -212,7 +231,8 @@ function stoneMayLie(ask: SiteAsk, booth: readonly [number, number], at: readonl
   return (
     distanceToBooth(booth, at) > STONE_RADIUS &&
     ask.physics.groundClear(at[0], at[1], PLAYER_RADIUS, KID_HEIGHT) &&
-    (!ask.claims || ask.claims.allows(BALLOON_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x: at[0], z: at[1], radius: STONE_RADIUS } }))
+    distanceToBuiltSolids(at[0], at[1]) >= PLAYER_RADIUS &&
+    (!ask.claims || (clearOfPicnicLawn(ask.claims, at[0], at[1], STONE_RADIUS) && ask.claims.allows(BALLOON_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x: at[0], z: at[1], radius: STONE_RADIUS } })))
   );
 }
 
@@ -224,8 +244,9 @@ const BOOTH_TOP = TICKET_BOOTH_WALL_TOP + RIDE_SIGN_LIFT + RIDE_SIGN_HEIGHT;
 function refusalAt(ask: SiteAsk, x: number, z: number): string | null {
   if (PARK_BOUNDARY.distanceToEdge(x, z) < DECK_RADIUS + INSIDE_THE_WALL) return 'too near the wall';
   if (distanceToPath(x, z) < DECK_RADIUS + OFF_THE_PATH) return 'on a path';
-  // Asked of the layout, not of what stands: a plot can be laid out before its building is there.
-  if (!clearOfPlots(x, z, DECK_RADIUS)) return 'on a plot';
+  if (ask.claims && !clearOfPicnicLawn(ask.claims, x, z, DECK_RADIUS)) return "by the picnic's lawn";
+  // Where a building is still to be built, nothing solid says so yet.
+  if (distanceToBuiltSolids(x, z) < DECK_RADIUS + ROOM_ROUND_IT) return 'by a building';
   if (ask.claims && !ask.claims.allows(BALLOON_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x, z, radius: DECK_RADIUS + 0.5 } })) {
     return 'on claimed ground';
   }
@@ -244,7 +265,7 @@ function refusalAt(ask: SiteAsk, x: number, z: number): string | null {
   }
   // Nothing drawn over the deck taller than a tuft, nor anything in the envelope's way.
   if (ask.drawn.topNear(x, z, DECK_RADIUS + 0.5) > middle + 1) return 'something drawn on it';
-  if (ask.drawn.topNear(x, z, BALLOON_ENVELOPE_RADIUS + 1.5) > middle + 2.5) return 'something drawn over it';
+  if (ask.drawn.topNear(x, z, ENVELOPE_ROOM) > middle + 2.5) return 'something drawn over it';
   if (!ask.physics.groundClear(x, z, DECK_RADIUS + ROOM_ROUND_IT, COLUMN)) return 'something solid round it';
   return null;
 }

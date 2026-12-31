@@ -5,8 +5,8 @@ import { angleDelta } from '../../core/mathUtils';
 import type { Physics } from '../../physics/Physics';
 import type { ObstacleTops } from '../balloon/route';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
-import { clearOfPlots } from '../parkLayout';
 import { distanceToPath } from '../pathGraph';
+import { distanceToBuiltSolids } from '../paths';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import { savedAnswer } from '../prebuilt/answers';
 import { groundRadiusAt, liftFromGround, terrainHeight, terrainNormal } from '../terrain';
@@ -44,7 +44,7 @@ const RUG_REACH = 1.3;
 const MOST_ROLL = 0.009;
 /** How far the walk in from a path may be, metres, and the gap it needs: her, with room for a wheelchair. */
 const LONGEST_WALK_IN = 26;
-const WALK_IN_HALF_WIDTH = PLAYER_RADIUS + 0.15;
+export const WALK_IN_HALF_WIDTH = PLAYER_RADIUS + 0.15;
 /** The share of the way out to the wall it likes best: out from the middle, so the park lies in front of the tables. */
 export const BEST_SHARE = 0.68;
 /** What a sky wholly hidden behind the castle costs a spot: more than anything else about it can. */
@@ -69,6 +69,15 @@ export interface PicnicAsk {
   readonly buildings: readonly Box3[];
   /** Points along rails that run overhead (the Skyride's), to keep from under. */
   readonly rails: readonly { readonly x: number; readonly z: number }[];
+}
+
+/**
+ * Does something with a tap target reaching `reach` round (x, z) leave the lawn
+ * kept for the picnic (`procgen/world/keptLawns.ts`) free to be used? The same
+ * distance {@link refusalAt} holds it to.
+ */
+export function clearOfPicnicLawn(claims: GroundClaims, x: number, z: number, reach: number): boolean {
+  return claims.claimsOf(PICNIC_FEATURE).every(({ shape }) => shape.shape !== 'disc' || Math.hypot(x - shape.x, z - shape.z) >= shape.radius + reach + FROM_OTHER_TARGETS);
 }
 
 /** What stands in the way of the sky. */
@@ -119,8 +128,8 @@ function search(ask: PicnicAsk): PicnicSearch {
           refusals[why] = (refusals[why] ?? 0) + 1;
           continue;
         }
-        const walk = walkIn(ask, layout, x, z);
-        if (walk === null) {
+        const way = walkIn(ask.physics, layout, x, z);
+        if (way === null) {
           refusals['no way in from a path'] = (refusals['no way in from a path'] ?? 0) + 1;
           continue;
         }
@@ -130,6 +139,7 @@ function search(ask: PicnicAsk): PicnicSearch {
           continue;
         }
         const { facing, hidden } = view;
+        const { walk } = way;
         const score = far + walk * 0.35 + hidden * HIDDEN_COST + Math.abs(angleDelta(Math.atan2(-x, -z), facing)) * TURN_COST;
         if (score < bestScore) {
           bestScore = score;
@@ -145,15 +155,15 @@ function search(ask: PicnicAsk): PicnicSearch {
 
 /**
  * Why the lawn itself will not do for `layout` at (x, z), or null if it will:
- * what the generator asks before it plants round it (`procgen/world/picnicLawn.ts`),
+ * what the generator asks before it plants round it (`procgen/world/keptLawns.ts`),
  * and this search asks again of the park as built.
  */
 export function groundRefusal(layout: PicnicLayout, x: number, z: number): string | null {
   const radius = layout.radius;
   if (PARK_BOUNDARY.distanceToEdge(x, z) < radius + INSIDE_THE_WALL) return 'too near the wall';
   if (distanceToPath(x, z) < radius + OFF_THE_PATH) return 'on a path';
-  // Asked of the layout, not of what stands: a plot can be laid out before its building is there.
-  if (!clearOfPlots(x, z, radius)) return 'on a plot';
+  // Where a building is still to be built, nothing solid says so yet.
+  if (distanceToBuiltSolids(x, z) < radius) return 'by a building';
   const middle = groundRadiusAt(x, z);
   for (let k = 0; k < 12; k += 1) {
     const a = (k / 12) * Math.PI * 2;
@@ -217,17 +227,17 @@ function across(radius: number): readonly { readonly x: number; readonly z: numb
 /** Each radius's spread, made once: the search asks at thousands of spots. */
 const spreads = new Map<number, readonly { readonly x: number; readonly z: number }[]>();
 
-/** How long the straight walk in from the nearest path is, metres past the area's edge, or null if there is none she fits down. */
-function walkIn(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): number | null {
-  let shortest: number | null = null;
+/** The shortest straight walk in from a path: how long past the area's edge, metres, and where it leaves the path; null if there is none she fits down. */
+export function walkIn(physics: Physics, layout: PicnicLayout, x: number, z: number): { readonly walk: number; readonly from: readonly [number, number] } | null {
+  let shortest: { walk: number; from: readonly [number, number] } | null = null;
   for (let k = 0; k < 32; k += 1) {
     const a = (k / 32) * Math.PI * 2;
-    for (let out = 0; out <= (shortest ?? LONGEST_WALK_IN); out += 0.5) {
+    for (let out = 0; out <= (shortest?.walk ?? LONGEST_WALK_IN); out += 0.5) {
       const px = x + Math.sin(a) * (layout.radius + out);
       const pz = z + Math.cos(a) * (layout.radius + out);
-      if (!PARK_BOUNDARY.contains(px, pz) || !ask.physics.groundClear(px, pz, WALK_IN_HALF_WIDTH, 2)) break;
+      if (!PARK_BOUNDARY.contains(px, pz) || !physics.groundClear(px, pz, WALK_IN_HALF_WIDTH, 2)) break;
       if (distanceToPath(px, pz) <= 0) {
-        shortest = out;
+        shortest = { walk: out, from: [px, pz] };
         break;
       }
     }

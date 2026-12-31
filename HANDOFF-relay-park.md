@@ -13,5 +13,5 @@ Judged by solve rate over restarts of seed 5; never by loosening a rule or raisi
   `stampManifestLine` (`scripts/lib/parkFiles.mts`; layout digest from `park-file-probe.mts hydrate`),
   `LGP_SEEDS=5 pnpm run save:park-answers`, then `pnpm run build` (saves `src/art/farShapes.json`).
 - The first accepted park (4d7e769f3) stood the fireworks' picnic and a light pole on the Penguin
-  House's empty plot. Mended: `procgen/world/picnicLawn.ts` keeps a lawn before planting.
+  House's empty plot. Mended: `procgen/world/keptLawns.ts` keeps a lawn before planting.
 - Known and left: 1.6 m of lawn between the gateway's paving and the first path, on main too.
