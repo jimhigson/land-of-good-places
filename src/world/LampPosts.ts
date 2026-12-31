@@ -12,6 +12,7 @@ import type { Physics } from '../physics/Physics';
 import { LUMP, sphere, withLevels } from '../core/detail';
 import { TiledInstances } from '../core/tiledInstances';
 import { PARK_LIGHTS_ON_ABOVE } from '../core/constants';
+import { oneLook } from '../core/oneLight';
 import { notToon } from '../art/style/notToon';
 
 /**
@@ -266,7 +267,7 @@ export class LampPosts implements GameSystem {
     };
     this.posts = tiled('lamp-post', body, toonMaterial(0xffffff, { vertexColors: true }), true);
     // The lantern, lit from inside: its bright middle covers the housing's panes, and its flare runs out past them.
-    this.flare = new BulbGlow('lamp-flare', this.posts.tiles[0]!, { reach: 1.9, middle: 0.42, front: 0.62, up: LANTERN_Y, strength: 0.95 }, PALETTE.fairyWarm);
+    this.flare = new BulbGlow('lamp-flare', this.posts.tiles[0]!, { reach: 1.9, middle: 0.42, front: 0.62, up: LANTERN_Y, strength: 0.95, comes: true }, PALETTE.fairyWarm);
     this.group.add(this.flare.mesh);
     // Solid as drawn: each part of every lamp a hull of its own (a hull of
     // the whole lamp would fill the air round the thin shaft between its
@@ -316,7 +317,7 @@ export class LampPosts implements GameSystem {
     const real = clamp01(this.clockNight);
 
     this.groundGlowMaterial.opacity = lit * 0.5;
-    this.groundGlow.visible = !this.hiddenBehindView && lit > PARK_LIGHTS_ON_ABOVE;
+    this.groundGlow.visible = !oneLook && !this.hiddenBehindView && lit > PARK_LIGHTS_ON_ABOVE;
 
     this.flare.update(this.hiddenBehindView ? 0 : lit);
 
@@ -350,7 +351,8 @@ export class LampPosts implements GameSystem {
       const flicker = 0.86 + 0.14 * Math.sin(elapsed * 1.6 + lamp * 2.1);
       const distance = Math.sqrt(this.nearestDistance[i] as number);
       const handover = boundary > fadeFrom ? smoothstep(boundary, fadeFrom, distance) : 1;
-      light.intensity = this.hiddenBehindView ? 0 : real * LIGHT_INTENSITY * flicker * handover;
+      // In the experiment the lamps are in the bulbs' picture (`BulbLight`), all of them, wherever she is.
+      light.intensity = oneLook || this.hiddenBehindView ? 0 : real * LIGHT_INTENSITY * flicker * handover;
       // **Dimmed to nothing, never hidden, as it is handed over.** Hiding the
       // light at the boundary changed how many lights the park has — nine or
       // ten as she walked — and every count is a shader program for every

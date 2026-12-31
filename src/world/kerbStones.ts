@@ -1,12 +1,12 @@
 import { BufferAttribute, BufferGeometry, Mesh, type MeshToonMaterial } from 'three';
 import { toonMaterial } from '../art/style/materials';
 import { PATH_SURFACE_LIFT } from '../core/constants';
-import { laidOnGround } from '../core/inkLook';
 import { smoothstep } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
 import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import type { KerbPoint, KerbRun } from './kerbLine';
 import { KERB_STONE, KERB_TOP, KERB_WIDTH } from './kerbSize';
+import { linedPath } from './pathSurface';
 import { terrainHeight } from './terrain';
 
 /**
@@ -74,7 +74,7 @@ export function kerbAt({ points }: KerbRun, along: number): Pick<KerbPoint, 'x' 
 let material: MeshToonMaterial | null = null;
 /** What the bar and the stones are both made of: one plain colour, so a joint is a real gap and nothing thin is painted to flicker far away. */
 export function kerbStoneMaterial(): MeshToonMaterial {
-  return (material ??= laidOnGround(toonMaterial(PALETTE.pathEdge), 'kerb'));
+  return (material ??= linedPath(toonMaterial(PALETTE.pathEdge), 'kerb'));
 }
 
 /** Corners across the kerb: how far out, as a share of its width, and how far up. */

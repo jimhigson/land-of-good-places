@@ -20,9 +20,10 @@ import {
   ribbonTurns,
   standsOnEdge,
 } from './pathSurface';
-import { dustsKerb } from './lyingSnow';
 import { kerbRuns, madeRoom, type KerbRun } from './kerbLine';
 import { kerbAt, kerbStrip, kerbUnderfoot } from './kerbStones';
+import { smoothstep } from '../core/mathUtils';
+import { dustsKerb, snowDriftsOn } from './lyingSnow';
 import { terrainHeight } from './terrain';
 import { DOOR_PAVING_OVERLAP } from '../core/constants';
 import {
@@ -631,7 +632,8 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   }).map((t) => kerbOwners[t] as number);
   kerbOwners.splice(0, Infinity, ...plain);
 
-  const camber = camberOf(samples, [{ ...pointOf(PLAZA), radius: PLAZA.radius }, ...aprons], flatPlaces(ground));
+  const flats = flatPlaces(ground);
+  const camber = camberOf(samples, [{ ...pointOf(PLAZA), radius: PLAZA.radius }, ...aprons], flats);
   // Paving and kerb alike, so neither comes up through the other or the grass.
   for (const [builder, owners, vertexOwners, shows, rise] of [
     [surface, surfaceOwners, surfaceVertexOwners, undefined, camber.rise],
@@ -647,14 +649,20 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   surfaceMesh.name = 'path-surface';
   surfaceMesh.receiveShadow = true;
 
-  const kerbMesh = new Mesh(kerb.build(), pathKerbMaterial());
+  const kerbMesh = new Mesh(kerb.build(), pathKerbMaterial(true));
   kerbMesh.name = 'path-kerb';
   kerbMesh.receiveShadow = true;
   // The lawn a hand's breadth under them is in the shadow map, and does for both.
   for (const mesh of [surfaceMesh, kerbMesh]) mesh.userData[NOT_IN_SHADOW_MAP] = true;
   dustsKerb(kerbMesh);
   const stones = kerbStrip(runs);
-  dustsKerb(stones);
+  // Feet keep it clear at doors, stalls, stations, the gate and bridges; the plaza has only its middle kept so.
+  const [, ...busy] = flats;
+  snowDriftsOn(surfaceMesh, (x, z) => {
+    let off = Infinity;
+    for (const flat of busy) off = Math.min(off, Math.sqrt((x - flat.x) ** 2 + (z - flat.z) ** 2) - flat.radius);
+    return [Math.max(0, camber.within(x, z)), smoothstep(1, 4, off) + 0.5 * smoothstep(12, 30, off)];
+  });
 
   // Owners: an index into `ownerNames` (a route), or negative — the plaza
   // ({@link PLAZA_OWNER}) or a junction apron ({@link JUNCTION_OWNER_BASE}).
@@ -993,7 +1001,7 @@ function addRibbonKerb(
   const at = <T>(all: readonly T[]): T[] => turns.map((i) => all[i] as T);
   const [outerRight, right, left, outerLeft] = edges.map(at);
   const vAt = (travelled: number): number => travelled / Math.max(1, overhang);
-  addRibbonStrip(builder, at(stations), tuckedIn(left!, right!, outerLeft!, 1), outerLeft!, lift, vAt);
+  addRibbonStrip(builder, at(stations), tuckedIn(left!, right!, outerLeft!, 1), outerLeft!, lift, vAt, lift, [1, 0]);
   addRibbonStrip(builder, at(stations), outerRight!, tuckedIn(right!, left!, outerRight!, -1), lift, vAt);
 }
 
@@ -1044,7 +1052,8 @@ function addAnnulusKerb(
       const angle = (s / segments) * Math.PI * 2;
       const x = cx + Math.cos(angle) * radiusAt;
       const z = cz + Math.sin(angle) * radiusAt;
-      builder.vertex(x, terrainHeight(x, z) + lift, z, x / 6, z / 6);
+      // 0 at the outer edge and measured along it, as `addRibbonKerb`'s.
+      builder.vertex(x, terrainHeight(x, z) + lift, z, 1 - r, (angle * outerRadius) / PATH_KERB_OVERHANG);
     }
   }
   const stride = segments + 1;

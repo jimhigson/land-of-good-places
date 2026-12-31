@@ -2,7 +2,6 @@ import { Group, Mesh, MeshToonMaterial, Vector3, type Camera, type Object3D } fr
 import type { WarmVariant } from '../boot/shaderWarmup';
 import { besideLine } from '../core/besideLine';
 import { damp } from '../core/mathUtils';
-import { toonMaterial } from '../art/style/materials';
 import {
   CAPSULE_SAMPLES,
   MAX_LINE_T,
@@ -13,7 +12,7 @@ import type { FrameContext, GameSystem } from '../core/types';
 import { type FoliageOccluder, type Scenery } from './Scenery';
 // The geometry itself comes from the tree model both the park and the cat bus's
 // lane build from — sharing the object is what makes a stand-in pixel-identical.
-import { FOLIAGE_GEOMETRY } from './treeModel';
+import { FOLIAGE_GEOMETRY, foliageMaterial } from './treeModel';
 import { placeOnSphere } from './terrain';
 
 /**
@@ -212,7 +211,8 @@ export class FoliageFade implements GameSystem {
       const meshes: Mesh[] = [];
       const materials: MeshToonMaterial[] = [];
       for (let p = 0; p < MAX_PARTS; p += 1) {
-        const material = toonMaterial(0xffffff, { transparent: true, depthWrite: false, opacity: 1 });
+        // A tree's first part is its trunk.
+        const material = foliageMaterial(p === 0 ? 'bark' : 'leaves', { transparent: true, depthWrite: false, opacity: 1 });
         const mesh = new Mesh(FOLIAGE_GEOMETRY.trunk, material);
         mesh.visible = false;
         mesh.castShadow = true;

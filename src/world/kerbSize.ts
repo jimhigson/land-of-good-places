@@ -12,6 +12,6 @@ export const KERB_BASE = 0.09;
 /** How long one is, as modelled and as near as a run divides. */
 export const KERB_STONE = 0.5;
 /** Between two. */
-export const KERB_GAP = 0.024;
+export const KERB_GAP = 0.036;
 /** How far the stone reaches in under the paving's edge, so no lawn shows between. */
 export const KERB_UNDER_PAVING = 0.012;

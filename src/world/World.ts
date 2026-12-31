@@ -28,7 +28,9 @@ import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
+import { blowBreeze } from '../art/style/raggedEdges';
 import { fallingSnow, lyingSnow } from './lyingSnow';
+import { laySnowOnTops, snowSettlesOnTopsOf } from './snowOnTops';
 import type { Snowballs } from './snowballs/Snowballs';
 import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
@@ -36,6 +38,9 @@ import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
 import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
+import { LAMPS_TAKE, oneLook } from '../core/oneLight';
+import { castLampShadows, type Figure } from './lampShadows';
+import { clamp } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
@@ -220,6 +225,9 @@ export class World implements GameSystem {
   readonly treeLights: TreeLights;
   /** The colour both kinds of string throw on what is near them. */
   readonly bulbLight: BulbLight;
+  /** How far the street lamps have come on, 0 to 1, and the time of day that was at: one that has jumped is not waited for. */
+  private lampsOn = 0;
+  private lampsSeen = -1;
   readonly fireflies: Fireflies;
   /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
   readonly weather: Weather = new (weatherKit().Weather)();
@@ -1022,6 +1030,19 @@ export class World implements GameSystem {
     this.weatherShow.beforeAir(renderer, camera, depth, this.dayNight.keyLight);
   }
 
+  /** Has snow settle on the tops of everything out of doors but the living. Before anything is merged: what is merged keeps it. */
+  letSnowSettle(): void {
+    const bare = new Set<Object3D>([
+      this.npcs.group,
+      this.fountainAxolotl.root,
+      this.snowfall.group,
+      this.footprints.group,
+      this.snowballs.group,
+      ...this.weatherShow.groups,
+    ]);
+    for (const root of this.parkRoots) snowSettlesOnTopsOf(root, bare);
+  }
+
   /** All of the park is put away and stands still, she being above the ferris wheel's clouds: nothing in it moves, and nobody. */
   get parkAway(): boolean {
     return !this.parkShown;
@@ -1144,6 +1165,13 @@ export class World implements GameSystem {
     if (this.parade) yield* this.parade.standing();
   }
 
+  /** Everybody whose shadow a street lamp casts, and their size beside a child's. */
+  private *figures(): Iterable<Figure> {
+    if (this.her) yield { at: this.her.position, size: 1 };
+    for (const child of this.npcs.children) if (child.onOwnFeet) yield { at: child.position, size: 1 };
+    if (this.parade) for (const at of this.parade.standing()) yield { at, size: 0.5 };
+  }
+
   /**
    * **Is the player in an interior — any interior?**
    *
@@ -1225,16 +1253,24 @@ export class World implements GameSystem {
       !this.parkDrawn,
     );
     lyingSnow.value = this.weather.mix.lying;
+    blowBreeze(context.dt);
     fallingSnow.value = this.weather.mix.snow;
+    laySnowOnTops(this.parkDrawn ? this.weather.mix.lying : 0);
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);
 
     // Fan the time-of-day out to everything that changes with it. Systems read
     // a plain number rather than subscribing, which keeps the ordering obvious.
     const night = this.dayNight.nightFactor;
-    const eveningGlow = this.dayNight.lightsOn ? night : night * 0.25;
+    // In the experiment (`core/oneLight.ts`) the strings flick on, and the street lamps come on once, over some seconds: by
+    // the night's own factor both jumped from a quarter to all of it in the frame `lightsOn` came.
+    const eveningGlow = oneLook ? (this.dayNight.lightsOn || this.dayNight.spaceFactor > 0.5 ? 1 : 0) : this.dayNight.lightsOn ? night : night * 0.25;
+    this.lampsOn = Math.abs(this.dayNight.timeOfDay - this.lampsSeen) > 0.01 ? eveningGlow : clamp(this.lampsOn + (Math.sign(eveningGlow - this.lampsOn) * context.dt) / LAMPS_TAKE, 0, 1);
+    this.lampsSeen = this.dayNight.timeOfDay;
+    this.bulbLight.lamps = this.lampsOn;
+    if (oneLook && this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], this.her.position, this.figures());
     this.fairyLights.nightFactor = eveningGlow;
-    this.lampPosts.nightFactor = eveningGlow;
+    this.lampPosts.nightFactor = oneLook ? this.lampsOn : eveningGlow;
     this.lampPosts.clockNight = Math.min(eveningGlow, this.dayNight.clockNight);
     this.treeLights.nightFactor = eveningGlow;
     // Fireflies follow the real night rather than the park's lighting-up

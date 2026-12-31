@@ -786,10 +786,10 @@ function buildFoliage(
   // `TiledInstances` re-groups the very same instances into ground tiles that
   // three culls one by one; an instance keeps the index it has here, and
   // `locate` hands back the tile mesh and row that now hold it.
-  const trunkMesh = TiledInstances.fromInstancedMesh(makeInstanced('tree-trunks', FOLIAGE_GEOMETRY.trunk, foliageMaterial(0.95), trunks, true));
-  const canopyMesh = TiledInstances.fromInstancedMesh(makeInstanced('tree-canopies', FOLIAGE_GEOMETRY.round, foliageMaterial(0.85), roundCanopies, true));
-  const coneMesh = TiledInstances.fromInstancedMesh(makeInstanced('tree-cones', FOLIAGE_GEOMETRY.cone, foliageMaterial(0.85), coneCanopies, true));
-  const bushMesh = TiledInstances.fromInstancedMesh(makeInstanced('bushes', bushGeometry, foliageMaterial(0.9), bushes, true));
+  const trunkMesh = TiledInstances.fromInstancedMesh(makeInstanced('tree-trunks', FOLIAGE_GEOMETRY.trunk, foliageMaterial('bark'), trunks, true));
+  const canopyMesh = TiledInstances.fromInstancedMesh(makeInstanced('tree-canopies', FOLIAGE_GEOMETRY.round, foliageMaterial('leaves'), roundCanopies, true));
+  const coneMesh = TiledInstances.fromInstancedMesh(makeInstanced('tree-cones', FOLIAGE_GEOMETRY.cone, foliageMaterial('needles'), coneCanopies, true));
+  const bushMesh = TiledInstances.fromInstancedMesh(makeInstanced('bushes', bushGeometry, foliageMaterial('leaves', { ball: true }), bushes, true));
   group.add(trunkMesh.group, canopyMesh.group, coneMesh.group, bushMesh.group);
 
   // **Solid as drawn.** A tree is its trunk (a hull of the drawn trunk): the

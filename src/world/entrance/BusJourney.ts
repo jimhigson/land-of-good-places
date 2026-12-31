@@ -1327,9 +1327,9 @@ export class BusJourney {
     }
 
     target.add(
-      makeInstanced(`${name}-trunks`, FOLIAGE_GEOMETRY.trunk, foliageMaterial(0.95), trunk, true),
-      makeInstanced(`${name}-canopies`, FOLIAGE_GEOMETRY.round, foliageMaterial(0.85), round, true),
-      makeInstanced(`${name}-cones`, FOLIAGE_GEOMETRY.cone, foliageMaterial(0.85), cone, true),
+      makeInstanced(`${name}-trunks`, FOLIAGE_GEOMETRY.trunk, foliageMaterial('bark'), trunk, true),
+      makeInstanced(`${name}-canopies`, FOLIAGE_GEOMETRY.round, foliageMaterial('leaves'), round, true),
+      makeInstanced(`${name}-cones`, FOLIAGE_GEOMETRY.cone, foliageMaterial('needles'), cone, true),
     );
   }
 

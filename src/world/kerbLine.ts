@@ -150,6 +150,18 @@ export function kerbRuns(paving: readonly (readonly [Plan, Plan, Plan])[], stops
   return joined(lengths).flatMap((line) => measured(line.points, line.closed)).filter((run) => run.long >= SHORTEST);
 }
 
+/** Where one length gives over to the next: its end, or where the two of them would cross if that is a little further on. */
+function corner([a, b]: readonly [Plan, Plan], next: readonly [Plan, Plan] | undefined): Plan {
+  if (!next) return b;
+  const [c, d] = next;
+  const [dx, dz, ex, ez] = [b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]];
+  const across = dx * ez - dz * ex;
+  if (Math.abs(across) < 0.2 * Math.hypot(dx, dz) * Math.hypot(ex, ez)) return b;
+  const t = ((c[0] - a[0]) * ez - (c[1] - a[1]) * ex) / across;
+  const meet: Plan = [a[0] + dx * t, a[1] + dz * t];
+  return Math.hypot(meet[0] - b[0], meet[1] - b[1]) < 2 * JOINS && Math.hypot(meet[0] - c[0], meet[1] - c[1]) < 2 * JOINS ? meet : b;
+}
+
 /** End to end into lines, in the order they run. */
 function joined(lengths: readonly [Plan, Plan][]): { points: Plan[]; closed: boolean }[] {
   const starts = new Squares<number>();
@@ -173,7 +185,7 @@ function joined(lengths: readonly [Plan, Plan][]): { points: Plan[]; closed: boo
     let i = first;
     while (i !== -1 && !done[i]) {
       done[i] = 1;
-      points.push(lengths[i]![1]);
+      points.push(corner(lengths[i]!, lengths[next[i]!]));
       i = next[i]!;
     }
     lines.push({ points, closed: i === first });

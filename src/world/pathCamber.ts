@@ -42,6 +42,8 @@ export interface Camber {
   rise(x: number, z: number): number;
   /** How far what feet meet stands over the ground: on the paving, or on the slope up to it over the kerb. */
   underfoot(x: number, z: number, on: 'paving' | 'kerb'): number;
+  /** How far in from the outside of the paving, metres: less than nothing off it. `pathGraph.ts`'s `distanceToPath`, for asking of every corner drawn. */
+  within(x: number, z: number): number;
 }
 
 const CELL = 4;
@@ -135,14 +137,17 @@ export function camberOf(samples: readonly PathSample[], discs: readonly PavedDi
     const all = [...beside, ...crowns(true).map((crown) => Math.min(crown, under))].sort((one, other) => other - one);
     return Math.min(PATH_CROWN_MOST, all.reduce(meet)) * clearOf(x, z, false);
   };
+  const within = (x: number, z: number): number => {
+    let most = -Infinity;
+    for (const length of paths.at(x, z)) most = Math.max(most, length.b.halfWidth - offLength(length, alongLength(length, x, z), x, z));
+    for (const disc of paved.at(x, z)) most = Math.max(most, disc.radius - Math.hypot(x - disc.x, z - disc.z));
+    return most;
+  };
   const underfoot = (x: number, z: number, on: 'paving' | 'kerb'): number => {
     const clear = clearOf(x, z, true);
     if (on === 'paving') return PATH_SURFACE_LIFT * clear + rise(x, z);
-    let past = Infinity;
-    for (const length of paths.at(x, z)) past = Math.min(past, offLength(length, alongLength(length, x, z), x, z) - length.b.halfWidth);
-    for (const disc of paved.at(x, z)) past = Math.min(past, Math.hypot(x - disc.x, z - disc.z) - disc.radius);
-    const up = 1 - past / PATH_KERB_OVERHANG;
+    const up = 1 + within(x, z) / PATH_KERB_OVERHANG;
     return PATH_SURFACE_LIFT * Math.max(0, Math.min(1, up)) * clear;
   };
-  return { rise, underfoot };
+  return { rise, underfoot, within };
 }
