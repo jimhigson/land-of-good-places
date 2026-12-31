@@ -4083,6 +4083,37 @@ export const NOTHING_TOLD: PathsTold = { leftOut: new Set(), ledRound: new Map()
 let pathsTold = NOTHING_TOLD;
 
 /**
+ * **Ways to try first, by path**: an earlier park's own, when that park is laid
+ * out again and is to stay the park it is (`scripts/lib/replayedPlan.mts`). A
+ * place to start from and no more: each is asked all that any way is, and where
+ * it will not do another is looked for. No seed's own search has any.
+ */
+let waysToTryFirst: ReadonlyMap<string, readonly (readonly [number, number])[]> = new Map();
+export function tryWaysFirst(ways: typeof waysToTryFirst): void {
+  waysToTryFirst = ways;
+}
+
+/** The way to try first to a spot, from the network as it is laid now; null where there is none, or it would not do. */
+function wayToTryFirst(name: string, laid: readonly RouteDefinition[], to: readonly [number, number], width: number): (readonly [number, number])[] | null {
+  const kept = waysToTryFirst.get(name);
+  // The avenue is drawn from the gate in.
+  const way = name === 'gate-approach' && kept ? [...kept].reverse() : kept;
+  const [first, last] = [way?.[0], way?.at(-1)];
+  if (!way || !first || !last || pathsTold.ledRound.has(name) || Math.hypot(last[0] - to[0], last[1] - to[1]) > 0.05) return null;
+  // It began on another path's middle, which may since have been laid a little to one side.
+  let from: readonly [number, number] | null = null;
+  let off = width / 2;
+  for (const route of laid) {
+    const at = nearestPointOnRoute(route, first[0], first[1]);
+    const away = at ? Math.hypot(at[0] - first[0], at[1] - first[1]) : Infinity;
+    if (at && away < off) [from, off] = [at, away];
+  }
+  if (!from) return null;
+  const whole = [from, ...way.slice(1)];
+  return spurStands(whole, width) ? onTheSlant(name, whole, width, laid) : null;
+}
+
+/**
  * Stitch the authored corridor onto a solved tail, dropping the seam's own
  * dead end.
  *
@@ -4148,7 +4179,8 @@ export function* pathGraphSearch(told: PathsTold = NOTHING_TOLD): Generator<numb
   // ring's paving by whatever way there is, as every spur is.
   const avenue = [...gateApproach.points].reverse();
   const slanted = spurStands(avenue, GATE_APPROACH_WIDTH) ? onTheSlant('gate-approach', avenue, GATE_APPROACH_WIDTH, [ring]) : null;
-  if (slanted) gateApproach.points = slanted.reverse();
+  const known = wayToTryFirst('gate-approach', [ring], avenue.at(-1)!, GATE_APPROACH_WIDTH);
+  if (known ?? slanted) gateApproach.points = (known ?? slanted)!.reverse();
   else {
     yield (progress += 1);
     const mouth = gateCorridorMouthCandidates().at(-1) as readonly [number, number];
@@ -4424,6 +4456,11 @@ export function* pathGraphSearch(told: PathsTold = NOTHING_TOLD): Generator<numb
       const whole = [...routed, ...past];
       const shuns = pathsTold.ledRound.get(name);
       if (SPUR_STRETCH > 0 && !shuns) return commitRouteOffBridges(name, whole, width);
+      const known = wayToTryFirst(name, network(), whole.at(-1)!, width);
+      if (known) {
+        restoreLatticeState(beforeStreets);
+        return known;
+      }
       if (!shuns) {
         const kept = keepRouteOffBridges(whole, width);
         const slanted = spurStands(kept, width) ? onTheSlant(name, kept, width, network()) : null;
@@ -4631,8 +4668,12 @@ export function* pathGraphSearch(told: PathsTold = NOTHING_TOLD): Generator<numb
     // As every other spur: one that would not stand as drawn gives way to the way round, where there is one.
     const shuns = pathsTold.ledRound.get(`spur-${id}`);
     const kept = keepRouteOffBridges(points, SPUR_WIDTH);
-    const slanted = !shuns && spurStands(kept, SPUR_WIDTH) ? onTheSlant(`spur-${id}`, kept, SPUR_WIDTH, network()) : null;
-    if (slanted) points = slanted;
+    const known = wayToTryFirst(`spur-${id}`, network(), stand, SPUR_WIDTH);
+    const slanted = !known && !shuns && spurStands(kept, SPUR_WIDTH) ? onTheSlant(`spur-${id}`, kept, SPUR_WIDTH, network()) : null;
+    if (known) {
+      restoreLatticeState(beforeStreets);
+      points = known;
+    } else if (slanted) points = slanted;
     else {
       const round = wayRoundToAnyRoute(`spur-${id}`, network(), stationLead, [approach, stand], SPUR_WIDTH, shuns);
       if (round) {
@@ -5289,7 +5330,7 @@ function chooseConnector(
         `than a lattice-honest ${latticeHonestWalk.toFixed(1)} m — trying the continuous router first`,
     );
   }
-  type Decision = { readonly kind: 'lattice'; readonly plan: StreetPlan } | { readonly kind: 'routeLeg' | 'sameSide' };
+  type Decision = { readonly kind: 'lattice'; readonly plan: StreetPlan } | { readonly kind: 'routeLeg' | 'sameSide' } | { readonly kind: 'known'; readonly points: readonly (readonly [number, number])[] };
   const continuous: Decision = { kind: straight > 10 ? 'routeLeg' : 'sameSide' };
   const primary: Decision[] = latticePlan
     ? latticePlanIsTheLongWay
@@ -5305,7 +5346,10 @@ function chooseConnector(
   // plan (asked for even on a short pair) and the short leg are all tried in
   // turn. A park whose first decision is accepted is untouched — these are
   // only ever reached after a refusal.
+  const known = waysToTryFirst.get(name);
+  const isAt = (at: readonly [number, number] | undefined, end: ConnectorEnd): boolean => at !== undefined && Math.hypot(at[0] - end.x, at[1] - end.z) < 0.05;
   const alternatives = function* (): Generator<Decision> {
+    if (known && isAt(known[0], a) && isAt(known.at(-1), b)) yield { kind: 'known', points: known };
     yield* primary;
     if (!primary.some((d) => d.kind === 'routeLeg')) yield { kind: 'routeLeg' };
     if (!primary.some((d) => d.kind === 'lattice')) {
@@ -5315,7 +5359,7 @@ function chooseConnector(
     if (!primary.some((d) => d.kind === 'sameSide')) yield { kind: 'sameSide' };
   };
   const pointsFor = (decision: Decision): (readonly [number, number])[] =>
-    keepRouteOffBridges(
+    decision.kind === 'known' ? [...decision.points] : keepRouteOffBridges(
       [
         ...(leadA.length ? [[a.x, a.z] as [number, number]] : []),
         ...(decision.kind === 'lattice'
@@ -6339,12 +6383,12 @@ function onTheSlant(name: string, way: readonly (readonly [number, number])[], w
   const stands = (points: readonly (readonly [number, number])[]): boolean =>
     (spurStands(points, width) || (wasOffTheLattice && spurFault(points, width) === 'off lattice')) && routeClearsSolids(points, width) && illegible(points) <= wasIllegible;
   /** The way with its corners `first` to `last` made one slanted run, or null where that will not do. */
-  const asOneRun = (points: readonly (readonly [number, number])[], first: number, last: number): (readonly [number, number])[] | null => {
+  const asOneRun = (points: readonly (readonly [number, number])[], first: number, last: number, eases: readonly number[]): (readonly [number, number])[] | null => {
     const [before, from, to, after] = [points[first - 1]!, points[first]!, points[last]!, points[last + 1]!];
     // One that comes back the way it went is a way round something, not a step aside.
     if ((from[0] - before[0]) * (after[0] - to[0]) + (from[1] - before[1]) * (after[1] - to[1]) < 0) return null;
     if (points.slice(first, last + 1).some(([x, z]) => Math.hypot(x - PLAZA.x, z - PLAZA.z) < ringRadius + SQUARE_ROUND_THE_STATUE)) return null;
-    for (const ease of STEP_EASES) {
+    for (const ease of eases) {
       const start = towards(from, before, Math.min(ease, between(before, from) * 0.45));
       const end = towards(to, after, Math.min(ease, between(to, after) * 0.45));
       const replaced = [start, ...points.slice(first, last + 1), end];
@@ -6356,19 +6400,26 @@ function onTheSlant(name: string, way: readonly (readonly [number, number])[], w
     }
     return null;
   };
-  let points = [...way];
-  for (let first = 1; first < points.length - 2; first += 1) {
-    let last = first;
-    while (last < points.length - 2 && isStep(points[last]!, points[last + 1]!)) last += 1;
-    for (; last > first; last -= 1) {
-      const now = asOneRun(points, first, last);
-      if (!now) continue;
-      points = now;
-      first += 1;
-      break;
+  // A run begun early may leave no room for the next flight's, so a way that
+  // still steps aside is tried with shorter run-ins before it is given up.
+  for (let from = 0; STEP_EASES[from]! > 0; from += 1) {
+    const eases = STEP_EASES.slice(from);
+    let points = [...way];
+    for (let first = 1; first < points.length - 2; first += 1) {
+      let last = first;
+      while (last < points.length - 2 && isStep(points[last]!, points[last + 1]!)) last += 1;
+      for (; last > first; last -= 1) {
+        const now = asOneRun(points, first, last, eases);
+        if (!now) continue;
+        points = now;
+        first += 1;
+        break;
+      }
     }
+    if (illegible(points) === 0 && !stepsAsideForNothing(name, points, width, laid)) return points;
+    if (DEBUG_WAY_ROUND) console.log(`[slant] ${name}, run-ins from ${eases[0]}: ${illegible(points)} illegible, steps: ${stepsAsideForNothing(name, points, width, laid)} ${JSON.stringify(points.map(([x, z]) => [Math.round(x * 10) / 10, Math.round(z * 10) / 10]))}`);
   }
-  return illegible(points) > 0 || stepsAsideForNothing(name, points, width, laid) ? null : points;
+  return null;
 }
 
 /** Would a way laid among `laid` have a step in it that nothing calls for? */
