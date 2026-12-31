@@ -216,7 +216,7 @@ export function fishSnack(): { readonly food: Food; readonly paint: MeshToonMate
   held.computeBoundingBox();
   const { min, max } = held.boundingBox!;
   held.translate(0, -min.y, 0);
-  const tall = max.y - min.y;
+  const tall = max.y - min.y; // flat-ok: the fish's own shape
   snack = {
     food: { stages: [held, null], bites: [{ at: [0, tall * 0.94, 0.02], from: [0, 0.4, 1] }], size: SIZE, lift: 0, left: false },
     paint: markShared(toonMaterial(0xffffff, { vertexColors: true })),
