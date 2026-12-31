@@ -21,7 +21,7 @@ import { entranceRoadStations, type RoadStation } from './entrance/roadRoute';
 import { ROAD_HALF_WIDTH, ROAD_TILE_METRES } from './entrance/road';
 import { PLANET_CENTRE_WORLD_Y, PLANET_RADIUS } from './geo';
 import { PARK_SEED } from './parkManifest';
-import { terrainHeight } from './terrain';
+import { groundRadiusAt, terrainHeight } from './terrain';
 
 /**
  * **Where the cat bus's road goes once it has left the park's ground** — the
@@ -91,12 +91,13 @@ const WANDER_KNOTS = [0, 0.12, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 1] as co
 /** The most a knot wanders round the ball, radians. */
 const WANDER_THETA = (7 * Math.PI) / 180;
 /**
- * How much sooner than it need the road turns away from the park at its two
- * ends, metres further out where that tells most, a try at a time: where a
- * tail ends still heading in a little, the plain turn away came nearer the
- * wall than the tail's own end, and no wander could mend it, being none there.
+ * How sharply the road turns away from the park where it leaves its two tails,
+ * a try at a time: one over the radius of that bend, metres. A tail may end
+ * still heading in a little, the ground climbing under it, and the plain turn
+ * away then came nearer the wall than the tail's own end; no wander could mend
+ * it, there being none there.
  */
-const TURNS_AWAY = [0, 5, 10, 15] as const;
+const TURNS_AWAY = [0, 1 / 120, 1 / 80, 1 / 60] as const;
 /** Over how much of the road from each end, as a share of the bearing it covers: as far as there is no wander. */
 const TURNS_AWAY_OVER = 0.12;
 /** Tries before giving up; the last is the plain route with no wander. */
@@ -243,11 +244,13 @@ function planFarRoad(): FarRoadRoute {
       if (k === 0 || k === WANDER_KNOTS.length - 1) return 0;
       return ((wander[k + 1] as number) - (wander[k - 1] as number)) / ((WANDER_KNOTS[k + 1] as number) - (WANDER_KNOTS[k - 1] as number));
     });
-    // No height, slope or bend of its own at the join, nor where it ends.
-    const sooner = (TURNS_AWAY[attempt % TURNS_AWAY.length] as number) / PLANET_RADIUS;
+    // No height or slope of its own at the join, nor where it ends.
+    const bend = TURNS_AWAY[attempt % TURNS_AWAY.length] as number;
     const away = (t: number): number => {
       const u = Math.min(t, 1 - t) / TURNS_AWAY_OVER;
-      return u <= 0 || u >= 1 ? 0 : sooner * (4 * u * (1 - u)) ** 3;
+      if (u >= 1) return 0;
+      const metres = u * TURNS_AWAY_OVER * Math.abs(span) * PLANET_RADIUS * Math.sin(t < 0.5 ? pa.theta : pb.theta);
+      return ((bend * metres * metres) / 2 / PLANET_RADIUS) * (1 - u) ** 3;
     };
     const theta = (t: number): number => plainTheta(t) + hermite(WANDER_KNOTS, wander, slopes, t) + away(t);
     const route = sampleRoute(theta, startBearing, span, a, b, attempt);
@@ -401,8 +404,7 @@ function routeFoul(route: FarRoadRoute, stations: readonly RoadStation[]): strin
     const s = along[k] as number;
     if (s < JOIN_SKIP || length - s < JOIN_SKIP) continue;
     if ((centres[k * 3 + 1] as number) <= 0) continue;
-    const x = centres[k * 3] as number;
-    const z = centres[k * 3 + 2] as number;
+    const [x, z] = planOf(centres, k);
     for (const station of stations) {
       const gap = Math.hypot(station.x - x, station.z - z);
       if (gap < 2 * ROAD_HALF_WIDTH + ROAD_GAP) {
@@ -419,10 +421,25 @@ function routeFoul(route: FarRoadRoute, stations: readonly RoadStation[]): strin
   return null;
 }
 
+/**
+ * Where a row lies in plan, **on the ground it is laid on** (`farRoad.ts`), not
+ * on the bare ball: 140 m out, 3 m of dip or hill under it is 1.7 m of plan.
+ * Meaningful on the park's hemisphere; past {@link NEAR_THE_PARK} the ball's own does.
+ */
+function planOf(centres: Float64Array, k: number): readonly [number, number] {
+  const [x, y, z] = [centres[k * 3] as number, centres[k * 3 + 1] as number, centres[k * 3 + 2] as number];
+  if (y <= 0 || Math.hypot(x, z) > PARK_BOUNDARY.maxRadius + NEAR_THE_PARK) return [x, z];
+  let share = 1;
+  for (let pass = 0; pass < 6; pass += 1) share = groundRadiusAt(x * share, z * share) / PLANET_RADIUS;
+  return [x * share, z * share];
+}
+
+/** How far past the park's furthest wall a row's own ground is asked for, metres: well past the bus's road. */
+const NEAR_THE_PARK = 45;
+
 /** A row's distance outside the park's wall, in plan — meaningful on the park's hemisphere. */
 function outsetOf(centres: Float64Array, k: number): number {
-  const x = centres[k * 3] as number;
-  const z = centres[k * 3 + 2] as number;
+  const [x, z] = planOf(centres, k);
   return Math.hypot(x, z) - edgeRadiusAt(PARK_BOUNDARY, Math.atan2(z, x));
 }
 
