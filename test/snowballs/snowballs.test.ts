@@ -292,13 +292,14 @@ describe('throwing it', () => {
   });
 
   it('hits her too, when the child she hit throws one back straight, and takes nothing away from her', () => {
-    let [child] = gather(1);
-    world.snowballs.scoop();
-    step(1);
-    // One who has set off for a ride in that second only laughs and walks on.
-    if (!free(child!)) [child] = gather(1);
     const hits = world.snowballs.hitsOnHer;
-    throwOne([child!]);
+    // One who has set off for a ride by the time it lands only laughs and walks on: then another.
+    let [child] = gather(1);
+    for (let i = 0; i < 4; i += 1) {
+      throwOne([child!]);
+      if (step(1, () => fighters().includes(child!))) break;
+      [child] = gather(1);
+    }
     const facing = player.facing;
     const { x, z } = player.position;
     expect(world.snowballs.hitsOnHer).toBe(hits);
