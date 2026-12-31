@@ -113,6 +113,8 @@ export interface ShelfCubbySpec {
   readonly found: boolean;
   /** Worn, held or following her: its frame and plate are pink. */
   readonly inUse: boolean;
+  /** Found since she last looked: it says "New!" over its space. */
+  readonly fresh: boolean;
 }
 
 /** One section's bookcase. */
@@ -383,7 +385,10 @@ export class DexShelfView {
     if (flash) this.flash(cubby);
   }
 
-  /** Draws this cubby empty while its thing is out of it — flying home in the collect reveal — or every cubby full with `null`. */
+  /** The new things she has had the whole of on the screen. */
+  readonly looked = new Set<string>();
+
+  /** Draws this cubby empty while its thing is out of it — flying home from `DexReveal`'s look at it — or every cubby full with `null`. */
   hold(id: string | null): void {
     this.heldId = id;
   }
@@ -425,7 +430,7 @@ export class DexShelfView {
   }
 
   /**
-   * Where the collect reveal (`DexReveal`) should draw a thing so it lands
+   * Where `DexReveal` should draw a thing so it lands
    * exactly where — and the size — this cubby draws it: the square the reveal's
    * own square-on camera would need, centred on where this camera sees the
    * thing stand. `null` while the cubby is not laid out.
@@ -520,7 +525,8 @@ export class DexShelfView {
           words: plate.words,
           plateStrength: strength,
           shelf: this.specs[cubby.layout.section]?.title ?? '',
-          extras: section ? section.painted.quads.length - 1 - section.painted.plates.size : 0,
+          extras: section ? section.painted.quads.length - 1 - section.painted.plates.size - (this.specs[cubby.layout.section]?.cubbies.filter((one) => one.fresh).length ?? 0) : 0,
+          fresh: cubby.spec.fresh,
         };
       },
       plateStrengthIf: (id, found) => {
@@ -597,6 +603,7 @@ export class DexShelfView {
       const visible = cell.y + cell.h > viewTop && cell.y < viewBottom;
       cubby.slot.visible = visible;
       if (!visible) continue;
+      if (cubby.spec.fresh && cell.y >= scrollTop && cell.y + cell.h <= scrollTop + this.height) this.looked.add(cubby.spec.id);
       const held = cubby.spec.id === this.heldId;
       if (secretIsEmoji(cubby.spec.thing)) {
         const emoji = this.emojis.get(cubby.modelKey);
@@ -856,7 +863,7 @@ export class DexShelfView {
         picture,
         glyph: spec.glyph,
         tally: spec.tally,
-        cubbies: spec.cubbies.map(({ id, found, inUse }) => ({ id, found, inUse })),
+        cubbies: spec.cubbies,
       },
       { unit: this.unit, dpr: this.dpr, family: this.family },
     );
@@ -1136,8 +1143,10 @@ export interface ShelfProbe {
     words: string;
     plateStrength: number;
     shelf: string;
-    /** Anything painted on its section besides the heading and the name plates: nothing should be. */
+    /** Anything painted on its section besides the heading, the name plates and each "New!": nothing should be. */
     extras: number;
+    /** It says "New!". */
+    fresh: boolean;
   } | null;
   /**
    * The same reading off the same section painted again with this thing
@@ -1291,6 +1300,7 @@ function sameShelf(a: readonly ShelfSectionSpec[], b: readonly ShelfSectionSpec[
         cubby.label === them.label &&
         cubby.found === them.found &&
         cubby.inUse === them.inUse &&
+        cubby.fresh === them.fresh &&
         shelfThingId(cubby.thing) === shelfThingId(them.thing)
       );
     });

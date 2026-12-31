@@ -32,14 +32,14 @@ import { notToon } from '../art/style/notToon';
 
 /**
  * **One space on the Cute-o-dex shelf, and the thing standing in it** — the
- * measurements and the fit that the shelf (`DexShelfView`) and the collect
- * reveal (`DexReveal`) share, so a thing flying home lands exactly the size and
+ * measurements and the fit that the shelf (`DexShelfView`) and a look at one
+ * thing up front (`DexReveal`) share, so a thing flying home lands exactly the size and
  * the turn its space then draws it at.
  *
  * A cubby is measured in its own units: the opening is 1 × 1, its bottom edge
  * at the origin, the front at z = 0 and the inside running back to
  * {@link CUBBY_DEPTH}. The shelf stands each one where its space is and scales
- * it to the space's size; the reveal draws one alone.
+ * it to the space's size; `DexReveal` draws one alone.
  *
  * Kept apart from `DexShelfView` because that is loaded only when the book is
  * first opened, and the reveal is not.

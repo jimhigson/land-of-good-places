@@ -268,6 +268,8 @@ export interface CuteThing {
   placement: CutePlacement;
   /** Seen at least once — a Cute-o-dex silhouette becomes a full entry. */
   discovered: boolean;
+  /** Found, and not looked at in the Cute-o-dex yet: it says "New!" there. */
+  fresh?: true;
 }
 
 /**

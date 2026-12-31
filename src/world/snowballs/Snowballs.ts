@@ -89,8 +89,6 @@ const ON_A_WALL = 5;
 /** Seconds she smiles after being hit. */
 const SMILES_FOR = 1.8;
 const GIGGLE_GAP = 2.2;
-/** A child she has hit is seen laughing this long, seconds, before the Cute-o-dex opens with the secret. */
-const SECRET_AFTER = 2;
 export const SNOWBALL_SECRET = 'secret.snowball';
 
 const MOST_DRAWN = 40 + MOST_IN_THE_AIR + MOST_BITS + MOST_LEFT;
@@ -185,8 +183,6 @@ export class Snowballs implements CrowdSnowballs {
   private sinceHerThrow = Infinity;
   private started = false;
   private sinceGiggle = Infinity;
-  /** Seconds until the secret of her first hit is hers: see {@link SECRET_AFTER}. */
-  private tellsIn = Infinity;
   /** Seconds more that the children stood round her for `/snowballs` wait for her. */
   private gathers = 0;
 
@@ -419,8 +415,6 @@ export class Snowballs implements CrowdSnowballs {
     this.sinceHerThrow += dt;
     this.sinceGiggle += dt;
     this.gathers -= dt;
-    this.tellsIn -= dt;
-    if (this.tellsIn <= 0) this.tell();
     if (this.sinceHerThrow >= DIES_DOWN) this.started = false;
     if (dt > 0) {
       for (const person of this.people) this.work(person, dt);
@@ -429,14 +423,8 @@ export class Snowballs implements CrowdSnowballs {
     this.draw(dt);
   }
 
-  private tell(): void {
-    this.tellsIn = Infinity;
-    discoverSecret(SNOWBALL_SECRET);
-  }
-
   /** While the park is not drawn: whatever there was of a fight is over. */
   passUnseen(): void {
-    if (this.tellsIn < Infinity) this.tell();
     if (this.sinceHerThrow === Infinity && !this.mesh.visible && !this.her?.arm.taken) return;
     this.sinceHerThrow = Infinity;
     this.started = false;
@@ -562,7 +550,7 @@ export class Snowballs implements CrowdSnowballs {
     if (by !== this.her) return;
     this.started = true;
     this.gathers = 0;
-    if (this.tellsIn === Infinity) this.tellsIn = SECRET_AFTER;
+    discoverSecret(SNOWBALL_SECRET);
   }
 
   private leave(on: Person | null, place: Matrix4, lasts: number): void {

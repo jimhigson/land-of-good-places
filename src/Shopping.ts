@@ -91,8 +91,7 @@ export class Shopping implements GameSystem {
 
   /**
    * True while an egg is hatching in the panel or a treat is being eaten —
-   * moments of their own that the Cute-o-dex's reveal waits for rather than
-   * covering (the munch would freeze under its pause).
+   * moments of their own, which a selfie does not interrupt.
    */
   get busy(): boolean {
     return this.world.building.shops.openStall?.busy || (this.uiOpen && this.panel.isRevealing) || this.player.eating.active;
@@ -312,8 +311,8 @@ export class Shopping implements GameSystem {
 
     // Any egg hatches — the mall's surprise egg, the Reptile House's snake
     // egg — into one of its own shop's prizes. Bought before the hatch is put
-    // up, in the same breath: the Cute-o-dex's reveal of it waits while the
-    // panel is revealing (`busy`), so it is still a surprise until the crack.
+    // up, in the same breath: its picture flies to the Cute-o-dex once the
+    // panel is closed, so it is still a surprise until the crack.
     const prize = eggPrize(gameStore.get().inventory.length, item.shopId);
     gameStore.buy(specFor(prize));
     this.panel.showSurprise(item, prize, () => playSurpriseChime());

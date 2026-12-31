@@ -476,9 +476,8 @@ type DeepLink =
    * `?page=selfie` opens it at that page: a category of `SECTIONS`.
    *
    * `?collect=toy.teddy` collects that thing (or several, comma-separated)
-   * once the park is up, the ordinary way, instead of opening the shelf — so
-   * the collect reveal, the thing big and then flying into its space, can be
-   * seen without hunting for one. Named twice, the second shows nothing
+   * once the park is up, the ordinary way, instead of opening the shelf: its
+   * picture flies to the Cute-o-dex's button. Named twice, the second shows nothing
    * (Jim, 25 Dec 2026). Ids are the book's: a catalogue id,
    * `flower.<colour>`, a secret's id or `book.<id>`.
    *
@@ -1162,7 +1161,7 @@ function grantDebugPets(search: string): void {
   // line. Past the catalogue's length that stops adding, which is the honest
   // answer: there are only so many different companions to own. Quietly, as
   // the showcase stocks: a link that hands her pets is setting a scene, not
-  // her asking them, so no Cute-o-dex reveal is queued for each.
+  // her asking them, so none flies to the Cute-o-dex.
   gameStore.quietly(() => {
     for (let i = 0; i < wanted; i += 1) {
       const spec = companions[i % companions.length];
@@ -1251,7 +1250,7 @@ function grantDebugPet(search: string): void {
   const found = specs.flatMap(({ spec }) => (spec === null ? [] : [spec]));
   if (found.length === 0) return;
   makeSessionUnsavable();
-  // Quietly, like `?pets=`: setting a scene, not a find to reveal.
+  // Quietly, like `?pets=`: setting a scene, not a find.
   gameStore.quietly(() => {
     for (const spec of found) gameStore.givePetOnce(spec);
   });
@@ -1417,7 +1416,7 @@ const DEX_SHOWCASE: readonly string[] = [
  */
 function grantDexShowcase(all: boolean, except: readonly string[]): void {
   makeSessionUnsavable();
-  // Stocking the shelf is not finding anything: no reveal for any of it.
+  // Stocking the shelf is not finding anything: nothing flies.
   gameStore.quietly(() => stockDexShowcase(all, except));
 }
 
@@ -1452,7 +1451,7 @@ function stockDexShowcase(all: boolean, except: readonly string[]): void {
 
 /**
  * `/cute-o-dex?collect=` — collects each id through the door a child would
- * have used, so the Cute-o-dex shows it off exactly as it would in play.
+ * have used, so it flies to the Cute-o-dex exactly as it would in play.
  * Loud about an id it does not know, like the other deep links.
  */
 function collectForDeepLink(ids: readonly string[]): void {
