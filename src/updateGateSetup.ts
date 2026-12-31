@@ -10,10 +10,27 @@ import {
   noteAdopting,
   watchForFirstTouch,
 } from './update-adoption';
-import { startIsHere } from './startIsHere';
 import { isUpdateProgress } from './updateProgress';
 import { startVersionCheck } from './version-check';
+import { ALL_STORED, STORE_THE_REST } from './worker/messages';
 import { writeBeforeUpdateReload } from './updateReload';
+
+/** How often the worker is asked again to store the rest: a browser stops one nobody has talked to for thirty seconds. */
+const STORE_AGAIN_EVERY_MS = 20_000;
+
+/**
+ * **Has the worker store what this page did not ask for**, so that all of the
+ * game opens offline. It does so only while the page wants nothing
+ * (`worker/sw.ts`), so there is no waiting for the park here.
+ */
+function storeTheRest(): void {
+  const ask = (): void => navigator.serviceWorker.controller?.postMessage({ type: STORE_THE_REST });
+  const again = window.setInterval(ask, STORE_AGAIN_EVERY_MS);
+  navigator.serviceWorker.addEventListener('message', ({ data }) => {
+    if ((data as { type?: unknown } | null)?.type === ALL_STORED) window.clearInterval(again);
+  });
+  ask();
+}
 
 /** How the page was opened, as far as updates care. */
 export interface UpdateGateOptions {
@@ -25,9 +42,6 @@ export interface UpdateGateOptions {
    */
   readonly linkUnanswered?: boolean;
 }
-
-/** A first visit whose start never says it is all here (a park that would not open) is stored after this long all the same. */
-const FIRST_STORED_AFTER_AT_MOST_MS = 120_000;
 
 /** What `bootstrap.ts` waits on before it starts a park. */
 export interface UpdateGateSetup {
@@ -167,6 +181,7 @@ export function setupUpdateGate(options: UpdateGateOptions = {}): UpdateGateSetu
     });
     // A page's messages are otherwise kept back until it has finished loading.
     navigator.serviceWorker.startMessages();
+    storeTheRest();
   }
 
   /** `true` once the new build is here; `false` once nothing of it has come for `stillFor`, or after `atMost`. */
@@ -231,7 +246,6 @@ export function setupUpdateGate(options: UpdateGateOptions = {}): UpdateGateSetu
   const takeIt = (): Promise<boolean> => (adopting ??= adopt());
 
   const adopt = async (): Promise<boolean> => {
-    register();
     if (await downloadedInTime()) {
       noteAdopting();
       // Ours, not only the plugin's: the plugin listens for the takeover only
@@ -246,7 +260,7 @@ export function setupUpdateGate(options: UpdateGateOptions = {}): UpdateGateSetu
       // reload can come from the browser as well as from us (`onNeedReload`,
       // `UpdateGate`'s fallback), and her place must already be in the save.
       writeBeforeUpdateReload();
-      await register()(true);
+      await updateSW(true);
       return true;
     }
     console.warn(
@@ -261,7 +275,7 @@ export function setupUpdateGate(options: UpdateGateOptions = {}): UpdateGateSetu
     return false;
   };
 
-  const registerNow = (): ReturnType<typeof registerSW> => registerSW({
+  const updateSW = registerSW({
     // Register now rather than on the window `load` event (workbox's default).
     // "Am I even the right build?" is not a question to ask after every image
     // and font has finished arriving: the sooner the answer comes back, the
@@ -280,17 +294,6 @@ export function setupUpdateGate(options: UpdateGateOptions = {}): UpdateGateSetu
       console.error('Land of Good Places: service worker registration failed.', error);
     },
   });
-  let registered: ReturnType<typeof registerSW> | null = null;
-  const register = (): ReturnType<typeof registerSW> => (registered ??= registerNow());
-  // A first visit has no build stored to be behind, and its worker's first work
-  // is to fetch the whole game: not while she waits for the start of it.
-  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-    void navigator.serviceWorker
-      .getRegistration()
-      .catch(() => undefined)
-      .then((stored) => (stored ? undefined : within(startIsHere, FIRST_STORED_AFTER_AT_MOST_MS)))
-      .then(register);
-  } else register();
   // Exposed for the same reason `window.game` is: this is how the "new version
   // ready" gate gets exercised from the console without waiting for a real
   // deploy. Note that pressing its button really does reload the page.

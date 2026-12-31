@@ -4,7 +4,6 @@ import { DOOR_FRAMES_GLB } from '../art/models/doorFrames';
 import { GLASSES_GLB } from '../art/models/glasses';
 import { HOTEL_SHARED_GLB } from '../art/models/hotelAssets';
 import { REPTILE_CREATURES_GLB } from '../art/models/reptileCreaturesAssets';
-import { sayStartIsHere } from '../startIsHere';
 import { lazyPartsFetching, lazyPartsWanted, type LazyPart } from './LazyPart';
 
 /**
@@ -69,9 +68,9 @@ export async function fetchQuietly(parts: readonly LazyPart<unknown>[], againAft
 
 let started = false;
 
-/** Once the start has everything it waits for: the rest, and then the service worker's turn. */
+/** Once the start has everything it waits for: the rest. */
 export function fetchTheRest(): void {
   if (started) return;
   started = true;
-  void fetchQuietly(LATER_PARTS).then(sayStartIsHere);
+  void fetchQuietly(LATER_PARTS);
 }

@@ -267,6 +267,8 @@ interface Server {
   otherInstead: ((path: string) => string | null) | null;
   /** Every request for the held path that arrived while it was held. */
   readonly heldRequests: number[];
+  /** How often each path was answered with a file, not a "you have it". */
+  readonly given: Map<string, number>;
   release(): void;
   releaseToo(): void;
   close(): Promise<void>;
@@ -284,6 +286,7 @@ async function startServer(initialRoot: string): Promise<Server> {
     pageInstead: null,
     otherInstead: null,
     heldRequests: [],
+    given: new Map(),
     release() {
       state.hold = null;
       for (const answer of parked.splice(0)) answer();
@@ -328,6 +331,7 @@ async function startServer(initialRoot: string): Promise<Server> {
         res.writeHead(304, headers).end();
         return;
       }
+      state.given.set(url.pathname, (state.given.get(url.pathname) ?? 0) + 1);
       res.writeHead(200, headers);
       fs.createReadStream(file).pipe(res);
     };
@@ -516,6 +520,7 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     return `/assets/${file}`;
   };
   const wrong = {
+    'the worker itself': '/sw.js',
     'its park file': `/${parkFileName(SUPPORTED_PARK_SEEDS[0] ?? 0)}`,
     "the models' script": named('models-'),
     "the game's script": named('Game-'),
@@ -575,9 +580,72 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     while ((opened() === 1 + WAITS_S.length || (await settled(page)) !== 'open') && Date.now() < until) await page.waitForTimeout(250);
     assert((await settled(page)) === 'open', '1. every file is right again, and she is still at the card: it stopped trying');
   });
-  await visit('the page given for a script while the worker stores the game', async (page, opened) => {
+  await visit('each file comes once, then none, and she opens it with no connection', async (page) => {
+    server.given.clear();
+    const all = async (): Promise<number> =>
+      page.evaluate(async () => {
+        let kept = 0;
+        for (const name of await caches.keys()) kept += (await (await caches.open(name)).keys()).length;
+        return kept;
+      });
+    // Its list, less the page itself, which it carries.
+    const files = [...fs.readFileSync(path.join(a.dir, 'sw.js'), 'utf8').matchAll(/["'`]?url["'`]?:\s*["'`]/g)].length - 1;
+    assert(files > 200, `1. the worker's list has ${files} files, so storing all of them was not exercised`);
+    await page.goto(PAGE, { waitUntil: 'commit' });
+    assert((await settled(page)) === 'open', '1. a first visit did not open');
+    const until = Date.now() + 120_000;
+    while ((await all()) < files && Date.now() < until) await page.waitForTimeout(500);
+    assert((await all()) === files, `1. two minutes on, the worker has ${await all()} of the ${files} files: she could not open it with no connection`);
+    const often = [...server.given].filter(([asked, times]) => times > 1 && asked !== '/version.txt');
+    assert(often.length === 0, `1. downloaded more than once on a first visit: ${often.map(([asked, times]) => `${asked} x${times}`).join(', ')}`);
+    say(`>>> 1. a first visit: ${files} files stored, ${server.given.size} asked for, each once`);
+
+    server.given.clear();
+    await page.goto(PAGE, { waitUntil: 'commit' });
+    assert((await settled(page)) === 'open', '1. a second visit did not open');
+    await page.waitForTimeout(3000);
+    // Its two questions whether there is a newer build: ours, and the browser's own about the worker.
+    const again = [...server.given.keys()].filter((asked) => asked !== '/version.txt' && asked !== '/sw.js');
+    assert(again.length === 0, `1. downloaded again on a second visit: ${again.join(', ')}`);
+
+    server.dropEvery = '/';
+    await page.goto(PAGE, { waitUntil: 'commit' });
+    const end = await settled(page);
+    server.dropEvery = null;
+    assert(end === 'open', `1. everything is stored, the host is gone, and she has ${end}, not the game`);
+  });
+  // What a browser with them does whose settings refuse them to a page: Chromium with all cookies blocked, and a page that may not even look.
+  const none: Record<string, () => void> = {
+    'has no worker at all': () => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'),
+    'refuses its workers to this page': () => {
+      const refuse = (): Promise<never> => Promise.reject(new DOMException('The user denied permission to use Service Worker.', 'NotSupportedError'));
+      Object.assign(ServiceWorkerContainer.prototype, { register: refuse, getRegistration: refuse, getRegistrations: refuse });
+    },
+    'throws when asked for its workers': () => {
+      Object.defineProperty(Navigator.prototype, 'serviceWorker', {
+        configurable: true,
+        get() {
+          throw new DOMException('Service worker is disabled here.', 'SecurityError');
+        },
+      });
+    },
+  };
+  for (const [what, rig] of Object.entries(none)) {
+    await visit(`a browser that ${what}`, async (page, opened) => {
+      const thrown: string[] = [];
+      page.on('pageerror', (error) => thrown.push(String(error)));
+      await page.addInitScript(rig);
+      server.given.clear();
+      await page.goto(url, { waitUntil: 'commit' });
+      assert((await settled(page)) === 'open', `1. where the browser ${what} the park does not open`);
+      const often = [...server.given].filter(([asked, times]) => times > 1 && asked !== '/version.txt');
+      assert(opened() === 1 && often.length === 0 && !server.given.has('/sw.js') && thrown.length === 0, `1. where the browser ${what}: opened ${opened()} time(s), more than once ${often.map(([asked]) => asked).join(', ') || 'nothing'}, thrown ${thrown.join(' | ') || 'nothing'}`);
+    });
+  }
+  await visit('the page given for a file while the worker stores the rest', async (page, opened) => {
+    const later = named('libraryRoom-', '.glb');
     const kept = (): Promise<{ all: number; pages: string[]; has: boolean }> =>
-      page.evaluate(async (script) => {
+      page.evaluate(async (wanted) => {
         const asked: string[] = [];
         const pages: string[] = [];
         for (const name of await caches.keys()) {
@@ -585,35 +653,42 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
           for (const request of await cache.keys()) {
             const { pathname } = new URL(request.url);
             asked.push(pathname);
-            if (pathname !== '/index.html' && (await (await cache.match(request))?.text())?.startsWith('<!doctype html>')) pages.push(pathname);
+            if ((await (await cache.match(request))?.text())?.startsWith('<!doctype html>')) pages.push(pathname);
           }
         }
-        return { all: asked.length, pages, has: asked.includes(script) };
-      }, file);
-    // Only the worker's own asking is answered wrongly: the page has had it by then.
+        return { all: asked.length, pages, has: asked.includes(wanted) };
+      }, later);
     let asked = 0;
-    server.pageInstead = (each) => each === file && ++asked > 1;
+    server.pageInstead = (each) => each === later && ++asked > 0;
     // As far as the character creator: with no graphics card in here, a drawn park holds up everything asked of its page.
     await page.goto(PAGE, { waitUntil: 'commit' });
     assert((await settled(page)) === 'open', '1. the park did not open though every answer the page itself had was right');
-    const until = Date.now() + 60_000;
-    while (asked < 2 && Date.now() < until) await page.waitForTimeout(250);
-    assert(asked > 1, `1. the worker never asked for ${file}, so storing a wrong answer was not exercised`);
-    await page.waitForTimeout(2000);
+    const until = Date.now() + 120_000;
+    while (asked < 1 && Date.now() < until) await page.waitForTimeout(250);
+    assert(asked > 0, `1. the worker never asked for ${later}, so storing a wrong answer was not exercised`);
+    await page.waitForTimeout(3000);
     const during = await kept();
-    assert(during.pages.length === 0, `1. the worker kept the game's page as ${during.pages.join(', ')}: she gets it on every visit`);
-    // The host is itself again: the next look stores the game whole.
+    assert(during.pages.length === 0 && !during.has, `1. the worker kept the game's page as ${during.pages.join(', ')}: she gets it on every visit`);
+    // The host is itself again: the next look stores what is missing.
     server.pageInstead = null;
     await page.reload({ waitUntil: 'commit' });
-    await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-    const after = await kept();
-    assert(after.has && after.pages.length === 0, `1. with the right answers back, the worker has ${after.all} files, the script ${after.has}, wrong ones ${after.pages.length}`);
+    let after = await kept().catch(() => null);
+    while (!after?.has && Date.now() < until + 60_000) {
+      await page.waitForTimeout(500);
+      after = await kept().catch(() => null);
+    }
+    assert(after?.has === true && after.pages.length === 0, `1. with the right answers back, the worker has ${after?.all} files, the one it lacked ${after?.has}, wrong ones ${after?.pages.length}`);
     // And one kept before there was a digest to refuse it by.
+    // The page is up first: one still starting opens itself again for this one's sake.
+    assert((await settled(page)) === 'open', '1. with the right answers back the park did not open');
     await page.evaluate(async (script) => {
       for (const name of await caches.keys()) {
         const cache = await caches.open(name);
         if (await cache.match(script)) await cache.put(script, new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } }));
       }
+      // WebKit hands a page opened again within a second the script it still has in its
+      // memory, and never asks the worker. A request of another kind puts that out.
+      await fetch(script, { cache: 'no-cache' });
     }, file);
     const before = opened();
     await page.reload({ waitUntil: 'commit' });
@@ -793,7 +868,7 @@ async function runEngine(
     const first = '/assets/InputSystem-';
     const cases = [
       { what: 'a file that never arrives', opens: 1 + WAITS_S.length, rig: () => {} },
-      { what: 'the same with no connection', opens: 1, rig: () => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false }) },
+      { what: 'the same with no connection and no worker', opens: 1, rig: () => (Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false }), Reflect.deleteProperty(Navigator.prototype, 'serviceWorker')) },
       {
         what: 'the same with storage refused',
         opens: 1,
@@ -925,7 +1000,7 @@ async function runEngine(
     // itself again (`index.html`), or nothing of the game ever runs.
     server.drop = '/assets/InputSystem-';
     await page.goto(PAGE, { waitUntil: 'load' });
-    await until(20_000, (r) => r.controller !== 'none' || seen.boots.length > 0);
+    await until(20_000, () => seen.boots.length > 0);
     assert(server.drop === null, '1. no first file was asked for by the name dropped, so a dropped one was not exercised');
     assert(seen.boots.length > 0, '1. one of the first files was dropped once, and her game never started');
     await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));

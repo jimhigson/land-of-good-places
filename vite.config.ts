@@ -10,6 +10,9 @@ import { parkSourceHash } from './scripts/lib/park-source-hash.mjs';
 import { servedParkText } from './scripts/lib/checked-in-parks.mjs';
 import { earlyGamePlugin } from './scripts/lib/earlyGamePlugin.mjs';
 import { modelFilesPlugin } from './scripts/lib/modelFilesPlugin.mjs';
+import { workerFirstPlugin } from './scripts/lib/workerFirstPlugin.mjs';
+import { startPage } from './src/boot/startPage';
+import { OTHER_BUILD, TAKE_THIS_PAGE } from './src/worker/messages';
 import { precacheIntegrity } from './scripts/lib/precacheIntegrity.mjs';
 import { devParksMiddleware } from './scripts/lib/dev-parks.mjs';
 
@@ -435,5 +438,7 @@ export default defineConfig({
         type: 'module',
       },
     }),
+    // Last: it takes every file the others have the page ask for.
+    workerFirstPlugin(`(${startPage.toString()})(${JSON.stringify(TAKE_THIS_PAGE)}, ${JSON.stringify(OTHER_BUILD)})`),
   ],
 });

@@ -181,7 +181,9 @@ async function capture(base: string, scenario: Scenario): Promise<Capture | stri
     args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
   });
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, serviceWorkers: 'block' });
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+    // No worker, so that the page's own requests are seen: it then asks the host itself (`src/boot/startPage.ts`).
+    await context.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'));
     const page = await context.newPage();
     await page.addInitScript({ path: path.join(HERE, 'first-entry-probe.js') });
     await page.goto(base + scenario.url, { waitUntil: 'domcontentloaded' });
