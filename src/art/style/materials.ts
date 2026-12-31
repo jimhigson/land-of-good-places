@@ -385,13 +385,13 @@ export function groundMaterial(colour: number, options: ToonOptions = {}): MeshT
 
 /**
  * **An experiment: the ground outdoors in crisp steps too** (Jim, 31 December 2026). `?ground=` says how:
- * `crisp` (the toys' own four steps), `soft` (those, with a narrow blend at each edge), `steps` (the
+ * `grass` (crisp, the lawn's edges made of blades: `world/bandedGrass.ts`), `grass-bands` (the same, the shadows' edges plain), `crisp` (the toys' own four steps), `soft` (those, with a narrow blend at each edge), `steps` (the
  * ground's own four, which go down with the hour, unblended) or `blended` (as it was).
  */
-type GroundLook = 'crisp' | 'soft' | 'steps' | 'blended';
-const GROUND_LOOKS: readonly GroundLook[] = ['crisp', 'soft', 'steps', 'blended'];
+type GroundLook = 'grass' | 'grass-bands' | 'crisp' | 'soft' | 'steps' | 'blended';
+const GROUND_LOOKS: readonly GroundLook[] = ['grass', 'grass-bands', 'crisp', 'soft', 'steps', 'blended'];
 const askedLook = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? '')).get('ground');
-export const groundLook: GroundLook = GROUND_LOOKS.find((look) => look === askedLook) ?? 'crisp';
+export const groundLook: GroundLook = GROUND_LOOKS.find((look) => look === askedLook) ?? 'grass';
 /** Half as wide as a `soft` edge, in N·L. */
 const SOFT_EDGE = 0.02;
 let outdoorRamp: DataTexture | null = null;
@@ -399,7 +399,7 @@ let outdoorRamp: DataTexture | null = null;
 /** Lawns, hills, paths and gravel outdoors, in the look `?ground=` asks for. */
 export function outdoorGround<T extends MeshToonMaterial>(material: T): T {
   if (groundLook === 'blended') return material;
-  if (groundLook === 'crisp') {
+  if (groundLook === 'crisp' || groundLook === 'grass' || groundLook === 'grass-bands') {
     material.gradientMap = toonRamp();
     return material;
   }

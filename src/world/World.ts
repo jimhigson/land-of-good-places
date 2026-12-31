@@ -28,6 +28,7 @@ import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
+import { blowGrass } from './bandedGrass';
 import { fallingSnow, lyingSnow } from './lyingSnow';
 import type { Snowballs } from './snowballs/Snowballs';
 import type { Snowfall } from './Snowfall';
@@ -1220,6 +1221,7 @@ export class World implements GameSystem {
       !this.parkDrawn,
     );
     lyingSnow.value = this.weather.mix.lying;
+    blowGrass(context.dt);
     fallingSnow.value = this.weather.mix.snow;
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);

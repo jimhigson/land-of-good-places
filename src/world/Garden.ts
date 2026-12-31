@@ -28,6 +28,7 @@ import {
 import { PALETTE } from '../core/palette';
 import { isChristmas } from '../core/season';
 import { snowSettlesOn } from './lyingSnow';
+import { bandsGrass } from './bandedGrass';
 import { mowsLawn } from './mownLawn';
 import { grassTexture, pinkStoneTexture, snowyGrassTexture } from '../core/textures';
 import { HILL_HEIGHT, HILL_WIDTH, LATTICE_HALF, LATTICE_PITCH, wholeBlock } from './hills';
@@ -253,6 +254,7 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
   // At Christmas it is snow from the start, painted so.
   if (!isChristmas()) snowSettlesOn(material, GRASS_TILE_METRES);
   mowsLawn(material, GRASS_TILE_METRES);
+  bandsGrass(material, GRASS_TILE_METRES, isChristmas() ? SNOW : GRASS);
 
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';
