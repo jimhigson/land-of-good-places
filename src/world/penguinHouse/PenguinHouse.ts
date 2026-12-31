@@ -15,6 +15,7 @@ import type { ManagedLabel } from '../../ui/LabelManager';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { BulbPicture } from '../BulbLight';
 import type { OpenAreaPoint } from '../dismount';
+import { PLAYER_RADIUS } from '../../core/constants';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
 import type { KeeperFace } from '../KeeperFaces';
 import type { ParkWater } from '../parkWater/ParkWater';
@@ -26,7 +27,7 @@ import { SPACE_PENGUIN_HOUSE, spaceAt } from '../spaces';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { terrainHeight } from '../terrain';
 import type { WayOut } from '../wayOut';
-import { PENGUIN_ARRIVAL, PENGUIN_BOUNDING_RADIUS, PENGUIN_DOME_Z, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_TOP_Y } from './dimensions';
+import { PENGUIN_ARRIVAL, PENGUIN_BASE_RADIUS, PENGUIN_DOME_Z, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_PORCH_FRONT_Z, PENGUIN_PORCH_HALF_X, PENGUIN_TOP_Y } from './dimensions';
 import type * as HallModule from './hall';
 import type { PenguinHall } from './hall';
 import type { Penguins } from './Penguins';
@@ -134,6 +135,13 @@ export class PenguinHouse implements GameSystem {
     this.physics.ownedBy('penguin house', () => solids.forEach((part) => this.physics.solid(part, 'mesh', 'Penguin House')));
     this.outside = root;
     this.onStood?.();
+  }
+
+  /** Whether she is where the igloo and its tunnel stand, or against them. */
+  private onItsPlace({ position }: Player): boolean {
+    const { x, z } = this.frame.toLocal(position.x, position.y, position.z, this.from);
+    const clear = PLAYER_RADIUS + 0.3;
+    return Math.hypot(x, z - PENGUIN_DOME_Z) < PENGUIN_BASE_RADIUS + clear || (Math.abs(x) < PENGUIN_PORCH_HALF_X + clear && z > PENGUIN_DOME_Z && z < PENGUIN_PORCH_FRONT_Z + clear);
   }
 
   /** Calls `then` once the igloo stands: now, if it does. */
@@ -362,7 +370,7 @@ export class PenguinHouse implements GameSystem {
     if (!player) return;
     const away = Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z);
     // Not round her: if she is stood on its plot, it waits until she has gone by.
-    if (!this.outside && away > PENGUIN_BOUNDING_RADIUS + 1) this.standOutsideUp();
+    if (!this.outside && !this.onItsPlace(player)) this.standOutsideUp();
     if (!this.hall && !this.inside && away < PREFETCH_RADIUS) {
       PENGUIN_ROOM.load().catch(() => {
         // The door asks again.
