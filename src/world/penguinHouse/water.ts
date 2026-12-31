@@ -2,6 +2,7 @@ import { Color, Object3D, Vector3, type Mesh, type MeshToonMaterial } from 'thre
 import { LivePool } from '../parkWater/LivePool';
 import type { SharedUniforms, WaterSurroundings } from '../parkWater/ParkWater';
 import type { Penguins } from './Penguins';
+import { mirrorRime, RIME_FROM } from './rime';
 import { inWater, POOL, POOL_WATER, SHEET, type Spot } from './layout';
 
 /** Round all of the water, metres, in the picture's frame. */
@@ -52,6 +53,7 @@ export class HallWater extends LivePool {
       relief: 1.2,
       gloss: 0.88,
       deep: { tint: [0.47, 0.71, 0.89], contrast: 1.6 },
+      rime: { picture: mirrorRime({ x: MIDDLE.x, z: MIDDLE.z, halfX: (EDGE.right - EDGE.left) / 2, halfZ: (EDGE.front - EDGE.back) / 2 }), ...RIME_FROM, colours: [new Color(0xa9d3ee), new Color(0xd3e6f5)] },
       stir: 0.25,
       sharp: 4,
       most: 150,
