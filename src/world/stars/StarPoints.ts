@@ -69,12 +69,14 @@ export class StarPoints {
   readonly turn = new Matrix3();
   private readonly pixels: IUniform<number> = { value: 800 };
   private readonly strength: IUniform<number>;
-  private warmed = false;
+  /** Drawn once as they are now, so the graphics card is ready for them. */
+  warmed = false;
 
   constructor(sky: Record<string, IUniform>) {
     this.strength = sky.uStarStrength as IUniform<number>;
     const material = notToon('sky', new ShaderMaterial({
-      depthTest: false,
+      // At the far end of the picture, as the sky is.
+      depthTest: true,
       depthWrite: false,
       transparent: true,
       blending: AdditiveBlending,
@@ -117,7 +119,7 @@ export class StarPoints {
           float fromMoon = length((ndc - uMoonPosition / vec2(uAspect, 1.0)) * vec2(uAspect, 1.0));
           light *= mix(1.0, smoothstep(0.08, 0.13, fromMoon), step(0.01, uMoonVisible));
           bool out_ = seen.z <= 1e-4 || light < 0.004;
-          gl_Position = out_ ? vec4(2.0, 2.0, 0.0, 1.0) : vec4(ndc, 0.0, 1.0);
+          gl_Position = out_ ? vec4(2.0, 2.0, 0.0, 1.0) : vec4(ndc, 1.0, 1.0);
           gl_PointSize = max(2.0, starWidth(mag) * uPixels * 0.0013);
           vLight = starColour(mix(${BV_FROM.toFixed(2)}, ${BV_TO.toFixed(2)}, look.y)) * light;
         }
@@ -140,6 +142,7 @@ export class StarPoints {
   fill(stars: StarCatalogue): void {
     this.points.geometry.dispose();
     this.points.geometry = starGeometry(stars);
+    this.warmed = false;
   }
 
   /** Before the sky is drawn, into a picture `pixels` tall: by day there is nothing to draw. */
