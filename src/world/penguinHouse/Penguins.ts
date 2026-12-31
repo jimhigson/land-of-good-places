@@ -562,6 +562,13 @@ export class Penguins {
     const went = Math.hypot(one.x - was.x, one.z - was.z) / dt;
     one.held = pace > 0 && went < pace * 0.3 ? one.held + dt : shy ? one.held + dt : 0;
     if (one.held > GIVES_UP && one.doing === 'walk') this.stand(one, one.rng.range(0.2, 1.2));
+    // Nose to nose in the pool: it turns round and swims somewhere behind it.
+    if (one.held > 1 && one.doing === 'swim') {
+      const places = [0, 1, 2, 3].map(() => ({ x: POOL.x + one.rng.range(-2.6, 2.6), z: POOL.z + one.rng.range(-1.4, 1.4) }));
+      const ahead = (to: Spot): number => ((to.x - one.x) * dx + (to.z - one.z) * dz) / Math.max(1e-4, Math.hypot(to.x - one.x, to.z - one.z));
+      one.way = [places.sort((p, q) => ahead(p) - ahead(q))[0]!];
+      one.held = 0;
+    }
     // Somebody is in the way of its fish: a step to the side, and round.
     if (one.held > 0.5 && one.doing === 'chase') {
       const side = toRoom((-dz / long) * 1.2 * (who(one) % 2 ? 1 : -1), (dx / long) * 1.2 * (who(one) % 2 ? 1 : -1));
