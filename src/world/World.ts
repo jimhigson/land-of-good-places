@@ -92,6 +92,7 @@ import {
 import type { IsoCamera } from '../core/IsoCamera';
 import { KeeperFaces } from './KeeperFaces';
 import type { NpcCharacter } from '../entities/npc/NpcCharacter';
+import { parkAir } from '../entities/npc/together/parkAir';
 import { NpcSystem } from '../entities/npc';
 // Face painting stall (additive — see FacePaintStall.ts's own file-ownership
 // note). Not a mini-game, so it is wired in here rather than through
@@ -821,6 +822,8 @@ export class World implements GameSystem {
       () => this.building.connectors.all,
       this.building.shops.stands,
     );
+    // …and the air over all of it, for the ones who go by jet pack.
+    this.npcs.openAir(parkAir(this, drawnPark.drawn, this.anchorPlots.getGroup('ferrisWheel')));
 
     this.keeperFaces = new KeeperFaces(
       [this.building.shops, this.hotel, this.reptileHouse, this.stalls, this.facePaintStall, this.chipStall],

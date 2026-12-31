@@ -578,20 +578,38 @@ export class Journey {
       pick = others[this.rng.int(0, others.length - 1)] ?? pick;
     }
 
-    this.goal = pick;
-    this.via = pick ? planner.portalToward(space, pick.space) : null;
-    this.pendingPortal = null;
-    this.planned = false;
-    this.replansLeft = REPLAN_ATTEMPTS;
-    this.routeLength = 0;
-    this.routeIndex = 0;
-    this.elapsed = 0;
-    this.sinceProgressCheck = 0;
+    this.headFor(pick, space, planner);
 
     if (pick && this.rng.chance(ANNOUNCE_CHANCE)) {
       this.announcement = announcementFor(pick);
       this.announceRemaining = ANNOUNCE_SECONDS;
     }
+  }
+
+  /** Sets off for one place in particular, from `space`: somewhere of the asker's own choosing. */
+  headFor(goal: Attraction | null, space: SpaceId, planner: RoutePlanner): void {
+    this.forgetPlan();
+    this.goal = goal;
+    this.via = goal ? planner.portalToward(space, goal.space) : null;
+    this.elapsed = 0;
+    this.fromHere();
+  }
+
+  /** Carried some of the way by something else (a jet pack): the rest is planned again, from where she is now. */
+  fromHere(): void {
+    this.forgetPlan();
+    this.pendingPortal = null;
+    this.planned = false;
+    this.replansLeft = REPLAN_ATTEMPTS;
+    this.routeLength = 0;
+    this.routeIndex = 0;
+    this.sinceProgressCheck = 0;
+  }
+
+  /** Where this trip goes next, in the space she is in: the door on the way, or the place itself. */
+  get aim(): { readonly x: number; readonly z: number; readonly y: number } | null {
+    if (this.via) return { x: this.via.nearX, z: this.via.nearZ, y: this.via.nearY };
+    return this.goal;
   }
 
   /** Drops the current trip — an activity has taken the child somewhere else. */

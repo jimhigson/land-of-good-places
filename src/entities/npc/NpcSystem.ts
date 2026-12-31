@@ -46,6 +46,9 @@ import { castleAttractions, gardenAttractions, type Attraction } from './attract
 import type { RouteConnector } from '../../world/NavGrid';
 import type { ShopStand } from '../../world/building/shops/Shops';
 import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
+import { PARK_FLY_CEILING } from '../Player';
+import type { AirMap } from './together/airMap';
+import { Outings, type Outgoer } from './together/outings';
 import { WanderDriver, type ClimberBudget } from './wanderDriver';
 import type { ActivityBudget } from './activities/activity';
 import { MAX_CONCURRENT_BALL_PIT } from './activities/ballPitPlay';
@@ -180,6 +183,14 @@ const NPC_SEED = 20260726;
  * size has its share, rather than a coin flip that could hand a small park none.
  */
 const WHEELCHAIR_EVERY = 10;
+
+/**
+ * How many of the park's children wear a jet pack and fly about instead of
+ * walking (Jim, 30 Dec 2026: *"like about 5%"*), and at least how many: two, so
+ * there is always somebody to fly with, however small the crowd.
+ */
+const JETPACK_SHARE = 0.05;
+const FEWEST_JETPACKS = 2;
 
 /**
  * **A child's personal space**: closer than this and two children step aside
@@ -701,6 +712,9 @@ export class NpcSystem implements GameSystem {
    */
   private player: Player | null = null;
 
+  /** Who is going about with whom, on foot and by jet pack. */
+  readonly outings: Outings;
+
   private readonly camera: IsoCamera;
   private readonly arrivingByBus: number;
 
@@ -768,6 +782,10 @@ export class NpcSystem implements GameSystem {
     // evenly through the slots, starting where this stream says. Its own
     // stream for the same reason as the bags', so it reshuffles nobody else.
     const chairOffset = new Rng(NPC_SEED + 13579).int(0, WHEELCHAIR_EVERY - 1);
+    // Who wears a jet pack, by slot: nobody who comes on the bus, whose pack
+    // would burn through its seat, nor anybody pinned, in a wheelchair, or
+    // with a pet to leave behind. Its own stream again.
+    const flyers = pickFlyers(new Rng(NPC_SEED + 51966), (i) => i >= Math.max(arrivingByBus, PINNED_KIDS.length) && (i + chairOffset) % WHEELCHAIR_EVERY !== 0 && !petOwnerSlots().includes(i));
 
     // If the player named themselves after one of the pinned cast, that one
     // is not in the park — a family request (Jim, 4 August): "if the player
@@ -809,7 +827,7 @@ export class NpcSystem implements GameSystem {
     if (!gardenGrid) throw new Error('NpcSystem: the garden has no NavGrid to stand waypoints on');
     this.graph = new PoiGraph({ grid: gardenGrid, sample: this.planner.groundSampler, saved: true });
 
-    this.kids = new KidCrowd(NPC_COUNT, { wheelchairs: true });
+    this.kids = new KidCrowd(NPC_COUNT, { wheelchairs: true, jetpacks: true });
     this.group.add(this.kids.crowd.group);
 
     const spawnNodes = this.graph.spawnNodes();
@@ -822,6 +840,8 @@ export class NpcSystem implements GameSystem {
     };
     const ballPitBudget: ActivityBudget = { active: 0, max: MAX_CONCURRENT_BALL_PIT };
     const snowballBudget: ActivityBudget = { active: 0, max: MAX_IN_SNOWBALL_FIGHT };
+
+    const outgoers: Outgoer[] = [];
 
     for (let i = 0; i < NPC_COUNT; i += 1) {
       const node = spawnNodes[Math.floor((i / NPC_COUNT) * spawnNodes.length)];
@@ -876,7 +896,7 @@ export class NpcSystem implements GameSystem {
       const avatar: NpcAvatar =
         pinned && needsIndividualModel(pinned)
           ? this.buildIndividualAvatar(pinned, colours, hairStyle, scale, backpack, shoes)
-          : this.kids.spawn(colours, hairStyle, scale, eyeVariant, backpack, shoes, wheelchair);
+          : this.kids.spawn(colours, hairStyle, scale, eyeVariant, backpack, shoes, wheelchair, flyers.has(i));
       // Forces the face variant to match immediately — otherwise a
       // child whose expression never transitions away from the default
       // 'neutral' would never call `setExpression` and a pinned kid's eyes
@@ -916,6 +936,7 @@ export class NpcSystem implements GameSystem {
       character.setWalkPhase(rng.range(0, TAU));
       this.characters.push(character);
       this.crowdChildren.push(character);
+      outgoers.push(this.outgoer(character, driver, flyers.has(i)));
 
       if (pinned?.petItemId) {
         const pet = this.buildPinnedPet(pinned.petItemId, pinned.name);
@@ -959,6 +980,20 @@ export class NpcSystem implements GameSystem {
       this.bubbles.push(bubble);
     }
 
+    this.outings = new Outings({
+      physics,
+      boundary: PARK_BOUNDARY,
+      planner: this.planner,
+      grid: gardenGrid,
+      rng: new Rng(NPC_SEED + 20262),
+      ceiling: PARK_FLY_CEILING,
+      children: outgoers,
+      everybody: this.characters,
+      player: () => (this.player && spaceAt(this.playerPosition.x, this.playerPosition.z) === SPACE_GARDEN ? this.playerPosition : null),
+      elsewhere: (child) => this.elsewhere.has(child) && !child.flying,
+    });
+    for (const one of outgoers) (one.character.driver as WanderDriver).onOutingOver = (outing) => this.outings.over(outing, one);
+
     // --- pets ----------------------------------------------------------------
     const petPrototype = createPetBlob();
     this.pets = new InstancedCrowd(petPrototype.root, PET_COUNT, {
@@ -971,9 +1006,7 @@ export class NpcSystem implements GameSystem {
     this.group.add(this.pets.group);
 
     for (let i = 0; i < PET_COUNT && i < this.characters.length; i += 1) {
-      // Give them to children some way apart in the spawn order, so both pets
-      // are not in the same corner of the park.
-      const owner = this.characters[Math.floor((i * this.characters.length) / PET_COUNT)];
+      const owner = this.characters[petOwnerSlots()[i] ?? 0];
       if (!owner) continue;
       const member = this.pets.spawn();
       const root = member.root;
@@ -1047,6 +1080,28 @@ export class NpcSystem implements GameSystem {
     this.characters.push(character);
   }
 
+  /** The air over the finished park, for the ones with jet packs: until they have it, they walk. */
+  openAir(air: AirMap): void {
+    this.outings.air = air;
+  }
+
+  /** One child as {@link Outings} knows her. */
+  private outgoer(character: NpcCharacter, driver: WanderDriver, jetpack: boolean): Outgoer {
+    return {
+      character,
+      jetpack,
+      free: () =>
+        driver.free &&
+        character.onOwnFeet &&
+        !character.isAirborne &&
+        !this.elsewhere.has(character) &&
+        spaceAt(character.position.x, character.position.z) === SPACE_GARDEN,
+      heading: () => driver.heading,
+      aim: () => driver.aim,
+      set: (outing) => driver.goOut(outing, character),
+    };
+  }
+
   /**
    * Gives the crowd the real player, once it exists — see `World.attachPlayer`
    * and the `player` field's own doc. Lets `update` have a child step aside
@@ -1117,7 +1172,7 @@ export class NpcSystem implements GameSystem {
    */
   *onTheLine(): Iterable<OnTheLine> {
     for (const character of this.characters) {
-      if (onTheTrain(character)) continue;
+      if (onTheTrain(character) || character.flying) continue;
       yield { x: character.position.x, y: character.position.y, z: character.position.z, radius: NPC_RADIUS };
     }
   }
@@ -1173,6 +1228,7 @@ export class NpcSystem implements GameSystem {
     this.updateIndoorVisits(dt);
     this.stepAside();
     this.tellVisitors(dt);
+    if (this.crowdLive) this.outings.update(dt);
 
     // The player's hop is the cue for the giggle-hop. Reading the action rather
     // than the Player keeps this system's only dependency the physics world.
@@ -1283,6 +1339,7 @@ export class NpcSystem implements GameSystem {
    *   its platform. Those owners write her every frame and expect her own
    *   `update` to keep pace with them.
    * - **she is in the air** — a hop or a drop is integrated a frame at a time.
+   *   Not by jet pack: that is steered, like a walk.
    * - **she is talking**, bubble up.
    * - **she is near the player** ({@link EVERY_FRAME_NEAR_PLAYER}), seen or not.
    * - **the camera sees her** big enough to be drawn (`core/tooSmall.ts`), or
@@ -1297,7 +1354,7 @@ export class NpcSystem implements GameSystem {
       character.climbing ||
       character.carried ||
       character.seated ||
-      character.isAirborne ||
+      (character.isAirborne && !character.flying) ||
       character.holdsGround ||
       onTheTrain(character)
     ) {
@@ -1356,7 +1413,7 @@ export class NpcSystem implements GameSystem {
       was.z = at.z;
       if (about) tellVisitor(at.x, at.y, at.z, was.vx, was.vz);
     };
-    this.characters.forEach((character, i) => tell(i, character.position, !character.climbing && !this.elsewhere.has(character) && !onTheTrain(character)));
+    this.characters.forEach((character, i) => tell(i, character.position, !character.climbing && !character.flying && !this.elsewhere.has(character) && !onTheTrain(character)));
     tell(this.characters.length, this.playerPosition, this.player !== null && !this.player.riding);
   }
 
@@ -1528,7 +1585,7 @@ export class NpcSystem implements GameSystem {
     const service = trainService();
     if (!service) return;
     for (const character of this.characters) {
-      if (this.elsewhere.has(character) || onTheTrain(character) || character.climbing || character.scripted || character.seated) {
+      if (this.elsewhere.has(character) || onTheTrain(character) || character.climbing || character.flying || character.scripted || character.seated) {
         this.onLineFor.delete(character);
         continue;
       }
@@ -1781,7 +1838,8 @@ export class NpcSystem implements GameSystem {
       const label = this.labels[i];
       if (!character || !label) continue;
 
-      if (rank >= VISIBLE_LABEL_CAP) {
+      // Too quick to read, up there: her name is over her again once she is down.
+      if (rank >= VISIBLE_LABEL_CAP || character.flying) {
         label.withhold();
         continue;
       }
@@ -1898,7 +1956,8 @@ export class NpcSystem implements GameSystem {
       if (space === SPACE_GARDEN && this.crowdLive) continue;
       // On a ride she is in the air for as long as it holds her, and it holds
       // still while the park is not drawn: nothing will ever land her.
-      if (character.isAirborne && !character.scripted) continue;
+      // Up on a jet pack she holds still where she is, and flies on from there.
+      if (character.isAirborne && !character.scripted && !character.flying) continue;
       // Newly frozen this frame: hand back anything shared before they stop
       // being stepped. A child frozen mid-chat would otherwise hold one of the
       // two chat slots for their whole visit, because the only release lives in
@@ -2094,6 +2153,20 @@ function pickNames(rng: Rng, count: number): string[] {
     if (name) picked.push(name);
   }
   return picked;
+}
+
+/** The slots of the crowd whose child has a pet blob: some way apart, so both are not in the same corner of the park. */
+function petOwnerSlots(): readonly number[] {
+  return Array.from({ length: PET_COUNT }, (_, i) => Math.floor((i * NPC_COUNT) / PET_COUNT));
+}
+
+/** Which slots wear a jet pack, of those who `may`. */
+function pickFlyers(rng: Rng, may: (slot: number) => boolean): ReadonlySet<number> {
+  const slots = Array.from({ length: NPC_COUNT }, (_, i) => i).filter(may);
+  const flyers = new Set<number>();
+  const many = Math.min(slots.length, Math.max(FEWEST_JETPACKS, Math.round(NPC_COUNT * JETPACK_SHARE)));
+  while (flyers.size < many) flyers.add(rng.pick(slots));
+  return flyers;
 }
 
 function pickColours(rng: Rng, index: number): KidColours {

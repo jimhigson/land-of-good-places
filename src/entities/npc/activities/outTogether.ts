@@ -1,0 +1,54 @@
+import type { CharacterIntent, DriverContext } from '../driver';
+import type { NpcCharacter } from '../NpcCharacter';
+import type { Outing } from '../together/outing';
+import type { Activity, ActivityHold, ActivityHost } from './activity';
+
+/**
+ * **Out with somebody, or up on her jet pack**: one child's part in an
+ * {@link Outing}, which says where she goes. `Outings` puts her in one; when
+ * it is over she is her own again, wherever it has brought her.
+ */
+export class OutTogether implements Activity {
+  readonly name = 'outTogether';
+  readonly hold: ActivityHold = 'child';
+  private outing: Outing | null = null;
+  private me: NpcCharacter | null = null;
+  private readonly onOver: (outing: Outing) => void;
+
+  constructor(onOver: (outing: Outing) => void) {
+    this.onOver = onOver;
+  }
+
+  get busy(): boolean {
+    return this.outing !== null;
+  }
+
+  get now(): Outing | null {
+    return this.outing;
+  }
+
+  set(outing: Outing | null, me: NpcCharacter): void {
+    this.outing = outing;
+    this.me = me;
+  }
+
+  /** Taken off to do something else (`WanderDriver.waitHere`). */
+  leave(): void {
+    if (this.me) this.outing?.leave(this.me);
+    this.outing = null;
+  }
+
+  update(host: ActivityHost, _context: DriverContext, intent: CharacterIntent): boolean {
+    const { outing, me } = this;
+    if (!outing || !me) return false;
+    if (outing.phase === 'over' || !outing.members.includes(me)) {
+      this.outing = null;
+      this.onOver(outing);
+      return false;
+    }
+    outing.steer(me, intent);
+    const pleased = outing.aloft || outing.phase === 'talk' || outing.phase === 'up';
+    intent.expression = host.blinking ? 'blink' : pleased ? 'happy' : 'neutral';
+    return true;
+  }
+}

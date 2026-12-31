@@ -19,6 +19,10 @@ import { ChatToPlayer } from './activities/chatToPlayer';
 import { FacePaintVisit } from './activities/facePaintVisit';
 import { BallPitPlay } from './activities/ballPitPlay';
 import { SnowballFight } from './activities/snowballFight';
+import { OutTogether } from './activities/outTogether';
+import type { Outing } from './together/outing';
+import type { NpcCharacter } from './NpcCharacter';
+import type { Attraction } from './attractions';
 import { RoofSlideTrip } from './activities/roofSlideTrip';
 // Chatting: the budget is handed to every driver by `NpcSystem`; the state
 // machine itself lives in `activities/chatToPlayer.ts`.
@@ -175,6 +179,16 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   private readonly ballPit: BallPitPlay;
   private readonly roof: RoofSlideTrip;
   private readonly snowballs: SnowballFight;
+  /** Going somewhere with somebody, or by jet pack: `NpcSystem`'s `Outings` says when. */
+  private readonly together = new OutTogether((outing) => {
+    // She was on her way somewhere before a flight, and has been brought nearer; a walk with somebody was the whole of it.
+    if (outing.byAir && outing.members.length < 2 && this.journey.underway) this.journey.fromHere();
+    else this.journey.abandon();
+    this.pausing = false;
+    this.onOutingOver?.(outing);
+  });
+  /** Told when an outing of hers is over. */
+  onOutingOver: ((outing: Outing) => void) | null = null;
 
   /** Where this child is going, and the route there. The one owner. */
   private readonly journey: Journey;
@@ -264,7 +278,10 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     //
     // The roof goes after the ball pit, which it hands her to in the balls:
     // offered the frame first, the pit picks up her play the frame after.
-    this.activities = [this.bus, this.climb, this.snowballs, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
+    //
+    // An outing goes straight after the climb: nothing else may take a child
+    // who is in the air.
+    this.activities = [this.bus, this.climb, this.together, this.snowballs, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */
@@ -313,6 +330,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
 
   /** Put down somewhere to be met (`NpcSystem.bringToMeet`): stand here and do nothing else, then go on as ever. */
   waitHere(seconds: number): void {
+    this.together.leave();
     this.journey.abandon();
     this.waiting = seconds;
   }
@@ -332,6 +350,31 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
   /** …and its id, which is what `check:npc-dispersal` counts distinct ones of. */
   get destinationId(): string | null {
     return this.journey.destination?.id ?? null;
+  }
+
+  /** Nothing on her mind but wandering: she could go somewhere with somebody. */
+  get free(): boolean {
+    return this.waiting <= 0 && !this.occupied;
+  }
+
+  /** What she is walking to, once she has chosen; `null` while she stands about. */
+  get heading(): Attraction | null {
+    return this.pausing ? null : this.journey.destination;
+  }
+
+  /** …and where that takes her first, in the space she is in. */
+  get aim(): { readonly x: number; readonly z: number; readonly y: number } | null {
+    return this.pausing ? null : this.journey.aim;
+  }
+
+  /** Off with `outing`, as `me`. */
+  goOut(outing: Outing | null, me: NpcCharacter): void {
+    this.together.set(outing, me);
+  }
+
+  /** The outing she is on, if any. */
+  get outing(): Outing | null {
+    return this.together.now;
   }
 
   // The climb's public surface, read by `world/TreeClimbing.ts`. Delegated
@@ -391,7 +434,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // they are standing there waiting for. The announcement is the fallback,
     // so "I'm going to the Hat Shop" goes out through the one bubble path
     // `NpcSystem.updateBubbles` already reads rather than a second one.
-    return this.chat.bubbleText ?? this.journey.bubbleText;
+    return this.chat.bubbleText ?? (this.together.busy ? null : this.journey.bubbleText);
   }
 
   /** The seat this child is in, if any. `ParkTrain` reads this every frame —
