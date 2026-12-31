@@ -90,6 +90,15 @@ const FARTHEST = (140 * Math.PI) / 180;
 const WANDER_KNOTS = [0, 0.12, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 1] as const;
 /** The most a knot wanders round the ball, radians. */
 const WANDER_THETA = (7 * Math.PI) / 180;
+/**
+ * How much sooner than it need the road turns away from the park at its two
+ * ends, metres further out where that tells most, a try at a time: where a
+ * tail ends still heading in a little, the plain turn away came nearer the
+ * wall than the tail's own end, and no wander could mend it, being none there.
+ */
+const TURNS_AWAY = [0, 5, 10, 15] as const;
+/** Over how much of the road from each end, as a share of the bearing it covers: as far as there is no wander. */
+const TURNS_AWAY_OVER = 0.12;
 /** Tries before giving up; the last is the plain route with no wander. */
 const ATTEMPTS = 12;
 /** Samples of the spline, from which the rows are spaced out by arc length. */
@@ -234,7 +243,13 @@ function planFarRoad(): FarRoadRoute {
       if (k === 0 || k === WANDER_KNOTS.length - 1) return 0;
       return ((wander[k + 1] as number) - (wander[k - 1] as number)) / ((WANDER_KNOTS[k + 1] as number) - (WANDER_KNOTS[k - 1] as number));
     });
-    const theta = (t: number): number => plainTheta(t) + hermite(WANDER_KNOTS, wander, slopes, t);
+    // No height, slope or bend of its own at the join, nor where it ends.
+    const sooner = (TURNS_AWAY[attempt % TURNS_AWAY.length] as number) / PLANET_RADIUS;
+    const away = (t: number): number => {
+      const u = Math.min(t, 1 - t) / TURNS_AWAY_OVER;
+      return u <= 0 || u >= 1 ? 0 : sooner * (4 * u * (1 - u)) ** 3;
+    };
+    const theta = (t: number): number => plainTheta(t) + hermite(WANDER_KNOTS, wander, slopes, t) + away(t);
     const route = sampleRoute(theta, startBearing, span, a, b, attempt);
     const foul = routeFoul(route, stations);
     if (!foul) return route;
