@@ -112,7 +112,7 @@ class Lit {
 
 export interface Trial {
   readonly kind: Kind;
-  /** The most any channel of any pixel is brighter with this kind's shadows than without, of 255. */
+  /** The most any pixel is brighter, as an eye has it, with this kind's shadows than without, of 255. */
   readonly brighter: number;
   readonly pixel: string;
   /** How many pixels these shadows darken. */
@@ -125,6 +125,9 @@ const flat = (size: number, colour: Color | number): Mesh => {
   mesh.rotation.x = -Math.PI / 2;
   return mesh;
 };
+
+/** How bright a pixel is to the eye, all its colours together. */
+const brightness = (of: Uint8Array, i: number): number => 0.2126 * of[i]! + 0.7152 * of[i + 1]! + 0.0722 * of[i + 2]!;
 
 /** One made-up corner of the park at night. */
 function corner(seed: number): Trial[] {
@@ -190,9 +193,9 @@ function corner(seed: number): Trial[] {
   return KINDS.filter((kind) => kind !== 'spotlights' || seed % 2).map((kind) => {
     const open = lit.draw(camera, spots, [kind]);
     let brighter = 0, darker = 0, at = 0;
-    for (let i = 0; i < drawn.length; i += 1) {
-      const d = drawn[i]! - open[i]!;
-      if (d > brighter) { brighter = d; at = i - (i % 4); }
+    for (let i = 0; i < drawn.length; i += 4) {
+      const d = brightness(drawn, i) - brightness(open, i);
+      if (d > brighter) { brighter = d; at = i; }
       if (d < -2) darker += 1;
     }
     return { kind, brighter, darker, pixel: `${open.slice(at, at + 3).join('/')} without, ${drawn.slice(at, at + 3).join('/')} with` };

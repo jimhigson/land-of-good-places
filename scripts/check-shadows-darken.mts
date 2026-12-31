@@ -8,7 +8,8 @@
  *
  * In a real browser, with the park's own shaders and lights, made-up corners of
  * the park are drawn with each kind of shadow and without it: no pixel may be
- * brighter with it, in any colour.
+ * brighter with it. That is of all its colours together: a shade has a hue of its
+ * own (`core/oneLight.ts`), so one of the three may go up while the pixel darkens.
  *
  * ```
  * pnpm run check:served-shadows-darken
@@ -24,8 +25,14 @@ import type { Trial } from './lib/shadowsDarkenPage.ts';
 
 const BASE = (process.env.CHECK_SHADOWS_DARKEN_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const CORNERS = 12;
-/** Of 255: two roundings to a whole number. */
-const ROUNDING = 1;
+/**
+ * Of 255. Two roundings to a whole number, and the hue of a shade: its light is nearly white, so where the sun here is far
+ * more coloured than any over the park, a thing of another colour gets a very little more of it. A lamp's next step may
+ * be of another of the lamps' colours, as bright, but not on everything.
+ */
+const MOST = { sun: 6, figures: 2, spotlights: 5 } as const;
+/** Pixels each kind must darken, or it proves nothing: a child's shadow under a lamp is small. */
+const FEWEST = { sun: 2000, figures: 30, spotlights: 2000 } as const;
 
 interface Tools { corner(seed: number): Trial[] }
 
@@ -55,13 +62,13 @@ try {
       if (trial.brighter >= (worst.get(trial.kind)?.brighter ?? -1)) worst.set(trial.kind, trial);
     }
   }
-  for (const kind of ['sun', 'figures', 'spotlights']) {
+  for (const kind of ['sun', 'figures', 'spotlights'] as const) {
     const trial = worst.get(kind);
     const many = darker.get(kind) ?? 0;
-    console.log(`${kind}: ${many} channels darkened; at most ${trial?.brighter}/255 brighter (${trial?.pixel})`);
+    console.log(`${kind}: ${many} pixels darkened; at most ${trial?.brighter.toFixed(1)}/255 brighter (${trial?.pixel})`);
     // No shadows in the picture proves nothing about them.
-    if (!trial || many < 2000) failures.push(`${kind}: only ${many} channels darkened, too few to judge its shadows by`);
-    else if (trial.brighter > ROUNDING) failures.push(`${kind}: a shadow makes a pixel ${trial.brighter}/255 brighter (${trial.pixel})`);
+    if (!trial || many < FEWEST[kind]) failures.push(`${kind}: only ${many} pixels darkened, too few to judge its shadows by`);
+    else if (trial.brighter > MOST[kind]) failures.push(`${kind}: a shadow makes a pixel ${trial.brighter.toFixed(1)}/255 brighter (${trial.pixel})`);
   }
 } finally {
   await browser.close();
