@@ -11,7 +11,9 @@
  * the plan the attempt already solved).
  */
 import type { HeadlessPark } from '../park-harness.mts';
-import { Box3, InstancedMesh, Matrix4, Mesh, Object3D, Raycaster, Vector3 } from 'three';
+import { GettingOff, childBodies } from './gettingOff.mts';
+import { Box3, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
+import { catBusCabin, catBusPanes } from './catBusPieces.mts';
 import {
   ARRIVAL_CONTROL_AT,
   ARRIVAL_DURATION,
@@ -35,8 +37,11 @@ import {
   CAT_BUS_DOOR_DROP,
   CAT_BUS_ROUTE_NUMBER,
   CAT_BUS_SEAT_COUNT,
+  WINDOW_ROWS,
+  catBusPieceAt,
   createCatBus,
 } from '../../src/world/entrance/catBus.ts';
+import { CAT_BUS_STEP, DOOR_SWING } from '../../src/world/entrance/catBusSize.ts';
 import { isBakedFaceMesh } from '../../src/art/style/faces.ts';
 import { ROAD_TILE_METRES } from '../../src/world/entrance/road.ts';
 import {
@@ -68,6 +73,12 @@ import type { FrameContext } from '../../src/core/types.ts';
 import type { Player } from '../../src/entities/Player.ts';
 import type { ClauseKind } from './checkScope.mts';
 
+
+/** The door's swing past which it is as open as it gets. */
+const DOOR_WIDE_OPEN = DOOR_SWING - 0.01;
+
+/** How far a body may be into each, getting off, in metres. */
+const MOST_A_BODY_MAY_TOUCH = { wall: 0.05, seat: 0.05, body: 0.05 } as const;
 
 export interface SimFindings {
   /** The instrument could not measure — a void, never a restart. */
@@ -139,16 +150,14 @@ export async function catBus(
    * The bodywork meshes that carry the tiger-stripe map (#364).
    *
    * Listed by the names `catBus.ts` gives them rather than inferred, so a
-   * *fifth* mapped surface appearing on the bus — a face patch worn in front of
+   * *third* mapped surface appearing on the bus — a face patch worn in front of
    * it, say — is a failure here rather than something quietly absorbed into "the
    * striped bodywork".
    */
   const STRIPED = new Set([
-    'cat-bus-shell-lower',
-    'cat-bus-shell-upper',
-    'cat-bus-back-wall',
+    'cat-bus-coat',
     'cat-bus-door-panel',
-    'cat-bus-roof',
+    'cat-bus-seats',
   ]);
 
   /** The words painted since this was last called, and by whom. */
@@ -179,6 +188,7 @@ export async function catBus(
     riding = false;
     ridePosture: 'seated' | 'reclined' | 'walking' = 'seated';
     scriptedWalk = 0;
+    facing = 0;
     readonly position = new Vector3();
     readonly poses: { x: number; y: number; z: number; posture: string }[] = [];
     /**
@@ -207,8 +217,9 @@ export async function catBus(
       this.scriptedWalk = Math.max(0, speed);
     }
 
-    setRidePose(x: number, y: number, z: number, _facing: number): void {
+    setRidePose(x: number, y: number, z: number, facing: number): void {
       this.position.set(x, y, z);
+      this.facing = facing;
       this.poses.push({ x, y, z, posture: this.ridePosture });
     }
 
@@ -319,42 +330,44 @@ export async function catBus(
     const bus = createCatBus();
     bus.root.updateMatrixWorld(true);
 
-    const glass: Object3D[] = [];
-    const opaque: Box3[] = [];
+    const panes: Vector3[] = [];
+    const opaque: Mesh[] = [];
     bus.root.traverse((object) => {
-      const mesh = object as { isMesh?: boolean; material?: { transparent?: boolean; opacity?: number; side?: number } };
-      if (!mesh.isMesh) return;
-      const material = mesh.material;
-      const seeThrough = material?.transparent === true && (material.opacity ?? 1) < 0.9;
-      if (seeThrough) {
-        glass.push(object);
-        return;
-      }
-      // BackSide meshes are outline shells, not bodywork.
-      if (material?.side === 1) return;
-      opaque.push(new Box3().setFromObject(object));
+      const mesh = object as Mesh;
+      if (!(mesh as Partial<Mesh>).isMesh) return;
+      const material = mesh.material as { transparent?: boolean; opacity?: number };
+      if (material.transparent === true && (material.opacity ?? 1) < 0.9) panes.push(...catBusPanes(mesh));
+      else opaque.push(mesh);
     });
+    // One for each row on her right, each row the door leaves on her left, and the door's own.
+    const wanted = WINDOW_ROWS.right.length + WINDOW_ROWS.left.length + 1;
+    check(panes.length === wanted, `the cat bus has ${panes.length} panes of glass, expected ${wanted}`);
 
-    check(glass.length > 0, 'the cat bus has no glazed windows at all');
-
+    // From the middle of each pane, a hand's length straight in towards the
+    // centre line, against the drawn triangles from both their sides: a wall
+    // looked at from behind is a wall all the same.
     let seeable = 0;
-    for (const pane of glass) {
-      const at = pane.getWorldPosition(new Vector3());
-      // Straight in along x, from just outside this pane towards the centre line.
-      const inward = at.x > 0 ? -1 : 1;
-      // Somewhere the cabin genuinely is: a hand's width past the glass.
-      const probe = new Vector3(at.x + inward * 0.45, at.y, at.z);
-      const blocked = opaque.some((box) => box.containsPoint(probe));
-      if (!blocked) seeable += 1;
+    const ray = new Raycaster();
+    const both = new MeshBasicMaterial({ side: DoubleSide });
+    const bodies = opaque.map((mesh) => {
+      const body = new Mesh(mesh.geometry, both);
+      body.matrixWorld.copy(mesh.matrixWorld);
+      return body;
+    });
+    for (const at of panes) {
+      ray.set(at, new Vector3(-Math.sign(at.x), 0, 0));
+      ray.far = 0.45;
+      if (ray.intersectObjects(bodies, false).length === 0) seeable += 1;
     }
+    both.dispose();
 
     check(
-      seeable === glass.length,
-      `${glass.length - seeable} of ${glass.length} cat bus windows have solid ` +
+      panes.length > 0 && seeable === panes.length,
+      `${panes.length - seeable} of ${panes.length} cat bus windows have solid ` +
         'bodywork immediately behind the glass — they are stickers on a closed ' +
         'box, and nobody can see the children through them',
     );
-    notes.push(`${seeable} of ${glass.length} windows have open cabin behind the glass`);
+    notes.push(`${seeable} of ${panes.length} windows have open cabin behind the glass`);
     bus.dispose();
   }
 
@@ -367,21 +380,12 @@ export async function catBus(
     const bus = createCatBus();
     bus.root.updateMatrixWorld(true);
 
-    // The cabin's own volume, from the two named shell bands. Named on purpose:
-    // an earlier version of this measurement guessed "the largest opaque mesh"
-    // and picked the cat's face, then cheerfully reported every child 10 m out of
-    // place. A measurement that identifies the wrong object is worse than none.
-    const shell = new Box3();
-    shell.makeEmpty();
-    let bands = 0;
-    bus.root.traverse((object) => {
-      if (object.name === 'cat-bus-shell-lower' || object.name === 'cat-bus-shell-upper') {
-        shell.expandByObject(object);
-        bands += 1;
-      }
-    });
-    check(bands === 2, `found ${bands} named cat bus shell bands, expected 2 — the check cannot measure the cabin`);
-    if (bands !== 2) {
+    // The cabin's own volume, from its lining and floor: the walls a child sees
+    // from her seat, found by the names the bus gives them. A measurement that
+    // identifies the wrong object is worse than none.
+    const shell = catBusCabin(bus.root);
+    check(!shell.isEmpty(), 'the cat bus has no lining and floor to be found by name — the check cannot measure the cabin');
+    if (shell.isEmpty()) {
       bus.dispose();
       return;
     }
@@ -567,6 +571,13 @@ export async function catBus(
   const scriptedLastFrame = kids.map((kid) => kid.scripted);
   const letGoAt: string[] = new Array<string>(ARRIVAL_KID_COUNT).fill('never let go');
   const seenInsidePark = new Set<number>();
+  const bodies = childBodies();
+  const gettingOff = new GettingOff((mesh, face) => catBusPieceAt(mesh, face) ?? mesh.name);
+  /** How high her back paw is drawn, where they step on it. */
+  let paw: number | null = null;
+  const inHerChair = new GettingOff((mesh, face) => catBusPieceAt(mesh, face) ?? mesh.name);
+  const chassis = busRoot ? findByName(busRoot, 'chassis') : null;
+  check(chassis !== null, 'the cat bus has no `chassis`, so nobody was watched getting off');
 
   const totalSeconds = ARRIVAL_DURATION + AFTERWARDS_SECONDS;
   const frames = Math.ceil(totalSeconds / DT);
@@ -608,6 +619,24 @@ export async function catBus(
       // shut. That trap already caught one version of this check.
       if (arrival.stillAboard > 0) widestDoorSwing = Math.max(widestDoorSwing, swing);
       doorAtEnd = swing;
+    }
+
+    // --- getting off, against the bus as she is drawn ------------------------
+    if (chassis && doorHinge && !arrival.finished && Math.abs(doorHinge.rotation.y) >= DOOR_WIDE_OPEN) {
+      const people = kids
+        .map((kid, index) => ({ kid, who: `child ${index}`, body: bodies.walking, at: kid.position, facing: kid.facing }))
+        .filter(({ kid }) => kid.scripted);
+      if (gettingOff.looks === 0) {
+        const over = chassis.localToWorld(new Vector3(CAT_BUS_STEP.x, CAT_BUS_STEP.y + 0.5, CAT_BUS_STEP.z));
+        const hit = new Raycaster(over, new Vector3(0, -1, 0), 0, 1).intersectObject(chassis, true)[0]; // flat-ok: half a metre down onto a paw
+        paw = hit ? chassis.worldToLocal(hit.point.clone()).y : null;
+      }
+      gettingOff.look(chassis, [
+        ...people,
+        ...(player.riding ? [{ who: 'she', body: bodies.walking, at: player.position, facing: player.facing }] : []),
+      ]);
+      // She may be in her wheelchair instead, on the same way off.
+      if (player.riding) inHerChair.look(chassis, [...people, { who: 'she, in her wheelchair,', body: bodies.wheelchair, at: player.position, facing: player.facing }]);
     }
 
     // --- the children -------------------------------------------------------
@@ -916,6 +945,22 @@ export async function catBus(
       `only ${busyAfterwards} more were busy with an activity — the rest are present but not alive; ` +
       'the hand-back to the wander driver did not take',
     'decision',
+  );
+
+  // --- 2b. nobody goes through her walls, her seats or each other ------------
+  check(gettingOff.seen.size === ARRIVAL_KID_COUNT + 1, `only ${gettingOff.seen.size} of ${ARRIVAL_KID_COUNT + 1} were watched getting off`);
+  for (const [kind, most] of Object.entries(MOST_A_BODY_MAY_TOUCH) as [keyof typeof MOST_A_BODY_MAY_TOUCH, number][]) {
+    const { deep, what } = gettingOff.worst[kind].deep >= inHerChair.worst[kind].deep ? gettingOff.worst[kind] : inHerChair.worst[kind];
+    check(deep <= most, `getting off the bus, somebody was ${deep.toFixed(2)} m into a ${kind} (${most} m is a hand's brush): ${what}`);
+  }
+  check(
+    paw !== null && Math.abs(paw - CAT_BUS_STEP.y) < 0.06,
+    `they step at ${CAT_BUS_STEP.y} m on her back paw, which is drawn ${paw === null ? 'nowhere under their feet' : `at ${paw.toFixed(2)} m`}`,
+  );
+  notes.push(`in her wheelchair: ${Object.entries(inHerChair.worst).map(([kind, { deep, what }]) => `${kind} ${deep.toFixed(2)} m${what ? ` (${what})` : ''}`).join('; ')}`);
+  notes.push(
+    `getting off, over ${gettingOff.looks} body-frames: ` +
+      Object.entries(gettingOff.worst).map(([kind, { deep, what }]) => `${kind} ${deep.toFixed(2)} m${what ? ` (${what})` : ''}`).join('; '),
   );
 
   // --- 3. they came through the doorway one at a time -----------------------
