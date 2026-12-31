@@ -254,6 +254,14 @@ export const CHAIRS: readonly (Spot & { readonly turn: number })[] = [-3.4, -0.9
   return { x, z, turn: Math.atan2(0.6 - x, -4 - z) };
 });
 
+/**
+ * The stall, on the people's side to the right: the middle of its counter's body,
+ * and which way it looks (from +Z towards +X, radians), out at her and the camera.
+ * It has a place `half` either way along it and `deep` before and behind, and she
+ * stands {@link STALL.front} before its middle.
+ */
+export const STALL = { x: 9.3, z: 6.7, turn: -0.5, half: 1.7, deep: 0.9, front: 1.75 } as const;
+
 // --------------------------------------------------------------- the doorways
 
 /** Which way out of the middle the doorway is, radians in the picture's frame, from +Z towards +X: the room's south. */
