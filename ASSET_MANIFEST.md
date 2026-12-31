@@ -2070,3 +2070,12 @@ Its doors (Jim, 30 December 2026: *"make there be doors where the sky ride goes
 through the castle … and only draw the inside when the doors are open"*) are the same
 file's `door`: planks, two iron straps and a ring, 354 triangles. One shape, four leaves
 in one draw, stretched to whatever holes the track makes (`castleShow/CastleDoors.ts`).
+
+### 76 — Icicles (`src/world/icicles.ts`)
+
+Jim, 31 December 2026: *"also make icicles grow and hang down from the library's
+porch area when snowing"*, and then from the stations' roofs, the arcade's, and the
+platforms she climbs to for a ride. **Sculta**: `art/sculta/icicles.sculta`, one
+cluster of six, no two alike, in one joined mesh of 250 triangles
+(`pnpm run sculpt:icicles`, `icicles.glb`, 12 KB, fetched after the start). The game
+hangs some fifty of them in one draw, each stretched, turned and grown by its matrix.
