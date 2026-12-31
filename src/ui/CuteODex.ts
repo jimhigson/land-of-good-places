@@ -233,7 +233,7 @@ export class CuteODex {
   /** One of her things up front for a look. */
   private reveal: DexReveal | null = null;
   /** What the book says of each thing; it comes with the shelf. */
-  private words: typeof import('./dexWords') | null = null;
+  private words: typeof import('./dexInside') | null = null;
   /** A thing asked for up front before the shelf had arrived. */
   private wantUp: string | null = null;
   /** What is still to fly to the button, oldest first; `fresh` when it is a find. */
@@ -660,11 +660,12 @@ export class CuteODex {
   private ensureShelf(): void {
     if (this.shelf || this.shelfLoading) return;
     this.shelfLoading = true;
-    Promise.all([import('./DexShelfView'), import('./DexReveal'), import('./dexWords')])
-      .then(([{ DexShelfView }, { DexReveal }, words]) => {
+    import('./dexInside')
+      .then((inside) => {
         this.shelfLoading = false;
         if (this.disposed) return;
-        this.words = words;
+        const { DexShelfView, DexReveal } = inside;
+        this.words = inside;
         // Over the card: a press anywhere on it puts the thing back.
         this.reveal = new DexReveal(() => this.putBack());
         this.root.append(this.reveal.root);

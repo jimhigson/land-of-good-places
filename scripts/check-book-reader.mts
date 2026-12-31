@@ -2369,6 +2369,8 @@ async function theBooks(): Promise<void> {
     // Two presses: the first brings the book up front (#1051) — a real click,
     // picked by the shelf's own ray — the second is its "Read it again!" there.
     await page.mouse.click(bookmarkAt.x + bookmarkAt.w / 2, bookmarkAt.y + bookmarkAt.h / 2);
+    // It answers no press in its first 0.35 s (`DexReveal`), so that the one that picked it does not also use it.
+    await page.waitForTimeout(500);
     await page.click('.dex-reveal-use', { timeout: 10_000 }).catch(() => {});
     const again = await page
       .waitForFunction(
@@ -2477,7 +2479,7 @@ async function theBooks(): Promise<void> {
     return { total: entries.length, pill, hasLast: entries.some((entry) => entry.id === lastId) };
   }, bookCollectionId(LAST));
   assert(
-    primed.hasLast && primed.pill.endsWith(`${primed.total - 1} of ${primed.total} found`),
+    primed.hasLast && primed.pill.includes(` ${primed.total - 1} of ${primed.total} found`),
     'the store the check drives is the game\'s own',
     `every entry but ${LAST} found; the dex pill reads "${primed.pill}" of ${primed.total} entries`,
   );
