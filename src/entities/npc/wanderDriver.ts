@@ -271,7 +271,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     this.roof = new RoofSlideTrip({ landed: (host, context) => this.ballPit.startInPit(host, context) });
 
     // Draws nothing until there is a fight.
-    this.snowballs = new SnowballFight(options.snowballBudget, this.chat);
+    this.snowballs = new SnowballFight(options.snowballBudget, this.chat, this.together);
 
     // The order the frame is offered in. Unchanged from the chain of `if`s
     // this replaced — the climb pre-empts everything (see `ActivityHold`), then
@@ -292,9 +292,9 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // The roof goes after the ball pit, which it hands her to in the balls:
     // offered the frame first, the pit picks up her play the frame after.
     //
-    // An outing goes straight after the climb: nothing else may take a child
-    // who is in the air.
-    this.activities = [this.bus, this.climb, this.together, this.snowballs, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
+    // An outing goes before all the rest: nothing else may take a child
+    // who is in the air. A walk with somebody she leaves for a snowball fight.
+    this.activities = [this.bus, this.climb, this.snowballs, this.together, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */
@@ -646,11 +646,17 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     return false;
   }
 
+  /** Doing nothing she would not leave for a snowball fight. */
+  get mayFight(): boolean {
+    return !this.snowballs.busy && !this.othersBusy(this.snowballs);
+  }
+
   /** True if any activity other than `asking` is mid-something. */
   othersBusy(asking: Activity): boolean {
     for (let i = 0; i < this.activities.length; i += 1) {
       const activity = this.activities[i];
       if (!activity || activity === asking) continue;
+      if (activity === this.together && asking === this.snowballs && this.together.onFoot) continue;
       if (activity.busy) return true;
     }
     return false;
