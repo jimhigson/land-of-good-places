@@ -24,11 +24,13 @@ import { StatueLights } from './StatueLights';
 import { woundRuns } from './woundTrees';
 import { FairyBulbs } from './FairyBulbs';
 import { FairyLights } from './FairyLights';
-import { HOUSING_HEIGHT, LampPosts } from './LampPosts';
+import { LampPosts } from './LampPosts';
 import { TreeLights } from './TreeLights';
 import { BulbLight } from './BulbLight';
 import { Footprints } from './Footprints';
+import { blowBreeze } from '../art/style/raggedEdges';
 import { fallingSnow, lyingSnow } from './lyingSnow';
+import { laySnowOnTops, snowSettlesOnTopsOf } from './snowOnTops';
 import type { Snowballs } from './snowballs/Snowballs';
 import type { Snowfall } from './Snowfall';
 import { WEATHER_PART } from './weather/part';
@@ -36,6 +38,9 @@ import type { WeatherShow } from './weather/show';
 import type { Spray } from './weather/sprayBow';
 import type { Weather } from './weather/weather';
 import { isChristmas } from '../core/season';
+import { LAMPS_TAKE } from '../core/oneLight';
+import { castLampShadows, type Figure } from './lampShadows';
+import { clamp } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
 import { Fireflies } from './Fireflies';
 import { AnchorPlots } from './AnchorPlots';
@@ -225,6 +230,9 @@ export class World implements GameSystem {
   readonly treeLights: TreeLights;
   /** The colour both kinds of string throw on what is near them. */
   readonly bulbLight: BulbLight;
+  /** How far the street lamps have come on, 0 to 1, and the time of day that was at: one that has jumped is not waited for. */
+  private lampsOn = 0;
+  private lampsSeen = -1;
   readonly fireflies: Fireflies;
   /** What the weather is (`weather/weather.ts`), and the rain and umbrellas it brings. */
   readonly weather: Weather = new (weatherKit().Weather)();
@@ -688,8 +696,9 @@ export class World implements GameSystem {
     // The network has its last street: drawn now, once. It goes up and over
     // each bridge, rather than a bridge growing its own separate floor (Jim,
     // 2026-08-24): the paving is the same mesh either side of the ramp feet.
-    this.garden.drawPaths();
-    drapePathsOverBridges((x, z) => bridgePavingHeightAt(this.train.bridges, x, z));
+    const bridgeAt = (x: number, z: number): number | null => bridgePavingHeightAt(this.train.bridges, x, z);
+    this.garden.drawPaths({ bridgeAt, crossings: this.train.crossings });
+    drapePathsOverBridges(bridgeAt);
     settlePaths();
     // The big rides' ground, before anything asks where it may stand.
     this.groundClaims.commit('thrillRides', {
@@ -737,15 +746,15 @@ export class World implements GameSystem {
     this.treeLights = new TreeLights(this.scenery.foliageOccluders, this.train.route);
     this.fireflies = new Fireflies(this.scenery, [...this.fairyLights.bulbPoints, ...this.treeLights.bulbPoints]);
     this.fairyBulbs = new FairyBulbs([
-      { points: this.fairyLights.bulbPoints, lights: 'colour and shadows' },
-      { points: this.treeLights.bulbPoints, lights: 'colour and shadows' },
+      { points: this.fairyLights.bulbPoints, lights: true },
+      { points: this.treeLights.bulbPoints, lights: true },
       ...this.treeLights.wound.flatMap(woundRuns),
       ...this.arcade.bulbs,
     ]);
     this.fairyLights.group.add(this.fairyBulbs.group);
     this.statueLights = new StatueLights(this.physics, this.fountain, this.groundClaims);
     this.fairyLights.group.add(this.statueLights.group);
-    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, HOUSING_HEIGHT / 2, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()], this.statueLights.spills);
+    this.bulbLight = new BulbLight(this.fairyBulbs, this.lampPosts.lanterns, [...this.keebHouse.windowLight(), ...this.chipStall.windowLight()], this.statueLights.spills);
 
     // The hot air balloon's launch deck, on open lawn in the park as it now
     // stands — everything solid and everything drawn is here but the crowd,
@@ -813,6 +822,7 @@ export class World implements GameSystem {
     // so it has guests to offer by the time the crowd is made.
     // Every solid is in, and nobody has planned a walk yet.
     this.scenery.clearTightStems();
+    this.garden.walkOnPaths(this.physics);
     // The ball pit's heap, laid clear of every solid: the slide's chute comes
     // in low over it (`BallPit.fitToWorld`). Before the crowd: each child put
     // down steps the engine, and eleven hundred balls still awake took longer
@@ -1031,6 +1041,19 @@ export class World implements GameSystem {
     this.weatherShow.beforeAir(renderer, camera, depth, this.dayNight.keyLight);
   }
 
+  /** Has snow settle on the tops of everything out of doors but the living. Before anything is merged: what is merged keeps it. */
+  letSnowSettle(): void {
+    const bare = new Set<Object3D>([
+      this.npcs.group,
+      this.fountainAxolotl.root,
+      this.snowfall.group,
+      this.footprints.group,
+      this.snowballs.group,
+      ...this.weatherShow.groups,
+    ]);
+    for (const root of this.parkRoots) snowSettlesOnTopsOf(root, bare);
+  }
+
   /** All of the park is put away and stands still, she being above the ferris wheel's clouds: nothing in it moves, and nobody. */
   get parkAway(): boolean {
     return !this.parkShown;
@@ -1097,23 +1120,6 @@ export class World implements GameSystem {
   }
 
   /**
-   * **The two ways the park is lit — by day and by night — for the shader
-   * warm-up** (`boot/shaderWarmup.ts`).
-   *
-   * Every program's key holds the number of lights in the scene, for every
-   * material, lit or not, so the park's materials are two programs each: one
-   * for the frames before dusk and one for the frames after. Only the lamps'
-   * and the fairy lights' real lights change between the two, and they change
-   * together, on one switch (`PARK_LIGHTS_ON_ABOVE`); so a lighting here is
-   * just those lights put on or off for the length of `fn`, and back after.
-   * Asked of the light pools themselves, so a light added to either is in
-   * both lightings without anyone listing it.
-   *
-   * Only meaningful with her in the park — the park's own lights and the sun
-   * are the scene's lights there and nowhere else — which is the only place
-   * `Game` lets the warm-up run.
-   */
-  /**
    * **A ride is lighting the scene its own way** — the Rail Race's headlamps,
    * the ferris wheel's ride, with the park away under the clouds. Every
    * other ride, the cat bus's arrival among them, leaves the park's lights as
@@ -1125,23 +1131,13 @@ export class World implements GameSystem {
     return this.railRace.lightsTheScene || !this.parkShown;
   }
 
+  /**
+   * **The ways the park is lit, for the shader warm-up** (`boot/shaderWarmup.ts`). Every program's key holds the number
+   * of lights in the scene, and that is the same by day and by night: the lamps and the fairy lights are a picture
+   * (`BulbLight`), so there is only the one.
+   */
   parkLightings(): WarmLighting[] {
-    const switched = this.lampPosts.switchedLights;
-    const lighting = (name: string, on: boolean): WarmLighting => ({
-      name,
-      during: (fn) => {
-        const was = switched.map((light) => light.visible);
-        for (const light of switched) light.visible = on;
-        try {
-          fn();
-        } finally {
-          switched.forEach((light, i) => {
-            light.visible = was[i] ?? light.visible;
-          });
-        }
-      },
-    });
-    return [lighting('day', false), lighting('night', true)];
+    return [{ name: 'park', during: (fn) => fn() }];
   }
 
   private her: Player | null = null;
@@ -1151,6 +1147,13 @@ export class World implements GameSystem {
   private *walkingAbout(): Iterable<Readonly<Vector3>> {
     for (const child of this.npcs.children) yield child.position;
     if (this.parade) yield* this.parade.standing();
+  }
+
+  /** Everybody whose shadow a street lamp casts, and their size beside a child's. */
+  private *figures(): Iterable<Figure> {
+    if (this.her) yield { at: this.her.position, size: 1 };
+    for (const child of this.npcs.children) if (child.onOwnFeet) yield { at: child.position, size: 1 };
+    if (this.parade) for (const at of this.parade.standing()) yield { at, size: 0.5 };
   }
 
   /**
@@ -1234,17 +1237,24 @@ export class World implements GameSystem {
       !this.parkDrawn,
     );
     lyingSnow.value = this.weather.mix.lying;
+    blowBreeze(context.dt);
     fallingSnow.value = this.weather.mix.snow;
+    laySnowOnTops(this.parkDrawn ? this.weather.mix.lying : 0);
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
     this.dayNight.update(context);
 
     // Fan the time-of-day out to everything that changes with it. Systems read
     // a plain number rather than subscribing, which keeps the ordering obvious.
     const night = this.dayNight.nightFactor;
-    const eveningGlow = this.dayNight.lightsOn ? night : night * 0.25;
+    // The strings flick on, and the street lamps come on once, over some seconds (`core/oneLight.ts`): by the night's
+    // own factor both jumped from a quarter to all of it in the frame `lightsOn` came.
+    const eveningGlow = this.dayNight.lightsOn || this.dayNight.spaceFactor > 0.5 ? 1 : 0;
+    this.lampsOn = Math.abs(this.dayNight.timeOfDay - this.lampsSeen) > 0.01 ? eveningGlow : clamp(this.lampsOn + (Math.sign(eveningGlow - this.lampsOn) * context.dt) / LAMPS_TAKE, 0, 1);
+    this.lampsSeen = this.dayNight.timeOfDay;
+    this.bulbLight.lamps = this.lampsOn;
+    if (this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], this.her.position, this.figures());
     this.fairyLights.nightFactor = eveningGlow;
-    this.lampPosts.nightFactor = eveningGlow;
-    this.lampPosts.clockNight = Math.min(eveningGlow, this.dayNight.clockNight);
+    this.lampPosts.nightFactor = this.lampsOn;
     this.treeLights.nightFactor = eveningGlow;
     // Fireflies follow the real night rather than the park's lighting-up
     // time — they are not part of the fairy-light rig, they are wildlife.
@@ -1287,9 +1297,9 @@ export class World implements GameSystem {
       this.fairyLights.update(context);
       for (let i = 0; i < this.railRace.platformLamps; i += 1) this.lampPosts.setRaisedShown(i, this.railRace.platformShown);
       this.fairyBulbs.update(eveningGlow, context);
-      this.lampPosts.update(context);
+      this.lampPosts.update();
       this.treeLights.update(context);
-      this.bulbLight.update(eveningGlow, context.playerPosition, context.elapsed);
+      this.bulbLight.update(eveningGlow, context.elapsed);
       this.statueLights.update(eveningGlow, context.playerPosition, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
       this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);

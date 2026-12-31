@@ -598,6 +598,7 @@ export class Game {
       this.camera,
       worldOptions,
     );
+    this.world.letSnowSettle();
     // Everything above is placed: the props that never move again stop being
     // re-derived every frame (`world/parkStatics.ts`, 120 fps plan step 13).
     freezeParkStatics(this.world);

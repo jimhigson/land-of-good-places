@@ -1,10 +1,10 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, type MeshToonMaterial, Vector3 } from 'three';
 import { PATH_KERB_LIFT, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
 import { PALETTE } from '../core/palette';
-import { pathTexture } from '../core/textures';
+import { grainsGround } from './bandedGround';
 import { terrainHeight, terrainNormal, upAt } from './terrain';
 import { LATTICE_PITCH } from './hills';
-import { laidOnGround } from '../core/inkLook';
+import { withoutInk } from '../core/inkLook';
 import { groundMaterial } from '../art/style/materials';
 
 /**
@@ -22,7 +22,7 @@ import { groundMaterial } from '../art/style/materials';
  * like cannot ask it without paying for, and re-ordering, the park's
  * generation. `Entrance.ts` is precisely such a caller and already avoids that
  * module by name (it reads `paving.ts` rather than `pathGraph.ts` for the same
- * reason). This file imports the terrain, the palette and a texture, and solves
+ * reason). This file imports the terrain, and the palette, and solves
  * nothing.
  *
  * The lifts themselves stay in `core/constants.ts`, which already owns them.
@@ -30,13 +30,16 @@ import { groundMaterial } from '../art/style/materials';
 
 /** The sandy walking surface. */
 export function pathSurfaceMaterial(): MeshToonMaterial {
-  return laidOnGround(groundMaterial(0xffffff, { map: pathTexture(1), polygonOffset: -2 }), 'path');
+  return linedPath(grainsGround(groundMaterial(PALETTE.pathSand, { polygonOffset: -2 }), 'path'));
 }
 
-/** The cream border that frames it, drawn a touch lower and a touch wider. */
-export function pathKerbMaterial(): MeshToonMaterial {
-  return laidOnGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 }), 'kerb');
+/** The cream border that frames it, drawn a touch lower and a touch wider. `overgrown` if its `uv` is laid as `addRibbonKerb`'s, 0 at the outer edge: grass can lean over it. */
+export function pathKerbMaterial(overgrown = false): MeshToonMaterial {
+  return linedPath(grainsGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 }), overgrown ? 'verge' : 'kerb'));
 }
+
+/** A black line down a path's side, but not where blades of grass lean over it: the line would run straight through them. */
+const linedPath = (material: MeshToonMaterial): MeshToonMaterial => withoutInk(material, 'ground');
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */
 const SLIVER_WIDTH = 1e-3;
@@ -49,10 +52,14 @@ const GROUND_FOLDS: readonly ((x: number, z: number) => number)[] = [(x) => x, (
  * nobody sees under it. And least for the kerb, which lies nearest the grass
  * and must stay down under the paving that laps it.
  */
-const SHOWS = { brow: 0.015, hollow: 0.05 };
+const SHOWS = { brow: 0.02, hollow: 0.025 };
 export const KERB_SHOWS = { brow: 0.0035, hollow: 0.02 };
 /** A fold this near a corner, metres, is taken to run through it: cut there, all there is between them is a hairline. */
 const AT_A_CORNER = 0.015;
+/** The most a rounded path's outside edge may stand up as a lip, metres: the lawn would show in under it. */
+const EDGE_LIP = 0.012;
+/** Half the step the round's slope is read over, metres. */
+const ROUND_STEP = 0.05;
 /** A triangle no wider than this is a hairline from above, and may be turned along the slope it lies on, metres. */
 const SLIVER = 0.005;
 
@@ -156,8 +163,11 @@ export class GeometryBuilder {
    * The vertices there were keep their numbers and new ones follow; `madeFrom`
    * names, for each new one, a corner of the triangle it was cut out of, and
    * `cutFrom`, for each triangle as it now stands, the one it was.
+   *
+   * `rise` rounds the paving on top of that (`pathCamber.ts`): every vertex
+   * goes up by it, and a side is split where the round would show as a chord.
    */
-  layOnFolds(shows = SHOWS): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
+  layOnFolds(shows = SHOWS, rise?: (x: number, z: number) => number): { readonly madeFrom: readonly number[]; readonly cutFrom: readonly number[] } {
     const whole = this.indices.slice();
     const first = this.vertexCount;
     const madeFrom: number[] = [];
@@ -168,7 +178,9 @@ export class GeometryBuilder {
     for (let i = 0; i < first; i += 1) {
       const [x, y, z] = at(i);
       lift.push(y - terrainHeight(x, z));
+      if (rise) this.positions[i * 3 + 1] = y + rise(x, z);
     }
+    const groundAt = rise ? (x: number, z: number): number => terrainHeight(x, z) + rise(x, z) : terrainHeight;
     // How many triangles have each side: one, and it is a border, where another
     // piece of paving may meet it. Both have to be cut at the same folds, or
     // the lawn shows in specks along the join.
@@ -192,23 +204,31 @@ export class GeometryBuilder {
       let worst = 1;
       let where = -1;
       const border = sides.get(key) === 1;
-      const { brow, hollow } = border ? KERB_SHOWS : shows;
+      const most = border ? KERB_SHOWS : shows;
       const corner = AT_A_CORNER / Math.max(AT_A_CORNER, Math.hypot(bx - ax, bz - az));
+      const look = (t: number): void => {
+        if (t < corner || t > 1 - corner) return;
+        const [x, z] = [ax + (bx - ax) * t, az + (bz - az) * t];
+        const ground = terrainHeight(x, z);
+        const chord = (ah: number, bh: number): number => ah + (bh - ah) * t;
+        // As a share of what shows. A border is the finer judged, by the ground alone: it is as round as what it meets.
+        const share = (up: number, most: typeof SHOWS): number => (up > 0 ? up / most.brow : -up / most.hollow);
+        let off = share(ground + chord(la - ay, lb - by) + (rise?.(x, z) ?? 0), !rise ? most : border ? { brow: shows.brow, hollow: EDGE_LIP } : shows);
+        if (rise && border) off = Math.max(off, share(ground - chord(terrainHeight(ax, az), terrainHeight(bx, bz)), most));
+        if (off > worst) {
+          worst = off;
+          where = t;
+        }
+      };
       for (const across of GROUND_FOLDS) {
         const from = across(ax, az) / LATTICE_PITCH;
         const to = across(bx, bz) / LATTICE_PITCH;
         for (let fold = Math.floor(Math.min(from, to)) + 1; fold < Math.max(from, to); fold += 1) {
-          const t = (fold - from) / (to - from);
-          if (t < corner || t > 1 - corner) continue;
-          const up = terrainHeight(ax + (bx - ax) * t, az + (bz - az) * t) + la + (lb - la) * t - ay - (by - ay) * t;
-          // As a share of what shows.
-          const off = up > 0 ? up / brow : -up / hollow;
-          if (off > worst) {
-            worst = off;
-            where = t;
-          }
+          look((fold - from) / (to - from));
         }
       }
+      // The middle first: a side the round splits is split evenly.
+      if (rise) for (const t of [0.5, 0.25, 0.75]) look(t);
       let split: { vertex: number; off: number } | null = null;
       if (where > 0) {
         const mix = (from: number, to: number): number => from + (to - from) * where;
@@ -220,7 +240,7 @@ export class GeometryBuilder {
         if (border) for (const end of [a, b]) sides.set(`${end},${split.vertex}`, 1);
         this.vertex(
           x,
-          terrainHeight(x, z) + over,
+          groundAt(x, z) + over,
           z,
           mix(this.uvs[a * 2] as number, this.uvs[b * 2] as number),
           mix(this.uvs[a * 2 + 1] as number, this.uvs[b * 2 + 1] as number),
@@ -246,7 +266,7 @@ export class GeometryBuilder {
           // Off its sides by enough that no hairline is left beside it.
           if (Math.min(u, v, 1 - u - v) < 0.02) continue;
           const la = lift[a]!;
-          const up = terrainHeight(x, z) + la + (lift[b]! - la) * u + (lift[c]! - la) * v - (ay + (by - ay) * u + (cy - ay) * v);
+          const up = groundAt(x, z) + la + (lift[b]! - la) * u + (lift[c]! - la) * v - (ay + (by - ay) * u + (cy - ay) * v);
           if (up > worst) [worst, best] = [up, { x, z, u, v }];
         }
       }
@@ -255,7 +275,7 @@ export class GeometryBuilder {
       const mix = (of: (i: number) => number): number => of(a) + (of(b) - of(a)) * u + (of(c) - of(a)) * v;
       const over = mix((i) => lift[i]!);
       const vertex = this.vertexCount;
-      this.vertex(x, terrainHeight(x, z) + over, z, mix((i) => this.uvs[i * 2]!), mix((i) => this.uvs[i * 2 + 1]!));
+      this.vertex(x, groundAt(x, z) + over, z, mix((i) => this.uvs[i * 2]!), mix((i) => this.uvs[i * 2 + 1]!));
       lift.push(over);
       madeFrom.push(a < first ? a : madeFrom[a - first]!);
       return vertex;
@@ -287,7 +307,21 @@ export class GeometryBuilder {
       lay(whole[t] as number, whole[t + 1] as number, whole[t + 2] as number);
       while (cutFrom.length < this.triangleCount) cutFrom.push(t / 3);
     }
+    if (rise) this.leanWith(rise);
     return { madeFrom, cutFrom };
+  }
+
+  /** Turns the normals with the round of the paving, so it catches the light as one. */
+  private leanWith(rise: (x: number, z: number) => number): void {
+    for (let i = 0; i < this.vertexCount; i += 1) {
+      const [x, z] = this.planAt(i);
+      const slope = (dx: number, dz: number): number => (rise(x + dx, z + dz) - rise(x - dx, z - dz)) / (2 * ROUND_STEP);
+      const [east, south] = [slope(ROUND_STEP, 0), slope(0, ROUND_STEP)];
+      if (east === 0 && south === 0) continue;
+      const up = this.normals[i * 3 + 1]!;
+      const normal = this.scratchNormal.set(this.normals[i * 3]! - east * up, up, this.normals[i * 3 + 2]! - south * up).normalize();
+      this.normals.splice(i * 3, 3, normal.x, normal.y, normal.z);
+    }
   }
 
   build(): BufferGeometry {
@@ -875,13 +909,14 @@ export function addRibbonStrip(
   lift: number,
   vAt: (travelled: number) => number,
   highLift = lift,
+  [uLow, uHigh]: readonly [number, number] = [0, 1],
 ): void {
   for (let i = 0; i < stations.length; i += 1) {
     const v = vAt((stations[i] as RibbonStation).travelled);
     const [ax, az] = low[i] as readonly [number, number];
     const [bx, bz] = high[i] as readonly [number, number];
-    builder.vertex(ax, terrainHeight(ax, az) + lift, az, 0, v);
-    builder.vertex(bx, terrainHeight(bx, bz) + highLift, bz, 1, v);
+    builder.vertex(ax, terrainHeight(ax, az) + lift, az, uLow, v);
+    builder.vertex(bx, terrainHeight(bx, bz) + highLift, bz, uHigh, v);
     if (i > 0) {
       const base = builder.vertexCount - 4;
       builder.triangle(base, base + 1, base + 2);

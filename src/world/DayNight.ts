@@ -1228,9 +1228,10 @@ export class DayNight implements GameSystem {
     // The fill sits opposite whichever of the two is actually lighting the
     // park, but still above it: straight opposite would light the ground from
     // underneath and every toy would glow along its bottom edge.
-    const keyDirection = sunStrength >= moonStrength ? this.sunDirection : this.moonDirection;
+    // From the one side to the other over the whole of dusk: in one frame, every step of `core/oneLight.ts` jumped with it.
+    const way = (moonStrength - sunStrength) / Math.max(sunStrength + moonStrength, 1e-6);
     this.fillLight.position
-      .set(-keyDirection.x, 0.55, -keyDirection.z)
+      .set(this.sunDirection.x * way, 0.55, this.sunDirection.z * way)
       .normalize()
       .multiplyScalar(60);
     this.fillLight.color.setHex(look.ambientSky);
@@ -1316,13 +1317,10 @@ export class DayNight implements GameSystem {
     // The moon's light comes from where the bursts are instead, and takes their colour as each one goes.
     // All of it from the light that casts nothing, or every burst would swing the park's shadows round.
     const moonStrength = this.moonLight.intensity;
-    if (this.moonIsKey) {
-      this.keyLight.intensity = 0;
-      this.drawShadows(false);
-    }
-    this.otherLight.position.copy(look.from).multiplyScalar(120);
+    // `core/oneLight.ts` has the bursts brighten the moonlight and no more: from their side, every step jumped with each.
+    this.otherLight.position.copy(this.moonDirection).multiplyScalar(120);
     this.otherLight.color.setHex(PALETTE.moon).lerp(look.glowColour, look.glow * 0.75);
-    this.otherLight.intensity = moonStrength + look.glow * SHOW_LIGHT;
+    this.otherLight.intensity = (this.moonIsKey ? 0 : moonStrength) + look.glow * SHOW_LIGHT;
     this.ambientLight.color.lerp(look.glowColour, look.glow * 0.35);
     this.ambientLight.intensity += look.fill + look.glow * 0.22;
   }

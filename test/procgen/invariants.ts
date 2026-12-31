@@ -2885,6 +2885,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   if (stations.length === 0) return ['the park has no railway station — this measured nothing'];
   const physics = facts.world.physics;
   physics.flush();
+  const paths = ['path-surface', 'path-kerb'].map((name) => facts.world.garden.group.getObjectByName(name) as Mesh);
   // **The floor she walks on is the physics world's** (#891): the platform's
   // solid (`'station platform'`, the deck's and the stripe's boxes, built from
   // the drawn meshes), asked down the same world column the drawn top is read
@@ -3054,8 +3055,8 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
       }
       edgeSamples += 1;
       edgeAsked += 1;
-      // The highest drawn thing under her there: the deck's own leaning side, or the ground.
-      const ground = Math.max(drawnTopAt(boards, q.x, q.z, q.y) ?? -Infinity, terrainHeight(q.x, q.z));
+      // The highest drawn thing under her there: the deck's own leaning side, the path up to it, or the ground.
+      const ground = Math.max(drawnTopAt([...boards, ...paths], q.x, q.z, q.y) ?? -Infinity, terrainHeight(q.x, q.z));
       // The floor a toe over the edge finds: the platform's solid if it carries on past the drawn deck, else the ground.
       const floor = plumbDown(facts, q.x, q.y + 0.3, q.z, (_c, info) => info.what === 'ground' || info.what === 'station platform');
       const air = (floor?.y ?? ground) - ground;

@@ -2,6 +2,7 @@ import { AddEquation, Color, CustomBlending, InstancedBufferAttribute, Instanced
 import { notToon } from '../art/style/notToon';
 import { refreshInstanceBounds } from '../core/tiledInstances';
 import { smoothstep } from '../core/mathUtils';
+import { LAMP_COMES } from '../core/oneLight';
 
 /**
  * **The flare round a lit bulb or lantern: the one owner**, for the fairy
@@ -34,6 +35,8 @@ export interface GlowSize {
   readonly strength: number;
   /** Each breathes in its own time, as a fairy bulb does. */
   readonly twinkles?: boolean;
+  /** Each comes on in its own time, as its pool on the ground does (`LAMP_COMES`). */
+  readonly comes?: boolean;
 }
 
 const BULB: GlowSize = { reach: 1.15, middle: 0.22, front: 0.2, up: 0, strength: 1 };
@@ -50,11 +53,13 @@ export class BulbGlow {
   readonly mesh: InstancedMesh;
   private readonly material: ShaderMaterial;
   private readonly tint = new Color();
+  private readonly comes: boolean;
 
   /** `colour` for lights that are all one colour; without it, each has its own from `own`. */
   constructor(name: string, own: Pick<InstancedMesh, 'instanceMatrix' | 'instanceColor' | 'count'>, look: Partial<GlowSize> = {}, colour?: number) {
     const size = { ...BULB, ...look };
-    this.material = glowMaterial(size);
+    this.comes = size.comes === true;
+    this.material = glowMaterial(size, this.comes);
     this.mesh = new InstancedMesh(new PlaneGeometry(size.reach * 2, size.reach * 2), this.material, 0);
     // The lights' own buffers, not copies: a flare is where its light is, and as bright.
     this.mesh.instanceMatrix = own.instanceMatrix;
@@ -83,7 +88,7 @@ export class BulbGlow {
 
   /** `lit` is the lights' own night factor, 0 to 1. */
   update(lit: number, elapsed = 0): void {
-    const night = GLOW_ON ? smoothstep(FADE_IN, 1, lit) : 0;
+    const night = GLOW_ON ? (this.comes ? lit : smoothstep(FADE_IN, 1, lit)) : 0;
     this.material.uniforms['night']!.value = night;
     this.material.uniforms['seconds']!.value = elapsed;
     this.mesh.visible = night > 0.004;
@@ -95,7 +100,7 @@ export class BulbGlow {
   }
 }
 
-function glowMaterial(size: GlowSize): ShaderMaterial {
+function glowMaterial(size: GlowSize, comes: boolean): ShaderMaterial {
   return notToon('light', new ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -125,6 +130,7 @@ function glowMaterial(size: GlowSize): ShaderMaterial {
       varying vec2 at;
       varying vec3 tint;
       varying float strength, middleSize;
+      ${LAMP_COMES}
       void main() {
         at = position.xy / reach;
         vec4 bulb = modelViewMatrix * vec4(instanceMatrix[3].xyz + normalize(instanceMatrix[1].xyz) * up, 1.0);
@@ -133,7 +139,7 @@ function glowMaterial(size: GlowSize): ShaderMaterial {
         // Its colour at full brightness, and how bright it is now.
         float bright = max(instanceColor.r, max(instanceColor.g, instanceColor.b));
         tint = instanceColor / max(bright, 1e-3);
-        strength = night * bright * most;
+        strength = ${comes ? 'lampComes(night, instanceMatrix[3].xz)' : 'night'} * bright * most;
         if (twinkle > 0.0) strength *= 1.0 - twinkle * (0.5 - 0.5 * sin(seconds * 2.1 + dot(instanceMatrix[3].xyz, vec3(5.3, 2.9, 4.1))) ) * 2.0;
         #ifdef USE_FOG
           strength *= 1.0 - smoothstep(fogNear, fogFar, away);

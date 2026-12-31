@@ -85,7 +85,7 @@ export function arcadeBulbs(frame: BuildingFrame): BulbRun[] {
   return STRINGS.map(({ points, lights }) => ({
     points: along(points, APART).map(({ x, y, z }) => frame.toWorld(x, y, z)),
     size: SIZE,
-    ...(lights ? { lights: 'colour' as const } : {}),
+    ...(lights ? { lights: true as const } : {}),
   }));
 }
 

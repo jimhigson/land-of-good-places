@@ -136,6 +136,8 @@ interface Result {
   /** Dusk or dawn crossings whose lighting never changed within {@link ACROSS_LIMIT_MS}. */
   readonly unswitched: readonly string[];
   readonly lightCounts: readonly number[];
+  /** How many of the two, lamps on and lamps off, the park was drawn in. */
+  readonly lampStates: number;
   /** Whether the boot's own cover was held (a `boot` hold) — what the `skip` boot exists to exercise. */
   readonly bootCoverHeld: boolean;
   readonly errors: readonly string[];
@@ -210,8 +212,8 @@ function startRecording(): number {
     t0: performance.now(),
     programsAtReveal: programs.length,
     lightCounts: new Set<number>(),
-    /** The lights the last frame of the park was drawn with. */
-    lastLights: -1,
+    /** Whether the park's lamps were on in any frame, and off in any. */
+    lampsSeen: new Set<boolean>(),
   };
   (window as unknown as { __noMidwalk: typeof state }).__noMidwalk = state;
   let length = programs.length;
@@ -257,7 +259,7 @@ function startRecording(): number {
         if (o.isLight && o.layers.test(camera.layers)) lights += 1;
       });
       state.lightCounts.add(lights);
-      state.lastLights = lights;
+      state.lampsSeen.add(g.world.dayNight.lightsOn === true);
     }
     return render(scene, camera);
   };
@@ -363,14 +365,14 @@ async function tour(page: Page, phases: readonly string[], stride: number): Prom
    * slow frame, and three a stop made a tour of the park overrun its shard.
    */
   let lastStop = '';
-  const standAt = async (x: number, z: number, i: number, pin: number | null): Promise<number> => {
+  const standAt = async (x: number, z: number, i: number, pin: number | null): Promise<boolean> => {
     const back = await page.evaluate(
       ([px, pz, time]) => {
-        const w = window as unknown as { game: any; __noMidwalk: { lastLights: number } };
+        const w = window as unknown as { game: any };
         const inPark = w.game.world.parkDrawn === true;
         if (time !== null) w.game.world.dayNight.setTimeOfDay(time);
         w.game.enterDebugSpawn(px, pz);
-        return { inPark, lights: w.__noMidwalk.lastLights };
+        return { inPark, lamps: w.game.world.dayNight.lightsOn === true };
       },
       [x, z, pin] as const,
     );
@@ -378,7 +380,7 @@ async function tour(page: Page, phases: readonly string[], stride: number): Prom
     lastStop = `(${x.toFixed(0)}, ${z.toFixed(0)})`;
     await walkAStep(page, i);
     visited += 1;
-    return back.lights;
+    return back.lamps;
   };
   for (const phase of phases) {
     await setPhase(phase);
@@ -400,17 +402,16 @@ async function tour(page: Page, phases: readonly string[], stride: number): Prom
       }
     } else {
       // Across the switch with the clock running, walking from stop to stop
-      // until the park's lighting has changed — the lights the frame is drawn
-      // with, as `startRecording` counts them — and a few stops after.
+      // until the park's lamps have come on or gone out, and a few stops after.
       await clock(phase === 'dusk' ? BEFORE_DUSK : BEFORE_DAWN);
-      const before = await page.evaluate(() => (window as unknown as { __noMidwalk: { lastLights: number } }).__noMidwalk.lastLights);
+      const before = await page.evaluate(() => (window as unknown as { game: any }).game.world.dayNight.lightsOn === true);
       const started = Date.now();
       let after = -1;
       for (let i = 0; after < AFTER_SWITCH_STOPS; i += 1) {
         const [x, z] = where[(i * 7) % where.length]!;
-        const lights = await standAt(x, z, i, null);
+        const lamps = await standAt(x, z, i, null);
         if (after >= 0) after += 1;
-        else if (lights !== before) after = 0;
+        else if (lamps !== before) after = 0;
         if (after < 0 && Date.now() - started > ACROSS_LIMIT_MS) {
           unswitched.push(phase);
           break;
@@ -499,13 +500,14 @@ async function runBoot(boot: Boot): Promise<Result> {
     await sleep(500);
     const end = await page.evaluate(() => {
       const w = window as unknown as {
-        __noMidwalk: { born: Born[]; lightCounts: Set<number> };
+        __noMidwalk: { born: Born[]; lightCounts: Set<number>; lampsSeen: Set<boolean> };
         __firstUse: { firstUses: number; waits: number };
         game: any;
       };
       return {
         born: w.__noMidwalk.born,
         lightCounts: [...w.__noMidwalk.lightCounts].sort((a, b) => a - b),
+        lampStates: w.__noMidwalk.lampsSeen.size,
         firstUses: w.__firstUse.firstUses,
         waits: w.__firstUse.waits,
         programs: w.game.engine.renderer.info.programs.length as number,
@@ -524,6 +526,7 @@ async function runBoot(boot: Boot): Promise<Result> {
       leftThePark: left,
       unswitched,
       lightCounts: end.lightCounts,
+      lampStates: end.lampStates,
       bootCoverHeld: end.bootCoverHeld,
       errors,
     };
@@ -574,14 +577,14 @@ for (const boot of BOOTS as Boot[]) {
   }
   if (result.errors.length > 0) failures.push(`${boot}: page errors: ${result.errors.slice(0, 3).join(' | ')}`);
   if (result.stops < 10) failures.push(`${boot}: only ${result.stops} stops visited — the tour covers nothing, so a pass would say nothing`);
-  if (result.lightCounts.length < 2 && result.phases.some((p) => p === 'dusk' || p === 'night')) {
-    failures.push(`${boot}: the park was only ever drawn under ${result.lightCounts.join('/')} lights — the clock never reached the park's other lighting, so its programs went untested`);
+  if (result.lampStates < 2 && result.phases.some((p) => p === 'dusk' || p === 'night')) {
+    failures.push(`${boot}: the park's lamps never came on or went out while it was drawn, so nothing is known of what that costs`);
   }
   if (boot === 'skip' && !result.bootCoverHeld) {
     failures.push('skip: no boot cover was held — the skip landed after the warm-up was done, so the path this boot exists for went untested');
   }
   if (result.unswitched.length > 0) {
-    failures.push(`${boot}: the park's lighting never changed across ${result.unswitched.join(' and ')} within ${ACROSS_LIMIT_MS / 1000} s — that lighting's programs went untested`);
+    failures.push(`${boot}: the park's lamps never switched across ${result.unswitched.join(' and ')} within ${ACROSS_LIMIT_MS / 1000} s — that lighting's programs went untested`);
   }
   if (result.leftThePark.length > 0) {
     failures.push(`${boot}: she left the park at ${result.leftThePark.slice(0, 4).join(', ')} — a stop is inside a room; move it, the room is gpu:first-entry's`);

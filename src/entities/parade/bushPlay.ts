@@ -93,6 +93,8 @@ export class BushPlay {
   private readonly playing: Playing[] = [];
   private readonly choose = choiceStream('bushes');
   private nextIn = FIRST;
+  /** Has somebody joined this game? Once only: two taking turns to fetch each other never go home. */
+  private joined = false;
   /** For the instruments: how many games there have been, and jumps in and out. */
   games = 0;
   jumps = 0;
@@ -151,6 +153,7 @@ export class BushPlay {
     const member = able[Math.floor(this.choose() * able.length)]!;
     if (bush.leaves < LEAVES_LEAST || !this.join(member, bush, around, taken)) return;
     this.games += 1;
+    this.joined = false;
     this.nextIn = BETWEEN + this.choose() * BETWEEN_MORE;
   }
 
@@ -214,7 +217,7 @@ export class BushPlay {
         one.phase = 'hidden';
         one.wait = 1 + 1.4 * one.choose();
         one.peeps = one.choose() < 0.75 ? 1 : 0;
-        if (this.playing.length === 1 && one.choose() < CHASED) this.chaser(members, around, taken);
+        if (!this.joined && this.playing.length === 1 && one.choose() < CHASED) this.chaser(members, around, taken);
         return;
       case 'hidden':
         if (one.peeps > 0 && one.wait < 0.75) {
@@ -247,7 +250,7 @@ export class BushPlay {
 
   private chaser(members: readonly ParadeMember[], around: Surroundings, taken: Taken): void {
     const { bush } = this;
-    if (bush) members.some((member) => this.able(member) && this.join(member, bush, around, taken));
+    if (bush) this.joined = members.some((member) => this.able(member) && this.join(member, bush, around, taken));
   }
 
   /** Enough: back to her. */

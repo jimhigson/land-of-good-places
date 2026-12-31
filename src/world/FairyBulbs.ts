@@ -14,7 +14,7 @@ export interface BulbRun {
   /** Against a bulb of the strings on the poles; its flare with it. */
   readonly size?: number;
   /** What it does for the things near it (`BulbLight.ts`): nothing, if left out. */
-  readonly lights?: 'colour' | 'colour and shadows';
+  readonly lights?: true;
 }
 
 /** Metres, a bulb's radius. It is a little taller than it is wide, so it reads as a bead. */

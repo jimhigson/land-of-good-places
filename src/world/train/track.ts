@@ -11,9 +11,10 @@ import {
   Vector3,
 } from 'three';
 import { NOT_IN_SHADOW_MAP, withLevels } from '../../core/detail';
+import { grainsGround } from '../bandedGround';
 import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
-import { ballastTexture, woodTexture } from '../../core/textures';
+import { woodTexture } from '../../core/textures';
 import { ART } from '../../art/style/artPalette';
 import { markShared, toonMaterial, groundMaterial } from '../../art/style/materials';
 import { readGlbParts } from '../../art/style/glb';
@@ -74,7 +75,7 @@ import { laidOnGround } from '../../core/inkLook';
  * meet it even where the ground falls away across the track.
  */
 
-/** How many metres of the bed one tile of {@link ballastTexture} covers. */
+/** How many metres of the bed one tile of its pattern covers. */
 const BALLAST_TILE = 0.9;
 
 /** Stones per bay (between one sleeper and the next), over the bed's top and sides. */
@@ -354,7 +355,7 @@ export function buildTrack(route: TrainRoute): Track {
   const iron = new Color(ART.castleIron);
 
   // One material of each, shared by every section.
-  const bedMaterial = laidOnGround(groundMaterial(0xffffff, { map: ballastTexture() }), 'gravel');
+  const bedMaterial = laidOnGround(grainsGround(groundMaterial(PALETTE.stoneGreyMid), 'gravel'), 'gravel');
   const railMaterial = toonMaterial(0xffffff, { vertexColors: true });
   const sleeperMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
   const stoneMaterial = toonMaterial(0xffffff);

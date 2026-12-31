@@ -27,16 +27,16 @@ import {
 } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { isChristmas } from '../core/season';
-import { snowSettlesOn } from './lyingSnow';
+import { bandsLawn } from './bandedGround';
 import { mowsLawn } from './mownLawn';
-import { grassTexture, pinkStoneTexture, snowyGrassTexture } from '../core/textures';
+import { pinkStoneTexture } from '../core/textures';
 import { HILL_HEIGHT, HILL_WIDTH, LATTICE_HALF, LATTICE_PITCH, wholeBlock } from './hills';
 import { GROUND_SPHERE_RADIUS } from './parkSize';
 import { planetRadiusAt, placeOnSphere, terrainDiscColumn, terrainHeight, tiltToSphere, upAt } from './terrain';
 import { FarGround } from './farGround';
 import { cutRoundHole, type GroundMesh } from './groundHole';
 import { BALL_PIT_WALL_FOOT_RADIUS, BALL_PIT_WALL_SIDES, BALL_PIT_X, BALL_PIT_Z } from './building/layout';
-import { buildPaths, layPaths } from './pathGraph';
+import { buildPaths, layPaths, type DrawnPaths, type PathGround } from './pathGraph';
 import type { Physics } from '../physics/Physics';
 import { BOUNDARY_MASONRY_SOLIDS, BOUNDARY_WALL_COLLISION_HALF, BOUNDARY_WALL_OWNER } from './boundary';
 import { parkEdgeLeash } from './parkEdgeLeash';
@@ -85,6 +85,7 @@ export class Garden {
    * and goes with the park without being read as part of it.
    */
   readonly farGround: FarGround;
+  private paths: DrawnPaths | null = null;
 
   constructor(physics: Physics) {
     this.group.name = 'garden';
@@ -106,8 +107,18 @@ export class Garden {
   }
 
   /** Draws the path network, once `World` has added the last street to it: until then it is only laid ({@link layPaths}). */
-  drawPaths(): void {
-    for (const mesh of buildPaths()) this.group.add(mesh);
+  drawPaths(ground?: PathGround): void {
+    this.paths = buildPaths(ground);
+    this.group.add(this.paths.kerb, this.paths.surface);
+  }
+
+  /**
+   * Feet on the paving she sees. Called once everything has been placed: until
+   * then the ground is the lawn, which is what a saved park was laid on.
+   */
+  walkOnPaths(physics: Physics): void {
+    const { kerb, surface, underfoot } = this.paths!;
+    physics.solidPart([surface, kerb], underfoot, 'mesh', 'ground');
   }
 }
 
@@ -249,10 +260,9 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
     rimNormals[segment * 3 + 2] = normal.getZ(vertex);
   }
 
-  const material = withoutInk(groundMaterial(0xffffff, { map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1), vertexColors: true }), 'ground');
-  // At Christmas it is snow from the start, painted so.
-  if (!isChristmas()) snowSettlesOn(material, GRASS_TILE_METRES);
+  const material = withoutInk(groundMaterial(0xffffff, { vertexColors: true }), 'ground');
   mowsLawn(material, GRASS_TILE_METRES);
+  bandsLawn(material, GRASS_TILE_METRES, isChristmas() ? SNOW : GRASS);
 
   const mesh = new Mesh(geometry, material);
   mesh.name = 'terrain';

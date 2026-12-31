@@ -19,14 +19,14 @@ import {
 import { PALETTE } from '../../core/palette';
 import { TAU } from '../../core/mathUtils';
 import { castingFrom, LUMP, sphere } from '../../core/detail';
-import { GLOW, disposeTree, solid, toonMaterial } from '../../art/style/materials';
+import { GLOW, disposeTree, holdSnow, solid, toonMaterial } from '../../art/style/materials';
 import { CAR_COUNT, CAR_KINDS, CAR_PIVOT_Y, carKindAt, type CarKind } from './carPlan';
 import type { Sparks } from '../../art/effects/flyingSparks';
 import { awayAt, barOpen, type Flyer } from './convoy';
 import { FIRE_LEFT_BEHIND, armsOpen, manner, type Manner } from './flight';
 import { createCarSwing, type CarSwing } from './carSwing';
 import { childIn, petIn, type Rider } from './carRiders';
-import { joined, painted, plate, stood } from './paintedShape';
+import { joined, painted, plate, snowed, stood } from './paintedShape';
 import { buildCar } from './spaceCars';
 
 /**
@@ -112,6 +112,8 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
 
   const structure = solid(new Mesh(wheelShape(close), toonMaterial(0xffffff, { vertexColors: true })));
   structure.name = 'wheel-structure';
+  // It turns, so none stays on it.
+  holdSnow(structure.material, 0);
   wheel.add(structure);
 
   const sun = new Mesh(sunShape(), toonMaterial(0xffffff, { vertexColors: true, glow: 0 }));
@@ -155,6 +157,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   // --- the cars ---------------------------------------------------------------------
   const pivot = new Vector3(0, CAR_PIVOT_Y, 0);
   const paint = toonMaterial(0xffffff, { vertexColors: true, side: 2, glow: 0 });
+  holdSnow(paint, 0.8, true);
   const pane = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: 2 });
   pane.forceSinglePass = true;
   const light = toonMaterial(0xffffff, { vertexColors: true, glow: GLOW });
@@ -192,7 +195,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   const plain = taken.filter((car) => !beside.includes(car));
   const seatedAs = (shape: Rider, kinds: readonly CarKind[], label: string): void => {
     const cars = beside.filter((car) => kinds.includes(carKindAt(car)));
-    carry(label, shape.body, paint, cars, shape.seat, true);
+    carry(label, snowed(shape.body, 0), paint, cars, shape.seat, true);
     for (const face of shape.faces) carry(`${label}-face`, face.shape, face.material, cars, shape.seat, false);
   };
   for (const kind of CAR_KINDS) {
@@ -200,12 +203,12 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       const cars = ofKind(near ? beside : plain, kind);
       if (cars.length === 0) continue;
       const shapes = buildCar(kind, near ? 24 : 14);
-      let body = shapes.body;
+      let body = snowed(shapes.body, 1);
       if (!near) {
         // A child is part of its car: no draw of its own but its face.
         const child = childIn(kind, 'the grass');
         const seated = (shape: BufferGeometry): BufferGeometry => shape.clone().translate(child.seat.x, child.seat.y, child.seat.z);
-        body = castingFrom(joined([shapes.body, seated(child.body)]), joined([buildCar(kind, 8, 'the sun').body, seated(roughly(child.body))]));
+        body = castingFrom(joined([body, snowed(seated(child.body), 0)]), joined([buildCar(kind, 8, 'the sun').body, seated(roughly(child.body))]));
       }
       const name = near ? `near-car-${kind}` : `car-${kind}`;
       carry(name, body, paint, cars, null, true);

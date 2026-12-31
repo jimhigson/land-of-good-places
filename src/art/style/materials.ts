@@ -9,6 +9,7 @@ import {
   MeshToonMaterial,
   NearestFilter,
   RedFormat,
+  RGFormat,
   ShaderChunk,
   UnsignedByteType,
   BufferAttribute,
@@ -16,9 +17,11 @@ import {
   type Texture,
 } from 'three';
 import { shadedOnly } from '../../core/inkLook';
+import { teachLight } from '../../core/oneLight';
 import { ART } from './artPalette';
 import { inkFace } from './faceLine';
 import { notToon } from './notToon';
+import { teachSnowTops } from './snowTops';
 
 /**
  * The house material system for Land of Good Places.
@@ -207,33 +210,26 @@ export function toonRamp(): DataTexture {
   return texture;
 }
 
-/** Steps between dark and fully lit on the ground, and how much of each step is blend. */
-const GROUND_STEPS = 4;
-const GROUND_BLEND = 0.7;
-
-let groundRampTexture: DataTexture | null = null;
+const snowyRamps = new Map<number, DataTexture>();
 
 /**
- * The ground's gradient map: the same idea as {@link toonRamp}, with each step
- * melting into the next. It climbs as the light on the ground really does, so
- * the lawn keeps the brightness of the hour, and no edge runs across it.
+ * Lets snow settle on `material` (`snowTops.ts`): `holds` is 1 for what stands
+ * still, under that for what moves, and 0 for none. What it is told first
+ * stays. `hung` is for the big wheel's cars: drawn as one, and each tipped by
+ * itself. Only on what is shaded with the
+ * ordinary {@link toonRamp}: not the ground, water or fur.
  */
-function groundRamp(): DataTexture {
-  if (groundRampTexture) return groundRampTexture;
-  const data = new Uint8Array(128);
-  for (let i = 0; i < data.length; i += 1) {
-    const facing = Math.max(0, ((i + 0.5) / data.length) * 2 - 1) * GROUND_STEPS;
-    const step = Math.floor(facing);
-    const t = Math.min(1, Math.max(0, (facing - step - (1 - GROUND_BLEND) / 2) / GROUND_BLEND));
-    data[i] = Math.round(((step + t * t * (3 - 2 * t)) / GROUND_STEPS) * 255);
+export function holdSnow(material: MeshToonMaterial, holds: number, hung = false): void {
+  if (material.gradientMap !== rampTexture || !rampTexture) return;
+  let ramp = snowyRamps.get(holds);
+  if (!ramp) {
+    const data = Uint8Array.from({ length: TOON_RAMP.length * 2 }, (_, i) => Math.round((i % 2 ? holds : (TOON_RAMP[i >> 1] ?? 1)) * 255));
+    ramp = new DataTexture(data, TOON_RAMP.length, 1, RGFormat, UnsignedByteType);
+    ramp.needsUpdate = true;
+    snowyRamps.set(holds, markShared(ramp));
   }
-  const texture = new DataTexture(data, data.length, 1, RedFormat, UnsignedByteType);
-  texture.minFilter = LinearFilter;
-  texture.magFilter = LinearFilter;
-  texture.generateMipmaps = false;
-  texture.needsUpdate = true;
-  groundRampTexture = markShared(texture);
-  return texture;
+  material.gradientMap = ramp;
+  if (hung) material.defines = { ...material.defines, SNOW_HUNG: '' };
 }
 
 /**
@@ -266,6 +262,7 @@ function teachShaders(): void {
   if (ShaderChunk.emissivemap_fragment.includes('TOON_GLOW')) return;
   ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_LIFT\n\ttotalEmissiveRadiance *= diffuseColor.rgb * diffuseColor.a;\n\tdiffuseColor.a = 1.0;\n#endif';
   ShaderChunk.emissivemap_fragment += '\n#ifdef TOON_GLOW\n\ttotalEmissiveRadiance *= diffuseColor.rgb;\n\tdiffuseColor.rgb *= 1.0 - emissive;\n#endif\n';
+  teachSnowTops();
   const asks = '? getShadow( directionalShadowMap';
   if (!ShaderChunk.lights_fragment_begin.includes(asks)) throw new Error('toonMaterial: three.js no longer asks for the sun’s shadow the same way');
   ShaderChunk.lights_fragment_begin =
@@ -283,6 +280,7 @@ function teachShaders(): void {
 \t\t\tfloat faded = smoothstep( ${SHADOW_FADES_FROM.toFixed(2)}, 1.0, max( fromMiddle.x, max( fromMiddle.y, fromMiddle.z ) ) );
 \t\t\treturn mix( 1.0, shadow, shadowIntensity * ( 1.0 - faded ) );`,
     ) + ShaderChunk.shadowmap_pars_fragment.slice(flat.length);
+  teachLight();
 }
 
 /** three's `copy`, and so its `clone`, leaves `defines` behind. */
@@ -377,10 +375,12 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
   return material;
 }
 
-/** {@link toonMaterial} for lawns, paths, water, glass and wide floors: its steps are blended ({@link groundRamp}). */
+/** {@link toonMaterial} for lawns, paths, water, glass and wide floors. */
 export function groundMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
   const material = toonMaterial(colour, options);
-  material.gradientMap = groundRamp();
+  material.gradientMap = toonRamp();
+  // The snow on the ground is its own (`world/lyingSnow.ts`).
+  holdSnow(material, 0);
   return material;
 }
 
@@ -472,8 +472,8 @@ export function decal<T extends Mesh>(mesh: T): T {
 export function disposeMaterialCache(): void {
   rampTexture?.dispose();
   rampTexture = null;
-  groundRampTexture?.dispose();
-  groundRampTexture = null;
+  for (const ramp of snowyRamps.values()) ramp.dispose();
+  snowyRamps.clear();
   furRampTexture?.dispose();
   furRampTexture = null;
 }
