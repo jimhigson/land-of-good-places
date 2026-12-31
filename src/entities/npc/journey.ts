@@ -562,9 +562,9 @@ export class Journey {
    * *next* place, and because a child who announces a destination they then
    * fail to plan a route to has told the player something untrue.
    */
-  chooseDestination(space: SpaceId, planner: RoutePlanner): void {
+  chooseDestination(space: SpaceId, planner: RoutePlanner, stayingIn = false): void {
     this.forgetPlan();
-    const options = planner.destinationsIn(space);
+    const options = stayingIn ? planner.destinationsIn(space).filter((a) => a.space === space) : planner.destinationsIn(space);
     if (options.length === 0) {
       this.goal = null;
       return;
@@ -610,6 +610,11 @@ export class Journey {
   get aim(): { readonly x: number; readonly z: number; readonly y: number } | null {
     if (this.via) return { x: this.via.nearX, z: this.via.nearZ, y: this.via.nearY };
     return this.goal;
+  }
+
+  /** Is this trip to somewhere through a door? */
+  get goesIndoors(): boolean {
+    return this.via !== null;
   }
 
   /** Drops the current trip — an activity has taken the child somewhere else. */

@@ -917,6 +917,7 @@ export class NpcSystem implements GameSystem {
         cruiserBudget,
         thrillBudgets,
         wheelchair,
+        jetpack: flyers.has(i),
         chatBudget: this.chatBudget,
         ballPitBudget,
         snowballBudget,

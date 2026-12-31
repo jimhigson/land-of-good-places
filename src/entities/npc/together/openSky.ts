@@ -3,7 +3,7 @@ import type { Physics } from '../../../physics/Physics';
 import { terrainHeight } from '../../../world/terrain';
 import type { NavGrid } from '../../../world/NavGrid';
 import type { AirMap } from './airMap';
-import { NOTHING_THERE } from './flightPath';
+import { NOTHING_THERE, OVER } from './flightPath';
 import { APART } from './outing';
 
 /**
@@ -15,13 +15,15 @@ import { APART } from './outing';
  */
 
 /** How far off is still "here", metres, and how far apart the spots tried are. */
-const FURTHEST = 24;
+export const FURTHEST = 24;
 const RING = 1.5;
 /** Spots tried a frame. */
 const TRIES = 14;
 /** Room to stand in, metres round each of them and up. */
 const STANDS_IN = 0.75;
 const HEADROOM = 2.6;
+/** Nothing too tall to fly over this near, metres: there has to be a way off. */
+const WAY_OFF = 4;
 
 export class OpenSky {
   state: 'looking' | 'ready' | 'none' = 'none';
@@ -41,8 +43,10 @@ export class OpenSky {
   private readonly air: AirMap | null;
   private readonly physics: Physics;
   private readonly grid: NavGrid;
+  private readonly ceiling: number;
 
-  constructor(air: AirMap | null, physics: Physics, grid: NavGrid) {
+  constructor(air: AirMap | null, physics: Physics, grid: NavGrid, ceiling: number) {
+    this.ceiling = ceiling;
     this.air = air;
     this.physics = physics;
     this.grid = grid;
@@ -108,6 +112,9 @@ export class OpenSky {
     if (!this.grid.isOpenAt(x, z, y)) return false;
     const top = this.air ? this.air.topNear(x, z, CHILD_FOOTPRINT / 2) : Infinity;
     if (top === null) return null;
-    return top <= NOTHING_THERE && this.physics.groundClear(x, z, STANDS_IN, HEADROOM);
+    if (top > NOTHING_THERE) return false;
+    const round = this.air?.topNear(x, z, WAY_OFF) ?? null;
+    if (round === null) return null;
+    return round + OVER <= this.ceiling && this.physics.groundClear(x, z, STANDS_IN, HEADROOM);
   }
 }

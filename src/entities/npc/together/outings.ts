@@ -41,7 +41,7 @@ const BETWEEN_FLIGHTS = [1, 4] as const;
 /** After a flight that could not be, seconds. */
 const WALKS_INSTEAD = 15;
 /** Cells of the park's air looked at in a frame, at the most (`AirMap.beginFrame`). */
-const AIR_A_FRAME = 24;
+const AIR_A_FRAME = 40;
 /** Somebody this far from the line down, metres, is not under her. */
 const UNDER = 1.35;
 /** …and this far below her at most: any further, and there is time. */
@@ -224,7 +224,7 @@ export class Outings implements OutingWorld {
     const { children } = this.options;
     for (let i = 0; i < children.length; i += 1) {
       const other = children[i]!;
-      if (other !== one && other.jetpack && this.rests[i]! <= 0 && other.free()) return other;
+      if (other !== one && other.jetpack && other.free()) return other;
     }
     return null;
   }

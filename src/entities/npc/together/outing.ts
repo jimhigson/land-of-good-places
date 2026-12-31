@@ -41,6 +41,10 @@ const FILES_AT = 2.2;
 /** How often room abreast is looked for, seconds, and how far ahead of them, seconds of the way. */
 const LOOKS_EVERY = 0.12;
 const LOOKS_AHEAD = [0.15, 0.6, 1.1] as const;
+/** How far over to one side they will all move for room abreast, metres, nearest first; how quickly; and how far off the paving a foot may be. */
+const MOVES_OVER = [0, 0.5, -0.5, 1, -1, 1.5, -1.5] as const;
+const MOVES_OVER_AT = 0.9;
+const VERGE = 0.35;
 /** The point slows for somebody this far off her place, metres, and has stopped by the second: on foot, and in the air. */
 const WAITS_ON_FOOT = [0.8, 2.2] as const;
 const WAITS_IN_THE_AIR = [2.2, 5.5] as const;
@@ -124,6 +128,9 @@ export class Outing {
   /** 0 abreast, up to a quarter-turn for single file. */
   private line = 0;
   private room = true;
+  /** How far to the right of the point they walk, metres: over to where the path has room for them all. */
+  private over = 0;
+  private wantsOver = 0;
   private looksIn = 0;
   private readonly trail = new Float32Array(TRAIL * 3);
   private trailLength = 0;
@@ -153,8 +160,8 @@ export class Outing {
     this.rng = rng;
     this.journey = new Journey(rng);
     this.path = byAir && world.air ? new FlightPath(world.air, world.boundary, rng, world.ceiling) : null;
-    this.sky = byAir && world.air ? new OpenSky(world.air, world.physics, world.grid) : null;
-    this.landing = new OpenSky(world.air, world.physics, world.grid);
+    this.sky = byAir && world.air ? new OpenSky(world.air, world.physics, world.grid, world.ceiling) : null;
+    this.landing = new OpenSky(world.air, world.physics, world.grid, world.ceiling);
     for (let i = 0; i < 3; i += 1) this.places.push(new Vector3());
     this.phase = 'gather';
     this.meet();
@@ -637,28 +644,37 @@ export class Outing {
     this.looksIn -= dt;
     if (this.looksIn <= 0) {
       this.looksIn = LOOKS_EVERY;
-      this.room = this.roomAbreast();
+      this.room = false;
+      for (const over of MOVES_OVER) {
+        if (this.aloft && over !== 0) break;
+        if (!this.roomAbreast(over)) continue;
+        this.room = true;
+        this.wantsOver = over;
+        break;
+      }
+      if (!this.room) this.wantsOver = 0;
     }
+    this.over = approach(this.over, this.wantsOver, MOVES_OVER_AT * dt);
     const wants = this.room || this.phase === 'talk' || this.phase === 'up' || this.phase === 'plan' || this.phase === 'down' ? 0 : Math.PI / 2;
     this.line = approach(this.line, wants, FILES_AT * dt);
     const across = Math.cos(this.line) * APART;
     const along = Math.sin(this.line) * APART;
     for (let i = 0; i < many; i += 1) {
       const place = places[i]!;
-      this.back(along * i, place).addScaledVector(_right, across * (i - (many - 1) / 2));
+      this.back(along * i, place).addScaledVector(_right, this.over + across * (i - (many - 1) / 2));
       if (!this.aloft) place.y = this.world.grid.floorNear(place.x, place.z, place.y);
     }
   }
 
-  /** Is there room for all of them side by side, here and a little way on? */
-  private roomAbreast(): boolean {
+  /** Is there room for all of them side by side, `over` to the right of the way, here and a little further on? */
+  private roomAbreast(over: number): boolean {
     const { grid, air } = this.world;
     const many = this.members.length;
     const paved = !this.aloft && grid.isPaved(this.at.x, this.at.z);
     const speed = this.aloft ? this.speed : NPC_WALK_SPEED;
     for (const seconds of LOOKS_AHEAD) {
       for (let i = 0; i < many; i += 1) {
-        const side = APART * (i - (many - 1) / 2);
+        const side = over + APART * (i - (many - 1) / 2);
         _slot.copy(this.at).addScaledVector(this.ahead, speed * seconds).addScaledVector(_right, side);
         if (this.aloft) {
           // The spot under her: as near as the lean of the ground allows.
@@ -669,7 +685,7 @@ export class Outing {
           continue;
         }
         const y = grid.floorNear(_slot.x, _slot.z, _slot.y);
-        if (!grid.isOpenAt(_slot.x, _slot.z, y) || grid.isLeafy(_slot.x, _slot.z) || (paved && !grid.isPaved(_slot.x, _slot.z))) return false;
+        if (!grid.isOpenAt(_slot.x, _slot.z, y) || grid.isLeafy(_slot.x, _slot.z) || (paved && !grid.isPaved(_slot.x - _right.x * Math.sign(side) * VERGE, _slot.z - _right.z * Math.sign(side) * VERGE))) return false;
       }
     }
     return true;

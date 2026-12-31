@@ -22,12 +22,18 @@ import type { AirMap } from './airMap';
 /** Metres between the points a flight is kept as. */
 const STEP = 2;
 const MOST_POINTS = 320;
-/** Guesses before there is no way through. */
-const MOST_GUESSES = 24;
-/** After this many she takes a plainer way. */
-const PLAINER_AFTER = 10;
-/** How often a flight goes right round by somewhere else first. */
-const GOES_ROUND = 0.4;
+/** Curves looked at before there is no way through, and drawn, in all and in a frame: most are too sharp or leave the park. */
+const MOST_LOOKED_AT = 70;
+const MOST_DRAWN = 1500;
+const DRAWN_A_FRAME = 12;
+/** After this many looked at, or drawn, she takes a plainer way. */
+const PLAINER_AFTER = 30;
+const PLAINER_AFTER_DRAWN = 300;
+/** How often a flight goes right round by somewhere else first, or by two. */
+const GOES_ROUND = 0.75;
+const GOES_ROUND_BY_TWO = 0.4;
+/** No shorter than this, metres, while there is another way: it is for the flying as much as the getting there. */
+const WORTH_IT = 75;
 /** Somewhere else is at least this far inside the park's edge, metres. */
 const INSIDE_BY = 12;
 /** No sharper than this between one point and the next, radians: a turn 7 m across. */
@@ -37,7 +43,7 @@ const ROOM = 1.5;
 /** …and at either end of one for several, side by side. */
 const ROOM_AT_THE_ENDS = 2.6;
 /** Between her feet and the top of anything under her, metres: her legs trail, and the flames hang below them. */
-const OVER = 1.1;
+export const OVER = 1.1;
 /** Under this, metres, there is nothing there: a kerb, a doormat. */
 export const NOTHING_THERE = 0.5;
 /** She is this high before she goes anywhere, metres. */
@@ -67,7 +73,11 @@ export class FlightPath {
   private readonly along = new Float32Array(MOST_POINTS);
   private count = 0;
   private looked = 0;
-  private guesses = 0;
+  private lookedAt = 0;
+  private drawn = 0;
+  private drawnNow = 0;
+  /** One is laid out, to be looked at. */
+  private laid = false;
   private from = { x: 0, z: 0 };
   private to = { x: 0, z: 0 };
   private many = false;
@@ -98,20 +108,23 @@ export class FlightPath {
     this.from = { x: fromX, z: fromZ };
     this.to = { x: toX, z: toZ };
     this.many = many;
-    this.guesses = 0;
+    this.lookedAt = 0;
+    this.drawn = 0;
+    this.laid = false;
     this.state = 'looking';
-    this.guess();
   }
 
   /** A frame's worth of looking. */
   look(): void {
+    this.drawnNow = 0;
     while (this.state === 'looking') {
+      if (!this.laid && !this.guess()) return;
       const room = this.many && (this.looked < 2 || this.looked >= this.count - 2) ? ROOM_AT_THE_ENDS : ROOM;
       const top = this.air.topNear(this.xs[this.looked]!, this.zs[this.looked]!, room);
       if (top === null) return;
       const need = top <= NOTHING_THERE ? 0 : top + OVER;
       if (need > this.ceiling) {
-        this.guess();
+        this.laid = false;
         continue;
       }
       this.needs[this.looked] = need;
@@ -137,40 +150,44 @@ export class FlightPath {
     return target;
   }
 
-  /** The next guess at a way, or none left. Again and again until one bends gently and stays in the park. */
-  private guess(): void {
+  /** Another way guessed at, that bends gently and stays in the park. False: none yet, or none left. */
+  private guess(): boolean {
     const { rng, from, to, via } = this;
     this.looked = 0;
-    for (;;) {
-      this.guesses += 1;
-      if (this.guesses > MOST_GUESSES) {
-        this.state = 'none';
-        return;
-      }
+    if (this.lookedAt >= MOST_LOOKED_AT || this.drawn >= MOST_DRAWN) {
+      this.state = 'none';
+      return false;
+    }
+    while (this.drawnNow < DRAWN_A_FRAME) {
+      this.drawnNow += 1;
+      this.drawn += 1;
       const dx = to.x - from.x;
       const dz = to.z - from.z;
-      const plain = this.guesses > PLAINER_AFTER;
+      const plain = this.lookedAt > PLAINER_AFTER || this.drawn > PLAINER_AFTER_DRAWN;
       via.length = 0;
       via.push(from);
       if (!plain && rng.chance(GOES_ROUND)) {
         const { minX, maxX, minZ, maxZ } = this.boundary.extent;
-        const x = rng.range(minX, maxX);
-        const z = rng.range(minZ, maxZ);
-        if (this.boundary.distanceToEdge(x, z) < INSIDE_BY) continue;
-        via.push({ x, z });
+        const places = rng.chance(GOES_ROUND_BY_TWO) ? 2 : 1;
+        for (let k = 0; k < places; k += 1) via.push({ x: rng.range(minX, maxX), z: rng.range(minZ, maxZ) });
+        if (via.some(({ x, z }, k) => k > 0 && this.boundary.distanceToEdge(x, z) < INSIDE_BY)) continue;
       } else {
         const bends = rng.int(1, 3);
         const side = rng.chance(0.5) ? 1 : -1;
         const weaves = rng.chance(0.4);
         for (let k = 1; k <= bends; k += 1) {
-          const out = rng.range(0.1, plain ? 0.7 : 0.5) * side * (weaves && k % 2 === 0 ? -1 : 1);
+          const out = rng.range(plain ? 0 : 0.1, plain ? 0.9 : 0.5) * side * (weaves && k % 2 === 0 ? -1 : 1);
           const t = k / (bends + 1);
           via.push({ x: from.x + dx * t - dz * out, z: from.z + dz * t + dx * out });
         }
       }
       via.push(to);
-      if (this.lay()) return;
+      if (!this.lay() || (!plain && this.count * STEP < WORTH_IT)) continue;
+      this.laid = true;
+      this.lookedAt += 1;
+      return true;
     }
+    return false;
   }
 
   /** The curve through {@link via}, laid out a point every {@link STEP} metres. False: too sharp, too long or out of the park. */
