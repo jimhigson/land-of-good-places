@@ -145,6 +145,8 @@ export const PLAYER_TURN_SPEED = 13;
 
 /** Radius used for pushing the player out of scenery. */
 export const PLAYER_RADIUS = 0.62;
+/** Clear between the rails of stairs two can pass on, metres: two of her abreast, as wide as the widest body there is, and a little to spare. */
+export const TWO_ABREAST = 4 * PLAYER_RADIUS + 0.2;
 
 /**
  * The narrowest gap a child can actually use: two player radii. `NavGrid`

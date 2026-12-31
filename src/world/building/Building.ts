@@ -19,6 +19,7 @@ import {
 } from './floors';
 import { GIANT_SLIDE_SPEED, SLIDE_PLAN } from '../slide/plan';
 import { CASTLE_SLIDE_STEPS, onStepsPlatform, ROOF_SLIDE_STEPS, stepsFootBehind, stepsPoint, stepsWalk } from '../slide/steps';
+import { STEPS_HALF_WIDTH } from '../slide/stepsSize';
 import { buildSlideSupports, type SlideLeg } from '../slide/supports';
 import { decideBuilt } from '../prebuilt/built';
 import { castleTowersAsDrawn, disposeOccluders, parkSlideShots, SlideShotDirector, type SlideShot } from '../slide/cameras';
@@ -1921,7 +1922,7 @@ export class Building implements GameSystem {
 
   /** `/slide-steps`: on the roof garden beside the foot of the slide's steps, for looking at them and walking up them. */
   requestSlideSteps(): boolean {
-    const beside = stepsPoint(ROOF_SLIDE_STEPS, -2.6, stepsFootBehind(ROOF_SLIDE_STEPS) + 0.6);
+    const beside = stepsPoint(ROOF_SLIDE_STEPS, -(STEPS_HALF_WIDTH + 1.65), stepsFootBehind(ROOF_SLIDE_STEPS) + 0.6);
     return this.enterCastleSpawn(CASTLE_ROOF.index, beside);
   }
 

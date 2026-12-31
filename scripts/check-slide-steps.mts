@@ -7,6 +7,7 @@
  * LGP_SEED=15 pnpm run check:slide-steps                    # one park
  * SLIDE_STEPS_MUTATE=low pnpm run check:slide-steps         # the drawn steps 0.4 m low, on both roofs: must go red
  * SLIDE_STEPS_MUTATE=wall pnpm run check:slide-steps        # a wall across the flight in the roof garden: must go red
+ * SLIDE_STEPS_MUTATE=rail pnpm run check:slide-steps        # no rails for her to be held by: must go red
  * ```
  *
  * The castle's roof as the park sees it and the roof garden she stands on are
@@ -29,6 +30,9 @@
  * (`Building.slideTopTapped`, asked of the drawn chute through the game's own
  * camera), and by a stick held straight up the steps from their foot. And
  * walked under the platform she must not be.
+ *
+ * And she passes somebody on them, and is never pushed off their side
+ * (`lib/slideStepsOnFoot.mts`).
  *
  * ## Proved red: park 15 (`parks/15.json`), 25 Dec 2026, steps 5.61 m high
  *
@@ -81,10 +85,11 @@ await Promise.all(
   Array.from({ length: 3 }, async () => {
     for (let seed = waiting.shift(); seed !== undefined; seed = waiting.shift()) {
       try {
-        const { stdout } = await run(process.execPath, [...process.execArgv, new URL(import.meta.url).pathname], {
+        const { stdout, stderr } = await run(process.execPath, [...process.execArgv, new URL(import.meta.url).pathname], {
           env: { ...process.env, LGP_SEED: String(seed), SLIDE_STEPS_CHILD: '1' },
           maxBuffer: 64 * 1024 * 1024,
         });
+        for (const said of stderr.split('\n')) if (/^(ok  |FAIL) /.test(said)) console.log(said);
         const line = stdout.split('\n').find((l) => l.startsWith('SLIDE_STEPS '));
         if (!line) throw new Error('said nothing');
         results.push(JSON.parse(line.slice('SLIDE_STEPS '.length)) as Park);
@@ -323,7 +328,7 @@ async function measure(): Promise<Park> {
     world.physics.solid(wall, 'box', 'a wall across the steps');
   }
   // A tap on the drawn chute, from beside the steps, where it is on her screen.
-  const beside = { x: inside.foot.x - roofX - 2.6, z: inside.foot.z - roofZ };
+  const beside = { x: inside.foot.x - roofX - 3.2, z: inside.foot.z - roofZ };
   await onto(beside);
   const chuteAt = middle(vertices(roofFloor.getObjectByName('slide-roof-mouth')!.children.find((c) => (c as { isMesh?: boolean }).isMesh)!).filter((p) => p.z < inside.foot.z + inside.rise + 5));
   camera.camera.updateMatrixWorld(true);
@@ -351,6 +356,22 @@ async function measure(): Promise<Park> {
   for (let t = 0; t < 8 && !boarded; t += DT) frame(inside.forward, false);
   if (!boarded) failures.push(`walked straight up the steps from their foot she did not get down the slide: she ended at ${where()}`);
   if (jumped > 0) failures.push(`the walk up to the slide needed ${jumped} jump(s)`);
+
+  await onto();
+  if (mutate === 'rail') {
+    let gone = 0;
+    world.physics.world.forEachCollider((c) => {
+      if (world.physics.infoOf(c)?.what !== 'slide steps rail') return;
+      c.setEnabled(false);
+      gone += 1;
+    });
+    if (gone === 0) throw new Error('no rail to take away');
+  }
+  const { slideStepsOnFoot } = await import('./lib/slideStepsOnFoot.mts');
+  slideStepsOnFoot(world, (ok, what) => {
+    process.stderr.write(`${ok ? 'ok  ' : 'FAIL'} ${what}\n`);
+    if (!ok) failures.push(what);
+  });
 
   return { seed, outside: { rise: outside.rise, lip: outside.lip }, inside: { rise: inside.rise, lip: inside.lip }, failures };
 }

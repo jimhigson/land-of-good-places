@@ -1,6 +1,6 @@
 import { BoxGeometry, BufferGeometry, CylinderGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, Mesh, Shape, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { NPC_RADIUS, PLAYER_RADIUS } from '../../core/constants';
+import { NPC_RADIUS, PLAYER_RADIUS, TWO_ABREAST } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
 import { sphereGridSegments } from '../geo/warp';
@@ -47,8 +47,6 @@ export interface StairPlan {
  * that stood out from it were bumps that threw her into the air, and over.
  */
 const TWO_WAY_RAIL = { height: 1.18, bar: 0.11, post: 0.045 } as const;
-/** To spare between two who pass on the stairs. */
-const PASSING_ROOM = 0.2;
 /**
  * **Stairs two can pass on, with a rail on both sides, standing out from their
  * platform** (Jim, 31 Dec 2026: *"The roller coaster steps are too narrow,
@@ -58,14 +56,12 @@ const PASSING_ROOM = 0.2;
  * of them as well.
  */
 export const TWO_WAY_STAIRS: StairPlan = {
-  width: 4 * PLAYER_RADIUS + PASSING_ROOM + TWO_WAY_RAIL.bar,
+  width: TWO_ABREAST + TWO_WAY_RAIL.bar,
   out: 0.5,
-  feetApart: 4 * PLAYER_RADIUS + PASSING_ROOM,
+  feetApart: TWO_ABREAST,
   twoWay: true,
   rail: TWO_WAY_RAIL,
 };
-/** The first stairs, one child wide and against the deck, with a rail on the outside only: the Log Flume's still. */
-export const NARROW_STAIRS: StairPlan = { width: 1.9, out: 0, feetApart: 1.6, twoWay: false, rail: { height: 0.95, bar: 0.09, post: 0.06 } };
 
 const TREAD = 0.32;
 /** At 0.21 the Rollercoaster's took a sixteenth step, and left 1.4 m of landing between the stairs' head and the rail: a body and 4 cm. */

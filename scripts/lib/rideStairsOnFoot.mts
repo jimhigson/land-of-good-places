@@ -1,5 +1,5 @@
 /**
- * **She walks a big ride's stairs**, for `check:fast-coaster` (Jim, 31 Dec
+ * **She walks a big ride's stairs**, for `check:fast-coaster` and `check:log-flume` (Jim, 31 Dec
  * 2026: *"too narrow, can't pass an NPC on them, and also they're possible to
  * fall off"*): the real `Player` on the built park. Past one of the crowd, up
  * and down both staircases; and pushed every way from every part of them.

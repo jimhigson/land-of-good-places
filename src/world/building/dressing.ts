@@ -13,6 +13,7 @@ import { INTERIOR_HALF_X, INTERIOR_HALF_Z } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { Rng, TAU } from '../../core/mathUtils';
 import { ROOF_SLIDE_STEPS, stepsFootBehind, stepsPoint } from '../slide/steps';
+import { STEPS_HALF_WIDTH } from '../slide/stepsSize';
 import { interiorMaterial, softMaterial } from './parts';
 import { markSolidInstances } from './solidMarks';
 import {
@@ -590,7 +591,7 @@ export function keepOutsFor(deck: number): KeepOut[] {
     // The slide's steps, from under the platform to where she starts up them,
     // with the paving beside them.
     for (let behind = 0; behind < stepsFootBehind(ROOF_SLIDE_STEPS) + 1; behind += 1.5) {
-      blocked.push({ ...stepsPoint(ROOF_SLIDE_STEPS, 0, behind), radius: 2.6 });
+      blocked.push({ ...stepsPoint(ROOF_SLIDE_STEPS, 0, behind), radius: STEPS_HALF_WIDTH + 1.65 });
     }
     blocked.push({ ...stepsPoint(ROOF_SLIDE_STEPS, 0, stepsFootBehind(ROOF_SLIDE_STEPS) + 1), radius: 3 });
     // **The four corner turrets** (#462). Solid stone standing on the plate's

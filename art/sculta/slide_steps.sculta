@@ -38,8 +38,10 @@ platform = box(2 * (W - SLAB_IN), P, PLATFORM_T, at=(0, P / 2, 0), z0=-PLATFORM_
 
 # A loop of tube each side: along the platform, down the slope, round at the
 # foot and back up as the lower rail.
-def loop(x) = tube([(x, 0.16, LOW), (x, 0.08, LOW + 0.08), (x, 0.06, LOW + 0.20), (x, 0.06, RAIL - 0.16), (x, 0.09, RAIL - 0.05), (x, 0.20, RAIL), (x, P - 0.16, RAIL), (x, P + 0.12, RAIL - 0.12), (x, P + R, RAIL - R), (x, P + R + 0.10, RAIL - R - 0.12), (x, P + R + 0.10, RAIL - R - 0.26), (x, P + R, LOW - R)], r=0.042) | add(tube([(x, 0.12, LOW), (x, P - 0.10, LOW), (x, P + 0.10, LOW - 0.10), (x, P + R + 0.02, LOW - R - 0.02)], r=0.036))
-rails = loop(-W + STRINGER_T / 2) | add(loop(W - STRINGER_T / 2))
+def loop(x) = tube([(x, 0.16, LOW), (x, 0.08, LOW + 0.08), (x, 0.06, LOW + 0.20), (x, 0.06, RAIL - 0.16), (x, 0.09, RAIL - 0.05), (x, 0.20, RAIL), (x, P - 0.16, RAIL), (x, P + 0.12, RAIL - 0.12), (x, P + R, RAIL - R), (x, P + R + 0.10, RAIL - R - 0.12), (x, P + R + 0.10, RAIL - R - 0.26), (x, P + R, LOW - R)], r=RAIL_R) | add(tube([(x, 0.12, LOW), (x, P - 0.10, LOW), (x, P + 0.10, LOW - 0.10), (x, P + R + 0.02, LOW - R - 0.02)], r=0.036))
+# And across the front, from each side to the chute's: the platform is wider than it.
+def front(s) = tube([(s * (W - STRINGER_T / 2), 0.06, RAIL - 0.2), (s * FRONT_TO, 0.06, RAIL - 0.2), (s * FRONT_TO, 0.06, -0.06)], r=RAIL_R) | add(tube([(s * (W - STRINGER_T / 2), 0.06, LOW), (s * FRONT_TO, 0.06, LOW)], r=0.036))
+rails = loop(-W + STRINGER_T / 2) | add(loop(W - STRINGER_T / 2)) | add(front(-1)) | add(front(1))
 
 # A tread: its nose at a = 0, its top at h = 0, let 1 cm into each stringer:
 # short of the uprights, whose ends would otherwise lie on its underside on some parks.
