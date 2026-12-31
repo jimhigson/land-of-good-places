@@ -7,12 +7,13 @@
  * screen, by way of the tone mapping.
  *
  * In a real browser, with the park's own shaders and lights, made-up corners of
- * the park are drawn with each kind of shadow and without it: no pixel may be
- * brighter with it. That is of all its colours together: a shade has a hue of its
+ * the park are drawn with each kind of shadow and without it: nowhere may be
+ * brighter with it (but see `MOST`). That is of all its colours together: a shade has a hue of its
  * own (`core/oneLight.ts`), so one of the three may go up while the pixel darkens.
  *
  * ```
  * pnpm run check:served-shadows-darken
+ * MUTATE=sun pnpm run check:served-shadows-darken          # control: its shadows a little lighter; or figures, or spotlights
  * CHECK_SHADOWS_DARKEN_URL=http://127.0.0.1:5947 pnpm run check:shadows-darken
  * ```
  */
@@ -26,11 +27,11 @@ import type { Trial } from './lib/shadowsDarkenPage.ts';
 const BASE = (process.env.CHECK_SHADOWS_DARKEN_URL ?? 'http://127.0.0.1:5173').replace(/\/$/, '');
 const CORNERS = 12;
 /**
- * Of 255. Two roundings to a whole number, and the hue of a shade: its light is nearly white, so where the sun here is far
- * more coloured than any over the park, a thing of another colour gets a very little more of it. A lamp's next step may
- * be of another of the lamps' colours, as bright, but not on everything.
+ * Of 255. Three is a step of lamplight in the colour of the next lamp, and roundings: no eye sees it. The spotlights' shadows on the statue are a true
+ * exception: greyer than the stone beside them, and lighter where the light's steps are the same with a shadow and
+ * without. Jim approved that picture on 31 December 2026, so it is held where it is.
  */
-const MOST = { sun: 6, figures: 2, spotlights: 5 } as const;
+const MOST = { sun: 3, figures: 3, spotlights: 17 } as const;
 /** Pixels each kind must darken, or it proves nothing: a child's shadow under a lamp is small. */
 const FEWEST = { sun: 2000, figures: 30, spotlights: 2000 } as const;
 
@@ -43,8 +44,8 @@ const browser = await launchServedBrowser(chromium, {
 try {
   const page = await browser.newPage();
   page.on('pageerror', (error) => failures.push(`page: ${error.message}`));
-  await page.route('**/shadows-darken-blank', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="/@vite/client"></script>' }));
-  await page.goto(`${BASE}/shadows-darken-blank`);
+  await page.route('**/shadows-darken-blank*', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html><script type="module" src="/@vite/client"></script>' }));
+  await page.goto(`${BASE}/shadows-darken-blank${process.env.MUTATE ? `?fault=${process.env.MUTATE}` : ''}`);
   // The park's modules read their models as they load; the game's own imports fetch those first, and so must this.
   const models = modelsReachedBy([fileURLToPath(new URL('./lib/shadowsDarkenPage.ts', import.meta.url))]).map((file) => `/${relative(fileURLToPath(new URL('..', import.meta.url)), file)}`);
   await page.evaluate(async ([loader, urls, scenes]) => {
