@@ -1,6 +1,22 @@
 import { CLAIMED_GROUND } from './plotRadii';
 
 /**
+ * **The radius of the planet the ground is a piece of, metres.** Jim, 31 Dec
+ * 2026: *"decrease planet radius by 10%"*: 0.9 of the 272.945 m it had grown
+ * to with the park. A look, chosen by eye like every size it has had, and the
+ * park growing does not grow it: see {@link gradientAtParkRadius} for how
+ * steep the ground is at a given reach.
+ */
+export const GROUND_SPHERE_RADIUS = 0.9 * 272.945;
+
+/**
+ * **Room to breathe: how many times the ground its attractions need the park
+ * has**, measured over the curved ground. Jim, 31 Dec 2026: *"increase surface
+ * area of park by 20% even after the other changes"*.
+ */
+const BREATHING_ROOM = 1.2;
+
+/**
  * **How big the park is, and the planet under it.** Worked out from what has
  * to fit (`plotRadii.ts`): add an attraction there and the park grows to hold
  * it, as full as it was before. Nobody sets a size by hand.
@@ -15,60 +31,41 @@ const CLAIMED_AT_REFERENCE = 7263.929878928814;
 export const GROWTH_AT_REFERENCE = 1.0416;
 
 /**
- * **How much the park has grown** on its first size, as a length: the area
- * goes up in step with the ground claimed, so the claimed share stays put.
+ * How much bigger the generated park is than the circle of
+ * {@link GARDEN_PLAY_RADIUS}, in plan (REQUIREMENTS-2026-07-28 §6: "about 2x
+ * current"). The gap between the outline's mean radius and the pinned gate is
+ * what the outline swells to cover, and that swelling is what makes two parks'
+ * shapes differ.
+ */
+export const PARK_AREA_MULTIPLIER = 2;
+
+const FIRST_HALF_SIZE = 62;
+const FIRST_PLAY_RADIUS = 58;
+
+/** The growth its attractions alone ask for: the area in step with the ground claimed. */
+const GROWTH_FOR_PLOTS = GROWTH_AT_REFERENCE * Math.sqrt(CLAIMED_GROUND / CLAIMED_AT_REFERENCE);
+
+/**
+ * How much longer the park is across for {@link BREATHING_ROOM} times the
+ * ground. Ground further out leans more, so there is more of it than of its
+ * plan: a cap `a` across in plan has 2πR²(1 - √(1 - a²/R²)) of it.
+ */
+function acrossForRoom(): number {
+  const plan = (PARK_AREA_MULTIPLIER * (FIRST_PLAY_RADIUS * GROWTH_FOR_PLOTS) ** 2) / GROUND_SPHERE_RADIUS ** 2;
+  const cap = BREATHING_ROOM * (1 - Math.sqrt(1 - plan));
+  return Math.sqrt((1 - (1 - cap) ** 2) / plan);
+}
+
+/**
+ * **How much the park has grown** on its first size, as a length: room for
+ * what is in it ({@link GROWTH_FOR_PLOTS}) and room to breathe.
  *
  * It scales the garden's half-size (and so the gate) and the play radius (and
  * so the outline's area) together, never the area alone: growing the area
  * against a gate that stays put is what `boundary.ts` warns swells the
  * outline until no gentle one exists.
  */
-export const PARK_GROWTH = GROWTH_AT_REFERENCE * Math.sqrt(CLAIMED_GROUND / CLAIMED_AT_REFERENCE);
-
-/**
- * **The radius of the sphere the ground is a piece of, in metres (#511).**
- *
- * Jim, 4 September 2026: *"I think the answer there is to just not make the
- * park on a hill. Let the land spread out in all directions for a long way but
- * low poly"*, and then the shape: *"make the ground bend down like the surface
- * of a sphere but big enough that the bus is ok"*. And, ruling out the
- * alternative that was put to him: *"there should be no 'flat ground' it is a
- * sphere"*.
- *
- * So the ground is a spherical cap, tangent to horizontal at the park's centre,
- * and it curves away on every bearing. There is no rim, no crest and no flat
- * apron: the fall is the same gentle fall everywhere, which is what makes the
- * road-versus-ride contention outside the wall dissolve rather than have to be
- * fought (both of the constraints that boxed it were properties of the hill).
- *
- * **Where the number comes from: Jim's eye, and nothing else.** It was taken to
- * 400, then 300, then 220 by looking at the park on screen and deciding which
- * planet read best. **There is no derivation, and this docblock used to carry
- * one** — `the drawn road's reach 117.08 / a 10% gradient budget = 1171 m,
- * rounded up to:` followed by `220`. 1171 is not 220. That arithmetic described
- * the **1200 m** planet the park's extent was once calibrated against (see
- * `PARK_SURFACE_SCALE`), and it survived three changes of this number, quietly
- * explaining a value nobody had computed.
- *
- * It is deleted rather than corrected, because the constraint it encoded has
- * been **retired** (Overseer's ruling, 14 September 2026). That 10% ceiling
- * existed to guarantee the cat bus could drive the whole 117 m of its road; Jim
- * has since ruled that it need not — *"showing the bus coming in a couple
- * meters is fine and good, I don't mind that at all."* A budget derived from a
- * 117 m journey that no longer happens is not a budget, and sizing a planet
- * around it — `theGroundIsTheSphereItClaimsToBe` computes and prints how big,
- * from the kerb's measured reach, on every run —
- * would undo the toy world he picked by eye.
- *
- * So this number is a **look**, and it is allowed to be. What it must not do is
- * pretend to be a calculation. If it changes again, change it because the park
- * looks better, and expect `theGroundIsTheSphereItClaimsToBe` to print the new
- * gradients rather than to veto them.
- *
- * See {@link gradientAtParkRadius} for what the ground actually does at a given
- * reach — and note it is `tan θ`, not the `d / R` the old paragraph asserted.
- */
-export const GROUND_SPHERE_RADIUS = 220 * (PARK_GROWTH / GROWTH_AT_REFERENCE);
+export const PARK_GROWTH = GROWTH_FOR_PLOTS * acrossForRoom();
 
 /**
  * **The park grows as the world shrinks — SUPERSEDED, kept as the record of a
@@ -229,7 +226,7 @@ export const gradientAtParkRadius = (
 export const PARK_EXTENT_SCALE = PARK_SURFACE_SCALE * PARK_GROWTH;
 
 /** Half-width of the playable garden, in metres. The garden is square. */
-export const GARDEN_HALF_SIZE = 62 * PARK_EXTENT_SCALE;
+export const GARDEN_HALF_SIZE = FIRST_HALF_SIZE * PARK_EXTENT_SCALE;
 
 /**
  * Player is pushed back inside this radius from the centre (soft boundary).
@@ -243,4 +240,4 @@ export const GARDEN_HALF_SIZE = 62 * PARK_EXTENT_SCALE;
  * the shell has to swell to cover. Scaling both together keeps the gate on the
  * wall rather than stranding it inside a park that grew around it.
  */
-export const GARDEN_PLAY_RADIUS = 58 * PARK_EXTENT_SCALE;
+export const GARDEN_PLAY_RADIUS = FIRST_PLAY_RADIUS * PARK_EXTENT_SCALE;

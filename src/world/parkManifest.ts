@@ -2,6 +2,7 @@ import type { AnchorFootprint } from './anchors';
 import { CHIP_FOOTPRINT_RADIUS } from './chipStall/dimensions';
 import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_FOOTPRINT_RADIUS } from './keebHouse/dimensions';
 import { KEEB_HOUSE_DOOR_REACH } from './keebHouse/layout';
+import { PENGUIN_FOOTPRINT_RADIUS, PENGUIN_LEAVES_Z, PENGUIN_PORCH_FRONT_Z } from './penguinHouse/dimensions';
 import { PLANETARIUM_FOOTPRINT_RADIUS, PLANETARIUM_LEAVES_Z, PLANETARIUM_PORCH_FRONT_Z } from './planetarium/dimensions';
 import { CASTLE_DOORMAT_LOCAL } from './building/frontDoor';
 import { TOWER_DOORMAT_REACH, TOWER_DRAWN_DOOR_ALONG } from './hotel/towerDimensions';
@@ -131,8 +132,10 @@ export const PARK_SEED = generationSeed(PARK_SEED_ASKED, PARK_RESTART);
  * 8: the Sky Cruiser's raised station has a plot of its own, the track's stop
  * derived from it, and no Sky Cruiser booth — its prompt is on the station's deck.
  * The Spooky House's plot grew to the whole house, with a door of its own.
+ *
+ * 9: the Penguin House, higher hills, a smaller planet and a bigger park.
  */
-export const LAYOUT_VERSION = 8;
+export const LAYOUT_VERSION = 9;
 
 export interface ManifestEntry {
   readonly id: PlotId;
@@ -434,6 +437,17 @@ const AUTHORED_MANIFEST: readonly ManifestEntry[] = [
     // others stand where a park without a planetarium would have them.
     solveOrder: 99,
     door: { reach: PLANETARIUM_PORCH_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: PLANETARIUM_LEAVES_Z },
+    cameraFacing: true,
+  },
+  // The Penguin House (Jim, 31 Dec 2026): an igloo whose tunnel is the way into
+  // a room that is its own space. The paving runs in through the tunnel to the
+  // inner doors, as the planetarium's does.
+  {
+    id: 'penguinHouse',
+    footprint: { kind: 'circle', radius: PENGUIN_FOOTPRINT_RADIUS },
+    boundingRadius: PLOT_RADII.penguinHouse,
+    band: { min: 24, max: 90 },
+    door: { reach: PENGUIN_PORCH_FRONT_Z + SPUR_PAVED_REACH + BUILT_SOLID_MARGIN, pavedTo: PENGUIN_LEAVES_Z },
     cameraFacing: true,
   },
   // The fast rollercoaster and the log flume (Jim, 25 Dec 2026, #1073). Each

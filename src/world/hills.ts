@@ -16,7 +16,7 @@ import { generationSeed, restartFor } from './parkRestart';
  * the land the park is built on. (Levelling it for the buildings takes a metre
  * or two off that.)
  */
-export const HILL_HEIGHT = 10.3;
+export const HILL_HEIGHT = 12.9;
 /** **How wide the hills are**, metres: about how far it is from one top to the next. */
 export const HILL_WIDTH = 90;
 

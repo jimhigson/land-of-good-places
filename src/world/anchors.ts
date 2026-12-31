@@ -15,7 +15,7 @@ import { placedEntry } from './parkLayout';
  * network routes spurs to `entrance`, and scenery scattering avoids
  * `boundingRadius` so nobody plants a tree inside the ferris wheel.
  */
-export type AnchorId = 'building' | 'ballPit' | 'ferrisWheel' | 'dodgems' | 'waterFight' | 'hotel' | 'reptileHouse' | 'library' | 'arcade' | 'planetarium' | 'fastCoaster' | 'logFlume';
+export type AnchorId = 'building' | 'ballPit' | 'ferrisWheel' | 'dodgems' | 'waterFight' | 'hotel' | 'reptileHouse' | 'library' | 'arcade' | 'planetarium' | 'penguinHouse' | 'fastCoaster' | 'logFlume';
 
 /**
  * A plot's shape on the ground.
@@ -157,6 +157,14 @@ function anchorsNow(): readonly AnchorDefinition[] {
     notes:
       'Jim, 26 Dec 2026: a domed building whose door leads to a round dark room, ' +
       'its own space (world/planetarium/), with a show of the real constellations.',
+  }),
+    placed('penguinHouse', {
+    signTitle: 'The Penguin House',
+    signSubtitle: 'come in out of the snow!',
+    accent: PALETTE.markerSky,
+    notes:
+      'Jim, 31 Dec 2026: a big igloo whose tunnel leads to a cold room, its own ' +
+      'space (world/penguinHouse/).',
   }),
     placed('ballPit', {
     signTitle: 'Ball Pit',

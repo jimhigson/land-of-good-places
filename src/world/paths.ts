@@ -1,4 +1,5 @@
 import { distanceToFerrisPier } from '../minigames/ferrisWheel/approach';
+import { PENGUIN_BASE_RADIUS, PENGUIN_DOME_Z, PENGUIN_PORCH_FRONT_Z, PENGUIN_PORCH_HALF_X } from './penguinHouse/dimensions';
 import { PLANETARIUM_BASE_RADIUS, PLANETARIUM_DRUM_Z, PLANETARIUM_PORCH_FRONT_Z, PLANETARIUM_PORCH_HALF_X } from './planetarium/dimensions';
 import { BUILDING_CENTRE_NUDGE, BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, CASTLE_TURRET_BASE_RADIUS, CASTLE_TURRET_CORNERS, SPUR_PAVED_REACH } from '../core/constants';
 import { TOWER_JAMB_HALF_THICKNESS, TOWER_JAMB_REACH } from './hotel/towerDimensions';
@@ -845,6 +846,12 @@ export function siteFootprint(
  * fallback candidate that fails it is passed over for the next
  * ({@link fallbackSpurRoute}).
  */
+/** The round houses with a porch: how far out of the plot's middle the round part stands and its radius, then how far out the porch comes and half its width. */
+const ROUND_HOUSES = [
+  ['planetarium', PLANETARIUM_DRUM_Z, PLANETARIUM_BASE_RADIUS, PLANETARIUM_PORCH_FRONT_Z, PLANETARIUM_PORCH_HALF_X],
+  ['penguinHouse', PENGUIN_DOME_Z, PENGUIN_BASE_RADIUS, PENGUIN_PORCH_FRONT_Z, PENGUIN_PORCH_HALF_X],
+] as const;
+
 /**
  * **How far (x, z) stands from the nearest built solid** a path may not run
  * under — every booth's body (`distanceToBoothBodies`), the hotel tower's
@@ -914,17 +921,18 @@ export function distanceToBuiltSolids(x: number, z: number): number {
   // The ferris wheel's pier, which its own approach stops short of.
   const wheel = PARK_LAYOUT.entries.get('ferrisWheel');
   if (wheel && Math.hypot(x - wheel.x, z - wheel.z) - wheel.boundingRadius < best) best = Math.min(best, distanceToFerrisPier([wheel.x, wheel.z], [wheel.entranceX, wheel.entranceZ], x, z));
-  // The planetarium: its round part, and the porch in front of it.
-  const planetarium = PARK_LAYOUT.entries.get('planetarium');
-  if (planetarium) {
-    const yaw = Math.atan2(planetarium.entranceX - planetarium.x, planetarium.entranceZ - planetarium.z);
-    const dx = x - planetarium.x;
-    const dz = z - planetarium.z;
+  // The planetarium and the Penguin House: the round part of each, and the porch in front of it.
+  for (const [id, middle, round, front, halfX] of ROUND_HOUSES) {
+    const house = PARK_LAYOUT.entries.get(id);
+    if (!house) continue;
+    const yaw = Math.atan2(house.entranceX - house.x, house.entranceZ - house.z);
+    const dx = x - house.x;
+    const dz = z - house.z;
     const out = dx * Math.sin(yaw) + dz * Math.cos(yaw);
     const side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw));
-    best = Math.min(best, Math.hypot(side, out - PLANETARIUM_DRUM_Z) - PLANETARIUM_BASE_RADIUS);
-    const along = Math.abs(out - PLANETARIUM_PORCH_FRONT_Z / 2) - PLANETARIUM_PORCH_FRONT_Z / 2;
-    const across = side - PLANETARIUM_PORCH_HALF_X;
+    best = Math.min(best, Math.hypot(side, out - middle) - round);
+    const along = Math.abs(out - front / 2) - front / 2;
+    const across = side - halfX;
     const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
     best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
   }
