@@ -16,7 +16,7 @@ import { PALETTE } from '../../core/palette';
 import { Rng } from '../../core/mathUtils';
 import { ballastTexture, woodTexture } from '../../core/textures';
 import { ART } from '../../art/style/artPalette';
-import { markShared, toonMaterial, groundLook, groundMaterial, outdoorGround } from '../../art/style/materials';
+import { markShared, toonMaterial, groundLook, groundMaterial } from '../../art/style/materials';
 import { readGlbParts } from '../../art/style/glb';
 import railwayTrackPiecesUrl from '../../art/assets/railwayTrackPieces.glb?url';
 import { sleeperStrip, SLEEPERS_FLAT_BELOW_PX, STRIP_LET_IN, type StripFrame } from '../rail/sleeperStrip';
@@ -355,7 +355,7 @@ export function buildTrack(route: TrainRoute): Track {
   const iron = new Color(ART.castleIron);
 
   // One material of each, shared by every section.
-  const bedMaterial = laidOnGround(grainsGround(outdoorGround(groundLook === 'blended' ? groundMaterial(0xffffff, { map: ballastTexture() }) : groundMaterial(PALETTE.stoneGreyMid)), 'gravel'), 'gravel');
+  const bedMaterial = laidOnGround(grainsGround(groundLook === 'blended' ? groundMaterial(0xffffff, { map: ballastTexture() }) : groundMaterial(PALETTE.stoneGreyMid), 'gravel'), 'gravel');
   const railMaterial = toonMaterial(0xffffff, { vertexColors: true });
   const sleeperMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
   const stoneMaterial = toonMaterial(0xffffff);

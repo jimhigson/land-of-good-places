@@ -13,6 +13,7 @@ import { pixelRatioCap } from './device';
 import { setPictureHeight } from './detail';
 import { PALETTE } from './palette';
 import { teachBulbLight } from './bulbLightShader';
+import { teachOneLight } from './oneLight';
 import { teachHallLight } from './hallLightShader';
 import { teachPhoneLight } from './phoneLightShader';
 
@@ -53,6 +54,7 @@ export class Engine {
     teachBulbLight();
     teachHallLight();
     teachPhoneLight();
+    teachOneLight();
 
     this.renderer = new WebGLRenderer({
       canvas,

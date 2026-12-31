@@ -22,13 +22,15 @@ export interface EdgeKind {
   readonly reach: string;
   /**
    * For a surface with a shape of its own, like bricks: GLSL, the body of a function of the same two returning a `vec3`.
-   * `x` is how high it stands, 0 in a joint to 1 on top, and the shadow's edge comes to low ground first; `yz` is the way
+   * `x` is how high it stands, 0 in a joint to 1 on top, left in `edgeHeight` for the material's own colours; `yz` is the way
    * up its slope along `at`'s axes, about 1 at the steepest, which turns that side to or from every light. Flat ground
    * is `vec3(1, 0, 0)`. Only where a light is near a step already does any of it show.
    */
   readonly height?: string;
   /** How big its pieces are, metres: a strand's width, a crumb's. What it fades by. */
   readonly size: number;
+  /** Its pieces are thin across `at`'s x and long up its y, so only the pixels across them count. */
+  readonly upright?: true;
   /** Pixels across a piece at which there is none of it, and at which there is all. */
   readonly fade: readonly [none: number, whole: number];
 }
@@ -42,17 +44,31 @@ export function blowBreeze(dt: number): void {
 
 const f = (n: number): string => n.toFixed(4);
 
-/** Strands side by side, `wide` at the root and up to `tall`, each leaning over the next as gusts pass. For grass, and a start for fur. */
+/**
+ * Strands side by side, about `wide` at the root and up to `tall`, uneven, in tufts, each bent over the way the wind has it:
+ * one side of a strand is hollow and the other full. For grass, and a start for fur.
+ */
 export const strands = (name: string, wide: number, tall: number): EdgeKind => ({
   name,
   size: wide,
-  fade: [2.2, 4.5],
+  upright: true,
+  fade: [1.7, 3],
   reach: /* glsl */ `
-  float across = at.x / ${f(wide)}, strand = floor(across), own = fract(sin(strand * 12.9898) * 43758.5453);
-  float tip = 0.5 + 0.24 * sin(at.x * 0.3 + at.y * 0.2 - sway * 1.1) + 0.12 * sin(sway * 2.7 + own * 6.28);
-  across -= strand;
-  return vec2(0.0, -${f(tall)} * (0.4 + 0.6 * own) * min(across / tip, (1.0 - across) / (1.0 - tip)));`,
+  float across = at.x / ${f(wide)}, wind = 0.55 * sin(at.x * 0.7 + at.y * 0.45 - sway * 1.1) + 0.25 * sin(sway * 2.7 + across * 0.9);
+  float tuft = 0.62 + 0.38 * sin(across * 0.83 + 1.7 * sin(across * 0.31));
+  return vec2(0.0, -${f(tall)} * tuft * max(strandAt(across, wind), 0.8 * strandAt(across * 0.73 + 0.37, wind)));`,
 });
+/** GLSL: how high a strand stands here, 0 to 1, of a row of them one apart. */
+const STRANDS = /* glsl */ `
+#ifndef STRANDS
+#define STRANDS
+float strandAt(float across, float wind) {
+  float strand = floor(across), own = fract(sin(strand * 12.9898) * 43758.5453);
+  float tip = clamp(0.5 + 0.3 * wind + 0.4 * (own - 0.5), 0.14, 0.86), in_ = across - strand;
+  float up = in_ < tip ? in_ / tip : (1.0 - in_) / (1.0 - tip);
+  return (0.35 + 0.65 * own) * mix(up, up * up, (in_ < tip) == (tip > 0.5) ? 0.9 : 0.15);
+}
+#endif`;
 
 /**
  * GLSL for loose crumbs, one to each unit of `at`: in `xy` the way the edge wanders, soft, each about -1 to 1, and in `zw`
@@ -90,7 +106,7 @@ const SNOW_CRUMB_METRES = 0.2;
 export const bricks = (name: string, wide: number): EdgeKind => ({
   name,
   size: wide,
-  fade: [4, 8],
+  fade: [5, 9],
   reach: /* glsl */ `
   vec4 brick = brickAt(at / ${f(wide)});
   float own = fract(sin(dot(at / ${f(wide)} + brick.xy, vec2(12.99, 78.23))) * 437.5);
@@ -113,7 +129,7 @@ vec4 brickAt(vec2 at) {
   return vec4(to, min(in_.x, in_.y), step(in_.x, in_.y));
 }
 #endif`;
-export const GRASS_EDGE = strands('grass', 0.24, 0.85);
+export const GRASS_EDGE = strands('grass', 0.09, 0.36);
 export const SNOW_EDGE = crumbs('snow', SNOW_CRUMB_METRES, 0.34, 0.15);
 export const BRICK_EDGE = bricks('bricks', 0.3);
 export const SAND_EDGE = crumbs('sand', 0.11, 0.17, 0.04);
@@ -133,10 +149,8 @@ float snowCrumb(vec2 metres) {
 `;
 
 /** How far the steepest side of a {@link EdgeKind.height} turns the normal. */
-const LEAN = 0.3;
+const LEAN = 0.12;
 
-/** three's own asking for the sun's shadow, with the shadow's strength picked out. */
-const SUN_SHADOW = /getShadow\( (directionalShadowMap\[ i \], directionalLightShadow\.shadowMapSize,) (directionalLightShadow\.shadowIntensity),([^?]*?) \)(?= : 1\.0)/;
 
 export interface RaggedEdges {
   /**
@@ -151,11 +165,14 @@ export interface RaggedEdges {
   readonly sway?: { value: number };
   /** Whether the edges of the sun's shadows have it too. */
   readonly shadows?: boolean;
-  /** Cuts the sun's shadows here to a clean edge, where they are soft everywhere else. */
-  readonly hardShadows?: boolean;
+  /**
+   * How far behind the first row of the pattern a second one stands at a shadow's edge, metres. For a surface whose shadow
+   * is two of its colours down from the open: each row is one. Asks for the shadow twice.
+   */
+  readonly rows?: number;
 }
 
-/** No pattern at all: for a surface that only wants its shadows hard. */
+/** No pattern at all. */
 export const PLAIN_EDGE: EdgeKind = { name: 'plain', size: 1, fade: [0, 1], reach: 'return vec2(0.0);' };
 
 /**
@@ -163,15 +180,15 @@ export const PLAIN_EDGE: EdgeKind = { name: 'plain', size: 1, fade: [0, 1], reac
  * `#include <map_fragment>` on, a shader has `shifted(value)`: the value asked for that way off; `edgePlace`, which is `at`; and
  * `edgePixel`, the metres a pixel covers.
  */
-export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway = breezeClock, shadows = true, hardShadows = false }: RaggedEdges): void {
+export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway = breezeClock, shadows = true, rows = 0 }: RaggedEdges): void {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const shaped = kind.height !== undefined;
   const kinds = over ? [kind, over.kind] : [kind];
   const reaches = kinds.map(({ reach }, i) => `vec2 edgeReach${i}(vec2 at, float sway) {${reach}\n}`).join('\n');
   const height = shaped ? `vec3 edgeShape(vec2 at, float sway) {${kind.height}\n}` : '';
-  const seen = ({ size, fade }: EdgeKind, i: number): string =>
-    `edgeReach${i}(edgePlace, edgeSway) * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / edgePixel)`;
+  const seen = ({ size, fade, upright }: EdgeKind, i: number): string =>
+    `edgeReach${i}(edgePlace, edgeSway) * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / ${upright ? 'max(length(vec2(right.x, up.x)), 1e-6)' : 'edgePixel'})`;
   const own = at.includes('edgeAt');
   const nl = 'float dotNL = dot( normal, lightDirection );';
   const toon = ShaderChunk.gradientmap_pars_fragment;
@@ -191,13 +208,18 @@ export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway =
         /* glsl */ `uniform float edgeSway;
 ${own ? 'varying vec3 edgeAt;' : ''}
 /** How far off to ask, in pixels. */
-vec2 edgeShift, edgePlace;
+vec2 edgeShift, edgeSecond, edgePlace;
+#define EDGES
 float edgePixel;
 /** The surface's own shape: how high here, and how it leans the normal, in the camera's space. */
 float edgeHeight = 1.0;
 vec3 edgeLean = vec3(0.0);
 float shifted(float value) { return value + dot(edgeShift, vec2(dFdx(value), dFdy(value))); }
+vec3 shifted(vec3 value) { return value + dFdx(value) * edgeShift.x + dFdy(value) * edgeShift.y; }
+vec4 second(vec4 value) { return value + dFdx(value) * edgeSecond.x + dFdy(value) * edgeSecond.y; }
+#define ragged(value) shifted(value)
 vec4 shifted(vec4 value) { return value + dFdx(value) * edgeShift.x + dFdy(value) * edgeShift.y; }
+${STRANDS}
 ${CRUMBS}
 ${BRICKS}
 ${reaches}
@@ -213,29 +235,30 @@ ${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) )${shap
           edgePixel = max(sqrt(max(dot(right, right), dot(up, up))), 1e-6);
           vec2 off = ${seen(kind, 0)};
           ${over ? `off = mix(off, ${seen(over.kind, 1)}, ${over.share});` : ''}
-          edgeShift = vec2(up.y * off.x - up.x * off.y, right.x * off.y - right.y * off.x) / (abs(turn) < 1e-9 ? 1e-9 : turn);
+          mat2 toPixels = mat2(up.y, -right.y, -up.x, right.x) / (abs(turn) < 1e-9 ? 1e-9 : turn);
+          edgeShift = toPixels * off;
+          ${rows ? `edgeSecond = toPixels * (off * 0.8 - vec2(0.0, ${f(rows)}));` : ''}
           ${shaped ? `vec3 shape = edgeShape(edgePlace, edgeSway);
           float whole = smoothstep(${f(kind.fade[0])}, ${f(kind.fade[1])}, ${f(kind.size)} / edgePixel);
           edgeHeight = mix(1.0, shape.x, whole);
           // One metre along each axis, in pixels, and so in the camera's space (\`vViewPosition\` points at the camera).
           vec2 downhill = -shape.yz * whole * ${f(LEAN)};
-          vec2 pixels = vec2(up.y * downhill.x - up.x * downhill.y, right.x * downhill.y - right.y * downhill.x) / (abs(turn) < 1e-9 ? 1e-9 : turn);
+          vec2 pixels = toPixels * downhill;
           edgeLean = -(dFdx(vViewPosition) * pixels.x + dFdy(vViewPosition) * pixels.y);` : ''}
         }
         #include <map_fragment>`,
       );
-    if (shadows || hardShadows) {
-      const asks = 'vDirectionalShadowCoord[ i ]';
-      if (!ShaderChunk.lights_fragment_begin.includes(asks)) throw new Error('raggedEdges: three.js no longer asks for the sun’s shadow the same way');
+    if (shadows) {
+      const asked = /getShadow\( (directionalShadowMap\[ i \][^?]*?) vDirectionalShadowCoord\[ i \] \)/;
+      const chunk = ShaderChunk.lights_fragment_begin;
+      if (!asked.test(chunk)) throw new Error('raggedEdges: three.js no longer asks for the sun’s shadow the same way');
+      const at_ = (moved: string, rest: string): string => `getShadow( ${rest} ${moved}( vDirectionalShadowCoord[ i ] ) )`;
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <lights_fragment_begin>',
-        (shadows ? ShaderChunk.lights_fragment_begin.replaceAll(asks, `shifted( ${asks} )`) : ShaderChunk.lights_fragment_begin).replace(
-          SUN_SHADOW,
-          (all: string, map: string, strength: string, rest: string) =>
-            hardShadows ? `mix( 1.0, smoothstep( 0.42, 0.58, getShadow( ${map} 1.0,${rest} ) - 0.4 * ( 1.0 - edgeHeight ) ), ${strength} )` : all,
-        ),
+        chunk.replace(asked, (_, rest: string) => (rows ? `0.5 * ( oneShade( ${at_('shifted', rest)} ) + oneShade( ${at_('second', rest)} ) )` : at_('shifted', rest)))
+          .replace(/oneShade\(\s*sunOpen\s*\)/, rows ? 'sunOpen' : 'oneShade( sunOpen )'),
       );
     }
   };
-  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${over?.share ?? ''} ${shadows} ${hardShadows}`;
+  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${over?.share ?? ''} ${shadows} ${rows}`;
 }

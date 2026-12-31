@@ -16,6 +16,7 @@ import {
   type Texture,
 } from 'three';
 import { shadedOnly } from '../../core/inkLook';
+import { oneLook } from '../../core/oneLight';
 import { ART } from './artPalette';
 import { inkFace } from './faceLine';
 import { notToon } from './notToon';
@@ -380,24 +381,13 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
 /** {@link toonMaterial} for lawns, paths, water, glass and wide floors: its steps are blended ({@link groundRamp}). */
 export function groundMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
   const material = toonMaterial(colour, options);
-  material.gradientMap = groundRamp();
+  material.gradientMap = oneLook ? toonRamp() : groundRamp();
   return material;
 }
 
-/**
- * **An experiment: the ground outdoors in crisp steps too** (Jim, 31 December 2026). `?ground=` says how: `grass` (flat colours,
- * whose edges are blades, crumbs and grains: `world/bandedGround.ts`), `crisp` (the same with clean edges) or `blended` (as it was).
- */
-type GroundLook = 'grass' | 'crisp' | 'blended';
-const GROUND_LOOKS: readonly GroundLook[] = ['grass', 'crisp', 'blended'];
-const askedLook = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? '')).get('ground');
-export const groundLook: GroundLook = GROUND_LOOKS.find((look) => look === askedLook) ?? 'grass';
-
-/** Lawns, hills, paths and gravel outdoors, in the look `?ground=` asks for. */
-export function outdoorGround<T extends MeshToonMaterial>(material: T): T {
-  if (groundLook !== 'blended') material.gradientMap = toonRamp();
-  return material;
-}
+/** `?ground=`: `blended` is the game as it was before the experiment (`core/oneLight.ts`); `crisp` is it without the patterns at the edges (`world/bandedGround.ts`). */
+export const groundLook: 'grass' | 'crisp' | 'blended' =
+  !oneLook ? 'blended' : typeof location !== 'undefined' && new URLSearchParams(location.search ?? '').get('ground') === 'crisp' ? 'crisp' : 'grass';
 
 /**
  * How fur takes the light, from turned right away to facing it. No bands: hairs at

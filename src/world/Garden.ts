@@ -45,7 +45,7 @@ import { NOT_GROUND } from './measuredTop';
 import { ENTRANCE_GATE_HALF_WIDTH, entranceGateFrame } from './entrance/layout';
 import { parkGateFeet } from './entrance/gateArch';
 import { withoutInk } from '../core/inkLook';
-import { groundLook, groundMaterial, outdoorGround, toonMaterial } from '../art/style/materials';
+import { groundLook, groundMaterial, toonMaterial } from '../art/style/materials';
 
 /**
  * The ground itself: grassy terrain, the winding paths and the pink stone
@@ -251,7 +251,7 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
   }
 
   const flat = groundLook !== 'blended';
-  const material = withoutInk(outdoorGround(groundMaterial(0xffffff, { ...(flat ? {} : { map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1) }), vertexColors: true })), 'ground');
+  const material = withoutInk(groundMaterial(0xffffff, { ...(flat ? {} : { map: isChristmas() ? snowyGrassTexture(1) : grassTexture(1) }), vertexColors: true }), 'ground');
   // At Christmas it is snow from the start, painted so.
   if (!isChristmas() && !flat) snowSettlesOn(material, GRASS_TILE_METRES);
   mowsLawn(material, GRASS_TILE_METRES);

@@ -6,7 +6,7 @@ import { grainsGround } from './bandedGround';
 import { terrainHeight, terrainNormal, upAt } from './terrain';
 import { LATTICE_PITCH } from './hills';
 import { laidOnGround, withoutInk } from '../core/inkLook';
-import { groundLook, groundMaterial, outdoorGround } from '../art/style/materials';
+import { groundLook, groundMaterial } from '../art/style/materials';
 
 /**
  * **What a park path is made of — the one owner.**
@@ -32,12 +32,12 @@ import { groundLook, groundMaterial, outdoorGround } from '../art/style/material
 /** The sandy walking surface. */
 export function pathSurfaceMaterial(): MeshToonMaterial {
   const flat = groundLook !== 'blended';
-  return linedPath(grainsGround(outdoorGround(groundMaterial(flat ? PALETTE.pathSand : 0xffffff, { ...(flat ? {} : { map: pathTexture(1) }), polygonOffset: -2 })), 'path'), 'path');
+  return linedPath(grainsGround(groundMaterial(flat ? PALETTE.pathSand : 0xffffff, { ...(flat ? {} : { map: pathTexture(1) }), polygonOffset: -2 }), 'path'), 'path');
 }
 
 /** The cream border that frames it, drawn a touch lower and a touch wider. `overgrown` if its `uv` is laid as `addRibbonKerb`'s, 0 at the outer edge: grass can lean over it. */
 export function pathKerbMaterial(overgrown = false): MeshToonMaterial {
-  return linedPath(grainsGround(outdoorGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 })), overgrown ? 'verge' : 'kerb'), 'kerb');
+  return linedPath(grainsGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 }), overgrown ? 'verge' : 'kerb'), 'kerb');
 }
 
 /** A black line down a path's side, but not where blades of grass lean over it: the line would run straight through them. */
