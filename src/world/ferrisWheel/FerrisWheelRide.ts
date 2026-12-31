@@ -776,7 +776,7 @@ export class FerrisWheelRide implements GameSystem {
     this.awaitCar();
     if (!this.alienAsked && context.elapsed > FETCH_ALIEN_AFTER) {
       this.alienAsked = true;
-      SPACE_ALIEN_GLB.load().catch(() => undefined);
+      SPACE_ALIEN_GLB.load(true).catch(() => undefined);
     }
     if (!this.riding) return;
 

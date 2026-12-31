@@ -150,9 +150,9 @@ export class PetInvites {
     return this.scene;
   }
 
-  /** Fetches the scene, so it is here before she asks. */
+  /** Fetches the scene, so it is here before she asks: quietly, for nobody is waiting for it yet. */
   prefetch(): void {
-    if (!PET_INVITE.loaded) PET_INVITE.load().catch(() => {});
+    if (!PET_INVITE.loaded) PET_INVITE.load(true).catch(() => {});
   }
 
   /** **She pressed "Invite to join".** False, and nothing happens, only if she cannot pay or is already asking one. */
