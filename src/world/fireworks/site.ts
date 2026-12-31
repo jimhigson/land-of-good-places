@@ -124,11 +124,12 @@ function search(ask: PicnicAsk): PicnicSearch {
           refusals['no way in from a path'] = (refusals['no way in from a path'] ?? 0) + 1;
           continue;
         }
-        const { facing, hidden } = bestView(ask, x, z);
-        if (lawnRollsUnder(layout, { x, z, facing })) {
+        const view = bestView(ask, layout, x, z);
+        if (view === null) {
           refusals['the lawn rolls under a rug'] = (refusals['the lawn rolls under a rug'] ?? 0) + 1;
           continue;
         }
+        const { facing, hidden } = view;
         const score = far + walk * 0.35 + hidden * HIDDEN_COST + Math.abs(angleDelta(Math.atan2(-x, -z), facing)) * TURN_COST;
         if (score < bestScore) {
           bestScore = score;
@@ -189,7 +190,7 @@ function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): 
 }
 
 /** Is the lawn under a rug more than a gentle slope — would the cloth, laid with it, come out of the grass or go under it? */
-export function lawnRollsUnder(layout: PicnicLayout, { x, z, facing }: { readonly x: number; readonly z: number; readonly facing: number }): boolean {
+function lawnRollsUnder(layout: PicnicLayout, { x, z, facing }: { readonly x: number; readonly z: number; readonly facing: number }): boolean {
   const [sin, cos] = [Math.sin(facing), Math.cos(facing)];
   return layout.rugs.some((rug) => {
     const [rx, rz] = [x + rug.x * cos + rug.z * sin, z - rug.x * sin + rug.z * cos];
@@ -235,16 +236,20 @@ function walkIn(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): num
 }
 
 /** The ways the benches may face, off straight in at the middle of the park, radians, best first. */
-export const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.1, -1.1, 1.4, -1.4] as const;
+const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.1, -1.1, 1.4, -1.4] as const;
 /** What a turn off straight in costs, a radian. */
 const TURN_COST = 1.6;
 
-/** The way to face for the clearest sky over the park, and how much of it is still hidden, 0..1. */
-export function bestView(ask: SkyAsk, x: number, z: number): { facing: number; hidden: number } {
+/**
+ * The way to face for the clearest sky over the park, of those the rugs lie flat
+ * for, and how much of it is still hidden, 0..1; null if they lie flat for none.
+ */
+export function bestView(ask: SkyAsk, layout: PicnicLayout, x: number, z: number): { facing: number; hidden: number } | null {
   const straightIn = Math.atan2(-x, -z);
-  let best = { facing: straightIn, hidden: Number.POSITIVE_INFINITY };
+  let best: { facing: number; hidden: number } | null = null;
   let bestCost = Number.POSITIVE_INFINITY;
   for (const turn of TURNS) {
+    if (lawnRollsUnder(layout, { x, z, facing: straightIn + turn })) continue;
     const hidden = hiddenSky(ask, x, z, straightIn + turn);
     const cost = hidden * HIDDEN_COST + Math.abs(turn) * TURN_COST;
     if (cost < bestCost) {

@@ -4,7 +4,7 @@ import type { CoasterRoute } from '../../src/world/coaster/route';
 import { PARK_BOUNDARY, edgeRadiusAt } from '../../src/world/boundary';
 import { distanceToPath } from '../../src/world/pathGraph';
 import { PICNIC_LAYOUTS, type PicnicLayout } from '../../src/world/fireworks/picnicPlan';
-import { BEST_SHARE, HIDDEN_COST, PICNIC_FEATURE, TURNS, bestView, groundRefusal, lawnRollsUnder } from '../../src/world/fireworks/site';
+import { BEST_SHARE, HIDDEN_COST, PICNIC_FEATURE, bestView, groundRefusal } from '../../src/world/fireworks/site';
 import { Vector3 } from 'three';
 import { refusal, type FeatureBuilder } from '../boot/featureBuilder';
 
@@ -51,17 +51,17 @@ function lawnsFor(layout: PicnicLayout, physics: Physics, claims: GroundClaims, 
       if (rails.some((rail) => Math.hypot(rail.x - x, rail.z - z) < layout.radius + 1)) continue;
       if (claims.blockers(PICNIC_FEATURE, [claimOf(lawn)]).length > 0) continue;
       if (!physics.groundClear(x, z, layout.radius, COLUMN)) continue;
-      // Whichever way the benches are turned at the end, the rugs lie flat.
-      const straightIn = Math.atan2(-x, -z);
-      if (TURNS.some((turn) => lawnRollsUnder(layout, { x, z, facing: straightIn + turn }))) continue;
       found.push(lawn);
     }
   }
-  return found
-    .sort((a, b) => a.cost - b.cost || a.x - b.x || a.z - b.z)
-    .slice(0, LOOKED_AT)
-    .map((lawn) => ({ ...lawn, cost: lawn.cost + bestView({ physics, screens: [], buildings: [] }, lawn.x, lawn.z).hidden * HIDDEN_COST }))
-    .sort((a, b) => a.cost - b.cost || a.x - b.x || a.z - b.z);
+  const best = (a: Lawn, b: Lawn): number => a.cost - b.cost || a.x - b.x || a.z - b.z;
+  const flat: Lawn[] = [];
+  for (const lawn of found.sort(best)) {
+    const view = bestView({ physics, screens: [], buildings: [] }, layout, lawn.x, lawn.z);
+    if (view) flat.push({ ...lawn, cost: lawn.cost + view.hidden * HIDDEN_COST });
+    if (flat.length === LOOKED_AT) break;
+  }
+  return flat.sort(best);
 }
 
 export function picnicLawnBuilder(physics: Physics, claims: GroundClaims, cruiserRoute: CoasterRoute | null): FeatureBuilder {
