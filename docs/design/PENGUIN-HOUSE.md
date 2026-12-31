@@ -73,8 +73,18 @@ as the secret *Penguin slide*. Nothing in the house mentions it.
 
 ## The stall
 
-A keeper, the **penguin suit** (a whole outfit, worn over whatever she has on)
-and the penguin face paint.
+By the east wall (`stall.ts`, `stallPlan.ts`; `/penguin-house?at=stall`): ice and snow
+under a striped awning, a keeper in a penguin hat and a pink coat.
+
+- The **penguin suit** (`PENGUIN_SUIT_ITEM`, 40 coins) is a whole outfit worn in place of
+  her clothes. Its hood goes where a hat does, so it is bought, saved and chosen in the
+  wardrobe as one (`ShopItem.outfit`), but it goes over every hair style: her hair and ears
+  are put away inside it. She waddles in it. A file of its own, `PENGUIN_SUIT`.
+- **Penguin face paint** is painted by the garden stall's own panel (`FacePaintStall.paintAt`),
+  offered only here; its artwork comes late too (`facePaintToCome`).
+- While `PENGUIN_HOUSE_IN_PARK` is off the Cute-o-dex has no space for the suit.
+- `check:penguin-suit`: nothing of hers shows through the suit. `check:penguin-house`: the
+  stall is solid, and what it sells goes on and off.
 
 ## Budgets
 
