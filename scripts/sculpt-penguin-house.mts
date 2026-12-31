@@ -54,6 +54,7 @@ const lists = [
     return [x, -z, y, long];
   })),
   list('SHEET', [...L.SHEET].map(({ x, z }) => [x, -z])),
+  `ISLANDS = [${L.ISLANDS.map((island) => `[${island.map(({ x, z }) => `(${x.toFixed(4)}, ${(-z).toFixed(4)})`).join(', ')}]`).join(', ')}]`,
 ].join('\n');
 const read = (name: string): string => readFileSync(resolve(repo, `art/sculta/${name}.sculta`), 'utf8');
 const source = join(mkdtempSync(join(tmpdir(), 'penguin-house-')), 'room.sculta');

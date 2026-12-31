@@ -88,8 +88,8 @@ casts a shadow in here.
   blocks, ends and tops and all, wherever an edge of it shows (the stepped cutaway, the row
   round the front, the way out), and only their faces in the broad middle (`SnowBlock.inside`).
   Its far side is left out. Drips fall from its icicles.
-- One winding sheet of mirror water (`SHEET`) covers about 30 % of the floor; it and the pool
-  mirror what is over them (the park's one mirror, `parkWater/`, here twice as sharp). The rest
+- One winding sheet of mirror water (`SHEET`) covers about 45 % of the floor, at least a third of each side; it and the pool
+  mirror what is over them (the park's one mirror, `parkWater/`, here four times as sharp, and deeper in colour than what it shows). The rest
   is frosted, and takes footprints from the lawn's own system (`Footprints.ts`, `prints.ts`).
 - Two snow machines (`SNOW_MACHINES`) between them bring a flake down on nearly every square of
   the hall in each round of puffs; four ice chairs to sit on.
