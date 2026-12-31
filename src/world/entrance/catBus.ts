@@ -8,6 +8,7 @@ import {
   Mesh,
   SphereGeometry,
   Vector3,
+  type MeshToonMaterial,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, hexToCss } from '../../core/palette';
@@ -25,7 +26,6 @@ import {
   CAT_BUS_BODY_COLOUR,
   CAT_BUS_BODY_TOP_Y,
   CAT_BUS_DOOR_DROP,
-  CAT_BUS_FLOOR_Y,
   CAT_BUS_MAX_HEAVE,
   CAT_BUS_MAX_PITCH,
   CAT_BUS_MAX_ROLL,
@@ -240,12 +240,25 @@ function painted(part: BufferGeometry, colour: number | Color, place?: Matrix4):
   return geometry;
 }
 
-/** `mergeGeometries`, which answers null only for parts that do not match. */
-function joined(parts: BufferGeometry[]): BufferGeometry {
-  const geometry = mergeGeometries(parts);
-  for (const part of parts) part.dispose();
+/** What each part of a merged mesh is, in the order of its geometry's groups. */
+const PIECES = 'catBusPieces';
+
+/** Many parts as one mesh, each still findable by name ({@link catBusPieceAt}). */
+function joined(pieces: readonly { readonly name: string; readonly geometry: BufferGeometry }[], material: MeshToonMaterial): Mesh {
+  const geometry = mergeGeometries(pieces.map((piece) => piece.geometry), true);
+  for (const piece of pieces) piece.geometry.dispose();
   if (!geometry) throw new Error('cat bus: parts that are to be one mesh do not carry the same attributes');
-  return geometry;
+  const mesh = new Mesh(geometry, material);
+  mesh.userData[PIECES] = pieces.map((piece) => piece.name);
+  return mesh;
+}
+
+/** Which part of the bus a triangle of one of her merged meshes belongs to, or null for any other mesh. */
+export function catBusPieceAt(mesh: Mesh, faceIndex: number): string | null {
+  const names = mesh.userData[PIECES] as readonly string[] | undefined;
+  const corner = faceIndex * 3;
+  const group = mesh.geometry.groups.find(({ start, count }) => corner >= start && corner < start + count);
+  return (group && names?.[group.materialIndex ?? 0]) ?? null;
 }
 
 /** The four beans of a paw, in the plane of its own pad, about its middle: `[x, y, across, along]`. */
@@ -257,27 +270,15 @@ const PAW_BEANS = [
 ] as const;
 
 /** A paw print in one colour, lying on the plane `place` puts it on, `proud` metres thick. */
-function pawPrint(colour: number, size: number, proud: number, place: Matrix4): BufferGeometry[] {
-  return PAW_BEANS.map(([x, y, across, along]) =>
-    painted(
+function pawPrint(colour: number, size: number, proud: number, place: Matrix4): { name: string; geometry: BufferGeometry }[] {
+  return PAW_BEANS.map(([x, y, across, along]) => ({
+    name: 'paw-print',
+    geometry: painted(
       PARTS.bean,
       colour,
       place.clone().multiply(new Matrix4().makeTranslation(x * size, y * size, 0)).multiply(new Matrix4().makeScale(across * size, along * size, proud * 2.5)),
     ),
-  );
-}
-
-/** The lining: cream walls and a timber floor, so a child looked at through a window stands out. */
-function lining(): BufferGeometry {
-  const geometry = painted(PARTS.lining, CAT_BUS_BODY_COLOUR);
-  const position = geometry.getAttribute('position');
-  const normal = geometry.getAttribute('normal');
-  const colour = geometry.getAttribute('color');
-  const floor = new Color(PALETTE.woodLight).multiplyScalar(0.8);
-  for (let i = 0; i < position.count; i += 1) {
-    if (normal.getY(i) > 0.9 && position.getY(i) < CAT_BUS_FLOOR_Y + 0.01) colour.setXYZ(i, floor.r, floor.g, floor.b);
-  }
-  return geometry;
+  }));
 }
 
 /** Where the back of her rounds over, for the stripes. */
@@ -351,18 +352,30 @@ export function createCatBus(): CatBusHandle {
     const at = new Vector3().setFromMatrixPosition(frame);
     group.position.copy(at);
     frame.setPosition(0, 0, 0);
-    const geometry = joined([painted(PARTS.ear, CAT_BUS_ROOF_COLOUR, frame), painted(PARTS.ear_inside, PALETTE.stonePinkLight, frame)]);
-    if (side < 0) turnInsideOut(geometry);
-    group.add(solid(new Mesh(geometry, trimMaterial)));
+    const ear = joined(
+      [
+        { name: 'ear', geometry: painted(PARTS.ear, CAT_BUS_ROOF_COLOUR, frame) },
+        { name: 'ear', geometry: painted(PARTS.ear_inside, PALETTE.stonePinkLight, frame) },
+      ],
+      trimMaterial,
+    );
+    if (side < 0) turnInsideOut(ear.geometry);
+    group.add(solid(ear));
     chassis.add(group);
     ears.push({ group, side });
   }
 
   // --- everything else that rides on the chassis, in one draw -------------------
-  const trim: BufferGeometry[] = [lining()];
+  // Cream walls and a timber floor, so a child looked at through a window stands out.
+  const trim = [
+    { name: 'lining', geometry: painted(PARTS.lining, CAT_BUS_BODY_COLOUR) },
+    { name: 'floor', geometry: painted(PARTS.floor, new Color(PALETTE.woodLight).multiplyScalar(0.8)) },
+  ];
   const seats: Group[] = [];
-  const seatAt = (x: number, z: number): BufferGeometry =>
-    painted(PARTS.seat, PALETTE.stonePink, new Matrix4().makeTranslation(x, CAT_BUS_SEAT_Y, z));
+  const seatAt = (x: number, z: number): (typeof trim)[number] => ({
+    name: 'seat',
+    geometry: painted(PARTS.seat, PALETTE.stonePink, new Matrix4().makeTranslation(x, CAT_BUS_SEAT_Y, z)),
+  });
   for (let row = 0; row < SEAT_ROWS; row += 1) {
     for (let column = 0; column < SEATS_PER_ROW; column += 1) {
       const x = (column === 0 ? -1 : 1) * SEAT_OFFSET_X;
@@ -391,7 +404,7 @@ export function createCatBus(): CatBusHandle {
   for (const side of [-1, 1] as const) {
     trim.push(...pawPrint(PALETTE.stonePinkDark, 1.55, 0.06, new Matrix4().makeRotationX(0.12).setPosition(side * PAW_PAD.x, PAW_PAD.y, PAW_PAD.z)));
   }
-  const trimMesh = decal(new Mesh(joined(trim), trimMaterial));
+  const trimMesh = decal(joined(trim, trimMaterial));
   trimMesh.name = 'cat-bus-trim';
   trimMesh.receiveShadow = true;
   chassis.add(trimMesh);
@@ -416,15 +429,15 @@ export function createCatBus(): CatBusHandle {
   chassis.add(doorGroup);
 
   // --- the wheels ------------------------------------------------------------------
-  const wheelGeometry = joined([
-    painted(PARTS.wheel, PALETTE.ink),
-    painted(PARTS.hub, PALETTE.markerLemon),
+  const wheelShape = joined([
+    { name: 'tyre', geometry: painted(PARTS.wheel, PALETTE.ink) },
+    { name: 'hub', geometry: painted(PARTS.hub, PALETTE.markerLemon) },
     ...pawPrint(PALETTE.stonePinkDark, 1.35, 0.03, new Matrix4().makeRotationY(Math.PI / 2).setPosition(HUB_FACE_X, 0, 0)),
-  ]);
+  ], trimMaterial);
   const wheels: Mesh[] = [];
   for (const side of [-1, 1] as const) {
     for (const z of WHEEL_Z) {
-      const wheel = solid(new Mesh(wheelGeometry, trimMaterial));
+      const wheel = solid(wheelShape.clone());
       wheel.name = 'cat-bus-wheel';
       wheel.position.set(side * WHEEL_X, WHEEL_RADIUS, z);
       // The hub's paw faces out on both sides; `rotation.x` still rolls it.
@@ -662,10 +675,10 @@ function flankAt(coat: BufferGeometry): (y: number, z: number) => number {
       a.fromBufferAttribute(position, index!.getX(i));
       b.fromBufferAttribute(position, index!.getX(i + 1));
       c.fromBufferAttribute(position, index!.getX(i + 2));
-      const area = (b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y);
+      const area = (b.z - a.z) * (c.y - a.y) - (c.z - a.z) * (b.y - a.y); // flat-ok: a triangle's area, in the bus's own frame
       if (Math.abs(area) < 1e-9) continue;
-      const v = ((z - a.z) * (c.y - a.y) - (c.z - a.z) * (y - a.y)) / area;
-      const w = ((b.z - a.z) * (y - a.y) - (z - a.z) * (b.y - a.y)) / area;
+      const v = ((z - a.z) * (c.y - a.y) - (c.z - a.z) * (y - a.y)) / area; // flat-ok: as above
+      const w = ((b.z - a.z) * (y - a.y) - (z - a.z) * (b.y - a.y)) / area; // flat-ok: as above
       if (v < 0 || w < 0 || v + w > 1) continue;
       out = Math.max(out, a.x + v * (b.x - a.x) + w * (c.x - a.x));
     }

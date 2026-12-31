@@ -41,7 +41,7 @@ _dome = [(sin(k * pi / 20), sqrt(cos(k * pi / 20))) for k in [-9.9, -9.6, -9, -8
 _skull = loft([(SKZ + SZ * s, [(SX * c * (0.78 * u + 0.22 * x), SKY + SY * c * (0.85 * v + 0.15 * y)) for (x, y, u, v) in _circ]) for (s, c) in _dome])
 _cheeks = pair(ball(1.72, 1.72, 6.35, 1.24, 0.95, 0.98))
 _muzzle = union([pair(ball(0.46, 1.62, 7.12, 0.74, 0.54, 0.64)), ball(0, 1.3, 6.75, 1.15, 0.62, 0.62)])
-_chin = ball(0, 1.02, 6.95, 0.62, 0.42, 0.52)
+_chin = union([ball(0, 1.12, 7.08, 0.72, 0.44, 0.52), ball(0, 1.42, 6.45, 2.1, 0.92, 0.92)])
 _nose = union([ball(0, 1.8, 7.18, 0.5, 0.46, 0.56), ball(0, 2.02, 7.52, 0.3, 0.2, 0.26)])
 
 # ---- the legs: haunches wrapped round the wheels, down to soft paws in front ----
@@ -97,6 +97,7 @@ door_glass = across(pane(DOOR_MID + 0.13, 1.33, SILL - 0.015, HEAD + 0.015, 0.42
 # ---- an ear, about its own root: a leaf of fur, cupped to the front --------------
 _leaf = loft([(h, [(w * cos(2 * pi * i / 20) + lean, d * sin(2 * pi * i / 20) - 0.1 * h) for i in range(20)]) for (h, w, d, lean) in [(-0.35, 0.78, 0.36, 0), (0.0, 0.84, 0.34, 0.0), (0.35, 0.77, 0.28, 0.03), (0.7, 0.6, 0.22, 0.08), (1.0, 0.4, 0.17, 0.14), (1.2, 0.22, 0.12, 0.19), (1.3, 0.08, 0.05, 0.22)]]) | rot(-90, 0, 0)
 _cup = loft([(h, [(w * cos(2 * pi * i / 16) + lean, d * sin(2 * pi * i / 16)) for i in range(16)]) for (h, w, d, lean) in [(-0.02, 0.4, 0.16, 0.0), (0.1, 0.56, 0.24, 0.01), (0.4, 0.5, 0.24, 0.04), (0.75, 0.32, 0.17, 0.09), (1.0, 0.1, 0.07, 0.14)]]) | rot(-90, 0, 0) | move(0, 0, 0.32)
+hollow = _cup | rot(90, 0, 0)
 ear = _leaf | cut(_cup) | smooth(60) | rot(90, 0, 0) | mat("ear", color=CREAM)
 
 # ---- a wheel, about its own middle, the road side out along +x -------------------

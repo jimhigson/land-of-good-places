@@ -172,23 +172,29 @@ const take = (name: string): Triangle[] => {
   return trianglesOf(part.geometry);
 };
 
-/** Whether a point is on the walls of the cabin, so that what is there is its lining. */
-const onRoom = (() => {
-  const walls = take('room').map((t) => new Face(...(t.map((c) => new Vector3(c[0], c[1], c[2])) as [Vector3, Vector3, Vector3])));
+/**
+ * Whether a triangle lies on the surface of the shape a hollow was cut with, and
+ * so is the inside of that hollow: the cabin's lining, or the pink of an ear.
+ */
+function cutBy(tool: string): (t: Triangle) => boolean {
+  const walls = take(tool).map((t) => new Face(...(t.map((c) => new Vector3(c[0], c[1], c[2])) as [Vector3, Vector3, Vector3])));
   const at = new Vector3();
   const near = new Vector3();
-  return (point: readonly [number, number, number]): boolean => {
-    at.set(...point);
+  return (t) => {
+    at.set(t[0][0] + t[1][0] + t[2][0], t[0][1] + t[1][1] + t[2][1], t[0][2] + t[1][2] + t[2][2]).divideScalar(3);
     return walls.some((wall) => wall.closestPointToPoint(at, near).distanceTo(at) < 0.006);
   };
-})();
+}
+const isLining = cutBy('room');
+const isEarInside = cutBy('hollow');
 
 /**
  * Which way the skin faces at a point, asked of the sculpt as it was before most
  * of its triangles were taken out. Null where the skin has been cut since.
  */
 const facing = (() => {
-  const CELL = 0.12;
+  const REACH = 0.2;
+  const CELL = REACH;
   const cells = new Map<string, Corner[]>();
   const cell = (x: number, y: number, z: number): string => [x, y, z].map((v) => Math.floor(v / CELL)).join();
   for (const t of take('fine')) {
@@ -208,7 +214,7 @@ const facing = (() => {
       for (const c of cells.get(cell(x + i * CELL, y + j * CELL, z + k * CELL)) ?? []) {
         const d = Math.hypot(c[0] - x, c[1] - y, c[2] - z);
         if (d < best) { best = d; nearest = c; }
-        if (d < 0.1) sum.add(new Vector3(c[3], c[4], c[5]).multiplyScalar(0.1 - d));
+        if (d < REACH) sum.add(new Vector3(c[3], c[4], c[5]).multiplyScalar(REACH - d));
       }
     }
     if (!nearest || sum.lengthSq() === 0) return corner;
@@ -221,9 +227,7 @@ for (const [name, part] of raw) {
   const triangles = trianglesOf(part.geometry);
   if (name === 'skin') {
     for (const t of triangles) {
-      const mid = [0, 1, 2].map((axis) => (t[0][axis]! + t[1][axis]! + t[2][axis]!) / 3) as [number, number, number];
-      const lining = onRoom(mid);
-      if (lining) put('lining', [t]);
+      if (isLining(t)) put(t.every((c) => c[1] < CAT_BUS_FLOOR_Y + 0.002) ? 'floor' : 'lining', [t]);
       else {
         const smooth = t.map(facing) as unknown as Triangle;
         put('coat', clip(smooth, NECK_Z, false));
@@ -239,15 +243,8 @@ for (const [name, part] of raw) {
     put('wheel', triangles.filter((t) => !hub(t)));
     put('hub', triangles.filter(hub));
   } else if (name === 'ear') {
-    // The pink of an ear is the hollow in its front: what faces that hollow's middle.
-    const pink = (t: Triangle): boolean => {
-      const [x, y, z] = [0, 1, 2].map((axis) => (t[0][axis]! + t[1][axis]! + t[2][axis]!) / 3) as [number, number, number];
-      const [nx, nz] = [3, 5].map((axis) => t[0][axis]! + t[1][axis]! + t[2][axis]!) as [number, number];
-      const hollow = 0.05 + y * 0.1;
-      return y > 0 && y < 1.02 && nx * (hollow - x) + nz * (0.32 - z) > 0 && Math.abs(x - hollow) < 0.56;
-    };
-    put('ear', triangles.filter((t) => !pink(t)));
-    put('ear_inside', triangles.filter(pink));
+    put('ear', triangles.filter((t) => !isEarInside(t)));
+    put('ear_inside', triangles.filter(isEarInside));
   } else if (name === 'seat') {
     // Its underside stands on the floor, where nobody can see it.
     put(name, triangles.filter((t) => !t.every((c) => c[1] < 0.001 - SEAT_PAD_HEIGHT && c[4] < -0.9)));
