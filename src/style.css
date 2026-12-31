@@ -4011,7 +4011,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   box-shadow: var(--lgp-shadow);
 }
 
-/* **The map's top row**: north, the two tabs, the ✕, on one line and small, for
+/* **The map's top row**: the two tabs, the ✕, on one line and small, for
    the whole park goes below and between them (`fitUnderButtons`). The tabs fill
    their box once they are loaded (`ui/ParkMapList.ts`). */
 .parkmap-close {
@@ -4055,34 +4055,6 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   border-radius: inherit;
 }
 
-/* North on the map: a letter on a disc, and a point turned to `--north`. */
-.parkmap-compass {
-  position: absolute;
-  z-index: 1;
-  top: calc(0.5rem + env(safe-area-inset-top));
-  left: calc(0.625rem + env(safe-area-inset-left));
-  display: grid;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: var(--lgp-shadow);
-  color: var(--lgp-ink);
-  font-size: var(--lgp-text-md);
-  font-weight: 800;
-  pointer-events: none;
-}
-
-.parkmap-compass::before {
-  content: '';
-  position: absolute;
-  inset: -0.75rem;
-  background: var(--lgp-pink-deep);
-  clip-path: polygon(50% 0, calc(50% + 0.5rem) 0.75rem, calc(50% - 0.5rem) 0.75rem);
-  transform: rotate(var(--north));
-}
-
 /* Portrait: the map's top edge is the middle of the screen, so the notch is
    not over it — only the home bar, at the bottom. */
 @media (orientation: portrait) {
@@ -4090,8 +4062,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
     top: 0.375rem;
   }
 
-  .parkmap-tabs,
-  .parkmap-compass {
+  .parkmap-tabs {
     top: 0.5rem;
   }
 }

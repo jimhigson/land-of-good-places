@@ -209,6 +209,40 @@ That is not a corrupt store and not a repo problem — it means **the first
 12.1.0 — it is 11.20.0 that self-switches to 12.1.0, which is exactly what
 yours should be doing too.
 
+### Clear out as soon as you are done with it
+
+Jim, 31 December 2026, after 535 leftover worktrees had filled this Mac's
+926 GB disk to the last 140 MB and builds were failing for everyone: *"a
+standing instruction to all agents to clear out old worktrees etc as soon as
+they are no longer needed"*. So, as part of finishing, not some day:
+
+- **Your worktree goes the moment its PR is merged, or its branch is dropped or
+  only kept for later.** Push first, then `git worktree remove <path>` (without
+  `--force`: if it refuses, something in there is not on GitHub yet, so look).
+  The branch stays; anyone can check it out again in seconds.
+- **One worktree per task.** Extra ones for a comparison, an old commit or a
+  build to look at go the same hour, with their server stopped by PID.
+- **Your scratch goes too:** copied `dist` folders, screenshots, recordings,
+  browser profiles, unpacked downloads, in the scratchpad and in the temporary
+  folder. Test scripts remove what they make, also when they fail.
+- **A worktree that is no longer useful does not stay on the disk.** "It might
+  come in handy" is not a use: the branch keeps the work, the folder does not.
+- **Engineers clear their own.** Another agent's worktree is not yours to
+  delete: tell the Overseer.
+- **The Overseer clears everything this project owns, without asking.** Jim, the
+  same day: *"so long as it is owned by logp it is your job to automomously
+  clean it up"*. That is all worktrees, scratch, old builds, test browsers'
+  leftovers and Chrome's temporary copies. Before deleting: nobody is using it
+  (no process in it, not touched today), and anything not on GitHub is saved
+  first, commits as a branch, unfinished edits and new files as a small patch
+  and archive in `.claude/old-work-backup/<name>/`.
+- **Not ours, so never without Jim's word:** his own files, his other projects
+  and their worktrees, Docker, his apps.
+- **When:** `df -h /System/Volumes/Data` and `git worktree list` when starting a
+  batch of work and after each release. What was just released goes at once;
+  the list should be about as long as the list of work in progress. Never wait
+  for the disk to be short.
+
 ## Who does what
 
 Five roles. You are told which one you are; if you were not told, you are an
