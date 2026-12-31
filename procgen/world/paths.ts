@@ -6283,8 +6283,9 @@ const STEP_EASES = [3, 2.3, 1.2, 0.4, -3, -5] as const;
 /**
  * **A way as it would be laid among `laid`, its steps taken on the slant; null
  * where one would be left that nothing calls for** (`pavingLegibility.ts`'s
- * {@link needlessSteps}, which the finished park is held to as well), so that
- * whoever is choosing goes on to its next way.
+ * {@link needlessSteps}), or where it would be a street of its own or a long
+ * diagonal: the finished park is held to the same, so whoever is choosing goes
+ * on to its next way.
  *
  * The routers go square to the park, and the lattice's side steps are 4 m to a
  * path 2.6 m wide with each corner rounded by itself: a path that went round
@@ -6367,7 +6368,7 @@ function onTheSlant(name: string, way: readonly (readonly [number, number])[], w
       break;
     }
   }
-  return stepsAsideForNothing(name, points, width, laid) ? null : points;
+  return illegible(points) > 0 || stepsAsideForNothing(name, points, width, laid) ? null : points;
 }
 
 /** Would a way laid among `laid` have a step in it that nothing calls for? */
