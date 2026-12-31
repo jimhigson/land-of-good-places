@@ -287,6 +287,7 @@ const DISABLE_INTERCONNECTS = stringFromEnv('LGP_DISABLE_INTERCONNECTS') !== nul
 /** Debug hook: log why a spur fell back off the street lattice. Node-only,
  * zero/default in the game, exactly like the hooks above. */
 const DEBUG_STREETS = stringFromEnv('LGP_DEBUG_STREETS') !== null;
+const DEBUG_WAY_ROUND = stringFromEnv('LGP_DEBUG_WAY_ROUND') !== null;
 /**
  * `LGP_DISABLE_LEGIBILITY_SCREEN=1` turns off the path graph's grid screens
  * (`pavingLegibility.ts`: the connector screen in {@link addInterconnects} and
@@ -6722,6 +6723,20 @@ function spurStands(points: readonly (readonly [number, number])[], width: numbe
   );
 }
 
+/** The first rule of {@link spurStands} a route breaks, for the trace. */
+function spurFault(points: readonly (readonly [number, number])[], width: number): string {
+  const drawn = drawnSamplesFor([{ name: 'spur', width, closed: false, points }]);
+  const under = drawnSampleUnderASolid(drawn);
+  const quad = drawnQuadInRailCorridor(drawn);
+  if (under) return `${under.inRail ? 'rail' : 'solid'} at ${under.x.toFixed(1)}, ${under.z.toFixed(1)}`;
+  if (quad) return `rail quad at ${quad.x.toFixed(1)}, ${quad.z.toFixed(1)}`;
+  if (!routeClearsArchFeet(points, width)) return 'arch feet';
+  if (drawnMetresOnABridgeUncarried(points, width) !== 0) return 'on a bridge';
+  if (longestOffAxisRun(points) > MAX_OFF_AXIS_RUN) return 'off axis';
+  if (carriesAnOffLatticeStreetRun(points)) return 'off lattice';
+  return 'the gate';
+}
+
 /** Nothing branches off within this of the gate's middle, metres. */
 const GATEWAY_KEPT_CLEAR = 6;
 
@@ -6825,6 +6840,7 @@ function wayRoundToAnyRoute(
     bridges.set(b, { to: a, over: [...over].reverse() });
   }
   // Two states a node: come along x, or along z, for what a corner costs.
+  let fell = 0;
   const cost = new Float64Array(2 * count).fill(Infinity);
   const walked = new Float64Array(2 * count);
   const from = new Int32Array(2 * count).fill(-1);
@@ -6857,6 +6873,8 @@ function wayRoundToAnyRoute(
       if (way.length < 2) continue;
       const whole = [...way, ...extra];
       if (spurStands(whole, width)) return way;
+      fell += 1;
+      if (DEBUG_WAY_ROUND && fell <= 3) console.error(`[way round] falls: ${spurFault(whole, width)} ${JSON.stringify(whole.map((p) => p.map((v) => Number(v.toFixed(1)))))}`);
     }
     const bridge = bridges.get(node);
     if (bridge) {
@@ -6893,6 +6911,10 @@ function wayRoundToAnyRoute(
       from[next] = state;
       heap.push(next);
     }
+  }
+  if (DEBUG_WAY_ROUND) {
+    const seen = done.reduce((n, d, k) => n + (d && k % 2 === 0 ? 1 : 0), 0);
+    console.error(`[way round] none from (${target[0].toFixed(1)}, ${target[1].toFixed(1)}): ${seen} of ${count} places reached, ${fell} ways fell, ${bridges.size / 2} of ${CROSSING_SITES.length} bridges`);
   }
   return null;
 }
