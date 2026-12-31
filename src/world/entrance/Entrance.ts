@@ -968,6 +968,9 @@ function densify(
   return out;
 }
 
+/** The widest a quad of the road may be, metres: see {@link ROAD_COLUMNS}. */
+const ROAD_COLUMN_MOST = 0.49;
+
 /**
  * How many quads the road is cut into across its width.
  *
@@ -986,7 +989,7 @@ function densify(
  * Raising the lift instead would be the stand-off §7 forbids, and it would go
  * stale the moment the terrain moved.
  */
-export const ROAD_COLUMNS = 16;
+export const ROAD_COLUMNS = Math.ceil((2 * ROAD_HALF_WIDTH) / ROAD_COLUMN_MOST);
 
 /**
  * How far the curved road is laid above the terrain, metres. Its own number,
