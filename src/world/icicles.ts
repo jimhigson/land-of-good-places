@@ -1,4 +1,4 @@
-import { DoubleSide, DynamicDrawUsage, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, type Object3D, Quaternion, Raycaster, Vector3 } from 'three';
+import { DoubleSide, DynamicDrawUsage, InstancedMesh, type Material, Matrix4, Mesh, MeshBasicMaterial, type Object3D, Quaternion, Raycaster, Vector3 } from 'three';
 import { TALLEST_CHILD_HEIGHT } from '../art/models/kid';
 import { KID_HEIGHT } from '../art/models/kidHeight';
 import { readGlbParts } from '../art/style/glb';
@@ -8,14 +8,15 @@ import type { FrameContext } from '../core/types';
 import { PALETTE } from '../core/palette';
 import type { Physics } from '../physics/Physics';
 import { ICICLES_GLB } from './iciclesPart';
+import { eaves } from './snowOnTops';
 import { upFor } from './up';
 
 /**
  * **Icicles along the eaves while snow lies** (Jim, 31 Dec 2026): the library's
  * porch, the railway stations, the arcade, and the raised platforms of the rides.
  *
- * Each place is one line of {@link EAVES}: the drawn part they hang from. The
- * edge itself is measured on that part as it stands, so one that is moved or
+ * Each place is one line of {@link EAVES}: the drawn part they hang from, whose
+ * name is in `EAVES_OF` (`snowOnTops.ts`) too. The edge itself is measured on that part as it stands, so one that is moved or
  * made wider takes its icicles with it.
  *
  * - **Only the edges that face the camera**, whose bearing out of doors never
@@ -49,14 +50,14 @@ interface Eaves {
 }
 export const EAVES: readonly Eaves[] = [
   // The library's porch: under the cornice, but for its name, and between the columns.
-  { on: /^shell-entablature$/, longest: 0.5, bare: 3.4 },
+  { on: /^shell-entablature$/, longest: 0.8, bare: 3.4 },
   { on: /^shell-entablature$/, longest: 0.8, within: 0.32, bare: 1.3 },
-  { on: /^station-canopy$/, longest: 0.6 },
+  { on: /^station-canopy$/, longest: 0.8 },
   // The arcade's awning, and the edge of its roof, short and at its ends, so that they hang before none of its lights.
-  { on: /^arcade-exterior-body$/, longest: 0.6, over: 4.6 },
-  { on: /^arcade-exterior-body$/, longest: 0.4, over: 8.3, within: 1.4, bare: 3.8, head: UNDER_A_PLATFORM },
+  { on: /^arcade-exterior-body$/, longest: 0.8, over: 4.6 },
+  { on: /^arcade-exterior-body$/, longest: 0.5, over: 8.3, within: 1.4, bare: 3.8, head: UNDER_A_PLATFORM },
   // The platforms she climbs to.
-  { on: /^(cs-deck|(fastCoaster|logFlume):(deck|stairs in|stairs out)|rail-race-station-(landing.*|platform|bridge)|slide-steps-platform)$/, longest: 0.6, head: UNDER_A_PLATFORM },
+  { on: /deck$|stairs |station-(landing|platform|bridge)|steps-platform/, longest: 0.6, head: UNDER_A_PLATFORM },
 ];
 
 /** No use under this. */
@@ -81,6 +82,8 @@ interface Hung {
   readonly room: number;
   /** What it hangs from, by name. */
   readonly part: string;
+  /** What that is painted with: turned to glass, to show her behind it, it has none. */
+  readonly paint: Material;
 }
 
 /** The same numbers every time. */
@@ -93,12 +96,17 @@ function dice(at: number): () => number {
   };
 }
 
+/** 1, or less as it goes out of sight: far off, or on what is turning to glass. */
+function shown({ at, paint }: Hung, her: Vector3): number {
+  return at.distanceToSquared(her) > NEAR * NEAR ? 0 : Math.max(0, paint.opacity * 2 - 1);
+}
+
 const toCamera = new Vector3(Math.sin(CAMERA_FACING_YAW), 0, Math.cos(CAMERA_FACING_YAW));
 const X = new Vector3(1, 0, 0);
 const Z = new Vector3(0, 0, 1);
 
 /** Where they hang in the whole park: `long` when full grown. One at a time, since the looking takes a tenth of a second in all. */
-export function* placeIcicles(roots: readonly Object3D[], physics: Physics): Generator<Hung | null, void> {
+export function* placeIcicles(parts: readonly Mesh[], physics: Physics): Generator<Hung | null, void> {
   const ray = new Raycaster();
   const solid = new MeshBasicMaterial({ side: DoubleSide });
   const random = dice(31);
@@ -135,20 +143,15 @@ export function* placeIcicles(roots: readonly Object3D[], physics: Physics): Gen
       const across = (alongX ? X : Z).clone().transformDirection(matrixWorld);
       let t = from + 0.1 + random() * 0.4;
       let left = 2 + Math.floor(random() * 3);
-      while (t < to) {
+      while (t + 0.8 < to) {
         yield null;
-        const wide = 0.75 + random() * 0.45;
+        const wide = 0.8 + random() * 0.6;
         const at = t + wide / 2;
-        const long = eaves.longest * (0.35 + 0.65 * random() ** 1.3);
+        const long = eaves.longest * (0.4 + 0.6 * random());
         const flip = random() < 0.5 ? 1 : -1;
-        const deep = 0.9 + random() * 0.4;
-        t += wide * 0.95;
-        left -= 1;
-        if (left < 1) {
-          // On to the next few.
-          t += 0.15 + random() * 0.8;
-          left = 2 + Math.floor(random() * 3);
-        }
+        const deep = 1.2 + random() * 0.4;
+        // If there is no place for it here, there may be a little further on.
+        t += 0.25;
         if (at + wide / 2 > to || Math.abs(at - middle) < (eaves.bare ?? 0) + wide / 2) continue;
         const place = eave(at);
         const ends = [eave(at - wide * 0.45), eave(at + wide * 0.45)];
@@ -164,17 +167,18 @@ export function* placeIcicles(roots: readonly Object3D[], physics: Physics): Gen
         if (full < SHORTEST) continue;
         const forward = across.clone().cross(sky).normalize().multiplyScalar(flip);
         const turn = new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(sky.clone().cross(forward).normalize(), sky, forward));
-        yield { at: place, turn, wide, deep, long: full, room, part: mesh.name };
+        t += wide * 0.95 - 0.25;
+        left -= 1;
+        if (left < 1) {
+          // On to the next few.
+          t += 0.15 + random() * 0.8;
+          left = 2 + Math.floor(random() * 3);
+        }
+        yield { at: place, turn, wide, deep, long: full, room, part: mesh.name, paint: ([] as Material[]).concat(mesh.material)[0]! };
       }
     }
   }
-  const found: [Mesh, Eaves][] = [];
-  for (const root of roots) {
-    root.traverse((object) => {
-      if (object instanceof Mesh) for (const eaves of EAVES) if (eaves.on.test(object.name)) found.push([object, eaves]);
-    });
-  }
-  for (const [mesh, eaves] of found) yield* hang(mesh, eaves);
+  for (const mesh of parts) for (const eaves of EAVES) if (eaves.on.test(mesh.name)) yield* hang(mesh, eaves);
   solid.dispose();
 }
 
@@ -196,7 +200,7 @@ class Icicles {
 
   constructor(park: Park) {
     this.park = park;
-    this.placing = placeIcicles(park.parkRoots, park.physics);
+    this.placing = placeIcicles(eaves.splice(0), park.physics);
   }
 
   /** A little each frame, and the last of it makes the one mesh. */
@@ -228,7 +232,7 @@ class Icicles {
     this.grown = grown;
     if (grown === 0 && !mesh.visible) return;
     let near = 0;
-    for (let i = 0; i < this.hung.length; i += 1) if (this.hung[i]!.at.distanceToSquared(playerPosition) < NEAR * NEAR) near += i + 1;
+    for (let i = 0; i < this.hung.length; i += 1) near += (i + 1) * shown(this.hung[i]!, playerPosition);
     this.nextDrop -= dt;
     if (melting && this.nextDrop < 0 && drops.length < DROPS) {
       this.nextDrop = 0.15 + Math.random() * 0.3;
@@ -239,12 +243,13 @@ class Icicles {
     this.near = near;
     this.drawn = grown;
     let count = 0;
-    for (const { at, turn, wide, deep, long } of this.hung) {
+    for (const one of this.hung) {
+      const { at, turn, wide, deep, long } = one;
       // The smaller come last and go first.
-      const now = grown * (0.4 + long) - 0.4 * (1 - grown);
-      if (now < 0.02 || at.distanceToSquared(playerPosition) > NEAR * NEAR) continue;
-      const share = Math.min(1, now / long);
-      mesh.setMatrixAt(count, matrix.compose(at, turn, size.set(wide * (0.5 + 0.5 * share), Math.min(long, now), deep * (0.4 + 0.6 * share))));
+      const now = Math.min(long, grown * (0.4 + long) - 0.4 * (1 - grown)) * shown(one, playerPosition);
+      if (now < 0.02) continue;
+      const share = now / long;
+      mesh.setMatrixAt(count, matrix.compose(at, turn, size.set(wide * (0.5 + 0.5 * share), now, deep * (0.4 + 0.6 * share))));
       count += 1;
     }
     for (let i = drops.length - 1; i >= 0; i -= 1) {

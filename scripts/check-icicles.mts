@@ -21,6 +21,7 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
  */
 const { world } = quietly(() => buildHeadlessPark());
 for (const root of world.parkRoots) root.updateMatrixWorld(true);
+quietly(() => world.letSnowSettle());
 const complaints: string[] = [];
 const her = new Vector3();
 const frame = (lying: number): InstancedMesh | null => growIcicles(world, { dt: 1 / 60, elapsed: 0, frame: 0, playerPosition: her } as never, lying);
