@@ -5,6 +5,7 @@ import { angleDelta } from '../../core/mathUtils';
 import type { Physics } from '../../physics/Physics';
 import type { ObstacleTops } from '../balloon/route';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
+import { clearOfPlots } from '../parkLayout';
 import { distanceToPath } from '../pathGraph';
 import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import { savedAnswer } from '../prebuilt/answers';
@@ -45,9 +46,9 @@ const MOST_ROLL = 0.009;
 const LONGEST_WALK_IN = 26;
 const WALK_IN_HALF_WIDTH = PLAYER_RADIUS + 0.15;
 /** The share of the way out to the wall it likes best: out from the middle, so the park lies in front of the tables. */
-const BEST_SHARE = 0.68;
+export const BEST_SHARE = 0.68;
 /** What a sky wholly hidden behind the castle costs a spot: more than anything else about it can. */
-const HIDDEN_COST = 60;
+export const HIDDEN_COST = 60;
 
 export interface PicnicSite {
   readonly x: number;
@@ -69,6 +70,9 @@ export interface PicnicAsk {
   /** Points along rails that run overhead (the Skyride's), to keep from under. */
   readonly rails: readonly { readonly x: number; readonly z: number }[];
 }
+
+/** What stands in the way of the sky. */
+export type SkyAsk = Pick<PicnicAsk, 'physics' | 'screens' | 'buildings'>;
 
 export interface PicnicSearch {
   readonly site: PicnicSite | null;
@@ -138,11 +142,30 @@ function search(ask: PicnicAsk): PicnicSearch {
   return { site: null, hidden: 1, refusals };
 }
 
-/** Why `layout` may not stand at (x, z), or null if it may. */
-function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): string | null {
+/**
+ * Why the lawn itself will not do for `layout` at (x, z), or null if it will:
+ * what the generator asks before it plants round it (`procgen/world/picnicLawn.ts`),
+ * and this search asks again of the park as built.
+ */
+export function groundRefusal(layout: PicnicLayout, x: number, z: number): string | null {
   const radius = layout.radius;
   if (PARK_BOUNDARY.distanceToEdge(x, z) < radius + INSIDE_THE_WALL) return 'too near the wall';
   if (distanceToPath(x, z) < radius + OFF_THE_PATH) return 'on a path';
+  // Asked of the layout, not of what stands: a plot can be laid out before its building is there.
+  if (!clearOfPlots(x, z, radius)) return 'on a plot';
+  const middle = groundRadiusAt(x, z);
+  for (let k = 0; k < 12; k += 1) {
+    const a = (k / 12) * Math.PI * 2;
+    if (Math.abs(groundRadiusAt(x + Math.sin(a) * radius, z + Math.cos(a) * radius) - middle) > MOST_UNEVEN) return 'not level';
+  }
+  return null;
+}
+
+/** Why `layout` may not stand at (x, z), or null if it may. */
+function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): string | null {
+  const radius = layout.radius;
+  const ground = groundRefusal(layout, x, z);
+  if (ground !== null) return ground;
   if (ask.claims && !ask.claims.allows(PICNIC_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x, z, radius } })) return 'on claimed ground';
   for (const target of ask.targets) {
     if (Math.hypot(target.x - x, target.z - z) < target.pickRadius + radius + FROM_OTHER_TARGETS) return 'by another tap target';
@@ -151,10 +174,6 @@ function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): 
     if (Math.hypot(rail.x - x, rail.z - z) < radius + 1) return 'under the Skyride';
   }
   const middle = groundRadiusAt(x, z);
-  for (let k = 0; k < 12; k += 1) {
-    const a = (k / 12) * Math.PI * 2;
-    if (Math.abs(groundRadiusAt(x + Math.sin(a) * radius, z + Math.cos(a) * radius) - middle) > MOST_UNEVEN) return 'not level';
-  }
   if (!ask.physics.groundClear(x, z, radius, COLUMN)) return 'something solid on it';
   // And bit by bit: a thin floor laid on the grass (the water fight's lawn) can lie wholly inside the big column, meeting none of its sides.
   for (const spot of across(radius)) {
@@ -170,7 +189,7 @@ function refusalAt(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): 
 }
 
 /** Is the lawn under a rug more than a gentle slope — would the cloth, laid with it, come out of the grass or go under it? */
-function lawnRollsUnder(layout: PicnicLayout, { x, z, facing }: { readonly x: number; readonly z: number; readonly facing: number }): boolean {
+export function lawnRollsUnder(layout: PicnicLayout, { x, z, facing }: { readonly x: number; readonly z: number; readonly facing: number }): boolean {
   const [sin, cos] = [Math.sin(facing), Math.cos(facing)];
   return layout.rugs.some((rug) => {
     const [rx, rz] = [x + rug.x * cos + rug.z * sin, z - rug.x * sin + rug.z * cos];
@@ -216,12 +235,12 @@ function walkIn(ask: PicnicAsk, layout: PicnicLayout, x: number, z: number): num
 }
 
 /** The ways the benches may face, off straight in at the middle of the park, radians, best first. */
-const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.1, -1.1, 1.4, -1.4] as const;
+export const TURNS = [0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6, 0.8, -0.8, 1.1, -1.1, 1.4, -1.4] as const;
 /** What a turn off straight in costs, a radian. */
 const TURN_COST = 1.6;
 
 /** The way to face for the clearest sky over the park, and how much of it is still hidden, 0..1. */
-function bestView(ask: PicnicAsk, x: number, z: number): { facing: number; hidden: number } {
+export function bestView(ask: SkyAsk, x: number, z: number): { facing: number; hidden: number } {
   const straightIn = Math.atan2(-x, -z);
   let best = { facing: straightIn, hidden: Number.POSITIVE_INFINITY };
   let bestCost = Number.POSITIVE_INFINITY;
@@ -241,7 +260,7 @@ function bestView(ask: PicnicAsk, x: number, z: number): { facing: number; hidde
  * the benches: a ray to each of a spread of points over it
  * (`programme.ts`'s `SKY_MIDDLE`, and a burst's width round it).
  */
-function hiddenSky(ask: PicnicAsk, x: number, z: number, facing: number): number {
+function hiddenSky(ask: SkyAsk, x: number, z: number, facing: number): number {
   const { physics } = ask;
   liftFromGround(x, z, EYES, _eye);
   _stand.position.copy(_eye);

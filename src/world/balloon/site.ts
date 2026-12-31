@@ -5,6 +5,7 @@ import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { CAMERA_DISTANCE, CAMERA_PITCH_DEGREES, PLAYER_RADIUS, WALKABLE_GAP } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { edgeRadiusAt, PARK_BOUNDARY } from '../boundary';
+import { clearOfPlots } from '../parkLayout';
 import { distanceToPath } from '../pathGraph';
 import { groundRadiusAt, terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
@@ -223,6 +224,8 @@ const BOOTH_TOP = TICKET_BOOTH_WALL_TOP + RIDE_SIGN_LIFT + RIDE_SIGN_HEIGHT;
 function refusalAt(ask: SiteAsk, x: number, z: number): string | null {
   if (PARK_BOUNDARY.distanceToEdge(x, z) < DECK_RADIUS + INSIDE_THE_WALL) return 'too near the wall';
   if (distanceToPath(x, z) < DECK_RADIUS + OFF_THE_PATH) return 'on a path';
+  // Asked of the layout, not of what stands: a plot can be laid out before its building is there.
+  if (!clearOfPlots(x, z, DECK_RADIUS)) return 'on a plot';
   if (ask.claims && !ask.claims.allows(BALLOON_FEATURE, { kind: 'footprint', shape: { shape: 'disc', x, z, radius: DECK_RADIUS + 0.5 } })) {
     return 'on claimed ground';
   }

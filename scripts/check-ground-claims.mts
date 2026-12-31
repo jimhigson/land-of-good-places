@@ -192,6 +192,8 @@ const EXPECTED_FEATURES = [
   'stalls',
   'fountain',
   'walls',
+  // The lawn kept for the fireworks' picnic (`procgen/world/picnicLawn.ts`).
+  'fireworksPicnic',
   'trees',
   'bushes',
   'fairyLights',

@@ -1,4 +1,5 @@
 import { RAIL_RACE_FEATURE } from './railRace/feature';
+import { PICNIC_FEATURE } from './fireworks/site';
 /**
  * **The world phase: every remaining park feature, decided.**
  *
@@ -88,6 +89,7 @@ export const WORLD_PHASE_FEATURES = [
   'stalls',
   'fountain',
   'walls',
+  PICNIC_FEATURE,
   'trees',
   'bushes',
   'fairyLights',

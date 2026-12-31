@@ -20,6 +20,7 @@ import { type BushDecision, type TreeDecision, type WallRun } from '../../src/wo
 import { bushBuilder, setWallGround, treeBuilder, wallBuilder } from './sceneryBuilders';
 import { type LampDecision } from '../../src/world/LampPosts';
 import { lampBuilder } from './lampBuilder';
+import { picnicLawnBuilder } from './picnicLawn';
 import { type FairyChain } from '../../src/world/FairyLights';
 import { fairyPoleBuilder } from './fairyPoleBuilder';
 import { type BoothRelocator } from '../../src/world/stallsFeature';
@@ -187,6 +188,7 @@ export function solveWorldPhase(
     stallBuilder(physics, claims, recordingBooths),
     fountainBuilder(claims),
     wallBuilder(claims, walls),
+    picnicLawnBuilder(physics, claims, cruiserRoute),
     treeBuilder(physics, claims, () => walls, () => bushes, trees),
     bushBuilder(physics, claims, () => walls, () => trees, bushes),
     fairyPoleBuilder(claims, poles, cruiserRoute),

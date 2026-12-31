@@ -5,7 +5,7 @@ import { isInGateArchSpan } from '../../src/world/entrance/gateArch';
 import { nearADoormat, onRideExit } from './sceneryBuilders';
 import { PARK_LAYOUT } from '../../src/world/parkLayout';
 import { RAIL_RACE_STATION_PLOT_ID, STATION_FOOTPRINT_RADIUS } from '../../src/world/railRace/stationPlot';
-import { pointStandsOnABridgeRamp } from '../../src/world/paths';
+import { distanceToBuiltSolids, pointStandsOnABridgeRamp } from '../../src/world/paths';
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight, upAt } from '../../src/world/terrain';
@@ -513,6 +513,9 @@ export function fairyPoleBuilder(
       // `nearADoormat`.
       if (onRideExit(x, z, POLE_RADIUS + WALKABLE_GAP)) continue;
       if (nearADoormat(x, z)) continue;
+      // Nor in a building's way, standing or still to be built: seed 5 stood
+      // one 6.0 m from the middle of the Penguin House's empty plot, in its porch.
+      if (distanceToBuiltSolids(x, z) < POLE_RADIUS + WALKABLE_GAP) continue;
       // **Nor in the park gate's doorway.** The arch promises the 7 m between
       // its pier faces as the way in, and nothing claims that ground: the
       // gateway path's corridor claim is only as wide as the path itself
