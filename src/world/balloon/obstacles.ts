@@ -1,7 +1,7 @@
 import { InstancedMesh, Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three';
 import { isOutlineMesh } from '../../art/style/materials';
 import type { Physics } from '../../physics/Physics';
-import { PARK_EDGE_SOLID } from '../parkEdgeLeash';
+import { EDGE_IN_THE_BALLOONS_WAY, LEASH_HEIGHT, PARK_EDGE_SOLID } from '../parkEdgeLeash';
 import type { BoundaryExtent } from '../boundary';
 import { parkPointOfWorld, worldOf } from '../geo/parkPoint';
 import { altitudeAt, liftFromGround, planetRadiusAt, terrainHeight, upAt } from '../terrain';
@@ -274,5 +274,7 @@ export function solidTopAt(physics: Physics, x: number, z: number, drawnOnly = f
     },
   );
   if (!hit) return Number.NEGATIVE_INFINITY;
-  return planetRadiusAt(_from.x - _up.x * hit.timeOfImpact, _from.y - _up.y * hit.timeOfImpact, _from.z - _up.z * hit.timeOfImpact);
+  const leash = physics.infoOf(hit.collider)?.what === PARK_EDGE_SOLID ? LEASH_HEIGHT - EDGE_IN_THE_BALLOONS_WAY : 0;
+  const down = hit.timeOfImpact + leash;
+  return planetRadiusAt(_from.x - _up.x * down, _from.y - _up.y * down, _from.z - _up.z * down);
 }

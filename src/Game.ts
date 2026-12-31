@@ -3996,6 +3996,7 @@ export class Game {
       this.player.velocity,
       this.player.framePath,
       this.player.topHeight,
+      this.player.flightHeight,
     );
     this.advanceSweep(this.frameContext.dt);
     this.advanceTvFade();

@@ -137,6 +137,15 @@ export const PLAYER_ACCELERATION = 46;
 export const JUMP_SPEED = 6.6;
 export const GRAVITY = 17;
 
+/**
+ * **How high she may fly over whatever is under her, out in the park**, metres
+ * — Jim, 31 December 2026: *"allow flying about 3x as high when using the
+ * jetpack"*, which was 12, and then *"double again the max fly height"*. Well
+ * over the top of everything in it: the hotel tower and the coaster stand under 30. The park's edge holds her in up past it
+ * (`world/parkEdgeLeash.ts`), so it is out here for both.
+ */
+export const PARK_FLY_CEILING = 72;
+
 /** Deceleration applied when there is no input, metres/second². */
 export const PLAYER_DECELERATION = 34;
 

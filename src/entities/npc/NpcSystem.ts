@@ -47,7 +47,7 @@ import { castleAttractions, gardenAttractions, outdoorAttraction, type Attractio
 import type { RouteConnector } from '../../world/NavGrid';
 import type { ShopStand } from '../../world/building/shops/Shops';
 import { createPetBlob, PET_BODY_NODE, PET_HEAD_NODE } from './petBlob';
-import { PARK_FLY_CEILING } from '../Player';
+import { VISITORS_FLY_CEILING } from './together/flightPath';
 import type { AirMap } from './together/airMap';
 import { APART } from './together/outing';
 import { Outings, type Outgoer } from './together/outings';
@@ -994,7 +994,7 @@ export class NpcSystem implements GameSystem {
       planner: this.planner,
       grid: gardenGrid,
       rng: new Rng(NPC_SEED + 20262),
-      ceiling: PARK_FLY_CEILING,
+      ceiling: VISITORS_FLY_CEILING,
       children: outgoers,
       everybody: this.characters,
       player: () => (this.player && spaceAt(this.playerPosition.x, this.playerPosition.z) === SPACE_GARDEN ? this.playerPosition : null),
@@ -1183,7 +1183,7 @@ export class NpcSystem implements GameSystem {
     const [first, other] = two;
     if (!air || !first || !other) return false;
     air.beginFrame(Infinity);
-    const sky = new OpenSky(air, physics, grid, PARK_FLY_CEILING);
+    const sky = new OpenSky(air, physics, grid, VISITORS_FLY_CEILING);
     const toX = Math.sin(CAMERA_FACING_YAW);
     const toZ = Math.cos(CAMERA_FACING_YAW);
     // Behind them from the camera, and to one side: they go up past her on the screen, and she hides neither.

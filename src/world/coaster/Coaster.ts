@@ -1,3 +1,4 @@
+import { trackSolid } from '../rail/trackSolid';
 import {
   BoxGeometry,
   CylinderGeometry,
@@ -133,6 +134,13 @@ export { RAIL_GAUGE };
  * `InstancedMesh` either way, so the draw call count does not move at all.
  */
 export const TIE_STEP = 1;
+/** A sleeper: how long across the track, how thick, and how far its middle is under the rails', metres; and a rail's radius. */
+const TIE_LENGTH = 1.5;
+const TIE_THICK = 0.08;
+const TIE_UNDER = 0.12;
+const RAIL_RADIUS = 0.075;
+/** The Skyride's track in the physics world. */
+export const SKYRIDE_TRACK_SOLID = 'sky cruiser track';
 
 const STATION_SPEED = 2.6;
 /** How far before the station a car starts to brake for it, metres. */
@@ -1807,7 +1815,7 @@ export class Coaster implements GameSystem {
     const drawn = this.drawn;
     const railGeometries = sweptRails(drawn, {
       gauge: RAIL_GAUGE,
-      radius: 0.075,
+      radius: RAIL_RADIUS,
       // Denser than the 1.4 m this used to sample at, and a real fix rather than
       // a tidy-up. Measured against the solved track, the old sweep's rails
       // strayed up to 224 mm from it through the tightest bends — three times
@@ -1823,13 +1831,15 @@ export class Coaster implements GameSystem {
     // a child how high up it is — which is the whole feeling of the ride. Two
     // tubes is two extra draw calls for the entire loop, which is exactly the
     // "shapes doing the silhouette's work" the note asks for.
+    const rails: Mesh[] = [];
     for (const geometry of railGeometries) {
       const rail = new Mesh(geometry, railMaterial);
       rail.castShadow = true;
+      rails.push(rail);
       this.group.add(rail);
     }
 
-    const ties = new InstancedMesh(new BoxGeometry(1.5, 0.08, 0.3), tieMaterial, segments);
+    const ties = new InstancedMesh(new BoxGeometry(TIE_LENGTH, TIE_THICK, 0.3), tieMaterial, segments);
     // Named so `scripts/check-tie-frame.mts` can find the real instance
     // buffer in a headless build rather than guessing at group order.
     ties.name = 'ties';
@@ -1867,7 +1877,7 @@ export class Coaster implements GameSystem {
       // the world was flat; out at the park's edge the track leans by up to 40°
       // and a plumb drop slides the tie 29 mm sideways off the rails it is
       // meant to be bolted to.
-      matrix.compose(position.copy(mid).addScaledVector(frame.up, -0.12), rotation, one);
+      matrix.compose(position.copy(mid).addScaledVector(frame.up, -TIE_UNDER), rotation, one);
       ties.setMatrixAt(i, matrix);
     }
     ties.instanceMatrix.needsUpdate = true;
@@ -1980,6 +1990,13 @@ export class Coaster implements GameSystem {
     // `train/station.ts` and ARCHITECTURE.md's *rendering notes*.
     pylons.castShadow = true;
     this.group.add(ties, pylons);
+
+    // After the pylons are decided: what they are kept clear of is the ground's, not the track's.
+    physics.addStatic(
+      trackSolid(physics.R, drawn, { halfWidth: TIE_LENGTH / 2, top: TIE_THICK / 2 - TIE_UNDER, bottom: -TIE_THICK / 2 - TIE_UNDER, gauge: RAIL_GAUGE, railRadius: RAIL_RADIUS }),
+      SKYRIDE_TRACK_SOLID,
+      { drawn: [...rails, ties].map((object) => ({ object })) },
+    );
 
   }
 
