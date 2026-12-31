@@ -1,5 +1,5 @@
 import { CAMERA_FACING_YAW, PLAYER_RADIUS } from '../../core/constants';
-import { PENGUIN_DOOR_HALF, PENGUIN_LEAVES_Z, PENGUIN_PORCH_FRONT_Z } from './dimensions';
+import { PENGUIN_ARRIVAL, PENGUIN_DOOR_HALF, PENGUIN_LEAVES_Z, PENGUIN_PORCH_FRONT_Z, PENGUIN_ROOM_RADIUS } from './dimensions';
 
 /**
  * **Where the Penguin House's room is and what stands where in it** — a leaf of
@@ -11,19 +11,7 @@ import { PENGUIN_DOOR_HALF, PENGUIN_LEAVES_Z, PENGUIN_PORCH_FRONT_Z } from './di
  * then turned by the camera's own yaw ({@link toRoom}), so the penguins are at
  * the back of the picture, the people at the front, and nothing hides the slide.
  */
-export const PENGUIN_ORIGIN_X = 600;
-export const PENGUIN_ORIGIN_Z = -1200;
-export const PENGUIN_FLOOR_Y = 0;
-/** How far from the origin still counts as being in it (`spaces.ts`): the library's figure. */
-export const PENGUIN_SPACE_RADIUS = 70;
-
-export const PENGUIN_ROOM_RADIUS = 15;
-/** The soft edge, past the walls. */
-export const PENGUIN_PLAY_RADIUS = PENGUIN_ROOM_RADIUS + 5;
-/** The igloo closes over them: this is the outside of its top. */
-export const PENGUIN_WALL_HEIGHT = 16.7;
-export const PENGUIN_ROOM_DOOR_HALF = 1.5;
-export const PENGUIN_ROOM_DOOR_HEIGHT = 3.2;
+export { PENGUIN_ARRIVAL, PENGUIN_EXIT_HALF_ALONG, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_PLAY_RADIUS, PENGUIN_ROOM_DOOR_HALF, PENGUIN_ROOM_DOOR_HEIGHT, PENGUIN_ROOM_RADIUS, PENGUIN_SPACE_RADIUS, PENGUIN_WALL_HEIGHT } from './dimensions';
 
 /** A place in the room as the camera sees it. */
 export interface Spot {
@@ -317,7 +305,6 @@ export const DOOR_TURN = -CAMERA_FACING_YAW;
 export const PENGUIN_ENTRY_INNER_Z = PENGUIN_LEAVES_Z + 0.3;
 export const PENGUIN_ENTRY_OUTER_Z = PENGUIN_PORCH_FRONT_Z + 0.2;
 export const PENGUIN_ENTRY_HALF = PENGUIN_DOOR_HALF;
-export const PENGUIN_EXIT_HALF_ALONG = 0.6;
 
 /** A place on the room's own floor (+X east, +Z south), and which way she faces there (`Player.facing`, degrees). */
 export interface PenguinSpot extends Spot {
@@ -333,8 +320,6 @@ const spot = (what: string, x: number, z: number, facing: number, y?: number): P
   facing: facing + (CAMERA_FACING_YAW * 180) / Math.PI,
   ...(y === undefined ? {} : { y }),
 });
-
-export const PENGUIN_ARRIVAL: PenguinSpot = { what: 'the arrival', x: 0, z: PENGUIN_ROOM_RADIUS - 2.2, facing: 180 };
 
 /** The fish bucket, up against the wall; she throws from beside it. */
 export const BUCKET: Spot = { x: 1.2, z: fenceZ(1.2) + 0.65 };

@@ -8,20 +8,6 @@ import { CHAIRS, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_RO
 import { SnowMachine } from './snowMachine';
 import { topsOf, type Tops } from './tops';
 
-// What lives in the room rides in its lazy chunk.
-export { Penguins } from './Penguins';
-export { Feeding } from './feeding';
-export { IceSlide } from './iceSlide';
-export { PetIceSlides } from './petSlides';
-export { HallWater, WATER_MIDDLE } from './water';
-export { flakesOver } from './snowMachine';
-export { Spray } from './spray';
-export { RideWind } from '../thrillRide/wind';
-export { Drips } from './drips';
-export { HallPrints, websOf } from './prints';
-export { ZooKeeper } from './ZooKeeper';
-export { playFeedingBell, playPenguinSplash } from './sound';
-
 /**
  * **The Penguin House's room, furnished** (`world/interiors.ts`'s
  * `PENGUIN_ROOM`): the snow and its pool, the hill of ice with the slide round

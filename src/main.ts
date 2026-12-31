@@ -9,8 +9,7 @@ import { PET_CLOTHES, ownsPetClothes } from './art/models/petClothes';
 import { squeezesFrom, type Squeezes } from './art/models/saucePlan';
 import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
-import type { PenguinPlace } from './world/penguinHouse/PenguinHouse';
-import { FEED_SPOT, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT } from './world/penguinHouse/layout';
+import type { PenguinPlace, PenguinPlaceName } from './world/penguinHouse/PenguinHouse';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import './core/installDeterministicMath';
 import './style.css';
@@ -426,7 +425,7 @@ type DeepLink =
    */
   | { readonly kind: 'book'; readonly bookId: string | null }
   /** `/penguin-house`: into its hall. */
-  | { readonly kind: 'penguinHouse'; readonly at?: PenguinPlace; readonly feeding?: true }
+  | { readonly kind: 'penguinHouse'; readonly at?: PenguinPlace | PenguinPlaceName; readonly feeding?: true }
   /** `/planetarium`: into its room; `/star-show`: sat down with the show on. */
   | { readonly kind: 'planetarium'; readonly seat: boolean; readonly at?: PlanetariumPlace; readonly from?: string }
   /**
@@ -575,11 +574,10 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
 /** `/penguin-house`, and `?at=slide` beside the slide, `?at=top` at the top of it, `?feeding=1` throwing them fish, or `?at=x,z&facing=deg` in the room's own metres. */
 function parsePenguinLink(search: string): DeepLink {
   const params = new URLSearchParams(search);
-  if (params.has('feeding')) return { kind: 'penguinHouse', at: FEED_SPOT, feeding: true };
+  if (params.has('feeding')) return { kind: 'penguinHouse', at: 'bucket', feeding: true };
   const raw = params.get('at');
   if (raw === null) return { kind: 'penguinHouse' };
-  if (raw === 'slide') return { kind: 'penguinHouse', at: SLIDE_LOOK_SPOT };
-  if (raw === 'top') return { kind: 'penguinHouse', at: SLIDE_TOP_SPOT };
+  if (raw === 'slide' || raw === 'top') return { kind: 'penguinHouse', at: raw };
   const [x, z] = raw.split(',').map(Number);
   if (x === undefined || z === undefined || !Number.isFinite(x) || !Number.isFinite(z)) {
     console.warn(`Land of Good Places: /penguin-house could not read at=${raw}; expected "slide", "top" or "x,z" in the room's own metres.`);

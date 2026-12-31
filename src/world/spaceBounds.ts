@@ -29,7 +29,7 @@ import {
 } from './reptileHouse/layout';
 import { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_PLAY_RADIUS } from './library/layout';
 import { ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_PLAY_RADIUS } from './arcade/layout';
-import { PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_PLAY_RADIUS } from './penguinHouse/layout';
+import { PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_PLAY_RADIUS } from './penguinHouse/dimensions';
 import { PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANETARIUM_PLAY_RADIUS } from './planetarium/layout';
 import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PENGUIN_HOUSE, SPACE_PLANETARIUM, SPACE_REPTILE_FORECOURT, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from './spaces';
 

@@ -114,7 +114,7 @@ import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKe
 import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
 import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
 import { playSurpriseChime } from './ui/chime';
-import type { PenguinPlace } from './world/penguinHouse/PenguinHouse';
+import type { PenguinPlace, PenguinPlaceName } from './world/penguinHouse/PenguinHouse';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import type { PerfProbe } from './core/perfProbe';
@@ -3496,7 +3496,7 @@ export class Game {
   private whenThere: (() => boolean) | null = null;
 
   /** `/penguin-house`, and at feeding time with `feeding`. */
-  enterPenguinHouseSpawn(at?: PenguinPlace, feeding = false): boolean {
+  enterPenguinHouseSpawn(at?: PenguinPlace | PenguinPlaceName, feeding = false): boolean {
     return this.world.penguinHouse.requestEnter(at, feeding);
   }
 

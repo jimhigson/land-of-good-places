@@ -14,7 +14,7 @@ import { CASTLE_FLOORS } from './building/floors';
 import { BUILDING_BASE_Y } from './building/layout';
 import { HOTEL_ROOM_Z, REPTILE_SPACE_ORIGINS, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PENGUIN_HOUSE, SPACE_PLANETARIUM, type SpaceId } from './spaces';
 import { ARCADE_FLOOR_Y, ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z } from './arcade/layout';
-import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z } from './penguinHouse/layout';
+import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z } from './penguinHouse/dimensions';
 import { PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z } from './planetarium/layout';
 import { LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z } from './library/layout';
 import { REPTILE_HOUSE_FLOOR_Y } from './reptileHouse/layout';

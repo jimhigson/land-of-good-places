@@ -9,14 +9,16 @@ import { Rng } from '../src/core/mathUtils.ts';
 import { SECRETS } from '../src/state/secrets.ts';
 import { PENGUIN_HOUSE_IN_PARK } from '../src/world/penguinHouse/dimensions.ts';
 import { gameStore } from '../src/state/store.ts';
-import { PENGUIN_SLIDE_SECRET } from '../src/world/penguinHouse/iceSlide.ts';
 import { quietly } from './park-harness.mts';
 import { RealPlayer } from './realPlayer.mts';
 import { Physics } from '../src/physics/Physics.ts';
 import { FeedingGame } from '../src/world/penguinHouse/feedingGame.ts';
 import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SLIDE_TOP_SPOT, amongPenguins, fenceZ, inWater, gripAt, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
-import type { Penguin } from '../src/world/penguinHouse/Penguins.ts';
-import { flakesOver, furnishPenguinRoom, IceSlide, Penguins, PetIceSlides } from '../src/world/penguinHouse/room.ts';
+import { type Penguin, Penguins } from '../src/world/penguinHouse/Penguins.ts';
+import { IceSlide, PENGUIN_SLIDE_SECRET } from '../src/world/penguinHouse/iceSlide.ts';
+import { PetIceSlides } from '../src/world/penguinHouse/petSlides.ts';
+import { furnishPenguinRoom } from '../src/world/penguinHouse/room.ts';
+import { flakesOver } from '../src/world/penguinHouse/snowMachine.ts';
 
 let failures = 0;
 const say = (ok: boolean, line: string): void => {
