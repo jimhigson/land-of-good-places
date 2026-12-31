@@ -158,13 +158,13 @@ export function slidePath(): { readonly x: number; readonly y: number; readonly 
  * gives everywhere else, both to get going and to stop. 1 is no ice at all.
  */
 export const FLOOR_GRIP = 0.5;
-/** Within this of the way out the snow is trodden, and nobody is carried out of the door, metres. */
+/** Within this of the way out, and of the stall, the snow is trodden: nobody is carried out of the door or past the counter, metres. */
 const TRODDEN = 2.8;
 /** The grip at a place in the picture's frame, `up` over the floor: the ice is the floor's own, and not the steps' nor the pool's. */
 export function gripAt({ x, z }: Spot, up: number): number {
   if (up > 0.12 || up < -0.1) return 1;
   const door = toPicture(PENGUIN_ARRIVAL.x, PENGUIN_ARRIVAL.z);
-  return Math.hypot(x - door.x, z - door.z) < TRODDEN ? 1 : FLOOR_GRIP;
+  return Math.min(Math.hypot(x - door.x, z - door.z), Math.hypot(x - STALL.x, z - STALL.z)) < TRODDEN ? 1 : FLOOR_GRIP;
 }
 
 // ----------------------------------------------------------------- the igloo
