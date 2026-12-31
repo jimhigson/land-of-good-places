@@ -2315,12 +2315,6 @@ function markPlaying(game: Game): void {
 
 listenForFpsKey();
 
-// The phone-tilt look, for every first-person ride. Armed at boot and fired on
-// the first thing the child touches — see the function's own note for why "at
-// startup" is not a thing iOS will accept, and why asking per-ride was worse
-// than asking late.
-askForOrientationOnFirstGesture();
-
 try {
   boot();
 } catch (error) {
@@ -2333,6 +2327,8 @@ try {
 // which resumes it (the iOS rule). After `boot()`, which has by now asked for
 // everything the park is made of: it comes while this runs. See `core/audio.ts`.
 prepareAudio();
+// After the sound, which the same tap starts.
+askForOrientationOnFirstGesture();
 
 // The update gate is set up by `bootstrap.ts`, before this module (and the
 // park it loads) is imported — so it keeps working on the day this one fails.

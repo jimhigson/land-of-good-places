@@ -2906,6 +2906,8 @@ for (const [label, go] of [
   ['the /ferris-wheel link', () => world.boardStallRide('spaceFerrisWheelStand')],
   // Last: it brings some of the park's children to stand round her.
   ['the /snowballs link', () => world.boardStallRide('snowballs')],
+  ['the /together link', () => world.boardStallRide('together')],
+  ['the /jetpacks link', () => world.boardStallRide('jetpacks')],
 ] as const) {
   if (!inPart('rides')) break;
   settle();
@@ -3317,6 +3319,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/reptileHouse/tortoiseRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/reptileHouse/tortoiseRide.ts: player.endRide({': 'places',
   'src/world/reptileHouse/tortoiseRide.ts: player.endRide({ #2': 'rides',
+  'src/world/World.ts: this.her?.teleport(x, z, facing);': 'rides',
   'src/world/snowballs/Snowballs.ts: player.teleport(x, z, CAMERA_FACING_YAW);': 'rides',
   'src/world/thrillRide/ThrillRide.ts: player.teleportTo(spot.x, spot.y, spot.z, this.yawOf(this.group.getWorldQuaternion(this.turn)) + Math.PI);': 'rides',
   'src/world/thrillRide/ThrillRide.ts: player.beginRide(this.holder);': 'rides',

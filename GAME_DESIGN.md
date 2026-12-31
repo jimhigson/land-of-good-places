@@ -1171,6 +1171,23 @@ carrying balloons and candy floss, walking pets, splashing in water fights,
 hopping about. They're generated cute kids (same character system as the
 player, varied colours/hair/hats).
 
+**Jet packs, and going about together (30 December 2026 — built).** Jim:
+*"Make some of the NPCs randomly get jet packs, like about 5% and they fly
+quickly around the park instead of walking. Secondarily, make the NPCs walk
+together, side by side sometimes, and also fly together in their jet packs."*
+
+- About one child in twenty wears the same jet pack she can buy, instead of a
+  backpack, and there are always at least two of them (Jim: *"Yes two flying
+  around is fine"*). They fly wherever it is far enough to be worth it, over or
+  round whatever stands there, and land in the open and walk the last of it.
+  Outdoors only.
+- Two or three children near each other sometimes go somewhere side by side.
+  They wait for each other, go in single file where there is no room, and stop
+  for a moment together before they part.
+- The ones with jet packs go up together too, one flying over to the other
+  first if she is not near.
+- `/jetpacks` and `/together` show each straight away.
+
 **Design note for the future:** these NPCs may later be replaced by real
 networked players, so their control layer should be cleanly separated
 (an NPC is "a character driven by a behaviour script"; a networked player

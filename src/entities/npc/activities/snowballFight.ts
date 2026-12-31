@@ -25,6 +25,8 @@ export class SnowballFight implements Activity {
   private phase: 'none' | 'hit' | 'move' | 'scoop' | 'aim' | 'throw' | 'rest' = 'none';
   private readonly slot: BudgetSlot;
   private readonly chat: { readonly busy: boolean; releaseForFreeze(): void };
+  /** Whoever she was walking with, whom she leaves for the fight. */
+  private readonly together: { leave(): void };
   private me: Thrower | null = null;
   private target: Thrower | null = null;
   private readonly spot = { x: 0, z: 0 };
@@ -41,9 +43,10 @@ export class SnowballFight implements Activity {
 
   private readonly run = new Errand({ arriveRadius: 0.7, timeout: 4.5, abandonRadius: NO_LIMIT, unstick: true, throughBallPit: false });
 
-  constructor(budget: ActivityBudget | undefined, chat: SnowballFight['chat']) {
+  constructor(budget: ActivityBudget | undefined, chat: SnowballFight['chat'], together: SnowballFight['together']) {
     this.slot = new BudgetSlot(budget, 'refuse');
     this.chat = chat;
+    this.together = together;
   }
 
   get busy(): boolean {
@@ -163,6 +166,7 @@ export class SnowballFight implements Activity {
   private join(host: ActivityHost, me: Thrower): void {
     if (this.slot.full) return;
     this.slot.claim();
+    this.together.leave();
     me.fighting = true;
     this.lost = 0;
     this.voice = host.rng.range(0.9, 1.15);

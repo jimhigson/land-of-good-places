@@ -1,9 +1,10 @@
-import { ConeGeometry, Group, Mesh } from 'three';
+import { ConeGeometry, Group, Mesh, type MeshToonMaterial } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../style/materials';
 import { visibleTop } from '../style/measure';
+import { bakedBodyMaterial, bakeModel } from '../style/bake';
 import { blob, stub, type AssetHandle } from '../style/asset';
 
 /**
@@ -58,6 +59,12 @@ const STRAP_Z = 0.16;
 const TANK_X = 0.115;
 /** How far the tanks stand off the back plate. */
 const TANK_Z = -0.15;
+
+/** How fast the flames flicker, radians a second, and by how much of themselves. */
+const FLICKER_SPEED = 26;
+const FLICKER = 0.16;
+/** Where the flames come out of the nozzles, metres over the mount point. */
+const NOZZLE_Y = -0.21;
 
 export interface JetpackHandle extends AssetHandle {
   /**
@@ -170,7 +177,6 @@ export function createJetpack(scale = 1): JetpackHandle {
   }
 
   let thrust = 0;
-
   const setThrust = (amount: number): void => {
     thrust = amount <= 0 ? 0 : amount >= 1 ? 1 : amount;
     const lit = thrust > 0.02;
@@ -191,9 +197,41 @@ export function createJetpack(scale = 1): JetpackHandle {
       // A quick flicker, so the flame is alive rather than a cone stuck on.
       // Each flame gets its own beat, or the two look like one wide flame.
       flames.forEach((flame, index) => {
-        const wobble = 1 + Math.sin(elapsed * 26 + index * 1.7) * 0.16;
-        flame.scale.set(1, thrust * wobble, 1);
+        flame.scale.set(1, flameLength(thrust, elapsed, index), 1);
       });
     },
   };
+}
+
+/**
+ * **The same jet pack in two meshes**, for the crowd, which draws every
+ * child's in one instanced draw each: the pack, painted by its corners, and
+ * its four flames in one, hung from the nozzles so that burning harder makes
+ * them longer ({@link flameLength}).
+ */
+export function createJetpackForCrowd(): { readonly pack: Mesh; readonly flames: Mesh } {
+  const whole = createJetpack();
+  const pack = solid(new Mesh(bakeModel(whole.root).body, bakedBodyMaterial()));
+  pack.name = 'jetpack';
+  whole.setThrust(1);
+  const flamesOnly = new Group();
+  whole.root.updateMatrixWorld(true);
+  whole.root.traverse((node) => {
+    if (!(node instanceof Mesh) || !FLAME_COLOURS.has((node.material as MeshToonMaterial).color.getHex())) return;
+    const flame = new Mesh(node.geometry, node.material);
+    flame.applyMatrix4(node.matrixWorld);
+    flame.position.y -= NOZZLE_Y;
+    flamesOnly.add(flame);
+  });
+  const flames = decal(new Mesh(bakeModel(flamesOnly).body, bakedBodyMaterial()));
+  flames.name = 'jetpackFlames';
+  flames.position.y = NOZZLE_Y;
+  return { pack, flames };
+}
+
+const FLAME_COLOURS: ReadonlySet<number> = new Set([ART.jetpackFlame, ART.jetpackFlameCore]);
+
+/** How long a crowd's flames are drawn at `thrust`, as a share of full: 0 is out. `own`: each wearer's own beat. */
+export function flameLength(thrust: number, elapsed: number, own: number): number {
+  return thrust <= 0.02 ? 0 : thrust * (1 + Math.sin(elapsed * FLICKER_SPEED + own * 1.7) * FLICKER);
 }
