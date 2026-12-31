@@ -16,8 +16,10 @@ import { planSlideLegs } from './world/slide/legs';
 import { planCruiserPylons } from './world/coaster/pylons';
 import { planCruiserStation } from './world/coaster/station';
 import { layDesirePaths } from './world/desirePaths';
+import { buriedKerb } from './world/kerbCover';
 
 installParkSolver({
+  buriedKerb,
   plan: createPlanSolver,
   worldPhase: solveWorldPhase,
   desirePaths: (view) => layDesirePaths(view),
