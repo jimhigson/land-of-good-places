@@ -208,6 +208,27 @@ export class CrowdBody {
     this.resting = body.grounded && body.vUp === 0 && _before.distanceToSquared(body.feet) < AT_REST * AT_REST;
   }
 
+  /**
+   * **One frame of flying**: at `flight`, world metres a second in all three
+   * ways, with nothing pulling it down — swept through the world like a walk,
+   * so it is stopped by whatever it meets. `flight` is then what it made of it.
+   */
+  fly(flight: Vector3, dt: number): void {
+    const body = this.body;
+    if (!body.isEnabled || dt <= 0) return;
+    this.held = false;
+    this.resting = false;
+    const strides = Math.min(MOST_STRIDES, Math.max(1, Math.ceil((flight.length() * dt) / PLAYER_LONGEST_STEP)));
+    _before.copy(body.feet);
+    for (let i = 0; i < strides; i += 1) {
+      const rise = flight.dot(body.up);
+      body.velocity.copy(flight).addScaledVector(body.up, -rise);
+      body.vUp = rise;
+      body.move(dt / strides, 0);
+    }
+    flight.subVectors(body.feet, _before).divideScalar(dt);
+  }
+
   /** Back at rest where this frame's walk began, `from`: a step not taken. */
   stepBack(from: Readonly<Vector3>): void {
     this.body.place(from.x, from.y, from.z);

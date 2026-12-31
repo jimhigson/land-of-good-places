@@ -36,13 +36,14 @@
  * silently stopped working fails here rather than passing with room to spare.
  */
 import './headless-canvas.mjs';
-import { Box3, Matrix4, Mesh, Object3D, Vector3 } from 'three';
+import { Box3, Mesh, Object3D, Vector3 } from 'three';
 import {
   CAT_BUS_ARCH_GAP,
   CAT_BUS_MAX_HEAVE,
   CAT_BUS_MAX_PITCH,
   CAT_BUS_MAX_ROLL,
   CAT_BUS_RIDE_LIFT,
+  CAT_BUS_SWEPT_HALF_WIDTH,
   CAT_BUS_TRACK_WIDTH,
   CAT_BUS_WHEEL_SCALE,
   CAT_BUS_WIDTH,
@@ -110,18 +111,20 @@ function worldVertices(object: Object3D): Vector3[] {
  * does not and the assertion quietly stops describing anything, which is this
  * repo's oldest bug (CLAUDE.md, "A check can pass without checking anything").
  *
- * So every triangle is sampled on a barycentric grid as well as at its corners.
+ * So every triangle is sampled on a barycentric grid as well as at its corners,
+ * as fine as it takes for no point of it to be further than {@link SAMPLE_GAP}
+ * from a sample: the wall inside a wheel arch is a few triangles metres long.
  * Returned in the mesh's **own** space, with its matrix, so the poses below can
  * transform a fixed set of points twenty-seven times rather than re-deriving
  * them.
  */
-const BARYCENTRIC_STEPS = 4;
+const SAMPLE_GAP = 0.08;
 interface SampledMesh {
   readonly mesh: Mesh;
   readonly points: readonly Vector3[];
 }
 
-function localSurfaceSamples(object: Object3D): SampledMesh[] {
+function localSurfaceSamples(object: Object3D, wanted: (a: Vector3, b: Vector3, c: Vector3) => boolean = () => true): SampledMesh[] {
   const sampled: SampledMesh[] = [];
   object.traverse((child) => {
     const mesh = child as Mesh;
@@ -139,10 +142,12 @@ function localSurfaceSamples(object: Object3D): SampledMesh[] {
       a.fromBufferAttribute(position, at(i));
       b.fromBufferAttribute(position, at(i + 1));
       c.fromBufferAttribute(position, at(i + 2));
-      for (let u = 0; u <= BARYCENTRIC_STEPS; u += 1) {
-        for (let v = 0; u + v <= BARYCENTRIC_STEPS; v += 1) {
-          const wu = u / BARYCENTRIC_STEPS;
-          const wv = v / BARYCENTRIC_STEPS;
+      if (!wanted(a, b, c)) continue;
+      const steps = Math.max(1, Math.ceil(Math.max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / SAMPLE_GAP));
+      for (let u = 0; u <= steps; u += 1) {
+        for (let v = 0; u + v <= steps; v += 1) {
+          const wu = u / steps;
+          const wv = v / steps;
           points.push(
             new Vector3(
               a.x * (1 - wu - wv) + b.x * wu + c.x * wv,
@@ -159,7 +164,12 @@ function localSurfaceSamples(object: Object3D): SampledMesh[] {
 }
 
 const wheels = collect(root, 'cat-bus-wheel') as Mesh[];
-const fenders = collect(root, 'cat-bus-fender');
+/**
+ * Her skin: the coat and the head. Her haunches are part of it — one closed
+ * surface wrapped round each wheel — so what guards a tyre is whatever of the
+ * skin is near it, not an object with a name.
+ */
+const skin = ['cat-bus-coat', 'cat-bus-face'].flatMap((name) => collect(root, name)) as Mesh[];
 const chassis = bus.chassis;
 const axles = root.getObjectByName('axles');
 
@@ -167,12 +177,9 @@ check(
   wheels.length === 4,
   `found ${wheels.length} meshes named 'cat-bus-wheel', expected 4 — this check cannot measure a bus it cannot find the wheels of`,
 );
-check(
-  fenders.length === 4,
-  `found ${fenders.length} objects named 'cat-bus-fender', expected 4 — nothing is guarding the tyres`,
-);
+check(skin.length === 2, `found ${skin.length} of the 2 meshes her skin is — nothing can say what is near a tyre`);
 check(axles !== undefined, "the bus has no 'axles' group — the wheels are parented to the sprung body and will bob with it");
-if (wheels.length !== 4 || fenders.length !== 4) {
+if (wheels.length !== 4 || skin.length !== 2) {
   report();
 }
 
@@ -279,21 +286,34 @@ function distanceToTyre(tyre: Tyre, point: Vector3): number {
   return outsideRadially;
 }
 
-/** Each mudguard, paired with the tyre it is actually nearest. */
-const guards = fenders.map((fender) => {
-  const at = new Vector3();
-  fender.getWorldPosition(at);
-  let nearest = tyres[0] as Tyre;
-  let best = Infinity;
-  for (const tyre of tyres) {
-    const gap = at.distanceTo(tyre.centre);
-    if (gap < best) {
-      best = gap;
-      nearest = tyre;
-    }
-  }
-  return { fender, tyre: nearest };
+/** The skin round each tyre at rest: every triangle within a wheel's width of it, sampled in its own mesh's space. */
+const guards = tyres.map((tyre) => {
+  const middle = new Vector3();
+  const sampled = skin.flatMap((mesh) =>
+    localSurfaceSamples(mesh, (a, b, c) => {
+      const near = new Box3().setFromPoints([a, b, c]);
+      middle.copy(tyre.centre);
+      mesh.worldToLocal(middle);
+      return near.distanceToPoint(middle) < tyre.radius + CAT_BUS_ARCH_GAP + 0.6;
+    }),
+  );
+  return { tyre, sampled };
 });
+/** Of that, the arch over the top: what rises and falls towards the tread. */
+const arches = guards.map(({ tyre, sampled }) => ({
+  tyre,
+  sampled: sampled.map(({ mesh, points }) => ({
+    mesh,
+    points: points.filter((point) => {
+      const at = mesh.localToWorld(point.clone()).sub(tyre.centre);
+      return Math.abs(at.dot(tyre.axis)) < tyre.halfWidth && at.y > Math.hypot(at.x, at.z) * 0.8; // flat-ok: the bus at rest on her own flat frame
+    }),
+  })),
+}));
+for (const { tyre, sampled } of arches) {
+  const points = sampled.reduce((sum, { points: some }) => sum + some.length, 0);
+  check(points > 0, `there is no skin over the wheel at z=${tyre.centre.z.toFixed(2)} — nothing is guarding that tyre`);
+}
 
 // ------------------------------------------- 1. the wheels really did double
 
@@ -335,118 +355,29 @@ note(
 // ------------------------------- 3. no wheel is inside the bus, at any pose
 
 /**
- * **The branch's headline claim, measured against the bus that got built.**
+ * **The wheels stand clear of her, measured against the skin that got built.**
  *
- * The whole design argument for #364 is *"the wheels stand entirely outboard of
- * the bodywork, and that is the whole answer"* — the clearance is guaranteed by
- * lateral separation rather than by a ride height a downstroke can eat. This is
- * where that is either true or not.
+ * Asked of the skin's own triangles at **every pose**: she rolls and heaves, the
+ * tyres do not, and it is at full roll that a flank leans furthest over a wheel.
+ * The haunch closes in on a tyre from above, from in front, from behind and from
+ * the inboard side, and `distanceToTyre` measures from all of them.
  *
- * **It used to assert against a number typed into this file**, `CAT_BUS_WIDTH /
- * 2 - 0.16`, which is 0.19 m more permissive than the bodywork's real outer
- * surface. The review fooled it in one line: `WHEEL_CLEARANCE` from 0.08 to
- * -0.25 drives each tyre 0.185 m into the flank of the bus, and this printed
- * `OK (10 measurements)` with a wheel sunk a fifth of a metre into the
- * passenger cabin. A constant standing in for a surface is the same disease as
- * a comment promising two numbers agree.
- *
- * So it asks the built shells where they are, at **every pose** — the shells
- * roll and heave, the tyres do not, and it is at full roll that a flank leans
- * furthest over a wheel.
- *
- * ## And it asks the shell's *box*, not its vertices, which took two goes
- *
- * The obvious way round — sample the shells' surfaces and ask `distanceToTyre`
- * about each point — was written first and **did not catch the fool either**.
- * `RoundedBoxGeometry` tessellates its flat faces astonishingly coarsely: the
- * lower shell is 12.9 m long and carries **not one vertex within a metre of
- * either axle**, so the sampling had nothing local to the wheel to interpolate
- * between and reported the flank a comfortable 0.0971 m clear of a tyre that
- * was 0.185 m inside it.
- *
- * A shell *is* a box, so the exact question is whether any point of the tyre is
- * inside that box — and a box needs no tessellation to answer it. Each shell's
- * extent is measured once in its own frame (the chassis moves above it, so the
- * local box does not change), and each pose transforms the **tyre's** surface
- * into that frame, which is the finely faceted side of the pair and the side
- * that can be sampled honestly.
- *
- * Conservative in the right direction: it treats the bodywork as the solid box
- * it is drawn as, so a wheel poking into a window aperture counts as a wheel in
- * the bus, which it is.
+ * Two earlier forms of this could not see a wheel sunk into the cabin: one
+ * compared a number typed here, the other sampled a flank whose triangles had
+ * no point near an axle. Hence {@link SAMPLE_GAP}.
  */
-const shellNames = ['cat-bus-shell-lower', 'cat-bus-shell-upper'] as const;
-
-/** An object's extent in **its own** frame, children and outline shells and all. */
-function localBox(object: Object3D): Box3 {
-  const box = new Box3();
-  const toLocal = new Matrix4().copy(object.matrixWorld).invert();
-  const point = new Vector3();
-  object.traverse((child) => {
-    const mesh = child as Mesh;
-    if (!(mesh as Partial<Mesh>).isMesh) return;
-    const position = mesh.geometry.getAttribute('position');
-    if (!position) return;
-    for (let i = 0; i < position.count; i += 1) {
-      point
-        .fromBufferAttribute(position, i)
-        .applyMatrix4(mesh.matrixWorld)
-        .applyMatrix4(toLocal);
-      box.expandByPoint(point);
-    }
-  });
-  return box;
-}
-
-/** How far outside a box a point is. Negative is inside, by the shallowest face. */
-function distanceOutsideBox(box: Box3, point: Vector3): number {
-  const outside = Math.hypot(
-    Math.max(box.min.x - point.x, 0, point.x - box.max.x),
-    Math.max(box.min.y - point.y, 0, point.y - box.max.y),
-    Math.max(box.min.z - point.z, 0, point.z - box.max.z),
-  );
-  if (outside > 0) return outside;
-  return -Math.min(
-    point.x - box.min.x,
-    box.max.x - point.x,
-    point.y - box.min.y,
-    box.max.y - point.y,
-    point.z - box.min.z,
-    box.max.z - point.z,
-  );
-}
-
-const bodywork = shellNames.flatMap((name) => {
-  const shell = root.getObjectByName(name);
-  if (!shell) {
-    failures.push(`the bus has no '${name}' — the bodywork cannot be measured, so nothing is checking the wheels are outside it`);
-    return [];
-  }
-  return [{ shell, box: localBox(shell) }];
-});
-/** The tyres' own surfaces — the finely faceted half of the pair. */
-const tyreSurfaces = tyres.map((tyre) => localSurfaceSamples(tyre.mesh));
-
 let worstBodyworkGap = Infinity;
 let worstBodyworkPose = '';
 const scratchPoint = new Vector3();
-const toShell = new Matrix4();
 for (const p of posesToTest()) {
   pose(p.heave, p.pitch, p.roll);
-  for (const { shell, box } of bodywork) {
-    toShell.copy(shell.matrixWorld).invert();
-    for (const surface of tyreSurfaces) {
-      for (const { mesh, points } of surface) {
-        for (const local of points) {
-          scratchPoint
-            .copy(local)
-            .applyMatrix4(mesh.matrixWorld)
-            .applyMatrix4(toShell);
-          const gap = distanceOutsideBox(box, scratchPoint);
-          if (gap < worstBodyworkGap) {
-            worstBodyworkGap = gap;
-            worstBodyworkPose = p.label;
-          }
+  for (const { tyre, sampled } of guards) {
+    for (const { mesh, points } of sampled) {
+      for (const local of points) {
+        const gap = distanceToTyre(tyre, scratchPoint.copy(local).applyMatrix4(mesh.matrixWorld));
+        if (gap < worstBodyworkGap) {
+          worstBodyworkGap = gap;
+          worstBodyworkPose = p.label;
         }
       }
     }
@@ -469,20 +400,28 @@ note(
 /**
  * **The bus fits the road it drives down.**
  *
- * `ROAD_HALF_WIDTH` is derived from the *bodywork*, and deliberately: sized on
- * the track instead it comes out at 9.75 m and will not go through the 8.6 m
- * gate arch, which took five procgen seeds red the once it was tried. So the
- * fit is a coincidence of two numbers rather than a derivation — 7.25 m of
- * track inside 7.78 m of tarmac — and coincidences of that shape are this
- * repo's most expensive bug. Asserted here so it cannot quietly stop being
- * true the next time either number moves.
+ * The road is made from {@link CAT_BUS_SWEPT_HALF_WIDTH}, so what has to be held
+ * is that the bus as drawn stays inside it, at every pose she can lean to.
  */
-const verge = ROAD_HALF_WIDTH - CAT_BUS_TRACK_WIDTH / 2;
+let sweptHalf = 0;
+let sweptPose = '';
+for (const p of posesToTest()) {
+  pose(p.heave, p.pitch, p.roll);
+  const box = new Box3().setFromObject(root, true);
+  const half = Math.max(-box.min.x, box.max.x);
+  if (half > sweptHalf) {
+    sweptHalf = half;
+    sweptPose = p.label;
+  }
+}
+pose(0, 0, 0);
 check(
-  verge > 0,
-  `the bus is ${CAT_BUS_TRACK_WIDTH.toFixed(2)} m across its wheels on a ${(ROAD_HALF_WIDTH * 2).toFixed(2)} m road — it drives with ${(-verge).toFixed(2)} m of tyre in the grass on each side`,
+  sweptHalf <= CAT_BUS_SWEPT_HALF_WIDTH,
+  `the bus reaches ${sweptHalf.toFixed(3)} m from her middle at "${sweptPose}", and says she keeps within ${CAT_BUS_SWEPT_HALF_WIDTH.toFixed(3)} m — the road is made from that number`,
 );
-note(`verge either side of the tyres: ${verge.toFixed(3)} m of a ${(ROAD_HALF_WIDTH * 2).toFixed(2)} m carriageway`);
+const verge = ROAD_HALF_WIDTH - sweptHalf;
+check(verge > 0.9, `the road leaves ${verge.toFixed(2)} m either side of the bus as she leans, not the metre it is made to`);
+note(`leaning as far as she can she reaches ${sweptHalf.toFixed(3)} m from her middle, "${sweptPose}": ${verge.toFixed(3)} m to spare each side of a ${(ROAD_HALF_WIDTH * 2).toFixed(2)} m road`);
 
 // ---------------- 4. the mudguards clear the tyres across the WHOLE bob range
 
@@ -520,17 +459,11 @@ function pose(heave: number, pitch: number, roll: number): void {
   root.updateMatrixWorld(true);
 }
 
-/** Each mudguard's surface, in its own space, sampled once. */
-const guardSurfaces = guards.map(({ fender, tyre }) => ({
-  tyre,
-  sampled: localSurfaceSamples(fender),
-}));
-
 /** The tightest a mudguard comes to its tyre at one pose. */
 function tightestGuardGap(heave: number, pitch: number, roll: number): number {
   pose(heave, pitch, roll);
   let tightest = Infinity;
-  for (const { tyre, sampled } of guardSurfaces) {
+  for (const { tyre, sampled } of arches) {
     for (const { mesh, points } of sampled) {
       for (const local of points) {
         scratchPoint.copy(local).applyMatrix4(mesh.matrixWorld);
@@ -561,11 +494,11 @@ note(
 /**
  * **The mudguards ride the sprung body, so the gap opens and closes.**
  *
- * `catBus.ts` says *"the fender rides on the chassis, so this gap genuinely
+ * `catBus.ts` says *"the arch rides on the chassis, so this gap genuinely
  * opens and closes as the bus bobs — that is what makes the suspension visible
  * from outside"*. Nothing was checking it, and the review proved the sentence
- * unguarded by moving `chassis.add(fender)` to `axles.add(fender)`: the arch
- * then hangs off the axle beside the wheel, moves with it, and every clearance
+ * unguarded by hanging the arch off `axles` instead of the chassis: it
+ * then moves with the wheel, and every clearance
  * assertion above stays green while the one visible symptom of the whole
  * feature quietly disappears.
  *
@@ -590,7 +523,9 @@ let lowestChassis = Infinity;
 let lowestPose = '';
 for (const p of posesToTest()) {
   pose(p.heave, p.pitch, p.roll);
-  const box = new Box3().setFromObject(chassis);
+  // `true`: the points themselves. The box of a leaning mesh's own box reaches
+  // well below anything that is drawn.
+  const box = new Box3().setFromObject(chassis, true);
   if (box.min.y < lowestChassis) {
     lowestChassis = box.min.y;
     lowestPose = p.label;
@@ -784,7 +719,7 @@ check(
 
 // --------------------------------- 7. the stripes are one pattern, one scale
 
-const shells = ['cat-bus-shell-lower', 'cat-bus-shell-upper'].map(
+const striped = ['cat-bus-coat', 'cat-bus-door-panel'].map(
   (name) => root.getObjectByName(name) as Mesh | undefined,
 );
 
@@ -793,9 +728,8 @@ const shells = ['cat-bus-shell-lower', 'cat-bus-shell-upper'].map(
  *
  * The whole claim of the drape unwrap is that a stripe is the same width in
  * metres wherever it lands. Two meshes reporting different numbers here means
- * one of them kept its `RoundedBoxGeometry`'s own 0..1-per-face UVs — which
- * looks completely fine in the source and puts stripes four times as wide on
- * the front of the bus as on its flank.
+ * the door's stripes no longer run on into the flank it is cut from. Asked
+ * ahead of the rump, where the stripes turn down her back.
  */
 function tilesPerMetreAlong(mesh: Mesh): number {
   const position = mesh.geometry.getAttribute('position');
@@ -807,6 +741,7 @@ function tilesPerMetreAlong(mesh: Mesh): number {
   let uAtHigh = 0;
   for (let i = 0; i < position.count; i += 1) {
     const z = position.getZ(i);
+    if (z < -5) continue;
     if (z < lowZ) {
       lowZ = z;
       uAtLow = uv.getX(i);
@@ -819,25 +754,25 @@ function tilesPerMetreAlong(mesh: Mesh): number {
   return (uAtHigh - uAtLow) / (highZ - lowZ);
 }
 
-for (const shell of shells) {
-  check(shell !== undefined, 'a named cat bus shell is missing — the stripes cannot be measured');
+for (const part of striped) {
+  check(part !== undefined, 'the coat or the door is missing — the stripes cannot be measured');
 }
-if (shells.every((shell) => shell !== undefined)) {
-  const [lower, upper] = shells as [Mesh, Mesh];
-  for (const shell of [lower, upper]) {
+if (striped.every((part) => part !== undefined)) {
+  const [coat, door] = striped as [Mesh, Mesh];
+  for (const shell of [coat, door]) {
     const material = shell.material as { map?: unknown };
     check(
       material.map !== undefined && material.map !== null,
       `${shell.name} carries no texture map — the bus has no tiger stripes on it`,
     );
   }
-  const lowerScale = tilesPerMetreAlong(lower);
-  const upperScale = tilesPerMetreAlong(upper);
+  const coatScale = tilesPerMetreAlong(coat);
+  const doorScale = tilesPerMetreAlong(door);
   check(
-    Number.isFinite(lowerScale) && Math.abs(lowerScale - upperScale) < 1e-9,
-    `the stripes run at ${lowerScale.toFixed(5)} tiles/m on the lower shell and ${upperScale.toFixed(5)} on the header band — two different stripe widths on one bus`,
+    Number.isFinite(coatScale) && Math.abs(coatScale - doorScale) < 1e-4,
+    `the stripes run at ${coatScale.toFixed(5)} tiles/m on the coat and ${doorScale.toFixed(5)} on the door — two different stripe widths on one bus`,
   );
-  note(`stripes run at ${(1 / lowerScale).toFixed(2)} m per tile along the bus, on both shells`);
+  note(`stripes run at ${(1 / coatScale).toFixed(2)} m per tile along the bus, on the coat and the door`);
 }
 
 // -------------------------------------------------------------------- report

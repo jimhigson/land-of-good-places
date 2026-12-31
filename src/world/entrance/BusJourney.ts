@@ -502,11 +502,11 @@ const INSIDE_FOV = 52;
 /**
  * How far beyond the end row the pan begins, in seat rows.
  *
- * Just over a third of a row clear of the endmost cushion: far enough that the
+ * Over half a row clear of the endmost cushion: far enough that the
  * first row is in front of the lens rather than either side of it, and not so
  * far that the lens is in the bulkhead.
  */
-const INSIDE_CAMERA_ROWS_BACK = 0.35;
+const INSIDE_CAMERA_ROWS_BACK = 0.6;
 
 /**
  * **How far off the aisle the inside camera looks, in degrees.**
@@ -905,14 +905,13 @@ export class BusJourney {
    *
    * **And it was above the shoulder line, where there is no bus.** Everything
    * below {@link WINDOW_SILL_Y} — seats, cushions, floor pan, twelve bodies — is
-   * *inside* the solid `cat-bus-shell-lower` block. Above it there is only the
+   * down in the cabin. Above it, in the bus of the day, there was only the
    * flat top of that block, which is exactly the "featureless cream floor" in
    * QA's note: not a floor at all, but the lid of a box, with heads sticking out
    * of it. No shot from up there can contain a seat, because no seat reaches it:
    * the backs stop dead level with the sill.
    *
-   * So the lens goes **down into the cabin proper**, and `catBus.ts`'s
-   * `setCutaway` drops the one shell that would otherwise be all it could see.
+   * So the lens goes **down into the cabin proper**, which is hollow.
    *
    * ## Everything here is measured, not chosen
    *
@@ -924,17 +923,20 @@ export class BusJourney {
    */
   private aimTheInsideCamera(): void {
     const seats = this.bus.seats;
-    let front = -Infinity;
+    /** The front seat of each column: the ones on the door's side stand further forward. */
+    const fronts = [-Infinity, -Infinity];
     let back = Infinity;
     let cushion = 0;
     /** How far off the centre line a seat column sits — measured, not restated. */
     let column = 0;
     for (const seat of seats) {
-      front = Math.max(front, seat.position.z);
+      const across = seat.position.x < 0 ? 0 : 1;
+      fronts[across] = Math.max(fronts[across]!, seat.position.z);
       back = Math.min(back, seat.position.z);
       cushion = seat.position.y;
       column = Math.max(column, Math.abs(seat.position.x));
     }
+    const front = Math.max(...fronts);
 
     // **Behind the back row, in the gangway.** `AISLE_WIDTH` is 0.8 m and a
     // seated child's shoulders start 0.53 m off the centre line, so `x = 0` is
@@ -1118,12 +1120,6 @@ export class BusJourney {
     // window.** Writing `camera.fov` here as well would be two owners of one
     // number, and the portrait rule would be silently undone on every cut.
     this.baseFov = view === 'inside' ? INSIDE_FOV : CAMERA_FOV;
-    // **The cabin is only a cabin from inside a cutaway.** The lower body's
-    // outline shell is a lightless `BackSide` box round every seat in the bus,
-    // and it is the only part of that body a lens in there can see. Dropped for
-    // the inside shot and put straight back for the outside one, where it is
-    // what draws the bus's own dark edge. See `catBus.ts`'s `setCutaway`.
-    this.bus.setCutaway(view === 'inside');
   }
 
   /** True once the closing approach has finished and the park may take over. */

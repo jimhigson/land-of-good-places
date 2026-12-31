@@ -1,7 +1,7 @@
 import type { BufferAttribute, BufferGeometry } from 'three';
 import { toonMaterial } from '../../art/style/materials';
 import { roadTexture, type RoadTone } from '../../core/textures';
-import { CAT_BUS_SWEPT_HALF_WIDTH } from './catBus';
+import { CAT_BUS_SWEPT_HALF_WIDTH } from './catBusSize';
 import { laidOnGround } from '../../core/inkLook';
 
 /**
