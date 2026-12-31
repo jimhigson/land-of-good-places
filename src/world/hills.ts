@@ -6,10 +6,9 @@ import { generationSeed, restartFor } from './parkRestart';
 
 // ------------------------------------------------ the two numbers to tune
 //
-// Change one, then `pnpm run solve:parks`: the park is laid out
-// again on the new hills, 18 minutes at today's numbers. Known to work, 90 m
-// wide: 6 m and 10.3 m high. None found at 13 / 90 or 10.3 / 140 in 18 layouts
-// each, and 16 / 90 is too steep for the railway: issue #1322 says why.
+// Change one, then `pnpm run solve:parks`: the park is laid out again on the
+// new hills, about 20 minutes at today's numbers. Known to work, 90 m wide: 6,
+// 10.3 and 12.9 m high. 16 / 90 is too steep for the railway (issue #1322).
 
 /**
  * **How high the hills are**, metres: from the lowest dip to the highest top of

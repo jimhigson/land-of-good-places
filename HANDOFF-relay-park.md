@@ -9,7 +9,9 @@ Judged by solve rate over restarts of seed 5; never by loosening a rule or raisi
 - `feat/penguin-house` is merged in: its outside is not built yet, so `PENGUIN_HOUSE_IN_PARK` stays
   false until its engineer builds the house on the plot (`penguinHouse` in `parkManifest.ts`).
 - Before: 0 of 14 restarts at the old numbers with the gentle Skyride.
-- `parks/5.json` is still the old park, and does not load on this source, until one is adopted:
-  `LGP_SEEDS=5 pnpm run solve:parks -- --force`.
-- Left: adopt a park, `check:prebuilt-park` and `check:stall-accommodate` back to park 5,
-  `check` / `build` / `test:procgen`, look at it in a browser, measure crowd, draws and frame time.
+- Adopting a solved file without solving again: copy it to `parks/5.json`, stamp its line with
+  `stampManifestLine` (`scripts/lib/parkFiles.mts`; layout digest from `park-file-probe.mts hydrate`),
+  `LGP_SEEDS=5 pnpm run save:park-answers`, then `pnpm run build` (saves `src/art/farShapes.json`).
+- The first accepted park (4d7e769f3) stood the fireworks' picnic and a light pole on the Penguin
+  House's empty plot. Mended: `procgen/world/picnicLawn.ts` keeps a lawn before planting.
+- Known and left: 1.6 m of lawn between the gateway's paving and the first path, on main too.
