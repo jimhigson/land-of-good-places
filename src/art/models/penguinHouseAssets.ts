@@ -198,25 +198,34 @@ export function iceChairs(places: readonly { readonly x: number; readonly z: num
   return chairs;
 }
 
-/** The snow machine, standing on its middle and blowing to +Z. `fan` turns about its own Y, up the drum. */
-export function snowMachine(): { readonly root: Group; readonly fan: Mesh; readonly solids: readonly Mesh[] } {
+/** The snow machines, as many as `places`, each on its middle and blowing to its own +Z. `turnFans` turns each fan so far, up its drum. */
+export function snowMachines(places: readonly { readonly x: number; readonly z: number; readonly turn: number }[]): { readonly root: Group; readonly solids: readonly InstancedMesh[]; turnFans(by: readonly number[]): void } {
   const root = new Group();
   root.name = 'penguin-house-snow-machine';
   const paint: Readonly<Record<MachinePart, number>> = {
     machine_feet: 0xf59a3c, machine_stand: 0x353f66, machine_drum: 0x4d6096, machine_lip: 0xfffaf0, machine_fan: 0xffc84f, machine_eyes: 0xffffff, machine_pupils: 0x1d2136,
   };
+  const stands = places.map(({ x, z, turn }) => new Matrix4().makeRotationY(turn).setPosition(x, 0, z));
   const made = (Object.keys(paint) as MachinePart[]).map((name) => {
-    const mesh = new Mesh(shape(name), toonMaterial(paint[name]));
+    const mesh = new InstancedMesh(shape(name), toonMaterial(paint[name]), places.length);
     mesh.name = `penguin-house-${name}`;
+    mesh.frustumCulled = false;
+    stands.forEach((stand, i) => mesh.setMatrixAt(i, stand));
     root.add(mesh);
     return mesh;
   });
-  const fan = made.find(({ name }) => name.endsWith('machine_fan'))!;
+  const fans = made.find(({ name }) => name.endsWith('machine_fan'))!;
   const { up, axle, muzzle } = SNOW_MACHINE;
   const along = muzzle - 0.32;
-  fan.position.set(0, axle + Math.sin(up) * along, Math.cos(up) * along); // flat-ok: the hall is its own flat space
-  fan.rotation.x = Math.PI / 2 - up; // flat-ok: as above
-  return { root, fan, solids: made.filter((mesh) => mesh !== fan) };
+  // flat-ok: the hall is its own flat space
+  const upTheDrum = new Matrix4().makeRotationX(Math.PI / 2 - up).setPosition(0, axle + Math.sin(up) * along, Math.cos(up) * along);
+  const [spun, at] = [new Matrix4(), new Matrix4()];
+  const turnFans = (by: readonly number[]): void => {
+    stands.forEach((stand, i) => fans.setMatrixAt(i, at.copy(stand).multiply(upTheDrum).multiply(spun.makeRotationY(by[i] ?? 0))));
+    fans.instanceMatrix.needsUpdate = true;
+  };
+  turnFans([]);
+  return { root, solids: made.filter((mesh) => mesh !== fans), turnFans };
 }
 
 export function penguinRoomParts(): PenguinRoomParts {

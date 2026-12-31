@@ -121,6 +121,9 @@ export interface Penguin {
   readonly doing: Doing;
   /** How far down the slide it is, metres, while it slides. */
   readonly along: number;
+  readonly speed: number;
+  /** From +Z towards +X, in the picture's frame. */
+  readonly facing: number;
   /** Fish it has had this feeding time. */
   eaten: number;
 }

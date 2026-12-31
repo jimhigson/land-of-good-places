@@ -53,12 +53,16 @@ EDGE = 0.13
 # So deep in from its face, so much is off it all round.
 SLABS = [(0 - THICK, EDGE), (0.06 - THICK, WORN), (0.15 - THICK, -0.045), (-0.15, -0.045), (-0.06, WORN), (0, EDGE), (0.04, 0.36)]
 def cushion(low, high, half, up, far, back, askew, round) = loft([(d, [(m - low, m - half), (low - m, m - half), (high - m, half - m), (m - high, half - m)]) for (d, m) in SLABS]) | rot(90 + askew, 0, askew) | move(0, far + back, 0) | rot(up, 0, 0) | rot(0, 0, round)
-_near_blocks = union([cushion(low, high, half, up, far, back, askew, round) for (low, high, half, up, far, back, askew, round) in BLOCKS])
+# In the broad middle of the wall only their faces are ever seen (Jim, 31 December 2026):
+# the same joints and the same face, and nothing worn behind it.
+PLAIN = [(0.01 - THICK, -0.06), (-0.15, -0.063), (-0.06, WORN), (0, EDGE)]
+def plain(low, high, half, up, far, back, askew, round) = loft([(d, [(m - low, m - half), (low - m, m - half), (high - m, half - m), (m - high, half - m)]) for (d, m) in PLAIN]) | rot(90 + askew, 0, askew) | move(0, far + back, 0) | rot(up, 0, 0) | rot(0, 0, round)
+_wall = union([cushion(low, high, half, up, far, back, askew, round) for (low, high, half, up, far, back, askew, round) in BLOCKS] + [plain(low, high, half, up, far, back, askew, round) for (low, high, half, up, far, back, askew, round) in MIDDLE_BLOCKS])
 _icicles = union([cone(0.035 * sqrt(long), 0.13 * sqrt(long), long, segs=7) | align(z, max, 0.12) | move(px, py, pz) for (px, py, pz, long) in ICICLES])
 def doorway(m, foot) = [(0 - DOOR_HALF - m, foot), (DOOR_HALF + m, foot), (DOOR_HALF + m, DOOR_H - 0.9), (DOOR_HALF * 0.75 + m * 0.8, DOOR_H - 0.25 + m * 0.6), (0, DOOR_H + m), (0 - DOOR_HALF * 0.75 - m * 0.8, DOOR_H - 0.25 + m * 0.6), (0 - DOOR_HALF - m, DOOR_H - 0.9)]
 # Cut wider than the way out: the arch round it covers the edge.
 _doorway = loft([(-1.5, doorway(0.2, -1)), (2, doorway(0.2, -1))]) | rot(90, 0, 0) | move(0, 0 - ROOM_R, 0) | rot(0, 0, DOOR_TURN)
-blocks = _near_blocks | add(_icicles) | cut(_doorway) | cut(_below) | smooth(48)
+blocks = _wall | add(_icicles) | cut(_doorway) | cut(_below) | smooth(48)
 # Nobody draws this: where there is no wall to see, it keeps her in.
 def bowl(k, more) = ((ROOM_R + more) * cos(0.5 * pi * k / 9), (IGLOO_TOP + more) * sin(0.5 * pi * k / 9))
 def ball(more, foot) = revolve([(0, foot), (ROOM_R + more, foot)] + [bowl(k, more) for k in range(9)] + [(0, IGLOO_TOP + more)], segs=36)

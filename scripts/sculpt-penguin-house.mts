@@ -45,9 +45,10 @@ const half = L.TROUGH.map(([across, up]) => `(${across}, ${up})`);
 const trough = [...half].reverse().concat('(0, 0)', L.TROUGH.map(([across, up]) => `(${-across}, ${up})`));
 const header = `${Object.entries(sizes).map(([name, value]) => `${name} = ${value}`).join('\n')}\nTROUGH = [${trough.join(', ')}]`;
 const list = (name: string, rows: readonly (readonly number[])[]): string => `${name} = [${rows.map((row) => `(${row.map((n) => n.toFixed(4)).join(', ')})`).join(', ')}]`;
-const laid = L.iglooBlocks().map((b) => [b.low, b.high, b.half, degrees(b.up), L.iglooRadius(b.up), b.back, b.askew, degrees(b.round)]);
+const laid = (inside: boolean) => L.iglooBlocks().filter((b) => b.inside === inside).map((b) => [b.low, b.high, b.half, degrees(b.up), L.iglooRadius(b.up), b.back, b.askew, degrees(b.round)]);
 const lists = [
-  list('BLOCKS', laid),
+  list('BLOCKS', laid(false)),
+  list('MIDDLE_BLOCKS', laid(true)),
   list('ICICLES', L.ICICLES.map(({ round, up, long }) => {
     const { x, y, z } = L.onIgloo(round, up);
     return [x, -z, y, long];

@@ -3971,6 +3971,8 @@ export class Game {
       }
     }
 
+    focusClaim ??= this.world.penguinHouse.slideFocus;
+
     // The single write. Everything above only ever *claims*.
     if (focusClaim) this.camera.setFocusOverride(focusClaim);
     else this.camera.clearFocusOverride();

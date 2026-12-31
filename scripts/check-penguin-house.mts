@@ -4,7 +4,7 @@
  * (`world/penguinHouse/room.ts`) in a physics world of its own.
  */
 import './headless-canvas.mjs';
-import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, Vector3 } from 'three';
 import { Rng } from '../src/core/mathUtils.ts';
 import { SECRETS } from '../src/state/secrets.ts';
 import { PENGUIN_HOUSE_IN_PARK } from '../src/world/penguinHouse/dimensions.ts';
@@ -14,9 +14,9 @@ import { quietly } from './park-harness.mts';
 import { RealPlayer } from './realPlayer.mts';
 import { Physics } from '../src/physics/Physics.ts';
 import { FeedingGame } from '../src/world/penguinHouse/feedingGame.ts';
-import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SLIDE_TOP_SPOT, fenceZ, gripAt, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
+import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SLIDE_TOP_SPOT, amongPenguins, fenceZ, inWater, gripAt, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
 import type { Penguin } from '../src/world/penguinHouse/Penguins.ts';
-import { furnishPenguinRoom, IceSlide, Penguins } from '../src/world/penguinHouse/room.ts';
+import { flakesOver, furnishPenguinRoom, IceSlide, Penguins, PetIceSlides } from '../src/world/penguinHouse/room.ts';
 
 let failures = 0;
 const say = (ok: boolean, line: string): void => {
@@ -27,7 +27,7 @@ const say = (ok: boolean, line: string): void => {
 const physics = new Physics();
 const roomRoot = new Group();
 roomRoot.position.set(PENGUIN_ORIGIN_X, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z);
-furnishPenguinRoom({ roomRoot, physics });
+const { tops } = furnishPenguinRoom({ roomRoot, physics });
 roomRoot.updateMatrixWorld(true);
 const penguins = new Penguins(physics);
 physics.step(1 / 60);
@@ -84,6 +84,95 @@ for (const [what, thrower] of Object.entries(THROWERS)) {
   }
   say(took.every(Number.isFinite), `${what}: all six fed in ${took.map((t) => t.toFixed(0)).join(', ')} s, with ${threw.join(', ')} fish; last to eat: ${[...last].map(([id, n]) => `${id} ${n}`).join(', ')}`);
   say(early === 0, `${what}: won with nobody hungry, ${early} times otherwise`);
+}
+
+// ------------------------------------------------- what they do all day
+console.log('Between feeding times, with her at the wall for five minutes');
+{
+  penguins.settle();
+  const [idle, longest, now, slid, wet] = [new Map<string, number>(), new Map<string, number>(), new Map<string, number>(), new Set<string>(), new Set<string>()];
+  const was = new Map<string, { x: number; z: number }>();
+  let frames = 0;
+  let row = 0;
+  for (let t = 0; t < 300; t += DT, frames += 1) {
+    penguins.update(DT, { x: 0, z: 3.2, slide: null });
+    physics.step(DT);
+    let atWall = 0;
+    for (const { look: { id }, x, z, doing } of penguins.all) {
+      const before = was.get(id);
+      const stood = before !== undefined && Math.hypot(x - before.x, z - before.z) / DT < 0.1;
+      was.set(id, { x, z });
+      idle.set(id, (idle.get(id) ?? 0) + (stood ? 1 : 0));
+      now.set(id, stood ? (now.get(id) ?? 0) + DT : 0);
+      longest.set(id, Math.max(longest.get(id) ?? 0, now.get(id)!));
+      if (doing === 'slide') slid.add(id);
+      if (doing === 'swim') wet.add(id);
+      if (now.get(id)! > 1 && z > fenceZ(x) - 1.7) atWall += 1;
+    }
+    if (atWall >= 3) row += 1;
+  }
+  const share = [...idle].map(([id, n]) => [id, n / frames] as const);
+  say(share.every(([, n]) => n < 0.3), `still for ${share.map(([id, n]) => `${id} ${(n * 100).toFixed(0)}%`).join(', ')} of it, 30% allowed`);
+  say(Math.max(...longest.values()) < 9, `none of them for longer than ${Math.max(...longest.values()).toFixed(1)} s at a time, 9 allowed`);
+  say(row === 0, `three or more in a row at the wall for ${(row * DT).toFixed(1)} s`);
+  say(slid.size === 6 && wet.size === 6, `${slid.size} of 6 went down the slide and ${wet.size} swam`);
+}
+
+// ------------------------------------------------------- her pets on the slide
+console.log('A pet of hers, on the slide by itself');
+{
+  let [at, home, down, lowest, over] = [new Vector3(), 0, 0, Infinity, 0];
+  const shape = new Group();
+  const start = toRoom(-3, 4.4);
+  shape.position.set(PENGUIN_ORIGIN_X + start.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + start.z);
+  let on = false;
+  const pet = {
+    root: shape, ownBox: new Box3(new Vector3(-0.2, 0, -0.3), new Vector3(0.2, 0.5, 0.3)), drawn: true,
+    get onSlide() { return on; },
+    carriedAt(feet: Readonly<Vector3>): void {
+      on = true;
+      shape.position.copy(feet);
+      const p = toPicture(feet.x - PENGUIN_ORIGIN_X, feet.z - PENGUIN_ORIGIN_Z);
+      const y = feet.y - PENGUIN_FLOOR_Y;
+      lowest = Math.min(lowest, y);
+      // Low over the wall of ice is through it.
+      if (Math.abs(p.z - fenceZ(p.x)) < 0.25 && y < 0.9) over += 1;
+    },
+  };
+  let dry: readonly Vector3[] = [];
+  const slides = new PetIceSlides(penguins, () => { down += 1; });
+  slides.line = { freeToSlide: () => (on ? [] : [pet]), hopHome: (_, spots) => { on = false; home += 1; dry = spots; at = shape.position.clone(); shape.position.set(PENGUIN_ORIGIN_X + start.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + start.z); } };
+  penguins.settle();
+  for (let t = 0; t < 240; t += DT) {
+    slides.update(DT, { x: 0, z: 3.2 }, true, null);
+    penguins.update(DT, { x: 0, z: 3.2, slide: slides.sliding });
+    physics.step(DT);
+  }
+  const inside = dry.filter((p) => { const { x, z } = toPicture(p.x - PENGUIN_ORIGIN_X, p.z - PENGUIN_ORIGIN_Z); return amongPenguins(x, z, -0.6); });
+  say(down >= 3 && home >= down, `in four minutes it slid into the pool ${down} times and went home ${home} times, last from ${(at.y - PENGUIN_FLOOR_Y).toFixed(1)} m`);
+  say(over === 0 && lowest > -0.4, `through the wall for ${over} frames, never lower than ${lowest.toFixed(2)} m`);
+  say(dry.length > 0 && inside.length === 0, `${dry.length} places for it to come down on, ${inside.length} of them on the penguins' side`);
+}
+
+// ------------------------------------------------------- the snow and the water
+console.log('The snow and the sheet of water');
+{
+  const CELL = 1.5;
+  const flakes = flakesOver(tops);
+  const snowed = new Set(flakes.map(({ x, z }) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`));
+  let [cells, white, floor, mirror] = [0, 0, 0, 0];
+  for (let i = -10; i < 10; i += 1) for (let j = -10; j < 10; j += 1) {
+    if (Math.hypot((i + 0.5) * CELL, (j + 0.5) * CELL) > PENGUIN_ROOM_RADIUS - 0.7) continue;
+    cells += 1;
+    if (snowed.has(`${i},${j}`)) white += 1;
+  }
+  say(white / cells > 0.8, `of the hall's ${cells} squares ${CELL} m wide, a flake comes down on ${((white / cells) * 100).toFixed(0)}% in every round of puffs; 80% wanted; ${flakes.length} flakes`);
+  for (let x = -PENGUIN_ROOM_RADIUS; x < PENGUIN_ROOM_RADIUS; x += 0.1) for (let z = -PENGUIN_ROOM_RADIUS; z < PENGUIN_ROOM_RADIUS; z += 0.1) {
+    if (Math.hypot(x, z) > PENGUIN_ROOM_RADIUS || poolDepth(x, z) > 0) continue;
+    floor += 1;
+    if (inWater(x, z)) mirror += 1;
+  }
+  say(Math.abs(mirror / floor - 0.3) < 0.05, `the sheet covers ${((mirror / floor) * 100).toFixed(1)}% of the floor, about 30% wanted`);
 }
 
 // --------------------------------------------------------------- the ice slide

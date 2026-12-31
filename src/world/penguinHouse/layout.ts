@@ -147,7 +147,7 @@ export const BANK = { out: 0.98, low: 0.5, high: 1.4, by: 0.14, lip: 0.14 } as c
  * height gives 9.8 m/s at the very end, and half that on the way: so it carries
  * whoever is on it along besides, this hard (m/s²) up to this fast (m/s).
  */
-export const SLIDE_ICE = { friction: 0.002, air: 0.004, push: 13, pushBelow: 11 } as const;
+export const SLIDE_ICE = { friction: 0.002, air: 0.004, push: 13, pushBelow: 10.6 } as const;
 /** The floor of the trough where it leaves the spiral. */
 export const SLIDE_FOOT = SLIDE.top - SLIDE.turns * SLIDE.dropPerTurn;
 
@@ -211,7 +211,7 @@ export function coursesAt(round: number): number {
   const door = Math.abs(((round - DOOR_ROUND + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
   const back = turn < 1 ? COURSE.all : COURSE.all - ((turn - 1) / 0.95) * (COURSE.all - 1);
   // Up again to the arch over the way out.
-  return Math.max(1, Math.round(back), door < 0.25 ? 3 : door < 0.4 ? 2 : 1);
+  return Math.max(1, Math.round(back), door < 0.3 ? 2 : 1);
 }
 /** The way out, round as a block's place is told. */
 const DOOR_ROUND = Math.PI - CAMERA_FACING_YAW;
@@ -228,6 +228,8 @@ export interface SnowBlock {
   /** Further from the middle of the room than it might be, metres; and askew, degrees. */
   readonly back: number;
   readonly askew: number;
+  /** In the broad middle of the wall, with blocks all round it: only its face is ever seen. */
+  readonly inside: boolean;
 }
 const BLOCK_WIDE = 2.5;
 
@@ -253,7 +255,9 @@ export function iglooBlocks(): SnowBlock[] {
       const [back, askew] = [0.04 * chance(), 0.8 * chance()];
       if (course >= coursesAt(round)) continue;
       const across = (at: number): number => (iglooRadius(at) * Math.cos(at) * wide) / 2;
-      blocks.push({ round, up, low: across(from), high: across(from + tall), half: (far * tall) / 2, back, askew });
+      const beside = [-0.75, 0, 0.75].map((k) => round + k * wide);
+      const inside = course > 0 && beside.every((at) => coursesAt(at) > course + 1);
+      blocks.push({ inside, round, up, low: across(from), high: across(from + tall), half: (far * tall) / 2, back, askew });
     }
   }
   return blocks;
@@ -274,8 +278,10 @@ export const iglooOver = (x: number, z: number): number => IGLOO_TOP * Math.sqrt
 
 // ------------------------------------------------------------- on the floor
 
-/** The snow machine, on the people's side by the wall: where it stands, and which way it blows (from +Z towards +X, radians) and how far up. */
-export const SNOW_MACHINE = { x: 9.4, z: 2.9, turn: (-128 * Math.PI) / 180, up: (58 * Math.PI) / 180, axle: 1.02, muzzle: 0.78 } as const;
+/** A snow machine: how far up it blows, how high its axle is, and how far from that its mouth. */
+export const SNOW_MACHINE = { up: (58 * Math.PI) / 180, axle: 1.02, muzzle: 0.78 } as const;
+/** Where they stand and which way they blow, from +Z towards +X: one by the wall of ice, one at the front, and the snow of the two comes down over all of the hall. */
+export const SNOW_MACHINES: readonly (Spot & { readonly turn: number })[] = [{ x: 9.4, z: 2.9, turn: (-128 * Math.PI) / 180 }, { x: -5.8, z: 12.4, turn: (158 * Math.PI) / 180 }];
 
 /** The ice chairs, in a row that looks at the penguins; far enough apart for a wheelchair to stop between, or go through. */
 export const CHAIR = { half: 0.46, deep: 0.42, back: 1.02 } as const;

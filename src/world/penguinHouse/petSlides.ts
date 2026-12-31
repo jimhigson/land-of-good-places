@@ -3,7 +3,7 @@ import { PLANET_PULL } from '../../core/constants';
 import { angleDelta, Rng } from '../../core/mathUtils';
 import type { SlidingLine, SlidingPet } from '../flume/petSlides';
 import type { Penguins } from './Penguins';
-import { amongPenguins, FENCE_HALF, FENCE_HEIGHT, FENCE_MIDDLE_Z, FENCE_RADIUS, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, POOL, SLIDE, SLIDE_ICE, STEPS, STEPS_FOOT_X, onSlide, placeOnSlide, SLIDE_LENGTH, steps, toPicture, toRoom, type Spot } from './slidePlace';
+import { amongPenguins, FENCE_HALF, FENCE_HEIGHT, FENCE_MIDDLE_Z, FENCE_RADIUS, fenceZ, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, POOL, SLIDE, SLIDE_ICE, STEPS, STEPS_FOOT_X, onSlide, placeOnSlide, SLIDE_LENGTH, steps, toPicture, toRoom, type Spot } from './slidePlace';
 
 /**
  * **Her pets go down the ice slide by themselves** (Jim, 31 December 2026:
@@ -24,9 +24,10 @@ const CLIMB = 1.9;
 const HOP = 0.55;
 const HOP_OVER = 0.35;
 const TAKE_OFF = 0.75;
-/** It waits for a penguin this near before it, metres, but no longer than this altogether, seconds. */
+/** It waits for a penguin this near before it, metres, but no longer than this, seconds; and on the flat it goes round one after so long. */
 const PENGUIN_NEAR = 0.95;
-const PATIENCE = 6;
+const PATIENCE = 14;
+const ROUND_IT = 1.2;
 /** Behind whoever is in front, metres. */
 const GAP = 2.4;
 /** What the bends take off it, per metre: the penguins' figure. */
@@ -174,7 +175,14 @@ export class PetIceSlides {
       const [px, pz] = [one.x - going.x, one.z - going.z];
       return Math.abs(one.y - going.y) < 1 && Math.hypot(px, pz) < PENGUIN_NEAR && px * dx + pz * dz > 0; // flat-ok: the hall is its own flat space, off the sphere
     });
-    going.waited += blocked ? dt : 0;
+    going.waited = blocked ? going.waited + dt : 0;
+    if (blocked && going.waited > ROUND_IT && going.y < 0.1 && going.way.length < 6) {
+      // It is not going anywhere: round it.
+      going.waited = 0;
+      const side = this.rng.unit() < 0.5 ? 1 : -1;
+      const round = { x: going.x + (dz / far) * side * 1.2 - (dx / far) * 0.2, z: going.z - (dx / far) * side * 1.2 - (dz / far) * 0.2 };
+      if (amongPenguins(round.x, round.z, 0.5)) going.way.unshift(round);
+    }
     if (going.waited > PATIENCE) {
       this.callHome();
       return;
@@ -254,9 +262,10 @@ export class PetIceSlides {
     pet.carriedAt(this.at, this.turn, turned, trot);
   }
 
+  /** Where it may come down if there is no room by her: on the people's side of the wall, all of them. */
   private dry(): Vector3[] {
-    const spots: Spot[] = [{ x: -7.4, z: 0.1 }, { x: -9.6, z: -2.4 }, { x: -2.6, z: -6.7 }, { x: 1.2, z: 0.6 }];
-    return spots.map(({ x, z }) => {
+    return [-10, -7.5, -5, -2.5, -0.6, 5.6].map((x) => {
+      const z = fenceZ(x) + FENCE_HALF + 1.1;
       const at = toRoom(x, z);
       return new Vector3(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + at.z);
     });
