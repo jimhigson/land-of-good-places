@@ -43,8 +43,7 @@ world.garden.group.traverse((object) => {
 if (!surface) throw new Error('no drawn paving: this measures nothing');
 const at = (surface as Mesh).geometry.getAttribute('position');
 if (MUTATION === 'flat') {
-  const rises = (surface as Mesh).userData['rises'] as Float32Array;
-  for (let i = 0; i < at.count; i += 1) at.setY(i, at.getY(i) - rises[i]!);
+  for (let i = 0; i < at.count; i += 1) at.setY(i, terrainHeight(at.getX(i), at.getZ(i)) + PATH_SURFACE_LIFT);
 }
 const triangles = worldTriangles(surface);
 const CELL = 2;

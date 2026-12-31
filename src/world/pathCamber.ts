@@ -1,4 +1,4 @@
-import { PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
+import { PATH_CROWN_MOST, PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
 import { smoothstep } from '../core/mathUtils';
 import type { PathSample } from './pathGraph';
 
@@ -10,8 +10,6 @@ import type { PathSample } from './pathGraph';
 
 /** How high a path's middle stands over its edges, for each metre of half its width. */
 const CROWN_RATE = 0.075;
-/** The most it does, metres. */
-export const CROWN_MOST = 0.12;
 /** How near in height two paths' crowns are where they start to run into one another, metres. */
 const SADDLE = 0.05;
 /** How long a path takes to round up from somewhere flat, metres. */
@@ -20,7 +18,7 @@ const RUN_OUT = 2.5;
 /** **The profile**: how high paving stands over its edge, `off` metres from the middle of a path `half` metres either side. */
 export function crownAt(off: number, half: number): number {
   const share = Math.min(1, off / half);
-  return Math.min(CROWN_MOST, CROWN_RATE * half) * (1 - share * share);
+  return Math.min(PATH_CROWN_MOST, CROWN_RATE * half) * (1 - share * share);
 }
 
 /** Somewhere the paving lies flat. */
@@ -135,7 +133,7 @@ export function camberOf(samples: readonly PathSample[], discs: readonly PavedDi
     // Past its end a path's round runs on, round the end, only as far in as there is other paving under it to be raised.
     const under = Math.max(0, ...beside, ...paved.at(x, z).map((disc) => crownAt(Math.hypot(x - disc.x, z - disc.z), disc.radius)));
     const all = [...beside, ...crowns(true).map((crown) => Math.min(crown, under))].sort((one, other) => other - one);
-    return Math.min(CROWN_MOST, all.reduce(meet)) * clearOf(x, z, false);
+    return Math.min(PATH_CROWN_MOST, all.reduce(meet)) * clearOf(x, z, false);
   };
   const underfoot = (x: number, z: number, on: 'paving' | 'kerb'): number => {
     const clear = clearOf(x, z, true);

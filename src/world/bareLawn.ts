@@ -1,7 +1,6 @@
 import type { Vector3 } from 'three';
-import { PATH_SURFACE_LIFT } from '../core/constants';
+import { PATH_CROWN_MOST, PATH_SURFACE_LIFT } from '../core/constants';
 import { snowAbout } from './lyingSnow';
-import { CROWN_MOST } from './pathCamber';
 import { pointIsOnDrawnPath } from './paving';
 import { altitudeAt, terrainHeight } from './terrain';
 import { isOutdoors } from './up';
@@ -16,7 +15,7 @@ const ON_THE_GROUND = 0.16;
 
 /** Are these feet on the ground itself, or the paving laid on it? */
 export function feetOnGround({ x, y, z }: Readonly<Vector3>): boolean {
-  return Math.abs(altitudeAt(x, y, z) - altitudeAt(x, terrainHeight(x, z), z)) <= ON_THE_GROUND + (grassAt(x, z) ? 0 : PATH_SURFACE_LIFT + CROWN_MOST);
+  return Math.abs(altitudeAt(x, y, z) - altitudeAt(x, terrainHeight(x, z), z)) <= ON_THE_GROUND + (grassAt(x, z) ? 0 : PATH_SURFACE_LIFT + PATH_CROWN_MOST);
 }
 
 /** Is the ground here grass, not paving? */

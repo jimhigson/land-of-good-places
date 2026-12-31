@@ -12,7 +12,7 @@ import type { RailSampler } from '../rail/sweptRail';
 import type { LevelCrossing } from '../train/crossings';
 import type { PlannedFootprint, RealWorldQuery } from '../train/bridgeFootprint';
 import type { RouteConnector } from '../NavGrid';
-import type { DesireStreets } from '../pathGraph';
+import type { DesireStreets, LaidPaths } from '../pathGraph';
 
 /**
  * **The one port through which build tooling plugs a park solver into the
@@ -53,6 +53,8 @@ export interface DesireView {
 
 /** What a solver can do for a park that has no park file. */
 export interface ParkSolver {
+  /** Which triangles of the paths' kerb other paths' paving hides (`procgen/world/kerbCover.ts`). */
+  buriedKerb(laid: LaidPaths): number[];
   /**
    * Streets laid where the park's walkers cut across the grass, most-walked
    * first, until most routes are mostly paved, laid and drawn, and recorded
