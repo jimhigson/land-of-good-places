@@ -1,4 +1,4 @@
-import { BufferAttribute, type BufferGeometry, Color, Group, Matrix4, Mesh } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, Matrix4, Mesh } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import outsideUrl from '../../art/assets/penguinHouseOutside.glb?url';
 import { stillPenguin } from '../../art/models/penguins';
@@ -30,9 +30,14 @@ function inJoint(x: number, y: number, z: number): number {
 export function buildPenguinOutside(): { readonly root: Group; readonly solids: readonly Mesh[] } {
   const colour = new Color();
   const pieces = [...readGlbParts(modelBytes(outsideUrl))].map(([name, part]): BufferGeometry => {
-    const placed = part.geometry.clone().applyMatrix4(new Matrix4().compose(part.position, part.quaternion, part.scale));
-    const whole = placed.index ? placed.toNonIndexed() : placed;
-    for (const key of Object.keys(whole.attributes)) if (key !== 'position' && key !== 'normal') whole.deleteAttribute(key);
+    // The file's numbers are whole ones of a few bits: metres first, then its place.
+    const flat = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry;
+    const whole = new BufferGeometry();
+    for (const key of ['position', 'normal']) {
+      const from = flat.getAttribute(key);
+      whole.setAttribute(key, new BufferAttribute(Float32Array.from({ length: from.count * 3 }, (_, i) => from.getComponent(Math.floor(i / 3), i % 3)), 3));
+    }
+    whole.applyMatrix4(new Matrix4().compose(part.position, part.quaternion, part.scale));
     const at = whole.getAttribute('position');
     const colours = new Float32Array(at.count * 3);
     for (let i = 0; i < at.count; i += 1) {
