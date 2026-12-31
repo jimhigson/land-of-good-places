@@ -4695,6 +4695,7 @@ export function* pathGraphSearch(told: PathsTold = NOTHING_TOLD): Generator<numb
 
   squareJunctionCorners(edges);
   meetTheSquaredCorners(edges);
+  slantTheSteps(edges);
   return { nodes, edges, ring };
 }
 
@@ -6239,6 +6240,99 @@ function meetTheSquaredCorners(edges: PathEdge[]): void {
     }
     if (!best || off <= JUNCTION_ON_CENTRELINE || off > LEFT_BY_A_FILLET) continue;
     edges[i] = { ...edge, route: { ...edge.route, points: [best, ...edge.route.points] } };
+  }
+}
+
+/** A leg this short between two others is a step, metres: well under a street's pitch of 12. */
+const STEP_LEG = 7.5;
+/** Lawn between two paths narrower than this is a sliver, metres: a slanted run makes no more of it than the steps did. */
+const SLANT_LAWN = 1.5;
+/** A leg that is slanted already may be part of a flight up to this long, metres: a street's pitch and a little. */
+const SLANTED_LEG = 13;
+/** How far before the first step and after the last the slanted run reaches, metres, best first. */
+const STEP_EASES = [2.3, 1.2, 0.4] as const;
+
+/**
+ * **A flight of short steps is laid as one slanted run.** The lattice's side
+ * steps are 4 m, a path is 2.6 m wide, and each corner is rounded by itself: a
+ * path that went round something in two or three such steps had an edge like a
+ * scallop shell (31 Dec 2026, seed 5, by the paddling pools and on the way to the
+ * rollercoaster). So the steps between two longer legs become one straight line,
+ * begun a little before the first of them and ended a little after the last.
+ *
+ * Only where the path would still stand as drawn ({@link spurStands}), and never
+ * across a spot where another path joins it. The longest flight is tried first,
+ * then shorter ones, then with a shorter run-in; steps nothing answers stay as
+ * they are.
+ */
+function slantTheSteps(edges: PathEdge[]): void {
+  const between = (a: readonly [number, number], b: readonly [number, number]): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const towards = (a: readonly [number, number], b: readonly [number, number], by: number): readonly [number, number] => {
+    const t = by / between(a, b);
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  };
+  for (let i = 0; i < edges.length; i += 1) {
+    const edge = edges[i] as PathEdge;
+    if (!edge.paved || edge.route.closed) continue;
+    const { width } = edge.route;
+    const joins = edges.flatMap((other, k) => {
+      if (k === i || !other.paved || other.route.closed) return [];
+      const { points } = other.route;
+      return [points[0] as readonly [number, number], points[points.length - 1] as readonly [number, number]];
+    });
+    /** How many metres of a line run with less than {@link SLANT_LAWN} between it and another path. */
+    const metresBeside = (line: readonly (readonly [number, number])[]): number => {
+      const near = edges.filter((other, k) => k !== i && other.paved).map(({ route }) => ({ reach: (width + route.width) / 2 + 2 * PATH_KERB_OVERHANG + SLANT_LAWN, theirs: drawnSamplesOf(route) }));
+      let metres = 0;
+      for (let n = 1; n < line.length; n += 1) {
+        const long = between(line[n - 1]!, line[n]!);
+        const pieces = Math.ceil(long / BRANCH_SAMPLE_PITCH);
+        for (let k = 0; k < pieces; k += 1) {
+          const [x, z] = towards(line[n - 1]!, line[n]!, ((k + 0.5) * long) / pieces);
+          if (near.some(({ reach, theirs }) => theirs.some((at) => Math.hypot(at[0] - x, at[1] - z) < reach))) metres += long / pieces;
+        }
+      }
+      return metres;
+    };
+    const isStep = (a: readonly [number, number], b: readonly [number, number]): boolean => {
+      const long = between(a, b);
+      return long <= STEP_LEG || (long <= SLANTED_LEG && Math.min(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) > 0.15 * long);
+    };
+    const wasOffTheLattice = spurFault(edge.route.points, width) === 'off lattice';
+    /** Does it stand as drawn, or fail only as the route did before? */
+    const stands = (points: readonly (readonly [number, number])[]): boolean =>
+      (spurStands(points, width) || (wasOffTheLattice && spurFault(points, width) === 'off lattice')) && routeClearsSolids(points, width);
+    /** The route with its corners `first` to `last` made one slanted run, or null where that will not do. */
+    const slanted = (points: readonly (readonly [number, number])[], first: number, last: number): (readonly [number, number])[] | null => {
+      const [before, from, to, after] = [points[first - 1]!, points[first]!, points[last]!, points[last + 1]!];
+      // One that comes back the way it went is a way round something, not a step aside.
+      if ((from[0] - before[0]) * (after[0] - to[0]) + (from[1] - before[1]) * (after[1] - to[1]) < 0) return null;
+      for (const ease of STEP_EASES) {
+        const start = towards(from, before, Math.min(ease, between(before, from) * 0.45));
+        const end = towards(to, after, Math.min(ease, between(to, after) * 0.45));
+        const replaced = [start, ...points.slice(first, last + 1), end];
+        if (joins.some((join) => replaced.some((point, k) => k > 0 && distanceToSegmentXZ(join[0], join[1], replaced[k - 1]![0], replaced[k - 1]![1], point[0], point[1]) < width))) continue;
+        const now = [...points.slice(0, first), start, end, ...points.slice(last + 1)];
+        if (metresBeside([start, end]) > metresBeside(replaced)) continue;
+        if (stands(now)) return now;
+      }
+      return null;
+    };
+    let points = edge.route.points;
+    let changed = false;
+    for (let first = 1; first < points.length - 2; first += 1) {
+      let last = first;
+      while (last < points.length - 2 && isStep(points[last]!, points[last + 1]!)) last += 1;
+      for (; last > first; last -= 1) {
+        const now = slanted(points, first, last);
+        if (!now) continue;
+        points = now;
+        changed = true;
+        first += 1;
+        break;
+      }
+    }
+    if (changed) edges[i] = { ...edge, route: { ...edge.route, points } };
   }
 }
 
