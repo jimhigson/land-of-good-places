@@ -1993,7 +1993,7 @@ export class Coaster implements GameSystem {
 
     // After the pylons are decided: what they are kept clear of is the ground's, not the track's.
     physics.addStatic(
-      trackSolid(physics.R, drawn, { halfWidth: TIE_LENGTH / 2, top: TIE_THICK / 2 - TIE_UNDER, bottom: -TIE_THICK / 2 - TIE_UNDER, gauge: RAIL_GAUGE, railRadius: RAIL_RADIUS }),
+      trackSolid(physics.R, drawn, { halfWidth: TIE_LENGTH / 2, top: TIE_THICK / 2 - TIE_UNDER, bottom: -TIE_THICK / 2 - TIE_UNDER, gauge: RAIL_GAUGE, railRadius: RAIL_RADIUS, step: 0.7 }),
       SKYRIDE_TRACK_SOLID,
       { drawn: [...rails, ties].map((object) => ({ object })) },
     );

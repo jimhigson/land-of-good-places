@@ -9,7 +9,7 @@ import { smoothstep } from '../../../core/mathUtils';
 import { planesRound, shutIn } from '../../../core/shutIn';
 import { KID_HEIGHT } from '../../../art/models/kidHeight';
 import { BUILDING_SLAB } from '../../../core/constants';
-import { CART_ENVELOPE } from '../../coaster/cart';
+import { CART_BODY_LENGTH, CART_ENVELOPE } from '../../coaster/cart';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../../coaster/castleWindows';
 import type { KnightStop } from '../../coaster/hallRun';
 import type { CoasterRoute } from '../../coaster/route';
@@ -23,7 +23,8 @@ import { castlePass, type CastlePass } from './pass';
 import { Copies, Seen } from './Copies';
 import { KNIGHT_SIZE, Knights, standing, type KnightSpot } from './Knights';
 import { painted, showPart, showThing } from './props';
-import { SolidCars } from './SolidCars';
+import { CAR_REACH, SolidCars } from '../../coaster/SolidCars';
+import { nearHerUpThere } from '../../upThere';
 import { hallLitIn, lampYaw, SpotLights, type LampSpot } from './SpotLights';
 import { RoomSight, type Opening } from './sight';
 
@@ -176,7 +177,9 @@ export class CastleShow {
         as.quaternion.copy(this.root.quaternion);
         physics.solid(as, shape, what);
       }
-      this.cars = new SolidCars(physics, cars, (car) => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3));
+      // In the castle, the one place on the loop with a floor under the track high enough to stand in their way; and wherever she has flown up to them.
+      const solid = (car: Object3D): boolean => isInside(_p.setFromMatrixPosition(car.matrixWorld), 3) || nearHerUpThere(car, CAR_REACH);
+      this.cars = new SolidCars(physics, cars, { ...CART_ENVELOPE, length: CART_BODY_LENGTH }, 'sky cruiser car', solid);
     });
 
     const axes = [new Vector3(1, 0, 0), new Vector3(0, 1, 0), new Vector3(0, 0, 1)].map((axis) => axis.applyQuaternion(this.root.quaternion)); // flat-ok: the castle's own axes in its own frame, turned as it stands

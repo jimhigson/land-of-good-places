@@ -49,6 +49,9 @@ import { PlatformWait } from './platformWait';
 import { Coaster } from './coaster/Coaster';
 import { CastleShow } from './building/castleShow/CastleShow';
 import { FerrisWheelRide } from './ferrisWheel/FerrisWheelRide';
+import { CAR_REACH, SolidCars } from './coaster/SolidCars';
+import { FAST_CAR_LENGTH, FAST_ENVELOPE } from './fastCoaster/dimensions';
+import { lookForHerUpThere, nearHerUpThere } from './upThere';
 import { COASTER_PLANS } from './coaster/plan';
 import { RailRace } from './railRace/RailRace';
 import { RideLifts } from './lift/RideLifts';
@@ -287,6 +290,7 @@ export class World implements GameSystem {
   readonly castleShow: CastleShow;
   /** The two big rides (#1073): the rollercoaster and, on its own plot, the log flume. */
   readonly thrillRides: readonly ThrillRideSystem[];
+  private readonly fastCars: SolidCars;
   /** What the fountain's water and the log flume's reflect. */
   readonly water: ParkWater;
   private readonly headlights: Headlights;
@@ -503,6 +507,8 @@ export class World implements GameSystem {
     // actually keeps.
     this.rideLifts = new RideLifts(() => interiorControls.cancelWalk());
     this.thrillRides = this.buildThrillRides();
+    // The flume's logs are solid of their own.
+    this.fastCars = this.physics.ownedBy('fastCoaster', () => new SolidCars(this.physics, this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.cars : [])), { ...FAST_ENVELOPE, length: FAST_CAR_LENGTH }, 'rollercoaster car', (car) => nearHerUpThere(car, CAR_REACH)));
     this.headlights = new Headlights(this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.frontCars : [])));
     this.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
@@ -1272,6 +1278,7 @@ export class World implements GameSystem {
     const parkRuns = parkDrawn && this.parkShown;
     const crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
     if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
+    lookForHerUpThere(parkRuns ? this.her : null);
     if (parkRuns) {
       this.fountain.update(context);
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
@@ -1324,6 +1331,7 @@ export class World implements GameSystem {
       }
       this.fireworks?.update(context);
       for (const ride of this.thrillRides) ride.update(context);
+      this.fastCars.update();
       this.water.update(context.dt, context.elapsed);
       this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
     } else if (!parkDrawn) {

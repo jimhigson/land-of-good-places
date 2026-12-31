@@ -7,6 +7,7 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  Object3D,
   PointLight,
   Quaternion,
   Sphere,
@@ -76,6 +77,8 @@ export interface SpaceWheel {
   setVisible(visible: boolean): void;
   /** **What of it a camera cannot see past**, as it is turned now: a ball round each piece, in the world. */
   hides(): { readonly at: Vector3; readonly radius: number }[];
+  /** What of it is solid to somebody who has flown up to it: the wheel that turns, as drawn, and each car's body with the frame that carries it. */
+  solidParts(): { readonly wheel: Object3D; readonly drawn: readonly Mesh[]; readonly cars: readonly { readonly frame: Object3D; readonly body: BufferGeometry }[] };
   dispose(): void;
 }
 
@@ -182,6 +185,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   };
   /** Each kind's body as balls, in the car's own frame. */
   const bodyOf = new Map<CarKind, readonly Sphere[]>();
+  const drawnBody = new Map<CarKind, BufferGeometry>();
   const ofKind = (cars: readonly number[], kind: CarKind): number[] => cars.filter((car) => carKindAt(car) === kind);
   // From her own car she sees into the two beside it; the rest are drawn as they are from the grass.
   const beside = close ? taken.filter((car) => [1, CAR_COUNT - 1].includes((car - hers + CAR_COUNT) % CAR_COUNT)) : [];
@@ -206,6 +210,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       const name = near ? `near-car-${kind}` : `car-${kind}`;
       carry(name, body, paint, cars, null, true);
       bodyOf.set(kind, carBalls(body));
+      drawnBody.set(kind, body);
       carry(`${name}-lamps`, shapes.lamps, light, cars, null, false);
       carry(`${name}-glass`, shapes.glass, pane, cars, null, false);
       if (near) seatedAs(childIn(kind, 'a car'), [kind], `child-${kind}`);
@@ -357,6 +362,19 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
       root.updateWorldMatrix(true, true);
       const cars = taken.flatMap((car) => bodyOf.get(carKindAt(car))!.map(({ center, radius }) => ({ at: center.clone().applyMatrix4(carAt[car]!).applyMatrix4(root.matrixWorld), radius })));
       return [...cars, ...wheelBalls().map(({ at, radius }) => ({ at: at.applyMatrix4(wheel.matrixWorld), radius }))];
+    },
+    solidParts() {
+      const cars = taken.map((car) => {
+        const frame = new Object3D();
+        frame.name = `wheel-car-${car}`;
+        // The very matrix the car is drawn by.
+        frame.matrix = carAt[car]!;
+        frame.matrixAutoUpdate = false;
+        frame.userData.turns = true;
+        root.add(frame);
+        return { frame, body: drawnBody.get(carKindAt(car))! };
+      });
+      return { wheel, drawn: [structure, sun], cars };
     },
     dispose() {
       disposeTree(root);

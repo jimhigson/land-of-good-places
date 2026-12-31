@@ -11,9 +11,6 @@ import { railFrameAt, type RailFrame, type RailSampler } from './sweptRail';
  * she is, and a ridge along each rail. One collider for the whole track.
  */
 
-/** Metres along the track from one cross-section to the next: a chord strays 5 cm from the tightest bend. */
-const STEP = 0.7;
-
 export interface TrackSection {
   /** Half a sleeper's length, and its top and underside over the rails' own middle line, metres. */
   readonly halfWidth: number;
@@ -22,17 +19,19 @@ export interface TrackSection {
   /** From one rail's middle to the other's, and a rail's radius. */
   readonly gauge: number;
   readonly railRadius: number;
+  /** Metres along the track from one cross-section to the next: short enough that a chord keeps to its tightest bend. */
+  readonly step: number;
 }
 
 /** The strip round the closed track `sampler` runs. */
 export function trackSolid(R: Physics['R'], sampler: RailSampler, section: TrackSection): ColliderDesc {
-  const { halfWidth, top, bottom, gauge, railRadius } = section;
+  const { halfWidth, top, bottom, gauge, railRadius, step } = section;
   const ridge = (side: number): (readonly [number, number])[] =>
     [-1, -0.5, 0.5, 1].map((across) => [(side * gauge) / 2 + across * railRadius, Math.abs(across) === 1 ? top : railRadius] as const);
   // Once round it, side and up: along the top one way, and back underneath.
   const ring = [[-halfWidth, top] as const, ...ridge(-1), ...ridge(1), [halfWidth, top] as const, [halfWidth, bottom] as const, [-halfWidth, bottom] as const];
   const round = ring.length;
-  const along = Math.ceil(sampler.length / STEP);
+  const along = Math.ceil(sampler.length / step);
   const vertices = new Float32Array(along * round * 3);
   const index = new Uint32Array(along * round * 6);
   const frame: RailFrame = { position: new Vector3(), forward: new Vector3(), side: new Vector3(), up: new Vector3() };

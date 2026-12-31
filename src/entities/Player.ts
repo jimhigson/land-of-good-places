@@ -252,13 +252,13 @@ const FLY_RISES_FASTEST_AT = 24;
  * little for each metre above that, or the whole way down from the top would take half a minute.
  */
 const FLY_TOUCHDOWN = 1.8;
-const FLY_DESCENT = 2.5;
-const FLY_SOFTENS_AT = 2;
-const FLY_DESCENT_PER_METRE = 0.11;
+export const FLY_DESCENT = 2.5;
+export const FLY_SOFTENS_AT = 2;
+export const FLY_DESCENT_PER_METRE = 0.11;
 /** How the climb turns into the way down, metres/second²: under half of a fall. */
 const FLY_LET_GO = 7;
-/** A step or a kerb is no fall: off the ground is this far over it, metres. */
-const OFF_THE_GROUND = 0.35;
+/** A drop beneath her deeper than this, metres, is more than a step down: the pack lights. A kerb or a stair is only walking. */
+const OFF_THE_GROUND = BUILDING_STEP_UP;
 /** …and this far over it she is flying, not hopping: over the top of a hop. */
 const OVER_A_HOP = 1.6;
 /** This near what is under her, metres, she is on it. */

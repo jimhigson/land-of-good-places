@@ -346,6 +346,8 @@ export function buildCastleTurrets(options: TurretOptions): Group {
   }
   markSolidInstances(bodies, 'hull', options.solidAs);
   markSolidInstances(roofs, 'hull', options.solidAs);
+  // A flag's pole, and the ball on it: she flies up there with her jet pack.
+  if (withMast) for (const mesh of [masts, finials]) markSolidInstances(mesh, 'hull', options.solidAs);
 
   return group;
 }
