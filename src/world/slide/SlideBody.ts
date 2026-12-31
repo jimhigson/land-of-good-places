@@ -25,7 +25,7 @@
 import { Matrix4, Quaternion, Vector3, type Object3D } from 'three';
 import type { BufferAttribute, BufferGeometry, Mesh } from 'three';
 import type { Physics, RigidBody } from '../../physics/Physics';
-import { SLIDER_GROUPS } from '../../physics/Physics';
+import { FINE_STEP, SLIDER_GROUPS } from '../../physics/Physics';
 import { SlideFrame } from '../building/SlideRide';
 import { heightAlongUp, upFor } from '../up';
 import { PLANET_PULL } from '../../core/constants';
@@ -193,6 +193,8 @@ export interface SlideTuning {
   readonly friction: number;
   readonly air: number;
   readonly tumble: number;
+  /** The longest step of the world while it is in the chute, seconds (`Physics.stepFinelyFor`). */
+  readonly step: number;
 }
 
 export const SLIDE_TUNING: SlideTuning = {
@@ -201,6 +203,7 @@ export const SLIDE_TUNING: SlideTuning = {
   friction: SLIDE_FRICTION,
   air: SLIDE_AIR,
   tumble: TUMBLE_DAMPING,
+  step: FINE_STEP,
 };
 
 /** Her drawn self, as the ride lays it: the whole of her, and the parts that bend. */
@@ -465,7 +468,7 @@ export class SlideBody {
       this.middleT = this.nearestT(_here.set(m.x, m.y, m.z), t);
       this.toesAhead = (toesT - this.middleT) * this.slide.length;
     }
-    this.physics.stepFinelyFor(this, true);
+    this.physics.stepFinelyFor(this, this.tuning.step);
     this.follow();
   }
 
@@ -589,7 +592,7 @@ export class SlideBody {
     if (this.middleT >= 1) {
       this.middleT = 1;
       this.flown = true;
-      this.physics.stepFinelyFor(this, false);
+      this.physics.stepFinelyFor(this, 0);
     }
     if (this.flown) this.holdEnergy();
     this.t = this.flown ? 1 : Math.min(1, this.middleT + this.toesAhead / this.slide.length);
@@ -687,7 +690,7 @@ export class SlideBody {
    * and their place not at all, so a bend left on them would walk off with her.
    */
   leave(): void {
-    this.physics.stepFinelyFor(this, false);
+    this.physics.stepFinelyFor(this, 0);
     for (const bend of this.bends) {
       bend.part.quaternion.copy(bend.rest);
       bend.part.position.copy(bend.restAt);
