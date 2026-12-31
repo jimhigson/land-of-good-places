@@ -35,7 +35,8 @@ import { createMini, type MiniHandle } from '../../../art/models/mini';
 import { createLollipopTree, createPinkWall, type TreeVariant } from '../../../art/models/props';
 import { createTortoise } from '../../../art/models/reptiles';
 import { createLibraryBookcase } from '../../../art/models/libraryAssets';
-import { createJetpack } from '../../../art/models/jetpack';
+import { createJetpack, type PackFire } from '../../../art/models/jetpack';
+import { PackFires } from '../../../art/effects/packFires';
 import { createDiscoBall } from '../../../art/models/hotelAssets';
 import { SPACE_ALIEN_GLB } from '../../../art/models/spaceAlien';
 import { createAlienSaucer } from '../../../minigames/ferrisWheel/friends';
@@ -261,6 +262,7 @@ function buildReaderKid(look: ReaderLook, actor?: PictureActor): KidHandle {
     // the park (`entities/WornJetpack.ts`).
     const pack = createJetpack();
     pack.setThrust(actor.jetpack === 'on' ? 1 : 0);
+    pictured.push(pack.fire);
     kid.jetpackAnchor.add(pack.root);
   }
   return kid;
@@ -279,6 +281,7 @@ function strapJetpack(handle: AssetHandle, firing: boolean): void {
   if (!Number.isFinite(back)) return;
   const pack = createJetpack(PET_JETPACK_SCALE);
   pack.setThrust(firing ? 1 : 0);
+  pictured.push(pack.fire);
   pack.root.position.set(0, low + (high - low) * 0.42, back + 0.04); // flat-ok: a pet's own local bounds on the picture's flat stage
   handle.root.add(pack.root);
 }
@@ -288,6 +291,10 @@ function strapJetpack(handle: AssetHandle, firing: boolean): void {
 const HILL: RoundShape = { sides: 32, rings: 8 };
 
 const PET_JETPACK_SCALE = 0.6;
+
+/** The jet packs in the picture being built, and the moment their fire is drawn at. */
+const pictured: PackFire[] = [];
+const PICTURED_AT = 3;
 
 /** The seed of the tortoise in a picture, so Grandpa Tock is the same tortoise on every page. */
 const PICTURE_TORTOISE_SEED = 0x70c4;
@@ -400,6 +407,7 @@ function buildActor(actor: PictureActor, look: ReaderLook, models: PictureModels
     case 'jetpack': {
       const pack = createJetpack();
       pack.setThrust(actor.jetpack === 'off' ? 0 : 1);
+      pictured.push(pack.fire);
       return pack;
     }
     case 'discoBall': {
@@ -850,6 +858,7 @@ function drawPicture(renderer: WebGLRenderer, picture: PagePicture, look: Reader
   const scene = new Scene();
   addLights(scene, picture);
 
+  pictured.length = 0;
   const cast: Object3D[] = [];
   const handles: AssetHandle[] = [];
   for (const actor of picture.cast) {
@@ -866,6 +875,11 @@ function drawPicture(renderer: WebGLRenderer, picture: PagePicture, look: Reader
     cast.push(root);
   }
   for (const handle of handles) (handle as Partial<KidHandle>).resetHair?.();
+  const fires = pictured.length > 0 ? new PackFires(pictured, pictured.length) : null;
+  if (fires) {
+    fires.update(PICTURED_AT);
+    scene.add(fires.mesh);
+  }
 
   const camera = new PerspectiveCamera(PICTURE_FOV, PICTURE_WIDTH / PICTURE_HEIGHT, 0.05, 100);
   const framed = frameCast(camera, cast);

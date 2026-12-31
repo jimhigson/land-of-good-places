@@ -1,7 +1,7 @@
 import type { Group } from 'three';
 import { clamp01 } from '../core/mathUtils';
 import { disposeTree } from '../art/style/materials';
-import { createJetpack, type JetpackHandle } from '../art/models/jetpack';
+import { createJetpack, type JetpackHandle, WORN_PACKS } from '../art/models/jetpack';
 import type { FrameContext, GameSystem } from '../core/types';
 import { gameStore, type GameState } from '../state';
 
@@ -101,7 +101,7 @@ export class WornJetpack implements GameSystem {
     if (this.handle) this.handle.root.visible = !stowed;
   }
 
-  update({ dt, elapsed }: FrameContext): void {
+  update({ dt }: FrameContext): void {
     // Deliberately here rather than fired from inside `sync`, for the reason
     // `WornHat` sets out at length: `sync` has several early returns, and a
     // one-boolean-compare-per-frame edge detector cannot be broken by any of
@@ -113,7 +113,6 @@ export class WornJetpack implements GameSystem {
     }
 
     if (!this.handle) return;
-    this.handle.update?.(dt, elapsed);
 
     if (this.pop >= 1) return;
     this.pop = clamp01(this.pop + dt / POP_SECONDS);
@@ -146,6 +145,7 @@ export class WornJetpack implements GameSystem {
     handle.setThrust(0);
     handle.root.visible = !this.stowed;
     this.anchor().add(handle.root);
+    WORN_PACKS.add(handle.fire);
     this.handle = handle;
   }
 
@@ -153,6 +153,7 @@ export class WornJetpack implements GameSystem {
     if (!this.handle) return;
     this.anchor().remove(this.handle.root);
     disposeTree(this.handle.root);
+    WORN_PACKS.delete(this.handle.fire);
     this.handle = null;
     this.thrust = 0;
   }

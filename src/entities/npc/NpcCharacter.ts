@@ -1063,7 +1063,7 @@ export class NpcCharacter {
     // swing (`kickPose.ts`).
     if (this.intent.kick > 0) layKick(rig, this.intent.kick);
     layFlight(rig, this.flightPose, clamp01(Math.hypot(this.velocity.x, this.velocity.z) / NPC_FLY_SPEED), phase, this.bank);
-    this.avatar.jetpack?.burn(this.thrust, elapsed);
+    this.avatar.jetpack?.burn(this.thrust);
     this.snowArm.pose(rig, gait);
 
     // A texture swap, so only ever on a transition.

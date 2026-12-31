@@ -76,7 +76,7 @@ export interface NpcAvatar {
    */
   readonly member?: CrowdMember;
   /** Her jet pack, if she wears one, and how hard it burns, 0..1. Absent for everybody else. */
-  readonly jetpack?: { burn(thrust: number, elapsed: number): void };
+  readonly jetpack?: { burn(thrust: number): void };
   /** Her wheelchair, if she uses one. Absent for everybody else. */
   readonly wheelchair?: NpcWheelchair;
 }

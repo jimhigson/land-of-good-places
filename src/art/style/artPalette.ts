@@ -156,7 +156,6 @@ export const ART = {
   /** The nozzle cones. A soft blue-grey — the darkest thing on the model. */
   jetpackNozzle: 0x9fc4de,
   /** Painted flames, in two bands. Pigment, never light — see §"Effects". */
-  jetpackFlame: 0xffb45c,
   jetpackFlameCore: 0xffe9a8,
 
   // --- castle fire ------------------------------------------------------------

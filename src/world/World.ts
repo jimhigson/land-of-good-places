@@ -121,6 +121,8 @@ import { FAST_COASTER_PART } from './fastCoaster/part';
 import { LOG_FLUME_PART } from './flume/part';
 import { ParkWater } from './parkWater/ParkWater';
 import type { ThrillRideSystem } from './thrillRide/types';
+import { PackFires } from '../art/effects/packFires';
+import { WORN_PACKS } from '../art/models/jetpack';
 import { FireworksShow } from './fireworks/FireworksShow';
 import { parkPicnicSite } from './fireworks/site';
 
@@ -304,6 +306,8 @@ export class World implements GameSystem {
   readonly balloon: BalloonRide | null;
   /** The picnic area and the fireworks watched from it (`fireworks/`), or null on a park with no lawn for the tables. */
   readonly fireworks: FireworksShow | null;
+  /** What comes out of every jet pack in the park. */
+  readonly packFires = new PackFires(WORN_PACKS);
   readonly dayNight: DayNight;
   readonly npcs: NpcSystem;
   /** Everyone behind a counter, turning to whoever is nearest. */
@@ -936,6 +940,7 @@ export class World implements GameSystem {
       this.footprints.group,
       this.snowballs.group,
       ...this.weatherShow.groups,
+      this.packFires.mesh,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
       // (`farScenery.ts`): last, so every older root keeps its place in the
@@ -1341,6 +1346,7 @@ export class World implements GameSystem {
     if (parkRuns) this.entrance.update(context);
 
     if (this.parkShown) this.npcs.update(context);
+    if (parkRuns) this.packFires.update(context.elapsed);
     if (parkRuns) {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
@@ -1904,6 +1910,7 @@ export class World implements GameSystem {
     this.fireflies.dispose();
     this.snowfall.dispose();
     this.weatherShow.dispose();
+    this.packFires.dispose();
     this.footprints.dispose();
     this.snowballs.dispose();
     this.stalls.dispose();

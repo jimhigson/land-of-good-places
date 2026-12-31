@@ -1,9 +1,10 @@
-import { ConeGeometry, Group, Mesh, type MeshToonMaterial } from 'three';
+import { ConeGeometry, Group, Mesh, type Object3D } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PALETTE } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { addOutline, decal, solid, toonMaterial } from '../style/materials';
 import { visibleTop } from '../style/measure';
+import { clamp01 } from '../../core/mathUtils';
 import { bakedBodyMaterial, bakeModel } from '../style/bake';
 import { blob, stub, type AssetHandle } from '../style/asset';
 
@@ -60,20 +61,29 @@ const TANK_X = 0.115;
 /** How far the tanks stand off the back plate. */
 const TANK_Z = -0.15;
 
-/** How fast the flames flicker, radians a second, and by how much of themselves. */
-const FLICKER_SPEED = 26;
-const FLICKER = 0.16;
-/** Where the flames come out of the nozzles, metres over the mount point. */
-const NOZZLE_Y = -0.21;
+/** The mouths of the nozzles, as `boosterFire.ts` wants them, about a middle this far behind the mount point: `world/packFires.ts` draws what comes out. */
+export const JETPACK_MOUTHS = Object.freeze({ bearings: [-Math.PI / 2, Math.PI / 2], out: TANK_X, lip: -0.25, size: 0.2, back: TANK_Z });
+
+/** A jet pack's fire: the frame it burns in, and how hard, 0 to 1. */
+export interface PackFire {
+  readonly at: Object3D;
+  thrust: number;
+}
+
+/**
+ * **Every jet pack being worn in the park**, hers, her parade's and the crowd's:
+ * all of their fire is one draw (`world/packFires.ts`). Whoever straps one on
+ * puts it in here, and takes it out with the pack.
+ */
+export const WORN_PACKS = new Set<PackFire>();
 
 export interface JetpackHandle extends AssetHandle {
+  /** What comes out of its nozzles. Nothing draws it but `world/packFires.ts`. */
+  readonly fire: PackFire;
   /**
-   * How hard it is firing, 0..1. Drives the painted flames and nothing else —
-   * the flight physics live in `entities/Player.ts`, because assets never
-   * contain behaviour (ART_DIRECTION.md §7).
-   *
-   * Cheap enough to call every frame: it writes two scales and two `visible`
-   * flags, and touches no material and no texture.
+   * How hard it is firing, 0..1. Drives the fire and nothing else — the flight
+   * physics live in `entities/Player.ts`, because assets never contain
+   * behaviour (ART_DIRECTION.md §7).
    */
   setThrust(amount: number): void;
 }
@@ -154,84 +164,22 @@ export function createJetpack(scale = 1): JetpackHandle {
   fin.rotation.z = -0.18;
   fit.add(fin);
 
-  // --- the flames ------------------------------------------------------------
-  // Painted flames, in two bands, drawn as ordinary toon cones — pigment, never
-  // light (ART_DIRECTION, "Effects"). `decal` so they neither cast nor catch a
-  // shadow. Hidden at rest, which is also what keeps them out of the measured
-  // height below.
-  const flames: Mesh[] = [];
-  for (const side of [-1, 1] as const) {
-    const outer = decal(new Mesh(new ConeGeometry(0.075, 0.26, 10), toonMaterial(ART.jetpackFlame)));
-    outer.rotation.x = Math.PI;
-    outer.position.set(side * TANK_X, -0.34, TANK_Z);
-    outer.visible = false;
-    fit.add(outer);
-    flames.push(outer);
-
-    const core = decal(new Mesh(new ConeGeometry(0.042, 0.15, 10), toonMaterial(ART.jetpackFlameCore)));
-    core.rotation.x = Math.PI;
-    core.position.set(side * TANK_X, -0.29, TANK_Z);
-    core.visible = false;
-    fit.add(core);
-    flames.push(core);
-  }
-
-  let thrust = 0;
-  const setThrust = (amount: number): void => {
-    thrust = amount <= 0 ? 0 : amount >= 1 ? 1 : amount;
-    const lit = thrust > 0.02;
-    for (const flame of flames) {
-      flame.visible = lit;
-      if (lit) flame.scale.set(1, thrust, 1);
-    }
-  };
-
+  const fire: PackFire = { at: fit, thrust: 0 };
   return {
     root,
     // Measured off the geometry just built, never hand-written — a written-down
     // height is a claim and a measured one is a fact.
     height: visibleTop(root),
-    setThrust,
-    update: (_dt, elapsed) => {
-      if (thrust <= 0.02) return;
-      // A quick flicker, so the flame is alive rather than a cone stuck on.
-      // Each flame gets its own beat, or the two look like one wide flame.
-      flames.forEach((flame, index) => {
-        flame.scale.set(1, flameLength(thrust, elapsed, index), 1);
-      });
+    fire,
+    setThrust: (amount) => {
+      fire.thrust = clamp01(amount);
     },
   };
 }
 
-/**
- * **The same jet pack in two meshes**, for the crowd, which draws every
- * child's in one instanced draw each: the pack, painted by its corners, and
- * its four flames in one, hung from the nozzles so that burning harder makes
- * them longer ({@link flameLength}).
- */
-export function createJetpackForCrowd(): { readonly pack: Mesh; readonly flames: Mesh } {
-  const whole = createJetpack();
-  const pack = solid(new Mesh(bakeModel(whole.root).body, bakedBodyMaterial()));
+/** **The same jet pack in one mesh**, painted by its corners, for the crowd, which draws every child's in one instanced draw. */
+export function createJetpackForCrowd(): Mesh {
+  const pack = solid(new Mesh(bakeModel(createJetpack().root).body, bakedBodyMaterial()));
   pack.name = 'jetpack';
-  whole.setThrust(1);
-  const flamesOnly = new Group();
-  whole.root.updateMatrixWorld(true);
-  whole.root.traverse((node) => {
-    if (!(node instanceof Mesh) || !FLAME_COLOURS.has((node.material as MeshToonMaterial).color.getHex())) return;
-    const flame = new Mesh(node.geometry, node.material);
-    flame.applyMatrix4(node.matrixWorld);
-    flame.position.y -= NOZZLE_Y;
-    flamesOnly.add(flame);
-  });
-  const flames = decal(new Mesh(bakeModel(flamesOnly).body, bakedBodyMaterial()));
-  flames.name = 'jetpackFlames';
-  flames.position.y = NOZZLE_Y;
-  return { pack, flames };
-}
-
-const FLAME_COLOURS: ReadonlySet<number> = new Set([ART.jetpackFlame, ART.jetpackFlameCore]);
-
-/** How long a crowd's flames are drawn at `thrust`, as a share of full: 0 is out. `own`: each wearer's own beat. */
-export function flameLength(thrust: number, elapsed: number, own: number): number {
-  return thrust <= 0.02 ? 0 : thrust * (1 + Math.sin(elapsed * FLICKER_SPEED + own * 1.7) * FLICKER);
+  return pack;
 }

@@ -3,7 +3,7 @@ import { clamp, clamp01, TAU, turnTowards } from '../../core/mathUtils';
 import { disposeTree } from '../../art/style/materials';
 import { hasWalk, type AssetHandle, type CreatureHandle } from '../../art/style/asset';
 import type { Expression } from '../../art/style/faces';
-import { createJetpack, type JetpackHandle } from '../../art/models/jetpack';
+import { createJetpack, type JetpackHandle, WORN_PACKS } from '../../art/models/jetpack';
 import { coloursOf } from '../../art/models/parachute';
 import type { ParachutePackHandle } from '../../art/models/parachutePack';
 import { PARACHUTE } from '../../world/balloon/parachutePart';
@@ -2267,8 +2267,6 @@ export class ParadeMember {
     // — which only stays honest while nothing has leant it.
     faceOnGround(this.root, this.facing);
     this.handle.update?.(dt, elapsed);
-    // Flickers the flames. Only while lit — see `createJetpack`.
-    if (this.flying) this.jetpack?.update?.(dt, elapsed);
 
     // Arrived at its own bed? Asked of the body that was just drawn, never of
     // {@link target}, which has been the run-up spot since the first frame.
@@ -2383,6 +2381,7 @@ export class ParadeMember {
     if (this.jetpack) {
       this.jetpack.root.removeFromParent();
       disposeTree(this.jetpack.root);
+      WORN_PACKS.delete(this.jetpack.fire);
       this.jetpack = null;
     }
     if (this.handle.dispose) this.handle.dispose();
@@ -2588,6 +2587,7 @@ export class ParadeMember {
     // anchor sits at (0.56 / 2.12 up, 0.32 / 2.12 back — see `art/models/kid.ts`).
     pack.root.position.set(0, height * 0.26, -height * 0.15);
     (this.creature?.body ?? this.root).add(pack.root);
+    WORN_PACKS.add(pack.fire);
     return pack;
   }
 

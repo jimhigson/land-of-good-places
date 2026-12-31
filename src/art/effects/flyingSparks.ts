@@ -6,12 +6,14 @@ import {
   Float32BufferAttribute,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
+  Matrix4,
   Mesh,
   OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
   Sphere,
   Vector3,
+  Vector4,
 } from 'three';
 import { notToon } from '../style/notToon';
 
@@ -76,6 +78,18 @@ export function spunBy(turn: number, t: number): number {
 export interface Burning {
   readonly period: number;
   readonly cover: number;
+  /**
+   * The same fire out of up to this many things at once, in the one draw, each
+   * wherever its own matrix puts it ({@link Sparks.jets}).
+   */
+  readonly jets?: number;
+}
+
+/** Where a fire of many comes out: things' own matrices, and what blows each along (world, metres a second) with how much of it burns, 0 to 1. The first `lit` are drawn. */
+export interface Jets {
+  readonly frames: readonly Matrix4[];
+  readonly burning: readonly Vector4[];
+  show(lit: number): void;
 }
 
 const VERTEX = /* glsl */ `
@@ -85,6 +99,11 @@ const VERTEX = /* glsl */ `
   #ifdef PERIOD
     uniform float uMany;
     varying float vSolid;
+    #ifdef JETS
+      uniform mat4 uFrames[JETS];
+      uniform vec4 uBurning[JETS];
+      attribute float aJet;
+    #endif
   #else
     uniform vec3 uRight;
     uniform vec3 uUp;
@@ -117,10 +136,31 @@ const VERTEX = /* glsl */ `
     return at;
   }
 
+  vec4 seenAt(float t) {
+    #ifdef JETS
+      // It leaves with whoever wears it, and shorter the less it burns.
+      int jet = int(aJet + 0.5);
+      vec3 at = aOrigin + (whereAt(t) - aOrigin) * mix(0.45, 1.0, uBurning[jet].w);
+      float slowed = t - (1.0 - exp(-aLife.z * t)) / aLife.z;
+      return viewMatrix * (uFrames[jet] * vec4(at, 1.0) + vec4(uBurning[jet].xyz * slowed, 0.0));
+    #else
+      return modelViewMatrix * vec4(whereAt(t), 1.0);
+    #endif
+  }
+
   void main() {
     #ifdef PERIOD
       float age = mod(uTime + aLife.x, PERIOD);
-      if (aLook.z > uMany) age = -1.0;
+      float size = 1.0;
+      float many = uMany;
+      #ifdef JETS
+        int jet = int(aJet + 0.5);
+        many = uBurning[jet].w;
+        size = length(uFrames[jet][0].xyz);
+        // No two of them flicker together.
+        age = mod(age + aJet * 0.37, PERIOD);
+      #endif
+      if (aLook.z > many) age = -1.0;
     #else
       float age = uTime - aLife.x;
     #endif
@@ -137,10 +177,10 @@ const VERTEX = /* glsl */ `
       // One of a picture is alight in a moment, and stays so while there is a picture.
       if (aPiece.x > 0.0) burnt = age < aPiece.x ? 0.45 * smoothstep(0.0, 0.8, age) : mix(0.45, 1.0, (age - aPiece.x) / (aLife.y - aPiece.x));
     #endif
-    vec4 head = modelViewMatrix * vec4(whereAt(age), 1.0);
-    vec4 tail = modelViewMatrix * vec4(whereAt(max(0.0, age - aLook.y)), 1.0);
+    vec4 head = seenAt(age);
+    vec4 tail = seenAt(max(0.0, age - aLook.y));
     #ifdef PERIOD
-      float swell = 0.6 + 1.1 * burnt;
+      float swell = (0.6 + 1.1 * burnt) * size;
     #else
       float swell = 1.0 - 0.45 * burnt;
     #endif
@@ -223,17 +263,23 @@ export interface Sparks {
   blow(wind: Readonly<Vector3>): void;
   /** Of a fire: how many of its sparks there are, 0 to 1, and what blows them along, metres a second. */
   burn(many: number, wind: Readonly<Vector3>): void;
+  /** Of a fire of many ({@link Burning.jets}): where each of them is. */
+  readonly jets: Jets | null;
   dispose(): void;
 }
 
 /** `sparks`, in one draw. `fire`: they burn on ({@link Burning}). `plane`: how its wheels are held. */
 export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Burning, plane?: Plane): Sparks {
+  const jets = fire?.jets ?? 0;
+  // Of a fire of many, each one's sparks after the last one's, so that the first few are drawn alone.
+  const copies = jets || 1;
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
   geometry.setIndex([0, 1, 2, 0, 2, 3]);
   const column = (size: number, write: (spark: Spark, into: Float32Array, at: number) => void): InstancedBufferAttribute => {
-    const values = new Float32Array(sparks.length * size);
+    const values = new Float32Array(copies * sparks.length * size);
     sparks.forEach((spark, i) => write(spark, values, i * size));
+    for (let copy = 1; copy < copies; copy += 1) values.copyWithin(copy * sparks.length * size, 0, sparks.length * size);
     return new InstancedBufferAttribute(values, size);
   };
   geometry.setAttribute('aOrigin', column(3, (s, v, i) => s.origin.toArray(v, i)));
@@ -243,10 +289,11 @@ export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Bu
   geometry.setAttribute('aColour', column(3, (s, v, i) => s.colour.toArray(v, i)));
   geometry.setAttribute('aSecond', column(3, (s, v, i) => s.second.toArray(v, i)));
   if (!fire) geometry.setAttribute('aPiece', column(4, ({ piece, wind = 0 }, v, i) => v.set([piece?.shines ?? 0, ...(piece?.spoke ?? [0, 0]), wind], i)));
-  geometry.instanceCount = sparks.length;
+  if (jets) geometry.setAttribute('aJet', new InstancedBufferAttribute(Float32Array.from({ length: jets * sparks.length }, (_, i) => Math.floor(i / sparks.length)), 1));
+  geometry.instanceCount = jets ? 0 : sparks.length;
   geometry.boundingSphere = new Sphere(new Vector3(), 500);
 
-  const uniforms = { uTime: { value: -1 }, uThinnest: { value: 0.0016 }, uMany: { value: 0 }, uWind: { value: new Vector3() }, uRight: { value: plane?.right ?? new Vector3() }, uUp: { value: plane?.up ?? new Vector3() }, uTurn: { value: plane?.turn ?? 0 } };
+  const uniforms = { uTime: { value: -1 }, uThinnest: { value: 0.0016 }, uMany: { value: 0 }, uWind: { value: new Vector3() }, uRight: { value: plane?.right ?? new Vector3() }, uUp: { value: plane?.up ?? new Vector3() }, uTurn: { value: plane?.turn ?? 0 }, uFrames: { value: Array.from({ length: jets }, () => new Matrix4()) }, uBurning: { value: Array.from({ length: jets }, () => new Vector4()) } };
   const material = notToon('spark', new ShaderMaterial({
     uniforms,
     vertexShader: VERTEX,
@@ -254,7 +301,7 @@ export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Bu
     transparent: true,
     depthWrite: false,
     ...(fire
-      ? { defines: { PERIOD: fire.period.toFixed(3), COVER: fire.cover.toFixed(3) }, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor }
+      ? { defines: { PERIOD: fire.period.toFixed(3), COVER: fire.cover.toFixed(3), ...(jets ? { JETS: jets } : {}) }, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor }
       : { defines: { SPIN_UP: SPIN_UP.toFixed(3) }, blending: AdditiveBlending }),
     side: DoubleSide,
   }));
@@ -265,6 +312,16 @@ export function buildSparkMesh(sparks: readonly Spark[], name: string, fire?: Bu
   return {
     mesh,
     count: sparks.length,
+    jets: jets
+      ? {
+          frames: uniforms.uFrames.value,
+          burning: uniforms.uBurning.value,
+          show(lit: number): void {
+            geometry.instanceCount = lit * sparks.length;
+            material.uniformsNeedUpdate = true;
+          },
+        }
+      : null,
     setTime(seconds: number): void {
       uniforms.uTime.value = seconds;
     },
