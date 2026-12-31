@@ -400,6 +400,7 @@ export class Station {
       new BoxGeometry(ROOF_WIDTH, ROOF_THICKNESS, CANOPY_LENGTH),
       roofMaterial,
     );
+    roof.name = 'station-canopy';
     roof.position.set(trackSide * ROOF_OFFSET, PLATFORM_HEIGHT + CANOPY_HEIGHT, CANOPY_CENTRE);
     // Tipped down towards the track, the way a platform awning sheds rain.
     roof.rotation.z = trackSide * ROOF_TILT;
