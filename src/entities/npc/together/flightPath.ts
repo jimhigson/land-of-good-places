@@ -232,10 +232,10 @@ export class FlightPath {
       const d = at(span + 3);
       for (let k = 1; k <= 48; k += 1) {
         const t = k / 48;
-        const wa = (1 - t) ** 3 / 6;
-        const wb = (3 * t ** 3 - 6 * t * t + 4) / 6;
-        const wc = (-3 * t ** 3 + 3 * t * t + 3 * t + 1) / 6;
-        const wd = t ** 3 / 6;
+        const wa = (1 - t) * (1 - t) * (1 - t) / 6;
+        const wb = (3 * t * t * t - 6 * t * t + 4) / 6;
+        const wc = (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6;
+        const wd = t * t * t / 6;
         const x = a.x * wa + b.x * wb + c.x * wc + d.x * wd;
         const z = a.z * wa + b.z * wb + c.z * wc + d.z * wd;
         for (;;) {
