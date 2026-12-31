@@ -55,7 +55,7 @@ const say = (ok: boolean, what: string): void => {
 const browser = await launchServedBrowser(chromium, { args: ['--mute-audio', ...(process.platform === 'darwin' && process.env['SWIFTSHADER'] !== '1' ? ['--use-angle=metal', '--ignore-gpu-blocklist'] : [])] });
 try {
   /** Somebody who has never been here. */
-  const somebody = (): Promise<BrowserContext> => browser.newContext({ viewport: SIZE, deviceScaleFactor: 1, serviceWorkers: 'block' });
+  const somebody = (): Promise<BrowserContext> => browser.newContext({ viewport: SIZE, deviceScaleFactor: 1 });
   const looker = await browser.newPage();
 
   /** What each picture shows. `barBox`: where the bar is on the splash. */
