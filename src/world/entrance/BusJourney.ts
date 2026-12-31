@@ -1122,12 +1122,6 @@ export class BusJourney {
     // window.** Writing `camera.fov` here as well would be two owners of one
     // number, and the portrait rule would be silently undone on every cut.
     this.baseFov = view === 'inside' ? INSIDE_FOV : CAMERA_FOV;
-    // **The cabin is only a cabin from inside a cutaway.** The lower body's
-    // outline shell is a lightless `BackSide` box round every seat in the bus,
-    // and it is the only part of that body a lens in there can see. Dropped for
-    // the inside shot and put straight back for the outside one, where it is
-    // what draws the bus's own dark edge. See `catBus.ts`'s `setCutaway`.
-    this.bus.setCutaway(view === 'inside');
   }
 
   /** True once the closing approach has finished and the park may take over. */
