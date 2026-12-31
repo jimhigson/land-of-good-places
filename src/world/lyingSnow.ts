@@ -45,7 +45,7 @@ export function dustsKerb(kerb: Mesh<BufferGeometry, MeshToonMaterial>): void {
 export const vec3 = ({ r, g, b }: Readonly<Color>): string => `vec3(${r.toFixed(4)}, ${g.toFixed(4)}, ${b.toFixed(4)})`;
 
 /** Soft round patches, 0..1, about a metre across: one number at each corner of a square, blended between them. */
-const DRIFTS = /* glsl */ `
+export const DRIFTS = /* glsl */ `
 uniform float lyingSnow;
 float driftAt(vec2 corner) { return fract(sin(dot(mod(corner, 512.0), vec2(12.9898, 78.233))) * 43758.5453); }
 float drift(vec2 at) {

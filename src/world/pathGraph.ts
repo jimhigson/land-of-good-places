@@ -528,7 +528,7 @@ export function buildPaths(): Mesh[] {
   surfaceMesh.name = 'path-surface';
   surfaceMesh.receiveShadow = true;
 
-  const kerbMesh = new Mesh(kerb.build(), pathKerbMaterial());
+  const kerbMesh = new Mesh(kerb.build(), pathKerbMaterial(true));
   kerbMesh.name = 'path-kerb';
   kerbMesh.receiveShadow = true;
   // The lawn a hand's breadth under them is in the shadow map, and does for both.
@@ -856,7 +856,7 @@ function addRibbonKerb(
   const at = <T>(all: readonly T[]): T[] => turns.map((i) => all[i] as T);
   const [outerRight, right, left, outerLeft] = edges.map(at);
   const vAt = (travelled: number): number => travelled / Math.max(1, overhang);
-  addRibbonStrip(builder, at(stations), tuckedIn(left!, right!, outerLeft!, 1), outerLeft!, lift, vAt);
+  addRibbonStrip(builder, at(stations), tuckedIn(left!, right!, outerLeft!, 1), outerLeft!, lift, vAt, lift, [1, 0]);
   addRibbonStrip(builder, at(stations), outerRight!, tuckedIn(right!, left!, outerRight!, -1), lift, vAt);
 }
 
@@ -907,7 +907,8 @@ function addAnnulusKerb(
       const angle = (s / segments) * Math.PI * 2;
       const x = cx + Math.cos(angle) * radiusAt;
       const z = cz + Math.sin(angle) * radiusAt;
-      builder.vertex(x, terrainHeight(x, z) + lift, z, x / 6, z / 6);
+      // 0 at the outer edge and measured along it, as `addRibbonKerb`'s.
+      builder.vertex(x, terrainHeight(x, z) + lift, z, 1 - r, (angle * outerRadius) / PATH_KERB_OVERHANG);
     }
   }
   const stride = segments + 1;

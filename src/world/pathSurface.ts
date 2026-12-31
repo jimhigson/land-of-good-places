@@ -5,8 +5,8 @@ import { pathTexture } from '../core/textures';
 import { grainsGround } from './bandedGround';
 import { terrainHeight, terrainNormal, upAt } from './terrain';
 import { LATTICE_PITCH } from './hills';
-import { laidOnGround } from '../core/inkLook';
-import { groundMaterial, outdoorGround } from '../art/style/materials';
+import { laidOnGround, withoutInk } from '../core/inkLook';
+import { groundLook, groundMaterial, outdoorGround } from '../art/style/materials';
 
 /**
  * **What a park path is made of — the one owner.**
@@ -31,13 +31,18 @@ import { groundMaterial, outdoorGround } from '../art/style/materials';
 
 /** The sandy walking surface. */
 export function pathSurfaceMaterial(): MeshToonMaterial {
-  return laidOnGround(grainsGround(outdoorGround(groundMaterial(0xffffff, { map: pathTexture(1), polygonOffset: -2 })), 6), 'path');
+  const flat = groundLook !== 'blended';
+  return linedPath(grainsGround(outdoorGround(groundMaterial(flat ? PALETTE.pathSand : 0xffffff, { ...(flat ? {} : { map: pathTexture(1) }), polygonOffset: -2 })), 'path'), 'path');
 }
 
-/** The cream border that frames it, drawn a touch lower and a touch wider. */
-export function pathKerbMaterial(): MeshToonMaterial {
-  return laidOnGround(outdoorGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 })), 'kerb');
+/** The cream border that frames it, drawn a touch lower and a touch wider. `overgrown` if its `uv` is laid as `addRibbonKerb`'s, 0 at the outer edge: grass can lean over it. */
+export function pathKerbMaterial(overgrown = false): MeshToonMaterial {
+  return linedPath(grainsGround(outdoorGround(groundMaterial(PALETTE.pathEdge, { polygonOffset: -1 })), overgrown ? 'verge' : 'kerb'), 'kerb');
 }
+
+/** A black line down a path's side, but not where blades of grass lean over it: the line would run straight through them. */
+const linedPath = (material: MeshToonMaterial, as: 'path' | 'kerb'): MeshToonMaterial =>
+  groundLook === 'grass' ? withoutInk(material, 'ground') : laidOnGround(material, as);
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */
 const SLIVER_WIDTH = 1e-3;
@@ -876,13 +881,14 @@ export function addRibbonStrip(
   lift: number,
   vAt: (travelled: number) => number,
   highLift = lift,
+  [uLow, uHigh]: readonly [number, number] = [0, 1],
 ): void {
   for (let i = 0; i < stations.length; i += 1) {
     const v = vAt((stations[i] as RibbonStation).travelled);
     const [ax, az] = low[i] as readonly [number, number];
     const [bx, bz] = high[i] as readonly [number, number];
-    builder.vertex(ax, terrainHeight(ax, az) + lift, az, 0, v);
-    builder.vertex(bx, terrainHeight(bx, bz) + highLift, bz, 1, v);
+    builder.vertex(ax, terrainHeight(ax, az) + lift, az, uLow, v);
+    builder.vertex(bx, terrainHeight(bx, bz) + highLift, bz, uHigh, v);
     if (i > 0) {
       const base = builder.vertexCount - 4;
       builder.triangle(base, base + 1, base + 2);
