@@ -1874,7 +1874,8 @@ export class World implements GameSystem {
    * - the library's owl, who waits for any of them in her way as she does for
    *   her: never flown into, never landed on (#718);
    * - the arcade's claw machine, whose close-up fades them out with her (#825);
-   * - the Reptile House's, of a baby snake just found (#1071).
+   * - the Reptile House's, of a baby snake just found (#1071);
+   * - the Penguin House, whose ice slide they go down by themselves.
    */
   attachParade(parade: Parade): void {
     this.parade = parade;
@@ -1891,6 +1892,7 @@ export class World implements GameSystem {
     this.fireworks?.attachParade(parade);
     this.arcade.attachCompanions(parade.group);
     this.reptileHouse.attachCompanions(parade.group);
+    this.penguinHouse.attachParade(parade);
     parade.playInBushes(this.softBushes);
     parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
   }

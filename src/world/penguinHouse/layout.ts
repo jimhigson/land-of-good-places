@@ -65,32 +65,45 @@ export function poolDepth(x: number, z: number): number {
   return out >= rim ? 0 : high * Math.sqrt(1 - out * out) - POOL_EGG_OVER;
 }
 
-/** A puddle in the snow: a shallow dip, its water level with the pool's, so that one mirror does for them all. */
-export interface Puddle extends Spot {
-  readonly halfX: number;
-  readonly halfZ: number;
-}
-export const PUDDLE = { depth: 0.07, eggOver: 0.3 } as const;
-/** Two that overlap make one of a softer shape. */
-export const PUDDLES: readonly Puddle[] = [
-  { x: -5, z: 5.3, halfX: 1.5, halfZ: 0.85 },
-  { x: -3.9, z: 5.9, halfX: 0.95, halfZ: 0.6 },
-  { x: 6.4, z: 4.1, halfX: 1.05, halfZ: 0.65 },
-  { x: 1.6, z: 9.6, halfX: 1.6, halfZ: 0.85 },
-  { x: 0.4, z: 9.1, halfX: 0.9, halfZ: 0.6 },
-  { x: -10.7, z: -1.4, halfX: 0.95, halfZ: 0.75 },
+/** How much of the bowl's half width its water has, that far down in it. */
+const POOL_WET = ((): number => {
+  const high = POOL_EGG_OVER + POOL.depth;
+  return Math.sqrt(1 - ((POOL_EGG_OVER + POOL.water) / high) ** 2) / Math.sqrt(1 - (POOL_EGG_OVER / high) ** 2);
+})();
+/** The pool's water: a flat oval, as wide as it is wet. */
+export const POOL_WATER = { x: POOL.x, z: POOL.z, halfX: POOL.halfX * POOL_WET, halfZ: POOL.halfZ * POOL_WET } as const;
+
+/**
+ * **The sheet of shallow water** (Jim, 31 December 2026: *"one big surface
+ * covering about 30% of the floor, the rest being ice"*): cut into the ice this
+ * deep, its water level with the pool's, so that one mirror does for both. It
+ * winds from the front of the hall, round by the left and under the wall of ice
+ * to the penguins. Its edge is a smooth line through these places.
+ */
+export const SHEET_DEPTH = 0.075;
+const SHEET_THROUGH: readonly (readonly [number, number])[] = [
+  [6.8, 11.6], [3.4, 12.2], [0.2, 13.4], [-3.4, 13.2], [-5.5, 11], [-6.8, 8.7], [-9.4, 7.9], [-12.4, 6.5], [-13.6, 2.8], [-12.9, -1.2], [-13.4, -4.4], [-12.2, -7.8], [-9.6, -8.4],
+  [-8.9, -5.9], [-9, -2.6], [-8.2, -0.6], [-6, 0.35], [-3.4, 0.45], [-1.2, 0.6], [0.1, 1.7], [-0.9, 3.4], [0.6, 4.6], [2.4, 5], [4.8, 4.4], [7, 4.5], [6.8, 6.7], [5.6, 8.3], [6.4, 9.9],
 ];
-/** How much of a dip's half width its water has, that far down in it. */
-const wetShare = (over: number, depth: number): number => {
-  const high = over + depth;
-  return Math.sqrt(1 - ((over + POOL.water) / high) ** 2) / Math.sqrt(1 - (over / high) ** 2);
-};
-/** All the still water, each a flat oval, as wide as it is wet. */
-export const WATERS: readonly Puddle[] = [
-  { x: POOL.x, z: POOL.z, share: wetShare(POOL_EGG_OVER, POOL.depth), halfX: POOL.halfX, halfZ: POOL.halfZ },
-  ...PUDDLES.map((puddle) => ({ ...puddle, share: wetShare(PUDDLE.eggOver, PUDDLE.depth) })),
-].map(({ x, z, share, halfX, halfZ }) => ({ x, z, halfX: halfX * share, halfZ: halfZ * share }));
-export const inWater = (x: number, z: number): boolean => WATERS.some((one) => Math.hypot((x - one.x) / one.halfX, (z - one.z) / one.halfZ) < 1);
+const PER_STRETCH = 5;
+/** Its edge, place by place. */
+export const SHEET: readonly Spot[] = SHEET_THROUGH.flatMap((_, i) => {
+  const [a, b, c, d] = [-1, 0, 1, 2].map((k) => SHEET_THROUGH[(i + k + SHEET_THROUGH.length) % SHEET_THROUGH.length]!) as [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
+  return Array.from({ length: PER_STRETCH }, (_unused, k) => {
+    const t = k / PER_STRETCH;
+    const on = (n: 0 | 1): number => 0.5 * (2 * b[n] + (c[n] - a[n]) * t + (2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]) * t * t + (3 * b[n] - a[n] - 3 * c[n] + d[n]) * t * t * t);
+    return { x: on(0), z: on(1) };
+  });
+});
+export function onSheet(x: number, z: number): boolean {
+  let within = false;
+  for (let i = 0, j = SHEET.length - 1; i < SHEET.length; j = i, i += 1) {
+    const [a, b] = [SHEET[i]!, SHEET[j]!];
+    if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) within = !within;
+  }
+  return within;
+}
+export const inWater = (x: number, z: number): boolean => Math.hypot((x - POOL_WATER.x) / POOL_WATER.halfX, (z - POOL_WATER.z) / POOL_WATER.halfZ) < 1 || onSheet(x, z);
 
 // ----------------------------------------------------------------- the slide
 
@@ -121,13 +134,20 @@ export function troughFloor(across: number): number {
   return up;
 }
 /**
- * Its outer side is banked up higher, as a bobsleigh's run is: she takes the
- * bends fast. So high over the trough's bottom, metres, `turns` round from the
- * top; it sinks again on the straight.
+ * Its outer side goes on up past upright, as a bobsleigh's run does: at 10 m/s
+ * round so small a bend she lies nearly on her side. So high over the trough's
+ * bottom, metres, `by` so many turns round from the top, its rim `lip` in over
+ * her; it sinks again on the straight.
  */
-export const BANK = { out: 0.98, low: 0.5, high: 1, by: 0.4 } as const;
-/** How little the ice of the slide holds anybody back: its friction, and the air's drag per metre. For her and for the penguins. */
-export const SLIDE_ICE = { friction: 0.002, air: 0.004 } as const;
+export const BANK = { out: 0.98, low: 0.5, high: 1.4, by: 0.14, lip: 0.14 } as const;
+/**
+ * How fast the ice is, for her and for the penguins (Jim, 31 December 2026:
+ * *"slide still needs to be faster - about double current speed"*). Its friction
+ * and the air's drag per metre are next to nothing, and falling the whole of its
+ * height gives 9.8 m/s at the very end, and half that on the way: so it carries
+ * whoever is on it along besides, this hard (m/s²) up to this fast (m/s).
+ */
+export const SLIDE_ICE = { friction: 0.002, air: 0.004, push: 13, pushBelow: 11 } as const;
 /** The floor of the trough where it leaves the spiral. */
 export const SLIDE_FOOT = SLIDE.top - SLIDE.turns * SLIDE.dropPerTurn;
 
@@ -169,15 +189,34 @@ export function gripAt({ x, z }: Spot, up: number): number {
 
 // ----------------------------------------------------------------- the igloo
 
-/** How high its top is: an egg on end. */
+/** How high its top would be, if it closed: an egg on end. */
 export const IGLOO_TOP = 16;
 /** How far its inner face is from the middle of the floor, looking up so far, radians. */
 export const iglooRadius = (up: number): number => 1 / Math.hypot(Math.cos(up) / PENGUIN_ROOM_RADIUS, Math.sin(up) / IGLOO_TOP);
 
 /**
- * One block of cut snow, on the way up a spiral, as an igloo's are laid; each
- * its own width, a little further in or out than the next, and a little askew.
+ * **The wall is of cut blocks of snow, this thick** (Jim, 31 December 2026: *"solid
+ * blocks, not just one surface, with the wall edge visible"*). The hall is a doll's
+ * house: at the back its courses close in over the penguins, and they come down in
+ * steps, of whole blocks, to one low course round the side the camera looks in from.
  */
+export const WALL_THICK = 0.62;
+/** Out past the wall, the ice the whole of it stands on, metres. */
+export const GROUND_RADIUS = PENGUIN_ROOM_RADIUS + WALL_THICK + 0.4;
+/** The lowest course, and each over it: radians up, seen from the middle of the floor. */
+const COURSE = { first: 0.058, each: 0.086, all: 11 } as const;
+/** How many courses there are, so far `round` from the back. */
+export function coursesAt(round: number): number {
+  const turn = Math.abs(((round + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+  const door = Math.abs(((round - DOOR_ROUND + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+  const back = turn < 1 ? COURSE.all : COURSE.all - ((turn - 1) / 0.95) * (COURSE.all - 1);
+  // Up again to the arch over the way out.
+  return Math.max(1, Math.round(back), door < 0.25 ? 3 : door < 0.4 ? 2 : 1);
+}
+/** The way out, round as a block's place is told. */
+const DOOR_ROUND = Math.PI - CAMERA_FACING_YAW;
+
+/** One block: each its own width, a little further in or out than the next, and a little askew. */
 export interface SnowBlock {
   /** Its middle: round from the back of the picture, anticlockwise from above, and up; radians from the middle of the floor. */
   readonly round: number;
@@ -186,52 +225,44 @@ export interface SnowBlock {
   readonly low: number;
   readonly high: number;
   readonly half: number;
-  /** Further from the middle of the room than it might be, metres. */
+  /** Further from the middle of the room than it might be, metres; and askew, degrees. */
   readonly back: number;
-  /** Turned on its face, for the climb of its row; and askew, degrees. */
-  readonly roll: number;
   readonly askew: number;
 }
-const BLOCK_WIDE = 2.7;
-/** One row's height, radians from the middle of the floor. */
-const ROW = 0.11;
-/**
- * The blocks that are modelled: over her head, and on the far side of the room,
- * whose wall the camera looks at. The others are painted on one skin. From
- * behind, their joints would be seen edge on.
- */
-export const isLaid = ({ up, round }: Pick<SnowBlock, 'up' | 'round'>): boolean => up < 0.24 && Math.cos(round) > 0.3;
-/** Above this one round block closes it. */
-export const IGLOO_CLOSES = 1.3;
+const BLOCK_WIDE = 2.5;
 
 export function iglooBlocks(): SnowBlock[] {
   const blocks: SnowBlock[] = [];
   let seed = 0.37;
   const chance = (): number => (seed = (seed * 997.13 + 0.7131) % 1) * 2 - 1;
-  for (let gone = 0; ; ) {
-    const up = ROW * (gone / (Math.PI * 2) - 0.5);
-    if (up > IGLOO_CLOSES) return blocks;
+  for (let course = 0; course < COURSE.all; course += 1) {
+    // The first goes in under the floor.
+    const from = course === 0 ? -0.02 : COURSE.first + COURSE.each * (course - 1);
+    const tall = course === 0 ? COURSE.first - from : COURSE.each;
+    const up = from + tall / 2;
     const far = iglooRadius(up);
-    const wide = (BLOCK_WIDE * (1 + 0.16 * chance())) / (far * Math.cos(up));
-    const across = (at: number): number => (iglooRadius(at) * Math.cos(at) * wide) / 2;
-    blocks.push({
-      round: (gone + wide / 2) % (Math.PI * 2),
-      up,
-      low: across(up - ROW / 2),
-      high: across(up + ROW / 2),
-      half: (far * ROW) / 2,
-      back: 0.05 * chance(),
-      roll: (Math.atan(ROW / (Math.PI * 2 * Math.cos(up))) * 180) / Math.PI,
-      askew: 1.3 * chance(),
-    });
-    gone += wide;
+    const many = Math.round((Math.PI * 2 * far * Math.cos(up)) / BLOCK_WIDE);
+    const widths = Array.from({ length: many }, () => 1 + 0.15 * chance());
+    const whole = widths.reduce((sum, one) => sum + one, 0);
+    // No joint over a joint.
+    let gone = (course * 0.5 * Math.PI * 2) / many;
+    for (const one of widths) {
+      const wide = (one / whole) * Math.PI * 2;
+      const round = (gone + wide / 2) % (Math.PI * 2);
+      gone += wide;
+      const [back, askew] = [0.04 * chance(), 0.8 * chance()];
+      if (course >= coursesAt(round)) continue;
+      const across = (at: number): number => (iglooRadius(at) * Math.cos(at) * wide) / 2;
+      blocks.push({ round, up, low: across(from), high: across(from + tall), half: (far * tall) / 2, back, askew });
+    }
   }
+  return blocks;
 }
 
-/** Icicles, on the far side where the eye finds them: round, up (as a block's), and how long, metres. */
+/** Icicles, hanging from the courses that lean in: round, up (as a block's), and how long, metres. */
 export const ICICLES: readonly { readonly round: number; readonly up: number; readonly long: number }[] = [
-  [1.25, 0.6, 0.9], [1.12, 0.68, 0.6], [0.72, 0.7, 1.1], [0.64, 0.63, 0.7], [0.2, 0.66, 0.8], [0.12, 0.74, 1.2], [-0.02, 0.69, 0.6],
-  [-0.45, 0.7, 1], [-0.55, 0.62, 0.65], [-0.95, 0.66, 1.15], [-1.05, 0.72, 0.7], [-1.35, 0.6, 0.8],
+  [0.9, 0.6, 0.9], [0.81, 0.68, 0.6], [0.52, 0.7, 1.1], [0.46, 0.63, 0.7], [0.14, 0.66, 0.8], [0.09, 0.74, 1.2], [-0.01, 0.69, 0.6],
+  [-0.32, 0.7, 1], [-0.4, 0.62, 0.65], [-0.68, 0.66, 1.15], [-0.76, 0.72, 0.7], [-0.97, 0.6, 0.8],
 ].map(([round, up, long]) => ({ round: round!, up: up!, long: long! }));
 /** A place on the igloo's face, in the picture's frame. */
 export function onIgloo(round: number, up: number): { readonly x: number; readonly y: number; readonly z: number } {

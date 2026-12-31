@@ -1,5 +1,5 @@
 import { Matrix3, Matrix4, Vector2, Vector3, type Camera, type Mesh, type MeshToonMaterial, type Object3D } from 'three';
-import { MIRROR_TALL, MIRROR_WIDE, seesPool, type PoolView, type WaterMirror } from './mirror';
+import { seesPool, type PoolView, type WaterMirror } from './mirror';
 import type { SharedUniforms, WaterBody, WaterSurroundings } from './ParkWater';
 import { PoolWaves, STEEPEST, type PoolShape } from './waves';
 import { teachWater } from './waterShader';
@@ -50,6 +50,8 @@ export interface LivePoolPlan {
   readonly relief?: number;
   /** How much of what is over it shows however bright it is or steep the look, 0 to 1: more than the open air's own. */
   readonly gloss?: number;
+  /** Wide enough, and near enough to the eye, for a picture of twice the size. */
+  readonly sharp?: boolean;
   /** Large things to reflect too. */
   readonly also?: (object: Object3D) => boolean;
   /** What else stirs it, each frame that it is seen. */
@@ -78,7 +80,7 @@ export class LivePool implements WaterBody {
   constructor(plan: LivePoolPlan) {
     this.plan = plan;
     this.surface = plan.water;
-    this.mirrors = { frame: plan.frame, level: plan.level, view: this.view, also: plan.also ?? (() => false) };
+    this.mirrors = { frame: plan.frame, level: plan.level, view: this.view, sharp: plan.sharp ?? false, also: plan.also ?? (() => false) };
     this.waves = new PoolWaves(plan.shape, plan.speed);
     const { shape } = plan;
     this.uniforms = {
@@ -251,7 +253,7 @@ ${relief > 0 ? `  outgoingLight *= 1.0 + clamp(${relief.toFixed(2)} * dot(poolSl
   if (poolNow.y > 0.0) {
     vec4 poolSpot = poolToMirror * vec4(vPool.x + poolSlope.x * ${THROWN.toFixed(1)}, poolSize.y, vPool.y + poolSlope.y * ${THROWN.toFixed(1)}, 1.0);
     poolSpot.xy = clamp(poolSpot.xy / poolSpot.w, vec2(0.0), vec2(1.0));
-    vec2 poolStep = 0.75 / vec2(${MIRROR_WIDE}.0, ${MIRROR_TALL}.0);
+    vec2 poolStep = 0.75 / vec2(textureSize(waterMirror, 0));
     poolThing = 0.25 * (texture2D(waterMirror, poolSpot.xy + poolStep) + texture2D(waterMirror, poolSpot.xy - poolStep)
       + texture2D(waterMirror, poolSpot.xy + vec2(poolStep.x, -poolStep.y)) + texture2D(waterMirror, poolSpot.xy + vec2(-poolStep.x, poolStep.y)));
     if (poolThing.a > 0.0) {

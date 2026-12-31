@@ -12,16 +12,18 @@ import { topsOf, type Tops } from './tops';
 export { Penguins } from './Penguins';
 export { Feeding } from './feeding';
 export { IceSlide } from './iceSlide';
+export { PetIceSlides } from './petSlides';
 export { HallWater, WATER_MIDDLE } from './water';
 export { Drips } from './drips';
+export { HallPrints, websOf } from './prints';
 export { ZooKeeper } from './ZooKeeper';
 export { playFeedingBell, playPenguinSplash } from './sound';
 
 /**
  * **The Penguin House's room, furnished** (`world/interiors.ts`'s
  * `PENGUIN_ROOM`): the snow and its pool, the hill of ice with the slide round
- * it, the wall between people and penguins, and the igloo over it all. The igloo
- * is drawn on its inside only, so the half nearest the camera is never in the way.
+ * it, the wall between people and penguins, and round it all the igloo's own wall of
+ * snow blocks, high at the back and one course at the camera's side.
  */
 export interface PenguinRoomContent {
   /** What is laid out in the picture's frame (`layout.ts`) hangs here. */
@@ -43,7 +45,8 @@ export function furnishPenguinRoom(deps: { readonly roomRoot: Group; readonly ph
   picture.rotation.y = CAMERA_FACING_YAW;
   roomRoot.add(picture);
   const parts = penguinRoomParts();
-  picture.add(...Object.values(parts));
+  const { dome, ...drawn } = parts;
+  picture.add(...Object.values(drawn));
   physics.solid(parts.floor, 'mesh', 'penguin house snow');
   // Smooth: on its bare triangles whoever slides caught on every seam, and came down at walking pace however little the ice rubbed.
   physics.solid(parts.hill, 'smooth', 'penguin house ice slide');
@@ -51,7 +54,12 @@ export function furnishPenguinRoom(deps: { readonly roomRoot: Group; readonly ph
   physics.solid(parts.door_frame, 'mesh', 'penguin house door frame');
 
   physics.solid(parts.blocks, 'mesh', 'penguin house wall');
-  physics.solid(parts.dome, 'mesh', 'penguin house dome');
+  // Over the wall's low side, which the camera looks in by, there is nothing drawn to make a solid from, and she can jump higher than it.
+  picture.add(dome);
+  dome.updateWorldMatrix(true, false);
+  physics.solid(dome, 'mesh', 'penguin house wall (not drawn)');
+  dome.removeFromParent();
+  dome.geometry.dispose();
   const chairs = iceChairs(CHAIRS);
   picture.add(chairs);
   physics.solidInstances(chairs, 'mesh', 'penguin house ice chair');

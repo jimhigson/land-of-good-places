@@ -1,4 +1,5 @@
-import { Group, type PerspectiveCamera } from 'three';
+import { Group, type PerspectiveCamera, type Vector3 } from 'three';
+import type { Parade } from '../../entities/parade/Parade';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { CAMERA_FACING_YAW } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
@@ -10,6 +11,7 @@ import type { ManagedLabel } from '../../ui/LabelManager';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { OpenAreaPoint } from '../dismount';
 import { highlightInstance, highlightObject } from '../highlight';
+import type { Feet } from '../Footprints';
 import type { KeeperFace } from '../KeeperFaces';
 import type { ParkWater, WaterBody } from '../parkWater/ParkWater';
 import { pressAction, type InteractZone } from '../interact';
@@ -22,6 +24,8 @@ import { BUCKET, CHAIR, CHAIRS, FEED_SPOT, SNOW_MACHINE, ZOO_KEEPER, gripAt, PEN
 import type { Drips } from './drips';
 import type { Feeding } from './feeding';
 import type { IceSlide } from './iceSlide';
+import type { PetIceSlides } from './petSlides';
+import type { HallPrints } from './prints';
 import type { Penguins } from './Penguins';
 import type * as RoomModule from './room';
 import type { PenguinRoomContent } from './room';
@@ -72,7 +76,7 @@ export class PenguinHouse implements GameSystem {
   private readonly controls: InteriorControls;
   private readonly spaces: SpaceManager;
   private player: Player | null = null;
-  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding; readonly slide: IceSlide; readonly drips: Drips; readonly zooKeeper: ZooKeeper; readonly pool: WaterBody } | null = null;
+  private room: { readonly content: PenguinRoomContent; readonly penguins: Penguins; readonly feeding: Feeding; readonly slide: IceSlide; readonly drips: Drips; readonly zooKeeper: ZooKeeper; readonly pool: WaterBody; readonly prints: HallPrints; readonly petSlides: PetIceSlides; readonly webs: readonly { readonly at: Readonly<Vector3>; readonly feet: Feet }[] } | null = null;
   private inside = false;
   private uiRoot: HTMLElement | null = null;
   private feedIn = FIRST_FEED;
@@ -133,7 +137,11 @@ export class PenguinHouse implements GameSystem {
       this.bubble.anchorAt(ZOO_KEEPER.x, zooKeeper.height + 0.25, ZOO_KEEPER.z);
       zooKeeper.root.updateMatrixWorld(true);
       this.physics.solid(zooKeeper.solid, 'hull', 'penguin house zoo keeper');
-      return { content, penguins, feeding, slide, drips, zooKeeper, pool };
+      const prints = new module.HallPrints(this.roomRoot);
+      const petSlides = new module.PetIceSlides(penguins, (x, z) => penguins.onSplash(x, z, 0.8));
+      petSlides.line = this.pets;
+      const webs = penguins.all.map(({ look }, i) => ({ at: penguins.feet[i]!, feet: module.websOf(look.tall) }));
+      return { content, penguins, feeding, slide, drips, zooKeeper, pool, prints, petSlides, webs };
     });
     if (this.uiRoot) this.room.feeding.mountUi(this.uiRoot);
   }
@@ -189,6 +197,13 @@ export class PenguinHouse implements GameSystem {
     this.uiRoot = uiRoot;
     this.room?.feeding.mountUi(uiRoot);
   }
+
+  /** Her pets: some go down the slide by themselves. */
+  attachParade(parade: Parade): void {
+    this.pets = parade;
+    if (this.room) this.room.petSlides.line = parade;
+  }
+  private pets: Parade | null = null;
 
   attachPlayer(player: Player): void {
     this.player = player;
@@ -448,8 +463,11 @@ export class PenguinHouse implements GameSystem {
     // flat-ok: over the hall's own flat floor. In the air she keeps the grip she left it with.
     if (!player.isAirborne) player.grip = gripAt(her, player.position.y - PENGUIN_FLOOR_Y);
     this.feedingTime(this.room, context.dt);
-    this.room.penguins.update(context.dt, { ...her, slide: this.room.slide.going });
+    const { petSlides, slide } = this.room;
+    petSlides.update(context.dt, her, !player.riding && !this.spaces.isChanging, slide.going);
+    this.room.penguins.update(context.dt, { ...her, slide: slide.going ?? petSlides.sliding });
     this.liven(this.room, context, her);
+    if (!player.riding) this.room.prints.update({ at: player.position, wheels: player.usesWheelchair }, this.pets?.standing() ?? [], this.room.webs);
     if (this.seatedOn !== null) {
       if (!player.riding) this.seatedOn = null;
       else if (context.input.justPressed('jump')) this.standUp();
@@ -482,6 +500,7 @@ export class PenguinHouse implements GameSystem {
   }
 
   dispose(): void {
+    this.room?.prints.dispose();
     this.room?.drips.dispose();
     this.room?.content.snow.dispose();
     this.room?.feeding.dispose();
@@ -498,6 +517,7 @@ export class PenguinHouse implements GameSystem {
   }
 
   private outside(): void {
+    this.room?.petSlides.callHome();
     this.inside = false;
     this.roomRoot.visible = false;
     if (this.player) this.player.grip = 1;

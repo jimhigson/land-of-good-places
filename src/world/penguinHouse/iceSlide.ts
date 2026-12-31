@@ -31,7 +31,7 @@ const FASTEST_IN = 5;
 const TUMBLE = 0.28;
 /** Gone on from above this, it was the slide from its top. */
 const TOP_TURN = 0.3;
-const ICE = { ...SLIDE_TUNING, push: 3, pushBelow: 2.2, ...SLIDE_ICE };
+const ICE = { ...SLIDE_TUNING, ...SLIDE_ICE };
 const POOL_DRAG = 0.4;
 const STOPPING = 1.1;
 const STOPPED_FOR = 0.3;

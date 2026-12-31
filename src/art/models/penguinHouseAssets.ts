@@ -1,8 +1,9 @@
-import { BufferAttribute, Color, Group, InstancedMesh, Matrix4, Mesh, RepeatWrapping, SRGBColorSpace, Vector3, type BufferGeometry, type CanvasTexture, type MeshToonMaterial } from 'three';
+import { BufferAttribute, Color, Group, InstancedMesh, Matrix4, Mesh, SRGBColorSpace, Vector3, type BufferGeometry, type CanvasTexture, type MeshToonMaterial } from 'three';
 import { withoutInk } from '../../core/inkLook';
+import { Rng } from '../../core/mathUtils';
 import { modelBytes } from '../../core/modelFile';
 import { paintedTexture } from '../../core/paintedTexture';
-import { IGLOO_TOP, iglooBlocks, iglooRadius, isLaid, onIgloo, POOL, SNOW_MACHINE } from '../../world/penguinHouse/layout';
+import { GROUND_RADIUS, iglooBlocks, iglooRadius, POOL, SNOW_MACHINE, WALL_THICK } from '../../world/penguinHouse/layout';
 import { expandQuantizedPart, readGlbParts } from '../style/glb';
 import { groundMaterial, toonMaterial } from '../style/materials';
 import roomUrl from '../assets/penguinHouseRoom.glb?url';
@@ -10,7 +11,8 @@ import roomUrl from '../assets/penguinHouseRoom.glb?url';
 /**
  * **The Penguin House's inside** (`art/sculta/penguin_house_slide.sculta` and
  * `penguin_house_snow.sculta`), in the picture's frame. Ice goes from white on
- * top to blue in its walls, and the igloo is laid in blocks of a few whites.
+ * top to blue in its walls, the floor is frosted ice, and the wall is laid in blocks
+ * of a few whites. Nobody draws `dome`: it is a solid (`room.ts`).
  */
 export type RoomPart = 'hill' | 'floor' | 'fence' | 'water' | 'blocks' | 'dome' | 'door_frame';
 export type MachinePart = 'machine_feet' | 'machine_stand' | 'machine_drum' | 'machine_lip' | 'machine_fan' | 'machine_eyes' | 'machine_pupils';
@@ -19,9 +21,7 @@ export type PenguinRoomParts = Readonly<Record<RoomPart, Mesh>>;
 const ICE_TOP = new Color(0xd3f1fd);
 const ICE = new Color(0x9fdcf5);
 const ICE_DEEP = new Color(0x5fb0de);
-const SNOW = new Color(0xfdfeff);
-const SNOW_LOW = new Color(0xc4e2f4);
-const BLOCKS = [new Color(0xdcecf8), new Color(0xd0e4f4), new Color(0xe4f1fa)];
+const BLOCKS = [new Color(0xf4faff), new Color(0xe6f3fd), new Color(0xfbfdff)];
 
 const JOINT_BLUE = new Color(0x7fb2dc);
 
@@ -67,103 +67,104 @@ const ICE_HIGH = 6;
 const ice = (geometry: BufferGeometry, high = ICE_HIGH): BufferGeometry => shaded(geometry, (y, up) => [y / high, up * 0.5 + 0.5]);
 /** A chair is as clear at its top as the hill halfway up. */
 const CHAIR_ICE = 1.1;
-/** Snow, by how deep in the pool it is. */
-const snow = (geometry: BufferGeometry): BufferGeometry => shaded(geometry, (y) => [-y / POOL.depth, 0.5]);
-
-/** How deep the joints between the igloo's blocks are painted, metres. */
-const JOINT = 0.17;
-/** A block's own white, and darker the deeper in a joint. */
 const BLOCK_PAINTS = 3;
+/** A corner this near two blocks at once is down in the joint between them, metres. */
+const IN_JOINT = 0.03;
+/** The wall's blocks: each its own white, and blue down in the joints. */
 function blocks(shape: BufferGeometry): BufferGeometry {
-  const dome = shape.index ? shape.toNonIndexed() : shape;
-  const at = dome.getAttribute('position');
-  const middles = iglooBlocks().filter(isLaid).map(({ round, up }) => {
-    const { x, y, z } = onIgloo(round, up);
-    return new Vector3(x, y, z).normalize();
+  const wall = shape.index ? shape.toNonIndexed() : shape;
+  const at = wall.getAttribute('position');
+  const normal = wall.getAttribute('normal');
+  const laid = iglooBlocks().map((block) => {
+    const place = new Matrix4().makeRotationY(block.round).multiply(new Matrix4().makeRotationX(block.up));
+    const middle = new Vector3(0, 0, -iglooRadius(block.up) - block.back - WALL_THICK / 2).applyMatrix4(place);
+    return { ...block, into: place.invert(), middle, reach: Math.hypot(block.low, block.half, WALL_THICK / 2) + 0.2 };
   });
+  /** How far out of a block's own place a corner is, along it and up it; under 0 is in it. */
+  const outOf = (block: (typeof laid)[number], p: Vector3): number => {
+    const q = here.copy(p).applyMatrix4(block.into);
+    const wide = block.low + ((block.high - block.low) * (q.y + block.half)) / (2 * block.half); // flat-ok: in the block's own frame
+    return Math.max(Math.abs(q.x) - wide, Math.abs(q.y) - block.half); // flat-ok: as above
+  };
+  const here = new Vector3();
   const uv = new Float32Array(at.count * 2);
+  const corners = [new Vector3(), new Vector3(), new Vector3()];
   const middle = new Vector3();
-  const corner = new Vector3();
   for (let k = 0; k < at.count; k += 3) {
     middle.set(0, 0, 0);
-    for (let i = k; i < k + 3; i += 1) middle.add(corner.fromBufferAttribute(at, i));
-    middle.normalize();
-    let [nearest, most] = [0, -1];
-    middles.forEach((one, i) => {
-      const like = one.dot(middle);
-      if (like > most) [most, nearest] = [like, i];
-    });
-    const paint = ((nearest * 7) % 5) % BLOCK_PAINTS;
-    for (let i = k; i < k + 3; i += 1) {
-      const out = corner.fromBufferAttribute(at, i).length();
-      const face = iglooRadius(Math.asin(corner.y / out));
-      uv[i * 2] = Math.min(0.99, Math.max(0.01, (out - face) / JOINT));
-      uv[i * 2 + 1] = (paint + 0.5) / BLOCK_PAINTS;
+    corners.forEach((corner, i) => middle.add(corner.fromBufferAttribute(at, k + i)));
+    middle.divideScalar(3);
+    const near = laid.filter((block) => block.middle.distanceTo(middle) < block.reach + 0.6);
+    let [own, least] = [0, Infinity];
+    for (const block of near) {
+      const out = outOf(block, middle);
+      if (out < least) [least, own] = [out, laid.indexOf(block)];
     }
+    const paint = ((own * 7) % 5) % BLOCK_PAINTS;
+    corners.forEach((corner, i) => {
+      const touched = near.reduce((many, block) => many + (outOf(block, corner) < IN_JOINT ? 1 : 0), 0);
+      // Its top is the whitest of it.
+      uv[(k + i) * 2] = touched > 1 ? 0.95 : 0.3 - 0.28 * Math.max(0, normal.getY(k + i)); // flat-ok: the hall is its own flat space
+      uv[(k + i) * 2 + 1] = (paint + 0.5) / BLOCK_PAINTS;
+    });
   }
-  dome.setAttribute('uv', new BufferAttribute(uv, 2));
-  return dome;
+  wall.setAttribute('uv', new BufferAttribute(uv, 2));
+  return wall;
 }
 
-/** The blocks over her head, painted: round one way, up the other, each a soft cushion between its joints. */
-const PAINTED = { wide: 2048, tall: 320, from: -0.02 } as const;
-function paintedDome(geometry: BufferGeometry): BufferGeometry {
-  // Each face on its own, for the seam where round starts again.
-  const dome = geometry.index ? geometry.toNonIndexed() : geometry;
-  const at = dome.getAttribute('position');
+/** The floor's ice, painted once over from above: frosted, with the marks of feet and bellies long gone, and the pool deep in its middle. */
+const FROST = { across: 1024, metres: GROUND_RADIUS * 2 } as const;
+function frosted(geometry: BufferGeometry): BufferGeometry {
+  const at = geometry.getAttribute('position');
   const uv = new Float32Array(at.count * 2);
-  for (let k = 0; k < at.count; k += 3) {
-    let first = 0;
-    for (let i = k; i < k + 3; i += 1) {
-      const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
-      const top = Math.hypot(x, z) < 0.01;
-      let round = Math.atan2(-x, -z) / (Math.PI * 2);
-      if (i === k) first = round;
-      else if (top) round = first;
-      else round += Math.round(first - round);
-      uv[i * 2] = round;
-      uv[i * 2 + 1] = (Math.atan2(y, Math.hypot(x, z)) - PAINTED.from) / (Math.PI / 2 - PAINTED.from);
-    }
+  for (let i = 0; i < at.count; i += 1) {
+    uv[i * 2] = at.getX(i) / FROST.metres + 0.5;
+    uv[i * 2 + 1] = 0.5 - at.getZ(i) / FROST.metres;
   }
-  dome.setAttribute('uv', new BufferAttribute(uv, 2));
-  return dome;
+  geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+  return geometry;
 }
-function domePicture(): CanvasTexture {
+function frostPicture(): CanvasTexture {
   const texture = paintedTexture(() => {
     const canvas = document.createElement('canvas');
-    canvas.width = PAINTED.wide;
-    canvas.height = PAINTED.tall;
+    canvas.width = canvas.height = FROST.across;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('2D canvas context unavailable');
-    ctx.fillStyle = `#${JOINT_BLUE.getHexString()}`;
-    ctx.fillRect(0, 0, PAINTED.wide, PAINTED.tall);
-    const tall = (metres: number): number => (metres / IGLOO_TOP / (Math.PI / 2 - PAINTED.from)) * PAINTED.tall;
-    const shade = new Color();
-    iglooBlocks().forEach((block, i) => {
-      const y = PAINTED.tall * (1 - (block.up - PAINTED.from) / (Math.PI / 2 - PAINTED.from));
-      const metre = PAINTED.wide / (Math.PI * 2 * iglooRadius(block.up) * Math.cos(block.up));
-      const x = ((block.round / (Math.PI * 2) + 1) % 1) * PAINTED.wide;
-      // From its worn edge in: each step a little whiter, and lit from over it.
-      for (let k = 0; k < 5; k += 1) {
-        const edge = 0.05 + k * 0.05;
-        shade.copy(JOINT_BLUE).lerp(BLOCKS[((i * 7) % 5) % BLOCK_PAINTS]!, 0.35 + k * 0.1625);
-        ctx.fillStyle = `#${shade.getHexString()}`;
-        for (const turn of [-1, 0, 1]) {
-          const middle = x + turn * PAINTED.wide;
-          const [low, high, half] = [(block.low - edge) * metre, (block.high - edge) * metre, tall(block.half - edge)];
-          ctx.beginPath();
-          ctx.moveTo(middle - low, y + half);
-          ctx.lineTo(middle + low, y + half);
-          ctx.lineTo(middle + high, y - half);
-          ctx.lineTo(middle - high, y - half);
-          ctx.fill();
-        }
-      }
-    });
+    const scale = FROST.across / FROST.metres;
+    ctx.fillStyle = '#e6f2fa';
+    ctx.fillRect(0, 0, FROST.across, FROST.across);
+    const rng = new Rng(0xf205);
+    // Clouds in the ice, white and blue.
+    for (let i = 0; i < 260; i += 1) {
+      const [x, y, r] = [rng.unit() * FROST.across, rng.unit() * FROST.across, 14 + rng.unit() * 46];
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(176, 214, 238, 0.16)' : 'rgba(250, 253, 255, 0.2)';
+      ctx.beginPath();
+      ctx.ellipse(x, y, r, r * (0.4 + rng.unit() * 0.5), rng.unit() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Long scratches, as skates and bellies leave.
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 150; i += 1) {
+      const [x, y, turn, long] = [rng.unit() * FROST.across, rng.unit() * FROST.across, rng.unit() * Math.PI * 2, 20 + rng.unit() * 90];
+      ctx.strokeStyle = i % 2 ? 'rgba(255, 255, 255, 0.55)' : 'rgba(150, 196, 226, 0.35)';
+      ctx.lineWidth = 0.8 + rng.unit() * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + Math.cos(turn) * long * 0.5 + rng.unit() * 14, y + Math.sin(turn) * long * 0.5, x + Math.cos(turn) * long, y + Math.sin(turn) * long);
+      ctx.stroke();
+    }
+    // The pool: bluer to its middle.
+    const place = ({ x, z }: { readonly x: number; readonly z: number }): [number, number] => [(x + GROUND_RADIUS) * scale, (z + GROUND_RADIUS) * scale];
+    for (let k = 0; k < 16; k += 1) {
+      const share = 1 - k / 16;
+      ctx.fillStyle = `#${new Color(0xdcedf8).lerp(new Color(0x7fbbe2), k / 15).getHexString()}`;
+      ctx.beginPath();
+      ctx.ellipse(...place(POOL), POOL.halfX * share * scale, POOL.halfZ * share * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     return canvas;
   });
   texture.colorSpace = SRGBColorSpace;
-  texture.wrapS = RepeatWrapping;
   return texture;
 }
 
@@ -218,23 +219,19 @@ export function snowMachine(): { readonly root: Group; readonly fan: Mesh; reado
   return { root, fan, solids: made.filter((mesh) => mesh !== fan) };
 }
 
-/** The igloo's inside is behind everything, as the ground is under it: it has no line of its own, or every joint would be one. */
-const snowWall = (material: MeshToonMaterial): MeshToonMaterial => withoutInk(material, 'ground');
-
 export function penguinRoomParts(): PenguinRoomParts {
   const mesh = (name: RoomPart, geometry: BufferGeometry, material: Mesh['material']): Mesh => {
     const made = new Mesh(geometry, material);
     made.name = `penguin-house-${name}`;
     return made;
   };
-  const snowy = groundMaterial(0xffffff, { map: shades((out, u) => out.copy(SNOW).lerp(SNOW_LOW, u)) });
   return {
     hill: mesh('hill', ice(shape('hill')), iceMaterial()),
     fence: mesh('fence', ice(shape('fence')), iceMaterial()),
     door_frame: mesh('door_frame', ice(shape('door_frame')), iceMaterial()),
-    floor: mesh('floor', snow(shape('floor')), snowy),
-    blocks: mesh('blocks', blocks(shape('blocks')), snowWall(toonMaterial(0xffffff, { map: shades((out, u, v) => out.copy(BLOCKS[Math.min(BLOCK_PAINTS - 1, Math.floor(v * BLOCK_PAINTS))]!).lerp(JOINT_BLUE, Math.min(1, u * 1.1))) }))),
-    dome: mesh('dome', paintedDome(shape('dome')), snowWall(toonMaterial(0xffffff, { map: domePicture() }))),
+    floor: mesh('floor', frosted(shape('floor')), groundMaterial(0xffffff, { map: frostPicture() })),
+    blocks: mesh('blocks', blocks(shape('blocks')), toonMaterial(0xffffff, { map: shades((out, u, v) => out.copy(BLOCKS[Math.min(BLOCK_PAINTS - 1, Math.floor(v * BLOCK_PAINTS))]!).lerp(JOINT_BLUE, Math.min(1, u * 1.1))) })),
+    dome: mesh('dome', shape('dome'), toonMaterial(0xffffff)),
     water: mesh('water', shape('water'), withoutInk(toonMaterial(0x3fb2e6, { transparent: true, opacity: 0.62 }), 'water')),
   };
 }

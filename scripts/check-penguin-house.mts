@@ -142,7 +142,7 @@ const lies = new Vector3();
       const at = toPicture(player.position.x - OX, player.position.z - OZ);
       Object.assign(foot, { x: at.x, y: player.position.y - PENGUIN_FLOOR_Y, z: at.z });
       const inPoolNow = poolDepth(at.x, at.z) > 0;
-      say(slid && !player.riding && inPoolNow && down < 11 && fastest > 5 && off < 0.98, `${wheelchair ? 'in her wheelchair, ' : ''}${fps} fps: down in ${down.toFixed(1)} s, ${fastest.toFixed(1)} m/s at the fastest, ${off.toFixed(2)} m from the ice's middle and ${high.toFixed(2)} m over it at the most; got up at (${foot.x.toFixed(1)}, ${foot.y.toFixed(1)}, ${foot.z.toFixed(1)})`);
+      say(slid && !player.riding && inPoolNow && down < 4.2 && fastest > 10 && off < 1.4, `${wheelchair ? 'in her wheelchair, ' : ''}${fps} fps: down in ${down.toFixed(1)} s, ${fastest.toFixed(1)} m/s at the fastest, ${off.toFixed(2)} m from the ice's middle and ${high.toFixed(2)} m over it at the most; got up at (${foot.x.toFixed(1)}, ${foot.y.toFixed(1)}, ${foot.z.toFixed(1)})`);
       if (!already) say(found(), 'the secret is hers');
       her.teleportTo(0, 0, 0);
     }

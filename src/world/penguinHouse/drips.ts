@@ -4,7 +4,7 @@ import { waterMaterial } from '../../art/style/water';
 import { withoutInk } from '../../core/inkLook';
 import { Rng } from '../../core/mathUtils';
 import type { LivePool } from '../parkWater/LivePool';
-import { ICICLES, iglooOver, inWater, onIgloo, POOL, PUDDLES, type Spot } from './layout';
+import { ICICLES, iglooOver, inWater, onIgloo, POOL, type Spot } from './layout';
 import { playPlink } from './sound';
 import type { Tops } from './tops';
 
@@ -25,7 +25,11 @@ const EDGES: readonly From[] = [
   { x: POOL.x - 1.7, z: POOL.z + 0.6 },
   { x: POOL.x + 1.4, z: POOL.z + 1.1 },
   { x: POOL.x - 0.3, z: POOL.z - 1 },
-  ...PUDDLES,
+  { x: -4.6, z: 6.4 },
+  { x: 2.6, z: 9.8 },
+  { x: -11, z: 2.8 },
+  { x: -1.6, z: 11.2 },
+  { x: -11, z: -5.6 },
   { x: -1.2, z: 3.4 },
   { x: 7.8, z: 7.4 },
 ].map(({ x, z }) => ({ x, z, y: iglooOver(x, z) }));
