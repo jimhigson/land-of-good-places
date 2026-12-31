@@ -141,10 +141,12 @@ const WEDGE_MAX_CONTACTS = 8;
 const STEP_SHORT = 1e-4;
 /** A contact whose normal leans up by more than this (cosine) holds her up, for a jump. */
 const HELD_UP = 0.2;
-/** A face that leans no more than this along her up is a wall's side ({@link CharacterBody.snapDown}): 3° off upright. */
-const WALL_SIDE = 0.05;
-/** How far off it she is stood to go down beside it, metres: over what such a side leans out in a frame's drop down a stair, 0.05 of 0.1 m. */
-const OFF_WALL = 0.006;
+/** How far off a wall's side she is stood to go down along it, metres. */
+const OFF_WALL = 0.002;
+/** How many times on one way down she may be stood off a wall's side. */
+const SNAP_GOES = 4;
+/** How deep in something her way down may leave her, metres: touching it. */
+const SNAP_TOUCH = 1e-3;
 /**
  * How much slimmer the body that looks for her ground is, metres: more than
  * the skin, so the side of whatever she is pressed against is out of reach.
@@ -274,6 +276,7 @@ const _atEdge = /* @__PURE__ */ new Vector3();
 const _boxTurn = /* @__PURE__ */ new Quaternion();
 const _boxAxis = /* @__PURE__ */ new Vector3();
 const _snapOff = /* @__PURE__ */ new Vector3();
+const _snapWay = /* @__PURE__ */ new Vector3();
 const _snapFrom = /* @__PURE__ */ new Vector3();
 const _risen = /* @__PURE__ */ new Vector3();
 const _way = /* @__PURE__ */ new Vector3();
@@ -1152,34 +1155,49 @@ export class CharacterBody {
    */
   private snapDown(up: Vector3, reach: number, minUp: number): RAPIER_NS.ColliderShapeCastHit | null {
     _snapFrom.copy(this.feet);
-    _down.copy(up).negate();
-    let hit = this.castAlong(_down, reach, true);
-    // **A wall's side is not what is under her.** Pressed to a rail or a wall
-    // she goes down a skin off it, and one that leans the least bit to her up
-    // (up turns with the planet) is met before the ground is: refused for it,
-    // she left the stairs at a run with her shoulder to their rail, and the
-    // stairs fell away under her until she was over it (the Rollercoaster's,
-    // 31 Dec 2026). So she is stood a hair off it, and goes down again.
-    if (hit && Math.abs(hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z) < WALL_SIDE) {
-      _snapOff.set(hit.normal1.x, hit.normal1.y, hit.normal1.z);
-      _snapOff.addScaledVector(up, -_snapOff.dot(up)).normalize();
-      this.feet.addScaledVector(_snapOff, this.castAlong(_snapOff, OFF_WALL));
+    _snapWay.copy(up).negate();
+    let left = reach;
+    for (let go = 0; go < SNAP_GOES && left > 0; go += 1) {
+      const hit = this.castAlong(_snapWay, left, true);
+      if (!hit) break;
+      this.feet.addScaledVector(_snapWay, hit.time_of_impact);
       this.pose();
-      hit = this.castAlong(_down, reach, true);
+      left -= hit.time_of_impact;
+      const lean = this.leanOf(hit.normal1, up);
+      if (lean >= minUp) {
+        // By how deep she is, not whether: the engine's yes or no calls her in
+        // a wall's side a centimetre off (`test/collision/downBesideWall`).
+        if (!this.overlapping() || this.overlapDepth() < SNAP_TOUCH) return hit;
+        break;
+      }
+      // **A wall's side is not what is under her.** Pressed to a rail or a
+      // wall, the least bit of lean to her up (up turns with the planet) has it
+      // met before the ground is: refused for it, she left the stairs at a run
+      // with her shoulder to their rail, and the stairs fell away under her
+      // until she was over it (the Rollercoaster's, 31 Dec 2026). So she is
+      // stood a hair off it, and goes on down along it.
+      this.clearOfSide(hit.normal1, up);
+      _snapWay.copy(up).negate();
+      if (lean > 0) _snapWay.addScaledVector(_snapOff.set(hit.normal1.x, hit.normal1.y, hit.normal1.z), lean).normalize();
     }
-    if (!hit || hit.normal1.x * up.x + hit.normal1.y * up.y + hit.normal1.z * up.z < minUp) {
-      this.feet.copy(_snapFrom);
-      this.pose();
-      return null;
-    }
-    this.feet.addScaledVector(up, -hit.time_of_impact);
+    this.feet.copy(_snapFrom);
     this.pose();
-    if (this.overlapping()) {
-      this.feet.copy(_snapFrom);
-      this.pose();
-      return null;
-    }
-    return hit;
+    return null;
+  }
+
+  /** How far a face with this normal leans along `up`: 1 a floor, 0 a wall's side. */
+  private leanOf(normal: { readonly x: number; readonly y: number; readonly z: number }, up: Vector3): number {
+    return normal.x * up.x + normal.y * up.y + normal.z * up.z;
+  }
+
+  /** Stands her {@link OFF_WALL} off a wall's side, level, as far as there is room to. */
+  private clearOfSide(normal: { readonly x: number; readonly y: number; readonly z: number }, up: Vector3): void {
+    _snapOff.set(normal.x, normal.y, normal.z);
+    _snapOff.addScaledVector(up, -_snapOff.dot(up));
+    if (_snapOff.lengthSq() < 1e-6) return;
+    _snapOff.normalize();
+    this.feet.addScaledVector(_snapOff, this.castAlong(_snapOff, OFF_WALL));
+    this.pose();
   }
 
   /**
