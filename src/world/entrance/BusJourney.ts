@@ -154,12 +154,12 @@ const BUS_SPEED = 11;
  * follow the bus, and the road's dashes and slabs repeat every
  * {@link ROAD_TILE_METRES} along `v` ({@link applyRoadUvs}). If the loop were not
  * an exact multiple of that tile the shift would jump the road markings even
- * though the hills stayed put, so the loop is defined *as* 46 road tiles —
- * ≈358 m, a little over eleven seconds of driving, longer than the ~7 s the three
+ * though the hills stayed put, so the loop is defined *as* 38 road tiles —
+ * ≈359 m, a little over eleven seconds of driving, longer than the ~7 s the three
  * incommensurable sines used to take to stop repeating. A normal ride goes round
  * about one and a third times, the camera on another bearing the second time.
  */
-const ROAD_TILES_PER_LOOP = 46;
+const ROAD_TILES_PER_LOOP = 38;
 export const LANE_LOOP = ROAD_TILE_METRES * ROAD_TILES_PER_LOOP;
 
 /** Base angular frequency of the loop — one full wave over {@link LANE_LOOP}. */
@@ -265,8 +265,7 @@ const PARK_AHEAD_Z = JOURNEY_GATE_Z;
  * **The number is the wall's own.** `buildParkAhead` already lays its masonry
  * from `GATE_HALF_WIDTH + 1.2` outward; the things standing behind that wall
  * now start at the same place, so they line up with it instead of floating in
- * the gateway. Taking the gate's number rather than the road's is deliberate:
- * it is the wider of the two (4.3 against `ROAD_HALF_WIDTH`'s 3.89), so the
+ * the gateway, and clear of the road's edge, which is a little inside it. The
  * guard in `test/procgen/invariants.ts` — which measures against the *road*,
  * the game's own number, never this one — keeps real headroom rather than
  * sitting exactly on the line it is checking.
