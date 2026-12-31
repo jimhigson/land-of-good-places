@@ -418,12 +418,12 @@ console.log('A fish for her');
   wear(true, true);
   const first = spend(4, still);
   say(first.calls.length === 1 && first.caught.length === 1, `in both, stood by the zoo keeper, she is called and has one: called at ${first.calls.map((t) => t.toFixed(1)).join()} s, has it at ${first.caught.map((t) => t.toFixed(1)).join()} s`);
-  // She runs for the ones that miss her, at a walk.
+  // She goes after the ones that miss her at a walk, and stops 0.4 m short.
   const at = { ...by };
   const long = spend(300, (_, { flying, goingTo }) => {
     const to = flying ? goingTo : by;
     const far = Math.hypot(to.x - at.x, to.z - at.z);
-    const step = Math.min(far, 2 * DT);
+    const step = Math.min(Math.max(0, far - (flying ? 0.4 : 0)), 2 * DT);
     if (far > 0) {
       at.x += ((to.x - at.x) / far) * step;
       at.z += ((to.z - at.z) / far) * step;
