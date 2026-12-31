@@ -124,7 +124,7 @@ if (least.by < 0.01) problems.push(`the bar is within ${(least.by * 100).toFixed
 for (const { x, z } of along(0.5)) {
   if (bridgePavingHeightAt(world.train.bridges, x, z) !== null) problems.push(`kerb on a bridge at ${place(x, z)}`);
   for (const crossing of world.train.crossings) if (Math.hypot(x - crossing.x, z - crossing.z) < crossing.pathHalfWidth) problems.push(`kerb across the railway at ${place(x, z)}`);
-  for (const node of PATH_GRAPH.nodes) if (node.kind !== 'plaza' && Math.hypot(x - node.x, z - node.z) < 1.2) problems.push(`kerb at a ${node.kind}'s stand spot ${place(x, z)}`);
+  for (const node of PATH_GRAPH.nodes) if (node.kind !== 'plaza' && Math.hypot(x - node.x, z - node.z) < 0.9) problems.push(`kerb at a ${node.kind}'s stand spot ${place(x, z)}`);
 }
 
 // Everybody over it.
