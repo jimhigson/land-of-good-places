@@ -167,7 +167,8 @@ import {
 import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
 import { CASTLE_FLOORS } from '../src/world/building/floors.ts';
-import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
+import { SLIDE_TOP_SPOT, toRoom } from '../src/world/penguinHouse/layout.ts';
+import { SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PENGUIN_HOUSE, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../src/world/spaces.ts';
 import { TreeClimbing } from '../src/world/TreeClimbing.ts';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layout.ts';
 import { gameStore } from '../src/state/index.ts';
@@ -754,6 +755,9 @@ function lineWaits(): number {
  */
 const NOT_RIDES: ReadonlySet<string> = new Set([
   'a breakfast chair',
+  'an ice chair',
+  // Stood at: her pets wait round her while the penguins are fed.
+  'the fish bucket',
   'a hotel bed',
   'a painting',
   'a seat at the banquet',
@@ -1503,6 +1507,7 @@ function releaseEverywhere(): void {
   world.library.releasePlayer();
   world.arcade.releasePlayer();
   world.planetarium.releasePlayer();
+  world.penguinHouse.releasePlayer();
 }
 interface SpaceVisit {
   readonly name: string;
@@ -1572,6 +1577,14 @@ const SPACES: SpaceVisit[] = [
     enter: () => {
       releaseEverywhere();
       world.planetarium.requestEnter();
+    },
+  },
+  {
+    name: 'the Penguin House',
+    space: SPACE_PENGUIN_HOUSE,
+    enter: () => {
+      releaseEverywhere();
+      world.penguinHouse.requestEnter();
     },
   },
 ];
@@ -2263,6 +2276,7 @@ function everyBand(): PortalBand[] {
     ...world.library.doorBands(),
     ...world.arcade.doorBands(),
     ...world.planetarium.doorBands(),
+    ...world.penguinHouse.doorBands(),
     ...ROOMS.flatMap((room) => hotelDoorBands(room).filter((band) => band.kind !== 'lift')),
   ];
 }
@@ -2867,6 +2881,34 @@ if (inPart('rides')) {
   }
 }
 
+// The ice slide, ridden from its top to where she gets up in the pool.
+if (inPart('rides')) {
+  settle();
+  releaseEverywhere();
+  world.penguinHouse.requestEnter(SLIDE_TOP_SPOT);
+  tick(0.3);
+  // Along the picture's +X, onto the ice.
+  const onward = toRoom(1, 0);
+  for (let t = 0; t < 4 && !player.riding; t += 0.1) tick(0.1, stickAlong(onward.x, onward.z));
+  if (player.riding) {
+    const startedAt = player.putDowns;
+    for (let t = 0; t < 40 && player.riding; t += 0.1) tick(0.1);
+    if (player.riding) fail('the ice slide: never let her up in 40 s');
+    else judge('the ice slide, to its foot', startedAt, 'the ice slide', 'getting up', 0);
+  } else fail('the ice slide: put at its top, she did not slide');
+
+  // And the fish bucket, which is stood at while she throws, and let go of.
+  settle();
+  releaseEverywhere();
+  world.penguinHouse.requestEnter(undefined, true);
+  for (let t = 0; t < 4 && !world.penguinHouse.feeding; t += 0.1) tick(0.1);
+  if (world.penguinHouse.feeding) {
+    const startedAt = player.putDowns;
+    player.rideHolder?.letGo();
+    judge('the fish bucket', startedAt, 'the fish bucket', 'letting go of it', 0);
+  } else fail('the fish bucket: feeding time by its link never began');
+}
+
 // The backstops: fallen through a floor, she is stood back in the room.
 for (const name of inPart('rides') ? ['hotel: hotel.lobby', 'the Reptile House'] : []) {
   const visit = SPACES.find((candidate) => candidate.name === name)!;
@@ -3304,6 +3346,14 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',
   'src/world/lift/Lift.ts: player.endRide(this.letOut(player));': 'rides',
   'src/world/lift/RideLifts.ts: player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(0) + Math.PI);': 'rides',
+  'src/world/penguinHouse/PenguinHouse.ts: player.beginRide(this.chairHolder);': 'places',
+  'src/world/penguinHouse/PenguinHouse.ts: player.endRide({ x: PENGUIN_ORIGIN_X + at.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + at.z, facing: chair.turn + CAMERA_FACING_YAW });': 'places',
+  'src/world/penguinHouse/PenguinHouse.ts: player.beginRide(this.feeder);': 'rides',
+  'src/world/penguinHouse/PenguinHouse.ts: if (player?.rideHolder === this.feeder) player.endRide({ x: PENGUIN_ORIGIN_X + FEED_SPOT.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + FEED_SPOT.z, facing: (FEED_SPOT.facing * Math.PI) / 180 });': 'rides',
+  'src/world/penguinHouse/PenguinHouse.ts: player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);': 'places',
+  'src/world/penguinHouse/PenguinHouse.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/penguinHouse/iceSlide.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/penguinHouse/iceSlide.ts: player.endRide({ x: PENGUIN_ORIGIN_X + there.x, y: PENGUIN_FLOOR_Y - poolDepth(at.x, at.z), z: PENGUIN_ORIGIN_Z + there.z, facing: this.heading() });': 'rides',
   'src/world/planetarium/Planetarium.ts: player.beginRide(this.seatHolder);': 'places',
   'src/world/planetarium/Planetarium.ts: if (player?.riding) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });': 'places',
   'src/world/planetarium/Planetarium.ts: player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);': 'places',
