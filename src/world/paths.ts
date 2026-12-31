@@ -324,7 +324,9 @@ const JOG_PARALLEL_COS = 0.9;
  *   it. Seed 0's `spur-ballPit` runs east to (37.87, 44.99) and
  *   0.55 m back west before turning south-east — 0.90 m² of lawn in the
  *   paving there. The two corners become the one corner where the two legs'
- *   lines meet.
+ *   lines meet. So does a longer step, up to the path's own width, that the
+ *   next leg comes back over: 1.35 m out and back at 45 degrees folded the
+ *   2.6 m path to the Reptile House (31 Dec 2026).
  * - **A stub** — a first or last leg under {@link SHORT_LEG}. Pool seed 5's
  *   `spur-exit-ferrisWheel` runs 12 m north and then 0.22 m east to its end
  *   at (16.75, 38.53). The corner before the stub is dropped, so the last leg
@@ -337,6 +339,7 @@ const JOG_PARALLEL_COS = 0.9;
 function easeJogsAndStubs(
   src: [number, number][],
   squareCorners: readonly (readonly [number, number])[],
+  width: number,
 ): void {
   const isJunction = (c: readonly [number, number]): boolean =>
     squareCorners.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) <= JUNCTION_SNAP);
@@ -377,7 +380,10 @@ function easeJogsAndStubs(
     const c2 = src[k + 1] as [number, number];
     const b = src[k + 2] as [number, number];
     const step = gap(c1, c2);
-    if (step >= SHORT_LEG || isJunction(c1) || isJunction(c2)) continue;
+    // One that turns back on itself is as short as the path is wide: no ribbon goes out and back inside its own width.
+    const turnsBack = (c2[0] - c1[0]) * (b[0] - c2[0]) + (c2[1] - c1[1]) * (b[1] - c2[1]) < 0;
+    const short = turnsBack ? Math.max(SHORT_LEG, width) : SHORT_LEG;
+    if (step >= short || isJunction(c1) || isJunction(c2)) continue;
     const lenIn = gap(a, c1);
     const lenOut = gap(c2, b);
     if (lenIn < 1e-6 || lenOut < 1e-6) continue;
@@ -393,12 +399,12 @@ function easeJogsAndStubs(
       const qz = c2[1] - c1[1];
       const along = (qx * outZ - qz * outX) / cross; // c1 + in * along
       const back = (qx * inZ - qz * inX) / cross; // c2 + out * back
-      if (along >= -0.9 * lenIn && along <= SHORT_LEG && back <= 0.9 * lenOut && back >= -SHORT_LEG) {
+      if (along >= -0.9 * lenIn && along <= short && back <= 0.9 * lenOut && back >= -short) {
         src.splice(k, 2, [c1[0] + inX * along, c1[1] + inZ * along]);
         continue;
       }
     }
-    if (inX * outX + inZ * outZ < JOG_PARALLEL_COS) continue;
+    if (step >= SHORT_LEG || inX * outX + inZ * outZ < JOG_PARALLEL_COS) continue;
     const ease = Math.min(JOG_EASE * step, lenIn * 0.45, lenOut * 0.45);
     src.splice(k, 2, [c1[0] - inX * ease, c1[1] - inZ * ease], [c2[0] + outX * ease, c2[1] + outZ * ease]);
     k += 1;
@@ -423,6 +429,7 @@ const COINCIDENT = 0.05;
 function drawnPolyline(
   points: readonly (readonly [number, number])[],
   squareCorners: readonly (readonly [number, number])[],
+  width: number,
 ): (readonly [number, number])[] {
   // Collapse near-duplicates first — a zero-length leg is a NaN tangent.
   const collapse = (from: readonly (readonly [number, number])[]): [number, number][] => {
@@ -436,7 +443,7 @@ function drawnPolyline(
   };
   let src = collapse(points);
   if (src.length < 2) return src;
-  easeJogsAndStubs(src, squareCorners);
+  easeJogsAndStubs(src, squareCorners, width);
   // ...and again after easing, which moves corners and can land one on its neighbour.
   src = collapse(src);
   if (src.length < 2) return src;
@@ -553,7 +560,7 @@ export function curvePoints(
  * on the same input.
  */
 export function drawnCurveOf(route: RouteDefinition): CatmullRomCurve3 | null {
-  const points = route.closed ? route.points : drawnPolyline(route.points, route.squareCorners ?? []);
+  const points = route.closed ? route.points : drawnPolyline(route.points, route.squareCorners ?? [], route.width);
   if (points.length < 2) return null;
   const vectors = points.map(([x, z]) => new Vector3(x, 0, z));
   return new CatmullRomCurve3(vectors, route.closed, 'catmullrom', 0.4);
