@@ -800,4 +800,4 @@ export const GLASS_X = BODY_WIDTH / 2 - WALL_THICKNESS * 0.85;
 export const NECK_Z = 4.95;
 
 /** What `catBus.glb` holds, and what `catBus.ts` asks it for. */
-export const CAT_BUS_PARTS = ['coat', 'head', 'lining', 'floor', 'door', 'glass', 'door_glass', 'ear', 'ear_inside', 'wheel', 'hub', 'seat', 'bean'] as const;
+export const CAT_BUS_PARTS = ['coat', 'head', 'lining', 'floor', 'door', 'door_lining', 'glass', 'door_glass', 'ear', 'ear_inside', 'wheel', 'hub', 'seat', 'bean'] as const;

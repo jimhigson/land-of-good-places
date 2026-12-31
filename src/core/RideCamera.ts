@@ -5,7 +5,6 @@ import { createLookControl, type LookControl, type LookReading } from './input/r
 import {
   createOrientationLook,
   isOrientationLookSupported,
-  noteTiltRide,
   type OrientationLook,
 } from './input/deviceOrientationLook';
 
@@ -294,26 +293,19 @@ export class RideCamera {
 
   /**
    * **Call this from the tap that starts the ride**, not from the frame after
-   * it. Two things happen here and both need a real user gesture behind them:
-   *
-   * - iOS will not release the motion sensors without a permission prompt, and
-   *   will only show that prompt from inside a gesture. The boarding tap is
-   *   one; `init()` a few frames later is not. Refused or unsupported is fine
-   *   and silent — the child drags instead.
-   * - "Straight ahead" is taken from wherever the phone is pointing *now*, so
-   *   forward means whichever way she was facing when she got on rather than
-   *   whichever way is north.
+   * it: "straight ahead" is taken from wherever the phone is pointing *now*, so
+   * forward means whichever way she was facing when she got on rather than
+   * whichever way is north.
    *
    * Safe to call on desktop, where it does nothing at all.
    */
   board(): void {
     if (!this.orientation) return;
     this.orientation.recentre();
-    noteTiltRide();
     // **No permission request here.** Boarding runs in the frame loop, not in
     // the gesture that asked for it, so asking here threw "not a user gesture"
     // and cached a `denied` that killed the sensor for the whole session. An
-    // iPhone's owner is asked once, on her first ride (`ui/TiltQuestion.ts`).
+    // iPhone asks on the visit's first tap (`askForOrientationOnFirstGesture`).
   }
 
   /**

@@ -68,9 +68,7 @@ import type { NavGrid } from './world/NavGrid';
 import { layHerLatticeNow, playerNavGrid } from './world/playerLattice';
 import { RouteScheduler } from './world/routeScheduler';
 import { CuteODex, Hud, LiftPanel, ScreenControls, TapBurst, WhatsNew } from './ui';
-import { askAboutTilt } from './ui/TiltQuestion';
 import { mouseLook } from './core/input/mouseLook';
-import { tiltQuestionDue } from './core/input/deviceOrientationLook';
 import { DressUpScene, type DressingSpot } from './ui/DressUpScene';
 import { StepOut } from './ui/StepOut';
 import { FastForwardOverlay } from './ui/FastForward';
@@ -4225,7 +4223,6 @@ export class Game {
     // The pointer comes back for anything with buttons in it.
     mouseLook.hold(this.panelIsOpen() || this.world.planetarium.watching || this.world.penguinHouse.feeding || gameStore.get().paused);
     this.screenControls.setLookHint(mouseLook.looking ? 'free' : mouseLook.offered ? 'start' : null);
-    if (tiltQuestionDue()) askAboutTilt(this.uiRoot);
     // Words at the foot of the screen stand over the buttons there, never under them.
     const footTaken = Math.round(Math.max(this.actionChips.footTaken, this.screenControls.footTaken));
     if (footTaken !== this.footTaken) {

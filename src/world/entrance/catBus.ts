@@ -443,7 +443,10 @@ export function createCatBus(): CatBusHandle {
   const doorPanel = striped(PARTS.door, 'cat-bus-door-panel');
   const doorGlass = decal(new Mesh(PARTS.door_glass.clone(), glassMaterial));
   doorGlass.name = 'cat-bus-window';
-  for (const mesh of [doorPanel, doorGlass]) {
+  const doorLining = decal(new Mesh(painted(PARTS.door_lining, CAT_BUS_BODY_COLOUR), trimMaterial));
+  doorLining.name = 'cat-bus-door-lining';
+  doorLining.receiveShadow = true;
+  for (const mesh of [doorPanel, doorLining, doorGlass]) {
     mesh.geometry.translate(-doorGroup.position.x, 0, -doorGroup.position.z);
     doorGroup.add(mesh);
   }
