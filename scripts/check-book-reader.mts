@@ -2368,8 +2368,6 @@ async function theBooks(): Promise<void> {
     // Two presses: the first brings the book up front (#1051) — a real click,
     // picked by the shelf's own ray — the second is its "Read it again!" there.
     await page.mouse.click(bookmarkAt.x + bookmarkAt.w / 2, bookmarkAt.y + bookmarkAt.h / 2);
-    // `DexReveal`'s ARM_SECONDS: a press sooner than this is ignored.
-    await page.waitForTimeout(500);
     await page.click('.dex-reveal-use', { timeout: 10_000 }).catch(() => {});
     const again = await page
       .waitForFunction(
@@ -2732,7 +2730,7 @@ async function theShelf(): Promise<void> {
         .waitForFunction((want) => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === want, phase, { timeout: 10_000 })
         .then(() => true)
         .catch(() => false);
-    /** Past the pop and `DexReveal`'s arming time. */
+    /** Past the pop. */
     const settled = (): Promise<void> => shelfPage.waitForTimeout(600);
     const clickSpace = async (id: string): Promise<void> => {
       await shelfPage.evaluate((which) => (window as unknown as { game: any }).game.cuteODex.shelfProbe().scrollTo(which), id);

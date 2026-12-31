@@ -95,10 +95,10 @@ try {
   /** Presses E until the stall has given her something new, and waits for it to land. */
   const take = async (where: string): Promise<void> => {
     const before = await number();
-    await page.waitForFunction(() => (window as any).game.selection.actions?.length > 0, null, { timeout: FLY_MS });
+    await page.waitForFunction(() => (window as any).game.world.stallView !== null || (window as any).game.selection.actions.length > 0, null, { timeout: FLY_MS });
     await watched();
     const had = await page.evaluate(() => Object.keys((window as any).store.get().collection).length);
-    for (let press = 0; press < 12; press += 1) {
+    for (let press = 0; press < 20; press += 1) {
       await page.keyboard.press('KeyE', { delay: 60 });
       await page.waitForTimeout(500);
       if ((await page.evaluate(() => Object.keys((window as any).store.get().collection).length)) > had) break;
