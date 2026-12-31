@@ -4,6 +4,8 @@ import {
   ARCADE_CABINET_DEPTH,
   ARCADE_CABINET_SLOTS,
   ARCADE_CABINET_WIDTH,
+  ARCADE_DECK_FRONT_Z,
+  ARCADE_DECK_HALF_X,
   ARCADE_DOOR_FRAME_HALF,
   ARCADE_DOOR_FRAME_PROUD,
   ARCADE_DOOR_HALF,
@@ -115,16 +117,16 @@ export const ARCADE_FRAME_POST = {
 } as const;
 
 /**
- * The plan rectangle the router keeps paths off — the body and the frame
- * posts' front together, building-local. The vestibule is inside it: the
+ * The plan rectangle the router keeps paths off — the body, the frame posts
+ * and the deck that stands out over them, building-local. The vestibule is inside it: the
  * door's own apron runs in to the inner doors on its own (`doorApronOf`), as
  * the Reptile House's runs up into the mouth.
  */
 export const ARCADE_KEEP_OFF = {
-  minX: -ARCADE_HALF_X,
-  maxX: ARCADE_HALF_X,
+  minX: -ARCADE_DECK_HALF_X,
+  maxX: ARCADE_DECK_HALF_X,
   minZ: ARCADE_BACK_Z,
-  maxZ: ARCADE_FRAME_FRONT_Z,
+  maxZ: ARCADE_DECK_FRONT_Z,
 } as const;
 
 // ---------------------------------------------------------------------------
