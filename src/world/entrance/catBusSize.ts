@@ -81,6 +81,8 @@ export const SEAT_WIDTH = CHILD_FOOTPRINT;
 export const AISLE_WIDTH = 0.8;
 /** A low cushion. Children sit **on** it — see {@link CAT_BUS_SEAT_Y}. */
 export const SEAT_PAD_HEIGHT = 0.3;
+/** How high a seat's back is over its cushion: under the head of a child who walks past it in the aisle, whose hair is wider than her shoulders. */
+export const SEAT_BACK_HEIGHT = 0.74;
 
 /**
  * The cabin floor, above the ground — a **low-floor bus**.
@@ -706,7 +708,7 @@ export const DOOR_HEIGHT = TALLEST_CHILD_HEIGHT + 0.2;
 export const DOOR_WIDTH = SEAT_WIDTH * 1.15;
 
 /** How far the door swings open, in radians, at `doorOpen = 1`. */
-export const DOOR_SWING = 2.85;
+export const DOOR_SWING = 2.93;
 
 /**
  * **Where the bus's body sits in its own local space** — hoisted to module
@@ -746,12 +748,27 @@ export const CAT_BUS_DOOR_DROP = {
   z: STEP_Z,
 } as const;
 
+/** Where a foot goes on the back paw, the step between the floor and the pavement. Measured off the drawn paw by `check:cat-bus`. */
+export const CAT_BUS_STEP = { x: -3.25, y: 0.62, z: -2.3 } as const;
+
 /** The back of the cabin, which the seat rows are counted from. */
 export const CABIN_BACK_Z = BODY_CENTRE_Z - CABIN_LENGTH / 2;
 
-/** Where a row of seats sits along the bus, and so where its window goes. */
-export function rowZ(row: number): number {
-  return CABIN_BACK_Z + ROW_END_MARGIN + SEAT_PITCH * (row + 0.5);
+/** The rows behind the doorway. The rest are in front of it. */
+const ROWS_BEHIND_DOOR = 2;
+
+/**
+ * **How far forward of the doorway the seats on its own side stand.** With them all
+ * {@link SEAT_PITCH} apart there was 0.68 m between the cushion behind the doorway
+ * and the seat back in front of it, and a child is 1.04 m across her hands and
+ * 1.1 m across a wheelchair, so everybody went out through a seat.
+ */
+const DOORWAY_ROOM = 0.42;
+
+/** Where a row of seats sits along the bus, and so where its window goes. `side` is -1 on the door's side and 1 across from it. */
+export function rowZ(row: number, side: -1 | 1): number {
+  const evenly = CABIN_BACK_Z + ROW_END_MARGIN + SEAT_PITCH * (row + 0.5);
+  return side < 0 && row >= ROWS_BEHIND_DOOR ? evenly + DOORWAY_ROOM : evenly;
 }
 
 /** The middle of the driver's seat, along the bus. */
@@ -764,7 +781,7 @@ export const WINDOW_LENGTH = SEAT_PITCH - PILLAR_Z * DETAIL;
 export const WINDOW_ROWS = {
   right: Array.from({ length: SEAT_ROWS }, (_, row) => row),
   left: Array.from({ length: SEAT_ROWS }, (_, row) => row).filter(
-    (row) => rowZ(row) + WINDOW_LENGTH / 2 < DOOR_Z || rowZ(row) - WINDOW_LENGTH / 2 > DOOR_Z + DOOR_WIDTH,
+    (row) => rowZ(row, -1) + WINDOW_LENGTH / 2 < DOOR_Z || rowZ(row, -1) - WINDOW_LENGTH / 2 > DOOR_Z + DOOR_WIDTH,
   ),
 } as const;
 

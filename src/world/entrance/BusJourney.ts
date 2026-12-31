@@ -927,17 +927,20 @@ export class BusJourney {
    */
   private aimTheInsideCamera(): void {
     const seats = this.bus.seats;
-    let front = -Infinity;
+    /** The front seat of each column: the ones on the door's side stand further forward. */
+    const fronts = [-Infinity, -Infinity];
     let back = Infinity;
     let cushion = 0;
     /** How far off the centre line a seat column sits — measured, not restated. */
     let column = 0;
     for (const seat of seats) {
-      front = Math.max(front, seat.position.z);
+      const across = seat.position.x < 0 ? 0 : 1;
+      fronts[across] = Math.max(fronts[across]!, seat.position.z);
       back = Math.min(back, seat.position.z);
       cushion = seat.position.y;
       column = Math.max(column, Math.abs(seat.position.x));
     }
+    const front = Math.max(...fronts);
 
     // **Behind the back row, in the gangway.** `AISLE_WIDTH` is 0.8 m and a
     // seated child's shoulders start 0.53 m off the centre line, so `x = 0` is

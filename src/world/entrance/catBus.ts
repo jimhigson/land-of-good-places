@@ -381,12 +381,13 @@ export function createCatBus(): CatBusHandle {
   });
   for (let row = 0; row < SEAT_ROWS; row += 1) {
     for (let column = 0; column < SEATS_PER_ROW; column += 1) {
-      const x = (column === 0 ? -1 : 1) * SEAT_OFFSET_X;
-      trim.push(seatAt(x, rowZ(row)));
+      const side = column === 0 ? -1 : 1;
+      const x = side * SEAT_OFFSET_X;
+      trim.push(seatAt(x, rowZ(row, side)));
       // Where a child goes: **on the cushion**, facing the front of the bus.
       const seat = new Group();
       seat.name = `cat-bus-seat-${seats.length}`;
-      seat.position.set(x, CAT_BUS_SEAT_Y, rowZ(row));
+      seat.position.set(x, CAT_BUS_SEAT_Y, rowZ(row, side));
       chassis.add(seat);
       seats.push(seat);
     }

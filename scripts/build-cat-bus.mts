@@ -41,6 +41,7 @@ import {
   NECK_Z,
   SEAT_PAD_HEIGHT,
   SEAT_PITCH,
+  SEAT_BACK_HEIGHT,
   SEAT_WIDTH,
   WALL_THICKNESS,
   WHEEL_RADIUS,
@@ -75,8 +76,8 @@ const constants = [
   `SILL = ${n(WINDOW_SILL_Y)}  # the bottom of every window`,
   `HEAD = ${n(WINDOW_HEAD_Y)}  # and the top`,
   `WINDOW_W = ${n(WINDOW_LENGTH)}`,
-  `ROWS_RIGHT = [${WINDOW_ROWS.right.map((row) => n(rowZ(row))).join(', ')}]  # a window for each row of seats`,
-  `ROWS_LEFT = [${WINDOW_ROWS.left.map((row) => n(rowZ(row))).join(', ')}]  # on the door's side`,
+  `ROWS_RIGHT = [${WINDOW_ROWS.right.map((row) => n(rowZ(row, 1))).join(', ')}]  # a window for each row of seats`,
+  `ROWS_LEFT = [${WINDOW_ROWS.left.map((row) => n(rowZ(row, -1))).join(', ')}]  # on the door's side`,
   `GLASS_X = ${n(GLASS_X)}`,
   `DOOR_MID = ${n(DOOR_Z + DOOR_WIDTH / 2)}`,
   `DOOR_W = ${n(DOOR_WIDTH)}`,
@@ -92,9 +93,9 @@ const constants = [
   `WHEEL_W = ${n(WHEEL_WIDTH)}`,
   `SEAT_W = ${n(SEAT_WIDTH * 0.86)}`,
   `SEAT_D = ${n(SEAT_PITCH * 0.62)}`,
-  `SEAT_BACK = ${n(WINDOW_SILL_Y - CAT_BUS_SEAT_Y - 0.01)}  # no higher than the sill`,
+  `SEAT_BACK = ${n(SEAT_BACK_HEIGHT)}`,
   `PAD = ${n(SEAT_PAD_HEIGHT)}`,
-  `SKIN_FACES = 7000`,
+  `SKIN_FACES = 5200`,
   `CREAM = ${srgb(PALETTE.pathEdge)}  # only for the studio render`,
   '',
 ].join('\n');
@@ -357,7 +358,7 @@ if (failures.length > 0) {
   process.exit(1);
 }
 writeGlb(glbPath);
-const quantize = spawnSync('python3', ['-c', 'import sys; from glb_quantize import quantize_glb; quantize_glb(sys.argv[1])', glbPath], { cwd: resolve(repo, 'art/blend'), encoding: 'utf8' });
+const quantize = spawnSync('python3', ['-c', 'import sys; from glb_quantize import quantize_glb; quantize_glb(sys.argv[1], grid=0.004, normal_grid=12)', glbPath], { cwd: resolve(repo, 'art/blend'), encoding: 'utf8' });
 process.stdout.write(quantize.stdout);
 process.stderr.write(quantize.stderr);
 if (quantize.status !== 0) process.exit(1);
