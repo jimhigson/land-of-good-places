@@ -52,7 +52,9 @@ import { ROAD_TILE_METRES } from '../src/world/entrance/road.ts';
 import {
   CAT_BUS_BODY_COLOUR,
   CAT_BUS_CABIN_CEILING_Y,
+  CAT_BUS_BODY_BOTTOM_Y,
   CAT_BUS_FLOOR_Y,
+  catBusPieceAt,
   CAT_BUS_LENGTH,
   CAT_BUS_ROOF_COLOUR,
   CAT_BUS_SEAT_COUNT,
@@ -720,7 +722,7 @@ if (busRoot) {
         inside.render(noDrawing, viewport.width, viewport.height);
         inside.camera.updateMatrixWorld(true);
 
-        const perSurface = new Map<Object3D, number>();
+        const perSurface = new Map<string, { hit: Intersection; count: number }>();
         const perKind = new Map<string, number>();
         /** Rays that found bare bus, per horizontal third: 0 is the bottom. */
         const bareInBand = [0, 0, 0];
@@ -746,8 +748,8 @@ if (busRoot) {
             const hits = sight
               .intersectObject(inside.scene, true)
               .filter((hit) => isDrawn(hit.object));
-            let landedOn: Object3D | null = null;
-            let throughGlass: Object3D | null = null;
+            let landedOn: Intersection | null = null;
+            let throughGlass: Intersection | null = null;
             for (const hit of hits) {
               if (seeThrough(hit.object)) {
                 // **A ray that crosses the glass is looking out of a window**,
@@ -756,12 +758,12 @@ if (busRoot) {
                 // and then scored the ray as *out of the bus*, which is why
                 // `describeInsideHit`'s `cat-bus-window` arm was unreachable
                 // and glazing has always measured exactly 0%.
-                if (!throughGlass && busPartOf(hit.object) === 'cat-bus-window') {
-                  throughGlass = hit.object;
+                if (!throughGlass && busPartOf(hit) === 'cat-bus-window') {
+                  throughGlass = hit;
                 }
                 continue;
               }
-              landedOn = hit.object;
+              landedOn = hit;
               break;
             }
             rays += 1;
@@ -779,13 +781,15 @@ if (busRoot) {
               bareInBand[band] = (bareInBand[band] ?? 0) + 1;
             }
             if (!surface) continue;
-            perSurface.set(surface, (perSurface.get(surface) ?? 0) + 1);
+            // One surface is one mesh, or one kind of part of a merged one.
+            const key = `${surface.object.uuid} ${busPartOf(surface)}`;
+            perSurface.set(key, { hit: surface, count: (perSurface.get(key)?.count ?? 0) + 1 });
           }
         }
 
-        const nameOf = (object: Object3D): string =>
-          object.name || `(unnamed ${(object as Mesh).geometry?.type ?? '?'})`;
-        for (const [object, count] of perSurface) {
+        const nameOf = (hit: Intersection): string =>
+          busPartOf(hit) || hit.object.name || `(unnamed ${(hit.object as Mesh).geometry?.type ?? '?'})`;
+        for (const { hit: object, count } of perSurface.values()) {
           const share = count / rays;
           if (share > seen.worstShare) {
             seen.worstShare = share;
@@ -1190,8 +1194,10 @@ function seeThrough(object: Object3D): boolean {
   return material?.transparent === true && (material.opacity ?? 1) < 0.9;
 }
 
-/** Which named part of the bus `object` belongs to, or '' for anything else. */
-function busPartOf(object: Object3D): string {
+/** Which named part of the bus a ray landed on, or '' for anything else. Her inside is one merged mesh whose parts keep their names. */
+function busPartOf({ object, faceIndex }: Intersection): string {
+  const piece = catBusPieceAt(object as Mesh, faceIndex ?? 0);
+  if (piece !== null) return `cat-bus-${piece}`;
   let at: Object3D | null = object;
   while (at) {
     if (at.name.startsWith('cat-bus-')) return at.name;
@@ -1200,30 +1206,22 @@ function busPartOf(object: Object3D): string {
   return '';
 }
 
-/** What a ray landing on `object` has found, in words a foul can use. */
-function describeInsideHit(object: Object3D, seats: readonly Object3D[]): string {
-  if (seats.some((seat) => isDescendant(object, seat))) return 'a child';
-  switch (busPartOf(object)) {
-    case 'cat-bus-cushion':
-    case 'cat-bus-backrest':
+/** What a ray has found, in words a foul can use. */
+function describeInsideHit(hit: Intersection, seats: readonly Object3D[]): string {
+  if (seats.some((seat) => isDescendant(hit.object, seat))) return 'a child';
+  switch (busPartOf(hit)) {
+    case 'cat-bus-seat':
       return 'a seat';
-    case 'cat-bus-floor-pan':
+    case 'cat-bus-floor':
       return 'the floor';
-    case 'cat-bus-aisle-paw':
-      return 'a paw print on the floor';
-    case 'cat-bus-grab-rail':
-      return 'a grab rail';
-    case 'cat-bus-ceiling-lamp':
-      return 'a ceiling lamp';
-    case 'cat-bus-pillar':
-      return 'a pillar';
     // Reached only by an **opaque** pane. A real one is see-through, and a ray
     // that crosses it is scored `out of a window` by the caller instead — so
     // this arm firing means the glass has stopped being glass.
     case 'cat-bus-window':
       return 'a solid pane where the glazing should be';
-    case 'cat-bus-shell-lower':
-    case 'cat-bus-shell-upper':
+    case 'cat-bus-lining':
+    case 'cat-bus-coat':
+    case 'cat-bus-door-panel':
     case 'cat-bus-face':
       return 'bare bodywork';
     case 'cat-bus-driver':
@@ -1558,12 +1556,11 @@ if (LANE_MAX_GRADIENT < Math.tan((3 * Math.PI) / 180)) {
      * bodywork's, and a part separated from it by clear air is a foul however
      * near the middle of the vehicle it is.
      *
-     * The bodywork is the two shell bands plus the cat's face, which really is
-     * the whole front of the bus — see `catBus.ts`. Everything else has to touch
+     * The bodywork is her skin: the coat and the head. Everything else has to touch
      * that.
      */
     const bodywork = new Box3();
-    for (const name of ['cat-bus-shell-lower', 'cat-bus-shell-upper', 'cat-bus-face']) {
+    for (const name of ['cat-bus-coat', 'cat-bus-face']) {
       const part = chassis.getObjectByName(name);
       if (part) bodywork.union(boxIn(part, toBus));
     }
@@ -1573,6 +1570,8 @@ if (LANE_MAX_GRADIENT < Math.tan((3 * Math.PI) / 180)) {
       const adrift: string[] = [];
       let worstGap = 0;
       for (const part of chassis.children) {
+        // A seat is an anchor with a child on it; what she sits on is the bus's own.
+        if (part.name.startsWith('cat-bus-seat-')) continue;
         const box = boxIn(part, toBus);
         if (box.isEmpty()) continue;
         // The clear air between this part and the bodywork, on whichever axis
@@ -1641,15 +1640,10 @@ if (LANE_MAX_GRADIENT < Math.tan((3 * Math.PI) / 180)) {
     if (panes === 0) {
       fouls.push('the bus has no transparent glazing at all — there is nothing to see the children through');
     } else {
-      // **The side, not the silhouette.** Measured between the two shell bands
-      // — the flat flank you actually look at — rather than off `bodywork`,
-      // which includes the cat's face sphere and its 0.14 m chin. Using that
-      // reported the sill at 48% "up the side" when it is 34% up the side of
-      // the bus, and a number quoted to Jim has to be the one he can see.
-      const lowerShell = chassis.getObjectByName('cat-bus-shell-lower');
-      const upperShell = chassis.getObjectByName('cat-bus-shell-upper');
-      const sideBottom = lowerShell ? boxIn(lowerShell, toBus).min.y : bodywork.min.y;
-      const sideTop = upperShell ? boxIn(upperShell, toBus).max.y : CAT_BUS_CABIN_CEILING_Y;
+      // **The side, not the silhouette**: her flank, which has no chin or ears.
+      const coat = chassis.getObjectByName('cat-bus-coat');
+      const sideBottom = CAT_BUS_BODY_BOTTOM_Y;
+      const sideTop = coat ? boxIn(coat, toBus).max.y : CAT_BUS_CABIN_CEILING_Y;
       const upTheSide = ((glass.min.y - sideBottom) / (sideTop - sideBottom)) * 100;
 
       // Two landmarks off the built, seated children — one for each way the

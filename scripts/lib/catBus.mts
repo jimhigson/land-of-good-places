@@ -11,7 +11,8 @@
  * the plan the attempt already solved).
  */
 import type { HeadlessPark } from '../park-harness.mts';
-import { Box3, InstancedMesh, Matrix4, Mesh, Object3D, Raycaster, Vector3 } from 'three';
+import { Box3, DoubleSide, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, Raycaster, Vector3 } from 'three';
+import { catBusCabin, catBusPanes } from './catBusPieces.mts';
 import {
   ARRIVAL_CONTROL_AT,
   ARRIVAL_DURATION,
@@ -35,6 +36,7 @@ import {
   CAT_BUS_DOOR_DROP,
   CAT_BUS_ROUTE_NUMBER,
   CAT_BUS_SEAT_COUNT,
+  WINDOW_ROWS,
   createCatBus,
 } from '../../src/world/entrance/catBus.ts';
 import { isBakedFaceMesh } from '../../src/art/style/faces.ts';
@@ -139,16 +141,13 @@ export async function catBus(
    * The bodywork meshes that carry the tiger-stripe map (#364).
    *
    * Listed by the names `catBus.ts` gives them rather than inferred, so a
-   * *fifth* mapped surface appearing on the bus — a face patch worn in front of
+   * *third* mapped surface appearing on the bus — a face patch worn in front of
    * it, say — is a failure here rather than something quietly absorbed into "the
    * striped bodywork".
    */
   const STRIPED = new Set([
-    'cat-bus-shell-lower',
-    'cat-bus-shell-upper',
-    'cat-bus-back-wall',
+    'cat-bus-coat',
     'cat-bus-door-panel',
-    'cat-bus-roof',
   ]);
 
   /** The words painted since this was last called, and by whom. */
@@ -319,42 +318,44 @@ export async function catBus(
     const bus = createCatBus();
     bus.root.updateMatrixWorld(true);
 
-    const glass: Object3D[] = [];
-    const opaque: Box3[] = [];
+    const panes: Vector3[] = [];
+    const opaque: Mesh[] = [];
     bus.root.traverse((object) => {
-      const mesh = object as { isMesh?: boolean; material?: { transparent?: boolean; opacity?: number; side?: number } };
-      if (!mesh.isMesh) return;
-      const material = mesh.material;
-      const seeThrough = material?.transparent === true && (material.opacity ?? 1) < 0.9;
-      if (seeThrough) {
-        glass.push(object);
-        return;
-      }
-      // BackSide meshes are outline shells, not bodywork.
-      if (material?.side === 1) return;
-      opaque.push(new Box3().setFromObject(object));
+      const mesh = object as Mesh;
+      if (!(mesh as Partial<Mesh>).isMesh) return;
+      const material = mesh.material as { transparent?: boolean; opacity?: number };
+      if (material.transparent === true && (material.opacity ?? 1) < 0.9) panes.push(...catBusPanes(mesh));
+      else opaque.push(mesh);
     });
+    // One for each row on her right, each row the door leaves on her left, and the door's own.
+    const wanted = WINDOW_ROWS.right.length + WINDOW_ROWS.left.length + 1;
+    check(panes.length === wanted, `the cat bus has ${panes.length} panes of glass, expected ${wanted}`);
 
-    check(glass.length > 0, 'the cat bus has no glazed windows at all');
-
+    // From the middle of each pane, a hand's length straight in towards the
+    // centre line, against the drawn triangles from both their sides: a wall
+    // looked at from behind is a wall all the same.
     let seeable = 0;
-    for (const pane of glass) {
-      const at = pane.getWorldPosition(new Vector3());
-      // Straight in along x, from just outside this pane towards the centre line.
-      const inward = at.x > 0 ? -1 : 1;
-      // Somewhere the cabin genuinely is: a hand's width past the glass.
-      const probe = new Vector3(at.x + inward * 0.45, at.y, at.z);
-      const blocked = opaque.some((box) => box.containsPoint(probe));
-      if (!blocked) seeable += 1;
+    const ray = new Raycaster();
+    const both = new MeshBasicMaterial({ side: DoubleSide });
+    const bodies = opaque.map((mesh) => {
+      const body = new Mesh(mesh.geometry, both);
+      body.matrixWorld.copy(mesh.matrixWorld);
+      return body;
+    });
+    for (const at of panes) {
+      ray.set(at, new Vector3(-Math.sign(at.x), 0, 0));
+      ray.far = 0.45;
+      if (ray.intersectObjects(bodies, false).length === 0) seeable += 1;
     }
+    both.dispose();
 
     check(
-      seeable === glass.length,
-      `${glass.length - seeable} of ${glass.length} cat bus windows have solid ` +
+      panes.length > 0 && seeable === panes.length,
+      `${panes.length - seeable} of ${panes.length} cat bus windows have solid ` +
         'bodywork immediately behind the glass — they are stickers on a closed ' +
         'box, and nobody can see the children through them',
     );
-    notes.push(`${seeable} of ${glass.length} windows have open cabin behind the glass`);
+    notes.push(`${seeable} of ${panes.length} windows have open cabin behind the glass`);
     bus.dispose();
   }
 
@@ -367,21 +368,12 @@ export async function catBus(
     const bus = createCatBus();
     bus.root.updateMatrixWorld(true);
 
-    // The cabin's own volume, from the two named shell bands. Named on purpose:
-    // an earlier version of this measurement guessed "the largest opaque mesh"
-    // and picked the cat's face, then cheerfully reported every child 10 m out of
-    // place. A measurement that identifies the wrong object is worse than none.
-    const shell = new Box3();
-    shell.makeEmpty();
-    let bands = 0;
-    bus.root.traverse((object) => {
-      if (object.name === 'cat-bus-shell-lower' || object.name === 'cat-bus-shell-upper') {
-        shell.expandByObject(object);
-        bands += 1;
-      }
-    });
-    check(bands === 2, `found ${bands} named cat bus shell bands, expected 2 — the check cannot measure the cabin`);
-    if (bands !== 2) {
+    // The cabin's own volume, from its lining and floor: the walls a child sees
+    // from her seat, found by the names the bus gives them. A measurement that
+    // identifies the wrong object is worse than none.
+    const shell = catBusCabin(bus.root);
+    check(!shell.isEmpty(), 'the cat bus has no lining and floor to be found by name — the check cannot measure the cabin');
+    if (shell.isEmpty()) {
       bus.dispose();
       return;
     }
