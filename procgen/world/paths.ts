@@ -6766,6 +6766,8 @@ const WAY_ROUND_CORNER = 6;
 const WAY_ROUND_OFF_STREET = 3;
 const WAY_ROUND_DOOR = 15;
 const NOT_ASKED = 2;
+/** Ways that would not stand before it asks for none with a long run off the street lines: they mostly fall for the same run. */
+const ENOUGH_FELL = 40;
 /** Lawn it leaves between its kerb and a plot, metres. */
 const WAY_ROUND_OFF_A_PLOT = 0.4;
 
@@ -6881,7 +6883,7 @@ function wayRoundToAnyRoute(
     cost[8 * start + way] = 0;
     heap.push(8 * start + way);
   }
-  while (heap.size > 0) {
+  while (heap.size > 0 && (fell < ENOUGH_FELL || !longOffStreet)) {
     const state = heap.pop();
     if (done[state]) continue;
     done[state] = 1;
