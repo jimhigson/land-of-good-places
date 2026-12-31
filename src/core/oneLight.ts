@@ -139,7 +139,7 @@ ${FIGURES}
 float oneFacing = 0.0, oneFlat = 0.0, oneWhole = 0.0;
 /** How deep in the sun's or the moon's shadow, and how strong that is at this hour. And whether a room's own light is all there is. */
 float oneShadow = 0.0, oneStrong = 0.0, oneRoom = 0.0;
-vec3 oneColour = vec3(0.0), oneBase = vec3(0.0), oneTook = vec3(0.0);
+vec3 oneColour = vec3(0.0), oneBase = vec3(0.0);
 const vec3 oneEye = vec3(0.2126, 0.7152, 0.0722);
 /** A shadow's soft edge made narrow, and the faint speckle on what the sun only grazes made none. */
 float oneShade(float open) { return smoothstep(0.12, 0.72, open); }
@@ -227,7 +227,6 @@ const SNAP = /* glsl */ `
   reflectedLight.directDiffuse += (oneBase - RECIPROCAL_PI * irradiance) * material.diffuseColor;
   shadowTook += all * material.diffuseColor * max(0.0, open - now);
 #endif
-  oneTook = shadowTook;
 }
 #endif
 `;
@@ -269,8 +268,6 @@ const LAMPS = /* glsl */ `
         lamp = vec4(lamp.rgb + ${LAMP_COLOUR} * gets * falls, lamp.w + gets * falls);
       }
     }
-    // What a shadow took of a lamp is a step less of it, or nothing: not light to be given back in part.
-    shadowTook = oneTook;
     more = max(more, vec3(0.0));
     float moving = dot(more, oneEye);
     moving = moving < 0.004 ? 0.0 : moving / (moving + ${MOVING_HALF.toFixed(2)});
