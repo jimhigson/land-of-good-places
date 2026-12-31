@@ -193,7 +193,7 @@ try {
   // The book, opened until nothing in it is new.
   const everNew = new Set<string>();
   let openings = 0;
-  for (; openings < finds.length + 2; openings += 1) {
+  for (; openings <= kept.length; openings += 1) {
     const left = await page.evaluate(() => Object.values((window as any).store.get().collection).filter((one: any) => one.fresh).map((one: any) => one.id as string));
     if (left.length === 0) break;
     await page.keyboard.press('KeyC');
@@ -212,7 +212,7 @@ try {
     await page.keyboard.press('KeyC');
     await page.waitForFunction(() => !(window as any).game.cuteODex.isOpen);
   }
-  expect(openings > 0 && openings <= finds.length, `all of it looked at in ${openings} goes`);
+  expect(openings > 0 && openings <= kept.length, `all of it looked at in ${openings} goes`);
   await page.evaluate(() => (window as any).game.saveSystem.flush());
   await page.reload();
   await ready();

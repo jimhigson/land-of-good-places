@@ -454,6 +454,12 @@ try {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
     if (device === 'pad') await page.addInitScript(FAKE_PAD);
+    // A press on its way when the scene ends is one after it, and may walk her off: it is not let in.
+    await page.addInitScript(() => {
+      for (const type of ['keydown', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click']) {
+        window.addEventListener(type, (event) => void ((globalThis as any).hammering && !(globalThis as any).game.invites.active && event.stopImmediatePropagation()), true);
+      }
+    });
     const what = `${source.ask} (${device}${device === 'touch' ? ', phone' : ''}${source.chair ? ', in her wheelchair' : ''})`;
     let beforeCounter: number | null = null;
     if (!(await ask(page, source, (zoom) => (beforeCounter = zoom)))) {
@@ -467,6 +473,7 @@ try {
     const shots = new Set<string>();
     const until = Date.now() + 90_000;
     let now = await state(page);
+    await page.evaluate(() => void ((globalThis as any).hammering = true));
     while (now.asking && Date.now() < until) {
       await hammer(page, device, go, width, height);
       go += 1;
@@ -476,7 +483,9 @@ try {
         await page.screenshot({ path: `${SHOTS}/${source.ask}-${device}-${now.phase}.png` });
       }
     }
-    await page.waitForTimeout(1200);
+    await page.waitForTimeout(200);
+    await page.evaluate(() => void ((globalThis as any).hammering = false));
+    await page.waitForTimeout(1000);
     const after = await state(page);
     const rest = await page.evaluate(() => {
       const g = (globalThis as any).game;
