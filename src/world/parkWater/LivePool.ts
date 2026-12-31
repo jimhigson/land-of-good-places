@@ -1,5 +1,5 @@
 import { Matrix3, Matrix4, Vector2, Vector3, type Camera, type Mesh, type MeshToonMaterial, type Object3D } from 'three';
-import { seesPool, type PoolView, type WaterMirror } from './mirror';
+import { MOST, seesPool, type PoolView, type WaterMirror } from './mirror';
 import type { SharedUniforms, WaterBody, WaterSurroundings } from './ParkWater';
 import { PoolWaves, STEEPEST, type PoolShape } from './waves';
 import { teachWater } from './waterShader';
@@ -50,8 +50,14 @@ export interface LivePoolPlan {
   readonly relief?: number;
   /** How much of what is over it shows however bright it is or steep the look, 0 to 1: more than the open air's own. */
   readonly gloss?: number;
-  /** Wide enough, and near enough to the eye, for a picture of twice the size. */
-  readonly sharp?: boolean;
+  /** Wide enough, and near enough to the eye, for a picture of so many times the size, each way. */
+  readonly sharp?: number;
+  /** The most things in it at once: a room's, whose crowd is known. */
+  readonly most?: number;
+  /** What it shows is this much deeper than what is there, as in dark ice: the colour it is seen through, and its contrast. What has a strong colour of its own keeps more of it. */
+  readonly deep?: { readonly tint: readonly [number, number, number]; readonly contrast: number };
+  /** The slow stir that never leaves it, against the open air's 1. */
+  readonly stir?: number;
   /** Large things to reflect too. */
   readonly also?: (object: Object3D) => boolean;
   /** What else stirs it, each frame that it is seen. */
@@ -80,7 +86,7 @@ export class LivePool implements WaterBody {
   constructor(plan: LivePoolPlan) {
     this.plan = plan;
     this.surface = plan.water;
-    this.mirrors = { frame: plan.frame, level: plan.level, view: this.view, sharp: plan.sharp ?? false, also: plan.also ?? (() => false) };
+    this.mirrors = { frame: plan.frame, level: plan.level, view: this.view, sharp: plan.sharp ?? 1, most: plan.most ?? MOST, also: plan.also ?? (() => false) };
     this.waves = new PoolWaves(plan.shape, plan.speed);
     const { shape } = plan;
     this.uniforms = {
@@ -102,8 +108,8 @@ export class LivePool implements WaterBody {
       varyings: 'varying vec2 vPool;',
       vertex: `vPool = ${plan.at};`,
       declare: `${DECLARE}${plan.flow ? flowing(plan.flow) : ''}`,
-      facing: FACING(plan.flow !== undefined),
-      reflect: REFLECT(spread, plan.lamplit ?? 1, plan.relief ?? 0, plan.gloss ?? 0),
+      facing: FACING(plan.flow !== undefined, plan.stir ?? 1),
+      reflect: REFLECT(spread, plan.lamplit ?? 1, plan.relief ?? 0, plan.gloss ?? 0, plan.deep),
     });
   }
 
@@ -224,10 +230,10 @@ vec2 poolRun(vec2 p) {
 `;
 
 /** Which way the water faces here: the ripples, and a slow stir that never quite leaves it. */
-const FACING = (flows: boolean): string => /* glsl */ `
+const FACING = (flows: boolean, stir: number): string => /* glsl */ `
 if (poolNow.x > 0.0) {
   poolSlope = (texture2D(poolWaves, vPool / (2.0 * poolSize.xz) + 0.5).rg * 255.0 - 128.0) * ${(STEEPEST / 127).toFixed(6)};
-  poolSlope += ${flows ? '0.03 * poolRun(vPool)' : '0.016 * vec2(sin(vPool.x * 2.3 + vPool.y * 1.1 + poolNow.z * 1.3), sin(vPool.y * 2.7 - vPool.x * 0.9 - poolNow.z * 1.1))'};
+  poolSlope += ${flows ? '0.03 * poolRun(vPool)' : `${(0.016 * stir).toFixed(4)} * vec2(sin(vPool.x * 2.3 + vPool.y * 1.1 + poolNow.z * 1.3), sin(vPool.y * 2.7 - vPool.x * 0.9 - poolNow.z * 1.1))`};
   poolSlope *= poolNow.x;
   poolFacing = normalize(poolTurn * vec3(-poolSlope.x, 1.0, -poolSlope.y));
   normal = normalize((viewMatrix * vec4(poolFacing, 0.0)).xyz);
@@ -239,7 +245,7 @@ if (poolNow.x > 0.0) {
  * the park's own camera has none and the whole of it would show one spot of
  * sky. The things by the pool go over the sky.
  */
-const REFLECT = (spread: number, lamplit: number, relief: number, gloss: number): string => /* glsl */ `
+const REFLECT = (spread: number, lamplit: number, relief: number, gloss: number, deep: LivePoolPlan['deep']): string => /* glsl */ `
 if (poolNow.x > 0.0) {
   vec3 poolAt = (poolFrame * vec4(vPool.x, poolSize.y, vPool.y, 1.0)).xyz;
   vec3 poolLook = -geometryViewDir * mat3(viewMatrix);
@@ -263,7 +269,8 @@ ${relief > 0 ? `  outgoingLight *= 1.0 + clamp(${relief.toFixed(2)} * dot(poolSl
     poolThing.a *= poolNow.y;
   }
   float poolShare = waterShare(poolLook, poolFacing, outgoingLight, poolThing.a);
-${gloss > 0 ? `  poolShare = mix(poolShare, 1.0, ${gloss.toFixed(2)});\n  diffuseColor.a = max(diffuseColor.a, poolShare * poolNow.x);\n` : ''}  outgoingLight = mix(outgoingLight, mix(poolSky, poolThing.rgb, poolThing.a), poolNow.x * poolShare);
+${gloss > 0 ? `  poolShare = mix(poolShare, 1.0, ${gloss.toFixed(2)});\n  diffuseColor.a = max(diffuseColor.a, poolShare * poolNow.x);\n` : ''}  vec3 poolOver = mix(poolSky, poolThing.rgb, poolThing.a);
+${deep ? `  float poolMost = max(poolOver.r, max(poolOver.g, poolOver.b));\n  float poolOwn = smoothstep(0.35, 0.6, 1.0 - min(poolOver.r, min(poolOver.g, poolOver.b)) / max(poolMost, 0.001)) * poolThing.a;\n  poolOver = mix(pow(max(poolOver, vec3(0.0)), vec3(${deep.contrast.toFixed(2)})) * vec3(${deep.tint.map((n) => n.toFixed(3)).join(', ')}), poolOver * vec3(0.8, 0.86, 0.94), poolOwn);\n` : ''}  outgoingLight = mix(outgoingLight, poolOver, poolNow.x * poolShare);
   outgoingLight += waterGlint(poolRay, length(poolSlope)) * poolNow.x;
 }
 `;
