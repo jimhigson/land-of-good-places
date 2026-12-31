@@ -302,9 +302,15 @@ import {
   PLANETARIUM_PORCH_HALF_X,
 } from '../../src/world/planetarium/dimensions.ts';
 import type { BulbPicture } from '../../src/world/BulbLight.ts';
+import type { DrawnPaths } from '../../src/world/pathGraph.ts';
+import { KERB_WIDTH } from '../../src/world/kerbSize.ts';
 import type { BuildingFrame } from '../../src/world/buildingFrame.ts';
 import { CASTLE_FLOORS } from '../../src/world/building/floors.ts';
 import type { LeavableBuilding, WayOut } from '../../src/world/wayOut.ts';
+
+/** The drawn layers a path is made of: its paving, the flat border and the bar its kerb stones stand on. */
+const PATH_LAYERS: readonly string[] = ['path-surface', 'path-kerb', 'kerb-strip'];
+const isPathLayer = (name: string): boolean => PATH_LAYERS.includes(name);
 
 /**
  * Half the track's width plus a little — `train/route.ts`'s own number.
@@ -1602,10 +1608,10 @@ function castleFrontDoorBand(facts: ParkFacts): PortalBand | null {
 const drawnPavingReachesEveryDoor: Invariant = (facts) => {
   const meshes: Mesh[] = [];
   facts.world.garden.group.traverse((object) => {
-    if (object instanceof Mesh && (object.name === 'path-surface' || object.name === 'path-kerb')) meshes.push(object);
+    if (object instanceof Mesh && isPathLayer(object.name)) meshes.push(object);
   });
-  if (meshes.length !== 2) {
-    return [`expected both drawn path layers, found ${meshes.length} — this invariant is measuring nothing`];
+  if (meshes.length !== PATH_LAYERS.length) {
+    return [`expected every drawn path layer, found ${meshes.length} — this invariant is measuring nothing`];
   }
   const raster = rasterisePaving(meshes);
   const gate = facts.pathNodes.find((node) => node.kind === 'gate');
@@ -1717,8 +1723,9 @@ const WALKABLE_PAVING_REACH = PLAYER_RADIUS + 0.5;
 function walkablePaving(facts: ParkFacts, meshes: readonly Mesh[], raster: PavingRaster): { readonly allowed: (k: number) => boolean; readonly decorativeTriangles: number } | string {
   const decorative = new Map<Mesh, Set<number>>();
   for (const mesh of meshes) {
-    const owners = mesh.userData['vertexOwners'];
-    const unwalked = mesh.userData['decorativeOwners'];
+    // The kerb stones' bar is no route's, and nothing of it is declared unwalked.
+    const owners = mesh.name === 'kerb-strip' ? new Int32Array(0) : mesh.userData['vertexOwners'];
+    const unwalked = mesh.name === 'kerb-strip' ? new Int32Array(0) : mesh.userData['decorativeOwners'];
     if (!(owners instanceof Int32Array) || !(unwalked instanceof Int32Array)) {
       return `the drawn ${mesh.name} carries no route owners — pathGraph.ts has changed and nothing can be attributed`;
     }
@@ -1726,7 +1733,7 @@ function walkablePaving(facts: ParkFacts, meshes: readonly Mesh[], raster: Pavin
   }
   let decorativeTriangles = 0;
   const declared = rasterisePaving(meshes, raster.cell, (mesh, vertex) => {
-    const keep = decorative.get(mesh)!.has((mesh.userData['vertexOwners'] as Int32Array)[vertex]!);
+    const keep = decorative.get(mesh)!.has((mesh.userData['vertexOwners'] as Int32Array | undefined)?.[vertex] ?? NaN);
     if (keep) decorativeTriangles += 1;
     return !keep;
   });
@@ -1766,9 +1773,9 @@ function walkablePaving(facts: ParkFacts, meshes: readonly Mesh[], raster: Pavin
 function drawnPathLayers(facts: ParkFacts): Mesh[] | string {
   const meshes: Mesh[] = [];
   facts.world.garden.group.traverse((object) => {
-    if (object instanceof Mesh && (object.name === 'path-surface' || object.name === 'path-kerb')) meshes.push(object);
+    if (object instanceof Mesh && isPathLayer(object.name)) meshes.push(object);
   });
-  return meshes.length === 2 ? meshes : `expected both drawn path layers, found ${meshes.length} — this measured nothing`;
+  return meshes.length === PATH_LAYERS.length ? meshes : `expected every drawn path layer, found ${meshes.length} — this measured nothing`;
 }
 
 /** Gathers flagged raster cells into places a few metres across, for one complaint each. */
@@ -2885,7 +2892,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   if (stations.length === 0) return ['the park has no railway station — this measured nothing'];
   const physics = facts.world.physics;
   physics.flush();
-  const paths = ['path-surface', 'path-kerb'].map((name) => facts.world.garden.group.getObjectByName(name) as Mesh);
+  const paths = PATH_LAYERS.map((name) => facts.world.garden.group.getObjectByName(name) as Mesh);
   // **The floor she walks on is the physics world's** (#891): the platform's
   // solid (`'station platform'`, the deck's and the stripe's boxes, built from
   // the drawn meshes), asked down the same world column the drawn top is read
@@ -2922,6 +2929,8 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     if (physics.infoOf(c)?.what === 'station bench') benchColliders.push(c);
   });
   let trainCovered = 0;
+  let kerbCovered = 0;
+  const kerbRuns = (facts.world.garden as unknown as { paths: DrawnPaths }).paths.runs;
   const ray = new Raycaster();
   // flat-ok: the walk sampler answers in a world column, so the drawn top is read down that same column
   const down = new Vector3(0, -1, 0);
@@ -3049,6 +3058,11 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
     let airAt: readonly [number, number] = [0, 0];
     for (const [x, z] of past) {
       const q = group.localToWorld(new Vector3(x, deckTopLocal, z));
+      // The way up on to a path's kerb is a hump wider than the stones (`check:kerb-stones`).
+      if (kerbRuns.some(({ points }) => points.some((p, i) => i > 0 && pointToSegment([q.x, q.z], [points[i - 1]!.x, points[i - 1]!.z], [p.x, p.z]) < KERB_WIDTH * 2))) {
+        kerbCovered += 1;
+        continue;
+      }
       if (underTheTrain(q.x, q.y, q.z)) {
         trainCovered += 1;
         continue;
@@ -3189,7 +3203,7 @@ const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   }
   process.stderr.write(
     `  stationPlatformsAreWalkedWhereTheyAreDrawn: seed ${facts.seed}, ${stations.length} station(s): ` +
-      `${deckSamples} places on the decks (worst ${worstDeck.toFixed(3)} m off the drawn top; ${trainCovered} more under the train standing there, not asked), ` +
+      `${deckSamples} places on the decks (worst ${worstDeck.toFixed(3)} m off the drawn top; ${trainCovered} more under the train standing there, not asked; ${kerbCovered} at a path's kerb, nor they), ` +
       `${edgeSamples} past their edges, ${seatSamples} on the drawn seats and ${solidSamples} on their solids ` +
       `(seat drawn ${designed.map((d) => d.toFixed(3)).join('/') || 'nowhere'} m over the deck; worst ${worstSeat.toFixed(3)} m out drawn, ` +
       `${worstSolid.toFixed(3)} m out on the solid${seatless ? `, and ${seatless} place(s) on a solid with no seat drawn over them at all` : ''})\n`,
@@ -9589,7 +9603,8 @@ const noPathGoesUnderTheGround: Invariant = (facts) => {
   scene.traverseVisible((object) => {
     if (!(object instanceof Mesh)) return;
     if (/^path-(surface|kerb)$|^entrance-gateway-path/.test(object.name)) paths.push(object);
-    else if (([object.material].flat() as Material[]).some((material) => noInkOf(material) === 'ground')) grounds.push(object);
+    // Its kerb stones lie over its edge.
+    else if (!object.name.startsWith('kerb-') && ([object.material].flat() as Material[]).some((material) => noInkOf(material) === 'ground')) grounds.push(object);
   });
   if (paths.length < 3 || !grounds.some((ground) => ground.name === 'terrain')) {
     return [`found ${paths.length} path meshes and ${grounds.length} grounds: this measures nothing until it knows the park's own by name`];
@@ -9950,7 +9965,7 @@ const LAWN_ONE_WAY = Math.PI / 4;
 const noLawnShowsThroughThePaving: Invariant = (facts) => {
   const triangles: [number, number, number, number, number, number][] = [];
   facts.world.garden.group.traverse((object) => {
-    if (!(object instanceof Mesh) || (object.name !== 'path-surface' && object.name !== 'path-kerb')) return;
+    if (!(object instanceof Mesh) || !isPathLayer(object.name)) return;
     const position = object.geometry.getAttribute('position');
     const index = object.geometry.getIndex();
     const count = index ? index.count : position.count;
@@ -10299,9 +10314,9 @@ const noDrawnPavingStandsUpAsASheet: Invariant = (facts) => {
   const layers: { name: string; mesh: Mesh }[] = [];
   facts.world.garden.group.traverse((object) => {
     if (!(object instanceof Mesh)) return;
-    if (object.name === 'path-surface' || object.name === 'path-kerb') layers.push({ name: object.name, mesh: object });
+    if (isPathLayer(object.name)) layers.push({ name: object.name, mesh: object });
   });
-  if (layers.length !== 2) {
+  if (layers.length !== PATH_LAYERS.length) {
     complaints.push(
       `expected both drawn path layers to measure, found ${layers.length} ` +
         `(${layers.map((l) => l.name).join(', ') || 'none'}) — this invariant is measuring nothing`,

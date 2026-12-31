@@ -29,6 +29,7 @@ import { PATH_GRAPH, type DrawnPaths } from '../src/world/pathGraph.ts';
 import { bridgePavingHeightAt } from '../src/world/train/bridges.ts';
 import { kerbAt, kerbHeight } from '../src/world/kerbStones.ts';
 import { KERB_WIDTH } from '../src/world/kerbSize.ts';
+import { PLAYER_RADIUS } from '../src/core/constants.ts';
 import type { KerbNear } from '../src/world/kerbNear.ts';
 import type { KerbRun } from '../src/world/kerbLine.ts';
 import { NPC_RADIUS, NPC_WALK_SPEED } from '../src/entities/npc/NpcCharacter.ts';
@@ -124,7 +125,8 @@ if (least.by < 0.01) problems.push(`the bar is within ${(least.by * 100).toFixed
 for (const { x, z } of along(0.5)) {
   if (bridgePavingHeightAt(world.train.bridges, x, z) !== null) problems.push(`kerb on a bridge at ${place(x, z)}`);
   for (const crossing of world.train.crossings) if (Math.hypot(x - crossing.x, z - crossing.z) < crossing.pathHalfWidth) problems.push(`kerb across the railway at ${place(x, z)}`);
-  for (const node of PATH_GRAPH.nodes) if (node.kind !== 'plaza' && Math.hypot(x - node.x, z - node.z) < 0.9) problems.push(`kerb at a ${node.kind}'s stand spot ${place(x, z)}`);
+  // She stands there, off the way up on to it.
+  for (const node of PATH_GRAPH.nodes) if (node.kind !== 'plaza' && Math.hypot(x - node.x, z - node.z) < PLAYER_RADIUS + 0.1) problems.push(`kerb ${Math.hypot(x - node.x, z - node.z).toFixed(2)} m from a ${node.kind}'s stand spot ${place(x, z)}`);
 }
 
 // Everybody over it.

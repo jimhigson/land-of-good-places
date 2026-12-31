@@ -6,7 +6,7 @@ import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import { CULLS_ITSELF } from './cullSquares';
 import type { KerbRun } from './kerbLine';
 import { KERB_BASE, KERB_GAP, KERB_STONE, KERB_TOP, KERB_WIDTH } from './kerbSize';
-import { kerbAt, kerbHeight, kerbStoneMaterial, stonesOf, type KerbStone } from './kerbStones';
+import { JOINT_SHADE, kerbAt, kerbHeight, kerbStoneMaterial, STONE_SHADES, stonesOf, type KerbStone } from './kerbStones';
 import { terrainHeight, terrainNormal } from './terrain';
 
 /** The stones as modelled (`art/sculta/kerb_stones.sculta`): the park opens without them, and has the bar (`kerbStones.ts`) until they come. */
@@ -86,12 +86,14 @@ function laidStones(stones: readonly KerbStone[], shapes: readonly Shape[]): Mes
   const count = stones.reduce((sum, stone) => sum + shapeOf(stone).at.length / 3, 0);
   const position = new Float32Array(count * 3);
   const normal = new Float32Array(count * 3);
+  const colour = new Float32Array(count * 3);
   const index: number[] = [];
   const up = new Vector3();
   let first = 0;
   for (const stone of stones) {
     const { run, from, to } = stone;
     const shape = shapeOf(stone);
+    const shade = STONE_SHADES[stone.number % STONE_SHADES.length]!;
     const [start, end] = [from + KERB_GAP / 2, to - KERB_GAP / 2];
     const ends = [kerbAt(run, start), kerbAt(run, (start + end) / 2), kerbAt(run, end)] as const;
     // The lawn at its two sides, at each end.
@@ -120,6 +122,7 @@ function laidStones(stones: readonly KerbStone[], shapes: readonly Shape[]): Mes
       const long = Math.hypot(at.outX, at.outZ) || 1;
       const [ox, oz] = [at.outX / long, at.outZ / long];
       const [n0, n1, n2] = [shape.normal[i * 3]!, shape.normal[i * 3 + 1]!, shape.normal[i * 3 + 2]!];
+      (Math.abs(n0) > 0.7 ? JOINT_SHADE : shade).toArray(colour, row);
       up.toArray(normal, row);
       normal[row] = normal[row]! * n1 - oz * n0 + ox * n2;
       normal[row + 1] = normal[row + 1]! * n1;
@@ -131,6 +134,7 @@ function laidStones(stones: readonly KerbStone[], shapes: readonly Shape[]): Mes
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(position, 3));
   geometry.setAttribute('normal', new BufferAttribute(normal, 3));
+  geometry.setAttribute('color', new BufferAttribute(colour, 3));
   geometry.setIndex(index);
   geometry.computeBoundingSphere();
   const mesh = new Mesh(geometry, kerbStoneMaterial());

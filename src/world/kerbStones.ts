@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Mesh, type MeshToonMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Mesh, type MeshToonMaterial } from 'three';
 import { toonMaterial } from '../art/style/materials';
 import { PATH_SURFACE_LIFT } from '../core/constants';
 import { smoothstep } from '../core/mathUtils';
@@ -71,10 +71,24 @@ export function kerbAt({ points }: KerbRun, along: number): Pick<KerbPoint, 'x' 
   return { x: mix(a.x, b.x), z: mix(a.z, b.z), outX: mix(a.outX, b.outX), outZ: mix(a.outZ, b.outZ) };
 }
 
+/** So much of the way from the path's border to its sand. */
+const shade = (sand: number, of: number = PALETTE.pathSand): Color => new Color(PALETTE.pathEdge).lerp(new Color(of), sand);
+/** The shades the stones are laid in, by turns, all between the path's own two. */
+const SANDY = [0, 0.55, 0.2, 0.8] as const;
+export const STONE_SHADES: readonly Color[] = SANDY.map((sand) => shade(sand));
+/** The sides of a joint. */
+export const JOINT_SHADE = shade(1, PALETTE.pathSandDark);
+/** The bar's: the stones' mean, so the kerb far away and near are one colour. */
+const BAR_SHADE = shade(SANDY.reduce<number>((sum, sand) => sum + sand, 0) / SANDY.length);
+
 let material: MeshToonMaterial | null = null;
-/** What the bar and the stones are both made of: one plain colour, so a joint is a real gap and nothing thin is painted to flicker far away. */
+/** What the bar and the stones are both made of. No picture on it: a joint is a real gap, and nothing thin is painted to flicker far away. */
 export function kerbStoneMaterial(): MeshToonMaterial {
-  return (material ??= linedPath(toonMaterial(PALETTE.pathEdge), 'kerb'));
+  if (!material) {
+    material = linedPath(toonMaterial(0xffffff), 'kerb');
+    material.vertexColors = true;
+  }
+  return material;
 }
 
 /** Corners across the kerb: how far out, as a share of its width, and how far up. */
@@ -173,6 +187,9 @@ export function kerbStrip(runs: readonly KerbRun[]): Mesh<BufferGeometry, MeshTo
     return [[-foot / KERB_WIDTH, LEDGE], [0.006 / KERB_WIDTH, LEDGE], [2 * inside, top], [1 - 2 * inside, top], [1 - inside, -0.06]];
   }, true);
   geometry.computeVertexNormals();
+  const colour = new Float32Array(geometry.getAttribute('position').count * 3);
+  for (let i = 0; i < colour.length; i += 3) BAR_SHADE.toArray(colour, i);
+  geometry.setAttribute('color', new BufferAttribute(colour, 3));
   const mesh = new Mesh(geometry, kerbStoneMaterial());
   mesh.name = 'kerb-strip';
   mesh.receiveShadow = true;
