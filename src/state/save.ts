@@ -715,6 +715,8 @@ function readCuteThing(value: unknown, key: string): CuteThing | null {
     // so this only has to be a legal word.
     placement: readMember(value['placement'], CUTE_PLACEMENTS) ?? 'shelf',
     discovered: readBoolean(value['discovered']) ?? true,
+    // Left out of every save before 31 Dec 2026: nothing in those is new.
+    ...(value['fresh'] === true ? { fresh: true as const } : {}),
   };
 }
 

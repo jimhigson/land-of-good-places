@@ -93,8 +93,7 @@ import { MiniGameHost } from './minigames';
 import { createRideHud, type RideHud } from './minigames/ferrisWheel/hud';
 import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
-import { selfieTaken } from './selfie/redSelfie';
-import { gameStore, type ClothesChoice } from './state';
+import { gameStore, selfieTaken, type SelfieBeing, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
 import { inkPassOf, renderInked } from './core/inkPass';
 import { shutIn } from './core/shutIn';
@@ -266,7 +265,7 @@ const LATE_WORK_MS = 1.5;
 
 /**
  * Every pad button's action but `interact` (that one reaches the Cute-o-dex
- * through `InteractRouter`): any of them sends a just-collected thing home.
+ * through `InteractRouter`): any of them puts back a thing she is looking at.
  */
 const REVEAL_PRESSES: readonly InteractFreeAction[] = Object.values(GAMEPAD_ACTION_BINDINGS).filter(
   (action): action is InteractFreeAction => action !== 'interact',
@@ -337,13 +336,10 @@ interface SelfieRide {
   readonly kind: import('./selfie/rideSeat').RideKind;
   readonly settle?: (on: boolean) => void;
   /** The show going on over her head. */
-  readonly sky?: Pick<import('./world/fireworks/FireworksShow').FireworksShow, 'makeRoomFor' | 'showSparks'>;
+  readonly sky?: Pick<import('./world/fireworks/FireworksShow').FireworksShow, 'makeRoomFor'>;
 }
 
-const skyBehindHer = (show: NonNullable<SelfieRide['sky']>): Pick<import('./selfie/rideSeat').RideSeat, 'settled' | 'sky'> => ({
-  settled: (lens) => show.makeRoomFor(lens),
-  sky: (shown) => show.showSparks(shown),
-});
+const skyBehindHer = (show: NonNullable<SelfieRide['sky']>): Pick<import('./selfie/rideSeat').RideSeat, 'settled'> => ({ settled: (lens) => show.makeRoomFor(lens) });
 
 /** Her selfie camera (#1072), fetched the first time she takes one. */
 const SELFIE = chunkPart<typeof import('./selfie/Selfie')>('selfie', 'src/selfie/Selfie.ts', () => import('./selfie/Selfie'));
@@ -844,7 +840,6 @@ export class Game {
       clear: () => this.parade.stageClear && this.world.npcs.stageClear && this.world.wildPets.every((wild) => wild.stageClear),
       people: () => this.world.npcs.standingStill(),
       ignore: comesAndGoes,
-      card: () => (this.cuteODex.isOpen ? 'up' : this.cuteODex.revealsLeft ? 'waiting' : 'none'),
       welcome: (uid, at, facing) => this.parade.welcome(uid, at, facing),
       save: () => this.saveSystem.flush(),
     };
@@ -1060,7 +1055,7 @@ export class Game {
       // `parkMap` is built further down; the closure only runs once play has
       // started.
       // While the mouse looks round, it points at nothing.
-      ignores: (target) => mouseLook.looking || this.parkMap.holds(target) || this.invites.holds || this.selfie !== null,
+      ignores: (target) => mouseLook.looking || this.parkMap.holds(target) || this.invites.active || this.selfie !== null,
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts
@@ -1447,7 +1442,7 @@ export class Game {
           {
             // A pet is being asked to join her: the press is for nothing.
             name: 'petInvite',
-            active: () => this.invites.holds,
+            active: () => this.invites.active,
             run: () => {},
           },
           {
@@ -2326,7 +2321,7 @@ export class Game {
       at: [x, y, z].map((metres) => Math.round(metres * 10) / 10),
       riding: this.player.riding,
       miniGame: this.miniGames.active,
-      dex: this.cuteODex.revealing ? 'reveal' : this.cuteODex.isOpen,
+      dex: this.cuteODex.viewing ? 'up front' : this.cuteODex.isOpen,
       book: this.bookReader.isOpen,
       map: this.parkMap.isOpen,
       selfie: this.selfie !== null,
@@ -2524,7 +2519,7 @@ export class Game {
       this.selfie !== null ||
       this.shirtDrawing !== null ||
       this.miniGames.frozen ||
-      this.invites.holds ||
+      this.invites.active ||
       this.boothTalk?.holds === true
     );
   }
@@ -2563,10 +2558,10 @@ export class Game {
           ui: this.selfieHost,
           home: () => (inGame && this.miniGames.selfie ? asPerspective(inGame.camera, inGame.subject.position, this.engine.aspect) : (this.cameraOverride ?? this.camera.camera)),
           aspect: () => this.engine.aspect,
-          picture: (camera, width, height, exposure) => this.picture(camera, width, height, exposure),
+          picture: (...how) => this.picture(...how),
           skin: () => gameStore.get().player.skinColour,
           night: () => !inGame && !this.world.playerInAnyInterior && this.world.dayNight.isNight,
-          taken: (sky) => selfieTaken(inGame ? null : this.player.eating.spicy, sky),
+          taken: (seen) => selfieTaken({ on: ride?.kind ?? null, being: inGame ? [] : this.selfieBeing(), seen }),
           finished: () => {
             this.selfie = null;
           },
@@ -2576,6 +2571,16 @@ export class Game {
       (error: unknown) => console.error('Land of Good Places: the selfie camera did not load', error),
     );
     return true;
+  }
+
+  /** How she and the park are, for the selfies that are of that. */
+  private selfieBeing(): SelfieBeing[] {
+    const { dayNight, weather, playerInAnyInterior: inside } = this.world;
+    const being: SelfieBeing[] = [];
+    if (this.player.eating.spicy?.isRed) being.push('red');
+    if (!inside && dayNight.spaceFactor > 0.6) being.push('up in space');
+    else if (!inside && Math.max(weather.mix.lying, weather.mix.snow) > 0.5) being.push('in the snow');
+    return being;
   }
 
   /** `?selfie=1` on a ride's link: she holds the phone up by herself, `after` seconds from when there first could be one. */
@@ -2685,8 +2690,9 @@ export class Game {
   }
 
   /** The park through `camera`, this once, as a picture of its own `width` by `height` pixels, `exposure` times as bright. */
-  private picture(camera: PerspectiveCamera, width: number, height: number, exposure: number): HTMLCanvasElement {
+  private picture(camera: PerspectiveCamera, width: number, height: number, exposure: number, sameShadows = false): HTMLCanvasElement {
     const { renderer } = this.engine;
+    const { autoUpdate } = renderer.shadowMap;
     const screen = renderer.getSize(new Vector2());
     const ratio = renderer.getPixelRatio();
     const before = this.picturing;
@@ -2700,6 +2706,7 @@ export class Game {
     renderer.setDrawingBufferSize(width, height, 1);
     const usual = renderer.toneMappingExposure;
     renderer.toneMappingExposure = usual * exposure;
+    if (sameShadows) renderer.shadowMap.autoUpdate = false;
     try {
       this.sky.setAspect(width / height);
       this.sky.setPicture(1, 1);
@@ -2707,6 +2714,7 @@ export class Game {
       this.draw(this.miniGames.hidesPark ? camera : this.noteView());
       canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0, width, height);
     } finally {
+      renderer.shadowMap.autoUpdate = autoUpdate;
       renderer.toneMappingExposure = usual;
       renderer.setDrawingBufferSize(screen.x, screen.y, ratio);
       this.sky.setAspect(this.engine.aspect);
@@ -2740,18 +2748,13 @@ export class Game {
         },
       },
       {
-        // Something just collected is on screen, big: **any** button sends it
-        // into its space, and never closes the book under it. Up front for a
-        // look, A uses it (the others, B included, put it back).
+        // One of her things is up front in the book for a look: A uses it, and
+        // any other button puts it back and never closes the book under it.
         name: 'dexReveal',
         control: (input) => {
-          if (!this.cuteODex.revealing) return false;
-          // Perhaps a new companion: its picture for the action button is made
-          // now, with the park held still, never as she walks.
-          queueIconWarm(companionThings());
-          warmIcons(4);
-          if (this.cuteODex.viewing && input.justPressed('jump')) this.cuteODex.pressChosen();
-          else if (REVEAL_PRESSES.some((action) => input.justPressed(action))) this.cuteODex.revealPress();
+          if (!this.cuteODex.viewing) return false;
+          if (input.justPressed('jump')) this.cuteODex.pressChosen();
+          else if (REVEAL_PRESSES.some((action) => input.justPressed(action))) this.cuteODex.putBack();
           return true;
         },
       },
@@ -2861,36 +2864,6 @@ export class Game {
     if (this.world.train.isRiding) return this.world.train;
     if (this.world.ferrisWheel.isRiding) return this.world.ferrisWheel;
     return null;
-  }
-
-  /**
-   * May the Cute-o-dex open now to show off something just collected? Not over
-   * anything that has the screen or has her — a book, the map, a curtain game,
-   * an iris, a ride, the owl's glance, an egg still hatching or a treat being
-   * eaten, a celebration, a grown-up's pause. **A shop panel does not stop
-   * it**: the book opens over the shop, so the thing is shown the moment it
-   * is bought, and closing the book puts her back at the counter.
-   */
-  private revealMayShow(): boolean {
-    return !(
-      // Not before the pet has said yes.
-      !this.invites.cardMayShow ||
-      this.shirtDrawing !== null ||
-      this.selfie !== null ||
-      this.whatsNew.isOpen ||
-      this.bookReader.isOpen ||
-      this.parkMap.isOpen ||
-      this.bookGlance.active ||
-      this.world.reptileHouse.babyCloseup.active ||
-      this.miniGames.active ||
-      this.transitions.wiping ||
-      this.player.riding ||
-      this.shopping.busy ||
-      this.cuteODex.prizeShowing() ||
-      // Paused by something else — the pause menu, a stall's own panel. The
-      // shop's pause and the book's own are the two it may open over.
-      (gameStore.get().paused && !this.shopping.uiOpen && !this.cuteODex.isOpen)
-    );
   }
 
   /**
@@ -3639,9 +3612,9 @@ export class Game {
     this.input.update();
     this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
-    if (this.invites.holds) this.input.swallow();
+    if (this.invites.active) this.input.swallow();
     // …nor are the buttons on the screen, by a tap or by the keyboard.
-    if (this.uiRoot.inert !== this.invites.holds) this.uiRoot.inert = this.invites.holds;
+    if (this.uiRoot.inert !== this.invites.active) this.uiRoot.inert = this.invites.active;
     this.warmNavigation();
     // A found baby snake is having its close-up: it has her, and any press
     // sends the camera home (`reptileHouse/babyCloseup.ts`).
@@ -3700,11 +3673,17 @@ export class Game {
       this.cuteODex.celebrate(KEEB_KERB_PRIZE_COPY, [prize]);
       playSurpriseChime();
     }
-    // Something she just collected, shown off big in the Cute-o-dex (Jim, 16
-    // Dec 2026) — at once if she is on her own two feet or at a shop counter,
-    // otherwise the moment whatever has her lets go. The queue keeps them all.
-    if (this.cuteODex.revealWaiting && this.revealMayShow()) this.cuteODex.showNextReveal();
-    else if (this.cuteODex.againWaiting && !this.cuteODex.isOpen && this.revealMayShow()) this.cuteODex.flyAgain();
+    // Perhaps a new companion: its pictures for the buttons are made while she
+    // is asking it or it hatches, never as she walks.
+    const hatching = this.world.building.shops.openStall?.busy === true;
+    if (hatching || this.invites.active) {
+      queueIconWarm(companionThings());
+      warmIcons(4);
+    }
+    // What she just collected flies to the Cute-o-dex's button, and nothing
+    // stops for it (Jim, 31 Dec 2026): at once, or as soon as the button is on
+    // the screen with nothing over it. Not before an egg has hatched.
+    if (this.cuteODex.flightWaiting && !this.panelIsOpen() && !gameStore.get().paused && !this.transitions.wiping && !hatching) this.cuteODex.fly();
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 

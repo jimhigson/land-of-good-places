@@ -7,6 +7,8 @@ import { besideLine } from '../core/besideLine';
 import { KID_HEAD_HEIGHT } from '../art/models/kid';
 import { SWINGS, type Ball, type Swing } from './clearSwing';
 import type { InputSystem } from '../core/input/InputSystem';
+import { selfiesToLookFor } from '../state';
+import { besideHer, sightsNear, whatShows } from './inPhoto';
 import type { ParadeMember } from '../entities/parade/ParadeMember';
 import type { Physics } from '../physics/Physics';
 import { upFor } from '../world/up';
@@ -17,7 +19,7 @@ import { phoneHand, reachForPhone } from './phoneArm';
 import { KeptView, outOfHerEyes, SeatFrame, seenFromHerEyes, type RideSeat, type SelfieSubject } from './rideSeat';
 import { luminance, PhoneLight, photoLight } from './phoneLight';
 import { PhotoPrint } from './PhotoPrint';
-import { betweenBands, PHOTO_ASPECT, PHOTO_HEIGHT, PHOTO_WIDTH } from './photoShape';
+import { betweenBands, HALF_FRAME, PHOTO_ASPECT, PHOTO_HEIGHT, PHOTO_WIDTH } from './photoShape';
 import { selfieFileName } from './savePhoto';
 
 /**
@@ -65,8 +67,6 @@ const ELSEWHERE = 3;
 const GO_HOME = 1.15;
 const PETS_DOWN = 0.3;
 
-/** Half the picture's height at her face, metres. */
-const HALF_FRAME = 1.36;
 /** From her face to the lens, as far as there is room for: what her arm reaches (`phoneArm.ts`). */
 const REACHES = [1.25, 1.05] as const;
 /** The middle of her face over the middle of her head's own joint, metres. */
@@ -79,6 +79,9 @@ const AIM_DOWN = 0.2;
 const PETS_AT = 0.62;
 /** Everything this far in front of her is drawn, metres, however far off the lens is. */
 const NEAR_HER = 2.4;
+/** What a sight beside her is worth in a view of her, and how far she turns for one, degrees. */
+const WORTH = 2.5;
+const TURNS_FOR_A_SIGHT = 60;
 /** Clear air the lens and the pets need. */
 const CLEAR = 0.3;
 
@@ -159,14 +162,14 @@ export interface SelfieHost {
   home(): PerspectiveCamera;
   /** The screen's own shape. */
   aspect(): number;
-  /** The park drawn through `camera` at this size, once, as a picture of its own, `exposure` times as bright. */
-  picture(camera: PerspectiveCamera, width: number, height: number, exposure: number): HTMLCanvasElement;
+  /** The park drawn through `camera` at this size, once, as a picture of its own, `exposure` times as bright; `sameShadows`: with those of the last one. */
+  picture(camera: PerspectiveCamera, width: number, height: number, exposure: number, sameShadows?: boolean): HTMLCanvasElement;
   /** Her skin's own colour. */
   skin(): number;
   /** Outside, and night by the game's own clock. */
   night(): boolean;
-  /** There is a photo of her; `sky`: with what {@link RideSeat.sky} shows in it. */
-  taken(sky: boolean): void;
+  /** There is a photo of her, and `seen` are the selfies it is by what shows in it (`selfiesToLookFor`). */
+  taken(seen: readonly string[]): void;
   /** Everything is as it was. */
   finished(): void;
 }
@@ -541,6 +544,7 @@ export class Selfie {
     const to = new Vector3();
     const views: View[] = [];
     const others = this.host.others();
+    const sights = sightsNear(sceneOf(player.group), this.face);
     for (const reach of REACHES) {
       for (let step = 0; step < 18; step += 1) {
         const turn = (step % 2 === 0 ? 1 : -1) * Math.ceil(step / 2) * 20;
@@ -553,6 +557,8 @@ export class Selfie {
         // Leaves over the lens are not solid, and hide her as well.
         if (hiding.some(({ at, radius }) => besideLine(at, from, to) < radius)) score -= 6;
         for (const { feet } of others) score -= inTheWay(to.copy(feet).sub(this.face), way, side, reach);
+        // Something she may want in it, beside her and not behind her head: worth a small turn.
+        if (Math.abs(turn) <= TURNS_FOR_A_SIGHT) for (const sight of sights) score += WORTH * besideHer(sight, this.face, way, side, reach);
         for (const x of [-1, 1]) {
           for (const down of [0, 0.75]) {
             if (clear(from.copy(this.face).addScaledVector(way, reach), to.copy(this.face).addScaledVector(way, reach * (1 - PETS_AT)).addScaledVector(side, x * 0.8).addScaledVector(this.up, -down))) score += 1;
@@ -779,15 +785,10 @@ export class Selfie {
     playShutter();
     this.shapeLens(PHOTO_ASPECT);
     // A small picture first, to see what light there is on her but the phone's own.
-    const look = (): HTMLCanvasElement => this.light.without(() => this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1));
+    const look = (sameShadows = false): HTMLCanvasElement => this.light.without(() => this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1, sameShadows));
     const small = look();
     const { flash, exposure } = photoLight(faceLight(small), new Color(this.host.skin()), this.host.night());
-    let sky = false;
-    if (this.seat?.sky) {
-      this.seat.sky(false);
-      sky = shareThatDiffers(small, look()) > ENOUGH_SKY;
-      this.seat.sky(true);
-    }
+    const seen = whatShows(sceneOf(this.host.player.group), small, () => look(true), selfiesToLookFor());
     const photo = (): HTMLCanvasElement => this.host.picture(this.lens, PHOTO_WIDTH, PHOTO_HEIGHT, exposure);
     if (flash) this.light.fire();
     this.shine(0);
@@ -803,7 +804,7 @@ export class Selfie {
           return;
         }
         const file = new File([blob], selfieFileName(new Date()), { type: 'image/jpeg' });
-        this.host.taken(sky);
+        this.host.taken(seen);
         const show = (): void => {
           this.making = false;
           this.print = new PhotoPrint(this.host.ui, file, () => this.goHome());
@@ -833,19 +834,6 @@ function sceneOf(object: Object3D): Object3D {
   let top = object;
   while (top.parent) top = top.parent;
   return top;
-}
-
-/** So much of the photo must be sparks for it to be a photo of them. */
-const ENOUGH_SKY = 0.004;
-/** By this much of 255 in any colour a pixel is another. */
-const ANOTHER = 24;
-
-/** The share of the pixels of `a` that `b` has otherwise. */
-function shareThatDiffers(a: HTMLCanvasElement, b: HTMLCanvasElement): number {
-  const [one, two] = [a, b].map((picture) => picture.getContext('2d')!.getImageData(0, 0, picture.width, picture.height).data) as [Uint8ClampedArray, Uint8ClampedArray];
-  let other = 0;
-  for (let i = 0; i < one.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(one[i + c]! - two[i + c]!) > ANOTHER)) other += 1;
-  return other / (one.length / 4);
 }
 
 /** Width of the picture the light is judged by, pixels. */

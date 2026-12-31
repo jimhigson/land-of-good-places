@@ -1225,6 +1225,11 @@ Every cute thing you buy or find:
   you have **done** rather than things you own (27 July 2026 — built): they
   are listed in `state/secrets.ts`, count towards the total and the
   completion prize, and show only a silhouette until you happen upon them.*
+  *Its **Selfies** page (31 December 2026, Jim: "let's make selfies its own category in the
+  cute-o-dex, for selfies taken at different locations and with different things, not as
+  secrets") says from the start what each photo is to be of: greyed until taken, in colour
+  after. `state/selfies.ts` is the list; "with" something counts only when it can be seen in
+  the photo.*
 - Can be displayed in **your own bedroom** in the building, arranged on shelves
 - You can **carry your favourite** in your hands as you walk
 
@@ -1276,7 +1281,7 @@ stays where it had got to, with no steam.
 
 Then: *"change the spicy secret to having to take a selfie with a red face"*. So the red
 stays a minute of play, and a photo taken while it is over her mouth or higher finds "Hot
-stuff" (`src/selfie/redSelfie.ts`). Steam lasts as long as before.
+stuff" (on the Selfies page since 31 December: `state/selfies.ts`). Steam lasts as long as before.
 
 ### Troublemaker (28 December 2026)
 
@@ -1290,10 +1295,25 @@ still (`src/world/building/BallPit.ts`). The pit is full again once she has gone
 Jim: *"after eating or collecting any item, it should go direct to the cute-o-dex and the
 stall experience should be done, the user has to use the stall again if they want more"*.
 She has it, wears it, eats it to the end or sees it hatch, and is then let go of before
-the counter; taking a thing off is a visit too. Something new opens the Cute-o-dex, as
-everywhere. Something she had already sends its small picture to the book's button. The
+the counter; taking a thing off is a visit too. What she got sends its small picture to the
+book's button, as everywhere ("A find flies to the Cute-o-dex", below). The
 counter takes no press until she has let go of the last one (`src/world/StallView.ts`).
 The Reptile House's stall is still the older list, which she closes herself.
+
+### A find flies to the Cute-o-dex (31 December 2026)
+
+Jim: *"putting an item into cute-o-dex holds up gameplay a bit too much - let's make it
+more like the repeated item entries, where it just animates an icon onto the cute-o-dex
+item without a modal, then later the player can go to it to see the item in the cod -
+this means we no longer have to show the large 'ta-da' screen"*. (That screen, big over
+the whole page until a press, was his of 16 December.)
+
+Whatever she finds, buys, eats or does for the first time flies to the Cute-o-dex's
+button as a small picture. The button hops and sparkles and its number goes up as it
+lands. Play never stops for it and nothing opens. On a ride or in a game with no such
+button on the screen, it flies as soon as the button is back. The book opens at what is
+new, and says "New!" over each new thing until she has looked at it. The prize for the
+whole book, for every picture book and the arcade's keychain still have their own screens.
 
 ### Pets are invited, not caught (25 December 2026, #1085)
 

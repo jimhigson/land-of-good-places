@@ -105,8 +105,6 @@ export interface InviteStage {
   people(): Iterable<{ readonly at: Readonly<Vector3>; readonly radius: number; readonly height: number }>;
   /** Drawn things that are never in the way: her, her pets, the children, labels. */
   readonly ignore: readonly (Object3D | null)[];
-  /** The Cute-o-dex: something to show, showing it, or neither. */
-  card(): 'waiting' | 'up' | 'none';
   welcome(uid: string, at: Readonly<Vector3>, facing: number): void;
   save(): void;
 }
@@ -130,19 +128,9 @@ export class PetInvites {
     this.stage = stage;
   }
 
-  /** The scene is playing, or its card is up. */
+  /** The scene is playing: nothing she presses does anything. */
   get active(): boolean {
     return this.asked;
-  }
-
-  /** Nothing she presses does anything: the scene is playing. Not while the Cute-o-dex has the screen. */
-  get holds(): boolean {
-    return this.asked && !(this.scene?.cardTime ?? false);
-  }
-
-  /** The Cute-o-dex may show the new pet: not before it has said yes. */
-  get cardMayShow(): boolean {
-    return !this.asked || (this.scene?.cardTime ?? false);
   }
 
   /** For the checks: how the scene is going. */

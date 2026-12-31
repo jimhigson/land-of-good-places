@@ -365,14 +365,12 @@ describe('its secret', () => {
     expect(found()).toBe(false);
   });
 
-  it('is hers when she hits a child, once the laugh has been seen, with the fight still on', () => {
+  it('is hers when she hits a child, at once, with the fight still on', () => {
     forget();
     const [child] = gather(1);
     throwOne([child!]);
     expect(step(2, () => world.snowballs.whose(child!.position)!.hitBy !== null)).toBe(true);
-    step(1.5);
-    expect(found()).toBe(false);
-    step(1);
+    step(0.1);
     expect(found()).toBe(true);
     expect(world.snowballs.on).toBe(true);
   });

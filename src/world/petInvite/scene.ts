@@ -26,14 +26,13 @@ export { KeeperTalk } from '../ferrisWheel/keeperTalk';
  * 2. **ask**: she says it;
  * 3. **nod**: it looks at her and nods, in its own way (`nods.ts`);
  * 4. **out**: from a place she cannot follow, the fountain, it hops out to her;
- * 5. **card**: the Cute-o-dex shows it, when it has one to show;
- * 6. **home**: the pet falls in with her line and the camera goes back to hers.
+ * 5. **home**: the pet falls in with her line and the camera goes back to hers.
  *
  * About four seconds. It never says no, and nothing here can end without the
  * pet in her line: it is hers already (`PetInvites.ask`).
  */
 
-type Phase = 'come' | 'ask' | 'nod' | 'out' | 'card' | 'home' | 'over';
+type Phase = 'come' | 'ask' | 'nod' | 'out' | 'home' | 'over';
 
 /** What she says. */
 export const ASKING = 'Do you want to join my adventure?';
@@ -49,8 +48,6 @@ const ASK = 1.45;
 const NOD = 1.15;
 const HOP = 0.65;
 const HOP_HEIGHT = 1.1;
-/** How long the Cute-o-dex has to open before the scene goes on without it. */
-const CARD_WAIT = 0.6;
 /** Between the two of them, over their two widths, metres. */
 const GAP = 0.2;
 /** Near enough already: she turns where she stands. */
@@ -168,10 +165,6 @@ export class InviteScene {
   get pet(): Object3D {
     return this.guest.handle.root;
   }
-  /** The Cute-o-dex has its turn. */
-  get cardTime(): boolean {
-    return this.phaseNow === 'card';
-  }
 
   /** One frame, last of all that moves. False when it is over. */
   update(dt: number, elapsed: number): boolean {
@@ -191,16 +184,11 @@ export class InviteScene {
         if (this.age >= ASK) this.next('nod');
         break;
       case 'nod':
-        if (this.age >= NOD) this.next(this.guest.home ? 'out' : 'card');
+        if (this.age >= NOD) this.next(this.guest.home ? 'out' : 'home');
         break;
       case 'out':
-        if (this.hopOut()) this.next('card');
+        if (this.hopOut()) this.next('home');
         break;
-      case 'card': {
-        const card = this.stage.card();
-        if (card === 'none' || (card === 'waiting' && this.age > CARD_WAIT)) this.next('home');
-        break;
-      }
       case 'home':
         if (this.age >= BACK) this.finish();
         break;
@@ -346,7 +334,7 @@ export class InviteScene {
       faceOnGround(root, this.petYaw);
     }
     // Its own way of nodding, on top of however it stands.
-    const t = this.phaseNow === 'nod' ? Math.min(1, this.age / NOD) : this.phaseNow === 'card' || this.phaseNow === 'out' ? 1 : 0;
+    const t = this.phaseNow === 'nod' ? Math.min(1, this.age / NOD) : this.phaseNow === 'out' ? 1 : 0;
     const listening = this.phaseNow === 'ask' ? Math.sin(Math.min(1, this.age / ASK) * Math.PI) : 0;
     this.nod(t, listening, NODDED);
     if (this.mine) handle.update?.(dt, elapsed);

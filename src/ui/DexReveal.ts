@@ -1,3 +1,4 @@
+import './dexReveal.css';
 import {
   BufferGeometry,
   DoubleSide,
@@ -33,17 +34,13 @@ import { iconSvg } from '../core/icons';
 import { notToon } from '../art/style/notToon';
 
 /**
- * **The moment she collects something** (Jim, 16 Dec 2026: *"every time you
- * collect something for the cute-o-dex it should switch to the c-o-d screen
- * with that item shown over the whole page, and then moving/shrinking down into
- * its compartment space when the user clicks/presses button etc (or on
- * gamepad)"*).
+ * **One of her things up front for a look** (Jim, 25 Dec 2026: *"selecting any
+ * item in the cute-o-dex should bring it up front to the camera"*).
  *
- * A layer over the whole Cute-o-dex. The new thing stands in the middle of the
- * page, big, turning to show itself off over a glow, with its name under it —
- * until she presses something. Then the glow and the words fade and the thing
- * flies, shrinking, into its own space on the shelf, where the shelf takes it
- * back and it hops.
+ * A layer over the whole Cute-o-dex. The thing stands in the middle of the
+ * page, big, turning over a glow, with its name under it — until she presses
+ * something. Then the glow and the words fade and the thing flies, shrinking,
+ * back into its own space on the shelf, where it hops.
  *
  * It is drawn with **the cubby's own lights and fit** (`dexCubby.ts`'s
  * `buildCubbyThing`) and a camera square on to it, only with the viewport moved
@@ -54,13 +51,13 @@ import { notToon } from '../art/style/notToon';
  *
  * Its own renderer, on its own canvas over the card, because the shelf's canvas
  * is only the size of the shelf and the thing starts out over all of it. Built on the
- * first reveal and kept, like the shelf's — never one per reveal. A secret has
- * no model, so its emoji flies instead, along the same path.
+ * first look and kept, like the shelf's. A secret has no model, so its drawing
+ * flies instead, along the same path.
  *
  * This only draws and times. *What* is shown, and when, is `CuteODex`'s.
  */
 
-/** One thing to show off. */
+/** One thing to show. */
 export interface RevealItem {
   readonly thing: ShelfThing;
   readonly name: string;
@@ -70,12 +67,8 @@ export interface RevealItem {
    * because the shelf can scroll and is rebuilt on any change.
    */
   readonly home: () => Rect | null;
-  /**
-   * Set when she picked a thing she already has, to look at it — not a fresh
-   * collection. The words change, a press puts it back sooner, and its first
-   * use (if any) is offered on a button.
-   */
-  readonly view?: { readonly use: { readonly label: string; readonly run: () => void } | null };
+  /** What it is for, offered on a button. */
+  readonly use: { readonly label: string; readonly run: () => void } | null;
   /**
    * Set when she has not found it yet: it is shown greyed out ({@link GreyedOut})
    * with this over it — where to look (Jim, 25 Dec 2026). Its `name` is "???".
@@ -86,14 +79,11 @@ export interface RevealItem {
 /** The thing pops up to full size over this long. */
 const POP_SECONDS = 0.35;
 /**
- * A press sooner than this after the thing appears does nothing — the press
- * that collected it (a Buy, an E on a flower) must not also send it away, and
- * one press reaches here by more than one road (a key is both a DOM key and a
- * game action).
+ * A press sooner than this after the thing appears does nothing: the press
+ * that picked it must not also put it back, and one press reaches here by more
+ * than one road (a key is both a DOM key and a game action).
  */
-const ARM_SECONDS = 0.6;
-/** Looking at a thing she picked: the tap that picked it is over quicker. */
-const VIEW_ARM_SECONDS = 0.35;
+const ARM_SECONDS = 0.35;
 /** How long the flight home takes. */
 const FLY_SECONDS = 0.9;
 /** The big square's side, as a fraction of the page's shorter side. */
@@ -166,7 +156,6 @@ export class DexReveal {
   readonly root: HTMLElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly emoji: HTMLElement;
-  private readonly tag: HTMLElement;
   private readonly nameEl: HTMLElement;
   /** Where to look, for a thing not found yet. */
   private readonly clue: HTMLElement;
@@ -222,9 +211,6 @@ export class DexReveal {
     words.className = 'dex-reveal-words';
     // Read out as it comes up: nothing here takes the focus.
     words.setAttribute('role', 'status');
-    this.tag = document.createElement('span');
-    this.tag.className = 'dex-reveal-tag';
-    this.tag.textContent = 'New!';
     this.nameEl = document.createElement('h2');
     this.nameEl.className = 'dex-reveal-name';
     this.clue = document.createElement('p');
@@ -240,7 +226,7 @@ export class DexReveal {
       event.stopPropagation();
       this.usePress();
     });
-    words.append(this.tag, this.nameEl, this.clue, this.useButton, this.hint);
+    words.append(this.nameEl, this.clue, this.useButton, this.hint);
 
     this.root.append(glow, this.canvas, this.emoji, words);
     this.root.addEventListener('click', (event) => {
@@ -257,11 +243,6 @@ export class DexReveal {
   /** True from the moment a thing is shown until it has landed in its space. */
   get active(): boolean {
     return this.phase !== 'off';
-  }
-
-  /** True while the thing is big in the middle, waiting for her press. */
-  get waiting(): boolean {
-    return this.phase === 'big';
   }
 
   /**
@@ -287,23 +268,16 @@ export class DexReveal {
     this.shownAt = performance.now() / 1000;
     this.yaw = REST_YAW;
     this.root.dataset.phase = 'big';
-    const view = item.view;
-    this.tag.hidden = view !== undefined;
-    const use = view?.use ?? null;
+    const { use } = item;
     this.useButton.hidden = use === null;
     this.useButton.textContent = use?.label ?? '';
-    const touch = isTouchDevice();
-    this.hint.textContent = view
-      ? touch
-        ? use
-          ? 'Tap anywhere else to put it back!'
-          : 'Tap to put it back!'
-        : use
-          ? 'Press again to use it, or B to put it back!'
-          : 'Press any button to put it back!'
-      : touch
-        ? 'Tap to put it on your shelf!'
-        : 'Press any button to put it on your shelf!';
+    this.hint.textContent = isTouchDevice()
+      ? use
+        ? 'Tap anywhere else to put it back!'
+        : 'Tap to put it back!'
+      : use
+        ? 'Press again to use it, or B to put it back!'
+        : 'Press any button to put it back!';
     this.nameEl.textContent = item.name;
     this.clue.hidden = item.hint === undefined;
     this.clue.textContent = item.hint ?? '';
@@ -323,7 +297,7 @@ export class DexReveal {
   press(): boolean {
     if (this.phase !== 'big') return false;
     const now = performance.now() / 1000;
-    if (now - this.shownAt < (this.item?.view ? VIEW_ARM_SECONDS : ARM_SECONDS)) return false;
+    if (now - this.shownAt < ARM_SECONDS) return false;
     this.flyFrom = this.bigRect(this.root.getBoundingClientRect(), 1);
     this.flyYaw = this.yaw;
     this.flyAt = now;
@@ -337,7 +311,7 @@ export class DexReveal {
    * no use it is just put back. False, and nothing happens, while arming.
    */
   usePress(): boolean {
-    const use = this.item?.view?.use ?? null;
+    const use = this.item?.use ?? null;
     if (!this.press()) return false;
     use?.run();
     return true;

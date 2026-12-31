@@ -42,6 +42,10 @@
  * 12. **in the dark, and outside at night, one flash** (`selfie/phoneLight.ts`): in the castle's hall and by the gate at
  *    ten at night her face is well lit in the photo and what is far behind her still dark, and it goes once; at one in the afternoon there is none.
  *
+ * 13. **the Selfies page** (`state/selfies.ts`): by the park sign, the castle and the fountain a selfie flies to the book,
+ *    which stays shut; with a wall between them and her, or with her facing it, it does not.
+ *
+ * `SELFIE_BREAK=anything` finds whatever it is asked for in every photo, and `SELFIE_BREAK=unlooked` nothing;
  * `SELFIE_BREAK=noflash` has no light in the flash, `SELFIE_BREAK=always` flashes by day, `SELFIE_BREAK=never` not outside at night, `SELFIE_BREAK=strobe` twice, and `SELFIE_BREAK=evenly` lights all the park with it;
  * `SELFIE_BREAK=itself` takes the photo unasked, `SELFIE_BREAK=walkers` draws whoever comes between, `SELFIE_BREAK=twice` counts every press twice; `SELFIE_BREAK=stopped` stops the park for one on a ride, and `SELFIE_BREAK=nosparks` never draws a firework; `SELFIE_BREAK=nobands` draws on the whole screen; `SELFIE_BREAK=straight` lets nothing be gone round or fade; `SELFIE_BREAK=crowd` puts every pet in the middle, `SELFIE_BREAK=leave` leaves
  * them where the photo had them, `SELFIE_BREAK=anywhere` lets one start
@@ -50,6 +54,7 @@
  */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { flown, watchFlights } from './lib/flights.mts';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { betweenBands } from '../src/selfie/photoShape.ts';
 import { selfieSights } from './lib/selfieSight.mts';
@@ -60,11 +65,11 @@ const BASE = (process.env.CHECK_SELFIE_URL ?? 'http://127.0.0.1:5173').replace(/
 const SHOTS = process.env.CHECK_SELFIE_SHOTS ?? '/tmp/check-selfie';
 const BREAK = process.env.SELFIE_BREAK ?? '';
 /**
- * **Five parts, on five runners** (`SELFIE_PART`): the photos (1 to 6, 9); in
+ * **Six parts, on as many runners as `package.json` gives them** (`SELFIE_PART`): the photos (1 to 6, 9); in
  * sight everywhere but by the big wheel (8); by the wheel (8), asleep and in
- * Keeb-Kerb (7); and on rides (10, 11), with every control by itself (4); and the flash (12). Whole, it ran out the clock there (30 Dec 2026). With none given, all.
+ * Keeb-Kerb (7); and on rides (10, 11), with every control by itself (4); the flash (12); and the Selfies page (13). Whole, it ran out the clock there (30 Dec 2026). With none given, all.
  */
-const PARTS = ['photos', 'sights', 'wheel', 'rides', 'flash'] as const;
+const PARTS = ['photos', 'sights', 'wheel', 'rides', 'flash', 'page'] as const;
 const PART = process.env.SELFIE_PART ?? '';
 if (PART !== '' && !(PARTS as readonly string[]).includes(PART)) {
   console.error(`check:selfie: SELFIE_PART=${PART} is not one of ${PARTS.join(', ')}`);
@@ -702,8 +707,8 @@ try {
     const { ride, back, secret } = await page.evaluate(async () => {
       const { game, ride } = window as unknown as { game: any; ride: { frames: number; stopped: number; held: string[]; moved: number } };
       const state = '/src/state/index.ts';
-      const { gameStore, SPARKLY_SELFIE_SECRET } = await import(state);
-      return { ride: { ...ride, held: [...new Set(ride.held)] }, back: game.cameraOverride !== null && game.view === game.cameraOverride, secret: gameStore.get().collection[SPARKLY_SELFIE_SECRET] !== undefined };
+      const { gameStore } = await import(state);
+      return { ride: { ...ride, held: [...new Set(ride.held)] }, back: game.cameraOverride !== null && game.view === game.cameraOverride, secret: gameStore.get().collection['secret.sparklySelfie'] !== undefined };
     });
     expect(ride.held.join() === holder, `${path}: during it she was held by ${ride.held.join(', ')}`);
     expect(ride.frames > 5 && ride.stopped < ride.frames * 0.2, `${path}: it stood still on ${ride.stopped} of ${ride.frames} frames of a selfie`);
@@ -805,6 +810,123 @@ try {
       });
       expect(left === 0, `${where}: the phone still shines, ${left}, with no phone`);
       console.log(`check:selfie — ${where}: ${peaks} flashes, her face at ${face.toFixed(2)} of its own colour, ${(dark * 100).toFixed(0)}% of the photo dark`);
+    }
+  }
+
+  if (runs('page')) {
+    await watchFlights(page);
+    await page.goto(`${BASE}/spawn?seed=${CANONICAL_PARK_SEED}&timeOfDay=13:00`);
+    await page.locator('#hud-menu .pill--selfie').waitFor({ state: 'visible', timeout: BOOT_MS });
+    await drawPark(page, true);
+    // Every photo goes round by the small picture and the same without the thing; the photo itself is not looked at here.
+    /** One selfie on bearing `round` from the middle of the card's thing, her back to it or her face, a wall between or none; whether it went into the book. */
+    const one = async (id: string, round: number, how: 'before it' | 'behind a wall' | 'facing it'): Promise<boolean | null> => {
+      const stood = await page.evaluate(
+        async ([wanted, bearing, way, broken]) => {
+          const three = '/node_modules/.vite/deps/three.js';
+          const { Box3, BoxGeometry, Frustum, Matrix4, Mesh, MeshBasicMaterial, Sphere, Vector3 } = (await import(three)) as typeof import('three');
+          const state = '/src/state/index.ts';
+          const { gameStore, SELFIES } = await import(state);
+          const { game } = window as unknown as { game: any };
+          // Nothing in the book but this may be new, or the others fly too.
+          gameStore.quietly(() => {
+            for (const card of SELFIES) if (card.id !== wanted) gameStore.collect(card.id, card.name, 'selfie', 'shelf');
+          });
+          // An earlier photo may have had more than its own thing in it.
+          Reflect.deleteProperty(gameStore.get().collection, wanted);
+          let scene = game.player.group;
+          while (scene.parent) scene = scene.parent;
+          const thing = scene.getObjectByName(SELFIES.find((card: any) => card.id === wanted).needs.seen[0]);
+          const { center, radius } = new Box3().setFromObject(thing).getBoundingSphere(new Sphere());
+          const angle = (bearing / 8) * Math.PI * 2;
+          const off = radius + 3;
+          game.enterDebugSpawn(center.x + Math.sin(angle) * off, center.z + Math.cos(angle) * off, undefined, way === 'facing it' ? angle + Math.PI : angle);
+          await new Promise((done) => setTimeout(done, 600));
+          const at = new Vector3().copy(game.player.position);
+          // Not where she was asked to be: something is there.
+          if (Math.hypot(at.x - center.x - Math.sin(angle) * off, at.z - center.z - Math.cos(angle) * off) > 1.5) return 'moved';
+          const inPhoto = '/src/selfie/inPhoto.ts';
+          await import(inPhoto);
+          if (!game.takeSelfie()) return 'refused';
+          while (!game.selfie) await new Promise((done) => setTimeout(done, 50));
+          const { host } = game.selfie;
+          const picture = host.picture;
+          host.picture = (lens: any, width: number, height: number, exposure: number, again?: boolean) => {
+            const drawn = picture(lens, width, height, exposure, again);
+            if (again && broken === 'anything') drawn.getContext('2d').fillRect(0, 0, width, height);
+            return again && broken === 'unlooked' ? (window as unknown as { was: HTMLCanvasElement }).was : ((window as unknown as { was: HTMLCanvasElement }).was = drawn);
+          };
+          // The view has gone into the phone: the lens is where it will be.
+          while (!game.selfie.held) await new Promise((done) => setTimeout(done, 50));
+          await new Promise((done) => setTimeout(done, 300));
+          const { photoLens, face } = game.selfie;
+          if (way === 'facing it') {
+            // She may have turned right round for it, near one of the things worth a turn: then it is in the photo, and rightly.
+            photoLens.updateMatrixWorld();
+            const seen = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(photoLens.projectionMatrix, photoLens.matrixWorldInverse));
+            if (seen.intersectsBox(new Box3().setFromObject(thing))) {
+              return 'in it';
+            }
+          }
+          if (way === 'behind a wall') {
+            // Square across the lens, just behind her.
+            const wall = new Mesh(new BoxGeometry(60, 60, 0.2), new MeshBasicMaterial({ color: 0x8899aa }));
+            wall.name = 'the wall of the check';
+            wall.position.copy(face).add(new Vector3().subVectors(face, photoLens.position).setLength(2.2));
+            wall.lookAt(photoLens.position);
+            scene.add(wall);
+          }
+          return true;
+        },
+        [id, round, how, BREAK] as const,
+      );
+      if (stood === 'in it') {
+        await page.keyboard.press('Escape');
+        await over(page, id);
+      }
+      if (stood === 'refused') throw new Error(`${id} ${how}: the button took none`);
+      if (stood !== true) return null;
+      await shoot(page, `${id} ${how}`, () => page.locator('.selfie-shoot').click());
+      const got = await page.evaluate(async (wanted) => {
+        const state = '/src/state/index.ts';
+        return (await import(state)).gameStore.get().collection[wanted]?.discovered === true;
+      }, id);
+      await page.keyboard.press('Escape');
+      await over(page, id);
+      if (got) {
+        const flew = await flown(page, 500);
+        const { opened, name } = await page.evaluate(async (wanted) => {
+          const state = '/src/state/index.ts';
+          const { gameStore, SELFIES } = await import(state);
+          const { game } = window as unknown as { game: any };
+          Reflect.deleteProperty(gameStore.get().collection, wanted);
+          return { opened: game.cuteODex.isOpen as boolean, name: SELFIES.find((card: any) => card.id === wanted).name as string };
+        }, id);
+        expect(flew.includes(id) && !opened, `${id}: “${name}” did not fly to the book (what did: ${flew.join(', ') || 'nothing'}), or the book opened`);
+      }
+      await page.evaluate(() => {
+        let scene = (window as unknown as { game: any }).game.player.group;
+        while (scene.parent) scene = scene.parent;
+        scene.getObjectByName('the wall of the check')?.removeFromParent();
+      });
+      return got;
+    };
+    for (const id of ['selfie.parkSign', 'selfie.castle', 'selfie.fountain']) {
+      let round = 0;
+      let tried = 0;
+      while (round < 8) {
+        const got = await one(id, round, 'before it');
+        if (got !== null) tried += 1;
+        if (got) break;
+        round += 1;
+      }
+      expect(round < 8, `${id}: not in the book from any of ${tried} places round it`);
+      if (round === 8) continue;
+      expect((await one(id, round, 'behind a wall')) === false, `${id}: in the book with a wall between it and her`);
+      let facing: boolean | null = null;
+      for (let from = 0; from < 8 && facing === null; from += 1) facing = await one(id, from, 'facing it');
+      expect(facing === false, `${id}: ${facing === null ? 'it was in the picture from every place round it' : 'in the book with it out of the picture'}`);
+      console.log(`check:selfie — ${id}: in the book from place ${round}, the ${tried}th she could stand on; not behind a wall, nor facing it`);
     }
   }
 

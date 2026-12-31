@@ -20,7 +20,7 @@ import type { IconName } from '../core/icons';
  *
  * The point of a "thing to do" is that nobody tells you exactly what it is.
  * The card says `???` until it happens, with a hint for a child who presses it
- * (Jim, 25 Dec 2026), and then it says what you did — which is how a
+ * (`ui/dexWords.ts`; Jim, 25 Dec 2026), and then it says what you did — which is how a
  * six-year-old finds out that doing it was worth it.
  */
 export interface Secret {
@@ -30,10 +30,6 @@ export interface Secret {
   readonly name: string;
   /** Its emoji — shown crushed to a silhouette while it is still unfound. */
   readonly icon: IconName;
-  /** What the card says underneath, once you have done it. */
-  readonly done: string;
-  /** What the Cute-o-dex says until then: the place or the kind of thing to do, never the exact action. */
-  readonly hint: string;
   /**
    * Its card shows a picture of this model rather than the emoji — in colour
    * once found, a silhouette until then (`ui/dexShelfModels.ts` builds it).
@@ -42,8 +38,6 @@ export interface Secret {
   readonly model?: 'axolotl';
 }
 
-export const RED_SELFIE_SECRET = 'secret.spicyChips';
-export const SPARKLY_SELFIE_SECRET = 'secret.sparklySelfie';
 export const BALL_PIT_SECRET = 'secret.troublemaker';
 export const KEEB_STORIES_SECRET = 'secret.keebStories';
 
@@ -52,15 +46,11 @@ export const SECRETS: readonly Secret[] = [
     id: 'secret.railRace',
     name: 'Race winner',
     icon: 'trophy',
-    hint: 'Somebody on the rails wants to race you.',
-    done: 'You beat the other cart on the rails!',
   },
   {
     id: 'secret.keychain',
     name: 'Keyring collector',
     icon: 'key',
-    hint: 'Your backpack would love something dangly.',
-    done: 'You collected your first keychain!',
   },
   // The Reptile House's two deeds (`world/reptileHouse/`): every one of its
   // fifteen exhibits greeted, and all five hiding baby snakes found.
@@ -68,15 +58,11 @@ export const SECRETS: readonly Secret[] = [
     id: 'secret.metTheReptiles',
     name: 'Reptile friend',
     icon: 'lizard',
-    hint: 'Everybody in the Reptile House likes a hello.',
-    done: 'You said hi to every animal in the house!',
   },
   {
     id: 'secret.snakeSpotter',
     name: 'Snake spotter',
     icon: 'snake',
-    hint: 'Tiny tails are hiding in the Reptile House.',
-    done: 'You found all five hiding baby snakes!',
   },
   // The Library's story time (#718): sat on a story cushion from before the
   // owl's first word to her last — awarded by `world/library/storyTime.ts`.
@@ -84,8 +70,6 @@ export const SECRETS: readonly Secret[] = [
     id: 'secret.storyTime',
     name: 'Story listener',
     icon: 'book',
-    hint: 'Listen out for the owl in the Library.',
-    done: 'You sat and listened to a whole story!',
   },
   // The Library's big readers' shelf (track D of #714): every chapter book
   // read to its end. Awarded by `world/library/readBooks.ts`'s `markBookRead`,
@@ -102,8 +86,6 @@ export const SECRETS: readonly Secret[] = [
           id: 'secret.bigReader',
           name: 'Big reader',
           icon: 'books' as const,
-          hint: 'One Library shelf is for very good readers.',
-          done: 'You read every chapter book!',
         },
       ]
     : []),
@@ -114,8 +96,6 @@ export const SECRETS: readonly Secret[] = [
     id: 'secret.babyDragon',
     name: 'Dragon friend',
     icon: 'star',
-    hint: 'One Library bookcase is not like the others.',
-    done: 'You found the baby dragon in the den!',
   },
   // The hotel telly's nature documentary (`world/hotel/tv/axolotlShow.ts`):
   // one whole showing watched from its first shot to its last, in one go.
@@ -124,8 +104,6 @@ export const SECRETS: readonly Secret[] = [
     id: 'secret.axolotlFilm',
     name: 'Axolotl fan',
     icon: 'lizard',
-    hint: 'Something good is on the telly in the hotel.',
-    done: 'You watched the whole axolotl film!',
     model: 'axolotl',
   },
   // Down the log flume's fall with no log under her (Jim, 27 Dec 2026).
@@ -134,32 +112,12 @@ export const SECRETS: readonly Secret[] = [
     id: 'secret.flumeSlide',
     name: 'Water slider',
     icon: 'waterslide',
-    hint: 'Who says you need a log?',
-    done: 'You slid down the log flume with no log!',
-  },
-  // A selfie taken while her face is red from spicy sauce (Jim, 28 Dec 2026). Awarded by `selfie/redSelfie.ts` once there is a photo.
-  {
-    id: RED_SELFIE_SECRET,
-    name: 'Hot stuff',
-    icon: 'hotChilli',
-    hint: 'Some faces are worth a photo.',
-    done: 'You took a selfie with a bright red face!',
-  },
-  // A selfie with fireworks in the sky behind her (Jim, 30 Dec 2026). Awarded by `selfie/redSelfie.ts`, which is told only of sparks that can be seen in the photo.
-  {
-    id: SPARKLY_SELFIE_SECRET,
-    name: 'Sparkly selfie',
-    icon: 'firework',
-    hint: 'The night sky can look good in a photo.',
-    done: 'You took a selfie with fireworks in the sky!',
   },
   // Not a ball left in the ball pit (Jim, 28 Dec 2026). Awarded by `Building` when the last is out.
   {
     id: BALL_PIT_SECRET,
     name: 'Troublemaker',
     icon: 'ballPit',
-    hint: 'Does the ball pit have to be so full?',
-    done: 'You kicked every single ball out of the ball pit!',
   },
   // The first snowball of hers to hit another child (Jim, 28 Dec 2026).
   // Awarded by `world/snowballs/Snowballs.ts`.
@@ -167,8 +125,6 @@ export const SECRETS: readonly Secret[] = [
     id: 'secret.snowball',
     name: 'Snowball fight',
     icon: 'snowball',
-    hint: 'Snow is good for more than walking on.',
-    done: 'You hit somebody with a snowball!',
   },
   // Every one of Keeb-Kerb's stories watched to its end (Jim, 29 Dec 2026).
   // Awarded by `minigames/keebStories/names.ts`.
@@ -176,8 +132,6 @@ export const SECRETS: readonly Secret[] = [
     id: KEEB_STORIES_SECRET,
     name: "Keeb-Kerb's best friend",
     icon: 'heart',
-    hint: 'Keeb-Kerb always has something going on at home.',
-    done: "You watched all of Keeb-Kerb's stories!",
   },
 ];
 

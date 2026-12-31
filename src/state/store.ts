@@ -58,16 +58,6 @@ export const FLOWER_ICON: Readonly<Record<FlowerColour, IconName>> = {
   white: 'flower',
 };
 
-/** What the Cute-o-dex says about each colour until she has picked one — `ShopItem.hint`'s rules. */
-export const FLOWER_HINT: Readonly<Record<FlowerColour, string>> = {
-  yellow: 'Big sunny flowers in the park grass are for you.',
-  red: 'Something big and red grows in the park grass.',
-  blue: 'Pick big flowers until you find a blue one.',
-  violet: 'A purple one may grow if you keep picking.',
-  pink: 'Look in the park grass for big pink petals.',
-  white: 'A big snowy flower hides in the park grass.',
-};
-
 function flowerDisplayName(colour: FlowerColour): string {
   return `${colour[0]?.toUpperCase()}${colour.slice(1)} flower`;
 }
@@ -375,8 +365,8 @@ class GameStore {
    * first time {@link collect} files one — a purchase, an egg's prize, a flower,
    * a book read, a secret, a keepsake — and never again for one she already has
    * (Jim, 25 Dec 2026: *"if you collect something you already have it just
-   * doesn't show anything"*). The Cute-o-dex listens, to show the thing big and
-   * fly it into its space (Jim, 16 Dec 2026). Not a state change, so not a {@link subscribe}:
+   * doesn't show anything"*). The Cute-o-dex listens, to fly the thing's picture
+   * to its button (Jim, 31 Dec 2026). Not a state change, so not a {@link subscribe}:
    * the state says *what* she has, never *that she just got it*.
    */
   onCollect(listener: (id: string) => void): () => void {
@@ -481,7 +471,7 @@ class GameStore {
     this.state.player.wheelchair = choice.wheelchair;
 
     // Quietly (`quietly`): she chose these, she did not find them, so the
-    // Cute-o-dex does not stop the game to show them off.
+    // Cute-o-dex does not call them new.
     this.quietDepth += 1;
     if (choice.hat) {
       const hatItem = this.grantFreeOnce(choice.hat, true);
@@ -1065,8 +1055,17 @@ class GameStore {
       };
     }
     // Told before the notify, so a subscriber redrawing on it already knows
-    // a reveal is on its way (the Cute-o-dex holds its 100% burst for it).
-    if (isNew && this.quietDepth === 0) for (const listener of this.collectListeners) listener(id);
+    // it is on its way to the book (which counts it once it is there).
+    if (isNew && this.quietDepth === 0) {
+      this.state.collection[id]!.fresh = true;
+      for (const listener of this.collectListeners) listener(id);
+    }
+    this.notify();
+  }
+
+  /** She has seen these in the Cute-o-dex: they are not new any more. */
+  seenInBook(ids: Iterable<string>): void {
+    for (const id of ids) delete this.state.collection[id]?.fresh;
     this.notify();
   }
 

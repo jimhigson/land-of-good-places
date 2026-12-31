@@ -207,11 +207,6 @@ export class FireworksShow implements GameSystem, RainAudience {
     });
   }
 
-  /** The sparks drawn, or not: how a selfie tells whether any are in it. */
-  showSparks(shown: boolean): void {
-    if (this.sparks) this.sparks.mesh.visible = shown;
-  }
-
   /** Whatever draws the show next, `tall` pixels high: its sparks are never finer than it can draw. */
   seenThrough(camera: PerspectiveCamera, tall: number): void {
     if (this.showing) this.sparks?.setLens(MathUtils.degToRad(camera.fov), tall);
@@ -355,6 +350,8 @@ export class FireworksShow implements GameSystem, RainAudience {
       this.sounds = new kit.FireworksSounds();
       this.crowd = new kit.WatchingCrowd(this.area);
       this.sparks = kit.buildSparks(kit.SHELLS, globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
+      // A selfie looks for them by it (`state/selfies.ts`).
+      this.sparks.mesh.name = 'fireworks:sparks';
       this.sparks.mesh.matrixAutoUpdate = false;
       this.sparks.mesh.matrix.copy(this.frame);
       this.sparks.mesh.matrixWorldNeedsUpdate = true;

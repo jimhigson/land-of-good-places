@@ -20,3 +20,6 @@ export function betweenBands(screenAspect: number, closed = 1): { readonly wide:
     tall: MathUtils.lerp(1, Math.min(1, screenAspect / PHOTO_ASPECT), closed),
   };
 }
+
+/** Half the picture's height at her face, metres. */
+export const HALF_FRAME = 1.36;

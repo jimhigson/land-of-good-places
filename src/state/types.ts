@@ -222,6 +222,8 @@ export const CUTE_CATEGORIES = [
   'egg',
   'flower',
   'secret',
+  /** A photo of herself with a place on the Selfies page (`state/selfies.ts`), filed as a secret is. */
+  'selfie',
   'keychain',
   /**
    * A library book read to the end (#717) — `world/library/books.ts`'s
@@ -266,6 +268,8 @@ export interface CuteThing {
   placement: CutePlacement;
   /** Seen at least once — a Cute-o-dex silhouette becomes a full entry. */
   discovered: boolean;
+  /** Found, and not looked at in the Cute-o-dex yet: it says "New!" there. */
+  fresh?: true;
 }
 
 /**

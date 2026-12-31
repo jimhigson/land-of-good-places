@@ -267,6 +267,13 @@ export function playIntoBook(): void {
   note(1174.7, 0.07, 0.16, 0.045); // D6
 }
 
+/** …and something new: up two more. */
+export function playFound(): void {
+  playIntoBook();
+  note(1568, 0.15, 0.16, 0.045); // G6
+  note(2093, 0.23, 0.34, 0.04); // C7
+}
+
 /** A salt shaker, shaken twice. */
 export function playShake(): void {
   for (const at of [0, 0.14]) water({ at, duration: 0.09, gain: 0.028, fromHz: 5200 + Math.random() * 900, toHz: 6800, q: 1.4, attack: 0.3 });

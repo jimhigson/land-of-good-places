@@ -116,10 +116,10 @@
  *    yet". CONTROL: the same space given `data-found='false'` by hand reads
  *    as faded, so the instrument can see the fault it is looking for.
  *
- * 12. **Something she already has shows nothing** (Jim, 25 Dec 2026). The same
- *    ice cream collected once brings up its card; collected three more times it
- *    brings up none, and nothing but the heading and the name plates is
- *    painted on its shelf (no "x2").
+ * 12. **Something she already has is no find** (Jim, 25 Dec 2026). The same
+ *    ice cream collected three more times flies to the book as it did the first
+ *    time, but is not counted again, and nothing but the heading, the name
+ *    plates and "New!" is painted on its shelf (no "x2").
  * 13. **Something she has not found comes up grey, with its hint** (Jim, 25 Dec
  *    2026). A real click on an unfound space, and each use key, brings the
  *    thing up greyed out: every pixel read back off the reveal's canvas is near
@@ -155,6 +155,8 @@
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, type Page } from 'playwright-core';
+import { flown, watchFlights } from './lib/flights.mts';
+import { DEX_HINTS } from '../src/ui/dexWords.ts';
 import { launchServedBrowser } from './lib/devServerSocket.mts';
 import { BOOKS, BOOK_PAGE_COUNTS, CHAPTER_BOOKS, PICTURE_MODELS, bookCollectionId, type LibraryBook } from '../src/world/library/books.ts';
 import { LONG_BOOKS } from '../src/world/library/longBooks/index.ts';
@@ -397,45 +399,6 @@ async function readerState(page: Page): Promise<{ open: boolean; bookId: string 
   });
 }
 
-/** The celebrations showing now, by their accessible names. */
-/**
- * **Whatever she just collected, sent home.** Every collect opens the
- * Cute-o-dex with the new thing big over it, and it stays there until a press
- * (Jim, 16 Dec 2026; `ui/DexReveal.ts`) — a book read to the end is one. Each
- * is pressed away the way a child would, a click anywhere on it, and its
- * name is kept, in order, so a section can say which one it expected. Done
- * when nothing has been waiting for `settleMs`; gives up after `limitMs`.
- */
-async function sendRevealsHome(page: Page, settleMs = 1500, limitMs = 60_000): Promise<string[]> {
-  const shown: string[] = [];
-  const deadline = Date.now() + limitMs;
-  let quietSince = Date.now();
-  while (Date.now() - quietSince < settleMs && Date.now() < deadline) {
-    const state = await page.evaluate(() => {
-      const dex = (window as unknown as { game: any }).game.cuteODex;
-      return {
-        phase: document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase ?? 'missing',
-        name: document.querySelector('.dex-reveal-name')?.textContent ?? '',
-        waiting: (dex.reveals?.length ?? 0) > 0,
-      };
-    });
-    if (state.phase === 'big') {
-      shown.push(state.name);
-      // `DexReveal`'s ARM_SECONDS: a press sooner than this is ignored.
-      await page.waitForTimeout(700);
-      await page.click('.dex-reveal');
-      await page.waitForFunction(() => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === 'off', undefined, {
-        timeout: 20_000,
-      });
-      quietSince = Date.now();
-      continue;
-    }
-    if (state.phase === 'fly' || state.waiting) quietSince = Date.now();
-    await page.waitForTimeout(100);
-  }
-  return shown;
-}
-
 /** What section 13 reads of the thing up front. */
 interface UpFront {
   readonly phase: string;
@@ -450,6 +413,7 @@ interface UpFront {
   readonly coloured: number;
 }
 
+/** The celebrations showing now, by their accessible names. */
 async function openPrizes(page: Page): Promise<string[]> {
   return page.evaluate(() =>
     [...document.querySelectorAll('.dexprize[data-open="true"]')].map((prize) => prize.getAttribute('aria-label') ?? '?'),
@@ -1464,9 +1428,8 @@ async function coverToCover(page: Page): Promise<void> {
       await page.click('.book-turn--next');
       await nextFrames(page, 3);
       assert(!(await readerState(page)).open, `${where}: a press on the back cover puts it away`, 'pressed');
-      // Read to its end, it is a thing she has found: shown off, then the shelf put away.
-      await sendRevealsHome(page, 600);
-      await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.close());
+      // Read to its end, it is a thing she has found: off it goes to the Cute-o-dex.
+      await flown(page, 600);
 
       // Leaving from the middle: shut before it goes, and a second press hurries it.
       await bringUp();
@@ -1831,6 +1794,7 @@ async function theBooks(): Promise<void> {
   const page = await browser.newPage({ viewport: { width: first.width, height: first.height } });
   page.on('pageerror', (error) => pageErrors.push(String((error as Error)?.stack ?? error)));
   watchPage(page);
+  await watchFlights(page);
   // **`CHECK_BOOK_READER_DELAY_MS=n`: hold the reader's own module back by n ms**
   // — a cold dev server compiling the reader's graph on first open, or a slow
   // fetch, made reproducible. The instrument for the #752 flake: the reader
@@ -2372,13 +2336,13 @@ async function theBooks(): Promise<void> {
   await page.screenshot({ path: `${SHOTS}/${READ_THROUGH}-the-end.png` });
   await page.click('.book-close');
   await page.waitForFunction(() => !(window as unknown as { game: any }).game.bookReader.isOpen, undefined, { timeout: 10_000 });
-  // Its bookmark is a collect: the Cute-o-dex opens with it big, and waits for a press.
-  const readThroughTitle = BOOKS.find((book) => book.id === READ_THROUGH)?.title ?? READ_THROUGH;
-  const shownOff = await sendRevealsHome(page);
+  // Its bookmark is a find: it flies to the Cute-o-dex, which stays shut.
+  const flew = await flown(page);
+  const openedItself = await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.isOpen as boolean);
   assert(
-    shownOff.includes(readThroughTitle),
-    'closing it shows its bookmark off in the Cute-o-dex, big, until a press',
-    `shown off: ${JSON.stringify(shownOff)}`,
+    flew.includes(bookCollectionId(READ_THROUGH)) && !openedItself,
+    'closing it sends its bookmark to the Cute-o-dex, and nothing opens',
+    `flew: ${JSON.stringify(flew)}; the Cute-o-dex ${openedItself ? 'open' : 'shut'}`,
   );
   await page.evaluate(() => (window as unknown as { game: any }).game.cuteODex.openBook());
   // The shelf is drawn in 3D, not built of buttons: where the bookmark's space
@@ -2405,7 +2369,7 @@ async function theBooks(): Promise<void> {
     // Two presses: the first brings the book up front (#1051) — a real click,
     // picked by the shelf's own ray — the second is its "Read it again!" there.
     await page.mouse.click(bookmarkAt.x + bookmarkAt.w / 2, bookmarkAt.y + bookmarkAt.h / 2);
-    // `DexReveal`'s VIEW_ARM_SECONDS: a press sooner than this is ignored.
+    // It answers no press in its first 0.35 s (`DexReveal`), so that the one that picked it does not also use it.
     await page.waitForTimeout(500);
     await page.click('.dex-reveal-use', { timeout: 10_000 }).catch(() => {});
     const again = await page
@@ -2503,7 +2467,7 @@ async function theBooks(): Promise<void> {
     const { dexEntries } = await import('/src/ui/CuteODex.ts');
     const entries = dexEntries() as { id: string; name: string; category: string }[];
     // Quietly: stocking the book for the check is not her finding 85 things,
-    // each of which would otherwise be shown off big in turn.
+    // each of which would otherwise fly to it in turn.
     gameStore.quietly(() => {
       for (const entry of entries) {
         if (entry.id !== lastId) gameStore.collect(entry.id, entry.name, entry.category, 'shelf');
@@ -2515,7 +2479,7 @@ async function theBooks(): Promise<void> {
     return { total: entries.length, pill, hasLast: entries.some((entry) => entry.id === lastId) };
   }, bookCollectionId(LAST));
   assert(
-    primed.hasLast && primed.pill.endsWith(`${primed.total - 1} of ${primed.total} found`),
+    primed.hasLast && primed.pill.includes(` ${primed.total - 1} of ${primed.total} found`),
     'the store the check drives is the game\'s own',
     `every entry but ${LAST} found; the dex pill reads "${primed.pill}" of ${primed.total} entries`,
   );
@@ -2541,15 +2505,13 @@ async function theBooks(): Promise<void> {
   await page.waitForFunction(() => !(window as unknown as { game: any }).game.bookReader.isOpen, undefined, { timeout: 10_000 });
   await page.waitForTimeout(400);
   await nextFrames(page);
-  // The last thing she needed is shown off first, and lands in its space;
-  // then the book bursts.
-  const lastTitle = BOOKS.find((book) => book.id === LAST)?.title ?? LAST;
+  // The last thing she needed flies to the Cute-o-dex first; then it bursts.
   const beforePrize = await openPrizes(page);
-  const lastShown = await sendRevealsHome(page);
+  const lastFlew = await flown(page);
   assert(
-    beforePrize.length === 0 && lastShown.includes(lastTitle),
-    'closing the book shows the last bookmark off before any celebration',
-    `celebrations showing before it: ${JSON.stringify(beforePrize)}; shown off: ${JSON.stringify(lastShown)}`,
+    beforePrize.length === 0 && lastFlew.includes(bookCollectionId(LAST)),
+    'closing the book sends the last bookmark on its way before any celebration',
+    `celebrations showing before it: ${JSON.stringify(beforePrize)}; flew: ${JSON.stringify(lastFlew)}`,
   );
   await page.waitForTimeout(400);
   await nextFrames(page);
@@ -2592,6 +2554,7 @@ async function theShelf(): Promise<void> {
   const shelfContext = await browser.newContext({ viewport: { width: first.width, height: first.height } });
   try {
     const shelfPage = await shelfContext.newPage();
+    await watchFlights(shelfPage);
     shelfPage.on('pageerror', (error) => pageErrors.push(String((error as Error)?.stack ?? error)));
     watchPage(shelfPage);
     await shelfPage.goto(`${BASE}${shelfPath}`, { waitUntil: 'domcontentloaded' });
@@ -2702,9 +2665,15 @@ async function theShelf(): Promise<void> {
       });
     }
 
-    // 12. Something she already has shows nothing.
+    // 12. Something she already has is no find.
     said.push('\ncollecting the same thing again:');
-    await sendRevealsHome(shelfPage);
+    // While the book is open they wait.
+    const turnTo = (open: boolean): Promise<void> => shelfPage.evaluate((wanted) => {
+      const dex = (window as unknown as { game: any }).game.cuteODex;
+      if (dex.isOpen !== wanted) dex.toggle();
+    }, open);
+    await turnTo(false);
+    await flown(shelfPage);
     const eatIceCreams = (times: number): Promise<void> =>
       shelfPage.evaluate(async (count) => {
         const { gameStore } = await import('/src/state/index.ts');
@@ -2712,16 +2681,25 @@ async function theShelf(): Promise<void> {
         for (let i = 0; i < count; i += 1) gameStore.buy({ ...shopItem('ice.minty'), price: 0 });
       }, times);
     await eatIceCreams(1);
-    const firstTime = await sendRevealsHome(shelfPage);
+    const firstTime = await flown(shelfPage);
+    const number = (): Promise<string> => shelfPage.evaluate(() => document.querySelector('.pill-count')?.textContent ?? '');
+    const counted = await number();
     await eatIceCreams(3);
-    const nextTimes = await sendRevealsHome(shelfPage);
+    const nextTimes = await flown(shelfPage);
+    const countedAgain = await number();
+    await turnTo(true);
+    await nextFrames(shelfPage);
     const iceCream = await shelfPage.evaluate(async () => {
       const { gameStore } = await import('/src/state/index.ts');
       const cubby = (window as unknown as { game: any }).game.cuteODex.shelfProbe()?.cubby('ice.minty');
       return { eaten: gameStore.get().collection['ice.minty']?.count ?? 0, extras: (cubby?.extras as number | undefined) ?? null };
     });
-    assert(firstTime.length === 1 && firstTime[0] === 'Minty Moon', 'CONTROL: the first Minty Moon brings up its card', `shown: ${JSON.stringify(firstTime)}`);
-    assert(iceCream.eaten === 4 && nextTimes.length === 0, 'three more bring up no card', `eaten ${iceCream.eaten}; shown: ${JSON.stringify(nextTimes)}`);
+    assert(firstTime.length === 1 && firstTime[0] === 'ice.minty', 'the first Minty Moon flies to the Cute-o-dex', `flew: ${JSON.stringify(firstTime)}`);
+    assert(
+      iceCream.eaten === 4 && nextTimes.length === 3 && countedAgain === counted,
+      'three more fly there too, and the number on it is the same',
+      `eaten ${iceCream.eaten}; flew: ${JSON.stringify(nextTimes)}; ${counted} then ${countedAgain}`,
+    );
     assert(iceCream.extras === 0, 'and no badge is painted on the shelf', `${iceCream.extras} thing(s) painted besides the heading and the plates`);
 
     // 13. Something she has not found comes up grey, with its hint over it.
@@ -2763,7 +2741,7 @@ async function theShelf(): Promise<void> {
         .waitForFunction((want) => document.querySelector<HTMLElement>('.dex-reveal')?.dataset.phase === want, phase, { timeout: 10_000 })
         .then(() => true)
         .catch(() => false);
-    /** Past the pop and `DexReveal`'s arming time. */
+    /** Past the pop. */
     const settled = (): Promise<void> => shelfPage.waitForTimeout(600);
     const clickSpace = async (id: string): Promise<void> => {
       await shelfPage.evaluate((which) => (window as unknown as { game: any }).game.cuteODex.shelfProbe().scrollTo(which), id);
@@ -2791,7 +2769,7 @@ async function theShelf(): Promise<void> {
     const mystery = await upFront();
     await shelfPage.screenshot({ path: `${SHOTS}/cute-o-dex-not-found.png` });
     assert(
-      rose && mystery.name === '???' && mystery.hint === wanted.hint && !mystery.usable,
+      rose && mystery.name === '???' && mystery.hint === DEX_HINTS[wanted.id] && !mystery.usable,
       'a click on an unfound space brings it up, still "???", with its own hint and nothing to use',
       `phase ${mystery.phase}, "${mystery.name}", hint ${JSON.stringify(mystery.hint)}, use button ${mystery.usable ? 'SHOWN' : 'hidden'}`,
     );
@@ -2823,7 +2801,10 @@ async function theShelf(): Promise<void> {
     const all = await shelfPage.evaluate(async () => {
       const dex = (window as unknown as { game: any }).game.cuteODex;
       const { dexEntries } = await import('/src/ui/CuteODex.ts');
-      const hints = new Map((dexEntries() as { id: string; hint: string }[]).map((entry) => [entry.id, entry.hint]));
+      const { DEX_HINTS } = await import('/src/ui/dexWords.ts');
+      const { BOOKS, bookCollectionId } = await import('/src/world/library/books.ts');
+      const ofBooks = new Map((BOOKS as { id: string; hint: string }[]).map((book) => [bookCollectionId(book.id), book.hint]));
+      const hints = new Map((dexEntries() as { id: string }[]).map(({ id }) => [id, ofBooks.get(id) ?? DEX_HINTS[id]]));
       const { gameStore } = await import('/src/state/index.ts');
       const programs = dex.reveal.renderer.info.programs as { cacheKey: string }[];
       const known = new Set(programs.map((program) => program.cacheKey));

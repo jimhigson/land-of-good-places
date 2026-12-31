@@ -30,8 +30,14 @@ export const SHELF_COLOURS = {
   /** `.dex-cubby-label`: the name plate. */
   plate: 0xe6bd8c,
   plateInUse: 0xffd3e7,
+  /** The "New!" on a space. */
+  new: 0xffe066,
   ink: 0x4a3a52,
 } as const;
+
+/** The "New!", times the root scale. */
+const NEW_WIDTH = 3.25;
+const NEW_HEIGHT = 1.5;
 
 /** `.dex-cubby[data-found='false'] .dex-cubby-label`: a missing thing's plate is faded. */
 export const MISSING_PLATE_ALPHA = 0.55;
@@ -42,6 +48,7 @@ export interface PaintCubby {
   readonly id: string;
   readonly found: boolean;
   readonly inUse: boolean;
+  readonly fresh: boolean;
 }
 
 export interface PaintSection {
@@ -180,6 +187,24 @@ export function paintSection(layout: LayoutSection, section: PaintSection, style
       paint: (ctx, x, y) => paintPlate(ctx, x, y, plate, cubby.lines, found, inUse, style),
     });
   }
+  // "New!", at the top of the space of each thing she has not looked at yet.
+  layout.cubbies.forEach(({ opening }, at) => {
+    if (!section.cubbies[at]?.fresh) return;
+    const [w, h] = [Math.min(opening.w, NEW_WIDTH * style.unit), NEW_HEIGHT * style.unit];
+    jobs.push({
+      at: { x: opening.x, y: opening.y, w, h },
+      from: { x: opening.x - originX, y: cursor, w, h },
+      paint: (ctx, x, y) => {
+        ctx.fillStyle = css(SHELF_COLOURS.new);
+        ctx.fillRect(x, y, w, h);
+        ctx.font = plateFont(style);
+        ctx.fillStyle = css(SHELF_COLOURS.ink);
+        ctx.textAlign = 'center';
+        ctx.fillText('New!', x + w / 2, y + h / 2);
+      },
+    });
+    cursor = snap(cursor + h);
+  });
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.ceil(width * dpr));
@@ -287,7 +312,8 @@ function paintPlate(
   ctx.textAlign = 'center';
   if (!found) {
     ctx.globalAlpha = MISSING_PLATE_ALPHA;
-    ctx.letterSpacing = `${unit * 0.125}px`;
+    // "???" and "1/5" are spread out; a name is as wide as it was measured.
+    if (!/[a-z]/i.test(lines.join(''))) ctx.letterSpacing = `${unit * 0.125}px`;
   }
   const line = PLATE_LINE * unit;
   const top = y + rect.h / 2 - (line * lines.length) / 2;
