@@ -259,8 +259,10 @@ export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, ove
   const kinds = over ? [kind, over.kind] : [kind];
   const reaches = kinds.map(({ reach }, i) => `vec2 edgeReach${i}(vec2 at, float sway) {${reach}\n}`).join('\n');
   const height = shaped ? `float edgeShape(vec2 at, float sway) {${kind.height}\n}` : '';
-  const seen = ({ size, fade, upright }: EdgeKind, i: number): string =>
-    `edgeReach${i}(edgePlace, edgeSway) * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / ${upright ? 'max(length(vec2(right.x, up.x)), 1e-6)' : 'edgePixel'})`;
+  // Worked out only where there is any of it to see: it is most of what a lawn or a crown far off would cost.
+  const seen = ({ size, fade, upright }: EdgeKind, i: number, share: string): string =>
+    `much = ${share} * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / ${upright ? 'max(length(vec2(right.x, up.x)), 1e-6)' : 'edgePixel'});
+          if (much > 0.0) off += edgeReach${i}(edgePlace, edgeSway) * much;`;
   const own = on !== undefined || at.includes('edgeAt');
   const nl = 'float dotNL = dot( normal, lightDirection );';
   const toon = ShaderChunk.gradientmap_pars_fragment;
@@ -320,8 +322,10 @@ ${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) );`)}`,
           vec2 right = dFdx(edgePlace), up = dFdy(edgePlace);`}
           float turn = right.x * up.y - right.y * up.x;
           edgePixel = max(sqrt(max(dot(right, right), dot(up, up))), 1e-6);
-          vec2 off = ${seen(kind, 0)};
-          ${over ? `off = mix(off, ${seen(over.kind, 1)}, ${over.share});` : ''}
+          vec2 off = vec2(0.0);
+          float much, share = ${over ? `clamp(${over.share}, 0.0, 1.0)` : '0.0'};
+          ${seen(kind, 0, '(1.0 - share)')}
+          ${over ? seen(over.kind, 1, 'share') : ''}
           mat2 toPixels = mat2(up.y, -right.y, -up.x, right.x) / (abs(turn) < 1e-9 ? 1e-9 : turn);
           edgeToPixels = toPixels;
           edgeShift = toPixels * off;
