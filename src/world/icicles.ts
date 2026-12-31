@@ -216,6 +216,9 @@ class Icicles {
 
   /** A little each frame, and the last of it makes the one mesh. */
   private hang(): InstancedMesh | null {
+    // Started indoors, the park is not in the scene yet: they are hung when she comes out.
+    const scene = this.park.parkRoots[0]!.parent;
+    if (!scene) return null;
     const until = performance.now() + PLACING_MS;
     do {
       const { done, value } = this.placing.next();
@@ -228,7 +231,7 @@ class Icicles {
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.frustumCulled = false;
       mesh.visible = false;
-      this.park.parkRoots[0]!.parent!.add(mesh);
+      scene.add(mesh);
       return mesh;
     } while (performance.now() < until);
     return null;
