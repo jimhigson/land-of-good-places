@@ -18,8 +18,8 @@
  */
 import type { Physics } from '../../src/physics/Physics';
 import { NavGrid, MAX_ROUTE_WAYPOINTS, type RouteConnector, type RoutePrices } from '../../src/world/NavGrid';
-import { PATH_GRAPH, isOnPath } from '../../src/world/pathGraph';
-import type { PathNode } from '../../src/world/paths';
+import { PATH_GRAPH, drawnSamplesFor, isOnPath } from '../../src/world/pathGraph';
+import type { PathNode, RouteDefinition } from '../../src/world/paths';
 import { GARDEN_PLAY_RADIUS } from '../../src/world/parkSize';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary';
 import { PLAYER_PUT_DOWN } from '../../src/entities/Player';
@@ -184,6 +184,8 @@ export interface PavedOnlyLattice {
   readonly cellCount: number;
   /** Length of the shortest all-paved walk between two points, or Infinity. */
   distance(ax: number, az: number, bx: number, bz: number): number;
+  /** The same lattice with `route` paved as well. The park is not touched: nothing is laid to ask. */
+  withStreet(route: RouteDefinition): PavedOnlyLattice;
 }
 
 /**
@@ -208,15 +210,19 @@ export function pavedOnlyLattice(): PavedOnlyLattice {
   const side = Math.ceil((reachOut * 2) / PAVED_CELL);
   const origin = -reachOut + PAVED_CELL / 2;
   const cells = new Uint8Array(side * side);
-  let cellCount = 0;
   for (let cz = 0; cz < side; cz += 1) {
     for (let cx = 0; cx < side; cx += 1) {
       if (isOnPath(origin + cx * PAVED_CELL, origin + cz * PAVED_CELL)) {
         cells[cz * side + cx] = 1;
-        cellCount += 1;
       }
     }
   }
+  return latticeOf(cells, side, origin);
+}
+
+/** The lattice of these paved `cells`, `side` by `side` from `origin`. */
+function latticeOf(cells: Uint8Array, side: number, origin: number): PavedOnlyLattice {
+  const cellCount = cells.reduce((n, paved) => n + paved, 0);
 
   /** The paved cell nearest a world point, or -1 if none is within 3 m. */
   function cellAt(x: number, z: number): number {
@@ -320,6 +326,20 @@ export function pavedOnlyLattice(): PavedOnlyLattice {
         fields.set(a, found);
       }
       return found[b] ?? Infinity;
+    },
+    withStreet(route) {
+      const more = cells.slice();
+      // Paved is within half a path's width of a drawn sample, as `distanceToPath` has it.
+      for (const { x, z, halfWidth } of drawnSamplesFor([route])) {
+        const low = (at: number): number => Math.max(0, Math.floor((at - halfWidth - origin) / PAVED_CELL));
+        const high = (at: number): number => Math.min(side - 1, Math.ceil((at + halfWidth - origin) / PAVED_CELL));
+        for (let cz = low(z); cz <= high(z); cz += 1) {
+          for (let cx = low(x); cx <= high(x); cx += 1) {
+            if (Math.hypot(origin + cx * PAVED_CELL - x, origin + cz * PAVED_CELL - z) - halfWidth < 0) more[cz * side + cx] = 1;
+          }
+        }
+      }
+      return latticeOf(more, side, origin);
     },
   };
 }
