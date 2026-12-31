@@ -13,7 +13,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PALETTE, hexToCss } from '../../core/palette';
-import { angleDelta, clamp, clamp01, lerp } from '../../core/mathUtils';
+import { angleDelta, clamp, clamp01, lerp, smoothstep } from '../../core/mathUtils';
 import { decal, furMaterial, solid, toonMaterial } from '../../art/style/materials';
 import { markBakedFace } from '../../art/style/faces';
 import { expandQuantizedPart, readGlbParts } from '../../art/style/glb';
@@ -732,10 +732,12 @@ function faceUvs(head: BufferGeometry): BufferAttribute {
   const position = head.getAttribute('position');
   const uv = new BufferAttribute(new Float32Array(position.count * 2), 2);
   for (let i = 0; i < position.count; i += 1) {
+    // Her front paws are held up before her chest: towards their tips they take their colour from lower down, so all of the paw is cream.
+    const paw = smoothstep(2.65, 2.95, Math.abs(position.getX(i))) * smoothstep(5.9, 6.8, position.getZ(i));
     uv.setXY(
       i,
       0.5 + position.getX(i) / (2 * FACE_WINDOW.halfWidth),
-      (position.getY(i) - FACE_WINDOW.bottom) / (FACE_WINDOW.top - FACE_WINDOW.bottom),
+      (position.getY(i) - 0.75 * paw - FACE_WINDOW.bottom) / (FACE_WINDOW.top - FACE_WINDOW.bottom),
     );
   }
   return uv;
