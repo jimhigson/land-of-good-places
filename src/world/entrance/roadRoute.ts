@@ -37,7 +37,7 @@ import { ROAD_HALF_WIDTH } from './road';
  *   into `[6.15, 6.92]` (inner: the innermost rail must clear the masonry;
  *   outer: the outermost rail must stay inside {@link RIM_OUTSET_START}), so it
  *   cannot move.
- * - A road `2 * ROAD_HALF_WIDTH` = 7.78 m wide needs its centre at outset
+ * - A road `2 * ROAD_HALF_WIDTH` wide (7.78 m then) needs its centre at outset
  *   ≥ `ROAD_HALF_WIDTH` to stay out of the park, and ≤ `RIM_OUTSET_START -
  *   ROAD_HALF_WIDTH` (8.11) to stay off a 17 m hillside.
  * - To clear a leg at 6.5 that centre must be **≥ 4.4 m** away from it — outset
@@ -402,7 +402,7 @@ function distanceToEntranceRoad(x: number, z: number): number {
  * The reason is length. The bus is `CAT_BUS_LENGTH` of rigid body on a road that
  * *turns*, and a long box on a curve does not stay between the kerbs: it cuts
  * the inside and overhangs the outside. Its half width (2.64 m) is comfortably
- * inside the road's (3.89 m) on the straight, which is exactly why a
+ * inside the road's (`ROAD_HALF_WIDTH`) on the straight, which is exactly why a
  * width-only test reads clean and is wrong — the overhang only appears where
  * the tails bend away from the park.
  *

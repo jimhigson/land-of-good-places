@@ -23,6 +23,7 @@ const { entranceRoadStations, entranceRoadInnerEdge, entranceRoadExtent } = awai
   '../src/world/entrance/roadRoute.ts'
 );
 const { ENTRANCE_GATE_X } = await import('../src/world/entrance/layout.ts');
+const { ROAD_HALF_WIDTH } = await import('../src/world/entrance/road.ts');
 
 buildHeadlessPark();
 
@@ -64,5 +65,5 @@ function report(halfWidth: number): void {
 }
 
 console.log(`seed ${PARK_SEED}  (${ring.length} stations)`);
-report(3.89); // ROAD_HALF_WIDTH — the spur as it is drawn today
+report(ROAD_HALF_WIDTH); // as wide as the road
 report(1.6); // a park path's own half width
