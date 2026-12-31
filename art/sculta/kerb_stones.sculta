@@ -12,9 +12,9 @@
 
 # A section `x` along: its two sides let in by `tuck`, its shoulders `a` and `b` and its middle `m` high.
 # Out is minus here, and the turn stands it up and lays it along x.
-def row(x, tuck, a, m, b) = (x, [(-WIDTH + tuck, -BASE), (-WIDTH + tuck, b - 0.046), (-WIDTH + 0.04 + tuck, b - 0.006), (-WIDTH / 2, m), (-0.034 - tuck, a - 0.004), (UNDER - tuck, a - 0.036), (UNDER - tuck, -BASE)])
+def row(x, tuck, a, m, b) = (x, [(-WIDTH + tuck, -BASE), (-WIDTH + 0.012 + tuck, b - 0.028), (-WIDTH * 0.5, m), (-0.012 - tuck, a - 0.02), (UNDER - tuck, -BASE)])
 def stone(rows) = loft([row(x, t, a, m, b) for (x, t, a, m, b) in rows]) | rot(90, 0, 90)
 
-stone_a = stone([(0, 0.02, TOP - 0.024, TOP - 0.018, TOP - 0.026), (0.045, 0, TOP - 0.002, TOP + 0.006, TOP - 0.004), (LONG * 0.55, 0, TOP + 0.001, TOP + 0.010, TOP), (LONG - 0.045, 0, TOP - 0.004, TOP + 0.003, TOP - 0.003), (LONG, 0.02, TOP - 0.027, TOP - 0.021, TOP - 0.025)])
-stone_b = stone([(0, 0.018, TOP - 0.03, TOP - 0.024, TOP - 0.022), (0.05, 0, TOP - 0.01, TOP - 0.002, TOP - 0.002), (LONG * 0.4, 0.004, TOP - 0.006, TOP + 0.003, TOP + 0.002), (LONG - 0.05, 0, TOP - 0.008, TOP + 0.001, TOP - 0.004), (LONG, 0.024, TOP - 0.03, TOP - 0.022, TOP - 0.028)])
-stone_c = stone([(0, 0.022, TOP - 0.02, TOP - 0.014, TOP - 0.028), (0.04, 0, TOP + 0.004, TOP + 0.009, TOP - 0.006), (LONG * 0.6, 0, TOP + 0.002, TOP + 0.008, TOP - 0.008), (LONG - 0.055, 0.003, TOP + 0.003, TOP + 0.007, TOP - 0.01), (LONG, 0.02, TOP - 0.022, TOP - 0.02, TOP - 0.034)])
+stone_a = stone([(0, 0.02, TOP - 0.016, TOP - 0.014, TOP - 0.018), (0.05, 0, TOP, TOP + 0.006, TOP - 0.002), (LONG - 0.05, 0, TOP - 0.004, TOP + 0.004, TOP - 0.001), (LONG, 0.02, TOP - 0.02, TOP - 0.018, TOP - 0.018)])
+stone_b = stone([(0, 0.018, TOP - 0.022, TOP - 0.02, TOP - 0.014), (0.055, 0, TOP - 0.007, TOP, TOP + 0.003), (LONG - 0.05, 0.004, TOP - 0.004, TOP + 0.002, TOP - 0.003), (LONG, 0.024, TOP - 0.02, TOP - 0.018, TOP - 0.02)])
+stone_c = stone([(0, 0.022, TOP - 0.01, TOP - 0.012, TOP - 0.022), (0.045, 0, TOP + 0.005, TOP + 0.008, TOP - 0.006), (LONG - 0.06, 0.003, TOP + 0.003, TOP + 0.005, TOP - 0.01), (LONG, 0.02, TOP - 0.014, TOP - 0.016, TOP - 0.028)])

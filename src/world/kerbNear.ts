@@ -15,9 +15,9 @@ export const KERB_STONES_GLB = modelPart("the paths' kerb stones", kerbStonesUrl
 /** The stones are laid in squares this wide, metres. */
 const SQUARE = 12;
 /** Squares nearer her than this have their stones, metres: past what the picture shows at its ordinary size… */
-const NEAR = 30;
+const NEAR = 28;
 /** …and further than this, they are let go of. */
-const FAR = 46;
+const FAR = 36;
 
 interface Shape {
   readonly at: Float32Array;

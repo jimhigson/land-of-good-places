@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Mesh, type MeshToonMaterial } from 'three';
 import { toonMaterial } from '../art/style/materials';
-import { PATH_KERB_OVERHANG, PATH_SURFACE_LIFT } from '../core/constants';
+import { PATH_SURFACE_LIFT } from '../core/constants';
 import { laidOnGround } from '../core/inkLook';
 import { smoothstep } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
@@ -27,6 +27,8 @@ const EASES_OVER = 0.7;
 const END_TOP = 0.065;
 /** How far the bar is inside the stones laid over it, metres. */
 const INSIDE = 0.022;
+/** …and how far under their tops. */
+const UNDER_TOPS = 0.034;
 
 /** One stone: the part of a run it covers. */
 export interface KerbStone {
@@ -78,6 +80,43 @@ export function kerbStoneMaterial(): MeshToonMaterial {
 /** Corners across the kerb: how far out, as a share of its width, and how far up. */
 type Section = readonly (readonly [out: number, up: number])[];
 
+/** The ground may be this far off a straight between two of the bar's corners, metres. */
+const OFF_GROUND = 0.008;
+
+/** `stations` along a run, and more between them wherever the ground turns. */
+function onTheGround(run: KerbRun, stations: readonly number[]): number[] {
+  const lawn = (along: number): [number, number] => {
+    const { x, z, outX, outZ } = kerbAt(run, along);
+    return [terrainHeight(x, z), terrainHeight(x + outX, z + outZ)];
+  };
+  const out: number[] = [];
+  const between = (a: number, atA: [number, number], b: number, atB: [number, number]): void => {
+    if (b - a > 0.3) {
+      let worst = { off: OFF_GROUND, at: 0, lawn: atA };
+      for (const t of [0.5, 0.25, 0.75]) {
+        const along = a + (b - a) * t;
+        const here = lawn(along);
+        const off = Math.max(...[0, 1].map((side) => Math.abs(here[side]! - atA[side]! - (atB[side]! - atA[side]!) * t)));
+        if (off > worst.off) worst = { off, at: along, lawn: here };
+      }
+      if (worst.at > 0) {
+        between(a, atA, worst.at, worst.lawn);
+        between(worst.at, worst.lawn, b, atB);
+        return;
+      }
+    }
+    out.push(b);
+  };
+  let before = lawn(stations[0]!);
+  out.push(stations[0]!);
+  for (let i = 1; i < stations.length; i += 1) {
+    const here = lawn(stations[i]!);
+    between(stations[i - 1]!, before, stations[i]!, here);
+    before = here;
+  }
+  return out;
+}
+
 /** `section` swept along every run, each of its sides a flat face with corners of its own if `faced`. */
 function swept(runs: readonly KerbRun[], sectionAt: (run: KerbRun, along: number) => Section, faced: boolean): BufferGeometry {
   const positions: number[] = [];
@@ -85,7 +124,7 @@ function swept(runs: readonly KerbRun[], sectionAt: (run: KerbRun, along: number
   for (const run of runs) {
     // The points, and where the height eases: straight between any two.
     const eases = run.closed ? [] : [0.2, 0.4, EASES_OVER].flatMap((s) => [s, run.long - s]);
-    const stations = [...new Set([...run.points.map((p) => p.along), ...eases.filter((s) => s > 0.02 && s < run.long - 0.02)])].sort((a, b) => a - b);
+    const stations = onTheGround(run, [...new Set([...run.points.map((p) => p.along), ...eases.filter((s) => s > 0.02 && s < run.long - 0.02)])].sort((a, b) => a - b));
     let before = -1;
     let corners = 0;
     for (const along of stations) {
@@ -125,7 +164,7 @@ function swept(runs: readonly KerbRun[], sectionAt: (run: KerbRun, along: number
 export function kerbStrip(runs: readonly KerbRun[]): Mesh<BufferGeometry, MeshToonMaterial> {
   const inside = INSIDE / KERB_WIDTH;
   const geometry = swept(runs, (run, along) => {
-    const top = kerbHeight(run, along) - INSIDE;
+    const top = kerbHeight(run, along) - UNDER_TOPS;
     return [[-0.01, -0.02], [2 * inside, top], [1 - 2 * inside, top], [1 - inside, -0.06]];
   }, true);
   geometry.computeVertexNormals();
@@ -136,14 +175,14 @@ export function kerbStrip(runs: readonly KerbRun[]): Mesh<BufferGeometry, MeshTo
   return mesh;
 }
 
-/** How far a foot's way up on to the kerb begins before it, over the paving, metres. */
-const RAMP_IN = 0.14;
-
+/** The way up on to the kerb and down off it starts and ends this far from the paving's edge, metres, in over the paving and out over the lawn: no steeper than she walks without slowing. */
+const RAMP_FROM = -0.16;
+const RAMP_TO = 0.5;
 /** What feet meet along the kerb: up over it from the paving's edge and down to the lawn, with no step in it. */
 export function kerbUnderfoot(runs: readonly KerbRun[]): BufferGeometry {
   const out = (metres: number): number => metres / KERB_WIDTH;
   return swept(runs, (run, along) => {
     const top = kerbHeight(run, along);
-    return [[out(-RAMP_IN), PATH_SURFACE_LIFT - 0.005], [out(0.04), top], [out(KERB_WIDTH - 0.04), top], [out(PATH_KERB_OVERHANG), -0.01]];
+    return [[out(RAMP_FROM), PATH_SURFACE_LIFT - 0.005], [out(0.04), top], [out(0.2), top], [out(RAMP_TO), -0.005]];
   }, false);
 }

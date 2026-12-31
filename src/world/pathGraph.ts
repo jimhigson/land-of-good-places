@@ -483,7 +483,7 @@ function kerbOpenings({ bridgeAt, crossings }: PathGround): PavedDisc[] {
     ...doorAprons().flatMap(({ points, front, width }) => [front, points[points.length - 1]!].map(([x, z]) => ({ x: x!, z: z!, radius: width / 2 + KERB_STOPS_SHORT }))),
     ...crossings.map((crossing) => ({ ...pointOf(crossing), radius: crossing.pathHalfWidth + TRACK_CLEARANCE })),
   ];
-  for (const { x, z, halfWidth } of samples) if (bridgeAt(x, z) !== null) openings.push({ x, z, radius: halfWidth + PATH_KERB_OVERHANG });
+  for (const { x, z, halfWidth } of samples) if (bridgeAt(x, z) !== null) openings.push({ x, z, radius: halfWidth + PATH_KERB_OVERHANG + KERB_STOPS_SHORT });
   return openings;
 }
 
