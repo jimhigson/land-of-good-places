@@ -26,13 +26,15 @@
  * goes through things), `anywhere` (she goes up and comes down under
  * anything), `file` (never room abreast), `merge` (every place is the same
  * place, nobody steps aside, and bodies pass through each other), `alone`
- * (nobody joins in when the one beside her stops to talk).
+ * (nobody joins in when the one beside her stops to talk), `cold` (no pack's
+ * fire is drawn).
  */
 import './headless-canvas.mjs';
-import { Vector3 } from 'three';
+import { type BufferGeometry, type Mesh, PerspectiveCamera, Scene, type ShaderMaterial, Vector3, type Vector4, type WebGLRenderer } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { Rng } from '../src/core/mathUtils.ts';
+import { WORN_PACKS } from '../src/art/models/jetpack.ts';
 import { PARK_FLY_CEILING } from '../src/entities/Player.ts';
 import { CrowdBody } from '../src/entities/npc/crowdBody.ts';
 import { NPC_RADIUS, NPC_WALK_SPEED, type NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
@@ -204,9 +206,18 @@ const parties = new Set<Outing>();
 let walkFrames = 0;
 let sideBySide = 0;
 let inFile = 0;
+/** Frames the park's fire was drawn with somebody up, and those where any was alight. */
+if (mutate === 'cold') WORN_PACKS.clear();
+let fireLooks = 0;
+let fireSeen = 0;
+const fires = world.packFires.root.children[0] as Mesh<BufferGeometry, ShaderMaterial>;
+const looker = new PerspectiveCamera(50, 1, 0.1, 500);
+looker.position.set(0, 60, 60); // flat-ok: only somewhere to look from
+const nowhere = new Scene();
 let pairInTheAir = 0;
 let pairBeside = 0;
 
+const high = ({ position: { x, y, z } }: NpcCharacter): number => altitudeAt(x, y, z);
 const watch = (): void => {
   for (const one of flyers) {
     const { x, y, z } = one.position;
@@ -215,19 +226,27 @@ const watch = (): void => {
       flyingFrames += 1;
       if (!wasFlying.has(one)) flights.set(one, flights.get(one)! + 1);
       wasFlying.add(one);
-      const high = altitudeAt(x, y, z);
-      highest = Math.max(highest, high);
+      const up = high(one);
+      highest = Math.max(highest, up);
       const shape = { radius: one.body.shape.radius - INSIDE_BY, height: one.body.shape.height - INSIDE_BY * 2 };
       const clear = physics.standsClear(shape, x + _up.x * INSIDE_BY, y + _up.y * INSIDE_BY, z + _up.z * INSIDE_BY, { people: false, exclude: one.body.body.collider });
-      if (!clear) inside.push(`${one.name} at ${(frame * DT).toFixed(1)} s, (${x.toFixed(1)}, ${z.toFixed(1)}), ${high.toFixed(1)} m up`);
+      if (!clear) inside.push(`${one.name} at ${(frame * DT).toFixed(1)} s, (${x.toFixed(1)}, ${z.toFixed(1)}), ${up.toFixed(1)} m up`);
       const foot = worldOf(parkPointOfWorld(x, y, z), 0, _a);
       if (PARK_BOUNDARY.distanceToEdge(foot.x, foot.z) < 0) outside.push(`${one.name} at (${x.toFixed(1)}, ${z.toFixed(1)})`);
-      if (high > 3) speeds.push(last.get(one)!.distanceTo(one.position) / DT);
+      if (up > 3) speeds.push(last.get(one)!.distanceTo(one.position) / DT);
     } else if (wasFlying.delete(one)) {
       landed += 1;
       if (!outings.grid.isOpenAt(x, z, y) || !physics.standsClear(one.body.shape, x, y + 0.05, z, { people: false, exclude: one.body.body.collider })) landings.push(`${one.name} at (${x.toFixed(1)}, ${z.toFixed(1)}), ${altitudeAt(x, y, z).toFixed(1)} m up`); // flat-ok: a nudge off the floor, 5 cm
     }
     last.get(one)!.copy(one.position);
+  }
+  if (frame % 60 === 0 && flyers.some((one) => one.flying && high(one) > 3)) {
+    // What is handed to the picture as it is drawn.
+    fires.onBeforeRender({} as WebGLRenderer, nowhere, looker, fires.geometry, fires.material, null as never);
+    fireLooks += 1;
+    // The first alight, or under 0 when none is; those after it are only last time's.
+    const first = (fires.material.uniforms.uBurning!.value as Vector4[])[0]!;
+    if (fires.visible && first.w > 0) fireSeen += 1;
   }
   for (const outing of outings.all) {
     const { members } = outing;
@@ -311,6 +330,7 @@ check(fast > NPC_WALK_SPEED * 2, `they fly at ${fast.toFixed(1)} m/s, half the t
 check(inside.length === 0, `a flyer's body was inside something solid for ${inside.length} frames of ${flyingFrames}: ${inside.slice(0, 4).join('; ')}`);
 check(outside.length === 0, `a flyer was out of the park for ${outside.length} frames: ${outside.slice(0, 3).join('; ')}`);
 check(landings.length === 0, `${landings.length} of ${landed} landings were where a child cannot stand: ${landings.slice(0, 4).join('; ')}`);
+check(fireLooks > 0 && fireSeen > fireLooks * 0.9, `with somebody up in the air, fire came out of a jet pack in ${fireSeen} pictures of ${fireLooks}`);
 check(pairInTheAir / 60 > 3, `two flew together for ${(pairInTheAir * DT).toFixed(1)} s`);
 check(pairBeside > pairInTheAir * 0.8, `two flying together were both within a metre of their places ${((100 * pairBeside) / Math.max(1, pairInTheAir)).toFixed(0)}% of the time`);
 check(parties.size >= 3, `${parties.size} parties walked together in ${SECONDS} s`);

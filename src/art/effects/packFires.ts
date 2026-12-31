@@ -110,7 +110,7 @@ export class PackFires {
   }
 }
 
-/** Whether it hangs from the scene being drawn, and nothing it hangs from is put away. */
+/** Whether it is in the scene being drawn, or in none, as the crowd's own are, and nothing it hangs from is put away. */
 function seenIn(scene: Object3D, object: Object3D): boolean {
   let one: Object3D | null = object;
   while (one) {
@@ -118,5 +118,5 @@ function seenIn(scene: Object3D, object: Object3D): boolean {
     if (one === scene || one instanceof Scene) return one === scene;
     one = one.parent;
   }
-  return false;
+  return true;
 }
