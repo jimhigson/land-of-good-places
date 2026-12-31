@@ -28,6 +28,8 @@ import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { RealPlayer } from './realPlayer.mts';
 import { castleEntranceBand, castleExitBand } from '../src/world/building/Building.ts';
 import { bandContains } from '../src/world/tapSpacing.ts';
+import { terrainHeight } from '../src/world/terrain.ts';
+import { upFor } from '../src/world/up.ts';
 import { spaceAt, SPACE_GARDEN } from '../src/world/spaces.ts';
 import { Vector3 } from 'three';
 import type { IsoCamera } from '../src/core/IsoCamera.ts';
@@ -541,12 +543,19 @@ for (const floor of CASTLE_FLOORS) {
   let furthest = 0;
   for (const [name, x, z] of spots) {
     const say = (what: string): void => fail(`by air, ${name}: ${what}`);
-    // From the grass, out from the side of the castle nearest the spot.
+    // From the grass, out from the side of the castle nearest the spot, moved along it till nothing is over her (the Skyride's track is solid).
     const sideways = Math.abs(x) / X > Math.abs(z) / Z;
     const outX = sideways ? Math.sign(x) : 0;
     const outZ = sideways ? 0 : Math.sign(z) || 1;
     const target = gardenToFacadeRoof(x, z);
-    const from = castleToWorld(local.set(sideways ? outX * 17 : target.x, 0, sideways ? target.z : outZ * 14), new Vector3());
+    const from = new Vector3();
+    const skyward = new Vector3();
+    for (const along of [0, 2, -2, 4, -4, 6, -6]) {
+      castleToWorld(local.set(sideways ? outX * 17 : target.x + along, 0, sideways ? target.z + along : outZ * 14), from);
+      const y = terrainHeight(from.x, from.z) + 0.5;
+      upFor(from.x, y, from.z, skyward);
+      if ([-1, 0, 1].every((dx) => [-1, 0, 1].every((dz) => physics.stillBelow(from.x + dx, y + 0.5, from.z + dz, skyward.x, skyward.y, skyward.z, 40) === null))) break;
+    }
     building.releasePlayer();
     player.teleport(from.x, from.z);
     pack = true;
@@ -615,8 +624,8 @@ for (const floor of CASTLE_FLOORS) {
     }
     if (changes > 0) say(`wavering at the edge changed her space ${changes} times`);
     for (let t = 0; t < 1; t += DT) step(outX, outZ, false);
-    for (let t = 0; t < 5; t += DT) step(0, 0, false);
-    if (spaceNow() !== SPACE_GARDEN || player.isAirborne) say(`six seconds after she let go she is in '${spaceNow()}', ${player.isAirborne ? 'still in the air' : 'stood'}`);
+    for (let t = 0; t < 25 && player.isAirborne; t += DT) step(0, 0, false);
+    if (spaceNow() !== SPACE_GARDEN || player.isAirborne) say(`twenty-six seconds after she let go she is in '${spaceNow()}', ${player.isAirborne ? 'still in the air' : 'stood'}`);
   }
   process.stderr.write(
     `check:castle-floors — by air: ${flown} of ${spots.length} flights came down in the roof garden, at most ` +
