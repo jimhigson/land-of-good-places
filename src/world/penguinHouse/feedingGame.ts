@@ -28,7 +28,21 @@ interface Flying {
   readonly to: { readonly x: number; readonly y: number; readonly z: number };
 }
 
-const FLIGHT = 0.8;
+/** How long a fish is in the air, seconds. */
+export const FLIGHT = 0.8;
+interface Point {
+  x: number;
+  y: number;
+  z: number;
+}
+/** Where a fish thrown from `from` to `to` is, `age` seconds on: a true arc, and then where it lies. */
+export function onItsWay(from: Readonly<Point>, to: Readonly<Point>, age: number, out: Point): void {
+  const t = Math.min(FLIGHT, age);
+  out.x = from.x + ((to.x - from.x) * t) / FLIGHT;
+  out.z = from.z + ((to.z - from.z) * t) / FLIGHT;
+  out.y = from.y + ((to.y - from.y) / FLIGHT + (GRAVITY * FLIGHT) / 2) * t - (GRAVITY * t * t) / 2; // flat-ok: the hall is its own flat space, off the sphere
+}
+
 export const BETWEEN_THROWS = 0.45;
 /** More than these lying about, and the oldest goes. */
 export const MOST_FISH = 10;
@@ -115,11 +129,8 @@ export class FeedingGame {
     for (const fish of this.flying) {
       if (fish.taken) continue;
       fish.age += dt;
-      const t = Math.min(FLIGHT, fish.age);
-      const { from, to } = fish;
-      fish.x = from.x + ((to.x - from.x) * t) / FLIGHT;
-      fish.z = from.z + ((to.z - from.z) * t) / FLIGHT;
-      fish.y = from.y + ((to.y - from.y) / FLIGHT + (GRAVITY * FLIGHT) / 2) * t - (GRAVITY * t * t) / 2; // flat-ok: the hall is its own flat space, off the sphere
+      const { to } = fish;
+      onItsWay(fish.from, to, fish.age, fish);
       if (!fish.landed && fish.age >= FLIGHT) {
         fish.landed = true;
         if (to.y < 0) this.penguins.onSplash(to.x, to.z, 0.2);

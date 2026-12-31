@@ -1852,6 +1852,7 @@ export class Game {
     };
     this.world.planetarium.onWatch = throughHerEyes;
     this.world.penguinHouse.onWatch = throughHerEyes;
+    this.world.penguinHouse.screenIsTaken = () => this.panelIsOpen();
     // The park tour on that telly is the real park, drawn live: the sky, then
     // the world, through the show's camera — culled for it, then put back for
     // the game's own view, which is drawn straight after.
@@ -3969,6 +3970,8 @@ export class Game {
         focusClaim = stall.viewFocus;
       }
     }
+
+    focusClaim ??= this.world.penguinHouse.slideFocus;
 
     // The single write. Everything above only ever *claims*.
     if (focusClaim) this.camera.setFocusOverride(focusClaim);

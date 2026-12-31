@@ -11,7 +11,7 @@ import { FOOD_IDS, isFoodId } from './entities/food';
 import { CAMERA_FACING_YAW } from './core/constants';
 import type { PenguinPlace } from './world/penguinHouse/PenguinHouse';
 import { facePaintToCome } from './art/style/faces';
-import { FEED_SPOT, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT } from './world/penguinHouse/layout';
+import { FEED_SPOT, KEEPER_SPOT, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT } from './world/penguinHouse/layout';
 import { STALL_SPOT } from './world/penguinHouse/stallPlan';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import './core/installDeterministicMath';
@@ -56,7 +56,7 @@ import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
 import { readingSpot } from './world/library/shelfBooks';
-import { ALL_CATALOGUE_ITEMS, DEX_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
+import { ALL_CATALOGUE_ITEMS, PENGUIN_SUIT_ITEM, DEX_ITEMS, ownedLazyBodies } from './world/building/shops/catalogue';
 import { iconWarmPending, useRendererForIcons, warmIcons } from './ui/thingIcon';
 // The number only — `Parade` itself reaches `three` and the whole scene graph,
 // and this is the boot entry that lazy-loads `Game` on purpose.
@@ -574,18 +574,19 @@ function parseDeepLink(pathname: string, search: string): DeepLink | null {
   return { kind: 'unanswered', path: pathname };
 }
 
-/** `/penguin-house`, and `?at=slide` beside the slide, `?at=stall` at the stall, `?at=top` at the top of it, `?feeding=1` throwing them fish, or `?at=x,z&facing=deg` in the room's own metres. */
+/** `/penguin-house`, and `?at=slide` beside the slide, `?at=stall` at the stall, `?at=keeper` by the zoo keeper, `?at=top` at the top of it, `?feeding=1` throwing them fish, or `?at=x,z&facing=deg` in the room's own metres. */
 function parsePenguinLink(search: string): DeepLink {
   const params = new URLSearchParams(search);
   if (params.has('feeding')) return { kind: 'penguinHouse', at: FEED_SPOT, feeding: true };
   const raw = params.get('at');
   if (raw === null) return { kind: 'penguinHouse' };
   if (raw === 'slide') return { kind: 'penguinHouse', at: SLIDE_LOOK_SPOT };
+  if (raw === 'keeper') return { kind: 'penguinHouse', at: KEEPER_SPOT };
   if (raw === 'stall') return { kind: 'penguinHouse', at: STALL_SPOT };
   if (raw === 'top') return { kind: 'penguinHouse', at: SLIDE_TOP_SPOT };
   const [x, z] = raw.split(',').map(Number);
   if (x === undefined || z === undefined || !Number.isFinite(x) || !Number.isFinite(z)) {
-    console.warn(`Land of Good Places: /penguin-house could not read at=${raw}; expected "slide", "stall", "top" or "x,z" in the room's own metres.`);
+    console.warn(`Land of Good Places: /penguin-house could not read at=${raw}; expected "slide", "stall", "keeper", "top" or "x,z" in the room's own metres.`);
     return { kind: 'penguinHouse' };
   }
   const facing = params.has('facing') ? Number(params.get('facing')) : Number.NaN;
@@ -1356,6 +1357,15 @@ function wearDebugGlasses(search: string): void {
   gameStore.setGlasses(kind);
 }
 
+/** `?penguin`: her in the penguin suit and the penguin face paint, on any boot path; never saved, as {@link seatDebugWheelchair}'s. */
+function dressDebugPenguin(search: string): void {
+  if (!new URLSearchParams(search).has('penguin')) return;
+  makeSessionUnsavable();
+  gameStore.quietly(() => gameStore.buy(PENGUIN_SUIT_ITEM));
+  gameStore.setWornHat(gameStore.get().inventory.find(({ id }) => id === PENGUIN_SUIT_ITEM.id)?.uid ?? null);
+  gameStore.setFacePaint('penguin');
+}
+
 /** What `?balloons=` hands her, in turn: every kind the shops sell. */
 const DEBUG_BALLOONS: readonly string[] = ['balloon.dalmatian', 'balloon.corgi', 'balloon.chicken', 'balloon.snake', 'balloon.keebKerb'];
 
@@ -1560,6 +1570,7 @@ function launchGame(
   seatDebugWheelchair(location.search);
   dressDebugClothes(location.search);
   wearDebugGlasses(location.search);
+  dressDebugPenguin(location.search);
   grantDebugBalloons(location.search);
   grantDebugJetpack(location.search);
   // `/book` files a bookmark when a book is read to the end — see its

@@ -19,6 +19,15 @@ if (season !== undefined) {
   Object.assign(globalThis, { __LGP_FAR_SHAPES__: noted, location: { search: `?${season.slice(2)}` } });
   await import('./headless-canvas.mjs');
   const { buildHeadlessPark } = await import('./park-harness.mts');
+  // The Penguin House is furnished as she goes in, long after the file is fetched, and nothing in it is ever far away: its shapes would only weigh on the opening.
+  const { PenguinHouse } = await import('../src/world/penguinHouse/PenguinHouse.ts');
+  const house = PenguinHouse.prototype as unknown as { furnishIfLoaded(): void };
+  const furnish = house.furnishIfLoaded;
+  house.furnishIfLoaded = function furnishUnnoted(this: typeof house): void {
+    const before = new Map(noted);
+    furnish.call(this);
+    for (const key of [...noted.keys()]) if (!before.has(key)) noted.delete(key);
+  };
   const { batchParkStatics } = await import('../src/world/parkStatics.ts');
   batchParkStatics(buildHeadlessPark().world);
   await new Promise<void>((done) => process.stdout.write(`${MARK}${JSON.stringify([...noted])}\n`, () => done()));

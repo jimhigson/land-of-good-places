@@ -1,4 +1,4 @@
-import { CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, type MeshToonMaterial, Vector3 } from 'three';
+import { type BufferGeometry, CircleGeometry, DynamicDrawUsage, Group, InstancedMesh, Matrix4, type MeshToonMaterial, Vector3 } from 'three';
 import { PALETTE } from '../core/palette';
 import type { Parade } from '../entities/parade/Parade';
 import { feetOnGround, grassAt } from './bareLawn';
@@ -28,14 +28,26 @@ const ENOUGH = 0.9;
 const GONE = 0.45;
 
 /** A pair of feet: how far apart its prints are, how far each is to its side, and how big. Metres. */
-interface Feet {
+export interface Feet {
   readonly step: number;
   readonly stance: number;
   readonly length: number;
   readonly width: number;
+  /** Both sides at once, all along: a pair of wheels. */
+  readonly both?: boolean;
 }
-const HERS: Feet = { step: 0.62, stance: 0.17, length: 0.36, width: 0.22 };
-const A_PETS: Feet = { step: 0.4, stance: 0.11, length: 0.17, width: 0.15 };
+
+/** What is trodden on. */
+export interface PrintGround {
+  /** How much there is of it to leave a print in, 0 to 1 ({@link ENOUGH}, {@link GONE}). */
+  lying(): number;
+  /** Whether whoever is stood at `who` leaves one at a place by them. */
+  takes(who: Readonly<Vector3>, x: number, z: number): boolean;
+  normal(x: number, z: number, target: Vector3): void;
+}
+const LAWN: PrintGround = { lying: () => lyingSnow.value, takes: (who, x, z) => feetOnGround(who) && grassAt(x, z), normal: terrainNormal };
+export const HERS: Feet = { step: 0.62, stance: 0.17, length: 0.36, width: 0.22 };
+export const A_PETS: Feet = { step: 0.4, stance: 0.11, length: 0.17, width: 0.15 };
 
 /** Where somebody's last print was, and which foot made it. */
 interface Trail {
@@ -51,7 +63,7 @@ const _matrix = /* @__PURE__ */ new Matrix4();
 
 export class Footprints {
   readonly group = new Group();
-  private readonly mesh: InstancedMesh<CircleGeometry, MeshToonMaterial>;
+  private readonly mesh: InstancedMesh<BufferGeometry, MeshToonMaterial>;
   /** Her line, once there is one (`World.attachParade`). */
   parade: Parade | null = null;
 
@@ -60,10 +72,14 @@ export class Footprints {
   /** How many there are, of which the thinning snow still shows some. */
   private made = 0;
 
-  constructor() {
+  private readonly ground: PrintGround;
+
+  /** `shape`: a print a metre long and wide, lying in x/z with its toes to +z; a plain foot, if not said. */
+  constructor(ground: PrintGround = LAWN, colour: number = PALETTE.snowPrint, shape?: BufferGeometry) {
+    this.ground = ground;
     // Lying in its own x/z plane, a metre long and wide, facing +y.
-    const print = new CircleGeometry(0.5, 12).rotateX(-Math.PI / 2); // flat-ok: the print's own frame, laid along the ground's normal by `press`
-    const material = groundMaterial(PALETTE.snowPrint, { polygonOffset: -2 });
+    const print = shape ?? new CircleGeometry(0.5, 12).rotateX(-Math.PI / 2); // flat-ok: the print's own frame, laid along the ground's normal by `press`
+    const material = groundMaterial(colour, { polygonOffset: -2 });
     this.mesh = new InstancedMesh(print, material, MAX_PRINTS);
     this.group.name = 'footprints';
     this.group.add(this.mesh);
@@ -77,17 +93,23 @@ export class Footprints {
   }
 
   update(player: Readonly<Vector3>): void {
-    const lying = lyingSnow.value;
-    if (lying <= GONE) this.made = this.next = 0;
-    this.mesh.count = Math.ceil(this.made * Math.min(1, (lying - GONE) / (ENOUGH - GONE)));
-    // The mesh's own, never the group's: see `Snowfall.update`.
-    this.mesh.visible = this.mesh.count > 0;
-    if (lying < ENOUGH) return;
+    if (!this.settle()) return;
     this.follow(player, HERS);
     if (this.parade) for (const pet of this.parade.standing()) this.follow(pet, A_PETS);
   }
 
-  private follow(who: Readonly<Vector3>, feet: Feet): void {
+  /** Every frame, before anybody is followed: whether there is enough lying for a new print. */
+  settle(): boolean {
+    const lying = this.ground.lying();
+    if (lying <= GONE) this.made = this.next = 0;
+    this.mesh.count = Math.ceil(this.made * Math.min(1, (lying - GONE) / (ENOUGH - GONE)));
+    // The mesh's own, never the group's: see `Snowfall.update`.
+    this.mesh.visible = this.mesh.count > 0;
+    return lying >= ENOUGH;
+  }
+
+  /** Somebody walks: `who` is known by that object from frame to frame. */
+  follow(who: Readonly<Vector3>, feet: Feet): void {
     const trail = this.trails.get(who);
     if (!trail) {
       this.trails.set(who, { x: who.x, z: who.z, side: 1 });
@@ -102,14 +124,15 @@ export class Footprints {
     if (walked > TOO_FAR) return;
     trail.side = trail.side === 1 ? -1 : 1;
     this.press(who, dx / walked, dz / walked, trail.side, feet);
+    if (feet.both) this.press(who, dx / walked, dz / walked, -trail.side, feet);
   }
 
   private press(who: Readonly<Vector3>, aheadX: number, aheadZ: number, side: number, feet: Feet): void {
     const x = who.x - aheadZ * feet.stance * side;
     const z = who.z + aheadX * feet.stance * side;
-    if (!feetOnGround(who) || !grassAt(x, z)) return;
+    if (!this.ground.takes(who, x, z)) return;
 
-    terrainNormal(x, z, _up);
+    this.ground.normal(x, z, _up);
     // Which way she is going, along the slope of the ground.
     _ahead.set(aheadX, 0, aheadZ);
     _ahead.addScaledVector(_up, -_ahead.dot(_up)).normalize();

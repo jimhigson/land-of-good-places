@@ -1,4 +1,4 @@
-import { Group, Mesh, type Object3D } from 'three';
+import { Group, Mesh, Vector3, type Object3D } from 'three';
 import { createKeeper, type KeeperHandle } from '../../art/models/keeper';
 import { warmCoat } from '../../art/models/keeperClothes';
 import { KEEPER_LOOKS } from '../../art/models/keeperLooks';
@@ -19,6 +19,9 @@ const COAT = 0xf2b13f;
 const HELD = { y: 0.8, z: 0.68, size: 0.6, out: 0.24 } as const;
 /** How long the bucket takes to change hands, seconds. */
 export const HANDS_OVER = 0.55;
+
+/** Their hand held up, in their body's frame: `keeper.ts`' `wave`. */
+const THROWS_FROM: Readonly<Vector3> = new Vector3(-0.6, 1.86, 0.46);
 
 export class ZooKeeper {
   readonly root = new Group();
@@ -71,6 +74,19 @@ export class ZooKeeper {
   /** Holds the bucket out to her, and then `given`. */
   handOver(given: () => void): void {
     if (!this.given) this.given = given;
+  }
+
+  get holdsBucket(): boolean {
+    return this.bucket.visible;
+  }
+
+  /** Their throwing arm, 0 at rest to 1 up beside their head. */
+  raiseArm(on: number): void {
+    this.keeper.wave(on, 0);
+  }
+  /** Where that hand is when it is up, in the world. */
+  throwingHand(out: Vector3): Vector3 {
+    return this.keeper.body.localToWorld(out.copy(THROWS_FROM));
   }
 
   /** She has it, or has given it back. */

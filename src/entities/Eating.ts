@@ -1,4 +1,4 @@
-import { Mesh, Quaternion, Vector3 } from 'three';
+import { Mesh, Quaternion, Vector3, type MeshToonMaterial } from 'three';
 import type { Squeezes } from '../art/models/saucePlan';
 import type { Expression } from '../art/style/faces';
 import { solid } from '../art/style/materials';
@@ -70,21 +70,25 @@ export class Eating {
   start(id: string, onBite?: (bitten: number) => void, squeezes?: Squeezes): void {
     const kit = isFoodId(id) ? makerOf(id) : null;
     if (!kit || !isFoodId(id)) return;
+    this.have(id, kit.food(id, squeezes), kit.paint, onBite);
+  }
+
+  /** {@link start}, of something no shop sells. */
+  have(name: string, food: Food, paint: MeshToonMaterial, onBite?: (bitten: number) => void): void {
     this.stop();
-    const food = kit.food(id, squeezes);
     this.food = food;
     if (food.picks?.hot) this.spicy.begin();
     this.onBite = onBite ?? null;
     this.time = 0;
     this.clock();
-    const mesh = solid(new Mesh(food.stages[0]!, kit.paint));
-    mesh.name = `eating:${id}`;
+    const mesh = solid(new Mesh(food.stages[0]!, paint));
+    mesh.name = `eating:${name}`;
     mesh.scale.setScalar(food.size);
     this.model().holdAnchor.add(mesh);
     this.mesh = mesh;
     if (food.picks) {
-      const picked = solid(new Mesh(food.picks.whole[0]!, kit.paint));
-      picked.name = `picked:${id}`;
+      const picked = solid(new Mesh(food.picks.whole[0]!, paint));
+      picked.name = `picked:${name}`;
       picked.scale.setScalar(food.size);
       picked.visible = false;
       this.model().leftArm.add(picked);

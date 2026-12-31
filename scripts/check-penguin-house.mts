@@ -4,7 +4,7 @@
  * (`world/penguinHouse/room.ts`) in a physics world of its own.
  */
 import './headless-canvas.mjs';
-import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, Vector3 } from 'three';
 import { Rng } from '../src/core/mathUtils.ts';
 import { SECRETS } from '../src/state/secrets.ts';
 import { PENGUIN_HOUSE_IN_PARK } from '../src/world/penguinHouse/dimensions.ts';
@@ -14,11 +14,14 @@ import { quietly } from './park-harness.mts';
 import { RealPlayer } from './realPlayer.mts';
 import { Physics } from '../src/physics/Physics.ts';
 import { FeedingGame } from '../src/world/penguinHouse/feedingGame.ts';
-import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SLIDE_TOP_SPOT, fenceZ, gripAt, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
+import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_ROOM_RADIUS, SLIDE_TOP_SPOT, KEEPER_SPOT, ZOO_KEEPER, amongPenguins, fenceZ, inWater, gripAt, poolDepth, slidePath, toPicture, toRoom } from '../src/world/penguinHouse/layout.ts';
 import type { Penguin } from '../src/world/penguinHouse/Penguins.ts';
 import { PAINT_SPOT, STALL_KEEPER, SUIT_SPOT, SUIT_STAND, stallToPicture } from '../src/world/penguinHouse/stallPlan.ts';
 import { PENGUIN_SUIT } from '../src/world/penguinHouse/suit.ts';
-import { furnishPenguinRoom, IceSlide, Penguins, PenguinStall } from '../src/world/penguinHouse/room.ts';
+import { CATCHES, dressedAsPenguin, LIES, MISSES_BY, WAITS } from '../src/world/penguinHouse/fishForHer.ts';
+import { PENGUIN_SUIT_ITEM } from '../src/world/building/shops/catalogue.ts';
+import { bitePoses } from '../src/entities/eatingPose.ts';
+import { flakesOver, furnishPenguinRoom, IceSlide, fishSnack, FishForHer, Penguins, PenguinStall, PetIceSlides, ZooKeeper } from '../src/world/penguinHouse/room.ts';
 
 let failures = 0;
 const say = (ok: boolean, line: string): void => {
@@ -29,7 +32,7 @@ const say = (ok: boolean, line: string): void => {
 const physics = new Physics();
 const roomRoot = new Group();
 roomRoot.position.set(PENGUIN_ORIGIN_X, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z);
-const { picture } = furnishPenguinRoom({ roomRoot, physics });
+const { picture, tops } = furnishPenguinRoom({ roomRoot, physics });
 await PENGUIN_SUIT.load();
 let painted = 0;
 const stall = new PenguinStall(() => (painted += 1));
@@ -93,6 +96,95 @@ for (const [what, thrower] of Object.entries(THROWERS)) {
   say(early === 0, `${what}: won with nobody hungry, ${early} times otherwise`);
 }
 
+// ------------------------------------------------- what they do all day
+console.log('Between feeding times, with her at the wall for five minutes');
+{
+  penguins.settle();
+  const [idle, longest, now, slid, wet] = [new Map<string, number>(), new Map<string, number>(), new Map<string, number>(), new Set<string>(), new Set<string>()];
+  const was = new Map<string, { x: number; z: number }>();
+  let frames = 0;
+  let row = 0;
+  for (let t = 0; t < 300; t += DT, frames += 1) {
+    penguins.update(DT, { x: 0, z: 3.2, slide: null });
+    physics.step(DT);
+    let atWall = 0;
+    for (const { look: { id }, x, z, doing } of penguins.all) {
+      const before = was.get(id);
+      const stood = before !== undefined && Math.hypot(x - before.x, z - before.z) / DT < 0.1;
+      was.set(id, { x, z });
+      idle.set(id, (idle.get(id) ?? 0) + (stood ? 1 : 0));
+      now.set(id, stood ? (now.get(id) ?? 0) + DT : 0);
+      longest.set(id, Math.max(longest.get(id) ?? 0, now.get(id)!));
+      if (doing === 'slide') slid.add(id);
+      if (doing === 'swim') wet.add(id);
+      if (now.get(id)! > 1 && z > fenceZ(x) - 1.7) atWall += 1;
+    }
+    if (atWall >= 3) row += 1;
+  }
+  const share = [...idle].map(([id, n]) => [id, n / frames] as const);
+  say(share.every(([, n]) => n < 0.3), `still for ${share.map(([id, n]) => `${id} ${(n * 100).toFixed(0)}%`).join(', ')} of it, 30% allowed`);
+  say(Math.max(...longest.values()) < 9, `none of them for longer than ${Math.max(...longest.values()).toFixed(1)} s at a time, 9 allowed`);
+  say(row === 0, `three or more in a row at the wall for ${(row * DT).toFixed(1)} s`);
+  say(slid.size === 6 && wet.size === 6, `${slid.size} of 6 went down the slide and ${wet.size} swam`);
+}
+
+// ------------------------------------------------------- her pets on the slide
+console.log('A pet of hers, on the slide by itself');
+{
+  let [at, home, down, lowest, over] = [new Vector3(), 0, 0, Infinity, 0];
+  const shape = new Group();
+  const start = toRoom(-3, 4.4);
+  shape.position.set(PENGUIN_ORIGIN_X + start.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + start.z);
+  let on = false;
+  const pet = {
+    root: shape, ownBox: new Box3(new Vector3(-0.2, 0, -0.3), new Vector3(0.2, 0.5, 0.3)), drawn: true,
+    get onSlide() { return on; },
+    carriedAt(feet: Readonly<Vector3>): void {
+      on = true;
+      shape.position.copy(feet);
+      const p = toPicture(feet.x - PENGUIN_ORIGIN_X, feet.z - PENGUIN_ORIGIN_Z);
+      const y = feet.y - PENGUIN_FLOOR_Y;
+      lowest = Math.min(lowest, y);
+      // Low over the wall of ice is through it.
+      if (Math.abs(p.z - fenceZ(p.x)) < 0.25 && y < 0.9) over += 1;
+    },
+  };
+  let dry: readonly Vector3[] = [];
+  const slides = new PetIceSlides(penguins, () => { down += 1; });
+  slides.line = { freeToSlide: () => (on ? [] : [pet]), hopHome: (_, spots) => { on = false; home += 1; dry = spots; at = shape.position.clone(); shape.position.set(PENGUIN_ORIGIN_X + start.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + start.z); } };
+  penguins.settle();
+  for (let t = 0; t < 240; t += DT) {
+    slides.update(DT, { x: 0, z: 3.2 }, true, null);
+    penguins.update(DT, { x: 0, z: 3.2, slide: slides.sliding });
+    physics.step(DT);
+  }
+  const inside = dry.filter((p) => { const { x, z } = toPicture(p.x - PENGUIN_ORIGIN_X, p.z - PENGUIN_ORIGIN_Z); return amongPenguins(x, z, -0.6); });
+  say(down >= 3 && home >= down, `in four minutes it slid into the pool ${down} times and went home ${home} times, last from ${(at.y - PENGUIN_FLOOR_Y).toFixed(1)} m`);
+  say(over === 0 && lowest > -0.4, `through the wall for ${over} frames, never lower than ${lowest.toFixed(2)} m`);
+  say(dry.length > 0 && inside.length === 0, `${dry.length} places for it to come down on, ${inside.length} of them on the penguins' side`);
+}
+
+// ------------------------------------------------------- the snow and the water
+console.log('The snow and the sheet of water');
+{
+  const CELL = 1.5;
+  const flakes = flakesOver(tops);
+  const snowed = new Set(flakes.map(({ x, z }) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`));
+  let [cells, white, floor, mirror] = [0, 0, 0, 0];
+  for (let i = -10; i < 10; i += 1) for (let j = -10; j < 10; j += 1) {
+    if (Math.hypot((i + 0.5) * CELL, (j + 0.5) * CELL) > PENGUIN_ROOM_RADIUS - 0.7) continue;
+    cells += 1;
+    if (snowed.has(`${i},${j}`)) white += 1;
+  }
+  say(white / cells > 0.8, `of the hall's ${cells} squares ${CELL} m wide, a flake comes down on ${((white / cells) * 100).toFixed(0)}% in every round of puffs; 80% wanted; ${flakes.length} flakes`);
+  for (let x = -PENGUIN_ROOM_RADIUS; x < PENGUIN_ROOM_RADIUS; x += 0.1) for (let z = -PENGUIN_ROOM_RADIUS; z < PENGUIN_ROOM_RADIUS; z += 0.1) {
+    if (Math.hypot(x, z) > PENGUIN_ROOM_RADIUS || poolDepth(x, z) > 0) continue;
+    floor += 1;
+    if (inWater(x, z)) mirror += 1;
+  }
+  say(Math.abs(mirror / floor - 0.3) < 0.05, `the sheet covers ${((mirror / floor) * 100).toFixed(1)}% of the floor, about 30% wanted`);
+}
+
 // --------------------------------------------------------------- the ice slide
 console.log('Her on the ice slide');
 /** How high the bottom of the trough is by a place on it. */
@@ -149,7 +241,7 @@ const lies = new Vector3();
       const at = toPicture(player.position.x - OX, player.position.z - OZ);
       Object.assign(foot, { x: at.x, y: player.position.y - PENGUIN_FLOOR_Y, z: at.z });
       const inPoolNow = poolDepth(at.x, at.z) > 0;
-      say(slid && !player.riding && inPoolNow && down < 11 && fastest > 5 && off < 0.98, `${wheelchair ? 'in her wheelchair, ' : ''}${fps} fps: down in ${down.toFixed(1)} s, ${fastest.toFixed(1)} m/s at the fastest, ${off.toFixed(2)} m from the ice's middle and ${high.toFixed(2)} m over it at the most; got up at (${foot.x.toFixed(1)}, ${foot.y.toFixed(1)}, ${foot.z.toFixed(1)})`);
+      say(slid && !player.riding && inPoolNow && down < 4.2 && fastest > 10 && off < 1.4, `${wheelchair ? 'in her wheelchair, ' : ''}${fps} fps: down in ${down.toFixed(1)} s, ${fastest.toFixed(1)} m/s at the fastest, ${off.toFixed(2)} m from the ice's middle and ${high.toFixed(2)} m over it at the most; got up at (${foot.x.toFixed(1)}, ${foot.y.toFixed(1)}, ${foot.z.toFixed(1)})`);
       if (!already) say(found(), 'the secret is hers');
       her.teleportTo(0, 0, 0);
     }
@@ -289,6 +381,73 @@ console.log('Gliding');
   physics.solid(pit, 'mesh', 'the control');
   physics.step(1 / 60);
   say(!getsAway(free.x, PENGUIN_FLOOR_Y + 0.05, free.z, 3.5), 'control: walled in, it says she is stuck');
+}
+
+// ------------------------------------------------- dressed as a penguin herself
+console.log('A fish for her');
+{
+  type Her = { x: number; z: number; up: number };
+  const by: Her = { ...toPicture(KEEPER_SPOT.x, KEEPER_SPOT.z), up: 0 };
+  /** Lets `seconds` go by. `her` says where she is, given how long it has been. */
+  const spend = (seconds: number, her: (t: number, fish: FishForHer) => Her | null) => {
+    const keeper = new ZooKeeper();
+    picture.add(keeper.root);
+    roomRoot.updateMatrixWorld(true);
+    const calls: number[] = [];
+    const caught: number[] = [];
+    const landed: { x: number; z: number }[] = [];
+    let t = 0;
+    const fish = new FishForHer({ picture, keeper, call: () => calls.push(t), clear: () => true, landed: (at) => landed.push({ ...at }), caught: () => caught.push(t) });
+    for (; t < seconds; t += DT) fish.update(DT, her(t, fish));
+    fish.clear();
+    fish.fish.removeFromParent();
+    keeper.root.removeFromParent();
+    return { calls, caught, landed };
+  };
+  const wear = (suit: boolean, paint: boolean): void => {
+    gameStore.setWornHat(suit ? (gameStore.get().inventory.find(({ id }) => id === PENGUIN_SUIT_ITEM.id)?.uid ?? null) : null);
+    gameStore.setFacePaint(paint ? 'penguin' : null);
+  };
+  quietly(() => gameStore.buy(PENGUIN_SUIT_ITEM));
+  const still = (): Her => by;
+  const without = ([[false, false], [true, false], [false, true]] as const).map(([suit, paint]) => {
+    wear(suit, paint);
+    return dressedAsPenguin() ? 99 : spend(60, still).calls.length;
+  });
+  say(without.every((n) => n === 0), `without both the suit and the paint she is thrown none (${without.join(', ')})`);
+  wear(true, true);
+  const first = spend(4, still);
+  say(first.calls.length === 1 && first.caught.length === 1, `in both, stood by the zoo keeper, she is called and has one: called at ${first.calls.map((t) => t.toFixed(1)).join()} s, has it at ${first.caught.map((t) => t.toFixed(1)).join()} s`);
+  // She runs for the ones that miss her, at a walk.
+  const at = { ...by };
+  const long = spend(300, (_, { flying, goingTo }) => {
+    const to = flying ? goingTo : by;
+    const far = Math.hypot(to.x - at.x, to.z - at.z);
+    const step = Math.min(far, 2 * DT);
+    if (far > 0) {
+      at.x += ((to.x - at.x) / far) * step;
+      at.z += ((to.z - at.z) / far) * step;
+    }
+    return at;
+  });
+  const gaps = long.calls.slice(1).map((t, i) => t - long.caught[i]!);
+  say(long.caught.length >= 9 && long.caught.length >= long.calls.length - 1, `in five minutes she is thrown ${long.calls.length} and has ${long.caught.length}`);
+  say(gaps.every((gap) => gap >= WAITS.least - 0.1 && gap <= WAITS.most + 0.1), `the next is ${Math.min(...gaps).toFixed(0)} to ${Math.max(...gaps).toFixed(0)} s after`);
+  const stood = spend(300, still);
+  say(stood.landed.length > 0 && stood.landed.every(({ x, z }) => Math.hypot(x - by.x, z - by.z) <= MISSES_BY + 1e-6 && !amongPenguins(x, z)), `stood still, ${stood.landed.length} of ${stood.calls.length} come down beside her, never over ${MISSES_BY} m off nor among the penguins (she has them within ${CATCHES} m; they lie ${LIES} s)`);
+  const back = spend(20, (t) => (t < 4 || t > 9 ? by : null));
+  say(back.calls.length === 2 && back.calls[1]! < 9.1 + WAITS.back, `when she comes back it is sooner: ${back.calls.map((t) => t.toFixed(1)).join(', ')} s, away from 4 to 9`);
+  const none = [
+    ['with something else on', () => null],
+    ['at the paints', () => ({ ...toPicture(PAINT_SPOT.x, PAINT_SPOT.z), up: 0 })],
+    ['at the suit', () => ({ ...toPicture(SUIT_SPOT.x, SUIT_SPOT.z), up: 0 })],
+    ['far off', () => ({ x: ZOO_KEEPER.x, z: ZOO_KEEPER.z + 7, up: 0 })],
+    ['behind them', () => ({ x: ZOO_KEEPER.x, z: ZOO_KEEPER.z - 2, up: 0 })],
+  ] as const;
+  const got = none.map(([, her]) => spend(60, her).calls.length);
+  say(got.every((n) => n === 0), `she is thrown none ${none.map(([what], i) => `${what} (${got[i]})`).join(', ')}`);
+  say(bitePoses(fishSnack().food).length === 1, 'it reaches her mouth from her hand, and goes down in one');
+  wear(false, false);
 }
 
 // --------------------------------------------------------------- the secret's card

@@ -102,6 +102,13 @@ export class WaterMirror {
     return this.sized().texture;
   }
 
+  /** The picture so many times the usual size, each way. */
+  size(times: number): this {
+    const target = this.sized();
+    if (target.width !== MIRROR_WIDE * times) target.setSize(MIRROR_WIDE * times, MIRROR_TALL * times);
+    return this;
+  }
+
   /**
    * Takes the picture, from inside the frame's own drawing, for a pool standing
    * so in `frame`. No `water` is in it, for that draws with this very picture;

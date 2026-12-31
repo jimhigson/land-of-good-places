@@ -1,31 +1,33 @@
 import { Color, Group, type Object3D, type Vector3 } from 'three';
 import { NECK_Y, penguinHeight, PENGUINS, PENGUIN_FACES, PENGUIN_GIRTH, penguinMaterials, penguinNode, penguinPrototype, type PenguinFace, type PenguinId, type PenguinLook, type PenguinNode } from '../../art/models/penguins';
-import { GRAVITY } from '../../core/constants';
+import { PLANET_PULL } from '../../core/constants';
 import { Rng, angleDelta, smoothstep } from '../../core/mathUtils';
 import { CrowdBody } from '../../entities/npc/crowdBody';
 import { InstancedCrowd, type CrowdMember } from '../../entities/npc/InstancedCrowd';
 import type { Physics } from '../../physics/Physics';
 import {
   PENGUIN_FLOOR_Y,
+  PENGUIN_ROOM_RADIUS,
   PENGUIN_ORIGIN_X,
   PENGUIN_ORIGIN_Z,
   POOL,
   SLIDE,
-  STEPS,
   STEPS_FOOT_X,
   amongPenguins,
+  fenceZ,
   poolDepth,
   SLIDE_ICE,
   gripAt,
-  slidePath,
   toPicture,
   toRoom,
   type Spot,
 } from './layout';
+import { onSlide, placeOnSlide, SLIDE_LENGTH, steps, wayTo } from './slidePlace';
 
 /**
- * **The six penguins**: they waddle about, climb the steps of ice, come down the
- * slide on their bellies, swim, and hop out again; and run after a fish that is
+ * **The six penguins**: always up to something: they waddle about in twos and
+ * threes, play tag, skim over the ice on their bellies, climb the steps, come down
+ * the slide, swim, hop out and shake themselves, and look in on her for a moment; and run after a fish that is
  * thrown to them.
  *
  * On their feet each is a `CrowdBody`, the physics' own, so nothing walks
@@ -36,7 +38,7 @@ import {
  *
  * Places are in the picture's frame (`layout.ts`).
  */
-type Doing = 'stand' | 'walk' | 'slide' | 'swim' | 'chase' | 'eat' | 'nap' | 'dance';
+type Doing = 'stand' | 'walk' | 'skim' | 'tag' | 'slide' | 'swim' | 'chase' | 'eat' | 'nap' | 'dance';
 
 interface Character {
   /** Metres a second on its feet, and after a fish. */
@@ -66,18 +68,17 @@ const HAUNTS: readonly Spot[] = [
   { x: 3.6, z: 0.35 }, { x: -7.2, z: -7 }, { x: -2.6, z: -6.7 }, { x: 0.6, z: -5.2 }, { x: -9.2, z: -8.6 },
 ];
 
-const PATH = slidePath();
-/** How far along the slide each point of it is, metres. */
-const ALONG: readonly number[] = PATH.reduce<number[]>((far, p, i) => {
-  const before = PATH[i - 1];
-  far.push(before ? far[i - 1]! + Math.hypot(p.x - before.x, p.y - before.y, p.z - before.z) : 0); // flat-ok: the hall is its own flat space, off the sphere
-  return far;
-}, []);
-export const SLIDE_LENGTH = ALONG[ALONG.length - 1]!;
 /** Behind whoever is in front on the slide, metres. */
 const SLIDE_GAP = 2.4;
 /** How hard a penguin's feet can push on good ground, m/s². */
 const GLIDE = 6;
+/** On its belly over the flat ice, and into the pool if that is the way it goes: how fast it pushes off, metres a second, and what the ice takes off that, m/s². */
+const SKIM = { off: 3.9, slows: 2, till: 0.7 } as const;
+/** A game of tag: how long it lasts, seconds, how near is caught, and how far off somebody can be asked. */
+const TAG = { lasts: 7, caught: 0.75, near: 6 } as const;
+/** No more than this many come to look at her at once. */
+const LOOKERS = 2;
+const SHAKES = 0.9;
 /** What the bends take off them besides, leaning on the bank, per metre: about what they take off her. */
 const BENDS = 0.03;
 /** How deep in the water one floats, as a share of its girth. */
@@ -118,6 +119,11 @@ export interface Penguin {
   readonly y: number;
   readonly z: number;
   readonly doing: Doing;
+  /** How far down the slide it is, metres, while it slides. */
+  readonly along: number;
+  readonly speed: number;
+  /** From +Z towards +X, in the picture's frame. */
+  readonly facing: number;
   /** Fish it has had this feeding time. */
   eaten: number;
 }
@@ -147,6 +153,14 @@ interface Live {
   stride: number;
   /** 0 on its feet, 1 on its belly. */
   belly: number;
+  /** How far over it leans in the bends of the slide, radians. */
+  lean: number;
+  /** Whom it is after, in a game of tag; and who is after it. */
+  after: Live | null;
+  /** It has come to look at her. */
+  looks: boolean;
+  /** Wet: till when it shakes itself. */
+  shakes: number;
   eaten: number;
   fish: Fish | null;
   notices: number;
@@ -154,40 +168,11 @@ interface Live {
 
 const who = (one: Live): number => PENGUINS.indexOf(one.look);
 
-/** A place on the slide, `s` metres down it. */
-function onSlide(s: number, out: { x: number; y: number; z: number; slope: number; facing: number }): void {
-  let i = 1;
-  while (i < PATH.length - 1 && ALONG[i]! < s) i += 1;
-  const [a, b] = [PATH[i - 1]!, PATH[i]!];
-  const long = ALONG[i]! - ALONG[i - 1]!;
-  const k = Math.min(1, Math.max(0, (s - ALONG[i - 1]!) / long));
-  out.x = a.x + (b.x - a.x) * k;
-  out.y = a.y + (b.y - a.y) * k; // flat-ok: the hall is its own flat space, off the sphere
-  out.z = a.z + (b.z - a.z) * k;
-  out.slope = (a.y - b.y) / long; // flat-ok: the hall is its own flat space, off the sphere
-  out.facing = Math.atan2(b.x - a.x, b.z - a.z);
-}
-
-/** Round the slide's run-out and the steps, rather than into them. */
-function wayTo(from: Spot, to: Spot): Spot[] {
-  const front = (p: Spot): boolean => p.x > -0.6 && p.z > -1.4;
-  const pocket = (p: Spot): boolean => p.x > -0.6 && p.z <= -1.4;
-  const round: Spot = { x: -1.1, z: -0.2 };
-  const back: Spot = { x: -1.1, z: -3.7 };
-  const way: Spot[] = [];
-  if (front(from) && !front(to)) way.push(round);
-  if (pocket(from) && front(to)) way.push(back, round);
-  if (front(from) && pocket(to)) way.push(back);
-  if (!front(from) && !pocket(from) && front(to)) way.push(round);
-  if (to.z < -7.4 && from.z > -7.4 && from.x > STEPS_FOOT_X - 0.4) way.push({ x: STEPS_FOOT_X - 0.9, z: -6.8 });
-  return [...way, to];
-}
-
 export class Penguins {
   readonly root = new Group();
   private readonly crowd: InstancedCrowd;
   private readonly live: Live[] = [];
-  private readonly at = { x: 0, y: 0, z: 0, slope: 0, facing: 0 };
+  private readonly at = placeOnSlide();
   private time = 0;
   /** It is feeding time: they come to the wall, and nobody goes off to the slide. */
   private hungryHour = false;
@@ -224,7 +209,7 @@ export class Penguins {
         body: new CrowdBody(physics, { radius, height: Math.max(penguinHeight(look), radius * 2 + 0.01) }, `penguin: ${look.id}`),
         rng: new Rng(0x9e11 + who * 77),
         x: haunt.x, y: 0, z: haunt.z,
-        facing: who, doing: 'stand', until: 1 + who * 0.9, way: [], then: 'stand', held: 0, along: 0, speed: 0, glide: { x: 0, z: 0 }, gait: 0, stride: 0, belly: 0, eaten: 0, fish: null, notices: 0,
+        facing: who, doing: 'stand', until: 1 + who * 0.9, way: [], then: 'stand', held: 0, along: 0, speed: 0, glide: { x: 0, z: 0 }, gait: 0, stride: 0, belly: 0, lean: 0, after: null, looks: false, shakes: 0, eaten: 0, fish: null, notices: 0,
       });
       this.feet.push(this.live[who]!.body.feet);
       member.root.scale.set(look.tall * look.wide, look.tall, look.tall * look.wide);
@@ -293,21 +278,108 @@ export class Penguins {
       one.doing = 'walk';
       return;
     }
+    one.held = 0;
+    one.looks = false;
     const roll = rng.range(0, 10);
     if (roll < character.slides) {
       one.then = 'slide';
-      one.way = [...wayTo(one, { x: STEPS_FOOT_X - 0.6, z: STEPS.z }), { x: STEPS.topX + 0.4, z: STEPS.z }, { x: SLIDE.x - 0.5, z: STEPS.z }];
-    } else if (roll < character.slides + character.swims) {
+      one.way = steps(one);
+      one.doing = 'walk';
+      return;
+    }
+    if (roll < character.slides + character.swims) {
       one.then = 'swim';
       one.way = wayTo(one, { x: POOL.x + rng.range(-1.6, 1.6), z: POOL.z + rng.range(-0.9, 0.9) });
-    } else {
-      one.then = 'stand';
-      const haunt = rng.pick(HAUNTS);
-      one.way = wayTo(one, { x: haunt.x + rng.range(-0.4, 0.4), z: haunt.z + rng.range(-0.3, 0.3) });
+      one.doing = 'walk';
+      return;
     }
+    const game = rng.range(0, 10);
+    if (game < 3.8 && this.playTag(one)) return;
+    if (game < 7.4 && this.skim(one)) return;
+    if (game < 8.3 && this.lookAtHer(one)) return;
+    if (game < 8.7 && !this.live.some(({ doing, then }) => doing === 'nap' || then === 'nap')) return this.toBed(one);
+    this.stroll(one);
+  }
+
+  /** Off somewhere else, and whoever is standing about near by comes too. */
+  private stroll(one: Live): void {
+    const { rng } = one;
+    const far = HAUNTS.filter((haunt) => Math.hypot(haunt.x - one.x, haunt.z - one.z) > 3 && this.live.every((other) => other === one || Math.hypot(haunt.x - other.x, haunt.z - other.z) > 1.6));
+    const haunt = rng.pick(far.length > 0 ? far : HAUNTS);
+    let behind = 0;
+    for (const other of this.live) {
+      const comes = other === one || (behind < 2 && this.idle(other) && Math.hypot(other.x - one.x, other.z - one.z) < 3.5);
+      if (!comes) continue;
+      other.then = 'stand';
+      other.held = 0;
+      other.doing = 'walk';
+      const beside = other === one ? 0 : 0.8 * (behind % 2 ? 1 : -1);
+      if (other !== one) behind += 1;
+      other.way = wayTo(other, { x: haunt.x + beside, z: haunt.z + rng.range(-0.3, 0.3) });
+    }
+  }
+
+  private idle(one: Live): boolean {
+    return one.doing === 'stand' && one.y < 0.3 && !one.looks; // flat-ok: the hall is its own flat space, off the sphere
+  }
+
+  private playTag(one: Live): boolean {
+    const near = this.live.filter((other) => other !== one && (this.idle(other) || (other.doing === 'walk' && other.then === 'stand' && other.y < 0.3)) && Math.hypot(other.x - one.x, other.z - one.z) < TAG.near); // flat-ok: as above
+    if (near.length === 0) return false;
+    const other = one.rng.pick(near);
+    one.after = other;
+    one.doing = 'tag';
+    one.until = this.time + TAG.lasts;
+    one.way = [];
+    this.runOff(other, one);
+    return true;
+  }
+
+  /** Away from whoever is after it, to somewhere they have to run to. */
+  private runOff(one: Live, from: Live): void {
+    const best = HAUNTS.map((haunt) => ({ haunt, far: Math.hypot(haunt.x - from.x, haunt.z - from.z) - Math.hypot(haunt.x - one.x, haunt.z - one.z) + one.rng.range(0, 2) })).sort((a, b) => b.far - a.far)[0]!;
+    one.then = 'stand';
     one.doing = 'walk';
     one.held = 0;
+    one.looks = false;
+    one.way = wayTo(one, best.haunt);
   }
+
+  /** On its belly over the ice, if there is a good stretch of it the way it could go. */
+  private skim(one: Live): boolean {
+    const long = (SKIM.off * SKIM.off) / (2 * SKIM.slows);
+    for (let go = 0; go < 14; go += 1) {
+      const turn = one.rng.range(0, Math.PI * 2);
+      const clear = [0.35, 0.7, 1].every((k) => {
+        const [x, z] = [one.x + Math.sin(turn) * long * k, one.z + Math.cos(turn) * long * k];
+        return amongPenguins(x, z, 0.6) && Math.hypot(x, z) < PENGUIN_ROOM_RADIUS - 1.2 && !(x > -1 && z > -13 && z < 0.2) && !(z < -7.2 && x > STEPS_FOOT_X - 0.8) && this.live.every((other) => other === one || Math.hypot(other.x - x, other.z - z) > 0.9);
+      });
+      if (!clear) continue;
+      one.doing = 'skim';
+      one.facing = turn;
+      one.speed = SKIM.off;
+      one.glide.x = Math.sin(turn) * SKIM.off;
+      one.glide.z = Math.cos(turn) * SKIM.off;
+      one.way = [];
+      return true;
+    }
+    return false;
+  }
+
+  /** To the wall where she is, for a moment. */
+  private lookAtHer(one: Live): boolean {
+    const her = this.her;
+    if (!her || this.live.filter(({ looks }) => looks).length >= LOOKERS) return false;
+    const x = Math.min(3.4, Math.max(-9, her.x + one.rng.range(-1, 1)));
+    const z = Math.min(her.z - 0.9, fenceZ(x) - 1);
+    if (!amongPenguins(x, z, 0.5) || z < -1) return false;
+    one.looks = true;
+    one.then = 'stand';
+    one.doing = 'walk';
+    one.way = wayTo(one, { x, z });
+    return true;
+  }
+  private her: Her | null = null;
 
   private startSlide(one: Live): void {
     one.doing = 'slide';
@@ -347,7 +419,7 @@ export class Penguins {
   /** It is time: whoever is on its feet comes to the wall to be fed. */
   gather(on: boolean): void {
     this.hungryHour = on;
-    if (on) for (const one of this.live) if (one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand')) this.stand(one, one.rng.range(0, 1.2)); // flat-ok: the hall is its own flat space, off the sphere
+    if (on) for (const one of this.live) if (one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand' || one.doing === 'tag')) this.stand(one, one.rng.range(0, 1.2)); // flat-ok: the hall is its own flat space, off the sphere
   }
 
   /** Feeding time begins, and nobody has eaten; or it is over. */
@@ -356,11 +428,13 @@ export class Penguins {
     for (const one of this.live) {
       if (on) one.eaten = 0;
       one.fish = null;
-      if (one.doing === 'chase' || (on && one.doing === 'nap') || (on && one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand'))) this.stand(one, one.rng.range(0, 0.6)); // flat-ok: the hall is its own flat space, off the sphere
+      if (one.doing === 'chase' || one.doing === 'tag' || (on && one.doing === 'nap') || (on && one.y < 0.5 && (one.doing === 'walk' || one.doing === 'stand'))) this.stand(one, one.rng.range(0, 0.6)); // flat-ok: the hall is its own flat space, off the sphere
     }
   }
 
   private stand(one: Live, seconds: number): void {
+    one.after = null;
+    one.then = 'stand';
     one.doing = 'stand';
     one.until = this.time + seconds;
     one.way = [];
@@ -379,6 +453,7 @@ export class Penguins {
   /** `her`: where she is, in the picture's frame, and how far down the slide she is, if she is on it. */
   update(dt: number, her: Her | null): void {
     this.time += dt;
+    this.her = her;
     for (const one of this.live) {
       if (one.doing === 'slide') this.slide(one, dt, her?.slide ?? null);
       else this.onFoot(one, dt, her);
@@ -394,13 +469,46 @@ export class Penguins {
     let speed = 0;
     const deep = poolDepth(one.x, one.z) - POOL.water;
     if (one.doing === 'stand' && this.time > one.until) this.think(one);
+    if (one.doing === 'nap' && !this.hungryHour && this.time > one.until) this.stand(one, 0.3);
+    if (one.doing === 'tag') {
+      const { after } = one;
+      const over = !after || this.hungryHour || this.time > one.until || after.y > 0.5 || after.doing === 'slide' || after.doing === 'swim'; // flat-ok: the hall is its own flat space, off the sphere
+      if (over) this.stand(one, 0.4);
+      else {
+        goal = wayTo(one, after)[0];
+        speed = character.walk * 1.9;
+        if (Math.hypot(after.x - one.x, after.z - one.z) - PENGUIN_GIRTH * (after.look.tall + one.look.tall) < TAG.caught - PENGUIN_GIRTH) {
+          // Caught! Now it is the other one's turn.
+          one.after = null;
+          after.after = one;
+          after.doing = 'tag';
+          after.until = one.until;
+          after.way = [];
+          this.runOff(one, after);
+        }
+      }
+    }
+    if (one.doing === 'skim') {
+      one.speed -= SKIM.slows * dt;
+      if (deep > 0.1) {
+        // Off the edge of the ice and in.
+        one.then = 'swim';
+        one.doing = 'swim';
+        one.way = [{ x: POOL.x + one.rng.range(-1.6, 1.6), z: POOL.z + one.rng.range(-0.9, 0.9) }];
+      } else if (one.speed < SKIM.till || one.held > 0.3) this.stand(one, 0.2);
+      else {
+        goal = { x: one.x + Math.sin(one.facing) * 3, z: one.z + Math.cos(one.facing) * 3 };
+        speed = one.speed;
+      }
+    }
     if (one.doing === 'eat' && this.time > one.until) {
       this.stand(one, 0.4);
       if (this.hungryHour && one.eaten >= FULL) this.toBed(one);
     }
     if (one.doing === 'walk' || one.doing === 'swim') {
       goal = one.way[0];
-      speed = character.walk * (deep > 0.1 ? 1.35 : 1);
+      const chased = this.live.some(({ doing, after }) => doing === 'tag' && after === one);
+      speed = character.walk * (chased ? 1.75 : deep > 0.1 ? 1.35 : 1.1);
       if (goal && Math.hypot(goal.x - one.x, goal.z - one.z) < 0.28) {
         one.way.shift();
         goal = one.way[0];
@@ -410,8 +518,11 @@ export class Penguins {
           if (this.slideClear(her?.slide ?? null)) return this.startSlide(one);
         } else if (one.then === 'swim' && one.rng.range(0, 1) < 0.75) {
           one.way = [{ x: POOL.x + one.rng.range(-2.6, 2.6), z: POOL.z + one.rng.range(-1.4, 1.4) }];
-        } else if (one.then === 'nap') one.doing = 'nap';
-        else this.stand(one, one.rng.range(1.5, 5));
+        } else if (one.then === 'nap') {
+          one.doing = 'nap';
+          one.until = this.time + one.rng.range(4, 7);
+        }
+        else this.stand(one, one.looks ? one.rng.range(1.6, 3) : one.rng.range(0.2, 1));
       }
     }
     if (one.doing === 'chase' && one.fish) {
@@ -439,7 +550,7 @@ export class Penguins {
     const [vx, vz] = long < 1e-4 ? [0, 0] : [(dx / long) * pace, (dz / long) * pace];
     const was = { x: one.x, z: one.z };
     // On the icy floor a waddle takes its time to get going, and glides to a stop. Not after a fish: that is the game's own pace.
-    const slips = one.doing === 'walk' || one.doing === 'stand';
+    const slips = one.doing === 'walk' || one.doing === 'stand' || one.doing === 'tag' || one.doing === 'skim';
     const most = slips ? GLIDE * gripAt(one, one.y) * dt : Infinity;
     const [gx, gz] = [vx - one.glide.x, vz - one.glide.z];
     const share = Math.min(1, most / Math.max(1e-6, Math.hypot(gx, gz)));
@@ -463,6 +574,7 @@ export class Penguins {
     one.stride += dt * went * (4.6 / one.look.tall);
     const now = poolDepth(one.x, one.z) - POOL.water;
     if (now > 0.1 && deep <= 0.1) this.onSplash(one.x, one.z, 0.35);
+    if (now <= 0.1 && deep > 0.1) one.shakes = this.time + SHAKES;
   }
 
   private eat(one: Live, fish: Fish): void {
@@ -483,7 +595,7 @@ export class Penguins {
     onSlide(one.along, at);
     let ahead: { readonly along: number; readonly speed: number } | null = hers && hers.along > one.along ? hers : null;
     for (const other of this.live) if (other !== one && other.doing === 'slide' && other.along > one.along && (!ahead || other.along < ahead.along)) ahead = other;
-    one.speed = Math.max(0.6, one.speed + (GRAVITY * (at.slope - SLIDE_ICE.friction) - (SLIDE_ICE.air + BENDS) * one.speed * one.speed) * dt);
+    one.speed = Math.max(0.6, one.speed + (PLANET_PULL * (at.slope - SLIDE_ICE.friction) + (one.speed < SLIDE_ICE.pushBelow ? SLIDE_ICE.push : 0) - (SLIDE_ICE.air + BENDS) * one.speed * one.speed) * dt);
     // Close behind somebody it goes no faster than they do.
     if (ahead && ahead.along - one.along < SLIDE_GAP) one.speed = Math.min(one.speed, Math.max(0.6, ahead.speed * 0.9));
     // She is right behind: on it goes, as fast as she does.
@@ -501,7 +613,8 @@ export class Penguins {
       this.readBody(one);
       return;
     }
-    onSlide(one.along, at);
+    onSlide(one.along, at, one.speed);
+    one.lean += (at.lean - one.lean) * Math.min(1, dt * 10);
     one.x = at.x;
     one.y = at.y;
     one.z = at.z;
@@ -525,26 +638,28 @@ export class Penguins {
     const t = this.time + one.stride * 0.1 + look.tall * 9;
     const deep = poolDepth(one.x, one.z) - POOL.water;
     const swims = one.doing !== 'slide' && one.y < 0.05 && deep > 0.16; // flat-ok: the hall is its own flat space, off the sphere
-    const lies = one.doing === 'slide' || swims ? 1 : one.doing === 'nap' ? 0.12 : 0;
+    const lies = one.doing === 'slide' || one.doing === 'skim' || swims ? 1 : one.doing === 'nap' ? 0.12 : 0;
     one.belly += (lies - one.belly) * Math.min(1, dt * 8);
     const b = smoothstep(0, 1, one.belly);
     const swing = Math.sin(one.stride * Math.PI);
     // On the water it floats: its feet are on the bottom only in the sums.
     const float = swims ? Math.max(0, -POOL.water - PENGUIN_GIRTH * look.tall * DRAUGHT - one.y) + Math.sin(t * 2.2) * 0.02 : 0;
     const hop = one.doing === 'dance' ? Math.abs(Math.sin(t * 5.2)) * 0.22 : 0;
+    const shake = this.time < one.shakes ? Math.sin(t * 38) * 0.32 * (1 - b) : 0;
     const there = toRoom(one.x, one.z);
     // The root is in the room's own frame, a turn on from the picture's.
     one.member.root.position.set(there.x, one.y + float + hop, there.z);
-    one.member.root.rotation.y = one.facing + Math.PI / 4 + (one.doing === 'dance' ? Math.sin(t * 2.6) * 0.7 : 0);
+    one.member.root.rotation.y = one.facing + Math.PI / 4 + (one.doing === 'dance' ? Math.sin(t * 2.6) * 0.7 : 0) + shake;
     nodes.tilt.position.set(0, (PENGUIN_GIRTH - 0.02) * b, -0.42 * b);
+    if (one.doing !== 'slide') one.lean *= Math.exp(-dt * 6);
     const slope = one.doing === 'slide' ? Math.atan(this.at.slope) : 0;
-    nodes.tilt.rotation.set((Math.PI / 2) * b + slope * b + 0.05 * one.gait, 0, swing * 0.17 * one.gait * (1 - b) + (one.doing === 'dance' ? Math.sin(t * 5.2) * 0.14 : 0));
+    nodes.tilt.rotation.set((Math.PI / 2) * b + slope * b + 0.05 * one.gait, one.lean * b, swing * 0.17 * one.gait * (1 - b) + (one.doing === 'dance' ? Math.sin(t * 5.2) * 0.14 : 0));
     const pecks = one.doing === 'eat' ? Math.sin(((one.until - this.time) / EAT_SECONDS) * Math.PI) : 0;
     const up = one.doing === 'stand' ? Math.max(0, Math.sin(Math.PI * Math.min(1, (this.snowsUntil - this.time) / 2.6))) : 0;
     nodes.head.position.y = NECK_Y - (one.doing === 'nap' ? 0.05 : 0);
     nodes.head.rotation.set(-1.25 * b + pecks * 0.75 * (1 - b) + Math.sin(t * 0.9) * 0.05 - up * 0.55, Math.sin(t * 0.55) * 0.35 * (1 - one.gait) * (1 - b), -swing * 0.12 * one.gait * (1 - b));
     nodes.beak.rotation.x = one.doing === 'eat' ? Math.abs(Math.sin(t * 13)) * 0.45 : 0;
-    const flaps = one.doing === 'dance' ? 0.9 + Math.sin(t * 17) * 0.55 : one.doing === 'slide' ? 0.75 : swims ? 0.55 + Math.sin(t * 6) * 0.35 : one.doing === 'chase' ? 0.65 + Math.sin(t * 15) * 0.2 : 0.14 + Math.abs(swing) * 0.22 * one.gait + Math.max(0, Math.sin(t * 0.7) - 0.93) * 9 * Math.abs(Math.sin(t * 16)) * (1 - one.gait);
+    const flaps = one.doing === 'dance' ? 0.9 + Math.sin(t * 17) * 0.55 : one.doing === 'slide' || one.doing === 'skim' ? 0.75 : shake !== 0 ? 0.5 : swims ? 0.55 + Math.sin(t * 6) * 0.35 : one.doing === 'chase' || one.doing === 'tag' ? 0.65 + Math.sin(t * 15) * 0.2 : 0.14 + Math.abs(swing) * 0.22 * one.gait + Math.max(0, Math.sin(t * 0.7) - 0.93) * 9 * Math.abs(Math.sin(t * 16)) * (1 - one.gait);
     const out = flaps + up * (0.5 + Math.sin(t * 15) * 0.4);
     nodes.flipperLeft.rotation.z = out;
     nodes.flipperRight.rotation.z = -out;
@@ -553,7 +668,7 @@ export class Penguins {
     nodes.footLeft.position.y = Math.max(0, swing) * 0.07 * one.gait * (1 - b);
     nodes.footRight.position.y = Math.max(0, -swing) * 0.07 * one.gait * (1 - b);
     nodes.tail.rotation.y = Math.sin(t * (one.doing === 'dance' ? 18 : 3)) * 0.3;
-    this.face(one, one.doing === 'slide' || one.doing === 'dance' || one.doing === 'eat' || up > 0.3 ? 'glad' : one.doing === 'nap' || t % 3.7 < 0.13 ? 'shut' : 'awake');
+    this.face(one, one.doing === 'slide' || one.doing === 'skim' || one.doing === 'tag' || one.doing === 'dance' || one.doing === 'eat' || up > 0.3 ? 'glad' : one.doing === 'nap' || t % 3.7 < 0.13 ? 'shut' : 'awake');
   }
 
   /** Whether a fish may land here: somewhere they can get to. */
