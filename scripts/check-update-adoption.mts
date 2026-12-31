@@ -108,6 +108,7 @@ import { chromium, webkit, type BrowserContext, type BrowserType, type Page } fr
 import { SUPPORTED_PARK_SEEDS, parkFileName } from '../src/world/prebuilt/parkFileName.ts';
 import { ASK_SERVER_WITHIN_MS, FETCH_NEW_BUILD_FOR_A_LINK_WITHIN_MS, FETCH_NEW_BUILD_WITHIN_MS } from '../src/update-adoption.ts';
 import { pathThisBuildAnswers } from '../src/deepLinkPaths.ts';
+import { ALL_STORED } from '../src/worker/messages.ts';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -650,11 +651,14 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
         const pages: string[] = [];
         for (const name of await caches.keys()) {
           const cache = await caches.open(name);
-          for (const request of await cache.keys()) {
-            const { pathname } = new URL(request.url);
-            asked.push(pathname);
-            if ((await (await cache.match(request))?.text())?.startsWith('<!doctype html>')) pages.push(pathname);
-          }
+          // All at once: one after another, each waits its turn on a page that is drawing a park.
+          await Promise.all(
+            (await cache.keys()).map(async (request) => {
+              const { pathname } = new URL(request.url);
+              asked.push(pathname);
+              if ((await (await cache.match(request))?.text())?.startsWith('<!doctype html>')) pages.push(pathname);
+            }),
+          );
         }
         return { all: asked.length, pages, has: asked.includes(wanted) };
       }, later);
@@ -669,15 +673,23 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     await page.waitForTimeout(3000);
     const during = await kept();
     assert(during.pages.length === 0 && !during.has, `1. the worker kept the game's page as ${during.pages.join(', ')}: she gets it on every visit`);
-    // The host is itself again: the next look stores what is missing.
+    // The host is itself again: the next look stores what is missing, and the worker
+    // says when it has it all. Its word is waited for, and the store read once after
+    // it. Looking again and again did not do: a look begun just before the file came
+    // took a minute and more to read the rest on a runner with no graphics card, and
+    // ran past the limit with an answer from before it (31 Dec 2026).
     server.pageInstead = null;
+    await page.addInitScript((allStored) => {
+      navigator.serviceWorker.addEventListener('message', ({ data }) => {
+        if ((data as { type?: unknown } | null)?.type === allStored) Object.assign(window, { lgpAllStored: true });
+      });
+    }, ALL_STORED);
     await page.reload({ waitUntil: 'commit' });
-    let after = await kept().catch(() => null);
-    while (!after?.has && Date.now() < until + 60_000) {
-      await page.waitForTimeout(500);
-      after = await kept().catch(() => null);
-    }
-    assert(after?.has === true && after.pages.length === 0, `1. with the right answers back, the worker has ${after?.all} files, the one it lacked ${after?.has}, wrong ones ${after?.pages.length}`);
+    const said = await page
+      .waitForFunction(() => 'lgpAllStored' in window, null, { polling: 250, timeout: Math.max(1, until + 60_000 - Date.now()) })
+      .then(() => true, () => false);
+    const after = await kept();
+    assert(said && after.has && after.pages.length === 0, `1. with the right answers back, the worker ${said ? 'said' : 'never said'} it has everything: ${after.all} files, the one it lacked ${after.has}, wrong ones ${after.pages.length}`);
     // And one kept before there was a digest to refuse it by.
     // The page is up first: one still starting opens itself again for this one's sake.
     assert((await settled(page)) === 'open', '1. with the right answers back the park did not open');
