@@ -38,7 +38,6 @@ const ASKED: Record<NotToon, Record<string, number>> = {
     'minigames/spookyHouse/room.ts': 1,
     'minigames/waterFight/rainbow.ts': 1,
     'ui/DexReveal.ts': 1,
-    'world/LampPosts.ts': 1,
     // The beam in the air: Jim, 27 Dec 2026, "None of our lighting is cartoon style, so that is fine".
     'world/StatueLights.ts': 1,
     'world/building/castleShow/SpotLights.ts': 1,
