@@ -262,7 +262,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     const startNode = this.graph.node(options.startNode);
     this.paint = new FacePaintVisit(this.rng, startNode?.x ?? 0, startNode?.z ?? 0);
     // Stagger the first chat roll too, so nobody is eligible in the opening seconds.
-    this.chat = new ChatToPlayer(this.rng, options.chatBudget);
+    this.chat = new ChatToPlayer(this.rng, options.chatBudget, this.together);
     // Draws nothing from the stream until she is standing near the pit.
     this.ballPit = new BallPitPlay(options.ballPitBudget);
     // Draws nothing until she is in front of the castle. Off the slide she
@@ -293,8 +293,9 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     // offered the frame first, the pit picks up her play the frame after.
     //
     // An outing goes before all the rest: nothing else may take a child
-    // who is in the air. A walk with somebody she leaves for a snowball fight.
-    this.activities = [this.bus, this.climb, this.snowballs, this.together, this.chat, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
+    // who is in the air. A walk with somebody she leaves for a snowball fight,
+    // and stops for a chat.
+    this.activities = [this.bus, this.climb, this.snowballs, this.chat, this.together, this.train, this.ballPit, this.cruiser, ...THRILL_RIDES.map((ride) => this.thrills[ride]), this.roof, this.paint];
   }
 
   /** What this child is walking to, by name — for debugging and for checks. */
@@ -656,7 +657,7 @@ export class WanderDriver implements CharacterDriver, ActivityHost {
     for (let i = 0; i < this.activities.length; i += 1) {
       const activity = this.activities[i];
       if (!activity || activity === asking) continue;
-      if (activity === this.together && asking === this.snowballs && this.together.onFoot) continue;
+      if (activity === this.together && (asking === this.snowballs || asking === this.chat) && this.together.onFoot) continue;
       if (activity.busy) return true;
     }
     return false;

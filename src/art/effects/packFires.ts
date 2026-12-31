@@ -1,4 +1,4 @@
-import { type Camera, type Object3D, Scene, Vector3 } from 'three';
+import { type Camera, Group, type Object3D, Scene, Vector3 } from 'three';
 import { clamp } from '../../core/mathUtils';
 import { CULLS_ITSELF } from '../../world/cullSquares';
 import { boosterSparks, COVER, PERIOD } from '../../minigames/ferrisWheel/boosterFire';
@@ -36,6 +36,8 @@ interface Trail {
 }
 
 export class PackFires {
+  /** What goes in the scene, always: the mesh in it is what is hidden while nobody's is alight. A hidden root is out of the park (`world/DrawnSpaces.ts`), and gets no shader before play. */
+  readonly root = new Group();
   private readonly sparks: Sparks;
   private readonly jets: Jets;
   private readonly packs: Iterable<PackFire>;
@@ -48,12 +50,10 @@ export class PackFires {
     for (const spark of sparks) spark.origin.z += JETPACK_MOUTHS.back;
     this.sparks = buildSparkMesh(sparks, 'pack-fires', { period: PERIOD, cover: COVER, jets: most });
     this.jets = this.sparks.jets!;
-    this.mesh.userData[CULLS_ITSELF] = 'jet pack fires: wherever the packs are';
-    this.mesh.onBeforeRender = (_renderer, scene, camera) => this.gather(scene, camera);
-  }
-
-  get mesh(): Sparks['mesh'] {
-    return this.sparks.mesh;
+    this.root.name = 'pack-fires';
+    this.root.add(this.sparks.mesh);
+    this.root.userData[CULLS_ITSELF] = 'jet pack fires: wherever the packs are';
+    this.sparks.mesh.onBeforeRender = (_renderer, scene, camera) => this.gather(scene, camera);
   }
 
   /** The time, seconds; and drawn at all only while somebody's is alight. */
@@ -62,7 +62,7 @@ export class PackFires {
     this.sparks.setTime(seconds);
     let lit = false;
     for (const pack of this.packs) lit ||= pack.thrust > OUT;
-    this.mesh.visible = lit;
+    this.sparks.mesh.visible = lit;
   }
 
   dispose(): void {
@@ -83,7 +83,9 @@ export class PackFires {
       burning[lit]!.set(-going.x, -going.y, -going.z, pack.thrust * thin);
       lit += 1;
     }
-    this.jets.show(lit);
+    // Drawn when nobody's is, one that is out: the warm-up's own go at it, before there is anybody.
+    if (lit === 0) burning[0]!.set(0, 0, 0, -1);
+    this.jets.show(Math.max(1, lit));
   }
 
   /** How fast it is going, from where it was the last time it was drawn; leaves where it is in `at`. */

@@ -41,6 +41,16 @@ export class OutTogether implements Activity {
     return this.outing !== null && !this.outing.byAir;
   }
 
+  /** She stops to talk to the player, or is done with it: whoever she is walking with stops too. */
+  talks(now: boolean): void {
+    if (this.me) this.outing?.talks(this.me, now);
+  }
+
+  /** Whoever she is walking with has stopped to talk to the player, and so will she. */
+  get joinsIn(): boolean {
+    return this.me !== null && this.outing !== null && this.outing.joinsIn(this.me);
+  }
+
   /** Taken off to do something else (`WanderDriver.waitHere`, a snowball fight). */
   leave(): void {
     if (this.me) this.outing?.leave(this.me);

@@ -18,12 +18,15 @@
  *    and walk off; two are sent up together from `/jetpacks`'s own spot and keep
  *    beside each other; and those walking together are side by side most of the
  *    way, in file some of it, and never inside each other.
+ * 4. **She stands still beside a pair out walking**: both of them stop to talk
+ *    to her, and then they walk on together.
  *
  * Proved red with `--mutate=…`: `none` (no air to fly in), `blind` (the map of
  * the air says nothing stands anywhere), `ghost` (blind, and a flyer's body
  * goes through things), `anywhere` (she goes up and comes down under
  * anything), `file` (never room abreast), `merge` (every place is the same
- * place, nobody steps aside, and bodies pass through each other).
+ * place, nobody steps aside, and bodies pass through each other), `alone`
+ * (nobody joins in when the one beside her stops to talk).
  */
 import './headless-canvas.mjs';
 import { Vector3 } from 'three';
@@ -57,6 +60,7 @@ const INSIDE_BY = 0.06;
 const mutate = process.argv.find((arg) => arg.startsWith('--mutate='))?.slice('--mutate='.length) ?? '';
 if (mutate === 'blind' || mutate === 'ghost') AirMap.prototype.topNear = () => 0;
 if (mutate === 'anywhere') (OpenSky.prototype as unknown as { open(): boolean }).open = () => true;
+if (mutate === 'alone') Outing.prototype.joinsIn = () => false;
 if (mutate === 'file') (Outing.prototype as unknown as { roomAbreast(): boolean }).roomAbreast = () => false;
 
 const failures: string[] = [];
@@ -252,6 +256,42 @@ for (let i = 0; i < SECONDS / DT; i += 1) {
   watch();
 }
 
+// ------------------------------------------- 4. stood still beside a pair
+
+/** Pairs she stood by, those that both stopped to talk, and those that then walked on together. */
+let stoodBy = 0;
+let bothTalked = 0;
+let walkedOn = 0;
+const saying = (one: NpcCharacter): boolean => (npcs as unknown as { speechTextOf(index: number): string | null }).speechTextOf(npcs.children.indexOf(one)) !== null;
+for (let i = 0; i < 300 / DT && stoodBy < 6; i += 1) {
+  tick();
+  const pair = outings.all.find((outing) => outing.phase === 'walk' && !outing.byAir && outing.members.length === 2);
+  if (!pair) continue;
+  const [one, other] = [...pair.members] as [NpcCharacter, NpcCharacter];
+  // Beside them, a little ahead.
+  const x = pair.at.x + Math.sin(one.facingAngle) * 3 + 1;
+  const z = pair.at.z + Math.cos(one.facingAngle) * 3;
+  const y = outings.grid.floorNear(x, z, pair.at.y);
+  if (!outings.grid.isOpenAt(x, z, y)) continue;
+  playerPosition.set(x, y, z);
+  stoodBy += 1;
+  let both = false;
+  let went = false;
+  for (let j = 0; j < 40 / DT; j += 1) {
+    tick();
+    both ||= saying(one) && saying(other);
+    if (both && !saying(one) && !saying(other) && pair.phase === 'walk' && pair.abreast) went = true;
+    if (went) break;
+  }
+  if (both) bothTalked += 1;
+  if (went) walkedOn += 1;
+}
+if (mutate !== 'none') {
+  check(stoodBy >= 3, `only ${stoodBy} pairs to stand beside in 300 s`);
+  check(bothTalked > 0 && bothTalked >= stoodBy / 3, `she stood still beside ${stoodBy} pairs, and both of them stopped to talk in ${bothTalked}`);
+  check(walkedOn >= bothTalked * 0.6, `${bothTalked} pairs talked to her, and ${walkedOn} of them walked on together`);
+}
+
 speeds.sort((a, b) => a - b);
 const fast = speeds[speeds.length >> 1] ?? 0;
 check([...flights.values()].every((many) => many >= Math.max(1, Math.floor(SECONDS / 120))), `flights in ${SECONDS} s: ${[...flights].map(([one, many]) => `${one.name} ${many}`).join(', ')}`);
@@ -271,6 +311,7 @@ process.stderr.write(
     `${found} of ${planned} flights planned, ${(metres / 1000).toFixed(1)} km swept; in ${SECONDS} s ${[...flights.values()].reduce((a, b) => a + b, 0)} flights, ` +
     `${landed} landings, up to ${highest.toFixed(1)} m, ${fast.toFixed(1)} m/s; two together in the air ${(pairInTheAir * DT).toFixed(0)} s, beside each other ${((100 * pairBeside) / Math.max(1, pairInTheAir)).toFixed(0)}%; ` +
     `${parties.size} parties on foot, side by side ${((100 * sideBySide) / Math.max(1, walkFrames)).toFixed(0)}%, in file ${((100 * inFile) / Math.max(1, walkFrames)).toFixed(0)}%. ` +
+    `She stood by ${stoodBy} pairs: ${bothTalked} both talked to her, ${walkedOn} walked on together. ` +
     `Nothing here says how it looks.\n`,
 );
 if (failures.length > 0) {

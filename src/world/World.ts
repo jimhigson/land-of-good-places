@@ -940,7 +940,7 @@ export class World implements GameSystem {
       this.footprints.group,
       this.snowballs.group,
       ...this.weatherShow.groups,
-      this.packFires.mesh,
+      this.packFires.root,
       // Everything past the park, out to the horizon — the far ground, the
       // road carrying on round the planet, the countryside's trees
       // (`farScenery.ts`): last, so every older root keeps its place in the
