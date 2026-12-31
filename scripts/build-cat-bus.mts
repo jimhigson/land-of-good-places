@@ -23,7 +23,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Box3, Vector3, type BufferGeometry } from 'three';
+import { Box3, Triangle as Face, Vector3, type BufferGeometry } from 'three';
 import { readGlbParts } from '../src/art/style/glb.ts';
 import { PALETTE } from '../src/core/palette.ts';
 import {
@@ -165,29 +165,79 @@ function clip(triangle: Triangle, at: number, front: boolean): Triangle[] {
 
 const made = new Map<string, Triangle[]>();
 const put = (name: string, triangles: Triangle[]): void => void made.set(name, [...(made.get(name) ?? []), ...triangles]);
+const take = (name: string): Triangle[] => {
+  const part = raw.get(name);
+  if (!part) throw new Error(`the sculpt has no "${name}"`);
+  raw.delete(name);
+  return trianglesOf(part.geometry);
+};
+
+/** Whether a point is on the walls of the cabin, so that what is there is its lining. */
+const onRoom = (() => {
+  const walls = take('room').map((t) => new Face(...(t.map((c) => new Vector3(c[0], c[1], c[2])) as [Vector3, Vector3, Vector3])));
+  const at = new Vector3();
+  const near = new Vector3();
+  return (point: readonly [number, number, number]): boolean => {
+    at.set(...point);
+    return walls.some((wall) => wall.closestPointToPoint(at, near).distanceTo(at) < 0.006);
+  };
+})();
+
+/**
+ * Which way the skin faces at a point, asked of the sculpt as it was before most
+ * of its triangles were taken out. Null where the skin has been cut since.
+ */
+const facing = (() => {
+  const CELL = 0.12;
+  const cells = new Map<string, Corner[]>();
+  const cell = (x: number, y: number, z: number): string => [x, y, z].map((v) => Math.floor(v / CELL)).join();
+  for (const t of take('fine')) {
+    for (const c of t) {
+      const key = cell(c[0], c[1], c[2]);
+      const list = cells.get(key);
+      if (list) list.push(c);
+      else cells.set(key, [c]);
+    }
+  }
+  return (corner: Corner): Corner => {
+    let best = 0.05;
+    const sum = new Vector3();
+    const [x, y, z] = corner;
+    let nearest: Corner | null = null;
+    for (let i = -1; i <= 1; i += 1) for (let j = -1; j <= 1; j += 1) for (let k = -1; k <= 1; k += 1) {
+      for (const c of cells.get(cell(x + i * CELL, y + j * CELL, z + k * CELL)) ?? []) {
+        const d = Math.hypot(c[0] - x, c[1] - y, c[2] - z);
+        if (d < best) { best = d; nearest = c; }
+        if (d < 0.1) sum.add(new Vector3(c[3], c[4], c[5]).multiplyScalar(0.1 - d));
+      }
+    }
+    if (!nearest || sum.lengthSq() === 0) return corner;
+    sum.normalize();
+    return sum.x * corner[3] + sum.y * corner[4] + sum.z * corner[5] > 0.7 ? [x, y, z, sum.x, sum.y, sum.z] : corner;
+  };
+})();
+
 for (const [name, part] of raw) {
   const triangles = trianglesOf(part.geometry);
   if (name === 'skin') {
     for (const t of triangles) {
       const mid = [0, 1, 2].map((axis) => (t[0][axis]! + t[1][axis]! + t[2][axis]!) / 3) as [number, number, number];
-      const ab = new Vector3(t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]);
-      const face = ab.cross(new Vector3(t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2])).normalize();
-      // The lining is what faces the middle of the cabin.
-      const inwards = face.x * -mid[0] + face.y * (2.45 - mid[1]) + (Math.abs(mid[2]) > 5.6 ? face.z * -(mid[2] - Math.sign(mid[2]) * 5) : 0);
-      const lining = Math.abs(mid[0]) < BODY_WIDTH / 2 - WALL_THICKNESS + 0.02 && mid[1] > CAT_BUS_FLOOR_Y - 0.01 && mid[1] < 3.96 && inwards > 0 && mid[2] < 6.7;
+      const lining = onRoom(mid);
       if (lining) put('lining', [t]);
       else {
-        put('coat', clip(t, NECK_Z, false));
-        put('head', clip(t, NECK_Z, true));
+        const smooth = t.map(facing) as unknown as Triangle;
+        put('coat', clip(smooth, NECK_Z, false));
+        put('head', clip(smooth, NECK_Z, true));
       }
     }
   } else if (name === 'glass' || name === 'door_glass') {
     // A sheet: the outward face of each pane.
     put(name, triangles.filter((t) => t.every((c) => c[3] * Math.sign(c[0]) > 0.7)));
   } else if (name === 'wheel') {
-    const out = (t: Triangle): number => t.reduce((sum, c) => sum + Math.hypot(c[1], c[2]), 0) / 3;
-    put('wheel', triangles.filter((t) => out(t) >= WHEEL_RADIUS * 0.48));
-    put('hub', triangles.filter((t) => out(t) < WHEEL_RADIUS * 0.48));
+    // Parted on one of the shape's own rings, at the bottom of the dish.
+    const hub = (t: Triangle): boolean => t.every((c) => Math.hypot(c[1], c[2]) < WHEEL_RADIUS * 0.501);
+    put('wheel', triangles.filter((t) => !hub(t)));
+    put('hub', triangles.filter(hub));
   } else if (name === 'ear') {
     // The pink of an ear is the hollow in its front: what faces that hollow's middle.
     const pink = (t: Triangle): boolean => {

@@ -1,4 +1,5 @@
-import { CanvasTexture, RepeatWrapping, type BufferGeometry, type Mesh } from 'three';
+import { BufferAttribute, CanvasTexture, RepeatWrapping, type BufferGeometry } from 'three';
+import { smoothstep } from '../../core/mathUtils';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { markShared } from '../../art/style/materials';
 
@@ -190,46 +191,36 @@ function paintStripe(
 }
 
 /**
- * Rewrites `mesh`'s UVs so the stripe map lands on it at a fixed world scale.
+ * Writes `geometry`'s UVs so the stripe map lands on it at a fixed world scale.
  *
- * `offset` is where the mesh's own origin sits in the bus's space, because the
- * unwrap is a function of position on the *vehicle* and a mesh's vertices are
- * in its own local frame. Passed in rather than read off `mesh.position` so
- * that a mesh hanging on a hinge — the door — can be given the position it
- * occupies when shut, which is the pose its stripes should line up in.
+ * The unwrap is a function of position on the *vehicle*, so a part is unwrapped
+ * where it sits there (the door, in the pose it holds when shut) and the
+ * stripes run on from one part to the next.
  *
- * `spineY` is the top of the bodywork, where the paint runs from. `alongFrom`
- * and `alongTo` are where the flanks stop and the end caps begin — **a pair
- * rather than a half-span**, because this bus's bodywork is not centred on its
- * own origin: `bodyCentreZ` is pulled 1.51 m forward so the boxy body sinks
- * into the round cat face, and a symmetric `|z| > half` test would have put the
- * cap band 1.5 m inside the back wall and 1.5 m out in front of the nose.
+ * `spineY` is the top of the back, where a stripe runs down from on both sides.
  *
- * **Mutates the geometry**, so never hand it a geometry shared with something
- * that must not be striped. Every mesh this is called on in `catBus.ts` builds
- * its own `RoundedBoxGeometry`; the window pillars, which share one geometry
- * between ten posts, deliberately do not get stripes — they sit between the
- * panes and read as window frames, which is not a thing a tiger has.
+ * `rump` is where the back of her rounds over. There the skin turns to face
+ * backwards, and stripes that were a function of `z` alone would leave it one
+ * plain colour: so from there on they are counted down her back as well, and the
+ * bands that cross her spine follow one another down over her rump.
+ *
+ * **Mutates the geometry**, so never hand it one shared with something that
+ * must not be striped.
  */
 export function drapeStripeUvs(
-  mesh: Mesh,
-  offset: { x: number; y: number; z: number },
+  geometry: BufferGeometry,
   spineY: number,
-  alongFrom: number,
-  alongTo: number,
+  rump: { readonly from: number; readonly to: number },
 ): void {
-  const geometry: BufferGeometry = mesh.geometry;
   const position = geometry.getAttribute('position');
-  const uv = geometry.getAttribute('uv');
-  if (!position || !uv) return;
-
+  const uv = new BufferAttribute(new Float32Array(position.count * 2), 2);
   for (let i = 0; i < position.count; i += 1) {
-    const x = position.getX(i) + offset.x;
-    const y = position.getY(i) + offset.y;
-    const z = position.getZ(i) + offset.z;
-    const capDepth = Math.max(0, alongFrom - z, z - alongTo);
-    const drape = Math.abs(x) + Math.max(0, spineY - y) + capDepth;
-    uv.setXY(i, z / STRIPE_PITCH_ALONG, drape / STRIPE_PITCH_DRAPE);
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const down = Math.max(0, spineY - y) * smoothstep(rump.from, rump.to, z);
+    const drape = Math.abs(x) + Math.max(0, spineY - y);
+    uv.setXY(i, (z - down) / STRIPE_PITCH_ALONG, drape / STRIPE_PITCH_DRAPE);
   }
-  uv.needsUpdate = true;
+  geometry.setAttribute('uv', uv);
 }

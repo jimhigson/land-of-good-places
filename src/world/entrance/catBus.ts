@@ -22,8 +22,6 @@ import { keepRigidOnSphere } from '../geo/warp';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
 import {
   BODY_WIDTH,
-  CABIN_BACK_Z,
-  CABIN_LENGTH,
   CAT_BUS_BODY_COLOUR,
   CAT_BUS_BODY_TOP_Y,
   CAT_BUS_DOOR_DROP,
@@ -282,6 +280,9 @@ function lining(): BufferGeometry {
   return geometry;
 }
 
+/** Where the back of her rounds over, for the stripes. */
+const RUMP = { from: -5.4, to: -7.1 } as const;
+
 /** Where the livery's paw prints walk along each flank: `[z, y]`. */
 const FLANK_PRINTS = [
   [-1.0, 1.32],
@@ -322,10 +323,9 @@ export function createCatBus(): CatBusHandle {
   /** A striped part, unwrapped from where it sits on the bus so the stripes run on across parts. */
   const striped = (part: BufferGeometry, name: string): Mesh => {
     const geometry = part.clone();
-    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(geometry.getAttribute('position').count * 2), 2));
+    drapeStripeUvs(geometry, CAT_BUS_BODY_TOP_Y, RUMP);
     const mesh = solid(new Mesh(geometry, coatMaterial));
     mesh.name = name;
-    drapeStripeUvs(mesh, { x: 0, y: 0, z: 0 }, CAT_BUS_BODY_TOP_Y, CABIN_BACK_Z, CABIN_BACK_Z + CABIN_LENGTH);
     return mesh;
   };
 
@@ -386,6 +386,10 @@ export function createCatBus(): CatBusHandle {
         .multiply(new Matrix4().makeRotationZ((y > 1.5 ? -0.25 : 0.25) * side));
       trim.push(...pawPrint(PALETTE.stonePinkDark, 1.5, 0.04, place));
     }
+  }
+  // The pads on the soles of her front paws, held up in front of her.
+  for (const side of [-1, 1] as const) {
+    trim.push(...pawPrint(PALETTE.stonePinkDark, 1.55, 0.06, new Matrix4().makeRotationX(0.12).setPosition(side * PAW_PAD.x, PAW_PAD.y, PAW_PAD.z)));
   }
   const trimMesh = decal(new Mesh(joined(trim), trimMaterial));
   trimMesh.name = 'cat-bus-trim';
@@ -613,6 +617,17 @@ export function createCatBus(): CatBusHandle {
   };
 }
 
+/** The soles of her front paws: the middle of each pad. */
+const PAW_PAD = (() => {
+  // The furthest-forward skin of the paw, whatever the sculpt makes it.
+  const position = PARTS.head.getAttribute('position');
+  const tip = new Vector3(0, 0, -Infinity);
+  for (let i = 0; i < position.count; i += 1) {
+    if (position.getX(i) > WHEEL_X - 0.2 && position.getZ(i) > tip.z) tip.fromBufferAttribute(position, i);
+  }
+  return { x: WHEEL_X - 0.02, y: tip.y, z: tip.z - 0.02 };
+})();
+
 /** Seconds between blinks, and how long one lasts. */
 const BLINK_EVERY = 4.3;
 const BLINK_FOR = 0.22;
@@ -686,10 +701,10 @@ const faceY = (y: number, size: number): number => (size * (FACE_WINDOW.top - y)
  */
 const CAT_BUS_FACE_PAINT = {
   size: 512,
-  eyeY: 0.44,
+  eyeY: 0.45,
   eyeGap: 0.46,
-  eyeW: 0.13,
-  eyeH: 0.17,
+  eyeW: 0.122,
+  eyeH: 0.158,
   eyeStyle: 'open',
   iris: PALETTE.markerSky,
   mouth: 'cat',
@@ -768,8 +783,8 @@ export const CAT_BUS_ROUTE_NUMBER = '67';
 
 function paintDestinationBoard(ctx: CanvasRenderingContext2D, size: number): void {
   // The band above the eyes: from metres on her forehead, and never down over them.
-  const top = faceY(4.18, size);
-  const bottom = Math.min(faceY(3.3, size), size * (CAT_BUS_FACE_PAINT.eyeY - CAT_BUS_FACE_PAINT.eyeH * 0.62));
+  const top = faceY(4.2, size);
+  const bottom = Math.min(faceY(3.36, size), size * (CAT_BUS_FACE_PAINT.eyeY - CAT_BUS_FACE_PAINT.eyeH * 0.62));
   const height = bottom - top;
   const left = faceX(-1.55, size);
   const right = faceX(1.55, size);
