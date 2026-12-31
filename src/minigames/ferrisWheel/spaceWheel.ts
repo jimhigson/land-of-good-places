@@ -154,7 +154,7 @@ export function createSpaceWheel(options: SpaceWheelOptions): SpaceWheel {
   // --- the cars ---------------------------------------------------------------------
   const pivot = new Vector3(0, CAR_PIVOT_Y, 0);
   const paint = toonMaterial(0xffffff, { vertexColors: true, side: 2, glow: 0 });
-  holdSnow(paint, 0.8);
+  holdSnow(paint, 0.8, true);
   const pane = toonMaterial(0xffffff, { vertexColors: true, transparent: true, side: 2 });
   pane.forceSinglePass = true;
   const light = toonMaterial(0xffffff, { vertexColors: true, glow: GLOW });
