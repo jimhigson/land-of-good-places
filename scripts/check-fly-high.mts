@@ -271,6 +271,7 @@ const walkOff = (dx: number, dz: number, seconds: number, sprint: boolean): void
   let burning = thrust > 0;
   let off = false;
   let late = 0;
+  let over = 0;
   let highest = player.heightAboveGround;
   for (let t = 0; t < seconds; t += DT) {
     if (mutate === 'late' && player.isAirborne && (late += DT) < 0.5) player.wornJetpack = { isWorn: false, setThrust() {} } as never;
@@ -278,13 +279,15 @@ const walkOff = (dx: number, dz: number, seconds: number, sprint: boolean): void
     her.push(DT, dx, dz, sprint, false);
     if (mutate === 'kerb' && !burning && player.position.y < player.previousPosition.y - 0.05) thrust = 1;
     const down = -player.verticalSpeed;
-    walks.fastest = Math.max(walks.fastest, down);
     // From the highest she was over anything on this way down: what she passes over may be nearer than what she left.
     const before = highest;
     highest = player.isAirborne ? Math.max(highest, player.heightAboveGround) : 0;
-    // (A drop no deeper than a step is only a step: she comes down off it as she always did.)
-    if (player.isAirborne && highest > KERB && down > gently(highest)) {
-      fell.push(`${at}, ${player.heightAboveGround.toFixed(1)} m up at ${down.toFixed(1)} m/s`);
+    if (highest > KERB) walks.fastest = Math.max(walks.fastest, down);
+    // (A drop hardly deeper than a step is only a step, and she comes down off it as she always did; it may deepen under her
+    // as she goes, and then the pack has a tenth of a second to hold her.)
+    over = player.isAirborne && highest > KERB + 0.2 && down > gently(highest) ? over + DT : 0;
+    if (over > 0.1) {
+      fell.push(`${at}, ${player.heightAboveGround.toFixed(1)} m up (${highest.toFixed(1)} m at the most) at ${down.toFixed(1)} m/s`);
       break;
     }
     if (thrust > 0 && !burning) {

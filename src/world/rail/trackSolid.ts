@@ -21,9 +21,11 @@ export interface TrackSection {
   readonly railRadius: number;
   /** Metres along the track from one cross-section to the next: short enough that a chord keeps to its tightest bend. */
   readonly step: number;
+  /** The stretch of it, metres along: the whole of the closed track without. `to` may be past its end. */
+  readonly stretch?: { readonly from: number; readonly to: number };
 }
 
-/** The strip round the closed track `sampler` runs. */
+/** The strip along the closed track `sampler` runs. */
 export function trackSolid(R: Physics['R'], sampler: RailSampler, section: TrackSection): ColliderDesc {
   const { halfWidth, top, bottom, gauge, railRadius, step } = section;
   const ridge = (side: number): (readonly [number, number])[] =>
@@ -31,15 +33,19 @@ export function trackSolid(R: Physics['R'], sampler: RailSampler, section: Track
   // Once round it, side and up: along the top one way, and back underneath.
   const ring = [[-halfWidth, top] as const, ...ridge(-1), ...ridge(1), [halfWidth, top] as const, [halfWidth, bottom] as const, [-halfWidth, bottom] as const];
   const round = ring.length;
-  const along = Math.ceil(sampler.length / step);
+  const { from, to } = section.stretch ?? { from: 0, to: sampler.length };
+  const links = Math.ceil((to - from) / step);
+  // Closed, its last link joins its first.
+  const along = section.stretch ? links + 1 : links;
   const vertices = new Float32Array(along * round * 3);
-  const index = new Uint32Array(along * round * 6);
+  const index = new Uint32Array(links * round * 6);
   const frame: RailFrame = { position: new Vector3(), forward: new Vector3(), side: new Vector3(), up: new Vector3() };
   const point = new Vector3();
   for (let i = 0; i < along; i += 1) {
-    railFrameAt(sampler, (i / along) * sampler.length, frame);
+    railFrameAt(sampler, (from + (i / links) * (to - from)) % sampler.length, frame);
     ring.forEach(([side, up], k) => {
       point.copy(frame.position).addScaledVector(frame.side, side).addScaledVector(frame.up, up).toArray(vertices, (i * round + k) * 3);
+      if (i === links) return;
       const a = i * round + k;
       const b = i * round + ((k + 1) % round);
       const c = ((i + 1) % along) * round + k;

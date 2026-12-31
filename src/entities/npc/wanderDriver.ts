@@ -21,7 +21,7 @@ import { BallPitPlay } from './activities/ballPitPlay';
 import { SnowballFight } from './activities/snowballFight';
 import { OutTogether } from './activities/outTogether';
 import type { Outing } from './together/outing';
-import { FURTHEST } from './together/openSky';
+import { FURTHEST } from './together/numbers';
 import type { NpcCharacter } from './NpcCharacter';
 import type { Attraction } from './attractions';
 import { RoofSlideTrip } from './activities/roofSlideTrip';

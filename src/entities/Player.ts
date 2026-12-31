@@ -1992,8 +1992,11 @@ export class Player implements GameSystem {
       this.velocity.copy(this.flight.mean);
     } else {
       this.flight.rest(dt);
-      // (Down on a roof she slides off it under her own weight; and a hop goes up as it always did.)
-      if (this.aloft && this.hopClearance > TOUCHING && body.vUp <= 0 && dt > 0) gravity = Math.max(-FLY_VERTICAL_ACCELERATION, Math.min(FLY_LET_GO, (body.vUp + most) / dt));
+      // Down on a roof she slides off it under her own weight, no faster than that; and a hop goes up as it always did.
+      if (this.aloft && body.vUp <= 0 && dt > 0) {
+        if (this.hopClearance > TOUCHING) gravity = Math.max(-FLY_VERTICAL_ACCELERATION, Math.min(FLY_LET_GO, (body.vUp + most) / dt));
+        else gravity = Math.min(GRAVITY, Math.max(0, (body.vUp + most) / dt));
+      }
     }
     const speedBefore = Math.hypot(this.velocity.x, this.velocity.z);
 

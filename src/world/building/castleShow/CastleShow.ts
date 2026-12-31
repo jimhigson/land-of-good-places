@@ -1,14 +1,14 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Quaternion, Vector3, type Camera, type Object3D, type Scene, type Sphere } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { KID_SKIN_TONES } from '../../../art/models/kid';
-import type { Physics } from '../../../physics/Physics';
+import type { Collider, Physics } from '../../../physics/Physics';
 import type { SolidShape } from '../../../physics/solids';
 import { toonMaterial } from '../../../art/style/materials';
 import { NOT_IN_SHADOW_MAP } from '../../../core/detail';
 import { smoothstep } from '../../../core/mathUtils';
 import { planesRound, shutIn } from '../../../core/shutIn';
 import { KID_HEIGHT } from '../../../art/models/kidHeight';
-import { BUILDING_SLAB } from '../../../core/constants';
+import { BUILDING_SLAB, PLAYER_RADIUS } from '../../../core/constants';
 import { CART_BODY_LENGTH, CART_ENVELOPE } from '../../coaster/cart';
 import { CASTLE_WINDOWS, WINDOW_HEAD_Y, WINDOW_SILL_Y } from '../../coaster/castleWindows';
 import type { KnightStop } from '../../coaster/hallRun';
@@ -37,6 +37,11 @@ const UNDER_Y = 3.9;
 const TRENCH_THICK = 0.12;
 /** The two stages' top: high enough that a knight looks her in the eye. */
 export const SHOW_STAGE_Y = SHOW_FLOOR_Y + 1.1;
+/** Her feet this far under the rails, metres, are under the track; and this near them again, coming up through it, are over it. */
+const UNDER_TRACK = 0.4;
+const OVER_TRACK = 0.1;
+/** This near the wall, metres, the track lets her down to the window's sill: over it she would be stood against the wall above. */
+const AT_THE_WALL = PLAYER_RADIUS + 1;
 const CARPET_HALF = 1.05;
 const TILE = 1.5;
 const PLINTH = 0.32;
@@ -67,6 +72,8 @@ interface ShowRide {
   /** How far along the front car of each train is: of hers alone while she rides. */
   fronts(): readonly number[];
   readonly knightStops: readonly KnightStop[];
+  /** The solid of its track in there. */
+  readonly trackInCastle: Collider | null;
 }
 
 /** A knight's light comes on over this far before a train stands at him, metres, and goes over this far after: two of them are never both lit. */
@@ -247,6 +254,14 @@ export class CastleShow {
   update(dt: number, her: Vector3, pack: Flier | null): void {
     this.doors.update(dt, her, pack);
     this.sheIsIn = inHall(worldToCastle(her, _inside));
+    // Over its track, up to the castle's wall, it holds her. In a window there is no room for her over it nor under it, so
+    // there, in the trench and coming up at a window from outside, she goes through between its rails, as ever.
+    const track = this.ride?.trackInCastle;
+    if (track) {
+      const over = _inside.y > WINDOW_TRACK_Y - (track.isEnabled() ? UNDER_TRACK : OVER_TRACK);
+      const holds = over && Math.abs(_inside.x) > CASTLE_OUTER_X + AT_THE_WALL;
+      if (holds !== track.isEnabled()) track.setEnabled(holds);
+    }
     this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
     this.cars?.update(dt);
     this.attend(dt, her, pack?.riding === true);

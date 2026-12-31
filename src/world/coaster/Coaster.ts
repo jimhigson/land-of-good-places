@@ -79,7 +79,7 @@ import { angleDelta, clamp01, damp, lerp, smoothstep } from '../../core/mathUtil
 import { PALETTE } from '../../core/palette';
 import { placeOnSphere, terrainHeight } from '../terrain';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
-import type { Physics } from '../../physics/Physics';
+import type { Collider, Physics } from '../../physics/Physics';
 import type { RideLifts } from '../lift/RideLifts';
 import type { RideLift } from '../lift/RideLift';
 import { RIDE_LIFT_HALF_DEPTH } from '../lift/rideLiftDimensions';
@@ -139,6 +139,8 @@ const TIE_LENGTH = 1.5;
 const TIE_THICK = 0.08;
 const TIE_UNDER = 0.12;
 const RAIL_RADIUS = 0.075;
+/** Metres of track beyond the castle's walls that go with the stretch inside: room to fly in at a window from. */
+export const WINDOW_ROOM = 5;
 /** The Skyride's track in the physics world. */
 export const SKYRIDE_TRACK_SOLID = 'sky cruiser track';
 
@@ -420,6 +422,8 @@ export class Coaster implements GameSystem {
   readonly route: CoasterRoute;
   /** The route as drawn — what the rails are swept through and the cart sits on. */
   private readonly drawn: RailSampler;
+  /** The solid of the track's stretch through the castle, and up to both its windows. */
+  trackInCastle: Collider | null = null;
 
   rideView: RideCamera | null = null;
   /** Radians to the right her seat turns her view, whatever she does with it herself: for the knight who is waving at her ({@link HallRun.turn}). */
@@ -1992,12 +1996,30 @@ export class Coaster implements GameSystem {
     this.group.add(ties, pylons);
 
     // After the pylons are decided: what they are kept clear of is the ground's, not the track's.
-    physics.addStatic(
-      trackSolid(physics.R, drawn, { halfWidth: TIE_LENGTH / 2, top: TIE_THICK / 2 - TIE_UNDER, bottom: -TIE_THICK / 2 - TIE_UNDER, gauge: RAIL_GAUGE, railRadius: RAIL_RADIUS, step: 0.7 }),
-      SKYRIDE_TRACK_SOLID,
-      { drawn: [...rails, ties].map((object) => ({ object })) },
-    );
-
+    // Its stretch through the castle on its own: she goes in and out of the windows through it (`CastleShow.update`).
+    const solid = (stretch?: { from: number; to: number }): Collider =>
+      physics.addStatic(
+        trackSolid(physics.R, drawn, {
+          halfWidth: TIE_LENGTH / 2,
+          top: TIE_THICK / 2 - TIE_UNDER,
+          bottom: -TIE_THICK / 2 - TIE_UNDER,
+          gauge: RAIL_GAUGE,
+          railRadius: RAIL_RADIUS,
+          step: 0.7,
+          ...(stretch ? { stretch } : {}),
+        }),
+        SKYRIDE_TRACK_SOLID,
+        { drawn: [...rails, ties].map((object) => ({ object })) },
+      );
+    const span = this.route.castleSpan;
+    if (!span) solid();
+    else {
+      const { length } = drawn;
+      const from = this.route.wrap(span.from - WINDOW_ROOM);
+      const to = from + this.route.wrap(span.to - span.from) + 2 * WINDOW_ROOM;
+      this.trackInCastle = solid({ from, to });
+      solid({ from: to, to: from + length });
+    }
   }
 
   dispose(): void {

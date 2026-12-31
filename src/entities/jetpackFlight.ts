@@ -20,6 +20,8 @@ import { DEG } from '../core/mathUtils';
 const MASS = 30;
 /** The air's drag, newtons for each metre a second: at a walk's pace through the air she leans 21° to hold it, at a sprint's 30°. */
 const DRAG = 26;
+/** And broadside to it, for whatever of her speed is not the way she steers: letting go, or turning, she soon stops going the old way. */
+const BROADSIDE = 85;
 /** The hardest the pack pushes, newtons. */
 const THRUST_MOST = 1500;
 /** The furthest she leans, getting up to speed, and leaning back to stop. */
@@ -53,6 +55,9 @@ export class JetpackFlight {
     const stopping = want.x * want.x + want.z * want.z < velocity.x * velocity.x + velocity.z * velocity.z - 1;
     const furthest = stopping ? LEAN_BACK_MOST : LEAN_MOST;
     mean.set(0, 0, 0);
+    const asks = Math.hypot(want.x, want.z);
+    const alongX = asks > 1e-3 ? want.x / asks : 0;
+    const alongZ = asks > 1e-3 ? want.z / asks : 0;
     this.rises = up;
     for (let i = 0; i < steps; i += 1) {
       // Up: her weight held, and as much more or less as the climb asks.
@@ -69,8 +74,11 @@ export class JetpackFlight {
       }
       lean.x += (x - lean.x) * eases;
       lean.z += (z - lean.z) * eases;
-      velocity.x += ((upward * lean.x - DRAG * velocity.x) / MASS) * h;
-      velocity.z += ((upward * lean.z - DRAG * velocity.z) / MASS) * h;
+      const along = Math.max(0, velocity.x * alongX + velocity.z * alongZ);
+      const airX = DRAG * along * alongX + BROADSIDE * (velocity.x - along * alongX);
+      const airZ = DRAG * along * alongZ + BROADSIDE * (velocity.z - along * alongZ);
+      velocity.x += ((upward * lean.x - airX) / MASS) * h;
+      velocity.z += ((upward * lean.z - airZ) / MASS) * h;
       mean.x += velocity.x * h;
       mean.z += velocity.z * h;
     }

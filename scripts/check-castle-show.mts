@@ -47,7 +47,7 @@ import { CASTLE_INNER_X, CASTLE_INNER_Z, CASTLE_OUTER_X } from '../src/world/bui
 import { hallLight } from '../src/core/hallLightShader.ts';
 import { SHOW_STAGE_Y, SHOW_TRENCH_Y } from '../src/world/building/castleShow/CastleShow.ts';
 import { SHOW_CLEARANCE, SHOW_STAGE_GAP } from '../src/world/building/castleShow/frontRow.ts';
-import { TRAIN_SEAT_ALONG } from '../src/world/coaster/Coaster.ts';
+import { TRAIN_SEAT_ALONG, WINDOW_ROOM } from '../src/world/coaster/Coaster.ts';
 import { AWAY, EASE, PAUSE_SECONDS, type HallRun } from '../src/world/coaster/hallRun.ts';
 import type { CastleDoors, Flier } from '../src/world/building/castleShow/CastleDoors.ts';
 import { wholeThing } from '../src/world/building/castleShow/props.ts';
@@ -797,13 +797,15 @@ function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
     const door = out * CASTLE_OUTER_X;
     const long = (seconds: number): number => Math.round(seconds / dt);
     // From outside: straight at it, from either side at a slant, and along the wall.
-    for (const [far, aside] of [[24, 0], [18, 14], [18, -14], [2.5, 16], [2.5, -16]] as const) {
+    // (Its track is solid further out than `WINDOW_ROOM`: in from beside it.)
+    for (const [far, aside] of [[24, 14], [18, 14], [18, -14], [2.5, 16], [2.5, -16]] as const) {
       started(door + out * far, y, z + aside);
       flights += 1;
       let into = false;
       for (let k = 0; k < long(7) && !into; k += 1) {
         // Round to the front of the doorway, then in.
-        const lined = Math.abs(local.z - z) < 0.6 || Math.abs(local.x) - CASTLE_OUTER_X > Math.abs(local.z - z) * 1.2;
+        const off = Math.abs(local.x) - CASTLE_OUTER_X;
+        const lined = Math.abs(local.z - z) < 0.6 || (off < WINDOW_ROOM / 2 && off > Math.abs(local.z - z) * 1.2);
         fly(lined ? door - out * 5 : door + out * 2.2, y, z, true, dt);
         into = Math.abs(local.x) < CASTLE_INNER_X - 1;
       }
@@ -821,9 +823,9 @@ function meet(ones: readonly Triangle[], others: readonly Triangle[]): boolean {
       }
     }
     // Hovering in the doorway, then turning back halfway in.
-    started(door + out * 20, y, z);
+    started(door + out * (WINDOW_ROOM - 1), y, z);
     for (let k = 0; k < long(3); k += 1) fly(door - out * 0.2, y, z, Math.abs(local.x - door) > 0.4, dt);
-    for (let k = 0; k < long(8); k += 1) fly(door, y, z, false, dt);
+    for (let k = 0; k < long(8); k += 1) fly(door, y, z, Math.abs(local.x - door) > 0.4, dt);
     if (Math.abs(local.x - door) > 1.2) wrong.push(`she did not hover in the ${wall} doorway but at (${local.x.toFixed(1)}, ${local.y.toFixed(1)}, ${local.z.toFixed(1)}), so that shows nothing`);
     for (let turn = 0; turn < 4; turn += 1) {
       for (let k = 0; k < long(0.5); k += 1) fly(door - out * 5, y, z, true, dt);
