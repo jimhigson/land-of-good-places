@@ -36,12 +36,11 @@ import { InputSystem } from '../src/core/input/InputSystem.ts';
 import { Rng } from '../src/core/mathUtils.ts';
 import { CLOCK, THROWN } from '../src/art/effects/flyingSparks.ts';
 import { WORN_PACKS } from '../src/art/models/jetpack.ts';
-import { PARK_FLY_CEILING } from '../src/entities/Player.ts';
 import { CrowdBody } from '../src/entities/npc/crowdBody.ts';
 import { NPC_RADIUS, NPC_WALK_SPEED, type NpcCharacter } from '../src/entities/npc/NpcCharacter.ts';
 import { NPC_COUNT, NpcSystem } from '../src/entities/npc/NpcSystem.ts';
 import { AirMap } from '../src/entities/npc/together/airMap.ts';
-import { FlightPath, type FlightPoint } from '../src/entities/npc/together/flightPath.ts';
+import { FlightPath, VISITORS_FLY_CEILING, type FlightPoint } from '../src/entities/npc/together/flightPath.ts';
 import { OpenSky } from '../src/entities/npc/together/openSky.ts';
 import { APART, Outing } from '../src/entities/npc/together/outing.ts';
 import type { FrameContext } from '../src/core/types.ts';
@@ -135,7 +134,7 @@ if (air) {
   const hits: string[] = [];
   for (const many of [1, 2]) {
     const skies = places.map((place) => {
-      const sky = new OpenSky(air, physics, outings.grid, PARK_FLY_CEILING);
+      const sky = new OpenSky(air, physics, outings.grid, VISITORS_FLY_CEILING);
       sky.look(place.x, place.z, many, 1);
       while (sky.state === 'looking') sky.step();
       return sky;
@@ -146,7 +145,7 @@ if (air) {
       for (const to of skies) {
         if (from.state !== 'ready' || to.state !== 'ready' || from === to) continue;
         planned += 1;
-        const path = new FlightPath(air, PARK_BOUNDARY, rng, PARK_FLY_CEILING);
+        const path = new FlightPath(air, PARK_BOUNDARY, rng, VISITORS_FLY_CEILING);
         path.plan(from.x, from.z, to.x, to.z, many > 1);
         while (path.state === 'looking') path.look();
         if (path.state !== 'ready') continue;
@@ -165,7 +164,7 @@ if (air) {
         middleAt(from.x, from.z, first, _a);
         for (let s = 1; s < path.length; s += 1) {
           path.pointAt(s, point);
-          if (point.height > PARK_FLY_CEILING + 0.01) hits.push(`${point.height.toFixed(1)} m up at (${point.x.toFixed(0)}, ${point.z.toFixed(0)}), over the ceiling of ${PARK_FLY_CEILING}`);
+          if (point.height > VISITORS_FLY_CEILING + 0.01) hits.push(`${point.height.toFixed(1)} m up at (${point.x.toFixed(0)}, ${point.z.toFixed(0)}), over the ceiling of ${VISITORS_FLY_CEILING}`);
           if (PARK_BOUNDARY.distanceToEdge(point.x, point.z) < BALL) hits.push(`out of the park at (${point.x.toFixed(0)}, ${point.z.toFixed(0)})`);
           middleAt(point.x, point.z, point.height, _b);
           const met = meets(_a, _b);
