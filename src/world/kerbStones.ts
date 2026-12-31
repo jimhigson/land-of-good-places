@@ -80,6 +80,9 @@ export function kerbStoneMaterial(): MeshToonMaterial {
 /** Corners across the kerb: how far out, as a share of its width, and how far up. */
 type Section = readonly (readonly [out: number, up: number])[];
 
+/** How high the bar's ledge under the paving's edge is, metres: well under it, and over the lawn. */
+const LEDGE = 0.035;
+
 /** The ground may be this far off a straight between two of the bar's corners, metres. */
 const OFF_GROUND = 0.008;
 
@@ -165,9 +168,9 @@ export function kerbStrip(runs: readonly KerbRun[]): Mesh<BufferGeometry, MeshTo
   const inside = INSIDE / KERB_WIDTH;
   const geometry = swept(runs, (run, along) => {
     const top = kerbHeight(run, along) - UNDER_TOPS;
-    // Its inner foot is in under the paving, and further in at a corner, so no lawn shows between the two.
+    // A ledge in under the paving, wider at a corner, so no lawn shows between the two.
     const foot = run.points.some((p) => p.corner && Math.abs(p.along - along) < 1e-6) ? 0.07 : 0.03;
-    return [[-foot / KERB_WIDTH, 0.03], [0.008 / KERB_WIDTH, top], [1 - 2 * inside, top], [1 - inside, -0.06]];
+    return [[-foot / KERB_WIDTH, LEDGE], [0.006 / KERB_WIDTH, LEDGE], [2 * inside, top], [1 - 2 * inside, top], [1 - inside, -0.06]];
   }, true);
   geometry.computeVertexNormals();
   const mesh = new Mesh(geometry, kerbStoneMaterial());
