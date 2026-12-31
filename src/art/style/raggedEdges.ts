@@ -121,7 +121,9 @@ vec3 leafAt(vec2 at, float rows, vec2 size, float turned, float seed) {
   vec2 own = fract(sin(vec2(dot(cell, vec2(12.9898, 78.233)) + seed, dot(cell, vec2(39.346, 11.135)) + seed)) * 43758.5453);
   float turn = (own.x * 2.0 - 1.0) * turned;
   vec2 to = (cell + 0.5) * room - on, in_ = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * to / (size * (0.8 + 0.2 * own.y));
-  return vec3(lean * to, step(abs(in_.x), 0.5 - 2.0 * in_.y * in_.y));
+  // Some lie further out into the next shade than others, the way they point.
+  vec2 out_ = vec2(-sin(turn), cos(turn)) * size.y * (own.y - 0.5) * 1.4;
+  return vec3(lean * (to + out_), step(abs(in_.x), 0.5 - 2.0 * in_.y * in_.y));
 }
 #endif`;
 
@@ -176,8 +178,8 @@ vec4 brickAt(vec2 at) {
 export const GRASS_EDGE = strands('grass', 0.09, 0.36);
 export const SNOW_EDGE = crumbs('snow', SNOW_CRUMB_METRES, 0.34, 0.15);
 export const BRICK_EDGE = bricks('bricks', 0.3);
-export const LEAF_EDGE = leaves('leaf', 0.34, 0.17, 1.5, 0.5);
-export const NEEDLE_EDGE = leaves('needle', 0.34, 0.055, 0.25, 0.6);
+export const LEAF_EDGE = leaves('leaf', 0.46, 0.23, 1.5, 0.5);
+export const NEEDLE_EDGE = leaves('needle', 0.42, 0.07, 0.25, 0.6);
 export const SLATE_EDGE = slates('slate', 0.62, 0.42);
 export const SAND_EDGE = crumbs('sand', 0.11, 0.17, 0.04);
 
@@ -286,6 +288,7 @@ ${on ? 'varying vec3 edgeOut;\nvarying vec2 edgeOwn;' : ''}
 /** How far off to ask, in pixels. */
 vec2 edgeShift, edgeSecond, edgePlace;
 #define EDGES
+${on ? '#define EDGES_ON_SIDES' : ''}
 ${relief ? `// How open to the sun a stone is that a soft \`seen\` of it is: where some is and some is not, the deeper it is the less.
 #define edgeStones(seen, strong) edgeRelief(clamp(1.0 - (1.0 - (seen)) / (strong), 0.0, 1.0))
 float edgeRelief(float open);` : ''}

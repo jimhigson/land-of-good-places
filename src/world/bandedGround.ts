@@ -28,6 +28,8 @@ const SHARES = ['vec3(0.42, 0.42, 0.55)', 'vec3(0.68, 0.66, 0.74)', 'vec3(1.0)']
 /** Colours down for all of the light there can be, by how the ground leans; and a cast shadow's. */
 const FALL = 2.7;
 const SHADOW_FALL = 1.9;
+/** The mower's stripes: metres across each, and how much lighter and darker than its own green each step is on them. Every step has just the two. */
+const MOWN = { wide: 2, by: 0.075 } as const;
 /** One tuft to a square this wide, metres, in this share of them. */
 const TUFTS = { apart: 1.9, share: 0.4 } as const;
 
@@ -44,10 +46,12 @@ ${toned('greenTone', colours(GREENS))}
 ${toned('snowTone', colours(SNOWS))}
 /** The paint here, how far into the snow or out of it, and how much of a tuft. */
 float lawnPaint, lawnSnow, lawnTuft;
+${christmas ? '' : 'varying float mownIn;\n/** 1 up one stripe and -1 down the next, nothing where nobody mows. */\nfloat lawnStripe = 0.0;'}
 vec3 ownTone(float light, float shadow) {
   float level = lawnPaint + ${f(FALL)} * light - ${f(SHADOW_FALL)} * shadow;
   // Snow is in lighter colours than its paint: in the open it is nearly all white.
   ${christmas ? 'return snowTone(level + 1.0);' : /* glsl */ `vec3 tone = mix(greenTone(level), greenTone(max(level, 1.0) - 1.0), lawnTuft);
+  tone *= 1.0 + ${f(MOWN.by)} * lawnStripe;
   return lyingSnow > 0.0 ? mix(tone, snowTone(level + 1.0), clamp(shifted(lawnSnow) / clamp(fwidth(lawnSnow), 1e-5, 1.0) + 0.5, 0.0, 1.0)) : tone;`}
 }
 /** 1 on a tuft of three blades, their feet at \`at\`'s lower edge. */
@@ -116,6 +120,11 @@ export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain:
       .replace(
         '#include <color_fragment>',
         /* glsl */ `lawnPaint = shifted(0.5 + (vColor.g / ${f(plain.g * (christmas ? 1.08 : 1))} - ${f(PAINT.from)}) / ${f(PAINT.apart)});
+        ${christmas ? '' : `{
+          // Along world x, a slant on her screen, so that blades stand across every edge; each is a pixel wide, and it is gone before a stripe is a few.
+          float across = edgeAt.z / ${f(MOWN.wide)}, pixel = max(fwidth(across), 1e-5), at = shifted(across), side = floor(at + 0.5);
+          lawnStripe = (mod(side, 2.0) * 2.0 - 1.0) * clamp((at - side) / pixel, -1.0, 1.0) * smoothstep(0.16, 0.06, pixel) * clamp(shifted(mownIn) / max(fwidth(mownIn), 1e-5), 0.0, 1.0);
+        }`}
         lawnTuft = ${ragged && !christmas ? 'tuftAt(edgePlace) * step(lawnSnow, 0.0)' : '0.0'};`,
       )
       .replace(
@@ -129,6 +138,15 @@ export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain:
       .replace(/diffuseColor\.rgb = mix\(diffuseColor\.rgb, vec3\([^)]*\), clamp\(0\.5 - outside \/ fwidth\(outside\), 0\.0, 1\.0\)\);/, 'lawnPaint += step(shifted(outside), 0.0);'),
   );
   const kind = !ragged ? PLAIN_EDGE : christmas ? SNOW_EDGE : GRASS_EDGE;
+  if (!christmas) {
+    const before = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      before.call(material, shader, renderer);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float mown;\nvarying float mownIn;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nmownIn = mown;');
+    };
+  }
   raggedEdges(material, { at: UP_SCREEN, kind, ...(ragged && !christmas ? { over: { kind: SNOW_EDGE, share: 'step(0.0, lawnSnow)' } } : {}), rows: 0.17 });
 }
 

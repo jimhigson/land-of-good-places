@@ -247,6 +247,10 @@ function buildTerrain(): { readonly mesh: Mesh; readonly rimNormals: Float32Arra
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
   geometry.setAttribute('color', new BufferAttribute(new Float32Array(colours), 3));
+  // How far inside the wall: the lawn is mown as far as that, and the woods past it are not.
+  if (groundLook !== 'blended' && !isChristmas()) {
+    geometry.setAttribute('mown', new BufferAttribute(Float32Array.from({ length: positions.length / 3 }, (_, i) => PARK_BOUNDARY.distanceToEdge(positions[i * 3] as number, positions[i * 3 + 2] as number)), 1));
+  }
   geometry.setIndex(ground.indices);
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
