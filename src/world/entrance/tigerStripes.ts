@@ -1,4 +1,4 @@
-import { BufferAttribute, CanvasTexture, RepeatWrapping, type BufferGeometry } from 'three';
+import { BufferAttribute, CanvasTexture, Color, RepeatWrapping, type BufferGeometry } from 'three';
 import { smoothstep } from '../../core/mathUtils';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { markShared } from '../../art/style/materials';
@@ -95,6 +95,15 @@ const STRIPES: readonly { at: number; width: number; wander: number; phase: numb
 
 /** How many steps each stripe's outline is drawn in, down the tile. */
 const STRIPE_STEPS = 48;
+
+/**
+ * What the bodywork between the stripes looks like. The map is read as it stands,
+ * not as sRGB, so its cream comes out paler than the cream it was filled with, and
+ * whatever has to match the coat takes its colour from here.
+ */
+export const COAT_COLOUR = new Color()
+  .setRGB(((PALETTE.pathEdge >> 16) & 255) / 255, ((PALETTE.pathEdge >> 8) & 255) / 255, (PALETTE.pathEdge & 255) / 255)
+  .getHex();
 
 let cached: CanvasTexture | null = null;
 

@@ -223,9 +223,44 @@ const facing = (() => {
   };
 })();
 
+/**
+ * How many separate pieces a closed surface is, and how many holes go through it
+ * (its genus). A slit where two cuts meet leaves a surface closed, so only
+ * counting finds it.
+ */
+function shapeOf(triangles: readonly Triangle[]): { pieces: number; holes: number } {
+  const at = new Map<string, number>();
+  const parent: number[] = [];
+  const find = (i: number): number => {
+    let k = i;
+    while (parent[k] !== k) k = parent[k] = parent[parent[k]!]!;
+    return k;
+  };
+  for (const t of triangles) {
+    const ids = t.map((c) => {
+      const key = `${c[0]},${c[1]},${c[2]}`;
+      const known = at.get(key);
+      if (known !== undefined) return known;
+      at.set(key, parent.length);
+      parent.push(parent.length);
+      return parent.length - 1;
+    });
+    parent[find(ids[0]!)] = find(ids[1]!);
+    parent[find(ids[1]!)] = find(ids[2]!);
+  }
+  const pieces = parent.filter((p, i) => p === i).length;
+  return { pieces, holes: pieces - (at.size - triangles.length / 2) / 2 };
+}
+
 for (const [name, part] of raw) {
   const triangles = trianglesOf(part.geometry);
   if (name === 'skin') {
+    // Every window and the doorway go through to the one room inside.
+    const openings = WINDOW_ROWS.right.length + WINDOW_ROWS.left.length + 1;
+    const { pieces, holes } = shapeOf(triangles);
+    if (pieces !== 1 || holes !== openings - 1) {
+      failures.push(`the skin is ${pieces} piece(s) with ${holes} holes through it, not 1 with the ${openings - 1} its ${openings} openings make: something is loose, or there is a slit into the cabin`);
+    }
     for (const t of triangles) {
       if (isLining(t)) put(t.every((c) => c[1] < CAT_BUS_FLOOR_Y + 0.002) ? 'floor' : 'lining', [t]);
       else {

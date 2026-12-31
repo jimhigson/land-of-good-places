@@ -18,8 +18,9 @@ import { applyStaticBakedFace, paintFaceOnFill, type FacePaintOptions } from '..
 import { expandQuantizedPart, readGlbParts } from '../../art/style/glb';
 import { modelBytes } from '../../core/modelFile';
 import catBusUrl from '../../art/assets/catBus.glb?url';
-import { drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
+import { COAT_COLOUR, drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
 import { keepRigidOnSphere } from '../geo/warp';
+import { inkedAsOne } from '../../core/inkLook';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
 import {
   BODY_WIDTH,
@@ -339,10 +340,12 @@ export function createCatBus(): CatBusHandle {
   const head = solid(new Mesh(headGeometry, coatMaterial));
   head.name = 'cat-bus-face';
   const layers = { over: paintOverFace };
-  const faceMaterial = applyStaticBakedFace(head, { fill: CAT_BUS_BODY_COLOUR, ...CAT_BUS_FACE_PAINT }, layers, { uvsAuthored: true });
+  const faceMaterial = applyStaticBakedFace(head, { fill: COAT_COLOUR, ...CAT_BUS_FACE_PAINT }, layers, { uvsAuthored: true });
   const eyesOpen = faceMaterial.map;
-  const eyesShut = paintFaceOnFill(CAT_BUS_BODY_COLOUR, { ...CAT_BUS_FACE_PAINT, ...CAT_BUS_HAPPY_EYES }, undefined, paintOverFace);
+  const eyesShut = paintFaceOnFill(COAT_COLOUR, { ...CAT_BUS_FACE_PAINT, ...CAT_BUS_HAPPY_EYES }, undefined, paintOverFace);
   chassis.add(head);
+  // One skin, in two pieces only for its paint.
+  inkedAsOne([coat, head]);
 
   const ears: { group: Group; side: number }[] = [];
   for (const side of [-1, 1] as const) {
