@@ -16,7 +16,7 @@ for (let i = 0; i < panes; i += 1) {
   const corners = [0, 1, 2, 3].map((k) => new Vector3().fromBufferAttribute(at, i * 4 + k));
   const middle = corners.reduce((sum, one) => sum.add(one), new Vector3()).divideScalar(4);
   // Along the pane: from one of its two lowest corners to the other.
-  const [low, other] = [...corners].sort((one, two) => one.y - two.y);
+  const [low, other] = [...corners].sort((one, two) => one.y - two.y); // flat-ok: a pane's own corners, in the mesh's own frame
   const along = other!.clone().sub(low!);
   corners.forEach((one, k) => {
     const from = one.clone().sub(middle);
