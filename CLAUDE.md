@@ -225,11 +225,23 @@ they are no longer needed"*. So, as part of finishing, not some day:
 - **Your scratch goes too:** copied `dist` folders, screenshots, recordings,
   browser profiles, unpacked downloads, in the scratchpad and in the temporary
   folder. Test scripts remove what they make, also when they fail.
-- **Only your own.** Another agent's worktree or files, anything with work not
-  on GitHub, and Jim's own files are never yours to delete: report them.
-- **The Overseer checks `df -h /System/Volumes/Data` when starting a batch of
-  work and after each release,** removes the worktrees of what was just
-  released, and acts below 50 GB free rather than at zero.
+- **A worktree that is no longer useful does not stay on the disk.** "It might
+  come in handy" is not a use: the branch keeps the work, the folder does not.
+- **Engineers clear their own.** Another agent's worktree is not yours to
+  delete: tell the Overseer.
+- **The Overseer clears everything this project owns, without asking.** Jim, the
+  same day: *"so long as it is owned by logp it is your job to automomously
+  clean it up"*. That is all worktrees, scratch, old builds, test browsers'
+  leftovers and Chrome's temporary copies. Before deleting: nobody is using it
+  (no process in it, not touched today), and anything not on GitHub is saved
+  first, commits as a branch, unfinished edits and new files as a small patch
+  and archive in `.claude/old-work-backup/<name>/`.
+- **Not ours, so never without Jim's word:** his own files, his other projects
+  and their worktrees, Docker, his apps.
+- **When:** `df -h /System/Volumes/Data` and `git worktree list` when starting a
+  batch of work and after each release. What was just released goes at once;
+  the list should be about as long as the list of work in progress. Never wait
+  for the disk to be short.
 
 ## Who does what
 
