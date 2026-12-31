@@ -8,6 +8,7 @@ import type { Physics } from '../../physics/Physics';
 import type { InteriorControls } from '../building/Building';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { SpeechBubble } from '../../ui/SpeechBubble';
+import type { BulbPicture } from '../BulbLight';
 import type { OpenAreaPoint } from '../dismount';
 import type { KeeperFace } from '../KeeperFaces';
 import type { ParkWater } from '../parkWater/ParkWater';
@@ -135,6 +136,11 @@ export class PenguinHouse implements GameSystem {
 
   get isChanging(): boolean {
     return this.spaces.isChanging;
+  }
+
+  /** The light of its street lamps while she is in it, or null. */
+  get lampLight(): BulbPicture | null {
+    return this.inside ? (this.hall?.lampLight ?? null) : null;
   }
 
   /** The penguins, once the room is furnished, for the checks. */

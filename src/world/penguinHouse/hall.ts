@@ -6,6 +6,7 @@ import type { FrameContext } from '../../core/types';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import type { SpeechBubble } from '../../ui/SpeechBubble';
+import type { BulbPicture } from '../BulbLight';
 import type { OpenAreaPoint } from '../dismount';
 import { highlightInstance, highlightObject } from '../highlight';
 import type { Feet } from '../Footprints';
@@ -135,6 +136,11 @@ export class PenguinHall {
   }
 
   // --------------------------------------------------------------- state
+
+  /** Where its street lamps' light falls. */
+  get lampLight(): BulbPicture {
+    return this.room.content.lampLight;
+  }
 
   get penguins(): Penguins {
     return this.room.penguins;
@@ -468,6 +474,7 @@ export class PenguinHall {
     this.room.prints.dispose();
     this.room.drips.dispose();
     this.room.content.snow.dispose();
+    this.room.content.lamps.dispose();
     this.room.feeding.dispose();
     this.room.penguins.dispose();
   }
