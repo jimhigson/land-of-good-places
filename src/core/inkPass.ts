@@ -4,7 +4,7 @@ import {
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkShownOf, inkSmallest, inkView, laidOf, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkShownOf, inkSmallest, inkView, laidOf, isShadedOnly, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
 import { RainbowBand } from './rainbowBand';
@@ -194,7 +194,7 @@ export class InkPass {
       const inked = noInkOf(material) === null && laid === null;
       const draw = this.material(object, geometry, material.side);
       // A part made of several colours is several parts: a merged mesh carries its parts' colours.
-      draw.uniforms['byColour']!.value = inked && (geometry.getAttribute('color')?.itemSize ?? 0) >= 3 ? 1 : 0;
+      draw.uniforms['byColour']!.value = inked && !isShadedOnly(material) && (geometry.getAttribute('color')?.itemSize ?? 0) >= 3 ? 1 : 0;
       const mixed = inked ? Math.imul(inkPartOf(object), 40503) & 0xffff : 0;
       // What is laid in the ground must win over it here as it does on the screen.
       draw.polygonOffset = material.polygonOffset;

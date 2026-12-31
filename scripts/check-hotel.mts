@@ -180,7 +180,7 @@ const NOTHING_PRESSED = { anyPress: false, pointerPress: null, justPressed: () =
  *   8 children, 38–55 m out, clearance above terrain −0.015 to +0.027 m
  *     — standing on the grass
  *   11 children, 78–83 m out, clearance 1.966 to 2.173 m
- *     — riding in the cat bus (the cluster sits on `cat-bus-floor-pan`,
+ *     — riding in the cat bus (the cluster sits on `cat-bus-trim`'s floor,
  *       top y −12.01, and ~2 m is the height of a bus floor)
  *
  * Its own docblock cites family QA finding all seven hotel residents falling

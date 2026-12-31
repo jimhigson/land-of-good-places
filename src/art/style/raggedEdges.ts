@@ -28,7 +28,8 @@ export interface EdgeKind {
 
 /** Seconds of breeze: `World` moves it on with the park's own time, so it stands still when that does. */
 export const breezeClock = { value: 0 };
-const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Whether whoever is playing has asked for less to move. */
+export const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function blowBreeze(dt: number): void {
   if (!still) breezeClock.value = (breezeClock.value + dt) % 3600;
 }
@@ -77,13 +78,15 @@ export interface RaggedEdges {
   readonly sway?: { value: number };
   /** Whether the edges of the sun's shadows have it too. */
   readonly shadows?: boolean;
+  /** The most the light may change by over a piece's reach, in N·L: for a surface that curves away within one, whose slope just here says nothing of there. */
+  readonly most?: number;
 }
 
 /**
  * Gives `material`'s edges a pattern. Chains with any `onBeforeCompile` it has, so call it after those. From
  * `#include <color_fragment>` on, a shader has `edgeShift` and `shifted(value)`: the value asked for that way off.
  */
-export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway = breezeClock, shadows = true }: RaggedEdges): void {
+export function raggedEdges(material: MeshToonMaterial, { at, kind, over, sway = breezeClock, shadows = true, most = 2 }: RaggedEdges): void {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const kinds = over ? [kind, over.kind] : [kind];
@@ -113,7 +116,7 @@ vec2 edgeShift;
 float shifted(float value) { return value + dot(edgeShift, vec2(dFdx(value), dFdy(value))); }
 vec4 shifted(vec4 value) { return value + dFdx(value) * edgeShift.x + dFdy(value) * edgeShift.y; }
 ${reaches}
-${toon.replace(nl, 'float dotNL = shifted( dot( normal, lightDirection ) );')}`,
+${toon.replace(nl, `float facing = dot( normal, lightDirection ), dotNL = facing + clamp( shifted( facing ) - facing, -${f(most)}, ${f(most)} );`)}`,
       )
       .replace(
         '#include <map_fragment>',
@@ -137,5 +140,5 @@ ${toon.replace(nl, 'float dotNL = shifted( dot( normal, lightDirection ) );')}`,
       );
     }
   };
-  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${over?.share ?? ''} ${shadows}`;
+  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${over?.share ?? ''} ${shadows} ${most}`;
 }

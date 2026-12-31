@@ -1,6 +1,8 @@
-import { CanvasTexture, RepeatWrapping, type BufferGeometry, type Mesh } from 'three';
+import { BufferAttribute, CanvasTexture, Color, RepeatWrapping, type BufferGeometry } from 'three';
+import { smoothstep } from '../../core/mathUtils';
 import { PALETTE, hexToCss } from '../../core/palette';
 import { markShared } from '../../art/style/materials';
+import { paintHairs } from './catFur';
 
 /**
  * **Tiger stripes for the cat bus** — one tiling canvas, painted into the
@@ -18,7 +20,7 @@ import { markShared } from '../../art/style/materials';
  * UV space; never add a second mesh positioned by a formula that has to track
  * the first one's surface.** A stripe is exactly that kind of appliqué. Built
  * as geometry it would be thirty-odd curved shells, each of which has to agree
- * with a `RoundedBoxGeometry`'s fillet, and each of which is a place for the
+ * with her sculpted flank, and each of which is a place for the
  * hood-face bug to hide. Painted, there is one surface and nothing to keep in
  * step.
  *
@@ -26,21 +28,15 @@ import { markShared } from '../../art/style/materials';
  * like something that could have been built as geometry, just wasn't.* So a
  * stripe here is a **flat fill with a bold ink outline**, in the house palette,
  * with a clear silhouette: no gradient, no soft edge, no painted shading. It is
- * drawn the way a stripe cut out of felt and stuck on would look, which is the
- * point.
+ * drawn the way a stripe cut out of felt and stuck on would look. Since 31 Dec
+ * 2026 its edges are tufted and there are hairs over it (`catFur.ts`), because Jim
+ * asked for the outside to suggest fur.
  *
  * ## The unwrap, and why it is one line
  *
- * A `RoundedBoxGeometry`'s own UVs run 0..1 across each of the six faces, so a
- * single tile stretched over them would be six differently-squashed copies of
- * the same picture: the flanks are 15.8 x 1.5 m and the front is 5.3 x 1.5, and
- * a stripe would be four times as wide on one as on the other. Every part of
- * this bus is a different size, so **there is no `repeat` that works.**
- *
- * Instead the UVs are rewritten from the vertex's **position in the bus's own
- * space**, so a stripe is the same number of metres wide wherever it lands and
- * the pattern runs unbroken from the lower shell up over the header band and
- * across the roof, though those are three separate meshes:
+ * The UVs are written from the vertex's **position in the bus's own space**, so
+ * a stripe is the same number of metres wide wherever it lands and the pattern
+ * runs on unbroken from her coat into the door cut out of it:
  *
  * ```
  * u = z / STRIPE_PITCH_ALONG
@@ -72,6 +68,8 @@ import { markShared } from '../../art/style/materials';
 const STRIPE_PITCH_ALONG = 6.0;
 /** How many metres of drape — spine, over the roof, down the flank — likewise. */
 const STRIPE_PITCH_DRAPE = 3.2;
+/** Where a point is on her coat, metres: along her, and down it from her spine, as {@link drapeStripeUvs} lays it. GLSL, for a material with the stripe map. */
+export const COAT_PLACE = `vMapUv * vec2(${STRIPE_PITCH_ALONG.toFixed(2)}, ${STRIPE_PITCH_DRAPE.toFixed(2)})`;
 /** Per ART_DIRECTION §7's texture budget: tiling maps are 512². */
 const STRIPE_CANVAS = 512;
 
@@ -100,7 +98,18 @@ const STRIPES: readonly { at: number; width: number; wander: number; phase: numb
 ];
 
 /** How many steps each stripe's outline is drawn in, down the tile. */
-const STRIPE_STEPS = 48;
+const STRIPE_STEPS = 72;
+/** How far the hairs at a stripe's edge stand out of it, as a fraction of the tile: 6 cm on the bus. */
+const TUFT = 0.01;
+
+/**
+ * What the bodywork between the stripes looks like. The map is read as it stands,
+ * not as sRGB, so its cream comes out paler than the cream it was filled with, and
+ * whatever has to match the coat takes its colour from here.
+ */
+export const COAT_COLOUR = new Color()
+  .setRGB(((PALETTE.pathEdge >> 16) & 255) / 255, ((PALETTE.pathEdge >> 8) & 255) / 255, (PALETTE.pathEdge & 255) / 255)
+  .getHex();
 
 let cached: CanvasTexture | null = null;
 
@@ -126,6 +135,11 @@ export function tigerStripeTexture(): CanvasTexture {
   ctx.fillStyle = hexToCss(PALETTE.pathEdge);
   ctx.fillRect(0, 0, STRIPE_CANVAS, STRIPE_CANVAS);
 
+  // Hairs over the cream, and again over the stripes: they lie down the drape, off her spine.
+  const hairs = { count: 1500, length: 0.05, width: 0.0055, tiles: true } as const;
+  const down = (): number => Math.PI / 2;
+  paintHairs(ctx, STRIPE_CANVAS, hairs, down);
+
   // Each stripe drawn three times — at its own u, and one tile either side —
   // so a stripe that runs off the right edge arrives on the left. Nothing is
   // clipped, so this is simply how the seam closes.
@@ -134,6 +148,8 @@ export function tigerStripeTexture(): CanvasTexture {
       paintStripe(ctx, stripe, wrap);
     }
   }
+
+  paintHairs(ctx, STRIPE_CANVAS, { ...hairs, count: 500 }, down);
 
   const texture = new CanvasTexture(canvas);
   texture.wrapS = RepeatWrapping;
@@ -160,7 +176,8 @@ function paintStripe(
   // tapers towards the belly.
   const left: [number, number][] = [];
   const right: [number, number][] = [];
-  for (let step = 0; step <= STRIPE_STEPS; step += 1) {
+  // On past both ends of the canvas, or its ink would run across where one tile meets the next.
+  for (let step = -3; step <= STRIPE_STEPS + 3; step += 1) {
     const v = step / STRIPE_STEPS;
     const angle = v * Math.PI * 2 + stripe.phase;
     const centre = (stripe.at + wrap) * size + Math.sin(angle) * stripe.wander * size;
@@ -168,8 +185,11 @@ function paintStripe(
     // to nothing loses its ink outline to mip-mapping and reads as a smudge.
     const half = ((stripe.width * (1 - stripe.taper * (0.5 + 0.5 * Math.cos(angle)))) * size) / 2;
     const y = v * size;
-    left.push([centre - half, y]);
-    right.push([centre + half, y]);
+    // Every third step a tuft, so the edge is fur grown in two colours and not a cut one.
+    const turn = (step + STRIPE_STEPS) % STRIPE_STEPS;
+    const tuft = turn % 3 === 1 ? TUFT * size * (0.55 + ((turn * 7) % 10) / 10) : 0;
+    left.push([centre - half - tuft, y]);
+    right.push([centre + half + tuft, y]);
   }
 
   ctx.beginPath();
@@ -190,46 +210,36 @@ function paintStripe(
 }
 
 /**
- * Rewrites `mesh`'s UVs so the stripe map lands on it at a fixed world scale.
+ * Writes `geometry`'s UVs so the stripe map lands on it at a fixed world scale.
  *
- * `offset` is where the mesh's own origin sits in the bus's space, because the
- * unwrap is a function of position on the *vehicle* and a mesh's vertices are
- * in its own local frame. Passed in rather than read off `mesh.position` so
- * that a mesh hanging on a hinge — the door — can be given the position it
- * occupies when shut, which is the pose its stripes should line up in.
+ * The unwrap is a function of position on the *vehicle*, so a part is unwrapped
+ * where it sits there (the door, in the pose it holds when shut) and the
+ * stripes run on from one part to the next.
  *
- * `spineY` is the top of the bodywork, where the paint runs from. `alongFrom`
- * and `alongTo` are where the flanks stop and the end caps begin — **a pair
- * rather than a half-span**, because this bus's bodywork is not centred on its
- * own origin: `bodyCentreZ` is pulled 1.51 m forward so the boxy body sinks
- * into the round cat face, and a symmetric `|z| > half` test would have put the
- * cap band 1.5 m inside the back wall and 1.5 m out in front of the nose.
+ * `spineY` is the top of the back, where a stripe runs down from on both sides.
  *
- * **Mutates the geometry**, so never hand it a geometry shared with something
- * that must not be striped. Every mesh this is called on in `catBus.ts` builds
- * its own `RoundedBoxGeometry`; the window pillars, which share one geometry
- * between ten posts, deliberately do not get stripes — they sit between the
- * panes and read as window frames, which is not a thing a tiger has.
+ * `rump` is where the back of her rounds over. There the skin turns to face
+ * backwards, and stripes that were a function of `z` alone would leave it one
+ * plain colour: so from there on they are counted down her back as well, and the
+ * bands that cross her spine follow one another down over her rump.
+ *
+ * **Mutates the geometry**, so never hand it one shared with something that
+ * must not be striped.
  */
 export function drapeStripeUvs(
-  mesh: Mesh,
-  offset: { x: number; y: number; z: number },
+  geometry: BufferGeometry,
   spineY: number,
-  alongFrom: number,
-  alongTo: number,
+  rump: { readonly from: number; readonly to: number },
 ): void {
-  const geometry: BufferGeometry = mesh.geometry;
   const position = geometry.getAttribute('position');
-  const uv = geometry.getAttribute('uv');
-  if (!position || !uv) return;
-
+  const uv = new BufferAttribute(new Float32Array(position.count * 2), 2);
   for (let i = 0; i < position.count; i += 1) {
-    const x = position.getX(i) + offset.x;
-    const y = position.getY(i) + offset.y;
-    const z = position.getZ(i) + offset.z;
-    const capDepth = Math.max(0, alongFrom - z, z - alongTo);
-    const drape = Math.abs(x) + Math.max(0, spineY - y) + capDepth;
-    uv.setXY(i, z / STRIPE_PITCH_ALONG, drape / STRIPE_PITCH_DRAPE);
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const down = Math.max(0, spineY - y) * smoothstep(rump.from, rump.to, z);
+    const drape = Math.abs(x) + Math.max(0, spineY - y);
+    uv.setXY(i, (z - down) / STRIPE_PITCH_ALONG, drape / STRIPE_PITCH_DRAPE);
   }
-  uv.needsUpdate = true;
+  geometry.setAttribute('uv', uv);
 }
