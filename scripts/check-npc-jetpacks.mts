@@ -262,7 +262,14 @@ for (let i = 0; i < SECONDS / DT; i += 1) {
 let stoodBy = 0;
 let bothTalked = 0;
 let walkedOn = 0;
-const saying = (one: NpcCharacter): boolean => (npcs as unknown as { speechTextOf(index: number): string | null }).speechTextOf(npcs.children.indexOf(one)) !== null;
+/** What a child's driver keeps about chatting. */
+interface Chatting {
+  readonly chatBubbleText: string | null;
+  readonly chat: { cooldown: number; readonly slot: { readonly full: boolean } };
+}
+const { wanderDrivers } = npcs as unknown as { wanderDrivers: Chatting[] };
+const chatOf = (one: NpcCharacter): Chatting => wanderDrivers[npcs.children.indexOf(one)]!;
+const saying = (one: NpcCharacter): boolean => chatOf(one).chatBubbleText !== null;
 for (let i = 0; i < 300 / DT && stoodBy < 6; i += 1) {
   tick();
   const pair = outings.all.find((outing) => outing.phase === 'walk' && !outing.byAir && outing.members.length === 2);
@@ -273,6 +280,10 @@ for (let i = 0; i < 300 / DT && stoodBy < 6; i += 1) {
   const z = pair.at.z + Math.cos(one.facingAngle) * 3;
   const y = outings.grid.floorNear(x, z, pair.at.y);
   if (!outings.grid.isOpenAt(x, z, y)) continue;
+  if (chatOf(one).chat.slot.full) continue;
+  // One is ready for a chat, and the other would not be for a minute but for her friend.
+  chatOf(one).chat.cooldown = 0;
+  chatOf(other).chat.cooldown = 60;
   playerPosition.set(x, y, z);
   stoodBy += 1;
   let both = false;
@@ -288,7 +299,7 @@ for (let i = 0; i < 300 / DT && stoodBy < 6; i += 1) {
 }
 if (mutate !== 'none') {
   check(stoodBy >= 3, `only ${stoodBy} pairs to stand beside in 300 s`);
-  check(bothTalked > 0 && bothTalked >= stoodBy / 3, `she stood still beside ${stoodBy} pairs, and both of them stopped to talk in ${bothTalked}`);
+  check(bothTalked >= stoodBy * 0.6, `she stood still beside ${stoodBy} pairs, and both of them stopped to talk in ${bothTalked}`);
   check(walkedOn >= bothTalked * 0.6, `${bothTalked} pairs talked to her, and ${walkedOn} of them walked on together`);
 }
 

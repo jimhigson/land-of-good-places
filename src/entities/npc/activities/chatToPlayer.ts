@@ -128,7 +128,8 @@ export class ChatToPlayer implements Activity {
       const dz = context.playerPosition.z - context.position.z;
       if (dx * dx + dz * dz > CHAT_RADIUS * CHAT_RADIUS) return false;
 
-      if (this.slot.full) {
+      // Those walking together are one chat between them, however many they are.
+      if (this.slot.full && !joins) {
         // Capped for the whole park right now — try again soon rather than
         // queuing, exactly like a full face-paint stall.
         this.cooldown = host.rng.range(2, 5);
@@ -136,7 +137,7 @@ export class ChatToPlayer implements Activity {
       }
       if (!joins && !host.rng.chance(CHAT_START_CHANCE)) return false;
 
-      this.slot.claim();
+      if (!joins) this.slot.claim();
       this.together.talks(true);
       this.state = 'approaching';
       this.approach.begin(context);
