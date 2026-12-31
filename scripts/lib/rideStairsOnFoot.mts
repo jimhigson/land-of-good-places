@@ -15,6 +15,8 @@ import type { StationSpots } from '../../src/world/thrillRide/station.ts';
 import type { ThrillRide } from '../../src/world/thrillRide/ThrillRide.ts';
 
 const DT = 1 / 60;
+/** How much further out than the crowd she turns at the stairs' head, metres: past somebody stood right at it. */
+const ROUND_THE_HEAD = 0.6;
 
 export function rideStairsOnFoot(world: HeadlessPark['world'], ride: ThrillRide, place: RidePlace, say: (ok: boolean, what: string) => void): void {
   const { physics } = world;
@@ -61,7 +63,7 @@ export function rideStairsOnFoot(world: HeadlessPark['world'], ride: ThrillRide,
     let passed = 0;
     const lane = far - PLAYER_RADIUS - 0.12;
     for (const side of [-1, 1]) {
-      const up = [[0, far + 1], [0, lane], [side * Math.abs(headUp!.x), lane], [side * Math.abs(onUp!.x), onUp!.z]] as const;
+      const up = [[0, far + 1], [0, lane], [side * Math.abs(headUp!.x), lane], [side * (Math.abs(onUp!.x) + ROUND_THE_HEAD), lane], [side * (Math.abs(onUp!.x) + ROUND_THE_HEAD), onUp!.z]] as const;
       for (const [how, way] of [['up', up], ['down', [...up].reverse()]] as const) {
         for (const share of [0.1, 0.5, 0.9]) {
           const x = side * (Math.abs(footUp!.x) + (Math.abs(headUp!.x) - Math.abs(footUp!.x)) * share);
@@ -85,7 +87,7 @@ export function rideStairsOnFoot(world: HeadlessPark['world'], ride: ThrillRide,
     const off: string[] = [];
     let pushes = 0;
     for (const side of [-1, 1]) {
-      for (let x = stairFoot + 0.7; x < Math.abs(headUp!.x) + 0.6; x += 1.1) {
+      for (let x = stairFoot + 0.7; x < Math.abs(headUp!.x) + 0.6; x += Math.min(1.1, (Math.abs(headUp!.x) - stairFoot) / 5)) {
         for (const z of [near + PLAYER_RADIUS + 0.1, (near + far) / 2, far - PLAYER_RADIUS - 0.1]) {
           for (let turn = 0; turn < 16; turn += 1) {
             const sprint = turn % 2 === 1;

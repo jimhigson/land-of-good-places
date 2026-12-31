@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { DISABLE_LEGIBILITY_SCREEN, STREET_PITCH, bridgesThatWallPathsIn, drawnEdgeOf, plannedPavingGround } from './paths';
 import { type PlannedFootprint } from '../../src/world/train/bridgeFootprint';
 import { computeCrossings } from '../../src/world/train/crossings';
-import { longDiagonals, offLatticeStreetRuns } from '../../src/world/pavingLegibility';
+import { describeStep, longDiagonals, needlessSteps, offLatticeStreetRuns } from '../../src/world/pavingLegibility';
 import { expectedBridgeFootprints, planBridgeFootprints } from './train/bridgeSearch';
 import { refuseBridgeSiteForPaths } from './train/crossingPlanSolve';
 /**
@@ -46,7 +46,7 @@ import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathEdge, type PathGraph } from '../../src/world/paths';
-import { DEBUG_WAY_ROUND, doormatNoPathReaches, NOTHING_TOLD, pathGraphSearch, resetPathSearchCaches, wasSlanted, type PathsTold } from './paths';
+import { DEBUG_WAY_ROUND, doormatNoPathReaches, NOTHING_TOLD, pathGraphSearch, resetPathSearchCaches, type PathsTold } from './paths';
 import { resetPlanCaches } from '../../src/boot/planCaches';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { distanceToDrawnPaving, drawnSamplesFor, routeCurve } from '../../src/world/pathGraph';
@@ -978,8 +978,8 @@ function builders(): readonly FeatureBuilder[] {
     yield 0;
     const legibility = DISABLE_LEGIBILITY_SCREEN ? null : yield* illegiblePaving(graph, drawn, train.route);
     if (legibility) {
-      const reasonIllegible = `paths: ${legibility}`;
-      return refusal(reasonIllegible, { consumed: unlessTrainInnocent(reasonIllegible, train, ['train', 'layout']) });
+      const reasonIllegible = `paths: ${legibility.why}`;
+      return refusal(reasonIllegible, { ...(legibility.at ? { at: legibility.at } : {}), consumed: unlessTrainInnocent(reasonIllegible, train, ['train', 'layout']) });
     }
     // **No two close destinations left a wildly disproportionate walk
     // apart** — `pathDetour.ts`'s measure, the one
@@ -1186,9 +1186,6 @@ function toldBy(refused: Refusal, graph: PathGraph, told: PathsTold): PathsTold 
   const named = graph.edges
     .filter(({ paved, route: { name } }) => paved && new RegExp(`(^|[^\\w.-])${name.replace(/\./g, '\\.')}(?![\\w-]|\\.\\w)`).test(refused.reason))
     .map(({ route }) => route);
-  // Its steps made one slanted run is the last thing done to a path, and the first undone.
-  const slanted = named.filter(({ name }) => wasSlanted(name) && !told.asSteps.has(name));
-  if (slanted.length > 0) return { ...told, asSteps: new Set([...told.asSteps, ...slanted.map(({ name }) => name)]) };
   const connector = named.find(({ name }) => name.startsWith('connector-'));
   if (connector) return { ...told, leftOut: new Set([...told.leftOut, connector.name]) };
   const spur = named.find(({ name }) => name.startsWith('spur-'));
@@ -1402,7 +1399,7 @@ function* illegiblePaving(
   graph: PathGraph,
   drawn: readonly PathSample[],
   route: TrainRoute,
-): Generator<number, string | null, void> {
+): Generator<number, { readonly why: string; readonly at?: { readonly x: number; readonly z: number } } | null, void> {
   // Four pieces, not one: together they measured 7-8 ms on the canonical
   // seed, the whole of a slice's budget (see the screens' own note above).
   let footprints: readonly PlannedFootprint[] = [];
@@ -1436,20 +1433,25 @@ function* illegiblePaving(
   yield 0;
   const diagonal = longDiagonals(edges, ground)[0];
   if (diagonal) {
-    return (
+    return { why:
       `drawn paving from (${diagonal.from[0].toFixed(1)}, ${diagonal.from[1].toFixed(1)}) to ` +
       `(${diagonal.to[0].toFixed(1)}, ${diagonal.to[1].toFixed(1)}) runs diagonally for ${diagonal.extent.toFixed(1)} m ` +
-      `(${diagonal.carriers.join(', ')})`
-    );
+      `(${diagonal.carriers.join(', ')})`,
+    };
   }
   yield 0;
   const run = offLatticeStreetRuns(edges, latticeGround, STREET_PITCH)[0];
   if (run) {
-    return (
+    return { why:
       `${run.edge} runs ${run.axis === 'z' ? 'north-south' : 'east-west'} for ${run.length.toFixed(1)} m on ` +
-      `${run.axis === 'z' ? 'x' : 'z'} = ${run.line.toFixed(2)}, ${run.off.toFixed(2)} m off the street lattice`
-    );
+      `${run.axis === 'z' ? 'x' : 'z'} = ${run.line.toFixed(2)}, ${run.off.toFixed(2)} m off the street lattice`,
+    };
   }
+  // No path was chosen with a step in it that nothing calls for; one laid later
+  // may have squared a corner of it, or left it with one.
+  yield 0;
+  const step = needlessSteps(edges, latticeGround)[0];
+  if (step) return { why: describeStep(step), at: { x: (step.from[0] + step.to[0]) / 2, z: (step.from[1] + step.to[1]) / 2 } };
   return null;
 }
 

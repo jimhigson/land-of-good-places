@@ -69,6 +69,8 @@ import {
 } from './parkFacts.ts';
 import { offAxisGround, recutCarriers, type OffAxisGround } from '../../src/world/gridAxes.ts';
 import {
+  describeStep,
+  needlessSteps,
   longDiagonals,
   offLatticeStreetRuns,
   railwayGeometryTest,
@@ -3504,6 +3506,15 @@ const pathsRunOnGridAxes: Invariant = (facts) =>
   // The measure is `pavingLegibility.ts`'s, shared with the path graph's own
   // screen — see {@link longDiagonals}.
   longDiagonals(facts.pathEdges, builtPavingGround(facts, plazaOf(facts))).map((piece) => describeGround(piece));
+
+/**
+ * **No path steps aside for nothing**: two right-angled corners, one the other
+ * way from the other, within {@link STEP_LEG_MOST} of each other, where a
+ * slanted run would do. The measure is `pavingLegibility.ts`'s, which chooses
+ * the paths as they are laid and refuses the network that has one left.
+ */
+const noPathStepsAsideForNothing: Invariant = (facts) =>
+  needlessSteps(facts.pathEdges, builtPavingGround(facts, plazaOf(facts))).map((step) => describeStep(step));
 
 /**
  * **The grid verdict is a property of the paving, not of the route object
@@ -17430,6 +17441,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every paved path runs on grid axes', pathsRunOnGridAxes],
   ['the grid verdict does not depend on which route object carries the paving', gridAxisVerdictsIgnoreTheCarrier],
   ['every street sits on the shared 12 m lattice', streetsShareLatticeLines],
+  ['no path steps aside for nothing', noPathStepsAsideForNothing],
   ['the ring road is one true circle round the statue', ringIsATrueCircleRoundTheStatue],
   ['every place a child can be served is a node in the path graph', everyDestinationIsANode],
   [
