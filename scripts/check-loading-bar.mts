@@ -68,6 +68,7 @@ try {
         for (const { at, data } of all) {
           const image = await createImageBitmap(await (await fetch(`data:image/jpeg;base64,${data}`)).blob());
           context.drawImage(image, 0, 0, size.width, size.height);
+          image.close();
           const { data: pixels } = context.getImageData(0, 0, size.width, size.height);
           const step = 4 * 37;
           const counts = new Map<number, number>();
@@ -122,7 +123,8 @@ try {
       return { hidden: (window as unknown as { splashHidden: number[] }).splashHidden.at(-1) ?? 0, box: { x, y, width, height } };
     });
     await film.send('Page.stopScreencast');
-    const seen = await look(pictures, box);
+    const seen: Seen[] = [];
+    for (let i = 0; i < pictures.length; i += 20) seen.push(...(await look(pictures.slice(i, i + 20), box)));
     await page.close();
 
     // The blank page before the splash is the browser's.
