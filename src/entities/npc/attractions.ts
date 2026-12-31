@@ -142,6 +142,11 @@ export function announcementFor(attraction: Attraction): string {
     : `I'm going to ${attraction.name}`;
 }
 
+/** A spot of ground to walk to that is nowhere in particular: never shown to anybody, only steered at. */
+export function outdoorAttraction(id: string, x: number, z: number, y: number): Attraction {
+  return { id, name: '', x, z, y, space: SPACE_GARDEN, articled: false };
+}
+
 /**
  * Everywhere outdoors worth walking to: every anchor's entrance, every stall's
  * stand.

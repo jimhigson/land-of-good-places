@@ -121,7 +121,7 @@ export function paintHairs(
 }
 
 /** A tuft, metres: how wide at the root, and the longest. */
-const TUFT = { wide: 0.11, long: 0.26 } as const;
+const TUFT = { wide: 0.075, long: 0.24 } as const;
 /**
  * Tufts side by side, each bent a little its own way and each starting at its own place down the coat, so that the edge
  * of one patch of shade is never the same as the next one's.
@@ -129,9 +129,10 @@ const TUFT = { wide: 0.11, long: 0.26 } as const;
 const COAT_EDGE: EdgeKind = {
   name: 'fur',
   size: TUFT.wide,
-  fade: [2.2, 4.5],
+  upright: true,
+  fade: [1.7, 3],
   reach: /* glsl */ `
-  float across = (at.x + 0.035 * sin(at.y * 7.0 + at.x * 3.0)) / ${TUFT.wide.toFixed(3)}, tuft = floor(across);
+  float across = (at.x + 0.028 * sin(at.y * 7.0 + at.x * 3.0)) / ${TUFT.wide.toFixed(3)}, tuft = floor(across);
   float row = floor(at.y / ${(TUFT.long * 1.4).toFixed(3)} + fract(tuft * 0.618));
   vec2 own = fract(sin(vec2(dot(vec2(tuft, row), vec2(12.9898, 78.233)), dot(vec2(tuft, row), vec2(39.346, 11.135)))) * 43758.5453);
   float tip = 0.25 + 0.5 * own.x + 0.12 * sin(sway * 2.7 + own.y * 6.28);
@@ -149,6 +150,6 @@ export function tuftEdges(material: MeshToonMaterial, at: string, sway: { value:
   const kind: EdgeKind = clean
     ? { ...COAT_EDGE, name: `fur ${clean.name}`, reach: `if (${clean.share} < 0.5) return vec2(0.0);${COAT_EDGE.reach}` }
     : COAT_EDGE;
-  // Not on the sun's shadows: under the gate's trees every dapple had a row of points, and she looked knitted.
-  raggedEdges(material, { at, kind, sway, most: 0.14, shadows: false });
+  // A shadow is some of her own steps down: a row of tufts for each half of it.
+  raggedEdges(material, { at, kind, sway, most: 0.14, rows: 0.1 });
 }

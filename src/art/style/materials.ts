@@ -16,6 +16,7 @@ import {
   type Texture,
 } from 'three';
 import { shadedOnly } from '../../core/inkLook';
+import { oneLook } from '../../core/oneLight';
 import { ART } from './artPalette';
 import { inkFace } from './faceLine';
 import { notToon } from './notToon';
@@ -380,52 +381,13 @@ export function toonMaterial(colour: number, options: ToonOptions = {}): MeshToo
 /** {@link toonMaterial} for lawns, paths, water, glass and wide floors: its steps are blended ({@link groundRamp}). */
 export function groundMaterial(colour: number, options: ToonOptions = {}): MeshToonMaterial {
   const material = toonMaterial(colour, options);
-  material.gradientMap = groundRamp();
+  material.gradientMap = oneLook ? toonRamp() : groundRamp();
   return material;
 }
 
-/**
- * **An experiment: the ground outdoors in crisp steps too** (Jim, 31 December 2026). `?ground=` says how:
- * `grass` (crisp, the lawn's edges made of blades: `world/bandedGround.ts`), `grass-bands` (the same, the shadows' edges plain), `crisp` (the toys' own four steps), `soft` (those, with a narrow blend at each edge), `steps` (the
- * ground's own four, which go down with the hour, unblended) or `blended` (as it was).
- */
-type GroundLook = 'grass' | 'grass-bands' | 'crisp' | 'soft' | 'steps' | 'blended';
-const GROUND_LOOKS: readonly GroundLook[] = ['grass', 'grass-bands', 'crisp', 'soft', 'steps', 'blended'];
-const askedLook = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? '')).get('ground');
-export const groundLook: GroundLook = GROUND_LOOKS.find((look) => look === askedLook) ?? 'grass';
-/** Half as wide as a `soft` edge, in N·L. */
-const SOFT_EDGE = 0.02;
-let outdoorRamp: DataTexture | null = null;
-
-/** Lawns, hills, paths and gravel outdoors, in the look `?ground=` asks for. */
-export function outdoorGround<T extends MeshToonMaterial>(material: T): T {
-  if (groundLook === 'blended') return material;
-  if (groundLook === 'crisp' || groundLook === 'grass' || groundLook === 'grass-bands') {
-    material.gradientMap = toonRamp();
-    return material;
-  }
-  if (!outdoorRamp) {
-    const data = new Uint8Array(1024);
-    for (let i = 0; i < data.length; i += 1) {
-      const facing = ((i + 0.5) / data.length) * 2 - 1;
-      let light = groundLook === 'steps' ? Math.floor(Math.max(0, facing) * GROUND_STEPS + 0.5) / GROUND_STEPS : TOON_RAMP[0];
-      if (groundLook === 'soft') {
-        for (let step = 1; step < TOON_RAMP.length; step += 1) {
-          const t = Math.min(1, Math.max(0, (facing - (step / 2 - 1) + SOFT_EDGE) / (2 * SOFT_EDGE)));
-          light += ((TOON_RAMP[step] as number) - (TOON_RAMP[step - 1] as number)) * t * t * (3 - 2 * t);
-        }
-      }
-      data[i] = Math.round(light * 255);
-    }
-    outdoorRamp = new DataTexture(data, data.length, 1, RedFormat, UnsignedByteType);
-    outdoorRamp.minFilter = outdoorRamp.magFilter = groundLook === 'soft' ? LinearFilter : NearestFilter;
-    outdoorRamp.generateMipmaps = false;
-    outdoorRamp.needsUpdate = true;
-    markShared(outdoorRamp);
-  }
-  material.gradientMap = outdoorRamp;
-  return material;
-}
+/** `?ground=`: `blended` is the game as it was before the experiment (`core/oneLight.ts`); `crisp` is it without the patterns at the edges (`world/bandedGround.ts`). */
+export const groundLook: 'grass' | 'crisp' | 'blended' =
+  !oneLook ? 'blended' : typeof location !== 'undefined' && new URLSearchParams(location.search ?? '').get('ground') === 'crisp' ? 'crisp' : 'grass';
 
 /**
  * How fur takes the light, from turned right away to facing it. No bands: hairs at
