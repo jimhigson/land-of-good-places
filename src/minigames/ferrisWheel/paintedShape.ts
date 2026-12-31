@@ -123,3 +123,12 @@ export function flat(at: readonly number[], corners: readonly number[]): BufferG
 export function stood(at: readonly [number, number, number], turn: readonly [number, number, number] = [0, 0, 0], size: readonly [number, number, number] = [1, 1, 1]): Matrix4 {
   return new Matrix4().compose(new Vector3(...at), new Quaternion().setFromEuler(new Euler(...turn)), new Vector3(...size));
 }
+
+/** Says how much of the snow that lies stays on this painted shape, by a fourth number to its colours (`art/style/snowTops.ts`). */
+export function snowed(shape: BufferGeometry, share: number): BufferGeometry {
+  const colour = shape.getAttribute('color');
+  const four = new Float32Array(colour.count * 4);
+  for (let i = 0; i < colour.count; i += 1) four.set([colour.getX(i), colour.getY(i), colour.getZ(i), share], i * 4);
+  const copy = shape.clone();
+  return copy.setAttribute('color', new BufferAttribute(four, 4));
+}

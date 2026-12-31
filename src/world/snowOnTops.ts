@@ -1,0 +1,33 @@
+import { type Material, type Mesh, MeshToonMaterial, type Object3D } from 'three';
+import { holdSnow } from '../art/style/materials';
+import { HOLDS, snowTop } from '../art/style/snowTops';
+import { GROUND_SPHERE_RADIUS } from './parkSize';
+
+/** Out of doors, and yet with no snow on it: the living, water, what is hot or in people's hands, what stands under a roof, and what rolls. By name; `check:snow-on-tops` holds each to something that is there. */
+export const NO_SNOW = /^(kid$|cat-bus$|shopkeeper$|ripika$|pet\.|keeb-house-host$|logFlume:(water|pool water|splash|beaver)|effect\.|spooky-ghosts|balls-|living-flower-|chips-counter$|railracer:confetti$|ride-lift-(leaves|car)$|hotAirBalloon:(burner|envelope)$|castle-show$|ginormous-slide-chute$|train-axle$|wheel-[fb][lr]$)/;
+/** What goes about has a thin coat. */
+export const MOVES = /^(train-locomotive$|train-carriage-|skyCruiser-cart|fastCoaster:car-|logFlume:log-|railRace:cart$)/;
+/** What sways, or is ridden and yet stands there most of the day. */
+export const SWAYS = /^(rh-head-pivot$|hotAirBalloon:basket$|prop\.parachute$|castle-doors:leaf$)/;
+/** Drawn as if you could see through it, to fade or for its picture, but solid. */
+const SOLID = 'track-sleepers-flat';
+/** Turns on its plinth, and is made of what would have none if it were alive. */
+export const STATUE = 'statueTurntable';
+
+/** Lets snow settle on all of `root` but what is in `bare` or {@link NO_SNOW}: see `art/style/snowTops.ts`. */
+export function snowSettlesOnTopsOf(root: Object3D, bare: ReadonlySet<Object3D>, holds: number = HOLDS.stands): void {
+  const statue = holds === HOLDS.turns;
+  if (bare.has(root) || (!statue && NO_SNOW.test(root.name))) return;
+  const { name } = root;
+  const held = MOVES.test(name) ? HOLDS.goes : SWAYS.test(name) ? HOLDS.sways : name === STATUE ? HOLDS.turns : holds;
+  const { material } = root as Partial<Mesh>;
+  for (const one of ([] as (Material | undefined)[]).concat(material)) {
+    if (one instanceof MeshToonMaterial && (!one.transparent || name === SOLID)) holdSnow(one, held);
+  }
+  for (const child of root.children) snowSettlesOnTopsOf(child, bare, held);
+}
+
+/** Has `lying` of snow on the tops of things, 0 to 1. */
+export function laySnowOnTops(lying: number): void {
+  snowTop.now.set(lying, 0, -GROUND_SPHERE_RADIUS, 0);
+}

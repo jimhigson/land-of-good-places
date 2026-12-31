@@ -38,7 +38,7 @@ import {
 import bridgeFarUrl from '../assets/bridgeFar.glb?url';
 import bridgeNearUrl from '../assets/bridgeNear.glb?later&url';
 import { readGlbImages, readGlbNodeExtras, readGlbParts } from '../style/glb';
-import { markShared, toonMaterial } from '../style/materials';
+import { holdSnow, markShared, toonMaterial } from '../style/materials';
 
 /** The node the bridge is named in the `.glb`. */
 const NODE = 'bridge';
@@ -195,6 +195,8 @@ function stone(vertexColors: boolean, tiles: boolean): Stone {
       ...(vertexColors ? { vertexColors } : {}),
     }),
   );
+  // Here, as the stones up close come after the rest of the park has been told.
+  holdSnow(material, 1);
   return { material, colour, normal };
 }
 
