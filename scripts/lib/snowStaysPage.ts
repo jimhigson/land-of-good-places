@@ -45,7 +45,7 @@ function stays(name: keyof typeof things, lying: number): Stays[] {
   scene.add(root, new AmbientLight(0xffffff, 2));
   const camera = new OrthographicCamera(-wide / 2, wide / 2, wide / 2, -wide / 2, 0.1, 200);
   camera.matrixAutoUpdate = false;
-  const from = new Matrix4().lookAt(new Vector3(30, 34, 30), new Vector3(), new Vector3(0, 1, 0)).setPosition(30, 34 + high, 30);
+  const from = new Matrix4().lookAt(new Vector3(30, 34, 30), new Vector3(), new Vector3(0, 1, 0)).setPosition(30, 34 + high, 30); // flat-ok: a page of its own, with no ground
   const draw = (snow: number, by: Matrix4): Uint8Array => {
     laySnowOnTops(snow);
     pose(by);

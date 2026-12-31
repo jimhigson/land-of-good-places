@@ -171,13 +171,13 @@ export function createLocomotive(livery: TrainLivery = RED_LIVERY): Locomotive {
 
   // --- boiler --------------------------------------------------------------
   // Laid down in its shape and not by a turn: snow lies on what is up for the mesh (`art/style/snowTops.ts`).
-  const boiler = solidMesh(new CylinderGeometry(0.55, 0.55, 2.2, 16).rotateX(Math.PI / 2), bodyMaterial, true);
+  const boiler = solidMesh(new CylinderGeometry(0.55, 0.55, 2.2, 16).rotateX(Math.PI / 2), bodyMaterial, true); // flat-ok: along the engine, in its own frame
   boiler.position.set(0, CAR_FLOOR_Y + 0.55, 0.55);
   root.add(boiler);
 
   // Bands round the boiler, because a plain tube reads as a pipe.
   for (const z of [0, 1.1] as const) {
-    const band = solidMesh(new TorusGeometry(0.56, 0.05, 8, 16).rotateY(Math.PI / 2).rotateX(Math.PI / 2), trimMaterial);
+    const band = solidMesh(new TorusGeometry(0.56, 0.05, 8, 16).rotateY(Math.PI / 2).rotateX(Math.PI / 2), trimMaterial); // flat-ok: along the engine, in its own frame
     band.position.set(0, CAR_FLOOR_Y + 0.55, z);
     root.add(band);
   }

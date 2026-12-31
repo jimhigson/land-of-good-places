@@ -269,8 +269,6 @@ export const FLAT_PRIMITIVE_BASELINE: Readonly<Record<string, BaselineEntry>> = 
   "procgen/world/slide/legs.ts::Y_OVER_GROUND::point.y - ground": { count: 1, rule: 'Y_OVER_GROUND' },
   "procgen/world/train/stations.ts::Y_OVER_GROUND::probe.y - terrainHeight(probe.x, probe.z)": { count: 1, rule: 'Y_OVER_GROUND' },
   "procgen/world/train/route.ts::Y_OVER_GROUND::probe.y - terrainHeight(probe.x, probe.z)": { count: 1, rule: 'Y_OVER_GROUND' },
-  "src/world/train/trainModel.ts::FLAT_DISC::band.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
-  "src/world/train/trainModel.ts::FLAT_DISC::boiler.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "test/coplanar/sweepControls.test.ts::FLAT_DISC::down.rotation.x = Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "test/coplanar/sweepControls.test.ts::FLAT_DISC::floor.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
   "test/coplanar/sweepControls.test.ts::FLAT_DISC::mesh.rotation.x = -Math.PI / 2": { count: 1, rule: 'FLAT_DISC' },
