@@ -144,6 +144,37 @@ export const ADOPT_CHIP = 'Invite a snake!';
 /** The grotto pool's basin, in the grotto rock's own frame — where the `cases` kit cut it. */
 const GROTTO_BASIN: LocalPoint = { x: 0.3, z: 1.3 };
 
+/**
+ * The kit's rock stands 3.5 m, and by its shoulders she could hop to its top,
+ * where a jump met the hall's unseen ceiling half a metre early
+ * (`check:solids`' ceiling clause). So its bare top, over the waterfall's lip,
+ * is pressed down to `to`: as high as she can stand there and jump free.
+ */
+const GROTTO_TOP = { over: 2.2, from: 3.5, to: 2.6 } as const;
+
+/** A mesh of the grotto's with everything over {@link GROTTO_TOP}'s `over` pressed down. */
+function pressedDown(mesh: Mesh): Mesh {
+  const geometry = mesh.geometry.clone();
+  const position = geometry.getAttribute('position');
+  const normal = geometry.getAttribute('normal');
+  const share = (GROTTO_TOP.to - GROTTO_TOP.over) / (GROTTO_TOP.from - GROTTO_TOP.over);
+  const n = new Vector3();
+  for (let i = 0; i < position.count; i += 1) {
+    // flat-ok: the kit's own rock, in its own frame, indoors
+    const over = position.getY(i) - GROTTO_TOP.over;
+    if (over <= 0) continue;
+    position.setY(i, GROTTO_TOP.over + over * share);
+    n.fromBufferAttribute(normal, i);
+    normal.setXYZ(i, n.x * share, n.y, n.z * share);
+    n.fromBufferAttribute(normal, i).normalize();
+    normal.setXYZ(i, n.x, n.y, n.z);
+  }
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  mesh.geometry = geometry;
+  return mesh;
+}
+
 /** A point in the grotto rock's frame, hall-local. */
 function grottoLocal(x: number, z: number): LocalPoint {
   const yaw = (GROTTO_ROCK_YAW * Math.PI) / 180;
@@ -1393,8 +1424,8 @@ export class Exhibits {
     const group = new Group();
     group.position.set(GROTTO_ROCK.x, 0, GROTTO_ROCK.z);
     group.rotation.y = (GROTTO_ROCK_YAW * Math.PI) / 180;
-    const rock = reptileCaseMesh('rc-grotto-rock');
-    const moss = reptileCaseMesh('rc-grotto-moss');
+    const rock = pressedDown(reptileCaseMesh('rc-grotto-rock'));
+    const moss = pressedDown(reptileCaseMesh('rc-grotto-moss'));
     group.add(rock, moss);
     this.ctx.root.add(group);
     // Solid as drawn (#891): the rock face and its moss, basin and all — the
