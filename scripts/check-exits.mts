@@ -2717,7 +2717,8 @@ if (inPart('rides')) {
       player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(from) + Math.PI);
       tick(0.3);
       lift.call();
-      for (let t = 0; t < 5 && !player.riding; t += 0.1) tick(0.1);
+      // One of the crowd in it goes first, hers is the next trip (`RideLift.update`): long enough for theirs as well.
+      for (let t = 0; t < 30 && !player.riding; t += 0.1) tick(0.1);
       if (!player.riding) {
         fail(`${label}: the lift would not take her (${JSON.stringify(lift.panelState())}; at its doors ${lift.isAtDoors(from, player.position.x, player.position.y, player.position.z)})`);
         return;
