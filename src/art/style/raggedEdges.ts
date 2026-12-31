@@ -110,9 +110,7 @@ export const bricks = (name: string, wide: number): EdgeKind => ({
   fade: [5, 9],
   reach: 'return vec2(0.0);',
   height: /* glsl */ `
-  // Some gaps are deeper than others, a few stones long: all alike, a post's shadow had teeth like a zip.
-  float deep = 0.5 + 0.5 * sin(at.x * 3.1 + 2.3 * sin(at.y * 1.9 + 1.3 * sin(at.x * 0.8)));
-  return 1.0 - (1.0 - stoneHigh(brickAt(at / ${f(wide)}).z)) * smoothstep(0.3, 0.8, deep);`,
+  return stoneHigh(brickAt(at / ${f(wide)}).z);`,
 });
 /** GLSL: how high a stone is, 0 in the gap to 1 on top, `in_` from its side in stones' widths. */
 const STONES = /* glsl */ `

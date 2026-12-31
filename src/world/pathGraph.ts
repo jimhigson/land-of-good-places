@@ -19,7 +19,8 @@ import {
   ribbonTurns,
   standsOnEdge,
 } from './pathSurface';
-import { dustsKerb } from './lyingSnow';
+import { smoothstep } from '../core/mathUtils';
+import { dustsKerb, snowDriftsOn } from './lyingSnow';
 import { terrainHeight } from './terrain';
 import { DOOR_PAVING_OVERLAP } from '../core/constants';
 import {
@@ -581,7 +582,8 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   layScraps();
   publishPaths();
 
-  const camber = camberOf(samples, [{ ...pointOf(PLAZA), radius: PLAZA.radius }, ...aprons], flatPlaces(ground));
+  const flats = flatPlaces(ground);
+  const camber = camberOf(samples, [{ ...pointOf(PLAZA), radius: PLAZA.radius }, ...aprons], flats);
   // Paving and kerb alike, so neither comes up through the other or the grass.
   for (const [builder, owners, vertexOwners, shows, rise] of [
     [surface, surfaceOwners, surfaceVertexOwners, undefined, camber.rise],
@@ -603,6 +605,13 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   // The lawn a hand's breadth under them is in the shadow map, and does for both.
   for (const mesh of [surfaceMesh, kerbMesh]) mesh.userData[NOT_IN_SHADOW_MAP] = true;
   dustsKerb(kerbMesh);
+  // Feet keep it clear at doors, stalls, stations, the gate and bridges; the plaza has only its middle kept so.
+  const [, ...busy] = flats;
+  snowDriftsOn(surfaceMesh, (x, z) => {
+    let off = Infinity;
+    for (const flat of busy) off = Math.min(off, Math.sqrt((x - flat.x) ** 2 + (z - flat.z) ** 2) - flat.radius);
+    return [Math.max(0, camber.within(x, z)), smoothstep(1, 4, off) + 0.5 * smoothstep(12, 30, off)];
+  });
 
   // Owners: an index into `ownerNames` (a route), or negative — the plaza
   // ({@link PLAZA_OWNER}) or a junction apron ({@link JUNCTION_OWNER_BASE}).

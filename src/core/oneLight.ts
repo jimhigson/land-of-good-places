@@ -50,14 +50,18 @@ const MELTS = 0.02;
 /** One step of lamplight on a white thing, and how many steps there are: about as much as the night has itself. */
 const LAMP_STEP = 0.115;
 const LAMP_LIFTS = 2;
-/** The colours lamplight can have, as strong as a bulb's own (`world/FairyBulbs.ts`) but all about as bright: a street lamp's first. One place has one of them, the nearest lamp's. */
-const TINTS = [PALETTE.fairyWarm, PALETTE.fairyPink, PALETTE.fairyMint, PALETTE.fairyBlue].map((hex) => {
-  const pure = new Color(hex), most = Math.max(pure.r, pure.g, pure.b);
-  return pure.setRGB((pure.r / most) ** 2.2, (pure.g / most) ** 2.2, (pure.b / most) ** 2.2);
-});
-const TINT_BRIGHT = 0.72;
-/** How much of the colour lamplight has on anything is its own, whatever it falls on: true pink light on green grass is black. */
-const LAMP_OWN = 0.4;
+/**
+ * The first step of lamplight is one colour wherever it falls, a street lamp's, so that pools that meet are one pool. The
+ * second, close under the bulbs, leans {@link TINT_LEANS} of the way to the colour of whichever is nearest.
+ */
+const TINTS = [PALETTE.fairyWarm, PALETTE.fairyPink, PALETTE.fairyMint, PALETTE.fairyBlue].map((hex) => new Color(hex));
+const TINT_LEANS = 0.6;
+/** How bright they all are, as a share of white. */
+const TINT_BRIGHT = 0.8;
+/** How much of its colour lamplight has whatever it falls on: true pink light on green grass is grey. */
+const LAMP_OWN = 0.2;
+/** A colour of lamplight as GLSL: as bright as all the rest, or `times` as it is. */
+const lamplight = ({ r, g, b }: Color, times = TINT_BRIGHT / (0.2126 * r + 0.7152 * g + 0.0722 * b)): string => `vec3(${[r, g, b].map((part) => (part * times).toFixed(3)).join(', ')})`;
 /** A street lamp's own colour. */
 const LAMP_COLOUR = `vec3(${new Color(PALETTE.fairyWarm).toArray().map((part) => part.toFixed(3)).join(', ')})`;
 /** How much light of a moving lamp counts for half of one that stands close by. */
@@ -185,7 +189,7 @@ const SNAP = /* glsl */ `
 
 /**
  * The lamps. Outdoors, `lamp` is how near the closest is that stands still, 0 to 1, and its colour times that, from the
- * pictures; with whatever a moving one gives, it is a step or two more than the night, in one of {@link TINTS}. On grass, snow
+ * pictures; with whatever a moving one gives, it is a step or two more than the night ({@link TINTS}). On grass, snow
  * and stone it has their edges. Indoors what lamps add, or a dark hall takes away, goes in steps of red, green and blue.
  */
 const LAMPS = /* glsl */ `
@@ -223,14 +227,15 @@ const LAMPS = /* glsl */ `
     float lift = lamp.w + moving;
     vec3 hue = shifted(lamp.rgb + more * moving / max(max(more.r, max(more.g, more.b)), 1e-4));
     hue /= max(length(hue), 1e-4);
+    const vec3 plain = ${lamplight(TINTS[0]!)};
     // Whichever of the colours it is most like: one flat one, with a pixel of both where two meet.
     vec3 tint = vec3(0.0), next = vec3(0.0);
     float like = -1.0, nextLike = -1.0, alike;
-${TINTS.map((c) => { const { r, g, b } = c, long = Math.hypot(r, g, b), bright = TINT_BRIGHT / (0.2126 * r + 0.7152 * g + 0.0722 * b); const v = (k: number): string => `vec3(${[r, g, b].map((x) => (x * k).toFixed(3)).join(', ')})`; return `    alike = dot(hue, ${v(1 / long)});
-    if (alike > like) { next = tint; nextLike = like; tint = ${v(bright)}; like = alike; } else if (alike > nextLike) { next = ${v(bright)}; nextLike = alike; }`; }).join('\n')}
+${TINTS.map((c) => `    alike = dot(hue, ${lamplight(c, 1 / Math.hypot(c.r, c.g, c.b))});
+    if (alike > like) { next = tint; nextLike = like; tint = ${lamplight(c)}; like = alike; } else if (alike > nextLike) { next = ${lamplight(c)}; nextLike = alike; }`).join('\n')}
     tint = mix(next, tint, clamp(0.5 + (like - nextLike) / max(fwidth(like - nextLike), 1e-4), 0.0, 1.0));
     lift = clamp(oneSteps(vec3(shifted(lift) * ${LAMP_LIFTS.toFixed(1)} + 0.5 - 0.3 * EDGE_DEEP)).x, 0.0, ${LAMP_LIFTS.toFixed(1)});
-    reflectedLight.directDiffuse = own * oneBase + ${LAMP_STEP.toFixed(3)} * lift * tint * mix(own, vec3(max(own.r, max(own.g, own.b))), ${LAMP_OWN.toFixed(2)}) - reflectedLight.indirectDiffuse;
+    reflectedLight.directDiffuse = own * oneBase + ${LAMP_STEP.toFixed(3)} * (min(lift, 1.0) * plain + max(lift - 1.0, 0.0) * mix(plain, tint, ${TINT_LEANS.toFixed(2)})) * mix(own, vec3(max(own.r, max(own.g, own.b))), ${LAMP_OWN.toFixed(2)}) - reflectedLight.indirectDiffuse;
   }
 }
 #endif

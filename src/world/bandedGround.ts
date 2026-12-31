@@ -65,7 +65,20 @@ float tuftAt(vec2 at) {
 const SHARED = /* glsl */ `
 ${toned('shareTone', SHARES)}
 vec3 groundOwn;
-vec3 ownTone(float light, float shadow) { return groundOwn * shareTone(2.0 - 2.0 * shadow); }
+/** How far into the snow, or out of it (\`lyingSnow.ts\`'s \`snowDriftsOn\`). */
+float groundSnow = -1.0;
+#ifdef PATH_SNOW
+varying vec2 pathTrodden;
+${DRIFTS}
+${toned('snowTone', colours(SNOWS))}
+#endif
+vec3 ownTone(float light, float shadow) {
+  vec3 tone = groundOwn * shareTone(2.0 - 2.0 * shadow);
+#ifdef PATH_SNOW
+  if (lyingSnow > 0.3) tone = mix(tone, snowTone(4.0 - ${f(SHADOW_FALL)} * shadow), clamp(shifted(groundSnow) / clamp(fwidth(groundSnow), 1e-5, 1.0) + 0.5, 0.0, 1.0));
+#endif
+  return tone;
+}
 /** 1 on a pebble, about one to every few squares of \`size\`. */
 float pebbleAt(vec2 at, float size, float share) {
   vec2 square = floor(at / size);
@@ -131,7 +144,10 @@ export function grainsGround<T extends MeshToonMaterial>(material: T, of: 'path'
   // three only hands on the `uv` of a material with a map, unless told.
   if (verge) material.defines = { ...material.defines, USE_UV: '' };
   ownTones(material, of, SHARED, (fragment) =>
-    fragment.replace(
+    fragment.replace('#include <map_fragment>', /* glsl */ `#ifdef PATH_SNOW
+      if (lyingSnow > 0.3) groundSnow = snowLeft(pathTrodden) - 0.06 - snowLate(edgeAt.xz);
+#endif
+      #include <map_fragment>`).replace(
       '#include <color_fragment>',
       `#include <color_fragment>
       ${verge ? `if (shifted(vUv.x) < 0.0) discard;
@@ -143,10 +159,12 @@ export function grainsGround<T extends MeshToonMaterial>(material: T, of: 'path'
       edgeShift = vec2(0.0);
       edgeHeight = mix(1.0, stoneHigh(min(min(along, ${f(KERB_BRICK)} - along), vUv.x * ${f(PATH_KERB_OVERHANG)}) / ${f(KERB_BRICK)}), smoothstep(5.0, 9.0, ${f(KERB_BRICK)} / edgePixel));` : ''}
       ${of === 'gravel' && ragged ? `diffuseColor.rgb = mix(diffuseColor.rgb, ${vec3(new Color(PALETTE.stoneGreyDeep))}, pebbleAt(edgePlace, 0.24, 0.75));` : ''}
-      groundOwn = diffuseColor.rgb;`,
+      groundOwn = diffuseColor.rgb;
+      // Snow fills the gaps between the stones.
+      if (groundSnow > 0.0) edgeHeight = 1.0;`,
     ),
   );
   const kind = !ragged ? PLAIN_EDGE : verge ? (isChristmas() ? SNOW_EDGE : VERGE_EDGE) : of === 'gravel' ? SAND_EDGE : BRICK_EDGE;
-  raggedEdges(material, { at: verge ? UP_SCREEN : 'edgeAt.xz', kind, ...(verge ? { stones: true } : {}), rows: 0.17 });
+  raggedEdges(material, { at: verge ? UP_SCREEN : 'edgeAt.xz', kind, ...(verge ? { stones: true } : {}), ...(of === 'path' && ragged ? { over: { kind: SNOW_EDGE, share: 'step(0.0, groundSnow)' } } : {}), rows: 0.17 });
   return material;
 }
