@@ -205,8 +205,6 @@ export const DRIVER_AREA_LENGTH = 1.45;
 export const FACE_RADIUS = BODY_WIDTH * 0.52;
 /** How the face sphere is squashed: full width, a little shorter, flattened toward the windscreen. */
 export const FACE_SQUASH = [1, 0.92, 0.6] as const;
-/** Where the face sphere's centre sits above the bus's origin — see `createCatBus`. */
-export const FACE_Y = BODY_BOTTOM_Y + BODY_HEIGHT * 0.62;
 export const BODY_LENGTH = CABIN_LENGTH_FROM_SEATS + DRIVER_AREA_LENGTH + FACE_RADIUS * 1.1;
 
 /**
@@ -323,7 +321,7 @@ export const WINDOW_HEAD_Y = BODY_BOTTOM_Y + CABIN_HEIGHT * 0.86;
  * inside the bus.
  *
  * The ceiling is *not* the roof. Between the window head and the roof sits the
- * header band (`cat-bus-shell-upper`), a solid slab the full width and length of
+ * header band, a solid slab the full width and length of
  * the cabin, so the clear interior stops at {@link WINDOW_HEAD_Y} — 0.47 m lower
  * than `BODY_BOTTOM_Y + BODY_HEIGHT` suggests.
  *
@@ -344,7 +342,7 @@ export const CAT_BUS_CABIN_CEILING_Y = WINDOW_HEAD_Y;
  * it is not a shell on the front — it *is* the whole front of the bus, with the
  * driver sitting inside it. Anything placed forward of this is inside the cat's
  * head, which is where the ride's interior camera spent a round: the frame was
- * the inside of the face's own BackSide outline shell, 0.15 m from the lens.
+ * the inside of the cat's face, 0.15 m from the lens.
  */
 export const CAT_BUS_CABIN_FRONT_Z =
   BODY_LENGTH / 2 - FACE_RADIUS * 0.62 - FACE_RADIUS * 0.6;
@@ -395,16 +393,7 @@ export const WHEEL_RADIUS = BODY_BOTTOM_Y * 0.86 * CAT_BUS_WHEEL_SCALE;
  */
 export const WHEEL_WIDTH = 0.34 * DETAIL;
 
-/**
- * How far the outline shells stand proud of the bodywork they hang on.
- *
- * `addOutline` pushes a copy of the geometry out along its normals by exactly
- * this, so **the bus's true outer surface is this much further out than
- * `BODY_WIDTH / 2`**. Anything asked to stand clear of the bus has to clear the
- * outline too, or it clears the box and clips the line drawn round it — which
- * is a 4 cm error and precisely the size of gap nobody notices until it is on
- * screen.
- */
+/** Slack between her flank and what stands beside it, about a drawn outline's width. */
 export const OUTLINE_THICKNESS = 0.02 * DETAIL;
 
 /**
@@ -433,64 +422,14 @@ export const OUTLINE_THICKNESS = 0.02 * DETAIL;
  * about the floor, the seats, the door, the step or the route changes. It also
  * happens to be what a toy looks like.
  *
- * Derived from the widest thing on the axle — the fender, not the tyre — so it
+ * Derived from the widest thing at the axle — the haunch, not the tyre — so it
  * is the *whole* assembly that clears, not just the rubber.
  */
 export const WHEEL_CLEARANCE = 0.08;
-/** Half the mudguard's width: it overhangs the tyre by 0.06 m on each side. */
+/** Half a haunch's width: it overhangs the tyre by 0.06 m on each side. */
 export const FENDER_HALF_WIDTH = WHEEL_WIDTH / 2 + 0.06;
-/** How thick the mudguard's plates are, radially. */
-export const FENDER_THICKNESS = 0.11;
-/** How much further in than its half width each mudguard runs, so that it touches the bodywork instead of floating beside it. */
-export const FENDER_REACH_IN = 0.03;
-/** How far each plate's outline shell stands proud of it — including inwards. */
+/** Slack for the drawn outline and the sculpt's own roundness, inside an arch. */
 export const FENDER_OUTLINE_THICKNESS = 0.012 * DETAIL;
-/**
- * How far round the wheel the mudguard reaches, **as one swept arc**.
- *
- * ## Not a torus, and that was found by measuring rather than by reading
- *
- * The mudguard started as a half-`TorusGeometry`, which is the obvious shape
- * for it — and a torus's tube has to be at least half the wheel's width
- * (0.36 m) to cover the tyre, while the arch gap was 0.35 m. So the tube's
- * innermost surface sat 0.12 m *inside* the tyre it was supposed to clear: a
- * mudguard driven through its own wheel, at rest, before the suspension moved
- * at all. Nothing about it looked wrong in the source.
- *
- * What that bug actually needed was a shape whose **inner surface is at a
- * fixed radius by construction, with its width a free parameter rather than
- * the same number as its clearance**. An extruded annular sector is exactly
- * that, and so was the arc of flat plates that replaced the torus first.
- *
- * ## And not plates either, which took two goes to see
- *
- * The plates were tuned twice — five over 2.44 rad, then eight over 1.6 — and
- * both times from a side elevation, where they duly read as a curve. **The
- * game never looks at the bus from the side.** It looks *down* at it from an
- * isometric camera about 30 m up, and from there a 92-degree arc capping the
- * top of the tyre is seen almost edge-on: what is on screen is eight plate
- * *edges* stacked one behind another, each with its own ink outline, which
- * reads as a little stack of planks — a pallet bolted to the flank, not an
- * arch over a wheel. The review found it by rendering the arrival and looking,
- * and the second retune had moved the problem rather than removed it.
- *
- * So: **one mesh, one outline, one silhouette.** An `ExtrudeGeometry` of an
- * annular sector is a genuine swept arc, so there are no internal edges to
- * count from any angle, and its single ink outline draws the arch's own
- * profile instead of eight parallel lines across it.
- *
- * And the arc **widens to 2.6 rad (149 degrees)**, down past the hub on both
- * sides rather than capping the crown. Seen from above that is the half of the
- * change that matters: an arc that reaches below the wheel's centre presents
- * its curvature to a camera looking down, where one that stops at 46 degrees
- * either side of top has almost none to present.
- *
- * Judged from the game's own isometric camera this time, not from a side
- * elevation. That is the actual lesson here and it is why it is written down.
- */
-export const FENDER_ARC = 2.6;
-/** How many segments the swept arc is tessellated into. Smooth, not faceted. */
-export const FENDER_ARC_SEGMENTS = 32;
 /** Half the track: where a wheel's centre plane sits, either side. */
 export const WHEEL_X = BODY_WIDTH / 2 + OUTLINE_THICKNESS + WHEEL_CLEARANCE + FENDER_HALF_WIDTH;
 /** Front axle first, then rear. Where the wheels were before, unchanged. */
@@ -519,7 +458,7 @@ export const CAT_BUS_TRACK_WIDTH = 2 * (WHEEL_X + FENDER_HALF_WIDTH);
  *
  * These are hard clamps applied in `animate`, not hopes about what the spring
  * will do. That matters because the arch gap below is *derived from them*: if
- * the body could drop further than it says here, it would drive a fender down
+ * the body could drop further than it says here, it would drive a haunch down
  * onto a tyre, and "the wheels do not intersect the body" would be false at the
  * bottom of a bump rather than at rest — which is exactly the failure a still
  * frame cannot show and `check:cat-bus-suspension` exists to catch.
@@ -650,7 +589,7 @@ export const NOSE_Z = FACE_Z + FACE_RADIUS * 0.6;
 export const CAT_BUS_RIDE_LIFT = suspensionTravelAt(NOSE_Z, FACE_RADIUS) * 1.15;
 
 /**
- * The gap between a tyre and the mudguard over it, **at rest**.
+ * The gap between a tyre and the haunch over it, **at rest**.
  *
  * Derived from the travel above rather than picked, and by the worst case a
  * wheel can actually see: full heave, plus the pitch contribution at whichever
@@ -658,43 +597,16 @@ export const CAT_BUS_RIDE_LIFT = suspensionTravelAt(NOSE_Z, FACE_RADIUS) * 1.15;
  * The 1.35 is the margin over that — the bus never quite bottoms out, which is
  * how a suspension is supposed to be set up.
  *
- * The fender rides on the **chassis**, so this gap genuinely opens and closes
+ * The haunch rides on the **chassis**, so this gap genuinely opens and closes
  * as the bus bobs. That is what makes the suspension visible from outside at
  * all, and it is what the check measures.
- *
- * The outline shell is added on rather than ignored: `addOutline` pushes a copy
- * of each plate out along its normals, and on a plate's *inner* face "out" is
- * towards the tyre. Left out of the sum it ate a third of the margin, and
- * `check:cat-bus-suspension` duly reported the tightest gap as 0.029 m where
- * the derivation promised 0.071 — a small number, but the derivation being
- * wrong is the interesting part, not the size of the error.
  */
 export const WORST_BODY_DROP_AT_A_WHEEL = suspensionTravelAt(Math.max(...WHEEL_Z.map(Math.abs)), WHEEL_X);
 export const CAT_BUS_ARCH_GAP =
   WORST_BODY_DROP_AT_A_WHEEL * 1.35 + FENDER_OUTLINE_THICKNESS;
 
-/**
- * **The mudguard's swept arc, as four numbers rather than as four expressions
- * written twice.**
- *
- * The arch used to derive these inline where it was extruded, which was fine
- * while it was the only thing that knew the shape. The modelled paws
- * ({@link buildFenderPaw}) sit on the front end of that arc, so there are now
- * two readers — and a paw placed from its own copy of `WHEEL_RADIUS +
- * CAT_BUS_ARCH_GAP` would be exactly the second-surface-tracking-a-first bug
- * CLAUDE.md is emphatic about: retune the arch gap and the paw floats off the
- * mudguard, in the running game only, with nothing in the source looking wrong.
- *
- * `FENDER_ARC_FROM` is the **front** end of the arc, and that falls out of the
- * geometry rather than being asserted: the section is drawn in the shape's own
- * xy plane and the mesh is then turned a quarter turn about y, which maps the
- * shape's +x onto the bus's +z — forward. So the smaller of the two arc angles
- * is the leading edge, whichever way `FENDER_ARC` is later widened.
- */
+/** The nearest a haunch may come to its wheel's middle: the radius the sculpt hollows her out to. */
 export const FENDER_INNER_RADIUS = WHEEL_RADIUS + CAT_BUS_ARCH_GAP;
-export const FENDER_OUTER_RADIUS = FENDER_INNER_RADIUS + FENDER_THICKNESS;
-export const FENDER_ARC_FROM = Math.PI / 2 - FENDER_ARC / 2;
-export const FENDER_ARC_TO = Math.PI / 2 + FENDER_ARC / 2;
 
 /**
  * The spring itself: stiffness and damping, as a plain second-order system.

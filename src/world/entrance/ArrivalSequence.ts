@@ -1036,7 +1036,7 @@ export function arrivalShot(elapsed: number, archPass: ArchPass): ArrivalShot | 
     // Measured in the page at his own 1.82 aspect, ray-picking a 3x9 grid of
     // the frame at seven beats across the whole 9.3 s shot: `terrain` was hit
     // **once in 189 picks**. At t=1.5, 3.2 and 4.0 the entire frame is
-    // `cat-bus-shell-lower`/`cat-bus-door-panel`; at t=6.5 two of the three
+    // `cat-bus-coat`/`cat-bus-door-panel`; at t=6.5 two of the three
     // columns are `NOTHING` from top to bottom. A 21-rung ladder down the
     // frame returned `hitY == rayY` at every rung — the rays never descend,
     // which is the mechanism itself, read off the running game.

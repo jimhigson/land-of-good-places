@@ -618,21 +618,7 @@ if (busRoot) {
       sight.near = inside.camera.near;
       sight.far = reach + 0.5;
       // **What the camera can actually see, not what is there.** `Raycaster`
-      // ignores `visible`, and the ride hides the lower body's outline shell
-      // for exactly these frames (`setCutaway`). Without this filter that
-      // hidden shell — an unnamed `BackSide` `RoundedBoxGeometry` that
-      // `addOutline` hangs on `cat-bus-shell-lower`, and which wraps the lens
-      // on every interior frame — counts as bodywork standing in front of
-      // every child on the bus.
-      //
-      // That is exactly what it was doing: this check reported *"at worst 0
-      // children could actually be seen"* and *"bodywork standing between the
-      // inside camera and a child: (unnamed RoundedBoxGeometry) (1327)"* on a
-      // shot where twelve children were plainly visible, and it reported
-      // `nearestToTheLens` as the near plane because the shell surrounds the
-      // camera. The composition grid thirty lines below has always filtered
-      // this and said so; the sightline test never did. Same disease, second
-      // organ.
+      // ignores `visible`, and something hidden is not in a child's way.
       const hits = sight
         .intersectObject(inside.scene, true)
         .filter((hit) => isDrawn(hit.object));
@@ -740,11 +726,7 @@ if (busRoot) {
             sight.near = inside.camera.near;
             sight.far = 80;
             // **What the camera can actually see**, which is not the same as
-            // what is there: `Raycaster` ignores `visible`, and the ride hides
-            // the lower body's outline shell for exactly these frames
-            // (`setCutaway`). A guard that counted hidden geometry would report
-            // the cabin as a solid box and would have passed the shot it is
-            // here to fail.
+            // what is there: `Raycaster` ignores `visible`.
             const hits = sight
               .intersectObject(inside.scene, true)
               .filter((hit) => isDrawn(hit.object));
@@ -1003,7 +985,7 @@ if (busRoot) {
     // **A blank surface may not own the frame — and only a blank one can.**
     //
     // This rule used to be asked of *any* surface, and on the shot Jim asked
-    // for it fired on `cat-bus-backrest` and on `skull`, reporting a seat back
+    // for it fired on a seat's back and on `skull`, reporting a seat back
     // and a child's face as *"a wall or a floor with nothing on it"*. Those are
     // the two things that say **bus** and **children**; the rule was catching
     // its own subject.
@@ -1167,9 +1149,7 @@ if (busRoot) {
  * Would this actually be drawn?
  *
  * `Raycaster` does not consult `visible` — it walks the graph and hits whatever
- * geometry is there. The ride hides the lower body's outline shell for the
- * inside beats, so a check that did not ask this would measure a cabin the
- * camera cannot see and pass the very shot it exists to fail.
+ * geometry is there.
  */
 function isDrawn(node: Object3D): boolean {
   let at: Object3D | null = node;

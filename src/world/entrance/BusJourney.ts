@@ -909,14 +909,13 @@ export class BusJourney {
    *
    * **And it was above the shoulder line, where there is no bus.** Everything
    * below {@link WINDOW_SILL_Y} — seats, cushions, floor pan, twelve bodies — is
-   * *inside* the solid `cat-bus-shell-lower` block. Above it there is only the
+   * down in the cabin. Above it, in the bus of the day, there was only the
    * flat top of that block, which is exactly the "featureless cream floor" in
    * QA's note: not a floor at all, but the lid of a box, with heads sticking out
    * of it. No shot from up there can contain a seat, because no seat reaches it:
    * the backs stop dead level with the sill.
    *
-   * So the lens goes **down into the cabin proper**, and `catBus.ts`'s
-   * `setCutaway` drops the one shell that would otherwise be all it could see.
+   * So the lens goes **down into the cabin proper**, which is hollow.
    *
    * ## Everything here is measured, not chosen
    *

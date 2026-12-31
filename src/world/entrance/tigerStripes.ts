@@ -19,7 +19,7 @@ import { markShared } from '../../art/style/materials';
  * UV space; never add a second mesh positioned by a formula that has to track
  * the first one's surface.** A stripe is exactly that kind of appliqué. Built
  * as geometry it would be thirty-odd curved shells, each of which has to agree
- * with a `RoundedBoxGeometry`'s fillet, and each of which is a place for the
+ * with her sculpted flank, and each of which is a place for the
  * hood-face bug to hide. Painted, there is one surface and nothing to keep in
  * step.
  *
@@ -32,16 +32,9 @@ import { markShared } from '../../art/style/materials';
  *
  * ## The unwrap, and why it is one line
  *
- * A `RoundedBoxGeometry`'s own UVs run 0..1 across each of the six faces, so a
- * single tile stretched over them would be six differently-squashed copies of
- * the same picture: the flanks are 15.8 x 1.5 m and the front is 5.3 x 1.5, and
- * a stripe would be four times as wide on one as on the other. Every part of
- * this bus is a different size, so **there is no `repeat` that works.**
- *
- * Instead the UVs are rewritten from the vertex's **position in the bus's own
- * space**, so a stripe is the same number of metres wide wherever it lands and
- * the pattern runs unbroken from the lower shell up over the header band and
- * across the roof, though those are three separate meshes:
+ * The UVs are written from the vertex's **position in the bus's own space**, so
+ * a stripe is the same number of metres wide wherever it lands and the pattern
+ * runs on unbroken from her coat into the door cut out of it:
  *
  * ```
  * u = z / STRIPE_PITCH_ALONG
