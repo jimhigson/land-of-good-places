@@ -7,7 +7,7 @@
  */
 import { PLAZA } from '../../src/world/paths.ts';
 import { far, lengthOf, straightened, type Spot } from './pathRefine.mts';
-import { GRASS, RIM, SPEED, slant, type Costing, type Net } from './pathCost.mts';
+import { GRASS, RIM, SPEED, onRing, ringPoints, roundRing, slant, type Costing, type Net } from './pathCost.mts';
 
 /** Lines of the grid of doors nearer than this are one; a door keeps its own way on to it. */
 const ONE_LINE = 3;
@@ -60,6 +60,12 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   const seg = (i: number, j: number): void => { const k = `${Math.min(i, j)},${Math.max(i, j)}`; if (i !== j && !seen.has(k)) { seen.add(k); segs.push([i, j]); } };
   const fixed = new Set<string>();
   for (const [p, q] of crossings) { const [i, j] = [node(p), node(q)]; seg(i, j); fixed.add(`${Math.min(i, j)},${Math.max(i, j)}`); }
+
+  // The ring road is always there: paths are cut where they meet it, and it is no choice.
+  const ring = ringPoints().map((p) => node(p));
+  const isRing = new Set<number>();
+  ring.forEach((i, n) => { isRing.add(segs.length); seg(i, ring[(n + 1) % ring.length]!); });
+  const ringOf: [number, number][] = [];
 
   // The grid of doors.
   const marks = [...spots.slice(0, P), ...ends, [PLAZA.x, PLAZA.z] as Spot];
@@ -155,12 +161,14 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
       const key = `${Math.min(u, v)},${Math.max(u, v)}`;
       if (u === v || had.has(key)) continue;
       had.add(key);
+      if (isRing.has(n)) { ringOf.push([u, v]); continue; }
       edges.push({ a: u, b: v, line: [spots[u]!, spots[v]!] });
     }
   });
   // Ends that lead nowhere go, and two stretches with nothing between them are one.
   const rim = (k: number): boolean => Math.abs(far(spots[k]!, [PLAZA.x, PLAZA.z]) - R) < 0.1;
-  const stays = (k: number): boolean => k < P || rim(k);
+  const ringKnots = new Set(ringOf.flat());
+  const stays = (k: number): boolean => k < P || rim(k) || ringKnots.has(k);
   for (let again = true; again; ) {
     again = false;
     const by = new Map<number, typeof edges>();
@@ -190,6 +198,7 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   const to = new Map<number, number>(costing.places.map((_, i) => [i, i]));
   const kept: Spot[] = spots.slice(0, P);
   for (const e of edges) for (const k of [e.a, e.b]) if (!to.has(k)) { to.set(k, kept.length); kept.push(spots[k]!); }
+  for (const k of ringKnots) if (!to.has(k)) { to.set(k, kept.length); kept.push(spots[k]!); }
   const N = kept.length;
   const a = Int32Array.from(edges, (e) => to.get(e.a)!);
   const b = Int32Array.from(edges, (e) => to.get(e.b)!);
@@ -204,6 +213,7 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
     if (costing.grass(kept[i]!, kept[j]!)) always.push({ a: i, b: j, cost: d });
     else if (next) always.push({ a: i, b: j, cost: 2 * R * Math.asin(Math.min(1, d / 2 / R)) });
   }));
+  for (const [u, v] of ringOf) always.push({ a: to.get(u)!, b: to.get(v)!, cost: roundRing(spots[u]!, spots[v]!) });
   // To the nearest junction in sight each way, of eight.
   const cuts = new Set<string>();
   for (let i = P; i < N; i += 1) {
@@ -227,6 +237,8 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   const reach = new Set([0]);
   const inPlazaRing = new Map<number, number[]>();
   for (const i of rims) inPlazaRing.set(i, rims);
+  const round = [...ringKnots].map((k) => to.get(k)!);
+  for (const i of round) inPlazaRing.set(i, round);
   for (const k of reach) { for (const i of at2[k]!) { reach.add(a[i]!); reach.add(b[i]!); } for (const r of inPlazaRing.get(k) ?? []) reach.add(r); }
   say(`${edges.length} candidate stretches between ${N} junctions and places (${gridCount} pieces of the grid of doors, ${lines.length} other lines), ${always.length} cuts over grass; ${lone.length ? `no candidate reaches ${lone.join(', ')}` : 'every place has one'}; ${costing.places.filter((_, i) => !reach.has(i)).map((p) => p.id).join(', ') || 'none'} cut off from the gate`);
   return graph;
@@ -684,7 +696,7 @@ export function netFrom(costing: Costing, graph: Graph, paved: Uint8Array): Net 
     again = false;
     for (let k = costing.fixed.length; k < knots.length; k += 1) {
       const mine = links.filter((l) => l.a === k || l.b === k);
-      if (mine.length !== 2) continue;
+      if (mine.length !== 2 || onRing(knots[k]!.at)) continue;
       const [p, q] = mine.map((l) => (l.a === k ? l.b : l.a)) as [number, number];
       const [u, v, m] = [knots[p]!.at, knots[q]!.at, knots[k]!.at];
       if (p === q || far(u, m) + far(m, v) - far(u, v) > 0.002) continue;

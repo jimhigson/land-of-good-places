@@ -18,6 +18,7 @@ import { steepestAlong } from '../../src/world/gentleGround.ts';
 import { far, lengthOf, lineOf, nearestOn, straightened, type Place, type Spot } from './pathRefine.mts';
 import { along, edgeOf } from './pathRule.mts';
 import { junctionsOf, searchFrom, type Ground } from './pathHeat.mts';
+import { PATH_GRAPH } from '../../src/world/pathGraph.ts';
 
 /** Nobody is slower on grass: they dislike it, and a metre of it counts as this many of paving, as it does when they choose their way. */
 export const GRASS = WALKER_PRICES.grass;
@@ -45,7 +46,21 @@ interface Link { readonly a: number; readonly b: number; readonly old: boolean }
 export interface Net { readonly knots: readonly Knot[]; readonly links: readonly Link[] }
 export interface Scored { readonly total: number; readonly rank: number; readonly wedges: number; readonly metres: number; readonly seconds: number; readonly net: Net; readonly flow: readonly number[]; readonly points: readonly Spot[]; readonly owner: readonly number[]; readonly dist: Float32Array }
 
-export const RIM = 24;
+/** Points round the plaza, then round the ring road outside it. Jim, 1 Jan 2027: "reserve the two circles around the fountain as non-removable fixtures". */
+const ROUND = 24;
+const RING = 32;
+export const RIM = ROUND + RING;
+/** The ring road's own circle, as it is drawn. */
+export const RING_RADIUS = (() => {
+  const ring = PATH_GRAPH.edges.find((e) => e.route.closed)!;
+  const off = ring.route.points.map(([x, z]) => far([x, z], [PLAZA.x, PLAZA.z]));
+  if (Math.max(...off) - Math.min(...off) > 0.1) throw new Error('the ring road is not a circle round the plaza');
+  return off[0]!;
+})();
+export const onRing = (p: Spot): boolean => Math.abs(far(p, [PLAZA.x, PLAZA.z]) - RING_RADIUS) < 0.15;
+export const ringPoints = (): Spot[] => Array.from({ length: RING }, (_, i): Spot => [PLAZA.x + Math.cos((i * 2 * Math.PI) / RING) * RING_RADIUS, PLAZA.z + Math.sin((i * 2 * Math.PI) / RING) * RING_RADIUS]);
+/** Metres round the ring from one point of it to another. */
+export const roundRing = (p: Spot, q: Spot): number => 2 * RING_RADIUS * Math.asin(Math.min(1, far(p, q) / 2 / RING_RADIUS));
 export class Costing {
   private readonly open: Float32Array;
   private readonly fields: Float32Array[];
@@ -76,7 +91,8 @@ export class Costing {
       for (let n = 0; n < cost.length; n += 1) out[ground.cell[n]!] = Math.min(out[ground.cell[n]!]!, cost[n]!);
       return out;
     });
-    const rim = Array.from({ length: RIM }, (_, i): Knot => ({ at: [PLAZA.x + Math.cos((i * 2 * Math.PI) / RIM) * (PLAZA.radius - 1), PLAZA.z + Math.sin((i * 2 * Math.PI) / RIM) * (PLAZA.radius - 1)], stays: true }));
+    const rim = Array.from({ length: ROUND }, (_, i): Knot => ({ at: [PLAZA.x + Math.cos((i * 2 * Math.PI) / ROUND) * (PLAZA.radius - 1), PLAZA.z + Math.sin((i * 2 * Math.PI) / ROUND) * (PLAZA.radius - 1)], stays: true }));
+    rim.push(...ringPoints().map((at): Knot => ({ at, stays: true })));
     this.fixed = [...places.map((p): Knot => ({ at: [p.x, p.z], stays: true })), ...rim];
     for (const edge of crossings) {
       const line = lineOf(edge.route);
@@ -118,9 +134,12 @@ export class Costing {
     const [least, most] = [Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])].sort((a, b) => a - b) as [number, number];
     if (this.diagonalCost > 1 && long > 4 && least > 0.03 && least < most * 0.2) return false;
     const n = Math.ceil(long / 0.5);
+    let beside = 0;
     for (let i = 0; i <= n; i += 1) {
       const at: Spot = [p[0] + ((q[0] - p[0]) * i) / n, p[1] + ((q[1] - p[1]) * i) / n];
       const c = this.ground.cellOf(at[0], at[1]);
+      // Over the ring or on to it, not along beside it.
+      if (Math.abs(far(at, [PLAZA.x, PLAZA.z]) - RING_RADIUS) < 2.6 && (beside += 1) > 14) return false;
       if (far(at, [PLAZA.x, PLAZA.z]) < PLAZA.radius) { if (this.open[c] === Infinity) return false; continue; }
       // At a door or a counter paving comes up to the wall; at a crossing it joins the crossing's own.
       if (this.places.some((k) => far([k.x, k.z], at) < 2.5)) continue;
@@ -237,7 +256,9 @@ export class Costing {
       join(was, b, long / n);
     });
     const P = this.places.length;
-    for (let i = 0; i < RIM; i += 1) for (const d of [1, 2, 4, 8]) { const [a, b] = [P + i, P + ((i + d) % RIM)]; if (this.grass(points[a]!, points[b]!)) join(a, b, far(points[a]!, points[b]!)); }
+    const round = net.knots.map((_, i) => i).filter((i) => i >= P && onRing(points[i]!)).sort((i, j) => Math.atan2(points[i]![1] - PLAZA.z, points[i]![0] - PLAZA.x) - Math.atan2(points[j]![1] - PLAZA.z, points[j]![0] - PLAZA.x));
+    round.forEach((i, n) => { const j = round[(n + 1) % round.length]!; join(i, j, roundRing(points[i]!, points[j]!)); });
+    for (let i = 0; i < ROUND; i += 1) for (const d of [1, 2, 4, 8]) { const [a, b] = [P + i, P + ((i + d) % ROUND)]; if (this.grass(points[a]!, points[b]!)) join(a, b, far(points[a]!, points[b]!)); }
     const N = points.length;
     // Grass between anything in sight, by squares so that only what is near is asked.
     const box = new Map<number, number[]>();

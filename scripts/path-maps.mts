@@ -71,7 +71,8 @@ const takenUp = (now: readonly (readonly Spot[])[]): { line: Spot[]; width: numb
 /** What the paths cost in all at each of the five prices, by the park's own walkers. */
 const PRICES = (process.env.PRICES ?? '0.5,2,5,12,30').split(',').map(Number);
 /** Today's ways over the railway: kept as they run, and not charged for it. */
-const over = crossingsOf(world, today, places).map((c) => lineOf(c.route));
+const ring = today.find((e) => e.route.closed)!;
+const over = [...crossingsOf(world, today, places).map((c) => lineOf(c.route)), lineOf(ring.route)];
 /** A path's metres, as they are paid for; and those more than 10 degrees off x and z. */
 const charge = (made: Result, diagonalCost: number): { paid: number; diagonal: number } => {
   let paid = 0;
@@ -131,7 +132,7 @@ for (const want of wanted) {
     const fromToday = name.startsWith('A');
     bare();
     const crossings = crossingsOf(world, today, places);
-    layOnly(base, fromToday ? today : []);
+    layOnly(base, fromToday ? today : [ring]);
     const ground = groundOf(view, places, solids, todays.map((t) => t.line));
     console.log(`${ground.cell.length} squares to stand on, ${crossings.length} railway crossings, a path pays from ${paysAt(pathCost).toFixed(1)} walks`);
     const heat = settle(ground, pull, diagonalCost, console.log);
@@ -162,7 +163,7 @@ for (const want of wanted) {
     // Tidied: knots moved and lined up, each change kept only if the total drops.
     const made = improve(costing, netFrom(costing, graph, chosen.paved), Number(process.env.TIDY ?? 240), console.log);
     const width = (line: readonly Spot[]): number => { const e = fitted(line, solids); return typeof e === 'string' ? 2 : e.route.width; };
-    const edges = pathsOf(costing, made.best.net, width);
+    const edges = [ring, ...pathsOf(costing, made.best.net, width)];
     const scored: Scored = made.best;
     writeFileSync(join(out, `.${name}.worn`), JSON.stringify({ edges, pathCost, diagonalCost, pull, candidates: E, perSecond: Math.round(perSecond), ends: ends.map((e) => ({ from: e.name, total: e.total })), spread, bound, gap, graphTotal: chosen.total, done: made.done, tried: made.tried, reckoned: scored.total, pairs: Object.fromEntries(places.flatMap((p, i) => places.slice(i + 1).map((q, j) => [`${p.id}|${q.id}`, scored.dist[i * scored.points.length + i + 1 + j]]))), heatSettled: heat.settled, heatRounds: heat.times, secondsARound: heat.seconds, first: coarse(heat.first), last: coarse(heat.last) }));
     // Counted in the park with its dressing back.
