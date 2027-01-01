@@ -2,6 +2,7 @@ import { Matrix4, Raycaster, Sphere, Vector2, Vector3, type Camera, type Object3
 import type { FrameContext, GameSystem } from '../core/types';
 import type { IsoCamera } from '../core/IsoCamera';
 import type { Player } from '../entities/Player';
+import type { Actor } from './players/Actor';
 import { PickBoxes } from './pickBox';
 import {
   ACTION_PRIORITY,
@@ -170,6 +171,12 @@ export interface SelectionDeps {
   pointedAtOnly?(): readonly InteractZone[];
   /** Is something drawn, and not part of `thing`, on the way along `ray` before `reach` metres? */
   hides?(ray: Ray, reach: number, thing: Object3D | null): boolean;
+  /**
+   * **Whose selection this is** (`players/Actor.ts`): every zone's actions are
+   * asked for her and run for her. Absent, as in a check, they are asked for
+   * nobody in particular, which every zone takes to mean player one.
+   */
+  by?(): Actor | undefined;
 }
 
 /** {@link Selection.step}: what a step to the side costs against one the way she pressed. */
@@ -257,7 +264,7 @@ export class Selection implements GameSystem {
    * cursor into a pointer. The rule lives in `style.css`
    * (`#game-canvas[data-hover]`); this only says when.
    */
-  private readonly canvas: HTMLCanvasElement;
+  private readonly canvas: HTMLCanvasElement | null;
   private readonly deps: SelectionDeps;
 
   constructor(
@@ -268,7 +275,7 @@ export class Selection implements GameSystem {
      * cursor into a pointer. The rule lives in `style.css`
      * (`#game-canvas[data-hover]`); this only says when.
      */
-    canvas: HTMLCanvasElement,
+    canvas: HTMLCanvasElement | null,
     deps: SelectionDeps,
   ) {
     this.player = player;
@@ -278,6 +285,11 @@ export class Selection implements GameSystem {
   }
 
   /** The one selected thing, or null. Read by `Highlights` and `ActionChips`. */
+  /** Whose selection this is, or undefined for nobody in particular (player one). */
+  private get by(): Actor | undefined {
+    return this.deps.by?.();
+  }
+
   get selected(): InteractZone | null {
     return this.current;
   }
@@ -388,7 +400,7 @@ export class Selection implements GameSystem {
 
   /** What a click on `zone` does: its first chip's action, or null for a thing with nothing to do. */
   primaryOf(zone: InteractZone): ZoneAction | null {
-    return primaryOf(actionsOnShow(zone.actions?.() ?? [])) ?? null;
+    return primaryOf(actionsOnShow(zone.actions?.(this.by) ?? [])) ?? null;
   }
 
   /** What `zone`'s first chip does, done, and at a stall it is the one that is lit. False if it has none. */
@@ -581,9 +593,11 @@ export class Selection implements GameSystem {
    */
   commitZone(zone: InteractZone, action: ZoneAction, clicked = false): void {
     this.notePress();
+    // Another child has it (`players/Busy.ts`): the chip only says so.
+    if (action.taken) return;
     if (this.withinReach(zone) || this.ridingInReach(zone)) {
       this.pending = null;
-      action.run();
+      action.run(this.by);
       this.deps.flash(zone);
       return;
     }
@@ -621,7 +635,7 @@ export class Selection implements GameSystem {
     const pointed = this.hovered ?? this.walkingTo(zones);
     this.byMouse = pointed !== null;
     let chosen = pointed ?? this.sticky ?? this.proximity;
-    let actions = chosen ? actionsOnShow(chosen.actions?.() ?? []) : [];
+    let actions = chosen ? actionsOnShow(chosen.actions?.(this.by) ?? []) : [];
     const low = chosen !== null && topPriority(actions) < ACTION_PRIORITY.ordinary;
     // On a ride, or with anything better to offer, the wait has not begun.
     // Walking to a chip she pressed is still using it.
@@ -721,9 +735,9 @@ export class Selection implements GameSystem {
 
     // Re-read rather than remembered: by the time it is her turn the thing may
     // have changed (the train pulled out), and the action is not on offer any more.
-    const action = zone.actions?.().find((candidate) => candidate.id === pending.actionId);
+    const action = zone.actions?.(this.by).find((candidate) => candidate.id === pending.actionId);
     if (!action) return;
-    action.run();
+    action.run(this.by);
     this.deps.flash(zone);
   }
 
@@ -742,7 +756,7 @@ export class Selection implements GameSystem {
 
     // Zones are rebuilt every frame, so hold the id rather than the object.
     const live = zones.find((zone) => zone.id === sticky.id);
-    if (!live || !this.selectable(live) || onlyLowPriority(live)) {
+    if (!live || !this.selectable(live) || onlyLowPriority(live, this.by)) {
       this.dropSticky();
       return;
     }
@@ -750,7 +764,7 @@ export class Selection implements GameSystem {
     // tapped a moment ago. The tapped one outranks it only for as long as
     // proximity still holds what it held when she tapped — see `tapOutlives`. A low priority one never does:
     // it is not something she walked up to.
-    if (this.proximity && this.proximity.id !== live.id && !onlyLowPriority(this.proximity) && !this.tapOutlives(this.proximity)) {
+    if (this.proximity && this.proximity.id !== live.id && !onlyLowPriority(this.proximity, this.by) && !this.tapOutlives(this.proximity)) {
       this.dropSticky();
       return;
     }
@@ -790,6 +804,8 @@ export class Selection implements GameSystem {
 
   /** Only ever written on a change: the cursor is a style recalc, every frame is not. */
   private setPointerCursor(on: boolean): void {
+    // A child with no mouse has no pointer to turn: the canvas's is the mouse player's alone.
+    if (!this.canvas) return;
     const want = on ? 'true' : 'false';
     if (this.canvas.dataset.hover === want) return;
     this.canvas.dataset.hover = want;
@@ -798,7 +814,7 @@ export class Selection implements GameSystem {
   /** A zone worth selecting: it has something you could do to it right now. */
   private selectable(zone: InteractZone): boolean {
     if (this.player.riding && !zone.selectableWhileRiding) return false;
-    const actions = zone.actions?.();
+    const actions = zone.actions?.(this.by);
     return actions !== undefined && actions.length > 0;
   }
 
@@ -865,7 +881,7 @@ export class Selection implements GameSystem {
       const distance = reachDistance(zone, position.x, position.z);
       if (distance > standRadiusOf(zone)) continue;
 
-      const priority = topPriority(zone.actions?.() ?? []);
+      const priority = topPriority(zone.actions?.(this.by) ?? []);
       const rank = zone.selectRank ?? 0;
       if (zone.id === this.proximity?.id) {
         held = zone;
@@ -882,7 +898,7 @@ export class Selection implements GameSystem {
 
     if (held && best && best.id !== held.id) {
       const heldRank = held.selectRank ?? 0;
-      const heldPriority = topPriority(held.actions?.() ?? []);
+      const heldPriority = topPriority(held.actions?.(this.by) ?? []);
       if (bestPriority <= heldPriority && bestRank <= heldRank && bestDistance >= heldDistance - this.hysteresisBand(held, best)) return held;
     }
     return best;
@@ -971,7 +987,7 @@ export class Selection implements GameSystem {
       if (dx * dx + dz * dz > MAX_PICK_DISTANCE * MAX_PICK_DISTANCE) continue;
 
       const hit = this.intersect(ray, zone, by !== 'tap');
-      if (hit === null || hit >= bestDistance || !this.selectable(zone) || (by !== 'companion' && onlyLowPriority(zone))) continue;
+      if (hit === null || hit >= bestDistance || !this.selectable(zone) || (by !== 'companion' && onlyLowPriority(zone, this.by))) continue;
       best = zone;
       bestDistance = hit;
     }

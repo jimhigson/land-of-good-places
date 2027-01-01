@@ -1,6 +1,7 @@
 import type { HighlightTarget } from './highlight';
 import type { IconThing } from '../ui/thingIcon';
 import type { IconName } from '../core/icons';
+import type { Actor } from './players/Actor';
 
 /**
  * The tap-target registry, and the SELECTION RULE's vocabulary.
@@ -69,7 +70,19 @@ export interface InteractZone {
    * pressing: the trampoline, the slides, the front door. They have
    * never had a prompt and this does not give them one.
    */
-  readonly actions?: () => readonly ZoneAction[];
+  readonly actions?: (by?: Actor) => readonly ZoneAction[];
+
+  /**
+   * **This zone serves every child**: its {@link actions} are worked out for
+   * the child they are asked for (`by`), and each action's `run(by)` is done
+   * to her and nobody else: her body, her store, her controls.
+   *
+   * Without it the zone is player one's, as every zone was: it is never
+   * offered to another child, so that a chip in her half can never move
+   * player one (`zonesFor`). Set it in the same commit that makes the
+   * subsystem behind the zone ask "who is this for".
+   */
+  readonly everyone?: true;
 
   /**
    * How close (in XZ metres, from `standX/standZ`) counts as "standing at it",
@@ -195,7 +208,14 @@ export interface ZoneAction {
   readonly second?: true;
   /** Every word this chip may say here: it is as wide as the longest, so that no button moves as she goes from thing to thing. */
   readonly wideAs?: readonly string[];
-  run(): void;
+  /** Another child has it (`players/Busy.ts`): the chip is drawn faint, names no key and does nothing. See {@link takenChip}. */
+  readonly taken?: true;
+  /**
+   * Does it, for `by`: the child whose chip, key or tap this was. Absent
+   * (a check calling it bare, a subsystem not yet converted) means player
+   * one: `ParkPlayers.or(by)`.
+   */
+  run(by?: Actor): void;
 }
 
 /**
@@ -228,8 +248,8 @@ export function actionsOnShow(actions: readonly ZoneAction[]): readonly ZoneActi
 }
 
 /** Has this zone nothing better than a low priority action to offer? Such a zone cannot be pointed at. */
-export function onlyLowPriority(zone: InteractZone): boolean {
-  const actions = zone.actions?.() ?? [];
+export function onlyLowPriority(zone: InteractZone, by?: Actor): boolean {
+  const actions = zone.actions?.(by) ?? [];
   return actions.length > 0 && topPriority(actions) < ACTION_PRIORITY.ordinary;
 }
 
@@ -276,7 +296,7 @@ export function reachDistance(zone: InteractZone, x: number, z: number): number 
  * `world/InteractRouter.ts`, and `InputSystem.takeInteractPress`, which is now
  * the only reader of the key at all.
  */
-export function pressAction(label: string, run: () => void, glyph?: IconName, thing?: IconThing | null): readonly ZoneAction[] {
+export function pressAction(label: string, run: (by?: Actor) => void, glyph?: IconName, thing?: IconThing | null): readonly ZoneAction[] {
   return [
     {
       id: PRIMARY_ACTION,
@@ -286,6 +306,30 @@ export function pressAction(label: string, run: () => void, glyph?: IconName, th
       run,
     },
   ];
+}
+
+/**
+ * **The one chip of a thing another child is using** (`players/Busy.ts`):
+ * it says so, faintly, and pressing it does nothing. For where an absent chip
+ * would leave her wondering why the seat she is stood at offers nothing;
+ * return `[]` instead where there is nothing to wonder about.
+ */
+export function takenChip(label = 'Taken', glyph?: IconName): readonly ZoneAction[] {
+  return [{ id: PRIMARY_ACTION, label, ...(glyph === undefined ? {} : { glyph }), taken: true, run: () => {} }];
+}
+
+/**
+ * **The zones on offer to `by`**: all of them to player one, and to any other
+ * child only those that say they serve {@link InteractZone.everyone}. So a
+ * subsystem not yet converted is simply not offered to a second child, never
+ * offered and then done to the wrong one. `out` is filled and returned for a
+ * second child; player one gets `zones` itself.
+ */
+export function zonesFor(zones: readonly InteractZone[], by: Actor | undefined, out: InteractZone[]): readonly InteractZone[] {
+  if (by === undefined || by.index === 0) return zones;
+  out.length = 0;
+  for (const zone of zones) if (zone.everyone) out.push(zone);
+  return out;
 }
 
 /** The action E runs, and the one a chip shows a key hint on. */
@@ -306,7 +350,7 @@ export const PRIMARY_ACTION = 'primary';
  */
 export function pressZone(
   zone: Omit<InteractZone, 'actions'>,
-  run: () => void,
+  run: (by?: Actor) => void,
   glyph?: IconName,
   label?: string,
   /** The thing the chip is about — see {@link ZoneAction.thing}. Asked each time the chip is built. */
@@ -367,6 +411,7 @@ export function pickInteractZone(
   x: number,
   y: number,
   z: number,
+  by?: Actor,
 ): InteractZone | null {
   let best: InteractZone | null = null;
   let bestDistance = Infinity;
@@ -376,7 +421,7 @@ export function pickInteractZone(
     const dz = z - zone.z;
     const distance = Math.hypot(dx, dz);
     if (distance > zone.pickRadius || distance >= bestDistance) continue;
-    if (onlyLowPriority(zone)) continue;
+    if (onlyLowPriority(zone, by)) continue;
     best = zone;
     bestDistance = distance;
   }
