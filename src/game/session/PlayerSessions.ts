@@ -1,5 +1,6 @@
 import type { TapPoint } from '../../core/input';
 import type { FrameContext } from '../../core/types';
+import { SPACE_GARDEN } from '../../world/spaces';
 import type { PlayerSession } from './PlayerSession';
 import { outsideOwnView } from './pointerViews';
 import { standBeside } from './secondPlayer';
@@ -55,10 +56,21 @@ export class PlayerSessions {
     for (let i = 1; i < this.all.length; i += 1) this.all[i]!.readControls();
   }
 
-  /** The other players' walks for this frame, straight after player one's, on the game's `clock`. */
+  /**
+   * The other players' walks for this frame, straight after player one's, on the game's `clock`.
+   *
+   * **No door opens for a second child yet**, so the only rooms she can be in
+   * are ones she was put down in beside player one (a link into the hotel, a
+   * save made indoors). Left behind in one when player one walks out, she
+   * could never leave: she is put down at player one's side instead.
+   */
   walkOthers(clock: FrameContext, paused: boolean, covered: boolean, realDt: number): void {
     for (let i = 1; i < this.all.length; i += 1) {
       const session = this.all[i]!;
+      if (!covered && !this.first.player.riding) {
+        const space = session.space;
+        if (space !== SPACE_GARDEN && space !== this.first.space) standBeside(this.first, session);
+      }
       session.keepTime(clock);
       session.walk(paused, covered, true, realDt);
     }

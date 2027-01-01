@@ -82,7 +82,7 @@ import type { InteractZone } from './interact';
 import { PLAZA } from './paths';
 import type { Sky } from './Sky';
 import { atOnce, type Slices } from '../core/slices';
-import type { FrameContext, GameSystem } from '../core/types';
+import type { FrameContext, FramePlayer, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
 import type { LeavableBuilding, WayOut } from './wayOut';
@@ -1223,15 +1223,26 @@ export class World implements GameSystem {
   private readonly follows: IsoCamera;
   private parade: Parade | null = null;
 
-  /** The feet of everybody else on foot in the park: the crowd's children and her own pets. */
+  /**
+   * The local players as of this frame (`FrameContext.players`), player one
+   * first, or null with one: what serves every child on foot asks here for
+   * the ones after the first, who is {@link her}.
+   */
+  private players: readonly FramePlayer[] | null = null;
+
+  /** The feet of everybody else on foot in the park: the crowd's children, her own pets and any other player. */
   private *walkingAbout(): Iterable<Readonly<Vector3>> {
     for (const child of this.npcs.children) yield child.position;
     if (this.parade) yield* this.parade.standing();
+    const { players } = this;
+    if (players) for (let i = 1; i < players.length; i += 1) yield players[i]!.position;
   }
 
   /** Everybody whose shadow a street lamp casts, and their size beside a child's. */
   private *figures(): Iterable<Figure> {
     if (this.her) yield { at: this.her.position, size: 1 };
+    const { players } = this;
+    if (players) for (let i = 1; i < players.length; i += 1) yield { at: players[i]!.position, size: 1 };
     for (const child of this.npcs.children) if (child.onOwnFeet) yield { at: child.position, size: 1 };
     if (this.parade) for (const at of this.parade.standing()) yield { at, size: 0.5 };
   }
@@ -1295,10 +1306,12 @@ export class World implements GameSystem {
     // by (a door crossed later in this same update) is never seen.
     // Or while the suite's telly is showing it (`SuiteTv.showsPark`): the park
     // tour is the real park, drawn live, and it has to be in the graph for that.
-    this.drawnSpaces.showSpace(
-      SPACE_GARDEN,
-      spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN || this.hotel.showsParkOnTv,
-    );
+    // With two players, while either of them is: a second child's picture is
+    // of the park she is standing in, whatever room the first has gone into.
+    const players = (this.players = context.players ?? null);
+    let inGarden = spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN;
+    if (players) for (let i = 1; i < players.length && !inGarden; i += 1) inGarden = players[i]!.space === SPACE_GARDEN;
+    this.drawnSpaces.showSpace(SPACE_GARDEN, inGarden || this.hotel.showsParkOnTv);
     // Read before `building.update()` runs this frame, so it is a frame behind
     // — invisible in practice, since every doorway crossing already happens
     // behind a closed iris (see `world/SpaceManager.ts`).
@@ -1388,7 +1401,7 @@ export class World implements GameSystem {
       this.statueLights.update(eveningGlow, context.playerPosition, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
       this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);
-      this.footprints.update(context.playerPosition);
+      this.footprints.update(context.playerPosition, players);
       this.anchorPlots.update(context);
     } else if (!parkDrawn) {
       this.fountain.wade(context.dt);
