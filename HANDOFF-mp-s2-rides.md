@@ -24,6 +24,96 @@ on two trains each keeps her half. The Skyride, the big rides and the balloon
 take one child at a time, first come, first served. Everything else in the area is
 still player one's: the list is at the end, and it is long.
 
+## Review pass, 1 Jan 2027 (evening): what the review found, and what was done
+
+The track was played by a reviewer. Its four findings, each reproduced first
+(scripts in `/private/tmp/claude-501/s/436451223254/scratchpad/s2r/`):
+
+1. **"A second child cannot do the Rail Race, the ferris wheel, the giant
+   slide or any ride lift."** True. Now:
+   - **The Rail Race is converted** (either child, one at a time). The
+     platform's press is `everyone`; player one still goes through
+     `MiniGameHost.enter`, another child straight to `requestBoard(by)`. Her
+     race is in her half through the race's camera (`aboard.board`, with the
+     new `Boarding.fit`, so the rig is solved for her half's shape), her own
+     HUD is in her pane, worded for her own device, her own controls boost and
+     duck, and a win's secret goes to her own store
+     (`discoverSecret(id, store)`). With two playing the level is chosen with
+     her stick or keys (up and down) and picked with her use or hop button:
+     the chosen level is marked and carries her use keycap (`RaceMoment`
+     `levelPick`, `RaceHud.setChosen`); a mouse still clicks one. The wiring
+     left `Game.ts` for `src/game/session/raceScreens.ts` (`showRaces`).
+   - **The ride lifts are converted** (`RideLifts`, `RideLift`). Each lift is
+     for the child it has or is coming for, else the first child at its doors,
+     else player one (`RideLifts.riderOf`; one turn and no work with one
+     player). "Call the lift" is `everyone`. Player one has her panel as ever.
+     A second child has no panel: a ride's lift has two stops, so her call
+     brings it and it takes her to the other one by itself
+     (`RideLift.carry`, the wheelchair trip's own autopilot). While a lift is
+     another child's, player one is offered neither its doors nor its panel.
+   - **The ferris wheel is NOT converted, and cannot be in this track.** It is
+     7,284 lines over `world/ferrisWheel/` and `minigames/ferrisWheel/`; its
+     ride puts the park away for everybody (`World.parkAway`), which would
+     stop the other child; its keeper's talk, car choice and HUD are `Game`'s
+     own and whole-screen. Jim's "same car type means the same car, and no
+     first person" needs the wheel's ride rebuilt for two riders and a park
+     that keeps running under it. It needs a track of its own.
+   - **The giant slide is NOT converted, and cannot be in this track.** It is
+     boarded by standing on the platform on the castle roof
+     (`Building.checkRideTriggers`), and the ride is `Building`'s own state:
+     `this.inside`, `currentFloor()`, player one's `SpaceManager`
+     (`startGiantSlide` is `this.spaces.changeTo`), the grown-up, `finishRide`.
+     `Building.update` says so itself ("No trampoline launch and no slide for
+     her: both keep one child's state, player one's"). It needs the castle
+     track's per-visitor state first; `Building.ts` is that track's file.
+2. **"Player one starting the Rail Race takes the whole screen from a child on
+   a converted ride."** True, and fixed by the conversion: player one's race
+   is an `aboard` boarding now, so `rideScreens.halved` is true and each child
+   keeps her half (watched: player two on the train, player one through the
+   menu and the race, two pictures throughout). **Still true of player one's
+   ferris wheel and giant slide**, which are not converted.
+3. **"Player one's click on the park steers player two's parachute."** True.
+   `BalloonRide.parachutes(player)` says whose parachute it is and
+   `parkClickDeps` asks it with its own child: player one's click is a walk
+   again (watched: 0 steers, walked 4.8 to 5.1 m), and a second child's own
+   press on the park now steers her own.
+4. **"With both on one train player two has no 'Get off' chip and her E does
+   nothing."** True. Three causes, all fixed: her session was `unseen` while
+   the one picture had the whole screen (`PlayerHalves.place` now asks
+   `rideScreens.shared`); a thing has one label, so her row for the same
+   platform was dropped (`ActionChips.beside`: for the very thing the other
+   child's chips are up for, hers say they are her own); and both rows had
+   the same home at the bottom middle (`ActionChips.home`: each child's side
+   of the one picture). Watched: "Get off" at the left for player one,
+   "Get off [E]" at the right for player two, her E puts her down and player
+   one rides on.
+
+**Edits outside the area's own files in this pass**: `src/Game.ts` (4,843
+lines, was 4,892: the race's wiring moved out, `rideScreens` made public for
+`PlayerHalves`), `src/game/hud/PlayerHalves.ts`, `src/game/views/PlayerPanes.ts`
+(`data-tall` on a pane), `src/ui/ActionChips.ts` (`home`, `beside`,
+`showing`), `src/ui/RaceHud.ts`, `src/state/secrets.ts` (a store parameter),
+`src/game/pointer/parkClicks.ts`, `src/style.css` (the chosen level; the
+running order as a row in a tall pane). `World.ts` and `main.ts`: nothing.
+
+**Tests added** (each seen red by breaking its clause; the message is beside
+each): in `ridesForEach.test.ts` the Rail Race (who races, whose controls),
+a ride's lift (whose it is, carried to the other stop, player one's panel),
+the parachute (whose press steers); in `chipsInHalf.test.ts` a chip each in
+one picture of a ride. Not under test: `session.unseen` in the shared ride
+picture (it is `PlayerHalves`, which needs the whole game; watched instead).
+
+**Watched in this pass** (headless Chromium on Metal, dev server, seed 5,
+1280x720, `players=2&p2=keyboard`): player two presses E on the Rail Race's
+platform, chooses Level 2 with S and E, races with Space, Escape puts her
+back on the platform, while player one walks about in her half; player one
+races while player two rides the train; player two up and down the Rail
+Race's lift by E while player one stands elsewhere; player one alone at the
+lift has her panel and its floors; both on one train with a chip each; the
+parachute as above. One player: the race's HUD on the page, one picture, no
+pane, no claim, the camera's shape the window's; the lift's panel and floors
+as before. No page errors.
+
 ## The two new pieces every ride uses
 
 ### `src/world/rides/aboard.ts` (the ride's side; knows nothing of screens)
@@ -286,18 +376,32 @@ null` and patch `lookout()` and `parade` by name: all three names are kept),
 - Both children in the basket.
 - Seen getting in and out close up (`Game.advanceBalloonShot`,
   `balloonHome`), and the camera following the jump (`Game.balloonJumped`).
-- Steering the parachute by a press on the park (`parkClickDeps`,
-  `balloon.steerTo`): a second child steers with her stick or keys.
 - The burner is as loud as it is for player one, or the child in it.
 
+**The Rail Race** (converted in the review pass; either child, one at a time)
+- Both children in one race (it has one player's cart and three rivals).
+- A second child has no touch pad of her own that matters (her HUD's pad is
+  in her pane, but a finger is player one's pointer) and no on-screen leave
+  button: her own Escape / Start / B.
+- The finish's "press anything to skip" reads her own controls; a selfie past
+  the line (`Game.ridePhoto`, `pastTheLine`) is player one's.
+- The boarding iris for player one is still the whole screen's
+  (`Game.rideCamera`), so the other child's half shuts for a moment too.
+- The race ring appearing, the rivals going up onto it and the carts'
+  headlamps are the park's, so the other child sees them from where she is.
+- `Player.letGo()` (a check's way off) leaves the HUD up, as on the base.
+
+**The ride lifts** (converted in the review pass)
+- A second child has no panel and no choice of floor: her call takes her to
+  the other stop. Player one's panel is on the page, not in her pane.
+- A wheelchair user's trip by lift (`TapNavigator.byLift`, `RideLifts.byLift`,
+  `walker`) is player one's; a second child in a wheelchair calls it herself.
+- `/skyride-lift`, `/rail-race-lift` (`requestAtLift`) stand player one there.
+- The castle's and the hotel's lifts are their own tracks'.
+
 **Not converted at all** (no zone of theirs is `everyone`, so a second child
-is not offered them; each still has `attachPlayer(player)` alone)
-- **The ride lifts** (`RideLifts`, `RideLift`, `Game.rideLiftPanels`):
-  "Call the lift", the panel, a wheelchair user's trip by lift
-  (`TapNavigator.byLift`). A second child takes the stairs.
-- **The Rail Race**: the platform press, level choice, the race, steering,
-  ducking and boost (`context.input`), `RaceHud`, the win's coins
-  (`gameStore`), its chase camera.
+is not offered them; each still has `attachPlayer(player)` alone; why is in
+the review pass's section above)
 - **The ferris wheel**: the kiosk, choosing a car, the ride above the clouds
   (`World.parkAway` stops the park for everybody), `ferrisHud`, and Jim's
   "the same car if they choose the same type, and no first person".
@@ -314,7 +418,8 @@ is not offered them; each still has `attachPlayer(player)` alone)
 - One child's ride with the other child's **non-ride** whole-screen thing (a
   stall's close view, a story, a curtain game, a selfie) still gives that
   thing the whole screen; her ride goes on unseen and she is put down as
-  ever.
+  ever. **So do player one's ferris wheel and giant slide** (not converted):
+  a second child on a ride has no picture while player one is on either.
 - A ride camera in a half keeps its field of view and takes the half's
   aspect; nothing re-fits a tall half as `fitCameraToViewport` does.
 - A second child who leaves the game (`World.releaseVisitor`) while on a
@@ -327,4 +432,7 @@ is not offered them; each still has `attachPlayer(player)` alone)
 - [x] The Skyride, the big rides and the balloon, either child, one at a
   time. Tests, watched.
 - [x] `check:log-flume`: exit 0, 44 `ok` lines (run at the `ThrillRide` commit, before the balloon's; it took about 35 minutes on a loaded machine).
-- [ ] Everything under "Not converted at all".
+- [x] Review pass: the Rail Race, the ride lifts, the parachute's press, a
+  chip each on one train. Tests, watched.
+- [ ] The ferris wheel and the giant slide (and the castle's little slides
+  and trampoline): "Not converted at all".
