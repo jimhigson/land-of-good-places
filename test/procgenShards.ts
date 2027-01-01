@@ -89,6 +89,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/touchHalves.test.ts',
     // A controller that goes away in play and comes back, over the two-player input rig: milliseconds.
     'test/multiplayer/padsInPlay.test.ts',
+    // Player one's own part of the screen, for what is still the page's (the stall keeper's talk): milliseconds.
+    'test/multiplayer/ownPart.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

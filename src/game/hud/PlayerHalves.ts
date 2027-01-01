@@ -21,6 +21,7 @@ import { PlayerPanes } from '../views/PlayerPanes';
 import { ViewOnly } from '../views/viewOnly';
 import type { ViewRect } from '../views/ViewLayout';
 import { addViewScope } from '../views/viewScope';
+import { ownInsets, setOwnPart } from './ownPart';
 import { ViewLabels } from './viewLabels';
 
 export { resolveLabels } from './viewLabels';
@@ -229,6 +230,7 @@ export class PlayerHalves {
     this.uiRoot.style.removeProperty('--own-corner-right');
     this.uiRoot.style.removeProperty('--own-corner-top');
     this.uiRoot.style.removeProperty('--own-corner-colour');
+    setOwnPart(this.uiRoot, null);
     for (const remove of this.removeScopes) remove();
     for (const { session, iris, hud, controls } of this.halves) {
       takeWipe(session);
@@ -258,6 +260,8 @@ export class PlayerHalves {
       const hers = this.panes.shown(0) && !(views.joined && !this.halves.some(({ controls }) => controls?.shown));
       this.uiRoot.style.setProperty('--own-corner-right', `${hers ? Math.max(0, right - own.x - own.width) : 0}px`);
       this.uiRoot.style.setProperty('--own-corner-top', `${hers ? own.y : 0}px`);
+      // What takes her presses over the whole page (the stall keeper's talk) keeps to her own picture: a finger in the other half is the other child's.
+      setOwnPart(this.uiRoot, ownInsets(own, views.panes.views, this.panes.shown(0) && !views.joined));
     }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;
