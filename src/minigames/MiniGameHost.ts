@@ -7,6 +7,7 @@ import { PALETTE } from '../core/palette';
 import { Transition } from './Transition';
 import { MiniGameOverlay } from './overlay';
 import type { StallInstance } from './stalls';
+import { HOLD_TO_GO, hintWords } from './hintWords';
 import type { MiniGame, MiniGameInput, MiniGameResult, StallDefinition } from './types';
 import type { PlayerHands } from '../core/input/heldStick';
 import type { Screens } from '../core/input/Screens';
@@ -419,8 +420,7 @@ export class MiniGameHost {
     if (place) {
       // Into her own part of the screen, with the words for what she plays with.
       this.overlay.mount(place.overlay(), place.hud());
-      const hint = place.hint();
-      this.overlay.setHoldLabel(hint === 'keyboard' ? 'HOLD Space to go!' : hint === 'gamepad' ? 'HOLD to go!' : 'HOLD anywhere to go!');
+      this.overlay.setHoldLabel(hintWords({ touch: this.touch, hint: place.hint }, HOLD_TO_GO));
     }
     if (factory) {
       const load = Promise.resolve().then(() => factory(place?.store()));

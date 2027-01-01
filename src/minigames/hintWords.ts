@@ -23,6 +23,10 @@ export interface HintFor {
  * players each half names only its own child's buttons, and a mouse player
  * is shown no key. With one player (`hint` not given) they are what they
  * always were: the touch words on a touch screen, the keyboard's otherwise.
+ *
+ * The host reads it too (`MiniGameHost`, the hold pad), which keeps this file
+ * in the boot: two games share it, and a shared file of its own that failed
+ * to fetch would keep both from loading (`check:boot-chunk`).
  */
 export function hintWords(context: HintFor | null | undefined, words: HintWords): string {
   const device = context?.hint?.();
@@ -38,4 +42,12 @@ export const BACK_TO_THE_PARK: HintWords = {
   keyboard: 'Press Space to go back to the park',
   gamepad: 'Press A to go back to the park',
   mouse: 'Click to go back to the park',
+};
+
+/** The words on the hold pad (`overlay.ts`). */
+export const HOLD_TO_GO: HintWords = {
+  touch: 'HOLD anywhere to go!',
+  keyboard: 'HOLD Space to go!',
+  gamepad: 'HOLD to go!',
+  mouse: 'HOLD anywhere to go!',
 };
