@@ -52,6 +52,16 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Two markers on "Who's playing?", and player two's own saved character: milliseconds.
     'test/setup/slotMarkers.test.ts',
     'test/setup/secondCharacter.test.ts',
+    // The view scopes (the seam the four tracks below build on): milliseconds.
+    'test/multiplayer/viewScope.test.ts',
+    // mp/s1-views: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/occupied.test.ts',
+    'test/multiplayer/crowdTwoPlayers.test.ts',
+    'test/multiplayer/dayNightGolden.test.ts',
+    'test/multiplayer/viewRig.test.ts',
+    // mp/s1-doors: its new test files go under this line, and nowhere else in this list.
+    // mp/s1-doors-big: its new test files go under this line, and nowhere else in this list.
+    // mp/s1-halves: its new test files go under this line, and nowhere else in this list.
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

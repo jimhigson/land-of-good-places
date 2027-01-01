@@ -34,5 +34,18 @@ export function snowSettlesOnTopsOf(root: Object3D, bare: ReadonlySet<Object3D>,
 
 /** Has `lying` of snow on the tops of things, 0 to 1. */
 export function laySnowOnTops(lying: number): void {
+  laid = lying;
   snowTop.now.set(lying, 0, -GROUND_SPHERE_RADIUS, 0);
+}
+
+/** What {@link laySnowOnTops} was last told: the frame's. */
+let laid = 0;
+
+/**
+ * For one picture of several (`game/views/worldScope.ts`): none on anything
+ * in a picture of a `room`, whatever lies in the park another picture of the
+ * same frame shows; the frame's own again for a picture out of doors.
+ */
+export function snowOnTopsInPicture(room: boolean): void {
+  snowTop.now.x = room ? 0 : laid;
 }

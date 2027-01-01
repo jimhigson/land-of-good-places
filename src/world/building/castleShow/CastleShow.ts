@@ -223,13 +223,30 @@ export class CastleShow {
   /** As far in from each doorway as the park's own light comes. */
   private daylight: readonly (readonly Vector3[])[] = [];
 
-  /** Puts it in the scene for this picture, or takes it out. Before the picture is drawn. */
-  showFor(camera: Camera): void {
+  /**
+   * With more than one picture of the park on the screen: leaves this out of
+   * the picture under way, or has it in (`DrawnSpaces.leaveOutOfPicture`).
+   * Set by `World`. {@link showFor} asks it in place of writing `visible`,
+   * which for this root is being in the scene at all: two cameras that
+   * disagree would take it out and put it back every frame.
+   */
+  leaveOutOfPicture: ((out: boolean) => void) | null = null;
+
+  /**
+   * Puts it in the scene for this picture, or takes it out. Before the picture is drawn.
+   *
+   * `ofSeveral`: this is one picture of several on the screen.
+   */
+  showFor(camera: Camera, ofSeveral = false): void {
     if (!this.sight) return;
     // From outside, only by a door that is open: with them all shut there is nothing to see it by, and through
     // the front door only the underside of its floor, which nobody will miss.
     const drawn = this.sheIsIn || this.doors.openForHer || (!this.doors.shut && this.sheIsNear) || (!this.wallsAreGlass && this.sight.by(camera, this.isOpen));
-    this.root.visible = drawn;
+    if (ofSeveral && this.leaveOutOfPicture) {
+      // In the scene for whichever picture has it, and out of this one by the mask alone.
+      if (drawn) this.root.visible = true;
+      this.leaveOutOfPicture(!drawn);
+    } else this.root.visible = drawn;
     if (!drawn) return;
     // Posed for this very picture, so nobody is seen where they were left, and
     // only what is in it: nothing behind her, or off to the side.
@@ -250,10 +267,23 @@ export class CastleShow {
   private readonly openness = (doorway: number): number => this.doors.openness(doorway);
   private readonly isOpen = (doorway: number): boolean => this.doors.openness(doorway) > 0;
 
-  /** Once a frame, after the cars have moved. */
-  update(dt: number, her: Vector3, pack: Flier | null): void {
-    this.doors.update(dt, her, pack);
-    this.sheIsIn = inHall(worldToCastle(her, _inside));
+  /**
+   * Once a frame, after the cars have moved. `her`: the child the park's own
+   * detail follows (`World.update`'s `parkAt`). `others`: every other child on
+   * foot in the park, with two players: the doors open for each of them, and
+   * the hall is drawn while any of them is in it or near it. Its track holds
+   * `her` alone.
+   */
+  update(dt: number, her: Vector3, pack: Flier | null, others: readonly Readonly<Vector3>[] = NO_OTHERS): void {
+    this.doors.update(dt, her, pack, others);
+    let anotherIn = false;
+    let anotherNear = false;
+    for (let i = 0; i < others.length; i += 1) {
+      const other = others[i]!;
+      anotherIn ||= inHall(worldToCastle(other, _inside));
+      anotherNear ||= isInside(other, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
+    }
+    this.sheIsIn = inHall(worldToCastle(her, _inside)) || anotherIn;
     // Over its track, up to the castle's wall, it holds her. In a window there is no room for her over it nor under it, so
     // there, in the trench and coming up at a window from outside, she goes through between its rails, as ever.
     const track = this.ride?.trackInCastle;
@@ -262,7 +292,7 @@ export class CastleShow {
       const holds = over && Math.abs(_inside.x) > CASTLE_OUTER_X + AT_THE_WALL;
       if (holds !== track.isEnabled()) track.setEnabled(holds);
     }
-    this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
+    this.sheIsNear = (isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5) || anotherNear;
     this.cars?.update(dt);
     this.attend(dt, her, pack?.riding === true);
   }
@@ -376,8 +406,10 @@ const DAYLIGHT_REACH = 4;
 const HER_REACH = 3;
 
 const _inside = new Vector3();
+/** No other child: one player. */
+const NO_OTHERS: readonly Readonly<Vector3>[] = [];
 const _her = new Vector3();
-function isInside(eye: Vector3, about = 0.5): boolean {
+function isInside(eye: Readonly<Vector3>, about = 0.5): boolean {
   worldToCastle(eye, _inside);
   return Math.abs(_inside.x) <= CASTLE_INNER_X + about && Math.abs(_inside.z) <= CASTLE_INNER_Z + about && _inside.y >= 0 && _inside.y <= CASTLE_WALL_HEIGHT;
 }

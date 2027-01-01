@@ -121,4 +121,51 @@ describe('DrawnSpaces', () => {
     spaces.showSpace('garden', true);
     expect(isDrawn(tree)).toBe(true);
   });
+  /**
+   * `drawOnly` (two players): one picture of several draws only its own
+   * child's space. A mask over the getter, and nothing else: no root leaves
+   * the graph or comes back, and with the mask gone everything is as it was.
+   */
+  it('masks every other space for one picture without moving anything, and clears exactly', () => {
+    const scene = new Scene();
+    const spaces = new DrawnSpaces(scene);
+    const lawn = new Group();
+    const lamps = new Group();
+    const lobby = new Group();
+    const suite = new Group();
+    suite.visible = false;
+    const chair = new Mesh();
+    lobby.add(chair);
+    const tree = new Mesh();
+    lawn.add(tree);
+    spaces.register('garden', lawn, lamps);
+    spaces.register('hotel', lobby);
+    spaces.register('castle', suite);
+    spaces.detachUndrawn();
+    const before = spaces.census();
+    const parents = [lawn, lamps, lobby, suite].map((root) => root.parent);
+    const children = [...scene.children];
+    // The accessor keeps its shape: `itemCull.ts` tells a park group by its `set`.
+    expect(typeof Object.getOwnPropertyDescriptor(lawn, 'visible')?.set).toBe('function');
+
+    spaces.drawOnly('hotel');
+    expect([lawn.visible, lamps.visible, lobby.visible, suite.visible]).toEqual([false, false, true, false]);
+    expect(isDrawn(tree)).toBe(false);
+    expect(isDrawn(chair)).toBe(true);
+    expect([lawn, lamps, lobby, suite].map((root) => root.parent), 'nothing leaves the graph').toEqual(parents);
+    expect(scene.children).toEqual(children);
+    expect(spaces.isShown('garden'), 'the frame still shows the garden').toBe(true);
+    expect(spaces.detachedRoots()).toEqual([suite]);
+
+    spaces.drawOnly('garden');
+    expect([lawn.visible, lamps.visible, lobby.visible, suite.visible]).toEqual([true, true, false, false]);
+    // A space its owner has hidden stays hidden under its own mask.
+    spaces.drawOnly('castle');
+    expect(suite.visible).toBe(false);
+
+    spaces.drawOnly(null);
+    expect(spaces.census()).toEqual(before);
+    expect([lawn.visible, lamps.visible, lobby.visible, suite.visible]).toEqual([true, true, true, false]);
+    expect([lawn, lamps, lobby, suite].map((root) => root.parent)).toEqual(parents);
+  });
 });

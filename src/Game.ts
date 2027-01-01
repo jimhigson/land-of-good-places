@@ -474,6 +474,8 @@ export class Game {
   /** Her (all but the arm holding the remote) and her balloons, dissolved while she watches — made the first time it is wanted. */
   private tvWatchFade: WatchFade | null = null;
   readonly transitions: Transitions;
+  /** An iris is up over player one: the whole screen's, or her own half's (`PlayerSession.wipe`, two players only). */
+  private get wiping(): boolean { return this.transitions.wiping || this.sessions.first.wiping; }
   /**
    * The one owner of "may this frame draw yet?" while a cover is up — the
    * iris, or the boot's (`core/viewWarmup.ts`). Every frame's draw goes
@@ -862,7 +864,7 @@ export class Game {
           return this.tapNavigator.isNavigating ? 'on' : 'done';
         },
         hop: () => this.input.hopForNavigation(),
-        covered: () => this.revealHold.holding || this.transitions.wiping,
+        covered: () => this.revealHold.holding || this.wiping,
       });
     }
     this.shirtShot = new ShirtShot({
@@ -1521,7 +1523,7 @@ export class Game {
       // In the air, the spot she will come down on: a save is somewhere to stand.
       position: () => this.player.feetSurfaceAt(this.savedFeet),
       facing: () => this.player.facing,
-      canSave: () => !this.miniGames.active && !this.transitions.wiping && !this.player.riding,
+      canSave: () => !this.miniGames.active && !this.wiping && !this.player.riding,
     });
 
     this.frameContext = session.frame;
@@ -1548,7 +1550,7 @@ export class Game {
         // The character she chose on "Who's playing?", from her own slot (`game/setup/secondCharacter.ts`).
         ...(hers ? { profile: hers } : {}),
       });
-      if (hers) this.secondSave = secondPlayerSave(second, () => !this.miniGames.active && !this.transitions.wiping);
+      if (hers) this.secondSave = secondPlayerSave(second, () => !this.miniGames.active && !this.wiping);
       this.sessions.join(second);
       second.view = this.views.addPlayer(second.camera);
     }
@@ -1570,16 +1572,10 @@ export class Game {
       between: () => this.selfie?.between ?? null,
       covered: () => this.shirtDrawing !== null,
       itemCull: () => this.itemCull,
+      spaceOf: (i) => (this.sessions.at(i) ?? this.sessions.first).space,
+      positionOf: (i) => (this.sessions.at(i) ?? this.sessions.first).position,
       // Asked only as a cover's warm-up begins, never in a frame she sees.
-      travelling: () => [
-        this.player.group,
-        this.parade.group,
-        this.heldBalloons.group,
-        this.highlights.group,
-        this.foliageFade.group,
-        this.tapNavigator.markerRoot,
-        ...this.sessions.othersDrawn(),
-      ],
+      travelling: () => [this.player.group, this.parade.group, this.heldBalloons.group, this.highlights.group, this.foliageFade.group, this.tapNavigator.markerRoot, ...this.sessions.othersDrawn()],
       tvFade: () => this.watchFade().variant(),
     };
     this.parkRender = new ParkRender(this.renderHost);
@@ -1845,7 +1841,7 @@ export class Game {
     const throughHerEyes = (camera: PerspectiveCamera | null): void => {
       if (camera) {
         this.tapNavigator.cancel();
-        if (this.transitions.wiping) {
+        if (this.wiping) {
           this.cameraOverride = camera;
           this.player.group.visible = false;
         } else this.sweepView(camera, 'to', RIDE_SWEEP_SECONDS);
@@ -2238,7 +2234,7 @@ export class Game {
   private checkClockFrame(tick: LoopTick): void {
     this.checkClock?.frame(
       () => {
-        if (this.transitions.wiping) return 'iris';
+        if (this.wiping) return 'iris';
         if (lazyPartsFetching() > 0) return 'lazy part';
         // A cover held for its warm-up (`core/viewWarmup.ts`) swallows the
         // draw, and it lets go when the GPU process says its programs are
@@ -2318,8 +2314,7 @@ export class Game {
    * fix. See `core/adaptiveResolution.ts`.
    */
   private beginEngineFrame(): void {
-    const { x, z } = this.player.position;
-    this.engine.beginFrame(this.transitions.wiping, spaceAt(x, z));
+    this.engine.beginFrame(this.wiping, spaceAt(this.player.position.x, this.player.position.z));
   }
 
   /**
@@ -2575,7 +2570,7 @@ export class Game {
         const selfie = new Selfie({
           player: inGame?.subject ?? this.player,
           ...(ride ? { seat: { ...RIDE_LENSES[ride.kind], over: () => ride.settle?.(false), ...(ride.sky ? skyBehindHer(ride.sky) : {}) } } : {}),
-          holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder && (ride !== null || !this.transitions.wiping)),
+          holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder && (ride !== null || !this.wiping)),
           makeRoom: (blocks) => this.world.npcs.makeRoom(blocks),
           // The ferris wheel draws the one in her car itself, and no pet drives a dodgem.
           companions: () => (inGame ? [] : ride?.kind === 'ferris' ? this.parade.companions.filter(({ uid }) => uid !== this.parade.frontOfLine()?.uid) : this.parade.companions),
@@ -2699,7 +2694,7 @@ export class Game {
       gameStore.get().paused ||
       this.dressUp ||
       ((this.cameraOverride || this.player.riding) && !this.selfieRide()) ||
-      this.transitions.wiping ||
+      this.wiping ||
       this.revealHold.holding ||
       this.bookGlance.active ||
       this.shopping.busy ||
@@ -3396,7 +3391,7 @@ export class Game {
     if (!stand || !floor) return false;
     if (!this.enterCastleSpawn(stand.deck, { x: stand.x - floor.originX, z: stand.z - floor.originZ })) return false;
     this.whenThere = () => {
-      if (!this.world.building.playerIsInside || this.transitions.wiping) return false;
+      if (!this.world.building.playerIsInside || this.wiping) return false;
       this.shopping.openShopById(id);
       return shops.openStall !== null;
     };
@@ -3703,12 +3698,12 @@ export class Game {
     // and nothing else has the screen.
     // `/keeb-kerb`: the game opens at the cabinet once the door's iris has cleared.
     const openAtCabinet = this.openAtCabinet;
-    if (openAtCabinet && this.world.arcade.playerIsInside && !this.world.arcade.isChanging && !this.transitions.wiping) {
+    if (openAtCabinet && this.world.arcade.playerIsInside && !this.world.arcade.isChanging && !this.wiping) {
       this.openAtCabinet = null;
       if (!openAtCabinet()) console.error('Land of Good Places: /keeb-kerb did not open the game — MiniGameHost.openGame refused it.');
     }
     const prize = this.keebKerbPrizeWaiting;
-    if (prize && !this.miniGames.active && !this.transitions.wiping && !this.cuteODex.isOpen && !this.bookReader.isOpen) {
+    if (prize && !this.miniGames.active && !this.wiping && !this.cuteODex.isOpen && !this.bookReader.isOpen) {
       this.keebKerbPrizeWaiting = null;
       this.cuteODex.celebrate(KEEB_KERB_PRIZE_COPY, [prize]);
       playSurpriseChime();
@@ -3723,7 +3718,7 @@ export class Game {
     // What she just collected flies to the Cute-o-dex's button, and nothing
     // stops for it (Jim, 31 Dec 2026): at once, or as soon as the button is on
     // the screen with nothing over it. Not before an egg has hatched.
-    if (this.cuteODex.flightWaiting && !this.panelIsOpen() && !gameStore.get().paused && !this.transitions.wiping && !hatching) this.cuteODex.fly();
+    if (this.cuteODex.flightWaiting && !this.panelIsOpen() && !gameStore.get().paused && !this.wiping && !hatching) this.cuteODex.fly();
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
@@ -3756,10 +3751,9 @@ export class Game {
     // anybody reads it. Registered as an ordinary system it would be a frame
     // late — which, since the scan happens first, means never moving at all.
     // A fast-forwarded frame (`entities/timeWarp.ts`) is cut into strides here,
-    // each an ordinary navigator update and `player.update` — see
-    // `FrameStrides`.
-    this.sessions.first.walk(paused, this.transitions.wiping, !this.lookAroundBlocked(), tick.dt);
-    this.sessions.walkOthers(this.frameContext, paused, this.transitions.wiping, tick.dt);
+    // each an ordinary navigator update and `player.update` — see `FrameStrides`.
+    this.sessions.first.walk(paused, this.wiping, !this.lookAroundBlocked(), tick.dt);
+    this.sessions.walkOthers(this.frameContext, paused, this.wiping, tick.dt);
 
     // **The arrival camera — the three beats Jim asked for.** Jim, 3 September
     // 2026: *"when the bus arrives at the park, the camera needs to face the

@@ -16,7 +16,7 @@ import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpa
 import type { CrowdClothes } from '../../art/models/shirts';
 import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
 import { Rng, TAU } from '../../core/mathUtils';
-import type { FrameContext, GameSystem } from '../../core/types';
+import type { FrameContext, FramePlayer, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { Physics } from '../../physics/Physics';
 import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
@@ -694,8 +694,14 @@ export class NpcSystem implements GameSystem {
    * told. See {@link crowdLiveAt}.
    */
   private readonly crowdSpaces: ReadonlySet<SpaceId>;
-  /** {@link crowdLiveAt} for this frame's player, set at the top of {@link update}. */
+  /** {@link crowdLiveAt} for this frame's player, set at the top of {@link update}: with two players, for either. */
   private crowdLive = true;
+  /**
+   * Every local player this frame (`FrameContext.players`), or null with one:
+   * the crowd lives, is stepped and stays unfrozen for any of them. Every use
+   * is an index loop from 1, player one being {@link playerPosition}.
+   */
+  private players: readonly FramePlayer[] | null = null;
   /**
    * Who is stepped this frame, and with how much time — simulation LOD, step
    * 11 of docs/perf/FRAME-DROPS-2026-11.md. See `simLod.ts`. Public so
@@ -1270,7 +1276,9 @@ export class NpcSystem implements GameSystem {
     const { dt, elapsed } = context;
     if (dt <= 0) return;
 
+    const players = (this.players = context.players ?? null);
     this.crowdLive = this.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
+    if (players) for (let i = 1; i < players.length && !this.crowdLive; i += 1) this.crowdLive = this.crowdLiveAt(players[i]!.position.x, players[i]!.position.z);
     this.simLod.beginFrame();
     this.view.tick();
     this.playerPosition.copy(context.playerPosition);
@@ -1420,6 +1428,9 @@ export class NpcSystem implements GameSystem {
     if (this.speechTextOf(index) !== null) return true;
     const at = character.position;
     if (at.distanceToSquared(this.playerPosition) < EVERY_FRAME_NEAR_PLAYER * EVERY_FRAME_NEAR_PLAYER) return true;
+    // Near any other child, too.
+    const { players } = this;
+    if (players) for (let i = 1; i < players.length; i += 1) if (at.distanceToSquared(players[i]!.position) < EVERY_FRAME_NEAR_PLAYER * EVERY_FRAME_NEAR_PLAYER) return true;
     if (this.undrawn(character)) return false;
     const half = character.avatar.height / 2;
     return this.view.onScreen(at.x, at.y + half, at.z, half);
@@ -1978,6 +1989,7 @@ export class NpcSystem implements GameSystem {
    */
   private markWhoIsElsewhere(): void {
     const playerSpace = spaceAt(this.playerPosition.x, this.playerPosition.z);
+    const { players } = this;
     // Last frame's set, kept so "newly frozen" can actually be detected — see
     // the guard below. Swapped rather than allocated: this runs every frame.
     this.wasElsewhere.clear();
@@ -1988,6 +2000,8 @@ export class NpcSystem implements GameSystem {
       if (!character) continue;
       const space = spaceAt(character.position.x, character.position.z);
       if (space === playerSpace) continue;
+      // Nor where any other child is: a room is alive for whoever is in it.
+      if (players !== null && inASpaceOf(players, space)) continue;
       // **The garden's children are frozen only while the crowd is not
       // living** ({@link crowdLiveAt}): while she is in a room the crowd never
       // visits. In the garden and the mall they live, as they always have.
@@ -2200,6 +2214,12 @@ export class NpcSystem implements GameSystem {
  * park — a name reserved for the pinned cast is never handed to a random
  * kid instead) — so nobody in one park shares a name with anybody else.
  */
+/** Whether any player after the first is in `space`. Player one is asked by her position. */
+function inASpaceOf(players: readonly FramePlayer[], space: SpaceId): boolean {
+  for (let i = 1; i < players.length; i += 1) if (players[i]!.space === space) return true;
+  return false;
+}
+
 function pickNames(rng: Rng, count: number): string[] {
   const reserved = new Set(PINNED_KIDS.map((pinned) => pinned.name));
   const pool = KID_NAMES.filter((n) => !reserved.has(n));

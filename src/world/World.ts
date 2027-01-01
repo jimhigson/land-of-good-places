@@ -104,6 +104,8 @@ import {
   spaceAt,
   type SpaceId,
 } from './spaces';
+import { spaceIsIndoors } from './indoors';
+import { occupiedSpaces, spaceStem, stemIn } from './occupied';
 import type { IsoCamera } from '../core/IsoCamera';
 import { KeeperFaces } from './KeeperFaces';
 import type { NpcCharacter } from '../entities/npc/NpcCharacter';
@@ -1121,6 +1123,8 @@ export class World implements GameSystem {
     this.drawnSpaces.register('arcade', this.arcade.roomRoot);
     this.drawnSpaces.register('planetarium', this.planetarium.roomRoot);
     this.drawnSpaces.register('penguinHouse', this.penguinHouse.roomRoot);
+    // The show hall decides for each camera whether it is seen: with more than one picture on the screen, by a mask.
+    this.castleShow.leaveOutOfPicture = (out) => this.drawnSpaces.leaveOutOfPicture(this.castleShow.root, out);
     yield;
     // **The park's solids are built now**, from every drawing where it was
     // built: the live game goes straight on to merge its static meshes into
@@ -1265,6 +1269,26 @@ export class World implements GameSystem {
    * the ones after the first, who is {@link her}.
    */
   private players: readonly FramePlayer[] | null = null;
+  /**
+   * The spaces with a child in them (`occupied.ts`), **with two players only**:
+   * filled at the top of {@link update}. With one it is never filled, and
+   * {@link isOccupied} asks where she stands.
+   */
+  private readonly occupied = new Set<string>();
+  /** The children in the park other than the one its detail follows, with two players: one list, refilled in {@link update}. */
+  private readonly othersInPark: Readonly<Vector3>[] = [];
+
+  /** Whether any player is in `space` this frame. */
+  isOccupied(space: string): boolean {
+    if (this.players) return this.occupied.has(space);
+    return this.her !== null && spaceAt(this.her.position.x, this.her.position.z) === space;
+  }
+
+  /** Whether any player is in the building `stem` (`castle`, `hotel`, `arcade`: `spaceStem`), in any of its rooms. */
+  stemOccupied(stem: string): boolean {
+    if (this.players) return stemIn(this.occupied, stem);
+    return this.her !== null && spaceStem(spaceAt(this.her.position.x, this.her.position.z)) === stem;
+  }
 
   /** The feet of everybody else on foot in the park: the crowd's children, her own pets and any other player. */
   private *walkingAbout(): Iterable<Readonly<Vector3>> {
@@ -1345,9 +1369,23 @@ export class World implements GameSystem {
     // With two players, while either of them is: a second child's picture is
     // of the park she is standing in, whatever room the first has gone into.
     const players = (this.players = context.players ?? null);
-    let inGarden = spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN;
-    if (players) for (let i = 1; i < players.length && !inGarden; i += 1) inGarden = players[i]!.space === SPACE_GARDEN;
+    const playerOneInGarden = spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN;
+    // Every space with a child in it (`occupied.ts`): with one player, hers, and nothing is asked of it.
+    const inGarden = players ? occupiedSpaces(players, context.playerPosition, this.occupied).has(SPACE_GARDEN) : playerOneInGarden;
     this.drawnSpaces.showSpace(SPACE_GARDEN, inGarden || this.hotel.showsParkOnTv);
+    // **Where the park's own detail is centred**: its near grass, lamp shadows,
+    // statue beams, headlights and weather. Player one, as ever; but with her
+    // in a room six hundred metres off and another child out in the park, that
+    // child. With one player this is `context.playerPosition` itself. (Both in
+    // the park: player one's, so the other has no near grass or rain of her own.)
+    let parkAt = context.playerPosition;
+    if (players && !playerOneInGarden) {
+      for (let i = 1; i < players.length; i += 1) {
+        if (players[i]!.space !== SPACE_GARDEN) continue;
+        parkAt = players[i]!.position;
+        break;
+      }
+    }
     // Read before `building.update()` runs this frame, so it is a frame behind
     // — invisible in practice, since every doorway crossing already happens
     // behind a closed iris (see `world/SpaceManager.ts`).
@@ -1372,7 +1410,13 @@ export class World implements GameSystem {
     fallingSnow.value = this.weather.mix.snow;
     laySnowOnTops(this.parkDrawn ? this.weather.mix.lying : 0);
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
-    this.dayNight.update(context);
+    // With two players the park's own light keeps time while any child is out
+    // of doors, whatever room player one is in (`DayNight.update`'s `parkLit`).
+    if (players) {
+      let outdoors = !this.playerInAnyInterior;
+      for (let i = 1; i < players.length && !outdoors; i += 1) outdoors = !spaceIsIndoors(players[i]!.space);
+      this.dayNight.update(context, outdoors);
+    } else this.dayNight.update(context);
 
     // Fan the time-of-day out to everything that changes with it. Systems read
     // a plain number rather than subscribing, which keeps the ordering obvious.
@@ -1383,7 +1427,7 @@ export class World implements GameSystem {
     this.lampsOn = Math.abs(this.dayNight.timeOfDay - this.lampsSeen) > 0.01 ? eveningGlow : clamp(this.lampsOn + (Math.sign(eveningGlow - this.lampsOn) * context.dt) / LAMPS_TAKE, 0, 1);
     this.lampsSeen = this.dayNight.timeOfDay;
     this.bulbLight.lamps = this.lampsOn;
-    if (this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], this.her.position, this.figures());
+    if (this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], parkAt === context.playerPosition ? this.her.position : parkAt, this.figures());
     this.fairyLights.nightFactor = eveningGlow;
     this.lampPosts.nightFactor = this.lampsOn;
     this.treeLights.nightFactor = eveningGlow;
@@ -1419,11 +1463,13 @@ export class World implements GameSystem {
     const parkDrawn = this.parkDrawn;
     const parkRuns = parkDrawn && this.parkShown;
     ICICLES_PART.loaded?.growIcicles(this, context, parkRuns ? this.weather.mix.lying : 0, eaves);
-    const crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
+    // The crowd lives while any child is where it lives: the method is asked once a player (`check:undrawn-still` patches it).
+    let crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
+    if (players && this.parkShown) for (let i = 1; i < players.length && !crowdLive; i += 1) crowdLive = this.npcs.crowdLiveAt(players[i]!.position.x, players[i]!.position.z);
     if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
     lookForHerUpThere(parkRuns ? this.her : null);
     if (parkRuns) {
-      this.garden.update(context.playerPosition, 1 / this.follows.worldUnitsPerPixel);
+      this.garden.update(parkAt, 1 / this.follows.worldUnitsPerPixel);
       this.fountain.update(context);
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);
@@ -1434,10 +1480,10 @@ export class World implements GameSystem {
       this.lampPosts.update();
       this.treeLights.update(context);
       this.bulbLight.update(eveningGlow, context.elapsed);
-      this.statueLights.update(eveningGlow, context.playerPosition, () => this.walkingAbout(), this.bulbLight);
+      this.statueLights.update(eveningGlow, parkAt, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
       this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);
-      this.footprints.update(context.playerPosition, players);
+      this.footprints.update(parkAt, players);
       this.anchorPlots.update(context);
     } else if (!parkDrawn) {
       this.fountain.wade(context.dt);
@@ -1455,7 +1501,8 @@ export class World implements GameSystem {
     // room has been (she came within its prefetch radius), so it is usually
     // here before the iris opens.
     if (ARCADE_ROOM.loaded) askForWildKeebKerb();
-    if (this.arcade.playerIsInside) this.arcadeWildlife.update(context);
+    // Player one in there, or (with two) any child: the other's arcade has its wildlife too.
+    if (this.arcade.playerIsInside || (players !== null && stemIn(this.occupied, 'arcade'))) this.arcadeWildlife.update(context);
     else this.arcadeWildlife.passUnseen(context.dt);
 
     // The train runs before the children, and it has to: it carries the ones
@@ -1465,7 +1512,13 @@ export class World implements GameSystem {
     if (crowdLive) this.train.update(context);
     if (parkRuns) {
       this.coaster.update(context);
-      this.castleShow.update(context.dt, context.playerPosition, this.her);
+      if (players) {
+        // Every other child out in the park: the show hall's doors open for each, and it is drawn for each.
+        const others = this.othersInPark;
+        others.length = 0;
+        for (let i = 1; i < players.length; i += 1) if (players[i]!.space === SPACE_GARDEN && players[i]!.position !== parkAt) others.push(players[i]!.position);
+        this.castleShow.update(context.dt, parkAt, parkAt === context.playerPosition ? this.her : null, others);
+      } else this.castleShow.update(context.dt, context.playerPosition, this.her);
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
@@ -1478,7 +1531,7 @@ export class World implements GameSystem {
       for (const ride of this.thrillRides) ride.update(context);
       this.fastCars.update(context.dt);
       this.water.update(context.dt, context.elapsed);
-      this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
+      this.headlights.update(eveningGlow, parkAt, this.bulbLight.beams);
     } else if (!parkDrawn) {
       this.balloon?.passUnseen();
       this.bulbLight.flame = 0;
@@ -1504,16 +1557,16 @@ export class World implements GameSystem {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
       this.snowballs.update(context.dt);
-      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
+      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, parkAt);
       this.weatherShow.updateAir(
-        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, context.playerPosition, this.dayNight.timeOfDay,
+        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, parkAt, this.dayNight.timeOfDay,
       );
       this.stalls.update(context);
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
       this.chipStall.update(context);
       // Only to look at: they rest while no camera could see one.
-      if (!shutIn.nothingOutside) this.flowers.update(context);
+      if (!shutIn.nothingOutside || (players !== null && shutIn.othersSeeOut)) this.flowers.update(context);
       this.dodgems.update(context);
     } else if (this.facePaintStall.painting) this.facePaintStall.update(context);
     if (!parkRuns && !parkDrawn) {
