@@ -16,6 +16,8 @@ export interface BoothsHost {
   /** Player one's own host, the game's: made where it always was. */
   readonly first: MiniGameHost;
   readonly touch: boolean;
+  /** The real pause: the only thing that stops both children, a game in her half included. */
+  paused(): boolean;
 }
 
 /**
@@ -141,7 +143,7 @@ export class Booths {
     for (let i = 1; i < all.length; i += 1) {
       const hers = this.others[i];
       if (!hers) continue;
-      hers.update(dt);
+      if (!this.host.paused()) hers.update(dt);
       this.hold(all[i]!, hers.active);
     }
   }

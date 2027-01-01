@@ -1521,7 +1521,7 @@ export class Game {
       SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
       walksInPark(second, this.world, () => this.currentZones());
     }
-    this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice() });
+    this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice(), paused: () => gameStore.get().paused });
     this.renderHost = {
       engine: this.engine,
       world: this.world,

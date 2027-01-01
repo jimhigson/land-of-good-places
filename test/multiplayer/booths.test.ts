@@ -110,6 +110,7 @@ function rig(players: 1 | 2) {
     views: { split: players === 2 },
     first,
     touch: false,
+    paused: () => false,
   } as unknown as BoothsHost;
   return { booths: new Booths(host), first, all, actors, stalls, played };
 }
