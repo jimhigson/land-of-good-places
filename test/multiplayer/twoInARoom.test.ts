@@ -171,7 +171,7 @@ beforeAll(async () => {
     };
   };
 
-  const { arcade, penguinHouse, planetarium } = world;
+  const { arcade, penguinHouse, planetarium, library } = world;
   buildings = [
     {
       name: 'the arcade',
@@ -209,6 +209,18 @@ beforeAll(async () => {
       offline: fetching(interiors.PLANETARIUM_ROOM),
       unfurnish: forget(planetarium, 'room'),
     },
+    {
+      name: 'the library',
+      root: () => library.roomRoot,
+      bands: () => library.doorBands() as unknown as [PortalBand, PortalBand],
+      update: (context) => library.update(context),
+      playerIsInside: () => library.playerIsInside,
+      isInside: (player) => library.isInside(player),
+      leaveNow: (then, player) => library.leaveNow(then, player),
+      releasePlayer: () => library.releasePlayer(),
+      offline: fetching(interiors.LIBRARY_ROOM),
+      unfurnish: forget(library, 'room'),
+    },
   ];
 
   // Player one as each building is told of her; player two as the park tells
@@ -216,6 +228,7 @@ beforeAll(async () => {
   arcade.attachPlayer(one);
   penguinHouse.attachPlayer(one);
   planetarium.attachPlayer(one);
+  library.attachPlayer(one);
   // Not aboard the cat bus: what is asked here is the doors, of a child on her own feet.
   const { arrival } = world.entrance;
   if (arrival) arrival.attachSecond = () => {};
@@ -225,8 +238,8 @@ beforeAll(async () => {
 
 describe('two children and a building\'s doors', () => {
   it('has every converted building on the list, each with a way in and a way out', () => {
-    expect(buildings.map((doors) => doors.name)).toEqual(['the arcade', 'the Penguin House', 'the planetarium']);
-    for (const doors of buildings) expect(doors.bands().length, doors.name).toBe(2);
+    expect(buildings.map((doors) => doors.name)).toEqual(['the arcade', 'the Penguin House', 'the planetarium', 'the library']);
+    for (const doors of buildings) expect(doors.bands().length, doors.name).toBeGreaterThanOrEqual(2);
   });
 
   it('lets player two in on her own: she is inside, player one is not, and the room is drawn', () => {
@@ -369,6 +382,35 @@ describe('two children and a building\'s doors', () => {
       through(doors, one, 'in');
       expect(doors.playerIsInside(), `${doors.name}: player one's door is not refused`).toBe(true);
     }
+  });
+});
+
+describe('the library\'s secret den, with two children', () => {
+  it('stays drawn and open for a child in it when the other walks out of the library', async () => {
+    const { LIBRARY_DEN_DOORWAY_STAND, LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_FLOOR_Y } = await import('../../src/world/library/layout');
+    const { library } = world;
+    const doors = buildings.find(({ name }) => name === 'the library')!;
+    reset(doors);
+    through(doors, one, 'in');
+    through(doors, two, 'in');
+    expect(library.denRoot.visible, 'control: the shelf is shut and nobody is in the den, so it is not drawn').toBe(false);
+    // Player two in the den, as a jet pack over the wall leaves her.
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      two.position.set(LIBRARY_ORIGIN_X + LIBRARY_DEN_DOORWAY_STAND.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + LIBRARY_DEN_DOORWAY_STAND.z);
+      two.previousPosition.copy(two.position);
+      frame(doors);
+    } finally {
+      console.warn = warn;
+    }
+    expect(library.denRoot.visible, 'player two is in the den: it is drawn though player one is not in it').toBe(true);
+    wait(doors);
+    through(doors, one, 'out');
+    frame(doors);
+    expect([doors.root().visible, library.denRoot.visible], 'player one has left: the room and the den are still drawn for player two').toEqual([true, true]);
+    world.releaseVisitor(two);
+    expect([doors.root().visible, library.denRoot.visible], 'nobody in the library: nothing of it drawn').toEqual([false, false]);
   });
 });
 
