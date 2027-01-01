@@ -286,6 +286,8 @@ export class Together {
     _focus.copy(shared.focusPoint);
     const scale = metresPerPixel(shared.zoom, width, height);
     const claimed = shared.claimed;
+    // No child in the shared picture is further from where it looks than its corner is, and the follow's own slack.
+    const reach = (Math.hypot(width, height) / 2) * scale + LOST; // flat-ok: screen pixels
     this.mode = 'split';
     this.views.arrange(false, false);
     let any = false;
@@ -297,7 +299,10 @@ export class Together {
         this.owed = true;
         continue;
       }
-      if ((i === 0 ? spaceA : spaceB) !== this.spaces[i]) {
+      // Gone through a door; or the shared camera has: it went with the other child (the castle's slide takes
+      // her from the roof to the park behind her iris), and this one was left out of its picture. Her half would
+      // be cut from a picture of somewhere she is not, and be blank until its camera had come all the way back.
+      if ((i === 0 ? spaceA : spaceB) !== this.spaces[i] || _focus.distanceTo(session.player.position) > reach) {
         camera.snapToPlayer(session.player.position);
         camera.snapZoomTarget(this.own[i]!);
         continue;
