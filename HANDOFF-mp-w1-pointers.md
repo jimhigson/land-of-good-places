@@ -32,6 +32,29 @@ here. Not pushed, no pull request: the integrator merges it.
   say where player one's rectangle is when the mouse is over player two's.
   Without `viewOf`, a mouse outside player one's view points at nothing.
 
+- **A pinch zooms from where the pair came to rest**, so the spread it took
+  to recognise it is not lost (it was a quarter of a child's pinch). Not when
+  one finger was already looking around: that gap has panned the park.
+
+## Seen in a real browser (headless Chromium, software GL, dev server)
+
+Real mouse and CDP touch events at `/spawn?pos=0,0&seed=5`, counted at the
+callbacks, this branch against the original `PointerControls.ts`:
+
+| gesture | original | this branch |
+|---|---|---|
+| mouse click | 1 tap | 1 tap, same place |
+| one finger tap | 1 tap | 1 tap, same place |
+| thumb resting, then a tap | nothing | 1 tap |
+| thumb resting, then a drag | 10 zooms | 9 look-arounds |
+| two fingers spread | 20 zooms | 16 zooms |
+| two fingers tap at once | nothing | 2 taps |
+
+`check:walking`'s tap-to-move fails in this container **with the original
+code too**: it clicks 5 s after `window.game` exists and the loading card is
+still over the canvas for two minutes under software GL. It says nothing
+either way about this branch here.
+
 ## Known limits
 
 - A resting thumb that slips more than 6 px after the second finger lands
