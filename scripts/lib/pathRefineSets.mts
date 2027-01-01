@@ -7,5 +7,5 @@ export const SETS: Readonly<Record<string, Params>> = {
   '3-busy-paths': { grass: 3.2, m: 4, n: 8, rounds: 10, shape: 'streets' },
   '4-busy-paths-one-round': { grass: 3.2, m: 4, n: 8, rounds: 1, shape: 'streets' },
   '5-busy-paths-as-walked': { grass: 3.2, m: 4, n: 8, rounds: 10, shape: 'feet' },
-  '6-more-short-cuts': { grass: 1.8, m: 10, n: 12, rounds: 10, shape: 'streets' },
+  '6-more-short-cuts': { grass: 2.2, m: 8, n: 10, rounds: 10, shape: 'streets' },
 };

@@ -20,6 +20,7 @@ import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
 import { PATH_KERB_OVERHANG, PLAYER_RADIUS } from '../../src/core/constants.ts';
 import { NavGrid, WALKER_PRICES, type RoutePrices } from '../../src/world/NavGrid.ts';
 import { steepestAlong } from '../../src/world/gentleGround.ts';
+import { PARK_LAYOUT } from '../../src/world/parkLayout.ts';
 import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from '../../src/world/entrance/layout.ts';
 import { setPathGraph, planPart } from '../../src/world/parkPlan.ts';
 import { PATH_GRAPH, distanceToPath, layDesireStreets, layPaths, layStationApproaches } from '../../src/world/pathGraph.ts';
@@ -298,7 +299,7 @@ function cutRoute(edge: PathEdge, keep: readonly Stretch[], lines: (route: Route
   });
 }
 
-/** The longest piece, metres, kept for the sake of the path it joins to the rest. */
+/** The longest piece nobody walks, metres, kept for the sake of the path it joins to the rest. */
 const GAP = 8;
 
 /** Lifts every stretch walked fewer than `n` times, the least walked first, that no place is cut off without. */
@@ -356,7 +357,7 @@ function lift(base: Base, edges: readonly PathEdge[], now: Census, places: reado
           const other = far(g.line[0]!, end) > far(g.line[g.line.length - 1]!, end) ? g.line[0]! : g.line[g.line.length - 1]!;
           return kept.some((k) => k.edge !== s.edge && touches(other, k.line));
         };
-        const next = [...gone].filter((g) => g.own < GAP && touches(end, g.line) && closes(g)).sort((a, b) => b.walks - a.walks || a.own - b.own)[0];
+        const next = [...gone].filter((g) => (g.walks > 0 || g.own < GAP) && touches(end, g.line) && closes(g)).sort((a, b) => b.walks - a.walks || a.own - b.own)[0];
         if (next) again = gone.delete(next);
       }
       if (again) break;
@@ -473,28 +474,31 @@ const CORNER = 3;
 /** How far either end of a new path may slide from where the walks left the paving. */
 const SLIDE = 7;
 
-/** …and round the fountain, where the next way in is a quarter of the way round. */
-const PLAZA_SLIDE = 12;
 const inPlaza = (p: Spot): boolean => Math.hypot(p[0] - PLAZA.x, p[1] - PLAZA.z) <= PLAZA.radius + 0.5;
+/** Straight out from the fountain to the ring round it, the way the park's paths go: the nearest to `p` first. */
+function spokes(p: Spot): Spot[][] {
+  const ring = PATH_GRAPH.edges.find((e) => e.route.closed);
+  if (!ring) return [];
+  const reach = far([PLAZA.x, PLAZA.z], lineOf(ring.route)[0]!);
+  const at = ([dx, dz]: readonly [number, number], r: number): Spot => [PLAZA.x + dx * r, PLAZA.z + dz * r];
+  return ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+    .map((way): Spot[] => [at(way, PLAZA.radius - 1), at(way, reach)])
+    .filter(([inner]) => far(p, inner!) < PLAZA.radius * Math.SQRT2)
+    .sort((a, b) => far(p, a[0]!) - far(p, b[0]!));
+}
+/** Inside an attraction that is open to walk through: no place for a path. */
+const insideOne = (x: number, z: number): boolean => [...PARK_LAYOUT.entries.values()].some((e) => Math.hypot(x - e.x, z - e.z) < e.boundingRadius / 2);
 /** A path that steps aside by less than this, and goes on, looks like a mistake. */
 const STEP_ASIDE = 6;
 
 /** Every spot within {@link SLIDE} where a new path could join the paving, and how far off each is. */
-function junctionsNear(p: Spot, slide: number): { at: Spot; off: number }[] {
+function junctionsNear(p: Spot): { at: Spot; off: number }[] {
   const found: { at: Spot; off: number }[] = [];
-  // Out of the round place the fountain is in, a path goes the way the park's paths go.
-  if (inPlaza(p)) {
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const at: Spot = [PLAZA.x + dx * (PLAZA.radius - 1), PLAZA.z + dz * (PLAZA.radius - 1)];
-      if (far(p, at) < slide) found.push({ at, off: far(p, at) });
-    }
-    return found;
-  }
   for (const edge of PATH_GRAPH.edges) {
     if (!edge.paved) continue;
     for (const at of lineOf(edge.route)) {
       const off = far(p, at);
-      if (off < slide && !pointStandsOnABridgeRamp(at[0], at[1], CLEAR_OF_BRIDGE)) found.push({ at, off });
+      if (off < SLIDE && !pointStandsOnABridgeRamp(at[0], at[1], CLEAR_OF_BRIDGE)) found.push({ at, off });
     }
   }
   found.sort((a, b) => a.off - b.off);
@@ -547,6 +551,7 @@ function add(view: WalkView, base: Base, edges: readonly PathEdge[], lines: read
       if (!drawnCurveOf(route)) return no('no length');
       const line = drawnLine(route);
       if (steepestAlong(line).grade > LEVELLED) return no('too steep');
+      if (line.some(([x, z]) => insideOne(x, z))) return no('through an attraction');
       const under = streetUnderASolid(view.physics, route, givesWay);
       if (under) return no(`under ${under}`);
       // Worth it only if the walk round by the paving is longer by more than a path is wide, or a good many walks are each a little shorter.
@@ -567,12 +572,14 @@ function add(view: WalkView, base: Base, edges: readonly PathEdge[], lines: read
     // Comes back where it left: no grass between the two ends to pave.
     if (far(from, to) < 2) continue;
     if (params.shape === 'streets') {
-      const plaza = inPlaza(of.from) || inPlaza(of.to);
-      const slide = plaza ? PLAZA_SLIDE : SLIDE;
-      if (!plaza) edge = layDesireStreet(PATH_GRAPH, from, to, name, clear);
-      if (!edge) {
+      const plaza = [of.from, of.to].find(inPlaza);
+      if (plaza) {
+        const spoke = spokes(plaza).map((points) => routeOf(points)).find((one) => clear(one, 4 * SLIVER));
+        if (spoke) edge = laid(spoke);
+      } else edge = layDesireStreet(PATH_GRAPH, from, to, name, clear);
+      if (!edge && !plaza) {
         // Either end may slide along the path it joins, so that the way between can be a plain one.
-        const ways = junctionsNear(of.from, slide).flatMap((a) => junctionsNear(of.to, slide).flatMap((b) => squareWays(a.at, level(a.at, b.at)).map((points) => ({ points, cost: lengthOf(points) + a.off + b.off + points.length * CORNER }))));
+        const ways = junctionsNear(of.from).flatMap((a) => junctionsNear(of.to).flatMap((b) => squareWays(a.at, level(a.at, b.at)).map((points) => ({ points, cost: lengthOf(points) + a.off + b.off + points.length * CORNER }))));
         ways.sort((p, q) => p.cost - q.cost);
         const open = (points: readonly Spot[]): boolean => points.every((p, i) => i === 0 || wide.lineIsOpen(points[i - 1]!, p));
         const plain = ways.filter((way) => open(way.points)).slice(0, 60);
@@ -584,7 +591,7 @@ function add(view: WalkView, base: Base, edges: readonly PathEdge[], lines: read
       }
     }
     // As she walks: as wide as the path, round whatever it would not fit past, or else the very line of it.
-    if (!edge) {
+    if (!edge && !(params.shape === 'streets' && (inPlaza(of.from) || inPlaza(of.to)))) {
       const round = walk(view, wide.grid, from[0], from[1], to[0], to[1]);
       const lines = [...(round.reachedGoal ? [round.path] : []), of.line].map((line) => [from, ...straightened(line, 0.8).slice(1, -1), to]);
       const route = [NEW_WIDTH, NARROW].flatMap((width) => lines.map((line) => routeOf(line, width))).find((one) => clear(one, 4 * SLIVER));
