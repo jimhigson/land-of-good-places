@@ -1,0 +1,42 @@
+/* Two players: who stopped the park (`game/menus/PauseCard.ts`). Over both
+   halves, in the middle of the screen, trimmed in the colour of the child
+   whose pause button it was. Never built with one player. */
+
+.pause-card {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  z-index: 45;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: min(90vw, 36rem);
+  padding: 1rem 1.5rem;
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  color: var(--lgp-ink);
+  background: var(--lgp-cream);
+  border: 0.3125rem solid var(--pause-colour, #fff);
+  border-radius: 1.5rem;
+  box-shadow: var(--lgp-shadow);
+  pointer-events: none;
+  user-select: none;
+}
+
+.pause-card[hidden] {
+  display: none;
+}
+
+.pause-card .emoji {
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+}
+
+.pause-card__hint {
+  display: block;
+  font-size: var(--lgp-text-min);
+  font-weight: 700;
+  opacity: 0.8;
+}

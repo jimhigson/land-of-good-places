@@ -184,6 +184,11 @@ export class PlayerHalves {
     this.arrows.update(this.covered);
   }
 
+  /** A second child's own row of buttons and purse, or null: player one's are the game's. */
+  hudOf(index: number): Hud | null {
+    return this.halves[index]?.hud ?? null;
+  }
+
   /** The iris over player `index`'s half, for whoever must know it is there (a check, a developer's console). */
   irisOf(index: number): Transitions | null {
     return this.halves[index]?.iris ?? null;

@@ -99,3 +99,15 @@
     height: 4.5rem;
   }
 }
+
+/* ---- her own selfie ----------------------------------------------------- */
+
+/* The photo is sized by her half, not by the window it is half of. */
+.player-pane .selfie-photo img {
+  width: min(80cqw, 60rem, calc((100cqh - 14rem) * var(--photo-shape)));
+}
+
+.player-pane .selfie-print {
+  padding: calc(1rem + var(--pane-safe-top)) calc(1rem + var(--pane-safe-right)) calc(1rem + var(--pane-safe-bottom))
+    calc(1rem + var(--pane-safe-left));
+}

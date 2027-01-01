@@ -44,6 +44,12 @@ export interface RenderHost {
   pictureTall(): number | null;
   /** How much of the screen a selfie's picture has, as shares of its width and height, or null for all of it. */
   between(): { readonly wide: number; readonly tall: number } | null;
+  /**
+   * With more than one picture on the screen: how much of picture `index`
+   * its child's own selfie has, as {@link between} is for the whole screen.
+   * Absent or null: all of it.
+   */
+  betweenOf?(index: number): { readonly wide: number; readonly tall: number } | null;
   /** Something covers the canvas from edge to edge: it keeps its last picture. */
   covered(): boolean;
   /** The item culler, once it has loaded. */

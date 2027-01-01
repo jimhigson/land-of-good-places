@@ -1,6 +1,6 @@
 import type { RideKind } from '../selfie/rideSeat';
 import type { Secret } from './secrets';
-import { gameStore } from './store';
+import { gameStore, type CharacterStore } from './store';
 
 /**
  * What there must be for a photo to be this one:
@@ -47,21 +47,21 @@ export const SELFIES: readonly SelfieCard[] = [
   { id: 'secret.sparklySelfie', name: 'With fireworks', icon: 'firework', needs: { seen: ['fireworks:sparks'], share: 0.004 } },
 ];
 
-const has = (id: string): boolean => gameStore.get().collection[id]?.discovered === true;
+const has = (id: string, store: CharacterStore = gameStore): boolean => store.get().collection[id]?.discovered === true;
 
 /** What of the park to look for in a photo: only what she has none with yet. */
-export function selfiesToLookFor(): readonly { readonly id: string; readonly seen: readonly string[]; readonly share: number }[] {
-  return SELFIES.flatMap(({ id, needs }) => ('seen' in needs && !has(id) ? [{ id, ...needs }] : []));
+export function selfiesToLookFor(store: CharacterStore = gameStore): readonly { readonly id: string; readonly seen: readonly string[]; readonly share: number }[] {
+  return SELFIES.flatMap(({ id, needs }) => ('seen' in needs && !has(id, store) ? [{ id, ...needs }] : []));
 }
 
 /** What stands still in the park that she may want in the picture, by name in the scene. */
 export const SIGHTS: readonly string[] = SELFIES.flatMap(({ needs }) => ('seen' in needs && needs.sight ? needs.seen : []));
 
-/** There is a photo of her: into the book with every one it is, the first time. */
-export function selfieTaken(photo: { readonly on: RideKind | null; readonly being: readonly SelfieBeing[]; readonly seen: readonly string[] }): void {
+/** There is a photo of her: into the book with every one it is, the first time. `store`: whose book, player one's without it. */
+export function selfieTaken(photo: { readonly on: RideKind | null; readonly being: readonly SelfieBeing[]; readonly seen: readonly string[] }, store: CharacterStore = gameStore): void {
   for (const { id, name, needs } of SELFIES) {
     const is = 'seen' in needs ? photo.seen.includes(id) : 'on' in needs ? photo.on === needs.on : photo.being.includes(needs.being);
-    if (is && !has(id)) gameStore.collect(id, name, 'selfie', 'shelf');
+    if (is && !has(id, store)) store.collect(id, name, 'selfie', 'shelf');
   }
 }
 

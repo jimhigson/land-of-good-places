@@ -1,0 +1,207 @@
+import type { PerspectiveCamera } from 'three';
+import { Controls, type ControlOwner } from '../../core/input/Controls';
+import { Screens } from '../../core/input/Screens';
+import type { Selfie } from '../../selfie/Selfie';
+import { gameStore } from '../../state';
+import type { Hud } from '../../ui/Hud';
+import type { World } from '../../world/World';
+import type { PlayerSession } from '../session/PlayerSession';
+import type { PlayerSessions } from '../session/PlayerSessions';
+import { takeChildSelfie } from './childSelfie';
+import { PauseCard } from './PauseCard';
+import { realPause } from './realPause';
+
+/** What of the game the children's own menus are made in. `Game` is one. */
+export interface MenusHost {
+  readonly world: World;
+  readonly sessions: PlayerSessions;
+}
+
+/** What `Game` alone can do for them. */
+export interface MenusParts {
+  /** The page's root: what is for both children (who paused) goes here. */
+  readonly page: HTMLElement;
+  /** The park drawn once through `camera`, as picture `index` of the screen is (`ParkRender.picture`). */
+  picture(camera: PerspectiveCamera, width: number, height: number, exposure: number, sameShadows: boolean | undefined, index: number): HTMLCanvasElement;
+  /** A second child's own purse row (`hud/PlayerHalves.ts`): her selfie button goes in it. */
+  hudOf(index: number): Hud | null;
+}
+
+/**
+ * **The game's own menus and tools, for a child who is not player one, in
+ * her own half**: her selfie (P, LB), and the real pause from her own pause
+ * button (Escape, RB). Jim, 1 Jan 2027: *"both players should be able to do
+ * everything in their split"*, and a menu one child opens never stops the
+ * other: only the real pause stops both.
+ *
+ * Player one's are the game's own, where they always were (`Game.takeSelfie`,
+ * `parkControls`, the Cute-o-dex, the map); what changes for her with a
+ * second child is said where each is. **Built only with two players**: with
+ * one none of this exists and nothing here runs.
+ *
+ * Her controls are her own (`PlayerSession.input`), so the keyboard's
+ * shortcuts are the keyboard's child's alone, and each pad's Select, Start,
+ * RB and LB are its own child's, with nothing decided here.
+ */
+export class PlayerMenus {
+  private readonly host: MenusHost;
+  private readonly children: ChildMenus[] = [];
+  private readonly pauseCard: PauseCard;
+
+  constructor(host: MenusHost, parts: MenusParts) {
+    this.host = host;
+    this.pauseCard = new PauseCard(parts.page);
+    const { all } = host.sessions;
+    for (let i = 1; i < all.length; i += 1) this.children.push(new ChildMenus(all[i]!, host, parts));
+  }
+
+  /**
+   * Once a frame, straight after every child's controls are read and before
+   * anybody walks: each child's menus take her controls, or leave them to
+   * the park.
+   */
+  control(dt: number): void {
+    // Whoever has a selfie up says so again this frame (`LabelManager.hushed`).
+    const { hushed } = this.host.world.labels;
+    for (let i = 0; i < hushed.length; i += 1) hushed[i] = false;
+    for (const child of this.children) child.control(dt);
+  }
+
+  /** Once a frame, after everything in the park has moved and before it is drawn. */
+  update(dt: number): void {
+    for (const child of this.children) child.update(dt);
+    const by = realPause.holder;
+    this.pauseCard.show(by, by < 0 ? '' : (this.host.sessions.at(by)?.store.get().player.name ?? ''));
+  }
+
+  /** How much of picture `index` its child's own selfie has, between the black bands; null for all of it. */
+  betweenOf(index: number): { readonly wide: number; readonly tall: number } | null {
+    return this.children[index - 1]?.selfie?.between ?? null;
+  }
+
+  /** The menus of player `index` (1 is the second child), for a check or a developer's console. */
+  of(index: number): ChildMenus | null {
+    return this.children[index - 1] ?? null;
+  }
+
+  dispose(): void {
+    for (const child of this.children) child.dispose();
+    this.pauseCard.dispose();
+  }
+}
+
+/** One child's own menus: see {@link PlayerMenus}. */
+export class ChildMenus {
+  /** Her own screens of buttons (a photo's Save and Skip), worked by her controls. The page's one focus stays the game's own. */
+  readonly screens = new Screens({ focus: false });
+  /** Her selfie while one is being taken, or null. */
+  selfie: Selfie | null = null;
+  private readonly session: PlayerSession;
+  private readonly host: MenusHost;
+  private readonly parts: MenusParts;
+  private readonly controls: Controls;
+  /** Her selfie's camera is being fetched. */
+  private fetching = false;
+  /** Gives her use button back to the park: taken while her selfie has it. */
+  private giveBack: (() => void) | null = null;
+  private selfieShown = true;
+
+  constructor(session: PlayerSession, host: MenusHost, parts: MenusParts) {
+    this.session = session;
+    this.host = host;
+    this.parts = parts;
+    const owners: ControlOwner[] = [
+      this.screens.owner(true),
+      // The phone held up. The press that takes one out is the park's: `parkKeys`.
+      { name: 'selfie', control: () => this.selfie?.control() ?? false },
+      this.screens.owner(false),
+    ];
+    this.controls = new Controls(owners);
+    // Her own selfie button, in her own row: the only way to one for a child who plays by touch.
+    parts.hudOf(session.index)?.mountSelfiePill(() => this.takeSelfie());
+  }
+
+  control(dt: number): void {
+    const { input } = this.session;
+    // Everybody back where the park has them, before it looks (`Selfie.pose`).
+    this.selfie?.unpose();
+    // The park stands still for everybody: her pause button carries on, and nothing else of hers is for anything.
+    if (gameStore.get().paused) {
+      if (input.justPressed('menu')) realPause.toggle(this.session.index);
+      return;
+    }
+    if (this.controls.give(input, dt)) this.parkKeys();
+    // The phone is up: a press is for nothing else.
+    if (this.selfie) input.takeAnyPress();
+  }
+
+  update(dt: number): void {
+    const { session } = this;
+    if (this.selfie) {
+      // Nobody's name is in her photo's way, in her own picture.
+      this.host.world.labels.hushed[session.index] = true;
+      this.selfie.update(dt);
+    }
+    const may = this.selfieMayStart();
+    if (may !== this.selfieShown) {
+      this.selfieShown = may;
+      this.parts.hudOf(session.index)?.setSelfieAvailable(may);
+    }
+  }
+
+  /** Takes a selfie of her, in her own half. False if anything has her or her part of the screen. */
+  takeSelfie(): boolean {
+    if (!this.selfieMayStart()) return false;
+    this.fetching = true;
+    const { session } = this;
+    const others = this.host.sessions.all;
+    void takeChildSelfie(session, { world: this.host.world, others, picture: this.parts.picture, screens: this.screens }, () => this.selfieMayStart(true), () => this.selfieOver()).then((selfie) => {
+      this.fetching = false;
+      if (!selfie) return;
+      this.selfie = selfie;
+      // Her use button takes the photo, and then works its Save and Skip; nothing in the park is offered to her meanwhile.
+      this.giveBack = session.screen.takeControls({
+        press: () => {
+          if (this.screens.anyOpen) this.screens.press();
+          else this.selfie?.shoot();
+        },
+      });
+    });
+    return true;
+  }
+
+  dispose(): void {
+    this.selfie?.end();
+  }
+
+  private selfieOver(): void {
+    this.selfie = null;
+    this.giveBack?.();
+    this.giveBack = null;
+  }
+
+  /** Her own feet, her own picture, and nothing of hers over it. `fetched`: asked again once the camera has come. */
+  private selfieMayStart(fetched = false): boolean {
+    const { session } = this;
+    const { arrival } = this.host.world.entrance;
+    return !(
+      this.selfie ||
+      (this.fetching && !fetched) ||
+      gameStore.get().paused ||
+      session.player.riding ||
+      session.wiping ||
+      session.unseen ||
+      session.screen.claim ||
+      session.screen.controlsTaken ||
+      (arrival && !arrival.finished)
+    );
+  }
+
+  /** The park's own buttons, on a frame the park has her controls: the selfie and the pause. */
+  private parkKeys(): void {
+    const { input } = this.session;
+    if (input.justPressed('photo') && this.takeSelfie()) return;
+    // The real pause. Not from a ride's seat, whose way out that button is.
+    if (input.justPressed('menu') && !this.session.player.riding && !this.session.screen.claim) realPause.toggle(this.session.index);
+  }
+}

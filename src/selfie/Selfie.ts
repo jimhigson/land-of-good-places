@@ -7,7 +7,8 @@ import { besideLine } from '../core/besideLine';
 import { KID_HEAD_HEIGHT } from '../art/models/kid';
 import { SWINGS, type Ball, type Swing } from './clearSwing';
 import type { PlayerControls, VirtualButtons } from '../core/input/PlayerControls';
-import { selfiesToLookFor } from '../state';
+import { selfiesToLookFor, type CharacterStore } from '../state';
+import type { Screens } from '../core/input/Screens';
 import { besideHer, sightsNear, whatShows } from './inPhoto';
 import type { ParadeMember } from '../entities/parade/ParadeMember';
 import type { Physics } from '../physics/Physics';
@@ -172,6 +173,10 @@ export interface SelfieHost {
   taken(seen: readonly string[]): void;
   /** Everything is as it was. */
   finished(): void;
+  /** Whose book the photo goes in: player one's without it (`state/selfies.ts`). */
+  readonly store?: CharacterStore;
+  /** What works the photo's Save and Skip: the game's one set of screens without it; a second child's own with it. */
+  readonly screens?: Screens;
 }
 
 /** Somewhere the photo can be taken from: turned `turn` degrees from the way she faces, `reach` from her face. */
@@ -788,7 +793,7 @@ export class Selfie {
     const look = (sameShadows = false): HTMLCanvasElement => this.light.without(() => this.host.picture(this.lens, SMALL, SMALL / PHOTO_ASPECT, 1, sameShadows));
     const small = look();
     const { flash, exposure } = photoLight(faceLight(small), new Color(this.host.skin()), this.host.night());
-    const seen = whatShows(sceneOf(this.host.player.group), small, () => look(true), selfiesToLookFor());
+    const seen = whatShows(sceneOf(this.host.player.group), small, () => look(true), selfiesToLookFor(this.host.store));
     const photo = (): HTMLCanvasElement => this.host.picture(this.lens, PHOTO_WIDTH, PHOTO_HEIGHT, exposure);
     if (flash) this.light.fire();
     this.shine(0);
@@ -807,7 +812,7 @@ export class Selfie {
         this.host.taken(seen);
         const show = (): void => {
           this.making = false;
-          this.print = new PhotoPrint(this.host.ui, file, () => this.goHome());
+          this.print = new PhotoPrint(this.host.ui, file, () => this.goHome(), this.host.screens);
         };
         if (this.light.left > 0) this.waiting = show;
         else show();
