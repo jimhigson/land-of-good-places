@@ -126,17 +126,20 @@
   right: calc(0.75rem + var(--pane-safe-right));
 }
 
-/* ---- her crosses, clear of the page's pause button ------------------------
+/* ---- her crosses, clear of the pause button in her corner -----------------
 
-   The pause button (`.park-pause`, style.css: 3.5rem wide, 0.875rem in) is
-   the whole page's, in the page's top right corner: the only thing that
-   stops both children. A pane that reaches that corner keeps its own crosses
-   (a curtain game's `.mg-quit`, a stall's `.keychain-view-close`) to the left
-   of it: under them it could not be pressed, and a press meant for it ended
-   the other child's game. The 1rem between them is the cross's own wider
-   corner for a thumb (`.leave-x::before`). */
-.player-pane[data-edge-top='true'][data-edge-right='true'] .leave-x,
-.player-pane[data-edge-top='true'][data-edge-right='true'] .keychain-view-close {
+   The pause button (`.park-pause`, 3.5rem wide, 0.875rem in) is the only
+   thing that stops both children. Each child's is in the top right corner
+   of her own part of the screen: player one's is the page's, moved there
+   (`--own-corner-*`, style.css); another child's is her pane's own, above,
+   and only with the glass. A pane with one in its corner (`data-pause`,
+   `game/hud/PlayerHalves.ts`) keeps its own crosses (a curtain game's
+   `.mg-quit`, a stall's `.keychain-view-close`) to the left of it: under
+   them it could not be pressed, and a press meant for the cross stopped the
+   park instead. The 1rem between them is the cross's own wider corner for a
+   thumb (`.leave-x::before`). */
+.player-pane[data-pause='true'] .leave-x.mg-quit,
+.player-pane[data-pause='true'] .keychain-view-close {
   right: calc(5.375rem + var(--pane-safe-right));
 }
 

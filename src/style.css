@@ -1746,11 +1746,11 @@ kbd {
   pointer-events: auto;
 }
 
-/* Two playing, in the half that has the screen's own top right corner: the
-   park's pause button (`.park-pause`) is in that corner for the child with
-   the mouse, so a child's own way out of her claw game or her star show sits
-   under it, never on it. (Feeding time's is in `feedingHud.css`.) */
-.player-pane[data-edge-top='true'][data-edge-right='true'] :is(.claw-close, .star-show-close) {
+/* Two playing, in a half with a pause button in its top right corner
+   (`data-pause`: player one's always, another child's with the glass; see
+   `ui/playerPane.css`): her own way out of her claw game or her star show
+   sits under it, never on it. (Feeding time's is in `feedingHud.css`.) */
+.player-pane[data-pause='true'] :is(.claw-close, .star-show-close) {
   top: calc(5rem + var(--pane-safe-top));
 }
 

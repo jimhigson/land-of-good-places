@@ -118,10 +118,9 @@
   right: calc(1rem + env(safe-area-inset-right));
 }
 
-/* Two playing, in the half that has the screen's own top right corner: the
-   park's pause button (`.park-pause`, style.css) is in that corner for the
-   child with the mouse, so her way out sits under it, never on it. */
-.player-pane[data-edge-top='true'][data-edge-right='true'] .fish-time-close {
+/* Two playing, in a half with a pause button in its top right corner
+   (`data-pause`, `ui/playerPane.css`): her way out sits under it, never on it. */
+.player-pane[data-pause='true'] .fish-time-close {
   top: calc(5rem + var(--pane-safe-top));
 }
 

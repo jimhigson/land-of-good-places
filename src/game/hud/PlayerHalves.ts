@@ -127,6 +127,9 @@ export class PlayerHalves {
       const extent = { right: 0, bottom: 0, width: 0 };
       const measure = (): ControlsExtent => extent;
       let controls: ScreenControls | null = null;
+      // Whose corner has a pause button in it: player one's always (the page's, moved to her corner below), another
+      // child's only with the glass. What is opened in her pane keeps its own cross clear of it (`ui/playerPane.css`).
+      pane.dataset.pause = String(first || fingersAreHers(session.devices));
       if (first) host.screenControls.moveHop(pane, measure);
       else {
         // Her own way out of a ride and her own pause, in her own top corner.
