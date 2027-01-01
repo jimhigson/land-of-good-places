@@ -9,16 +9,14 @@
  * move a knot, join two that leave one place side by side) and each is kept only
  * if the total drops, until none does.
  */
-import { NPC_WALK_SPEED } from '../../src/entities/npc/NpcCharacter.ts';
-import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
-import { MAX_LEVEL_GAP, NAV_CELL, WALKER_PRICES } from '../../src/world/NavGrid.ts';
-import { PLAZA, type PathEdge } from '../../src/world/paths.ts';
-import { distanceToRailCorridor } from '../../src/world/train/plan.ts';
-import { steepestAlong } from '../../src/world/gentleGround.ts';
-import { far, lengthOf, lineOf, nearestOn, straightened, type Place, type Spot } from './pathRefine.mts';
-import { along, edgeOf } from './pathRule.mts';
-import { junctionsOf, searchFrom, type Ground } from './pathHeat.mts';
-import { PATH_GRAPH } from '../../src/world/pathGraph.ts';
+import { NPC_WALK_SPEED } from '../../../src/entities/npc/NpcCharacter';
+import { MAX_LEVEL_GAP, NAV_CELL, WALKER_PRICES } from '../../../src/world/NavGrid';
+import { PLAZA, type PathEdge } from '../../../src/world/paths';
+import { distanceToRailCorridor } from '../../../src/world/train/plan';
+import { steepestAlong } from '../../../src/world/gentleGround';
+import { RING_RADIUS } from '../../../src/world/parkLayout';
+import { far, lengthOf, lineOf, pathOf, type Place, type Spot } from './lines';
+import { searchFrom, type Ground } from './walks';
 
 /** Nobody is slower on grass: they dislike it, and a metre of it counts as this many of paving, as it does when they choose their way. */
 export const GRASS = WALKER_PRICES.grass;
@@ -50,13 +48,6 @@ export interface Scored { readonly total: number; readonly rank: number; readonl
 const ROUND = 24;
 const RING = 32;
 export const RIM = ROUND + RING;
-/** The ring road's own circle, as it is drawn. */
-export const RING_RADIUS = (() => {
-  const ring = PATH_GRAPH.edges.find((e) => e.route.closed)!;
-  const off = ring.route.points.map(([x, z]) => far([x, z], [PLAZA.x, PLAZA.z]));
-  if (Math.max(...off) - Math.min(...off) > 0.1) throw new Error('the ring road is not a circle round the plaza');
-  return off[0]!;
-})();
 export const onRing = (p: Spot): boolean => Math.abs(far(p, [PLAZA.x, PLAZA.z]) - RING_RADIUS) < 0.15;
 export const ringPoints = (): Spot[] => Array.from({ length: RING }, (_, i): Spot => [PLAZA.x + Math.cos((i * 2 * Math.PI) / RING) * RING_RADIUS, PLAZA.z + Math.sin((i * 2 * Math.PI) / RING) * RING_RADIUS]);
 /** Metres round the ring from one point of it to another. */
@@ -145,7 +136,7 @@ export class Costing {
       if (this.places.some((k) => far([k.x, k.z], at) < 2.5)) continue;
       if (distanceToRailCorridor(at[0], at[1]) < 1) return false;
       if (this.open[c] !== Infinity && this.fixed.some((k, j) => j >= this.places.length + RIM && far(k.at, at) < 2.5)) continue;
-      if (this.open[c] === Infinity || this.ground.tight[c] || GARDEN_PLAY_BOUNDARY.distanceToEdge(at[0], at[1]) < 1.3) return false;
+      if (this.open[c] === Infinity || this.ground.tight[c]) return false;
     }
     const key = [...p, ...q].map((v) => v.toFixed(1)).join();
     let ok = this.slopes.get(key);
@@ -361,41 +352,17 @@ export function netOf(costing: Costing, lines: readonly (readonly Spot[])[], old
   return neat({ knots, links }, costing.fixed.length);
 }
 
-/** Today's paths as a net: cut where they meet, and a line laid over another once. */
-export function netOfPaths(costing: Costing, edges: readonly PathEdge[], say: (s: string) => void): Net {
-  const meets = junctionsOf(edges);
-  const lines: Spot[][] = [];
-  for (const edge of edges) {
-    if (!edge.paved) continue;
-    const line = along(lineOf(edge.route), 0.5);
-    const cuts = new Map<number, Spot>([[0, line[0]!], [line.length - 1, line[line.length - 1]!]]);
-    for (const m of [...meets, ...costing.fixed.map((k) => k.at)]) {
-      let best = { i: -1, off: 1 };
-      line.forEach((p, i) => { const off = far(p, m); if (off < best.off) best = { i, off }; });
-      if (best.i >= 0) cuts.set(best.i, m);
-    }
-    const at = [...cuts.keys()].sort((a, b) => a - b);
-    for (let k = 1; k < at.length; k += 1) {
-      const piece = [cuts.get(at[k - 1]!)!, ...line.slice(at[k - 1]! + 1, at[k]), cuts.get(at[k]!)!];
-      const laid = lines.length ? piece.filter((p) => nearestOn(lines, p).off < 0.9).length : 0;
-      if (laid < piece.length * 0.8) lines.push(straightened(piece, 0.3));
-    }
-  }
-  return netOf(costing, lines, true, 0.9, say);
-}
-
 const key = (net: Net): string => net.links.map(({ a, b }) => `${Math.min(a, b)}-${Math.max(a, b)}`).sort().join() + net.knots.map((k) => k.at.map((v) => v.toFixed(1)).join()).join();
 
 interface Candidate { readonly a: number; readonly b: number; readonly gain: number; readonly bends?: readonly Spot[] }
 
-/** Small changes, each kept only if the total drops, until none does (or the time is up). */
-export function improve(costing: Costing, start: Net, seconds: number, say: (s: string) => void): { best: Scored; done: boolean; tried: number } {
+/** Small changes, each kept only if the total drops, until none does, or `most` have been tried. */
+export function improve(costing: Costing, start: Net, most: number, say: (s: string) => void): { best: Scored; done: boolean; tried: number } {
   const F = costing.fixed.length;
   let now = costing.score(neat(start, F));
   const from = now.total;
-  const began = performance.now();
-  const late = (): boolean => performance.now() - began > seconds * 1000;
   let tried = 0;
+  const late = (): boolean => tried > most;
   /** How much dearer a change may be and still be kept: nothing, but when lines are put true at the end. */
   let give = 0;
   const attempt = (net: Net): boolean => {
@@ -653,6 +620,7 @@ export function improve(costing: Costing, start: Net, seconds: number, say: (s: 
   while (!done && !late()) {
     pass += 1;
     const was = key(now.net);
+    const began = now.total;
     addSome();
     footSome();
     removeSome();
@@ -663,7 +631,9 @@ export function improve(costing: Costing, start: Net, seconds: number, say: (s: 
     moveSome();
     squareSome();
     if (key(now.net) === was && !swapSome()) done = !late();
-    say(`  pass ${pass}: total ${now.total.toFixed(0)} s, ${now.metres.toFixed(0)} m of path, ${now.net.links.length} stretches, ${tried} tried, ${((performance.now() - began) / 1000).toFixed(0)} s`);
+    // A whole pass for next to nothing: the rest would be the same.
+    if (pass > 1 && began - now.total < began * 0.002) done = true;
+    say(`  pass ${pass}: total ${now.total.toFixed(0)} s, ${now.metres.toFixed(0)} m of path, ${now.net.links.length} stretches, ${tried} tried`);
   }
   if (costing.diagonalCost > 1) {
     // Anything still a little off x or z is put true, if there is room, even where that costs a few seconds.
@@ -680,12 +650,12 @@ export function improve(costing: Costing, start: Net, seconds: number, say: (s: 
     }
     give = 0;
   }
-  say(`  ${now.wedges} thin wedges; ${from.toFixed(0)} to ${now.total.toFixed(0)}${done ? ', and nothing tried makes it less' : ', out of time'}`);
+  say(`  ${now.wedges} thin wedges; ${from.toFixed(0)} to ${now.total.toFixed(0)}${done ? ', and nothing tried makes it less' : ', as many as it may try'}`);
   return { best: now, done, tried };
 }
 
 /** The net as the park's own paths: lines between the knots where more than two meet, each as wide as fits. */
-export function pathsOf(costing: Costing, net: Net, wide: (line: readonly Spot[]) => number): PathEdge[] {
+export function pathsOf(costing: Costing, net: Net, width: number): PathEdge[] {
   const at = net.knots.map(() => [] as number[]);
   net.links.forEach((l, i) => { at[l.a]!.push(i); at[l.b]!.push(i); });
   const ends = (k: number): boolean => at[k]!.length !== 2 || k < costing.fixed.length;
@@ -703,7 +673,7 @@ export function pathsOf(costing: Costing, net: Net, wide: (line: readonly Spot[]
       l = at[k]!.find((x) => x !== l)!;
       if (done.has(l)) break;
     }
-    out.push(edgeOf(line, wide(line)));
+    out.push(pathOf(`path-${out.length}`, line, width));
   };
   net.knots.forEach((_, k) => { if (ends(k)) for (const l of at[k]!) if (!done.has(l)) walk(k, l); });
   net.links.forEach((l, i) => { if (!done.has(i)) walk(l.a, i); });

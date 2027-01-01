@@ -6,15 +6,11 @@
  * one. When it settles, the middle lines of the hot squares are where paths
  * could go; `pathCost.mts` decides which pay.
  */
-import type { World } from '../../src/world/World.ts';
-import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
-import { PLAZA, type PathEdge } from '../../src/world/paths.ts';
-import { distanceToPath } from '../../src/world/pathGraph.ts';
-import { MAX_LEVEL_GAP, NAV_CELL, WALKER_PRICES } from '../../src/world/NavGrid.ts';
-import { playerGrid, type WalkView } from '../../procgen/world/pavedRoutes.ts';
-import { standingLevel } from '../../procgen/world/floorUnderfoot.ts';
-import { far, insideOne, lengthOf, lineOf, nearestOn, straightened, type Place, type Spot } from './pathRefine.mts';
-import { along, edgeOf, type solidsOf } from './pathRule.mts';
+import { MAIN_LOOP_WIDTH } from '../../../src/core/constants';
+import { MAX_LEVEL_GAP, NAV_CELL, WALKER_PRICES } from '../../../src/world/NavGrid';
+import { RING_RADIUS } from '../../../src/world/parkLayout';
+import { PLAZA } from '../../../src/world/paths';
+import { far, lengthOf, straightened, type Place, type Spot } from './lines';
 
 /** Strength of pull: the heat, in walks, at which grass is half way to being as easy to walk on as paving. */
 export type Pull = number;
@@ -37,41 +33,8 @@ export interface Ground {
   readonly starts: readonly number[];
 }
 const C = NAV_CELL;
-export function groundOf(view: WalkView, places: readonly Place[], solids: ReturnType<typeof solidsOf>, today: readonly (readonly Spot[])[]): Ground {
-  const grid = playerGrid(view, WALKER_PRICES);
-  const half = Math.ceil(GARDEN_PLAY_BOUNDARY.maxRadius / C) + 2;
-  const side = half * 2 + 1;
-  const at = (cell: number): Spot => [((cell % side) - half) * C, (Math.floor(cell / side) - half) * C];
-  const cellOf = (x: number, z: number): number => (Math.round(z / C) + half) * side + Math.round(x / C) + half;
-  const first = new Int32Array(side * side + 1);
-  const cells: number[] = [];
-  const heights: number[] = [];
-  // Where one of today's paths runs there is room for one, however near its walls are.
-  const tight = new Uint8Array(side * side);
-  for (let cell = 0; cell < side * side; cell += 1) {
-    first[cell] = cells.length;
-    const [x, z] = at(cell);
-    if (GARDEN_PLAY_BOUNDARY.distanceToEdge(x, z) < 0.3) continue;
-    for (const y of grid.levelsAt(x, z)) if (grid.isOpenAt(x, z, y)) { cells.push(cell); heights.push(y); }
-    if (cells.length > first[cell]! && (solids(x, z, 1.25) || insideOne(x, z)) && nearestOn(today, [x, z]).off > 0.6) tight[cell] = 1;
-  }
-  first[side * side] = cells.length;
-  const starts = places.map(({ x, z }) => {
-    const y = standingLevel(view, x, z);
-    let best = -1;
-    let off = Infinity;
-    const [cx, cz] = [Math.round(x / C) + half, Math.round(z / C) + half];
-    for (let dz = -6; dz <= 6; dz += 1) for (let dx = -6; dx <= 6; dx += 1) {
-      const cell = (cz + dz) * side + cx + dx;
-      for (let n = first[cell]!; n < first[cell + 1]!; n += 1) {
-        const d = far(at(cell), [x, z]) + 3 * Math.abs(heights[n]! - y);
-        if (d < off) { off = d; best = n; }
-      }
-    }
-    return best;
-  });
-  return { side, first, cell: Int32Array.from(cells), height: Float32Array.from(heights), tight, at, cellOf, starts };
-}
+/** How far a spot is off the paving that is always there: the plaza and the ring road. Less than nothing on it. */
+export const offCircles = (x: number, z: number): number => { const r = far([x, z], [PLAZA.x, PLAZA.z]); return Math.min(r - PLAZA.radius, Math.abs(r - RING_RADIUS) - MAIN_LOOP_WIDTH / 2); };
 
 /** To the 8 squares beside, and for measuring, as a knight moves too: 8 ways alone make a walk up to 8% too long. */
 const WAYS = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1], [1, 2], [2, 1], [-1, 2], [2, -1], [1, -2], [-2, 1], [-1, -2], [-2, -1]] as const;
@@ -176,14 +139,13 @@ function heatOf(ground: Ground, price: Float32Array, askew: Float32Array): { hea
 }
 
 /** Walks again and again until the heat stays where it is. */
-export function settle(ground: Ground, half: Pull, diagonalCost: number, say: (s: string) => void): { first: Uint16Array; last: Uint16Array; times: number; settled: boolean; seconds: number } {
+export function settle(ground: Ground, half: Pull, diagonalCost: number, say: (s: string) => void): { first: Uint16Array; last: Uint16Array; times: number; settled: boolean } {
   const cells = ground.side ** 2;
-  const began = performance.now();
   const ground0 = new Float32Array(cells);
   for (let c = 0; c < cells; c += 1) {
     if (ground.first[c] === ground.first[c + 1]) continue;
     const [x, z] = ground.at(c);
-    const off = distanceToPath(x, z);
+    const off = offCircles(x, z);
     ground0[c] = off < 0 ? (off > -0.5 ? WALKER_PRICES.edge : 1) : WALKER_PRICES.grass * (ground.tight[c] ? TIGHT : 1);
   }
   const price = new Float32Array(cells);
@@ -191,7 +153,7 @@ export function settle(ground: Ground, half: Pull, diagonalCost: number, say: (s
   const askew = new Float32Array(cells);
   const warm = new Float32Array(cells);
   let first: Uint16Array | null = null;
-  let last = new Uint16Array(cells);
+  let last: Uint16Array = new Uint16Array(cells);
   let times = 0;
   let settled = false;
   while (times < MOST && !settled) {
@@ -211,9 +173,9 @@ export function settle(ground: Ground, half: Pull, diagonalCost: number, say: (s
     last = heat;
     // Wear gathers: half the old and half the new, or two ways equally good would take turns.
     for (let c = 0; c < cells; c += 1) warm[c] = times === 1 ? heat[c]! : (warm[c]! + heat[c]!) / 2;
-    if (settled || times === MOST) say(`  walked ${times} times, ${((performance.now() - began) / times / 1000).toFixed(2)} s each: ${((moved / all) * 100).toFixed(1)}% of the heat moved`);
+    if (settled || times === MOST) say(`  walked ${times} times: ${((moved / all) * 100).toFixed(1)}% of the heat moved`);
   }
-  return { first: first!, last, times, settled, seconds: (performance.now() - began) / times / 1000 };
+  return { first: first!, last, times, settled };
 }
 
 /** Thins a shape to lines one cell wide (Zhang and Suen). */
@@ -293,64 +255,18 @@ const STUB = 6;
 /** A hot line ending this near paving or a place reaches it. */
 const REACH = 4.5;
 
-/** Where today's paths cross the railway: the bridges and crossings stay, so a line over one takes its path. */
-export function crossingsOf(world: World, today: readonly PathEdge[], places: readonly Place[]): PathEdge[] {
-  const out: PathEdge[] = [];
-  for (const edge of today) {
-    if (!edge.paved) continue;
-    const line = along(lineOf(edge.route), 0.5);
-    const rail = line.map(([x, z]) => (world.physics.groundBlockers(x, z, 1.6, 3) ?? []).some((c) => /^railway/.test(world.physics.infoOf(c)?.what ?? '')));
-    // Gaps of a few metres are the track between its two fences.
-    for (let i = 0; i < rail.length; i += 1) if (rail[i]) for (let j = i + 1; j < Math.min(rail.length, i + 14); j += 1) if (rail[j]) { rail.fill(true, i, j); break; }
-    for (let i = 0, from = -1; i <= rail.length; i += 1) {
-      if (rail[i] && from < 0) from = i;
-      if (!rail[i] && from >= 0) {
-        const piece = line.slice(Math.max(0, from - 2), Math.min(line.length, i + 2));
-        if (lengthOf(piece) > 5) {
-          // A place on the way over is a place on the path.
-          const cuts = new Map<number, Spot>();
-          for (const { x, z } of places) { let best = { i: -1, off: 1.6 }; piece.forEach((p, k) => { const off = far(p, [x, z]); if (k > 2 && k < piece.length - 3 && off < best.off) best = { i: k, off }; }); if (best.i >= 0) cuts.set(best.i, [x, z]); }
-          const at = [0, ...[...cuts.keys()].sort((p, q) => p - q), piece.length - 1];
-          for (let k = 1; k < at.length; k += 1) out.push(edgeOf([cuts.get(at[k - 1]!) ?? piece[at[k - 1]!]!, cuts.get(at[k]!) ?? piece[at[k]!]!], edge.route.width, `crossing-${out.length}`));
-        }
-        from = -1;
-      }
-    }
-  }
-  return out;
-}
-
 const inPlaza = (p: Spot, more = 0): boolean => far(p, [PLAZA.x, PLAZA.z]) < PLAZA.radius + more;
 
 /** The middle lines of the ground hotter than this that is not paved. */
-export function hotLines(ground: Ground, heat: Uint16Array, threshold: number, paved: readonly PathEdge[], places: readonly Place[]): Spot[][] {
+export function hotLines(ground: Ground, heat: Uint16Array, threshold: number, places: readonly Place[]): Spot[][] {
   const mask = new Uint8Array(heat.length);
   for (let c = ground.side * 3; c < mask.length - ground.side * 3; c += 1) {
     if (heat[c]! < threshold) continue;
     const [x, z] = ground.at(c);
-    if (distanceToPath(x, z) >= 0.3 && !inPlaza([x, z])) mask[c] = 1;
+    if (offCircles(x, z) >= 0.3 && !inPlaza([x, z])) mask[c] = 1;
   }
   close(mask, ground);
-  return linesOf(ridges(mask, ground), paved, places);
-}
-
-/** Where paths meet or end. */
-export function junctionsOf(edges: readonly PathEdge[]): Spot[] {
-  const lines = edges.filter((e) => e.paved).map((e) => lineOf(e.route));
-  const out: Spot[] = [];
-  const put = (p: Spot): void => { if (!out.some((q) => far(p, q) < 1)) out.push(p); };
-  lines.forEach((line, i) => {
-    put(line[0]!);
-    put(line[line.length - 1]!);
-    const others = lines.filter((_, j) => j !== i);
-    let was: string | null = null;
-    for (const p of line) {
-      const with_ = others.flatMap((o, j) => (nearestOn([o], p).off < 0.9 ? [j] : [])).join();
-      if (was !== null && with_ !== was) put(p);
-      was = with_;
-    }
-  });
-  return out;
+  return linesOf(ridges(mask, ground), places);
 }
 
 /** Fills cracks and pinholes narrower than three metres where a child can stand. */
@@ -365,14 +281,13 @@ function close(mask: Uint8Array, ground: Ground): void {
 }
 
 /** Clean lines from ragged ones: knots near each other made one, stubs dropped, ends brought to what they reach. */
-function linesOf({ knots, lines }: { knots: Spot[]; lines: Ridge[] }, paved: readonly PathEdge[], places: readonly Place[]): Spot[][] {
-  const old = paved.filter((e) => e.paved).map((e) => lineOf(e.route));
+function linesOf({ knots, lines }: { knots: Spot[]; lines: Ridge[] }, places: readonly Place[]): Spot[][] {
   const reached = (p: Spot): Spot | null => {
     const place = places.find((q) => far([q.x, q.z], p) < REACH);
     if (place) return [place.x, place.z];
     if (inPlaza(p, 2)) { const d = far(p, [PLAZA.x, PLAZA.z]); return [PLAZA.x + ((p[0] - PLAZA.x) / d) * (PLAZA.radius - 1), PLAZA.z + ((p[1] - PLAZA.z) / d) * (PLAZA.radius - 1)]; }
-    const near = old.length ? nearestOn(old, p) : null;
-    return near && near.off < REACH ? near.at : null;
+    const r = far(p, [PLAZA.x, PLAZA.z]);
+    return Math.abs(r - RING_RADIUS) < REACH ? [PLAZA.x + ((p[0] - PLAZA.x) * RING_RADIUS) / r, PLAZA.z + ((p[1] - PLAZA.z) * RING_RADIUS) / r] : null;
   };
   // Each knot with the knots near it, shortest joins first.
   const group = knots.map((_, i) => i);
@@ -411,18 +326,4 @@ function linesOf({ knots, lines }: { knots: Spot[]; lines: Ridge[] }, paved: rea
     }
   }
   return left.map((r) => straightened([r.line[0]!, ...r.line.slice(1, -1).filter((p) => far(p, r.line[0]!) > 2.5 && far(p, r.line[r.line.length - 1]!) > 2.5), r.line[r.line.length - 1]!], 1)).sort((a, b) => lengthOf(b) - lengthOf(a));
-}
-
-/** Heat a metre to a cell, for the page: the hottest of the cells within. */
-export function coarse(heat: Uint16Array): { x: number; z: number; cell: 1; wide: number; heat: number[] } {
-  const side = Math.sqrt(heat.length);
-  const half = (side - 1) / 2;
-  const reach = Math.ceil(half * C);
-  const wide = reach * 2 + 1;
-  const out = new Array<number>(wide * wide).fill(0);
-  heat.forEach((h, c) => {
-    const k = (Math.floor((Math.floor(c / side) - half) * C) + reach) * wide + Math.floor(((c % side) - half) * C) + reach;
-    if (h > out[k]!) out[k] = h;
-  });
-  return { x: -reach, z: -reach, cell: 1, wide, heat: out };
 }

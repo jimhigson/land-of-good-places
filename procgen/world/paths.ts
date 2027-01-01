@@ -391,7 +391,7 @@ const RIBBON_HALF_WIDTH_CEILING = MAIN_LOOP_WIDTH / 2 + PATH_KERB_OVERHANG * 2;
  * kerb and routing slack; {@link routeClearsArchFeet} is it at the width of
  * the route actually being judged.
  */
-function archFootMarginFor(halfWidth: number): number {
+export function archFootMarginFor(halfWidth: number): number {
   return PLAYER_RADIUS * 2 + halfWidth;
 }
 const ARCH_FOOT_MARGIN = archFootMarginFor(RIBBON_HALF_WIDTH_CEILING) + 0.4;
@@ -1989,7 +1989,7 @@ const STREET_PLOT_CLEARANCE = 2.6;
 /** Distance from a point to a placed plot's own footprint edge (negative
  * inside). Plots are axis-aligned by construction (`edgeDistanceAlong`'s
  * own comment). */
-function distanceToPlotEdge(
+export function distanceToPlotEdge(
   entry: { x: number; z: number; footprint: AnchorFootprint },
   x: number,
   z: number,
@@ -7240,7 +7240,7 @@ function distanceToRouteNetwork(
  * of whatever ribbon is being asked about, so the answer is where that
  * ribbon's *centre line* must keep out of.
  */
-function stoneZoneHalf(site: CrossingSite, reach: number): number {
+export function stoneZoneHalf(site: CrossingSite, reach: number): number {
   return Math.min(site.halfWidth, bridgeStoneHalfAcrossMax()) + RAMP_SCREEN_MARGIN + reach;
 }
 

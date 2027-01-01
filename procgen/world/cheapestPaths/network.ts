@@ -5,13 +5,15 @@
  * search from each place, chosen by annealing from several starts, and measured
  * against a lower bound that no choice of these stretches can beat.
  */
-import { PLAZA } from '../../src/world/paths.ts';
-import { far, lengthOf, straightened, type Spot } from './pathRefine.mts';
-import { GRASS, RIM, SPEED, onRing, ringPoints, roundRing, slant, type Costing, type Net } from './pathCost.mts';
+import { PLAZA } from '../../../src/world/paths';
+import { far, lengthOf, type Place, type Spot } from './lines';
+import { GRASS, RIM, SPEED, onRing, ringPoints, roundRing, slant, type Costing, type Net } from './cost';
 
 /** Lines of the grid of doors nearer than this are one; a door keeps its own way on to it. */
 const ONE_LINE = 3;
 const SNAP = 1.6;
+/** How many of the places nearest each are led to straight from it. */
+const NEIGHBOURS = 6;
 /** Grass she may cut across between two junctions in sight. */
 const CUT = 14;
 /** Grass she may walk between a place and a junction, other than straight to another place. */
@@ -32,6 +34,8 @@ export interface Graph {
   readonly lawn: Float64Array;
   /** Pairs of stretches that leave a junction as a thin wedge. */
   readonly wedges: readonly (readonly number[])[];
+  /** Places none of them leads to. */
+  readonly alone: readonly Place[];
 }
 
 const onAxis = (p: Spot, q: Spot): boolean => Math.min(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])) < 0.02;
@@ -99,14 +103,26 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   const fits = (p: Spot, q: Spot): boolean => !(inside(p) || inside(q)) && far(p, q) > 0.2 && (far(p, q) < 0.5 || costing.room(p, q));
   const good = laid.filter(([p, q]) => fits(p, q));
   const gridCount = good.length;
-  // The heat's lines, today's paths and what was found before: their bends on the knots near them.
+  // The heat's lines, the worn lines: their bends on the knots near them.
   for (const line of lines) for (let i = 1; i < line.length; i += 1) good.push([line[i - 1]!, line[i]!]);
   for (const [p, q] of good.slice(0, gridCount)) seg(node(p), node(q));
+  /** The way with room for a path from one to the other, where there is none straight. */
+  const wayRound = (i: number, j: number): void => {
+    const way = costing.bent(spots[i]!, spots[j]!);
+    if (!way) return;
+    const ids = way.map((p, m) => (m === 0 ? i : m === way.length - 1 ? j : node(p, 0.3)));
+    for (let m = 1; m < ids.length; m += 1) seg(ids[m - 1]!, ids[m]!);
+  };
   for (const [p, q] of good.slice(gridCount)) {
     const own2 = onAxis(p, q);
     const [i, j] = [node(p, own2 ? 0.5 : SNAP), node(q, own2 ? 0.5 : SNAP)];
-    if (i !== j && fits(spots[i]!, spots[j]!)) seg(i, j);
+    if (i === j) continue;
+    if (fits(spots[i]!, spots[j]!)) seg(i, j);
+    else if (!inside(spots[i]!) && !inside(spots[j]!)) wayRound(i, j);
   }
+  // And between places near each other, and the bridges: as straight as there is room for.
+  const stops = [...Array(P).keys(), ...ends.map((p) => node(p))];
+  for (const i of stops) for (const j of stops.filter((k) => k !== i).sort((u, v) => far(spots[i]!, spots[u]!) - far(spots[i]!, spots[v]!)).slice(0, NEIGHBOURS)) if (!inside(spots[i]!) && !inside(spots[j]!)) wayRound(i, j);
   // From every place, the ways round to the knots near it, where there is none straight.
   for (let i = 0; i < P; i += 1) {
     const by = spots.map((p, k) => ({ k, off: far(p, spots[i]!) })).filter((o) => o.k >= P && o.off > 2 && o.off < 30).sort((a, b) => a.off - b.off);
@@ -232,16 +248,16 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   edges.forEach((_, i) => { at2[a[i]!]!.push(i); at2[b[i]!]!.push(i); });
   const out = (i: number, k: number): Spot => { const l = edges[i]!.line; const [p, q] = a[i] === k ? [l[0]!, l[1]!] : [l[l.length - 1]!, l[l.length - 2]!]; const d = far(p, q) || 1; return [(q[0] - p[0]) / d, (q[1] - p[1]) / d]; };
   at2.forEach((list, k) => { for (const i of list) for (const j of list) if (i !== j) { const [u, v] = [out(i, k), out(j, k)]; if (u[0] * v[0] + u[1] * v[1] > Math.cos((29 * Math.PI) / 180)) wedges[i]!.push(j); } });
-  const graph: Graph = { spots: kept, places: P, a, b, long: Float64Array.from(edges, (e) => lengthOf(e.line)), lay: Float64Array.from(edges, (e) => paid(e.line)), lines: edges.map((e) => e.line), always, lawn, wedges };
-  const lone = costing.places.filter((_, i) => at2[i]!.length === 0).map((p) => p.id);
+  const laidOut = { spots: kept, places: P, a, b, long: Float64Array.from(edges, (e) => lengthOf(e.line)), lay: Float64Array.from(edges, (e) => paid(e.line)), lines: edges.map((e) => e.line), always, lawn, wedges };
+  const lone = costing.places.filter((_, i) => at2[i]!.length === 0);
   const reach = new Set([0]);
   const inPlazaRing = new Map<number, number[]>();
   for (const i of rims) inPlazaRing.set(i, rims);
   const round = [...ringKnots].map((k) => to.get(k)!);
   for (const i of round) inPlazaRing.set(i, round);
   for (const k of reach) { for (const i of at2[k]!) { reach.add(a[i]!); reach.add(b[i]!); } for (const r of inPlazaRing.get(k) ?? []) reach.add(r); }
-  say(`${edges.length} candidate stretches between ${N} junctions and places (${gridCount} pieces of the grid of doors, ${lines.length} other lines), ${always.length} cuts over grass; ${lone.length ? `no candidate reaches ${lone.join(', ')}` : 'every place has one'}; ${costing.places.filter((_, i) => !reach.has(i)).map((p) => p.id).join(', ') || 'none'} cut off from the gate`);
-  return graph;
+  say(`${edges.length} candidate stretches between ${N} junctions and places (${gridCount} pieces of the grid of doors, ${lines.length} other lines), ${always.length} cuts over grass; ${lone.length ? `no candidate reaches ${lone.map((p) => p.id).join(', ')}` : 'every place has one'}; ${costing.places.filter((_, i) => !reach.has(i)).map((p) => p.id).join(', ') || 'none'} cut off from the gate`);
+  return { ...laidOut, alone: costing.places.filter((_, i) => at2[i]!.length === 0 || !reach.has(i)) };
 }
 
 /** The same numbers every time. */
@@ -739,7 +755,7 @@ export function smallCase(graph: Graph, pathCost: number, say: (s: string) => vo
   const small: Graph = {
     spots: ids.map((i) => graph.spots[i]!), places: 6, a: Int32Array.from(edges, (e) => ids.indexOf(graph.a[e]!)), b: Int32Array.from(edges, (e) => ids.indexOf(graph.b[e]!)),
     long: Float64Array.from(edges, (e) => graph.long[e]!), lay: Float64Array.from(edges, (e) => graph.lay[e]!), lines: edges.map((e) => graph.lines[e]!),
-    always: graph.always.filter((g) => ids.includes(g.a) && ids.includes(g.b)).map((g) => ({ a: ids.indexOf(g.a), b: ids.indexOf(g.b), cost: g.cost })), lawn, wedges: edges.map(() => []),
+    always: graph.always.filter((g) => ids.includes(g.a) && ids.includes(g.b)).map((g) => ({ a: ids.indexOf(g.a), b: ids.indexOf(g.b), cost: g.cost })), lawn, wedges: edges.map(() => []), alone: [],
   };
   for (const cost of [pathCost, pathCost / 8, pathCost / 30]) {
     const S = new Scorer(small, cost);
@@ -759,4 +775,3 @@ export function smallCase(graph: Graph, pathCost: number, say: (s: string) => vo
     say(`small case, 6 places, ${edges.length} stretches, path ${cost.toFixed(2)} a metre: best of all ${1 << edges.length} is ${best.toFixed(2)}, the search finds ${found.total.toFixed(2)} (${[...found.paved].filter(Boolean).length} paved), the bound is ${bound.toFixed(2)}, and the quick score is off by ${worst.toExponential(1)} at most`);
   }
 }
-export const tidyLine = (line: readonly Spot[]): Spot[] => straightened(line, 0.3);
