@@ -8,6 +8,7 @@ import { layoutViews, sameRequest, type ViewLayout, type ViewRequest } from './V
 
 const ONE: ViewRequest = { kind: 'one' };
 const TWO: ViewRequest = { kind: 'two' };
+const MERGED: ViewRequest = { kind: 'merged' };
 
 /** The second picture's zoom under `?views=2`: further out than her own, so the two are plainly different pictures. */
 const SECOND_VIEW_ZOOM = 0.6;
@@ -37,25 +38,6 @@ export function viewDetailByCanvas(search: string = typeof location === 'undefin
 }
 
 /**
- * **What two players' screen does when the cat bus has let them off**: each
- * her own half at once (`'split'`), or one picture of both until they walk
- * apart (`'together'`). The arrival itself is always one picture. Jim is
- * being asked which (1 Jan 2027); {@link AFTER_ARRIVAL} is the answer until
- * he says, and `?afterArrival=together` on any link shows the other.
- */
-export type AfterArrival = 'split' | 'together';
-export const AFTER_ARRIVAL: AfterArrival = 'split';
-
-/** `?afterArrival=split|together`: a developer's link, to look at each. {@link AFTER_ARRIVAL} without it. */
-export function afterArrivalAsked(search: string = typeof location === 'undefined' ? '' : location.search): AfterArrival {
-  const asked = new URLSearchParams(search).get('afterArrival');
-  return asked === 'split' || asked === 'together' ? asked : AFTER_ARRIVAL;
-}
-
-/** How far apart two children let off together may walk before `'together'` gives each her own half, metres. */
-export const TOGETHER_WITHIN = 7;
-
-/**
  * **The screen's pictures, and where each goes** (`ViewLayout.ts` has the
  * arithmetic). The one owner of how many pictures of the park the frame
  * draws: one for one player; two side by side, player one's first.
@@ -71,8 +53,8 @@ export class GameViews {
   private placed: ViewLayout;
   /** `?views=2`: a second picture of the one player, through a follow camera of its own. */
   private second: IsoCamera | null;
-  /** Asked each frame while two players share one picture after their arrival: whether they are still close. Null otherwise. */
-  private together: (() => boolean) | null = null;
+  /** Where each player's own part of the screen is, for what is laid over the pictures: {@link placed}, but a half each while two share one picture. */
+  private parts: ViewLayout;
   /** How many pictures the frame draws. */
   count = 1;
   /** Goes up whenever {@link layout} changes: what is laid over the pictures (`PlayerPanes.ts`) is placed again only then. */
@@ -93,6 +75,7 @@ export class GameViews {
       this.views.push(new RenderView(1, this.second, () => null));
     }
     this.placed = layoutViews(engine.width, engine.height, ONE);
+    this.parts = this.placed;
     this.lay();
   }
 
@@ -125,6 +108,24 @@ export class GameViews {
     return this.placed;
   }
 
+  /**
+   * Two players are in one picture over the whole screen: close enough on
+   * foot to share it (`Together.ts`). Not {@link split}, and not one picture
+   * because something else has the screen.
+   */
+  get joined(): boolean {
+    return this.request.kind === 'merged';
+  }
+
+  /**
+   * Where each player's own part of the screen is, for her buttons and her
+   * purse: {@link layout}, except that two players in one picture still have
+   * a half of the screen each over it.
+   */
+  get panes(): ViewLayout {
+    return this.parts;
+  }
+
   /** The canvas has changed size. */
   resize(): void {
     this.lay();
@@ -146,23 +147,12 @@ export class GameViews {
    * Each frame, before the cameras move, where there are two views (a second
    * player's, or `?views=2`'s): two pictures, unless something has the
    * `whole` screen — a ride's camera or a photo's, a curtain game, an open
-   * book. None of those knows of a half yet, and each is one picture for
-   * everybody when it does.
+   * book — or two players on foot are `joined` in one picture of them both
+   * (`Together.ts` says when). None of the first knows of a half yet, and
+   * each is one picture for everybody when it does.
    */
-  arrange(whole: boolean): void {
-    if (this.together && !this.together()) this.together = null;
-    if (this.views.length > 1) this.show(whole || this.together ? ONE : TWO);
-  }
-
-  /**
-   * **The arrival two players rode in on has let them off.** Until now it
-   * had the whole screen ({@link arrange}); from now on the screen is theirs:
-   * a half each at once (`'split'`), or the one picture, through player one's
-   * camera, for as long as `close` says they are near each other and split
-   * for good once they are not (`'together'`).
-   */
-  afterArrival(mode: AfterArrival, close: () => boolean): void {
-    this.together = mode === 'together' ? close : null;
+  arrange(whole: boolean, joined = false): void {
+    if (this.views.length > 1) this.show(whole ? ONE : joined ? MERGED : TWO);
   }
 
   /** The second picture's camera follows her as her own does: straight after her own has moved. */
@@ -175,6 +165,7 @@ export class GameViews {
 
   private lay(): void {
     this.placed = layoutViews(this.engine.width, this.engine.height, this.request);
+    this.parts = this.request.kind === 'merged' ? layoutViews(this.engine.width, this.engine.height, TWO) : this.placed;
     this.count = this.placed.views.length;
     this.revision += 1;
     for (let i = 0; i < this.count; i += 1) this.views[i]!.place(this.placed.views[i]!);

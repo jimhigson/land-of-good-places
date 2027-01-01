@@ -14,9 +14,10 @@ const NOWHERE: ViewRect = { x: 0, y: 0, width: 0, height: 0 };
  * Made only with two players. Each is a child of `#ui-root`, put where
  * `GameViews.layout` puts her picture and moved only when that changes
  * (`GameViews.revision`): nothing is written in a frame that has not changed
- * the layout. While one picture has the whole screen (a ride, a photo, the
- * two of them side by side in one picture) player one's pane is the whole
- * screen and the others are put away.
+ * the layout. While one picture has the whole screen (a ride, a photo)
+ * player one's pane is the whole screen and the others are put away. Two
+ * children close enough to share one picture of the park (`Together.ts`)
+ * keep a half each over it, so each child's buttons stay on her own side.
  *
  * Nothing that was on the screen with one player is moved into a pane:
  * `#ui-root` and all that is in it stay as they are.
@@ -45,7 +46,7 @@ export class PlayerPanes {
   place(views: GameViews): void {
     if (views.revision === this.placedAt) return;
     this.placedAt = views.revision;
-    this.boxes = paneBoxes(views.layout);
+    this.boxes = paneBoxes(views.panes);
     for (let index = 0; index < this.panes.length; index += 1) {
       const pane = this.panes[index]!;
       const box = this.boxes[index];
