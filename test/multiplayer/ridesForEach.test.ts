@@ -125,8 +125,12 @@ describe('the park train, for two children', () => {
     // A pet of each has a bench of its own.
     const seatA = { x: 0, y: 0, z: 0, facing: 0, turn: one.group.quaternion.clone() };
     const seatB = { x: 0, y: 0, z: 0, facing: 0, turn: one.group.quaternion.clone() };
-    expect(one.rideHolder!.companion !== 'not a ride' && one.rideHolder!.companion.beside(seatA as never)).toBe(true);
-    expect(two.rideHolder!.companion !== 'not a ride' && two.rideHolder!.companion.beside(seatB as never)).toBe(true);
+    const beside = (player: Player, seat: unknown): boolean => {
+      const companion = player.rideHolder!.companion;
+      return typeof companion === 'object' && companion.beside(seat as never);
+    };
+    expect(beside(one, seatA)).toBe(true);
+    expect(beside(two, seatB)).toBe(true);
     expect(Math.hypot(seatA.x - seatB.x, seatA.z - seatB.z), 'their pets are not in one seat').toBeGreaterThan(0.5);
   });
 
