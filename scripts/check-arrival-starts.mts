@@ -78,6 +78,8 @@ await page.goto(URL, { waitUntil: 'domcontentloaded' });
 const cdp = await context.newCDPSession(page);
 // Wait for the app to settle on character creation before touching the page —
 // the boot does its own work first, and evaluating mid-settle races a navigation.
+// "How many players?" comes first (`ui/StartScreen.ts`).
+await page.click('.start-one', { timeout: 30000 });
 await page.waitForSelector('.charcreate-go', { timeout: 30000 });
 
 // **Real GPU or nothing.** Default headless Chromium is SwiftShader, on which the

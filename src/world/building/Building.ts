@@ -1592,6 +1592,9 @@ export class Building implements GameSystem {
     );
   }
 
+  /** The ground under anybody who walks the park as she does: what {@link attachPlayer} gives her, for a second child. */
+  readonly walkersGround = (x: number, z: number, y: number): number => this.groundNear(x, z, y);
+
   /** Hands the building the player, so it can carry, bounce and ride them. */
   attachPlayer(player: Player): void {
     this.player = player;

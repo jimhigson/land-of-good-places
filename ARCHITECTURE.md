@@ -93,6 +93,15 @@ mouse and fingers into that. Nothing else looks at a key code or a pad button.
   `new InputSystem({ devices, keyboard: false, mouse: false, gamepad: 1 })` is a
   second player's, on the same devices. A player on another machine is a
   `RemoteSource` handed frames; a check can use a `ScriptedSource`.
+- **`machineDevices`** (`devices/machineDevices.ts`) is this machine's one
+  `InputDevices`: the screens before the park (`screenLoop.ts`), the screen
+  where two players choose their controls and the game's players all read it.
+- **Who plays with what** is a `PlaySetup` (`game/setup/playSetup.ts`): one
+  player with everything, or two with a `DeviceChoice` each. It is chosen on
+  "How many players?" and "Who has what?" (`ui/StartScreen.ts`,
+  `ui/DeviceScreen.ts`, run by `game/setup/askPlaySetup.ts` at boot) and read
+  from `playSetup()` (`game/setup/chosenPlaySetup.ts`). `controlsOf(choice)`
+  is what to hand `new InputSystem` beside the devices.
 - **`zoomStep(dt)`** is the one owner of how fast a held zoom goes
   (`HoldZoom.ts`). It answers in natural logs: multiply your zoom by `Math.exp`
   of it. Pass real seconds, not the frame context's `dt`, which is 0 in a pause.

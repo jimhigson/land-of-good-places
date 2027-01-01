@@ -70,6 +70,9 @@ import {
   type SaveFile,
   type SavedPlace,
 } from './state/save';
+import { parseClockFraction, parseDegrees, parseSpawnPoint, parseUnitFraction, parseVector3 } from './boot/linkNumbers';
+import { askPlaySetup } from './game/setup/askPlaySetup';
+import { forgetPlaySetup, resumePlaySetup } from './game/setup/chosenPlaySetup';
 import { activeSlot, dropSlotIntent, leaveSlotIntent, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot, type SlotIntent } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
@@ -109,6 +112,9 @@ import { KEEB_KERB_ACCENT, KEEB_KERB_ID, KEEB_KERB_LEVEL_COUNT, loadKeebKerb } f
  * **There are five saved games** (`state/slots.ts`), and the ways a load can
  * go:
  *
+ * - **Every start a child makes** opens on "How many players?"
+ *   (`ui/StartScreen.ts`), and for two on who has what (`ui/DeviceScreen.ts`).
+ *   What follows is the same for one player or two.
  * - **Any slot has a game in it**: the welcome-back screen
  *   (`ui/SlotPicker.ts`) shows all five as picture cards — tap one to carry
  *   on, tap an empty one to start a new game there.
@@ -153,6 +159,10 @@ function boot(): void {
   // source closure (`world/lazyChunks.ts`).
   installChunkImporter((url) => import(/* @vite-ignore */ url));
   const intent = takeSlotIntent();
+  // A page that opened itself again to play a saved game comes back with the
+  // players it left with; any other start is one player until somebody says.
+  if (intent) resumePlaySetup();
+  else forgetPlaySetup();
   const save = playableSave(loadSave());
   const deepLink = parseDeepLink(location.pathname, location.search) ?? undefined;
 
@@ -199,14 +209,19 @@ function boot(): void {
     return;
   }
 
-  const slots = loadSlots();
-  if (location.pathname === SLOTS_PATH || slots.some((entry) => entry.save !== null)) {
-    openSlotPicker(canvas, uiRoot, splash, slots);
-    return;
-  }
-
-  // Nothing saved anywhere: straight into the character creator.
-  startFresh(canvas, uiRoot, splash);
+  // One player or two, and who has what, before anybody is chosen or made
+  // (`game/setup/askPlaySetup.ts`); what was chosen is `playSetup()`'s.
+  // two-player: "Who's playing?" gets a marker for each player from here on.
+  splash?.classList.add('hidden');
+  void askPlaySetup(uiRoot).then(() => {
+    const slots = loadSlots();
+    if (location.pathname === SLOTS_PATH || slots.some((entry) => entry.save !== null)) {
+      openSlotPicker(canvas, uiRoot, splash, slots);
+      return;
+    }
+    // Nothing saved anywhere: straight into the character creator.
+    startFresh(canvas, uiRoot, splash);
+  });
 }
 
 /**
@@ -887,36 +902,6 @@ function parseDebugSpawn(search: string): DebugSpawnParams | null {
 }
 
 /**
- * `"x,z"` or `"x,y,z"` -> a point, or null if missing/malformed.
- *
- * Two numbers is the horizontal pair with the height left to the ground; three
- * is `x,y,z` in the same order `/view`'s `camPos` takes, so a coordinate
- * copied from one URL to the other means the same thing in both.
- */
-function parseSpawnPoint(text: string | null): { x: number; y?: number; z: number } | null {
-  if (!text) return null;
-  const parts = text.split(',').map(Number);
-  if (parts.some((n) => !Number.isFinite(n))) return null;
-  // Destructured rather than indexed, because `noUncheckedIndexedAccess` is on:
-  // `parts[0]` is `number | undefined` and a length check on its own does not
-  // narrow it. Naming them makes one guard serve as both the runtime check and
-  // the type one, rather than a cast asserting what the length already implies.
-  const [first, second, third] = parts;
-  if (first === undefined || second === undefined) return null;
-  if (parts.length === 2) return { x: first, z: second };
-  if (parts.length === 3 && third !== undefined) return { x: first, y: second, z: third };
-  return null;
-}
-
-/** "90" -> the same angle in radians. Anything unreadable is treated as absent. */
-function parseDegrees(text: string | null): number | undefined {
-  if (!text) return undefined;
-  const value = Number(text);
-  if (!Number.isFinite(value)) return undefined;
-  return value * (Math.PI / 180);
-}
-
-/**
  * Makes sure a ride deep link has somebody to ride with.
  *
  * `/ferris` boards on the first frame, and the gondola seats whatever is
@@ -929,33 +914,6 @@ function parseDegrees(text: string | null): number | undefined {
 function grantRideCompanion(): void {
   const pet = defaultCharacterChoice().pet;
   if (pet) gameStore.ensureSomethingToParade(pet);
-}
-
-/** "0.6" -> 0.6, clamped to 0..1. Anything else is treated as absent. */
-function parseUnitFraction(text: string | null): number | undefined {
-  if (!text) return undefined;
-  const value = Number(text);
-  if (!Number.isFinite(value)) return undefined;
-  return Math.min(1, Math.max(0, value));
-}
-
-/** "x,y,z" -> a Vector3, or null if missing/malformed — never throws on a hand-typed URL. */
-function parseVector3(text: string | null): Vector3 | null {
-  if (!text) return null;
-  const parts = text.split(',').map(Number);
-  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return null;
-  return new Vector3(parts[0], parts[1], parts[2]);
-}
-
-/** "HH:MM" -> a [0,1) fraction of a day, the same clock {@link DayNight} keeps. */
-function parseClockFraction(text: string | null): number | undefined {
-  if (!text) return undefined;
-  const match = /^(\d{1,2}):(\d{2})$/.exec(text.trim());
-  if (!match) return undefined;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  if (hours > 23 || minutes > 59) return undefined;
-  return (hours * 60 + minutes) / (24 * 60);
 }
 
 /**

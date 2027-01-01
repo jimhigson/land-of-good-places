@@ -763,6 +763,8 @@ await runCase('returning save', async (page) => {
   });
 
   await page.goto(at('/'), { waitUntil: 'domcontentloaded' });
+  // "How many players?" comes first (`ui/StartScreen.ts`).
+  await page.click('button.start-one', { timeout: 120000 });
   await page.waitForSelector('button.welcome-keep', { timeout: 120000 });
   await page.click('button.welcome-keep');
   await waitForGame(page, 300000);

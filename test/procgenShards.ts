@@ -45,6 +45,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
   [
     'test/procgen/seed-5.test.ts',
     'test/store/wild-pets-catch.test.ts',
+    // Who plays with what, and the device screen's state: milliseconds.
+    'test/setup/playSetup.test.ts',
+    'test/setup/deviceBoard.test.ts',
+    'test/setup/presence.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
@@ -128,6 +132,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/viewLayout.test.ts',
     // A view aimed at its own pixels, and the screen shared out and given back: milliseconds.
     'test/multiplayer/renderView.test.ts',
+    'test/multiplayer/playerSessions.test.ts',
+    'test/multiplayer/deviceSplit.test.ts',
     'test/lazy/lazyRooms.test.ts',
     // The castle's door on a real `Building` over the checked-in park: ~4 s.
     'test/lazy/castleDoor.test.ts',

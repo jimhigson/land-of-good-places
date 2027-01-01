@@ -460,6 +460,8 @@ async function runBoot(boot: Boot): Promise<Result> {
       }, BEFORE_DUSK);
       // No autosave between the edit and the reload: the next is 5 s away.
       await page.goto(`${BASE}/?${seed}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      // "How many players?" comes first (`ui/StartScreen.ts`).
+      await page.locator('.start-one').click({ timeout: BOOT_TIMEOUT_MS });
       await page.locator('.welcome-keep').click({ timeout: BOOT_TIMEOUT_MS });
     } else if (boot === 'bus') {
       await page.goto(`${BASE}/arrive?${seed}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });

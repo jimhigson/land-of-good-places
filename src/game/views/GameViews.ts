@@ -51,7 +51,7 @@ export class GameViews {
   private request: ViewRequest = ONE;
   private placed: ViewLayout;
   /** `?views=2`: a second picture of the one player, through a follow camera of its own. */
-  private readonly second: IsoCamera | null;
+  private second: IsoCamera | null;
   /** How many pictures the frame draws. */
   count = 1;
   /** Each view chooses its level of detail by its own height; false only under `?viewDetail=canvas`. */
@@ -71,6 +71,20 @@ export class GameViews {
     }
     this.placed = layoutViews(engine.width, engine.height, ONE);
     this.lay();
+  }
+
+  /**
+   * A second player's picture, through her own follow camera: drawn beside
+   * player one's from now on. `?views=2`'s second picture of player one
+   * gives way to it.
+   */
+  addPlayer(follow: IsoCamera): RenderView {
+    const view = new RenderView(1, follow, () => null);
+    this.views.length = 1;
+    this.views.push(view);
+    this.second = null;
+    this.lay();
+    return view;
   }
 
   /** More than one picture is on the screen. */
@@ -106,13 +120,14 @@ export class GameViews {
   }
 
   /**
-   * `?views=2`'s say, each frame, before the cameras move: two pictures,
-   * unless something has the `whole` screen — a ride's camera or a photo's,
-   * a curtain game, an open book. None of those knows of a half yet, and
-   * each is one picture for everybody when it does.
+   * Each frame, before the cameras move, where there are two views (a second
+   * player's, or `?views=2`'s): two pictures, unless something has the
+   * `whole` screen — a ride's camera or a photo's, a curtain game, an open
+   * book. None of those knows of a half yet, and each is one picture for
+   * everybody when it does.
    */
   arrange(whole: boolean): void {
-    if (this.second) this.show(whole ? ONE : TWO);
+    if (this.views.length > 1) this.show(whole ? ONE : TWO);
   }
 
   /** The second picture's camera follows her as her own does: straight after her own has moved. */
