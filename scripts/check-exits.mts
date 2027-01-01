@@ -149,6 +149,7 @@ import {
   LOBBY,
   OCEAN_FLOOR,
   ROOMS,
+  SUITE,
 } from '../src/world/hotel/layout.ts';
 import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
@@ -176,8 +177,8 @@ import { StepOut } from '../src/ui/StepOut.ts';
  * out 26m24s on 26 Dec 2026, on the park grown to 1.54 times its ground.
  *
  * - `places` (`check:exits`): the rule's own clauses, the router (2b), off the
- *   lattice (2c), her line beside her (2d), every door (4a) and every exit in
- *   every space (4).
+ *   lattice (2c), her line beside her (2d), every door (4a), every exit in
+ *   every space (4), and a nap in her suite woken by a tap.
  * - `rides` (`check:exits-rides`): the booth rides boarded and let go, the
  *   slide, every lift, the train, the tree, the tortoise, the backstops and
  *   the links (4b).
@@ -2311,6 +2312,39 @@ for (const visit of inPart('places') ? SPACES : []) {
       judge(`${visit.name} — ${id} "${action.label}" (${holding})`, startedAt, holding, left, ms);
     }
     actionIds = [];
+  }
+}
+
+// **A nap, taken and ended as a child does.** The loop above presses the
+// bed's "Have a sleep" and lets go at once, which judges where the bed puts
+// her and never has her asleep for a frame: 4c asks after her line
+// {@link COMPANIONS_ASKED_AFTER} into a holder, so it never asks on a bed
+// there. So: the suite's own chip, her eyes shut for a second — a nap is not a ride ({@link NOT_RIDES}),
+// her whole line stays out while each of them goes to its own bed — and then
+// a tap, which is `Hotel.wakeNap` (`Game`'s `onTap`), judged as any exit is.
+if (inPart('places')) {
+  const suite = SPACES.find((visit) => visit.space === SUITE.space)!;
+  settle();
+  suite.enter();
+  tick(0.3);
+  const bed = zonesIn(SUITE.space).find((zone) => zone.actions?.().some((action) => action.label === 'Have a sleep'));
+  if (!bed) {
+    fail('a nap: no bed in the suite offers "Have a sleep", so her line on a nap (4c) is not asked after');
+  } else {
+    player.teleportTo(bed.standX, sample(bed.standX, bed.standZ, player.position.y + 1), bed.standZ);
+    tick(0.15);
+    const startedAt = player.putDowns;
+    bed.actions?.().find((action) => action.label === 'Have a sleep')?.run();
+    const holding = player.rideHolder?.holding ?? '?';
+    if (!player.riding || !world.hotel.isNapping) {
+      fail(`a nap: ${bed.id}'s "Have a sleep" did not lay her down (riding=${player.riding}, napping=${world.hotel.isNapping})`);
+    } else {
+      tick(1);
+      world.hotel.wakeNap();
+      if (player.riding) fail(`a nap: a tap (Hotel.wakeNap) did not get her up from ${holding}`);
+      else judge(`hotel: hotel.suite — ${bed.id}, a nap of a second woken by a tap (${holding})`, startedAt, holding, 'a tap (Hotel.wakeNap)', 0);
+    }
+    if (!companionsAsked.has('a hotel bed')) fail('a nap: her line was never asked after on a hotel bed (4c) — the nap was over before it could be');
   }
 }
 
