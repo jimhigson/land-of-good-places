@@ -298,7 +298,7 @@ export class Planetarium implements GameSystem, VisitorHost {
   requestEnterDoor(): boolean {
     const visitor = this.occupancy.first;
     if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
-    visitor.spaces.changeTo(() => this.standOutside(visitor, this.frame.yaw + Math.PI));
+    visitor.spaces.changeTo(() => this.putOutside(visitor, this.frame.yaw + Math.PI));
     return true;
   }
 
@@ -311,7 +311,7 @@ export class Planetarium implements GameSystem, VisitorHost {
   leaveNow(then: () => void, player?: Player): boolean {
     const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
     if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging) return false;
-    visitor.spaces.changeTo(() => this.standOutside(visitor), undefined, then);
+    visitor.spaces.changeTo(() => this.putOutside(visitor), undefined, then);
     return true;
   }
 
@@ -561,7 +561,7 @@ export class Planetarium implements GameSystem, VisitorHost {
     const restore = this.restoreInto;
     if (restore && !first.spaces.isChanging) {
       this.restoreInto = null;
-      this.standOutside(first, this.frame.yaw);
+      this.standOutside(this.frame.yaw);
       this.controls.snapCamera();
       this.changeToRoom(first, () => this.enterRoom(first, restore));
     }
@@ -616,7 +616,7 @@ export class Planetarium implements GameSystem, VisitorHost {
   private checkDoorways(visitor: Visitor): void {
     const { player, spaces } = visitor;
     if (visitor.inside) {
-      if (bandWalkedThrough(planetariumExitBand(), player)) spaces.throughDoor(() => this.standOutside(visitor));
+      if (bandWalkedThrough(planetariumExitBand(), player)) spaces.throughDoor(() => this.putOutside(visitor));
       return;
     }
     if (spaces.settling) return;
@@ -637,7 +637,17 @@ export class Planetarium implements GameSystem, VisitorHost {
     visitor.player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);
   }
 
-  private standOutside(visitor: Visitor, facing = this.frame.yaw): void {
+  /**
+   * **Player one out on the doormat**, under the name and with the argument
+   * this had when the building kept one player: `check:undrawn-still` and
+   * `check:umbrella-arm` call it by name, and `scripts/` is not typechecked.
+   */
+  private standOutside(facing?: number): void {
+    const first = this.occupancy.first;
+    if (first) this.putOutside(first, facing);
+  }
+
+  private putOutside(visitor: Visitor, facing = this.frame.yaw): void {
     this.goneOut(visitor);
     const out = this.wayOut();
     visitor.player.teleportTo(out.x, out.y, out.z, facing);

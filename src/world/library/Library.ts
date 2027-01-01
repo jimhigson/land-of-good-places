@@ -989,7 +989,7 @@ export class Library implements GameSystem, VisitorHost {
   requestEnterDoor(): boolean {
     const visitor = this.occupancy.first;
     if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
-    visitor.spaces.changeTo(() => this.standOutside(visitor, this.frame.yaw + Math.PI));
+    visitor.spaces.changeTo(() => this.putOutside(visitor, this.frame.yaw + Math.PI));
     return true;
   }
 
@@ -1136,7 +1136,7 @@ export class Library implements GameSystem, VisitorHost {
       this.restoreInto = null;
       // Out of the empty room at once, onto the doormat — where she stays,
       // told why, if the room cannot be fetched (`refuseDoor`).
-      this.standOutside(first);
+      this.standOutside();
       this.controls.snapCamera();
       this.changeToRoom(first, () => this.enterRoom(first, restore));
     }
@@ -1453,7 +1453,7 @@ export class Library implements GameSystem, VisitorHost {
       return;
     }
     if (bandWalkedThrough(libraryExitBand(), player)) {
-      spaces.throughDoor(() => this.standOutside(visitor));
+      spaces.throughDoor(() => this.putOutside(visitor));
     }
   }
 
@@ -1544,10 +1544,20 @@ export class Library implements GameSystem, VisitorHost {
   }
 
   /**
+   * **Player one out on the doormat**, under the name and with the argument
+   * this had when the building kept one player: `check:undrawn-still` and
+   * `check:umbrella-arm` call it by name, and `scripts/` is not typechecked.
+   */
+  private standOutside(facing?: number): void {
+    const first = this.occupancy.first;
+    if (first) this.putOutside(first, facing);
+  }
+
+  /**
    * Out on the doormat ({@link wayOut}), facing `facing` (radians): away from
    * the door on leaving, the default; at it for the door link.
    */
-  private standOutside(visitor: Visitor, facing = this.wayOut().facing): void {
+  private putOutside(visitor: Visitor, facing = this.wayOut().facing): void {
     if (visitor.index === 0) this.standUp();
     this.goneOut(visitor);
     const out = this.wayOut();
@@ -1574,7 +1584,7 @@ export class Library implements GameSystem, VisitorHost {
   leaveNow(then: () => void, player?: Player): boolean {
     const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
     if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging) return false;
-    visitor.spaces.changeTo(() => this.standOutside(visitor), undefined, then);
+    visitor.spaces.changeTo(() => this.putOutside(visitor), undefined, then);
     return true;
   }
 

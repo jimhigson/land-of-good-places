@@ -355,7 +355,7 @@ export class Arcade implements GameSystem, VisitorHost {
   leaveNow(then: () => void, player?: Player): boolean {
     const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
     if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging) return false;
-    visitor.spaces.changeTo(() => this.standOutside(visitor), undefined, then);
+    visitor.spaces.changeTo(() => this.putOutside(visitor), undefined, then);
     return true;
   }
 
@@ -363,7 +363,7 @@ export class Arcade implements GameSystem, VisitorHost {
   requestEnterDoor(): boolean {
     const visitor = this.occupancy.first;
     if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
-    visitor.spaces.changeTo(() => this.standOutside(visitor, this.frame.yaw + Math.PI));
+    visitor.spaces.changeTo(() => this.putOutside(visitor, this.frame.yaw + Math.PI));
     return true;
   }
 
@@ -433,7 +433,7 @@ export class Arcade implements GameSystem, VisitorHost {
     const restore = this.restoreInto;
     if (restore && !first.spaces.isChanging) {
       this.restoreInto = null;
-      this.standOutside(first, this.frame.yaw);
+      this.standOutside(this.frame.yaw);
       this.controls.snapCamera();
       this.changeToRoom(first, () => this.enterRoom(first, restore));
     }
@@ -502,7 +502,7 @@ export class Arcade implements GameSystem, VisitorHost {
       return;
     }
     if (bandWalkedThrough(arcadeExitBand(), player)) {
-      spaces.throughDoor(() => this.standOutside(visitor, this.frame.yaw));
+      spaces.throughDoor(() => this.putOutside(visitor, this.frame.yaw));
     }
   }
 
@@ -514,8 +514,18 @@ export class Arcade implements GameSystem, VisitorHost {
     visitor.player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);
   }
 
+  /**
+   * **Player one out on the doormat**, under the name and with the argument
+   * this had when the building kept one player: `check:undrawn-still` and
+   * `check:umbrella-arm` call it by name, and `scripts/` is not typechecked.
+   */
+  private standOutside(facing?: number): void {
+    const first = this.occupancy.first;
+    if (first) this.putOutside(first, facing);
+  }
+
   /** Out on the doormat ({@link wayOut}), facing `facing` (radians): away from the door on leaving, the default; at it for the door link. */
-  private standOutside(visitor: Visitor, facing = this.wayOut().facing): void {
+  private putOutside(visitor: Visitor, facing = this.wayOut().facing): void {
     visitor.inside = false;
     // Still drawn for a child who is still in it.
     this.roomRoot.visible = this.occupancy.any;

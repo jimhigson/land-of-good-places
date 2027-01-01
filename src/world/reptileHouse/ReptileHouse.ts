@@ -7,7 +7,7 @@ import { terrainHeight } from '../terrain';
 import type { InteriorControls } from '../building/Building';
 import type { ShopStand } from '../building/shops/Shops';
 import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
-import type { SpaceChangeKind, SpaceTransitionControls } from '../SpaceManager';
+import type { SpaceChangeKind, SpaceManager, SpaceTransitionControls } from '../SpaceManager';
 import { isDrawn } from '../../core/drawn';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_REPTILE_FORECOURT, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../spaces';
@@ -403,7 +403,7 @@ export class ReptileHouse implements GameSystem, VisitorHost {
 
   /** Inside the hall: the sky's lights go off and the hall lights itself. */
   get playerIsInside(): boolean {
-    return this.occupancy.first?.inside ?? false;
+    return this.inside;
   }
 
   /** Whether `player` is in the hall: either child. */
@@ -413,7 +413,7 @@ export class ReptileHouse implements GameSystem, VisitorHost {
 
   /** One of player one's changes of space is running (her iris). */
   get isChanging(): boolean {
-    return this.occupancy.first?.spaces.isChanging ?? false;
+    return this.spaces?.isChanging ?? false;
   }
 
   /** Player one: the exhibits' shots, the babies, the keeper's words and the tortoise are hers. */
@@ -808,7 +808,7 @@ export class ReptileHouse implements GameSystem, VisitorHost {
       return;
     }
     if (bandWalkedThrough(reptileExitBand(), player)) {
-      spaces.throughDoor(() => this.leaveToOutside(visitor));
+      spaces.throughDoor(() => this.leaveHall(visitor));
     }
   }
 
@@ -868,8 +868,36 @@ export class ReptileHouse implements GameSystem, VisitorHost {
     this.bubble.setText(null);
   }
 
+  /**
+   * **Player one out through the door**, under the name this had when the
+   * building kept one player: `check:undrawn-still` and `check:umbrella-arm`
+   * call it by name, and `scripts/` is not typechecked. Nothing in the game
+   * calls it: a door takes out the child who walked through it ({@link leaveHall}).
+   */
+  leaveToOutside(): void {
+    const first = this.occupancy.first;
+    if (first) this.leaveHall(first);
+  }
+
+  /**
+   * Player one's own changes of space, and whether she is in the hall, under
+   * the names they had as fields: `check:deep-links` waits on
+   * `spaces.isChanging` in the page, and `scripts/physics/movers.mts` sets
+   * `inside` to read the hall's zones.
+   */
+  private get spaces(): SpaceManager | undefined {
+    return this.occupancy.first?.spaces;
+  }
+  private get inside(): boolean {
+    return this.occupancy.first?.inside ?? false;
+  }
+  private set inside(inside: boolean) {
+    const first = this.occupancy.first;
+    if (first) first.inside = inside;
+  }
+
   /** Out through the door: into the park at the plot's doormat ({@link wayOut}), or onto the forecourt. */
-  private leaveToOutside(visitor: Visitor): void {
+  private leaveHall(visitor: Visitor): void {
     visitor.inside = false;
     if (visitor.index === 0) this.endHerVisit();
     // Still drawn for a child who is still in it.
@@ -907,7 +935,7 @@ export class ReptileHouse implements GameSystem, VisitorHost {
   leaveNow(then: () => void, player?: Player): boolean {
     const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
     if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging || !this.wayOut()) return false;
-    visitor.spaces.changeTo(() => this.leaveToOutside(visitor), undefined, then);
+    visitor.spaces.changeTo(() => this.leaveHall(visitor), undefined, then);
     return true;
   }
 

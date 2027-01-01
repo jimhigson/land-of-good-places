@@ -329,7 +329,7 @@ export class PenguinHouse implements GameSystem, VisitorHost {
   requestEnterDoor(): boolean {
     const visitor = this.occupancy.first;
     if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
-    visitor.spaces.changeTo(() => this.standOutside(visitor, this.frame.yaw + Math.PI));
+    visitor.spaces.changeTo(() => this.putOutside(visitor, this.frame.yaw + Math.PI));
     return true;
   }
 
@@ -342,7 +342,7 @@ export class PenguinHouse implements GameSystem, VisitorHost {
   leaveNow(then: () => void, player?: Player): boolean {
     const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
     if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging) return false;
-    visitor.spaces.changeTo(() => this.standOutside(visitor), undefined, then);
+    visitor.spaces.changeTo(() => this.putOutside(visitor), undefined, then);
     return true;
   }
 
@@ -426,7 +426,7 @@ export class PenguinHouse implements GameSystem, VisitorHost {
     const restore = this.restoreInto;
     if (restore && !first.spaces.isChanging) {
       this.restoreInto = null;
-      this.standOutside(first);
+      this.standOutside();
       this.controls.snapCamera();
       this.changeToRoom(first, () => this.enterRoom(first, restore));
     }
@@ -449,7 +449,7 @@ export class PenguinHouse implements GameSystem, VisitorHost {
         if (!first.inside) first.player.grip = 1;
       }
       if (spaces.isChanging || player.riding) continue;
-      if (bandWalkedThrough(penguinExitBand(), player)) spaces.throughDoor(() => this.standOutside(visitor));
+      if (bandWalkedThrough(penguinExitBand(), player)) spaces.throughDoor(() => this.putOutside(visitor));
       // Still inside: a door with no iris (a second child's, for now) has put her out on the doormat by here, which can lie lower than this.
       if (visitor.inside && player.position.y < PENGUIN_FLOOR_Y - 3) { // flat-ok: three metres under its floor; the room is its own flat space, off the sphere
         this.enterRoom(visitor);
@@ -503,7 +503,17 @@ export class PenguinHouse implements GameSystem, VisitorHost {
     this.roomRoot.visible = this.occupancy.any;
   }
 
-  private standOutside(visitor: Visitor, facing = this.frame.yaw): void {
+  /**
+   * **Player one out on the doormat**, under the name and with the argument
+   * this had when the building kept one player: `check:undrawn-still` and
+   * `check:umbrella-arm` call it by name, and `scripts/` is not typechecked.
+   */
+  private standOutside(facing?: number): void {
+    const first = this.occupancy.first;
+    if (first) this.putOutside(first, facing);
+  }
+
+  private putOutside(visitor: Visitor, facing = this.frame.yaw): void {
     this.goneOut(visitor);
     const out = this.wayOut();
     visitor.player.teleportTo(out.x, out.y, out.z, facing);
