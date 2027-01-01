@@ -250,10 +250,23 @@ export class CastleShow {
   private readonly openness = (doorway: number): number => this.doors.openness(doorway);
   private readonly isOpen = (doorway: number): boolean => this.doors.openness(doorway) > 0;
 
-  /** Once a frame, after the cars have moved. */
-  update(dt: number, her: Vector3, pack: Flier | null): void {
-    this.doors.update(dt, her, pack);
-    this.sheIsIn = inHall(worldToCastle(her, _inside));
+  /**
+   * Once a frame, after the cars have moved. `her`: the child the park's own
+   * detail follows (`World.update`'s `parkAt`). `others`: every other child on
+   * foot in the park, with two players: the doors open for each of them, and
+   * the hall is drawn while any of them is in it or near it. Its track holds
+   * `her` alone.
+   */
+  update(dt: number, her: Vector3, pack: Flier | null, others: readonly Readonly<Vector3>[] = NO_OTHERS): void {
+    this.doors.update(dt, her, pack, others);
+    let anotherIn = false;
+    let anotherNear = false;
+    for (let i = 0; i < others.length; i += 1) {
+      const other = others[i]!;
+      anotherIn ||= inHall(worldToCastle(other, _inside));
+      anotherNear ||= isInside(other, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
+    }
+    this.sheIsIn = inHall(worldToCastle(her, _inside)) || anotherIn;
     // Over its track, up to the castle's wall, it holds her. In a window there is no room for her over it nor under it, so
     // there, in the trench and coming up at a window from outside, she goes through between its rails, as ever.
     const track = this.ride?.trackInCastle;
@@ -262,7 +275,7 @@ export class CastleShow {
       const holds = over && Math.abs(_inside.x) > CASTLE_OUTER_X + AT_THE_WALL;
       if (holds !== track.isEnabled()) track.setEnabled(holds);
     }
-    this.sheIsNear = isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
+    this.sheIsNear = (isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5) || anotherNear;
     this.cars?.update(dt);
     this.attend(dt, her, pack?.riding === true);
   }
@@ -376,8 +389,10 @@ const DAYLIGHT_REACH = 4;
 const HER_REACH = 3;
 
 const _inside = new Vector3();
+/** No other child: one player. */
+const NO_OTHERS: readonly Readonly<Vector3>[] = [];
 const _her = new Vector3();
-function isInside(eye: Vector3, about = 0.5): boolean {
+function isInside(eye: Readonly<Vector3>, about = 0.5): boolean {
   worldToCastle(eye, _inside);
   return Math.abs(_inside.x) <= CASTLE_INNER_X + about && Math.abs(_inside.z) <= CASTLE_INNER_Z + about && _inside.y >= 0 && _inside.y <= CASTLE_WALL_HEIGHT;
 }
