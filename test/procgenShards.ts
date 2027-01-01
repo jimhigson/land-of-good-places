@@ -100,6 +100,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/any-press.test.ts',
     // The sauces' keys, claimed and given back: milliseconds.
     'test/input/claimed-keys.test.ts',
+    // One player's controls answer a long script as they did before they were split for two: under a second.
+    'test/input/no-argument-same.test.ts',
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',
