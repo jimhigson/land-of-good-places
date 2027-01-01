@@ -88,6 +88,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // The headless park again, about fifteen seconds.
     'test/multiplayer/castleForEach.test.ts',
     'test/multiplayer/chipsTogether.test.ts',
+    'test/multiplayer/rideLookMouse.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

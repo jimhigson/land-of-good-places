@@ -231,6 +231,13 @@ export class RideCamera {
   readonly camera: PerspectiveCamera;
 
   private readonly look: LookControl = createLookControl();
+  /**
+   * The mouse looks round this view. False while the child it is for is not
+   * the mouse's (with two players the mouse is player one's): then it is
+   * never asked, so she is not offered "Click, then move the mouse to look
+   * around!" for another child's ride, and cannot turn it.
+   */
+  mouse = true;
 
   /**
    * The phone-tilt path, or `null` where there is no such API at all — desktop
@@ -370,7 +377,7 @@ export class RideCamera {
     if (sensor !== null) return this.applySensor(sensor.yaw, sensor.pitch, look, pitchBias);
 
     // A mouse says how far, not how fast: straight on, with nothing to settle.
-    const mouse = mouseLook.turn();
+    const mouse = this.mouse ? mouseLook.turn() : null;
     if (mouse) {
       this.yaw -= mouse.dx * MOUSE_TURN;
       this.pitch -= mouse.dy * MOUSE_TURN; // clamped with the rest, below

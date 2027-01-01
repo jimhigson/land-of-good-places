@@ -2848,6 +2848,8 @@ export class Building implements GameSystem, VisitorHost {
   private showRide(ride: ActiveRide, riding: boolean, inTheBalls?: boolean): void {
     const actor = this.actorOf(ride.rider);
     if (riding) ride.screen = this.players?.shared ? (actor?.screen ?? null) : null;
+    // The mouse is player one's: it looks round her ride and never another child's.
+    if (riding && this.rideView) this.rideView.mouse = (actor?.index ?? 0) === 0;
     const { screen } = ride;
     if (!screen) {
       this.onRideChange?.(riding, inTheBalls);

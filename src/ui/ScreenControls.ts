@@ -115,11 +115,13 @@ export class ScreenControls {
 
   /**
    * Moves the hop button into `container`, which covers `extent` of the page:
-   * into player one's own half when a second child joins. The way out and
-   * the pause stay where they are.
+   * into player one's own half when a second child joins, and the mouse's
+   * look-around hint with it. The way out and the pause stay where they are.
    */
   moveHop(container: HTMLElement, extent: () => ControlsExtent): void {
     container.append(this.root);
+    // The mouse is hers, so its look-around hint is too: at the foot of her own half, not over the line between two.
+    if (this.look.parentElement) container.append(this.look);
     this.extent = extent;
     this.hopMeasuredFor = '';
   }
