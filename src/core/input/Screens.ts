@@ -73,6 +73,17 @@ export class Screens {
   private pushedY = 0;
   private repeatIn = 0;
   private holding: Working | null = null;
+  /**
+   * Whether the outline takes the browser's focus with it. The game's own
+   * does. Where two children each work a half of the screen at once there is
+   * one focus between them, and it is the keyboard's child's: the other's
+   * outline is only drawn (`game/setup/seatControls.ts`).
+   */
+  private readonly takesFocus: boolean;
+
+  constructor(options: { readonly focus?: boolean } = {}) {
+    this.takesFocus = options.focus ?? true;
+  }
 
   /** Says a screen exists. Returns the way to take it back. */
   add(screen: InputScreen): () => void {
@@ -219,7 +230,7 @@ export class Screens {
 
   /** What is lit: where the browser's focus is, or where it was before a click let go of it. */
   private current(): HTMLElement | null {
-    const active = document.activeElement;
+    const active = this.takesFocus ? document.activeElement : null;
     if (active instanceof HTMLElement && this.on?.root.contains(active) && this.usable(active)) return active;
     return this.lit && this.on?.root.contains(this.lit) && this.usable(this.lit) ? this.lit : null;
   }
@@ -231,7 +242,7 @@ export class Screens {
     }
     if (!element) return;
     element.dataset.padFocus = 'true';
-    if (document.activeElement !== element) element.focus({ preventScroll: true });
+    if (this.takesFocus && document.activeElement !== element) element.focus({ preventScroll: true });
     element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
