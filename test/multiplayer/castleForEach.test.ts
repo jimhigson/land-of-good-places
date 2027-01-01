@@ -394,7 +394,10 @@ describe('the mall and the great hall, for each child', () => {
     another.actions!(first)[0]!.run(first);
     expect(one.riding, 'player one sits in another').toBe(true);
     const row = zoneFor(second, herPlace.id)!.actions!(second);
-    expect(row.map((action) => action.id)).toContain('leave-feast');
+    // Three chips, for her three keys, and the last is the way back up: she can always leave by a key.
+    expect(row.map((action) => action.id)).toEqual(['feast-roast', 'feast-pie', 'leave-feast']);
+    const hersNow = world.interactZones(first).find((zone) => zone.id === another.id)!;
+    expect(hersNow.actions!(first).map((action) => action.id), "player one's row is the whole menu").toEqual(['feast-roast', 'feast-pie', 'feast-loaf', 'leave-feast']);
     row[0]!.run(second);
     expect(two.eating.active, 'player two is eating').toBe(true);
     expect(one.eating.active, 'player one is not').toBe(false);

@@ -343,6 +343,11 @@ export function buildingInteractZones(state: BuildingZoneState, by?: Actor): Int
   // offers nothing, which is the same mechanism the hotel's `chair.taken` is:
   // a chip that appears and then refuses teaches a six-year-old that chips
   // sometimes lie.
+  // **A child who is not player one has three keys and no way-out button of
+  // her own yet** (E, F and R; the corner's Leave button is player one's), so
+  // her row is two dishes and the way back up: a fourth chip would have no
+  // key, and it would be the one that lets her leave the table.
+  const feastFoods = by !== undefined && by.index > 0 ? FEAST_FOODS.slice(0, 2) : FEAST_FOODS;
   state.banquetSeats.forEach((seat, index) => {
     if (!seat.free || state.banquetSeatTaken(index)) return;
     zones.push({
@@ -367,7 +372,7 @@ export function buildingInteractZones(state: BuildingZoneState, by?: Actor): Int
       actions: () =>
         state.banquetSeat === index
           ? [
-              ...FEAST_FOODS.map((food) => ({
+              ...feastFoods.map((food) => ({
                 id: `feast-${food.kind}`,
                 label: food.label,
                 glyph: food.glyph,
