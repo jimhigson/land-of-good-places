@@ -1,0 +1,111 @@
+# HANDOFF: local two-player, split screen
+
+Branch `claude/magical-meitner-2l7h1y`. Started 1 Jan 2027. The model is the
+session's own: ask the session, it is not written here.
+
+## What Jim asked for (1 Jan 2027)
+
+Local two-player by split screen, with the door left open for network play
+later (interfaces a remote server could implement; local and remote need not
+share code paths; never at the cost of performance).
+
+- The screen splits on its larger axis. Each half has an arrow at its edge
+  towards the other player. Indoors the arrow points at the door of the
+  building she is in.
+- Time manipulation is off in two-player.
+- Fireworks start only when both are ready to watch, then full screen.
+- Both in the same vehicle: full screen, outside view of both. Ferris wheel:
+  the same car type means the same car, and no first person.
+- A player opening the map splits her own half again on the other axis.
+- Mouse is always player one. The keyboard can be player two.
+- A one-player / two-player start screen before character select, then
+  device assignment (keyboard, mouse, controller). Character select has two
+  markers; a new character's creation goes into that player's half.
+- Phone with no controller: ask to pair one, or share the screen by touch,
+  and then it is always split. Smart multi-tap in single player too: a stray
+  second finger must not lose the real tap.
+- Controls become interfaces with several implementations. Rationalise as we
+  go. No file of 5,000 lines (`Game.ts` was 5,104, `style.css` 6,988).
+
+## His answers to the questions (1 Jan 2027)
+
+| question | answer |
+|---|---|
+| Saves | Each child picks her own saved character and keeps her own things, saved to her own slot. They play in player one's park and clock. |
+| What one child's menu or mini-game does to the other | It runs in her own half and the other plays on. Only the real pause stops both. |
+| Long tapped journey with fast-forward off | She runs there at normal speed. Nothing speeds up. |
+| Touch-only device and the full-screen moments | Full screen where the moment is mostly not interactive, or minimally so. |
+| Delivery | Stages, a draft pull request each. |
+| Frame rate | 120 on a computer, 60 on phones, and some slippage is fine **so long as single player is not slowed**. Check that level of detail drops for the smaller picture. |
+| Cat bus | If either character is new, both ride in together. |
+| Same ride | The same vehicle only. |
+
+Defaults taken without asking (say so if they turn out wrong): the keyboard
+is one player's whole keyboard; each half shows only its own rainbow outline
+and chips; first come, first served for one-child things; the two children
+are solid to each other; always split on foot, however close they stand.
+
+**One thing in the request does not match the code:** the game has no "skip
+to night" for the fireworks. By day she is told to come back at night, and
+the clock only stands still while the show plays.
+
+## What the code assumes today (21 readers, 1 Jan)
+
+One `Player`, `IsoCamera`, `InputSystem`, `gameStore`, HUD, `Selection`,
+`TapNavigator`, `Parade`, `cameraOverride` and `paused` flag.
+`World.attachPlayer` hands the one player to about 40 subsystems.
+`FrameContext` has one `input` and one `playerPosition` (92 reads). Which
+space is drawn, the light rig, the sky and the fog follow the one player's
+space. The full reader reports are in the session's workflow journal, not in
+the repo.
+
+## The shape being built
+
+- **Controls**: hardware is read once a frame by shared devices
+  (`core/input/devices/`). A `ControlSource` per assigned device writes a
+  plain `ControlFrame`. `PlayerControls` is what every consumer reads, one
+  per player. A remote player is a source filled from packets.
+- **Profile**: `{ slot, character store, flags, autosave }` per player.
+  Session state (pause, clock, debug) is separate. `gameStore` stays the
+  name of player one's store, so old call sites and 61 scripts keep working.
+- **Session**: one per local player: controls, `Player`, camera, selection,
+  tap navigator, pets, HUD root, view.
+- **Views**: one canvas, one renderer, `setViewport` + `setScissor` per
+  view, render targets sized to the view. `ViewLayout` owns the rectangles:
+  full, two halves on the long axis, a half divided again for the map.
+- **Per-view world state** applied before each view's draw and put back:
+  which spaces are drawn, light rig, fog, sky, culling, level of detail.
+- **Compatibility**: `game.player`, `game.camera`, `game.input`,
+  `world.attachPlayer`, `X.playerIsInside` keep meaning player one.
+  `FrameContext` additions are optional.
+
+## Stages
+
+1. **Foundations and two children on foot.** Wave 1 (single player
+   unchanged): the input split, the render split with a `?views=2`
+   developer flag, per-view pointers with smart multi-tap, the store split.
+   Wave 2: sessions and a second player, per-view world state, a HUD per
+   half, the arrows. Wave 3: start and device screens, two markers on
+   character select, creation in a half.
+2. Shared vehicles full screen, the ferris wheel's shared car, the cat bus.
+3. Fireworks ready gate. The map's second split. Time manipulation off.
+4. Mini-games and panels in a half. Pause for two.
+5. Touch-only two-player, controller prompt, real-device frame times.
+
+## State
+
+- [x] Familiarised, questions answered.
+- [ ] Wave 1.
+
+## Working notes
+
+- Node 26 here is `/opt/nvm/versions/node/v26.15.1/bin`; put it first on
+  `PATH`. `pnpm` then self-switches to 12.1.0.
+- `pnpm run build` rewrites `parks/5.json`, `parks/manifest.json` and
+  `src/art/farShapes.json` on this Linux container. Restore them
+  (`git checkout --`) and never commit them from here.
+- Headless look: `pnpm exec vite preview --port <own> --strictPort`, then
+  Playwright Chromium with `--use-angle=swiftshader
+  --enable-unsafe-swiftshader`. A boot takes up to a minute in software.
+- `scripts/` is not typechecked: a renamed member of `Game`, `Player` or
+  `World` breaks checks only at run time.
