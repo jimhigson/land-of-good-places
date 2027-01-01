@@ -107,7 +107,7 @@ export class ParkSession implements SessionState {
    * loading a game has always done to these three.
    *
    * **Tells nobody.** The store that is loading has more to put right before
-   * anyone looks, and says so itself when it is done ({@link tell}).
+   * anyone looks, and tells the others itself when it is done ({@link tell}).
    */
   restore(saved: SavedWorld | undefined): void {
     this.pausedFlag = false;
@@ -115,9 +115,13 @@ export class ParkSession implements SessionState {
     readClockInto(this.world, saved);
   }
 
-  /** Something here changed: every store in the park hears of it. */
-  tell(): void {
-    for (const changed of this.watchers) changed();
+  /**
+   * Something here changed: every store in the park hears of it. All but
+   * `except`, for the store that made the change while loading and has already
+   * counted it.
+   */
+  tell(except?: () => void): void {
+    for (const changed of this.watchers) if (changed !== except) changed();
   }
 }
 

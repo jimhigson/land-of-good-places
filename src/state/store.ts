@@ -371,6 +371,11 @@ export class CharacterStore {
    * {@link savedGame}; `null` for a host, whose clock is the session's.
    */
   private homeClock: WorldState | null;
+  /**
+   * What the session calls when the clock or the pause changes: a change to
+   * what this store shows, as it was when they were this store's own fields.
+   */
+  private readonly sessionChanged = (): void => this.notify();
   private readonly leaveSession: () => void;
   private state: GameState;
   private readonly listeners = new Set<Listener>();
@@ -392,9 +397,7 @@ export class CharacterStore {
     this.role = role;
     this.homeClock = role === 'guest' ? newParkClock() : null;
     this.state = createInitialState(session);
-    // A change to the clock or the pause is a change to what this store shows,
-    // as it was when they were this store's own fields.
-    this.leaveSession = session.watch(() => this.notify());
+    this.leaveSession = session.watch(this.sessionChanged);
   }
 
   /**
@@ -1364,10 +1367,10 @@ export class CharacterStore {
     // written mid-change can never leave the book disagreeing with what she has.
     for (const id of Object.keys(next.collection)) this.refreshPlacement(id);
 
-    // One notification, as ever. A host has also just moved the park's clock,
-    // so it goes round by the session and reaches a guest's store as well.
-    if (this.role === 'host') this.session.tell();
-    else this.notify();
+    this.notify();
+    // A host has also just moved the park's clock, which is news to a guest's
+    // store as well. Not to this one a second time: a load is one change.
+    if (this.role === 'host') this.session.tell(this.sessionChanged);
   }
 
   // ------------------------------------------------------------ internal
