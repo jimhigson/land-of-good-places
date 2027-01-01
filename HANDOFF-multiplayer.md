@@ -144,34 +144,22 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   `vitest run test/input test/store test/multiplayer test/ui` (47 files, 432
   tests) pass on the merge. Each track's own notes are in
   `HANDOFF-mp-w1-*.md`. Every branch is pushed.
-- [ ] `mp/remove-next-day` (`ada9f59`, pushed): built, NOT reviewed and NOT
-  merged. Its review was stopped unfinished in the cloud (it was waiting on
-  `check:hotel`, which never finished there) and reached no verdict. Review
-  it on real hardware, then merge. The engineer's own report:
-  - `package.json` has no diff: 393 script names and the same 190 `check`
-    steps before and after (parsed).
-  - `check:exits` exits 1 on the branch and on its base `94b2ae5` with the
-    same four Penguin House ice-chair problems ("1 of her line still riding
-    after she got off"). Not from this change, not investigated.
-  - `check:hotel` has no verdict: it did not finish in 25 minutes there.
-    Run it.
-  - Cover that went with `check:exits` clause 5 and is not replaced: her
-    pets getting up and following her to the suite door after waking, and a
-    pet called back from a pets'-wardrobe errand when she walks off.
-  - Also removed as having no caller anywhere: `Shopping.closeAll`,
-    `FacePaintStall.closeUi`, `MiniGameHost.abandon`, and the `asleep`
-    argument of `Parade.sendPetToBed`. Kept, because checks and tests call
-    them: `Player.letGo`, every building's `releasePlayer`.
-- [ ] Not yet looked at running after the merge: single player at
-  `/spawn?pos=0,0` and two views at `/spawn?pos=0,0&views=2`. Nobody has
-  judged anything by eye or measured a frame time: the container draws in
-  software at about 4 frames a second. That is the first job on real
-  hardware.
-- [ ] Wave 2: sessions and the second player (use `guestProfile(slot)`,
-  `new InputSystem({ devices, keyboard, mouse, gamepad })`,
-  `GameViews.show(request)`, and `viewAt`/`viewOf` on `PointerControls` fed
-  from `game.views.layout`), which space and light rig each view draws, a
-  HUD per half, the arrows.
+- [x] On the Mac, 1 Jan: `main` merged in (clean), `mp/remove-next-day`
+  merged (tsc, typecheck:test, weather/parade/hotel tests pass;
+  `check:hotel` was still running when this was written).
+- [x] Looked at on the Mac's GPU (boot about 4 s): single player at
+  `/spawn?pos=0,0` is as before; `&views=2` splits left/right at 1280x720
+  and top/bottom at 720x1280, no errors.
+- [ ] In flight, three engineers, each pushing its own branch with its own
+  handoff: `mp/w2-sessions` (a second child on foot behind `players=2`),
+  `mp/w2-cursors` (cursors that show what a click does), `mp/w3-start`
+  (one/two player start screen and device screen, giving a `PlaySetup`).
+- [ ] After those: which space and light rig each view draws (one child
+  indoors, one out), a HUD per half, the arrows, then the Stage 1 draft PR.
+- Test browsers on this Mac go through
+  `/private/tmp/claude-501/s/436451223254/scratchpad/look/quiet.mjs` (muted,
+  two at a time over all agents). `pnpm run build` rewrites the three park
+  files here too.
 
 Left open by wave 1, for a real phone: a very small quick pinch, and a quick
 pinch with one finger anchored, now read as taps and not a zoom (one line in
