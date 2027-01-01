@@ -475,6 +475,10 @@ const CHEER_SECONDS = 2.4;
 
 /** How long the star over the suite door blinks at a child with no key. */
 const REFUSE_SECONDS = 1.8;
+/** How far short of the corridor's end wall the suite's lock stops her: its half thickness and her radius (see `suiteLockSolid`). */
+const SUITE_LOCK_REACH = 0.92;
+/** How far past that wall a child with no key is still taken for one who came through the doorway. No other room is within 200 m. */
+const SUITE_LOCK_BEYOND = 12;
 
 /**
  * How far back the camera stands to look at a painting, and through what.
@@ -2627,6 +2631,7 @@ export class HotelInterior {
    */
   private checkDoorways(visitor: Visitor): void {
     const { player, spaces } = visitor;
+    if (this.turnedBackAtHerDoor(visitor)) return;
     if (spaces.settling) return;
     // The path she took this frame, stride by stride on a dash — see
     // `tapSpacing.ts`'s `bandWalkedThrough`.
@@ -3344,8 +3349,8 @@ export class HotelInterior {
    * is solid until a flag flips. A nudge is also simply better — a child who walks into her own door and is
    * stopped dead has met a bug; one who is turned round has met a locked door.
    */
-  private refuseSuite(visitor: Visitor): void {
-    if (this.refusing > 0) return;
+  private refuseSuite(visitor: Visitor, again = false): void {
+    if (this.refusing > 0 && !again) return;
     const { player } = visitor;
     visitor.controls.cancelWalk();
     player.teleportTo(
@@ -3360,6 +3365,30 @@ export class HotelInterior {
     // `checkDoorways`, and granting it on refusal was precisely the hole that
     // let a second push through the doorway unchecked. The wall is the lock;
     // `refusing` alone stops the words repeating every frame.
+  }
+
+  /**
+   * **The lock, for a child without her key once the wall is down.** The
+   * lock is one wall in the one collision world, and it comes down with the
+   * first key in the park ({@link anyoneHasKey}): after that nothing solid
+   * stands between the other child and the doorway, and {@link refuseSuite}'s
+   * words run once in {@link REFUSE_SECONDS}, so her second push went out
+   * through the gap and off the floor (watched, 1 Jan 2027: 4 m past the end
+   * wall, caught by the net, again on every push).
+   *
+   * So this asks where she **is**, not what she crossed and not a timer:
+   * past where the wall's face stopped her, without her key, she is turned
+   * back, every time. With the wall up (one player without her key) the wall
+   * does it and this is one comparison; with her key it is three.
+   */
+  private turnedBackAtHerDoor(visitor: Visitor): boolean {
+    if (this.suiteLockSolid || !visitor.inside) return false;
+    const { x, z } = visitor.player.position;
+    const fromEnd = x - (CORRIDOR.originX + CORRIDOR.halfX);
+    if (fromEnd <= -SUITE_LOCK_REACH || fromEnd > SUITE_LOCK_BEYOND || Math.abs(z - CORRIDOR.originZ) > CORRIDOR.halfZ + 1) return false;
+    if (this.flagsOf(this.stayOf(visitor)).hasHotelKey()) return false;
+    this.refuseSuite(visitor, true);
+    return true;
   }
 
   /**

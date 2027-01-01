@@ -221,6 +221,15 @@ describe('the desk: each child checks in for her own key', () => {
     frame();
     expect(roomOf(one), 'player one is still in the corridor').toBe(layout.CORRIDOR.space);
     expect(first(zone('hotel-yours-door').actions?.()).label).toBe('Where is my key?');
+    // Her second push, inside the refusal's own 1.8 s, with the wall down: she was let out through the doorway and
+    // off the floor (1 Jan 2027). Wherever past the wall's face she is found, she is put back in the corridor.
+    const end = layout.CORRIDOR.originX + layout.CORRIDOR.halfX;
+    for (const past of [-0.5, 0, 0.5, 4]) {
+      one.position.set(end + past, 0, layout.CORRIDOR.originZ);
+      one.previousPosition.copy(one.position);
+      frame();
+      expect(one.position.x, `no key: found ${past} m past the end wall, she is back in the corridor`).toBeLessThan(end - 0.92);
+    }
     // Player two, her own key: through.
     putIn(two, layout.CORRIDOR);
     expect(first(zone('hotel-yours-door', second).actions?.(second)).label).toBe('Go in — this is yours!');
