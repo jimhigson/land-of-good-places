@@ -29,6 +29,8 @@ export interface MenusHost {
   readonly parkMap: ParkMap;
   /** Player one's Cute-o-dex: the game's own, in her own half too, and stopping nobody. */
   readonly cuteODex: CuteODex;
+  /** The card of what is new, up over everybody in the first moment of a visit: either child's button shuts it. */
+  readonly whatsNew: { readonly isOpen: boolean; close(): void };
 }
 
 /** Any button of a pad but the one that uses a thing: while one of her things is up front in her book, it puts it back (`Game`'s own list, for player one). */
@@ -236,7 +238,13 @@ export class ChildMenus {
     this.map.update();
     this.pets.update();
     if (gameStore.get().paused) {
-      if (input.justPressed('menu')) realPause.toggle(this.session.index);
+      // "What's new" is over both children, and player one may have no keys at all: her way back shuts it too.
+      const { whatsNew } = this.host;
+      if (whatsNew.isOpen) {
+        if (input.justPressed('menu') || input.justPressed('cancel') || input.justPressed('jump')) whatsNew.close();
+      }
+      // Her pause button carries on from a pause a pause button made; a park something else stopped (player one's book) is not hers to start.
+      else if (input.justPressed('menu') && realPause.holder >= 0) realPause.toggle(this.session.index);
       this.shareUse();
       return;
     }
