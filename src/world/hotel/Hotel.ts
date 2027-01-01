@@ -610,12 +610,13 @@ export class Hotel implements GameSystem, VisitorHost {
 
   /**
    * True while the hotel wants the park in the scene — `World.update` keeps it
-   * there: the telly's park tour, and a child's look out of a window in her
-   * own picture while the other child is in a room ({@link looksOut}).
+   * there: the telly's park tour, and a child's look out of a window. She has
+   * not moved from her room, so nothing else says the park is wanted: with
+   * one player the look was of a sky over nothing.
    */
   get showsParkOnTv(): boolean {
     const { interior } = this;
-    return interior !== null && (interior.showsParkOnTv || interior.anyoneLooksOut);
+    return interior !== null && (interior.showsParkOnTv || interior.someoneAtAWindow());
   }
 
   /**

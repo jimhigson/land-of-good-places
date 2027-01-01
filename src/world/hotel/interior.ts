@@ -1876,12 +1876,6 @@ export class HotelInterior {
     return visitor !== null && this.stays[visitor.index]?.out === true;
   }
 
-  /** Whether any child's picture is of the park from a window: the park is drawn and lit for it. */
-  get anyoneLooksOut(): boolean {
-    const { stays } = this;
-    for (let i = 0; i < stays.length; i += 1) if (stays[i]?.out) return true;
-    return false;
-  }
 
   /**
    * The hotel's guests, as park-NPC bodies for `NpcSystem` to run.
@@ -2419,7 +2413,13 @@ export class HotelInterior {
     // disco balls, the shopkeepers, the children at breakfast, the lift and
     // the doors. `check:undrawn-still` counted 5,384 changes to them in ten
     // seconds of the garden before this gate.
-    if (!isDrawn(this.hotelRoot)) return;
+    //
+    // **But never while a child is looking out of a window.** With one player
+    // that look hides the hotel itself ({@link lookOutside}), and its camera
+    // and the press that ends it are this frame's: gated off, the shot never
+    // started and never ended, and she was left held in an undrawn room for
+    // good (found 1 Jan 2027, on the build this was converted from).
+    if (!isDrawn(this.hotelRoot) && !this.someoneAtAWindow()) return;
     this.animate(context);
   }
 
@@ -5957,6 +5957,13 @@ export class HotelInterior {
       y: player.position.y + NAP_Z_PLAYER_Y + NAP_Z_FOREHEAD_UP,
       z: player.position.z - player.model.headHeight + NAP_Z_FOREHEAD_LESS_BACK,
     };
+  }
+
+  /** Whether any child's window look is running, or about to: the park is kept in the scene for it (`Hotel.showsParkOnTv`). */
+  someoneAtAWindow(): boolean {
+    const { stays } = this;
+    for (let i = 0; i < stays.length; i += 1) if (stays[i]?.moment === 'window') return true;
+    return false;
   }
 
   /** Whether any child is asleep in here. */
