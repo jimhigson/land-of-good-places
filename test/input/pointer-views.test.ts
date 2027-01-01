@@ -25,6 +25,33 @@ const sharedWithMouse: RigOptions = { owners: true, hover: true, controls: { vie
 /** What was said without where: `p1 tap`, `p2 double-tap`. */
 const words = (said: readonly string[]): string[] => said.map((line) => line.replace(/ -?\d.*$/, ''));
 
+describe('the wheel is the mouse’s, and the mouse is player one’s', () => {
+  /** A wheel notch at a point of the page, as a browser sends one. */
+  const wheel = (on: EventTarget, clientX: number, clientY: number): void => {
+    const event = new Event('wheel', { cancelable: true });
+    for (const [key, value] of Object.entries({ deltaY: -100, deltaMode: 0, clientX, clientY })) Object.defineProperty(event, key, { value });
+    on.dispatchEvent(event);
+  };
+
+  // Seen red (1 Jan 2027) with the test of whose view it is over taken out of `onWheel`:
+  // "expected [ 'p1 wheel 1', 'p1 wheel 1' ] to deeply equal [ 'p1 wheel 1' ]".
+  it('over her own view it zooms; over the other player’s it does nothing', () => {
+    const { canvas, said, done } = pointerRig(sharedWithMouse);
+    wheel(canvas, 200, 195);
+    expect(said).toEqual(['p1 wheel 1']);
+    wheel(canvas, 200, 605);
+    expect(said).toEqual(['p1 wheel 1']);
+    done();
+  });
+
+  it('with one view it zooms wherever it is, as ever', () => {
+    const { canvas, said, done } = pointerRig({ owners: true });
+    wheel(canvas, 200, 605);
+    expect(said).toEqual(['p1 wheel 1']);
+    done();
+  });
+});
+
 describe('a finger is the player’s whose view it came down in', () => {
   it('one finger in each view are two taps, each its owner’s and each measured in its own view', () => {
     const { canvas, said, send, done } = pointerRig(shared);

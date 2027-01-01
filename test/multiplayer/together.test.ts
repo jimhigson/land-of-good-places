@@ -275,6 +275,21 @@ describe('two children, one picture when close', () => {
     expect(r.mode()).toBe('joined');
   });
 
+  // Seen red (1 Jan 2027) with the claims left out of `apart` in `Together.frame`: "expected 'joined' to be 'splitting'".
+  it('splits while either child\'s own picture is claimed by a camera of hers (a ride, a card), and joins again after', () => {
+    const r = rig();
+    r.run(1.5);
+    expect(r.mode()).toBe('joined');
+    r.b.screen.claim = {};
+    r.frame();
+    expect(r.mode()).toBe('splitting');
+    r.run(HOLD_SECONDS + 2);
+    expect(r.mode()).toBe('split');
+    r.b.screen.claim = null;
+    r.run(HOLD_SECONDS + BLEND_SECONDS + 0.2);
+    expect(r.mode()).toBe('joined');
+  });
+
   it('is two pictures always where player two has only the touch screen', () => {
     const r = rig(1280, 720, false);
     r.run(3);

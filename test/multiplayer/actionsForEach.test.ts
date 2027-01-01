@@ -19,13 +19,13 @@ import type { World } from '../../src/world/World';
  * (`test/lazy/castleDoor.test.ts` says why).
  *
  * **Seen red** (1 Jan 2027, park 5), each by taking its clause out:
- * `Flowers.pick` giving the flower to `gameStore` ("her own store has it:
- * expected 0 to be 1"); `zonesFor` handing her every zone ("expected 48 to
- * be +0", the zones that are not everyone's); `ParkTrain.lookout` looking
- * out for player one alone ("the train looks out for her: expected false to
- * be true"); `Selection` not handing on whose it is ("expected undefined to
- * be ParkPlayer{…}"); the kick made for player one whoever asks ("expected
- * +0 to be 30").
+ * `Flowers.pick` giving the flower to player one's store ("a flower in bloom
+ * was found: expected null not to be null" and "expected 7 to be 8");
+ * `zonesFor` handing her every zone ("expected 50 to be +0", the zones that
+ * are not every child's); `ParkTrain.lookout` looking out for player one
+ * alone ("the train looks out for her: expected false to be true");
+ * `Selection` not handing on whose it is ("expected false to be true");
+ * the kick made for player one whoever asks ("expected undefined to be true").
  */
 
 let world: World;
@@ -83,6 +83,8 @@ beforeAll(async () => {
   second = world.players.of(two)!;
   // What a game puts round her: here, her own store and nothing else.
   world.players.seat(second, { store: hers, walkTo: () => false } as unknown as ActorParts);
+  stand(one, 3, 4);
+  stand(two, 30, 30);
 }, 120_000);
 
 describe('the park\'s list of players, on the real park', () => {

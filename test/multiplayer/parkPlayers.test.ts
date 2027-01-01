@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { Player } from '../../src/entities/Player';
+import { liftToClear } from '../../src/game/hud/namesApart';
 import { SessionScreen } from '../../src/game/session/SessionScreen';
 import { wholePicture } from '../../src/game/views/screenClaims';
 import { guestProfile } from '../../src/state/profile';
@@ -16,7 +17,8 @@ import { Busy, ParkPlayers, PerPlayer, type Actor, type ActorParts } from '../..
  * names. All of it plain data: no park, no browser.
  *
  * **Seen red** (1 Jan 2027), each by taking its clause out: `setFirst`
- * making a new actor for a second body (2 failed: "expected 2 to be 1");
+ * making a new actor for a second body ("expected ParkPlayer{…} to be
+ * ParkPlayer{…}");
  * `zonesFor` handing a second child every zone ("expected [ 'door',
  * 'flower' ] to deeply equal [ 'flower' ]"); `Busy.take` letting the second
  * taker have it ("expected true to be false"); `wholePicture` not asking for
@@ -233,5 +235,23 @@ describe('whose buttons a hint names', () => {
     // Player one of two, with the mouse and a pad she has not touched: the keyboard is the other child's.
     expect(hintDeviceOf({ lastDevice: 'keyboard', mouseInUse: false }, false)).toBe('none');
     expect(hintDeviceOf({ lastDevice: 'gamepad', mouseInUse: false }, false)).toBe('gamepad');
+  });
+});
+
+describe('two names, both read', () => {
+  // Seen red (1 Jan 2027) with `liftToClear` answering 0 always: "expected +0 to be 26".
+  it('a name that would lie on the other is raised to sit just over it, and one that is clear is left', () => {
+    const own = { left: 100, top: 100, right: 180, bottom: 130 };
+    // Clear of it to the side, above and below.
+    expect(liftToClear(own, { left: 190, top: 100, right: 270, bottom: 130 }, 4)).toBe(0);
+    expect(liftToClear(own, { left: 100, top: 60, right: 180, bottom: 90 }, 4)).toBe(0);
+    expect(liftToClear(own, { left: 100, top: 140, right: 180, bottom: 170 }, 4)).toBe(0);
+    // On it, a little lower and to the side: up until its foot is the margin over the other's top.
+    const other = { left: 120, top: 92, right: 200, bottom: 122 };
+    const lift = liftToClear(own, other, 4);
+    expect(lift).toBe(26);
+    expect(other.bottom - lift + 4).toBe(own.top);
+    // Nearer than the margin counts as on it.
+    expect(liftToClear(own, { left: 182, top: 100, right: 260, bottom: 130 }, 4)).toBeGreaterThan(0);
   });
 });

@@ -80,6 +80,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s1-together: its new test files go under this line, and nowhere else in this list.
     'test/multiplayer/togetherRule.test.ts',
     'test/multiplayer/together.test.ts',
+    // mp/s2-seam: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/parkPlayers.test.ts',
+    // The headless park again, about ten seconds.
+    'test/multiplayer/actionsForEach.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
