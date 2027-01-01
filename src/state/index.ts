@@ -19,6 +19,7 @@ export {
   GLASSES_DEFAULT_COLOURS,
   GLASSES_FRAME_COLOURS,
   GLASSES_KINDS,
+  HAIR_STYLES,
   GLASSES_LENS_COLOURS,
   defaultGlassesColours,
 } from './types';

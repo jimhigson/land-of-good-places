@@ -50,7 +50,7 @@ import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { clothesOf } from './entities/kidLook';
 import { FOOTBALL_KITS, isShirtNumber, SHIRT_KINDS } from './state/types';
-import { FLOWER_COLOURS, GLASSES_KINDS, SECRETS, SELFIES, discoverSecret, grantSelfie, gameStore, walksInParade, type CharacterCreationChoice } from './state';
+import { FLOWER_COLOURS, GLASSES_KINDS, HAIR_STYLES, SECRETS, SELFIES, discoverSecret, grantSelfie, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
 import { DRAGON_FRIEND_SECRET } from './world/library/roomIds';
@@ -1365,6 +1365,19 @@ function wearDebugGlasses(search: string): void {
   gameStore.setGlasses(kind);
 }
 
+/** `?hair=long`: her with that hairstyle on any boot path, `/selfie?hair=messy` say; never saved, as {@link seatDebugWheelchair}'s. */
+function wearDebugHair(search: string): void {
+  const value = new URLSearchParams(search).get('hair');
+  if (value === null) return;
+  const style = HAIR_STYLES.find((one) => one === value);
+  if (!style) {
+    console.warn(`Land of Good Places: ?hair=${value} not understood — expected one of ${HAIR_STYLES.join(', ')}.`);
+    return;
+  }
+  makeSessionUnsavable();
+  gameStore.setHairStyle(style);
+}
+
 /** `?penguin`: her in the penguin suit and the penguin face paint, on any boot path; never saved, as {@link seatDebugWheelchair}'s. */
 function dressDebugPenguin(search: string): void {
   if (!new URLSearchParams(search).has('penguin')) return;
@@ -1580,6 +1593,7 @@ function launchGame(
   seatDebugWheelchair(location.search);
   dressDebugClothes(location.search);
   wearDebugGlasses(location.search);
+  wearDebugHair(location.search);
   dressDebugPenguin(location.search);
   grantDebugBalloons(location.search);
   grantDebugJetpack(location.search);
