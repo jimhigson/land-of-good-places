@@ -2660,7 +2660,12 @@ export class ArrivalSequence {
     const stands = this.secondStandsAt;
     if (!second || !stands) return;
     second.pose.live = false;
-    second.player.endRide({ x: stands.x, y: terrainHeight(stands.x, stands.z), z: stands.z, facing: this.playerFacing });
+    // As far from player one as planned: where the put-down rule moved her
+    // (a lamp stands on her spot on some seeds), her own spot moves with her.
+    const one = this.player?.position;
+    const x = stands.x + (one ? one.x - ENTRANCE_PLAYER_X : 0);
+    const z = stands.z + (one ? one.z - ENTRANCE_PLAYER_Z : 0);
+    second.player.endRide({ x, y: terrainHeight(x, z), z, facing: this.playerFacing });
   }
 
   private finish(): void {
