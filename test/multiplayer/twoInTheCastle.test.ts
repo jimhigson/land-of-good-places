@@ -18,7 +18,9 @@ import type { World } from '../../src/world/World';
  * up front), with two real `Player`s, in the shape of `twoInARoom.test.ts`. A
  * child "walks through" the front door by being stood in its band. The lift
  * is asked for its portal alone (`Building.travelTo`, with the lift said to
- * be holding her): the ride round it is the lift's own, and player one's.
+ * be holding her) for player one; player two rides her own, the whole ride
+ * (`herLift`, since `mp/s2-castle` gave each child a lift and took away the
+ * walk into the doors).
  *
  * **Seen red** (1 Jan 2027, park 5), two ways, the two bugs this is here for.
  * With `exitToGarden` hiding the interior whatever the other child is doing
