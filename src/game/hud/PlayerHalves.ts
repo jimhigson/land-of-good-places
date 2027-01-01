@@ -1,8 +1,8 @@
 import { tintMarker } from '../../art/models/tapMarker';
 import { gameStore } from '../../state';
+import type { ActionChips, ChipNeighbours } from '../../ui/ActionChips';
 import { FindArrows } from '../../ui/FindArrows';
 import { Hud } from '../../ui/Hud';
-import type { ManagedLabel } from '../../ui/LabelManager';
 import { ScreenControls, type ControlsExtent } from '../../ui/ScreenControls';
 import { Transitions } from '../../ui/Transitions';
 import type { Highlights } from '../../world/Highlights';
@@ -16,7 +16,6 @@ import { giveWipe, takeWipe } from '../session/sessionWipe';
 import type { GameViews } from '../views/GameViews';
 import { PlayerPanes } from '../views/PlayerPanes';
 import { ViewOnly } from '../views/viewOnly';
-import type { ViewRect } from '../views/ViewLayout';
 import { addViewScope } from '../views/viewScope';
 import { ViewLabels } from './viewLabels';
 
@@ -36,7 +35,7 @@ export interface HalvesHost {
   /** The whole screen's iris: every pane's waits for what it waits for. */
   readonly transitions: Transitions;
   /** Player one's action chips: the page's, over her own picture and kept inside it (`bounds`). */
-  readonly actionChips: ManagedLabel & { bounds: Readonly<ViewRect> | null };
+  readonly actionChips: ActionChips;
 }
 
 /** One player's part of the screen. */
@@ -75,6 +74,8 @@ export class PlayerHalves {
   private readonly host: HalvesHost;
   private readonly panes: PlayerPanes;
   private readonly halves: Half[] = [];
+  /** What each child's chips keep clear of in one picture of them all ({@link neighboursOf}). */
+  private readonly neighbours: ChipNeighbours[] = [];
   private readonly only = new ViewOnly();
   /** The badge in each half that points the way to the other child. */
   private readonly arrows: FindArrows;
@@ -204,7 +205,35 @@ export class PlayerHalves {
     this.arrows.dispose();
     this.host.highlights.view = undefined;
     this.host.actionChips.bounds = null;
+    this.host.actionChips.neighbours = null;
     this.panes.dispose();
+  }
+
+  /**
+   * What child `index`'s chips keep clear of in one picture of everybody: the
+   * other children, and the rows of the children before her (so that two rows
+   * are never each stepping round the other). Made once, and again only when
+   * a child's chips are made.
+   */
+  private neighboursOf(index: number): ChipNeighbours {
+    const { sessions, actionChips } = this.host;
+    const kept = this.neighbours[index];
+    let same = kept !== undefined;
+    let before = 0;
+    for (let i = 0; i < index; i += 1) {
+      const chips = i === 0 ? actionChips : sessions.all[i]!.actions?.chips;
+      if (!chips) continue;
+      if (kept?.rows[before] !== chips) same = false;
+      before += 1;
+    }
+    if (kept && same && kept.rows.length === before) return kept;
+    const rows: ActionChips[] = [];
+    for (let i = 0; i < index; i += 1) {
+      const chips = i === 0 ? actionChips : sessions.all[i]!.actions?.chips;
+      if (chips) rows.push(chips);
+    }
+    const players = sessions.all.filter((session) => session.index !== index).map((session) => session.player);
+    return (this.neighbours[index] = { players, rows });
   }
 
   /** Every pane where its picture is, and each hop button told how big its corner is. Free unless the layout changed. */
@@ -230,6 +259,10 @@ export class PlayerHalves {
       if (chips) {
         chips.bounds = own ? this.panes.rect(i) : null;
         labels.only(chips, own ? i : 0);
+        // Each child's chips are her own, over whatever both have selected; and in one picture of them
+        // both her row is laid clear of the other child and of the other child's row (`ActionChips.neighbours`).
+        chips.identity.owner = i;
+        chips.neighbours = shown && views.joined ? this.neighboursOf(i) : null;
       }
       if (highlights) highlights.view = own ? i : undefined;
       // Her picture is not on the screen at all: nothing is offered to her (`SessionActions`).

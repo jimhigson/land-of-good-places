@@ -86,6 +86,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/actionsForEach.test.ts',
     // mp/s2-park: its new test files go under this line, and nowhere else in this list.
     'test/multiplayer/parkForEach.test.ts',
+    'test/multiplayer/chipsTogether.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
