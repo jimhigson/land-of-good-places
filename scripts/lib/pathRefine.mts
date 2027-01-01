@@ -12,7 +12,7 @@
  * own street layer with its own refusals (`layDesireStreet`), and a path is the
  * park's own kind of route. `scripts/refine-paths.mts` runs it and draws it.
  */
-import { CONNECTOR_WIDTH, layDesireStreet, desireJunction } from '../../procgen/world/paths.ts';
+import { CONNECTOR_WIDTH, STREET_PITCH, layDesireStreet, desireJunction } from '../../procgen/world/paths.ts';
 import { MIN_DESIRE_STRETCH, drawnLine, grassStretches, streetUnderASolid, type GrassStretch } from '../../procgen/world/desirePaths.ts';
 import { pavedOnlyLattice, playerGrid, walk, type PavedOnlyLattice, type Traced, type WalkView } from '../../procgen/world/pavedRoutes.ts';
 import { PLAYER_PUT_DOWN } from '../../src/entities/Player.ts';
@@ -25,6 +25,7 @@ import { ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from '../../src/world/entrance/layou
 import { setPathGraph, planPart } from '../../src/world/parkPlan.ts';
 import { PATH_GRAPH, distanceToPath, layDesireStreets, layPaths, layStationApproaches } from '../../src/world/pathGraph.ts';
 import { PLAZA, drawnCurveOf, latticeStateSnapshot, pointStandsOnABridgeRamp, restoreLatticeState, type PathEdge, type PathGraph, type RouteDefinition } from '../../src/world/paths.ts';
+import { MIN_STREET_RUN, STREET_LINE_TOLERANCE } from '../../src/world/pavingLegibility.ts';
 import { pathBreadth } from '../../src/world/pathPurpose.ts';
 
 export type Spot = readonly [number, number];
@@ -61,7 +62,7 @@ const ONE_PLACE = 6;
  * Every place to walk between: the gate, the fountain, every attraction's door
  * or counter, the stations, and the foot of the Skyride's stairs. Where a ride
  * puts her down is not one (`pathPurpose.ts`), but for the Rail Race, whose way
- * in it is. `lawn`: places that keep off the paths by their own rule, walked to
+ * in it is, and the slide, whose way in is the castle. `lawn`: places that keep off the paths by their own rule, walked to
  * as far as the paving nearest them.
  */
 export function placesOf(graph: PathGraph, lawn: readonly Place[]): Place[] {
@@ -70,7 +71,7 @@ export function placesOf(graph: PathGraph, lawn: readonly Place[]): Place[] {
     if (!places.some((other) => far([other.x, other.z], [place.x, place.z]) < ONE_PLACE)) places.push(place);
   };
   for (const { id, kind, x, z } of graph.nodes) {
-    if (kind === 'exit' && id !== 'exit-railRace' && !id.startsWith('stairs-')) continue;
+    if (kind === 'exit' && id !== 'exit-railRace' && id !== 'exit-ginormousSlide' && !id.startsWith('stairs-')) continue;
     if (kind !== 'plaza') add({ id, x, z });
     // Nobody stands in the middle of the fountain: on the paving round it, on the gate's side.
     else add({ id: 'fountain', x, z: z + PLAZA.radius - 1 });
@@ -465,6 +466,12 @@ const CLEAR_OF_BRIDGE = 1.6;
 const NEW_WIDTH = CONNECTOR_WIDTH;
 /** …and where that does not fit: the narrowest path the park has, up to a counter. */
 const NARROW = 2;
+/** Ground kept between a path's surface and anything solid, metres: most of its kerb. */
+const ELBOW = 0.25;
+/** …and from a leg, whose foot is drawn wider than it is solid, with the path's kerb. */
+const SOLE = PATH_KERB_OVERHANG + 0.35;
+/** A path that joins another at the foot of a bridge has its middle line this far off the bridge. */
+const AT_THE_FOOT = 0.3;
 /** Grass between two paths narrower than this is a sliver. */
 const SLIVER = 2;
 /** Walks that may each be shortened by less than a path's breadth, if together they are by this many breadths. */
@@ -488,22 +495,30 @@ function spokes(p: Spot): Spot[][] {
 }
 /** Inside an attraction that is open to walk through: no place for a path. */
 const insideOne = (x: number, z: number): boolean => [...PARK_LAYOUT.entries.values()].some((e) => Math.hypot(x - e.x, z - e.z) < e.boundingRadius / 2);
+/** Every leg long enough to read as a street is on a line of the street grid. */
+const onTheGrid = (points: readonly Spot[]): boolean =>
+  points.every((p, i) => {
+    const q = points[i - 1];
+    if (!q || far(p, q) < MIN_STREET_RUN) return true;
+    const off = Math.abs(p[0] - q[0]) < Math.abs(p[1] - q[1]) ? p[0] - PLAZA.x : p[1] - PLAZA.z;
+    return Math.abs(off - Math.round(off / STREET_PITCH) * STREET_PITCH) <= STREET_LINE_TOLERANCE;
+  });
 /** A path that steps aside by less than this, and goes on, looks like a mistake. */
 const STEP_ASIDE = 6;
 
 /** Every spot within {@link SLIDE} where a new path could join the paving, and how far off each is. */
-function junctionsNear(p: Spot): { at: Spot; off: number }[] {
+function junctionsNear(p: Spot, slide = SLIDE): { at: Spot; off: number }[] {
   const found: { at: Spot; off: number }[] = [];
   for (const edge of PATH_GRAPH.edges) {
     if (!edge.paved) continue;
     for (const at of lineOf(edge.route)) {
       const off = far(p, at);
-      if (off < SLIDE && !pointStandsOnABridgeRamp(at[0], at[1], CLEAR_OF_BRIDGE)) found.push({ at, off });
+      if (off < slide && !pointStandsOnABridgeRamp(at[0], at[1], CLEAR_OF_BRIDGE)) found.push({ at, off });
     }
   }
   found.sort((a, b) => a.off - b.off);
   const spaced: { at: Spot; off: number }[] = [];
-  for (const one of found) if (spaced.every((other) => far(other.at, one.at) > 1)) spaced.push(one);
+  for (const one of found) if (spaced.every((other) => far(other.at, one.at) > 0.5)) spaced.push(one);
   return spaced;
 }
 
@@ -547,13 +562,16 @@ function add(view: WalkView, base: Base, edges: readonly PathEdge[], lines: read
   for (const { of, walks } of lines) {
     const why = new Map<string, number>();
     const no = (what: string): false => (why.set(what, (why.get(what) ?? 0) + 1), false);
-    const clear = (route: RouteDefinition, beside = 2 * SLIVER + 1): boolean => {
+    const clear = (route: RouteDefinition, beside = 2 * SLIVER + 1, offBridge = route.width / 2): boolean => {
       if (!drawnCurveOf(route)) return no('no length');
       const line = drawnLine(route);
       if (steepestAlong(line).grade > LEVELLED) return no('too steep');
+      if (line.some(([x, z]) => pointStandsOnABridgeRamp(x, z, offBridge))) return no('on a bridge');
       if (line.some(([x, z]) => insideOne(x, z))) return no('through an attraction');
-      const under = streetUnderASolid(view.physics, route, givesWay);
+      const under = streetUnderASolid(view.physics, { ...route, width: route.width + 2 * ELBOW }, givesWay);
       if (under) return no(`under ${under}`);
+      const foot = streetUnderASolid(view.physics, { ...route, width: route.width + 2 * SOLE }, (what) => what !== 'slide leg' && what !== 'sky cruiser pylon');
+      if (foot) return no(`on the foot of a ${foot}`);
       // Worth it only if the walk round by the paving is longer by more than a path is wide, or a good many walks are each a little shorter.
       const round = paving.distance(line[0]![0], line[0]![1], line[line.length - 1]![0], line[line.length - 1]![1]);
       const saved = round - lengthOf(line);
@@ -578,13 +596,19 @@ function add(view: WalkView, base: Base, edges: readonly PathEdge[], lines: read
         if (spoke) edge = laid(spoke);
       } else edge = layDesireStreet(PATH_GRAPH, from, to, name, clear);
       if (!edge && !plaza) {
+        // On a street line of the park's grid, if there is one a little further off.
+        if (of.grass > STREET_PITCH) {
+          const ways = junctionsNear(of.from, STREET_PITCH).flatMap((a) => junctionsNear(of.to, STREET_PITCH).flatMap((b) => squareWays(a.at, level(a.at, b.at)).filter(onTheGrid).map((points) => ({ points, cost: lengthOf(points) + a.off + b.off + points.length * CORNER }))));
+          const street = ways.sort((p, q) => p.cost - q.cost).slice(0, 200).map(({ points }) => routeOf(points)).find((one) => clear(one, 4 * SLIVER));
+          if (street) edge = laid(street);
+        }
         // Either end may slide along the path it joins, so that the way between can be a plain one.
         const ways = junctionsNear(of.from).flatMap((a) => junctionsNear(of.to).flatMap((b) => squareWays(a.at, level(a.at, b.at)).map((points) => ({ points, cost: lengthOf(points) + a.off + b.off + points.length * CORNER }))));
         ways.sort((p, q) => p.cost - q.cost);
         const open = (points: readonly Spot[]): boolean => points.every((p, i) => i === 0 || wide.lineIsOpen(points[i - 1]!, p));
-        const plain = ways.filter((way) => open(way.points)).slice(0, 60);
+        const plain = ways.filter((way) => open(way.points)).slice(0, 150);
         // Clear of every other path if it can be, and only then narrower, or along one for a little way.
-        for (const [width, beside] of [[NEW_WIDTH, undefined], [NEW_WIDTH, 4 * SLIVER], [NARROW, 4 * SLIVER]] as const) {
+        if (!edge) for (const [width, beside] of [[NEW_WIDTH, undefined], [NEW_WIDTH, 4 * SLIVER], [NARROW, 4 * SLIVER]] as const) {
           const route: RouteDefinition | undefined = edge ? undefined : plain.map(({ points }) => routeOf(points, width)).find((one) => clear(one, beside));
           if (route) edge = laid(route);
         }
@@ -594,7 +618,7 @@ function add(view: WalkView, base: Base, edges: readonly PathEdge[], lines: read
     if (!edge && !(params.shape === 'streets' && (inPlaza(of.from) || inPlaza(of.to)))) {
       const round = walk(view, wide.grid, from[0], from[1], to[0], to[1]);
       const lines = [...(round.reachedGoal ? [round.path] : []), of.line].map((line) => [from, ...straightened(line, 0.8).slice(1, -1), to]);
-      const route = [NEW_WIDTH, NARROW].flatMap((width) => lines.map((line) => routeOf(line, width))).find((one) => clear(one, 4 * SLIVER));
+      const route = [NEW_WIDTH, NARROW].flatMap((width) => lines.map((line) => routeOf(line, width))).find((one) => clear(one, 4 * SLIVER, AT_THE_FOOT));
       if (route) edge = laid(route);
     }
     if (!edge) {
@@ -619,6 +643,82 @@ export interface Refined {
   readonly lifted: readonly (readonly Spot[])[];
   readonly added: readonly PathEdge[];
   readonly refused: readonly string[];
+}
+
+/** Out of true by less than this, metres, over a whole street is a mistake. */
+const SKEW = 1.7;
+/** An end this near the corner before it was cut in the bend. */
+const BEND = 6;
+/**
+ * Every cut or new end is on the middle line of the path it joins, straight on
+ * from where it was going if that gets there, and a scrap of path that only
+ * goes where the paving round it goes is taken up.
+ */
+function tidied(base: Base, edges: readonly PathEdge[]): PathEdge[] {
+  const all = [...edges];
+  const asItWas = new Set(base.graph.edges);
+  const mine = (e: PathEdge): boolean => e.paved && !e.route.closed && !asItWas.has(e);
+  const metres = (e: PathEdge): number => lengthOf(lineOf(e.route));
+  for (const edge of edges.filter((e) => mine(e) && metres(e) < 4 * pathBreadth(e.route.width)).sort((a, b) => metres(a) - metres(b))) {
+    const line = lineOf(edge.route);
+    const rest = all.filter((e) => e !== edge);
+    relay(base, rest);
+    const own = line.reduce((sum, p, i) => sum + (i > 0 && distanceToPath(p[0], p[1]) > -0.3 ? far(line[i - 1]!, p) : 0), 0);
+    const [a, b] = [line[0]!, line[line.length - 1]!];
+    if (own < 4 && pavedOnlyLattice().distance(a[0], a[1], b[0], b[1]) < metres(edge) + pathBreadth(edge.route.width) / 2) all.splice(all.indexOf(edge), 1);
+  }
+  // Twice over: two ends may move to meet each other.
+  for (let n = 0; n < all.length * 2; n += 1) {
+    const i = n % all.length;
+    const edge = all[i]!;
+    if (!mine(edge)) continue;
+    const lines = [...all.filter((e) => e !== edge && e.paved).map((e) => lineOf(e.route)), ...base.approaches.map((e) => lineOf(e.route))];
+    const corners = all.filter((e) => e !== edge && e.paved && !e.route.closed).flatMap((e) => e.route.points.slice(1, -1));
+    const points = edge.route.points.map(([x, z]): Spot => [x, z]);
+    // A long leg of a new path a step out of true is put true.
+    if (edge.route.name.startsWith('refined-') && points.length > 2)
+      for (const [end, next] of [[0, 1], [points.length - 1, points.length - 2]] as const) {
+        const [p, q] = [points[end]!, points[next]!];
+        for (const k of [0, 1] as const) if (Math.abs(p[k] - q[k]) < SKEW && Math.abs(p[1 - k]! - q[1 - k]!) > MIN_STREET_RUN) points[end] = k === 0 ? [q[0], p[1]] : [p[0], q[1]];
+      }
+    const join = (end: number, next: number): void => {
+      const [p, q, r] = [points[end]!, points[next]!, points[2 * next - end]];
+      // Where another path's end is on this one, and nothing is beyond it, it stops there.
+      if (nearestOn(lines, p).off > 0.5) {
+        const met = lines.flatMap((line) => [line[0]!, line[line.length - 1]!]).filter((c) => far(c, p) < BEND && nearestOn([[p, q]], c).off < 0.1).sort((a, b) => far(a, p) - far(b, p))[0];
+        if (met) {
+          points[end] = met;
+          return;
+        }
+      }
+      // An end that was cut in a bend goes straight on from the leg before it instead.
+      if (r && !edge.route.name.startsWith('refined-') && far(p, q) < BEND) {
+        const leg = far(q, r);
+        for (let d = 0.5; d < BEND; d += 0.05) {
+          const c: Spot = [q[0] + ((q[0] - r[0]) / leg) * d, q[1] + ((q[1] - r[1]) / leg) * d];
+          if (nearestOn(lines, c).off > 0.03) continue;
+          points[end] = nearestOn(lines, c).at;
+          return;
+        }
+      }
+      // At a corner of the other path if one is near: a join just short of it leaves a nick of grass.
+      const corner = corners.filter((c) => far(c, p) < 2.2 && (points.length === 2 || nearestOn([[p, q]], c).off < 0.3)).sort((a, b) => far(a, p) - far(b, p))[0];
+      if (corner) {
+        points[end] = corner;
+        return;
+      }
+      const near = nearestOn(lines, p);
+      if (near.off < 0.02 || near.off > 3 || inPlaza(p)) return;
+      const long = far(p, q);
+      const on = Array.from({ length: 121 }, (_, k) => (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.05).map((d): Spot => [p[0] + ((p[0] - q[0]) / long) * d, p[1] + ((p[1] - q[1]) / long) * d]).find((c) => nearestOn(lines, c).off < 0.03);
+      points[end] = on ? nearestOn(lines, on).at : near.at;
+    };
+    if (edge.from === 'ring') join(0, 1);
+    if (edge.to === 'ring') join(points.length - 1, points.length - 2);
+    all[i] = { ...edge, route: { ...edge.route, points: points.map(([x, z]) => [x, z]) } };
+  }
+  relay(base, all);
+  return all;
 }
 
 /** Round after round of walking, laying and lifting, until a round changes nothing. */
@@ -648,7 +748,7 @@ export function refine(view: WalkView, base: Base, places: readonly Place[], par
     if (more.added.length > 0) now = census(view, places, held, prices);
     const less = lift(base, more.edges, now, places, params, keep, say);
     lifted.push(...less.lifted.filter((s) => s.own > 1).map((s) => s.line));
-    edges = less.edges;
+    edges = tidied(base, less.edges);
     settled = more.added.length === 0 && less.lifted.every((s) => s.own <= 1);
     now = census(view, places, held, prices);
   }

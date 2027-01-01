@@ -1,6 +1,7 @@
 import { nearADoormat } from './sceneryBuilders';
 import { REAL_PROBE_RADIUS } from '../../src/world/train/bridgeFootprint';
 import { ROUTES, distanceToPath, routeCurve } from '../../src/world/pathGraph';
+import type { RouteDefinition } from '../../src/world/paths';
 import { shapesOverlap, type Claim, type GroundClaims } from '../../src/boot/groundClaims';
 import type { Physics } from '../../src/physics/Physics';
 import { refusal, type FeatureBuilder, type Increment, type Refusal } from '../boot/featureBuilder';
@@ -76,7 +77,7 @@ const LAMP_BRIDGE_MARGIN = LAMP_RADIUS + REAL_PROBE_RADIUS;
 
 
 
-interface LampSlot {
+export interface LampSlot {
   readonly curve: ReturnType<typeof routeCurve>;
   readonly closed: boolean;
   readonly t: number;
@@ -86,9 +87,9 @@ interface LampSlot {
 }
 
 
-function lampSlots(): LampSlot[] {
+export function lampSlots(routes: readonly RouteDefinition[] = ROUTES): LampSlot[] {
   const slots: LampSlot[] = [];
-  for (const route of ROUTES) {
+  for (const route of routes) {
     const curve = routeCurve(route);
     const length = curve.getLength();
     if (length < LAMP_SPACING * 0.5) continue;
@@ -113,7 +114,7 @@ function lampSlots(): LampSlot[] {
 
 
 /** The ladder of spots one slot tries, nearest the path first — the order the placer always used. */
-function* slotCandidates(slot: LampSlot): Generator<readonly [number, number], void, void> {
+export function* slotCandidates(slot: LampSlot): Generator<readonly [number, number], void, void> {
   for (const reach of [slot.offset, slot.offset + 2.2, slot.offset + 3.4]) {
     for (const along of [0, slot.nudge, -slot.nudge]) {
       for (const trySide of [slot.preferred, -slot.preferred as 1 | -1]) {
@@ -235,7 +236,7 @@ export function lampBuilder(physics: Physics, claims: GroundClaims, out: LampDec
 }
 
 
-function lampFits(
+export function lampFits(
   x: number,
   z: number,
   placed: readonly (readonly [number, number])[],
