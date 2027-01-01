@@ -59,6 +59,30 @@ space is drawn, the light rig, the sky and the fog follow the one player's
 space. The full reader reports are in the session's workflow journal, not in
 the repo.
 
+## Checked facts worth keeping (critic pass, 1 Jan)
+
+- The menu's "Next day" pill was removed on 21 Dec 2026 and `World.nextDay`
+  has no caller: there is nothing to decide about it.
+- Pause writers are exactly: Cute-o-dex, what's new, dex prize, shop panel,
+  face paint, book reader, shirt drawing, Escape, `/view`, and a curtain
+  mini-game's `frozen`. The wardrobe does not pause.
+- The claw machine is an in-park close-up, not a curtain game.
+- Only one gamepad is read today, and it is the most recently connected one:
+  waking a second controller steals player one.
+- The renderer has no `preserveDrawingBuffer`, so holding one view's last
+  picture while the other draws needs that picture kept or redrawn.
+- Physics has no fixed step (`dt / slices`, no accumulator) and there are 56
+  `Math.random` calls: the network door is state sync, never lockstep.
+- The park camera is a `PerspectiveCamera`; ARCHITECTURE.md still says
+  orthographic.
+- The ink pass sizes its hidden picture from the whole drawing buffer and
+  copies the window scissor onto it (`inkPass.ts` 159-175): under a viewport
+  it must size and place from the view.
+- "Press the keyboard in a second location" is real both ways: a second
+  finger kills a tap (`PointerControls.ts` 391-399), and a held movement key
+  cancels a tapped walk (`TapNavigator.ts` 596, 883, 892).
+- The longest tapped route on the eight parks has not been measured.
+
 ## The shape being built
 
 - **Controls**: hardware is read once a frame by shared devices
