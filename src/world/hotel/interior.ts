@@ -2706,6 +2706,11 @@ export class HotelInterior {
       if (this.actorOf(stay)?.controls?.justPressed('jump')) this.wake(stay);
       return;
     }
+    // **Sat at breakfast, her own jump gets her up.** "Leave breakfast" is the
+    // fourth chip and only three have a key; player one's way out by key is
+    // the game's own (Escape), which a second child has not got. Without this
+    // a child on a keyboard or a pad sat down and could never get up.
+    if (stay?.seatedAt && this.actorOf(stay)?.controls?.justPressed('jump')) this.standUp(stay);
     if (!player.riding) {
       this.checkDoorways(visitor);
       this.checkWardrobe(visitor);
