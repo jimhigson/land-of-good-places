@@ -258,6 +258,26 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   `/spawn?pos=0,0&players=2&p2=keyboard`; player one on the mouse is fine.
   Not reproduced headless (Chromium, fresh profile, seed 5): she walked
   80 m. Untried: his saved game's park seed, real key auto-repeat, 120 Hz.
+- [x] Merged 1 Jan night: `mp/s1-together` (one picture when close, Jim's
+  zoom rules, the two-colour split line) and `mp/s1-doors-big` (castle and
+  hotel doors for the second child). 896 tests pass on the merge; a
+  one-player pass on the built merge (fresh start, walking, returning save,
+  ride links, hotel) had no errors.
+- Jim, 1 Jan: NO RELEASE until both players can do everything in their
+  split: "this is basic functionality required for gameplay, not extra ...
+  When done we will consider a release". The branch is held, not split.
+- Jim's invisible walls: parked by him ("ignore them for now until they
+  do [come back]"); if they return he will reproduce in his own Chrome for
+  inspection over the Chrome MCP. One clue: the together engineer saw a
+  second child at (2, 0) from `/spawn?pos=0,0` not move when `W` was held.
+- [ ] In flight, one workflow (`two-player-everything-for-both`): a
+  foundation on `mp/s2-seam` (actions, outline and chips per player, hints
+  by device, every player attached to the park, a half-screen seam for
+  whole-screen moments, shadows by camera), then eight tracks from it:
+  `mp/s2-park`, `mp/s2-rides`, `mp/s2-stalls`, `mp/s2-menus`,
+  `mp/s2-castle`, `mp/s2-hotel`, `mp/s2-houses`, `mp/s2-touch`; each is
+  reviewed by playing it, then fixed. Then: merge, the angled split, a
+  draft PR for CI, real-device frame times.
 - [ ] After that: player two pressing things (lifts, seats, shops, rides),
   then stages 2 to 5.
 - Test browsers on this Mac go through
