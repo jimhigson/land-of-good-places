@@ -3177,8 +3177,13 @@ for (const key of [...Object.keys(NOT_DRIVEN), ...Object.keys(DRIVEN_IN)]) {
  * own feet, people aside; and no frame of a walk-out may carry her further
  * than {@link FRAME_REACH}, a sprint's frame and a step's lift.
  */
-/** The fewest walks each part must have watched: whole, 100 as ever; the rides' part made 54 and the ends' 25 (26 Dec 2026), and "places" still makes 100 alone. */
-const FEWEST_WALKS = PART_ASKED === 'rides' ? 45 : PART_ASKED === 'ends' ? 20 : 100;
+/**
+ * The fewest walks each part must have watched: whole, 100 as ever; the rides'
+ * part made 54 (26 Dec 2026), and "places" still makes 100 alone. The ends'
+ * makes 8 (1 Jan 2027): one walk away from each of the seven booth rides
+ * ridden to its end, and one from the train's lap — every one of them.
+ */
+const FEWEST_WALKS = PART_ASKED === 'rides' ? 45 : PART_ASKED === 'ends' ? 8 : 100;
 if (walksWatched < FEWEST_WALKS) fail(`her body on walks: only ${walksWatched} walks watched — too few to say she is never inside anything on one`);
 if (insideOnWalks.length > 0) {
   fail(
