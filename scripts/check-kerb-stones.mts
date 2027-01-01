@@ -89,6 +89,8 @@ const overLawn = (meshes: Mesh[], x: number, z: number): number | null => {
 let looked = 0;
 let bare = { count: 0, at: '' };
 let off = { by: 0, at: '' };
+/** Under something else she walks on, such as a station's platform: nobody's feet meet the kerb there. */
+let covered = 0;
 let least = { by: Infinity, at: '' };
 let worstTris = 0;
 let last = new Vector3(Infinity, 0, 0);
@@ -112,11 +114,17 @@ for (const { run, s, x, z, outX, outZ } of along(23.1, 1.6)) {
     continue;
   }
   const stone = Math.max(...tops);
+  const on = physics.groundBelow(px, terrainHeight(px, pz) + 0.5, pz, 1);
+  if (on && physics.infoOf(on.collider)?.what !== 'ground') {
+    covered += 1;
+    continue;
+  }
   const by = Math.abs(groundUnder(physics, px, pz, terrainHeight(px, pz) + 0.5) - terrainHeight(px, pz) - stone);
   if (by > off.by) off = { by, at: place(px, pz) };
   if (stone - bar < least.by) least = { by: stone - bar, at: place(px, pz) };
 }
-console.log(`${metres.toFixed(0)} m of kerb in ${runs.length} runs; looked at ${looked} places: ${bare.count} without a stone, feet within ${(off.by * 100).toFixed(1)} cm of the stones ${off.at}, the stones ${(least.by * 100).toFixed(1)} cm over the bar at least; ${worstTris} triangles of stones round her at most`);
+console.log(`${metres.toFixed(0)} m of kerb in ${runs.length} runs; looked at ${looked} places: ${bare.count} without a stone, ${covered} under something else, feet within ${(off.by * 100).toFixed(1)} cm of the stones ${off.at}, the stones ${(least.by * 100).toFixed(1)} cm over the bar at least; ${worstTris} triangles of stones round her at most`);
+if (covered > looked / 20) problems.push(`${covered} of ${looked} places along the kerb are under something else`);
 if (bare.count > 0) problems.push(`${bare.count} of ${looked} places along the kerb have no stone drawn, one at ${bare.at}`);
 if (off.by > 0.03) problems.push(`feet are ${(off.by * 100).toFixed(1)} cm off the stones at ${off.at}`);
 if (least.by < 0.01) problems.push(`the bar is within ${(least.by * 100).toFixed(1)} cm of a stone's top at ${least.at}`);
