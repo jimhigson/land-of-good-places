@@ -91,9 +91,28 @@ const fakeScreen = {
   },
 } as unknown as ActorScreen;
 
-/** Seats her in the park's list: her store and controls, and a screen of her own when `screen` says. */
-function seat(screen: boolean): void {
-  world.players.seat(second, { store: hers, controls: herControls, walkTo: () => false, ...(screen ? { screen: fakeScreen } : {}) } as unknown as ActorParts);
+/** Her line of pets, as the hotel asks it: two pets, and what was done with each. */
+const herPets = {
+  sent: [] as { uid: string; spot: object }[],
+  woken: [] as string[],
+  petsInLine: () => [
+    { uid: 'hers-a', itemId: 'pet.bunny', x: 0, z: 0 },
+    { uid: 'hers-b', itemId: 'pet.bunny', x: 0, z: 0 },
+  ],
+  sendPetToBed: (uid: string, spot: object): boolean => {
+    herPets.sent.push({ uid, spot });
+    return true;
+  },
+  wakePetFromBed: (uid: string): void => void herPets.woken.push(uid),
+  petBedPhase: (uid: string, spot: object): string | null => (herPets.sent.some((sent) => sent.uid === uid && sent.spot === spot) && !herPets.woken.includes(uid) ? 'asleep' : null),
+  sendPetToPlace: () => false,
+  petAtPlace: () => false,
+  callPetBack: () => {},
+};
+
+/** Seats her in the park's list: her store and controls, and a screen and pets of her own when asked. */
+function seat(screen: boolean, pets = false): void {
+  world.players.seat(second, { store: hers, controls: herControls, walkTo: () => false, ...(screen ? { screen: fakeScreen } : {}), ...(pets ? { parade: herPets } : {}) } as unknown as ActorParts);
 }
 
 /** Stands `player` in `room` at its local (x, z), off whatever held her, and runs the frame that finds her there. */
@@ -315,6 +334,29 @@ describe('a nap is one child\'s', () => {
     expect(world.hotel.nappingOf(two), 'her own jump woke her').toBe(false);
     expect(two.riding).toBe(false);
     expect(screenLog.given, 'and her use button is hers again').toBe(taken + 1);
+  });
+});
+
+describe('her pets go to bed with her, in the beds that are free', () => {
+  it("sends player two's own pets to beds in her bedroom, and gets them up when she wakes", () => {
+    seat(true, true);
+    putIn(one, layout.SUITE, 2, 0);
+    putIn(two, layout.SUITE, 3, 0);
+    const beds = world.hotel.petBeds;
+    expect(beds.length, 'control: the suite has pet beds').toBeGreaterThan(0);
+    const bed = zonesOf(second).find((candidate) => candidate.id.startsWith('hotel-bed-'))!;
+    first(bed.actions?.(second)).run(second);
+    // Each bedroom has one little bed for each of player one's pets (one, with none): that many of hers have a bed, in line order.
+    expect(herPets.sent.length, 'a pet of hers was sent to bed').toBeGreaterThan(0);
+    expect(herPets.sent[0]!.uid).toBe('hers-a');
+    const spots = beds.map((candidate) => candidate.spot as object);
+    expect(herPets.sent.every((sent) => spots.includes(sent.spot)), "to the suite's own little beds").toBe(true);
+    expect(new Set(herPets.sent.map((sent) => sent.spot)).size, 'no two in one bed').toBe(herPets.sent.length);
+    expect(world.hotel.petBeds.filter((candidate) => candidate.asleep).length, 'and the hotel says those beds have a pet asleep in them').toBe(herPets.sent.length);
+    world.hotel.wakeNap(two);
+    expect(herPets.woken, 'up with her').toEqual(herPets.sent.map((sent) => sent.uid));
+    expect(world.hotel.petBeds.some((candidate) => candidate.asleep), 'and the beds are empty again').toBe(false);
+    seat(true);
   });
 });
 
