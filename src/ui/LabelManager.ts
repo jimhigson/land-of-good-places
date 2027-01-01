@@ -165,6 +165,8 @@ interface Entry extends LabelState {
   heldUntil: number;
   /** The one picture this label is for ({@link LabelManager.only}), or every picture when absent. */
   only?: number;
+  /** The picture in which it goes before its equals ({@link LabelManager.favour}), when there is one. */
+  favoured?: number;
 }
 
 export class LabelManager {
@@ -186,6 +188,8 @@ export class LabelManager {
   solo: ManagedLabel | null = null;
   private clock = 0;
   private nextSeq = 0;
+  /** The picture being resolved ({@link resolve}). */
+  private slot = 0;
 
   /** Registers a label. Until it is, it is never drawn. Returns it, for chaining. */
   add<T extends ManagedLabel>(label: T): T {
@@ -231,6 +235,19 @@ export class LabelManager {
     for (const list of this.others) list[at]!.only = slot;
   }
 
+  /**
+   * In picture `slot`, `label` goes before every label of its own precedence,
+   * whoever was up first: a child's own name in her own half, over the other
+   * child's when one stands behind the other.
+   */
+  favour(label: ManagedLabel, slot: number): void {
+    const entry = this.byLabel.get(label);
+    if (!entry) return;
+    const at = this.entries.indexOf(entry);
+    entry.favoured = slot;
+    for (const list of this.others) list[at]!.favoured = slot;
+  }
+
   /** Every registered label as the last {@link resolve} left it, in the first picture. */
   get states(): readonly LabelState[] {
     return this.entries;
@@ -263,7 +280,7 @@ export class LabelManager {
   /** The labels as picture `slot` has them, made and kept in step with {@link entries} from the first asking on. */
   private list(slot: number): Entry[] {
     if (slot === 0) return this.entries;
-    for (let made = this.others.length; made < slot; made += 1) this.others.push(this.entries.map((entry) => fresh(entry.label, entry.seq, entry.only)));
+    for (let made = this.others.length; made < slot; made += 1) this.others.push(this.entries.map((entry) => fresh(entry.label, entry.seq, entry.only, entry.favoured)));
     return this.others[slot - 1]!;
   }
 
@@ -283,6 +300,7 @@ export class LabelManager {
    */
   resolve(view: LabelView, dt: number): void {
     const slot = view.slot ?? 0;
+    this.slot = slot;
     if (slot === 0) this.clock += Math.max(0, dt);
     view.camera.updateMatrixWorld();
     const entries = this.list(slot);
@@ -363,6 +381,8 @@ export class LabelManager {
     const pa = this.rank(a);
     const pb = this.rank(b);
     if (pa !== pb) return pa > pb;
+    // One of two equals is this picture's own (`favour`): never set with one picture.
+    if (a.favoured !== b.favoured && (a.favoured === this.slot || b.favoured === this.slot)) return a.favoured === this.slot;
     if (a.wasShown !== b.wasShown) return a.wasShown;
     if (a.wasShown && a.shownSince !== b.shownSince) return a.shownSince < b.shownSince;
     const ia = a.label.identity.id;
@@ -373,16 +393,19 @@ export class LabelManager {
 
   private collides(entry: Entry, accepted: readonly Entry[], margin: number): boolean {
     for (const other of accepted) {
-      if (rectsTouch(entry.rect, other.rect, margin)) return true;
+      // Two players' own names are never a crowd drifting past: side by side they are both up, with the plain margin between.
+      const between = entry.label.identity.kind === 'playerName' && other.label.identity.kind === 'playerName' ? LABEL_MARGIN_PX : margin;
+      if (rectsTouch(entry.rect, other.rect, between)) return true;
     }
     return false;
   }
 }
 
 /** A label as one more picture has it: nothing shown yet, nothing held. */
-function fresh(label: ManagedLabel, seq: number, only?: number): Entry {
+function fresh(label: ManagedLabel, seq: number, only?: number, favoured?: number): Entry {
   const entry: Entry = { label, rect: { left: 0, top: 0, right: 0, bottom: 0 }, wanted: false, verdict: 'unwanted', seq, wasShown: false, shownSince: 0, heldUntil: -Infinity };
   if (only !== undefined) entry.only = only;
+  if (favoured !== undefined) entry.favoured = favoured;
   return entry;
 }
 

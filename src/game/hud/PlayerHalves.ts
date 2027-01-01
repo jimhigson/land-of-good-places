@@ -118,6 +118,8 @@ export class PlayerHalves {
       player.label.setAccent(colour, session.profile.store.get().player.name);
       // Two names were both "the player's", and a thing has one label: the second child's was never drawn.
       if (!first) player.label.identity.item = `player:${index}`;
+      // In her own half her own name is the one that stays, when one child stands behind the other.
+      world.labels.favour(player.label, index);
       tintMarker(session.tapNavigator.group, colour);
       this.only.only(session.tapNavigator.group, index);
 
