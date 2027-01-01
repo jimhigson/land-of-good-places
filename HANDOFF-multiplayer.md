@@ -150,12 +150,22 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
 - [x] Looked at on the Mac's GPU (boot about 4 s): single player at
   `/spawn?pos=0,0` is as before; `&views=2` splits left/right at 1280x720
   and top/bottom at 720x1280, no errors.
-- [ ] In flight, three engineers, each pushing its own branch with its own
-  handoff: `mp/w2-sessions` (a second child on foot behind `players=2`),
-  `mp/w2-cursors` (cursors that show what a click does), `mp/w3-start`
-  (one/two player start screen and device screen, giving a `PlaySetup`).
-- [ ] After those: which space and light rig each view draws (one child
-  indoors, one out), a HUD per half, the arrows, then the Stage 1 draft PR.
+- [x] Merged 1 Jan: `mp/w3-start` (start and device screens, `PlaySetup`,
+  `HANDOFF-mp-w3-start.md`) and `mp/w2-sessions` (a second child on foot,
+  `PlayerSession`, `HANDOFF-mp-w2-sessions.md`, which lists everything that
+  still serves player one only). Joined: `playersFromSetup` in
+  `game/session/deviceSplit.ts` turns the start screen's answer into the
+  game's players; a `players=2` link wins over it. Watched: start screen ->
+  Two players -> Go -> creator -> the cat bus, with two sessions made
+  (mouse / keyboard), and `/spawn?pos=0,0&players=2&p2=keyboard`.
+- Measured by the sessions engineer, headless on the M4 Pro, 1280x720 at
+  pixel ratio 2: one player 332 draws, 8.4 ms p50; two players 607 draws,
+  10.9 ms p50, 14.3 ms p99. Two players miss 8.3 ms here.
+- [ ] In flight: `mp/w2-cursors`; a read-only design run for the next
+  tracks (spaces and light per view, buildings' occupancy, HUD per half,
+  arrows).
+- [ ] Not started: two markers on "Who's playing?", creation in a half,
+  player two's own saved character (she is a guest "Player 2" today).
 - Test browsers on this Mac go through
   `/private/tmp/claude-501/s/436451223254/scratchpad/look/quiet.mjs` (muted,
   two at a time over all agents). `pnpm run build` rewrites the three park
