@@ -85,10 +85,13 @@ export interface SessionFrame extends FrameContext {
  * still means player one. Nothing about one player changes by there being a
  * session round her.
  *
- * What is **not** here yet, and so still serves player one only: the HUD, the
- * action chips and the rainbow outline (`selection` is null for a second
- * player), rides, the insides of buildings, her save. `HANDOFF-mp-w2-sessions.md`
- * has the list.
+ * She is also what the park's list of players has of her once she is seated
+ * in it (`ActorParts`, `parkWalks.ts`'s `seatInPark`): her controls, camera,
+ * store, line of pets, frame and screen are what a subsystem is handed as
+ * its `Actor` when something is done for her.
+ *
+ * What is **not** here yet, and so still serves player one only, is listed
+ * at the end of `HANDOFF-mp-s2-seam.md`.
  */
 export class PlayerSession implements FramePlayer, ActorParts {
   readonly index: number;
@@ -120,8 +123,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
   readonly tapNavigator: TapNavigator;
   /**
    * What she has selected: the one thing outlined and offered to her. Player
-   * one's is put here by the game; a second player has none yet, because what
-   * a chip does is still done to player one.
+   * one's is put here by the game; a second player's is her own
+   * ({@link actions}), and offers her only what serves every child.
    */
   selection: Selection | null = null;
   /**

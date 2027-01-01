@@ -1354,6 +1354,7 @@ export class Game {
       by: () => this.world.players.first,
     });
     this.addSystem(this.selection);
+    this.sessions.first.selection = this.selection;
     // After the selection, whose pick of this frame it reads.
     this.hoverIntent = new HoverIntent({
       clicks: this.clicks,
