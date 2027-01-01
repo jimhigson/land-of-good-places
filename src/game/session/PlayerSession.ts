@@ -9,6 +9,7 @@ import { Parade } from '../../entities/parade/Parade';
 import type { Player } from '../../entities/Player';
 import { TapNavigator } from '../../entities/TapNavigator';
 import { WornFlower } from '../../entities/WornFlower';
+import { HeldThing } from './heldThing';
 import { WornHat } from '../../entities/WornHat';
 import { WornJetpack } from '../../entities/WornJetpack';
 import { WornKeychain } from '../../entities/WornKeychain';
@@ -204,7 +205,10 @@ export class PlayerSession implements FramePlayer, ActorParts {
     // Her line keeps out of where she is about to walk (Jim, 21 Dec 2026).
     this.parade.watchWayAhead((out, reach) => this.tapNavigator.wayAhead(out, reach));
 
-    this.systems = [this.wornFlower, this.wornHat, this.wornJetpack, this.wornKeychain, this.parade];
+    const own: GameSystem[] = [this.wornFlower, this.wornHat, this.wornJetpack, this.wornKeychain, this.parade];
+    // What a child after player one carries: player one's hand is the shops' (`Shopping`).
+    if (parts.index > 0) own.push(new HeldThing(player, store));
+    this.systems = own;
     this.frame = { dt: 0, timeScale: 1, elapsed: 0, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward };
   }
 
