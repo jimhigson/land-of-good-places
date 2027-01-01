@@ -75,6 +75,8 @@ export function wayOffStage(stage: StageFloor, x: number, z: number, more: numbe
     const awayX = x - ax - dx * t;
     const awayZ = z - az - dz * t;
     const away = Math.hypot(awayX, awayZ);
+    // Where one scene's floor ends and another's begins (`stageFloors.ts`'s `joined`): no strip at all.
+    if (away !== away) continue;
     if (wide - away <= deepest) continue;
     deepest = wide - away;
     // Square to the strip for somebody stood right on its line.

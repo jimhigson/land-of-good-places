@@ -1,8 +1,8 @@
-import type { Sprite, Vector3 } from 'three';
-import { PLAYER_RADIUS } from '../../core/constants';
+import type { Sprite } from 'three';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { LabelManager, ManagedLabel } from '../../ui/LabelManager';
 import { invitesFor, PetInvites, type InviteStage } from '../../world/petInvite/invites';
+import { stageFloorsOf } from '../../world/petInvite/stageFloors';
 import type { Actor } from '../../world/players';
 import type { World } from '../../world/World';
 import type { PlayerSession } from './PlayerSession';
@@ -59,12 +59,7 @@ export class SessionInvites implements GameSystem {
       solo: null,
     } as unknown as LabelManager;
     this.first = world.players.first;
-    const others = function* (): Generator<{ readonly at: Readonly<Vector3>; readonly radius: number; readonly height: number }> {
-      yield* world.npcs.standingStill();
-      for (const actor of world.players.all) {
-        if (actor.player !== player && !actor.player.riding) yield { at: actor.player.position, radius: PLAYER_RADIUS, height: actor.player.topHeight };
-      }
-    };
+    const floors = stageFloorsOf(world);
     const stage: InviteStage = {
       scene: session.scene,
       camera,
@@ -81,15 +76,11 @@ export class SessionInvites implements GameSystem {
         return tapNavigator.walkFor([{ x, y, z }], () => done(), true);
       },
       stopWalk: () => tapNavigator.cancel(),
-      keepOff: (floor) => {
-        // Every child's pets, the other child's too: hers stroll over as readily as her own.
-        for (const actor of world.players.all) actor.parade?.keepOffStage(floor);
-        world.npcs.keepOffStage(floor);
-        for (const one of wild) one.keepOffStage(floor);
-      },
+      // Every child's pets, the crowd and the wild pets keep off it, and off the other child's scene's too.
+      keepOff: (floor) => floors.keep(session.index, floor),
       cameraTaken: () => false,
-      clear: () => world.players.all.every((actor) => actor.parade?.stageClear !== false) && world.npcs.stageClear && wild.every((one) => one.stageClear),
-      people: others,
+      clear: () => floors.clear,
+      people: () => floors.round(player),
       ignore: [player.group, parade.group, world.npcs.group, ...wild.map((one) => one.root), session.heldBalloons.group, tapNavigator.group],
       welcome: (uid, at, facing) => parade.welcome(uid, at, facing),
       save: () => session.profile.autosave?.flush(),

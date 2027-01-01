@@ -107,6 +107,7 @@ import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from './world/reptileH
 import { CASTLE_FLOORS, CASTLE_ROOF } from './world/building/floors';
 import { SHIRT_STALL } from './world/building/layout';
 import { PetInvites, type InviteStage, type PetGuest } from './world/petInvite/invites';
+import { stageFloorsOf } from './world/petInvite/stageFloors';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
 import { SPACE_GARDEN, spaceAt } from './world/spaces';
@@ -803,18 +804,14 @@ export class Game {
         return this.tapNavigator.walkFor([{ x, y, z }], () => done(), true);
       },
       stopWalk: () => this.tapNavigator.cancel(),
-      keepOff: (floor) => {
-        this.parade.keepOffStage(floor);
-        this.world.npcs.keepOffStage(floor);
-        for (const wild of this.world.wildPets) wild.keepOffStage(floor);
-      },
+      keepOff: (floor) => stageFloorsOf(this.world).keep(0, floor),
       cameraTaken: () => {
         const { exhibitCamera } = this.world.reptileHouse;
         exhibitCamera.cancel();
         return exhibitCamera.active;
       },
-      clear: () => this.parade.stageClear && this.world.npcs.stageClear && this.world.wildPets.every((wild) => wild.stageClear),
-      people: () => this.world.npcs.standingStill(),
+      clear: () => stageFloorsOf(this.world).clear,
+      people: () => stageFloorsOf(this.world).round(this.player),
       ignore: comesAndGoes,
       welcome: (uid, at, facing) => this.parade.welcome(uid, at, facing),
       save: () => this.saveSystem.flush(),

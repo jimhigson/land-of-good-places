@@ -27,7 +27,8 @@ export function parkZones(world: World, by?: Actor): InteractZone[] {
     world.arcade,
     world.planetarium,
     world.penguinHouse,
-    world.arcade.playerIsInside && world.arcadeWildlife,
+    // The arcade's wild Keeb-Kerb, for whichever child is in the arcade herself.
+    (by ? world.arcade.isInside(by.player) : world.arcade.playerIsInside) && world.arcadeWildlife,
     world.stalls,
     world.railRace,
     world.facePaintStall,
