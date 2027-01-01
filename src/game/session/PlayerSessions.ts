@@ -106,6 +106,21 @@ export class PlayerSessions {
     for (let i = 1; i < this.all.length; i += 1) standBeside(this.first, this.all[i]!);
   }
 
+  /** The other players' cameras put straight on them: each is about to be given a picture of her own. */
+  lookAtOthers(): void {
+    for (let i = 1; i < this.all.length; i += 1) this.all[i]!.camera.snapToPlayer(this.all[i]!.player.position);
+  }
+
+  /** Whether every other player is within `reach` metres of player one, over the ground. */
+  near(reach: number): boolean {
+    const { x, z } = this.first.player.position;
+    for (let i = 1; i < this.all.length; i += 1) {
+      const other = this.all[i]!.player.position;
+      if (Math.hypot(other.x - x, other.z - z) > reach) return false;
+    }
+    return true;
+  }
+
   /** What is the other players' own, after the world and the game's systems have moved. */
   updateOthers(): void {
     for (let i = 1; i < this.all.length; i += 1) this.all[i]!.updateOwn();

@@ -37,6 +37,25 @@ export function viewDetailByCanvas(search: string = typeof location === 'undefin
 }
 
 /**
+ * **What two players' screen does when the cat bus has let them off**: each
+ * her own half at once (`'split'`), or one picture of both until they walk
+ * apart (`'together'`). The arrival itself is always one picture. Jim is
+ * being asked which (1 Jan 2027); {@link AFTER_ARRIVAL} is the answer until
+ * he says, and `?afterArrival=together` on any link shows the other.
+ */
+export type AfterArrival = 'split' | 'together';
+export const AFTER_ARRIVAL: AfterArrival = 'split';
+
+/** `?afterArrival=split|together`: a developer's link, to look at each. {@link AFTER_ARRIVAL} without it. */
+export function afterArrivalAsked(search: string = typeof location === 'undefined' ? '' : location.search): AfterArrival {
+  const asked = new URLSearchParams(search).get('afterArrival');
+  return asked === 'split' || asked === 'together' ? asked : AFTER_ARRIVAL;
+}
+
+/** How far apart two children let off together may walk before `'together'` gives each her own half, metres. */
+export const TOGETHER_WITHIN = 7;
+
+/**
  * **The screen's pictures, and where each goes** (`ViewLayout.ts` has the
  * arithmetic). The one owner of how many pictures of the park the frame
  * draws: one for one player; two side by side, player one's first.
@@ -52,6 +71,8 @@ export class GameViews {
   private placed: ViewLayout;
   /** `?views=2`: a second picture of the one player, through a follow camera of its own. */
   private second: IsoCamera | null;
+  /** Asked each frame while two players share one picture after their arrival: whether they are still close. Null otherwise. */
+  private together: (() => boolean) | null = null;
   /** How many pictures the frame draws. */
   count = 1;
   /** Each view chooses its level of detail by its own height; false only under `?viewDetail=canvas`. */
@@ -127,7 +148,19 @@ export class GameViews {
    * everybody when it does.
    */
   arrange(whole: boolean): void {
-    if (this.views.length > 1) this.show(whole ? ONE : TWO);
+    if (this.together && !this.together()) this.together = null;
+    if (this.views.length > 1) this.show(whole || this.together ? ONE : TWO);
+  }
+
+  /**
+   * **The arrival two players rode in on has let them off.** Until now it
+   * had the whole screen ({@link arrange}); from now on the screen is theirs:
+   * a half each at once (`'split'`), or the one picture, through player one's
+   * camera, for as long as `close` says they are near each other and split
+   * for good once they are not (`'together'`).
+   */
+  afterArrival(mode: AfterArrival, close: () => boolean): void {
+    this.together = mode === 'together' ? close : null;
   }
 
   /** The second picture's camera follows her as her own does: straight after her own has moved. */

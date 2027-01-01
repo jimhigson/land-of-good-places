@@ -122,7 +122,7 @@ import type { PerfProbe } from './core/perfProbe';
 import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold } from './core/viewWarmup';
 import { ParkRender } from './game/render/ParkRender';
-import { GameViews } from './game/views/GameViews';
+import { afterArrivalAsked, GameViews, TOGETHER_WITHIN, type AfterArrival } from './game/views/GameViews';
 import type { RenderHost } from './game/render/RenderHost';
 import { aloft } from './game/render/viewNotes';
 import { ShaderWarmup } from './boot/shaderWarmup';
@@ -329,6 +329,12 @@ export interface GameOptions {
    * everything, unless a developer's link says `players=2`.
    */
   readonly players?: readonly [PlayerDevices, PlayerDevices];
+  /**
+   * What two players' screen does when the cat bus has let them off: a half
+   * each, or one picture until they walk apart (`GameViews.afterArrival`).
+   * Omitted, `AFTER_ARRIVAL`, or what a developer's `?afterArrival=` says.
+   */
+  readonly afterArrival?: AfterArrival;
 }
 
 /** A ride she can take a selfie on, and what it has to do differently while she does. */
@@ -639,6 +645,7 @@ export class Game {
     // (`game/session/deviceSplit.ts`). The screens before the park and the
     // game read the one set of hardware (`machineDevices`).
     const devices = options.players ?? playersFromLink(location.search, machineControls()) ?? playersFromSetup(playSetup());
+    this.afterArrival = options.afterArrival ?? afterArrivalAsked();
     this.input = new InputSystem({ devices: machineDevices, ...(devices ? controlsOptions(devices[0]!) : {}) });
     this.sky = park.sky;
     this.world = park.world;
@@ -667,6 +674,9 @@ export class Game {
     this.perfStartPlace = options.startPlace?.space ?? null;
     this.player = new Player(this.world.physics, this.camera, spawn);
     this.engine.scene.add(this.player.group);
+    // Two ride the cat bus in together: said before she boards, so the seat
+    // beside her is the second child's from the start.
+    if (devices) this.world.entrance.arrival?.forTwo();
     // The building owns "how high is the ground?" from here on, so that its
     // decks, stairs and lift are all walkable.
     this.world.attachPlayer(this.player);
@@ -4014,7 +4024,16 @@ export class Game {
     // before it moves there.
     this.advanceDoorShot(this.frameContext.dt);
     // `?views=2` shares the screen out unless something has the whole of it.
-    this.views.arrange(this.ownView !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null);
+    // Two players ride the cat bus in as one picture (Jim, 1 Jan 2027: *"this
+    // disembark animation should show once for both players"*), and the screen
+    // is handed to `GameViews` the moment they have their controls.
+    const ridingIn = this.sessions.shared && arrival !== null && arrival.holdsPlayers;
+    if (this.ridingInTogether && !ridingIn) {
+      this.sessions.lookAtOthers();
+      this.views.afterArrival(this.afterArrival, () => this.sessions.near(TOGETHER_WITHIN));
+    }
+    this.ridingInTogether = ridingIn;
+    this.views.arrange(ridingIn || this.ownView !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
     this.camera.update(
@@ -4830,6 +4849,11 @@ export class Game {
    * arrival ends — finished, disposed, or skipped.
    */
   private arrivalCameraEngaged = false;
+
+  /** Two players are on the cat bus's arrival this frame: it has the whole screen. */
+  private ridingInTogether = false;
+  /** What their screen does when it lets them off (`GameViews.afterArrival`). */
+  private readonly afterArrival: AfterArrival;
 
   /**
    * Set once she asks for the controls during the arrival; never unset, because
