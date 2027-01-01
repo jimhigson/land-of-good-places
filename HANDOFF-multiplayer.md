@@ -194,6 +194,16 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   player at all". So the sun's shadow box is fitted to what each view's
   camera sees, per view, never to a player's position. `mp/s1-views` owns
   `DayNight.fitShadowsTo`; check its result against this and follow up.
+- Jim, 1 Jan, two faults: "player 2 also doesn't get actions like 'pick
+  flower' 'kick balls' etc and player 1 gets keyboard hints on their in-game
+  actions even though they're using the mouse - both are wrong, they should
+  get hints appropriate to them (for the mouse none since clicking is
+  obvious enough)". So: selection, chips and zones per player (next track,
+  after `mp/s1-halves`, which gives each half its own HUD), and each
+  player's hints show only her own device's buttons; a mouse player gets no
+  key hint at all.
+- Jim, 1 Jan: "when controlling by keys there seems to be an invisible wall
+  near the fountain that stops from entering it". Being looked into.
 - [ ] In flight, one workflow: a seam commit (`mp/s1-seam`), then
   `mp/s1-views` (each half draws and lights its own child's space),
   `mp/s1-doors` then `mp/s1-doors-big` (doors open for the second child),
