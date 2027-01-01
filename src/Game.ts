@@ -17,6 +17,7 @@ import type { ScreenPoint } from './core/input/PointerControls';
 import { screens } from './core/input/Screens';
 import { inOverBattlement } from './world/building/roofCrossing';
 import { stopScreenLoop } from './core/input/screenLoop';
+import { machineDevices } from './core/input/devices/machineDevices';
 import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
@@ -623,7 +624,11 @@ export class Game {
     this.engine = engine;
     const canvas = engine.canvas;
     this.camera = park.camera;
-    this.input = new InputSystem();
+    // two-player: sessions are built from this on mp/w2-sessions. `playSetup()`
+    // (`game/setup/chosenPlaySetup.ts`) says how many play and what each has,
+    // and `controlsOf(choice)` is what to hand `new InputSystem` beside these
+    // devices. Until then the one player has everything, whatever was chosen.
+    this.input = new InputSystem({ devices: machineDevices });
     this.sky = park.sky;
     this.world = park.world;
     Object.assign(park.controls, this.interiorControls());
