@@ -11,6 +11,7 @@ import {
 } from '../state';
 import { DEX_ITEMS } from '../world/building/shops/catalogue';
 import { isTouchDevice } from '../core/device';
+import { OverlayPause } from '../core/overlayPause';
 import { dexKeyHtml, useKeyHtml } from './useKey';
 import { ART } from '../art/style/artPalette';
 import { saveFlags } from '../state/flags';
@@ -216,8 +217,8 @@ export class CuteODex {
   private reader: DexBookReader | null = null;
 
   private open = false;
-  /** True when we are the reason the park is paused — see `Shopping.setPaused`. */
-  private pausedByUs = false;
+  /** The park stands still while the book is open, and whether that pause is ours (`core/overlayPause.ts`). */
+  private readonly pause = new OverlayPause();
   /** Guards the automatic celebration so it only ever fires once per browser. */
   private prizeAutoShown = saveFlags.dexPrizeSeen;
   /** The same guard for the book prize. */
@@ -528,7 +529,7 @@ export class CuteODex {
     if (this.reader?.isOpen()) return;
     // Never open on top of a shop or a surprise egg: those paused the park,
     // and closing this would un-pause it out from under them.
-    if (gameStore.get().paused && !this.pausedByUs) return;
+    if (gameStore.get().paused && !this.pause.holdingPause) return;
     this.openShelf();
   }
 
@@ -536,10 +537,7 @@ export class CuteODex {
     this.open = true;
     this.root.dataset.open = 'true';
     this.pill.dataset.active = 'true';
-    if (!gameStore.get().paused) {
-      this.pausedByUs = true;
-      gameStore.setPaused(true);
-    }
+    this.pause.sync(true);
     // Whatever had not flown to it yet is seen in it now.
     this.flights.length = 0;
     this.render(gameStore.get());
@@ -577,10 +575,7 @@ export class CuteODex {
     this.root.dataset.open = 'false';
     this.pill.dataset.active = 'false';
     this.shelf?.setRunning(false);
-    if (this.pausedByUs) {
-      this.pausedByUs = false;
-      gameStore.setPaused(false);
-    }
+    this.pause.sync(false);
     // What she has had on the screen, and what she had chosen, is not new next time.
     const looked = this.shelf?.looked;
     if (looked) {
