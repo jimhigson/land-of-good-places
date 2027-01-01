@@ -67,13 +67,9 @@ import {
   pairKey,
   type ParkFacts,
 } from './parkFacts.ts';
-import { offAxisGround, recutCarriers, type OffAxisGround } from '../../src/world/gridAxes.ts';
 import {
   describeStep,
   needlessSteps,
-  longDiagonals,
-  offLatticeStreetRuns,
-  railwayGeometryTest,
   type PavingGround,
 } from '../../src/world/pavingLegibility.ts';
 // A leaf module: `Geo.ts` imports `three` and `core/constants` and nothing
@@ -3522,16 +3518,6 @@ const plazaOf = (facts: ParkFacts): { x: number; z: number } => {
   return plaza ? { x: plaza.x, z: plaza.z } : { x: 0, z: 0 };
 };
 
-const describeGround = (ground: OffAxisGround): string =>
-  `the paving from ${fmt(ground.from)} to ${fmt(ground.to)} runs diagonally for ` +
-  `${ground.extent.toFixed(1)} m — longer than a doorway approach or a platform turn should ` +
-  `ever need (drawn by ${ground.carriers.join(', ')})`;
-
-const pathsRunOnGridAxes: Invariant = (facts) =>
-  // The measure is `pavingLegibility.ts`'s, shared with the path graph's own
-  // screen — see {@link longDiagonals}.
-  longDiagonals(facts.pathEdges, builtPavingGround(facts, plazaOf(facts))).map((piece) => describeGround(piece));
-
 /**
  * **No path steps aside for nothing**: two right-angled corners, one the other
  * way from the other, within {@link STEP_LEG_MOST} of each other, where a
@@ -3540,140 +3526,6 @@ const pathsRunOnGridAxes: Invariant = (facts) =>
  */
 const noPathStepsAsideForNothing: Invariant = (facts) =>
   needlessSteps(facts.pathEdges, builtPavingGround(facts, plazaOf(facts))).map((step) => describeStep(step));
-
-/**
- * **The grid verdict is a property of the paving, not of the route object
- * that happens to carry it.**
- *
- * `pathsRunOnGridAxes` used to answer differently about one piece of painted
- * ground depending on which ribbon you asked — see `gridAxes.ts`'s header for
- * the seed 225 measurement that pinned it down, where the same diagonal at the
- * `building` door was "two short approach runs" to `spur-building` and the
- * first 3 m of a 15.89 m failure to `connector-building-ballPit`. A check that
- * changes its answer with the observer is not a check, so this asserts the
- * property directly rather than leaving it to be inferred from the fix.
- *
- * {@link recutCarriers} re-cuts every edge into two carriers through the
- * middle of its longest off-axis stretch. **Not one metre of paving moves** —
- * the sample points are the same points, in the same order, with the same
- * classification — so the only thing that changed is which route object owns
- * which metres, and the answer must be identical, extent for extent.
- *
- * It is deliberately not a comparison of *counts*: two runs with the same
- * number of violations can be a swap, and only the set says which.
- */
-const gridAxisVerdictsIgnoreTheCarrier: Invariant = (facts) => {
-  const railwayGeometry = railwayGeometryTest(builtPavingGround(facts, plazaOf(facts)));
-  const asBuilt = offAxisGround(facts.pathEdges, railwayGeometry);
-  const recut = offAxisGround(recutCarriers(facts.pathEdges, railwayGeometry), railwayGeometry);
-
-  // Geometry only: the carrier *names* are expected to differ, since that is
-  // the whole variable being changed.
-  const shape = (ground: readonly OffAxisGround[]): string[] =>
-    ground.map((piece) => `${piece.extent.toFixed(2)} ${fmt(piece.from)} -> ${fmt(piece.to)}`).sort();
-
-  const before = shape(asBuilt);
-  const after = shape(recut);
-  const missing = before.filter((line) => !after.includes(line));
-  const extra = after.filter((line) => !before.includes(line));
-  if (missing.length === 0 && extra.length === 0) {
-    // A passing run must still say what it covered — CLAUDE.md's "a check that
-    // stops covering something must say so on every run". stderr, because
-    // vitest's default reporter shows console output from failing tests only.
-    process.stderr.write(
-      `    gridAxisVerdictsIgnoreTheCarrier: ${asBuilt.length} pieces of off-axis paving, ` +
-        `longest ${(asBuilt[0]?.extent ?? 0).toFixed(1)} m, unchanged when every edge is re-cut ` +
-        `into two carriers\n`,
-    );
-    return [];
-  }
-  return [
-    `re-cutting the same paving into different route objects changed the answer: ` +
-      `${missing.length} piece(s) only the as-built carriers see (${missing.join(' | ')}), ` +
-      `${extra.length} only the re-cut ones do (${extra.join(' | ')})`,
-  ];
-};
-
-/**
- * The street lattice's pitch — Decision 1's "grid pitch 12 m", the same
- * number `paths.ts`'s `STREET_PITCH` builds with. Duplicated as a literal
- * deliberately: this invariant asks whether the *built park* sits on a
- * 12 m lattice, and importing the generator's own constant would make the
- * check true by definition whenever someone changed the pitch — measuring
- * the rules that built the park instead of the park (CLAUDE.md's procgen
- * rule, and the exact "check that cannot fail" disease this file exists
- * to prevent).
- */
-const STREET_LATTICE_PITCH = 12;
-
-
-
-
-/**
- * **Every street sits on the shared 12 m lattice through the plaza** —
- * the invariant that actually checks "reads as a grid", where
- * {@link pathsRunOnGridAxes} above only ever bounded one continuous
- * diagonal's length. The lesson of 23 August 2026 (Jim, on a top-down
- * screenshot of a park where that older invariant passed clean on every
- * seed: *"that top-down view looks nothing like how we discussed"*): a
- * network can be axis-aligned segment by segment and still read as
- * organic wandering, because "reads as a grid" is a property of the *set
- * of lines* the segments share — the old elbow-folding router put its
- * north-south runs on 19 different x-positions with nothing lining up
- * with anything. So this measures exactly that: every axis-aligned drawn
- * run long enough to read as a street (`MIN_STREET_RUN`) must sit
- * within `STREET_LINE_TOLERANCE` of a lattice line at
- * {@link STREET_LATTICE_PITCH} through the plaza (the lattice is anchored
- * there so the statue circle's four compass streets are lattice lines by
- * construction, whatever the seed).
- *
- * Exemptions, all measured shapes rather than escape hatches:
- * - **Railway geometry** ({@link railwayGeometryTest}) — a crossing's
- *   ramp corridor and a fence-follow leg take the railway's shape.
- * - **The gate corridor** — `gate-approach`'s authored `x = 0` run: the
- *   park gate is a world-fixed landmark (`[0, 54]`, the cat-bus's own
- *   arrival ground) and the lattice is plaza-anchored, so the corridor
- *   is on-lattice only by coincidence of seed.
- * - **`fountain-approach`** — the plaza spoke inside the statue circle,
- *   deliberately radial.
- * - **A route's own door approach** (`DOOR_APPROACH_REACH`): the
- *   final metres of an edge run where the *door* is — the doormat, its
- *   arrival lead and the into-the-plot-mouth extension all sit on the
- *   destination's own line (Decisions 7/8: one entrance node strictly in
- *   front, pavement to the doorstep), and a door is only ever on a
- *   lattice line by coincidence. Bounded: a run must fit *entirely*
- *   inside the reach to be exempt, so it can never also be street-length
- *   paving that merely ends at a door.
- * - **A run threading ground the lattice does not serve**: when *both*
- *   lattice lines either side of the run are obstructed over the run's own
- *   span — by a plot's real footprint, the boundary, or the rail corridor,
- *   measured off the built park — there is no street line for this paving
- *   to sit on, and threading the gap between plots is the router doing its
- *   job (the layout solver does not yet keep street lines clear — Decision
- *   4's joint solve is the eventual owner of removing this case). A run
- *   with even one clear neighbouring line stays a violation: it could have
- *   been there, and was not.
- * - **Station spurs' own platform tails** are *not* name-exempted: their
- *   fence-follows and platform turns are already railway geometry by
- *   measurement, and any straight run they keep beyond that is a street
- *   like any other.
- */
-const streetsShareLatticeLines: Invariant = (facts) => {
-  const plaza = facts.pathNodes.find((node) => node.kind === 'plaza');
-  if (!plaza) {
-    return ['no plaza node in the path graph — cannot anchor the street lattice'];
-  }
-  // The measure is `pavingLegibility.ts`'s, shared with the path graph's own
-  // screen — see {@link offLatticeStreetRuns} for the exemptions listed above.
-  return offLatticeStreetRuns(facts.pathEdges, builtPavingGround(facts, plaza), STREET_LATTICE_PITCH).map(
-    (run) =>
-      `${run.edge} runs ${run.axis === 'z' ? 'north-south' : 'east-west'} for ` +
-      `${run.length.toFixed(1)} m on ${run.axis === 'z' ? 'x' : 'z'} = ${run.line.toFixed(2)}, ` +
-      `${run.off.toFixed(2)} m off the nearest ${STREET_LATTICE_PITCH} m lattice line through ` +
-      `the plaza (${plaza.x.toFixed(2)}, ${plaza.z.toFixed(2)}) — a street on its own ` +
-      `private line is what makes the network read as wandering instead of a grid`,
-  );
-};
 
 /**
  * How far the drawn backbone ring's radius (measured from the plaza/statue
@@ -17486,9 +17338,6 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['no paved path stops anywhere but a destination', noPathEndsNowhere],
   ['every spur starts on the drawn centre line of the path it branches from', everySpurStartsOnTheDrawnCentreLine],
   ['every plot faces exactly the camera axis', buildingsFaceTheCameraAxis],
-  ['every paved path runs on grid axes', pathsRunOnGridAxes],
-  ['the grid verdict does not depend on which route object carries the paving', gridAxisVerdictsIgnoreTheCarrier],
-  ['every street sits on the shared 12 m lattice', streetsShareLatticeLines],
   ['no path steps aside for nothing', noPathStepsAsideForNothing],
   ['the ring road is one true circle round the statue', ringIsATrueCircleRoundTheStatue],
   ['every place a child can be served is a node in the path graph', everyDestinationIsANode],

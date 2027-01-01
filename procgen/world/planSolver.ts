@@ -38,7 +38,7 @@ import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
-import { doormatNoPathReaches, stringFromEnv } from './paths';
+import { doormatNoPathReaches, stringFromEnv } from './pathGround';
 import { cheapestPaths } from './cheapestPaths/index';
 import type { Net } from './cheapestPaths/cost';
 import type { Refused } from './cheapestPaths/ground';
@@ -81,7 +81,7 @@ export function setParkPlanSeams(seams: ParkPlanSeams | undefined): void {
 }
 import { RAIL_RACE_PLAN, railRacePlanFrom } from '../../src/world/railRace/plan';
 import { HAZARD_LAYOUT } from '../../src/world/railRace/simulate';
-import { drawnQuadInRailCorridor, drawnSampleUnderASolid } from './paths';
+import { drawnQuadInRailCorridor, drawnSampleUnderASolid } from './pathGround';
 import type { RailRaceDecision } from '../../src/world/railRace/plan';
 import { CLOSING_RUN, DuckBarRefusal, OPENING_RUN } from '../../src/world/railRace/hazards';
 import { railRaceStationPier, railRaceStationSitePier } from '../../src/world/railRace/station';

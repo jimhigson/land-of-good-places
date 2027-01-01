@@ -15,7 +15,7 @@ import { planPart } from '../../../src/world/parkPlan';
 import { CROSSING_SITES } from '../../../src/world/train/crossingPlan';
 import { groundRadiusAt } from '../../../src/world/terrain';
 import { Vector3 } from 'three';
-import { distanceToPlotEdge, railCorridorAt } from '../paths';
+import { distanceToPlotEdge, railCorridorAt } from '../pathGround';
 
 export interface Lawn { readonly id: 'lawn-balloon' | 'lawn-picnic'; readonly x: number; readonly z: number; readonly radius: number }
 

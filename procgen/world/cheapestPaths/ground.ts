@@ -15,7 +15,7 @@ import { archFeet } from '../../../src/world/railRace/arch';
 import { SLIDE_PLAN } from '../../../src/world/slide/plan';
 import { DECK_HALF_LENGTH } from '../../../src/world/train/bridgeFootprint';
 import { CROSSING_SITES } from '../../../src/world/train/crossingPlan';
-import { archFootMarginFor, distanceToPlotEdge, railCorridorAt, stoneZoneHalf } from '../paths';
+import { archFootMarginFor, distanceToPlotEdge, railCorridorAt, stoneZoneHalf } from '../pathGround';
 import { distanceToLowChute, lowChuteSegments } from '../slide/lowChute';
 import type { Lawn } from './lawns';
 import { far, pathOf, type Place, type Spot } from './lines';

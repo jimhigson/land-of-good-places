@@ -9,7 +9,7 @@ import { distanceToBuiltSolids, pointStandsOnABridgeRamp } from '../../src/world
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight, upAt } from '../../src/world/terrain';
-import { plazaVerge } from './paths';
+import { plazaVerge } from './pathGround';
 import { TAU } from '../../src/core/mathUtils';
 import { PLAZA } from '../../src/world/paths';
 import { isOnPath, pathCentreline } from '../../src/world/pathGraph';
