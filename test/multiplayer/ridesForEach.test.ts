@@ -32,12 +32,12 @@ const DT = 1 / 30;
 let elapsed = 0;
 /** What her own controls say this frame: set by a test, read by the ride. */
 const pressed = new Set<string>();
-const idle = { justPressed: () => false, moveX: 0, moveY: 0, peekX: 0, peekY: 0 };
-const hers = { justPressed: (action: string) => pressed.has(action), moveX: 0, moveY: 0, peekX: 0, peekY: 0 };
+const idle = { setMouseCaptureActive: () => {}, isDown: () => false, anyPress: false, pointerPress: null, justPressed: () => false, moveX: 0, moveY: 0, peekX: 0, peekY: 0 };
+const hers = { justPressed: (action: string) => pressed.has(action), isDown: () => false, anyPress: false, pointerPress: null, moveX: 0, moveY: 0, peekX: 0, peekY: 0 };
 
 function frame(): FrameContext {
   elapsed += DT;
-  return { dt: DT, elapsed, frame: 0, playerPosition: one.position, input: idle } as unknown as FrameContext;
+  return { dt: DT, elapsed, frame: 0, playerPosition: one.position, cameraForward: { x: 0, y: 0, z: -1 }, input: idle } as unknown as FrameContext;
 }
 
 /** Stands `player` at (x, y, z) on foot, as a put-down does. */
@@ -260,5 +260,111 @@ describe('the hot air balloon, for either child', () => {
     expect(balloon.isRiding).toBe(true);
     balloon.endRide();
     expect(one.riding).toBe(false);
+  });
+
+  it('a press on the park steers the parachute of the child under it, and never another child\'s', () => {
+    // Seen red with `parachutes` answering for anybody ("return this.parachuting"):
+    // "player one's press is a walk: expected true to be false".
+    const balloon = world.balloon;
+    if (!balloon) return;
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    expect(balloon.requestBoard({}, second)).toBe(true);
+    for (let t = 0; t < 120 && !balloon.canJumpOut; t += DT) balloon.update(frame());
+    expect(balloon.canJumpOut, 'high enough to jump').toBe(true);
+    pressed.add('jump');
+    balloon.update(frame());
+    pressed.clear();
+    expect(balloon.parachuting, 'she jumped').toBe(true);
+    expect(balloon.parachutes(two), 'it is her own parachute').toBe(true);
+    expect(balloon.parachutes(one), "player one's press is a walk").toBe(false);
+    for (let t = 0; t < 120 && two.riding; t += DT) balloon.update(frame());
+    expect(two.riding, 'she is on her feet').toBe(false);
+  });
+});
+
+describe('the Rail Race, for either child', () => {
+  const race = (): { phase: string; activeLevel: number } => world.railRace as unknown as { phase: string; activeLevel: number };
+  const platform = (by: Actor) => world.railRace.interactZones(by).find((zone) => zone.id === 'railRace:platform');
+
+  it('the child who presses on the platform is the one who races, with her own controls, one at a time', () => {
+    // Seen red with the platform's press boarding player one whoever pressed
+    // ("() => this.requestBoard()"): "she is the one in the cart: expected false to be true".
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    const zone = platform(second);
+    expect(zone?.everyone, "the platform's press is every child's").toBe(true);
+    zone!.actions!(second)[0]!.run(second);
+    expect(two.riding, 'she is the one in the cart').toBe(true);
+    expect(one.riding).toBe(false);
+    expect(world.railRace.racer).toBe(second);
+    expect(aboard.of(second)?.camera, "her picture is the race's").toBe(world.railRace.rideView?.camera);
+    expect(aboard.of(first)).toBeNull();
+    // First come, first served.
+    expect(platform(first), 'not offered to player one meanwhile').toBeUndefined();
+    expect(world.railRace.requestBoard()).toBe(false);
+
+    // The level choice is her own stick and her own button: the frame's input is player one's and presses nothing.
+    // Seen red with the race reading `context.input`: "her stick chose: expected 1 to be 2".
+    expect(race().phase).toBe('levelSelect');
+    world.railRace.update(frame());
+    hers.moveY = -1;
+    world.railRace.update(frame());
+    hers.moveY = 0;
+    world.railRace.update(frame());
+    pressed.add('jump');
+    world.railRace.update(frame());
+    pressed.clear();
+    expect(race().activeLevel, 'her stick chose').toBe(2);
+    expect(race().phase, 'her button picked').toBe('countdown');
+
+    // "Let me off" puts her back on the platform, and the ride is anybody's again.
+    aboard.of(second)!.end();
+    expect(two.riding, 'she is off').toBe(false);
+    expect(aboard.of(second)).toBeNull();
+    expect(platform(first), 'offered again').toBeDefined();
+    // Asked bare, as the deep link and the checks ask: player one.
+    expect(world.railRace.requestBoard()).toBe(true);
+    expect(one.riding).toBe(true);
+    expect(world.railRace.racer).toBe(first);
+    aboard.of(first)!.end();
+    expect(one.riding).toBe(false);
+  });
+});
+
+describe("a ride's lift, for either child", () => {
+  it('comes for the child who called it, takes her to its other stop by itself, and is not player one\'s meanwhile', async () => {
+    // Seen red with the call going to the lift bare ("() => this.call()"), which waits for a panel she has not got:
+    // "and lets her out: expected true to be false".
+    const { Vector3 } = await import('three');
+    const lift = world.railRaceLift;
+    const zones = (by: Actor) => world.rideLifts.interactZones(by).filter((zone) => lift.ownsZone(zone.id));
+    stand(one, 3, 4);
+    const foot = lift.standAt(0, new Vector3());
+    stand(two, foot.x, foot.z, foot.y);
+    world.rideLifts.update(DT);
+    const call = zones(second).find((zone) => zone.id.endsWith('bottom'));
+    expect(call?.everyone, "the lift's doors are every child's").toBe(true);
+    expect(lift.panelState(), "player one has no panel for another child's lift").toBeNull();
+    call!.actions!(second)[0]!.run(second);
+    let carried = false;
+    for (let t = 0; t < 30 && !(carried && !two.riding); t += DT) {
+      world.rideLifts.update(DT);
+      if (two.riding) {
+        carried = true;
+        expect(zones(first), 'not offered to player one while it has her').toEqual([]);
+        expect(lift.panelState()).toBeNull();
+      }
+      expect(one.riding, 'player one is never taken').toBe(false);
+    }
+    expect(carried, 'the lift has her').toBe(true);
+    expect(two.riding, 'and lets her out').toBe(false);
+    expect(lift.isAtDoors(1, two.position.x, two.position.y, two.position.z), 'at the top').toBe(true);
+    // Player one at the bottom, alone: her panel, as ever.
+    stand(two, 30, 30);
+    stand(one, foot.x, foot.z, foot.y);
+    world.rideLifts.update(DT);
+    expect(lift.panelState()?.mode).toBe('call');
+    stand(one, 3, 4);
   });
 });
