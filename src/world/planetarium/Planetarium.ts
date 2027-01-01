@@ -719,6 +719,38 @@ export class Planetarium implements GameSystem, VisitorHost {
     hud?.words.show(arrived && !this.asking);
   }
 
+  /**
+   * **The lights go down only in the watching child's half.** Before picture
+   * `index` is drawn (`game/views/worldScope.ts`; with two pictures only), a
+   * child who is in the room and not watching has the house lights up and no
+   * night on the dome; `null`, after the last picture, puts back what the
+   * frame left. With nobody watching, or every picture's child watching,
+   * nothing is touched.
+   */
+  lightsInPicture(index: number | null): void {
+    const { room } = this;
+    if (!room) return;
+    if (this.litForPicture) {
+      this.litForPicture = false;
+      room.content.setLights(this.lights);
+      room.show.dim(1 - this.lights);
+      room.show.root.visible = true;
+      room.content.raiseSkyline(room.show.level);
+    }
+    if (index === null || this.lights === 1) return;
+    const actor = this.players.at(index);
+    const watcher = actor && this.watchers.peek(actor);
+    if (watcher?.seat && !watcher.turn) return;
+    // Only a show that is up is taken down for her picture, and put back after the last one.
+    if (!room.show.root.visible) return;
+    this.litForPicture = true;
+    room.content.setLights(1);
+    room.show.dim(0);
+    room.show.root.visible = false;
+    room.content.raiseSkyline(1);
+  }
+  private litForPicture = false;
+
   /** Behind a child once she looks up at the dome: not drawn or moved while every child in the room does. */
   private updateAudience(audience: Audience, dt: number): void {
     // The child the audience minds its manners round: the first in the room who is on her feet.

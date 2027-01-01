@@ -253,6 +253,21 @@ describe('the planetarium, for either child', () => {
     expect(world.planetarium.show?.root.visible, 'the show is on').toBe(true);
   });
 
+  it('the lights are down, and the night is on the dome, only in the picture of a child who is watching', () => {
+    // The house lights take a second and a half to go down.
+    frames(120);
+    const show = world.planetarium.show!;
+    expect(show.root.visible, 'control: the show is up, as the frame left it').toBe(true);
+    world.planetarium.lightsInPicture(0);
+    // Seen red with `lightsInPicture` doing nothing: "expected true to be false".
+    expect(show.root.visible, 'player one\'s picture: she is not watching, so no show in it').toBe(false);
+    world.planetarium.lightsInPicture(1);
+    expect(show.root.visible, 'her picture: she is watching').toBe(true);
+    world.planetarium.lightsInPicture(0);
+    world.planetarium.lightsInPicture(null);
+    expect(show.root.visible, 'after the last picture it is as the frame left it').toBe(true);
+  });
+
   it('player one comes in and joins the same show from another place, and each leaves on her own', () => {
     world.planetarium.requestEnter();
     frames(2);
