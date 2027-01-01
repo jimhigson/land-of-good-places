@@ -562,7 +562,7 @@ export class Outing {
       if (!other.aloft || other.at.distanceTo(this.at) > NEAR_IN_THE_AIR) continue;
       if (Math.abs(other.height - (this.height - this.dodge)) < LEVEL_WITH) most = Math.max(most, other.height + LEVEL_WITH - (this.height - this.dodge));
     }
-    const her = this.world.player();
+    const her = this.world.player(this.at);
     if (her && her.distanceTo(this.at) < NEAR_IN_THE_AIR) {
       const high = altitudeAt(her.x, her.y, her.z);
       if (Math.abs(high - (this.height - this.dodge)) < LEVEL_WITH) most = Math.max(most, high + LEVEL_WITH - (this.height - this.dodge));
