@@ -195,7 +195,9 @@ describe('the Penguin House, for either child', () => {
     frames(60 * 13);
     expect(zoneOf('penguins:feed', second) !== undefined, 'the bucket is out').toBe(true);
     expect(press('penguins:feed', second)).toBe(true);
-    expect(world.penguinHouse.feeding).toBe(true);
+    expect(world.penguinHouse.feedingTime).toBe(true);
+    expect(world.penguinHouse.isFeeding(two)).toBe(true);
+    expect(world.penguinHouse.feeding, '`feeding` is player one\'s, for `Game`').toBe(false);
     // Seen red with `startFeeding` holding player one: "expected false to be true".
     expect(two.riding, 'she is at the bucket').toBe(true);
     expect(one.riding, 'player one is not').toBe(false);
@@ -208,11 +210,12 @@ describe('the Penguin House, for either child', () => {
     herButtons.cancel = true;
     frames(1);
     herButtons.cancel = false;
-    expect(world.penguinHouse.feeding, 'she has put the bucket down').toBe(false);
+    expect(world.penguinHouse.feedingTime, 'she has put the bucket down').toBe(false);
     expect(two.riding).toBe(false);
     // And it is player one's for the taking.
     expect(press('penguins:feed', first)).toBe(true);
     expect(one.riding).toBe(true);
+    expect(world.penguinHouse.feeding).toBe(true);
     world.penguinHouse.releasePlayer();
     expect(world.penguinHouse.feeding, 'taken out of the hall, she has let go of it').toBe(false);
     expect(one.riding).toBe(false);

@@ -68,10 +68,10 @@ export class ShowHud {
     setDataFlag(this.root, 'show', on ? 'true' : 'false');
   }
 
-  /** Into `pane`, a child's own half, or back to the page's root with null. */
-  moveTo(pane: HTMLElement | null): void {
+  /** Into `pane`, a child's own half, or back to the page's root with null. `ownControls`: she works it with her own buttons, not as a screen of player one's. */
+  moveTo(pane: HTMLElement | null, ownControls = pane !== null): void {
     const to = pane ?? this.home;
-    this.elsewhere = pane !== null;
+    this.elsewhere = ownControls;
     if (this.root.parentElement !== to) to.append(this.root);
     this.measured = '';
   }

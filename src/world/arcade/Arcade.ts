@@ -194,7 +194,9 @@ export class Arcade implements GameSystem, VisitorHost {
    * `Game` must not also pause the park with it (the keyring rack's rule).
    */
   get clawPlaying(): boolean {
-    return this.room?.claw.isPlaying ?? false;
+    // Player one's playing: another child's Escape is her own, and not `Game`'s to leave alone.
+    const first = this.occupancy.first;
+    return first !== null && (this.room?.claw.isPlayedBy(first.player) ?? false);
   }
 
   /** The claw machine's game (#825), once the room is furnished — for `Game`'s camera and the checks. */

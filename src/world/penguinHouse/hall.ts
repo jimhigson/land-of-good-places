@@ -213,8 +213,14 @@ export class PenguinHall {
     return this.room.feeding.camera;
   }
 
+  /** `Game`'s word on player one's view. Another child's half is through the bucket's camera at once ({@link startFeeding}), and is not `Game`'s to say. */
   viewArrived(there: boolean): void {
-    this.room.feeding.arrived(there);
+    if (!this.feederLetsGo) this.room.feeding.arrived(there);
+  }
+
+  /** `player` is the child at the bucket. */
+  fedBy(player: Player): boolean {
+    return this.feeding && this.feederIs?.player === player;
   }
 
   mountUi(uiRoot: HTMLElement): void {
@@ -484,17 +490,20 @@ export class PenguinHall {
     this.hush();
     room.zooKeeper.hasBucket(false);
     room.content.snow.thin = true;
-    const screen = by.index > 0 ? by.screen : null;
+    // With two playing it is in her own half, whichever child she is: the other plays on in hers.
+    const screen = by.index > 0 || this.players?.shared ? by.screen : null;
     if (!screen) {
-      // Player one's view is `Game`'s, which sweeps it there.
+      // One player: her view is `Game`'s, which sweeps it there.
       room.feeding.ownedBy(null);
       this.deps.onWatch(room.feeding.camera);
       return true;
     }
-    // Another child's: her own half through the bucket's camera, her own buttons, and the words in her own pane.
-    room.feeding.ownedBy(screen.overlay());
+    // Her own half through the bucket's camera, and the words in her own pane. Player one works it as she
+    // works every screen; another child with her own buttons.
+    const other = by.index > 0;
+    room.feeding.ownedBy(screen.overlay(), other);
     const letGo = screen.claimCamera({ camera: room.feeding.camera });
-    const give = screen.takeControls({ press: () => room.feeding.throwToRing() });
+    const give = other ? screen.takeControls({ press: () => room.feeding.throwToRing() }) : () => undefined;
     player.group.visible = false;
     this.feederLetsGo = () => {
       letGo();

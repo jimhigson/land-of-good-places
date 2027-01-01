@@ -348,7 +348,7 @@ export class ClawMachine {
       // Two playing: her half is her own picture while she plays (never one picture of both, which the close-up would take from the other child).
       const lens = other ? other.camera?.camera : this.deps.camera.camera;
       const letGo = lens ? screen.claimCamera({ camera: lens }) : null;
-      if (other) this.hud?.moveTo(screen.overlay());
+      this.hud?.moveTo(screen.overlay());
       this.byLetsGo = () => {
         letGo?.();
         this.hud?.moveTo(null);

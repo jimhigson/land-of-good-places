@@ -239,8 +239,19 @@ export class PenguinHouse implements GameSystem, VisitorHost {
     return this.hall?.penguins ?? null;
   }
 
-  /** She is at the bucket, throwing fish. */
+  /** Player one is at the bucket, throwing fish: what `Game` asks, for her keys, her pointer and her view. */
   get feeding(): boolean {
+    const first = this.occupancy.first;
+    return first !== null && this.isFeeding(first.player);
+  }
+
+  /** `player` is at the bucket, throwing fish: either child. */
+  isFeeding(player: Player): boolean {
+    return this.hall?.fedBy(player) ?? false;
+  }
+
+  /** Somebody is at the bucket. */
+  get feedingTime(): boolean {
     return this.hall?.feeding ?? false;
   }
 

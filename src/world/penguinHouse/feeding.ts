@@ -153,13 +153,14 @@ export class Feeding {
 
   /**
    * **Whose screen it is on.** `pane`: the half of the child who has the
-   * bucket, when she is not player one: the words and the picture go into it,
-   * the camera is shaped for it, and her own controls work it (`hall.ts`).
-   * Null: the whole screen, player one's, worked as every screen of hers is.
+   * bucket, with two playing: the words and the picture go into it and the
+   * camera is shaped for it. A child who is not player one works it with her
+   * own controls (`hall.ts`, `ownControls`); player one as every screen of hers.
+   * Null: the whole screen, player one's alone.
    */
-  ownedBy(pane: HTMLElement | null): void {
+  ownedBy(pane: HTMLElement | null, ownControls = pane !== null): void {
     this.pane = pane;
-    this.hud?.moveTo(pane);
+    this.hud?.moveTo(pane, ownControls);
   }
   private pane: HTMLElement | null = null;
 

@@ -475,7 +475,7 @@ export class Planetarium implements GameSystem, VisitorHost {
     const { held, actor } = watcher;
     const { player } = actor;
     // Another child walking off with her own stick or keys has changed her mind (player one's navigator says so itself).
-    if (actor.index > 0 && (actor.controls?.moveAmount ?? 0) > 0.05) {
+    if (actor.index > 0 && actor.controls?.manualMoveActive) {
       watcher.going = null;
       return;
     }
@@ -572,14 +572,17 @@ export class Planetarium implements GameSystem, VisitorHost {
         break;
       }
     }
+    // The card is in the half of the child whose it is while she alone watches; on the whole screen when both do, or one plays.
+    let watching = 0;
+    for (const actor of this.players.all) if (this.watchers.peek(actor)?.seat) watching += 1;
+    const pane = host && this.players.shared && watching === 1 ? (host.screen?.overlay() ?? null) : null;
+    this.room?.hud?.words.moveTo(pane, host !== null && host.index > 0);
     if (host === this.host) return;
     this.hostGives?.();
     this.hostGives = null;
     this.host = host;
-    const words = this.room?.hud?.words;
-    // Player one works the card as she works every screen; another child with her own use button (Next) and second button (Back), in her own half.
+    // Player one works the card as she works every screen; another child with her own use button (Next) and second button (Back).
     const screen = host && host.index > 0 ? host.screen : null;
-    words?.moveTo(screen ? screen.overlay() : null);
     if (screen) {
       this.hostGives = screen.takeControls({
         press: () => {
