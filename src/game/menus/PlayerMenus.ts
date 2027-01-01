@@ -3,6 +3,9 @@ import { Controls, type ControlOwner } from '../../core/input/Controls';
 import { Screens } from '../../core/input/Screens';
 import type { Selfie } from '../../selfie/Selfie';
 import { gameStore } from '../../state';
+import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from '../../core/input/actions';
+import type { PlayerControls } from '../../core/input/PlayerControls';
+import { CuteODex } from '../../ui/CuteODex';
 import type { Hud } from '../../ui/Hud';
 import type { MapPane, ParkMap } from '../../ui/ParkMap';
 import type { GameViews } from '../views/GameViews';
@@ -23,7 +26,14 @@ export interface MenusHost {
   readonly engine: { readonly width: number; readonly height: number; readonly renderer: WebGLRenderer };
   /** Player one's map: the game's own, in her own half while there is a second child. */
   readonly parkMap: ParkMap;
+  /** Player one's Cute-o-dex: the game's own, in her own half too, and stopping nobody. */
+  readonly cuteODex: CuteODex;
 }
+
+/** Any button of a pad but the one that uses a thing: while one of her things is up front in her book, it puts it back (`Game`'s own list, for player one). */
+const REVEAL_PRESSES: readonly InteractFreeAction[] = Object.values(GAMEPAD_ACTION_BINDINGS).filter(
+  (action): action is InteractFreeAction => action !== 'interact' && action !== 'interactSecond' && action !== 'interactThird' && action !== 'jump',
+);
 
 /** What `Game` alone can do for them. */
 export interface MenusParts {
@@ -37,8 +47,9 @@ export interface MenusParts {
 
 /**
  * **The game's own menus and tools, for a child who is not player one, in
- * her own half**: her selfie (P, LB), her map (M, Select), and the real
- * pause from her own pause button (Escape, RB). Jim, 1 Jan 2027: *"both players should be able to do
+ * her own half**: her selfie (P, LB), her map (M, Select), her Cute-o-dex
+ * (I, Start) with her own things in it, and the real pause from her own
+ * pause button (Escape, RB). Jim, 1 Jan 2027: *"both players should be able to do
  * everything in their split"*, and a menu one child opens never stops the
  * other: only the real pause stops both.
  *
@@ -63,6 +74,9 @@ export class PlayerMenus {
     for (let i = 1; i < all.length; i += 1) this.children.push(new ChildMenus(all[i]!, host, parts, () => this.mapPane(i)));
     // Player one's map is in her own half too from here on, not beside the whole game.
     host.parkMap.inPane(() => this.mapPane(0));
+    // And her Cute-o-dex, which no longer stops the park; the keyboard's own keys for it are hers only if the keyboard is.
+    const first = host.sessions.first;
+    host.cuteODex.inHalf(first.screen.overlay(), first.devices.keyboard);
   }
 
   /**
@@ -103,6 +117,8 @@ export class PlayerMenus {
     // Whoever has a selfie up says so again this frame (`LabelManager.hushed`).
     const { hushed } = this.host.world.labels;
     for (let i = 0; i < hushed.length; i += 1) hushed[i] = false;
+    // Player one's book no longer stops the park, which is what used to shut her map under it.
+    if (this.host.cuteODex.isOpen) this.host.parkMap.close();
     for (const child of this.children) child.control(dt);
     // Whose map is open: her half is divided again, and the two are not one picture meanwhile.
     this.host.views.setMaps(this.host.parkMap.isOpen, this.children[0]?.map.isOpen ?? false);
@@ -141,6 +157,9 @@ export class ChildMenus {
   readonly map: ParkMap;
   /** Gives her use button back to the park: taken while her map has her controls. */
   private mapGive: (() => void) | null = null;
+  /** Her own Cute-o-dex: her things, in her half, stopping nobody. */
+  readonly dex: CuteODex;
+  private dexGive: (() => void) | null = null;
   private readonly session: PlayerSession;
   private readonly host: MenusHost;
   private readonly parts: MenusParts;
@@ -158,8 +177,33 @@ export class ChildMenus {
     // Her purse first in her row, then her map, then her selfie: the order of player one's.
     this.map = childMap(session, host.world, host.engine.renderer, () => this.mapBlocked());
     this.map.inPane(mapPane);
+    this.dex = new CuteODex(session.screen.overlay(), { store: session.store, flags: session.profile.flags, half: true, keys: session.devices.keyboard });
+    parts.hudOf(session.index)?.mountDexPill(this.dex.pill);
+    const leaves = (input: PlayerControls): boolean => input.justPressed('menu') || input.justPressed('cancel');
     const owners: ControlOwner[] = [
       this.screens.owner(true),
+      {
+        // One of her things is up front in her book for a look: A uses it, and any other button puts it back.
+        name: 'dexReveal',
+        control: (input) => {
+          if (!this.dex.viewing) return false;
+          if (input.justPressed('jump')) this.dex.pressChosen();
+          else if (REVEAL_PRESSES.some((action) => input.justPressed(action))) this.dex.putBack();
+          return true;
+        },
+      },
+      {
+        name: 'cuteODex',
+        control: (input) => {
+          if (!this.dex.isOpen) return false;
+          if (leaves(input) || input.justPressed('inventory')) this.dex.close();
+          else {
+            this.dex.steer(input.moveX, input.moveY);
+            if (input.justPressed('jump')) this.dex.pressChosen();
+          }
+          return true;
+        },
+      },
       // The phone held up. The press that takes one out is the park's: `parkKeys`.
       { name: 'selfie', control: () => this.selfie?.control() ?? false },
       this.map,
@@ -199,6 +243,8 @@ export class ChildMenus {
       this.host.world.labels.hushed[session.index] = true;
       this.selfie.update(dt);
     }
+    // What she just collected flies to her own book's button, as soon as it is on the screen with nothing of hers over it.
+    if (this.dex.flightWaiting && !gameStore.get().paused && !session.wiping && !session.unseen && !session.screen.controlsTaken) this.dex.fly();
     const may = this.selfieMayStart();
     if (may !== this.selfieShown) {
       this.selfieShown = may;
@@ -233,10 +279,18 @@ export class ChildMenus {
     this.selfie?.end();
     this.mapGive?.();
     this.map.dispose();
+    this.dexGive?.();
+    this.dex.dispose();
   }
 
   /** Her use button is her map's while her map has her controls, and nothing in the park is offered to her; the park's again when it has not. */
   private shareUse(): void {
+    const reading = this.dex.isOpen;
+    if (reading && !this.dexGive) this.dexGive = this.session.screen.takeControls({ press: () => this.dex.pressChosen() });
+    else if (!reading && this.dexGive) {
+      this.dexGive();
+      this.dexGive = null;
+    }
     const { focused } = this.map;
     if (focused && !this.mapGive) this.mapGive = this.session.screen.takeControls({ press: () => this.map.pickPointed(), second: () => this.map.turnOver() });
     else if (!focused && this.mapGive) {
@@ -245,10 +299,16 @@ export class ChildMenus {
     }
   }
 
+  /** Her book opens over her own picture: not while something has her, her picture, or her buttons. Her map shuts under it. */
+  private dexMayOpen(): boolean {
+    const { session } = this;
+    return !(session.player.riding || session.wiping || session.unseen || session.screen.claim !== null || this.selfie !== null || (session.screen.controlsTaken && this.mapGive === null));
+  }
+
   /** Her map is not to be had: something has her, or her part of the screen. */
   private mapBlocked(): boolean {
     const { session } = this;
-    return session.player.riding || session.wiping || session.unseen || session.screen.claim !== null || this.selfie !== null;
+    return session.player.riding || session.wiping || session.unseen || session.screen.claim !== null || this.selfie !== null || this.dex.isOpen;
   }
 
   private selfieOver(): void {
@@ -283,6 +343,11 @@ export class ChildMenus {
       return;
     }
     if (input.justPressed('photo') && this.takeSelfie()) return;
+    if (input.justPressed('inventory') && this.dexMayOpen()) {
+      this.dex.openBook();
+      this.shareUse();
+      return;
+    }
     // The real pause. Not from a ride's seat, whose way out that button is.
     if (input.justPressed('menu') && !this.session.player.riding && !this.session.screen.claim) realPause.toggle(this.session.index);
   }

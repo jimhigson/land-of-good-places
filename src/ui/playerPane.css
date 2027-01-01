@@ -111,3 +111,21 @@
   padding: calc(1rem + var(--pane-safe-top)) calc(1rem + var(--pane-safe-right)) calc(1rem + var(--pane-safe-bottom))
     calc(1rem + var(--pane-safe-left));
 }
+
+/* ---- her own Cute-o-dex ------------------------------------------------- */
+
+/* The book and its prize are sized by her half, not by the window it is half of. */
+.player-pane .cutodex-card {
+  width: min(46rem, 96cqw);
+  height: min(44rem, 92cqh);
+}
+
+.player-pane .cutodex,
+.player-pane .dexprize {
+  padding: calc(0.75rem + var(--pane-safe-top)) 0.75rem calc(0.75rem + var(--pane-safe-bottom));
+}
+
+.player-pane .dexprize-card {
+  width: min(30rem, 94cqw);
+  max-height: min(35rem, 82cqh);
+}
