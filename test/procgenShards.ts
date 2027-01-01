@@ -209,6 +209,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Two children, a store and a save each, and one park's clock between them: under two seconds.
     'test/store/character-stores.test.ts',
     'test/store/two-players-save.test.ts',
+    // What is drawn on a child is from her own store: milliseconds.
+    'test/entities/wornByWhom.test.ts',
     // Her glasses' frame and lens colours ride the save, and older saves still load (#1027): milliseconds.
     'test/store/glasses-colours.test.ts',
     'test/library/pageCurl.test.ts',
