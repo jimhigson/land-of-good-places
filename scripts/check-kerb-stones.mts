@@ -185,7 +185,8 @@ for (const [k, { what, speed }] of kinds.entries()) {
       for (let m = -REACH; m < REACH - 1e-6; m += 0.1) bare += Math.hypot(0.1, terrainHeight(mx + dx * (m + 0.1), mz + dz * (m + 0.1)) - terrainHeight(mx + dx * m, mz + dz * m));
       const share = (((walker.feet.x - mx) * dx + (walker.feet.z - mz) * dz + REACH) * bare) / (2 * REACH) ** 2;
       if (share < mean.share) mean = { share, at: `${place(mx, mz)} at ${degrees}°` };
-      if ((walker.feet.x - mx) * dx + (walker.feet.z - mz) * dz < REACH * 0.7) stopped = { count: stopped.count + 1, at: `${place(mx, mz)} at ${degrees}°` };
+      // Uphill, less of a walk is over the plan: as far as it would have gone with no kerb there.
+      if (share * 2 * REACH < REACH * 1.7) stopped = { count: stopped.count + 1, at: `${place(mx, mz)} at ${degrees}°` };
     }
   }
   console.log(`${what}: ${crossings} crossings, ${stopped.count} did not get over; ${(slowest.share * 100).toFixed(0)}% of the speed at the slowest ${slowest.at}, ${(mean.share * 100).toFixed(0)}% of the same walk with no kerb ${mean.at}, ${(step.by * 100).toFixed(1)} cm up or down in a frame at most ${step.at}, ${airborne.frames} frames off the ground at most ${airborne.at}`);
