@@ -41,9 +41,10 @@ export interface EdgeKind {
 
 const f = (n: number): string => n.toFixed(4);
 
-/** Blades of grass; and bricks, boards and blocks, as {@link EdgeKind.fade} (Jim, 1 Jan 2027: *"with fading out for both, once the blades are less than a few pixels"*). */
-export const GRASS_FADE = [2.5, 5] as const;
-export const BRICK_FADE = [12, 20] as const;
+/** Blades of grass; a path's bricks; and boards and blocks, as {@link EdgeKind.fade} (Jim, 1 Jan 2027: *"with fading out for both, once the blades are less than a few pixels"*). */
+export const GRASS_FADE = [4, 7.5] as const;
+export const BRICK_FADE = [8, 13] as const;
+const BOARD_FADE = [12, 20] as const;
 
 /**
  * Strands side by side, about `wide` at the root and up to `tall`, uneven, in tufts, each bent over the way the wind has it:
@@ -228,7 +229,7 @@ export const slates = (name: string, wide: number, tall: number): EdgeKind => ({
 export const boards = (name: string, wide: number, long: number): EdgeKind => ({
   name,
   size: wide,
-  fade: BRICK_FADE,
+  fade: BOARD_FADE,
   reach: 'return vec2(0.0);',
   height: /* glsl */ `
   float row = floor(at.y / ${f(wide)}), up = at.y - row * ${f(wide)};
@@ -245,7 +246,7 @@ export const boards = (name: string, wide: number, long: number): EdgeKind => ({
 export const courses = (name: string, wide: number, tall: number): EdgeKind => ({
   name,
   size: tall,
-  fade: BRICK_FADE,
+  fade: BOARD_FADE,
   reach: 'return vec2(0.0);',
   height: /* glsl */ `
   float row = floor(at.y / ${f(tall)}), along = at.x / ${f(wide)} + 0.5 * mod(row, 2.0), block = floor(along);
