@@ -10,6 +10,7 @@ import { doorToward } from '../../world/doorToward';
 import type { World } from '../../world/World';
 import type { HoverIntent } from '../pointer/HoverIntent';
 import { fingersAreHers } from '../session/deviceSplit';
+import { PadsInPlay } from '../session/padsInPlay';
 import { mayPause } from '../session/pauseForAll';
 import { playerColour } from '../session/playerColours';
 import type { PlayerSession } from '../session/PlayerSession';
@@ -84,6 +85,8 @@ export class PlayerHalves {
   private readonly covered = (index: number): boolean => this.host.transitions.wiping || (this.halves[index]?.session.wiping ?? false);
   private readonly removeScopes: (() => void)[] = [];
   private readonly uiRoot: HTMLElement;
+  /** Whose controller is whose when one goes and comes back, and the park stopped meanwhile. */
+  private readonly pads: PadsInPlay;
   /** The layout player one's corner was last written for (`GameViews.revision`). */
   private cornerAt = -1;
 
@@ -161,6 +164,7 @@ export class PlayerHalves {
     });
 
     host.screenControls.fingersPause = true;
+    this.pads = new PadsInPlay(sessions, uiRoot);
     this.removeScopes.push(addViewScope(this.only), addViewScope(this.labels));
     this.place();
   }
@@ -201,6 +205,8 @@ export class PlayerHalves {
         half.pane.dataset.input = input;
       }
     }
+    // After each child's own pause: a press that carried the park on is not heard twice.
+    this.pads.update();
     this.arrows.update(this.covered);
   }
 
@@ -218,6 +224,7 @@ export class PlayerHalves {
 
   dispose(): void {
     this.host.screenControls.fingersPause = false;
+    this.pads.dispose();
     this.uiRoot.style.removeProperty('--own-corner-right');
     this.uiRoot.style.removeProperty('--own-corner-top');
     for (const remove of this.removeScopes) remove();

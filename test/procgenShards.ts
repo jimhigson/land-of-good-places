@@ -87,6 +87,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s2-touch: its new test files go under this line, and nowhere else in this list.
     // Whose a finger is with two players, and whose pause: milliseconds.
     'test/multiplayer/touchHalves.test.ts',
+    // A controller that goes away in play and comes back, over the two-player input rig: milliseconds.
+    'test/multiplayer/padsInPlay.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

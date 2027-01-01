@@ -16,7 +16,7 @@ import type { GamepadFrame } from '../PlayerControls';
  */
 export class GamepadSource implements ControlSource {
   readonly hub: GamepadHub;
-  readonly which: number | 'first';
+  private seat: number | 'first';
   /** The layout as lists: walked every frame, so never rebuilt in one. */
   private readonly buttons: readonly { readonly index: number; readonly action: GameAction; readonly bit: number; readonly at: number }[];
   private readonly dpad: readonly { readonly index: number; readonly axis: readonly [number, number] }[];
@@ -29,7 +29,7 @@ export class GamepadSource implements ControlSource {
 
   constructor(hub: GamepadHub, which: number | 'first', layout: PadLayout) {
     this.hub = hub;
-    this.which = which;
+    this.seat = which;
     this.buttons = Object.entries(layout.actions).map(([index, action]) => ({
       index: Number(index),
       action,
@@ -37,6 +37,20 @@ export class GamepadSource implements ControlSource {
       at: actionPlace(action),
     }));
     this.dpad = Object.entries(layout.dpad).map(([index, axis]) => ({ index: Number(index), axis }));
+  }
+
+  /** Which controller is hers: the browser's index for it, or `'first'`. */
+  get which(): number | 'first' {
+    return this.seat;
+  }
+
+  /**
+   * Hers is the controller at `index` from now on: the browser gave it another
+   * number when it came back, or the children have changed pads
+   * (`game/session/padWatch.ts`). An index with nothing at it is no controller.
+   */
+  rebind(index: number): void {
+    this.seat = index;
   }
 
   /** Is her controller there? For `'first'`, from the moment one is plugged in; for an index, as of this frame. */
