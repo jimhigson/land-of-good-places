@@ -9,6 +9,7 @@ import {
   type WebGLRenderer,
   type WebGLRenderTarget,
 } from 'three';
+import { pictureSize } from '../../core/pictureView';
 
 /** One triangle over the whole of the picture: what everything drawn by {@link ScreenPass} has for its vertex shader. */
 export const SCREEN_VERTEX = /* glsl */ `
@@ -41,10 +42,13 @@ export class ScreenPass {
     this.bench.add(this.quad);
   }
 
-  /** Sizes `picture` to one part in `share` each way of what is being drawn `into`. */
+  /**
+   * Sizes `picture` to one part in `share` each way of what is being drawn
+   * `into`: a target, or on the screen the view being drawn, which is the
+   * whole canvas unless it holds more than one (`core/pictureView.ts`).
+   */
   fit(renderer: WebGLRenderer, into: WebGLRenderTarget | null, picture: WebGLRenderTarget, share: number): void {
-    if (into) _size.set(into.width, into.height);
-    else renderer.getDrawingBufferSize(_size);
+    pictureSize(renderer, _size, into);
     const w = Math.ceil(_size.x / share);
     const h = Math.ceil(_size.y / share);
     if (picture.width !== w || picture.height !== h) picture.setSize(w, h);

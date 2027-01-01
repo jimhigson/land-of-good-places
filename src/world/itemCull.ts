@@ -1467,10 +1467,18 @@ export class ItemCull {
 
   /**
    * Before the main pass. Expects the scene's world matrices to be this
-   * frame's already (`Game.draw` updates them first, and render is told not to
-   * do it twice).
+   * frame's already (`ParkRender` updates them first, and render is told not
+   * to do it twice).
+   *
+   * `again`: another view of a frame this has been applied to already
+   * (`game/views/`: the screen holds more than one picture). What is the
+   * frame's own is not done twice — the filing, with its budget of a frame,
+   * and the watch on the hinges, which have not moved since — and the rest is
+   * this view's: its planes, its verdicts and its levels of detail. {@link frame}
+   * counts pictures, not frames: it is what says a verdict kept for one view
+   * is stale for the next.
    */
-  apply(scene: Scene, camera: Camera, renderer: WebGLRenderer): void {
+  apply(scene: Scene, camera: Camera, renderer: WebGLRenderer, again = false): void {
     if (!this.enabled) return;
     const t0 = performance.now();
     this.frame += 1;
@@ -1480,14 +1488,17 @@ export class ItemCull {
     this.sceneAutoUpdate = scene.matrixWorldAutoUpdate;
     scene.matrixWorldAutoUpdate = false;
 
-    // Filing: the first build, then whatever arrived — within a budget.
-    const f0 = performance.now();
-    this.fileQueued(this.fileAllAtOnce ? Infinity : this.built ? FILE_BUDGET_MS : 8);
-    this.last.fileMs = performance.now() - f0;
+    let fileMs = 0;
+    if (!again) {
+      // Filing: the first build, then whatever arrived — within a budget.
+      const f0 = performance.now();
+      this.fileQueued(this.fileAllAtOnce ? Infinity : this.built ? FILE_BUDGET_MS : 8);
+      fileMs = this.last.fileMs = performance.now() - f0;
 
-    const w0 = performance.now();
-    this.watch();
-    this.last.watchMs = performance.now() - w0;
+      const w0 = performance.now();
+      this.watch();
+      this.last.watchMs = performance.now() - w0;
+    }
 
     camera.updateWorldMatrix(true, false);
     this.mainCamera = camera;
@@ -1497,7 +1508,8 @@ export class ItemCull {
     this.armed = true;
     if (this.wholesStale && this.built && this.queue.length === 0 && this.refileQueue.size === 0 && this.frame >= this.wholesDue) this.findWholes(scene);
     this.leaveOut([this.mainView]);
-    this.last.ms = performance.now() - t0 - this.last.fileMs;
+    // A second view's is added to the first's: the frame's culling, whole.
+    this.last.ms = (again ? this.last.ms : 0) + performance.now() - t0 - fileMs;
   }
 
   /** After the main pass: the frame's costs are added up, and the wrap stands down. */

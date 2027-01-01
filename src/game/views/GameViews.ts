@@ -1,0 +1,117 @@
+import type { PerspectiveCamera, Vector3 } from 'three';
+import type { Engine } from '../../core/Engine';
+import { IsoCamera } from '../../core/IsoCamera';
+import type { FrameContext } from '../../core/types';
+import type { FramePath } from '../../entities/framePath';
+import { RenderView } from './RenderView';
+import { layoutViews, sameRequest, type ViewLayout, type ViewRequest } from './ViewLayout';
+
+const ONE: ViewRequest = { kind: 'one' };
+const TWO: ViewRequest = { kind: 'two' };
+
+/** The second picture's zoom under `?views=2`: further out than her own, so the two are plainly different pictures. */
+const SECOND_VIEW_ZOOM = 0.6;
+/** The second follow camera is put straight on her when it is left this far behind, metres: she has gone through a door. */
+const SECOND_VIEW_LOST = 12;
+
+/**
+ * **`?views=2`: two pictures of the one park, before there is a second
+ * player.** A developer's link, like `/view` and `?perf=1`: it is how the cost
+ * of a second picture is measured and how the split is looked at, and nothing
+ * a child can press turns it on.
+ */
+export function viewsAsked(search: string = typeof location === 'undefined' ? '' : location.search): number {
+  return new URLSearchParams(search).get('views') === '2' ? 2 : 1;
+}
+
+/**
+ * **The screen's pictures, and where each goes** (`ViewLayout.ts` has the
+ * arithmetic). The one owner of how many pictures of the park the frame
+ * draws: one for one player; two side by side, player one's first.
+ *
+ * Nothing here draws. The frame asks for its views in order
+ * (`game/render/ParkRender.ts`) and draws each through {@link RenderView.camera}.
+ */
+export class GameViews {
+  private readonly engine: Engine;
+  /** Every view there is, player one's first. Only the first {@link count} are drawn. */
+  private readonly views: RenderView[];
+  private request: ViewRequest = ONE;
+  private placed: ViewLayout;
+  /** `?views=2`: a second picture of the one player, through a follow camera of its own. */
+  private readonly second: IsoCamera | null;
+  /** How many pictures the frame draws. */
+  count = 1;
+
+  /**
+   * `follow` is player one's follow camera, and `own` whatever has her
+   * picture instead of it (a ride, a photo), or null.
+   */
+  constructor(engine: Engine, follow: IsoCamera, own: () => PerspectiveCamera | null, twoOfOne: boolean = viewsAsked() === 2) {
+    this.engine = engine;
+    this.views = [new RenderView(0, follow, own)];
+    this.second = twoOfOne ? new IsoCamera() : null;
+    if (this.second) {
+      this.second.snapZoomTarget(SECOND_VIEW_ZOOM);
+      this.views.push(new RenderView(1, this.second, () => null));
+    }
+    this.placed = layoutViews(engine.width, engine.height, ONE);
+    this.lay();
+  }
+
+  /** More than one picture is on the screen. */
+  get split(): boolean {
+    return this.count > 1;
+  }
+
+  /** The `index`th picture drawn, player one's being 0. */
+  at(index: number): RenderView {
+    return this.views[index]!;
+  }
+
+  /** Where everything is, for whoever else must agree with the drawing: a pointer, a HUD. */
+  get layout(): ViewLayout {
+    return this.placed;
+  }
+
+  /** The canvas has changed size. */
+  resize(): void {
+    this.lay();
+  }
+
+  /**
+   * What the screen is to show from now on. Asked every frame and free
+   * unless the answer has changed. Two pictures need two views: until there
+   * is a second player there is only `?views=2`'s.
+   */
+  show(request: ViewRequest): void {
+    const wanted = request.kind === 'two' && this.views.length < 2 ? ONE : request;
+    if (sameRequest(wanted, this.request)) return;
+    this.request = wanted;
+    this.lay();
+  }
+
+  /**
+   * `?views=2`'s say, each frame, before the cameras move: two pictures,
+   * unless something has the `whole` screen — a ride's camera or a photo's,
+   * a curtain game, an open book. None of those knows of a half yet, and
+   * each is one picture for everybody when it does.
+   */
+  arrange(whole: boolean): void {
+    if (this.second) this.show(whole ? ONE : TWO);
+  }
+
+  /** The second picture's camera follows her as her own does: straight after her own has moved. */
+  follow(context: FrameContext, target: Vector3, velocity: Vector3, path: FramePath | undefined, height: number, flightHeight: number): void {
+    const second = this.second;
+    if (!second) return;
+    if (second.focusPoint.distanceTo(target) > SECOND_VIEW_LOST) second.snapToPlayer(target);
+    second.update(context, target, velocity, path, height, flightHeight);
+  }
+
+  private lay(): void {
+    this.placed = layoutViews(this.engine.width, this.engine.height, this.request);
+    this.count = this.placed.views.length;
+    for (let i = 0; i < this.count; i += 1) this.views[i]!.place(this.placed.views[i]!);
+  }
+}

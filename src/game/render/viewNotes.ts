@@ -16,7 +16,12 @@ const PARACHUTE_HAZE_HEIGHT = 20;
  * is as high as she is and eases back to the ground's own as she lands.
  */
 export function aloft(host: RenderHost, camera: PerspectiveCamera): number {
-  if (camera !== host.camera.camera) return 1;
+  return aloftFor(host, camera === host.camera.camera);
+}
+
+/** {@link aloft}, for a camera that `follows` her on the ground or does not: every view's own follow camera is one that does. */
+function aloftFor(host: RenderHost, follows: boolean): number {
+  if (!follows) return 1;
   return smoothstep(0, PARACHUTE_HAZE_HEIGHT, host.world.balloon?.parachute?.heightNow ?? 0);
 }
 
@@ -34,17 +39,34 @@ export function aloft(host: RenderHost, camera: PerspectiveCamera): number {
  */
 export function noteView(host: RenderHost): PerspectiveCamera {
   const camera = host.view();
+  noteViewThrough(host, camera, host.pictureTall() ?? host.engine.height, true, camera === host.camera.camera);
+  return camera;
+}
+
+/**
+ * {@link noteView} for one picture of the frame: drawn through `camera`,
+ * `tall` page pixels high. With more than one picture on the screen
+ * (`game/views/`) every one of these choices is made again for each, just
+ * before it is drawn, because each is a choice for one camera written into
+ * the one scene.
+ *
+ * `first`: the frame's first picture, player one's. Two things here are the
+ * simulation's and not a picture's, and are told by that one only: how finely
+ * the ball pit is run, and which camera the crowd's simulation goes by.
+ * `follows`: `camera` is a follow camera, down on the ground with her.
+ */
+export function noteViewThrough(host: RenderHost, camera: PerspectiveCamera, tall: number, first: boolean, follows: boolean): void {
   const { world } = host;
   const { scene } = host.engine;
   camera.updateWorldMatrix(true, false);
   world.castleShow.shutInFor(camera, host.parkWarmup.ready && !host.miniGames.hidesPark);
-  world.fireworks?.seenThrough(camera, host.pictureTall() ?? host.engine.height);
+  world.fireworks?.seenThrough(camera, tall);
   chooseBridgeLevels(scene, camera);
   chooseFarScenery(scene, camera);
-  world.building.ballPit.chooseFor(camera);
-  world.dayNight.fitFogTo(camera, aloft(host, camera));
-  world.dayNight.fitShadowsTo(camera, aloft(host, camera));
+  world.building.ballPit.chooseFor(camera, first);
+  const high = aloftFor(host, follows);
+  world.dayNight.fitFogTo(camera, high);
+  world.dayNight.fitShadowsTo(camera, high);
   cullCrowdsFor(scene, camera, world.dayNight.keyLight);
-  noteNpcViewCamera(camera);
-  return camera;
+  if (first) noteNpcViewCamera(camera);
 }

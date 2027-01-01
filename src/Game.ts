@@ -116,6 +116,7 @@ import type { PerfProbe } from './core/perfProbe';
 import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold } from './core/viewWarmup';
 import { ParkRender } from './game/render/ParkRender';
+import { GameViews } from './game/views/GameViews';
 import type { RenderHost } from './game/render/RenderHost';
 import { aloft } from './game/render/viewNotes';
 import { ShaderWarmup } from './boot/shaderWarmup';
@@ -454,6 +455,8 @@ export class Game {
    * through it.
    */
   readonly revealHold: RevealHold;
+  /** The screen's pictures of the park and where each goes (`game/views/`): one, until there are two players. */
+  readonly views: GameViews;
   /** What the drawing asks of the game, and the drawing itself (`game/render/`). */
   private readonly renderHost: RenderHost;
   private readonly parkRender: ParkRender;
@@ -1603,6 +1606,7 @@ export class Game {
     // How a frame is drawn, and what it asks of the game to do it
     // (`game/render/`). The getters are asked each frame: each answer changes
     // as a ride takes the view, a selfie begins or the culler arrives.
+    this.views = new GameViews(this.engine, this.camera, () => this.ownView);
     this.renderHost = {
       engine: this.engine,
       world: this.world,
@@ -1613,6 +1617,7 @@ export class Game {
       parkWarmup: this.parkWarmup,
       revealHold: this.revealHold,
       player: this.player,
+      views: this.views,
       view: () => this.view,
       rideView: () => this.cameraOverride,
       photoView: () => this.picturing ?? this.selfie?.view ?? null,
@@ -1634,7 +1639,8 @@ export class Game {
     this.parkRender = new ParkRender(this.renderHost);
 
     this.engine.onResize((width, height) => {
-      this.camera.resize(width, height);
+      // Her follow camera is fitted to her picture, which is the whole canvas unless it is shared.
+      this.views.resize();
       this.world.train.rideView?.resize(width, height);
       this.world.coaster.rideView?.resize(width, height);
       this.world.railRace.rideView?.resize(width, height);
@@ -1653,7 +1659,7 @@ export class Game {
       // time the map opens or shuts beside her (16 Dec 2026) or the phone
       // turns. Not while a cover is held over a view still warming: none of
       // the canvas shows then, and the hold owns which frames draw.
-      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.parkRender.drawBetweenBands(this.noteView());
+      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.parkRender.redraw();
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     this.world.balloon?.resize(window.innerWidth, window.innerHeight);
@@ -4038,6 +4044,8 @@ export class Game {
     // A door's close shot (`throughDoor`) says where the camera is to be
     // before it moves there.
     this.advanceDoorShot(this.frameContext.dt);
+    // `?views=2` shares the screen out unless something has the whole of it.
+    this.views.arrange(this.ownView !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
     this.camera.update(
@@ -4048,6 +4056,7 @@ export class Game {
       this.player.topHeight,
       this.player.flightHeight,
     );
+    this.views.follow(this.frameContext, this.player.position, this.player.velocity, this.player.framePath, this.player.topHeight, this.player.flightHeight);
     this.advanceSweep(this.frameContext.dt);
     this.advanceTvFade();
     this.advanceCruiserShot(this.frameContext.dt);
@@ -4119,7 +4128,9 @@ export class Game {
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
     // which are drawn — after every system, against the camera about to draw.
-    const view = { camera: this.view, width: this.engine.width, height: this.engine.height };
+    // Her own picture: the whole canvas, unless it is shared (`game/views/`).
+    const { rect } = this.views.at(0);
+    const view = { camera: this.view, width: rect.width, height: rect.height };
     this.player.keepNameInView(view);
     this.world.labels.resolve(view, tick.dt);
     // The owl fades while she is close to the lens that draws this frame, and

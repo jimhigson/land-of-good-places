@@ -1,4 +1,4 @@
-import { Vector2, Vector3, type Camera, type Mesh, type Object3D, type Scene, type WebGLRenderer } from 'three';
+import { Vector2, Vector3, Vector4, type Camera, type Mesh, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import { WaterMirror, type PoolView } from './mirror';
 
 /**
@@ -51,6 +51,8 @@ export interface WaterBody {
   show(mirror: WaterMirror | null): void;
 }
 
+const _viewport = /* @__PURE__ */ new Vector4();
+
 /** A pool must fill this much more of the picture than the one with the mirror to take it. */
 const TAKES = 1.4;
 
@@ -99,7 +101,9 @@ export class ParkWater {
   /** From inside the frame's own drawing and before the screen is touched (`InkPass.render`'s backdrop). */
   beforeScreen(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     if (this.bodies.length === 0) return;
-    renderer.getSize(this.pixels);
+    // How big this picture is on the page: the whole canvas, or this view's part of it (`core/pictureView.ts`).
+    renderer.getViewport(_viewport);
+    this.pixels.set(_viewport.z, _viewport.w);
     let [most, best, held] = [0, null as WaterBody | null, 0];
     let any = false;
     for (const body of this.bodies) {

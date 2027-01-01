@@ -8,6 +8,7 @@ import type { MiniGameHost } from '../../minigames';
 import type { Sky, World } from '../../world';
 import type { ItemCull } from '../../world/itemCull';
 import type { LazyBookReader } from '../../world/library/reader/LazyBookReader';
+import type { GameViews } from '../views/GameViews';
 
 /**
  * **What drawing a frame asks of the game**: the things it draws, and the
@@ -30,6 +31,8 @@ export interface RenderHost {
   readonly parkWarmup: ShaderWarmup;
   readonly revealHold: RevealHold;
   readonly player: Player;
+  /** The screen's pictures of the park, and where each goes. */
+  readonly views: GameViews;
 
   /** What the park is drawn through: a picture's camera, a selfie's, a ride's, or her own. */
   view(): PerspectiveCamera;
