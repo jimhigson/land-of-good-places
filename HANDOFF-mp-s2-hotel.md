@@ -37,22 +37,22 @@ asks, **every one of them `everyone: true`** except the telly's, and every
 | Lift alcove doors and dial | **done**: as open as the widest lift at that alcove |
 | Desk: "Check in here!" / "Say hello!", the receptionist's words, the flash, the star | **done**: her own key (`flagsOf(store)`), the words are the one bubble |
 | Welcome called out on walking in | **done**: for any child without her key |
-| The key and the suite's lock | **done**: each child's own flag. The lock's wall comes down with the first key in the park; a child without hers is turned back by the door's words |
+| The key and the suite's lock | **done**: each child's own flag. The lock's wall comes down with the first key in the park; a child without hers is turned back **every time she is found past where the wall stopped her** (`turnedBackAtHerDoor`), not once in 1.8 s |
 | "Go in, this is yours!" / "Where is my key?" on her door | **done** |
 | Breakfast chairs: sit, three cereals, "Leave breakfast" | **done**: a chair is one child's, first come, first served (not offered to the other). Her own jump gets her up (see "Found") |
 | Breakfast's close-up, the pet that trots over, its clothes | **done**: in her own picture, her own pet from her own store |
 | Nap: bed, blanket, eyes shut | **done**: a bed is one child's. Her use button, her jump or her tap wakes her and nobody else |
-| Nap: pets to the little beds | **done** with a limit: see "Decisions" |
+| Nap: pets to the little beds | **done**: every child's pets have beds of their own, built with the rooms: see "Decisions" |
 | Nap: Zs | **done**: her own set, made the first time she sleeps |
-| Nap: the night sky | **done**: her picture's alone (`worldScope`) |
+| Nap: the night sky | **done**, for either child, with one player too: her picture's alone (`worldScope`), and night in the sky's lowest band, which is all a room shows (`DayNight.applyNapNightSky`) |
 | Nap: the hotel's light dims | **changed**: only while every child in the hotel is asleep |
 | Paintings: "See the painting" | **done**: one child at a painting at a time; the shot is in her picture |
 | Windows: "See the view" | **done**: in her own picture; the hotel stays drawn for the other child |
 | Bathrooms: "Use the toilet!", the privacy roof | **done**: whoever presses; the roof closes over either child |
 | Her wardrobe's doors | were done (nearest child) |
-| Walking into her wardrobe (opens her clothes) | **seam only**: `Hotel.onWardrobeOf(by)` is called; nothing opens her clothes yet |
+| Walking into her wardrobe (opens her clothes) | **done** for both: player one's in her own half with two players (`DressUpScene`'s `screen`); a second child's by `game/session/herWardrobe.ts`, her own store, her own controls. One child in the wardrobe at a time |
 | The pets' wardrobe: pets choosing outfits | **done**: her own errands, her own line, her own save; one pet at the cabinet at a time |
-| The telly, the sofa, the remote, subtitles, pets' row | **not done**: still player one's |
+| The telly, the sofa, the remote, subtitles, pets' row | **done**: one child at a time, first come, first served; with two players in her own half (`tv/TvInPane.ts`), her controls on the remote, her pets in the row |
 | Lobby's gallery ghosting when it hides her | **done**: ghosts for whichever child it hides (in both pictures) |
 | The net under the world | was done |
 | Deep links (`/hotel`, `/hotel-breakfast`, `/hotel-cafe`, `/hotel-suite`, `/hotel-bathroom*`, `/hotel-tv`, `/hotel-wardrobe`, `/hotel-pet-wardrobe`, `/wardrobe`) with `players=2` | **done**: player one lands as the link says; the other child is brought into the same room at its door or lift landing, through her own iris (she was left at the gate) |
@@ -202,28 +202,141 @@ has pets (tested headless with a stand-in line only); two pads; a portrait
 screen; frame times (no new per-frame work with one player beyond one-turn
 loops; not measured).
 
+## After the review by playing (1 Jan 2027, second session)
+
+Six findings, each reproduced on a dev server first, then fixed. The local
+branch was `mp/s2-hotel-fix` (the first session's worktree still had
+`mp/s2-hotel` checked out); every commit was pushed to `origin/mp/s2-hotel`.
+
+| finding | what it was | now |
+|---|---|---|
+| A child with no key walks out of the suite door into thin air | the lock is one wall, down with the first key; after that only `refusing` (1.8 s, shared) stood in her way | `turnedBackAtHerDoor`: asked of where she **is**. Past the wall's face with no key and the wall down, she is eased back, every time. Watched: 60 pushes, never past x -589.9 (door plane -589); with her own key she walks in. One player: the wall, as before |
+| Player two's nap has no night while player one is in the park | not `worldScope`: the banded sky (31 Dec) draws a room's whole backdrop from `uLowest`, the haze's colour, and the nap's night never wrote it | `applyNapNightSky` writes `uLowest`, `uCloud`, `uFair`; `placeSkyDiscs` leaves a nap's moon alone. This was finding five too: **player one's nap had no night with one player either** |
+| Player one's telly blanks player two | `Game.onTvWatch` sweeps `cameraOverride`: one picture, nothing for the other child | with two players the watch is `TvInPane`: her own half, and the other child naps, walks and presses as she likes |
+| Player one's clothes take the whole screen | the same, through `sweepView` | `DressUpScene` given her `screen`: buttons in her pane, picture by her own claim |
+| Player one's nap has no night at all | see above | fixed, one player and two |
+| Player one's pet loses its bed to player two's pets | beds were made for player one's pets only | a bed for every child's pets, turn about; a pet borrows only a bed nobody's pet wants tonight |
+
+And the two "not converted" items are converted: the telly for a second
+child, and her own clothes.
+
+### What changed, by file (this session)
+
+- `interior.ts`: `turnedBackAtHerDoor`, `SUITE_LOCK_REACH`; `tvWatched`,
+  `tvPane`, `tvWatchOf`, `tvPets`, `tvWindow`; `ownedCompanions` is every
+  child's, `PetBedEntry.owner`; `dressingSpot` is nobody's while another
+  child is in the wardrobe. The constructor's `shared.players` (the rooms
+  are built before `interior.players` was set).
+- `tv/SuiteTv.ts`: `sitDown(instant, by?)`, `watcher`, `inHerHalf`, the
+  zone is `everyone`. `tv/TvInPane.ts` (new).
+- `ui/TvSubtitles.ts`: `dispose()`.
+- `ui/DressUpScene.ts`: `screen`, `hers`, `inHerHalf`.
+  `ui/CharacterCreation.ts`: the wardrobe's `hers` (`WardrobeOwner`: her
+  store, her `Screens`); the mouse presses nothing of hers.
+- `game/session/herWardrobe.ts` (new), made by `SessionActions`.
+- `game/pointer/parkClicks.ts`: a click or tap is the remote's for whichever
+  child watches in her half (`Hotel.tvWatchOf`).
+- `Game.ts`: two lines changed for the above and `openWardrobe` shorter:
+  4,891 lines (was 4,894). `World.ts`, `main.ts`: not touched.
+- `DayNight.ts`: the nap's sky, as above.
+- Tests: `bothInTheHotel` has the second push at the door and the telly
+  (11 cases). `dayNightGolden` and `viewRig`: the golden was recorded again,
+  on purpose, for the nap's three uniforms; with those three lines out the
+  old digest held, so nothing else moved.
+
+**Seen red**: the door with the new call commented out: "no key: found -0.5
+m past the end wall, she is back in the corridor: expected -589.5 to be less
+than -589.92". The telly given player one's controls: "her own push sideways
+got her up: expected true to be false".
+
+### Decisions taken this session, say so if they are wrong
+
+- **The telly is one child's at a time**: one sofa, one remote, first come,
+  first served. The other is not offered it while it is on. Two children
+  watching together is not built.
+- **In a half the watch cuts to the view** (no sweep), and her body is put
+  away for it in both pictures: the other child sees an empty sofa.
+- **Pet beds are shared out turn about** (player one's first pet, the other
+  child's first, then the seconds): a side bedroom holds two, so with two
+  players each child has one by the bed she can see. With one player the
+  beds are exactly as before.
+- **A second child's clothes**: her arrows move along the tabs and rows and
+  put each choice on at once (as player one's pad does); her use button
+  lights "All done!" and then presses it; her "back" is "All done!" too.
+  Drawing a T-shirt is left out for her, as in the split creator.
+
+### Checks run this session, all exit 0
+
+`tsc --noEmit`, `typecheck:test`, `vitest run test/input test/ui test/setup
+test/multiplayer test/store test/entities test/hotel` (93 files, 933
+tests), `check:cycle-tdz`, `check:hot-path-churn`, `check:undrawn-still`,
+`check:tap-spacing`. Not run: `check`, `check:exits`, `check:hotel`,
+`test:procgen`.
+
+### Watched this session (M4 MacBook Pro, headless Chromium on Metal, dev server, park 5, 1280x720; no page errors)
+
+- Two players, `/hotel`: player one checked in, player two pushed at the
+  suite door sixty times and never got past the wall's face; checked in
+  herself and walked through.
+- Two players, player one out in the park, player two asleep in the suite:
+  night in her half. One player asleep: night. Awake: day again.
+- Two players, `/hotel-suite`: player one watches the telly in her half
+  with its subtitles and remote; player two sleeps, wakes, walks. A click on
+  the remote changes channel, a click on the picture or in the other half
+  does nothing. Then player two watches with `E`, `S`/`W` and `E` for the
+  park tour, Backspace to get up; player one is not offered the sofa.
+- Two players, `/wardrobe`: player one's clothes in her half, player two
+  naps meanwhile, "All done!" by the mouse.
+- Two players: player two walks into the wardrobe on her keys: her own
+  clothes in her half, a top chosen with `W D S D`, Backspace: it is on her
+  and in her store. Player one's click on her "All done!" did nothing, and
+  player one was not dressed while she was in there.
+- Two players, pets: player two given three pets before the rooms were
+  built: her mouse slept in its own bed by her, her puff in its own next
+  door, her third borrowed the bed of a toy that was not out; player one's
+  pet slept in its own.
+- One player: nap, telly (whole screen, Escape), wardrobe (sweep, Escape):
+  as before.
+
+Not watched: two pads; a portrait screen; touch; frame times (with one
+player the new work is one comparison a frame at a door and one at the
+telly; not measured).
+
+### Found, not fixed
+
+- The telly remote's buttons are pressed about 35 px above where they are
+  drawn (a pointer on the power button lights the first channel), with one
+  player too: not this work's.
+- In a half, the wardrobe's tab names run into each other ("Glasses",
+  "Backpack").
+- The mouse over a second child's clothes buttons still lights them (it
+  presses nothing).
+
 ## Still player one's
 
-- **The telly**: sitting on the sofa, the remote, channels, subtitles, the
-  pets' row, the park tour. `SuiteTv.zones()` is not `everyone`, so a second
-  child is not offered it. What it needs: `SuiteTv` keeping who is sat
-  (`sitDown(instant, by)`), her controls and her line; her picture through
-  `screen.claimCamera({ camera: tv.camera })` with `tv.resize` to her pane;
-  a `TvSubtitles` in her pane for the remote's corner box. With two players
-  player one's telly still takes the whole screen (`Game.onTvWatch` sweeps
-  `cameraOverride`), and the other child is not drawn while she watches
-  (watched, `/hotel-tv`): she can still walk, unseen.
-- **Opening her clothes in her wardrobe**: `Hotel.onWardrobeOf(by)` fires
-  when a second child walks in; nothing listens. `Hotel.dressingSpot(player)`
-  answers for her.
-- **No new pet beds for her pets**: see "Decisions".
-- **The dim light of a nap** is not per picture.
+- **Two children watching the telly together**: it is one child's at a
+  time. While she watches, her body is hidden in both pictures.
+- **A second child's T-shirt drawing** in her wardrobe (it takes the whole
+  screen and is kept in player one's store).
+- **Pet beds are counted when the rooms are built**: a pet a child gets
+  later has no bed of its own until the page is loaded again (so it was for
+  player one). A child with more pets than a bedroom's share has the rest
+  next door or up.
+- **The dim light of a nap** is not per picture: the hotel dims only when
+  every child inside is asleep.
 - **Player one's lift panel** (`ui/LiftPanel.ts`) is on the page, not in her
   pane, with two players.
-- **A second child's tap** on "Leave breakfast" works; there is no key on it
-  (jump instead), and no hint says so.
+- **"Leave breakfast" has no key** for a second child (her jump gets her
+  up), and no hint says so. No hint says how to leave the telly either (the
+  remote's red button, a push sideways, or her "back").
 - `Hotel.doorsHere()`, `currentRoom()`, `playerIsInside`, `isNapping`,
   `watchingTv`, `adoptRestoredPlayer`, `restorePending`: player one's by
   name, as before. A second child's save is not restored into a hotel room.
 - Hiding her body for a painting, and the lobby gallery's ghosting, are in
   both pictures.
+- With two players a child's chips and rainbow stay up through her camera
+  moment (the breakfast close-up).
+- The receptionist's bubble is one label sized from player one's camera;
+  the door's blinking star and its 1.8 s are one for both children.
+- Residents (strolling guests, their chat and giving way): the crowd
+  track's.
