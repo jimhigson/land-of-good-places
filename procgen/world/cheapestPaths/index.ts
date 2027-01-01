@@ -105,7 +105,9 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
   const named = laid.map((edge): PathEdge => {
     const line = lineOf(edge.route);
     const inside = (p: Spot): boolean => far(p, [PLAZA.x, PLAZA.z]) < PLAZA.radius;
-    if (inside(line[0]!) || inside(line[line.length - 1]!)) return { ...edge, to: 'plaza' };
+    if (inside(line[line.length - 1]!)) return { ...edge, to: 'plaza' };
+    // Laid outwards from the plaza, it is turned round: a path's last point is where it leads.
+    if (inside(line[0]!)) return { ...edge, to: 'plaza', route: { ...edge.route, points: [...edge.route.points].reverse() } };
     // One that ends where a ride puts her down, or at a lawn, is that place's own.
     const [a, b] = [line[0]!, line[line.length - 1]!].map((p) => nodes.find((n) => (n.kind === 'exit' || n.kind === 'lawn') && far(p, [n.x, n.z]) < 0.3)?.id);
     if (a && !b) return { ...edge, to: a, route: { ...edge.route, points: [...edge.route.points].reverse() } };
