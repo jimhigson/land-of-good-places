@@ -30,6 +30,8 @@ export const NARROW_WIDTH = 2;
 const reachOf = (width: number): number => width / 2 + PATH_KERB_OVERHANG;
 const REACH = reachOf(PATH_WIDTH);
 const NARROW_REACH = reachOf(NARROW_WIDTH);
+/** How much nearer something may be to a spot in a square than to the middle of it, metres, along x or z. */
+const IN_A_SQUARE = NAV_CELL / 2;
 /** Lawn left between a path's kerb and an attraction's ground, metres. */
 const OFF_A_PLOT = 0.4;
 /**
@@ -95,10 +97,10 @@ export function groundFor(places: readonly Place[], lawns: readonly Lawn[], refu
     const roomy = (reach: number): boolean =>
       edge > reach &&
       plot > reach + OFF_A_PLOT &&
-      solid > reach + BUILT_SOLID_MARGIN &&
+      solid > reach + BUILT_SOLID_MARGIN + IN_A_SQUARE &&
       offBridge(x, z, reach) === null &&
       Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) > ENTRANCE_GATE_HALF_WIDTH + reach &&
-      ROUND_ABOUT.every(([dx, dz]) => railCorridorAt(x + dx * reach, z + dz * reach) === 'clear') &&
+      ROUND_ABOUT.every(([dx, dz]) => railCorridorAt(x + dx * (reach + IN_A_SQUARE), z + dz * (reach + IN_A_SQUARE)) === 'clear') &&
       feet.every((foot) => Math.hypot(foot.x - x, foot.z - z) > archFootMarginFor(reach)) &&
       (chute.length === 0 || distanceToLowChute(chute, x, z) > reach + PLAYER_RADIUS) &&
       lawns.every((lawn) => Math.hypot(lawn.x - x, lawn.z - z) > lawn.radius + reach) &&

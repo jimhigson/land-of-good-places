@@ -72,7 +72,7 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
   yield (step += 1);
   const costing = new Costing(ground, places, crossings, PATH_COST, DIAGONAL_COST);
   let start: Net;
-  if (before) start = { ...before, links: before.links.filter((l) => costing.fits(before, l.a, l.b)) };
+  if (before) start = { ...before, links: before.links.filter((l) => far(before.knots[l.a]!.at, before.knots[l.b]!.at) < 0.5 || costing.fits(before, l.a, l.b)) };
   else {
     const heat = settle(ground, PULL, DIAGONAL_COST, say);
     yield (step += 1);
