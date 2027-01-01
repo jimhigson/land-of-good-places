@@ -1,0 +1,199 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { BoothsHost } from '../../src/game/stalls/booths';
+import type { MiniGame, MiniGameContext } from '../../src/minigames/types';
+import type { CharacterStore } from '../../src/state/store';
+import type { Actor } from '../../src/world/players';
+
+/**
+ * **A curtain game is the child's who went in** (`game/stalls/booths.ts`):
+ * with two players each has a host of her own, played from her own controls
+ * and her own saved character, and the same booth is first come, first
+ * served. The real `Booths` and the real `MiniGameHost`, with a game that
+ * only records what it is handed; no park and nothing drawn.
+ *
+ * **Seen red** (1 Jan 2027), each by taking its clause out: a second child's
+ * game built round player one's store ("it is built round her own saved
+ * character: expected [ { whose: +0 } ] to deeply equal [ { whose: 1 } ]");
+ * the booth not refused while the other child is in it ("player one is not
+ * let into the same booth: expected 1 to be +0"); her controls not taken for
+ * it ("nothing in the park is hers to press: expected false to be true"); a
+ * ride's booth offered to every child ("a booth that sells a ride is not
+ * every child's here: expected true to be false"); with one player, player
+ * one's host given a half ("expected { size: [Function size], …(6) } to be
+ * undefined") and her controls silenced for her game ("expected 1 to be +0").
+ */
+
+let Booths: typeof import('../../src/game/stalls/booths').Booths;
+let MiniGameHost: typeof import('../../src/minigames/MiniGameHost').MiniGameHost;
+let SessionScreen: typeof import('../../src/game/session/SessionScreen').SessionScreen;
+let Screens: typeof import('../../src/core/input/Screens').Screens;
+
+beforeAll(async () => {
+  const HEADLESS_DOM = '../../scripts/headless-dom.mjs';
+  await import(/* @vite-ignore */ HEADLESS_DOM);
+  ({ Booths } = await import('../../src/game/stalls/booths'));
+  ({ MiniGameHost } = await import('../../src/minigames/MiniGameHost'));
+  ({ SessionScreen } = await import('../../src/game/session/SessionScreen'));
+  ({ Screens } = await import('../../src/core/input/Screens'));
+});
+
+/** What a game was started with, and whether it is still up. */
+interface Played {
+  readonly built: (CharacterStore | undefined)[];
+  readonly contexts: MiniGameContext[];
+  disposed: number;
+}
+
+function game(id: string, played: Played): MiniGame {
+  return {
+    id,
+    title: id,
+    scene: {} as MiniGame['scene'],
+    camera: {} as MiniGame['camera'],
+    init: (context) => void played.contexts.push(context),
+    update: () => undefined,
+    resize: () => undefined,
+    dispose: () => void (played.disposed += 1),
+  };
+}
+
+/** Controls that press nothing but what is put in `pressed`, and count how often they were silenced. */
+function controls() {
+  const pressed = new Set<string>();
+  return {
+    pressed,
+    silenced: 0,
+    isDown: () => false,
+    justPressed: (action: string) => pressed.has(action),
+    gamepadFrame: null,
+    mouseInUse: false,
+    silence() {
+      this.silenced += 1;
+    },
+  };
+}
+
+function rig(players: 1 | 2) {
+  const played: Played = { built: [], contexts: [], disposed: 0 };
+  const stall = (id: string, withGame: boolean) => ({
+    definition: { id, accent: 0xff00ff, ...(withGame && { create: async (store?: CharacterStore) => (played.built.push(store), game(id, played)) }) },
+  });
+  const stalls = {
+    // The wheel's booth sells a ride, whatever else is behind it: its ride's to say whose it is.
+    stalls: [stall('dodgems', true), stall('waterFight', true), stall('wheel', true), stall('sign', false)],
+    forEveryone: null as ((id: string) => boolean) | null,
+    playedBy: null as ((id: string) => Actor | null) | null,
+  };
+  const engine = { width: 1280, height: 720, aspect: 16 / 9, renderer: {}, onResize: () => () => undefined };
+  const session = (index: number) => {
+    const screen = new SessionScreen({ wipe: null, wiping: false });
+    screen.pane = document.createElement('div');
+    if (index > 0) screen.buttons = new Screens({ focus: false });
+    return {
+      index,
+      input: controls(),
+      screen,
+      store: { whose: index } as unknown as CharacterStore,
+      hint: 'keyboard' as const,
+      devices: { keyboard: index > 0, mouse: index === 0, gamepad: false as const },
+      view: { rect: { x: index * 640, y: 0, width: 640, height: 720 } },
+      tapNavigator: { cancel: () => undefined },
+    };
+  };
+  const all = players === 2 ? [session(0), session(1)] : [session(0)];
+  const actors = all.map((one) => ({ index: one.index, player: { riding: false }, store: one.store }) as unknown as Actor);
+  const first = new MiniGameHost({ engine: engine as never, input: all[0]!.input as never, uiRoot: document.createElement('div'), stalls: stalls.stalls as never, touch: false });
+  const host = {
+    engine,
+    world: { stalls, sellsARide: (id: string) => id === 'wheel', players: { at: (i: number) => actors[i] ?? null } },
+    sessions: { all, shared: players === 2, first: all[0], at: (i: number) => all[i] ?? null },
+    views: { split: players === 2 },
+    first,
+    touch: false,
+  } as unknown as BoothsHost;
+  return { booths: new Booths(host), first, all, actors, stalls, played };
+}
+
+/** Frames until the curtain has closed and the game behind it has started, with the factory's promise let through. */
+async function frames(step: () => void, seconds: number): Promise<void> {
+  for (let t = 0; t < seconds; t += 1 / 30) {
+    step();
+    await Promise.resolve();
+  }
+}
+
+describe('with two players, a curtain game for each', () => {
+  it('a second child goes in: her own host, her own saved character, her own controls, and nothing of player one\'s', async () => {
+    const { booths, first, all, actors, stalls, played } = rig(2);
+    expect(booths.each).toBe(true);
+    expect(stalls.forEveryone?.('dodgems'), 'a booth with a game is every child\'s').toBe(true);
+    expect(stalls.forEveryone?.('wheel'), 'a booth that sells a ride is not every child\'s here').toBe(false);
+    expect(stalls.forEveryone?.('sign'), 'nor one with nothing behind it').toBe(false);
+    expect(first.place, 'player one\'s host has her half').toBeDefined();
+
+    let ones = 0;
+    booths.enter('dodgems', actors[1], () => (ones += 1));
+    expect(ones, 'not by player one\'s way in').toBe(0);
+    expect(booths.at(1)?.active).toBe(true);
+    expect(first.active, 'player one\'s host is not started').toBe(false);
+    expect(stalls.playedBy?.('dodgems')).toBe(actors[1]);
+
+    // The same booth is first come, first served; another is free.
+    booths.enter('dodgems', undefined, () => (ones += 1));
+    expect(ones, 'player one is not let into the same booth').toBe(0);
+    booths.enter('waterFight', actors[0], () => (ones += 1));
+    expect(ones, 'but into another').toBe(1);
+
+    await frames(() => booths.control(1 / 30), 3);
+    expect(played.built, 'it is built round her own saved character').toEqual([all[1]!.store]);
+    const [context] = played.contexts;
+    expect(context?.store).toBe(all[1]!.store);
+    expect(context?.buttons, 'its buttons are moved about by her controls').toBe(all[1]!.screen.buttons);
+    expect(context?.hands?.keyboard, 'the keyboard is hers').toBe(true);
+    expect(all[1]!.screen.controlsTaken, 'nothing in the park is hers to press').toBe(true);
+    expect(all[1]!.screen.ownShot, 'and her half is her own').toBe(true);
+    expect(all[0]!.screen.controlsTaken, 'player one plays on').toBe(false);
+    expect(all[0]!.input.silenced).toBe(0);
+
+    // She leaves by her own back button: the park is hers again.
+    all[1]!.input.pressed.add('cancel');
+    booths.control(1 / 30);
+    all[1]!.input.pressed.clear();
+    await frames(() => booths.control(1 / 30), 3);
+    expect(booths.at(1)?.active).toBe(false);
+    expect(played.disposed).toBe(1);
+    expect(all[1]!.screen.controlsTaken).toBe(false);
+    expect(all[1]!.screen.ownShot).toBe(false);
+    expect(stalls.playedBy?.('dodgems')).toBeNull();
+  });
+
+  it('player one, in her own: her controls are the game\'s, not her feet\'s', async () => {
+    const { booths, first, all } = rig(2);
+    first.open('waterFight');
+    first.update(1 / 30);
+    booths.holdFirst();
+    expect(all[0]!.input.silenced, 'she does not walk with what plays her game').toBe(1);
+    expect(all[0]!.screen.controlsTaken).toBe(true);
+    expect(all[0]!.screen.ownShot).toBe(true);
+    expect(all[1]!.screen.controlsTaken, 'the other child plays on').toBe(false);
+  });
+});
+
+describe('with one player, nothing is different', () => {
+  it('no booth is every child\'s, player one\'s host has the whole screen, and her controls are left alone', () => {
+    const { booths, first, all, stalls } = rig(1);
+    expect(booths.each).toBe(false);
+    expect(stalls.forEveryone?.('dodgems')).toBe(false);
+    expect(first.place).toBeUndefined();
+    let ones = 0;
+    booths.enter('dodgems', undefined, () => (ones += 1));
+    expect(ones, 'her own way in, as ever').toBe(1);
+    first.open('dodgems');
+    first.update(1 / 30);
+    booths.holdFirst();
+    booths.control(1 / 30);
+    expect(all[0]!.input.silenced).toBe(0);
+    expect(all[0]!.screen.controlsTaken).toBe(false);
+    expect(booths.at(1)).toBeNull();
+  });
+});

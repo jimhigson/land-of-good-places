@@ -86,6 +86,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/actionsForEach.test.ts',
     // mp/s2-stalls: its new test files go under this line, and nowhere else in this list.
     // The headless park again, about ten seconds.
+    // No park: milliseconds.
+    'test/multiplayer/booths.test.ts',
     'test/multiplayer/stallsForEach.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
