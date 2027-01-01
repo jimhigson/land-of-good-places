@@ -35,7 +35,8 @@ import type { Sky } from './Sky';
 import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
-import { NIGHT_FOG_COLOUR, SKY_KEYS, mixKeys, skyKeyAt, sunAt, type SkyKey } from './skyLook';
+import { horizonColour } from './horizonColour';
+import { SKY_KEYS, mixKeys, skyKeyAt, sunAt, type SkyKey } from './skyLook';
 import type { Weather, WeatherMix } from './weather/weather';
 import { fitShadowBox, type ShadowBox } from './shadowBox';
 import { SunShadowCache, sunShadowCacheRequested, type SunShadowAudit, type SunShadowStats } from './sunShadowCache';
@@ -80,8 +81,6 @@ export function sunStepNeeded(placed: Vector3, sun: Vector3): boolean {
  * One full day takes DAY_LENGTH_SECONDS (see constants.ts).
  */
 
-/** {@link NIGHT_FOG_COLOUR} as a Color, so the per-frame blend allocates nothing. */
-const NIGHT_FOG = new Color(NIGHT_FOG_COLOUR);
 
 /**
  * **Space, as one more keyframe past the far end of night.**
@@ -328,7 +327,6 @@ export class DayNight implements GameSystem {
   private readonly sunDirection = new Vector3(0, 1, 0);
   /** World-space direction *towards* the moon — the sun's, reflected. */
   private readonly moonDirection = new Vector3(0, -1, 0);
-  private readonly fogColour = new Color();
   /** The fog as this last set it, before any camera's fitting, and how much a climb may push it out. */
   private fogSet: Fog | null = null;
   private fogBaseNear = FOG_NEAR;
@@ -1047,21 +1045,9 @@ export class DayNight implements GameSystem {
     this.ambientLight.groundColor.setHex(look.ambientGround);
     this.ambientLight.intensity = look.ambientIntensity * dimmed;
 
-    this.fogColour.setHex(look.fog);
     const fog = this.scene.fog;
     if (fog instanceof Fog) {
-      fog.color.copy(this.fogColour);
-      // ...but pulled to the night colour by `nightFactor`, not by the clock.
-      //
-      // Found on screen: at 03:18 the park is still pitch dark — the sun does
-      // not clear the horizon until nearly 06:00 — yet the fog had already
-      // interpolated two thirds of the way from midnight towards the "first
-      // light" keyframe's peach, so the distance was a pale pink haze in the
-      // middle of the night. The keyframe table is a *clock*, and dawn colours
-      // belong to it; how dark the distance is belongs to how dark it actually
-      // is. Blending here keeps both: dusk still fades through its mauve, and
-      // every hour that is genuinely night gets the genuinely dark fog.
-      fog.color.lerp(NIGHT_FOG, this.nightFactorValue);
+      horizonColour(look.fog, this.nightFactorValue, fog.color);
       // Night pulls the fog right in, so distance falls away into the dark
       // while the ground under the lamps stays bright and legible — see
       // NIGHT_FOG_NEAR. The old 0.7/0.72 scaling put full fog 96 m out, which
@@ -1112,6 +1098,7 @@ export class DayNight implements GameSystem {
     noLighterThan((uniforms.uTopColour as { value: Color }).value, midnight.top);
     noLighterThan((uniforms.uBottomColour as { value: Color }).value, midnight.bottom);
     noLighterThan((uniforms.uHorizonColour as { value: Color }).value, midnight.horizon);
+    noLighterThan((uniforms.uLowest as { value: Color }).value, midnight.fog);
     const fog = this.scene.fog;
     if (fog instanceof Fog) {
       noLighterThan(fog.color, midnight.fog);
@@ -1161,6 +1148,9 @@ export class DayNight implements GameSystem {
     // after riding it: "the stars need to be all around in every direction,
     // not just upwards."
     this.sky.setSpace(this.spaceFactorValue);
+    horizonColour(look.fog, nightFactor, (uniforms.uLowest as { value: Color }).value);
+    (uniforms.uCloud as { value: number }).value = Math.min(1, this.weather.cloud);
+    (uniforms.uFair as { value: number }).value = 1 - Math.min(1, this.weather.sun);
     if (this.weatherNow) {
       const { bow, time } = this.weatherNow;
       (uniforms.uBowAt as { value: Vector3 }).value.copy(bow.at);

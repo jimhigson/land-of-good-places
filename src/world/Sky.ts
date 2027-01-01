@@ -262,8 +262,8 @@ export class Sky {
   // and letting each pixel find its own ray removes the stand-in, and with it
   // every rate, wrap and seam that came with it.
 
-  /** `bow` is the big rainbow's GLSL (`weather/skyBow.ts`), which comes with the weather's own chunk; a sky made without it has none. */
-  constructor(bow = NO_BOW) {
+  /** `bow` is the big rainbow's GLSL (`weather/skyBow.ts`), which comes with the weather's own chunk; a sky made without it has none. `bands` is the sky in flat bands (`weather/skyBands.ts`), from the same chunk; without it, it is a smooth blend. */
+  constructor(bow = NO_BOW, bands = '') {
     this.material = notToon('sky', new ShaderMaterial({
       // At the far end of the picture: only the pixels nothing stands before are worked out.
       depthTest: true,
@@ -313,6 +313,11 @@ export class Sky {
         uEyeUp: { value: new Vector3() },
         uBowFrom: { value: 0 },
         uBowTall: { value: 40 },
+        // How far the sky is covered, and how many fair-weather clouds there may be.
+        uCloud: { value: 0 },
+        uFair: { value: 0 },
+        // The lowest band: the haze's own colour (`horizonColour.ts`), as the haze puts it on the ground.
+        uLowest: { value: new Color(PALETTE.skyDayBottom) },
         // Screen height (0 = bottom, 1 = top) treated as the horizon line. The
         // park's hill crest sits around 60% up the frame, so anchoring the
         // gradient here is what puts the sunset glow just above the treetops
@@ -352,6 +357,9 @@ export class Sky {
         uniform float uTanHalfFovY;
 
         ${bow}
+        ${bands ? `uniform float uSpace;
+        uniform float uStarStrength;
+        ${bands}` : ''}
         void main() {
           vec2 ndc = vUv * 2.0 - 1.0;
           vec2 at = ndc / uPicture;
@@ -369,6 +377,22 @@ export class Sky {
           float slide = length(uSkyOffset);
           vec2 discP = p - uSkyOffset * (${DISC_TRAVEL_LIMIT.toFixed(3)} / (${DISC_TRAVEL_LIMIT.toFixed(3)} + slide));
 
+          ${bands ? `
+          vec3 colour = withBow(bandedSky(ray), ray);
+          if (uMoonVisible > 0.001) {
+            float d = length(discP - uMoonPosition);
+            float disc = clamp(0.5 - (d - 0.066) / max(fwidth(d), 1e-5), 0.0, 1.0);
+            float glow = disc + 0.13 * skyRings(d, vec3(0.1, 0.16, 0.24));
+            skyLow *= 1.0 - min(1.0, 4.0 * glow * uMoonVisible);
+            colour += vec3(0.87, 0.91, 1.0) * glow * uMoonVisible;
+          }
+          if (uSunVisible > 0.001) {
+            float d = length(discP - uSunPosition);
+            float disc = clamp(0.5 - (d - 0.074) / max(fwidth(d), 1e-5), 0.0, 1.0);
+            float glow = disc * 1.15 + 0.34 * skyRings(d, vec3(0.13, 0.22, 0.36));
+            skyLow *= 1.0 - min(1.0, 4.0 * glow * uSunVisible);
+            colour += uSunColour * glow * uSunVisible;
+          }` : `
           // Base vertical gradient, measured up from the horizon line rather
           // than from the bottom of the screen — only the top third or so of
           // the frame is ever sky, and the interesting colours live near the
@@ -395,7 +419,7 @@ export class Sky {
             float disc = smoothstep(0.085, 0.06, d);
             float bloom = exp(-d * 2.6) * 0.45;
             colour += uSunColour * (disc * 1.15 + bloom) * uSunVisible;
-          }
+          }`}
 
           gl_FragColor = vec4(colour, 1.0);
 
@@ -405,6 +429,7 @@ export class Sky {
           // and the wrong hue, and it no longer matches the lit scene.
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          ${bands ? '// The haze is laid on after the tones are mapped, so this is too.\n          gl_FragColor.rgb = mix(gl_FragColor.rgb, linearToOutputTexel(vec4(uLowest, 1.0)).rgb, skyLow);' : ''}
         }
       `,
     }));

@@ -354,6 +354,9 @@ const NO_ZONES: readonly InteractZone[] = [];
  */
 const ITEM_CULL = chunkPart<typeof import('./world/itemCull')>('item culling', 'src/world/itemCull.ts', () => import('./world/itemCull'));
 
+/** `?sky=blended`, on any link: the sky as it was before its bands, to compare. */
+const SKY_BLENDED = new URLSearchParams(location.search).get('sky') === 'blended';
+
 /** What {@link buildPark} makes: the park, with what it is built with. */
 export interface Park {
   readonly world: World;
@@ -366,7 +369,7 @@ export interface Park {
 /** **The park itself**, a part at a time: most of the work of a {@link Game}. */
 function* buildPark(engine: Engine, options: GameOptions): Slices<Park> {
   const camera = new IsoCamera();
-  const sky = new Sky(WEATHER_PART.loaded?.SKY_BOW);
+  const sky = new Sky(WEATHER_PART.loaded?.SKY_BOW, SKY_BLENDED ? '' : WEATHER_PART.loaded?.SKY_BANDS);
   sky.loadStars().catch((error: unknown) => console.error('Land of Good Places: the stars did not load.', error));
   // The building needs a way to move the camera, the clock and the screen
   // wipe when a child walks through its front door into its own space. It is

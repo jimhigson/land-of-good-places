@@ -20,6 +20,7 @@ export { Snowfall } from '../Snowfall';
 export { Snowballs } from '../snowballs/Snowballs';
 export { Weather } from './weather';
 export { SKY_BOW } from './skyBow';
+export { SKY_BANDS } from './skyBands';
 
 /**
  * **What the weather puts in the park**: the rain, an umbrella over everybody

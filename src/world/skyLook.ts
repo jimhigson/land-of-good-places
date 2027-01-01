@@ -2,6 +2,7 @@ import { Color, Vector3 } from 'three';
 import { DAY_START_TIME } from '../core/constants';
 import { TAU, clamp01, lerp } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
+import { NIGHT_FOG_COLOUR } from './horizonColour';
 import { sunArc } from './sunArc';
 
 /**
@@ -26,22 +27,6 @@ export interface SkyKey {
   /** Fog colour — always close to the horizon colour or the world detaches. */
   readonly fog: number;
 }
-
-/**
- * The colour distance fades to at midnight.
- *
- * Deliberately **darker than the night sky's own horizon band**
- * (`skyNightBottom`, 0x36407a), and close to the top of the sky
- * (`skyNightTop`, 0x121a3d). Fog that matches the horizon makes distant things
- * *vanish*; fog darker than it makes them read as silhouettes against a
- * lighter sky, which is what "distant items are less visible" actually looks
- * like at night — and it is the half of this the distances cannot do on their
- * own. It was 0x354272, near enough the horizon band to read as pale mist.
- *
- * Still a colour and not black: deep indigo, in keeping with ART_DIRECTION's
- * rule that nothing in this park bottoms out at black.
- */
-export const NIGHT_FOG_COLOUR = 0x1a2145;
 
 export const SKY_KEYS: readonly SkyKey[] = [
   {
