@@ -105,3 +105,49 @@ describe("player one's chips, with a picture each", () => {
     expect(whole.box().right).toBeGreaterThan(1200);
   });
 });
+
+/**
+ * **Both children on one train, one full-screen picture** (branch
+ * `mp/s2-rides`; found by playing it, 1 Jan 2027: player two had no "Get
+ * off" chip there). A thing has one label, and a riding child's chips sit at
+ * the bottom middle: two rows for the same platform were one row, in the
+ * same place.
+ *
+ * Seen red with `home` left at 0.5 for both ("expected 640 to be close to
+ * 960"), and with `beside` not looked at ("expected 'train-station-1' not to
+ * be 'train-station-1'").
+ */
+describe('two children on one ride in one picture: a chip each', () => {
+  const riding = (home: number) => {
+    const camera = new PerspectiveCamera(40, 1280 / 720, 0.1, 100);
+    const zone = { id: 'train-station-1', label: 'Platform', x: 0, y: 0, z: 0, pickRadius: 1 } as unknown as InteractZone;
+    const actions: ZoneAction[] = [{ id: 'go', label: 'Get off', run: () => undefined }];
+    const selection = { selected: zone as InteractZone | null, actions, inReach: false, commit: () => undefined };
+    const host = document.createElement('div');
+    Object.assign(host, { clientWidth: 1280, clientHeight: 720 });
+    const her = { group: Object.assign(new Group(), { visible: false }), topHeight: 1.6 };
+    const chips = new ActionChips(host, selection as unknown as Selection, () => camera, () => true, her as never);
+    const root = (host as unknown as { children: { children: { getBoundingClientRect(): object }[]; style: { transform: string } }[] }).children[0]!;
+    root.children[0]!.getBoundingClientRect = () => ({ left: 0, top: 0, width: ROW, height: ROW_HEIGHT, right: ROW, bottom: ROW_HEIGHT });
+    chips.home = home;
+    const x = (): number => {
+      chips.update({} as FrameContext);
+      return Number(/translate\(-50%, -100%\) translate\(([-\d.]+)px/.exec(root.style.transform)![1]);
+    };
+    return { chips, x };
+  };
+
+  it('each on her own side of the picture, and both drawn though they are for the same platform', () => {
+    const one = riding(0.25);
+    const two = riding(0.75);
+    two.chips.beside = one.chips;
+    expect(one.x()).toBeCloseTo(320, 0);
+    expect(two.x()).toBeCloseTo(960, 0);
+    expect(one.chips.identity.item).toBe('train-station-1');
+    expect(two.chips.identity.item).not.toBe('train-station-1');
+    // In a half of her own there is nobody beside her: the thing's own name.
+    two.chips.beside = null;
+    two.x();
+    expect(two.chips.identity.item).toBe('train-station-1');
+  });
+});
