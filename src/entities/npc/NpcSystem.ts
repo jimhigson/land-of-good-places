@@ -1988,14 +1988,25 @@ export class NpcSystem implements GameSystem {
   private updateLabels(): void {
     const camera = this.camera;
 
-    for (let i = 0; i < this.characters.length; i += 1) {
-      const character = this.characters[i];
-      this.labelDistances[i] = character
-        ? character.position.distanceTo(camera.focusPoint)
-        : Infinity;
+    // Two players: the nearest few to each child's own camera have their names up, not only to player one's.
+    const all = this.everyPlayer?.all;
+    const others = all !== undefined && all.length > 1;
+    if (others) {
+      // Residents may have been added since.
+      if (this.alsoNamed?.length !== this.characters.length) this.alsoNamed = new Float32Array(this.characters.length);
+      const also = this.alsoNamed;
+      also.fill(Infinity);
+      for (let p = 1; p < all.length; p += 1) {
+        const theirs = all[p]!.camera;
+        if (!theirs) continue;
+        this.rankNames(theirs.focusPoint);
+        for (let rank = 0; rank < VISIBLE_LABEL_CAP && rank < this.labelOrder.length; rank += 1) {
+          const i = this.labelOrder[rank]!;
+          also[i] = Math.min(also[i]!, this.labelDistances[i] ?? Infinity);
+        }
+      }
     }
-
-    this.labelOrder.sort((a, b) => (this.labelDistances[a] ?? 0) - (this.labelDistances[b] ?? 0));
+    this.rankNames(camera.focusPoint);
 
     for (let rank = 0; rank < this.labelOrder.length; rank += 1) {
       const i = this.labelOrder[rank];
@@ -2004,8 +2015,11 @@ export class NpcSystem implements GameSystem {
       const label = this.labels[i];
       if (!character || !label) continue;
 
+      // Near another child's camera: as far off as she is from that one.
+      if (others && this.alsoNamed![i]! < (this.labelDistances[i] ?? Infinity)) this.labelDistances[i] = this.alsoNamed![i]!;
+      const named = rank < VISIBLE_LABEL_CAP || (others && this.alsoNamed![i]! < Infinity);
       // Too quick to read, up there: her name is over her again once she is down.
-      if (rank >= VISIBLE_LABEL_CAP || character.flying) {
+      if (!named || character.flying) {
         label.withhold();
         continue;
       }
@@ -2018,6 +2032,34 @@ export class NpcSystem implements GameSystem {
       label.updateScreenSize(camera.worldUnitsPerPixel, this.labelDistances[i] ?? 0);
     }
   }
+
+  /** The camera of whichever child playing is nearest `at`, if she has one: null with nobody in a game's session. */
+  private cameraNearest(at: Readonly<Vector3>): IsoCamera | null {
+    const all = this.everyPlayer?.all;
+    if (!all) return null;
+    let best: IsoCamera | null = null;
+    let least = Infinity;
+    for (let i = 0; i < all.length; i += 1) {
+      const theirs = all[i]!.camera;
+      const away = at.distanceToSquared(all[i]!.player.position);
+      if (theirs && away < least) {
+        least = away;
+        best = theirs;
+      }
+    }
+    return best;
+  }
+
+  /** Every child of the crowd's distance from where a camera is looking, and {@link labelOrder} nearest first. */
+  private rankNames(focus: Readonly<Vector3>): void {
+    for (let i = 0; i < this.characters.length; i += 1) {
+      const character = this.characters[i];
+      this.labelDistances[i] = character ? character.position.distanceTo(focus) : Infinity;
+    }
+    this.labelOrder.sort((a, b) => (this.labelDistances[a] ?? 0) - (this.labelDistances[b] ?? 0));
+  }
+  /** By slot: how far each child whose name another child's camera wants up is from it, or Infinity. Made with a second player. */
+  private alsoNamed: Float32Array | null = null;
 
   /**
    * Floats a {@link SpeechBubble} over whichever child (or two) is mid-chat —
@@ -2287,19 +2329,28 @@ export class NpcSystem implements GameSystem {
 
   private updateBubbles(): void {
     const camera = this.camera;
+    const all = this.everyPlayer?.all;
 
     for (let i = 0; i < this.characters.length; i += 1) {
       const character = this.characters[i];
       const bubble = this.bubbles[i];
       if (!character || !bubble) continue;
 
-      bubble.setText(this.speechTextOf(i));
+      const text = this.speechTextOf(i);
+      bubble.setText(text);
       bubble.anchorAt(
         character.position.x,
         character.position.y + character.drawnTop + BUBBLE_HEIGHT_OFFSET,
         character.position.z,
       );
-      bubble.updateScreenSize(camera);
+      // Said to whichever child is nearest her: it is up where that child's own camera is looking. Sized
+      // for hers, it is handed on as every label on the page is, as if for player one's (`hud/viewLabels.ts`).
+      const hers = text !== null && all !== undefined && all.length > 1 ? this.cameraNearest(character.position) : null;
+      if (!hers || hers === camera) bubble.updateScreenSize(camera);
+      else {
+        bubble.updateScreenSize(hers);
+        bubble.sprite.scale.multiplyScalar(camera.worldUnitsPerPixel / hers.worldUnitsPerPixel);
+      }
     }
   }
 }
