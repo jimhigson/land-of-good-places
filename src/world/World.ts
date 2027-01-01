@@ -1490,7 +1490,7 @@ export class World implements GameSystem {
     if (parkRuns) {
       this.garden.update(parkAt, 1 / this.follows.worldUnitsPerPixel);
       this.fountain.update(context);
-      this.softBushes.update(context.dt, this.her, this.walkingAbout());
+      this.softBushes.update(context.dt, this.her, this.walkingAbout(), this.players.all);
       this.fountainAxolotl.update(context);
       this.keebHouse.update(context);
       this.fairyLights.update(context);
@@ -1506,7 +1506,7 @@ export class World implements GameSystem {
       this.anchorPlots.update(context);
     } else if (!parkDrawn) {
       this.fountain.wade(context.dt);
-      this.softBushes.notHere(this.her);
+      this.softBushes.notHere(this.her, this.players.all);
       this.bulbLight.rest(this.library.shelfLight ?? this.penguinHouse.lampLight);
     }
     this.building.update(context);
