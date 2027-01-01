@@ -19,13 +19,17 @@ import type { World } from '../../src/world/World';
  * the world calls it. Every park module is imported after the checked-in park
  * is offered (`test/lazy/castleDoor.test.ts` says why).
  *
- * **Seen red** (1 Jan 2027, park 5, the arcade and the Penguin House on the
- * list): with the arcade's `standOutside` hiding its room whatever the other
- * child is doing (`this.roomRoot.visible = false`) and `walkOthers` walking
- * her on the `covered` it is handed and not her own iris, `5 failed | 9
- * passed`: "the arcade: other child still inside, so the room is still drawn:
- * expected false to be true", the three other tests that leave one child in
- * the arcade, and "her own iris is up: she stops".
+ * **Seen red** (1 Jan 2027, park 5, all five buildings on the list), each by
+ * making that building's leave hide its room whatever the other child is
+ * doing, the bug this is here for: the Penguin House `5 failed | 10 passed`,
+ * the planetarium `5 failed | 10 passed`, the library `6 failed | 9 passed`
+ * (its den's test with them), the Reptile House `4 failed | 11 passed`. And
+ * all five at once, with `walkOthers` walking her on the `covered` it is
+ * handed and not her own iris, and `cut` not calling a `ready` function:
+ * `8 failed | 7 passed`, among them "the arcade: other child still inside, so
+ * the room is still drawn: expected false to be true", "her own iris is up:
+ * she stops" and "the room is asked for now, and nothing moves until it is
+ * here: expected [] to deeply equal [ 'ready called' ]".
  */
 
 /** One converted building, as this test drives it. */
