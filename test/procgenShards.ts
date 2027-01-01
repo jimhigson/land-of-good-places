@@ -87,6 +87,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s2-castle: its new test files go under this line, and nowhere else in this list.
     // The headless park again, about fifteen seconds.
     'test/multiplayer/castleForEach.test.ts',
+    'test/multiplayer/chipsTogether.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

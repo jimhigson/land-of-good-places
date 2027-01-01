@@ -119,6 +119,14 @@ export interface LabelIdentity {
   /** The thing it is a label *for* — an interact zone's id where there is one. */
   item: string;
   readonly kind: LabelKind;
+  /**
+   * Whose it is, where each of two children has one of her own for the same
+   * thing (her action chips; `game/hud/PlayerHalves.ts` says): two labels of
+   * one item and one kind that are different children's both stand, and are
+   * kept apart by the plain margin. Absent, as with one player: rule 1 as
+   * written.
+   */
+  player?: number;
 }
 
 /** Everything the manager asks of a label. */
@@ -333,7 +341,9 @@ export class LabelManager {
     this.contenders.length = 0;
     for (const entry of entries) {
       if (!entry.wanted) continue;
-      if (this.itemBest.get(this.itemOf(entry)) === entry) this.contenders.push(entry);
+      const best = this.itemBest.get(this.itemOf(entry))!;
+      // The other child's own label for the same thing is not a second label of hers: both stand.
+      if (best === entry || (this.rank(best) === this.rank(entry) && othersOwn(entry, best))) this.contenders.push(entry);
       else entry.verdict = 'item';
     }
 
@@ -401,11 +411,19 @@ export class LabelManager {
   private collides(entry: Entry, accepted: readonly Entry[], margin: number): boolean {
     for (const other of accepted) {
       // Two players' own names are never a crowd drifting past: side by side they are both up, with the plain margin between.
-      const between = entry.label.identity.kind === 'playerName' && other.label.identity.kind === 'playerName' ? LABEL_MARGIN_PX : margin;
+      // Nor are two children's own chips for one thing: each row is put clear of the other, and stays.
+      const between = (entry.label.identity.kind === 'playerName' && other.label.identity.kind === 'playerName') || othersOwn(entry, other) ? LABEL_MARGIN_PX : margin;
       if (rectsTouch(entry.rect, other.rect, between)) return true;
     }
     return false;
   }
+}
+
+/** Two labels that are each a different child's own ({@link LabelIdentity.player}). Never so with one player. */
+function othersOwn(a: Entry, b: Entry): boolean {
+  const pa = a.label.identity.player;
+  const pb = b.label.identity.player;
+  return pa !== undefined && pb !== undefined && pa !== pb;
 }
 
 /** A label as one more picture has it: nothing shown yet, nothing held. */
