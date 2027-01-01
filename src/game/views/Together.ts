@@ -30,11 +30,10 @@ const SPLITTING = 2;
 const _half = { across: 1, up: 1 };
 const _between = /* @__PURE__ */ new Vector3();
 const _focus = /* @__PURE__ */ new Vector3();
-const _right = /* @__PURE__ */ new Vector3();
-const _forward = /* @__PURE__ */ new Vector3();
 const _aim = /* @__PURE__ */ new Vector3();
 const _to = /* @__PURE__ */ new Vector3();
 const _at = /* @__PURE__ */ new Vector3();
+const _part = { x: 0, y: 0 };
 
 /**
  * **Two children on foot: one picture while they are close, a half each
@@ -54,7 +53,10 @@ const _at = /* @__PURE__ */ new Vector3();
  * - **Between the two** ({@link BLEND_SECONDS}): the screen is two halves
  *   whose cameras are put, each frame, on the way between "my half of the
  *   shared picture" and "my own child", so nothing jumps, while the line
- *   between the halves grows from the edge or shrinks back to it.
+ *   between the halves grows from the edge or shrinks back to it. "My half
+ *   of the shared picture" is the shared camera itself with its frame moved
+ *   over (`IsoCamera.shiftFrame`), so the two halves are exactly the one
+ *   picture cut in two.
  *
  * Different spaces are never one picture, nor is a shot that has player
  * one's camera (a stall, a story): then the split is at once. Whatever has
@@ -87,8 +89,11 @@ export class Together {
   private written = 1;
   /** Player two's camera's zoom as last left: it is not drawn while joined, and what she does to it is done to the shared one. */
   private meter = 1;
+  /** Where each moving camera looked, and at what zoom, when the change began. */
   private readonly from: [Vector3, Vector3] = [new Vector3(), new Vector3()];
   private readonly fromZoom: [number, number] = [1, 1];
+  /** Splitting: how far each camera's frame was moved over to show its half of the shared picture, half screens right and up. */
+  private readonly fromShift: [{ x: number; y: number }, { x: number; y: number }] = [{ x: 0, y: 0 }, { x: 0, y: 0 }];
   /** Which space each child was in a frame ago. */
   private readonly spaces: [string, string] = ['', ''];
   /** The closest zoom at which one picture would hold them both, as of this frame. */
@@ -260,6 +265,8 @@ export class Together {
   private stopJoining(a: PlayerSession, b: PlayerSession): void {
     if (this.blend !== JOINING) return;
     this.blend = NONE;
+    a.camera.shiftFrame(0, 0);
+    b.camera.shiftFrame(0, 0);
     b.camera.clearFocusOverride();
     b.camera.setZoomTarget(this.own[1]);
     if (a.camera.claimed) this.owed = true;
@@ -276,9 +283,6 @@ export class Together {
     const { width, height } = this.screen;
     const shared = a.camera;
     _focus.copy(shared.focusPoint);
-    _right.copy(shared.screenRightAxis);
-    // A step up the screen, along the ground: so far along it for each metre of the screen's own up.
-    _forward.copy(shared.forward).multiplyScalar(1 / Math.max(0.2, shared.forward.dot(shared.screenUpAxis)));
     const scale = metresPerPixel(shared.zoom, width, height);
     const claimed = shared.claimed;
     this.mode = 'split';
@@ -297,9 +301,13 @@ export class Together {
         camera.snapZoomTarget(this.own[i]!);
         continue;
       }
+      // The shared camera's own place and scale, with the frame moved over to this half of its picture.
       const rect = this.views.at(i).rect;
-      partOf(_focus, rect, width, height, scale, this.from[i]!);
+      this.from[i]!.copy(_focus);
       this.fromZoom[i] = zoomForScale(scale, rect.width, rect.height);
+      const shift = partOf(rect, width, height);
+      this.fromShift[i]!.x = shift.x;
+      this.fromShift[i]!.y = shift.y;
       this.blends[i] = true;
       any = true;
     }
@@ -320,8 +328,6 @@ export class Together {
       a.camera.aimFor(this.subject.position, _aim);
       zoom = sharedZoom(this.fit, COMFORT_ZOOM);
       scale = metresPerPixel(zoom, width, height);
-      _right.copy(a.camera.screenRightAxis);
-      _forward.copy(a.camera.forward).multiplyScalar(1 / Math.max(0.2, a.camera.forward.dot(a.camera.screenUpAxis)));
     }
     for (let i = 0; i < 2; i += 1) {
       if (!this.blends[i]) continue;
@@ -329,11 +335,15 @@ export class Together {
       const { camera } = session;
       let zoomTo = this.own[i]!;
       if (joining) {
+        // To the shared picture's own place and scale, the frame moving over to this half of it.
         const rect = this.views.at(i).rect;
-        partOf(_aim, rect, width, height, scale, _to);
+        const shift = partOf(rect, width, height);
+        _to.copy(_aim);
         zoomTo = zoomForScale(scale, rect.width, rect.height);
+        camera.shiftFrame(shift.x * s, shift.y * s);
       } else {
         camera.aimFor(session.player.position, _to);
+        camera.shiftFrame(this.fromShift[i]!.x * (1 - s), this.fromShift[i]!.y * (1 - s));
       }
       const zoomFrom = this.fromZoom[i]!;
       _at.copy(this.from[i]!).lerp(_to, s);
@@ -348,6 +358,7 @@ export class Together {
       if (!this.blends[i]) continue;
       const { camera } = i === 0 ? a : b;
       camera.clearFocusOverride();
+      camera.shiftFrame(0, 0);
       if (!joining) camera.setZoomTarget(this.own[i]!);
     }
     this.blend = NONE;
@@ -362,7 +373,13 @@ export class Together {
 
   /** Something has the whole screen: every camera is its own child's again, at her own zoom. */
   private giveUp(a: PlayerSession, b: PlayerSession): void {
-    if (this.blend !== NONE && this.blends[1]) b.camera.clearFocusOverride();
+    if (this.blend !== NONE) {
+      if (this.blends[0]) a.camera.shiftFrame(0, 0);
+      if (this.blends[1]) {
+        b.camera.shiftFrame(0, 0);
+        b.camera.clearFocusOverride();
+      }
+    }
     if (this.mode === 'joined' || this.blend !== NONE) {
       b.camera.setZoomTarget(this.own[1]);
       if (a.camera.claimed) this.owed = true;
@@ -374,13 +391,14 @@ export class Together {
 }
 
 /**
- * Where a camera with `rect` of the screen to itself must look to show
- * exactly that part of a picture of the whole screen that looks at `focus`
- * at `scale` metres to the pixel, into `out`. `_right` and `_forward` are
- * the shared picture's own axes, set by the caller.
+ * How far a camera with `rect` of the screen to itself must move its frame
+ * over (`IsoCamera.shiftFrame`: half screens of its own, right and up) to
+ * show exactly that part of a picture of the whole screen, `width` by
+ * `height`, taken from where it stands. Into one object, written over at
+ * each call.
  */
-function partOf(focus: Readonly<Vector3>, rect: ViewRect, width: number, height: number, scale: number, out: Vector3): Vector3 {
-  const across = (rect.x + rect.width / 2 - width / 2) * scale;
-  const up = (height / 2 - rect.y - rect.height / 2) * scale;
-  return out.copy(focus).addScaledVector(_right, across).addScaledVector(_forward, up);
+function partOf(rect: ViewRect, width: number, height: number): { x: number; y: number } {
+  _part.x = (width / 2 - rect.x - rect.width / 2) / (rect.width / 2);
+  _part.y = (rect.y + rect.height / 2 - height / 2) / (rect.height / 2);
+  return _part;
 }

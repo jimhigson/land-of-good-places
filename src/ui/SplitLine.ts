@@ -17,7 +17,7 @@ export class SplitLine {
   private shown = false;
   private easing = true;
 
-  /** Under the players' panes, so that whatever covers a half covers its side of the line too. */
+  /** Under everything else on the page: whatever covers a half covers its side of the line too. */
   constructor(uiRoot: HTMLElement) {
     const root = document.createElement('div');
     root.className = 'split-line';
@@ -26,7 +26,7 @@ export class SplitLine {
     root.dataset.eased = 'true';
     root.hidden = true;
     root.append(document.createElement('i'), document.createElement('i'));
-    uiRoot.insertBefore(root, uiRoot.querySelector('.player-pane'));
+    uiRoot.prepend(root);
     this.root = root;
   }
 

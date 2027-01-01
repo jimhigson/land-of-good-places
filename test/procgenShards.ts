@@ -67,6 +67,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/rainbowPerView.test.ts',
     'test/multiplayer/sessionWipe.test.ts',
     'test/multiplayer/chipsInHalf.test.ts',
+    // mp/s1-together: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/togetherRule.test.ts',
+    'test/multiplayer/together.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
