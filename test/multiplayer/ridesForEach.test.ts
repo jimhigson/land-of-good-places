@@ -156,3 +156,74 @@ describe('the park train, for two children', () => {
     for (const zone of world.train.interactZones()) expect(zone.everyone).toBe(true);
   });
 });
+
+describe('the big rides (the rollercoaster, the log flume), for either child', () => {
+  it('whoever asks is the one who rides, one at a time, and her own "let me off" puts her down', () => {
+    // Seen red with `board` seating player one whoever asked:
+    // "she is the one riding: expected false to be true".
+    expect(world.thrillRides.length).toBeGreaterThan(0);
+    for (const ride of world.thrillRides) {
+      stand(one, 3, 4);
+      stand(two, 30, 30);
+      expect(ride.requestBoard(second), `${ride.name} takes her`).toBe(true);
+      expect(two.riding, 'she is the one riding').toBe(true);
+      expect(one.riding).toBe(false);
+      expect(ride.isRiding, 'it is not player one who rides').toBe(false);
+      expect(aboard.of(second)?.camera, 'her screen has the ride\'s camera').toBe(ride.camera);
+      // First come, first served: player one is not offered it, and cannot take it.
+      expect(ride.interactZones(first)).toEqual([]);
+      expect(ride.requestBoard(first)).toBe(false);
+      for (let i = 0; i < 30; i += 1) ride.update(frame());
+      expect(two.riding).toBe(true);
+      aboard.of(second)!.end();
+      expect(two.riding, 'she is off').toBe(false);
+      expect(aboard.of(second)).toBeNull();
+      // And then it is player one's to ride, as ever.
+      expect(ride.requestBoard(), 'bare, it is player one').toBe(true);
+      expect(ride.isRiding).toBe(true);
+      expect(aboard.of(first)?.camera).toBe(ride.camera);
+      ride.endRide();
+      expect(one.riding).toBe(false);
+    }
+  });
+});
+
+describe('the Skyride, for either child', () => {
+  const run = (until: () => boolean, seconds: number): boolean => {
+    for (let t = 0; t < seconds; t += DT) {
+      if (until()) return true;
+      world.rideLifts.update(DT);
+      world.coaster.update(frame());
+    }
+    return until();
+  };
+
+  it('takes the second child who asked, not player one, and is not offered to player one meanwhile', () => {
+    // Seen red with `seatHer` seating player one whoever asked:
+    // "she is the one riding: expected false to be true".
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    expect(world.coaster.requestBoard(second)).toBe(true);
+    expect(run(() => two.riding, 300), 'she is the one riding').toBe(true);
+    expect(one.riding).toBe(false);
+    expect(world.coaster.isRiding, 'it is not player one who rides').toBe(false);
+    expect(aboard.of(second), 'her screen is told').not.toBeNull();
+    expect(world.coaster.requestBoard(first), 'one child at a time').toBe(false);
+    expect(world.coaster.interactZones(first)).toEqual([]);
+    run(() => false, 5);
+    aboard.of(second)!.end();
+    expect(two.riding, 'let off').toBe(false);
+    expect(aboard.of(second)).toBeNull();
+  });
+
+  it('and then player one, asked bare as a check asks', () => {
+    stand(two, 30, 30);
+    expect(world.coaster.requestBoard()).toBe(true);
+    expect(run(() => one.riding, 300)).toBe(true);
+    expect(world.coaster.isRiding).toBe(true);
+    expect(aboard.of(first)).not.toBeNull();
+    world.coaster.endRide();
+    expect(one.riding).toBe(false);
+    expect(aboard.of(first)).toBeNull();
+  });
+});
