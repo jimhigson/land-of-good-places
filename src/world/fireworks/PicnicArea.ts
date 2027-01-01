@@ -91,6 +91,8 @@ export class PicnicArea {
   readonly petPlaces: readonly PicnicPlace[];
   /** Her seat: at the front, in the middle, at the end of the bench that leaves her left hand free for an umbrella. */
   readonly herSeat: PicnicSeat;
+  /** The other end of her bench: a second child's seat, when two watch together. One of the crowd's with one player. */
+  readonly besideHer: PicnicSeat;
 
   constructor(physics: Physics, site: PicnicSite) {
     this.site = site;
@@ -150,6 +152,8 @@ export class PicnicArea {
     }, 0);
     const herIndex = seatsOf(layout).findIndex((seat) => seat.table === front && seat.front && seat.x < layout.tables[front]!.x);
     this.herSeat = this.seats[herIndex]!;
+    // `seatsOf` gives a bench's two seats one after the other, hers first.
+    this.besideHer = this.seats[herIndex + 1]!;
     const table = layout.tables[front]!;
     this.petPlaces = [-1.75, 0.5, -0.65, 1.7, -2.8].map((x, index) => this.place({ x: table.x + x, z: table.z + 2.05 + (index % 2) * 0.12 }));
   }

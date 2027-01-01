@@ -16,7 +16,8 @@ import type { DayNight, ShowLook } from '../DayNight';
 import { highlightObject } from '../highlight';
 import type { RainAudience } from '../weather/show';
 import { groundPoint } from '../terrain';
-import { pressAction, type InteractZone } from '../interact';
+import { pressAction, takenChip, type InteractZone, type ZoneAction } from '../interact';
+import type { Actor, ParkPlayers } from '../players';
 import { PicnicArea } from './PicnicArea';
 import { FIREWORKS_SHOW } from '../interiors';
 import { SKY_MIDDLE } from './picnicPlan';
@@ -42,11 +43,18 @@ import type { WatchingCrowd } from './WatchingCrowd';
  * she is standing beside her bench in the park as it was: its own children, its
  * own camera, and the very minute she sat down at, for the clock stands still
  * from her press until then.
+ *
+ * **Two players** (Jim, 1 Jan 2027: *"For two player, the fireworks display
+ * only starts when both players are ready to watch it and then is full
+ * screen"*). Each child says she is ready with the same press, in the picnic
+ * area; the first is told who she is waiting for, and may walk off again,
+ * which takes her word back. When both have said so the iris shuts over the
+ * whole screen and they sit on the one bench, side by side. Either child's
+ * way out ends it for both. By day each is told to come back at night.
  */
 
 /** What she is told by day, by the sign: over the tables it would be over her. */
 export const BY_DAY = 'Come back at night time!';
-const BY_DAY_SECONDS = 1.6 + BY_DAY.length * 0.07;
 const BY_DAY_HEIGHT = 2.7;
 const ZONE = 'fireworks-picnic';
 /** Under a night sky the park's haze closes at fifty metres; the show's cameras are further off than that. */
@@ -89,6 +97,11 @@ function theShow(): typeof import('./show') {
   return show;
 }
 
+/** What a child is called on a chip or the sign: her own name, or which player she is. */
+function nameOf(actor: Actor): string {
+  return actor.store.get().player.name || `Player ${actor.index + 1}`;
+}
+
 const _unturn = new Matrix4();
 
 type Phase = 'idle' | 'starting' | 'on' | 'leaving';
@@ -111,8 +124,15 @@ export class FireworksShow implements GameSystem, RainAudience {
   private readonly view: IsoCamera;
   private readonly bubble = new SpeechBubble({ id: 'fireworks-says', item: ZONE, kind: 'actionFeedback' }, PALETTE.markerLilac, { overScenery: true });
   private bubbleFor = 0;
+  /** Player one: the show's own shots are of her seat. */
   private player: Player | null = null;
   private pets: FireworksPets | null = null;
+  /** Everybody playing (`players/ParkPlayers.ts`). */
+  private players: ParkPlayers | null = null;
+  /** With two players: who has said she is ready to watch. */
+  private readonly ready = new Set<Actor>();
+  /** Lets go of each other child's screen once the show is over: it has the whole of it meanwhile. */
+  private readonly screens: (() => void)[] = [];
   private phase: Phase = 'idle';
   private clock = 0;
   private shot = -1;
@@ -159,6 +179,16 @@ export class FireworksShow implements GameSystem, RainAudience {
 
   attachPlayer(player: Player): void {
     this.player = player;
+  }
+
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
+  /** The children who are not player one: each sits beside her for the show. */
+  private get others(): readonly Actor[] {
+    const all = this.players?.all ?? [];
+    return all.length > 1 ? all.slice(1) : all.slice(0, 0);
   }
 
   attachParade(pets: FireworksPets): void {
@@ -214,8 +244,10 @@ export class FireworksShow implements GameSystem, RainAudience {
 
   /** What the sign is saying, or null: for the checks, which cannot read a sprite. */
   get saying(): string | null {
-    return this.bubbleFor > 0 ? BY_DAY : null;
+    return this.bubbleFor > 0 ? this.said : null;
   }
+
+  private said = BY_DAY;
 
   /** It is the crowd's umbrellas that are up while the show is on (`weather/show.ts`). */
   get watching(): boolean {
@@ -257,9 +289,26 @@ export class FireworksShow implements GameSystem, RainAudience {
         reachZ: site.z,
         verb: 'Watch',
         highlight: highlightObject(this.area.tables),
-        actions: () => pressAction('Watch Fireworks', () => void this.requestWatch(), 'firework', WATCH_THING),
+        actions: (by) => this.offer(by),
+        // Whoever asks is the one told, or made ready: nothing under it is player one's alone.
+        everyone: true,
       },
     ];
+  }
+
+  /** Her chip: to watch, or, once she has said she is ready and the other child has not, who she is waiting for. */
+  private offer(by?: Actor): readonly ZoneAction[] {
+    const waitingFor = by && this.ready.has(by) ? this.missing() : null;
+    if (waitingFor) return takenChip(`Waiting for ${nameOf(waitingFor)}`, 'firework');
+    return pressAction('Watch Fireworks', (who) => void this.requestWatch(who), 'firework', WATCH_THING);
+  }
+
+  /** The first child who has not said she is ready, or null when all have (or there is one player). */
+  private missing(): Actor | null {
+    const all = this.players?.all ?? [];
+    if (all.length < 2) return null;
+    for (const one of all) if (!this.ready.has(one)) return one;
+    return null;
   }
 
   /** `/picnic`: stood in the picnic area, beside the front bench. */
@@ -276,15 +325,48 @@ export class FireworksShow implements GameSystem, RainAudience {
     this.from = name;
   }
 
-  /** **The show, please** — from the chip, or `/fireworks`. By day she is only told when to come. */
-  requestWatch(): boolean {
+  /**
+   * **The show, please** — from the chip, or `/fireworks`. By day she is only told when to come.
+   *
+   * `by`: the child who pressed. With two players it starts once both have
+   * asked; until then she is ready, and told who she is waiting for. Asked
+   * by nobody (a link), it starts at once for everybody.
+   */
+  requestWatch(by?: Actor): boolean {
     const player = this.player;
-    if (!player || player.riding || this.phase !== 'idle' || this.waiting) return false;
-    if (this.dayNight.isNight) return this.begin(player);
-    this.comeNear(player);
-    this.bubble.setText(BY_DAY);
-    this.bubbleFor = BY_DAY_SECONDS;
-    return true;
+    const asker = by?.player ?? player;
+    if (!player || !asker || asker.riding || this.phase !== 'idle' || this.waiting) return false;
+    if (!this.dayNight.isNight) {
+      if (!by) this.comeNear(player);
+      this.say(BY_DAY);
+      return true;
+    }
+    if (by) {
+      this.ready.add(by);
+      const waitingFor = this.missing();
+      if (waitingFor) {
+        this.say(`Waiting for ${nameOf(waitingFor)}!`);
+        return true;
+      }
+    }
+    return this.begin(player);
+  }
+
+  /** The sign says it, for as long as it takes to read. */
+  private say(words: string): void {
+    this.said = words;
+    this.bubble.setText(words);
+    this.bubbleFor = 1.6 + words.length * 0.07;
+  }
+
+  /** A child who said she was ready and has walked off, or been taken by something, is not: she is never held to it. */
+  private keepReady(): void {
+    if (this.ready.size === 0) return;
+    const { site } = this.area;
+    for (const one of this.ready) {
+      const { x, z } = one.player.position;
+      if (one.player.riding || Math.hypot(x - site.x, z - site.z) > site.layout.radius + 3) this.ready.delete(one); // flat-ok: near by, on one lawn
+    }
   }
 
   /** Stands her in the picnic area, if she is anywhere else. */
@@ -312,10 +394,17 @@ export class FireworksShow implements GameSystem, RainAudience {
     }
     this.comeNear(player);
     this.phase = 'starting';
+    this.ready.clear();
     this.dayNight.holdClock(true);
     player.beginRide(this.holder);
     // On her feet where she is until the iris is shut.
     player.ridePosture = 'walking';
+    // Every other child with her: the one show, for both.
+    for (const { player: other } of this.others) {
+      if (other.riding) continue;
+      other.beginRide(this.holder);
+      other.ridePosture = 'walking';
+    }
     this.screen(true, () => this.curtainUp());
     return true;
   }
@@ -337,6 +426,8 @@ export class FireworksShow implements GameSystem, RainAudience {
     this.sounds?.hush();
     this.pets?.callPetsBackFromTable();
     this.player?.endRide({ x: stand.x, y: stand.y, z: stand.z, facing: stand.facing });
+    const beside = this.area.besideHer.stand;
+    for (const { player: other } of this.others) if (other.rideHolder === this.holder) other.endRide({ x: beside.x, y: beside.y, z: beside.z, facing: beside.facing });
     this.screen(false, () => this.curtainDown());
   }
 
@@ -348,7 +439,8 @@ export class FireworksShow implements GameSystem, RainAudience {
     if (!this.crowd || !this.sparks) {
       const kit = theShow();
       this.sounds = new kit.FireworksSounds();
-      this.crowd = new kit.WatchingCrowd(this.area);
+      // Nobody of the crowd in a second child's seat.
+      this.crowd = new kit.WatchingCrowd(this.area, this.others.length > 0 ? [this.area.herSeat, this.area.besideHer] : [this.area.herSeat]);
       this.sparks = kit.buildSparks(kit.SHELLS, globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false);
       // A selfie looks for them by it (`state/selfies.ts`).
       this.sparks.mesh.name = 'fireworks:sparks';
@@ -362,6 +454,15 @@ export class FireworksShow implements GameSystem, RainAudience {
     const { herSeat, petPlaces } = this.area;
     player.setRidePose(herSeat.x, herSeat.y, herSeat.z, herSeat.facing);
     player.ridePosture = 'gazing';
+    const { besideHer } = this.area;
+    for (const other of this.others) {
+      if (other.player.rideHolder !== this.holder) continue;
+      other.player.setRidePose(besideHer.x, besideHer.y, besideHer.z, besideHer.facing);
+      other.player.ridePosture = 'gazing';
+      // The one picture is hers too: the whole screen, whatever her own half was showing.
+      const letGo = other.screen?.claimCamera({ camera: this.camera, whole: true });
+      if (letGo) this.screens.push(letGo);
+    }
     this.pets?.sendPetsToTable(petPlaces.map((place) => ({ ...place, bowl: false })));
     // The breeze and whatever gust is up, for all of the show: the sparks' way is worked out from their first moment.
     windAt(this.area.site.x, this.area.site.z, this.elapsed, this.air);
@@ -388,6 +489,8 @@ export class FireworksShow implements GameSystem, RainAudience {
   private curtainDown(): void {
     if (this.phase !== 'leaving') return;
     this.phase = 'idle';
+    for (const letGo of this.screens) letGo();
+    this.screens.length = 0;
     this.dayNight.setShowLook(null);
     this.dayNight.holdClock(false);
     this.stage.visible = false;
@@ -395,6 +498,7 @@ export class FireworksShow implements GameSystem, RainAudience {
 
   update(context: FrameContext): void {
     this.elapsed = context.elapsed;
+    this.keepReady();
     if (this.bubbleFor > 0) {
       this.bubbleFor -= context.dt;
       if (this.bubbleFor <= 0 || this.phase !== 'idle') this.bubble.setText(null);
@@ -409,7 +513,7 @@ export class FireworksShow implements GameSystem, RainAudience {
       const { site } = this.area;
       const { x, z } = this.player.position;
       // One that will not come is asked for again when she presses, or on the next frame it may be.
-      if (Math.hypot(x - site.x, z - site.z) < FETCH_WITHIN) FIREWORKS_SHOW.load().catch(() => undefined);
+      if (Math.hypot(x - site.x, z - site.z) < FETCH_WITHIN || (this.players?.anyWithin(site.x, site.z, FETCH_WITHIN) ?? false)) FIREWORKS_SHOW.load().catch(() => undefined);
     }
   }
 
@@ -436,6 +540,7 @@ export class FireworksShow implements GameSystem, RainAudience {
       this.shot = index;
       if (this.phase === 'on') {
         player.ridePosture = shot.moods[0]!;
+        for (const other of this.others) if (other.player.rideHolder === this.holder) other.player.ridePosture = shot.moods[0]!;
         if (shot.kind === 'reaction' && index > 0) {
           this.pets?.cheerPetsAtPlaces('big', 0.3);
           if (shot.jumping > 0.1) this.sounds?.cheer();

@@ -338,6 +338,12 @@ export class ChildMenus {
   /** The park's own buttons, on a frame the park has her controls: the selfie and the pause. */
   private parkKeys(): void {
     const { input } = this.session;
+    // "Let me go" from the fireworks, which she watches beside player one: Escape, B or RB ends the one show for both.
+    const { fireworks } = this.host.world;
+    if (fireworks?.isRiding && this.session.player.riding && (input.justPressed('menu') || input.justPressed('cancel'))) {
+      fireworks.endRide();
+      return;
+    }
     if (this.map.isOpen && (input.justPressed('menu') || input.justPressed('cancel'))) {
       this.map.close();
       return;
