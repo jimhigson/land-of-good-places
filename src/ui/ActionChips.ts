@@ -80,6 +80,9 @@ import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL, useKeyHtml, type HintDevice } fro
 
 const ACTION_KEYS = ['E', 'F', 'R'] as const;
 
+/** How much of her own picture's width a row of chips may take before it wraps: the style sheet's `92vw`, of her part. */
+const ROW_SHARE = 0.92;
+
 /** Clear air kept between the chips and her, in CSS pixels — the PLAYER RULE. */
 export const PLAYER_CLEARANCE_PX = 8;
 
@@ -187,6 +190,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
    * is the whole container. `game/hud/PlayerHalves.ts` says.
    */
   bounds: Readonly<ChipBounds> | null = null;
+  /** The width the row was last capped at for {@link bounds}, CSS px; -1 for the style sheet's own cap. */
+  private cappedAt = -1;
   /** The top-left corner the menu's buttons keep to themselves, CSS px of the whole container: its right and bottom edges. */
   private readonly menuCorner: Corner = { right: 0, bottom: 0 };
   /** {@link menuCorner} as her own picture has it: what of it reaches into {@link bounds}. */
@@ -266,6 +271,15 @@ export class ActionChips implements GameSystem, ManagedLabel {
 
     this.identity.item = zone.id;
     this.sync(actions);
+    // In her own part of a shared screen the row wraps inside that part: the
+    // style sheet's cap is the whole window's (`.action-chip-row`), and four
+    // chips in a half ran off its edge. Written only when her part changes.
+    const cap = this.bounds ? Math.round(this.bounds.width * ROW_SHARE) : -1;
+    if (cap !== this.cappedAt) {
+      this.cappedAt = cap;
+      this.row.style.maxWidth = cap < 0 ? '' : `${cap}px`;
+      this.measureRow();
+    }
     this.wanted = this.place(zone);
     this.apply();
   }
