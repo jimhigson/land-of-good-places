@@ -114,6 +114,8 @@ export class WeatherShow {
   private readonly audience: RainAudience | null;
   /** Her and the audience, as {@link Umbrellas} takes them, from when they sit down. */
   private readonly seated: (UmbrellaHolder & { up: number })[] = [];
+  /** {@link seated}, and after them the children playing after player one ({@link sheltered}). */
+  private readonly seatedAndOthers: (UmbrellaHolder & { up: number })[] = [];
 
   constructor(physics: Physics, crowd: readonly NpcCharacter[], audience: RainAudience | null, sprays: readonly Spray[], train: readonly Object3D[]) {
     this.train = train;
@@ -259,12 +261,30 @@ export class WeatherShow {
     if (!her) return;
     if (this.seated.length === 0) {
       this.seated.push(her, ...watching);
+      this.seatedAndOthers.length = 0;
       // They have been sitting there a while.
       for (const holder of this.seated) holder.up = this.out ? 1 : 0;
     }
     for (const holder of this.seated) holder.up = Math.min(1, Math.max(0, holder.up + (this.out ? dt : -dt) / UP_IN));
+    // A child playing after player one keeps hers by the park's own rule, watching beside her or off about the park: after the audience's.
+    for (const holder of this.others) {
+      const { x, y, z } = holder.body.position;
+      const may = holder.mayHold;
+      const wants = this.out && may && !holder.handsFull && !this.roof.covers(x, y, z, ROOF_OVER);
+      holder.up = may ? Math.min(1, Math.max(0, holder.up + (wants ? dt : -dt) / UP_IN)) : 0;
+    }
     this.anyUp = true;
-    this.umbrellas.update(this.seated);
+    this.umbrellas.update(this.others.length > 0 ? this.sheltered() : this.seated);
+  }
+
+  /** The audience and her, and then every child playing after her: the list is kept, and made again only when its length is wrong. */
+  private sheltered(): readonly (UmbrellaHolder & { up: number })[] {
+    const { seated, others, seatedAndOthers } = this;
+    if (seatedAndOthers.length !== seated.length + others.length) {
+      seatedAndOthers.length = 0;
+      seatedAndOthers.push(...seated, ...others);
+    }
+    return seatedAndOthers;
   }
 
   /** While the park is not drawn: whoever has come indoors has put hers away, and her arm is her own again. */

@@ -300,6 +300,35 @@ describe('the rest of the park, for each child playing', () => {
     expect(holders.findIndex((holder) => holder.body === two)).toBeGreaterThan(0);
   });
 
+  it('while the fireworks\' audience has the umbrellas, the second child out in the rain still has hers', () => {
+    // Seen red with `shelter` handing the umbrellas the audience and player one alone: "she is among those with one: expected false to be true".
+    apart();
+    step(0.2);
+    const show = world.weatherShow as unknown as {
+      holders: { body: unknown; up: number }[];
+      out: boolean;
+      seated: unknown[];
+      shelter(watching: readonly unknown[], dt: number): void;
+      umbrellas: { update(holders: readonly { body: unknown }[]): void };
+    };
+    const hers = show.holders.find((holder) => holder.body === two)!;
+    let given: readonly { body: unknown }[] = [];
+    const update = vi.spyOn(show.umbrellas, 'update').mockImplementation((holders) => void (given = holders));
+    const was = show.out;
+    try {
+      show.out = true;
+      hers.up = 0;
+      for (let i = 0; i < 30; i += 1) show.shelter([], DT);
+      expect(given[0]!.body, 'player one is still the first: hers is the rainbow one').toBe(one);
+      expect(given.some((holder) => holder.body === two), 'she is among those with one').toBe(true);
+      expect(hers.up, 'and it is going up').toBeGreaterThan(0);
+    } finally {
+      show.out = was;
+      show.seated.length = 0;
+      update.mockRestore();
+    }
+  });
+
   it('the ball pit\'s secret is hers who kicked the last ball out', () => {
     // Seen red with `onEmptied` keeping it for player one: "hers: expected undefined to be true".
     const pit = (world.building as unknown as { ballPit: { onEmptied: ((by: Actor | null) => void) | null } }).ballPit;

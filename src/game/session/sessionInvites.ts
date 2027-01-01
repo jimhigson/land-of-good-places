@@ -109,6 +109,8 @@ export class SessionInvites implements GameSystem {
 
   update({ dt, elapsed }: FrameContext): void {
     this.invites.update(dt, elapsed);
+    // Her own name is put away while it plays, in every picture, as player one's is in hers (`NameLabel.withhold`: until she is next sized).
+    if (this.invites.active) this.session.player.label.withhold();
     // The scene sized its words for her camera. Every label on the page is taken to be sized for player
     // one's, and is fitted from that to each picture (`hud/viewLabels.ts`): so it is handed over as one.
     const theirs = this.first.camera?.worldUnitsPerPixel;
