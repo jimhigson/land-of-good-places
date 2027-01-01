@@ -188,8 +188,8 @@ export class PlayerHalves {
       const { session, hud, controls } = half;
       if (hud) hud.setGamepadConnected(session.input.gamepadConnected);
       if (controls) {
-        // Nothing to hop while something has her, while the park stands still or behind her own shut iris.
-        controls.setVisible(!paused && !session.player.riding && !session.wiping && this.panes.shown(i));
+        // Nothing to hop while something has her, while the park stands still, behind her own shut iris or under a panel that has her buttons.
+        controls.setVisible(!paused && !session.player.riding && !session.wiping && !session.screen.controlsTaken && this.panes.shown(i));
         controls.setJetpackAvailable(session.player.canFlyHere);
         // Her way off a ride that has her picture: it presses her own `cancel`, as B and Backspace do.
         const { claim } = session.screen;
