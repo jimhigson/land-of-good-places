@@ -11,6 +11,7 @@ import { Selection } from '../../world/Selection';
 import type { World } from '../../world/World';
 import { newClickIntent, performClick, resolveClick, type ClickDeps } from '../pointer/clickIntent';
 import { parkClickDeps } from '../pointer/parkClicks';
+import { seatInPark } from './parkWalks';
 import type { PlayerSession } from './PlayerSession';
 
 /** What of the game a second child's actions are made in. */
@@ -63,6 +64,16 @@ export class SessionActions {
   private readonly offered: InteractZone[] = [];
   private readonly list: InteractZone[] = [];
   private listFrame = -1;
+
+  /**
+   * Gives a second child her place in the park's list of players and her own
+   * actions, in one call: `Game`'s, once she has joined.
+   */
+  static give(session: PlayerSession, host: ActionsHost): SessionActions {
+    const actions = new SessionActions(session, seatInPark(session, host.world, host.page), host);
+    session.actions = actions;
+    return actions;
+  }
 
   constructor(session: PlayerSession, actor: Actor, host: ActionsHost) {
     this.session = session;

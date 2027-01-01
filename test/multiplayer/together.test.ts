@@ -26,6 +26,8 @@ interface Child {
   space: string;
   devices: { keyboard: boolean; mouse: boolean; gamepad: number | 'first' | false };
   index: number;
+  /** Her own camera claim (`SessionScreen`): none here, but for the test that makes one. */
+  screen: { claim: object | null };
 }
 
 function rig(width = 1280, height = 720, secondKeyboard = true) {
@@ -35,6 +37,7 @@ function rig(width = 1280, height = 720, secondKeyboard = true) {
     space: 'garden',
     devices: index === 0 ? { keyboard: false, mouse: true, gamepad: 'first' } : { keyboard: secondKeyboard, mouse: false, gamepad: false },
     index,
+    screen: { claim: null },
   });
   const a = child(0, 0);
   const b = child(1, 1.6);

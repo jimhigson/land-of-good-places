@@ -6,6 +6,7 @@ import { inOverBattlement } from '../../world/building/roofCrossing';
 import type { InteractZone } from '../../world/interact';
 import { terrainHeight } from '../../world/terrain';
 import type { World } from '../../world/World';
+import type { ScreenWipe } from '../../world/players';
 import type { PlayerSession } from './PlayerSession';
 
 /**
@@ -39,4 +40,22 @@ export function walksInPark(session: PlayerSession, world: World, zones: () => r
   });
   const known = new Map<string, Interest>();
   parade.lookOutFor((x, z, reach, out) => parkInterests(world, zones(), terrainHeight, known, x, z, reach, out));
+}
+
+/**
+ * **A child's session, given its place in the park's list of players**
+ * (`World.players`): from here what is done for her is done with her own
+ * controls, store, camera, line of pets and screen (`players/Actor.ts`).
+ * She is already in the park (`World.attachPlayer`, or `attachVisitor` for a
+ * second child). `page` is where her panels go while the screen is hers
+ * alone, and `whole` the whole screen's iris, for a child with no half.
+ */
+export function seatInPark(session: PlayerSession, world: World, page: HTMLElement, whole: ScreenWipe | null = null) {
+  const actor = session.index === 0 ? world.players.first : world.players.add(session.player);
+  world.players.seat(actor, session);
+  session.screen.page = page;
+  session.screen.whole = whole;
+  // A second child's pets: what of the park is every line's (`World.attachVisitorParade`). Player one's are introduced by `attachParade`.
+  if (session.index > 0) world.attachVisitorParade(session.parade);
+  return actor;
 }

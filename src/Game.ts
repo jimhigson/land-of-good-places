@@ -48,7 +48,7 @@ import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
 import { PlayerSessions } from './game/session/PlayerSessions';
 import { PointerViews } from './game/session/pointerViews';
 import { controlsOptions, makeSecondPlayer, SECOND_SAVE_DELAY_MS, secondPlayerSave } from './game/session/secondPlayer';
-import { walksInPark } from './game/session/parkWalks';
+import { seatInPark, walksInPark } from './game/session/parkWalks';
 import { SessionActions } from './game/session/SessionActions';
 import { playerOne } from './state/profile';
 import { liftPressClaim } from './world/lift/liftPress';
@@ -776,11 +776,8 @@ export class Game {
     this.routes.keepWarm(this.navGrid);
     this.world.npcs.useRouteScheduler(this.routes);
     // Her place in the park's list of players: what is done for her is done with her controls, store and screen.
-    this.world.players.seat(this.world.players.first, session);
-    session.screen.page = uiRoot;
-    session.screen.whole = (midpoint, onOpened, ready, onOpening) => this.transitions.irisWipe(midpoint, onOpened, ready, onOpening);
-    // What her tapped walks and her line know of the park (`game/session/parkWalks.ts`): the doorways,
-    // the castle's roof, the spots she must be able to stand on, and what there is for her pets to look at.
+    seatInPark(session, this.world, uiRoot, (...wipe) => this.transitions.irisWipe(...wipe));
+    // What her tapped walks and her line know of the park (`game/session/parkWalks.ts`).
     walksInPark(session, this.world, () => this.currentZones());
     // Up to a ride's deck, or down from one, by its lift where that is her way
     // rather than the stairs (`world/lift/RideLifts.ts`).
@@ -1541,18 +1538,9 @@ export class Game {
       this.sessions.join(second, this.world);
       second.view = this.views.addPlayer(second.camera, () => this.sessions.pictureOf(1));
       // Her place in the park's list, and what is hers to select and press (`SessionActions.ts`).
-      const actor = this.world.players.add(second.player);
-      this.world.players.seat(actor, second);
-      second.screen.page = uiRoot;
-      second.actions = new SessionActions(second, actor, {
-        world: this.world,
-        scene: this.engine.scene,
-        page: uiRoot,
-        lens: (one) => (this.views.split ? (one.view?.camera ?? one.camera.camera) : this.view),
-        paused: () => gameStore.get().paused,
-      });
+      const lens = (one: PlayerSession): PerspectiveCamera => (this.views.split ? (one.view?.camera ?? one.camera.camera) : this.view);
+      SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
       walksInPark(second, this.world, () => this.currentZones());
-      this.world.attachVisitorParade(second.parade);
     }
     this.renderHost = {
       engine: this.engine,

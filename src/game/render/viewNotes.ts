@@ -74,7 +74,11 @@ export function noteViewThrough(host: RenderHost, camera: PerspectiveCamera, tal
   world.building.ballPit.chooseFor(camera, first);
   const high = aloftFor(host, follows);
   world.dayNight.fitFogTo(camera, high);
-  world.dayNight.fitShadowsTo(camera, high, around);
+  // Two players: the sun's shadows lie over the ground this picture's camera sees, wherever either child is in it
+  // (Jim, 1 Jan 2027: "near the camera's visible area, not dependent on the player at all"). Round a child, one
+  // picture of both had shadows near player one only. One player: round her, as ever.
+  const shared = host.views.split || host.views.joined;
+  world.dayNight.fitShadowsTo(camera, shared ? 1 : high, around);
   cullCrowdsFor(scene, camera, world.dayNight.keyLight);
   // Every picture's camera: a child of the crowd is on screen if any of them has her.
   noteNpcViewCamera(camera, picture);
