@@ -19,11 +19,10 @@ import {
   ribbonTurns,
   standsOnEdge,
 } from './pathSurface';
-import { DEG, smoothstep } from '../core/mathUtils';
+import { smoothstep } from '../core/mathUtils';
 import { dustsKerb, snowDriftsOn } from './lyingSnow';
 import { terrainHeight, upAt } from './terrain';
-import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, DOOR_PAVING_OVERLAP } from '../core/constants';
-import { cameraOffset } from '../core/cameraRig';
+import { DOOR_PAVING_OVERLAP } from '../core/constants';
 import {
   curvePoints,
   BUILT_SOLID_MARGIN,

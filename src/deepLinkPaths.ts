@@ -202,6 +202,8 @@ export const RIDE_DEEP_LINKS: Readonly<Record<string, string>> = {
   '/arcade-door': 'arcadeDoor',
   // The planetarium from outside. Its room is `/planetarium`, and the show `/star-show`.
   '/planetarium-door': 'planetariumDoor',
+  // The Penguin House from outside. Its hall is `/penguin-house`.
+  '/penguin-house-door': 'penguinHouseDoor',
   // The castle from outside, at its front door. With `?jetpack=1`, hold jump and
   // fly up onto its roof: `/castle-door?jetpack=1&pets=2`.
   '/castle-door': 'castleDoor',

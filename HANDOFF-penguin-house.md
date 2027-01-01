@@ -17,3 +17,10 @@ has the stall, its keeper, suit and paint. After that: the outside in Sculta ins
 
 `check:walls` samples 3 mm off each face, so the wall must have no slit thinner than that: change
 the blocks' shape (`SLABS`, `PLAIN`) and run it.
+
+The outside (`feat/penguin-outside`, on top of #1353 and `fix/relay-park`, #1360): `pnpm run
+sculpt:penguin-house-outside` makes `penguinHouseOutside.glb`; `penguinHouse/outside.ts` builds it with
+its roof penguin. It comes in the hall's own chunk, first in `laterParts.ts`; `PenguinHouse.standOutsideUp`
+stands it on its plot once it is here and she is off that plot, and `Game.ts` lets it fade then.
+`/penguin-house-door` stands her on the doormat. On the map it is `penguinHead` of `core/icons.ts`
+(`ui/drawnMapPicture.ts`), not a picture of the model (Jim, 31 December).

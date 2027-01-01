@@ -97,11 +97,12 @@ const inside = world as unknown as {
   library: { standOutside(facing: number): void };
   arcade: { standOutside(facing: number): void };
   planetarium: { standOutside(facing: number): void };
+  penguinHouse: { standOutside(facing: number): void };
   reptileHouse: { leaveToOutside(): void };
 };
 const leaveCastle = (): void => inside.building.spaces.changeTo(() => inside.building.leaveInterior());
 const leaveHotel = (): void => inside.hotel.interior?.leaveToPark();
-const { hotel, library, arcade, planetarium, reptileHouse } = world;
+const { hotel, library, arcade, penguinHouse, planetarium, reptileHouse } = world;
 const doors: { name: string; enter: () => boolean; leave: () => void }[] = [
   ...CASTLE_FLOORS.map(({ index, space }) => ({ name: space, enter: () => world.building.enterCastleSpawn(index), leave: leaveCastle })),
   { name: 'hotel lobby', enter: () => hotel.requestEnterLobby(), leave: leaveHotel },
@@ -110,6 +111,7 @@ const doors: { name: string; enter: () => boolean; leave: () => void }[] = [
   { name: 'arcade', enter: () => arcade.requestEnter(), leave: () => inside.arcade.standOutside(0) },
   { name: 'reptile house', enter: () => reptileHouse.requestEnter(), leave: () => inside.reptileHouse.leaveToOutside() },
   { name: 'planetarium', enter: () => planetarium.requestEnter(), leave: () => inside.planetarium.standOutside(0) },
+  { name: 'penguin house', enter: () => penguinHouse.requestEnter(), leave: () => inside.penguinHouse.standOutside(0) },
 ];
 for (const { name, enter, leave } of doors) {
   const before = player.umbrella;

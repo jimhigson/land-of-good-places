@@ -1,37 +1,51 @@
-import { Group, type PerspectiveCamera, type Vector3 } from 'three';
+import { Group, Vector3, type PerspectiveCamera } from 'three';
 import type { Parade } from '../../entities/parade/Parade';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Player } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
+import { NameLabel } from '../../ui/NameLabel';
+import { ANCHORS_BY_ID } from '../anchors';
+import { standInPlot, type AnchorPlots } from '../AnchorPlots';
+import { groundUnder } from '../building/ground';
+import { BuildingFrame } from '../buildingFrame';
 import type { InteriorControls } from '../building/Building';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { BulbPicture } from '../BulbLight';
 import type { OpenAreaPoint } from '../dismount';
+import { PLAYER_RADIUS } from '../../core/constants';
+import { segmentAlongGround } from '../geo/segmentAlongGround';
 import type { KeeperFace } from '../KeeperFaces';
 import type { ParkWater } from '../parkWater/ParkWater';
 import type { InteractZone } from '../interact';
 import { PENGUIN_ROOM } from '../interiors';
+import type { PlacedEntry } from '../parkLayout';
 import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
 import { SPACE_PENGUIN_HOUSE, spaceAt } from '../spaces';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
+import { terrainHeight } from '../terrain';
 import type { WayOut } from '../wayOut';
-import { PENGUIN_ARRIVAL, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z } from './dimensions';
+import { PENGUIN_ARRIVAL, PENGUIN_BASE_RADIUS, PENGUIN_DOME_Z, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_PORCH_FRONT_Z, PENGUIN_PORCH_HALF_X, PENGUIN_TOP_Y } from './dimensions';
 import type * as HallModule from './hall';
 import type { PenguinHall } from './hall';
 import type { Penguins } from './Penguins';
-import { penguinExitBand } from './shell';
+import { PENGUIN_ENTRANCE_ZONE, penguinEntryBand, penguinExitBand, penguinSink } from './shell';
 
 export interface PenguinHouseDeps {
-  /** Where the way out leads while the park has no plot for the house: the park's own way in. */
-  readonly gate: WayOut;
+  readonly plot: PlacedEntry;
+  readonly anchorPlots: AnchorPlots;
   /** For sizing what is said on the screen. */
   readonly camera: IsoCamera;
   /** Offers her penguin face paint. */
   readonly paint: () => void;
 }
+
+/** How near she comes before the hall is fetched, and how far she steps off a door that would not open. The arcade's figures. */
+const PREFETCH_RADIUS = 18;
+const DOOR_STEP_AWAY = 1.5;
+const DOORMAT_LOOK = 1.5;
 
 const NOBODY: readonly KeeperFace[] = [];
 
@@ -49,11 +63,20 @@ export interface PenguinPlace {
  * **The Penguin House** (Jim, 30 December 2026): an igloo whose door leads to a
  * snowy hall, its own space, with penguins, a slide of ice and a pool. The
  * planetarium's shape throughout (`planetarium/Planetarium.ts`): the inside is
- * a lazy chunk, built behind the door's iris.
+ * a lazy chunk, built behind the door's iris. Its outside comes quietly after
+ * the start too (`laterParts.ts`), and is stood up when it is here.
  */
 export class PenguinHouse implements GameSystem {
   readonly name = 'penguinHouse';
   readonly roomRoot = new Group();
+  /** What hangs over its plot: its name. */
+  readonly parkRoot = new Group();
+  readonly frame: BuildingFrame;
+  private readonly nameLabel: NameLabel;
+  private readonly from = new Vector3();
+  private readonly sink: number;
+  private outside: Group | null = null;
+  private doorRefused = false;
   /** `Game` puts her view here at feeding time, and back on her with null. */
   onWatch: (camera: PerspectiveCamera | null) => void = () => undefined;
 
@@ -81,7 +104,57 @@ export class PenguinHouse implements GameSystem {
     this.roomRoot.position.set(PENGUIN_ORIGIN_X, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z);
     this.roomRoot.visible = false;
     this.furnishIfLoaded();
+
+    const { plot, anchorPlots } = deps;
+    const yaw = Math.atan2(plot.entranceX - plot.x, plot.entranceZ - plot.z);
+    const ground = terrainHeight(plot.x, plot.z);
+    this.sink = penguinSink(new BuildingFrame(plot.x, plot.z, yaw, ground));
+    this.frame = new BuildingFrame(plot.x, plot.z, yaw, ground + this.sink);
+    anchorPlots.setPlaceholderVisible('penguinHouse', false);
+    const { signTitle, accent } = ANCHORS_BY_ID.penguinHouse;
+    this.nameLabel = new NameLabel({ id: 'penguin-house-name', item: PENGUIN_ENTRANCE_ZONE, kind: 'name' }, signTitle.replace('The ', ''), accent); // A plate is as wide as fifteen letters.
+    this.nameLabel.sprite.position.set(0, PENGUIN_TOP_Y + 0.8, PENGUIN_DOME_Z);
+    this.parkRoot.name = 'the-penguin-house-name';
+    this.parkRoot.add(this.nameLabel.sprite);
+    this.stand(this.parkRoot);
+    this.standOutsideUp();
   }
+
+  // ------------------------------------------------------------- the outside
+
+  private stand(root: Group): void {
+    const { plot, anchorPlots } = this.deps;
+    const group = anchorPlots.getGroup('penguinHouse');
+    standInPlot(group, root, plot.x, plot.z, this.sink, this.frame.yaw);
+    group.add(root);
+  }
+
+  /** The igloo, as soon as it is here: solid as drawn. */
+  private standOutsideUp(): void {
+    const module = PENGUIN_ROOM.loaded;
+    if (this.outside || !module) return;
+    const { root, solids } = module.buildPenguinOutside();
+    segmentAlongGround(root);
+    this.stand(root);
+    root.updateMatrixWorld(true);
+    this.physics.ownedBy('penguin house', () => solids.forEach((part) => this.physics.solid(part, 'mesh', 'Penguin House')));
+    this.outside = root;
+    this.onStood?.();
+  }
+
+  /** Whether she is where the igloo and its tunnel stand, or against them. */
+  private onItsPlace({ position }: Player): boolean {
+    const { x, z } = this.frame.toLocal(position.x, position.y, position.z, this.from);
+    const clear = PLAYER_RADIUS + 0.3;
+    return Math.hypot(x, z - PENGUIN_DOME_Z) < PENGUIN_BASE_RADIUS + clear || (Math.abs(x) < PENGUIN_PORCH_HALF_X + clear && z > PENGUIN_DOME_Z && z < PENGUIN_PORCH_FRONT_Z + clear);
+  }
+
+  /** Calls `then` once the igloo stands: now, if it does. */
+  whenStood(then: () => void): void {
+    if (this.outside) then();
+    else this.onStood = then;
+  }
+  private onStood: (() => void) | null = null;
 
   // --------------------------------------------------------- the room, lazily
 
@@ -130,7 +203,9 @@ export class PenguinHouse implements GameSystem {
       () => this.hall !== null,
       () => this.furnish(),
       midpoint,
-      () => undefined,
+      () => {
+        this.doorRefused = true;
+      },
       kind,
     );
   }
@@ -216,8 +291,22 @@ export class PenguinHouse implements GameSystem {
     return true;
   }
 
+  /** Where the paths come to the door. */
+  get doormat(): { readonly x: number; readonly z: number } {
+    return { x: this.deps.plot.entranceX, z: this.deps.plot.entranceZ };
+  }
+
+  /** `/penguin-house-door`: on the doormat, facing the door. */
+  requestEnterDoor(): boolean {
+    const player = this.player;
+    if (!player || player.riding || this.spaces.isChanging) return false;
+    this.spaces.changeTo(() => this.standOutside(this.frame.yaw + Math.PI));
+    return true;
+  }
+
   wayOut(): WayOut {
-    return this.deps.gate;
+    const { x, z } = this.doormat;
+    return { x, y: groundUnder(this.physics, x, z, terrainHeight(x, z) + DOORMAT_LOOK), z, facing: this.frame.yaw };
   }
 
   leaveNow(then: () => void): boolean {
@@ -228,16 +317,32 @@ export class PenguinHouse implements GameSystem {
   }
 
   doorBands(): PortalBand[] {
-    return [penguinExitBand()];
+    return [penguinEntryBand(this.frame), penguinExitBand()];
   }
 
   interactZones(): InteractZone[] {
-    return this.inside && this.hall ? this.hall.interactZones() : [];
+    return this.inside && this.hall ? this.hall.interactZones() : [this.entranceZone()];
+  }
+
+  /** The building from outside: walking in through the tunnel is what enters. */
+  private entranceZone(): InteractZone {
+    const band = penguinEntryBand(this.frame);
+    const { plot } = this.deps;
+    return {
+      id: PENGUIN_ENTRANCE_ZONE,
+      label: ANCHORS_BY_ID.penguinHouse.signTitle,
+      x: plot.x,
+      y: terrainHeight(plot.x, plot.z),
+      z: plot.z,
+      pickRadius: Math.hypot(plot.entranceX - plot.x, plot.entranceZ - plot.z) + 0.5,
+      standX: band.centreX,
+      standZ: band.centreZ,
+    };
   }
 
   /** For the park's `LabelManager`. */
   get screenLabels(): readonly ManagedLabel[] {
-    return [this.bubble];
+    return [this.nameLabel, this.bubble];
   }
 
   /** Where the keepers look. */
@@ -260,15 +365,24 @@ export class PenguinHouse implements GameSystem {
 
   /** Taken somewhere else behind another's iris ("Next day"). */
   releasePlayer(): void {
-    if (this.inside) this.outside();
+    if (this.inside) this.goneOut();
   }
 
   // --------------------------------------------------------------- a frame
 
   update(context: FrameContext): void {
     this.spaces.update(context.dt);
+    this.updateNameLabel();
     const player = this.player;
     if (!player) return;
+    const away = Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z);
+    // Not round her: if she is stood on its plot, it waits until she has gone by.
+    if (!this.outside && !this.onItsPlace(player)) this.standOutsideUp();
+    if (!this.hall && !this.inside && away < PREFETCH_RADIUS) {
+      PENGUIN_ROOM.load().catch(() => {
+        // The door asks again.
+      });
+    }
     const restore = this.restoreInto;
     if (restore && !this.spaces.isChanging) {
       this.restoreInto = null;
@@ -276,7 +390,11 @@ export class PenguinHouse implements GameSystem {
       this.controls.snapCamera();
       this.changeToRoom(() => this.enterRoom(restore));
     }
-    if (!this.inside || !this.hall) return;
+    if (!this.inside) {
+      if (!this.spaces.isChanging && !player.riding) this.checkFrontDoor(player);
+      return;
+    }
+    if (!this.hall) return;
     this.hall.update(context);
     if (this.spaces.isChanging || player.riding) return;
     if (bandWalkedThrough(penguinExitBand(), player)) this.spaces.throughDoor(() => this.standOutside());
@@ -290,6 +408,25 @@ export class PenguinHouse implements GameSystem {
     this.hall?.dispose();
   }
 
+  private updateNameLabel(): void {
+    if (this.inside) {
+      this.nameLabel.withhold();
+      return;
+    }
+    const { camera } = this.deps;
+    this.nameLabel.updateScreenSize(camera.worldUnitsPerPixel, this.nameLabel.sprite.getWorldPosition(this.from).distanceTo(camera.focusPoint));
+  }
+
+  private checkFrontDoor(player: Player): void {
+    if (this.spaces.settling) return;
+    const band = penguinEntryBand(this.frame);
+    if (this.doorRefused) {
+      if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) this.doorRefused = false;
+      return;
+    }
+    if (bandWalkedThrough(band, player)) this.changeToRoom(() => this.enterRoom(), 'door');
+  }
+
   private enterRoom(at: PenguinPlace = PENGUIN_ARRIVAL): void {
     const { player, hall } = this;
     if (!player || !hall) return;
@@ -299,17 +436,17 @@ export class PenguinHouse implements GameSystem {
     player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);
   }
 
-  private outside(): void {
+  private goneOut(): void {
     this.hall?.empty();
     this.inside = false;
     this.roomRoot.visible = false;
   }
 
-  private standOutside(): void {
+  private standOutside(facing = this.frame.yaw): void {
     const player = this.player;
     if (!player) return;
-    this.outside();
+    this.goneOut();
     const out = this.wayOut();
-    player.teleportTo(out.x, out.y, out.z, out.facing);
+    player.teleportTo(out.x, out.y, out.z, facing);
   }
 }

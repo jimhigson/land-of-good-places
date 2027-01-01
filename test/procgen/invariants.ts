@@ -293,7 +293,16 @@ import { CLAIM_COMPATIBILITY, distanceOutside, shapesOverlap, type Claim } from 
 import { RAIL_RACE_FEATURE } from '../../src/world/railRace/feature.ts';
 // Space ids and `spaceAt` only — `spaces.ts` imports the constants, the castle's
 // floor table and two leaf layouts, nothing that reads the park's seed.
-import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
+import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_GARDEN, SPACE_LIBRARY, SPACE_PENGUIN_HOUSE, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, spaceAt } from '../../src/world/spaces.ts';
+import {
+  PENGUIN_BASE_RADIUS,
+  PENGUIN_DOME_RADIUS,
+  PENGUIN_DOME_Z,
+  PENGUIN_DOOR_HALF,
+  PENGUIN_LEAVES_Z,
+  PENGUIN_PORCH_FRONT_Z,
+  PENGUIN_PORCH_HALF_X,
+} from '../../src/world/penguinHouse/dimensions.ts';
 import {
   PLANETARIUM_BASE_RADIUS,
   PLANETARIUM_DOOR_HALF,
@@ -1623,7 +1632,7 @@ const drawnPavingReachesEveryDoor: Invariant = (facts) => {
 
   const doors: { id: string; at: readonly [number, number] | null }[] = [];
   const complaints: string[] = [];
-  // The five doors that open onto the park, each with the mesh that is its
+  // The doors that open onto the park, each with the mesh that is its
   // front. The Reptile House's door is Sunny's mouth, so its front is the
   // mouth's pink lining (`rh-mouth`), the lips.
   const bands = [
@@ -1638,6 +1647,7 @@ const drawnPavingReachesEveryDoor: Invariant = (facts) => {
     // thing at child height proud of the facade (`ARCADE_CONTRACT.md`).
     { band: facts.world.arcade.doorBands()[0] ?? null, front: 'ext-door-frame' },
     { band: facts.world.planetarium.doorBands()[0] ?? null, front: 'planetarium-body' },
+    { band: facts.world.penguinHouse.doorBands()[0] ?? null, front: 'penguin-house-outside' },
   ];
   let overlapsMeasured = 0;
   for (const { band, front } of bands) {
@@ -1807,7 +1817,7 @@ const UNDER_A_SOLID_TOLERANCE = PAVING_CELL / 2;
  * (`wallsRunAlongsideAPath`), the fountain's rim stands on the plaza, and a
  * lamp may stand at a path's edge; those are counted on every run, not judged.
  */
-const BUILT_SOLIDS: ReadonlySet<string> = new Set(['castle', 'hotel', 'reptile house', 'library', 'arcade', 'planetarium', 'booth', 'boundary wall']);
+const BUILT_SOLIDS: ReadonlySet<string> = new Set(['castle', 'hotel', 'reptile house', 'library', 'arcade', 'planetarium', 'penguin house', 'booth', 'boundary wall']);
 
 /**
  * **No drawn paving lies under a building, a booth or the boundary wall.**
@@ -14038,6 +14048,7 @@ const tapTargetsKeepTheirDistance: Invariant = (facts) => {
     ...(libraryFront ? [libraryFront] : []),
     ...(arcadeFront ? [arcadeFront] : []),
     ...facts.world.planetarium.doorBands().slice(0, 1),
+    ...facts.world.penguinHouse.doorBands().slice(0, 1),
   ];
   for (const zone of zones) {
     for (const band of bands) {
@@ -16729,6 +16740,24 @@ const aChildWalksIntoThePlanetariumAndNowhereElse: Invariant = (facts) =>
     }),
   );
 
+/** **The same walks at the Penguin House**: in through its tunnel, and at no bearing into the igloo or the tunnel's sides. */
+const aChildWalksIntoThePenguinHouseAndNowhereElse: Invariant = (facts) =>
+  withWalker(facts, 'penguin house walk', (walker) =>
+    buildingWalks(facts, walker, {
+      name: 'Penguin House',
+      building: facts.world.penguinHouse,
+      middleZ: PENGUIN_DOME_Z,
+      reach: PENGUIN_PORCH_FRONT_Z - PENGUIN_DOME_Z + 3,
+      frontZ: PENGUIN_PORCH_FRONT_Z,
+      depth: (x, z) => {
+        const porch = inPlanBox(x, z, -PENGUIN_PORCH_HALF_X, PENGUIN_PORCH_HALF_X, 0, PENGUIN_PORCH_FRONT_Z);
+        const open = inPlanBox(x, z, -PENGUIN_DOOR_HALF, PENGUIN_DOOR_HALF, PENGUIN_LEAVES_Z, PENGUIN_PORCH_FRONT_Z + 1);
+        return open > 0 ? 0 : Math.max(porch, PENGUIN_DOME_RADIUS - Math.hypot(x, z - PENGUIN_DOME_Z), 0);
+      },
+      clear: (x, z) => Math.max(0, Math.hypot(x, z - PENGUIN_DOME_Z) - PENGUIN_BASE_RADIUS),
+    }),
+  );
+
 function buildingWalks(facts: ParkFacts, walker: Walker, at: WalkedBuilding): string[] {
   const { building, name } = at;
   const band = building.doorBands()[0];
@@ -16920,6 +16949,7 @@ function wayOutIsAtItsDoor(facts: ParkFacts, building: LeavableBuilding, out: Wa
     : building === facts.world.reptileHouse ? { band: facts.world.reptileHouse.doorBands()[0] ?? null, front: 'rh-mouth' }
     : building === facts.world.arcade ? { band: facts.world.arcade.doorBands()[0] ?? null, front: 'ext-door-frame' }
     : building === facts.world.planetarium ? { band: facts.world.planetarium.doorBands()[0] ?? null, front: 'planetarium-body' }
+    : building === facts.world.penguinHouse ? { band: facts.world.penguinHouse.doorBands()[0] ?? null, front: 'penguin-house-outside' }
     : null;
   if (!door) return [`${at}: no walk-in door is known for this building, so "at its door" is unmeasured`];
   const { band, front } = door;
@@ -16963,6 +16993,7 @@ const everyBuildingsWayOutIsUsable: Invariant = (facts) => {
     SPACE_REPTILE_HOUSE,
     SPACE_ARCADE,
     SPACE_PLANETARIUM,
+    SPACE_PENGUIN_HOUSE,
   ];
   const spacesOf = new Map<LeavableBuilding, string[]>();
   for (const space of owned) {
@@ -17621,6 +17652,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["a child walks up the Library's steps and in through its door, and nowhere else", aChildWalksUpTheLibraryStepsAndIn],
   ["a child walks into the arcade through its coin-door, and from no other bearing", aChildWalksIntoTheArcadeAndNowhereElse],
   ["a child walks into the planetarium through its porch, and from no other bearing", aChildWalksIntoThePlanetariumAndNowhereElse],
+  ["a child walks into the Penguin House through its tunnel, and from no other bearing", aChildWalksIntoThePenguinHouseAndNowhereElse],
   ['every park has its picnic area, solid, off the paths, and every seat walked to from the gate', everyParkHasItsPicnicArea],
   ["every building's way out is somewhere she can stand, in the park, and walk away from", everyBuildingsWayOutIsUsable],
 ];

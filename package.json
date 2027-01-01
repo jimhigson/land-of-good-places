@@ -398,7 +398,8 @@
     "check:tower-windows": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-tower-windows.mts",
     "check:served-tower-windows": "pnpm run with-dev-server pnpm run check:tower-windows",
     "check:loading-bar": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/check-loading-bar.mts",
-    "check:served-loading-bar": "pnpm run with-dev-server pnpm run check:loading-bar"
+    "check:served-loading-bar": "pnpm run with-dev-server pnpm run check:loading-bar",
+    "sculpt:penguin-house-outside": "node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/sculpt-penguin-house-outside.mts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",

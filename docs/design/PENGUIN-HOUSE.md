@@ -15,7 +15,8 @@ Numbers live in `src/world/penguinHouse/dimensions.ts` (building) and
 
 A big igloo with a tunnel for a door and a big penguin sitting on the roof.
 Footprint 7.7 m radius, 10.2 m tall, the doorway 3 m wide and 3.2 m high,
-turned to the camera. Nothing outside says there is a slide to ride.
+turned to the camera. Nothing outside says there is a slide to ride. It comes just after
+the start and is stood up then. On the map it is a penguin's head.
 
 ## Inside: its own space at (600, -1200)
 

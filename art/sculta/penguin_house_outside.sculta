@@ -1,0 +1,43 @@
+# The Penguin House's outside (Jim, 30 December 2026): an igloo of cut snow, with a
+# tunnel for a porch. The big penguin on its roof is the penguins' own model, put there
+# by the game.
+#
+# Built by `scripts/sculpt-penguin-house-outside.mts`, which writes the sizes in front of
+# this file from src/world/penguinHouse/dimensions.ts. Z-up; the .glb is Y-up, so the
+# front is towards -Y here and +Z in the game. BLOCKS: half a width at its foot and at
+# its head, half a height, up and round (degrees), how far out its face is, askew.
+
+def at_dome(m) = m | move(0, 0 - DOME_Z, 0)
+
+# Courses of blocks, each with worn edges and running into the next down in the joint.
+WORN = 0.045
+EDGE = 0.12
+SLAB = [(-0.32, 0.03), (-0.14, -0.05), (-0.055, WORN), (0, EDGE)]
+def block(low, high, half, up, round, far, askew) = loft([(d, [(m - low, m - half), (low - m, m - half), (high - m, half - m), (m - high, half - m)]) for (d, m) in SLAB]) | rot(90, 0, askew) | move(0, 0 - far, 0) | rot(0 - up, 0, 0) | rot(0, 0, round)
+# What they stand against, and the round cap over the last course.
+_inside = revolve([(0, -SKIRT), (DOME_R - 0.24, -SKIRT)] + [((DOME_R - 0.24) * cos(pi / 2 * k / 9), (DOME_H - 0.24) * sin(pi / 2 * k / 9)) for k in range(9)] + [(0, DOME_H - 0.24)], segs=40)
+_cap = revolve([(0, CAP_Z - 0.4), (CAP_R + 0.06, CAP_Z - 0.4), (CAP_R + 0.06, CAP_Z - 0.02), (CAP_R - 0.06, CAP_Z + 0.08), (CAP_R * 0.6, CAP_TOP - 0.05), (0, CAP_TOP)], segs=20)
+_dome = union([block(low, high, half, up, round, far, askew) for (low, high, half, up, round, far, askew) in BLOCKS] + [_inside, _cap])
+
+# The tunnel: an arch of the same blocks, its joints cut round it, deep in the dome at its back.
+def arch(w, top, foot) = [(0 - w, foot), (w, foot), (w, top - w * 0.62), (w * 0.8, top - w * 0.24), (w * 0.42, top - w * 0.04), (0, top), (0 - w * 0.42, top - w * 0.04), (0 - w * 0.8, top - w * 0.24), (0 - w, top - w * 0.62)]
+BACK = 1.5
+_tunnel = loft([(BACK, arch(PORCH_HALF, PORCH_H, -SKIRT)), (PORCH_FRONT - 0.13, arch(PORCH_HALF, PORCH_H, -SKIRT)), (PORCH_FRONT, arch(PORCH_HALF - 0.13, PORCH_H - 0.13, -SKIRT))]) | rot(90, 0, 0)
+_mouth = loft([(LEAVES_AT - 0.05, arch(DOOR_HALF, DOOR_H, 0 - SKIRT - 1)), (PORCH_FRONT - 0.13, arch(DOOR_HALF, DOOR_H, 0 - SKIRT - 1)), (PORCH_FRONT + 0.05, arch(DOOR_HALF + 0.16, DOOR_H + 0.16, 0 - SKIRT - 1))]) | rot(90, 0, 0)
+# Joints: round the arch across the tunnel, and between the stones along it.
+def vee(k) = [(0, -0.075), (0.075, 0), (0, 0.075), (-0.075, 0)]
+_rings = union([loft([(y - 0.075, arch(PORCH_HALF + 0.1, PORCH_H + 0.1, 0 - SKIRT - 1)), (y, arch(PORCH_HALF - 0.075, PORCH_H - 0.075, 0 - SKIRT - 1)), (y + 0.075, arch(PORCH_HALF + 0.1, PORCH_H + 0.1, 0 - SKIRT - 1))]) | rot(90, 0, 0) for y in [5.2]])
+_ring_cut = box(8, 0.15, 9, at=(0, -5.2, 2)) | cut(_rings)
+_along = union([loft([(1, vee(1)), (PORCH_FRONT + 1, vee(1))]) | rot(90, 0, 0) | move(s * PORCH_HALF, 0, h) for (s, h) in [(-1, 0.75), (-1, 1.6), (1, 0.75), (1, 1.6)]])
+_fan = union([loft([(0.9, [(0, -0.075), (0.075, 0), (0, 0.075), (-0.075, 0)]), (4, [(0, -0.075), (0.075, 0), (0, 0.075), (-0.075, 0)])]) | rot(0, a, 0) | move(0, 0 - PORCH_FRONT, DOOR_H - 1.2) for a in [-66, -40, -14, 14, 40, 66]])
+_side = union([box(2, 0.12, 0.12, at=(0, 0, 0)) | rot(45, 0, 0) | move(s * (DOOR_HALF + 1), 0 - PORCH_FRONT, h) for (s, h) in [(-1, 0.75), (-1, 1.6), (1, 0.75), (1, 1.6)]])
+
+# Snow drifted round its foot, lower before the way in.
+_drift = revolve([(0, -SKIRT), (BASE_R, -SKIRT), (BASE_R, 0.02), (BASE_R - 0.12, 0.2), (DOME_R - 0.25, 0.42), (0, 0.42)], segs=40)
+outside = at_dome(_dome | add(_drift)) | add(_tunnel) | cut(_mouth) | cut(_ring_cut) | cut(_along) | cut(_fan) | cut(_side) | smooth(42)
+
+# The doors at the back of the tunnel: two leaves of ice, each with a fish cut in it.
+_leaf = loft([(LEAVES_AT - 0.16, arch(DOOR_HALF + 0.1, DOOR_H + 0.1, -0.1)), (LEAVES_AT, arch(DOOR_HALF + 0.1, DOOR_H + 0.1, -0.1))]) | rot(90, 0, 0)
+doors = _leaf | cut(box(0.06, 0.5, 5, at=(0, 0 - LEAVES_AT, 1.8))) | smooth(40)
+_fishy = [(-0.36, 0), (-0.2, -0.15), (0.06, -0.19), (0.22, -0.05), (0.42, -0.17), (0.42, 0.17), (0.22, 0.05), (0.06, 0.19), (-0.2, 0.15)]
+fishes = union([extrude2d(_fishy, 0, 0.05) | rot(90, 0, 0) | move(s * 0.75, 0 - LEAVES_AT + 0.01, 1.9) for s in [-1, 1]]) | smooth(40)

@@ -5,6 +5,7 @@ import { GLASSES_GLB } from '../art/models/glasses';
 import { HOTEL_SHARED_GLB } from '../art/models/hotelAssets';
 import { REPTILE_CREATURES_GLB } from '../art/models/reptileCreaturesAssets';
 import { ICICLES_PART } from './iciclesPart';
+import { PENGUIN_ROOM } from './interiors';
 import { lazyPartsFetching, lazyPartsWanted, type LazyPart } from './LazyPart';
 
 /**
@@ -14,7 +15,7 @@ import { lazyPartsFetching, lazyPartsWanted, type LazyPart } from './LazyPart';
  * instead (`main.ts`'s `preload`). `check:boot-chunk` fails if any of it finds
  * its way back into the start.
  */
-export const LATER_PARTS: readonly LazyPart<unknown>[] = [BRIDGE_NEAR_GLB, GLASSES_GLB, DOOR_FRAMES_GLB, TOY_BALLOONS_GLB, REPTILE_CREATURES_GLB, HOTEL_SHARED_GLB, ICICLES_PART];
+export const LATER_PARTS: readonly LazyPart<unknown>[] = [PENGUIN_ROOM, BRIDGE_NEAR_GLB, GLASSES_GLB, DOOR_FRAMES_GLB, TOY_BALLOONS_GLB, REPTILE_CREATURES_GLB, HOTEL_SHARED_GLB, ICICLES_PART];
 
 /** How many come at once. */
 const AT_ONCE = 2;

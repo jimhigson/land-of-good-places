@@ -23,6 +23,7 @@ import { iconLabel } from './Hud';
 import { pictureSilhouette, recordSilhouette, type Silhouette } from './canvasSilhouette';
 import { OutlinedPicture } from './inkOutline';
 import { BatchedSources, ModelIconCache, type ModelIcon } from './modelIcon';
+import { DRAWN_ON_THE_MAP, drawnMapPicture } from './drawnMapPicture';
 import { mapPictureOf } from './parkMapModels';
 import { parkMapFeatures, type MapFeature } from './parkMapContent';
 import {
@@ -525,6 +526,8 @@ export class ParkMap implements ControlOwner {
    * first time the map draws it — see {@link modelPicture}.
    */
   private readonly modelPictures = new ModelIconCache();
+  /** Those drawn by hand, decoded long before she can open the map. */
+  private readonly drawnPictures = new Map<string, ModelIcon>();
   /** The same, with the icons' ink line round each. */
   private readonly outlinedPictures = new Map<ModelIcon, OutlinedPicture>();
   /** Where the static batches are, per graph a model hangs in, walked once each. */
@@ -547,6 +550,8 @@ export class ParkMap implements ControlOwner {
     });
     // Into the HUD's top row, with the other buttons — see `ui/Hud.ts`.
     (container.querySelector('.hud-menu') ?? container).append(this.button);
+
+    for (const [id, name] of Object.entries(DRAWN_ON_THE_MAP)) void drawnMapPicture(name, MAP_PICTURE_PX).then((picture) => picture && this.drawnPictures.set(id, picture));
 
     this.root = document.createElement('div');
     this.root.className = 'parkmap';
@@ -1700,6 +1705,8 @@ export class ParkMap implements ControlOwner {
    * and falls back the same way, rather than leaving a hole in the map.
    */
   private modelPicture(feature: MapFeature): ModelIcon | null {
+    const drawn = this.drawnPictures.get(feature.id);
+    if (drawn) return drawn;
     return this.modelPictures.get(feature.id, () => {
       const started = performance.now();
       try {

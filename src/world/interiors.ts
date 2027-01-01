@@ -74,7 +74,7 @@ export const ARCADE_ROOM = chunkPart<typeof ArcadeRoomModule>('the arcade room',
 /** The planetarium's room and its show. It needs the stars as well (`STAR_DATA`), which the park's sky has usually fetched. */
 export const PLANETARIUM_ROOM = chunkPart<typeof PlanetariumRoomModule>('the planetarium room', 'src/world/planetarium/room.ts', () => import('./planetarium/room'));
 
-/** The Penguin House's hall: the snow, the slide of ice and the penguins. */
+/** The Penguin House: its hall, with the snow, the slide of ice and the penguins, and its igloo, stood up when this is here. Fetched quietly after the start (`laterParts.ts`). */
 export const PENGUIN_ROOM = chunkPart<typeof PenguinHallModule>('the Penguin House hall', 'src/world/penguinHouse/hall.ts', () => import('./penguinHouse/hall'), PENGUIN_SUIT);
 
 export const HOTEL_INTERIOR = chunkPart<typeof HotelInteriorModule>('the Land Hotel interior', 'src/world/hotel/interior.ts', () => import('./hotel/interior'), FOODS, PET_CLOTHES, DOOR_FRAMES_GLB, HOTEL_SHARED_GLB);
