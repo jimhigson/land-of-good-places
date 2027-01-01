@@ -69,6 +69,8 @@ import {
 } from './parkFacts.ts';
 import { offAxisGround, recutCarriers, type OffAxisGround } from '../../src/world/gridAxes.ts';
 import {
+  describeStep,
+  needlessSteps,
   longDiagonals,
   offLatticeStreetRuns,
   railwayGeometryTest,
@@ -2434,7 +2436,9 @@ const theBallPitFloorStaysUnderTheLawn: Invariant = (facts) => {
         ok = what === 'ball pit floor' && Math.abs(along + BALL_PIT_DEPTH) < 0.03;
         if (ok) floors += 1;
       } else {
-        const lawn = new Vector3(from.x, terrainHeight(from.x, from.z), from.z).sub(foot).dot(up);
+        // The lawn where the ray comes down, not in the column it starts in: up leans there.
+        const landed = from.clone().addScaledVector(up, along - 2);
+        const lawn = landed.setY(terrainHeight(landed.x, landed.z)).sub(foot).dot(up);
         ok = what === 'ground' && Math.abs(along - lawn) < 0.1;
         if (ok) grounds += 1;
       }
@@ -3503,6 +3507,15 @@ const pathsRunOnGridAxes: Invariant = (facts) =>
   // The measure is `pavingLegibility.ts`'s, shared with the path graph's own
   // screen — see {@link longDiagonals}.
   longDiagonals(facts.pathEdges, builtPavingGround(facts, plazaOf(facts))).map((piece) => describeGround(piece));
+
+/**
+ * **No path steps aside for nothing**: two right-angled corners, one the other
+ * way from the other, within {@link STEP_LEG_MOST} of each other, where a
+ * slanted run would do. The measure is `pavingLegibility.ts`'s, which chooses
+ * the paths as they are laid and refuses the network that has one left.
+ */
+const noPathStepsAsideForNothing: Invariant = (facts) =>
+  needlessSteps(facts.pathEdges, builtPavingGround(facts, plazaOf(facts))).map((step) => describeStep(step));
 
 /**
  * **The grid verdict is a property of the paving, not of the route object
@@ -15889,7 +15902,8 @@ const rideBoothsStandByTheirRides: Invariant = (facts) => {
   root.updateMatrixWorld(true);
   const scenery: Mesh[] = [];
   root.traverseVisible((object) => {
-    if (object instanceof Mesh) scenery.push(object);
+    // A lamp's pool of light on the grass stands nowhere and hides nothing.
+    if (object instanceof Mesh && ![object, object.parent].some((one) => one?.name.startsWith('lamp-ground-glow'))) scenery.push(object);
   });
   const zones = facts.world.interactZones();
   const ray = new Raycaster();
@@ -17429,6 +17443,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['every paved path runs on grid axes', pathsRunOnGridAxes],
   ['the grid verdict does not depend on which route object carries the paving', gridAxisVerdictsIgnoreTheCarrier],
   ['every street sits on the shared 12 m lattice', streetsShareLatticeLines],
+  ['no path steps aside for nothing', noPathStepsAsideForNothing],
   ['the ring road is one true circle round the statue', ringIsATrueCircleRoundTheStatue],
   ['every place a child can be served is a node in the path graph', everyDestinationIsANode],
   [

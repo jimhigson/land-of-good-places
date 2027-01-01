@@ -10,6 +10,7 @@ import {
 } from '../../../src/world/coaster/cruiserStation';
 import { PATH_GRADE_MOST, steepestAlong } from '../../../src/world/gentleGround';
 import { STATION_APPROACH_WIDTH, stationGround, stationWalks, type StationWalks, type WalkPoint } from '../../../src/world/coaster/stationWalks';
+import { LEADS_TO } from '../../../src/world/pathPurpose';
 import { PATH_KERB_OVERHANG } from '../../../src/core/constants';
 import { drawnSamplesFor } from '../../../src/world/pathGraph';
 import { STATION_HEIGHT, STATION_PLATFORM_HALF_LENGTH, STATION_POST_RADIUS } from '../../../src/world/coaster/cruiserStationDimensions';
@@ -230,7 +231,27 @@ function refusal(
     }
     return walkClimbs(way);
   }, (paving, side) => approachPavingRefusal(paving, side, world));
-  return walks;
+  return typeof walks === 'string' ? walks : (pathEndLeftBehind(walks, arrive, world) ?? walks);
+}
+
+/**
+ * **Would both walks go back down the path that brought her**, and leave its end
+ * leading to nothing? The path was laid to `arrive` before the station was
+ * chosen, so where both staircases are back the way it came, its last few
+ * metres stop in the grass (restart 0 of seed 5, 31 Dec 2026: 3 m of them).
+ * Not where a staircase's foot is near enough to be what the end leads to.
+ */
+function pathEndLeftBehind(walks: StationWalks, arrive: { readonly x: number; readonly z: number }, world: StationWorld): string | null {
+  const [a, b] = [walks.entry, [...walks.exit].reverse()].map((walk) => {
+    const next = walk.find(([x, z]) => Math.hypot(x - arrive.x, z - arrive.z) > world.kidRadius) ?? walk[walk.length - 1]!;
+    const long = Math.hypot(next[0] - arrive.x, next[1] - arrive.z) || 1;
+    return { x: (next[0] - arrive.x) / long, z: (next[1] - arrive.z) / long, foot: walk[walk.length - 2]! };
+  }) as [{ x: number; z: number; foot: WalkPoint }, { x: number; z: number; foot: WalkPoint }];
+  if (a.x * b.x + a.z * b.z < 0.9) return null;
+  if ([a, b].some(({ foot }) => Math.hypot(foot[0] - arrive.x, foot[1] - arrive.z) <= LEADS_TO)) return null;
+  const back = LEADS_TO / 2;
+  if (!world.onPath(arrive.x + a.x * back, arrive.z + a.z * back, 0)) return null;
+  return 'both walks go back down the path to it, whose end would lead to nothing';
 }
 
 /** Whether her walk to the station goes up or down a bank no path may, said, or null. */

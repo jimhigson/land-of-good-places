@@ -9,5 +9,8 @@ export const FLUME_PLOT_ID = 'logFlume';
 export const FLUME_PLOT_CENTRE = { x: 0.1, z: 0.3 } as const;
 export const FLUME_FOOTPRINT_RADIUS = 19.5;
 export const FLUME_BOUNDING_RADIUS = FLUME_FOOTPRINT_RADIUS + 0.5;
-/** How far from the plot's middle her walk in from the path ends: the foot of the station's stairs. */
-export const FLUME_STAIRS_REACH = 14;
+/**
+ * How far from the plot's middle her walk in from the path ends: the foot of
+ * the station's stairs (`TWO_WAY_STAIRS`: 14.19 m out).
+ */
+export const FLUME_STAIRS_REACH = 14.2;

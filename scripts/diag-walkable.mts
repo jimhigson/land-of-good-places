@@ -23,7 +23,7 @@ for (let i = 0; i < SAMPLES; i += 1) {
   route.pointAt(d, p);
   const onBridge = bridges.some((b) => b.covers(p.x, p.z));
   if (onBridge) continue;
-  const ground = park.sample(p.x, p.z, 0);
+  const ground = park.lawn(p.x, p.z);
   // Nearest crossing, along the loop.
   let nearest = Infinity;
   for (const c of crossings) {

@@ -19,10 +19,11 @@ import {
   ribbonTurns,
   standsOnEdge,
 } from './pathSurface';
-import { smoothstep } from '../core/mathUtils';
+import { DEG, smoothstep } from '../core/mathUtils';
 import { dustsKerb, snowDriftsOn } from './lyingSnow';
-import { terrainHeight } from './terrain';
-import { DOOR_PAVING_OVERLAP } from '../core/constants';
+import { terrainHeight, upAt } from './terrain';
+import { CAMERA_PITCH_DEGREES, CAMERA_YAW_DEGREES, DOOR_PAVING_OVERLAP } from '../core/constants';
+import { cameraOffset } from '../core/cameraRig';
 import {
   curvePoints,
   BUILT_SOLID_MARGIN,
@@ -665,6 +666,8 @@ function publishPaths(): void {
   // cross-sections (it rounds the ends the strip cuts square), and overstating
   // is the safe direction here: a caller stops a hair early and leaves nothing
   // behind, where understating puts two surfaces in one plane.
+  // A door's own paving is drawn as well, where she is let in before she walks on it and no sample of it is kept.
+  const upToDoors = drawnSamplesFor(doorAprons().filter(({ walkable }) => !walkable));
   publishDrawnPath((x, z, layer) => {
     const overhang = layer === 'kerb' ? PATH_KERB_OVERHANG : 0;
     // The plaza's kerb is an annulus drawn out to `radius + OVERHANG * 2`, not
@@ -686,7 +689,10 @@ function publishPaths(): void {
         if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < reach) return true;
       }
     }
-    return false;
+    return upToDoors.some((b, i) => {
+      const a = upToDoors[i - 1];
+      return a?.run === b.run && distanceToSegment(x, z, a.x, a.z, b.x, b.z) < b.halfWidth + overhang;
+    });
   });
 }
 
@@ -1342,11 +1348,17 @@ function doorAprons(): (RouteDefinition & { readonly walkable: boolean; readonly
     const apron = doorApronOf(entry);
     if (!apron) continue;
     const width = ROUTES.find((route) => route.name === `spur-${node.id}`)?.width ?? 2.6;
+    // The building stands along the planet's up, not the world's, so seen from
+    // above its front is a little nearer its middle than it was drawn: 0.14 m
+    // at the Library, a turn of 11.7 degrees and 7 m of steps.
+    const up = upAt(entry.x, terrainHeight(entry.x, entry.z), entry.z);
+    const [fx, fz] = apron.facing;
+    const nearer = ((fx * up.x + fz * up.z) ** 2 / (1 + up.y)) * Math.max(0, (apron.front[0] - entry.x) * fx + (apron.front[1] - entry.z) * fz);
     aprons.push({
       name: `door-${node.id}`,
       // From a little way back on the path, not from its very end: two ribbons
       // that only touch show a hairline of lawn between them.
-      points: [[entry.entranceX + apron.facing[0] * DOOR_APRON_LAP, entry.entranceZ + apron.facing[1] * DOOR_APRON_LAP], apron.to],
+      points: [[entry.entranceX + apron.facing[0] * DOOR_APRON_LAP, entry.entranceZ + apron.facing[1] * DOOR_APRON_LAP], [apron.to[0] - fx * nearer, apron.to[1] - fz * nearer]],
       width,
       closed: false,
       walkable: apron.walkable,

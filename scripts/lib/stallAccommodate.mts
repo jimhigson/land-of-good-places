@@ -110,7 +110,7 @@ export async function stallAccommodate(
     };
 
     const seed = process.env['LGP_SEED'] ?? 'canonical';
-    const { world, scene, sample } = build();
+    const { world, scene, lawn } = build();
     const physics = world.physics;
     const claims = world.groundClaims;
 
@@ -132,10 +132,10 @@ export async function stallAccommodate(
         const count = grid.findRoute(
           ENTRANCE_PLAYER_X,
           ENTRANCE_PLAYER_Z,
-          sample(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z, 0),
+          lawn(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z),
           x,
           z,
-          0,
+          lawn(x, z),
           routeBuffer,
         );
         if (count === 0) return false;

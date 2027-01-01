@@ -25,6 +25,12 @@
  * load). Both report the restart they built, and `parkFiles.mts` requires both
  * to be the restart the loop accepted.
  *
+ * With `LGP_KEEP_PLACES=1` a solve takes every ride, building, railway and
+ * bridge where the committed park has it, and lays only the paths and what
+ * follows them anew (`scripts/lib/replayedPlan.mts`): for a layout Jim has
+ * approved, when what stands between its places changes. A park that will not
+ * take the new paths fails, and says why.
+ *
  * `perturb` hydrates from the file with the Sky Cruiser's track raised half a
  * metre and its first tree moved a metre east: the control on both
  * instruments. The whole-park digest (`park`) and the placement digest
@@ -49,6 +55,8 @@ if ((mode !== 'solve' && mode !== 'write' && mode !== 'hydrate' && mode !== 'per
 }
 /** `write` is `solve` without the digest: what the dev server runs to make a park file. */
 const solving = mode === 'solve' || mode === 'write';
+/** The committed park, whose places a solve keeps (`LGP_KEEP_PLACES`). */
+const kept = solving && process.env['LGP_KEEP_PLACES'] === '1' ? (JSON.parse(readFileSync(new URL(`../parks/${process.env['LGP_SEED']}.json`, import.meta.url), 'utf8')) as ParkFile) : null;
 
 if (!solving) {
   const file = JSON.parse(readFileSync(path, 'utf8')) as ParkFile;
@@ -76,6 +84,7 @@ if (!solving) {
 if (solving) {
   const { bushScatterLedger } = await import('../procgen/world/sceneryBuilders.ts');
   bushScatterLedger.measureGround = true;
+  if (kept) await (await import('./lib/replayedPlan.mts')).replayUpToThePaths(Number(process.env['LGP_SEED']));
 }
 
 // Dynamic, so the offer above lands first whatever the import graph does.
@@ -131,7 +140,9 @@ if (solving) {
   if (built.missing.length > 0) {
     throw new Error(`park-file-probe: the park was built but these decisions were never made: ${built.missing.join(', ')}`);
   }
-  const text = JSON.stringify(solver.parkPlanFile(world, built.values));
+  const file = solver.parkPlanFile(world, built.values);
+  // Its layout was not searched for here: how it was found is what the park it is kept from says.
+  const text = JSON.stringify(kept ? { ...file, measures: { ...file.measures, layoutTrace: kept.measures.layoutTrace } } : file);
   writeFileSync(path, text);
   bytes = Buffer.byteLength(text);
 }

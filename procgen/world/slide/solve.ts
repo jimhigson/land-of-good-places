@@ -36,7 +36,7 @@ import { PARK_BOUNDARY } from '../../../src/world/boundary';
 import { solverBoundary } from '../boundarySearch';
 import { distanceToRailCorridor, RAIL_CORRIDOR_CLEARANCE } from '../../../src/world/train/plan';
 import { type OpenRouteBrief, type SolvedRailRoute } from '../../../src/world/rail/generate';
-import { RailRouteUnsolvable, railRouteSearch } from '../rail/generate';
+import { RailRouteUnsolvable, railRouteSearch, stillStands } from '../rail/generate';
 import { type Pose2, type SegmentKind } from '../../../src/world/rail/segments';
 import { turnVocabulary } from '../rail/segments';
 import { Geo, worldYAtAltitude, worldYAtRadius } from '../../../src/world/geo';
@@ -1565,6 +1565,12 @@ export function slideRefusalMessage(refusal: SlideRefusal): string {
   );
 }
 
+/** A chute the search found, and the decision it was found at. */
+export interface FoundChute {
+  readonly route: SolvedRailRoute;
+  readonly decision: SlideAttempt;
+}
+
 /** One attempt at a chute. Null if that attempt admits no route at all. */
 function* solveChuteAt(
   attempt: SlideAttempt,
@@ -1650,7 +1656,9 @@ export function* slideSearch(seedSalt = 0): Generator<number, PlannedSlide | Sli
  */
 export function* slideRouteSearch(
   seedSalt = 0,
-): Generator<number, { readonly route: SolvedRailRoute } | SlideRefusal, void> {
+  /** The chute there was before something moved: kept, if it may still stand there. */
+  before: FoundChute | null = null,
+): Generator<number, FoundChute | SlideRefusal, void> {
   // `satisfies` cannot fail a park on its own — the generator hands back the
   // first route that solved if none satisfied. For a coaster that is the right
   // trade; for a slide through a roller coaster it is not, so what the search
@@ -1665,6 +1673,15 @@ export function* slideRouteSearch(
   // of a condition drifting from the first. There is now one owner and nothing
   // to keep in step.
   const attempts = yield* slideAttemptsSearch();
+  if (before && attempts.some(({ doorCentre }) => doorCentre === before.decision.doorCentre)) {
+    const brief = slideRouteBriefAt(before.decision);
+    const [first, last] = [before.route.segments[0], before.route.segments[before.route.segments.length - 1]];
+    const from = first && brief.startPoses.some((pose) => Math.hypot(pose.x - first.x0, pose.z - first.z0) < 1e-6);
+    const to = last && brief.endPoses.some((pose) => Math.hypot(pose.x - last.x3, pose.z - last.z3) < 1e-6);
+    const route = from && to ? yield* stillStands(brief, before.route) : null;
+    yield 0;
+    if (route && slideCamerasComplaint(chutePoints(route)) === null) return { route, decision: before.decision };
+  }
   let lastComplaint = attempts.length === 0 ? NO_CLEAR_DOOR : 'never solved a route at all';
   let tried = 0;
   let spent = 0;
@@ -1713,7 +1730,7 @@ export function* slideRouteSearch(
     yield tried;
     const unfilmed = slideCamerasComplaint(chutePoints(attempt.route));
     decided(unfilmed === null ? 'placed' : 'unfilmed');
-    if (unfilmed === null) return { route: attempt.route };
+    if (unfilmed === null) return { route: attempt.route, decision };
     lastComplaint = `${unfilmed} (${describeSlideAttempt(decision)})`;
   }
   return { refused: true, attemptsTried: tried, blocker: lastComplaint };

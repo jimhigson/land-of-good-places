@@ -2,7 +2,7 @@ import { BoxGeometry, CylinderGeometry, Matrix4, Mesh, Quaternion, Vector3, type
 import { PALETTE } from '../../core/palette';
 import type { Physics } from '../../physics/Physics';
 import type { RidePlace } from '../thrillRide/frame';
-import type { StationPlan } from '../thrillRide/station';
+import { TWO_WAY_STAIRS, type StationPlan } from '../thrillRide/station';
 import type { CoursePose } from '../thrillRide/types';
 import { FLUME_CIRCUIT, FLUME_LENGTH, FLUME_MARKS, FLUME_STATION_LANE, FLUME_WATER } from './circuit';
 import { FLUME_WAY } from './course';
@@ -32,6 +32,7 @@ export const FLUME_STATION: StationPlan = {
   edgeZ: FLUME_STATION_LANE + FLUME_OUTSIDE + FLUME_DECK_GAP,
   depth: FLUME_DECK_DEPTH,
   half: FLUME_DECK_HALF,
+  stairs: TWO_WAY_STAIRS,
 };
 
 /** Where the channel runs, metres round: out of the pool, by the station, and on until it is in the pool again. */
@@ -261,7 +262,7 @@ export function buildChannel(physics: Physics, place: RidePlace): { readonly bea
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   place.flat.add(mesh);
-  physics.solid(mesh, 'mesh', 'log flume');
+  physics.solid(mesh, 'smooth', 'log flume');
 
   // She floats by towards its face: it looks back down the channel, across the post.
   const beaverYaw = Math.atan2(-way.x, -way.z);

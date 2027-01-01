@@ -104,8 +104,8 @@ export function expectedBridgeFootprints(
       acrossZ: at.acrossZ,
       halfAcross,
       shift: 0,
-      rampRunPos: ramp,
-      rampRunNeg: ramp,
+      rampRunPos: Math.min(ramp, crossing.rampMostPos),
+      rampRunNeg: Math.min(ramp, crossing.rampMostNeg),
     });
     const toStone = halfAcross - walkHalfFor(crossing);
     return {
@@ -449,7 +449,7 @@ function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): Pl
     // candidate shift is even worth locking in — pass 2 re-measures the
     // real, final reach with every other crossing's deck fully in place.
     const provisionalReach = (shift: number, sign: 1 | -1): number => {
-      const rampRun = idealRampRun;
+      const rampRun = Math.min(idealRampRun, sign === 1 ? crossing.rampMostPos : crossing.rampMostNeg);
       const steps = Math.max(1, Math.ceil(rampRun / WIDTH_STEP));
       const ts = sampleTsFor(frame, crossing, shift, halfAcross);
       for (let i = 1; i <= steps; i += 1) {
@@ -678,7 +678,7 @@ function planReal(crossings: readonly LevelCrossing[], real: RealWorldQuery): Pl
       return true;
     };
     const rampReach = (sign: 1 | -1): number => {
-      let rampRun = idealRampRun;
+      let rampRun = Math.min(idealRampRun, sign === 1 ? crossing.rampMostPos : crossing.rampMostNeg);
       const steps = Math.max(1, Math.ceil(rampRun / WIDTH_STEP));
       for (let i = 1; i <= steps; i += 1) {
         const along = DECK_HALF_LENGTH + (i / steps) * rampRun;

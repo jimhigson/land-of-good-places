@@ -163,9 +163,10 @@ export function crowdedEdges(skin: Skin): number {
 /**
  * How much of a skin's own drawing lies inside a wall, square metres: spots all
  * over its faces, each asked whether 3 mm in front of it is inside any of
- * `walls`. Nobody can ever see such a face. Its feet are not counted.
+ * `walls`. Nobody can ever see such a face. Its feet are not counted: the faces
+ * that look straight down, against `up` where it stands.
  */
-export function buriedArea(skin: Skin, walls: readonly Skin[]): number {
+export function buriedArea(skin: Skin, walls: readonly Skin[], up: Vector3): number {
   const t = skin.triangles;
   const near = walls.filter((wall) => wall.box.clone().expandByScalar(0.01).intersectsBox(skin.box));
   let buried = 0;
@@ -174,7 +175,7 @@ export function buriedArea(skin: Skin, walls: readonly Skin[]): number {
     const f = [t[k + 6]! - t[k]!, t[k + 7]! - t[k + 1]!, t[k + 8]! - t[k + 2]!] as const;
     const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]] as const;
     const twice = Math.hypot(...n);
-    if (twice < 1e-9 || n[1] < -0.99 * twice) continue;
+    if (twice < 1e-9 || n[0] * up.x + n[1] * up.y + n[2] * up.z < -0.99 * twice) continue;
     const steps = Math.min(400, Math.max(4, Math.ceil(Math.max(Math.hypot(...e), Math.hypot(...f)) / 0.08)));
     let hits = 0;
     let asked = 0;

@@ -8,6 +8,7 @@ import { FLUME_BOUNDING_RADIUS } from './flume/plot';
 import { CHIP_BOUNDING_RADIUS } from './chipStall/dimensions';
 import { KEEB_HOUSE_BOUNDING_RADIUS } from './keebHouse/dimensions';
 import { LIBRARY_BOUNDING_RADIUS } from './library/layout';
+import { PENGUIN_BOUNDING_RADIUS } from './penguinHouse/dimensions';
 import { PLANETARIUM_BOUNDING_RADIUS } from './planetarium/dimensions';
 import { REPTILE_BOUNDING_RADIUS } from './reptileHouse/layout';
 import { SPOOKY_HOUSE_BOUNDING_RADIUS } from './spookyHouse/layout';
@@ -35,6 +36,7 @@ export const PLOT_RADII = {
   reptileHouse: REPTILE_BOUNDING_RADIUS,
   library: LIBRARY_BOUNDING_RADIUS,
   arcade: ARCADE_BOUNDING_RADIUS,
+  penguinHouse: PENGUIN_BOUNDING_RADIUS,
   planetarium: PLANETARIUM_BOUNDING_RADIUS,
   railRaceStation: RAIL_RACE_STATION_TOWER_REACH + 1,
   'stall.spookyHouse': SPOOKY_HOUSE_BOUNDING_RADIUS,
@@ -54,10 +56,9 @@ export type PlotId = keyof typeof PLOT_RADII;
 const OLD_BOOTH_GROUND = 2 * Math.PI * 3.4 * 3.4;
 
 /**
- * Plots put into the park already solved (`scripts/add-planetarium.mts`,
- * `scripts/add-keeb-house.mts`, `scripts/add-chip-stall.mts`).
- * Counting their ground would make the park and the planet bigger, and nothing
- * in that park would stand where it was put.
+ * Plots put into the park already solved, whose ground it never grew for. It
+ * has been laid out again since, and they stay out of the sum: the room Jim
+ * asked for then is over the park as he knew it (`parkSize.ts`'s BREATHING_ROOM).
  */
 const ADDED_LATER: ReadonlySet<string> = new Set<PlotId>(['planetarium', 'stall.keebHouse', 'stall.chips']);
 

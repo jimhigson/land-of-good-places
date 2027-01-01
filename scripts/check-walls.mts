@@ -28,6 +28,7 @@ import { Mesh, Vector3, type Object3D } from 'three';
 import { buildHeadlessPark } from './park-harness.mts';
 import { allSkins, buriedArea, overlapOf, pathOf, type Skin } from './lib/wallShells.mts';
 import { SPACE_GARDEN, spaceAt } from '../src/world/spaces.ts';
+import { upAt } from '../src/world/terrain.ts';
 
 /** Rooms whose walls are still boxes, and what they measure. May only go down. */
 const STILL_BOXES: Readonly<Record<string, { readonly pairs: number; readonly buried: number }>> = {
@@ -89,7 +90,10 @@ for (const [room, walls] of [...rooms].sort(([a], [b]) => a.localeCompare(b))) {
   const buriedIn = new Map<string, number>();
   for (const wall of walls) {
     // A wall seen through hides nothing: the stone under a pane is seen through it.
-    const area = buriedArea(wall, solidWalls);
+    // A house in the garden leans with the planet; a room indoors is built upright.
+    wall.box.getCenter(middle);
+    const up = room.startsWith('garden') ? upAt(middle.x, middle.y, middle.z) : new Vector3(0, 1, 0);
+    const area = buriedArea(wall, solidWalls, up);
     buriedIn.set(wall.name, (buriedIn.get(wall.name) ?? 0) + area);
   }
   const buried = [...buriedIn.values()].reduce((sum, area) => sum + area, 0);

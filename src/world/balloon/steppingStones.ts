@@ -2,6 +2,7 @@ import { CylinderGeometry, InstancedMesh, Object3D } from 'three';
 import { groundMaterial } from '../../art/style/materials';
 import { PALETTE } from '../../core/palette';
 import { distanceToPath, pathCentreline } from '../pathGraph';
+import { pointIsOnDrawnPath } from '../paving';
 import { terrainHeight } from '../terrain';
 import { faceOnGround } from '../up';
 
@@ -58,10 +59,19 @@ export function stonesFor(stand: Point, deck: Point, deckRadius: number, clear: 
       for (; at <= run; at += STEP) stones.push([a[0] + ((b[0] - a[0]) * at) / run, a[1] + ((b[1] - a[1]) * at) / run]);
       left = at - run;
     }
-    const onLawn = stones.filter(([x, z]) => distanceToPath(x, z) > STONE_RADIUS + 0.3);
+    const onLawn = stones.filter(([x, z]) => distanceToPath(x, z) > STONE_RADIUS + 0.3 && !onPaving(x, z));
     if (onLawn.every(clear)) return onLawn;
   }
   return [];
+}
+
+/** Whether a stone there would touch any paving as it is drawn: the round of a junction reaches further than the path does. */
+function onPaving(x: number, z: number): boolean {
+  for (let k = 0; k <= 8; k += 1) {
+    const [r, a] = [k === 0 ? 0 : STONE_RADIUS + 0.1, (k * Math.PI) / 4];
+    if (pointIsOnDrawnPath(x + r * Math.cos(a), z + r * Math.sin(a), 'kerb') || pointIsOnDrawnPath(x + r * Math.cos(a), z + r * Math.sin(a), 'surface')) return true;
+  }
+  return false;
 }
 
 /** How far a stone stands out of the grass, metres. */

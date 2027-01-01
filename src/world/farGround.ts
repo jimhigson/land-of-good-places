@@ -504,10 +504,16 @@ export class FarGround {
     let bearing = Math.atan2(direction.z, direction.x);
     if (bearing < 0) bearing += Math.PI * 2;
     const segment = Math.floor((bearing / (Math.PI * 2)) * around) % around;
-    // That cell first, then its neighbours: a vertex's waves nudge its own polar
-    // angle off its ring's by a few hundredths of a degree.
-    for (const dRing of CELL_SEARCH) {
+    // That cell first, then its neighbours, then as many rings either way as a
+    // hill can move a vertex off its ring's own angle: near the rim that is several.
+    for (let n = 0; ; n += 1) {
+      const dRing = n % 2 === 0 ? n / 2 : -(n + 1) / 2;
       const ring = low + dRing;
+      if (Math.abs(dRing) > 1) {
+        const inward = (rings[Math.max(0, low - Math.abs(dRing) + 1)] as number) > polar - RIM_SEARCH_SLACK && low - Math.abs(dRing) >= 0;
+        const outward = low + Math.abs(dRing) + 1 < rings.length && (rings[low + Math.abs(dRing)] as number) < polar + RIM_SEARCH_SLACK;
+        if (!inward && !outward) break;
+      }
       if (ring < 0 || ring + 1 >= rings.length) continue;
       for (const dSegment of CELL_SEARCH) {
         const s = (segment + dSegment + around) % around;

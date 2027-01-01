@@ -1,4 +1,5 @@
 import { distanceToFerrisPier } from '../minigames/ferrisWheel/approach';
+import { PENGUIN_BASE_RADIUS, PENGUIN_DOME_Z, PENGUIN_PORCH_FRONT_Z, PENGUIN_PORCH_HALF_X } from './penguinHouse/dimensions';
 import { PLANETARIUM_BASE_RADIUS, PLANETARIUM_DRUM_Z, PLANETARIUM_PORCH_FRONT_Z, PLANETARIUM_PORCH_HALF_X } from './planetarium/dimensions';
 import { BUILDING_CENTRE_NUDGE, BUILDING_HALF_X, BUILDING_HALF_Z, BUILDING_WALL_THICKNESS, CASTLE_TURRET_BASE_RADIUS, CASTLE_TURRET_CORNERS, SPUR_PAVED_REACH } from '../core/constants';
 import { TOWER_JAMB_HALF_THICKNESS, TOWER_JAMB_REACH } from './hotel/towerDimensions';
@@ -323,12 +324,17 @@ const JOG_PARALLEL_COS = 0.9;
  *   it. Seed 0's `spur-ballPit` runs east to (37.87, 44.99) and
  *   0.55 m back west before turning south-east — 0.90 m² of lawn in the
  *   paving there. The two corners become the one corner where the two legs'
- *   lines meet.
+ *   lines meet. So does a longer step, up to the path's own width, that the
+ *   next leg comes back over: 1.35 m out and back at 45 degrees folded the
+ *   2.6 m path to the Reptile House (31 Dec 2026).
  * - **A stub** — a first or last leg under {@link SHORT_LEG}. Pool seed 5's
  *   `spur-exit-ferrisWheel` runs 12 m north and then 0.22 m east to its end
  *   at (16.75, 38.53). The corner before the stub is dropped, so the last leg
  *   runs straight to the end point, which does not move: the end is a
  *   doorway, the corner was only where the lattice line happened to be.
+ *   Only the last few metres of a long leg lean over to it ({@link JOG_EASE}):
+ *   leant from its start, a street 60 m long left the paths that join it on
+ *   the way up to 0.63 m off its middle (31 Dec 2026).
  *
  * A corner another route starts on (a square junction corner) is never moved
  * — that route's paving is drawn from it.
@@ -336,11 +342,19 @@ const JOG_PARALLEL_COS = 0.9;
 function easeJogsAndStubs(
   src: [number, number][],
   squareCorners: readonly (readonly [number, number])[],
+  width: number,
 ): void {
   const isJunction = (c: readonly [number, number]): boolean =>
     squareCorners.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) <= JUNCTION_SNAP);
   const gap = (a: readonly [number, number], b: readonly [number, number]): number =>
     Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+  /** The leg from `a` to `corner` kept until near its end, and led to `end` from there: none of it, if it is that short. */
+  const easedInto = (a: readonly [number, number], corner: readonly [number, number], end: readonly [number, number]): [number, number][] => {
+    const long = gap(a, corner);
+    const back = 2 * JOG_EASE * gap(corner, end);
+    return long - back < SHORT_LEG ? [] : [[corner[0] + ((a[0] - corner[0]) * back) / long, corner[1] + ((a[1] - corner[1]) * back) / long]];
+  };
 
   // Stubs, at either end. **Never when dropping the corner leaves no leg**: an
   // out-and-back `A → B → A` (seed 15 restart 7: a bridge-repair detour 0.86 m
@@ -355,7 +369,7 @@ function easeJogsAndStubs(
       !isJunction(corner) &&
       gap(src[last - 2] as [number, number], src[last] as [number, number]) >= COINCIDENT
     ) {
-      src.splice(last - 1, 1);
+      src.splice(last - 1, 1, ...easedInto(src[last - 2] as [number, number], corner, src[last] as [number, number]));
     }
   }
   if (src.length >= 3) {
@@ -365,7 +379,7 @@ function easeJogsAndStubs(
       !isJunction(corner) &&
       gap(src[0] as [number, number], src[2] as [number, number]) >= COINCIDENT
     ) {
-      src.splice(1, 1);
+      src.splice(1, 1, ...easedInto(src[2] as [number, number], corner, src[0] as [number, number]));
     }
   }
 
@@ -376,7 +390,10 @@ function easeJogsAndStubs(
     const c2 = src[k + 1] as [number, number];
     const b = src[k + 2] as [number, number];
     const step = gap(c1, c2);
-    if (step >= SHORT_LEG || isJunction(c1) || isJunction(c2)) continue;
+    // One that turns back on itself is as short as the path is wide: no ribbon goes out and back inside its own width.
+    const turnsBack = (c2[0] - c1[0]) * (b[0] - c2[0]) + (c2[1] - c1[1]) * (b[1] - c2[1]) < 0;
+    const short = turnsBack ? Math.max(SHORT_LEG, width) : SHORT_LEG;
+    if (step >= short || isJunction(c1) || isJunction(c2)) continue;
     const lenIn = gap(a, c1);
     const lenOut = gap(c2, b);
     if (lenIn < 1e-6 || lenOut < 1e-6) continue;
@@ -392,12 +409,12 @@ function easeJogsAndStubs(
       const qz = c2[1] - c1[1];
       const along = (qx * outZ - qz * outX) / cross; // c1 + in * along
       const back = (qx * inZ - qz * inX) / cross; // c2 + out * back
-      if (along >= -0.9 * lenIn && along <= SHORT_LEG && back <= 0.9 * lenOut && back >= -SHORT_LEG) {
+      if (along >= -0.9 * lenIn && along <= short && back <= 0.9 * lenOut && back >= -short) {
         src.splice(k, 2, [c1[0] + inX * along, c1[1] + inZ * along]);
         continue;
       }
     }
-    if (inX * outX + inZ * outZ < JOG_PARALLEL_COS) continue;
+    if (step >= SHORT_LEG || inX * outX + inZ * outZ < JOG_PARALLEL_COS) continue;
     const ease = Math.min(JOG_EASE * step, lenIn * 0.45, lenOut * 0.45);
     src.splice(k, 2, [c1[0] - inX * ease, c1[1] - inZ * ease], [c2[0] + outX * ease, c2[1] + outZ * ease]);
     k += 1;
@@ -422,6 +439,7 @@ const COINCIDENT = 0.05;
 function drawnPolyline(
   points: readonly (readonly [number, number])[],
   squareCorners: readonly (readonly [number, number])[],
+  width: number,
 ): (readonly [number, number])[] {
   // Collapse near-duplicates first — a zero-length leg is a NaN tangent.
   const collapse = (from: readonly (readonly [number, number])[]): [number, number][] => {
@@ -435,7 +453,7 @@ function drawnPolyline(
   };
   let src = collapse(points);
   if (src.length < 2) return src;
-  easeJogsAndStubs(src, squareCorners);
+  easeJogsAndStubs(src, squareCorners, width);
   // ...and again after easing, which moves corners and can land one on its neighbour.
   src = collapse(src);
   if (src.length < 2) return src;
@@ -552,7 +570,7 @@ export function curvePoints(
  * on the same input.
  */
 export function drawnCurveOf(route: RouteDefinition): CatmullRomCurve3 | null {
-  const points = route.closed ? route.points : drawnPolyline(route.points, route.squareCorners ?? []);
+  const points = route.closed ? route.points : drawnPolyline(route.points, route.squareCorners ?? [], route.width);
   if (points.length < 2) return null;
   const vectors = points.map(([x, z]) => new Vector3(x, 0, z));
   return new CatmullRomCurve3(vectors, route.closed, 'catmullrom', 0.4);
@@ -845,6 +863,12 @@ export function siteFootprint(
  * fallback candidate that fails it is passed over for the next
  * ({@link fallbackSpurRoute}).
  */
+/** The round houses with a porch: how far out of the plot's middle the round part stands and its radius, then how far out the porch comes and half its width. */
+const ROUND_HOUSES = [
+  ['planetarium', PLANETARIUM_DRUM_Z, PLANETARIUM_BASE_RADIUS, PLANETARIUM_PORCH_FRONT_Z, PLANETARIUM_PORCH_HALF_X],
+  ['penguinHouse', PENGUIN_DOME_Z, PENGUIN_BASE_RADIUS, PENGUIN_PORCH_FRONT_Z, PENGUIN_PORCH_HALF_X],
+] as const;
+
 /**
  * **How far (x, z) stands from the nearest built solid** a path may not run
  * under — every booth's body (`distanceToBoothBodies`), the hotel tower's
@@ -914,17 +938,18 @@ export function distanceToBuiltSolids(x: number, z: number): number {
   // The ferris wheel's pier, which its own approach stops short of.
   const wheel = PARK_LAYOUT.entries.get('ferrisWheel');
   if (wheel && Math.hypot(x - wheel.x, z - wheel.z) - wheel.boundingRadius < best) best = Math.min(best, distanceToFerrisPier([wheel.x, wheel.z], [wheel.entranceX, wheel.entranceZ], x, z));
-  // The planetarium: its round part, and the porch in front of it.
-  const planetarium = PARK_LAYOUT.entries.get('planetarium');
-  if (planetarium) {
-    const yaw = Math.atan2(planetarium.entranceX - planetarium.x, planetarium.entranceZ - planetarium.z);
-    const dx = x - planetarium.x;
-    const dz = z - planetarium.z;
+  // The planetarium and the Penguin House: the round part of each, and the porch in front of it.
+  for (const [id, middle, round, front, halfX] of ROUND_HOUSES) {
+    const house = PARK_LAYOUT.entries.get(id);
+    if (!house) continue;
+    const yaw = Math.atan2(house.entranceX - house.x, house.entranceZ - house.z);
+    const dx = x - house.x;
+    const dz = z - house.z;
     const out = dx * Math.sin(yaw) + dz * Math.cos(yaw);
     const side = Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw));
-    best = Math.min(best, Math.hypot(side, out - PLANETARIUM_DRUM_Z) - PLANETARIUM_BASE_RADIUS);
-    const along = Math.abs(out - PLANETARIUM_PORCH_FRONT_Z / 2) - PLANETARIUM_PORCH_FRONT_Z / 2;
-    const across = side - PLANETARIUM_PORCH_HALF_X;
+    best = Math.min(best, Math.hypot(side, out - middle) - round);
+    const along = Math.abs(out - front / 2) - front / 2;
+    const across = side - halfX;
     const outside = Math.hypot(Math.max(along, 0), Math.max(across, 0));
     best = Math.min(best, outside > 0 ? outside : Math.max(along, across));
   }

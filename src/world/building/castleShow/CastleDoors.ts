@@ -30,6 +30,8 @@ const SHUTS_IN = 1.8;
 const HER_FASTEST = PLAYER_MAX_SPEED * PLAYER_SPRINT_MULTIPLIER;
 /** Air round a leaf that fills its half of the doorway, metres. */
 const GAP = 0.008;
+/** How far a leaf may lean over the middle at its foot, metres, and still clear the other: the model's own air between their fronts. */
+const LEAN_TO_SPARE = 0.0095;
 /** Air between a leaf and the track that goes through it, metres. */
 const TRACK_GAP = 0.01;
 /** Across the track from its middle, metres: just inside the rails, and just outside the wheels that run beside them (`cruiser_car`); and how far under the rails' middles those hang, with air to spare. */
@@ -314,7 +316,9 @@ export class CastleDoors {
     const along = reach.clone().addScaledVector(up, -reach.dot(up)).normalize();
     const front = new Vector3().crossVectors(along, up);
     const outwards = at(face + 1, WINDOW_SILL_Y, edge).sub(foot);
-    const wide = reach.length() - GAP;
+    // The two leaves lean together at the foot, by the ball's curve: they are cut to clear one another there.
+    const atFoot = at(face, WINDOW_SILL_Y, middle).sub(foot).dot(along);
+    const wide = reach.length() - GAP - Math.max(0, reach.length() - atFoot - LEAN_TO_SPARE);
     const tall = foot.distanceTo(head) - 2 * GAP;
     const centre = foot
       .clone()

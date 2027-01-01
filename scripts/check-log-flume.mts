@@ -38,6 +38,7 @@ import { runTrains } from './lib/trainsApart.mts';
 import { RidePlace } from '../src/world/thrillRide/frame.ts';
 import { thrillRideService } from '../src/world/thrillRide/service.ts';
 import type { ThrillRide } from '../src/world/thrillRide/ThrillRide.ts';
+import { rideStairsOnFoot } from './lib/rideStairsOnFoot.mts';
 import { stationLift } from '../src/world/thrillRide/station.ts';
 import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../src/world/lift/rideLiftDimensions.ts';
 
@@ -496,6 +497,7 @@ const ends = ran.nearest - 2 * FLUME_LOG_HALF_LENGTH;
 say(ran.laps > 90 && ran.rides > 15 && ends > 2 && ran.problems.length === 0, `an hour of it, ${ran.laps.toFixed(0)} laps and ${ran.rides} rides: no two logs nearer than ${ends.toFixed(1)} m, end to end, and none stops but at the platform${ran.problems.length > 0 ? `; ${ran.problems.slice(0, 5).join('; ')}` : ''}`);
 
 flumeOnFoot(world, ride, place, say);
+rideStairsOnFoot(world, ride, place, say);
 flumePets(world, ride, place, say);
 
 if (problems.length > 0) {

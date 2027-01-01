@@ -43,6 +43,7 @@ import {
   CAT_BUS_MAX_PITCH,
   CAT_BUS_MAX_ROLL,
   CAT_BUS_RIDE_LIFT,
+  CAT_BUS_SWEPT_HALF_WIDTH,
   CAT_BUS_TRACK_WIDTH,
   CAT_BUS_WHEEL_SCALE,
   CAT_BUS_WIDTH,
@@ -399,20 +400,28 @@ note(
 /**
  * **The bus fits the road it drives down.**
  *
- * `ROAD_HALF_WIDTH` is derived from the *bodywork*, and deliberately: sized on
- * the track instead it comes out at 9.75 m and will not go through the 8.6 m
- * gate arch, which took five procgen seeds red the once it was tried. So the
- * fit is a coincidence of two numbers rather than a derivation — 7.25 m of
- * track inside 7.78 m of tarmac — and coincidences of that shape are this
- * repo's most expensive bug. Asserted here so it cannot quietly stop being
- * true the next time either number moves.
+ * The road is made from {@link CAT_BUS_SWEPT_HALF_WIDTH}, so what has to be held
+ * is that the bus as drawn stays inside it, at every pose she can lean to.
  */
-const verge = ROAD_HALF_WIDTH - CAT_BUS_TRACK_WIDTH / 2;
+let sweptHalf = 0;
+let sweptPose = '';
+for (const p of posesToTest()) {
+  pose(p.heave, p.pitch, p.roll);
+  const box = new Box3().setFromObject(root, true);
+  const half = Math.max(-box.min.x, box.max.x);
+  if (half > sweptHalf) {
+    sweptHalf = half;
+    sweptPose = p.label;
+  }
+}
+pose(0, 0, 0);
 check(
-  verge > 0,
-  `the bus is ${CAT_BUS_TRACK_WIDTH.toFixed(2)} m across its wheels on a ${(ROAD_HALF_WIDTH * 2).toFixed(2)} m road — it drives with ${(-verge).toFixed(2)} m of tyre in the grass on each side`,
+  sweptHalf <= CAT_BUS_SWEPT_HALF_WIDTH,
+  `the bus reaches ${sweptHalf.toFixed(3)} m from her middle at "${sweptPose}", and says she keeps within ${CAT_BUS_SWEPT_HALF_WIDTH.toFixed(3)} m — the road is made from that number`,
 );
-note(`verge either side of the tyres: ${verge.toFixed(3)} m of a ${(ROAD_HALF_WIDTH * 2).toFixed(2)} m carriageway`);
+const verge = ROAD_HALF_WIDTH - sweptHalf;
+check(verge > 0.9, `the road leaves ${verge.toFixed(2)} m either side of the bus as she leans, not the metre it is made to`);
+note(`leaning as far as she can she reaches ${sweptHalf.toFixed(3)} m from her middle, "${sweptPose}": ${verge.toFixed(3)} m to spare each side of a ${(ROAD_HALF_WIDTH * 2).toFixed(2)} m road`);
 
 // ---------------- 4. the mudguards clear the tyres across the WHOLE bob range
 

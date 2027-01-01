@@ -287,15 +287,6 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
     );
     let laid = false;
     const paving = pavedOnlyLattice();
-    /** The paving with this street in it as well; the park is left as it was. */
-    const pavedWith = (route: RouteDefinition): PavedOnlyLattice => {
-      layDesireStreets([...edges, { from: 'ring', to: 'ring', paved: true, route }]);
-      view.relay();
-      const lattice = pavedOnlyLattice();
-      layDesireStreets(edges);
-      view.relay();
-      return lattice;
-    };
     for (const line of ranked) {
       tried.add(line.key);
       // A line whose ends both lie near a street already laid is that
@@ -323,10 +314,6 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
         asked.add(junctions);
         asks += 1;
         const edge = layDesireStreet(network, from, to, name, (route) => {
-          if (wayIsPavedAlready(paving, route, network.nodes, () => pavedWith(route))) {
-            paved += 1;
-            return false;
-          }
           // A street is laid on the ground as it is, so where that is a climb
           // there is none: the walk is nudged to a gentler line, or stays grass.
           if (steepestAlong(drawnLine(route)).grade > PATH_GRADE_MOST) {
@@ -334,8 +321,14 @@ export function layDesirePaths(view: DesireView, aim = PAVED_SHARE + DESIRE_HEAD
             return false;
           }
           const under = streetUnderASolid(view.physics, route);
-          if (under) underSolids.push(under);
-          return under === null;
+          if (under) {
+            underSolids.push(under);
+            return false;
+          }
+          // Last, being the most work to ask.
+          if (!wayIsPavedAlready(paving, route, network.nodes, () => paving.withStreet(route))) return true;
+          paved += 1;
+          return false;
         });
         if (!edge) {
           refused += 1;

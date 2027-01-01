@@ -597,6 +597,14 @@ export const CAT_BUS_ARCH_GAP =
 export const FENDER_INNER_RADIUS = WHEEL_RADIUS + CAT_BUS_ARCH_GAP;
 
 /**
+ * Half the room she takes as she drives: her haunches, leaned over as far as the
+ * suspension lets her. {@link ROAD_HALF_WIDTH} is this and a margin, and
+ * `check:cat-bus-suspension` holds the drawn bus to it.
+ */
+export const CAT_BUS_SWEPT_HALF_WIDTH =
+  CAT_BUS_TRACK_WIDTH / 2 + (WHEEL_RADIUS - CAT_BUS_RIDE_LIFT + FENDER_INNER_RADIUS) * Math.sin(CAT_BUS_MAX_ROLL);
+
+/**
  * The spring itself: stiffness and damping, as a plain second-order system.
  *
  * `sqrt(46)` is 6.8 rad/s — a bob a shade over one cycle a second, which is

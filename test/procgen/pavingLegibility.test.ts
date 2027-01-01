@@ -22,6 +22,7 @@ import { describe, it, expect } from 'vitest';
 import type { DrawnEdge, GroundPoint } from '../../src/world/gridAxes.ts';
 import {
   longDiagonals,
+  needlessSteps,
   offLatticeStreetRuns,
   type PavingGround,
 } from '../../src/world/pavingLegibility.ts';
@@ -186,5 +187,40 @@ describe('offLatticeStreetRuns (streetsShareLatticeLines)', () => {
     const backbone = edge('ring', [[30, -30], [30, 30]], true);
     const fountain = edge('fountain-approach', [[30, -30], [30, 30]]);
     expect(offLatticeStreetRuns([backbone, fountain], ground(), PITCH, 0)).toEqual([]);
+  });
+});
+
+describe('needlessSteps (noPathStepsAsideForNothing)', () => {
+  /** East along z = 40, aside by `leg` metres of north, and on east. */
+  const aside = (leg: number): DrawnEdge => edge('a', [[20, 40], [40, 40], [40, 40 + leg], [70, 40 + leg]]);
+
+  it('finds one step aside, and each of a flight of them', () => {
+    expect(needlessSteps([aside(4)], ground())).toHaveLength(1);
+    expect(needlessSteps([edge('a', [[20, 40], [40, 40], [40, 44], [44, 44], [44, 48], [70, 48]])], ground())).toHaveLength(3);
+  });
+
+  it('straddles the longest leg that is a step, 7.5 m', () => {
+    expect(needlessSteps([aside(7.4)], ground())).toHaveLength(1);
+    expect(needlessSteps([aside(7.6)], ground())).toEqual([]);
+  });
+
+  it('leaves alone a slanted run, one corner, and a way round three sides of something', () => {
+    expect(needlessSteps([edge('a', [[20, 40], [38, 40], [42, 44], [70, 44]])], ground())).toEqual([]);
+    expect(needlessSteps([edge('a', [[20, 40], [40, 40], [40, 70]])], ground())).toEqual([]);
+    expect(needlessSteps([edge('a', [[20, 40], [40, 40], [40, 47], [20, 47]])], ground())).toEqual([]);
+  });
+
+  it('allows a step a plot calls for, and not one beside a plot out of the way', () => {
+    const plot = (x: number, z: number) => ground({ plots: [{ id: 'p', x, z, halfX: 2, halfZ: 2 }] as unknown as PavingGround['plots'] });
+    // The slanted run would come within a kerb and a strip of lawn of its corner.
+    expect(needlessSteps([aside(6)], plot(43.2, 40.5))).toEqual([]);
+    expect(needlessSteps([aside(6)], plot(60, 20))).toHaveLength(1);
+  });
+
+  it('allows one at a door, on a bridge, round the statue, and where another path would be left short', () => {
+    expect(needlessSteps([edge('a', [[20, 40], [40, 40], [40, 44], [43, 44]])], ground())).toEqual([]);
+    expect(needlessSteps([aside(4)], ground({ onBridge: () => true }))).toEqual([]);
+    expect(needlessSteps([aside(4)], ground(), 50)).toEqual([]);
+    expect(needlessSteps([aside(7), edge('b', [[40, 40], [40, 10]])], ground())).toEqual([]);
   });
 });
