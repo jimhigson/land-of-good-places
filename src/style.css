@@ -3782,6 +3782,12 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   visibility: hidden;
 }
 
+/* Another child has it (`world/players/Busy.ts`): it only says so. */
+.action-chip[data-taken='true'] {
+  opacity: 0.6;
+  filter: grayscale(0.6);
+}
+
 .action-chip:active {
   transform: translateY(0.125rem);
   box-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.18);
@@ -6771,16 +6777,46 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 }
 
 
-/* The "use it" keycap: E on a keyboard, a circled yellow Y on a controller
-   (`ui/useKey.ts`; `Game` keeps `<html data-input>` current). */
+/* The use-it keycap: E on a keyboard, a circled yellow Y on a controller,
+   and nothing for a mouse (`ui/useKey.ts`).
+
+   Which shows is said by the nearest thing above the keycap that has
+   `data-input`: the page for player one (`Game` keeps `<html data-input>`
+   current), and each player's own pane with two, so each half names its own
+   child's buttons. The answer comes down as custom properties, which are
+   inherited from the nearest ancestor that sets them: a selector on
+   `html[data-input]` could not tell a pane's keycaps from the page's. */
+[data-input='keyboard'] {
+  --hint-key: inline;
+  --hint-kb: inline;
+  --hint-pad: none;
+  --hint-cap-bg: initial;
+  --hint-cap-border: initial;
+  --hint-cap-padding: initial;
+}
+[data-input='gamepad'] {
+  --hint-key: inline;
+  --hint-kb: none;
+  --hint-pad: inline-flex;
+  --hint-cap-bg: transparent;
+  --hint-cap-border: 0;
+  --hint-cap-padding: 0;
+}
+/* A mouse: clicking is obvious enough, so no key is named at all. */
+[data-input='none'] {
+  --hint-key: none;
+}
+kbd.use-key {
+  display: var(--hint-key, inline);
+  background: var(--hint-cap-bg, #fff);
+  border-width: var(--hint-cap-border, 0.125rem 0.125rem 0.1875rem);
+  padding: var(--hint-cap-padding, 0.0625rem 0.375rem 0.125rem);
+}
+.use-key__kb {
+  display: var(--hint-kb, inline);
+}
 .use-key__pad {
-  display: none;
-}
-html[data-input='gamepad'] .use-key__kb {
-  display: none;
-}
-html[data-input='gamepad'] .use-key__pad {
-  display: inline-flex;
+  display: var(--hint-pad, none);
   align-items: center;
   justify-content: center;
   width: 1.5em;
@@ -6793,24 +6829,19 @@ html[data-input='gamepad'] .use-key__pad {
   line-height: 1;
 }
 /* Standard pad colours: Y yellow (above), X blue. */
-html[data-input='gamepad'] .use-key__pad--x {
+.use-key__pad--x {
   background: #4f8fe8;
   color: #fff;
   border-color: #2f64b4;
 }
 /* Start is a word, not a letter: a pill rather than a circle. */
-html[data-input='gamepad'] .use-key__pad--start {
+.use-key__pad--start {
   width: auto;
   padding: 0 0.6em;
   border-radius: 999px;
   background: #8a7a9a;
   color: #fff;
   border-color: #5e4f70;
-}
-html[data-input='gamepad'] kbd.use-key {
-  background: transparent;
-  border: 0;
-  padding: 0;
 }
 
 /* ---------------------------------------------------------------- a selfie

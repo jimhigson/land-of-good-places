@@ -156,7 +156,8 @@ export interface PointerControlsOptions {
    * ordinary wheel click", regardless of whether the browser reported the raw
    * event in pixels, lines or pages — positive zooms in, matching `onPinch`
    * (spreading two fingers is also positive). `owner` is always 0: the wheel
-   * is the mouse's, and the mouse is player one's.
+   * is the mouse's, and the mouse is player one's. Never fired for a notch
+   * over another player's view ({@link viewAt}): it is not hers to zoom.
    */
   onWheelZoom(notches: number, owner: number): void;
   /**
@@ -864,6 +865,10 @@ export class PointerControls {
    */
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault();
+    // Over another child's half of a shared screen the wheel zooms nothing: the
+    // mouse is player one's, and that picture is not hers to zoom.
+    const under = this.options.viewAt?.(event.clientX, event.clientY);
+    if (under && under.owner !== 0) return;
     this.options.onWheelZoom(wheelNotches(event), 0);
   };
 

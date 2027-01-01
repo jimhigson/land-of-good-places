@@ -82,10 +82,11 @@ export class GameViews {
   /**
    * A second player's picture, through her own follow camera: drawn beside
    * player one's from now on. `?views=2`'s second picture of player one
-   * gives way to it.
+   * gives way to it. `own`: whatever has her picture instead of her follow
+   * camera (her own camera claim, `ActorScreen.claimCamera`), or null.
    */
-  addPlayer(follow: IsoCamera): RenderView {
-    const view = new RenderView(1, follow, () => null);
+  addPlayer(follow: IsoCamera, own: () => PerspectiveCamera | null = () => null): RenderView {
+    const view = new RenderView(1, follow, own);
     this.views.length = 1;
     this.views.push(view);
     this.second = null;

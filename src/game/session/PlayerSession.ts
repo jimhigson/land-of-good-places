@@ -20,7 +20,12 @@ import type { Selection } from '../../world/Selection';
 import { playBoundsAt } from '../../world/spaceBounds';
 import { spaceAt } from '../../world/spaces';
 import type { RenderView } from '../views/RenderView';
+import { hintDeviceOf, type HintDevice } from '../../ui/useKey';
+import type { ActorParts } from '../../world/players/ParkPlayers';
+import type { CharacterStore } from '../../state/store';
 import type { PlayerDevices } from './deviceSplit';
+import type { SessionActions } from './SessionActions';
+import { SessionScreen } from './SessionScreen';
 
 /** How fast the right stick or the keys look about the park: this many of her picture's heights a second. */
 const PEEK_SCREENS_PER_SECOND = 0.9;
@@ -85,7 +90,7 @@ export interface SessionFrame extends FrameContext {
  * player), rides, the insides of buildings, her save. `HANDOFF-mp-w2-sessions.md`
  * has the list.
  */
-export class PlayerSession implements FramePlayer {
+export class PlayerSession implements FramePlayer, ActorParts {
   readonly index: number;
   readonly profile: PlayerProfile;
   readonly devices: PlayerDevices;
@@ -119,6 +124,16 @@ export class PlayerSession implements FramePlayer {
    * a chip does is still done to player one.
    */
   selection: Selection | null = null;
+  /**
+   * A second child's own selection, chips, outline and use button
+   * (`SessionActions.ts`). Null for player one, whose are the game's own
+   * members where they always were.
+   */
+  actions: SessionActions | null = null;
+  /** Her own part of the screen: where her panels go, her iris, and what has her picture's camera (`SessionScreen.ts`). */
+  readonly screen = new SessionScreen(this);
+  /** Her picture is not on the screen: something has the whole of it. `hud/PlayerHalves.ts` says; false with one player. */
+  unseen = false;
   /** The picture of the park drawn for her, once the screen has been shared out. */
   view: RenderView | null = null;
   /**
@@ -190,6 +205,22 @@ export class PlayerSession implements FramePlayer {
     this.frame = { dt: 0, timeScale: 1, elapsed: 0, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward };
   }
 
+  /** Her own saved character's store: what the park spends from and gives to when something is done for her. */
+  get store(): CharacterStore {
+    return this.profile.store;
+  }
+
+  /** Which of her devices' buttons her hints name; none for a mouse (`ui/useKey.ts`). */
+  get hint(): HintDevice {
+    return hintDeviceOf(this.input, this.devices.keyboard);
+  }
+
+  /** Walks her there by the paths, as a tap of hers does. False if she cannot set off. */
+  walkTo(x: number, y: number, z: number): boolean {
+    this.tapNavigator.navigateTo(x, y, z);
+    return this.tapNavigator.isNavigating;
+  }
+
   /** Where she is, for the frame's list of players. */
   get position(): Player['position'] {
     return this.player.position;
@@ -255,6 +286,8 @@ export class PlayerSession implements FramePlayer {
   /** What is hers, run for a player whose systems the game does not run itself: after the world has moved. */
   updateOwn(): void {
     for (const system of this.systems) system.update(this.frame);
+    // After her line, whose pets her use button may be for: what she has selected, her button, her chips, her outline.
+    this.actions?.update(this.frame);
   }
 
   /** Her balloons, after everything that poses her, as the camera about to draw her sees them. */
@@ -270,6 +303,7 @@ export class PlayerSession implements FramePlayer {
    */
   dispose(): void {
     this.input.detach();
+    this.actions?.dispose();
     for (const system of this.systems) system.dispose?.();
     this.heldBalloons.dispose();
     this.tapNavigator.dispose();

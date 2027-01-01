@@ -82,4 +82,21 @@ export interface ActorScreen {
   claimCamera(claim: CameraClaim): () => void;
   /** The claim that has her picture now, or null while her follow camera does. */
   readonly claim: CameraClaim | null;
+  /**
+   * **A panel of hers has her controls** until the answer is called: nothing
+   * in the park is selected, outlined or pressed for her meanwhile, and her
+   * use and second-action buttons are the panel's. The other child plays on:
+   * this stops nothing but her own chips. (Only the real pause stops both.)
+   */
+  takeControls(panel: ScreenPanel): () => void;
+  /** Whether a panel of hers has her controls. */
+  readonly controlsTaken: boolean;
+}
+
+/** What a panel does with the buttons it has taken ({@link ActorScreen.takeControls}). All optional: a card that only waits gives none. */
+export interface ScreenPanel {
+  /** Her use button (E, Enter, pad Y). */
+  press?(): void;
+  /** Her second-action button (F, pad X). */
+  second?(): void;
 }

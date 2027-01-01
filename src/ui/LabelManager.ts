@@ -229,7 +229,7 @@ export class LabelManager {
    */
   only(label: ManagedLabel, slot: number): void {
     const entry = this.byLabel.get(label);
-    if (!entry) return;
+    if (!entry || entry.only === slot) return;
     const at = this.entries.indexOf(entry);
     entry.only = slot;
     for (const list of this.others) list[at]!.only = slot;
@@ -274,7 +274,13 @@ export class LabelManager {
    */
   apply(slot: number): void {
     const entries = this.list(slot);
-    for (let i = 0; i < entries.length; i += 1) entries[i]!.label.grant(entries[i]!.verdict === 'shown');
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i]!;
+      // One picture's alone (a child's own chips): the other pictures have no say in it, so what its own
+      // said stands once the last has been drawn.
+      if (entry.only !== undefined && entry.only !== slot) continue;
+      entry.label.grant(entry.verdict === 'shown');
+    }
   }
 
   /** The labels as picture `slot` has them, made and kept in step with {@link entries} from the first asking on. */
@@ -354,7 +360,8 @@ export class LabelManager {
       const shown = entry.verdict === 'shown';
       if (shown && !entry.wasShown) entry.shownSince = this.clock;
       entry.wasShown = shown;
-      if (slot === 0) entry.label.grant(shown);
+      // The first picture's verdict, told here as ever; one that is another picture's alone is told by its own.
+      if (entry.only === undefined ? slot === 0 : entry.only === slot) entry.label.grant(shown);
     }
   }
 

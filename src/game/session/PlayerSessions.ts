@@ -1,4 +1,6 @@
-import type { Object3D } from 'three';
+import type { Object3D, PerspectiveCamera } from 'three';
+import type { CameraClaim } from '../../world/players/Actor';
+import { wholePicture } from '../views/screenClaims';
 import type { TapPoint } from '../../core/input';
 import type { FrameContext } from '../../core/types';
 import { SPACE_GARDEN } from '../../world/spaces';
@@ -103,7 +105,8 @@ export class PlayerSessions {
   followOthers(realDt: number, looks: boolean): void {
     for (let i = 1; i < this.all.length; i += 1) {
       const session = this.all[i]!;
-      session.lookAbout(realDt, looks, looks);
+      // Not behind a camera that is not her follow camera: it would move unseen.
+      session.lookAbout(realDt, looks && !session.screen.claim, looks && !session.screen.claim);
       session.follow();
     }
   }
@@ -116,8 +119,35 @@ export class PlayerSessions {
   takesTap(point: TapPoint): boolean {
     if (!this.shared) return false;
     if (point.owner === 0) return outsideOwnView(point);
-    this.at(point.owner)?.tapNavigator.handleTap(point);
+    const session = this.at(point.owner);
+    // Her own press on the park, asked and done as player one's are; a child with no actions of her own only walks.
+    if (session?.actions) session.actions.tap(point);
+    else session?.tapNavigator.handleTap(point);
     return true;
+  }
+
+  private readonly claims: (CameraClaim | null)[] = [];
+
+  /**
+   * **The camera that has the whole screen by the children's own claims**
+   * (`ActorScreen.claimCamera`), or null: every child in the same vehicle, or
+   * a claim that is for everybody (`views/screenClaims.ts` has the rule).
+   */
+  wholeCamera(): PerspectiveCamera | null {
+    const { claims, all } = this;
+    claims.length = all.length;
+    let any = false;
+    for (let i = 0; i < all.length; i += 1) any = (claims[i] = all[i]!.screen.claim) !== null || any;
+    return any ? wholePicture(claims) : null;
+  }
+
+  /**
+   * What player `index`'s picture is drawn through in place of her follow
+   * camera, by her own claim: the whole screen's camera if there is one,
+   * else her claim's, else null.
+   */
+  pictureOf(index: number): PerspectiveCamera | null {
+    return this.wholeCamera() ?? this.all[index]?.screen.claim?.camera ?? null;
   }
 
   /** The other players, put down at player one's side: she has just been put somewhere. */

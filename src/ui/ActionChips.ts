@@ -76,7 +76,7 @@ const MAX_LIFT = 2.6;
 const EDGE_MARGIN = 14;
 
 /** Keys the chips name, in order. The first is the ordinary interact key. */
-import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL, useKeyHtml } from './useKey';
+import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL, useKeyHtml, type HintDevice } from './useKey';
 
 const ACTION_KEYS = ['E', 'F', 'R'] as const;
 
@@ -203,6 +203,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private readonly activeCamera: () => Camera;
   private readonly riding: () => boolean;
   private readonly player: ChipAvoids;
+  private readonly hint: (() => HintDevice) | null;
+  private device: HintDevice | null = null;
 
   constructor(
     container: HTMLElement,
@@ -215,7 +217,10 @@ export class ActionChips implements GameSystem, ManagedLabel {
     player: ChipAvoids,
     /** The buttons at the top left, which no chip may come near. */
     menu?: HTMLElement,
+    /** Which of her devices' buttons a chip names, or none for a mouse (`useKey.ts`'s `hintDeviceOf`). Absent: the keyboard's, as ever. */
+    hint?: () => HintDevice,
   ) {
+    this.hint = hint ?? null;
     this.selection = selection;
     this.activeCamera = activeCamera;
     this.riding = riding;
@@ -243,6 +248,13 @@ export class ActionChips implements GameSystem, ManagedLabel {
   }
 
   update(_context: FrameContext): void {
+    // Whose buttons these chips name: said on the row itself, so a second child's, laid over her picture from the
+    // page's root, name her own device's and not the page's (`useKey.ts`). Written only when it changes.
+    const device = this.hint?.();
+    if (device !== undefined && device !== this.device) {
+      this.device = device;
+      this.root.dataset.input = device;
+    }
     const zone = this.selection.selected;
     const actions = this.selection.actions;
 
@@ -341,6 +353,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
       if (!button) return;
       const key = this.keyFor(action, index);
       button.setAttribute('aria-label', action.label);
+      button.dataset.taken = action.taken ? 'true' : 'false';
       button.innerHTML =
         // A thing with a model is drawn as itself (`thingIcon.ts`); otherwise the
         // emoji. Never a picture made now while she walks: one made behind the
@@ -380,6 +393,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
    */
   private keyFor(action: ZoneAction, index: number): string {
     if (isTouchDevice()) return '';
+    // A mouse names no key (Jim, 1 Jan 2027), and nor does a chip that only says another child has it.
+    if (action.taken || this.hint?.() === 'none') return '';
     if (!this.selection.inReach) return '';
     if (action.second) return ACTION_KEYS[1];
     if (action.id === PRIMARY_ACTION || index === 0) return ACTION_KEYS[0];

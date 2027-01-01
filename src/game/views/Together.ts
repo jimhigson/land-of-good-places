@@ -133,7 +133,8 @@ export class Together {
     const spaceA = a.space;
     const spaceB = b.space;
     const claimed = a.camera.claimed;
-    const apart = this.alwaysSplit || spaceA !== spaceB || claimed;
+    // A camera claimed for one child's own picture (a ride, a card of hers) is not the shared one either.
+    const apart = this.alwaysSplit || spaceA !== spaceB || claimed || a.screen.claim !== null || b.screen.claim !== null;
     this.measure(a, b);
     const fresh = this.mode === 'whole';
     if (fresh) {
