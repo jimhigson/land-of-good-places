@@ -44,8 +44,16 @@ export interface HallContext {
   greet(exhibitId: string, by?: Actor): void;
   /** A hidden baby was just found: its close-up, `words` over it, and one more towards the "Snake spotter" secret. */
   findBaby(baby: HiddenBaby, words: string, by?: Actor): void;
-  /** Open a shop panel — the stall's, the nursery's. */
-  openShop(shopId: string): void;
+  /** Open a shop panel — the stall's, the nursery's — for `by`; player one where nobody is named. */
+  openShop(shopId: string, by?: Actor): void;
+  /**
+   * Whether a shop's panel can be opened **for the child who asked**, so that
+   * its chip may be every child's: only where what opens it takes her
+   * (`InteriorControls.openShop(unitId, by)`). Where it takes the shop alone
+   * the panel is player one's, and is offered to her alone: nothing is
+   * offered to a second child and then done to player one.
+   */
+  shopsForEach(): boolean;
   /** How tall she is right now, hat and all, in metres. */
   playerHeight(by?: Actor): number;
 }

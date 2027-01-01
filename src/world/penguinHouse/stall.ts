@@ -65,7 +65,7 @@ export class PenguinStall {
     this.root.add(this.stall, this.keeper.root, this.suit, this.paints);
     this.zones = [
       zone('penguins:suit', 'The penguin suit', SUIT_STAND, 1.1, SUIT_SPOT, this.suit, suitActions, true),
-      zone('penguins:paint', 'Penguin face paint', { x: -0.7, z: SHOW_HEAD.z }, 1.2, PAINT_SPOT, this.paints, () => pressAction('Paint my face!', (by) => paint(by), 'brush', { kind: 'facePaint', design: 'penguin' })),
+      zone('penguins:paint', 'Penguin face paint', { x: -0.7, z: SHOW_HEAD.z }, 1.2, PAINT_SPOT, this.paints, () => pressAction('Paint my face!', (by) => paint(by), 'brush', { kind: 'facePaint', design: 'penguin' }), paint.length > 0),
     ];
   }
 

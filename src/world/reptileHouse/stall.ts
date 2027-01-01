@@ -231,8 +231,10 @@ export class ReptileStall {
           standZ: REPTILE_HOUSE_ORIGIN_Z + STALL_STAND.z,
           verb: 'Shop',
           highlight: highlightObject(this.stallGroup),
+          // Every child's, each with her own panel and her own money, where the panel can be opened for her (`shopsForEach`).
+          ...(this.ctx.shopsForEach() ? { everyone: true as const } : {}),
         },
-        () => this.ctx.openShop(REPTILE_STALL_SHOP),
+        (by) => this.ctx.openShop(REPTILE_STALL_SHOP, by),
         'bag',
         'Snake toys',
         // What it sells, as itself (`ui/thingIcon.ts`).

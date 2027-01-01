@@ -426,11 +426,11 @@ export class Exhibits {
       // The animals answer whichever child said hello, and a baby is found by whichever child spotted it.
       everyone: true,
       // The chip is a picture of the exhibit it outlines (`ui/thingIcon.ts`); a hiding baby is found by the press itself.
-      // An exhibit's second chip (the nursery's shop) is a panel of player one's, and is offered to her alone.
+      // An exhibit's second chip (the nursery's shop) is a panel: a second child's only where it can be opened for her (`shopsForEach`).
       actions: (by) =>
         hidden && !isFound(hidden)
           ? [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${hidden.index}`, hidden.snake.root), run: (by) => this.found(hidden, by) }]
-          : [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, thing: livePicture(`reptile:${id}`, picture), run: greetAndRun }, ...(extra && !(by && by.index > 0) ? extra() : [])],
+          : [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, thing: livePicture(`reptile:${id}`, picture), run: greetAndRun }, ...(extra && (!(by && by.index > 0) || this.ctx.shopsForEach()) ? extra() : [])],
     };
   }
 
@@ -1151,7 +1151,7 @@ export class Exhibits {
         placement.stand,
         group,
         () => this.tickleTail(),
-        () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: 'house', thing: adoptable(), run: () => this.ctx.openShop('reptileNursery') }],
+        () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: 'house', thing: adoptable(), run: (by) => this.ctx.openShop('reptileNursery', by) }],
         tail.root,
       ),
       update: (dt, elapsed) => {

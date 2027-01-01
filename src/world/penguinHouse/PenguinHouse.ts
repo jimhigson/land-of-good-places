@@ -40,8 +40,13 @@ export interface PenguinHouseDeps {
   readonly anchorPlots: AnchorPlots;
   /** For sizing what is said on the screen. */
   readonly camera: IsoCamera;
-  /** Offers her penguin face paint. */
-  readonly paint: () => void;
+  /**
+   * Offers penguin face paint to the child whose chip it was. **One that
+   * takes her** (`(by) => ...`) is offered to every child; one that takes
+   * nobody (`() => ...`) paints player one, and is offered to her alone
+   * (`PenguinStall`).
+   */
+  readonly paint: (by?: Actor) => void;
 }
 
 /** How near she comes before the hall is fetched, and how far she steps off a door that would not open. The arcade's figures. */

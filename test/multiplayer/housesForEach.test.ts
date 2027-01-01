@@ -190,6 +190,20 @@ describe('the Penguin House, for either child', () => {
     expect(hers.get().wornHatUid, 'and it is on her').not.toBeNull();
   });
 
+  it('penguin face paint is every child\'s where the painting takes the child who asked, and player one\'s alone where it does not', async () => {
+    const { PenguinStall } = await import('../../src/world/penguinHouse/stall');
+    const paintZone = (stall: InstanceType<typeof PenguinStall>): InteractZone => stall.zones.find((zone) => zone.id === 'penguins:paint')!;
+    // As `World` has it until face paint is each child's own: it paints player one, so it is offered to her alone.
+    const firsts = paintZone(new PenguinStall(() => {}));
+    expect(zonesFor([firsts], second, []), 'control: not offered to a second child').toEqual([]);
+    const painted: (Actor | undefined)[] = [];
+    const each = paintZone(new PenguinStall((by) => void painted.push(by)));
+    // Seen red with the zone never `everyone`: "expected [] to deeply equal [ {...} ]".
+    expect(zonesFor([each], second, [])).toEqual([each]);
+    each.actions!(second)[0]!.run(second);
+    expect(painted, 'painted for her').toEqual([second]);
+  });
+
   it('feeding time is the child\'s who picked up the bucket, the other is told it is taken, and it is free again when she goes', () => {
     // The bell: twelve seconds after the first child came in.
     frames(60 * 13);
@@ -372,7 +386,33 @@ describe('the Reptile House, for either child', () => {
     expect(hers.includes('reptile:tortoiseRide')).toBe(true);
     expect(hers.includes('reptile:meter')).toBe(true);
     expect(hers.filter((id) => id.startsWith('reptile:baby:')).length + hers.filter((id) => id.startsWith('reptile:')).length).toBeGreaterThan(10);
-    expect(hers.includes('reptile:stall'), 'the shop is a panel of player one\'s still').toBe(false);
+    expect(hers.includes('reptile:stall'), 'the shop is a panel of player one\'s where it cannot be opened for her').toBe(false);
+  });
+
+  it('the shop and the nursery\'s adopt chip are a second child\'s where the panel is opened for the child who asked, and only there', () => {
+    const controls = (world.reptileHouse as unknown as { controls: { openShop: (unitId: string, by?: Actor) => void } }).controls;
+    const was = controls.openShop;
+    const adopt = (by: Actor): ZoneAction | undefined => actionsOf('reptile:nursery', by).find((action) => action.id === 'adopt');
+    try {
+      // What opens the panel takes the shop alone: it is player one's panel (the control).
+      controls.openShop = (unitId: string) => void unitId;
+      expect(zoneOf('reptile:stall', second), 'not offered to her').toBeUndefined();
+      expect(adopt(second), 'nor the adopt chip').toBeUndefined();
+      // It takes the child who asked: hers too, and it is opened for her.
+      const opened: [string, Actor | undefined][] = [];
+      controls.openShop = (unitId: string, by?: Actor) => void opened.push([unitId, by]);
+      // Seen red with the stall's zone never `everyone`: "expected undefined to be defined".
+      expect(zoneOf('reptile:stall', second), 'offered to her').toBeDefined();
+      expect(press('reptile:stall', second)).toBe(true);
+      // Seen red with the press dropping `by`: "expected undefined to be <her>".
+      expect(opened[0]?.[1], 'opened for her, not for player one').toBe(second);
+      // Seen red with the second chip kept from her: "expected undefined to be defined".
+      expect(adopt(second), 'the adopt chip is offered to her').toBeDefined();
+      adopt(second)!.run(second);
+      expect(opened[1], 'the nursery\'s, for her').toEqual(['reptileNursery', second]);
+    } finally {
+      controls.openShop = was;
+    }
   });
 
   it('she rides the tortoise, nobody else can hop on meanwhile, and her own hop gets her off', () => {

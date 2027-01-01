@@ -392,8 +392,8 @@ export interface InteriorControls {
   flash(): void;
   /** Put the camera exactly on the player, with no travelling. */
   snapCamera(): void;
-  /** Open shop unit `unitId`'s purchase panel — `Shopping` owns it, not us. */
-  openShop(unitId: string): void;
+  /** Open shop unit `unitId`'s purchase panel for `by` (player one where none is named) — `Shopping` owns it, not us. */
+  openShop(unitId: string, by?: Actor): void;
 }
 
 /**
