@@ -113,6 +113,15 @@ export class GameViews {
     return this.two !== TWO;
   }
 
+  /**
+   * **A child has something of her own open over her own half** (her
+   * Cute-o-dex, its prize): the two are not one picture while she has, or it
+   * would lie over half of a picture both are in, and the other child could
+   * be standing under it. Said every frame by whoever owns those
+   * (`game/menus/PlayerMenus.ts`).
+   */
+  panelOpen = false;
+
   /** More than one picture is on the screen. */
   get split(): boolean {
     return this.count > 1;

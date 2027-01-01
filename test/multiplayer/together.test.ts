@@ -290,6 +290,23 @@ describe('two children, one picture when close', () => {
     expect(r.mode()).toBe('joined');
   });
 
+  it('splits while either child has her book open over her own half, so the other is never under it, and joins again after', () => {
+    const r = rig();
+    r.run(1.5);
+    expect(r.mode()).toBe('joined');
+    r.views.panelOpen = true;
+    r.frame();
+    expect(r.mode()).toBe('splitting');
+    r.run(HOLD_SECONDS + 2);
+    expect(r.mode()).toBe('split');
+    // Each child is in her own half, which is where her book is.
+    expect(r.onScreen(0, r.a.player.position).x).toBeLessThan(640);
+    expect(r.onScreen(1, r.b.player.position).x).toBeGreaterThan(640);
+    r.views.panelOpen = false;
+    r.run(HOLD_SECONDS + BLEND_SECONDS + 0.2);
+    expect(r.mode()).toBe('joined');
+  });
+
   it('is two pictures always where player two has only the touch screen', () => {
     const r = rig(1280, 720, false);
     r.run(3);

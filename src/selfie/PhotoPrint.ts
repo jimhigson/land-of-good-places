@@ -51,9 +51,11 @@ export class PhotoPrint {
     button('none', 'Skip', () => this.close());
     this.root.append(print, row);
     container.append(this.root);
-    this.leaveScreens = worked.add({ name: 'selfie', root: this.root, isOpen: () => !this.over, back: () => this.close(), start: () => save });
-    // One press keeps it, on a keyboard as on a pad. The page has one focus, and it is the game's own screens'.
-    if (worked === screens) save.focus({ preventScroll: true });
+    // One press keeps it, on a keyboard as on a pad. The page has one focus, and it is the game's own screens':
+    // a second child's Save is lit by her own screens instead, the moment they come to it (`InputScreen.lit`).
+    const own = worked === screens;
+    this.leaveScreens = worked.add({ name: 'selfie', root: this.root, isOpen: () => !this.over, back: () => this.close(), start: () => save, ...(own ? {} : { lit: true as const }) });
+    if (own) save.focus({ preventScroll: true });
   }
 
   dispose(): void {

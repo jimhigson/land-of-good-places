@@ -1,6 +1,8 @@
 import '../../scripts/headless-dom.mjs';
 import { describe, expect, it } from 'vitest';
 import type { Engine } from '../../src/core/Engine';
+import type { PlayerControls } from '../../src/core/input/PlayerControls';
+import { Screens } from '../../src/core/input/Screens';
 import { IsoCamera } from '../../src/core/IsoCamera';
 import { realPause } from '../../src/game/menus/realPause';
 import { GameViews } from '../../src/game/views/GameViews';
@@ -16,7 +18,9 @@ import { gameStore } from '../../src/state/store';
  * writing to `gameStore` whatever store it is handed ("expected false to be
  * true" on her book, then "expected true to be false" on player one's);
  * `realPause.toggle` not keeping who ("expected -1 to be 1"); `setMaps`
- * ignored by `arrange` ("expected null to be truthy" on her map's part).
+ * ignored by `arrange` ("expected null to be truthy" on her map's part);
+ * `InputScreen.lit` ignored in `Screens.drive` ("expected undefined to be
+ * 'true'" on Save's outline).
  */
 
 describe('a selfie goes in the book of the child it is of', () => {
@@ -111,5 +115,62 @@ describe("a child's map divides her own half again", () => {
     expect(views.layout.maps).toEqual([null]);
     views.arrange(false, true);
     expect(views.layout.maps).toEqual([null]);
+  });
+});
+
+describe("a second child's photo: Save is lit from the start, and one press keeps it", () => {
+  // The stand-in page has no element classes, and `Screens` asks whether what has the focus is one.
+  (globalThis as { HTMLElement?: unknown }).HTMLElement ??= class {};
+  /** Two buttons in a panel, as little of an element as `Screens` asks of one. */
+  const panel = () => {
+    const clicks: string[] = [];
+    const button = (name: string) => ({
+      name,
+      dataset: {} as Record<string, string>,
+      tabIndex: 0,
+      disabled: false,
+      isConnected: true,
+      matches: () => true,
+      checkVisibility: () => true,
+      scrollIntoView: () => {},
+      click: () => void clicks.push(name),
+    });
+    const save = button('Save');
+    const skip = button('Skip');
+    const all = [save, skip];
+    const root = { querySelectorAll: () => all, contains: (each: unknown) => all.includes(each as typeof save) } as unknown as HTMLElement;
+    return { clicks, save, skip, root };
+  };
+  /** Her keyboard, with `pressed` just gone down. */
+  const keys = (pressed: string | null): PlayerControls =>
+    ({ lastDevice: 'keyboard', moveX: 0, moveY: 0, justPressed: (action: string) => action === pressed, isDown: () => false, keyJustPressed: () => false }) as unknown as PlayerControls;
+
+  const rig = (lit: boolean) => {
+    const made = panel();
+    // Hers: the outline is only drawn, the page's one focus stays the game's.
+    const hers = new Screens({ focus: false });
+    let open = true;
+    hers.add({ name: 'selfie', root: made.root, isOpen: () => open, start: () => made.save as unknown as HTMLElement, ...(lit ? { lit: true as const } : {}) });
+    const owner = hers.owner(false);
+    return { ...made, hers, frame: (pressed: string | null = null) => owner.control(keys(pressed), 1 / 60), shut: () => (open = false) };
+  };
+
+  it('lights Save the frame her screens come to it, on a keyboard, and her first press saves', () => {
+    const r = rig(true);
+    r.frame();
+    expect(r.save.dataset.padFocus).toBe('true');
+    expect(r.clicks).toEqual([]);
+    // Her use button (`session.screen.takeControls`), once.
+    r.hers.press();
+    expect(r.clicks).toEqual(['Save']);
+  });
+
+  it('control: a screen that does not ask for it only shows her where she is on the first press', () => {
+    const r = rig(false);
+    r.frame();
+    expect(r.save.dataset.padFocus).toBeUndefined();
+    r.hers.press();
+    expect(r.clicks).toEqual([]);
+    expect(r.save.dataset.padFocus).toBe('true');
   });
 });

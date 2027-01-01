@@ -44,6 +44,7 @@ import type { Player } from '../entities/Player';
 import type { LeavableBuilding, WayOut } from '../world/wayOut';
 import { iconEl, iconSvg } from '../core/icons';
 import type { MapMarker, MapTab, ParkMapList } from './ParkMapList';
+import type { HintDevice } from './useKey';
 
 /**
  * The park map — GAME_DESIGN.md #24, and the tap-to-travel half of it, #30d.
@@ -652,6 +653,21 @@ export class ParkMap implements ControlOwner {
   inPane(where: () => MapPane | null): void {
     this.paneWhere = where;
     this.root.dataset.pane = 'true';
+  }
+
+  private hints: HintDevice | null = null;
+
+  /**
+   * **Whose buttons its hints name**, with two players: the map is beside
+   * the game and not inside her pane, so the nearest thing above it that
+   * says which device (`ui/useKey.ts`) would be the page, which is player
+   * one's. Asked every frame; written only on a change. Never called with
+   * one player, whose map reads the page.
+   */
+  hintsFor(device: HintDevice): void {
+    if (device === this.hints) return;
+    this.hints = device;
+    this.root.dataset.input = device;
   }
 
   /** Puts it where its pane is now. Written only when that changes. */

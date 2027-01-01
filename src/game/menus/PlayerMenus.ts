@@ -124,7 +124,14 @@ export class PlayerMenus {
     if (this.host.cuteODex.isOpen) this.host.parkMap.close();
     for (const child of this.children) child.control(dt);
     // Whose map is open: her half is divided again, and the two are not one picture meanwhile.
-    this.host.views.setMaps(this.host.parkMap.isOpen, this.children[0]?.map.isOpen ?? false);
+    const { views, sessions, parkMap, cuteODex } = this.host;
+    views.setMaps(parkMap.isOpen, this.children[0]?.map.isOpen ?? false);
+    // Whose book is open, over her own half: they are not one picture then either, so nobody is under it.
+    let reading = cuteODex.isOpen;
+    for (const child of this.children) reading ||= child.dex.isOpen;
+    views.panelOpen = reading;
+    // Each map names its own child's buttons (the F or X on its list), or none for a mouse: it is not in her pane.
+    parkMap.hintsFor(sessions.first.hint);
   }
 
   /** Once a frame, after everything in the park has moved and before it is drawn. */
@@ -236,6 +243,7 @@ export class ChildMenus {
     // The park stands still for everybody: her pause button carries on, and nothing else of hers is for anything.
     // Her map shuts itself the frame anything takes her or her picture, and follows her about while nothing does.
     this.map.update();
+    this.map.hintsFor(this.session.hint);
     this.pets.update();
     if (gameStore.get().paused) {
       // "What's new" is over both children, and player one may have no keys at all: her way back shuts it too.
