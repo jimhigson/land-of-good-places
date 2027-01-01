@@ -115,6 +115,7 @@ export const MODEL_BUDGET_KB: Readonly<Record<string, number>> = {
   'reptilePlants.glb': 180,
   'reptileStall.glb': 80,
   'santaHat.glb': 40,
+  'kerbStones.glb': 12,
   'slideSteps.glb': 60,
   'spaceAlien.glb': 100,
   'spookyHouse.glb': 200,

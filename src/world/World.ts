@@ -1369,6 +1369,7 @@ export class World implements GameSystem {
     if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
     lookForHerUpThere(parkRuns ? this.her : null);
     if (parkRuns) {
+      this.garden.update(context.playerPosition);
       this.fountain.update(context);
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);

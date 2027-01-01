@@ -21,7 +21,8 @@ import './headless-canvas.mjs';
 import { Mesh, Object3D, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
 import { terrainHeight } from '../src/world/terrain.ts';
-import { pathCentreline, PATH_GRAPH } from '../src/world/pathGraph.ts';
+import { kerbAt } from '../src/world/kerbStones.ts';
+import { pathCentreline, PATH_GRAPH, type DrawnPaths } from '../src/world/pathGraph.ts';
 import { PATH_SURFACE_LIFT } from '../src/core/constants.ts';
 import { groundUnder } from '../src/world/building/ground.ts';
 import { bridgePavingHeightAt } from '../src/world/train/bridges.ts';
@@ -85,6 +86,13 @@ const builtOn = (x: number, z: number): boolean =>
     return !hit || physics.infoOf(hit.collider)?.what !== 'ground';
   });
 
+/** Every tenth of a metre within 0.2 m of a kerb. */
+const kerbs = new Set<string>();
+for (const run of (world.garden as unknown as { paths: DrawnPaths }).paths.runs) for (let s = 0; s < run.long; s += 0.05) {
+  const { x, z } = kerbAt(run, s);
+  for (let i = -2; i <= 2; i += 1) for (let j = -2; j <= 2; j += 1) if (i * i + j * j <= 5) kerbs.add(`${Math.round(x / 0.1) + i},${Math.round(z / 0.1) + j}`);
+}
+
 const problems: string[] = [];
 const samples = pathCentreline();
 const place = (x: number, z: number): string => `(${x.toFixed(1)}, ${z.toFixed(1)})`;
@@ -117,6 +125,8 @@ for (let i = 1; i + 1 < samples.length; i += 4) {
     if (drawn === null || onBridge(x, z)) continue;
     // Something else to stand on there — a ramp's foot, a step — is not the path.
     if (builtOn(x, z)) continue;
+    // Nor is the way up on to its kerb (`check:kerb-stones`).
+    if (kerbs.has(`${Math.round(x / 0.1)},${Math.round(z / 0.1)}`)) continue;
     const feet = feetAt(x, z);
     judged += 1;
     if (Math.abs(feet - drawn) <= 0.01) onIt += 1;
@@ -227,7 +237,8 @@ console.log(`${walks} walks over: up to ${(highest * 100).toFixed(1)} cm, ${(ste
 console.log(`put down on a path she is within ${(sunk * 100).toFixed(1)} cm of the paving`);
 if (sunk > 0.03) problems.push(`put down on a path she is ${(sunk * 100).toFixed(1)} cm off the paving`);
 if (walks < 5) problems.push(`only ${walks} places to walk over a path`);
-if (step > 0.03) problems.push(`walking over a path she goes up or down ${(step * 100).toFixed(1)} cm in one frame: a step`);
+// Up over a kerb 13.5 cm high as well, on a bank.
+if (step > 0.035) problems.push(`walking over a path she goes up or down ${(step * 100).toFixed(1)} cm in one frame: a step`);
 if (slowest < NPC_WALK_SPEED * 0.8) problems.push(`walking over a path she is held back to ${slowest.toFixed(2)} m/s`);
 
 for (const problem of problems) console.error(`check:path-camber: ${problem}`);

@@ -4,6 +4,7 @@ import {
   PATH_KERB_LIFT,
   PATH_KERB_OVERHANG,
   PATH_SURFACE_LIFT,
+  WIDEST_SPUR_WIDTH,
 } from '../core/constants';
 import {
   addPathRibbon,
@@ -19,6 +20,8 @@ import {
   ribbonTurns,
   standsOnEdge,
 } from './pathSurface';
+import { kerbRuns, madeRoom, type KerbRun } from './kerbLine';
+import { kerbAt, kerbStrip, kerbUnderfoot } from './kerbStones';
 import { smoothstep } from '../core/mathUtils';
 import { dustsKerb, snowDriftsOn } from './lyingSnow';
 import { terrainHeight, upAt } from './terrain';
@@ -54,7 +57,7 @@ import { lazyArrayView, lazyView } from '../boot/lazyView';
 import { registerPlanCache } from '../boot/planCaches';
 import { planPart } from './parkPlan';
 import { publishDrawnPath, publishPaving } from './paving';
-import { camberOf, type Camber, type FlatPlace } from './pathCamber';
+import { camberOf, type Camber, type FlatPlace, type PavedDisc } from './pathCamber';
 import { TRACK_CLEARANCE } from './train/route';
 import { savedAnswer } from './prebuilt/answers';
 import { parkSolver } from './prebuilt/solverPort';
@@ -431,7 +434,10 @@ const OPEN_GROUND: PathGround = { bridgeAt: () => null, crossings: [] };
 export interface DrawnPaths {
   readonly kerb: Mesh;
   readonly surface: Mesh;
-  /** What feet meet: the paving as drawn and a slope up to it over the kerb. None on a bridge, which has its own deck. */
+  /** The stones along the paving's edges (`kerbStones.ts`), as one bar, and the lines they are laid on. */
+  readonly stones: Mesh;
+  readonly runs: readonly KerbRun[];
+  /** What feet meet: the paving as drawn, up over the stones along it, and a slope up to it where there are none. None on a bridge, which has its own deck. */
   readonly underfoot: BufferGeometry;
 }
 
@@ -466,8 +472,40 @@ function flatPlaces({ bridgeAt, crossings }: PathGround): FlatPlace[] {
 
 const pointOf = ({ x, z }: { readonly x: number; readonly z: number }): { x: number; z: number } => ({ x, z });
 
+/** Room beside a doorway's paving, past the width of the paving itself, that its kerb stops short of, metres. */
+const KERB_STOPS_SHORT = 0.35;
+
+/** Where the kerb has an opening: doors, the gate, wherever she stops at a stall or a station, the railway, and all along a bridge, which has parapets. */
+function kerbOpenings({ bridgeAt, crossings }: PathGround): PavedDisc[] {
+  const reach = WIDEST_SPUR_WIDTH / 2 + KERB_STOPS_SHORT;
+  const openings: PavedDisc[] = [
+    { x: 0, z: GATE_CORRIDOR_START_Z, radius: reach },
+    ...PATH_GRAPH.nodes.filter(({ kind }) => kind === 'gate' || kind === 'station').map((node) => ({ ...pointOf(node), radius: reach })),
+    // A path's end, where she stands at a stall: open, with the kerb up both its sides.
+    ...samples.filter(({ run }, i) => samples[i - 1]?.run !== run || samples[i + 1]?.run !== run).map(({ x, z, halfWidth }) => ({ x, z, radius: halfWidth - 0.02 })),
+    ...doorAprons().flatMap(({ points, front, width }) => [front, points[points.length - 1]!].map(([x, z]) => ({ x: x!, z: z!, radius: width / 2 + KERB_STOPS_SHORT }))),
+    ...crossings.map((crossing) => ({ ...pointOf(crossing), radius: crossing.pathHalfWidth + TRACK_CLEARANCE + KERB_STOPS_SHORT })),
+  ];
+  for (const { x, z, halfWidth } of samples) if (bridgeAt(x, z) !== null) openings.push({ x, z, radius: halfWidth + PATH_KERB_OVERHANG + KERB_STOPS_SHORT });
+  return openings;
+}
+
+/** Is `(x, z)` in the border beside the paving where one of `runs` is laid? */
+function besideStones(runs: readonly KerbRun[]): (x: number, z: number) => boolean {
+  const held = new Set<string>();
+  const cell = 0.25;
+  for (const run of runs) {
+    for (let along = 0; along <= run.long; along += cell / 2) {
+      const { x, z, outX, outZ } = kerbAt(run, along);
+      const long = Math.hypot(outX, outZ);
+      for (let off = -0.1; off <= PATH_KERB_OVERHANG + 0.1; off += cell / 2) held.add(`${Math.round((x + (outX * off) / long) / cell)},${Math.round((z + (outZ * off) / long) / cell)}`);
+    }
+  }
+  return (x, z) => held.has(`${Math.round(x / cell)},${Math.round(z / cell)}`);
+}
+
 /** The two drawn layers' triangles as feet meet them ({@link DrawnPaths.underfoot}). */
-function underfootOf(surface: BufferGeometry, kerb: BufferGeometry, camber: Camber): BufferGeometry {
+function underfootOf(surface: BufferGeometry, kerb: BufferGeometry, camber: Camber, runs: readonly KerbRun[]): BufferGeometry {
   const positions: number[] = [];
   const indices: number[] = [];
   for (const [layer, on] of [[surface, 'paving'], [kerb, 'kerb']] as const) {
@@ -481,9 +519,14 @@ function underfootOf(surface: BufferGeometry, kerb: BufferGeometry, camber: Camb
       if (corners.some((i) => over[i]! > 1e-3)) indices.push(...corners.map((i) => first + i));
     }
   }
+  const stones = kerbUnderfoot(runs);
+  const kerbFrom = positions.length / 3;
+  for (const value of stones.getAttribute('position').array) positions.push(value);
+  for (const i of stones.index!.array) indices.push(kerbFrom + i);
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
   geometry.setIndex(indices);
+  geometry.userData['kerbFrom'] = kerbFrom;
   return geometry;
 }
 
@@ -582,6 +625,15 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   layScraps();
   publishPaths();
 
+  // The stones go round the outside of all of it; the flat border is only where they are not.
+  const runs = madeRoom(kerbRuns(planOf(surface), kerbOpenings(ground)));
+  const stoned = besideStones(runs);
+  const plain = kerb.keep((t) => {
+    const at = kerb.triangleAt(t).map((i) => kerb.planAt(i));
+    return !stoned((at[0]![0] + at[1]![0] + at[2]![0]) / 3, (at[0]![1] + at[1]![1] + at[2]![1]) / 3);
+  }).map((t) => kerbOwners[t] as number);
+  kerbOwners.splice(0, Infinity, ...plain);
+
   const flats = flatPlaces(ground);
   const camber = camberOf(samples, [{ ...pointOf(PLAZA), radius: PLAZA.radius }, ...aprons], flats);
   // Paving and kerb alike, so neither comes up through the other or the grass.
@@ -605,6 +657,7 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   // The lawn a hand's breadth under them is in the shadow map, and does for both.
   for (const mesh of [surfaceMesh, kerbMesh]) mesh.userData[NOT_IN_SHADOW_MAP] = true;
   dustsKerb(kerbMesh);
+  const stones = kerbStrip(runs);
   // Feet keep it clear at doors, stalls, stations, the gate and bridges; the plaza has only its middle kept so.
   const [, ...busy] = flats;
   snowDriftsOn(surfaceMesh, (x, z) => {
@@ -629,8 +682,12 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   drawnLayers = [drawnLayer(kerbMesh), drawnLayer(surfaceMesh)];
   laid = { surface, surfaceOwners, kerb, kerbOwners, kerbMesh, surfaceMesh, rise: camber.rise };
 
-  return { kerb: kerbMesh, surface: surfaceMesh, underfoot: underfootOf(surfaceMesh.geometry, kerbMesh.geometry, camber) };
+  return { kerb: kerbMesh, surface: surfaceMesh, stones, runs, underfoot: underfootOf(surfaceMesh.geometry, kerbMesh.geometry, camber, runs) };
 }
+
+/** A layer's triangles in plan. */
+const planOf = (layer: GeometryBuilder): [[number, number], [number, number], [number, number]][] =>
+  Array.from({ length: layer.triangleCount }, (_, t) => layer.triangleAt(t).map((i) => layer.planAt(i)) as [[number, number], [number, number], [number, number]]);
 
 /** Says where the paths lie, to whoever asks `world/paving.ts`. */
 function publishPaths(): void {

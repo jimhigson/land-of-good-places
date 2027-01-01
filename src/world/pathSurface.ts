@@ -39,7 +39,7 @@ export function pathKerbMaterial(overgrown = false): MeshToonMaterial {
 }
 
 /** A black line down a path's side, but not where blades of grass lean over it: the line would run straight through them. */
-const linedPath = (material: MeshToonMaterial): MeshToonMaterial => withoutInk(material, 'ground');
+export const linedPath = (material: MeshToonMaterial): MeshToonMaterial => withoutInk(material, 'ground');
 
 /** Narrower than this in plan, metres, a triangle is a hairline nobody can see — see `GeometryBuilder.triangle`. */
 const SLIVER_WIDTH = 1e-3;
@@ -150,6 +150,15 @@ export class GeometryBuilder {
     if (longest === 0 || twiceArea / longest < SLIVER_WIDTH) return;
     if (standsOnEdge(this.positions, a, b, c)) return;
     this.indices.push(a, b, c);
+  }
+
+  /** Leaves out every triangle `wanted` says no to. Returns which are left, by the numbers they had. */
+  keep(wanted: (triangle: number) => boolean): number[] {
+    const kept = Array.from({ length: this.triangleCount }, (_, t) => t).filter(wanted);
+    const index = kept.flatMap((t) => this.triangleAt(t));
+    this.indices.length = 0;
+    for (const vertex of index) this.indices.push(vertex);
+    return kept;
   }
 
   /**
