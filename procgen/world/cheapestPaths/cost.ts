@@ -2,7 +2,15 @@
  * **The set of paths that costs least** (Jim, 1 Jan 2027: "maximum efficiency,
  * i.e. compromise between number of paths and walk time").
  *
- *   total = pathCost x metres of path x its direction + seconds walked, over every pair of places
+ *   total = material + congestion + walking, where
+ *   material   = pathCost x metres of path x its direction x its width / 2.6
+ *   congestion = walks along it x metres / its width, by `busy`
+ *   walking    = over every pair of places, seconds ^ longWalks, a minute counting as a minute
+ *
+ * A long walk costs more than its share, so nowhere is left far from everywhere
+ * (Jim, 1 Jan 2027). A path is as wide as makes material and congestion least
+ * together: by the square root of who walks it, so main ways come out wide and
+ * branches narrow, and one wide path is cheaper than two narrow ones beside it.
  *
  * Its direction: 1 along x or z, `diagonalCost` at 45 degrees, rising smoothly between.
  * Paths are lines between knots. Small changes are tried (take one up, lay one,
@@ -32,6 +40,44 @@ export const slant = (a: Spot, b: Spot, diagonalCost: number): number => {
 const WEDGE = Math.cos((29 * Math.PI) / 180);
 const WEDGE_COSTS = 250;
 
+/** A piece shorter than this between two bends or junctions looks like a mistake: what each counts against a set while it is chosen (not in its total). */
+const SCRAP = 4;
+const SCRAP_COSTS = 40;
+
+/** What a layout is judged by. */
+export interface Costs {
+  /** A metre of path of the usual width, in seconds of walking. */
+  readonly pathCost: number;
+  /** How much dearer a metre is at 45 degrees. */
+  readonly diagonalCost: number;
+  /** The power of a walk's time: 1 counts every second alike, 2 makes a walk twice as long cost four times as much. */
+  readonly longWalks: number;
+  /** Walks along a path, of all there are, for which the usual width is best. Fewer: wider paths. */
+  readonly busy: number;
+}
+/** The usual width, and the least and the most a path may have: two children pass on the least. */
+export const USUAL = 2.6;
+export const LEAST = 2;
+export const MOST = 5;
+/** The walk that costs just its own seconds, whatever the power. */
+const MINUTE = 60;
+/** What a walk of so many metres costs, as metres. */
+export const walkCosts = (metres: number, { longWalks }: Costs): number => (longWalks === 1 ? metres : metres * (metres / SPEED / MINUTE) ** (longWalks - 1));
+/** The width that costs least for so many walks. */
+export const widthFor = (walks: number, { busy }: Costs): number => Math.min(MOST, Math.max(LEAST, USUAL * Math.sqrt(walks / busy)));
+/** What a metre of path costs, along x or z, with so many walks along it. */
+const metreCosts = (walks: number, direction: number, costs: Costs): number => {
+  const width = widthFor(walks, costs);
+  return costs.pathCost * ((direction * width) / USUAL + (walks / costs.busy) * (USUAL / width));
+};
+
+/**
+ * What a bridge with no path on to one of its ends costs, and three times that for one not walked at all: more than
+ * any walk saves, so every bridge is kept (Jim, 1 January 2027: *"we want to keep the bridges"*).
+ */
+export const LOOSE_COSTS = 5_000;
+export const NO_BRIDGE = 3;
+
 const SAMPLE = 5;
 /** How far over grass a walker looks for the next paving; to and from a place, as far as she likes. */
 const LOOK = 32;
@@ -44,7 +90,7 @@ interface Knot { readonly at: Spot; readonly stays: boolean }
 interface Link { readonly a: number; readonly b: number; readonly old: boolean }
 /** A set of paths. The places come first, then the plaza's rim, then the ends of the railway crossings; they are always there. */
 export interface Net { readonly knots: readonly Knot[]; readonly links: readonly Link[] }
-export interface Scored { readonly total: number; readonly rank: number; readonly wedges: number; readonly metres: number; readonly seconds: number; readonly net: Net; readonly flow: readonly number[]; readonly points: readonly Spot[]; readonly owner: readonly number[]; readonly dist: Float32Array }
+export interface Scored { /** Ends of bridges no path comes to. */ readonly loose: number; readonly total: number; readonly rank: number; readonly wedges: number; readonly metres: number; readonly seconds: number; readonly net: Net; readonly flow: readonly number[]; readonly points: readonly Spot[]; readonly owner: readonly number[]; readonly dist: Float32Array }
 
 /** Points round the plaza, then round the ring road outside it. Jim, 1 Jan 2027: "reserve the two circles around the fountain as non-removable fixtures". */
 const ROUND = 24;
@@ -64,6 +110,7 @@ export class Costing {
   readonly crossing = new Set<string>();
   readonly ground: Ground;
   readonly places: readonly Place[];
+  readonly costs: Costs;
   readonly pathCost: number;
   readonly diagonalCost: number;
   readonly pairs: number;
@@ -71,12 +118,13 @@ export class Costing {
   readonly mayEnd: number;
   /** Places that stand where a path has no room. */
   private readonly hemmedIn: readonly Spot[];
-  constructor(ground: Ground, places: readonly Place[], crossings: readonly PathEdge[], pathCost: number, diagonalCost: number) {
+  constructor(ground: Ground, places: readonly Place[], crossings: readonly PathEdge[], costs: Costs) {
     this.ground = ground;
     this.hemmedIn = places.filter(({ x, z }) => ground.tight[ground.cellOf(x, z)]).map(({ x, z }): Spot => [x, z]);
     this.places = places;
-    this.pathCost = pathCost;
-    this.diagonalCost = diagonalCost;
+    this.costs = costs;
+    this.pathCost = costs.pathCost;
+    this.diagonalCost = costs.diagonalCost;
     this.pairs = (places.length * (places.length - 1)) / 2;
     const cells = ground.side ** 2;
     // The lowest floor of each square; Infinity where nobody stands.
@@ -221,6 +269,22 @@ export class Costing {
   bare(): Net { return { knots: this.fixed, links: [] }; }
 
   isCrossing(a: number, b: number): boolean { return this.crossing.has(`${Math.min(a, b)},${Math.max(a, b)}`); }
+  /** The ends of this bridge that no paving joins to a place or the fountain's round, but over the bridge itself. */
+  looseEnds(net: Net, bridge: string): number[] {
+    const beside = net.knots.map(() => [] as number[]);
+    for (const { a, b } of net.links) if (`${Math.min(a, b)},${Math.max(a, b)}` !== bridge) { beside[a]!.push(b); beside[b]!.push(a); }
+    return bridge.split(',').map(Number).filter((end) => {
+      const seen = new Set([end]);
+      for (const k of seen) { if (k < this.mayEnd || onRing(net.knots[k]!.at)) return false; for (const m of beside[k]!) seen.add(m); }
+      return true;
+    });
+  }
+  private looseOf(net: Net): number {
+    const there = new Set(net.links.map(({ a, b }) => `${Math.min(a, b)},${Math.max(a, b)}`));
+    let n = 0;
+    for (const bridge of this.crossing) n += there.has(bridge) ? this.looseEnds(net, bridge).length : NO_BRIDGE;
+    return n;
+  }
   private wedgesOf(net: Net): number {
     const ways = net.knots.map(() => [] as Spot[]);
     for (const { a, b } of net.links) {
@@ -243,12 +307,10 @@ export class Costing {
     const [from, to, metresTo]: [number[], number[], number[]] = [[], [], []];
     const join = (a: number, b: number, c: number): void => { from.push(a); to.push(b); metresTo.push(c); };
     let metres = 0;
-    let charged = 0;
     net.links.forEach(({ a, b }, l) => {
       const [p, q] = [points[a]!, points[b]!];
       const long = far(p, q);
       metres += long;
-      charged += long * (this.isCrossing(a, b) ? 1 : slant(p, q, this.diagonalCost));
       const n = Math.max(1, Math.round(long / SAMPLE));
       let was = a;
       for (let i = 1; i < n; i += 1) {
@@ -294,6 +356,7 @@ export class Costing {
     const use = new Map<number, number>();
     const flow = net.links.map(() => 0);
     let cost = 0;
+    let walked = 0;
     const back = new Int32Array(N);
     const shut = new Uint8Array(N);
     // The nearest point not yet done is on top; `where` is each point's place in the heap.
@@ -351,16 +414,28 @@ export class Costing {
         if (u >= P) for (let t = 0; t < P; t += 1) if (!shut[t]) { const c = best + lawn[t * N + u]!; if (c < d[t]! - 1e-4) nearer(t, c, u); }
       }
       for (let t = s + 1; t < P; t += 1) {
-        cost += d[t]!;
+        walked += d[t]!;
+        cost += walkCosts(d[t]!, this.costs);
         for (let k = t; k !== s && k >= 0; k = back[k]!) { const b = back[k]!; const l = owner[k]! >= 0 ? owner[k]! : owner[b]! >= 0 ? owner[b]! : -1; if (l >= 0 && (b >= 0)) use.set(l, (use.get(l) ?? 0) + 1); else if (b >= 0) { const e = net.links.findIndex((x) => (x.a === k && x.b === b) || (x.a === b && x.b === k)); if (e >= 0) flow[e] = flow[e]! + 1; } }
       }
     }
     // Used points of a link, over how many there are, is walks along it.
     net.links.forEach((l, i) => { const n = Math.max(1, Math.round(far(points[l.a]!, points[l.b]!) / SAMPLE)); flow[i] = Math.max(flow[i]!, (use.get(i) ?? 0) / n); });
-    const seconds = cost / SPEED;
-    const total = this.pathCost * charged + seconds;
+    const seconds = walked / SPEED;
+    let laid = 0;
+    let scraps = 0;
+    net.links.forEach(({ a, b }, i) => {
+      const [p, q] = [points[a]!, points[b]!];
+      const long = far(p, q);
+      const crossing = this.isCrossing(a, b);
+      laid += long * metreCosts(flow[i]!, crossing ? 1 : slant(p, q, this.diagonalCost), this.costs);
+      // One end at least is where the search put it: the last steps to a place are as short as they are.
+      if (!crossing && long < SCRAP && Math.max(a, b) >= this.fixed.length && Math.min(a, b) >= P) scraps += 1;
+    });
+    const total = laid + cost / SPEED;
     const wedges = this.wedgesOf(net);
-    return { total, rank: total + wedges * WEDGE_COSTS, wedges, metres, seconds, net, flow, points, owner, dist };
+    const loose = this.looseOf(net);
+    return { total, loose, rank: total + wedges * WEDGE_COSTS + scraps * SCRAP_COSTS + loose * LOOSE_COSTS, wedges, metres, seconds, net, flow, points, owner, dist };
   }
   /** Metres over open ground from a place. */
   toPlace(t: number, p: Spot): number {
@@ -433,6 +508,26 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     if (s.rank < now.rank - (1 - give)) { now = s; return true; }
     return false;
   };
+  /** Every bridge in, and a way on from each end of it to the nearest paving there is room to reach. */
+  const joinBridges = (): void => {
+    for (const bridge of costing.crossing) {
+      const [a, b] = bridge.split(',').map(Number) as [number, number];
+      if (!now.net.links.some((l) => Math.min(l.a, l.b) === a && Math.max(l.a, l.b) === b)) now = costing.score({ ...now.net, links: [...now.net.links, { a, b, old: false }] });
+      for (const end of costing.looseEnds(now.net, bridge)) {
+        const { knots, links } = now.net;
+        const at = knots[end]!.at;
+        const used = new Set(links.flatMap((l) => [l.a, l.b]));
+        const near = knots.map((_, i) => i).filter((i) => i !== a && i !== b && (used.has(i) || i < costing.mayEnd)).sort((i, j) => far(knots[i]!.at, at) - far(knots[j]!.at, at)).slice(0, 24);
+        for (const to of near) {
+          const way = costing.bent(at, knots[to]!.at);
+          if (!way) continue;
+          const more = [...knots];
+          const ids = [end, ...way.slice(1, -1).map((p) => more.push({ at: p, stays: false }) - 1), to];
+          if (attempt({ knots: more, links: [...links, ...ids.slice(1).map((k, i) => ({ a: ids[i]!, b: k, old: false }))] })) break;
+        }
+      }
+    }
+  };
   /** The links a net would have with this line laid, cutting whatever links it starts or ends along. */
   const withLine = (of: Scored, a: number, b: number, bends: readonly Spot[] = []): Net => {
     const knots = [...of.net.knots];
@@ -469,8 +564,9 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
         const [near, other] = sa < sb ? [sa, b] : [sb, a];
         if (Math.abs(sa - sb) <= long) continue;
         for (let t = s + 1; t < P; t += 1) {
-          const save = of.dist[s * N + t]! - near - long - of.dist[t * N + other]!;
-          if (save > 0) gain += save;
+          const was = of.dist[s * N + t]!;
+          const now = near + long + of.dist[t * N + other]!;
+          if (now < was) gain += walkCosts(was, costing.costs) - walkCosts(now, costing.costs);
         }
       }
       if (gain > 0) out.push({ a, b, gain });
@@ -677,6 +773,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     }
     return false;
   };
+  if (now.loose > 0) joinBridges();
   let done = false;
   let pass = 0;
   while (!done && !late()) {
@@ -745,7 +842,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
 }
 
 /** The net as the park's own paths: lines between the knots where more than two meet, each as wide as fits. */
-export function pathsOf(costing: Costing, net: Net, width: (line: readonly Spot[]) => number): PathEdge[] {
+export function pathsOf(costing: Costing, { net, flow }: Scored, width: (line: readonly Spot[], walks: number) => number): PathEdge[] {
   const at = net.knots.map(() => [] as number[]);
   net.links.forEach((l, i) => { at[l.a]!.push(i); at[l.b]!.push(i); });
   const ends = (k: number): boolean => at[k]!.length !== 2 || k < costing.fixed.length;
@@ -754,8 +851,10 @@ export function pathsOf(costing: Costing, net: Net, width: (line: readonly Spot[
   const walk = (k0: number, l0: number): void => {
     const line: Spot[] = [net.knots[k0]!.at];
     let [k, l] = [k0, l0];
+    let walks = 0;
     for (;;) {
       done.add(l);
+      walks = Math.max(walks, flow[l]!);
       const link = net.links[l]!;
       k = link.a === k ? link.b : link.a;
       line.push(net.knots[k]!.at);
@@ -763,7 +862,7 @@ export function pathsOf(costing: Costing, net: Net, width: (line: readonly Spot[
       l = at[k]!.find((x) => x !== l)!;
       if (done.has(l)) break;
     }
-    out.push(pathOf(`path-${out.length}`, line, width(line)));
+    out.push(pathOf(`path-${out.length}`, line, width(line, walks)));
   };
   net.knots.forEach((_, k) => { if (ends(k)) for (const l of at[k]!) if (!done.has(l)) walk(k, l); });
   net.links.forEach((l, i) => { if (!done.has(i)) walk(l.a, i); });

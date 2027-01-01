@@ -20,23 +20,26 @@
  * The two circles round the fountain are always there ("reserve the two circles
  * around the fountain as non-removable fixtures"), and so are the last steps to
  * each door, counter and platform (`arrivals.ts`). The railway is crossed by its
- * bridges alone. No clock decides anything: the same seed is the same park.
+ * bridges alone, and every one of them is kept, with a path on from both its ends
+ * ("we want to keep the bridges"). No clock decides anything: the same seed is the same park.
  */
 import { MAIN_LOOP_WIDTH } from '../../../src/core/constants';
 import { RING_RADIUS } from '../../../src/world/parkLayout';
 import { PLAZA, type PathEdge, type PathGraph, type RouteDefinition } from '../../../src/world/paths';
 import { arrivals } from './arrivals';
-import { Costing, improve, netOf, pathsOf, paysAt, type Net } from './cost';
-import { NARROW_WIDTH, PATH_WIDTH, bridges, groundFor, type Refused } from './ground';
+import { Costing, LEAST, LOOSE_COSTS, USUAL, improve, netOf, pathsOf, paysAt, widthFor, type Costs, type Net } from './cost';
+import { bridges, groundFor, type Refused } from './ground';
 import { along, far, lengthOf, lineOf, straightened, type Spot } from './lines';
 import { chooseLawns } from './lawns';
-import { Scorer, along2, anneal, candidates, netFrom } from './network';
+import { Scorer, along2, anneal, candidates, netFrom, withBridges } from './network';
 import { hotLines, settle } from './walks';
 
 /** What a metre of path costs, in seconds of somebody's walking. */
 export const PATH_COST = 2;
 /** What a path at 45 degrees costs, to one along x or z: a mild preference, "not banning diagonal, but discouraging them". */
 export const DIAGONAL_COST = 1.6;
+/** What a park's paths are judged by. */
+export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 40 };
 /** The heat, in walks, at which grass is half way to being as easy to walk on as paving. */
 const PULL = 40;
 /** Changes tried from each start, and in tidying. */
@@ -61,7 +64,7 @@ export interface CheapestPaths { readonly net: Net; readonly graph: PathGraph; r
  * `before`: what was chosen last time, where only a spot has been shut since:
  * what of it still has room is where the small changes start.
  */
-export function* cheapestPaths(refused: readonly Refused[], before: Net | null = null, say: (s: string) => void = () => {}): Generator<number, CheapestPaths | { readonly unreached: string; readonly x: number; readonly z: number }, void> {
+export function* cheapestPaths(refused: readonly Refused[], before: Net | null = null, say: (s: string) => void = () => {}, costs: Costs = COSTS): Generator<number, CheapestPaths | { readonly unreached: string; readonly x: number; readonly z: number }, void> {
   let step = 0;
   const ring = ringRoad();
   const lawns = chooseLawns();
@@ -70,11 +73,11 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
   const crossings = bridges();
   const ground = groundFor(places, lawns, refused);
   yield (step += 1);
-  const costing = new Costing(ground, places, crossings, PATH_COST, DIAGONAL_COST);
+  const costing = new Costing(ground, places, crossings, costs);
   let start: Net;
   if (before) start = { ...before, links: before.links.filter((l) => far(before.knots[l.a]!.at, before.knots[l.b]!.at) < 0.5 || costing.fits(before, l.a, l.b)) };
   else {
-    const heat = settle(ground, PULL, DIAGONAL_COST, say);
+    const heat = settle(ground, PULL, costs.diagonalCost, say);
     yield (step += 1);
     const hot = ([[heat.last, 6], [heat.last, 20], [heat.first, 25]] as const)
       .flatMap(([of, cut]) => hotLines(ground, of, cut, places))
@@ -84,23 +87,42 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
     const alone = graph.alone[0];
     if (alone) return { unreached: alone.id, x: alone.x, z: alone.z };
     yield (step += 1);
-    const scorer = new Scorer(graph, PATH_COST);
+    const scorer = new Scorer(graph, costs);
     const E = graph.a.length;
     const starts: [string, Uint8Array][] = [
       ['nothing', new Uint8Array(E)],
       ['everything', new Uint8Array(E).fill(1)],
-      ['the heat', along2(graph, hotLines(ground, heat.last, paysAt(PATH_COST), places), 2)],
+      ['the heat', along2(graph, hotLines(ground, heat.last, paysAt(costs.pathCost), places), 2)],
     ];
     let chosen: ReturnType<typeof anneal> | null = null;
     for (const [i, [name, set]] of starts.entries()) {
-      const found = anneal(scorer, name, set, 101 + i, TRIES, say);
+      const found = anneal(scorer, name, withBridges(graph, set), 101 + i, TRIES, say);
       if (!chosen || found.rank < chosen.rank) chosen = found;
       yield (step += 1);
     }
     start = netFrom(costing, graph, chosen!.paved);
   }
   const { best } = improve(costing, start, before ? AGAIN_TRIES : TIDY_TRIES, say);
-  const laid = pathsOf(costing, best.net, (line) => (along(line, 0.5).every(([x, z]) => ground.wide(x, z)) ? PATH_WIDTH : NARROW_WIDTH));
+  if (best.loose > 0) {
+    const i = [...costing.crossing].findIndex((bridge) => !best.net.links.some(({ a, b }) => `${Math.min(a, b)},${Math.max(a, b)}` === bridge) || costing.looseEnds(best.net, bridge).length > 0);
+    const [x, z] = crossings[i]!.route.points[1]!;
+    return { unreached: `bridge-${i}`, x, z };
+  }
+  const laid = pathsOf(costing, best, (line, walks) => {
+    // As wide as is best for who walks it, in steps of 20 cm, or as there is room for.
+    for (let width = Math.round(widthFor(walks, costs) * 5) / 5; width > LEAST; width -= 0.2) {
+      const more = Math.max(0, width - USUAL) / 2;
+      const fits = line.every((p, i) => {
+        if (i === 0) return true;
+        const o = line[i - 1]!;
+        const long = far(o, p) || 1;
+        const [nx, nz] = [(-(p[1] - o[1]) / long) * more, ((p[0] - o[0]) / long) * more];
+        return along([o, p], 0.5).every(([x, z]) => ground.wide(x, z) && (more === 0 || (ground.wide(x + nx, z + nz) && ground.wide(x - nx, z - nz))));
+      });
+      if (fits) return Math.round(width * 10) / 10;
+    }
+    return LEAST;
+  });
   // One that ends on the plaza is how the plaza is reached.
   const named = laid.map((edge): PathEdge => {
     const line = lineOf(edge.route);
@@ -125,9 +147,10 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
  */
 export function worthOfPaths(graph: PathGraph): { readonly paths: readonly { readonly name: string; readonly worth: number; readonly metres: number }[]; readonly useless: number | null } {
   const places = [...arrivals([]).places, ...graph.nodes.filter(({ kind }) => kind === 'lawn').map(({ id, x, z }) => ({ id, x, z }))];
-  const costing = new Costing(groundFor(places, [], []), places, bridges(), PATH_COST, DIAGONAL_COST);
+  const costing = new Costing(groundFor(places, [], []), places, bridges(), COSTS);
   const chosen = graph.edges.filter(({ paved, route }) => paved && /^path-\d+$/.test(route.name)).map(({ route }) => ({ name: route.name, line: route.points.map(([x, z]): Spot => [x, z]) }));
-  const total = (lines: readonly (readonly Spot[])[]): number => costing.score(netOf(costing, lines, true, 0.6, () => {})).total;
+  // A bridge's own way on is worth the bridge.
+  const total = (lines: readonly (readonly Spot[])[]): number => { const s = costing.score(netOf(costing, lines, true, 0.6, () => {})); return s.total + s.loose * LOOSE_COSTS; };
   const all = chosen.map(({ line }) => line);
   const now = total(all);
   const paths = chosen.map(({ name, line }, i) => ({ name, worth: total(all.filter((_, k) => k !== i)) - now, metres: lengthOf(line) }));

@@ -17,15 +17,16 @@ import { DECK_HALF_LENGTH } from '../../../src/world/train/bridgeFootprint';
 import { CROSSING_SITES } from '../../../src/world/train/crossingPlan';
 import { archFootMarginFor, distanceToPlotEdge, railCorridorAt, stoneZoneHalf } from '../pathGround';
 import { distanceToLowChute, lowChuteSegments } from '../slide/lowChute';
+import { LEAST, USUAL } from './cost';
 import type { Lawn } from './lawns';
 import { far, pathOf, type Place, type Spot } from './lines';
 import type { Ground } from './walks';
 import type { PathEdge } from '../../../src/world/paths';
 
-/** Every path's width but the walk in from the gate's, and the way to the castle. */
-export const PATH_WIDTH = 2.6;
-/** …and where that has no room. */
-export const NARROW_WIDTH = 2;
+/** The usual width, which the last steps to a place have: what lies between is as wide as it is busy (`cost.ts`). */
+export const PATH_WIDTH = USUAL;
+/** …and the least. */
+const NARROW_WIDTH = LEAST;
 /** From a path's middle to the outside of its kerb. */
 const reachOf = (width: number): number => width / 2 + PATH_KERB_OVERHANG;
 const REACH = reachOf(PATH_WIDTH);

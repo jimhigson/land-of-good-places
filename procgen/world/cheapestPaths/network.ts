@@ -7,7 +7,7 @@
  */
 import { PLAZA } from '../../../src/world/paths';
 import { far, lengthOf, type Place, type Spot } from './lines';
-import { GRASS, RIM, SPEED, onRing, ringPoints, roundRing, slant, type Costing, type Net } from './cost';
+import { GRASS, LOOSE_COSTS, NO_BRIDGE, RIM, SPEED, onRing, ringPoints, roundRing, slant, walkCosts, type Costing, type Costs, type Net } from './cost';
 
 /** Lines of the grid of doors nearer than this are one; a door keeps its own way on to it. */
 const ONE_LINE = 3;
@@ -38,6 +38,10 @@ export interface Graph {
   readonly wedges: readonly (readonly number[])[];
   /** Places none of them leads to. */
   readonly alone: readonly Place[];
+  /** The stretch over each bridge. */
+  readonly bridges: readonly number[];
+  /** Where paving may end: a place, or the fountain's round. */
+  readonly mayEnd: readonly boolean[];
 }
 
 const onAxis = (p: Spot, q: Spot): boolean => Math.min(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])) < 0.02;
@@ -197,7 +201,8 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   // Ends that lead nowhere go, and two stretches with nothing between them are one.
   const rim = (k: number): boolean => Math.abs(far(spots[k]!, [PLAZA.x, PLAZA.z]) - R) < 0.1;
   const ringKnots = new Set(ringOf.flat());
-  const stays = (k: number): boolean => k < P || rim(k) || ringKnots.has(k);
+  const feet = new Set(crossings.flat().map((p) => node(p)));
+  const stays = (k: number): boolean => k < P || rim(k) || ringKnots.has(k) || feet.has(k);
   for (let again = true; again; ) {
     again = false;
     const by = new Map<number, typeof edges>();
@@ -261,7 +266,15 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   edges.forEach((_, i) => { at2[a[i]!]!.push(i); at2[b[i]!]!.push(i); });
   const out = (i: number, k: number): Spot => { const l = edges[i]!.line; const [p, q] = a[i] === k ? [l[0]!, l[1]!] : [l[l.length - 1]!, l[l.length - 2]!]; const d = far(p, q) || 1; return [(q[0] - p[0]) / d, (q[1] - p[1]) / d]; };
   at2.forEach((list, k) => { for (const i of list) for (const j of list) if (i !== j) { const [u, v] = [out(i, k), out(j, k)]; if (u[0] * v[0] + u[1] * v[1] > Math.cos((29 * Math.PI) / 180)) wedges[i]!.push(j); } });
-  const laidOut = { spots: kept, places: P, a, b, long: Float64Array.from(edges, (e) => lengthOf(e.line)), lay: Float64Array.from(edges, (e) => paid(e.line)), lines: edges.map((e) => e.line), always, lawn, wedges };
+  const bridges = crossings.map(([p, q]) => {
+    const [i, j] = [to.get(node(p)), to.get(node(q))];
+    const e = edges.findIndex((_, n) => (a[n] === i && b[n] === j) || (a[n] === j && b[n] === i));
+    if (e < 0) throw new Error(`cheapest paths: the bridge at ${p.map((v) => v.toFixed(1))} is not among the stretches`);
+    return e;
+  });
+  const mayEnd = kept.map((_, i) => i < P || isRim[i]!);
+  for (const k of ringKnots) mayEnd[to.get(k)!] = true;
+  const laidOut = { bridges, mayEnd, spots: kept, places: P, a, b, long: Float64Array.from(edges, (e) => lengthOf(e.line)), lay: Float64Array.from(edges, (e) => paid(e.line)), lines: edges.map((e) => e.line), always, lawn, wedges };
   const lone = costing.places.filter((_, i) => at2[i]!.length === 0);
   const reach = new Set([0]);
   const inPlazaRing = new Map<number, number[]>();
@@ -271,6 +284,33 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   for (const k of reach) { for (const i of at2[k]!) { reach.add(a[i]!); reach.add(b[i]!); } for (const r of inPlazaRing.get(k) ?? []) reach.add(r); }
   say(`${edges.length} candidate stretches between ${N} junctions and places (${gridCount} pieces of the grid of doors, ${lines.length} other lines), ${always.length} cuts over grass; ${lone.length ? `no candidate reaches ${lone.map((p) => p.id).join(', ')}` : 'every place has one'}; ${costing.places.filter((_, i) => !reach.has(i)).map((p) => p.id).join(', ') || 'none'} cut off from the gate`);
   return { ...laidOut, alone: costing.places.filter((_, i) => at2[i]!.length === 0 || !reach.has(i)) };
+}
+
+/** These stretches, and every bridge with the cheapest way on from each end of it. */
+export function withBridges(graph: Graph, set: Uint8Array): Uint8Array {
+  const paved = set.slice();
+  const at: number[][] = graph.spots.map(() => []);
+  graph.a.forEach((k, e) => { at[k]!.push(e); at[graph.b[e]!]!.push(e); });
+  for (const e of graph.bridges) paved[e] = 1;
+  for (const bridge of graph.bridges) for (const end of [graph.a[bridge]!, graph.b[bridge]!]) {
+    const d = new Map([[end, 0]]);
+    const by = new Map<number, number>();
+    const shut = new Set<number>();
+    for (;;) {
+      let k = -1;
+      for (const [i, c] of d) if (!shut.has(i) && (k < 0 || c < d.get(k)!)) k = i;
+      if (k < 0) break;
+      if (graph.mayEnd[k]) { while (k !== end) { const e = by.get(k)!; paved[e] = 1; k = graph.a[e] === k ? graph.b[e]! : graph.a[e]!; } break; }
+      shut.add(k);
+      for (const e of at[k]!) {
+        if (e === bridge) continue;
+        const to = graph.a[e] === k ? graph.b[e]! : graph.a[e]!;
+        const c = d.get(k)! + (paved[e] ? 0 : graph.lay[e]!);
+        if (c < (d.get(to) ?? Infinity)) { d.set(to, c); by.set(to, e); }
+      }
+    }
+  }
+  return paved;
 }
 
 /** The same numbers every time. */
@@ -284,6 +324,7 @@ const WEDGE_COSTS = 250;
 /** Scores sets of paved stretches, changing only the walks a change can touch. */
 export class Scorer {
   readonly graph: Graph;
+  readonly costs: Costs;
   readonly pathCost: number;
   readonly paved: Uint8Array;
   readonly E: number;
@@ -302,9 +343,10 @@ export class Scorer {
   private lay = 0;
   wedges = 0;
   scores = 0;
-  constructor(graph: Graph, pathCost: number) {
+  constructor(graph: Graph, costs: Costs) {
     this.graph = graph;
-    this.pathCost = pathCost;
+    this.costs = costs;
+    this.pathCost = costs.pathCost;
     this.E = graph.a.length;
     this.N = graph.spots.length;
     this.P = graph.places;
@@ -401,14 +443,28 @@ export class Scorer {
       let best = d[t]!;
       const near = this.lawnNear[t]!;
       for (let n = 0; n < near.length; n += 1) { const i = near[n]!; const c = d[i]! + lawn[t * N + i]!; if (c < best) best = c; }
-      sum += best;
+      sum += walkCosts(best, this.costs);
     }
     this.sum[s] = sum;
   }
   private all(): void { for (let s = 0; s < this.P; s += 1) this.search(s); }
   /** Seconds in all: laying and walking. */
   get total(): number { let w = 0; for (let s = 0; s < this.P; s += 1) w += this.sum[s]!; return this.pathCost * this.lay + w / SPEED; }
-  get rank(): number { return this.total + this.wedges * WEDGE_COSTS; }
+  get rank(): number { return this.total + this.wedges * WEDGE_COSTS + this.loose * LOOSE_COSTS; }
+  /** Ends of bridges that no paving joins to anywhere, but over the bridge itself. */
+  get loose(): number {
+    let n = 0;
+    for (const e of this.graph.bridges) n += this.paved[e] ? [this.graph.a[e]!, this.graph.b[e]!].filter((end) => !this.joined(end, e)).length : NO_BRIDGE;
+    return n;
+  }
+  private joined(end: number, bridge: number): boolean {
+    const seen = new Set([end]);
+    for (const k of seen) {
+      if (this.graph.mayEnd[k]) return true;
+      for (let i = this.first[k]!; i < this.first[k + 1]!; i += 1) { const e = this.arcEdge[i]!; if (e >= 0 && e !== bridge && this.paved[e]) seen.add(this.arcTo[i]!); }
+    }
+    return false;
+  }
   get metres(): number { let n = 0; for (let e = 0; e < this.E; e += 1) if (this.paved[e]) n += this.graph.long[e]!; return n; }
   set(paved: ArrayLike<number>): void {
     this.lay = 0;
@@ -605,107 +661,6 @@ export function anneal(scorer: Scorer, name: string, start: ArrayLike<number>, s
   return { name, paved: best.paved, total: best.total, rank: best.rank };
 }
 
-/**
- * **A total no choice of these stretches can beat.** Each pair of places is given
- * a share of every stretch's laying cost to pay in walking, no more in all than
- * laying it costs; each pair's cheapest way at those prices, added up, is then
- * less than any set of paths can cost. The shares are improved step by step.
- */
-export function lowerBound(graph: Graph, pathCost: number, paved: Uint8Array, upper: number, steps: number, say: (s: string) => void): number {
-  const { a, b, long, lay, always, lawn, places: P } = graph;
-  const N = graph.spots.length;
-  const E = a.length;
-  const K = (P * (P - 1)) / 2;
-  // In metres of paving walked, as the walks are.
-  const F = Float64Array.from(lay, (l) => l * pathCost * SPEED);
-  const top = upper * SPEED;
-  const arcs: [number, number, number][][] = graph.spots.map(() => []);
-  for (let e = 0; e < E; e += 1) { arcs[a[e]!]!.push([b[e]!, e, long[e]!]); arcs[b[e]!]!.push([a[e]!, e, long[e]!]); }
-  for (const g of always) { arcs[g.a]!.push([g.b, -1, g.cost]); arcs[g.b]!.push([g.a, -1, g.cost]); }
-  const first = new Int32Array(N + 1);
-  arcs.forEach((l, i) => { first[i + 1] = first[i]! + l.length; });
-  const flat = arcs.flat();
-  const arcTo = Int32Array.from(flat, (x) => x[0]);
-  const arcEdge = Int32Array.from(flat, (x) => x[1]);
-  const arcLong = Float64Array.from(flat, (x) => x[2]);
-  const from = new Int32Array(flat.length);
-  for (let i = 0; i < N; i += 1) from.fill(i, first[i], first[i + 1]);
-  const nears = Array.from({ length: P }, (_, p) => Int32Array.from(graph.spots.map((_s, i) => i).filter((i) => i !== p && lawn[p * N + i]! < Infinity)));
-  const w = new Float32Array(K * E);
-  const use = new Uint8Array(K * E);
-  const d = new Float64Array(N);
-  const back = new Int32Array(N);
-  const heapN = new Int32Array(N);
-  const heapAt = new Int32Array(N);
-  const walk = (k: number, s: number, t: number, on: Uint8Array | null): number => {
-    d.fill(Infinity); back.fill(-1); heapAt.fill(-1);
-    let size = 0;
-    const up = (i0: number, node: number): void => { let i = i0; const c = d[node]!; while (i > 0) { const u = (i - 1) >> 1; const m = heapN[u]!; if (d[m]! <= c) break; heapN[i] = m; heapAt[m] = i; i = u; } heapN[i] = node; heapAt[node] = i; };
-    d[s] = 0; up(0, s); size = 1;
-    let most = lawn[s * N + t]!;
-    let last = -1;
-    for (const i of nears[s]!) { const c = lawn[s * N + i]!; if (c < most) { d[i] = c; up(size, i); size += 1; } }
-    while (size > 0) {
-      const node = heapN[0]!;
-      if (d[node]! >= most) break;
-      size -= 1; heapAt[node] = -2;
-      if (size > 0) { const m = heapN[size]!; const c = d[m]!; let i = 0; for (;;) { let q = 2 * i + 1; if (q >= size) break; if (q + 1 < size && d[heapN[q + 1]!]! < d[heapN[q]!]!) q += 1; if (d[heapN[q]!]! >= c) break; heapN[i] = heapN[q]!; heapAt[heapN[i]!] = i; i = q; } heapN[i] = m; heapAt[m] = i; }
-      const at = d[node]!;
-      const end = node === t ? 0 : lawn[t * N + node]!;
-      if (at + end < most) { most = at + end; last = node; }
-      if (node === t) break;
-      for (let q = first[node]!; q < first[node + 1]!; q += 1) {
-        const e = arcEdge[q]!;
-        const l = arcLong[q]!;
-        const c = at + (e < 0 ? l : on ? (on[e] ? l : l * GRASS) : Math.min(l * GRASS, l + w[k * E + e]!));
-        const m = arcTo[q]!;
-        if (c < d[m]! - 1e-9 && c < most) { d[m] = c; back[m] = q; if (heapAt[m] === -1) { up(size, m); size += 1; } else up(heapAt[m]!, m); }
-      }
-    }
-    for (let i = last; i >= 0 && i !== s; ) { const q = back[i]!; if (q < 0) break; const e = arcEdge[q]!; if (e >= 0 && (on ? on[e] : w[k * E + e]! < (GRASS - 1) * long[e]!)) use[k * E + e] = 1; i = from[q]!; }
-    return most;
-  };
-  const pairs: [number, number][] = [];
-  for (let s = 0; s < P; s += 1) for (let t = s + 1; t < P; t += 1) pairs.push([s, t]);
-  // To begin: who walks a path in the best set found shares its cost.
-  pairs.forEach(([s, t], k) => walk(k, s, t, paved));
-  const column = new Float64Array(K);
-  for (let e = 0; e < E; e += 1) { let n = 0; for (let k = 0; k < K; k += 1) n += use[k * E + e]!; for (let k = 0; k < K; k += 1) w[k * E + e] = n ? (use[k * E + e] ? F[e]! / n : 0) : F[e]! / K; }
-  /** Shares no more than the cost in all, none below nothing: the nearest such to these. */
-  const share = (e: number): void => {
-    const cap = (GRASS - 1) * long[e]!;
-    let sum = 0;
-    for (let k = 0; k < K; k += 1) { const v = Math.min(cap, Math.max(0, w[k * E + e]!)); column[k] = v; sum += v; }
-    if (sum > F[e]!) {
-      let [lo, hi] = [0, cap];
-      for (let i = 0; i < 30; i += 1) { const mid = (lo + hi) / 2; let n = 0; for (let k = 0; k < K; k += 1) if (column[k]! > mid) n += column[k]! - mid; if (n > F[e]!) lo = mid; else hi = mid; }
-      for (let k = 0; k < K; k += 1) column[k] = Math.max(0, column[k]! - hi);
-    }
-    for (let k = 0; k < K; k += 1) w[k * E + e] = column[k]!;
-  };
-  for (let e = 0; e < E; e += 1) share(e);
-  let best = 0;
-  let pace = 1;
-  let since = 0;
-  const ahead = new Float32Array(K * E);
-  let bestW = w.slice();
-  for (let n = 0; n < steps; n += 1) {
-    use.fill(0);
-    let total = 0;
-    pairs.forEach(([s, t], k) => { total += walk(k, s, t, null); });
-    if (total > best) { if (total > best * 1.0002) since = 0; best = total; bestW.set(w); } else since += 1;
-    if (since > 12) { pace /= 2; since = 0; w.set(bestW); ahead.fill(0); if (pace < 0.004) break; continue; }
-    // A step along who used what, leaning on the steps before.
-    let size = 0;
-    for (let i = 0; i < ahead.length; i += 1) { const g = use[i]! + 0.7 * ahead[i]!; ahead[i] = g; size += g * g; }
-    const step = (pace * (top - total)) / (size || 1);
-    for (let i = 0; i < w.length; i += 1) if (ahead[i]! > 0.001) w[i] = w[i]! + step * ahead[i]!;
-    for (let e = 0; e < E; e += 1) share(e);
-    if (n % 100 === 0) say(`  bound after ${n}: ${(best / SPEED).toFixed(0)}`);
-  }
-  return best / SPEED;
-}
-
 /** The chosen stretches as a net of knots, for tidying. */
 export function netFrom(costing: Costing, graph: Graph, paved: Uint8Array): Net {
   const knots = [...costing.fixed];
@@ -747,44 +702,4 @@ export function along2(graph: Graph, lines: readonly (readonly Spot[])[], within
     if (pts.every(on)) out[e] = 1;
   });
   return out;
-}
-
-/** Every choice of a small graph, against the search: a check of both. */
-export function smallCase(graph: Graph, pathCost: number, say: (s: string) => void): void {
-  // Six places, and the stretches the cheapest ways between them use, at most fifteen.
-  const whole = new Scorer(graph, pathCost);
-  const count = new Map<number, number>();
-  const near = [...Array(graph.places).keys()].sort((i, j) => far(graph.spots[i]!, [0, 0]) - far(graph.spots[j]!, [0, 0])).slice(0, 6);
-  for (const s of near) for (const t of near) if (s < t) for (const e of whole.way(s, t)) count.set(e, (count.get(e) ?? 0) + 1);
-  whole.set(new Uint8Array(graph.a.length).fill(1));
-  for (const s of near) for (const t of near) if (s < t) for (const e of whole.way(s, t)) count.set(e, (count.get(e) ?? 0) + 1);
-  const edges = [...count].sort((x, y) => y[1] - x[1] || x[0] - y[0]).slice(0, 15).map(([e]) => e);
-  const ids = [...near];
-  for (const e of edges) for (const k of [graph.a[e]!, graph.b[e]!]) if (!ids.includes(k)) ids.push(k);
-  const N = graph.spots.length;
-  const M = ids.length;
-  const lawn = new Float64Array(6 * M);
-  for (let p = 0; p < 6; p += 1) for (let i = 0; i < M; i += 1) lawn[p * M + i] = near[p]! === ids[i]! ? 0 : graph.lawn[near[p]! * N + ids[i]!]!;
-  const small: Graph = {
-    spots: ids.map((i) => graph.spots[i]!), places: 6, a: Int32Array.from(edges, (e) => ids.indexOf(graph.a[e]!)), b: Int32Array.from(edges, (e) => ids.indexOf(graph.b[e]!)),
-    long: Float64Array.from(edges, (e) => graph.long[e]!), lay: Float64Array.from(edges, (e) => graph.lay[e]!), lines: edges.map((e) => graph.lines[e]!),
-    always: graph.always.filter((g) => ids.includes(g.a) && ids.includes(g.b)).map((g) => ({ a: ids.indexOf(g.a), b: ids.indexOf(g.b), cost: g.cost })), lawn, wedges: edges.map(() => []), alone: [],
-  };
-  for (const cost of [pathCost, pathCost / 8, pathCost / 30]) {
-    const S = new Scorer(small, cost);
-    let best = Infinity;
-    let worst = 0;
-    const set = new Uint8Array(edges.length);
-    const fresh = new Scorer(small, cost);
-    for (let n = 0; n < 1 << edges.length; n += 1) {
-      for (let i = 0; i < edges.length; i += 1) set[i] = (n >> i) & 1;
-      fresh.set(set);
-      best = Math.min(best, fresh.total);
-      // And the quick way of changing one at a time must say the same.
-      if (n % 37 === 0) { S.flip([...set].flatMap((v, i) => (v !== S.paved[i] ? [i] : []))); worst = Math.max(worst, Math.abs(S.total - fresh.total)); }
-    }
-    const found = anneal(new Scorer(small, cost), 'small', new Uint8Array(edges.length), 1, 3000, () => {});
-    const bound = lowerBound(small, cost, found.paved, found.total, 800, () => {});
-    say(`small case, 6 places, ${edges.length} stretches, path ${cost.toFixed(2)} a metre: best of all ${1 << edges.length} is ${best.toFixed(2)}, the search finds ${found.total.toFixed(2)} (${[...found.paved].filter(Boolean).length} paved), the bound is ${bound.toFixed(2)}, and the quick score is off by ${worst.toExponential(1)} at most`);
-  }
 }
