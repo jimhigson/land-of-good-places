@@ -270,6 +270,23 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   do [come back]"); if they return he will reproduce in his own Chrome for
   inspection over the Chrome MCP. One clue: the together engineer saw a
   second child at (2, 0) from `/spawn?pos=0,0` not move when `W` was held.
+- [x] 2 Jan: the foundation (`mp/s2-seam`) and all eight area branches
+  (`mp/s2-park`, `-rides`, `-stalls`, `-menus`, `-castle`, `-hotel`,
+  `-houses`, `-touch`) are built, each reviewed by playing it and fixed,
+  all pushed, each with its own handoff and "still player one's" list.
+  `mp/s2-seam` and `mp/s2-park` are merged into the working branch
+  (tsc passes). The other seven conflict with each other.
+- [ ] In flight: workflow `two-player-join-areas` merges those seven onto
+  `mp/s2-join` (from the working branch), then three QA players play the
+  result and one engineer fixes what they confirm. Then merge
+  `mp/s2-join` into the working branch, rebuild Jim's link (port 4874),
+  and give him the consolidated "still player one's" list from
+  `HANDOFF-mp-s2-join.md`. Biggest known gaps before the join: ferris
+  wheel and giant slide for a second child, both children in one vehicle
+  (Rail Race and Skyride are one at a time), the book reader, drawing a
+  T-shirt, wardrobe/dressing up, the Keeb-Kerb cabinet, shop pet-invite
+  scenes.
+- (superseded) The line below describes the run that produced the above.
 - [ ] In flight, one workflow (`two-player-everything-for-both`): a
   foundation on `mp/s2-seam` (actions, outline and chips per player, hints
   by device, every player attached to the park, a half-screen seam for
