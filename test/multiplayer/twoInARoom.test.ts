@@ -171,7 +171,7 @@ beforeAll(async () => {
     };
   };
 
-  const { arcade, penguinHouse, planetarium, library } = world;
+  const { arcade, penguinHouse, planetarium, library, reptileHouse } = world;
   buildings = [
     {
       name: 'the arcade',
@@ -221,6 +221,23 @@ beforeAll(async () => {
       offline: fetching(interiors.LIBRARY_ROOM),
       unfurnish: forget(library, 'room'),
     },
+    {
+      name: 'the Reptile House',
+      root: () => reptileHouse.hallRoot,
+      bands: () => reptileHouse.doorBands() as [PortalBand, PortalBand],
+      update: (context) => reptileHouse.update(context),
+      playerIsInside: () => reptileHouse.playerIsInside,
+      isInside: (player) => reptileHouse.isInside(player),
+      leaveNow: (then, player) => reptileHouse.leaveNow(then, player),
+      releasePlayer: () => reptileHouse.releasePlayer(),
+      // Its hall is four files fetched together: what fails here is the whole of it.
+      offline: (off) => {
+        const house = reptileHouse as unknown as { furnish?: () => Promise<void> };
+        if (off) house.furnish = () => Promise.reject(new Error('offline'));
+        else delete house.furnish;
+      },
+      unfurnish: forget(reptileHouse, 'hall'),
+    },
   ];
 
   // Player one as each building is told of her; player two as the park tells
@@ -229,6 +246,7 @@ beforeAll(async () => {
   penguinHouse.attachPlayer(one);
   planetarium.attachPlayer(one);
   library.attachPlayer(one);
+  reptileHouse.attachPlayer(one);
   // Not aboard the cat bus: what is asked here is the doors, of a child on her own feet.
   const { arrival } = world.entrance;
   if (arrival) arrival.attachSecond = () => {};
@@ -238,7 +256,7 @@ beforeAll(async () => {
 
 describe('two children and a building\'s doors', () => {
   it('has every converted building on the list, each with a way in and a way out', () => {
-    expect(buildings.map((doors) => doors.name)).toEqual(['the arcade', 'the Penguin House', 'the planetarium', 'the library']);
+    expect(buildings.map((doors) => doors.name)).toEqual(['the arcade', 'the Penguin House', 'the planetarium', 'the library', 'the Reptile House']);
     for (const doors of buildings) expect(doors.bands().length, doors.name).toBeGreaterThanOrEqual(2);
   });
 
