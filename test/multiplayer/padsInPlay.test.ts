@@ -14,6 +14,7 @@ import { machine, PAD, press, type FakePad } from '../input/machine';
  * - the name test taken out of "back where it was": "expected -1 to be +0" (and the one above).
  * - `seat.missed` always true: "expected +0 to be -1".
  * - `PadsInPlay` not putting the pause back: "expected true to be false".
+ * - the card kept up over a park carried on from a pause that was on before it (as it was until the review): "expected false to be true".
  */
 afterEach(() => {
   vi.restoreAllMocks();
@@ -285,5 +286,28 @@ describe('the park stops for a controller that went in play', () => {
     g.frame();
     expect(g.page.hidden()).toBe(true);
     expect(g.paused()).toBe(true);
+  });
+
+  it('a park that was already stopped, then carried on by a child’s pause, is not left running under the card', () => {
+    const g = play();
+    g.frame();
+    g.pause(true);
+    g.m.unplug(1);
+    g.frame();
+    expect(g.page.hidden()).toBe(false);
+    // Her pause again, as the game hears it: the park goes on, and so the card goes.
+    g.pause(false);
+    g.frame();
+    expect(g.paused()).toBe(false);
+    expect(g.page.hidden()).toBe(true);
+    // Nothing more is said while it is away, and it is hers when it wakes.
+    g.frame();
+    expect(g.page.hidden()).toBe(true);
+    expect(g.paused()).toBe(false);
+    const back = g.plug(1, 'Pad B');
+    back.axes[0] = 1;
+    g.frame();
+    g.frame();
+    expect(g.two.moveX).toBe(1);
   });
 });

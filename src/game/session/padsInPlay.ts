@@ -71,8 +71,10 @@ export class PadsInPlay {
       this.say(who);
       return;
     }
-    // Somebody's pause carried the park on: without it, then.
-    if (this.stopped && !paused) {
+    // Somebody's pause carried the park on: without it, then. Whoever stopped
+    // it (this, or a pause that was on before the card): the card is never
+    // up over a park that is running.
+    if (!paused) {
       this.without = who;
       this.putAway();
       return;
