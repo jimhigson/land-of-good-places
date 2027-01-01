@@ -5,8 +5,9 @@
 
 .slot-picker--two,
 .select-split {
-  --seat-0: var(--lgp-pink-deep);
-  --seat-1: #3f9be0;
+  /* Each player's own colour (`game/session/playerColours.ts`, put on the page as the cursors are). */
+  --seat-0: var(--player-0, var(--lgp-pink-deep));
+  --seat-1: var(--player-1, #3f9be0);
 }
 
 /* ---- two markers on "Who's playing?" ----------------------------------- */

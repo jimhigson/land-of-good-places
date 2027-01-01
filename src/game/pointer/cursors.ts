@@ -1,5 +1,6 @@
 import { INK, box, dot, iconDrawing, line, shape, tube } from '../../core/icons';
 import { PALETTE } from '../../core/palette';
+import { playerColourCss, sharePlayerColours } from '../session/playerColours';
 import type { CursorKind } from './clickIntent';
 
 /**
@@ -261,9 +262,9 @@ export interface PointerBadge {
   readonly colour: string;
 }
 
-/** Player `index`'s tag (player one is 0): "P1" in the marker's pink, "P2" in its sky. */
+/** Player `index`'s tag (player one is 0): "P1", "P2", each in her own colour (`session/playerColours.ts`). */
 export function playerBadge(index: number): PointerBadge {
-  return { text: `P${index + 1}`, colour: index === 0 ? PINK : SKY };
+  return { text: `P${index + 1}`, colour: playerColourCss(index) };
 }
 
 /** The park canvas's id (`index.html`), for the rules that go by its `data-click`. */
@@ -282,6 +283,8 @@ let asked = 0;
  */
 export function installCursors(): void {
   if (typeof document === 'undefined' || sheet) return;
+  // Each player's colour, for every sheet that draws in one: before any screen is up.
+  sharePlayerColours();
   sheet = document.createElement('style');
   sheet.dataset.cursors = 'drawn';
   const drawn: Partial<Record<DrawnCursor, CursorPictures>> = {};
