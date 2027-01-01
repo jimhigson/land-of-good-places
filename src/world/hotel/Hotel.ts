@@ -25,7 +25,8 @@ import { HotelLift } from './HotelLift';
 import type { Shot } from './cinematic';
 import type { RoomKeepOut } from './place';
 import { spaceAt, SPACE_GARDEN } from '../spaces';
-import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
+import type { SpaceChangeKind, SpaceManager, SpaceTransitionControls } from '../SpaceManager';
+import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
 import { terrainHeight } from '../terrain';
 import { HOTEL_INTERIOR } from '../interiors';
 import { LAZY_BODIES } from '../building/shops/catalogue';
@@ -105,7 +106,9 @@ const DOOR_STEP_AWAY = 1.5;
 /** How far over the doormat's terrain the ground under it is looked for — over its own paving, under the porch. */
 const DOORMAT_LOOK = 1.5;
 
-export class Hotel implements GameSystem {
+export class Hotel implements GameSystem, VisitorHost {
+  /** Either child walks in and out of the hotel on her own, and it stays drawn while anyone is in it. */
+  readonly servesVisitors = true;
   readonly name = 'hotel';
 
   /** Everything in the hotel's own spaces. Invisible until entered; empty until the interior is built. */
@@ -115,13 +118,27 @@ export class Hotel implements GameSystem {
 
   /** The inside, once it has been fetched and built — see the class comment. */
   private interior: HotelInterior | null = null;
-  private player: Player | null = null;
+  /**
+   * **Who is in the hotel, child by child** (`world/occupancy.ts`), shared
+   * with the interior. Player one is the first; `player`, `inside` and
+   * `spaces` with no visitor named are hers.
+   */
+  private readonly occupancy = new Occupancy();
+  /** Player one, once the hotel has her. */
+  private get player(): Player | null {
+    return this.occupancy.first?.player ?? null;
+  }
   /**
    * The change-of-space dance, shared with the castle and owned by neither.
    * See `world/SpaceManager.ts`. One for both halves, so a door inside and the
-   * door outside share one cooldown.
+   * door outside share one cooldown. **Player one's**: each child has her own
+   * (`Visitor.spaces`), made when the hotel is told of her.
    */
-  private readonly spaces: SpaceManager;
+  private get spaces(): SpaceManager {
+    const first = this.occupancy.first;
+    if (!first) throw new Error('Hotel.spaces: no player yet (attachPlayer first)');
+    return first.spaces;
+  }
   private readonly lift: HotelLift;
   /**
    * The receptionist's bubble. Built here, not in the interior, because the
@@ -139,8 +156,7 @@ export class Hotel implements GameSystem {
   );
   /** Seconds the door's line has left. */
   private doorLineFor = 0;
-  /** The door just failed to open because the interior could not be fetched; it waits until she steps away. */
-  private doorRefused = false;
+  // A door that failed to open because the interior could not be fetched waits until she steps away: each child's own, `Visitor.doorRefused`.
   /** A save restored her in a hotel room before the interior was here: she is taken in through the door on the first frame. */
   private restorePending = false;
 
@@ -198,7 +214,6 @@ export class Hotel implements GameSystem {
   ) {
     this.physics = physics;
     this.controls = controls;
-    this.spaces = new SpaceManager(controls);
     this.connectors = connectors;
     this.deps = deps;
     // ------------------------------------------------------------ the tower
@@ -314,7 +329,7 @@ export class Hotel implements GameSystem {
     const interior = this.physics.ownedBy('hotel', () =>
       new module.HotelInterior(this.physics, this.controls, this.connectors, this.deps, {
         hotelRoot: this.hotelRoot,
-        spaces: this.spaces,
+        occupancy: this.occupancy,
         lift: this.lift,
         receptionBubble: this.receptionBubble,
         facade: {
@@ -344,10 +359,13 @@ export class Hotel implements GameSystem {
    */
   private changeIn(
     midpoint: (interior: HotelInterior) => void,
-    onFailed: () => void = () => this.refuseDoor(),
+    onFailed?: () => void,
     kind: SpaceChangeKind = 'iris',
+    visitor: Visitor | null = this.occupancy.first,
   ): void {
-    this.spaces.changeToFurnished(
+    if (!visitor) return;
+    onFailed ??= () => this.refuseDoor(visitor);
+    visitor.spaces.changeToFurnished(
       () => this.interior !== null,
       () => this.furnish(),
       () => {
@@ -364,8 +382,8 @@ export class Hotel implements GameSystem {
    * ran out, while she stood in the doorway, would close and open the iris
    * about once a second (QA on #749, at the Reptile House).
    */
-  private refuseDoor(): void {
-    this.doorRefused = true;
+  private refuseDoor(visitor: Visitor): void {
+    visitor.doorRefused = true;
     this.doorBubble.anchorAt(this.entranceX - this.facadeX, DOOR_LINE_HEIGHT, this.entranceZ - this.facadeZ);
     if (this.doorBubble.sprite.parent !== this.gardenRoot) this.gardenRoot.add(this.doorBubble.sprite);
     this.doorBubble.setText(DOOR_REFUSED_LINE);
@@ -376,6 +394,11 @@ export class Hotel implements GameSystem {
 
   private get inside(): boolean {
     return this.interior?.isInside ?? false;
+  }
+
+  /** Whether `player`, either child, is in one of the hotel's rooms. */
+  isInside(player: Player): boolean {
+    return this.occupancy.of(player)?.inside ?? false;
   }
 
   private currentRoom(): HotelRoom | null {
@@ -431,10 +454,10 @@ export class Hotel implements GameSystem {
    * (`HotelInterior.leaveNow`); `then` runs once the iris has opened on her
    * at the door (`LeavableBuilding.leaveNow`).
    */
-  leaveNow(then: () => void): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging || !this.inside) return false;
-    return this.interior?.leaveNow(then) ?? false;
+  leaveNow(then: () => void, player?: Player): boolean {
+    const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging || !visitor.inside) return false;
+    return this.interior?.leaveNow(then, visitor) ?? false;
   }
 
   /** May a deep link take her in now? */
@@ -612,8 +635,24 @@ export class Hotel implements GameSystem {
   }
 
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.occupancy.setFirst(player, this.controls);
     this.interior?.attachPlayer(player);
+  }
+
+  /**
+   * **A child who is not player one** (`VisitorHost`), with her own doors: the
+   * tower's front door, the lobby's way out, and the door between the top
+   * corridor and the suite, on her own change of space. The lift, and
+   * everything in the rooms with a chip, stay player one's.
+   */
+  attachVisitor(player: Player, controls: SpaceTransitionControls): void {
+    this.occupancy.add(player, controls);
+  }
+
+  /** She has been put beside player one: she is no longer in here. */
+  releaseVisitor(player: Player): void {
+    const visitor = this.occupancy.of(player);
+    if (visitor) this.interior?.releaseVisitor(visitor);
   }
 
   /**
@@ -798,7 +837,8 @@ export class Hotel implements GameSystem {
 
   update(context: FrameContext): void {
     const { dt } = context;
-    this.spaces.update(dt);
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) visitors[i]!.spaces.update(dt);
     this.updateOuterDoors(dt);
     if (this.doorLineFor > 0) {
       this.doorLineFor -= dt;
@@ -820,6 +860,12 @@ export class Hotel implements GameSystem {
       this.controls.snapCamera();
       this.changeIn((interior) => interior.enterLobby());
     }
+    // **The other child at the front door**, on her own change of space:
+    // while player one is in a room too.
+    for (let i = 1; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      if (!visitor.inside && !visitor.spaces.isChanging && !visitor.player.riding) this.checkTowerDoor(visitor);
+    }
     if (this.inside) return;
     // **Fetch the interior's chunk on approach** — only fetch, not build, so
     // walking up costs nothing; the door then builds it behind its iris
@@ -829,7 +875,7 @@ export class Hotel implements GameSystem {
         // The door asks again, and says so if it still cannot.
       });
     }
-    if (!this.spaces.isChanging && !player.riding) this.checkTowerDoor(player);
+    if (!this.spaces.isChanging && !player.riding) this.checkTowerDoor(this.occupancy.first!);
   }
 
   /**
@@ -873,17 +919,18 @@ export class Hotel implements GameSystem {
    * `world/tapSpacing.ts` — see `HotelInterior.checkDoorways` for why not "is
    * she standing in it".) Every door inside is the interior's.
    */
-  private checkTowerDoor(player: Player): void {
-    if (this.spaces.settling) return;
+  private checkTowerDoor(visitor: Visitor): void {
+    const { player } = visitor;
+    if (visitor.spaces.settling) return;
     const band = this.towerDoorBand();
-    if (this.doorRefused) {
+    if (visitor.doorRefused) {
       if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) {
-        this.doorRefused = false;
+        visitor.doorRefused = false;
       }
       return;
     }
     if (bandWalkedThrough(band, player)) {
-      this.changeIn((interior) => interior.enterLobby(), undefined, 'door');
+      this.changeIn((interior) => interior.enterLobby(visitor), undefined, 'door', visitor);
     }
   }
 
@@ -919,14 +966,23 @@ export class Hotel implements GameSystem {
 
   /** The tower's front doors, in the facade's own frame — the same `forward` and `side` the door band is measured in. */
   private updateOuterDoors(dt: number): void {
-    const player = this.player;
-    if (!player || !this.outerDoors || this.inside) return;
-    const dx = player.position.x - this.facadeX;
-    const dz = player.position.z - this.facadeZ;
-    const forward = dx * Math.sin(this.facadeYaw) + dz * Math.cos(this.facadeYaw);
-    const side = dx * Math.cos(this.facadeYaw) - dz * Math.sin(this.facadeYaw);
-    const near =
-      Math.abs(side) < AUTO_DOOR_SIDE && forward > 3.6 && forward < AUTO_DOOR_REACH + 6.6;
+    if (!this.outerDoors) return;
+    // Open for either child out in the park who is near them; left as they
+    // are while every child is in a room, as they were with one.
+    const visitors = this.occupancy.all;
+    let anyOutside = false;
+    let near = false;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      if (visitor.inside) continue;
+      anyOutside = true;
+      const dx = visitor.player.position.x - this.facadeX;
+      const dz = visitor.player.position.z - this.facadeZ;
+      const forward = dx * Math.sin(this.facadeYaw) + dz * Math.cos(this.facadeYaw);
+      const side = dx * Math.cos(this.facadeYaw) - dz * Math.sin(this.facadeYaw);
+      if (Math.abs(side) < AUTO_DOOR_SIDE && forward > 3.6 && forward < AUTO_DOOR_REACH + 6.6) near = true;
+    }
+    if (!anyOutside) return;
     this.outerOpen = easeDoor(this.outerOpen, near ? 1 : 0, dt);
     this.outerDoors.setOpen(this.outerOpen);
   }
