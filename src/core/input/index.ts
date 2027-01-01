@@ -10,6 +10,7 @@ export type {
 } from './PlayerControls';
 export { actionBit, blankFrame, type ControlFrame, type ControlSource } from './ControlFrame';
 export { InputDevices } from './devices/InputDevices';
+export { machineDevices } from './devices/machineDevices';
 export { WHOLE_KEYBOARD, type BindingLayout } from './layouts';
 export { RemoteSource } from './sources/RemoteSource';
 export { ScriptedSource } from './sources/ScriptedSource';
