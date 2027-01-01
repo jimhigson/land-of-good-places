@@ -4,7 +4,7 @@ import { isTouchDevice } from '../core/device';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Selection } from '../world/Selection';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../world/interact';
-import { LABEL_ENTRY_CUSHION_PX, LABEL_MARGIN_PX, type LabelIdentity, type LabelView, type ManagedLabel, type ScreenRect } from './LabelManager';
+import { LABEL_ENTRY_CUSHION_PX, LABEL_MARGIN_PX, rectsTouch, type LabelIdentity, type LabelView, type ManagedLabel, type ScreenRect } from './LabelManager';
 import { iconSvg } from '../core/icons';
 import { hasPicture, thingIconHtml, thingKey, type IconThing } from './thingIcon';
 
@@ -125,6 +125,9 @@ const HOP_GAP = 18;
 /** A row whose foot is within this of the screen's is at home at the bottom, CSS px. */
 const FOOT = 90;
 
+/** Left between a second child's row and player one's where the second gives way ({@link ActionChips.beside}), CSS px: more than the label manager's margin, so both stand. */
+const BESIDE_GAP = 8;
+
 /** What the menu's buttons keep to themselves: from the screen's top left to here, CSS px. */
 export interface Corner {
   right: number;
@@ -216,17 +219,27 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private themSide = -1;
   /**
    * Another child's chips drawn in the same picture (two players, one picture
-   * of both). A thing has one label, so two rows for the same thing would be
-   * one row: while the other child's are up for the thing these are for,
-   * these say they are for her own press of it, and both are drawn.
+   * of both): {@link share} says whose, and `game/hud/PlayerHalves.ts` takes
+   * it away again while she has a half of her own. Two things follow. A thing
+   * has one label, so while the other child's are up for the thing these are
+   * for, these say they are for her own press of it, and both are drawn. And
+   * this row is put clear of that one: only the second child's gives way.
    */
   beside: ActionChips | null = null;
   /** The thing the chips are up for now, or null while there are none. */
   get showing(): string | null {
     return this.wanted ? this.identity.item : null;
   }
-  /** Where across her picture the chips' home is while she rides, 0 to 1: the middle, unless two children share one picture of a ride and each has her own side. */
-  home = 0.5;
+  /** Where across her picture the chips' home is while she rides, 0 to 1: the middle, unless two children share one picture of a ride and each has her own side. Not asked while {@link home} says. */
+  rideHome = 0.5;
+  /**
+   * Two children in one picture of them both ({@link bounds} is null then):
+   * her own part of the screen over it, where her row goes when it is at
+   * home at the foot (in the lift's car, at the feast), so each child's row
+   * is at the foot of her own side. `null` with one player.
+   * `game/hud/PlayerHalves.ts` says.
+   */
+  home: Readonly<ChipBounds> | null = null;
   /** The top-left corner the menu's buttons keep to themselves, CSS px of the whole container: its right and bottom edges. */
   private readonly menuCorner: Corner = { right: 0, bottom: 0 };
   /** {@link menuCorner} as her own picture has it: what of it reaches into {@link bounds}. */
@@ -285,6 +298,30 @@ export class ActionChips implements GameSystem, ManagedLabel {
       this.menuWatch.observe(menu);
       this.menuWatch.observe(container);
     }
+  }
+
+  /**
+   * **Two children play, and this is child `index`'s row**; `other` is the
+   * other child's. From then on the two rows are different children's own
+   * (`LabelIdentity.owner`: both stand at one thing), each is trimmed in her
+   * colour (`data-player`), and in one picture of them both the second
+   * child's is put clear of the first's. `null`: one player again.
+   */
+  share(index: number | null, other: ActionChips | null): void {
+    this.beside = index !== null && index > 0 ? other : null;
+    if (index === null) {
+      delete this.identity.owner;
+      delete this.root.dataset.player;
+      this.home = null;
+    } else {
+      this.identity.owner = index;
+      this.root.dataset.player = String(index);
+    }
+  }
+
+  /** Where the row is this frame, in the picture's pixels, or null while there is none. */
+  get standing(): Readonly<ScreenRect> | null {
+    return this.wanted ? this.laidOut : null;
   }
 
   update(_context: FrameContext): void {
@@ -467,6 +504,10 @@ export class ActionChips implements GameSystem, ManagedLabel {
 
     let x: number;
     let y: number;
+    // At home at the foot: the middle of her picture's, or of her own side of one she shares.
+    const home = bounds ? null : this.home;
+    const homeX = home ? home.x + home.width / 2 : width / 2;
+    const homeY = (home ? home.y + home.height : height) - EDGE_MARGIN;
 
     if (this.riding()) {
       // Riding, so she is *inside* the thing the chip is for: from the train's
@@ -474,8 +515,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
       // of pixels off the left of the screen, and "over the item" has stopped
       // meaning anything useful. Home is the bottom middle — clear of the Menu
       // button in the opposite corner, and where a thumb already is.
-      x = width * this.home;
-      y = height - EDGE_MARGIN;
+      x = home ? homeX : width * this.rideHome;
+      y = homeY;
     } else {
       const lift = zone.chipLift ?? Math.min(MAX_LIFT, Math.max(MIN_LIFT, 1.1 + zone.pickRadius * 0.3));
       this.projected.set(zone.x, zone.chipY ?? zone.y + lift, zone.z).project(this.activeCamera());
@@ -485,8 +526,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
       // Off screen altogether — the camera has swung round it — goes home too,
       // rather than being dragged to whichever corner is nearest.
       if (this.projected.z > 1 || x < 0 || y < 0 || x > width || y > height) {
-        x = width / 2;
-        y = height - EDGE_MARGIN;
+        x = homeX;
+        y = homeY;
       }
     }
 
@@ -527,6 +568,20 @@ export class ActionChips implements GameSystem, ManagedLabel {
 
     // Last, clear of the hop button: on the balloon that is the parachute, and a finger meant for a chip must not find it.
     if (this.hopTakes > 0) x = Math.max(halfRow + EDGE_MARGIN, Math.min(x, width - this.hopTakes - HOP_GAP - halfRow));
+
+    // And in one picture of two children, clear of the other child's row: over it, or under it where there is no room over.
+    const others = bounds ? null : (this.beside?.standing ?? null);
+    if (others) {
+      const mine = this.laidOut;
+      mine.left = x - halfRow;
+      mine.right = x + halfRow;
+      mine.top = y - rowHeight;
+      mine.bottom = y;
+      if (rectsTouch(mine, others, BESIDE_GAP)) {
+        const over = others.top - BESIDE_GAP;
+        y = over - rowHeight >= EDGE_MARGIN ? over : Math.min(height - EDGE_MARGIN, others.bottom + BESIDE_GAP + rowHeight);
+      }
+    }
 
     this.root.style.transform = `translate(-50%, -100%) translate(${(left + x).toFixed(1)}px, ${(top + y).toFixed(1)}px)`;
     // The rectangle the row occupies — the `translate(-50%, -100%)` above,

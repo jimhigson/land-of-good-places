@@ -851,6 +851,7 @@ export class WildPets {
     this.chooseDestination(one);
   }
 
+  /** How far the nearest child is from it. */
   private playerDistance(one: WildOne): number {
     const her = this.nearTo(one.x, one.z);
     return Math.hypot(one.x - her.x, one.z - her.z);

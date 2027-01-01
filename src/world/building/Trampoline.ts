@@ -16,9 +16,8 @@ import {
   TRAMPOLINE_RADIUS,
   TRAMPOLINE_X,
   TRAMPOLINE_Z,
-  worldX,
-  worldZ,
 } from './layout';
+import { CASTLE_ROOF, floorX, floorZ } from './floors';
 
 /** How long after a bounce a second one still counts as "again!". */
 const COMBO_WINDOW = 2.6;
@@ -101,8 +100,12 @@ export class Trampoline {
 
   /** True if this world point is over the pad. */
   covers(x: number, z: number): boolean {
-    const dx = x - worldX(TRAMPOLINE_X);
-    const dz = z - worldZ(TRAMPOLINE_Z);
+    // On the roof garden, where it is drawn (`Building` adds it to that
+    // floor's group) and where its zone is. Asked of the mall's coordinates,
+    // as it was from the day the floors became separate spaces, nobody on
+    // the roof was ever over it and it bounced nobody.
+    const dx = x - floorX(CASTLE_ROOF, TRAMPOLINE_X);
+    const dz = z - floorZ(CASTLE_ROOF, TRAMPOLINE_Z);
     return dx * dx + dz * dz <= TRAMPOLINE_RADIUS * TRAMPOLINE_RADIUS;
   }
 

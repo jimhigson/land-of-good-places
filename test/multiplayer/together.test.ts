@@ -307,6 +307,32 @@ describe('two children, one picture when close', () => {
     expect(r.mode()).toBe('joined');
   });
 
+  /**
+   * Found by playing it, 1 Jan 2027: player one stepped onto the castle's
+   * slide from the roof garden, which takes her to the park behind her iris,
+   * her camera with her; player two's half was cut from that picture, 1,285 m
+   * from her, and was sky until its camera had come back (1.7 s, with a long
+   * frame in it). Seen red without the test of the shared camera's reach:
+   * `frame 0 after the split: expected 1279.475134769998 to be less than 0.5`.
+   */
+  it('a child whose shared camera went off with the other: her own half is on her from its first frame', () => {
+    const r = rig();
+    r.run(1.5);
+    expect(r.mode()).toBe('joined');
+    // Player one, her space and the camera that was the shared one: all in the park, as the slide's start leaves them.
+    r.a.player.position.set(1285, 0, 0);
+    r.a.space = 'park';
+    r.a.camera.snapToPlayer(r.a.player.position);
+    r.frame();
+    expect(r.mode()).not.toBe('joined');
+    expect(r.views.split).toBe(true);
+    for (let i = 0; i < 30; i += 1) {
+      const from = r.b.camera.focusPoint.clone().sub(r.b.camera.aimFor(r.b.player.position, new Vector3()));
+      expect(from.length(), `frame ${i} after the split`).toBeLessThan(0.5);
+      r.frame();
+    }
+  });
+
   it('is two pictures always where player two has only the touch screen', () => {
     const r = rig(1280, 720, false);
     r.run(3);

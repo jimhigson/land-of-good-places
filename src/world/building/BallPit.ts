@@ -353,6 +353,13 @@ export class BallPit {
   private readonly toWorld = new Matrix4();
   /** Handed in by `Building.attachPlayer`: how far she is decides when strays go home. */
   private player: Player | null = null;
+  /** Every child in the park ({@link attachPlayers}): the balls move round whichever of them is near, and are heard by the nearest. */
+  private players: ParkPlayers | null = null;
+  /** What another picture than the first saw of the pit last frame, with two players: it is run for every child's view, not player one's alone. */
+  private otherSaw = false;
+  private otherPx = 0;
+  /** Whoever last kicked, of the children: the secret of emptying it is hers. */
+  private kicker: Actor | null = null;
   /** Any of the balls drawn (not culled) since the last {@link update}: three calls a mesh's `onBeforeRender` only then. */
   private drawnSinceUpdate = false;
   /** How far one ball's drawn sphere reaches from its centre, as three bounds it. */
@@ -491,7 +498,11 @@ export class BallPit {
    */
   chooseFor(camera: Camera, own = true): void {
     if (!isDrawn(this.group)) {
-      if (own) this.stopPhysics();
+      // Not in this picture at all (it is of a room). With two players another
+      // picture may be of the park, and a child may be in the pit: unseen by
+      // this one, and the rest of the rule as ever.
+      if (own && this.players?.shared) this.runFor(null, 0);
+      else if (own) this.stopPhysics();
       return;
     }
     camera.updateWorldMatrix(true, false);
@@ -501,6 +512,8 @@ export class BallPit {
     const w = lens[11]! * (at.z + this.reach) + lens[15]!;
     const px = w > 1e-6 ? (BALL_RADIUS * lens[5]! * pictureShare() * REFERENCE_HEIGHT_PX) / 2 / w : Infinity;
     if (own) this.runFor(camera, px);
+    // Another child's picture: what it sees of the pit counts as much as the first's.
+    else if (this.players?.shared) this.noteOther(camera, px);
     const share = Math.min(1, Math.max(0, (FAR_FADE_FROM_PX - px) / (FAR_FADE_FROM_PX - FAR_ALONE_BELOW_PX)));
     if (share === this.farShare) {
       // Laid again while nobody saw it.
@@ -520,20 +533,60 @@ export class BallPit {
   }
 
   /** Whether the balls' physics runs, with a ball `px` big at the nearest through `camera`, her own view. */
-  private runFor(camera: Camera, px: number): void {
-    _seen.setFromProjectionMatrix(_seenThrough.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    _reach.center.setFromMatrixPosition(this.group.matrixWorld);
-    _reach.radius = this.reach;
-    const seen = _seen.intersectsSphere(_reach) && !this.hiddenFrom(camera, _reach);
+  private runFor(camera: Camera | null, px: number): void {
+    let seen = this.otherSaw;
+    if (camera && !seen) {
+      _seen.setFromProjectionMatrix(_seenThrough.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      _reach.center.setFromMatrixPosition(this.group.matrixWorld);
+      _reach.radius = this.reach;
+      seen = _seen.intersectsSphere(_reach) && !this.hiddenFrom(camera, _reach);
+    }
+    if (this.otherSaw) {
+      px = Math.max(px, this.otherPx);
+      this.otherSaw = false;
+      this.otherPx = 0;
+    }
     if (seen) this.unseenFor = -1;
     else if (this.unseenFor < 0) this.unseenFor = 0;
     const her = this.fromHer();
     if (her < ALWAYS_WITHIN) this.startPhysics();
     else if (!seen) {
-      if (her < HOME_DISTANCE && this.player?.riding !== true) this.startPhysics();
+      if (her < HOME_DISTANCE && this.someoneOnFootWithin(HOME_DISTANCE)) this.startPhysics();
       else if (this.unseenFor >= UNSEEN_FOR) this.stopPhysics();
     } else if (px < FAR_ALONE_BELOW_PX) this.stopPhysics();
     else if (px > FAR_ALONE_BELOW_PX * LEVEL_SLACK) this.startPhysics();
+  }
+
+  /** The pit as another child's picture sees it, for the next {@link runFor}. */
+  private noteOther(camera: Camera, px: number): void {
+    _seen.setFromProjectionMatrix(_seenThrough.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    _reach.center.setFromMatrixPosition(this.group.matrixWorld);
+    _reach.radius = this.reach;
+    if (!_seen.intersectsSphere(_reach) || this.hiddenFrom(camera, _reach)) return;
+    this.otherSaw = true;
+    this.otherPx = Math.max(this.otherPx, px);
+  }
+
+  /** A child on her own feet within `reach` metres of the pit's middle, across it. With one player, her. */
+  private someoneOnFootWithin(reach: number): boolean {
+    const all = this.players?.all;
+    if (!all) return this.player?.riding !== true && this.fromHer() < reach;
+    for (let i = 0; i < all.length; i += 1) {
+      const { player } = all[i]!;
+      if (player.riding) continue;
+      _v.copy(player.position).applyMatrix4(this.toLocal);
+      if (Math.hypot(_v.x, _v.z) < reach) return true;
+    }
+    return false;
+  }
+
+  /** How far the nearest child is from `at`, world metres: what is heard is heard from her. */
+  private nearestTo(at: Vector3): number {
+    const all = this.players?.all;
+    if (!all) return this.player ? this.player.position.distanceTo(at) : Infinity;
+    let nearest = Infinity;
+    for (let i = 0; i < all.length; i += 1) nearest = Math.min(nearest, all[i]!.player.position.distanceTo(at));
+    return nearest;
   }
 
   /** The balls' physics is stopped ({@link stopPhysics}). */
@@ -749,6 +802,11 @@ export class BallPit {
     this.player = player;
   }
 
+  /** Hands the pit every child in the park: its balls are live round whichever is near or looking. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
   /**
    * **Lays the opening heap again, clear of every other solid in the park**,
    * once the park's solids are built (`World`, after it builds them): the
@@ -893,14 +951,14 @@ export class BallPit {
    * knock others, and go over the rim if they are going fast enough (and
    * home again later, {@link update}). Returns how many flew.
    */
-  kick(feet: Vector3, forward: Vector3, hers = false, by: Actor | null = null): number {
+  kick(feet: Vector3, forward: Vector3, hers: boolean | Actor = false, by: Actor | null = null): number {
     if (!this.physics || !this.inFront(feet, forward)) return 0;
     // Too far off to see one fly: the child who kicked is told how many would have.
     if (this.stopped) return this.ballsInFront(feet, forward, _way);
     if (hers) {
       this.sheKicked = true;
-      // The last child to kick is the one who emptied it: player one, where nobody is named.
-      this.kicker = by;
+      // The last child to kick is the one who emptied it: named as `by`, or as `hers` itself; player one, where nobody is named.
+      this.kicker = by ?? (typeof hers === 'object' ? hers : null);
     }
     this.kicks += 1;
     let seed = (PILE_SEED ^ Math.imul(this.kicks, 0x9e3779b1)) >>> 0;
@@ -949,7 +1007,7 @@ export class BallPit {
       this.lastVelocity[i * 3 + 2] = kickedTo.z;
       kicked += 1;
     }
-    if (kicked > 0 && this.player) playBallKick(ballVolumeAt(this.nearestEar(feet)));
+    if (kicked > 0 && this.player) playBallKick(ballVolumeAt(this.nearestTo(feet)));
     return kicked;
   }
 
@@ -1133,7 +1191,7 @@ export class BallPit {
       const hard = _hitHard[k]!;
       if (hard <= 0) continue;
       const i = _hitBall[k]!;
-      const volume = hard * ballVolumeAt(this.nearestEar(this.worldOf(i, _hitAt)));
+      const volume = hard * ballVolumeAt(this.nearestTo(this.worldOf(i, _hitAt)));
       // Too far off to hear: not even asked of the audio.
       if (volume < 0.01) continue;
       _hitPitch[count] = 0.8 + ((i * 0.618034) % 1) * 0.45;
@@ -1157,21 +1215,8 @@ export class BallPit {
   private emptyFor = 0;
   /** She has kicked, since it was last full or empty. */
   private sheKicked = false;
-  /** Which child playing kicked last: null is player one, as a kick with nobody named is hers. */
-  private kicker: Actor | null = null;
-  /** It is empty, and `by` kicked the last of them out (null: player one). */
+  /** The last ball is out, and a child's kick did it: `by` is the child, or null where nobody was named (player one). */
   onEmptied: ((by: Actor | null) => void) | null = null;
-  /** Every child playing (`Building.attachPlayers`): the balls run, and are heard, for whichever is nearest. */
-  players: ParkPlayers | null = null;
-
-  /** How far `at`, in the world, is from the nearest child playing: what is heard is heard from there. */
-  private nearestEar(at: Readonly<Vector3>): number {
-    const all = this.players?.all;
-    if (!all || all.length < 2) return this.player ? this.player.position.distanceTo(at) : Infinity;
-    let least = Infinity;
-    for (let i = 0; i < all.length; i += 1) least = Math.min(least, all[i]!.player.position.distanceTo(at));
-    return least;
-  }
 
   /** How many balls are out of the bowl now. */
   get ballsAway(): number {
@@ -1241,19 +1286,20 @@ export class BallPit {
 
   /** How far she is from the pit's middle, across it, metres. */
   private fromHer(): number {
+    const all = this.players?.all;
+    if (all) {
+      // The nearest of the children: with one player, her.
+      let nearest = Infinity;
+      for (let i = 0; i < all.length; i += 1) {
+        _v.copy(all[i]!.player.position).applyMatrix4(this.toLocal);
+        nearest = Math.min(nearest, Math.hypot(_v.x, _v.z));
+      }
+      return nearest;
+    }
     const player = this.player;
     if (!player) return Infinity;
     _v.copy(player.position).applyMatrix4(this.toLocal);
-    let least = Math.hypot(_v.x, _v.z);
-    // Or the nearest of the children after her: the balls run for any child among them.
-    const all = this.players?.all;
-    if (all) {
-      for (let i = 1; i < all.length; i += 1) {
-        _v.copy(all[i]!.player.position).applyMatrix4(this.toLocal);
-        least = Math.min(least, Math.hypot(_v.x, _v.z));
-      }
-    }
-    return least;
+    return Math.hypot(_v.x, _v.z);
   }
 
   /**

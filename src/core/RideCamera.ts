@@ -231,14 +231,20 @@ export class RideCamera {
   readonly camera: PerspectiveCamera;
 
   private readonly look: LookControl = createLookControl();
-
   /**
    * **Whose controls look round**, with two players: her own stick or keys
    * and nobody else's. Null (one player) reads every key, pad and finger, as
    * it always did.
    */
   steeredBy: { readonly moveX: number; readonly moveY: number; readonly peekX: number; readonly peekY: number } | null = null;
-  /** Whether the mouse turns this view: false for a child who is not player one. */
+  /**
+   * The mouse looks round this view. False while the child it is for is not
+   * the mouse's (with two players the mouse is player one's): then it is
+   * never asked, so she is not offered "Click, then move the mouse to look
+   * around!" for another child's ride, and cannot turn it. The rides say it
+   * through `lookWith` (`world/rides/aboard.ts`), the castle's slide in
+   * `Building.showRide`.
+   */
   mouse = true;
   private readonly steered = { x: 0, y: 0, wants: false, dragging: false, touch: null as LookReading['touch'] };
 

@@ -3,12 +3,13 @@ import {
   PRIMARY_ACTION,
   pressAction,
   pressZone,
+  takenChip,
   type InteractZone,
   type ZoneAction,
 } from '../interact';
-import type { Actor } from '../players/Actor';
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { GreatHallSeat } from './castleFurniture';
+import type { FloorInfo } from './liftRide';
 import { ROOF_SLIDE_STEPS, stepsWalk } from '../slide/steps';
 import { CASTLE_DOORMAT_LOCAL } from './frontDoor';
 import {
@@ -25,7 +26,6 @@ import {
   TOILET_DECK,
   TOILET_STAND_X,
   TOILET_STAND_Z,
-  TOP_DECK,
   TRAMPOLINE_RADIUS,
   TRAMPOLINE_X,
   TRAMPOLINE_Z,
@@ -47,6 +47,7 @@ import { LIFT_THING } from '../lift/LiftAlcove';
 import { BUILDING_HALF_Z } from '../../core/constants';
 import { CASTLE_FLOORS, CASTLE_HALL, CASTLE_ROOF, floorX, floorZ } from './floors';
 import type { IconName } from '../../core/icons';
+import type { Actor } from '../players';
 
 /**
  * Everything in the building a finger can point at.
@@ -115,13 +116,19 @@ export interface BuildingZoneState {
   readonly toilet: Object3D;
   /** Ground height at the facade's front door, out in the garden. */
   readonly doorstepY: number;
-  /** "Come here, please." The lift's own summon — see `liftRide.ts`. */
-  callLift(): void;
+  /** "Come here, please." The lift's own summon — see `liftRide.ts`. Each child's own lift. */
+  callLift(by?: Actor): void;
+  /** The lift's floors as her chips, while she is in the car and has no panel of her own (a child who is not player one); null otherwise. */
+  liftFloors(by?: Actor): readonly FloorInfo[] | null;
+  /** Take her to `floor`: the floor she is on lets her out. */
+  goInLift(floor: number, by?: Actor): void;
   /** Show the Climb / Descend menu for `deck`'s stairwell. */
-  /** Use the loo. Re-checks that she is actually in the room. */
-  useToilets(): void;
+  /** Use the loo. Re-checks that she is actually in the room. `by`: the child whose chip it was (player one where none is named), as for every action below. */
+  useToilets(by?: Actor): void;
   /** "Please come with me" / "never mind" — toggles the grown-up. */
-  askGrownUp(): void;
+  askGrownUp(by?: Actor): void;
+  /** He has said yes to the other child: one at a time. */
+  grownUpIsWithAnother(by?: Actor): boolean;
   /** Open shop unit `unitId`'s purchase panel. */
   openShop(unitId: string, by?: Actor): void;
 
@@ -141,15 +148,17 @@ export interface BuildingZoneState {
    * down (the food, and the way back up).
    */
   readonly banquetSeat: number | null;
+  /** The other child is sitting in place `index`: it is hers, and is not offered. */
+  banquetSeatTaken(index: number): boolean;
   /** Sit down in free place `index` of `greatHallSeats`. */
-  sitAtFeast(index: number): void;
+  sitAtFeast(index: number, by?: Actor): void;
   /** Have some of `kind`, wherever she is sitting. */
-  eatAtFeast(kind: FeastProp): void;
+  eatAtFeast(kind: FeastProp, by?: Actor): void;
   /** Get up, and call the pets back off their table. */
-  leaveFeast(): void;
+  leaveFeast(by?: Actor): void;
 }
 
-export function buildingInteractZones(state: BuildingZoneState): InteractZone[] {
+export function buildingInteractZones(state: BuildingZoneState, by?: Actor): InteractZone[] {
   const zones: InteractZone[] = [];
   /** One immutable action list per deck, built on first use. */
 
@@ -158,7 +167,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // more — since issue #122 each deck's chip carries *which* stairwell it is,
   // rather than firing an unaddressed press for `Building` to work out.
   const callAction: readonly ZoneAction[] = [
-    { id: PRIMARY_ACTION, label: 'Call the lift', glyph: 'lift', thing: LIFT_THING, run: () => state.callLift() },
+    { id: PRIMARY_ACTION, label: 'Call the lift', glyph: 'lift', thing: LIFT_THING, run: (by) => state.callLift(by) },
   ];
 
   // The way in, out in the garden. A tap on the tower walks a child to the top
@@ -176,6 +185,8 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
       pickRadius: 3.4,
       standX: facadeX(CASTLE_DOORMAT_LOCAL[0]),
       standZ: facadeZ(BUILDING_HALF_Z - 0.7),
+      // Walking in is the door's, and the door is every child's.
+      everyone: true,
     });
   }
 
@@ -184,6 +195,15 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // the others, so there is no longer any need for the height tolerance in
   // `pickInteractZone` to keep four other decks' worth of zones out of the way:
   // only one of these is ever within reach at all.
+  const inCar = state.liftFloors(by);
+  const floorChips: readonly ZoneAction[] | null = inCar
+    ? [...inCar.filter((one) => !one.here), ...inCar.filter((one) => one.here)].map((one) => ({
+        id: `lift-go-${one.index}`,
+        label: one.here ? 'Get out here' : one.name,
+        glyph: one.here ? 'lift' : (one.icon ?? 'lift'),
+        run: (by) => state.goInLift(one.index, by),
+      }))
+    : null;
   for (const floor of CASTLE_FLOORS) {
     // The lift's one action is its call button, which is the same `call()` the
     // brushed-metal panel's own big round button fires (`ui/LiftPanel.ts`). So
@@ -200,7 +220,14 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
       standX: floorX(floor, LIFT_STAND_X),
       standZ: floorZ(floor, LIFT_DOOR_Z),
       outline: state.liftDoors(floor.index).map(highlightObject),
-      actions: () => callAction,
+      // Each child's own lift: her call, and her ride.
+      everyone: true,
+      // **In the car, a child with no panel of her own has its buttons as
+      // chips** (the panel is player one's, at the side of the whole screen):
+      // the other floors first, top down, then the way out here. A lift is a
+      // ride, so then its zone says it can be pressed from inside one.
+      ...(floorChips ? { selectableWhileRiding: true } : {}),
+      actions: () => floorChips ?? callAction,
     });
 
   }
@@ -215,7 +242,8 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
     standX: floorX(CASTLE_ROOF, TRAMPOLINE_X),
     standZ: floorZ(CASTLE_ROOF, TRAMPOLINE_Z),
     // Landing on it is the interaction, so it offers no chip — and, by the
-    // SELECTION RULE, is never outlined either.
+    // SELECTION RULE, is never outlined either. Whoever lands on it bounces.
+    everyone: true,
   });
 
   const slideTop = stepsWalk(ROOF_SLIDE_STEPS).at(-1)!;
@@ -229,6 +257,8 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
     pickRadius: 2.4,
     standX: floorX(CASTLE_ROOF, slideTop.x),
     standZ: floorZ(CASTLE_ROOF, slideTop.z),
+    // Whoever stands on the platform rides, one at a time.
+    everyone: true,
   });
 
   // Tapping the loo walks her *in* and then presses — `TOILET_STAND` is now a
@@ -247,8 +277,9 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
         standX: worldX(TOILET_STAND_X),
         standZ: worldZ(TOILET_STAND_Z),
         outline: [highlightObject(state.toilet)],
+        everyone: true,
       },
-      () => state.useToilets(),
+      (by) => state.useToilets(by),
       'toilet',
       'Use the toilet',
       () => TOILET_THING,
@@ -314,8 +345,13 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
   // offers nothing, which is the same mechanism the hotel's `chair.taken` is:
   // a chip that appears and then refuses teaches a six-year-old that chips
   // sometimes lie.
+  // **A child who is not player one has three keys and no way-out button of
+  // her own yet** (E, F and R; the corner's Leave button is player one's), so
+  // her row is two dishes and the way back up: a fourth chip would have no
+  // key, and it would be the one that lets her leave the table.
+  const feastFoods = by !== undefined && by.index > 0 ? FEAST_FOODS.slice(0, 2) : FEAST_FOODS;
   state.banquetSeats.forEach((seat, index) => {
-    if (!seat.free) return;
+    if (!seat.free || state.banquetSeatTaken(index)) return;
     zones.push({
       id: `banquet-seat-${index}`,
       label: 'A place at the feast',
@@ -333,43 +369,49 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
       standRadius: 2.2,
       selectableWhileRiding: true,
       verb: 'Sit',
+      // Whoever pressed sits, eats and gets up: each child her own place.
+      everyone: true,
       actions: () =>
         state.banquetSeat === index
           ? [
-              ...FEAST_FOODS.map((food) => ({
+              ...feastFoods.map((food) => ({
                 id: `feast-${food.kind}`,
                 label: food.label,
                 glyph: food.glyph,
                 thing: food.thing,
-                run: () => state.eatAtFeast(food.kind),
+                run: (by?: Actor) => state.eatAtFeast(food.kind, by),
               })),
-              { id: 'leave-feast', label: 'Leave the feast', run: () => state.leaveFeast() },
+              { id: 'leave-feast', label: 'Leave the feast', run: (by?: Actor) => state.leaveFeast(by) },
             ]
-          : pressAction('Sit down and eat', () => state.sitAtFeast(index), 'bowl', FEAST_FOODS[0]?.thing),
+          : pressAction('Sit down and eat', (by) => state.sitAtFeast(index, by), 'bowl', FEAST_FOODS[0]?.thing),
     });
   });
 
-  zones.push(
-    pressZone(
-      {
-        id: 'grownUp',
-        label: 'Ask a grown-up along',
-        x: worldX(GROWN_UP_X),
-        y: deckY(TOP_DECK),
-        z: worldZ(GROWN_UP_Z),
-        pickRadius: 1.7,
-        // Stand in front of them rather than inside them.
-        standX: worldX(GROWN_UP_X),
-        standZ: worldZ(GROWN_UP_Z + 1.4),
-        outline: [highlightObject(state.grownUp)],
-      },
-      () => state.askGrownUp(),
-      'kid',
-      'Ask them along',
-      // The grown-up himself, as he stands (`ui/thingIcon.ts`).
-      () => livePicture('castle:grownUp', state.grownUp, { yaw: 0.35, pitch: 0.1 }),
-    ),
-  );
+  zones.push({
+    id: 'grownUp',
+    label: 'Ask a grown-up along',
+    // On the roof garden's own floor, where he stands (`Building.placeGrownUp`).
+    x: floorX(CASTLE_ROOF, GROWN_UP_X),
+    y: BUILDING_BASE_Y,
+    z: floorZ(CASTLE_ROOF, GROWN_UP_Z),
+    pickRadius: 1.7,
+    // Stand in front of them rather than inside them.
+    standX: floorX(CASTLE_ROOF, GROWN_UP_X),
+    standZ: floorZ(CASTLE_ROOF, GROWN_UP_Z + 1.4),
+    outline: [highlightObject(state.grownUp)],
+    everyone: true,
+    // He comes with one child at a time: the other is told he is going with her friend.
+    actions: (by) =>
+      state.grownUpIsWithAnother(by)
+        ? takenChip('Coming with your friend', 'kid')
+        : pressAction(
+            'Ask them along',
+            (by) => state.askGrownUp(by),
+            'kid',
+            // The grown-up himself, as he stands (`ui/thingIcon.ts`).
+            livePicture('castle:grownUp', state.grownUp, { yaw: 0.35, pitch: 0.1 }),
+          ),
+  });
 
   return zones;
 }

@@ -58,6 +58,17 @@
   visibility: hidden;
 }
 
+/* Two children play: each child's chips are trimmed in her own colour
+   (`ActionChips.share`), as her hop button is, so that where both have a row
+   in one picture a glance says whose each is. */
+.action-chips[data-player='0'] .action-chip {
+  border-color: var(--player-0, #fff);
+}
+
+.action-chips[data-player='1'] .action-chip {
+  border-color: var(--player-1, #fff);
+}
+
 /* ---- her own HUD ------------------------------------------------------- */
 
 /* What `#ui-root` is to the one HUD, for a second child's: a row at the top

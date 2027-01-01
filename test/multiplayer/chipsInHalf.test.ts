@@ -113,7 +113,7 @@ describe("player one's chips, with a picture each", () => {
  * the bottom middle: two rows for the same platform were one row, in the
  * same place.
  *
- * Seen red with `home` not looked at ("expected 640 to be close to
+ * Seen red with `rideHome` (then `home`) not looked at ("expected 640 to be close to
  * 320"), and with `beside` not looked at ("expected 'train-station-1' not to
  * be 'train-station-1'").
  */
@@ -129,7 +129,7 @@ describe('two children on one ride in one picture: a chip each', () => {
     const chips = new ActionChips(host, selection as unknown as Selection, () => camera, () => true, her as never);
     const root = (host as unknown as { children: { children: { getBoundingClientRect(): object }[]; style: { transform: string } }[] }).children[0]!;
     root.children[0]!.getBoundingClientRect = () => ({ left: 0, top: 0, width: ROW, height: ROW_HEIGHT, right: ROW, bottom: ROW_HEIGHT });
-    chips.home = home;
+    chips.rideHome = home;
     const x = (): number => {
       chips.update({} as FrameContext);
       return Number(/translate\(-50%, -100%\) translate\(([-\d.]+)px/.exec(root.style.transform)![1]);

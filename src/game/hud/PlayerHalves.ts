@@ -147,6 +147,12 @@ export class PlayerHalves {
     tintMarker(host.hoverIntent.group, playerColour(0));
     this.only.only(host.hoverIntent.group, 0);
     this.only.only(host.highlights.group, 0);
+    // Each child's chips are her own from here on: both stand at one thing, each in her colour, and in one
+    // picture of them both a second child's row keeps clear of player one's (`ActionChips.share`).
+    for (const { index, actions } of sessions.all) {
+      if (index === 0) host.actionChips.share(0, sessions.at(1)?.actions?.chips ?? null);
+      else actions?.chips.share(index, host.actionChips);
+    }
 
     // The way to the other child. Each door is its own building's: nothing here knows where one is.
     this.arrows = new FindArrows(sessions.all, this.panes.panes, views, {
@@ -214,6 +220,8 @@ export class PlayerHalves {
     this.host.highlights.view = undefined;
     this.host.actionChips.bounds = null;
     this.host.actionChips.neighbours = null;
+    this.host.actionChips.share(null, null);
+    for (const { session } of this.halves) session.actions?.chips.share(null, null);
     this.panes.dispose();
   }
 
@@ -267,9 +275,11 @@ export class PlayerHalves {
       if (chips) {
         chips.bounds = own ? this.panes.rect(i) : null;
         // One picture of both on one ride: each child's chips on her own side of it, as her half would be.
-        chips.home = this.host.rideScreens.shared === null ? 0.5 : (i + 0.5) / this.halves.length;
-        // In one picture a second child's chips for the very thing player one's are up for are drawn as well.
+        chips.rideHome = this.host.rideScreens.shared === null ? 0.5 : (i + 0.5) / this.halves.length;
+        // In one picture a second child's chips for the very thing player one's are up for are drawn as well, clear of hers (`ActionChips.share`).
         if (i > 0) chips.beside = own ? null : this.host.actionChips;
+        // One picture of them both: a row at the foot is at the foot of her own side of it.
+        chips.home = shown && views.joined ? this.panes.rect(i) : null;
         labels.only(chips, own ? i : 0);
         // Each child's chips are her own, over whatever both have selected; and in one picture of them
         // both her row is laid clear of the other child and of the other child's row (`ActionChips.neighbours`).
