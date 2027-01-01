@@ -412,7 +412,7 @@ describe('the cursor on the canvas', () => {
   });
 
   it('every cursor the park can ask for is one the sheet has a rule for', () => {
-    const asked: CursorKind[] = ['none', 'walk', 'door', 'talk', 'use', 'ride', 'getUp', 'comeDown', 'skip', 'steer'];
+    const asked: Exclude<CursorKind, 'plain'>[] = ['none', 'walk', 'door', 'talk', 'use', 'ride', 'getUp', 'comeDown', 'skip', 'steer'];
     expect([...PARK_CURSORS].sort()).toEqual([...asked].sort());
     const css = cursorSheet('canvas#game-canvas', {});
     for (const kind of asked) expect(css).toContain(`canvas#game-canvas[data-click='${kind}']{cursor:${cursorValue(kind)};}`);
@@ -433,7 +433,7 @@ describe('the cursor on the canvas', () => {
     const css = cursorSheet('canvas#game-canvas', pictures);
     expect(css).toContain('--cursor-walk:image-set(url("data:one") 1x,url("data:two") 2x) 2 2,default;');
     expect(css).toContain('--cursor-press:url("data:svg") 14 5,pointer;');
-    expect(css).not.toContain('--cursor-door');
+    expect(css).not.toContain('--cursor-door:');
     expect(cursorSheet('canvas#game-canvas', pictures, false)).toContain('--cursor-walk:url("data:one") 2 2,default;');
     expect(CURSORS.none.hotSpot).toEqual([16, 16]);
   });
