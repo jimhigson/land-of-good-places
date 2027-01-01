@@ -24,6 +24,11 @@
   }
 }
 
+/* The way back sits beside the title, clear of the first card's marker. */
+.slot-picker--two .slot-title {
+  min-height: 3.25rem;
+}
+
 /* The tags stand a little above their cards. */
 .slot-picker--two .slot-grid {
   padding-top: 0.75rem;
@@ -276,6 +281,40 @@
     scrollbar-gutter: stable both-edges;
     padding: 0.5rem 0.5rem 0;
     border-top: 0.125rem solid rgba(74, 58, 82, 0.08);
+  }
+}
+
+/* A half of a phone held sideways is narrow and short: her picture small at
+   the side, so the choices keep most of what height there is. */
+@container half (max-width: 700px) and (max-height: 520px) {
+  .charcreate-body {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0.5rem;
+    padding: 0.5rem;
+  }
+
+  .charcreate-preview {
+    width: 30cqw;
+    padding: 0;
+  }
+
+  .charcreate-preview-canvas {
+    width: 100%;
+  }
+
+  .charcreate-controls {
+    width: auto;
+    padding: 0 0.25rem;
+    border-top: 0;
+  }
+
+  .shop-foot {
+    padding: 0.375rem 0.5rem;
+  }
+
+  .charcreate-go {
+    padding-block: 0.375rem;
   }
 }
 
