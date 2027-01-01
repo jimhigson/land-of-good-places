@@ -211,6 +211,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/two-players-save.test.ts',
     // What is drawn on a child is from her own store: milliseconds.
     'test/entities/wornByWhom.test.ts',
+    // Nothing handed to a character as her store that cannot be one, scripts/ included: six seconds, reading 2,000 files.
+    'test/store/store-argument.test.ts',
     // Her glasses' frame and lens colours ride the save, and older saves still load (#1027): milliseconds.
     'test/store/glasses-colours.test.ts',
     'test/library/pageCurl.test.ts',

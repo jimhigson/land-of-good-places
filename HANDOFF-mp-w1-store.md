@@ -47,6 +47,18 @@ that first. The model is the session's own: ask the session.
   (`core/uiScale.ts` listens at load): see `pretendWindow` in
   `test/store/two-players-save.test.ts`.
 
+## Fixed after review (branch `mp/w1-store-fix`)
+
+- `scripts/physics/crowd-frame.mts` built her with a stray fourth argument,
+  `true`, which became her store and stopped the script at `store.get()`. The
+  argument is gone.
+- `test/store/store-argument.test.ts` reads every construction of the classes
+  that take a store or a profile, `scripts/` included (`tsc` does not read
+  `scripts/`), and refuses an argument too many or a literal in the store's
+  place. Which classes and which argument come from each constructor in
+  `src/`: give a class a `CharacterStore` or `PlayerProfile` parameter and it
+  is held to this with no edit to the test.
+
 ## Not done
 
 - No call site outside the list above was moved off `gameStore` or
