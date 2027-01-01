@@ -835,6 +835,7 @@ kbd {
   /* `--own-corner-*`: with two players, the corner of player one's own part of the screen (`game/hud/PlayerHalves.ts`). */
   top: calc(0.875rem + env(safe-area-inset-top) + var(--own-corner-top, 0px));
   right: calc(0.875rem + env(safe-area-inset-right) + var(--own-corner-right, 0px));
+  border-color: var(--own-corner-colour, #fff);
   width: 3.5rem;
   height: 3.5rem;
 }

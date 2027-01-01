@@ -12,7 +12,7 @@ import type { HoverIntent } from '../pointer/HoverIntent';
 import { fingersAreHers } from '../session/deviceSplit';
 import { PadsInPlay } from '../session/padsInPlay';
 import { mayPause } from '../session/pauseForAll';
-import { playerColour } from '../session/playerColours';
+import { playerColour, playerColourCss } from '../session/playerColours';
 import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import { giveWipe, takeWipe } from '../session/sessionWipe';
@@ -164,6 +164,7 @@ export class PlayerHalves {
     });
 
     host.screenControls.fingersPause = true;
+    uiRoot.style.setProperty('--own-corner-colour', playerColourCss(0));
     this.pads = new PadsInPlay(sessions, uiRoot);
     this.removeScopes.push(addViewScope(this.only), addViewScope(this.labels));
     this.place();
@@ -227,6 +228,7 @@ export class PlayerHalves {
     this.pads.dispose();
     this.uiRoot.style.removeProperty('--own-corner-right');
     this.uiRoot.style.removeProperty('--own-corner-top');
+    this.uiRoot.style.removeProperty('--own-corner-colour');
     for (const remove of this.removeScopes) remove();
     for (const { session, iris, hud, controls } of this.halves) {
       takeWipe(session);
@@ -252,8 +254,10 @@ export class PlayerHalves {
       const own = this.panes.rect(0);
       let right = 0;
       for (const rect of views.panes.views) right = Math.max(right, rect.x + rect.width);
-      this.uiRoot.style.setProperty('--own-corner-right', `${this.panes.shown(0) ? Math.max(0, right - own.x - own.width) : 0}px`);
-      this.uiRoot.style.setProperty('--own-corner-top', `${this.panes.shown(0) ? own.y : 0}px`);
+      // In one picture of them both, beside a child with no buttons on the screen, the screen's own corner is free: hers is that.
+      const hers = this.panes.shown(0) && !(views.joined && !this.halves.some(({ controls }) => controls?.shown));
+      this.uiRoot.style.setProperty('--own-corner-right', `${hers ? Math.max(0, right - own.x - own.width) : 0}px`);
+      this.uiRoot.style.setProperty('--own-corner-top', `${hers ? own.y : 0}px`);
     }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;
