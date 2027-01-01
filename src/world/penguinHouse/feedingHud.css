@@ -117,3 +117,16 @@
   top: calc(1rem + env(safe-area-inset-top));
   right: calc(1rem + env(safe-area-inset-right));
 }
+
+/* Two playing, in the half that has the screen's own top right corner: the
+   park's pause button (`.park-pause`, style.css) is in that corner for the
+   child with the mouse, so her way out sits under it, never on it. */
+.player-pane[data-edge-top='true'][data-edge-right='true'] .fish-time-close {
+  top: calc(5rem + var(--pane-safe-top));
+}
+
+/* In the half of a child who is not player one the mouse does nothing
+   (`ui/mouseIsHers.ts`), and its pointer says so. */
+.fish-time[data-mouse='out'] :is(.fish-time-picture, .fish-time-close) {
+  cursor: var(--cursor-none, not-allowed);
+}

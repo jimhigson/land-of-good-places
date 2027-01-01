@@ -87,6 +87,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s2-houses: its new test files go under this line, and nowhere else in this list.
     // The headless park again, about ten seconds.
     'test/multiplayer/housesForEach.test.ts',
+    // Pure: the mouse kept out of a panel in another child's half.
+    'test/ui/mouseIsHers.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

@@ -4,6 +4,7 @@ import { disposeTree } from '../../art/style/materials';
 import { iconEl } from '../../core/icons';
 import { screens, workedBy } from '../../core/input/Screens';
 import { setDataFlag } from '../../ui/dataFlag';
+import { keepMouseOut, sayMouseOut } from '../../ui/mouseIsHers';
 import { thingIcon } from '../../ui/thingIcon';
 
 export interface FeedingHudActions {
@@ -36,6 +37,7 @@ export class FeedingHud {
   private readonly words = document.createElement('p');
   private readonly faces = new Map<string, HTMLElement>();
   private readonly unlisten: () => void;
+  private readonly letMouseIn: () => void;
   private open = false;
   /** Where it was first put: the page's root, player one's. */
   private readonly home: HTMLElement;
@@ -77,6 +79,8 @@ export class FeedingHud {
     this.root.append(picture, top, close);
     this.home = uiRoot;
     uiRoot.append(this.root);
+    // In another child's half the mouse, player one's, throws nothing and stops nothing.
+    this.letMouseIn = keepMouseOut(this.root, () => this.elsewhere);
     this.unlisten = screens.add({
       name: 'penguinFeeding',
       root: this.root,
@@ -150,6 +154,7 @@ export class FeedingHud {
   moveTo(pane: HTMLElement | null, ownControls = pane !== null): void {
     const to = pane ?? this.home;
     this.elsewhere = ownControls;
+    sayMouseOut(this.root, ownControls);
     if (this.root.parentElement !== to) to.append(this.root);
   }
 
@@ -168,6 +173,7 @@ export class FeedingHud {
 
   dispose(): void {
     this.unlisten();
+    this.letMouseIn();
     this.root.remove();
   }
 }

@@ -1742,6 +1742,22 @@ kbd {
   pointer-events: auto;
 }
 
+/* Two playing, in the half that has the screen's own top right corner: the
+   park's pause button (`.park-pause`) is in that corner for the child with
+   the mouse, so a child's own way out of her claw game or her star show sits
+   under it, never on it. (Feeding time's is in `feedingHud.css`.) */
+.player-pane[data-edge-top='true'][data-edge-right='true'] :is(.claw-close, .star-show-close) {
+  top: calc(5rem + var(--pane-safe-top));
+}
+
+/* In the half of a child who is not player one the mouse does nothing to
+   her claw or her show's card (`ui/mouseIsHers.ts`), and its pointer says so. */
+.claw-touch[data-show='true'][data-mouse='out'],
+.claw-hud[data-mouse='out'] .claw-close .shop-close,
+.star-show[data-mouse='out'] :is(.star-show-btn, .shop-close) {
+  cursor: var(--cursor-none, not-allowed);
+}
+
 /* The planetarium's show (`world/planetarium/showHud.ts`): its words and
    buttons along the bottom, clear of the stars above them. */
 .star-show {
