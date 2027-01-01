@@ -276,6 +276,14 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   all pushed, each with its own handoff and "still player one's" list.
   `mp/s2-seam` and `mp/s2-park` are merged into the working branch
   (tsc passes). The other seven conflict with each other.
+- [x] 2 Jan: the seven are merged on `mp/s2-join` (pushed; not yet merged
+  into the working branch), with the joins between them done and played
+  with two players and with one. `HANDOFF-mp-s2-join.md` has every
+  conflict, every join, what was played, and the one consolidated "still
+  player one's" list. Four joins found there were real faults: two pets
+  menus and two carried things for a second child, her pause press heard
+  twice (the park stopped and started in one frame), and player one's
+  game cross lying under her pause button.
 - [ ] In flight: workflow `two-player-join-areas` merges those seven onto
   `mp/s2-join` (from the working branch), then three QA players play the
   result and one engineer fixes what they confirm. Then merge
