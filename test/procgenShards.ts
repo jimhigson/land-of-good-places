@@ -58,6 +58,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/occupied.test.ts',
     'test/multiplayer/crowdTwoPlayers.test.ts',
     'test/multiplayer/dayNightGolden.test.ts',
+    'test/multiplayer/viewRig.test.ts',
     // mp/s1-doors: its new test files go under this line, and nowhere else in this list.
     // mp/s1-doors-big: its new test files go under this line, and nowhere else in this list.
     // mp/s1-halves: its new test files go under this line, and nowhere else in this list.
