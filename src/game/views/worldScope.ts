@@ -73,12 +73,15 @@ export function worldScope(host: WorldScopeHost): ViewScope {
       const room = stem !== SPACE_GARDEN;
       world.bulbLight.useRig(room);
       snowOnTopsInPicture(room);
+      // The planetarium's lights are down only for a child who is watching its show.
+      world.planetarium.lightsInPicture(index);
     },
     leave(): void {
       world.drawnSpaces.drawOnly(null);
       world.dayNight.restRig();
       world.bulbLight.useRig(false);
       snowOnTopsInPicture(false);
+      world.planetarium.lightsInPicture(null);
     },
   };
 }

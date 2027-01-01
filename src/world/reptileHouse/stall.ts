@@ -231,6 +231,8 @@ export class ReptileStall {
           standZ: REPTILE_HOUSE_ORIGIN_Z + STALL_STAND.z,
           verb: 'Shop',
           highlight: highlightObject(this.stallGroup),
+          // Every child's, each with her own panel and her own money, where the panel can be opened for her (`shopsForEach`).
+          ...(this.ctx.shopsForEach() ? { everyone: true as const } : {}),
         },
         (by) => this.ctx.openShop(REPTILE_STALL_SHOP, by),
         'bag',
@@ -253,8 +255,10 @@ export class ReptileStall {
           standZ: REPTILE_HOUSE_ORIGIN_Z + METER_STAND.z,
           verb: 'How tall',
           highlight: highlightObject(this.meterGroup),
+          everyone: true,
         },
-        () => this.ctx.say('reptile:meter', meterReading(this.ctx.playerHeight()), METER_POSITION, 3.3),
+        // How tall the child who asked is.
+        (by) => this.ctx.say('reptile:meter', meterReading(this.ctx.playerHeight(by)), METER_POSITION, 3.3),
         'snake',
         'How tall?',
         // The Noodle-o-meter itself, as it stands (`ui/thingIcon.ts`).

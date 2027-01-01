@@ -1,4 +1,5 @@
 import { setDataFlag } from '../../ui/dataFlag';
+import { keepMouseOut, sayMouseOut } from '../../ui/mouseIsHers';
 
 /**
  * **The claw machine's few bits of screen (#825)** while she plays:
@@ -28,6 +29,11 @@ export class ClawHud {
   private pressed: number | null = null;
   private shown = false;
   private said = '';
+  /** Where it was first put: the page's root, player one's. */
+  private readonly home: HTMLElement;
+  /** In the half of a child who is not player one: hers to work with her own controls, and the mouse does nothing to it. */
+  private elsewhere = false;
+  private readonly letMouseIn: (() => void)[];
 
   constructor(uiRoot: HTMLElement) {
     this.touch = document.createElement('div');
@@ -51,6 +57,7 @@ export class ClawHud {
     this.touch.addEventListener('pointercancel', lift);
     // A drag on the picture must not scroll or zoom the page underneath.
     this.touch.addEventListener('wheel', (event) => event.preventDefault(), { passive: false });
+    this.home = uiRoot;
     uiRoot.prepend(this.touch);
 
     this.wrap = document.createElement('div');
@@ -75,6 +82,20 @@ export class ClawHud {
     closeWrap.append(this.close);
     this.wrap.append(this.words, closeWrap);
     uiRoot.append(this.wrap);
+    const elsewhere = (): boolean => this.elsewhere;
+    this.letMouseIn = [keepMouseOut(this.touch, elsewhere), keepMouseOut(this.wrap, elsewhere)];
+  }
+
+  /** Into `pane`, the half of the child who is playing, or back to the page's root with null. `ownControls`: she is not player one, so the mouse is not hers. */
+  moveTo(pane: HTMLElement | null, ownControls = false): void {
+    const to = pane ?? this.home;
+    this.elsewhere = ownControls;
+    if (ownControls) this.pressed = null;
+    sayMouseOut(this.touch, ownControls);
+    sayMouseOut(this.wrap, ownControls);
+    if (this.touch.parentElement === to) return;
+    to.prepend(this.touch);
+    to.append(this.wrap);
   }
 
   /** Where her finger (or the mouse) points the claw: normalised device coordinates. */
@@ -110,6 +131,7 @@ export class ClawHud {
   }
 
   dispose(): void {
+    for (const letIn of this.letMouseIn) letIn();
     this.touch.remove();
     this.wrap.remove();
   }

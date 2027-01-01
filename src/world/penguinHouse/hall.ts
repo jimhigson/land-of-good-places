@@ -12,13 +12,14 @@ import type { OpenAreaPoint } from '../dismount';
 import { highlightInstance, highlightObject } from '../highlight';
 import type { Feet } from '../Footprints';
 import type { KeeperFace } from '../KeeperFaces';
-import { pressAction, type InteractZone } from '../interact';
+import { pressAction, takenChip, type InteractZone } from '../interact';
+import { PerPlayer, type Actor, type ParkPlayers } from '../players';
 import { RideWind } from '../thrillRide/wind';
 import { BUCKET, CHAIR, CHAIRS, FEED_SPOT, ZOO_KEEPER, gripAt, inWater, KEEPER_SPOT, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, POOL, SLIDE, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT, toPicture, toRoom, type Spot } from './layout';
 import type { PenguinPlace } from './PenguinHouse';
 import { Drips } from './drips';
 import { Feeding } from './feeding';
-import { FishForHer, fishSnack } from './fishForHer';
+import { dressedAsPenguin, FishForHer, fishSnack } from './fishForHer';
 import { IceSlide } from './iceSlide';
 import { PetIceSlides } from './petSlides';
 import { HallPrints, websOf } from './prints';
@@ -40,12 +41,14 @@ export interface PenguinHallDeps {
   readonly camera: IsoCamera;
   /** The zoo keeper's. */
   readonly bubble: SpeechBubble;
-  /** An iris is closing or opening. */
-  readonly changing: () => boolean;
+  /** An iris of `player`'s is closing or opening: player one's, where none is named. */
+  readonly changing: (player?: Player) => boolean;
+  /** Whether `player` is in the hall. */
+  readonly inside: (player: Player) => boolean;
   /** Her view to here at feeding time, and back on her with null. */
   readonly onWatch: (camera: PerspectiveCamera | null) => void;
-  /** Offers her penguin face paint. */
-  readonly paint: () => void;
+  /** Offers her penguin face paint: the child whose chip it was. */
+  readonly paint: (by?: Actor) => void;
   /** A selfie or a panel has the screen. */
   readonly screenIsTaken: () => boolean;
 }
@@ -74,7 +77,6 @@ interface Room {
   readonly content: PenguinRoomContent;
   readonly penguins: Penguins;
   readonly feeding: Feeding;
-  readonly slide: IceSlide;
   readonly drips: Drips;
   readonly zooKeeper: ZooKeeper;
   readonly stall: PenguinStall;
@@ -83,8 +85,27 @@ interface Room {
   readonly prints: HallPrints;
   readonly petSlides: PetIceSlides;
   readonly spray: Spray;
-  readonly wind: RideWind;
   readonly webs: readonly { readonly at: Readonly<Vector3>; readonly feet: Feet }[];
+}
+
+/** One child in the hall: what of it is her own. Every child slides, sits and is blown about on her own. */
+interface Guest {
+  readonly actor: Actor;
+  /** Her own way down the ice: two children can be on it at once. */
+  readonly slide: IceSlide;
+  /** The ice chair she is sitting on, or null. */
+  seatedOn: number | null;
+  readonly chairHolder: RideHolder;
+  /** While she slides: her camera's zoom as it was, and how much of her way round it goes with her. */
+  zoomBefore: number | null;
+  follows: number;
+  /** What her camera looks at while she slides, in the world; else null. */
+  focus: Vector3 | null;
+  readonly wind: RideWind;
+  /** Where she is, in the picture's frame, as of this frame. */
+  readonly her: { x: number; z: number };
+  /** Where she and her pets tread, for the prints. */
+  readonly walker: { at: Readonly<Vector3>; wheels: boolean };
 }
 
 /**
@@ -100,8 +121,18 @@ export class PenguinHall {
   private readonly deps: PenguinHallDeps;
   private readonly bubble: SpeechBubble;
   private readonly room: Room;
-  private player: Player | null = null;
+  /** Every child in the park; which of them are in here is {@link PenguinHallDeps.inside}'s to say. */
+  private players: ParkPlayers | null = null;
   private pets: Parade | null = null;
+  private readonly guests = new PerPlayer<Guest>((actor) => this.guestOf(actor));
+  /** The child throwing the fish: feeding time is one child's at a time, first come, first served. */
+  private feederIs: Actor | null = null;
+  /** Hers, when she is not player one: her half's camera and her buttons given back. */
+  private feederLetsGo: (() => void) | null = null;
+  /** The children in here this frame, player one first. */
+  private readonly here: Guest[] = [];
+  private readonly treading: { at: Readonly<Vector3>; wheels: boolean }[] = [];
+  private readonly petsTreading: Readonly<Vector3>[] = [];
   private feedIn = FIRST_FEED;
   /** A link's: feeding time at once. */
   feedAtOnce = false;
@@ -109,9 +140,6 @@ export class PenguinHall {
   private feedZones: InteractZone[] | null = null;
   /** For how much longer the zoo keeper says it, seconds. */
   private bubbleFor = 0;
-  /** The ice chair she is sitting on, or null. */
-  private seatedOn: number | null = null;
-  private readonly chairHolder: RideHolder = { holding: 'an ice chair', letGo: () => this.standUp(), companion: 'not a ride' };
   private chairZones: InteractZone[] | null = null;
 
   constructor(deps: PenguinHallDeps) {
@@ -137,7 +165,6 @@ export class PenguinHall {
     feeding.setBucketFull(false);
     this.roomRoot.updateMatrixWorld(true);
     this.physics.solid(feeding.pail, 'hull', 'penguin house fish bucket');
-    const slide = new IceSlide(this.physics, (x, z) => penguins.onSplash(x, z, 1));
     const { water } = content.parts;
     const pool = new HallWater(water, content.picture, penguins);
     const drips = new Drips(content.tops, pool, WATER_MIDDLE);
@@ -157,11 +184,12 @@ export class PenguinHall {
         if (inWater(x, z)) playPenguinSplash(0.2);
       },
       caught: () => this.gobble(),
+      dressed: () => this.fishIsFor !== null && dressedAsPenguin(this.fishIsFor.store),
     });
     const prints = new HallPrints(this.roomRoot);
     const petSlides = new PetIceSlides(penguins, (x, z) => penguins.onSplash(x, z, 0.8));
     const webs = penguins.all.map(({ look }, i) => ({ at: penguins.feet[i]!, feet: websOf(look.tall) }));
-    return { content, penguins, feeding, slide, drips, zooKeeper, stall, fishForHer, pool, prints, petSlides, webs, spray, wind: new RideWind() };
+    return { content, penguins, feeding, drips, zooKeeper, stall, fishForHer, pool, prints, petSlides, webs, spray };
   }
 
   // --------------------------------------------------------------- state
@@ -185,16 +213,44 @@ export class PenguinHall {
     return this.room.feeding.camera;
   }
 
+  /** `Game`'s word on player one's view. Another child's half is through the bucket's camera at once ({@link startFeeding}), and is not `Game`'s to say. */
   viewArrived(there: boolean): void {
-    this.room.feeding.arrived(there);
+    if (!this.feederLetsGo) this.room.feeding.arrived(there);
+  }
+
+  /** `player` is the child at the bucket. */
+  fedBy(player: Player): boolean {
+    return this.feeding && this.feederIs?.player === player;
   }
 
   mountUi(uiRoot: HTMLElement): void {
     this.room.feeding.mountUi(uiRoot);
   }
 
-  attachPlayer(player: Player | null): void {
-    this.player = player;
+  /** The park's list of players: the hall is for every child of it who is in here. */
+  attachPlayers(players: ParkPlayers | null): void {
+    this.players = players;
+  }
+
+  private guestOf(actor: Actor): Guest {
+    const guest: Guest = {
+      actor,
+      slide: new IceSlide(this.physics, (x, z) => this.room.penguins.onSplash(x, z, 1)),
+      seatedOn: null,
+      chairHolder: { holding: 'an ice chair', letGo: () => this.standUp(actor), companion: 'not a ride' },
+      zoomBefore: null,
+      follows: WHIZZ.hers,
+      focus: null,
+      wind: new RideWind(),
+      her: { x: 0, z: 0 },
+      walker: { at: actor.player.position, wheels: false },
+    };
+    return guest;
+  }
+
+  /** `by`, or player one where nobody is named (a check, calling it bare); null before anybody is in the park. */
+  private who(by?: Actor | null): Actor | null {
+    return by ?? (this.players?.any ? this.players.first : null);
   }
 
   attachParade(pets: Parade | null): void {
@@ -217,8 +273,9 @@ export class PenguinHall {
     return { at, feeding: false };
   }
 
-  interactZones(): InteractZone[] {
-    if (this.feeding) return [];
+  interactZones(by?: Actor): InteractZone[] {
+    // Nothing else is hers while she throws the fish; the other child has the rest of the hall.
+    if (this.feeding && this.feederIs === this.who(by)) return [];
     this.chairZones ??= CHAIRS.map((_, which) => this.chairZone(this.room, which));
     const always = [...this.room.stall.zones, ...this.chairZones];
     if (this.feedIn > 0) return always;
@@ -242,11 +299,17 @@ export class PenguinHall {
       standRadius: 1.8,
       verb: 'Feed',
       highlight: highlightObject(keeper.root),
-      actions: () => {
-        if (keeper.handing || this.player?.riding) return [];
-        return pressAction('Feed them!', () => {
+      // The bucket goes to whichever child asked for it.
+      everyone: true,
+      actions: (by) => {
+        const asks = this.who(by);
+        if (this.feeding) return this.feedingTaken();
+        if (keeper.handing || !asks || asks.player.riding) return [];
+        return pressAction('Feed them!', (by) => {
+          const to = this.who(by);
+          if (this.feeding || keeper.handing) return;
           this.say(LINES.here);
-          keeper.handOver(() => this.startFeeding());
+          keeper.handOver(() => this.startFeeding(to));
         }, 'fish');
       },
     };
@@ -272,30 +335,51 @@ export class PenguinHall {
       selectableWhileRiding: true,
       verb: 'Sit',
       highlight: highlightInstance(room.content.chairs, which),
-      actions: () => {
-        if (this.seatedOn === which) return [{ id: 'get-up', label: 'Get up', run: () => this.standUp() }];
-        if (this.player?.riding) return [];
-        return pressAction('Sit down', () => this.sit(which), 'seat');
+      // A chair is one child's: whoever sat down first.
+      everyone: true,
+      actions: (by) => {
+        const asks = this.who(by);
+        if (!asks) return [];
+        if (this.guests.of(asks).seatedOn === which) return [{ id: 'get-up', label: 'Get up', run: (by) => this.standUp(this.who(by) ?? asks) }];
+        if (asks.player.riding) return [];
+        if (this.chairTaken(which)) return takenChip();
+        return pressAction('Sit down', (by) => this.sit(which, this.who(by) ?? asks), 'seat');
       },
     };
   }
 
-  private sit(which: number): void {
-    const { player } = this;
-    const chair = CHAIRS[which];
-    if (!player || !chair || player.riding || this.deps.changing()) return;
-    const at = toRoom(chair.x + Math.sin(chair.turn) * SITS_FORWARD, chair.z + Math.cos(chair.turn) * SITS_FORWARD);
-    player.beginRide(this.chairHolder);
-    player.setRidePose(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + at.z, chair.turn + CAMERA_FACING_YAW);
-    player.ridePosture = 'listening';
-    this.seatedOn = which;
+  /** Somebody is sitting on chair `which`. */
+  private chairTaken(which: number): boolean {
+    const players = this.players;
+    if (!players) return false;
+    for (const actor of players.all) if (this.guests.peek(actor)?.seatedOn === which) return true;
+    return false;
   }
 
-  private standUp(): void {
-    const { player } = this;
-    const chair = this.seatedOn === null ? undefined : CHAIRS[this.seatedOn];
-    this.seatedOn = null;
-    if (!chair || player?.rideHolder !== this.chairHolder) return;
+  /** Feeding time is the other child's just now: she is told so, plainly. */
+  private feedingTaken(): ReturnType<typeof takenChip> {
+    return takenChip('Taken', 'fish');
+  }
+
+  private sit(which: number, by: Actor): void {
+    const { player } = by;
+    const chair = CHAIRS[which];
+    if (!chair || player.riding || this.deps.changing(player) || this.chairTaken(which)) return;
+    const guest = this.guests.of(by);
+    const at = toRoom(chair.x + Math.sin(chair.turn) * SITS_FORWARD, chair.z + Math.cos(chair.turn) * SITS_FORWARD);
+    player.beginRide(guest.chairHolder);
+    player.setRidePose(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + at.z, chair.turn + CAMERA_FACING_YAW);
+    player.ridePosture = 'listening';
+    guest.seatedOn = which;
+  }
+
+  private standUp(by: Actor): void {
+    const guest = this.guests.peek(by);
+    if (!guest) return;
+    const { player } = by;
+    const chair = guest.seatedOn === null ? undefined : CHAIRS[guest.seatedOn];
+    guest.seatedOn = null;
+    if (!chair || player.rideHolder !== guest.chairHolder) return;
     const out = CHAIR.deep + 0.65;
     const at = toRoom(chair.x + Math.sin(chair.turn) * out, chair.z + Math.cos(chair.turn) * out);
     player.endRide({ x: PENGUIN_ORIGIN_X + at.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + at.z, facing: chair.turn + CAMERA_FACING_YAW });
@@ -313,12 +397,13 @@ export class PenguinHall {
   /** She could stand at a place in the picture's frame. */
   private isClear(at: Spot): boolean {
     const { x, z } = toRoom(at.x, at.z);
-    return this.player !== null && this.player.fitsAt(clearAt.set(PENGUIN_ORIGIN_X + x, PENGUIN_FLOOR_Y + OFF_THE_FLOOR, PENGUIN_ORIGIN_Z + z));
+    const player = (this.fishIsFor ?? this.who())?.player;
+    return player != null && player.fitsAt(clearAt.set(PENGUIN_ORIGIN_X + x, PENGUIN_FLOOR_Y + OFF_THE_FLOOR, PENGUIN_ORIGIN_Z + z));
   }
 
   /** The zoo keeper's fish: down in one, and a happy hop. */
   private gobble(): void {
-    const { player } = this;
+    const player = this.fishIsFor?.player;
     if (!player) return;
     const { food, paint } = fishSnack();
     player.eating.have('fish', food, paint, () => {
@@ -328,15 +413,35 @@ export class PenguinHall {
   }
 
   /** Dressed as a penguin, she is thrown a fish now and then; not while anything else has her. */
-  private fishTime({ fishForHer, slide }: Room, dt: number, her: Spot): void {
-    const player = this.player!;
+  private fishTime({ fishForHer }: Room, dt: number): void {
     if (this.feeding) {
       if (fishForHer.busy) fishForHer.clear();
       return;
     }
-    const free = !player.riding && !slide.going && !player.eating.active && !this.deps.changing() && !this.deps.screenIsTaken();
-    fishForHer.update(dt, free ? { ...her, up: player.position.y - PENGUIN_FLOOR_Y } : null); // flat-ok: over the hall's own flat floor
+    // One fish at a time: it is for the child it was thrown to until it is gone, then for the first dressed as a penguin.
+    if (!fishForHer.busy || !this.fishIsFor || !this.deps.inside(this.fishIsFor.player)) {
+      if (fishForHer.busy) fishForHer.clear();
+      this.fishIsFor = null;
+      for (const guest of this.here) {
+        if (dressedAsPenguin(guest.actor.store)) {
+          this.fishIsFor = guest.actor;
+          break;
+        }
+      }
+    }
+    const to = this.fishIsFor && this.guests.of(this.fishIsFor);
+    if (!to) {
+      fishForHer.update(dt, null);
+      return;
+    }
+    const { player } = to.actor;
+    // A panel or a selfie is asked of player one's screen alone: `Game` knows no other yet.
+    const taken = to.actor.index === 0 ? this.deps.screenIsTaken() : (to.actor.screen?.controlsTaken ?? false);
+    const free = !player.riding && !to.slide.going && !player.eating.active && !this.deps.changing(player) && !taken;
+    fishForHer.update(dt, free ? { x: to.her.x, z: to.her.z, up: player.position.y - PENGUIN_FLOOR_Y } : null); // flat-ok: over the hall's own flat floor
   }
+  /** Whom the zoo keeper's fish is for: a child dressed as a penguin. */
+  private fishIsFor: Actor | null = null;
 
   private hush(): void {
     this.bubble.setText(null);
@@ -364,15 +469,19 @@ export class PenguinHall {
       standRadius: 2.2,
       verb: 'Feed',
       highlight: highlightObject(feeding.bucket),
-      actions: () => pressAction('Feed them!', () => this.startFeeding(), 'fish'),
+      // The bucket is one child's at a time: whoever picked it up first.
+      everyone: true,
+      actions: () => (this.feeding ? this.feedingTaken() : pressAction('Feed them!', (by) => this.startFeeding(this.who(by)), 'fish')),
     };
   }
 
   // -------------------------------------------------------- feeding time
 
-  startFeeding(): boolean {
-    const { player, room } = this;
-    if (!player || player.riding || this.feeding) return false;
+  startFeeding(by: Actor | null = this.who()): boolean {
+    const { room } = this;
+    const player = by?.player;
+    if (!by || !player || player.riding || this.feeding || !this.deps.inside(player)) return false;
+    this.feederIs = by;
     player.beginRide(this.feeder);
     player.ridePosture = 'walking';
     player.setScriptedWalk(0);
@@ -381,14 +490,38 @@ export class PenguinHall {
     this.hush();
     room.zooKeeper.hasBucket(false);
     room.content.snow.thin = true;
-    this.deps.onWatch(room.feeding.camera);
+    // With two playing it is in her own half, whichever child she is: the other plays on in hers.
+    const screen = by.index > 0 || this.players?.shared ? by.screen : null;
+    if (!screen) {
+      // One player: her view is `Game`'s, which sweeps it there.
+      room.feeding.ownedBy(null);
+      this.deps.onWatch(room.feeding.camera);
+      return true;
+    }
+    // Her own half through the bucket's camera, and the words in her own pane. Player one works it as she
+    // works every screen; another child with her own buttons.
+    const other = by.index > 0;
+    room.feeding.ownedBy(screen.overlay(), other);
+    const letGo = screen.claimCamera({ camera: room.feeding.camera });
+    const give = other ? screen.takeControls({ press: () => room.feeding.throwToRing() }) : () => undefined;
+    player.group.visible = false;
+    this.feederLetsGo = () => {
+      letGo();
+      give();
+      player.group.visible = true;
+    };
+    room.feeding.arrived(true);
     return true;
   }
 
   /** All fed, or she has had enough: back on her own feet by the bucket. */
   private stopFeeding(): void {
-    const { player, room } = this;
+    const { room } = this;
     if (!this.feeding) return;
+    const player = this.feederIs?.player;
+    const letsGo = this.feederLetsGo;
+    this.feederIs = null;
+    this.feederLetsGo = null;
     // Fed: the next time is a while off. Left early: it waits for her.
     const { won } = room.feeding.game;
     if (won) this.feedIn = NEXT_FEED;
@@ -397,12 +530,29 @@ export class PenguinHall {
     room.feeding.stop();
     room.feeding.setBucketFull(this.feedIn <= 0);
     if (player?.rideHolder === this.feeder) player.endRide({ x: PENGUIN_ORIGIN_X + FEED_SPOT.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + FEED_SPOT.z, facing: (FEED_SPOT.facing * Math.PI) / 180 });
-    this.deps.onWatch(null);
+    if (letsGo) letsGo();
+    else this.deps.onWatch(null);
+    room.feeding.ownedBy(null);
     if (won) this.say(LINES.done);
   }
 
   private feedingTime(room: Room, dt: number): void {
     if (this.feeding) {
+      const feeder = this.feederIs;
+      // She has gone out of the hall some other way (put down beside the other child): the bucket is free.
+      if (!feeder || !this.deps.inside(feeder.player)) {
+        this.stopFeeding();
+        return;
+      }
+      // A child who is not player one works it with her own controls: her stick aims, her way-out keys stop.
+      const controls = feeder.index > 0 ? feeder.controls : null;
+      if (controls) {
+        if (controls.justPressed('menu') || controls.justPressed('cancel')) {
+          this.stopFeeding();
+          return;
+        }
+        if (controls.moveAmount > 0.05) room.feeding.steerBy(controls.moveX, controls.moveY, dt);
+      }
       if (!room.feeding.update(dt)) this.stopFeeding();
       return;
     }
@@ -433,37 +583,83 @@ export class PenguinHall {
     this.room.penguins.settle();
   }
 
-  /** She is taken out of it: whatever she was at is over. */
-  empty(): void {
+  /**
+   * `player` is taken out of it: whatever she was at is over, and the ice is
+   * no longer under her. The hall itself goes quiet when nobody is left.
+   */
+  leave(player: Player, last: boolean): void {
+    const actor = this.players?.of(player) ?? null;
+    if (actor) {
+      if (this.feederIs === actor) this.stopFeeding();
+      if (this.fishIsFor === actor) {
+        this.room.fishForHer.clear();
+        this.fishIsFor = null;
+      }
+      this.standUp(actor);
+      const guest = this.guests.peek(actor);
+      if (guest) this.calmDown(guest);
+      if (actor.index === 0) this.room.petSlides.callHome();
+    }
+    player.grip = 1;
+    if (!last) return;
     this.room.fishForHer.clear();
-    this.stopFeeding();
-    this.standUp();
     this.hush();
-    this.calmDown();
     this.room.petSlides.callHome();
-    if (this.player) this.player.grip = 1;
   }
 
-  /** While she is in it. */
+  /** {@link leave} for player one, under the name it had when the hall kept one child. */
+  empty(): void {
+    const first = this.who();
+    if (first) this.leave(first.player, true);
+  }
+
+  /** While anybody is in it: once a frame, for every child who is. */
   update(context: FrameContext): void {
-    const player = this.player;
-    if (!player) return;
-    this.room.slide.update(context.dt, player);
-    const her = toPicture(player.position.x - PENGUIN_ORIGIN_X, player.position.z - PENGUIN_ORIGIN_Z);
-    // flat-ok: over the hall's own flat floor. In the air she keeps the grip she left it with.
-    if (!player.isAirborne) player.grip = gripAt(her, player.position.y - PENGUIN_FLOOR_Y);
-    this.feedingTime(this.room, context.dt);
-    this.fishTime(this.room, context.dt, her);
-    const { petSlides, slide } = this.room;
-    petSlides.update(context.dt, her, !player.riding && !this.deps.changing(), slide.going);
-    this.room.penguins.update(context.dt, { ...her, slide: slide.going ?? petSlides.sliding });
-    this.whizz(this.room, context.dt, her);
-    this.liven(this.room, context, her);
-    if (!player.riding) this.room.prints.update({ at: player.position, wheels: player.usesWheelchair }, this.pets?.standing() ?? [], this.room.webs);
-    if (this.seatedOn !== null) {
-      if (!player.riding) this.seatedOn = null;
-      else if (context.input.justPressed('jump')) this.standUp();
+    const players = this.players;
+    if (!players) return;
+    const { here, treading, petsTreading } = this;
+    here.length = treading.length = petsTreading.length = 0;
+    for (const actor of players.all) {
+      const { player } = actor;
+      if (!this.deps.inside(player)) continue;
+      const guest = this.guests.of(actor);
+      here.push(guest);
+      guest.slide.update(context.dt, player, actor.store);
+      const at = toPicture(player.position.x - PENGUIN_ORIGIN_X, player.position.z - PENGUIN_ORIGIN_Z);
+      guest.her.x = at.x;
+      guest.her.z = at.z;
+      // flat-ok: over the hall's own flat floor. In the air she keeps the grip she left it with.
+      if (!player.isAirborne) player.grip = gripAt(guest.her, player.position.y - PENGUIN_FLOOR_Y);
+      if (!player.riding) {
+        guest.walker.at = player.position;
+        guest.walker.wheels = player.usesWheelchair;
+        treading.push(guest.walker);
+        // Every child's pets tread the frost; player one's are the hall's own line (`attachParade`).
+        const pets = actor.parade ?? (actor.index === 0 ? this.pets : null);
+        if (pets) for (const pet of pets.standing()) petsTreading.push(pet);
+      }
+      if (guest.seatedOn !== null) {
+        if (!player.riding) guest.seatedOn = null;
+        // Her own hop button gets her up: player one's is the frame's.
+        else if ((actor.controls ?? (actor.index === 0 ? context.input : null))?.justPressed('jump')) this.standUp(actor);
+      }
     }
+    // What there is one of (the penguins' eyes, the drips, the snow machine) is for the first child in here.
+    const lead = here[0];
+    if (!lead) return;
+    const her = lead.her;
+    this.feedingTime(this.room, context.dt);
+    this.fishTime(this.room, context.dt);
+    const { petSlides } = this.room;
+    // The pets that slide by themselves are player one's line: they do while she is in here.
+    const first = lead.actor.index === 0 ? lead : null;
+    if (first) petSlides.update(context.dt, first.her, !first.actor.player.riding && !this.deps.changing(), first.slide.going);
+    let sliding: { readonly along: number; readonly speed: number } | null = null;
+    for (const guest of here) sliding ??= guest.slide.going;
+    this.room.penguins.update(context.dt, { ...her, slide: sliding ?? petSlides.sliding });
+    this.whizz(this.room, context.dt);
+    this.liven(this.room, context, her, lead.actor.player);
+    this.room.prints.update(treading, petsTreading, this.room.webs);
   }
 
   /**
@@ -471,52 +667,58 @@ export class PenguinHall {
    * camera stands a little further off and looks at the hill more than at her,
    * or it would go round and round with her.
    */
-  private whizz({ slide, spray, wind, penguins }: Room, dt: number, her: Spot): void {
-    const { going } = slide;
-    const player = this.player!;
-    const { camera } = this.deps;
+  private whizz({ spray, penguins }: Room, dt: number): void {
     spray.update(dt);
     for (const one of penguins.all) if (one.doing === 'slide') spray.chips(dt * 0.4, one.x, one.y, one.z, one.facing, one.speed);
-    if (going && this.zoomBefore === null) {
-      this.zoomBefore = camera.targetZoom;
-      camera.setZoomTarget(this.zoomBefore * WHIZZ.zoom);
-      wind.start();
-      this.follows = WHIZZ.hers;
+    for (const guest of this.here) this.whizzOf(guest, spray, dt);
+  }
+
+  /** One child's way down: her own camera stands off (player one's is the hall's; another child's is her own), her own wind. */
+  private whizzOf(guest: Guest, spray: Spray, dt: number): void {
+    const { going } = guest.slide;
+    const { player } = guest.actor;
+    const camera = guest.actor.index === 0 ? this.deps.camera : guest.actor.camera;
+    if (going && guest.zoomBefore === null && camera) {
+      guest.zoomBefore = camera.targetZoom;
+      camera.setZoomTarget(guest.zoomBefore * WHIZZ.zoom);
+      guest.wind.start();
+      guest.follows = WHIZZ.hers;
     }
     if (!going) {
-      this.calmDown();
+      this.calmDown(guest);
       return;
     }
-    wind.update(going.speed * WHIZZ.wind);
-    spray.chips(dt, her.x, player.position.y - PENGUIN_FLOOR_Y, her.z, player.facing - Math.PI / 4, going.speed); // flat-ok: over the hall's own flat floor
+    guest.wind.update(going.speed * WHIZZ.wind);
+    spray.chips(dt, guest.her.x, player.position.y - PENGUIN_FLOOR_Y, guest.her.z, player.facing - Math.PI / 4, going.speed); // flat-ok: over the hall's own flat floor
     // From the hill in the bends to her at its foot.
     const k = going.along > OUT_OF_THE_BENDS ? 1 : WHIZZ.hers;
-    this.follows += (k - this.follows) * Math.min(1, dt * 4);
+    guest.follows += (k - guest.follows) * Math.min(1, dt * 4);
     const middle = toRoom(SLIDE.x, SLIDE.z);
     const [x, z] = [PENGUIN_ORIGIN_X + middle.x, PENGUIN_ORIGIN_Z + middle.z];
-    (this.slideFocus ??= player.position.clone()).set(x + (player.position.x - x) * this.follows, player.position.y + 0.6, z + (player.position.z - z) * this.follows); // flat-ok: as above
+    (guest.focus ??= player.position.clone()).set(x + (player.position.x - x) * guest.follows, player.position.y + 0.6, z + (player.position.z - z) * guest.follows); // flat-ok: as above
   }
-  /** Down, or out of the house: the camera is as it was, and the wind drops. */
-  private calmDown(): void {
-    this.slideFocus = null;
-    if (this.zoomBefore === null) return;
-    this.deps.camera.setZoomTarget(this.zoomBefore);
-    this.zoomBefore = null;
-    this.room.wind.stop();
+  /** Down, or out of the house: her camera is as it was, and the wind drops. */
+  private calmDown(guest: Guest): void {
+    guest.focus = null;
+    if (guest.zoomBefore === null) return;
+    (guest.actor.index === 0 ? this.deps.camera : guest.actor.camera)?.setZoomTarget(guest.zoomBefore);
+    guest.zoomBefore = null;
+    guest.wind.stop();
   }
-  /** What the camera looks at while she slides, in the world; else null. */
-  slideFocus: Vector3 | null = null;
-  private follows: number = WHIZZ.hers;
-  private zoomBefore: number | null = null;
+  /** What player one's camera looks at while she slides, in the world; else null. Another child's follow camera stays on her. */
+  get slideFocus(): Vector3 | null {
+    const first = this.who();
+    return (first && this.guests.peek(first)?.focus) ?? null;
+  }
 
   /** The drips, the snow machine and the zoo keeper, a frame on. */
-  private liven({ content, penguins, drips, zooKeeper, stall }: Room, context: FrameContext, her: Spot): void {
+  private liven({ content, penguins, drips, zooKeeper, stall }: Room, context: FrameContext, her: Spot, player: Player): void {
     const { dt, elapsed } = context;
     const { snow } = content;
     drips.update(dt, her);
     penguins.all.forEach(({ x, y, z, look }, i) => snow.warm(i, x, y + look.tall / 2, z, look.tall * 0.42));
     // flat-ok: over the hall's own flat floor
-    snow.warm(penguins.all.length, her.x, (this.player?.position.y ?? 0) - PENGUIN_FLOOR_Y + 1.1, her.z, 0.6);
+    snow.warm(penguins.all.length, her.x, player.position.y - PENGUIN_FLOOR_Y + 1.1, her.z, 0.6);
     const blew = snow.blowing;
     snow.update(dt, her);
     if (snow.blowing && !blew) penguins.lookUp();
@@ -530,7 +732,7 @@ export class PenguinHall {
   }
 
   dispose(): void {
-    this.room.wind.stop();
+    if (this.players) for (const actor of this.players.all) this.guests.peek(actor)?.wind.stop();
     this.room.spray.dispose();
     this.room.prints.dispose();
     this.room.drips.dispose();

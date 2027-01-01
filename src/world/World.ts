@@ -538,7 +538,7 @@ export class World implements GameSystem {
       plot: placedEntry('penguinHouse'),
       anchorPlots: this.anchorPlots,
       camera,
-      paint: () => this.facePaintStall.paintAt(['penguin']),
+      paint: (by) => this.facePaintStall.paintAt(['penguin'], by),
     }));
     tapZones.push(...this.penguinHouse.interactZones());
     yield;

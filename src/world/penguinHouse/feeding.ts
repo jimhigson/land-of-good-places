@@ -134,13 +134,35 @@ export class Feeding {
         this.quiet = 0;
       },
       steer: (x, y, dt) => this.steer(x, y, dt),
-      throwToRing: () => {
-        if (!this.ringShown) this.steer(0, 0, 0);
-        this.throwTo(this.aim.x, this.aim.z);
-      },
+      throwToRing: () => this.throwToRing(),
       leave: this.leave,
     });
   }
+
+  /** A fish to where the ring is: the use button's throw, for whoever has the bucket. */
+  throwToRing(): void {
+    if (!this.playing || this.dancing !== 0) return;
+    if (!this.ringShown) this.steer(0, 0, 0);
+    this.throwTo(this.aim.x, this.aim.z);
+  }
+
+  /** The ring pushed about by a stick or the arrows: `y` is up the screen. */
+  steerBy(x: number, y: number, dt: number): void {
+    if (this.playing && this.dancing === 0) this.steer(x, y, dt);
+  }
+
+  /**
+   * **Whose screen it is on.** `pane`: the half of the child who has the
+   * bucket, with two playing: the words and the picture go into it and the
+   * camera is shaped for it. A child who is not player one works it with her
+   * own controls (`hall.ts`, `ownControls`); player one as every screen of hers.
+   * Null: the whole screen, player one's alone.
+   */
+  ownedBy(pane: HTMLElement | null, ownControls = pane !== null): void {
+    this.pane = pane;
+    this.hud?.moveTo(pane, ownControls);
+  }
+  private pane: HTMLElement | null = null;
 
   get playing(): boolean {
     return this.game.playing;
@@ -201,7 +223,8 @@ export class Feeding {
 
   private look(dt: number): void {
     const { camera } = this;
-    const aspect = typeof window === 'undefined' ? 1.6 : window.innerWidth / Math.max(1, window.innerHeight);
+    const { pane } = this;
+    const aspect = pane && pane.clientHeight > 0 ? pane.clientWidth / pane.clientHeight : typeof window === 'undefined' ? 1.6 : window.innerWidth / Math.max(1, window.innerHeight);
     if (Math.abs(aspect - camera.aspect) > 1e-3 || dt === 0) {
       camera.aspect = aspect;
       // Upright, taller: as much from side to side as there is room for.

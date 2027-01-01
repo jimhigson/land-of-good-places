@@ -1,10 +1,11 @@
-import { CanvasTexture, Group, Object3D, Plane, Quaternion, Raycaster, Sprite, SpriteMaterial, Vector2, Vector3, type Mesh } from 'three';
+import { CanvasTexture, Group, Object3D, Plane, Quaternion, Raycaster, Sprite, SpriteMaterial, Vector2, Vector3, type Mesh, type PerspectiveCamera } from 'three';
 import type { Physics, Solid } from '../../physics/Physics';
 import type { Player, RideHolder } from '../../entities/Player';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { screenBasis } from '../../core/screenBasis';
-import { pressAction, type InteractZone } from '../interact';
+import { pressAction, takenChip, type InteractZone } from '../interact';
+import type { Actor, ParkPlayers } from '../players';
 import { livePicture } from '../../ui/thingIcon';
 import { ModelFade } from '../../art/style/modelFade';
 import type { WarmVariant } from '../../boot/shaderWarmup';
@@ -134,7 +135,21 @@ export class ClawMachine {
   /** What the close-up must see into the case: see {@link sightMarks}. */
   private readonly sights: Object3D[];
   private hud: ClawHud | null = null;
+  /** Player one, whom the room is got ready for; and whoever is at the controls while somebody plays ({@link by}). */
   private player: Player | null = null;
+  /** Player one as the machine was told of her ({@link attachPlayer}). */
+  private firstPlayer: Player | null = null;
+  /** Every child in the park: the machine is whoever's came to it first. */
+  private players: ParkPlayers | null = null;
+  /**
+   * **The child at the controls**, when she is not player one: the close-up is
+   * through her own camera, in her own half, worked with her own controls and
+   * said in her own pane. Null while player one plays (the close-up is
+   * `Game`'s to apply: {@link applyCamera}) and while nobody does.
+   */
+  private by: Actor | null = null;
+  /** Hers given back: her half's own picture and her pane. */
+  private byLetsGo: (() => void) | null = null;
   /** She is at the controls: held, and the shot is hers. */
   private playing = false;
   /** The round she won has been revealed: the camera is going home, and she is let go when it gets there. */
@@ -270,7 +285,18 @@ export class ClawMachine {
 
   attachPlayer(player: Player): void {
     this.dropFades();
-    this.player = player;
+    this.firstPlayer = player;
+    if (!this.playing) this.player = player;
+  }
+
+  /** The park's list of players: the machine is for whichever child presses Play first. */
+  attachPlayers(players: ParkPlayers | null): void {
+    this.players = players;
+  }
+
+  /** `player` is at the controls now. */
+  isPlayedBy(player: Player): boolean {
+    return this.playing && this.player === player;
   }
 
   /** Her pets' line: they stand at her side, in front of the eye, so they fade with her. */
@@ -305,9 +331,29 @@ export class ClawMachine {
    * **Play**: hold her at the controls, facing the glass, and bring the camera
    * down. Returns whether it started.
    */
-  start(): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.playing) return false;
+  start(by?: Actor): boolean {
+    // First come, first served; and not until the last child's close-up has gone home from her half.
+    if (this.playing || this.by) return false;
+    const other = by && by.index > 0 ? by : null;
+    const player = other ? other.player : this.firstPlayer;
+    if (!player || player.riding) return false;
+    if (player !== this.player) {
+      // The dissolve is of whoever stands at the glass: hers and her pets'.
+      this.dropFades();
+      this.player = player;
+    }
+    this.by = other;
+    const screen = this.players?.shared ? (by ?? this.players.first).screen : null;
+    if (screen) {
+      // Two playing: her half is her own picture while she plays (never one picture of both, which the close-up would take from the other child).
+      const lens = other ? other.camera?.camera : this.deps.camera.camera;
+      const letGo = lens ? screen.claimCamera({ camera: lens }) : null;
+      this.hud?.moveTo(screen.overlay(), other !== null);
+      this.byLetsGo = () => {
+        letGo?.();
+        this.hud?.moveTo(null);
+      };
+    }
     if (this.game.phase === 'done') this.game.reset();
     player.beginRide(this.holder);
     // Standing at the counter, not sat in a seat (`KeychainShop`'s reason).
@@ -341,8 +387,24 @@ export class ClawMachine {
     if (player && player.rideHolder === this.holder) {
       player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: player.facing });
     }
+    // Player one's close-up is `Game`'s; another child's goes home through her own camera first ({@link update}).
+    if (!this.by) this.letGoOfScreen();
     // Mid-round, the machine finishes the round on its own; a revealed prize is put away.
     if (wasPlaying && this.game.phase === 'done') this.putAway();
+  }
+
+  /** Her half's own picture and her pane given back, and the machine is player one's to get ready for again. */
+  private letGoOfScreen(): void {
+    this.byLetsGo?.();
+    this.byLetsGo = null;
+    const other = this.by;
+    this.by = null;
+    if (!other) return;
+    other.camera?.clearFocusOverride();
+    if (this.firstPlayer && this.player !== this.firstPlayer) {
+      this.dropFades();
+      this.player = this.firstPlayer;
+    }
   }
 
   /** **Drop!** — from the chip, E, Enter or Space. */
@@ -355,12 +417,22 @@ export class ClawMachine {
   }
 
   /** One frame. `inside` is whether she is in the arcade's room. */
-  update(context: FrameContext, inside: boolean): void {
+  update(context: FrameContext, inside: boolean, playerInside = inside): void {
     const dt = context.dt;
     if (this.priming) this.settlePrimes();
-    if (inside && !this.warmed) this.warmCamera();
-    if (this.playing && !inside) this.stop();
+    if (inside && !this.warmed && !this.playing && !this.by) this.warmCamera();
+    if (this.playing && !playerInside) this.stop();
     if (this.playing && !this.finishing) this.steer(context);
+    // Another child's close-up: through her own camera, each frame, until it is home again.
+    const other = this.by;
+    if (other) {
+      const camera = other.camera;
+      const claim = camera ? this.stepCamera(camera, dt, playerInside) : null;
+      if (claim) camera?.setFocusOverride(claim);
+      else camera?.clearFocusOverride();
+      // With no camera of hers to bring home (a check's stand-in), it is over when she stops.
+      if (!this.playing && (!camera || !this.camera.active)) this.letGoOfScreen();
+    }
     for (const event of this.game.update(dt)) this.hear(event);
     this.buttonPressed = Math.max(0, this.buttonPressed - dt);
     if (this.finishing && !this.camera.active) this.finish();
@@ -374,6 +446,12 @@ export class ClawMachine {
    * it claims — `Game.tick` folds that into its one `focusClaim`.
    */
   applyCamera(camera: IsoCamera, dt: number, inside: boolean): Readonly<Vector3> | null {
+    // Another child's close-up is through her own camera ({@link update}): player one's is left alone.
+    if (this.by) return null;
+    return this.stepCamera(camera, dt, inside);
+  }
+
+  private stepCamera(camera: IsoCamera, dt: number, inside: boolean): Readonly<Vector3> | null {
     const player = this.player;
     if (player) this.copyHer(player);
     const claim = this.camera.apply(camera, dt, this.her, inside);
@@ -402,7 +480,9 @@ export class ClawMachine {
       verb: 'Play',
       highlight: highlightObject(this.placed.placed),
       // The machine itself, as it stands (`ui/thingIcon.ts`).
-      actions: () => (this.playing ? [] : pressAction('Play', () => this.start(), 'pad', livePicture('arcade:claw', this.placed.placed, { yaw: 0.35, pitch: 0.1 }))),
+      // One child's at a time: whoever pressed Play first.
+      everyone: true,
+      actions: () => (this.playing || this.by ? [] : pressAction('Play', (by) => this.start(by), 'pad', livePicture('arcade:claw', this.placed.placed, { yaw: 0.35, pitch: 0.1 }))),
     };
   }
 
@@ -415,13 +495,19 @@ export class ClawMachine {
       // She is held at the controls, as on a ride: this is the one thing she can press.
       selectableWhileRiding: true,
       highlight: highlightObject(this.placed.model.dropButton),
-      actions: () => (this.playing && this.game.canDrop && !this.finishing ? pressAction('Drop!', () => this.drop(), 'down') : []),
+      actions: (by) => {
+        // The other child, stood at it, is told plainly: it is taken.
+        if (by ? by.player !== this.player : this.by !== null) return takenChip('Taken', 'pad');
+        return this.playing && this.game.canDrop && !this.finishing ? pressAction('Drop!', () => this.drop(), 'down') : [];
+      },
     };
   }
 
   /** The stick, the keys, a finger on the picture, and Space — while she aims. */
   private steer(context: FrameContext): void {
-    const input = context.input;
+    // Her own stick and keys: player one's are the frame's.
+    const input = this.by ? this.by.controls : context.input;
+    if (!input) return;
     // Escape (the menu key) or B: the keyring rack's close keys, and `Game` leaves Escape to us while she plays.
     if (input.justPressed('menu') || input.justPressed('cancel')) {
       this.stop();
@@ -430,7 +516,7 @@ export class ClawMachine {
     if (input.justPressed('jump')) this.drop();
     // "Up the screen" is the way the camera looks, flattened — the shot's
     // camera, which is not the rig's, so read off the lens itself.
-    const view = this.deps.camera.camera.getWorldDirection(this.scratch);
+    const view = this.lens().getWorldDirection(this.scratch);
     const basis = screenBasis(Math.atan2(-view.x, -view.z));
     const worldX = basis.rightX * input.moveX + basis.upX * input.moveY;
     const worldZ = basis.rightZ * input.moveX + basis.upZ * input.moveY;
@@ -449,10 +535,15 @@ export class ClawMachine {
     if (this.pointerWanted && this.game.phase === 'aim') this.aimAtPointer();
   }
 
+  /** The lens the close-up is seen through: the playing child's own. */
+  private lens(): PerspectiveCamera {
+    return (this.by?.camera ?? this.deps.camera).camera;
+  }
+
   /** The spot under her finger, on the level the capsules lie at, into the machine's frame. */
   private aimAtPointer(): void {
     this.pointerWanted = false;
-    const camera = this.deps.camera.camera;
+    const camera = this.lens();
     this.raycaster.setFromCamera(this.pointerNdc, camera);
     const model = this.placed.model;
     model.root.updateWorldMatrix(true, false);
@@ -559,7 +650,9 @@ export class ClawMachine {
   private fades(): ModelFade[] | null {
     const player = this.player;
     if (!player) return null;
-    this.herFades ??= [player.group, ...(this.companions ? [this.companions] : [])].map((root) => new ModelFade(root));
+    // Her own pets stand beside her: player one's line is the room's ({@link attachCompanions}), another child's her own.
+    const pets = this.by ? (this.by.parade?.group ?? null) : this.companions;
+    this.herFades ??= [player.group, ...(pets ? [pets] : [])].map((root) => new ModelFade(root));
     return this.herFades;
   }
 

@@ -20,6 +20,7 @@ import { segmentAlongGround } from '../geo/segmentAlongGround';
 import type { KeeperFace } from '../KeeperFaces';
 import type { ParkWater } from '../parkWater/ParkWater';
 import type { InteractZone } from '../interact';
+import { ParkPlayers, type Actor } from '../players';
 import { PENGUIN_ROOM } from '../interiors';
 import type { PlacedEntry } from '../parkLayout';
 import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
@@ -39,8 +40,13 @@ export interface PenguinHouseDeps {
   readonly anchorPlots: AnchorPlots;
   /** For sizing what is said on the screen. */
   readonly camera: IsoCamera;
-  /** Offers her penguin face paint. */
-  readonly paint: () => void;
+  /**
+   * Offers penguin face paint to the child whose chip it was. **One that
+   * takes her** (`(by) => ...`) is offered to every child; one that takes
+   * nobody (`() => ...`) paints player one, and is offered to her alone
+   * (`PenguinStall`).
+   */
+  readonly paint: (by?: Actor) => void;
 }
 
 /** How near she comes before the hall is fetched, and how far she steps off a door that would not open. The arcade's figures. */
@@ -178,7 +184,8 @@ export class PenguinHouse implements GameSystem, VisitorHost {
           physics: this.physics,
           camera: this.deps.camera,
           bubble: this.bubble,
-          changing: () => this.isChanging,
+          changing: (player) => (player ? (this.occupancy.of(player)?.spaces.isChanging ?? false) : this.isChanging),
+          inside: (player) => this.isInside(player),
           onWatch: (camera) => this.onWatch(camera),
           paint: this.deps.paint,
           screenIsTaken: () => this.screenIsTaken(),
@@ -186,7 +193,7 @@ export class PenguinHouse implements GameSystem, VisitorHost {
     );
     this.hall = hall;
     this.parkWater?.add(hall.pool);
-    hall.attachPlayer(this.occupancy.first?.player ?? null);
+    hall.attachPlayers(this.players);
     hall.attachParade(this.pets);
     if (this.uiRoot) hall.mountUi(this.uiRoot);
   }
@@ -237,8 +244,19 @@ export class PenguinHouse implements GameSystem, VisitorHost {
     return this.hall?.penguins ?? null;
   }
 
-  /** She is at the bucket, throwing fish. */
+  /** Player one is at the bucket, throwing fish: what `Game` asks, for her keys, her pointer and her view. */
   get feeding(): boolean {
+    const first = this.occupancy.first;
+    return first !== null && this.isFeeding(first.player);
+  }
+
+  /** `player` is at the bucket, throwing fish: either child. */
+  isFeeding(player: Player): boolean {
+    return this.hall?.fedBy(player) ?? false;
+  }
+
+  /** Somebody is at the bucket. */
+  get feedingTime(): boolean {
     return this.hall?.feeding ?? false;
   }
 
@@ -266,10 +284,20 @@ export class PenguinHouse implements GameSystem, VisitorHost {
 
   attachPlayer(player: Player): void {
     this.occupancy.setFirst(player, this.controls);
-    this.hall?.attachPlayer(player);
+    // With no park round it (a check's house on its own) she is the whole list.
+    if (this.ownList) this.players.setFirst(player);
   }
 
-  /** A child who is not player one, with her own controls: the doors open for her too. What the hall does with a child (the ice, the fish, the slide) is still player one's. */
+  /** The park's list of players (`players/ParkPlayers.ts`): the hall is for every child in it, each on her own. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+    this.ownList = false;
+    this.hall?.attachPlayers(players);
+  }
+  private players = new ParkPlayers();
+  private ownList = true;
+
+  /** A child who is not player one, with her own controls: the doors open for her too, and the hall is as much hers (`hall.ts`). */
   attachVisitor(player: Player, controls: SpaceTransitionControls): void {
     this.occupancy.add(player, controls);
   }
@@ -350,8 +378,10 @@ export class PenguinHouse implements GameSystem, VisitorHost {
     return [penguinEntryBand(this.frame), penguinExitBand()];
   }
 
-  interactZones(): InteractZone[] {
-    return this.playerIsInside && this.hall ? this.hall.interactZones() : [this.entranceZone()];
+  /** What `by` can press: the hall's, if she is in it; the way in from outside. Player one where nobody is named. */
+  interactZones(by?: Actor): InteractZone[] {
+    const inside = by ? this.isInside(by.player) : this.playerIsInside;
+    return inside && this.hall ? this.hall.interactZones(by) : [this.entranceZone()];
   }
 
   /** The building from outside: walking in through the tunnel is what enters. */
@@ -367,6 +397,8 @@ export class PenguinHouse implements GameSystem, VisitorHost {
       pickRadius: Math.hypot(plot.entranceX - plot.x, plot.entranceZ - plot.z) + 0.5,
       standX: band.centreX,
       standZ: band.centreZ,
+      // Nothing is pressed: a tap on it walks whoever tapped to the door.
+      everyone: true,
     };
   }
 
@@ -445,8 +477,6 @@ export class PenguinHouse implements GameSystem, VisitorHost {
       if (!lived) {
         lived = true;
         this.hall.update(context);
-        // The hall reads the ice under player one wherever she is: out in the park she has the park's grip.
-        if (!first.inside) first.player.grip = 1;
       }
       if (spaces.isChanging || player.riding) continue;
       if (bandWalkedThrough(penguinExitBand(), player)) spaces.throughDoor(() => this.putOutside(visitor));
@@ -498,8 +528,9 @@ export class PenguinHouse implements GameSystem, VisitorHost {
 
   /** `visitor` is out of the hall. What player one was at in it is over when it is she who goes; it stays drawn for a child still in it. */
   private goneOut(visitor: Visitor): void {
-    if (visitor.index === 0) this.hall?.empty();
     visitor.inside = false;
+    // Whatever she was at in it is over, and the ice is not under her out there.
+    this.hall?.leave(visitor.player, !this.occupancy.any);
     this.roomRoot.visible = this.occupancy.any;
   }
 

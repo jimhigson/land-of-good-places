@@ -1,4 +1,4 @@
-import { gameStore, type CharacterStore } from './store';
+import { gameStore } from './store';
 import { saveFlags } from './flags';
 // Data only (the index and the six chapter books it lists import nothing but types), so a state module may read it without pulling the world in.
 import { CHAPTER_BOOKS } from '../world/library/chapterBooks/index';
@@ -172,6 +172,9 @@ export function secretProgressLabel(id: string): string | null {
   return found > 0 ? `${Math.min(found, HIDDEN_BABY_COUNT)}/${HIDDEN_BABY_COUNT}` : null;
 }
 
+/** The store of the child who did the thing: hers is where the secret goes (`Actor.store`). Player one's where none is named. */
+type SecretKeeper = Pick<typeof gameStore, 'get' | 'collect' | 'quietly'>;
+
 /**
  * Records a thing-to-do as done, the first time it happens.
  *
@@ -186,7 +189,7 @@ export function secretProgressLabel(id: string): string | null {
  * describes a deed; `backpack` is the inert one — only `parade` has any effect
  * on the world, and nothing walks behind you because you won a race.
  */
-export function discoverSecret(id: string, store: CharacterStore = gameStore): void {
+export function discoverSecret(id: string, store: SecretKeeper = gameStore): void {
   if (store.get().collection[id]?.discovered === true) return;
   const secret = BY_ID.get(id);
   if (!secret) return;

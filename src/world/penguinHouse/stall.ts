@@ -14,6 +14,7 @@ import { playOpenChime, playPurchaseChime } from '../../ui/chime';
 import { PENGUIN_SUIT_ITEM as SUIT } from '../building/shops/catalogue';
 import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone, type ZoneAction } from '../interact';
+import type { Actor } from '../players';
 import { KeeperFace } from '../KeeperFaces';
 import { PENGUIN_HOUSE_IN_PARK } from './dimensions';
 import { PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, STALL, toRoom, type PenguinSpot, type Spot } from './layout';
@@ -42,7 +43,7 @@ export class PenguinStall {
   private readonly paints = new Group();
   private readonly suit: Object3D;
 
-  constructor(paint: () => void) {
+  constructor(paint: (by?: Actor) => void) {
     this.root.name = 'penguin-house-stall';
     this.root.position.set(STALL.x, 0, STALL.z);
     this.root.rotation.y = STALL.turn;
@@ -63,8 +64,8 @@ export class PenguinStall {
 
     this.root.add(this.stall, this.keeper.root, this.suit, this.paints);
     this.zones = [
-      zone('penguins:suit', 'The penguin suit', SUIT_STAND, 1.1, SUIT_SPOT, this.suit, suitActions),
-      zone('penguins:paint', 'Penguin face paint', { x: -0.7, z: SHOW_HEAD.z }, 1.2, PAINT_SPOT, this.paints, () => pressAction('Paint my face!', paint, 'brush', { kind: 'facePaint', design: 'penguin' })),
+      zone('penguins:suit', 'The penguin suit', SUIT_STAND, 1.1, SUIT_SPOT, this.suit, suitActions, true),
+      zone('penguins:paint', 'Penguin face paint', { x: -0.7, z: SHOW_HEAD.z }, 1.2, PAINT_SPOT, this.paints, () => pressAction('Paint my face!', (by) => paint(by), 'brush', { kind: 'facePaint', design: 'penguin' }), paint.length > 0),
     ];
   }
 
@@ -98,7 +99,7 @@ function showHead(): Mesh {
   return head;
 }
 
-function zone(id: string, label: string, at: Spot, pickRadius: number, stand: PenguinSpot, shown: Object3D, actions: () => readonly ZoneAction[]): InteractZone {
+function zone(id: string, label: string, at: Spot, pickRadius: number, stand: PenguinSpot, shown: Object3D, actions: (by?: Actor) => readonly ZoneAction[], everyone = false): InteractZone {
   const picture = stallToPicture(at);
   const { x, z } = toRoom(picture.x, picture.z);
   return {
@@ -113,17 +114,20 @@ function zone(id: string, label: string, at: Spot, pickRadius: number, stand: Pe
     standRadius: 1.1,
     highlight: highlightObject(shown),
     actions,
+    ...(everyone ? { everyone: true as const } : {}),
   };
 }
 
 /** Collected, it is on her at once; pressed again it comes off, and on, as a hat does at its counter. */
-function suitActions(): readonly ZoneAction[] {
-  const { inventory, wornHatUid, moneyIsFinite, money } = gameStore.get();
+function suitActions(by?: Actor): readonly ZoneAction[] {
+  // Her own things and her own money: the child whose chip it is. Player one's where nobody is named.
+  const store = by?.store ?? gameStore;
+  const { inventory, wornHatUid, moneyIsFinite, money } = store.get();
   const picture = { kind: 'item', item: SUIT } as const;
   const hers = inventory.filter(({ id }) => id === SUIT.id);
   const wear = (uid: string | null): void => {
-    gameStore.setWornHat(uid);
-    if (uid && PENGUIN_HOUSE_IN_PARK) gameStore.tellAgain(SUIT.id);
+    store.setWornHat(uid);
+    if (uid && PENGUIN_HOUSE_IN_PARK) store.tellAgain(SUIT.id);
     playOpenChime();
   };
   if (hers.some(({ uid }) => uid === wornHatUid)) return pressAction('Take it off!', () => wear(null), 'bag', picture);
@@ -134,12 +138,12 @@ function suitActions(): readonly ZoneAction[] {
   return pressAction(`${words.verb} the ${SUIT.displayName}!${words.showPrice ? ` ${SUIT.price}` : ''}`, () => {
     const { id, kind, displayName, icon, category, shopId, price, carryable } = SUIT;
     const buy = (): void => {
-      const bought = gameStore.buy({ id, kind, displayName, icon, category, shopId, price, carryable });
-      if (bought.outcome === 'kept') gameStore.setWornHat(bought.item.uid);
+      const bought = store.buy({ id, kind, displayName, icon, category, shopId, price, carryable });
+      if (bought.outcome === 'kept') store.setWornHat(bought.item.uid);
     };
     // Until the house stands in the park, the Cute-o-dex has no space to open at.
     if (PENGUIN_HOUSE_IN_PARK) buy();
-    else gameStore.quietly(buy);
+    else store.quietly(buy);
     playPurchaseChime();
   }, SUIT.icon, picture);
 }

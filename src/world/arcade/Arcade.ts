@@ -7,6 +7,7 @@ import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_ARCADE, spaceAt } from '../spaces';
 import { pressAction, type InteractZone } from '../interact';
+import type { Actor, ParkPlayers } from '../players';
 import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
@@ -182,6 +183,7 @@ export class Arcade implements GameSystem, VisitorHost {
     const claw = new module.ClawMachine(content.clawMachine, { roomRoot: this.roomRoot, physics: this.physics, camera: this.deps.camera });
     const first = this.occupancy.first;
     if (first) claw.attachPlayer(first.player);
+    claw.attachPlayers(this.players);
     if (this.companions) claw.attachCompanions(this.companions);
     if (this.uiRoot) claw.mountUi(this.uiRoot);
     this.room = { content, keebZone: this.keebZone(content), claw };
@@ -192,7 +194,9 @@ export class Arcade implements GameSystem, VisitorHost {
    * `Game` must not also pause the park with it (the keyring rack's rule).
    */
   get clawPlaying(): boolean {
-    return this.room?.claw.isPlaying ?? false;
+    // Player one's playing: another child's Escape is her own, and not `Game`'s to leave alone.
+    const first = this.occupancy.first;
+    return first !== null && (this.room?.claw.isPlayedBy(first.player) ?? false);
   }
 
   /** The claw machine's game (#825), once the room is furnished — for `Game`'s camera and the checks. */
@@ -259,7 +263,14 @@ export class Arcade implements GameSystem, VisitorHost {
     this.room?.claw.attachPlayer(player);
   }
 
-  /** A child who is not player one, with her own controls: the doors open for her too. Nothing else in the room is hers yet. */
+  /** The park's list of players (`players/ParkPlayers.ts`): the claw machine is for whichever child comes to it first. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+    this.room?.claw.attachPlayers(players);
+  }
+  private players: ParkPlayers | null = null;
+
+  /** A child who is not player one, with her own controls: the doors open for her too, and the claw machine is as much hers. */
   attachVisitor(player: Player, controls: SpaceTransitionControls): void {
     this.occupancy.add(player, controls);
   }
@@ -381,9 +392,10 @@ export class Arcade implements GameSystem, VisitorHost {
   }
 
   /** Inside, the playable cabinet (once `Game` has wired it) and the claw machine; outside, the building's entrance. */
-  interactZones(): InteractZone[] {
+  interactZones(by?: Actor): InteractZone[] {
     const room = this.room;
-    if (!this.playerIsInside || !room) return [this.exteriorEntranceZone()];
+    const inside = by ? this.isInside(by.player) : this.playerIsInside;
+    if (!inside || !room) return [this.exteriorEntranceZone()];
     return this.playKeebKerb ? [room.keebZone, room.claw.interactZone] : [room.claw.interactZone];
   }
 
@@ -439,7 +451,13 @@ export class Arcade implements GameSystem, VisitorHost {
     }
     for (let i = 0; i < visitors.length; i += 1) this.updateDoors(visitors[i]!);
     // The claw machine plays its round whether or not she stays to watch it.
-    this.room?.claw.update(context, first.inside && !first.spaces.isChanging);
+    const claw = this.room?.claw;
+    if (claw) {
+      // Whoever is at it: still in the room, and not behind her own iris.
+      let playing: Visitor = first;
+      for (let i = 1; i < visitors.length; i += 1) if (claw.isPlayedBy(visitors[i]!.player)) playing = visitors[i]!;
+      claw.update(context, first.inside && !first.spaces.isChanging, playing.inside && !playing.spaces.isChanging);
+    }
     for (let i = 0; i < visitors.length; i += 1) this.rescue(visitors[i]!);
   }
 
@@ -547,6 +565,8 @@ export class Arcade implements GameSystem, VisitorHost {
       pickRadius: reach + 0.5,
       standX: band.centreX,
       standZ: band.centreZ,
+      // Nothing is pressed: a tap on it walks whoever tapped to the door.
+      everyone: true,
     };
   }
 
