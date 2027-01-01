@@ -73,6 +73,8 @@ export class SplitCreators {
       half.className = 'select-half';
       half.dataset.seat = String(seat);
       half.dataset.mouse = String(ownsPointer(setup, seat, 'mouse'));
+      // Nothing that points is hers: the mouse passing over lights nothing up here.
+      half.dataset.pointed = String(ownsPointer(setup, seat, 'mouse') || ownsPointer(setup, seat, 'touch'));
       half.setAttribute('aria-label', NAME[seat]);
       const body = document.createElement('div');
       body.className = 'select-half-body';

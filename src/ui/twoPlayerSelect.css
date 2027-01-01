@@ -177,6 +177,10 @@
   cursor: not-allowed;
 }
 
+.select-half[data-pointed='false'] .select-half-body {
+  pointer-events: none;
+}
+
 .select-half-body {
   position: absolute;
   inset: 2.75rem 0.375rem 0.375rem;
