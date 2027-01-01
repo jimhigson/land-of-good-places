@@ -363,7 +363,7 @@ export class PenguinHouse implements GameSystem {
     return this.hall?.slideFocus ?? null;
   }
 
-  /** Taken somewhere else behind another's iris ("Next day"). */
+  /** Taken somewhere else, not by this house's own door: `check:exits`' move between spaces (its `releaseEverywhere`); nothing in the game does it. */
   releasePlayer(): void {
     if (this.inside) this.goneOut();
   }

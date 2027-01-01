@@ -877,11 +877,11 @@ export class ParadeMember {
    * Idempotent for a pet already on its way to the same bed, so a caller may
    * re-assert it every frame if it likes.
    *
-   * `asleep` enters this routine at its end, already lying in `bed`: the
-   * "Next day" button's, for a night that passed behind an iris, so that the
-   * morning opens on her pets asleep beside her rather than on them only now
-   * walking to bed. The same bed, the same sleeping pose ({@link updateInBed}'s
-   * own) and the same {@link getOutOfBed} to end it.
+   * `asleep` enters this routine at its end, already lying in `bed`, with no
+   * walk and no climb: the same bed, the same sleeping pose
+   * ({@link updateInBed}'s own) and the same {@link getOutOfBed} to end it.
+   * The suite's nap never asks for it; `test/parade/petsStandStill.test.ts`
+   * does, to hold every follower asleep in a bed and watch it lie still.
    */
   goToBed(bed: PetBedSpot, asleep = false): void {
     if (this.bed === bed && !asleep) return;

@@ -722,7 +722,7 @@ export class SuiteTv {
   update(dt: number, input: InputSystem): void {
     if (!this.seated) return;
     const player = this.player;
-    // Something else ended the sit (the "Next day" button, a change of space).
+    // Something else ended the sit (`Player.letGo`, a change of space).
     if (!player?.riding) {
       this.leave();
       this.onWatch?.(null);

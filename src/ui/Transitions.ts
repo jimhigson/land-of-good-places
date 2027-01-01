@@ -113,9 +113,9 @@ export class Transitions {
     // **A wipe that starts while another is still closing runs the first one's
     // midpoint now**, rather than dropping it with its timer. A midpoint is a
     // change to the world — a ride's camera handed back, a gondola put away —
-    // and losing one leaves it undone for good: the "Next day" button lets a
-    // ride go (whose exit starts a wipe) and starts its own wipe in the same
-    // frame, and the ride's camera stayed the one being drawn in the suite.
+    // and losing one leaves it undone for good: when a ride was let go (its
+    // exit starts a wipe) and a second wipe started in the same frame, the
+    // ride's camera stayed the one being drawn in the room she was taken to.
     const pending = this.pendingMidpoint;
     this.pendingMidpoint = null;
     pending?.();

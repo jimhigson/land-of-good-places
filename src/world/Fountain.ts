@@ -469,9 +469,9 @@ export class Fountain implements GameSystem {
    * **Public, and run wherever she is** — `World.update` calls it on its own
    * while the park is not drawn, and {@link update} calls it while it is.
    * It writes *her* speed and mood, so it is hers rather than the park's: a
-   * child taken out of the water by a teleport ("Next day") must not wade on
-   * at half speed through her hotel suite because the fountain stopped
-   * being asked.
+   * child taken out of the water any way but on foot (a teleport, a change of
+   * space) must not wade on at half speed through a room indoors because the
+   * fountain stopped being asked.
    */
   wade(dt: number): void {
     const player = this.player;

@@ -380,10 +380,11 @@ export class Arcade implements GameSystem {
   }
 
   /**
-   * **She has been taken somewhere else, behind an iris somebody else is
-   * running** — the "Next day" button, from the arcade. The room stops being
-   * where she is; no teleport and no play bounds, which the space she was
-   * taken to owns.
+   * **She has been taken somewhere else, by something that is not this room's
+   * own door.** The room stops being where she is; no teleport and no play
+   * bounds, which the space she was taken to owns. `check:exits` moves her
+   * between spaces this way (its `releaseEverywhere`); nothing in the game
+   * does.
    */
   releasePlayer(): void {
     if (!this.inside) return;

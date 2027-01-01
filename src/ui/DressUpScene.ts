@@ -109,7 +109,7 @@ export class DressUpScene {
     // Held, like the keychain rack's picker holds her: not walking, and the
     // park's buttons, the joystick and the menu put away while she chooses
     // (`Game.uiOwnsTheScreen` reads `riding`). Anything that must have her
-    // back — the next-day button, `check:exits` — lets go through "All done!".
+    // back (`Player.letGo`: `check:exits`) lets go through "All done!".
     this.holder = {
       holding: 'her wardrobe',
       letGo: () => {

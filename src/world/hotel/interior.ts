@@ -18,7 +18,7 @@ import { isDrawn } from '../../core/drawn';
 import { addCeiling } from '../ceilings';
 import { lineSeconds } from '../../ui/speechTiming';
 import { LiftAlcove } from '../lift/LiftAlcove';
-import { IRIS_OPEN_SECONDS, PLAYER_RADIUS } from '../../core/constants';
+import { PLAYER_RADIUS } from '../../core/constants';
 import { CloseUp } from '../../art/closeUp';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { terrainHeight } from '../terrain';
@@ -746,7 +746,7 @@ const CHAIR_SEAT_Y = 0.42;
  * the south one closer still to table B's. "Leave breakfast" put her in it on
  * `main`; this PR's put-down rule stopped that, and still QA hopped into it 3
  * times in 7 from the room, or walked off the table's north end into it, and
- * once in, only Next day got her out on a phone. So the table is half a metre
+ * once in, no walk or hop got her out on a phone. So the table is half a metre
  * further from the wall and turned like table B, chairs east and west: the
  * strip behind it is 1.68 m wide all along, and opens north of the table onto
  * a 1.95 m channel to the room — floor she walks out of, not a pocket.
@@ -754,14 +754,6 @@ const CHAIR_SEAT_Y = 0.42;
  */
 export const CAFE_TABLE_A = { x: -9.7, z: 9.6 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT, spin: 1.35 } as const;
 export const CAFE_TABLE_B = { x: -10.3, z: 7.7 + LOBBY_FOYER_GROWTH - RECEPTION_ORIGIN_SHIFT, spin: 1.35 } as const;
-
-/**
- * How long after the "Next day" iris reaches its middle she wakes up, seconds:
- * the iris opening on her asleep in bed, then a beat to see her there in the
- * morning before `Hotel.wakeNap` stands her up. A tap or a hop wakes her
- * sooner, as it wakes any nap.
- */
-const NEXT_DAY_WAKE_SECONDS = IRIS_OPEN_SECONDS + 1.4;
 
 /**
  * **Where each of the hotel's doors lands her**, room-local — the one owner of
@@ -1054,10 +1046,9 @@ export interface PetParadeLink extends PetWardrobeParade {
    * nothing, when that uid is not a live pet in the line right now — on her shelf,
    * carried in her hands, or a bed built before she owned a matching pet at
    * all — in which case the bed simply stays the empty furniture it already
-   * was. `asleep`: already lying in it, the walk and the climb done — the
-   * "Next day" morning's.
+   * was.
    */
-  sendPetToBed(uid: string, bed: PetBedSpot, asleep?: boolean): boolean;
+  sendPetToBed(uid: string, bed: PetBedSpot): boolean;
   /**
    * The nap is over, or ended early: this pet stands back up and rejoins the
    * line. Safe to call for a uid that was never sent to bed.
@@ -1385,8 +1376,6 @@ export class HotelInterior {
    */
   private napping = false;
   private nappingAt: Bed | null = null;
-  /** Seconds until a "Next day" nap wakes by itself, or `null` — see {@link wakeTomorrowInSuite}. */
-  private nextDayWake: number | null = null;
   /**
    * How dimmed the hotel's own light rig is right now, 0 (wide awake) to 1
    * (fully settled into a nap) — {@link update} eases this toward
@@ -1794,49 +1783,6 @@ export class HotelInterior {
   }
 
   /**
-   * **"Next day": her own bed, in her own suite, and waking up in it** — the
-   * one owner of going there and getting up (Jim, 17 Oct 2026: *"a 'manual
-   * rescue' feature like in the menu an option that says 'next day' and then
-   * you wake up in the hotel bed"*).
-   *
-   * Through the hotel's own iris — `SpaceManager.changeTo`, the door every
-   * room here uses, so the camera snaps and the space settles exactly as a
-   * doorway leaves them. Behind it, in order: `behindTheIris` (`World.nextDay`
-   * passes the clock moving to tomorrow morning and whichever building she was
-   * in letting go of her); her key, if reception had not given it yet — the
-   * suite she wakes in is hers, and its own door out to the corridor has no
-   * lock, but the corridor's door back in has ({@link suiteLock}): without the
-   * key she would be shut out of her own suite the moment she stepped out of
-   * it; the suite becomes where she is; and {@link nap} lays her in the middle
-   * bedroom's bed (it holds the most pet beds, `layout.ts`'s `petBedSlots`),
-   * with every pet she has already asleep in its own bed — the nap's own code,
-   * its pets' bedtime entered at its end, because the night has passed. The
-   * iris opens on them all asleep, and after {@link NEXT_DAY_WAKE_SECONDS}
-   * {@link wakeNap}, the very wake-up a tap gives, stands her up on the
-   * mattress and her pets up out of their beds to follow her.
-   *
-   * This is the midpoint, run behind the iris: `Hotel.wakeTomorrowInSuite`
-   * starts it, refusing while a change of space is already running or while
-   * anything still has her, and builds this interior first if it must.
-   */
-  wakeTomorrowBehindTheIris(behindTheIris: () => void): void {
-    const player = this.player;
-    if (!player) return;
-    behindTheIris();
-    if (!saveFlags.hasHotelKey()) saveFlags.giveHotelKey();
-    this.lightYoursStar(true);
-    this.inside = true;
-    this.hotelRoot.visible = true;
-    const bed = this.beds.find((candidate) => candidate.bedIndex === MIDDLE_BEDROOM_INDEX) ?? this.beds[0];
-    if (!bed) return;
-    // In the room first, so everything that asks "which room is she in?"
-    // while the nap starts — the pets' beds, the dim — answers the suite.
-    player.teleportTo(bed.x, BED_MATTRESS_TOP, bed.z + NAP_FEET_Z, 0);
-    this.nap(bed, true);
-    this.nextDayWake = NEXT_DAY_WAKE_SECONDS;
-  }
-
-  /**
    * **A hotel room's open area**, for the put-down rule (`world/dismount.ts`):
    * every place a door or the lift lands her in it — read from the one owner of
    * each ({@link SUITE_DOOR_LANDING} and its siblings, `HotelLift.landing`),
@@ -1857,10 +1803,12 @@ export class HotelInterior {
   }
 
   /**
-   * **She has been taken somewhere else, behind an iris somebody else is
-   * running.** The hotel stops being where she is — every room hidden, the
-   * receptionist's words stopped — as walking out of the front door would leave
-   * it; no teleport and no play bounds, which the space she went to owns.
+   * **She has been taken somewhere else, by something that is not one of the
+   * hotel's own doors.** The hotel stops being where she is — every room
+   * hidden, the receptionist's words stopped — as walking out of the front door
+   * would leave it; no teleport and no play bounds, which the space she went to
+   * owns. `check:exits` moves her between spaces this way (its
+   * `releaseEverywhere`); nothing in the game does.
    */
   releasePlayer(): void {
     if (!this.inside) return;
@@ -2387,11 +2335,6 @@ export class HotelInterior {
       // reaches its own jump handler at all, so nothing there would ever see
       // this press regardless of which one runs first in a frame.
       if (input.justPressed('jump')) this.wakeNap();
-      else if (this.nextDayWake !== null) {
-        // "Next day": she wakes by herself, once the morning has been seen.
-        this.nextDayWake -= dt;
-        if (this.nextDayWake <= 0) this.wakeNap();
-      }
       return;
     }
 
@@ -2769,8 +2712,8 @@ export class HotelInterior {
     // is preserved rather than tidied here.
     this.spaces.hop(() => {
       const player = this.player;
-      // Only while the lift still has her: let off half way (the "Next day"
-      // button, from inside the car), she is somewhere else by now, and
+      // Only while the lift still has her: let off half way (`Player.letGo`,
+      // from inside the car), she is wherever its own way off put her, and
       // neither her pose nor the play bounds are the lift's to move.
       if (!player || !this.lift.holds(player)) return;
       if (player) {
@@ -3296,9 +3239,8 @@ export class HotelInterior {
   }
 
   /**
-   * **Lies her down in `bed`, and sends every pet she has to its own bed** —
-   * walking there and climbing in, or with `petsAsleep` already lying in it
-   * (the "Next day" morning, {@link wakeTomorrowInSuite}).
+   * **Lies her down in `bed`, and sends every pet she has to its own bed**,
+   * walking there and climbing in.
    *
    * Sleep — visibly, in the bed (Jim, 8 August 2026: *"they should lie in a
    * bed visibly with a blanket on them"*).
@@ -3333,8 +3275,7 @@ export class HotelInterior {
    * #275, Jim's direct ask: *"when the player sleeps, all pets should also
    * go to sleep."* They are not *already* in those beds, and that is bug 1 of
    * the same 21 Aug report: a bed stands empty until this moment, and its pet
-   * trots into it now, in step with her — see {@link sendPetsToBed} — unless
-   * `petsAsleep` opens the morning with every pet already asleep in it. It does
+   * trots into it now, in step with her — see {@link sendPetsToBed}. It does
    * not matter which of the three bedrooms she napped
    * in; {@link napping} is one room-wide flag already (it is what disables
    * every other bed's own "Have a sleep" chip while it runs), so every pet
@@ -3353,7 +3294,7 @@ export class HotelInterior {
    * **Runs until {@link wakeNap} ends it — no timer.** Jim, 24 Aug 2026:
    * *"make them stay in the bed until the player gets them out."*
    */
-  private nap(bed: Bed, petsAsleep = false): void {
+  private nap(bed: Bed): void {
     const player = this.player;
     if (!player || player.riding) return;
     player.beginRide(this.bedHolder);
@@ -3363,7 +3304,7 @@ export class HotelInterior {
     bed.blanket.visible = true;
     this.napping = true;
     this.nappingAt = bed;
-    this.sendPetsToBed(bed.bedIndex, petsAsleep);
+    this.sendPetsToBed(bed.bedIndex);
   }
 
   /**
@@ -3391,7 +3332,6 @@ export class HotelInterior {
     const player = this.player;
     if (!this.napping || !this.nappingAt || !player) return;
     const bed = this.nappingAt;
-    this.nextDayWake = null;
     this.napping = false;
     bed.blanket.visible = false;
     this.nappingAt = null;
@@ -5321,9 +5261,9 @@ export class HotelInterior {
    * exactly as they do everywhere else in the park. {@link petBedShortfall}
    * is what says so out loud rather than letting it pass as success.
    */
-  private sendPetsToBed(bedIndex: number, asleep = false): void {
+  private sendPetsToBed(bedIndex: number): void {
     for (const { uid, spot } of this.petBedsForNapIn(bedIndex)) {
-      this.petParade?.sendPetToBed(uid, spot, asleep);
+      this.petParade?.sendPetToBed(uid, spot);
     }
   }
 

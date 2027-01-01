@@ -622,14 +622,6 @@ export class Hotel implements GameSystem {
     this.restorePending = true;
   }
 
-  /** "Next day" — see `HotelInterior.wakeTomorrowBehindTheIris`. Refused while anything still has her. */
-  wakeTomorrowInSuite(behindTheIris: () => void): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.changeIn((interior) => interior.wakeTomorrowBehindTheIris(behindTheIris), () => {});
-    return true;
-  }
-
   openArea(room: HotelRoom): OpenAreaPoint[] {
     return this.interior?.openArea(room) ?? [];
   }
