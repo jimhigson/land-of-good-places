@@ -25,7 +25,7 @@ import { BUILDING_STEP_UP, COPLANAR_SEAM_ANGLE, COPLANAR_SEAM_BAND, PLAYER_RADIU
 import { TiledInstances, type TileSlot } from '../core/tiledInstances';
 
 import { Rng, TAU } from '../core/mathUtils';
-import { pinkStoneTexture, woodTexture } from '../core/textures';
+import { fenceBoards, fencePosts, layFenceBoards, layFencePost, layWallStone, wallStone } from '../art/style/fences';
 import { toonMaterial } from '../art/style/materials';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKULL_RADIUS } from '../art/models/kid';
@@ -1509,9 +1509,10 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
   // ~1.43 m, so a wall is either honestly
   // hoppable or honestly solid, never in the trap between.
 
-  const boardMaterial = toonMaterial(0xffffff, { map: woodTexture(1, 1) });
-  const postMaterial = toonMaterial(PALETTE.woodDark);
+  const boardMaterial = fenceBoards();
+  const postMaterial = fencePosts();
   const postGeometry = new CylinderGeometry(0.19, POST_FOOT_RADIUS, 1, 8);
+  layFencePost(postGeometry, 2);
 
   /**
    * **One post per corner, however many runs end there.**
@@ -1549,6 +1550,7 @@ function buildWoodenWalls(physics: Physics, built: PlacedWallRun[], runs: readon
     const geometry = new BoxGeometry(length, run.height, WOOD_BOARD_DEPTH);
     // Keep the plank scale constant regardless of how long the wall is.
     scaleUvs(geometry, length / 2.4, run.height / 2.4);
+    layFenceBoards(geometry);
     const boards = new Mesh(geometry, boardMaterial);
     // Along the ground, while its two corner posts below stand upright at
     // their own feet, as a fence on a hill does.
@@ -1742,7 +1744,7 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
   // 1.0-1.43 m trap band and the boot assert refused the park, which is
   // that assert doing exactly its job.
 
-  const wallMaterial = toonMaterial(0xffffff, { map: pinkStoneTexture(1, 1) });
+  const wallMaterial = wallStone();
   const copingMaterial = toonMaterial(PALETTE.stonePinkLight);
   const finialMaterial = toonMaterial(PALETTE.stonePink);
 
@@ -1760,6 +1762,7 @@ function buildStoneWalls(physics: Physics, built: PlacedWallRun[], runs: readonl
 
     const geometry = withoutBoxTop(new BoxGeometry(length, run.height, 0.55));
     scaleUvs(geometry, length / 3, run.height / 1.2);
+    layWallStone(geometry, 3, 1.2);
     // **Wall and coping lean as one piece: both measured up from the same
     // foot, along the same up** ({@link placeOnWall}). They used to be leant each about its own centre
     // (`standOnSphere`), and those centres are at different heights, so the

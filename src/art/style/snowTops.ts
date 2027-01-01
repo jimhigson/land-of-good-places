@@ -35,6 +35,8 @@ const DECLARE = /* glsl */ `
 #if defined( TOON ) && defined( USE_GRADIENTMAP )
 uniform vec4 snowTop;
 uniform mat4 modelMatrix;
+/** How much of what is here is snow, 0 to 1. */
+float snowCover = 0.0;
 ${COUNTED}varying vec3 snowUpward;
 #endif
 float snowBit(vec2 at) { return fract(sin(dot(mod(at, 512.0), vec2(12.9898, 78.233))) * 43758.5453); }
@@ -79,7 +81,8 @@ ${COUNTED}      snowSky = normalize(snowUpward);
     float snowLumps = snowHolds < 0.9 ? 0.0 : 0.26 * (snowLump(snowAt.xz * 2.3) - 0.5) + 0.16 * (snowLump(snowAt.xz * 7.0 + 9.0) - 0.5);
     float snowDeep = snowUp + snowLumps - mix(1.2, 0.37, snowTop.x * snowHolds);
     float snowEdge = max(fwidth(snowDeep), 0.01);
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(${vec3(PALETTE.snowShade)}, ${vec3(PALETTE.snow)}, smoothstep(0.0, snowEdge, snowDeep - 0.14)), smoothstep(-0.5 * snowEdge, 0.5 * snowEdge, snowDeep));
+    snowCover = smoothstep(-0.5 * snowEdge, 0.5 * snowEdge, snowDeep);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(${vec3(PALETTE.snowShade)}, ${vec3(PALETTE.snow)}, smoothstep(0.0, snowEdge, snowDeep - 0.14)), snowCover);
   }
 }
 #endif

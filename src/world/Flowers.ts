@@ -34,6 +34,8 @@ import { pressZone, type InteractZone } from './interact';
 import { highlightInstance } from './highlight';
 import { STALL_PICK_RADIUS, STALL_PLACEMENTS } from '../minigames/stallPlacement';
 import { TAP_FINGER_METRES } from './tapSpacing';
+import { lawnWind } from './lawnWind';
+import { windAt, windBlows, type Wind } from './wind';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import { FLOWER_COLOURS, FLOWER_HEX, gameStore } from '../state';
@@ -188,6 +190,13 @@ const BLOOM_CENTRE = 0xf2a83c;
 /** Fraction of the petal ring's radius the centre disc takes up. */
 const CENTRE_RATIO = 0.44;
 
+/** A flower leans this much, radians, for each metre a second of wind, and trembles by that share of it. */
+const BLOWN = 0.035;
+const TREMBLES = 0.35;
+/** Those nearer her than this sway, metres: further off nobody sees a few centimetres. */
+const SWAYS_WITHIN = 22;
+const _wind: Wind = { x: 0, z: 0 };
+
 const STAGE_GROWING = 0;
 const STAGE_BLOOMED = 1;
 const STAGE_PICKED = 2;
@@ -265,6 +274,10 @@ export class Flowers implements GameSystem {
    */
   private readonly scratchFlat = new Vector3();
   private readonly scratchColour = new Color();
+  private readonly scratchFoot = new Vector3();
+  private readonly scratchLean = new Matrix4();
+  private readonly scratchLeanAxis = new Vector3();
+  private swayed = false;
 
   /**
    * **The physics world as it stands when the meadow is sown** — the one
@@ -355,8 +368,12 @@ export class Flowers implements GameSystem {
     if (this.petals.instanceColor) this.petals.instanceColor.needsUpdate = true;
   }
 
-  update({ dt }: FrameContext): void {
+  update({ dt, playerPosition }: FrameContext): void {
     let matrixDirty = false;
+    let swaying = false;
+    // One frame more after the wind has dropped, for them to stand up.
+    const sways = dt > 0 && (windBlows.now > 0 || this.swayed);
+    this.swayed = windBlows.now > 0;
 
     for (let i = 0; i < this.count; i += 1) {
       let changed = false;
@@ -387,14 +404,17 @@ export class Flowers implements GameSystem {
         changed = true;
       }
 
-      if (changed) {
-        this.writeMatrix(i);
-        matrixDirty = true;
-      }
+      const near = sways && this.stage[i] !== STAGE_PICKED && Math.hypot((this.posX[i] ?? 0) - playerPosition.x, (this.posZ[i] ?? 0) - playerPosition.z) < SWAYS_WITHIN;
+      if (changed || near) this.writeMatrix(i);
+      matrixDirty ||= changed;
+      swaying ||= near;
     }
 
     if (matrixDirty) {
       this.flushMatrices();
+    } else if (swaying) {
+      // A few centimetres, which the bounds have to spare.
+      for (const mesh of [this.stems, this.heads, this.petals]) mesh.instanceMatrix.needsUpdate = true;
     }
 
     this.pickEffect.update(dt);
@@ -810,9 +830,9 @@ export class Flowers implements GameSystem {
     this.stems.instanceMatrix.needsUpdate = true;
     this.heads.instanceMatrix.needsUpdate = true;
     this.petals.instanceMatrix.needsUpdate = true;
-    refreshInstanceBounds(this.stems);
-    refreshInstanceBounds(this.heads);
-    refreshInstanceBounds(this.petals);
+    refreshInstanceBounds(this.stems, { margin: 0.2 });
+    refreshInstanceBounds(this.heads, { margin: 0.2 });
+    refreshInstanceBounds(this.petals, { margin: 0.2 });
   }
 
   /**
@@ -851,6 +871,7 @@ export class Flowers implements GameSystem {
       return;
     }
 
+    this.leanInWind(index, x, groundY, z);
     const stemT = smoothstep(0, 0.55, t);
     const openT = smoothstep(0.55, 1, t);
     const overall = lerp(0.1, 1, smoothstep(0.04, 0.8, t));
@@ -871,7 +892,7 @@ export class Flowers implements GameSystem {
     this.scratchFlat.set(x, groundY + stemHeight / 2, z);
     placeOnSphere(this.scratchFlat, rotY, this.scratchPosition, this.scratchQuaternion);
     this.scratchScale.set(stalkWidth, stemHeight, stalkWidth);
-    this.scratchMatrix.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale);
+    this.scratchMatrix.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale).premultiply(this.scratchLean);
     this.stems.setMatrixAt(index, this.scratchMatrix);
 
     if (petalRow < 0) {
@@ -879,7 +900,7 @@ export class Flowers implements GameSystem {
       this.scratchFlat.set(x, groundY + stemHeight, z);
       placeOnSphere(this.scratchFlat, rotY + wiggleYaw, this.scratchPosition, this.scratchQuaternion);
       this.scratchScale.set(width * wiggleFlare, width * flatten * wiggleFlare, width * wiggleFlare);
-      this.scratchMatrix.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale);
+      this.scratchMatrix.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale).premultiply(this.scratchLean);
       this.heads.setMatrixAt(index, this.scratchMatrix);
       return;
     }
@@ -890,7 +911,7 @@ export class Flowers implements GameSystem {
     this.scratchFlat.set(x, groundY + stemHeight, z);
     placeOnSphere(this.scratchFlat, rotY + wiggleYaw, this.scratchPosition, this.scratchQuaternion);
     this.scratchScale.set(petalRadius, petalRadius, petalRadius);
-    this.scratchMatrix.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale);
+    this.scratchMatrix.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale).premultiply(this.scratchLean);
     this.petals.setMatrixAt(petalRow, this.scratchMatrix);
 
     // The same head sphere the small flower uses, doing double duty: a fat
@@ -903,8 +924,26 @@ export class Flowers implements GameSystem {
     this.scratchFlat.set(x, groundY + stemHeight, z);
     placeOnSphere(this.scratchFlat, rotY + wiggleYaw, this.scratchPosition, this.scratchQuaternion);
     this.scratchScale.set(centre, centre * flatten, centre);
-    this.scratchMatrix.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale);
+    this.scratchMatrix.compose(this.scratchPosition, this.scratchQuaternion, this.scratchScale).premultiply(this.scratchLean);
     this.heads.setMatrixAt(index, this.scratchMatrix);
+  }
+
+  /** Into `scratchLean`: the whole flower turned about its foot, over the way the wind blows. */
+  private leanInWind(index: number, x: number, groundY: number, z: number): void {
+    this.scratchLean.identity();
+    if (windBlows.now <= 0) return;
+    const clock = lawnWind.clock.value;
+    windAt(x, z, clock, _wind);
+    const by = BLOWN * windBlows.now * (1 + TREMBLES * Math.sin(clock * 2.3 + index * 1.7));
+    const lean = Math.hypot(_wind.x, _wind.z) * by;
+    if (lean < 1e-5) return;
+    this.scratchFlat.set(x, groundY, z);
+    placeOnSphere(this.scratchFlat, 0, this.scratchFoot, this.scratchQuaternion);
+    this.scratchLeanAxis.set(_wind.z, 0, -_wind.x).normalize().applyQuaternion(this.scratchQuaternion);
+    this.scratchLean.makeRotationAxis(this.scratchLeanAxis, lean);
+    const { x: fx, y: fy, z: fz } = this.scratchFoot;
+    this.scratchFlat.copy(this.scratchFoot).applyMatrix4(this.scratchLean);
+    this.scratchLean.setPosition(fx - this.scratchFlat.x, fy - this.scratchFlat.y, fz - this.scratchFlat.z);
   }
 
   /**

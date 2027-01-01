@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NPC_RADIUS, PLAYER_RADIUS, TWO_ABREAST } from '../../core/constants';
 import { PALETTE } from '../../core/palette';
 import { toonMaterial } from '../../art/style/materials';
+import { boarded, BOARDS_X, BOARDS_Z, type BoardWay, planked } from '../../art/style/planks';
 import { sphereGridSegments } from '../geo/warp';
 import { RIDE_LIFT_HALF_DEPTH, RIDE_LIFT_HALF_WIDTH } from '../lift/rideLiftDimensions';
 import type { RideLiftSite } from '../lift/RideLift';
@@ -184,14 +185,16 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   const group = new Group();
   group.name = `${name}:station`;
   place.flat.add(group);
-  const wood = toonMaterial(PALETTE.woodLight);
+  const wood = planked(toonMaterial(PALETTE.woodLight));
+  const paint = planked(toonMaterial(PALETTE.stonePinkLight));
   const stone = toonMaterial(PALETTE.stonePinkLight);
   const trim = toonMaterial(PALETTE.markerPink);
 
-  const add = (parts: BufferGeometry[], material: typeof wood, part: string): Mesh => {
+  const add = (parts: BufferGeometry[], material: typeof wood, part: string, way?: BoardWay): Mesh => {
     const geometry = mergeGeometries(parts.map((p) => (p.index ? p.toNonIndexed() : p)));
     if (!geometry) throw new Error(`${name}: its ${part} would not merge`);
     for (const p of parts) p.dispose();
+    if (way) boarded(geometry, way);
     const mesh = new Mesh(geometry, material);
     mesh.name = `${name}:${part}`;
     mesh.castShadow = true;
@@ -202,7 +205,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
   const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): BufferGeometry =>
     new BoxGeometry(x1 - x0, y1 - y0, z1 - z0, sphereGridSegments(x1 - x0), 1, 1).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
 
-  const deck = add([box(-half, half, deckY - SLAB, deckY, edgeZ, front)], wood, 'deck');
+  const deck = add([box(-half, half, deckY - SLAB, deckY, edgeZ, front)], wood, 'deck', BOARDS_X);
   const footZ = (inner + outer) / 2;
   const footY = Math.min(ground(-stairFoot, footZ), ground(stairFoot, footZ));
   const risers = Math.ceil((deckY - footY) / RISE);
@@ -251,7 +254,7 @@ export function buildStation(physics: Physics, place: RidePlace, plan: StationPl
     outline.forEach(([x, y], i) => (i === 0 ? profile.moveTo(side * x, y) : profile.lineTo(side * x, y)));
     const flight = new ExtrudeGeometry(profile, { depth: outer - inner, bevelEnabled: false }).translate(0, 0, inner);
     const landing = box(Math.min(headX, end), Math.max(headX, end), deckY - SLAB, deckY, front, outer);
-    flights.push(add([flight, landing], stone, side < 0 ? 'stairs in' : 'stairs out'));
+    flights.push(add([flight, landing], paint, side < 0 ? 'stairs in' : 'stairs out', BOARDS_Z));
     // Up the stair's outside, round the landing's end, and back to the track.
     fence([
       new Vector3(side * newelIn, footY + rise, outer),

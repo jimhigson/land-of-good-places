@@ -26,6 +26,8 @@ const SHARES = ['vec3(0.42, 0.42, 0.55)', 'vec3(0.68, 0.66, 0.74)', 'vec3(1.0)']
 /** Colours down for all of the light there can be, by how the ground leans; and a cast shadow's. */
 const FALL = 2.7;
 const SHADOW_FALL = 1.9;
+/** The mower's stripes: metres across each, and how much lighter and darker than its own green each step is on them. Every step has just the two. */
+const MOWN = { wide: 2, by: 0.075 } as const;
 /** One tuft to a square this wide, metres, in this share of them. */
 const TUFTS = { apart: 1.9, share: 0.4 } as const;
 
@@ -42,10 +44,12 @@ ${toned('greenTone', colours(GREENS))}
 ${toned('snowTone', colours(SNOWS))}
 /** The paint here, how far into the snow or out of it, and how much of a tuft. */
 float lawnPaint, lawnSnow, lawnTuft;
+${christmas ? '' : 'varying float mownIn;\n/** 1 up one stripe and -1 down the next, nothing where nobody mows. */\nfloat lawnStripe = 0.0;'}
 vec3 ownTone(float light, float shadow) {
   float level = lawnPaint + ${f(FALL)} * light - ${f(SHADOW_FALL)} * shadow;
   // Snow is in lighter colours than its paint: in the open it is nearly all white.
   ${christmas ? 'return snowTone(level + 1.0);' : /* glsl */ `vec3 tone = mix(greenTone(level), greenTone(max(level, 1.0) - 1.0), lawnTuft);
+  tone *= 1.0 + ${f(MOWN.by)} * lawnStripe;
   return lyingSnow > 0.0 ? mix(tone, snowTone(level + 1.0), clamp(shifted(lawnSnow) / clamp(fwidth(lawnSnow), 1e-5, 1.0) + 0.5, 0.0, 1.0)) : tone;`}
 }
 /** 1 on a tuft of three blades, their feet at \`at\`'s lower edge. */
@@ -54,7 +58,7 @@ float tuftAt(vec2 at) {
   vec2 own = fract(sin(vec2(dot(square, vec2(12.9898, 78.233)), dot(square, vec2(39.346, 11.135)))) * 43758.5453);
   if (own.x > ${f(TUFTS.share)}) return 0.0;
   vec2 in_ = at - (square + 0.25 + 0.5 * vec2(own.y, fract(own.x * 17.0))) * ${f(TUFTS.apart)};
-  float lean = 0.05 * sin(edgeSway * 1.3 + own.y * 20.0), blade = clamp(floor(in_.x / 0.07 + 0.5), -1.0, 1.0);
+  float lean = 0.06 * blownAt(at, own.y * 20.0), blade = clamp(floor(in_.x / 0.07 + 0.5), -1.0, 1.0);
   float tall = 0.25 - 0.07 * abs(blade) - 0.04 * blade, up = in_.y / tall;
   float off = abs(in_.x - blade * (0.05 + 0.09 * up * up) - lean * up * up) - 0.03 * (1.0 - up * up);
   return up < 0.0 || up > 1.0 ? 0.0 : clamp(0.5 - off / edgePixel, 0.0, 1.0) * smoothstep(1.7, 3.0, 0.09 / edgePixel);
@@ -113,6 +117,11 @@ export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain:
       .replace(
         '#include <color_fragment>',
         /* glsl */ `lawnPaint = shifted(0.5 + (vColor.g / ${f(plain.g * (christmas ? 1.08 : 1))} - ${f(PAINT.from)}) / ${f(PAINT.apart)});
+        ${christmas ? '' : `{
+          // Along world x, a slant on her screen, so that blades stand across every edge; each is a pixel wide, and it is gone before a stripe is a few.
+          float across = edgeAt.z / ${f(MOWN.wide)}, pixel = max(fwidth(across), 1e-5), at = shifted(across), side = floor(at + 0.5);
+          lawnStripe = (mod(side, 2.0) * 2.0 - 1.0) * clamp((at - side) / pixel, -1.0, 1.0) * smoothstep(0.16, 0.06, pixel) * clamp(shifted(mownIn) / max(fwidth(mownIn), 1e-5), 0.0, 1.0);
+        }`}
         lawnTuft = ${!christmas ? 'tuftAt(edgePlace) * step(lawnSnow, 0.0)' : '0.0'};`,
       )
       .replace(
@@ -126,6 +135,15 @@ export function bandsLawn(material: MeshToonMaterial, tileMetres: number, plain:
       .replace(/diffuseColor\.rgb = mix\(diffuseColor\.rgb, vec3\([^)]*\), clamp\(0\.5 - outside \/ fwidth\(outside\), 0\.0, 1\.0\)\);/, 'lawnPaint += step(shifted(outside), 0.0);'),
   );
   const kind = christmas ? SNOW_EDGE : GRASS_EDGE;
+  if (!christmas) {
+    const before = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      before.call(material, shader, renderer);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float mown;\nvarying float mownIn;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nmownIn = mown;');
+    };
+  }
   raggedEdges(material, { at: UP_SCREEN, kind, ...(!christmas ? { over: { kind: SNOW_EDGE, share: 'step(0.0, lawnSnow)' } } : {}), rows: 0.17 });
 }
 

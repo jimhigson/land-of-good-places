@@ -122,7 +122,7 @@ ${FIGURES}
 #ifdef EDGES
 #define leant(to) dot(edgeLean, to)
 #define EDGE_DEEP (1.0 - edgeHeight)
-#define EDGE_MELTS 0.004
+#define EDGE_MELTS 0.008
 #else
 #define leant(to) 0.0
 #define EDGE_DEEP 0.0

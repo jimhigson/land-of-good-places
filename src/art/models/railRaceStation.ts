@@ -3,6 +3,7 @@ import { BufferAttribute, Group, Matrix4, Mesh, Vector3, type BufferGeometry } f
 import railRaceStationUrl from '../assets/railRaceStation.glb?url';
 import { readGlbParts, type GlbPart } from '../style/glb';
 import { addOutline, solid, toonMaterial } from '../style/materials';
+import { boarded, BOARDS_X, BOARDS_Z, type BoardWay, planked } from '../style/planks';
 import { PALETTE } from '../../core/palette';
 import { STATION_EDGE_REACH, STATION_FLIGHT_COUNT, STATION_RISER, STATION_TREAD } from '../../world/railRace/stationDimensions';
 
@@ -30,6 +31,8 @@ const parts: Map<string, GlbPart> = readGlbParts(modelBytes(railRaceStationUrl))
 
 interface PartStyle {
   readonly colour: number;
+  /** Of boards, that run this way. */
+  readonly boards?: BoardWay;
   readonly outline: number;
 }
 
@@ -42,14 +45,14 @@ interface PartStyle {
 const LEVELS: readonly number[] = Array.from({ length: STATION_FLIGHT_COUNT }, (_, i) => i + 1);
 
 const STYLES: Record<string, PartStyle> = {
-  ...Object.fromEntries(LEVELS.map((k) => [`rail-race-station-flight-${k}`, { colour: PALETTE.woodLight, outline: 0.02 }])),
-  ...Object.fromEntries(LEVELS.map((k) => [`rail-race-station-landing-${k}`, { colour: PALETTE.woodLight, outline: 0.02 }])),
+  ...Object.fromEntries(LEVELS.map((k) => [`rail-race-station-flight-${k}`, { colour: PALETTE.woodLight, outline: 0.02, boards: BOARDS_X }])),
+  ...Object.fromEntries(LEVELS.map((k) => [`rail-race-station-landing-${k}`, { colour: PALETTE.woodLight, outline: 0.02, boards: BOARDS_X }])),
   ...Object.fromEntries(LEVELS.map((k) => [`rail-race-station-railings-${k}`, { colour: PALETTE.markerSky, outline: 0.012 }])),
   'rail-race-station-posts': { colour: PALETTE.stonePink, outline: 0.02 },
   'rail-race-station-finials': { colour: PALETTE.markerLemon, outline: 0.016 },
-  'rail-race-station-bridge': { colour: PALETTE.woodLight, outline: 0.02 },
+  'rail-race-station-bridge': { colour: PALETTE.woodLight, outline: 0.02, boards: BOARDS_Z },
   'rail-race-station-bridge-railings': { colour: PALETTE.markerSky, outline: 0.012 },
-  'rail-race-station-platform': { colour: PALETTE.woodLight, outline: 0.02 },
+  'rail-race-station-platform': { colour: PALETTE.woodLight, outline: 0.02, boards: BOARDS_X },
   'rail-race-station-platform-railings': { colour: PALETTE.markerSky, outline: 0.012 },
   'rail-race-station-platform-legs': { colour: PALETTE.stonePink, outline: 0.02 },
 };
@@ -344,7 +347,9 @@ export function createRailRaceStation(mirror: boolean, fit: StationFit = AS_DRAW
     const matrix = stationFitMatrix(name, fit);
     const drawn = part(name).geometry;
     const fitted = matrix ? drawn.clone().applyMatrix4(matrix) : drawn;
-    const mesh = new Mesh(mirror ? mirrored(fitted) : fitted, toonMaterial(style.colour));
+    const shape = mirror ? mirrored(fitted) : fitted;
+    if (style.boards) boarded(shape, style.boards);
+    const mesh = new Mesh(shape, style.boards ? planked(toonMaterial(style.colour)) : toonMaterial(style.colour));
     mesh.name = name;
     solid(mesh);
     addOutline(mesh, style.outline);
