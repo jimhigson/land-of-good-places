@@ -452,7 +452,7 @@ ${toon.replace(nl, `float dotNL = ragged( dot( normal, lightDirection ) );`)}`,
           edgePage = edgePixel * edgeDense;
           vec2 off = vec2(0.0);
           float much, share = ${over ? `clamp(${over.share}, 0.0, 1.0)` : '0.0'};
-          ${seen(kind, 0, coat ? `step(0.5, coatCut.x)${part ? ` * (${part})` : ''}` : '(1.0 - share)')}
+          ${seen(kind, 0, coat ? `step(0.5, coatCut.x) * fair${part ? ` * (${part})` : ''}` : '(1.0 - share)')}
           ${over ? seen(over.kind, 1, 'share') : ''}
           mat2 toPixels = mat2(up.y, -right.y, -up.x, right.x) / (abs(turn) < 1e-9 ? 1e-9 : turn);
           edgeToPixels = toPixels;

@@ -105,4 +105,6 @@ export const COAT_WAYS = /* glsl */ `float far = max(dot(edgeAt.xz, edgeAt.xz), 
           edgePlace = vec2(atan(edgeAt.x, edgeAt.z) * coatCut.x / 6.28318531, edgeAt.y);
           vec3 toRight = dFdx(edgeAt), toUp = dFdy(edgeAt);
           vec2 round_ = vec2(edgeAt.z, -edgeAt.x) * coatCut.x / 6.28318531 / far;
-          vec2 right = vec2(dot(toRight.xz, round_), toRight.y), up = vec2(dot(toUp.xz, round_), toUp.y);`;
+          vec2 right = vec2(dot(toRight.xz, round_), toRight.y), up = vec2(dot(toUp.xz, round_), toUp.y);
+          // The cut edge of a fringe goes straight in, not round: one lock as long as it likes, which is a row of bars.
+          float fair = 1.0 - smoothstep(2.5, 4.0, length(vec2(right.y, up.y)) / max(length(vec2(right.x, up.x)), 1e-6));`;
