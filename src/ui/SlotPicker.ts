@@ -70,7 +70,7 @@ export const HOLD_MS = 2000;
 const PETS_SHOWN = 3;
 
 /** What a card shows about one game, read once from its save. */
-interface CardFacts {
+export interface CardFacts {
   readonly name: string;
   readonly state: Readonly<GameState>;
   readonly pets: readonly InventoryItem[];
@@ -140,80 +140,12 @@ export class SlotPicker {
   }
 
   private card(entry: SlotEntry, pictures: (() => void)[]): HTMLElement {
-    const card = document.createElement('div');
-    card.className = 'slot-card';
-    card.dataset.slot = String(entry.slot);
-
-    if (!entry.save) {
-      card.dataset.filled = 'false';
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'slot-new';
-      iconLabel(button, 'Start a new game');
-      button.innerHTML =
-        '<span class="slot-plus" aria-hidden="true">+</span>' + '<span class="slot-new-words">New game</span>';
+    const { card, button, facts } = slotCardFace(entry, entry.slot === this.lastPlayed, pictures);
+    if (!facts) {
       button.addEventListener('click', () => this.answer(() => this.handlers.onNew(entry.slot)));
-      card.append(button);
       return card;
     }
-
-    const facts = cardFacts(entry.save);
-    const look = kidLookOf(facts.state);
-    card.dataset.filled = 'true';
-    const isLast = entry.slot === this.lastPlayed;
-    card.dataset.last = isLast ? 'true' : 'false';
-    card.style.setProperty('--slot-accent', hexToCss(look.outfit));
-
-    const play = document.createElement('button');
-    play.type = 'button';
-    // `.welcome-keep` on the last-played card: see the class comment.
-    play.className = isLast ? 'slot-play welcome-keep' : 'slot-play';
-    iconLabel(play, `Play ${facts.name}’s game`);
-
-    const portrait = document.createElement('span');
-    portrait.className = 'slot-portrait';
-    pictures.push(() => portrait.append(thingIcon({ kind: 'kid', look }, 'kid', 'big')));
-
-    const name = document.createElement('span');
-    name.className = 'slot-name';
-    name.textContent = facts.name;
-
-    const petRow = document.createElement('span');
-    petRow.className = 'slot-pets';
-    for (const pet of facts.pets) {
-      const face = document.createElement('span');
-      face.className = 'slot-pet';
-      petRow.append(face);
-      pictures.push(() => face.append(thingIcon(catalogueThing(pet.id), iconNameOr(pet.icon))));
-    }
-    if (facts.morePets > 0) {
-      const more = document.createElement('span');
-      more.className = 'slot-pet slot-pet--more';
-      more.textContent = `+${facts.morePets}`;
-      petRow.append(more);
-    }
-    // The Cute-o-dex count, on the corner of her picture like the menu pill's.
-    const dex = document.createElement('span');
-    dex.className = 'slot-dex';
-    dex.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('book')}</span><span>${facts.found}</span>`;
-    portrait.append(dex);
-
-    play.append(portrait, name);
-    if (facts.pets.length > 0) play.append(petRow);
-    if (facts.when) {
-      const when = document.createElement('span');
-      when.className = 'slot-when';
-      when.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg(facts.when.glyph)}</span><span>${facts.when.words}</span>`;
-      play.append(when);
-    }
-    if (isLast) {
-      const badge = document.createElement('span');
-      badge.className = 'slot-badge';
-      badge.setAttribute('aria-hidden', 'true');
-      badge.innerHTML = iconSvg('right');
-      play.append(badge);
-    }
-    play.addEventListener('click', () => this.answer(() => this.handlers.onResume(entry.slot)));
+    button.addEventListener('click', () => this.answer(() => this.handlers.onResume(entry.slot)));
 
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -222,7 +154,7 @@ export class SlotPicker {
     remove.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('bin')}</span>`;
     remove.addEventListener('click', () => this.showConfirm(entry, facts));
 
-    card.append(play, remove);
+    card.append(remove);
     return card;
   }
 
@@ -331,6 +263,96 @@ export class SlotPicker {
     button.focus();
     return true;
   }
+}
+
+/** One card of "Who's playing?": the card, its one big button, and what it shows of a saved game (null for an empty card). */
+export interface SlotCardFace {
+  readonly card: HTMLElement;
+  readonly button: HTMLButtonElement;
+  readonly facts: CardFacts | null;
+}
+
+/**
+ * **A card's face, with nothing listening to it**: her picture, name, pets,
+ * Cute-o-dex and when she last played, or the big "+" of an empty one. The
+ * one-player board ({@link SlotPicker}) and the two-marker board
+ * (`TwoPlayerPicker.ts`) both draw these, so a game looks the same on both.
+ * Each picture is pushed onto `pictures` to be made later, a card at a time.
+ */
+export function slotCardFace(entry: SlotEntry, isLast: boolean, pictures: (() => void)[]): SlotCardFace {
+  const card = document.createElement('div');
+  card.className = 'slot-card';
+  card.dataset.slot = String(entry.slot);
+
+  if (!entry.save) {
+    card.dataset.filled = 'false';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'slot-new';
+    iconLabel(button, 'Start a new game');
+    button.innerHTML =
+      '<span class="slot-plus" aria-hidden="true">+</span>' + '<span class="slot-new-words">New game</span>';
+    card.append(button);
+    return { card, button, facts: null };
+  }
+
+  const facts = cardFacts(entry.save);
+  const look = kidLookOf(facts.state);
+  card.dataset.filled = 'true';
+  card.dataset.last = isLast ? 'true' : 'false';
+  card.style.setProperty('--slot-accent', hexToCss(look.outfit));
+
+  const play = document.createElement('button');
+  play.type = 'button';
+  // `.welcome-keep` on the last-played card: see the class comment.
+  play.className = isLast ? 'slot-play welcome-keep' : 'slot-play';
+  iconLabel(play, `Play ${facts.name}’s game`);
+
+  const portrait = document.createElement('span');
+  portrait.className = 'slot-portrait';
+  pictures.push(() => portrait.append(thingIcon({ kind: 'kid', look }, 'kid', 'big')));
+
+  const name = document.createElement('span');
+  name.className = 'slot-name';
+  name.textContent = facts.name;
+
+  const petRow = document.createElement('span');
+  petRow.className = 'slot-pets';
+  for (const pet of facts.pets) {
+    const face = document.createElement('span');
+    face.className = 'slot-pet';
+    petRow.append(face);
+    pictures.push(() => face.append(thingIcon(catalogueThing(pet.id), iconNameOr(pet.icon))));
+  }
+  if (facts.morePets > 0) {
+    const more = document.createElement('span');
+    more.className = 'slot-pet slot-pet--more';
+    more.textContent = `+${facts.morePets}`;
+    petRow.append(more);
+  }
+  // The Cute-o-dex count, on the corner of her picture like the menu pill's.
+  const dex = document.createElement('span');
+  dex.className = 'slot-dex';
+  dex.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('book')}</span><span>${facts.found}</span>`;
+  portrait.append(dex);
+
+  play.append(portrait, name);
+  if (facts.pets.length > 0) play.append(petRow);
+  if (facts.when) {
+    const when = document.createElement('span');
+    when.className = 'slot-when';
+    when.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg(facts.when.glyph)}</span><span>${facts.when.words}</span>`;
+    play.append(when);
+  }
+  if (isLast) {
+    const badge = document.createElement('span');
+    badge.className = 'slot-badge';
+    badge.setAttribute('aria-hidden', 'true');
+    badge.innerHTML = iconSvg('right');
+    play.append(badge);
+  }
+  card.append(play);
+  return { card, button: play, facts };
 }
 
 /**
