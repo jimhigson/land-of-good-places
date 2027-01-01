@@ -6,7 +6,7 @@ import { PALETTE } from '../core/palette';
 import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import type { KerbPoint, KerbRun } from './kerbLine';
 import { KERB_GAP, KERB_STONE, KERB_TOP, KERB_WIDTH } from './kerbSize';
-import { linedPath } from './pathSurface';
+import { shadedOnly } from '../core/inkLook';
 import { terrainHeight } from './terrain';
 
 /**
@@ -99,7 +99,7 @@ let material: MeshToonMaterial | null = null;
 /** What the stones are made of. No picture on it: a joint is a real gap. */
 export function kerbStoneMaterial(): MeshToonMaterial {
   if (!material) {
-    material = linedPath(toonMaterial(0xffffff));
+    material = shadedOnly(toonMaterial(0xffffff));
     material.vertexColors = true;
   }
   return material;
@@ -137,7 +137,7 @@ function brickRow(): DataTexture {
 }
 
 let barMaterial: MeshToonMaterial | null = null;
-const kerbBarMaterial = (): MeshToonMaterial => (barMaterial ??= linedPath(toonMaterial(0xffffff, { map: brickRow() })));
+const kerbBarMaterial = (): MeshToonMaterial => (barMaterial ??= toonMaterial(0xffffff, { map: brickRow() }));
 
 /** Corners across the kerb: how far out, as a share of its width, and how far up. */
 type Section = readonly (readonly [out: number, up: number])[];
