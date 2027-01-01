@@ -213,15 +213,8 @@ describe('ViewLabels: a name is the same size in a half whatever the other child
     stand.updateMatrixWorld(true);
 
     const players = places.map((position, index) => ({ label: names[index]!, position, keepNameInView: () => undefined }));
-    const sessions = {
-      all: players.map((player, index) => ({ index, player, camera: cameras[index]! })),
-      get first() {
-        return this.all[0]!;
-      },
-      at(index: number) {
-        return this.all[index] ?? null;
-      },
-    } as unknown as PlayerSessions;
+    const all = players.map((player, index) => ({ index, player, camera: cameras[index]! }));
+    const sessions = { all, first: all[0]!, at: (index: number) => all[index] ?? null } as unknown as PlayerSessions;
     const rects = [
       { x: 0, y: 0, width: 640, height: 720 },
       { x: 640, y: 0, width: 640, height: 720 },

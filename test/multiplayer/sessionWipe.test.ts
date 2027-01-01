@@ -4,13 +4,14 @@ import { giveWipe, takeWipe } from '../../src/game/session/sessionWipe';
 
 /** As much of a session as the iris asks: the two members the seam gave it, and `wiping` as the session works it out. */
 function session(): PlayerSession {
-  return {
+  const made: { wipe: unknown; wipeUp: (() => boolean) | null; readonly wiping: boolean } = {
     wipe: null,
     wipeUp: null,
     get wiping(): boolean {
-      return this.wipeUp !== null && this.wipeUp();
+      return made.wipeUp !== null && made.wipeUp();
     },
-  } as unknown as PlayerSession;
+  };
+  return made as unknown as PlayerSession;
 }
 
 /** An iris as far as a session asks one: it is up from a wipe's start until it is told it has opened. */
