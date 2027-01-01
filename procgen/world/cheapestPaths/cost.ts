@@ -67,8 +67,11 @@ export class Costing {
   readonly pathCost: number;
   readonly diagonalCost: number;
   readonly pairs: number;
+  /** Places that stand where a path has no room. */
+  private readonly hemmedIn: readonly Spot[];
   constructor(ground: Ground, places: readonly Place[], crossings: readonly PathEdge[], pathCost: number, diagonalCost: number) {
     this.ground = ground;
+    this.hemmedIn = places.filter(({ x, z }) => ground.tight[ground.cellOf(x, z)]).map(({ x, z }): Spot => [x, z]);
     this.places = places;
     this.pathCost = pathCost;
     this.diagonalCost = diagonalCost;
@@ -134,8 +137,8 @@ export class Costing {
       // Over the ring or on to it, not along beside it.
       if (Math.abs(far(at, [PLAZA.x, PLAZA.z]) - RING_RADIUS) < 2.6 && (beside += 1) > 14) return false;
       if (far(at, [PLAZA.x, PLAZA.z]) < PLAZA.radius) { if (this.open[c] === Infinity) return false; continue; }
-      // At a door or a counter paving comes up to the wall; at a crossing it joins the crossing's own.
-      if (this.places.some((k) => far([k.x, k.z], at) < 2.5)) continue;
+      // Where a place itself has no room round it paving still goes up to it; at a crossing it joins the crossing's own.
+      if (this.hemmedIn.some((k) => far(k, at) < 2.5)) continue;
       if (this.open[c] !== Infinity && this.fixed.some((k, j) => j >= this.places.length + RIM && far(k.at, at) < 2.5)) continue;
       if (this.open[c] === Infinity || this.ground.tight[c]) return false;
     }
@@ -233,8 +236,9 @@ export class Costing {
     const points: Spot[] = net.knots.map((k) => k.at);
     // -1: a knot; otherwise the link a point is along.
     const owner: number[] = net.knots.map(() => -1);
-    const next: [number, number][][] = net.knots.map(() => []);
-    const join = (a: number, b: number, c: number): void => { next[a]!.push([b, c]); next[b]!.push([a, c]); };
+    // Every way from a point to a point, each once: who, to whom, how far.
+    const [from, to, metresTo]: [number[], number[], number[]] = [[], [], []];
+    const join = (a: number, b: number, c: number): void => { from.push(a); to.push(b); metresTo.push(c); };
     let metres = 0;
     let charged = 0;
     net.links.forEach(({ a, b }, l) => {
@@ -247,7 +251,6 @@ export class Costing {
       for (let i = 1; i < n; i += 1) {
         const id = points.push([p[0] + ((q[0] - p[0]) * i) / n, p[1] + ((q[1] - p[1]) * i) / n]) - 1;
         owner.push(l);
-        next.push([]);
         join(was, id, long / n);
         was = id;
       }
@@ -272,12 +275,27 @@ export class Costing {
     }
     const lawn = new Float32Array(P * N);
     for (let t = 0; t < P; t += 1) for (let j = 0; j < N; j += 1) lawn[t * N + j] = this.toPlace(t, points[j]!) * GRASS;
+    // The ways out of each point, side by side.
+    const first = new Int32Array(N + 1);
+    for (let e = 0; e < from.length; e += 1) { first[from[e]! + 1]! += 1; first[to[e]! + 1]! += 1; }
+    for (let i = 0; i < N; i += 1) first[i + 1]! += first[i]!;
+    const fill = first.slice(0, N);
+    const nextTo = new Int32Array(from.length * 2);
+    const nextFar = new Float64Array(from.length * 2);
+    for (let e = 0; e < from.length; e += 1) {
+      const [a, b, c] = [from[e]!, to[e]!, metresTo[e]!];
+      nextTo[fill[a]!] = b; nextFar[fill[a]!] = c; fill[a]! += 1;
+      nextTo[fill[b]!] = a; nextFar[fill[b]!] = c; fill[b]! += 1;
+    }
     const dist = new Float32Array(P * N).fill(Infinity);
     const use = new Map<number, number>();
     const flow = net.links.map(() => 0);
     let cost = 0;
     const back = new Int32Array(N);
     const shut = new Uint8Array(N);
+    // The nearest point not yet done is on top; `where` is each point's place in the heap.
+    const heap = new Int32Array(N);
+    const where = new Int32Array(N);
     for (let s = 0; s < P; s += 1) {
       const d = dist.subarray(s * N, (s + 1) * N);
       shut.fill(0);
@@ -287,16 +305,47 @@ export class Costing {
         back[j] = s;
       }
       d[s] = 0;
-      for (;;) {
-        let u = -1;
-        let best = Infinity;
-        for (let j = 0; j < N; j += 1) if (!shut[j] && d[j]! < best) { best = d[j]!; u = j; }
-        if (u < 0) break;
+      let size = N;
+      const down = (at: number): void => {
+        const node = heap[at]!;
+        const c = d[node]!;
+        let i = at;
+        for (;;) {
+          let k = 2 * i + 1;
+          if (k >= size) break;
+          if (k + 1 < size && d[heap[k + 1]!]! < d[heap[k]!]!) k += 1;
+          if (d[heap[k]!]! >= c) break;
+          heap[i] = heap[k]!; where[heap[i]!] = i;
+          i = k;
+        }
+        heap[i] = node; where[node] = i;
+      };
+      const nearer = (node: number, c: number, by: number): void => {
+        d[node] = c;
+        back[node] = by;
+        let i = where[node]!;
+        while (i > 0) {
+          const up = (i - 1) >> 1;
+          if (d[heap[up]!]! <= c) break;
+          heap[i] = heap[up]!; where[heap[i]!] = i;
+          i = up;
+        }
+        heap[i] = node; where[node] = i;
+      };
+      for (let j = 0; j < N; j += 1) { heap[j] = j; where[j] = j; }
+      for (let i = (N >> 1) - 1; i >= 0; i -= 1) down(i);
+      // Only the places are asked after, but what every point costs is what the next line is chosen by.
+      while (size > 0) {
+        const u = heap[0]!;
+        const best = d[u]!;
+        if (best === Infinity) break;
         shut[u] = 1;
-        for (const [v, c] of next[u]!) if (best + c < d[v]! - 1e-4) { d[v] = best + c; back[v] = u; }
+        size -= 1;
+        if (size > 0) { heap[0] = heap[size]!; where[heap[0]!] = 0; down(0); }
+        for (let e = first[u]!; e < first[u + 1]!; e += 1) { const v = nextTo[e]!; const c = best + nextFar[e]!; if (!shut[v] && c < d[v]! - 1e-4) nearer(v, c, u); }
         // Off the paving to any other place, over grass, and from a place she passes to anywhere.
-        if (u < P && u !== s) for (let j = 0; j < N; j += 1) { const c = best + lawn[u * N + j]!; if (!shut[j] && c < d[j]! - 1e-4) { d[j] = c; back[j] = u; } }
-        if (u >= P) for (let t = 0; t < P; t += 1) if (!shut[t]) { const c = best + lawn[t * N + u]!; if (c < d[t]! - 1e-4) { d[t] = c; back[t] = u; } }
+        if (u < P && u !== s) for (let j = 0; j < N; j += 1) { const c = best + lawn[u * N + j]!; if (!shut[j] && c < d[j]! - 1e-4) nearer(j, c, u); }
+        if (u >= P) for (let t = 0; t < P; t += 1) if (!shut[t]) { const c = best + lawn[t * N + u]!; if (c < d[t]! - 1e-4) nearer(t, c, u); }
       }
       for (let t = s + 1; t < P; t += 1) {
         cost += d[t]!;

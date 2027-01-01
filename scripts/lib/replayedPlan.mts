@@ -18,11 +18,11 @@ export async function replayUpToThePaths(seed: number): Promise<void> {
   const { replayDecision } = await import('../../src/world/parkPlan.ts');
   const { setParkPlanSeams } = await import('../../procgen/world/planSolver.ts');
   // The balloon and the picnic stay on their lawns too.
-  const { keepLawns } = await import('../../procgen/world/cheapestPaths/lawns.ts');
+  const { BALLOON_RADIUS, keepLawns } = await import('../../procgen/world/cheapestPaths/lawns.ts');
   const { PICNIC_LAYOUTS } = await import('../../src/world/fireworks/picnicPlan.ts');
   const { balloonSite, picnicSite } = file.answers as unknown as Record<'balloonSite' | 'picnicSite', { x: number; z: number; layout: number } | null>;
   keepLawns([
-    ...(balloonSite ? [{ id: 'lawn-balloon' as const, x: balloonSite.x, z: balloonSite.z, radius: 6 }] : []),
+    ...(balloonSite ? [{ id: 'lawn-balloon' as const, x: balloonSite.x, z: balloonSite.z, radius: BALLOON_RADIUS }] : []),
     ...(picnicSite ? [{ id: 'lawn-picnic' as const, x: picnicSite.x, z: picnicSite.z, radius: PICNIC_LAYOUTS[picnicSite.layout]!.radius }] : []),
   ]);
   const replayed = (real: FeatureBuilder): FeatureBuilder => {

@@ -42,6 +42,7 @@ const AT_A_DOOR = 9;
 /** As far from its place as the last steps to a door begin, and a path's reach. */
 const ITS_OWN = DOORMAT_LEAD + REACH;
 
+const ROUND_ABOUT: readonly Spot[] = [[0, 0], ...Array.from({ length: 8 }, (_, k): Spot => [Math.cos((k * Math.PI) / 4), Math.sin((k * Math.PI) / 4)])];
 /** A spot no path may go: where one could not be built as it was drawn. */
 export interface Refused { readonly x: number; readonly z: number; readonly radius: number }
 
@@ -97,7 +98,7 @@ export function groundFor(places: readonly Place[], lawns: readonly Lawn[], refu
       solid > reach + BUILT_SOLID_MARGIN &&
       offBridge(x, z, reach) === null &&
       Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) > ENTRANCE_GATE_HALF_WIDTH + reach &&
-      ([[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]] as const).every(([dx, dz]) => railCorridorAt(x + dx, z + dz) === 'clear') &&
+      ROUND_ABOUT.every(([dx, dz]) => railCorridorAt(x + dx * reach, z + dz * reach) === 'clear') &&
       feet.every((foot) => Math.hypot(foot.x - x, foot.z - z) > archFootMarginFor(reach)) &&
       (chute.length === 0 || distanceToLowChute(chute, x, z) > reach + PLAYER_RADIUS) &&
       lawns.every((lawn) => Math.hypot(lawn.x - x, lawn.z - z) > lawn.radius + reach) &&

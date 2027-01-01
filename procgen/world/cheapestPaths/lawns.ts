@@ -19,10 +19,10 @@ import { distanceToPlotEdge, railCorridorAt } from '../pathGround';
 
 export interface Lawn { readonly id: 'lawn-balloon' | 'lawn-picnic'; readonly x: number; readonly z: number; readonly radius: number }
 
-/** Room for the balloon's deck and, to one side of it, its booth. */
-const BALLOON_RADIUS = DECK_RADIUS + 6;
+/** What a path keeps off: the balloon's deck and a little lawn. Its booth goes to whichever side is open ({@link ROOM}). */
+export const BALLOON_RADIUS = DECK_RADIUS + 0.8;
 const WANTED = [
-  { id: 'lawn-balloon', share: BALLOON_SHARE, radii: [BALLOON_RADIUS, DECK_RADIUS + 4] },
+  { id: 'lawn-balloon', share: BALLOON_SHARE, radii: [BALLOON_RADIUS] },
   { id: 'lawn-picnic', share: PICNIC_SHARE, radii: PICNIC_LAYOUTS.map(({ radius }) => radius) },
 ] as const;
 /** Lawn between one of these and anything else, metres: room for a path to go by. */

@@ -1212,6 +1212,10 @@ export interface ParkFacts {
   readonly ferrisSetsDownAt: { readonly x: number; readonly z: number };
   /** The destination graph `paths.ts` grows the network from. */
   readonly pathNodes: readonly PathNodeFact[];
+  /** What each chosen path saves over what it costs (`cheapestPaths/index.ts`), and its control. */
+  readonly pathsWorth: ReturnType<typeof import('../../procgen/world/cheapestPaths/index.ts').worthOfPaths>;
+  /** The corners each chosen path was laid by. */
+  readonly chosenPathCorners: readonly { readonly name: string; readonly corners: readonly (readonly [number, number])[] }[];
   /** Its paved edges, each with the ribbon that was drawn for it. */
   readonly pathEdges: readonly PathEdgeFact[];
   /** Every edge in the graph, paved or not — see {@link PathEdgeFact.paved}. */
@@ -3307,6 +3311,10 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     paved: edge.paved,
   }));
 
+  const { worthOfPaths } = await import('../../procgen/world/cheapestPaths/index.ts');
+  const pathsWorth = worthOfPaths(PATH_GRAPH);
+  const chosenPathCorners = paved.flatMap(({ route: { name, points } }) => (/^path-\d+$/.test(name) ? [{ name, corners: points.map(([x, z]) => [x, z] as const) }] : []));
+
   const pathNodes: PathNodeFact[] = PATH_GRAPH.nodes.map((node) => ({
     id: node.id,
     kind: node.kind,
@@ -4451,6 +4459,8 @@ function heightAlongOwnUp(root: import('three').Object3D): number {
     exits,
     ferrisSetsDownAt: { x: FERRIS_WHEEL_EXIT.x, z: FERRIS_WHEEL_EXIT.z },
     pathNodes,
+    pathsWorth,
+    chosenPathCorners,
     pathEdges,
     pathConnectivityEdges,
     drawnPathSamples: pathCentreline().map(({ x, z, halfWidth, run }) => ({ x, z, halfWidth, run })),

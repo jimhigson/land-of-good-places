@@ -15638,6 +15638,45 @@ const everyPathEarnsItsPaving: Invariant = (facts) => {
   return wrong;
 };
 
+/** What taking up a path may save, seconds of everybody's walking and laying together, before it is for nothing: the search stops at 1, and the lines are drawn a little off its knots. */
+const WORTH_NOTHING = 10;
+
+/**
+ * **Every path is worth what it costs.** Jim, 1 January 2027: *"compromise
+ * between number of paths and walk time. Both having a tunable cost"*. Each
+ * chosen path is taken up in turn: everybody's walks must then cost more than
+ * the path did. The control is ten metres of path to nowhere.
+ */
+const everyPathIsWorthItsCost: Invariant = (facts) => {
+  const { paths, useless } = facts.pathsWorth;
+  const least = [...paths].sort((a, b) => a.worth - b.worth)[0];
+  process.stderr.write(
+    `everyPathIsWorthItsCost: seed ${facts.seed}: ${paths.length} paths, the least worth ${least ? `${least.name}, ${least.worth.toFixed(0)} s` : 'none'}; ` +
+      `the control ${useless === null ? 'not laid' : `${useless.toFixed(0)} s`}\n`,
+  );
+  const wrong = paths.filter(({ worth }) => !(worth >= -WORTH_NOTHING)).map(({ name, worth, metres }) => `seed ${facts.seed}: ${name}, ${metres.toFixed(0)} m, costs ${(-worth).toFixed(0)} s more than the walks it saves`);
+  if (paths.length < 10) wrong.push(`seed ${facts.seed}: only ${paths.length} chosen paths: this measured nothing`);
+  if (useless === null || !(useless < -WORTH_NOTHING)) wrong.push(`seed ${facts.seed}: a path to nowhere came out worth ${useless} s: this cannot tell a path worth having`);
+  return wrong;
+};
+
+/** A stretch this long, metres, reads as a line; and off its axis by less than this share of it, as one that was meant to be straight. */
+const READS_AS_A_LINE = 4;
+const MEANT_TO_BE_STRAIGHT = 0.15;
+
+/** **No path runs a few degrees off square**: straight along x or z, or plainly on the slant (Jim, 1 January 2027: *"Not banning diagonal, but discouraging them"*). */
+const noPathIsSlightlyAskew: Invariant = (facts) => {
+  const stretches = facts.chosenPathCorners.flatMap(({ name, corners }) => corners.slice(1).map((to, i) => ({ name, from: corners[i]!, to })));
+  const long = stretches.filter(({ from, to }) => Math.hypot(to[0] - from[0], to[1] - from[1]) > READS_AS_A_LINE);
+  const wrong = long.flatMap(({ name, from, to }) => {
+    const [least, most] = [Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])].sort((a, b) => a - b) as [number, number];
+    return least > 0.1 && least < most * MEANT_TO_BE_STRAIGHT ? [`seed ${facts.seed}: ${name} from ${fmt(from)} to ${fmt(to)} is ${least.toFixed(2)} m off square over ${most.toFixed(1)} m`] : [];
+  });
+  process.stderr.write(`noPathIsSlightlyAskew: seed ${facts.seed}: ${long.length} stretches over ${READS_AS_A_LINE} m looked at\n`);
+  if (long.length < 10) wrong.push(`seed ${facts.seed}: only ${long.length} stretches: this measured nothing`);
+  return wrong;
+};
+
 /** A patch of grass smaller than this, square metres, is a slit between two kerbs, not a piece of lawn. */
 const LAWN_SEEN = 0.5;
 
@@ -17293,6 +17332,8 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["the ferris wheel's gate is part of the wheel, big, open to walk in by, with the path right up to it and her put down beside it", theFerrisGateIsPartOfTheWheel],
   ['every path leads to something', everyPathLeadsToSomething],
   ['no path is laid beside one that goes there already', everyPathEarnsItsPaving],
+  ['every path is worth what it costs', everyPathIsWorthItsCost],
+  ['no path runs a few degrees off square', noPathIsSlightlyAskew],
   ['no scrap of lawn is shut in by the paving', noScrapOfLawnInThePaving],
   ['every booth fits the plot the layout made room for', boothsFitTheirPlots],
   ["a ground ride's ticket booth stands beside it, in plain sight and walkable all round", rideBoothsStandByTheirRides],

@@ -26,7 +26,7 @@ import { MAIN_LOOP_WIDTH } from '../../../src/core/constants';
 import { RING_RADIUS } from '../../../src/world/parkLayout';
 import { PLAZA, type PathEdge, type PathGraph, type RouteDefinition } from '../../../src/world/paths';
 import { arrivals } from './arrivals';
-import { Costing, improve, pathsOf, paysAt, type Net } from './cost';
+import { Costing, improve, netOf, pathsOf, paysAt, type Net } from './cost';
 import { NARROW_WIDTH, PATH_WIDTH, bridges, groundFor, type Refused } from './ground';
 import { along, far, lengthOf, lineOf, straightened, type Spot } from './lines';
 import { chooseLawns } from './lawns';
@@ -40,8 +40,10 @@ export const DIAGONAL_COST = 1.6;
 /** The heat, in walks, at which grass is half way to being as easy to walk on as paving. */
 const PULL = 40;
 /** Changes tried from each start, and in tidying. */
-const TRIES = 25_000;
+const TRIES = 10_000;
 const TIDY_TRIES = 9_000;
+/** …and where only a spot has been shut since the last time. */
+const AGAIN_TRIES = 2_500;
 
 const RING_POINTS = 32;
 function ringRoad(): RouteDefinition {
@@ -97,7 +99,7 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
     }
     start = netFrom(costing, graph, chosen!.paved);
   }
-  const { best } = improve(costing, start, TIDY_TRIES, say);
+  const { best } = improve(costing, start, before ? AGAIN_TRIES : TIDY_TRIES, say);
   const laid = pathsOf(costing, best.net, (line) => (along(line, 0.5).every(([x, z]) => ground.wide(x, z)) ? PATH_WIDTH : NARROW_WIDTH));
   // One that ends on the plaza is how the plaza is reached.
   const named = laid.map((edge): PathEdge => {
@@ -107,4 +109,27 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
   });
   const edges: PathEdge[] = [{ from: 'ring', to: 'ring', paved: true, route: ring }, ...fixed, ...named];
   return { net: best.net, graph: { nodes, edges, ring }, total: best.total, metres: best.metres, seconds: best.seconds };
+}
+
+/**
+ * What the walks between every place would take more, in seconds, with each of a
+ * park's chosen paths taken up, less what laying it costs: below nothing, and it
+ * is not worth having. `useless` is the same of a path laid for the asking where
+ * nobody needs one, for a control; null if there was nowhere to lay it.
+ */
+export function worthOfPaths(graph: PathGraph): { readonly paths: readonly { readonly name: string; readonly worth: number; readonly metres: number }[]; readonly useless: number | null } {
+  const places = [...arrivals([]).places, ...graph.nodes.filter(({ kind }) => kind === 'lawn').map(({ id, x, z }) => ({ id, x, z }))];
+  const costing = new Costing(groundFor(places, [], []), places, bridges(), PATH_COST, DIAGONAL_COST);
+  const chosen = graph.edges.filter(({ paved, route }) => paved && /^path-\d+$/.test(route.name)).map(({ route }) => ({ name: route.name, line: route.points.map(([x, z]): Spot => [x, z]) }));
+  const total = (lines: readonly (readonly Spot[])[]): number => costing.score(netOf(costing, lines, true, 0.6, () => {})).total;
+  const all = chosen.map(({ line }) => line);
+  const now = total(all);
+  const paths = chosen.map(({ name, line }, i) => ({ name, worth: total(all.filter((_, k) => k !== i)) - now, metres: lengthOf(line) }));
+  // Ten metres off the side of the longest path, to nowhere.
+  const longest = [...all].sort((a, b) => lengthOf(b) - lengthOf(a))[0];
+  if (!longest) return { paths, useless: null };
+  const [[ax, az], [bx, bz]] = [longest[0]!, longest[1]!];
+  const long = far([ax, az], [bx, bz]);
+  const off: Spot = [ax - ((bz - az) / long) * 10, az + ((bx - ax) / long) * 10];
+  return { paths, useless: now - total([...all, [[ax, az], off]]) };
 }
