@@ -74,7 +74,7 @@
 .start-choice {
   appearance: none;
   position: relative;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -132,7 +132,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   width: 3.25rem;
   height: 3.25rem;
   display: grid;
@@ -202,7 +202,7 @@
 .device-token {
   appearance: none;
   position: relative;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   min-width: 5.25rem;
   display: flex;
   flex-direction: column;
@@ -223,7 +223,7 @@
 
 /* Hers for good: drawn into the card, not a button on it. */
 .device-token[aria-disabled='true'] {
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
   background: transparent;
   border-style: dashed;
   box-shadow: none;
@@ -302,7 +302,7 @@
 .device-share {
   appearance: none;
   position: relative;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: inline-flex;
   align-items: center;
   justify-content: center;

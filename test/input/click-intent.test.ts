@@ -13,7 +13,7 @@ import {
   type ClickDoes,
   type CursorKind,
 } from '../../src/game/pointer/clickIntent';
-import { CURSOR_PX, CURSORS, cursorCss, cursorHotSpot, cursorSvg, DRAWN_CURSORS, MouseCursor } from '../../src/game/pointer/cursors';
+import { BADGED_SCALE, CURSOR_PX, CURSORS, cursorHotSpot, cursorProperty, cursorSheet, cursorSvg, cursorValue, DRAWN_CURSORS, MouseCursor, PARK_CURSORS, playerBadge } from '../../src/game/pointer/cursors';
 import { ASK_EVERY_MS, ASK_STILL_MS, HoverIntent } from '../../src/game/pointer/HoverIntent';
 import type { InteractZone, ZoneAction } from '../../src/world/interact';
 import type { PortalBand } from '../../src/world/tapSpacing';
@@ -400,8 +400,8 @@ describe('the cursor on the canvas', () => {
     expect(target.writes).toBe(0);
   });
 
-  it('every kind but plain has a drawing, no bigger than a browser will draw', () => {
-    expect([...DRAWN_CURSORS].sort()).toEqual(['comeDown', 'door', 'getUp', 'none', 'ride', 'skip', 'steer', 'talk', 'use', 'walk']);
+  it('every cursor there is has a drawing, no bigger than a browser will draw, and points inside itself', () => {
+    expect([...DRAWN_CURSORS].sort()).toEqual(['aim', 'arrow', 'comeDown', 'door', 'getUp', 'grab', 'grabbing', 'none', 'press', 'ride', 'skip', 'steer', 'talk', 'text', 'use', 'walk']);
     expect(CURSOR_PX).toBeLessThanOrEqual(32);
     for (const kind of DRAWN_CURSORS) {
       expect(cursorSvg(kind)).toContain(`width="${CURSOR_PX}" height="${CURSOR_PX}"`);
@@ -411,15 +411,42 @@ describe('the cursor on the canvas', () => {
     }
   });
 
-  it('the style sheet: a picture at two sizes, its hot spot and a fallback, for the park canvas alone', () => {
-    const css = cursorCss('canvas#game-canvas', { walk: { one: 'data:one', two: 'data:two' } });
-    expect(css).toContain(`canvas#game-canvas[data-click='walk']{cursor:url("data:one") 2 2,default;cursor:image-set(url("data:one") 1x,url("data:two") 2x) 2 2,default;}`);
-    // One with no picture yet is the browser's own.
-    expect(css).toContain(`canvas#game-canvas[data-click='none']{cursor:not-allowed;}`);
-    expect(css).toContain(`canvas#game-canvas[data-click='door']{cursor:pointer;}`);
-    for (const line of css.trim().split('\n')) expect(line.startsWith('canvas#game-canvas[data-click=')).toBe(true);
-    expect(CURSORS.none.arrow).toBe(false);
-    expect(cursorHotSpot('none')).toEqual([16, 16]);
+  it('every cursor the park can ask for is one the sheet has a rule for', () => {
+    const asked: CursorKind[] = ['none', 'walk', 'door', 'talk', 'use', 'ride', 'getUp', 'comeDown', 'skip', 'steer'];
+    expect([...PARK_CURSORS].sort()).toEqual([...asked].sort());
+    const css = cursorSheet('canvas#game-canvas', {});
+    for (const kind of asked) expect(css).toContain(`canvas#game-canvas[data-click='${kind}']{cursor:${cursorValue(kind)};}`);
+  });
+
+  it('a cursor is one custom property, with the browser\u2019s own behind it', () => {
+    expect(cursorProperty('press')).toBe('--cursor-press');
+    expect(cursorProperty('comeDown')).toBe('--cursor-come-down');
+    expect(cursorValue('press')).toBe('var(--cursor-press,pointer)');
+    expect(cursorValue('arrow')).toBe('var(--cursor-arrow,default)');
+    expect(cursorValue('text')).toBe('var(--cursor-text,text)');
+    expect(cursorValue('none')).toBe('var(--cursor-none,not-allowed)');
+    expect(cursorValue('walk')).toBe('var(--cursor-walk,default)');
+  });
+
+  it('the sheet: a picture at two sizes with its hot spot, one size where the browser takes no image-set, nothing for one not drawn', () => {
+    const pictures = { walk: { one: 'data:one', two: 'data:two' }, press: { any: 'data:svg' } };
+    const css = cursorSheet('canvas#game-canvas', pictures);
+    expect(css).toContain('--cursor-walk:image-set(url("data:one") 1x,url("data:two") 2x) 2 2,default;');
+    expect(css).toContain('--cursor-press:url("data:svg") 14 5,pointer;');
+    expect(css).not.toContain('--cursor-door');
+    expect(cursorSheet('canvas#game-canvas', pictures, false)).toContain('--cursor-walk:url("data:one") 2 2,default;');
+    expect(CURSORS.none.hotSpot).toEqual([16, 16]);
+  });
+
+  it('with a tag under it a cursor is drawn smaller about its hot spot, so it points at the same place', () => {
+    for (const kind of DRAWN_CURSORS) {
+      const [x, y] = cursorHotSpot(kind);
+      expect(cursorSvg(kind, 32, true)).toContain(`<g transform="translate(${x} ${y}) scale(${BADGED_SCALE}) translate(${-x} ${-y})">`);
+      expect(cursorSvg(kind, 32, false)).not.toContain(`scale(${BADGED_SCALE})`);
+    }
+    expect(playerBadge(0).text).toBe('P1');
+    expect(playerBadge(1).text).toBe('P2');
+    expect(playerBadge(0).colour).not.toBe(playerBadge(1).colour);
   });
 });
 

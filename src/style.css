@@ -155,13 +155,41 @@ body {
 
 /* in the page: end */
 
+/* ============================================================ THE CURSORS
+   Jim, 1 January 2027: "We should never use the standard browser pointers,
+   but stylised ones ... drawn in our standard art style." Every cursor is a
+   drawing of `game/pointer/cursors.ts`, which gives each to the page as a
+   custom property: `--cursor-arrow`, `--cursor-press` (anything that can be
+   pressed), `--cursor-text`, `--cursor-grab`, `--cursor-grabbing`,
+   `--cursor-aim`, `--cursor-none`, and the park's own. A rule that wants one
+   writes `cursor: var(--cursor-press, pointer)`: the keyword is what shows in
+   a browser that will not take the picture, and nowhere else.
+
+   The arrow is the page's, and inherited. These are the elements a browser
+   gives a cursor of its own. */
+html {
+  cursor: var(--cursor-arrow, default);
+}
+
+:where(button, select, option, label, summary, input, [role='button']) {
+  cursor: inherit;
+}
+
+:where(a[href]) {
+  cursor: var(--cursor-press, pointer);
+}
+
+:where(input:not([type]), input[type='text'], input[type='search'], input[type='number'], textarea, [contenteditable='true']) {
+  cursor: var(--cursor-text, text);
+}
+
 /* The mouse is over something in the park you can use. Set by
    `world/Highlights.ts` at the exact moment it decides to draw the rainbow
    outline, so the cursor and the outline are one decision with two effects and
    cannot disagree. Never set for the keyboard/E-primed case — there is no
    cursor involved in that. */
 #game-canvas[data-hover='true'] {
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 /* ======================================================== THE HIGHLIGHT RULE
@@ -207,7 +235,7 @@ body {
     [aria-disabled='true'],
     [data-show='false']
   ):hover {
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 /* `[data-jumpscare-active='true']` is the Spooky House's jump-scare reflex
@@ -547,7 +575,7 @@ kbd {
   -webkit-tap-highlight-color: transparent;
   touch-action: none;
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -745,7 +773,7 @@ kbd {
   inset: 0;
   z-index: 20;
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .keeper-talk-next {
@@ -937,7 +965,7 @@ kbd {
 
 .shop-close {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   flex: none;
   width: 2.75rem;
   height: 2.75rem;
@@ -963,7 +991,7 @@ kbd {
 
 .shop-row {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -993,7 +1021,7 @@ kbd {
 
 .shop-row[data-available='false'] {
   opacity: 0.5;
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
 }
 
 .shop-row:active {
@@ -1189,7 +1217,7 @@ kbd {
 /* in the page */
 .shop-buy {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1214,7 +1242,7 @@ kbd {
 
 .shop-buy:disabled {
   opacity: 0.55;
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
 }
 /* in the page: end */
 
@@ -1428,7 +1456,7 @@ kbd {
 .facepaint-close,
 .facepaint-washoff {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   flex: none;
   display: grid;
   place-items: center;
@@ -1458,7 +1486,7 @@ kbd {
 
 .facepaint-washoff:disabled {
   opacity: 0.45;
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
 }
 
 /* Held upright: the tray is a strip along the bottom — the designs in as few
@@ -1594,7 +1622,7 @@ kbd {
 
 .claw-touch[data-show='true'] {
   pointer-events: auto;
-  cursor: crosshair;
+  cursor: var(--cursor-aim, crosshair);
 }
 
 .claw-hud {
@@ -1768,7 +1796,7 @@ kbd {
 
 .star-show-btn {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   min-width: 6.5rem;
   min-height: 2.75rem;
   border-radius: 999px;
@@ -2201,7 +2229,7 @@ kbd {
    control in the game a child presses while watching the character, not it. */
 .stair-btn {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -2229,7 +2257,7 @@ kbd {
 
 .stair-btn[data-available='false'] {
   opacity: 0.38;
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
   box-shadow: none;
 }
 
@@ -2681,7 +2709,7 @@ kbd {
 
 .pill--dex {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   appearance: none;
   font-family: inherit;
   color: var(--lgp-ink);
@@ -3123,7 +3151,7 @@ kbd {
    celebration again without hunting for it. */
 .dex-star {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   flex: none;
   width: 2.75rem;
   height: 2.75rem;
@@ -3165,7 +3193,7 @@ kbd {
 .pill--pets {
   position: relative;
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   appearance: none;
   font-family: inherit;
   color: var(--lgp-ink);
@@ -3254,7 +3282,7 @@ kbd {
   min-height: 3rem;
   padding: 0.25rem 1rem 0.25rem 0.5rem;
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   font-family: inherit;
   font-size: var(--lgp-text-min);
   font-weight: 800;
@@ -3274,7 +3302,7 @@ kbd {
 
 .pill--map {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   appearance: none;
   font-family: inherit;
   color: var(--lgp-ink);
@@ -3502,7 +3530,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   width: 100%;
   height: 100%;
   touch-action: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 /* The ✕, in the map's own top-right corner, clear of a notch. `.shop-close`
@@ -3714,7 +3742,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .action-chip {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   appearance: none;
   font-family: inherit;
   font-size: var(--lgp-text-min);
@@ -4000,7 +4028,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   color: var(--lgp-ink);
   font: inherit;
   font-weight: 800;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .charcreate-draw {
@@ -4018,7 +4046,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   color: var(--lgp-ink);
   font: inherit;
   font-weight: 800;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .charcreate-draw[hidden] {
@@ -4040,7 +4068,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .charcreate-swatch {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   width: 2.875rem;
   height: 2.875rem;
   border-radius: 999px;
@@ -4103,7 +4131,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   font: inherit;
   font-size: 1.375rem;
   font-weight: 800;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .charcreate-digit[aria-disabled='true'] {
@@ -4194,7 +4222,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   width: 8.5rem;
   height: 8.5rem;
   border-radius: 50%;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   touch-action: none;
   background-image:
     radial-gradient(circle, #fff 0%, rgba(255, 255, 255, 0) 100%),
@@ -4253,7 +4281,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   max-width: 14rem;
   height: 1.75rem;
   border-radius: 999px;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   touch-action: none;
   background: linear-gradient(to right, #000, var(--colourwheel-rich, #fff));
   border: 0.1875rem solid #fff;
@@ -4282,7 +4310,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .colourwheel-done {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   padding: 0.5rem 1.75rem;
   font-family: inherit;
   font-size: var(--lgp-text-min);
@@ -4334,7 +4362,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .charcreate-style-btn {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4572,19 +4600,19 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
-  cursor: grab;
+  cursor: var(--cursor-grab, grab);
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
 }
 
 .option-carousel--dragging {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing, grabbing);
 }
 
 /* Every choice fits: a plain row, each once, centred — nothing goes on past
    the ends, so nothing fades there. */
 .option-carousel--fits {
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -5719,7 +5747,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   color: var(--lgp-ink);
   font-family: var(--lgp-font);
   text-align: center;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   transition: transform 120ms ease;
 }
 
@@ -6204,7 +6232,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   border-radius: 999px;
   padding: 0.7rem 1.5rem;
   box-shadow: 0 0.35rem 0 rgba(120, 70, 40, 0.28), 0 0.7rem 1.4rem rgba(0, 0, 0, 0.25);
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .journey-skip__button:active {
@@ -6853,7 +6881,7 @@ html[data-input='gamepad'] kbd.use-key {
 
 .selfie-button {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6949,7 +6977,7 @@ html[data-input='gamepad'] kbd.use-key {
   border-radius: 999px;
   background: #000;
   box-shadow: 0 0 0 0.125rem rgba(0, 0, 0, 0.55);
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   pointer-events: auto;
   touch-action: none;
 }

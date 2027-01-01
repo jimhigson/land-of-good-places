@@ -20,7 +20,7 @@
   inset: 0;
   touch-action: none;
   outline: none;
-  cursor: crosshair;
+  cursor: var(--cursor-aim, crosshair);
 }
 
 .fish-time[data-show='true'] :is(.fish-time-picture, .fish-time-close) {

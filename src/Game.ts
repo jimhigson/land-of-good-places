@@ -124,7 +124,7 @@ import { RevealHold } from './core/viewWarmup';
 import { ParkRender } from './game/render/ParkRender';
 import { GameViews, viewsAsked } from './game/views/GameViews';
 import { newClickIntent, performClick, resolveClick, type ClickDeps } from './game/pointer/clickIntent';
-import { installCursors, MouseCursor } from './game/pointer/cursors';
+import { MouseCursor, playerBadge, setPointerBadge } from './game/pointer/cursors';
 import { HoverIntent } from './game/pointer/HoverIntent';
 import { parkClickDeps } from './game/pointer/parkClicks';
 import type { RenderHost } from './game/render/RenderHost';
@@ -1369,7 +1369,6 @@ export class Game {
     });
     this.engine.scene.add(this.hoverIntent.group);
     this.addSystem(this.hoverIntent);
-    installCursors(canvas.id);
 
     // GitHub issue #122: **a single E press routes to the zone the selection
     // currently shows.** Registered immediately after `Selection` so the pick it
@@ -1520,6 +1519,8 @@ export class Game {
     // as a ride takes the view, a selfie begins or the culler arrives.
     this.views = new GameViews(this.engine, this.camera, () => this.ownView);
     session.view = this.views.at(0);
+    // The mouse is always player one's: with two players its cursor says so.
+    setPointerBadge(devices ? playerBadge(0) : null);
     if (devices) {
       // A second child on foot beside her, with her own half of the screen.
       const second = makeSecondPlayer({
