@@ -17,6 +17,12 @@ import { line, pointerRig } from './pointerRig';
 /** The thumb of the hand that holds the phone: low in the corner, and it stays. */
 const THUMB = [40, 760] as const;
 
+/**
+ * Long enough after a finger came down that it is resting there and is not
+ * the other half of whatever the next finger does (`cameDownTogether`).
+ */
+const LATER = TAP_MAX_MILLISECONDS + 1;
+
 describe('a stray finger does not lose her the tap', () => {
   it('a finger resting on the park, then a tap elsewhere, is a tap', () => {
     const { canvas, said, send, tap, done } = pointerRig();
@@ -93,8 +99,8 @@ describe('a stray finger does not lose her the tap', () => {
 describe('one finger still looks around with another resting', () => {
   it('a drag with a resting finger down looks around, and is no tap and no zoom', () => {
     const { canvas, said, send, drag, done } = pointerRig();
-    send('pointerdown', canvas, 1, ...THUMB);
-    drag(canvas, 2, line([200, 400], [260, 400], 6));
+    send('pointerdown', canvas, 1, ...THUMB, { at: 0 });
+    drag(canvas, 2, line([200, 400], [260, 400], 6), { at: LATER });
     send('pointerup', canvas, 2, 260, 400);
     // The first 18 px find out it is not a tap; the move that crosses the line already pans.
     expect(said).toEqual(['look 10,0', 'look 10,0', 'look 10,0', 'look 10,0', 'look 10,0']);
@@ -148,9 +154,9 @@ describe('two fingers that move are still a zoom', () => {
     const { canvas, send, drag, done } = pointerRig({
       controls: { onPinch: (delta) => void (zoomed *= 1 + delta), onLookDrag: (dx) => void looks.push(dx) },
     });
-    send('pointerdown', canvas, 1, 100, 400);
-    // The second comes down 100 px away, rests, and the first pans 100 px further off.
-    drag(canvas, 2, [[200, 400], [220, 400], [300, 400]]);
+    send('pointerdown', canvas, 1, 100, 400, { at: 0 });
+    // The first has been resting a while. The second comes down 100 px away and pans 100 px further off.
+    drag(canvas, 2, [[200, 400], [220, 400], [300, 400]], { at: LATER });
     expect(looks).toEqual([20, 80]);
     // Now the first moves too: a pinch, from a gap of 200 that has already panned the park.
     send('pointermove', canvas, 1, 80, 400);
@@ -304,15 +310,15 @@ describe('two fingers that came down together never pan the park', () => {
     // not to lose. What the slide may not do is move the park under the tap.
     const { zoomed, looks, controls } = counting();
     const { canvas, said, send, done } = pointerRig({ controls });
-    send('pointerdown', canvas, 1, 200, 500);
+    send('pointerdown', canvas, 1, 200, 600);
     send('pointerdown', canvas, 2, 200, 400);
-    send('pointermove', canvas, 1, 201, 502);
+    send('pointermove', canvas, 1, 202, 600);
     for (let i = 1; i <= 12; i += 1) send('pointermove', canvas, 2, 200, 400 - i * 10);
-    send('pointermove', canvas, 1, 202, 502);
+    send('pointermove', canvas, 1, 204, 600);
     expect(looks).toEqual([]);
     expect(zoomed()).toBe(1);
-    send('pointerup', canvas, 1, 202, 502);
-    expect(said).toEqual(['tap 0.01,-0.26']);
+    send('pointerup', canvas, 1, 204, 600);
+    expect(said).toEqual(['tap 0.02,-0.50']);
     // Alone on the glass now, it is a drag like any other.
     send('pointermove', canvas, 2, 200, 270);
     expect(looks).toEqual(['0,-10']);
@@ -330,31 +336,43 @@ describe('two fingers that came down together never pan the park', () => {
     done();
   });
 
-  it('a finger that had been down longer than a tap lasts is resting, and the next one looks around', () => {
-    const { looks, controls } = counting();
-    const { canvas, send, drag, done } = pointerRig({ controls });
-    send('pointerdown', canvas, 1, ...THUMB, { at: 0 });
-    drag(canvas, 2, line([200, 400], [260, 400], 6), { at: TAP_MAX_MILLISECONDS + 1 });
-    expect(looks).toEqual(['10,0', '10,0', '10,0', '10,0', '10,0']);
-    done();
+  it('how long before is what makes a finger a resting one: a tap’s time, to the millisecond', () => {
+    for (const [after, looked] of [
+      [TAP_MAX_MILLISECONDS, []],
+      [LATER, ['10,0', '10,0', '10,0', '10,0', '10,0']],
+    ] as const) {
+      const { looks, controls } = counting();
+      const { canvas, send, drag, done } = pointerRig({ controls });
+      send('pointerdown', canvas, 1, ...THUMB, { at: 0 });
+      drag(canvas, 2, line([200, 400], [260, 400], 6), { at: after });
+      expect(looks).toEqual(looked);
+      done();
+    }
   });
 
-  it('a finger that comes down within a tap’s time of another is with it, and does not', () => {
+  it('a finger that has already dragged is with nobody: the next one to land looks around beside it', () => {
+    // The first dragged off as a look-around and then stopped. It could no
+    // longer be a tap when the second came down, however soon that was.
     const { looks, controls } = counting();
     const { canvas, send, drag, done } = pointerRig({ controls });
-    send('pointerdown', canvas, 1, ...THUMB, { at: 0 });
-    drag(canvas, 2, line([200, 400], [260, 400], 6), { at: TAP_MAX_MILLISECONDS });
-    expect(looks).toEqual([]);
+    drag(canvas, 1, line([100, 600], [130, 600], 3));
+    looks.length = 0;
+    drag(canvas, 2, line([200, 400], [260, 400], 6));
+    expect(looks).toEqual(['10,0', '10,0', '10,0', '10,0', '10,0']);
     done();
   });
 
   it('a finger on a button over the park is with nobody: the one on the park looks around at once', () => {
-    const { looks, controls } = counting();
-    const { canvas, chip, send, drag, done } = pointerRig({ controls });
-    send('pointerdown', chip, 1, 350, 80);
-    drag(canvas, 2, line([200, 400], [260, 400], 6));
-    expect(looks).toEqual(['10,0', '10,0', '10,0', '10,0', '10,0']);
-    done();
+    for (const buttonFirst of [true, false]) {
+      const { looks, controls } = counting();
+      const { canvas, chip, send, done } = pointerRig({ controls });
+      if (buttonFirst) send('pointerdown', chip, 1, 350, 80);
+      send('pointerdown', canvas, 2, 200, 400);
+      if (!buttonFirst) send('pointerdown', chip, 1, 350, 80);
+      for (let i = 1; i <= 6; i += 1) send('pointermove', canvas, 2, 200 + i * 10, 400);
+      expect(looks).toEqual(['10,0', '10,0', '10,0', '10,0', '10,0']);
+      done();
+    }
   });
 });
 

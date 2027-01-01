@@ -25,11 +25,20 @@
  * resting zooms, because the gap changes whichever finger moved. Without the
  * third, two fingers dragged side by side zoom by nothing and look at nothing.
  *
+ * **Two fingers that came down together are a pair before they are a pinch**
+ * ({@link cameDownTogether}). The rules above take a few moves to be met, and
+ * a pinch that one finger leads spends those moves looking like a drag beside
+ * a resting finger. It was taken for one: the park panned, then zoomed by
+ * less (found in review, 1 January 2027). So a finger does not look around
+ * while one it came down with is on the glass. A finger that was there
+ * longer than a tap lasts before the next came down is the resting one, the
+ * hand that holds the phone, and the next may look around beside it at once.
+ *
  * The park map has a pinch of its own (`ui/ParkMap.ts`, with its `hadTwo`
  * guard). It is a card with nothing to tap through to, and it is not moved
  * onto this rule here.
  */
-import { TAP_MAX_DRIFT_PX } from './tapGesture';
+import { completesTap, TAP_MAX_DRIFT_PX, type TapCandidate } from './tapGesture';
 
 /**
  * How far a finger may shift, in CSS pixels, and still be resting. A thumb
@@ -66,4 +75,24 @@ export function pinchBegins(firstMoved: number, secondMoved: number, gapThen: nu
   if (further <= TAP_MAX_DRIFT_PX) return false;
   if (nearer <= PINCH_REST_PX) return false;
   return Math.abs(gapNow - gapThen) > PINCH_MIN_CHANGE_PX;
+}
+
+/**
+ * True when a finger comes down beside one that **could still be a tap**: it
+ * has been on the glass no longer than a tap lasts and is where it came down.
+ * Those two came down together, and what either does next they do as a pair:
+ * a pinch if they go on to be one, two taps if they both lift, and never a
+ * look-around by one while the other is down.
+ *
+ * `tapGesture.ts`'s own answer and no second number: a finger that can no
+ * longer be a tap has shown what it is, resting or already dragging, and the
+ * next finger to land is not its partner.
+ *
+ * @param earlier  the finger already down, which nothing else has ruled out as a tap
+ * @param x        where it is now
+ * @param y
+ * @param now      the `timeStamp` of the later finger's `pointerdown`
+ */
+export function cameDownTogether(earlier: TapCandidate, x: number, y: number, now: number): boolean {
+  return completesTap(earlier, x, y, now);
 }

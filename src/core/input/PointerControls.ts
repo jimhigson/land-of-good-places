@@ -30,6 +30,8 @@
  * the map closes". **When two fingers are a pinch lives in `pinchGesture.ts`**,
  * for the same reason: a second finger on the glass is not one until it moves,
  * so a thumb resting on the edge of the picture no longer loses her the tap.
+ * Two that come down together are a pair all the same, and neither looks
+ * around while the other is down: only a zoom or two taps can come of them.
  *
  * **Every pointer belongs to one player's view** ({@link PointerView}), the
  * one it came down in, for as long as it is down. A tap, the double-tap it may
@@ -38,7 +40,7 @@
  * never a zoom. With one view, the whole canvas, that is one player's pointers
  * exactly as they always were.
  */
-import { pinchBegins, PINCH_REST_PX } from './pinchGesture';
+import { cameDownTogether, pinchBegins, PINCH_REST_PX } from './pinchGesture';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from './tapGesture';
 
 /**
@@ -108,7 +110,13 @@ export interface PointerControlsOptions {
    * Two fingers are a pinch once they have moved and the gap between them has
    * changed (`pinchGesture.ts`), not from the moment the second touches the
    * glass. The spread it took to find that out is in the first `delta`, so
-   * the whole gesture zooms by as much as it always did.
+   * two fingers that came down together zoom by as much as they always did,
+   * whichever of them moved first.
+   *
+   * The one pinch that zooms by less: a finger already looking around, beside
+   * one that had been resting since before it came down, when the resting one
+   * then moves. What it dragged has panned the park and stays panned, and the
+   * zoom starts from where the two are.
    */
   onPinch(delta: number, owner: number): void;
   /**
@@ -128,7 +136,13 @@ export interface PointerControlsOptions {
    * Never fires for a pointer that did not start on the canvas (a drag off a
    * HUD button is that button's business), and never during a pinch — two
    * fingers that move are a zoom, and neither half of one looks around again.
-   * A second finger that only rests on the glass changes nothing: the first
+   *
+   * Nor before one, for two fingers that came down together
+   * (`pinchGesture.ts`'s `cameDownTogether`): a pinch that one finger leads
+   * is a zoom from its first move, as it always was, and not a pan and then
+   * a zoom. A finger that was on the glass longer than a tap lasts before
+   * this one came down is resting there and changes nothing: this one looks
+   * around beside it, and one already looking when another comes to rest
    * goes on looking. `owner` is whose view the finger came down in.
    */
   onLookDrag?(dxPixels: number, dyPixels: number, owner: number): void;
@@ -308,12 +322,20 @@ interface ActivePointer extends TapCandidate, PointerView {
    */
   restX: number;
   restY: number;
+  /**
+   * Which landing it was part of. Fingers that came down together
+   * (`pinchGesture.ts`'s `cameDownTogether`) have one number between them,
+   * and none of them looks around while another is down. A number and not a
+   * partner, so that three fingers down at once are as much together as two.
+   */
+  readonly landing: number;
   /** Set once it can no longer be a tap: the drift budget is spent, it steers, or it is half of a pinch. */
   disqualified: boolean;
   /**
    * Set once this pointer has drifted past `tapGesture.ts`'s slop with no
-   * other finger of its view on the move: it is a look-around drag from here
-   * until it lifts, or until a second finger makes a pinch of it.
+   * other finger of its view on the move and none that came down with it
+   * ({@link landing}): it is a look-around drag from here until it lifts, or
+   * until a second finger makes a pinch of it.
    *
    * Separate from {@link disqualified} because that flag has several causes and
    * only one of them is a drag — a pointer that started on a HUD button, or one
@@ -387,6 +409,8 @@ export class PointerControls {
   private readonly holding = new Map<number, number>();
   /** By owner. Made the first time a pointer comes down in that player's view. */
   private readonly owners: OwnerGestures[] = [];
+  /** How many landings there have been: the last {@link ActivePointer.landing} given out. */
+  private landings = 0;
   private attached = false;
 
   /**
@@ -551,11 +575,21 @@ export class PointerControls {
 
     // Every finger already down in this view is at rest where it is now: what
     // it and the new one go on to do is measured from here (`pinchGesture.ts`).
+    // And a finger on the park that comes down beside one that could still be
+    // a tap has come down with it: they share a landing.
+    this.landings += 1;
+    let landing = this.landings;
     if (own.touching > 0) {
+      const onPark = startedOnCanvas && !mouse;
       for (const other of this.pointers.values()) {
         if (other.owner !== owner) continue;
         other.restX = other.x;
         other.restY = other.y;
+        // `disqualified` is everything else that stops it being a tap: it is
+        // on a button, it steers, it has already dragged or pinched.
+        if (onPark && !other.mouse && !other.disqualified && cameDownTogether(other, other.x, other.y, event.timeStamp)) {
+          landing = other.landing;
+        }
       }
     }
 
@@ -573,6 +607,7 @@ export class PointerControls {
       startedOnCanvas,
       restX: event.clientX,
       restY: event.clientY,
+      landing,
       // A pointer that didn't start on the canvas can never itself be a tap
       // — see `ActivePointer.startedOnCanvas` — but it still fully counts
       // towards recognising and measuring a pinch, if it goes on to move.
@@ -673,18 +708,23 @@ export class PointerControls {
   };
 
   /**
-   * May a pointer that has just stopped being a tap look around? Only on the
-   * park, never after a pinch, not while another finger of its view steers
-   * her, and not while another is on the move: that pair is a pinch about to
-   * happen, or two fingers dragged side by side, and neither pans. A finger
-   * that is only resting there does not count.
+   * May a pointer that has stopped being a tap look around? Only on the park,
+   * never after a pinch, not while another finger of its view steers her, and
+   * not while another is on the move or came down with it: that pair is a
+   * pinch about to happen, or two fingers dragged side by side, and neither
+   * pans. A finger that was already resting there when this one came down,
+   * and has not moved since, does not count.
+   *
+   * Asked again at every move until the answer is yes, so a finger held back
+   * by the one it came down with looks around from the move after that one
+   * lifts.
    */
   private mayLook(pointer: ActivePointer, own: OwnerGestures): boolean {
     if (!pointer.startedOnCanvas || pointer.pinched || own.steering !== null) return false;
     if (own.touching === 1) return true;
     for (const other of this.pointers.values()) {
       if (other === pointer || other.owner !== pointer.owner) continue;
-      if (moved(other) > PINCH_REST_PX) return false;
+      if (other.landing === pointer.landing || moved(other) > PINCH_REST_PX) return false;
     }
     return true;
   }
@@ -715,7 +755,9 @@ export class PointerControls {
    *
    * Not when one of them was looking around, though. The gap it opened has
    * already been spent panning the park, and zooming by it as well would be
-   * a lurch: that pinch starts from where the fingers are now.
+   * a lurch: that pinch starts from where the fingers are now. Only a finger
+   * beside one that was resting before it came down can have been looking
+   * ({@link mayLook}); two that came down together always zoom from rest.
    */
   private beginPinch(own: OwnerGestures, first: ActivePointer, second: ActivePointer, gapThen: number): void {
     const panned = first.looking || second.looking;
