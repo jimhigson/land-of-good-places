@@ -386,6 +386,23 @@ export class Hotel implements GameSystem {
     return roomFor(space);
   }
 
+  /**
+   * **The doorways of the room she is in that take her somewhere else**: the
+   * way out, a suite's door, the lift. Not a doorway between two parts of one
+   * room. Empty in the park. For what a click on one would do
+   * (`game/pointer/clickIntent.ts`).
+   */
+  doorsHere(): readonly PortalBand[] {
+    const room = this.currentRoom();
+    if (room !== this.doorsOf) {
+      this.doorsOf = room;
+      this.doorsHeld = room ? hotelDoorBands(room).filter((band) => band.kind !== 'room-door') : [];
+    }
+    return this.doorsHeld;
+  }
+  private doorsOf: HotelRoom | null = null;
+  private doorsHeld: readonly PortalBand[] = [];
+
   private atLiftDoors(player: Player): boolean {
     const room = this.currentRoom();
     if (!room) return false;

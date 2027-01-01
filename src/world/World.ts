@@ -6,7 +6,8 @@ import type { DoorwayExit } from '../entities/doorwayTap';
 import { LOBBY, hotelDoorBands } from './hotel/layout';
 import { reptileExitBand } from './reptileHouse/shell';
 import { libraryExitBand } from './library/shell';
-import { castleExitBand } from './building/Building';
+import { castleEntranceBand, castleExitBand } from './building/Building';
+import type { PortalBand } from './tapSpacing';
 import type { Parade } from '../entities/parade/Parade';
 import { LabelManager } from '../ui/LabelManager';
 import { Physics } from '../physics/Physics';
@@ -277,6 +278,41 @@ export class World implements GameSystem {
   get wildPets(): readonly WildPets[] {
     return [this.building.wildPets, this.arcadeWildlife];
   }
+
+  /**
+   * **Every doorway she goes through by walking into it**, park side and
+   * inside: each building's way in and way out, the Spooky House's door, the
+   * hotel's front door and the doors of the hotel room she is in. Each is
+   * asked of its own building, the same band its own trigger walks.
+   *
+   * For what a click on a door would do (`game/pointer/clickIntent.ts`),
+   * which asks on every move of the mouse: the fixed ones are listed once,
+   * when first asked for, and the hotel's are its own to keep.
+   */
+  get walkThroughDoors(): readonly PortalBand[] {
+    this.fixedDoors ??= [
+      castleEntranceBand(),
+      castleExitBand(),
+      ...this.reptileHouse.doorBands(),
+      // Not its third: the den's doorway is a gap inside the one room.
+      ...this.library.doorBands().slice(0, 2),
+      ...this.arcade.doorBands(),
+      ...this.planetarium.doorBands(),
+      ...this.penguinHouse.doorBands(),
+      ...this.stalls.doorBands(),
+      this.hotel.towerDoorBand(),
+    ];
+    const here = this.hotel.doorsHere();
+    if (here.length === 0) return this.fixedDoors;
+    if (here !== this.doorsWith) {
+      this.doorsWith = here;
+      this.allDoors = [...this.fixedDoors, ...here];
+    }
+    return this.allDoors;
+  }
+  private fixedDoors: PortalBand[] | null = null;
+  private doorsWith: readonly PortalBand[] | null = null;
+  private allDoors: readonly PortalBand[] = [];
 
   /**
    * **Every interior's way out to the park**: its doorway frame and its
