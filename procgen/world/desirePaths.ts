@@ -120,9 +120,16 @@ interface DesireLine {
   grass: number;
 }
 
-/** The stretches of grass one walk crosses: where it stepped off the paving, where it stepped back on, and the grass between. */
-function grassStretches(run: Traced): { from: [number, number]; to: [number, number]; grass: number }[] {
-  const out: { from: [number, number]; to: [number, number]; grass: number }[] = [];
+/** The stretches of grass one walk crosses: where it stepped off the paving, where it stepped back on, the grass between, and every step of the way. */
+export interface GrassStretch {
+  readonly from: [number, number];
+  readonly to: [number, number];
+  readonly grass: number;
+  readonly line: readonly (readonly [number, number])[];
+}
+export function grassStretches(run: Traced): GrassStretch[] {
+  const out: GrassStretch[] = [];
+  let line: [number, number][] = [];
   let lastOn: [number, number] = [run.path[0]![0], run.path[0]![1]];
   let offFrom: [number, number] | null = null;
   let grass = 0;
@@ -137,13 +144,16 @@ function grassStretches(run: Traced): { from: [number, number]; to: [number, num
       const z = pz + (qz - pz) * t;
       if (isOnPath(x, z)) {
         if (offFrom) {
-          if (grass >= MIN_DESIRE_STRETCH) out.push({ from: offFrom, to: [x, z], grass });
+          if (grass >= MIN_DESIRE_STRETCH) out.push({ from: offFrom, to: [x, z], grass, line: [...line, [x, z]] });
+          line = [];
           offFrom = null;
           grass = 0;
         }
         lastOn = [x, z];
       } else {
+        if (!offFrom) line = [lastOn];
         offFrom ??= lastOn;
+        line.push([x, z]);
         grass += leg / steps;
       }
     }
@@ -174,10 +184,10 @@ const STREET_PROBE_RADIUS = 0.05;
  * nudged and asked again like any other refusal. `noDrawnPavingUnderASolid`
  * asks the finished park the same question.
  */
-function streetUnderASolid(physics: Physics, route: RouteDefinition): string | null {
+export function streetUnderASolid(physics: Physics, route: RouteDefinition, givesWay: (what: string) => boolean = () => false): string | null {
   const found: { what: string | null } = { what: null };
   firstDrawnFootprint(drawnSamplesFor([route]), (x, z) => {
-    const solid = physics.groundBlockers(x, z, STREET_PROBE_RADIUS, KID_HEIGHT)?.find((c) => !c.isSensor());
+    const solid = physics.groundBlockers(x, z, STREET_PROBE_RADIUS, KID_HEIGHT)?.find((c) => !c.isSensor() && !givesWay(physics.infoOf(c)?.what ?? ''));
     if (!solid) return false;
     found.what = physics.infoOf(solid)?.what ?? 'an unnamed solid';
     return true;
@@ -210,7 +220,7 @@ export function wayIsPavedAlready(paving: PavedOnlyLattice, route: RouteDefiniti
 }
 
 /** The line a route is drawn along. */
-function drawnLine(route: RouteDefinition): [number, number][] {
+export function drawnLine(route: RouteDefinition): [number, number][] {
   const curve = routeCurve(route);
   return curvePoints(curve, pathDivisions(curve)).map(({ x, z }): [number, number] => [x, z]);
 }
