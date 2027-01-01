@@ -2412,6 +2412,8 @@ export class Game {
       canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight],
       // The screen's pictures of the park, and what each cost in the last frame that drew more than one (`game/views/`).
       views: Array.from({ length: this.views.count }, (_, i) => ({ ...this.views.at(i).rect, ...(this.views.split ? this.parkRender.viewCosts[i] : {}) })),
+      // Each local player: where she is, where her camera looks, what she plays with (`game/session/`).
+      players: this.sessions.report(),
       viewport: [window.innerWidth, window.innerHeight],
       hardwareConcurrency: navigator.hardwareConcurrency,
     };

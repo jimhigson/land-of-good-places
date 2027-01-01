@@ -106,6 +106,16 @@ export class PlayerSessions {
     }
   }
 
+  /** Each player as a developer's `?perf=1` reads her: where she is, what her camera follows, what she plays with. */
+  report(): readonly Record<string, unknown>[] {
+    const round = (n: number): number => Math.round(n * 100) / 100;
+    return this.all.map(({ player, camera, devices }) => ({
+      at: [round(player.position.x), round(player.position.y), round(player.position.z)],
+      looksAt: [round(camera.focusPoint.x), round(camera.focusPoint.y), round(camera.focusPoint.z)],
+      devices,
+    }));
+  }
+
   /** The other players start listening to their devices. */
   attachOthers(): void {
     for (let i = 1; i < this.all.length; i += 1) this.all[i]!.input.attach();
