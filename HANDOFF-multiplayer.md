@@ -203,7 +203,12 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   player's hints show only her own device's buttons; a mouse player gets no
   key hint at all.
 - Jim, 1 Jan: "when controlling by keys there seems to be an invisible wall
-  near the fountain that stops from entering it". Being looked into.
+  near the fountain that stops from entering it". NOT reproduced, parked by
+  Jim ("ignore it for now"). He stopped short of the pink wall with nobody
+  in the way. Tried: player two by keys from 16 bearings, as a guest by
+  link (player one far, and beside the fountain) and in a real game after
+  the bus: she reached the wall (5.08 m from the centre) every time. Not
+  tried: a saved character with pets; a controller; the built preview.
 - [ ] In flight, one workflow: a seam commit (`mp/s1-seam`), then
   `mp/s1-views` (each half draws and lights its own child's space),
   `mp/s1-doors` then `mp/s1-doors-big` (doors open for the second child),
