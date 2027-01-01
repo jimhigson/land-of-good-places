@@ -31,7 +31,10 @@ commit. No pull request: the integrator merges it.
   / `click`, `zoneTapped` / `tap`, `hoveredZone`, `pointerIdle`, `primaryOf`;
   `TapNavigator.tapDestination` (shares `destinationWith` with `handleTap`),
   `takesTaps`, `floorAt`; `Parade.memberAt`; `Hotel.doorsHere`.
-- Tests: `test/input/click-intent.test.ts` (61), in shard 2.
+- Tests: `test/input/click-intent.test.ts` (62), in shard 2. Each of seven
+  breaks (no other-half case, a write every frame, a drawn door a bare tap,
+  the click ignoring the thing, asking every frame, no talk cursor, ground
+  in front of a door read as the door) turned it red.
 
 ## Outcomes and cursors
 
@@ -102,6 +105,21 @@ a second at any frame rate: 0.11 ms a frame on average at 120, in single
 0.44 ms frames) and every 240 ms while both are still. Nothing while the mouse is off the park, and never for touch or a pad.
 No allocation in asking, but for the doorway steering's small object when the
 mouse is in a room's way out, and the slide's vector on the castle roof.
+
+## Watched (1 Jan 2027, M4 MacBook Pro, headless Chromium on Metal)
+
+- Built and served by `vite preview`: `data-click` and the computed cursor
+  over ground (`walk`, `image-set(...) 2 2, default`), a thing (`use`), the
+  Library's door (`door`), a HUD button (its own `pointer`, no `data-click`),
+  with D held (none), and under `?views=2` her half (`walk`) and the other
+  (`none`, `16 16, not-allowed`). A click on the Library's door took her in.
+- Dev server, all eight park doors on seed 5, stood 8 m out, mouse on the
+  door as drawn, one click: seven showed `door` and went in (Reptile House,
+  Library, arcade, planetarium, Penguin House, Spooky House, hotel).
+- **The castle's front door on seed 5 shows `walk`, and a click leaves her at
+  its step.** Her route map ends at z = -41.0 and the band starts at -40.94,
+  so no tap walks her in, before this branch or after. Not fixed here (not
+  asked); the cursor does not claim a door her route cannot reach.
 
 ## Not done, known
 
