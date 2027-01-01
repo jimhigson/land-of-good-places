@@ -295,6 +295,9 @@ interface Case {
 }
 
 const keepPlaying = async (page: Page): Promise<void> => {
+  // "How many players?" comes first (`ui/StartScreen.ts`).
+  await page.waitForSelector('.start-one', { timeout: 180_000 });
+  await page.click('.start-one');
   await page.waitForSelector('.welcome-keep', { timeout: 180_000 });
   await page.click('.welcome-keep');
 };
@@ -328,9 +331,9 @@ async function placedBy(page: Page, link: string): Promise<Place> {
   await page.goto(`${ORIGIN}${link}`, { waitUntil: 'load' });
   const placed = await savedPlaceAfter(page, since, 600_000);
   assert(placed !== null, `${link} never wrote a place`);
-  // Off the park, onto the welcome-back prompt: nothing autosaves there.
+  // Off the park, onto "How many players?" (`ui/StartScreen.ts`): nothing autosaves there.
   await page.goto(`${ORIGIN}/?seed=${SEED}`, { waitUntil: 'load' });
-  await page.waitForSelector('.welcome-keep', { timeout: 180_000 });
+  await page.waitForSelector('.start-one', { timeout: 180_000 });
   // `at: 1`: older than anything A writes next, so only a save A makes after
   // putting her back counts.
   await editSave(page, { flags: { arrivedByBus: true }, at: 1 });

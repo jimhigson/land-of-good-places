@@ -166,11 +166,14 @@ try {
   const child = await somebody();
   await film(child, 'a new game', async (page) => {
     await page.goto(`${BASE}/?${seed}`, { waitUntil: 'commit' });
+    // "How many players?" comes first (`ui/StartScreen.ts`).
+    await page.click('.start-one', { timeout: SOON_MS });
     await page.click('.charcreate-go', { timeout: SOON_MS });
     await page.click('.journey-skip__button', { timeout: SOON_MS });
   });
   await film(child, 'the game carried on with', async (page) => {
     await page.goto(`${BASE}/?${seed}`, { waitUntil: 'commit' });
+    await page.click('.start-one', { timeout: SOON_MS });
     await page.click('.slot-play', { timeout: SOON_MS });
   });
   await child.close();

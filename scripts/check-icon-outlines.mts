@@ -289,6 +289,8 @@ try {
         return page;
       };
       const creator = await open('/');
+      // "How many players?" comes first (`ui/StartScreen.ts`).
+      await creator.click('.start-one', { timeout: BOOT_TIMEOUT_MS });
       await creator.waitForSelector('.charcreate [role=tablist] .thing-icon img', { timeout: BOOT_TIMEOUT_MS });
       await creator.waitForTimeout(1500);
       const rule = await ruler(creator);

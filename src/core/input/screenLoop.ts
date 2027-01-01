@@ -1,3 +1,4 @@
+import { machineDevices } from './devices/machineDevices';
 import { InputSystem } from './InputSystem';
 import { screens } from './Screens';
 
@@ -13,7 +14,7 @@ const owner = /* @__PURE__ */ screens.owner(false);
 
 export function startScreenLoop(): void {
   if (running) return;
-  const input = new InputSystem();
+  const input = new InputSystem({ devices: machineDevices });
   input.attach();
   let last = performance.now();
   const tick = (now: number): void => {
