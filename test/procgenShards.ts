@@ -49,6 +49,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/setup/playSetup.test.ts',
     'test/setup/deviceBoard.test.ts',
     'test/setup/presence.test.ts',
+    // Two markers on "Who's playing?", and player two's own saved character: milliseconds.
+    'test/setup/slotMarkers.test.ts',
+    'test/setup/secondCharacter.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

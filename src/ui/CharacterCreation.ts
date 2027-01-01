@@ -1,4 +1,4 @@
-import { screens } from '../core/input/Screens';
+import { screens, type Screens } from '../core/input/Screens';
 import { hexToCss, PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { PLAYER_DEFAULT_NAME } from '../core/constants';
@@ -56,6 +56,8 @@ export type CharacterCreationHandlers =
       /** The whole creator, the front door of the game. The default. */
       readonly mode?: 'create';
       onComplete(choice: CharacterCreationChoice): void;
+      /** One of two children each making somebody at once, in her half of the screen. */
+      readonly seat?: CreatorSeat;
     }
   | {
       /**
@@ -79,6 +81,28 @@ export type CharacterCreationHandlers =
        */
       readonly stage?: PreviewStage;
     };
+
+/**
+ * **One child's creator of two side by side** (Jim, 1 January 2027: *"should
+ * show character creation screen as split-screen so both players can do it"*;
+ * `ui/SplitCreators.ts`). Each is a whole creator in its own container, and
+ * what the two would otherwise share is hers alone:
+ *
+ * - its buttons are worked through {@link screens}, which only her controls
+ *   drive, never the game's one set;
+ * - the browser has one focus, and it is the keyboard's child's
+ *   ({@link keyboard}): the other's name is spelled with the big letters and
+ *   nothing of hers ever takes the focus;
+ * - drawing her own T-shirt is left out: it takes the whole screen and is
+ *   kept in player one's store.
+ */
+export interface CreatorSeat {
+  /** 0 is player one. */
+  readonly index: 0 | 1;
+  readonly screens: Screens;
+  /** Whether the keyboard is hers to type her name with. */
+  readonly keyboard: boolean;
+}
 
 interface Swatch {
   readonly colour: number;
@@ -611,6 +635,8 @@ export class CharacterCreation {
   private readonly wardrobe: boolean;
 
   private readonly handlers: CharacterCreationHandlers;
+  /** Set when she is one of two making somebody at once. */
+  private readonly seat: CreatorSeat | null;
   private readonly resizeObserver: ResizeObserver | null;
   private readonly leaveScreens: () => void;
 
@@ -725,6 +751,8 @@ export class CharacterCreation {
   constructor(container: HTMLElement, handlers: CharacterCreationHandlers) {
     this.handlers = handlers;
     this.wardrobe = handlers.mode === 'wardrobe';
+    this.seat = (handlers.mode !== 'wardrobe' && handlers.seat) || null;
+    const seat = this.seat;
     const stage = handlers.mode === 'wardrobe' ? handlers.stage : undefined;
     this.inScene = stage !== undefined;
     // The wardrobe is no place for a pet: it shows her, in her clothes. `''`
@@ -842,10 +870,12 @@ export class CharacterCreation {
     nameSection.className = 'charcreate-section';
     const nameLabel = document.createElement('label');
     nameLabel.className = 'charcreate-label';
-    nameLabel.htmlFor = 'charcreate-name-input';
+    // Two creators at once are two name boxes: each its own id.
+    const nameId = seat ? `charcreate-name-input-${seat.index + 1}` : 'charcreate-name-input';
+    nameLabel.htmlFor = nameId;
     nameLabel.textContent = 'Your name';
     const nameInput = document.createElement('input');
-    nameInput.id = 'charcreate-name-input';
+    nameInput.id = nameId;
     nameInput.className = 'charcreate-name-input';
     nameInput.type = 'text';
     nameInput.maxLength = 18;
@@ -867,7 +897,15 @@ export class CharacterCreation {
     const nameBox = document.createElement('div');
     nameBox.className = 'charcreate-name-box';
     nameBox.append(nameInput);
-    nameRow.append(nameBox, spellWithButtons(nameInput, this.root));
+    const letters = spellWithButtons(nameInput, this.root, seat?.screens, seat ? seat.keyboard : true);
+    if (seat && !seat.keyboard) {
+      // The keyboard is the other child's: her name is spelled with the big letters, wherever she presses.
+      nameInput.readOnly = true;
+      nameInput.inputMode = 'none';
+      nameInput.tabIndex = -1;
+      nameInput.addEventListener('click', () => letters.click());
+    }
+    nameRow.append(nameBox, letters);
     nameSection.append(nameLabel, nameRow);
     this.nameInput = this.wardrobe ? null : nameInput;
 
@@ -977,7 +1015,9 @@ export class CharacterCreation {
     draw.addEventListener('click', () => this.drawShirt(container, mine));
     // Its place is wanted for the kits and the number.
     draw.hidden = isFootball(this.shirtKind);
-    shirtSection.append(draw);
+    // One of two at once: no drawing (`CreatorSeat`), so no drawn shirt to put on either.
+    if (seat) mine.hidden = true;
+    else shirtSection.append(draw);
 
     // Skirt -------------------------------------------------------------------
     const skirtColourSection = this.buildSwatchSection('Skirt colour', SKIRT_SWATCHES, this.skirtColour, (colour) => {
@@ -1263,7 +1303,7 @@ export class CharacterCreation {
     }
 
     this.refreshPreview();
-    this.leaveScreens = screens.add({
+    this.leaveScreens = (seat?.screens ?? screens).add({
       name: this.wardrobe ? 'wardrobe' : 'characterCreation',
       root: this.root,
       isOpen: () => !this.closed,
@@ -1272,7 +1312,7 @@ export class CharacterCreation {
       // The keyboard's own numbers, where one is being chosen.
       keys: () => (this.numberPad.row.offsetParent && document.activeElement !== this.nameInput ? DIGIT_KEYS : null),
       key: (code) => this.numberPad.press(Number(code.at(-1))),
-      start: () => this.nameInput ?? goButton,
+      start: () => (seat && !seat.keyboard ? letters : (this.nameInput ?? goButton)),
     });
 
     // Pop in on the next frame — same one-shot `shop-pop` card animation
@@ -1281,6 +1321,7 @@ export class CharacterCreation {
       this.root.dataset.open = 'true';
       // The wardrobe has no box to type in, and nothing else is focused for
       // her: a hop pressed on the way in would otherwise press it.
+      if (seat && !seat.keyboard) return;
       this.nameInput?.focus();
       this.nameInput?.select();
     });
@@ -1394,6 +1435,7 @@ export class CharacterCreation {
     }
 
     const picker = new ColourWheelPicker({
+      ...(this.seat ? { screens: this.seat.screens, focusBack: this.seat.keyboard } : {}),
       // The wheel only ever offers one colour, so a custom pick is always
       // single-tone — same behaviour a curated single-colour swatch gets.
       onChange: (colour) => {

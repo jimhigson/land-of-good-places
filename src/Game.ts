@@ -46,10 +46,11 @@ import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
 import { EVERYTHING, machineControls, playersFromLink, playersFromSetup, type PlayerDevices } from './game/session/deviceSplit';
 import { playSetup } from './game/setup/chosenPlaySetup';
+import { secondProfile } from './game/setup/secondCharacter';
 import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
 import { PlayerSessions } from './game/session/PlayerSessions';
 import { PointerViews } from './game/session/pointerViews';
-import { controlsOptions, makeSecondPlayer } from './game/session/secondPlayer';
+import { controlsOptions, makeSecondPlayer, SECOND_SAVE_DELAY_MS, secondPlayerSave } from './game/session/secondPlayer';
 import { playerOne } from './state/profile';
 import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
@@ -518,6 +519,8 @@ export class Game {
   private readonly fastForward: FastForwardOverlay;
   readonly parkMap: ParkMap;
   readonly saveSystem: SaveSystem;
+  /** Player two's own autosave, into her own slot: null with one player, and for a guest nobody chose a character for. */
+  private secondSave: SaveSystem | null = null;
 
   private readonly loop: Loop;
   private readonly systems: GameSystem[] = [];
@@ -1523,6 +1526,7 @@ export class Game {
     setPointerBadge(devices ? playerBadge(0) : null);
     if (devices) {
       // A second child on foot beside her, with her own half of the screen.
+      const hers = secondProfile(__APP_VERSION__);
       const second = makeSecondPlayer({
         first: session,
         devices: devices[1]!,
@@ -1532,7 +1536,10 @@ export class Game {
         routes: this.routes,
         visibleCeiling: () => this.world.building.visibleSurfaceCeiling,
         attach: (player) => this.world.attachGuest(player),
+        // The character she chose on "Who's playing?", from her own slot (`game/setup/secondCharacter.ts`).
+        ...(hers ? { profile: hers } : {}),
       });
+      if (hers) this.secondSave = secondPlayerSave(second, () => !this.miniGames.active && !this.transitions.wiping);
       this.sessions.join(second);
       second.view = this.views.addPlayer(second.camera);
     }
@@ -3538,6 +3545,7 @@ export class Game {
     this.pointer.attach();
     this.tapBurst.attach();
     this.saveSystem.start();
+    this.secondSave?.start(SECOND_SAVE_DELAY_MS);
     this.loop.start();
   }
 
@@ -3552,12 +3560,15 @@ export class Game {
     // never loses the last few seconds either.
     this.saveSystem.flush();
     this.saveSystem.stop();
+    this.secondSave?.flush();
+    this.secondSave?.stop();
   }
 
   dispose(): void {
     this.stop();
     this.perfOverlay?.dispose();
     this.saveSystem.dispose();
+    this.secondSave?.dispose();
     this.sessions.disposeOthers();
     for (const system of this.systems) system.dispose?.();
     this.heldBalloons.dispose();

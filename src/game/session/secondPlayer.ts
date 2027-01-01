@@ -1,8 +1,9 @@
-import type { Scene } from 'three';
+import { Vector3, type Scene } from 'three';
 import { InputSystem, type InputSystemOptions } from '../../core/input';
 import { IsoCamera } from '../../core/IsoCamera';
 import { Player } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
+import { SaveSystem } from '../../SaveSystem';
 import { guestProfile, type PlayerProfile } from '../../state/profile';
 import { activeSlot, SAVE_SLOTS, type SaveSlot } from '../../state/slots';
 import type { NavGrid } from '../../world/NavGrid';
@@ -97,4 +98,28 @@ export function standBeside(first: PlayerSession, second: PlayerSession): void {
   const { right } = first.camera;
   second.player.teleportTo(position.x + right.x * BESIDE, position.y, position.z + right.z * BESIDE, first.player.facing);
   second.camera.snapToPlayer(second.player.position);
+}
+
+/** How far behind player one's autosave hers beats, so the two are never written in the same gap between frames (`SaveSystem.start`). */
+export const SECOND_SAVE_DELAY_MS = 2500;
+
+/**
+ * **A second child's own autosave**: her store, her flags and where she is
+ * standing, into her own slot and no other (`SaveSystem`, "One per child").
+ * For a child who chose a saved character or made one; a guest nobody chose
+ * for has none. `parkCanSave` is the park's part of "not now" (a mini-game, a
+ * wipe between spaces); her own part is her riding.
+ */
+export function secondPlayerSave(session: PlayerSession, parkCanSave: () => boolean): SaveSystem {
+  const feet = new Vector3();
+  const { player } = session;
+  return new SaveSystem(
+    {
+      // In the air, the spot she will come down on: a save is somewhere to stand.
+      position: () => player.feetSurfaceAt(feet),
+      facing: () => player.facing,
+      canSave: () => parkCanSave() && !player.riding,
+    },
+    session.profile,
+  );
 }
