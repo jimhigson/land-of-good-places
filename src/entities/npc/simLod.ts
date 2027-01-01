@@ -79,9 +79,26 @@ export class NpcView {
   private readonly eyeAt = new Vector3();
   private age = Infinity;
 
-  /** The camera the park is about to be drawn through. Its world matrix must be current, as it is just before `render`. */
-  note(camera: Camera): void {
+  /**
+   * Every other picture's camera, with more than one picture of the park on
+   * the screen (`game/views/`): picture `n`'s is at `n - 1`. Empty with one.
+   */
+  private readonly others: { readonly frustum: Frustum; age: number }[] = [];
+
+  /**
+   * The camera the park is about to be drawn through. Its world matrix must be current, as it is just before `render`.
+   *
+   * `picture`: which of the screen's pictures, 0 (player one's, and the only
+   * one with one player) unless said. A child is on screen if any picture has her.
+   */
+  note(camera: Camera, picture = 0): void {
     scratchMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    if (picture > 0) {
+      const other = (this.others[picture - 1] ??= { frustum: new Frustum(), age: Infinity });
+      other.frustum.setFromProjectionMatrix(scratchMatrix, camera.coordinateSystem, camera.reversedDepth);
+      other.age = 0;
+      return;
+    }
     this.frustum.setFromProjectionMatrix(scratchMatrix, camera.coordinateSystem, camera.reversedDepth);
     this.eyeAt.setFromMatrixPosition(camera.matrixWorld);
     this.age = 0;
@@ -100,11 +117,13 @@ export class NpcView {
   /** One simulation frame has passed since the view was noted. */
   tick(): void {
     this.age += 1;
+    for (let i = 0; i < this.others.length; i += 1) this.others[i]!.age += 1;
   }
 
   /** Forgets the view: everybody is on screen until the next {@link note}. */
   forget(): void {
     this.age = Infinity;
+    this.others.length = 0;
   }
 
   /** Whether anybody has said, recently enough to trust, what the camera sees. */
@@ -121,7 +140,13 @@ export class NpcView {
     if (!this.known) return true;
     scratchSphere.center.set(x, y, z);
     scratchSphere.radius = radius + SIM_LOD_VIEW_MARGIN;
-    return this.frustum.intersectsSphere(scratchSphere) && !shutIn.hidesSphere(x, y, z, scratchSphere.radius);
+    if (this.frustum.intersectsSphere(scratchSphere) && !shutIn.hidesSphere(x, y, z, scratchSphere.radius)) return true;
+    // In any other picture still being drawn. (What a shut room hides is known of player one's picture only: the others err towards seeing.)
+    for (let i = 0; i < this.others.length; i += 1) {
+      const other = this.others[i]!;
+      if (other.age <= VIEW_STALE_AFTER && other.frustum.intersectsSphere(scratchSphere)) return true;
+    }
+    return false;
   }
 }
 
@@ -132,8 +157,8 @@ export const npcView = new NpcView();
  * Tells NPC simulation which camera the park is about to be drawn through.
  * Called by `Game.render` beside `cullCrowdsFor`, with the same camera.
  */
-export function noteNpcViewCamera(camera: Camera): void {
-  npcView.note(camera);
+export function noteNpcViewCamera(camera: Camera, picture = 0): void {
+  npcView.note(camera, picture);
 }
 
 /** {@link NpcSimLod.plan}: step her driver, movement and collision this frame. */

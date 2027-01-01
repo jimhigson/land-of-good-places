@@ -1,4 +1,4 @@
-import type { Object3D, PerspectiveCamera } from 'three';
+import type { Object3D, PerspectiveCamera, Vector3 } from 'three';
 import type { ShaderWarmup, WarmVariant } from '../../boot/shaderWarmup';
 import type { Engine } from '../../core/Engine';
 import type { IsoCamera } from '../../core/IsoCamera';
@@ -52,4 +52,8 @@ export interface RenderHost {
   travelling(): readonly Object3D[];
   /** Her dissolve for the suite's telly, to be warmed under the hotel's lights. */
   tvFade(): WarmVariant;
+  /** Which space the child that picture `index` of the screen is of stands in (`world/spaces.ts`). Picture 0 is player one's. */
+  spaceOf(index: number): string;
+  /** Where that child is. The same vector every frame. */
+  positionOf(index: number): Readonly<Vector3>;
 }

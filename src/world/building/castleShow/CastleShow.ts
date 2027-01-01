@@ -223,13 +223,30 @@ export class CastleShow {
   /** As far in from each doorway as the park's own light comes. */
   private daylight: readonly (readonly Vector3[])[] = [];
 
-  /** Puts it in the scene for this picture, or takes it out. Before the picture is drawn. */
-  showFor(camera: Camera): void {
+  /**
+   * With more than one picture of the park on the screen: leaves this out of
+   * the picture under way, or has it in (`DrawnSpaces.leaveOutOfPicture`).
+   * Set by `World`. {@link showFor} asks it in place of writing `visible`,
+   * which for this root is being in the scene at all: two cameras that
+   * disagree would take it out and put it back every frame.
+   */
+  leaveOutOfPicture: ((out: boolean) => void) | null = null;
+
+  /**
+   * Puts it in the scene for this picture, or takes it out. Before the picture is drawn.
+   *
+   * `ofSeveral`: this is one picture of several on the screen.
+   */
+  showFor(camera: Camera, ofSeveral = false): void {
     if (!this.sight) return;
     // From outside, only by a door that is open: with them all shut there is nothing to see it by, and through
     // the front door only the underside of its floor, which nobody will miss.
     const drawn = this.sheIsIn || this.doors.openForHer || (!this.doors.shut && this.sheIsNear) || (!this.wallsAreGlass && this.sight.by(camera, this.isOpen));
-    this.root.visible = drawn;
+    if (ofSeveral && this.leaveOutOfPicture) {
+      // In the scene for whichever picture has it, and out of this one by the mask alone.
+      if (drawn) this.root.visible = true;
+      this.leaveOutOfPicture(!drawn);
+    } else this.root.visible = drawn;
     if (!drawn) return;
     // Posed for this very picture, so nobody is seen where they were left, and
     // only what is in it: nothing behind her, or off to the side.

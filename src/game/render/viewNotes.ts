@@ -1,4 +1,4 @@
-import type { PerspectiveCamera } from 'three';
+import type { PerspectiveCamera, Vector3 } from 'three';
 import { smoothstep } from '../../core/mathUtils';
 import { cullCrowdsFor } from '../../entities/npc/InstancedCrowd';
 import { noteNpcViewCamera } from '../../entities/npc/simLod';
@@ -50,12 +50,14 @@ export function noteView(host: RenderHost): PerspectiveCamera {
  * before it is drawn, because each is a choice for one camera written into
  * the one scene.
  *
- * `first`: the frame's first picture, player one's. Two things here are the
- * simulation's and not a picture's, and are told by that one only: how finely
- * the ball pit is run, and which camera the crowd's simulation goes by.
- * `follows`: `camera` is a follow camera, down on the ground with her.
+ * `first`: the frame's first picture, player one's. One thing here is the
+ * simulation's and not a picture's, and is told by that one only: how finely
+ * the ball pit is run. `follows`: `camera` is a follow camera, down on the
+ * ground with her. `picture`: which of the screen's pictures (the crowd's
+ * simulation goes by every one's camera). `around`: the child this picture
+ * is of, who has the sun's shadows round herself; player one without it.
  */
-export function noteViewThrough(host: RenderHost, camera: PerspectiveCamera, tall: number, first: boolean, follows: boolean): void {
+export function noteViewThrough(host: RenderHost, camera: PerspectiveCamera, tall: number, first: boolean, follows: boolean, picture = 0, around?: Readonly<Vector3>): void {
   const { world } = host;
   const { scene } = host.engine;
   camera.updateWorldMatrix(true, false);
@@ -66,7 +68,8 @@ export function noteViewThrough(host: RenderHost, camera: PerspectiveCamera, tal
   world.building.ballPit.chooseFor(camera, first);
   const high = aloftFor(host, follows);
   world.dayNight.fitFogTo(camera, high);
-  world.dayNight.fitShadowsTo(camera, high);
+  world.dayNight.fitShadowsTo(camera, high, around);
   cullCrowdsFor(scene, camera, world.dayNight.keyLight);
-  if (first) noteNpcViewCamera(camera);
+  // Every picture's camera: a child of the crowd is on screen if any of them has her.
+  noteNpcViewCamera(camera, picture);
 }

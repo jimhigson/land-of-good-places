@@ -66,6 +66,8 @@ export class DrawnSpaces {
   private readonly hiddenSpaces = new Set<string>();
   /** The one space being drawn in the picture under way, by stem, or null for all that are shown ({@link drawOnly}). */
   private only: string | null = null;
+  /** A root left out of the picture under way, whatever its space ({@link leaveOutOfPicture}). */
+  private leftOut: Object3D | null = null;
 
   constructor(scene: Object3D) {
     this.scene = scene;
@@ -100,7 +102,7 @@ export class DrawnSpaces {
       Object.defineProperty(root, 'visible', {
         configurable: true,
         enumerable: true,
-        get: () => entry.wanted && !this.hiddenSpaces.has(entry.space) && (this.only === null || this.only === entry.space),
+        get: () => entry.wanted && !this.hiddenSpaces.has(entry.space) && (this.only === null || this.only === entry.space) && this.leftOut !== root,
         set: (value: boolean) => {
           entry.wanted = value;
           this.place(entry);
@@ -156,6 +158,20 @@ export class DrawnSpaces {
    */
   drawOnly(stem: string | null): void {
     this.only = stem;
+    if (stem === null) this.leftOut = null;
+  }
+
+  /**
+   * One registered `root` left out of the picture under way, or put back in
+   * it: for a root whose owner decides for each camera whether it is seen at
+   * all (the castle's show hall, `CastleShow.showFor`). With one picture that
+   * is a write to its `visible`; with several it would be the root taken out
+   * of the graph and put back between pictures of one frame, so it is the
+   * same mask as {@link drawOnly}, which also ends it (`drawOnly(null)`).
+   */
+  leaveOutOfPicture(root: Object3D, out: boolean): void {
+    if (out) this.leftOut = root;
+    else if (this.leftOut === root) this.leftOut = null;
   }
 
   /** Whether `space` is shown as a whole — see {@link showSpace}. */

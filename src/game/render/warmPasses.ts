@@ -1,6 +1,7 @@
 import type { Camera } from 'three';
 import type { ViewWarmup } from '../../core/viewWarmup';
 import { foods } from '../../entities/food';
+import { spaceStem } from '../../world/occupied';
 import type { RenderHost } from './RenderHost';
 
 /**
@@ -15,15 +16,18 @@ const WARM_NEAR_RADIUS = 70;
  * Every pass `ParkRender.draw` renders the park in, handed to a warm-up: the
  * park through `camera`, and the ferris car's second pass on its own layer —
  * whose lights are not the same set, so neither are its programs.
+ *
+ * `picture`: with more than one picture on the screen, which this is: the
+ * room warmed is the one *its* child is in. Not given with one.
  */
-export function warmPasses(host: RenderHost, warmup: ViewWarmup, camera: Camera): void {
+export function warmPasses(host: RenderHost, warmup: ViewWarmup, camera: Camera, picture = -1): void {
   const { world } = host;
   const { scene } = host.engine;
   // The room she is in, whole, and not just the part this frame's camera
   // sees: she walks on, the camera follows, and the rest of it is a second
   // away — see `drawnBy`.
   const reach = {
-    centre: host.player.position,
+    centre: picture < 0 ? host.player.position : host.positionOf(picture),
     radius: WARM_NEAR_RADIUS,
     // What goes wherever she goes, whole: drawn here soon whatever it is
     // doing now (`drawnBy`).
@@ -39,7 +43,7 @@ export function warmPasses(host: RenderHost, warmup: ViewWarmup, camera: Camera)
   const herFade = world.arcade.herFadeVariant() ?? world.reptileHouse.herFadeVariant();
   if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, scene, camera));
   // And her dissolve for the suite's telly, under the hotel's lights.
-  if (world.hotel.playerIsInside) {
+  if (picture < 0 ? world.hotel.playerIsInside : spaceStem(host.spaceOf(picture)) === 'hotel') {
     const tvFade = host.tvFade();
     tvFade.during(() => warmup.addRoots(tvFade.roots, scene, camera));
   }

@@ -24,6 +24,14 @@ export class ShutIn {
     return this.state === 1;
   }
 
+  /**
+   * With more than one picture on the screen (`game/render/ParkRender.ts`):
+   * some picture of the last frame other than the last drawn, which is player
+   * one's and is what {@link state} is left as, could see out. What rests
+   * while nothing outside can be seen asks this too, with two players.
+   */
+  othersSeeOut = false;
+
   /** The camera is in no closed room. */
   clear(): void {
     this.state = 0;

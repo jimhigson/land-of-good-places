@@ -1572,16 +1572,10 @@ export class Game {
       between: () => this.selfie?.between ?? null,
       covered: () => this.shirtDrawing !== null,
       itemCull: () => this.itemCull,
+      spaceOf: (i) => (this.sessions.at(i) ?? this.sessions.first).space,
+      positionOf: (i) => (this.sessions.at(i) ?? this.sessions.first).position,
       // Asked only as a cover's warm-up begins, never in a frame she sees.
-      travelling: () => [
-        this.player.group,
-        this.parade.group,
-        this.heldBalloons.group,
-        this.highlights.group,
-        this.foliageFade.group,
-        this.tapNavigator.markerRoot,
-        ...this.sessions.othersDrawn(),
-      ],
+      travelling: () => [this.player.group, this.parade.group, this.heldBalloons.group, this.highlights.group, this.foliageFade.group, this.tapNavigator.markerRoot, ...this.sessions.othersDrawn()],
       tvFade: () => this.watchFade().variant(),
     };
     this.parkRender = new ParkRender(this.renderHost);

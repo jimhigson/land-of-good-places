@@ -104,6 +104,7 @@ import {
   spaceAt,
   type SpaceId,
 } from './spaces';
+import { spaceIsIndoors } from './indoors';
 import { occupiedSpaces, spaceStem, stemIn } from './occupied';
 import type { IsoCamera } from '../core/IsoCamera';
 import { KeeperFaces } from './KeeperFaces';
@@ -1122,6 +1123,8 @@ export class World implements GameSystem {
     this.drawnSpaces.register('arcade', this.arcade.roomRoot);
     this.drawnSpaces.register('planetarium', this.planetarium.roomRoot);
     this.drawnSpaces.register('penguinHouse', this.penguinHouse.roomRoot);
+    // The show hall decides for each camera whether it is seen: with more than one picture on the screen, by a mask.
+    this.castleShow.leaveOutOfPicture = (out) => this.drawnSpaces.leaveOutOfPicture(this.castleShow.root, out);
     yield;
     // **The park's solids are built now**, from every drawing where it was
     // built: the live game goes straight on to merge its static meshes into
@@ -1407,7 +1410,13 @@ export class World implements GameSystem {
     fallingSnow.value = this.weather.mix.snow;
     laySnowOnTops(this.parkDrawn ? this.weather.mix.lying : 0);
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
-    this.dayNight.update(context);
+    // With two players the park's own light keeps time while any child is out
+    // of doors, whatever room player one is in (`DayNight.update`'s `parkLit`).
+    if (players) {
+      let outdoors = !this.playerInAnyInterior;
+      for (let i = 1; i < players.length && !outdoors; i += 1) outdoors = !spaceIsIndoors(players[i]!.space);
+      this.dayNight.update(context, outdoors);
+    } else this.dayNight.update(context);
 
     // Fan the time-of-day out to everything that changes with it. Systems read
     // a plain number rather than subscribing, which keeps the ordering obvious.
@@ -1557,7 +1566,7 @@ export class World implements GameSystem {
       this.keychainShop.update(context);
       this.chipStall.update(context);
       // Only to look at: they rest while no camera could see one.
-      if (!shutIn.nothingOutside) this.flowers.update(context);
+      if (!shutIn.nothingOutside || (players !== null && shutIn.othersSeeOut)) this.flowers.update(context);
       this.dodgems.update(context);
     } else if (this.facePaintStall.painting) this.facePaintStall.update(context);
     if (!parkRuns && !parkDrawn) {
