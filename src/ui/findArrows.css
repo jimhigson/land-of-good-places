@@ -1,0 +1,86 @@
+/* The badge at the edge of each player's half that points the way to the
+   other child (`ui/FindArrows.ts`): her face, ringed in her colour, and a
+   pointer on the side it points. Made only with two players, one in each
+   pane (`playerPane.css`). Moved by `transform` alone, and only when it has
+   moved; never pressed. */
+
+.find-arrow {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 4rem;
+  height: 4rem;
+  /* Placed by its middle. */
+  margin: -2rem 0 0 -2rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+  will-change: transform, opacity;
+}
+
+.find-arrow[data-show='true'] {
+  opacity: 1;
+}
+
+/* The other child's face, upright whichever way the badge points. */
+.find-arrow__face {
+  position: absolute;
+  inset: 0.375rem;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--lgp-cream, #fff6ea);
+  border: 0.25rem solid var(--find-colour, #fff);
+  box-shadow: 0 0.25rem 0 rgba(74, 58, 82, 0.22);
+}
+
+.find-arrow__face .thing-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  font-size: 2.25rem;
+  line-height: 1;
+}
+
+.find-arrow__face .thing-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* Turned to point the way; the pointer itself sits just past the ring. */
+.find-arrow__way {
+  position: absolute;
+  inset: 0;
+}
+
+.find-arrow__way svg {
+  position: absolute;
+  right: -0.875rem;
+  top: 50%;
+  width: 1.375rem;
+  height: 1.75rem;
+  transform: translateY(-50%);
+  overflow: visible;
+}
+
+/* A door on the badge's corner when it is a door she is pointed at. */
+.find-arrow__door {
+  position: absolute;
+  left: -0.375rem;
+  bottom: -0.375rem;
+  display: none;
+  font-size: 1.875rem;
+  line-height: 1;
+}
+
+.find-arrow[data-kind='door'] .find-arrow__door {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .find-arrow {
+    transition: none;
+  }
+}

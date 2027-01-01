@@ -113,3 +113,24 @@ export function edgeSpot(dx: number, dy: number, rect: ViewRect, inset: number, 
 }
 
 const clampTo = (value: number, most: number): number => Math.min(most, Math.max(-most, value));
+
+/**
+ * Where `point` is in a picture `width` by `height` pixels drawn through
+ * `camera`, into `out` as pixels from the picture's top-left corner. False,
+ * with `out` left alone, for a point that is not in front of the eye.
+ * (Whether it is in the picture at all is {@link seenIn}'s to say.)
+ */
+export function placeInPicture(camera: PerspectiveCamera, point: Readonly<Vector3>, width: number, height: number, out: { x: number; y: number }): boolean {
+  const m = camera.matrixWorld.elements;
+  const p = camera.projectionMatrix.elements;
+  const x = point.x - m[12]!;
+  const y = point.y - m[13]!;
+  const z = point.z - m[14]!;
+  const depth = -(x * m[8]! + y * m[9]! + z * m[10]!);
+  if (!(depth > camera.near)) return false;
+  const across = (p[0]! * (x * m[0]! + y * m[1]! + z * m[2]!) - p[8]! * depth) / depth;
+  const upward = (p[5]! * (x * m[4]! + y * m[5]! + z * m[6]!) - p[9]! * depth) / depth;
+  out.x = (across * 0.5 + 0.5) * width;
+  out.y = (0.5 - upward * 0.5) * height;
+  return true;
+}

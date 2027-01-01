@@ -1,11 +1,12 @@
-import type { Engine } from '../../core/Engine';
 import { tintMarker } from '../../art/models/tapMarker';
 import { gameStore } from '../../state';
+import { FindArrows } from '../../ui/FindArrows';
 import { Hud } from '../../ui/Hud';
 import type { ManagedLabel } from '../../ui/LabelManager';
 import { ScreenControls, type ControlsExtent } from '../../ui/ScreenControls';
 import { Transitions } from '../../ui/Transitions';
 import type { Highlights } from '../../world/Highlights';
+import { doorToward } from '../../world/doorToward';
 import type { World } from '../../world/World';
 import type { HoverIntent } from '../pointer/HoverIntent';
 import { playerColour } from '../session/playerColours';
@@ -22,7 +23,6 @@ export { resolveLabels } from './viewLabels';
 
 /** What of the game the halves are made from. `Game` is one. */
 export interface HalvesHost {
-  readonly engine: Engine;
   readonly sessions: PlayerSessions;
   readonly views: GameViews;
   readonly world: World;
@@ -75,6 +75,10 @@ export class PlayerHalves {
   private readonly panes: PlayerPanes;
   private readonly halves: Half[] = [];
   private readonly only = new ViewOnly();
+  /** The badge in each half that points the way to the other child. */
+  private readonly arrows: FindArrows;
+  /** Whether something is over player `index`'s picture: her own iris, or the whole screen's. Made once. */
+  private readonly covered = (index: number): boolean => this.host.transitions.wiping || (this.halves[index]?.session.wiping ?? false);
   private readonly removeScopes: (() => void)[] = [];
 
   constructor(host: HalvesHost, uiRoot: HTMLElement) {
@@ -134,6 +138,12 @@ export class PlayerHalves {
     host.highlights.view = 0;
     world.labels.only(host.actionChips, 0);
 
+    // The way to the other child. Each door is its own building's: nothing here knows where one is.
+    this.arrows = new FindArrows(sessions.all, this.panes.panes, views, {
+      wayOut: (space) => world.buildingOf(space)?.wayOut() ?? null,
+      doorToward,
+    });
+
     this.removeScopes.push(addViewScope(this.only), addViewScope(this.labels));
     this.place();
   }
@@ -167,6 +177,7 @@ export class PlayerHalves {
         half.pane.dataset.input = input;
       }
     }
+    this.arrows.update(this.covered);
   }
 
   /** The iris over player `index`'s half, for whoever must know it is there (a check, a developer's console). */
@@ -182,6 +193,7 @@ export class PlayerHalves {
       hud?.dispose();
       controls?.dispose();
     }
+    this.arrows.dispose();
     this.host.highlights.view = undefined;
     this.panes.dispose();
   }

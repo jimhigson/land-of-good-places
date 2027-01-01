@@ -59,6 +59,13 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s1-doors-big: its new test files go under this line, and nowhere else in this list.
     // mp/s1-halves: its new test files go under this line, and nowhere else in this list.
     'test/multiplayer/findArrow.test.ts',
+    'test/multiplayer/findTarget.test.ts',
+    'test/multiplayer/doorToward.test.ts',
+    'test/multiplayer/paneBoxes.test.ts',
+    'test/multiplayer/labelsPerView.test.ts',
+    'test/multiplayer/viewOnly.test.ts',
+    'test/multiplayer/rainbowPerView.test.ts',
+    'test/multiplayer/sessionWipe.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
