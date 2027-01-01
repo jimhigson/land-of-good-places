@@ -5,6 +5,7 @@ import type { NpcCharacter } from '../../src/entities/npc/NpcCharacter';
 import type { WanderDriver } from '../../src/entities/npc/wanderDriver';
 import type { Player } from '../../src/entities/Player';
 import type { CharacterStore } from '../../src/state/store';
+import type { InteractZone } from '../../src/world/interact';
 import type { Actor, ActorParts } from '../../src/world/players';
 import type { SpaceTransitionControls } from '../../src/world/SpaceManager';
 import type { World } from '../../src/world/World';
@@ -256,6 +257,24 @@ describe('pets asked to join, for each child playing', () => {
     expect(hers.arriving, 'and it has arrived: nothing is left waiting for a scene').toBeNull();
     expect(wild.interactZones(second).some((each) => each.id === zone.id)).toBe(false);
     expect(wild.interactZones().some((each) => each.id === zone.id)).toBe(false);
+  });
+
+  it('the arcade\'s wild pet is offered to the child who is in the arcade herself, wherever player one is', () => {
+    // Seen red with the park's list asking whether player one is in the arcade: "she is in it: expected false to be true".
+    const marker = { id: 'wildPet:marker', everyone: true } as unknown as InteractZone;
+    const theirs = vi.spyOn(world.arcadeWildlife, 'interactZones').mockReturnValue([marker]);
+    const inside = vi.spyOn(world.arcade, 'isInside');
+    try {
+      expect(world.arcade.playerIsInside, 'player one is not in the arcade').toBe(false);
+      inside.mockImplementation((player) => player === two);
+      expect(world.interactZones(second).includes(marker), 'she is in it').toBe(true);
+      expect(world.interactZones().includes(marker), 'player one is not').toBe(false);
+      inside.mockReturnValue(false);
+      expect(world.interactZones(second).includes(marker), 'nor is she now').toBe(false);
+    } finally {
+      theirs.mockRestore();
+      inside.mockRestore();
+    }
   });
 
   it('the axolotl is asked by the second child into her own things, and is still there for player one', async () => {
