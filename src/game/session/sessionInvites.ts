@@ -1,8 +1,10 @@
 import type { Sprite } from 'three';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { LabelManager, ManagedLabel } from '../../ui/LabelManager';
+import { queueIconWarm, warmIcons } from '../../ui/thingIcon';
 import { invitesFor, PetInvites, type InviteStage } from '../../world/petInvite/invites';
 import { stageFloorsOf } from '../../world/petInvite/stageFloors';
+import { companionThings } from '../../world/PetPrompt';
 import type { Actor } from '../../world/players';
 import type { World } from '../../world/World';
 import type { PlayerSession } from './PlayerSession';
@@ -110,7 +112,12 @@ export class SessionInvites implements GameSystem {
   update({ dt, elapsed }: FrameContext): void {
     this.invites.update(dt, elapsed);
     // Her own name is put away while it plays, in every picture, as player one's is in hers (`NameLabel.withhold`: until she is next sized).
-    if (this.invites.active) this.session.player.label.withhold();
+    if (this.invites.active) {
+      this.session.player.label.withhold();
+      // The picture of whoever has just joined her, made while the scene plays: for her pets menu and her chip (as `Game` does for player one's).
+      queueIconWarm(companionThings(this.session.profile.store));
+      warmIcons(4);
+    }
     // The scene sized its words for her camera. Every label on the page is taken to be sized for player
     // one's, and is fitted from that to each picture (`hud/viewLabels.ts`): so it is handed over as one.
     const theirs = this.first.camera?.worldUnitsPerPixel;

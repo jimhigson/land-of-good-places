@@ -31,6 +31,7 @@ import { disposeTree } from '../../art/style/materials';
 import { createHat, type PlainHatKind } from '../../art/models/hats';
 import { shopItem } from '../../world/building/shops/catalogue';
 import { gameStore } from '../../state';
+import { isAlsoPlaying } from './namesPlaying';
 import { NameLabel } from '../../ui/NameLabel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
@@ -830,7 +831,8 @@ export class NpcSystem implements GameSystem {
     // subscribed to — a save's cast is fixed the moment the park is built,
     // same as everyone else's colours and hairstyle.
     const playerName = gameStore.get().player.name;
-    const activePinned = PINNED_KIDS.filter((pinned) => pinned.name !== playerName);
+    // Either child's name, with two playing (`namesPlaying.ts`).
+    const activePinned = PINNED_KIDS.filter((pinned) => pinned.name !== playerName && !isAlsoPlaying(pinned.name));
     // Fixed slot indices, assigned in list order — deterministic for a given
     // player name, which is all "fixed" needs to mean here. A pinned kid
     // dropping out for a name collision shifts the ones after it down by one

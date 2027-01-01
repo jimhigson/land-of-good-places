@@ -48,6 +48,7 @@ async function load() {
     buildHeadlessPark,
     quietly,
     ...(await import('../../src/core/input/InputSystem')),
+    ...(await import('../../src/entities/npc/namesPlaying')),
     ...(await import('../../src/core/IsoCamera')),
     ...(await import('../../src/entities/npc/wanderDriver')),
     ...(await import('../../src/entities/Player')),
@@ -68,6 +69,8 @@ async function load() {
 
 beforeAll(async () => {
   park = await load();
+  // The second child is called Eli, said before the park is made, as the game says it.
+  park.alsoPlaying(['Eli']);
   inputOne = new park.InputSystem();
   inputTwo = new park.InputSystem();
   world = park.buildHeadlessPark().world;
@@ -136,6 +139,15 @@ const free = (child: NpcCharacter): boolean =>
 const owns = (store: CharacterStore, id: string): boolean => store.get().inventory.some((item) => item.id === id);
 
 describe('the crowd, for each child playing', () => {
+  it('the park\'s own Eli is not in a park where the second child is called Eli', () => {
+    // Seen red with the crowd leaving out player one's name only: "expected [ 'Eli' ] to deeply equal []".
+    const names = world.npcs.children.map((child) => child.name);
+    expect(names.filter((name) => name === 'Eli')).toEqual([]);
+    // The others with a name of their own are still there.
+    expect(names).toContain('Ethan');
+    expect(names).toContain('Rumi');
+  });
+
   it('the crowd steps aside from the second child, as from player one', () => {
     // Seen red with `stepAside` asking player one alone: `expect(from).toEqual([one, two])` fails: player one alone was asked.
     // A child put down inside her personal space is put outside it again by her own body before the

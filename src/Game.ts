@@ -44,6 +44,7 @@ import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
 import { EVERYTHING, playersChosen, type PlayerDevices } from './game/session/deviceSplit';
 import { secondProfile } from './game/setup/secondCharacter';
+import { alsoPlaying } from './entities/npc/namesPlaying';
 import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
 import { PlayerSessions } from './game/session/PlayerSessions';
 import { PointerViews } from './game/session/pointerViews';
@@ -387,6 +388,7 @@ function* buildPark(engine: Engine, options: GameOptions): Slices<Park> {
   const worldOptions: WorldOptions = options.arriveByBus === undefined ? {} : { entrance: { arriveByBus: options.arriveByBus } };
   let building: Slices<void> | null = null;
   // The camera goes in too: NPC name labels are screen-space, so the crowd needs it.
+  alsoPlaying(playersChosen(options.players) ? [secondProfile(__APP_VERSION__)?.store.get().player.name] : []);
   const world = new World(engine.scene, sky, controls, camera, worldOptions, (work) => (building = work));
   if (building) yield* building as Slices<void>;
   yield;

@@ -3,7 +3,9 @@ import type { FrameContext, GameSystem } from '../../core/types';
 import { gameStore } from '../../state';
 import type { Hud } from '../../ui/Hud';
 import { PetMenu } from '../../ui/PetMenu';
+import { queueIconWarm } from '../../ui/thingIcon';
 import type { InteractClaim } from '../../world/InteractRouter';
+import { companionThings } from '../../world/PetPrompt';
 import type { PlayerSession } from './PlayerSession';
 
 /**
@@ -47,6 +49,8 @@ export class SessionPetMenu implements GameSystem, ControlOwner {
       shutByPressElsewhere: session.devices.mouse,
     });
     hud.mountPetMenu(this.menu.root);
+    // The pictures of her own pets, made behind the cover she arrives under, as player one's are (`Game`): not the paw.
+    queueIconWarm(companionThings(session.profile.store));
   }
 
   /** Her controls, just read: true while the menu has them, and then they are not her walk's. */
