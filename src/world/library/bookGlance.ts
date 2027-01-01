@@ -129,7 +129,7 @@ export interface GlanceShot {
 
 /** What the glance reads of the library: the owl's words and the shelf. */
 export interface GlanceLibrary {
-  readonly owl: Pick<LibraryOwl, 'atDesk' | 'speaking' | 'lastSaid' | 'recommendedBookId' | 'bubble' | 'handle' | 'top' | 'glowBeaconBase'>;
+  readonly owl: Pick<LibraryOwl, 'atDesk' | 'speaking' | 'lastSaid' | 'glanceBookId' | 'bubble' | 'handle' | 'top' | 'glowBeaconBase'>;
   readonly shelfBooks: readonly FurnishedShelfBook[];
   readonly roomRoot: Object3D;
   readonly playerIsInside: boolean;
@@ -245,7 +245,7 @@ export class BookGlance {
     // furnished once she has been in (`world/interiors.ts`).
     if (!this.library.playerIsInside) return null;
     const { owl } = this.library;
-    const id = owl.recommendedBookId;
+    const id = owl.glanceBookId;
     if (!owl.atDesk || !owl.speaking || id === null) return null;
     if (owl.lastSaid !== LIBRARY_LINES.owl.recommendGlow) return null;
     return this.library.shelfBooks.find((candidate) => candidate.book.id === id) ?? null;

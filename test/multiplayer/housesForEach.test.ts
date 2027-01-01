@@ -397,3 +397,61 @@ describe('the Reptile House, for either child', () => {
     world.releaseVisitor(two);
   });
 });
+
+describe('the library, for either child', () => {
+  const frames = (count: number): void => {
+    for (let i = 0; i < count; i += 1) world.library.update(context());
+  };
+  const hasCard = (store: CharacterStore): boolean => store.get().inventory.some(({ id }) => id.toLowerCase().includes('librarycard') || id.toLowerCase().includes('library-card') || id.toLowerCase().includes('library'));
+
+  beforeAll(async () => {
+    const layout = await import('../../src/world/library/layout');
+    await world.library.furnish();
+    const { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_FLOOR_Y, LIBRARY_DESK_STAND } = layout;
+    putIn(two, LIBRARY_ORIGIN_X + LIBRARY_DESK_STAND.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + LIBRARY_DESK_STAND.z);
+    frames(3);
+  }, 60_000);
+
+  it('the owl gives a second child a library card of her own, and player one has none for it', () => {
+    expect(world.library.isInside(two), 'control: she is in the library').toBe(true);
+    expect(world.library.playerIsInside, 'control: player one is not').toBe(false);
+    expect(hasCard(hers), 'control: she has no card yet').toBe(false);
+    const before = hasCard(mine);
+    const owl = zonesFor(world.interactZones(second), second, []).find((zone) => zone.verb === 'Talk');
+    // Seen red with `interactZones` asking `playerIsInside`: "expected undefined not to be undefined".
+    expect(owl).not.toBeUndefined();
+    expect(owl!.actions!(second)[0]!.label, 'she is offered the card').toMatch(/card/i);
+    owl!.actions!(second)[0]!.run(second);
+    // Seen red with the card given to `gameStore`: "expected false to be true".
+    expect(hasCard(hers), 'hers').toBe(true);
+    expect(hasCard(mine), 'not player one\'s').toBe(before);
+  });
+
+  it('each child has a story cushion of her own: hers is taken for player one, and her own hop gets her up', () => {
+    const seats = zonesFor(world.interactZones(second), second, []).filter((zone) => zone.id.startsWith('library-sit:'));
+    expect(seats.length, 'control: there are two story cushions').toBe(2);
+    const [mineId, otherId] = [seats[0]!.id, seats[1]!.id];
+    expect(press(mineId, second)).toBe(true);
+    // Seen red with `sit` seating player one: "expected false to be true".
+    expect(two.riding, 'she is sat down').toBe(true);
+    expect(one.riding).toBe(false);
+    expect(world.library.playerIsSeated, '`playerIsSeated` is player one\'s, for `Game`').toBe(false);
+    world.library.requestEnter();
+    frames(3);
+    expect(world.library.playerIsInside, 'control: player one is in').toBe(true);
+    // Seen red without `cushionTaken`: "expected undefined to be true".
+    expect(actionsOf(mineId, first)[0]?.taken, 'her cushion is taken').toBe(true);
+    expect(press(otherId, first), 'the other is free').toBe(true);
+    expect(one.riding).toBe(true);
+    expect(actionsOf(otherId, second), 'sitting, she is offered nothing on the other').toEqual([]);
+    herButtons.jump = true;
+    frames(1);
+    herButtons.jump = false;
+    expect(two.riding, 'she is up').toBe(false);
+    expect(one.riding, 'player one still sits').toBe(true);
+    world.library.standUp();
+    expect(one.riding).toBe(false);
+    world.library.releasePlayer();
+    world.releaseVisitor(two);
+  });
+});
