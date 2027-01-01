@@ -45,6 +45,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
   [
     'test/procgen/seed-5.test.ts',
     'test/store/wild-pets-catch.test.ts',
+    // Who plays with what, and the device screen's state: milliseconds.
+    'test/setup/playSetup.test.ts',
+    'test/setup/deviceBoard.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
