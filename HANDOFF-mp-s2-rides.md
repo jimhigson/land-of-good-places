@@ -1,0 +1,294 @@
+# HANDOFF: two players, the rides
+
+Branch `mp/s2-rides`, from `origin/mp/s2-seam` at `bff94b6a2`. 1 Jan 2027.
+Part of `HANDOFF-multiplayer.md`; read that and `HANDOFF-mp-s2-seam.md` first.
+The model is the session's own, chosen by the workflow that started it: ask
+the session, it is not written here. Pushed after every commit. No pull
+request: the integrator merges it.
+
+Jim's words this answers: *"both players should be able to do everything in
+their split"*, *"If both are on the same ride, it is also full screen and
+shows the external view of both of them"* (his later answer: the same
+VEHICLE only), *"p2 not being able to take a selfie or the train stopping for
+them"*.
+
+## What is done, in one paragraph
+
+The park train, the Skyride, the rollercoaster and the log flume take
+**whichever child asks**, and her ride is drawn in **her own half**. On the
+train both can ride at once: each waits on a platform for herself, has her own
+seat, her own view, her own pet's bench, her own hop off and her own "let me
+off". Two children on **one train** are one full-screen picture from outside;
+on two trains each keeps her half. The Skyride and the big rides take one
+child at a time, first come, first served. Everything else in the area is
+still player one's: the list is at the end, and it is long.
+
+## The two new pieces every ride uses
+
+### `src/world/rides/aboard.ts` (the ride's side; knows nothing of screens)
+
+- `interface Boarding { camera: PerspectiveCamera | null; vehicle: object;
+  showsHer: boolean; end(): void }`. One child on one ride. The ride owns it
+  and **changes it in place** (a cut is `boarding.camera = next`,
+  `boarding.showsHer = ...`).
+- `aboard.board(by, boarding)`, `aboard.leave(by, boarding?)`,
+  `aboard.of(by): Boarding | null`. A module-level list kept against the
+  `Actor`.
+- `class Riders`: a ride's own "who is playing", whichever way it was told:
+  `attach(players)` from `attachPlayers`, `attachFirst(player)` from
+  `attachPlayer` (a check that stands one child in front of one ride gives no
+  list: it makes its own). `all`, `first`, `or(by)`, `shared`, `players`.
+- `lookWith(view: RideCamera | null, by, shared)`: with two players a
+  first-person view is turned by its rider's own controls only.
+- `RideCamera.steeredBy` / `RideCamera.mouse` (`src/core/RideCamera.ts`): set
+  by `lookWith`. Null / true with one player: it reads every key, pad and
+  finger as it always did (`check:ride-camera` is unchanged: trace 0ced8dec).
+
+### `src/game/session/RideScreens.ts` (the screen's side; a `GameSystem`)
+
+Once a frame, **with two players only**, it reads `aboard.of(actor)` for each
+child:
+
+- **Player one** is still shown her ride by `Game`'s own `cameraOverride`,
+  sweeps and glides. `RideScreens` only marks it as a camera claim of hers
+  with the ride's `vehicle`, so (a) `halved` is true and her ride has her half
+  and not the whole screen, and (b) "same vehicle" can be seen.
+- **A child after the first**: her half's iris shuts
+  (`session.screen.wipe`), her picture is the ride's camera behind it
+  (`claimCamera`), it opens; the same way off, with her follow camera snapped
+  to her. A cut mid-ride changes the claim's camera in place, no iris. Her
+  **leave button** (`menu` or `cancel`: Escape, Start, B on her own device)
+  calls `boarding.end()`.
+- **Every child in the same `vehicle`**: `shared` is player one's follow
+  camera (it is on her wherever her seat is), both children are drawn, and
+  `Game.ownView` returns it, so there is one full-screen picture from outside.
+- A ride camera's `aspect` is set to the picture it is drawn in (her half, or
+  the whole screen), each frame it differs.
+
+`Game.ts` edits, all of them (it is 4,892 lines, was 4,894): the import; the
+field `rideScreens` beside `picturing`; `this.addSystem(this.rideScreens)`
+after `session.view = this.views.at(0)`; `ownView` has
+`?? this.rideScreens.shared` before `?? this.cameraOverride`; in `tick`,
+`whole` has `(this.ownView !== null && !this.rideScreens.halved)` where it
+had `this.ownView !== null`; and two wrapped statements (the train's and the
+Rail Race's `onRideChange`) joined onto one line each to pay for it.
+`World.ts`: the two `new PlatformWait(...)` calls are handed `this.labels`.
+`main.ts`: nothing.
+
+## Converting another ride (what the four done ones did)
+
+1. `private readonly who = new Riders()`; `attachPlayer(player) {
+   this.who.attachFirst(player) }`, `attachPlayers(players) {
+   this.who.attach(players) }` (`World` calls it already: every ride is in
+   `parkHosts.ts`).
+2. **One child at a time** (the Skyride, `ThrillRide`): `private rider: Actor
+   | null`, and the old `player` field becomes a getter, `(this.rider ??
+   this.who.first)?.player`. So every line that said `this.player` now means
+   "the child it has, else player one" and the ride's body is untouched.
+   Whatever asks about a child *on foot* (on the platform? at the gate?) takes
+   the player as a parameter, defaulting to that getter.
+   **Every child at once** (the train): a list of `Riding` records, one a
+   child, and a seat each.
+3. `interactZones(by?)`, `actions`/`run` pass `by` on, then `everyone: true`.
+   While it has one child it is **not offered** to the other (`[]`).
+4. At boarding: `lookWith(view, by, this.who.shared)`, `aboard.board(by, {
+   camera, vehicle, showsHer, end })`; `onRideChange` (player one's camera in
+   `Game`) **only if `by.index === 0`**. Off: `aboard.leave(by, boarding)`,
+   and again `onRideChange` only for player one.
+5. Anything read off `context.input` is the rider's own: `by.index === 0 ?
+   context.input : by.controls`.
+6. `isRiding`, `endRide()`, `rideView`, `requestBoard()` called bare go on
+   meaning player one: `Game` and 30 scripts ask them.
+
+**`check:exits` keys every `beginRide` / `endRide` / `teleport` call by its
+source text** (`DRIVEN_IN` in `scripts/check-exits.mts`). Change such a line
+and its key must change with it. One did: `Train.ts`'s
+`player.beginRide(this.holderFor(by));`. The Skyride's and `ThrillRide`'s
+lines read exactly as before (that is why `this.player` stayed a name).
+`check:exits` itself was not run (the brief says not to).
+
+## Every interaction in the area, and where each stands
+
+**The park train** (done for both, at once)
+- Waiting on a platform: arming by stepping on, the "Waiting for the train…"
+  bubble over her own head, walking off cancels: each child's own
+  (`PlatformWait.updateOther`; her bubble is made the first frame a second
+  child exists, registered through the `LabelManager` `World` now hands it).
+- Boarding: whichever train stands at her platform. Player one has seat 0, a
+  second child seat 2 (the bench behind, facing forward). With two playing,
+  each one's pet has a bench of the last carriage (seats 4 and 5); with one
+  player the pet's bench is seat 2 as before.
+- Riding: her seat pose, her own first-person view (a second child's
+  `RideCamera` is made the first time she boards), turned by her own controls.
+- Pets: through `Player.beginRide`, so each child's own line (all but one in
+  her backpack, one on her bench).
+- Off: the "Get off" chip at a platform (`everyone`), her own hop, her own
+  leave button. Player one's leave button still brings the train straight in
+  to the next platform, **unless the other child is aboard too**: then she is
+  put down at the next platform and the train runs on in its own time.
+- The trains stop for every child and her pets (the seam did this), shut
+  their doors early for neither while a child is aboard, and are as loud as
+  they are for the nearest child.
+- Same train: one picture from outside. Different trains: a half each.
+
+**The Skyride** (either child, one at a time)
+- The bubble "Waiting for the next car…", each child's own. While the ride
+  has one child the other is told she is waiting.
+- "Ride Skyride" on the offered car: `everyone`; not offered while it has
+  the other child. The crowd may not take a car while any child is on the
+  entry platform.
+- Getting in, the lap, the glance at the knights, the seat behind for her
+  pet (her own line), "let me off", the hop out: the child it has.
+- The exit's one-way gate opens for each child leaving, for herself.
+- Player one is walked down the stairs by the game (`onOut`); a second child
+  walks down herself.
+
+**The rollercoaster and the log flume** (`ThrillRide`; either child, one at a
+time)
+- "Ride ..." on the train at the platform: `everyone`; offered to the child
+  on the platform, to nobody while it has a child.
+- The shots' camera, cut as the ride goes, in her half; her own "let me off";
+  put down at the way out. A train in waits for any child on the stairs.
+
+**Not converted**: the list at the end.
+
+## Tests
+
+`test/multiplayer/ridesForEach.test.ts` (shard 2 of `test/procgenShards.ts`,
+under this branch's comment line): the real park, headless, two real players,
+each ride driven by its own `update`. Seven tests, each seen red by breaking
+its clause (the message is beside each test): a second child waits and is
+taken, and not player one; player one boards the same train (same vehicle, a
+seat each, a bench each for the pets); her own hop lets her off and player one
+rides on; "let me off" is hers alone and the chip is `everyone`; each big ride
+takes whoever asked, one at a time; the Skyride the same, then player one
+asked bare.
+
+## Watched (M4 MacBook Pro, headless Chromium on Metal, seed 5, dev server)
+
+1280x720, `/spawn?pos=20,20&seed=5&players=2&p2=keyboard`; children put on
+platforms and rides from the console (`game.world.train.stations`,
+`ride.requestBoard(game.world.players.at(1))`). Scripts:
+`/private/tmp/claude-501/s/436451223254/scratchpad/rides/` (`train.mjs`,
+`train2.mjs`, `train1.mjs`, `big.mjs`).
+
+- **Train, player two alone**: two pictures, hers through her seat's camera,
+  player one's her own; she is not drawn through her own eyes.
+- **Both, on two trains**: two pictures, each her own seat's view; player
+  one's half has her "Get off" chip.
+- **Both, on one train**: one full-screen picture from outside, both children
+  and both names in it, a pet on the last carriage.
+- **Player two presses Escape mid-journey**: she is on the next platform in
+  her half; player one rides on in first person in hers.
+- **Player one off**: one shared picture again.
+- **Player two on the Skyride while player one rides the rollercoaster**:
+  a half each, each through her own ride's camera. Escape lets player two
+  off; then player two on the rollercoaster with player one on foot.
+- **One player**, `/spawn?pos=20,20&seed=5`: boards the train; one picture,
+  `rideView.steeredBy` null, the view as it is on the base (it looks back down
+  the train at her pet: that is the base's, not this branch's).
+- No page errors in any of them.
+
+Not measured: frame times. Nothing new runs with one player but one early
+return a frame (`RideScreens.update`) and one `Riding` record a boarding.
+
+## Checks run
+
+Exit 0 at the last commit: `tsc --noEmit`, `typecheck:test`, `vitest run
+test/input test/ui test/setup test/multiplayer test/store test/entities` (91
+files, 925 tests), `check:cycle-tdz`, `check:hot-path-churn`,
+`check:ride-camera`, `check:station-move-up`, `check:fast-coaster`.
+See "State" for `check:log-flume` and `check:labels`. **Not run**: the full
+`check`, `check:exits` (and `check:exits-rides`), `check:hotel`,
+`test:procgen`, `check:solids` (its train clauses set `train.platformWait =
+null` and patch `lookout()` and `parade` by name: all three names are kept),
+`check:castle-show` (it reads the Skyride's `herCar`, `riding`, `rideView`,
+`glance`, `lookAtKnights`: all kept), `check:hud-during-rides`,
+`check:served-selfie-rides`.
+
+## Decisions taken, say so if they are wrong
+
+- The outside view of two children in one vehicle is **player one's follow
+  camera**, at her zoom. No ride has an outside camera of its own yet.
+- A second child goes into and out of a ride's camera behind **her iris**;
+  player one keeps her glides and sweeps.
+- With two playing, each child's pet rides in the train's last carriage, so
+  the crowd has two seats a train and not four.
+- A leave press by one of two children on one train does not hurry the train.
+- The Skyride and the big rides are one child at a time for now: the other is
+  simply not offered the car (the Skyride tells her she is waiting).
+
+## Found on the way, not touched
+
+- The on-screen ✕ (player one's "let me off", `ScreenControls`) sits at the
+  top right of the page, which is over a second child's half.
+- With one player the train's first-person view opens looking back down the
+  train at her pet in the next carriage, not along the line.
+- A pink wedge is drawn in the bottom left of player one's half while she
+  rides the train in first person beside a platform (the rainbow outline of
+  the platform's zone, seen from inside it).
+
+## Still player one's (precisely)
+
+**The train**
+- The railway's one headlight goes with player one's train, or the engine
+  nearer her.
+- A second child has no on-screen ✕ and no chip mid-journey: only her own
+  Escape / Start / B.
+- A selfie from the seat (`Game.selfieRide`).
+- Through her own eyes a child is not drawn in **either** half (one
+  `group.visible`), so the other child sees her seat empty as her train goes
+  by.
+
+**The Skyride**
+- Both children in one car (it has one child at a time).
+- Seen getting in and out (`Game.advanceCruiserShot`, `cruiserHome`): a
+  second child's picture is her seat's view from the press.
+- Walked down the stairs after a lap (`Game.walkOffTheCruiser`).
+- The crowd steps round player one's feet only (`herFeet`).
+- The castle's show as the car goes through it follows player one
+  (`World.update`, the seam's list).
+
+**The rollercoaster and the log flume**
+- Both children in one train.
+- Running into the flume on foot and sliding down its fall (`FootSlide`), and
+  the flume's own sound and splash by where she is (`LogFlume.works.player`).
+- The ride's sound is not per half.
+
+**Not converted at all** (no zone of theirs is `everyone`, so a second child
+is not offered them; each still has `attachPlayer(player)` alone)
+- **The ride lifts** (`RideLifts`, `RideLift`, `Game.rideLiftPanels`):
+  "Call the lift", the panel, a wheelchair user's trip by lift
+  (`TapNavigator.byLift`). A second child takes the stairs.
+- **The Rail Race**: the platform press, level choice, the race, steering,
+  ducking and boost (`context.input`), `RaceHud`, the win's coins
+  (`gameStore`), its chase camera.
+- **The ferris wheel**: the kiosk, choosing a car, the ride above the clouds
+  (`World.parkAway` stops the park for everybody), `ferrisHud`, and Jim's
+  "the same car if they choose the same type, and no first person".
+- **The hot air balloon and the parachute jump**: "Ride Balloon", the burner,
+  the views, jumping out, steering the parachute.
+- **The giant slide**: boarded by walking onto the platform at the top of its
+  steps on the castle roof (`Building.checkRideTriggers`, player one's
+  `inside` and floor), the change of space, its chase and trackside cameras,
+  pets down the chute, the landing in the ball pit. The slide's steps are
+  walked by a second child only as far as the castle's track lets her onto
+  the roof.
+- **The little slides and the trampoline** in the castle (`Building`): the
+  castle's track.
+
+**The screen** (`RideScreens`)
+- One child's ride with the other child's **non-ride** whole-screen thing (a
+  stall's close view, a story, a curtain game, a selfie) still gives that
+  thing the whole screen; her ride goes on unseen and she is put down as
+  ever.
+- A ride camera in a half keeps its field of view and takes the half's
+  aspect; nothing re-fits a tall half as `fitCameraToViewport` does.
+
+## State
+
+- [x] `aboard.ts`, `Riders`, `lookWith`, `RideScreens`, the `Game.ts` lines.
+- [x] The train, for both at once. Tests, watched.
+- [x] The Skyride and the big rides, either child, one at a time. Tests,
+  watched.
+- [ ] Everything under "Not converted at all".
