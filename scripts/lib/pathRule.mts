@@ -34,6 +34,8 @@ export interface Result {
   readonly walked: number;
   readonly off: number;
   readonly walks: number;
+  /** What each walk costs her, in metres of paving, by its two places. */
+  readonly pairs: readonly { readonly a: string; readonly b: string; readonly cost: number }[];
   readonly rounds: number;
   readonly settled: boolean;
   readonly circle: string | null;
@@ -243,12 +245,13 @@ function together(all: readonly { line: Spot[]; metres: number }[]): Grass[] {
   return out.sort((a, b) => b.walks * b.metres - a.walks * a.metres);
 }
 
-interface Look { readonly runs: readonly Traced[]; readonly stretches: readonly Stretch[]; readonly grass: Grass[]; readonly small: number; readonly grassMetres: number; readonly round: number; readonly walked: number; readonly off: number; readonly lost: readonly string[] }
+interface Look { readonly runs: readonly Traced[]; readonly stretches: readonly Stretch[]; readonly grass: Grass[]; readonly small: number; readonly grassMetres: number; readonly round: number; readonly walked: number; readonly off: number; readonly pairs: Result['pairs']; readonly lost: readonly string[] }
 export function look(view: WalkView, places: readonly Place[], floors: (x: number, z: number) => boolean): Look {
   const grid = playerGrid(view, WALKER_PRICES);
   const runs: Traced[] = [];
   const lost: string[] = [];
   let ratio = 0;
+  const pairs: { a: string; b: string; cost: number }[] = [];
   let walked = 0;
   let off = 0;
   for (let i = 0; i < places.length; i += 1) for (let j = i + 1; j < places.length; j += 1) {
@@ -256,13 +259,14 @@ export function look(view: WalkView, places: readonly Place[], floors: (x: numbe
     const run = walk(view, grid, a.x, a.z, b.x, b.z);
     if (!run.reachedGoal) { lost.push(`${a.id} to ${b.id}`); continue; }
     runs.push(run);
+    pairs.push({ a: a.id, b: b.id, cost: run.length + (WALKER_PRICES.grass - 1) * (run.length - run.paved) });
     walked += run.length;
     off += run.length - run.paved;
     ratio += run.length / far([a.x, a.z], [b.x, b.z]);
   }
   // A station's platform is a floor she walks on, and no grass.
   const pieces = runs.flatMap(grassOf).filter((g) => g.line.filter(([x, z]) => floors(x, z)).length < g.line.length / 2);
-  return { runs, stretches: stretchesOf(PATH_GRAPH.edges, new Set(), runs, true), grass: together(pieces.filter((g) => g.metres >= CORNER_CUT)), small: pieces.filter((g) => g.metres < CORNER_CUT).length, grassMetres: pieces.reduce((n, g) => n + g.metres, 0), round: ratio / runs.length, walked, off, lost };
+  return { runs, stretches: stretchesOf(PATH_GRAPH.edges, new Set(), runs, true), grass: together(pieces.filter((g) => g.metres >= CORNER_CUT)), small: pieces.filter((g) => g.metres < CORNER_CUT).length, grassMetres: pieces.reduce((n, g) => n + g.metres, 0), round: ratio / runs.length, walked, off, pairs, lost };
 }
 
 const platformOf = (view: WalkView): ((x: number, z: number) => boolean) => {
@@ -285,5 +289,5 @@ export function countOn(view: WalkView, base: Base, edges: readonly PathEdge[], 
     const edge = fitted([end(g.line[0]!), ...straightened(g.line, 0.5).slice(1, -1), end(g.line[g.line.length - 1]!)], solids);
     g.why = g.walks < threshold ? `${g.walks} walks: a path pays from about ${threshold.toFixed(1)}` : typeof edge === 'string' ? edge : 'there is room, but what it would save is less than it costs, or a path near it does';
   }
-  return { edges, stretches: now.stretches, grass: now.grass, metres: now.stretches.reduce((m, s) => m + s.own, 0), grassMetres: now.grassMetres, round: now.round, walked: now.walked, off: now.off, walks: now.runs.length, rounds: 0, settled: true, circle: null, lost: now.lost };
+  return { edges, stretches: now.stretches, grass: now.grass, metres: now.stretches.reduce((m, s) => m + s.own, 0), grassMetres: now.grassMetres, round: now.round, walked: now.walked, off: now.off, walks: now.runs.length, pairs: now.pairs, rounds: 0, settled: true, circle: null, lost: now.lost };
 }

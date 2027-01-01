@@ -2,22 +2,23 @@
  * **Writes the maps of the paths the heat makes, as json**, for the page that
  * shows them (`lib/pathHeat.mts`). Writes nothing in the park.
  *
- *   node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/path-maps.mts <out folder> base before A=10:12 B-10=10:12 …
+ *   node --no-warnings --import ./scripts/ts-extension-resolver-register.mjs scripts/path-maps.mts <out folder> base before A=5:2.5:40 B-5=5:2.5:40 …
  *
- * `name=pathCost:pull`: a name that starts with A starts from today's paths, any other from bare grass.
+ * `name=pathCost:diagonalCost:pull[:seconds]`: a name that starts with A starts from today's paths, any other from bare grass.
  */
 import './headless-canvas.mjs';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import type { Collider } from '@dimforge/rapier3d-compat';
 import { buildHeadlessPark } from './park-harness.mts';
 import { floorViewOf } from './lib/floorUnderfoot.mts';
-import { baseOf, lineOf, nearestOn, placesOf, type Spot } from './lib/pathRefine.mts';
+import { baseOf, lengthOf, lineOf, nearestOn, placesOf, type Spot } from './lib/pathRefine.mts';
 import { NAMES, parkMap } from './lib/pathMap.mts';
 import { along, clearAway, countOn, fitted, solidsOf, type Result } from './lib/pathRule.mts';
 import { coarse, crossingsOf, groundOf, hotLines, settle } from './lib/pathHeat.mts';
-import { Costing, GRASS, SPEED, improve, netOf, netOfPaths, pathsOf, paysAt, type Scored } from './lib/pathCost.mts';
+import { Costing, GRASS, SPEED, improve, netOf, slant, netOfPaths, pathsOf, paysAt, type Scored } from './lib/pathCost.mts';
+import { Scorer, along2, anneal, candidates, lowerBound, netFrom, smallCase, tidyLine } from './lib/pathNetwork.mts';
 import { layOnly } from './lib/pathRule.mts';
 import { asItStands, dress, offPaving, savedDressing } from './lib/pathDressing.mts';
 import { parkFilePath } from './lib/checked-in-parks.mjs';
@@ -68,13 +69,34 @@ const takenUp = (now: readonly (readonly Spot[])[]): { line: Spot[]; width: numb
   return removed;
 };
 /** What the paths cost in all at each of the five prices, by the park's own walkers. */
-const PRICES = (process.env.PRICES ?? '2,5,10,20,40').split(',').map(Number);
-const costAt = (made: Result, pathCost: number): number => pathCost * made.metres + (made.walked + (GRASS - 1) * made.off) / SPEED;
-const costs = (made: Result & { pathCost?: number }): object => {
-  const own = made.pathCost;
-  return { ...(own === undefined ? {} : { pathCost: own, cost: costAt(made, own) }), costAt: Object.fromEntries(PRICES.map((p) => [p, Math.round(costAt(made, p))])) };
+const PRICES = (process.env.PRICES ?? '0.5,2,5,12,30').split(',').map(Number);
+/** Today's ways over the railway: kept as they run, and not charged for it. */
+const over = crossingsOf(world, today, places).map((c) => lineOf(c.route));
+/** A path's metres, as they are paid for; and those more than 10 degrees off x and z. */
+const charge = (made: Result, diagonalCost: number): { paid: number; diagonal: number } => {
+  let paid = 0;
+  let diagonal = 0;
+  for (const s of made.stretches) {
+    const long = lengthOf(s.line) || 1;
+    for (let i = 1; i < s.line.length; i += 1) {
+      const [a, b] = [s.line[i - 1]!, s.line[i]!];
+      const d = (Math.hypot(a[0] - b[0], a[1] - b[1]) * s.own) / long; // flat-ok: a map
+      const free = nearestOn(over, a).off < 1.2;
+      const off = (Math.min(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) / (Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) || 1));
+      paid += d * (free ? 1 : slant(a, b, diagonalCost));
+      if (!free && off > Math.tan(Math.PI / 18)) diagonal += d;
+    }
+  }
+  return { paid, diagonal };
 };
-const report = (name: string, params: unknown, made: Result & { pathCost?: number }, more: object = {}): void => {
+const costAt = (made: Result, pathCost: number, diagonalCost: number): number => pathCost * charge(made, diagonalCost).paid + (made.walked + (GRASS - 1) * made.off) / SPEED;
+type Priced = Result & { gap?: number; pathCost?: number; diagonalCost?: number };
+const DIAGONALS = (process.env.DIAGONALS ?? '1,2.5,5').split(',').map(Number);
+const costs = (made: Priced): object => {
+  const own = made.pathCost;
+  return { ...(made.gap === undefined ? {} : { gap: made.gap }), ...(own === undefined ? {} : { pathCost: own, cost: costAt(made, own, made.diagonalCost!) }), diagonalMetres: charge(made, 1).diagonal, costAt: Object.fromEntries(DIAGONALS.flatMap((d) => PRICES.map((p) => [`${p}:${d}`, Math.round(costAt(made, p, d))]))) };
+};
+const report = (name: string, params: unknown, made: Priced, more: object = {}): void => {
   const old = todays.map((t) => t.line);
   const paths = made.stretches.filter((s) => s.own > 0.3).map((s) => {
     const kept = s.line.filter((p) => nearestOn(old, p).off < 0.9).length > s.line.length / 2;
@@ -105,30 +127,50 @@ if (wanted.includes('before-bare')) { bare(); report('before-bare', {}, countOn(
 for (const want of wanted) {
   const [name = '', how] = want.split('=');
   if (how) {
-    const [pathCost, pull, time] = how.split(':').map(Number) as [number, number, number?];
+    const [pathCost, diagonalCost, pull, time] = how.split(':').map(Number) as [number, number, number, number?];
     const fromToday = name.startsWith('A');
     bare();
-    const crossings = crossingsOf(world, today);
+    const crossings = crossingsOf(world, today, places);
     layOnly(base, fromToday ? today : []);
-    const ground = groundOf(view, places, solids);
+    const ground = groundOf(view, places, solids, todays.map((t) => t.line));
     console.log(`${ground.cell.length} squares to stand on, ${crossings.length} railway crossings, a path pays from ${paysAt(pathCost).toFixed(1)} walks`);
-    const heat = settle(ground, pull, console.log);
-    const costing = new Costing(ground, places, crossings, pathCost);
+    const heat = settle(ground, pull, diagonalCost, console.log);
+    const costing = new Costing(ground, places, crossings, pathCost, diagonalCost);
     const todayNet = netOfPaths(costing, today, console.log);
-    console.log(`today's paths by this reckoning: ${costing.score(todayNet).total.toFixed(0)}`);
+    console.log(`today's paths by this reckoning: ${costing.score(todayNet).total.toFixed(0)}, ${costing.score(todayNet).wedges} wedges`);
     const hot = netOf(costing, [...hotLines(ground, heat.last, paysAt(pathCost), fromToday ? today : [], places), ...crossings.map((c) => lineOf(c.route)).map((l) => [l[0]!, l[l.length - 1]!])], false, 2.5, console.log);
     console.log(`the heat alone: ${costing.score(hot).total.toFixed(0)}, ${costing.score(hot).metres.toFixed(0)} m`);
-    const made = improve(costing, fromToday ? todayNet : hot, time ?? 400, console.log);
+    // Lines worth thinking about, the same for every set: the heat's at several cuts, today's paths, and what the older search found.
+    const found = readdirSync(out).filter((f) => /^\.seed-.*\.worn$/.test(f)).sort().flatMap((f) => (JSON.parse(readFileSync(join(out, f), 'utf8')) as { edges: PathEdge[] }).edges.map((e) => e.route.points.map(([x, z]): Spot => [x, z])));
+    const heats = [...hotLines(ground, heat.last, 6, [], places), ...hotLines(ground, heat.last, 20, [], places), ...hotLines(ground, heat.first, 25, [], places)].filter((l) => lengthOf(l) > 8).map((l) => tidyLine(l));
+    const graph = candidates(costing, [...heats, ...todays.map((t) => tidyLine(t.line)), ...found], console.log);
+    if (process.env.SMALL) smallCase(graph, pathCost, console.log);
+    const scorer = new Scorer(graph, pathCost);
+    const tries = (time ?? 60) * 1000;
+    const E = graph.a.length;
+    const starts: [string, Uint8Array][] = [['nothing', new Uint8Array(E)], ['everything', new Uint8Array(E).fill(1)], ['the heat', along2(graph, hotLines(ground, heat.last, paysAt(pathCost), [], places), 2)], ["today's paths", along2(graph, todays.map((t) => t.line), 0.8)]];
+    const began = performance.now();
+    const ends = starts.map(([from, set], i) => anneal(scorer, from, set, 101 + i, tries, console.log));
+    const perSecond = (scorer.scores / (performance.now() - began)) * 1000;
+    const chosen = ends.reduce((p, q) => (q.rank < p.rank ? q : p));
+    const spread = (Math.max(...ends.map((e) => e.total)) / chosen.total - 1) * 100;
+    console.log(`${scorer.scores} scores, ${perSecond.toFixed(0)} a second; the starts end within ${spread.toFixed(2)}% of each other`);
+    const t0 = performance.now();
+    const bound = lowerBound(graph, pathCost, chosen.paved, chosen.total, Number(process.env.BOUND ?? 600), console.log);
+    const gap = (chosen.total / bound - 1) * 100;
+    console.log(`no choice of these can be under ${bound.toFixed(0)}: ${chosen.total.toFixed(0)} is within ${gap.toFixed(1)}% of the best (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+    // Tidied: knots moved and lined up, each change kept only if the total drops.
+    const made = improve(costing, netFrom(costing, graph, chosen.paved), Number(process.env.TIDY ?? 240), console.log);
     const width = (line: readonly Spot[]): number => { const e = fitted(line, solids); return typeof e === 'string' ? 2 : e.route.width; };
     const edges = pathsOf(costing, made.best.net, width);
     const scored: Scored = made.best;
-    writeFileSync(join(out, `.${name}.worn`), JSON.stringify({ edges, pathCost, pull, done: made.done, tried: made.tried, reckoned: scored.total, heatSettled: heat.settled, heatRounds: heat.times, secondsARound: heat.seconds, first: coarse(heat.first), last: coarse(heat.last) }));
+    writeFileSync(join(out, `.${name}.worn`), JSON.stringify({ edges, pathCost, diagonalCost, pull, candidates: E, perSecond: Math.round(perSecond), ends: ends.map((e) => ({ from: e.name, total: e.total })), spread, bound, gap, graphTotal: chosen.total, done: made.done, tried: made.tried, reckoned: scored.total, pairs: Object.fromEntries(places.flatMap((p, i) => places.slice(i + 1).map((q, j) => [`${p.id}|${q.id}`, scored.dist[i * scored.points.length + i + 1 + j]]))), heatSettled: heat.settled, heatRounds: heat.times, secondsARound: heat.seconds, first: coarse(heat.first), last: coarse(heat.last) }));
     // Counted in the park with its dressing back.
     execFileSync(process.execPath, [...process.execArgv, process.argv[1]!, out, `count:${name}`], { stdio: 'inherit' });
   }
   if (name.startsWith('count:')) {
     const of = name.slice(6);
-    const worn = JSON.parse(readFileSync(join(out, `.${of}.worn`), 'utf8')) as { edges: PathEdge[]; pathCost: number; pull: number; done: boolean; tried: number; reckoned: number; first: object; last: object; heatRounds: number; heatSettled: boolean };
+    const worn = JSON.parse(readFileSync(join(out, `.${of}.worn`), 'utf8')) as { edges: PathEdge[]; pathCost: number; diagonalCost: number; pull: number; candidates: number; perSecond: number; ends: object[]; spread: number; bound: number; gap: number; graphTotal: number; done: boolean; tried: number; reckoned: number; first: object; last: object; heatRounds: number; heatSettled: boolean };
     const off = offPaving(saved);
     layOnly(base, worn.edges);
     const dressing = dress(world, saved, off, worn.edges, takenUp(worn.edges.map((e) => lineOf(e.route))).map((r) => r.line), places);
@@ -136,7 +178,15 @@ for (const want of wanted) {
     for (const d of dressing) sum.set(`${d.kind} ${d.state}`, (sum.get(`${d.kind} ${d.state}`) ?? 0) + 1);
     console.log([...sum].map(([k, n]) => `${n} ${k}`).join(', '));
     const made = countOn(view, base, worn.edges, places, solids, paysAt(worn.pathCost));
-    report(of, { start: of.startsWith('A') ? "today's paths" : 'nothing', pathCost: worn.pathCost, timeCost: 1, grassCountsAs: GRASS, pull: worn.pull, heatRounds: worn.heatRounds, heatSettled: worn.heatSettled }, { ...made, pathCost: worn.pathCost, rounds: worn.tried, settled: worn.done }, { dressing, heat: { first: worn.first, last: worn.last } });
+    if (process.env.PAIRS) {
+      const of2 = (worn as unknown as { pairs: Record<string, number> }).pairs;
+      const off2 = made.pairs.map((p) => ({ ...p, graph: of2[`${p.a}|${p.b}`]! })).sort((p, q) => q.graph - q.cost - (p.graph - p.cost));
+      const all = off2.reduce((n, p) => n + p.graph - p.cost, 0);
+      console.log(`the graph says ${(all / off2.length).toFixed(1)} m more a walk`);
+      for (const p of places) { const mine = off2.filter((q) => q.a === p.id || q.b === p.id); console.log(`  ${p.id}: ${(mine.reduce((n, q) => n + q.graph - q.cost, 0) / mine.length).toFixed(1)}`); }
+      for (const p of [...off2.slice(0, 12), ...off2.slice(-4)]) console.log(`  ${p.a} to ${p.b}: graph ${p.graph.toFixed(0)}, walked ${p.cost.toFixed(0)}`);
+    }
+    report(of, { start: of.startsWith('A') ? "today's paths" : 'nothing', pathCost: worn.pathCost, diagonalCost: worn.diagonalCost, timeCost: 1, grassCountsAs: GRASS, pull: worn.pull, heatRounds: worn.heatRounds, heatSettled: worn.heatSettled, candidates: worn.candidates, starts: worn.ends, spread: worn.spread, bound: worn.bound, graphTotal: worn.graphTotal, reckoned: worn.reckoned }, { ...made, pathCost: worn.pathCost, diagonalCost: worn.diagonalCost, gap: worn.gap, rounds: worn.tried, settled: worn.done }, { dressing, heat: { first: worn.first, last: worn.last } });
   }
 }
 process.exit(0);
