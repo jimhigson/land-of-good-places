@@ -136,6 +136,11 @@ beforeAll(async () => {
   };
 }, 120_000);
 
+/** Takes a player's body out of the physics' reckoning: the control for "solid to each other". */
+function ghost(session: PlayerSession): void {
+  (session.player as unknown as { body: { collider: { setCollisionGroups(groups: number): void } } }).body.collider.setCollisionGroups(0);
+}
+
 const flat = (a: { x: number; z: number }, b: { x: number; z: number }): number => Math.hypot(a.x - b.x, a.z - b.z);
 
 describe('two player sessions', () => {
@@ -195,19 +200,23 @@ describe('two player sessions', () => {
     rig.run(30);
     const gap = flat(one, two);
     expect(gap, 'control: they start apart').toBeGreaterThan(1);
+    if (process.env['LGP_TEST_GHOST']) ghost(rig.second!);
+    const twoAt = two.clone();
     // Player two is put down along player one's camera's right: push player
-    // one straight at her. She is stopped or slides round, never through.
+    // one straight at her for three seconds, far longer than the walk to her.
+    const towards = rig.first.camera.right;
     rig.hands[0]!.move(1, 0);
     let closest = Infinity;
-    let met = false;
     for (let i = 0; i < 180; i += 1) {
       rig.run(1);
       closest = Math.min(closest, flat(one, two));
-      if (flat(one, two) < playerRadius * 2 + 0.2) met = true;
     }
     rig.hands[0]!.rest();
-    expect(met, 'control: player one reached her').toBe(true);
+    const past = (one.x - twoAt.x) * towards.x + (one.z - twoAt.z) * towards.z;
+    expect(closest, 'control: player one reached her').toBeLessThan(playerRadius * 2 + 0.2);
     expect(closest, 'their bodies never overlap').toBeGreaterThan(playerRadius * 2 - 0.02);
+    expect(past, 'player one is stopped by her, and does not come out the other side').toBeLessThan(0);
+    expect(flat(two, twoAt), 'and player two stands her ground').toBeLessThan(0.1);
   });
 
   it('nothing speeds up for a tapped journey while there are two', () => {
