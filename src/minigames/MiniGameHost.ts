@@ -470,7 +470,7 @@ export class MiniGameHost {
         // as the player also quits, say) must not fire two exits.
         if (!this.pendingResult) this.pendingResult = result;
       },
-      ...(this.place && { store: this.place.store(), buttons: this.place.buttons(), hands: this.place.hands() }),
+      ...(this.place && { store: this.place.store(), buttons: this.place.buttons(), hands: this.place.hands(), hint: this.place.hint }),
     });
     game.resize(this.size.width, this.size.height);
 

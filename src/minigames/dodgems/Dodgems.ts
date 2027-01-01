@@ -36,6 +36,7 @@ import {
   TREE_RADIUS,
   WALL_BOUNCE,
 } from './layout';
+import { BACK_TO_THE_PARK, hintWords } from '../hintWords';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
 import { notToon } from '../../art/style/notToon';
 
@@ -913,11 +914,15 @@ class Dodgems implements MiniGame {
     }
     if (this.rideTime > 2.5) {
       this.taughtSteering = true;
-      const touch = this.context?.touch ?? false;
       // Says what the controls now actually do: a direction is a place to go,
       // not a wheel to turn (the CONTROL RULE — see `driveCars`).
       this.hud?.setHint(
-        touch ? 'Slide your thumb where you want to go!' : 'Press an arrow to go that way!',
+        hintWords(this.context, {
+          touch: 'Slide your thumb where you want to go!',
+          keyboard: 'Press an arrow to go that way!',
+          gamepad: 'Push the stick where you want to go!',
+          mouse: 'Hold and drag where you want to go!',
+        }),
       );
       this.hintLeft = HINT_SECONDS;
     }
@@ -932,11 +937,10 @@ class Dodgems implements MiniGame {
     this.hud?.setTime(0);
     this.throwConfetti();
 
-    const touch = this.context?.touch ?? false;
     this.hud?.showResult(
       resultTitle(this.treeBonks, this.bumps),
       `${this.bumps} bump${this.bumps === 1 ? '' : 's'} · ${this.treeBonks} tree bonk${this.treeBonks === 1 ? '' : 's'}`,
-      touch ? 'Tap to go back to the park' : 'Press Space to go back to the park',
+      hintWords(this.context, BACK_TO_THE_PARK),
     );
   }
 

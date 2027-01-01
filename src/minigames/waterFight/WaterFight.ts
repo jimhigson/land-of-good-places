@@ -35,6 +35,7 @@ import { createPortraitRow, type PortraitFighterInfo, type WaterFightPortraits }
 import { RAINBOW_SCREEN_TOP, createRainbow, type Rainbow } from './rainbow';
 import { bestSplashPoints, recordSplashPoints } from './score';
 import { createWaterSystem, type WaterSystem } from './water';
+import { BACK_TO_THE_PARK, hintWords } from '../hintWords';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
 import { notToon } from '../../art/style/notToon';
 
@@ -354,9 +355,13 @@ class WaterFight implements MiniGame {
     this.hud.setPoints(0);
     this.hud.setTime(ROUND_SECONDS);
     this.hud.setHint(
-      context.touch
-        ? 'Tap a friend to squirt · hold for a BIG soak · tap the grass to walk'
-        : 'WASD or arrows to walk · hold Space to squirt the nearest friend',
+      hintWords(context, {
+        touch: 'Tap a friend to squirt · hold for a BIG soak · tap the grass to walk',
+        keyboard: 'WASD or arrows to walk · hold Space to squirt the nearest friend',
+        // A controller has the one button and no walk here (`controls.ts`): only what it does is said.
+        gamepad: 'Hold A to squirt the nearest friend',
+        mouse: 'Click a friend to squirt · hold for a BIG soak · click the grass to walk',
+      }),
     );
 
     this.applyCamera();
@@ -943,13 +948,8 @@ class WaterFight implements MiniGame {
     this.hud?.setBest(record.best);
     this.throwConfetti(record.isNewBest ? 70 : 34);
 
-    const touch = this.context?.touch ?? false;
     this.hud?.setCount(null);
-    this.hud?.showResult(
-      record.isNewBest ? 'NEW BEST!' : 'What a splash!',
-      `${this.points} splash points`,
-      touch ? 'Tap to go back to the park' : 'Press Space to go back to the park',
-    );
+    this.hud?.showResult(record.isNewBest ? 'NEW BEST!' : 'What a splash!', `${this.points} splash points`, hintWords(this.context, BACK_TO_THE_PARK));
   }
 
   private throwConfetti(count: number): void {

@@ -12,6 +12,7 @@ import type { IconName } from '../core/icons';
 import type { PlayerHands } from '../core/input/heldStick';
 import type { Screens } from '../core/input/Screens';
 import type { CharacterStore } from '../state/store';
+import type { HintDevice } from '../ui/useKey';
 
 /**
  * The mini-game contract.
@@ -117,6 +118,12 @@ export interface MiniGameContext {
    * whatever does (`core/input/heldStick.ts`). Not given with one player.
    */
   readonly hands?: PlayerHands;
+  /**
+   * **Which buttons her hints name**, with two players, asked when a hint is
+   * put up: her keyboard's, her controller's, or none for a mouse
+   * (`minigames/hintWords.ts`). Not given with one player.
+   */
+  hint?(): HintDevice;
 }
 
 export interface MiniGame {
