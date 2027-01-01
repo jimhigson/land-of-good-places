@@ -18,19 +18,21 @@ export interface HoverDeps {
   steering(): boolean;
   /** What her picture is drawn through: while it has not moved and the mouse has not, the answer is asked less often. */
   view(): { readonly matrixWorld: Matrix4 };
+  /** The real clock, milliseconds. `performance.now` unless a test keeps its own. */
+  now?(): number;
 }
 
 /**
- * **How often the question is asked**, in frames. Finding the ground under
- * the mouse is the dear part: the tap's own pick, a march down the ray from a
- * camera some 90 m up, 0.44 ms on the M4 this was built on. So not every
- * frame: every {@link ASK_EVERY}th while the mouse or the picture is moving
- * (30 times a second at 120 frames, 0.11 ms a frame on average), and every
- * {@link ASK_EVERY_STILL}th while both are still, when only the park itself
- * can have changed the answer.
+ * **How often the question is asked**, in milliseconds of the real clock.
+ * Finding the ground under the mouse is the dear part: the tap's own pick, a
+ * march down the ray from a camera some 90 m up, 0.44 ms on the M4 this was
+ * built on. So not every frame: every {@link ASK_EVERY_MS} while the mouse or
+ * the picture is moving (30 times a second whatever the screen's rate: 0.11 ms
+ * a frame on average at 120 frames), and every {@link ASK_STILL_MS} while both
+ * are still, when only the park itself can have changed the answer.
  */
-export const ASK_EVERY = 4;
-export const ASK_EVERY_STILL = 30;
+export const ASK_EVERY_MS = 33;
+export const ASK_STILL_MS = 240;
 
 /**
  * **What the mouse says before it is clicked**: the cursor for what a click
@@ -40,7 +42,7 @@ export const ASK_EVERY_STILL = 30;
  * In the frame and never on a mouse event: an event only leaves the place
  * ({@link hover}). The answer can change with the mouse still, as she walks
  * and the picture moves under it, so it is asked again and again while the
- * mouse is pointing at the park ({@link ASK_EVERY}), through the same
+ * mouse is pointing at the park ({@link ASK_EVERY_MS}), through the same
  * {@link resolveClick} the click itself goes through. Nothing is allocated
  * in asking, and the cursor is written only when it changes (`MouseCursor`).
  *
@@ -89,11 +91,11 @@ export class HoverIntent implements GameSystem {
     }
     const { matrixWorld } = deps.view();
     const moved = this.moved || !this.askedFrom.equals(matrixWorld);
-    this.waited += 1;
+    const now = deps.now ? deps.now() : performance.now();
     // At once when the mouse comes onto the park; after that, every so often.
-    if (!this.live || this.waited >= (moved ? ASK_EVERY : ASK_EVERY_STILL)) {
+    if (!this.live || now - this.askedAt >= (moved ? ASK_EVERY_MS : ASK_STILL_MS)) {
       this.live = true;
-      this.waited = 0;
+      this.askedAt = now;
       this.moved = false;
       this.askedFrom.copy(matrixWorld);
       const intent = resolveClick(deps.clicks, point, true, this.intent);
@@ -104,7 +106,7 @@ export class HoverIntent implements GameSystem {
     else marker.update(dt, elapsed, true);
   }
   private moved = false;
-  private waited = 0;
+  private askedAt = 0;
   private readonly askedFrom = new Matrix4();
 
   dispose(): void {

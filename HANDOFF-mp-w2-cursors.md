@@ -97,9 +97,9 @@ one resolve is **0.44 ms**, of which 0.43 ms is the tap's own ground pick
 (a march down the ray from the camera, about 90 m). The rest: the zone is the
 frame's existing pick (0), pets 0.0007 ms, doors and the slide under 0.0001.
 A mouse event costs nothing: it stores two numbers. In the frame it is asked
-every 4th frame while the mouse or the camera moves (0.11 ms a frame on
-average at 120, in single 0.44 ms frames) and every 30th while both are
-still. Nothing while the mouse is off the park, and never for touch or a pad.
+every 33 ms of the real clock while the mouse or the camera moves (30 times
+a second at any frame rate: 0.11 ms a frame on average at 120, in single
+0.44 ms frames) and every 240 ms while both are still. Nothing while the mouse is off the park, and never for touch or a pad.
 No allocation in asking, but for the doorway steering's small object when the
 mouse is in a room's way out, and the slide's vector on the castle roof.
 

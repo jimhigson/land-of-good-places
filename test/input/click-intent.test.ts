@@ -14,7 +14,7 @@ import {
   type CursorKind,
 } from '../../src/game/pointer/clickIntent';
 import { CURSOR_PX, CURSORS, cursorCss, cursorHotSpot, cursorSvg, DRAWN_CURSORS, MouseCursor } from '../../src/game/pointer/cursors';
-import { ASK_EVERY, ASK_EVERY_STILL, HoverIntent } from '../../src/game/pointer/HoverIntent';
+import { ASK_EVERY_MS, ASK_STILL_MS, HoverIntent } from '../../src/game/pointer/HoverIntent';
 import type { InteractZone, ZoneAction } from '../../src/world/interact';
 import type { PortalBand } from '../../src/world/tapSpacing';
 
@@ -429,10 +429,13 @@ describe('the hover', () => {
     const cursor = new MouseCursor({ dataset: {} });
     const view = new Matrix4();
     const state = { idle: false, steering: false };
-    const hover = new HoverIntent({ clicks: park.deps, cursor, idle: () => state.idle, steering: () => state.steering, view: () => ({ matrixWorld: view }) });
+    let frame = 0;
+    // The real clock, at 120 frames a second whatever the park's own clock is doing.
+    const hover = new HoverIntent({ clicks: park.deps, cursor, idle: () => state.idle, steering: () => state.steering, view: () => ({ matrixWorld: view }), now: () => (frame * 1000) / 120 });
     let elapsed = 0;
     const frames = (count: number, dt = 1 / 120): void => {
-      for (let frame = 0; frame < count; frame += 1) {
+      for (let each = 0; each < count; each += 1) {
+        frame += 1;
         elapsed += dt;
         hover.update({ dt, elapsed } as never);
       }
@@ -457,23 +460,25 @@ describe('the hover', () => {
     hover.hover({ owner: 0, ndcX: 0, ndcY: 0 });
     frames(1);
     expect(park.picks).toBe(1);
-    // Mouse and picture both still.
-    frames(ASK_EVERY_STILL * 4);
+    // Mouse and picture both still, for a second: four times more.
+    expect(ASK_STILL_MS).toBe(240);
+    frames(120);
     expect(park.picks).toBe(5);
-    // The mouse moving every frame.
     park.picks = 0;
-    for (let frame = 0; frame < ASK_EVERY * 10; frame += 1) {
-      hover.hover({ owner: 0, ndcX: frame / 1000, ndcY: 0 });
+    // The mouse moving every frame, for a second: thirty times.
+    expect(ASK_EVERY_MS).toBe(33);
+    for (let each = 0; each < 120; each += 1) {
+      hover.hover({ owner: 0, ndcX: each / 1000, ndcY: 0 });
       frames(1);
     }
-    expect(park.picks).toBe(10);
+    expect(park.picks).toBe(30);
     // Her picture moving every frame, the mouse still.
     park.picks = 0;
-    for (let frame = 0; frame < ASK_EVERY * 10; frame += 1) {
-      view.elements[12] = frame;
+    for (let each = 0; each < 120; each += 1) {
+      view.elements[12] = each;
       frames(1);
     }
-    expect(park.picks).toBe(10);
+    expect(park.picks).toBe(30);
   });
 
   it('the cursor follows what the mouse is on, and the spot is only for a walk', () => {
@@ -482,7 +487,7 @@ describe('the hover', () => {
     frames(1);
     park.thing = zone('grownUp', 'Ask them along');
     hover.hover({ owner: 0, ndcX: 0.1, ndcY: 0 });
-    frames(ASK_EVERY);
+    frames(4);
     expect(cursor.kind).toBe('talk');
     frames(240);
     expect(hover.group.visible).toBe(false);
@@ -494,7 +499,7 @@ describe('the hover', () => {
     frames(1);
     state.idle = true; // as `Selection` is once it has been told the mouse is not on her park
     hover.hover({ owner: 0, ndcX: 1.5, ndcY: 0 });
-    frames(ASK_EVERY);
+    frames(4);
     expect(cursor.kind).toBe('none');
     expect(hover.intent.does).toBe('otherView');
     frames(240);
