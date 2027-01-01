@@ -2,7 +2,7 @@ import { Matrix4, Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { TapPoint } from '../../src/core/input/PointerControls';
 import type { TapDestination } from '../../src/entities/TapNavigator';
-import { doorEntered, doorPointedAt, doorWalk, DOOR_HEIGHT, DOOR_PAST, type ClickDoor } from '../../src/game/pointer/clickDoors';
+import { doorEntered, doorPointedAt, doorWalk, DOOR_HEIGHT, DOOR_SLACK, type ClickDoor } from '../../src/game/pointer/clickDoors';
 import {
   cursorForZone,
   newClickIntent,
@@ -155,8 +155,8 @@ const CASES: readonly Case[] = [
   { what: 'open ground', set: () => {}, does: 'walk', cursor: 'walk', spot: true, did: ['click nothing', 'tap'] },
   { what: 'the sky, or a roof she cannot reach', set: (park) => (park.ground = null), does: 'nothing', cursor: 'none', did: ['click nothing', 'tap'] },
   { what: 'somewhere to fly to', set: (park) => (park.ground = { x: 1, y: 9, z: 1, kind: 'fly' }), does: 'fly', cursor: 'walk', spot: true, did: ['click nothing', 'tap'] },
-  { what: 'ground in a doorway', set: (park) => (park.ground = { x: 20.4, y: 0, z: 0.3 }), does: 'door', cursor: 'door', did: ['click nothing', 'walk to 20,0,0.7'] },
-  { what: 'a door as it is drawn', set: aimAtDoor, does: 'door', cursor: 'door', did: ['click nothing', 'walk to 20,0,0.7'] },
+  { what: 'ground in a doorway', set: (park) => (park.ground = { x: 20.4, y: 0, z: 0.3 }), does: 'door', cursor: 'door', did: ['click nothing', `walk to 20,0,${DOOR_SLACK - 0.5}`] },
+  { what: 'a door as it is drawn', set: aimAtDoor, does: 'door', cursor: 'door', did: ['click nothing', `walk to 20,0,${DOOR_SLACK - 0.5}`] },
   { what: "the floor of a room's way out", set: (park) => (park.ground = { x: 600, y: 0, z: 627, through: true }), does: 'door', cursor: 'door', did: ['click nothing', 'tap'] },
   {
     what: 'the floor of a doorway indoors',
@@ -294,18 +294,21 @@ describe('a door', () => {
     expect(doorPointedAt([{ ...PARK_DOOR, outdoors: false }], new Ray(new Vector3(20, 11, -10), slope), Infinity)).toBeNull();
   });
 
-  it('she is walked past the far edge of its band, from whichever side she comes', () => {
+  it('she is walked far enough into its band that she cannot stop short of it, from whichever side she comes', () => {
     const at = new Vector3();
+    // A metre deep: what it lacks of an arrival's slack, past its middle.
     doorWalk(PARK_DOOR, 20, -10, at);
-    expect(at.toArray()).toEqual([20, 0, 0.5 + DOOR_PAST]);
+    expect(at.toArray()).toEqual([20, 0, DOOR_SLACK - 0.5]);
+    expect(at.z - DOOR_SLACK).toBeGreaterThanOrEqual(-0.5);
     doorWalk(PARK_DOOR, 23, 6, at);
-    expect(at.toArray()).toEqual([20, 0, -0.5 - DOOR_PAST]);
+    expect(at.toArray()).toEqual([20, 0, 0.5 - DOOR_SLACK]);
+    // A deep band: its middle, and no further.
+    doorWalk({ band: band(20, 0, { halfAlong: 1.35 }), floorY: 3 }, 20, -10, at);
+    expect(at.toArray()).toEqual([20, 3, 0]);
     // A band turned an eighth: along its own axis.
-    const turned = { band: band(0, 0, { yaw: Math.PI / 4 }), floorY: 2 };
-    doorWalk(turned, -5, -5, at);
-    expect(at.x).toBeCloseTo(0.7 * Math.SQRT1_2, 9);
-    expect(at.z).toBeCloseTo(0.7 * Math.SQRT1_2, 9);
-    expect(at.y).toBe(2);
+    doorWalk({ band: band(0, 0, { yaw: Math.PI / 4, halfAlong: 0.3 }), floorY: 2 }, -5, -5, at);
+    expect(at.x).toBeCloseTo((DOOR_SLACK - 0.3) * Math.SQRT1_2, 9);
+    expect(at.z).toBeCloseTo((DOOR_SLACK - 0.3) * Math.SQRT1_2, 9);
   });
 
   it('a door hidden behind its own building is not pointed at, and one too far to walk to is not', () => {

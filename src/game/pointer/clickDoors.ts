@@ -1,4 +1,5 @@
 import type { Ray } from 'three';
+import { ARRIVE_RADIUS } from '../../entities/TapNavigator';
 import { bandContains, type PortalBand } from '../../world/tapSpacing';
 
 /**
@@ -29,25 +30,32 @@ export interface ClickDoor {
 export const DOOR_HEIGHT = 2.4;
 
 /**
- * How far past the far edge of a door's band she is walked, metres. A walk
- * ends anywhere within an arrival's slack of where it was sent
- * (`ARRIVE_RADIUS`, 0.55 m), and the Library's band is 0.64 m deep: sent to
- * its middle she stopped 3 cm short of it and stood at the door (seed 5,
- * 1 Jan 2027). Sent past its far edge, wherever she stops she has crossed it.
+ * How near the edge of a door's band she first reaches a walk must be sent,
+ * metres, to be sure of ending inside it: a walk ends anywhere within an
+ * arrival's slack of where it was sent (`ARRIVE_RADIUS`), and a little more.
  */
-export const DOOR_PAST = 0.2;
+export const DOOR_SLACK = ARRIVE_RADIUS + 0.15;
 
 /**
  * **Where she is walked to go in through `door`**, from (`fromX`, `fromZ`),
- * into `out`: on its middle line, {@link DOOR_PAST} beyond the edge of its
- * band that is further from her.
+ * into `out`: on its middle line, and far enough in that she cannot stop
+ * short of it ({@link DOOR_SLACK} from the edge she comes to first).
+ *
+ * For most doors that is the middle of the band. Two that settled it, both
+ * on seed 5, 1 Jan 2027:
+ * - The Library's band is 0.64 m deep. Sent to its middle she stopped 3 cm
+ *   short of it and stood at the door. So a thin band is walked on past its
+ *   middle, by what it lacks.
+ * - The castle's is 2.7 m deep, and the floor past its far edge is not hers
+ *   to walk to: sent there, her route ended 0.9 m short of the band. So a
+ *   deep band is never walked past its middle.
  */
 export function doorWalk(door: { readonly band: PortalBand; readonly floorY: number }, fromX: number, fromZ: number, out: { set(x: number, y: number, z: number): unknown }): void {
   const { band } = door;
   const sin = Math.sin(band.yaw);
   const cos = Math.cos(band.yaw);
   const ahead = (band.centreX - fromX) * sin + (band.centreZ - fromZ) * cos >= 0 ? 1 : -1;
-  const by = ahead * (band.halfAlong + DOOR_PAST);
+  const by = ahead * Math.max(0, DOOR_SLACK - band.halfAlong);
   out.set(band.centreX + sin * by, door.floorY, band.centreZ + cos * by);
 }
 
