@@ -223,7 +223,7 @@ Exit 0 at the last commit: `tsc --noEmit`, `typecheck:test`, `vitest run
 test/input test/ui test/setup test/multiplayer test/store test/entities` (91
 files, 925 tests), `check:cycle-tdz`, `check:hot-path-churn`,
 `check:ride-camera`, `check:station-move-up`, `check:fast-coaster`,
-`check:labels`. See "State" for `check:log-flume`. **Not run**: the full
+`check:labels`, `check:log-flume`. **Not run**: the full
 `check`, `check:exits` (and `check:exits-rides`), `check:hotel`,
 `test:procgen`, `check:solids` (its train clauses set `train.platformWait =
 null` and patch `lookout()` and `parade` by name: all three names are kept),
@@ -326,7 +326,5 @@ is not offered them; each still has `attachPlayer(player)` alone)
 - [x] The train, for both at once. Tests, watched.
 - [x] The Skyride, the big rides and the balloon, either child, one at a
   time. Tests, watched.
-- [ ] `check:log-flume`: started after the `ThrillRide` commit, still running
-  after 40 minutes on a loaded machine (every line so far `ok`). Run it again
-  before taking it as green.
+- [x] `check:log-flume`: exit 0, 44 `ok` lines (run at the `ThrillRide` commit, before the balloon's; it took about 35 minutes on a loaded machine).
 - [ ] Everything under "Not converted at all".
