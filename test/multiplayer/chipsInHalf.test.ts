@@ -113,8 +113,8 @@ describe("player one's chips, with a picture each", () => {
  * the bottom middle: two rows for the same platform were one row, in the
  * same place.
  *
- * Seen red with `home` left at 0.5 for both ("expected 640 to be close to
- * 960"), and with `beside` not looked at ("expected 'train-station-1' not to
+ * Seen red with `home` not looked at ("expected 640 to be close to
+ * 320"), and with `beside` not looked at ("expected 'train-station-1' not to
  * be 'train-station-1'").
  */
 describe('two children on one ride in one picture: a chip each', () => {

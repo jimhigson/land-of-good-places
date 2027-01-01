@@ -860,7 +860,8 @@ export class RailRace implements GameSystem {
    * race."* It stood at the foot while the walk lattice could not climb a
    * stair that doubles back; it can now (`NavGrid`'s sub-cell stand test).
    */
-  interactZones(): InteractZone[] {
+  interactZones(_by?: Actor): InteractZone[] {
+    // One child at a time: while it has one, it is offered to nobody.
     if (this.riding || this.phase !== 'waiting') return [];
     const { x, y, z } = this.platform;
     return [
