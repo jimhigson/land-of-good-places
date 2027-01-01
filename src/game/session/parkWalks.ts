@@ -8,6 +8,7 @@ import { terrainHeight } from '../../world/terrain';
 import type { World } from '../../world/World';
 import type { ScreenWipe } from '../../world/players';
 import type { PlayerSession } from './PlayerSession';
+import { SessionInvites } from './sessionInvites';
 
 /**
  * **What every child's tapped walks and line of pets know of the park**, for
@@ -57,5 +58,7 @@ export function seatInPark(session: PlayerSession, world: World, page: HTMLEleme
   session.screen.whole = whole;
   // A second child's pets: what of the park is every line's (`World.attachVisitorParade`). Player one's are introduced by `attachParade`.
   if (session.index > 0) world.attachVisitorParade(session.parade);
+  // …and her own scene for asking a pet to join her (`sessionInvites.ts`). Player one's is the game's.
+  if (session.index > 0) session.invites = new SessionInvites(session, world);
   return actor;
 }

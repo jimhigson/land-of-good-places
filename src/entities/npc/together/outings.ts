@@ -59,8 +59,8 @@ export interface OutingWorld {
   readonly waitsFor: number;
   /** Every outing now in the air, the longest up first. */
   readonly aloft: readonly Outing[];
-  /** The player's feet, if she is in the park. */
-  player(): Readonly<Vector3> | null;
+  /** The feet of the player in the park nearest `near` (player one, where none is given), if any is out there. */
+  player(near?: Readonly<Vector3>): Readonly<Vector3> | null;
   elsewhere(child: NpcCharacter): boolean;
   /** Too near to be worth going by air. */
   nearerOnFoot(from: Readonly<Vector3>, goal: { readonly x: number; readonly z: number }): boolean;
@@ -91,7 +91,7 @@ export interface OutingsOptions {
   readonly children: readonly Outgoer[];
   /** Everybody she might come down on. */
   readonly everybody: readonly NpcCharacter[];
-  player(): Readonly<Vector3> | null;
+  player(near?: Readonly<Vector3>): Readonly<Vector3> | null;
   elsewhere(child: NpcCharacter): boolean;
 }
 
@@ -124,8 +124,8 @@ export class Outings implements OutingWorld {
     this.rests = new Float32Array(options.children.length);
   }
 
-  player(): Readonly<Vector3> | null {
-    return this.options.player();
+  player(near?: Readonly<Vector3>): Readonly<Vector3> | null {
+    return this.options.player(near);
   }
 
   elsewhere(child: NpcCharacter): boolean {
@@ -137,7 +137,7 @@ export class Outings implements OutingWorld {
   }
 
   somebodyUnder(child: NpcCharacter, them: readonly NpcCharacter[]): boolean {
-    const her = this.player();
+    const her = this.player(child.position);
     if (her && under(child.position, her)) return true;
     for (const other of this.options.everybody) {
       if (other !== child && !them.includes(other) && under(child.position, other.position)) return true;

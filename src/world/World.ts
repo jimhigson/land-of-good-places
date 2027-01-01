@@ -1502,7 +1502,7 @@ export class World implements GameSystem {
       this.statueLights.update(eveningGlow, parkAt, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
       this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);
-      this.footprints.update(parkAt, players);
+      this.footprints.update(parkAt, players, this.otherParades);
       this.anchorPlots.update(context);
     } else if (!parkDrawn) {
       this.fountain.wade(context.dt);

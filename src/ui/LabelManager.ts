@@ -119,6 +119,14 @@ export interface LabelIdentity {
   /** The thing it is a label *for* — an interact zone's id where there is one. */
   item: string;
   readonly kind: LabelKind;
+  /**
+   * Whose it is, where each child playing has one of her own for the same
+   * item (her action chips: `game/hud/PlayerHalves.ts` says). Two labels of
+   * one item and one kind that are two children's both stand, in one picture
+   * of them both: each child needs her own chip over the snow they both stand
+   * on. Never set with one player.
+   */
+  owner?: number;
 }
 
 /** Everything the manager asks of a label. */
@@ -333,7 +341,8 @@ export class LabelManager {
     this.contenders.length = 0;
     for (const entry of entries) {
       if (!entry.wanted) continue;
-      if (this.itemBest.get(this.itemOf(entry)) === entry) this.contenders.push(entry);
+      const best = this.itemBest.get(this.itemOf(entry))!;
+      if (best === entry || this.eachHerOwn(entry, best)) this.contenders.push(entry);
       else entry.verdict = 'item';
     }
 
@@ -371,6 +380,13 @@ export class LabelManager {
   /** Rule 1's key: which item a label speaks for. */
   private itemOf(entry: Entry): string {
     return entry.label.identity.item;
+  }
+
+  /** Rule 1's one exception: the same kind of label for the same item, one each for two children (`LabelIdentity.owner`). */
+  private eachHerOwn(a: Entry, b: Entry): boolean {
+    const mine = a.label.identity.owner;
+    const hers = b.label.identity.owner;
+    return mine !== undefined && hers !== undefined && mine !== hers && this.rank(a) === this.rank(b);
   }
 
   /** Rule 2's order: the label's place in {@link LABEL_PRECEDENCE}. */

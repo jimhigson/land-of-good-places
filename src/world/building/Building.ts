@@ -132,7 +132,7 @@ const LIFT_WALK_IN = 0.5;
 const DOOR_LINE_HEIGHT = 2.6;
 import type { IsoCamera } from '../../core/IsoCamera';
 import { pressAction, type InteractZone } from '../interact';
-import type { Actor } from '../players';
+import type { Actor, ParkPlayers } from '../players';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { markMoving, markSolid, registerMarkedSolids } from './solidMarks';
 import { LANDING_DROP, slideLandingSpot } from '../slide/landing';
@@ -1405,7 +1405,7 @@ export class Building implements GameSystem, VisitorHost {
   }
 
   interactZones(by?: Actor): InteractZone[] {
-    return [...this.wildPets.interactZones(), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones(by)];
+    return [...this.wildPets.interactZones(by), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones(by)];
   }
 
   /**
@@ -1444,16 +1444,21 @@ export class Building implements GameSystem, VisitorHost {
         selectRank: -1,
         // Hers: it was made for her, and it is her leg that swings.
         everyone: true,
-        actions: () => pressAction('Kick balls', () => this.kickBalls(player), 'foot'),
+        actions: () => pressAction('Kick balls', (asker) => this.kickBalls(player, asker), 'foot'),
       },
     ];
   }
 
   /** Sends the balls in front of `player` flying, and swings her leg. Player one where nobody is named. */
-  private kickBalls(player: Player | null = this.player): void {
+  private kickBalls(player: Player | null = this.player, by?: Actor): void {
     if (!player || player.riding) return;
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
-    if (this.ballPit.kick(player.position, forward, true) > 0) player.kickBalls();
+    if (this.ballPit.kick(player.position, forward, true, by ?? null) > 0) player.kickBalls();
+  }
+
+  /** The park's list of players, for what in the castle serves every child: the ball pit runs, and is heard, for whichever is nearest. */
+  attachPlayers(players: ParkPlayers): void {
+    this.ballPit.players = players;
   }
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
@@ -1647,7 +1652,8 @@ export class Building implements GameSystem, VisitorHost {
     // the bridges, the terrain — read from the same solids her body stands on.
     player.groundSampler = (x, z, y) => this.groundNear(x, z, y);
     this.ballPit.attachPlayer(player);
-    this.ballPit.onEmptied = () => discoverSecret(BALL_PIT_SECRET);
+    // Hers who kicked the last of them out: into her own Cute-o-dex.
+    this.ballPit.onEmptied = (by) => discoverSecret(BALL_PIT_SECRET, by?.store);
     // **Chase, not first person** (Jim, 5 August 2026). Same shared camera,
     // mounted behind and above the seat, looking along the chute with only a
     // little look-around — the point of this view is watching *her* go down the

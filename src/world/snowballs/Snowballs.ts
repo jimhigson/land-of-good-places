@@ -17,6 +17,9 @@ import { CULLS_ITSELF } from '../cullSquares';
 import { terrainHeight } from '../terrain';
 import { eyeForFocus, isOutdoors, upFor } from '../up';
 import { playSnow } from './sound';
+import type { InteractZone } from '../interact';
+import { PerPlayer, type Actor, type ParkPlayers } from '../players';
+import { SnowPrompt } from '../SnowPrompt';
 
 /**
  * **Snowballs**: everything there is of them. The ones in hands, the ones in
@@ -101,9 +104,15 @@ class Person implements Thrower {
   /** Who the ball in her hand is for, and how far to one side of them it goes. */
   aimedAt: Person | null = null;
   wide = 0;
+  /** The child playing she is, in the park's list: null for a child of the crowd, and for player one before the list is handed over. */
+  actor: Actor | null = null;
 
   constructor(who: Player | NpcCharacter) {
     this.who = who;
+  }
+  /** A child playing, not one of the crowd. */
+  get plays(): boolean {
+    return !('avatar' in this.who);
   }
   get position(): Readonly<Vector3> {
     return this.who.position;
@@ -171,6 +180,11 @@ export class Snowballs implements CrowdSnowballs {
   private readonly byCollider = new Map<number, Person>();
   private readonly byFeet = new Map<Readonly<Vector3>, Person>();
   private her: Person | null = null;
+  /** Every child playing, by her place in the park's list: player one, {@link her}, first. */
+  private readonly hers: (Person | undefined)[] = [];
+  private players: ParkPlayers | null = null;
+  /** "Pick up snow" and "Throw" for each child after player one, whose own the game makes (`SnowPrompt`). */
+  private readonly prompts = new PerPlayer<SnowPrompt>((actor) => new SnowPrompt(() => actor.player, this, actor));
   private readonly rng = new Rng(0x5404ba11);
 
   private readonly flying: readonly Flying[] = Array.from({ length: MOST_IN_THE_AIR }, () => ({ live: false, by: null, age: 0, at: new Vector3(), going: new Vector3() }));
@@ -212,7 +226,39 @@ export class Snowballs implements CrowdSnowballs {
 
   attachPlayer(player: Player): void {
     this.her = new Person(player);
+    this.hers[0] = this.her;
+    this.her.actor = this.players?.at(0) ?? null;
     this.add(this.her);
+  }
+
+  /** The park's list of players: every child playing scoops, throws, is thrown at and is laughed with. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+    players.forEachNowAndLater((actor) => {
+      if (actor.index === 0) {
+        if (this.her) this.her.actor = actor;
+        return;
+      }
+      const person = new Person(actor.player);
+      person.actor = actor;
+      this.hers[actor.index] = person;
+      this.add(person);
+    });
+  }
+
+  /** Whose hands: `by`'s, or player one's where nobody is named. */
+  private handsOf(by?: Actor): Person | null {
+    return (by ? this.hers[by.index] : this.her) ?? null;
+  }
+
+  /**
+   * "Pick up snow" and "Throw" for a child who is not player one, at her own
+   * feet (`SnowPrompt`). Player one's are the game's own, as they were, so
+   * nothing is made or asked here with one player.
+   */
+  interactZones(by?: Actor): readonly InteractZone[] {
+    if (!by || by.index === 0) return NO_ZONES;
+    return this.prompts.of(by).zones();
   }
 
   /** How many are in the air. */
@@ -228,23 +274,33 @@ export class Snowballs implements CrowdSnowballs {
 
   /** She could scoop some up: on snowy grass, on her feet, with her hands free. */
   get mayScoop(): boolean {
-    const { her } = this;
-    return her !== null && !her.arm.taken && her.free && !(her.who as Player).isAirborne && onSnowyGrass(her.position);
+    return this.mayScoopFor();
   }
 
   /** She has one to throw. */
   get mayThrow(): boolean {
-    const { her } = this;
+    return this.mayThrowFor();
+  }
+
+  /** {@link mayScoop} for the child named: player one, where none is. */
+  mayScoopFor(by?: Actor): boolean {
+    const her = this.handsOf(by);
+    return her !== null && !her.arm.taken && her.free && !(her.who as Player).isAirborne && onSnowyGrass(her.position);
+  }
+
+  /** {@link mayThrow} for the child named. */
+  mayThrowFor(by?: Actor): boolean {
+    const her = this.handsOf(by);
     return her !== null && her.arm.ball && !her.arm.busy;
   }
 
-  scoop(): void {
-    if (this.mayScoop) this.her?.arm.scoop();
+  scoop(by?: Actor): void {
+    if (this.mayScoopFor(by)) this.handsOf(by)?.arm.scoop();
   }
 
-  throwIt(): void {
-    const { her } = this;
-    if (!her || !this.mayThrow) return;
+  throwIt(by?: Actor): void {
+    const her = this.handsOf(by);
+    if (!her || !this.mayThrowFor(by)) return;
     her.aimedAt = this.childAhead(her);
     her.wide = 0;
     her.arm.fling();
@@ -256,7 +312,10 @@ export class Snowballs implements CrowdSnowballs {
     upFor(her.position.x, her.position.y, her.position.z, _up);
     let best: Person | null = null;
     let least = Infinity;
-    for (const child of this.children) {
+    for (let i = 0; i < this.children.length + this.hers.length; i += 1) {
+      // The crowd's children, and then any other child playing.
+      const child = i < this.children.length ? this.children[i]! : this.hers[i - this.children.length];
+      if (!child || child === her) continue;
       _to.subVectors(child.position, her.position);
       const away = _to.length();
       if (away > AIMS_WITHIN || !this.mayHit(child)) continue;
@@ -352,8 +411,14 @@ export class Snowballs implements CrowdSnowballs {
   }
 
   target(thrower: Thrower, rng: Rng): Thrower | null {
-    const { her } = this;
-    const hers = her && this.inReach(thrower, her) ? her : null;
+    // A child playing who is in reach: with two, either, as likely.
+    let hers: Person | null = null;
+    let playing = 0;
+    for (const her of this.hers) {
+      if (!her || !this.inReach(thrower, her)) continue;
+      playing += 1;
+      if (playing === 1 || rng.chance(1 / playing)) hers = her;
+    }
     if (hers && rng.chance(AT_HER)) return hers;
     let pick: Person | null = null;
     let seen = 0;
@@ -425,7 +490,7 @@ export class Snowballs implements CrowdSnowballs {
 
   /** While the park is not drawn: whatever there was of a fight is over. */
   passUnseen(): void {
-    if (this.sinceHerThrow === Infinity && !this.mesh.visible && !this.her?.arm.taken) return;
+    if (this.sinceHerThrow === Infinity && !this.mesh.visible && !this.hers.some((her) => her?.arm.taken)) return;
     this.sinceHerThrow = Infinity;
     this.started = false;
     this.gathers = 0;
@@ -454,7 +519,7 @@ export class Snowballs implements CrowdSnowballs {
   private launch(person: Person): void {
     const ball = this.flying.find(notLive);
     this.handOf(person, _hand);
-    if (person === this.her) this.sinceHerThrow = 0;
+    if (person.plays) this.sinceHerThrow = 0;
     if (!ball) {
       this.breakUp(_hand, _to.set(0, 0, 0), 4);
       return;
@@ -463,7 +528,7 @@ export class Snowballs implements CrowdSnowballs {
     ball.by = person;
     ball.age = 0;
     ball.at.copy(_hand);
-    const speed = person === this.her ? HER_THROW : THEIR_THROW;
+    const speed = person.plays ? HER_THROW : THEIR_THROW;
     upFor(_hand.x, _hand.y, _hand.z, _up);
     const target = person.aimedAt;
     let seconds: number;
@@ -537,8 +602,8 @@ export class Snowballs implements CrowdSnowballs {
       _m.compose(_next, _turn, _scale.set(size, size, size * 0.6)).premultiply(_inverse);
       this.leave(hit, _m, ON_SOMEBODY);
     }
-    if (hit === this.her) {
-      this.hitsOnHer += 1;
+    if (hit.plays) {
+      if (hit === this.her) this.hitsOnHer += 1;
       (hit.who as Player).smileFor(SMILES_FOR);
       if (this.sinceGiggle > GIGGLE_GAP) {
         this.sinceGiggle = 0;
@@ -547,10 +612,11 @@ export class Snowballs implements CrowdSnowballs {
       return;
     }
     hit.hitBy = by;
-    if (by !== this.her) return;
+    if (!by?.plays) return;
     this.started = true;
     this.gathers = 0;
-    discoverSecret(SNOWBALL_SECRET);
+    // Hers who threw it: into her own Cute-o-dex.
+    discoverSecret(SNOWBALL_SECRET, by.actor?.store);
   }
 
   private leave(on: Person | null, place: Matrix4, lasts: number): void {
@@ -581,7 +647,10 @@ export class Snowballs implements CrowdSnowballs {
   }
 
   private heard(at: Readonly<Vector3>): number {
-    return this.her ? ballVolumeAt(at.distanceTo(this.her.position)) : 0;
+    // As loud as the nearest child playing hears it.
+    let nearest = Infinity;
+    for (const her of this.hers) if (her) nearest = Math.min(nearest, at.distanceTo(her.position));
+    return nearest < Infinity ? ballVolumeAt(nearest) : 0;
   }
 
   private draw(dt: number): void {
@@ -633,6 +702,7 @@ function placeAt(x: number, z: number, round: number, far: number): readonly [nu
 }
 
 const FORWARD = /* @__PURE__ */ new Vector3(0, 0, 1);
+const NO_ZONES: readonly InteractZone[] = [];
 const notLive = (ball: Flying): boolean => !ball.live;
 
 /** A ball a child has squeezed together: not quite round. */
