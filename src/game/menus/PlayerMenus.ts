@@ -8,6 +8,7 @@ import type { PlayerControls } from '../../core/input/PlayerControls';
 import { CuteODex } from '../../ui/CuteODex';
 import type { Hud } from '../../ui/Hud';
 import type { MapPane, ParkMap } from '../../ui/ParkMap';
+import { PetMenu } from '../../ui/PetMenu';
 import type { GameViews } from '../views/GameViews';
 import { layoutViews } from '../views/ViewLayout';
 import { childMap } from './childMap';
@@ -48,8 +49,8 @@ export interface MenusParts {
 /**
  * **The game's own menus and tools, for a child who is not player one, in
  * her own half**: her selfie (P, LB), her map (M, Select), her Cute-o-dex
- * (I, Start) with her own things in it, and the real pause from her own
- * pause button (Escape, RB). Jim, 1 Jan 2027: *"both players should be able to do
+ * (I, Start) with her own things in it, the pets in her own backpack (B,
+ * R3), and the real pause from her own pause button (Escape, RB). Jim, 1 Jan 2027: *"both players should be able to do
  * everything in their split"*, and a menu one child opens never stops the
  * other: only the real pause stops both.
  *
@@ -160,6 +161,9 @@ export class ChildMenus {
   /** Her own Cute-o-dex: her things, in her half, stopping nobody. */
   readonly dex: CuteODex;
   private dexGive: (() => void) | null = null;
+  /** The pets in her own backpack (B, the right stick pressed in, and a button in her row): one chosen hops out to her. */
+  readonly pets: PetMenu;
+  private petsGive: (() => void) | null = null;
   private readonly session: PlayerSession;
   private readonly host: MenusHost;
   private readonly parts: MenusParts;
@@ -179,6 +183,11 @@ export class ChildMenus {
     this.map.inPane(mapPane);
     this.dex = new CuteODex(session.screen.overlay(), { store: session.store, flags: session.profile.flags, half: true, keys: session.devices.keyboard });
     parts.hudOf(session.index)?.mountDexPill(this.dex.pill);
+    this.pets = new PetMenu({
+      bringOut: (uid) => session.parade.bringOut(uid),
+      mayOpen: () => !this.mapBlocked() && !this.map.focused && !gameStore.get().paused && !this.panelHasHer(),
+      store: session.store,
+    });
     const leaves = (input: PlayerControls): boolean => input.justPressed('menu') || input.justPressed('cancel');
     const owners: ControlOwner[] = [
       this.screens.owner(true),
@@ -207,11 +216,15 @@ export class ChildMenus {
       // The phone held up. The press that takes one out is the park's: `parkKeys`.
       { name: 'selfie', control: () => this.selfie?.control() ?? false },
       this.map,
+      this.pets,
       this.screens.owner(false),
     ];
     this.controls = new Controls(owners);
     // Her own selfie button, in her own row: the only way to one for a child who plays by touch.
-    parts.hudOf(session.index)?.mountSelfiePill(() => this.takeSelfie());
+    const hud = parts.hudOf(session.index);
+    hud?.mountSelfiePill(() => this.takeSelfie());
+    // Last in her row, as in player one's: it comes and goes, and must move nothing.
+    hud?.mountPetMenu(this.pets.root);
   }
 
   control(dt: number): void {
@@ -221,6 +234,7 @@ export class ChildMenus {
     // The park stands still for everybody: her pause button carries on, and nothing else of hers is for anything.
     // Her map shuts itself the frame anything takes her or her picture, and follows her about while nothing does.
     this.map.update();
+    this.pets.update();
     if (gameStore.get().paused) {
       if (input.justPressed('menu')) realPause.toggle(this.session.index);
       this.shareUse();
@@ -256,6 +270,7 @@ export class ChildMenus {
   takeSelfie(): boolean {
     if (!this.selfieMayStart()) return false;
     this.map.close();
+    this.pets.close();
     this.shareUse();
     this.fetching = true;
     const { session } = this;
@@ -281,6 +296,8 @@ export class ChildMenus {
     this.map.dispose();
     this.dexGive?.();
     this.dex.dispose();
+    this.petsGive?.();
+    this.pets.dispose();
   }
 
   /** Her use button is her map's while her map has her controls, and nothing in the park is offered to her; the park's again when it has not. */
@@ -290,6 +307,12 @@ export class ChildMenus {
     else if (!reading && this.dexGive) {
       this.dexGive();
       this.dexGive = null;
+    }
+    const choosing = this.pets.isOpen;
+    if (choosing && !this.petsGive) this.petsGive = this.session.screen.takeControls({ press: () => this.pets.pressChosen() });
+    else if (!choosing && this.petsGive) {
+      this.petsGive();
+      this.petsGive = null;
     }
     const { focused } = this.map;
     if (focused && !this.mapGive) this.mapGive = this.session.screen.takeControls({ press: () => this.map.pickPointed(), second: () => this.map.turnOver() });
@@ -302,7 +325,12 @@ export class ChildMenus {
   /** Her book opens over her own picture: not while something has her, her picture, or her buttons. Her map shuts under it. */
   private dexMayOpen(): boolean {
     const { session } = this;
-    return !(session.player.riding || session.wiping || session.unseen || session.screen.claim !== null || this.selfie !== null || (session.screen.controlsTaken && this.mapGive === null));
+    return !(session.player.riding || session.wiping || session.unseen || session.screen.claim !== null || this.selfie !== null || this.panelHasHer());
+  }
+
+  /** A panel that is not one of these menus has her buttons: a shop's, a card's. Her map and her pets' list give way to what she opens next; that does not. */
+  private panelHasHer(): boolean {
+    return this.session.screen.controlsTaken && !this.mapGive && !this.petsGive && !this.dexGive && !this.selfie;
   }
 
   /** Her map is not to be had: something has her, or her part of the screen. */
@@ -330,7 +358,8 @@ export class ChildMenus {
       session.unseen ||
       session.screen.claim ||
       // A panel of hers, but not her map: that shuts for it.
-      (session.screen.controlsTaken && this.mapGive === null) ||
+      this.dex.isOpen ||
+      this.panelHasHer() ||
       (arrival && !arrival.finished)
     );
   }
@@ -350,6 +379,7 @@ export class ChildMenus {
     }
     if (input.justPressed('photo') && this.takeSelfie()) return;
     if (input.justPressed('inventory') && this.dexMayOpen()) {
+      this.pets.close();
       this.dex.openBook();
       this.shareUse();
       return;
