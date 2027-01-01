@@ -27,6 +27,9 @@ import type { World } from '../../src/world/World';
  *   too: expected false to be true";
  * - `useToilets` ignoring `by`: "the loo is used: expected null not to be null";
  * - `askGrownUp` toggling for anybody: "he is still coming with player two";
+ * - the grown-up and his zone at the old stacked roof's place (`worldX`,
+ *   `deckY(TOP_DECK)`, in `interiorRoot`): "his chip is on the roof garden:
+ *   expected 'The mall' to be 'The roof garden'";
  * - `sitAtFeast` without `seatTakenByAnother`: "player one cannot take her
  *   place: expected true to be false";
  * - `checkRideTriggers` without `slideFor`: "player one waits on the platform";
@@ -272,6 +275,22 @@ describe('the roof garden, for each child', () => {
     frame();
     expect(one.isAirborne, 'control: player one, at rest on it, is not thrown again').toBe(false);
     expect(two.isAirborne, 'player two bounces too').toBe(true);
+  });
+
+  it('the grown-up stands on the roof garden, where a child can walk up to him', () => {
+    reset();
+    const zone = world.interactZones(first).find((candidate) => candidate.id === 'grownUp')!;
+    expect(floors.castleFloorAt(zone.x, zone.z)?.name, 'his chip is on the roof garden').toBe(floors.CASTLE_ROOF.name);
+    expect(floors.castleFloorAt(zone.standX, zone.standZ)?.name, 'and so is where she stands to ask').toBe(floors.CASTLE_ROOF.name);
+    expect(zone.y, "at its floor's height").toBeCloseTo(layout.BUILDING_BASE_Y, 3);
+    const him = (world.building as unknown as { grownUp: { root: import('three').Object3D } }).grownUp.root;
+    him.updateWorldMatrix(true, false);
+    const at = him.matrixWorld.elements;
+    expect(Math.hypot(at[12]! - zone.x, at[14]! - zone.z), 'he is drawn where his chip is, metres').toBeLessThan(0.01); // flat-ok: one spot on a level floor
+    expect(at[13]!, 'with his feet on its paving').toBeCloseTo(layout.BUILDING_BASE_Y, 3);
+    // The control: the trampoline, which is on the roof garden, by the same asking.
+    const pad = world.interactZones(first).find((candidate) => candidate.id === 'trampoline')!;
+    expect(floors.castleFloorAt(pad.x, pad.z)?.name).toBe(floors.CASTLE_ROOF.name);
   });
 
   it('the grown-up comes with one child at a time, and the other is told', () => {

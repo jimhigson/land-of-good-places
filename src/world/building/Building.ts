@@ -3,7 +3,7 @@ import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
 import { isDrawn } from '../../core/drawn';
 import { Group, Object3D, Quaternion, Raycaster, Vector2, Vector3, type PerspectiveCamera } from 'three';
-import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, PARK_FLY_CEILING, SLIDE_SPEED } from '../../core/constants';
+import { BUILDING_FLOOR_COUNT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, PARK_FLY_CEILING, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
 import { bandContains, bandWalkedThrough, distanceToBand, type PortalBand } from '../tapSpacing';
 import type { SpaceChangeKind, SpaceManager, SpaceTransitionControls } from '../SpaceManager';
@@ -166,7 +166,6 @@ import {
   LIFT_STAND_X,
   TOILET_DECK,
   TOILET_ROOM,
-  TOP_DECK,
   facadeX,
   facadeZ,
   regionContains,
@@ -1031,6 +1030,8 @@ export class Building implements GameSystem, VisitorHost {
   private slideFor: Visitor | null = null;
   /** The child the grown-up said yes to ("Ask them along"), or null: one at a time. */
   private grownUpWith: Visitor | null = null;
+  /** His solid while he stands on the roof garden ({@link placeGrownUp}); none while he rides the slide. */
+  private grownUpSolid: Solid | null = null;
   /** He is coming down the slide: with nobody riding, he has said yes to somebody; with somebody riding, to her. */
   private get grownUpComing(): boolean {
     return this.grownUpWith !== null && (this.ride === null || this.ride.rider === this.grownUpWith);
@@ -1185,7 +1186,6 @@ export class Building implements GameSystem, VisitorHost {
       roofFloor.add(this.roofClouds.root);
     }
 
-    this.interiorRoot.add(this.grownUp.root);
     this.placeGrownUp();
 
     // **Every solid in here is its drawing** (#891): the shell's walls and
@@ -2777,7 +2777,12 @@ export class Building implements GameSystem, VisitorHost {
       // here left an uninvited grown-up hanging in the sky beside the tower
       // for the whole descent, since `updateCutaway` used to show him
       // whenever any ride ran, invited or not.
-      if (this.grownUpComing) this.parkRoot.add(this.grownUp.root);
+      if (this.grownUpComing) {
+        this.parkRoot.add(this.grownUp.root);
+        // Off the roof, so not in anybody's way there: and never a solid in the chute ahead of her.
+        if (this.grownUpSolid) this.physics.removeSolid(this.grownUpSolid);
+        this.grownUpSolid = null;
+      }
 
       // The chute is in world coordinates now, so there is nothing to add back.
       this.ginormousSlide.pointAt(0, this.point);
@@ -3503,7 +3508,6 @@ export class Building implements GameSystem, VisitorHost {
       this.paradeOf(ride.rider)?.callPetsOffSlide();
       if (this.grownUpWith === ride.rider) this.grownUpWith = null;
       // Back up onto the roof, to wait for the next one.
-      this.interiorRoot.add(this.grownUp.root);
       // All three, not `.x` alone: he was turned by a quaternion down the chute,
       // and zeroing one euler component of it leaves the other two as whatever
       // three.js decomposed — a lean he would keep standing on the roof.
@@ -3585,9 +3589,20 @@ export class Building implements GameSystem, VisitorHost {
     return false;
   }
 
+  /**
+   * **He stands on the roof garden**: in that floor's own group, on its
+   * paving, at the spot its planting is kept clear of (`dressing.ts`), as the
+   * trampoline is. He used to be put in `interiorRoot` at the old stacked
+   * roof's height, which since the floors became separate spaces is in the
+   * air over the mall, 600 m from the roof: nobody could reach him or see him
+   * (1 Jan 2027). His zone asks the same place (`interactZones.ts`).
+   */
   private placeGrownUp(): void {
-    this.grownUp.root.position.set(GROWN_UP_X, TOP_DECK * BUILDING_FLOOR_HEIGHT, GROWN_UP_Z);
+    (this.shell.floorGroups[CASTLE_ROOF.index] ?? this.interiorRoot).add(this.grownUp.root);
+    this.grownUp.root.position.set(GROWN_UP_X, 0, GROWN_UP_Z);
     this.grownUp.root.rotation.y = Math.PI * 0.75;
+    // Somebody a child can walk up to is solid, as he is drawn: while he stands here, and not while he rides.
+    this.grownUpSolid ??= this.physics.solid(this.grownUp.root, 'hull', 'the grown-up on the roof garden');
   }
 
   // -------------------------------------------------------------- machinery

@@ -25,7 +25,6 @@ import {
   TOILET_DECK,
   TOILET_STAND_X,
   TOILET_STAND_Z,
-  TOP_DECK,
   TRAMPOLINE_RADIUS,
   TRAMPOLINE_X,
   TRAMPOLINE_Z,
@@ -388,13 +387,14 @@ export function buildingInteractZones(state: BuildingZoneState, by?: Actor): Int
   zones.push({
     id: 'grownUp',
     label: 'Ask a grown-up along',
-    x: worldX(GROWN_UP_X),
-    y: deckY(TOP_DECK),
-    z: worldZ(GROWN_UP_Z),
+    // On the roof garden's own floor, where he stands (`Building.placeGrownUp`).
+    x: floorX(CASTLE_ROOF, GROWN_UP_X),
+    y: BUILDING_BASE_Y,
+    z: floorZ(CASTLE_ROOF, GROWN_UP_Z),
     pickRadius: 1.7,
     // Stand in front of them rather than inside them.
-    standX: worldX(GROWN_UP_X),
-    standZ: worldZ(GROWN_UP_Z + 1.4),
+    standX: floorX(CASTLE_ROOF, GROWN_UP_X),
+    standZ: floorZ(CASTLE_ROOF, GROWN_UP_Z + 1.4),
     outline: [highlightObject(state.grownUp)],
     everyone: true,
     // He comes with one child at a time: the other is told he is going with her friend.
