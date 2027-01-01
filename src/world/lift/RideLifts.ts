@@ -2,6 +2,7 @@ import { Group, Vector3 } from 'three';
 import type { Player } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import type { InteractZone } from '../interact';
+import type { Actor, ParkPlayers } from '../players';
 import type { LiftDeps } from './Lift';
 import { RideLift, type RideLiftSite } from './RideLift';
 
@@ -33,7 +34,13 @@ export class RideLifts {
   readonly group = new Group();
   private readonly lifts: RideLift[] = [];
   private player: Player | null = null;
-  private readonly deps: LiftDeps;
+  /** The park's list, for a lift that comes for whichever child calls it. */
+  private players: ParkPlayers | null = null;
+  /** With two playing: the child each lift is for now. */
+  private readonly whose = new Map<RideLift, Actor>();
+  private readonly cancelWalk: () => void;
+  /** The child whose press is being answered, for the length of {@link callFor}. */
+  private calling: Actor | null = null;
   /** Set by `Game` once its navigator exists. */
   walker: LiftWalker | null = null;
   private trip: LiftTrip | null = null;
@@ -42,12 +49,59 @@ export class RideLifts {
 
   constructor(cancelWalk: () => void) {
     this.group.name = 'ride-lifts';
-    this.deps = { player: () => this.player, cancelWalk };
+    this.cancelWalk = cancelWalk;
+  }
+
+  /**
+   * **The child `lift` is for.** With one player, her. With two: whoever it
+   * has, is coming for or is taking; else the first child standing at one of
+   * its doors; else player one. One lift carries one child at a time, first
+   * come, first served.
+   */
+  private riderOf(lift: RideLift): Actor | null {
+    const players = this.players;
+    if (!players?.shared) return null;
+    const has = this.whose.get(lift);
+    if (has && (lift.engaged || has === this.calling)) return has;
+    for (const actor of players.all) {
+      const { x, y, z } = actor.player.position;
+      if (!actor.player.riding && (lift.isAtDoors(0, x, y, z) || lift.isAtDoors(1, x, y, z))) {
+        this.whose.set(lift, actor);
+        return actor;
+      }
+    }
+    this.whose.delete(lift);
+    return null;
+  }
+
+  /**
+   * "Call the lift", pressed by `by`. Player one's call brings it and her
+   * panel has its floors, as ever. Another child has no panel: a ride's lift
+   * has two stops, so it takes her to the other one by itself.
+   */
+  private callFor(lift: RideLift, by?: Actor): void {
+    if (!by || by.index === 0 || !this.players?.shared) return lift.call();
+    if (lift.engaged) return;
+    this.whose.set(lift, by);
+    // Hers from the press, though the other child stands at its doors too.
+    this.calling = by;
+    const { x, y, z } = by.player.position;
+    lift.carry(lift.isAtDoors(1, x, y, z) ? 0 : 1, () => {});
+    this.calling = null;
   }
 
   /** Builds a lift at `site` (its solid owned by whatever owns the call), and keeps it. */
   build(physics: Physics, site: RideLiftSite): RideLift {
-    const lift = new RideLift(physics, site, this.deps);
+    const deps: LiftDeps = {
+      player: () => this.riderOf(lift)?.player ?? this.player,
+      // Player one's own walk is the game's to stop; another child pressed from where she stands.
+      cancelWalk: () => {
+        if ((this.riderOf(lift)?.index ?? 0) === 0) this.cancelWalk();
+      },
+    };
+    const lift: RideLift = new RideLift(physics, site, deps);
+    lift.onCall = (by) => this.callFor(lift, by);
+    lift.panelHers = () => (this.riderOf(lift)?.index ?? 0) === 0;
     this.lifts.push(lift);
     this.group.add(lift.root);
     return lift;
@@ -59,6 +113,10 @@ export class RideLifts {
 
   attachPlayer(player: Player): void {
     this.player = player;
+  }
+
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
   }
 
   update(dt: number): void {
@@ -131,8 +189,10 @@ export class RideLifts {
     return true;
   }
 
-  interactZones(): InteractZone[] {
-    return this.lifts.flatMap((lift) => lift.interactZones());
+  /** Every lift's doors, for `by`: not one that has, or is coming for, the other child. */
+  interactZones(by?: Actor): InteractZone[] {
+    const her = by?.index ?? 0;
+    return this.lifts.flatMap((lift) => (lift.engaged && (this.riderOf(lift)?.index ?? 0) !== her ? [] : lift.interactZones()));
   }
 
   /**

@@ -3,7 +3,9 @@ import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import type { Player, RideExit } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import { createRideLift, type RideLiftModel } from '../../art/models/rideLift';
+import type { LiftPanelState } from '../building/liftRide';
 import { pressAction, type InteractZone } from '../interact';
+import type { Actor } from '../players';
 import { lawnOffLevel, liftFromGround, standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
 import { Lift, type LiftDeps, type LiftStep, type LiftStop } from './Lift';
 import { liftDoorOpenness, LIFT_COMING_SECONDS, LIFT_STEP_SECONDS, smoothstep01 } from './phases';
@@ -377,6 +379,21 @@ export class RideLift extends Lift<RideLiftStop> {
     return `${this.site.what}:`;
   }
 
+  /** Who pressed "Call the lift", for the owner of every lift to say whose it is (`RideLifts`); with nobody listening it is player one's call. */
+  onCall: ((by?: Actor) => void) | null = null;
+  /** Whether its panel is player one's to see: not while the lift is another child's (`RideLifts`). */
+  panelHers: (() => boolean) | null = null;
+
+  /** The lift has somebody, is coming for her, or is taking her by itself. */
+  get engaged(): boolean {
+    return this.autopilot !== null || this.phase === 'coming' || this.ridingUs();
+  }
+
+  /** Nothing on the page while the lift is another child's: the panel is player one's. */
+  override panelState(): LiftPanelState | null {
+    return this.panelHers && !this.panelHers() ? null : super.panelState();
+  }
+
   /** Is this one of {@link interactZones}' ids? */
   ownsZone(id: string): boolean {
     return id.startsWith(this.zonePrefix);
@@ -397,7 +414,9 @@ export class RideLift extends Lift<RideLiftStop> {
         standY: stand.y,
         standZ: stand.z,
         outline: this.model.leaves[stop.index]!,
-        actions: () => pressAction('Call the lift', () => this.call(), 'lift'),
+        // Whoever presses is the one it comes for (`RideLifts.callFor`).
+        everyone: true as const,
+        actions: () => pressAction('Call the lift', (by) => (this.onCall ? this.onCall(by) : this.call()), 'lift'),
       };
     });
   }
