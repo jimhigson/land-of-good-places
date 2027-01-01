@@ -140,6 +140,14 @@ export function keepOutOfCorner(
   else spot.y += down;
 }
 
+/** A part of the page, CSS px from the container's top-left corner. */
+export interface ChipBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export class ActionChips implements GameSystem, ManagedLabel {
   readonly name = 'actionChips';
   readonly identity: LabelIdentity = { id: 'action-chips', item: '', kind: 'callToAction' };
@@ -172,7 +180,16 @@ export class ActionChips implements GameSystem, ManagedLabel {
   footIsTheirs = false;
   /** …and that picture has come to rest, so the row may too. `Game` says. */
   pictureStill = false;
-  /** The top-left corner the menu's buttons keep to themselves, CSS px: its right and bottom edges. */
+  /**
+   * The part of the page that is her own picture, CSS px from the container's
+   * top-left corner: the row is placed in it and kept inside it, and never
+   * goes over the line into another child's half. `null`, as with one player,
+   * is the whole container. `game/hud/PlayerHalves.ts` says.
+   */
+  bounds: Readonly<ChipBounds> | null = null;
+  /** The top-left corner the menu's buttons keep to themselves, CSS px of the whole container: its right and bottom edges. */
+  private readonly menuCorner: Corner = { right: 0, bottom: 0 };
+  /** {@link menuCorner} as her own picture has it: what of it reaches into {@link bounds}. */
   private readonly corner: Corner = { right: 0, bottom: 0 };
   private readonly menuWatch: ResizeObserver | null = null;
   /** The side of her the row was moved to last frame, or null when it was not moved. */
@@ -243,7 +260,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
 
   /** How much of the foot of the screen the row takes, CSS px, while it is at home there; else 0. For whatever else is said at the foot (`Game`, `--foot-taken`). */
   get footTaken(): number {
-    const height = this.root.parentElement?.clientHeight ?? window.innerHeight;
+    const height = this.bounds?.height ?? this.root.parentElement?.clientHeight ?? window.innerHeight;
     return this.wanted && this.laidOut.bottom > height - FOOT ? height - this.laidOut.top : 0;
   }
 
@@ -381,8 +398,15 @@ export class ActionChips implements GameSystem, ManagedLabel {
    * reach is worse than no button, so riding has a home of its own.
    */
   private place(zone: InteractZone): boolean {
-    const width = this.root.parentElement?.clientWidth ?? window.innerWidth;
-    const height = this.root.parentElement?.clientHeight ?? window.innerHeight;
+    // Everything below is in her own picture's pixels, from its own top-left
+    // corner: the whole container's with one player, her half with two.
+    const { bounds } = this;
+    const width = bounds?.width ?? this.root.parentElement?.clientWidth ?? window.innerWidth;
+    const height = bounds?.height ?? this.root.parentElement?.clientHeight ?? window.innerHeight;
+    const left = bounds?.x ?? 0;
+    const top = bounds?.y ?? 0;
+    this.corner.right = Math.max(0, this.menuCorner.right - left);
+    this.corner.bottom = Math.max(0, this.menuCorner.bottom - top);
     const halfRow = (this.rowWidth || 120) / 2;
     const rowHeight = this.rowHeight || 44;
 
@@ -440,9 +464,10 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // Last, clear of the hop button: on the balloon that is the parachute, and a finger meant for a chip must not find it.
     if (this.hopTakes > 0) x = Math.max(halfRow + EDGE_MARGIN, Math.min(x, width - this.hopTakes - HOP_GAP - halfRow));
 
-    this.root.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    this.root.style.transform = `translate(-50%, -100%) translate(${(left + x).toFixed(1)}px, ${(top + y).toFixed(1)}px)`;
     // The rectangle the row occupies — the `translate(-50%, -100%)` above,
-    // spelled out — which is what the label manager judges overlap by.
+    // spelled out — which is what the label manager judges overlap by: in her
+    // own picture's pixels, as every other label of that picture is measured.
     this.laidOut.left = x - halfRow;
     this.laidOut.right = x + halfRow;
     this.laidOut.top = y - rowHeight;
@@ -461,16 +486,16 @@ export class ActionChips implements GameSystem, ManagedLabel {
 
   /** The menu's corner of the screen, its buttons and one of their own gaps beyond them. Nothing while it is hidden. */
   private measureMenu(menu: HTMLElement, container: HTMLElement): void {
-    this.corner.right = 0;
-    this.corner.bottom = 0;
+    this.menuCorner.right = 0;
+    this.menuCorner.bottom = 0;
     const from = container.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(menu).columnGap) || 0;
     // Each button rather than the row, which is as wide as the screen.
     for (const button of menu.children) {
       const box = button.getBoundingClientRect();
       if (box.width === 0) continue;
-      this.corner.right = Math.max(this.corner.right, box.right - from.left + gap);
-      this.corner.bottom = Math.max(this.corner.bottom, box.bottom - from.top + gap);
+      this.menuCorner.right = Math.max(this.menuCorner.right, box.right - from.left + gap);
+      this.menuCorner.bottom = Math.max(this.menuCorner.bottom, box.bottom - from.top + gap);
     }
   }
 

@@ -16,6 +16,7 @@ import { giveWipe, takeWipe } from '../session/sessionWipe';
 import type { GameViews } from '../views/GameViews';
 import { PlayerPanes } from '../views/PlayerPanes';
 import { ViewOnly } from '../views/viewOnly';
+import type { ViewRect } from '../views/ViewLayout';
 import { addViewScope } from '../views/viewScope';
 import { ViewLabels } from './viewLabels';
 
@@ -34,8 +35,8 @@ export interface HalvesHost {
   readonly screenControls: ScreenControls;
   /** The whole screen's iris: every pane's waits for what it waits for. */
   readonly transitions: Transitions;
-  /** Player one's action chips: the page's, over her own picture. */
-  readonly actionChips: ManagedLabel;
+  /** Player one's action chips: the page's, over her own picture and kept inside it (`bounds`). */
+  readonly actionChips: ManagedLabel & { bounds: Readonly<ViewRect> | null };
 }
 
 /** One player's part of the screen. */
@@ -195,6 +196,7 @@ export class PlayerHalves {
     }
     this.arrows.dispose();
     this.host.highlights.view = undefined;
+    this.host.actionChips.bounds = null;
     this.panes.dispose();
   }
 
@@ -209,5 +211,7 @@ export class PlayerHalves {
       extent.bottom = rect.y + rect.height;
       extent.width = rect.width;
     }
+    // Player one's chips keep to her own picture: placed in it, and never over the line into the other child's.
+    this.host.actionChips.bounds = this.panes.shown(0) ? this.panes.rect(0) : null;
   }
 }

@@ -66,6 +66,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/viewOnly.test.ts',
     'test/multiplayer/rainbowPerView.test.ts',
     'test/multiplayer/sessionWipe.test.ts',
+    'test/multiplayer/chipsInHalf.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
