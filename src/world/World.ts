@@ -401,6 +401,7 @@ export class World implements GameSystem {
     options: WorldOptions = {},
     later?: (building: Slices<void>) => void,
   ) {
+    this.follows = camera;
     const building = this.build(scene, sky, interiorControls, camera, options);
     if (later) later(building);
     else atOnce(building);
@@ -1218,6 +1219,8 @@ export class World implements GameSystem {
   }
 
   private her: Player | null = null;
+  /** The camera that follows her. */
+  private readonly follows: IsoCamera;
   private parade: Parade | null = null;
 
   /** The feet of everybody else on foot in the park: the crowd's children and her own pets. */
@@ -1371,7 +1374,7 @@ export class World implements GameSystem {
     if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
     lookForHerUpThere(parkRuns ? this.her : null);
     if (parkRuns) {
-      this.garden.update(context.playerPosition);
+      this.garden.update(context.playerPosition, 1 / this.follows.worldUnitsPerPixel);
       this.fountain.update(context);
       this.softBushes.update(context.dt, this.her, this.walkingAbout());
       this.fountainAxolotl.update(context);

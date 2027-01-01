@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry, Group, Mesh, Vector3 } from 'three';
 import kerbStonesUrl from '../art/assets/kerbStones.glb?later&url';
 import { readGlbParts } from '../art/style/glb';
 import { modelPart } from '../core/modelFile';
-import { NOT_IN_SHADOW_MAP } from '../core/detail';
+import { LEVEL_SLACK, NOT_IN_SHADOW_MAP } from '../core/detail';
 import { CULLS_ITSELF } from './cullSquares';
 import type { KerbRun } from './kerbLine';
 import { KERB_BASE, KERB_GAP, KERB_STONE, KERB_TOP, KERB_WIDTH } from './kerbSize';
@@ -18,6 +18,8 @@ const SQUARE = 12;
 const NEAR = 28;
 /** …and further than this, they are let go of. */
 const FAR = 36;
+/** A stone shorter than this on the page, in its pixels, is not told from the next: the smooth bar is drawn alone (`kerbStones.ts`). */
+const STONE_PX = 30;
 
 interface Shape {
   readonly at: Float32Array;
@@ -46,8 +48,10 @@ export class KerbNear {
     }
   }
 
-  /** The squares round `at`; no more than one is made a frame. */
-  update(at: Vector3): void {
+  /** The squares round `at`, where a metre covers `metre` of the page's pixels; no more than one is made a frame. */
+  update(at: Vector3, metre: number): void {
+    this.group.visible = KERB_STONE * metre >= (this.group.visible ? STONE_PX / LEVEL_SLACK : STONE_PX);
+    if (!this.group.visible) return;
     const file = KERB_STONES_GLB.loaded;
     if (!file) return;
     this.shapes ??= shapesOf(file.bytes());

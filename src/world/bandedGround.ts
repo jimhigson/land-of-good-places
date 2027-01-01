@@ -1,5 +1,5 @@
 import { Color, type MeshToonMaterial } from 'three';
-import { BRICK_EDGE, type EdgeKind, GRASS_EDGE, raggedEdges, SAND_EDGE, SNOW_EDGE, strands } from '../art/style/raggedEdges';
+import { BRICK_EDGE, BRICK_FADE, type EdgeKind, GRASS_EDGE, GRASS_FADE, raggedEdges, SAND_EDGE, SNOW_EDGE, strands } from '../art/style/raggedEdges';
 import { CAMERA_YAW_DEGREES, PATH_KERB_OVERHANG } from '../core/constants';
 import { PALETTE } from '../core/palette';
 import { isChristmas } from '../core/season';
@@ -16,6 +16,8 @@ import { DRIFTS, lyingSnow, vec3 } from './lyingSnow';
  * few tufts stand about on the lawn in the next colour down, and a path's kerb is a row of bricks.
  */
 const f = (n: number): string => n.toFixed(4);
+/** GLSL: how much there is to see of a piece `metres` across. */
+const faded = ([none, whole]: EdgeKind['fade'], metres: number): string => `smoothstep(${f(none)}, ${f(whole)}, ${f(metres)} / edgePage)`;
 
 /** The painted light, as a share of plain grass, that is the edge of the two darkest greens, and from each edge to the next. */
 const PAINT = { from: 0.66, apart: 0.133 } as const;
@@ -54,6 +56,8 @@ vec3 ownTone(float light, float shadow) {
 }
 /** 1 on a tuft of three blades, their feet at \`at\`'s lower edge. */
 float tuftAt(vec2 at) {
+  float much = ${faded(GRASS_FADE, 0.09)};
+  if (much <= 0.0) return 0.0;
   vec2 square = floor(at / ${f(TUFTS.apart)});
   vec2 own = fract(sin(vec2(dot(square, vec2(12.9898, 78.233)), dot(square, vec2(39.346, 11.135)))) * 43758.5453);
   if (own.x > ${f(TUFTS.share)}) return 0.0;
@@ -61,7 +65,7 @@ float tuftAt(vec2 at) {
   float lean = 0.06 * blownAt(at, own.y * 20.0), blade = clamp(floor(in_.x / 0.07 + 0.5), -1.0, 1.0);
   float tall = 0.25 - 0.07 * abs(blade) - 0.04 * blade, up = in_.y / tall;
   float off = abs(in_.x - blade * (0.05 + 0.09 * up * up) - lean * up * up) - 0.03 * (1.0 - up * up);
-  return up < 0.0 || up > 1.0 ? 0.0 : clamp(0.5 - off / edgePixel, 0.0, 1.0) * smoothstep(1.7, 3.0, 0.09 / edgePixel);
+  return up < 0.0 || up > 1.0 ? 0.0 : clamp(0.5 - off / edgePixel, 0.0, 1.0) * much;
 }`;
 
 const SHARED = /* glsl */ `
@@ -88,7 +92,7 @@ float pebbleAt(vec2 at, float size, float share) {
   if (own.x > share) return 0.0;
   vec2 in_ = at / size - square - 0.5 - (vec2(own.y, fract(own.x * 17.0)) - 0.5) * 0.5;
   float round_ = length(in_ * vec2(1.0, 1.0 + own.y)) - 0.13 - 0.1 * fract(own.y * 7.0);
-  return clamp(0.5 - round_ * size / edgePixel, 0.0, 1.0) * smoothstep(3.0, 6.0, size / edgePixel);
+  return clamp(0.5 - round_ * size / edgePixel, 0.0, 1.0) * smoothstep(3.0, 6.0, size / edgePage);
 }`;
 
 /** The way up the screen as she sees the park, for blades: turns metres of world x, z into metres across and up it. */
@@ -167,11 +171,12 @@ export function grainsGround<T extends MeshToonMaterial>(material: T, of: 'path'
       ${verge ? `if (shifted(vUv.x) < 0.0) discard;
       // Its own bricks, side by side along the path, with a joint between: the kerb is all rim, so they always show.
       float along = fract(vUv.y * ${f(PATH_KERB_OVERHANG / KERB_BRICK)}) * ${f(KERB_BRICK)};
-      float joint = clamp(0.5 - (min(along, ${f(KERB_BRICK)} - along) - 0.02) / edgePixel, 0.0, 1.0) * smoothstep(5.0, 9.0, ${f(KERB_BRICK)} / edgePixel);
+      float joint = clamp(0.5 - (min(along, ${f(KERB_BRICK)} - along) - 0.02) / edgePixel, 0.0, 1.0) * ${faded(BRICK_FADE, KERB_BRICK)};
       diffuseColor.rgb = mix(diffuseColor.rgb, ${vec3(new Color(PALETTE.pathSandDark))}, joint);
       // From here on it is stone, not the grass that leans in over it.
       edgeShift = vec2(0.0);
-      edgeHeight = mix(1.0, stoneHigh(min(min(along, ${f(KERB_BRICK)} - along), vUv.x * ${f(PATH_KERB_OVERHANG)}) / ${f(KERB_BRICK)}), smoothstep(5.0, 9.0, ${f(KERB_BRICK)} / edgePixel));` : ''}
+      edgeMuch = ${faded(BRICK_FADE, KERB_BRICK)};
+      if (edgeMuch > 0.0) edgeHeight = mix(1.0, stoneHigh(min(min(along, ${f(KERB_BRICK)} - along), vUv.x * ${f(PATH_KERB_OVERHANG)}) / ${f(KERB_BRICK)}), edgeMuch);` : ''}
       ${of === 'gravel' ? `diffuseColor.rgb = mix(diffuseColor.rgb, ${vec3(new Color(PALETTE.stoneGreyDeep))}, pebbleAt(edgePlace, 0.24, 0.75));` : ''}
       groundOwn = diffuseColor.rgb;
       // Snow fills the gaps between the stones.

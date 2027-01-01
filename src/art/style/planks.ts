@@ -58,7 +58,7 @@ function told<T extends MeshToonMaterial>(material: T, kind: EdgeKind, at: strin
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-      diffuseColor.rgb *= 1.0 - smoothstep(4.0, 8.0, ${kind.size.toFixed(2)} / edgePixel) * dot(edgeBoard, vec2(${GAP_HINT}, ${BOARD_HINT}));`,
+      diffuseColor.rgb *= 1.0 - edgeMuch * dot(edgeBoard, vec2(${GAP_HINT}, ${BOARD_HINT}));`,
     ).replace(
       '#include <emissivemap_fragment>',
       `#include <emissivemap_fragment>

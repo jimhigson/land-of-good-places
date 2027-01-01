@@ -62,6 +62,9 @@ const bar = (): HTMLElement | null => document.querySelector('#boot-splash .boot
  */
 function filled(fill: HTMLElement): number {
   if (course) return course(performance.now());
+  // The page's own style moves it until now: brought up to this moment first, which is later than the last frame's.
+  const late = performance.now() - Number(document.timeline.currentTime ?? performance.now());
+  for (const first of fill.getAnimations()) first.currentTime = Number(first.currentTime ?? 0) + Math.max(0, late);
   const width = fill.getBoundingClientRect().width;
   const track = fill.parentElement?.getBoundingClientRect();
   return width > 0 && track ? Math.max(0, Math.min(1, (fill.getBoundingClientRect().right - track.left) / width)) : 0;

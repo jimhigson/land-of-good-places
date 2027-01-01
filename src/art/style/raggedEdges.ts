@@ -34,10 +34,15 @@ export interface EdgeKind {
   /** It bends in the wind (`world/lawnWind.ts`), so `at` must be metres across her screen and up it. */
   readonly bends?: true;
   /** Pixels across a piece at which there is none of it, and at which there is all. */
+  /** How many of the page's own pixels a piece covers when it is gone, and when it is all there: under a few it is no more than noise. */
   readonly fade: readonly [none: number, whole: number];
 }
 
 const f = (n: number): string => n.toFixed(4);
+
+/** Blades of grass; and bricks, boards and blocks, as {@link EdgeKind.fade} (Jim, 1 Jan 2027: *"with fading out for both, once the blades are less than a few pixels"*). */
+export const GRASS_FADE = [2.5, 5] as const;
+export const BRICK_FADE = [12, 20] as const;
 
 /**
  * Strands side by side, about `wide` at the root and up to `tall`, uneven, in tufts, each bent over the way the wind has it:
@@ -48,7 +53,7 @@ export const strands = (name: string, wide: number, tall: number): EdgeKind => (
   size: wide,
   upright: true,
   bends: true,
-  fade: [1.7, 3],
+  fade: GRASS_FADE,
   reach: /* glsl */ `
   float across = at.x / ${f(wide)}, wind = blownAt(at, floor(across));
   float tuft = 0.62 + 0.38 * sin(across * 0.83 + 1.7 * sin(across * 0.31));
@@ -150,7 +155,7 @@ const SNOW_CRUMB_METRES = 0.2;
 export const bricks = (name: string, wide: number): EdgeKind => ({
   name,
   size: wide,
-  fade: [5, 9],
+  fade: BRICK_FADE,
   reach: 'return vec2(0.0);',
   height: /* glsl */ `
   return stoneHigh(brickAt(at / ${f(wide)}).z);`,
@@ -176,7 +181,7 @@ export const slates = (name: string, wide: number, tall: number): EdgeKind => ({
 export const boards = (name: string, wide: number, long: number): EdgeKind => ({
   name,
   size: wide,
-  fade: [4, 8],
+  fade: BRICK_FADE,
   reach: 'return vec2(0.0);',
   height: /* glsl */ `
   float row = floor(at.y / ${f(wide)}), up = at.y - row * ${f(wide)};
@@ -193,7 +198,7 @@ export const boards = (name: string, wide: number, long: number): EdgeKind => ({
 export const courses = (name: string, wide: number, tall: number): EdgeKind => ({
   name,
   size: tall,
-  fade: [5, 9],
+  fade: BRICK_FADE,
   reach: 'return vec2(0.0);',
   height: /* glsl */ `
   float row = floor(at.y / ${f(tall)}), along = at.x / ${f(wide)} + 0.5 * mod(row, 2.0), block = floor(along);
@@ -316,7 +321,7 @@ export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, ove
   const height = shaped ? `float edgeShape(vec2 at) {${kind.height}\n}` : '';
   // Worked out only where there is any of it to see: it is most of what a lawn or a crown far off would cost.
   const seen = ({ size, fade, upright }: EdgeKind, i: number, share: string): string =>
-    `much = ${share} * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / ${upright ? 'max(length(vec2(right.x, up.x)), 1e-6)' : 'edgePixel'});
+    `much = ${share} * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / ${upright ? 'max(length(vec2(right.x, up.x)) * edgeDense, 1e-6)' : 'edgePage'});
           if (much > 0.0) off += edgeReach${i}(edgePlace) * much;`;
   const own = on !== undefined || at.includes('edgeAt');
   const nl = 'float dotNL = dot( normal, lightDirection );';
@@ -325,6 +330,11 @@ export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, ove
 
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
+    shader.uniforms['edgeDense'] = {
+      get value() {
+        return renderer.getPixelRatio();
+      },
+    };
     if (sway) shader.uniforms['sway'] = sway;
     if (bends) Object.assign(shader.uniforms, { lawnGusts: lawnWind.gusts, lawnWay: lawnWind.way, lawnClock: lawnWind.clock });
     if (own) {
@@ -346,8 +356,13 @@ ${relief ? `// How open to the sun a stone is that a soft \`seen\` of it is: whe
 #define edgeStones(seen, strong) edgeRelief(clamp(1.0 - (1.0 - (seen)) / (strong), 0.0, 1.0))
 float edgeRelief(float open);` : ''}
 float edgePixel;
+/** Pixels drawn to each of the page's own, and the metres one of those covers: patterns fade by how big they look, not by how finely they are drawn. */
+uniform float edgeDense;
+float edgePage;
 /** How high the surface's own shape is here, 0 to 1. */
 float edgeHeight = 1.0;
+/** How much there is to see of that shape: with none, all of this is left out but the steps of light. */
+float edgeMuch = 0.0;
 /** On boards and blocks: 1 in a gap, and 1 on one of the few that are a little darker. */
 vec2 edgeBoard = vec2(0.0);
 const vec3 edgeLean = vec3(0.0);
@@ -381,6 +396,7 @@ ${toon.replace(nl, `float dotNL = ragged( dot( normal, lightDirection ) );`)}`,
           vec2 right = dFdx(edgePlace), up = dFdy(edgePlace);`}
           float turn = right.x * up.y - right.y * up.x;
           edgePixel = max(sqrt(max(dot(right, right), dot(up, up))), 1e-6);
+          edgePage = edgePixel * edgeDense;
           vec2 off = vec2(0.0);
           float much, share = ${over ? `clamp(${over.share}, 0.0, 1.0)` : '0.0'};
           ${seen(kind, 0, '(1.0 - share)')}
@@ -389,7 +405,8 @@ ${toon.replace(nl, `float dotNL = ragged( dot( normal, lightDirection ) );`)}`,
           edgeToPixels = toPixels;
           edgeShift = toPixels * off;
           ${rows ? `edgeSecond = toPixels * (off * 0.8 - vec2(0.0, ${f(rows)}));` : ''}
-          ${shaped ? `edgeHeight = mix(1.0, edgeShape(edgePlace), smoothstep(${f(kind.fade[0])}, ${f(kind.fade[1])}, ${f(kind.size)} / edgePixel));` : ''}
+          ${shaped ? `edgeMuch = smoothstep(${f(kind.fade[0])}, ${f(kind.fade[1])}, ${f(kind.size)} / edgePage);
+          if (edgeMuch > 0.0) edgeHeight = mix(1.0, edgeShape(edgePlace), edgeMuch);` : ''}
         }
         #include <map_fragment>`,
       );
@@ -402,7 +419,7 @@ ${toon.replace(nl, `float dotNL = ragged( dot( normal, lightDirection ) );`)}`,
       const open = (asked_: string): string => `oneShade( clamp( 1.0 - ( 1.0 - ${asked_} ) / ${strong}, 0.0, 1.0 ) )`;
       const own = (rest: string): string =>
         relief
-          ? `edgeStones( 0.25 * ( ${[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, y]) => at_('aside', rest, `, vec2( ${f(x! * SOFT)}, ${f(y! * SOFT)} )`)).join(' + ')} ), ${strong} )`
+          ? `( edgeMuch > 0.0 ? edgeStones( 0.25 * ( ${[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([x, y]) => at_('aside', rest, `, vec2( ${f(x! * SOFT)}, ${f(y! * SOFT)} )`)).join(' + ')} ), ${strong} ) : ${open(at_('', rest))} )`
           : rows ? `0.5 * ( ${open(at_('shifted', rest))} + ${open(at_('second', rest))} )` : open(at_('shifted', rest));
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <lights_fragment_begin>',
