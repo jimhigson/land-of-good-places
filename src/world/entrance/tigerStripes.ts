@@ -31,6 +31,8 @@ const SKIRT = { from: 2.3, to: 1.4 } as const;
 const FLANK = 2.62;
 /** The height her orange stops and the cream begins, on average: over her paws and under the livery's prints. */
 const BELLY_Y = 1.06;
+/** Where a point is on her coat, metres: along her, and down it from her spine. GLSL, for a material with this map. */
+export const COAT_PLACE = `vec2(vMapUv.x, 1.0 - vMapUv.y) * vec2(${PITCH_ALONG.toFixed(2)}, ${DRAPE.toFixed(2)})`;
 const WIDE = 512;
 const TALL = 768;
 
@@ -50,7 +52,7 @@ const STRIPES: readonly { at: number; width: number; wander: number; phase: numb
 ];
 
 /** How far apart the tufts along a stripe are, and how far each stands out, metres. */
-const TUFT = { every: 0.34, out: 0.085 } as const;
+const TUFT = { every: 0.62, out: 0.13 } as const;
 
 let cached: CanvasTexture | null = null;
 
@@ -113,16 +115,16 @@ function paintStripe(ctx: CanvasRenderingContext2D, stripe: (typeof STRIPES)[num
 /** Cream from {@link BELLY_Y} down, in broad tufts that lie down over it. */
 function paintBelly(ctx: CanvasRenderingContext2D): void {
   const line = drapeAt(0, BELLY_Y);
-  const tufts = 14;
+  const tufts = 11;
   const wide = PITCH_ALONG / tufts;
   ctx.fillStyle = hexToCss(PALETTE.catBusCream);
   ctx.beginPath();
   ctx.moveTo(0, DRAPE);
   for (let i = 0; i < tufts; i += 1) {
-    const deep = 0.13 + 0.07 * ((i * 5) % 3);
+    const deep = 0.24 + 0.1 * ((i * 5) % 3);
     ctx.lineTo(i * wide, line - deep * 0.5);
     ctx.quadraticCurveTo((i + 0.35) * wide, line + deep * 0.2, (i + 0.62) * wide, line + deep);
-    ctx.quadraticCurveTo((i + 0.8) * wide, line, (i + 1) * wide, line - (0.13 + 0.07 * (((i + 1) % tufts) * 5 % 3)) * 0.5);
+    ctx.quadraticCurveTo((i + 0.8) * wide, line, (i + 1) * wide, line - (0.24 + 0.1 * (((i + 1) % tufts) * 5 % 3)) * 0.5);
   }
   ctx.lineTo(PITCH_ALONG, DRAPE);
   ctx.closePath();

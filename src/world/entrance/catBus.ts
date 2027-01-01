@@ -19,10 +19,11 @@ import { markBakedFace } from '../../art/style/faces';
 import { expandQuantizedPart, readGlbParts } from '../../art/style/glb';
 import { modelBytes } from '../../core/modelFile';
 import catBusUrl from '../../art/assets/catBus.glb?url';
-import { shadeFolds } from './catFur';
+import { still } from '../lawnWind';
+import { shadeFolds, tuftEdges } from './catFur';
 import { CAT_BUS_LOOKS, FACE_WINDOW, catBusFaceTexture, type CatBusLook } from './catBusFace';
 import { seatFaceTexture, seatUvs } from './catSeat';
-import { drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
+import { COAT_PLACE, drapeStripeUvs, tigerStripeTexture } from './tigerStripes';
 import { keepRigidOnSphere } from '../geo/warp';
 import { inkedAsOne } from '../../core/inkLook';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
@@ -308,6 +309,9 @@ export function createCatBus(): CatBusHandle {
 
   // White under its map: the map carries the coat's own colours.
   const coatMaterial = furMaterial({ map: tigerStripeTexture() });
+  /** What ruffles her fur: moved on by the road she covers, so it lies still when she does. */
+  const ruffle = { value: 0 };
+  tuftEdges(coatMaterial, COAT_PLACE, ruffle);
   const trimMaterial = toonMaterial(0xffffff, { vertexColors: true });
   const seatMaterial = toonMaterial(0xffffff, { map: seatFaceTexture() });
   const glassMaterial = toonMaterial(PALETTE.buildingWindow, {
@@ -354,6 +358,7 @@ export function createCatBus(): CatBusHandle {
   const looks = Object.fromEntries(CAT_BUS_LOOKS.map((look) => [look, catBusFaceTexture(look, paintDestinationBoard)])) as Record<CatBusLook, CanvasTexture>;
   const faceMaterial = furMaterial({ map: looks.awake });
   head.material = faceMaterial;
+  tuftEdges(faceMaterial, FACE_PLACE, ruffle, { name: 'face', share: FACE_IS_FUR });
   markBakedFace(head);
   chassis.add(head);
   // One skin, in two pieces only for its paint.
@@ -569,6 +574,7 @@ export function createCatBus(): CatBusHandle {
       // term because there is no third spring to derive it from.
       const step = Math.max(dt, 1e-4);
       distanceTravelled += Math.abs(speed) * dt;
+      if (!still) ruffle.value = (ruffle.value + Math.min(Math.abs(speed), RUFFLES_AT_MOST) * RUFFLE * dt) % 3600;
 
       // How hard the bus is accelerating or braking, smoothed hard. The callers
       // hand over a *measured* speed (`ArrivalSequence` divides a distance by a
@@ -711,6 +717,15 @@ function flankAt(coat: BufferGeometry): (y: number, z: number) => number {
     return out;
   };
 }
+
+/** How fast her fur ruffles, a second of breeze for each metre of road, and the speed past which it goes no faster. */
+const RUFFLE = 0.5;
+const RUFFLES_AT_MOST = 6;
+
+/** Where a point is on her head, metres, for its fur: round her nose, and out from it over her brow and back along her cheeks. */
+const FACE_PLACE = 'vec2(atan(edgeAt.x, edgeAt.y - 1.9) * 1.7, length(edgeAt.xy - vec2(0.0, 1.9)) + 7.7 - edgeAt.z)';
+/** GLSL: 1 on the fur round her face, 0 on the face itself, whose edges stay plain. */
+const FACE_IS_FUR = 'step(1.0, max(abs(vMapUv.x - 0.5) / 0.44, abs(vMapUv.y - 0.5) / 0.4))';
 
 /** The face looked at from straight ahead: the canvas is laid on her front, and its plain edge runs round her sides. */
 function faceUvs(head: BufferGeometry): BufferAttribute {

@@ -390,13 +390,20 @@ export function groundMaterial(colour: number, options: ToonOptions = {}): MeshT
  */
 const FUR_RAMP = [0.42, 0.42, 0.42, 0.42, 0.44, 0.68, 0.71, 0.73, 0.96, 1.0] as const;
 
+/**
+ * **An experiment: her fur in bands of its own shades, each one's edge made of tufts** (Jim, 31 December 2026:
+ * *"and fur textre at the edges for the cat bus"*; `world/entrance/catFur.ts`). `?fur=blended` is as it was.
+ */
+export const furTufts = new URLSearchParams(typeof location === 'undefined' ? '' : (location.search ?? '')).get('fur') !== 'blended';
+/** Her bands where the sun's shadow is one of them (`core/oneLight.ts`): lighter at the dark end, or the shade of a tree makes her stripes an army lorry's. */
+const FUR_IN_ONE = [0.42, 0.42, 0.42, 0.42, 0.42, 0.7, 0.7, 0.7, 1, 1] as const;
+
 let furRampTexture: DataTexture | null = null;
 
 function furRamp(): DataTexture {
   if (furRampTexture) return furRampTexture;
-  const texture = new DataTexture(Uint8Array.from(FUR_RAMP, (step) => Math.round(step * 255)), FUR_RAMP.length, 1, RedFormat, UnsignedByteType);
-  texture.minFilter = LinearFilter;
-  texture.magFilter = LinearFilter;
+  const texture = new DataTexture(Uint8Array.from(FUR_RAMP, (step, i) => Math.round((furTufts ? FUR_IN_ONE[i]! : step) * 255)), FUR_RAMP.length, 1, RedFormat, UnsignedByteType);
+  texture.minFilter = texture.magFilter = furTufts ? NearestFilter : LinearFilter;
   texture.generateMipmaps = false;
   texture.needsUpdate = true;
   furRampTexture = markShared(texture);

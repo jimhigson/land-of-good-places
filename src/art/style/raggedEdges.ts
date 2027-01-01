@@ -276,6 +276,10 @@ export interface RaggedEdges {
   readonly rows?: number;
   /** Shadows and lamps fall on it as on stones, whose `edgeHeight` the material works out itself, whatever `kind` its edges are. */
   readonly stones?: boolean;
+  /** The most the light may change by over a piece's reach, in N·L: for a surface that curves away within one, whose slope just here says nothing of there. */
+  readonly most?: number;
+  /** Seconds of a breeze of its own, for a `reach` that asks for `sway`. */
+  readonly sway?: { value: number };
 }
 
 /** For `on`: a vertex's place in metres on the thing it is of, which way it faces there, and a start of its own for each thing. */
@@ -301,7 +305,7 @@ const WAYS = {
  * `#include <map_fragment>` on, a shader has `shifted(value)`: the value asked for that way off; `edgePlace`, which is `at`; and
  * `edgePixel`, the metres a pixel covers.
  */
-export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, over, shadows = true, rows = 0, stones = false }: RaggedEdges): void {
+export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, over, shadows = true, rows = 0, stones = false, most, sway }: RaggedEdges): void {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const shaped = kind.height !== undefined;
@@ -321,6 +325,7 @@ export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, ove
 
   material.onBeforeCompile = (shader, renderer) => {
     before.call(material, shader, renderer);
+    if (sway) shader.uniforms['sway'] = sway;
     if (bends) Object.assign(shader.uniforms, { lawnGusts: lawnWind.gusts, lawnWay: lawnWind.way, lawnClock: lawnWind.clock });
     if (own) {
       shader.vertexShader = shader.vertexShader
@@ -351,7 +356,8 @@ vec3 shifted(vec3 value) { return value + dFdx(value) * edgeShift.x + dFdy(value
 vec4 second(vec4 value) { return value + dFdx(value) * edgeSecond.x + dFdy(value) * edgeSecond.y; }
 mat2 edgeToPixels;
 vec4 aside(vec4 value, vec2 metres) { vec2 by = edgeToPixels * metres; return value + dFdx(value) * by.x + dFdy(value) * by.y; }
-#define ragged(value) shifted(value)
+${most === undefined ? '#define ragged(value) shifted(value)' : `float ragged(float value) { return value + clamp( shifted(value) - value, -${f(most)}, ${f(most)} ); }`}
+${sway ? 'uniform float sway;' : ''}
 vec4 shifted(vec4 value) { return value + dFdx(value) * edgeShift.x + dFdy(value) * edgeShift.y; }
 ${bends ? BLOWN : ''}
 ${STRANDS}
@@ -362,7 +368,7 @@ ${STONES}
 ${reaches}
 ${height}
 ${relief ? `float edgeRelief(float open) { return open - ${f(GAP)} * (1.0 - edgeHeight) * min(1.0, 5.0 * open * (1.0 - open)); }` : ''}
-${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) );`)}`,
+${toon.replace(nl, `float dotNL = ragged( dot( normal, lightDirection ) );`)}`,
       )
       .replace(
         '#include <map_fragment>',
@@ -406,5 +412,5 @@ ${toon.replace(nl, `float dotNL = shifted( dot( normal, lightDirection ) );`)}`,
       );
     }
   };
-  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${on} ${over?.share ?? ''} ${shadows} ${rows} ${stones}`;
+  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${on} ${over?.share ?? ''} ${shadows} ${rows} ${stones} ${most} ${sway !== undefined}`;
 }

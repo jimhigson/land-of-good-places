@@ -20,7 +20,7 @@ export const lawnWind = {
   /** Seconds, for what each blade does of its own. It stands still when the park does. */
   clock: { value: 0 },
 };
-const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const yaw = (CAMERA_YAW_DEGREES * Math.PI) / 180;
 const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];

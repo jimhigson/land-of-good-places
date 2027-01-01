@@ -1,4 +1,7 @@
 import { BufferAttribute, Vector3, type BufferGeometry } from 'three';
+import type { MeshToonMaterial } from 'three';
+import { furTufts } from '../../art/style/materials';
+import { raggedEdges, type EdgeKind } from '../../art/style/raggedEdges';
 import { clamp01 } from '../../core/mathUtils';
 
 /**
@@ -70,4 +73,37 @@ export function shadeFolds(parts: readonly BufferGeometry[]): void {
     }
     part.setAttribute('color', new BufferAttribute(colours, 3));
   }
+}
+
+/** A tuft, metres: how wide at the root, and the longest. */
+const TUFT = { wide: 0.2, long: 0.52 } as const;
+/**
+ * Tufts side by side, each bent a little its own way and each starting at its own place down the coat, so that the edge
+ * of one patch of shade is never the same as the next one's.
+ */
+const COAT_EDGE: EdgeKind = {
+  name: 'fur',
+  size: TUFT.wide,
+  upright: true,
+  fade: [1.7, 3],
+  reach: /* glsl */ `
+  float across = (at.x + 0.07 * sin(at.y * 2.8 + at.x * 1.2)) / ${TUFT.wide.toFixed(3)}, tuft = floor(across);
+  float row = floor(at.y / ${(TUFT.long * 1.4).toFixed(3)} + fract(tuft * 0.618));
+  vec2 own = fract(sin(vec2(dot(vec2(tuft, row), vec2(12.9898, 78.233)), dot(vec2(tuft, row), vec2(39.346, 11.135)))) * 43758.5453);
+  float tip = 0.25 + 0.5 * own.x + 0.12 * sin(sway * 2.7 + own.y * 6.28);
+  across -= tuft;
+  return vec2(0.0, -${TUFT.long.toFixed(3)} * (0.2 + 0.8 * own.y) * min(across / tip, (1.0 - across) / (1.0 - tip)));`,
+};
+
+/**
+ * Where one band of light meets the next on her coat, tufts of the lighter one lie over the darker, the way the coat
+ * lies (`raggedEdges.ts`). `at` is where a point is on her, metres, across the hairs and along them; `clean`, GLSL for
+ * 0..1, is 0 where something painted keeps a plain edge. They ruffle as `sway` moves on.
+ */
+export function tuftEdges(material: MeshToonMaterial, at: string, sway: { value: number }, clean?: { readonly name: string; readonly share: string }): void {
+  if (!furTufts) return;
+  const kind: EdgeKind = clean
+    ? { ...COAT_EDGE, name: `fur ${clean.name}`, reach: `if (${clean.share} < 0.5) return vec2(0.0);${COAT_EDGE.reach}` }
+    : COAT_EDGE;
+  raggedEdges(material, { at, kind, sway, most: 0.32 });
 }
