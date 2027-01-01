@@ -27,41 +27,45 @@ import type { PlayerSession } from './PlayerSession';
  */
 export class SessionPetMenu implements GameSystem, ControlOwner {
   readonly name = 'sessionPetMenu';
-  readonly menu: PetMenu;
+  /** The menu itself, once her half has a row of buttons for it ({@link mount}): none on a page with no HUD (a test's). */
+  menu: PetMenu | null = null;
   private readonly session: PlayerSession;
   private claimed = false;
 
   constructor(session: PlayerSession) {
     this.session = session;
-    this.menu = new PetMenu({
+  }
+
+  /** Makes it, with its button last in her own row of buttons, as player one's is in hers (`Hud.mountPetMenu`). */
+  mount(hud: Hud): void {
+    const { session } = this;
+    this.menu ??= new PetMenu({
       bringOut: (uid) => session.parade.bringOut(uid),
       mayOpen: () => !gameStore.get().paused && !session.wiping && !session.unseen && !session.screen.controlsTaken,
       store: session.profile.store,
     });
-  }
-
-  /** Puts its button last in her own row of buttons, as player one's is in hers (`Hud.mountPetMenu`). */
-  mount(hud: Hud): void {
     hud.mountPetMenu(this.menu.root);
   }
 
   /** Her controls, just read: true while the menu has them, and then they are not her walk's. */
   control(input: PlayerControls, dt: number): boolean {
-    return this.menu.control(input, dt);
+    return this.menu?.control(input, dt) ?? false;
   }
 
   update(_frame: FrameContext): void {
+    const { menu } = this;
+    if (!menu) return;
     // Her use button, once she has actions of her own (made after her session is).
     const { actions } = this.session;
     if (!this.claimed && actions) {
       this.claimed = true;
-      const claim: InteractClaim = { name: 'petMenu', active: () => this.menu.isOpen, run: () => this.menu.pressChosen() };
+      const claim: InteractClaim = { name: 'petMenu', active: () => menu.isOpen, run: () => menu.pressChosen() };
       actions.claims.unshift(claim);
     }
-    this.menu.update();
+    menu.update();
   }
 
   dispose(): void {
-    this.menu.dispose();
+    this.menu?.dispose();
   }
 }
