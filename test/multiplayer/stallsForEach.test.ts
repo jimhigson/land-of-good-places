@@ -23,7 +23,9 @@ import type { World } from '../../src/world/World';
  * own store has the key ring: expected +0 to be 1"); `Shopping.takeFromStall`
  * buying into player one's ("hers has the toy: expected +0 to be 1"); a
  * counter opening for whoever presses while another child is at it ("she
- * still has the counter: expected false to be true").
+ * still has the counter: expected false to be true"); player one's face paint
+ * picker made on the page with two players ("her picker is up: expected
+ * undefined to be true").
  */
 
 let world: World;
@@ -249,5 +251,25 @@ describe('face painting: her own picker, her own face, her own save', () => {
     expect(taken, 'her buttons are the park\'s again').toBe(0);
     tick(0.1);
     expect(zone().actions!()[0]?.taken, 'and the stall is free for player one').toBeUndefined();
+  });
+
+  it('with two players, player one\'s picker is in her own half, not over the whole page', async () => {
+    const { screens } = await import('../../src/core/input/Screens');
+    const inside = world.facePaintStall as unknown as { panel: { isOpen: boolean }; halfPanel: { isOpen: boolean } | null; closePanel(): void };
+    const half = document.createElement('div');
+    const first = world.players.first;
+    world.players.seat(first, { store: mine, screen: { overlay: () => half, buttons: screens, takeControls: () => () => undefined }, walkTo: () => false } as unknown as ActorParts);
+    const stall = world.facePaintStall;
+    entry(stall.interactZones(), 'stall:facePaint').actions!(first)[0]!.run(first);
+    expect(inside.halfPanel?.isOpen, 'her picker is up').toBe(true);
+    expect(half.querySelector('.facepaint-panel'), 'in her own half').not.toBeNull();
+    expect(inside.panel.isOpen, 'and the page\'s, which covers both halves, is not').toBe(false);
+    expect(stall.uiOpen, 'her screen is the picker\'s').toBe(true);
+    // The other child at the stall meanwhile: told whose turn it is.
+    expect(entry(stall.interactZones(), 'stall:facePaint').actions!(second)[0]?.taken).toBe(true);
+    stall.update({ dt: STEP, elapsed: (elapsed += STEP), playerPosition: one.position } as unknown as FrameContext);
+    expect(mine.get().paused, 'and the park is not stopped for it').toBe(false);
+    inside.closePanel();
+    expect(stall.uiOpen).toBe(false);
   });
 });

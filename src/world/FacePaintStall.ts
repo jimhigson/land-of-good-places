@@ -166,6 +166,13 @@ export class FacePaintStall implements GameSystem {
   private readonly standZ: number;
 
   private panel: FacePaintPanel | null = null;
+  /**
+   * **Player one's picker with two players**: in her own half, as a second
+   * child's is in hers, and not over the whole page (where it hid the other
+   * child's half from her). Made the first time she opens it; never with one
+   * player, whose picker is the page's {@link panel} as ever.
+   */
+  private halfPanel: FacePaintPanel | null = null;
   private readonly sparkles: Mesh[] = [];
   private readonly sparkleBase: { angle: number; radius: number; rise: number }[] = [];
   private readonly sparkleRng = new Rng(0xface9a17);
@@ -272,12 +279,26 @@ export class FacePaintStall implements GameSystem {
 
   /** True while the picker or the painting moment owns **player one's** screen. Mirrors `Shopping.uiOpen`. */
   get uiOpen(): boolean {
-    return (this.panel?.isOpen ?? false) || (this.paintingStartedAt !== null && this.serving === null);
+    return (this.firstPanel()?.isOpen ?? false) || (this.paintingStartedAt !== null && this.serving === null);
+  }
+
+  /** Player one's picker: the page's, or with two players the one in her own half ({@link halfPanel}). */
+  private firstPanel(make = false): FacePaintPanel | null {
+    const screen = this.players?.shared ? this.players.first.screen : null;
+    if (!screen || !this.panel) return this.panel;
+    if (!this.halfPanel && make) {
+      this.halfPanel = new FacePaintPanel(
+        screen.overlay(),
+        { onPick: (design) => this.pickDesign(design), onWashOff: () => this.washOff(), onClose: () => this.closePanel() },
+        screen.buttons,
+      );
+    }
+    return this.halfPanel ?? this.panel;
   }
 
   /** Somebody is at the stall: any child's picker is up, or the painter is painting. */
   private get inUse(): boolean {
-    if (this.paintingStartedAt !== null || this.panel?.isOpen) return true;
+    if (this.paintingStartedAt !== null || this.firstPanel()?.isOpen) return true;
     for (const hers of this.others.values()) if (hers.panel?.isOpen) return true;
     return false;
   }
@@ -385,7 +406,7 @@ export class FacePaintStall implements GameSystem {
 
   /** The picker `by` chooses from: player one's, or a second child's own, made in her part of the screen the first time. */
   private panelOf(by?: Actor | null, make = false): FacePaintPanel | null {
-    if (!by || by.index === 0) return this.panel;
+    if (!by || by.index === 0) return this.firstPanel(make);
     const hers = this.hersOf(by);
     if (!hers.panel && make && by.screen) {
       hers.panel = new FacePaintPanel(
@@ -445,6 +466,8 @@ export class FacePaintStall implements GameSystem {
 
   dispose(): void {
     this.panel?.dispose();
+    this.halfPanel?.dispose();
+    for (const hers of this.others.values()) hers.panel?.dispose();
     this.hint?.remove();
     disposeGroup(this.group);
     disposeGroup(this.npcDecalRoot);
