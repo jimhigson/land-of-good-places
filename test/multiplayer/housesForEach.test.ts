@@ -220,3 +220,58 @@ describe('the Penguin House, for either child', () => {
     expect(two.grip, 'out of the hall the ice is not under her').toBe(1);
   });
 });
+
+describe('the planetarium, for either child', () => {
+  let layout: typeof import('../../src/world/planetarium/layout');
+  const frames = (count: number): void => {
+    for (let i = 0; i < count; i += 1) world.planetarium.update(context());
+  };
+  const placeOf = (player: Player): string => `${player.position.x.toFixed(2)},${player.position.z.toFixed(2)}`;
+
+  beforeAll(async () => {
+    layout = await import('../../src/world/planetarium/layout');
+    await world.planetarium.furnish();
+    const { PLANETARIUM_ORIGIN_X, PLANETARIUM_ORIGIN_Z, PLANETARIUM_FLOOR_Y, PLANETARIUM_ARRIVAL } = layout;
+    putIn(two, PLANETARIUM_ORIGIN_X + PLANETARIUM_ARRIVAL.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + PLANETARIUM_ARRIVAL.z);
+    frames(2);
+  }, 60_000);
+
+  it('a second child alone in the room presses the projector and is sat in a place of her own', () => {
+    expect(world.planetarium.isInside(two), 'control: she is in the room').toBe(true);
+    expect(world.planetarium.playerIsInside, 'control: player one is not').toBe(false);
+    // Seen red with `interactZones` asking `playerIsInside`: "expected false to be true".
+    expect(press('planetarium-projector', second)).toBe(true);
+    frames(2);
+    // Seen red with `goAndWatch` sitting player one: "expected false to be true".
+    expect(two.riding, 'she is in her place').toBe(true);
+    expect(world.planetarium.isWatching(two)).toBe(true);
+    expect(one.riding, 'player one is not').toBe(false);
+    expect(world.planetarium.watching, '`watching` is player one\'s, for `Game`').toBe(false);
+    expect(world.planetarium.show?.root.visible, 'the show is on').toBe(true);
+  });
+
+  it('player one comes in and joins the same show from another place, and each leaves on her own', () => {
+    world.planetarium.requestEnter();
+    frames(2);
+    expect(world.planetarium.playerIsInside, 'control: player one is in').toBe(true);
+    // Stood right behind her chair, which would be the nearest to player one too.
+    putIn(one, two.position.x, two.position.y, two.position.z + 0.5);
+    expect(press('planetarium-projector', first)).toBe(true);
+    frames(2);
+    expect(one.riding).toBe(true);
+    expect(world.planetarium.watching).toBe(true);
+    // Seen red with `placeFor` not minding the other child's place: "expected '…' not to be '…'".
+    expect(placeOf(one), 'not in her place').not.toBe(placeOf(two));
+    // Her own way-out key: she gets up, player one watches on.
+    herButtons.cancel = true;
+    frames(1);
+    herButtons.cancel = false;
+    expect(two.riding, 'she is up').toBe(false);
+    expect(one.riding, 'player one still watches').toBe(true);
+    expect(world.planetarium.show?.root.visible, 'and the show goes on for her').toBe(true);
+    world.planetarium.leaveShow();
+    expect(one.riding).toBe(false);
+    world.planetarium.releasePlayer();
+    world.releaseVisitor(two);
+  });
+});
