@@ -1,4 +1,4 @@
-import { screens } from '../core/input/Screens';
+import { screens, type Screens } from '../core/input/Screens';
 import { hexToCss } from '../core/palette';
 import { petWords, shopWords, type ShopWords } from '../state/wording';
 import { catalogueThing, thingIcon } from './thingIcon';
@@ -111,7 +111,8 @@ export class ShopPanel {
   private hatchTimers: number[] = [];
   private readonly leaveScreens: () => void;
 
-  constructor(container: HTMLElement, handlers: ShopPanelHandlers) {
+  /** `on`: what moves about it from the controls of the child it is for. The page's, player one's, unless another child's is given (`ActorScreen.buttons`). */
+  constructor(container: HTMLElement, handlers: ShopPanelHandlers, on: Screens = screens) {
     this.handlers = handlers;
 
     this.root = document.createElement('div');
@@ -169,7 +170,7 @@ export class ShopPanel {
       if (event.target === this.root) this.handlers.onClose();
     });
     container.append(this.root);
-    this.leaveScreens = screens.add({
+    this.leaveScreens = on.add({
       name: 'shop',
       root: this.root,
       isOpen: () => this.open,

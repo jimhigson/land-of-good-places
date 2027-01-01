@@ -28,6 +28,7 @@ import {
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
 import type { OpenStallView } from './world/StallView';
+import { stallScreen } from './game/stalls/stallScreen';
 import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
 import { rainbowFlossAvailable } from './world/building/shops/catalogue';
@@ -1084,34 +1085,8 @@ export class Game {
     this.hud.mountSelfiePill(() => this.takeSelfie());
     this.hud.mountPetMenu(this.petMenu.root);
     this.controls = new Controls(this.controlOwners());
-    // A stall is things in the world, not buttons: a direction chooses the
-    // next one that way, as a tap on it does, and the use button its chip.
-    screens.add({
-      name: 'stall',
-      root: uiRoot,
-      isOpen: () => this.world.stallView !== null,
-      back: () => this.world.stallView?.close(),
-      move: (dx, dy) => {
-        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy);
-      },
-      press: () => {
-        if (this.world.stallView?.hurry()) return;
-        if (this.selection.selected) this.selection.handleInteractPress();
-        else this.selection.step(0, 0);
-      },
-      second: () => {
-        const stall = this.world.stallView;
-        if (!stall || stall.hurry()) return;
-        const zone = stall.zoneOfPadX();
-        if (zone) this.selection.use(zone);
-        else this.selection.handleOtherChipPress(1);
-      },
-      keys: () => this.world.stallView?.claimedKeys ?? null,
-      key: (code) => {
-        const zone = this.world.stallView?.zoneOfKey(code);
-        if (zone) this.selection.use(zone);
-      },
-    });
+    // A stall she is looking into, as her controls find it (`game/stalls/stallScreen.ts`).
+    screens.add(stallScreen(uiRoot, () => this.world.stallView, () => this.selection));
     this.selfieHost = uiRoot;
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
@@ -1168,7 +1143,7 @@ export class Game {
     // where the player's position for this frame has just been settled.
     // A collect's reveal opens the Cute-o-dex over an open shop; while it is
     // up the shop leaves the keys alone, and is there again when it closes.
-    this.shopping = new Shopping(uiRoot, this.player, this.world, invite);
+    this.shopping = new Shopping(uiRoot, this.player, this.world, invite, this.sessions);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -2994,7 +2969,7 @@ export class Game {
       snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
       // the one place the two meet — see `Shopping.openShopById`.
-      openShop: (unitId) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId)),
+      openShop: (unitId, by) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId, by)),
     };
   }
 
@@ -3640,6 +3615,7 @@ export class Game {
     screens.claimKeys(this.input);
     this.input.update();
     this.sessions.readOthers();
+    this.shopping.controlOthers(tick.dt);
     this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites.active) this.input.swallow();

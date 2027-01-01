@@ -76,6 +76,7 @@ import { Planetarium } from './planetarium/Planetarium';
 import { ARCADE_ROOM } from './interiors';
 import { WildPets } from './building/WildPets';
 import type { ShopStand } from './building/shops/Shops';
+import { stallViewOf } from './stallViews';
 import { MiniGameStalls } from '../minigames';
 import { dressWaterFightPlot, paddlingPools } from '../minigames/waterFight/plot';
 import { buildDodgemsPlot, type DodgemsPlot } from '../minigames/dodgems/plot';
@@ -1363,9 +1364,7 @@ export class World implements GameSystem {
 
   /** The stall she is looking into — the key ring stand or one of the mall's — or null. */
   get stallView(): OpenStallView | null {
-    if (this.keychainShop.viewOpen) return this.keychainShop.stallView;
-    if (this.chipStall.view.isOpen) return this.chipStall.view;
-    return this.building.shops.openStall?.view ?? null;
+    return stallViewOf(this);
   }
 
   /**

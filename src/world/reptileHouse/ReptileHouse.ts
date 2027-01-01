@@ -307,7 +307,7 @@ export class ReptileHouse implements GameSystem, VisitorHost {
       hearts: (at: LocalPoint, y: number) => this.hearts.puff(at.x, y, at.z, this.rng),
       greet: (id: string) => this.onGreet(id),
       findBaby: (baby, words) => this.onBabyFound(baby, words),
-      openShop: (shopId: string) => this.controls.openShop(shopId),
+      openShop: (shopId, by) => this.controls.openShop(shopId, by),
       // Hat and all — `topHeight` is what the name label clears, so the
       // Noodle-o-meter answers differently in a tall hat (the spec's "she
       // tries them all"); `model.height` is the bare rig and never moves.

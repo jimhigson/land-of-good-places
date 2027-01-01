@@ -131,8 +131,8 @@ const LIFT_WALK_IN = 0.5;
 /** How high over the doorstep that line hangs, in metres — over her head. */
 const DOOR_LINE_HEIGHT = 2.6;
 import type { IsoCamera } from '../../core/IsoCamera';
-import { pressAction, type InteractZone } from '../interact';
-import type { Actor } from '../players';
+import { pressAction, takenChip, type InteractZone } from '../interact';
+import { someoneIsHere, type Actor } from '../players';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { markMoving, markSolid, registerMarkedSolids } from './solidMarks';
 import { LANDING_DROP, slideLandingSpot } from '../slide/landing';
@@ -392,8 +392,8 @@ export interface InteriorControls {
   flash(): void;
   /** Put the camera exactly on the player, with no travelling. */
   snapCamera(): void;
-  /** Open shop unit `unitId`'s purchase panel — `Shopping` owns it, not us. */
-  openShop(unitId: string): void;
+  /** Open shop unit `unitId`'s purchase panel for `by` (player one where none is named) — `Shopping` owns it, not us. */
+  openShop(unitId: string, by?: Actor): void;
 }
 
 /**
@@ -1405,7 +1405,7 @@ export class Building implements GameSystem, VisitorHost {
   }
 
   interactZones(by?: Actor): InteractZone[] {
-    return [...this.wildPets.interactZones(), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones(by)];
+    return [...this.wildPets.interactZones(), ...this.shops.interactZones(by), ...this.buildingZones(), ...this.ballPitZones(by)];
   }
 
   /**
@@ -1466,6 +1466,10 @@ export class Building implements GameSystem, VisitorHost {
       grownUp: this.grownUp.root,
       shopFront: (unitId) => this.units.getGroup(unitId),
       shopRests: (unitId) => this.shops.stall(unitId)?.view.resting ?? false,
+      shopTaken: (unitId, by) => {
+        const view = this.shops.stall(unitId)?.view;
+        return view?.takenByOther(by) ? takenChip(someoneIsHere(view.occupant)) : null;
+      },
       liftDoors: (floor) => this.liftAlcoves[floor]?.leaves ?? [],
       toilet: this.toilets.pan,
       inside: this.inside,
@@ -1485,7 +1489,7 @@ export class Building implements GameSystem, VisitorHost {
       // Opening the purchase panel is `Shopping`'s, not the building's — the
       // building owns the geometry and `Game` owns the join. See
       // `InteriorControls.openShop`.
-      openShop: (unitId) => this.controls.openShop(unitId),
+      openShop: (unitId, by) => this.controls.openShop(unitId, by),
       banquetSeats: this.hallSeats(),
       banquetSeatPickRadius: this.castle?.seatPickRadius ?? 0,
       banquetSeat: this.banquetSeat,

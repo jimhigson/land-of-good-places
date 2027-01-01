@@ -1,3 +1,4 @@
+import type { Actor } from '../players/Actor';
 import type { Group } from 'three';
 import type { Rng } from '../../core/mathUtils';
 import type { ToyBalloons } from '../../art/models/balloons';
@@ -42,8 +43,8 @@ export interface HallContext {
   greet(exhibitId: string): void;
   /** A hidden baby was just found: its close-up, `words` over it, and one more towards the "Snake spotter" secret. */
   findBaby(baby: HiddenBaby, words: string): void;
-  /** Open a shop panel — the stall's, the nursery's. */
-  openShop(shopId: string): void;
+  /** Open a shop panel — the stall's, the nursery's — for `by` (player one where none is named). */
+  openShop(shopId: string, by?: Actor): void;
   /** How tall she is right now, hat and all, in metres. */
   playerHeight(): number;
 }

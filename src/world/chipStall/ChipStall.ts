@@ -22,7 +22,8 @@ import { boxOf } from '../building/shops/goods';
 import { theChips, type ShopItem } from '../building/shops/catalogue';
 import type { Glow } from '../BulbLight';
 import { highlightObject } from '../highlight';
-import { pressAction, type InteractZone, type ZoneAction } from '../interact';
+import { pressAction, takenChip, type InteractZone, type ZoneAction } from '../interact';
+import { someoneIsHere, type Actor, type ParkPlayers } from '../players';
 import { turnBetween } from '../shotPose';
 import type { StallLook } from '../StallCamera';
 import { COUNTER_STAND_OFF, GOOD_SEEN, herParts, herSize, pastHer } from '../stallParts';
@@ -79,7 +80,7 @@ interface Carton extends StallThing {
 }
 
 /** She has her carton, with her sauce on it (`Shopping.ts`). */
-export type ChipServer = (stall: ChipStall, item: ShopItem, squeezes: Squeezes) => void;
+export type ChipServer = (stall: ChipStall, item: ShopItem, squeezes: Squeezes, by?: Actor) => void;
 
 export class ChipStall implements GameSystem {
   readonly name = 'chipStall';
@@ -120,7 +121,10 @@ export class ChipStall implements GameSystem {
   private here = 0;
   private readonly stand: Vector3;
   private readonly scratch = new Vector3();
+  /** Player one, for what is hers where nobody is named (`/chips`). */
   private player: Player | null = null;
+  /** Everybody in the park: whoever opens it is served (`players/`). */
+  private players: ParkPlayers | null = null;
   private server: ChipServer | null = null;
   private turned = 0;
   private handing: { readonly copy: Object3D; readonly from: Vector3; readonly squeezes: Squeezes; time: number } | null = null;
@@ -163,7 +167,7 @@ export class ChipStall implements GameSystem {
       hello: { words: 'Hello! Lovely hot chips!', bubble: this.bubble, over: () => this.scratch.copy(this.keeper.root.position).setY(CHIP_KEEPER.y + this.keeper.seen.to) },
       looks: {
         yawDegrees: this.facing / DEG,
-        key: (look) => (look === 'hello' ? '' : herSize(this.player)),
+        key: (look) => (look === 'hello' ? '' : herSize(this.her)),
         parts: (look) => this.parts(look),
         // A park stall has more near it than its own roof: a bridge, trees.
         scenery: () => this.among?.scene ?? this.group,
@@ -173,7 +177,7 @@ export class ChipStall implements GameSystem {
           return notScenery();
         },
       },
-      actions: (thing) => this.actionsOf(thing),
+      actions: (thing, by) => this.actionsOf(thing, by),
       atOnce: true,
       keys: {
         claimed: new Set(['KeyA', 'KeyD', 'KeyF', 'KeyK', 'KeyM', 'KeyS', 'KeyW', 'Enter']),
@@ -202,6 +206,15 @@ export class ChipStall implements GameSystem {
     this.view.attachPlayer(player);
   }
 
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
+  /** The child at it, or player one while nobody is. */
+  private get her(): Player | null {
+    return this.view.occupant?.player ?? this.player;
+  }
+
   mountUi(uiRoot: HTMLElement): void {
     this.view.mountUi(uiRoot);
   }
@@ -211,8 +224,8 @@ export class ChipStall implements GameSystem {
     return [{ at: this.group.localToWorld(new Vector3(0, CHIP_WINDOW.head, CHIP_COUNTER.front + 0.5)), colour: WINDOW_LIGHT }];
   }
 
-  interactZones(): InteractZone[] {
-    if (this.view.isOpen) return this.view.zones();
+  interactZones(by?: Actor): InteractZone[] {
+    if (this.view.serves(by)) return this.view.zones(by);
     const { x, y, z } = this.group.position;
     const stand = STALL_STANDS_BY_ID.get(ID);
     if (!stand) throw new Error('ChipStall: no stand point for the chips stall');
@@ -229,7 +242,14 @@ export class ChipStall implements GameSystem {
         standZ: stand.z,
         standRadius: REACH,
         highlight: highlightObject(this.group),
-        actions: () => (!this.player || this.player.riding || this.view.resting ? [] : pressAction('Get some chips!', () => this.open(), 'chips', { kind: 'item', item })),
+        everyone: true,
+        actions: (by) => {
+          const her = by?.player ?? this.player;
+          if (!her || her.riding || this.view.resting) return [];
+          // One child at a time: the other is told whose turn it is.
+          if (this.view.isOpen) return takenChip(someoneIsHere(this.view.occupant ?? this.players?.first));
+          return pressAction('Get some chips!', (by) => this.open(by), 'chips', { kind: 'item', item });
+        },
       },
     ];
   }
@@ -247,17 +267,18 @@ export class ChipStall implements GameSystem {
     return shot ? turnBetween(this.facing, shot.yawDegrees * DEG) : 0;
   }
 
-  private open(): void {
+  private open(by?: Actor): void {
+    if (this.view.isOpen) return;
     playOpenChime();
-    this.view.open();
+    this.view.open(by);
   }
 
   get busy(): boolean {
     return this.handing !== null;
   }
 
-  private actionsOf(thing: Carton | Bottle): readonly ZoneAction[] {
-    if (this.busy || !this.server || this.player?.eating.active) return [];
+  private actionsOf(thing: Carton | Bottle, by?: Actor): readonly ZoneAction[] {
+    if (this.busy || !this.server || (by?.player ?? this.her)?.eating.active) return [];
     if ('item' in thing && this.here < SETTLED_SECONDS) return [];
     const [action] = 'item' in thing ? pressAction(TAKE, () => this.handOver(), thing.item.icon, { kind: 'item', item: thing.item }) : pressAction(SAUCE_NAMES[thing.sauce], () => this.sauces.squeeze(thing.sauce), SAUCE_ICONS[thing.sauce]);
     return [{ ...action!, wideAs: [TAKE, ...Object.values(SAUCE_NAMES)] }];
@@ -310,8 +331,10 @@ export class ChipStall implements GameSystem {
       this.sauces.update(dt, this.turned);
       if (this.turned === 0 && this.sauces.settled) this.putTogether(true);
     }
-    if (!this.player) return;
-    const away = this.player.position.distanceTo(this.group.position);
+    // Whoever is nearest: one player, her.
+    const near = this.players?.nearest(this.group.position.x, this.group.position.z)?.player ?? this.player;
+    if (!near) return;
+    const away = near.position.distanceTo(this.group.position);
     if (away < LABELS_FROM) void this.fetchLabels();
     const labelled = this.together.geometry === this.sets.labelled;
     if (away < (labelled ? LABELS_TO : LABELS_FROM) && this.sets.labelled) this.together.geometry = this.sets.labelled;
@@ -348,7 +371,8 @@ export class ChipStall implements GameSystem {
     one.time += dt;
     const t = Math.min(1, one.time / HAND_OVER_SECONDS);
     const eased = t * t * (3 - 2 * t);
-    if (this.player) this.group.worldToLocal(this.player.model.holdAnchor.getWorldPosition(this.scratch));
+    const her = this.her;
+    if (her) this.group.worldToLocal(her.model.holdAnchor.getWorldPosition(this.scratch));
     one.copy.position.lerpVectors(one.from, this.scratch, eased);
     one.copy.position.y += Math.sin(t * Math.PI) * HAND_OVER_HOP;
     one.copy.scale.setScalar(SHOWN + (this.carton.item.heldScale - SHOWN) * eased);
@@ -363,7 +387,7 @@ export class ChipStall implements GameSystem {
     if (!one) return;
     one.copy.removeFromParent();
     this.carton.root.visible = true;
-    this.server?.(this, this.carton.item, one.squeezes);
+    this.server?.(this, this.carton.item, one.squeezes, this.view.occupant ?? undefined);
   }
 
   dispose(): void {
@@ -375,7 +399,7 @@ export class ChipStall implements GameSystem {
   }
 
   private parts(look: StallLook): ShotPart[] {
-    const { player } = this;
+    const player = this.her;
     if (look === 'hello') return [this.keeperPart(), ...(player ? pastHer(player, this.stand) : [])];
     if (look === 'given') return player ? [...herParts(player, this.stand, 'inHand').map((part, i) => (i === 0 ? { ...part, sight: [...part.sight, ...this.down()] } : part)), this.air()] : [];
     const { what, root, ownBox } = this.carton;
