@@ -1,0 +1,98 @@
+/**
+ * **How every park's paths are made: whatever costs least in all.**
+ *
+ * Jim, 1 January 2027: "The aim is for maximum efficiency - ie compromise
+ * between number of paths and walk time. Both having a tunable cost", and of the
+ * seven layouts he was shown, "I prefer '2, mild' - let's make that the rule and
+ * add it to procgen so all future parks are built that way".
+ *
+ *   {@link PATH_COST} x metres of path (up to {@link DIAGONAL_COST} times that, on
+ *   the diagonal) + the seconds everybody takes from every place to every other
+ *
+ * with grass counted at what a walker counts it (`WALKER_PRICES.grass`). It is a
+ * fixed-charge network design problem. The steps: everybody walks over bare
+ * ground, easier where others walk, until the worn lines settle (`walks.ts`);
+ * those, a grid of the doors and the diagonals across it are every stretch worth
+ * thinking about, and annealing from three starts chooses which to lay
+ * (`network.ts`); the best is tidied by small changes, each kept only if the
+ * total drops (`cost.ts`).
+ *
+ * The two circles round the fountain are always there ("reserve the two circles
+ * around the fountain as non-removable fixtures"), and so are the last steps to
+ * each door, counter and platform (`arrivals.ts`). The railway is crossed by its
+ * bridges alone. No clock decides anything: the same seed is the same park.
+ */
+import { MAIN_LOOP_WIDTH } from '../../../src/core/constants';
+import { RING_RADIUS } from '../../../src/world/parkLayout';
+import { PLAZA, type PathEdge, type PathGraph, type RouteDefinition } from '../../../src/world/paths';
+import { arrivals } from './arrivals';
+import { Costing, improve, pathsOf, paysAt } from './cost';
+import { NARROW_WIDTH, PATH_WIDTH, bridges, groundFor, type Refused } from './ground';
+import { along, far, lengthOf, lineOf, straightened, type Spot } from './lines';
+import { Scorer, along2, anneal, candidates, netFrom } from './network';
+import { hotLines, settle } from './walks';
+
+/** What a metre of path costs, in seconds of somebody's walking. */
+export const PATH_COST = 2;
+/** What a path at 45 degrees costs, to one along x or z: a mild preference, "not banning diagonal, but discouraging them". */
+export const DIAGONAL_COST = 1.6;
+/** The heat, in walks, at which grass is half way to being as easy to walk on as paving. */
+const PULL = 40;
+/** Changes tried from each start, and in tidying. */
+const TRIES = 25_000;
+const TIDY_TRIES = 9_000;
+
+const RING_POINTS = 32;
+function ringRoad(): RouteDefinition {
+  const points = Array.from({ length: RING_POINTS }, (_, i): Spot => {
+    const a = (i * 2 * Math.PI) / RING_POINTS;
+    return [PLAZA.x + Math.cos(a) * RING_RADIUS, PLAZA.z + Math.sin(a) * RING_RADIUS];
+  });
+  return { name: 'main-loop', width: MAIN_LOOP_WIDTH, closed: true, points };
+}
+
+export interface CheapestPaths { readonly graph: PathGraph; readonly total: number; readonly metres: number; readonly seconds: number }
+
+/** The park's paths, or the place no path reaches. Yields between its steps. */
+export function* cheapestPaths(refused: readonly Refused[], say: (s: string) => void = () => {}): Generator<number, CheapestPaths | { readonly unreached: string; readonly x: number; readonly z: number }, void> {
+  let step = 0;
+  const ring = ringRoad();
+  const { nodes, places, fixed } = arrivals();
+  const crossings = bridges();
+  const ground = groundFor(places, refused);
+  yield (step += 1);
+  const heat = settle(ground, PULL, DIAGONAL_COST, say);
+  yield (step += 1);
+  const costing = new Costing(ground, places, crossings, PATH_COST, DIAGONAL_COST);
+  const hot = ([[heat.last, 6], [heat.last, 20], [heat.first, 25]] as const)
+    .flatMap(([of, cut]) => hotLines(ground, of, cut, places))
+    .filter((line) => lengthOf(line) > 8)
+    .map((line) => straightened(line, 0.3));
+  const graph = candidates(costing, hot, say);
+  const alone = graph.alone[0];
+  if (alone) return { unreached: alone.id, x: alone.x, z: alone.z };
+  yield (step += 1);
+  const scorer = new Scorer(graph, PATH_COST);
+  const E = graph.a.length;
+  const starts: [string, Uint8Array][] = [
+    ['nothing', new Uint8Array(E)],
+    ['everything', new Uint8Array(E).fill(1)],
+    ['the heat', along2(graph, hotLines(ground, heat.last, paysAt(PATH_COST), places), 2)],
+  ];
+  let chosen: ReturnType<typeof anneal> | null = null;
+  for (const [i, [name, set]] of starts.entries()) {
+    const found = anneal(scorer, name, set, 101 + i, TRIES, say);
+    if (!chosen || found.rank < chosen.rank) chosen = found;
+    yield (step += 1);
+  }
+  const { best } = improve(costing, netFrom(costing, graph, chosen!.paved), TIDY_TRIES, say);
+  const laid = pathsOf(costing, best.net, (line) => (along(line, 0.5).every(([x, z]) => ground.wide(x, z)) ? PATH_WIDTH : NARROW_WIDTH));
+  // One that ends on the plaza is how the plaza is reached.
+  const named = laid.map((edge): PathEdge => {
+    const line = lineOf(edge.route);
+    const inside = (p: Spot): boolean => far(p, [PLAZA.x, PLAZA.z]) < PLAZA.radius;
+    return inside(line[0]!) || inside(line[line.length - 1]!) ? { ...edge, to: 'plaza' } : edge;
+  });
+  const edges: PathEdge[] = [{ from: 'ring', to: 'ring', paved: true, route: ring }, ...fixed, ...named];
+  return { graph: { nodes, edges, ring }, total: best.total, metres: best.metres, seconds: best.seconds };
+}

@@ -655,7 +655,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
 }
 
 /** The net as the park's own paths: lines between the knots where more than two meet, each as wide as fits. */
-export function pathsOf(costing: Costing, net: Net, width: number): PathEdge[] {
+export function pathsOf(costing: Costing, net: Net, width: (line: readonly Spot[]) => number): PathEdge[] {
   const at = net.knots.map(() => [] as number[]);
   net.links.forEach((l, i) => { at[l.a]!.push(i); at[l.b]!.push(i); });
   const ends = (k: number): boolean => at[k]!.length !== 2 || k < costing.fixed.length;
@@ -673,7 +673,7 @@ export function pathsOf(costing: Costing, net: Net, width: number): PathEdge[] {
       l = at[k]!.find((x) => x !== l)!;
       if (done.has(l)) break;
     }
-    out.push(pathOf(`path-${out.length}`, line, width));
+    out.push(pathOf(`path-${out.length}`, line, width(line)));
   };
   net.knots.forEach((_, k) => { if (ends(k)) for (const l of at[k]!) if (!done.has(l)) walk(k, l); });
   net.links.forEach((l, i) => { if (!done.has(i)) walk(l.a, i); });
