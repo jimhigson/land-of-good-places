@@ -1,22 +1,18 @@
-/**
- * **The plain rule** (Jim, 1 Jan 2027): walk every attraction to every other,
- * pave the grass that was walked on, take up every path nobody walked, and go
- * round again until nothing changes. Nothing is kept for any other reason, and
- * if it goes round in a circle it says so.
- */
+/** Lays a trial set of paths, finds room for a line, and counts the park's own walkers on it (`pathHeat.mts` chooses the lines). */
 import type { World } from '../../src/world/World.ts';
 import { PATH_GRAPH, distanceToPath, layDesireStreets, layPaths, layStationApproaches } from '../../src/world/pathGraph.ts';
-import { PLAZA, drawnCurveOf, type PathEdge, type RouteDefinition } from '../../src/world/paths.ts';
+import { drawnCurveOf, type PathEdge, type RouteDefinition } from '../../src/world/paths.ts';
 import { setPathGraph } from '../../src/world/parkPlan.ts';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary.ts';
 import { WALKER_PRICES } from '../../src/world/NavGrid.ts';
 import { steepestAlong } from '../../src/world/gentleGround.ts';
 import { drawnLine } from '../../procgen/world/desirePaths.ts';
 import { playerGrid, walk, type Traced, type WalkView } from '../../procgen/world/pavedRoutes.ts';
-import { cutRoute, far, insideOne, lengthOf, lineOf, nearestOn, straightened, stretchesOf, type Base, type Place, type Spot, type Stretch } from './pathRefine.mts';
+import { far, insideOne, lengthOf, lineOf, nearestOn, straightened, stretchesOf, type Base, type Place, type Spot, type Stretch } from './pathRefine.mts';
 
-/** What goes when a path is laid over it. Walls, buildings and the railway stay. */
-const GOES = /^(tree|bush|lamp post|fairy light pole)$/;
+/** The park's dressing: left out while the paths are decided, and put back round them (`pathDressing.mts`). */
+export const DRESSING = /^(tree|bush|lamp post|fairy light pole|wooden garden wall|wooden wall post|stone garden wall.*)$/;
+const GOES = DRESSING;
 /** The widths tried: the park's own paths', and its narrowest. */
 const WIDTHS = [2.6, 2] as const;
 /** Ground kept between the paving and anything solid. */
@@ -34,6 +30,10 @@ export interface Result {
   readonly metres: number;
   readonly grassMetres: number;
   readonly round: number;
+  /** Metres walked, all the walks together, and how many of them off the paving. */
+  readonly walked: number;
+  readonly off: number;
+  readonly walks: number;
   readonly rounds: number;
   readonly settled: boolean;
   readonly circle: string | null;
@@ -70,7 +70,7 @@ export function solidsOf(world: World): (x: number, z: number, reach: number) =>
 }
 type Solids = ReturnType<typeof solidsOf>;
 
-const along = (line: readonly Spot[], step: number): Spot[] => {
+export const along = (line: readonly Spot[], step: number): Spot[] => {
   const out: Spot[] = [line[0]!];
   for (let i = 1; i < line.length; i += 1) {
     const [a, b] = [line[i - 1]!, line[i]!];
@@ -243,109 +243,47 @@ function together(all: readonly { line: Spot[]; metres: number }[]): Grass[] {
   return out.sort((a, b) => b.walks * b.metres - a.walks * a.metres);
 }
 
-interface Look { readonly runs: readonly Traced[]; readonly stretches: readonly Stretch[]; readonly grass: Grass[]; readonly small: number; readonly grassMetres: number; readonly round: number; readonly lost: readonly string[] }
+interface Look { readonly runs: readonly Traced[]; readonly stretches: readonly Stretch[]; readonly grass: Grass[]; readonly small: number; readonly grassMetres: number; readonly round: number; readonly walked: number; readonly off: number; readonly lost: readonly string[] }
 export function look(view: WalkView, places: readonly Place[], floors: (x: number, z: number) => boolean): Look {
   const grid = playerGrid(view, WALKER_PRICES);
   const runs: Traced[] = [];
   const lost: string[] = [];
   let ratio = 0;
+  let walked = 0;
+  let off = 0;
   for (let i = 0; i < places.length; i += 1) for (let j = i + 1; j < places.length; j += 1) {
     const [a, b] = [places[i]!, places[j]!];
     const run = walk(view, grid, a.x, a.z, b.x, b.z);
     if (!run.reachedGoal) { lost.push(`${a.id} to ${b.id}`); continue; }
     runs.push(run);
+    walked += run.length;
+    off += run.length - run.paved;
     ratio += run.length / far([a.x, a.z], [b.x, b.z]);
   }
   // A station's platform is a floor she walks on, and no grass.
   const pieces = runs.flatMap(grassOf).filter((g) => g.line.filter(([x, z]) => floors(x, z)).length < g.line.length / 2);
-  return { runs, stretches: stretchesOf(PATH_GRAPH.edges, new Set(), runs, true), grass: together(pieces.filter((g) => g.metres >= CORNER_CUT)), small: pieces.filter((g) => g.metres < CORNER_CUT).length, grassMetres: pieces.reduce((n, g) => n + g.metres, 0), round: ratio / runs.length, lost };
+  return { runs, stretches: stretchesOf(PATH_GRAPH.edges, new Set(), runs, true), grass: together(pieces.filter((g) => g.metres >= CORNER_CUT)), small: pieces.filter((g) => g.metres < CORNER_CUT).length, grassMetres: pieces.reduce((n, g) => n + g.metres, 0), round: ratio / runs.length, walked, off, lost };
 }
 
-/** Where the paving is, a metre to a cell: to see a round that has been before. */
-function printOf(): Set<number> {
-  const at = new Set<number>();
-  for (let z = -130; z <= 130; z += 1) for (let x = -130; x <= 130; x += 1) if (distanceToPath(x, z) < 0) at.add((z + 130) * 261 + x + 130);
-  return at;
-}
-const differ = (a: ReadonlySet<number>, b: ReadonlySet<number>): number => [...a].filter((k) => !b.has(k)).length + [...b].filter((k) => !a.has(k)).length;
-/** Paving that differs by fewer square metres than this is the same. */
-const SAME = 12;
-
-export function byTheRule(world: World, view: WalkView, base: Base, start: readonly PathEdge[], places: readonly Place[], solids: Solids, rounds: number, say: (s: string) => void): Result {
-  let edges = [...start];
-  layOnly(base, edges);
-  const floorsKnown = new Map<string, boolean>();
-  const floors = (x: number, z: number): boolean => {
+const platformOf = (view: WalkView): ((x: number, z: number) => boolean) => {
+  const known = new Map<string, boolean>();
+  return (x, z) => {
     const key = `${Math.round(x * 2)},${Math.round(z * 2)}`;
-    let is = floorsKnown.get(key);
-    if (is === undefined) floorsKnown.set(key, (is = (view.physics.groundBlockers(x, z, 0.1, 1) ?? []).some((c) => view.physics.infoOf(c)?.what === 'station platform')));
+    let is = known.get(key);
+    if (is === undefined) known.set(key, (is = (view.physics.groundBlockers(x, z, 0.1, 1) ?? []).some((c) => view.physics.infoOf(c)?.what === 'station platform')));
     return is;
   };
-  const prints = [printOf()];
-  let now = look(view, places, floors);
-  let n = 0;
-  let settled = false;
-  let circle: string | null = null;
-  while (n < rounds && !settled && !circle) {
-    n += 1;
-    // Pave what was walked on.
-    const added: PathEdge[] = [];
-    const waits: Grass[] = [];
-    for (const g of now.grass) {
-      const fresh = added.map((e) => lineOf(e.route));
-      // Mostly along something laid a moment ago: the next round's walks will say whether it is wanted.
-      if (fresh.length > 0 && g.line.filter((p) => nearestOn(fresh, p).off < 4).length > g.line.length * 0.6) { waits.push(g); continue; }
-      const lines = [...edges, ...added].filter((e) => e.paved).map((e) => lineOf(e.route));
-      const end = (p: Spot): Spot => {
-        const near = nearestOn(lines, p);
-        return near.off < 2.6 ? near.at : p;
-      };
-      const [a, b] = [g.line[0]!, g.line[g.line.length - 1]!];
-      const [from, to] = [end(a), end(b)];
-      const edge = fitted([from, ...straightened(g.line, 0.5).slice(1, -1), to], solids);
-      if (typeof edge === 'string') g.why = edge;
-      else added.push(edge);
-    }
-    if (added.length > 0) {
-      edges = [...edges, ...added];
-      layOnly(base, edges);
-      clearAway(world, added.flatMap((e) => along(lineOf(e.route), 0.5)), 1.5);
-      now = look(view, places, floors);
-    }
-    // Take up what nobody walked.
-    const idle = now.stretches.filter((s) => s.walks === 0);
-    const up = idle.reduce((sum, s) => sum + s.own, 0);
-    if (idle.length > 0) {
-      const out = new Set(idle);
-      const names = new Map<PathEdge, Stretch[]>();
-      for (const s of now.stretches) if (!out.has(s)) names.set(s.edge, [...(names.get(s.edge) ?? []), s]);
-      const lines = (route: RouteDefinition): (readonly Spot[])[] => now.stretches.filter((s) => s.edge.route !== route && !out.has(s)).map((s) => s.line);
-      edges = edges.flatMap((e): PathEdge[] => {
-        if (!e.paved) return [e];
-        const cut = cutRoute(e, names.get(e) ?? [], lines);
-        return cut.length === 1 && cut[0] === e ? [e] : cut.map((c, i) => ({ ...c, route: { ...c.route, closed: false, name: `${e.route.name}.${n}${String.fromCharCode(97 + i)}` } }));
-      });
-      layOnly(base, edges);
-      now = look(view, places, floors);
-    }
-    const print = printOf();
-    const change = differ(print, prints[prints.length - 1]!);
-    say(`round ${n}: laid ${added.length} (${added.reduce((m, e) => m + lengthOf(lineOf(e.route)), 0).toFixed(0)} m), took up ${up.toFixed(0)} m, ${now.stretches.reduce((m, s) => m + s.own, 0).toFixed(0)} m of path, ${now.grassMetres.toFixed(0)} m of grass walked, ${waits.length} waiting, ${change} m² changed`);
-    if (change < SAME && waits.length === 0) settled = true;
-    else {
-      const same = prints.slice(0, -1).findIndex((old) => differ(old, print) < SAME);
-      if (same >= 0) circle = `round ${n} is round ${same} again`;
-    }
-    prints.push(print);
-  }
-  // What is left on the grass, and why.
-  const lines = edges.filter((e) => e.paved).map((e) => lineOf(e.route));
-  for (const g of now.grass) {
-    const end = (p: Spot): Spot => { const near = nearestOn(lines, p); return near.off < 2.6 ? near.at : p; };
-    const edge = fitted([end(g.line[0]!), ...straightened(g.line, 0.5).slice(1, -1), end(g.line[g.line.length - 1]!)], solids);
-    g.why = typeof edge === 'string' ? edge : circle ? 'laid and taken up again in turn' : 'not settled when the rounds ran out';
-  }
-  return { edges, stretches: now.stretches, grass: now.grass, metres: now.stretches.reduce((m, s) => m + s.own, 0), grassMetres: now.grassMetres, round: now.round, rounds: n, settled, circle, lost: now.lost };
-}
+};
 
-export const inThePlaza = (p: Spot): boolean => Math.hypot(p[0] - PLAZA.x, p[1] - PLAZA.z) < PLAZA.radius;
+/** The park's own walkers on these paths: who walks where, and what grass they still cross, and why. */
+export function countOn(view: WalkView, base: Base, edges: readonly PathEdge[], places: readonly Place[], solids: Solids, threshold: number): Result {
+  layOnly(base, edges);
+  const now = look(view, places, platformOf(view));
+  const lines = edges.filter((e) => e.paved).map((e) => lineOf(e.route));
+  const end = (p: Spot): Spot => { const near = nearestOn(lines, p); return near.off < 2.6 ? near.at : p; };
+  for (const g of now.grass) {
+    const edge = fitted([end(g.line[0]!), ...straightened(g.line, 0.5).slice(1, -1), end(g.line[g.line.length - 1]!)], solids);
+    g.why = g.walks < threshold ? `${g.walks} walks: a path pays from about ${threshold.toFixed(1)}` : typeof edge === 'string' ? edge : 'there is room, but what it would save is less than it costs, or a path near it does';
+  }
+  return { edges, stretches: now.stretches, grass: now.grass, metres: now.stretches.reduce((m, s) => m + s.own, 0), grassMetres: now.grassMetres, round: now.round, walked: now.walked, off: now.off, walks: now.runs.length, rounds: 0, settled: true, circle: null, lost: now.lost };
+}

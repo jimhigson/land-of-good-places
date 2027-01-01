@@ -190,7 +190,7 @@ function fairyRingRadius(): number {
  * than the number it replaces (1.52 m against 1.20 m), so no pole that used to
  * be refused is now allowed through.
  */
-const POLE_PAVING_CLEARANCE = POLE_RADIUS + PLAYER_RADIUS * 2;
+export const POLE_PAVING_CLEARANCE = POLE_RADIUS + PLAYER_RADIUS * 2;
 
 
 /**
