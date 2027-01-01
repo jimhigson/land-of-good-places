@@ -55,9 +55,46 @@ as before). `liftRide.ts` needed no change.
   open for the child nearest them in the suite, so they cannot shut on the
   other one.
 
+## After the review (1 Jan 2027): her way down from upstairs
+
+The review found a second child trapped on the roof garden (in at the top of
+the slide) and on the hall or the roof when player one leaves: the lift's
+panel and the slide are player one's, only the mall has a door, and she does
+not fly. Both findings were right and are one hole. The answer is a way down,
+not keeping her out:
+
+- **A child who is not player one, walking into the lift's doors on the hall
+  or the roof, is taken down to the mall** through her own iris, into the
+  mall's lift lobby where the lift sets player one down
+  (`Building.atTheLiftDoorsUpstairs`, `downInTheLift`, in `checkDoorways`;
+  the strip of floor is `LIFT_AT_THE_DOORS` in `layout.ts`). She must be on
+  the floor against the doors and asked to walk into them
+  (`Player.walkAsked`: keys, stick or a tap's route), so a child put down
+  there, or walking across the lobby, is not carried off. From the mall she
+  walks out of the front door. Going up is still the panel's, and player
+  one's. Player one is never carried by it (`visitor.index > 0`).
+- Tests in `twoInTheCastle.test.ts` (12 now). **Seen red** before the fix,
+  park 5: `2 failed | 10 passed`, "against the doors, the lift takes her down
+  to the mall: expected 'The roof garden' to be 'The mall'" and "the lift took
+  her down to the mall: expected 'The great hall' to be 'The mall'".
+- Looked at (built preview, port 4957, headless Chromium, park 5,
+  `/spawn?pos=34.58,7.3,-36.0&facing=180&seed=5&perf=1&players=2&p2=keyboard`):
+  player two climbed in at the slide top to (1211,612) on the roof, walked
+  across the front of the lift and along the wall beside it and stayed on the
+  roof, walked into the doors and was in the mall at (579.5,604.6), pushed at
+  the mall's lift doors and stayed, walked out of the front door to
+  (26.6,-36.4) in the park. No page errors.
+- Not done: no chip or hint tells her the doors take her down. The hall was
+  tested in vitest only. The slide's platform still starts nothing for her.
+- **The hotel has the same hole, by a developer's link only**: a second child
+  put beside player one on an upper corridor or in a room is left there when
+  player one takes the lift, and the hotel's lift is player one's. Not fixed:
+  it was not in the findings.
+
 ## Still player one's
 
-- **Castle**: the lift (call, boarding, the panel), the giant slide (a second
+- **Castle**: the lift's call, boarding, panel and every ride up (a second
+  child has only the way down above), the giant slide (a second
   child on its platform rides nothing), the trampoline's bounce, the banquet
   seat and feast, the toilets' privacy roof, the shops' chips, the grown-up's
   "come with me", the kick-balls chip, the door's refusal bubble's place
@@ -79,7 +116,8 @@ as before). `liftRide.ts` needed no change.
 - **Roof garden's wild pets and the crowd's roof riders**: drawn, bodies are
   player one's. Not walked into as player two.
 - **Lift doors** (castle and hotel): drawn only, no collider, so they cannot
-  shut her in. A second child standing in the car goes nowhere.
+  shut her in. In the hotel, and on the castle's mall, a second child at
+  them goes nowhere.
 - **While player one looks out of a hotel window** the hotel is not drawn
   and its frame does not run, so a second child in a room is unseen and her
   doors wait until the look ends.
