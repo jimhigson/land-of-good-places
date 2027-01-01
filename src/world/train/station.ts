@@ -21,8 +21,7 @@ import type { Physics } from '../../physics/Physics';
 import type { InteractZone } from '../interact';
 import { DrawnPlate } from '../drawnPlate';
 import type { TrainRoute } from './route';
-import { PLATFORM_LENGTH } from './clearance';
-import { PLATFORM_OFFSET } from './plan';
+import { PLATFORM_LENGTH, PLATFORM_OFFSET } from './clearance';
 
 /**
  * A little station: a platform, a stripy canopy, lamps, a bench, and its

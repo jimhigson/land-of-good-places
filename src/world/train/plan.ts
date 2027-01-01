@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { registerPlanCache } from '../../boot/planCaches';
 import type { TrainRoute } from './route';
 import { planPart } from '../parkPlan';
+import { PLATFORM_OFFSET } from './clearance';
 
 /**
  * The rail plan — the railway as *data*, solved at module load from the park
@@ -47,9 +48,6 @@ export interface PlannedStation {
   readonly leadX: number;
   readonly leadZ: number;
 }
-
-/** From the track's centre line out to the middle of a platform, metres. */
-export const PLATFORM_OFFSET = 2.15;
 
 /** How much further from the track a path turns on to the far platform, metres: the track may bend towards it there. */
 const OFF_THE_BEND = 0.6;

@@ -252,6 +252,9 @@ export const STATION_GAP = 6.5;
  */
 export const PLATFORM_LENGTH = 7.2;
 
+/** From the track's centre line out to the middle of a platform, metres. */
+export const PLATFORM_OFFSET = 2.15;
+
 /** Half the way from one platform's edge to the other's over the track, less a hand's breadth, metres: closed to routes, and to paving. */
 export const BETWEEN_PLATFORMS = 0.8;
 
