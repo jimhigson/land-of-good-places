@@ -8,7 +8,7 @@ import { guestProfile } from '../../src/state/profile';
 import { gameStore } from '../../src/state/store';
 import { hintDeviceOf } from '../../src/ui/useKey';
 import { pressAction, takenChip, zonesFor, type InteractZone } from '../../src/world/interact';
-import { Busy, ParkPlayers, PerPlayer, type Actor, type ActorParts } from '../../src/world/players';
+import { Busy, ParkPlayers, PerPlayer, type ActorParts } from '../../src/world/players';
 
 /**
  * **The seam every subsystem converts on** (`HANDOFF-mp-s2-seam.md`): the

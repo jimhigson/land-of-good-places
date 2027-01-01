@@ -122,7 +122,7 @@ describe('LabelManager, two pictures', () => {
   });
 
   // Seen red (1 Jan 2027) with `apply` and `resolve` telling a one-picture label every picture's verdict, as they
-  // did: "expected [ 'chip:1', 'chip:0' ] to deeply equal [ 'chip:1' ]" (a second child's chips, put away every frame).
+  // did: "expected false to be true" (a second child's chips, put away every frame).
   it('a label for the second picture alone is told that picture\'s verdict and no other\'s', () => {
     const log: string[] = [];
     const manager = new LabelManager();
