@@ -159,6 +159,8 @@ export interface ClickDeps {
   ray(point: ScreenPoint): Ray;
   /** Is something drawn in the way along `ray` before `reach` metres? */
   hides(ray: Ray, reach: number): boolean;
+  /** Can she walk to a place from where she stands, by her route map (`TapNavigator.canWalkTo`). */
+  canWalkTo(x: number, y: number, z: number): boolean;
   /** Where she is, and the furthest from there a walk may be asked for, metres. */
   her(): Readonly<Vector3>;
   readonly furthest: number;
@@ -258,7 +260,8 @@ export function resolveClick(deps: ClickDeps, point: PressPoint, hovering: boole
   if (door) {
     const her = deps.her();
     doorWalk(door, her.x, her.z, out.at);
-    if (out.at.distanceTo(her) <= deps.furthest) {
+    // Only a doorway her route map reaches: sent to one it does not, she would stop at its step, and the cursor would have lied.
+    if (out.at.distanceTo(her) <= deps.furthest && deps.canWalkTo(out.at.x, out.at.y, out.at.z)) {
       out.toDoor = true;
       return say(out, 'door', 'door');
     }

@@ -872,6 +872,11 @@ export class TapNavigator implements GameSystem {
     return this.floors(x, z, y);
   }
 
+  /** Can she walk to (x, y, z) from where she stands, by her route map: what {@link pick} asks of a floor before a tap lands on it. */
+  canWalkTo(x: number, y: number, z: number): boolean {
+    return this.reachable(x, y, z);
+  }
+
   /** Can a tap on the park move her at all: she is not on a ride, and the game is not walking her somewhere. */
   get takesTaps(): boolean {
     return !this.player.riding && !this.handsOff;

@@ -123,6 +123,7 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     },
     ray: (point) => rayThrough(point, camera.camera),
     hides: (ray, reach) => world.physics.hides(ray.origin, ray.direction, reach, null),
+    canWalkTo: (x, y, z) => tapNavigator.canWalkTo(x, y, z),
     her: () => player.position,
     furthest: MAX_TARGET_DISTANCE,
 

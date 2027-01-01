@@ -72,6 +72,8 @@ class Park {
   /** The ray through the mouse. Straight down on the origin unless a test aims it. */
   ray = new Ray(new Vector3(0, 50, 0), new Vector3(0, -1, 0));
   hidden = false;
+  /** Does her route map reach the doorway. */
+  reachable = true;
   readonly did: string[] = [];
   /** How many times the ground was looked for: the dear part. */
   picks = 0;
@@ -114,6 +116,7 @@ class Park {
     doors: () => this.doors,
     ray: () => this.ray,
     hides: () => this.hidden,
+    canWalkTo: () => this.reachable,
     her: () => this.her,
     furthest: 90,
     pressed: (always) => void this.did.push(always ? 'pressed' : 'pressed unless a ride has the picture'),
@@ -319,6 +322,15 @@ describe('a door', () => {
     park.hidden = false;
     park.her = new Vector3(20, 0, -100);
     expect(park.hover().does).toBe('walk');
+  });
+
+  it('a doorway her route map does not reach is not a door: the click would leave her at its step', () => {
+    const park = new Park();
+    aimAtDoor(park);
+    park.reachable = false;
+    expect(park.hover()).toEqual({ does: 'walk', cursor: 'walk', spot: true });
+    expect(park.press()).toBe('walk');
+    expect(park.did).toEqual(['click nothing', 'tap']);
   });
 });
 
