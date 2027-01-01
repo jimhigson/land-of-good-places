@@ -38,7 +38,7 @@ import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
-import { doormatNoPathReaches } from './paths';
+import { doormatNoPathReaches, stringFromEnv } from './paths';
 import { cheapestPaths } from './cheapestPaths/index';
 import type { Refused } from './cheapestPaths/ground';
 import { resetPlanCaches } from '../../src/boot/planCaches';
@@ -785,7 +785,7 @@ function builders(): readonly FeatureBuilder[] {
   /** Chooses the paths, keeping off every spot `refused`, and asks everything of them. */
   function* layPaths(refused: readonly Refused[]): Generator<number, PathGraph | Refusal, void> {
     resetPathsState();
-    const found = yield* cheapestPaths(refused, process.env['LGP_DEBUG_PATHS'] ? (line) => console.error(line) : undefined);
+    const found = yield* cheapestPaths(refused, DEBUG_PATHS ? (line) => console.error(line) : undefined);
     if ('unreached' in found) {
       const key = `paths: no way for a path to ${found.unreached}`;
       return refusal(key, { at: { x: found.x, z: found.z }, consumed: unlessTrainInnocent(key, planPart('train'), ['crossings', 'train', 'layout']) });
@@ -1078,7 +1078,7 @@ function builders(): readonly FeatureBuilder[] {
         if (!isRefusal(laid)) return laid;
         const { at } = laid;
         if (!at || refused.length >= SPOTS_SHUT_MOST || refused.some((r) => Math.hypot(r.x - at.x, r.z - at.z) < r.radius)) return laid;
-        if (process.env['LGP_DEBUG_PATHS']) console.error(`paths chosen again (${refused.length + 1}) for ${laid.reason}`);
+        if (DEBUG_PATHS) console.error(`paths chosen again (${refused.length + 1}) for ${laid.reason}`);
         // It was not the railway's fault, nor the ground these paths were graded into.
         pathRefusals().clear();
         for (const [reason, train] of seenBefore) pathRefusals().set(reason, train);
@@ -1136,6 +1136,8 @@ function builders(): readonly FeatureBuilder[] {
 
 /** How far from a path its bed tells on the lawn: its half width and its bank, and a little (`groundPads.ts`), metres. */
 const BESIDE_A_PATH = 7;
+/** `LGP_DEBUG_PATHS=1`: what choosing the paths cost, and each spot shut to them. */
+const DEBUG_PATHS = stringFromEnv('LGP_DEBUG_PATHS') !== null;
 /** How many spots are shut to the paths before the decisions under them are made again. */
 const SPOTS_SHUT_MOST = 7;
 /** How much is shut round a spot where a path would not do, metres. */

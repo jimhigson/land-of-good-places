@@ -113,6 +113,8 @@ export function parkPicnicSite(ask: () => PicnicAsk): PicnicSite | null {
 function search(ask: PicnicAsk): PicnicSearch {
   const refusals: Record<string, number> = {};
   const extent = PARK_BOUNDARY.extent;
+  // Where ground is kept for it already, there or as near as will do: a path leads there.
+  const keptFor = ask.claims?.claimsOf(PICNIC_FEATURE)[0]?.shape;
   for (const layout of PICNIC_LAYOUTS) {
     let best: PicnicSite | null = null;
     let bestHidden = 1;
@@ -121,7 +123,7 @@ function search(ask: PicnicAsk): PicnicSearch {
       for (let z = Math.ceil(extent.minZ / GRID) * GRID; z <= extent.maxZ; z += GRID) {
         if (!PARK_BOUNDARY.contains(x, z)) continue;
         const share = Math.hypot(x, z) / Math.max(1, edgeRadiusAt(PARK_BOUNDARY, Math.atan2(z, x)));
-        const far = Math.abs(share - BEST_SHARE) * 14;
+        const far = keptFor?.shape === 'disc' ? Math.hypot(keptFor.x - x, keptFor.z - z) * 2 : Math.abs(share - BEST_SHARE) * 14;
         if (far >= bestScore) continue;
         const why = refusalAt(ask, layout, x, z);
         if (why !== null) {

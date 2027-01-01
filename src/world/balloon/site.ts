@@ -63,7 +63,7 @@ const ENVELOPE_ROOM = BALLOON_ENVELOPE_RADIUS + 1.5;
 /** The most the lawn may rise or fall across the deck, metres. */
 const MOST_UNEVEN = 0.3;
 /** The share of the way out to the wall the best spot stands at: out towards the edge, with room round it. */
-const BEST_SHARE = 0.78;
+export const BEST_SHARE = 0.78;
 /** The grid the spots are tried on, metres. */
 const GRID = 1;
 
@@ -86,6 +86,8 @@ export interface SiteAsk {
   readonly drawn: ObstacleTops;
   /** Every other tap target in the park, to keep off. */
   readonly targets: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[];
+  /** Where its lawn was chosen, before the paths. */
+  readonly near?: { readonly x: number; readonly z: number };
   /** Points along rails that run overhead (the Skyride's), to keep from under. */
   readonly rails: readonly { readonly x: number; readonly z: number }[];
 }
@@ -95,6 +97,11 @@ export interface SiteSearch {
   readonly site: BalloonSite | null;
   readonly tried: number;
   readonly refusals: Readonly<Record<string, number>>;
+}
+
+/** The middle of a round piece of claimed ground. */
+export function middleOf(claim: Claim | undefined): { readonly x: number; readonly z: number } | null {
+  return claim?.shape.shape === 'disc' ? claim.shape : null;
 }
 
 export function findBalloonSite(ask: SiteAsk): SiteSearch {
@@ -111,6 +118,9 @@ export function findBalloonSite(ask: SiteAsk): SiteSearch {
       spots.push({ x, z, score: Math.abs(share - BEST_SHARE) });
     }
   }
+  // Where ground is kept for it already, there or as near as will do: a path leads there.
+  const keptFor = ask.near ?? middleOf(ask.claims?.claimsOf(BALLOON_FEATURE)[0]);
+  if (keptFor) for (const spot of spots) spot.score = Math.hypot(spot.x - keptFor.x, spot.z - keptFor.z);
   spots.sort((a, b) => a.score - b.score);
   let tried = 0;
   for (const spot of spots) {

@@ -17,6 +17,7 @@ import { DECK_HALF_LENGTH } from '../../../src/world/train/bridgeFootprint';
 import { CROSSING_SITES } from '../../../src/world/train/crossingPlan';
 import { archFootMarginFor, distanceToPlotEdge, railCorridorAt, stoneZoneHalf } from '../paths';
 import { distanceToLowChute, lowChuteSegments } from '../slide/lowChute';
+import type { Lawn } from './lawns';
 import { far, pathOf, type Place, type Spot } from './lines';
 import type { Ground } from './walks';
 import type { PathEdge } from '../../../src/world/paths';
@@ -56,7 +57,7 @@ export function bridges(): PathEdge[] {
 }
 
 /** The ground, and whether the full width of a path fits at a spot where the narrow one does. */
-export function groundFor(places: readonly Place[], refused: readonly Refused[]): Ground & { readonly wide: (x: number, z: number) => boolean } {
+export function groundFor(places: readonly Place[], lawns: readonly Lawn[], refused: readonly Refused[]): Ground & { readonly wide: (x: number, z: number) => boolean } {
   const C = NAV_CELL;
   const half = Math.ceil(PARK_BOUNDARY.maxRadius / C) + 2;
   const side = half * 2 + 1;
@@ -99,6 +100,7 @@ export function groundFor(places: readonly Place[], refused: readonly Refused[])
       ([[0, 0], [reach, 0], [-reach, 0], [0, reach], [0, -reach]] as const).every(([dx, dz]) => railCorridorAt(x + dx, z + dz) === 'clear') &&
       feet.every((foot) => Math.hypot(foot.x - x, foot.z - z) > archFootMarginFor(reach)) &&
       (chute.length === 0 || distanceToLowChute(chute, x, z) > reach + PLAYER_RADIUS) &&
+      lawns.every((lawn) => Math.hypot(lawn.x - x, lawn.z - z) > lawn.radius + reach) &&
       refused.every((r) => Math.hypot(r.x - x, r.z - z) > r.radius);
     if (!roomy(NARROW_REACH)) tight[cell] = 1;
     else if (!roomy(REACH)) narrow[cell] = 1;

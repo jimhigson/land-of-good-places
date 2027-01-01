@@ -29,6 +29,7 @@ import { arrivals } from './arrivals';
 import { Costing, improve, pathsOf, paysAt } from './cost';
 import { NARROW_WIDTH, PATH_WIDTH, bridges, groundFor, type Refused } from './ground';
 import { along, far, lengthOf, lineOf, straightened, type Spot } from './lines';
+import { chooseLawns } from './lawns';
 import { Scorer, along2, anneal, candidates, netFrom } from './network';
 import { hotLines, settle } from './walks';
 
@@ -57,9 +58,11 @@ export interface CheapestPaths { readonly graph: PathGraph; readonly total: numb
 export function* cheapestPaths(refused: readonly Refused[], say: (s: string) => void = () => {}): Generator<number, CheapestPaths | { readonly unreached: string; readonly x: number; readonly z: number }, void> {
   let step = 0;
   const ring = ringRoad();
-  const { nodes, places, fixed } = arrivals();
+  const lawns = chooseLawns();
+  say(`lawns: ${lawns.map((l) => `${l.id} (${l.x}, ${l.z}) ${l.radius.toFixed(1)} m`).join(', ') || 'none'}`);
+  const { nodes, places, fixed } = arrivals(lawns);
   const crossings = bridges();
-  const ground = groundFor(places, refused);
+  const ground = groundFor(places, lawns, refused);
   yield (step += 1);
   const heat = settle(ground, PULL, DIAGONAL_COST, say);
   yield (step += 1);

@@ -632,7 +632,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     squareSome();
     if (key(now.net) === was && !swapSome()) done = !late();
     // A whole pass for next to nothing: the rest would be the same.
-    if (pass > 1 && began - now.total < began * 0.002) done = true;
+    if (pass > 1 && began - now.total < began * 0.005) done = true;
     say(`  pass ${pass}: total ${now.total.toFixed(0)} s, ${now.metres.toFixed(0)} m of path, ${now.net.links.length} stretches, ${tried} tried`);
   }
   if (costing.diagonalCost > 1) {

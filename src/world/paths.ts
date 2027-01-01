@@ -217,7 +217,7 @@ export const tapRimsDrawn = new Set<number>();
  */
 export interface PathNode {
   readonly id: string;
-  readonly kind: 'gate' | 'plaza' | 'anchor' | 'stall' | 'station' | 'exit';
+  readonly kind: 'gate' | 'plaza' | 'anchor' | 'stall' | 'station' | 'exit' | 'lawn';
   readonly x: number;
   readonly z: number;
 }

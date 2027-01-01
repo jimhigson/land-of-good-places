@@ -18,6 +18,7 @@ import { BOOTH_PATH_WIDTH, BOOTH_RIDES, boothApproach, hasTicketBooth } from '..
 import { TRAIN_PLAN } from '../../../src/world/train/plan';
 import { edgeDistanceAlong } from '../parkLayout';
 import { PATH_WIDTH } from './ground';
+import type { Lawn } from './lawns';
 import { far, pathOf, type Place, type Spot } from './lines';
 
 export const GATE_APPROACH_WIDTH = 3.2;
@@ -35,7 +36,10 @@ export interface Arrivals {
   readonly fixed: readonly PathEdge[];
 }
 
-export function arrivals(): Arrivals {
+/** From a path's middle to the edge of a lawn it leads to, metres: its lamps stand between. */
+const OFF_A_LAWN = 4;
+
+export function arrivals(lawns: readonly Lawn[]): Arrivals {
   const nodes: PathNode[] = [];
   const places: Place[] = [];
   const fixed: PathEdge[] = [];
@@ -90,6 +94,13 @@ export function arrivals(): Arrivals {
   }
   // Where a ride puts her down is somewhere to walk away from.
   for (const { name, exitX, exitZ } of [COASTER_PLANS.cruiser, RAIL_RACE_PLAN, SLIDE_PLAN]) reach(`exit-${name}`, 'exit', [exitX, exitZ], [[exitX, exitZ]], EXIT_SPUR_WIDTH);
+  // The balloon's lawn and the picnic's, as far as their edge, on the fountain's side.
+  for (const { id, x, z, radius } of lawns) {
+    const [dx, dz] = [PLAZA.x - x, PLAZA.z - z];
+    const k = (radius + OFF_A_LAWN) / Math.hypot(dx, dz);
+    const at: Spot = [x + dx * k, z + dz * k];
+    reach(id, 'lawn', at, [at], PATH_WIDTH);
+  }
   // The wheel does on its own approach.
   nodes.push({ id: 'exit-ferrisWheel', kind: 'exit', x: FERRIS_WHEEL_EXIT.x, z: FERRIS_WHEEL_EXIT.z });
   fixed.push({ ...pathOf('spur-exit-ferrisWheel', [[wheel.entrance[0], wheel.entrance[1]], [FERRIS_WHEEL_EXIT.x, FERRIS_WHEEL_EXIT.z]], EXIT_SPUR_WIDTH, 'ferrisWheel', 'exit-ferrisWheel'), paved: false });

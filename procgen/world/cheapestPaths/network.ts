@@ -14,6 +14,8 @@ const ONE_LINE = 3;
 const SNAP = 1.6;
 /** How many of the places nearest each are led to straight from it. */
 const NEIGHBOURS = 6;
+/** …and the nearest in each of this many directions. */
+const WAYS_LOOKED = 12;
 /** Grass she may cut across between two junctions in sight. */
 const CUT = 14;
 /** Grass she may walk between a place and a junction, other than straight to another place. */
@@ -122,7 +124,17 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   }
   // And between places near each other, and the bridges: as straight as there is room for.
   const stops = [...Array(P).keys(), ...ends.map((p) => node(p))];
-  for (const i of stops) for (const j of stops.filter((k) => k !== i).sort((u, v) => far(spots[i]!, spots[u]!) - far(spots[i]!, spots[v]!)).slice(0, NEIGHBOURS)) if (!inside(spots[i]!) && !inside(spots[j]!)) wayRound(i, j);
+  for (const i of stops) {
+    const others = stops.filter((k) => k !== i).sort((u, v) => far(spots[i]!, spots[u]!) - far(spots[i]!, spots[v]!));
+    // The nearest whichever way, and the nearest each way: a far place with nothing before it is a neighbour too.
+    const seen = new Map<number, number>();
+    for (const [n, j] of others.entries()) {
+      const way = Math.floor((Math.atan2(spots[j]![1] - spots[i]![1], spots[j]![0] - spots[i]![0]) / (2 * Math.PI) + 1) * WAYS_LOOKED) % WAYS_LOOKED;
+      const before = seen.get(way) ?? 0;
+      seen.set(way, before + 1);
+      if ((n < NEIGHBOURS || before < 1) && !inside(spots[i]!) && !inside(spots[j]!)) wayRound(i, j);
+    }
+  }
   // From every place, the ways round to the knots near it, where there is none straight.
   for (let i = 0; i < P; i += 1) {
     const by = spots.map((p, k) => ({ k, off: far(p, spots[i]!) })).filter((o) => o.k >= P && o.off > 2 && o.off < 30).sort((a, b) => a.off - b.off);

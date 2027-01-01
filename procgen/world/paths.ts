@@ -305,7 +305,7 @@ export const DISABLE_LEGIBILITY_SCREEN = stringFromEnv('LGP_DISABLE_LEGIBILITY_S
 let stubDebugTarget: readonly [number, number] | null = null;
 
 
-function stringFromEnv(name: string): string | null {
+export function stringFromEnv(name: string): string | null {
   try {
     const nodeProcess = (globalThis as { process?: { env?: Record<string, string> } }).process;
     return nodeProcess?.env?.[name] ?? null;
