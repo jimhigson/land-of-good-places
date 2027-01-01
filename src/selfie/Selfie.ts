@@ -6,7 +6,7 @@ import { RideGlide } from '../core/rideGlide';
 import { besideLine } from '../core/besideLine';
 import { KID_HEAD_HEIGHT } from '../art/models/kid';
 import { SWINGS, type Ball, type Swing } from './clearSwing';
-import type { InputSystem } from '../core/input/InputSystem';
+import type { PlayerControls, VirtualButtons } from '../core/input/PlayerControls';
 import { selfiesToLookFor } from '../state';
 import { besideHer, sightsNear, whatShows } from './inPhoto';
 import type { ParadeMember } from '../entities/parade/ParadeMember';
@@ -156,7 +156,7 @@ export interface SelfieHost {
   /** What hides her and is not solid: leaves, the rides' tracks, strings of lights (`World.seenNotSolid`). */
   airy(): readonly Ball[];
   readonly physics: Physics;
-  readonly input: InputSystem;
+  readonly input: PlayerControls & VirtualButtons;
   readonly ui: HTMLElement;
   /** The camera it is drawn through but for the selfie: the park's, or a ride's. */
   home(): PerspectiveCamera;

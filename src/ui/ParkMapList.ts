@@ -1,6 +1,6 @@
 import './parkMapList.css';
 import { isTouchDevice } from '../core/device';
-import type { InputSystem } from '../core/input/InputSystem';
+import type { PlayerControls } from '../core/input/PlayerControls';
 import { iconEl, type IconName } from '../core/icons';
 import { uiUnitPx } from '../core/uiScale';
 import { OutlinedPicture } from './inkOutline';
@@ -215,7 +215,7 @@ export class ParkMapList {
   // ------------------------------------------------------------- the controls
 
   /** This frame's controls, if they are the list's or a tab's; the map's pointer has them otherwise. */
-  control(input: InputSystem, dt: number): boolean {
+  control(input: PlayerControls, dt: number): boolean {
     const at = this.current();
     if (this.showing === 'map' && !at) return false;
     const [dx, dy] = this.step(input.moveX, -input.moveY, dt);

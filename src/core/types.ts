@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import type { InputSystem } from './input';
+import type { MouseCapture, PlayerControls } from './input';
 
 /**
  * Everything a system is given each frame.
@@ -23,8 +23,12 @@ export interface FrameContext {
   readonly timeScale?: number;
   /** Seconds since the game started. Use for continuous animation phases. */
   readonly elapsed: number;
-  /** Merged keyboard + gamepad state for this frame. */
-  readonly input: InputSystem;
+  /**
+   * What the player is asking for this frame, whatever she asks it with: her
+   * controls to read, not the class that makes them, and the one thing a ride
+   * asks of its rider's mouse. With two players it is player one's.
+   */
+  readonly input: PlayerControls & MouseCapture;
   /** Where the player is right now — handy for LOD, shadows and proximity. */
   readonly playerPosition: Vector3;
   /** Ground-plane direction the camera is looking, i.e. "up the screen". */

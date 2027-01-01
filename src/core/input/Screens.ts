@@ -1,5 +1,5 @@
 import type { ControlOwner } from './Controls';
-import type { InputSystem } from './InputSystem';
+import type { ControlGate, PlayerControls } from './PlayerControls';
 
 /**
  * **Everything made of buttons, driven by a stick, a d-pad or the arrows.**
@@ -107,7 +107,7 @@ export class Screens {
   }
 
   /** Has `input` hear the keys of the screen on top as that screen's own. Before `input.update()`. */
-  claimKeys(input: InputSystem): void {
+  claimKeys(input: Pick<ControlGate, 'claimKeys'>): void {
     input.claimKeys(this.top()?.keys?.() ?? null);
   }
 
@@ -160,7 +160,7 @@ export class Screens {
     this.on?.second?.();
   }
 
-  private drive(screen: InputScreen, input: InputSystem, dt: number): void {
+  private drive(screen: InputScreen, input: PlayerControls, dt: number): void {
     if (screen !== this.on) {
       this.leave();
       this.on = screen;

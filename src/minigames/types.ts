@@ -2,7 +2,7 @@ import type { KeeperFace } from '../world/KeeperFaces';
 import type { Talker } from '../world/ferrisWheel/boothTalk';
 import type { SelfieSubject } from '../selfie/rideSeat';
 import type { Camera, OrthographicCamera, Scene, WebGLRenderer } from 'three';
-import type { GamepadFrame } from '../core/input/InputSystem';
+import type { GamepadFrame } from '../core/input/PlayerControls';
 import type { Group } from 'three';
 import type { Physics, Solid } from '../physics/Physics';
 import type { Object3D } from 'three';

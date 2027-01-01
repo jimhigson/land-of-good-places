@@ -1,36 +1,22 @@
-import { mouseLook } from './mouseLook';
-import { GAMEPAD_BUTTON_THRESHOLD, GAMEPAD_DEADZONE, GAMEPAD_TRIGGER_DEADZONE } from '../constants';
 import { isTouchDevice } from '../device';
 import { clamp } from '../mathUtils';
-import {
-  GAMEPAD_ACTION_BINDINGS,
-  GAMEPAD_DPAD_BINDINGS,
-  GAME_ACTIONS,
-  KEYBOARD_ACTION_BINDINGS,
-  KEYBOARD_MOVE_BINDINGS,
-  KEYBOARD_PEEK_BINDINGS,
-  MOUSE_ACTION_BINDINGS,
-  type GameAction,
-  type InteractFreeAction,
-} from './actions';
+import { type GameAction, type InteractFreeAction } from './actions';
+import { actionBit, blankFrame, clearFrame, type ControlFrame, type ControlSource } from './ControlFrame';
+import type { GamepadWatcher } from './devices/GamepadHub';
+import { InputDevices } from './devices/InputDevices';
+import type { KeyboardWatcher } from './devices/KeyboardDevice';
+import type { MouseButtons, MouseWatcher } from './devices/MouseButtons';
 import { HoldZoom, zoomRate } from './HoldZoom';
+import { MOUSE_BUTTONS, STANDARD_PAD, WHOLE_KEYBOARD, type BindingLayout } from './layouts';
+import type { ControlGate, GamepadFrame, MouseCapture, NavigationAssist, PlayerControls, VirtualButtons } from './PlayerControls';
+import { GamepadSource } from './sources/GamepadSource';
+import { KeyboardSource } from './sources/KeyboardSource';
+import { MouseSource } from './sources/MouseSource';
+import { ScreenSource } from './sources/ScreenSource';
 
-/** The binding tables as lists: walked every frame, so never rebuilt in one. */
-const PAD_BUTTONS = Object.entries(GAMEPAD_ACTION_BINDINGS).map(([index, action]) => ({ index: Number(index), action }));
-const PAD_DPAD = Object.entries(GAMEPAD_DPAD_BINDINGS).map(([index, axis]) => ({ index: Number(index), axis }));
-
-/**
- * What the gamepad alone is doing this frame: its stick and d-pad merged (x
- * right, y forward, |v| <= 1, past the deadzone) and the actions its buttons
- * hold (`GAMEPAD_ACTION_BINDINGS`). For a mini-game with controls of its own
- * (Keeb-Kerb), which reads its keys itself but must not read the pad a second
- * time: this class is the pad's one reader.
- */
-export interface GamepadFrame {
-  readonly x: number;
-  readonly y: number;
-  readonly held: ReadonlySet<GameAction>;
-}
+export { applyRadialDeadzone } from './devices/GamepadHub';
+export { isTextEntryTarget } from './devices/KeyboardDevice';
+export type { GamepadFrame } from './PlayerControls';
 
 /** A read-only snapshot of "what the player is asking for" this frame. */
 export interface InputSnapshot {
@@ -46,70 +32,61 @@ export interface InputSnapshot {
 }
 
 /**
- * How many `update()` calls a virtual (on-screen) button press stays held for.
- *
- * It must be at least one, or a tap that lands and lifts inside a single frame
- * would never be seen. Two gives the edge a frame of slack without a stray
- * double-hop, since everything bound to a touch button is a `justPressed` query.
- */
-const VIRTUAL_PRESS_FRAMES = 2;
-
-/**
  * Sent on `window` when a controller button goes down, which the browser never
  * says itself: for what waits on a first touch (the sound, an update).
  */
 export const PAD_PRESS = 'lgp-pad-press';
 
-/** Tags that own their keystrokes outright — see {@link isTextEntryTarget}. */
-const TEXT_ENTRY_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
-
 /**
- * True when a keystroke belongs to something the player is *typing into*
- * rather than to the park.
- *
- * This exists because {@link InputSystem} listens on `window` and stays
- * attached for the whole session (`Game.start`/`stop`), so **every** DOM field
- * rendered over the running game shares its keyboard. Without this guard the
- * `preventDefault` below swallows the keystroke entirely: `w a s d e f i p`,
- * `Space` and `Backspace` are all bound, so a child called Wren could not type
- * her own name into the character creator over a live game, and could not delete
- * a character either. See issue #189 — the character creator was simply the
- * first field to be shown over a live game, not the only one that will be
- * (the keychain shop dialog is next).
- *
- * Fixed here rather than at the call site on purpose: one guard covers every
- * dialog anyone mounts in future, whereas a fix in that one creator would have
- * protected only that creator.
- *
- * Duck-typed on `tagName`/`isContentEditable` rather than
- * `instanceof HTMLInputElement`: `instanceof` is bound to one realm, so it
- * answers "no" for a field inside an iframe — and a false "no" here is exactly
- * the bug this guard exists to prevent. `SELECT` is included because its
- * keyboard is arrows and `Space`; every `INPUT` is covered rather than just
- * the text-ish ones, because a checkbox is toggled with `Space` and a range
- * slider is driven with the arrow keys.
+ * **Which of the machine's controls are this player's.** Leave it all out and
+ * she has everything, on hardware of her own: one player, as ever.
  */
-export function isTextEntryTarget(target: EventTarget | null): boolean {
-  const element = target as { tagName?: unknown; isContentEditable?: unknown } | null;
-  if (!element) return false;
-  if (element.isContentEditable === true) return true;
-  return typeof element.tagName === 'string' && TEXT_ENTRY_TAGS.has(element.tagName);
+export interface InputSystemOptions {
+  /** The hardware to read, shared with the other players' controls. A set of her own when absent. */
+  readonly devices?: InputDevices;
+  /** `false`: the keyboard is not hers. A layout: those keys are. Absent or `true`: the whole keyboard. */
+  readonly keyboard?: boolean | BindingLayout;
+  /** `false`: the mouse is not hers, its buttons and where it presses. */
+  readonly mouse?: boolean;
+  /**
+   * Which controller is hers: the browser's index for it, `'first'` for
+   * whichever one there is (the last plugged in, as one player has always
+   * had), or `false` for none. Absent is `'first'`.
+   */
+  readonly gamepad?: number | 'first' | false;
+  /** More ways of asking, after the hardware: a player on another machine (`RemoteSource`), a check's script (`ScriptedSource`). */
+  readonly sources?: readonly ControlSource[];
 }
 
-function leavesTextBox(event: KeyboardEvent): boolean {
-  if ((event.target as { tagName?: unknown }).tagName !== 'INPUT') return false;
-  return event.code === 'ArrowUp' || event.code === 'ArrowDown' || event.code === 'Escape';
-}
+const INTERACT_BITS = /* @__PURE__ */ (() => actionBit('interact') | actionBit('interactSecond') | actionBit('interactThird'))();
+const INTERACT = /* @__PURE__ */ (() => actionBit('interact'))();
+const INTERACT_SECOND = /* @__PURE__ */ (() => actionBit('interactSecond'))();
+const INTERACT_THIRD = /* @__PURE__ */ (() => actionBit('interactThird'))();
+const SPRINT = /* @__PURE__ */ (() => actionBit('sprint'))();
+const ZOOM_IN = /* @__PURE__ */ (() => actionBit('zoomIn'))();
+const ZOOM_OUT = /* @__PURE__ */ (() => actionBit('zoomOut'))();
 
 /**
- * Merges keyboard, Gamepad API and on-screen touch input into one logical state.
+ * **One player's controls**: her sources joined into one logical state.
+ *
+ * A source is one way of asking (`ControlSource`): her keyboard, her
+ * controller, the mouse's buttons, the buttons on her screen, and whatever
+ * else she is given. Each writes a plain `ControlFrame` a frame; this joins
+ * them, keeps the edges between one frame and the next, and is what the game
+ * reads (`PlayerControls`). The hardware itself is read by `InputDevices`,
+ * which two players share.
+ *
+ * `new InputSystem()` is one player with everything: the whole keyboard, the
+ * mouse, the first controller and the screen. A second player is
+ * `new InputSystem({ devices, keyboard: false, mouse: false, gamepad: 1 })` on
+ * the first one's {@link devices}.
  *
  * Lifecycle: construct once, call {@link attach} to start listening, call
  * {@link update} exactly once at the top of every frame, then read from it for
  * the rest of the frame. Edge queries (`justPressed`) are only valid between one
  * `update` and the next.
  *
- * Gameplay systems should depend on this class and never on DOM events.
+ * Gameplay systems should depend on `PlayerControls` and never on DOM events.
  *
  * Touch play joins in through two doors, both of them *after* the device scan:
  *
@@ -120,65 +97,23 @@ function leavesTextBox(event: KeyboardEvent): boolean {
  *   key or stick is touched ({@link manualMoveActive}) the navigation input is
  *   ignored, so walking manually always wins.
  */
-export class InputSystem {
-  // Raw device state ------------------------------------------------------
-  private readonly heldKeys = new Set<string>();
-  /**
-   * **Keys that went down since the last {@link update}, whether or not they
-   * are still down** — so a press that starts and ends between two frames is
-   * still a press (found while investigating #699/#700; see below).
-   *
-   * Held state alone is sampled once a frame, so a key tapped quickly enough
-   * to go down *and* up inside one frame was never seen at all: no `down`, no
-   * `justPressed`, nothing. At 60 fps that takes a 16 ms tap; at the 5-10 fps a
-   * hitching tablet or a software renderer gives, it is an ordinary quick
-   * press. Measured in a browser: keydown and keyup dispatched in one task
-   * left the keychain view open (`viewOpen=true, riding=true`) on seeds 131 and
-   * 208; held for 100 ms, Escape closed it every time.
-   *
-   * **What this did and did not cause.** It is *not* #699: that run's keys all
-   * moved her with `riding=false`, so Escape had been handled — the tap failed
-   * because a fixed screen spot landed on a tree, which a tap rightly selects
-   * (fixed in `check:walking`'s `findOpenGround`). It is the *likely* cause of
-   * #700 (the autosave refuses while she is riding, so a dropped Escape would
-   * time out exactly that wait), but #700 has not been reproduced, so that is
-   * unproven. The bug is real either way: `test/input/sub-frame-tap.test.ts`.
-   */
-  private readonly tappedKeys = new Set<string>();
-  private gamepadIndex: number | null = null;
-  /** `MouseEvent.button` values currently held — see {@link MOUSE_ACTION_BINDINGS}. */
-  private readonly heldMouseButtons = new Set<number>();
-  /** The {@link tappedKeys} rule, for mouse buttons. */
-  private readonly clickedMouseButtons = new Set<number>();
-  /** Scratch for {@link update}: held plus tapped. Reused, not reallocated per frame. */
-  private readonly keysThisFrame = new Set<string>();
-  /** See {@link claimKeys}. */
-  private claimed: ReadonlySet<string> | null = null;
-  /** Held as {@link claimed} changed: they mean nothing until let go. */
-  private readonly stale = new Set<string>();
-  /** Until something else is used, where there is no touch screen: a prompt says "E" from the start too. */
-  private keyboardInUseValue = !isTouchDevice();
-  /** Keys that went down since the frame before, by `KeyboardEvent.code` — {@link keyJustPressed}. */
-  private readonly keysWentDown = new Set<string>();
-  private readonly buttonsThisFrame = new Set<number>();
-  /**
-   * While true, a right-click's context menu is swallowed rather than shown.
-   *
-   * Off by default: mouse buttons are tracked (harmlessly, see
-   * `actions.ts`'s `MOUSE_ACTION_BINDINGS` doc comment) everywhere in the
-   * park, but suppressing the browser's own context menu everywhere would be
-   * a surprising thing for this game to do outside the one ride that uses a
-   * right-click at all. `RailRace` toggles this on boarding and off on
-   * dismount.
-   */
-  private mouseCaptureActive = false;
+export class InputSystem implements PlayerControls, ControlGate, NavigationAssist, VirtualButtons, MouseCapture {
+  /** The hardware she reads. Hand it to another player's controls to share it. */
+  readonly devices: InputDevices;
 
-  // Virtual state (on-screen buttons, tap-to-move) -------------------------
-  private readonly virtualPresses = new Map<GameAction, number>();
-  /** Actions an on-screen button is *holding* down — see {@link holdVirtual}. */
-  private readonly virtualHolds = new Set<GameAction>();
-  /** The {@link tappedKeys} rule, for on-screen buttons: held since the last {@link update}, let go of or not. */
-  private readonly virtualTaps = new Set<GameAction>();
+  // Her sources, and the frame each writes ---------------------------------
+  private readonly keys: KeyboardSource | null;
+  private readonly pad: GamepadSource | null;
+  /** The mouse, if it is hers: its buttons are a source, and its press is asked of it directly. */
+  private readonly pointer: MouseButtons | null;
+  private readonly screen = new ScreenSource();
+  /** In the order they are joined: a later one pushing as hard takes the walking from an earlier. */
+  private readonly sources: readonly ControlSource[];
+  private readonly frames: readonly ControlFrame[];
+  private readonly keysFrame: ControlFrame | null;
+  private readonly padFrame: ControlFrame | null;
+
+  // The walk the game is making for her -------------------------------------
   private manualMoveActiveValue = false;
   /** See {@link anyPress}. */
   private anyPressValue = false;
@@ -189,19 +124,15 @@ export class InputSystem {
   /** See {@link holdMovement}. */
   private movementHeld = false;
 
-  // Merged logical state --------------------------------------------------
-  private readonly down = new Set<GameAction>();
-  private readonly pressed = new Set<GameAction>();
-  private readonly released = new Set<GameAction>();
-  private readonly downPrevious = new Set<GameAction>();
-
-  /** How far the pad's button for an action is pulled, 0..1, where it is at all — see {@link value}. */
-  private readonly padPull = new Map<GameAction, number>();
+  // Joined logical state, a bit an action ------------------------------------
+  private down = 0;
+  private pressed = 0;
+  private released = 0;
+  /** Held by a button with travel — see {@link value}. */
+  private pulled = 0;
+  private zoomInPull = 0;
+  private zoomOutPull = 0;
   private readonly holdZoom = new HoldZoom();
-
-  /** The gamepad's own part of this frame; null with no pad. See {@link GamepadFrame}. */
-  private readonly padHeld = new Set<GameAction>();
-  private padFrameValue: GamepadFrame | null = null;
 
   private peekXValue = 0;
   private peekYValue = 0;
@@ -210,24 +141,43 @@ export class InputSystem {
   private moveAmountValue = 0;
   private padWasHeld = false;
   private target: Window | null = null;
-  private lastDeviceUsed: 'keyboard' | 'gamepad' = 'keyboard';
-
-  private mouseInUseValue = false;
-  /** A `pointerdown` since the last {@link update}, and whether this frame has it. */
-  private pointerWentDown = false;
-  private pointerPressed = false;
-  private pressedWhileLooking = false;
-  /** What a click landed on, until somebody uses it or it starts her looking round. */
-  private lookFrom: EventTarget | null = null;
-  private clickEnded = false;
-  private readonly pointerAt = { x: 0, y: 0 };
-
   private attached = false;
-  /**
-   * The `pointerType` of the last `pointerdown` — see {@link isTouchCompatMouse}.
-   * `null` until one is seen.
-   */
-  private lastPointerType: string | null = null;
+
+  // Which of her own devices she is using -------------------------------------
+  private lastDeviceUsed: 'keyboard' | 'gamepad';
+  /** Until something else is used, where there is no touch screen: a prompt says "E" from the start too. */
+  private keyboardInUseValue: boolean;
+  private mouseInUseValue = false;
+
+  private silenced = false;
+  /** {@link swallow} was called this frame: {@link keyJustPressed} hears nothing more. */
+  private keysSwallowed = false;
+  /** Counts {@link update}s. */
+  private frame = 0;
+
+  constructor(options: InputSystemOptions = {}) {
+    this.devices = options.devices ?? new InputDevices();
+    const keyboard = options.keyboard ?? true;
+    const gamepad = options.gamepad ?? 'first';
+    this.keys = keyboard === false ? null : new KeyboardSource(this.devices.keyboard, keyboard === true ? WHOLE_KEYBOARD : keyboard);
+    this.pad = gamepad === false ? null : new GamepadSource(this.devices.gamepads, gamepad, STANDARD_PAD);
+    this.pointer = (options.mouse ?? true) ? this.devices.mouse : null;
+
+    const sources: ControlSource[] = [];
+    if (this.keys) sources.push(this.keys);
+    if (this.pad) sources.push(this.pad);
+    if (this.pointer) sources.push(new MouseSource(this.pointer, MOUSE_BUTTONS));
+    sources.push(this.screen);
+    if (options.sources) sources.push(...options.sources);
+    this.sources = sources;
+    this.frames = sources.map(() => blankFrame());
+    this.keysFrame = this.keys ? this.frames[sources.indexOf(this.keys)]! : null;
+    this.padFrame = this.pad ? this.frames[sources.indexOf(this.pad)]! : null;
+
+    this.keyboardInUseValue = this.keys !== null && !isTouchDevice();
+    // A player with only a controller is shown its buttons from the start.
+    this.lastDeviceUsed = this.pad && !this.keys && !this.pointer ? 'gamepad' : 'keyboard';
+  }
 
   // ---------------------------------------------------------------- setup
 
@@ -235,35 +185,24 @@ export class InputSystem {
     if (this.attached) return;
     this.attached = true;
     this.target = target;
-    target.addEventListener('keydown', this.onKeyDown);
-    target.addEventListener('keyup', this.onKeyUp);
+    this.keys?.device.bind(this.keys.layout);
+    this.keys?.device.watch(this.use);
+    this.pad?.hub.watch(this.use);
+    this.pointer?.watch(this.use);
     target.addEventListener('blur', this.onBlur);
-    target.addEventListener('gamepadconnected', this.onGamepadConnected as EventListener);
-    target.addEventListener('gamepaddisconnected', this.onGamepadDisconnected as EventListener);
-    target.addEventListener('mousedown', this.onMouseDown);
-    target.addEventListener('mouseup', this.onMouseUp);
-    target.addEventListener('contextmenu', this.onContextMenu);
-    // Capture, so a handler that stops propagation cannot hide a pointer from
-    // the compat-mouse guard; passive, because this only reads `pointerType`.
-    target.addEventListener('pointerdown', this.onPointerDown, { capture: true, passive: true });
-    target.addEventListener('pointermove', this.onPointerMove, { capture: true, passive: true });
-    mouseLook.attach();
+    this.devices.attach(target);
   }
 
-  detach(target: Window = window): void {
+  /** Stops listening, on the window {@link attach} was given. */
+  detach(target: Window | null = this.target): void {
     if (!this.attached) return;
     this.attached = false;
-    target.removeEventListener('keydown', this.onKeyDown);
-    target.removeEventListener('keyup', this.onKeyUp);
-    target.removeEventListener('blur', this.onBlur);
-    target.removeEventListener('gamepadconnected', this.onGamepadConnected as EventListener);
-    target.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected as EventListener);
-    target.removeEventListener('mousedown', this.onMouseDown);
-    target.removeEventListener('mouseup', this.onMouseUp);
-    target.removeEventListener('contextmenu', this.onContextMenu);
-    target.removeEventListener('pointerdown', this.onPointerDown, { capture: true });
-    target.removeEventListener('pointermove', this.onPointerMove, { capture: true });
-    mouseLook.detach();
+    this.keys?.device.unbind(this.keys.layout);
+    this.keys?.device.unwatch(this.use);
+    this.pad?.hub.unwatch(this.use);
+    this.pointer?.unwatch(this.use);
+    (this.target ?? target)?.removeEventListener('blur', this.onBlur);
+    this.devices.detach();
   }
 
   /**
@@ -271,15 +210,11 @@ export class InputSystem {
    *
    * `RailRace` calls this `true` the moment she boards (right mouse button is
    * the desktop duck control) and `false` again the moment she gets off. See
-   * {@link mouseCaptureActive}'s own doc comment for why this is scoped
-   * rather than a permanent, park-wide suppression.
+   * `MouseButtons.captureActive` for why this is scoped rather than a
+   * permanent, park-wide suppression. Nothing, for a player without the mouse.
    */
   setMouseCaptureActive(active: boolean): void {
-    this.mouseCaptureActive = active;
-    if (!active) {
-      this.heldMouseButtons.clear();
-      this.clickedMouseButtons.clear();
-    }
+    this.pointer?.setCaptureActive(active);
   }
 
   // ----------------------------------------------------------- public API
@@ -289,13 +224,12 @@ export class InputSystem {
    * pixels; null if nowhere. For what is pressed by pointing at it on a ride.
    */
   get pointerPress(): { readonly x: number; readonly y: number } | null {
-    return this.pointerPressed ? this.pointerAt : null;
+    return this.pointer ? this.pointer.press : null;
   }
 
   /** {@link pointerPress} pressed something. While the mouse is looking, one that did not gives the pointer back; while it is not, one that did not starts it. */
   takePointerPress(): void {
-    this.pointerPressed = false;
-    this.lookFrom = null;
+    this.pointer?.takePress();
   }
 
   /** Which way to look about without walking: the right stick, or J, L, U and K. Right and up are positive. */
@@ -322,12 +256,12 @@ export class InputSystem {
   }
 
   get gamepadConnected(): boolean {
-    return this.gamepadIndex !== null;
+    return this.pad !== null && this.pad.connected;
   }
 
   /** The gamepad alone, this frame; null while none is connected. */
   get gamepadFrame(): GamepadFrame | null {
-    return this.padFrameValue;
+    return this.pad ? this.pad.alone : null;
   }
 
   get lastDevice(): 'keyboard' | 'gamepad' {
@@ -368,7 +302,7 @@ export class InputSystem {
    * (`world/interact.ts`), so it reaches one named thing and nothing else.
    */
   pressVirtual(action: InteractFreeAction): void {
-    this.virtualPresses.set(action, VIRTUAL_PRESS_FRAMES);
+    this.screen.press(action);
   }
 
   /**
@@ -390,16 +324,12 @@ export class InputSystem {
    * climb exactly as it stops the glow.
    */
   holdVirtual(action: InteractFreeAction, held: boolean): void {
-    if (held) {
-      this.virtualHolds.add(action);
-      this.virtualTaps.add(action);
-    } else this.virtualHolds.delete(action);
+    this.screen.hold(action, held);
   }
 
   /** Lets go of every on-screen hold. Called when the buttons are hidden. */
   clearVirtualHolds(): void {
-    this.virtualHolds.clear();
-    this.virtualTaps.clear();
+    this.screen.clear();
   }
 
   /**
@@ -472,21 +402,16 @@ export class InputSystem {
     this.moveXValue = 0;
     this.moveYValue = 0;
     this.moveAmountValue = 0;
-    for (const action of this.pressed) {
-      if (action !== 'interact' && action !== 'interactSecond' && action !== 'interactThird') this.pressed.delete(action);
-    }
+    this.pressed &= INTERACT_BITS;
   }
-
-  private silenced = false;
-  /** Counts {@link update}s. */
-  private frame = 0;
 
   /** True for every frame the action is held. */
   isDown(action: GameAction): boolean {
+    const bit = actionBit(action);
     // First, and even when silenced: it is the game's own run, not her hands'.
-    if (action === 'sprint' && this.navigationSprintValue) return true;
+    if (bit === SPRINT && this.navigationSprintValue) return true;
     if (this.silenced) return false;
-    return this.down.has(action);
+    return (this.down & bit) !== 0;
   }
 
   /**
@@ -496,12 +421,21 @@ export class InputSystem {
    */
   value(action: GameAction): number {
     if (this.silenced) return 0;
-    return this.heldOffPad(action) ? 1 : (this.padPull.get(action) ?? 0);
+    const bit = actionBit(action);
+    if (this.heldOffPad(bit)) return 1;
+    if (bit === ZOOM_IN) return this.zoomInPull;
+    if (bit === ZOOM_OUT) return this.zoomOutPull;
+    // Her own controller says how far each of its buttons is pulled. A frame
+    // from anywhere else carries that for the zoom alone, and for the rest
+    // only that a button with travel holds it: all the way.
+    const own = this.pad ? this.pad.pullOf(action) : 0;
+    if (own > 0 || (this.padFrame !== null && (this.padFrame.held & bit) !== 0)) return own;
+    return (this.down & bit) !== 0 ? 1 : 0;
   }
 
   /** Held by something with no travel: a key, a mouse button, an on-screen button. */
-  private heldOffPad(action: GameAction): boolean {
-    return this.down.has(action) && !this.padHeld.has(action);
+  private heldOffPad(bit: number): boolean {
+    return (this.down & bit & ~this.pulled) !== 0;
   }
 
   /**
@@ -511,12 +445,10 @@ export class InputSystem {
    * park and the map zoom alike. `dt` is real seconds. Ask once a frame.
    */
   zoomStep(dt: number): number {
-    const rate = this.silenced ? 0 : this.rateOf('zoomIn') - this.rateOf('zoomOut');
+    const rate = this.silenced
+      ? 0
+      : zoomRate(this.zoomInPull, this.heldOffPad(ZOOM_IN)) - zoomRate(this.zoomOutPull, this.heldOffPad(ZOOM_OUT));
     return this.holdZoom.step(rate, this.frame, dt);
-  }
-
-  private rateOf(action: 'zoomIn' | 'zoomOut'): number {
-    return zoomRate(this.padPull.get(action) ?? 0, this.heldOffPad(action));
   }
 
   /**
@@ -528,7 +460,7 @@ export class InputSystem {
    * is looking at" a compile error rather than a thing to remember.
    */
   justPressed(action: InteractFreeAction): boolean {
-    return this.pressed.has(action);
+    return (this.pressed & actionBit(action)) !== 0;
   }
 
   /**
@@ -553,8 +485,8 @@ export class InputSystem {
    */
   swallow(): void {
     this.silence();
-    this.pressed.clear();
-    this.keysWentDown.clear();
+    this.pressed = 0;
+    this.keysSwallowed = true;
     this.manualMoveActiveValue = false;
   }
 
@@ -565,8 +497,9 @@ export class InputSystem {
    * is only known to `world/Selection.ts`.
    */
   takeOtherChipPress(): 0 | 1 | 2 {
-    const second = this.pressed.delete('interactSecond');
-    const third = this.pressed.delete('interactThird');
+    const second = (this.pressed & INTERACT_SECOND) !== 0;
+    const third = (this.pressed & INTERACT_THIRD) !== 0;
+    this.pressed &= ~(INTERACT_SECOND | INTERACT_THIRD);
     return second ? 1 : third ? 2 : 0;
   }
 
@@ -590,8 +523,8 @@ export class InputSystem {
    * press was meant for it.
    */
   takeInteractPress(): boolean {
-    if (!this.pressed.has('interact')) return false;
-    this.pressed.delete('interact');
+    if ((this.pressed & INTERACT) === 0) return false;
+    this.pressed &= ~INTERACT;
     return true;
   }
 
@@ -600,22 +533,22 @@ export class InputSystem {
    * a key means something only there and is no game action anywhere else: the
    * hotel telly's channel keys, 1, 2 and 3 (`SuiteTv`). `code` is a
    * `KeyboardEvent.code` (`'Digit1'`). Unbound keys still arrive here, since
-   * every key down is recorded; they simply do nothing in the park.
+   * every key down is recorded; they simply do nothing in the park. Never
+   * true for a player who does not have the keyboard.
    */
   keyJustPressed(code: string): boolean {
-    return this.keysWentDown.has(code);
+    return this.keys !== null && !this.keysSwallowed && this.keys.device.wentDown.has(code);
   }
 
   /**
    * **These keys mean something else for now**: they walk nobody, move no
    * choice and are no action, and only {@link keyJustPressed} hears them. Asked
    * every frame ({@link Screens.claimKeys}); null gives them back. One that is
-   * held as that changes, either way, does nothing until it is let go.
+   * held as that changes, either way, does nothing until it is let go. Nothing,
+   * for a player who does not have the keyboard: they are not hers to claim.
    */
   claimKeys(codes: ReadonlySet<string> | null): void {
-    if (codes === this.claimed) return;
-    for (const code of this.heldKeys) if (codes?.has(code) !== this.claimed?.has(code)) this.stale.add(code);
-    this.claimed = codes;
+    this.keys?.device.claim(codes);
   }
 
   /** Her last press was of a key: not a finger, a mouse or a pad. */
@@ -625,7 +558,7 @@ export class InputSystem {
 
   /** True only on the frame the action came back up. */
   justReleased(action: InteractFreeAction): boolean {
-    return this.released.has(action);
+    return (this.released & actionBit(action)) !== 0;
   }
 
   snapshot(): InputSnapshot {
@@ -639,361 +572,122 @@ export class InputSystem {
   }
 
   /**
-   * Recomputes the merged state. Call once per frame, before anything reads it.
+   * Recomputes the joined state. Call once per frame, before anything reads it.
    */
   update(): void {
+    this.devices.beginFrame(this);
     this.silenced = false;
+    this.keysSwallowed = false;
     this.navigationHopValue = this.navigationHopAsked;
     this.navigationHopAsked = false;
     this.frame += 1;
-    this.padPull.clear();
-    this.downPrevious.clear();
-    for (const action of this.down) this.downPrevious.add(action);
-    this.down.clear();
+    const downPrevious = this.down;
 
+    // --- her sources, and what they add up to ---------------------------
+    // Whichever is being pushed hardest walks her, so a resting stick never
+    // fights the keyboard and vice versa; a later source pushing as hard as
+    // an earlier one takes it. A walk the game is making for her
+    // (`holdMovement`) counts every push as nothing, her hands still on.
+    let down = 0;
+    let pulled = 0;
+    let zoomIn = 0;
+    let zoomOut = 0;
+    let peekX = 0;
+    let peekY = 0;
     let moveX = 0;
     let moveY = 0;
-    this.peekXValue = 0;
-    this.peekYValue = 0;
-
-    // --- keyboard -------------------------------------------------------
-    // Held keys, plus any tapped since the last frame and already released —
-    // see {@link tappedKeys}. A tap counts as down for exactly this one frame.
-    this.keysThisFrame.clear();
-    this.keysWentDown.clear();
-    for (const code of this.heldKeys) this.keysThisFrame.add(code);
-    for (const code of this.tappedKeys) {
-      this.keysThisFrame.add(code);
-      this.keysWentDown.add(code);
+    let reach = 0;
+    let pushing = false;
+    let mover: ControlFrame | null = null;
+    for (let i = 0; i < this.sources.length; i += 1) {
+      const frame = this.frames[i]!;
+      clearFrame(frame);
+      this.sources[i]!.read(frame);
+      down |= frame.held;
+      pulled |= frame.pulled;
+      if (frame.zoomIn > zoomIn) zoomIn = frame.zoomIn;
+      if (frame.zoomOut > zoomOut) zoomOut = frame.zoomOut;
+      peekX += frame.peekX;
+      peekY += frame.peekY;
+      if (!frame.hands) continue;
+      pushing = true;
+      const length = this.movementHeld ? 0 : Math.hypot(frame.moveX, frame.moveY);
+      if (length < reach) continue;
+      reach = length;
+      mover = frame;
+      moveX = this.movementHeld ? 0 : frame.moveX;
+      moveY = this.movementHeld ? 0 : frame.moveY;
     }
-    this.tappedKeys.clear();
-    mouseLook.beginFrame();
-    // She clicked while looking round, and it was nobody's: she wants the
-    // pointer.
-    if (this.pointerPressed && this.pressedWhileLooking) mouseLook.release();
-    // A whole click that everybody has had a frame to use, and nobody did.
-    if (this.lookFrom && this.clickEnded && !this.pointerWentDown) {
-      mouseLook.begin(this.lookFrom);
-      this.lookFrom = null;
-    }
-    this.pointerPressed = this.pointerWentDown;
-    this.pointerWentDown = false;
-    for (const code of this.stale) if (!this.heldKeys.has(code)) this.stale.delete(code);
-    for (const code of this.keysThisFrame) {
-      if (this.claimed?.has(code) || this.stale.has(code)) continue;
-      const axis = KEYBOARD_MOVE_BINDINGS[code];
-      if (axis) {
-        moveX += axis[0];
-        moveY += axis[1];
-      }
-      const peek = KEYBOARD_PEEK_BINDINGS[code];
-      if (peek) {
-        this.peekXValue += peek[0];
-        this.peekYValue += peek[1];
-      }
-      const action = KEYBOARD_ACTION_BINDINGS[code];
-      if (action) this.down.add(action);
-    }
+    this.down = down;
+    this.pulled = pulled;
+    this.zoomInPull = zoomIn;
+    this.zoomOutPull = zoomOut;
+    this.peekXValue = peekX;
+    this.peekYValue = peekY;
+    this.moveXValue = moveX;
+    this.moveYValue = moveY;
 
-    // Normalise so diagonal keyboard walking isn't 1.41x faster.
-    const keyboardLength = Math.hypot(moveX, moveY);
-    if (keyboardLength > 1) {
-      moveX /= keyboardLength;
-      moveY /= keyboardLength;
-    }
-    const keyboardActive = keyboardLength > 0;
-
-    // --- gamepad --------------------------------------------------------
-    const pad = this.readGamepad();
-    let padX = 0;
-    let padY = 0;
-    this.padHeld.clear();
-    if (pad) {
-      const rawX = pad.axes[0] ?? 0;
-      // Browsers report "stick up" as -1 on the Y axis; flip it to "forward".
-      const rawY = -(pad.axes[1] ?? 0);
-      [padX, padY] = applyRadialDeadzone(rawX, rawY, GAMEPAD_DEADZONE);
-
-      const [rightX, rightY] = applyRadialDeadzone(pad.axes[2] ?? 0, -(pad.axes[3] ?? 0), GAMEPAD_DEADZONE);
-      this.peekXValue += rightX;
-      this.peekYValue += rightY;
-      if (rightX !== 0 || rightY !== 0) {
-        this.lastDeviceUsed = 'gamepad';
-        this.mouseInUseValue = false;
-      }
-
-      for (const { index, action } of PAD_BUTTONS) {
-        const pull = buttonPull(pad, index);
-        if (pull > 0) this.padPull.set(action, pull);
-        if (isButtonPressed(pad, index)) {
-          this.down.add(action);
-          this.padHeld.add(action);
-        }
-      }
-      for (const { index, axis } of PAD_DPAD) {
-        if (isButtonPressed(pad, index)) {
-          padX += axis[0];
-          padY += axis[1];
-        }
-      }
-      const padLength = Math.hypot(padX, padY);
-      if (padLength > 1) {
-        padX /= padLength;
-        padY /= padLength;
-      }
-    }
-    const padActive = Math.hypot(padX, padY) > 0;
-    this.padFrameValue = pad ? { x: padX, y: padY, held: this.padHeld } : null;
-
-    // --- mouse buttons ----------------------------------------------------
-    // Same shape as the gamepad loop above: a held button's bound action goes
-    // into `this.down` for the frame. Tracked whether or not `mouseCaptureActive`
-    // is on — see that flag's own doc comment for why only the context-menu
-    // suppression, not the tracking itself, is scoped to the ride.
-    this.buttonsThisFrame.clear();
-    for (const button of this.heldMouseButtons) this.buttonsThisFrame.add(button);
-    for (const button of this.clickedMouseButtons) this.buttonsThisFrame.add(button);
-    this.clickedMouseButtons.clear();
-    for (const button of this.buttonsThisFrame) {
-      const action = MOUSE_ACTION_BINDINGS[button];
-      if (action) this.down.add(action);
-    }
-
-    // --- on-screen buttons ----------------------------------------------
-    // Merged in with the devices so that a thumb on the hop button is
-    // indistinguishable, downstream, from a thumb on the space bar.
-    for (const [action, framesLeft] of this.virtualPresses) {
-      this.down.add(action);
-      if (framesLeft <= 1) this.virtualPresses.delete(action);
-      else this.virtualPresses.set(action, framesLeft - 1);
-    }
-    // Held buttons never expire on their own — the button that set one clears
-    // it. See `holdVirtual`.
-    for (const action of this.virtualHolds) this.down.add(action);
-    // Nor is a tap that came and went between two frames lost: "jump out!" in
-    // the balloon did nothing for a quick finger on a slow frame (Jim, 26 Dec 2026).
-    for (const action of this.virtualTaps) this.down.add(action);
-    this.virtualTaps.clear();
-
-    const pushing = Math.hypot(moveX, moveY) > 0 || Math.hypot(padX, padY) > 0;
     const pushed = pushing && !this.wasPushing;
     this.wasPushing = pushing;
 
-    // A walk the game is making for her: her hands move nothing (`holdMovement`).
-    if (this.movementHeld) {
-      moveX = 0;
-      moveY = 0;
-      padX = 0;
-      padY = 0;
+    // --- which of her devices she is using --------------------------------
+    const pad = this.padFrame;
+    if (pad && (pad.peekX !== 0 || pad.peekY !== 0)) {
+      this.lastDeviceUsed = 'gamepad';
+      this.mouseInUseValue = false;
     }
-
-    // --- merge ----------------------------------------------------------
-    // Whichever device is being pushed hardest wins, so a resting stick never
-    // fights the keyboard and vice versa.
-    if (padActive && Math.hypot(padX, padY) >= Math.hypot(moveX, moveY)) {
-      this.moveXValue = padX;
-      this.moveYValue = padY;
+    if (mover !== null && mover === pad) {
       this.lastDeviceUsed = 'gamepad';
       this.mouseInUseValue = this.keyboardInUseValue = false;
-    } else {
-      this.moveXValue = moveX;
-      this.moveYValue = moveY;
-      if (keyboardActive) this.lastDeviceUsed = 'keyboard';
-    }
+    } else if (mover !== null && mover === this.keysFrame) this.lastDeviceUsed = 'keyboard';
     // A pad button held is a pad in use too, not only its stick: the on-screen
     // key hints (`ui/useKey.ts`) show Y rather than E from the first press.
-    if (this.padHeld.size > 0) {
+    const padHeld = pad !== null && pad.held !== 0;
+    if (padHeld) {
       this.lastDeviceUsed = 'gamepad';
       this.mouseInUseValue = this.keyboardInUseValue = false;
       if (!this.padWasHeld) this.target?.dispatchEvent(new Event(PAD_PRESS));
     }
-    this.padWasHeld = this.padHeld.size > 0;
+    this.padWasHeld = padHeld;
     this.moveAmountValue = clamp(Math.hypot(this.moveXValue, this.moveYValue), 0, 1);
     // Recorded before tap-to-move gets a look in, so it means "hands on the
     // controls", not "the character is moving".
-    this.manualMoveActiveValue = !this.movementHeld && (keyboardActive || padActive);
+    this.manualMoveActiveValue = !this.movementHeld && pushing;
 
     // --- edges ----------------------------------------------------------
-    this.pressed.clear();
-    this.released.clear();
-    for (const action of GAME_ACTIONS) {
-      const isDown = this.down.has(action);
-      const wasDown = this.downPrevious.has(action);
-      if (isDown && !wasDown) this.pressed.add(action);
-      else if (!isDown && wasDown) this.released.add(action);
-    }
-    this.anyPressValue = pushed || this.pressed.size > 0 || this.keysWentDown.size > 0;
+    this.pressed = down & ~downPrevious;
+    this.released = downPrevious & ~down;
+    this.anyPressValue = pushed || this.pressed !== 0 || (this.keys !== null && this.keys.device.wentDown.size > 0);
   }
 
   // ------------------------------------------------------------- internal
 
-  private readGamepad(): Gamepad | null {
-    if (typeof navigator === 'undefined' || !navigator.getGamepads) return null;
-    const pads = navigator.getGamepads();
-    // Prefer the pad we already latched onto, otherwise adopt the first live one.
-    if (this.gamepadIndex !== null) {
-      const existing = pads[this.gamepadIndex];
-      if (existing && existing.connected) return existing;
-      this.gamepadIndex = null;
-    }
-    for (const pad of pads) {
-      if (pad && pad.connected) {
-        this.gamepadIndex = pad.index;
-        return pad;
-      }
-    }
-    return null;
-  }
-
-  private readonly onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat) return;
-    if (event.code === 'Escape' && mouseLook.tookEscape(event.timeStamp)) return;
-    // She is typing, not playing — see {@link isTextEntryTarget}. Bail before
-    // both the `preventDefault` (which would eat the character) and the
-    // `heldKeys.add` (which would walk her off while she types).
-    // Up, down and Escape spell nothing in a one-line box: they leave it.
-    if (isTextEntryTarget(event.target) && !leavesTextBox(event)) return;
-    // The browser's own shortcuts are the browser's: Cmd+M is not the map.
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (KEYBOARD_MOVE_BINDINGS[event.code] || KEYBOARD_ACTION_BINDINGS[event.code]) {
-      // Stop the page scrolling / F3 opening browser search while playing.
-      event.preventDefault();
-    }
-    // Down again before a frame saw it come up.
-    if (!this.heldKeys.has(event.code)) this.stale.delete(event.code);
-    this.keyboardInUseValue = true;
-    this.heldKeys.add(event.code);
-    this.tappedKeys.add(event.code);
-    this.lastDeviceUsed = 'keyboard';
-    this.mouseInUseValue = false;
-  };
-
-  /**
-   * Deliberately **not** guarded by {@link isTextEntryTarget}, unlike
-   * {@link onKeyDown}: this only ever *releases* a key, which is always safe.
-   * Guarding it would strand a key that was held while walking and then
-   * released after a text field took focus — she would keep running forever.
-   */
-  private readonly onKeyUp = (event: KeyboardEvent): void => {
-    this.heldKeys.delete(event.code);
-  };
-
-  /** Losing focus mid-stride would otherwise leave the player walking forever. */
-  private readonly onBlur = (): void => {
-    this.heldKeys.clear();
-    // A tap still pending when focus went is dropped with the rest: nothing
-    // pressed before a window switch should fire after it.
-    this.tappedKeys.clear();
-    this.clickedMouseButtons.clear();
-    // And an on-screen hold would otherwise leave her climbing forever: a
-    // window that loses focus mid-press never delivers the `pointerup`.
-    this.virtualHolds.clear();
-    // Same failure mode as a held key: a window switch mid-click never
-    // delivers the `mouseup`, which would otherwise leave duck stuck on.
-    this.heldMouseButtons.clear();
-  };
-
-  /**
-   * **A finger is not a mouse.** After a touch (or pen) tap, the browser fires
-   * compatibility `mousedown`/`mouseup` for it, both in one task, unless the
-   * `pointerdown` was `preventDefault`ed. Before {@link clickedMouseButtons}
-   * those were invisible here, because they started and ended inside one frame;
-   * now they would count, and every tap-to-move on a tablet would press
-   * button 0 — today a one-frame `boost` nobody outside the rail race reads,
-   * tomorrow a phantom press of whatever a mouse button is bound to.
-   *
-   * So a `mousedown` counts only if the `pointerdown` that preceded it said
-   * `pointerType === 'mouse'`. Every browser that fires compat mouse events
-   * fires `pointerdown` first, carrying what really made the press. **No time
-   * window**: an earlier version ignored mouse presses within a second of any
-   * touch, and on a touchscreen laptop that swallowed a real right-button hold
-   * — the whole duck, not one click. Asking the event what it is has no such
-   * edge.
-   *
-   * `null` (no `pointerdown` ever seen — a runtime without Pointer Events) is
-   * taken as a mouse, which is exactly how this behaved before the guard.
-   */
-  private isTouchCompatMouse(): boolean {
-    return this.lastPointerType !== null && this.lastPointerType !== 'mouse';
-  }
-
-  private readonly onPointerDown = (event: PointerEvent): void => {
-    this.lastPointerType = event.pointerType;
-    this.keyboardInUseValue = false;
-    this.mouseInUseValue = event.pointerType === 'mouse';
-    this.pointerWentDown = true;
-    // With the pointer away, a click is on the middle of what she sees.
-    this.pressedWhileLooking = mouseLook.looking;
-    this.pointerAt.x = mouseLook.looking ? window.innerWidth / 2 : event.clientX;
-    this.pointerAt.y = mouseLook.looking ? window.innerHeight / 2 : event.clientY;
-    this.lookFrom = event.pointerType === 'mouse' && event.button === 0 && !mouseLook.looking ? event.target : null;
-    this.clickEnded = false;
-  };
-
-  /** A real move of a mouse; browsers also send one with no movement when the page changes under a still pointer. */
-  private readonly onPointerMove = (event: PointerEvent): void => {
-    if (event.pointerType === 'mouse' && Math.abs(event.movementX) + Math.abs(event.movementY) > 1) {
+  /** What her own devices say as it happens: only the ones that are hers are listened to. */
+  private readonly use: KeyboardWatcher & MouseWatcher & GamepadWatcher = {
+    keyDown: (): void => {
+      this.keyboardInUseValue = true;
+      this.lastDeviceUsed = 'keyboard';
+      this.mouseInUseValue = false;
+    },
+    pointerDown: (pointerType: string): void => {
+      this.keyboardInUseValue = false;
+      this.mouseInUseValue = pointerType === 'mouse';
+    },
+    mouseMoved: (): void => {
       this.mouseInUseValue = true;
-    }
-  };
-
-  private readonly onMouseDown = (event: MouseEvent): void => {
-    // An echo of a touch is not input at all: it presses nothing and, just as
-    // deliberately, leaves `lastDeviceUsed` alone — a finger is not evidence
-    // that she has picked up the keyboard-and-mouse.
-    if (this.isTouchCompatMouse()) return;
-    this.heldMouseButtons.add(event.button);
-    this.clickedMouseButtons.add(event.button);
+    },
     // A real mouse is reported as `'keyboard'`: the device union has no mouse,
     // and keyboard-and-mouse is one desk, so the prompts it drives are right.
-    this.lastDeviceUsed = 'keyboard';
+    mouseDown: (): void => {
+      this.lastDeviceUsed = 'keyboard';
+    },
+    padConnected: (index: number): void => {
+      if (this.pad?.takes(index)) this.lastDeviceUsed = 'gamepad';
+    },
   };
 
-  private readonly onMouseUp = (event: MouseEvent): void => {
-    this.heldMouseButtons.delete(event.button);
-    if (event.button === 0) this.clickEnded = true;
+  /** An on-screen hold would otherwise leave her climbing forever: a window that loses focus mid-press never delivers the `pointerup`. */
+  private readonly onBlur = (): void => {
+    this.screen.blur();
   };
-
-  private readonly onContextMenu = (event: Event): void => {
-    if (this.mouseCaptureActive) event.preventDefault();
-  };
-
-  private readonly onGamepadConnected = (event: GamepadEvent): void => {
-    this.gamepadIndex = event.gamepad.index;
-    this.lastDeviceUsed = 'gamepad';
-  };
-
-  private readonly onGamepadDisconnected = (event: GamepadEvent): void => {
-    if (this.gamepadIndex === event.gamepad.index) this.gamepadIndex = null;
-  };
-}
-
-function isButtonPressed(pad: Gamepad, index: number): boolean {
-  const button = pad.buttons[index];
-  if (!button) return false;
-  return button.pressed || button.value > GAMEPAD_BUTTON_THRESHOLD;
-}
-
-/** How far a button is pulled, 0..1: past the dead-zone for one that says, all the way for one that only clicks. */
-function buttonPull(pad: Gamepad, index: number): number {
-  const button = pad.buttons[index];
-  if (!button) return 0;
-  if (button.value > 0) return clamp((button.value - GAMEPAD_TRIGGER_DEADZONE) / (1 - GAMEPAD_TRIGGER_DEADZONE), 0, 1);
-  return button.pressed ? 1 : 0;
-}
-
-/**
- * Radial dead-zone: kills stick drift near centre while keeping the full 0..1
- * analogue range beyond it, so a gentle push really is a gentle walk.
- *
- * Exported because a mini-game that reads the pad itself — the dodgems, which
- * needs a *direction* and so cannot go through the framework's one-button
- * input — must feel identical to walking about the park. One stick, one feel,
- * whichever side of a stall door the child is on.
- */
-export function applyRadialDeadzone(x: number, y: number, deadzone: number): [number, number] {
-  const length = Math.hypot(x, y);
-  if (length < deadzone) return [0, 0];
-  const scaled = Math.min(1, (length - deadzone) / (1 - deadzone)) / length;
-  return [x * scaled, y * scaled];
 }

@@ -76,10 +76,23 @@ mouse and fingers into that. Nothing else looks at a key code or a pad button.
 
 - **What there is to ask for** is `GameAction` in `actions.ts`, with one table
   per device beside it.
-- **`InputSystem`** answers for this frame: `justPressed`, `justReleased`,
-  `isDown`, `moveX`/`moveY`, and `value`, 0 to 1, so a trigger or a stick keeps
-  its strength. An on-screen button joins in with `pressVirtual` or
-  `holdVirtual`.
+- **`PlayerControls`** (`PlayerControls.ts`) is what one player asks for this
+  frame, and what every reader is handed (`FrameContext.input`, a
+  `ControlOwner`): `justPressed`, `isDown`, `moveX`/`moveY` and the rest. The
+  things that steer her controls from outside have a narrow interface each:
+  `NavigationAssist` (tap-to-walk), `VirtualButtons` (an on-screen button joins
+  in with `pressVirtual` or `holdVirtual`), `ControlGate` (`silence`, `swallow`,
+  `claimKeys`) and `MouseCapture`.
+- **`InputSystem`** is the one that is built: one player's controls. The
+  hardware is read once a frame by `devices/` (`KeyboardDevice`, `GamepadHub`,
+  `MouseButtons`, together `InputDevices`), which know nothing of players. A
+  `ControlSource` under `sources/` is one device given to a player, and writes
+  a plain `ControlFrame` (`ControlFrame.ts`: a push, a look, the actions held,
+  the zoom's pull); `InputSystem` joins her sources and keeps the edges.
+  `new InputSystem()` is one player with everything.
+  `new InputSystem({ devices, keyboard: false, mouse: false, gamepad: 1 })` is a
+  second player's, on the same devices. A player on another machine is a
+  `RemoteSource` handed frames; a check can use a `ScriptedSource`.
 - **`zoomStep(dt)`** is the one owner of how fast a held zoom goes
   (`HoldZoom.ts`). It answers in natural logs: multiply your zoom by `Math.exp`
   of it. Pass real seconds, not the frame context's `dt`, which is 0 in a pause.

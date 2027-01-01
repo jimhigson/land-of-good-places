@@ -1,6 +1,6 @@
 import { iconSvg, type IconName } from '../core/icons';
 import { isTouchDevice } from '../core/device';
-import type { InputSystem } from '../core/input';
+import type { PlayerControls, VirtualButtons } from '../core/input';
 import { setDataFlag } from './dataFlag';
 import { catalogueThing, thingIcon } from './thingIcon';
 
@@ -24,14 +24,14 @@ const WIDEST_WORDS = 520;
  *
  * It was, and it was only ever built on a touch screen. A mouse has nothing else
  * to press either, so the buttons show for a finger, and while a mouse is what
- * she is using (`InputSystem.mouseInUse`); a keyboard and a controller have
+ * she is using (`PlayerControls.mouseInUse`); a keyboard and a controller have
  * their own. There is no thumbstick: walking is a tap on the park itself.
  *
  * ## Why it is a *held* virtual button, not a tapped one
  *
- * {@link InputSystem.pressVirtual} is a two-frame pulse — right for a plain
+ * {@link VirtualButtons.pressVirtual} is a two-frame pulse — right for a plain
  * hop, wrong for a control that must now tell a hold from a tap. So this wires
- * through {@link InputSystem.holdVirtual} instead, latched for exactly as long
+ * through {@link VirtualButtons.holdVirtual} instead, latched for exactly as long
  * as the thumb is down, the same way a real key or gamepad button already
  * reports `isDown` for as long as it is physically held. `Player` reads
  * `isDown('jump')` every frame regardless of which device produced it; this is
@@ -60,10 +60,10 @@ export class ScreenControls {
   private jetpackAvailable = false;
   private parachuteAvailable = false;
 
-  private readonly input: InputSystem;
+  private readonly input: PlayerControls & VirtualButtons;
   private readonly touch = isTouchDevice();
 
-  constructor(container: HTMLElement, input: InputSystem) {
+  constructor(container: HTMLElement, input: PlayerControls & VirtualButtons) {
     this.input = input;
     this.root = document.createElement('div');
     this.root.className = 'screen-controls';

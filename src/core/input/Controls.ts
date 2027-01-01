@@ -1,4 +1,4 @@
-import type { InputSystem } from './InputSystem';
+import type { ControlGate, PlayerControls } from './PlayerControls';
 
 /**
  * Something that can have her controls: the map, a book, a menu, the park.
@@ -9,7 +9,7 @@ export interface ControlOwner {
    * Takes this frame's controls and acts on them, or answers `false` having
    * touched nothing: not now, ask the next. `dt` is real seconds.
    */
-  control(input: InputSystem, dt: number): boolean;
+  control(input: PlayerControls, dt: number): boolean;
 }
 
 /**
@@ -17,7 +17,7 @@ export interface ControlOwner {
  *
  * The owners are asked in order, most modal first, and the first to say yes
  * has them; everything after it, this frame, hears nothing
- * ({@link InputSystem.silence}). Nobody saying yes leaves them with the park:
+ * ({@link ControlGate.silence}). Nobody saying yes leaves them with the park:
  * her walking, hopping and zooming, and whatever she is riding.
  *
  * The use button is the one press not delivered here. `world/InteractRouter.ts`
@@ -38,7 +38,7 @@ export class Controls {
   }
 
   /** Hands them out. True when the park keeps them. */
-  give(input: InputSystem, dt: number): boolean {
+  give(input: PlayerControls & Pick<ControlGate, 'silence'>, dt: number): boolean {
     for (const owner of this.owners) {
       if (!owner.control(input, dt)) continue;
       this.holderName = owner.name;
