@@ -1,6 +1,8 @@
-import { Group, Mesh, type Material } from 'three';
+import { Group, Mesh, type Material, type MeshToonMaterial } from 'three';
 import { ART } from '../style/artPalette';
 import { PALETTE } from '../style/bridge';
+import { asCoat, coatMaterial } from '../style/coat';
+import type { Lie } from '../style/coatShape';
 import { addOutline, addOutlineOf, toonMaterial } from '../style/materials';
 import {
   applyStaticBakedFace,
@@ -19,6 +21,7 @@ import {
   petMirroredOutlineGeometry,
   petOutlineGeometry,
   petPart,
+  wearCoat,
 } from './petAsset';
 
 /**
@@ -278,6 +281,16 @@ function ripikaFace(palette: RipikaPalette): BakedFaceOptions {
   return { ...RIPIKA_FACE_PAINT, fill: palette.yellow, nose: palette.tip, blush: palette.cheek };
 }
 
+/** How her short fur lies, in the file's metres: back from her nose, down her body and her limbs, up her ears. The stone one in the fountain has none. */
+const FUR = {
+  head: { cut: 'sleek', from: [0, 0, 0], to: [0, 0.25, -1], radius: 0.16, wide: 0.036 },
+  tuft: { cut: 'straight', from: [-0.08, 0.29, 0], to: [0, 1, -0.15], radius: 0.07, wide: 0.05, along: true },
+  ears: { cut: 'sleek', from: [0.16, 0.2, 0], to: [0.3, 1, -0.1], radius: 0.1, wide: 0.09, along: true, pair: true },
+  body: { cut: 'sleek', from: [0, 0.32, 0], to: [0, -1, 0], radius: 0.25, wide: 0.09 },
+  limb: { cut: 'sleek', from: [0, 0, 0], to: [0, -1, 0], radius: 0.08, wide: 0.08 },
+} as const satisfies Record<string, Lie>;
+const furry = (mesh: Mesh, lie: Lie): Mesh => wearCoat(mesh, 'ripika', lie);
+
 /** Her ink, as the primitives' (world metres at her own size). */
 const INK = { skull: 0.014, ears: 0.011, body: 0.014, limb: 0.011, tail: 0.012 } as const;
 
@@ -292,8 +305,9 @@ export function buildRipikaHead(scale: number, options: RipikaOptions = {}): Rip
   head.name = 'ripikaHead';
 
   const palette = options.palette ?? RIPIKA_PALETTE;
-  const yellow = toonMaterial(palette.yellow);
-  const yellowDeep = toonMaterial(palette.yellowDeep);
+  const fur = options.expressions === false ? toonMaterial : coatMaterial;
+  const yellow = fur(palette.yellow);
+  const yellowDeep = fur(palette.yellowDeep);
   const cocoa = toonMaterial(palette.tip);
 
   // Authored at HEAD and hinged at her head pivot: one scale makes any size.
@@ -305,7 +319,7 @@ export function buildRipikaHead(scale: number, options: RipikaOptions = {}): Rip
   // The skull is the critter's head mesh, scaled to hers by the Artist's
   // `ripika-skull` empty — so its UVs are a face window, as theirs are.
   const skullPlace = petEmpty('ripika-skull');
-  const skull = petMesh('critter-head', yellow);
+  const skull = furry(petMesh('critter-head', yellow), FUR.head);
   skull.name = 'ripika.skull';
   skull.scale.copy(skullPlace.scale);
   parts.add(skull);
@@ -314,12 +328,12 @@ export function buildRipikaHead(scale: number, options: RipikaOptions = {}): Rip
   const skullR = skull.geometry.boundingBox!.max.z * skullPlace.scale.z * parts.scale.x;
 
   // Cowlick — one little tuft so the silhouette is not a perfect circle.
-  parts.add(petMesh('ripika-tuft', yellowDeep));
+  parts.add(furry(petMesh('ripika-tuft', yellowDeep), FUR.tuft));
 
   // Ears: chunky tapered cones with rounded cocoa tips — a needle-sharp ear
   // point is the fastest way to make a cute creature look spiky. One surface,
   // the cocoa cut into it, so one ink line goes round the whole ear.
-  const ears = petMesh('ripika-ears', yellow);
+  const ears = furry(petMesh('ripika-ears', yellow), FUR.ears);
   parts.add(ears, petMesh('ripika-ear-tips', cocoa));
   addOutlineOf(ears, petOutlineGeometry('ripika-ears', 'ripika-ear-tips'), INK.ears);
 
@@ -335,6 +349,7 @@ export function buildRipikaHead(scale: number, options: RipikaOptions = {}): Rip
   } else {
     const face = createBakedFace(faceOptions);
     face.applyTo(skull, { uvsAuthored: true });
+    asCoat(skull.material as MeshToonMaterial);
     setExpression = (name: Expression) => face.setExpression(name);
   }
 
@@ -364,17 +379,18 @@ export function createRipika(options: RipikaOptions = {}): RipikaHandle {
   root.add(body);
 
   const palette = options.palette ?? RIPIKA_PALETTE;
-  const yellow = toonMaterial(palette.yellow);
-  const yellowDeep = toonMaterial(palette.yellowDeep);
-  const belly = toonMaterial(palette.belly);
+  const fur = options.expressions === false ? toonMaterial : coatMaterial;
+  const yellow = fur(palette.yellow);
+  const yellowDeep = fur(palette.yellowDeep);
+  const belly = fur(palette.belly);
   const cocoa = toonMaterial(palette.tip);
   const amber = toonMaterial(palette.bolt);
 
   const limbs = makeLimbs();
 
   // --- torso: a pear, its cream tummy cut into it ---------------------------
-  const torso = petMesh('ripika-body', yellow);
-  body.add(torso, petMesh('ripika-tummy', belly));
+  const torso = furry(petMesh('ripika-body', yellow), FUR.body);
+  body.add(torso, furry(petMesh('ripika-tummy', belly), FUR.body));
   addOutlineOf(torso, petOutlineGeometry('ripika-body', 'ripika-tummy'), INK.body);
 
   // --- legs and arms: each one surface, the cocoa foot or mitten cut into it.
@@ -389,7 +405,7 @@ export function createRipika(options: RipikaOptions = {}): RipikaHandle {
       pivot.position.copy(petPart(pair.limb).position);
       pivot.position.x *= sign;
       body.add(pivot);
-      const limb = side(pair.limb, pair.fur, sign);
+      const limb = furry(side(pair.limb, pair.fur, sign), FUR.limb);
       pivot.add(limb, side(pair.end, cocoa, sign));
       const hull = sign > 0 ? petOutlineGeometry(pair.limb, pair.end) : petMirroredOutlineGeometry(pair.limb, pair.end);
       addOutlineOf(limb, hull, INK.limb);

@@ -1,4 +1,5 @@
 import { type MeshToonMaterial, ShaderChunk } from 'three';
+import { COAT_FRAGMENT, COAT_PLACE, COAT_VERTEX, COAT_WAYS } from './coatShape';
 import { LAWN_GUSTS, lawnWind } from '../../world/lawnWind';
 
 /**
@@ -145,6 +146,49 @@ vec3 leafAt(vec2 at, float rows, vec2 size, float turned, float seed) {
 }
 #endif`;
 
+/** Hair, fur, feathers: a number, or GLSL for one that is told it. */
+export interface Locks {
+  /** How wide a lock is at the root, and the longest it gets, in `at`'s units. */
+  readonly wide: number;
+  readonly long: number | string;
+  /** How short the shortest is, as a share of the longest: under 1 is uneven. */
+  readonly least: number | string;
+  /** How far its sides wander, and GLSL for how the wandering goes on from one place to the next. */
+  readonly bend: number | string;
+  readonly wave: string;
+  /** How many go round the head, or the body, and meet there: for `at.x` a count of locks from -half to half of them. Omitted: they just go on. */
+  readonly around?: string;
+  /** How far to the side a lock takes its light from, each its own way and none at its ends: the edge that runs along the hair is thin locks too. Omitted, such an edge is left plain. */
+  readonly stray?: number | string;
+  /** They ruffle, by the material's own `sway`. */
+  readonly sways?: boolean;
+  readonly fade: EdgeKind['fade'];
+}
+
+/**
+ * Locks side by side and row under row, lying down +y, each with its own length and its tip bent its own way, so that
+ * the edge of one patch of shade is never the same as the next one's. The one owner of hair and fur: the cat bus's tufts
+ * (`world/entrance/catFur.ts`), every hairstyle and every pet's coat (`coat.ts`).
+ */
+export const locks = (name: string, { wide, long, least, bend, wave, around, stray, sways, fade }: Locks): EdgeKind => {
+  const n = (value: number | string): string => (typeof value === 'string' ? value : f(value));
+  const lock = around ? `mod(floor(across) + 0.5, ${around}) - 0.5` : 'floor(across)';
+  return {
+    name,
+    size: wide,
+    upright: true,
+    fade,
+    reach: /* glsl */ `
+  float across = (at.x + ${n(bend)} * sin(${wave})) / ${f(wide)}, lock = ${lock};
+  float down = at.y / (${n(long)} * 1.4) + fract(lock * 0.618), row = floor(down);
+  vec2 own = fract(sin(vec2(dot(vec2(lock, row), vec2(12.9898, 78.233)), dot(vec2(lock, row), vec2(39.346, 11.135)))) * 43758.5453);
+  float tip = 0.25 + 0.5 * own.x${sways ? ' + 0.12 * sin(sway * 2.7 + own.y * 6.28)' : ''};
+  across = fract(across);
+  float much = min(across / tip, (1.0 - across) / (1.0 - tip));
+  return vec2(${stray === undefined ? '0.0' : `${n(stray)} * (own.y > 0.5 ? 1.0 : -1.0) * (0.4 + 0.6 * own.x) * much * 4.0 * (down - row) * (1.0 - down + row)`}, -${n(long)} * mix(${n(least)}, 1.0, own.y) * much);`,
+  };
+};
+
 /** How big a crumb of snow is. */
 const SNOW_CRUMB_METRES = 0.2;
 /**
@@ -266,9 +310,12 @@ export interface RaggedEdges {
   /**
    * In place of `at`, for what has sides, metres on the thing itself, so that it stays stuck to it however it is moved,
    * turned, stretched or instanced: `slopes`, flat ones, each with its x level and its y up it; or `crowns`, round, seen from
-   * whichever of six ways it faces most, with y up.
+   * whichever of six ways it faces most, with y up. Or `coat`, hair and fur, whose way down the thing is written on its
+   * corners (`coat.ts`): there `at` is in locks, round it and along.
    */
-  readonly on?: 'slopes' | 'crowns';
+  readonly on?: 'slopes' | 'crowns' | 'coat';
+  /** GLSL for 0..1: how much of it there is here. A painted face has none. */
+  readonly share?: string;
   readonly kind: EdgeKind;
   /** A second kind that takes over as `share`, GLSL for 0..1, goes up: snow over grass. */
   readonly over?: { readonly kind: EdgeKind; readonly share: string };
@@ -301,6 +348,7 @@ const OWN_PLACE = /* glsl */ `#include <begin_vertex>
 /** GLSL for the two ways along the surface, `across` and `upward`. */
 const WAYS = {
   slopes: /* glsl */ `vec3 across = normalize(cross(vec3(0.0, 1.0, 1e-4), edgeOut)), upward = normalize(cross(edgeOut, across));`,
+  coat: '',
   crowns: /* glsl */ `vec3 most = abs(edgeOut), across = most.x > max(most.y, most.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0), upward = most.y > max(most.x, most.z) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);`,
 } as const;
 
@@ -310,7 +358,7 @@ const WAYS = {
  * `#include <map_fragment>` on, a shader has `shifted(value)`: the value asked for that way off; `edgePlace`, which is `at`; and
  * `edgePixel`, the metres a pixel covers.
  */
-export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, over, shadows = true, rows = 0, stones = false, most, sway }: RaggedEdges): void {
+export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, share: part, over, shadows = true, rows = 0, stones = false, most, sway }: RaggedEdges): void {
   const before = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   const shaped = kind.height !== undefined;
@@ -323,6 +371,7 @@ export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, ove
   const seen = ({ size, fade, upright }: EdgeKind, i: number, share: string): string =>
     `much = ${share} * smoothstep(${f(fade[0])}, ${f(fade[1])}, ${f(size)} / ${upright ? 'max(length(vec2(right.x, up.x)) * edgeDense, 1e-6)' : 'edgePage'});
           if (much > 0.0) off += edgeReach${i}(edgePlace) * much;`;
+  const coat = on === 'coat';
   const own = on !== undefined || at.includes('edgeAt');
   const nl = 'float dotNL = dot( normal, lightDirection );';
   const toon = ShaderChunk.gradientmap_pars_fragment;
@@ -340,14 +389,15 @@ export function raggedEdges(material: MeshToonMaterial, { at = '', on, kind, ove
     if (own) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 edgeAt;')
-        .replace('#include <begin_vertex>', on ? OWN_PLACE : '#include <begin_vertex>\nedgeAt = position;');
-      if (on) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 edgeOut;\nvarying vec2 edgeOwn;');
+        .replace('#include <begin_vertex>', coat ? COAT_PLACE : on ? OWN_PLACE : '#include <begin_vertex>\nedgeAt = position;');
+      if (coat) shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${COAT_VERTEX}`);
+      else if (on) shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 edgeOut;\nvarying vec2 edgeOwn;');
     }
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <gradientmap_pars_fragment>',
         /* glsl */ `${own ? 'varying vec3 edgeAt;' : ''}
-${on ? 'varying vec3 edgeOut;\nvarying vec2 edgeOwn;' : ''}
+${coat ? COAT_FRAGMENT : on ? 'varying vec3 edgeOut;\nvarying vec2 edgeOwn;' : ''}
 /** How far off to ask, in pixels. */
 vec2 edgeShift, edgeSecond, edgePlace;
 #define EDGES
@@ -388,7 +438,7 @@ ${toon.replace(nl, `float dotNL = ragged( dot( normal, lightDirection ) );`)}`,
       .replace(
         '#include <map_fragment>',
         /* glsl */ `{
-          ${on ? `${WAYS[on]}
+          ${coat ? COAT_WAYS : on ? `${WAYS[on]}
           edgePlace = vec2(dot(edgeAt, across), dot(edgeAt, upward)) + edgeOwn;
           // Of the place, not of the way it is looked at, which changes from one pixel to the next where two sides meet.
           vec3 toRight = dFdx(edgeAt), toUp = dFdy(edgeAt);
@@ -399,7 +449,7 @@ ${toon.replace(nl, `float dotNL = ragged( dot( normal, lightDirection ) );`)}`,
           edgePage = edgePixel * edgeDense;
           vec2 off = vec2(0.0);
           float much, share = ${over ? `clamp(${over.share}, 0.0, 1.0)` : '0.0'};
-          ${seen(kind, 0, '(1.0 - share)')}
+          ${seen(kind, 0, coat ? `step(0.5, coatCut.x)${part ? ` * (${part})` : ''}` : '(1.0 - share)')}
           ${over ? seen(over.kind, 1, 'share') : ''}
           mat2 toPixels = mat2(up.y, -right.y, -up.x, right.x) / (abs(turn) < 1e-9 ? 1e-9 : turn);
           edgeToPixels = toPixels;
@@ -429,5 +479,5 @@ ${toon.replace(nl, `float dotNL = ragged( dot( normal, lightDirection ) );`)}`,
       );
     }
   };
-  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${on} ${over?.share ?? ''} ${shadows} ${rows} ${stones} ${most} ${sway !== undefined}`;
+  material.customProgramCacheKey = () => `${key} ragged ${kinds.map(({ name }) => name).join('+')} ${at} ${on} ${over?.share ?? ''} ${shadows} ${rows} ${stones} ${most} ${sway !== undefined} ${part ?? ''}`;
 }
