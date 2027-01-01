@@ -75,6 +75,8 @@ export class GameViews {
   private together: (() => boolean) | null = null;
   /** How many pictures the frame draws. */
   count = 1;
+  /** Goes up whenever {@link layout} changes: what is laid over the pictures (`PlayerPanes.ts`) is placed again only then. */
+  revision = 0;
   /** Each view chooses its level of detail by its own height; false only under `?viewDetail=canvas`. */
   readonly detailByView = !viewDetailByCanvas();
 
@@ -174,6 +176,7 @@ export class GameViews {
   private lay(): void {
     this.placed = layoutViews(this.engine.width, this.engine.height, this.request);
     this.count = this.placed.views.length;
+    this.revision += 1;
     for (let i = 0; i < this.count; i += 1) this.views[i]!.place(this.placed.views[i]!);
   }
 }

@@ -82,6 +82,14 @@ export class Transitions {
   }
 
   /**
+   * Another iris over the same park waits for the same work as this one
+   * before it opens: a player's own half's (`game/hud/PlayerHalves.ts`).
+   */
+  shareHoldWith(other: Transitions): void {
+    other.setHoldOpen(() => this.holdOpen?.() ?? Promise.resolve());
+  }
+
+  /**
    * Closes the iris, runs `midpoint` behind it, then opens it again.
    *
    * `midpoint` is where the world changes — the teleport, the camera snap, the
@@ -192,7 +200,9 @@ export class Transitions {
    * transitions, and the iris must still open on her when she comes back.
    */
   private whenShut(then: () => void, checks = 0): void {
-    const width = parseFloat(getComputedStyle(this.eye).width);
+    // Not laid out at all (a player's own half, put away while one picture has
+    // the screen): there is no eye to wait for, and nothing of it is seen.
+    const width = this.eye.getClientRects().length === 0 ? 0 : parseFloat(getComputedStyle(this.eye).width);
     if (!(width > 1) || checks >= SHUT_CHECKS) {
       then();
       return;

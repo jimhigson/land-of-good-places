@@ -1,0 +1,149 @@
+import type { Camera, Sprite } from 'three';
+import type { Player } from '../../entities/Player';
+import type { LabelManager, LabelView, ManagedLabel } from '../../ui/LabelManager';
+import type { PlayerSessions } from '../session/PlayerSessions';
+import type { GameViews } from '../views/GameViews';
+import type { RenderView } from '../views/RenderView';
+import type { ViewRect } from '../views/ViewLayout';
+import type { ViewScope } from '../views/viewScope';
+
+/** A picture as the label manager is handed it. One is kept for each slot: the frame makes none. */
+interface SlotView {
+  camera: Camera;
+  width: number;
+  height: number;
+  slot: number;
+}
+
+/**
+ * **Every label over the park, fitted to each picture of it in turn.** Jim,
+ * 1 Jan 2027: *"if player 1 zooms, their name tag gets bigger or smaller in
+ * player 2's view - these should not be real-world models but view-dependent
+ * labels, so both can show them at their own size"*.
+ *
+ * A label is a sprite in the one scene, and its owner sizes it so that it is
+ * a fixed size **on the screen**, for a camera. With one picture that camera
+ * is the one that draws it. With two, every owner still sizes for player
+ * one's follow camera (and a child's own name for her own), so her zoom
+ * showed as the labels swelling and shrinking in the other half.
+ *
+ * So, with two players, each picture is given the labels at its own size:
+ *
+ * - **A player's own name** is sized and allowed by each picture's own
+ *   follow camera (`NameLabel.fitView`, the sum one player's camera
+ *   always did for her), so it is the same size in both halves
+ *   whatever either zoom is, and it is there in any half she is in.
+ * - **Every other label** (a crowd child's name, a building's sign, somebody
+ *   talking) was sized by its owner for player one's follow camera: for a
+ *   picture through another follow camera it is scaled by how much more of
+ *   the world a pixel of that picture covers. What its owner decided stays
+ *   the owner's: whether it wants to be up at all, and where it is.
+ * - **Which are drawn** is decided for each picture separately
+ *   (`LabelManager.resolve` once for each, `apply` as each is drawn).
+ *
+ * {@link resolve} is the frame's (after every system has moved, before the
+ * draw); as a {@link ViewScope} it puts each picture's sizes and verdicts in
+ * the scene just before that picture is drawn, and the first picture's back
+ * after the last.
+ */
+export class ViewLabels implements ViewScope {
+  private readonly labels: LabelManager;
+  private readonly sessions: PlayerSessions;
+  private readonly views: GameViews;
+  /** Each player's own name, to be left out of {@link others}. */
+  private readonly own = new Set<ManagedLabel>();
+  /** Every other label's sprite, and the size its owner gave it this frame. */
+  private readonly others: Sprite[] = [];
+  private readonly base: number[] = [];
+  private readonly slots: SlotView[] = [];
+  private entered = false;
+
+  constructor(labels: LabelManager, sessions: PlayerSessions, views: GameViews) {
+    this.labels = labels;
+    this.sessions = sessions;
+    this.views = views;
+    for (const session of sessions.all) this.own.add(session.player.label);
+  }
+
+  /**
+   * This frame's labels: which are drawn in each picture, and how big. After
+   * everything has moved and every camera is where it will draw from.
+   * `dt` is the frame's real length.
+   */
+  resolve(dt: number): void {
+    const { labels, views, sessions } = this;
+    // What every owner left: the size to scale from, for this frame.
+    const { others, base } = this;
+    others.length = 0;
+    base.length = 0;
+    for (const { label } of labels.states) {
+      if (this.own.has(label)) continue;
+      const sprite = (label as { sprite?: Sprite }).sprite;
+      if (!sprite?.isSprite) continue;
+      others.push(sprite);
+      base.push(sprite.scale.x, sprite.scale.y);
+    }
+    for (let slot = 0; slot < views.count; slot += 1) {
+      const view = views.at(slot);
+      this.fit(view);
+      const shown = this.slotView(slot, view.camera, view.rect);
+      // Her own name whole in her own picture; in one picture of them both, each of theirs.
+      if (views.count === 1) for (const session of sessions.all) session.player.keepNameInView(shown);
+      else sessions.at(slot)?.player.keepNameInView(shown);
+      labels.resolve(shown, dt);
+    }
+    if (views.count > 1) this.fit(views.at(0));
+  }
+
+  enter(_index: number, view: RenderView): void {
+    this.entered = true;
+    this.fit(view);
+    this.labels.apply(view.index);
+  }
+
+  leave(): void {
+    if (!this.entered) return;
+    this.entered = false;
+    this.fit(this.views.at(0));
+    this.labels.apply(0);
+  }
+
+  /** Every label at the size `view`'s picture wants it. */
+  private fit(view: RenderView): void {
+    const { follow } = view;
+    const perPixel = follow.worldUnitsPerPixel;
+    for (const session of this.sessions.all) fitName(session.player, perPixel, follow.focusPoint);
+    // Sized for player one's follow camera by their owners: 1 for her own picture.
+    const scale = perPixel / this.sessions.first.camera.worldUnitsPerPixel;
+    const { others, base } = this;
+    for (let i = 0; i < others.length; i += 1) others[i]!.scale.set(base[2 * i]! * scale, base[2 * i + 1]! * scale, 1);
+  }
+
+  private slotView(slot: number, camera: Camera, rect: ViewRect): LabelView {
+    const view = (this.slots[slot] ??= { camera, width: 1, height: 1, slot });
+    view.camera = camera;
+    view.width = rect.width;
+    view.height = rect.height;
+    return view;
+  }
+}
+
+/** A player's name at the size one picture wants it, and wanted there only where that picture's camera is looking near her. */
+function fitName(player: Player, worldUnitsPerPixel: number, focus: Player['position']): void {
+  player.label.fitView(worldUnitsPerPixel, focus.distanceTo(player.position));
+}
+
+const _one: SlotView = { camera: null as unknown as Camera, width: 1, height: 1, slot: 0 };
+
+/**
+ * **One player's labels**, as the frame has always decided them: her name
+ * kept whole in her picture, then which labels are drawn, against the camera
+ * about to draw and the part of the canvas it has (the whole of it).
+ */
+export function resolveLabels(labels: LabelManager, player: Player, camera: Camera, rect: ViewRect, dt: number): void {
+  _one.camera = camera;
+  _one.width = rect.width;
+  _one.height = rect.height;
+  player.keepNameInView(_one);
+  labels.resolve(_one, dt);
+}

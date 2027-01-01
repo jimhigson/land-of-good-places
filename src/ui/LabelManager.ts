@@ -104,6 +104,12 @@ export interface LabelView {
   readonly camera: Camera;
   readonly width: number;
   readonly height: number;
+  /**
+   * Which of the screen's pictures this is, where there is more than one
+   * (`game/views/`): 0, player one's, when absent. Each picture has its own
+   * verdicts and its own memory of who was up ({@link LabelManager.resolve}).
+   */
+  readonly slot?: number;
 }
 
 /** Who a label is: its own id, the item it belongs to, and its kind. */
@@ -157,10 +163,21 @@ interface Entry extends LabelState {
   wasShown: boolean;
   shownSince: number;
   heldUntil: number;
+  /** The one picture this label is for ({@link LabelManager.only}), or every picture when absent. */
+  only?: number;
+  /** The picture in which it goes before its equals ({@link LabelManager.favour}), when there is one. */
+  favoured?: number;
 }
 
 export class LabelManager {
+  /** Every label as the first picture has it: the only picture, with one player. */
   private readonly entries: Entry[] = [];
+  /**
+   * The same labels as each further picture has them, in the same order as
+   * {@link entries}: `others[0]` is the second picture's. Empty with one
+   * picture, and made the first time a further one is resolved.
+   */
+  private readonly others: Entry[][] = [];
   private readonly byLabel = new Map<ManagedLabel, Entry>();
   private readonly accepted: Entry[] = [];
   private readonly contenders: Entry[] = [];
@@ -171,6 +188,8 @@ export class LabelManager {
   solo: ManagedLabel | null = null;
   private clock = 0;
   private nextSeq = 0;
+  /** The picture being resolved ({@link resolve}). */
+  private slot = 0;
 
   /** Registers a label. Until it is, it is never drawn. Returns it, for chaining. */
   add<T extends ManagedLabel>(label: T): T {
@@ -187,6 +206,7 @@ export class LabelManager {
     };
     this.entries.push(entry);
     this.byLabel.set(label, entry);
+    for (const list of this.others) list.push(fresh(label, entry.seq));
     label.grant(false);
     return label;
   }
@@ -195,18 +215,73 @@ export class LabelManager {
     const entry = this.byLabel.get(label);
     if (!entry) return;
     this.byLabel.delete(label);
-    this.entries.splice(this.entries.indexOf(entry), 1);
+    const at = this.entries.indexOf(entry);
+    this.entries.splice(at, 1);
+    for (const list of this.others) list.splice(at, 1);
     label.grant(false);
   }
 
-  /** Every registered label as the last {@link resolve} left it. */
+  /**
+   * `label` is for picture `slot` alone: in every other it is not wanted.
+   * For a label that is one player's and is laid out on the page, not in the
+   * park (her action chips): another child's picture must neither draw it
+   * nor make room for it.
+   */
+  only(label: ManagedLabel, slot: number): void {
+    const entry = this.byLabel.get(label);
+    if (!entry) return;
+    const at = this.entries.indexOf(entry);
+    entry.only = slot;
+    for (const list of this.others) list[at]!.only = slot;
+  }
+
+  /**
+   * In picture `slot`, `label` goes before every label of its own precedence,
+   * whoever was up first: a child's own name in her own half, over the other
+   * child's when one stands behind the other.
+   */
+  favour(label: ManagedLabel, slot: number): void {
+    const entry = this.byLabel.get(label);
+    if (!entry) return;
+    const at = this.entries.indexOf(entry);
+    entry.favoured = slot;
+    for (const list of this.others) list[at]!.favoured = slot;
+  }
+
+  /** Every registered label as the last {@link resolve} left it, in the first picture. */
   get states(): readonly LabelState[] {
     return this.entries;
   }
 
-  /** This frame's verdict for one label, or `undefined` if it is not registered here. */
-  verdictOf(label: ManagedLabel): LabelVerdict | undefined {
-    return this.byLabel.get(label)?.verdict;
+  /** The same for picture `slot`: empty until that picture has been resolved once. */
+  statesOf(slot: number): readonly LabelState[] {
+    return slot === 0 ? this.entries : (this.others[slot - 1] ?? []);
+  }
+
+  /** This frame's verdict for one label in picture `slot`, or `undefined` if it is not registered here. */
+  verdictOf(label: ManagedLabel, slot = 0): LabelVerdict | undefined {
+    const entry = this.byLabel.get(label);
+    if (!entry || slot === 0) return entry?.verdict;
+    return this.others[slot - 1]?.[this.entries.indexOf(entry)]?.verdict;
+  }
+
+  /**
+   * **Tells every label picture `slot`'s verdict**, just before that picture
+   * is drawn: with more than one picture on the screen a label is up in one
+   * and down in the other, and the one scene is drawn for each in turn
+   * (`game/views/viewScope.ts`). {@link resolve} has already told them the
+   * first picture's, so a frame with one picture never asks this.
+   */
+  apply(slot: number): void {
+    const entries = this.list(slot);
+    for (let i = 0; i < entries.length; i += 1) entries[i]!.label.grant(entries[i]!.verdict === 'shown');
+  }
+
+  /** The labels as picture `slot` has them, made and kept in step with {@link entries} from the first asking on. */
+  private list(slot: number): Entry[] {
+    if (slot === 0) return this.entries;
+    for (let made = this.others.length; made < slot; made += 1) this.others.push(this.entries.map((entry) => fresh(entry.label, entry.seq, entry.only, entry.favoured)));
+    return this.others[slot - 1]!;
   }
 
   /**
@@ -215,27 +290,42 @@ export class LabelManager {
    *
    * `dt` is wall-clock seconds, not game time: a paused park still has to let
    * a held label come back.
+   *
+   * **With more than one picture on the screen, once for each** (`view.slot`),
+   * the first picture's first. Each picture keeps its own verdicts and its own
+   * memory of who was up and who is held off, so a name crowded out in one
+   * half is not put away in the other. The clock is the frame's: it moves on
+   * with the first picture only. The labels are told the first picture's
+   * verdict here, as ever; {@link apply} tells them another's.
    */
   resolve(view: LabelView, dt: number): void {
-    this.clock += Math.max(0, dt);
+    const slot = view.slot ?? 0;
+    this.slot = slot;
+    if (slot === 0) this.clock += Math.max(0, dt);
     view.camera.updateMatrixWorld();
+    const entries = this.list(slot);
 
     // 1 — who wants to be drawn, and where.
-    for (const entry of this.entries) {
-      entry.wanted = !this.quiet && (this.solo === null || this.solo === entry.label) && entry.label.measure(view, entry.rect) && onScreen(entry.rect, view);
+    for (const entry of entries) {
+      entry.wanted =
+        !this.quiet &&
+        (entry.only === undefined || entry.only === slot) &&
+        (this.solo === null || this.solo === entry.label) &&
+        entry.label.measure(view, entry.rect) &&
+        onScreen(entry.rect, view);
       entry.verdict = 'unwanted';
     }
 
     // 2 — one candidate per item.
     this.itemBest.clear();
-    for (const entry of this.entries) {
+    for (const entry of entries) {
       if (!entry.wanted) continue;
       const item = this.itemOf(entry);
       const best = this.itemBest.get(item);
       if (!best || this.precedes(entry, best)) this.itemBest.set(item, entry);
     }
     this.contenders.length = 0;
-    for (const entry of this.entries) {
+    for (const entry of entries) {
       if (!entry.wanted) continue;
       if (this.itemBest.get(this.itemOf(entry)) === entry) this.contenders.push(entry);
       else entry.verdict = 'item';
@@ -259,12 +349,12 @@ export class LabelManager {
       this.accepted.push(entry);
     }
 
-    // 4 — tell them.
-    for (const entry of this.entries) {
+    // 4 — tell them. (Another picture's verdict is told as it is drawn: `apply`.)
+    for (const entry of entries) {
       const shown = entry.verdict === 'shown';
       if (shown && !entry.wasShown) entry.shownSince = this.clock;
       entry.wasShown = shown;
-      entry.label.grant(shown);
+      if (slot === 0) entry.label.grant(shown);
     }
   }
 
@@ -291,6 +381,8 @@ export class LabelManager {
     const pa = this.rank(a);
     const pb = this.rank(b);
     if (pa !== pb) return pa > pb;
+    // One of two equals is this picture's own (`favour`): never set with one picture.
+    if (a.favoured !== b.favoured && (a.favoured === this.slot || b.favoured === this.slot)) return a.favoured === this.slot;
     if (a.wasShown !== b.wasShown) return a.wasShown;
     if (a.wasShown && a.shownSince !== b.shownSince) return a.shownSince < b.shownSince;
     const ia = a.label.identity.id;
@@ -301,10 +393,20 @@ export class LabelManager {
 
   private collides(entry: Entry, accepted: readonly Entry[], margin: number): boolean {
     for (const other of accepted) {
-      if (rectsTouch(entry.rect, other.rect, margin)) return true;
+      // Two players' own names are never a crowd drifting past: side by side they are both up, with the plain margin between.
+      const between = entry.label.identity.kind === 'playerName' && other.label.identity.kind === 'playerName' ? LABEL_MARGIN_PX : margin;
+      if (rectsTouch(entry.rect, other.rect, between)) return true;
     }
     return false;
   }
+}
+
+/** A label as one more picture has it: nothing shown yet, nothing held. */
+function fresh(label: ManagedLabel, seq: number, only?: number, favoured?: number): Entry {
+  const entry: Entry = { label, rect: { left: 0, top: 0, right: 0, bottom: 0 }, wanted: false, verdict: 'unwanted', seq, wasShown: false, shownSince: 0, heldUntil: -Infinity };
+  if (only !== undefined) entry.only = only;
+  if (favoured !== undefined) entry.favoured = favoured;
+  return entry;
 }
 
 /** True when `a` and `b` come within `margin` pixels of each other. */

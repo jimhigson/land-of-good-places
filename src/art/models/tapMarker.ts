@@ -99,6 +99,8 @@ export class TapMarker {
   private running = false;
   /** See the constructor. */
   private readonly preview: boolean;
+  /** Whose spot it is, as a colour ({@link tint}), or null: the game's own lemon and pink. */
+  private owner: number | null = null;
 
   /**
    * `preview`: **where a click would send her, before she clicks** (Jim,
@@ -110,6 +112,7 @@ export class TapMarker {
   constructor(preview = false) {
     this.preview = preview;
     this.root.name = preview ? 'tap-marker-preview' : 'tap-marker';
+    this.root.userData['tapMarker'] = this;
     this.root.visible = false;
     // Drawn after the world so it is never lost inside the grass it sits on.
     this.root.renderOrder = 4;
@@ -168,8 +171,26 @@ export class TapMarker {
     this.place(x, y, z);
     this.root.visible = true;
     this.running = running;
-    this.starMaterial.color.setHex(interactive ? PALETTE.markerPink : PALETTE.markerLemon);
-    this.dotMaterial.color.setHex(interactive ? PALETTE.markerPink : PALETTE.markerLemon);
+    // With two players the star and the sweets are her own colour, whatever she is walking to.
+    this.starMaterial.color.setHex(this.owner ?? (interactive ? PALETTE.markerPink : PALETTE.markerLemon));
+    this.dotMaterial.color.setHex(this.owner ?? (interactive ? PALETTE.markerPink : PALETTE.markerLemon));
+  }
+
+  /**
+   * **Whose spot this is, in her colour** (Jim, 1 Jan 2027: *"give player 1
+   * and 2 a distinct colour to show their destination waypoints"*). The
+   * middle, the star and the sweets are that colour outright; the rainbow
+   * ring and the beam keep their bands, washed half-way towards it, so two
+   * spots side by side are told apart from across the park. Never asked with
+   * one player, whose marker is the one it has always been.
+   */
+  tint(colour: number): void {
+    this.owner = colour;
+    this.discMaterial.color.setHex(colour);
+    this.starMaterial.color.setHex(colour);
+    this.dotMaterial.color.setHex(colour);
+    this.ringMaterial.color.setHex(colour).lerp(WHITE, 0.5);
+    this.beamMaterial.color.setHex(colour).lerp(WHITE, 0.5);
   }
 
   /** Moves the marker without restarting its pop-in — for a moving target. */
@@ -258,6 +279,13 @@ export class TapMarker {
     this.starMaterial.opacity = this.strength;
     this.dotMaterial.opacity = this.strength;
   }
+}
+
+const WHITE = /* @__PURE__ */ new Color(0xffffff);
+
+/** {@link TapMarker.tint} for a marker known only by its root: a navigator's and the hover's keep theirs to themselves. */
+export function tintMarker(root: Group, colour: number): void {
+  (root.userData['tapMarker'] as TapMarker | undefined)?.tint(colour);
 }
 
 function markerMaterial(colour: number): MeshBasicMaterial {

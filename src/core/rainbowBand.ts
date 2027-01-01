@@ -8,6 +8,7 @@ import { rainbowStripTexture } from '../art/effects/rainbowOutline';
 import { BATCHED_AWAY_LAYER, isStaticBatch } from '../world/staticBatch';
 import type { HighlightTarget } from '../world/highlight';
 import { INK_WEIGHT, inkMetres, laidOf, noInkOf } from './inkLook';
+import { drawing } from './pictureView';
 
 /**
  * **The rainbow round what is about to be used** (GAME_DESIGN.md's HIGHLIGHT
@@ -46,15 +47,18 @@ const GRID = 128;
 /** Frames with nothing lit before the pictures are let go. */
 const KEEP_FRAMES = 120;
 
-interface Lit { readonly targets: readonly HighlightTarget[]; readonly swell: number }
+interface Lit { readonly targets: readonly HighlightTarget[]; readonly swell: number; /** The one picture of the screen it is lit in (`pictureView.ts`), or every picture when absent. */ readonly view?: number }
 const lit = new Map<string, Lit>();
 /** Where a lit instance stands in its mesh. Read while its mesh is whole: during a frame the culler packs it, and instance `i` is not at `i`. */
 const places = new WeakMap<HighlightTarget, Matrix4>();
 
-/** Lights `targets` for `owner`, instead of whatever it had lit; every frame, for an instance that moves. `swell` widens the band: 1 is its own width. */
-export function lightUp(owner: string, targets: readonly HighlightTarget[], swell = 1): void {
+/**
+ * Lights `targets` for `owner`, instead of whatever it had lit; every frame, for an instance that moves. `swell` widens the band: 1 is its own width.
+ * `view`: lit in that one picture of the screen only: what one of two players has selected is not ringed in the other's half.
+ */
+export function lightUp(owner: string, targets: readonly HighlightTarget[], swell = 1, view?: number): void {
   if (targets.length === 0) { lit.delete(owner); return; }
-  lit.set(owner, { targets, swell });
+  lit.set(owner, view === undefined ? { targets, swell } : { targets, swell, view });
   for (const target of targets) {
     if (target.instanceId === undefined || !(target.object as InstancedMesh).isInstancedMesh) continue;
     const place = places.get(target) ?? new Matrix4();
@@ -66,7 +70,7 @@ export function lightUp(owner: string, targets: readonly HighlightTarget[], swel
 /** Whether the rainbow is round `object` (of many of a thing, round that `instance` of it), or round something it is part of. */
 export function isLit(object: Object3D, instance?: number): boolean {
   if (lit.size === 0) return false;
-  for (let at: Object3D | null = object; at; at = at.parent) for (const { targets } of lit.values()) for (const target of targets) if (target.object === at && (instance === undefined || target.instanceId === undefined || target.instanceId === instance)) return true;
+  for (let at: Object3D | null = object; at; at = at.parent) for (const { targets, view } of lit.values()) if (view === undefined || view === drawing.view) for (const target of targets) if (target.object === at && (instance === undefined || target.instanceId === undefined || target.instanceId === instance)) return true;
   return false;
 }
 
@@ -143,10 +147,10 @@ export class RainbowBand {
   /** What is drawn into a picture of its own, in order: to be compiled as such. */
   get passes(): readonly Mesh[] { return [this.spread, ...this.grids]; }
 
-  /** Before the scene is walked: whether anything in it is lit. */
-  prepare(scene: Scene): void {
+  /** Before the scene is walked: whether anything in it is lit, in picture `slot` of the screen. */
+  prepare(scene: Scene, slot = 0): void {
     let any = false;
-    for (const { targets } of lit.values()) for (const { object } of targets) {
+    for (const { targets, view } of lit.values()) if (view === undefined || view === slot) for (const { object } of targets) {
       if (!shownIn(object, scene)) continue;
       any = true;
       this.batchOf(object);
@@ -169,7 +173,7 @@ export class RainbowBand {
     const parts: Part[] = [];
     let swell = 0;
     let first: HighlightTarget | null = null;
-    for (const each of lit.values()) for (const target of each.targets) {
+    for (const each of lit.values()) if (each.view === undefined || each.view === slot) for (const target of each.targets) {
       if (!shownIn(target.object, scene)) continue;
       first ??= target;
       swell = Math.max(swell, each.swell);

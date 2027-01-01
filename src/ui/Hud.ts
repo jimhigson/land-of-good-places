@@ -1,4 +1,4 @@
-import { gameStore, type GameState } from '../state';
+import { gameStore, type CharacterStore, type GameState } from '../state';
 import { iconSvg } from '../core/icons';
 import { isTouchDevice } from '../core/device';
 import { selfieKeyHtml } from './useKey';
@@ -56,7 +56,16 @@ export class Hud {
   private menuAvailable = true;
   private promptText: string | null = null;
 
-  constructor(container: HTMLElement) {
+  /** Whose purse and whose debug line: player one's, unless a second child's is given. */
+  private readonly store: CharacterStore;
+
+  /**
+   * `store`: the player this HUD is for. Player one's by default; a second
+   * child's own (`game/hud/PlayerHalves.ts`) shows her purse in her half, and
+   * nothing is mounted in its row that would act on player one.
+   */
+  constructor(container: HTMLElement, store: CharacterStore = gameStore) {
+    this.store = store;
     this.root = container;
     this.root.innerHTML = '';
 
@@ -70,7 +79,8 @@ export class Hud {
     // straight after the purse, so the HUD places it: `mountDexPill`.)
     this.menu = document.createElement('div');
     this.menu.className = 'hud-row hud-menu';
-    this.menu.id = 'hud-menu';
+    // One element by that id on the page: player one's row, which is the one panels mount into.
+    if (store === gameStore) this.menu.id = 'hud-menu';
 
     this.moneyPill = pill('pill pill--money');
 
@@ -110,7 +120,7 @@ export class Hud {
     bottom.append(hints, this.debugPill);
     this.root.append(top, bottom);
 
-    this.unsubscribe = gameStore.subscribe((state) => this.render(state));
+    this.unsubscribe = store.subscribe((state) => this.render(state));
   }
 
   /** The row of buttons at the top left, which no action chip may come near (`ActionChips`). */
@@ -243,7 +253,7 @@ export class Hud {
 
   /** Refreshes the debug line. Cheap enough to call every frame when visible. */
   updateDebug(lines: readonly string[]): void {
-    if (!gameStore.get().debugOverlay) {
+    if (!this.store.get().debugOverlay) {
       if (this.debugPill.style.display !== 'none') this.debugPill.style.display = 'none';
       return;
     }

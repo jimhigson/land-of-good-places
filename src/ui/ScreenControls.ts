@@ -10,6 +10,21 @@ const JETPACK_ID = 'gear.jetpack';
 /** Room for the longest line of words said at the foot of the screen, CSS px. */
 const WIDEST_WORDS = 520;
 
+/** The part of the page the hop button is in the corner of: its right and bottom edges, and how wide it is, CSS px. */
+export interface ControlsExtent {
+  readonly right: number;
+  readonly bottom: number;
+  readonly width: number;
+}
+
+const _window = { right: 0, bottom: 0, width: 0 };
+/** The whole window: where the button is with one player. */
+export function windowExtent(): ControlsExtent {
+  _window.right = _window.width = window.innerWidth;
+  _window.bottom = window.innerHeight;
+  return _window;
+}
+
 /**
  * The on-screen **hop** button in the bottom-right corner — and, once there is
  * a jet pack on her back and she is outdoors, the fly button too. It is the
@@ -63,8 +78,19 @@ export class ScreenControls {
   private readonly input: PlayerControls & VirtualButtons;
   private readonly touch = isTouchDevice();
 
-  constructor(container: HTMLElement, input: PlayerControls & VirtualButtons) {
+  /** What the button is in the corner of ({@link hopTakes}, {@link footTaken}). */
+  private extent: () => ControlsExtent;
+
+  /**
+   * The hop button goes in `container`. The way out, the pause and the look
+   * hint go in `shared`: the same place with one player; with two they stay
+   * the whole screen's, or are left out altogether (`null`) for a child who
+   * is not the one they act on. `extent` is the part of the page `container`
+   * covers: the window, unless it is one player's half (`game/hud/PlayerHalves.ts`).
+   */
+  constructor(container: HTMLElement, input: PlayerControls & VirtualButtons, shared: HTMLElement | null = container, extent: () => ControlsExtent = windowExtent) {
     this.input = input;
+    this.extent = extent;
     this.root = document.createElement('div');
     this.root.className = 'screen-controls';
 
@@ -81,10 +107,21 @@ export class ScreenControls {
     this.look.className = 'look-hint';
     for (const button of [this.leave, this.pause, this.look]) {
       button.hidden = true;
-      container.append(button);
+      shared?.append(button);
     }
 
     container.append(this.root);
+  }
+
+  /**
+   * Moves the hop button into `container`, which covers `extent` of the page:
+   * into player one's own half when a second child joins. The way out and
+   * the pause stay where they are.
+   */
+  moveHop(container: HTMLElement, extent: () => ControlsExtent): void {
+    container.append(this.root);
+    this.extent = extent;
+    this.hopMeasuredFor = '';
   }
 
   /** Whether there is anything to leave: a ride, the fireworks, or a game behind the curtain. */
@@ -132,14 +169,15 @@ export class ScreenControls {
   /** Is the hop button there to press ({@link setVisible})? */
   private up = false;
 
-  /** How much of the screen's right side the hop button takes, CSS px, or 0 while it is not shown: measured again only when the window changes. */
+  /** How much of the right side of its part of the screen the hop button takes, CSS px, or 0 while it is not shown: measured again only when that part changes. */
   get hopTakes(): number {
     if (!this.shown) return 0;
-    const now = `${window.innerWidth}x${window.innerHeight}`;
+    const { right, bottom } = this.extent();
+    const now = `${right}x${bottom}`;
     if (now !== this.hopMeasuredFor || this.hopTook === 0) {
       const box = this.hop.getBoundingClientRect();
-      this.hopTook = box.width === 0 ? 0 : window.innerWidth - box.left;
-      this.hopTop = box.width === 0 ? 0 : window.innerHeight - box.top;
+      this.hopTook = box.width === 0 ? 0 : right - box.left;
+      this.hopTop = box.width === 0 ? 0 : bottom - box.top;
       this.hopMeasuredFor = now;
     }
     return this.hopTook;
@@ -147,7 +185,7 @@ export class ScreenControls {
 
   /** How much of the foot of the screen the hop button takes, CSS px, where the window is too narrow for a line of words beside it; else 0. */
   get footTaken(): number {
-    return this.up && this.hopTakes > 0 && window.innerWidth - 2 * this.hopTakes < WIDEST_WORDS ? this.hopTop : 0;
+    return this.up && this.hopTakes > 0 && this.extent().width - 2 * this.hopTakes < WIDEST_WORDS ? this.hopTop : 0;
   }
 
   /**

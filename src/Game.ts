@@ -123,6 +123,7 @@ import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold } from './core/viewWarmup';
 import { ParkRender } from './game/render/ParkRender';
 import { afterArrivalAsked, GameViews, TOGETHER_WITHIN, viewsAsked, type AfterArrival } from './game/views/GameViews';
+import { PlayerHalves, resolveLabels } from './game/hud/PlayerHalves';
 import { newClickIntent, performClick, resolveClick, type ClickDeps } from './game/pointer/clickIntent';
 import { MouseCursor, playerBadge, setPointerBadge } from './game/pointer/cursors';
 import { HoverIntent } from './game/pointer/HoverIntent';
@@ -487,6 +488,7 @@ export class Game {
   /** What the drawing asks of the game, and the drawing itself (`game/render/`). */
   private readonly renderHost: RenderHost;
   private readonly parkRender: ParkRender;
+  private readonly halves: PlayerHalves | null; // What each of two players has to herself on the screen; null with one.
   /**
    * **Every program the park can need, made behind a cover** — the one owner
    * of that (`boot/shaderWarmup.ts`). The bus ride drives it behind the bus
@@ -1579,6 +1581,7 @@ export class Game {
       tvFade: () => this.watchFade().variant(),
     };
     this.parkRender = new ParkRender(this.renderHost);
+    this.halves = this.sessions.shared ? new PlayerHalves(this, uiRoot) : null;
 
     this.engine.onResize((width, height) => {
       // Her follow camera is fitted to her picture, which is the whole canvas unless it is shared.
@@ -3583,6 +3586,7 @@ export class Game {
     this.routes.dispose();
     this.tapBurst.dispose();
     this.raceHud.dispose();
+    this.halves?.dispose();
     this.screenControls.dispose();
     this.transitions.dispose();
     this.world.dispose();
@@ -4090,13 +4094,9 @@ export class Game {
     this.sessions.holdOthersBalloons();
 
     this.updateHud(tick);
-    // Every label has said what it wants this frame; now the one owner decides
-    // which are drawn — after every system, against the camera about to draw.
-    // Her own picture: the whole canvas, unless it is shared (`game/views/`).
-    const { rect } = this.views.at(0);
-    const view = { camera: this.view, width: rect.width, height: rect.height };
-    this.player.keepNameInView(view);
-    this.world.labels.resolve(view, tick.dt);
+    // Now the labels' one owner decides which are drawn, against the camera about to draw (two players: each half's own, `game/hud/PlayerHalves.ts`).
+    if (this.halves) this.halves.frame(tick.dt);
+    else resolveLabels(this.world.labels, this.player, this.view, this.views.at(0).rect, tick.dt);
     // The owl fades while she is close to the lens that draws this frame, and
     // only for the drawing (`world/library/owlLensFade.ts`).
     (this.view).getWorldPosition(this.drawnEye);

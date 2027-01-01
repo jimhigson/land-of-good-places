@@ -98,6 +98,13 @@ export class Highlights implements GameSystem {
   private readonly sparks: RainbowSparks;
 
   private readonly sources: HighlightSources;
+  /**
+   * The one picture of the screen the rainbow is drawn in, where there is
+   * more than one: player one's, 0, with two players (`game/hud/PlayerHalves.ts`
+   * sets it), so her selection is not ringed in the other child's half.
+   * Absent with one player: every picture, as ever.
+   */
+  view: number | undefined = undefined;
 
   constructor(
     scene: Scene,
@@ -180,7 +187,7 @@ export class Highlights implements GameSystem {
     const solid = first && hasMesh(first.object) ? first : null;
     if (zone?.id !== this.lit?.id) this.lit = zone && { id: zone.id };
     if (solid !== (this.targets[0] ?? null)) this.targets = !solid ? [] : zone?.highlight ? [solid] : (zone?.outline ?? []);
-    lightUp(this.name, this.targets);
+    lightUp(this.name, this.targets, 1, this.view);
     // No object named, or nothing drawn under it: the ring is the guarantee that
     // every registered interactable is highlighted regardless.
     this.ring.visible = zone !== null && !solid;
