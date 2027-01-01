@@ -334,8 +334,12 @@ numbers (6.2 to 7.5 ms CPU p50), and nothing finer can be said.
 Exit 0 at the last commit: `tsc --noEmit`, `typecheck:test`, `vitest run
 test/input test/ui test/setup test/multiplayer test/store test/entities` (90
 files, 918 tests), `check:cycle-tdz`, `check:hot-path-churn`, `check:labels`.
-`check:soft-bushes` was started and is long (over ten minutes here): see
-"State". **Not run**: the full `check`, `check:exits`, `check:hotel`,
+**`check:soft-bushes` is red on one clause** and was stopped after 25
+minutes, part way: "off-centre: 12 of 12 walked right through, 0.60 m off a
+straight line at worst (0.5 allowed)"; its other ten clauses up to there
+passed. It calls `softBushes.update(DT, player, [])`, three arguments, so the
+loop this branch added (over a fourth, absent here) is not reached; it was
+**not run on the base** to confirm it is red there too. **Not run**: the full `check`, `check:exits`, `check:hotel`,
 `test:procgen`, `check:ball-pit`, `check:solids` (its `train-ignores-*`
 proofs patch `lookout()` and `parade` by name: both kept).
 
@@ -426,4 +430,5 @@ them uses `claimCamera` / `overlay` yet.
   `wholePicture`. One user (`overlay`); the claim watched from the console.
 - [x] 6. Wheel, names, shadows.
 - [x] 7. This file.
-- [ ] `check:soft-bushes` result to be written here when it ends.
+- [ ] `check:soft-bushes`: one clause red, not shown to be the base's (see
+  "Checks run"). Run it on the base before taking it for ours.
