@@ -98,6 +98,12 @@ export function pressCard(markers: Markers, seat: Seat, card: number): Markers {
   return withReady(withAt(markers, seat, card), seat, true);
 }
 
+/** `seat` pointed at `card` without pressing it (the mouse over it): her marker goes there, unless she has chosen or it is the other child's. */
+export function pointAtCard(markers: Markers, seat: Seat, card: number): Markers {
+  if (markers.ready[seat] || card === markers.at[other(seat)]) return markers;
+  return withAt(markers, seat, card);
+}
+
 export function bothReady(markers: Markers): boolean {
   return markers.ready[0] && markers.ready[1];
 }

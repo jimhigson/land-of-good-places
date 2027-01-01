@@ -72,6 +72,8 @@ import {
 } from './state/save';
 import { parseClockFraction, parseDegrees, parseSpawnPoint, parseUnitFraction, parseVector3 } from './boot/linkNumbers';
 import { askPlaySetup } from './game/setup/askPlaySetup';
+import { chooseTwoCharacters } from './game/setup/chooseTwoCharacters';
+import { forgetSecondCharacter, resumeSecondCharacter } from './game/setup/secondCharacter';
 import { forgetPlaySetup, resumePlaySetup } from './game/setup/chosenPlaySetup';
 import { activeSlot, dropSlotIntent, leaveSlotIntent, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot, type SlotIntent } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
@@ -161,8 +163,13 @@ function boot(): void {
   const intent = takeSlotIntent();
   // A page that opened itself again to play a saved game comes back with the
   // players it left with; any other start is one player until somebody says.
-  if (intent) resumePlaySetup();
-  else forgetPlaySetup();
+  if (intent) {
+    resumePlaySetup();
+    resumeSecondCharacter();
+  } else {
+    forgetPlaySetup();
+    forgetSecondCharacter();
+  }
   const save = playableSave(loadSave());
   const deepLink = parseDeepLink(location.pathname, location.search) ?? undefined;
 
@@ -211,17 +218,53 @@ function boot(): void {
 
   // One player or two, and who has what, before anybody is chosen or made
   // (`game/setup/askPlaySetup.ts`); what was chosen is `playSetup()`'s.
-  // two-player: "Who's playing?" gets a marker for each player from here on.
   splash?.classList.add('hidden');
-  void askPlaySetup(uiRoot).then(() => {
-    const slots = loadSlots();
-    if (location.pathname === SLOTS_PATH || slots.some((entry) => entry.save !== null)) {
-      openSlotPicker(canvas, uiRoot, splash, slots);
-      return;
-    }
-    // Nothing saved anywhere: straight into the character creator.
-    startFresh(canvas, uiRoot, splash);
-  });
+  const ask = (): void => {
+    void askPlaySetup(uiRoot).then((setup) => {
+      const slots = loadSlots();
+      // Two players: a marker each on "Who's playing?", and nothing starts
+      // until both have chosen (`game/setup/chooseTwoCharacters.ts`).
+      if (setup.players === 2) {
+        const here = activeSlot();
+        chooseTwoCharacters({
+          container: uiRoot,
+          setup,
+          slots,
+          lastPlayed: slots.some((entry) => entry.slot === here && entry.save) ? here : null,
+          version: __APP_VERSION__,
+          resume: (slot) => resumeSlot(canvas, uiRoot, splash, slot),
+          startNew: (slot, choice) => {
+            setActiveSlot(slot);
+            startFresh(canvas, uiRoot, splash, undefined, { version: __APP_VERSION__, choice });
+          },
+          back: ask,
+        });
+        return;
+      }
+      if (location.pathname === SLOTS_PATH || slots.some((entry) => entry.save !== null)) {
+        openSlotPicker(canvas, uiRoot, splash, slots);
+        return;
+      }
+      // Nothing saved anywhere: straight into the character creator.
+      startFresh(canvas, uiRoot, splash);
+    });
+  };
+  ask();
+}
+
+/**
+ * Carries on the game in `slot`. **In a different slot, by a reload**: see
+ * {@link openSlotPicker}.
+ */
+function resumeSlot(canvas: HTMLCanvasElement, uiRoot: HTMLElement, splash: HTMLElement | null, slot: SaveSlot): void {
+  const save = playableSave(loadSave(slot));
+  if (!save) return;
+  if (slot !== activeSlot() && (aheadInStore || parkSeedSource() !== 'pinned')) {
+    reloadIntoSlot({ slot, action: 'resume' });
+    return;
+  }
+  setActiveSlot(slot);
+  continueGame(canvas, uiRoot, splash, save);
 }
 
 /**
@@ -247,14 +290,7 @@ function openSlotPicker(
   new SlotPicker(uiRoot, slots, slots.some((entry) => entry.slot === here && entry.save) ? here : null, {
     onResume: (slot) => {
       asking = false;
-      const save = playableSave(loadSave(slot));
-      if (!save) return;
-      if (slot !== here && (aheadInStore || parkSeedSource() !== 'pinned')) {
-        reloadIntoSlot({ slot, action: 'resume' });
-        return;
-      }
-      setActiveSlot(slot);
-      continueGame(canvas, uiRoot, splash, save);
+      resumeSlot(canvas, uiRoot, splash, slot);
     },
     onNew: (slot) => {
       asking = false;
