@@ -1546,12 +1546,12 @@ export class Game {
         navGrid: this.navGrid,
         routes: this.routes,
         visibleCeiling: () => this.world.building.visibleSurfaceCeiling,
-        attach: (player) => this.world.attachGuest(player),
+        attach: (player, doors) => this.world.attachVisitor(player, doors),
         // The character she chose on "Who's playing?", from her own slot (`game/setup/secondCharacter.ts`).
         ...(hers ? { profile: hers } : {}),
       });
       if (hers) this.secondSave = secondPlayerSave(second, () => !this.miniGames.active && !this.wiping);
-      this.sessions.join(second);
+      this.sessions.join(second, this.world);
       second.view = this.views.addPlayer(second.camera);
     }
     this.renderHost = {
@@ -2995,7 +2995,7 @@ export class Game {
   private interiorControls(): InteriorControls {
     return {
       cancelWalk: () => this.tapNavigator.cancel(),
-      iris: (midpoint, ready, opened) => this.transitions.irisWipe(midpoint, opened, ready),
+      iris: (midpoint, ready, opened) => this.sessions.doorWipe(this.transitions)(midpoint, opened, ready),
       throughDoor: (midpoint, ready, opened) => this.throughDoor(midpoint, ready, opened),
       flash: () => this.transitions.flash(),
       snapCamera: () => this.camera.snapToPlayer(this.player.position),
@@ -3753,7 +3753,7 @@ export class Game {
     // A fast-forwarded frame (`entities/timeWarp.ts`) is cut into strides here,
     // each an ordinary navigator update and `player.update` — see `FrameStrides`.
     this.sessions.first.walk(paused, this.wiping, !this.lookAroundBlocked(), tick.dt);
-    this.sessions.walkOthers(this.frameContext, paused, this.wiping, tick.dt);
+    this.sessions.walkOthers(this.frameContext, paused, this.transitions.wiping, tick.dt);
 
     // **The arrival camera — the three beats Jim asked for.** Jim, 3 September
     // 2026: *"when the bus arrives at the park, the camera needs to face the
@@ -4441,7 +4441,7 @@ export class Game {
     window.clearTimeout(this.doorTimer);
     this.doorTimer = window.setTimeout(
       () =>
-        this.transitions.irisWipe(
+        this.sessions.doorWipe(this.transitions)(
           () => {
             // Any walk she was on ends here: left going, it walked her on
             // towards a point back outside, and out of the door again.
