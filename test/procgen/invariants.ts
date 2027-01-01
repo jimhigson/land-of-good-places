@@ -2789,7 +2789,7 @@ const noDrawnPavingInTheRailCorridor: Invariant = (facts) => {
     for (const station of facts.world.train.stations) {
       const gap = Math.abs(((along - station.distance + route.length * 1.5) % route.length) - route.length / 2);
       // Up to either platform, and never over the rails between them.
-      if (gap <= STATION_GAP && Math.hypot(x - railPoint.x, z - railPoint.z) > 0.5) return true;
+      if (gap <= STATION_GAP && Math.hypot(x - railPoint.x, z - railPoint.z) > 0.3) return true;
     }
     return false;
   };

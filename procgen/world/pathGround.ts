@@ -390,7 +390,7 @@ export function inRailCorridor(x: number, z: number): boolean {
 const RAIL_INFO_CELL_REACH = 0.75;
 
 /** Nearer the middle of the track than this and paving at a station is over the rails, not up to a platform, metres. */
-const ACROSS_THE_RAILS = 0.5;
+const ACROSS_THE_RAILS = 0.3;
 
 /**
  * **What the railway's corridor says of (x, z)**: `'clear'` outside the fence

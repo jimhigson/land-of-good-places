@@ -51,6 +51,9 @@ export interface PlannedStation {
 /** From the track's centre line out to the middle of a platform, metres. */
 export const PLATFORM_OFFSET = 2.15;
 
+/** How much further from the track a path turns on to the far platform, metres: the track may bend towards it there. */
+const OFF_THE_BEND = 0.6;
+
 /** One side of a station, as a place to walk to: a {@link PlannedStation}'s own fields say what each is. */
 export interface PlannedPlatform {
   /** `station-0`, and `station-0-far` across the track from it. */
@@ -75,7 +78,7 @@ export function platformsOf(station: PlannedStation): readonly [PlannedPlatform,
   const [x, z] = [(leadX - standX) / out, (leadZ - standZ) / out];
   const over = (px: number, pz: number, by: number): [number, number] => [px - x * by, pz - z * by];
   const [farX, farZ] = over(standX, standZ, PLATFORM_OFFSET * 2);
-  const [farApproachX, farApproachZ] = over(approachX, approachZ, PLATFORM_OFFSET * 2);
+  const [farApproachX, farApproachZ] = over(approachX, approachZ, PLATFORM_OFFSET * 2 + OFF_THE_BEND);
   const [farLeadX, farLeadZ] = over(farX, farZ, out);
   return [
     { id: `station-${index}`, standX, standZ, approachX, approachZ, leadX, leadZ },
