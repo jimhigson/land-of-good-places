@@ -4,7 +4,7 @@ import {
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkShownOf, inkSmallest, inkView, laidOf, isOutlineOnly, isShadedOnly, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkShownOf, inkSmallest, inkView, laidOf, outlineStaysOn, isShadedOnly, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
 import { RainbowBand } from './rainbowBand';
@@ -24,7 +24,7 @@ import { RainbowBand } from './rainbowBand';
  * is how far everything is, and any later full-screen effect may read it:
  * no second drawing of the scene is needed.
  *
- * **What is got out of her way is its lines alone** (`outlineOnly`). It has a
+ * **What is got out of her way keeps its lines** (`outlineStays`). It has a
  * hidden picture to itself, taken only while there is something in it, so that
  * she keeps her own lines behind it; its lines are drawn after the glass and
  * water, where nothing solid stands nearer.
@@ -180,7 +180,7 @@ export class InkPass {
     const target = this.sized(_size.x, _size.y);
     const lists = renderer.renderLists.get(scene, 0);
     this.ghostItems.length = 0;
-    for (const item of lists.transparent as unknown as Item[]) if (isOutlineOnly(item.material) && (item.object as Mesh).isMesh) this.ghostItems.push(item);
+    for (const item of lists.transparent as unknown as Item[]) if (outlineStaysOn(item.material) && (item.object as Mesh).isMesh) this.ghostItems.push(item);
     renderer.getClearColor(_clear);
     const alpha = renderer.getClearAlpha();
     target.scissorTest = false;

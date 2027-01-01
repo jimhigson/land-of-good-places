@@ -1,7 +1,7 @@
 import { Group, Mesh, MeshToonMaterial, Vector3, type Camera, type Object3D } from 'three';
 import type { WarmVariant } from '../boot/shaderWarmup';
 import { besideLine } from '../core/besideLine';
-import { fadeInk, outlineOnly } from '../core/inkLook';
+import { fadeInk, outlineStays } from '../core/inkLook';
 import { damp } from '../core/mathUtils';
 import {
   CAPSULE_SAMPLES,
@@ -42,8 +42,8 @@ import { placeOnSphere } from './terrain';
  *     fixed pool of standâ€‘ins (see `FADE_POOL_SIZE`).
  *  3. The stand-in starts at full opacity, identical to how the instanced
  *     original just looked, so the swap itself is invisible, then eases down
- *     to nothing, while its ink line stays: an outline of the tree, with her in
- *     plain sight through it.
+ *     to `MIN_ALPHA`, while its ink line stays whole, with her in plain sight
+ *     through it.
  *
  * When the tree stops occluding the process runs in reverse, and once the
  * stand-in is back to full opacity the original instance is restored and the
@@ -142,11 +142,11 @@ const FADE_POOL_SIZE = 6;
 const MAX_PARTS = 4;
 
 /**
- * How much of the body of what hides her is left: none. Its ink line stays
- * (`outlineOnly`), so it is an outline of itself, not gone. It was 0.26 and no
- * line until Jim asked for this as an experiment, 1 Jan 2027.
+ * How much of the body of what hides her is left, under its ink line, which
+ * stays whole (`outlineStays`). Jim, 1 Jan 2027, having seen it with no body at
+ * all: *"About 25% opacity for the non-outline drawing is about right"*.
  */
-const MIN_ALPHA = 0;
+const MIN_ALPHA = 0.25;
 
 /** Seconds for the opacity to close half the remaining distance to its target. */
 const FADE_HALF_LIFE = 0.16;
@@ -218,7 +218,7 @@ export class FoliageFade implements GameSystem {
       for (let p = 0; p < MAX_PARTS; p += 1) {
         // A tree's first part is its trunk.
         const material = foliageMaterial(p === 0 ? 'bark' : 'leaves', { transparent: true, depthWrite: false, opacity: 1 });
-        outlineOnly(material, true);
+        outlineStays(material, true);
         const mesh = new Mesh(FOLIAGE_GEOMETRY.trunk, material);
         mesh.visible = false;
         mesh.castShadow = true;
