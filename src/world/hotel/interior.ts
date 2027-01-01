@@ -215,6 +215,7 @@ import { HotelCinematic, type Shot } from './cinematic';
 import { PLAZA } from '../paths';
 import { spaceAt, SPACE_GARDEN } from '../spaces';
 import type { SpaceManager } from '../SpaceManager';
+import type { Occupancy, Visitor } from '../occupancy';
 import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 import { SuiteTv, type TvWatch } from './tv/SuiteTv';
@@ -833,7 +834,8 @@ const BREAKFASTS: readonly { kind: BreakfastKind; label: string; glyph: IconName
  */
 export interface HotelShared {
   readonly hotelRoot: Group;
-  readonly spaces: SpaceManager;
+  /** Who is in the hotel, child by child: `Hotel`'s, which has the front door. */
+  readonly occupancy: Occupancy;
   readonly lift: HotelLift;
   readonly receptionBubble: SpeechBubble;
   readonly facade: {
@@ -1152,13 +1154,38 @@ export class HotelInterior {
   readonly hotelRoot: Group;
 
   private readonly lift: HotelLift;
-  private player: Player | null = null;
-  private inside = false;
+  /**
+   * **Who is in the hotel, child by child** (`world/occupancy.ts`), shared
+   * with `Hotel`, whose front door lets each in. Player one is the first, and
+   * everything here that says `player`, `inside` or `spaces` with no visitor
+   * named means hers: the lift, the desk, the chairs, the beds, the telly,
+   * the wardrobes, the windows and the pictures are still player one's.
+   */
+  private readonly occupancy: Occupancy;
+  /** Player one, once the hotel has her. */
+  private get player(): Player | null {
+    return this.occupancy.first?.player ?? null;
+  }
+  /** Player one is in one of the hotel's rooms. */
+  private get inside(): boolean {
+    return this.occupancy.first?.inside ?? false;
+  }
+  private set inside(inside: boolean) {
+    const first = this.occupancy.first;
+    if (first) first.inside = inside;
+  }
   /**
    * The change-of-space dance, shared with the castle and owned by neither.
-   * See `world/SpaceManager.ts`.
+   * See `world/SpaceManager.ts`. **Player one's**: each child has her own
+   * (`Visitor.spaces`), one for the front door and every door inside.
    */
-  private readonly spaces: SpaceManager;
+  private get spaces(): SpaceManager {
+    const first = this.occupancy.first;
+    if (!first) throw new Error('HotelInterior.spaces: no player yet (attachPlayer first)');
+    return first.spaces;
+  }
+  /** The room each child is in this frame, by `Visitor.index`: null for one who is not inside. See {@link animate}. */
+  private readonly roomsNow: (HotelRoom | null)[] = [];
 
   /**
    * The lobby's gallery-and-landing mass, and the fader that ghosts it.
@@ -1432,7 +1459,7 @@ export class HotelInterior {
     loadHotelInsideKit();
     this.physics = physics;
     this.controls = controls;
-    this.spaces = shared.spaces;
+    this.occupancy = shared.occupancy;
     this.connectors = connectors;
     this.deps = deps;
     this.hotelRoot = shared.hotelRoot;
@@ -1680,6 +1707,11 @@ export class HotelInterior {
     return this.inside;
   }
 
+  /** Whether `player`, either child, is in one of the hotel's rooms. */
+  isInsideFor(player: Player): boolean {
+    return this.occupancy.of(player)?.inside ?? false;
+  }
+
   get playerIsInside(): boolean {
     // **False while she is looking out of a window**, even though she has not
     // moved. This getter has exactly one consumer — `World.playerInAnyInterior`,
@@ -1761,8 +1793,8 @@ export class HotelInterior {
     }));
   }
 
+  /** Player one: `Hotel.attachPlayer` has already made her the first visitor. */
   attachPlayer(player: Player): void {
-    this.player = player;
     this.suiteTv?.attachPlayer(player);
   }
 
@@ -1813,9 +1845,17 @@ export class HotelInterior {
   releasePlayer(): void {
     if (!this.inside) return;
     this.inside = false;
-    this.hotelRoot.visible = false;
+    // Still drawn while the other child is in a room.
+    this.hotelRoot.visible = this.occupancy.any;
     this.speech = null;
     this.receptionBubble.setText(null);
+  }
+
+  /** The same for a child who is not player one: put beside player one, she is no longer in here. */
+  releaseVisitor(visitor: Visitor): void {
+    if (!visitor.inside) return;
+    visitor.inside = false;
+    this.hotelRoot.visible = this.occupancy.any;
   }
 
   // ---------------------------------------------------------------- zones
@@ -2219,7 +2259,10 @@ export class HotelInterior {
   animate(context: FrameContext): void {
     const { dt, elapsed, input } = context;
     if (input.anyPress || input.pointerPress) this.dismissView();
-    if (this.player) this.wardrobeDoors?.update(dt, this.player.position);
+    // Her wardrobe's doors open for whichever child is nearest them, so they
+    // never shut on the other one standing in it. With one child, hers.
+    const nearWardrobe = this.nearestToWardrobe();
+    if (nearWardrobe) this.wardrobeDoors?.update(dt, nearWardrobe.position);
     if (this.petWardrobeErrands && this.player) {
       const at = this.player.position;
       this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z, this.napping);
@@ -2253,15 +2296,21 @@ export class HotelInterior {
     // are in. `visible = false` takes a light out of three.js's own gather, so
     // this is a genuine saving rather than a dimmer — see `hangDiscoBall`.
     const here = this.currentRoom();
+    // Every child's room, once: a ball is lit in each room somebody is in.
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      this.roomsNow[i] = !visitor.inside ? null : i === 0 ? here : this.roomOf(visitor.player);
+    }
     for (const rig of this.discoLights) {
-      const lit = this.inside && rig.room === here;
+      const lit = this.someoneIn(rig.room);
       for (const light of rig.lights) light.visible = lit;
     }
     // Same rule for the sparkle: two `InstancedMesh` rewrites a frame is
     // nothing next to the park, but it is not nothing when she is on the other
     // side of the world and cannot see the ball at all.
     for (const rig of this.sparkles) {
-      const near = this.inside && rig.room === here;
+      const near = this.someoneIn(rig.room);
       rig.sparkle.glints.visible = near;
       rig.sparkle.motes.visible = near;
       if (near) rig.sparkle.update(elapsed);
@@ -2327,6 +2376,10 @@ export class HotelInterior {
     const player = this.player;
     if (!player) return;
 
+    // **The other child's doors**, on her own change of space: above the
+    // nap's return, so she walks about while player one sleeps.
+    for (let i = 1; i < visitors.length; i += 1) this.updateDoorsOf(visitors[i]!);
+
     if (this.napping && this.nappingAt) {
       // No timer here any more — see {@link wakeNap}'s own doc comment for
       // where the other two wake triggers (a tap, a click) live. `jump` is
@@ -2339,7 +2392,7 @@ export class HotelInterior {
     }
 
     if (!this.spaces.isChanging && !player.riding) {
-      this.checkDoorways(player);
+      this.checkDoorways(this.occupancy.first!);
       this.checkWardrobe(player);
     }
 
@@ -2388,16 +2441,17 @@ export class HotelInterior {
    * door on the way. Same reasoning as a swept body against wall
    * tunnelling, asked of the same segment.
    */
-  private checkDoorways(player: Player): void {
-    if (this.spaces.settling) return;
+  private checkDoorways(visitor: Visitor): void {
+    const { player, spaces } = visitor;
+    if (spaces.settling) return;
     // The path she took this frame, stride by stride on a dash — see
     // `tapSpacing.ts`'s `bandWalkedThrough`.
 
     // The front door, from the park, is `Hotel.checkTowerDoor`'s: it may have
     // to fetch this whole interior first.
-    if (!this.inside) return;
+    if (!visitor.inside) return;
 
-    const room = this.currentRoom();
+    const room = this.roomOf(player);
     if (!room) return;
     // The doorway rectangles themselves are layout data — `hotelDoorBands`,
     // the same list the tap-spacing check holds every zone clear of.
@@ -2408,7 +2462,7 @@ export class HotelInterior {
     };
 
     if (room === LOBBY && walkedThrough('exit')) {
-      this.spaces.throughDoor(() => this.leaveToPark());
+      spaces.throughDoor(() => this.leaveToPark(visitor));
       return;
     }
     if (room === CORRIDOR && walkedThrough('suite-door')) {
@@ -2429,17 +2483,74 @@ export class HotelInterior {
       // the door would be a mute invisible wall. Both depths are `layout.ts`'s
       // (`suite-door` and `suite-portal`), so nothing here re-derives one.
       if (!saveFlags.hasHotelKey()) {
-        this.refuseSuite(player);
+        this.refuseSuite(visitor);
         return;
       }
       if (walkedThrough('suite-portal')) {
-        this.spaces.throughDoor(() => this.stepThroughDoor(SUITE, SUITE_DOOR_LANDING));
+        spaces.throughDoor(() => this.stepThroughDoor(SUITE, SUITE_DOOR_LANDING, visitor));
       }
       return;
     }
     if (room === SUITE && walkedThrough('corridor-door')) {
-      this.spaces.throughDoor(() => this.stepThroughDoor(CORRIDOR, CORRIDOR_SUITE_LANDING));
+      spaces.throughDoor(() => this.stepThroughDoor(CORRIDOR, CORRIDOR_SUITE_LANDING, visitor));
     }
+  }
+
+  /**
+   * One frame of a child who is not player one: her doors, and the net under
+   * the world, on her own change of space.
+   *
+   * **Found standing in a room without having come through a door** (put
+   * beside player one by `PlayerSessions.standBeside`), she is taken for
+   * inside: that is where she is.
+   */
+  private updateDoorsOf(visitor: Visitor): void {
+    const { player, spaces } = visitor;
+    if (spaces.isChanging) return;
+    if (!visitor.inside) {
+      if (!this.roomOf(player)) return;
+      visitor.inside = true;
+      this.hotelRoot.visible = true;
+      spaces.holdOff();
+      return;
+    }
+    if (!player.riding) this.checkDoorways(visitor);
+    // After the door: one with no iris has already put her out on the doormat.
+    if (visitor.inside && !spaces.isChanging && player.position.y < -2) {
+      const room = this.roomOf(player) ?? LOBBY;
+      player.teleportTo(room.originX, 0, room.originZ, Math.PI);
+      visitor.controls.snapCamera();
+    }
+  }
+
+  /** Whether some child is inside, in `room`: its lights burn. */
+  private someoneIn(room: HotelRoom): boolean {
+    const rooms = this.roomsNow;
+    for (let i = 0; i < rooms.length; i += 1) if (rooms[i] === room) return true;
+    return false;
+  }
+
+  /**
+   * The child nearest her wardrobe, of those in the suite: the doors open for
+   * her. With nobody in the suite, player one (wherever she is), as the doors
+   * were always asked.
+   */
+  private nearestToWardrobe(): Player | null {
+    const visitors = this.occupancy.all;
+    let nearest: Player | null = null;
+    let least = Infinity;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      if (visitors.length > 1 && (!visitor.inside || this.roomOf(visitor.player) !== SUITE)) continue;
+      const dx = visitor.player.position.x - (SUITE.originX + SUITE_WARDROBE_STAND.x);
+      const dz = visitor.player.position.z - (SUITE.originZ + SUITE_WARDROBE_STAND.z);
+      const d = dx * dx + dz * dz;
+      if (d < least) {
+        least = d;
+        nearest = visitor.player;
+      }
+    }
+    return nearest ?? this.player;
   }
 
   /** In her own room, walking into her wardrobe opens her clothes — see {@link walkedIntoWardrobe}. */
@@ -2557,10 +2668,10 @@ export class HotelInterior {
     player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing + Math.PI);
   }
 
-  enterLobby(): void {
-    const player = this.player;
-    if (!player) return;
-    this.inside = true;
+  enterLobby(visitor: Visitor | null = this.occupancy.first): void {
+    if (!visitor) return;
+    const { player } = visitor;
+    visitor.inside = true;
     this.hotelRoot.visible = true;
     // Just inside the front door, facing the statue.
     player.teleportTo(
@@ -2569,7 +2680,8 @@ export class HotelInterior {
       LOBBY.originZ + LOBBY_FRONT_LANDING.z,
       LOBBY_FRONT_LANDING.facing,
     );
-    if (!saveFlags.hasHotelKey()) {
+    // The desk's welcome is player one's: checking in is hers.
+    if (visitor.index === 0 && !saveFlags.hasHotelKey()) {
       this.greet();
       // …and the receptionist calls out from the desk a few strides away, so
       // the first words and the room agree about where checking in happens
@@ -2675,13 +2787,13 @@ export class HotelInterior {
     this.stepThroughDoor(SUITE, SUITE_DOOR_LANDING);
   }
 
-  private leaveToPark(): void {
-    const player = this.player;
-    if (!player) return;
-    this.inside = false;
-    this.hotelRoot.visible = false;
+  private leaveToPark(visitor: Visitor | null = this.occupancy.first): void {
+    if (!visitor) return;
+    visitor.inside = false;
+    // Still drawn while the other child is in a room.
+    this.hotelRoot.visible = this.occupancy.any;
     const out = this.wayOut();
-    player.teleportTo(out.x, out.y, out.z, out.facing);
+    visitor.player.teleportTo(out.x, out.y, out.z, out.facing);
   }
 
   /**
@@ -2690,18 +2802,19 @@ export class HotelInterior {
    * midpoint ({@link leaveToPark}), as if she had walked through it. `then`
    * runs once the iris has opened on her outside — the iris's own `opened`.
    */
-  leaveNow(then: () => void): boolean {
-    if (!this.inside) return false;
-    this.spaces.changeTo(() => this.leaveToPark(), undefined, then);
+  leaveNow(then: () => void, visitor: Visitor | null = this.occupancy.first): boolean {
+    if (!visitor || !visitor.inside) return false;
+    visitor.spaces.changeTo(() => this.leaveToPark(visitor), undefined, then);
     return true;
   }
 
   private stepThroughDoor(
     room: HotelRoom,
     landing: { readonly x: number; readonly z: number; readonly facing: number },
+    visitor: Visitor | null = this.occupancy.first,
   ): void {
-    const player = this.player;
-    if (!player) return;
+    if (!visitor) return;
+    const { player } = visitor;
     player.teleportTo(room.originX + landing.x, 0, room.originZ + landing.z, landing.facing);
   }
 
@@ -2932,9 +3045,10 @@ export class HotelInterior {
    * is solid until a flag flips. A nudge is also simply better — a child who walks into her own door and is
    * stopped dead has met a bug; one who is turned round has met a locked door.
    */
-  private refuseSuite(player: Player): void {
+  private refuseSuite(visitor: Visitor): void {
     if (this.refusing > 0) return;
-    this.controls.cancelWalk();
+    const { player } = visitor;
+    visitor.controls.cancelWalk();
     player.teleportTo(
       CORRIDOR.originX + CORRIDOR.halfX - 2.4,
       0,
@@ -3350,9 +3464,14 @@ export class HotelInterior {
 
   // ------------------------------------------------------------- queries
 
+  /** The room player one is standing in, from where she is: null in the park. */
   currentRoom(): HotelRoom | null {
     const player = this.player;
-    if (!player) return null;
+    return player ? this.roomOf(player) : null;
+  }
+
+  /** The room `player`, either child, is standing in, from where she is: null in the park. */
+  private roomOf(player: Player): HotelRoom | null {
     const space = spaceAt(player.position.x, player.position.z);
     if (space === SPACE_GARDEN) return null;
     return roomFor(space);
@@ -3638,13 +3757,19 @@ export class HotelInterior {
     if (!player) return;
 
     if (this.innerDoors) {
-      const localX = player.position.x - LOBBY.originX;
-      const localZ = player.position.z - LOBBY.originZ;
-      const near =
-        this.inside &&
-        this.currentRoom() === LOBBY &&
-        Math.abs(localX) < AUTO_DOOR_SIDE &&
-        localZ > LOBBY.halfZ - AUTO_DOOR_REACH;
+      // Open for either child who is near them, in the lobby.
+      const visitors = this.occupancy.all;
+      let near = false;
+      for (let i = 0; i < visitors.length && !near; i += 1) {
+        const visitor = visitors[i]!;
+        const localX = visitor.player.position.x - LOBBY.originX;
+        const localZ = visitor.player.position.z - LOBBY.originZ;
+        near =
+          visitor.inside &&
+          this.roomOf(visitor.player) === LOBBY &&
+          Math.abs(localX) < AUTO_DOOR_SIDE &&
+          localZ > LOBBY.halfZ - AUTO_DOOR_REACH;
+      }
       this.innerOpen = easeDoor(this.innerOpen, near ? 1 : 0, dt);
       this.innerDoors.setOpen(this.innerOpen);
     }
@@ -6194,7 +6319,7 @@ export class HotelInterior {
           return;
         }
         this.moment = null;
-        this.hotelRoot.visible = this.inside;
+        this.hotelRoot.visible = this.occupancy.any;
         player.endRide(stood);
       },
     };
@@ -6205,6 +6330,9 @@ export class HotelInterior {
     // metres and an ease would be a flight over the void between the spaces.
     this.controls.iris(() => {
       if (player.rideHolder !== holder) return;
+      // **A plain false, whoever else is in**: the shot is the whole screen's,
+      // and the hotel's insides must not hang in it. The other child is unseen
+      // for its length, and her doors wait with everything else in here.
       this.hotelRoot.visible = false;
       this.cine.play(
         {
@@ -6220,7 +6348,7 @@ export class HotelInterior {
         },
         () => {
           this.moment = null;
-          this.hotelRoot.visible = this.inside;
+          this.hotelRoot.visible = this.occupancy.any;
           player.endRide(stood);
         },
       );

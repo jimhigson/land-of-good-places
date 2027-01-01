@@ -64,6 +64,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // The headless park, built once: about ten seconds.
     'test/multiplayer/twoInARoom.test.ts',
     // mp/s1-doors-big: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about ten seconds each.
+    'test/multiplayer/twoInTheCastle.test.ts',
+    'test/multiplayer/twoInTheHotel.test.ts',
     // mp/s1-halves: its new test files go under this line, and nowhere else in this list.
     'test/multiplayer/findArrow.test.ts',
     'test/multiplayer/findTarget.test.ts',

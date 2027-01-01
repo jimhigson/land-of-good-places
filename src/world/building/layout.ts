@@ -950,6 +950,17 @@ export const LIFT_LOBBY_REACH = 4;
  */
 export const LIFT_FRONT = rect(LIFT_WALL_X, LIFT_WALL_X + 6, LIFT_DOOR_MIN_Z - 3, LIFT_DOOR_MAX_Z + 3);
 
+/**
+ * **Against the lift's doors**: the strip of floor a child stands on when she
+ * has walked right up to them, floor-local. From the back of the alcove to a
+ * body's half-width and a little more out from the wall, and in from the
+ * doorway's jambs, so walking across the lobby ({@link LIFT_FRONT}) or along
+ * the wall beside the lift is not in it. `Building` takes a second child who
+ * stands here on an upper floor down to the mall: the call panel is player
+ * one's, and this is her way down.
+ */
+export const LIFT_AT_THE_DOORS = rect(LIFT_WALL_X - LIFT_ALCOVE_DEPTH, LIFT_WALL_X + 0.9, LIFT_DOOR_MIN_Z + 0.3, LIFT_DOOR_MAX_Z - 0.3);
+
 // ------------------------------------------------------------------ ramps
 
 /**
