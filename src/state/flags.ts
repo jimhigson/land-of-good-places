@@ -13,11 +13,18 @@
  * still means what it always meant — they just ask this rather than the
  * browser. Nothing here touches `localStorage`: the autosave does that, on its
  * own schedule, for everything at once.
+ *
+ * ## One set per character
+ *
+ * They are written into her save, so they are hers: her hotel key, her bus
+ * ride, her prizes. {@link saveFlags} is player one's, which is every set there
+ * was before two children could play; a second child has a {@link SaveFlags} of
+ * her own, beside her store in her `PlayerProfile` (`./profile`).
  */
 
 import type { SavedFlags, SavedLongBook } from './save';
 
-class SaveFlags {
+export class SaveFlags {
   private createdCharacterFlag = false;
   private arrivedByBusFlag = false;
   private dexPrizeSeenFlag = false;
@@ -256,5 +263,9 @@ class SaveFlags {
   }
 }
 
-/** The one and only flags instance. Import this, don't construct your own. */
+/**
+ * **Player one's flags**, and what every call site written before there could
+ * be two players means by "the flags". Import this unless the thing you are
+ * writing is one child's of two: then it is handed hers.
+ */
 export const saveFlags = new SaveFlags();

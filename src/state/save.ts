@@ -443,24 +443,33 @@ export function isSessionUnsavable(): boolean {
 }
 
 /**
- * Writes the save — **into this page's slot and no other** (`activeSlot`, see
- * `./slots`) — and marks that slot as the last played. Returns false if storage refused it (full, disabled, or private
+ * Writes the save — **into this page's slot** (`activeSlot`, see `./slots`)
+ * unless another is named — and marks the page's slot as the last played.
+ * Returns false if storage refused it (full, disabled, or private
  * mode), which nothing needs to act on — the next tick tries again.
+ *
+ * `slot` is for a second child playing in this page's park: her game goes to
+ * her own slot, in the same format as any other save, and nowhere else.
  *
  * Also returns false, permanently, once {@link makeSessionUnsavable} has been
  * called — a debug URL has put something in this session that must never
  * reach a real child's profile.
  */
-export function writeSave(file: SaveFile): boolean {
+export function writeSave(file: SaveFile, slot?: SaveSlot): boolean {
   if (sessionUnsavable) return false;
   try {
-    const slot = activeSlot();
-    store(saveKeyFor(slot), file);
-    // The slot written last is the slot played last: the one the picker marks
-    // and a deep link plays. Recorded here, at the one place the game writes,
-    // so "last played" can never name a different game from the newest save —
-    // not even when two tabs are each playing one.
-    window.localStorage.setItem(ACTIVE_SLOT_KEY, String(slot));
+    const page = activeSlot();
+    const into = slot ?? page;
+    store(into, file);
+    // The page's slot written last is the slot played last: the one the picker
+    // marks and a deep link plays. Recorded here, at the one place the game
+    // writes, so "last played" can never name a different game from the newest
+    // save — not even when two tabs are each playing one.
+    //
+    // Only the page's own, which is player one's. A second child saves every
+    // five seconds too, and if her write counted, the game a deep link resumes
+    // would be whichever of the two moved last.
+    if (into === page) window.localStorage.setItem(ACTIVE_SLOT_KEY, String(page));
     return true;
   } catch {
     // A full quota or a disabled store is not something the park can fix, and
@@ -474,9 +483,13 @@ export function writeSave(file: SaveFile): boolean {
  * newest drawings: they are the only large thing in it, and must never be why
  * the rest of her game stops being saved. The drawings already saved are kept
  * if they fit, and she still has the new ones on until the page closes.
+ *
+ * "Already saved" is in the slot being written: another child's drawings are
+ * never what goes back into this one's file.
  */
-function store(key: string, file: SaveFile): void {
+function store(slot: SaveSlot, file: SaveFile): void {
   const { localStorage } = window;
+  const key = saveKeyFor(slot);
   try {
     localStorage.setItem(key, JSON.stringify(file));
   } catch (full) {
@@ -485,7 +498,7 @@ function store(key: string, file: SaveFile): void {
     const drawn = (shirtDesigns: readonly string[]): string =>
       JSON.stringify({ ...file, game: { ...file.game, player: { ...player, shirtDesigns } } });
     try {
-      localStorage.setItem(key, drawn(loadSave()?.game.player?.shirtDesigns ?? []));
+      localStorage.setItem(key, drawn(loadSave(slot)?.game.player?.shirtDesigns ?? []));
     } catch {
       localStorage.setItem(key, drawn([]));
     }

@@ -1,8 +1,7 @@
 import { parkStamp } from './world/prebuilt/parkFileStore';
 import { parkSeedAsked } from './world/parkSeedPool';
 import { beforeUpdateReload } from './updateReload';
-import { saveFlags } from './state/flags';
-import { gameStore } from './state';
+import { playerOne, type PlayerProfile } from './state/profile';
 import {
   SAVE_VERSION,
   isSessionUnsavable,
@@ -26,7 +25,7 @@ import { worldToLocal } from './world/spaceOrigins';
  * would show up as a stutter every five seconds — the most noticeable kind of
  * stutter there is, because it is rhythmic. Four things keep it cheap:
  *
- * 1. **No graph is built.** `gameStore.savedGame()` returns a small literal
+ * 1. **No graph is built.** Her store's `savedGame()` returns a small literal
  *    that *points at* the live `player`, `world`, `collection` and `inventory`
  *    objects. `JSON.stringify` walks them in place; a save allocates one small
  *    object and one string.
@@ -63,6 +62,14 @@ import { worldToLocal } from './world/spaceOrigins';
  * across: the update path asks for this same write itself, the instant before
  * the new build takes over (`updateReload.ts`), rather than trusting the
  * unload events to fire in time.
+ *
+ * ## One per child
+ *
+ * It saves one {@link PlayerProfile}: her store, her flags and where *she* is
+ * standing ({@link SaveSources}), into her slot. Player one's unless told
+ * otherwise, which with one player is the only one there is. Two children are
+ * two of these, each with its own "has anything changed?", so one of them
+ * standing still costs nothing while the other shops.
  */
 
 /** How often the park is written down, in milliseconds. */
@@ -92,10 +99,14 @@ export interface SaveSources {
 
 export class SaveSystem {
   private readonly sources: SaveSources;
+  /** Whose game this writes. */
+  private readonly profile: PlayerProfile;
   private timer = 0;
+  /** The wait before the first tick of a delayed {@link start}, or 0. */
+  private startTimer = 0;
   private attached = false;
 
-  /** Combined `gameStore` + `saveFlags` change count at the last write. */
+  /** Her store's and her flags' combined change count at the last write. */
   private savedRevision = -1;
 
   /**
@@ -123,8 +134,10 @@ export class SaveSystem {
     if (document.visibilityState === 'hidden') this.flush();
   };
 
-  constructor(sources: SaveSources) {
+  constructor(sources: SaveSources, profile: PlayerProfile = playerOne) {
     this.sources = sources;
+    this.profile = profile;
+    profile.autosave = this;
   }
 
   /**
@@ -137,12 +150,22 @@ export class SaveSystem {
    * on its own, which is what makes that safe; not attaching as well is what
    * stops the timer serialising the park every five seconds only to throw the
    * string away, and stops `flush` running on the way out.
+   *
+   * `delayMs` puts the five-second beat that far behind one started now. Two
+   * children's saves are two `JSON.stringify`s, and a drawn T-shirt makes each
+   * a long one: half a beat apart, they are never in the same gap between
+   * frames.
    */
-  start(): void {
+  start(delayMs = 0): void {
     if (isSessionUnsavable()) return;
     if (this.attached) return;
     this.attached = true;
-    this.timer = window.setInterval(() => this.tick(), AUTOSAVE_INTERVAL_MS);
+    const begin = (): void => {
+      this.startTimer = 0;
+      this.timer = window.setInterval(() => this.tick(), AUTOSAVE_INTERVAL_MS);
+    };
+    if (delayMs > 0) this.startTimer = window.setTimeout(begin, delayMs);
+    else begin();
     window.addEventListener('pagehide', this.onPageHide);
     window.addEventListener('beforeunload', this.onBeforeUnload);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -152,6 +175,8 @@ export class SaveSystem {
   stop(): void {
     if (!this.attached) return;
     this.attached = false;
+    window.clearTimeout(this.startTimer);
+    this.startTimer = 0;
     window.clearInterval(this.timer);
     window.removeEventListener('pagehide', this.onPageHide);
     window.removeEventListener('beforeunload', this.onBeforeUnload);
@@ -200,9 +225,9 @@ export class SaveSystem {
     this.haveGoodPlace = true;
   }
 
-  /** True if the park, the flags or her position have moved on since the last write. */
+  /** True if her store, her flags or her position have moved on since the last write. */
   private hasChanged(): boolean {
-    if (gameStore.revision + saveFlags.revision !== this.savedRevision) return true;
+    if (this.profile.store.revision + this.profile.flags.revision !== this.savedRevision) return true;
     if (!this.haveGoodPlace) return false;
     const p = this.sources.position();
     return (
@@ -211,6 +236,7 @@ export class SaveSystem {
   }
 
   private write(): void {
+    const { store, flags, slot } = this.profile;
     const file: {
       v: number;
       at: number;
@@ -221,9 +247,9 @@ export class SaveSystem {
     } = {
       v: SAVE_VERSION,
       at: Date.now(),
-      purchases: gameStore.purchases,
-      game: gameStore.savedGame(),
-      flags: saveFlags.snapshot(),
+      purchases: store.purchases,
+      game: store.savedGame(),
+      flags: flags.snapshot(),
     };
     if (this.haveGoodPlace) {
       const park = parkStamp();
@@ -239,11 +265,11 @@ export class SaveSystem {
       };
     }
 
-    if (!writeSave(file)) return;
+    if (!writeSave(file, slot)) return;
 
     // Only count it as saved if storage actually took it — a full or disabled
     // store means every tick should keep trying, not go quiet.
-    this.savedRevision = gameStore.revision + saveFlags.revision;
+    this.savedRevision = store.revision + flags.revision;
     const p = this.sources.position();
     this.savedWorldX = p.x;
     this.savedWorldY = p.y;
