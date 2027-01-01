@@ -112,6 +112,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // A second finger steers while the first holds the jetpack's button: milliseconds.
     'test/input/steer-while-holding.test.ts',
     'test/adaptiveResolution.test.ts',
+    // Where two players' pictures go on the one canvas: arithmetic, milliseconds.
+    'test/multiplayer/viewLayout.test.ts',
     'test/lazy/lazyRooms.test.ts',
     // The castle's door on a real `Building` over the checked-in park: ~4 s.
     'test/lazy/castleDoor.test.ts',
