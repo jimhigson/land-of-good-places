@@ -12,7 +12,6 @@
 import { NPC_WALK_SPEED } from '../../../src/entities/npc/NpcCharacter';
 import { MAX_LEVEL_GAP, NAV_CELL, WALKER_PRICES } from '../../../src/world/NavGrid';
 import { PLAZA, type PathEdge } from '../../../src/world/paths';
-import { distanceToRailCorridor } from '../../../src/world/train/plan';
 import { steepestAlong } from '../../../src/world/gentleGround';
 import { RING_RADIUS } from '../../../src/world/parkLayout';
 import { far, lengthOf, lineOf, pathOf, type Place, type Spot } from './lines';
@@ -36,7 +35,10 @@ const WEDGE_COSTS = 250;
 const SAMPLE = 5;
 /** How far over grass a walker looks for the next paving; to and from a place, as far as she likes. */
 const LOOK = 32;
+/** The steepest ground a path is laid over before it is levelled for one. */
 const STEEPEST = 0.3;
+/** What a square beside one with no room counts as, to one with room all round. */
+const BY_AN_EDGE = 5;
 
 interface Knot { readonly at: Spot; readonly stays: boolean }
 interface Link { readonly a: number; readonly b: number; readonly old: boolean }
@@ -134,7 +136,6 @@ export class Costing {
       if (far(at, [PLAZA.x, PLAZA.z]) < PLAZA.radius) { if (this.open[c] === Infinity) return false; continue; }
       // At a door or a counter paving comes up to the wall; at a crossing it joins the crossing's own.
       if (this.places.some((k) => far([k.x, k.z], at) < 2.5)) continue;
-      if (distanceToRailCorridor(at[0], at[1]) < 1) return false;
       if (this.open[c] !== Infinity && this.fixed.some((k, j) => j >= this.places.length + RIM && far(k.at, at) < 2.5)) continue;
       if (this.open[c] === Infinity || this.ground.tight[c]) return false;
     }
@@ -176,6 +177,12 @@ export class Costing {
         const near = this.fixed.some((k, j) => (j < this.places.length || j >= this.places.length + RIM) && far(k.at, at) < 2.5);
         if (ground.tight[c] && !near) this.roomy[c] = 1e6;
       }
+      // Hugging an edge, a line cuts its corners: a square beside one is gone over only where there is no other way.
+      const shut = this.roomy.map((price) => (price > 1 ? 1 : 0));
+      const { side } = ground;
+      for (let c = side + 1; c < shut.length - side - 1; c += 1) {
+        if (!shut[c] && [1, -1, side, -side, side + 1, side - 1, 1 - side, -side - 1].some((d) => shut[c + d])) this.roomy[c] = BY_AN_EDGE;
+      }
     }
     const nodeAt = (at: Spot): number => {
       let best = -1;
@@ -199,7 +206,7 @@ export class Costing {
           i = j;
         }
         // A step of the search may still be too tight for a path: then there is no way.
-        if (out.every((at, i) => i === 0 || this.room(out[i - 1]!, at))) way = out;
+        if (this.fitsAlong(out)) way = out;
       }
     }
     this.ways.set(id, way);

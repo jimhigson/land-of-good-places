@@ -40,6 +40,7 @@ import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { resetPathsState, type PathGraph } from '../../src/world/paths';
 import { doormatNoPathReaches, stringFromEnv } from './paths';
 import { cheapestPaths } from './cheapestPaths/index';
+import type { Net } from './cheapestPaths/cost';
 import type { Refused } from './cheapestPaths/ground';
 import { resetPlanCaches } from '../../src/boot/planCaches';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
@@ -783,13 +784,14 @@ function builders(): readonly FeatureBuilder[] {
   });
 
   /** Chooses the paths, keeping off every spot `refused`, and asks everything of them. */
-  function* layPaths(refused: readonly Refused[]): Generator<number, PathGraph | Refusal, void> {
+  function* layPaths(refused: readonly Refused[], last: { net: Net | null }): Generator<number, PathGraph | Refusal, void> {
     resetPathsState();
-    const found = yield* cheapestPaths(refused, DEBUG_PATHS ? (line) => console.error(line) : undefined);
+    const found = yield* cheapestPaths(refused, last.net, DEBUG_PATHS ? (line) => console.error(line) : undefined);
     if ('unreached' in found) {
       const key = `paths: no way for a path to ${found.unreached}`;
       return refusal(key, { at: { x: found.x, z: found.z }, consumed: unlessTrainInnocent(key, planPart('train'), ['crossings', 'train', 'layout']) });
     }
+    last.net = found.net;
     return yield* screenPaths(found.graph);
   }
 
@@ -1072,9 +1074,10 @@ function builders(): readonly FeatureBuilder[] {
      */
     *solve() {
       const refused: Refused[] = [];
+      const last: { net: Net | null } = { net: null };
       for (;;) {
         const seenBefore = new Map(pathRefusals());
-        const laid = yield* layPaths(refused);
+        const laid = yield* layPaths(refused, last);
         if (!isRefusal(laid)) return laid;
         const { at } = laid;
         if (!at || refused.length >= SPOTS_SHUT_MOST || refused.some((r) => Math.hypot(r.x - at.x, r.z - at.z) < r.radius)) return laid;

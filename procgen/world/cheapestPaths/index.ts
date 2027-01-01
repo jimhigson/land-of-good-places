@@ -26,7 +26,7 @@ import { MAIN_LOOP_WIDTH } from '../../../src/core/constants';
 import { RING_RADIUS } from '../../../src/world/parkLayout';
 import { PLAZA, type PathEdge, type PathGraph, type RouteDefinition } from '../../../src/world/paths';
 import { arrivals } from './arrivals';
-import { Costing, improve, pathsOf, paysAt } from './cost';
+import { Costing, improve, pathsOf, paysAt, type Net } from './cost';
 import { NARROW_WIDTH, PATH_WIDTH, bridges, groundFor, type Refused } from './ground';
 import { along, far, lengthOf, lineOf, straightened, type Spot } from './lines';
 import { chooseLawns } from './lawns';
@@ -52,10 +52,14 @@ function ringRoad(): RouteDefinition {
   return { name: 'main-loop', width: MAIN_LOOP_WIDTH, closed: true, points };
 }
 
-export interface CheapestPaths { readonly graph: PathGraph; readonly total: number; readonly metres: number; readonly seconds: number }
+export interface CheapestPaths { readonly net: Net; readonly graph: PathGraph; readonly total: number; readonly metres: number; readonly seconds: number }
 
-/** The park's paths, or the place no path reaches. Yields between its steps. */
-export function* cheapestPaths(refused: readonly Refused[], say: (s: string) => void = () => {}): Generator<number, CheapestPaths | { readonly unreached: string; readonly x: number; readonly z: number }, void> {
+/**
+ * The park's paths, or the place no path reaches. Yields between its steps.
+ * `before`: what was chosen last time, where only a spot has been shut since:
+ * what of it still has room is where the small changes start.
+ */
+export function* cheapestPaths(refused: readonly Refused[], before: Net | null = null, say: (s: string) => void = () => {}): Generator<number, CheapestPaths | { readonly unreached: string; readonly x: number; readonly z: number }, void> {
   let step = 0;
   const ring = ringRoad();
   const lawns = chooseLawns();
@@ -64,31 +68,36 @@ export function* cheapestPaths(refused: readonly Refused[], say: (s: string) => 
   const crossings = bridges();
   const ground = groundFor(places, lawns, refused);
   yield (step += 1);
-  const heat = settle(ground, PULL, DIAGONAL_COST, say);
-  yield (step += 1);
   const costing = new Costing(ground, places, crossings, PATH_COST, DIAGONAL_COST);
-  const hot = ([[heat.last, 6], [heat.last, 20], [heat.first, 25]] as const)
-    .flatMap(([of, cut]) => hotLines(ground, of, cut, places))
-    .filter((line) => lengthOf(line) > 8)
-    .map((line) => straightened(line, 0.3));
-  const graph = candidates(costing, hot, say);
-  const alone = graph.alone[0];
-  if (alone) return { unreached: alone.id, x: alone.x, z: alone.z };
-  yield (step += 1);
-  const scorer = new Scorer(graph, PATH_COST);
-  const E = graph.a.length;
-  const starts: [string, Uint8Array][] = [
-    ['nothing', new Uint8Array(E)],
-    ['everything', new Uint8Array(E).fill(1)],
-    ['the heat', along2(graph, hotLines(ground, heat.last, paysAt(PATH_COST), places), 2)],
-  ];
-  let chosen: ReturnType<typeof anneal> | null = null;
-  for (const [i, [name, set]] of starts.entries()) {
-    const found = anneal(scorer, name, set, 101 + i, TRIES, say);
-    if (!chosen || found.rank < chosen.rank) chosen = found;
+  let start: Net;
+  if (before) start = { ...before, links: before.links.filter((l) => costing.fits(before, l.a, l.b)) };
+  else {
+    const heat = settle(ground, PULL, DIAGONAL_COST, say);
     yield (step += 1);
+    const hot = ([[heat.last, 6], [heat.last, 20], [heat.first, 25]] as const)
+      .flatMap(([of, cut]) => hotLines(ground, of, cut, places))
+      .filter((line) => lengthOf(line) > 8)
+      .map((line) => straightened(line, 0.3));
+    const graph = candidates(costing, hot, say);
+    const alone = graph.alone[0];
+    if (alone) return { unreached: alone.id, x: alone.x, z: alone.z };
+    yield (step += 1);
+    const scorer = new Scorer(graph, PATH_COST);
+    const E = graph.a.length;
+    const starts: [string, Uint8Array][] = [
+      ['nothing', new Uint8Array(E)],
+      ['everything', new Uint8Array(E).fill(1)],
+      ['the heat', along2(graph, hotLines(ground, heat.last, paysAt(PATH_COST), places), 2)],
+    ];
+    let chosen: ReturnType<typeof anneal> | null = null;
+    for (const [i, [name, set]] of starts.entries()) {
+      const found = anneal(scorer, name, set, 101 + i, TRIES, say);
+      if (!chosen || found.rank < chosen.rank) chosen = found;
+      yield (step += 1);
+    }
+    start = netFrom(costing, graph, chosen!.paved);
   }
-  const { best } = improve(costing, netFrom(costing, graph, chosen!.paved), TIDY_TRIES, say);
+  const { best } = improve(costing, start, TIDY_TRIES, say);
   const laid = pathsOf(costing, best.net, (line) => (along(line, 0.5).every(([x, z]) => ground.wide(x, z)) ? PATH_WIDTH : NARROW_WIDTH));
   // One that ends on the plaza is how the plaza is reached.
   const named = laid.map((edge): PathEdge => {
@@ -97,5 +106,5 @@ export function* cheapestPaths(refused: readonly Refused[], say: (s: string) => 
     return inside(line[0]!) || inside(line[line.length - 1]!) ? { ...edge, to: 'plaza' } : edge;
   });
   const edges: PathEdge[] = [{ from: 'ring', to: 'ring', paved: true, route: ring }, ...fixed, ...named];
-  return { graph: { nodes, edges, ring }, total: best.total, metres: best.metres, seconds: best.seconds };
+  return { net: best.net, graph: { nodes, edges, ring }, total: best.total, metres: best.metres, seconds: best.seconds };
 }

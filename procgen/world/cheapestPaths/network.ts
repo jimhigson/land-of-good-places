@@ -109,11 +109,12 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   for (const line of lines) for (let i = 1; i < line.length; i += 1) good.push([line[i - 1]!, line[i]!]);
   for (const [p, q] of good.slice(0, gridCount)) seg(node(p), node(q));
   /** The way with room for a path from one to the other, where there is none straight. */
-  const wayRound = (i: number, j: number): void => {
+  const wayRound = (i: number, j: number): boolean => {
     const way = costing.bent(spots[i]!, spots[j]!);
-    if (!way) return;
+    if (!way) return false;
     const ids = way.map((p, m) => (m === 0 ? i : m === way.length - 1 ? j : node(p, 0.3)));
     for (let m = 1; m < ids.length; m += 1) seg(ids[m - 1]!, ids[m]!);
+    return true;
   };
   for (const [p, q] of good.slice(gridCount)) {
     const own2 = onAxis(p, q);
@@ -127,12 +128,12 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   for (const i of stops) {
     const others = stops.filter((k) => k !== i).sort((u, v) => far(spots[i]!, spots[u]!) - far(spots[i]!, spots[v]!));
     // The nearest whichever way, and the nearest each way: a far place with nothing before it is a neighbour too.
-    const seen = new Map<number, number>();
+    const seen = new Set<number>();
     for (const [n, j] of others.entries()) {
       const way = Math.floor((Math.atan2(spots[j]![1] - spots[i]![1], spots[j]![0] - spots[i]![0]) / (2 * Math.PI) + 1) * WAYS_LOOKED) % WAYS_LOOKED;
-      const before = seen.get(way) ?? 0;
-      seen.set(way, before + 1);
-      if ((n < NEIGHBOURS || before < 1) && !inside(spots[i]!) && !inside(spots[j]!)) wayRound(i, j);
+      if ((n >= NEIGHBOURS && seen.has(way)) || inside(spots[i]!) || inside(spots[j]!)) continue;
+      // One with no way to it, over the railway say, hides nothing behind it.
+      if (wayRound(i, j)) seen.add(way);
     }
   }
   // From every place, the ways round to the knots near it, where there is none straight.
