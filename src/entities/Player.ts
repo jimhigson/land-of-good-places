@@ -50,7 +50,7 @@ import { NameLabel } from '../ui/NameLabel';
 import type { LabelView, ScreenRect } from '../ui/LabelManager';
 import { minTextPx, safeTopPx } from '../core/uiScale';
 import { CharacterBody } from '../physics/CharacterBody';
-import { gameStore, type PlayerState } from '../state';
+import { gameStore, type CharacterStore, type PlayerState } from '../state';
 import { BARE_SPACE, putDown, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
 import type { WornHat } from './WornHat';
 import type { WornJetpack } from './WornJetpack';
@@ -953,10 +953,13 @@ export class Player implements GameSystem {
   private readonly body: CharacterBody;
   /** Where the body last put her: anything else that moved her since is a teleport the body is told of. */
   private readonly bodyAt = new Vector3(Number.NaN, 0, 0);
+  /** Whose character this is: the store her look and her name are read from. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
 
-  constructor(physics: Physics, camera: IsoCamera, spawn: Vector3) {
+  constructor(physics: Physics, camera: IsoCamera, spawn: Vector3, store: CharacterStore = gameStore) {
     this.physics = physics;
     this.camera = camera;
+    this.store = store;
     this.body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player');
     // A thumb steers her: what she walks into, she slides along.
     this.body.slideAssist = true;
@@ -966,7 +969,7 @@ export class Player implements GameSystem {
     };
     this.group.name = 'player';
 
-    const playerState = gameStore.get().player;
+    const playerState = store.get().player;
     this.model = this.buildModel(playerState);
     // One blink clock, shared with every other face in the game.
     this.eating = new Eating(() => this.model);
@@ -2149,9 +2152,9 @@ export class Player implements GameSystem {
 
   /** Renames the character and rebuilds the floating label. */
   setName(name: string): void {
-    gameStore.setPlayerName(name);
-    this.label.setName(gameStore.get().player.name);
-    this.model.setShirtName(gameStore.get().player.name);
+    this.store.setPlayerName(name);
+    this.label.setName(this.store.get().player.name);
+    this.model.setShirtName(this.store.get().player.name);
   }
 
   /**

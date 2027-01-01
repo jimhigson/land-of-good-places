@@ -13,7 +13,7 @@ import {
 } from '../art/models/keychains';
 import { SHOP_ITEMS } from '../world/building/shops/catalogue';
 import type { FrameContext, GameSystem } from '../core/types';
-import { gameStore, type GameState } from '../state';
+import { gameStore, type CharacterStore, type GameState } from '../state';
 
 /**
  * The keychain dangling off the player's backpack.
@@ -130,10 +130,10 @@ export class WornKeychain implements GameSystem {
   private swingStarted = false;
 
   /** `anchor` is the character's `keychainAnchor`. */
-  constructor(anchor: Group) {
+  constructor(anchor: Group, store: CharacterStore = gameStore) {
     this.anchor = anchor;
     this.pivot.name = 'keychainPivot';
-    this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
+    this.unsubscribe = store.subscribe((state) => this.sync(state));
   }
 
   /** True while there is actually a keyring on the bag, this frame. */

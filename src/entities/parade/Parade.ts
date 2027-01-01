@@ -16,7 +16,7 @@ const _join = new Vector3();
 const SLIDE_BODY_BOX = new Box3();
 import { shopItem, type ShopItem } from '../../world/building/shops/catalogue';
 import type { LazyPart } from '../../world/LazyPart';
-import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
+import { gameStore, walksInParade, type CharacterStore, type GameState, type InventoryItem } from '../../state';
 import type { PetOutfit } from '../../state/types';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
 import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
@@ -336,6 +336,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
   /** Whatever holds the physics world she walks in (`World`, or a harness's collision world). */
   private readonly world: { readonly physics: Physics };
   private readonly camera: IsoCamera;
+  /** Whose line this is: her store. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
   private readonly peek: BackpackPeek;
 
   private readonly trail = new PlayerTrail();
@@ -474,10 +476,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     return false;
   };
 
-  constructor(player: Player, world: { readonly physics: Physics }, camera: IsoCamera) {
+  constructor(player: Player, world: { readonly physics: Physics }, camera: IsoCamera, store: CharacterStore = gameStore) {
     this.player = player;
     this.world = world;
     this.camera = camera;
+    this.store = store;
     this.group.name = 'parade';
     this.her = { id: 'her', kind: 'her', at: player.position, radius: PLAYER_RADIUS };
     this.around = { herself: this.her, her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, onStage: null, journeying: false, fallenIn: 0, turn: false };
@@ -490,7 +493,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     this.peek = new BackpackPeek(() => player.model.backpackAnchor);
 
     this.trail.reset(player.position.x, player.position.y, player.position.z);
-    this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
+    this.unsubscribe = store.subscribe((state) => this.sync(state));
     // **Every ride she boards, the moment she boards it** — `Player.beginRide`
     // and `endRide` tell this, the one choke point every ride goes through.
     // And one she is on already: the cat bus has her before `Game` builds
@@ -528,7 +531,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
       // ({@link carryUnderChutes}).
       this.aboard = { holder, ride, companion: null, stays: true };
       this.signature = null;
-      this.sync(gameStore.get());
+      this.sync(this.store.get());
       return;
     }
     if (ride === 'not a ride' || ride === 'each after her, by the ride') {
@@ -542,7 +545,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     const rides = ride !== null && ride !== 'drawn by the ride' && ride !== 'in her backpack';
     this.aboard = { holder, ride, companion: rides ? (this.members[0]?.uid ?? null) : null, stays: false };
     this.signature = null;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
   }
 
   /**
@@ -568,7 +571,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     if (rode) this.stepOffSeat(rode);
     else this.formUpBehind();
     this.signature = null;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
   }
 
   /**
@@ -604,7 +607,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     }
     this.formUpBehind();
     this.signature = null;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
     this.rippleHop();
   }
 
@@ -1142,7 +1145,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
         this.rotateTimer = 0;
         this.rotation += 1;
         this.signature = null;
-        this.sync(gameStore.get());
+        this.sync(this.store.get());
       }
     }
 
@@ -1451,13 +1454,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
   putInBackpack(uid: string): void {
     // Remembered, because the store tells {@link sync} a moment later.
     this.hopsIntoBag.add(uid);
-    gameStore.setFollowing(uid, false);
+    this.store.setFollowing(uid, false);
   }
 
   /** **Brings one companion out** of her backpack, hopping up out of it to its place in her line. */
   bringOut(uid: string): void {
     this.hopsOutOfBag.add(uid);
-    gameStore.setFollowing(uid, true);
+    this.store.setFollowing(uid, true);
   }
 
   private readonly hopsOutOfBag = new Set<string>();
@@ -1945,8 +1948,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
   welcome(uid: string, at: Readonly<Vector3>, facing: number): void {
     // The newest is the front of a line too long to be all out at once.
     this.rotation = 0;
-    gameStore.petArrived();
-    this.sync(gameStore.get());
+    this.store.petArrived();
+    this.sync(this.store.get());
     this.members.find((member) => member.uid === uid)?.welcomeAt(at.x, at.y, at.z, facing);
   }
 
@@ -1957,7 +1960,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * not changed — buying an ice cream must not rebuild eight models.
    */
   private sync(state: GameState): void {
-    const out = state.inventory.filter((item) => isOut(item, state.carriedUid) && item.uid !== gameStore.arriving);
+    const arriving = this.store.arriving;
+    const out = state.inventory.filter((item) => isOut(item, state.carriedUid) && item.uid !== arriving);
     // Newest first: the thing you just bought walks right behind you, which is
     // how a six-year-old finds out that buying it worked.
     out.reverse();
@@ -1973,7 +1977,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     if (signature === this.signature) {
       this.hopsOutOfBag.clear();
       this.dress(visible);
-      this.peek.setCandidates(restingIds(state, visible), restingOutfits(state, visible));
+      this.peek.setCandidates(restingIds(state, visible, this.store.arriving), restingOutfits(state, visible));
       return;
     }
     this.signature = signature;
@@ -2045,7 +2049,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     }
     this.hopsOutOfBag.clear();
     this.dress(visible);
-    this.peek.setCandidates(restingIds(state, visible), restingOutfits(state, visible));
+    this.peek.setCandidates(restingIds(state, visible, this.store.arriving), restingOutfits(state, visible));
   }
 
   /**
@@ -2077,7 +2081,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
         this.reportedFailures.delete(body);
         if (this.disposed) return;
         this.signature = '';
-        this.sync(gameStore.get());
+        this.sync(this.store.get());
       },
       (error: unknown) => {
         this.awaitedBodies.delete(body);
@@ -2199,13 +2203,13 @@ function restingOutfits(state: GameState, visible: readonly InventoryItem[]): Ma
   return outfits;
 }
 
-function restingIds(state: GameState, visible: readonly InventoryItem[]): string[] {
+function restingIds(state: GameState, visible: readonly InventoryItem[], arriving: string | null): string[] {
   const outside = new Set(visible.map((item) => item.uid));
   const ids = new Set<string>();
   for (const item of state.inventory) {
     if (outside.has(item.uid)) continue;
     // Still being asked to join her (`world/petInvite/`): it is not in her bag.
-    if (item.uid === state.carriedUid || item.uid === gameStore.arriving) continue;
+    if (item.uid === state.carriedUid || item.uid === arriving) continue;
     // A hat on your head, a flower in your hair and a keychain on your bag are
     // at rest. Without this the same thing is drawn twice — once where it is
     // worn, once peeking out of the backpack behind it — which is easy to hit

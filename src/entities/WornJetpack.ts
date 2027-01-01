@@ -3,7 +3,7 @@ import { clamp01 } from '../core/mathUtils';
 import { disposeTree } from '../art/style/materials';
 import { createJetpack, type JetpackHandle, WORN_PACKS } from '../art/models/jetpack';
 import type { FrameContext, GameSystem } from '../core/types';
-import { gameStore, type GameState } from '../state';
+import { gameStore, type CharacterStore, type GameState } from '../state';
 
 /**
  * The jet pack strapped to the player's back.
@@ -39,6 +39,8 @@ export class WornJetpack implements GameSystem {
   /** Read live, not captured once — see {@link rebind} and `WornHat`'s own
    *  doc comment on the identical field. */
   private readonly anchor: () => Group;
+  /** Whose things these are: her store. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
   private readonly unsubscribe: () => void;
   private readonly onWornChange: ((worn: boolean) => void) | null;
 
@@ -57,10 +59,11 @@ export class WornJetpack implements GameSystem {
    * model can put its own backpack away — see `art/models/backpacks.ts`'s
    * `setHidden`. Optional, for a wearer with no bag to move.
    */
-  constructor(anchor: () => Group, onWornChange?: (worn: boolean) => void) {
+  constructor(anchor: () => Group, onWornChange?: (worn: boolean) => void, store: CharacterStore = gameStore) {
     this.anchor = anchor;
     this.onWornChange = onWornChange ?? null;
-    this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
+    this.store = store;
+    this.unsubscribe = store.subscribe((state) => this.sync(state));
   }
 
   /**
@@ -75,7 +78,7 @@ export class WornJetpack implements GameSystem {
     this.clear();
     this.currentUid = null;
     this.notifiedWorn = false;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
   }
 
   /** True while there is actually a jet pack on her back, this frame. */
