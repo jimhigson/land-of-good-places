@@ -3392,8 +3392,15 @@ kbd {
     bottom var(--lgp-map-slide) var(--lgp-map-slide-curve);
 }
 
-body:has(.parkmap[data-open='true']) #app {
+body:has(.parkmap[data-open='true']:not([data-pane])) #app {
   inset: 0 50% 0 0;
+}
+
+/* Two players: each child's map is in her own half, divided again, where
+   `ParkMap.inPane` writes it; the game keeps the whole window, and the
+   pictures are laid out again round the map (`game/views/ViewLayout.ts`). */
+.parkmap[data-pane] {
+  transition: none;
 }
 
 @media (orientation: portrait) {
@@ -3409,7 +3416,7 @@ body:has(.parkmap[data-open='true']) #app {
     left: 0;
   }
 
-  body:has(.parkmap[data-open='true']) #app {
+  body:has(.parkmap[data-open='true']:not([data-pane])) #app {
     inset: 0 0 50% 0;
   }
 }
@@ -3430,7 +3437,7 @@ body:has(.parkmap[data-open='true']) #app {
 }
 
 .parkmap[data-open='true'][data-outlined='true'][data-focus='map'] .focus-ring,
-body:has(.parkmap[data-open='true'][data-outlined='true'][data-focus='game']) #app > .focus-ring {
+body:has(.parkmap[data-open='true'][data-outlined='true'][data-focus='game']:not([data-pane])) #app > .focus-ring {
   display: block;
 }
 
@@ -3496,7 +3503,7 @@ body:has(.parkmap[data-open='true'][data-outlined='true'][data-focus='game']) #a
 
 /* The use button is the map's while the map has the controls, so no chip in
    the game's half may claim it. */
-body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
+body:has(.parkmap[data-open='true'][data-focus='map']:not([data-pane])) .action-chip .use-key {
   display: none;
 }
 

@@ -1,9 +1,13 @@
-import type { PerspectiveCamera } from 'three';
+import type { PerspectiveCamera, WebGLRenderer } from 'three';
 import { Controls, type ControlOwner } from '../../core/input/Controls';
 import { Screens } from '../../core/input/Screens';
 import type { Selfie } from '../../selfie/Selfie';
 import { gameStore } from '../../state';
 import type { Hud } from '../../ui/Hud';
+import type { MapPane, ParkMap } from '../../ui/ParkMap';
+import type { GameViews } from '../views/GameViews';
+import { layoutViews } from '../views/ViewLayout';
+import { childMap } from './childMap';
 import type { World } from '../../world/World';
 import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
@@ -15,6 +19,10 @@ import { realPause } from './realPause';
 export interface MenusHost {
   readonly world: World;
   readonly sessions: PlayerSessions;
+  readonly views: GameViews;
+  readonly engine: { readonly width: number; readonly height: number; readonly renderer: WebGLRenderer };
+  /** Player one's map: the game's own, in her own half while there is a second child. */
+  readonly parkMap: ParkMap;
 }
 
 /** What `Game` alone can do for them. */
@@ -29,8 +37,8 @@ export interface MenusParts {
 
 /**
  * **The game's own menus and tools, for a child who is not player one, in
- * her own half**: her selfie (P, LB), and the real pause from her own pause
- * button (Escape, RB). Jim, 1 Jan 2027: *"both players should be able to do
+ * her own half**: her selfie (P, LB), her map (M, Select), and the real
+ * pause from her own pause button (Escape, RB). Jim, 1 Jan 2027: *"both players should be able to do
  * everything in their split"*, and a menu one child opens never stops the
  * other: only the real pause stops both.
  *
@@ -52,7 +60,38 @@ export class PlayerMenus {
     this.host = host;
     this.pauseCard = new PauseCard(parts.page);
     const { all } = host.sessions;
-    for (let i = 1; i < all.length; i += 1) this.children.push(new ChildMenus(all[i]!, host, parts));
+    for (let i = 1; i < all.length; i += 1) this.children.push(new ChildMenus(all[i]!, host, parts, () => this.mapPane(i)));
+    // Player one's map is in her own half too from here on, not beside the whole game.
+    host.parkMap.inPane(() => this.mapPane(0));
+  }
+
+  /**
+   * **Where player `index`'s map goes**: her own half, divided again the
+   * other way (Jim, 1 Jan 2027). As the screen is laid out now; on the frame
+   * she opens it, before the pictures have made room, where they are about
+   * to put it.
+   */
+  mapPane(index: number): MapPane | null {
+    const { views, engine } = this.host;
+    const laid = views.layout.split ? views.layout.maps[index] : null;
+    if (laid) return laid;
+    return layoutViews(engine.width, engine.height, { kind: 'two', maps: [index === 0 || this.host.parkMap.isOpen, index === 1 || (this.children[0]?.map.isOpen ?? false)] }).maps[index] ?? null;
+  }
+
+  /** Whether a pointer event is on a second child's map: the park's own taps and pinches leave it alone. */
+  holds(target: EventTarget | null): boolean {
+    for (const child of this.children) if (child.map.holds(target)) return true;
+    return false;
+  }
+
+  /**
+   * A finger or the mouse came down somewhere: a second child's map has her
+   * controls if it was on it. A press anywhere else may be the other child's
+   * (the mouse is player one's), so it takes nothing from her; her own tap
+   * on her own picture gives her controls back to the park (`ChildMenus.control`).
+   */
+  pressedOn(target: EventTarget | null): void {
+    for (const child of this.children) if (child.map.holds(target)) child.map.pressedOn(target);
   }
 
   /**
@@ -65,6 +104,8 @@ export class PlayerMenus {
     const { hushed } = this.host.world.labels;
     for (let i = 0; i < hushed.length; i += 1) hushed[i] = false;
     for (const child of this.children) child.control(dt);
+    // Whose map is open: her half is divided again, and the two are not one picture meanwhile.
+    this.host.views.setMaps(this.host.parkMap.isOpen, this.children[0]?.map.isOpen ?? false);
   }
 
   /** Once a frame, after everything in the park has moved and before it is drawn. */
@@ -96,6 +137,10 @@ export class ChildMenus {
   readonly screens = new Screens({ focus: false });
   /** Her selfie while one is being taken, or null. */
   selfie: Selfie | null = null;
+  /** Her own park map, in her own half. */
+  readonly map: ParkMap;
+  /** Gives her use button back to the park: taken while her map has her controls. */
+  private mapGive: (() => void) | null = null;
   private readonly session: PlayerSession;
   private readonly host: MenusHost;
   private readonly parts: MenusParts;
@@ -106,14 +151,18 @@ export class ChildMenus {
   private giveBack: (() => void) | null = null;
   private selfieShown = true;
 
-  constructor(session: PlayerSession, host: MenusHost, parts: MenusParts) {
+  constructor(session: PlayerSession, host: MenusHost, parts: MenusParts, mapPane: () => MapPane | null) {
     this.session = session;
     this.host = host;
     this.parts = parts;
+    // Her purse first in her row, then her map, then her selfie: the order of player one's.
+    this.map = childMap(session, host.world, host.engine.renderer, () => this.mapBlocked());
+    this.map.inPane(mapPane);
     const owners: ControlOwner[] = [
       this.screens.owner(true),
       // The phone held up. The press that takes one out is the park's: `parkKeys`.
       { name: 'selfie', control: () => this.selfie?.control() ?? false },
+      this.map,
       this.screens.owner(false),
     ];
     this.controls = new Controls(owners);
@@ -126,10 +175,18 @@ export class ChildMenus {
     // Everybody back where the park has them, before it looks (`Selfie.pose`).
     this.selfie?.unpose();
     // The park stands still for everybody: her pause button carries on, and nothing else of hers is for anything.
+    // Her map shuts itself the frame anything takes her or her picture, and follows her about while nothing does.
+    this.map.update();
     if (gameStore.get().paused) {
       if (input.justPressed('menu')) realPause.toggle(this.session.index);
+      this.shareUse();
       return;
     }
+    // A finger of hers came down on her own picture: the park has her controls again, and her map stays up beside it.
+    if (this.map.focused && input.pointerPress) this.map.pressedOn(null);
+    // Select on her pad and M on her keyboard work her map from anywhere, whoever has her controls.
+    if (input.justPressed('map')) this.map.press(input.gamepadFrame?.held.has('map') === true);
+    this.shareUse();
     if (this.controls.give(input, dt)) this.parkKeys();
     // The phone is up: a press is for nothing else.
     if (this.selfie) input.takeAnyPress();
@@ -152,6 +209,8 @@ export class ChildMenus {
   /** Takes a selfie of her, in her own half. False if anything has her or her part of the screen. */
   takeSelfie(): boolean {
     if (!this.selfieMayStart()) return false;
+    this.map.close();
+    this.shareUse();
     this.fetching = true;
     const { session } = this;
     const others = this.host.sessions.all;
@@ -172,6 +231,24 @@ export class ChildMenus {
 
   dispose(): void {
     this.selfie?.end();
+    this.mapGive?.();
+    this.map.dispose();
+  }
+
+  /** Her use button is her map's while her map has her controls, and nothing in the park is offered to her; the park's again when it has not. */
+  private shareUse(): void {
+    const { focused } = this.map;
+    if (focused && !this.mapGive) this.mapGive = this.session.screen.takeControls({ press: () => this.map.pickPointed(), second: () => this.map.turnOver() });
+    else if (!focused && this.mapGive) {
+      this.mapGive();
+      this.mapGive = null;
+    }
+  }
+
+  /** Her map is not to be had: something has her, or her part of the screen. */
+  private mapBlocked(): boolean {
+    const { session } = this;
+    return session.player.riding || session.wiping || session.unseen || session.screen.claim !== null || this.selfie !== null;
   }
 
   private selfieOver(): void {
@@ -192,7 +269,8 @@ export class ChildMenus {
       session.wiping ||
       session.unseen ||
       session.screen.claim ||
-      session.screen.controlsTaken ||
+      // A panel of hers, but not her map: that shuts for it.
+      (session.screen.controlsTaken && this.mapGive === null) ||
       (arrival && !arrival.finished)
     );
   }
@@ -200,6 +278,10 @@ export class ChildMenus {
   /** The park's own buttons, on a frame the park has her controls: the selfie and the pause. */
   private parkKeys(): void {
     const { input } = this.session;
+    if (this.map.isOpen && (input.justPressed('menu') || input.justPressed('cancel'))) {
+      this.map.close();
+      return;
+    }
     if (input.justPressed('photo') && this.takeSelfie()) return;
     // The real pause. Not from a ride's seat, whose way out that button is.
     if (input.justPressed('menu') && !this.session.player.riding && !this.session.screen.claim) realPause.toggle(this.session.index);

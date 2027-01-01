@@ -979,12 +979,12 @@ export class Game {
       },
       // While the map is open, pressing either half of the screen hands it the
       // controls. The closure only runs once play has started, as below.
-      onPress: (target) => this.parkMap.pressedOn(target),
+      onPress: (target) => (this.parkMap.pressedOn(target), this.menus?.pressedOn(target)),
       // The map's own pan and pinch are the map's: see `onPinch` above.
       // `parkMap` is built further down; the closure only runs once play has
       // started.
       // While the mouse looks round, it points at nothing.
-      ignores: (target) => this.parkMap.holds(target) || this.pressesIgnored(),
+      ignores: (target) => this.parkMap.holds(target) || this.menus?.holds(target) === true || this.pressesIgnored(),
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts

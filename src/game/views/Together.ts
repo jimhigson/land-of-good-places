@@ -134,7 +134,8 @@ export class Together {
     const spaceB = b.space;
     const claimed = a.camera.claimed;
     // A camera claimed for one child's own picture (a ride, a card of hers) is not the shared one either.
-    const apart = this.alwaysSplit || spaceA !== spaceB || claimed || a.screen.claim !== null || b.screen.claim !== null;
+    // Nor while either child has her map open: it is in her own half, divided again.
+    const apart = this.alwaysSplit || spaceA !== spaceB || claimed || a.screen.claim !== null || b.screen.claim !== null || views.mapOpen;
     this.measure(a, b);
     const fresh = this.mode === 'whole';
     if (fresh) {

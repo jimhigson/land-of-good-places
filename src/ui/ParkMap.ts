@@ -328,6 +328,14 @@ export interface ParkStand extends WayOut {
   readonly inside: LeavableBuilding | null;
 }
 
+/** A part of the page, CSS pixels from its top-left corner: where one child's map goes with two players ({@link ParkMap.inPane}). */
+export interface MapPane {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 /** Where a place name ended up on the canvas, so the next one can avoid it. */
 type LabelBox = MapBox;
 
@@ -629,6 +637,37 @@ export class ParkMap implements ControlOwner {
     return this.open;
   }
 
+  /** With two players: where on the page this child's map goes ({@link inPane}). */
+  private paneWhere: (() => MapPane | null) | null = null;
+  private paneAt = '';
+
+  /**
+   * **With two players, her map is in her own half** (Jim, 1 Jan 2027: *"If
+   * either player opens the map in split screen, it should split on the
+   * other axis too"*): not half the window beside the game, but the part of
+   * the page `where` gives, asked as the map opens and every frame it is
+   * open (`game/views/ViewLayout.ts` divides her half again). `#app` keeps
+   * the whole window (`style.css`, `[data-pane]`).
+   */
+  inPane(where: () => MapPane | null): void {
+    this.paneWhere = where;
+    this.root.dataset.pane = 'true';
+  }
+
+  /** Puts it where its pane is now. Written only when that changes. */
+  private layPane(): void {
+    const rect = this.paneWhere?.();
+    if (!rect) return;
+    const now = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+    if (now === this.paneAt) return;
+    this.paneAt = now;
+    const { style } = this.root;
+    style.left = `${rect.x}px`;
+    style.top = `${rect.y}px`;
+    style.width = `${rect.width}px`;
+    style.height = `${rect.height}px`;
+  }
+
   /** The map has the controls: the stick, the zoom and the buttons are its, not the game's. */
   get focused(): boolean {
     return this.open && this.mapHasControls;
@@ -760,6 +799,7 @@ export class ParkMap implements ControlOwner {
     this.root.dataset.open = 'true';
     this.focus(true);
     this.button.dataset.active = 'true';
+    this.layPane();
     // Opened inside a building, it stays open there — see `update`.
     this.lastInside = this.deps.whereInPark()?.inside ?? null;
     this.children.reset();
@@ -836,6 +876,7 @@ export class ParkMap implements ControlOwner {
       this.close();
       return;
     }
+    this.layPane();
     const at = this.deps.whereInPark();
     if (at) {
       const wentIn = at.inside !== null && at.inside !== this.lastInside;

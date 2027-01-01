@@ -37,6 +37,8 @@ export class ParkRender {
   private readonly host: RenderHost;
   /** A selfie's picture has only the middle of the screen, and it is black beside it ({@link drawBetweenBands}). */
   private banded = false;
+  /** {@link band} has laid the sky out for one view's selfie since the last {@link leave}. */
+  private skyBanded = false;
   /**
    * What each view of the last frame cost, in draw calls and triangles, by
    * its index: for `?perf=1`, whose probe is what stops the renderer
@@ -281,6 +283,9 @@ export class ParkRender {
    */
   private band(view: RenderView, between: { readonly wide: number; readonly tall: number } | null): void {
     const { host } = this;
+    // Nothing of the sky's is touched in a frame with no selfie in any half.
+    if (!between && !this.skyBanded) return;
+    this.skyBanded = true;
     host.sky.setPicture(between?.wide ?? 1, between?.tall ?? 1);
     if (!between || (between.wide >= 1 && between.tall >= 1)) return;
     const { renderer, height } = host.engine;
@@ -339,9 +344,12 @@ export class ParkRender {
     renderer.setViewport(0, 0, width, height);
     setPictureHeight(height);
     host.sky.setAspect(aspect);
-    // As a frame with one picture left it: player one's selfie's, or the whole of it.
-    const between = host.between();
-    host.sky.setPicture(between?.wide ?? 1, between?.tall ?? 1);
+    if (this.skyBanded) {
+      // As a frame with one picture left it: player one's selfie's, or the whole of it.
+      this.skyBanded = false;
+      const between = host.between();
+      host.sky.setPicture(between?.wide ?? 1, between?.tall ?? 1);
+    }
     this.pointSky(host.views.at(0));
   }
 
