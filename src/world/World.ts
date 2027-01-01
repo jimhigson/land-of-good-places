@@ -1454,7 +1454,7 @@ export class World implements GameSystem {
       this.snowballs.update(context.dt);
       this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
       this.weatherShow.updateAir(
-        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, context.playerPosition,
+        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, context.playerPosition, this.dayNight.timeOfDay,
       );
       this.stalls.update(context);
       this.facePaintStall.update(context);

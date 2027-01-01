@@ -1,5 +1,6 @@
 import { Color, ShaderChunk, ShaderLib, Vector4 } from 'three';
 import { emptyField, shared, teachBulbLight } from './bulbLightShader';
+import { teachAir } from './air';
 import { teachHallLight } from './hallLightShader';
 import { teachPhoneLight } from './phoneLightShader';
 import { PALETTE } from './palette';
@@ -319,6 +320,7 @@ function teachOneLight(): void {
 
 /** Everything the shaders know of lamps and of light. Once, before anything is drawn: the character screen is drawn before there is a park. */
 export function teachLight(): void {
+  teachAir();
   teachBulbLight();
   teachHallLight();
   teachPhoneLight();

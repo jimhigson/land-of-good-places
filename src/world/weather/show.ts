@@ -5,6 +5,7 @@ import type { Player } from '../../entities/Player';
 import { visiblePoints } from '../../art/style/measure';
 import { isOutdoors } from '../up';
 import { Mist } from './mist';
+import { air, OLD_MIST } from '../../core/air';
 import { Pollen } from './pollen';
 import { Parting } from './parting';
 import { Rain } from './rain';
@@ -155,12 +156,18 @@ export class WeatherShow {
   }
 
   /** The mist and the rays of sun; `space` is the sky's own (`DayNight`). True while there are any, so everything's distance is wanted however far off. */
-  updateAir(dt: number, elapsed: number, mix: Readonly<WeatherMix>, space: number, sun: Readonly<Vector3>, light: DirectionalLight, haze: Color, middle: Vector3): void {
+  updateAir(dt: number, elapsed: number, mix: Readonly<WeatherMix>, space: number, sun: Readonly<Vector3>, light: DirectionalLight, haze: Color, middle: Vector3, hour: number): void {
     const up = smoothstep(0.03, 0.2, sun.y);
     const here = 1 - Math.min(1, space * 2.5);
     const beams = up * (0.9 * mix.sun + 0.5 * mix.mist) * (1 - mix.rain) * (1 - 0.6 * mix.cloud);
-    this.mist.update(dt, elapsed, mix.mist * here, beams * here, sun, light, haze);
-    if (mix.mist > 0.003) this.parting.update(dt, this.mist, middle);
+    // A light wind, always.
+    air.x = 0.9 * elapsed;
+    air.y = 0.4 * elapsed;
+    // Some lies in the hollows round sunrise on any dry day.
+    const early = OLD_MIST ? 0 : 0.5 * smoothstep(0.19, 0.25, hour) * (1 - smoothstep(0.31, 0.37, hour)) * (1 - Math.max(mix.rain, mix.snow));
+    const lying = Math.max(mix.mist, early);
+    this.mist.update(dt, elapsed, lying * here, beams * here, sun, light, haze);
+    if (lying > 0.003) this.parting.update(dt, this.mist, middle);
   }
 
   get inTheAir(): boolean {

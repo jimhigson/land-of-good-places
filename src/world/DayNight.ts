@@ -24,6 +24,10 @@ import {
   FOG_NEAR,
   NIGHT_FOG_FAR,
   NIGHT_FOG_NEAR,
+  HAZE_FAR,
+  HAZE_NEAR,
+  NIGHT_HAZE_FAR,
+  NIGHT_HAZE_NEAR,
   SHADOW_AREA,
   VIEWMODEL_LAYER,
 } from '../core/constants';
@@ -35,6 +39,7 @@ import type { Sky } from './Sky';
 import { gameStore } from '../state';
 import { PLANET_CENTRE_WORLD_Y } from './geo';
 import { hazeForEye } from './heightFog';
+import { OLD_MIST } from '../core/air';
 import { horizonColour } from './horizonColour';
 import { SKY_KEYS, mixKeys, skyKeyAt, sunAt, type SkyKey } from './skyLook';
 import type { Weather, WeatherMix } from './weather/weather';
@@ -332,6 +337,8 @@ export class DayNight implements GameSystem {
   private fogBaseNear = FOG_NEAR;
   private fogBaseFar = FOG_FAR;
   private fogClimbWeight = 0;
+  /** How far the haze's steps reach in this weather, beside a clear day's 1. */
+  private fogReach = 1;
   /**
    * Scratch sun direction for {@link applyWakeSky}, kept deliberately separate
    * from {@link sunDirection} — see that method's own doc comment.
@@ -742,8 +749,13 @@ export class DayNight implements GameSystem {
     if (weight > 0) {
       const e = camera.matrixWorld.elements;
       const haze = hazeForEye(Math.hypot(e[12] as number, (e[13] as number) - PLANET_CENTRE_WORLD_Y, e[14] as number));
-      near += Math.max(0, haze.near - near) * weight;
-      far += Math.max(0, haze.far - far) * weight;
+      if (OLD_MIST) {
+        near += Math.max(0, haze.near - near) * weight;
+        far += Math.max(0, haze.far - far) * weight;
+      } else {
+        near += (haze.near - near) * weight;
+        far += (haze.near + (haze.far - haze.near) * this.fogReach - far) * weight;
+      }
     }
     fog.near = near;
     fog.far = far;
@@ -1058,12 +1070,12 @@ export class DayNight implements GameSystem {
       // first and then back out again would be a fight rather than a fade.
       // Climbing pushes fog past everything instead — see SPACE_FOG_NEAR.
       fog.near = lerp(
-        lerp(FOG_NEAR, NIGHT_FOG_NEAR, clockNight),
+        OLD_MIST ? lerp(FOG_NEAR, NIGHT_FOG_NEAR, clockNight) : lerp(HAZE_NEAR, NIGHT_HAZE_NEAR, clockNight),
         SPACE_FOG_NEAR,
         this.spaceFactorValue,
       );
       fog.far = lerp(
-        lerp(FOG_FAR, NIGHT_FOG_FAR, clockNight),
+        OLD_MIST ? lerp(FOG_FAR, NIGHT_FOG_FAR, clockNight) : lerp(HAZE_FAR, NIGHT_HAZE_FAR, clockNight),
         SPACE_FOG_FAR,
         this.spaceFactorValue,
       );
@@ -1071,11 +1083,17 @@ export class DayNight implements GameSystem {
       const { rain, mist: misty } = this.weather;
       this.haze.copy(fog.color);
       const byDay = (1 - clockNight) * (1 - this.spaceFactorValue);
-      fog.near -= (RAIN_HAZE.near * rain + MIST_HAZE.near * misty) * byDay;
-      fog.far -= (RAIN_HAZE.far * rain + MIST_HAZE.far * misty) * byDay;
+      if (OLD_MIST) {
+        fog.near -= (RAIN_HAZE.near * rain + MIST_HAZE.near * misty) * byDay;
+        fog.far -= (RAIN_HAZE.far * rain + MIST_HAZE.far * misty) * byDay;
+      } else {
+        const { sun, cloud, snow } = this.weather;
+        this.fogReach = lerp(1, 1 + 0.3 * sun - Math.max(0.15 * cloud, 0.4 * rain, 0.45 * snow, 0.55 * misty), byDay);
+        fog.far = fog.near + (fog.far - fog.near) * this.fogReach;
+      }
       // What a climbing camera may push it out to: all of it by day, none at
       // night — see `fitFogTo`.
-      this.noteFog(fog, 1 - clockNight);
+      this.noteFog(fog, OLD_MIST ? 1 - clockNight : byDay);
     }
   }
 
