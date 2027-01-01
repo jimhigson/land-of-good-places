@@ -1521,7 +1521,7 @@ export class Game {
       SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
       walksInPark(second, this.world, () => this.currentZones());
     }
-    this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice(), paused: () => gameStore.get().paused, goingIn: () => this.doorShot === 'in' });
+    this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice(), paused: () => gameStore.get().paused, goingIn: () => this.doorShot === 'in', setPaused: (paused) => gameStore.setPaused(paused), controls: this.screenControls });
     this.renderHost = {
       engine: this.engine,
       world: this.world,
@@ -4189,15 +4189,15 @@ export class Game {
     }
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
-      !onRide &&
+      (this.booths.each && this.miniGames.frozen) ||
+      (!onRide &&
       !this.selfie &&
       !this.panelIsOpen() &&
       !this.miniGames.active &&
       !this.dressUp &&
       !this.world.arcade.clawPlaying &&
       !this.world.planetarium.watching &&
-      !this.world.penguinHouse.feeding &&
-      this.world.stallView === null;
+      !this.world.penguinHouse.feeding && this.world.stallView === null);
     this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way
     // in — and the remote out of her hand to its corner then too.

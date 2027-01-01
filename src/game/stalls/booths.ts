@@ -23,6 +23,10 @@ export interface BoothsHost {
    * close shot): her host is not started until she is at it.
    */
   goingIn(): boolean;
+  /** The real pause put on, or taken off. */
+  setPaused(paused: boolean): void;
+  /** The page's pause button, for a mouse (`ui/ScreenControls.ts`). Absent in a test with no page. */
+  readonly controls?: { pauseInstead: (() => boolean) | null };
 }
 
 /**
@@ -59,7 +63,17 @@ export class Booths {
     stalls.forEveryone = (stallId) => this.each && !host.world.sellsARide(stallId) && stalls.stalls.some(({ definition }) => definition.id === stallId && definition.create !== undefined);
     stalls.playedBy = (stallId) => this.playedBy(stallId);
     // Player one's own host has her half from now on, not the whole screen.
-    if (this.each) host.first.place = this.placeOf(0);
+    if (!this.each) return;
+    host.first.place = this.placeOf(0);
+    // The page's pause button while player one is in a game of her own: the real pause, for both children.
+    // Left to press `menu` as it does in the park, it was her game's way out (`MiniGameHost.updateGame`).
+    if (host.controls) {
+      host.controls.pauseInstead = () => {
+        if (!host.first.active) return false;
+        host.setPaused(!host.paused());
+        return true;
+      };
+    }
   }
 
   /** Two players: each child's game is in her own half and the park goes on. */
@@ -96,6 +110,7 @@ export class Booths {
       store: () => session().store,
       buttons: () => session().screen.buttons,
       hint: () => session().hint,
+      paused: () => this.host.paused(),
       hands: () => ({
         keyboard: session().devices.keyboard,
         gamepad: session().devices.gamepad,
@@ -196,5 +211,6 @@ export class Booths {
     this.others.length = 0;
     for (const give of this.gives) give?.();
     this.gives.length = 0;
+    if (this.host.controls) this.host.controls.pauseInstead = null;
   }
 }

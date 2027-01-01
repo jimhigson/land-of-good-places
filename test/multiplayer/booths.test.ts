@@ -22,7 +22,9 @@ import type { Actor } from '../../src/world/players';
  * one's host given a half ("expected { size: [Function size], …(6) } to be
  * undefined") and her controls silenced for her game ("expected 1 to be +0");
  * a booth not player one's until her curtain closes ("but the booth is hers
- * already: expected null to be { index: +0, …(2) }").
+ * already: expected null to be { index: +0, …(2) }"); player one's game
+ * running on under the real pause ("her game stands still: expected 2 to be
+ * 1").
  */
 
 let Booths: typeof import('../../src/game/stalls/booths').Booths;
@@ -88,6 +90,9 @@ function rig(players: 1 | 2) {
   };
   /** Player one at a booth's door, on her way in (`Game.intoBooth`): set by the test as the game would. */
   const door = { goingIn: false };
+  /** The real pause, and the page's button for it. */
+  const pause = { on: false };
+  const button = { pauseInstead: null as (() => boolean) | null };
   const engine = { width: 1280, height: 720, aspect: 16 / 9, renderer: {}, onResize: () => () => undefined };
   const session = (index: number) => {
     const screen = new SessionScreen({ wipe: null, wiping: false });
@@ -114,10 +119,12 @@ function rig(players: 1 | 2) {
     views: { split: players === 2 },
     first,
     touch: false,
-    paused: () => false,
+    paused: () => pause.on,
     goingIn: () => door.goingIn,
+    setPaused: (on: boolean) => void (pause.on = on),
+    controls: button,
   } as unknown as BoothsHost;
-  return { booths: new Booths(host), first, all, actors, stalls, played, door };
+  return { booths: new Booths(host), first, all, actors, stalls, played, door, pause, button };
 }
 
 /** Frames until the curtain has closed and the game behind it has started, with the factory's promise let through. */
@@ -182,6 +189,37 @@ describe('with two players, a curtain game for each', () => {
     expect(all[0]!.screen.controlsTaken).toBe(true);
     expect(all[0]!.screen.ownShot).toBe(true);
     expect(all[1]!.screen.controlsTaken, 'the other child plays on').toBe(false);
+  });
+});
+
+describe('the real pause, with two players', () => {
+  it('the page\'s pause button pauses while player one is in a game, and her game stands still with the park', async () => {
+    const { booths, first, played, pause, button } = rig(2);
+    expect(button.pauseInstead?.(), 'in the park it is left to press menu, as ever').toBe(false);
+    first.open('waterFight');
+    await frames(() => (first.update(1 / 30), booths.holdFirst()), 3);
+    expect(first.phase).toBe('play');
+    let updates = 0;
+    (first as unknown as { game: MiniGame }).game.update = () => void (updates += 1);
+    first.update(1 / 30);
+    expect(updates).toBe(1);
+
+    expect(button.pauseInstead?.(), 'in her game the button is the pause itself, not her way out').toBe(true);
+    expect(pause.on).toBe(true);
+    first.update(1 / 30);
+    expect(updates, 'her game stands still').toBe(1);
+    expect(first.phase, 'and she is still in it').toBe('play');
+    expect(played.disposed).toBe(0);
+
+    expect(button.pauseInstead?.()).toBe(true);
+    expect(pause.on, 'pressed again: carry on').toBe(false);
+    first.update(1 / 30);
+    expect(updates).toBe(2);
+  });
+
+  it('with one player the button is only ever menu', () => {
+    const { button } = rig(1);
+    expect(button.pauseInstead).toBeNull();
   });
 });
 

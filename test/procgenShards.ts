@@ -89,6 +89,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // No park: milliseconds.
     'test/multiplayer/booths.test.ts',
     'test/multiplayer/hintWords.test.ts',
+    'test/multiplayer/paneMouse.test.ts',
     'test/multiplayer/stallsForEach.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',

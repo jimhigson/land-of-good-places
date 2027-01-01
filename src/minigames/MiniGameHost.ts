@@ -104,6 +104,8 @@ export interface HostPlace {
   hint(): 'keyboard' | 'gamepad' | 'none';
   /** Which of the machine's controls are hers, for a game that reads them itself. */
   hands(): PlayerHands;
+  /** The real pause is on: the only thing that stops both children, and her game with them. */
+  paused?(): boolean;
 }
 
 export class MiniGameHost {
@@ -282,6 +284,8 @@ export class MiniGameHost {
    * there is nothing left here that needs to know where the player is standing.
    */
   update(dt: number): void {
+    // Two players, and the real pause is on: her game stands still with the park and the other child.
+    if (this.place?.paused?.()) return;
     // Her half is not the window: it changes shape as the screen is shared out, with no resize to say so.
     if (this.place && this.phase !== 'idle') this.fit();
     switch (this.phase) {
