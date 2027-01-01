@@ -216,6 +216,18 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   on her side, player two's on hers. Colours from the one owner
   (`playerColours.ts`, `mp/s1-halves`). To do once halves and together are
   merged (the line must also grow and shrink with the join/split change).
+- QUEUED for after the current split work (Jim, 1 Jan): **an angled
+  split**, the line perpendicular to the direction between the two
+  players, turning as they move. His words: "it would be a split
+  perpendicular to the direction between the players. Let's keep this for
+  after the current split work is done. Each split I think is guaranteed
+  still to have at least one corner a hud can be put in, in one of the
+  corners of the display". Plan: draw each view over its region's bounding
+  rectangle under a stencil mask; the ink, rainbow and mist passes respect
+  the mask; pointer ownership by point-in-region; each camera centres her
+  in her region; each child's HUD sits in a display corner her region
+  holds. Measure the frame cost (estimate, unmeasured: a few to 15%).
+  Builds on `mp/s1-together`'s animated line and shared camera.
 - [ ] In flight, one workflow: a seam commit (`mp/s1-seam`), then
   `mp/s1-views` (each half draws and lights its own child's space),
   `mp/s1-doors` then `mp/s1-doors-big` (doors open for the second child),
