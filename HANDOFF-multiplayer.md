@@ -125,8 +125,24 @@ the repo.
   `vitest run test/input test/store test/multiplayer test/ui` (47 files, 432
   tests) pass on the merge. Each track's own notes are in
   `HANDOFF-mp-w1-*.md`. Every branch is pushed.
-- [ ] `mp/remove-next-day` (`ada9f59`, pushed): built, its review was still
-  running when this was written. Merge it once the review clears.
+- [ ] `mp/remove-next-day` (`ada9f59`, pushed): built, NOT reviewed and NOT
+  merged. Its review was stopped unfinished in the cloud (it was waiting on
+  `check:hotel`, which never finished there) and reached no verdict. Review
+  it on real hardware, then merge. The engineer's own report:
+  - `package.json` has no diff: 393 script names and the same 190 `check`
+    steps before and after (parsed).
+  - `check:exits` exits 1 on the branch and on its base `94b2ae5` with the
+    same four Penguin House ice-chair problems ("1 of her line still riding
+    after she got off"). Not from this change, not investigated.
+  - `check:hotel` has no verdict: it did not finish in 25 minutes there.
+    Run it.
+  - Cover that went with `check:exits` clause 5 and is not replaced: her
+    pets getting up and following her to the suite door after waking, and a
+    pet called back from a pets'-wardrobe errand when she walks off.
+  - Also removed as having no caller anywhere: `Shopping.closeAll`,
+    `FacePaintStall.closeUi`, `MiniGameHost.abandon`, and the `asleep`
+    argument of `Parade.sendPetToBed`. Kept, because checks and tests call
+    them: `Player.letGo`, every building's `releasePlayer`.
 - [ ] Not yet looked at running after the merge: single player at
   `/spawn?pos=0,0` and two views at `/spawn?pos=0,0&views=2`. Nobody has
   judged anything by eye or measured a frame time: the container draws in
