@@ -209,6 +209,13 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   link (player one far, and beside the fountain) and in a real game after
   the bus: she reached the wall (5.08 m from the centre) every time. Not
   tried: a saved character with pets; a controller; the built preview.
+- Jim, 1 Jan: "since each player (p1,p2) has a unique colour, the
+  split-screen should show a line between them, drawn in two bands, with
+  the player's colours on each side of the band, as two parallel, adjacent
+  lines". So the divider is two stripes side by side: player one's colour
+  on her side, player two's on hers. Colours from the one owner
+  (`playerColours.ts`, `mp/s1-halves`). To do once halves and together are
+  merged (the line must also grow and shrink with the join/split change).
 - [ ] In flight, one workflow: a seam commit (`mp/s1-seam`), then
   `mp/s1-views` (each half draws and lights its own child's space),
   `mp/s1-doors` then `mp/s1-doors-big` (doors open for the second child),
