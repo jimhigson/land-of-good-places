@@ -96,7 +96,7 @@ for (const { run, s, x, z, outX, outZ } of along(23.1, 1.6)) {
   const [px, pz] = [x + outX * KERB_WIDTH * 0.45, z + outZ * KERB_WIDTH * 0.45];
   if (last.distanceTo(new Vector3(px, 0, pz)) > 8) {
     last = new Vector3(px, 0, pz);
-    for (let i = 0; i < 80; i += 1) near.update(last);
+    for (let i = 0; i < 80; i += 1) near.update(last, 100);
     near.group.updateWorldMatrix(true, true);
     worstTris = Math.max(worstTris, near.group.children.reduce((sum, mesh) => sum + (mesh as Mesh).geometry.index!.count / 3, 0));
   }

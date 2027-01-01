@@ -18,8 +18,8 @@ const SQUARE = 12;
 const NEAR = 28;
 /** …and further than this, they are let go of. */
 const FAR = 36;
-/** A stone shorter than this on the page, in its pixels, is not told from the next: the smooth bar is drawn alone (`kerbStones.ts`). */
-const STONE_PX = 21;
+/** A stone shorter than this on the page, in its pixels, is as good as a picture of one: the smooth bar is drawn alone (`kerbStones.ts`). */
+const STONE_PX = 27;
 
 interface Shape {
   readonly at: Float32Array;

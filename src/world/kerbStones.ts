@@ -1,11 +1,11 @@
-import { BufferAttribute, BufferGeometry, Color, Mesh, type MeshToonMaterial } from 'three';
-import { toonMaterial } from '../art/style/materials';
+import { BufferAttribute, BufferGeometry, Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, RepeatWrapping, SRGBColorSpace, type MeshToonMaterial } from 'three';
+import { markShared, toonMaterial } from '../art/style/materials';
 import { PATH_SURFACE_LIFT } from '../core/constants';
 import { smoothstep } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
 import { NOT_IN_SHADOW_MAP } from '../core/detail';
 import type { KerbPoint, KerbRun } from './kerbLine';
-import { KERB_STONE, KERB_TOP, KERB_WIDTH } from './kerbSize';
+import { KERB_GAP, KERB_STONE, KERB_TOP, KERB_WIDTH } from './kerbSize';
 import { linedPath } from './pathSurface';
 import { terrainHeight } from './terrain';
 
@@ -14,7 +14,7 @@ import { terrainHeight } from './terrain';
  * Jim, 31 Dec 2026: *"let's make these modelled in-world and solid, and raised
  * for real, not just drawn as raised"*. Three things from the one line:
  *
- * - {@link kerbStrip}: the whole park's kerb as one long plain bar.
+ * - {@link kerbStrip}: the whole park's kerb as one long smooth bar, with a picture of the stones on it.
  *   It is all there is of it far away, and what fills the joints between the stones close to;
  * - the modelled stones round her (`kerbNear.ts`), bent along the same line, a
  *   little prouder than the bar on every side;
@@ -39,17 +39,34 @@ export interface KerbStone {
   readonly number: number;
 }
 
+/** A run from one corner to the next: how many stones cover it, and what the first is counted as. One too short for a stone counts as one. */
+function* stretches(run: KerbRun): Iterable<{ readonly from: number; readonly to: number; readonly count: number; readonly first: number }> {
+  let from = 0;
+  let first = 0;
+  for (const to of [...run.points.filter((p) => p.corner).map((p) => p.along), run.long]) {
+    const count = Math.round((to - from) / KERB_STONE);
+    yield { from, to, count, first };
+    first += Math.max(1, count);
+    from = to;
+  }
+}
+
 /** A run cut into stones, with a joint at every corner. */
 export function stonesOf(run: KerbRun): KerbStone[] {
   const stones: KerbStone[] = [];
-  let from = 0;
-  for (const to of [...run.points.filter((p) => p.corner).map((p) => p.along), run.long]) {
-    const count = Math.round((to - from) / KERB_STONE);
-    if (count < 1) continue;
-    for (let i = 0; i < count; i += 1) stones.push({ run, from: from + ((to - from) * i) / count, to: from + ((to - from) * (i + 1)) / count, number: stones.length });
-    from = to;
-  }
+  for (const { from, to, count, first } of stretches(run))
+    for (let i = 0; i < count; i += 1) stones.push({ run, from: from + ((to - from) * i) / count, to: from + ((to - from) * (i + 1)) / count, number: first + i });
   return stones;
+}
+
+/** Which stone is `along` a run, and how far along it: 2.5 is half way along the third. */
+function stoneAt(run: KerbRun, along: number): number {
+  let at = 0;
+  for (const { from, to, count, first } of stretches(run)) {
+    if (along < from) break;
+    at = first + Math.max(1, count) * Math.min(1, (along - from) / Math.max(to - from, 1e-6));
+  }
+  return at;
 }
 
 /** How high the kerb stands over the lawn, `along` a run. */
@@ -78,11 +95,8 @@ const SANDY = [0, 0.55, 0.2, 0.8] as const;
 export const STONE_SHADES: readonly Color[] = SANDY.map((sand) => shade(sand));
 /** The sides of a joint. */
 export const JOINT_SHADE = shade(1, PALETTE.pathSandDark);
-/** The bar's: the stones' mean, so the kerb far away and near are one colour. */
-const BAR_SHADE = shade(SANDY.reduce<number>((sum, sand) => sum + sand, 0) / SANDY.length);
-
 let material: MeshToonMaterial | null = null;
-/** What the bar and the stones are both made of. No picture on it: a joint is a real gap, and nothing thin is painted to flicker far away. */
+/** What the stones are made of. No picture on it: a joint is a real gap. */
 export function kerbStoneMaterial(): MeshToonMaterial {
   if (!material) {
     material = linedPath(toonMaterial(0xffffff));
@@ -90,6 +104,40 @@ export function kerbStoneMaterial(): MeshToonMaterial {
   }
   return material;
 }
+
+/** Pixels along one brick in {@link brickRow}. */
+const BRICK_PIXELS = 32;
+
+/**
+ * The bar's only picture, used over and over along it (Jim, 1 Jan 2027: *"just one texture with a few bricks and
+ * manipulating the uv cords to cause repetition"*): a brick of each of {@link STONE_SHADES}, in the order the stones are
+ * laid, so each is where its stone is when she comes near. Far off it is smaller and smaller, and at last their mean.
+ */
+function brickRow(): DataTexture {
+  const wide = STONE_SHADES.length * BRICK_PIXELS;
+  const data = new Uint8Array(wide * 4);
+  const joint = (KERB_GAP / KERB_STONE / 2) * BRICK_PIXELS;
+  const colour = new Color();
+  for (let x = 0; x < wide; x += 1) {
+    const in_ = (x % BRICK_PIXELS) + 0.5;
+    // As much of the joint as falls on this pixel.
+    const gap = Math.max(0, Math.min(1, joint - Math.min(in_, BRICK_PIXELS - in_) + 0.5));
+    const hex = colour.copy(STONE_SHADES[Math.floor(x / BRICK_PIXELS)]!).lerp(JOINT_SHADE, gap).getHex();
+    data.set([(hex >> 16) & 255, (hex >> 8) & 255, hex & 255, 255], x * 4);
+  }
+  const texture = new DataTexture(data, wide, 1);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = RepeatWrapping;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = 8;
+  texture.needsUpdate = true;
+  return markShared(texture);
+}
+
+let barMaterial: MeshToonMaterial | null = null;
+const kerbBarMaterial = (): MeshToonMaterial => (barMaterial ??= linedPath(toonMaterial(0xffffff, { map: brickRow() })));
 
 /** Corners across the kerb: how far out, as a share of its width, and how far up. */
 type Section = readonly (readonly [out: number, up: number])[];
@@ -138,6 +186,8 @@ function onTheGround(run: KerbRun, stations: readonly number[]): number[] {
 function swept(runs: readonly KerbRun[], sectionAt: (run: KerbRun, along: number) => Section, faced: boolean): BufferGeometry {
   const positions: number[] = [];
   const index: number[] = [];
+  /** Along {@link brickRow}, in turns of it. */
+  const bricks: number[] = [];
   for (const run of runs) {
     // The points, and where the height eases: straight between any two.
     const eases = run.closed ? [] : [0.2, 0.4, EASES_OVER].flatMap((s) => [s, run.long - s]);
@@ -150,9 +200,11 @@ function swept(runs: readonly KerbRun[], sectionAt: (run: KerbRun, along: number
       const here = positions.length / 3;
       const row = faced ? section.flatMap((corner, i) => (i === 0 || i === section.length - 1 ? [corner] : [corner, corner])) : section;
       corners = row.length;
+      const brick = faced ? stoneAt(run, along) / STONE_SHADES.length : 0;
       for (const [out, up] of row) {
         const [px, pz] = [x + outX * out, z + outZ * out];
         positions.push(px, terrainHeight(px, pz) + up, pz);
+        bricks.push(brick, 0.5);
       }
       if (before >= 0) {
         for (let i = 0; i + 1 < corners; i += faced ? 2 : 1) {
@@ -165,7 +217,9 @@ function swept(runs: readonly KerbRun[], sectionAt: (run: KerbRun, along: number
         const end = positions.length / 3;
         for (const i of [0, 1, 3, 5]) {
           positions.push(...positions.slice((here + i) * 3, (here + i) * 3 + 3));
-          }
+          // In the middle of its last brick, not on the joint.
+          bricks.push(brick + (before < 0 ? 0.5 : -0.5) / STONE_SHADES.length, 0.5);
+        }
         index.push(...(before < 0 ? [end, end + 1, end + 2, end, end + 2, end + 3] : [end, end + 2, end + 1, end, end + 3, end + 2]));
       }
       before = here;
@@ -173,6 +227,7 @@ function swept(runs: readonly KerbRun[], sectionAt: (run: KerbRun, along: number
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  if (faced) geometry.setAttribute('uv', new BufferAttribute(new Float32Array(bricks), 2));
   geometry.setIndex(index);
   return geometry;
 }
@@ -187,10 +242,7 @@ export function kerbStrip(runs: readonly KerbRun[]): Mesh<BufferGeometry, MeshTo
     return [[-foot / KERB_WIDTH, LEDGE], [0.006 / KERB_WIDTH, LEDGE], [2 * inside, top], [1 - 2 * inside, top], [1 - inside, -0.06]];
   }, true);
   geometry.computeVertexNormals();
-  const colour = new Float32Array(geometry.getAttribute('position').count * 3);
-  for (let i = 0; i < colour.length; i += 3) BAR_SHADE.toArray(colour, i);
-  geometry.setAttribute('color', new BufferAttribute(colour, 3));
-  const mesh = new Mesh(geometry, kerbStoneMaterial());
+  const mesh = new Mesh(geometry, kerbBarMaterial());
   mesh.name = 'kerb-strip';
   mesh.receiveShadow = true;
   mesh.userData[NOT_IN_SHADOW_MAP] = true;
