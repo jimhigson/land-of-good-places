@@ -76,7 +76,7 @@ const STAR_HEIGHT = 2.5;
 const STAR_SIZE = 0.62;
 
 /** How much of the marker's own strength its ring and middle have as a preview of a click. */
-const PREVIEW_FAINT = 0.5;
+const PREVIEW_FAINT = 0.7;
 
 export class TapMarker {
   readonly root = new Group();

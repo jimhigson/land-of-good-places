@@ -24,7 +24,7 @@ commit. No pull request: the integrator merges it.
   `data-click` only on a change.
 - `src/game/pointer/HoverIntent.ts`: the frame's side. Resolves for where the
   mouse is, shows the cursor and the preview spot (`TapMarker(true)`: the
-  ring and its middle at half strength, no beam, star or sweets).
+  ring and its middle at 0.7 of their strength, no beam, star or sweets).
 - `src/game/pointer/pointerViews.ts`: `viewAt`/`viewOf` from
   `GameViews.layout`. **Wired only under `?views=2`** (see below).
 - Split into question and doing, behaviour unchanged: `Selection.zoneClicked`
