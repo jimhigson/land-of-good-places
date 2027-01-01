@@ -114,6 +114,12 @@ the repo.
 - "if hovering on a door, show a door mouse cursor with an arrow pointing
   into the door etc"
 
+- "on character selection screen it needs to be more obvious who is
+  selecting, show 'player 1' or 'player 2' on the selected rectangles, and
+  also on the mouse pointer. We should never use the standard browser
+  pointers, but stylised ones with often showing extra info drawn in our
+  standard art style"
+
 So: the cursor says what a click will do (walk, go in a door, and the other
 things a click can do), the walk spot is marked under the cursor before the
 click, and the other child's half shows "no action". Single player gets the
