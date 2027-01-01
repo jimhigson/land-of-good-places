@@ -720,7 +720,9 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     const k = ways.findIndex((n, i) => n === 1 && i >= costing.mayEnd);
     if (k < 0) break;
     const at = knots[k]!.at;
-    const without = links.filter((l) => l.a !== k && l.b !== k);
+    const mine = links.find((l) => l.a === k || l.b === k)!;
+    const next = mine.a === k ? mine.b : mine.a;
+    const without = links.filter((l) => l !== mine);
     const nets: Net[] = [{ knots, links: without }];
     for (const l of without) {
       if (costing.isCrossing(l.a, l.b)) continue;
@@ -730,7 +732,10 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
       const t = Math.max(0, Math.min(1, ((at[0] - p[0]) * (q[0] - p[0]) + (at[1] - p[1]) * (q[1] - p[1])) / (long * long)));
       const foot: Spot = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
       if (far(foot, at) > DEAD_END_JOINS || !costing.room(at, foot)) continue;
-      if (t * long < 0.5 || (1 - t) * long < 0.5) nets.push({ knots, links: [...links, { a: k, b: t < 0.5 ? l.a : l.b, old: false }] });
+      const end = t * long < 0.5 ? l.a : (1 - t) * long < 0.5 ? l.b : -1;
+      // Back to where it came from is no way on.
+      if (end === next) continue;
+      if (end >= 0) nets.push({ knots, links: [...links, { a: k, b: end, old: false }] });
       else nets.push({ knots: [...knots, { at: foot, stays: false }], links: [...links.filter((m) => m !== l), { a: l.a, b: knots.length, old: l.old }, { a: knots.length, b: l.b, old: l.old }, { a: k, b: knots.length, old: false }] });
     }
     now = nets.map((net) => costing.score(neat(net, F))).reduce((a, b) => (b.rank < a.rank ? b : a));

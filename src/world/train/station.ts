@@ -22,14 +22,15 @@ import type { InteractZone } from '../interact';
 import { DrawnPlate } from '../drawnPlate';
 import type { TrainRoute } from './route';
 import { PLATFORM_LENGTH } from './clearance';
+import { PLATFORM_OFFSET } from './plan';
 
 /**
  * A little station: a platform, a stripy canopy, lamps, a bench, and its
  * badge up on the canopy (`art/models/stationSign.ts`).
  *
- * Two of them, at opposite ends of the loop. They sit on the *inside* of the
- * track — the side the park is on — so a child walks up to one from the park
- * rather than from the boundary wall.
+ * Two stations, at opposite ends of the loop, each with a platform on both
+ * sides of the track (Jim, 1 January 2027), so a child walks up to one from
+ * wherever she is. The badge stands on the one nearer the middle of the park.
  *
  * Everything here is solid as drawn: she walks up onto the platform, sits on
  * the bench and bumps the canopy posts, and a jump meets the roof.
@@ -56,9 +57,6 @@ const PLATFORM_WIDTH = 2.6;
  * definitions of one thing kept in step by hand.
  */
 const STRIPE_WIDTH = 0.3;
-
-/** Centre of the platform, out from the track centre line. */
-const PLATFORM_OFFSET = 2.15;
 
 const BENCH_LENGTH = 2.0;
 const BENCH_ALONG = -1.4;
@@ -151,6 +149,8 @@ const CANOPY_LENGTH = 3.4;
 const CANOPY_CENTRE = -1.4;
 
 export interface StationOptions {
+  /** The platform across the track from the one on the park's side. */
+  readonly far: boolean;
   readonly index: number;
   readonly name: string;
   readonly accent: number;
@@ -158,7 +158,56 @@ export interface StationOptions {
   readonly distance: number;
 }
 
+/** **A station: one stop, and a platform either side of the track.** What is asked of its stand is answered by the platform on the park's side. */
 export class Station {
+  readonly group = new Group();
+  readonly name: string;
+  readonly index: number;
+  /** Distance along the route the train stops at. */
+  readonly distance: number;
+  /** The park's side first. */
+  readonly platforms: readonly [Platform, Platform];
+  readonly lamps: readonly MeshToonMaterial[];
+  /** The badge, on the canopy of the park's side ({@link Platform.sign}). */
+  readonly sign: Object3D;
+
+  constructor(options: Omit<StationOptions, 'far'>, route: TrainRoute, physics: Physics) {
+    this.name = options.name;
+    this.index = options.index;
+    this.distance = options.distance;
+    this.platforms = [new Platform({ ...options, far: false }, route, physics), new Platform({ ...options, far: true }, route, physics)];
+    this.lamps = this.platforms.flatMap(({ lamps }) => lamps);
+    this.sign = this.platforms[0].sign!;
+    for (const platform of this.platforms) this.group.add(platform.group);
+  }
+
+  get standX(): number { return this.platforms[0].standX; }
+  get standZ(): number { return this.platforms[0].standZ; }
+  get surfaceY(): number { return this.platforms[0].surfaceY; }
+
+  /** World `y` of the drawn top of whichever deck is in this column, or nearer it. */
+  surfaceYAt(x: number, z: number): number {
+    return this.platformNear(x, z).surfaceYAt(x, z);
+  }
+
+  /** Is either deck's drawn top over this world column? */
+  covers(x: number, z: number): boolean {
+    return this.platforms.some((platform) => platform.covers(x, z));
+  }
+
+  /** The platform on this side of the track. */
+  platformNear(x: number, z: number): Platform {
+    const [a, b] = this.platforms;
+    return Math.hypot(a.standX - x, a.standZ - z) <= Math.hypot(b.standX - x, b.standZ - z) ? a : b;
+  }
+}
+
+export class Platform {
+  /** Which side of the track it is on, going the train's way: 1 is the right. */
+  readonly side: 1 | -1;
+  /** The way she faces set down here: off the platform, with the track behind her. */
+  readonly facing: number;
+  private readonly far: boolean;
   readonly group = new Group();
   readonly name: string;
   readonly index: number;
@@ -200,9 +249,10 @@ export class Station {
   /**
    * **The station's badge on its canopy**, posts and all — what `Game` fades
    * out of her way when it stands between her and the camera, as the big
-   * buildings do (`world/buildingOccluder.ts`): at seven metres up it can.
+   * buildings do (`world/buildingOccluder.ts`): at seven metres up it can. One
+   * to a station, on the park's side; `null` on the other.
    */
-  readonly sign: Object3D;
+  readonly sign: Object3D | null;
 
   private readonly cosYaw: number;
   private readonly sinYaw: number;
@@ -222,12 +272,13 @@ export class Station {
     this.index = options.index;
     this.name = options.name;
     this.distance = options.distance;
+    this.far = options.far;
 
     const centre = route.pointAt(options.distance, new Vector3());
     const tangent = route.tangentAt(options.distance, new Vector3());
 
-    // The platform goes on whichever side of the track faces the middle of the
-    // park, so a child walks up to it from the park rather than from the wall.
+    // The first platform goes on whichever side of the track faces the middle
+    // of the park, and the far one on the other.
     //
     // Local +X of the station group maps to world (cos yaw, -sin yaw), which is
     // (tangent.z, -tangent.x): the track's right-hand side. `trackSide` is the
@@ -238,7 +289,9 @@ export class Station {
     // Park to the right of the track means the platform goes right, which puts
     // the rails away to its left — hence the flip.
     const parkIsRight = rightX * -centre.x + rightZ * -centre.z >= 0;
-    const trackSide = parkIsRight ? -1 : 1;
+    const trackSide = parkIsRight !== options.far ? -1 : 1;
+    this.side = trackSide === -1 ? 1 : -1;
+    this.facing = Math.atan2(rightX * this.side, rightZ * this.side);
 
     this.standX = centre.x - rightX * trackSide * PLATFORM_OFFSET;
     this.standZ = centre.z - rightZ * trackSide * PLATFORM_OFFSET;
@@ -253,7 +306,7 @@ export class Station {
     this.waitX = wait.x;
     this.waitZ = wait.z;
 
-    this.group.name = `train-station-${options.index}`;
+    this.group.name = `train-station-${options.index}${options.far ? '-far' : ''}`;
     this.group.position.set(this.standX, ground, this.standZ);
     this.group.rotation.y = yaw;
     // The whole station is one group standing on one ground point, so leaning
@@ -295,7 +348,7 @@ export class Station {
    */
   interactZone(): Omit<InteractZone, 'actions'> {
     return {
-      id: `train-station-${this.index}`,
+      id: `train-station-${this.index}${this.far ? '-far' : ''}`,
       label: this.name,
       x: this.standX,
       y: this.surfaceY,
@@ -322,7 +375,7 @@ export class Station {
   // ---------------------------------------------------------------- internals
 
   /** `trackSide` is the local X direction the rails lie in; `yaw` is the group's own. Returns the sign. */
-  private build(options: StationOptions, trackSide: number, yaw: number, physics: Physics): Object3D {
+  private build(options: StationOptions, trackSide: number, yaw: number, physics: Physics): Object3D | null {
     const deckMaterial = toonMaterial(ART.cream);
     const edgeMaterial = toonMaterial(options.accent);
     const postMaterial = toonMaterial(PALETTE.wood);
@@ -420,14 +473,16 @@ export class Station {
     // frame that is the camera's yaw less the group's. Its posts sink half the
     // roof's thickness from its top at the middle, so they stay inside the
     // slab across the roof's tilt — 0.03 m either way at the posts' 0.55 m.
-    const sign = createStationSign(options.name, options.accent, ROOF_THICKNESS / 2);
-    sign.root.position.set(trackSide * ROOF_OFFSET, PLATFORM_HEIGHT + CANOPY_HEIGHT + ROOF_THICKNESS / 2, CANOPY_CENTRE);
-    sign.root.rotation.y = CAMERA_FACING_YAW - yaw;
-    // A handle, so the browser's static passes leave it live and whole
-    // (`world/staticBatch.ts`): it fades as itself, never as part of a batch.
-    sign.root.userData.fadesOutOfHerWay = true;
-    this.group.add(sign.root);
-    for (const part of sign.solids) physics.solid(part.drawn, part.shape, part.what);
+    const sign = options.far ? null : createStationSign(options.name, options.accent, ROOF_THICKNESS / 2);
+    if (sign) {
+      sign.root.position.set(trackSide * ROOF_OFFSET, PLATFORM_HEIGHT + CANOPY_HEIGHT + ROOF_THICKNESS / 2, CANOPY_CENTRE);
+      sign.root.rotation.y = CAMERA_FACING_YAW - yaw;
+      // A handle, so the browser's static passes leave it live and whole
+      // (`world/staticBatch.ts`): it fades as itself, never as part of a batch.
+      sign.root.userData.fadesOutOfHerWay = true;
+      this.group.add(sign.root);
+      for (const part of sign.solids) physics.solid(part.drawn, part.shape, part.what);
+    }
 
     // Scalloped valance along the front — the one detail that turns a slab of
     // roof into a seaside station.
@@ -483,6 +538,6 @@ export class Station {
       this.group.add(lamp);
       this.lamps.push(lampMaterial);
     }
-    return sign.root;
+    return sign?.root ?? null;
   }
 }

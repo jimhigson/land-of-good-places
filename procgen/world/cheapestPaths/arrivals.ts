@@ -15,7 +15,7 @@ import { GATE_CORRIDOR_START_Z, PLAZA, type PathEdge, type PathNode } from '../.
 import { RAIL_RACE_PLAN } from '../../../src/world/railRace/plan';
 import { SLIDE_PLAN } from '../../../src/world/slide/plan';
 import { BOOTH_PATH_WIDTH, BOOTH_RIDES, boothApproach, hasTicketBooth } from '../../../src/world/ticketBooth/spots';
-import { TRAIN_PLAN } from '../../../src/world/train/plan';
+import { TRAIN_PLAN, platformsOf } from '../../../src/world/train/plan';
 import { edgeDistanceAlong } from '../parkLayout';
 import { PATH_WIDTH } from './ground';
 import type { Lawn } from './lawns';
@@ -89,8 +89,8 @@ export function arrivals(lawns: readonly Lawn[]): Arrivals {
     const [outX, outZ] = plot ? entranceFacing(plot) : [Math.sin(facing), Math.cos(facing)];
     reach(id, 'stall', [x, z], [[x + outX * DOORMAT_LEAD, z + outZ * DOORMAT_LEAD], [x, z]], PATH_WIDTH);
   }
-  for (const { index, standX, standZ, approachX, approachZ, leadX, leadZ } of TRAIN_PLAN.stations) {
-    reach(`station-${index}`, 'station', [standX, standZ], [[leadX, leadZ], [approachX, approachZ], [standX, standZ]], PATH_WIDTH);
+  for (const { id, standX, standZ, approachX, approachZ, leadX, leadZ } of TRAIN_PLAN.stations.flatMap(platformsOf)) {
+    reach(id, 'station', [standX, standZ], [[leadX, leadZ], [approachX, approachZ], [standX, standZ]], PATH_WIDTH);
   }
   // Where a ride puts her down is somewhere to walk away from.
   for (const { name, exitX, exitZ } of [COASTER_PLANS.cruiser, RAIL_RACE_PLAN, SLIDE_PLAN]) reach(`exit-${name}`, 'exit', [exitX, exitZ], [[exitX, exitZ]], EXIT_SPUR_WIDTH);

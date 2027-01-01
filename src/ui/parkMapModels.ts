@@ -124,7 +124,7 @@ export function mapModelOf(world: World, feature: MapFeature): MapModel | null {
       return live(world.fountain.group);
     case 'station': {
       const station = world.train.stations.find((each) => `station:${each.name}` === feature.id);
-      return station ? { root: station.group, view: squareToPlatform(station.group), dispose: keep } : null;
+      return station ? { root: station.group, view: squareToPlatform(station.platforms[0].group), dispose: keep } : null;
     }
     case 'gate':
       return live(world.entrance.group.getObjectByName('park-gate-arch'));

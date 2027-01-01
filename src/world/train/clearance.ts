@@ -234,8 +234,8 @@ export const FENCE_SEAM_MARGIN = 0.18;
 
 /**
  * Half-length of a station's open fence gap along the loop — the stretch
- * `fence.ts` leaves unfenced on the platform side and seals on the far
- * side (`stationRun`). Lives here, in the leaf module, so seed-sensitive
+ * `fence.ts` leaves unfenced on both sides, for a platform on each, closing
+ * the track between them to routes (`stationRun`). Lives here, in the leaf module, so seed-sensitive
  * test files can read it without a static import that reaches
  * `parkManifest` (fence.ts pulls `route.ts`, which does) — the same
  * reasoning as every other constant in this file.
@@ -251,6 +251,9 @@ export const STATION_GAP = 6.5;
  * `station.ts` reads it from here, so there is still one definition.
  */
 export const PLATFORM_LENGTH = 7.2;
+
+/** Half the way from one platform's edge to the other's over the track, less a hand's breadth, metres: closed to routes, and to paving. */
+export const BETWEEN_PLATFORMS = 0.8;
 
 /**
  * **How far apart along the loop two stations stand at least**, as a share of

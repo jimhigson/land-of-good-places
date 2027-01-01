@@ -178,8 +178,8 @@ function buildGraph(): PoiGraph {
 // spot is the stop itself — as the walk's target was before — and a stop
 // without one would never be arrived at: a `NaN` target, and no trip ever.
 const STOPS: readonly TrainStop[] = [
-  { index: 0, name: 'Bluebell Halt', x: -26, z: 4, waitX: -26, waitZ: 4, waits: [{ x: -26, z: 4 }, { x: -26, z: 6 }] },
-  { index: 1, name: 'Sunny Side', x: 26, z: -4, waitX: 26, waitZ: -4, waits: [{ x: 26, z: -4 }, { x: 26, z: -6 }] },
+  { index: 0, station: 0, name: 'Bluebell Halt', x: -26, z: 4, waitX: -26, waitZ: 4, waits: [{ x: -26, z: 4 }, { x: -26, z: 6 }] },
+  { index: 1, station: 1, name: 'Sunny Side', x: 26, z: -4, waitX: 26, waitZ: -4, waits: [{ x: 26, z: -4 }, { x: 26, z: -6 }] },
 ];
 
 /** Trundles between the two stops on a fixed clock, with four seats, and two places to wait at each stop. */

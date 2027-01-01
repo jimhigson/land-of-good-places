@@ -2779,20 +2779,17 @@ const noDrawnPavingInTheRailCorridor: Invariant = (facts) => {
   let platform = 0;
   // A station's platform is the one stretch inside the fence line a child
   // stands on: the fence leaves {@link STATION_GAP} open either side of the
-  // platform's centre, on the platform's own side (`fence.ts`'s `stationRun`),
-  // and the paths arrive there. Its far side stays sealed, and is judged.
+  // platform's centre, on both sides of the track, with a platform on each
+  // (`fence.ts`'s `stationRun`), and the paths arrive there.
   const route = facts.world.train.route;
   const railPoint = new Vector3();
-  const stationPoint = new Vector3();
   const onAPlatform = (x: number, z: number): boolean => {
     const along = route.distanceNear(x, z);
     route.flatPointAt(along, railPoint);
     for (const station of facts.world.train.stations) {
       const gap = Math.abs(((along - station.distance + route.length * 1.5) % route.length) - route.length / 2);
-      if (gap > STATION_GAP) continue;
-      route.flatPointAt(station.distance, stationPoint);
-      const side = (x - railPoint.x) * (station.standX - stationPoint.x) + (z - railPoint.z) * (station.standZ - stationPoint.z);
-      if (side > 0) return true;
+      // Up to either platform, and never over the rails between them.
+      if (gap <= STATION_GAP && Math.hypot(x - railPoint.x, z - railPoint.z) > 0.5) return true;
     }
     return false;
   };
@@ -2898,7 +2895,7 @@ const STATION_EDGE_AIR = 0.06;
  */
 const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   const complaints: string[] = [];
-  const stations = facts.world.train.stations;
+  const stations = facts.world.train.stations.flatMap(({ platforms }) => platforms);
   if (stations.length === 0) return ['the park has no railway station — this measured nothing'];
   const physics = facts.world.physics;
   physics.flush();
@@ -10651,6 +10648,33 @@ const stationsStandWellApart: Invariant = (facts) => {
   return complaints;
 };
 
+/**
+ * **Every station has a platform on each side of the track, and a path to
+ * both** (Jim, 1 January 2027: *"all train stations have a platform on both
+ * sides of the track, which means they are a path destination on both sides"*).
+ */
+const everyStationIsReachedFromBothSides: Invariant = (facts) => {
+  const { stations, route } = facts.world.train;
+  const complaints: string[] = [];
+  const rail = new Vector3();
+  const tangent = new Vector3();
+  for (const station of stations) {
+    route.pointAt(station.distance, rail);
+    route.tangentAt(station.distance, tangent);
+    const sides = station.platforms.map(({ standX, standZ }) => Math.sign(tangent.z * (standX - rail.x) - tangent.x * (standZ - rail.z)));
+    if (sides[0] === sides[1]) complaints.push(`${station.name} has both its platforms on one side of the track`);
+    for (const { standX, standZ } of station.platforms) {
+      const off = Math.min(...facts.pathEdges.flatMap(({ points }) => points.map(([x, z]) => Math.hypot(x - standX, z - standZ))));
+      if (!(off < 1)) complaints.push(`${station.name}: the nearest paving to its platform at ${fmt([standX, standZ])} is ${off.toFixed(1)} m away`);
+      // A path ends there; only its last steps are laid whatever else is.
+      const comes = facts.chosenPathCorners.some(({ corners }) => corners.some(([x, z]) => Math.hypot(x - standX, z - standZ) < 8));
+      if (!comes) complaints.push(`${station.name}: no path comes to its platform at ${fmt([standX, standZ])}`);
+    }
+  }
+  if (stations.length === 0) complaints.push('the park has no railway station: this measured nothing');
+  return complaints;
+};
+
 const crossingsArePlannedAndWalkable: Invariant = (facts) => {
   const complaints: string[] = [];
   const train = facts.world.train;
@@ -17332,6 +17356,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["the ferris wheel's gate is part of the wheel, big, open to walk in by, with the path right up to it and her put down beside it", theFerrisGateIsPartOfTheWheel],
   ['every path leads to something', everyPathLeadsToSomething],
   ['no path is laid beside one that goes there already', everyPathEarnsItsPaving],
+  ['every station has a platform and a path on both sides of the track', everyStationIsReachedFromBothSides],
   ['every path is worth what it costs', everyPathIsWorthItsCost],
   ['no path runs a few degrees off square', noPathIsSlightlyAskew],
   ['no scrap of lawn is shut in by the paving', noScrapOfLawnInThePaving],

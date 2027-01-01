@@ -1,3 +1,4 @@
+import { platformsOf, type PlannedStation } from './train/plan';
 import type { ParkLayout } from './parkLayout';
 import type { GroundBed, GroundPad } from './hills';
 import type { TrainRoute } from './train/route';
@@ -55,11 +56,9 @@ export function padsOfLayout(layout: ParkLayout): GroundPad[] {
 }
 
 /** A platform's pad: where she stands on it, and where its path arrives. */
-export function padsOfStations(
-  stations: readonly { readonly index: number; readonly standX: number; readonly standZ: number; readonly approachX: number; readonly approachZ: number }[],
-): GroundPad[] {
-  return stations.map(({ index, standX, standZ, approachX, approachZ }) => ({
-    id: `station-${index}`,
+export function padsOfStations(stations: readonly PlannedStation[]): GroundPad[] {
+  return stations.flatMap(platformsOf).map(({ id, standX, standZ, approachX, approachZ }) => ({
+    id,
     turn: 1,
     x: standX,
     z: standZ,

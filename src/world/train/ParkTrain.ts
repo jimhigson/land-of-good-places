@@ -15,7 +15,7 @@ import { FENCE_HALF_THICKNESS, FENCE_OFFSET } from './clearance';
 import { planetRadiusAt, terrainHeight } from '../terrain';
 import { PARK_BOUNDARY } from '../boundary';
 import { buildTrack, type Track } from './track';
-import { Station } from './station';
+import { Station, type Platform } from './station';
 import { RideCamera } from '../../core/RideCamera';
 import { computeCrossings, type LevelCrossing } from './crossings';
 import { buildRailFence } from './fence';
@@ -125,7 +125,7 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
   /** Her line — see {@link attachParade}. */
   private parade: { standing(): Iterable<Readonly<Vector3>> } | null = null;
   /** Allocated once each: an action list is immutable and is rebuilt every frame otherwise. */
-  private readonly getOffActions: (readonly ZoneAction[])[] = [];
+  private readonly getOffActions = new Map<Platform, (readonly ZoneAction[])[]>();
   /** This frame's game clock, kept so {@link requestBoard} can stamp a boarding from outside the frame. */
   private boardedAtElapsed = 0;
   /**
@@ -184,16 +184,19 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
       );
       this.stations.push(station);
       this.group.add(station.group);
-      this.stops.push({
-        index: planned.index,
-        name: planned.name,
-        x: station.standX,
-        z: station.standZ,
-        waitX: station.waitX,
-        waitZ: station.waitZ,
-        waits: station.waits,
-      });
-      this.waitsTaken.push(station.waits.map(() => false));
+      for (const platform of station.platforms) {
+        this.stops.push({
+          index: this.stops.length,
+          station: planned.index,
+          name: planned.name,
+          x: platform.standX,
+          z: platform.standZ,
+          waitX: platform.waitX,
+          waitZ: platform.waitZ,
+          waits: platform.waits,
+        });
+        this.waitsTaken.push(platform.waits.map(() => false));
+      }
     }
 
     // A bridge at every crossing (issue #116, Decision 8) — built before the
@@ -394,30 +397,31 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
    * that platform: getting on is standing on the platform ({@link platformWait}).
    */
   interactZones(): InteractZone[] {
-    return this.stations.map((station, index) => ({
-      ...station.interactZone(),
-      actions: () => this.stationActions(index),
-    }));
+    return this.stations.flatMap((station, index) =>
+      station.platforms.map((platform) => ({
+        ...platform.interactZone(),
+        actions: () => this.stationActions(index, platform),
+      })),
+    );
   }
 
   /** The platforms' tap areas, for the flower scatter to keep its blooms out of. */
   stationTapAreas(): readonly { x: number; z: number; pickRadius: number }[] {
-    return this.stations.map((station) => {
-      const zone = station.interactZone();
+    return this.stations.flatMap(({ platforms }) => platforms.map((platform) => {
+      const zone = platform.interactZone();
       return { x: zone.x, z: zone.z, pickRadius: zone.pickRadius };
-    });
+    }));
   }
 
-  /** "Get off" or nothing, for the platform at `index`. Nothing to press to get on (Jim, 17 Dec 2026). */
-  private stationActions(index: number): readonly ZoneAction[] {
-    for (let t = 0; t < this.trains.length; t += 1) {
-      const train = this.trains[t]!;
-      if (!train.canAlightAt(index)) continue;
-      return this.getOffActions[t] ?? (this.getOffActions[t] = [
-        { id: PRIMARY_ACTION, label: 'Get off', glyph: 'hand', run: () => train.requestAlight() },
-      ]);
-    }
-    return NO_ACTIONS;
+  /** "Get off" on to this platform, or nothing. Nothing to press to get on (Jim, 17 Dec 2026). */
+  private stationActions(index: number, platform: Platform): readonly ZoneAction[] {
+    const train = this.trains.find((each) => each.canAlightAt(index));
+    if (!train) return NO_ACTIONS;
+    const actions = this.getOffActions.get(platform) ?? [];
+    this.getOffActions.set(platform, actions);
+    return (actions[this.trains.indexOf(train)] ??= [
+      { id: PRIMARY_ACTION, label: 'Get off', glyph: 'hand', run: () => train.requestAlight(platform) },
+    ]);
   }
 
   /**
@@ -502,7 +506,8 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
     return best;
   }
 
-  claimSeat(stop: number): number | null {
+  claimSeat(at: number): number | null {
+    const stop = this.stops[at]?.station ?? -1;
     for (let t = 0; t < this.trains.length; t += 1) {
       const seat = this.trains[t]!.claimSeat(stop);
       if (seat !== null) return t * SEATS_PER_TRAIN + seat;
@@ -567,13 +572,13 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
       }
     }
     // Hemmed in either side: the nearest platform's waiting spot.
-    let best = { x: this.stations[0]?.waitX ?? x, z: this.stations[0]?.waitZ ?? z };
+    let best = { x: this.stops[0]?.waitX ?? x, z: this.stops[0]?.waitZ ?? z };
     let nearest = Infinity;
-    for (const station of this.stations) {
-      const gap = Math.hypot(station.waitX - x, station.waitZ - z);
+    for (const stop of this.stops) {
+      const gap = Math.hypot(stop.waitX - x, stop.waitZ - z);
       if (gap < nearest) {
         nearest = gap;
-        best = { x: station.waitX, z: station.waitZ };
+        best = { x: stop.waitX, z: stop.waitZ };
       }
     }
     return best;

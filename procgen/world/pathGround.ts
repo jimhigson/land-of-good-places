@@ -13,7 +13,7 @@ import { RAIL_RACE_PLAN } from '../../src/world/railRace/plan';
 import { archFeet } from '../../src/world/railRace/arch';
 import { CROSSING_SITES, type CrossingSite } from '../../src/world/train/crossingPlan';
 import { BRIDGE_WALL_THICKNESS, DECK_HALF_LENGTH } from '../../src/world/train/bridgeFootprint';
-import { TRAIN_PLAN } from '../../src/world/train/plan';
+import { TRAIN_PLAN, platformsOf } from '../../src/world/train/plan';
 import { Vector3 } from 'three';
 import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { ENTRANCE_GATE_HALF_WIDTH, ENTRANCE_GATE_X, ENTRANCE_GATE_Z } from '../../src/world/entrance/layout';
@@ -389,10 +389,13 @@ export function inRailCorridor(x: number, z: number): boolean {
  */
 const RAIL_INFO_CELL_REACH = 0.75;
 
+/** Nearer the middle of the track than this and paving at a station is over the rails, not up to a platform, metres. */
+const ACROSS_THE_RAILS = 0.5;
+
 /**
  * **What the railway's corridor says of (x, z)**: `'clear'` outside the fence
- * line, `'exempt'` inside it where a bridge's site or a station platform's open
- * side carries a path (see {@link inRailCorridor}), `'in'` where nothing does.
+ * line, `'exempt'` inside it where a bridge's site or a station platform on
+ * either side carries a path (see {@link inRailCorridor}), `'in'` where nothing does.
  *
  * Near the fence line the distance is measured exactly, never read off
  * {@link railInfoAt}'s half-metre memo: a point 1.9 m from the rail shares a
@@ -404,9 +407,8 @@ export function railCorridorAt(x: number, z: number): 'clear' | 'exempt' | 'in' 
   const route = TRAIN_PLAN.route;
   const here = route.distanceNear(x, z);
   const rail = route.flatPointAt(here, railInfoScratch);
-  const tangent = route.tangentAt(here, railInfoTangent);
-  if (Math.hypot(x - rail.x, z - rail.z) >= FENCE_OFFSET) return 'clear';
-  const side: 1 | -1 = Math.sign(tangent.z * (x - rail.x) - tangent.x * (z - rail.z)) >= 0 ? 1 : -1;
+  const off = Math.hypot(x - rail.x, z - rail.z);
+  if (off >= FENCE_OFFSET) return 'clear';
   for (const site of CROSSING_SITES) {
     const bounds = siteFootprint(site, RAMP_SCREEN_MARGIN);
     const { along, across } = siteFrame(site, x, z);
@@ -414,7 +416,7 @@ export function railCorridorAt(x: number, z: number): 'clear' | 'exempt' | 'in' 
   }
   for (const station of TRAIN_PLAN.stations) {
     const gap = Math.abs(((here - station.distance + route.length * 1.5) % route.length) - route.length / 2);
-    if (gap <= STATION_GAP && railInfoAt(station.standX, station.standZ).side === side) return 'exempt';
+    if (gap <= STATION_GAP && off > ACROSS_THE_RAILS) return 'exempt';
   }
   return 'in';
 }
@@ -486,7 +488,7 @@ export function doormatNoPathReaches(): string | null {
   const doors = [
     ...ANCHORS.map(({ id, entrance: [x, z] }) => before(id, x, z, id === 'building' ? WIDEST_SPUR_WIDTH : SPUR_WIDTH)),
     ...STALL_STANDS.filter(({ id }) => PARK_LAYOUT.entries.has(`stall.${id}`)).map(({ id, x, z }) => before(`stall.${id}`, x, z, SPUR_WIDTH)),
-    ...TRAIN_PLAN.stations.map(({ index, leadX: x, leadZ: z }) => ({ id: `station-${index}`, x, z, width: SPUR_WIDTH, to: null })),
+    ...TRAIN_PLAN.stations.flatMap(platformsOf).map(({ id, leadX: x, leadZ: z }) => ({ id, x, z, width: SPUR_WIDTH, to: null })),
     { id: 'the gate', x: 0, z: GATE_CORRIDOR_START_Z, width: GATE_APPROACH_WIDTH, to: null },
   ];
   // The last of it, up to the door itself, is the same whichever way it came: a loop over that shuts the door too.
