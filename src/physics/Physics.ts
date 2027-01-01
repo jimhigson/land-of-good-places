@@ -249,7 +249,7 @@ export const MAX_STEP = 1 / 20;
  * Sliced, she tops out at 7.7-9.7 m/s at every rate from 15 to 60 fps. A
  * little longer than a 60 fps frame, so that one arriving late is not two.
  */
-const FINE_STEP = 1 / 50;
+export const FINE_STEP = 1 / 50;
 
 /** The slices a frame of `dt` seconds needs for none to be longer than {@link MAX_STEP}. */
 export function substepsFor(dt: number): number {
@@ -798,16 +798,16 @@ export class Physics {
    * the engine itself). A paused frame (`dt` 0) moves nothing.
    */
   /** Who is in the chute: see {@link stepFinelyFor}. */
-  private readonly finely = new Set<object>();
+  private readonly finely = new Map<object, number>();
 
   /**
    * `who` is sliding down the chute, or no longer is: while anybody is, no
-   * step is longer than {@link FINE_STEP}. Not for as long as she is a free
+   * step is longer than `longest` seconds, 0 for no longer. Not for as long as she is a free
    * body: out in the ball pit every ball is awake, and stepping them twice a
    * frame is dear on a slow phone and buys her landing nothing.
    */
-  stepFinelyFor(who: object, sliding: boolean): void {
-    if (sliding) this.finely.add(who);
+  stepFinelyFor(who: object, longest: number): void {
+    if (longest > 0) this.finely.set(who, longest);
     else this.finely.delete(who);
   }
 
@@ -840,7 +840,7 @@ export class Physics {
   step(dt = 1 / 60, substeps = 1): void {
     this.inTheWay.clear();
     this.flush();
-    const slices = Math.max(1, Math.floor(substeps), this.finely.size > 0 ? Math.ceil(dt / FINE_STEP - 1e-9) : 1);
+    const slices = Math.max(1, Math.floor(substeps), this.finely.size > 0 ? Math.ceil(dt / Math.min(...this.finely.values()) - 1e-9) : 1);
     this.world.integrationParameters.dt = Math.min(Math.max(dt / slices, 0), MAX_STEP);
     for (const mover of this.movers.values()) {
       mover.was.copy(mover.now);

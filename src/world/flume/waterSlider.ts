@@ -9,6 +9,11 @@ import { FLUME_CHANNEL_TO } from './channel';
 import { FLUME_MARKS, FLUME_WATER } from './circuit';
 import { FLUME_WAY } from './course';
 
+/**
+ * The longest step while somebody is on the fall, seconds. A body goes down it at 15 m/s, twice as fast as down the big slide,
+ * and in steps of the big slide's length it was held almost still for a frame on its way down: at 60 fps, two steps a frame and it never is.
+ */
+const STEP = 1 / 100;
 /** What is slid along: from this far before the fall to this far past the splash, all of it in line with the fall. */
 const BEFORE = 14;
 const PAST = 13;
@@ -89,7 +94,7 @@ export class WaterSlider implements SlideWater {
     this.water = water;
     this.place = place;
     this.way = way;
-    this.body = new SlideBody(physics, way, { ...SLIDE_TUNING, push: 0 }, groups);
+    this.body = new SlideBody(physics, way, { ...SLIDE_TUNING, push: 0, step: STEP }, groups);
   }
 
   /** How far round it is, metres, or null when it is not sliding. */
