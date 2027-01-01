@@ -153,6 +153,47 @@ and the one-picture draw path is the code it was.
 New test: `test/multiplayer/menusForEach.test.ts` (6), seen red by breaking
 each clause (the messages are in its header).
 
+## After the review by playing (1 Jan 2027, commit `3cfe2dc18`)
+
+Three findings, each seen first on the dev server with
+`/spawn?pos=0,0&seed=5&players=2&p2=keyboard`, then fixed:
+
+- **A Cute-o-dex open in the joined picture lay over half of it, and the
+  other child could be under it** (seen: `split:false` with either book
+  open). Now `GameViews.panelOpen`, said every frame by
+  `PlayerMenus.control` for either child's book or its prize, and
+  `Together` counts it as apart, as it does an open map. Seen after: the
+  screen splits as the book opens and joins again when it shuts, either
+  child's. Test: `together.test.ts`, "splits while either child has her
+  book open", red with the clause out ("expected 'joined' to be
+  'splitting'").
+- **Each child's map took its keycaps from the page, which is player
+  one's** (seen: her map's nearest `data-input` was `HTML=none`, no keycap,
+  while her pane said `keyboard`). The map stays beside the game, so it is
+  told instead: `ParkMap.hintsFor(device)`, called each frame with
+  `session.hint` for each child's map, written on a change. Seen after:
+  player two's keyboard map shows `F`, player one's mouse map shows none.
+  No unit test: a `ParkMap` needs a whole park; it is one line read in the
+  browser.
+- **One press did not save player two's photo** (seen: the first press only
+  lit Save, the second saved). Now `InputScreen.lit`: her screens light
+  where the outline starts the frame they come to the photo, on any device,
+  and `PhotoPrint` asks for it when it is not on the game's own screens.
+  Seen after: Save lit as the photo comes up, one press saves. Test:
+  `menusForEach.test.ts`, "Save is lit from the start", red with the clause
+  out ("expected undefined to be 'true'"), with a control.
+
+Player one's own photo, map and book with one player are the code they
+were: `hintsFor` is never called and `lit` never set.
+
+Also watched after, same machine and server: two pads (`&p2=pad1`, player
+one on the keyboard): player two's map shows her pad's `X` and player
+one's shows `F`; one player (`/spawn?pos=0,0&seed=5`): `Game.menus` null,
+`#ui-root` 32 children, the map's root has no `data-input`, M, I and
+Escape as before. No console or page errors. Checks at this commit, exit
+0: `tsc --noEmit`, `typecheck:test`, the six vitest folders (91 files, 927
+tests), `check:cycle-tdz`, `check:hot-path-churn`, `check:park-map`.
+
 ## Still player one's
 
 - **A selfie from a ride's seat** (`Game.selfieRide`): player two gets none
