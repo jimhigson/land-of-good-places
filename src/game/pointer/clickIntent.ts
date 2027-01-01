@@ -242,7 +242,7 @@ export function resolveClick(deps: ClickDeps, point: PressPoint, hovering: boole
   const doors = deps.doors();
   // The ground she would walk to is in a doorway: the walk ends in it.
   if (found && doorEntered(doors, destination.x, destination.z)) return say(out, 'door', 'door');
-  // The mouse is on a door itself, and not on ground this side of it.
+  // The mouse is on a door itself, as it is drawn, and not on ground this side of it.
   const ray = deps.ray(point);
   const door = doorPointedAt(doors, ray, found ? destination.reach : Infinity);
   if (door && deps.distanceTo(door.band.centreX, door.floorY, door.band.centreZ) <= deps.furthest && !deps.hides(ray, door.near)) {

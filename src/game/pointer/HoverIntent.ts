@@ -1,3 +1,4 @@
+import { Matrix4 } from 'three';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { ScreenPoint } from '../../core/input/PointerControls';
 import { TapMarker } from '../../art/models/tapMarker';
@@ -15,19 +16,33 @@ export interface HoverDeps {
   idle(): boolean;
   /** She is moving herself, with the keys or a stick: no spot is marked for a walk she is not asking for. */
   steering(): boolean;
+  /** What her picture is drawn through: while it has not moved and the mouse has not, the answer is asked less often. */
+  view(): { readonly matrixWorld: Matrix4 };
 }
+
+/**
+ * **How often the question is asked**, in frames. Finding the ground under
+ * the mouse is the dear part: the tap's own pick, a march down the ray from a
+ * camera some 90 m up, 0.44 ms on the M4 this was built on. So not every
+ * frame: every {@link ASK_EVERY}th while the mouse or the picture is moving
+ * (30 times a second at 120 frames, 0.11 ms a frame on average), and every
+ * {@link ASK_EVERY_STILL}th while both are still, when only the park itself
+ * can have changed the answer.
+ */
+export const ASK_EVERY = 4;
+export const ASK_EVERY_STILL = 30;
 
 /**
  * **What the mouse says before it is clicked**: the cursor for what a click
  * where it is would do, and the spot on the ground she would walk to
  * (`clickIntent.ts` has Jim's words).
  *
- * Once a frame and never on a mouse event: an event only leaves the place
+ * In the frame and never on a mouse event: an event only leaves the place
  * ({@link hover}). The answer can change with the mouse still, as she walks
- * and the picture moves under it, so it is asked every frame the mouse is
- * pointing at the park, through the same {@link resolveClick} the click
- * itself goes through. Nothing is allocated in asking, and the cursor is
- * written only when it changes (`MouseCursor`).
+ * and the picture moves under it, so it is asked again and again while the
+ * mouse is pointing at the park ({@link ASK_EVERY}), through the same
+ * {@link resolveClick} the click itself goes through. Nothing is allocated
+ * in asking, and the cursor is written only when it changes (`MouseCursor`).
  *
  * Only a mouse comes here. A finger has no hover and a controller has no
  * pointer, so neither sees a cursor or a spot.
@@ -56,6 +71,7 @@ export class HoverIntent implements GameSystem {
   hover(point: ScreenPoint | null): void {
     this.pointing = point !== null;
     if (!point) return;
+    if (point.ndcX !== this.point.ndcX || point.ndcY !== this.point.ndcY) this.moved = true;
     this.point.ndcX = point.ndcX;
     this.point.ndcY = point.ndcY;
   }
@@ -64,21 +80,32 @@ export class HoverIntent implements GameSystem {
     const { deps, point, marker } = this;
     // Over another player's picture she points at nothing of her own, but the cursor still has to say so.
     const other = Math.abs(point.ndcX) > 1 || Math.abs(point.ndcY) > 1;
-    this.live = this.pointing && (other || !deps.idle());
-    if (!this.live) {
+    const live = this.pointing && (other || !deps.idle());
+    if (!live) {
+      this.live = false;
       deps.cursor.show('plain');
       this.fade(dt, elapsed);
       return;
     }
-    const intent = resolveClick(deps.clicks, point, true, this.intent);
-    deps.cursor.show(intent.cursor);
-    if (!intent.spot || deps.steering() || dt <= 0) {
-      this.fade(dt, elapsed);
-      return;
+    const { matrixWorld } = deps.view();
+    const moved = this.moved || !this.askedFrom.equals(matrixWorld);
+    this.waited += 1;
+    // At once when the mouse comes onto the park; after that, every so often.
+    if (!this.live || this.waited >= (moved ? ASK_EVERY : ASK_EVERY_STILL)) {
+      this.live = true;
+      this.waited = 0;
+      this.moved = false;
+      this.askedFrom.copy(matrixWorld);
+      const intent = resolveClick(deps.clicks, point, true, this.intent);
+      deps.cursor.show(intent.cursor);
+      if (intent.spot) marker.moveTo(intent.at.x, intent.at.y, intent.at.z);
     }
-    marker.moveTo(intent.at.x, intent.at.y, intent.at.z);
-    marker.update(dt, elapsed, true);
+    if (!this.intent.spot || deps.steering() || dt <= 0) this.fade(dt, elapsed);
+    else marker.update(dt, elapsed, true);
   }
+  private moved = false;
+  private waited = 0;
+  private readonly askedFrom = new Matrix4();
 
   dispose(): void {
     this.deps.cursor.show('plain');

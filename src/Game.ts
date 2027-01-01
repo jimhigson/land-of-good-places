@@ -1410,6 +1410,7 @@ export class Game {
       cursor: new MouseCursor(canvas),
       idle: () => this.selection.pointerIdle,
       steering: () => this.input.manualMoveActive,
+      view: () => this.camera.camera,
     });
     this.engine.scene.add(this.hoverIntent.group);
     this.addSystem(this.hoverIntent);

@@ -862,6 +862,11 @@ export class TapNavigator implements GameSystem {
     this.markerSeconds = 0;
   }
 
+  /** The floor a tap would land on at (x, z): the highest no more than a step over `y`, as {@link pick} finds floors. */
+  floorAt(x: number, z: number, y: number): number {
+    return this.floors(x, z, y);
+  }
+
   /** Can a tap on the park move her at all: she is not on a ride, and the game is not walking her somewhere. */
   get takesTaps(): boolean {
     return !this.player.riding && !this.handsOff;

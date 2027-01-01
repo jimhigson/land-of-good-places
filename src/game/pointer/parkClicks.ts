@@ -111,11 +111,13 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
       const bands = world.walkThroughDoors;
       if (bands !== listed) {
         listed = bands;
-        doors = bands.map((band) => ({
-          band,
-          outdoors: spaceAt(band.centreX, band.centreZ) === SPACE_GARDEN,
-          floorY: terrainHeight(band.centreX, band.centreZ),
-        }));
+        doors = bands.map((band) => {
+          const outdoors = spaceAt(band.centreX, band.centreZ) === SPACE_GARDEN;
+          // The doorstep as it is built, a plinth or a porch over the lawn, where the park has one.
+          const ground = terrainHeight(band.centreX, band.centreZ);
+          const floor = outdoors ? tapNavigator.floorAt(band.centreX, band.centreZ, ground + 1) : ground;
+          return { band, outdoors, floorY: Number.isFinite(floor) ? Math.max(floor, ground) : ground };
+        });
       }
       return doors;
     },

@@ -9,10 +9,13 @@ import { bandContains, type PortalBand } from '../../world/tapSpacing';
  * - {@link doorEntered}: the ground she would walk to is in the band. Walking
  *   there is walking in, so that walk is a door whatever the mouse is on.
  * - {@link doorPointedAt}: the mouse is on the door as it is drawn, standing
- *   over the band, and the ray goes on into the building behind it. Only for
- *   a door out in the park, seen from outside. Indoors the way out is at the
- *   edge of the floor with the room in front of it, and `entities/doorwayTap.ts`
- *   already takes a press under its arch.
+ *   over the band. The floor goes on behind most doors, into a porch or a
+ *   recess, and a bare walk to where the ray lands there would take her
+ *   through the doorway without the cursor having said so; so the doorway
+ *   itself is what is pointed at, and she is walked to its middle. Only for
+ *   a door out in the park. Indoors the way out is at the edge of the floor
+ *   with the room in front of it, where this would take presses meant for
+ *   the room, and `entities/doorwayTap.ts` already takes one under its arch.
  */
 export interface ClickDoor {
   readonly band: PortalBand;
@@ -24,15 +27,6 @@ export interface ClickDoor {
 
 /** How tall a doorway is taken to be, metres: what stands over its band for the mouse to be on. About the doors as drawn, a little over her own height twice. */
 export const DOOR_HEIGHT = 2.4;
-
-/**
- * How far past the door the ray must go on before it meets ground she can
- * walk to, metres, for the mouse to be on the door and not on that ground.
- * From beside a doorway the ray leaves the door's side and lands on the lawn
- * next to it, a step or two on: that is a walk to the lawn. From in front it
- * goes into the building, and lands nowhere or far behind it.
- */
-export const DOOR_LOOKED_THROUGH = 3;
 
 /** The door whose band holds (x, z), or null. Rooms are hundreds of metres apart, so a place is in one band at most. */
 export function doorEntered(doors: readonly ClickDoor[], x: number, z: number): ClickDoor | null {
@@ -59,8 +53,8 @@ const found = { door: null as ClickDoor | null, band: null as unknown as PortalB
 /**
  * The nearest outdoor door `ray` passes through, and how far along the ray it
  * is met (`near`), or null. `groundReach` is how far along the same ray the
- * ground she could walk to is, `Infinity` for none: a door is only pointed at
- * if the ray goes on {@link DOOR_LOOKED_THROUGH} past it first.
+ * ground she could walk to is, `Infinity` for none: ground this side of the
+ * doorway is the ground, and not the door behind it.
  *
  * The answer is one object, written over by the next call.
  */
@@ -80,7 +74,7 @@ export function doorPointedAt(doors: readonly ClickDoor[], ray: Ray, groundReach
     if (!clip(dx * sin + dz * cos, ray.direction.x * sin + ray.direction.z * cos, -band.halfAlong, band.halfAlong)) continue;
     if (!clip(dx * cos - dz * sin, ray.direction.x * cos - ray.direction.z * sin, -band.halfAcross, band.halfAcross)) continue;
     if (!clip(ray.origin.y, ray.direction.y, door.floorY, door.floorY + DOOR_HEIGHT)) continue;
-    if (groundReach < exit + DOOR_LOOKED_THROUGH || enter >= nearest) continue;
+    if (groundReach < enter || enter >= nearest) continue;
     nearest = enter;
     found.door = door;
   }
