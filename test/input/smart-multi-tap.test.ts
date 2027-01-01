@@ -239,6 +239,125 @@ describe('two fingers that move are still a zoom', () => {
   });
 });
 
+/**
+ * Found in review of the first go at this, 1 January 2027: a finger was let
+ * look around the moment its partner was still, so a pinch that one finger
+ * led panned the park first and zoomed by less, where no two fingers had ever
+ * panned it before. Two fingers that come down together are a pair: whatever
+ * one of them does while the other is down, it is not a look-around.
+ */
+describe('two fingers that came down together never pan the park', () => {
+  /** Every zoom multiplied up, and every look-around written down, apart from `said`, which keeps the taps. */
+  const counting = (): { zoomed: () => number; looks: string[]; controls: { onPinch(delta: number): void; onLookDrag(dx: number, dy: number): void } } => {
+    let zoomed = 1;
+    const looks: string[] = [];
+    return {
+      zoomed: () => zoomed,
+      looks,
+      controls: { onPinch: (delta) => void (zoomed *= 1 + delta), onLookDrag: (dx, dy) => void looks.push(`${dx},${dy}`) },
+    };
+  };
+
+  it('a pinch that one finger leads is only a zoom, and by the whole spread', () => {
+    const { zoomed, looks, controls } = counting();
+    const { canvas, said, send, done } = pointerRig({ controls });
+    send('pointerdown', canvas, 1, 150, 400);
+    send('pointerdown', canvas, 2, 250, 400);
+    // The index finger sets off alone: 24 px, further than a tap may go, before the thumb has moved at all.
+    for (let i = 1; i <= 4; i += 1) send('pointermove', canvas, 2, 250 + i * 6, 400);
+    expect(looks).toEqual([]);
+    // Then both spread, 60 px each.
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 1, 150 - i * 6, 400);
+      send('pointermove', canvas, 2, 274 + i * 6, 400);
+    }
+    send('pointerup', canvas, 1, 90, 400);
+    send('pointerup', canvas, 2, 334, 400);
+    expect(looks).toEqual([]);
+    // 100 px apart when the second came down, 244 px apart at the end.
+    expect(zoomed()).toBeCloseTo(2.44, 6);
+    expect(said).toEqual([]);
+    done();
+  });
+
+  it('a pinch with one finger going five times as far as the other is only a zoom too', () => {
+    const { zoomed, looks, controls } = counting();
+    const { canvas, said, send, done } = pointerRig({ controls });
+    send('pointerdown', canvas, 1, 150, 400);
+    send('pointerdown', canvas, 2, 250, 400);
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 2, 250 + i * 10, 400);
+      send('pointermove', canvas, 1, 150 - i * 2, 400);
+    }
+    send('pointerup', canvas, 1, 130, 400);
+    send('pointerup', canvas, 2, 350, 400);
+    expect(looks).toEqual([]);
+    expect(zoomed()).toBeCloseTo(2.2, 6);
+    expect(said).toEqual([]);
+    done();
+  });
+
+  it('a finger sliding away from the tap it came down with pans nothing until the tap has lifted', () => {
+    // A tap, and the edge of her hand dragging across the glass beside it.
+    // These are also the fingers of a pinch whose thumb never leaves its
+    // rest: the two cannot be told apart, and the tap is the one Jim asked
+    // not to lose. What the slide may not do is move the park under the tap.
+    const { zoomed, looks, controls } = counting();
+    const { canvas, said, send, done } = pointerRig({ controls });
+    send('pointerdown', canvas, 1, 200, 500);
+    send('pointerdown', canvas, 2, 200, 400);
+    send('pointermove', canvas, 1, 201, 502);
+    for (let i = 1; i <= 12; i += 1) send('pointermove', canvas, 2, 200, 400 - i * 10);
+    send('pointermove', canvas, 1, 202, 502);
+    expect(looks).toEqual([]);
+    expect(zoomed()).toBe(1);
+    send('pointerup', canvas, 1, 202, 502);
+    expect(said).toEqual(['tap 0.01,-0.26']);
+    // Alone on the glass now, it is a drag like any other.
+    send('pointermove', canvas, 2, 200, 270);
+    expect(looks).toEqual(['0,-10']);
+    done();
+  });
+
+  it('three fingers down together: none of them pans while another is down', () => {
+    const { looks, controls } = counting();
+    const { canvas, send, done } = pointerRig({ controls });
+    send('pointerdown', canvas, 1, 100, 500);
+    send('pointerdown', canvas, 2, 200, 400);
+    send('pointerdown', canvas, 3, 300, 500);
+    for (let i = 1; i <= 6; i += 1) send('pointermove', canvas, 2, 200 + i * 10, 400 - i * 10);
+    expect(looks).toEqual([]);
+    done();
+  });
+
+  it('a finger that had been down longer than a tap lasts is resting, and the next one looks around', () => {
+    const { looks, controls } = counting();
+    const { canvas, send, drag, done } = pointerRig({ controls });
+    send('pointerdown', canvas, 1, ...THUMB, { at: 0 });
+    drag(canvas, 2, line([200, 400], [260, 400], 6), { at: TAP_MAX_MILLISECONDS + 1 });
+    expect(looks).toEqual(['10,0', '10,0', '10,0', '10,0', '10,0']);
+    done();
+  });
+
+  it('a finger that comes down within a tap’s time of another is with it, and does not', () => {
+    const { looks, controls } = counting();
+    const { canvas, send, drag, done } = pointerRig({ controls });
+    send('pointerdown', canvas, 1, ...THUMB, { at: 0 });
+    drag(canvas, 2, line([200, 400], [260, 400], 6), { at: TAP_MAX_MILLISECONDS });
+    expect(looks).toEqual([]);
+    done();
+  });
+
+  it('a finger on a button over the park is with nobody: the one on the park looks around at once', () => {
+    const { looks, controls } = counting();
+    const { canvas, chip, send, drag, done } = pointerRig({ controls });
+    send('pointerdown', chip, 1, 350, 80);
+    drag(canvas, 2, line([200, 400], [260, 400], 6));
+    expect(looks).toEqual(['10,0', '10,0', '10,0', '10,0', '10,0']);
+    done();
+  });
+});
+
 describe('what a tap is has not moved', () => {
   it('two taps in one place, soon enough, are a double-tap', () => {
     const { canvas, said, tap, done } = pointerRig();

@@ -177,15 +177,19 @@ interface Recorded {
   lookX: number;
   lookY: number;
   lookEvents: number;
+  /** Every pinch report multiplied up: 2 is a gap between two fingers that doubled. */
+  zoom: number;
 }
 
 function makeControls(): { controls: InstanceType<typeof PointerControls>; log: Recorded } {
-  const log: Recorded = { taps: 0, lookX: 0, lookY: 0, lookEvents: 0 };
+  const log: Recorded = { taps: 0, lookX: 0, lookY: 0, lookEvents: 0, zoom: 1 };
   const controls = new PointerControls(canvas as unknown as HTMLCanvasElement, {
     onTap: () => {
       log.taps += 1;
     },
-    onPinch: () => {},
+    onPinch: (delta) => {
+      log.zoom *= 1 + delta;
+    },
     onWheelZoom: () => {},
     onLookDrag: (dx, dy) => {
       log.lookEvents += 1;
@@ -337,6 +341,30 @@ console.log('a drag looks around and never walks her');
     controls.detach();
     check(log.lookEvents === 0, 'a pinch must never pan the park');
     check(log.taps === 0, 'neither finger of a pinch may walk her');
+  }
+
+  // The same of a pinch that one finger leads. The even pinch above stayed
+  // green on 1 January 2027 while this one panned the park and then zoomed by
+  // less: the finger that set off first was taken for a look-around beside a
+  // resting one. Two fingers that come down together are a pair from the start.
+  {
+    const { controls, log } = makeControls();
+    const lead = TAP_MAX_DRIFT_PX + 6;
+    dispatch('pointerdown', pointerEvent(100, 400, 0, 1));
+    dispatch('pointerdown', pointerEvent(300, 400, 10, 2));
+    for (let i = 1; i <= 4; i += 1) {
+      dispatch('pointermove', pointerEvent(300 + (lead * i) / 4, 400, 10 + i * 10, 2));
+    }
+    for (let i = 1; i <= 10; i += 1) {
+      dispatch('pointermove', pointerEvent(100 - i * 6, 400, 50 + i * 10, 1));
+      dispatch('pointermove', pointerEvent(300 + lead + i * 6, 400, 50 + i * 10, 2));
+    }
+    dispatch('pointerup', pointerEvent(40, 400, 200, 1));
+    dispatch('pointerup', pointerEvent(360 + lead, 400, 200, 2));
+    controls.detach();
+    check(log.lookEvents === 0, `a pinch that one finger leads must never pan the park (it panned ${log.lookX.toFixed(0)} px in ${log.lookEvents} moves)`);
+    check(log.taps === 0, 'neither finger of a pinch that one leads may walk her');
+    near(log.zoom, (320 + lead) / 200, 1e-9, 'a pinch that one finger leads zooms by the whole spread');
   }
 }
 
