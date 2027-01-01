@@ -103,6 +103,25 @@ the repo.
   `world.attachPlayer`, `X.playerIsInside` keep meaning player one.
   `FrameContext` additions are optional.
 
+## Added by Jim, 1 Jan, on the Mac: mouse cursors
+
+- "if the mouse player moves their cursor to the other player's split, make
+  it show a 'no action' cursor."
+- "Let's also implement novelty/interesting cursors that show thing that will
+  happen on click, ie if a click will make the user walk to a spot, show a
+  legs walking icon, and also pre-highlight the spot they will walk to under
+  the cursor on click"
+- "if hovering on a door, show a door mouse cursor with an arrow pointing
+  into the door etc"
+
+So: the cursor says what a click will do (walk, go in a door, and the other
+things a click can do), the walk spot is marked under the cursor before the
+click, and the other child's half shows "no action". Single player gets the
+cursors too. Icons are drawn in the family of `src/core/icons.ts`, never
+emoji. The pointer already reports owner 0 with |ndc| > 1 over the other
+half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
+
+
 ## Stages
 
 1. **Foundations and two children on foot.** Wave 1 (single player
