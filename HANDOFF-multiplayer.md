@@ -177,6 +177,17 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   the earlier default "always split on foot"). And: "give player 1 and 2 a
   distinct colour to show their destination waypoints, name label, cursors
   etc in".
+- Jim, 1 Jan, on the joined picture: "we should be joint when close
+  together, both at the start and any time they become close enough. If
+  just quite far away, the view should zoom out until they can no longer
+  fit at minimum zoom, and then should split. When coming together, again,
+  should start at minimum zoom, and zoom in as the two get closer or
+  further away, without automatically going very close. If the user
+  overrides zoom, that should be respected and treated as fixed until the
+  next split or join." And a bug: "if player 1 zooms, their name tag gets
+  bigger or smaller in player 2's view - these should not be real-world
+  models but view-dependent labels, so both can show them at their own
+  size".
 - [ ] In flight, one workflow: a seam commit (`mp/s1-seam`), then
   `mp/s1-views` (each half draws and lights its own child's space),
   `mp/s1-doors` then `mp/s1-doors-big` (doors open for the second child),
