@@ -79,7 +79,7 @@ describe('a finger on the park while another holds the fly button', () => {
     send('pointermove', chip, 4, 200, 430);
     send('pointermove', canvas, 5, 200, 100);
     send('pointermove', canvas, 5, 200, 50);
-    expect(said).toEqual(['steer 0.0,0.0', 'steer 0.0,-0.5', 'steer ends', 'zoom in', 'zoom in']);
+    expect(said).toEqual(['steer 0.0,0.0', 'steer 0.0,-0.5', 'steer ends', 'zoom in', 'zoom in', 'zoom in', 'zoom in']);
     done();
   });
 

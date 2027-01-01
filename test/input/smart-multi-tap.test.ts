@@ -128,6 +128,39 @@ describe('two fingers that move are still a zoom', () => {
     done();
   });
 
+  it('the whole spread zooms: what it took to find out it was a pinch is not lost', () => {
+    let zoomed = 1;
+    const { canvas, send, done } = pointerRig({ controls: { onPinch: (delta) => void (zoomed *= 1 + delta) } });
+    send('pointerdown', canvas, 1, 150, 400);
+    send('pointerdown', canvas, 2, 250, 400);
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 1, 150 - i * 6, 400);
+      send('pointermove', canvas, 2, 250 + i * 6, 400);
+    }
+    // 100 px apart when the second came down, 220 px apart now.
+    expect(zoomed).toBeCloseTo(2.2, 6);
+    done();
+  });
+
+  it('a finger that was looking around, then joined in a pinch, zooms only from where the pinch began', () => {
+    let zoomed = 1;
+    const looks: number[] = [];
+    const { canvas, send, drag, done } = pointerRig({
+      controls: { onPinch: (delta) => void (zoomed *= 1 + delta), onLookDrag: (dx) => void looks.push(dx) },
+    });
+    send('pointerdown', canvas, 1, 100, 400);
+    // The second comes down 100 px away, rests, and the first pans 100 px further off.
+    drag(canvas, 2, [[200, 400], [220, 400], [300, 400]]);
+    expect(looks).toEqual([20, 80]);
+    // Now the first moves too: a pinch, from a gap of 200 that has already panned the park.
+    send('pointermove', canvas, 1, 80, 400);
+    expect(zoomed).toBe(1);
+    send('pointermove', canvas, 1, 60, 400);
+    expect(zoomed).toBeCloseTo(240 / 220, 6);
+    expect(looks).toEqual([20, 80]);
+    done();
+  });
+
   it('two fingers closing zoom out', () => {
     const { canvas, said, send, done } = pointerRig();
     send('pointerdown', canvas, 1, 80, 400);

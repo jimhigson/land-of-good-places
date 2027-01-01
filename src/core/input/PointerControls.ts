@@ -107,8 +107,8 @@ export interface PointerControlsOptions {
    *
    * Two fingers are a pinch once they have moved and the gap between them has
    * changed (`pinchGesture.ts`), not from the moment the second touches the
-   * glass. The moves spent finding that out are not replayed, as a
-   * look-around's are not.
+   * glass. The spread it took to find that out is in the first `delta`, so
+   * the whole gesture zooms by as much as it always did.
    */
   onPinch(delta: number, owner: number): void;
   /**
@@ -650,7 +650,6 @@ export class PointerControls {
     // Two fingers of one view that have both moved, and the gap between them
     // changed: from here they are a zoom (`pinchGesture.ts`). Asked before the
     // look-around is reported, so the move that makes a pinch does not also pan.
-    const pinching = pointer === own.pinchFirst || pointer === own.pinchSecond;
     if (own.pinchFirst === null && own.touching > 1 && !pointer.mouse) this.lookForPinch(pointer, own);
 
     // Per-step, and reported after the flag is set, so the very move that
@@ -662,11 +661,9 @@ export class PointerControls {
     // map's gesture and not a new one.
     if (pointer.looking) this.options.onLookDrag?.(stepX, stepY, pointer.owner);
 
-    // `pinching` was read before this move could begin a pinch, so the move
-    // that begins one says nothing: it is where the zoom is measured from.
-    if (pinching) {
+    if (pointer === own.pinchFirst || pointer === own.pinchSecond) {
       const gap = gapBetween(own.pinchFirst!, own.pinchSecond!);
-      if (gap > 0) {
+      if (gap > 0 && gap !== own.pinchGap) {
         // Ratio rather than difference: spreading two fingers by a centimetre
         // means far more when they started a centimetre apart.
         if (own.pinchGap > 0) this.options.onPinch((gap / own.pinchGap - 1) * PINCH_GAIN, pointer.owner);
@@ -701,7 +698,7 @@ export class PointerControls {
       if (other === pointer || other.owner !== pointer.owner || other.mouse) continue;
       const gapThen = Math.hypot(pointer.restX - other.restX, pointer.restY - other.restY);
       if (!pinchBegins(far, moved(other), gapThen, gapBetween(pointer, other))) continue;
-      this.beginPinch(own, pointer, other);
+      this.beginPinch(own, pointer, other, gapThen);
       return;
     }
   }
@@ -709,13 +706,24 @@ export class PointerControls {
   /**
    * These two are a pinch from here: neither is a tap any more — nor a
    * look-around drag, for as long as either of them is on the glass.
+   *
+   * **The zoom is measured from where the two came to rest** (`gapThen`), not
+   * from here, so the spread it took to find out they were pinching is not
+   * lost: a small hand's whole pinch is not much more than that. Unlike a
+   * look-around's first 18 px this can be given back in one go, because the
+   * camera eases towards its zoom and does not jump.
+   *
+   * Not when one of them was looking around, though. The gap it opened has
+   * already been spent panning the park, and zooming by it as well would be
+   * a lurch: that pinch starts from where the fingers are now.
    */
-  private beginPinch(own: OwnerGestures, first: ActivePointer, second: ActivePointer): void {
+  private beginPinch(own: OwnerGestures, first: ActivePointer, second: ActivePointer, gapThen: number): void {
+    const panned = first.looking || second.looking;
     this.draft(own, first);
     this.draft(own, second);
     own.pinchFirst = first;
     own.pinchSecond = second;
-    own.pinchGap = gapBetween(first, second);
+    own.pinchGap = panned ? gapBetween(first, second) : gapThen;
   }
 
   private draft(own: OwnerGestures, pointer: ActivePointer): void {
