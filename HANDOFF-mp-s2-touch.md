@@ -145,6 +145,34 @@ header): `test/multiplayer/touchHalves.test.ts` (9),
 `test/multiplayer/padsInPlay.test.ts` (13). `deviceSplit.test.ts` expects
 the new `touch` field. Both new files are in shard 2.
 
+## After the review by playing (1 Jan 2027, evening)
+
+Two findings, both seen again first, both fixed:
+
+1. **The controller card over a running park.** Park paused, then a pad
+   goes (card up), then the pause is taken off: the card stayed up and
+   player one walked under it. `PadsInPlay.update` put the card away on an
+   unpause only when the card itself had stopped the park. Now any unpause
+   with the card up puts it away (and plays on without that pad until it
+   wakes). Test: `padsInPlay.test.ts`, "a park that was already stopped,
+   then carried on by a child's pause…", red before ("expected false to be
+   true"). Watched: Escape, unplug, Escape: card gone, park running; pad
+   back drives player two.
+2. **The stall keeper's talk over player two's hop button.** The talk's
+   layer (every press on it is "next") was the whole screen's. It now keeps
+   to player one's own part of the screen while each has a picture:
+   `game/hud/ownPart.ts` (`ownInsets`, `setOwnPart`), set by
+   `PlayerHalves.place` as `--own-part-top/right/bottom/left` on
+   `#ui-root`, read by `.keeper-talk` in style.css. Unset with one player
+   and zero in one joined picture, so nothing moves there. Test:
+   `test/multiplayer/ownPart.test.ts` (shard 2), red both ways. Watched at
+   844x390 and 390x844 with `/ferris?seed=5&players=2&p2=touch`: layer is
+   [0,0,422,390]; player two's hop button is under her own finger.
+
+This worktree could not check out `mp/s2-touch` by name (the first
+engineer's worktree holds it): the work was done on a local
+`mp/s2-touch-fix` and pushed to `origin/mp/s2-touch`.
+
 ## Found on the way, not touched
 
 - One player, mouse: after a key press the pause button is put away until
@@ -180,3 +208,9 @@ the new `touch` field. Both new files are in shard 2.
   Mac. No real device, no real Bluetooth pad going to sleep (the stub pad
   says `gamepaddisconnected` at once; a real one may only stop answering).
 - **Two pads of the same make** that swap numbers cannot be told apart.
+- **The Space Ferris Wheel's booth is player one's** (a ride, another
+  track's): only her walk up starts the talk; the cars' card
+  (`.picture-choice`) is still laid out on the whole screen; and the talk
+  hears "next" and "never mind" from `screens`, which is not yet one
+  child's. What changed here is only that the talk's own layer no longer
+  lies over the other child's half.
