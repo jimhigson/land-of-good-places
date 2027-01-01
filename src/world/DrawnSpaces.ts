@@ -64,6 +64,8 @@ export class DrawnSpaces {
   private detaching = false;
   /** Spaces hidden whole by {@link showSpace}, by stem. Every space is shown until it is hidden. */
   private readonly hiddenSpaces = new Set<string>();
+  /** The one space being drawn in the picture under way, by stem, or null for all that are shown ({@link drawOnly}). */
+  private only: string | null = null;
 
   constructor(scene: Object3D) {
     this.scene = scene;
@@ -98,7 +100,7 @@ export class DrawnSpaces {
       Object.defineProperty(root, 'visible', {
         configurable: true,
         enumerable: true,
-        get: () => entry.wanted && !this.hiddenSpaces.has(entry.space),
+        get: () => entry.wanted && !this.hiddenSpaces.has(entry.space) && (this.only === null || this.only === entry.space),
         set: (value: boolean) => {
           entry.wanted = value;
           this.place(entry);
@@ -132,6 +134,28 @@ export class DrawnSpaces {
     if (shown) this.hiddenSpaces.delete(space);
     else this.hiddenSpaces.add(space);
     for (const entry of this.entries) if (entry.space === space) this.place(entry);
+  }
+
+  /**
+   * **One picture of several draws only the space its own child is in**
+   * (`game/views/worldScope.ts`): with two players in two places, both spaces
+   * are in the graph, and each half of the screen is a picture of one of them.
+   * `stem` is a space's registered name (`occupied.ts`'s `spaceStem`); `null`
+   * ends it, and every shown space reads as drawn again.
+   *
+   * **A mask over what `visible` reads, never a write.** Nothing is taken out
+   * of the graph or put back (a write runs {@link place}: `scene.add` or
+   * `remove`, and the matrices of the whole root), so it costs one assignment
+   * a picture. The renderer skips a root that reads `false`, and with it that
+   * room's lights, which is what gives each picture its own room's light.
+   *
+   * It is set just before a picture is drawn and cleared straight after the
+   * last (`ViewScope.leave`), so nothing that runs between frames ever sees
+   * it: `isDrawn` gates simulation, and must go on answering for the frame.
+   * {@link isShown} and {@link detachedRoots} do not read it.
+   */
+  drawOnly(stem: string | null): void {
+    this.only = stem;
   }
 
   /** Whether `space` is shown as a whole — see {@link showSpace}. */
