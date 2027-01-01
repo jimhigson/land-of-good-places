@@ -111,6 +111,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/wheel-zoom.test.ts',
     // A second finger steers while the first holds the jetpack's button: milliseconds.
     'test/input/steer-while-holding.test.ts',
+    // A resting finger does not lose her the tap, and two that move still zoom: milliseconds.
+    'test/input/smart-multi-tap.test.ts',
+    // Each finger belongs to the view it came down in: milliseconds.
+    'test/input/pointer-views.test.ts',
     'test/adaptiveResolution.test.ts',
     'test/lazy/lazyRooms.test.ts',
     // The castle's door on a real `Building` over the checked-in park: ~4 s.

@@ -34,6 +34,16 @@ export interface Sent {
   readonly pointerType?: 'touch' | 'mouse' | 'pen';
 }
 
+/** How a rig differs from one finger-owner, one canvas and no mouse to speak of. */
+export interface RigOptions {
+  /** Options for the controls themselves: the views, mostly. */
+  readonly controls?: Partial<PointerControlsOptions>;
+  /** Start every line of `said` with whose it was: `p1`, `p2`. */
+  readonly owners?: boolean;
+  /** Write down where the mouse hovers too. Off by default: every finger that comes down says the mouse has gone. */
+  readonly hover?: boolean;
+}
+
 export interface PointerRig {
   readonly canvas: FakeCanvas;
   /** The button that is held to work it: the hop button. */
@@ -52,20 +62,30 @@ export interface PointerRig {
 
 const place = (ndcX: number, ndcY: number): string => `${ndcX.toFixed(2)},${ndcY.toFixed(2)}`;
 
-export function pointerRig(extra: Partial<PointerControlsOptions> = {}): PointerRig {
+export function pointerRig(options: RigOptions = {}): PointerRig {
   const canvas = new FakeCanvas();
   const hop = new EventTarget();
   const chip = new EventTarget();
   const said: string[] = [];
+  const who = (owner: number): string => (options.owners ? `p${owner + 1} ` : '');
   const controls = new PointerControls(canvas as unknown as HTMLCanvasElement, {
     onTap: (point) =>
-      said.push(`${point.doubleTap ? 'double-tap' : 'tap'} ${place(point.ndcX, point.ndcY)}${point.mouse ? ' by mouse' : ''}`),
-    onPinch: (delta) => said.push(delta > 0 ? 'zoom in' : 'zoom out'),
-    onLookDrag: (dx, dy) => said.push(`look ${dx},${dy}`),
-    onWheelZoom: () => undefined,
-    onSteer: (point) => said.push(point ? `steer ${place(point.ndcX, point.ndcY)}` : 'steer ends'),
+      said.push(
+        `${who(point.owner)}${point.doubleTap ? 'double-tap' : 'tap'} ${place(point.ndcX, point.ndcY)}${point.mouse ? ' by mouse' : ''}`,
+      ),
+    onPinch: (delta, owner) => said.push(`${who(owner)}${delta > 0 ? 'zoom in' : 'zoom out'}`),
+    onLookDrag: (dx, dy, owner) => said.push(`${who(owner)}look ${dx},${dy}`),
+    onWheelZoom: (notches, owner) => said.push(`${who(owner)}wheel ${notches}`),
+    onSteer: (point, owner) =>
+      said.push(`${who(owner)}${point ? `steer ${place(point.ndcX, point.ndcY)}` : 'steer ends'}`),
+    ...(options.hover
+      ? {
+          onHover: (point: { owner: number; ndcX: number; ndcY: number } | null) =>
+            said.push(point ? `${who(point.owner)}hover ${place(point.ndcX, point.ndcY)}` : 'hover gone'),
+        }
+      : {}),
     holds: (target) => target === hop,
-    ...extra,
+    ...options.controls,
   });
   controls.attach();
 
