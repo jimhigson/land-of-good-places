@@ -259,6 +259,16 @@ export class InputSystem implements PlayerControls, ControlGate, NavigationAssis
     return this.pad !== null && this.pad.connected;
   }
 
+  /** Which controller is hers: the browser's index for it, `'first'` for whichever there is, or null for none. */
+  get padSeat(): number | 'first' | null {
+    return this.pad ? this.pad.which : null;
+  }
+
+  /** Hers is the controller at `index` from now on (`GamepadSource.rebind`). Nothing, for a player with none. */
+  givePad(index: number): void {
+    this.pad?.rebind(index);
+  }
+
   /** The gamepad alone, this frame; null while none is connected. */
   get gamepadFrame(): GamepadFrame | null {
     return this.pad ? this.pad.alone : null;

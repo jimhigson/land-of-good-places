@@ -17,6 +17,26 @@ export interface PlayerDevices {
   readonly mouse: boolean;
   /** Her controller: the browser's index for it, `'first'` for whichever there is, or `false` for none. */
   readonly gamepad: number | 'first' | false;
+  /**
+   * Whether a finger on her own part of the screen is hers ({@link fingersAreHers}).
+   * `false`: the glass is the other child's, and a finger on this child's half
+   * is nobody's, as the mouse there is. Absent: hers, as it always was.
+   */
+  readonly touch?: boolean;
+}
+
+/** Whether a finger that lands in her picture walks her, and her hop button is on the screen to press. */
+export function fingersAreHers(devices: PlayerDevices): boolean {
+  return devices.touch !== false;
+}
+
+/**
+ * Whether the glass is all she has: no keyboard, no mouse and no controller.
+ * With two such children the screen is a half each and always split (Jim, 1 Jan
+ * 2027: *"share the screen by touch, and then it is always split"*).
+ */
+export function touchAlone(devices: PlayerDevices): boolean {
+  return fingersAreHers(devices) && !devices.keyboard && !devices.mouse && devices.gamepad === false;
 }
 
 /** One player with everything, as ever. */
@@ -30,8 +50,8 @@ export interface MachineControls {
   readonly gamepads: number;
 }
 
-/** What player two is to be given, as a link says it: `&p2=keyboard`, `pad0` or `pad1`. */
-export type SecondPlayerAsks = 'keyboard' | 'pad0' | 'pad1';
+/** What player two is to be given, as a link says it: `&p2=keyboard`, `pad0`, `pad1`, or `touch` for a half of the glass each. */
+export type SecondPlayerAsks = 'keyboard' | 'pad0' | 'pad1' | 'touch';
 
 /**
  * Two players' controls. With nothing asked: player two has the keyboard
@@ -40,17 +60,24 @@ export type SecondPlayerAsks = 'keyboard' | 'pad0' | 'pad1';
  */
 export function splitForTwo(machine: MachineControls, asked: SecondPlayerAsks | null = null): readonly [PlayerDevices, PlayerDevices] {
   const second = asked ?? (machine.mouse || machine.gamepads > 0 ? 'keyboard' : 'pad1');
+  if (second === 'touch') {
+    // A half of the glass each. Player one keeps whatever else there is, so a developer's desk can still work her.
+    return [
+      { keyboard: true, mouse: true, gamepad: 'first', touch: true },
+      { keyboard: false, mouse: false, gamepad: false, touch: true },
+    ];
+  }
   if (second === 'keyboard') {
     return [
-      { keyboard: false, mouse: true, gamepad: 'first' },
-      { keyboard: true, mouse: false, gamepad: false },
+      { keyboard: false, mouse: true, gamepad: 'first', touch: true },
+      { keyboard: true, mouse: false, gamepad: false, touch: false },
     ];
   }
   // A controller each where there are two; the keyboard stays player one's.
   const hers = second === 'pad0' ? 0 : 1;
   return [
-    { keyboard: true, mouse: true, gamepad: 1 - hers },
-    { keyboard: false, mouse: false, gamepad: hers },
+    { keyboard: true, mouse: true, gamepad: 1 - hers, touch: true },
+    { keyboard: false, mouse: false, gamepad: hers, touch: false },
   ];
 }
 
@@ -63,7 +90,7 @@ export function playersFromLink(search: string, machine: MachineControls): reado
   const params = new URLSearchParams(search);
   if (params.get('players') !== '2') return null;
   const p2 = params.get('p2');
-  return splitForTwo(machine, p2 === 'keyboard' || p2 === 'pad0' || p2 === 'pad1' ? p2 : null);
+  return splitForTwo(machine, p2 === 'keyboard' || p2 === 'pad0' || p2 === 'pad1' || p2 === 'touch' ? p2 : null);
 }
 
 /** What this machine has, asked of the browser. */
@@ -77,13 +104,14 @@ export function machineControls(): MachineControls {
 
 /**
  * What the start screen's device page chose (`game/setup/playSetup.ts`), as
- * the game takes it. Null for one player. The touch screen is not in it:
- * whose a finger is goes by the half it lands in.
+ * the game takes it. Null for one player. Whose a finger is goes by the half
+ * it lands in, for a child who has any of the glass (`touch`): all of it is
+ * player one's until the two share it, and then a half each.
  */
 export function playersFromSetup(setup: PlaySetup): readonly [PlayerDevices, PlayerDevices] | null {
   const second = setup.devices[1];
   if (setup.players !== 2 || !second) return null;
-  const hers = (choice: DeviceChoice): PlayerDevices => ({ keyboard: choice.keyboard, mouse: choice.mouse, gamepad: choice.gamepad ?? false });
+  const hers = (choice: DeviceChoice): PlayerDevices => ({ keyboard: choice.keyboard, mouse: choice.mouse, gamepad: choice.gamepad ?? false, touch: choice.touch !== null });
   return [hers(setup.devices[0]), hers(second)];
 }
 

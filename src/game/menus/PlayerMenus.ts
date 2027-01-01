@@ -20,6 +20,7 @@ import type { PlayerSessions } from '../session/PlayerSessions';
 import { takeChildSelfie } from './childSelfie';
 import { PauseCard } from './PauseCard';
 import { realPause } from './realPause';
+import { mayPause } from '../session/pauseForAll';
 
 /** What of the game the children's own menus are made in. `Game` is one. */
 export interface MenusHost {
@@ -31,6 +32,8 @@ export interface MenusHost {
   readonly parkMap: ParkMap;
   /** Player one's Cute-o-dex: the game's own, in her own half too, and stopping nobody. */
   readonly cuteODex: CuteODex;
+  /** Player one's own pause button: whether the park may be paused just now (`ScreenControls.pausable`, as `Game.updateHud` last said). */
+  readonly screenControls: { readonly pausable: boolean };
   /** The card of what is new, up over everybody in the first moment of a visit: either child's button shuts it. */
   readonly whatsNew: { readonly isOpen: boolean; close(): void };
 }
@@ -411,7 +414,8 @@ export class ChildMenus {
       this.shareUse();
       return;
     }
-    // The real pause. Not from a ride's seat, whose way out that button is.
-    if (input.justPressed('menu') && !this.session.player.riding && !this.session.screen.claim) realPause.toggle(this.session.index);
+    // The real pause. Not from a ride's seat, whose way out that button is, nor where player one's own
+    // could not stop the park either (`session/pauseForAll.ts`): some of her panels hold it still themselves.
+    if (input.justPressed('menu') && !this.session.player.riding && mayPause(this.session, this.host.screenControls.pausable)) realPause.toggle(this.session.index);
   }
 }

@@ -770,7 +770,9 @@ kbd {
 /* Somebody is talking to her: a press anywhere is for the next thing they say. */
 .keeper-talk {
   position: absolute;
-  inset: 0;
+  /* `--own-part-*`: with two players in a picture each, player one's own part of the screen (`game/hud/ownPart.ts`):
+     the other child's half, and her buttons in it, stay hers. */
+  inset: var(--own-part-top, 0px) var(--own-part-right, 0px) var(--own-part-bottom, 0px) var(--own-part-left, 0px);
   z-index: 20;
   pointer-events: auto;
   cursor: var(--cursor-press, pointer);
@@ -832,8 +834,10 @@ kbd {
 
 .park-pause {
   position: absolute;
-  top: calc(0.875rem + env(safe-area-inset-top));
-  right: calc(0.875rem + env(safe-area-inset-right));
+  /* `--own-corner-*`: with two players, the corner of player one's own part of the screen (`game/hud/PlayerHalves.ts`). */
+  top: calc(0.875rem + env(safe-area-inset-top) + var(--own-corner-top, 0px));
+  right: calc(0.875rem + env(safe-area-inset-right) + var(--own-corner-right, 0px));
+  border-color: var(--own-corner-colour, #fff);
   width: 3.5rem;
   height: 3.5rem;
 }
@@ -3610,9 +3614,12 @@ body:has(.parkmap[data-open='true'][data-focus='map']:not([data-pane])) .action-
   container-type: inline-size;
 }
 
-/* Over a mini-game's own layer (z-index 40). */
+/* Over a mini-game's own layer (z-index 40). With two players, in the corner
+   of player one's own part of the screen (`game/hud/PlayerHalves.ts`). */
 .leave-x {
   z-index: 45;
+  top: calc(0.75rem + env(safe-area-inset-top) + var(--own-corner-top, 0px));
+  right: calc(0.75rem + env(safe-area-inset-right) + var(--own-corner-right, 0px));
 }
 
 /* A thumb need not hit the ✕ itself: the whole corner of the screen is it. */

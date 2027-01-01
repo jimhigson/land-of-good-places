@@ -9,7 +9,10 @@ import type { Highlights } from '../../world/Highlights';
 import { doorToward } from '../../world/doorToward';
 import type { World } from '../../world/World';
 import type { HoverIntent } from '../pointer/HoverIntent';
-import { playerColour } from '../session/playerColours';
+import { fingersAreHers } from '../session/deviceSplit';
+import { PadsInPlay } from '../session/padsInPlay';
+import { mayPause } from '../session/pauseForAll';
+import { playerColour, playerColourCss } from '../session/playerColours';
 import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import { giveWipe, takeWipe } from '../session/sessionWipe';
@@ -18,6 +21,7 @@ import { keepMouseOut } from '../views/paneMouse';
 import { PlayerPanes } from '../views/PlayerPanes';
 import { ViewOnly } from '../views/viewOnly';
 import { addViewScope } from '../views/viewScope';
+import { ownInsets, setOwnPart } from './ownPart';
 import { ViewLabels } from './viewLabels';
 
 export { resolveLabels } from './viewLabels';
@@ -85,9 +89,15 @@ export class PlayerHalves {
   /** Whether something is over player `index`'s picture: her own iris, or the whole screen's. Made once. */
   private readonly covered = (index: number): boolean => this.host.transitions.wiping || (this.halves[index]?.session.wiping ?? false);
   private readonly removeScopes: (() => void)[] = [];
+  private readonly uiRoot: HTMLElement;
+  /** Whose controller is whose when one goes and comes back, and the park stopped meanwhile. */
+  private readonly pads: PadsInPlay;
+  /** The layout player one's corner was last written for (`GameViews.revision`). */
+  private cornerAt = -1;
 
   constructor(host: HalvesHost, uiRoot: HTMLElement) {
     this.host = host;
+    this.uiRoot = uiRoot;
     const { sessions, views, world } = host;
     this.panes = new PlayerPanes(uiRoot, sessions.all.length);
     this.labels = new ViewLabels(world.labels, sessions, views);
@@ -118,7 +128,13 @@ export class PlayerHalves {
       const measure = (): ControlsExtent => extent;
       let controls: ScreenControls | null = null;
       if (first) host.screenControls.moveHop(pane, measure);
-      else controls = new ScreenControls(pane, session.input, null, measure);
+      else {
+        // Her own way out of a ride and her own pause, in her own top corner.
+        controls = new ScreenControls(pane, session.input, pane, measure);
+        // Nothing to press in the half of a child who has none of the glass.
+        controls.fingers = fingersAreHers(session.devices);
+        controls.fingersPause = true;
+      }
 
       // Her own iris, last: over everything else in her half. It waits for
       // the same warm-up the whole screen's does before it opens. (Until each
@@ -160,6 +176,9 @@ export class PlayerHalves {
       doorToward,
     });
 
+    host.screenControls.fingersPause = true;
+    uiRoot.style.setProperty('--own-corner-colour', playerColourCss(0));
+    this.pads = new PadsInPlay(sessions, uiRoot);
     this.removeScopes.push(addViewScope(this.only), addViewScope(this.labels));
     this.place();
   }
@@ -182,9 +201,17 @@ export class PlayerHalves {
       const { session, hud, controls } = half;
       if (hud) hud.setGamepadConnected(session.input.gamepadConnected);
       if (controls) {
-        // Nothing to hop while something has her, while the park stands still or behind her own shut iris.
-        controls.setVisible(!paused && !session.player.riding && !session.wiping && this.panes.shown(i));
+        // Nothing to hop while something has her, while the park stands still, behind her own shut iris or under a panel that has her buttons.
+        controls.setVisible(!paused && !session.player.riding && !session.wiping && !session.screen.controlsTaken && this.panes.shown(i));
         controls.setJetpackAvailable(session.player.canFlyHere);
+        // Her way off a ride that has her picture: it presses her own `cancel`, as B and Backspace do.
+        const { claim } = session.screen;
+        controls.setLeave(claim !== null && claim.vehicle !== undefined && this.panes.shown(i));
+        // Her pause is everybody's (Jim: *"only the real pause button stops both"*): Escape, her pad's, or the button in her corner.
+        // The button is shown here; the press itself, from any of the three, is heard once, by her own menus
+        // (`menus/PlayerMenus.ts`, `realPause`), which also say on the card who stopped the park.
+        const pausable = mayPause(session, this.host.screenControls.pausable) && this.panes.shown(i);
+        controls.setPause(pausable ? paused : null);
       }
       // Which keycaps her own pane shows: her own device's, and none for a mouse (`ui/useKey.ts`).
       const input = session.hint;
@@ -193,6 +220,8 @@ export class PlayerHalves {
         half.pane.dataset.input = input;
       }
     }
+    // After each child's own pause: a press that carried the park on is not heard twice.
+    this.pads.update();
     this.arrows.update(this.covered);
   }
 
@@ -206,7 +235,20 @@ export class PlayerHalves {
     return this.halves[index]?.iris ?? null;
   }
 
+  /** Is `target` a hop button, anybody's: the button that is held to work it (`PointerControlsOptions.holds`)? */
+  holds(target: EventTarget | null): boolean {
+    if (this.host.screenControls.isHeldButton(target)) return true;
+    for (const { controls } of this.halves) if (controls?.isHeldButton(target)) return true;
+    return false;
+  }
+
   dispose(): void {
+    this.host.screenControls.fingersPause = false;
+    this.pads.dispose();
+    this.uiRoot.style.removeProperty('--own-corner-right');
+    this.uiRoot.style.removeProperty('--own-corner-top');
+    this.uiRoot.style.removeProperty('--own-corner-colour');
+    setOwnPart(this.uiRoot, null);
     for (const remove of this.removeScopes) remove();
     for (const { session, iris, hud, controls } of this.halves) {
       takeWipe(session);
@@ -256,6 +298,19 @@ export class PlayerHalves {
   private place(): void {
     const { views } = this.host;
     this.panes.place(views);
+    if (views.revision !== this.cornerAt) {
+      this.cornerAt = views.revision;
+      // Player one's pause and way out are the page's still: put in the top right corner of her own part of it.
+      const own = this.panes.rect(0);
+      let right = 0;
+      for (const rect of views.panes.views) right = Math.max(right, rect.x + rect.width);
+      // In one picture of them both, beside a child with no buttons on the screen, the screen's own corner is free: hers is that.
+      const hers = this.panes.shown(0) && !(views.joined && !this.halves.some(({ controls }) => controls?.shown));
+      this.uiRoot.style.setProperty('--own-corner-right', `${hers ? Math.max(0, right - own.x - own.width) : 0}px`);
+      this.uiRoot.style.setProperty('--own-corner-top', `${hers ? own.y : 0}px`);
+      // What takes her presses over the whole page (the stall keeper's talk) keeps to her own picture: a finger in the other half is the other child's.
+      setOwnPart(this.uiRoot, ownInsets(own, views.panes.views, this.panes.shown(0) && !views.joined));
+    }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;
       const rect = this.panes.rect(i);
