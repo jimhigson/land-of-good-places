@@ -167,37 +167,137 @@ clause seen red by taking it out of the source; the messages are beside each.
 - In a half, the invite scene's picture is composed for the half's shape and
   the child can be cut by its edge.
 
-## Still player one's (this area, precisely)
+## Second pass, after the review by playing (1 Jan 2027, evening)
 
-- **The key ring stand** (`world/KeychainShop.ts`): not offered to a second
-  child. It is a stall looked into (`StallView`: the game's one camera shot,
-  shared with the chip stall and face paint) and it wears and collects into
-  `gameStore`. It needs `StallView` given `claimCamera` first.
-- **A pet asked at a shop's counter** (`building/shops`, the mall's stalls)
-  is player one's: `askedBy` is there for it, the counters do not call it.
-- **The arcade's wild Keeb-Kerb** is offered to a second child only while
-  player one is in the arcade (`parkZones`: `world.arcade.playerIsInside`).
-  `WildPets` itself serves her.
-- **Two scenes at once**: the crowd and the wild pets keep off one scene's
-  floor at a time (`NpcSystem.keepOffStage` is one slot). If both children
-  ask a pet in the same seconds, the second scene's floor replaces the
-  first's, and the first to end gives it back for both. Nobody is stuck.
-- **Player one's invite scene** does not keep a second child's pets off its
-  floor, nor look round the second child (`Game.ts`'s `InviteStage`).
-- **A second child's name stays up** over her during her own invite scene.
-- **The fireworks' crowd in the rain** (`WeatherShow.shelter`): only player
-  one's umbrella is among the audience's.
-- **`/snowballs`** (`Snowballs.requestStand`) and **`/axolotl`** and the Keeb
-  house's `requestStand`: deep links, player one.
-- **`Snowballs.hitsOnHer`** counts player one's hits only (a check reads it).
-- **A pinned child of the crowd with a player's name is left out of the park
-  for player one's name only** (`NpcSystem`'s constructor reads `gameStore`).
-- **The ball pit's far-away levels** (`BallPit.chooseFor(camera)`) are chosen
-  by whichever camera draws: not looked at here.
+Worked in a second worktree on a local branch `mp/s2-park-fixes` (the name
+`mp/s2-park` was held by the first worktree), pushed to `origin/mp/s2-park`
+after every commit. The model is the session's own.
+
+### The three findings, each reproduced, fixed, tested, watched
+
+1. **Player two's pets menu took player one's click.** The menu's catcher
+   (`.petmenu-elsewhere`, fixed over the whole page) shut her menu and the
+   click never reached the park. A child with no pointer of her own has no
+   catcher now: `PetMenuDeps.shutByPressElsewhere` (`ui/PetMenu.ts`), false
+   from `sessionPets.ts` (`session.devices.mouse`). She shuts hers with B or
+   its button. Test: `test/ui/petMenu.test.ts`, the last one. Watched: menu
+   open, player one clicks in her own half: she walks 4 m and the menu stays
+   open; in player two's half: no walk (that half is "no action" for the
+   mouse), menu stays open; B shuts it; the same in one joined picture.
+2. **Player one, with her axolotl, was offered the one in the water for
+   player two.** `fountainAxolotlHome.interactZones()` with nobody named
+   (player one's own path) skipped the "has hers" guard; it also measured
+   "near" from whichever child was nearest the water. Both fixed. Test:
+   `parkForEach.test.ts`, "player one, who has hers, is not offered ...".
+   Watched: player one asks, scene ends, another swims in, player one has no
+   selection and no chip; player two then asks it in her half.
+3. **Two children stood together on snow: one chip drawn.** Two causes.
+   Two chips over one thing were one item's two labels (rule 1 of
+   `LabelManager`): a child's chips now say whose they are
+   (`LabelIdentity.owner`, set in `PlayerHalves.place`), and two of one kind
+   for one item that are two children's both stand (`eachHerOwn`). And two
+   rows over two children stood together lay over each other (rule 2): in
+   one picture a row keeps clear of the other child and of the row of the
+   child before her (`ActionChips.neighbours`, `keepClearOfThem`; set only
+   while the picture is joined, `null` with one player). Test:
+   `test/multiplayer/chipsTogether.test.ts` (with a control: set up as one
+   player's chips are, one row is drawn). Watched at 1.4 m and 3 m: both
+   chips up through pick up and throw for each; player one clicked hers.
+
+### Converted from the "still player one's" list
+
+- **Two scenes at once**, and **player one's scene and the second child**:
+  `world/petInvite/stageFloors.ts` (`StageFloors`, `stageFloorsOf(world)`,
+  `joined`). Each scene says its floor by its child's index; every child's
+  pets, the crowd and the wild pets are told all of them as one (a pair that
+  is not a number between two floors: `wayOffStage` skips it, and
+  `Parade.onStage` never counts it). Player one's scene (`Game.ts`) and a
+  second child's (`sessionInvites.ts`) both use it, so player one's scene
+  keeps the second child's pets off its floor and looks round her. `Game.ts`
+  is one line shorter than before this pass (4,893). Test:
+  `test/multiplayer/stageFloors.test.ts`.
+- **A second child's name during her own scene**: put away
+  (`NameLabel.withhold`, each frame of the scene).
+- **The fireworks' audience in the rain**: a child after player one keeps her
+  umbrella by the park's own rule while the audience has theirs
+  (`WeatherShow.shelter`, `sheltered()`). Test in `parkForEach.test.ts`.
+- **The arcade's wild Keeb-Kerb**: offered to whichever child is in the arcade
+  herself (`parkZones`: `world.arcade.isInside(by.player)`). Test in
+  `parkForEach.test.ts`.
+- **A pinned child of the crowd with a second child's name** stays out of the
+  park: `entities/npc/namesPlaying.ts` (`alsoPlaying`, said by `buildPark` in
+  `Game.ts` before the park is made; `isAlsoPlaying`, asked by `NpcSystem`).
+  Test in `parkForEach.test.ts` (the park there is built with a second child
+  called Eli).
+- **Pictures on a second child's pets menu**: `companionThings(store)`; hers
+  are queued when her menu is mounted and made while her scene plays.
+
+### Not converted in this track, and why
+
+- **The key ring stand** (`world/KeychainShop.ts`): it is looked into through
+  `StallView`, the one camera shot shared with the chip stall and face paint,
+  and it wears and collects into `gameStore`. `StallView` must be given a
+  camera claim per child first: that is the stalls track's (`mp/s2-stalls`).
+- **A pet asked at a shop's counter**: the counter is `Shopping`'s
+  (`src/Shopping.ts`), which is built round player one as a whole (her
+  panel, her purse, her hands). `askedBy(guest, by)` is ready for whoever
+  gives a second child a shop: the castle/shops track.
+- **A second child's umbrella is a plain one**: there is one rainbow cloth
+  (one instanced mesh of one). A decision, not a gap: say if she should have
+  one too.
+- **`/snowballs`, `/axolotl`, the Keeb house's `requestStand`**: developer
+  links that put player one somewhere. Nothing a child presses.
+- **`Snowballs.hitsOnHer`**: an instrument a check reads, player one's hits.
+- **`HeldThing` is not rebound when her model is rebuilt**: nothing rebuilds
+  a second child's model yet (no wardrobe for her: the menus track).
+- **Benches and seats in the open park**: there is no sit action for a player.
+
+### Checks at the last commit of this pass
+
+Exit 0: `tsc --noEmit`, `typecheck:test`, `check:cycle-tdz`,
+`check:hot-path-churn`, `check:labels`, `check:umbrella`,
+`check:speech-bubbles`. `vitest run test/input test/ui test/setup
+test/multiplayer test/store test/entities test/snowballs`: 94 files, 960
+pass, 1 fails: the `test/snowballs` one that fails on the base too (above).
+Not run: the full `check`, `check:exits`, `check:hotel`, `test:procgen`,
+`check:invite-pets` (its own browser on 5841; player one's scene was watched
+to its end by hand with one player instead), `check:npc-separation` and
+`check:path-passing` (red on the base the same way, above).
+
+### Found, not touched
+
+- Player one's mouse can press a second child's pets menu button and rows
+  (they are on the page). With the menu's catcher gone for her this is the
+  only way a click reaches her menu.
+- In one joined picture nothing but the keycap says whose chip is whose.
+- Player one's name was not drawn beside "Player 2" when the two stood 1.4 m
+  apart in one picture (known from the halves review).
+
+## Still player one's (this area, precisely), after the second pass
+
+- **The key ring stand** (`world/KeychainShop.ts`): needs `StallView` given a
+  camera claim per child (the stalls track).
+- **A pet asked at a shop's counter** (`Shopping`, the mall's stalls): the
+  shops are player one's as a whole; `askedBy` is ready for them.
+- **The rainbow umbrella**: a second child's is a plain one (a decision).
+- **`/snowballs`**, **`/axolotl`**, the Keeb house's `requestStand`:
+  developer links, player one.
+- **`Snowballs.hitsOnHer`**: player one's hits (a check reads it).
 - **`HeldThing` is not rebound** when a second child's model is rebuilt
-  (there is no wardrobe for her yet).
-- **Crowd laughs and rustles are not panned or attenuated per child**: there
-  is one pair of speakers; each is as loud as the nearest child hears it.
+  (nothing rebuilds it yet).
+- **The ball pit's far-away levels** (`BallPit.chooseFor(camera)`) are chosen
+  by whichever camera draws: not looked at.
+- **Crowd laughs and rustles are not panned or attenuated per child**: one
+  pair of speakers; each is as loud as the nearest child hears it.
+- A wild pet's "near enough to be offered" is remembered once for player one
+  and once for everybody after her: shared by a third child, if ever.
+- **Not watched in a browser**: a roof pet's scene with a second child on the
+  roof; two umbrellas in real rain, and a second child's during the
+  fireworks; the Keeb house's host coming out for a second child; the ball
+  pit heard by a second child; a second child's carried toy; two scenes
+  playing at the same moment (tested headless only); the arcade's wild pet
+  offered to a second child alone in the arcade (tested headless only); a
+  second child called Eli in a real game (tested headless only).
 - Tree climbing, the selfie, the map, the Cute-o-dex, rides, stalls, doors'
   extras: other tracks.
 
