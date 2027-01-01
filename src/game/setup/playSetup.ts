@@ -174,8 +174,9 @@ function withDevice(choice: DeviceChoice, device: Device, has: boolean): DeviceC
  * can start:
  *
  * - a controller given to a player who has one swaps the two;
- * - a player left with nothing is given something back: the keyboard, else a
- *   spare controller;
+ * - a player left with nothing is given something back: the keyboard for a
+ *   controller, the other's controller for the keyboard, else a spare
+ *   controller;
  * - where nothing can be given back, for the mouse and the touch screen, and
  *   for a thing that is not there, nothing changes and the same setup comes back.
  */
@@ -194,6 +195,10 @@ export function moveDevice(setup: PlaySetup, device: Device, to: Seat, present: 
     if (device !== 'keyboard' && seats[to].keyboard) {
       seats[to] = withDevice(seats[to], 'keyboard', false);
       seats[from] = withDevice(seats[from], 'keyboard', true);
+    } else if (device === 'keyboard' && typeof seats[to].gamepad === 'number') {
+      const pad = seats[to].gamepad;
+      seats[to] = withDevice(seats[to], pad, false);
+      seats[from] = withDevice(seats[from], pad, true);
     } else {
       const spare = present.pads.find((index) => index !== seats[0].gamepad && index !== seats[1].gamepad);
       if (spare === undefined) return setup;

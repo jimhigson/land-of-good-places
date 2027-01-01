@@ -33,7 +33,8 @@ import { iconLabel } from './Hud';
  * The mouse and the touch screen are player one's and do not move. A move
  * that would leave a player with nothing brings something back the other way,
  * or does not happen (`moveDevice`), so Go is there whenever there are
- * pictures at all.
+ * pictures at all. A thing that cannot move is drawn into its player's card
+ * and is not a button.
  *
  * ## A controller waking up
  *
@@ -174,7 +175,9 @@ export class DeviceScreen {
         row.append(...spare.map((token) => this.token(token)));
         board.append(row);
       }
-      board.append(hint, go);
+      // Nothing to swap on this machine: nothing to say about swapping.
+      if (tokens.some((token) => !token.fixed)) board.append(hint);
+      board.append(go);
     }
     this.root.replaceChildren(board);
     this.light();
@@ -211,7 +214,7 @@ export class DeviceScreen {
       // Hers for good: it says so, and the outline passes it by.
       made.setAttribute('aria-disabled', 'true');
       made.tabIndex = -1;
-      iconLabel(made, `${word}: player 1’s`);
+      iconLabel(made, `${word}: player ${(token.seat ?? 0) + 1}’s`);
     } else {
       iconLabel(made, token.seat === null ? `${word}: nobody’s. Press to give it to player 2` : `${word}: player ${token.seat + 1}’s. Press to give it to player ${2 - token.seat}`);
     }

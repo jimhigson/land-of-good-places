@@ -126,6 +126,11 @@ describe('moving things', () => {
     expect(seats(moved)).toEqual([{ ...none, mouse: true, gamepad: 0 }, { ...none, keyboard: true }]);
   });
 
+  it('and the keyboard back to player one sends the controller back: the default again', () => {
+    const start = twoPlayerDefault(withPad)!;
+    expect(moveDevice(moveDevice(start, 0, 0, withPad), 'keyboard', 0, withPad)).toEqual(start);
+  });
+
   it('the mouse and the touch screen do not move', () => {
     const setup = twoPlayerDefault(withPad)!;
     expect(moveDevice(setup, 'mouse', 1, withPad)).toBe(setup);

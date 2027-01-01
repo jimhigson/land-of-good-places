@@ -1,4 +1,4 @@
-import { isMovable, moveDevice, ownerOf, twoPlayerDefault, withPresent, type Device, type DevicesPresent, type PlaySetup, type Seat } from './playSetup';
+import { moveDevice, ownerOf, twoPlayerDefault, withPresent, type Device, type DevicesPresent, type PlaySetup, type Seat } from './playSetup';
 
 /**
  * **The device screen's state, with no screen in it** (`ui/DeviceScreen.ts`):
@@ -22,7 +22,7 @@ export interface Token {
   readonly device: Device;
   /** Whose it is; null for a spare controller. */
   readonly seat: Seat | null;
-  /** The mouse and the touch screen: always player one's. */
+  /** It cannot go to the other player: the mouse and the touch screen, which are always player one's, and a thing there is nothing to swap for. */
   readonly fixed: boolean;
 }
 
@@ -64,7 +64,7 @@ export function tokensOf(board: Board): Token[] {
   if (present.touch) devices.push('touch');
   if (present.keyboard) devices.push('keyboard');
   devices.push(...present.pads);
-  return devices.map((device) => ({ device, seat: setup ? ownerOf(setup, device) : null, fixed: !isMovable(device) }));
+  return devices.map((device) => ({ device, seat: setup ? ownerOf(setup, device) : null, fixed: boardHop(board, device) === board }));
 }
 
 /**

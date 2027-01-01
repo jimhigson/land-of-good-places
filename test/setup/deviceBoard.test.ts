@@ -12,8 +12,8 @@ const PHONE: DevicesPresent = { keyboard: false, mouse: false, touch: true, pads
 const shown = (board: ReturnType<typeof openBoard>): string => tokensOf(board).map((token) => `${token.device}:${token.seat ?? '-'}${token.fixed ? '!' : ''}`).join(' ');
 
 describe('the device board', () => {
-  it('opens on the default, the mouse fixed on player one', () => {
-    expect(shown(openBoard(DESK))).toBe('mouse:0! keyboard:1');
+  it('opens on the default, the mouse fixed on player one, and the keyboard too with nothing to swap it for', () => {
+    expect(shown(openBoard(DESK))).toBe('mouse:0! keyboard:1!');
     expect(shown(openBoard({ ...DESK, pads: [0] }))).toBe('mouse:0! keyboard:0 0:1');
   });
 
@@ -24,7 +24,7 @@ describe('the device board', () => {
     board = boardWithPresent(board, { ...DESK, pads: [1, 2] });
     expect(shown(board)).toBe('mouse:0! keyboard:0 1:0 2:1');
     board = boardWithPresent(board, DESK);
-    expect(shown(board)).toBe('mouse:0! keyboard:1');
+    expect(shown(board)).toBe('mouse:0! keyboard:1!');
     expect(board.byHand).toBe(false);
   });
 
@@ -47,6 +47,8 @@ describe('the device board', () => {
     expect(shown(boardHop(one, 0))).toBe('mouse:0! keyboard:1 0:0');
     // Back again: player one keeps the mouse, so the keyboard stays where it went.
     expect(shown(boardHop(boardHop(one, 0), 0))).toBe('mouse:0! keyboard:1 0:1');
+    // ...and a tap on the keyboard there swaps it with the controller.
+    expect(shown(boardHop(boardHop(one, 0), 'keyboard'))).toBe('mouse:0! keyboard:0 0:1');
     const three = openBoard({ ...DESK, pads: [0, 1, 2] });
     expect(shown(three)).toBe('mouse:0! keyboard:0 0:0 1:1 2:-');
     expect(shown(boardHop(three, 2))).toBe('mouse:0! keyboard:0 0:0 1:- 2:1');
@@ -57,7 +59,7 @@ describe('the device board', () => {
     expect([board.setup, shown(board)]).toEqual([null, 'touch:-!']);
     expect(boardHop(board, 'touch')).toBe(board);
     board = boardWithPresent(board, { ...PHONE, pads: [0] });
-    expect(shown(board)).toBe('touch:0! 0:1');
+    expect(shown(board)).toBe('touch:0! 0:1!');
     // ...and none again when it drops, even after a tap.
     board = boardWithPresent(boardHop(board, 0), PHONE);
     expect(board.setup).toBeNull();
