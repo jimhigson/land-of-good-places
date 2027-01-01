@@ -104,6 +104,33 @@ built: not done.
   player's hand-over are unchanged; the children's turns are computed by
   `scheduleKids` now and come out the same with one player.
 
+## Looked at (headless Chromium, Metal, Apple M4 Pro, built preview, 1280x720)
+
+Start screen -> Two players -> Go -> creator -> the film -> the arrival, on a
+fresh profile, read off `?perf=1`'s `context()`:
+
+- The film sat through (47 s), its button clicked as soon as offered, pressed
+  12 s later, and pressed with Enter on the keyboard (player two's device):
+  the same arrival after each. One picture throughout, both `riding`.
+- The arrival: the second child is in the bus behind player one at the door
+  (4.6 s), steps down behind her (6.7 s), is through the gate behind her, and
+  at 9.7 s they are side by side. Handed over at 10.8 s as sampled: two
+  pictures, neither riding, player one at (-2.34, 75.27), player two at
+  (-3.94, 75.28), 1.6 m apart, both inside the gate.
+- Then `S` held 1.2 s walks player two 3.5 to 5.8 m and player one 0; a click
+  in the left half walks player one 4.2 m.
+- `/arrive?at=park&players=2` and `/arrive?at=stepping-down&players=2`: the
+  same two spots at the end.
+- `&afterArrival=together`: one picture at the hand-over, two once player two
+  has walked off.
+- No bus: `/spawn?pos=102,0&players=2` and `pos=101.5,3` (by the wall): player
+  two inside, on the park side. A returning save with two players: player two
+  beside player one where she was saved.
+- One player, this build against the base commit, `/arrive?at=rolling-in`: her
+  path sampled every 80 ms is the same curve (never more than 0.28 m from the
+  base's samples, which are 0.24 m apart) and ends on the same spot; the frame
+  5 s in is the same picture.
+
 ## Tests
 
 `test/multiplayer/busArrival.test.ts`, in shard 2: the real `ArrivalSequence`
@@ -124,7 +151,8 @@ right ("beside (102.0, 0.0), camera turn 0").
 
 ## Found on the way, not touched
 
-- On seed 5 a lamp stands on `ENTRANCE_PLAYER`: one player is moved 0.7 m by
-  the put-down rule at the end of her arrival.
+- On seed 5 something stands on `ENTRANCE_PLAYER` (a lamp is drawn there):
+  one player is moved 0.75 m by the put-down rule at the end of her arrival,
+  and `/spawn?pos=-1.6,75.1` says so in the console.
 - `ArrivalSequence`'s comments say eleven children ride in; `ARRIVAL_KID_COUNT`
   is ten.
