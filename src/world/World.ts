@@ -104,6 +104,7 @@ import {
   spaceAt,
   type SpaceId,
 } from './spaces';
+import { occupiedSpaces, spaceStem, stemIn } from './occupied';
 import type { IsoCamera } from '../core/IsoCamera';
 import { KeeperFaces } from './KeeperFaces';
 import type { NpcCharacter } from '../entities/npc/NpcCharacter';
@@ -1265,6 +1266,24 @@ export class World implements GameSystem {
    * the ones after the first, who is {@link her}.
    */
   private players: readonly FramePlayer[] | null = null;
+  /**
+   * The spaces with a child in them (`occupied.ts`), **with two players only**:
+   * filled at the top of {@link update}. With one it is never filled, and
+   * {@link isOccupied} asks where she stands.
+   */
+  private readonly occupied = new Set<string>();
+
+  /** Whether any player is in `space` this frame. */
+  isOccupied(space: string): boolean {
+    if (this.players) return this.occupied.has(space);
+    return this.her !== null && spaceAt(this.her.position.x, this.her.position.z) === space;
+  }
+
+  /** Whether any player is in the building `stem` (`castle`, `hotel`, `arcade`: `spaceStem`), in any of its rooms. */
+  stemOccupied(stem: string): boolean {
+    if (this.players) return stemIn(this.occupied, stem);
+    return this.her !== null && spaceStem(spaceAt(this.her.position.x, this.her.position.z)) === stem;
+  }
 
   /** The feet of everybody else on foot in the park: the crowd's children, her own pets and any other player. */
   private *walkingAbout(): Iterable<Readonly<Vector3>> {
@@ -1345,8 +1364,9 @@ export class World implements GameSystem {
     // With two players, while either of them is: a second child's picture is
     // of the park she is standing in, whatever room the first has gone into.
     const players = (this.players = context.players ?? null);
-    let inGarden = spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN;
-    if (players) for (let i = 1; i < players.length && !inGarden; i += 1) inGarden = players[i]!.space === SPACE_GARDEN;
+    const playerOneInGarden = spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN;
+    // Every space with a child in it (`occupied.ts`): with one player, hers, and nothing is asked of it.
+    const inGarden = players ? occupiedSpaces(players, context.playerPosition, this.occupied).has(SPACE_GARDEN) : playerOneInGarden;
     this.drawnSpaces.showSpace(SPACE_GARDEN, inGarden || this.hotel.showsParkOnTv);
     // Read before `building.update()` runs this frame, so it is a frame behind
     // — invisible in practice, since every doorway crossing already happens
