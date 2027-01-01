@@ -2,7 +2,7 @@ import { Vector3, type Object3D, type Scene } from 'three';
 import type { CreatureHandle } from '../../art/style/asset';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { Player } from '../../entities/Player';
-import { gameStore, type PurchaseSpec } from '../../state';
+import { gameStore, type CharacterStore, type PurchaseSpec } from '../../state';
 import type { Physics } from '../../physics/Physics';
 import type { LabelManager } from '../../ui/LabelManager';
 import type { Actor } from '../players';
@@ -108,6 +108,8 @@ export interface InviteStage {
   readonly ignore: readonly (Object3D | null)[];
   welcome(uid: string, at: Readonly<Vector3>, facing: number): void;
   save(): void;
+  /** Whose pet it is to be: player one's store, where none is given. */
+  readonly store?: CharacterStore;
 }
 
 /** The scene: its camera, its words and its movements, fetched before it is first wanted. */
@@ -116,16 +118,30 @@ export const PET_INVITE = chunkPart<typeof InviteSceneModule>('asking a pet to j
 /** The word on the button, wherever the pet is. */
 export const INVITE_LABEL = 'Invite to join';
 
+/** Each child after player one's own scene, by her place in the park's list: see {@link invitesFor}. */
+const scenes: (((guest: PetGuest) => boolean) | undefined)[] = [];
+
 /**
- * **A child who is not player one asks a pet to join her.** The scene of the
- * two of them (`scene.ts`) is player one's still: it has the game's one
- * camera shot. So for her it is what the scene falls back to when it cannot
- * play: the pet is hers from the press (her own store, and her own money at
- * a counter) and falls in with her own line from where it stands.
- *
- * False, and nothing happens, only if she cannot pay.
+ * A child after player one has a scene of her own to be asked in (`game/session/sessionInvites.ts`), or, with
+ * `null`, has one no longer. Player one's is handed to each place that has pets (`WildPets.invite`), as it was.
  */
-export function joinsAtOnce(guest: PetGuest, by: Actor): boolean {
+export function invitesFor(index: number, ask: ((guest: PetGuest) => boolean) | null): void {
+  scenes[index] = ask ?? undefined;
+}
+
+/**
+ * **A child who is not player one asks a pet to join her**: in her own scene
+ * ({@link invitesFor}), in her own half. With no game round her (a check's
+ * stand-in, a headless park) there is no scene, and it is what the scene
+ * falls back to when it cannot play: the pet is hers from the press (her own
+ * store, and her own money at a counter) and falls in with her own line from
+ * where it stands.
+ *
+ * False, and nothing happens, only if she cannot pay or is already asking one.
+ */
+export function askedBy(guest: PetGuest, by: Actor): boolean {
+  const scene = scenes[by.index];
+  if (scene) return scene(guest);
   const item = by.store.invitePet(guest.spec, guest.price ?? 0);
   if (!item) return false;
   const { root } = guest.handle;
@@ -174,7 +190,7 @@ export class PetInvites {
   /** **She pressed "Invite to join".** False, and nothing happens, only if she cannot pay or is already asking one. */
   ask(guest: PetGuest): boolean {
     if (this.asked) return false;
-    const item = gameStore.invitePet(guest.spec, guest.price ?? 0);
+    const item = (this.stage.store ?? gameStore).invitePet(guest.spec, guest.price ?? 0);
     if (!item) return false;
     this.stage.save();
     this.asked = true;

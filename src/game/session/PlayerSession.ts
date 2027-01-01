@@ -11,6 +11,7 @@ import { TapNavigator } from '../../entities/TapNavigator';
 import { WornFlower } from '../../entities/WornFlower';
 import { HeldThing } from './heldThing';
 import { SessionPetMenu } from './sessionPets';
+import type { SessionInvites } from './sessionInvites';
 import { WornHat } from '../../entities/WornHat';
 import { WornJetpack } from '../../entities/WornJetpack';
 import { WornKeychain } from '../../entities/WornKeychain';
@@ -137,6 +138,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
   actions: SessionActions | null = null;
   /** A child after player one's own pets menu (`sessionPets.ts`). Null for player one, whose is the game's. */
   pets: SessionPetMenu | null = null;
+  /** A child after player one's own scene for asking a pet to join her (`sessionInvites.ts`): hers once she is in the park's list. */
+  invites: SessionInvites | null = null;
   /** Her own part of the screen: where her panels go, her iris, and what has her picture's camera (`SessionScreen.ts`). */
   readonly screen = new SessionScreen(this);
   /** Her picture is not on the screen: something has the whole of it. `hud/PlayerHalves.ts` says; false with one player. */
@@ -166,7 +169,7 @@ export class PlayerSession implements FramePlayer, ActorParts {
   steerPoint: ScreenPoint | null = null;
   /** That finger this frame, if it came down and lifted between two frames. */
   steerFresh: ScreenPoint | null = null;
-  private readonly scene: Scene;
+  readonly scene: Scene;
 
   constructor(parts: PlayerSessionParts) {
     const { player, profile, camera, input, scene } = parts;
@@ -253,6 +256,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
     this.input.update();
     // Her own menu first, as player one's owners are asked (`core/input/Controls.ts`): while it has them, she stands still.
     if (this.pets?.control(this.input, this.frame.dt)) this.input.silence();
+    // A pet is being asked to join her: nothing she presses is for anything.
+    if (this.invites?.active) this.input.swallow();
   }
 
   /** The game's clock for this frame, on her own frame. */
@@ -293,6 +298,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
   /** Her follow camera, after she has moved: it may look anywhere she could walk, and no further. */
   follow(): void {
     const { player, camera } = this;
+    // A pet being asked to join her has her camera: the two of them from the side.
+    this.invites?.aim();
     camera.setLookBounds(playBoundsAt(player.position.x, player.position.z));
     camera.update(this.frame, player.position, player.velocity, player.framePath, player.topHeight, player.flightHeight);
   }
@@ -300,6 +307,7 @@ export class PlayerSession implements FramePlayer, ActorParts {
   /** What is hers, run for a player whose systems the game does not run itself: after the world has moved. */
   updateOwn(): void {
     for (const system of this.systems) system.update(this.frame);
+    this.invites?.update(this.frame);
     // After her line, whose pets her use button may be for: what she has selected, her button, her chips, her outline.
     this.actions?.update(this.frame);
   }
@@ -318,6 +326,7 @@ export class PlayerSession implements FramePlayer, ActorParts {
   dispose(): void {
     this.input.detach();
     this.actions?.dispose();
+    this.invites?.dispose();
     for (const system of this.systems) system.dispose?.();
     this.heldBalloons.dispose();
     this.tapNavigator.dispose();

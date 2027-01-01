@@ -14,7 +14,7 @@ import { ownsAxolotl } from './building/shops/axolotlPet';
 import type { FountainAxolotl } from './fountainAxolotl';
 import { pressZone, type InteractZone } from './interact';
 import { FOUNTAIN_AXOLOTL } from './interiors';
-import { INVITE_LABEL, joinsAtOnce, type PetGuest } from './petInvite/invites';
+import { INVITE_LABEL, askedBy, type PetGuest } from './petInvite/invites';
 import type { Actor, ParkPlayers } from './players';
 
 /**
@@ -156,8 +156,8 @@ export class FountainAxolotlHome {
     // Never a second one from two presses (#871).
     if (!swimmer.free || ownsAxolotl(store.get())) return;
     const guest = swimmer.ask();
-    // A child after player one: hers at once (`joinsAtOnce` says why there is no scene).
-    if (by && by.index > 0) joinsAtOnce(guest, by);
+    // A child after player one: in her own scene, in her own half (`askedBy`).
+    if (by && by.index > 0) askedBy(guest, by);
     else if (this.invite) this.invite(guest);
     else {
       gameStore.invitePet(guest.spec);

@@ -12,7 +12,7 @@ import { PALETTE } from '../../core/palette';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import { pressZone, type InteractZone } from '../interact';
-import { INVITE_LABEL, joinsAtOnce, wayOffStage, type PetGuest, type StageFloor } from '../petInvite/invites';
+import { INVITE_LABEL, askedBy, wayOffStage, type PetGuest, type StageFloor } from '../petInvite/invites';
 import type { Actor } from '../players';
 import { shopItem } from './shops/catalogue';
 import { AXOLOTL_PET } from './shops/axolotlPet';
@@ -1043,8 +1043,8 @@ export class WildPets {
     // The scene finds her and it room to stand: its body is not in the way of that.
     one.body?.setEnabled(false);
     if (by && by.index > 0) {
-      // A child after player one: hers at once (`joinsAtOnce` says why there is no scene).
-      if (!joinsAtOnce({ spec, handle: one.handle }, by)) {
+      // A child after player one: in her own scene, in her own half (`askedBy`).
+      if (!askedBy({ spec, handle: one.handle }, by)) {
         one.body?.setEnabled(true);
         return;
       }
