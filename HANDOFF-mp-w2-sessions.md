@@ -121,7 +121,7 @@ camera then `followOthers`; `world.update`; the game's systems then
 and bottom), and `/spawn?pos=0,0` alone.
 
 - Each picture follows its own child; both bodies are drawn in both.
-- Default split: `D` held walks player two 10.6 m and player one 0; a click
+- Default split: `D` held for 1.2 s walks player two 9.2 m and player one 0; a click
   in the left half walks player one only; the cursor over the right half is
   `not-allowed`. `&p2=pad1` with two stubbed pads: pad 1 walks player two
   only, pad 0 player one only, `W` player one only.
@@ -131,6 +131,7 @@ and bottom), and `/spawn?pos=0,0` alone.
   back out: not stuck. What she is standing in there was not established.
 - Player one into the hotel: her half is the lobby, player two's the park.
   Player one onto the train: one picture, two again when she gets off.
+  Player one walking back out of the hotel was not watched.
 
 ## Measured (the same, 5 s standing, device pixel ratio 2)
 
