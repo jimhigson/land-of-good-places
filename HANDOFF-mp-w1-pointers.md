@@ -31,7 +31,6 @@ here. Not pushed, no pull request: the integrator merges it.
   and its NDC is relative to the owner's rectangle, and `viewAt(x, y)` cannot
   say where player one's rectangle is when the mouse is over player two's.
   Without `viewOf`, a mouse outside player one's view points at nothing.
-
 - **A pinch zooms from where the pair came to rest**, so the spread it took
   to recognise it is not lost (it was a quarter of a child's pinch). Not when
   one finger was already looking around: that gap has panned the park.
@@ -51,9 +50,9 @@ callbacks, this branch against the original `PointerControls.ts`:
 | two fingers tap at once | nothing | 2 taps |
 
 `check:walking`'s tap-to-move fails in this container **with the original
-code too**: it clicks 5 s after `window.game` exists and the loading card is
-still over the canvas for two minutes under software GL. It says nothing
-either way about this branch here.
+code too**: it waits only for `window.game`, and under software GL the loading
+card is still over the canvas two minutes later, so its click lands on the
+card. It says nothing either way about this branch here.
 
 ## Known limits
 
