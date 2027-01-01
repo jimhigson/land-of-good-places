@@ -244,6 +244,16 @@ describe('one player session', () => {
     expect(first.player.wornHat).toBe(first.wornHat);
     expect(first.player.wornJetpack).toBe(first.wornJetpack);
     expect(first.selection, 'her selection is the game to give').toBeNull();
+    // No iris of her own: the whole screen's is hers, and hers reads as down until one is given.
+    expect(first.wipe).toBeNull();
+    expect(first.wipeUp).toBeNull();
+    expect(first.wiping).toBe(false);
+    let up = false;
+    first.wipeUp = () => up;
+    expect(first.wiping).toBe(false);
+    up = true;
+    expect(first.wiping, "her own half's iris is up").toBe(true);
+    first.wipeUp = null;
     // Every tap is the game's to act on.
     expect(sessions.takesTap({ owner: 0, ndcX: 1.6, ndcY: 0, doubleTap: false })).toBe(false);
     // And the others' part of each frame is nobody's.

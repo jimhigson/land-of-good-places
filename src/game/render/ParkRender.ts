@@ -7,6 +7,7 @@ import { shutIn } from '../../core/shutIn';
 import type { ViewWarmup } from '../../core/viewWarmup';
 import { skyViewFor } from '../../world/Sky';
 import type { RenderView } from '../views/RenderView';
+import { enterViewScopes, leaveViewScopes } from '../views/viewScope';
 import { clearBlack } from './clearBlack';
 import type { RenderHost } from './RenderHost';
 import { noteView, noteViewThrough } from './viewNotes';
@@ -174,10 +175,14 @@ export class ParkRender {
     setPictureHeight(host.views.detailByView ? view.rect.height : height);
     host.sky.setAspect(view.rect.width / Math.max(1, view.rect.height));
     this.pointSky(view);
+    // Whatever else is one view's (`views/viewScope.ts`), after everything above is this view's.
+    enterViewScopes(view);
   }
 
   /** The whole canvas again, one picture, and the sky as player one sees it: as a frame with one view finds things. */
   private leave(): void {
+    // First, while the renderer and the sky are still the last view's: each scope puts its own back.
+    leaveViewScopes();
     const { host } = this;
     const { renderer, width, height, aspect } = host.engine;
     drawing.view = 0;

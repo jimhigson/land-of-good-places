@@ -14,6 +14,7 @@ import { WornJetpack } from '../../entities/WornJetpack';
 import { WornKeychain } from '../../entities/WornKeychain';
 import type { Physics } from '../../physics/Physics';
 import type { PlayerProfile } from '../../state/profile';
+import type { Transitions } from '../../ui/Transitions';
 import type { RouteScheduler } from '../../world/routeScheduler';
 import type { Selection } from '../../world/Selection';
 import { playBoundsAt } from '../../world/spaceBounds';
@@ -46,6 +47,13 @@ export interface PlayerSessionParts {
   /** What a tap may land on: the castle's cutaway, as her camera sees it. */
   readonly visibleCeiling: () => number;
 }
+
+/**
+ * An iris over one player's own half of the screen: `Transitions.irisWipe`
+ * itself, so the arguments are its own, in its order (midpoint, onOpened,
+ * ready, onOpening).
+ */
+export type SessionWipe = Transitions['irisWipe'];
 
 /** A session's own frame: the game's clock, and her controls, her feet and her camera's "up the screen". */
 export interface SessionFrame extends FrameContext {
@@ -113,6 +121,14 @@ export class PlayerSession implements FramePlayer {
   selection: Selection | null = null;
   /** The picture of the park drawn for her, once the screen has been shared out. */
   view: RenderView | null = null;
+  /**
+   * The iris over her own half, when she has one: null with one player, whose
+   * iris is the whole screen's (`Game.transitions`), and until the halves are
+   * built. Set for every session together, player one's included.
+   */
+  wipe: SessionWipe | null = null;
+  /** Whether {@link wipe}'s iris is up. Set with it; read through {@link wiping}. */
+  wipeUp: (() => boolean) | null = null;
 
   /** The frame as she has it: what her body, her line and what she wears are updated with. */
   readonly frame: SessionFrame;
@@ -177,6 +193,11 @@ export class PlayerSession implements FramePlayer {
   /** Where she is, for the frame's list of players. */
   get position(): Player['position'] {
     return this.player.position;
+  }
+
+  /** Her own half's iris is up, from its first closing to its last opening. Always false without one ({@link wipe}). */
+  get wiping(): boolean {
+    return this.wipeUp !== null && this.wipeUp();
   }
 
   /** Which space she is in (`world/spaces.ts`). */
