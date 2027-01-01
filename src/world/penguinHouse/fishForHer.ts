@@ -10,8 +10,8 @@ import { ZOO_KEEPER, amongPenguins, type Spot } from './layout';
 import type { ZooKeeper } from './ZooKeeper';
 
 /** She has the penguin suit and the penguin face paint on, both: whoever sees her takes her for a penguin. */
-export function dressedAsPenguin(): boolean {
-  const { inventory, wornHatUid, player } = gameStore.get();
+export function dressedAsPenguin(store: Pick<typeof gameStore, 'get'> = gameStore): boolean {
+  const { inventory, wornHatUid, player } = store.get();
   return player.facePaint === 'penguin' && inventory.some(({ id, uid }) => id === PENGUIN_SUIT_ITEM.id && uid === wornHatUid);
 }
 
@@ -46,6 +46,8 @@ export interface FishDeps {
   readonly landed: (at: Spot) => void;
   /** She has it. */
   readonly caught: () => void;
+  /** Whether the child it would be thrown to is dressed as a penguin. Absent: player one ({@link dressedAsPenguin}). */
+  readonly dressed?: () => boolean;
 }
 
 /**
@@ -96,7 +98,7 @@ export class FishForHer {
 
   /** `her`: where she is and how high her feet are, or null while she can't have one (on the slide, sat down, feeding, a selfie). */
   update(dt: number, her: (Spot & { readonly up: number }) | null): void {
-    const seen = her !== null && this.sees(her) && dressedAsPenguin();
+    const seen = her !== null && this.sees(her) && (this.deps.dressed?.() ?? dressedAsPenguin());
     this.rest(dt, seen);
     if (this.calling !== null) this.call(dt, seen ? her : null);
     else if (this.lowering < 1) {

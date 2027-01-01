@@ -50,9 +50,10 @@ export class HallPrints {
   }
 
   /** `penguins`: their feet, and how tall each is. */
-  update(her: { readonly at: Readonly<Vector3>; readonly wheels: boolean }, pets: Iterable<Readonly<Vector3>>, penguins: Iterable<{ readonly at: Readonly<Vector3>; readonly feet: Feet }>): void {
+  /** `walkers`: every child on her own feet in the hall. */
+  update(walkers: Iterable<{ readonly at: Readonly<Vector3>; readonly wheels: boolean }>, pets: Iterable<Readonly<Vector3>>, penguins: Iterable<{ readonly at: Readonly<Vector3>; readonly feet: Feet }>): void {
     if (this.shoes.settle()) {
-      this.shoes.follow(her.at, her.wheels ? WHEELS : HERS);
+      for (const her of walkers) this.shoes.follow(her.at, her.wheels ? WHEELS : HERS);
       for (const pet of pets) this.shoes.follow(pet, A_PETS);
     }
     if (this.webs.settle()) for (const { at, feet } of penguins) this.webs.follow(at, feet);

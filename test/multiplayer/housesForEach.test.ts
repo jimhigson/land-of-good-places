@@ -1,0 +1,222 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FrameContext } from '../../src/core/types';
+import type { Player } from '../../src/entities/Player';
+import type { CharacterStore } from '../../src/state/store';
+import type { InteractZone, ZoneAction } from '../../src/world/interact';
+import type { Actor, ActorParts } from '../../src/world/players';
+import type { SpaceTransitionControls } from '../../src/world/SpaceManager';
+import type { World } from '../../src/world/World';
+
+/**
+ * **Inside the five houses, what is done is done for the child who asked**
+ * (`HANDOFF-mp-s2-houses.md`): the Penguin House, the planetarium, the
+ * arcade, the Reptile House and the library.
+ *
+ * The real park, headless (`scripts/park-harness.mts`), with two real
+ * `Player`s, as `actionsForEach.test.ts` builds it. A second child is put
+ * down in each room (its own `adopt` takes her for inside); player one is the
+ * control, left outside or doing something else.
+ *
+ * **Seen red** (1 Jan 2027, park 5), each by taking its clause out: the
+ * messages are beside each test.
+ */
+
+let world: World;
+let one: Player;
+let two: Player;
+let first: Actor;
+let second: Actor;
+let hers: CharacterStore;
+let mine: CharacterStore;
+let zonesFor: typeof import('../../src/world/interact').zonesFor;
+let elapsed = 0;
+/** What her own controls say this frame: a test presses her buttons here. */
+const herButtons = { jump: false, cancel: false, moveX: 0, moveY: 0 };
+
+const herControls = {
+  get moveX() {
+    return herButtons.moveX;
+  },
+  get moveY() {
+    return herButtons.moveY;
+  },
+  get moveAmount() {
+    return Math.hypot(herButtons.moveX, herButtons.moveY);
+  },
+  manualMoveActive: false,
+  peekX: 0,
+  peekY: 0,
+  anyPress: false,
+  justPressed: (action: string) => (action === 'jump' && herButtons.jump) || (action === 'cancel' && herButtons.cancel),
+};
+
+function context(dt = 1 / 60): FrameContext {
+  elapsed += dt;
+  return {
+    dt,
+    elapsed,
+    frame: Math.round(elapsed * 60),
+    playerPosition: one.position,
+    input: { manualMoveActive: false, moveAmount: 0, moveX: 0, moveY: 0, justPressed: () => false, peekX: 0, peekY: 0, anyPress: false },
+  } as unknown as FrameContext;
+}
+
+/** The zone `id` as `by` is offered it (a second child only what is every child's), or undefined. */
+function zoneOf(id: string, by: Actor): InteractZone | undefined {
+  return zonesFor(world.interactZones(by), by, []).find((zone) => zone.id === id);
+}
+
+function actionsOf(id: string, by: Actor): readonly ZoneAction[] {
+  return zoneOf(id, by)?.actions?.(by) ?? [];
+}
+
+/** Presses the first chip of zone `id` for `by`; false if she is offered none that can be pressed. */
+function press(id: string, by: Actor): boolean {
+  const [action] = actionsOf(id, by);
+  if (!action || action.taken) return false;
+  action.run(by);
+  return true;
+}
+
+/** Puts `player` down at a room's own spot, as a put-down beside the other child does. */
+function putIn(player: Player, x: number, y: number, z: number): void {
+  if (player.riding) player.letGo();
+  player.teleportTo(x, y, z, 0);
+  player.previousPosition.copy(player.position);
+}
+
+beforeAll(async () => {
+  const BUILT_PARKS = '../../scripts/lib/builtParks.mts';
+  const { builtParkFileOf } = (await import(/* @vite-ignore */ BUILT_PARKS)) as {
+    builtParkFileOf: (root: string, seed: number, env: Readonly<Record<string, string | undefined>>) => unknown;
+  };
+  (globalThis as { __LGP_RESOLVE_PARK_FILE__?: (seed: number) => unknown }).__LGP_RESOLVE_PARK_FILE__ = (asked) =>
+    builtParkFileOf(new URL('../..', import.meta.url).pathname.replace(/\/$/, ''), asked, process.env);
+  const HEADLESS_CANVAS = '../../scripts/headless-canvas.mjs';
+  await import(/* @vite-ignore */ HEADLESS_CANVAS);
+  await import('../../procgen/install.ts');
+  const HARNESS = '../../scripts/park-harness.mts';
+  const { buildHeadlessPark } = (await import(/* @vite-ignore */ HARNESS)) as { buildHeadlessPark: () => { world: World } };
+  const { Vector3 } = await import('three');
+  const { IsoCamera } = await import('../../src/core/IsoCamera');
+  const { Player: PlayerClass } = await import('../../src/entities/Player');
+  const { guestProfile } = await import('../../src/state/profile');
+  mine = (await import('../../src/state/store')).gameStore;
+  zonesFor = (await import('../../src/world/interact')).zonesFor;
+  const { terrainHeight } = await import('../../src/world/terrain');
+
+  world = buildHeadlessPark().world;
+  one = new PlayerClass(world.physics, new IsoCamera(), new Vector3(0, 0, 0));
+  hers = guestProfile(2).store;
+  two = new PlayerClass(world.physics, new IsoCamera(), new Vector3(30, 0, 30), hers);
+  world.attachPlayer(one);
+  const doors: SpaceTransitionControls = { cancelWalk: () => {}, snapCamera: () => {}, iris: (midpoint) => midpoint() };
+  world.attachVisitor(two, doors);
+  first = world.players.first;
+  second = world.players.of(two)!;
+  // What a game puts round her: here, her own store and her own controls.
+  world.players.seat(second, { store: hers, controls: herControls, walkTo: () => false } as unknown as ActorParts);
+  for (const [player, x, z] of [[one, 3, 4], [two, 30, 30]] as const) {
+    if (player.riding) player.endRide({ x, y: terrainHeight(x, z), z });
+    player.teleportTo(x, terrainHeight(x, z), z, 0);
+  }
+}, 120_000);
+
+describe('the Penguin House, for either child', () => {
+  let layout: typeof import('../../src/world/penguinHouse/layout');
+  const frames = (count: number): void => {
+    for (let i = 0; i < count; i += 1) world.penguinHouse.update(context());
+  };
+
+  beforeAll(async () => {
+    layout = await import('../../src/world/penguinHouse/layout');
+    await world.penguinHouse.furnish();
+    const { PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_FLOOR_Y, PENGUIN_ARRIVAL } = layout;
+    putIn(two, PENGUIN_ORIGIN_X + PENGUIN_ARRIVAL.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + PENGUIN_ARRIVAL.z);
+    frames(2);
+  }, 60_000);
+
+  it('a second child alone in the hall is offered its chairs and its suit, and player one outside is not', () => {
+    // Seen red with `interactZones` asking `playerIsInside`: "expected false to be true".
+    expect(world.penguinHouse.isInside(two), 'control: she is in the hall').toBe(true);
+    expect(world.penguinHouse.playerIsInside, 'control: player one is not').toBe(false);
+    expect(zoneOf('penguins:chair-0', second) !== undefined).toBe(true);
+    expect(zoneOf('penguins:suit', second) !== undefined).toBe(true);
+    expect(world.interactZones().some((zone) => zone.id === 'penguins:chair-0'), 'player one, outside, is offered nothing of the hall').toBe(false);
+  });
+
+  it('the ice is slippery under her and not under player one in the park', () => {
+    const { PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, PENGUIN_FLOOR_Y, KEEPER_SPOT } = layout;
+    putIn(two, PENGUIN_ORIGIN_X + KEEPER_SPOT.x, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z + KEEPER_SPOT.z);
+    one.grip = 1;
+    frames(3);
+    // Seen red with the hall's frame run for player one alone: "expected 1 to be less than 1".
+    expect(two.grip).toBeLessThan(1);
+    expect(one.grip).toBe(1);
+  });
+
+  it('she sits on an ice chair, which is then taken for player one, and her own hop button gets her up', () => {
+    expect(press('penguins:chair-0', second)).toBe(true);
+    expect(two.riding, 'she is sat down').toBe(true);
+    expect(one.riding, 'player one is not').toBe(false);
+    // Player one comes in and stands at the same chair.
+    world.penguinHouse.requestEnter();
+    frames(2);
+    expect(world.penguinHouse.playerIsInside, 'control: player one is in the hall now').toBe(true);
+    // Seen red without `chairTaken`: "expected undefined to be true".
+    expect(actionsOf('penguins:chair-0', first)[0]?.taken, 'her chair is taken').toBe(true);
+    expect(press('penguins:chair-1', first), 'the next one is free').toBe(true);
+    expect(one.riding).toBe(true);
+    // Her hop, not player one's: only she gets up.
+    herButtons.jump = true;
+    frames(1);
+    herButtons.jump = false;
+    // Seen red reading the frame's (player one's) input: "expected true to be false".
+    expect(two.riding, 'she is up').toBe(false);
+    expect(one.riding, 'player one still sits').toBe(true);
+    expect(actionsOf('penguins:chair-1', first)[0]?.label).toBe('Get up');
+    actionsOf('penguins:chair-1', first)[0]!.run(first);
+    expect(one.riding).toBe(false);
+  });
+
+  it('the penguin suit goes into the things of the child who took it', () => {
+    const has = (store: CharacterStore): boolean => store.get().inventory.some(({ id }) => id === 'penguin-suit' || id.includes('penguin'));
+    const before = { mine: has(mine), hers: has(hers) };
+    expect(before.hers, 'control: she has none yet').toBe(false);
+    expect(press('penguins:suit', second)).toBe(true);
+    // Seen red with `suitActions` on `gameStore`: "expected false to be true".
+    expect(has(hers), 'hers').toBe(true);
+    expect(has(mine), 'not player one\'s').toBe(before.mine);
+    expect(hers.get().wornHatUid, 'and it is on her').not.toBeNull();
+  });
+
+  it('feeding time is the child\'s who picked up the bucket, the other is told it is taken, and it is free again when she goes', () => {
+    // The bell: twelve seconds after the first child came in.
+    frames(60 * 13);
+    expect(zoneOf('penguins:feed', second) !== undefined, 'the bucket is out').toBe(true);
+    expect(press('penguins:feed', second)).toBe(true);
+    expect(world.penguinHouse.feeding).toBe(true);
+    // Seen red with `startFeeding` holding player one: "expected false to be true".
+    expect(two.riding, 'she is at the bucket').toBe(true);
+    expect(one.riding, 'player one is not').toBe(false);
+    expect(actionsOf('penguins:feed', first)[0]?.taken, 'player one is told it is taken').toBe(true);
+    expect(press('penguins:feed', first)).toBe(false);
+    // The rest of the hall is still player one's to use.
+    expect(zoneOf('penguins:chair-1', first) !== undefined).toBe(true);
+    expect(zonesFor(world.interactZones(second), second, []).some((zone) => zone.id.startsWith('penguins:')), 'she is offered nothing else while she throws').toBe(false);
+    // Her own way-out key stops it.
+    herButtons.cancel = true;
+    frames(1);
+    herButtons.cancel = false;
+    expect(world.penguinHouse.feeding, 'she has put the bucket down').toBe(false);
+    expect(two.riding).toBe(false);
+    // And it is player one's for the taking.
+    expect(press('penguins:feed', first)).toBe(true);
+    expect(one.riding).toBe(true);
+    world.penguinHouse.releasePlayer();
+    expect(world.penguinHouse.feeding, 'taken out of the hall, she has let go of it').toBe(false);
+    expect(one.riding).toBe(false);
+    world.releaseVisitor(two);
+    expect(two.grip, 'out of the hall the ice is not under her').toBe(1);
+  });
+});
