@@ -293,11 +293,11 @@ interface ActivePointer extends TapCandidate, PointerView {
    * True only if this pointer's very first event actually hit our own
    * canvas — see "Why window, not the canvas" above `attach`. A finger that
    * came down over a HUD button, an action chip, or any other tap target
-   * still counts fully towards recognising and measuring a pinch; it just
-   * can never itself become a tap, a walk, or a hover, and it is
-   * disqualified from the moment it is created rather than only once it
-   * drifts, so a press-and-release on that button can never *also* read as a
-   * tap on whatever is in the park behind it.
+   * still counts towards a pinch, once it and another finger of its view
+   * have moved; it just can never itself become a tap, a walk, or a hover,
+   * and it is disqualified from the moment it is created rather than only
+   * once it drifts, so a press-and-release on that button can never *also*
+   * read as a tap on whatever is in the park behind it.
    */
   readonly startedOnCanvas: boolean;
   /**
