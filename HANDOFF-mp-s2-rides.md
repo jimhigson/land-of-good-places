@@ -14,13 +14,14 @@ them"*.
 
 ## What is done, in one paragraph
 
-The park train, the Skyride, the rollercoaster and the log flume take
-**whichever child asks**, and her ride is drawn in **her own half**. On the
+The park train, the Skyride, the rollercoaster, the log flume and the hot air
+balloon (with its parachute jump) take **whichever child asks**, and her ride
+is drawn in **her own half**. On the
 train both can ride at once: each waits on a platform for herself, has her own
 seat, her own view, her own pet's bench, her own hop off and her own "let me
 off". Two children on **one train** are one full-screen picture from outside;
-on two trains each keeps her half. The Skyride and the big rides take one
-child at a time, first come, first served. Everything else in the area is
+on two trains each keeps her half. The Skyride, the big rides and the balloon
+take one child at a time, first come, first served. Everything else in the area is
 still player one's: the list is at the end, and it is long.
 
 ## The two new pieces every ride uses
@@ -75,7 +76,7 @@ Rail Race's `onRideChange`) joined onto one line each to pay for it.
 `World.ts`: the two `new PlatformWait(...)` calls are handed `this.labels`.
 `main.ts`: nothing.
 
-## Converting another ride (what the four done ones did)
+## Converting another ride (what the five done ones did)
 
 1. `private readonly who = new Riders()`; `attachPlayer(player) {
    this.who.attachFirst(player) }`, `attachPlayers(players) {
@@ -150,19 +151,33 @@ time)
 - The shots' camera, cut as the ride goes, in her half; her own "let me off";
   put down at the way out. A train in waits for any child on the stairs.
 
+**The hot air balloon and the parachute jump** (either child, one at a time)
+- "Ride Balloon" on the basket and at the booth: `everyone`; not offered
+  while it has a child (from her press until she is on her feet again).
+- Getting in is seen by her own camera; once it flies her picture is the
+  ride's (`boarding.camera = this.viewCamera`, so "Change view" cuts it).
+- Up in the basket the chips "Use parachute" and "Change view" are built
+  only for the child in it. A second child always has the parachute chip
+  (the on-screen jump button is player one's).
+- The jump: her own jump button; under the parachute her own controls and
+  her own camera's "up the screen" (`rider.frame`); her own pets under their
+  own parachutes (`rider.parade`). Her picture is her follow camera's again
+  from the leap.
+- "Let me off", and the hop out at the end of the flight: the child it has.
+
 **Not converted**: the list at the end.
 
 ## Tests
 
 `test/multiplayer/ridesForEach.test.ts` (shard 2 of `test/procgenShards.ts`,
 under this branch's comment line): the real park, headless, two real players,
-each ride driven by its own `update`. Seven tests, each seen red by breaking
+each ride driven by its own `update`. Eight tests, each seen red by breaking
 its clause (the message is beside each test): a second child waits and is
 taken, and not player one; player one boards the same train (same vehicle, a
 seat each, a bench each for the pets); her own hop lets her off and player one
 rides on; "let me off" is hers alone and the chip is `everyone`; each big ride
 takes whoever asked, one at a time; the Skyride the same, then player one
-asked bare.
+asked bare; the balloon the same.
 
 ## Watched (M4 MacBook Pro, headless Chromium on Metal, seed 5, dev server)
 
@@ -170,7 +185,7 @@ asked bare.
 platforms and rides from the console (`game.world.train.stations`,
 `ride.requestBoard(game.world.players.at(1))`). Scripts:
 `/private/tmp/claude-501/s/436451223254/scratchpad/rides/` (`train.mjs`,
-`train2.mjs`, `train1.mjs`, `big.mjs`).
+`train2.mjs`, `train1.mjs`, `big.mjs`, `balloon.mjs`, `one.mjs`, `one2.mjs`).
 
 - **Train, player two alone**: two pictures, hers through her seat's camera,
   player one's her own; she is not drawn through her own eyes.
@@ -184,6 +199,16 @@ platforms and rides from the console (`game.world.train.stations`,
 - **Player two on the Skyride while player one rides the rollercoaster**:
   a half each, each through her own ride's camera. Escape lets player two
   off; then player two on the rollercoaster with player one on foot.
+- **Player two in the balloon**: her half is the basket's view with "Use
+  parachute" **E** and "Change view" **F** under it; player one's half has no
+  keycap. Space: she is under a parachute in her own follow camera's
+  picture, and lands on her feet.
+- **Player one on the Skyride, the rollercoaster and the balloon with two
+  playing**: two pictures throughout, hers the ride's, a claim of hers while
+  she rides and none after.
+- **One player on the Skyride, the rollercoaster and the balloon**: one
+  picture, no pane, no claim, `rideScreens.halved` false, her camera the
+  ride's and then her own again.
 - **One player**, `/spawn?pos=20,20&seed=5`: boards the train; one picture,
   `rideView.steeredBy` null, the view as it is on the base (it looks back down
   the train at her pet: that is the base's, not this branch's).
@@ -197,8 +222,8 @@ return a frame (`RideScreens.update`) and one `Riding` record a boarding.
 Exit 0 at the last commit: `tsc --noEmit`, `typecheck:test`, `vitest run
 test/input test/ui test/setup test/multiplayer test/store test/entities` (91
 files, 925 tests), `check:cycle-tdz`, `check:hot-path-churn`,
-`check:ride-camera`, `check:station-move-up`, `check:fast-coaster`.
-See "State" for `check:log-flume` and `check:labels`. **Not run**: the full
+`check:ride-camera`, `check:station-move-up`, `check:fast-coaster`,
+`check:labels`. See "State" for `check:log-flume`. **Not run**: the full
 `check`, `check:exits` (and `check:exits-rides`), `check:hotel`,
 `test:procgen`, `check:solids` (its train clauses set `train.platformWait =
 null` and patch `lookout()` and `parade` by name: all three names are kept),
@@ -215,8 +240,10 @@ null` and patch `lookout()` and `parade` by name: all three names are kept),
 - With two playing, each child's pet rides in the train's last carriage, so
   the crowd has two seats a train and not four.
 - A leave press by one of two children on one train does not hurry the train.
-- The Skyride and the big rides are one child at a time for now: the other is
-  simply not offered the car (the Skyride tells her she is waiting).
+- The Skyride, the big rides and the balloon are one child at a time for now:
+  the other is simply not offered it (the Skyride tells her she is waiting).
+- A second child cuts from her own camera to the balloon's as it lifts off,
+  with no glide.
 
 ## Found on the way, not touched
 
@@ -255,6 +282,14 @@ null` and patch `lookout()` and `parade` by name: all three names are kept),
   the flume's own sound and splash by where she is (`LogFlume.works.player`).
 - The ride's sound is not per half.
 
+**The hot air balloon and the parachute**
+- Both children in the basket.
+- Seen getting in and out close up (`Game.advanceBalloonShot`,
+  `balloonHome`), and the camera following the jump (`Game.balloonJumped`).
+- Steering the parachute by a press on the park (`parkClickDeps`,
+  `balloon.steerTo`): a second child steers with her stick or keys.
+- The burner is as loud as it is for player one, or the child in it.
+
 **Not converted at all** (no zone of theirs is `everyone`, so a second child
 is not offered them; each still has `attachPlayer(player)` alone)
 - **The ride lifts** (`RideLifts`, `RideLift`, `Game.rideLiftPanels`):
@@ -266,8 +301,6 @@ is not offered them; each still has `attachPlayer(player)` alone)
 - **The ferris wheel**: the kiosk, choosing a car, the ride above the clouds
   (`World.parkAway` stops the park for everybody), `ferrisHud`, and Jim's
   "the same car if they choose the same type, and no first person".
-- **The hot air balloon and the parachute jump**: "Ride Balloon", the burner,
-  the views, jumping out, steering the parachute.
 - **The giant slide**: boarded by walking onto the platform at the top of its
   steps on the castle roof (`Building.checkRideTriggers`, player one's
   `inside` and floor), the change of space, its chase and trackside cameras,
@@ -284,11 +317,16 @@ is not offered them; each still has `attachPlayer(player)` alone)
   ever.
 - A ride camera in a half keeps its field of view and takes the half's
   aspect; nothing re-fits a tall half as `fitCameraToViewport` does.
+- A second child who leaves the game (`World.releaseVisitor`) while on a
+  ride is not taken off it first.
 
 ## State
 
 - [x] `aboard.ts`, `Riders`, `lookWith`, `RideScreens`, the `Game.ts` lines.
 - [x] The train, for both at once. Tests, watched.
-- [x] The Skyride and the big rides, either child, one at a time. Tests,
-  watched.
+- [x] The Skyride, the big rides and the balloon, either child, one at a
+  time. Tests, watched.
+- [ ] `check:log-flume`: started after the `ThrillRide` commit, still running
+  after 40 minutes on a loaded machine (every line so far `ok`). Run it again
+  before taking it as green.
 - [ ] Everything under "Not converted at all".
