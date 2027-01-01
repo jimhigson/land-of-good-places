@@ -1,0 +1,199 @@
+import { describe, expect, it } from 'vitest';
+import { TAP_MAX_DRIFT_PX, TAP_MAX_MILLISECONDS } from '../../src/core/input/tapGesture';
+import { line, pointerRig } from './pointerRig';
+
+/**
+ * Jim, 1 January 2027: *"Already in single player, children struggle to not
+ * press [the screen] in a second location by accident and their real taps
+ * don't get registered."*
+ *
+ * A second finger used to turn both into a pinch the moment it touched the
+ * glass, so the thumb of the hand holding the phone, resting on the edge of
+ * the picture, ate every tap the other hand made. Now a finger that is not
+ * moving is nobody's pinch: two fingers are a zoom only once they have moved
+ * and the gap between them has changed.
+ */
+
+/** The thumb of the hand that holds the phone: low in the corner, and it stays. */
+const THUMB = [40, 760] as const;
+
+describe('a stray finger does not lose her the tap', () => {
+  it('a finger resting on the park, then a tap elsewhere, is a tap', () => {
+    const { canvas, said, send, tap, done } = pointerRig();
+    send('pointerdown', canvas, 1, ...THUMB);
+    tap(canvas, 2, 200, 400);
+    expect(said).toEqual(['tap 0.00,0.00']);
+    done();
+  });
+
+  it('the resting finger lifting much later is not a tap of its own', () => {
+    const { canvas, said, send, tap, done } = pointerRig();
+    send('pointerdown', canvas, 1, ...THUMB, { at: 0 });
+    tap(canvas, 2, 200, 400, { at: 300 });
+    send('pointerup', canvas, 1, ...THUMB, { at: TAP_MAX_MILLISECONDS + 400 });
+    expect(said).toEqual(['tap 0.00,0.00']);
+    done();
+  });
+
+  it('a thumb that shifts under her grip and a tap that wobbles are still a tap', () => {
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, ...THUMB);
+    send('pointerdown', canvas, 2, 200, 400);
+    send('pointermove', canvas, 1, THUMB[0] + 3, THUMB[1] - 2);
+    send('pointermove', canvas, 2, 200 + TAP_MAX_DRIFT_PX - 4, 400);
+    send('pointermove', canvas, 1, THUMB[0] + 4, THUMB[1] - 4);
+    send('pointerup', canvas, 2, 200 + TAP_MAX_DRIFT_PX - 4, 400);
+    expect(said).toEqual(['tap 0.07,0.00']);
+    done();
+  });
+
+  it('a finger pressing a button over the park does not lose it either', () => {
+    const { canvas, chip, said, send, tap, done } = pointerRig();
+    send('pointerdown', chip, 1, 350, 80);
+    tap(canvas, 2, 200, 400);
+    send('pointerup', chip, 1, 350, 80);
+    expect(said).toEqual(['tap 0.00,0.00']);
+    done();
+  });
+
+  it('two fingers that each tap are two taps, each where it was', () => {
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, 100, 200);
+    send('pointerdown', canvas, 2, 300, 600);
+    send('pointerup', canvas, 1, 100, 200);
+    send('pointerup', canvas, 2, 300, 600);
+    expect(said).toEqual(['tap -0.50,0.50', 'tap 0.50,-0.50']);
+    done();
+  });
+
+  it('a third finger taps while two rest', () => {
+    const { canvas, chip, said, send, tap, done } = pointerRig();
+    send('pointerdown', canvas, 1, ...THUMB);
+    send('pointerdown', chip, 2, 350, 80);
+    tap(canvas, 3, 200, 400);
+    expect(said).toEqual(['tap 0.00,0.00']);
+    done();
+  });
+});
+
+describe('one finger still looks around with another resting', () => {
+  it('a drag with a resting finger down looks around, and is no tap and no zoom', () => {
+    const { canvas, said, send, drag, done } = pointerRig();
+    send('pointerdown', canvas, 1, ...THUMB);
+    drag(canvas, 2, line([200, 400], [260, 400], 6));
+    send('pointerup', canvas, 2, 260, 400);
+    // The first 18 px find out it is not a tap; the move that crosses the line already pans.
+    expect(said).toEqual(['look 10,0', 'look 10,0', 'look 10,0', 'look 10,0', 'look 10,0']);
+    done();
+  });
+
+  it('a drag that was already looking goes on looking when a finger comes to rest', () => {
+    const { canvas, said, send, drag, done } = pointerRig();
+    drag(canvas, 1, line([200, 400], [230, 400], 3));
+    send('pointerdown', canvas, 2, ...THUMB);
+    send('pointermove', canvas, 1, 240, 400);
+    send('pointermove', canvas, 1, 250, 400);
+    expect(said).toEqual(['look 10,0', 'look 10,0', 'look 10,0', 'look 10,0']);
+    done();
+  });
+});
+
+describe('two fingers that move are still a zoom', () => {
+  it('two fingers moving apart is a pinch, and no tap and no look-around', () => {
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, 150, 400);
+    send('pointerdown', canvas, 2, 250, 400);
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 1, 150 - i * 6, 400);
+      send('pointermove', canvas, 2, 250 + i * 6, 400);
+    }
+    send('pointerup', canvas, 1, 90, 400);
+    send('pointerup', canvas, 2, 310, 400);
+    expect(said.length).toBeGreaterThan(5);
+    expect(new Set(said)).toEqual(new Set(['zoom in']));
+    done();
+  });
+
+  it('two fingers closing zoom out', () => {
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, 80, 400);
+    send('pointerdown', canvas, 2, 320, 400);
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 1, 80 + i * 6, 400);
+      send('pointermove', canvas, 2, 320 - i * 6, 400);
+    }
+    expect(said.length).toBeGreaterThan(5);
+    expect(new Set(said)).toEqual(new Set(['zoom out']));
+    done();
+  });
+
+  it('a pinch with one finger held nearly still zooms too', () => {
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, 200, 500);
+    send('pointerdown', canvas, 2, 200, 400);
+    // The thumb is the anchor, and rolls a few pixels as the hand opens.
+    send('pointermove', canvas, 1, 201, 504);
+    send('pointermove', canvas, 1, 202, 508);
+    for (let i = 1; i <= 10; i += 1) send('pointermove', canvas, 2, 200, 400 - i * 10);
+    expect(said.length).toBeGreaterThan(5);
+    expect(new Set(said)).toEqual(new Set(['zoom in']));
+    done();
+  });
+
+  it('lifting one finger of a pinch leaves the other neither panning nor tapping', () => {
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, 150, 400);
+    send('pointerdown', canvas, 2, 250, 400);
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 1, 150 - i * 6, 400);
+      send('pointermove', canvas, 2, 250 + i * 6, 400);
+    }
+    send('pointerup', canvas, 2, 310, 400);
+    const before = said.length;
+    for (let i = 1; i <= 10; i += 1) send('pointermove', canvas, 1, 90 - i * 6, 400);
+    send('pointerup', canvas, 1, 30, 400);
+    expect(said.slice(before)).toEqual([]);
+    done();
+  });
+
+  it('a finger put back down beside the one still there zooms again', () => {
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, 150, 400);
+    send('pointerdown', canvas, 2, 250, 400);
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 1, 150 - i * 6, 400);
+      send('pointermove', canvas, 2, 250 + i * 6, 400);
+    }
+    send('pointerup', canvas, 2, 310, 400);
+    const before = said.length;
+    send('pointerdown', canvas, 3, 310, 400);
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 1, 90 + i * 6, 400);
+      send('pointermove', canvas, 3, 310 - i * 6, 400);
+    }
+    const after = said.slice(before);
+    expect(after.length).toBeGreaterThan(5);
+    expect(new Set(after)).toEqual(new Set(['zoom out']));
+    done();
+  });
+});
+
+describe('what a tap is has not moved', () => {
+  it('two taps in one place, soon enough, are a double-tap', () => {
+    const { canvas, said, tap, done } = pointerRig();
+    tap(canvas, 1, 200, 400, { at: 0 });
+    tap(canvas, 1, 204, 400, { at: 200 });
+    expect(said).toEqual(['tap 0.00,0.00', 'double-tap 0.02,0.00']);
+    done();
+  });
+
+  it('a finger alone that is held too long, or dragged, is no tap', () => {
+    const { canvas, said, send, drag, done } = pointerRig();
+    send('pointerdown', canvas, 1, 200, 400, { at: 0 });
+    send('pointerup', canvas, 1, 200, 400, { at: TAP_MAX_MILLISECONDS + 10 });
+    drag(canvas, 2, line([200, 400], [200 + TAP_MAX_DRIFT_PX + 1, 400], 1));
+    send('pointerup', canvas, 2, 200 + TAP_MAX_DRIFT_PX + 1, 400);
+    expect(said).toEqual([`look ${TAP_MAX_DRIFT_PX + 1},0`]);
+    done();
+  });
+});
