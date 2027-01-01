@@ -3,6 +3,7 @@ export { InputSystem, applyRadialDeadzone, type InputSnapshot } from './InputSys
 export {
   PointerControls,
   type PointerControlsOptions,
+  type PointerView,
   type ScreenPoint,
   type TapPoint,
 } from './PointerControls';
