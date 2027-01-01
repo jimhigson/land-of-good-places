@@ -754,6 +754,20 @@ export class IsoCamera {
     this.focusOverrideActive = false;
   }
 
+  /** Whether something other than the follow says what the camera orbits this frame ({@link setFocusOverride}): a shot has it. */
+  get claimed(): boolean {
+    return this.focusOverrideActive;
+  }
+
+  /**
+   * Where the follow would come to rest on somebody standing still at `feet`, into `out`: {@link followAim}'s answer, for
+   * whoever must put the camera there by a way of its own (two players' one picture, `game/views/Together.ts`).
+   */
+  aimFor(feet: Readonly<Vector3>, out: Vector3): Vector3 {
+    this.followAim(feet, null, 0, SCRATCH_SNAP_UP, out);
+    return out;
+  }
+
   /**
    * **Puts the camera somewhere else entirely** — a different compass angle and
    * a different tilt from the rig's own {@link CAMERA_YAW_DEGREES} /
