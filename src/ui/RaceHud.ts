@@ -6,6 +6,7 @@ import {
   type PortraitStrip,
 } from '../minigames/portraitStrip';
 import { iconEl } from '../core/icons';
+import { useKeyHtml, type HintDevice } from './useKey';
 
 /** Spelled out rather than computed: four racers, four words, no arithmetic. */
 const PLACE_NAMES: readonly string[] = ['1st', '2nd', '3rd', '4th'];
@@ -101,7 +102,16 @@ export class RaceHud {
     this.here.style.top = `${((1 - at.y) * 50).toFixed(2)}%`;
   }
 
-  constructor(container: HTMLElement) {
+  /** The level buttons, in order: one is marked as chosen for a child who picks with her stick or keys. */
+  private readonly levelButtons: HTMLButtonElement[] = [];
+  /** The keycap on the chosen level: her own use button. */
+  private readonly pickKey = document.createElement('span');
+
+  /**
+   * @param own With two players, the device of a child who is not player
+   *   one: her words name her own buttons, never a tap or a click.
+   */
+  constructor(container: HTMLElement, own?: HintDevice) {
     this.root = document.createElement('div');
     this.root.className = 'racehud';
     this.root.dataset.shown = 'false';
@@ -139,7 +149,7 @@ export class RaceHud {
     this.levels.dataset.shown = 'false';
     const tip = document.createElement('div');
     tip.className = 'racehud-levels-tip';
-    tip.textContent = 'Tap the screen as fast as you can to zoom ahead!';
+    tip.textContent = own === 'gamepad' ? 'Press A as fast as you can to zoom ahead!' : own === 'keyboard' ? 'Press Space as fast as you can to zoom ahead!' : 'Tap the screen as fast as you can to zoom ahead!';
     this.levels.append(tip);
     for (const { level, title } of LEVEL_COPY) {
       const button = document.createElement('button');
@@ -150,6 +160,7 @@ export class RaceHud {
       button.append(strong);
       button.addEventListener('click', () => this.onChooseLevel?.(level));
       this.levels.append(button);
+      this.levelButtons.push(button);
     }
 
     this.lap = document.createElement('div');
@@ -178,7 +189,13 @@ export class RaceHud {
     this.controlsTip.className = 'racehud-controls';
     const boostLine = document.createElement('strong');
     const duckLine = document.createElement('span');
-    if (isTouchDevice()) {
+    if (own === 'gamepad') {
+      boostLine.textContent = 'A to BOOST';
+      duckLine.textContent = 'Hold D-pad down to DUCK';
+    } else if (own === 'keyboard') {
+      boostLine.textContent = 'Space to BOOST';
+      duckLine.textContent = 'Hold ↓ to DUCK';
+    } else if (isTouchDevice()) {
       boostLine.textContent = 'Tap to BOOST';
       duckLine.textContent = 'Drag down & hold to DUCK';
     } else {
@@ -187,6 +204,8 @@ export class RaceHud {
     }
     this.controlsTip.append(boostLine, duckLine);
 
+    this.pickKey.className = 'racehud-level-key';
+    this.pickKey.innerHTML = useKeyHtml();
     this.here.classList.add('racehud-here');
     this.root.append(this.here, this.pad, this.levels, this.lap, this.count, this.banner, this.bonk, this.controlsTip);
     container.append(this.root);
@@ -198,6 +217,21 @@ export class RaceHud {
    * and lifts between two frames is never lost, and two taps in one frame
    * both count.
    */
+  /** Into another part of the page: her own pane while the screen is shared. */
+  mount(container: HTMLElement): void {
+    if (this.root.parentElement !== container) container.append(this.root);
+  }
+
+  /** Which level her stick or keys are on, with two playing: marked, with her use button's keycap on it. None for a mouse. */
+  setChosen(level: RaceLevel | null): void {
+    this.levelButtons.forEach((button, index) => {
+      const chosen = level === index + 1;
+      button.dataset.chosen = String(chosen);
+      if (chosen) button.append(this.pickKey);
+    });
+    if (level === null) this.pickKey.remove();
+  }
+
   takeBoostPresses(): number {
     const presses = this.pendingBoostPresses;
     this.pendingBoostPresses = 0;
@@ -219,6 +253,7 @@ export class RaceHud {
       this.pointers.clear();
       this.pendingBoostPresses = 0;
       this.setLevelSelect(false);
+      this.setChosen(null);
       this.setCount(null);
       this.setLap(null);
       this.setBanner(null);

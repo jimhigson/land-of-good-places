@@ -93,8 +93,9 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     // buttons, it presses it; anywhere else it does nothing, and a tap on the
     // picture should not throw her off the sofa.
     remote: parts.second ? () => null : parts.tvWatch,
-    // Floating down under a parachute, a tap on the park is where to steer for.
-    parachuting: () => !parts.second && world.balloon?.parachuting === true,
+    // Floating down under her own parachute, a tap on the park is where to steer for.
+    // Another child's parachute is not hers to steer: her press is a walk as ever.
+    parachuting: () => world.balloon?.parachutes(player) === true,
     parachuteSpot: (point, out) => tapNavigator.pick(rayThrough(point, parts.view()), out),
     steerParachute: (x, z) => world.balloon?.steerParachuteTo(x, z),
 

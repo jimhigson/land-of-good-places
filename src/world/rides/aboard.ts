@@ -28,6 +28,12 @@ export interface Boarding {
   showsHer: boolean;
   /** "Let me off", at any time: her leave button (Escape, Start, B). The ride puts her down somewhere she can walk from. */
   end(): void;
+  /**
+   * The ride's own way to fit {@link camera} to a picture of this shape
+   * (width over height), where the shape decides more than the lens: where a
+   * rig stands. Without it the camera's aspect alone is set.
+   */
+  fit?(shape: number): void;
 }
 
 /**

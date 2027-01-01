@@ -122,7 +122,7 @@ export class RideScreens implements GameSystem {
       // In the one picture from outside everybody aboard is drawn; through her own eyes she is not.
       if (same) session.player.group.visible = true;
       else if (i > 0 || seat.claim.camera === seat.shown.camera) session.player.group.visible = seat.shown.showsHer;
-      if (seat.claim.camera !== session.camera.camera) fit(seat.claim.camera, same ? this.wholeShape() : this.shapeOf(i), follow);
+      if (seat.claim.camera !== session.camera.camera) fit(seat.claim.camera, same ? this.wholeShape() : this.shapeOf(i), follow, seat.shown);
     }
   }
 
@@ -179,8 +179,9 @@ export class RideScreens implements GameSystem {
 }
 
 /** Fits a ride's camera to the shape of the picture it is drawn in. Never a follow camera: its own view fits it. */
-function fit(camera: PerspectiveCamera, shape: number, follow: PerspectiveCamera): void {
+function fit(camera: PerspectiveCamera, shape: number, follow: PerspectiveCamera, ride: Boarding): void {
   if (camera === follow || !(shape > 0) || Math.abs(camera.aspect - shape) < 1e-3) return;
+  if (ride.fit && ride.camera === camera) return ride.fit(shape);
   camera.aspect = shape;
   camera.updateProjectionMatrix();
 }

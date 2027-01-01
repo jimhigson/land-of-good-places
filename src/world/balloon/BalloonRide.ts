@@ -340,6 +340,11 @@ export class BalloonRide implements GameSystem {
     return this.jump?.active ?? false;
   }
 
+  /** Whether it is `player` who floats down: a press on the park steers her own parachute and never another child's. */
+  parachutes(player: Player): boolean {
+    return this.parachuting && this.player === player;
+  }
+
   /** Her jump while it lasts, for an instrument; null otherwise. */
   get parachute(): ParachuteJump | null {
     return this.jump;

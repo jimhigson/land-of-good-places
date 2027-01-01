@@ -37,6 +37,8 @@ export interface HalvesHost {
   readonly transitions: Transitions;
   /** Player one's action chips: the page's, over her own picture and kept inside it (`bounds`). */
   readonly actionChips: ManagedLabel & { bounds: Readonly<ViewRect> | null };
+  /** Both children aboard one vehicle are one full-screen picture from outside (`session/RideScreens.ts`): each is in it. */
+  readonly rideScreens: { readonly shared: unknown };
 }
 
 /** One player's part of the screen. */
@@ -231,7 +233,8 @@ export class PlayerHalves {
       }
       if (highlights) highlights.view = own ? i : undefined;
       // Her picture is not on the screen at all: nothing is offered to her (`SessionActions`).
-      session.unseen = !shown;
+      // The one picture of both children on one ride is hers too, pane or no pane.
+      session.unseen = !shown && this.host.rideScreens.shared === null;
     }
   }
 }

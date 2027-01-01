@@ -47,6 +47,7 @@ import { secondProfile } from './game/setup/secondCharacter';
 import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
 import { PlayerSessions } from './game/session/PlayerSessions';
 import { PointerViews } from './game/session/pointerViews';
+import { showRaces } from './game/session/raceScreens';
 import { RideScreens } from './game/session/RideScreens';
 import { controlsOptions, makeSecondPlayer, SECOND_SAVE_DELAY_MS, secondPlayerSave } from './game/session/secondPlayer';
 import { seatInPark, walksInPark } from './game/session/parkWalks';
@@ -2103,58 +2104,8 @@ export class Game {
       return false;
     };
 
-    // The Rail Race's framing — the 3-2-1, the lap, the level choice and the
-    // card at the end. `RailRace` raises moments and knows nothing about the
-    // DOM; this is the only place the two meet, in the same idiom as
-    // `onRideChange` above.
-    //
-    // The HUD is also the *touch controls on a phone*: `screenIsBusy()` hides
-    // the normal on-screen buttons while a ride has hold of you, so without
-    // this the race would have no control at all on the device it is most
-    // likely played on. Two separate signals now, not one hold button — see
-    // `RaceHud`'s own header for how its single pad tells a tap from a
-    // drag-down-and-hold.
-    this.world.railRace.takeTouchBoostPresses = () => this.raceHud.takeBoostPresses();
-    this.world.railRace.touchDucking = () => this.raceHud.ducking;
-    this.world.railRace.onHidden = (at) => this.raceHud.pointAtHer(at);
-    this.raceHud.onChooseLevel = (level) => this.world.railRace.chooseLevel(level);
-    this.world.railRace.onRaceMoment = (moment) => {
-      switch (moment.kind) {
-        case 'start':
-          // `setShown(true)` before `setRacers`: hiding is what disposes the
-          // strip, so building it first would throw it away again.
-          this.raceHud.setShown(true);
-          this.raceHud.setRacers(moment.racers);
-          break;
-        case 'levelSelect':
-          this.raceHud.setLevelSelect(moment.shown);
-          break;
-        case 'controls':
-          this.raceHud.flashControlsTip();
-          break;
-        case 'standings':
-          this.raceHud.setStandings(moment.order);
-          break;
-        case 'count':
-          this.raceHud.setCount(moment.text);
-          break;
-        case 'lap':
-          this.raceHud.setLap(`Lap ${moment.lap} of ${moment.of}`);
-          break;
-        case 'bonk':
-          this.raceHud.flashBonk();
-          break;
-        case 'finish':
-          this.raceHud.setLap(null);
-          break;
-        case 'result':
-          this.raceHud.setBanner(moment.won ? 'won' : 'lost');
-          break;
-        case 'end':
-          this.raceHud.setShown(false);
-          break;
-      }
-    };
+    // The Rail Race's framing, on the racing child's own part of the screen (`game/session/raceScreens.ts`).
+    showRaces(this);
 
     // **On the bus from the very first frame drawn**, not eased towards it.
     // `player.position` is wherever she genuinely is by now — her seat, if the
@@ -4263,7 +4214,7 @@ export class Game {
   private cameraOverride: import('three').PerspectiveCamera | null = null;
 
   /** Each child's ride on her own part of the screen, with two players (`game/session/RideScreens.ts`). */
-  private readonly rideScreens = new RideScreens(() => this.sessions.all, (i) => this.world.players.at(i), () => this.cameraOverride, (i) => this.views.at(i).rect.width / this.views.at(i).rect.height, () => this.engine.aspect);
+  readonly rideScreens = new RideScreens(() => this.sessions.all, (i) => this.world.players.at(i), () => this.cameraOverride, (i) => this.views.at(i).rect.width / this.views.at(i).rect.height, () => this.engine.aspect);
   /** A picture being taken, for this one draw ({@link picture}). */
   private picturing: PerspectiveCamera | null = null;
   private pictureTall = 1;
