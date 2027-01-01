@@ -1,10 +1,11 @@
-import type { Object3D, Scene, Vector3 } from 'three';
+import { Vector3, type Object3D, type Scene } from 'three';
 import type { CreatureHandle } from '../../art/style/asset';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { Player } from '../../entities/Player';
 import { gameStore, type PurchaseSpec } from '../../state';
 import type { Physics } from '../../physics/Physics';
 import type { LabelManager } from '../../ui/LabelManager';
+import type { Actor } from '../players';
 import { chunkPart } from '../lazyChunks';
 import type * as InviteSceneModule from './scene';
 
@@ -114,6 +115,33 @@ export const PET_INVITE = chunkPart<typeof InviteSceneModule>('asking a pet to j
 
 /** The word on the button, wherever the pet is. */
 export const INVITE_LABEL = 'Invite to join';
+
+/**
+ * **A child who is not player one asks a pet to join her.** The scene of the
+ * two of them (`scene.ts`) is player one's still: it has the game's one
+ * camera shot. So for her it is what the scene falls back to when it cannot
+ * play: the pet is hers from the press (her own store, and her own money at
+ * a counter) and falls in with her own line from where it stands.
+ *
+ * False, and nothing happens, only if she cannot pay.
+ */
+export function joinsAtOnce(guest: PetGuest, by: Actor): boolean {
+  const item = by.store.invitePet(guest.spec, guest.price ?? 0);
+  if (!item) return false;
+  const { root } = guest.handle;
+  root.updateWorldMatrix(true, false);
+  // One still in the place it lives (the axolotl, under its water) comes out beside her.
+  const at = guest.home ? _at.copy(by.player.position) : root.getWorldPosition(_at);
+  guest.home?.leave();
+  root.removeFromParent();
+  guest.handle.dispose?.();
+  const { parade, player } = by;
+  if (parade) parade.welcome(item.uid, at, Math.atan2(player.position.x - at.x, player.position.z - at.z));
+  else by.store.petArrived();
+  return true;
+}
+
+const _at = /* @__PURE__ */ new Vector3();
 
 /** Seconds of play before the scene is fetched. */
 const FETCH_AFTER = 5;

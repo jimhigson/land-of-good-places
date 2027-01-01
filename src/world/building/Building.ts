@@ -1405,7 +1405,7 @@ export class Building implements GameSystem, VisitorHost {
   }
 
   interactZones(by?: Actor): InteractZone[] {
-    return [...this.wildPets.interactZones(), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones(by)];
+    return [...this.wildPets.interactZones(by), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones(by)];
   }
 
   /**

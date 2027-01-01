@@ -14,7 +14,8 @@ import { ownsAxolotl } from './building/shops/axolotlPet';
 import type { FountainAxolotl } from './fountainAxolotl';
 import { pressZone, type InteractZone } from './interact';
 import { FOUNTAIN_AXOLOTL } from './interiors';
-import { INVITE_LABEL, type PetGuest } from './petInvite/invites';
+import { INVITE_LABEL, joinsAtOnce, type PetGuest } from './petInvite/invites';
+import type { Actor, ParkPlayers } from './players';
 
 /**
  * **Whether there is an axolotl in the fountain, and "Invite to join"** (#1070) — the
@@ -48,6 +49,9 @@ export class FountainAxolotlHome {
   private asking = false;
   private complained = false;
   private offered = false;
+  /** The same, for a child after player one. */
+  private offeredOthers = false;
+  private players: ParkPlayers | null = null;
   private announced = false;
   private announceLeft = 0;
 
@@ -73,14 +77,31 @@ export class FountainAxolotlHome {
     this.her = player;
   }
 
+  /** The park's list of players: it is there for any child who has not got one, and hers who asks it. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
+  /** Every child playing has one already. Player one alone, before the list is handed over. */
+  private everybodyHasOne(): boolean {
+    const all = this.players?.all;
+    if (!all || all.length < 2) return ownsAxolotl(gameStore.get());
+    for (let i = 0; i < all.length; i += 1) if (!ownsAxolotl(all[i]!.store.get())) return false;
+    return true;
+  }
+
   /** One frame of the park as drawn. */
-  update({ dt, elapsed, playerPosition }: FrameContext): void {
+  update(context: FrameContext): void {
+    const { dt, elapsed } = context;
+    // Whichever child playing is nearest the water: it swims on her side, and says hello to her.
+    const { centre } = this.fountain;
+    const playerPosition = (this.players?.shared ? this.players.nearest(centre.x, centre.z)?.player.position : null) ?? context.playerPosition;
     this.player.copy(playerPosition);
     const away = this.fountain.centre.distanceTo(this.player);
     if (!this.swimmer) {
       if (away < FETCH_WITHIN) this.moveIn();
       if (!this.swimmer) return;
-    } else if (this.swimmer.free && ownsAxolotl(gameStore.get())) {
+    } else if (this.swimmer.free && this.everybodyHasOne()) {
       // Hers by some other way.
       this.moveOut();
       return;
@@ -94,11 +115,18 @@ export class FountainAxolotlHome {
   }
 
   /** The same offer every pet makes (`WildPets.interactZones`), over the one that is here. */
-  interactZones(): InteractZone[] {
+  interactZones(by?: Actor): InteractZone[] {
     const swimmer = this.swimmer;
     if (!swimmer?.free) return [];
+    // One who has hers already is not offered another.
+    if (by && ownsAxolotl(by.store.get())) return [];
     const { x, y, z } = swimmer.worldOf(this.where);
-    this.offered = Math.hypot(x - this.player.x, z - this.player.z) <= (this.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS);
+    // Near is measured from whoever asks; what is remembered of it is player one's, as it was.
+    const from = by ? by.player.position : this.player;
+    const kept = by && by.index > 0 ? this.offeredOthers : this.offered;
+    const offered = Math.hypot(x - from.x, z - from.z) <= (kept ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS);
+    if (by && by.index > 0) this.offeredOthers = offered;
+    else this.offered = offered;
     return [
       pressZone(
         {
@@ -110,22 +138,27 @@ export class FountainAxolotlHome {
           pickRadius: 1.5,
           standX: x,
           standZ: z,
-          standRadius: this.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS,
+          standRadius: offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS,
           selectRank: 1,
           highlight: { object: swimmer.body },
+          // Asked by whichever child's chip it was: into her own line of pets.
+          everyone: true,
         },
-        () => this.ask(swimmer),
+        (asker) => this.ask(swimmer, asker),
         'paw',
         INVITE_LABEL,
       ),
     ];
   }
 
-  private ask(swimmer: FountainAxolotl): void {
+  private ask(swimmer: FountainAxolotl, by?: Actor): void {
+    const store = by?.store ?? gameStore;
     // Never a second one from two presses (#871).
-    if (!swimmer.free || ownsAxolotl(gameStore.get())) return;
+    if (!swimmer.free || ownsAxolotl(store.get())) return;
     const guest = swimmer.ask();
-    if (this.invite) this.invite(guest);
+    // A child after player one: hers at once (`joinsAtOnce` says why there is no scene).
+    if (by && by.index > 0) joinsAtOnce(guest, by);
+    else if (this.invite) this.invite(guest);
     else {
       gameStore.invitePet(guest.spec);
       gameStore.petArrived();
@@ -152,7 +185,7 @@ export class FountainAxolotlHome {
 
   /** Puts one in the water, once both its files are here and if she has not got it already. */
   private moveIn(): void {
-    if (ownsAxolotl(gameStore.get())) return;
+    if (this.everybodyHasOne()) return;
     const kit = FOUNTAIN_AXOLOTL.loaded;
     if (kit && AXOLOTL_PET_BODY.loaded) {
       this.swimmer = new kit.FountainAxolotl(this.fountain, this.player);
@@ -174,6 +207,7 @@ export class FountainAxolotlHome {
     this.swimmer?.dispose();
     this.swimmer = null;
     this.offered = false;
+    this.offeredOthers = false;
     this.announceLeft = 0;
     this.bubble.setText(null);
   }
