@@ -1,4 +1,4 @@
-import type { GamepadFrame } from '../../core/input/InputSystem';
+import type { GamepadFrame } from '../../core/input/PlayerControls';
 import type { KeebInput } from './sim';
 
 /**

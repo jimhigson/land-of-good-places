@@ -2,7 +2,7 @@ import type { Camera, WebGLRenderer } from 'three';
 import { renderInked } from '../core/inkPass';
 import type { Engine } from '../core/Engine';
 import type { ViewWarmup } from '../core/viewWarmup';
-import type { InputSystem } from '../core/input';
+import type { PlayerControls } from '../core/input';
 import { PALETTE } from '../core/palette';
 import { Transition } from './Transition';
 import { MiniGameOverlay } from './overlay';
@@ -68,7 +68,7 @@ type Phase =
 
 export interface MiniGameHostOptions {
   readonly engine: Engine;
-  readonly input: InputSystem;
+  readonly input: PlayerControls;
   /** Where the mini-game's DOM layer is appended. The park's `#ui-root`. */
   readonly uiRoot: HTMLElement;
   readonly stalls: readonly StallInstance[];
@@ -82,7 +82,7 @@ export class MiniGameHost {
   readonly name = 'miniGames';
 
   private readonly engine: Engine;
-  private readonly input: InputSystem;
+  private readonly input: PlayerControls;
   private readonly stalls: readonly StallInstance[];
   private readonly touch: boolean;
   private readonly onResult: ((result: MiniGameResult) => void) | undefined;

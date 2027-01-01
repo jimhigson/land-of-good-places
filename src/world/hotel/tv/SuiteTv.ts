@@ -32,7 +32,7 @@ import {
 import { lightUp } from '../../../core/rainbowBand';
 import type { Player, RideHolder } from '../../../entities/Player';
 import type { PetTablePlace } from '../../../entities/parade/ParadeMember';
-import type { InputSystem } from '../../../core/input/InputSystem';
+import type { PlayerControls } from '../../../core/input/PlayerControls';
 import { highlightObject, type HighlightTarget } from '../../highlight';
 import type { ModelThing } from '../../../ui/thingIcon';
 import type { InteractZone } from '../../interact';
@@ -719,7 +719,7 @@ export class SuiteTv {
    * step sideways gets her up; the show runs on, her pets watch, the remote is
    * held.
    */
-  update(dt: number, input: InputSystem): void {
+  update(dt: number, input: PlayerControls): void {
     if (!this.seated) return;
     const player = this.player;
     // Something else ended the sit (the "Next day" button, a change of space).

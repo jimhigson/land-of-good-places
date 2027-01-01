@@ -1,7 +1,7 @@
 import { Group, Vector3, type Object3D } from 'three';
 import { PALETTE } from '../../core/palette';
 import { Rng, damp } from '../../core/mathUtils';
-import type { InputSystem } from '../../core/input';
+import type { MouseCapture, PlayerControls } from '../../core/input';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { createKid, type KidHandle } from '../../art/models/kid';
@@ -568,7 +568,7 @@ export class RailRace implements GameSystem {
   private player: Player | null = null;
   /** Cached off `FrameContext` every `update()`, so `requestBoard`/`arrive` — which
    *  are called from outside the frame loop — can reach the input system too. */
-  private input: InputSystem | null = null;
+  private input: (PlayerControls & MouseCapture) | null = null;
   private riding = false;
   private phase: Phase = 'waiting';
   private countdown = 0;

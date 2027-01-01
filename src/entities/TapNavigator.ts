@@ -2,7 +2,7 @@ import { Raycaster, Vector2, Vector3, type Object3D, type Ray } from 'three';
 import type { FrameContext, GameSystem } from '../core/types';
 import { upFor } from '../world/up';
 import { spaceAt } from '../world/spaces';
-import type { InputSystem } from '../core/input';
+import type { NavigationAssist, PlayerControls } from '../core/input';
 import type { ScreenPoint, TapPoint } from '../core/input/PointerControls';
 import type { IsoCamera } from '../core/IsoCamera';
 import { pickWalkablePoint } from '../world/pickWalkable';
@@ -20,7 +20,7 @@ import { dashBoost, dashBoostNow, dashSubsteps } from './tapDash';
  *
  * This is the whole of the touch control scheme: no thumbstick, no d-pad, no
  * chrome over the park. It steers by pushing the ordinary movement stick on the
- * player's behalf ({@link InputSystem.setNavigationMove}), so everything
+ * player's behalf ({@link NavigationAssist.setNavigationMove}), so everything
  * downstream — acceleration, collision, the walk cycle, escalators, falling off
  * a deck — behaves exactly as it does under a real thumb. There is no second
  * movement code path to keep in step with the first.
@@ -376,7 +376,7 @@ export class TapNavigator implements GameSystem {
 
   private readonly player: Player;
   private readonly camera: IsoCamera;
-  private readonly input: InputSystem;
+  private readonly input: PlayerControls & NavigationAssist;
   private readonly navGrid: NavGrid;
   /**
    * What a tap is picked against: the floors of the physics world her route
@@ -415,7 +415,7 @@ export class TapNavigator implements GameSystem {
   constructor(
     player: Player,
     camera: IsoCamera,
-    input: InputSystem,
+    input: PlayerControls & NavigationAssist,
     navGrid: NavGrid,
     /**
      * The height above which surfaces are hidden from the player — the castle
@@ -741,7 +741,7 @@ export class TapNavigator implements GameSystem {
    * **A walk the game makes for her that her hands do not fight**: along
    * `way`, a scripted walk ({@link ScriptedWalk}) one waypoint at a time, as
    * the stair ride's, without slowing at the corners. While it lasts the keys
-   * and the stick move nothing (`InputSystem.holdMovement`), and a tap, a chip
+   * and the stick move nothing (`NavigationAssist.holdMovement`), and a tap, a chip
    * or the map does not retarget it. The Skyride's walk off the ride, through
    * its exit gate and down its stairs to the ground (Jim, 19 Dec 2026: *"they
    * auto-walk off the stairs to the bottom"*) — scripted, not routed, as her

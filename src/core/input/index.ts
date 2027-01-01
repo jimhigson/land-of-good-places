@@ -1,5 +1,18 @@
 export { Controls, type ControlOwner } from './Controls';
-export { InputSystem, applyRadialDeadzone, type InputSnapshot } from './InputSystem';
+export { InputSystem, applyRadialDeadzone, type InputSnapshot, type InputSystemOptions } from './InputSystem';
+export type {
+  ControlGate,
+  GamepadFrame,
+  MouseCapture,
+  NavigationAssist,
+  PlayerControls,
+  VirtualButtons,
+} from './PlayerControls';
+export { actionBit, blankFrame, type ControlFrame, type ControlSource } from './ControlFrame';
+export { InputDevices } from './devices/InputDevices';
+export { WHOLE_KEYBOARD, type BindingLayout } from './layouts';
+export { RemoteSource } from './sources/RemoteSource';
+export { ScriptedSource } from './sources/ScriptedSource';
 export {
   PointerControls,
   type PointerControlsOptions,

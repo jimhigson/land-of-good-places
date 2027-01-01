@@ -13,7 +13,7 @@ import { STALLS } from '../minigames';
 import { ENTRANCE_GATE_HALF_WIDTH } from '../world/entrance/layout';
 import { CAT_BUS_LENGTH, CAT_BUS_ROUTE_NUMBER } from '../world/entrance/catBus';
 import type { ControlOwner } from '../core/input/Controls';
-import type { InputSystem } from '../core/input/InputSystem';
+import type { PlayerControls } from '../core/input/PlayerControls';
 import { capture, wheelNotches } from '../core/input/PointerControls';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
 import { MAP_PALETTE, drawGroundShadow, drawIcon, drawPicture, drawShadowUnder, mapIconLinePx, mapLabelFont, paintMapName } from './parkMapArt';
@@ -667,7 +667,7 @@ export class ParkMap implements ControlOwner {
    * `InteractRouter`'s claim, to {@link pickPointed}), and Escape or B shuts
    * the map. She stands still.
    */
-  control(input: InputSystem, dt: number): boolean {
+  control(input: PlayerControls, dt: number): boolean {
     if (!this.focused) return false;
     if (input.justPressed('menu') || input.justPressed('cancel')) {
       this.close();

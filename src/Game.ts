@@ -13,7 +13,7 @@ import { RideGlide } from './core/rideGlide';
 import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
-import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
+import { Controls, InputSystem, PointerControls, type ControlOwner, type PlayerControls } from './core/input';
 import type { ScreenPoint } from './core/input/PointerControls';
 import { screens } from './core/input/Screens';
 import { inOverBattlement } from './world/building/roofCrossing';
@@ -2779,7 +2779,7 @@ export class Game {
    * through its claim in {@link InteractRouter}'s list.
    */
   private controlOwners(): readonly ControlOwner[] {
-    const leaves = (input: InputSystem): boolean => input.justPressed('menu') || input.justPressed('cancel');
+    const leaves = (input: PlayerControls): boolean => input.justPressed('menu') || input.justPressed('cancel');
     return [
       screens.owner(true),
       {

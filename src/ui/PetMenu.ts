@@ -1,6 +1,6 @@
 import { isTouchDevice } from '../core/device';
 import type { ControlOwner } from '../core/input/Controls';
-import type { InputSystem } from '../core/input/InputSystem';
+import type { PlayerControls } from '../core/input/PlayerControls';
 import { companionsInBackpack, gameStore } from '../state';
 import { shopItem } from '../world/building/shops/catalogue';
 import { iconLabel } from './Hud';
@@ -126,7 +126,7 @@ export class PetMenu implements ControlOwner {
    * B shuts it. True when it had the controls, which `Controls` then silences:
    * not one press of it may walk her or make her hop.
    */
-  control(input: InputSystem, dt: number): boolean {
+  control(input: PlayerControls, dt: number): boolean {
     if (!this.open) {
       if (!input.justPressed('pets')) return false;
       this.toggle(true);
