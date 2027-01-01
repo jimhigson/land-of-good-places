@@ -29,6 +29,7 @@ import { standOnSphere, terrainHeight, upAt } from './terrain';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics } from '../physics/Physics';
 import type { Player } from '../entities/Player';
+import type { ParkPlayers } from './players';
 
 /**
  * The wishing fountain in the middle of the plaza.
@@ -156,10 +157,12 @@ export class Fountain implements GameSystem {
 
   /** Set once by `attachPlayer`. Read from `update()` — see the class doc. */
   private player: Player | null = null;
-  private wasAirborne = false;
-  private wasInWaterGrounded = false;
-  private footSplashTimer = 0;
-  private footSoundTimer = 0;
+  /** Every child playing ({@link attachPlayers}): each wades and splashes for herself. */
+  private players: ParkPlayers | null = null;
+  /** Player one's wading, and the only one there is before the park's list is handed over. */
+  private readonly hers: Wading = newWading();
+  /** Each child's own, by her place in the list: player one's is {@link hers}. */
+  private readonly wadings: Wading[] = [this.hers];
 
   constructor(physics: Physics, x = 0, z = 0) {
     this.group.name = 'fountain';
@@ -372,6 +375,11 @@ export class Fountain implements GameSystem {
     this.player = player;
   }
 
+  /** The park's list of players: every child in the water wades at half speed, beams and splashes. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
   /** A splash on the water at a spot in the fountain's own frame: a proper one, or a ripple. */
   splashAt(x: number, z: number, big: boolean): void {
     const [wide, depth] = big ? JUMP : FOOT;
@@ -474,9 +482,16 @@ export class Fountain implements GameSystem {
    * fountain stopped being asked.
    */
   wade(dt: number): void {
-    const player = this.player;
-    if (!player) return;
+    const all = this.players?.all;
+    if (!all || all.length === 0) {
+      if (this.player) this.wadeFor(this.player, this.hers, dt);
+      return;
+    }
+    for (let i = 0; i < all.length; i += 1) this.wadeFor(all[i]!.player, (this.wadings[i] ??= newWading()), dt);
+  }
 
+  /** One child's wading this frame: `state` is what is remembered of hers from the last. */
+  private wadeFor(player: Player, state: Wading, dt: number): void {
     const dx = player.position.x - this.centre.x;
     const dz = player.position.z - this.centre.z;
     const inWater = dx * dx + dz * dz < this.waterRadius * this.waterRadius;
@@ -497,14 +512,14 @@ export class Fountain implements GameSystem {
     const { x: splashX, y: localY, z: splashZ } = this.splashLocal;
 
     // Landed in the water from a jump: the proper splash.
-    if (this.wasAirborne && !airborne && inWater) {
+    if (state.wasAirborne && !airborne && inWater) {
       this.splashEffects.splash(splashX, localY, splashZ);
       this.pool.splash(splashX, splashZ, ...JUMP);
       playPloosh();
     }
 
     // Jumped while standing in the water: a smaller splash on takeoff.
-    if (!this.wasAirborne && airborne && this.wasInWaterGrounded) {
+    if (!state.wasAirborne && airborne && state.wasInWaterGrounded) {
       this.splashEffects.footSplash(splashX, localY, splashZ);
       playPlip(0.8);
     }
@@ -513,25 +528,25 @@ export class Fountain implements GameSystem {
     if (grounded && inWater) {
       const speed = Math.hypot(player.velocity.x, player.velocity.z);
       if (speed > 0.4) {
-        this.footSplashTimer -= dt;
-        this.footSoundTimer -= dt;
-        if (this.footSplashTimer <= 0) {
-          this.footSplashTimer = Fountain.FOOT_SPLASH_INTERVAL;
+        state.footSplashTimer -= dt;
+        state.footSoundTimer -= dt;
+        if (state.footSplashTimer <= 0) {
+          state.footSplashTimer = Fountain.FOOT_SPLASH_INTERVAL;
           this.splashEffects.footSplash(splashX, localY, splashZ);
         }
-        if (this.footSoundTimer <= 0) {
-          this.footSoundTimer = Fountain.FOOT_SOUND_INTERVAL;
+        if (state.footSoundTimer <= 0) {
+          state.footSoundTimer = Fountain.FOOT_SOUND_INTERVAL;
           playPlip(0.5);
         }
       } else {
         // Standing still in the water: ready to splash again the moment you
         // move, rather than waiting out the rest of a stale interval.
-        this.footSplashTimer = Math.min(this.footSplashTimer, Fountain.FOOT_SPLASH_INTERVAL * 0.4);
+        state.footSplashTimer = Math.min(state.footSplashTimer, Fountain.FOOT_SPLASH_INTERVAL * 0.4);
       }
     }
 
-    this.wasAirborne = airborne;
-    this.wasInWaterGrounded = grounded && inWater;
+    state.wasAirborne = airborne;
+    state.wasInWaterGrounded = grounded && inWater;
   }
 
   dispose(): void {
@@ -542,4 +557,16 @@ export class Fountain implements GameSystem {
     this.splashEffects.dispose();
     this.statue.dispose?.();
   }
+}
+
+/** What the fountain remembers of one child from frame to frame: see `Fountain.wade`. */
+interface Wading {
+  wasAirborne: boolean;
+  wasInWaterGrounded: boolean;
+  footSplashTimer: number;
+  footSoundTimer: number;
+}
+
+function newWading(): Wading {
+  return { wasAirborne: false, wasInWaterGrounded: false, footSplashTimer: 0, footSoundTimer: 0 };
 }

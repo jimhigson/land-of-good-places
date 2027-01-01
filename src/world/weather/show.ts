@@ -4,6 +4,7 @@ import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
 import { visiblePoints } from '../../art/style/measure';
 import { isOutdoors } from '../up';
+import type { ParkPlayers } from '../players';
 import { Mist } from './mist';
 import { air, OLD_MIST } from '../../core/air';
 import { Pollen } from './pollen';
@@ -102,6 +103,8 @@ export class WeatherShow {
   readonly pollen = new Pollen();
   private readonly train: readonly Object3D[];
   private readonly holders: Holder[] = [];
+  /** The children playing after player one: kept, so they are still holders if player one is handed over again. */
+  private readonly others: Holder[] = [];
   private out = false;
   private anyUp = false;
 
@@ -116,7 +119,8 @@ export class WeatherShow {
     this.audience = audience;
     this.roof = new RoofMap(physics);
     this.rain = new Rain(this.roof.texture);
-    this.umbrellas = new Umbrellas(Math.max(crowd.length, MOST_WATCHING) + 1);
+    // Her, and a second child playing.
+    this.umbrellas = new Umbrellas(Math.max(crowd.length, MOST_WATCHING) + 2);
     this.steam = new Steam(physics);
     this.bows = new SprayBows(sprays);
     this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group, this.mist.group, this.pollen.group];
@@ -124,6 +128,38 @@ export class WeatherShow {
 
   attachPlayer(player: Player): void {
     this.holders.length = 0;
+    this.holders.push(this.holderFor(player));
+    this.parting.add([player.group], PARTS.person);
+    for (const child of this.crowd) {
+      const { rig, height } = child.avatar;
+      // The crowd wears no hats but Santa's, and says how tall it is; a child with a
+      // model of her own (`NpcSystem.buildIndividualAvatar`) may have any on.
+      const its = child.avatar.member
+        ? crowdRoom(height / rig.root.scale.y)
+        : roomPast((visit) => visiblePoints(rig.head, visit, rig.body));
+      this.holders.push(new Holder(child, () => rig.leftArm, () => its));
+    }
+    // Every child after player one, after the crowd: the first holder is player one, whose umbrella is the rainbow one.
+    for (const other of this.others) this.holders.push(other);
+  }
+
+  /**
+   * Every child playing after player one has an umbrella up in the rain as
+   * she has, and the rain parts round her: the park's list of players, handed
+   * over once (`players/ParkPlayers.ts`).
+   */
+  attachPlayers(players: ParkPlayers): void {
+    players.forEachNowAndLater((actor) => {
+      if (actor.index === 0) return;
+      const holder = this.holderFor(actor.player);
+      this.others.push(holder);
+      this.holders.push(holder);
+      this.parting.add([actor.player.group], PARTS.person);
+    });
+  }
+
+  /** A child playing, as somebody who holds an umbrella: with room past whatever hat she has on. */
+  private holderFor(player: Player): Holder {
     let hat: Object3D | null = null;
     let room = PAST_HAIR;
     const herRoom = (): UmbrellaRoom => {
@@ -135,17 +171,7 @@ export class WeatherShow {
       }
       return room;
     };
-    this.holders.push(new Holder(player, () => player.model.leftArm, herRoom));
-    this.parting.add([player.group], PARTS.person);
-    for (const child of this.crowd) {
-      const { rig, height } = child.avatar;
-      // The crowd wears no hats but Santa's, and says how tall it is; a child with a
-      // model of her own (`NpcSystem.buildIndividualAvatar`) may have any on.
-      const its = child.avatar.member
-        ? crowdRoom(height / rig.root.scale.y)
-        : roomPast((visit) => visiblePoints(rig.head, visit, rig.body));
-      this.holders.push(new Holder(child, () => rig.leftArm, () => its));
-    }
+    return new Holder(player, () => player.model.leftArm, herRoom);
   }
 
   /** `pets` is read live. */
