@@ -1,0 +1,101 @@
+/* A pane over each player's own half of the screen (`game/views/PlayerPanes.ts`),
+   made only with two players: her own iris, her own hop button, her own
+   purse, the badge that points the way to the other child. Everything that
+   was on the screen with one player stays where it was, in `#ui-root`.
+
+   Placed by inline left / top / width / height, written when the layout
+   changes and never in a frame. Sizes inside one come from the pane
+   (container units), so an iris covers a half and not the screen; the size
+   of words stays the whole screen's (the TEXT / UI-SCALE rule: never smaller
+   in a half). */
+
+.player-pane {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+  container: pane / size;
+  /* A notch or a home bar only on the edges of the screen this pane reaches. */
+  --pane-safe-top: 0px;
+  --pane-safe-right: 0px;
+  --pane-safe-bottom: 0px;
+  --pane-safe-left: 0px;
+}
+
+.player-pane[hidden] {
+  display: none;
+}
+
+.player-pane[data-edge-top='true'] {
+  --pane-safe-top: env(safe-area-inset-top, 0px);
+}
+
+.player-pane[data-edge-right='true'] {
+  --pane-safe-right: env(safe-area-inset-right, 0px);
+}
+
+.player-pane[data-edge-bottom='true'] {
+  --pane-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.player-pane[data-edge-left='true'] {
+  --pane-safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* ---- her own iris ------------------------------------------------------ */
+
+/* The eye and its shadow by the pane's longer side, not the window's. The
+   shut rule (`.iris[data-closed='true'] .iris-eye`, style.css) still wins. */
+.player-pane .iris-eye {
+  width: 260cqmax;
+  height: 260cqmax;
+  box-shadow: 0 0 0 100cqmax #4a3a52;
+}
+
+/* Player one's chips are the whole screen's still: put away under her own
+   shut iris as they are under the whole one (style.css, "the action chips
+   under a shut iris"). */
+:has(> .player-pane[data-player='0'] > .iris[data-closed='true']) > .action-chips {
+  visibility: hidden;
+}
+
+/* ---- her own HUD ------------------------------------------------------- */
+
+/* What `#ui-root` is to the one HUD, for a second child's: a row at the top
+   and a row at the foot, clear of the screen's edges. */
+.pane-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  padding: calc(1rem + var(--pane-safe-top)) calc(1rem + var(--pane-safe-right)) calc(1rem + var(--pane-safe-bottom))
+    calc(1rem + var(--pane-safe-left));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Her purse wears her colour, so a glance says whose it is. */
+.pane-hud .pill--money {
+  box-shadow: 0 0 0 0.1875rem var(--pane-colour, transparent), 0 0.25rem 0 rgba(74, 58, 82, 0.18);
+}
+
+/* ---- her own hop button ------------------------------------------------ */
+
+.player-pane .screen-controls {
+  right: calc(0.875rem + var(--pane-safe-right));
+  bottom: calc(0.875rem + var(--pane-safe-bottom));
+}
+
+/* Trimmed in her colour: which child's button this is. */
+.player-pane .screen-btn--hop {
+  border-color: var(--pane-colour, #fff);
+}
+
+/* A short half (a landscape phone cut in two rows, or a half cut again for
+   a map): the button gives the picture room. */
+@container pane (max-height: 460px) {
+  .screen-btn--hop {
+    width: 4.5rem;
+    height: 4.5rem;
+  }
+}

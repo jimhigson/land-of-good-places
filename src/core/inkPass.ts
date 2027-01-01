@@ -117,7 +117,7 @@ export class InkPass {
     this.behind = behind;
     if (this.root.parent !== scene) scene.add(this.root);
     this.root.visible = true;
-    this.rainbow.prepare(scene);
+    this.rainbow.prepare(scene, this.slot);
     try { renderer.render(scene, camera); } finally { this.armed = null; this.root.visible = false; }
   }
 
