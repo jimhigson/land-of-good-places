@@ -36,6 +36,55 @@ commit. No pull request: the integrator merges it.
   the click ignoring the thing, asking every frame, no talk cursor, ground
   in front of a door read as the door) turned it red.
 
+## Second ask, 1 Jan: no browser pointers anywhere, and whose pointer it is
+
+Jim: *"We should never use the standard browser pointers, but stylised ones
+with often showing extra info drawn in our standard art style"*, and on the
+character select screen *"show 'player 1' or 'player 2' ... also on the mouse
+pointer"*. The two-player branch was merged in first (`cc64e9bab`).
+
+- **One owner, `game/pointer/cursors.ts`**: 16 drawings. The page's: `arrow`,
+  `press` (a pointing hand, for anything pressed; it still arrives with the
+  rainbow outline), `text`, `grab`, `grabbing`, `aim`, `none`. The park's: as
+  below. Each is a custom property on `:root` (`--cursor-press`,
+  `--cursor-come-down`), put there by `installCursors()`, which `bootstrap.ts`
+  calls before anything is on the page: at once as the SVG drawings, then as
+  PNGs at 32 and 64 px in an `image-set`.
+- **Every rule names the property with the keyword behind it**:
+  `cursor: var(--cursor-press, pointer)`. All 49 cursor declarations in the
+  eight CSS files were changed, plus `DexShelfView.ts` and the Spooky House's
+  hotspots. `style.css` has a new block, "THE CURSORS": the arrow on `html`
+  (inherited), `inherit` on the elements a browser gives its own (button,
+  select, label, summary, input), press on links, the caret on text fields.
+- **`setPointerBadge(playerBadge(0 | 1))`, `setPointerBadge(null)`**: every
+  cursor is drawn again, smaller about its hot spot (so it points at the same
+  place), with a pill under it: "P1" in the marker's pink, "P2" in its sky,
+  in the game's own lettering. `Game` sets player one's when there are two
+  players and clears it for one. **The character select screen does not call
+  it yet**: that is the other engineer's.
+- The sessions engineer's `canvas.style.cursor = 'not-allowed'` over the
+  other half is gone; `data-click="none"` does it. `game/pointer/pointerViews.ts`
+  is gone too: `game/session/pointerViews.ts` is used, and also under `?views=2`.
+- `scripts/check-mouse-hover.mts` asked for a computed cursor of exactly
+  `pointer`; it now asks that it ends in `pointer`. Not run.
+- Start cost: `installCursors` is on the boot path now, 6.4 KB of script
+  before compression (the entry already loaded the icons).
+
+**Where a browser's cursor is still seen, and why:**
+- Scrollbars, a native `<select>`'s list, the context menu, a drag's own
+  picture: the browser draws these and CSS does not reach them.
+- The moment before `bootstrap.ts` runs, and any browser that refuses the
+  picture: the keyword in each `var(...)` shows.
+- `drawShirt.css` keeps `cursor: none` over the shirt: the brush is the cursor.
+- While the mouse looks round the pointer is locked: there is none.
+- The developer pages (`art-samples.html`, `gate-arch.html`, `hat-samples.html`,
+  `outline-samples.html`, `pet-samples.html`) were not touched.
+
+Watched, built and served by `vite preview`: every visible element's computed
+cursor on the start screen (66 elements) and in the park with one player and
+with two (353 each) is one of ours, none a browser's; with two players the
+sheet is the "P1" one, her half is `walk` and the other `none`.
+
 ## Outcomes and cursors
 
 | a click | cursor |
