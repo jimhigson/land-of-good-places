@@ -96,8 +96,9 @@ export class ParkRender {
     const { host } = this;
     const parkDrawn = !host.miniGames.hidesPark;
     // More than one picture of the park: each in turn. (A curtain game that
-    // hides the park is one picture of its own, whatever the park's are.)
-    if (parkDrawn && host.views.split) {
+    // hides the park is one picture of its own, whatever the park's are;
+    // but with two players it is one child's, in her picture, and the park is the other's.)
+    if ((parkDrawn || host.booths.each) && host.views.split) {
       host.revealHold.frame(this.warmViews, this.drawViews);
       return;
     }
@@ -174,9 +175,15 @@ export class ParkRender {
         this.enter(view);
         noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i), pictureSpace(host, i) === SPACE_GARDEN);
         if (i > 0 && !shutIn.nothingOutside) othersSeeOut = true;
-        this.throughStandIn = this.litApart(i);
-        this.park(view.camera, false, i !== views.count - 1, i);
-        this.throughStandIn = false;
+        // This child's curtain game, with two players: over her picture of the park, or in place of it.
+        const booth = host.booths.each ? host.booths.at(i) : null;
+        if (booth?.hidesPark) host.engine.renderer.clear(true, true, true);
+        else {
+          this.throughStandIn = this.litApart(i);
+          this.park(view.camera, false, i !== views.count - 1, i);
+          this.throughStandIn = false;
+        }
+        booth?.render(host.engine.renderer, i === 0 ? host.photoView() : null);
         // Only while something keeps the counts from one pass to the next (`core/perfProbe.ts`).
         if (!info.autoReset) {
           const cost = (this.viewCosts[i] ??= { draws: 0, triangles: 0 });
@@ -257,7 +264,8 @@ export class ParkRender {
   /** What is drawn over the park and over every view of it: a curtain game or its curtain, and an open book. */
   private over(): void {
     const { host } = this;
-    host.miniGames.render(host.engine.renderer, host.photoView());
+    // Each child's own was drawn in her picture (`drawViews`).
+    if (!(host.booths.each && host.views.split)) host.miniGames.render(host.engine.renderer, host.photoView());
     // A library book, open over everything else — its own scene and camera,
     // on a cleared depth buffer, in front of its own dim vignette.
     host.bookReader.render(host.engine.renderer);
@@ -274,7 +282,9 @@ export class ParkRender {
    */
   private park(camera: Camera, telly: boolean, again = false, picture = -1): void {
     const { host } = this;
-    const { world, miniGames } = host;
+    const { world } = host;
+    // A curtain game has the screen in place of the park. Not one picture of several: a child's game is in her own (`drawViews`).
+    const gameHasIt = host.miniGames.hidesPark && !(host.booths.each && picture >= 0);
     const { renderer, scene } = host.engine;
     // One picture: the park is under it while the park is drawn. One of several: while its own child is in the park.
     const ofPark = picture < 0 ? world.parkDrawn : pictureSpace(host, picture) === SPACE_GARDEN;
@@ -282,18 +292,18 @@ export class ParkRender {
     if (host.parkWarmup.ready && (picture < 0 || ofPark)) world.castleShow.showFor(camera, picture >= 0);
     // The suite telly's picture, into its own target, before anything is
     // drawn to the screen — so it is this frame's picture on the glass.
-    if (telly && !miniGames.hidesPark) world.hotel.renderTv(renderer);
+    if (telly && !gameHasIt) world.hotel.renderTv(renderer);
     // With the ink line on, clearing waits until its hidden picture is taken
     // (`InkPass.render`): nothing touches the screen before then. The sky is
     // drawn after everything solid, where that has left room.
-    const inked = !miniGames.hidesPark;
+    const inked = !gameHasIt;
     if (!inked) {
       if (this.banded) clearBlack(renderer);
       renderer.clear(true, true, true);
     }
     // A mini-game paints its own sky, so the park's passes are skipped entirely
     // while one is on screen — the frame costs no more than it would at home.
-    if (!miniGames.hidesPark) {
+    if (!gameHasIt) {
       // Mist and rays go over the lines, from the same picture of how far
       // everything is; what they draw for themselves goes in before the screen.
       const pass = inkPassOf(renderer);

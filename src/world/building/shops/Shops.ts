@@ -26,6 +26,7 @@ import { KeeperFace } from '../../KeeperFaces';
 import { isDrawn } from '../../../core/drawn';
 import type { Player } from '../../../entities/Player';
 import type { InteractZone } from '../../interact';
+import type { Actor } from '../../players/Actor';
 import { BalloonSellersBunch } from './BalloonSellersBunch';
 import { joinedGood } from './goods';
 import { itemsForShop, rainbowFlossAvailable, type ShopId, type ShopItem } from './catalogue';
@@ -338,8 +339,14 @@ export class Shops {
   }
 
   /** The goods of {@link openStall}. */
-  interactZones(): InteractZone[] {
-    return this.openStall?.view.zones() ?? [];
+  /** The stall `by` is looking into (player one where none is named), or null. Two children may each be at one. */
+  openStallOf(by?: Actor | null): MallStall | null {
+    for (const { stall } of this.shops) if (stall.view.serves(by)) return stall;
+    return null;
+  }
+
+  interactZones(by?: Actor): InteractZone[] {
+    return this.openStallOf(by)?.view.zones(by) ?? [];
   }
 
   update(dt: number, elapsed: number, camera: IsoCamera): void {

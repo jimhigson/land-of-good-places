@@ -9,6 +9,10 @@ import type { Object3D } from 'three';
 import type { IconThing } from '../ui/thingIcon';
 import type { AnchorId } from '../world/anchors';
 import type { IconName } from '../core/icons';
+import type { PlayerHands } from '../core/input/heldStick';
+import type { Screens } from '../core/input/Screens';
+import type { CharacterStore } from '../state/store';
+import type { HintDevice } from '../ui/useKey';
 
 /**
  * The mini-game contract.
@@ -96,6 +100,30 @@ export interface MiniGameContext {
   leave(): void;
   /** Call when the game is over. The framework wipes back to the park. */
   finish(result: MiniGameResult): void;
+  /**
+   * **Whose game it is**, with two players: her own saved character, for how
+   * she looks in it, what she wins and her best score. Player one's
+   * (`gameStore`) where none is given.
+   */
+  readonly store?: CharacterStore;
+  /**
+   * What moves about the game's own buttons from her controls
+   * (`core/input/Screens.ts`): a game with buttons adds its screen to this.
+   * The page's `screens`, player one's, where none is given.
+   */
+  readonly buttons?: Screens;
+  /**
+   * **Which of the machine's controls are hers**, with two players, for a
+   * game that reads keys, a controller or a press for itself: hand it to
+   * whatever does (`core/input/heldStick.ts`). Not given with one player.
+   */
+  readonly hands?: PlayerHands;
+  /**
+   * **Which buttons her hints name**, with two players, asked when a hint is
+   * put up: her keyboard's, her controller's, or none for a mouse
+   * (`minigames/hintWords.ts`). Not given with one player.
+   */
+  hint?(): HintDevice;
 }
 
 export interface MiniGame {
@@ -137,8 +165,11 @@ export interface MiniGame {
  * one is its own lazy chunk, fetched on the visit that needs it and never at
  * boot (`check:boot-chunk` holds that). The host starts it as the curtain
  * begins to close, so the fetch runs behind the wipe.
+ *
+ * `store`: whose game it is, for one that is built round her before it is
+ * started (Keeb-Kerb's stories). Player one's where none is given.
  */
-export type MiniGameFactory = () => Promise<MiniGame>;
+export type MiniGameFactory = (store?: CharacterStore) => Promise<MiniGame>;
 
 /** The group the park built in an anchor plot, or `null` before the park is up. */
 export type LiveModels = (anchor: AnchorId) => Object3D | null;

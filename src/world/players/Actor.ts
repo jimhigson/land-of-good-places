@@ -1,5 +1,6 @@
 import type { PerspectiveCamera } from 'three';
 import type { InputSystem } from '../../core/input';
+import type { Screens } from '../../core/input/Screens';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import type { Parade } from '../../entities/parade/Parade';
@@ -91,6 +92,13 @@ export interface ActorScreen {
   takeControls(panel: ScreenPanel): () => void;
   /** Whether a panel of hers has her controls. */
   readonly controlsTaken: boolean;
+  /**
+   * **What moves about a panel of hers with buttons in it** from her own
+   * controls (`core/input/Screens.ts`): a panel made for her is added to
+   * this, never to the page's `screens`, which are player one's. Player
+   * one's is the page's.
+   */
+  readonly buttons: Screens;
 }
 
 /** What a panel does with the buttons it has taken ({@link ActorScreen.takeControls}). All optional: a card that only waits gives none. */

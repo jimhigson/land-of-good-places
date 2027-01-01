@@ -28,6 +28,8 @@ import {
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
 import type { OpenStallView } from './world/StallView';
+import { stallScreen } from './game/stalls/stallScreen';
+import { Booths } from './game/stalls/booths';
 import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
 import { rainbowFlossAvailable } from './world/building/shops/catalogue';
@@ -457,6 +459,8 @@ export class Game {
   readonly hoverIntent: HoverIntent;
   readonly screenControls: ScreenControls;
   readonly miniGames: MiniGameHost;
+  /** Each child's own curtain game, with two players (`game/stalls/booths.ts`). */
+  readonly booths: Booths;
   readonly shopping: Shopping;
   readonly treeClimbing: TreeClimbing;
   readonly foliageFade: FoliageFade;
@@ -1085,34 +1089,8 @@ export class Game {
     this.hud.mountSelfiePill(() => this.takeSelfie());
     this.hud.mountPetMenu(this.petMenu.root);
     this.controls = new Controls(this.controlOwners());
-    // A stall is things in the world, not buttons: a direction chooses the
-    // next one that way, as a tap on it does, and the use button its chip.
-    screens.add({
-      name: 'stall',
-      root: uiRoot,
-      isOpen: () => this.world.stallView !== null,
-      back: () => this.world.stallView?.close(),
-      move: (dx, dy) => {
-        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy);
-      },
-      press: () => {
-        if (this.world.stallView?.hurry()) return;
-        if (this.selection.selected) this.selection.handleInteractPress();
-        else this.selection.step(0, 0);
-      },
-      second: () => {
-        const stall = this.world.stallView;
-        if (!stall || stall.hurry()) return;
-        const zone = stall.zoneOfPadX();
-        if (zone) this.selection.use(zone);
-        else this.selection.handleOtherChipPress(1);
-      },
-      keys: () => this.world.stallView?.claimedKeys ?? null,
-      key: (code) => {
-        const zone = this.world.stallView?.zoneOfKey(code);
-        if (zone) this.selection.use(zone);
-      },
-    });
+    // A stall she is looking into, as her controls find it (`game/stalls/stallScreen.ts`).
+    screens.add(stallScreen(uiRoot, () => this.world.stallView, () => this.selection));
     this.selfieHost = uiRoot;
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
@@ -1169,7 +1147,7 @@ export class Game {
     // where the player's position for this frame has just been settled.
     // A collect's reveal opens the Cute-o-dex over an open shop; while it is
     // up the shop leaves the keys alone, and is there again when it closes.
-    this.shopping = new Shopping(uiRoot, this.player, this.world, invite);
+    this.shopping = new Shopping(uiRoot, this.player, this.world, invite, this.sessions);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -1545,12 +1523,14 @@ export class Game {
       SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
       walksInPark(second, this.world, () => this.currentZones());
     }
+    this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice(), paused: () => gameStore.get().paused, goingIn: () => this.doorShot === 'in', setPaused: (paused) => gameStore.setPaused(paused), controls: this.screenControls });
     this.renderHost = {
       engine: this.engine,
       world: this.world,
       sky: this.sky,
       camera: this.camera,
       miniGames: this.miniGames,
+      booths: this.booths,
       bookReader: this.bookReader,
       parkWarmup: this.parkWarmup,
       revealHold: this.revealHold,
@@ -1984,7 +1964,7 @@ export class Game {
     // No stall may open while a ride has her — see `MiniGameHost.riding`.
     this.miniGames.riding = () => this.player.riding;
     // Every booth's chip, wired to the framework that runs what is behind it.
-    this.world.stalls.onEnter = (stallId) => this.intoBooth(stallId);
+    this.world.stalls.onEnter = (stallId, by) => this.booths.enter(stallId, by, () => this.intoBooth(stallId));
     // The Rail Race has no booth: its prompt is on its station's platform, and
     // goes through the same gate by the ride's id (`World.boardStallRide`).
     this.world.railRace.onPlatformPress = () => this.miniGames.enter('railRacer');
@@ -2940,7 +2920,7 @@ export class Game {
       snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
       // the one place the two meet — see `Shopping.openShopById`.
-      openShop: (unitId) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId)),
+      openShop: (unitId, by) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId, by)),
     };
   }
 
@@ -3518,6 +3498,7 @@ export class Game {
     for (const system of this.systems) system.dispose?.();
     this.heldBalloons.dispose();
     this.miniGames.dispose();
+    this.booths.dispose();
     this.tapNavigator.dispose();
     this.routes.dispose();
     this.tapBurst.dispose();
@@ -3586,6 +3567,8 @@ export class Game {
     screens.claimKeys(this.input);
     this.input.update();
     this.sessions.readOthers();
+    this.booths.control(tick.dt);
+    this.shopping.controlOthers(tick.dt);
     this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites.active) this.input.swallow();
@@ -3630,6 +3613,7 @@ export class Game {
     // Mini-games run on the loop's real delta, not the frame context's: the
     // context's is about to be zeroed by the very freeze they ask for.
     this.miniGames.update(tick.dt);
+    this.booths.holdFirst();
     // Her wardrobe, off the same real delta: her on the stage and the camera
     // on her, ahead of the sweep that reads where that camera is.
     this.dressUp?.update(tick.dt);
@@ -3664,7 +3648,7 @@ export class Game {
     this.bookReader.update(tick.dt);
 
     this.shirtPause.sync(this.shirtDrawing !== null);
-    const paused = gameStore.get().paused || this.miniGames.frozen;
+    const paused = gameStore.get().paused || (this.miniGames.frozen && !this.booths.each);
     this.world.dayNight.setPaused(paused);
 
     // Fast-forward is a *time* effect, not an animation one: scaling the frame
@@ -3899,7 +3883,7 @@ export class Game {
     }
     this.stallWas = stall;
     // Nor one of her line between the camera and a counter it is that close to.
-    this.parade.group.visible = !stall?.looks && !this.shirtShot.close;
+    this.parade.group.visible = !stall?.looks && !this.shirtShot.close && !this.player.away;
     if (this.shirtShot.active) this.player.label.withhold();
     if (stall) {
       // She knows who she is, and her name is in the way of what she is choosing.
@@ -3941,7 +3925,7 @@ export class Game {
     // Two players ride the cat bus in as one picture (Jim, 1 Jan 2027: *"this
     // disembark animation should show once for both players"*), and on foot
     // they share one while they are close (`game/views/Together.ts`).
-    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null;
+    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || this.selfie !== null || (this.miniGames.active && !this.booths.each) || this.bookReader.isOpen || this.shirtDrawing !== null;
     if (!this.together) this.views.arrange(whole);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
@@ -4151,15 +4135,15 @@ export class Game {
     }
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
-      !onRide &&
+      (this.booths.each && this.miniGames.frozen) ||
+      (!onRide &&
       !this.selfie &&
       !this.panelIsOpen() &&
       !this.miniGames.active &&
       !this.dressUp &&
       !this.world.arcade.clawPlaying &&
       !this.world.planetarium.watching &&
-      !this.world.penguinHouse.feeding &&
-      this.world.stallView === null;
+      !this.world.penguinHouse.feeding && this.world.stallView === null);
     this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way
     // in — and the remote out of her hand to its corner then too.

@@ -1,3 +1,4 @@
+import { inHands, type PlayerHands } from '../../core/input/heldStick';
 /**
  * The water fight's own reading of the keyboard and the screen.
  *
@@ -52,7 +53,9 @@ export interface WaterFightControls {
   dispose(): void;
 }
 
-export function createControls(): WaterFightControls {
+/** `hands`: with two players, only her own keys and a press in her own part of the screen (`core/input/heldStick.ts`). */
+export function createControls(hands?: PlayerHands): WaterFightControls {
+  const keyboard = hands?.keyboard ?? true;
   const held = new Set<string>();
   let pointerDown = false;
   let pointerPressed = false;
@@ -64,7 +67,7 @@ export function createControls(): WaterFightControls {
   let dragged = false;
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.repeat) return;
+    if (event.repeat || !keyboard) return;
     held.add(event.code);
     // The arrow keys scroll the page, and a garden that scrolls out from under
     // a child mid-fight is not a garden anybody can play in.
@@ -84,6 +87,7 @@ export function createControls(): WaterFightControls {
 
   const onPointerDown = (event: PointerEvent): void => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    if (!inHands(hands, event)) return;
     pointerDown = true;
     pointerPressed = true;
     dragged = false;

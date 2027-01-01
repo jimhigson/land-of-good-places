@@ -1,4 +1,5 @@
 import type { ActorScreen, CameraClaim, ScreenPanel, ScreenWipe } from '../../world/players/Actor';
+import { screens, type Screens } from '../../core/input/Screens';
 import { cut } from './sessionDoors';
 
 /** What of a session its screen asks: her own half's iris, when she has one (`sessionWipe.ts`). */
@@ -32,6 +33,16 @@ export class SessionScreen implements ActorScreen {
   pane: HTMLElement | null = null;
   /** The whole screen's iris, for a child with no half of her own. `Game` says. */
   whole: ScreenWipe | null = null;
+  /**
+   * **Her picture is hers alone**, never the one two children share
+   * (`views/Together.ts`), for a reason that is not a camera claim: a second
+   * child's follow camera in a stall's shot (`game/stalls/ownScreens.ts`;
+   * player one's camera says so itself, `IsoCamera.claimed`), or a curtain
+   * game in her half (`game/stalls/booths.ts`).
+   */
+  ownShot = false;
+  /** The page's for player one; a second child's own, driven from her controls (`ownScreens.ts`). */
+  buttons: Screens = screens;
   private readonly owner: WipeOwner;
   private readonly claims: CameraClaim[] = [];
   private readonly panels: ScreenPanel[] = [];

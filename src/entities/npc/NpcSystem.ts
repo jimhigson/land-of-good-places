@@ -1575,10 +1575,10 @@ export class NpcSystem implements GameSystem {
       if (about) tellVisitor(at.x, at.y, at.z, was.vx, was.vz);
     };
     this.characters.forEach((character, i) => tell(i, character.position, !character.climbing && !character.flying && !this.elsewhere.has(character) && !onTheTrain(character)));
-    tell(this.characters.length, this.playerPosition, this.player !== null && !this.player.riding);
+    tell(this.characters.length, this.playerPosition, this.player !== null && !this.player.riding && !this.player.away);
     // Every child after her, too: each is somebody on the path to be walked round.
     const all = this.everyPlayer?.all;
-    if (all) for (let i = 1; i < all.length; i += 1) tell(this.characters.length + i, all[i]!.player.position, !all[i]!.player.riding);
+    if (all) for (let i = 1; i < all.length; i += 1) tell(this.characters.length + i, all[i]!.player.position, !all[i]!.player.riding && !all[i]!.player.away);
   }
 
   /**

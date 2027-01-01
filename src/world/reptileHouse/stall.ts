@@ -232,7 +232,7 @@ export class ReptileStall {
           verb: 'Shop',
           highlight: highlightObject(this.stallGroup),
         },
-        () => this.ctx.openShop(REPTILE_STALL_SHOP),
+        (by) => this.ctx.openShop(REPTILE_STALL_SHOP, by),
         'bag',
         'Snake toys',
         // What it sells, as itself (`ui/thingIcon.ts`).

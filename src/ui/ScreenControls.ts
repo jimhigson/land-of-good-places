@@ -68,6 +68,13 @@ export class ScreenControls {
   private readonly leave: HTMLButtonElement;
   /** Top right, for a mouse in the park: pause, and carry on. It presses `menu`, as Escape does. */
   private readonly pause: HTMLButtonElement;
+  /**
+   * **What the pause button does where `menu` means something else** (two
+   * players, player one in a curtain game, where it is her way out:
+   * `game/stalls/booths.ts`). True: it has paused or carried on, and no
+   * `menu` is pressed. Null with one player: the button presses `menu`.
+   */
+  pauseInstead: (() => boolean) | null = null;
   private readonly look = label('');
   private lookShows: 'start' | 'free' | null = null;
   private pauseShows: 'none' | 'pause' | 'play' = 'none';
@@ -271,7 +278,7 @@ export class ScreenControls {
       // Stops the press also counting as a tap on the park behind the button.
       event.stopPropagation();
       if (action === 'jump') this.input.holdVirtual(action, true);
-      else this.input.pressVirtual(action);
+      else if (action !== 'menu' || !this.pauseInstead?.()) this.input.pressVirtual(action);
       element.dataset.pressed = 'true';
     });
     const release = (): void => {

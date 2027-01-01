@@ -1,4 +1,4 @@
-import { createHeldStick, type HeldStick } from '../../core/input/heldStick';
+import { createHeldStick, type HeldStick, type PlayerHands } from '../../core/input/heldStick';
 
 /**
  * Steering for the dodgems.
@@ -36,4 +36,4 @@ import { createHeldStick, type HeldStick } from '../../core/input/heldStick';
  * RULE holding: a direction is a direction, not a turn.
  */
 
-export const createSteering = (): HeldStick => createHeldStick({ pad: 'drive', range: 62, deadzone: 9 });
+export const createSteering = (hands?: PlayerHands): HeldStick => createHeldStick({ pad: 'drive', range: 62, deadzone: 9, ...(hands && { hands }) });

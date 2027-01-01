@@ -14,6 +14,7 @@ import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import { giveWipe, takeWipe } from '../session/sessionWipe';
 import type { GameViews } from '../views/GameViews';
+import { keepMouseOut } from '../views/paneMouse';
 import { PlayerPanes } from '../views/PlayerPanes';
 import { ViewOnly } from '../views/viewOnly';
 import { addViewScope } from '../views/viewScope';
@@ -99,6 +100,8 @@ export class PlayerHalves {
 
       // What she opens goes in her own pane from here on (`SessionScreen.overlay`).
       session.screen.pane = pane;
+      // The mouse is one child's: it presses nothing of the other's (`views/paneMouse.ts`).
+      if (!session.devices.mouse) this.removeScopes.push(keepMouseOut(pane));
       // Her own purse first, so that everything after it in the pane is over it.
       let hud: Hud | null = null;
       if (!first) {

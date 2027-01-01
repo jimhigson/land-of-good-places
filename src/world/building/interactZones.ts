@@ -6,6 +6,7 @@ import {
   type InteractZone,
   type ZoneAction,
 } from '../interact';
+import type { Actor } from '../players/Actor';
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { GreatHallSeat } from './castleFurniture';
 import { ROOF_SLIDE_STEPS, stepsWalk } from '../slide/steps';
@@ -19,6 +20,7 @@ import {
   LIFT_STAND_X,
   SHOP_PICK_RADIUS,
   SHOP_SCALE,
+  SHIRT_STALL,
   MALL_STALLS,
   TOILET_DECK,
   TOILET_STAND_X,
@@ -107,6 +109,8 @@ export interface BuildingZoneState {
   shopFront(unitId: string): Object3D;
   /** Her visit to it is only just over: not on offer yet (`StallView.resting`). */
   shopRests(unitId: string): boolean;
+  /** Another child is looking into it: the faint chip that says whose turn it is, or null while it is free for `by`. */
+  shopTaken(unitId: string, by?: Actor): readonly ZoneAction[] | null;
   liftDoors(floor: number): readonly Object3D[];
   readonly toilet: Object3D;
   /** Ground height at the facade's front door, out in the garden. */
@@ -119,7 +123,7 @@ export interface BuildingZoneState {
   /** "Please come with me" / "never mind" — toggles the grown-up. */
   askGrownUp(): void;
   /** Open shop unit `unitId`'s purchase panel. */
-  openShop(unitId: string): void;
+  openShop(unitId: string, by?: Actor): void;
 
   /**
    * Every place at the banquet (`castleFurniture.ts`'s `greatHallSeats`) —
@@ -264,7 +268,7 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
     if (state.shopRests(unit.id)) continue;
     const [counterX, counterZ] = shopLocalToBuilding(unit, 0, COUNTER_Z * SHOP_SCALE);
     const [standX, standZ] = shopLocalToBuilding(unit, 0, SHOP_STAND_Z);
-    zones.push(
+    const counter =
       pressZone(
         {
           id: `shop-${unit.id}`,
@@ -279,14 +283,15 @@ export function buildingInteractZones(state: BuildingZoneState): InteractZone[] 
           standZ: worldZ(standZ),
           outline: [highlightObject(state.shopFront(unit.id))],
         },
-        () => state.openShop(unit.id),
+        (by) => state.openShop(unit.id, by),
         unit.chip ? unit.glyph : 'bag',
         unit.chip ?? `See the ${unit.sells.toLowerCase()}!`,
         // The chip shows what the shop sells, as itself: the Ice Cream
         // counter's chip is our ice cream (`ui/thingIcon.ts`).
         () => (unit.showcase ? catalogueThing(unit.showcase) : null) ?? firstOnSale(unit.id),
-      ),
-    );
+      );
+    // Every child's, each at her own counter; one at a time at the same one. Drawing a shirt has the whole screen: player one's.
+    zones.push(unit.id === SHIRT_STALL.id ? counter : { ...counter, everyone: true, actions: (by) => state.shopTaken(unit.id, by) ?? counter.actions!(by) });
   }
 
   // **The blank places at the banquet** (#449). Jim: *"no free spaces for the

@@ -180,6 +180,8 @@ export function secretProgressLabel(id: string): string | null {
  * out of step with the book. After the first time this is one map lookup and
  * one property read, and it allocates nothing.
  *
+ * `store`: whose book it goes in, with two players: the child who did it. Player one's where none is given.
+ *
  * `placement` has to be one of the `CUTE_PLACEMENTS`, none of which really
  * describes a deed; `backpack` is the inert one — only `parade` has any effect
  * on the world, and nothing walks behind you because you won a race.

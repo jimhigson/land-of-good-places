@@ -1,4 +1,5 @@
 import { gameStore } from '../../state';
+import type { CharacterStore } from '../../state/store';
 
 /**
  * The splash-point record.
@@ -34,17 +35,17 @@ export interface SplashRecord {
 }
 
 /** The score to beat, for showing in the HUD before a round starts. */
-export function bestSplashPoints(): number {
-  return gameStore.get().bestSplashPoints;
+export function bestSplashPoints(store: CharacterStore = gameStore): number {
+  return store.get().bestSplashPoints;
 }
 
 /** Files a finished round and says whether it was a record. */
-export function recordSplashPoints(points: number): SplashRecord {
+export function recordSplashPoints(points: number, store: CharacterStore = gameStore): SplashRecord {
   rounds += 1;
-  const previousBest = gameStore.get().bestSplashPoints;
+  const previousBest = store.get().bestSplashPoints;
   // Strictly greater, and never on a zero: "NEW BEST!" for scoring nothing at
   // all on your very first go would be a strange thing to celebrate.
   const isNewBest = points > previousBest && points > 0;
-  gameStore.setSplashPoints(points, isNewBest ? points : previousBest);
-  return { points, best: gameStore.get().bestSplashPoints, isNewBest, rounds };
+  store.setSplashPoints(points, isNewBest ? points : previousBest);
+  return { points, best: store.get().bestSplashPoints, isNewBest, rounds };
 }

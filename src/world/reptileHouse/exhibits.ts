@@ -1147,7 +1147,7 @@ export class Exhibits {
         placement.stand,
         group,
         () => this.tickleTail(),
-        () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: 'house', thing: adoptable(), run: () => this.ctx.openShop('reptileNursery') }],
+        () => [{ id: 'adopt', label: ADOPT_CHIP, glyph: 'house', thing: adoptable(), run: (by) => this.ctx.openShop('reptileNursery', by) }],
         tail.root,
       ),
       update: (dt, elapsed) => {
