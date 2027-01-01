@@ -1,6 +1,7 @@
 import { Group, Mesh, MeshToonMaterial, Vector3, type Camera, type Object3D } from 'three';
 import type { WarmVariant } from '../boot/shaderWarmup';
 import { besideLine } from '../core/besideLine';
+import { fadeInk, outlineOnly } from '../core/inkLook';
 import { damp } from '../core/mathUtils';
 import {
   CAPSULE_SAMPLES,
@@ -41,8 +42,8 @@ import { placeOnSphere } from './terrain';
  *     fixed pool of standâ€‘ins (see `FADE_POOL_SIZE`).
  *  3. The stand-in starts at full opacity, identical to how the instanced
  *     original just looked, so the swap itself is invisible, then eases down
- *     to `MIN_ALPHA` — never fully gone, which would read as the tree
- *     vanishing rather than getting out of the way.
+ *     to nothing, while its ink line stays: an outline of the tree, with her in
+ *     plain sight through it.
  *
  * When the tree stops occluding the process runs in reverse, and once the
  * stand-in is back to full opacity the original instance is restored and the
@@ -140,8 +141,12 @@ const FADE_POOL_SIZE = 6;
 /** Largest number of parts (trunk + canopy/cone blobs) any tree has. See `Scenery.buildFoliage`. */
 const MAX_PARTS = 4;
 
-/** How translucent a fully-occluding tree gets. Never 0 — a tree that vanishes reads as a bug. */
-const MIN_ALPHA = 0.26;
+/**
+ * How much of the body of what hides her is left: none. Its ink line stays
+ * (`outlineOnly`), so it is an outline of itself, not gone. It was 0.26 and no
+ * line until Jim asked for this as an experiment, 1 Jan 2027.
+ */
+const MIN_ALPHA = 0;
 
 /** Seconds for the opacity to close half the remaining distance to its target. */
 const FADE_HALF_LIFE = 0.16;
@@ -213,6 +218,7 @@ export class FoliageFade implements GameSystem {
       for (let p = 0; p < MAX_PARTS; p += 1) {
         // A tree's first part is its trunk.
         const material = foliageMaterial(p === 0 ? 'bark' : 'leaves', { transparent: true, depthWrite: false, opacity: 1 });
+        outlineOnly(material, true);
         const mesh = new Mesh(FOLIAGE_GEOMETRY.trunk, material);
         mesh.visible = false;
         mesh.castShadow = true;
@@ -263,7 +269,10 @@ export class FoliageFade implements GameSystem {
       for (let p = 0; p < MAX_PARTS; p += 1) {
         if (slot.meshes[p]?.visible) {
           const material = slot.materials[p];
-          if (material) material.opacity = slot.alpha;
+          if (!material) continue;
+          material.opacity = slot.alpha;
+          // In a close-up the line goes with the leaves.
+          fadeInk(material, this.closeUp ? slot.alpha : 1);
         }
       }
 
@@ -476,6 +485,7 @@ export class FoliageFade implements GameSystem {
       mesh.scale.copy(part.scale);
       material.color.setHex(part.colour).multiplyScalar(part.shade);
       material.opacity = slot.alpha;
+      fadeInk(material, 1);
     }
 
     this.scenery.setTreeHidden(occluderIndex, true);
