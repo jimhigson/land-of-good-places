@@ -11,7 +11,7 @@ export const CUTS = {
   none: [0, 0, 0, 0],
   plain: [0, 0, 0, 0],
   /** Long hair, a bob, a ponytail: smooth strands, near enough one length. */
-  straight: [9, 0.6, 1.1, 0.25],
+  straight: [6, 0.5, 1.1, 0.25],
   /** Cropped hair: short uneven tufts. */
   short: [2.6, 0.25, 0.8, 0.4],
   /** Messy hair, and the softest pets: thick, and every way. */

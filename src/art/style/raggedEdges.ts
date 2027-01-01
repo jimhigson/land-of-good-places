@@ -184,8 +184,11 @@ export const locks = (name: string, { wide, long, least, bend, wave, around, str
   vec2 own = fract(sin(vec2(dot(vec2(lock, row), vec2(12.9898, 78.233)), dot(vec2(lock, row), vec2(39.346, 11.135)))) * 43758.5453);
   float tip = 0.25 + 0.5 * own.x${sways ? ' + 0.12 * sin(sway * 2.7 + own.y * 6.28)' : ''};
   across = fract(across);
-  float much = min(across / tip, (1.0 - across) / (1.0 - tip));
-  return vec2(${stray === undefined ? '0.0' : `${n(stray)} * (own.y > 0.5 ? 1.0 : -1.0) * (0.4 + 0.6 * own.x) * much * 4.0 * (down - row) * (1.0 - down + row)`}, -${n(long)} * mix(${n(least)}, 1.0, own.y) * much);`,
+  float much = min(across / tip, (1.0 - across) / (1.0 - tip));${stray === undefined ? '' : `
+  // Pointed at both ends, or a lock that only just catches the light is a little square.
+  down -= row;
+  much *= min(1.0, 6.0 * down * (1.0 - down));`}
+  return vec2(${stray === undefined ? '0.0' : `${n(stray)} * (own.y > 0.5 ? 1.0 : -1.0) * (0.4 + 0.6 * own.x) * much`}, -${n(long)} * mix(${n(least)}, 1.0, own.y) * much);`,
   };
 };
 
@@ -328,8 +331,8 @@ export interface RaggedEdges {
   readonly rows?: number;
   /** Shadows and lamps fall on it as on stones, whose `edgeHeight` the material works out itself, whatever `kind` its edges are. */
   readonly stones?: boolean;
-  /** The most the light may change by over a piece's reach, in N·L: for a surface that curves away within one, whose slope just here says nothing of there. */
-  readonly most?: number;
+  /** The most the light may change by over a piece's reach, in N·L: for a surface that curves away within one, whose slope just here says nothing of there. Two of them: the most darker, and the most lighter. */
+  readonly most?: number | readonly [darker: number, lighter: number];
   /** Seconds of a breeze of its own, for a `reach` that asks for `sway`. */
   readonly sway?: { value: number };
 }
@@ -421,7 +424,7 @@ vec3 shifted(vec3 value) { return value + dFdx(value) * edgeShift.x + dFdy(value
 vec4 second(vec4 value) { return value + dFdx(value) * edgeSecond.x + dFdy(value) * edgeSecond.y; }
 mat2 edgeToPixels;
 vec4 aside(vec4 value, vec2 metres) { vec2 by = edgeToPixels * metres; return value + dFdx(value) * by.x + dFdy(value) * by.y; }
-${most === undefined ? '#define ragged(value) shifted(value)' : `float ragged(float value) { return value + clamp( shifted(value) - value, -${f(most)}, ${f(most)} ); }`}
+${most === undefined ? '#define ragged(value) shifted(value)' : `float ragged(float value) { return value + clamp( shifted(value) - value, -${f(typeof most === 'number' ? most : most[0])}, ${f(typeof most === 'number' ? most : most[1])} ); }`}
 ${sway ? 'uniform float sway;' : ''}
 vec4 shifted(vec4 value) { return value + dFdx(value) * edgeShift.x + dFdy(value) * edgeShift.y; }
 ${bends ? BLOWN : ''}

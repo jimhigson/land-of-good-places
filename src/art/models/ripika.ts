@@ -281,9 +281,9 @@ function ripikaFace(palette: RipikaPalette): BakedFaceOptions {
   return { ...RIPIKA_FACE_PAINT, fill: palette.yellow, nose: palette.tip, blush: palette.cheek };
 }
 
-/** How her short fur lies, in the file's metres: back from her nose, down her body and her limbs, up her ears. The stone one in the fountain has none. */
+/** How her short fur lies, in the file's metres: back and down from between her ears, down her body and her limbs, up her ears. The stone one in the fountain has none. */
 const FUR = {
-  head: { cut: 'sleek', from: [0, 0, 0], to: [0, 0.25, -1], radius: 0.16, wide: 0.036 },
+  head: { cut: 'sleek', from: [0, 0, 0], to: [0, -1, -0.4], radius: 0.16, wide: 0.036 },
   tuft: { cut: 'straight', from: [-0.08, 0.29, 0], to: [0, 1, -0.15], radius: 0.07, wide: 0.05, along: true },
   ears: { cut: 'sleek', from: [0.16, 0.2, 0], to: [0.3, 1, -0.1], radius: 0.1, wide: 0.09, along: true, pair: true },
   body: { cut: 'sleek', from: [0, 0.32, 0], to: [0, -1, 0], radius: 0.25, wide: 0.09 },

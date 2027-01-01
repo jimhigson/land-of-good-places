@@ -20,8 +20,12 @@ const LOCKS: EdgeKind = locks('coat', {
   around: 'coatCut.x',
   fade: [4.5, 8],
 });
-/** A lock may not take its light from further round than this, or the far side of a small ear shows on the near one. */
-const MOST = 0.3;
+/**
+ * A lock may not take its light from further round than this, or the far side of a small ear shows on the near one. Locks
+ * are of the lighter shade lying over the darker: under the tuck of a bob, where the slope is steep for a moment, the
+ * other way made a row of dark specks.
+ */
+const MOST = [0.03, 0.24] as const;
 /** The middle of the window a face is painted in keeps plain edges, and they come in round it. */
 const ROUND_A_FACE = 'smoothstep(0.75, 1.1, length((vMapUv - vec2(0.5, 0.47)) / vec2(0.5, 0.46)))';
 

@@ -158,10 +158,10 @@ export interface PetHandle extends CreatureHandle {
 /** The name the family sees today — theirs to rename later. */
 export const PUFF_DISPLAY_NAME = 'Trilla';
 
-/** How the fur lies on each of the shapes they share, in the file's own metres: back from the nose, down the body, up the ears. */
+/** How the fur lies on each of the shapes they share, in the file's own metres: back and down from between the ears, down the body, up the ears. */
 const LOCK_WIDE = 0.04;
 const PET_FUR = {
-  head: { from: [0, 0, 0], to: [0, 0.25, -1], radius: 0.16, wide: LOCK_WIDE },
+  head: { from: [0, 0, 0], to: [0, -1, -0.4], radius: 0.16, wide: LOCK_WIDE },
   body: { from: [0, 0.17, 0], to: [0, -1, 0], radius: 0.16, wide: LOCK_WIDE },
   ears: { from: [0.07, 0, 0], to: [0, 1, 0], radius: 0.06, wide: LOCK_WIDE, along: true, pair: true },
   curl: { from: [0.03, 0.14, 0], to: [0.2, 1, 0], radius: 0.055, wide: LOCK_WIDE, along: true },
@@ -307,7 +307,7 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
   const sizer = petSizer(root, body);
 
   const furMat = coatMaterial(recipe.fur);
-  const furry = (mesh: Mesh, lie: Omit<Lie, 'cut'>): Mesh => wearCoat(mesh, recipe.coat, { cut: recipe.coat, ...lie });
+  const furry = (mesh: Mesh, lie: Omit<Lie, 'cut'> & { readonly cut?: Cut }): Mesh => wearCoat(mesh, recipe.coat, { cut: recipe.coat, ...lie });
 
   const torso = furry(petMesh('critter-body', furMat), PET_FUR.body);
   body.add(torso);
@@ -337,7 +337,7 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
 
   // Ears catch shadow but cast none, as the primitive ears did: a thin cupped
   // ear shadowing itself streaks with acne under the soft shadow map.
-  const ears = furry(petMesh(`${kind}-ears`, furMat), PET_FUR.ears);
+  const ears = furry(petMesh(`${kind}-ears`, furMat), { ...PET_FUR.ears, cut: 'sleek' });
   const inner = petMesh(`${kind}-ears-inner`, toonMaterial(recipe.ear));
   ears.castShadow = false;
   inner.castShadow = false;
