@@ -20,7 +20,9 @@ import type { Actor } from '../../src/world/players';
  * ride's booth offered to every child ("a booth that sells a ride is not
  * every child's here: expected true to be false"); with one player, player
  * one's host given a half ("expected { size: [Function size], …(6) } to be
- * undefined") and her controls silenced for her game ("expected 1 to be +0").
+ * undefined") and her controls silenced for her game ("expected 1 to be +0");
+ * a booth not player one's until her curtain closes ("but the booth is hers
+ * already: expected null to be { index: +0, …(2) }").
  */
 
 let Booths: typeof import('../../src/game/stalls/booths').Booths;
@@ -84,6 +86,8 @@ function rig(players: 1 | 2) {
     forEveryone: null as ((id: string) => boolean) | null,
     playedBy: null as ((id: string) => Actor | null) | null,
   };
+  /** Player one at a booth's door, on her way in (`Game.intoBooth`): set by the test as the game would. */
+  const door = { goingIn: false };
   const engine = { width: 1280, height: 720, aspect: 16 / 9, renderer: {}, onResize: () => () => undefined };
   const session = (index: number) => {
     const screen = new SessionScreen({ wipe: null, wiping: false });
@@ -111,8 +115,9 @@ function rig(players: 1 | 2) {
     first,
     touch: false,
     paused: () => false,
+    goingIn: () => door.goingIn,
   } as unknown as BoothsHost;
-  return { booths: new Booths(host), first, all, actors, stalls, played };
+  return { booths: new Booths(host), first, all, actors, stalls, played, door };
 }
 
 /** Frames until the curtain has closed and the game behind it has started, with the factory's promise let through. */
@@ -177,6 +182,32 @@ describe('with two players, a curtain game for each', () => {
     expect(all[0]!.screen.controlsTaken).toBe(true);
     expect(all[0]!.screen.ownShot).toBe(true);
     expect(all[1]!.screen.controlsTaken, 'the other child plays on').toBe(false);
+  });
+});
+
+describe('the same booth, pressed by both close together', () => {
+  it('is player one\'s from her press, while she is still walking in at its door', () => {
+    const { booths, first, all, actors, door } = rig(2);
+    // Her way in: the door's close shot, and her host started when she is at it.
+    let started = 0;
+    const walkIn = (): void => {
+      door.goingIn = true;
+    };
+    booths.enter('waterFight', actors[0], walkIn);
+    expect(first.active, 'her curtain is not closing yet').toBe(false);
+    expect(booths.playedBy('waterFight'), 'but the booth is hers already').toBe(actors[0]);
+
+    booths.enter('waterFight', actors[1], () => (started += 1));
+    expect(booths.at(1)?.active ?? false, 'the other child is not let in meanwhile').toBe(false);
+    booths.enter('dodgems', actors[1], () => (started += 1));
+    expect(booths.at(1)?.playing, 'but into another').toBe('dodgems');
+    expect(started).toBe(0);
+
+    // She turned away at the door (something else had her first): the booth is free again.
+    door.goingIn = false;
+    booths.holdFirst();
+    expect(booths.playedBy('waterFight')).toBeNull();
+    expect(all[0]!.screen.controlsTaken).toBe(false);
   });
 });
 

@@ -18,6 +18,11 @@ export interface BoothsHost {
   readonly touch: boolean;
   /** The real pause: the only thing that stops both children, a game in her half included. */
   paused(): boolean;
+  /**
+   * Player one is on her way in through a booth's door (`Game.intoBooth`'s
+   * close shot): her host is not started until she is at it.
+   */
+  goingIn(): boolean;
 }
 
 /**
@@ -39,6 +44,13 @@ export class Booths {
   private readonly others: (MiniGameHost | undefined)[] = [];
   /** Gives each playing child's controls back to the park (`ActorScreen.takeControls`). */
   private readonly gives: ((() => void) | undefined)[] = [];
+  /**
+   * The booth player one pressed and is walking into: hers from the press,
+   * not from the moment its curtain closes over her. Without it a second
+   * child who pressed while she was still at the door got in too, and the
+   * two were in one booth's game, a half each.
+   */
+  private firstGoing: string | null = null;
 
   constructor(host: BoothsHost) {
     this.host = host;
@@ -63,6 +75,7 @@ export class Booths {
   /** Whose game a booth's is now, or null. */
   playedBy(stallId: string): Actor | null {
     const { sessions, world } = this.host;
+    if (this.firstGoing === stallId && this.host.goingIn()) return world.players.at(0);
     for (let i = 0; i < sessions.all.length; i += 1) if (this.at(i)?.playing === stallId) return world.players.at(i);
     return null;
   }
@@ -103,7 +116,10 @@ export class Booths {
     const { host } = this;
     const taken = this.playedBy(stallId);
     if (taken && taken.index !== (by?.index ?? 0)) return;
-    if (!by || by.index === 0) return first();
+    if (!by || by.index === 0) {
+      if (this.each) this.firstGoing = stallId;
+      return first();
+    }
     const session = host.sessions.at(by.index);
     if (!session || by.player.riding) return;
     const hers = (this.others[by.index] ??= this.hostFor(session));
@@ -154,7 +170,10 @@ export class Booths {
    * controls that are: she does not walk with what steers her dodgem.
    */
   holdFirst(): void {
-    if (this.each) this.hold(this.host.sessions.first, this.host.first.active);
+    if (!this.each) return;
+    // At the door no longer: in (her host says so from here), or turned away.
+    if (this.firstGoing !== null && !this.host.goingIn()) this.firstGoing = null;
+    this.hold(this.host.sessions.first, this.host.first.active);
   }
 
   /** A child in a game: her controls are the game's, her picture is her own, and nothing in the park is hers to press. */
