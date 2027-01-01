@@ -38,6 +38,12 @@
   text-shadow: 0 0.125rem 0 rgba(74, 58, 82, 0.35);
 }
 
+/* Clear of the way back, in the corner beside it. */
+.device-title {
+  padding: 0 3.75rem;
+  text-align: center;
+}
+
 /* ---- one player, two players ---- */
 
 .start-board {
