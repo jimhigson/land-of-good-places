@@ -352,6 +352,7 @@ export class Hotel implements GameSystem, VisitorHost {
           towerHeight: this.towerHeight,
         },
         wayOut: () => this.wayOut(),
+        players: this.players,
       }, frames, kit),
     );
     this.interior = interior;

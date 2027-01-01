@@ -857,6 +857,8 @@ export interface HotelShared {
   };
   /** Where the front door puts her on the way out — `Hotel.wayOut`, the one owner. */
   readonly wayOut: () => WayOut;
+  /** Every child in the park, as it is when the rooms are built: each child's pets get little beds. */
+  readonly players?: ParkPlayers | null;
 }
 
 export interface HotelDeps {
@@ -1002,6 +1004,8 @@ interface PetBedEntry {
    * empty furniture, which is what an unearned pet bed honestly is.
    */
   readonly uid: string | null;
+  /** Whose pet that is: 0 is player one. A bed is made for every child's pets who is playing when the rooms are built. */
+  readonly owner: number;
   /**
    * The other child's pet that is in it, or on its way: a child who is not
    * player one sends her pets to whichever beds are free
@@ -1479,6 +1483,7 @@ export class HotelInterior {
     this.facadeZ = shared.facade.z;
     this.towerHeight = shared.facade.towerHeight;
     this.wayOut = shared.wayOut;
+    this.players = shared.players ?? null;
 
     // ------------------------------------------------------------ the rooms
     // Its own constant warm light, because `World` now tells `DayNight` the
@@ -5704,7 +5709,7 @@ export class HotelInterior {
       for (const [index, slot] of petBedSlots(petBedFit(this.kit), companions.length, bedIndex).entries()) {
         const companion = companions[index];
         if (companion === undefined) continue;
-        this.placePetBed(shell, slot.x, slot.z, bedIndex, companion.uid);
+        this.placePetBed(shell, slot.x, slot.z, bedIndex, companion.uid, companion.owner);
       }
     }
   }
@@ -5715,7 +5720,7 @@ export class HotelInterior {
    *  what let {@link sendPetsToBed} tell "the bed she can actually see, for a
    *  pet that is actually out" from every other case — see
    *  {@link petBedRoster}. */
-  private placePetBed(shell: Group, x: number, z: number, bedIndex: number, uid: string | null): void {
+  private placePetBed(shell: Group, x: number, z: number, bedIndex: number, uid: string | null, owner: number): void {
     // Built at the size the animals actually need — `petBedFit.ts` measured
     // the longest companion (1.53 m lying) against the raw asset's own
     // bolster (1.35 m) and works out the factor. Every number below comes off
@@ -5740,6 +5745,7 @@ export class HotelInterior {
       z,
       bedIndex,
       uid,
+      owner,
       guest: null,
       spot: {
         runUpX: SUITE.originX + x,
@@ -5787,10 +5793,31 @@ export class HotelInterior {
    * in the parade. Nothing here needs the *species* — the hotel does not build
    * animals.
    */
-  private ownedCompanions(): { readonly uid: string | null }[] {
-    const owned = gameStore.get().inventory.filter((item) => walksInParade(item.kind));
-    if (owned.length === 0) return [{ uid: null }];
-    return owned.map((item) => ({ uid: item.uid }));
+  private ownedCompanions(): { readonly uid: string | null; readonly owner: number }[] {
+    const mine: { uid: string | null; owner: number }[] = [];
+    for (const item of gameStore.get().inventory) if (walksInParade(item.kind)) mine.push({ uid: item.uid, owner: 0 });
+    // **And every other child's** (Jim, 1 Jan 2027: both players can do
+    // everything): her pets have beds of their own, so they do not take the
+    // ones made for player one's. Her own store, never `gameStore`; a `uid`
+    // is only unique within one child's things, so a bed is known by whose it
+    // is as well. With one player there is nobody else and the list is
+    // player one's, in her order, as it always was.
+    const all = this.players?.all;
+    if (!all || all.length < 2) return mine.length === 0 ? [{ uid: null, owner: 0 }] : mine;
+    const each = [mine];
+    for (let i = 1; i < all.length; i += 1) {
+      const hers: { uid: string | null; owner: number }[] = [];
+      for (const item of all[i]!.store.get().inventory) if (walksInParade(item.kind)) hers.push({ uid: item.uid, owner: i });
+      each.push(hers);
+    }
+    // Turn about, each child's first pet before anybody's second: a bedroom
+    // holds only so many little beds (`petBedSlots`), and the side ones few,
+    // so each child has one by the bed she can see before either has two.
+    const owned: { uid: string | null; owner: number }[] = [];
+    for (let turn = 0; each.some((list) => turn < list.length); turn += 1) {
+      for (const list of each) if (turn < list.length) owned.push(list[turn]!);
+    }
+    return owned.length === 0 ? [{ uid: null, owner: 0 }] : owned;
   }
 
   /**
@@ -5870,14 +5897,23 @@ export class HotelInterior {
     const parade = this.paradeOf(stay);
     if (!parade) return;
     const free = (bed: PetBedEntry): boolean =>
-      bed.guest === null && (bed.uid === null || this.petParade == null || this.petParade.petBedPhase(bed.uid, bed.spot) === null);
+      bed.guest === null && (bed.uid === null || bed.owner !== 0 || this.petParade == null || this.petParade.petBedPhase(bed.uid, bed.spot) === null);
     const beds = [
       ...this.petBedRoster.filter((bed) => bed.bedIndex === bedIndex),
       ...(bedIndex === MIDDLE_BEDROOM_INDEX ? [] : this.petBedRoster.filter((bed) => bed.bedIndex === MIDDLE_BEDROOM_INDEX)),
     ];
-    for (const pet of parade.petsInLine()) {
-      const bed = beds.find(free);
-      if (!bed) return;
+    const pets = parade.petsInLine();
+    // Nobody borrows a bed that is another pet's of hers tonight, or one of player one's pets that is out with her.
+    const spoken = (bed: PetBedEntry): boolean =>
+      bed.uid !== null && (bed.owner === stay.index ? pets.some((other) => other.uid === bed.uid) : bed.owner === 0 && this.petParade?.petsInLine().some((other) => other.uid === bed.uid) === true);
+    for (const pet of pets) {
+      // Her own bed first, in this bedroom and then the middle one (made for her pets if she was playing when the
+      // rooms were built); failing that, a free one that is nobody's tonight. Never one a pet out with player one
+      // will want: that pet stayed up beside her when another child's had taken its bed (watched, 1 Jan 2027).
+      const bed =
+        beds.find((candidate) => candidate.owner === stay.index && candidate.uid === pet.uid && free(candidate)) ??
+        beds.find((candidate) => free(candidate) && !spoken(candidate));
+      if (!bed) continue;
       if (!parade.sendPetToBed(pet.uid, bed.spot)) continue;
       bed.guest = { parade, uid: pet.uid };
       stay.abed.push({ uid: pet.uid, spot: bed.spot, parade });
@@ -5910,7 +5946,8 @@ export class HotelInterior {
   petBedsForNapIn(bedIndex: number): { readonly uid: string; readonly spot: PetBedSpot }[] {
     const byUid = new Map<string, PetBedEntry[]>();
     for (const bed of this.petBedRoster) {
-      if (bed.uid === null) continue;
+      // Player one's pets and their own beds: another child's are `sendHerPetsToBed`'s.
+      if (bed.uid === null || bed.owner !== 0) continue;
       const list = byUid.get(bed.uid);
       if (list === undefined) byUid.set(bed.uid, [bed]);
       else list.push(bed);
@@ -5938,7 +5975,7 @@ export class HotelInterior {
    * it does, `check:hotel` prints the number rather than passing quietly.
    */
   petBedShortfall(bedIndex: number): number {
-    const owned = this.ownedCompanions().filter((c) => c.uid !== null).length;
+    const owned = this.ownedCompanions().filter((c) => c.uid !== null && c.owner === 0).length;
     return Math.max(owned - this.petBedsForNapIn(bedIndex).length, 0);
   }
 
@@ -5954,7 +5991,7 @@ export class HotelInterior {
    */
   private standPetsDown(): void {
     for (const bed of this.petBedRoster) {
-      if (bed.uid !== null) this.petParade?.wakePetFromBed(bed.uid);
+      if (bed.uid !== null && bed.owner === 0) this.petParade?.wakePetFromBed(bed.uid);
     }
   }
 
@@ -5963,7 +6000,7 @@ export class HotelInterior {
    *  owns that pet's body rather than by a second clock in this file. */
   private petIsAsleep(bed: PetBedEntry): boolean {
     if (bed.guest) return bed.guest.parade.petBedPhase(bed.guest.uid, bed.spot) === 'asleep';
-    return bed.uid !== null && this.petParade?.petBedPhase(bed.uid, bed.spot) === 'asleep';
+    return bed.uid !== null && bed.owner === 0 && this.petParade?.petBedPhase(bed.uid, bed.spot) === 'asleep';
   }
 
   /**
