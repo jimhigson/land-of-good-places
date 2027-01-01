@@ -190,7 +190,12 @@ on the keyboard:
   `cameraOverride`), leaves, calls the lift with `E`, rides to floor 50
   with Enter, looks out of the suite's window and comes back, sleeps and
   wakes with Space. No pane, no chooser, no page errors in any run.
-- Links with two players: see the last section of "Still player one's".
+- Links with two players (`/hotel-breakfast`, `/hotel-suite`,
+  `/hotel-bathroom`, `/hotel-pet-wardrobe`, `/hotel-tv`, each with
+  `?seed=5&players=2&p2=keyboard`): both children in the room, player one as
+  the link says (sat at breakfast, sat at the telly), player two on her feet
+  at the room's landing, one picture, no page errors. `/hotel-tv`: player
+  one's telly has the whole screen and player two is not in it.
 
 Not watched: the pets' wardrobe and the pets' beds with a second child who
 has pets (tested headless with a stand-in line only); two pads; a portrait
@@ -206,7 +211,8 @@ loops; not measured).
   `screen.claimCamera({ camera: tv.camera })` with `tv.resize` to her pane;
   a `TvSubtitles` in her pane for the remote's corner box. With two players
   player one's telly still takes the whole screen (`Game.onTvWatch` sweeps
-  `cameraOverride`).
+  `cameraOverride`), and the other child is not drawn while she watches
+  (watched, `/hotel-tv`): she can still walk, unseen.
 - **Opening her clothes in her wardrobe**: `Hotel.onWardrobeOf(by)` fires
   when a second child walks in; nothing listens. `Hotel.dressingSpot(player)`
   answers for her.
