@@ -4,7 +4,10 @@ import type { FrameContext } from '../../core/types';
 import { SPACE_GARDEN } from '../../world/spaces';
 import type { PlayerSession } from './PlayerSession';
 import { outsideOwnView } from './pointerViews';
-import { standBeside } from './secondPlayer';
+import { standBeside, type SessionPark } from './secondPlayer';
+import { doorWipe } from './sessionDoors';
+import type { Transitions } from '../../ui/Transitions';
+import type { SessionWipe } from './PlayerSession';
 
 /**
  * **The local players, player one first.** One, unless a second has joined.
@@ -16,6 +19,8 @@ import { standBeside } from './secondPlayer';
 export class PlayerSessions {
   /** Every local player's session, in the order their controls are read each frame. */
   readonly all: PlayerSession[];
+  /** The park's buildings, as a second child's doors need them. Null until one has joined a park that has them. */
+  private park: SessionPark | null = null;
 
   constructor(first: PlayerSession) {
     this.all = [first];
@@ -36,8 +41,9 @@ export class PlayerSessions {
     return this.all[index] ?? null;
   }
 
-  /** A second child joins. Every session's frame lists them all from now on. */
-  join(session: PlayerSession): void {
+  /** A second child joins, in `park`. Every session's frame lists them all from now on. */
+  join(session: PlayerSession, park: SessionPark | null = null): void {
+    this.park = park;
     this.all.push(session);
     for (const one of this.all) one.frame.players = this.all;
   }
@@ -52,6 +58,11 @@ export class PlayerSessions {
     return this.shared ? 1 : this.first.tapNavigator.timeScale;
   }
 
+  /** The iris one of player one's own doors closes: her half's when she has one, else `whole`, the whole screen's ({@link doorWipe}). */
+  doorWipe(whole: Transitions): SessionWipe {
+    return doorWipe(this.first, whole);
+  }
+
   /** The other players' controls, straight after player one's. */
   readOthers(): void {
     for (let i = 1; i < this.all.length; i += 1) this.all[i]!.readControls();
@@ -59,21 +70,29 @@ export class PlayerSessions {
 
   /**
    * The other players' walks for this frame, straight after player one's, on the game's `clock`.
+   * `covered` is the whole screen's iris. Each child also stops for her own
+   * half's ({@link PlayerSession.wiping}), and never for player one's: one
+   * child's door does not stop the other's walk.
    *
-   * **No door opens for a second child yet**, so the only rooms she can be in
-   * are ones she was put down in beside player one (a link into the hotel, a
-   * save made indoors). Left behind in one when player one walks out, she
+   * **A building that serves every child** (`World.visitorServedIn`) lets her
+   * in and out by its own doors, so she is left in its rooms. In any other
+   * room she can only have been put down beside player one (a link into it, a
+   * save made indoors), and left behind there when player one walks out she
    * could never leave: she is put down at player one's side instead.
    */
   walkOthers(clock: FrameContext, paused: boolean, covered: boolean, realDt: number): void {
+    const { park } = this;
     for (let i = 1; i < this.all.length; i += 1) {
       const session = this.all[i]!;
-      if (!covered && !this.first.player.riding) {
+      const hers = covered || session.wiping;
+      if (!hers && !this.first.wiping && !this.first.player.riding) {
         const space = session.space;
-        if (space !== SPACE_GARDEN && space !== this.first.space) standBeside(this.first, session);
+        if (space !== SPACE_GARDEN && space !== this.first.space && !(park !== null && park.visitorServedIn(space))) {
+          standBeside(this.first, session, park);
+        }
       }
       session.keepTime(clock);
-      session.walk(paused, covered, true, realDt);
+      session.walk(paused, hers, true, realDt);
     }
   }
 
@@ -103,7 +122,7 @@ export class PlayerSessions {
 
   /** The other players, put down at player one's side: she has just been put somewhere. */
   standOthersBeside(): void {
-    for (let i = 1; i < this.all.length; i += 1) standBeside(this.first, this.all[i]!);
+    for (let i = 1; i < this.all.length; i += 1) standBeside(this.first, this.all[i]!, this.park);
   }
 
   /** The other players' cameras put straight on them: each is about to be given a picture of her own. */

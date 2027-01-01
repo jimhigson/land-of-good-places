@@ -87,6 +87,8 @@ import type { FrameContext, FramePlayer, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
 import type { LeavableBuilding, WayOut } from './wayOut';
+import type { VisitorHost } from './occupancy';
+import type { SpaceTransitionControls } from './SpaceManager';
 import type { AnchorId } from './anchors';
 import type { RouteConnector } from './NavGrid';
 import { groundNear } from './building/ground';
@@ -1666,6 +1668,16 @@ export class World implements GameSystem {
     return null;
   }
 
+  /** Whether `space` is a room of a building whose doors open for every child, so one may be left in it alone. */
+  visitorServedIn(space: SpaceId): boolean {
+    return (this.buildingOf(space) as Partial<VisitorHost> | null)?.servesVisitors === true;
+  }
+
+  /** A child who is not player one has been taken somewhere by something that is not a door: no building has her inside. */
+  releaseVisitor(player: Player): void {
+    for (const host of this.visitorHosts()) host.releaseVisitor?.(player);
+  }
+
   /**
    * **The door outside a space that no longer exists** — where a save names a
    * room this build has never heard of (the single `castle` id from before
@@ -1993,16 +2005,24 @@ export class World implements GameSystem {
 
   /**
    * **A second child, put in the park** (`game/session/secondPlayer.ts`): the
-   * park's ground under her feet, its put-down rule and her name among its
-   * labels. That is all. No building, ride, stall or child of the crowd is
-   * told of her: each still serves player one ({@link attachPlayer}).
+   * park's ground under her feet, its put-down rule, her name among its
+   * labels, and every building whose doors open for each child
+   * ({@link VisitorHost}) told of her, with the `controls` its doors move her
+   * by. Rides, stalls and the crowd still serve player one ({@link attachPlayer}).
    */
-  attachGuest(player: Player): void {
+  attachVisitor(player: Player, controls: SpaceTransitionControls): void {
     this.labels.add(player.label);
     player.putDownSpace = this.putDownSpace;
     player.groundSampler = (x, z, y) => this.fountain.groundLevel(x, z, this.building.walkersGround(x, z, y));
     // Aboard the cat bus with player one, if one is bringing them in.
     this.entrance.arrival?.attachSecond(player);
+    for (const host of this.visitorHosts()) host.attachVisitor?.(player, controls);
+  }
+
+  /** Every building that could serve a second child: those that do have {@link VisitorHost}'s members. */
+  private visitorHosts(): readonly Partial<VisitorHost>[] {
+    const hosts: readonly object[] = [this.arcade, this.penguinHouse, this.planetarium, this.library, this.reptileHouse, this.building, this.hotel];
+    return hosts;
   }
 
   /**

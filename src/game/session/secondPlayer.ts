@@ -8,11 +8,13 @@ import { guestProfile, type PlayerProfile } from '../../state/profile';
 import { activeSlot, SAVE_SLOTS, type SaveSlot } from '../../state/slots';
 import type { NavGrid } from '../../world/NavGrid';
 import type { RouteScheduler } from '../../world/routeScheduler';
+import type { SpaceTransitionControls } from '../../world/SpaceManager';
 import { playBoundsAt } from '../../world/spaceBounds';
 import { besideSpot } from './besideSpot';
 import type { PlayerDevices } from './deviceSplit';
 import { dressGuest } from './guestLook';
 import { PlayerSession } from './PlayerSession';
+import { doorControlsFor } from './sessionDoors';
 
 /** One player's part of the machine, as her controls are made from it. */
 export function controlsOptions(devices: PlayerDevices): Pick<InputSystemOptions, 'keyboard' | 'mouse' | 'gamepad'> {
@@ -46,8 +48,12 @@ export interface SecondPlayerHost {
   readonly navGrid: NavGrid;
   readonly routes: RouteScheduler;
   readonly visibleCeiling: () => number;
-  /** Puts her in the park: its ground under her, her name among its labels (`World.attachGuest`). */
-  readonly attach: (player: Player) => void;
+  /**
+   * Puts her in the park: its ground under her, her name among its labels, and
+   * every building told of her, with the controls its doors move her by
+   * (`World.attachVisitor`).
+   */
+  readonly attach: (player: Player, controls: SpaceTransitionControls) => void;
   /** Whose she is. {@link defaultGuest} when absent. */
   readonly profile?: PlayerProfile;
   /** More ways of asking than her devices: a check's script, a player on another machine. */
@@ -67,7 +73,11 @@ export function makeSecondPlayer(host: SecondPlayerHost): PlayerSession {
   const player = new Player(host.physics, camera, first.player.position, profile.store);
   player.group.name = 'player-2';
   host.scene.add(player.group);
-  host.attach(player);
+  // Before her session: her line is built over the ground the park gives her
+  // here. Her doors ask for the session when one is walked through, by when
+  // there is one.
+  let made: PlayerSession | null = null;
+  host.attach(player, doorControlsFor(() => made!));
   const session = new PlayerSession({
     index: 1,
     profile,
@@ -81,12 +91,29 @@ export function makeSecondPlayer(host: SecondPlayerHost): PlayerSession {
     routes: host.routes,
     visibleCeiling: host.visibleCeiling,
   });
+  made = session;
   standBeside(first, session);
   return session;
 }
 
-/** Puts `second` down at `first`'s side and inside the space she is in ({@link besideSpot}), facing as she faces, with her camera on her. */
-export function standBeside(first: PlayerSession, second: PlayerSession): void {
+/**
+ * What the sessions ask of the park about a second child and its buildings
+ * (`World`): whether she may be left in a space without player one, and that
+ * she has been taken out of whatever room she was in.
+ */
+export interface SessionPark {
+  visitorServedIn(space: string): boolean;
+  releaseVisitor(player: Player): void;
+}
+
+/**
+ * Puts `second` down at `first`'s side and inside the space she is in
+ * ({@link besideSpot}), facing as she faces, with her camera on her. The
+ * building she was in, if any, is told she has gone (`park`): it is not one
+ * of its doors that takes her.
+ */
+export function standBeside(first: PlayerSession, second: PlayerSession, park: SessionPark | null = null): void {
+  park?.releaseVisitor(second.player);
   const { position } = first.player;
   const spot = besideSpot(position, first.camera.right, playBoundsAt(position.x, position.z));
   second.player.teleportTo(spot.x, position.y, spot.z, first.player.facing);

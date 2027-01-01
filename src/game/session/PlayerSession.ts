@@ -36,7 +36,7 @@ export interface PlayerSessionParts {
   readonly input: InputSystem;
   /** Her follow camera: the stick's "up the screen" is this camera's. */
   readonly camera: IsoCamera;
-  /** Her, already put in the park (`World.attachPlayer`, or `attachGuest` for a second child). */
+  /** Her, already put in the park (`World.attachPlayer`, or `attachVisitor` for a second child). */
   readonly player: Player;
   readonly physics: Physics;
   /** Where her line, her balloons and her tap marker are drawn. */
