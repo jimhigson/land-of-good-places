@@ -3452,6 +3452,9 @@ export class HotelInterior {
   private standUp(stay: Stay = this.mine): void {
     const player = this.herOf(stay);
     if (!player) return;
+    // Her cereal's shot does not outlive the meal, however she got up (her
+    // own chips are live through it when her picture is a half).
+    if (stay.moment === 'food') stay.cine.cancel();
     player.eating.stop();
     const chair = this.chairs.find((seat) => seat.id === stay.seatedAt);
     stay.seatedAt = null;
@@ -3500,6 +3503,8 @@ export class HotelInterior {
       return;
     }
 
+    // A second bowl chosen while the first one's shot is still up: that shot ends first, properly.
+    if (stay.moment === 'food') stay.cine.cancel();
     // Rebuilt per cereal because which one she chose is the whole point of
     // choosing, and it empties with every spoonful.
     stay.feast?.bowl.removeFromParent();
