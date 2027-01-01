@@ -1,3 +1,4 @@
+import type { Object3D } from 'three';
 import type { TapPoint } from '../../core/input';
 import type { FrameContext } from '../../core/types';
 import { SPACE_GARDEN } from '../../world/spaces';
@@ -116,6 +117,16 @@ export class PlayerSessions {
       const session = this.all[i]!;
       session.holdBalloons(session.view?.camera ?? session.camera.camera);
     }
+  }
+
+  /** What of the other players comes and goes with them in the scene: for a cover's warm-up, never asked in a frame she sees. */
+  othersDrawn(): Object3D[] {
+    const drawn: Object3D[] = [];
+    for (let i = 1; i < this.all.length; i += 1) {
+      const { player, parade, heldBalloons, tapNavigator } = this.all[i]!;
+      drawn.push(player.group, parade.group, heldBalloons.group, tapNavigator.markerRoot);
+    }
+    return drawn;
   }
 
   /** Each player as a developer's `?perf=1` reads her: where she is, what her camera follows, what she plays with. */

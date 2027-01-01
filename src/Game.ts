@@ -1596,6 +1596,7 @@ export class Game {
         this.highlights.group,
         this.foliageFade.group,
         this.tapNavigator.markerRoot,
+        ...this.sessions.othersDrawn(),
       ],
       tvFade: () => this.watchFade().variant(),
     };
