@@ -7,12 +7,11 @@ import { guestProfile, type PlayerProfile } from '../../state/profile';
 import { activeSlot, SAVE_SLOTS, type SaveSlot } from '../../state/slots';
 import type { NavGrid } from '../../world/NavGrid';
 import type { RouteScheduler } from '../../world/routeScheduler';
+import { playBoundsAt } from '../../world/spaceBounds';
+import { besideSpot } from './besideSpot';
 import type { PlayerDevices } from './deviceSplit';
 import { dressGuest } from './guestLook';
 import { PlayerSession } from './PlayerSession';
-
-/** How far to her side a second child is put down, metres: clear of her, and of one pet beside her. */
-const BESIDE = 1.6;
 
 /** One player's part of the machine, as her controls are made from it. */
 export function controlsOptions(devices: PlayerDevices): Pick<InputSystemOptions, 'keyboard' | 'mouse' | 'gamepad'> {
@@ -85,10 +84,10 @@ export function makeSecondPlayer(host: SecondPlayerHost): PlayerSession {
   return session;
 }
 
-/** Puts `second` down at `first`'s side, facing as she faces, with her camera on her. */
+/** Puts `second` down at `first`'s side and inside the space she is in ({@link besideSpot}), facing as she faces, with her camera on her. */
 export function standBeside(first: PlayerSession, second: PlayerSession): void {
   const { position } = first.player;
-  const { right } = first.camera;
-  second.player.teleportTo(position.x + right.x * BESIDE, position.y, position.z + right.z * BESIDE, first.player.facing);
+  const spot = besideSpot(position, first.camera.right, playBoundsAt(position.x, position.z));
+  second.player.teleportTo(spot.x, position.y, spot.z, first.player.facing);
   second.camera.snapToPlayer(second.player.position);
 }
