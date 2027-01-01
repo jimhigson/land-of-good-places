@@ -76,7 +76,7 @@ one, which stayed green through all of this.
 The fix in headless Chromium (software GL, CDP touch, the dev server at
 `/spawn?pos=0,0&seed=5`), the review's own gestures, counted at the callbacks:
 
-| gesture | review saw on the track | fix |
+| gesture | the track (the review's run, and the table above) | fix |
 |---|---|---|
 | index leads, then both spread | 2 looks, 18 zooms | 19 zooms, target zoom 2.41 to 3.33 |
 | anchored thumb, quarter of a second | 11 looks, 1 tap, no zoom | 1 tap, no zoom |
