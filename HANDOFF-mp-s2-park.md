@@ -202,3 +202,33 @@ clause seen red by taking it out of the source; the messages are beside each.
   extras: other tracks.
 
 ## Checks, as run
+
+Exit 0 at the last commit: `pnpm exec tsc --noEmit`, `pnpm run
+typecheck:test`, `pnpm exec vitest run test/input test/ui test/setup
+test/multiplayer test/store test/entities` (91 files, 927 tests),
+`check:cycle-tdz`, `check:hot-path-churn`, `check:labels` (50 s),
+`check:umbrella` (11 s), `check:umbrella-arm` (21 s), `check:ball-pit`
+(21 s), `check:speech-bubbles` (33 s).
+
+**Red, and red on the base the same way** (each run again with
+`src/entities/npc` put back to `origin/mp/s2-seam`'s, and the two outputs
+compared): `check:npc-separation` ("closest approach was 5.08 m ... this run
+never actually tested stepping aside", the same 5.080 m at 12.33 s both
+ways) and `check:path-passing` ("meeting on a path stops them 2.49 s a
+meeting", the last twelve lines identical both ways). That the numbers are
+the same to the millimetre is also the evidence that one player's crowd
+walks exactly as it did. `test/snowballs` has the one failure noted above,
+the base's too.
+
+**Not run**: the full `check`, `check:exits`, `check:hotel`, `test:procgen`,
+`check:soft-bushes` (25 minutes; it calls `softBushes.update(DT, player,
+[])`, which is unchanged for one player), `check:invite-pets` (it opens its
+own browser against a server on 5841: player one's scene was watched to its
+end by hand instead, one player), `check:crowd`'s other parts,
+`check:pets-in-bushes`, `check:npc-sim-lod`.
+
+**Not watched**: a roof pet's scene for a second child standing on the roof
+(the scene was watched at the fountain; a roof pet was asked from the park
+only, by script); two umbrellas in real rain; the Keeb house's host coming
+out for a second child; the ball pit heard by a second child; a second
+child's carried toy (no save of hers carried one).
