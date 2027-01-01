@@ -1,4 +1,4 @@
-import { gameStore } from './store';
+import { gameStore, type CharacterStore } from './store';
 import { saveFlags } from './flags';
 // Data only (the index and the six chapter books it lists import nothing but types), so a state module may read it without pulling the world in.
 import { CHAPTER_BOOKS } from '../world/library/chapterBooks/index';
@@ -184,12 +184,12 @@ export function secretProgressLabel(id: string): string | null {
  * describes a deed; `backpack` is the inert one — only `parade` has any effect
  * on the world, and nothing walks behind you because you won a race.
  */
-export function discoverSecret(id: string): void {
-  if (gameStore.get().collection[id]?.discovered === true) return;
+export function discoverSecret(id: string, store: CharacterStore = gameStore): void {
+  if (store.get().collection[id]?.discovered === true) return;
   const secret = BY_ID.get(id);
   if (!secret) return;
-  const keep = (): void => gameStore.collect(secret.id, secret.name, 'secret', 'shelf');
+  const keep = (): void => store.collect(secret.id, secret.name, 'secret', 'shelf');
   // Not on the page yet: hers all the same, and nothing is said of it.
   if (SECRETS.includes(secret)) keep();
-  else gameStore.quietly(keep);
+  else store.quietly(keep);
 }
