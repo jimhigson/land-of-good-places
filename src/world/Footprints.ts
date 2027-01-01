@@ -92,9 +92,11 @@ export class Footprints {
     this.mesh.frustumCulled = false;
   }
 
-  update(player: Readonly<Vector3>): void {
+  update(player: Readonly<Vector3>, players: readonly { readonly position: Readonly<Vector3> }[] | null = null): void {
     if (!this.settle()) return;
     this.follow(player, HERS);
+    // Every other child on foot leaves her own.
+    if (players) for (let i = 1; i < players.length; i += 1) this.follow(players[i]!.position, HERS);
     if (this.parade) for (const pet of this.parade.standing()) this.follow(pet, A_PETS);
   }
 

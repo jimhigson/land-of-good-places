@@ -368,7 +368,7 @@ export class Flowers implements GameSystem {
     if (this.petals.instanceColor) this.petals.instanceColor.needsUpdate = true;
   }
 
-  update({ dt, playerPosition }: FrameContext): void {
+  update({ dt, playerPosition, players }: FrameContext): void {
     let matrixDirty = false;
     let swaying = false;
     // One frame more after the wind has dropped, for them to stand up.
@@ -404,7 +404,11 @@ export class Flowers implements GameSystem {
         changed = true;
       }
 
-      const near = sways && this.stage[i] !== STAGE_PICKED && Math.hypot((this.posX[i] ?? 0) - playerPosition.x, (this.posZ[i] ?? 0) - playerPosition.z) < SWAYS_WITHIN;
+      let near = sways && this.stage[i] !== STAGE_PICKED && Math.hypot((this.posX[i] ?? 0) - playerPosition.x, (this.posZ[i] ?? 0) - playerPosition.z) < SWAYS_WITHIN;
+      // Or near any other child: a flower sways for whoever is beside it.
+      if (players && sways && !near && this.stage[i] !== STAGE_PICKED) {
+        for (let p = 1; p < players.length && !near; p += 1) near = Math.hypot((this.posX[i] ?? 0) - players[p]!.position.x, (this.posZ[i] ?? 0) - players[p]!.position.z) < SWAYS_WITHIN;
+      }
       if (changed || near) this.writeMatrix(i);
       matrixDirty ||= changed;
       swaying ||= near;

@@ -35,6 +35,25 @@ export interface FrameContext {
   readonly cameraForward: Readonly<Vector3>;
   /** Frame counter, useful for "do this every N frames" work. */
   readonly frame: number;
+  /**
+   * Every local player, player one first. Absent means one player, who is
+   * {@link input} and {@link playerPosition}; those two go on meaning player
+   * one when there are two. For what must serve every child in the park, not
+   * only the first.
+   */
+  readonly players?: readonly FramePlayer[];
+}
+
+/** One local player, as a system sees her. */
+export interface FramePlayer {
+  /** Which player: 0 is player one. */
+  readonly index: number;
+  /** Where she is right now. The same vector every frame. */
+  readonly position: Vector3;
+  /** What she is asking for this frame. */
+  readonly controls: PlayerControls;
+  /** Which space she is in: the park, or a room of a building (`world/spaces.ts`). */
+  readonly space: string;
 }
 
 /**
