@@ -152,3 +152,29 @@ as it was at the seam commit.
 
 `/private/tmp/claude-501/s/436451223254/scratchpad/halves/halves-landscape.png`,
 `.../halves-portrait-webkit.png`, `.../halves-door.png`.
+
+## After the review by running it (1 Jan 2027)
+
+**Player one's chips went over the line into player two's half: fixed.**
+`ActionChips` placed and clamped its row against the whole `#ui-root`, and
+multiplied her half's projection by the whole window's width, so with two
+pictures the row was at twice the distance across that its thing was (not over
+its thing at all) and could sit on the line. It now has `bounds`
+(`ActionChips.bounds`, set each frame by `PlayerHalves.place` to her pane's
+rectangle, `null` with one picture's pane put away and on dispose): the row is
+projected into it, clamped inside it, and the rectangle it gives the label
+manager is in her own picture's pixels, as every other label's is. With one
+player `bounds` is never set and the sums are the ones they were.
+
+- Measured, built preview, Chromium 1280x720, same steps as the review
+  (`/spawn?pos=0,0&seed=5&players=2&p2=keyboard`, click (120,400), hold D 3 s),
+  line at x=640: before, the row was 590..824 then 513..747; after, 233..468
+  then 196..430, over the pet it is for. WebKit 720x1280 (stacked): row
+  331..566 across, 129..183 down, in the top half. One player: row at 762..996
+  against 763..997 on the old build.
+- `test/multiplayer/chipsInHalf.test.ts` (shard 2): the real `ActionChips`.
+  Seen red with `bounds` ignored: 4 of its 5 fail ("expected 1141 to be less
+  than or equal to 640").
+
+Seen and not touched: player one, on the mouse, is shown the `E` keycap on her
+chip (Jim has asked for none on the mouse; not this track's).
