@@ -21,6 +21,17 @@ export interface ActorParts {
   walkTo(x: number, y: number, z: number): boolean;
 }
 
+/**
+ * **Something in the park that is told who is playing** (`World.playerHosts`).
+ * `attachPlayer` is the old way and means player one; `attachPlayers` is
+ * handed the whole list, once, and is how a subsystem serves every child. One
+ * may have both while only part of it is converted.
+ */
+export interface PlayerHost {
+  attachPlayer?(player: Player): void;
+  attachPlayers?(players: ParkPlayers): void;
+}
+
 /** One entry of {@link ParkPlayers}. The same object for as long as the child plays: state is kept against it (`PerPlayer`). */
 class ParkPlayer implements Actor {
   readonly index: number;

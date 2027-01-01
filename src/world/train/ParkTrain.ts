@@ -6,6 +6,7 @@ import { clamp01 } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Player } from '../../entities/Player';
+import type { Actor, ParkPlayers } from '../players';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Physics } from '../../physics/Physics';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
@@ -141,6 +142,8 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
   };
 
   private player: Player | null = null;
+  /** Every child in the park ({@link attachPlayers}): the trains stop for each of them and for each one's line of pets. */
+  private players: ParkPlayers | null = null;
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
   /** Where she stands, for {@link lookout}. */
@@ -377,14 +380,22 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
 
   /** Everybody the trains look out for: her, her line, and whoever else {@link keepClearOf} was given. */
   *lookout(): Iterable<OnTheLine> {
-    const player = this.player;
-    // Where she stands, not where she is drawn: mid-jump on its roof she is
-    // on its roof (`Player.feetSurfaceAt`).
-    if (player && !player.riding) {
-      const stands = player.feetSurfaceAt(this.standing);
-      yield { x: stands.x, y: stands.y, z: stands.z, radius: PLAYER_RADIUS };
+    // Every child (Jim, 1 Jan 2027: the train must stop for player two as it
+    // does for player one), and every child's pets. One turn with one player.
+    const all = this.players?.all ?? NOBODY;
+    for (let i = 0; i < all.length; i += 1) {
+      const { player } = all[i]!;
+      // Where she stands, not where she is drawn: mid-jump on its roof she is
+      // on its roof (`Player.feetSurfaceAt`).
+      if (!player.riding) {
+        const stands = player.feetSurfaceAt(this.standing);
+        yield { x: stands.x, y: stands.y, z: stands.z, radius: PLAYER_RADIUS };
+      }
+      // Player one's line is the one `attachParade` gave (a check gives one
+      // with no game round her); any other child's is her own.
+      const parade = i === 0 ? this.parade : all[i]!.parade;
+      if (parade) for (const at of parade.standing()) yield { x: at.x, y: at.y, z: at.z, radius: PARADE_MEMBER_RADIUS };
     }
-    if (this.parade) for (const at of this.parade.standing()) yield { x: at.x, y: at.y, z: at.z, radius: PARADE_MEMBER_RADIUS };
     for (const source of this.clearOf) yield* source();
   }
 
@@ -581,7 +592,16 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
 
   // ------------------------------------------------------------ the player
 
-  /** Given the player once, by `World.attachPlayer`. */
+  /**
+   * The park's list of players, once, by `World.attachPlayer`: who the trains
+   * look out for ({@link lookout}). Riding is still player one's alone
+   * ({@link attachPlayer}).
+   */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
+  /** Given the player once, by `World.attachPlayer`: the one who rides. */
   attachPlayer(player: Player): void {
     this.player = player;
     // The eye rides her seat: a mount parented into each train's carriage at
@@ -620,6 +640,8 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
     }
   }
 }
+
+const NOBODY: readonly Actor[] = [];
 
 /** How far her feet may be off a platform's deck and still be standing on it, metres. */
 const ON_DECK = 0.5;
