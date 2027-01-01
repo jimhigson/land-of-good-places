@@ -73,6 +73,19 @@ The same event sequences through the original, the track and the fix
 `check:look-around` now has a pinch that one finger leads beside its even
 one, which stayed green through all of this.
 
+The fix in headless Chromium (software GL, CDP touch, the dev server at
+`/spawn?pos=0,0&seed=5`), the review's own gestures, counted at the callbacks:
+
+| gesture | review saw on the track | fix |
+|---|---|---|
+| index leads, then both spread | 2 looks, 18 zooms | 19 zooms, target zoom 2.41 to 3.33 |
+| anchored thumb, quarter of a second | 11 looks, 1 tap, no zoom | 1 tap, no zoom |
+| anchored thumb, over a second | not tried | 7 zooms, 3.33 to 4.04, no tap |
+| even pinch | 14 zooms | 14 zooms |
+| thumb resting 900 ms, then a tap | 1 tap | 1 tap |
+| thumb still resting, then a drag | 9 looks | 9 looks |
+| two fingers tap at once | 2 taps | 2 taps |
+
 ## Seen in a real browser (headless Chromium, software GL, dev server)
 
 Real mouse and CDP touch events at `/spawn?pos=0,0&seed=5`, counted at the
