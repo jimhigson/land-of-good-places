@@ -225,6 +225,7 @@ import type { Occupancy, Visitor } from '../occupancy';
 import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
 import { SuiteTv, type TvWatch } from './tv/SuiteTv';
+import { TvInPane } from './tv/TvInPane';
 import type { ParkView } from './tv/shows';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 import type { IconName } from '../../core/icons';
@@ -1648,12 +1649,53 @@ export class HotelInterior {
   /** The cinematic camera's aspect, from `Game`'s resize handler. */
   resizeCinematic(width: number, height: number): void {
     this.mine.cine.resize(width, height);
-    this.suiteTv?.resize(width, height);
+    this.tvWindow.width = width;
+    this.tvWindow.height = height;
+    // Watched in a child's own half, the telly is fitted to her half: again, now the window has changed.
+    if (this.tvPane) this.tvPane.stale();
+    else this.suiteTv?.resize(width, height);
   }
+
+  /** The window, as `Game` last said: what the telly is fitted to when nobody watches it in a half. */
+  private readonly tvWindow = { width: 16, height: 9 };
+  /** `Game`'s seam for the whole screen's watch: player one's, with one player. */
+  private tvSeam: ((watch: TvWatch | null) => void) | null = null;
+  /** The watch in one child's own half, while there is one (two players). */
+  private tvPane: TvInPane | null = null;
 
   /** Set by `Game`: she has sat down to watch the telly, or got up — see `SuiteTv.onWatch`. */
   set onTvWatch(seam: ((watch: TvWatch | null) => void) | null) {
-    if (this.suiteTv) this.suiteTv.onWatch = seam;
+    this.tvSeam = seam;
+  }
+
+  /**
+   * **Whose screen a watch has** (`SuiteTv.onWatch`). With one player the
+   * whole screen's, through `Game`'s seam, as it always was. With two, her
+   * own half's ({@link TvInPane}), whichever child sat down: the other child
+   * is drawn and plays on.
+   */
+  private tvWatched(watch: TvWatch | null): void {
+    if (!watch) {
+      if (this.tvPane) {
+        this.tvPane.end(this.tvWindow);
+        this.tvPane = null;
+      } else this.tvSeam?.(null);
+      return;
+    }
+    const actor = this.suiteTv?.watcher ?? this.players?.first ?? null;
+    if (actor?.screen && this.players?.shared && this.suiteTv) this.tvPane = new TvInPane(actor, actor.screen, watch, this.suiteTv);
+    else if (!actor || actor.index === 0) this.tvSeam?.(watch);
+  }
+
+  /** The watch `player` has in her own half of a shared screen, for a click or a tap of hers on the remote; null otherwise. */
+  tvWatchOf(player: Player): TvWatch | null {
+    return this.tvPane && this.tvPane.actor.player === player ? this.tvPane.watch : null;
+  }
+
+  /** The pets that watch with whoever is sat: her own line. */
+  private tvPets(): PetParadeLink | null {
+    const actor = this.suiteTv?.watcher;
+    return actor && actor.index > 0 ? actor.parade : this.petParade;
   }
 
   /** True while she is sat watching the telly. */
@@ -2271,7 +2313,7 @@ export class HotelInterior {
       });
     }
 
-    // The telly is still player one's to sit at (`SuiteTv`): its zone is not every child's.
+    // The telly is one child's at a time, whichever sat down first (`SuiteTv`).
     if (room === SUITE && this.suiteTv) zones.push(...this.suiteTv.zones());
 
     for (const bed of this.beds) {
@@ -2401,7 +2443,12 @@ export class HotelInterior {
   // ---------------------------------------------------------------- frame
 
   update(context: FrameContext): void {
-    this.suiteTv?.update(context.dt, context.input);
+    if (this.suiteTv?.watching) {
+      // Her own controls have the remote: the frame's are player one's.
+      const watcher = this.suiteTv.watcher;
+      this.suiteTv.update(context.dt, watcher && watcher.index > 0 && watcher.controls ? watcher.controls : context.input);
+      this.tvPane?.update();
+    }
     // The key turning in the lock. Before the player-null return, so a
     // headless world (check:hotel) can watch the door open too — and before
     // the drawn gate below, because it is the collision world's, not a picture.
@@ -6159,7 +6206,8 @@ export class HotelInterior {
     // down and watch a large TV"*) — `tv/SuiteTv.ts`.
     this.suiteTv = new SuiteTv(shell, this.props);
     // Her pets watch with her, in a row in front of the telly: the parade, as the beds have it.
-    this.suiteTv.pets = () => this.petParade;
+    this.suiteTv.pets = () => this.tvPets();
+    this.suiteTv.onWatch = (watch) => this.tvWatched(watch);
   }
 
   /**

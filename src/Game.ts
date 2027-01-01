@@ -974,7 +974,7 @@ export class Game {
         // The cursor that says what a click there would do, and the spot she would walk to.
         this.hoverIntent.hover(mouseLook.looking ? null : point);
         // And the telly remote's buttons, sat watching: they light up under it.
-        this.tvWatch?.hover(point);
+        (this.tvWatch ?? this.world.hotel.tvWatchOf(this.player))?.hover(point);
       },
       // While the map is open, pressing either half of the screen hands it the
       // controls. The closure only runs once play has started, as below.

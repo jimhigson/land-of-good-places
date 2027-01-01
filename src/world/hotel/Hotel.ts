@@ -640,6 +640,11 @@ export class Hotel implements GameSystem, VisitorHost {
   }
 
   /** Up off the telly sofa: the remote's ×, a tap anywhere. A no-op when she is not sat. */
+  /** The watch `player` has in her own half of a shared screen (`TvInPane`): a click or a tap of hers there is the remote's. Null with one player. */
+  tvWatchOf(player: Player): TvWatch | null {
+    return this.interior?.tvWatchOf(player) ?? null;
+  }
+
   stopWatchingTv(): void {
     this.interior?.stopWatchingTv();
   }

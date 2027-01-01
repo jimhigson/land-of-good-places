@@ -28,6 +28,8 @@ import type { World } from '../../src/world/World';
 interface Presses {
   jump: boolean;
   any: boolean;
+  /** Her stick or keys, pushed sideways: what gets her up off the telly sofa. */
+  sideways: boolean;
 }
 
 let world: World;
@@ -41,11 +43,11 @@ let layout: typeof import('../../src/world/hotel/layout');
 let spaceAt: (x: number, z: number) => string;
 let terrainHeight: (x: number, z: number) => number;
 let elapsed = 0;
-const presses: Presses = { jump: false, any: false };
+const presses: Presses = { jump: false, any: false, sideways: false };
 /** What the hotel claimed and took of her screen, while a fake one is seated. */
 const screenLog = { claims: 0, letGo: 0, taken: 0, given: 0, press: null as (() => void) | null };
 
-const QUIET = { manualMoveActive: false, moveAmount: 0, moveY: 0, anyPress: false, pointerPress: false, justPressed: () => false, peekX: 0, peekY: 0 };
+const QUIET = { manualMoveActive: false, moveAmount: 0, moveX: 0, moveY: 0, anyPress: false, pointerPress: false, justPressed: () => false, keyJustPressed: () => false, peekX: 0, peekY: 0 };
 
 function frame(dt = 1 / 60): void {
   elapsed += dt;
@@ -58,8 +60,14 @@ function frames(count: number): void {
 
 /** Her controls, as the hotel reads them: a jump or any press when the test says so. */
 const herControls = {
-  manualMoveActive: false,
+  get manualMoveActive(): boolean {
+    return presses.sideways;
+  },
+  get moveX(): number {
+    return presses.sideways ? 1 : 0;
+  },
   moveY: 0,
+  keyJustPressed: () => false,
   get anyPress(): boolean {
     return presses.any;
   },
@@ -365,6 +373,37 @@ describe('her pets go to bed with her, in the beds that are free', () => {
     world.hotel.wakeNap(two);
     expect(herPets.woken, 'up with her').toEqual(herPets.sent.map((sent) => sent.uid));
     expect(world.hotel.petBeds.some((candidate) => candidate.asleep), 'and the beds are empty again').toBe(false);
+    seat(true);
+  });
+});
+
+describe('the telly is one child\'s at a time, whichever sat down first', () => {
+  it('player two sits and watches with her own controls; player one is free, and not offered it meanwhile', () => {
+    seat(false);
+    putIn(one, layout.SUITE, 2, 0);
+    putIn(two, layout.SUITE, 3, 0);
+    const sofa = zone('hotel-tv-sofa', second);
+    expect(sofa.everyone, "the sofa is every child's").toBe(true);
+    expect(first(sofa.actions?.(second)).label).toBe('Watch TV');
+    first(sofa.actions?.(second)).run(second);
+    expect(world.hotel.watchingTv, 'the telly is on').toBe(true);
+    expect(two.riding, 'player two is sat').toBe(true);
+    expect(one.riding, 'player one is not').toBe(false);
+    expect(zone('hotel-tv-sofa').actions?.() ?? [], 'player one is not offered the sofa meanwhile').toEqual([]);
+    // Player one's controls are not the remote's: QUIET says nothing, and hers gets her up.
+    frames(3);
+    expect(world.hotel.watchingTv, 'still watching').toBe(true);
+    presses.sideways = true;
+    frame();
+    presses.sideways = false;
+    expect(world.hotel.watchingTv, 'her own push sideways got her up').toBe(false);
+    expect(two.riding).toBe(false);
+    // And then it is player one's to sit at, as ever.
+    first(zone('hotel-tv-sofa').actions?.()).run();
+    expect(one.riding, 'player one is sat').toBe(true);
+    expect(zone('hotel-tv-sofa', second).actions?.(second) ?? [], 'and player two is not offered it').toEqual([]);
+    world.hotel.stopWatchingTv();
+    expect(one.riding).toBe(false);
     seat(true);
   });
 });

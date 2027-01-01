@@ -93,7 +93,8 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     // On the telly sofa, a tap is for the remote in her hand: on one of its
     // buttons, it presses it; anywhere else it does nothing, and a tap on the
     // picture should not throw her off the sofa.
-    remote: parts.second ? () => null : parts.tvWatch,
+    // With two players the watch is in her own half and the hotel's (`TvInPane`), for either child.
+    remote: () => parts.tvWatch() ?? world.hotel.tvWatchOf(player),
     // Floating down under a parachute, a tap on the park is where to steer for.
     parachuting: () => !parts.second && world.balloon?.parachuting === true,
     parachuteSpot: (point, out) => tapNavigator.pick(rayThrough(point, parts.view()), out),

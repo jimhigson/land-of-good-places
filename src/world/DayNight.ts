@@ -1307,6 +1307,8 @@ export class DayNight implements GameSystem {
    * drawn. With one it runs once a frame, from {@link paintSkyQuad}, as ever.
    */
   placeSkyDiscs(): void {
+    // A nap's night has its own moon and no sun ({@link applyNapNightSky}): a picture's turn must not put the hour's back.
+    if (this.skyIsNight) return;
     const uniforms = this.sky.uniforms;
     const { sun: sunDirection, altitude } = this.skyDiscs;
     // `Sky` owns the mapping from "a bearing and an altitude" to "a spot on
