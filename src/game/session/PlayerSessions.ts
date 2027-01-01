@@ -132,7 +132,10 @@ export class PlayerSessions {
   /** Each player as a developer's `?perf=1` reads her: where she is, what her camera follows, what she plays with. */
   report(): readonly Record<string, unknown>[] {
     const round = (n: number): number => Math.round(n * 100) / 100;
-    return this.all.map(({ player, camera, devices }) => ({
+    return this.all.map(({ player, camera, devices, profile }) => ({
+      // Whose character she is: her name, and the saved game she is written to.
+      name: profile.store.get().player.name,
+      slot: profile.slot,
       at: [round(player.position.x), round(player.position.y), round(player.position.z)],
       looksAt: [round(camera.focusPoint.x), round(camera.focusPoint.y), round(camera.focusPoint.z)],
       devices,
