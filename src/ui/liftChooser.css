@@ -1,0 +1,32 @@
+/* A lift's plate in one child's own pane (`LiftChooser.ts`): the same plate
+   as the whole screen's (`.lift-panel`, style.css), against her pane's own
+   left edge, and lit by her own stick or keys where the whole screen's is
+   lit by the page's focus. */
+
+.player-pane .lift-chooser {
+  left: calc(0.875rem + var(--pane-safe-left, 0px));
+}
+
+.player-pane .lift-chooser .lift-plate {
+  max-height: calc(100cqh - 2rem);
+}
+
+/* The floor her use button will press: ringed in her own colour. */
+.lift-chooser .lift-floor[data-focus='true'] {
+  border-color: var(--pane-colour, var(--lgp-mint));
+  box-shadow: 0 0 0 0.1875rem var(--pane-colour, var(--lgp-mint)), 0 0.1875rem 0 rgba(74, 58, 82, 0.14);
+}
+
+/* Her keycap rides on the lit floor, and only while a floor can be chosen. */
+.lift-chooser-key {
+  flex: none;
+  display: none;
+}
+
+.lift-chooser[data-mode='floors'] .lift-floor[data-focus='true'] .lift-chooser-key {
+  display: inline-flex;
+}
+
+.lift-chooser .lift-call-word .use-key {
+  margin-left: 0.25rem;
+}

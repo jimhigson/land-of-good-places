@@ -93,7 +93,7 @@ import {
 } from '../../art/models/hotelAssets';
 import { petBedFit, type PetBedFit } from './petBedFit';
 import { createRipikaStatue, type RipikaStatueHandle } from '../../art/models/ripikaStatue';
-import { dressForSeason, measurePetFit, outfitToDraw, wearOutfit, type PetFit, type WornOutfit } from '../../art/models/petClothes';
+import { dressForSeason, measurePetFit, outfitToDraw, wearOutfit } from '../../art/models/petClothes';
 import { createPet, PET_KINDS, type PetKind } from '../../art/models/pets';
 import { visibleReachXZ } from '../../art/style/measure';
 import { shopItem } from '../building/shops/catalogue';
@@ -151,9 +151,15 @@ import { HotelProps, type PropSolid, type RoomKeepOut } from './place';
 import { HotelLighting, pendantLight } from './lighting';
 import type { ResidentSpec } from '../../entities/npc';
 import type { WayOut } from '../wayOut';
-import { saveFlags } from '../../state/flags';
+import { saveFlags, type SaveFlags } from '../../state/flags';
 import { gameStore, walksInParade } from '../../state';
+import { flagsOf } from '../../state/profile';
+import type { CharacterStore } from '../../state/store';
 import { ZONE_HEIGHT_TOLERANCE, pressAction, type InteractZone } from '../interact';
+import type { Actor, ParkPlayers } from '../players';
+import type { PlayerControls } from '../../core/input/PlayerControls';
+import { LiftChooser } from '../../ui/LiftChooser';
+import { Stay } from './stay';
 import { FloorFader } from '../building/floorFade';
 import {
   BREAKFAST,
@@ -210,11 +216,11 @@ import {
   distanceToBand,
   TAP_FINGER_METRES,
 } from '../tapSpacing';
-import type { HotelLift } from './HotelLift';
+import { HotelLift } from './HotelLift';
 import { HotelCinematic, type Shot } from './cinematic';
 import { PLAZA } from '../paths';
 import { spaceAt, SPACE_GARDEN } from '../spaces';
-import type { SpaceManager } from '../SpaceManager';
+import type { SpaceManager, SpaceTransitionControls } from '../SpaceManager';
 import type { Occupancy, Visitor } from '../occupancy';
 import { AUTO_DOOR_REACH, AUTO_DOOR_SIDE, easeDoor } from './Hotel';
 import { loadHotelInsideKit } from '../../art/models/hotelInsideKit';
@@ -992,6 +998,12 @@ interface PetBedEntry {
    */
   readonly uid: string | null;
   /**
+   * The other child's pet that is in it, or on its way: a child who is not
+   * player one sends her pets to whichever beds are free
+   * ({@link HotelInterior.sendHerPetsToBed}).
+   */
+  guest: { readonly parade: PetParadeLink; readonly uid: string } | null;
+  /**
    * This bed, in world metres, built once — see {@link PetBedSpot}.
    *
    * Once, and kept, because it is also this bed's **identity**: a pet owns at
@@ -1256,7 +1268,6 @@ export class HotelInterior {
   }
   /** The guests, handed to `NpcSystem` — see {@link residents}. */
   private readonly guests: readonly ResidentSpec[];
-  private seatedAt: string | null = null;
   /** The person behind the desk, who does the talking. See {@link checkIn}. */
   private receptionDesk: Object3D | null = null;
   private receptionist: KeeperHandle | null = null;
@@ -1313,28 +1324,33 @@ export class HotelInterior {
 
   // -------------------------------------------------- the camera moments
   /**
-   * The one camera mechanism the hotel has — see `hotel/cinematic.ts`. Three
-   * features drive it and none of them owns it.
+   * **Each child's own stay** (`stay.ts`), by her `Visitor.index`: her seat
+   * at breakfast, her nap, her camera moment (`hotel/cinematic.ts`: her
+   * cereal, a painting, a window), her lift. Player one's is made with the
+   * hotel; another child's the first time she does something in here.
    */
-  private readonly cine: HotelCinematic;
-  /** Her smooth edges, while the breakfast shot pushes in on her. */
-  private closeUp: CloseUp | null = null;
-  /** Set by `Game`; the seam that hands a camera to `Game.cameraOverride`. */
+  private readonly stays: Stay[] = [];
+  /** Player one's stay: what everything that names no child means. */
+  private get mine(): Stay {
+    return this.stays[0]!;
+  }
+  /** Every child in the park, once `World` has said (`Hotel.attachPlayers`): whose store, pets, controls and screen a stay's are. */
+  players: ParkPlayers | null = null;
+  /**
+   * Set by `Game`; the seam that hands a camera to `Game.cameraOverride`:
+   * player one's moment, with one player. With two, each child's moment has
+   * her own picture through her own screen (`ActorScreen.claimCamera`).
+   */
   onCinematic: ((camera: PerspectiveCamera | null) => void) | null = null;
   /**
    * Set by `Game`: she has just walked into her wardrobe — open her clothes
-   * (`Game.openWardrobe`). See {@link checkWardrobe}.
+   * (`Game.openWardrobe`). See {@link checkWardrobe}. Player one's.
    */
   onWardrobe: (() => void) | null = null;
-  /** Whether the override is currently ours, so the seam is told only on a change. */
-  private cineOn = false;
+  /** The same for a child who is not player one, who is handed over: nothing opens her clothes until something is set here. */
+  onWardrobeOf: ((by: Actor) => void) | null = null;
   /** The lounge's big telly and its sofa — `tv/SuiteTv.ts`. Built with the suite. */
   private suiteTv: SuiteTv | null = null;
-  /**
-   * Which of the three moments is running, because they end differently: a
-   * picture eases back, a window view fades back, and breakfast ends on its own.
-   */
-  private moment: 'food' | 'art' | 'window' | null = null;
   /** Every painted picture in the hotel, as something to walk up to and look at. */
   private readonly artworks: {
     readonly id: string;
@@ -1349,18 +1365,6 @@ export class HotelInterior {
     /** The picture on the wall — what its chip is a picture of. */
     readonly painting: Object3D;
   }[] = [];
-  /** Breakfast's own little scene: her bowl, the pet, and the pet's bowl. */
-  private feast: {
-    readonly pet: CreatureHandle;
-    readonly petBowl: Group;
-    readonly bowl: Group;
-    readonly fromX: number;
-    readonly fromZ: number;
-    readonly toX: number;
-    readonly toZ: number;
-    readonly facing: number;
-    t: number;
-  } | null = null;
   /** Seconds of "that door is not yours yet" left to run. See {@link refuseSuite}. */
   private refusing = 0;
   /**
@@ -1401,8 +1405,9 @@ export class HotelInterior {
    * input (a tap, a click, or the `jump` action) rather than from time
    * passing. See {@link nap}'s doc comment for the whole feature.
    */
-  private napping = false;
-  private nappingAt: Bed | null = null;
+  private get napping(): boolean {
+    return this.mine.napping;
+  }
   /**
    * How dimmed the hotel's own light rig is right now, 0 (wide awake) to 1
    * (fully settled into a nap) — {@link update} eases this toward
@@ -1518,7 +1523,92 @@ export class HotelInterior {
     this.guests = hotelResidents(this.hotelRoot, this.props.roomKeepOuts);
 
     // -------------------------------------------------- the camera moments
-    this.cine = new HotelCinematic(deps.camera);
+    this.stays.push(new Stay(0, new HotelCinematic(deps.camera), this.lift));
+  }
+
+  // ------------------------------------------------------ whose it is
+
+  /**
+   * The stay of the child `visitor` is, made the first time it is asked for.
+   * A child who is not player one has a lift and a camera moment of her own.
+   */
+  private stayOf(visitor: Visitor): Stay {
+    const had = this.stays[visitor.index];
+    if (had) return had;
+    const actor = this.players?.of(visitor.player) ?? null;
+    const lift = new HotelLift({
+      currentRoom: () => (visitor.inside ? this.roomOf(visitor.player) : null),
+      atLiftDoors: (player) => this.atLiftDoors(player),
+      travelTo: (room, arrived) => this.travelTo(room, arrived, visitor),
+      cancelWalk: () => visitor.controls.cancelWalk(),
+      player: () => visitor.player,
+    });
+    const stay = new Stay(visitor.index, new HotelCinematic(actor?.camera ?? this.deps.camera), lift);
+    this.stays[visitor.index] = stay;
+    return stay;
+  }
+
+  /** The stay of whoever a thing is done for: `by`'s, or player one's when nobody is named. */
+  private stayFor(by?: Actor | null): Stay {
+    const visitor = by ? this.occupancy.of(by.player) : null;
+    return visitor ? this.stayOf(visitor) : this.mine;
+  }
+
+  /** The child a stay is, as the hotel's doors know her. Null before anybody is attached. */
+  private visitorOf(stay: Stay): Visitor | null {
+    return this.occupancy.all[stay.index] ?? null;
+  }
+
+  /** Her body. */
+  private herOf(stay: Stay): Player | null {
+    return this.occupancy.all[stay.index]?.player ?? null;
+  }
+
+  /** Her, as the park knows her: her store, pets, controls and screen. Null for a check's stand-in. */
+  private actorOf(stay: Stay): Actor | null {
+    const her = this.herOf(stay);
+    return her && this.players ? this.players.of(her) : null;
+  }
+
+  /** Her own saved character. Player one's when the park has not said who she is. */
+  private storeOf(stay: Stay): CharacterStore {
+    return this.actorOf(stay)?.store ?? gameStore;
+  }
+
+  /** Her own save's flags: her key is hers. */
+  private flagsOf(stay: Stay): SaveFlags {
+    return stay.index === 0 ? saveFlags : flagsOf(this.storeOf(stay));
+  }
+
+  /** The pets that follow her: player one's line as `World` handed it over, another child's her own. */
+  private paradeOf(stay: Stay): PetParadeLink | null {
+    return stay.index === 0 ? this.petParade : (this.actorOf(stay)?.parade ?? null);
+  }
+
+  /** Her walk, camera and iris. */
+  private handsOf(stay: Stay): SpaceTransitionControls {
+    return this.visitorOf(stay)?.controls ?? this.controls;
+  }
+
+  /** Her controls this frame: the frame's own are player one's. */
+  private inputOf(stay: Stay, context: FrameContext): PlayerControls | null {
+    return stay.index === 0 ? context.input : (this.actorOf(stay)?.controls ?? null);
+  }
+
+  /** Whether any child has been given her key: the suite's lock is one wall, and comes down for the first. */
+  private anyoneHasKey(): boolean {
+    if (saveFlags.hasHotelKey()) return true;
+    const all = this.players?.all;
+    if (all) for (let i = 1; i < all.length; i += 1) if (flagsOf(all[i]!.store).hasHotelKey()) return true;
+    return false;
+  }
+
+  /** Whether `player` is in the strip of floor in front of her room's lift doors. */
+  private atLiftDoors(player: Player): boolean {
+    const room = this.roomOf(player);
+    if (!room) return false;
+    const lift = hotelDoorBands(room).find((band) => band.kind === 'lift');
+    return lift !== undefined && bandContains(lift, player.position.x, player.position.z);
   }
 
   get liftPanel(): LiftPanelSource {
@@ -1553,7 +1643,7 @@ export class HotelInterior {
 
   /** The cinematic camera's aspect, from `Game`'s resize handler. */
   resizeCinematic(width: number, height: number): void {
-    this.cine.resize(width, height);
+    this.mine.cine.resize(width, height);
     this.suiteTv?.resize(width, height);
   }
 
@@ -1665,14 +1755,42 @@ export class HotelInterior {
    * `cameraOverride` for one decision, and the one frame that matters (the
    * hand-back) would be indistinguishable from the fifty-nine that do not.
    */
-  private updateCinematic(dt: number): void {
-    const camera = this.cine.update(dt);
-    if (this.closeUp && this.player) this.closeUp.update(this.player.model.root);
+  private updateCinematic(stay: Stay, dt: number): void {
+    const camera = stay.cine.update(dt);
+    const her = this.herOf(stay);
+    if (stay.closeUp && her) stay.closeUp.update(her.model.root);
     const on = camera !== null;
-    if (on !== this.cineOn) {
-      this.cineOn = on;
-      this.onCinematic?.(camera);
+    if (on !== stay.cineOn) {
+      stay.cineOn = on;
+      this.showThrough(stay, camera);
     }
+    // In her own part of a shared screen the shot is as wide as her picture is, not as the window.
+    if (camera && stay.letGoCamera) {
+      const aspect = this.actorOf(stay)?.camera?.camera.aspect;
+      if (aspect !== undefined && camera.aspect !== aspect) {
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+      }
+    }
+  }
+
+  /**
+   * **Whose picture a moment's camera has.** With one player it is the
+   * screen's, through `Game`'s seam, as it always was. With two it is the
+   * picture of the child whose moment it is and nobody else's: her own
+   * screen's claim, let go when the shot ends.
+   */
+  private showThrough(stay: Stay, camera: PerspectiveCamera | null): void {
+    if (!camera) {
+      if (stay.letGoCamera) {
+        stay.letGoCamera();
+        stay.letGoCamera = null;
+      } else if (stay.index === 0) this.onCinematic?.(null);
+      return;
+    }
+    const screen = this.actorOf(stay)?.screen ?? null;
+    if (screen && this.players?.shared) stay.letGoCamera = screen.claimCamera({ camera });
+    else if (stay.index === 0) this.onCinematic?.(camera);
   }
 
   /**
@@ -1681,15 +1799,15 @@ export class HotelInterior {
    * Jim asked for *"any-press exit"*, and any press genuinely means any: a tap,
    * a click, a key, a controller button (`InputSystem.anyPress`, `pointerPress`).
    */
-  private dismissView(): void {
-    if (!this.cine.dismissible) return;
-    if (this.moment === 'window') {
+  private dismissView(stay: Stay): void {
+    if (!stay.cine.dismissible) return;
+    if (stay.moment === 'window') {
       // A window closes behind the same soft fade it opened behind, rather
       // than flying the camera back across four hundred metres of park.
-      this.controls.iris(() => this.cine.cancel());
+      this.handsOf(stay).iris(() => stay.cine.cancel());
       return;
     }
-    this.cine.dismiss();
+    stay.cine.dismiss();
   }
 
   /**
@@ -1722,7 +1840,7 @@ export class HotelInterior {
     // all. Answering the question that is actually being asked is cheaper and
     // truer than adding a second flag that has to be kept in step with this
     // one.
-    return this.inside && this.moment !== 'window';
+    return this.inside && this.mine.moment !== 'window';
   }
 
   /**
@@ -1739,6 +1857,30 @@ export class HotelInterior {
    */
   get isNapping(): boolean {
     return this.napping;
+  }
+
+  /** Whether `player`, either child, is asleep in one of the suite's beds. */
+  nappingOf(player: Player): boolean {
+    const visitor = this.occupancy.of(player);
+    return visitor !== null && this.stays[visitor.index]?.napping === true;
+  }
+
+  /**
+   * Whether `player`'s picture is of the park, from a window of the tower,
+   * while the hotel stays drawn for the other child: the window moment with
+   * two players. With one the hotel is hidden outright instead
+   * ({@link lookOutside}) and this is never true.
+   */
+  looksOut(player: Player): boolean {
+    const visitor = this.occupancy.of(player);
+    return visitor !== null && this.stays[visitor.index]?.out === true;
+  }
+
+  /** Whether any child's picture is of the park from a window: the park is drawn and lit for it. */
+  get anyoneLooksOut(): boolean {
+    const { stays } = this;
+    for (let i = 0; i < stays.length; i += 1) if (stays[i]?.out) return true;
+    return false;
   }
 
   /**
@@ -1861,12 +2003,20 @@ export class HotelInterior {
   // ---------------------------------------------------------------- zones
 
 
-  interactZones(): InteractZone[] {
+  /**
+   * What `by` can do in the room she is in (player one, when nobody is
+   * named). **Every zone here is every child's** (`everyone`): its chip is
+   * made for whoever asks, and pressed it acts on her, with her own stay, her
+   * own store and her own picture.
+   */
+  interactZones(by?: Actor): InteractZone[] {
     // Outside, the tower's own zone is `Hotel`'s.
-    if (!this.inside) return [];
+    const visitor = by ? this.occupancy.of(by.player) : this.occupancy.first;
+    if (!visitor?.inside) return [];
     const zones: InteractZone[] = [];
-    const room = this.currentRoom();
+    const room = this.roomOf(visitor.player);
     if (!room) return zones;
+    const stay = this.stayOf(visitor);
 
     if (room === LOBBY) {
       // Derived from RECEPTION_X/Z — the same numbers the desk itself is
@@ -1888,11 +2038,13 @@ export class HotelInterior {
         standZ: z + 2.4,
         outline: outlineOf(this.receptionDesk),
         verb: 'Check in',
-        actions: () =>
-          saveFlags.hasHotelKey()
-            ? pressAction('Say hello!', () => this.wave(), 'hand')
+        everyone: true,
+        // Her own key: the desk checks in each child once.
+        actions: (who) =>
+          this.flagsOf(this.stayFor(who)).hasHotelKey()
+            ? pressAction('Say hello!', (her) => this.wave(her), 'hand')
             // The receptionist who hands the key over (`ui/thingIcon.ts`) — the game draws no key.
-            : pressAction('Check in here!', () => this.checkIn(), 'key', livePicture('hotel:receptionist', this.receptionist?.root, FACE_ON_VIEW)),
+            : pressAction('Check in here!', (her) => this.checkIn(her), 'key', livePicture('hotel:receptionist', this.receptionist?.root, FACE_ON_VIEW)),
       });
     }
 
@@ -1907,7 +2059,7 @@ export class HotelInterior {
     // by touch; without it the chip blinks the star and says where the key
     // lives, which is the gentle refusal Jim asked for with a button on it.
     if (room === CORRIDOR) {
-      const hasKey = saveFlags.hasHotelKey();
+      const hasKey = this.flagsOf(stay).hasHotelKey();
       zones.push({
         id: 'hotel-yours-door',
         label: 'your door',
@@ -1920,10 +2072,11 @@ export class HotelInterior {
         standRadius: 2.6,
         outline: outlineOf(this.yoursDoor),
         verb: hasKey ? 'Go in' : 'Locked',
+        everyone: true,
         actions: () =>
           hasKey
             // Her door, star and plaque, as it stands (`ui/thingIcon.ts`).
-            ? pressAction('Go in — this is yours!', () => this.enterSuiteThroughDoor(), 'star', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW))
+            ? pressAction('Go in — this is yours!', (her) => this.enterSuiteThroughDoor(her), 'star', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW))
             : pressAction('Where is my key?', () => this.blinkYoursStar(), 'key', livePicture('hotel:yoursDoor', this.yoursDoor, FACE_ON_VIEW)),
       });
     }
@@ -1943,7 +2096,12 @@ export class HotelInterior {
         standRadius: 2.4,
         outline: outlineOf(art.painting),
         verb: 'Look',
-        actions: () => pressAction('See the painting', () => this.lookAtArt(art), 'frame', livePicture(`hotel:art:${art.id}`, art.painting, { yaw: 0, pitch: 0 })),
+        everyone: true,
+        // One child at a painting: she stands square in front of it. The other is not offered it meanwhile.
+        actions: (who) =>
+          this.lookedAtByOther(art, this.stayFor(who))
+            ? []
+            : pressAction('See the painting', (her) => this.lookAtArt(art, her), 'frame', livePicture(`hotel:art:${art.id}`, art.painting, { yaw: 0, pitch: 0 })),
       });
     }
 
@@ -2034,14 +2192,16 @@ export class HotelInterior {
         standZ: spot ? spot.z : side === 'north' ? z + stand : z,
         standRadius: 2.6,
         verb: 'Look out',
-        actions: () => pressAction('See the view', () => this.lookOutside(room), 'window'),
+        everyone: true,
+        actions: () => pressAction('See the view', (her) => this.lookOutside(room, her), 'window'),
       });
     }
 
     for (const chair of this.chairs) {
       if (chair.room !== room) continue;
-      // Somebody is already sitting there. See `seatGuests`.
-      if (chair.taken) continue;
+      // Somebody is already sitting there. See `seatGuests`. The other child
+      // counts: first come, first served, and a taken chair offers nothing.
+      if (chair.taken || this.satByOther(chair, stay)) continue;
       zones.push({
         id: `hotel-chair-${chair.id}`,
         label: 'breakfast chair',
@@ -2059,23 +2219,24 @@ export class HotelInterior {
         // including 'Hop down' and a child is stuck at the table forever.
         selectableWhileRiding: true,
         verb: 'Sit',
-        actions: () =>
-          this.seatedAt === chair.id
+        everyone: true,
+        actions: (who) =>
+          this.stayFor(who).seatedAt === chair.id
             ? [
                 ...BREAKFASTS.map((food) => ({
                   id: `eat-${food.kind}`,
                   label: food.label,
                   glyph: food.glyph,
                   thing: food.thing,
-                  run: () => this.eat(food.kind),
+                  run: (her?: Actor) => this.eat(food.kind, her),
                 })),
                 // "Leave breakfast", not "Hop down" (Jim, 7 August 2026): the
                 // chip has to say what leaving *this* is, because a child sat
                 // at a table reads "Hop down" as another thing to do at the
                 // table rather than as the way out of it.
-                { id: 'hop-down', label: 'Leave breakfast', run: () => this.standUp() },
+                { id: 'hop-down', label: 'Leave breakfast', run: (her?: Actor) => this.standUp(this.stayFor(her)) },
               ]
-            : pressAction('Have breakfast', () => this.sitAt(chair), 'seat', BREAKFASTS[0]?.thing),
+            : pressAction('Have breakfast', (her) => this.sitAt(chair, her), 'seat', BREAKFASTS[0]?.thing),
       });
     }
 
@@ -2103,6 +2264,8 @@ export class HotelInterior {
         standRadius: 2.2,
         outline: outlineOf(bathroom.pan),
         verb: 'Use',
+        // The pan is one child's at a time, and nothing is done to her: whoever presses, it flushes.
+        everyone: true,
         actions: () =>
           bathroom.routine.busy
             ? []
@@ -2110,6 +2273,7 @@ export class HotelInterior {
       });
     }
 
+    // The telly is still player one's to sit at (`SuiteTv`): its zone is not every child's.
     if (room === SUITE && this.suiteTv) zones.push(...this.suiteTv.zones());
 
     for (const bed of this.beds) {
@@ -2126,8 +2290,10 @@ export class HotelInterior {
         standRadius: 2.4,
         outline: outlineOf(bed.model),
         verb: 'Sleep',
-        actions: () =>
-          this.napping ? [] : pressAction('Have a sleep', () => this.nap(bed), 'zzz'),
+        everyone: true,
+        // A bed is one child's: the other is offered one of the other two.
+        actions: (who) =>
+          this.stayFor(who).napping || this.sleptInByOther(bed, this.stayFor(who)) ? [] : pressAction('Have a sleep', (her) => this.nap(bed, her), 'zzz'),
       });
     }
 
@@ -2153,9 +2319,13 @@ export class HotelInterior {
     }
     if (!this.overhangRegistered) return;
     const plan = LOBBY.mezzanine;
-    const player = context.playerPosition;
     let hidden = false;
-    if (plan && player && this.inside && this.currentRoom() === LOBBY) {
+    // Ghosted for whichever child it hides: the gallery is one thing, drawn once, so it fades for both pictures.
+    const visitors = this.occupancy.all;
+    for (let i = 0; plan && !hidden && i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      const player = i === 0 ? context.playerPosition : visitor.player.position;
+      if (!player || !visitor.inside || this.roomOf(visitor.player) !== LOBBY) continue;
       const localX = player.x - LOBBY.originX;
       const localZ = player.z - LOBBY.originZ;
       for (const fraction of OVERHANG_BODY_FRACTIONS) {
@@ -2182,7 +2352,7 @@ export class HotelInterior {
    * separate end-side one that has to agree with it.
    */
   private updateNapDim(dt: number): void {
-    const target = this.napping ? 1 : 0;
+    const target = this.everyoneHereSleeps() ? 1 : 0;
     const step = dt / NAP_FADE_SECONDS;
     this.napDim = target > this.napDim
       ? Math.min(target, this.napDim + step)
@@ -2205,9 +2375,8 @@ export class HotelInterior {
    * one-at-a-time drip.
    */
   private updateNapGlyphs(elapsed: number): void {
-    const active = this.napping;
     for (const sleeper of this.napGlyphSleepers) {
-      const anchor = active ? sleeper.anchor() : null;
+      const anchor = sleeper.anchor();
       for (const glyph of sleeper.glyphs) {
         if (!anchor) {
           glyph.mesh.visible = false;
@@ -2238,7 +2407,9 @@ export class HotelInterior {
     // The key turning in the lock. Before the player-null return, so a
     // headless world (check:hotel) can watch the door open too — and before
     // the drawn gate below, because it is the collision world's, not a picture.
-    if (this.suiteLockSolid && saveFlags.hasHotelKey()) {
+    // One wall for everybody: it comes down with the first key, and a child
+    // without hers is turned back by the door's words (`checkDoorways`).
+    if (this.suiteLockSolid && this.anyoneHasKey()) {
       this.physics.removeSolid(this.suiteLockSolid);
       this.suiteLockSolid = null;
     }
@@ -2258,15 +2429,19 @@ export class HotelInterior {
    */
   animate(context: FrameContext): void {
     const { dt, elapsed, input } = context;
-    if (input.anyPress || input.pointerPress) this.dismissView();
+    const { stays } = this;
+    // A press, by the child whose held shot it is, ends it: each with her own controls.
+    for (let i = 0; i < stays.length; i += 1) {
+      const stay = stays[i];
+      if (!stay?.cine.running) continue;
+      const pressed = this.inputOf(stay, context);
+      if (pressed && (pressed.anyPress || pressed.pointerPress)) this.dismissView(stay);
+    }
     // Her wardrobe's doors open for whichever child is nearest them, so they
     // never shut on the other one standing in it. With one child, hers.
     const nearWardrobe = this.nearestToWardrobe();
     if (nearWardrobe) this.wardrobeDoors?.update(dt, nearWardrobe.position);
-    if (this.petWardrobeErrands && this.player) {
-      const at = this.player.position;
-      this.petWardrobeErrands.update(dt, this.petParade, at.x, at.z, this.napping);
-    }
+    this.updatePetWardrobe(dt);
     // `this.spaces` is stepped by `Hotel`, which shares it with the front door.
     this.updateOverhangCutaway(context);
     // The nap's own light and sleep glyphs — run unconditionally, like every
@@ -2280,7 +2455,12 @@ export class HotelInterior {
     // {@link sendPetsToBed}.
     this.updateNapGlyphs(elapsed);
 
-    this.lift.update(dt);
+    for (let i = 0; i < stays.length; i += 1) {
+      const stay = stays[i];
+      if (!stay) continue;
+      stay.lift.update(dt);
+      if (i > 0) this.updateLiftButtons(stay, context);
+    }
     // After the lift, so the leaves answer to this frame's phase rather than
     // to last frame's — a door that lags the ride by a frame is a door you can
     // see close on the wrong side of the iris.
@@ -2323,7 +2503,7 @@ export class HotelInterior {
     // bathroom in the room she is actually in can be occupied; every other
     // floor's routine simply idles.
     for (const [bathroomRoom, bathroom] of this.bathrooms) {
-      const occupied = here === bathroomRoom && this.bathroomOccupied(bathroomRoom, bathroom);
+      const occupied = this.someoneIn(bathroomRoom) && this.bathroomOccupied(bathroomRoom, bathroom);
       bathroom.routine.update(dt, elapsed, occupied);
     }
 
@@ -2345,8 +2525,12 @@ export class HotelInterior {
       eating.pose(true);
     }
 
-    this.updateCinematic(dt);
-    this.updateFeast(dt, elapsed);
+    for (let i = 0; i < stays.length; i += 1) {
+      const stay = stays[i];
+      if (!stay) continue;
+      this.updateCinematic(stay, dt);
+      this.updateFeast(stay, dt, elapsed);
+    }
     this.updateSpeech(dt);
     if (this.speech) {
       // Her anchor was set once, in `dressLobby` — she never moves, so nothing
@@ -2361,7 +2545,7 @@ export class HotelInterior {
     if (this.refusing > 0) {
       this.refusing -= dt;
       const lit = this.refusing > 0 && Math.sin(elapsed * 11) > 0;
-      this.lightYoursStar(lit || saveFlags.hasHotelKey());
+      this.lightYoursStar(lit || this.anyoneHasKey());
     }
 
     // The check-in flash. Driven off `elapsed` rather than off the countdown
@@ -2380,7 +2564,7 @@ export class HotelInterior {
     // nap's return, so she walks about while player one sleeps.
     for (let i = 1; i < visitors.length; i += 1) this.updateDoorsOf(visitors[i]!);
 
-    if (this.napping && this.nappingAt) {
+    if (this.napping && this.mine.nappingAt) {
       // No timer here any more — see {@link wakeNap}'s own doc comment for
       // where the other two wake triggers (a tap, a click) live. `jump` is
       // read here rather than in `Player` because `Player.update` returns
@@ -2393,7 +2577,7 @@ export class HotelInterior {
 
     if (!this.spaces.isChanging && !player.riding) {
       this.checkDoorways(this.occupancy.first!);
-      this.checkWardrobe(player);
+      this.checkWardrobe(this.occupancy.first!);
     }
 
     // Nobody falls out of the world. Every doorway is a portal or a wall, but
@@ -2482,7 +2666,9 @@ export class HotelInterior {
       // triggered at the portal's own depth would sit beyond her reach, and
       // the door would be a mute invisible wall. Both depths are `layout.ts`'s
       // (`suite-door` and `suite-portal`), so nothing here re-derives one.
-      if (!saveFlags.hasHotelKey()) {
+      // Her own key: a child who has not checked in is turned back at the
+      // door her sister walks through.
+      if (!this.flagsOf(this.stayOf(visitor)).hasHotelKey()) {
         this.refuseSuite(visitor);
         return;
       }
@@ -2514,7 +2700,16 @@ export class HotelInterior {
       spaces.holdOff();
       return;
     }
-    if (!player.riding) this.checkDoorways(visitor);
+    // Asleep: her own jump wakes her (`Player` reads no jump while she is held), and her doors wait.
+    const stay = this.stays[visitor.index];
+    if (stay?.napping) {
+      if (this.actorOf(stay)?.controls?.justPressed('jump')) this.wake(stay);
+      return;
+    }
+    if (!player.riding) {
+      this.checkDoorways(visitor);
+      this.checkWardrobe(visitor);
+    }
     // After the door: one with no iris has already put her out on the doormat.
     if (visitor.inside && !spaces.isChanging && player.position.y < -2) {
       const room = this.roomOf(player) ?? LOBBY;
@@ -2553,10 +2748,21 @@ export class HotelInterior {
     return nearest ?? this.player;
   }
 
-  /** In her own room, walking into her wardrobe opens her clothes — see {@link walkedIntoWardrobe}. */
-  private checkWardrobe(player: Player): void {
-    if (!this.inside || this.currentRoom() !== SUITE || !this.onWardrobe) return;
-    if (walkedIntoWardrobe(player)) this.onWardrobe();
+  /**
+   * In her own room, walking into her wardrobe opens her clothes — see
+   * {@link walkedIntoWardrobe}. Player one's through `Game`'s seam as it
+   * always was; another child is handed to {@link onWardrobeOf}.
+   */
+  private checkWardrobe(visitor: Visitor): void {
+    const { player } = visitor;
+    if (!visitor.inside || this.roomOf(player) !== SUITE) return;
+    if (visitor.index === 0) {
+      if (this.onWardrobe && walkedIntoWardrobe(player)) this.onWardrobe();
+      return;
+    }
+    if (!this.onWardrobeOf || !walkedIntoWardrobe(player)) return;
+    const actor = this.players?.of(player);
+    if (actor) this.onWardrobeOf(actor);
   }
 
   /**
@@ -2564,8 +2770,8 @@ export class HotelInterior {
    * ({@link SUITE_WARDROBE_DRESSING_SPOT}), and how far in front of her the
    * camera may stand (`ui/DressUpScene.ts`). `null` unless she is in the suite.
    */
-  dressingSpot(): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number; readonly out: { readonly x: number; readonly z: number } } | null {
-    if (!this.player || !this.inside || this.currentRoom() !== SUITE) return null;
+  dressingSpot(player: Player | null = this.player): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number; readonly out: { readonly x: number; readonly z: number } } | null {
+    if (!player || !this.occupancy.of(player)?.inside || this.roomOf(player) !== SUITE) return null;
     const spot = SUITE_WARDROBE_DRESSING_SPOT;
     return {
       x: SUITE.originX + spot.x,
@@ -2624,15 +2830,79 @@ export class HotelInterior {
     const stand = SUITE_PET_WARDROBE_STAND;
     const [bedX, bedZ] = SUITE_BED_SPOTS[MIDDLE_BEDROOM_INDEX] ?? [0, 0];
     const room = clearFloorAround(SUITE, bedX, bedZ);
-    this.petWardrobeErrands = new PetWardrobeErrands(
-      { x: SUITE.originX + stand.x, y: 0, z: SUITE.originZ + stand.z, facing: stand.facing, routed: true, browse: true },
-      {
+    this.petWardrobeAt = {
+      place: { x: SUITE.originX + stand.x, y: 0, z: SUITE.originZ + stand.z, facing: stand.facing, routed: true, browse: true },
+      room: {
         minX: SUITE.originX + room.minX,
         maxX: SUITE.originX + room.maxX,
         minZ: SUITE.originZ + room.minZ,
         maxZ: SUITE.originZ + room.maxZ,
       },
-    );
+    };
+    this.petWardrobeErrands = new PetWardrobeErrands(this.petWardrobeAt.place, this.petWardrobeAt.room);
+  }
+
+  /** Where the pets stand to choose, and the floor they choose from: one cabinet, kept for each child's own errands. */
+  private petWardrobeAt: { readonly place: PetTablePlace; readonly room: { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number } } | null = null;
+
+  /**
+   * **Each child's pets take their turns at the pets' wardrobe**, out of her
+   * own line and into her own save. One cabinet and one pet at it: while a
+   * pet of one child's is choosing, the other child's wait their turn.
+   * Player one's errands are made with the suite; another child's the first
+   * frame she is in the hotel with pets of her own.
+   */
+  private updatePetWardrobe(dt: number): void {
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      let stay = this.stays[i];
+      if (i > 0 && !stay?.errands) {
+        const at = this.petWardrobeAt;
+        if (!at || !visitor.inside || !this.players?.of(visitor.player)?.parade) continue;
+        stay = this.stayOf(visitor);
+        stay.errands = new PetWardrobeErrands(at.place, at.room, this.storeOf(stay));
+      }
+      const errands = i === 0 ? this.petWardrobeErrands : stay?.errands;
+      if (!stay || !errands) continue;
+      const position = visitor.player.position;
+      // Held off, as for a nap, while she sleeps or another child's pet is at the cabinet.
+      errands.update(dt, this.paradeOf(stay), position.x, position.z, stay.napping || this.cabinetBusyFor(stay));
+    }
+  }
+
+  /** Whether a pet of a child other than `stay`'s is on its errand to the cabinet. */
+  private cabinetBusyFor(stay: Stay): boolean {
+    const { stays } = this;
+    for (let i = 0; i < stays.length; i += 1) {
+      const other = stays[i];
+      if (!other || other === stay) continue;
+      if ((i === 0 ? this.petWardrobeErrands : other.errands)?.busy) return true;
+    }
+    return false;
+  }
+
+  /**
+   * **The lift's buttons of a child who is not player one** (`ui/LiftChooser.ts`),
+   * in her own pane: made the first time her lift has something to show, and
+   * her use button is theirs for as long as they are up (calling the lift at
+   * its doors, choosing a floor in the car). Player one's panel is `Game`'s.
+   */
+  private updateLiftButtons(stay: Stay, context: FrameContext): void {
+    const actor = this.actorOf(stay);
+    const screen = actor?.screen;
+    if (!screen) return;
+    if (!stay.chooser) {
+      if (stay.lift.panelState() === null) return;
+      stay.chooser = new LiftChooser(screen.overlay(), stay.lift);
+    }
+    const { chooser } = stay;
+    chooser.update(actor.controls, context.dt);
+    if (chooser.showing && !stay.liftButton) stay.liftButton = screen.takeControls({ press: () => chooser.press() });
+    else if (!chooser.showing && stay.liftButton) {
+      stay.liftButton();
+      stay.liftButton = null;
+    }
   }
 
   /** The pets' errands to their wardrobe, for checks; `null` unless it is built. */
@@ -2680,8 +2950,8 @@ export class HotelInterior {
       LOBBY.originZ + LOBBY_FRONT_LANDING.z,
       LOBBY_FRONT_LANDING.facing,
     );
-    // The desk's welcome is player one's: checking in is hers.
-    if (visitor.index === 0 && !saveFlags.hasHotelKey()) {
+    // The desk's welcome is for a child who has not checked in: her own key.
+    if (!this.flagsOf(this.stayOf(visitor)).hasHotelKey()) {
       this.greet();
       // …and the receptionist calls out from the desk a few strides away, so
       // the first words and the room agree about where checking in happens
@@ -2819,16 +3089,19 @@ export class HotelInterior {
   }
 
   /** The lift's portal hop — same shape as a door, wrapped in its own iris. */
-  travelTo(room: HotelRoom, arrived: () => void): void {
+  travelTo(room: HotelRoom, arrived: () => void, visitor: Visitor | null = this.occupancy.first): void {
+    if (!visitor) return;
+    const { lift } = this.stayOf(visitor);
     // `hop`, not `changeTo` — no `isChanging` flag and no `cancelWalk`, which
     // is what this always did. See `SpaceManager.hop` for why the difference
-    // is preserved rather than tidied here.
-    this.spaces.hop(() => {
-      const player = this.player;
+    // is preserved rather than tidied here. Her own iris: the other child's
+    // picture is not closed by her ride.
+    visitor.spaces.hop(() => {
+      const { player } = visitor;
       // Only while the lift still has her: let off half way (`Player.letGo`,
       // from inside the car), she is wherever its own way off put her, and
       // neither her pose nor the play bounds are the lift's to move.
-      if (!player || !this.lift.holds(player)) return;
+      if (!player || !lift.holds(player)) return;
       if (player) {
         // Behind the closed iris, like every other space change — posing
         // her before it closed gave a visible cross-space camera whip
@@ -2947,9 +3220,10 @@ export class HotelInterior {
    * the star's own doc comment in `hotelAssets.ts` asks for exactly this
    * ("brighten its emissive when the suite unlocks").
    */
-  private checkIn(): void {
-    saveFlags.giveHotelKey();
-    this.player?.model.setExpression('happy');
+  private checkIn(by?: Actor): void {
+    const stay = this.stayFor(by);
+    this.flagsOf(stay).giveHotelKey();
+    this.herOf(stay)?.model.setExpression('happy');
     for (const keeper of this.keepers) keeper.setExpression('happy');
     // …and now she is *told* so, out loud. Jim, 7 August 2026: *"good
     // afternoon/morning, here is your key, enjoy your stay etc, maybe a bit
@@ -2994,7 +3268,7 @@ export class HotelInterior {
     if (!speech) return;
     // She only talks while somebody is in the lobby to hear her — walk out
     // mid-sentence and the bubble stops rather than following you upstairs.
-    if (this.currentRoom() !== LOBBY) {
+    if (this.players?.shared ? !this.someoneIn(LOBBY) : this.currentRoom() !== LOBBY) {
       this.speech = null;
       this.receptionBubble.setText(null);
       return;
@@ -3023,8 +3297,8 @@ export class HotelInterior {
     for (const keeper of this.keepers) keeper.setExpression('happy');
   }
 
-  private wave(): void {
-    this.player?.model.setExpression('happy');
+  private wave(by?: Actor): void {
+    this.herOf(this.stayFor(by))?.model.setExpression('happy');
     // A returning guest gets a shorter hello — the long one is the check-in,
     // and a hotel that reads you the whole welcome every time you walk past
     // the desk is a hotel you stop walking past.
@@ -3068,10 +3342,10 @@ export class HotelInterior {
    * trigger makes, offered as a button so the sign is selectable at all
    * (see the zone in {@link interactZones}).
    */
-  private enterSuiteThroughDoor(): void {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return;
-    this.spaces.changeTo(() => this.stepThroughDoor(SUITE, SUITE_DOOR_LANDING));
+  private enterSuiteThroughDoor(by?: Actor): void {
+    const visitor = this.visitorOf(this.stayFor(by));
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return;
+    visitor.spaces.changeTo(() => this.stepThroughDoor(SUITE, SUITE_DOOR_LANDING, visitor));
   }
 
   /**
@@ -3085,33 +3359,87 @@ export class HotelInterior {
     this.refusing = REFUSE_SECONDS;
   }
 
-  private sitAt(chair: Chair): void {
-    const player = this.player;
-    if (!player || player.riding) return;
-    player.beginRide(this.chairHolder);
+  private sitAt(chair: Chair, by?: Actor): void {
+    const stay = this.stayFor(by);
+    const player = this.herOf(stay);
+    // First come, first served: the other child may have sat down since the chip was drawn.
+    if (!player || player.riding || chair.taken || this.satByOther(chair, stay)) return;
+    player.beginRide(this.chairHolderOf(stay));
     player.setRidePose(chair.x, CHAIR_SEAT_Y, chair.z, chair.facing);
-    this.seatedAt = chair.id;
+    stay.seatedAt = chair.id;
+  }
+
+  /** Whether a child other than `stay`'s is sat in `chair`. */
+  private satByOther(chair: Chair, stay: Stay): boolean {
+    const { stays } = this;
+    for (let i = 0; i < stays.length; i += 1) {
+      const other = stays[i];
+      if (other && other !== stay && other.seatedAt === chair.id) return true;
+    }
+    return false;
+  }
+
+  /** Whether a child other than `stay`'s is asleep in `bed`. */
+  private sleptInByOther(bed: Bed, stay: Stay): boolean {
+    const { stays } = this;
+    for (let i = 0; i < stays.length; i += 1) {
+      const other = stays[i];
+      if (other && other !== stay && other.nappingAt === bed) return true;
+    }
+    return false;
+  }
+
+  /** Whether a child other than `stay`'s is stood looking at `art`. */
+  private lookedAtByOther(art: object, stay: Stay): boolean {
+    const { stays } = this;
+    for (let i = 0; i < stays.length; i += 1) {
+      const other = stays[i];
+      if (other && other !== stay && other.lookingAt === art) return true;
+    }
+    return false;
+  }
+
+  /**
+   * **The hotel's light dims for a nap only when nobody in it is awake**: a
+   * child asleep, and every child who is in the hotel asleep with her. One
+   * napping must not put the lights out on the other (the rig is the whole
+   * hotel's). With one player: while she naps.
+   */
+  private everyoneHereSleeps(): boolean {
+    const visitors = this.occupancy.all;
+    if (visitors.length === 0) return this.napping;
+    let asleep = false;
+    for (let i = 0; i < visitors.length; i += 1) {
+      if (this.stays[i]?.napping) asleep = true;
+      else if (visitors[i]!.inside) return false;
+    }
+    return asleep;
   }
 
   /**
    * Whoever sits at breakfast is held by this — and let go by getting up, the
-   * food shot cut short first so its camera does not outlive the meal.
+   * food shot cut short first so its camera does not outlive the meal. Each
+   * child's own: it lets go of her seat and nobody else's.
    */
-  private readonly chairHolder: RideHolder = {
-    holding: 'a breakfast chair',
-    letGo: () => {
-      if (this.moment === 'food') this.cine.cancel();
-      this.standUp();
-    },
-    // A chair, not a ride: her line stays out, as at every meal.
-    companion: 'not a ride',
-  };
+  private chairHolderOf(stay: Stay): RideHolder {
+    return (stay.chairHolder ??= {
+      holding: 'a breakfast chair',
+      letGo: () => {
+        if (stay.moment === 'food') stay.cine.cancel();
+        this.standUp(stay);
+      },
+      // A chair, not a ride: her line stays out, as at every meal.
+      companion: 'not a ride',
+    });
+  }
 
   /**
    * A nap is let go by waking up — the same wake a tap or a hop gives. Not a
    * ride: her pets go to their own beds (`sendPetsToBed`).
    */
-  private readonly bedHolder: RideHolder = { holding: 'a hotel bed', letGo: () => this.wakeNap(), companion: 'not a ride' };
+  private bedHolderOf(stay: Stay): RideHolder {
+    return (stay.bedHolder ??= { holding: 'a hotel bed', letGo: () => this.wake(stay), companion: 'not a ride' });
+  }
 
   /** A bowl on the table in front of a chair. */
   private layAt(chair: Chair, kind: BreakfastKind): Breakfast {
@@ -3121,12 +3449,12 @@ export class HotelInterior {
     return breakfast;
   }
 
-  private standUp(): void {
-    const player = this.player;
+  private standUp(stay: Stay = this.mine): void {
+    const player = this.herOf(stay);
     if (!player) return;
     player.eating.stop();
-    const chair = this.chairs.find((seat) => seat.id === this.seatedAt);
-    this.seatedAt = null;
+    const chair = this.chairs.find((seat) => seat.id === stay.seatedAt);
+    stay.seatedAt = null;
     // Up where she sat, on the floor — and nothing breakfast-specific about
     // where that leaves her. The seat is inside the chair and within her
     // table's reach, and on the lobby café's middle and wall-side chairs the
@@ -3140,10 +3468,10 @@ export class HotelInterior {
     // Breakfast is over: the bowls and the pet go with it. Hidden rather than
     // disposed — she may sit straight back down, and rebuilding a pet to eat a
     // second bowl of cereal is three models for one child changing her mind.
-    if (this.feast) {
-      this.feast.bowl.visible = false;
-      this.feast.pet.root.visible = false;
-      this.feast.petBowl.visible = false;
+    if (stay.feast) {
+      stay.feast.bowl.visible = false;
+      stay.feast.pet.root.visible = false;
+      stay.feast.petBowl.visible = false;
     }
   }
 
@@ -3163,17 +3491,18 @@ export class HotelInterior {
    * mouthful. The shot itself is `hotel/cinematic.ts`, the same mechanism the
    * pictures and the windows use.
    */
-  private eat(kind: BreakfastKind): void {
-    const player = this.player;
-    const chair = this.chairs.find((seat) => seat.id === this.seatedAt);
+  private eat(kind: BreakfastKind, by?: Actor): void {
+    const stay = this.stayFor(by);
+    const player = this.herOf(stay);
+    const chair = this.chairs.find((seat) => seat.id === stay.seatedAt);
     if (!player || !chair) {
-      this.player?.model.setExpression('happy');
+      player?.model.setExpression('happy');
       return;
     }
 
     // Rebuilt per cereal because which one she chose is the whole point of
     // choosing, and it empties with every spoonful.
-    this.feast?.bowl.removeFromParent();
+    stay.feast?.bowl.removeFromParent();
     const breakfast = this.layAt(chair, kind);
     const bowl = breakfast.root;
     player.eating.start(`breakfast.${kind}`, breakfast.eaten);
@@ -3183,16 +3512,16 @@ export class HotelInterior {
     const side = chair.facing + Math.PI / 2;
     const petX = chair.x + Math.sin(side) * 1.15;
     const petZ = chair.z + Math.cos(side) * 1.15;
-    const pet = this.feast?.pet ?? this.feastPet();
+    const pet = stay.feast?.pet ?? this.feastPet(stay);
     // In what it has on today: the same body comes to every breakfast.
-    const worn = this.feastDressed;
+    const worn = stay.feastDressed;
     if (worn) {
-      const outfit = outfitToDraw(gameStore.get().inventory.find((item) => item.uid === worn.uid)?.outfit);
+      const outfit = outfitToDraw(this.storeOf(stay).get().inventory.find((item) => item.uid === worn.uid)?.outfit);
       worn.clothes?.remove();
       worn.clothes = outfit ? wearOutfit(worn.fit, outfit) : null;
     }
-    const petBowl = this.feast?.petBowl ?? new Group();
-    if (!this.feast) {
+    const petBowl = stay.feast?.petBowl ?? new Group();
+    if (!stay.feast) {
       petBowl.add(createPetBowl(this.kit).root);
       this.hotelRoot.add(pet.root, petBowl);
     }
@@ -3202,7 +3531,7 @@ export class HotelInterior {
       petZ + Math.cos(chair.facing) * 0.5,
     );
 
-    this.feast = {
+    stay.feast = {
       pet,
       petBowl,
       bowl,
@@ -3217,12 +3546,12 @@ export class HotelInterior {
     pet.root.visible = true;
     petBowl.visible = true;
 
-    this.moment = 'food';
-    this.closeUp = new CloseUp();
-    this.cine.play(this.foodShotFor(chair), () => {
-      this.closeUp?.end();
-      this.closeUp = null;
-      this.moment = null;
+    stay.moment = 'food';
+    stay.closeUp = new CloseUp();
+    stay.cine.play(this.foodShotFor(chair), () => {
+      stay.closeUp?.end();
+      stay.closeUp = null;
+      stay.moment = null;
     });
   }
 
@@ -3327,8 +3656,8 @@ export class HotelInterior {
    * the ease is retuned to. It uses the pets' own `setWalkPhase`, which is the
    * same walk every pet in the park has.
    */
-  private updateFeast(dt: number, elapsed: number): void {
-    const feast = this.feast;
+  private updateFeast(stay: Stay, dt: number, elapsed: number): void {
+    const { feast } = stay;
     if (!feast) return;
     feast.t += dt;
 
@@ -3408,17 +3737,28 @@ export class HotelInterior {
    * **Runs until {@link wakeNap} ends it — no timer.** Jim, 24 Aug 2026:
    * *"make them stay in the bed until the player gets them out."*
    */
-  private nap(bed: Bed): void {
-    const player = this.player;
-    if (!player || player.riding) return;
-    player.beginRide(this.bedHolder);
+  private nap(bed: Bed, by?: Actor): void {
+    const stay = this.stayFor(by);
+    const player = this.herOf(stay);
+    // One child to a bed: first come, first served.
+    if (!player || player.riding || this.sleptInByOther(bed, stay)) return;
+    player.beginRide(this.bedHolderOf(stay));
     player.ridePosture = 'sleeping';
     player.sleeping = true;
     player.setRidePose(bed.x, BED_MATTRESS_TOP + NAP_LIE_HEIGHT, bed.z + NAP_FEET_Z, 0);
     bed.blanket.visible = true;
-    this.napping = true;
-    this.nappingAt = bed;
-    this.sendPetsToBed(bed.bedIndex);
+    stay.napping = true;
+    stay.nappingAt = bed;
+    if (stay.index === 0) {
+      this.sendPetsToBed(bed.bedIndex);
+      return;
+    }
+    // A child who is not player one: her own pets to the beds that are free,
+    // her own Zs, and her own use button to wake up with (player one's are a
+    // tap, a click or a hop, through `Game`).
+    this.sendHerPetsToBed(stay, bed.bedIndex);
+    this.giveNapGlyphs(stay);
+    stay.wakeButton = this.actorOf(stay)?.screen?.takeControls({ press: () => this.wake(stay) }) ?? null;
   }
 
   /**
@@ -3442,13 +3782,22 @@ export class HotelInterior {
    * — the same shape `dismissView` already uses for its own "any press"
    * exit, guarded on `cine.dismissible` rather than on this flag.
    */
-  wakeNap(): void {
-    const player = this.player;
-    if (!this.napping || !this.nappingAt || !player) return;
-    const bed = this.nappingAt;
-    this.napping = false;
+  wakeNap(player?: Player): void {
+    const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
+    const stay = visitor ? this.stays[visitor.index] : this.mine;
+    if (stay) this.wake(stay);
+  }
+
+  /** Ends `stay`'s nap: her, and the pets that went to bed with her. Nobody else's. */
+  private wake(stay: Stay): void {
+    const player = this.herOf(stay);
+    if (!stay.napping || !stay.nappingAt || !player) return;
+    const bed = stay.nappingAt;
+    stay.napping = false;
     bed.blanket.visible = false;
-    this.nappingAt = null;
+    stay.nappingAt = null;
+    stay.wakeButton?.();
+    stay.wakeButton = null;
     // `endRide` stands the model back up itself and opens her eyes again (it
     // clears `sleeping`); the group was never pitched (see `nap` — the
     // posture owns the recline). Up on the mattress where her feet were, the
@@ -3459,7 +3808,8 @@ export class HotelInterior {
     // The pets get up together too, and go back to being out and about
     // rather than standing in bed — the other half of `nap`'s issue #275
     // hookup, and of 21 Aug's bug 1. See `standPetsDown`.
-    this.standPetsDown();
+    if (stay.index === 0) this.standPetsDown();
+    else this.standHerPetsDown(stay);
   }
 
   // ------------------------------------------------------------- queries
@@ -3743,14 +4093,22 @@ export class HotelInterior {
    * be standing in, and only the lift knows which that is.
    */
   private updateDoors(dt: number): void {
-    const active = this.lift.activeRoom();
-    const openness = this.lift.doorOpenness();
+    // Each alcove's doors are as open as the widest lift at it, and its dial
+    // reads that lift's storey: each child has a lift of her own (a portal
+    // lift has no car), and with one child this is her lift's, as it was.
+    const { stays } = this;
     for (const alcove of this.alcoves) {
-      alcove.alcove.setOpen(alcove.room === active ? openness : 0);
-      // Every dial in the hotel reads the same storey, because every alcove is
-      // the same lift. The needle sweeps rather than snaps — `indicatedStorey`
-      // is already eased for the indicator's own count.
-      alcove.alcove.setStorey(this.lift.indicatedStorey());
+      let open = 0;
+      let showing: HotelLift = this.lift;
+      for (let i = 0; i < stays.length; i += 1) {
+        const lift = stays[i]?.lift;
+        if (!lift || lift.activeRoom() !== alcove.room) continue;
+        const openness = lift.doorOpenness();
+        if (i === 0 || openness > open) showing = lift;
+        open = Math.max(open, openness);
+      }
+      alcove.alcove.setOpen(open);
+      alcove.alcove.setStorey(showing.indicatedStorey());
     }
 
     const player = this.player;
@@ -5276,6 +5634,7 @@ export class HotelInterior {
       z,
       bedIndex,
       uid,
+      guest: null,
       spot: {
         runUpX: SUITE.originX + x,
         runUpY: 0,
@@ -5388,8 +5747,44 @@ export class HotelInterior {
    */
   private sendPetsToBed(bedIndex: number): void {
     for (const { uid, spot } of this.petBedsForNapIn(bedIndex)) {
+      // Not into a bed the other child's pet is already in: first come, first served.
+      if (this.petBedRoster.some((bed) => bed.spot === spot && bed.guest !== null)) continue;
       this.petParade?.sendPetToBed(uid, spot);
     }
+  }
+
+  /**
+   * **The pets of a child who is not player one go to bed with her**, in the
+   * beds that are free: the little beds were made one for each of player
+   * one's pets, in each bedroom, and hers take the ones in the bedroom she is
+   * asleep in that nobody is in or on the way to, then the middle bedroom's.
+   * A pet with no bed left stays up, out in her line.
+   */
+  private sendHerPetsToBed(stay: Stay, bedIndex: number): void {
+    const parade = this.paradeOf(stay);
+    if (!parade) return;
+    const free = (bed: PetBedEntry): boolean =>
+      bed.guest === null && (bed.uid === null || this.petParade == null || this.petParade.petBedPhase(bed.uid, bed.spot) === null);
+    const beds = [
+      ...this.petBedRoster.filter((bed) => bed.bedIndex === bedIndex),
+      ...(bedIndex === MIDDLE_BEDROOM_INDEX ? [] : this.petBedRoster.filter((bed) => bed.bedIndex === MIDDLE_BEDROOM_INDEX)),
+    ];
+    for (const pet of parade.petsInLine()) {
+      const bed = beds.find(free);
+      if (!bed) return;
+      if (!parade.sendPetToBed(pet.uid, bed.spot)) continue;
+      bed.guest = { parade, uid: pet.uid };
+      stay.abed.push({ uid: pet.uid, spot: bed.spot, parade });
+    }
+  }
+
+  /** Her pets up again, and their beds free. */
+  private standHerPetsDown(stay: Stay): void {
+    for (const { uid, spot, parade } of stay.abed) {
+      parade.wakePetFromBed(uid);
+      for (const bed of this.petBedRoster) if (bed.spot === spot) bed.guest = null;
+    }
+    stay.abed.length = 0;
   }
 
   /**
@@ -5461,6 +5856,7 @@ export class HotelInterior {
    *  "Z" glyph and `check:hotel` both ask, answered by the one system that
    *  owns that pet's body rather than by a second clock in this file. */
   private petIsAsleep(bed: PetBedEntry): boolean {
+    if (bed.guest) return bed.guest.parade.petBedPhase(bed.guest.uid, bed.spot) === 'asleep';
     return bed.uid !== null && this.petParade?.petBedPhase(bed.uid, bed.spot) === 'asleep';
   }
 
@@ -5483,30 +5879,8 @@ export class HotelInterior {
    * last, on purpose" note about {@link guests} already warns about.
    */
   private buildNapGlyphs(): void {
-    const playerAnchor = (): { x: number; y: number; z: number } | null => {
-      const player = this.player;
-      if (!player) return null;
-      // `nap()` pins her position to her *feet* — the foot of the bed,
-      // `setRidePose`'s own `NAP_FEET_Z` — and the sleeping posture swings her
-      // whole body back from there along −Z (see `applySleepingRidePose`'s doc
-      // comment). Anchoring straight on `player.position` therefore floats the
-      // glyphs up from her middle, not her head — Jim, 24 Aug 2026: *"make the
-      // z coming from the player come from their heads not their middle."*
-      // `headHeight` is the same feet-to-head distance `NAP_FEET_Z`'s own doc
-      // comment already derives the pillow position from (measured, not
-      // retyped), so walking the anchor back by it lands on her actual head.
-      // `NAP_Z_FOREHEAD_UP`/`NAP_Z_FOREHEAD_LESS_BACK` then refine that
-      // mid-head point out to her forehead specifically — see their own doc
-      // comment for why lying flat turns "forward on her face" into "up in
-      // world space".
-      return {
-        x: player.position.x,
-        y: player.position.y + NAP_Z_PLAYER_Y + NAP_Z_FOREHEAD_UP,
-        z: player.position.z - player.model.headHeight + NAP_Z_FOREHEAD_LESS_BACK,
-      };
-    };
     this.napGlyphSleepers.push({
-      anchor: playerAnchor,
+      anchor: () => this.sleeperAnchor(this.mine),
       glyphs: this.makeNapGlyphSet(0x50a1, 'hotel.napGlyph.player'),
     });
 
@@ -5520,7 +5894,7 @@ export class HotelInterior {
         // settled — a "Z" over an empty bed, or over a pet still on its way
         // there, is the *look* of the bug the walk exists to fix. Asked of the
         // parade, which owns that pet, rather than of a clock in this file.
-        anchor: () => (this.petIsAsleep(bed) ? { x: worldX, y, z: worldZ } : null),
+        anchor: () => (this.someoneNaps() && this.petIsAsleep(bed) ? { x: worldX, y, z: worldZ } : null),
         glyphs: this.makeNapGlyphSet(0x50b1 + index, 'hotel.napGlyph.pet'),
       });
     });
@@ -5539,6 +5913,36 @@ export class HotelInterior {
    * rather than guessing by proximity, which a pet bed standing near her own
    * bed could easily fool.
    */
+  /** Where `stay`'s child's Zs rise from: over her forehead, while she sleeps. */
+  private sleeperAnchor(stay: Stay): { x: number; y: number; z: number } | null {
+    const player = stay.napping ? this.herOf(stay) : null;
+    if (!player) return null;
+    // `nap()` pins her position to her *feet* (the foot of the bed) and the
+    // sleeping posture swings her whole body back from there along -Z, so the
+    // anchor is walked back by her own feet-to-head distance to land on her
+    // head (Jim, 24 Aug 2026: *"make the z coming from the player come from
+    // their heads not their middle"*), then out to her forehead.
+    return {
+      x: player.position.x,
+      y: player.position.y + NAP_Z_PLAYER_Y + NAP_Z_FOREHEAD_UP,
+      z: player.position.z - player.model.headHeight + NAP_Z_FOREHEAD_LESS_BACK,
+    };
+  }
+
+  /** Whether any child is asleep in here. */
+  private someoneNaps(): boolean {
+    const { stays } = this;
+    for (let i = 0; i < stays.length; i += 1) if (stays[i]?.napping) return true;
+    return false;
+  }
+
+  /** A second child's own Zs, made the first time she sleeps: player one's are made with the hotel. */
+  private giveNapGlyphs(stay: Stay): void {
+    if (stay.glyphs) return;
+    stay.glyphs = this.makeNapGlyphSet(0x50a1 + stay.index * 97, 'hotel.napGlyph.player');
+    this.napGlyphSleepers.push({ anchor: () => this.sleeperAnchor(stay), glyphs: stay.glyphs });
+  }
+
   private makeNapGlyphSet(
     seed: number,
     name: string,
@@ -5598,24 +6002,22 @@ export class HotelInterior {
    * for RiPika — so the feast now asks the item, and the item answers with
    * whatever walks.
    */
-  private feastPet(): CreatureHandle {
-    for (const item of gameStore.get().inventory) {
+  private feastPet(stay: Stay): CreatureHandle {
+    const store = this.storeOf(stay);
+    for (const item of store.get().inventory) {
       if (item.kind !== 'pet' || !item.following) continue;
       const handle = shopItem(item.id)?.model();
       if (handle && hasWalk(handle)) {
         const fit = measurePetFit(item.id, handle);
-        this.feastDressed = fit && { uid: item.uid, fit, clothes: null };
+        stay.feastDressed = fit && { uid: item.uid, fit, clothes: null };
         return handle;
       }
     }
-    return createPet(this.paradePetKind());
+    return createPet(this.paradePetKind(store));
   }
 
-  /** The breakfast pet's clothes: whose choice they are, where they go on it, and what is on. */
-  private feastDressed: { readonly uid: string; readonly fit: PetFit; clothes: WornOutfit | null } | null = null;
-
-  private paradePetKind(): PetKind {
-    for (const item of gameStore.get().inventory) {
+  private paradePetKind(store: CharacterStore): PetKind {
+    for (const item of store.get().inventory) {
       if (item.kind !== 'pet' || !item.following) continue;
       const species = item.id.slice(item.id.lastIndexOf('.') + 1);
       const kind = PET_KINDS.find((known) => known === species);
@@ -5872,16 +6274,21 @@ export class HotelInterior {
    * checks that first.
    */
   private bathroomOccupied(room: HotelRoom, bathroom: Bathroom): boolean {
-    const player = this.player;
-    if (!player || !this.inside) return false;
-    const x = player.position.x - room.originX;
-    const z = player.position.z - room.originZ;
-    return (
-      x >= bathroom.rect.minX - TOILET_APPROACH &&
-      x <= bathroom.rect.maxX + TOILET_APPROACH &&
-      z >= bathroom.rect.minZ - TOILET_APPROACH &&
-      z <= bathroom.rect.maxZ + TOILET_APPROACH
-    );
+    // Either child: the roof closes over whoever is in there.
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      if (!visitor.inside || this.roomsNow[i] !== room) continue;
+      const x = visitor.player.position.x - room.originX;
+      const z = visitor.player.position.z - room.originZ;
+      if (
+        x >= bathroom.rect.minX - TOILET_APPROACH &&
+        x <= bathroom.rect.maxX + TOILET_APPROACH &&
+        z >= bathroom.rect.minZ - TOILET_APPROACH &&
+        z <= bathroom.rect.maxZ + TOILET_APPROACH
+      ) return true;
+    }
+    return false;
   }
 
   /**
@@ -6238,13 +6645,14 @@ export class HotelInterior {
    * {@link ART_VIEW_DISTANCE} for the distance/lens pair), hold until she
    * presses something.
    */
-  private lookAtArt(art: (typeof this.artworks)[number]): void {
-    const player = this.player;
-    if (!player || player.riding) return;
-    this.controls.cancelWalk();
+  private lookAtArt(art: (typeof this.artworks)[number], by?: Actor): void {
+    const stay = this.stayFor(by);
+    const player = this.herOf(stay);
+    if (!player || player.riding || this.lookedAtByOther(art, stay)) return;
+    this.handsOf(stay).cancelWalk();
     // A picture is let go by cutting the shot short: `cancel` runs the undo
     // below, which is where she gets off.
-    player.beginRide({ holding: 'a painting', letGo: () => this.cine.cancel(), companion: 'not a ride' });
+    player.beginRide({ holding: 'a painting', letGo: () => stay.cine.cancel(), companion: 'not a ride' });
     const stand: RideExit = {
       x: art.x + art.normalX * 1.9,
       y: 0,
@@ -6252,15 +6660,17 @@ export class HotelInterior {
       facing: Math.atan2(-art.normalX, -art.normalZ),
     };
     player.setRidePose(stand.x, stand.y, stand.z, stand.facing ?? 0);
-    this.moment = 'art';
+    stay.moment = 'art';
+    stay.lookingAt = art;
     // The camera is her eyes for this moment, so the body steps out of the
     // frame entirely. The lens ends 0.3 m in front of where her face is
     // posed — inside the hair shell, a screenful of colour bands (QA, on
     // all three paintings tested) — and no offset that keeps the canvas
     // square-on can also miss a head posed on the canvas's own normal.
     player.group.visible = false;
-    this.cine.play(this.artShotFor(art), () => {
-      this.moment = null;
+    stay.cine.play(this.artShotFor(art), () => {
+      stay.moment = null;
+      stay.lookingAt = null;
       player.group.visible = true;
       player.endRide(stand);
     });
@@ -6293,12 +6703,24 @@ export class HotelInterior {
    *   shot ever reaches the fog at all. The ferris wheel's `setSpaceFactor`
    *   would have brought the stars out over an afternoon.
    */
-  private lookOutside(room: HotelRoom): void {
-    const player = this.player;
+  private lookOutside(room: HotelRoom, by?: Actor): void {
+    const stay = this.stayFor(by);
+    const player = this.herOf(stay);
     if (!player || player.riding) return;
     const eye = this.windowVantage(room);
+    const hands = this.handsOf(stay);
+    // **With two players the look is in her own picture**: the hotel stays
+    // drawn for the other child, and her picture alone is the park's
+    // (`looksOut`, which `worldScope.pictureSpace` and `Hotel.showsParkOnTv`
+    // ask). With one, the hotel is hidden outright, as it always was.
+    const own = this.players?.shared === true && this.actorOf(stay)?.screen != null;
+    const over = (): void => {
+      stay.moment = null;
+      stay.out = false;
+      this.hotelRoot.visible = this.occupancy.any;
+    };
 
-    this.controls.cancelWalk();
+    hands.cancelWalk();
     // She stays where she stood to look, and gets off there.
     const stood: RideExit = {
       x: player.position.x,
@@ -6314,27 +6736,28 @@ export class HotelInterior {
         // Mid-shot, `cancel` runs the undo below. Before the iris has reached
         // its middle there is no shot yet: get her off now, and the midpoint
         // sees she is no longer this window's and starts nothing.
-        if (this.cine.running) {
-          this.cine.cancel();
+        if (stay.cine.running) {
+          stay.cine.cancel();
           return;
         }
-        this.moment = null;
-        this.hotelRoot.visible = this.occupancy.any;
+        over();
         player.endRide(stood);
       },
     };
     player.beginRide(holder);
-    this.moment = 'window';
+    stay.moment = 'window';
 
     // Behind the soft fade, both ways — the camera is jumping four hundred
     // metres and an ease would be a flight over the void between the spaces.
-    this.controls.iris(() => {
+    hands.iris(() => {
       if (player.rideHolder !== holder) return;
-      // **A plain false, whoever else is in**: the shot is the whole screen's,
-      // and the hotel's insides must not hang in it. The other child is unseen
-      // for its length, and her doors wait with everything else in here.
-      this.hotelRoot.visible = false;
-      this.cine.play(
+      // **With one player, a plain false**: the shot is the whole screen's,
+      // and the hotel's insides must not hang in it. With two, each picture
+      // draws its own child's space and hers is the park's for the look: the
+      // hotel stays drawn and alive for the other child.
+      if (own) stay.out = true;
+      else this.hotelRoot.visible = false;
+      stay.cine.play(
         {
           from: eye,
           to: eye,
@@ -6347,8 +6770,7 @@ export class HotelInterior {
           fov: 46,
         },
         () => {
-          this.moment = null;
-          this.hotelRoot.visible = this.occupancy.any;
+          over();
           player.endRide(stood);
         },
       );

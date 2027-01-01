@@ -1,5 +1,6 @@
 import { chooseOutfit, petBodyShape } from '../../art/models/petClothes';
 import { gameStore } from '../../state';
+import type { CharacterStore } from '../../state/store';
 import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 import type { ClearRect } from './layout';
 
@@ -69,9 +70,13 @@ export class PetWardrobeErrands {
    * `place` is where a pet stands to choose, in world metres; `room` is her
    * bedroom's floor, in world metres too — pets only go while she is in it.
    */
-  constructor(place: PetTablePlace, room: ClearRect) {
+  /** Whose pets these are: what each chooses is written into her own save. */
+  private readonly store: CharacterStore;
+
+  constructor(place: PetTablePlace, room: ClearRect, store: CharacterStore = gameStore) {
     this.place = place;
     this.room = room;
+    this.store = store;
   }
 
   /** The pet on its way there or choosing, if any — for the deep link and checks. */
@@ -108,9 +113,9 @@ export class PetWardrobeErrands {
       }
       if (errand.phase === 'browsing' && errand.seconds >= BROWSE_SECONDS) {
         const shape = petBodyShape(errand.itemId);
-        const item = gameStore.get().inventory.find((entry) => entry.uid === errand.uid);
+        const item = this.store.get().inventory.find((entry) => entry.uid === errand.uid);
         if (shape && item) {
-          gameStore.setPetOutfit(errand.uid, chooseOutfit(item.id, item.outfit));
+          this.store.setPetOutfit(errand.uid, chooseOutfit(item.id, item.outfit));
           this.chosen += 1;
         }
         errand.phase = 'admiring';
@@ -154,7 +159,7 @@ export class PetWardrobeErrands {
   }
 
   private isBare(uid: string): boolean {
-    return !gameStore.get().inventory.find((item) => item.uid === uid)?.outfit;
+    return !this.store.get().inventory.find((item) => item.uid === uid)?.outfit;
   }
 
   /** Is any pet with her still to choose its first clothes? */

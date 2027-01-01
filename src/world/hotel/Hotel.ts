@@ -19,6 +19,7 @@ import type { ManagedLabel } from '../../ui/LabelManager';
 import type { ResidentSpec } from '../../entities/npc';
 import { placedEntry } from '../parkLayout';
 import type { InteractZone } from '../interact';
+import type { Actor, ParkPlayers } from '../players';
 import { DOOR_HALF, hotelDoorBands, roomFor, type HotelRoom } from './layout';
 import { bandContains, bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { HotelLift } from './HotelLift';
@@ -169,6 +170,10 @@ export class Hotel implements GameSystem, VisitorHost {
   private cinematicSeam: ((camera: PerspectiveCamera | null) => void) | null = null;
   /** {@link onWardrobe}, held for an interior not built yet. */
   private wardrobeSeam: (() => void) | null = null;
+  /** {@link onWardrobeOf}, held for an interior not built yet. */
+  private wardrobeOfSeam: ((by: Actor) => void) | null = null;
+  /** Every child in the park (`attachPlayers`), held for an interior not built yet. */
+  private players: ParkPlayers | null = null;
   /** {@link onTvWatch}, held for an interior not built yet. */
   private tvSeam: ((watch: TvWatch | null) => void) | null = null;
   /** {@link tvParkView}, held for an interior not built yet. */
@@ -343,7 +348,9 @@ export class Hotel implements GameSystem, VisitorHost {
     );
     this.interior = interior;
     if (this.player) interior.attachPlayer(this.player);
+    interior.players = this.players;
     interior.petParade = this.parade;
+    interior.onWardrobeOf = this.wardrobeOfSeam;
     interior.onCinematic = this.cinematicSeam;
     interior.onWardrobe = this.wardrobeSeam;
     interior.onTvWatch = this.tvSeam;
@@ -564,6 +571,20 @@ export class Hotel implements GameSystem, VisitorHost {
     if (this.interior) this.interior.onWardrobe = seam;
   }
 
+  /**
+   * **A child who is not player one has walked into her wardrobe**, and is
+   * handed over: what opens her clothes in her own pane sets this. Nothing
+   * does yet, so her walk into the wardrobe is a walk into a wardrobe.
+   */
+  get onWardrobeOf(): ((by: Actor) => void) | null {
+    return this.wardrobeOfSeam;
+  }
+
+  set onWardrobeOf(seam: ((by: Actor) => void) | null) {
+    this.wardrobeOfSeam = seam;
+    if (this.interior) this.interior.onWardrobeOf = seam;
+  }
+
   /** Set by `Game`: she has sat down to watch the suite's telly, or got up — `SuiteTv.onWatch`. */
   get onTvWatch(): ((watch: TvWatch | null) => void) | null {
     return this.tvSeam;
@@ -579,9 +600,28 @@ export class Hotel implements GameSystem, VisitorHost {
     return this.interior?.watchingTv ?? false;
   }
 
-  /** True while the telly wants the park in the scene (the park tour) — `World.update` keeps it there. */
+  /**
+   * True while the hotel wants the park in the scene — `World.update` keeps it
+   * there: the telly's park tour, and a child's look out of a window in her
+   * own picture while the other child is in a room ({@link looksOut}).
+   */
   get showsParkOnTv(): boolean {
-    return this.interior?.showsParkOnTv ?? false;
+    const { interior } = this;
+    return interior !== null && (interior.showsParkOnTv || interior.anyoneLooksOut);
+  }
+
+  /**
+   * Whether `player`'s picture is of the park from a window of the tower,
+   * with the hotel still drawn for the other child: what each picture draws
+   * asks (`game/views/worldScope.ts`). Never true with one player.
+   */
+  looksOut(player: Player): boolean {
+    return this.interior?.looksOut(player) ?? false;
+  }
+
+  /** Whether `player`, either child, is asleep in one of the suite's beds. Her own night sky, and what her press wakes. */
+  nappingOf(player: Player): boolean {
+    return this.interior?.nappingOf(player) ?? false;
   }
 
   /** Set by `Game`: the real park, drawn through a camera, for the park tour. */
@@ -639,11 +679,17 @@ export class Hotel implements GameSystem, VisitorHost {
     this.interior?.attachPlayer(player);
   }
 
+  /** Every child in the park (`PlayerHost`): whose store, flags, pets, controls and screen each child's stay in here is done with. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+    if (this.interior) this.interior.players = players;
+  }
+
   /**
    * **A child who is not player one** (`VisitorHost`), with her own doors: the
    * tower's front door, the lobby's way out, and the door between the top
-   * corridor and the suite, on her own change of space. The lift, and
-   * everything in the rooms with a chip, stay player one's.
+   * corridor and the suite, on her own change of space; a lift of her own,
+   * and everything in the rooms with a chip (`HotelInterior.interactZones`).
    */
   attachVisitor(player: Player, controls: SpaceTransitionControls): void {
     this.occupancy.add(player, controls);
@@ -686,8 +732,9 @@ export class Hotel implements GameSystem, VisitorHost {
     this.interior?.releasePlayer();
   }
 
-  wakeNap(): void {
-    this.interior?.wakeNap();
+  /** Ends `player`'s nap (player one's when nobody is named). Nobody else's. */
+  wakeNap(player?: Player): void {
+    this.interior?.wakeNap(player);
   }
 
   /**
@@ -732,8 +779,8 @@ export class Hotel implements GameSystem, VisitorHost {
   }
 
   /** Where she is dressed in her wardrobe, in the world — `HotelInterior.dressingSpot`. */
-  dressingSpot(): ReturnType<HotelInterior['dressingSpot']> {
-    return this.interior?.dressingSpot() ?? null;
+  dressingSpot(player?: Player): ReturnType<HotelInterior['dressingSpot']> {
+    return (player ? this.interior?.dressingSpot(player) : this.interior?.dressingSpot()) ?? null;
   }
 
   /**
@@ -825,12 +872,16 @@ export class Hotel implements GameSystem, VisitorHost {
       pickRadius: Math.max(TOWER_SHELL_RADIUS, entranceReach) + 1,
       standX: band.centreX,
       standZ: band.centreZ,
+      // Nothing to press: a place either child can be sent to.
+      everyone: true,
     };
   }
 
-  interactZones(): InteractZone[] {
-    if (!this.inside) return [this.exteriorEntranceZone()];
-    return this.interior?.interactZones() ?? [];
+  /** What `by` (player one, when nobody is named) can do at the hotel: out in the park its door, and in a room what that room has. */
+  interactZones(by?: Actor): InteractZone[] {
+    const visitor = by ? this.occupancy.of(by.player) : this.occupancy.first;
+    if (!(visitor ? visitor.inside : this.inside)) return [this.exteriorEntranceZone()];
+    return this.interior?.interactZones(by) ?? [];
   }
 
   // -------------------------------------------------------------- frame
