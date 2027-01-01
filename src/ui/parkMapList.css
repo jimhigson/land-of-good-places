@@ -3,7 +3,7 @@
 .parkmap-tab {
   appearance: none;
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -117,7 +117,7 @@
 
 .parkmap-row {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   position: relative;
   display: flex;
   align-items: center;

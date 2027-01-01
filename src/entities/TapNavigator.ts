@@ -207,6 +207,21 @@ const REPLAN_ATTEMPTS = 1;
 export const SHORTFALL_TOLERANCE = 1.6;
 
 /**
+ * Where a tap would send her ({@link TapNavigator.tapDestination}): on her feet
+ * to a place on a floor, or through the air to a place to fly to.
+ */
+export interface TapDestination {
+  kind: 'walk' | 'fly';
+  x: number;
+  y: number;
+  z: number;
+  /** Metres along the tap's ray to the floor it landed on; `Infinity` when it landed on none. */
+  reach: number;
+  /** It landed in an interior's way out, and she is walked on through it (`entities/doorwayTap.ts`). */
+  through: boolean;
+}
+
+/**
  * A destination further than this is almost certainly a mis-tap on the sky.
  * Exported for `check:tap-open-ground`, which skips a tap no walk would follow.
  */
@@ -470,12 +485,9 @@ export class TapNavigator implements GameSystem {
     this.abandonScripted();
 
     this.aimAt(point);
-    if (!this.pick(this.raycaster.ray, this.hit)) {
-      if (!this.aim) return false;
-      this.hit.copy(this.aim);
-    }
-    if (this.hit.distanceTo(this.player.position) > MAX_TARGET_DISTANCE) return false;
-    if (this.aim && this.climbLeft() > FLY_UP_FROM && this.aim.distanceTo(this.player.position) < FLY_NEAR) {
+    const to = this.tapTo;
+    if (!this.destinationWith(this.aim, this.aimTop, this.hit, to)) return false;
+    if (to.kind === 'fly' && this.aim) {
       const aim = this.aim;
       this.cancel();
       this.aim = aim;
@@ -491,12 +503,8 @@ export class TapNavigator implements GameSystem {
     // something selects it without walking anywhere (`Game`'s tap handler). So
     // by the time this runs, the tap is a place, and a place is walked to.
     this.near = null;
-    this.target.copy(this.hit);
-    // A tap in an interior's way out walks her on through it
-    // (`entities/doorwayTap.ts`): the trigger band, not the tapped floor, is
-    // where the walk has to end.
-    const through = this.throughDoorway?.(this.hit.x, this.hit.y, this.hit.z) ?? null;
-    if (through) this.target.set(through.x, this.hit.y, through.z);
+    // Through an interior's way out, if it landed in one: {@link destinationWith}.
+    this.target.set(to.x, to.y, to.z);
     const lift = this.byLift?.(this.target.x, this.target.y, this.target.z) ?? null;
     if (lift) this.target.set(lift.x, lift.y, lift.z);
 
@@ -513,6 +521,66 @@ export class TapNavigator implements GameSystem {
     this.marker.show(this.target.x, this.target.y, this.target.z, false, this.running);
     return true;
   }
+  private readonly tapTo: TapDestination = { kind: 'walk', x: 0, y: 0, z: 0, reach: Infinity, through: false };
+
+  /**
+   * **Where a tap at `point` would send her**, into `out`, and nothing else:
+   * she is sent nowhere and nothing she is doing is disturbed. False for a
+   * tap that would do nothing. {@link handleTap} decides with the same steps
+   * ({@link destinationWith}), so what this answers is what a tap does — but
+   * for two things a tap settles only as she sets off: a wheelchair's way
+   * round by a ride's lift, and the nearest place she can reach when her
+   * route is planned (`planRoute`).
+   */
+  tapDestination(point: ScreenPoint, out: TapDestination): boolean {
+    out.reach = Infinity;
+    out.through = false;
+    if (this.player.riding || this.handsOff) return false;
+    const aim = this.aimFor(point, false, this.askedAim, this.askedTop) ? this.askedAim : null;
+    return this.destinationWith(aim, this.askedTop, this.askedHit, out);
+  }
+  private readonly askedAim = new Vector3();
+  private readonly askedTop = new Vector3();
+  private readonly askedHit = new Vector3();
+
+  /**
+   * The one owner of where a tap goes, for {@link handleTap} and
+   * {@link tapDestination}: along the ray {@link aimFor} has just set, with
+   * `aim` the place to fly to it found, if any. The floor it lands on is left
+   * in `hit`.
+   */
+  private destinationWith(aim: Vector3 | null, aimTop: Vector3, hit: Vector3, out: TapDestination): boolean {
+    const { ray } = this.raycaster;
+    const found = this.pick(ray, hit);
+    out.reach = found ? ray.origin.distanceTo(hit) : Infinity;
+    out.through = false;
+    if (!found) {
+      if (!aim) return false;
+      hit.copy(aim);
+    }
+    if (hit.distanceTo(this.player.position) > MAX_TARGET_DISTANCE) return false;
+    if (aim && this.climbLeft(aimTop) > FLY_UP_FROM && aim.distanceTo(this.player.position) < FLY_NEAR) {
+      out.kind = 'fly';
+      out.x = aim.x;
+      out.y = aim.y;
+      out.z = aim.z;
+      return true;
+    }
+    out.kind = 'walk';
+    out.x = hit.x;
+    out.y = hit.y;
+    out.z = hit.z;
+    // A tap in an interior's way out walks her on through it
+    // (`entities/doorwayTap.ts`): the trigger band, not the tapped floor, is
+    // where the walk has to end.
+    const through = this.throughDoorway?.(hit.x, hit.y, hit.z) ?? null;
+    if (through) {
+      out.through = true;
+      out.x = through.x;
+      out.z = through.z;
+    }
+    return true;
+  }
 
   /**
    * Takes a place on the screen as where to fly to, should she take off
@@ -524,28 +592,37 @@ export class TapNavigator implements GameSystem {
 
   /** `level`: where the finger is at her own height — from her to it is the way it is from her on the screen — not the thing under it. */
   private aimWith(point: ScreenPoint, level: boolean): void {
-    this.ndc.set(point.ndcX, point.ndcY);
-    this.raycaster.setFromCamera(this.ndc, this.camera.camera);
     this.aim = null;
     this.aimWalks = false;
     this.aimWaits = false;
-    if (!this.player.canFlyHere || this.player.riding || this.handsOff) return;
+    if (!this.aimFor(point, level, this.aimPoint, this.aimTop)) return;
+    this.aim = this.aimPoint;
+    this.aimSpace = spaceAt(this.player.position.x, this.player.position.z);
+  }
+
+  /**
+   * {@link aimWith}'s answer into `at`, and what is under it into `top`,
+   * keeping nothing: false for nowhere to fly to. Sets {@link raycaster} to
+   * the ray through `point` either way.
+   */
+  private aimFor(point: ScreenPoint, level: boolean, at: Vector3, top: Vector3): boolean {
+    this.ndc.set(point.ndcX, point.ndcY);
+    this.raycaster.setFromCamera(this.ndc, this.camera.camera);
+    if (!this.player.canFlyHere || this.player.riding || this.handsOff) return false;
     const ray = this.raycaster.ray;
-    const at = this.aimPoint;
     const { x, y, z } = this.player.position;
     const found = pickWalkablePoint(ray, this.floors, this.visibleCeiling(), at);
-    if (found) this.aimTop.copy(at);
-    else this.aimTop.set(x, -Infinity, z);
+    if (found) top.copy(at);
+    else top.set(x, -Infinity, z);
     if (level || !found) {
       // Past the edge of everything: that way, level with the floor under her.
       const down = ((level ? y : this.player.feetSurfaceAt(at).y) - ray.origin.y) / ray.direction.y;
-      if (!(down > 0)) return;
+      if (!(down > 0)) return false;
       ray.at(down, at);
     }
-    if (Math.hypot(at.x - x, at.z - z) > MAX_TARGET_DISTANCE) return;
+    if (Math.hypot(at.x - x, at.z - z) > MAX_TARGET_DISTANCE) return false;
     if (!level) this.ontoRoof?.(at);
-    this.aim = at;
-    this.aimSpace = spaceAt(x, z);
+    return true;
   }
   private readonly aimPoint = new Vector3();
   /** Moves a tap on the edge of a roof in over it, to fly to (`roofCrossing.ts`). */
@@ -628,11 +705,11 @@ export class TapNavigator implements GameSystem {
   }
 
   /** How far over her feet what she aims at is, metres, along her own up; -Infinity for nothing there. */
-  private climbLeft(): number {
-    if (this.aimTop.y === -Infinity) return -Infinity;
+  private climbLeft(aimTop: Vector3 = this.aimTop): number {
+    if (aimTop.y === -Infinity) return -Infinity;
     const { position } = this.player;
     upFor(position.x, position.y, position.z, _up);
-    return _up.dot(_over.subVectors(this.aimTop, position));
+    return _up.dot(_over.subVectors(aimTop, position));
   }
 
   /** Holds the stick that way, world metres, `throttle` of the way over. */
@@ -788,6 +865,21 @@ export class TapNavigator implements GameSystem {
     if (!this.drawThisUpdate) return;
     this.marker.update(this.markerSeconds, elapsed, walking);
     this.markerSeconds = 0;
+  }
+
+  /** The floor a tap would land on at (x, z): the highest no more than a step over `y`, as {@link pick} finds floors. */
+  floorAt(x: number, z: number, y: number): number {
+    return this.floors(x, z, y);
+  }
+
+  /** Can she walk to (x, y, z) from where she stands, by her route map: what {@link pick} asks of a floor before a tap lands on it. */
+  canWalkTo(x: number, y: number, z: number): boolean {
+    return this.reachable(x, y, z);
+  }
+
+  /** Can a tap on the park move her at all: she is not on a ride, and the game is not walking her somewhere. */
+  get takesTaps(): boolean {
+    return !this.player.riding && !this.handsOff;
   }
 
   /** True while the character is walking somewhere it was told to, or about to ({@link navigateNear}). */

@@ -2,7 +2,7 @@ import { Box3, Group, Object3D, Quaternion, Raycaster, Vector2, Vector3 } from '
 import { PARADE_MEMBER_RADIUS } from '../../core/constants';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
-import type { TapPoint } from '../../core/input/PointerControls';
+import type { ScreenPoint, TapPoint } from '../../core/input/PointerControls';
 import type { BodyShape, Physics } from '../../physics/Physics';
 import { DEFAULT_RULES } from '../../physics/CharacterBody';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
@@ -1429,18 +1429,22 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * walk order to the same spot.
    */
   handleTap(point: TapPoint): boolean {
-    if (this.members.length === 0) return false;
+    const uid = this.memberAt(point);
+    if (uid === null) return false;
+    this.putInBackpack(uid);
+    return true;
+  }
+
+  /** Which of her line a tap at `point` would land on, by its `uid`, or null. Changes nothing. */
+  memberAt(point: ScreenPoint): string | null {
+    if (this.members.length === 0) return null;
 
     this.ndc.set(point.ndcX, point.ndcY);
     this.raycaster.setFromCamera(this.ndc, this.camera.camera);
     const hits = this.raycaster.intersectObject(this.group, true);
-    if (hits.length === 0) return false;
+    if (hits.length === 0) return null;
 
-    const member = this.memberOf(hits[0]!.object);
-    if (!member) return false;
-
-    this.putInBackpack(member.uid);
-    return true;
+    return this.memberOf(hits[0]!.object)?.uid ?? null;
   }
 
   /**

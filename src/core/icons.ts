@@ -571,6 +571,9 @@ export const drawingSvg = (drawing: string): string =>
   `<svg class="lgp-icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false" ` +
   `stroke="${INK}" stroke-width="${LINE}" stroke-linejoin="round" stroke-linecap="round">${drawing}</svg>`;
 
+/** One of the drawings as it is written, on the 24-unit grid, for a caller that frames it itself: a mouse cursor (`game/pointer/cursors.ts`). */
+export const iconDrawing = (name: IconName): string => DRAWINGS[name];
+
 const svgCache = new Map<IconName, string>();
 
 /**

@@ -131,7 +131,7 @@ const shown = (page: Page): Promise<Shown> =>
       chip: document.querySelector('.action-chips[data-show="true"] .action-chip')?.getAttribute('aria-label') ?? '',
       wants: zone?.actions?.()[0]?.label ?? '',
       ring: game.highlights.ring.visible,
-      hand: getComputedStyle(canvas).cursor === 'pointer',
+      hand: /\bpointer$/.test(getComputedStyle(canvas).cursor),
       ran,
     };
   });

@@ -125,6 +125,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/smart-multi-tap.test.ts',
     // Each finger belongs to the view it came down in: milliseconds.
     'test/input/pointer-views.test.ts',
+    // The mouse's cursor and a click are one decision: milliseconds.
+    'test/input/click-intent.test.ts',
     'test/adaptiveResolution.test.ts',
     // Where two players' pictures go on the one canvas: arithmetic, milliseconds.
     'test/multiplayer/viewLayout.test.ts',

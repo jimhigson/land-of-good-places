@@ -1064,7 +1064,7 @@ export class DexShelfView {
   /** The HIGHLIGHT RULE for a mouse: outlined on hover, and the pointer cursor. */
   private hover(event: PointerEvent): void {
     this.hoverId = this.pick(event.clientX, event.clientY);
-    this.canvas.style.cursor = this.hoverId !== null ? 'pointer' : '';
+    this.canvas.style.cursor = this.hoverId !== null ? 'var(--cursor-press, pointer)' : '';
   }
 
   /** The cubby under a point on screen: a ray from the camera to the shelf's front. */
