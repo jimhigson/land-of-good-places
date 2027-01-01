@@ -17,8 +17,8 @@ import { CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN, cameraViewHalfHeight } from '../../co
  * sooner across the screen than on a wide one.
  */
 
-/** Room kept round each child inside the picture, metres on the screen's own axes: her body and the pets at her heels; her hat and her name above, her feet below. */
-export const ROOM_BESIDE = 2;
+/** Room kept round each child inside the picture, metres on the screen's own axes: her body, her name and the pets at her heels; her hat and her name above, her feet below. */
+export const ROOM_BESIDE = 3;
 export const ROOM_ABOVE = 3;
 
 /** They join only when both would fit at the furthest-out zoom with this much to spare, so a child walking along the limit does not make the screen flicker. */
