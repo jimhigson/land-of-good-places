@@ -236,6 +236,14 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   reviewed by running it, then fixed. The plan they follow is the design
   run's output, kept at
   `/private/tmp/claude-501/s/436451223254/scratchpad/plan2b.json`.
+- [x] Merged 1 Jan evening: `mp/s1-seam`, `mp/s1-views`, `mp/s1-doors`,
+  `mp/s1-halves` (each reviewed by running it, all approved; 856 tests pass
+  on the merge; watched: two halves, both names, find-arrows, shadows in
+  both). Still in the workflow: `mp/s1-together` and `mp/s1-doors-big`, in
+  review. Known from the reviews: the library half has no lamp pools when
+  the other child is in the park; player two's name hides behind player
+  one's when they stand close and zoomed out; the wheel zooms player one's
+  camera wherever the pointer is.
 - [ ] After that: player two pressing things (lifts, seats, shops, rides),
   then stages 2 to 5.
 - Test browsers on this Mac go through
