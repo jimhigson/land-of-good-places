@@ -4876,7 +4876,7 @@ const CONNECTOR_MIN_WASTE_MULTIPLE = 1.5;
 /** Width of a direct connector ribbon — matches the common stall-spur width
  * (`spur`'s own default for everything but the building and ride exits), so
  * a connector reads as an ordinary secondary path, not a special case. */
-const CONNECTOR_WIDTH = 2.6;
+export const CONNECTOR_WIDTH = 2.6;
 
 /** The ordinary spur's drawn width — what a route screened before it is
  * drawn is assumed to be when its caller does not say. */

@@ -10,6 +10,7 @@ import './headless-canvas.mjs';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Collider } from '@dimforge/rapier3d-compat';
 import { buildHeadlessPark } from './park-harness.mts';
 import { floorViewOf } from './lib/floorUnderfoot.mts';
 import { SETS } from './lib/pathRefineSets.mts';
@@ -23,6 +24,14 @@ import { PATH_GRAPH } from '../src/world/pathGraph.ts';
 const [out = '.', ...only] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const { world } = buildHeadlessPark();
+// The wall of the Penguin House's room that is not drawn is left standing round
+// the middle of the park (`penguinHouse/room.ts` takes the dome out of the room
+// before its solid is placed), where nobody is meant to meet it: not walked round here.
+const astray = new Set<Collider>();
+for (let a = 0; a < 2 * Math.PI; a += 0.05)
+  for (const r of [14.2, 14.5, 14.8]) for (const c of world.physics.groundBlockers(Math.cos(a) * r, Math.sin(a) * r, 0.4, 1.3) ?? []) if (world.physics.infoOf(c)?.what === 'penguin house wall (not drawn)') astray.add(c);
+for (const c of new Map([...astray].map((c) => [c.handle, c])).values()) world.physics.remove(c);
+console.log(`${new Set([...astray].map((c) => c.handle)).size} solid(s) of the Penguin House's room found round the middle of the park, left out`);
 const view = { ...floorViewOf(world), routeConnectors: () => world.building.connectors.all };
 const base = baseOf();
 const lawn = world.interactZones().flatMap((z) => (z.id === 'hotAirBalloon-booth' || z.id === 'fireworks-picnic' ? [{ id: z.id, x: z.standX, z: z.standZ }] : []));

@@ -91,7 +91,7 @@ import {
 export const DESIRE_HEADROOM = 0.05;
 
 /** A stretch of grass shorter than this is a corner cut, not a desire line worth a street. */
-const MIN_DESIRE_STRETCH = 3;
+export const MIN_DESIRE_STRETCH = 3;
 
 /** How finely a walk is read for where it steps off and on the paving — the measure's own `TRACE_STEP`. */
 const READ_STEP = 0.25;
