@@ -106,6 +106,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // Castle's own chips-in-one-picture cases: named apart from the park's file of the same name at the join.
     'test/multiplayer/chipsShare.test.ts',
     'test/multiplayer/rideLookMouse.test.ts',
+    // mp/s2-hotel: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about ten seconds.
+    'test/multiplayer/bothInTheHotel.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

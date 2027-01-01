@@ -65,12 +65,13 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
   return {
     ignored: parts.ignored,
     anywhere: () => {
-      if (parts.second) return null;
       // A nap ends on her own say-so (issue #279's follow-up, Jim 24 Aug 2026:
       // *"tapping anywhere, clicking anywhere … wakes them"*). First, the way
       // the tree's "tap anywhere means come down" is: whatever else the tap
-      // might have hit is not what she asked for while she is asleep.
-      if (world.hotel.isNapping) return 'wake';
+      // might have hit is not what she asked for while she is asleep. Her own
+      // nap, whichever child she is: the other's sleep is not hers to end.
+      if (world.hotel.nappingOf(player)) return 'wake';
+      if (parts.second) return null;
       // A baby snake's close-up: a tap anywhere skips it.
       if (world.reptileHouse.babyCloseup.active) return 'skip';
       // Up a tree, a tap anywhere means "come down": it is not a place to walk
@@ -83,7 +84,7 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
       return null;
     },
     doAnywhere: (which) => {
-      if (which === 'wake') world.hotel.wakeNap();
+      if (which === 'wake') world.hotel.wakeNap(player);
       else if (which === 'skip') world.reptileHouse.babyCloseup.skip();
       else if (which === 'comeDown') parts.treeClimbing().requestDescend();
       else if (which === 'hopOff') world.reptileHouse.dismountTortoise();
@@ -92,7 +93,8 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     // On the telly sofa, a tap is for the remote in her hand: on one of its
     // buttons, it presses it; anywhere else it does nothing, and a tap on the
     // picture should not throw her off the sofa.
-    remote: parts.second ? () => null : parts.tvWatch,
+    // With two players the watch is in her own half and the hotel's (`TvInPane`), for either child.
+    remote: () => parts.tvWatch() ?? world.hotel.tvWatchOf(player),
     // Floating down under her own parachute, a tap on the park is where to steer for.
     // Another child's parachute is not hers to steer: her press is a walk as ever.
     parachuting: () => world.balloon?.parachutes(player) === true,

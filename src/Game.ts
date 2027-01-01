@@ -980,7 +980,7 @@ export class Game {
         // The cursor that says what a click there would do, and the spot she would walk to.
         this.hoverIntent.hover(mouseLook.looking ? null : point);
         // And the telly remote's buttons, sat watching: they light up under it.
-        this.tvWatch?.hover(point);
+        (this.tvWatch ?? this.world.hotel.tvWatchOf(this.player))?.hover(point);
       },
       // While the map is open, pressing either half of the screen hands it the
       // controls. The closure only runs once play has started, as below.
@@ -2973,16 +2973,13 @@ export class Game {
     // A tap that walked her in must not walk her on afterwards.
     this.tapNavigator.cancel();
 
-    const scene = new DressUpScene({
-      uiRoot: this.uiRoot,
-      world,
-      player: this.player,
-      spot,
-      onDone: (choice, taken) => this.closeWardrobe(choice, taken ? null : spot),
-    });
+    // With two players it is in her own half, through her own screen (`DressUpScene.inHerHalf`): nothing is swept.
+    const screen = this.world.players.shared ? this.sessions.first.screen : null;
+    const scene = new DressUpScene({ uiRoot: this.uiRoot, screen, world, player: this.player, spot, onDone: (choice, taken) => this.closeWardrobe(choice, taken ? null : spot) });
     this.dressUp = scene;
     // Framed before the move reads where it is going.
     scene.update(0);
+    if (scene.inHerHalf) return;
     // From her own view of her. Stood here by `/wardrobe` this same frame, that
     // view is still on wherever she was, and the move would fly the gap
     // between (the hotel's floors are far from the park): put it on her first.
@@ -3007,7 +3004,7 @@ export class Game {
       // Unfailingly, or the view stays on a wardrobe she has left.
       scene.dispose();
       if (walksFrom) this.steppingOut = new StepOut(this.player, walksFrom, WARDROBE_SWEEP_SECONDS);
-      this.sweepView(null, null, WARDROBE_SWEEP_SECONDS);
+      if (!scene.inHerHalf) this.sweepView(null, null, WARDROBE_SWEEP_SECONDS);
     }
   }
 

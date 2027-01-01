@@ -63,6 +63,9 @@ export const playerOne: PlayerProfile = {
   autosave: null,
 };
 
+/** Each character's own flags, by her store. */
+const flagsByStore = new WeakMap<CharacterStore, SaveFlags>();
+
 /**
  * A second child's profile, as a guest in `session`'s park: a store and flags
  * of her own, empty until her slot's save is hydrated into them, living by the
@@ -72,5 +75,18 @@ export const playerOne: PlayerProfile = {
  * autosaves into one file would each undo the other's.
  */
 export function guestProfile(slot: SaveSlot, session: ParkSession = parkSession): PlayerProfile {
-  return { slot, store: new CharacterStore(session, 'guest'), flags: new SaveFlags(), autosave: null };
+  const profile: PlayerProfile = { slot, store: new CharacterStore(session, 'guest'), flags: new SaveFlags(), autosave: null };
+  flagsByStore.set(profile.store, profile.flags);
+  return profile;
+}
+
+/**
+ * **The save flags that go with a character's store**: her hotel key, her
+ * secrets, what she has been told. The park hands a subsystem each child's
+ * store (`Actor.store`); what it remembers about her for good is here, in her
+ * own save. Player one's for her store, and for a store no profile was made
+ * for.
+ */
+export function flagsOf(store: CharacterStore): SaveFlags {
+  return flagsByStore.get(store) ?? saveFlags;
 }

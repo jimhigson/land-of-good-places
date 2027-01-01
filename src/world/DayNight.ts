@@ -948,6 +948,13 @@ export class DayNight implements GameSystem {
     // `nightFactorValue`, which this method deliberately never touches.
     (uniforms.uStarStrength as { value: number }).value = 1;
     this.sky.setSpace(0);
+    // The banded sky's lowest band is the haze's colour, and a room is looked
+    // down into, so that band is all the sky a nap ever shows: left at the
+    // hour's own it was a pale day behind her bed (seen 1 Jan 2027). Night's,
+    // and a clear night, whatever the weather; `paintSkyQuad` puts all three back.
+    horizonColour(look.fog, 1, (uniforms.uLowest as { value: Color }).value);
+    (uniforms.uCloud as { value: number }).value = 0;
+    (uniforms.uFair as { value: number }).value = 0;
 
     (uniforms.uSunVisible as { value: number }).value = 0;
     const moonPosition = (uniforms.uMoonPosition as { value: Vector2 }).value;
@@ -1300,6 +1307,8 @@ export class DayNight implements GameSystem {
    * drawn. With one it runs once a frame, from {@link paintSkyQuad}, as ever.
    */
   placeSkyDiscs(): void {
+    // A nap's night has its own moon and no sun ({@link applyNapNightSky}): a picture's turn must not put the hour's back.
+    if (this.skyIsNight) return;
     const uniforms = this.sky.uniforms;
     const { sun: sunDirection, altitude } = this.skyDiscs;
     // `Sky` owns the mapping from "a bearing and an altitude" to "a spot on

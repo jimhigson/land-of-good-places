@@ -218,6 +218,11 @@ export class Shopping implements GameSystem {
       const hers = this.hersAt(i);
       if (!hers) continue;
       const { player } = all[i]!;
+      // Her own wardrobe has just rebuilt her model (`game/session/herWardrobe.ts`): what she carries hung on the old one's hand.
+      if (player.model !== hers.model) {
+        hers.model = player.model;
+        hers.carried.rebind();
+      }
       hers.carried.update(context.dt, context.elapsed);
       hers.carried.setVisible(!player.eating.active && !player.snowArm.taken);
       hers.screens?.afterWalk();
@@ -232,7 +237,7 @@ export class Shopping implements GameSystem {
     let hers = this.others.get(actor);
     if (!hers) {
       const { player } = session;
-      hers = { carried: new CarriedItem(() => player.model.holdAnchor, session.store), screens: null, panel: null, counter: null, give: null };
+      hers = { carried: new CarriedItem(() => player.model.holdAnchor, session.store), model: player.model, screens: null, panel: null, counter: null, give: null };
       this.others.set(actor, hers);
     }
     // Her screens want her own actions, which come a little after she does.
@@ -475,6 +480,8 @@ export class Shopping implements GameSystem {
 interface Hers {
   /** What is in her hand. */
   readonly carried: CarriedItem;
+  /** The model it was last hung on: a wardrobe rebuilds her, and it is hung again on the new one. */
+  model: Player['model'];
   /** Her own screens: her panels' buttons and a stall's shot, from her own controls. Null until she has her own actions. */
   screens: OwnScreens | null;
   /** Her own list panel, in her part of the screen: made the first time she opens one. */
