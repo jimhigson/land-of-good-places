@@ -1750,6 +1750,14 @@ kbd {
   top: calc(5rem + var(--pane-safe-top));
 }
 
+/* And the pause itself is the whole screen's: over each child's half and
+   over whatever she has open in it (a pane is laid over the corner the
+   button sits in, and her feeding time's picture or her claw's touch layer
+   would take the click). Under every panel (20 and up), as it always was. */
+:has(> .player-pane) > .park-pause {
+  z-index: 8;
+}
+
 /* In the half of a child who is not player one the mouse does nothing to
    her claw or her show's card (`ui/mouseIsHers.ts`), and its pointer says so. */
 .claw-touch[data-show='true'][data-mouse='out'],
