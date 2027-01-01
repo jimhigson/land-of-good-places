@@ -47,6 +47,20 @@ describe('a stray finger does not lose her the tap', () => {
     done();
   });
 
+  it('a thumb that slips, and a tap that wobbles away from it, are still a tap', () => {
+    // The thumb goes 8 px one way and the tap 14 px the other, along the line
+    // between them, so the gap grows by 22 px: more than a pinch asks of it.
+    // It is no pinch because the finger that went furthest could still be a tap.
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, ...THUMB);
+    send('pointerdown', canvas, 2, 200, 400);
+    send('pointermove', canvas, 1, THUMB[0] - 3, THUMB[1] + 7);
+    send('pointermove', canvas, 2, 206, 387);
+    send('pointerup', canvas, 2, 206, 387);
+    expect(said.map((line) => line.split(' ')[0])).toEqual(['tap']);
+    done();
+  });
+
   it('a finger pressing a button over the park does not lose it either', () => {
     const { canvas, chip, said, send, tap, done } = pointerRig();
     send('pointerdown', chip, 1, 350, 80);
@@ -124,6 +138,20 @@ describe('two fingers that move are still a zoom', () => {
     }
     expect(said.length).toBeGreaterThan(5);
     expect(new Set(said)).toEqual(new Set(['zoom out']));
+    done();
+  });
+
+  it('two fingers dragged side by side, the gap between them the same, neither zoom nor look', () => {
+    const { canvas, said, send, done } = pointerRig();
+    send('pointerdown', canvas, 1, 150, 400);
+    send('pointerdown', canvas, 2, 250, 400);
+    for (let i = 1; i <= 10; i += 1) {
+      send('pointermove', canvas, 1, 150, 400 - i * 6);
+      send('pointermove', canvas, 2, 250, 400 - i * 6);
+    }
+    send('pointerup', canvas, 1, 150, 340);
+    send('pointerup', canvas, 2, 250, 340);
+    expect(said).toEqual([]);
     done();
   });
 
