@@ -17,13 +17,27 @@ export interface WorldScopeHost {
  * with one exception. While player one looks out of a hotel window she has
  * not moved, but her picture is of the park and the frame is lit as the park
  * is (`HotelInterior.playerIsInside` is false for exactly that): a room she is
- * in that the frame does not count as indoors is the park's picture. That
- * moment has the whole screen today, so this is a guard and not a path.
+ * in that the frame does not count as indoors is the park's picture. With
+ * two players that look is in her own picture, and another child's is the
+ * same: the hotel says whose picture is out of a window (`Hotel.looksOut`).
  */
 export function pictureSpace(host: WorldScopeHost, index: number): string {
   const space = host.spaceOf(index);
-  if (index === 0 && spaceIsIndoors(space) && !host.world.playerInAnyInterior) return SPACE_GARDEN;
+  if (!spaceIsIndoors(space)) return space;
+  if (index === 0 ? !host.world.playerInAnyInterior : looksOut(host.world, index)) return SPACE_GARDEN;
   return space;
+}
+
+/** Whether the child picture `index` is of is looking out of a hotel window. */
+function looksOut(world: World, index: number): boolean {
+  const player = world.players.at(index)?.player;
+  return player !== undefined && world.hotel.looksOut(player);
+}
+
+/** Whether the child picture `index` is of is asleep in the hotel: the night over her bed is her picture's alone. */
+function asleep(world: World, index: number): boolean {
+  const player = world.players.at(index)?.player;
+  return player !== undefined && world.hotel.nappingOf(player);
 }
 
 /**
@@ -55,7 +69,7 @@ export function worldScope(host: WorldScopeHost): ViewScope {
       const stem = spaceStem(space);
       world.drawnSpaces.drawOnly(stem);
       if (index === 0) world.dayNight.restRig();
-      else world.dayNight.useRig(spaceIsIndoors(space), spaceHasNightSky(space));
+      else world.dayNight.useRig(spaceIsIndoors(space), spaceHasNightSky(space) || asleep(world, index));
       const room = stem !== SPACE_GARDEN;
       world.bulbLight.useRig(room);
       snowOnTopsInPicture(room);
