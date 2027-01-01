@@ -31,7 +31,7 @@
  * for the same reason: a second finger on the glass is not one until it moves,
  * so a thumb resting on the edge of the picture no longer loses her the tap.
  * Two that come down together are a pair all the same, and neither looks
- * around while the other is down: only a zoom or two taps can come of them.
+ * around while the other is down: a zoom or taps can come of them, never a pan.
  *
  * **Every pointer belongs to one player's view** ({@link PointerView}), the
  * one it came down in, for as long as it is down. A tap, the double-tap it may
@@ -141,8 +141,8 @@ export interface PointerControlsOptions {
    *
    * Nor before one, for two fingers that came down together
    * (`pinchGesture.ts`'s `cameDownTogether`): a pinch that one finger leads
-   * is a zoom from its first move, as it always was, and not a pan and then
-   * a zoom. A finger that was on the glass longer than a tap lasts before
+   * is a zoom and nothing else, as it always was, and not a pan and then a
+   * zoom. A finger that was on the glass longer than a tap lasts before
    * this one came down is resting there and changes nothing: this one looks
    * around beside it, and one already looking when another comes to rest
    * goes on looking. `owner` is whose view the finger came down in.
