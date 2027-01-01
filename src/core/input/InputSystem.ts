@@ -425,7 +425,12 @@ export class InputSystem implements PlayerControls, ControlGate, NavigationAssis
     if (this.heldOffPad(bit)) return 1;
     if (bit === ZOOM_IN) return this.zoomInPull;
     if (bit === ZOOM_OUT) return this.zoomOutPull;
-    return this.pad ? this.pad.pullOf(action) : 0;
+    // Her own controller says how far each of its buttons is pulled. A frame
+    // from anywhere else carries that for the zoom alone, and for the rest
+    // only that a button with travel holds it: all the way.
+    const own = this.pad ? this.pad.pullOf(action) : 0;
+    if (own > 0 || (this.padFrame !== null && (this.padFrame.held & bit) !== 0)) return own;
+    return (this.down & bit) !== 0 ? 1 : 0;
   }
 
   /** Held by something with no travel: a key, a mouse button, an on-screen button. */
