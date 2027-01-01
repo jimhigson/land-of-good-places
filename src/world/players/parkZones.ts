@@ -46,6 +46,8 @@ export function parkZones(world: World, by?: Actor): InteractZone[] {
     ...world.thrillRides,
     world.parkDrawn && world.fountainAxolotl,
     world.flowers,
+    // "Pick up snow" and "Throw" for a child after player one: player one's are the game's own (`SnowPrompt`).
+    world.snowballs,
     world.entrance,
   ];
   const zones: InteractZone[] = [];
