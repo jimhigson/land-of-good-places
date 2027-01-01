@@ -38,6 +38,7 @@ import { colliderFor, drawnPieces } from '../../physics/solids';
 import { scratchGeo } from '../geo';
 import { bendGeometryOntoSphere, bendOntoSphere, isBentOntoSphere, keepRigidOnSphere } from '../geo/warp';
 import type { Player } from '../../entities/Player';
+import type { Actor, ParkPlayers } from '../players';
 import { noteAnswer, readAnswer } from '../prebuilt/answers';
 import { BOPS_PER_FRAME, ballVolumeAt, playBallBops, playBallKick } from './ballPitSound';
 
@@ -892,11 +893,15 @@ export class BallPit {
    * knock others, and go over the rim if they are going fast enough (and
    * home again later, {@link update}). Returns how many flew.
    */
-  kick(feet: Vector3, forward: Vector3, hers = false): number {
+  kick(feet: Vector3, forward: Vector3, hers = false, by: Actor | null = null): number {
     if (!this.physics || !this.inFront(feet, forward)) return 0;
     // Too far off to see one fly: the child who kicked is told how many would have.
     if (this.stopped) return this.ballsInFront(feet, forward, _way);
-    if (hers) this.sheKicked = true;
+    if (hers) {
+      this.sheKicked = true;
+      // The last child to kick is the one who emptied it: player one, where nobody is named.
+      this.kicker = by;
+    }
     this.kicks += 1;
     let seed = (PILE_SEED ^ Math.imul(this.kicks, 0x9e3779b1)) >>> 0;
     const random = (): number => {
@@ -944,7 +949,7 @@ export class BallPit {
       this.lastVelocity[i * 3 + 2] = kickedTo.z;
       kicked += 1;
     }
-    if (kicked > 0 && this.player) playBallKick(ballVolumeAt(this.player.position.distanceTo(feet)));
+    if (kicked > 0 && this.player) playBallKick(ballVolumeAt(this.nearestEar(feet)));
     return kicked;
   }
 
@@ -1128,7 +1133,7 @@ export class BallPit {
       const hard = _hitHard[k]!;
       if (hard <= 0) continue;
       const i = _hitBall[k]!;
-      const volume = hard * ballVolumeAt(player.position.distanceTo(this.worldOf(i, _hitAt)));
+      const volume = hard * ballVolumeAt(this.nearestEar(this.worldOf(i, _hitAt)));
       // Too far off to hear: not even asked of the audio.
       if (volume < 0.01) continue;
       _hitPitch[count] = 0.8 + ((i * 0.618034) % 1) * 0.45;
@@ -1147,12 +1152,26 @@ export class BallPit {
     this.emptyFor = this.sheKicked && this.awayCount === BALL_PIT_COUNT ? this.emptyFor + dt : 0;
     if (this.emptyFor < EMPTY_FOR) return;
     this.sheKicked = false;
-    this.onEmptied?.();
+    this.onEmptied?.(this.kicker);
   }
   private emptyFor = 0;
   /** She has kicked, since it was last full or empty. */
   private sheKicked = false;
-  onEmptied: (() => void) | null = null;
+  /** Which child playing kicked last: null is player one, as a kick with nobody named is hers. */
+  private kicker: Actor | null = null;
+  /** It is empty, and `by` kicked the last of them out (null: player one). */
+  onEmptied: ((by: Actor | null) => void) | null = null;
+  /** Every child playing (`Building.attachPlayers`): the balls run, and are heard, for whichever is nearest. */
+  players: ParkPlayers | null = null;
+
+  /** How far `at`, in the world, is from the nearest child playing: what is heard is heard from there. */
+  private nearestEar(at: Readonly<Vector3>): number {
+    const all = this.players?.all;
+    if (!all || all.length < 2) return this.player ? this.player.position.distanceTo(at) : Infinity;
+    let least = Infinity;
+    for (let i = 0; i < all.length; i += 1) least = Math.min(least, all[i]!.player.position.distanceTo(at));
+    return least;
+  }
 
   /** How many balls are out of the bowl now. */
   get ballsAway(): number {
@@ -1225,7 +1244,16 @@ export class BallPit {
     const player = this.player;
     if (!player) return Infinity;
     _v.copy(player.position).applyMatrix4(this.toLocal);
-    return Math.hypot(_v.x, _v.z);
+    let least = Math.hypot(_v.x, _v.z);
+    // Or the nearest of the children after her: the balls run for any child among them.
+    const all = this.players?.all;
+    if (all) {
+      for (let i = 1; i < all.length; i += 1) {
+        _v.copy(all[i]!.player.position).applyMatrix4(this.toLocal);
+        least = Math.min(least, Math.hypot(_v.x, _v.z));
+      }
+    }
+    return least;
   }
 
   /**
