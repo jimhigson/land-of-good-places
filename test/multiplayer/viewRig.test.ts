@@ -227,6 +227,9 @@ function lightsDrawn(): string {
   return JSON.stringify(count);
 }
 
+/** The world's scope asks nothing of the view itself. */
+const NO_VIEW = null as unknown as import('../../src/game/views/RenderView.ts').RenderView;
+
 interface Room {
   readonly name: string;
   readonly enter: () => boolean;
@@ -310,11 +313,11 @@ describe('on the real World', () => {
       const both = lightsDrawn();
       const scope = worldScope({ world, spaceOf: (index) => (index === 0 ? space : 'garden') });
       const census = world.drawnSpaces.census();
-      scope.enter(0);
+      scope.enter(0, NO_VIEW);
       const hers = lightsDrawn();
       expect(hers, `${room.name}: player one's picture is lit as one player's is there`).toBe(alone);
       if (world.playerInAnyInterior) expect({ near: (scene.fog as Fog | null)?.near, far: (scene.fog as Fog | null)?.far }).toEqual(aloneFog);
-      scope.enter(1);
+      scope.enter(1, NO_VIEW);
       expect(lightsDrawn(), `${room.name}: the other picture is lit as the park is`).toBe(parkLights);
       scope.leave();
       expect(lightsDrawn(), `${room.name}: the frame's own again`).toBe(both);
