@@ -33,8 +33,8 @@ export function nameLift(view: LabelView, own: Player, other: Player): number {
   own.label.sprite.updateWorldMatrix(true, false);
   sprite.updateWorldMatrix(true, false);
   if (!own.label.measure(view, _own) || !other.label.measure(view, _other)) return 0;
-  // A pixel more than the margin the labels are told apart by, so a rounding never puts one away.
-  const pixels = liftToClear(_own, _other, LABEL_MARGIN_PX + 1);
+  // Three times the margin the labels are told apart by: a pill is drawn a little bigger than it is measured.
+  const pixels = liftToClear(_own, _other, LABEL_MARGIN_PX * 3);
   if (pixels <= 0) return 0;
   // A metre up her own body, in pixels of this picture (as `Player.keepNameInView` asks it).
   _at.setFromMatrixPosition(sprite.matrixWorld);

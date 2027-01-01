@@ -94,12 +94,15 @@ export class PlayerHalves {
       const colour = playerColour(index);
       const first = index === 0;
 
+      // What she opens goes in her own pane from here on (`SessionScreen.overlay`).
+      session.screen.pane = pane;
       // Her own purse first, so that everything after it in the pane is over it.
       let hud: Hud | null = null;
       if (!first) {
         const holder = document.createElement('div');
         holder.className = 'pane-hud';
-        pane.append(holder);
+        // The seam's own first user: what is hers on the screen is mounted where her screen says.
+        session.screen.overlay().append(holder);
         hud = new Hud(holder, session.profile.store);
       }
 
@@ -127,8 +130,6 @@ export class PlayerHalves {
       world.labels.favour(player.label, index);
       tintMarker(session.tapNavigator.group, colour);
       this.only.only(session.tapNavigator.group, index);
-      // What she opens goes in her own pane (`SessionScreen.overlay`).
-      session.screen.pane = pane;
       // A second child's own outline and chips (`SessionActions.ts`): her own picture's alone, as player one's are hers.
       if (session.actions) this.only.only(session.actions.highlights.group, index);
 
