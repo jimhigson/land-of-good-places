@@ -36,7 +36,6 @@ import {
   PLAZA,
   pointStandsOnABridgeRamp,
   routeCurve,
-  type LatticeStateSnapshot,
   type PathEdge,
   type PathGraph,
   type PathNode,
@@ -87,7 +86,6 @@ import { parkSolver } from './prebuilt/solverPort';
  */
 export interface DesireStreets {
   readonly edges: readonly PathEdge[];
-  readonly lattice: LatticeStateSnapshot;
   /** Scraps of lawn paved over once the streets were down. A park solved before they were has none. */
   readonly fills?: readonly PavedScrap[];
 }

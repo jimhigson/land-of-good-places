@@ -48,7 +48,6 @@ import { parkSolver, type DesireView } from './prebuilt/solverPort';
 import { readWorld } from './prebuilt/parkFile';
 import { decideBuilt } from './prebuilt/built';
 import { layDesireStreets, type DesireStreets } from './pathGraph';
-import { restoreLatticeState } from './paths';
 
 /** Every decision the world phase makes — what a park file records. */
 export interface WorldDecisions {
@@ -157,7 +156,6 @@ export function decideDesirePaths(view: DesireView): void {
   const streets = decideBuilt<DesireStreets | null>('desirePaths', (solver) => solver.desirePaths(view), { value: null });
   layDesireStreets(streets?.edges ?? [], streets?.fills);
   if (!streets) return;
-  restoreLatticeState(streets.lattice);
   if (streets.edges.length > 0 || streets.fills?.length) view.relay();
 }
 

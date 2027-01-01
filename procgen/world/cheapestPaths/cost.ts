@@ -67,6 +67,8 @@ export class Costing {
   readonly pathCost: number;
   readonly diagonalCost: number;
   readonly pairs: number;
+  /** A path may end at the first so many knots, the places and the fountain's round: at any other it is a dead end. */
+  readonly mayEnd: number;
   /** Places that stand where a path has no room. */
   private readonly hemmedIn: readonly Spot[];
   constructor(ground: Ground, places: readonly Place[], crossings: readonly PathEdge[], pathCost: number, diagonalCost: number) {
@@ -90,6 +92,7 @@ export class Costing {
     const rim = Array.from({ length: ROUND }, (_, i): Knot => ({ at: [PLAZA.x + Math.cos((i * 2 * Math.PI) / ROUND) * (PLAZA.radius - 1), PLAZA.z + Math.sin((i * 2 * Math.PI) / ROUND) * (PLAZA.radius - 1)], stays: true }));
     rim.push(...ringPoints().map((at): Knot => ({ at, stays: true })));
     this.fixed = [...places.map((p): Knot => ({ at: [p.x, p.z], stays: true })), ...rim];
+    this.mayEnd = this.fixed.length;
     for (const edge of crossings) {
       const line = lineOf(edge.route);
       const ends = [line[0]!, line[line.length - 1]!].map((p) => {
@@ -412,6 +415,9 @@ const key = (net: Net): string => net.links.map(({ a, b }) => `${Math.min(a, b)}
 
 interface Candidate { readonly a: number; readonly b: number; readonly gain: number; readonly bends?: readonly Spot[] }
 
+/** How far a dead end may be from a path it is joined on to, metres. */
+const DEAD_END_JOINS = 8;
+
 /** Small changes, each kept only if the total drops, until none does, or `most` have been tried. */
 export function improve(costing: Costing, start: Net, most: number, say: (s: string) => void): { best: Scored; done: boolean; tried: number } {
   const F = costing.fixed.length;
@@ -705,6 +711,29 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
       }
     }
     give = 0;
+  }
+  // A path that stops short of the next is joined on to it or taken up, whichever is the less.
+  for (;;) {
+    const { knots, links } = now.net;
+    const ways = knots.map(() => 0);
+    for (const l of links) { ways[l.a]! += 1; ways[l.b]! += 1; }
+    const k = ways.findIndex((n, i) => n === 1 && i >= costing.mayEnd);
+    if (k < 0) break;
+    const at = knots[k]!.at;
+    const without = links.filter((l) => l.a !== k && l.b !== k);
+    const nets: Net[] = [{ knots, links: without }];
+    for (const l of without) {
+      if (costing.isCrossing(l.a, l.b)) continue;
+      const [p, q] = [knots[l.a]!.at, knots[l.b]!.at];
+      const long = far(p, q);
+      if (long < 0.01) continue;
+      const t = Math.max(0, Math.min(1, ((at[0] - p[0]) * (q[0] - p[0]) + (at[1] - p[1]) * (q[1] - p[1])) / (long * long)));
+      const foot: Spot = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      if (far(foot, at) > DEAD_END_JOINS || !costing.room(at, foot)) continue;
+      if (t * long < 0.5 || (1 - t) * long < 0.5) nets.push({ knots, links: [...links, { a: k, b: t < 0.5 ? l.a : l.b, old: false }] });
+      else nets.push({ knots: [...knots, { at: foot, stays: false }], links: [...links.filter((m) => m !== l), { a: l.a, b: knots.length, old: l.old }, { a: knots.length, b: l.b, old: l.old }, { a: k, b: knots.length, old: false }] });
+    }
+    now = nets.map((net) => costing.score(neat(net, F))).reduce((a, b) => (b.rank < a.rank ? b : a));
   }
   say(`  ${now.wedges} thin wedges; ${from.toFixed(0)} to ${now.total.toFixed(0)}${done ? ', and nothing tried makes it less' : ', as many as it may try'}`);
   return { best: now, done, tried };

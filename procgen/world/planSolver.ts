@@ -37,7 +37,7 @@ import { finishSlideSearch, slideRouteSearch, type FoundChute, type SlideRefusal
 import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
-import { resetPathsState, type PathGraph } from '../../src/world/paths';
+import { type PathGraph } from '../../src/world/paths';
 import { doormatNoPathReaches, stringFromEnv } from './pathGround';
 import { cheapestPaths } from './cheapestPaths/index';
 import type { Net } from './cheapestPaths/cost';
@@ -785,7 +785,6 @@ function builders(): readonly FeatureBuilder[] {
 
   /** Chooses the paths, keeping off every spot `refused`, and asks everything of them. */
   function* layPaths(refused: readonly Refused[], last: { net: Net | null }): Generator<number, PathGraph | Refusal, void> {
-    resetPathsState();
     const found = yield* cheapestPaths(refused, last.net, DEBUG_PATHS ? (line) => console.error(line) : undefined);
     if ('unreached' in found) {
       const key = `paths: no way for a path to ${found.unreached}`;
@@ -1267,7 +1266,6 @@ export function parkPlanFile(world: WorldDecisions, built: Readonly<Record<strin
       railRaceBars: planPart('railRaceBars'),
       crossings: planPart('crossings'),
       pathGraph: planPart('pathGraph'),
-      pathLattice: planPart('pathLattice'),
       planOrder: parkPlanOrder(),
       world,
       built,

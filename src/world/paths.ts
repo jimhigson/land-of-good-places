@@ -23,7 +23,6 @@ import { CatmullRomCurve3, Vector3 } from 'three';
 import { lazyView } from '../boot/lazyView';
 import { MAIN_LOOP_WIDTH } from '../core/constants';
 import { PARK_LAYOUT } from './parkLayout';
-import { registerPlanCache } from '../boot/planCaches';
 
 /**
  * The winding path network.
@@ -82,117 +81,6 @@ export interface Blocker {
    */
   readonly kind: 'plot' | 'archFoot';
 }
-
-export interface LatticeTap {
-  /** Node the tap street reaches, on the compass lattice line — or, for a
-   * `crossing` tap, the far foot's own stub node across the railway. */
-  readonly index: number;
-  /** Where the tap leaves the ring's own drawn circle — one of
-   * {@link RING_COMPASS_POINTS}, which are all ring control points. */
-  readonly rim: readonly [number, number];
-  /** `compass`: a straight street from the rim out along its lattice line.
-   * `crossing`: a planned rail crossing whose near ramp lands beside the
-   * statue circle — the route runs rim, ramp foot, deck, far foot, node
-   * ({@link via}). Decision 5 still holds: the bridge feeds into one of
-   * the four compass gateways, not a fifth connection of its own. */
-  readonly kind: 'compass' | 'crossing';
-  /** Intermediate points from just after {@link rim} to just before the
-   * node, in rim-to-node order. Empty for a compass tap. */
-  readonly via: readonly (readonly [number, number])[];
-  /** Extra route-cost of terminating here (the rim-to-node walk, plus the
-   * level-crossing penalty where the site is not a bridge). */
-  readonly cost: number;
-}
-
-/** One neighbour reachable from a lattice node: a straight street edge, or
- * a pinch link (Decision 6's minority diagonal — see {@link streetLattice}'s
- * pinch pass). `via` carries a pinch link's intermediate points, in
- * from→to order; empty for a straight edge. */
-export interface LatticeNeighbour {
-  readonly to: number;
-  /** 0-3: the four street directions; 4-7: the four diagonals. */
-  readonly dir: number;
-  readonly cost: number;
-  readonly via: readonly (readonly [number, number])[];
-}
-
-export interface StreetLattice {
-  readonly count: number;
-  /** World coordinates per node index (invalid nodes still have these). */
-  readonly xs: Float64Array;
-  readonly zs: Float64Array;
-  readonly nodeOk: Uint8Array;
-  readonly side: Int8Array;
-  /** Walkable edge from node to its +x / +z neighbour. */
-  readonly edgeEast: Uint8Array;
-  readonly edgeSouth: Uint8Array;
-  /** Full adjacency, straight edges plus pinch links. */
-  readonly neighbours: readonly (readonly LatticeNeighbour[])[];
-  /** The statue ring's four compass streets — Decision 5's only ring
-   * connections, one per compass point that has a reachable node. */
-  readonly taps: readonly LatticeTap[];
-  readonly indexOf: (i: number, j: number) => number;
-  readonly cellOf: (index: number) => readonly [number, number];
-}
-
-/** Everything already paved on the lattice — grown as routes commit. */
-export const pavedLatticeNodes = new Set<number>();
-export const pavedLatticeEdges = new Set<string>();
-export const usedTaps = new Set<number>();
-
-/**
- * Snapshot/restore of the paved-lattice bookkeeping, for candidate
- * exploration: `routeLeg` commits street paving as its legs solve, so a
- * caller trying several candidate routes and keeping one (the fallback's
- * quality scoring) must roll the state back between tries — a losing
- * candidate's paving is never drawn, and a later route terminating on it
- * would "branch off nothing" (measured: seed 18's station spur started
- * 11 m from any real paving, on a phantom node a rejected candidate left
- * marked paved).
- *
- * Also what a prebuilt park (`world/prebuilt/parkFile.ts`) carries: the paving
- * the path search left behind is a decision the drawn paths read, and a
- * hydrated park restores it here rather than searching for it.
- */
-export interface LatticeStateSnapshot {
-  readonly nodes: readonly number[];
-  readonly edges: readonly string[];
-  readonly taps: readonly number[];
-  readonly rims: readonly number[];
-}
-
-export function latticeStateSnapshot(): LatticeStateSnapshot {
-  return {
-    nodes: [...pavedLatticeNodes],
-    edges: [...pavedLatticeEdges],
-    taps: [...usedTaps],
-    rims: [...tapRimsDrawn],
-  };
-}
-
-export function restoreLatticeState(snapshot: LatticeStateSnapshot): void {
-  pavedLatticeNodes.clear();
-  for (const node of snapshot.nodes) pavedLatticeNodes.add(node);
-  pavedLatticeEdges.clear();
-  for (const edge of snapshot.edges) pavedLatticeEdges.add(edge);
-  usedTaps.clear();
-  for (const tap of snapshot.taps) usedTaps.add(tap);
-  tapRimsDrawn.clear();
-  for (const rim of snapshot.rims) tapRimsDrawn.add(rim);
-}
-
-/** One off-grid connector from a real point onto the lattice. `points` run
- * node-first, point-last, including both ends. */
-export interface StreetStub {
-  readonly node: number;
-  readonly points: readonly (readonly [number, number])[];
-  readonly cost: number;
-}
-
-/** Compass taps whose rim segment (ring edge to first lattice node) has
- * already been drawn by some route — {@link ensureCompassTaps} completes
- * the set at the end. */
-export const tapRimsDrawn = new Set<number>();
 
 /**
  * The network as a *graph* first: named nodes (every place a child might be
@@ -593,21 +481,6 @@ export function routeCurve(route: RouteDefinition): CatmullRomCurve3 {
   return curve;
 }
 
-/**
- * **Forget everything this module accumulated for the last path graph.** The
- * four lattice accumulators are process-lifetime state the router reads as
- * inputs (a second `pathGraphSearch` in one process would otherwise return a
- * different graph), and the memo caches derive from decisions the park's
- * driver may have just unwound. Called by the paths builder before every
- * solve and whenever it backs out.
- */
-export function resetPathsState(): void {
-  pavedLatticeNodes.clear();
-  pavedLatticeEdges.clear();
-  usedTaps.clear();
-  tapRimsDrawn.clear();
-}
-registerPlanCache(resetPathsState);
 
 /**
  * **The ground a bridge will really stand on — deck, both ramps and the

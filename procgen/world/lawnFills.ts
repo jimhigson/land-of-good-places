@@ -5,7 +5,6 @@
  */
 import { layDesireStreets } from '../../src/world/pathGraph';
 import type { DesireStreets } from '../../src/world/pathGraph';
-import { latticeStateSnapshot } from '../../src/world/paths';
 import { recordBuilt } from './builtLog';
 import { lawnScraps } from './lawnScraps';
 
@@ -13,5 +12,5 @@ export function layLawnFills(relay: () => void): DesireStreets {
   const { fills } = lawnScraps();
   layDesireStreets([], fills);
   relay();
-  return recordBuilt('desirePaths', { edges: [], lattice: latticeStateSnapshot(), fills });
+  return recordBuilt('desirePaths', { edges: [], fills });
 }
