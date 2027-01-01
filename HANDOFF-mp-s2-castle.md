@@ -23,7 +23,9 @@ everything in their split"*.
 | ball pit: the secret of emptying it | player one's store | the kicker's |
 | banquet: sit, eat, leave, pets to their table | player one | each child her own place; a taken place is not offered to the other |
 | toilets: use, privacy roof | player one | whoever pressed, standing in the room; the roof for anyone in it |
-| grown-up "Ask them along" | player one | one child at a time; the other's chip says "Coming with your friend" and does nothing. **Nobody can reach him: see "Found"** |
+| grown-up "Ask them along" | player one (and unreachable: in the air over the mall) | on the roof garden, solid; one child at a time; the other's chip says "Coming with your friend" and does nothing |
+| two children's chips in one joined picture | one row between them | both rows, each trimmed in her colour; a row at the foot is at the foot of her own side |
+| the mouse's look-around hint on the slide | across the whole screen, whoever rode | only while player one rides, at the foot of her own half |
 | roof garden's animals: keep clear, look, offer, ask | player one | the nearest child; offered to each by her own distance; asked by a second child it joins her own things at once |
 | roof grass's rustle | heard from player one | from a child who is on the roof |
 | roof clouds, battlements (fly off), flying ceiling | both (doors-big) | both |
@@ -31,6 +33,61 @@ everything in their split"*.
 | shops' chips | player one | **still player one** (see the list) |
 | door's refusal bubble | one | one (see the list) |
 | links: `/castle`, `/castle?deck=N&at=x,z`, `/slide-steps` | player one; the other left at the gate | both, side by side |
+
+## Review round 1 (played, 1 Jan 2027): five findings, all reproduced, all fixed
+
+Worked in worktree `wf_1795debc-8eb-22` on local branch `mp/s2-castle-w22`
+(the name `mp/s2-castle` was held by the first engineer's worktree), pushed
+to `origin/mp/s2-castle` after every commit.
+
+| finding | reproduced | fix | test |
+|---|---|---|---|
+| Both at one lift, or both seated at the feast, in one joined picture: one child's chips drawn | yes: player two's row `data-show=false` for as long as player one had a row, at the lift doors, in the car and at the feast | `LabelManager`: two labels of one item that are different children's own (`LabelIdentity.player`) both stand, with the plain margin between. `ActionChips.share(index, other)`, `.home`, `.standing`: each row trimmed in her colour (`data-player`, `playerPane.css`), at home at the foot of **her own side** of a shared picture, and the second child's put over (or under) player one's where they would touch. `PlayerHalves` says all of it | `test/multiplayer/chipsTogether.test.ts` (7) |
+| Player one starts the slide, player two's half is sky for 1.7 s | yes: her camera 1,285 m from her from 336 ms to 2,044 ms | `Together.startSplitting`: a child further from where the shared camera looks than its picture's corner (plus the follow's slack) has her own camera put straight on her. The slide takes player one, and the camera that was the shared one, to the park behind her iris: player two's half was cut from that | `together.test.ts`, "a child whose shared camera went off with the other" |
+| "Click, then move the mouse to look around!" across the whole screen whoever rides | yes (with the mouse moved first, so it is "in use") | `RideCamera.mouse` (true unless told): the slide's camera asks the mouse only while player one rides (`Building.showRide`), so nothing is offered for another child's ride. `ScreenControls.moveHop` takes the hint into player one's pane with her hop button: at the foot of her own half | `test/multiplayer/rideLookMouse.test.ts` (2) |
+| The grown-up is in the air over the mall | yes: model and zone at (610.7, 0.8, 609.9) | `Building.placeGrownUp`: in the roof garden's own group at (`GROWN_UP_X`, 0, `GROWN_UP_Z`), the spot `dressing.ts` already keeps its planting clear of; his zone at `floorX(CASTLE_ROOF, ...)`, `BUILDING_BASE_Y`. Now at (1210.7, -6.4, 609.9). **Solid** (`physics.solid(root, 'hull')`) while he stands there, removed while he rides and made again when he is back | `castleForEach.test.ts`, "the grown-up stands on the roof garden" |
+| The three "NOT CONVERTED" | | the three fixes above | |
+
+Each new clause seen red by taking its fix out (messages in the files'
+headers). **Edits outside the castle's files**, all small and all for a
+finding: `ui/LabelManager.ts`, `ui/ActionChips.ts`, `ui/playerPane.css`,
+`ui/ScreenControls.ts`, `game/hud/PlayerHalves.ts`, `game/views/Together.ts`,
+`core/RideCamera.ts`. `Game.ts`, `World.ts`, `main.ts` untouched.
+
+Watched after (dev server, park 5, 1280x720, headless Chromium on Metal,
+`players=2&p2=keyboard`): both at `lift-0`: two "Call the lift" rows, hers
+over player one's; she in the car: her three floors at the foot of the right
+side with player one's "Call the lift" still up. Both seated at the feast:
+player one's four chips at the foot left, player two's three over them to the
+right; player one leaves by her chip, hers stay. Player one onto the slide:
+player two's camera never more than 7 m from her (0 far frames of 390).
+Player two rides with the mouse in use: no hint; player one rides: hint from
+x = 91 to 549, inside her half; one player: 411 to 869, the middle, as before.
+Grown-up: asked by player two (E), player one's chip "Coming with your
+friend", rides with her (model in the chute), back on the roof after; one
+player: asked, rides, back. A walk tapped straight through him goes round
+(closest 1.24 m; with his solid taken away as a control, 0.10 m).
+
+Checks at the head, exit 0: `tsc --noEmit`, `typecheck:test`, `vitest run
+test/input test/ui test/setup test/multiplayer test/store test/entities` (93
+files, 938 tests), `check:cycle-tdz`, `check:hot-path-churn`,
+`check:ride-camera`, `check:labels`, `check:castle`, `check:slide-rider`,
+`check:pet-slide`. Not rerun: `check:ball-pit`, `check:ball-pit-far`,
+`check:roof-grass`, `check:castle-show` and `check:castle-floors` (both red on
+the base, as below). Frame time not measured: with one player nothing new
+runs (no `share`, `home` null, `mouse` true); with two, one rectangle test a
+frame for the second child's row while the picture is joined.
+
+Seen on the way, not touched:
+- **One frame of about 1.6 s the first time the slide starts** with two
+  players (dev server): the whole game, not one half. It is what made the
+  blank half last 1.7 s and not 0.45 s.
+- The slide's look-around by keys, stick and finger (`core/input/rideLook.ts`)
+  is read from every device: either child's keys turn the rider's view.
+- In one joined picture a second child's row put over player one's may cover
+  a child (the PLAYER RULE is kept for each row's own child only).
+- After "Ask them along" the chip still says "Ask them along" (a second press
+  un-asks), for one player too.
 
 ## What changed
 
@@ -114,7 +171,7 @@ untouched (4,894 / 2,175 / 2,501 lines).
   the floors became separate spaces nobody was ever over it, and a child at
   local (8, 0.4) **on the mall** was thrown into the air by nothing. Fixed,
   in its own commit (`2dc7403a3`): it is what "the trampoline's bounce" needs.
-- **The grown-up cannot be reached by anyone, player one included.** His
+- **(Fixed in review round 1, above.)** The grown-up cannot be reached by anyone, player one included. His
   model is put at `(GROWN_UP_X, TOP_DECK * BUILDING_FLOOR_HEIGHT, GROWN_UP_Z)`
   in `interiorRoot` and his zone at `worldX / deckY(TOP_DECK) / worldZ`: the
   old stacked roof, in the air over the mall, not the roof garden's own
@@ -196,7 +253,9 @@ Scripts: `/private/tmp/claude-501/s/436451223254/scratchpad/castle/`
   home from the last shot. A tap on the slide in the roof garden
   (`slideTopTapped`, from `parkClicks.ts`) is asked of player one's floor.
   `/slide` and `/slide?grownUp` board player one only.
-- **The grown-up**: unreachable for both (Found).
+- **The slide's look-around** by keys, stick and finger is every device's,
+  whoever rides; only the mouse is kept to player one's own ride.
+- **The grown-up's asking**: the chip's words do not change once he is asked.
 - **The feast**: a second child has no bread chip. Two children's pets share
   the one pets' table, from opposite ends: many pets each would meet in the
   middle.

@@ -26,8 +26,9 @@ import type { Selection } from '../../src/world/Selection';
  *   `expected [ true, false ] to deeply equal [ true, true ]`;
  * - without the row being put clear of the other: the same clause fails the
  *   same way (the second overlaps the first and loses);
- * - without `home`: "each at the foot of her own side" fails,
- *   `expected 640 to be less than 640`.
+ * - without `home`: "the floors are drawn, at the foot of her own side"
+ *   fails, `expected 640 to be close to 960`, and "both with a row at the
+ *   foot", `expected 733 to be less than 640`.
  */
 
 const HEIGHT = 44;
