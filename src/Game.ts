@@ -2428,6 +2428,8 @@ export class Game {
       views: Array.from({ length: this.views.count }, (_, i) => ({ ...this.views.at(i).rect, ...(this.views.split ? this.parkRender.viewCosts[i] : {}) })),
       // Each local player: where she is, where her camera looks, what she plays with (`game/session/`).
       players: this.sessions.report(),
+      // The cat bus's arrival, while there is one: how far in, and whether it still has the children.
+      arrival: this.world.entrance.arrival ? { elapsed: this.world.entrance.arrival.elapsed, holdsPlayers: this.world.entrance.arrival.holdsPlayers, finished: this.world.entrance.arrival.finished } : null,
       viewport: [window.innerWidth, window.innerHeight],
       hardwareConcurrency: navigator.hardwareConcurrency,
     };

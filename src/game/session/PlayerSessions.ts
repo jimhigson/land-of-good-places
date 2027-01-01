@@ -150,6 +150,8 @@ export class PlayerSessions {
     return this.all.map(({ player, camera, devices }) => ({
       at: [round(player.position.x), round(player.position.y), round(player.position.z)],
       looksAt: [round(camera.focusPoint.x), round(camera.focusPoint.y), round(camera.focusPoint.z)],
+      // Whether something has her (a ride, the cat bus) or she is under her own controls.
+      riding: player.riding,
       devices,
     }));
   }
