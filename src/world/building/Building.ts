@@ -131,6 +131,9 @@ const DOOR_REFUSED_LINE = 'The knights are still laying the tables — try again
 
 /** How high over the doorstep that line hangs, in metres — over her head. */
 const DOOR_LINE_HEIGHT = 2.6;
+
+/** How far to one side of player one another child is stood by a link that puts both in the castle, metres: a body's width and a little. */
+const BESIDE_HER = 1.2;
 import type { IsoCamera } from '../../core/IsoCamera';
 import { pressAction, type InteractZone } from '../interact';
 import type { Actor, ActorScreen, ParkPlayers } from '../players';
@@ -2381,6 +2384,23 @@ export class Building implements GameSystem, VisitorHost {
         Math.PI,
       );
     });
+    // **And every other child with her**, beside her, through her own door
+    // sequence: a link typed for two players puts both of them there, not one
+    // in the castle and one at the park's gate.
+    const visitors = this.occupancy.all;
+    for (let i = 1; i < visitors.length; i += 1) {
+      const other = visitors[i]!;
+      if (other.inside || other.player.riding || other.spaces.isChanging) continue;
+      this.changeToInterior(other, () =>
+        this.stepThroughDoor(
+          floor,
+          (at ? at.x : CASTLE_DOOR_ARRIVAL_X) + i * BESIDE_HER,
+          at ? at.z : floor.halfZ - CASTLE_DOOR_ARRIVAL_IN,
+          Math.PI,
+          other,
+        ),
+      );
+    }
     return true;
   }
 
