@@ -1,3 +1,4 @@
+import { playSetup } from '../setup/chosenPlaySetup';
 import type { DeviceChoice, PlaySetup } from '../setup/playSetup';
 
 /**
@@ -84,4 +85,14 @@ export function playersFromSetup(setup: PlaySetup): readonly [PlayerDevices, Pla
   if (setup.players !== 2 || !second) return null;
   const hers = (choice: DeviceChoice): PlayerDevices => ({ keyboard: choice.keyboard, mouse: choice.mouse, gamepad: choice.gamepad ?? false });
   return [hers(setup.devices[0]), hers(second)];
+}
+
+/**
+ * **Who is playing on this page**: the players the game was handed, else a
+ * developer's link's, else the start screen's. Null for one player. The one
+ * answer for the game and for the cat bus's ride in, which is drawn before
+ * there is a game.
+ */
+export function playersChosen(given?: readonly PlayerDevices[]): readonly PlayerDevices[] | null {
+  return given ?? playersFromLink(location.search, machineControls()) ?? playersFromSetup(playSetup());
 }

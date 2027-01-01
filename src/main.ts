@@ -24,7 +24,7 @@ import { Vector3 } from 'three';
 import type { Game, GameOptions, Park } from './Game';
 import { Engine } from './core/Engine';
 import { Loop } from './core/Loop';
-import { BusJourney } from './world/entrance/BusJourney';
+import { BusJourney, type JourneyRider } from './world/entrance/BusJourney';
 // From `arrivalFlag`, not `ArrivalSequence`, for the same reason: importing the
 // sequence drags in `terrain` and `boundary` and solves the park's outline.
 import { arrivalIsDue } from './world/entrance/arrivalFlag';
@@ -49,7 +49,7 @@ import { JourneyWait } from './ui/JourneyWait';
 import { JourneyWords } from './ui/JourneyWords';
 import { CharacterCreation, DevBadge, SlotPicker, defaultCharacterChoice } from './ui';
 import { clothesOf } from './entities/kidLook';
-import { FOOTBALL_KITS, isShirtNumber, SHIRT_KINDS } from './state/types';
+import { FOOTBALL_KITS, isShirtNumber, SHIRT_KINDS, type PlayerState } from './state/types';
 import { FLOWER_COLOURS, GLASSES_KINDS, HAIR_STYLES, SECRETS, SELFIES, discoverSecret, grantSelfie, gameStore, walksInParade, type CharacterCreationChoice } from './state';
 import { markBookRead } from './world/library/readBooks';
 import { giveLibraryCard } from './world/library/libraryCard';
@@ -73,6 +73,8 @@ import {
 import { parseClockFraction, parseDegrees, parseSpawnPoint, parseUnitFraction, parseVector3 } from './boot/linkNumbers';
 import { askPlaySetup } from './game/setup/askPlaySetup';
 import { forgetPlaySetup, resumePlaySetup } from './game/setup/chosenPlaySetup';
+import { playersChosen } from './game/session/deviceSplit';
+import { guestLook } from './game/session/guestLook';
 import { activeSlot, dropSlotIntent, leaveSlotIntent, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot, type SlotIntent } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
 import { forgetParkSeed, parkChangedUnderSave, parkSeedSlot, parkSeedSource } from './world/parkSeedPool';
@@ -1654,8 +1656,7 @@ function rideInThenPlay(
   options: GameOptions,
   handOver: () => void,
 ): void {
-  const player = gameStore.get().player;
-  const journey = new BusJourney({
+  const rider = (player: PlayerState): JourneyRider => ({
     skin: player.skinColour,
     hair: player.hairColour,
     outfit: player.outfitColour,
@@ -1663,6 +1664,10 @@ function rideInThenPlay(
     clothes: clothesOf(player),
     hairStyle: player.hairStyle,
   });
+  // With two players both ride in, in one film: the second child in the seat
+  // beside player one's. She is the guest `secondPlayer.ts` makes her until
+  // she can choose a character of her own.
+  const journey = new BusJourney(rider(gameStore.get().player), playersChosen(options.players) ? rider(guestLook()) : undefined);
 
   const director = new JourneyDirector();
   const generation = new ParkGeneration();

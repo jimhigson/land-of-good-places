@@ -8,14 +8,11 @@ import { activeSlot, SAVE_SLOTS, type SaveSlot } from '../../state/slots';
 import type { NavGrid } from '../../world/NavGrid';
 import type { RouteScheduler } from '../../world/routeScheduler';
 import type { PlayerDevices } from './deviceSplit';
+import { dressGuest } from './guestLook';
 import { PlayerSession } from './PlayerSession';
 
 /** How far to her side a second child is put down, metres: clear of her, and of one pet beside her. */
 const BESIDE = 1.6;
-
-/** A second child's shirt until she has chosen a character of her own: not player one's first colour, so two new children are told apart. */
-const GUEST_SHIRT = 0x4fb7e8;
-const GUEST_NAME = 'Player 2';
 
 /** One player's part of the machine, as her controls are made from it. */
 export function controlsOptions(devices: PlayerDevices): Pick<InputSystemOptions, 'keyboard' | 'mouse' | 'gamepad'> {
@@ -35,10 +32,7 @@ function guestSlot(): SaveSlot {
  */
 export function defaultGuest(): PlayerProfile {
   const profile = guestProfile(guestSlot());
-  profile.store.quietly(() => {
-    profile.store.setPlayerName(GUEST_NAME);
-    profile.store.setClothes({ outfitColour: GUEST_SHIRT, outfitArmsColour: GUEST_SHIRT });
-  });
+  dressGuest(profile.store);
   return profile;
 }
 

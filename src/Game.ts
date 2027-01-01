@@ -44,8 +44,7 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
-import { EVERYTHING, machineControls, playersFromLink, playersFromSetup, type PlayerDevices } from './game/session/deviceSplit';
-import { playSetup } from './game/setup/chosenPlaySetup';
+import { EVERYTHING, playersChosen, type PlayerDevices } from './game/session/deviceSplit';
 import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
 import { PlayerSessions } from './game/session/PlayerSessions';
 import { outsideOwnView, PointerViews } from './game/session/pointerViews';
@@ -644,7 +643,7 @@ export class Game {
     // developer's link says so, and which of the machine's controls are whose
     // (`game/session/deviceSplit.ts`). The screens before the park and the
     // game read the one set of hardware (`machineDevices`).
-    const devices = options.players ?? playersFromLink(location.search, machineControls()) ?? playersFromSetup(playSetup());
+    const devices = playersChosen(options.players);
     this.afterArrival = options.afterArrival ?? afterArrivalAsked();
     this.input = new InputSystem({ devices: machineDevices, ...(devices ? controlsOptions(devices[0]!) : {}) });
     this.sky = park.sky;
