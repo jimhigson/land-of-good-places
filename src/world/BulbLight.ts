@@ -1,3 +1,4 @@
+import { realScene } from '../core/sceneStandIn';
 import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
 import { BEAMS, BULB_REACH, bulbFalloff, bulbLight, SPOT_COLOUR } from '../core/bulbLightShader';
 import { CASTS_CLOSE } from '../core/detail';
@@ -229,7 +230,7 @@ export class BulbLight {
     const shadows = renderer.shadowMap;
     const own = shadows.render.bind(shadows) as (lights: Light[], scene: Scene, camera: Camera) => void;
     shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
-      if (scene !== park || lights === this.casting) {
+      if (realScene(scene) !== park || lights === this.casting) {
         own(lights, scene, camera);
         return;
       }

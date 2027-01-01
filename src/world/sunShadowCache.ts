@@ -1,3 +1,4 @@
+import { realScene } from '../core/sceneStandIn';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -422,7 +423,7 @@ export class SunShadowCache {
       // with the pass off to count the main pass's draws alone).
       const passOn = shadowMap.enabled && (shadowMap.autoUpdate || shadowMap.needsUpdate);
       original(lights, scene, camera);
-      if (!passOn || scene !== this.scene || (camera.layers.mask & 1) === 0) return;
+      if (!passOn || realScene(scene) !== this.scene || (camera.layers.mask & 1) === 0) return;
       if (!lights.includes(this.light)) return;
       const oneShot = !shadowMap.autoUpdate;
       try {

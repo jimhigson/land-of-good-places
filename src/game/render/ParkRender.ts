@@ -3,9 +3,11 @@ import { VIEWMODEL_LAYER } from '../../core/constants';
 import { setPictureHeight } from '../../core/detail';
 import { inkPassOf, renderInked } from '../../core/inkPass';
 import { drawing } from '../../core/pictureView';
+import { standInFor } from '../../core/sceneStandIn';
 import { shutIn } from '../../core/shutIn';
 import type { ViewWarmup } from '../../core/viewWarmup';
 import { skyViewFor } from '../../world/Sky';
+import { spaceStem } from '../../world/occupied';
 import { SPACE_GARDEN } from '../../world/spaces';
 import type { RenderView } from '../views/RenderView';
 import { addViewScope, enterViewScopes, leaveViewScopes } from '../views/viewScope';
@@ -50,11 +52,32 @@ export class ParkRender {
     this.host = host;
   }
 
-  /** What makes the one scene each picture's own in turn (`views/worldScope.ts`), added the first time it is needed. */
+  /**
+   * The picture being drawn is lit differently from player one's, so the
+   * renderer is handed the scene's stand-in for it and keeps that picture's
+   * light counts apart from hers (`core/sceneStandIn.ts`).
+   */
+  private throughStandIn = false;
+
+  /**
+   * What makes the one scene each picture's own in turn (`views/worldScope.ts`),
+   * added the first time there is more than one picture, and the stand-in the
+   * renderer draws a differently lit picture through. Never with one player.
+   */
   private scope(): void {
     if (this.scoped) return;
     this.scoped = true;
     addViewScope(worldScope(this.host));
+    const { renderer, scene } = this.host.engine;
+    const standIn = standInFor(scene);
+    const draw = renderer.render;
+    renderer.render = (what, camera) => draw.call(renderer, this.throughStandIn && what === scene ? standIn : what, camera);
+  }
+
+  /** Whether picture `index` is of another building than player one's: another set of lights. */
+  private litApart(index: number): boolean {
+    const { host } = this;
+    return index > 0 && spaceStem(host.spaceOf(index)) !== spaceStem(host.spaceOf(0));
   }
 
   /** What the draw tells the simulation about the camera it is about to draw through (`viewNotes.ts`). */
@@ -149,9 +172,11 @@ export class ParkRender {
         const draws = info.render.calls;
         const triangles = info.render.triangles;
         this.enter(view);
-        noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i));
+        noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i), host.spaceOf(i) === SPACE_GARDEN);
         if (i > 0 && !shutIn.nothingOutside) othersSeeOut = true;
+        this.throughStandIn = this.litApart(i);
         this.park(view.camera, false, i !== views.count - 1, i);
+        this.throughStandIn = false;
         // Only while something keeps the counts from one pass to the next (`core/perfProbe.ts`).
         if (!info.autoReset) {
           const cost = (this.viewCosts[i] ??= { draws: 0, triangles: 0 });
@@ -160,6 +185,7 @@ export class ParkRender {
         }
       }
     } finally {
+      this.throughStandIn = false;
       shutIn.othersSeeOut = othersSeeOut;
       this.leave();
     }
@@ -176,7 +202,7 @@ export class ParkRender {
         const view = views.at(i);
         this.enter(view);
         // The crowd this view's camera sees, so the warm-up collects the crowd its draw will draw.
-        noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i));
+        noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i), host.spaceOf(i) === SPACE_GARDEN);
         warmPasses(host, warmup, view.camera, i);
       }
     } finally {

@@ -56,15 +56,21 @@ export function noteView(host: RenderHost): PerspectiveCamera {
  * ground with her. `picture`: which of the screen's pictures (the crowd's
  * simulation goes by every one's camera). `around`: the child this picture
  * is of, who has the sun's shadows round herself; player one without it.
+ * `ofPark`: false for one picture of several whose child is not in the park.
  */
-export function noteViewThrough(host: RenderHost, camera: PerspectiveCamera, tall: number, first: boolean, follows: boolean, picture = 0, around?: Readonly<Vector3>): void {
+export function noteViewThrough(host: RenderHost, camera: PerspectiveCamera, tall: number, first: boolean, follows: boolean, picture = 0, around?: Readonly<Vector3>, ofPark = true): void {
   const { world } = host;
   const { scene } = host.engine;
   camera.updateWorldMatrix(true, false);
   world.castleShow.shutInFor(camera, host.parkWarmup.ready && !host.miniGames.hidesPark);
   world.fireworks?.seenThrough(camera, tall);
-  chooseBridgeLevels(scene, camera);
-  chooseFarScenery(scene, camera);
+  // Not for one picture of several that is of a room: the far ground is one
+  // mesh, cut for one eye, and a camera six hundred metres off in the hotel
+  // had it cut again for itself and again for the park's, every frame.
+  if (ofPark) {
+    chooseBridgeLevels(scene, camera);
+    chooseFarScenery(scene, camera);
+  }
   world.building.ballPit.chooseFor(camera, first);
   const high = aloftFor(host, follows);
   world.dayNight.fitFogTo(camera, high);
