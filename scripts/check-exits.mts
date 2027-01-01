@@ -3172,7 +3172,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/thrillRide/ThrillRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/thrillRide/ThrillRide.ts: this.player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing });': 'rides',
   'src/world/train/ParkTrain.ts: this.ridden?.endRide();': 'rides',
-  'src/world/train/Train.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/train/Train.ts: player.beginRide(this.holderFor(by));': 'rides',
   'src/world/train/Train.ts: player.endRide(': 'rides',
 };
 const undriven: string[] = [];

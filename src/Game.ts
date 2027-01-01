@@ -47,6 +47,7 @@ import { secondProfile } from './game/setup/secondCharacter';
 import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
 import { PlayerSessions } from './game/session/PlayerSessions';
 import { PointerViews } from './game/session/pointerViews';
+import { RideScreens } from './game/session/RideScreens';
 import { controlsOptions, makeSecondPlayer, SECOND_SAVE_DELAY_MS, secondPlayerSave } from './game/session/secondPlayer';
 import { seatInPark, walksInPark } from './game/session/parkWalks';
 import { SessionActions } from './game/session/SessionActions';
@@ -1518,6 +1519,7 @@ export class Game {
     // as a ride takes the view, a selfie begins or the culler arrives.
     this.views = new GameViews(this.engine, this.camera, () => this.ownView ?? this.sessions.pictureOf(0));
     session.view = this.views.at(0);
+    this.addSystem(this.rideScreens);
     // The mouse is always player one's: with two players its cursor says so.
     setPointerBadge(devices ? playerBadge(0) : null);
     if (devices) {
@@ -1649,8 +1651,7 @@ export class Game {
       }
       this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
     };
-    this.world.train.onRideChange = (riding) =>
-      rideSweep(riding ? (this.world.train.rideView?.camera ?? null) : null);
+    this.world.train.onRideChange = (riding) => rideSweep(riding ? (this.world.train.rideView?.camera ?? null) : null);
     // The Skyride: seen getting in and out (Jim, 19 Dec 2026), not wiped —
     // `advanceCruiserShot`. Only a let-go mid-ride still wipes, as she is put
     // down far from where the car was.
@@ -1778,12 +1779,7 @@ export class Game {
       if (this.cameraOverride === null) return;
       this.cameraOverride = camera;
     };
-    this.world.railRace.onRideChange = (riding, cut) =>
-      rideCamera(
-        riding ? (this.world.railRace.rideView?.camera ?? null) : null,
-        this.world.railRace.playerStaysVisible,
-        cut,
-      );
+    this.world.railRace.onRideChange = (riding, cut) => rideCamera(riding ? (this.world.railRace.rideView?.camera ?? null) : null, this.world.railRace.playerStaysVisible, cut);
     // The hotel's own camera moments — the food close-up, a picture on the
     // wall, the view out of a fiftieth-floor window (`hotel/cinematic.ts`).
     //
@@ -3995,7 +3991,7 @@ export class Game {
     // Two players ride the cat bus in as one picture (Jim, 1 Jan 2027: *"this
     // disembark animation should show once for both players"*), and on foot
     // they share one while they are close (`game/views/Together.ts`).
-    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || this.ownView !== null || this.sessions.wholeCamera() !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null;
+    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null;
     if (!this.together) this.views.arrange(whole);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
@@ -4266,6 +4262,8 @@ export class Game {
    */
   private cameraOverride: import('three').PerspectiveCamera | null = null;
 
+  /** Each child's ride on her own part of the screen, with two players (`game/session/RideScreens.ts`). */
+  private readonly rideScreens = new RideScreens(() => this.sessions.all, (i) => this.world.players.at(i), () => this.cameraOverride, (i) => this.views.at(i).rect.width / this.views.at(i).rect.height, () => this.engine.aspect);
   /** A picture being taken, for this one draw ({@link picture}). */
   private picturing: PerspectiveCamera | null = null;
   private pictureTall = 1;
@@ -4276,7 +4274,7 @@ export class Game {
    * underneath, cuts and all, to be come back to.
    */
   private get ownView(): PerspectiveCamera | null {
-    return this.picturing ?? this.selfie?.view ?? this.cameraOverride;
+    return this.picturing ?? this.selfie?.view ?? this.rideScreens.shared ?? this.cameraOverride;
   }
 
   /** What the park is drawn through. */

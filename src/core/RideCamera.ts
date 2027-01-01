@@ -233,6 +233,16 @@ export class RideCamera {
   private readonly look: LookControl = createLookControl();
 
   /**
+   * **Whose controls look round**, with two players: her own stick or keys
+   * and nobody else's. Null (one player) reads every key, pad and finger, as
+   * it always did.
+   */
+  steeredBy: { readonly moveX: number; readonly moveY: number; readonly peekX: number; readonly peekY: number } | null = null;
+  /** Whether the mouse turns this view: false for a child who is not player one. */
+  mouse = true;
+  private readonly steered = { x: 0, y: 0, wants: false, dragging: false, touch: null as LookReading['touch'] };
+
+  /**
    * The phone-tilt path, or `null` where there is no such API at all — desktop
    * browsers that have never heard of it, and Node, where the parity trace
    * runs. Built eagerly because listening costs nothing until events arrive,
@@ -360,17 +370,17 @@ export class RideCamera {
    * pitch each frame, never into it.
    */
   update(dt: number, clock: number, pitchBias = 0): LookReading {
-    const look = this.look.read();
+    const look = this.steeredBy ? this.readSteer(this.steeredBy) : this.look.read();
 
     // The phone, if it is talking to us. `null` — no sensor, no permission, not
     // warmed up, gone quiet — falls straight through to the thumb below, which
     // is byte-for-byte the code the parity trace covers.
-    const sensor = this.orientation?.read(dt) ?? null;
+    const sensor = this.steeredBy ? null : (this.orientation?.read(dt) ?? null);
     this.tilts = sensor !== null;
     if (sensor !== null) return this.applySensor(sensor.yaw, sensor.pitch, look, pitchBias);
 
     // A mouse says how far, not how fast: straight on, with nothing to settle.
-    const mouse = mouseLook.turn();
+    const mouse = this.mouse ? mouseLook.turn() : null;
     if (mouse) {
       this.yaw -= mouse.dx * MOUSE_TURN;
       this.pitch -= mouse.dy * MOUSE_TURN; // clamped with the rest, below
@@ -440,6 +450,15 @@ export class RideCamera {
     // the slide is what turns her head.
     this.sensorReading.dragging = look.dragging;
     return this.sensorReading;
+  }
+
+  /** Her own controls as a look reading: the stick or keys she walks with, and the stick she looks about with. */
+  private readSteer(by: NonNullable<RideCamera['steeredBy']>): LookReading {
+    const reading = this.steered;
+    reading.x = Math.max(-1, Math.min(1, by.moveX + by.peekX));
+    reading.y = Math.max(-1, Math.min(1, by.moveY + by.peekY));
+    reading.wants = reading.x !== 0 || reading.y !== 0;
+    return reading;
   }
 
   resize(width: number, height: number): void {

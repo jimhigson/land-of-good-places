@@ -28,6 +28,8 @@ import { carPieces, highestTop, widestHalf } from './trainBodies';
 import { playChuff, playStationBell, playTrainWhistle, setTrainAudioCarry } from './trainSounds';
 import type { TrainPassenger } from './service';
 import type { OnTheLine } from './ParkTrain';
+import type { Actor } from '../players';
+import { aboard, lookWith, type Boarding, type Riders } from '../rides/aboard';
 import { movesUp } from '../moveUp';
 
 /**
@@ -143,6 +145,17 @@ export const SEATS_PER_TRAIN = CARRIAGE_COUNT * 2;
 /** Seat 0 is always kept for the player; children take the rest. */
 const PLAYER_SEAT = 0;
 /**
+ * **A second child's seat**: the bench behind player one's, in the next
+ * carriage, facing the way the train goes as hers does. Kept for her always
+ * (it is the companion's bench with one player, so no child of the crowd ever
+ * had it).
+ */
+const SECOND_SEAT = 2;
+/** With two children playing, where each one's companion sits: the two benches of the last carriage, behind them both. */
+const SHARED_COMPANION_SEATS = [4, 5] as const;
+/** The seat kept for player `index`. */
+const seatOf = (index: number): number => (index === 0 ? PLAYER_SEAT : SECOND_SEAT);
+/**
  * **Her companion's seat** — the bench right behind hers, in the next
  * carriage, facing her back (Jim, 19 Oct 2026: *"one rides on the seat
  * alongside the player"*). Not the bench facing her in her own carriage: she
@@ -173,6 +186,15 @@ export const STOP_OFFSET = LOCO_LENGTH / 2 + CAR_GAP + (CARRIAGE_COUNT * CARRIAG
 
 /** Where her eyes are over her seat, in first person. */
 export const RIDER_EYE = { x: 0, y: 0.62, z: 0 } as const;
+
+/** One child aboard: her seat, when she got on, her own view, and what her screen is told (`rides/aboard.ts`). */
+interface Riding {
+  readonly by: Actor;
+  readonly seat: number;
+  readonly boardedAt: number;
+  readonly view: RideCamera | null;
+  readonly boarding: Boarding;
+}
 
 interface Seat {
   /** Which car, and which of its seats. */
@@ -206,12 +228,13 @@ export function planYawOf(object: Object3D): number {
 export interface Railway {
   readonly route: TrainRoute;
   readonly stations: readonly Station[];
-  /** Her, once `World` has given her; `null` in a headless park. */
-  readonly rider: Player | null;
+  /** Who is playing: every child may ride, each in her own seat. Nobody in a headless park. */
+  readonly riders: Riders;
   /** Ahead of the train beside a platform, how far off the line's middle a body is in its way. */
   readonly platformAhead: number;
-  /** Her first-person view, mounted in whichever train she boards. */
-  readonly rideView: RideCamera | null;
+  /** A child's first-person view, mounted in whichever train she boards: one each, or null in a park with no screen. */
+  viewFor(by: Actor): RideCamera | null;
+  /** Player one got on or off. Another child's screen asks `rides/aboard.ts`. */
   readonly onRideChange: ((riding: boolean) => void) | null;
   /** Everybody the trains look out for. */
   lookout(): Iterable<OnTheLine>;
@@ -262,12 +285,14 @@ export class Train {
   /** How loud it is where she is, 0..1 — every noise it makes is played at this. */
   private carry = 1;
 
-  private playerRiding = false;
-  private playerBoardedAt = 0;
-  /** Set on alighting; cleared when the train pulls out, so you get a moment. */
-  private boardingLocked = false;
-  /** Where her eye rides: a mount in her seat's carriage, once she is given. */
+  /** The children aboard, each in her own seat: player one's first if she is among them. */
+  private readonly riding: Riding[] = [];
+  /** Set on alighting, a child each; cleared when the train pulls out, so you get a moment. */
+  private readonly boardingLocked = new Set<Actor>();
+  /** Where player one's eye rides: a mount in her seat's carriage, once she is given. */
   seatMount: Group | null = null;
+  /** Where each kept seat's eye rides, by seat number: made when first sat in. */
+  private readonly seatMounts: (Group | undefined)[] = [];
 
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
@@ -275,18 +300,28 @@ export class Train {
   private readonly seatWorld = new Vector3();
 
   /**
-   * Whoever rides the train is held by this — and let go by getting off: at the
-   * platform it is standing at, or, mid-journey, at the next one's stand.
+   * Whoever rides the train is held by one of these, a child each — and let go
+   * by getting off: at the platform it is standing at, or, mid-journey, at the
+   * next one's stand.
    */
-  readonly holder: RideHolder = {
-    holding: 'the train',
-    letGo: () => {
-      const player = this.line.rider;
-      if (player && this.playerRiding) this.alight(player);
-    },
-    // Her companion, on the bench behind hers ({@link COMPANION_SEAT}).
-    companion: { beside: (seat) => this.companionSeatPose(seat) },
-  };
+  private holderFor(by: Actor): RideHolder {
+    return {
+      holding: 'the train',
+      letGo: () => {
+        const riding = this.ridingOf(by);
+        if (riding) this.alight(riding);
+      },
+      // Her companion, on the bench behind hers ({@link COMPANION_SEAT}).
+      companion: { beside: (seat) => this.companionSeatPose(seat, by) },
+    };
+  }
+
+  /** `by`'s ride on this train, or null. */
+  private ridingOf(by: Actor | null): Riding | null {
+    if (!by) return null;
+    for (const riding of this.riding) if (riding.by === by) return riding;
+    return null;
+  }
 
   /**
    * @param start where along the loop its engine's centre starts, metres
@@ -385,17 +420,22 @@ export class Train {
 
   /** Is it time to shut the doors early, for the train behind to come in (`moveUp.ts`)? */
   private movesUp(): boolean {
-    if (this.dwellRemaining > DWELL_SECONDS - LEAST_DWELL_SECONDS || this.playerRiding) return false;
+    if (this.dwellRemaining > DWELL_SECONDS - LEAST_DWELL_SECONDS || this.riding.length > 0) return false;
     const next = this.line.behind(this);
     if (!next) return false;
-    const behind = next.playerRiding ? 'her' : next.seats.some((seat) => seat.taken === 'npc') ? 'children' : null;
+    const behind = next.riding.length > 0 ? 'her' : next.seats.some((seat) => seat.taken === 'npc') ? 'children' : null;
     // Getting on or off a train is all at once: nobody is ever half way.
     return movesUp({ behind, waited: next.heldFor, boarding: false, offered: null });
   }
 
-  /** True while she is aboard. */
+  /** True while player one is aboard. */
   get isRiding(): boolean {
-    return this.playerRiding;
+    return this.ridingOf(this.line.riders.first) !== null;
+  }
+
+  /** True while `by` is aboard. */
+  carries(by: Actor): boolean {
+    return this.ridingOf(by) !== null;
   }
 
   /**
@@ -461,29 +501,46 @@ export class Train {
    * she has not just got off it (`boardingLocked`, until it pulls out).
    */
   requestBoard(player: Player, elapsed: number, standsOn: (station: Station) => boolean): boolean {
-    const seat = this.seats[PLAYER_SEAT];
+    // Whose body it is: player one's where the park has no list that knows her (a check's stand-in).
+    const by = this.line.riders.players?.of(player) ?? this.line.riders.first;
+    if (!by) return false;
+    const seatNumber = seatOf(by.index);
+    const seat = this.seats[seatNumber];
     if (!seat) return false;
-    if (this.stoppedStop === null || this.boardingLocked || seat.taken !== null) return false;
+    if (this.stoppedStop === null || this.boardingLocked.has(by) || seat.taken !== null) return false;
     if (player.riding) return false; // already on a slide, or in the lift
 
     const station = this.line.stations[this.stoppedStop];
     if (!station || !standsOn(station)) return false;
 
     seat.taken = 'player';
-    this.playerRiding = true;
-    this.playerBoardedAt = elapsed;
-    // Her eye goes into this train's seat: one view, mounted in whichever train she boards.
-    if (this.seatMount) this.line.rideView?.mountOn(this.seatMount, RIDER_EYE);
-    player.beginRide(this.holder);
+    // Her eye goes into this train's seat: one view a child, mounted in whichever train she boards.
+    const view = this.line.viewFor(by);
+    const mount = by.index === 0 ? this.seatMount : this.mountAt(seatNumber);
+    if (view && mount) view.mountOn(mount, RIDER_EYE);
+    lookWith(view, by, this.line.riders.shared);
+    const riding: Riding = {
+      by,
+      seat: seatNumber,
+      boardedAt: elapsed,
+      view,
+      // The train itself is the vehicle: two children on one train are in one picture.
+      boarding: { camera: view?.camera ?? null, vehicle: this, showsHer: view === null, end: () => this.endRide(by) },
+    };
+    // Player one first, so the first child's view is the one asked.
+    if (by.index === 0) this.riding.unshift(riding);
+    else this.riding.push(riding);
+    aboard.board(by, riding.boarding);
+    player.beginRide(this.holderFor(by));
     this.sound(playStationBell);
-    this.line.rideView?.board();
-    this.line.onRideChange?.(true);
+    view?.board();
+    if (by.index === 0) this.line.onRideChange?.(true);
     return true;
   }
 
-  /** "Get off", while she rides and it stands at `stop`'s platform. */
-  canAlightAt(stop: number): boolean {
-    return this.playerRiding && this.stoppedStop === stop;
+  /** "Get off", while she rides and it stands at `stop`'s platform. `by`: player one where none is named. */
+  canAlightAt(stop: number, by: Actor | null = this.line.riders.first): boolean {
+    return this.stoppedStop === stop && this.ridingOf(by) !== null;
   }
 
   /**
@@ -493,29 +550,30 @@ export class Train {
    * train ahead, when it stays where it is and she is set down at the next
    * platform anyway. Standing at one, it stays.
    */
-  endRide(): void {
-    const player = this.line.rider;
-    if (!player || !this.playerRiding) return;
+  endRide(by: Actor | null = this.line.riders.first): void {
+    const riding = this.ridingOf(by);
+    if (!riding) return;
     if (this.stoppedStop === null) {
       const target = this.line.stations[this.nextStop];
       const jump = target ? this.route.forwardGap(this.distance, this.route.wrap(target.distance + this.stopOffset)) : 0;
-      if (jump + TRAIN_KEEPS_BACK > this.line.gapAhead(this)) {
-        // The train ahead is in the way of the jump: she gets off at the next
-        // platform; this train runs on there in its own time.
-        this.alight(player, false);
+      // The train ahead is in the way of the jump, or another child is riding
+      // on and the train is not hers to hurry: she gets off at the next
+      // platform; this train runs on there in its own time.
+      if (this.riding.length > 1 || jump + TRAIN_KEEPS_BACK > this.line.gapAhead(this)) {
+        this.alight(riding, false);
         return;
       }
       this.arriveAtNextStop();
       this.placeCars();
     }
-    this.alight(player);
+    this.alight(riding);
   }
 
   /** "Get off, please." Ignored while the train is moving — there is nowhere to step. */
-  requestAlight(): void {
-    const player = this.line.rider;
-    if (!player || !this.playerRiding || this.stoppedStop === null) return;
-    this.alight(player);
+  requestAlight(by: Actor | null = this.line.riders.first): void {
+    const riding = this.ridingOf(by);
+    if (!riding || this.stoppedStop === null) return;
+    this.alight(riding);
   }
 
   /** Its run along the loop, this frame: speed, the stations, the line ahead. */
@@ -573,7 +631,7 @@ export class Train {
     // Moving: if it was standing at a platform, it has left it now.
     if (this.stoppedStop !== null) {
       this.stoppedStop = null;
-      this.boardingLocked = false;
+      this.boardingLocked.clear();
       this.sound(playTrainWhistle);
     }
 
@@ -666,6 +724,8 @@ export class Train {
     if (riders >= MAX_NPC_RIDERS) return null;
     for (let i = 0; i < this.seats.length; i += 1) {
       if (i === PLAYER_SEAT || i === COMPANION_SEAT) continue;
+      // Two children playing: each one's companion has a bench of the last carriage.
+      if (this.line.riders.shared && (i === SHARED_COMPANION_SEATS[0] || i === SHARED_COMPANION_SEATS[1])) continue;
       const seat = this.seats[i];
       if (seat && seat.taken === null && !this.upOn(seat.car)) {
         seat.taken = 'npc';
@@ -690,12 +750,17 @@ export class Train {
    * stood once shouldered her off the carriage (`check:solids` clause 13).
    */
   private upOn(car: number): boolean {
-    const player = this.line.rider;
     const carriage = this.carriages[car];
-    if (!player || player.riding || !carriage) return false;
-    carriage.root.updateMatrixWorld();
-    const local = carriage.root.worldToLocal(_upOnScratch.copy(player.position));
-    return Math.abs(local.x) <= CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS && Math.abs(local.z) <= CARRIAGE_LENGTH / 2 + PLAYER_RADIUS && local.y >= CAR_FLOOR_Y;
+    if (!carriage) return false;
+    const all = this.line.riders.all;
+    for (let i = 0; i < all.length; i += 1) {
+      const { player } = all[i]!;
+      if (player.riding) continue;
+      carriage.root.updateMatrixWorld();
+      const local = carriage.root.worldToLocal(_upOnScratch.copy(player.position));
+      if (Math.abs(local.x) <= CARRIAGE_BODY_HALF_WIDTH + PLAYER_RADIUS && Math.abs(local.z) <= CARRIAGE_LENGTH / 2 + PLAYER_RADIUS && local.y >= CAR_FLOOR_Y) return true;
+    }
+    return false;
   }
 
   /** Where a seat is in the world, with `lift` added to the floor height — asked of the carriage's own matrix. */
@@ -712,8 +777,8 @@ export class Train {
   }
 
   /** Where her companion sits this frame: on {@link COMPANION_SEAT}'s bench, facing the way that bench faces. */
-  private companionSeatPose(seat: CompanionSeat): boolean {
-    const entry = this.seats[COMPANION_SEAT];
+  private companionSeatPose(seat: CompanionSeat, by: Actor): boolean {
+    const entry = this.seats[this.line.riders.shared ? SHARED_COMPANION_SEATS[Math.min(by.index, 1)]! : COMPANION_SEAT];
     const car = entry ? this.carriages[entry.car] : undefined;
     const local = car && entry ? car.seats[entry.index] : undefined;
     if (!car || !local) return false;
@@ -732,30 +797,43 @@ export class Train {
 
   /** Her eye's mount in her seat's carriage — made when she is given (`ParkTrain.attachPlayer`). */
   makeSeatMount(): Group | null {
-    const seat = this.seats[PLAYER_SEAT];
-    const car = seat ? this.carriages[seat.car] : undefined;
-    const local = car?.seats[seat?.index ?? 0];
-    if (!car || !local) return null;
-    this.seatMount = new Group();
-    this.seatMount.position.set(local.x, SEAT_Y, local.z);
-    car.root.add(this.seatMount);
+    this.seatMount = this.mountAt(PLAYER_SEAT);
     return this.seatMount;
   }
 
-  /** While she rides: her seat, the first-person look, and the hop that means "let me off". */
+  /** The eye's mount over seat `seatNumber`, in its carriage: made the first time it is asked for. */
+  private mountAt(seatNumber: number): Group | null {
+    const made = this.seatMounts[seatNumber];
+    if (made) return made;
+    const seat = this.seats[seatNumber];
+    const car = seat ? this.carriages[seat.car] : undefined;
+    const local = car?.seats[seat?.index ?? 0];
+    if (!car || !local) return null;
+    const mount = new Group();
+    mount.position.set(local.x, SEAT_Y, local.z);
+    car.root.add(mount);
+    this.seatMounts[seatNumber] = mount;
+    return mount;
+  }
+
+  /** While a child rides: her seat, the first-person look, and the hop that means "let me off". One turn a child aboard. */
   updateRider(context: FrameContext): void {
-    const player = this.line.rider;
-    if (!player || !this.playerRiding) return;
-    const seat = this.seats[PLAYER_SEAT];
-    if (!seat) return;
-    // Feet on the carriage floor, seated, as an NPC rider's.
-    this.seatPosition(seat, 0, player.position.y);
-    const car = this.carriages[seat.car];
-    player.setRidePose(this.seatWorld.x, this.seatWorld.y, this.seatWorld.z, car ? planYawOf(car.root) : 0);
-    this.line.rideView?.update(context.dt, context.elapsed);
-    const settled = context.elapsed - this.playerBoardedAt > BOARDING_GRACE;
-    // A hop is the accelerator for the "Get off" chip; walking is not a way off.
-    if (settled && this.stoppedStop !== null && context.input.justPressed('jump')) this.alight(player);
+    for (let i = this.riding.length - 1; i >= 0; i -= 1) {
+      const riding = this.riding[i]!;
+      const { player } = riding.by;
+      const seat = this.seats[riding.seat];
+      if (!seat) continue;
+      // Feet on the carriage floor, seated, as an NPC rider's.
+      this.seatPosition(seat, 0, player.position.y);
+      const car = this.carriages[seat.car];
+      player.setRidePose(this.seatWorld.x, this.seatWorld.y, this.seatWorld.z, car ? planYawOf(car.root) : 0);
+      riding.view?.update(context.dt, context.elapsed);
+      const settled = context.elapsed - riding.boardedAt > BOARDING_GRACE;
+      // A hop is the accelerator for the "Get off" chip; walking is not a way off.
+      // Her own button: the frame's is player one's.
+      const controls = riding.by.index === 0 ? context.input : riding.by.controls;
+      if (settled && this.stoppedStop !== null && controls?.justPressed('jump')) this.alight(riding);
+    }
   }
 
   /**
@@ -763,11 +841,16 @@ export class Train {
    * along. `lock` keeps her from being put straight back on until it pulls
    * out; not when the train is not there to pull out.
    */
-  private alight(player: Player, lock = true): void {
-    const seat = this.seats[PLAYER_SEAT];
+  private alight(riding: Riding, lock = true): void {
+    const { by } = riding;
+    const { player } = by;
+    const seat = this.seats[riding.seat];
     if (seat) seat.taken = null;
-    this.playerRiding = false;
-    this.boardingLocked = lock;
+    const at = this.riding.indexOf(riding);
+    if (at >= 0) this.riding.splice(at, 1);
+    aboard.leave(by, riding.boarding);
+    if (lock) this.boardingLocked.add(by);
+    else this.boardingLocked.delete(by);
     const station = this.line.stations[this.stoppedStop ?? this.nextStop] ?? null;
     // The platform stand is already a genuine exit — `train/plan.ts` solves it
     // clear of every plot — and `endRide`'s put-down rule still checks it.
@@ -776,7 +859,7 @@ export class Train {
         ? { x: station.standX, y: station.surfaceY, z: station.standZ, facing: Math.atan2(-station.standX, -station.standZ) }
         : { x: player.position.x, y: player.position.y, z: player.position.z },
     );
-    this.line.onRideChange?.(false);
+    if (by.index === 0) this.line.onRideChange?.(false);
   }
 
   /** Chuffs and smoke, and its lamps after dark. */
