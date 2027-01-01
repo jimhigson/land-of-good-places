@@ -18,7 +18,8 @@ const LOCKS: EdgeKind = locks('coat', {
   // A whole number of waves round, so the last lock meets the first.
   wave: 'at.y * 0.9 + at.x * 18.8495559 / coatCut.x',
   around: 'coatCut.x',
-  fade: [4.5, 8],
+  // Under this an edge is a speck or two different from a plain one, and none of it is worked out.
+  fade: [7, 10],
 });
 /**
  * A lock may not take its light from further round than this, or the far side of a small ear shows on the near one. Locks
