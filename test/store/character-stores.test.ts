@@ -295,6 +295,31 @@ describe('gameStore, as everything has always used it', () => {
     expect(structuredClone(state).paused).toBe(true);
   });
 
+  it('keeps its state in V8\u2019s fast shape, so reading it every frame costs what it did', async () => {
+    // `gameStore.get()` is read by about 250 call sites, some every frame. The
+    // two park flags on it are accessors, and the obvious way to write them
+    // (getters in the object literal) makes V8 keep the whole object as a hash
+    // table: measured on Node 26, 35 ns for a `get()` and four reads against
+    // 0.5 ns, on every field, her purse and inventory included. Nothing in the
+    // language can see that, so this asks V8.
+    const { setFlagsFromString } = await import('node:v8');
+    setFlagsFromString('--allow-natives-syntax');
+    const hasFastProperties = new Function('o', 'return %HasFastProperties(o)') as (o: object) => boolean;
+
+    // Controls on the instrument: it can say yes, and it can say no.
+    expect(hasFastProperties({ a: 1, b: 2 })).toBe(true);
+    const table: Record<string, number> = {};
+    for (let i = 0; i < 3000; i += 1) table[`key${i}`] = i;
+    expect(hasFastProperties(table)).toBe(false);
+
+    expect(hasFastProperties(gameStore.get())).toBe(true);
+    // And after a load, which makes the state afresh; and on a slot card's.
+    const loaded = new CharacterStore(new ParkSession());
+    loaded.hydrate(saveOf('Wren', { timeOfDay: 0.86, dayCount: 7, lightsOn: true }));
+    expect(hasFastProperties(loaded.get())).toBe(true);
+    expect(hasFastProperties(stateFromSave(saveOf('Wren', { timeOfDay: 0.86, dayCount: 7, lightsOn: true })))).toBe(true);
+  });
+
   it('counts a pause as one change and tells its subscribers once, as before', async () => {
     const told = countTold(gameStore);
     const before = gameStore.revision;

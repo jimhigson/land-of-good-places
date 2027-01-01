@@ -1,9 +1,10 @@
 import { PALETTE } from '../core/palette';
 import { PLAYER_DEFAULT_NAME } from '../core/constants';
-import { ParkSession, newParkClock, parkSession, readClockInto } from './parkSession';
+import { ParkSession, newParkClock, parkSession, readClockInto, viewOfSession } from './parkSession';
 import type { SaveFile, SavedGame } from './save';
 import type {
   BackpackKind,
+  CharacterState,
   CuteCategory,
   CutePlacement,
   FacePaintId,
@@ -1414,13 +1415,11 @@ export class CharacterStore {
 
 /**
  * A new character, in `session`'s park. The three things that are the park's
- * are not copied in: `world` is the session's own object and the two flags
- * read through to it, so the state is a view of the session for as long as
- * either lasts. Own, enumerable getters, so a spread or a `JSON.stringify` of
- * the state still finds them.
+ * are not copied in: the state is given a view of the session
+ * ({@link viewOfSession}), for as long as either lasts.
  */
 function createInitialState(session: ParkSession): GameState {
-  return {
+  const character: CharacterState = {
     parkName: 'Land of Good Places',
     mode: 'normal',
     money: 500,
@@ -1456,7 +1455,6 @@ function createInitialState(session: ParkSession): GameState {
       maxHealth: 5,
       facePaint: null,
     },
-    world: session.world,
     collection: {},
     inventory: [],
     carriedUid: null,
@@ -1464,13 +1462,8 @@ function createInitialState(session: ParkSession): GameState {
     wornHatUid: null,
     wornJetpackUid: null,
     wornKeychainUid: null,
-    get paused(): boolean {
-      return session.paused;
-    },
-    get debugOverlay(): boolean {
-      return session.debugOverlay;
-    },
   };
+  return viewOfSession(character, session);
 }
 
 /**
