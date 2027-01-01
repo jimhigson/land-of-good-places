@@ -65,6 +65,22 @@ same, so nothing is due and nothing changes (583,691 both ways). The cost of
 a second view is its three passes (sun shadow, hidden picture, screen), not
 detail.
 
+## Looked at (headless Chromium, SwiftShader, built preview)
+
+1280x720 and 720x1280, `/spawn?pos=0,0` with and without `views=2`:
+
+- One view is the picture it was, beside the same shot of `1be0869`.
+- Two views are each whole: ink lines, water and its rainbow, sun shadows,
+  the crowd, mist. Left and right on landscape, top and bottom on portrait,
+  player one first, no gap and no smear at the join.
+- `/library?views=2`: the room in both halves. `/selfie` on portrait: black
+  bands and the picture between them, as before. `/arrive?views=2`: one
+  whole picture (the bus's camera has the screen).
+- The follow camera never sees the sky (a narrow lens looking down), so on
+  the dev server the second view's camera was tipped up to the horizon: the
+  sky, and by night the stars, are drawn in that half only and end at its
+  edge.
+
 ## Slow here
 
 This sandbox draws through SwiftShader: a boot is 1 to 5 minutes and a frame
@@ -93,6 +109,10 @@ frame time here means anything**: the 120/60 question needs a real GPU.
   rectangle but nothing draws a map in it.
 
 ## Found on the way
+
+- `test/collision/downBesideWall.test.ts` is in no shard of
+  `test/procgenShards.ts` on `1be0869`, so `LGP_PROCGEN_SHARD=N` refuses to
+  run. Not from this branch.
 
 - `pnpm run check:ink` fails on `1be0869` itself: `kerb-strip has no line
   ("ground"), and is not on this check's list`. Not from this branch.
