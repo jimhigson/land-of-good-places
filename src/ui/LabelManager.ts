@@ -192,6 +192,12 @@ export class LabelManager {
   private readonly itemBest = new Map<string, Entry>();
   /** No label is drawn at all while this is set: a scene is on (the fireworks). */
   quiet = false;
+  /**
+   * {@link quiet}, for one picture of several (`view.slot`): a child's own
+   * selfie in her own half puts the labels away there and not in the other
+   * child's. Whoever sets an entry puts it back (`game/menus/PlayerMenus.ts`).
+   */
+  readonly hushed: boolean[] = [];
   /** The only label drawn while this is set: what she asks a pet (`world/petInvite/`). */
   solo: ManagedLabel | null = null;
   private clock = 0;
@@ -323,6 +329,7 @@ export class LabelManager {
     for (const entry of entries) {
       entry.wanted =
         !this.quiet &&
+        this.hushed[slot] !== true &&
         (entry.only === undefined || entry.only === slot) &&
         (this.solo === null || this.solo === entry.label) &&
         entry.label.measure(view, entry.rect) &&

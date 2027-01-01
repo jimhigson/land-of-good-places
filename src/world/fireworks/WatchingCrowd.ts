@@ -62,8 +62,9 @@ export class WatchingCrowd {
   /** Who holds an umbrella when it rains (`weather/show.ts`). */
   readonly umbrellas: RainAudience['holders'];
 
-  constructor(area: PicnicArea) {
-    const seats = area.seats.filter((seat) => seat !== area.herSeat);
+  /** `taken`: the seats the players have, which no child of the crowd sits in: hers, and a second child's beside her. */
+  constructor(area: PicnicArea, taken: readonly PicnicPlace[] = [area.herSeat]) {
+    const seats = area.seats.filter((seat) => !taken.includes(seat));
     const places = [...seats, ...area.standing];
     this.kids = new KidCrowd(places.length, { wheelchairs: true });
     this.kids.crowd.group.name = 'fireworks:children';

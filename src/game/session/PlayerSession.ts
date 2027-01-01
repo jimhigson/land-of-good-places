@@ -9,8 +9,6 @@ import { Parade } from '../../entities/parade/Parade';
 import type { Player } from '../../entities/Player';
 import { TapNavigator } from '../../entities/TapNavigator';
 import { WornFlower } from '../../entities/WornFlower';
-import { HeldThing } from './heldThing';
-import { SessionPetMenu } from './sessionPets';
 import type { SessionInvites } from './sessionInvites';
 import { WornHat } from '../../entities/WornHat';
 import { WornJetpack } from '../../entities/WornJetpack';
@@ -136,8 +134,6 @@ export class PlayerSession implements FramePlayer, ActorParts {
    * members where they always were.
    */
   actions: SessionActions | null = null;
-  /** A child after player one's own pets menu (`sessionPets.ts`). Null for player one, whose is the game's. */
-  pets: SessionPetMenu | null = null;
   /** A child after player one's own scene for asking a pet to join her (`sessionInvites.ts`): hers once she is in the park's list. */
   invites: SessionInvites | null = null;
   /** Her own part of the screen: where her panels go, her iris, and what has her picture's camera (`SessionScreen.ts`). */
@@ -212,12 +208,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
     this.parade.watchWayAhead((out, reach) => this.tapNavigator.wayAhead(out, reach));
 
     const own: GameSystem[] = [this.wornFlower, this.wornHat, this.wornJetpack, this.wornKeychain, this.parade];
-    // What a child after player one carries: player one's hand is the shops' (`Shopping`).
-    if (parts.index > 0) own.push(new HeldThing(player, store));
     this.systems = own;
     this.frame = { dt: 0, timeScale: 1, elapsed: 0, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward };
-    // Her own pets menu, which has her controls while it is open: player one's is the game's.
-    if (parts.index > 0) own.push((this.pets = new SessionPetMenu(this)));
   }
 
   /** Her own saved character's store: what the park spends from and gives to when something is done for her. */
@@ -254,8 +246,6 @@ export class PlayerSession implements FramePlayer, ActorParts {
   /** Her controls for this frame. Every player's are read one after the other, in the same order each frame. */
   readControls(): void {
     this.input.update();
-    // Her own menu first, as player one's owners are asked (`core/input/Controls.ts`): while it has them, she stands still.
-    if (this.pets?.control(this.input, this.frame.dt)) this.input.silence();
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites?.active) this.input.swallow();
   }

@@ -98,6 +98,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/hintWords.test.ts',
     'test/multiplayer/paneMouse.test.ts',
     'test/multiplayer/stallsForEach.test.ts',
+    // mp/s2-menus: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/menusForEach.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

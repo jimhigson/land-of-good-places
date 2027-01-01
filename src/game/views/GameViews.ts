@@ -94,6 +94,34 @@ export class GameViews {
     return view;
   }
 
+  /** Two pictures as asked for now: a half each, or a half divided again for whoever has her map open. */
+  private two: ViewRequest = TWO;
+
+  /**
+   * Whose map is open, player one's then player two's: her own half is
+   * divided again the other way, her picture first and her map second (Jim,
+   * 1 Jan 2027). Asked every frame and free unless it has changed.
+   */
+  setMaps(first: boolean, second: boolean): void {
+    const now = this.two.kind === 'two' ? this.two.maps : undefined;
+    if ((now?.[0] ?? false) === first && (now?.[1] ?? false) === second) return;
+    this.two = first || second ? { kind: 'two', maps: [first, second] } : TWO;
+  }
+
+  /** A child has her map open: the two are not one picture while she has. */
+  get mapOpen(): boolean {
+    return this.two !== TWO;
+  }
+
+  /**
+   * **A child has something of her own open over her own half** (her
+   * Cute-o-dex, its prize): the two are not one picture while she has, or it
+   * would lie over half of a picture both are in, and the other child could
+   * be standing under it. Said every frame by whoever owns those
+   * (`game/menus/PlayerMenus.ts`).
+   */
+  panelOpen = false;
+
   /** More than one picture is on the screen. */
   get split(): boolean {
     return this.count > 1;
@@ -153,7 +181,7 @@ export class GameViews {
    * each is one picture for everybody when it does.
    */
   arrange(whole: boolean, joined = false): void {
-    if (this.views.length > 1) this.show(whole ? ONE : joined ? MERGED : TWO);
+    if (this.views.length > 1) this.show(whole ? ONE : joined ? MERGED : this.two);
   }
 
   /** The second picture's camera follows her as her own does: straight after her own has moved. */

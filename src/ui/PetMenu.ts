@@ -38,7 +38,7 @@ export interface PetMenuDeps {
   bringOut(uid: string): void;
   /** False while something else has the screen or has her. */
   mayOpen(): boolean;
-  /** Whose backpack: player one's, where none is given. A child after her has her own menu over her own (`game/session/sessionPets.ts`). */
+  /** Whose backpack: player one's, where none is given. A child after her has her own menu over her own (`game/menus/PlayerMenus.ts`). */
   readonly store?: CharacterStore;
   /**
    * Whether a press anywhere else on the page shuts it: yes, where nothing is
@@ -74,6 +74,7 @@ export class PetMenu implements ControlOwner {
 
   constructor(deps: PetMenuDeps) {
     this.deps = deps;
+    this.store = deps.store ?? gameStore;
     this.root = document.createElement('div');
     this.root.className = 'petmenu';
 
@@ -96,7 +97,6 @@ export class PetMenu implements ControlOwner {
     if (deps.shutByPressElsewhere ?? true) this.root.append(this.elsewhere);
     this.root.append(this.button, this.list);
     this.show();
-    this.store = deps.store ?? gameStore;
     this.unsubscribe = this.store.subscribe(() => this.refresh());
   }
 

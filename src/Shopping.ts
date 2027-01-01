@@ -7,7 +7,7 @@ import type { Player } from './entities/Player';
 import type { ChipStall } from './world/chipStall/ChipStall';
 import type { Squeezes } from './art/models/saucePlan';
 import type { World } from './world';
-import type { PetGuest } from './world/petInvite/invites';
+import { askedBy, hasOwnScene, type PetGuest } from './world/petInvite/invites';
 import type { ShopStand } from './world/building/shops/Shops';
 import type { MallStall } from './world/building/shops/MallStall';
 import { pressAction, type ZoneAction } from './world/interact';
@@ -440,9 +440,10 @@ export class Shopping implements GameSystem {
   }
 
   private askToCome(item: ShopItem, from: Vector3, by?: Actor): boolean {
-    // The scene of asking a pet has the whole screen and is player one's (`world/petInvite/`):
-    // a second child's is hers at once, paid for, and walks with her from the counter.
-    if (by && by.index > 0) {
+    // A second child with no scene of her own (a headless park, a check's stand-in): hers at once,
+    // paid for, and it walks with her from the counter. With one, it is asked below as player one's is.
+    const second = by !== undefined && by.index > 0;
+    if (second && !hasOwnScene(by)) {
       const joined = by.store.invitePet(specFor(item), item.price);
       if (joined) {
         by.store.petArrived();
@@ -462,7 +463,9 @@ export class Shopping implements GameSystem {
       );
       return true;
     }
-    if (this.invite({ spec: specFor(item), price: item.price, handle, from })) return true;
+    const guest: PetGuest = { spec: specFor(item), price: item.price, handle, from };
+    // Player one's scene has the whole screen (`Game.invites`); a second child's is her own, in her own half (`session/sessionInvites.ts`).
+    if (second ? askedBy(guest, by) : this.invite(guest)) return true;
     handle.dispose?.();
     return false;
   }

@@ -110,8 +110,6 @@ export class PlayerHalves {
         // The seam's own first user: what is hers on the screen is mounted where her screen says.
         session.screen.overlay().append(holder);
         hud = new Hud(holder, session.profile.store);
-        // Her pets menu, last in her own row of buttons (`session/sessionPets.ts`).
-        session.pets?.mount(hud);
       }
 
       // Her hop button, in her own corner. Player one's is the one the game
@@ -190,6 +188,11 @@ export class PlayerHalves {
       }
     }
     this.arrows.update(this.covered);
+  }
+
+  /** A second child's own row of buttons and purse, or null: player one's are the game's. */
+  hudOf(index: number): Hud | null {
+    return this.halves[index]?.hud ?? null;
   }
 
   /** The iris over player `index`'s half, for whoever must know it is there (a check, a developer's console). */

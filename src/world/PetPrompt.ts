@@ -182,7 +182,7 @@ export class PetPrompt {
  * The pictures of every companion she owns — whole for the chip, its head for
  * `ui/PetMenu.ts` — made behind a cover, as `chipThings` are, never mid-walk.
  * Player one's, where no store is given; a child after her asks for her own
- * (`game/session/sessionPets.ts`).
+ * (`game/menus/PlayerMenus.ts`).
  */
 export function companionThings(store: CharacterStore = gameStore): IconThing[] {
   const things: IconThing[] = [];

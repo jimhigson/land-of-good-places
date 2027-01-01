@@ -34,6 +34,12 @@ export interface InputScreen {
   key?(code: string): void;
   /** The first press counts, even with nothing lit yet. */
   eager?: true;
+  /**
+   * Where the outline starts is lit the moment the screen is on top, on any
+   * device, so one press uses it. For a screen whose outline has not the
+   * browser's focus to start on (a second child's, in her half).
+   */
+  lit?: true;
   /** Over everything, whatever else is open. */
   urgent?: true;
 }
@@ -177,7 +183,7 @@ export class Screens {
       this.on = screen;
       // Whatever is held already was for something else.
       this.pushedX = NaN;
-      if (input.lastDevice === 'gamepad' && !screen.move) this.light(this.current() ?? this.starting());
+      if ((screen.lit || input.lastDevice === 'gamepad') && !screen.move) this.light(this.current() ?? this.starting());
     }
     if (this.holding && !input.isDown('jump') && !input.isDown('interact')) {
       this.holding.release?.();

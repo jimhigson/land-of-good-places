@@ -131,6 +131,11 @@ export function invitesFor(index: number, ask: ((guest: PetGuest) => boolean) | 
   scenes[index] = ask ?? undefined;
 }
 
+/** Whether a child who is not player one has a scene of her own to be asked in ({@link invitesFor}): a counter makes the pet's model only for one (`Shopping.askToCome`). */
+export function hasOwnScene(by: Actor): boolean {
+  return scenes[by.index] !== undefined;
+}
+
 /**
  * **A child who is not player one asks a pet to join her**: in her own scene
  * ({@link invitesFor}), in her own half. With no game round her (a check's

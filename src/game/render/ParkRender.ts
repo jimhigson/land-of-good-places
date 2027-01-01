@@ -1,4 +1,4 @@
-import type { Camera, PerspectiveCamera } from 'three';
+import { Vector2, type Camera, type PerspectiveCamera } from 'three';
 import { VIEWMODEL_LAYER } from '../../core/constants';
 import { setPictureHeight } from '../../core/detail';
 import { inkPassOf, renderInked } from '../../core/inkPass';
@@ -37,6 +37,8 @@ export class ParkRender {
   private readonly host: RenderHost;
   /** A selfie's picture has only the middle of the screen, and it is black beside it ({@link drawBetweenBands}). */
   private banded = false;
+  /** {@link band} has laid the sky out for one view's selfie since the last {@link leave}. */
+  private skyBanded = false;
   /**
    * What each view of the last frame cost, in draw calls and triangles, by
    * its index: for `?perf=1`, whose probe is what stops the renderer
@@ -72,6 +74,85 @@ export class ParkRender {
     const standIn = standInFor(scene);
     const draw = renderer.render;
     renderer.render = (what, camera) => draw.call(renderer, this.throughStandIn && what === scene ? standIn : what, camera);
+  }
+
+  /** A picture being taken, for this one draw ({@link picture}). */
+  picturing: PerspectiveCamera | null = null;
+  /** How tall that picture is, pixels. */
+  pictureTall = 1;
+
+  /**
+   * **The park through `camera`, this once, as a picture of its own** `width`
+   * by `height` pixels, `exposure` times as bright: a selfie's photo, a
+   * T-shirt's portrait. `sameShadows`: with those of the last one.
+   *
+   * `index` is whose picture it is (`game/views/`). With one picture on the
+   * screen it is drawn exactly as the screen is. With more, or for a child
+   * who is not player one, it is drawn as her own half is: her own place,
+   * lit as that is, with what is hers alone in it and nothing of the other
+   * child's ({@link pictureAs}).
+   */
+  picture(camera: PerspectiveCamera, width: number, height: number, exposure: number, sameShadows = false, index = 0): HTMLCanvasElement {
+    const { host } = this;
+    const { renderer } = host.engine;
+    const { autoUpdate } = renderer.shadowMap;
+    const screen = renderer.getSize(new Vector2());
+    const ratio = renderer.getPixelRatio();
+    const before = this.picturing;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    this.picturing = camera;
+    this.pictureTall = height;
+    // The canvas's own pixels only, not its size on the page. The screen is
+    // drawn again before the browser shows anything.
+    renderer.setDrawingBufferSize(width, height, 1);
+    const usual = renderer.toneMappingExposure;
+    renderer.toneMappingExposure = usual * exposure;
+    if (sameShadows) renderer.shadowMap.autoUpdate = false;
+    try {
+      host.sky.setAspect(width / height);
+      host.sky.setPicture(1, 1);
+      if (host.views.split || index > 0) this.pictureAs(index, camera, width, height);
+      else {
+        host.sky.setView(skyViewFor(camera, host.camera.forward));
+        this.draw(host.miniGames.hidesPark ? camera : this.noteView());
+      }
+      canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0, width, height);
+    } finally {
+      renderer.shadowMap.autoUpdate = autoUpdate;
+      renderer.toneMappingExposure = usual;
+      renderer.setDrawingBufferSize(screen.x, screen.y, ratio);
+      host.sky.setAspect(host.engine.aspect);
+      this.picturing = before;
+    }
+    return canvas;
+  }
+
+  /** One picture through `camera` over the whole of a buffer `width` by `height`, drawn as picture `index` of the screen is. */
+  private pictureAs(index: number, camera: PerspectiveCamera, width: number, height: number): void {
+    const { host } = this;
+    if (host.covered()) return;
+    const view = host.views.at(Math.min(index, host.views.count - 1));
+    const { renderer } = host.engine;
+    this.scope();
+    try {
+      drawing.view = view.index;
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, width, height);
+      setPictureHeight(height);
+      const { follow } = view;
+      host.sky.setParallax(follow.skyAnchor.x, follow.skyAnchor.y, follow.viewHalfHeight);
+      host.sky.setView(skyViewFor(camera, follow.forward));
+      host.world.dayNight.placeSkyDiscs();
+      enterViewScopes(view);
+      noteViewThrough(host, camera, height, index === 0, false, index, host.positionOf(index), pictureSpace(host, index) === SPACE_GARDEN);
+      this.throughStandIn = this.litApart(index);
+      this.park(camera, true, false, index);
+    } finally {
+      this.throughStandIn = false;
+      this.leave();
+    }
   }
 
   /** Whether picture `index` is of another building than player one's: another set of lights. */
@@ -173,6 +254,7 @@ export class ParkRender {
         const draws = info.render.calls;
         const triangles = info.render.triangles;
         this.enter(view);
+        this.band(view, host.betweenOf?.(i) ?? null);
         noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i), pictureSpace(host, i) === SPACE_GARDEN);
         if (i > 0 && !shutIn.nothingOutside) othersSeeOut = true;
         // This child's curtain game, with two players: over her picture of the park, or in place of it.
@@ -183,6 +265,7 @@ export class ParkRender {
           this.park(view.camera, false, i !== views.count - 1, i);
           this.throughStandIn = false;
         }
+        this.banded = false;
         booth?.render(host.engine.renderer, i === 0 ? host.photoView() : null);
         // Only while something keeps the counts from one pass to the next (`core/perfProbe.ts`).
         if (!info.autoReset) {
@@ -193,11 +276,32 @@ export class ParkRender {
       }
     } finally {
       this.throughStandIn = false;
+      this.banded = false;
       shutIn.othersSeeOut = othersSeeOut;
       this.leave();
     }
     this.over();
   };
+
+  /**
+   * A selfie in one child's own half: only the middle of her picture is
+   * drawn, `between` of its width and height, and it is black beside it, as
+   * {@link drawBetweenBands} does for the whole screen. Null: all of it.
+   */
+  private band(view: RenderView, between: { readonly wide: number; readonly tall: number } | null): void {
+    const { host } = this;
+    // Nothing of the sky's is touched in a frame with no selfie in any half.
+    if (!between && !this.skyBanded) return;
+    this.skyBanded = true;
+    host.sky.setPicture(between?.wide ?? 1, between?.tall ?? 1);
+    if (!between || (between.wide >= 1 && between.tall >= 1)) return;
+    const { renderer, height } = host.engine;
+    const { rect } = view;
+    const across = Math.round(rect.width * between.wide);
+    const tall = Math.round(rect.height * between.tall);
+    renderer.setScissor(rect.x + Math.round((rect.width - across) / 2), height - rect.y - rect.height + Math.round((rect.height - tall) / 2), across, tall);
+    this.banded = true;
+  }
 
   /** Every view's passes, handed to a cover's warm-up: what {@link drawViews} is about to draw. */
   private readonly warmViews = (warmup: ViewWarmup): void => {
@@ -247,6 +351,12 @@ export class ParkRender {
     renderer.setViewport(0, 0, width, height);
     setPictureHeight(height);
     host.sky.setAspect(aspect);
+    if (this.skyBanded) {
+      // As a frame with one picture left it: player one's selfie's, or the whole of it.
+      this.skyBanded = false;
+      const between = host.between();
+      host.sky.setPicture(between?.wide ?? 1, between?.tall ?? 1);
+    }
     this.pointSky(host.views.at(0));
   }
 
