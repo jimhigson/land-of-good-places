@@ -1125,6 +1125,28 @@ export class Player implements GameSystem {
   private justCarried = false;
 
   /**
+   * **She has gone inside something the park cannot see into**: a booth's
+   * curtain game with two players, where the park goes on for the other
+   * child (`game/stalls/booths.ts`). She is not drawn, not solid and not
+   * moved, and comes out where she went in. Anything that counts who is
+   * standing in the park (the crowd) may ask this as it asks `riding`.
+   * Never set with one player: the park stands still for her game.
+   */
+  get away(): boolean {
+    return this.awayFlag;
+  }
+
+  setAway(away: boolean): void {
+    if (away === this.awayFlag) return;
+    this.awayFlag = away;
+    this.group.visible = !away;
+    // Out of everybody's way; stood again where she is by her next update (`syncBody`).
+    if (away) this.body.setEnabled(false);
+  }
+
+  private awayFlag = false;
+
+  /**
    * **Into another space without breaking her stride** — over the castle's
    * battlements with the jet pack (`building/roofCrossing.ts`): her feet at
    * `(x, y, z)`, and flying, falling or walking on exactly as she was.
@@ -1892,6 +1914,7 @@ export class Player implements GameSystem {
     // the spot she was carried to, not from wherever she got to in the dark.
     if (!this.behindCover) this.justCarried = false;
     if (this.justCarried && !this.ridingFlag) return;
+    if (this.awayFlag) return;
 
     const { dt } = context;
     this.advanceGettingUp(dt);

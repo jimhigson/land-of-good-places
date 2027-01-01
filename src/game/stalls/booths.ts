@@ -175,7 +175,7 @@ export class Booths {
       const hers = this.others[i];
       if (!hers) continue;
       if (!this.host.paused()) hers.update(dt);
-      this.hold(all[i]!, hers.active);
+      this.hold(all[i]!, hers);
     }
   }
 
@@ -188,12 +188,19 @@ export class Booths {
     if (!this.each) return;
     // At the door no longer: in (her host says so from here), or turned away.
     if (this.firstGoing !== null && !this.host.goingIn()) this.firstGoing = null;
-    this.hold(this.host.sessions.first, this.host.first.active);
+    this.hold(this.host.sessions.first, this.host.first);
   }
 
   /** A child in a game: her controls are the game's, her picture is her own, and nothing in the park is hers to press. */
-  private hold(session: PlayerSession, playing: boolean): void {
-    const { index, screen } = session;
+  private hold(session: PlayerSession, hers: MiniGameHost): void {
+    const { index, screen, player } = session;
+    const playing = hers.active;
+    // Behind the curtain she is in the booth, not standing at it: the other child neither sees her nor
+    // walks into her. Her pets go in with her. (Player one's line is `Game`'s to show, and asks `away`.)
+    if (player.away !== hers.inside) {
+      player.setAway(hers.inside);
+      if (index > 0) session.parade.group.visible = !hers.inside;
+    }
     if (playing) {
       // Player one's are the page's, which her own game has already read this frame.
       if (index === 0 || screen.buttons === screens) session.input.silence();
@@ -209,6 +216,11 @@ export class Booths {
   dispose(): void {
     for (const hers of this.others) hers?.dispose();
     this.others.length = 0;
+    for (const session of this.host.sessions.all) {
+      if (!session.player.away) continue;
+      session.player.setAway(false);
+      session.parade.group.visible = true;
+    }
     for (const give of this.gives) give?.();
     this.gives.length = 0;
     if (this.host.controls) this.host.controls.pauseInstead = null;

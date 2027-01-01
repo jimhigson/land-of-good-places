@@ -211,6 +211,11 @@ export class MiniGameHost {
     if (game) warmup.add(game.scene, game.camera, 'whole');
   }
 
+  /** She is behind the curtain: from its shutting over the park to its opening on the park again. */
+  get inside(): boolean {
+    return this.phase === 'loading' || this.phase === 'play' || this.phase === 'out';
+  }
+
   /** True while the mini-game is what the screen is showing, not the park. */
   get hidesPark(): boolean {
     return this.phase === 'play' || this.phase === 'out';

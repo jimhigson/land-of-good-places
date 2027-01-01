@@ -3937,7 +3937,7 @@ export class Game {
     }
     this.stallWas = stall;
     // Nor one of her line between the camera and a counter it is that close to.
-    this.parade.group.visible = !stall?.looks && !this.shirtShot.close;
+    this.parade.group.visible = !stall?.looks && !this.shirtShot.close && !this.player.away;
     if (this.shirtShot.active) this.player.label.withhold();
     if (stall) {
       // She knows who she is, and her name is in the way of what she is choosing.

@@ -24,7 +24,8 @@ import type { Actor } from '../../src/world/players';
  * a booth not player one's until her curtain closes ("but the booth is hers
  * already: expected null to be { index: +0, …(2) }"); player one's game
  * running on under the real pause ("her game stands still: expected 2 to be
- * 1").
+ * 1"); a child in a game left standing in the park ("she is in the booth,
+ * not standing at it in the park: expected false to be true").
  */
 
 let Booths: typeof import('../../src/game/stalls/booths').Booths;
@@ -107,6 +108,13 @@ function rig(players: 1 | 2) {
       devices: { keyboard: index > 0, mouse: index === 0, gamepad: false as const },
       view: { rect: { x: index * 640, y: 0, width: 640, height: 720 } },
       tapNavigator: { cancel: () => undefined },
+      player: {
+        away: false,
+        setAway(away: boolean) {
+          this.away = away;
+        },
+      },
+      parade: { group: { visible: true } },
     };
   };
   const all = players === 2 ? [session(0), session(1)] : [session(0)];
@@ -165,6 +173,9 @@ describe('with two players, a curtain game for each', () => {
     expect(context?.hands?.keyboard, 'the keyboard is hers').toBe(true);
     expect(all[1]!.screen.controlsTaken, 'nothing in the park is hers to press').toBe(true);
     expect(all[1]!.screen.ownShot, 'and her half is her own').toBe(true);
+    expect(all[1]!.player.away, 'she is in the booth, not standing at it in the park').toBe(true);
+    expect(all[1]!.parade.group.visible, 'and her pets went in with her').toBe(false);
+    expect(all[0]!.player.away).toBe(false);
     expect(all[0]!.screen.controlsTaken, 'player one plays on').toBe(false);
     expect(all[0]!.input.silenced).toBe(0);
 
@@ -177,6 +188,8 @@ describe('with two players, a curtain game for each', () => {
     expect(played.disposed).toBe(1);
     expect(all[1]!.screen.controlsTaken).toBe(false);
     expect(all[1]!.screen.ownShot).toBe(false);
+    expect(all[1]!.player.away, 'she is back in the park').toBe(false);
+    expect(all[1]!.parade.group.visible).toBe(true);
     expect(stalls.playedBy?.('dodgems')).toBeNull();
   });
 
@@ -198,7 +211,7 @@ describe('the real pause, with two players', () => {
     expect(button.pauseInstead?.(), 'in the park it is left to press menu, as ever').toBe(false);
     first.open('waterFight');
     await frames(() => (first.update(1 / 30), booths.holdFirst()), 3);
-    expect(first.phase).toBe('play');
+    expect(first.hidesPark).toBe(true);
     let updates = 0;
     (first as unknown as { game: MiniGame }).game.update = () => void (updates += 1);
     first.update(1 / 30);
@@ -208,7 +221,7 @@ describe('the real pause, with two players', () => {
     expect(pause.on).toBe(true);
     first.update(1 / 30);
     expect(updates, 'her game stands still').toBe(1);
-    expect(first.phase, 'and she is still in it').toBe('play');
+    expect(first.hidesPark, 'and she is still in it').toBe(true);
     expect(played.disposed).toBe(0);
 
     expect(button.pauseInstead?.()).toBe(true);
@@ -250,7 +263,7 @@ describe('the same booth, pressed by both close together', () => {
 });
 
 describe('with one player, nothing is different', () => {
-  it('no booth is every child\'s, player one\'s host has the whole screen, and her controls are left alone', () => {
+  it('no booth is every child\'s, player one\'s host has the whole screen, and her controls are left alone', async () => {
     const { booths, first, all, stalls } = rig(1);
     expect(booths.each).toBe(false);
     expect(stalls.forEveryone?.('dodgems')).toBe(false);
@@ -260,8 +273,14 @@ describe('with one player, nothing is different', () => {
     expect(ones, 'her own way in, as ever').toBe(1);
     first.open('dodgems');
     first.update(1 / 30);
+    for (let i = 0; i < 90; i += 1) {
+      first.update(1 / 30);
+      await Promise.resolve();
+    }
+    expect(first.inside).toBe(true);
     booths.holdFirst();
     booths.control(1 / 30);
+    expect(all[0]!.player.away, 'she is not taken out of a park that stands still for her').toBe(false);
     expect(all[0]!.input.silenced).toBe(0);
     expect(all[0]!.screen.controlsTaken).toBe(false);
     expect(booths.at(1)).toBeNull();
