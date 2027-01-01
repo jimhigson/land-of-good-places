@@ -47,6 +47,8 @@ let step: LoadingStep | null = null;
 let began = 0;
 let countedAt = 0;
 let animation: Animation | null = null;
+/** How full the bar is at a moment, 0 to 1, by what moves it now: null while the page's own styles do. */
+let course: ((now: number) => number) | null = null;
 /** What the steps so far took, and should have: how much slower this device is. */
 let took = 0;
 let expected = 0;
@@ -54,22 +56,48 @@ let expected = 0;
 const splash = (): HTMLElement | null => document.getElementById('boot-splash');
 const bar = (): HTMLElement | null => document.querySelector('#boot-splash .boot-bar-fill');
 
-/** How full the bar is drawn now, 0 to 1. */
+/**
+ * How full the bar is now, 0 to 1. Worked out, not read off the page: while work holds the page, what it says of an
+ * animation is from the last frame it drew, and a bar started again from there steps back.
+ */
 function filled(fill: HTMLElement): number {
+  if (course) return course(performance.now());
   const width = fill.getBoundingClientRect().width;
   const track = fill.parentElement?.getBoundingClientRect();
   return width > 0 && track ? Math.max(0, Math.min(1, (fill.getBoundingClientRect().right - track.left) / width)) : 0;
 }
 
-/** Moves the bar from where it is to `to`, most of the way in `due` milliseconds, and then slower and slower. */
+/**
+ * Where the bar lies with no animation on it. **Kept where the bar is**: a browser may draw a frame between one animation
+ * and the next, and the style it was born with is an empty bar (Jim, 1 Jan 2027: *"the progress bar twitches back to
+ * zero many times"*).
+ */
+function rest(fill: HTMLElement, full: number): void {
+  fill.style.animation = 'none';
+  fill.style.transform = placed(full);
+}
+
+const placed = (full: number): string => `translateX(${(100 * (full - 1)).toFixed(2)}%)`;
+
+/** Moves the bar from `from` to `to`, most of the way in `due` milliseconds, and then slower and slower. */
 function drift(from: number, to: number, due: number): void {
   const fill = bar();
   if (!fill) return;
+  const pace = Math.max(due, 50);
   const at = (times: number): number => from + (to - from) * (times <= 1 ? DUE * times : 1 - (1 - DUE) / times);
-  const frames = [0, 1, 1.5, 2, 3, 5, 8, PATIENCE].map((times) => ({ offset: times / PATIENCE, transform: `translateX(${(100 * (at(times) - 1)).toFixed(2)}%)` }));
+  const stops = [0, 1, 1.5, 2, 3, 5, 8, PATIENCE];
+  const frames = stops.map((times) => ({ offset: times / PATIENCE, transform: placed(at(times)) }));
   const before = animation;
-  animation = fill.animate(frames, { duration: PATIENCE * Math.max(due, 50), fill: 'forwards' });
+  rest(fill, from);
+  animation = fill.animate(frames, { duration: PATIENCE * pace, fill: 'forwards' });
   before?.cancel();
+  const start = performance.now();
+  course = (now) => {
+    const times = Math.min(PATIENCE, Math.max(0, (now - start) / pace));
+    const next = Math.max(1, stops.findIndex((stop) => stop >= times));
+    const [a, b] = [stops[next - 1]!, stops[next]!];
+    return at(a) + ((at(b) - at(a)) * (times - a)) / (b - a);
+  };
 }
 
 /**
@@ -110,9 +138,12 @@ export function loadingReached(part: number): void {
 export function loadingDone(): void {
   const fill = bar();
   if (fill && step) {
+    const before = animation;
     const from = filled(fill);
-    animation?.cancel();
-    animation = fill.animate([{ transform: `translateX(${100 * (from - 1)}%)` }, { transform: 'none' }], { duration: 200, fill: 'forwards', easing: 'ease-out' });
+    rest(fill, 1);
+    animation = fill.animate([{ transform: placed(from) }, { transform: placed(1) }], { duration: 200, fill: 'forwards', easing: 'ease-out' });
+    before?.cancel();
+    course = () => 1;
   }
   step = null;
   splash()?.classList.add('hidden');
