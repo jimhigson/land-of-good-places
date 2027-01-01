@@ -114,6 +114,21 @@ parachute as above. One player: the race's HUD on the page, one picture, no
 pane, no claim, the camera's shape the window's; the lift's panel and floors
 as before. No page errors.
 
+**Checks in this pass** (exit 0 at the last code commit): `tsc --noEmit`,
+`typecheck:test`, `vitest run test/input test/ui test/setup test/multiplayer
+test/store test/entities` (91 files, 930 tests), `check:cycle-tdz`,
+`check:hot-path-churn`, `check:station-move-up`, `check:labels`.
+**`check:rail-race` exits 1 on two clauses**: "even the worst run takes
+105.2 s" and "the cart's nose points 2.44° off the rails drawn under it".
+Both measure the ring and the simulation (`simulate.ts`, `route.ts`,
+`track.ts`, `seat.ts`); the check does not import `RailRace.ts`, the only
+file of the race this branch changed, so they are not this pass's. It was
+not run on the base to see them red there. Not run: the full `check`,
+`check:exits` (its `DRIVEN_IN` keys for `RailRace.ts` and `RideLifts.ts`
+read exactly as before), `check:hotel`, `test:procgen`,
+`check:hud-during-rides`, `check:balloon-views`, `check:parachute`. Frame
+times were not measured.
+
 ## The two new pieces every ride uses
 
 ### `src/world/rides/aboard.ts` (the ride's side; knows nothing of screens)
