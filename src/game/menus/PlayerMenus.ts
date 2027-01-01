@@ -250,6 +250,8 @@ export class ChildMenus {
     }
     // A finger of hers came down on her own picture: the park has her controls again, and her map stays up beside it.
     if (this.map.focused && input.pointerPress) this.map.pressedOn(null);
+    // F3 on her keyboard: the developer's line, which is the park's and not a child's.
+    if (input.justPressed('debug')) gameStore.toggleDebugOverlay();
     // Select on her pad and M on her keyboard work her map from anywhere, whoever has her controls.
     if (input.justPressed('map')) this.map.press(input.gamepadFrame?.held.has('map') === true);
     this.shareUse();
@@ -267,11 +269,14 @@ export class ChildMenus {
     }
     // What she just collected flies to her own book's button, as soon as it is on the screen with nothing of hers over it.
     if (this.dex.flightWaiting && !gameStore.get().paused && !session.wiping && !session.unseen && !session.screen.controlsTaken) this.dex.fly();
+    const hud = this.parts.hudOf(session.index);
     const may = this.selfieMayStart();
     if (may !== this.selfieShown) {
       this.selfieShown = may;
-      this.parts.hudOf(session.index)?.setSelfieAvailable(may);
+      hud?.setSelfieAvailable(may);
     }
+    // Her row of buttons is there while she is on her own feet with her picture to herself, as player one's is (#404).
+    hud?.setMenuAvailable(!session.player.riding && !this.selfie && !session.screen.claim);
   }
 
   /** Takes a selfie of her, in her own half. False if anything has her or her part of the screen. */
