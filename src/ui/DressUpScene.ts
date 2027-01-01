@@ -2,7 +2,7 @@ import { Group, PerspectiveCamera, Vector3, type Object3D } from 'three';
 import type { ClothesChoice } from '../state';
 import type { CompanionSeat, Player, RideHolder } from '../entities/Player';
 import type { ActorScreen } from '../world/players';
-import { CharacterCreation } from './CharacterCreation';
+import { CharacterCreation, type WardrobeOwner } from './CharacterCreation';
 import { PreviewStage } from './characterCreationPreview';
 import { COMPANION_SIDE } from './StepOut';
 
@@ -32,6 +32,8 @@ export interface DressUpOptions {
    * child is drawn and plays on. It took the whole screen (watched, 1 Jan 2027).
    */
   readonly screen?: ActorScreen | null;
+  /** A child who is not player one: her own saved character and her own buttons (`CharacterCreation`'s `hers`). */
+  readonly hers?: WardrobeOwner;
   /** What she is stood in: the scene the park is drawn from. */
   readonly world: Object3D;
   readonly player: Player;
@@ -147,6 +149,7 @@ export class DressUpScene {
     this.creation = new CharacterCreation(this.within, {
       mode: 'wardrobe',
       stage: this.stage,
+      ...(options.hers ? { hers: options.hers } : {}),
       onComplete: (choice) => options.onDone(choice, this.taken),
     });
   }

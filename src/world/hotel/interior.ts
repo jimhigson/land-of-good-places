@@ -476,6 +476,8 @@ const CHEER_SECONDS = 2.4;
 
 /** How long the star over the suite door blinks at a child with no key. */
 const REFUSE_SECONDS = 1.8;
+/** What holds a child who is in the wardrobe: being dressed (`ui/DressUpScene.ts`), and walking out of it (`ui/StepOut.ts`). */
+const IN_THE_WARDROBE: ReadonlySet<string> = new Set(['her wardrobe', 'her walk out of her wardrobe']);
 /** How far short of the corridor's end wall the suite's lock stops her: its half thickness and her radius (see `suiteLockSolid`). */
 const SUITE_LOCK_REACH = 0.92;
 /** How far past that wall a child with no key is still taken for one who came through the doorway. No other room is within 200 m. */
@@ -2834,6 +2836,9 @@ export class HotelInterior {
    */
   dressingSpot(player: Player | null = this.player): { readonly x: number; readonly y: number; readonly z: number; readonly facing: number; readonly reach: number; readonly out: { readonly x: number; readonly z: number } } | null {
     if (!player || !this.occupancy.of(player)?.inside || this.roomOf(player) !== SUITE) return null;
+    // One wardrobe, one child in it at a time: first come, first served. While another is being dressed or is on her way out, nobody else is.
+    const all = this.players?.all;
+    if (all) for (let i = 0; i < all.length; i += 1) if (all[i]!.player !== player && IN_THE_WARDROBE.has(all[i]!.player.rideHolder?.holding ?? '')) return null;
     const spot = SUITE_WARDROBE_DRESSING_SPOT;
     return {
       x: SUITE.originX + spot.x,

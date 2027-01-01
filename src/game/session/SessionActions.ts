@@ -11,6 +11,7 @@ import { Selection } from '../../world/Selection';
 import type { World } from '../../world/World';
 import { newClickIntent, performClick, resolveClick, type ClickDeps } from '../pointer/clickIntent';
 import { parkClickDeps } from '../pointer/parkClicks';
+import { HerWardrobe } from './herWardrobe';
 import { seatInPark } from './parkWalks';
 import type { PlayerSession } from './PlayerSession';
 
@@ -56,6 +57,8 @@ export class SessionActions {
    * (`ActorScreen.takeControls`). A subsystem with a card of hers adds to it.
    */
   readonly claims: InteractClaim[];
+  /** Her own clothes, in her own wardrobe in the suite (`herWardrobe.ts`). */
+  private readonly wardrobe: HerWardrobe;
   private readonly router: InteractRouter;
   private readonly session: PlayerSession;
   private readonly actor: Actor;
@@ -109,6 +112,7 @@ export class SessionActions {
       },
     ];
     this.router = new InteractRouter(this.claims, this.selection);
+    this.wardrobe = new HerWardrobe(session, actor, world);
     this.chips = new ActionChips(host.page, this.selection, () => host.lens(session), () => player.riding, player, undefined, () => session.hint);
     world.labels.add(this.chips);
     session.selection = this.selection;
@@ -160,9 +164,11 @@ export class SessionActions {
     this.router.update(frame);
     this.chips.update(frame);
     this.highlights.update(frame);
+    this.wardrobe.update(frame.dt);
   }
 
   dispose(): void {
+    this.wardrobe.dispose();
     this.host.world.labels.remove(this.chips);
     this.chips.dispose();
     this.highlights.dispose();
