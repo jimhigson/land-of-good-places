@@ -15,14 +15,14 @@ import { recordBuilt, searchBridgeFootprints } from './world/builtDecisions';
 import { planSlideLegs } from './world/slide/legs';
 import { planCruiserPylons } from './world/coaster/pylons';
 import { planCruiserStation } from './world/coaster/station';
-import { layDesirePaths } from './world/desirePaths';
+import { layLawnFills } from './world/lawnFills';
 import { buriedKerb } from './world/kerbCover';
 
 installParkSolver({
   buriedKerb,
   plan: createPlanSolver,
   worldPhase: solveWorldPhase,
-  desirePaths: (view) => layDesirePaths(view),
+  desirePaths: (view) => layLawnFills(view.relay),
   bridgeFootprints: searchBridgeFootprints,
   slideLegs: (points, isClear) => recordBuilt('slideLegs', planSlideLegs(points, isClear)),
   cruiserStation: (route, arrive, cartHalfWidth, world, plot) => recordBuilt('cruiserStation', planCruiserStation(route, arrive, cartHalfWidth, world, plot)),

@@ -1,10 +1,3 @@
-import { Vector3 } from 'three';
-import { DISABLE_LEGIBILITY_SCREEN, STREET_PITCH, bridgesThatWallPathsIn, drawnEdgeOf, plannedPavingGround } from './paths';
-import { type PlannedFootprint } from '../../src/world/train/bridgeFootprint';
-import { computeCrossings } from '../../src/world/train/crossings';
-import { describeStep, longDiagonals, needlessSteps, offLatticeStreetRuns } from '../../src/world/pavingLegibility';
-import { expectedBridgeFootprints, planBridgeFootprints } from './train/bridgeSearch';
-import { refuseBridgeSiteForPaths } from './train/crossingPlanSolve';
 /**
  * **The park plan's search** — the seven coarse builders the backtracking
  * driver runs when a park has no prebuilt file, and the only place they exist
@@ -24,7 +17,6 @@ import { PARK_RESTARTS, type ParkLayout } from '../../src/world/parkLayout';
 import { PLAZA } from '../../src/world/paths';
 import { PARK_LAYOUT } from '../../src/world/parkLayout';
 import { CRUISER_STATION_PLOT_ID } from '../../src/world/coaster/stationPlot';
-import { needlessPaths } from './needlessRibbons';
 import { pathToNothing } from '../../src/world/pathPurpose';
 import { describeStrayJoin, junctionReach, spursOffTheDrawnCentreLine } from '../../src/world/spurJoins';
 import { layoutRestartSearch } from './parkLayout';
@@ -45,8 +37,10 @@ import { finishSlideSearch, slideRouteSearch, type FoundChute, type SlideRefusal
 import { type PlannedSlide } from '../../src/world/slide/planned';
 import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPlanSolve';
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
-import { resetPathsState, type PathEdge, type PathGraph } from '../../src/world/paths';
-import { DEBUG_WAY_ROUND, doormatNoPathReaches, NOTHING_TOLD, pathGraphSearch, resetPathSearchCaches, type PathsTold } from './paths';
+import { resetPathsState, type PathGraph } from '../../src/world/paths';
+import { doormatNoPathReaches } from './paths';
+import { cheapestPaths } from './cheapestPaths/index';
+import type { Refused } from './cheapestPaths/ground';
 import { resetPlanCaches } from '../../src/boot/planCaches';
 import { screenDrawnPathsForOffSiteCrossings } from './train/crossingScreen';
 import { distanceToDrawnPaving, drawnSamplesFor, routeCurve } from '../../src/world/pathGraph';
@@ -59,7 +53,7 @@ import { PARK_BOUNDARY } from '../../src/world/boundary';
 import { BOUNDARY_WALL_COLLISION_HALF } from '../../src/world/Garden';
 import { FENCE_HALF_THICKNESS, FENCE_OFFSET, PLATFORM_LENGTH, STATION_GAP } from '../../src/world/train/clearance';
 import { distanceToRailCorridor, nearestRailDistanceAlong } from '../../src/world/train/plan';
-import { DOORMAT_LEAD, PLAYER_RADIUS, WALKABLE_GAP, PATH_KERB_OVERHANG } from '../../src/core/constants';
+import { PLAYER_RADIUS, WALKABLE_GAP } from '../../src/core/constants';
 import type { PathSample } from '../../src/world/pathGraph';
 import { NAV_CELL } from '../../src/world/NavGrid';
 import { ARCH_STATIONS, PLATFORM_BAR_MARGIN, planRailRaceAt, platformAmongBars, racePictureHolds } from './railRace/plan';
@@ -788,15 +782,18 @@ function builders(): readonly FeatureBuilder[] {
     },
   });
 
-  /** Lays the paths once, as `told`, and asks everything of them; with the graph as laid, for {@link toldBy}. */
-  function* layPaths(told: PathsTold): Generator<number, { readonly paths: PathGraph | Refusal; readonly graph: PathGraph }, void> {
+  /** Chooses the paths, keeping off every spot `refused`, and asks everything of them. */
+  function* layPaths(refused: readonly Refused[]): Generator<number, PathGraph | Refusal, void> {
     resetPathsState();
-    resetPathSearchCaches();
-    const searched = yield* pathGraphSearch(told);
-    return { paths: yield* screenPaths(searched), graph: searched };
+    const found = yield* cheapestPaths(refused, process.env['LGP_DEBUG_PATHS'] ? (line) => console.error(line) : undefined);
+    if ('unreached' in found) {
+      const key = `paths: no way for a path to ${found.unreached}`;
+      return refusal(key, { at: { x: found.x, z: found.z }, consumed: unlessTrainInnocent(key, planPart('train'), ['crossings', 'train', 'layout']) });
+    }
+    return yield* screenPaths(found.graph);
   }
 
-  function* screenPaths(searched: PathGraph): Generator<number, PathGraph | Refusal, void> {
+  function* screenPaths(graph: PathGraph): Generator<number, PathGraph | Refusal, void> {
     // The drawn paths must cross the railway only at proven sites. Asked here,
     // at the point of decision, of the CURVES as they will be drawn
     // (`crossingPredicate.ts`, stage 4 point 1) — `computeCrossings` cannot be
@@ -811,12 +808,6 @@ function builders(): readonly FeatureBuilder[] {
     // binds it through `set()` once `graph` is returned, screened.
     const train = planPart('train');
     yield 0;
-    const graph = withoutNeedlessPaths(searched, train.route);
-    // The walk in from the gate is always there, so what goes beside it all the way is what must not be: another loop, other paths.
-    if (graph.edges.some((edge) => edge.route.name === 'gate-approach' && !edge.paved)) {
-      const key = 'paths: the walk in from the gate goes where other paving goes already';
-      return refusal(key, { consumed: unlessTrainInnocent(key, train, ['crossings', 'train']) });
-    }
     const routes = graph.edges.filter((edge) => edge.paved).map((edge) => edge.route);
     // Each screen below is its own piece. Together they were one unbroken
     // 15.57 ms `next()` — the fattest single step of the whole plan drive,
@@ -898,7 +889,7 @@ function builders(): readonly FeatureBuilder[] {
       return refusal(
         reasonOffSite,
         // Not the slide: a spur crossing the rail off-site is the loop's and the sites'.
-        { consumed: unlessTrainInnocent(reasonOffSite, train, ['crossings', 'train', 'cruiser', 'layout']) },
+        { at: { x: foul.x, z: foul.z }, consumed: unlessTrainInnocent(reasonOffSite, train, ['crossings', 'train', 'cruiser', 'layout']) },
       );
     }
     // A drawn ribbon must leave a child a lane. Seed 7's gate approach ran
@@ -914,21 +905,7 @@ function builders(): readonly FeatureBuilder[] {
         `paths: drawn run ${pinched.sample.run} is pinched shut at (${pinched.sample.x.toFixed(1)}, ${pinched.sample.z.toFixed(1)}): ` +
           `nearest lane point is ${pinched.wall.toFixed(2)} m from the boundary edge (needs ${wallKeep().toFixed(2)}) ` +
           `and ${pinched.fence.toFixed(2)} m from the rail centreline (needs ${fenceKeep().toFixed(2)}, in a band ${laneSlack().toFixed(2)} m wide)`;
-      return refusal(reasonPinched, { consumed: unlessTrainInnocent(reasonPinched, train, ['train', 'layout']) });
-    }
-    // A bridge that walls a path in — a route the repair could not take off
-    // it, or could only by walking the long way round — is the crossing
-    // plan's decision, so the plan is re-drawn without that site. See
-    // `paths.ts`'s `commitRouteOffBridges`.
-    const walled = bridgesThatWallPathsIn()[0];
-    if (walled) {
-      refuseBridgeSiteForPaths(walled.railDistance);
-      return refusal(
-        `paths: the bridge at railD ${walled.railDistance.toFixed(1)} walls ${walled.route} in — ` +
-          `${walled.stillOn.toFixed(1)} m still on it after repair, ${walled.added.toFixed(1)} m added to a ` +
-          `${walled.length.toFixed(1)} m route`,
-        { consumed: ['crossings'] },
-      );
+      return refusal(reasonPinched, { at: { x: pinched.sample.x, z: pinched.sample.z }, consumed: unlessTrainInnocent(reasonPinched, train, ['train', 'layout']) });
     }
     // **The Sky Cruiser can still be held up over this paving.** A post may
     // not stand on a path, so a loop that flies along a street has nowhere
@@ -965,21 +942,6 @@ function builders(): readonly FeatureBuilder[] {
           { consumed: ['railRaceBars'] },
         );
       }
-    }
-    // **The drawn paving must read as a grid** — `pathsRunOnGridAxes` and
-    // `streetsShareLatticeLines`, asked here of the graph about to be
-    // returned through `pavingLegibility.ts`, the one measure those two
-    // invariants ask of the built park. Optional paving already met it at
-    // its own point of decision (`addInterconnects` draws no connector that
-    // fails it); what fails here is mandatory paving — a spur, a station
-    // lead — routed onto its own private line or down a long diagonal by
-    // where the plots, the loop and its crossings stand. Never shipped: the
-    // park unwinds as for a pinched lane.
-    yield 0;
-    const legibility = DISABLE_LEGIBILITY_SCREEN ? null : yield* illegiblePaving(graph, drawn, train.route);
-    if (legibility) {
-      const reasonIllegible = `paths: ${legibility.why}`;
-      return refusal(reasonIllegible, { ...(legibility.at ? { at: legibility.at } : {}), consumed: unlessTrainInnocent(reasonIllegible, train, ['train', 'layout']) });
     }
     // **No two close destinations left a wildly disproportionate walk
     // apart** — `pathDetour.ts`'s measure, the one
@@ -1102,26 +1064,26 @@ function builders(): readonly FeatureBuilder[] {
     deps: ['layout', 'cruiser', 'train', 'railRaceBars', 'slide', 'crossings'],
     supply: 1,
     /**
-     * **The paths are laid again before anything under them is.** Nearly every
-     * refusal below names one path, and what it rules out is that way of
-     * laying it: a connector, which nobody needs, is left out, and a path to
-     * somewhere is led round the place. Only what that does not cure is handed
-     * up, where it costs the layout, the cruiser, the railway and the slide.
+     * **The paths are chosen again before anything under them is.** A refusal
+     * below names the spot where a path would not do, and what it rules out is
+     * a path there: the spot is shut and the cheapest paths without it found.
+     * Only what that does not cure is handed up, where it costs the layout,
+     * the cruiser, the railway and the slide.
      */
     *solve() {
-      let told: PathsTold = NOTHING_TOLD;
-      for (let tries = 1; ; tries += 1) {
+      const refused: Refused[] = [];
+      for (;;) {
         const seenBefore = new Map(pathRefusals());
-        const laid = yield* layPaths(told);
-        if (!isRefusal(laid.paths)) return laid.paths;
-        const next = tries < PATHS_LAID_MOST ? toldBy(laid.paths, laid.graph, told) : null;
-        if (!next) return laid.paths;
-        if (DEBUG_WAY_ROUND) console.error(`paths laid again (${tries}) for ${laid.paths.reason}`);
+        const laid = yield* layPaths(refused);
+        if (!isRefusal(laid)) return laid;
+        const { at } = laid;
+        if (!at || refused.length >= SPOTS_SHUT_MOST || refused.some((r) => Math.hypot(r.x - at.x, r.z - at.z) < r.radius)) return laid;
+        if (process.env['LGP_DEBUG_PATHS']) console.error(`paths chosen again (${refused.length + 1}) for ${laid.reason}`);
         // It was not the railway's fault, nor the ground these paths were graded into.
         pathRefusals().clear();
         for (const [reason, train] of seenBefore) pathRefusals().set(reason, train);
         shapeGroundToTry();
-        told = next;
+        refused.push({ x: at.x, z: at.z, radius: SPOT_SHUT });
       }
     },
     set(graph) {
@@ -1174,168 +1136,10 @@ function builders(): readonly FeatureBuilder[] {
 
 /** How far from a path its bed tells on the lawn: its half width and its bank, and a little (`groundPads.ts`), metres. */
 const BESIDE_A_PATH = 7;
-/** How often the same decisions' paths are laid, at the most. */
-const PATHS_LAID_MOST = 8;
-/** How far from a place where it would not do a path is led, metres past its own half width. */
-const SHUNNED = 2.5;
-
-/** What to do otherwise about `refused`, or null where it names no path that can be laid another way, or has had that said already. */
-function toldBy(refused: Refusal, graph: PathGraph, told: PathsTold): PathsTold | null {
-  // A bridge that walls a path in is refused as a site, and the crossings planned again without it.
-  if (refused.consumed?.length === 1 && refused.consumed[0] === 'crossings') return null;
-  const named = graph.edges
-    .filter(({ paved, route: { name } }) => paved && new RegExp(`(^|[^\\w.-])${name.replace(/\./g, '\\.')}(?![\\w-]|\\.\\w)`).test(refused.reason))
-    .map(({ route }) => route);
-  const connector = named.find(({ name }) => name.startsWith('connector-'));
-  if (connector) return { ...told, leftOut: new Set([...told.leftOut, connector.name]) };
-  const spur = named.find(({ name }) => name.startsWith('spur-'));
-  if (!spur) return null;
-  const shuns = told.ledRound.get(spur.name);
-  if (!refused.at) return shuns ? null : { ...told, ledRound: new Map([...told.ledRound, [spur.name, []]]) };
-  const { x, z } = refused.at;
-  // Never over the door itself.
-  const [doorX, doorZ] = spur.points[spur.points.length - 1] as PlanSpot;
-  const radius = Math.min(spur.width / 2 + SHUNNED, Math.hypot(x - doorX, z - doorZ) - DOORMAT_LEAD - 0.5);
-  if (radius <= 0 ? shuns : shuns?.some((shun) => Math.hypot(shun.x - x, shun.z - z) < 0.5)) return null;
-  return { ...told, ledRound: new Map([...told.ledRound, [spur.name, [...(shuns ?? []), ...(radius > 0 ? [{ x, z, radius, kind: 'archFoot' as const }] : [])]]]) };
-}
-
-/** Of two legs that meet, the cosine past which the second goes back the way the first came: 150 degrees. */
-const TURNS_BACK = -0.866;
-
-type PlanSpot = readonly [number, number];
-
-/** Where two straight stretches of a route come nearest each other: how near, and the spot on each. */
-function nearestOf([a, b]: readonly [PlanSpot, PlanSpot], [c, d]: readonly [PlanSpot, PlanSpot]): { readonly off: number; readonly on: PlanSpot; readonly at: PlanSpot } {
-  const onto = ([px, pz]: PlanSpot, [ax, az]: PlanSpot, [bx, bz]: PlanSpot): PlanSpot => {
-    const length2 = (bx - ax) ** 2 + (bz - az) ** 2;
-    const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (pz - az) * (bz - az)) / length2));
-    return [ax + (bx - ax) * t, az + (bz - az) * t];
-  };
-  const pairs: (readonly [PlanSpot, PlanSpot])[] = [[a, onto(a, c, d)], [b, onto(b, c, d)], [onto(c, a, b), c], [onto(d, a, b), d]];
-  const side = ([px, pz]: PlanSpot, [ax, az]: PlanSpot, [bx, bz]: PlanSpot): number => (bx - ax) * (pz - az) - (bz - az) * (px - ax);
-  const [sc, sd, sa, sb] = [side(c, a, b), side(d, a, b), side(a, c, d), side(b, c, d)];
-  if (sc * sd < 0 && sa * sb < 0) {
-    const t = sc / (sc - sd);
-    const cross: PlanSpot = [c[0] + (d[0] - c[0]) * t, c[1] + (d[1] - c[1]) * t];
-    pairs.push([cross, cross]);
-  }
-  return pairs
-    .map(([on, at]) => ({ off: Math.hypot(on[0] - at[0], on[1] - at[1]), on, at }))
-    .reduce((best, pair) => (pair.off < best.off ? pair : best));
-}
-
-/**
- * A route without its stubs. The lattice's own way round now and then goes out
- * and straight back again, or out and back beside itself nearer than a path is
- * wide, and either is painted as a path that stops in the grass (seed 5, 4 m of
- * one on the way to the spooky house). Where it comes back beside itself it is
- * cut straight across, over ground its own paving covered already.
- */
-export function withoutStubs(edge: PathEdge): PathEdge {
-  const { width } = edge.route;
-  let points = edge.route.points.map(([x, z]): PlanSpot => [x, z]);
-  for (let i = 1; i < points.length - 1; ) {
-    const [[ax, az], [bx, bz], [cx, cz]] = [points[i - 1]!, points[i]!, points[i + 1]!];
-    const [out, back] = [Math.hypot(bx - ax, bz - az), Math.hypot(cx - bx, cz - bz)];
-    const turn = ((bx - ax) * (cx - bx) + (bz - az) * (cz - bz)) / (out * back || 1);
-    if (turn < TURNS_BACK && Math.max(out, back) > width / 2) {
-      points.splice(i, 1);
-      i = Math.max(1, i - 1);
-    } else i += 1;
-  }
-  const long = (line: readonly PlanSpot[]): number => line.slice(1).reduce((sum, [x, z], i) => sum + Math.hypot(x - line[i]![0], z - line[i]![1]), 0);
-  for (let i = 0; i < points.length - 3; i += 1) {
-    for (let j = points.length - 2; j > i + 1; j -= 1) {
-      const { off, on, at } = nearestOf([points[i]!, points[i + 1]!], [points[j]!, points[j + 1]!]);
-      if (off >= width || long([on, ...points.slice(i + 1, j + 1), at]) < ROUND_AND_BACK * width) continue;
-      points = [...points.slice(0, i + 1), on, at, ...points.slice(j + 1)].filter(([x, z], k, all) => k === 0 || Math.hypot(x - all[k - 1]![0], z - all[k - 1]![1]) > 0.05);
-      break;
-    }
-  }
-  return points.length === edge.route.points.length ? edge : { ...edge, route: { ...edge.route, points: points.map(([x, z]) => [x, z]) } };
-}
-
-/** How many of its widths a route has gone before coming back beside itself is a way round for nothing. */
-const ROUND_AND_BACK = 3;
-
-/**
- * The paths with each that goes a good way beside the walk in from the gate
- * starting where it leaves it, or null where there is none. The search joins
- * the library to the plaza, and now and then laid that its own lane up to the
- * gate, touching the one that is always there (hills 6 m high, 30 Dec 2026).
- */
-function besideTheWalkIn(edges: PathGraph['edges']): PathGraph['edges'] | null {
-  const walkIn = edges.find(({ route }) => route.name === 'gate-approach')!.route;
-  let cut = false;
-  const next = edges.map((edge) => {
-    const { route } = edge;
-    if (!edge.paved || route.closed || route === walkIn) return edge;
-    const touching = (route.width + walkIn.width) / 2 + PATH_KERB_OVERHANG;
-    let beside = 0;
-    let leaves: { readonly after: number; readonly from: PlanSpot } | null = null;
-    for (let i = 1; i < route.points.length; i += 1) {
-      const [a, b] = [route.points[i - 1]!, route.points[i]!];
-      const nearest = walkIn.points.slice(1).map((d, k) => nearestOf([b, b], [walkIn.points[k]!, d])).reduce((best, near) => (near.off < best.off ? near : best));
-      if (nearest.off > touching) {
-        beside = 0;
-        continue;
-      }
-      beside += Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (beside >= ROUND_AND_BACK * route.width) leaves = { after: i, from: nearest.at };
-    }
-    if (!leaves || leaves.after >= route.points.length - 1) return edge;
-    cut = true;
-    const on = route.points[leaves.after]!;
-    // It branches off the paving now, and no longer sets out from a place.
-    return { ...edge, from: 'ring', route: { ...route, points: [[...leaves.from] as [number, number], ...route.points.slice(Math.hypot(leaves.from[0] - on[0], leaves.from[1] - on[1]) < 0.05 ? leaves.after + 1 : leaves.after)] } };
-  });
-  return cut ? next : null;
-}
-
-/**
- * **The network with every path taken up that is for nothing** (`needlessRibbons.ts`):
- * it leads to nothing no other path leads to, and saves nobody a walk. The
- * search joins every place to the network one at a time, so a path laid early
- * can end up with others all round it. The edge stays, unpaved, as a place's
- * does that stands on the paving already.
- *
- * One over the railway stays paved unless another goes over there too: the
- * crossing is made for it. And the walk in from the gate always stays.
- */
-export function withoutNeedlessPaths(searched: PathGraph, track: TrainRoute): PathGraph {
-  const graph = { ...searched, edges: searched.edges.map((edge) => (edge.route.closed ? edge : withoutStubs(edge))) };
-  const onRail = new Vector3();
-  const fromTrack = (x: number, z: number): number => {
-    track.pointAt(track.distanceNear(x, z), onRail);
-    return Math.hypot(onRail.x - x, onRail.z - z);
-  };
-  const lines = new Map(graph.edges.filter((edge) => edge.paved).map((edge) => [edge, drawnPathPolyline(routeCurve(edge.route)) as [number, number][]]));
-  const pit = PARK_LAYOUT.entries.get('ballPit');
-  const { needless } = needlessPaths(
-    [...lines].map(([{ route }, line]) => {
-      const sides = line.map(([x, z]) => sideOfRailway(track, x, z));
-      // The side changes too where it is told by another stretch of the track, far off.
-      const crossings = line.filter(([x, z], i) => i > 0 && sides[i] !== sides[i - 1] && fromTrack(x, z) < route.width);
-      return { name: route.name, line, halfWidth: route.width / 2, asked: !route.closed, crossings };
-    }),
-    PLAZA,
-    [
-      // Where a ride puts her down is one too: the way up to the two stations starts there.
-      ...graph.nodes.map((node) => ({ id: node.id, x: node.x, z: node.z, reach: node.kind === 'plaza' ? PLAZA.radius : 0 })),
-      ...(pit ? [0, 1, 2, 3].map((side) => ({ id: 'ballPit', x: pit.x + Math.sin((side * Math.PI) / 2) * pit.boundingRadius, z: pit.z + Math.cos((side * Math.PI) / 2) * pit.boundingRadius })) : []),
-    ],
-    graph.nodes,
-  );
-  if (needless.length === 0) return graph;
-  const going = new Set(needless.map(({ name }) => name));
-  if (going.has('gate-approach')) {
-    // Another path goes the whole way beside it, and it is that one which has no need to.
-    const edges = besideTheWalkIn(graph.edges);
-    if (edges) return withoutNeedlessPaths({ ...searched, edges }, track);
-  }
-  return { ...graph, edges: graph.edges.map((edge) => (going.has(edge.route.name) ? { ...edge, paved: false } : edge)) };
-}
+/** How many spots are shut to the paths before the decisions under them are made again. */
+const SPOTS_SHUT_MOST = 7;
+/** How much is shut round a spot where a path would not do, metres. */
+const SPOT_SHUT = 2;
 
 /**
  * **Lays the Rail Race's rings over the ground as it is now shaped**: they
@@ -1380,81 +1184,6 @@ function tooSteep(lines: readonly Climb[]): { readonly x: number; readonly z: nu
       `${(grade * 100).toFixed(1)}% at (${x.toFixed(1)}, ${z.toFixed(1)}), on hills ${HILL_HEIGHT} m high and ${HILL_WIDTH} m wide`,
   };
 }
-
-/**
- * The first way the graph's drawn paving fails to read as a grid, or null —
- * `pavingLegibility.ts`'s two measures over every paved edge, standing on
- * the planned park with the bridges of the crossings this very graph makes
- * (`computeCrossings` over its own samples).
- *
- * The diagonal measure stands on the conservative footprint (a superset of
- * the built one's, so it can only be looser than the built park there). The
- * street lattice stands on the bridge the real search builds with nothing in
- * its way ({@link expectedBridgeFootprints}): the padded reservation excused
- * street runs the built stone does not, and those parks were refused only
- * once finished (Jim, 11 Dec 2026: correct as it goes, keep only truly global
- * rules for the end).
- */
-function* illegiblePaving(
-  graph: PathGraph,
-  drawn: readonly PathSample[],
-  route: TrainRoute,
-): Generator<number, { readonly why: string; readonly at?: { readonly x: number; readonly z: number } } | null, void> {
-  // Four pieces, not one: together they measured 7-8 ms on the canonical
-  // seed, the whole of a slice's budget (see the screens' own note above).
-  let footprints: readonly PlannedFootprint[] = [];
-  let expected: ReturnType<typeof expectedBridgeFootprints> = [];
-  try {
-    const crossings = computeCrossings(route, [], drawn);
-    footprints = planBridgeFootprints(crossings);
-    expected = expectedBridgeFootprints(crossings);
-  } catch {
-    // An off-site crossing — refused by the screen above before this runs.
-  }
-  // The diagonal measure on the conservative footprint, padded: a superset of
-  // the built stone, so it can only excuse MORE here than the built park will.
-  const ground = plannedPavingGround(
-    (x, z) => footprints.some((footprint) => footprint?.covers(x, z) === true),
-    (x, z, pad) => footprints.some((footprint) => footprint?.covers(x, z, pad) === true),
-  );
-  // The street lattice on the bridge the real search builds unobstructed, not
-  // the padded reservation, which excused runs the built bridge does not:
-  // seed 5 restart 0 (`gate-approach` z = 60.00, `spur-building` x = -12.56),
-  // and in build J seed 6 r1 (`spur-ferrisWheel`, 5.71 m off, excused by the
-  // stone) and 15 r2 (`spur-exit-railRace`, 0.96 m off, excused as over the
-  // deck), each refused only by the finished park. See
-  // `expectedBridgeFootprints` for what this measured on the shipped parks.
-  const latticeGround = plannedPavingGround(
-    (x, z) => expected.some((footprint) => footprint.covers(x, z)),
-    (x, z, pad) => expected.some((footprint) => footprint.stoneNear(x, z, pad)),
-  );
-  yield 0;
-  const edges = graph.edges.filter((edge) => edge.paved).map((edge) => drawnEdgeOf(edge.route));
-  yield 0;
-  const diagonal = longDiagonals(edges, ground)[0];
-  if (diagonal) {
-    return { why:
-      `drawn paving from (${diagonal.from[0].toFixed(1)}, ${diagonal.from[1].toFixed(1)}) to ` +
-      `(${diagonal.to[0].toFixed(1)}, ${diagonal.to[1].toFixed(1)}) runs diagonally for ${diagonal.extent.toFixed(1)} m ` +
-      `(${diagonal.carriers.join(', ')})`,
-    };
-  }
-  yield 0;
-  const run = offLatticeStreetRuns(edges, latticeGround, STREET_PITCH)[0];
-  if (run) {
-    return { why:
-      `${run.edge} runs ${run.axis === 'z' ? 'north-south' : 'east-west'} for ${run.length.toFixed(1)} m on ` +
-      `${run.axis === 'z' ? 'x' : 'z'} = ${run.line.toFixed(2)}, ${run.off.toFixed(2)} m off the street lattice`,
-    };
-  }
-  // No path was chosen with a step in it that nothing calls for; one laid later
-  // may have squared a corner of it, or left it with one.
-  yield 0;
-  const step = needlessSteps(edges, latticeGround)[0];
-  if (step) return { why: describeStep(step), at: { x: (step.from[0] + step.to[0]) / 2, z: (step.from[1] + step.to[1]) / 2 } };
-  return null;
-}
-
 
 // ---------------------------------------------------------------- driving
 
