@@ -4,7 +4,7 @@ import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
 import { visiblePoints } from '../../art/style/measure';
 import { isOutdoors } from '../up';
-import type { ParkPlayers } from '../players';
+import type { Actor, ParkPlayers } from '../players';
 import { Mist } from './mist';
 import { air, OLD_MIST } from '../../core/air';
 import { Pollen } from './pollen';
@@ -105,6 +105,8 @@ export class WeatherShow {
   private readonly holders: Holder[] = [];
   /** The children playing after player one: kept, so they are still holders if player one is handed over again. */
   private readonly others: Holder[] = [];
+  /** Children after player one whose line of pets has not yet been seen: empty with one player, and once each has hers. */
+  private readonly petless: Actor[] = [];
   private out = false;
   private anyUp = false;
 
@@ -155,6 +157,8 @@ export class WeatherShow {
       this.others.push(holder);
       this.holders.push(holder);
       this.parting.add([actor.player.group], PARTS.person);
+      // Her pets part the rain too, once she has a line of them: made after she is put in the park.
+      this.petless.push(actor);
     });
   }
 
@@ -220,6 +224,12 @@ export class WeatherShow {
 
   /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`); `snowing`, 0..1, is how much snow falls. */
   update(dt: number, elapsed: number, mix: Readonly<WeatherMix>, night: number, space: number, snowing: number): void {
+    for (let i = this.petless.length - 1; i >= 0; i -= 1) {
+      const line = this.petless[i]!.parade;
+      if (!line) continue;
+      this.parting.add(line.group.children, PARTS.pet);
+      this.petless.splice(i, 1);
+    }
     const here = 1 - Math.min(1, space * 2.5);
     // On clear nights and misty ones. None while snow is falling, which it would be taken for.
     this.pollen.update(elapsed, (1 - snowing) * night * here * (1 - Math.min(1, mix.rain * 3)) * (1 - smoothstep(0.5, 0.8, mix.cloud)));
