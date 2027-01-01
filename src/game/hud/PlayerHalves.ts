@@ -94,12 +94,15 @@ export class PlayerHalves {
       const colour = playerColour(index);
       const first = index === 0;
 
+      // What she opens goes in her own pane from here on (`SessionScreen.overlay`).
+      session.screen.pane = pane;
       // Her own purse first, so that everything after it in the pane is over it.
       let hud: Hud | null = null;
       if (!first) {
         const holder = document.createElement('div');
         holder.className = 'pane-hud';
-        pane.append(holder);
+        // The seam's own first user: what is hers on the screen is mounted where her screen says.
+        session.screen.overlay().append(holder);
         hud = new Hud(holder, session.profile.store);
       }
 
@@ -127,6 +130,8 @@ export class PlayerHalves {
       world.labels.favour(player.label, index);
       tintMarker(session.tapNavigator.group, colour);
       this.only.only(session.tapNavigator.group, index);
+      // A second child's own outline and chips (`SessionActions.ts`): her own picture's alone, as player one's are hers.
+      if (session.actions) this.only.only(session.actions.highlights.group, index);
 
       this.halves.push({ session, pane, iris, hud, controls, extent, input: '' });
     }
@@ -136,8 +141,6 @@ export class PlayerHalves {
     tintMarker(host.hoverIntent.group, playerColour(0));
     this.only.only(host.hoverIntent.group, 0);
     this.only.only(host.highlights.group, 0);
-    host.highlights.view = 0;
-    world.labels.only(host.actionChips, 0);
 
     // The way to the other child. Each door is its own building's: nothing here knows where one is.
     this.arrows = new FindArrows(sessions.all, this.panes.panes, views, {
@@ -171,8 +174,8 @@ export class PlayerHalves {
         controls.setVisible(!paused && !session.player.riding && !session.wiping && this.panes.shown(i));
         controls.setJetpackAvailable(session.player.canFlyHere);
       }
-      // Which keycaps her own pane shows: hers, not whichever device player one last touched.
-      const input = session.input.lastDevice;
+      // Which keycaps her own pane shows: her own device's, and none for a mouse (`ui/useKey.ts`).
+      const input = session.hint;
       if (input !== half.input) {
         half.input = input;
         half.pane.dataset.input = input;
@@ -190,6 +193,8 @@ export class PlayerHalves {
     for (const remove of this.removeScopes) remove();
     for (const { session, iris, hud, controls } of this.halves) {
       takeWipe(session);
+      session.screen.pane = null;
+      session.unseen = false;
       iris.dispose();
       hud?.dispose();
       controls?.dispose();
@@ -211,8 +216,22 @@ export class PlayerHalves {
       extent.bottom = rect.y + rect.height;
       extent.width = rect.width;
     }
-    // Player one's chips keep to her own picture: placed in it, and never over the line into the other child's.
-    // In one picture of them both her chips have the whole of it, as with one player.
-    this.host.actionChips.bounds = this.panes.shown(0) && !views.joined ? this.panes.rect(0) : null;
+    // Each child's chips keep to her own picture: placed in it, and never over the line into the other child's.
+    // In one picture of them both each has the whole of it, as with one player; so has her rainbow.
+    const { labels } = this.host.world;
+    for (let i = 0; i < this.halves.length; i += 1) {
+      const { session } = this.halves[i]!;
+      const shown = this.panes.shown(i);
+      const own = shown && !views.joined;
+      const chips = i === 0 ? this.host.actionChips : session.actions?.chips;
+      const highlights = i === 0 ? this.host.highlights : session.actions?.highlights;
+      if (chips) {
+        chips.bounds = own ? this.panes.rect(i) : null;
+        labels.only(chips, own ? i : 0);
+      }
+      if (highlights) highlights.view = own ? i : undefined;
+      // Her picture is not on the screen at all: nothing is offered to her (`SessionActions`).
+      session.unseen = !shown;
+    }
   }
 }

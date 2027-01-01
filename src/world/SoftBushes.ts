@@ -111,6 +111,8 @@ function leafGeometry(): BufferGeometry {
   return leaf;
 }
 
+const NO_PLAYERS: readonly { readonly player: Player }[] = [];
+
 export class SoftBushes implements BushesNear {
   private readonly scenery: Scenery;
   private table: Map<number, number[]> | null = null;
@@ -169,8 +171,14 @@ export class SoftBushes implements BushesNear {
     this.stirred.push({ feet: _from.copy(feet).clone(), hard });
   }
 
-  /** One frame, after everybody has walked. `others`: the feet of anybody else who may be in the leaves. */
-  update(dt: number, her: Player | null, others: Iterable<Readonly<Vector3>>): void {
+  /**
+   * One frame, after everybody has walked. `others`: the feet of anybody else
+   * who may be in the leaves. `players`: every child in the park, player one
+   * (who is `her`) first: the leaves give way to each of them and slow each
+   * of them, wherever the others are. What is heard, and the leaves that fly,
+   * are still player one's.
+   */
+  update(dt: number, her: Player | null, others: Iterable<Readonly<Vector3>>, players: readonly { readonly player: Player }[] = NO_PLAYERS): void {
     if (dt <= 0) return;
     this.table ??= this.lay();
     for (const one of this.moving.values()) {
@@ -196,15 +204,21 @@ export class SoftBushes implements BushesNear {
         if (other !== at && Math.abs(other.x - at.x) < SEEN_WITHIN_M && Math.abs(other.z - at.z) < SEEN_WITHIN_M) this.push(other, 0);
       }
     }
+    for (let i = 1; i < players.length; i += 1) {
+      const { player } = players[i]!;
+      const depth = player.riding ? 0 : this.push(player.position, player.isAirborne ? -player.verticalSpeed : 0);
+      player.leafDrag = damp(player.leafDrag, 1 - DRAG * depth, DRAG_EASE, dt);
+    }
     if (this.moving.size > 0) this.spring(dt);
     this.flying.update(dt);
   }
 
   /** She is somewhere the park is not drawn: no leaves there. */
-  notHere(her: Player | null): void {
+  notHere(her: Player | null, players: readonly { readonly player: Player }[] = NO_PLAYERS): void {
     this.stirred.length = 0;
     this.depth = 0;
     if (her) her.leafDrag = 1;
+    for (let i = 1; i < players.length; i += 1) players[i]!.player.leafDrag = 1;
   }
 
   /** Somebody's feet are at `feet`, falling at `falling` metres a second: pushes every ball they are in, and says how deep in the deepest they are. */

@@ -121,6 +121,34 @@ describe('LabelManager, two pictures', () => {
     expect(manager.verdictOf(late, 1)).toBe('shown');
   });
 
+  // Seen red (1 Jan 2027) with `apply` and `resolve` telling a one-picture label every picture's verdict, as they
+  // did: "expected false to be true" (a second child's chips, put away every frame).
+  it('a label for the second picture alone is told that picture\'s verdict and no other\'s', () => {
+    const log: string[] = [];
+    const manager = new LabelManager();
+    const chip = manager.add(new ScriptedLabel('chip', 'flower', 'callToAction', log).at(100, 100));
+    manager.only(chip, 1);
+    log.length = 0;
+    const frame = (): void => {
+      manager.resolve(VIEW, 1 / 60);
+      manager.resolve(SECOND, 1 / 60);
+      // As each picture is drawn, and the first again after the last (`ViewLabels.enter`, `leave`).
+      manager.apply(0);
+      manager.apply(1);
+      manager.apply(0);
+    };
+    frame();
+    expect(chip.granted).toBe(true);
+    frame();
+    // Never told "down" by the picture it is not for, in the frame or between frames.
+    expect(log.every((line) => line === 'chip:1')).toBe(true);
+    // One picture of both children: it is the first picture's from then on.
+    manager.only(chip, 0);
+    manager.resolve(VIEW, 1 / 60);
+    expect(chip.granted).toBe(true);
+    expect(manager.verdictOf(chip, 0)).toBe('shown');
+  });
+
   it('two players\' names: both up side by side, and in her own picture her own stays when one covers the other', () => {
     const log: string[] = [];
     const manager = new LabelManager();

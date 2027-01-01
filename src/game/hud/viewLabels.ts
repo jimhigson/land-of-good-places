@@ -6,6 +6,7 @@ import type { GameViews } from '../views/GameViews';
 import type { RenderView } from '../views/RenderView';
 import type { ViewRect } from '../views/ViewLayout';
 import type { ViewScope } from '../views/viewScope';
+import { nameLift } from './namesApart';
 
 /** A picture as the label manager is handed it. One is kept for each slot: the frame makes none. */
 interface SlotView {
@@ -57,6 +58,16 @@ export class ViewLabels implements ViewScope {
   private readonly base: number[] = [];
   private readonly slots: SlotView[] = [];
   private entered = false;
+  /**
+   * How far the other child's name is raised in each picture, metres, so that
+   * both names are read where one would lie on the other (`namesApart.ts`),
+   * and whose name that is. {@link lifted} is the picture whose raise is in
+   * the scene now, or -1; {@link liftedTo} the height it was left at.
+   */
+  private readonly lifts: number[] = [];
+  private readonly raised: (Player | null)[] = [];
+  private lifted = -1;
+  private liftedTo = 0;
 
   constructor(labels: LabelManager, sessions: PlayerSessions, views: GameViews) {
     this.labels = labels;
@@ -83,6 +94,8 @@ export class ViewLabels implements ViewScope {
       others.push(sprite);
       base.push(sprite.scale.x, sprite.scale.y);
     }
+    // Last frame's raise, if her name's owner has not written its height afresh since (the park standing still).
+    this.raise(-1);
     for (let slot = 0; slot < views.count; slot += 1) {
       const view = views.at(slot);
       this.fit(view);
@@ -90,14 +103,22 @@ export class ViewLabels implements ViewScope {
       // Her own name whole in her own picture; in one picture of them both, each of theirs.
       if (views.count === 1) for (const session of sessions.all) session.player.keepNameInView(shown);
       else sessions.at(slot)?.player.keepNameInView(shown);
+      // Both names read: in her own picture the other child's goes over hers; in one picture of both, player two's over player one's.
+      const own = sessions.at(slot)?.player;
+      const other = sessions.at(views.count === 1 ? 1 : 1 - slot)?.player ?? null;
+      this.raised[slot] = other;
+      this.lifts[slot] = own && other && own !== other ? nameLift(shown, own, other) : 0;
+      this.raise(slot);
       labels.resolve(shown, dt);
     }
     if (views.count > 1) this.fit(views.at(0));
+    this.raise(0);
   }
 
   enter(_index: number, view: RenderView): void {
     this.entered = true;
     this.fit(view);
+    this.raise(view.index);
     this.labels.apply(view.index);
   }
 
@@ -105,7 +126,22 @@ export class ViewLabels implements ViewScope {
     if (!this.entered) return;
     this.entered = false;
     this.fit(this.views.at(0));
+    this.raise(0);
     this.labels.apply(0);
+  }
+
+  /** Puts picture `slot`'s raise of the other child's name in the scene in place of whichever was there; -1 for none. */
+  private raise(slot: number): void {
+    const { lifted } = this;
+    if (lifted === slot) return;
+    const was = lifted >= 0 ? this.raised[lifted] : null;
+    // Only if it is where this left it: its owner writes its height afresh each frame the park runs.
+    if (was && this.lifts[lifted] && was.label.sprite.position.y === this.liftedTo) was.label.sprite.position.y -= this.lifts[lifted]!;
+    this.lifted = slot;
+    const now = slot >= 0 ? this.raised[slot] : null;
+    if (!now || !this.lifts[slot]) return;
+    now.label.sprite.position.y += this.lifts[slot]!;
+    this.liftedTo = now.label.sprite.position.y;
   }
 
   /** Every label at the size `view`'s picture wants it. */

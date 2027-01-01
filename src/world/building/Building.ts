@@ -132,6 +132,7 @@ const LIFT_WALK_IN = 0.5;
 const DOOR_LINE_HEIGHT = 2.6;
 import type { IsoCamera } from '../../core/IsoCamera';
 import { pressAction, type InteractZone } from '../interact';
+import type { Actor } from '../players';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { markMoving, markSolid, registerMarkedSolids } from './solidMarks';
 import { LANDING_DROP, slideLandingSpot } from '../slide/landing';
@@ -1403,8 +1404,8 @@ export class Building implements GameSystem, VisitorHost {
     return [castleEntranceBand(), castleExitBand(), this.slideTop];
   }
 
-  interactZones(): InteractZone[] {
-    return [...this.wildPets.interactZones(), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones()];
+  interactZones(by?: Actor): InteractZone[] {
+    return [...this.wildPets.interactZones(), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones(by)];
   }
 
   /**
@@ -1423,8 +1424,10 @@ export class Building implements GameSystem, VisitorHost {
    * button from them. Those win now; against a flower or a sign, the same
    * rank, the nearer stand wins, which is the kick's.
    */
-  private ballPitZones(): InteractZone[] {
-    const player = this.player;
+  private ballPitZones(by?: Actor): InteractZone[] {
+    // The balls in front of the child it is asked for: each child has her own
+    // kick, over her own balls. Player one where nobody is named.
+    const player = by?.player ?? this.player;
     if (!player || player.riding || player.isAirborne) return [];
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
     if (this.ballPit.ballsInFront(player.position, forward, this.kickAt) === 0) return [];
@@ -1439,14 +1442,15 @@ export class Building implements GameSystem, VisitorHost {
         standX: player.position.x,
         standZ: player.position.z,
         selectRank: -1,
-        actions: () => pressAction('Kick balls', () => this.kickBalls(), 'foot'),
+        // Hers: it was made for her, and it is her leg that swings.
+        everyone: true,
+        actions: () => pressAction('Kick balls', () => this.kickBalls(player), 'foot'),
       },
     ];
   }
 
-  /** Sends the balls in front of her flying, and swings her leg. */
-  private kickBalls(): void {
-    const player = this.player;
+  /** Sends the balls in front of `player` flying, and swings her leg. Player one where nobody is named. */
+  private kickBalls(player: Player | null = this.player): void {
     if (!player || player.riding) return;
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
     if (this.ballPit.kick(player.position, forward, true) > 0) player.kickBalls();

@@ -26,6 +26,8 @@ interface Child {
   space: string;
   devices: { keyboard: boolean; mouse: boolean; gamepad: number | 'first' | false };
   index: number;
+  /** Her own camera claim (`SessionScreen`): none here, but for the test that makes one. */
+  screen: { claim: object | null };
 }
 
 function rig(width = 1280, height = 720, secondKeyboard = true) {
@@ -35,6 +37,7 @@ function rig(width = 1280, height = 720, secondKeyboard = true) {
     space: 'garden',
     devices: index === 0 ? { keyboard: false, mouse: true, gamepad: 'first' } : { keyboard: secondKeyboard, mouse: false, gamepad: false },
     index,
+    screen: { claim: null },
   });
   const a = child(0, 0);
   const b = child(1, 1.6);
@@ -269,6 +272,21 @@ describe('two children, one picture when close', () => {
     expect(r.line?.hidden).toBe(true);
     r.setWhole(false);
     r.frame();
+    expect(r.mode()).toBe('joined');
+  });
+
+  // Seen red (1 Jan 2027) with the claims left out of `apart` in `Together.frame`: "expected 'joined' to be 'splitting'".
+  it('splits while either child\'s own picture is claimed by a camera of hers (a ride, a card), and joins again after', () => {
+    const r = rig();
+    r.run(1.5);
+    expect(r.mode()).toBe('joined');
+    r.b.screen.claim = {};
+    r.frame();
+    expect(r.mode()).toBe('splitting');
+    r.run(HOLD_SECONDS + 2);
+    expect(r.mode()).toBe('split');
+    r.b.screen.claim = null;
+    r.run(HOLD_SECONDS + BLEND_SECONDS + 0.2);
     expect(r.mode()).toBe('joined');
   });
 

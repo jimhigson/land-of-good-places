@@ -33,6 +33,14 @@ export interface ParkClickParts {
   ownView(): boolean;
   /** The park is given no presses (`PointerControls`' `ignores`, but for where the press landed). */
   ignored(): boolean;
+  /**
+   * These are a child's who is not player one. What a press anywhere means
+   * while something has player one (asleep, up a tree, on the tortoise, on a
+   * story cushion, the telly's remote, under a parachute) is asked of player
+   * one's state alone, so none of it is asked for her: each becomes hers as
+   * its subsystem learns who it is for.
+   */
+  readonly second?: true;
 }
 
 /**
@@ -57,6 +65,7 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
   return {
     ignored: parts.ignored,
     anywhere: () => {
+      if (parts.second) return null;
       // A nap ends on her own say-so (issue #279's follow-up, Jim 24 Aug 2026:
       // *"tapping anywhere, clicking anywhere … wakes them"*). First, the way
       // the tree's "tap anywhere means come down" is: whatever else the tap
@@ -83,9 +92,9 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     // On the telly sofa, a tap is for the remote in her hand: on one of its
     // buttons, it presses it; anywhere else it does nothing, and a tap on the
     // picture should not throw her off the sofa.
-    remote: parts.tvWatch,
+    remote: parts.second ? () => null : parts.tvWatch,
     // Floating down under a parachute, a tap on the park is where to steer for.
-    parachuting: () => world.balloon?.parachuting === true,
+    parachuting: () => !parts.second && world.balloon?.parachuting === true,
     parachuteSpot: (point, out) => tapNavigator.pick(rayThrough(point, parts.view()), out),
     steerParachute: (x, z) => world.balloon?.steerParachuteTo(x, z),
 
