@@ -75,7 +75,7 @@ export class OwnScreens {
     }
     this.stallWas = stall;
     // Her picture is her own while she looks in, however close the other child stands.
-    session.screen.ownShot = stall !== null;
+    if ((stall !== null) !== (was !== null)) session.screen.ownShot = stall !== null;
     const chips = session.actions?.chips;
     if (chips) {
       chips.footIsTheirs = stall?.looks != null;

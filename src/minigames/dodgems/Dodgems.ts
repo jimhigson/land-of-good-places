@@ -337,7 +337,7 @@ class Dodgems implements MiniGame {
     this.youMarker.renderOrder = 1;
     this.scene.add(this.youMarker);
 
-    this.steering = createSteering();
+    this.steering = createSteering(context.hands);
 
     // A little head for every driver, docked at the edges of the screen — the
     // same shared strip the water fight uses, for the same reason: the family
@@ -373,7 +373,7 @@ class Dodgems implements MiniGame {
 
     // The player drives as themselves: the kid standing in the park, in a pink
     // car, so the one you are steering is recognisably *you*.
-    const player = gameStore.get().player;
+    const player = (this.context?.store ?? gameStore).get().player;
     const model = createCar({
       body: PALETTE.markerPink,
       driver: {

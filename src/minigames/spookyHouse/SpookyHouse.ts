@@ -195,7 +195,7 @@ class SpookyHouse implements MiniGame {
       createHotspot(context.overlay, this.camera, this.face.mouthAnchor, 22, () => this.tapMouth()),
     );
 
-    this.leaveScreens = screens.add({
+    this.leaveScreens = (context.buttons ?? screens).add({
       name: 'spookyHouse',
       root: context.overlay,
       isOpen: () => true,
@@ -368,7 +368,7 @@ class SpookyHouse implements MiniGame {
   private readonly collectCandy = (): void => {
     const item = shopItem('candy.spookyHouse');
     if (!item) return;
-    const bought = gameStore.buy({
+    const bought = (this.context?.store ?? gameStore).buy({
       id: item.id,
       kind: item.kind,
       displayName: item.displayName,

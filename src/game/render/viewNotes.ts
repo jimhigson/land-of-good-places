@@ -62,7 +62,7 @@ export function noteViewThrough(host: RenderHost, camera: PerspectiveCamera, tal
   const { world } = host;
   const { scene } = host.engine;
   camera.updateWorldMatrix(true, false);
-  world.castleShow.shutInFor(camera, host.parkWarmup.ready && !host.miniGames.hidesPark);
+  world.castleShow.shutInFor(camera, host.parkWarmup.ready && (!host.miniGames.hidesPark || host.booths.each));
   world.fireworks?.seenThrough(camera, tall);
   // Not for one picture of several that is of a room: the far ground is one
   // mesh, cut for one eye, and a camera six hundred metres off in the hotel

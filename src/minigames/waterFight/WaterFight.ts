@@ -17,6 +17,7 @@ import { DEG, Rng, clamp, clamp01, damp } from '../../core/mathUtils';
 import { cameraOffset } from '../../core/cameraRig';
 import { screenBasis } from '../../core/screenBasis';
 import { gameStore } from '../../state';
+import type { CharacterStore } from '../../state/store';
 import { createConfetti, type Confetti } from '../railRacer/confetti';
 import {
   CHILD_RADIUS,
@@ -205,6 +206,8 @@ class WaterFight implements MiniGame {
   private context: MiniGameContext | null = null;
   private controls: WaterFightControls | null = null;
   private hud: WaterFightHud | null = null;
+  /** Whose fight it is: how she looks in it, and her own best score. */
+  private store: CharacterStore = gameStore;
   private portraits: WaterFightPortraits | null = null;
   private garden: Garden | null = null;
   private water: WaterSystem | null = null;
@@ -254,6 +257,7 @@ class WaterFight implements MiniGame {
   // -------------------------------------------------------------------- setup
 
   init(context: MiniGameContext): void {
+    this.store = context.store ?? gameStore;
     this.context = context;
 
     this.skyTexture = paintSky();
@@ -327,13 +331,13 @@ class WaterFight implements MiniGame {
 
     this.buildFighters();
 
-    this.controls = createControls();
+    this.controls = createControls(context.hands);
 
     // A little head for everybody in the fight, at the top edge of the HUD —
     // see `portraits.ts` for why this replaced the pop-up messages. Built in
     // the same order as `this.fighters` (rivals, then the player), so an
     // index into one is always an index into the other.
-    const portraitPlayer = gameStore.get().player;
+    const portraitPlayer = this.store.get().player;
     const portraitFighters: PortraitFighterInfo[] = [
       ...RIVALS.map((rival): PortraitFighterInfo => ({
         name: rival.name,
@@ -346,7 +350,7 @@ class WaterFight implements MiniGame {
     this.portraits = createPortraitRow(context.overlay, portraitFighters);
 
     this.hud = createWaterFightHud(context.overlay);
-    this.hud.setBest(bestSplashPoints());
+    this.hud.setBest(bestSplashPoints(context.store));
     this.hud.setPoints(0);
     this.hud.setTime(ROUND_SECONDS);
     this.hud.setHint(
@@ -363,7 +367,7 @@ class WaterFight implements MiniGame {
     group.name = 'waterfight:children';
     this.scene.add(group);
 
-    const player = gameStore.get().player;
+    const player = this.store.get().player;
 
     // Everybody starts on a ring around the middle, facing in. Nobody starts
     // behind a hedge, and nobody starts within squirting distance of anybody
@@ -934,7 +938,7 @@ class WaterFight implements MiniGame {
       fighter.model.setCheering(true);
     }
 
-    const record = recordSplashPoints(this.points);
+    const record = recordSplashPoints(this.points, this.store);
     this.newBest = record.isNewBest;
     this.hud?.setBest(record.best);
     this.throwConfetti(record.isNewBest ? 70 : 34);
@@ -977,9 +981,8 @@ class WaterFight implements MiniGame {
    * radius scaled to the screen.
    */
   private childAtScreen(clientX: number, clientY: number): number {
-    const canvas = this.context?.renderer.domElement;
-    if (!canvas) return -1;
-    const rect = canvas.getBoundingClientRect();
+    const rect = this.pictureRect();
+    if (!rect) return -1;
     const radius = Math.max(64, Math.min(rect.width, rect.height) * 0.2);
 
     let best = -1;
@@ -1001,12 +1004,15 @@ class WaterFight implements MiniGame {
     return best;
   }
 
+  /** Where the fight is drawn on the page: the whole canvas, or her own part of it with two players. */
+  private pictureRect(): { readonly left: number; readonly top: number; readonly width: number; readonly height: number } | null {
+    return this.context?.hands?.area() ?? this.context?.renderer.domElement.getBoundingClientRect() ?? null;
+  }
+
   /** Turns a tap on the grass into somewhere to walk. */
   private setWalkGoalFromScreen(clientX: number, clientY: number): void {
-    const canvas = this.context?.renderer.domElement;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width < 1 || rect.height < 1) return;
+    const rect = this.pictureRect();
+    if (!rect || rect.width < 1 || rect.height < 1) return;
 
     // Unprojecting one point and walking along the view direction is all an
     // orthographic camera needs — every ray is parallel, so there is no eye

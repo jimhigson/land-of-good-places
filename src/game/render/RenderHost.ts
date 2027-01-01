@@ -27,6 +27,12 @@ export interface RenderHost {
   /** Her own follow camera. */
   readonly camera: IsoCamera;
   readonly miniGames: MiniGameHost;
+  /**
+   * **Each picture's own curtain game** (`game/stalls/booths.ts`): with two
+   * players (`each`) a child's game is drawn in her own picture and the park
+   * in the other's. `at(0)` is {@link miniGames}.
+   */
+  readonly booths: { readonly each: boolean; at(index: number): MiniGameHost | null };
   readonly bookReader: LazyBookReader;
   readonly parkWarmup: ShaderWarmup;
   readonly revealHold: RevealHold;

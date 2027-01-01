@@ -5,7 +5,8 @@ import { PALETTE } from '../core/palette';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Physics, Solid } from '../physics/Physics';
 import type { Player } from '../entities/Player';
-import { pressZone, type InteractZone } from '../world/interact';
+import { pressZone, takenChip, type InteractZone } from '../world/interact';
+import { someoneIsHere, type Actor, type ParkPlayers } from '../world/players';
 import { bandWalkedThrough, distanceToBand, type PortalBand } from '../world/tapSpacing';
 import { spookyHouseDoorBand } from '../world/spookyHouse/layout';
 import { standOnSphere, terrainHeight } from '../world/terrain';
@@ -163,7 +164,7 @@ function stallsNow(): readonly StallDefinition[] {
     accent: PALETTE.markerPink,
     stripe: PALETTE.markerLemon,
     ...STALL_PLACEMENTS.keebHouse,
-    create: () => KEEB_STORIES.load().then((m) => m.createKeebStory(takeStory())),
+    create: (store) => KEEB_STORIES.load().then((m) => m.createKeebStory(takeStory(), store)),
   },
   {
     id: 'dodgems',
@@ -241,7 +242,18 @@ export class MiniGameStalls implements GameSystem {
    * `MiniGameHost.boardRide` and `.riding`: the stalls are built with the world,
    * long before the mini-game framework that runs them exists.
    */
-  onEnter: ((stallId: string) => void) | null = null;
+  onEnter: ((stallId: string, by?: Actor) => void) | null = null;
+
+  /**
+   * **Whether a booth is every child's** (`game/stalls/booths.ts` says):
+   * true for one with a game behind its curtain, which a second child plays
+   * in her own half. A booth that sells a ride is its ride's to say. Null
+   * with no game round the park: player one's alone, as ever.
+   */
+  forEveryone: ((stallId: string) => boolean) | null = null;
+
+  /** Who is in a booth's game now, or null: the same booth is first come, first served. */
+  playedBy: ((stallId: string) => Actor | null) | null = null;
 
   /**
    * The park's own groups, for a chip whose picture is of a ride too big to
@@ -251,6 +263,8 @@ export class MiniGameStalls implements GameSystem {
 
   /** Who walks into a booth's door — `World.attachPlayer`. */
   private player: Player | null = null;
+  /** Everybody in the park: any child may walk into a door. */
+  private players: ParkPlayers | null = null;
   /**
    * The doors that may take her in. One that just has is not, until she has
    * stepped {@link DOOR_STEP_AWAY} clear of it: she comes back out of the game
@@ -397,13 +411,24 @@ export class MiniGameStalls implements GameSystem {
       // no E and no rainbow — so a tap on it, in the park or on the map, still
       // walks her up to its doormat, as the front door's does.
       if (this.props[index]?.doorBand) return zone;
-      return pressZone(
+      const { id } = stall.definition;
+      const open = pressZone(
         zone,
-        () => this.onEnter?.(stall.definition.id),
+        (by) => this.onEnter?.(id, by),
         stall.definition.glyph,
         stall.definition.chip ?? stall.definition.title,
         () => stall.definition.thing(this.live),
       );
+      if (!this.forEveryone?.(id)) return open;
+      // Every child's, each in her own half; while one child is in it the other is told whose turn it is.
+      return {
+        ...open,
+        everyone: true,
+        actions: (by) => {
+          const inIt = this.playedBy?.(id) ?? null;
+          return inIt && inIt !== (by ?? this.players?.first) ? takenChip(someoneIsHere(inIt)) : open.actions!(by);
+        },
+      };
     });
   }
 
@@ -421,6 +446,10 @@ export class MiniGameStalls implements GameSystem {
     this.player = player;
   }
 
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
   /**
    * **The booths she can walk into** — only the Spooky House, a house with a
    * door (Jim, 17 Dec 2026: *"need to be able to enter it by waking into the
@@ -435,7 +464,13 @@ export class MiniGameStalls implements GameSystem {
 
   update({ elapsed, dt }: FrameContext): void {
     for (const prop of this.props) prop.update(elapsed, dt);
-    if (this.player) this.checkDoors(this.player);
+    // Every child may walk into a door: one turn with one player.
+    const all = this.players?.all;
+    if (!all) {
+      if (this.player) this.checkDoors(this.player);
+      return;
+    }
+    for (let i = 0; i < all.length; i += 1) this.checkDoors(all[i]!.player, all[i]);
   }
 
   /**
@@ -444,19 +479,22 @@ export class MiniGameStalls implements GameSystem {
    * `bandWalkedThrough`, against her previous position), like every building's
    * door. Walking past outside the band does nothing.
    */
-  private checkDoors(player: Player): void {
+  private checkDoors(player: Player, by?: Actor): void {
     if (player.riding) return;
+    // Each child's own doors: the one that took her is hers to step clear of.
+    const whose = by && by.index > 0 ? `${by.index}:` : '';
     this.stalls.forEach((stall, index) => {
       const band = this.doorBandOf(stall, index);
       if (!band) return;
       const id = stall.definition.id;
-      if (!this.doorArmed.has(id)) {
-        if (distanceToBand(band, player.position.x, player.position.z) > DOOR_STEP_AWAY) this.doorArmed.add(id);
+      const key = whose + id;
+      if (!this.doorArmed.has(key)) {
+        if (distanceToBand(band, player.position.x, player.position.z) > DOOR_STEP_AWAY) this.doorArmed.add(key);
         return;
       }
       if (!bandWalkedThrough(band, player)) return;
-      this.doorArmed.delete(id);
-      this.onEnter?.(id);
+      this.doorArmed.delete(key);
+      this.onEnter?.(id, by);
     });
   }
 

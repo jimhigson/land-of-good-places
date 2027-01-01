@@ -3,6 +3,7 @@ import { dressAsChosen } from '../../art/models/petClothes';
 import { FIGURE_KIT } from '../../art/models/pets';
 import { createKidWithLook, kidLookOf } from '../../entities/kidLook';
 import { gameStore, walksInParade } from '../../state';
+import type { CharacterStore } from '../../state/store';
 import { shopItem } from '../../world/building/shops/catalogue';
 import { KEEB_KERB_PET } from '../../world/building/shops/keebKerbPet';
 import type { MiniGame, MiniGameContext, MiniGameFrame } from '../types';
@@ -19,9 +20,9 @@ import { stageMouth } from './tryMouth';
  * seen, `stage.ts` what is seen. This plays any of them. The curtain, the way
  * out and coming back to the doorstep are the mini-games' own (`MiniGameHost`).
  */
-export async function createKeebStory({ name, counts }: Showing): Promise<MiniGame> {
+export async function createKeebStory({ name, counts }: Showing, store: CharacterStore = gameStore): Promise<MiniGame> {
   const story = STORIES[name];
-  const state = gameStore.get();
+  const state = store.get();
   // Not her own Keeb-Kerb: he is the host, and there is one of him.
   const out = state.inventory
     .filter((item) => walksInParade(item.kind) && item.following && item.uid !== state.carriedUid && item.id !== KEEB_KERB_PET.id)

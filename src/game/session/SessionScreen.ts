@@ -34,10 +34,11 @@ export class SessionScreen implements ActorScreen {
   /** The whole screen's iris, for a child with no half of her own. `Game` says. */
   whole: ScreenWipe | null = null;
   /**
-   * Her follow camera is in a shot of its own (a stall she is looking into,
-   * `game/stalls/ownScreens.ts`): her picture is hers alone meanwhile, never
-   * the one two children share (`views/Together.ts`). Player one's camera
-   * says so itself (`IsoCamera.claimed`).
+   * **Her picture is hers alone**, never the one two children share
+   * (`views/Together.ts`), for a reason that is not a camera claim: a second
+   * child's follow camera in a stall's shot (`game/stalls/ownScreens.ts`;
+   * player one's camera says so itself, `IsoCamera.claimed`), or a curtain
+   * game in her half (`game/stalls/booths.ts`).
    */
   ownShot = false;
   /** The page's for player one; a second child's own, driven from her controls (`ownScreens.ts`). */

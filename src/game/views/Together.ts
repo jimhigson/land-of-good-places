@@ -134,8 +134,8 @@ export class Together {
     const spaceB = b.space;
     const claimed = a.camera.claimed;
     // A camera claimed for one child's own picture (a ride, a card of hers) is not the shared one either.
-    // Nor a second child's follow camera while a shot of her own has it (a stall she is looking into). Not `b.camera.claimed`: joining and splitting claim it themselves.
-    const apart = this.alwaysSplit || spaceA !== spaceB || claimed || b.screen.ownShot || a.screen.claim !== null || b.screen.claim !== null;
+    // Nor while a child's picture is her own for another reason (`SessionScreen.ownShot`: a stall a second child is looking into, a curtain game in her half). Not `b.camera.claimed`: joining and splitting claim it themselves.
+    const apart = this.alwaysSplit || spaceA !== spaceB || claimed || a.screen.ownShot || b.screen.ownShot || a.screen.claim !== null || b.screen.claim !== null;
     this.measure(a, b);
     const fresh = this.mode === 'whole';
     if (fresh) {

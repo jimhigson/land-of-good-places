@@ -30,6 +30,30 @@ export interface HeldStickOptions {
   readonly deadzone: number;
   /** A press that is somebody else's. */
   readonly ignore?: (event: PointerEvent) => boolean;
+  /**
+   * **Which of the machine's controls are this child's**, with two players:
+   * only her keys, her controller and a press in her own part of the screen
+   * move it, and a touch is told in her part's own pixels. Not given with one
+   * player: all of them, as ever.
+   */
+  readonly hands?: PlayerHands;
+}
+
+/** One child's share of the machine's controls, for what reads them itself. */
+export interface PlayerHands {
+  /** The keyboard is hers. */
+  readonly keyboard: boolean;
+  /** Her controller: the browser's index for it, `'first'` for whichever there is, or `false` for none. */
+  readonly gamepad: number | 'first' | false;
+  /** Her part of the page, CSS pixels: a press outside it is not hers. */
+  area(): { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+}
+
+/** Whether a press is in her part of the page. Anywhere, with nobody to share with. */
+export function inHands(hands: PlayerHands | undefined, event: { readonly clientX: number; readonly clientY: number }): boolean {
+  if (!hands) return true;
+  const { left, top, width, height } = hands.area();
+  return event.clientX >= left && event.clientX < left + width && event.clientY >= top && event.clientY < top + height;
 }
 
 export interface HeldStick {
@@ -48,7 +72,8 @@ const NOTHING: StickReading = { x: 0, y: 0, wants: false, dragging: false, touch
  * own hold, but the events still bubble.
  */
 export function createHeldStick(options: HeldStickOptions): HeldStick {
-  const { pad, range, deadzone, ignore } = options;
+  const { pad, range, deadzone, ignore, hands } = options;
+  const keyboard = hands?.keyboard ?? true;
   const keys = new Set<string>();
   let pointerId: number | null = null;
   let originX = 0;
@@ -57,6 +82,7 @@ export function createHeldStick(options: HeldStickOptions): HeldStick {
   let currentY = 0;
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    if (!keyboard) return;
     keys.add(event.code);
     // The arrows scroll the page on a laptop otherwise.
     if (event.code.startsWith('Arrow')) event.preventDefault();
@@ -70,7 +96,7 @@ export function createHeldStick(options: HeldStickOptions): HeldStick {
     pointerId = null;
   };
   const onPointerDown = (event: PointerEvent): void => {
-    if (pointerId !== null || ignore?.(event)) return;
+    if (pointerId !== null || ignore?.(event) || !inHands(hands, event)) return;
     pointerId = event.pointerId;
     originX = event.clientX;
     originY = event.clientY;
@@ -109,6 +135,8 @@ export function createHeldStick(options: HeldStickOptions): HeldStick {
       const pads = typeof navigator !== 'undefined' && typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
       for (const gamepad of pads) {
         if (!gamepad) continue;
+        // Another child's controller is not hers.
+        if (hands && (hands.gamepad === false || (typeof hands.gamepad === 'number' && gamepad.index !== hands.gamepad))) continue;
         // The park's own dead-zone. Browsers report "stick up" as -1; flipped, up is up.
         const [lx, ly] = applyRadialDeadzone(gamepad.axes[0] ?? 0, -(gamepad.axes[1] ?? 0), GAMEPAD_DEADZONE);
         let px = lx;
@@ -135,7 +163,11 @@ export function createHeldStick(options: HeldStickOptions): HeldStick {
         const dx = currentX - originX;
         const dy = currentY - originY;
         const distance = Math.hypot(dx, dy);
-        touch = { originX, originY, x: currentX, y: currentY };
+        // In her own part's pixels, where what is drawn for it is laid out.
+        const area = hands?.area();
+        const left = area?.left ?? 0;
+        const top = area?.top ?? 0;
+        touch = { originX: originX - left, originY: originY - top, x: currentX - left, y: currentY - top };
         if (distance > deadzone) {
           dragging = true;
           const strength = Math.min(1, (distance - deadzone) / (range - deadzone));

@@ -29,6 +29,7 @@ import {
 import type { FrameContext, GameSystem } from './core/types';
 import type { OpenStallView } from './world/StallView';
 import { stallScreen } from './game/stalls/stallScreen';
+import { Booths } from './game/stalls/booths';
 import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
 import { rainbowFlossAvailable } from './world/building/shops/catalogue';
@@ -453,6 +454,8 @@ export class Game {
   readonly hoverIntent: HoverIntent;
   readonly screenControls: ScreenControls;
   readonly miniGames: MiniGameHost;
+  /** Each child's own curtain game, with two players (`game/stalls/booths.ts`). */
+  readonly booths: Booths;
   readonly shopping: Shopping;
   readonly treeClimbing: TreeClimbing;
   readonly foliageFade: FoliageFade;
@@ -1518,12 +1521,14 @@ export class Game {
       SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
       walksInPark(second, this.world, () => this.currentZones());
     }
+    this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice() });
     this.renderHost = {
       engine: this.engine,
       world: this.world,
       sky: this.sky,
       camera: this.camera,
       miniGames: this.miniGames,
+      booths: this.booths,
       bookReader: this.bookReader,
       parkWarmup: this.parkWarmup,
       revealHold: this.revealHold,
@@ -1963,7 +1968,7 @@ export class Game {
     // No stall may open while a ride has her — see `MiniGameHost.riding`.
     this.miniGames.riding = () => this.player.riding;
     // Every booth's chip, wired to the framework that runs what is behind it.
-    this.world.stalls.onEnter = (stallId) => this.intoBooth(stallId);
+    this.world.stalls.onEnter = (stallId, by) => this.booths.enter(stallId, by, () => this.intoBooth(stallId));
     // The Rail Race has no booth: its prompt is on its station's platform, and
     // goes through the same gate by the ride's id (`World.boardStallRide`).
     this.world.railRace.onPlatformPress = () => this.miniGames.enter('railRacer');
@@ -3547,6 +3552,7 @@ export class Game {
     for (const system of this.systems) system.dispose?.();
     this.heldBalloons.dispose();
     this.miniGames.dispose();
+    this.booths.dispose();
     this.tapNavigator.dispose();
     this.routes.dispose();
     this.tapBurst.dispose();
@@ -3615,6 +3621,7 @@ export class Game {
     screens.claimKeys(this.input);
     this.input.update();
     this.sessions.readOthers();
+    this.booths.control(tick.dt);
     this.shopping.controlOthers(tick.dt);
     this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
@@ -3660,6 +3667,7 @@ export class Game {
     // Mini-games run on the loop's real delta, not the frame context's: the
     // context's is about to be zeroed by the very freeze they ask for.
     this.miniGames.update(tick.dt);
+    this.booths.holdFirst();
     // Her wardrobe, off the same real delta: her on the stage and the camera
     // on her, ahead of the sweep that reads where that camera is.
     this.dressUp?.update(tick.dt);
@@ -3694,7 +3702,7 @@ export class Game {
     this.bookReader.update(tick.dt);
 
     this.shirtPause.sync(this.shirtDrawing !== null);
-    const paused = gameStore.get().paused || this.miniGames.frozen;
+    const paused = gameStore.get().paused || (this.miniGames.frozen && !this.booths.each);
     this.world.dayNight.setPaused(paused);
 
     // Fast-forward is a *time* effect, not an animation one: scaling the frame
@@ -3971,7 +3979,7 @@ export class Game {
     // Two players ride the cat bus in as one picture (Jim, 1 Jan 2027: *"this
     // disembark animation should show once for both players"*), and on foot
     // they share one while they are close (`game/views/Together.ts`).
-    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || this.ownView !== null || this.sessions.wholeCamera() !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null;
+    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || this.ownView !== null || this.sessions.wholeCamera() !== null || this.selfie !== null || (this.miniGames.active && !this.booths.each) || this.bookReader.isOpen || this.shirtDrawing !== null;
     if (!this.together) this.views.arrange(whole);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
