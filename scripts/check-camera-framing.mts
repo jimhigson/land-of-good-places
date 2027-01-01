@@ -917,7 +917,8 @@ async function holdStick(page: Page, x: number, y: number, seconds: number): Pro
  * Taps the **park** at `(ndcX, ndcY)` — not whatever button is drawn over it.
  *
  * The top row of the HUD is on screen all the time since #951 (the purse, the
- * Cute-o-dex, Next day and the map as icons, with no menu to fold them away),
+ * Cute-o-dex, the map and the selfie button as icons, with no menu to fold
+ * them away),
  * and on the upright iPhone it reaches over the "tap up" point, (0, 0.8). On
  * 19 December 2026 that tap opened the map instead of walking her, which this
  * check then read as "the tap went nowhere the game heard" — a HUD button, not
