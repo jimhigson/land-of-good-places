@@ -36,6 +36,8 @@ export interface HalvesHost {
   readonly transitions: Transitions;
   /** Player one's action chips: the page's, over her own picture and kept inside it (`bounds`). */
   readonly actionChips: ActionChips;
+  /** Both children aboard one vehicle are one full-screen picture from outside (`session/RideScreens.ts`): each is in it. */
+  readonly rideScreens: { readonly shared: unknown };
 }
 
 /** One player's part of the screen. */
@@ -258,6 +260,10 @@ export class PlayerHalves {
       const highlights = i === 0 ? this.host.highlights : session.actions?.highlights;
       if (chips) {
         chips.bounds = own ? this.panes.rect(i) : null;
+        // One picture of both on one ride: each child's chips on her own side of it, as her half would be.
+        chips.home = this.host.rideScreens.shared === null ? 0.5 : (i + 0.5) / this.halves.length;
+        // In one picture a second child's chips for the very thing player one's are up for are drawn as well.
+        if (i > 0) chips.beside = own ? null : this.host.actionChips;
         labels.only(chips, own ? i : 0);
         // Each child's chips are her own, over whatever both have selected; and in one picture of them
         // both her row is laid clear of the other child and of the other child's row (`ActionChips.neighbours`).
@@ -266,7 +272,8 @@ export class PlayerHalves {
       }
       if (highlights) highlights.view = own ? i : undefined;
       // Her picture is not on the screen at all: nothing is offered to her (`SessionActions`).
-      session.unseen = !shown;
+      // The one picture of both children on one ride is hers too, pane or no pane.
+      session.unseen = !shown && this.host.rideScreens.shared === null;
     }
   }
 }

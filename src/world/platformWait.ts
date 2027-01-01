@@ -1,13 +1,15 @@
 import type { IsoCamera } from '../core/IsoCamera';
 import type { Player } from '../entities/Player';
 import { SpeechBubble } from '../ui/SpeechBubble';
+import type { ManagedLabel } from '../ui/LabelManager';
+import { PerPlayer, type Actor, type ParkPlayers } from './players';
 
 /** What a ride with a platform answers {@link PlatformWait}, once a frame. */
 export interface PlatformWaitRide {
   /** Is she, on foot, standing on one of this ride's platforms? */
   onPlatform(player: Player): boolean;
-  /** Board her now if the vehicle can take her from where she stands; true if she is aboard. */
-  tryBoard(): boolean;
+  /** Board her now if the vehicle can take her from where she stands; true if she is aboard. `by`: which child, player one where none is named. */
+  tryBoard(by?: Actor): boolean;
 }
 
 /**
@@ -40,6 +42,12 @@ export interface PlatformWaitRide {
  * `actionFeedback`: a wait can last a lap, and only a label gone within
  * seconds may cover a chip (`docs/design/LABELS.md`, rule 5). The owner of
  * the park's `LabelManager` registers {@link label}.
+ *
+ * **Every child waits for herself** (Jim, 1 Jan 2027: *"both players should
+ * be able to do everything in their split"*): each has her own arming and her
+ * own bubble, and one walking off cancels only her own wait. Player one's is
+ * the fields here, as it always was; another child's is made the first frame
+ * she is looked at, so with one player nothing new is built.
  */
 export class PlatformWait {
   /** Her "Waiting for …" bubble — register it with the park's `LabelManager`. */
@@ -47,6 +55,17 @@ export class PlatformWait {
   private readonly text: string;
   private readonly camera: IsoCamera;
   private player: Player | null = null;
+  /** The park's list of players, for the children after the first. */
+  private players: ParkPlayers | null = null;
+  /** Where another child's bubble is registered: the park's `LabelManager`. */
+  private readonly labels: { add<T extends ManagedLabel>(label: T): T; remove(label: ManagedLabel): void } | null;
+  /** Another child's own wait and bubble, made when she is first looked at. */
+  private readonly others = new PerPlayer<OtherWait>((actor) => {
+    const label = new SpeechBubble({ id: `platform-wait:${this.id}:${actor.index}`, item: `player:${actor.index}`, kind: 'speech' }, undefined, { overScenery: true });
+    this.labels?.add(label);
+    return { label, on: null, wasOn: false, waiting: false };
+  });
+  private readonly id: string;
   private waitingNow = false;
   /**
    * Whether she was on the platform (or riding) last frame: arming is the
@@ -55,7 +74,9 @@ export class PlatformWait {
    */
   private wasOn = false;
 
-  constructor(id: string, text: string, camera: IsoCamera) {
+  constructor(id: string, text: string, camera: IsoCamera, labels: PlatformWait['labels'] = null) {
+    this.id = id;
+    this.labels = labels;
     this.text = text;
     this.camera = camera;
     // Over the scenery: she waits under the platform's canopy, which stands
@@ -63,9 +84,19 @@ export class PlatformWait {
     this.label = new SpeechBubble({ id: `platform-wait:${id}`, item: 'player', kind: 'speech' }, undefined, { overScenery: true });
   }
 
-  /** True while she is waiting on a platform for the ride. */
+  /** True while she is waiting on a platform for the ride: player one. */
   get waiting(): boolean {
     return this.waitingNow;
+  }
+
+  /** True while `by` is waiting on a platform for the ride. */
+  waitingFor(by: Actor): boolean {
+    return by.index === 0 ? this.waitingNow : (this.others.peek(by)?.waiting ?? false);
+  }
+
+  /** The park's list of players, once: every child after the first waits for herself. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
   }
 
   /** Given the player once: the bubble rides over her head. */
@@ -95,10 +126,57 @@ export class PlatformWait {
       this.label.anchorAt(0, player.label.sprite.position.y, 0);
       this.label.updateScreenSize(this.camera);
     }
+    const all = this.players?.all;
+    if (all) for (let i = 1; i < all.length; i += 1) this.updateOther(ride, all[i]!);
+  }
+
+  /** A child after the first: the same three rules, on her own state. */
+  private updateOther(ride: PlatformWaitRide, by: Actor): void {
+    const wait = this.others.of(by);
+    const player = by.player;
+    if (wait.on !== player) {
+      // The bubble rides over her head, whichever body is hers now.
+      wait.on = player;
+      player.group.add(wait.label.sprite);
+    }
+    if (player.riding) {
+      wait.wasOn = true;
+      wait.waiting = false;
+    } else if (!ride.onPlatform(player)) {
+      wait.wasOn = false;
+      wait.waiting = false;
+    } else {
+      if (!wait.wasOn) wait.waiting = true;
+      wait.wasOn = true;
+      if (wait.waiting && ride.tryBoard(by)) wait.waiting = false;
+    }
+    wait.label.setText(wait.waiting ? this.text : null);
+    if (wait.waiting) {
+      wait.label.anchorAt(0, player.label.sprite.position.y, 0);
+      wait.label.updateScreenSize(by.camera ?? this.camera);
+    }
   }
 
   dispose(): void {
     this.label.sprite.removeFromParent();
     this.label.dispose();
+    const all = this.players?.all;
+    if (all) {
+      for (let i = 1; i < all.length; i += 1) {
+        const wait = this.others.peek(all[i]!);
+        if (!wait) continue;
+        this.labels?.remove(wait.label);
+        wait.label.sprite.removeFromParent();
+        wait.label.dispose();
+      }
+    }
   }
+}
+
+/** A child after the first, waiting: her bubble, whose head it is over, and her arming. */
+interface OtherWait {
+  readonly label: SpeechBubble;
+  on: Player | null;
+  wasOn: boolean;
+  waiting: boolean;
 }

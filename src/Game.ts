@@ -48,6 +48,8 @@ import { alsoPlaying } from './entities/npc/namesPlaying';
 import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
 import { PlayerSessions } from './game/session/PlayerSessions';
 import { PointerViews } from './game/session/pointerViews';
+import { showRaces } from './game/session/raceScreens';
+import { RideScreens } from './game/session/RideScreens';
 import { controlsOptions, makeSecondPlayer, SECOND_SAVE_DELAY_MS, secondPlayerSave } from './game/session/secondPlayer';
 import { seatInPark, walksInPark } from './game/session/parkWalks';
 import { SessionActions } from './game/session/SessionActions';
@@ -1517,6 +1519,7 @@ export class Game {
     // as a ride takes the view, a selfie begins or the culler arrives.
     this.views = new GameViews(this.engine, this.camera, () => this.ownView ?? this.sessions.pictureOf(0));
     session.view = this.views.at(0);
+    this.addSystem(this.rideScreens);
     // The mouse is always player one's: with two players its cursor says so.
     setPointerBadge(devices ? playerBadge(0) : null);
     if (devices) {
@@ -1648,8 +1651,7 @@ export class Game {
       }
       this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
     };
-    this.world.train.onRideChange = (riding) =>
-      rideSweep(riding ? (this.world.train.rideView?.camera ?? null) : null);
+    this.world.train.onRideChange = (riding) => rideSweep(riding ? (this.world.train.rideView?.camera ?? null) : null);
     // The Skyride: seen getting in and out (Jim, 19 Dec 2026), not wiped —
     // `advanceCruiserShot`. Only a let-go mid-ride still wipes, as she is put
     // down far from where the car was.
@@ -1777,12 +1779,7 @@ export class Game {
       if (this.cameraOverride === null) return;
       this.cameraOverride = camera;
     };
-    this.world.railRace.onRideChange = (riding, cut) =>
-      rideCamera(
-        riding ? (this.world.railRace.rideView?.camera ?? null) : null,
-        this.world.railRace.playerStaysVisible,
-        cut,
-      );
+    this.world.railRace.onRideChange = (riding, cut) => rideCamera(riding ? (this.world.railRace.rideView?.camera ?? null) : null, this.world.railRace.playerStaysVisible, cut);
     // The hotel's own camera moments — the food close-up, a picture on the
     // wall, the view out of a fiftieth-floor window (`hotel/cinematic.ts`).
     //
@@ -2106,58 +2103,8 @@ export class Game {
       return false;
     };
 
-    // The Rail Race's framing — the 3-2-1, the lap, the level choice and the
-    // card at the end. `RailRace` raises moments and knows nothing about the
-    // DOM; this is the only place the two meet, in the same idiom as
-    // `onRideChange` above.
-    //
-    // The HUD is also the *touch controls on a phone*: `screenIsBusy()` hides
-    // the normal on-screen buttons while a ride has hold of you, so without
-    // this the race would have no control at all on the device it is most
-    // likely played on. Two separate signals now, not one hold button — see
-    // `RaceHud`'s own header for how its single pad tells a tap from a
-    // drag-down-and-hold.
-    this.world.railRace.takeTouchBoostPresses = () => this.raceHud.takeBoostPresses();
-    this.world.railRace.touchDucking = () => this.raceHud.ducking;
-    this.world.railRace.onHidden = (at) => this.raceHud.pointAtHer(at);
-    this.raceHud.onChooseLevel = (level) => this.world.railRace.chooseLevel(level);
-    this.world.railRace.onRaceMoment = (moment) => {
-      switch (moment.kind) {
-        case 'start':
-          // `setShown(true)` before `setRacers`: hiding is what disposes the
-          // strip, so building it first would throw it away again.
-          this.raceHud.setShown(true);
-          this.raceHud.setRacers(moment.racers);
-          break;
-        case 'levelSelect':
-          this.raceHud.setLevelSelect(moment.shown);
-          break;
-        case 'controls':
-          this.raceHud.flashControlsTip();
-          break;
-        case 'standings':
-          this.raceHud.setStandings(moment.order);
-          break;
-        case 'count':
-          this.raceHud.setCount(moment.text);
-          break;
-        case 'lap':
-          this.raceHud.setLap(`Lap ${moment.lap} of ${moment.of}`);
-          break;
-        case 'bonk':
-          this.raceHud.flashBonk();
-          break;
-        case 'finish':
-          this.raceHud.setLap(null);
-          break;
-        case 'result':
-          this.raceHud.setBanner(moment.won ? 'won' : 'lost');
-          break;
-        case 'end':
-          this.raceHud.setShown(false);
-          break;
-      }
-    };
+    // The Rail Race's framing, on the racing child's own part of the screen (`game/session/raceScreens.ts`).
+    showRaces(this);
 
     // **On the bus from the very first frame drawn**, not eased towards it.
     // `player.position` is wherever she genuinely is by now — her seat, if the
@@ -3994,7 +3941,7 @@ export class Game {
     // Two players ride the cat bus in as one picture (Jim, 1 Jan 2027: *"this
     // disembark animation should show once for both players"*), and on foot
     // they share one while they are close (`game/views/Together.ts`).
-    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || this.ownView !== null || this.sessions.wholeCamera() !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null;
+    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null;
     if (!this.together) this.views.arrange(whole);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
@@ -4265,6 +4212,8 @@ export class Game {
    */
   private cameraOverride: import('three').PerspectiveCamera | null = null;
 
+  /** Each child's ride on her own part of the screen, with two players (`game/session/RideScreens.ts`). */
+  readonly rideScreens = new RideScreens(() => this.sessions.all, (i) => this.world.players.at(i), () => this.cameraOverride, (i) => this.views.at(i).rect.width / this.views.at(i).rect.height, () => this.engine.aspect);
   /** A picture being taken, for this one draw ({@link picture}). */
   private picturing: PerspectiveCamera | null = null;
   private pictureTall = 1;
@@ -4275,7 +4224,7 @@ export class Game {
    * underneath, cuts and all, to be come back to.
    */
   private get ownView(): PerspectiveCamera | null {
-    return this.picturing ?? this.selfie?.view ?? this.cameraOverride;
+    return this.picturing ?? this.selfie?.view ?? this.rideScreens.shared ?? this.cameraOverride;
   }
 
   /** What the park is drawn through. */

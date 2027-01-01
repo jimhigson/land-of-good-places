@@ -57,6 +57,8 @@ export class PlayerPanes {
       style.top = `${box.rect.y}px`;
       style.width = `${box.rect.width}px`;
       style.height = `${box.rect.height}px`;
+      // Taller than it is wide: what is laid out by the page's shape is laid out by hers (`.player-pane[data-tall]`).
+      dataset.tall = String(box.rect.height > box.rect.width);
       dataset.edgeTop = String(box.top);
       dataset.edgeRight = String(box.right);
       dataset.edgeBottom = String(box.bottom);

@@ -6,9 +6,10 @@ import type { FrameContext, GameSystem } from '../../core/types';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { createKid, type KidHandle } from '../../art/models/kid';
 import { createConfetti, type Confetti } from '../../minigames/railRacer/confetti';
-import { gameStore } from '../../state';
 import { discoverSecret } from '../../state/secrets';
 import type { Physics } from '../../physics/Physics';
+import type { Actor, ParkPlayers } from '../players';
+import { aboard, Riders, type Boarding } from '../rides/aboard';
 import { createRailRaceExitCrowd, type RailRaceExitCrowd } from './exitCrowd';
 import { RaceCamera, faceTurnTowardsCamera, type FaceTurn } from './camera';
 import {
@@ -258,6 +259,8 @@ export type RaceMoment =
    * moment she is watching the track, not the text.
    */
   | { readonly kind: 'levelSelect'; readonly shown: boolean }
+  /** With two playing: the level her own stick or keys are on, which her use button picks. */
+  | { readonly kind: 'levelPick'; readonly level: RaceLevel }
   /**
    * Raised once, the instant `chooseLevel` picks a hazard composition and the
    * countdown starts — the controls reminder's cue. Deliberately its own
@@ -565,7 +568,24 @@ export class RailRace implements GameSystem {
   }
   private readonly rng = new Rng(0x7a11ed);
 
-  private player: Player | null = null;
+  /** Who is playing, whichever way it was told (`rides/aboard.ts`). */
+  private readonly who = new Riders();
+  /** The child in the player's cart: one at a time, first come, first served. Null between races. */
+  private rider: Actor | null = null;
+  /** The child it has, else player one: every line below that says `this.player` means her. */
+  private get player(): Player | null {
+    return (this.rider ?? this.who.first)?.player ?? null;
+  }
+  /** Who is racing, or would be: the child in the cart, else player one. For whoever holds her screen. */
+  get racer(): Actor | null {
+    return this.rider ?? this.who.first;
+  }
+  /** What her screen is told of her ride while she races (`game/session/RideScreens.ts`). */
+  private boarding: Boarding | null = null;
+  /** With two playing, the level her stick or keys are on at the level choice, and whether they are still pushed. */
+  private picking: RaceLevel = 1;
+  private pushed = false;
+  private givePanel: (() => void) | null = null;
   /** Cached off `FrameContext` every `update()`, so `requestBoard`/`arrive` — which
    *  are called from outside the frame loop — can reach the input system too. */
   private input: (PlayerControls & MouseCapture) | null = null;
@@ -782,8 +802,18 @@ export class RailRace implements GameSystem {
 
   /** Lazily, as the train does: the headless park has no player and no DOM. */
   attachPlayer(player: Player): void {
-    this.player = player;
-    this.rideView = new RaceCamera(RAIL_RACE_PLAN.raceRing);
+    this.who.attachFirst(player);
+    this.rideView ??= new RaceCamera(RAIL_RACE_PLAN.raceRing);
+  }
+
+  /** The park's list: whichever child presses on the platform races, one at a time. */
+  attachPlayers(players: ParkPlayers): void {
+    this.who.attach(players);
+  }
+
+  /** Her own controls: the frame's are player one's. */
+  private controls(context: FrameContext): PlayerControls | null {
+    return (this.rider?.index ?? 0) === 0 ? context.input : (this.rider?.controls ?? null);
   }
 
   /** Whoever races is held by this — and let go by arriving back at the booth now. */
@@ -830,7 +860,8 @@ export class RailRace implements GameSystem {
    * race."* It stood at the foot while the walk lattice could not climb a
    * stair that doubles back; it can now (`NavGrid`'s sub-cell stand test).
    */
-  interactZones(): InteractZone[] {
+  interactZones(_by?: Actor): InteractZone[] {
+    // One child at a time: while it has one, it is offered to nobody.
     if (this.riding || this.phase !== 'waiting') return [];
     const { x, y, z } = this.platform;
     return [
@@ -848,13 +879,15 @@ export class RailRace implements GameSystem {
           reachX: x,
           reachZ: z,
           standRadius: PLATFORM_STAND_RADIUS,
+          // Whoever presses is the one who races (`press`).
+          everyone: true,
           // No `highlight`, so GAME_DESIGN.md's HIGHLIGHT RULE is met by the
           // zone's own rainbow ring on the platform's deck (`interact.ts`).
           // The station is the way up, not the thing she presses: outlining
           // the whole tower, stairs and platform was too much (Jim, 17 Dec
           // 2026: "the whole thing getting outlines is too much").
         },
-        () => this.onPlatformPress?.(),
+        (by) => this.press(by),
         'cart',
         RAIL_RACE_TITLE,
         () => RAIL_RACE_CART_THING,
@@ -862,9 +895,20 @@ export class RailRace implements GameSystem {
     ];
   }
 
-  /** The platform prompt's press lands here, through `MiniGameHost.enter`; so does `/rail-race`. */
-  requestBoard(): boolean {
-    if (this.riding || !this.player || this.phase !== 'waiting') return false;
+  /** The platform's press, for whoever pressed: player one through the game's own gate, another child straight on. */
+  private press(by?: Actor): void {
+    const her = this.who.or(by);
+    if (!her || her.index === 0) this.onPlatformPress?.();
+    else this.requestBoard(her);
+  }
+
+  /** The platform prompt's press lands here, through `MiniGameHost.enter`; so does `/rail-race`. Asked bare it is player one's. */
+  requestBoard(by?: Actor): boolean {
+    const her = this.who.or(by);
+    if (this.riding || !her || this.phase !== 'waiting') return false;
+    this.rider = her;
+    if (!this.player) return false;
+    const first = her.index === 0;
     this.riding = true;
     this.player.beginRide(this.holder);
     // **In her wheelchair, on the flat-bed.** Jim, 19 Dec 2026: *"on riding
@@ -894,8 +938,21 @@ export class RailRace implements GameSystem {
       for (const cart of this.carts) cart.cart.setHeadlamps(true);
       this.headlampsLit = true;
     };
-    if (this.onRideChange) this.onRideChange(true, lampsOn);
+    // The game's own iris and camera are player one's; another child's picture is her screen's to change.
+    if (first && this.onRideChange) this.onRideChange(true, lampsOn);
     else lampsOn();
+    const view = this.rideView;
+    this.boarding = aboard.board(her, {
+      camera: view?.camera ?? null,
+      vehicle: this.me,
+      showsHer: true,
+      end: () => {
+        this.onRaceMoment?.({ kind: 'end' });
+        this.arrive();
+      },
+      // The rig stands where the shape of her picture says: her half's, with two playing.
+      fit: (shape) => view?.resize(shape, 1),
+    });
 
     // Everybody back to the line. Nothing moves until she picks a level and
     // the countdown runs out — a race that has already started when the
@@ -920,12 +977,32 @@ export class RailRace implements GameSystem {
     // see `InputSystem.setMouseCaptureActive`'s own doc comment for why this
     // is scoped to the ride rather than a park-wide suppression of the
     // context menu.
-    this.input?.setMouseCaptureActive(true);
+    if (first) this.input?.setMouseCaptureActive(true);
     this.standings = [];
     this.onRaceMoment?.({ kind: 'start', racers: this.racers() });
     this.updateStandings();
     this.onRaceMoment?.({ kind: 'levelSelect', shown: true });
+    // With two playing nobody can be sure of a mouse: her stick or keys choose, and her use button picks.
+    if (this.who.shared) {
+      this.picking = 1;
+      this.pushed = true;
+      this.onRaceMoment?.({ kind: 'levelPick', level: this.picking });
+      this.givePanel = her.screen?.takeControls({ press: () => void this.chooseLevel(this.picking) }) ?? null;
+    }
     return true;
+  }
+
+  /** The level choice with two playing: up and down with her own stick or keys, her hop or use button to pick. */
+  private pickLevel(context: FrameContext): void {
+    const controls = this.controls(context);
+    if (!controls || !this.who.shared) return;
+    const push = Math.abs(controls.moveY) > 0.5 ? -Math.sign(controls.moveY) : Math.abs(controls.moveX) > 0.5 ? Math.sign(controls.moveX) : 0;
+    if (push !== 0 && !this.pushed) {
+      this.picking = Math.max(1, Math.min(3, this.picking + push)) as RaceLevel;
+      this.onRaceMoment?.({ kind: 'levelPick', level: this.picking });
+    }
+    this.pushed = push !== 0;
+    if (controls.justPressed('jump')) this.chooseLevel(this.picking);
   }
 
   /**
@@ -936,6 +1013,8 @@ export class RailRace implements GameSystem {
    */
   chooseLevel(level: RaceLevel): boolean {
     if (this.phase !== 'levelSelect') return false;
+    this.givePanel?.();
+    this.givePanel = null;
     this.activeLevel = level;
     this.activeSchedule = scheduleForLevel(level);
     for (const ring of [this.walkPastRing, this.raceRing]) ring.track.setHazardLevel(level);
@@ -962,7 +1041,7 @@ export class RailRace implements GameSystem {
    * rail under her all the way up to the portrait in the corner.
    */
   private racers(): RaceRacer[] {
-    const hair = gameStore.get().player.hairColour;
+    const hair = this.racer?.store.get().player.hairColour ?? PALETTE.markerPink;
     return this.carts.map((cart, index) => {
       const accent = LANE_COLOURS[cart.rider.lane] ?? PALETTE.markerPink;
       const rival = RIVALS[index];
@@ -1032,6 +1111,7 @@ export class RailRace implements GameSystem {
       case 'levelSelect':
         // Everybody sits at the line while she decides — `chooseLevel` moves
         // the phase on. Nothing to step here.
+        this.pickLevel(context);
         break;
 
       case 'countdown': {
@@ -1059,9 +1139,9 @@ export class RailRace implements GameSystem {
         // The rivals carry on across the line into the picture — a race that
         // freezes the moment you finish feels like it was never really running.
         this.raceTime += dt;
-        const { input } = context;
+        const input = this.controls(context);
         const pressed =
-          (this.takeTouchBoostPresses?.() ?? 0) > 0 || input.anyPress || input.pointerPress !== null;
+          (this.takeTouchBoostPresses?.() ?? 0) > 0 || input?.anyPress === true || (input?.pointerPress ?? null) !== null;
         this.driveRiders(context, false);
         this.updateStandings();
         if (this.resultTimer === null) {
@@ -1126,8 +1206,8 @@ export class RailRace implements GameSystem {
       if (cart.isPlayer) {
         // Mash Space or the left mouse button, or tap the screen — see
         // `actions.ts`'s `boost`/`duck` and `RaceHud`'s touch pad.
-        const input = context.input;
-        riderInput = playerDrives
+        const input = this.controls(context);
+        riderInput = playerDrives && input
           ? {
               pressed: input.justPressed('jump') || input.justPressed('boost') || touchPresses > 0,
               ducking: input.isDown('duck') || this.touchDucking?.() === true,
@@ -1276,7 +1356,7 @@ export class RailRace implements GameSystem {
     this.resultTimer = RESULT_SECONDS;
     const won = this.me.rider.place === 1;
     this.onRaceMoment?.({ kind: 'result', won });
-    if (won) discoverSecret(RACE_SECRET);
+    if (won) discoverSecret(RACE_SECRET, this.racer?.store);
   }
 
   /** Seconds since this rider crossed the line in the race that is finishing, or `null`. */
@@ -1603,8 +1683,13 @@ export class RailRace implements GameSystem {
       this.player.endRide({ x: platformX, y: platformY, z: platformZ, facing });
       // Where the rule actually put her, for the party gathered round her.
       const { x, z } = this.player.position;
-      this.onRideChange?.(false);
-      this.input?.setMouseCaptureActive(false);
+      const first = (this.rider?.index ?? 0) === 0;
+      if (first) this.onRideChange?.(false);
+      if (first) this.input?.setMouseCaptureActive(false);
+      if (this.rider) aboard.leave(this.rider, this.boarding ?? undefined);
+      this.boarding = null;
+      this.givePanel?.();
+      this.givePanel = null;
 
       // Pip, Nell and Otto turn up at the foot of the stairs (the ride's exit,
       // `RAIL_RACE_PLAN`), as though they had come down ahead of her, and
@@ -1644,6 +1729,7 @@ export class RailRace implements GameSystem {
     // coaster round the outside of the park. This is the line that fixes the
     // bug in Jim's screenshot.
     this.setActiveRing(this.walkPastRing);
+    this.rider = null;
   }
 
   dispose(): void {

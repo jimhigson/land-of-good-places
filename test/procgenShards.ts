@@ -88,6 +88,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/parkForEach.test.ts',
     'test/multiplayer/chipsTogether.test.ts',
     'test/multiplayer/stageFloors.test.ts',
+    // mp/s2-rides: its new test files go under this line, and nowhere else in this list.
+    // The headless park again.
+    'test/multiplayer/ridesForEach.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

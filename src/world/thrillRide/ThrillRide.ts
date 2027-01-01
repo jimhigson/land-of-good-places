@@ -15,6 +15,8 @@ import { setThrillRideService, type ThrillRideName } from './service';
 import type { RidePlace } from './frame';
 import type { StationSpots } from './station';
 import type { CoursePose, RideCourse, RideEnvelope, RideShot, ShotCut, ThrillRideSystem } from './types';
+import type { Actor, ParkPlayers } from '../players';
+import { aboard, lookWith, Riders, type Boarding } from '../rides/aboard';
 
 /** One place to sit: which car of the train, and where its rider's feet go in that car's frame. */
 export interface RideSeat {
@@ -125,8 +127,18 @@ export class ThrillRide implements ThrillRideSystem {
 
   private readonly options: ThrillRideOptions;
   private readonly course: RideCourse;
-  private player: Player | null = null;
+  /** Who is playing: either child may ride, one at a time (first come, first served: it has one front seat). */
+  private readonly who = new Riders();
+  /** The child in it, while one is. */
+  private rider: Actor | null = null;
+  /** What her screen is told while she rides (`rides/aboard.ts`): the shots' one camera, cut as the ride goes. */
+  private boarding: Boarding | null = null;
   private riding = false;
+
+  /** The child riding, or else player one: whose feet the platform and the crowd ask after. */
+  private get player(): Player | null {
+    return (this.rider ?? this.who.first)?.player ?? null;
+  }
   /** Her smooth edges, made as the ride sets off and worn in the shots that face her. */
   private closeUp: CloseUp | null = null;
   private readonly runs: readonly Run[];
@@ -240,8 +252,9 @@ export class ThrillRide implements ThrillRideSystem {
     return this.cars[0]!;
   }
 
+  /** Player one is riding it. */
   get isRiding(): boolean {
-    return this.riding;
+    return this.riding && (this.rider?.index ?? 0) === 0;
   }
 
   get eyesOnly(): boolean {
@@ -278,7 +291,12 @@ export class ThrillRide implements ThrillRideSystem {
   }
 
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.who.attachFirst(player);
+  }
+
+  /** The park's list of players, once: whoever asks is the one who rides. */
+  attachPlayers(players: ParkPlayers): void {
+    this.who.attach(players);
   }
 
   resize(width: number, height: number): void {
@@ -361,9 +379,8 @@ export class ThrillRide implements ThrillRideSystem {
     return Math.atan2(way.x, way.z);
   }
 
-  /** Is she on foot on the platform? */
-  private onPlatform(): boolean {
-    const player = this.player;
+  /** Is she on foot on the platform? Player one, or the child riding, where none is named. */
+  private onPlatform(player: Player | null = this.player): boolean {
     if (!player || player.riding) return false;
     const { station, place } = this.options;
     const local = place.design(player.position, this.at);
@@ -372,9 +389,14 @@ export class ThrillRide implements ThrillRideSystem {
 
   /** Is she there, or on her way up the stairs? A train that is in waits for her, as long as it can. */
   private get isComing(): boolean {
-    if (this.onPlatform()) return true;
-    const player = this.player;
-    if (!player || player.riding) return false;
+    const all = this.who.all;
+    for (let i = 0; i < all.length; i += 1) if (this.comes(all[i]!.player)) return true;
+    return false;
+  }
+
+  private comes(player: Player): boolean {
+    if (this.onPlatform(player)) return true;
+    if (player.riding) return false;
     const { station, place } = this.options;
     const local = place.design(player.position, this.at);
     // flat-ok: in the ride's own frame, off the lawn and on a step.
@@ -397,9 +419,10 @@ export class ThrillRide implements ThrillRideSystem {
     return least;
   }
 
-  interactZones(): InteractZone[] {
+  interactZones(by?: Actor): InteractZone[] {
     const { standing } = this;
-    if (standing < 0 || this.riding || !this.onPlatform()) return [];
+    // Offered to the child on the platform; to nobody while another is riding it.
+    if (standing < 0 || this.riding || !this.onPlatform(this.who.or(by)?.player ?? null)) return [];
     const { station, trains, title, name } = this.options;
     const stand = this.world(station.enter, new Vector3());
     const first = trains[standing]![0]!;
@@ -419,15 +442,17 @@ export class ThrillRide implements ThrillRideSystem {
         selectRank: 1,
         verb: 'Ride',
         highlight: highlightObject(first),
-        actions: () => pressAction(`Ride ${title}`, () => void this.board(), 'lift'),
+        actions: () => pressAction(`Ride ${title}`, (who) => void this.board(who), 'lift'),
+        // Whoever presses is the one who rides: nothing under it is player one's alone.
+        everyone: true,
       },
     ];
   }
 
-  requestBoard(): boolean {
-    const player = this.player;
-    if (!player || player.riding) return false;
-    if (!this.onPlatform()) {
+  requestBoard(by?: Actor): boolean {
+    const player = this.who.or(by)?.player;
+    if (!player || player.riding || this.riding) return false;
+    if (!this.onPlatform(player)) {
       const spot = this.world(this.options.station.enter, this.at);
       player.teleportTo(spot.x, spot.y, spot.z, this.yawOf(this.group.getWorldQuaternion(this.turn)) + Math.PI);
     }
@@ -440,12 +465,15 @@ export class ThrillRide implements ThrillRideSystem {
         else run.lap! += soonest;
       });
     }
-    return this.board();
+    return this.board(by);
   }
 
-  private board(): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.standing < 0) return false;
+  private board(by?: Actor): boolean {
+    const her = this.who.or(by);
+    const player = her?.player;
+    // First come, first served: one child rides it at a time.
+    if (!her || !player || player.riding || this.riding || this.standing < 0) return false;
+    this.rider = her;
     this.front = this.standing;
     this.runs[this.front]!.stood = 0;
     this.riding = true;
@@ -458,7 +486,10 @@ export class ThrillRide implements ThrillRideSystem {
     this.seatHer();
     this.shots.update(0, 0, 0);
     this.options.sound?.start();
-    this.onRideChange?.(true);
+    lookWith(this.shots.eyes, her, this.who.shared);
+    // Her train is the vehicle. Her screen is told each cut (`update`).
+    this.boarding = aboard.board(her, { camera: this.shots.camera, vehicle: this.options.trains[this.front]!, showsHer: this.showsHer, end: () => this.endRide() });
+    if (her.index === 0) this.onRideChange?.(true);
     return true;
   }
 
@@ -469,6 +500,7 @@ export class ThrillRide implements ThrillRideSystem {
   /** Off at the head of the way out, whether the ride is over or she asked. */
   private letHerOff(): void {
     if (!this.riding || !this.player) return;
+    const her = this.rider;
     this.riding = false;
     this.closeUp?.end();
     this.closeUp = null;
@@ -476,7 +508,10 @@ export class ThrillRide implements ThrillRideSystem {
     const spot = this.world(this.options.station.leave, this.at);
     const facing = this.yawOf(this.group.getWorldQuaternion(this.turn));
     this.player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing });
-    this.onRideChange?.(false);
+    this.rider = null;
+    if (her && this.boarding) aboard.leave(her, this.boarding);
+    this.boarding = null;
+    if (!her || her.index === 0) this.onRideChange?.(false);
   }
 
   /** How far round the course the middle of a train is, metres. */
@@ -590,7 +625,8 @@ export class ThrillRide implements ThrillRideSystem {
       else this.closeUp?.prepare(root);
     }
     this.options.sound?.update(speed, dt);
-    if (cut) this.onCut?.(this.showsHer);
+    if (this.boarding) this.boarding.showsHer = this.showsHer;
+    if (cut && (this.rider?.index ?? 0) === 0) this.onCut?.(this.showsHer);
     if (arrived) this.letHerOff();
   }
 

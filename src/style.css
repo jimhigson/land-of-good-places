@@ -5194,6 +5194,28 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   }
 }
 
+/* Two players, side by side: a child's own half is taller than it is wide
+   whatever the page is, so her running order is the row along the top, as on
+   a phone held upright, and not a column over her own cart. */
+.player-pane[data-tall='true'] .mg-portrait-strip[data-layout='row'] {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  padding: calc(4.6rem + env(safe-area-inset-top)) 0.5rem 0;
+}
+
+.player-pane[data-tall='true'] .mg-portrait-strip[data-layout='row'] .mg-portrait-bank {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.player-pane[data-tall='true'] .mg-portrait-strip[data-layout='row'] .mg-portrait-item {
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
 /* ---------------------------------------------- water fight: wet portraits
    The bluish tint pouring down from the top of the head, plus a few drips
    clinging to the bottom rim — water fight's own reaction, appended to a
@@ -5760,6 +5782,19 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 .racehud-level:hover,
 .racehud-level:focus-visible {
   transform: scale(1.03);
+}
+
+/* Two players: the level a child's own stick or keys are on. Her use button
+   picks it, and its keycap sits on the button (hidden for a mouse, as every
+   keycap is). */
+.racehud-level[data-chosen='true'] {
+  transform: scale(1.06);
+  outline: 0.3rem solid var(--lgp-rainbow-5);
+  outline-offset: 0.1rem;
+}
+
+.racehud-level-key {
+  margin-left: 0.6rem;
 }
 
 .racehud-level strong {

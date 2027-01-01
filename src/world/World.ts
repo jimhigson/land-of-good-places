@@ -574,7 +574,7 @@ export class World implements GameSystem {
     );
     // On board by standing on a platform when it comes in (Jim, 17 Dec 2026);
     // the bubble saying she is waiting is a label like any other.
-    this.train.platformWait = new PlatformWait('train', 'Waiting for the train…', camera);
+    this.train.platformWait = new PlatformWait('train', 'Waiting for the train…', camera, this.labels);
     this.labels.add(this.train.platformWait.label);
     // The platforms are tap targets, which the meadow — planted before the
     // loop was solved — must keep its pickable blooms out of (the tap-spacing
@@ -617,7 +617,7 @@ export class World implements GameSystem {
     own.castleShow = new CastleShow(this.coaster.route, this.coaster, this.physics);
     this.building.ballPit.hiddenFrom = (camera, where) => this.castleShow.hides(where, camera);
     if (this.coaster.stationPose) {
-      this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
+      this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera, this.labels);
       this.labels.add(this.coaster.platformWait.label);
     }
     // Her walk from the end of the Sky Cruiser's path to its station's stairs
