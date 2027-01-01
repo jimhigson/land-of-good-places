@@ -231,3 +231,34 @@ describe('the Skyride, for either child', () => {
     expect(aboard.of(first)).toBeNull();
   });
 });
+
+describe('the hot air balloon, for either child', () => {
+  it('takes the child who asked, shows her its own view once it flies, and lets her off by her own button', () => {
+    // Seen red with `requestBoard` taking player one whoever asked:
+    // "she is the one in the basket: expected false to be true".
+    const balloon = world.balloon;
+    expect(balloon, 'park 5 has a balloon').not.toBeNull();
+    if (!balloon) return;
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    expect(balloon.requestBoard({}, second)).toBe(true);
+    expect(two.riding, 'she is the one in the basket').toBe(true);
+    expect(one.riding).toBe(false);
+    expect(balloon.isRiding, 'it is not player one who rides').toBe(false);
+    expect(aboard.of(second)?.camera ?? null, 'seen getting in by her own camera').toBeNull();
+    // First come, first served.
+    expect(balloon.requestBoard({}, first)).toBe(false);
+    expect(balloon.interactZones(first)).toEqual([]);
+    for (let t = 0; t < 40 && !aboard.of(second)?.camera; t += DT) balloon.update(frame());
+    expect(aboard.of(second)?.camera, 'flying, her picture is the ride\'s').toBe(balloon.viewCamera);
+    expect(one.riding).toBe(false);
+    aboard.of(second)!.end();
+    expect(two.riding, 'she is off').toBe(false);
+    expect(aboard.of(second)).toBeNull();
+    // And then it is player one's, asked bare.
+    expect(balloon.requestBoard()).toBe(true);
+    expect(balloon.isRiding).toBe(true);
+    balloon.endRide();
+    expect(one.riding).toBe(false);
+  });
+});

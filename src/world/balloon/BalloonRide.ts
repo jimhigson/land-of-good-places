@@ -41,6 +41,8 @@ import { PARACHUTE } from './parachutePart';
 import { BalloonViews, type BalloonView } from './views';
 import { DECK_HEIGHT, DECK_RADIUS, type BalloonSite } from './site';
 import { buildStones } from './steppingStones';
+import type { Actor, ParkPlayers } from '../players';
+import { aboard, lookWith, Riders, type Boarding } from '../rides/aboard';
 
 /**
  * **The hot air balloon ride** — Jim, 19 Dec 2026: *"hot air balloon rides.
@@ -174,7 +176,22 @@ export class BalloonRide implements GameSystem {
   /** The eye in the basket (`eye.ts`: above the rim and leant out), turned to face the camera's convention (the Skyride's `buildCar`). */
   private readonly eye = new Group();
   private readonly deckTop: Vector3;
-  private player: Player | null = null;
+  /** Who is playing: either child may ride, one at a time (first come, first served: the basket has one place for a child). */
+  private readonly who = new Riders();
+  /** The child it has: from her press until she is on her feet again, down on the deck or under her parachute. */
+  private rider: Actor | null = null;
+  /** What her screen is told while she is in the basket (`rides/aboard.ts`). */
+  private boarding: Boarding | null = null;
+
+  /** The child it has, or else player one. */
+  private get player(): Player | null {
+    return (this.rider ?? this.who.first)?.player ?? null;
+  }
+
+  /** Whether what `Game` is told of (her camera in and out, the cuts, the jump) is player one's to be told. */
+  private get firsts(): boolean {
+    return (this.rider?.index ?? 0) === 0;
+  }
   private route: BalloonRoute | null = null;
   /** What moves it: on its deck, and round the park. */
   private flightNow: BalloonFlight;
@@ -204,7 +221,9 @@ export class BalloonRide implements GameSystem {
   constructor(physics: Physics, site: BalloonSite, obstacles: ObstacleTops) {
     this.physics = physics;
     this.views = new BalloonViews(physics);
-    this.views.onCut = () => this.onViewCut?.();
+    this.views.onCut = () => {
+      if (this.firsts) this.onViewCut?.();
+    };
     this.site = site;
     this.obstacles = obstacles;
     this.yaw = site.facing;
@@ -251,7 +270,12 @@ export class BalloonRide implements GameSystem {
   }
 
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.who.attachFirst(player);
+  }
+
+  /** The park's list of players, once: whoever asks is the one who rides. */
+  attachPlayers(players: ParkPlayers): void {
+    this.who.attach(players);
   }
 
   /** Her line, which jumps out with her under parachutes of its own (`Parade.carryUnderChutes`). */
@@ -268,6 +292,11 @@ export class BalloonRide implements GameSystem {
 
   /** True from the moment she starts to get in until she is out — or has jumped out. */
   get isRiding(): boolean {
+    return this.hasHer && this.firsts;
+  }
+
+  /** The same, whichever child it is. */
+  private get hasHer(): boolean {
     return this.phase !== 'parked' && !this.empty;
   }
 
@@ -371,9 +400,11 @@ export class BalloonRide implements GameSystem {
    * on the basket or the envelope, never on the grass beside the basket under
    * the envelope's overhang ({@link InteractZone.pickParts}).
    */
-  interactZones(): InteractZone[] {
-    if (this.canJumpOut) return [this.flyingZone()];
-    if (this.phase !== 'parked' || this.backOnTheDeckIn > 0) return [];
+  interactZones(by?: Actor): InteractZone[] {
+    // Up in the basket: the chips of the child who is in it, and nobody else's.
+    if (this.canJumpOut) return this.who.or(by) === (this.rider ?? this.who.first) ? [this.flyingZone()] : [];
+    // On the deck: offered to either child, and to neither while it has one.
+    if (this.phase !== 'parked' || this.backOnTheDeckIn > 0 || this.rider) return [];
     const stand = this.besideTheBasket(_tmp);
     return [
       {
@@ -390,7 +421,9 @@ export class BalloonRide implements GameSystem {
         verb: 'Ride',
         highlight: highlightObject(this.balloon.root),
         pickParts: this.pickParts,
-        actions: () => pressAction('Ride Balloon', () => this.requestBoard(), 'balloon', BALLOON_THING),
+        actions: () => pressAction('Ride Balloon', (who) => this.requestBoard({}, who), 'balloon', BALLOON_THING),
+        // Whoever presses is the one who rides: nothing under it is player one's alone.
+        everyone: true,
       },
       this.boothZone(),
     ];
@@ -401,8 +434,8 @@ export class BalloonRide implements GameSystem {
     const [x, z] = this.site.booth;
     const [standX, standZ] = boothStand(this.site.booth);
     return pressZone(
-      { id: 'hotAirBalloon-booth', label: 'Balloon', x, y: terrainHeight(x, z), z, pickRadius: TICKET_BOOTH_STAND, standX, standZ, verb: 'Ride', highlight: highlightObject(this.booth.root) },
-      () => this.requestBoard(),
+      { id: 'hotAirBalloon-booth', label: 'Balloon', x, y: terrainHeight(x, z), z, pickRadius: TICKET_BOOTH_STAND, standX, standZ, verb: 'Ride', highlight: highlightObject(this.booth.root), everyone: true },
+      (who) => this.requestBoard({}, who),
       'balloon',
       'Ride Balloon',
       () => BALLOON_THING,
@@ -432,10 +465,13 @@ export class BalloonRide implements GameSystem {
       selectRank: 1,
       selectableWhileRiding: true,
       unringed: true,
+      // Only ever built for the child in the basket ({@link interactZones}).
+      everyone: true,
       actions: () => {
         if (!this.canJumpOut) return [];
         const change = { id: 'view', label: 'Change view', glyph: 'eye' as const, second: true as const, run: () => this.views.press(this.flying) };
-        return this.jumpButtonOnScreen ? [change] : [...pressAction('Use parachute', () => this.jumpOut(), 'parachute'), change];
+        // The jump button on the screen is player one's: another child always has the chip.
+        return this.jumpButtonOnScreen && this.firsts ? [change] : [...pressAction('Use parachute', () => this.jumpOut(), 'parachute'), change];
       },
     };
   }
@@ -445,9 +481,13 @@ export class BalloonRide implements GameSystem {
    * (`World.boardStallRide`). From off the deck she is stood beside the basket
    * first, so she is seen getting in from it.
    */
-  requestBoard(options: { readonly jumpWhenHigh?: boolean } = {}): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.phase !== 'parked' || this.jump) return false;
+  requestBoard(options: { readonly jumpWhenHigh?: boolean } = {}, by?: Actor): boolean {
+    // First come, first served: it has one child at a time.
+    if (this.rider) return false;
+    const her = this.who.or(by);
+    const player = her?.player;
+    if (!her || !player || player.riding || this.phase !== 'parked' || this.jump) return false;
+    this.rider = her;
     this.jumpWhenHigh = options.jumpWhenHigh === true;
     this.empty = false;
     if (this.backOnTheDeckIn > 0) this.park();
@@ -469,20 +509,30 @@ export class BalloonRide implements GameSystem {
     this.boardingNow.intoEyes = 0;
     this.phase = 'in';
     player.beginRide(this.holder);
-    this.onRideChange?.(true, false);
+    lookWith(this.rideView, her, this.who.shared);
+    // The balloon is the vehicle. Seen getting in by her own camera: the ride's has her picture once it flies (`fly`).
+    this.boarding = aboard.board(her, { camera: null, vehicle: this.balloon.root, showsHer: true, end: () => this.endRide() });
+    if (this.firsts) this.onRideChange?.(true, false);
     this.rideView.board();
     return true;
   }
 
   /** "Let me off": Escape, B or the ✕, read as one press by `Game`. */
   endRide(): void {
-    if (this.isRiding) this.letHerOff();
+    if (this.hasHer) this.letHerOff();
+  }
+
+  /** The child it had is out of the basket: her screen is told. With `free`, it is the next child's to ride. */
+  private freeOf(free: boolean): void {
+    if (this.rider && this.boarding) aboard.leave(this.rider, this.boarding);
+    this.boarding = null;
+    if (free) this.rider = null;
   }
 
   update(context: FrameContext): void {
     this.advance(context);
     const { x, y, z } = this.balloon.root.position;
-    const near = this.player && !this.empty && this.isRiding ? 1 : clamp01(1 - (this.player?.position.distanceTo(_tmp.set(x, y, z)) ?? Infinity) / HEARD_WITHIN);
+    const near = this.player && !this.empty && this.hasHer ? 1 : clamp01(1 - (this.player?.position.distanceTo(_tmp.set(x, y, z)) ?? Infinity) / HEARD_WITHIN);
     this.booth.update(context.elapsed);
     this.fire.update(context.dt, context.elapsed, this.burning, this.nightFactor, near);
   }
@@ -497,8 +547,11 @@ export class BalloonRide implements GameSystem {
     // The balloon first: she may still be on its rim.
     this.moveBalloon(context);
     if (this.jump) {
-      this.jump.update(context);
+      // Steered by her own controls, up her own screen: the frame's are player one's.
+      this.jump.update(this.firsts ? context : (this.rider?.frame ?? context));
       if (!this.jump.active) {
+        // On her feet: the balloon is the next child's, once it is back on its deck.
+        this.rider = null;
         // She is off already; the canopies come down behind her.
         this.falling = this.jump.fallen();
         for (const { chute } of this.falling) this.group.add(chute.root);
@@ -554,7 +607,7 @@ export class BalloonRide implements GameSystem {
     if (PARACHUTE.fetching) return;
     const { x, z } = player.position;
     // One that will not come is asked for again while she is here: until it does there is no jump to offer.
-    if (this.isRiding || Math.hypot(x - this.site.x, z - this.site.z) < FETCH_WITHIN) PARACHUTE.load().catch(() => undefined);
+    if (this.hasHer || Math.hypot(x - this.site.x, z - this.site.z) < FETCH_WITHIN) PARACHUTE.load().catch(() => undefined);
   }
 
   /** The landed canopies, a frame on: each gone once it has broken up, and its wearer's pack with it. */
@@ -634,6 +687,10 @@ export class BalloonRide implements GameSystem {
       this.standHerIn();
       const look = this.rideView.update(dt, elapsed);
       this.views.update(dt, flying, this.rideView, look);
+      if (this.boarding) {
+        this.boarding.camera = this.viewCamera;
+        this.boarding.showsHer = this.showsHer;
+      }
       // Seen from outside there is only her: her name would lie over the burner.
       if (this.showsHer) this.player?.label.withhold();
     }
@@ -652,7 +709,8 @@ export class BalloonRide implements GameSystem {
   /** Jump pressed (or `/parachute`'s moment come), high enough up, with her in the basket. */
   private wantsToJump(context: FrameContext): boolean {
     if (!this.canJumpOut) return false;
-    if (context.input.justPressed('jump')) return true;
+    // Her own button: the frame's is player one's.
+    if ((this.firsts ? context.input : this.rider?.controls)?.justPressed('jump')) return true;
     if (!this.jumpWhenHigh) return false;
     const at = this.balloon.root.position;
     const high = altitudeAt(at.x, at.y, at.z) >= AUTO_JUMP_HEIGHT;
@@ -673,7 +731,9 @@ export class BalloonRide implements GameSystem {
     const { velocity } = this.flying;
     const feet = this.herFeet(new Vector3());
     this.passUnseen();
-    const jump = new kit.ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.chute, this.pack, this.pets, {
+    // Her own line jumps with her: player one's is the one `attachParade` gave.
+    const pets = this.firsts ? this.pets : (this.rider?.parade ?? null);
+    const jump = new kit.ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.chute, this.pack, pets, {
       feet,
       facing: this.yaw,
       carried: velocity,
@@ -692,7 +752,9 @@ export class BalloonRide implements GameSystem {
     this.jumpWhenHigh = false;
     // Handed straight on: the parachute has her now, and her line with her.
     player.beginRide(jump.holder);
-    this.onJumpOut?.();
+    // Out of the basket: her picture is her own camera's again, on her as she comes down. Still hers until she lands.
+    this.freeOf(false);
+    if (this.firsts) this.onJumpOut?.();
     return true;
   }
 
@@ -723,7 +785,9 @@ export class BalloonRide implements GameSystem {
     const to = this.besideTheBasket(new Vector3());
     this.move = { t: 0, walk: 0, from, edge: from, to };
     this.phase = 'out';
-    this.onRideChange?.(false, true);
+    // Seen getting out by her own camera.
+    this.freeOf(false);
+    if (this.firsts) this.onRideChange?.(false, true);
   }
 
   /** A frame of her getting out: stood on, then the hop over the rim onto the deck. */
@@ -753,8 +817,9 @@ export class BalloonRide implements GameSystem {
     this.move = null;
     this.phase = 'parked';
     if (!out) this.backOnTheDeckIn = BACK_ON_THE_DECK_AFTER;
+    const firsts = this.firsts;
     this.putHerDown(this.besideTheBasket(new Vector3()));
-    if (!out) this.onRideChange?.(false, false);
+    if (!out && firsts) this.onRideChange?.(false, false);
   }
 
   /** Her feet on the deck, the ride over — the one place this ride puts her down. */
@@ -762,6 +827,7 @@ export class BalloonRide implements GameSystem {
     this.move = null;
     this.phase = 'parked';
     if (this.player?.riding) this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: this.site.facing });
+    this.freeOf(true);
   }
 
   /** Her standing in the basket, facing the way it faces. */
