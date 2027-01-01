@@ -1436,7 +1436,7 @@ export class Building implements GameSystem, VisitorHost {
   }
 
   interactZones(by?: Actor): InteractZone[] {
-    return [...this.wildPets.interactZones(), ...this.shops.interactZones(), ...this.buildingZones(by), ...this.ballPitZones(by)];
+    return [...this.wildPets.interactZones(by), ...this.shops.interactZones(), ...this.buildingZones(by), ...this.ballPitZones(by)];
   }
 
   /**
@@ -1475,16 +1475,16 @@ export class Building implements GameSystem, VisitorHost {
         selectRank: -1,
         // Hers: it was made for her, and it is her leg that swings.
         everyone: true,
-        actions: () => pressAction('Kick balls', () => this.kickBalls(player), 'foot'),
+        actions: () => pressAction('Kick balls', () => this.kickBalls(player, by), 'foot'),
       },
     ];
   }
 
   /** Sends the balls in front of `player` flying, and swings her leg. Player one where nobody is named. */
-  private kickBalls(player: Player | null = this.player): void {
+  private kickBalls(player: Player | null = this.player, by?: Actor): void {
     if (!player || player.riding) return;
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
-    if (this.ballPit.kick(player.position, forward, true) > 0) player.kickBalls();
+    if (this.ballPit.kick(player.position, forward, by ?? true) > 0) player.kickBalls();
   }
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
@@ -1707,6 +1707,8 @@ export class Building implements GameSystem, VisitorHost {
    */
   attachPlayers(players: ParkPlayers): void {
     this.players = players;
+    this.ballPit.attachPlayers(players);
+    this.wildPets.attachPlayers(players);
   }
 
   /** The lift of the child a chip was pressed by; player one's where nobody is named. */
@@ -1726,6 +1728,15 @@ export class Building implements GameSystem, VisitorHost {
     if (!visitor || visitor.index === 0) return null;
     const lift = this.lifts[visitor.index];
     return lift?.panelState()?.mode === 'floors' ? lift.floors() : null;
+  }
+
+  /** Where a child on the roof garden is, for what is heard up there: player one if she is, else the first other child who is, else `otherwise`. */
+  private childOnTheRoof(otherwise: Readonly<Vector3>): Readonly<Vector3> {
+    const { floors } = this;
+    if (floors[0]?.index === CASTLE_ROOF.index) return otherwise;
+    const visitors = this.occupancy.all;
+    for (let i = 1; i < visitors.length; i += 1) if (floors[i]?.index === CASTLE_ROOF.index) return visitors[i]!.player.position;
+    return otherwise;
   }
 
   /** The castle's own record of the child a chip was pressed by; player one where nobody is named. */
@@ -1751,7 +1762,8 @@ export class Building implements GameSystem, VisitorHost {
     // the bridges, the terrain — read from the same solids her body stands on.
     player.groundSampler = (x, z, y) => this.groundNear(x, z, y);
     this.ballPit.attachPlayer(player);
-    this.ballPit.onEmptied = () => discoverSecret(BALL_PIT_SECRET);
+    // Whoever's kick emptied it: the secret is hers, in her own Cute-o-dex.
+    this.ballPit.onEmptied = (by) => discoverSecret(BALL_PIT_SECRET, by?.store);
     // **Chase, not first person** (Jim, 5 August 2026). Same shared camera,
     // mounted behind and above the seat, looking along the chute with only a
     // little look-around — the point of this view is watching *her* go down the
@@ -1890,7 +1902,7 @@ export class Building implements GameSystem, VisitorHost {
       this.roofClouds.update(dt, elapsed);
       // Drawn from the castle kit with the rest of the roof, so it comes when that does.
       this.roofGrass ??= this.shell.floorGroups[CASTLE_ROOF.index]?.getObjectByName(`castle-roof-grass-${CASTLE_ROOF.index}`) as RoofGrass | undefined;
-      this.roofGrass?.update(dt, this.physics, context.playerPosition);
+      this.roofGrass?.update(dt, this.physics, this.childOnTheRoof(context.playerPosition));
     }
     // Companions that joined the line since she sat down go and eat too. See
     // `sendPetsToTheirTable`.

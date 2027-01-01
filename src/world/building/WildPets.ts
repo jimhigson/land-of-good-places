@@ -21,6 +21,7 @@ import { segmentDistance, walksStraight } from '../../entities/parade/petFooting
 import type { Physics } from '../../physics/Physics';
 import { gameStore } from '../../state';
 import type { Burrow } from './roofMeadow';
+import type { Actor, ParkPlayers } from '../players';
 
 /**
  * **Pets living about the place** (#406): the roof garden's long grass, and the
@@ -244,6 +245,8 @@ interface WildOne {
   readonly radius: number;
   /** "Invite to join" is up over it: in {@link INVITE_OFFER_RADIUS}, and not yet out of {@link INVITE_KEEP_RADIUS}. */
   offered: boolean;
+  /** The same, for a child who is not player one: each child's chip comes and goes by her own distance. */
+  offeredToOther: boolean;
   /** Its solid body, while it is out and about ({@link WildHabitat.physics}). `x` and `z` are where its feet are. */
   body: CrowdBody | null;
   /** How long it has been walking and getting nowhere, seconds. */
@@ -292,6 +295,35 @@ export class WildPets {
   private minted = 0;
   /** How a press asks one to join her: `Game`'s (`PetInvites.ask`). Null, in the unit tests: it joins her at once. */
   invite: ((guest: PetGuest) => boolean) | null = null;
+  /**
+   * Every child in the park ({@link attachPlayers}), where this floor serves
+   * them all (the roof garden): an animal keeps clear of, looks at and is
+   * offered to whichever child is nearest it. Null where it is player one's
+   * alone, as it always was.
+   */
+  private players: ParkPlayers | null = null;
+  /** Each other child than player one, in this floor's own coordinates: {@link playerXZ}, for her. */
+  private readonly otherXZ: Vector3[] = [];
+  private others = 0;
+
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
+  /** The child nearest (x, z), floor-local, as a floor-local point: player one with one player. */
+  private nearestChild(x: number, z: number): Vector3 {
+    let best = this.playerXZ;
+    let bestDistance = Math.hypot(x - best.x, z - best.z);
+    for (let i = 0; i < this.others; i += 1) {
+      const other = this.otherXZ[i]!;
+      const distance = Math.hypot(x - other.x, z - other.z);
+      if (distance < bestDistance) {
+        best = other;
+        bestDistance = distance;
+      }
+    }
+    return best;
+  }
   /**
    * **The height of the floor they run on, world metres** — where {@link root}
    * is drawn, read off the scene graph in {@link update}.
@@ -415,6 +447,13 @@ export class WildPets {
       0,
       context.playerPosition.z - this.originZ,
     );
+    // Every other child, the same way. None with one player.
+    const all = this.players?.all;
+    this.others = all ? all.length - 1 : 0;
+    for (let i = 0; i < this.others; i += 1) {
+      const { position } = all![i + 1]!.player;
+      (this.otherXZ[i] ??= new Vector3()).set(position.x - this.originX, 0, position.z - this.originZ);
+    }
     if (this.unseen > 0) this.catchUp(context.elapsed);
     this.liveFor(context.dt, context.elapsed);
     this.sizeAnnouncement();
@@ -480,7 +519,8 @@ export class WildPets {
         if (this.onStage({ x, z }, one.radius + OFF_STAGE_BY)) continue;
         if (one.body && !walksStraight(one.body, { x: this.originX + x, y: one.body.feet.y, z: this.originZ + z })) continue;
         // Not by walking into her, or into another of them.
-        if (segmentDistance(this.playerXZ.x, this.playerXZ.z, one.x, one.z, x, z) < Math.min(PLAYER_RADIUS + one.radius, this.playerDistance(one) - 0.05)) continue;
+        const her = this.nearestChild(one.x, one.z);
+        if (segmentDistance(her.x, her.z, one.x, one.z, x, z) < Math.min(PLAYER_RADIUS + one.radius, this.playerDistance(one) - 0.05)) continue;
         if (this.live.some((other) => other !== one && segmentDistance(other.x, other.z, one.x, one.z, x, z) < Math.min(other.radius + one.radius, Math.hypot(other.x - one.x, other.z - one.z) - 0.05))) continue;
         if (skip-- > 0) continue;
         // Aimed past it: it counts as there {@link ARRIVE_RADIUS} short.
@@ -590,11 +630,21 @@ export class WildPets {
    * two applies to it now, so `Selection` holds it exactly as long as this
    * says. Measured on the ground, from where she is to where it is.
    */
-  interactZones(): InteractZone[] {
+  interactZones(by?: Actor): InteractZone[] {
     const zones: InteractZone[] = [];
+    // Asked for a child who is not player one, where every child is served: by her own distance.
+    const other = by !== undefined && by.index > 0 && this.players !== null ? by : null;
     for (const one of this.live) {
       if (!this.about(one)) continue;
-      one.offered = this.playerDistance(one) <= (one.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS);
+      let offered: boolean;
+      if (other) {
+        const { position } = other.player;
+        const distance = Math.hypot(one.x - (position.x - this.originX), one.z - (position.z - this.originZ));
+        offered = one.offeredToOther = distance <= (one.offeredToOther ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS);
+      } else {
+        const distance = Math.hypot(one.x - this.playerXZ.x, one.z - this.playerXZ.z);
+        offered = one.offered = distance <= (one.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS);
+      }
       zones.push(
         pressZone(
           {
@@ -615,14 +665,16 @@ export class WildPets {
             standX: this.originX + one.x,
             standZ: this.originZ + one.z,
             // Near is enough: the scene walks her the rest of the way.
-            standRadius: one.offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS,
+            standRadius: offered ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS,
             // Being near one is enough to be offered it, whatever else is
             // about: a bench's or a cabinet's chip does not hide the creature's.
             // Tapping the other thing still selects it.
             selectRank: 1,
             highlight: { object: one.handle.root },
+            // Whoever asks, it is hers: only where the floor has been handed every child.
+            ...(this.players ? { everyone: true as const } : {}),
           },
-          () => this.ask(one),
+          (by) => this.ask(one, by),
           'paw',
           INVITE_LABEL,
         ),
@@ -749,7 +801,8 @@ export class WildPets {
     }
     if (one.speed === 0) {
       if (this.playerDistance(one) <= INVITE_KEEP_RADIUS) {
-        one.yaw = turnTowards(one.yaw, Math.atan2(this.playerXZ.x - one.x, this.playerXZ.z - one.z), LOOK_TURN * dt);
+        const her = this.nearestChild(one.x, one.z);
+        one.yaw = turnTowards(one.yaw, Math.atan2(her.x - one.x, her.z - one.z), LOOK_TURN * dt);
         one.handle.root.rotation.y = one.yaw;
       }
       one.handle.setWalkPhase(one.walkPhase, 0);
@@ -827,8 +880,10 @@ export class WildPets {
     this.chooseDestination(one);
   }
 
+  /** How far the nearest child is from it. */
   private playerDistance(one: WildOne): number {
-    return Math.hypot(one.x - this.playerXZ.x, one.z - this.playerXZ.z);
+    const her = this.nearestChild(one.x, one.z);
+    return Math.hypot(one.x - her.x, one.z - her.z);
   }
 
   /**
@@ -920,6 +975,7 @@ export class WildPets {
       walkPhase: 0,
       radius,
       offered: false,
+      offeredToOther: false,
       body: null,
       heldUp: 0,
       asideTo: null,
@@ -947,7 +1003,8 @@ export class WildPets {
     for (let i = 0; i < 24; i += 1) {
       const cell = this.rng.pick(this.cells);
       if (!cell) return null;
-      if (Math.hypot(cell.x - this.playerXZ.x, cell.z - this.playerXZ.z) < STANDING_START_AWAY || this.onStage(cell, radius)) continue;
+      const her = this.nearestChild(cell.x, cell.z);
+      if (Math.hypot(cell.x - her.x, cell.z - her.z) < STANDING_START_AWAY || this.onStage(cell, radius)) continue;
       if (this.habitat.clearRun && !this.habitat.clearRun(cell.x, cell.z, cell.x, cell.z, radius)) continue;
       return cell;
     }
@@ -993,15 +1050,19 @@ export class WildPets {
    * creature before the next frame looks again, and on a slow frame it once made
    * two Keeb-Kerbs of one (#871).
    */
-  private ask(one: WildOne): void {
+  private ask(one: WildOne, by?: Actor): void {
     if (!this.about(one)) return;
     const spec = shopItem(CATALOGUE_FOR_KIND[one.kind]);
     if (!spec) return;
     // The scene finds her and it room to stand: its body is not in the way of that.
     one.body?.setEnabled(false);
-    if (!this.invite) {
-      gameStore.invitePet(spec);
-      gameStore.petArrived();
+    // A child who is not player one: it joins her at once, into her own
+    // things. The scene (it nods, and walks over) is `Game`'s, and is player
+    // one's until that serves every child.
+    const store = by !== undefined && by.index > 0 ? by.store : null;
+    if (store || !this.invite) {
+      (store ?? gameStore).invitePet(spec);
+      (store ?? gameStore).petArrived();
       one.handle.root.removeFromParent();
       one.handle.dispose?.();
     } else if (!this.invite({ spec, handle: one.handle })) {

@@ -29,7 +29,9 @@ import type { World } from '../../src/world/World';
  * - `askGrownUp` toggling for anybody: "he is still coming with player two";
  * - `sitAtFeast` without `seatTakenByAnother`: "player one cannot take her
  *   place: expected true to be false";
- * - `checkRideTriggers` without `slideFor`: "player one waits on the platform".
+ * - `checkRideTriggers` without `slideFor`: "player one waits on the platform";
+ * - `WildPets.ask` always into the page's store: "it is hers: expected +0 to be 1";
+ * - `onEmptied` ignoring who kicked: "hers: expected false to be true".
  */
 
 /** What this asks of the castle that is private to it. */
@@ -39,6 +41,8 @@ interface CastleInside {
   readonly grownUpWith: { readonly player: Player } | null;
   readonly trampoline: { readonly surfaceY: number };
   readonly banquetSeats: readonly (number | null)[];
+  readonly wasOnPad: boolean[];
+  readonly wasAirborne: boolean[];
 }
 
 let world: World;
@@ -47,6 +51,11 @@ let two: Player;
 let first: Actor;
 let second: Actor;
 let hers: CharacterStore;
+let mine: CharacterStore;
+
+const petsOf = (store: CharacterStore): number => store.get().inventory.filter((item) => item.kind === 'pet').length;
+let ballPitSecret: string;
+const hasTheSecret = (store: CharacterStore): boolean => store.get().collection[ballPitSecret]?.discovered === true;
 let inside: CastleInside;
 let floors: typeof import('../../src/world/building/floors');
 let layout: typeof import('../../src/world/building/layout');
@@ -165,6 +174,8 @@ beforeAll(async () => {
   entrance = (await import('../../src/world/building/Building')).castleEntranceBand();
   one = new PlayerClass(world.physics, new IsoCamera(), new Vector3(0, 0, 0));
   hers = guestProfile(2).store;
+  mine = (await import('../../src/state/store')).gameStore;
+  ballPitSecret = (await import('../../src/state')).BALL_PIT_SECRET;
   two = new PlayerClass(world.physics, new IsoCamera(), new Vector3(1, 0, 0), hers);
   world.attachPlayer(one);
   // Not aboard the cat bus: what is asked here is the castle, of children on their own feet.
@@ -251,10 +262,15 @@ describe('the roof garden, for each child', () => {
     standAt(one, x, inside.trampoline.surfaceY, z);
     frame();
     expect(one.isAirborne, 'control: player one bounces').toBe(true);
-    // Player one stays on the pad: one shared "was on it" would now keep player two down.
+    // Player one is stood still on the pad, as the castle remembers her: one
+    // shared "was on it" would now keep player two down.
     standAt(one, x, inside.trampoline.surfaceY, z);
+    (one as unknown as { airborne: boolean }).airborne = false;
+    inside.wasOnPad[0] = true;
+    inside.wasAirborne[0] = false;
     standAt(two, x + 0.3, inside.trampoline.surfaceY, z);
     frame();
+    expect(one.isAirborne, 'control: player one, at rest on it, is not thrown again').toBe(false);
     expect(two.isAirborne, 'player two bounces too').toBe(true);
   });
 
@@ -301,6 +317,43 @@ describe('the roof garden, for each child', () => {
     frames(2);
     expect(inside.ride !== null && inside.ride.rider.player === one, 'and player one goes').toBe(true);
     one.rideHolder!.letGo();
+  });
+});
+
+describe('the roof garden\'s animals, for each child', () => {
+  it('one asked by a second child joins her, into her own things, and is offered to her by her own distance', () => {
+    reset();
+    oneTo(floors.CASTLE_ROOF);
+    // Player two across the roof from player one, an animal brought out beside her.
+    onFloor(two, floors.CASTLE_ROOF, layout.GROWN_UP_X, layout.GROWN_UP_Z + 1.4);
+    const pets = world.building.wildPets;
+    const at = pets.bringOut('bunny', two.position.x, two.position.z);
+    expect(at, 'control: a bunny is out').not.toBeNull();
+    standAt(two, at!.x + 0.9, layout.BUILDING_BASE_Y, at!.z);
+    expect(Math.hypot(one.position.x - at!.x, one.position.z - at!.z), 'control: player one is not near it').toBeGreaterThan(6);
+    frame();
+    const id = world.building.wildPets.interactZones(second).find((zone) => Math.hypot(zone.x - at!.x, zone.z - at!.z) < 0.5)!.id;
+    const forHer = zoneFor(second, id)!;
+    const forOne = world.interactZones(first).find((zone) => zone.id === id)!;
+    // A zone's reach is how near she must be: wide while it is offered to her, narrow while it is not.
+    expect(forHer.standRadius!, 'it is offered to player two, who is beside it').toBeGreaterThan(forOne.standRadius!);
+    const before = { hers: petsOf(hers), mine: petsOf(mine) };
+    forHer.actions!(second)[0]!.run(second);
+    expect(petsOf(hers), 'it is hers').toBe(before.hers + 1);
+    expect(petsOf(mine), "and not player one's").toBe(before.mine);
+    expect(world.building.wildPets.interactZones(first).some((zone) => zone.id === id), 'and gone from the roof for both').toBe(false);
+  });
+});
+
+describe('the ball pit, for each child', () => {
+  it('the secret of emptying it goes to whoever kicked', () => {
+    const emptied = world.building.ballPit.onEmptied!;
+    expect(hasTheSecret(hers) || hasTheSecret(mine), 'control: neither has it yet').toBe(false);
+    emptied(second);
+    expect(hasTheSecret(hers), 'hers').toBe(true);
+    expect(hasTheSecret(mine), "not player one's").toBe(false);
+    emptied(null);
+    expect(hasTheSecret(mine), 'nobody named, as the checks call it: player one').toBe(true);
   });
 });
 
