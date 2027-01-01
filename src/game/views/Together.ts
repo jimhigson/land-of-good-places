@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { CAMERA_ZOOM_MAX, CAMERA_ZOOM_MIN } from '../../core/constants';
 import type { FramePath } from '../../entities/framePath';
 import { SplitLine } from '../../ui/SplitLine';
+import { touchAlone } from '../session/deviceSplit';
 import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import type { GameViews } from './GameViews';
@@ -106,7 +107,7 @@ export class Together {
     this.screen = screen;
     this.line = new SplitLine(uiRoot);
     const hers = sessions.at(1)?.devices;
-    this.alwaysSplit = hers !== undefined && !hers.keyboard && hers.gamepad === false;
+    this.alwaysSplit = hers !== undefined && touchAlone(hers);
   }
 
   /**

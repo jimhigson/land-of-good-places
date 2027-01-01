@@ -77,6 +77,18 @@ export class ScreenControls {
 
   private readonly input: PlayerControls & VirtualButtons;
   private readonly touch = isTouchDevice();
+  /**
+   * Whether a finger on her part of the glass is hers. False for a child who
+   * plays with a controller or the keyboard beside one who has the glass
+   * (`game/session/deviceSplit.ts`): she gets no buttons to press there.
+   */
+  fingers = true;
+  /**
+   * With two players a finger gets a pause button too, in each child's own
+   * corner. One player with a finger has none, as ever.
+   */
+  fingersPause = false;
+  private pauseAllowed = false;
 
   /** What the button is in the corner of ({@link hopTakes}, {@link footTaken}). */
   private extent: () => ControlsExtent;
@@ -132,9 +144,11 @@ export class ScreenControls {
     if (!shown) delete this.leave.dataset.pressed;
   }
 
-  /** `null` where the park cannot be paused; else whether it is. Mouse only. */
+  /** `null` where the park cannot be paused; else whether it is. For a mouse; and for a finger with two players ({@link fingersPause}). */
   setPause(paused: boolean | null): void {
-    const shows = paused === null || !this.input.mouseInUse ? 'none' : paused ? 'play' : 'pause';
+    this.pauseAllowed = paused !== null;
+    const hers = this.input.mouseInUse || (this.fingersPause && this.touch && this.fingers);
+    const shows = paused === null || !hers ? 'none' : paused ? 'play' : 'pause';
     if (shows === this.pauseShows) return;
     this.pauseShows = shows;
     this.pause.hidden = shows === 'none';
@@ -142,6 +156,11 @@ export class ScreenControls {
     this.pause.setAttribute('aria-label', shows === 'play' ? 'Carry on' : 'Pause');
     const glyph = this.pause.querySelector<HTMLElement>('.screen-glyph');
     if (glyph) glyph.innerHTML = iconSvg(shows === 'play' ? 'right' : 'pause');
+  }
+
+  /** Whether the park may be paused or carried on just now, as {@link setPause} was last told. */
+  get pausable(): boolean {
+    return this.pauseAllowed;
   }
 
   /** On a ride with a view, for a mouse: click to look round it, or click to have the pointer back. */
@@ -155,7 +174,7 @@ export class ScreenControls {
 
   /** Is she using something that needs buttons on the screen? A finger or a mouse; never keys or a controller. */
   get shown(): boolean {
-    return this.touch || this.input.mouseInUse;
+    return (this.touch && this.fingers) || this.input.mouseInUse;
   }
 
   /** Is `target` the button that is held to work it (`PointerControlsOptions.holds`)? */

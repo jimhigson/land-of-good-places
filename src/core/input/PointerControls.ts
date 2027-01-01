@@ -216,6 +216,13 @@ export interface PointerControlsOptions {
    * Absent, a mouse that is not over player one's own view points at nothing.
    */
   viewOf?(owner: number): PointerView | null;
+  /**
+   * **Whose a finger that comes down at a place is**, where that is not simply
+   * whose view it is in ({@link viewAt}): a child who plays with a controller
+   * has none of the glass, and a finger on her half is nobody's. Asked as each
+   * finger comes down, never for the mouse or the wheel. Absent, {@link viewAt}.
+   */
+  fingerAt?(clientX: number, clientY: number): PointerView | null;
 }
 
 /**
@@ -912,7 +919,7 @@ export class PointerControls {
 
   /** The view a finger is coming down in; `null` for nobody's, or while the canvas has no size. */
   private viewUnder(clientX: number, clientY: number): PointerView | null {
-    const viewAt = this.options.viewAt;
+    const viewAt = this.options.fingerAt ?? this.options.viewAt;
     return viewAt ? viewAt(clientX, clientY) : this.canvasView();
   }
 

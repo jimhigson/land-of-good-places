@@ -876,10 +876,10 @@ export class Game {
       ignored: () => this.pressesIgnored(),
     });
     // Whose half of a shared screen a finger is in (`game/session/pointerViews.ts`). `?views=2` has two pictures too.
-    const pointerViews = devices || viewsAsked() === 2 ? new PointerViews(canvas, () => this.views) : null;
+    const pointerViews = devices || viewsAsked() === 2 ? new PointerViews(canvas, () => this.views, (owner) => this.sessions.fingersOf(owner)) : null;
     this.pointerViews = pointerViews;
     this.pointer = new PointerControls(canvas, {
-      ...(pointerViews ? { viewAt: pointerViews.viewAt, viewOf: pointerViews.viewOf } : {}),
+      ...(pointerViews?.options ?? {}),
       // What a press does is `game/pointer/clickIntent.ts`'s to say and to do:
       // the cursor asks it the same question beforehand (`HoverIntent`).
       onTap: (point) => {
@@ -947,7 +947,7 @@ export class Game {
         session.steerPoint = point;
         if (point) session.steerFresh = point;
       },
-      holds: (target) => this.screenControls.isHeldButton(target),
+      holds: (target) => this.halves?.holds(target) ?? this.screenControls.isHeldButton(target),
       // Drag to look around the park (#419). Jim, 31 Aug 2026: *"while in
       // normal gameplay (walking around) dragging the screen with the mouse or
       // a finger should pan the camera to look around the park. Then, after

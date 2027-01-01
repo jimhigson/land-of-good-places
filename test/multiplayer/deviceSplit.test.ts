@@ -16,24 +16,24 @@ describe('the device split', () => {
   it('gives player two the keyboard where player one has a mouse or a controller', () => {
     for (const machine of [desk, { mouse: false, gamepads: 1 }, { mouse: true, gamepads: 2 }]) {
       const [one, two] = splitForTwo(machine);
-      expect(one).toEqual({ keyboard: false, mouse: true, gamepad: 'first' });
-      expect(two).toEqual({ keyboard: true, mouse: false, gamepad: false });
+      expect(one).toEqual({ keyboard: false, mouse: true, gamepad: 'first', touch: true });
+      expect(two).toEqual({ keyboard: true, mouse: false, gamepad: false, touch: false });
     }
   });
 
   it('gives player two the second controller where player one has neither', () => {
     const [one, two] = splitForTwo(phone);
-    expect(one).toEqual({ keyboard: true, mouse: true, gamepad: 0 });
-    expect(two).toEqual({ keyboard: false, mouse: false, gamepad: 1 });
+    expect(one).toEqual({ keyboard: true, mouse: true, gamepad: 0, touch: true });
+    expect(two).toEqual({ keyboard: false, mouse: false, gamepad: 1, touch: false });
   });
 
   it('does as a link asks with &p2=', () => {
     expect(playersFromLink('?players=2&p2=pad0', desk)).toEqual([
-      { keyboard: true, mouse: true, gamepad: 1 },
-      { keyboard: false, mouse: false, gamepad: 0 },
+      { keyboard: true, mouse: true, gamepad: 1, touch: true },
+      { keyboard: false, mouse: false, gamepad: 0, touch: false },
     ]);
-    expect(playersFromLink('?players=2&p2=pad1', desk)?.[1]).toEqual({ keyboard: false, mouse: false, gamepad: 1 });
-    expect(playersFromLink('?players=2&p2=keyboard', phone)?.[1]).toEqual({ keyboard: true, mouse: false, gamepad: false });
+    expect(playersFromLink('?players=2&p2=pad1', desk)?.[1]).toEqual({ keyboard: false, mouse: false, gamepad: 1, touch: false });
+    expect(playersFromLink('?players=2&p2=keyboard', phone)?.[1]).toEqual({ keyboard: true, mouse: false, gamepad: false, touch: false });
     expect(playersFromLink('?players=2&p2=nonsense', desk)).toEqual(splitForTwo(desk));
   });
 

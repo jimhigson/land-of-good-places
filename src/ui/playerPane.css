@@ -99,3 +99,18 @@
     height: 4.5rem;
   }
 }
+
+/* ---- her own pause and way out ------------------------------------------ */
+
+/* A second child's, in the top right corner of her own half; player one's
+   are the page's, moved to her corner by `--own-corner-*` (style.css). */
+.player-pane .park-pause {
+  top: calc(0.875rem + var(--pane-safe-top));
+  right: calc(0.875rem + var(--pane-safe-right));
+  border-color: var(--pane-colour, #fff);
+}
+
+.player-pane .leave-x {
+  top: calc(0.75rem + var(--pane-safe-top));
+  right: calc(0.75rem + var(--pane-safe-right));
+}

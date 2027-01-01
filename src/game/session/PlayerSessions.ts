@@ -4,6 +4,7 @@ import { wholePicture } from '../views/screenClaims';
 import type { TapPoint } from '../../core/input';
 import type { FrameContext } from '../../core/types';
 import { SPACE_GARDEN } from '../../world/spaces';
+import { fingersAreHers } from './deviceSplit';
 import type { PlayerSession } from './PlayerSession';
 import { outsideOwnView } from './pointerViews';
 import { standBeside, type SessionPark } from './secondPlayer';
@@ -41,6 +42,12 @@ export class PlayerSessions {
   /** The session of player `index`, or null for nobody. */
   at(index: number): PlayerSession | null {
     return this.all[index] ?? null;
+  }
+
+  /** Whether a finger that lands in player `index`'s picture is hers (`deviceSplit.ts`). With one player, always. */
+  fingersOf(index: number): boolean {
+    const session = this.all[index];
+    return session === undefined || fingersAreHers(session.devices);
   }
 
   /** A second child joins, in `park`. Every session's frame lists them all from now on. */
