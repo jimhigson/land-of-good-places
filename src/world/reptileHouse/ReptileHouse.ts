@@ -15,6 +15,7 @@ import type { OpenAreaPoint } from '../dismount';
 import type { WayOut } from '../wayOut';
 import type { InteractZone } from '../interact';
 import { pressZone } from '../interact';
+import { PerPlayer, type Actor, type ParkPlayers } from '../players';
 import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
@@ -238,6 +239,8 @@ export class ReptileHouse implements GameSystem, VisitorHost {
   private readonly hallContext: Omit<HallContext, 'props' | 'creatures' | 'toys'>;
   /** The over-the-shoulder shot an exhibit's chip brings the camera down to. */
   readonly exhibitCamera: ExhibitCamera;
+  /** What no shot counts as in the way of an animal: the snakes' own bodies. */
+  private readonly seeThrough: readonly Object3D[];
   /** A found baby, right up close. */
   readonly babyCloseup: BabyCloseup;
   private companions: Object3D | null = null;
@@ -305,17 +308,18 @@ export class ReptileHouse implements GameSystem, VisitorHost {
       rng: this.rng,
       say: (item: string, text: string, at: LocalPoint, y: number) => this.say(item, text, at, y),
       hearts: (at: LocalPoint, y: number) => this.hearts.puff(at.x, y, at.z, this.rng),
-      greet: (id: string) => this.onGreet(id),
-      findBaby: (baby, words) => this.onBabyFound(baby, words),
+      greet: (id: string, by?: Actor) => this.onGreet(id, by),
+      findBaby: (baby, words, by) => this.onBabyFound(baby, words, by),
       openShop: (shopId: string) => this.controls.openShop(shopId),
       // Hat and all — `topHeight` is what the name label clears, so the
       // Noodle-o-meter answers differently in a tall hat (the spec's "she
       // tries them all"); `model.height` is the bare rig and never moves.
-      playerHeight: () => this.player?.topHeight ?? 0,
+      playerHeight: (by?: Actor) => (by?.player ?? this.player)?.topHeight ?? 0,
     };
     // The snake pools are animals, every one of them — a body is never an
     // obstacle to seeing an animal.
-    this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, physics, camera: deps.camera, seeThrough: [...adults.meshes, ...babies.meshes], room: REPTILE_HALL_ROOM });
+    this.seeThrough = [...adults.meshes, ...babies.meshes];
+    this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, physics, camera: deps.camera, seeThrough: this.seeThrough, room: REPTILE_HALL_ROOM });
     this.babyCloseup = new BabyCloseup(this.exhibitCamera);
     // The floor, now, if its chunk is already here — in the order it was
     // always built, before the outside; otherwise on the way in.
@@ -538,7 +542,17 @@ export class ReptileHouse implements GameSystem, VisitorHost {
     return this.lastSaid;
   }
 
-  /** A child who is not player one, with her own controls: the doors open for her too. The exhibits' chips, the stall and the tortoise are still player one's. */
+  /** The park's list of players (`players/ParkPlayers.ts`): the exhibits, the babies and the tortoise are for whichever child asks. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+  private players: ParkPlayers | null = null;
+  /** Another child's own close-up of an exhibit, through her own camera: made the first time she says hello to one. */
+  private readonly shots = new PerPlayer<{ readonly actor: Actor; camera: ExhibitCamera | null; letGo: (() => void) | null }>((actor) => ({ actor, camera: null, letGo: null }));
+  /** Player one's half kept her own picture while a shot of hers runs with two playing (never one picture of both, which the shot would take from the other child). */
+  private firstLetsGo: (() => void) | null = null;
+
+  /** A child who is not player one, with her own controls: the doors open for her too, and the exhibits, the babies and the tortoise are as much hers. The stall's shop is still player one's panel. */
   attachVisitor(player: Player, controls: SpaceTransitionControls): void {
     this.occupancy.add(player, controls);
   }
@@ -664,10 +678,43 @@ export class ReptileHouse implements GameSystem, VisitorHost {
     return [this.entryBand(), reptileExitBand()];
   }
 
-  interactZones(): InteractZone[] {
-    if (this.playerIsInside) return this.hall ? [...this.hall.exhibits.zones(), ...this.hall.stall.zones(), ...this.hall.ride.zones()] : [];
-    if (this.onForecourt || this.deps.plot) return [this.exteriorEntranceZone(), this.tailZone()];
+  /** What `by` can press: the hall's, if she is in it; the way in and Sunny's tail from outside. Player one where nobody is named. */
+  interactZones(by?: Actor): InteractZone[] {
+    const inside = by ? this.isInside(by.player) : this.playerIsInside;
+    if (inside) return this.hall ? [...this.hall.exhibits.zones(), ...this.hall.stall.zones(), ...this.hall.ride.zones()] : [];
+    const onForecourt = by ? (this.forecourt[by.index] ?? false) : this.onForecourt;
+    if (onForecourt || this.deps.plot) return [this.exteriorEntranceZone(), this.tailZone()];
     return [];
+  }
+
+  /** Each other child's own close-up, a frame on; and each child's half kept her own while a shot of hers runs. */
+  private updateShots(dt: number): void {
+    const players = this.players;
+    if (!players?.shared) return;
+    const first = players.first;
+    const busy = this.exhibitCamera.active || this.babyCloseup.active;
+    if (busy && !this.firstLetsGo && first.screen && first.camera) this.firstLetsGo = first.screen.claimCamera({ camera: first.camera.camera });
+    else if (!busy && this.firstLetsGo) {
+      this.firstLetsGo();
+      this.firstLetsGo = null;
+    }
+    for (const actor of players.all) {
+      if (actor.index === 0) continue;
+      const shot = this.shots.peek(actor);
+      const { camera: lens, controls } = actor;
+      if (!shot?.camera || !lens || !controls) continue;
+      const inside = this.isInside(actor.player);
+      if (!inside && shot.camera.active) shot.camera.cancel();
+      shot.camera.update(dt, controls, actor.player, inside, this.bubbleFor);
+      const claim = shot.camera.apply(lens);
+      if (claim) lens.setFocusOverride(claim);
+      else if (shot.letGo) lens.clearFocusOverride();
+      if (shot.camera.active && !shot.letGo && actor.screen) shot.letGo = actor.screen.claimCamera({ camera: lens.camera });
+      else if (!shot.camera.active && shot.letGo) {
+        shot.letGo();
+        shot.letGo = null;
+      }
+    }
   }
 
   update(context: FrameContext): void {
@@ -701,6 +748,8 @@ export class ReptileHouse implements GameSystem, VisitorHost {
       }
       this.hearts.update(dt);
     }
+    // Whether or not anybody is left in the hall: a shot of a child who has gone is brought home and let go.
+    this.updateShots(dt);
     if (this.bubbleFor > 0) {
       this.bubbleFor -= dt;
       if (this.bubbleFor <= 0) this.bubble.setText(null);
@@ -1015,6 +1064,8 @@ export class ReptileHouse implements GameSystem, VisitorHost {
       pickRadius,
       standX: band.centreX,
       standZ: band.centreZ,
+      // Nothing is pressed: a tap on it walks whoever tapped to the door.
+      everyone: true,
     };
   }
 
@@ -1034,6 +1085,8 @@ export class ReptileHouse implements GameSystem, VisitorHost {
         standZ: stand.z,
         verb: 'Tickle tail',
         highlight: highlightObject(this.exterior.tail),
+        // Sunny is tickled by whoever is at her tail.
+        everyone: true,
       },
       () => {
         this.tickle = 2;
@@ -1054,17 +1107,29 @@ export class ReptileHouse implements GameSystem, VisitorHost {
     this.bubbleFor = 1.6 + text.length * 0.07;
   }
 
-  private onGreet(id: string): void {
-    const player = this.player;
-    if (player && this.playerIsInside) this.exhibitCamera.start(id, this.exhibitSubjects(id), this.exhibitCast(id), player);
-    if (this.exhibitsGreeted >= 15) discoverSecret('secret.metTheReptiles');
+  private onGreet(id: string, by?: Actor): void {
+    const other = by && by.index > 0 ? by : null;
+    if (other) {
+      // Her own close-up, through her own camera, in her own half.
+      const shot = this.shots.of(other);
+      if (other.camera) shot.camera ??= new ExhibitCamera({ hall: this.hallRoot, physics: this.physics, camera: other.camera, seeThrough: this.seeThrough, room: REPTILE_HALL_ROOM });
+      if (shot.camera && this.isInside(other.player)) shot.camera.start(id, this.exhibitSubjects(id), this.exhibitCast(id), other.player);
+    } else {
+      const player = this.player;
+      if (player && this.playerIsInside) this.exhibitCamera.start(id, this.exhibitSubjects(id), this.exhibitCast(id), player);
+    }
+    // The secret is the child's who said the fifteenth hello.
+    if (this.exhibitsGreeted >= 15) discoverSecret('secret.metTheReptiles', by?.store);
   }
 
-  private onBabyFound(baby: HiddenBaby, words: string): void {
+  private onBabyFound(baby: HiddenBaby, words: string, by?: Actor): void {
     const at = wordsOver(baby, this.hallRoot);
     this.say(baby.item, words, at, at.y);
-    if (this.playerIsInside && this.babyCloseup.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
-    if (this.babiesFound >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter');
+    // The close-up is player one's camera; another child sees it come out from where she stands.
+    const hers = !by || by.index === 0;
+    if (hers && this.playerIsInside && this.babyCloseup.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
+    else if (!hers) this.hearts.puff(at.x, at.y + 0.3, at.z, this.rng);
+    if (this.babiesFound >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter', by?.store);
   }
 
   /** Builds the hall's floor if its chunk is here and nobody has yet. */

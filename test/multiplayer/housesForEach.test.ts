@@ -330,3 +330,70 @@ describe('the arcade\'s claw machine: first come, first served', () => {
     world.releaseVisitor(two);
   });
 });
+
+describe('the Reptile House, for either child', () => {
+  let layout: typeof import('../../src/world/reptileHouse/layout');
+  const frames = (count: number): void => {
+    for (let i = 0; i < count; i += 1) world.reptileHouse.update(context());
+  };
+  const hasSecret = (store: CharacterStore, id: string): boolean => store.get().collection[id]?.discovered === true;
+
+  beforeAll(async () => {
+    layout = await import('../../src/world/reptileHouse/layout');
+    await (world.reptileHouse as unknown as { furnish(): Promise<void> }).furnish();
+    const { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z, REPTILE_HOUSE_FLOOR_Y, TORTOISE_RIDE_STAND } = layout;
+    putIn(two, REPTILE_HOUSE_ORIGIN_X + TORTOISE_RIDE_STAND.x, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + TORTOISE_RIDE_STAND.z);
+    frames(2);
+  }, 60_000);
+
+  it('a second child alone in the hall is offered the exhibits, the meter and the tortoise, and not the shop', () => {
+    expect(world.reptileHouse.isInside(two), 'control: she is in the hall').toBe(true);
+    expect(world.reptileHouse.playerIsInside, 'control: player one is not').toBe(false);
+    const hers = zonesFor(world.interactZones(second), second, []).map((zone) => zone.id);
+    // Seen red with `interactZones` asking `playerIsInside`: "expected false to be true".
+    expect(hers.includes('reptile:tortoiseRide')).toBe(true);
+    expect(hers.includes('reptile:meter')).toBe(true);
+    expect(hers.filter((id) => id.startsWith('reptile:baby:')).length + hers.filter((id) => id.startsWith('reptile:')).length).toBeGreaterThan(10);
+    expect(hers.includes('reptile:stall'), 'the shop is a panel of player one\'s still').toBe(false);
+  });
+
+  it('she rides the tortoise, nobody else can hop on meanwhile, and her own hop gets her off', () => {
+    expect(press('reptile:tortoiseRide', second)).toBe(true);
+    // Seen red with `requestBoard` seating player one: "expected false to be true".
+    expect(two.riding, 'she is on its shell').toBe(true);
+    expect(one.riding).toBe(false);
+    expect(world.reptileHouse.playerOnTortoise, '`playerOnTortoise` is player one\'s, for `Game`').toBe(false);
+    world.reptileHouse.requestEnter();
+    frames(2);
+    expect(world.reptileHouse.playerIsInside, 'control: player one is in').toBe(true);
+    expect(zoneOf('reptile:tortoiseRide', first), 'it is out on its lap: nobody is offered it').toBeUndefined();
+    const from = two.position.clone();
+    frames(60);
+    expect(two.position.distanceTo(from), 'it carries her').toBeGreaterThan(0.2);
+    herButtons.jump = true;
+    frames(1);
+    herButtons.jump = false;
+    // Seen red reading the frame's (player one's) input: "expected true to be false".
+    expect(two.riding, 'she has hopped off').toBe(false);
+  });
+
+  it('a hello from her is hers: the fifteenth earns her the secret, not player one', () => {
+    const ids = zonesFor(world.interactZones(second), second, [])
+      .map((zone) => zone.id)
+      .filter((id) => id.startsWith('reptile:') && !id.startsWith('reptile:baby:') && id !== 'reptile:meter' && id !== 'reptile:tortoiseRide');
+    expect(ids.length, 'control: there are fifteen exhibits to greet').toBeGreaterThanOrEqual(15);
+    const had = hasSecret(mine, 'secret.metTheReptiles');
+    for (const id of ids) {
+      const greet = actionsOf(id, second).find((action) => action.label !== 'Found you!');
+      // A baby hiding in an exhibit is found first, and then the exhibit greeted.
+      if (!greet) actionsOf(id, second)[0]?.run(second);
+      (greet ?? actionsOf(id, second)[0])?.run(second);
+      frames(1);
+    }
+    // Seen red with the secret kept in `gameStore`: "expected false to be true".
+    expect(hasSecret(hers, 'secret.metTheReptiles'), 'hers').toBe(true);
+    expect(hasSecret(mine, 'secret.metTheReptiles'), 'not player one\'s').toBe(had);
+    world.reptileHouse.releasePlayer();
+    world.releaseVisitor(two);
+  });
+});

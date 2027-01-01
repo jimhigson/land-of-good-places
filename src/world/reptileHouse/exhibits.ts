@@ -24,6 +24,7 @@ import { highlightObject } from '../highlight';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
 import { livePicture, type IconThing } from '../../ui/thingIcon';
 import { itemsForShop } from '../building/shops/catalogue';
+import type { Actor } from '../players';
 import { saveFlags } from '../../state/flags';
 import { HIDDEN_BABY_COUNT } from '../../state/secrets';
 import { createBabySnake, type BabySnake } from '../../art/models/babySnake';
@@ -402,10 +403,10 @@ export class Exhibits {
     hidden?: HiddenBaby,
   ): InteractZone {
     const copy = this.copy(id);
-    const greetAndRun = (): void => {
+    const greetAndRun = (by?: Actor): void => {
       const first = !this.greeted.has(id);
       this.greeted.add(id);
-      this.ctx.greet(id);
+      this.ctx.greet(id, by);
       run();
       // The first hello gets the exhibit's one line as a bubble over it —
       // after `run`, so it wins over the reaction's own 'peep!' this once.
@@ -422,11 +423,14 @@ export class Exhibits {
       standZ: REPTILE_HOUSE_ORIGIN_Z + stand.z,
       verb: copy.verb,
       highlight: highlightObject(highlight),
+      // The animals answer whichever child said hello, and a baby is found by whichever child spotted it.
+      everyone: true,
       // The chip is a picture of the exhibit it outlines (`ui/thingIcon.ts`); a hiding baby is found by the press itself.
-      actions: () =>
+      // An exhibit's second chip (the nursery's shop) is a panel of player one's, and is offered to her alone.
+      actions: (by) =>
         hidden && !isFound(hidden)
-          ? [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${hidden.index}`, hidden.snake.root), run: () => this.found(hidden) }]
-          : [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, thing: livePicture(`reptile:${id}`, picture), run: greetAndRun }, ...(extra ? extra() : [])],
+          ? [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${hidden.index}`, hidden.snake.root), run: (by) => this.found(hidden, by) }]
+          : [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, thing: livePicture(`reptile:${id}`, picture), run: greetAndRun }, ...(extra && !(by && by.index > 0) ? extra() : [])],
     };
   }
 
@@ -1452,14 +1456,16 @@ export class Exhibits {
       standZ: REPTILE_HOUSE_ORIGIN_Z + stand.z,
       verb: 'Found you',
       highlight: highlightObject(snake.head),
-      actions: () => (isFound(baby) ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${baby.index}`, baby.snake.root), run: () => this.found(baby) }]),
+      everyone: true,
+      actions: () => (isFound(baby) ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${baby.index}`, baby.snake.root), run: (by) => this.found(baby, by) }]),
     });
   }
 
-  private found(baby: HiddenBaby): void {
+  /** The babies are the hall's, found once by whichever child spots each: the count is the park's (player one's save keeps it). */
+  private found(baby: HiddenBaby, by?: Actor): void {
     if (isFound(baby)) return;
     saveFlags.markReptileBabyFound(baby.index);
     // The close-up does the rest: the camera, its hello, and the words over it.
-    this.ctx.findBaby(baby, `${this.babiesFound} of ${HIDDEN_BABY_COUNT} babies found!`);
+    this.ctx.findBaby(baby, `${this.babiesFound} of ${HIDDEN_BABY_COUNT} babies found!`, by);
   }
 }

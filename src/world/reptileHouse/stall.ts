@@ -253,8 +253,10 @@ export class ReptileStall {
           standZ: REPTILE_HOUSE_ORIGIN_Z + METER_STAND.z,
           verb: 'How tall',
           highlight: highlightObject(this.meterGroup),
+          everyone: true,
         },
-        () => this.ctx.say('reptile:meter', meterReading(this.ctx.playerHeight()), METER_POSITION, 3.3),
+        // How tall the child who asked is.
+        (by) => this.ctx.say('reptile:meter', meterReading(this.ctx.playerHeight(by)), METER_POSITION, 3.3),
         'snake',
         'How tall?',
         // The Noodle-o-meter itself, as it stands (`ui/thingIcon.ts`).
