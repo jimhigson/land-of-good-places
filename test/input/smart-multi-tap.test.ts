@@ -386,7 +386,7 @@ describe('two fingers that came down together never pan the park', () => {
     // The first dragged off as a look-around and then stopped. It could no
     // longer be a tap when the second came down, however soon that was.
     const { looks, controls } = counting();
-    const { canvas, send, drag, done } = pointerRig({ controls });
+    const { canvas, drag, done } = pointerRig({ controls });
     drag(canvas, 1, line([100, 600], [130, 600], 3));
     looks.length = 0;
     drag(canvas, 2, line([200, 400], [260, 400], 6));
