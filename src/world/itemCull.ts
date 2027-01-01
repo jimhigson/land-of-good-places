@@ -24,6 +24,7 @@ import { tooSmall, TOO_SMALL_PX, UNSEEN_PX } from '../core/tooSmall';
 import { inkCopies } from '../core/inkLook';
 import { isLit } from '../core/rainbowBand';
 import { shutIn } from '../core/shutIn';
+import { drawing } from '../core/pictureView';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
@@ -152,6 +153,8 @@ import type { World } from './World';
 
 /** Milliseconds of filing a frame may spend once the first build is done (lazy chunks, stalls appearing). */
 const FILE_BUDGET_MS = 1;
+/** How many views other than an eye's are kept: the cameras of the lights that cast a shadow. */
+const MOST_LIGHT_VIEWS = 16;
 
 /** A filed mesh that has to be re-filed this many times is handed back to three: it is animated. */
 const REFILES_BEFORE_DEMOTION = 3;
@@ -1396,7 +1399,16 @@ export class ItemCull {
   private original: RenderBufferDirect | null = null;
   private armed = false;
   mainCamera: Camera | null = null;
-  readonly mainView = new View(0, true);
+  /** The eye's view: the one the picture being drawn is seen through. The one {@link apply} was last given, of {@link eyeViews}. */
+  mainView = new View(0, true);
+  /**
+   * An eye's view for each picture on the screen (`core/pictureView.ts`). What
+   * is kept for a view — each square's verdict, each cell's level of detail
+   * and the slack it changes back by — is kept by the view's number, so with
+   * one of these for each picture a camera finds its own last frame's here,
+   * not the other picture's. With one picture there is only the first.
+   */
+  private readonly eyeViews: View[] = [this.mainView];
   private readonly otherViews = new Map<Camera, View>();
   private readonly squares = new Squares();
   private scene: Scene | null = null;
@@ -1502,6 +1514,8 @@ export class ItemCull {
 
     camera.updateWorldMatrix(true, false);
     this.mainCamera = camera;
+    // The lights' views are numbered 1 to 16: a further eye's comes after them.
+    this.mainView = this.eyeViews[drawing.view] ??= new View(MOST_LIGHT_VIEWS + drawing.view, true);
     if (this.multiDraw) this.shadowJoin.begin(scene);
     this.setView(this.mainView, camera, true);
     for (const pack of this.packs) pack.wear(this.mainView);
@@ -1674,7 +1688,7 @@ export class ItemCull {
     const t0 = performance.now();
     let view = this.otherViews.get(camera);
     if (view === undefined) {
-      if (this.otherViews.size >= 16) return null;
+      if (this.otherViews.size >= MOST_LIGHT_VIEWS) return null;
       view = new View(this.otherViews.size + 1, false);
       view.close = camera.userData[CASTS_CLOSE] === true;
       this.otherViews.set(camera, view);
