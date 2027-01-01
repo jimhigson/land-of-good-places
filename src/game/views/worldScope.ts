@@ -13,6 +13,20 @@ export interface WorldScopeHost {
 }
 
 /**
+ * **The space picture `index` is a picture of**: where its child stands,
+ * with one exception. While player one looks out of a hotel window she has
+ * not moved, but her picture is of the park and the frame is lit as the park
+ * is (`HotelInterior.playerIsInside` is false for exactly that): a room she is
+ * in that the frame does not count as indoors is the park's picture. That
+ * moment has the whole screen today, so this is a guard and not a path.
+ */
+export function pictureSpace(host: WorldScopeHost, index: number): string {
+  const space = host.spaceOf(index);
+  if (index === 0 && spaceIsIndoors(space) && !host.world.playerInAnyInterior) return SPACE_GARDEN;
+  return space;
+}
+
+/**
  * **Each picture shows its own child's place, lit as that place is.** With
  * two players in two spaces (one in the hotel, one out in the park), both
  * spaces are in the one scene and the frame's light is player one's. Before
@@ -37,7 +51,7 @@ export function worldScope(host: WorldScopeHost): ViewScope {
   const { world } = host;
   return {
     enter(index: number): void {
-      const space = host.spaceOf(index);
+      const space = pictureSpace(host, index);
       const stem = spaceStem(space);
       world.drawnSpaces.drawOnly(stem);
       if (index === 0) world.dayNight.restRig();

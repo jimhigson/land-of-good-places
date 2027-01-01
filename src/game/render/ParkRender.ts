@@ -11,7 +11,7 @@ import { spaceStem } from '../../world/occupied';
 import { SPACE_GARDEN } from '../../world/spaces';
 import type { RenderView } from '../views/RenderView';
 import { addViewScope, enterViewScopes, leaveViewScopes } from '../views/viewScope';
-import { worldScope } from '../views/worldScope';
+import { pictureSpace, worldScope } from '../views/worldScope';
 import { clearBlack } from './clearBlack';
 import type { RenderHost } from './RenderHost';
 import { noteView, noteViewThrough } from './viewNotes';
@@ -77,7 +77,7 @@ export class ParkRender {
   /** Whether picture `index` is of another building than player one's: another set of lights. */
   private litApart(index: number): boolean {
     const { host } = this;
-    return index > 0 && spaceStem(host.spaceOf(index)) !== spaceStem(host.spaceOf(0));
+    return index > 0 && spaceStem(pictureSpace(host, index)) !== spaceStem(pictureSpace(host, 0));
   }
 
   /** What the draw tells the simulation about the camera it is about to draw through (`viewNotes.ts`). */
@@ -172,7 +172,7 @@ export class ParkRender {
         const draws = info.render.calls;
         const triangles = info.render.triangles;
         this.enter(view);
-        noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i), host.spaceOf(i) === SPACE_GARDEN);
+        noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i), pictureSpace(host, i) === SPACE_GARDEN);
         if (i > 0 && !shutIn.nothingOutside) othersSeeOut = true;
         this.throughStandIn = this.litApart(i);
         this.park(view.camera, false, i !== views.count - 1, i);
@@ -202,7 +202,7 @@ export class ParkRender {
         const view = views.at(i);
         this.enter(view);
         // The crowd this view's camera sees, so the warm-up collects the crowd its draw will draw.
-        noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i), host.spaceOf(i) === SPACE_GARDEN);
+        noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null, i, host.positionOf(i), pictureSpace(host, i) === SPACE_GARDEN);
         warmPasses(host, warmup, view.camera, i);
       }
     } finally {
@@ -277,7 +277,7 @@ export class ParkRender {
     const { world, miniGames } = host;
     const { renderer, scene } = host.engine;
     // One picture: the park is under it while the park is drawn. One of several: while its own child is in the park.
-    const ofPark = picture < 0 ? world.parkDrawn : host.spaceOf(picture) === SPACE_GARDEN;
+    const ofPark = picture < 0 ? world.parkDrawn : pictureSpace(host, picture) === SPACE_GARDEN;
     // Not until the warm-up has readied it with the rest of the park.
     if (host.parkWarmup.ready && (picture < 0 || ofPark)) world.castleShow.showFor(camera, picture >= 0);
     // The suite telly's picture, into its own target, before anything is
