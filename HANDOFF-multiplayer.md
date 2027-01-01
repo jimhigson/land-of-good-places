@@ -119,7 +119,33 @@ the repo.
 ## State
 
 - [x] Familiarised, questions answered.
-- [ ] Wave 1.
+- [x] Wave 1, merged into `claude/magical-meitner-2l7h1y` at `a4ffab5`
+  (1 Jan): `mp/w1-input`, `mp/w1-render`, `mp/w1-pointers-fix`,
+  `mp/w1-store-fix`, no conflicts. `tsc`, `typecheck:test` and
+  `vitest run test/input test/store test/multiplayer test/ui` (47 files, 432
+  tests) pass on the merge. Each track's own notes are in
+  `HANDOFF-mp-w1-*.md`. Every branch is pushed.
+- [ ] `mp/remove-next-day` (`ada9f59`, pushed): built, its review was still
+  running when this was written. Merge it once the review clears.
+- [ ] Not yet looked at running after the merge: single player at
+  `/spawn?pos=0,0` and two views at `/spawn?pos=0,0&views=2`. Nobody has
+  judged anything by eye or measured a frame time: the container draws in
+  software at about 4 frames a second. That is the first job on real
+  hardware.
+- [ ] Wave 2: sessions and the second player (use `guestProfile(slot)`,
+  `new InputSystem({ devices, keyboard, mouse, gamepad })`,
+  `GameViews.show(request)`, and `viewAt`/`viewOf` on `PointerControls` fed
+  from `game.views.layout`), which space and light rig each view draws, a
+  HUD per half, the arrows.
+
+Left open by wave 1, for a real phone: a very small quick pinch, and a quick
+pinch with one finger anchored, now read as taps and not a zoom (one line in
+`lookForPinch` puts the zoom first; see `HANDOFF-mp-w1-pointers.md`).
+
+Red on `main` itself, not ours: `check:seed-coverage`
+(`test/collision/downBesideWall.test.ts` is in no shard), `check:pow-operator`
+(7 uses in `src/world`), `check:flat-primitives` (5), `check:ink` (kerb-strip),
+one snowballs test.
 
 ## Working notes
 
