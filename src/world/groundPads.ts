@@ -57,14 +57,18 @@ export function padsOfLayout(layout: ParkLayout): GroundPad[] {
 
 /** A platform's pad: where she stands on it, and where its path arrives. */
 export function padsOfStations(stations: readonly PlannedStation[]): GroundPad[] {
-  return stations.flatMap(platformsOf).map(({ id, standX, standZ, approachX, approachZ }) => ({
-    id,
-    turn: 1,
-    x: standX,
-    z: standZ,
-    shape: { kind: 'circle', radius: 6.5 },
-    with: [{ x: approachX, z: approachZ, radius: DOORMAT_LEVEL }],
-  }));
+  return stations.map((station) => {
+    const [near, far] = platformsOf(station);
+    return {
+      id: near.id,
+      turn: 1,
+      x: near.standX,
+      z: near.standZ,
+      // Level under both platforms: the far one is 4.3 m over the track from here.
+      shape: { kind: 'circle', radius: 6.5 },
+      with: [near, far].map(({ approachX, approachZ }) => ({ x: approachX, z: approachZ, radius: DOORMAT_LEVEL })),
+    };
+  });
 }
 
 /** Metres between a bed's points. */
