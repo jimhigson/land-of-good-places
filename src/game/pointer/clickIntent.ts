@@ -3,7 +3,8 @@ import type { IconName } from '../../core/icons';
 import type { ScreenPoint, TapPoint } from '../../core/input/PointerControls';
 import type { TapDestination } from '../../entities/TapNavigator';
 import { zoneVerb, type InteractZone, type ZoneAction } from '../../world/interact';
-import { doorEntered, doorPointedAt, type ClickDoor } from './clickDoors';
+import type { PortalBand } from '../../world/tapSpacing';
+import { doorEntered, doorPointedAt, doorWalk, type ClickDoor } from './clickDoors';
 
 /**
  * **What would a click here do?** The one owner of the question, for the
@@ -96,7 +97,7 @@ export interface ClickIntent {
   readonly at: Vector3;
   /** Is {@link at} a spot to mark on the ground before the press: where she would walk or fly to. */
   spot: boolean;
-  /** A `door` pointed at itself, not at the ground in it: she is walked to {@link at}, its middle. */
+  /** A `door` out in the park: she is walked to {@link at}, through it (`clickDoors.ts`'s `doorWalk`). Not an interior's way out, which the tap itself walks her through. */
   toDoor: boolean;
 }
 
@@ -158,8 +159,8 @@ export interface ClickDeps {
   ray(point: ScreenPoint): Ray;
   /** Is something drawn in the way along `ray` before `reach` metres? */
   hides(ray: Ray, reach: number): boolean;
-  /** How far she is from a place, metres, and the furthest a walk may be asked for. */
-  distanceTo(x: number, y: number, z: number): number;
+  /** Where she is, and the furthest from there a walk may be asked for, metres. */
+  her(): Readonly<Vector3>;
   readonly furthest: number;
 
   /**
@@ -172,7 +173,7 @@ export interface ClickDeps {
 /** A press at a place, as the tap handler and the hover both give it. */
 export type PressPoint = ScreenPoint & { readonly mouse?: boolean };
 
-const destination: TapDestination = { kind: 'walk', x: 0, y: 0, z: 0, reach: Infinity };
+const destination: TapDestination = { kind: 'walk', x: 0, y: 0, z: 0, reach: Infinity, through: false };
 
 /**
  * **What a press at `point` would do**, written into `out` and returned.
@@ -239,16 +240,29 @@ export function resolveClick(deps: ClickDeps, point: PressPoint, hovering: boole
     return say(out, 'fly', 'walk');
   }
 
+  // An interior's way out: the tap itself walks her on through it.
+  if (found && destination.through) return say(out, 'door', 'door');
   const doors = deps.doors();
-  // The ground she would walk to is in a doorway: the walk ends in it.
-  if (found && doorEntered(doors, destination.x, destination.z)) return say(out, 'door', 'door');
-  // The mouse is on a door itself, as it is drawn, and not on ground this side of it.
   const ray = deps.ray(point);
-  const door = doorPointedAt(doors, ray, found ? destination.reach : Infinity);
-  if (door && deps.distanceTo(door.band.centreX, door.floorY, door.band.centreZ) <= deps.furthest && !deps.hides(ray, door.near)) {
-    out.at.set(door.band.centreX, door.floorY, door.band.centreZ);
-    out.toDoor = true;
-    return say(out, 'door', 'door');
+  const entered = found ? doorEntered(doors, destination.x, destination.z) : null;
+  // The floor of a doorway indoors: the tap walks her onto it.
+  if (entered && !entered.outdoors) return say(out, 'door', 'door');
+  // A door out in the park: the ground she would walk to is in its doorway,
+  // or the mouse is on the door itself, as it is drawn, and not on ground
+  // this side of it. Either way she is walked in through it.
+  let door: { readonly band: PortalBand; readonly floorY: number } | null = entered;
+  if (!door) {
+    const met = doorPointedAt(doors, ray, found ? destination.reach : Infinity);
+    if (met && !deps.hides(ray, met.near)) door = met;
+  }
+  if (door) {
+    const her = deps.her();
+    doorWalk(door, her.x, her.z, out.at);
+    if (out.at.distanceTo(her) <= deps.furthest) {
+      out.toDoor = true;
+      return say(out, 'door', 'door');
+    }
+    if (found) out.at.set(destination.x, destination.y, destination.z);
   }
 
   if (!found) return say(out, 'nothing', 'none');
@@ -326,8 +340,8 @@ export function performClick(deps: ClickDeps, point: TapPoint, intent: ClickInte
     deps.walkTo(intent.at.x, intent.at.y, intent.at.z);
     return;
   }
-  // `walk`, `fly` and a `door` she walks into over its own floor are the tap
-  // itself; so are `busy` and `nothing`, which it refuses as it always has.
+  // `walk`, `fly` and an interior's way out are the tap itself; so are `busy`
+  // and `nothing`, which it refuses as it always has.
   deps.walkTap(point);
 }
 

@@ -2,7 +2,7 @@ import { Matrix4, Ray, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { TapPoint } from '../../src/core/input/PointerControls';
 import type { TapDestination } from '../../src/entities/TapNavigator';
-import { doorEntered, doorPointedAt, DOOR_HEIGHT, type ClickDoor } from '../../src/game/pointer/clickDoors';
+import { doorEntered, doorPointedAt, doorWalk, DOOR_HEIGHT, DOOR_PAST, type ClickDoor } from '../../src/game/pointer/clickDoors';
 import {
   cursorForZone,
   newClickIntent,
@@ -60,12 +60,14 @@ class Park {
   remote: { pointing: boolean } | null = null;
   parachuting = false;
   /** Where the ground under the mouse is, or null for none. */
-  ground: { x: number; y: number; z: number; kind?: 'fly'; reach?: number } | null = { x: 3, y: 0, z: 4 };
+  ground: { x: number; y: number; z: number; kind?: 'fly'; reach?: number; through?: true } | null = { x: 3, y: 0, z: 4 };
   /** What the mouse is on. */
   thing: InteractZone | null = null;
   pet: string | null = null;
   slide: Vector3 | null = null;
   riding = false;
+  /** Where she stands: in front of the park's door, ten metres back from it. */
+  her = new Vector3(20, 0, -10);
   doors: ClickDoor[] = [PARK_DOOR];
   /** The ray through the mouse. Straight down on the origin unless a test aims it. */
   ray = new Ray(new Vector3(0, 50, 0), new Vector3(0, -1, 0));
@@ -103,6 +105,7 @@ class Park {
       out.y = this.ground.y;
       out.z = this.ground.z;
       out.reach = this.ground.reach ?? 50;
+      out.through = this.ground.through === true;
       return true;
     },
     walkTap: () => void this.did.push('tap'),
@@ -111,7 +114,7 @@ class Park {
     doors: () => this.doors,
     ray: () => this.ray,
     hides: () => this.hidden,
-    distanceTo: (x, y, z) => Math.hypot(x, y, z),
+    her: () => this.her,
     furthest: 90,
     pressed: (always) => void this.did.push(always ? 'pressed' : 'pressed unless a ride has the picture'),
   };
@@ -152,8 +155,18 @@ const CASES: readonly Case[] = [
   { what: 'open ground', set: () => {}, does: 'walk', cursor: 'walk', spot: true, did: ['click nothing', 'tap'] },
   { what: 'the sky, or a roof she cannot reach', set: (park) => (park.ground = null), does: 'nothing', cursor: 'none', did: ['click nothing', 'tap'] },
   { what: 'somewhere to fly to', set: (park) => (park.ground = { x: 1, y: 9, z: 1, kind: 'fly' }), does: 'fly', cursor: 'walk', spot: true, did: ['click nothing', 'tap'] },
-  { what: 'ground in a doorway', set: (park) => (park.ground = { x: 20.4, y: 0, z: 0.3 }), does: 'door', cursor: 'door', did: ['click nothing', 'tap'] },
-  { what: 'a door as it is drawn', set: aimAtDoor, does: 'door', cursor: 'door', did: ['click nothing', 'walk to 20,0,0'] },
+  { what: 'ground in a doorway', set: (park) => (park.ground = { x: 20.4, y: 0, z: 0.3 }), does: 'door', cursor: 'door', did: ['click nothing', 'walk to 20,0,0.7'] },
+  { what: 'a door as it is drawn', set: aimAtDoor, does: 'door', cursor: 'door', did: ['click nothing', 'walk to 20,0,0.7'] },
+  { what: "the floor of a room's way out", set: (park) => (park.ground = { x: 600, y: 0, z: 627, through: true }), does: 'door', cursor: 'door', did: ['click nothing', 'tap'] },
+  {
+    what: 'the floor of a doorway indoors',
+    set: (park) => {
+      park.doors = [{ band: band(3, 4), outdoors: false, floorY: 0 }];
+    },
+    does: 'door',
+    cursor: 'door',
+    did: ['click nothing', 'tap'],
+  },
   { what: 'a stall', set: (park) => (park.thing = zone('stall:chips', 'Get some chips!', { glyph: 'chips' })), does: 'zone', cursor: 'use', did: ['click stall:chips', 'pressed'] },
   { what: 'somebody to talk to', set: (park) => (park.thing = zone('grownUp', 'Ask them along', { glyph: 'kid' })), does: 'zone', cursor: 'talk', did: ['click grownUp', 'pressed'] },
   { what: 'a ride', set: (park) => (park.thing = zone('railRace:platform', 'The Rail Race!', { glyph: 'cart' })), does: 'zone', cursor: 'ride', did: ['click railRace:platform', 'pressed'] },
@@ -281,14 +294,27 @@ describe('a door', () => {
     expect(doorPointedAt([{ ...PARK_DOOR, outdoors: false }], new Ray(new Vector3(20, 11, -10), slope), Infinity)).toBeNull();
   });
 
+  it('she is walked past the far edge of its band, from whichever side she comes', () => {
+    const at = new Vector3();
+    doorWalk(PARK_DOOR, 20, -10, at);
+    expect(at.toArray()).toEqual([20, 0, 0.5 + DOOR_PAST]);
+    doorWalk(PARK_DOOR, 23, 6, at);
+    expect(at.toArray()).toEqual([20, 0, -0.5 - DOOR_PAST]);
+    // A band turned an eighth: along its own axis.
+    const turned = { band: band(0, 0, { yaw: Math.PI / 4 }), floorY: 2 };
+    doorWalk(turned, -5, -5, at);
+    expect(at.x).toBeCloseTo(0.7 * Math.SQRT1_2, 9);
+    expect(at.z).toBeCloseTo(0.7 * Math.SQRT1_2, 9);
+    expect(at.y).toBe(2);
+  });
+
   it('a door hidden behind its own building is not pointed at, and one too far to walk to is not', () => {
     const park = new Park();
     aimAtDoor(park);
     park.hidden = true;
     expect(park.hover().does).toBe('walk');
     park.hidden = false;
-    park.doors = [{ band: band(20, 0), outdoors: true, floorY: 95 }];
-    park.ray = new Ray(new Vector3(20, 106, -10), new Vector3(0, -1, 1).normalize());
+    park.her = new Vector3(20, 0, -100);
     expect(park.hover().does).toBe('walk');
   });
 });

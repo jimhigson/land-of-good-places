@@ -123,7 +123,7 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     },
     ray: (point) => rayThrough(point, camera.camera),
     hides: (ray, reach) => world.physics.hides(ray.origin, ray.direction, reach, null),
-    distanceTo: (x, y, z) => Math.hypot(x - player.position.x, y - player.position.y, z - player.position.z),
+    her: () => player.position,
     furthest: MAX_TARGET_DISTANCE,
 
     // A ride's own view shows none of what a press there could be for.

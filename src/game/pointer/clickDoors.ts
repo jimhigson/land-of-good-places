@@ -28,6 +28,29 @@ export interface ClickDoor {
 /** How tall a doorway is taken to be, metres: what stands over its band for the mouse to be on. About the doors as drawn, a little over her own height twice. */
 export const DOOR_HEIGHT = 2.4;
 
+/**
+ * How far past the far edge of a door's band she is walked, metres. A walk
+ * ends anywhere within an arrival's slack of where it was sent
+ * (`ARRIVE_RADIUS`, 0.55 m), and the Library's band is 0.64 m deep: sent to
+ * its middle she stopped 3 cm short of it and stood at the door (seed 5,
+ * 1 Jan 2027). Sent past its far edge, wherever she stops she has crossed it.
+ */
+export const DOOR_PAST = 0.2;
+
+/**
+ * **Where she is walked to go in through `door`**, from (`fromX`, `fromZ`),
+ * into `out`: on its middle line, {@link DOOR_PAST} beyond the edge of its
+ * band that is further from her.
+ */
+export function doorWalk(door: { readonly band: PortalBand; readonly floorY: number }, fromX: number, fromZ: number, out: { set(x: number, y: number, z: number): unknown }): void {
+  const { band } = door;
+  const sin = Math.sin(band.yaw);
+  const cos = Math.cos(band.yaw);
+  const ahead = (band.centreX - fromX) * sin + (band.centreZ - fromZ) * cos >= 0 ? 1 : -1;
+  const by = ahead * (band.halfAlong + DOOR_PAST);
+  out.set(band.centreX + sin * by, door.floorY, band.centreZ + cos * by);
+}
+
 /** The door whose band holds (x, z), or null. Rooms are hundreds of metres apart, so a place is in one band at most. */
 export function doorEntered(doors: readonly ClickDoor[], x: number, z: number): ClickDoor | null {
   for (const door of doors) if (bandContains(door.band, x, z)) return door;

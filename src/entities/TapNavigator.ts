@@ -217,6 +217,8 @@ export interface TapDestination {
   z: number;
   /** Metres along the tap's ray to the floor it landed on; `Infinity` when it landed on none. */
   reach: number;
+  /** It landed in an interior's way out, and she is walked on through it (`entities/doorwayTap.ts`). */
+  through: boolean;
 }
 
 /**
@@ -519,7 +521,7 @@ export class TapNavigator implements GameSystem {
     this.marker.show(this.target.x, this.target.y, this.target.z, false, this.running);
     return true;
   }
-  private readonly tapTo: TapDestination = { kind: 'walk', x: 0, y: 0, z: 0, reach: Infinity };
+  private readonly tapTo: TapDestination = { kind: 'walk', x: 0, y: 0, z: 0, reach: Infinity, through: false };
 
   /**
    * **Where a tap at `point` would send her**, into `out`, and nothing else:
@@ -532,6 +534,7 @@ export class TapNavigator implements GameSystem {
    */
   tapDestination(point: ScreenPoint, out: TapDestination): boolean {
     out.reach = Infinity;
+    out.through = false;
     if (this.player.riding || this.handsOff) return false;
     const aim = this.aimFor(point, false, this.askedAim, this.askedTop) ? this.askedAim : null;
     return this.destinationWith(aim, this.askedTop, this.askedHit, out);
@@ -550,6 +553,7 @@ export class TapNavigator implements GameSystem {
     const { ray } = this.raycaster;
     const found = this.pick(ray, hit);
     out.reach = found ? ray.origin.distanceTo(hit) : Infinity;
+    out.through = false;
     if (!found) {
       if (!aim) return false;
       hit.copy(aim);
@@ -571,6 +575,7 @@ export class TapNavigator implements GameSystem {
     // where the walk has to end.
     const through = this.throughDoorway?.(hit.x, hit.y, hit.z) ?? null;
     if (through) {
+      out.through = true;
       out.x = through.x;
       out.z = through.z;
     }
