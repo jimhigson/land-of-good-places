@@ -1,7 +1,7 @@
 import { isTouchDevice } from '../core/device';
 import type { ControlOwner } from '../core/input/Controls';
 import type { PlayerControls } from '../core/input/PlayerControls';
-import { companionsInBackpack, gameStore } from '../state';
+import { companionsInBackpack, gameStore, type CharacterStore } from '../state';
 import { shopItem } from '../world/building/shops/catalogue';
 import { iconLabel } from './Hud';
 import { hasPicture, thingIconHtml, type IconThing } from './thingIcon';
@@ -38,6 +38,8 @@ export interface PetMenuDeps {
   bringOut(uid: string): void;
   /** False while something else has the screen or has her. */
   mayOpen(): boolean;
+  /** Whose backpack: player one's, where none is given. A child after her has her own menu over her own (`game/session/sessionPets.ts`). */
+  readonly store?: CharacterStore;
 }
 
 export class PetMenu implements ControlOwner {
@@ -48,6 +50,7 @@ export class PetMenu implements ControlOwner {
   private readonly elsewhere: HTMLElement;
   private readonly list: HTMLElement;
   private readonly deps: PetMenuDeps;
+  private readonly store: CharacterStore;
   private readonly unsubscribe: () => void;
 
   private pets: readonly BagPet[] = [];
@@ -84,7 +87,8 @@ export class PetMenu implements ControlOwner {
 
     this.root.append(this.elsewhere, this.button, this.list);
     this.show();
-    this.unsubscribe = gameStore.subscribe(() => this.refresh());
+    this.store = deps.store ?? gameStore;
+    this.unsubscribe = this.store.subscribe(() => this.refresh());
   }
 
   get isOpen(): boolean {
@@ -177,7 +181,7 @@ export class PetMenu implements ControlOwner {
   private refresh(): void {
     const before = new Set(this.pets.map((pet) => pet.uid));
     const pets: BagPet[] = [];
-    for (const item of companionsInBackpack(gameStore.get())) {
+    for (const item of companionsInBackpack(this.store.get())) {
       const kind = shopItem(item.id);
       if (kind) pets.push({ uid: item.uid, name: kind.displayName, head: { kind: 'petHead', item: kind } });
     }

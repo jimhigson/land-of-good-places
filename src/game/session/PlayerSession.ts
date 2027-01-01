@@ -10,6 +10,7 @@ import type { Player } from '../../entities/Player';
 import { TapNavigator } from '../../entities/TapNavigator';
 import { WornFlower } from '../../entities/WornFlower';
 import { HeldThing } from './heldThing';
+import { SessionPetMenu } from './sessionPets';
 import { WornHat } from '../../entities/WornHat';
 import { WornJetpack } from '../../entities/WornJetpack';
 import { WornKeychain } from '../../entities/WornKeychain';
@@ -134,6 +135,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
    * members where they always were.
    */
   actions: SessionActions | null = null;
+  /** A child after player one's own pets menu (`sessionPets.ts`). Null for player one, whose is the game's. */
+  pets: SessionPetMenu | null = null;
   /** Her own part of the screen: where her panels go, her iris, and what has her picture's camera (`SessionScreen.ts`). */
   readonly screen = new SessionScreen(this);
   /** Her picture is not on the screen: something has the whole of it. `hud/PlayerHalves.ts` says; false with one player. */
@@ -210,6 +213,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
     if (parts.index > 0) own.push(new HeldThing(player, store));
     this.systems = own;
     this.frame = { dt: 0, timeScale: 1, elapsed: 0, frame: 0, input, playerPosition: player.position, cameraForward: camera.forward };
+    // Her own pets menu, which has her controls while it is open: player one's is the game's.
+    if (parts.index > 0) own.push((this.pets = new SessionPetMenu(this)));
   }
 
   /** Her own saved character's store: what the park spends from and gives to when something is done for her. */
@@ -246,6 +251,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
   /** Her controls for this frame. Every player's are read one after the other, in the same order each frame. */
   readControls(): void {
     this.input.update();
+    // Her own menu first, as player one's owners are asked (`core/input/Controls.ts`): while it has them, she stands still.
+    if (this.pets?.control(this.input, this.frame.dt)) this.input.silence();
   }
 
   /** The game's clock for this frame, on her own frame. */

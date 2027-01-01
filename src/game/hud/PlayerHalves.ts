@@ -104,6 +104,8 @@ export class PlayerHalves {
         // The seam's own first user: what is hers on the screen is mounted where her screen says.
         session.screen.overlay().append(holder);
         hud = new Hud(holder, session.profile.store);
+        // Her pets menu, last in her own row of buttons (`session/sessionPets.ts`).
+        session.pets?.mount(hud);
       }
 
       // Her hop button, in her own corner. Player one's is the one the game
