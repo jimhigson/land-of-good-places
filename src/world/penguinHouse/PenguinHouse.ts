@@ -22,7 +22,8 @@ import type { ParkWater } from '../parkWater/ParkWater';
 import type { InteractZone } from '../interact';
 import { PENGUIN_ROOM } from '../interiors';
 import type { PlacedEntry } from '../parkLayout';
-import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
+import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
+import type { SpaceChangeKind, SpaceTransitionControls } from '../SpaceManager';
 import { SPACE_PENGUIN_HOUSE, spaceAt } from '../spaces';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { terrainHeight } from '../terrain';
@@ -66,8 +67,10 @@ export interface PenguinPlace {
  * a lazy chunk, built behind the door's iris. Its outside comes quietly after
  * the start too (`laterParts.ts`), and is stood up when it is here.
  */
-export class PenguinHouse implements GameSystem {
+export class PenguinHouse implements GameSystem, VisitorHost {
   readonly name = 'penguinHouse';
+  /** Its doors open for every child, each on her own ({@link Occupancy}). */
+  readonly servesVisitors = true;
   readonly roomRoot = new Group();
   /** What hangs over its plot: its name. */
   readonly parkRoot = new Group();
@@ -76,7 +79,6 @@ export class PenguinHouse implements GameSystem {
   private readonly from = new Vector3();
   private readonly sink: number;
   private outside: Group | null = null;
-  private doorRefused = false;
   /** `Game` puts her view here at feeding time, and back on her with null. */
   onWatch: (camera: PerspectiveCamera | null) => void = () => undefined;
 
@@ -86,10 +88,9 @@ export class PenguinHouse implements GameSystem {
   private readonly physics: Physics;
   private readonly deps: PenguinHouseDeps;
   private readonly controls: InteriorControls;
-  private readonly spaces: SpaceManager;
-  private player: Player | null = null;
+  /** Every child in the park, player one first: who is in the hall, and each one's own door. */
+  private readonly occupancy = new Occupancy();
   private hall: PenguinHall | null = null;
-  private inside = false;
   private uiRoot: HTMLElement | null = null;
   /** What the zoo keeper says. */
   private readonly bubble = new SpeechBubble({ id: 'penguin-house-say', item: '', kind: 'actionFeedback' }, PALETTE.markerSky);
@@ -99,7 +100,6 @@ export class PenguinHouse implements GameSystem {
     this.physics = physics;
     this.controls = controls;
     this.deps = deps;
-    this.spaces = new SpaceManager(controls);
     this.roomRoot.name = 'the-penguin-house-inside';
     this.roomRoot.position.set(PENGUIN_ORIGIN_X, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_Z);
     this.roomRoot.visible = false;
@@ -178,7 +178,7 @@ export class PenguinHouse implements GameSystem {
           physics: this.physics,
           camera: this.deps.camera,
           bubble: this.bubble,
-          changing: () => this.spaces.isChanging,
+          changing: () => this.isChanging,
           onWatch: (camera) => this.onWatch(camera),
           paint: this.deps.paint,
           screenIsTaken: () => this.screenIsTaken(),
@@ -186,7 +186,7 @@ export class PenguinHouse implements GameSystem {
     );
     this.hall = hall;
     this.parkWater?.add(hall.pool);
-    hall.attachPlayer(this.player);
+    hall.attachPlayer(this.occupancy.first?.player ?? null);
     hall.attachParade(this.pets);
     if (this.uiRoot) hall.mountUi(this.uiRoot);
   }
@@ -198,13 +198,13 @@ export class PenguinHouse implements GameSystem {
   }
   private parkWater: ParkWater | null = null;
 
-  private changeToRoom(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
-    this.spaces.changeToFurnished(
+  private changeToRoom(visitor: Visitor, midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
+    visitor.spaces.changeToFurnished(
       () => this.hall !== null,
       () => this.furnish(),
       midpoint,
       () => {
-        this.doorRefused = true;
+        visitor.doorRefused = true;
       },
       kind,
     );
@@ -212,17 +212,24 @@ export class PenguinHouse implements GameSystem {
 
   // --------------------------------------------------------------- state
 
+  /** Player one is in the hall. */
   get playerIsInside(): boolean {
-    return this.inside;
+    return this.occupancy.first?.inside ?? false;
   }
 
+  /** Whether `player` is in the hall: either child. */
+  isInside(player: Player): boolean {
+    return this.occupancy.of(player)?.inside ?? false;
+  }
+
+  /** One of player one's changes of space is running (her iris). */
   get isChanging(): boolean {
-    return this.spaces.isChanging;
+    return this.occupancy.first?.spaces.isChanging ?? false;
   }
 
   /** The light of its street lamps while she is in it, or null. */
   get lampLight(): BulbPicture | null {
-    return this.inside ? (this.hall?.lampLight ?? null) : null;
+    return this.playerIsInside ? (this.hall?.lampLight ?? null) : null;
   }
 
   /** The penguins, once the room is furnished, for the checks. */
@@ -258,34 +265,56 @@ export class PenguinHouse implements GameSystem {
   private pets: Parade | null = null;
 
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.occupancy.add(player, this.controls);
     this.hall?.attachPlayer(player);
+  }
+
+  /** A child who is not player one, with her own controls: the doors open for her too. What the hall does with a child (the ice, the fish, the slide) is still player one's. */
+  attachVisitor(player: Player, controls: SpaceTransitionControls): void {
+    this.occupancy.add(player, controls);
   }
 
   /** A save restored into the room: it is switched on round her, or she waits outside for it (`Arcade`'s rule). */
   adoptRestoredPlayer(): void {
-    const player = this.player;
-    if (!player || spaceAt(player.position.x, player.position.z) !== SPACE_PENGUIN_HOUSE) return;
+    const visitor = this.occupancy.first;
+    if (!visitor) return;
+    const { player } = visitor;
+    if (spaceAt(player.position.x, player.position.z) !== SPACE_PENGUIN_HOUSE) return;
     if (!this.hall) {
       console.error('Land of Good Places: restored into the Penguin House before its room was loaded. She waits outside.');
       this.restoreInto = { x: player.position.x - PENGUIN_ORIGIN_X, z: player.position.z - PENGUIN_ORIGIN_Z, facing: (player.facing * 180) / Math.PI };
       return;
     }
-    this.inside = true;
+    this.adopt(visitor, this.hall);
+  }
+
+  /** `visitor` is standing in the hall, put there by something that is not its door: it is where she is. */
+  private adopt(visitor: Visitor, hall: PenguinHall): void {
+    this.comeIn(visitor, hall);
+    visitor.spaces.holdOff();
+  }
+
+  /**
+   * `visitor` is in the hall from now. The penguins go to their places for a
+   * child coming into an empty hall, or put down in it again; not under a
+   * child who is already watching them when the other walks in.
+   */
+  private comeIn(visitor: Visitor, hall: PenguinHall): void {
+    const fresh = visitor.inside || !this.occupancy.any;
+    visitor.inside = true;
     this.roomRoot.visible = true;
-    this.hall.settle();
-    this.spaces.holdOff();
+    if (fresh) hall.settle();
   }
 
   // --------------------------------------------------------------- doors
 
   /** `/penguin-house` with what the link says after it, which the hall reads; or to a place in it. */
   requestEnter(to?: PenguinPlace | string, feeding = false): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.changeToRoom(() => {
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    this.changeToRoom(visitor, () => {
       const asked = typeof to === 'string' ? this.hall!.askedFor(to) : { at: to, feeding };
-      this.enterRoom(asked.at);
+      this.enterRoom(visitor, asked.at);
       this.hall!.feedAtOnce = asked.feeding;
     });
     return true;
@@ -298,9 +327,9 @@ export class PenguinHouse implements GameSystem {
 
   /** `/penguin-house-door`: on the doormat, facing the door. */
   requestEnterDoor(): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => this.standOutside(this.frame.yaw + Math.PI));
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    visitor.spaces.changeTo(() => this.standOutside(visitor, this.frame.yaw + Math.PI));
     return true;
   }
 
@@ -309,10 +338,11 @@ export class PenguinHouse implements GameSystem {
     return { x, y: groundUnder(this.physics, x, z, terrainHeight(x, z) + DOORMAT_LOOK), z, facing: this.frame.yaw };
   }
 
-  leaveNow(then: () => void): boolean {
-    const player = this.player;
-    if (!player || player.riding || !this.inside || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => this.standOutside(), undefined, then);
+  /** Out through the door now. Player one, unless `player` says which child. */
+  leaveNow(then: () => void, player?: Player): boolean {
+    const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
+    if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging) return false;
+    visitor.spaces.changeTo(() => this.standOutside(visitor), undefined, then);
     return true;
   }
 
@@ -321,7 +351,7 @@ export class PenguinHouse implements GameSystem {
   }
 
   interactZones(): InteractZone[] {
-    return this.inside && this.hall ? this.hall.interactZones() : [this.entranceZone()];
+    return this.playerIsInside && this.hall ? this.hall.interactZones() : [this.entranceZone()];
   }
 
   /** The building from outside: walking in through the tunnel is what enters. */
@@ -351,7 +381,7 @@ export class PenguinHouse implements GameSystem {
   }
 
   startFeeding(): boolean {
-    return this.inside && (this.hall?.startFeeding() ?? false);
+    return this.playerIsInside && (this.hall?.startFeeding() ?? false);
   }
 
   openArea(): OpenAreaPoint[] {
@@ -365,43 +395,74 @@ export class PenguinHouse implements GameSystem {
 
   /** Taken somewhere else, not by this house's own door: `check:exits`' move between spaces (its `releaseEverywhere`); nothing in the game does it. */
   releasePlayer(): void {
-    if (this.inside) this.goneOut();
+    const first = this.occupancy.first;
+    if (first?.inside) this.goneOut(first);
+  }
+
+  /** {@link releasePlayer}, for any child: a second child put down at player one's side from in here. */
+  releaseVisitor(player: Player): void {
+    const visitor = this.occupancy.of(player);
+    if (visitor?.inside) this.goneOut(visitor);
   }
 
   // --------------------------------------------------------------- a frame
 
   update(context: FrameContext): void {
-    this.spaces.update(context.dt);
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) visitors[i]!.spaces.update(context.dt);
     this.updateNameLabel();
-    const player = this.player;
-    if (!player) return;
-    const away = Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z);
-    // Not round her: if she is stood on its plot, it waits until she has gone by.
-    if (!this.outside && !this.onItsPlace(player)) this.standOutsideUp();
-    if (!this.hall && !this.inside && away < PREFETCH_RADIUS) {
-      PENGUIN_ROOM.load().catch(() => {
-        // The door asks again.
-      });
+    const first = this.occupancy.first;
+    if (!first) return;
+    // Not round a child: if one is stood on its plot, it waits until she has gone by.
+    if (!this.outside && this.nobodyOnItsPlace()) this.standOutsideUp();
+    for (let i = 0; i < visitors.length; i += 1) {
+      const { player, inside } = visitors[i]!;
+      if (!this.hall && !inside && Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z) < PREFETCH_RADIUS) {
+        PENGUIN_ROOM.load().catch(() => {
+          // The door asks again.
+        });
+      }
     }
     const restore = this.restoreInto;
-    if (restore && !this.spaces.isChanging) {
+    if (restore && !first.spaces.isChanging) {
       this.restoreInto = null;
-      this.standOutside();
+      this.standOutside(first);
       this.controls.snapCamera();
-      this.changeToRoom(() => this.enterRoom(restore));
+      this.changeToRoom(first, () => this.enterRoom(first, restore));
     }
-    if (!this.inside) {
-      if (!this.spaces.isChanging && !player.riding) this.checkFrontDoor(player);
-      return;
+    // The hall runs once a frame, for whoever is in it.
+    let lived = false;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      const { player, spaces } = visitor;
+      if (!visitor.inside) {
+        // A second child standing in the hall without having come through its door (put down beside player one): it is where she is.
+        if (visitor.index > 0 && this.hall && !spaces.isChanging && spaceAt(player.position.x, player.position.z) === SPACE_PENGUIN_HOUSE) this.adopt(visitor, this.hall);
+        else if (!spaces.isChanging && !player.riding) this.checkFrontDoor(visitor);
+        continue;
+      }
+      if (!this.hall) continue;
+      if (!lived) {
+        lived = true;
+        this.hall.update(context);
+        // The hall reads the ice under player one wherever she is: out in the park she has the park's grip.
+        if (!first.inside) first.player.grip = 1;
+      }
+      if (spaces.isChanging || player.riding) continue;
+      if (bandWalkedThrough(penguinExitBand(), player)) spaces.throughDoor(() => this.standOutside(visitor));
+      // Still inside: a door with no iris (a second child's, for now) has put her out on the doormat by here, which can lie lower than this.
+      if (visitor.inside && player.position.y < PENGUIN_FLOOR_Y - 3) { // flat-ok: three metres under its floor; the room is its own flat space, off the sphere
+        this.enterRoom(visitor);
+        visitor.controls.snapCamera();
+      }
     }
-    if (!this.hall) return;
-    this.hall.update(context);
-    if (this.spaces.isChanging || player.riding) return;
-    if (bandWalkedThrough(penguinExitBand(), player)) this.spaces.throughDoor(() => this.standOutside());
-    if (player.position.y < PENGUIN_FLOOR_Y - 3) { // flat-ok: three metres under its floor; the room is its own flat space, off the sphere
-      this.enterRoom();
-      this.controls.snapCamera();
-    }
+  }
+
+  /** No child is where the igloo and its tunnel stand. */
+  private nobodyOnItsPlace(): boolean {
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) if (this.onItsPlace(visitors[i]!.player)) return false;
+    return true;
   }
 
   dispose(): void {
@@ -409,7 +470,7 @@ export class PenguinHouse implements GameSystem {
   }
 
   private updateNameLabel(): void {
-    if (this.inside) {
+    if (this.playerIsInside) {
       this.nameLabel.withhold();
       return;
     }
@@ -417,36 +478,34 @@ export class PenguinHouse implements GameSystem {
     this.nameLabel.updateScreenSize(camera.worldUnitsPerPixel, this.nameLabel.sprite.getWorldPosition(this.from).distanceTo(camera.focusPoint));
   }
 
-  private checkFrontDoor(player: Player): void {
-    if (this.spaces.settling) return;
+  private checkFrontDoor(visitor: Visitor): void {
+    const { player } = visitor;
+    if (visitor.spaces.settling) return;
     const band = penguinEntryBand(this.frame);
-    if (this.doorRefused) {
-      if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) this.doorRefused = false;
+    if (visitor.doorRefused) {
+      if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) visitor.doorRefused = false;
       return;
     }
-    if (bandWalkedThrough(band, player)) this.changeToRoom(() => this.enterRoom(), 'door');
+    if (bandWalkedThrough(band, player)) this.changeToRoom(visitor, () => this.enterRoom(visitor), 'door');
   }
 
-  private enterRoom(at: PenguinPlace = PENGUIN_ARRIVAL): void {
-    const { player, hall } = this;
-    if (!player || !hall) return;
-    this.inside = true;
-    this.roomRoot.visible = true;
-    hall.settle();
-    player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);
+  private enterRoom(visitor: Visitor, at: PenguinPlace = PENGUIN_ARRIVAL): void {
+    const { hall } = this;
+    if (!hall) return;
+    this.comeIn(visitor, hall);
+    visitor.player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);
   }
 
-  private goneOut(): void {
-    this.hall?.empty();
-    this.inside = false;
-    this.roomRoot.visible = false;
+  /** `visitor` is out of the hall. What player one was at in it is over when it is she who goes; it stays drawn for a child still in it. */
+  private goneOut(visitor: Visitor): void {
+    if (visitor.index === 0) this.hall?.empty();
+    visitor.inside = false;
+    this.roomRoot.visible = this.occupancy.any;
   }
 
-  private standOutside(facing = this.frame.yaw): void {
-    const player = this.player;
-    if (!player) return;
-    this.goneOut();
+  private standOutside(visitor: Visitor, facing = this.frame.yaw): void {
+    this.goneOut(visitor);
     const out = this.wayOut();
-    player.teleportTo(out.x, out.y, out.z, facing);
+    visitor.player.teleportTo(out.x, out.y, out.z, facing);
   }
 }
