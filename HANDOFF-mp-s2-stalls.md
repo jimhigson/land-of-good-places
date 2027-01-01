@@ -237,6 +237,98 @@ New tests, each clause seen red (the messages are in each file's header):
   (`StallCamera` searches a few milliseconds a frame): the keeper's close-up
   stays up meanwhile. The same for player one.
 
+## After the review by playing it (1 Jan 2027, second engineer)
+
+Seven findings, each reproduced first on a dev server
+(`/spawn?pos=0,0&seed=5&players=2&p2=keyboard`, headless Chromium on Metal,
+1280x720), then fixed and watched again. Scripts:
+`/private/tmp/claude-501/s/436451223254/scratchpad/s2stalls-review-fix/`.
+The local branch was `mp/s2-stalls-r1` (the first engineer's worktree still
+had `mp/s2-stalls` checked out), pushed to `origin/mp/s2-stalls`.
+
+1. **Player one's face painting took the whole screen.** Her picker was the
+   page's. With two players it is now one of her own in her pane
+   (`FacePaintStall.halfPanel`, made the first time she opens it;
+   `firstPanel()`). Watched: panel at 0..640, player two's half still the
+   park. One player: the page's panel, 1280 wide, pauses the park, as before.
+2. **Both children in the same booth.** Player one walks in at the door for
+   0.7 s before her host starts, and the booth was only hers from then.
+   `Booths.firstGoing` makes it hers from her press (`BoothsHost.goingIn`:
+   `Game.doorShot === 'in'`); cleared in `holdFirst` once she is in or has
+   turned away. Watched with player two pressing 0, 150 and 400 ms after:
+   refused each time.
+3. **Player two's cross was on the page's pause button, and player one's
+   mouse pressed it.** Three parts:
+   - `ui/playerPane.css`: a pane that reaches the page's top right corner
+     keeps `.leave-x` and `.keychain-view-close` to the left of the pause
+     button, and the pause button is over every pane (`z-index: 46`; a
+     game's layer covers its whole half and took the press).
+   - `game/views/paneMouse.ts`, `keepMouseOut(pane)`, put on by
+     `PlayerHalves` for each child whose devices have no mouse: a mouse
+     press on anything in her pane is stopped on its way in. A finger is
+     not. This covers her game's cross and hold, her stall's cross, her
+     shop's list and her face paint picker at once. Watched: player one's
+     click on player two's cross leaves her in the dodgems, and on her
+     stall's cross leaves her at the chips.
+4. **Key hints to a mouse player in a game.** `minigames/hintWords.ts`:
+   `MiniGameContext.hint?()` (her device, asked when a hint is put up; not
+   given with one player) and `hintWords(context, { touch, keyboard,
+   gamepad, mouse })`. The water fight's line, the dodgems' line and both
+   "go back to the park" lines use it. A mouse player reads "Click a friend
+   to squirt · hold for a BIG soak · click the grass to walk" and "Hold and
+   drag where you want to go!". One player: the words are exactly as they
+   were. The host's hold pad reads its words from the same file, which keeps
+   it in the boot (`check:boot-chunk` failed when two lazy games shared it).
+5. (Same as 1.)
+6. **A child in a game stood in the park.** `Player.away` / `setAway`
+   (seam gap, `entities/Player.ts`): not drawn, not solid, not moved.
+   `Booths.hold` sets it from `MiniGameHost.inside` (curtain shut over the
+   park until it opens on the park again) and puts her pets away with her
+   (player one's line is `Game`'s: its one line asks `!this.player.away`).
+   Watched both ways round: the other child sees the booth with nobody at
+   it and no name, walks over the spot, and she is back at the door after.
+   **Not done: the crowd.** `NpcSystem` still steps round and may still
+   talk to the spot (it asks `Player.riding` of player one; it should ask
+   `away` too). That file is the park track's.
+7. **No pause by mouse while player one is in a game.** With two players
+   the pause button now stays up then (`Game`: `pausable`), and is the pause
+   itself, not `menu`, which is her game's way out
+   (`ScreenControls.pauseInstead`, set by `Booths`). Her game stands still
+   under the real pause (`HostPlace.paused`, asked in
+   `MiniGameHost.update`), as a second child's already did. Watched: pause,
+   still in the dodgems, carry on.
+
+New tests, each seen red (messages in the files' headers):
+`test/multiplayer/hintWords.test.ts` (3), `test/multiplayer/paneMouse.test.ts`
+(1), three more in `booths.test.ts` (pressed by both; the real pause; away
+in the existing two), one more in `stallsForEach.test.ts` (player one's
+picker in her half). All in shard 2 under the `mp/s2-stalls` line.
+
+Checks, exit 0 at `84f420585`: `tsc --noEmit`, `typecheck:test`, `vitest run
+test/input test/ui test/setup test/multiplayer test/store test/entities` (94
+files, 935 tests), `check:cycle-tdz`, `check:hot-path-churn`,
+`check:boot-chunk`, `check:labels`, `check:tap-spacing`, `check:mall-stalls`,
+`check:stall-arrows`, `check:shop-spacing`, `check:stall-framing`.
+The whole `vitest run` was started once by mistake (an empty file list): 5
+failures, none in anything this branch touches and not compared with the
+base: `procgen/seed-5` (journey lane carriageway, `journey-sky`, the
+fountain wade), `procgen/scatterDecoupling-canonical`, `snowballs`.
+
+`Game.ts` is 4,878 lines, as it was. Edits outside the area this time:
+`entities/Player.ts` (`away`), `ui/ScreenControls.ts` (`pauseInstead`),
+`game/hud/PlayerHalves.ts` (two lines), `ui/playerPane.css`.
+
+Found on the way, not touched:
+
+- The water fight has no walking by controller (only keys and the pointer
+  walk her; the pad has the one button). Its pad words say only what works.
+- Keeb-Kerb's own hint line names keys to a pad player (`keebKerb/hud.ts`,
+  "← → walk · Space jump"); it is put away for a mouse. The same with one
+  player.
+- The real pause shows nothing on the screen but the button turned to
+  "carry on": with two players a child at the keyboard may not see why
+  everything stopped.
+
 ## Still player one's
 
 - **A pet at a castle counter or in a shop's list**: the scene of asking it
@@ -263,12 +355,13 @@ New tests, each clause seen red (the messages are in each file's header):
   camera and her counter.
 - **`Shopping.busy`** (a selfie not interrupting an egg or a treat) and the
   icon warm-up while an egg hatches (`Game.tick`) ask player one's stall.
-- **The words on a game's hold pad and in its hints** are by her device only
-  on the pad itself ("HOLD Space to go!" / "HOLD to go!" / "HOLD anywhere to
-  go!"); each game's own hint lines are not.
-- **The real pause while player one is in a curtain game with two players**:
-  her game's clock runs on (as it always has with one player, where the
-  pause key is the game's way out). A second child's game stops.
+- **Keeb-Kerb's own hint line** is not by her device (the water fight's and
+  the dodgems' are now).
+- **Pausing from a game by key**: in a curtain game Escape is the way out,
+  for either child, so only the mouse's pause button pauses from inside
+  one. Who may pause by key with two players at all is the menus track's.
+- **The crowd and a child who is in a booth** (`Player.away`): `NpcSystem`
+  does not ask it yet.
 - **The face paint stall's "Press E" hint** (`buildHint`) and the deep links
   (`/chips`, `/keychain-stall`, `/face-paint`, `/castle?stall=`) are player
   one's.
