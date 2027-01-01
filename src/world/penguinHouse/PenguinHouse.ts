@@ -265,7 +265,7 @@ export class PenguinHouse implements GameSystem, VisitorHost {
   private pets: Parade | null = null;
 
   attachPlayer(player: Player): void {
-    this.occupancy.add(player, this.controls);
+    this.occupancy.setFirst(player, this.controls);
     this.hall?.attachPlayer(player);
   }
 

@@ -250,7 +250,7 @@ export class Planetarium implements GameSystem, VisitorHost {
   }
 
   attachPlayer(player: Player): void {
-    this.occupancy.add(player, this.controls);
+    this.occupancy.setFirst(player, this.controls);
   }
 
   /** A child who is not player one, with her own controls: the doors open for her too. The show is still player one's to start and to sit at. */

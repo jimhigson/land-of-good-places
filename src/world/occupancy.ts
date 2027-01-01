@@ -13,7 +13,7 @@ import { SpaceManager, type SpaceTransitionControls } from './SpaceManager';
 
 /** One child, as one building knows her. */
 export interface Visitor {
-  /** Which local player: 0 is player one, and is the building's own `attachPlayer`. */
+  /** Which local player: 0 is player one, and is the building's own `attachPlayer` ({@link Occupancy.setFirst}). */
   readonly index: number;
   readonly player: Player;
   /** Her own walk, camera and iris: what a change of space does to her and to nobody else. */
@@ -36,7 +36,22 @@ export class Occupancy {
   }
 
   /**
-   * A child the building now serves. `beforeChange` is her `SpaceManager`'s
+   * **Player one, as the building's own `attachPlayer` is told of her.** The
+   * first time, she is visitor 0. Told again of a different body (the checks
+   * attach a stand-in and then a real child), visitor 0 becomes that body
+   * and keeps where she is and her door: the building had one `player` field
+   * and one `inside`, and giving it a new player changed only the first.
+   */
+  setFirst(player: Player, controls: SpaceTransitionControls, beforeChange?: () => void): Visitor {
+    const had = this.all[0];
+    if (!had) return this.add(player, controls, beforeChange);
+    // In place: a change of space already running holds this visitor.
+    (had as { player: Player }).player = player;
+    return had;
+  }
+
+  /**
+   * A child who is not player one, whom the building now serves. `beforeChange` is her `SpaceManager`'s
    * (what the owner tears down before her iris closes). Asked again for a
    * child it already has, the answer is the visitor she has.
    */

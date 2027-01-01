@@ -255,7 +255,7 @@ export class Arcade implements GameSystem, VisitorHost {
   }
 
   attachPlayer(player: Player): void {
-    this.occupancy.add(player, this.controls);
+    this.occupancy.setFirst(player, this.controls);
     this.room?.claw.attachPlayer(player);
   }
 

@@ -76,6 +76,22 @@ describe('a building\'s occupancy', () => {
     expect(first.inside).toBe(true);
   });
 
+  it('takes a new body for player one in place: where she is and her door stay, and nobody is added', () => {
+    const occupancy = new Occupancy();
+    const standIn = child();
+    const real = child();
+    const first = occupancy.setFirst(standIn, controls());
+    const second = occupancy.add(child(), controls());
+    first.inside = true;
+    const spaces = first.spaces;
+    expect(occupancy.setFirst(standIn, controls()), 'the same body again').toBe(first);
+    expect(occupancy.setFirst(real, controls()), 'a different body: still visitor 0').toBe(first);
+    expect(occupancy.all).toEqual([first, second]);
+    expect([first.player === real, first.inside, first.spaces === spaces, first.index]).toEqual([true, true, true, 0]);
+    expect(occupancy.of(real)).toBe(first);
+    expect(occupancy.of(standIn)).toBeNull();
+  });
+
   it('is occupied while either child is inside', () => {
     const occupancy = new Occupancy();
     const first = occupancy.add(child(), controls());

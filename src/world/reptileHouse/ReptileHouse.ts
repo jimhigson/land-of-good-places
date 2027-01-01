@@ -544,7 +544,7 @@ export class ReptileHouse implements GameSystem, VisitorHost {
   }
 
   attachPlayer(player: Player): void {
-    this.occupancy.add(player, this.controls);
+    this.occupancy.setFirst(player, this.controls);
     this.hall?.ride.attachPlayer(player);
     this.babyCloseup.attach(player, this.companions);
   }

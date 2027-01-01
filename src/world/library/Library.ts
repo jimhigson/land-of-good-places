@@ -873,7 +873,7 @@ export class Library implements GameSystem, VisitorHost {
   }
 
   attachPlayer(player: Player): void {
-    this.occupancy.add(player, this.controls);
+    this.occupancy.setFirst(player, this.controls);
   }
 
   /** A child who is not player one, with her own controls: the doors open for her too. The books, the cushions, the owl's card and the story are still player one's. */
