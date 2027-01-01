@@ -34,6 +34,13 @@
  * longer than a tap lasts before the next came down is the resting one, the
  * hand that holds the phone, and the next may look around beside it at once.
  *
+ * And of two that came down together, the one that stays put while the other
+ * drags away is one of two things. For as long as a tap lasts it may be a
+ * tap, beside a hand sliding across the glass, and that tap is the one Jim
+ * asked not to lose. Once it has outstayed a tap it is the thumb a pinch is
+ * anchored on, and rule 2 no longer asks it to have moved: they zoom, as two
+ * fingers down together always did, and by the whole spread.
+ *
  * The park map has a pinch of its own (`ui/ParkMap.ts`, with its `hadTwo`
  * guard). It is a card with nothing to tap through to, and it is not moved
  * onto this rule here.
@@ -68,12 +75,21 @@ export const PINCH_MIN_CHANGE_PX = TAP_MAX_DRIFT_PX;
  * @param secondMoved  the same for the other
  * @param gapThen      how far apart they were when the pair formed
  * @param gapNow       how far apart they are
+ * @param anchored     the two came down together ({@link cameDownTogether})
+ *                     and the one that has moved less can no longer be a tap:
+ *                     it need not have moved at all
  */
-export function pinchBegins(firstMoved: number, secondMoved: number, gapThen: number, gapNow: number): boolean {
+export function pinchBegins(
+  firstMoved: number,
+  secondMoved: number,
+  gapThen: number,
+  gapNow: number,
+  anchored = false,
+): boolean {
   const further = firstMoved > secondMoved ? firstMoved : secondMoved;
   const nearer = firstMoved > secondMoved ? secondMoved : firstMoved;
   if (further <= TAP_MAX_DRIFT_PX) return false;
-  if (nearer <= PINCH_REST_PX) return false;
+  if (nearer <= PINCH_REST_PX && !anchored) return false;
   return Math.abs(gapNow - gapThen) > PINCH_MIN_CHANGE_PX;
 }
 

@@ -111,7 +111,9 @@ export interface PointerControlsOptions {
    * changed (`pinchGesture.ts`), not from the moment the second touches the
    * glass. The spread it took to find that out is in the first `delta`, so
    * two fingers that came down together zoom by as much as they always did,
-   * whichever of them moved first.
+   * whichever of them moved first. If one of those two never moves at all it
+   * is a pinch once that one has been down longer than a tap lasts; until
+   * then it may be a tap, and is one if it lifts.
    *
    * The one pinch that zooms by less: a finger already looking around, beside
    * one that had been resting since before it came down, when the resting one
@@ -324,9 +326,11 @@ interface ActivePointer extends TapCandidate, PointerView {
   restY: number;
   /**
    * Which landing it was part of. Fingers that came down together
-   * (`pinchGesture.ts`'s `cameDownTogether`) have one number between them,
-   * and none of them looks around while another is down. A number and not a
-   * partner, so that three fingers down at once are as much together as two.
+   * (`pinchGesture.ts`'s `cameDownTogether`) have one number between them:
+   * none of them looks around while another is down, and one that stays put
+   * past a tap's time is what the other's pinch is anchored on. A number and
+   * not a partner, so that three fingers down at once are as much together
+   * as two.
    */
   readonly landing: number;
   /** Set once it can no longer be a tap: the drift budget is spent, it steers, or it is half of a pinch. */
@@ -685,7 +689,7 @@ export class PointerControls {
     // Two fingers of one view that have both moved, and the gap between them
     // changed: from here they are a zoom (`pinchGesture.ts`). Asked before the
     // look-around is reported, so the move that makes a pinch does not also pan.
-    if (own.pinchFirst === null && own.touching > 1 && !pointer.mouse) this.lookForPinch(pointer, own);
+    if (own.pinchFirst === null && own.touching > 1 && !pointer.mouse) this.lookForPinch(pointer, own, event.timeStamp);
 
     // Per-step, and reported after the flag is set, so the very move that
     // crossed the slop line already pans. The 18 px spent *reaching* that line
@@ -729,15 +733,18 @@ export class PointerControls {
     return true;
   }
 
-  /** Has `pointer`, by this move, become half of a pinch with another finger of its view? */
-  private lookForPinch(pointer: ActivePointer, own: OwnerGestures): void {
+  /** Has `pointer`, by this move at `now`, become half of a pinch with another finger of its view? */
+  private lookForPinch(pointer: ActivePointer, own: OwnerGestures, now: number): void {
     const far = moved(pointer);
-    // Either half of a pinch has left its rest: see `pinchBegins`.
+    // The half of a pinch that is moving has left its rest: see `pinchBegins`.
     if (far <= PINCH_REST_PX) return;
     for (const other of this.pointers.values()) {
       if (other === pointer || other.owner !== pointer.owner || other.mouse) continue;
       const gapThen = Math.hypot(pointer.restX - other.restX, pointer.restY - other.restY);
-      if (!pinchBegins(far, moved(other), gapThen, gapBetween(pointer, other))) continue;
+      // The one it came down with, still there when a tap would have lifted:
+      // the thumb this pinch is anchored on, which need not have moved.
+      const anchored = other.landing === pointer.landing && !completesTap(other, other.x, other.y, now);
+      if (!pinchBegins(far, moved(other), gapThen, gapBetween(pointer, other), anchored)) continue;
       this.beginPinch(own, pointer, other, gapThen);
       return;
     }

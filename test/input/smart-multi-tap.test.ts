@@ -325,6 +325,38 @@ describe('two fingers that came down together never pan the park', () => {
     done();
   });
 
+  it('a pinch anchored on a thumb that never moves zooms once the thumb has outstayed a tap, by the whole spread', () => {
+    // The same two fingers as the tap and the sliding hand above, and for as
+    // long as a tap lasts nothing can tell them apart. A finger still there
+    // after that was never the tap: it is what the pinch is anchored on.
+    const { zoomed, looks, controls } = counting();
+    const { canvas, said, send, done } = pointerRig({ controls });
+    send('pointerdown', canvas, 1, 200, 600, { at: 0 });
+    send('pointerdown', canvas, 2, 200, 400, { at: 10 });
+    for (let i = 1; i <= 6; i += 1) send('pointermove', canvas, 2, 200, 400 - i * 10, { at: 10 + i * 90 });
+    expect(zoomed()).toBe(1);
+    send('pointermove', canvas, 1, 202, 600, { at: 560 });
+    for (let i = 7; i <= 12; i += 1) send('pointermove', canvas, 2, 200, 400 - i * 10, { at: 10 + i * 90 });
+    // 200 px apart when the second came down, and 320 px apart now, less the thumb's 2 px sideways.
+    expect(zoomed()).toBeCloseTo(Math.hypot(2, 320) / 200, 6);
+    send('pointerup', canvas, 1, 202, 600, { at: 1200 });
+    send('pointerup', canvas, 2, 200, 280, { at: 1210 });
+    expect(looks).toEqual([]);
+    expect(said).toEqual([]);
+    done();
+  });
+
+  it('a finger that had been resting since before the other came down is no anchor: still no zoom', () => {
+    const { zoomed, looks, controls } = counting();
+    const { canvas, send, done } = pointerRig({ controls });
+    send('pointerdown', canvas, 1, 200, 600, { at: 0 });
+    send('pointerdown', canvas, 2, 200, 400, { at: LATER });
+    for (let i = 1; i <= 12; i += 1) send('pointermove', canvas, 2, 200, 400 - i * 10, { at: LATER + i * 90 });
+    expect(zoomed()).toBe(1);
+    expect(looks).toHaveLength(11);
+    done();
+  });
+
   it('three fingers down together: none of them pans while another is down', () => {
     const { looks, controls } = counting();
     const { canvas, send, done } = pointerRig({ controls });
