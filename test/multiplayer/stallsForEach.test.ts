@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FrameContext } from '../../src/core/types';
 import type { Player } from '../../src/entities/Player';
 import type { Shopping } from '../../src/Shopping';
@@ -201,5 +201,53 @@ describe('the castle\'s counters: two children at two, one at each', () => {
     shops.stall('toy')!.view.close();
     shops.stall('hat')!.view.close();
     expect(one.riding || two.riding).toBe(false);
+  });
+});
+
+describe('face painting: her own picker, her own face, her own save', () => {
+  it('a second child is painted and player one is not; one child at a time', async () => {
+    const { Screens } = await import('../../src/core/input/Screens');
+    // The picker draws a little picture of her face and lays itself out on a real page: neither is what is asked here, only that it is up.
+    const { FacePaintPanel } = await import('../../src/ui/FacePaintPanel');
+    vi.spyOn(FacePaintPanel.prototype, 'openWith').mockImplementation(function (this: unknown) {
+      (this as { open: boolean }).open = true;
+    });
+    const inside = world.facePaintStall as unknown as { panel: { isOpen: boolean }; others: Map<Actor, { panel: { isOpen: boolean } | null }> };
+    const page = document.createElement('div');
+    const pane = document.createElement('div');
+    let taken = 0;
+    // Her part of the screen, as a game gives it her: here a bare pane, and her own buttons.
+    const screen = { overlay: () => pane, buttons: new Screens({ focus: false }), takeControls: () => ((taken += 1), () => void (taken -= 1)) };
+    world.players.seat(second, { store: hers, screen, walkTo: () => false } as unknown as ActorParts);
+    const stall = world.facePaintStall;
+    stall.mountUi(page);
+    const tick = (seconds: number): void => {
+      for (let t = 0; t < seconds; t += STEP) {
+        elapsed += STEP;
+        stall.update({ dt: STEP, elapsed, playerPosition: one.position } as unknown as FrameContext);
+      }
+    };
+    tick(0.1);
+    const zone = (): InteractZone => entry(stall.interactZones(), 'stall:facePaint');
+    expect(zone().everyone).toBe(true);
+    zone().actions!(second)[0]!.run(second);
+    expect(inside.others.get(second)?.panel?.isOpen, 'her own picker is up').toBe(true);
+    expect(inside.panel.isOpen, 'and player one\'s is not').toBe(false);
+    expect(taken, 'her buttons are the picker\'s').toBe(1);
+    expect(stall.uiOpen, 'player one\'s screen is not taken').toBe(false);
+    expect(mine.get().paused, 'and the park is not stopped for it').toBe(false);
+    // Player one at the same stall meanwhile: told whose turn it is.
+    expect(zone().actions!()[0]?.taken).toBe(true);
+    zone().actions!()[0]!.run();
+    expect(inside.panel.isOpen).toBe(false);
+
+    const before = mine.get().player.facePaint;
+    (stall as unknown as { pickDesign(design: string, by?: Actor): void; finishPainting(design: string, by?: Actor): void }).finishPainting('tiger', second);
+    expect(hers.get().player.facePaint, 'her own save has it').toBe('tiger');
+    expect(mine.get().player.facePaint, 'player one\'s has not').toBe(before);
+    (stall as unknown as { closePanel(by?: Actor): void }).closePanel(second);
+    expect(taken, 'her buttons are the park\'s again').toBe(0);
+    tick(0.1);
+    expect(zone().actions!()[0]?.taken, 'and the stall is free for player one').toBeUndefined();
   });
 });

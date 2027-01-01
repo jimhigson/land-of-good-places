@@ -41,13 +41,15 @@ import { KEEPER_LOOKS } from '../art/models/keeperLooks';
 import { attachFacePaint, KID_FACE } from '../art/models/kid';
 import { clothesOf } from '../entities/kidLook';
 import { isFacePaintDesign } from '../entities/kidDressing';
-import { pressZone, type InteractZone } from './interact';
+import { pressAction, takenChip, type InteractZone } from './interact';
+import { someoneIsHere, type Actor, type ParkPlayers } from './players';
 import { highlightObject } from './highlight';
 import { placeOnSphere, standOnSphere, terrainHeight } from './terrain';
 import type { Physics, SolidShape } from '../physics/Physics';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import { gameStore } from '../state';
+import type { CharacterStore } from '../state/store';
 import { playOpenChime, playSurpriseChime } from '../ui/chime';
 import { setDataFlag } from '../ui/dataFlag';
 import { queuePictureWarm, thingIcon, type IconThing } from '../ui/thingIcon';
@@ -207,6 +209,12 @@ export class FacePaintStall implements GameSystem {
   private paintingStartedAt: number | null = null;
   /** The park stands still while the picker is up: re-derived from `uiOpen` every frame (`core/overlayPause.ts`). */
   private readonly pickerPause = new OverlayPause();
+  /** Everybody in the park: whoever presses is painted (`players/`). */
+  private players: ParkPlayers | null = null;
+  /** The child at the stall: one at a time, first come, first served. Null for player one, and while nobody is. */
+  private serving: Actor | null = null;
+  /** What is a second child's own here: her picker, and the paint on her own face. None with one player. */
+  private readonly others = new Map<Actor, Hers>();
 
   private hint: HTMLElement | null = null;
 
@@ -262,9 +270,20 @@ export class FacePaintStall implements GameSystem {
     this.hint = buildHint(uiRoot);
   }
 
-  /** True while the picker or the painting moment owns the screen. Mirrors `Shopping.uiOpen`. */
+  /** True while the picker or the painting moment owns **player one's** screen. Mirrors `Shopping.uiOpen`. */
   get uiOpen(): boolean {
-    return (this.panel?.isOpen ?? false) || this.paintingStartedAt !== null;
+    return (this.panel?.isOpen ?? false) || (this.paintingStartedAt !== null && this.serving === null);
+  }
+
+  /** Somebody is at the stall: any child's picker is up, or the painter is painting. */
+  private get inUse(): boolean {
+    if (this.paintingStartedAt !== null || this.panel?.isOpen) return true;
+    for (const hers of this.others.values()) if (hers.panel?.isOpen) return true;
+    return false;
+  }
+
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
   }
 
   /**
@@ -288,25 +307,26 @@ export class FacePaintStall implements GameSystem {
 
   interactZones(): InteractZone[] {
     return [
-      pressZone(
-        {
-          id: 'stall:facePaint',
-          label: 'Face Painting!',
-          x: stallX(),
-          y: terrainHeight(stallX(), stallZ()),
-          z: stallZ(),
-          pickRadius: REACH,
-          standX: this.standX,
-          standZ: this.standZ,
-          // GAME_DESIGN.md's HIGHLIGHT RULE: the booth itself outlines in
-          // rainbow when it is selected (see `world/highlight.ts`).
-          highlight: highlightObject(this.group),
-        },
-        () => this.requestPaint(),
-        'brush',
-        'Face Painting!',
-        stallFacePaint,
-      ),
+      {
+        id: 'stall:facePaint',
+        label: 'Face Painting!',
+        x: stallX(),
+        y: terrainHeight(stallX(), stallZ()),
+        z: stallZ(),
+        pickRadius: REACH,
+        standX: this.standX,
+        standZ: this.standZ,
+        // GAME_DESIGN.md's HIGHLIGHT RULE: the booth itself outlines in
+        // rainbow when it is selected (see `world/highlight.ts`).
+        highlight: highlightObject(this.group),
+        // Whoever presses is painted: her own picker, over her own part of the screen.
+        everyone: true,
+        actions: (by) =>
+          // One painter, one child at a time: the other is told whose turn it is.
+          this.inUse && (by?.index ?? 0) !== (this.serving?.index ?? 0)
+            ? takenChip(someoneIsHere(this.serving ?? this.players?.first))
+            : pressAction('Face Painting!', (by) => this.paintAt(undefined, by), 'brush', stallFacePaint(storeOf(by))),
+      },
     ];
   }
 
@@ -322,7 +342,9 @@ export class FacePaintStall implements GameSystem {
 
     this.updateNpcDecals();
     this.updatePaintingCutscene(elapsed);
-    this.pickerPause.sync(this.uiOpen);
+    // Only the real pause stops both children: with two, her picker is over her own half and the other plays on.
+    this.pickerPause.sync(this.uiOpen && !this.players?.shared);
+    this.paintOthers();
 
     const panel = this.panel;
     if (!this.player || !panel) return;
@@ -340,27 +362,72 @@ export class FacePaintStall implements GameSystem {
     // the same key, is exactly how a press landed on the wrong thing.
   }
 
+  /** Its picker is up, or only just put away: it wants its frames wherever she is. */
+  get painting(): boolean {
+    return this.inUse || this.pickerPause.holdingPause;
+  }
+
   /**
-   * "Paint my face" — the run body of the stall's chip.
+   * Another stall's paint, chosen and put on just as here: the Penguin House's.
+   * **For `by`** (player one where none is named): her picker, her face, her
+   * save. One child at a time.
    *
    * The gates are re-checked rather than trusted from when the chip was drawn:
    * a chip pressed from across the park walks her over first, and the painter
    * may have picked up somebody else in the meantime.
    */
-  private requestPaint(): void {
-    this.paintAt();
+  paintAt(designs?: readonly FacePaintDesign[], by?: Actor): void {
+    const her = by?.player ?? this.player;
+    if (!her || !this.panel) return;
+    if (this.inUse || her.riding) return;
+    this.openPanel(designs, by);
   }
 
-  /** Its picker is up, or only just put away: it wants its frames wherever she is. */
-  get painting(): boolean {
-    return this.uiOpen || this.pickerPause.holdingPause;
+  /** The picker `by` chooses from: player one's, or a second child's own, made in her part of the screen the first time. */
+  private panelOf(by?: Actor | null, make = false): FacePaintPanel | null {
+    if (!by || by.index === 0) return this.panel;
+    const hers = this.hersOf(by);
+    if (!hers.panel && make && by.screen) {
+      hers.panel = new FacePaintPanel(
+        by.screen.overlay(),
+        { onPick: (design) => this.pickDesign(design, by), onWashOff: () => this.washOff(by), onClose: () => this.closePanel(by) },
+        by.screen.buttons,
+      );
+    }
+    return hers.panel;
   }
 
-  /** Another stall's paint, chosen and put on just as here: the Penguin House's. */
-  paintAt(designs?: readonly FacePaintDesign[]): void {
-    if (!this.player || !this.panel) return;
-    if (this.uiOpen || this.player.riding) return;
-    this.openPanel(designs);
+  private hersOf(by: Actor): Hers {
+    let hers = this.others.get(by);
+    if (!hers) {
+      hers = { panel: null, model: null, paint: null, wearing: undefined, give: null };
+      this.others.set(by, hers);
+    }
+    return hers;
+  }
+
+  /**
+   * **The paint on a second child's own face**, kept to what her own save
+   * says: put on her as she joins, and again should her model be rebuilt.
+   * Player one's is put on by {@link attachPlayer}. One turn of nothing with
+   * one player.
+   */
+  private paintOthers(): void {
+    const all = this.players?.all;
+    if (!all || all.length < 2) return;
+    for (let i = 1; i < all.length; i += 1) {
+      const actor = all[i]!;
+      // Her own save, once she has one here (`players/Actor.ts`: not at attach).
+      if (!actor.screen) continue;
+      const hers = this.hersOf(actor);
+      const { model } = actor.player;
+      const saved = actor.store.get().player.facePaint;
+      if (hers.model === model && hers.wearing === saved) continue;
+      if (hers.model !== model) hers.paint = attachFacePaint(model);
+      hers.model = model;
+      hers.wearing = saved;
+      hers.paint?.setDesign(isFacePaintDesign(saved) ? saved : null);
+    }
   }
 
   /**
@@ -385,35 +452,48 @@ export class FacePaintStall implements GameSystem {
 
   // -------------------------------------------------------------- internals
 
-  private openPanel(designs?: readonly FacePaintDesign[]): void {
-    const current = gameStore.get().player.facePaint;
-    this.panel?.openWith(isFacePaintDesign(current) ? current : null, playerLook(), designs);
+  private openPanel(designs?: readonly FacePaintDesign[], by?: Actor): void {
+    const panel = this.panelOf(by, true);
+    if (!panel) return;
+    const store = storeOf(by);
+    const current = store.get().player.facePaint;
+    this.serving = by && by.index > 0 ? by : null;
+    if (this.serving) {
+      // Her buttons are the picker's, and nothing in the park is hers to press, until it is closed. The other child plays on.
+      const hers = this.hersOf(this.serving);
+      hers.give ??= by?.screen?.takeControls({ press: () => by.screen?.buttons.press(), second: () => by.screen?.buttons.pressSecond() }) ?? null;
+    }
+    panel.openWith(isFacePaintDesign(current) ? current : null, playerLook(store), designs);
     playOpenChime();
   }
 
-  private closePanel(): void {
-    this.panel?.close();
+  private closePanel(by?: Actor): void {
+    this.panelOf(by)?.close();
+    const hers = by ? this.others.get(by) : null;
+    hers?.give?.();
+    if (hers) hers.give = null;
   }
 
-  private pickDesign(design: FacePaintDesign): void {
-    const panel = this.panel;
+  private pickDesign(design: FacePaintDesign, by?: Actor): void {
+    const panel = this.panelOf(by);
     if (!panel) return;
     this.paintingStartedAt = this.frameElapsed;
     this.spawnSparkles();
-    panel.showPaintingMoment(design, () => this.finishPainting(design));
+    panel.showPaintingMoment(design, () => this.finishPainting(design, by));
   }
 
-  private finishPainting(design: FacePaintDesign): void {
-    gameStore.setFacePaint(design);
-    this.playerOverlay?.setDesign(design);
-    this.panel?.setWearing(design);
+  /** On her own face and in her own save: a second child's is put on her by {@link paintOthers}, from that save. */
+  private finishPainting(design: FacePaintDesign, by?: Actor): void {
+    storeOf(by).setFacePaint(design);
+    if (!by || by.index === 0) this.playerOverlay?.setDesign(design);
+    this.panelOf(by)?.setWearing(design);
     playSurpriseChime();
   }
 
-  private washOff(): void {
-    gameStore.setFacePaint(null);
-    this.playerOverlay?.setDesign(null);
-    this.panel?.close();
+  private washOff(by?: Actor): void {
+    storeOf(by).setFacePaint(null);
+    if (!by || by.index === 0) this.playerOverlay?.setDesign(null);
+    this.closePanel(by);
     playOpenChime();
   }
 
@@ -712,8 +792,8 @@ export class FacePaintStall implements GameSystem {
  * would be work nobody sees (`shopItem('')` is null, which the preview reads
  * as "no pet").
  */
-export function playerLook(): FacePaintLook {
-  const state = gameStore.get();
+export function playerLook(store: CharacterStore = gameStore): FacePaintLook {
+  const state = store.get();
   const worn = state.inventory.find((item) => item.uid === state.wornHatUid);
   const keychain = state.inventory.find((item) => item.uid === state.wornKeychainUid);
   return {
@@ -763,8 +843,8 @@ function addNpcDecalPoolInto(root: Group, out: FacePaintOverlayHandle[]): void {
  * Every design's picture is made in one go, so changing hers never makes one
  * mid-walk.
  */
-function stallFacePaint(): IconThing & { readonly kind: 'facePaint' } {
-  const worn = gameStore.get().player.facePaint;
+function stallFacePaint(store: CharacterStore = gameStore): IconThing & { readonly kind: 'facePaint' } {
+  const worn = store.get().player.facePaint;
   const design: FacePaintDesign = isFacePaintDesign(worn) ? worn : (FACE_PAINT_DESIGNS[0] ?? 'tiger');
   return { kind: 'facePaint', design };
 }
@@ -810,4 +890,22 @@ function disposeGroup(root: Group): void {
     const mesh = object as Partial<Mesh>;
     mesh.geometry?.dispose();
   });
+}
+
+/** What is a second child's own at the stall. */
+interface Hers {
+  /** Her own picker, in her part of the screen: made the first time she opens it. */
+  panel: FacePaintPanel | null;
+  /** The model her paint was last put on: a rebuilt one wants it again. */
+  model: unknown;
+  paint: FacePaintControl | null;
+  /** What her save said the last time it was put on her. */
+  wearing: string | null | undefined;
+  /** Gives her controls back to the park (`ActorScreen.takeControls`), while her picker has them. */
+  give: (() => void) | null;
+}
+
+/** The store of the child a thing is done for: her own, or player one's where nobody is named. */
+function storeOf(by?: Actor): CharacterStore {
+  return by?.store ?? gameStore;
 }

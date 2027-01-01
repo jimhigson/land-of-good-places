@@ -1,4 +1,4 @@
-import { screens } from '../core/input/Screens';
+import { screens, type Screens } from '../core/input/Screens';
 import type { FacePaintDesign } from '../art/style/faces';
 import { FACE_PAINT_DESIGNS, FACE_PAINT_INFO } from '../art/style/faces';
 import { CharacterPreview, type PreviewChoice } from './characterCreationPreview';
@@ -115,7 +115,8 @@ export class FacePaintPanel {
   /** The player's look as of the last {@link openWith}. */
   private look: FacePaintLook | null = null;
 
-  constructor(container: HTMLElement, handlers: FacePaintPanelHandlers) {
+  /** `on`: what moves about it from the controls of the child it is for. The page's, player one's, unless another child's is given (`ActorScreen.buttons`). */
+  constructor(container: HTMLElement, handlers: FacePaintPanelHandlers, on: Screens = screens) {
     this.handlers = handlers;
 
     // `shop-panel` gives this the same full-screen backdrop, open/close
@@ -214,7 +215,7 @@ export class FacePaintPanel {
       if (event.target === this.root) this.handlers.onClose();
     });
     container.append(this.root);
-    this.leaveScreens = screens.add({
+    this.leaveScreens = on.add({
       name: 'facePaint',
       root: this.root,
       isOpen: () => this.open,
