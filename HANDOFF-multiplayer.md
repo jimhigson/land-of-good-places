@@ -244,6 +244,20 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   the other child is in the park; player two's name hides behind player
   one's when they stand close and zoomed out; the wheel zooms player one's
   camera wherever the pointer is.
+- Jim, 1 Jan: "player 2 can't hit 'p' to take a selfie, and also the train
+  doesn't stop if they are standing in front of it, like it does for p1 -
+  all dynamics that apply specifically to p1 are wrong and need to be
+  addressed". So the next wave is a sweep: every subsystem in
+  `World.attachPlayer`, every `playerPosition` read in `World.update`, and
+  `Game`'s own player-one things (selfie, map, dex, pause keys, pet menu,
+  chips and zones), converted to serve every player. The list to work from
+  is "Still serving player one only" in `HANDOFF-mp-w2-sessions.md`, less
+  what the s1 tracks did.
+- Jim, 1 Jan, still open: invisible walls for player two on keys "in many
+  directions", within seconds of holding down-right from
+  `/spawn?pos=0,0&players=2&p2=keyboard`; player one on the mouse is fine.
+  Not reproduced headless (Chromium, fresh profile, seed 5): she walked
+  80 m. Untried: his saved game's park seed, real key auto-repeat, 120 Hz.
 - [ ] After that: player two pressing things (lifts, seats, shops, rides),
   then stages 2 to 5.
 - Test browsers on this Mac go through
