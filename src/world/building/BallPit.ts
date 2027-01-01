@@ -498,7 +498,11 @@ export class BallPit {
    */
   chooseFor(camera: Camera, own = true): void {
     if (!isDrawn(this.group)) {
-      if (own) this.stopPhysics();
+      // Not in this picture at all (it is of a room). With two players another
+      // picture may be of the park, and a child may be in the pit: unseen by
+      // this one, and the rest of the rule as ever.
+      if (own && this.players?.shared) this.runFor(null, 0);
+      else if (own) this.stopPhysics();
       return;
     }
     camera.updateWorldMatrix(true, false);
@@ -529,11 +533,14 @@ export class BallPit {
   }
 
   /** Whether the balls' physics runs, with a ball `px` big at the nearest through `camera`, her own view. */
-  private runFor(camera: Camera, px: number): void {
-    _seen.setFromProjectionMatrix(_seenThrough.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    _reach.center.setFromMatrixPosition(this.group.matrixWorld);
-    _reach.radius = this.reach;
-    const seen = this.otherSaw || (_seen.intersectsSphere(_reach) && !this.hiddenFrom(camera, _reach));
+  private runFor(camera: Camera | null, px: number): void {
+    let seen = this.otherSaw;
+    if (camera && !seen) {
+      _seen.setFromProjectionMatrix(_seenThrough.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      _reach.center.setFromMatrixPosition(this.group.matrixWorld);
+      _reach.radius = this.reach;
+      seen = _seen.intersectsSphere(_reach) && !this.hiddenFrom(camera, _reach);
+    }
     if (this.otherSaw) {
       px = Math.max(px, this.otherPx);
       this.otherSaw = false;
