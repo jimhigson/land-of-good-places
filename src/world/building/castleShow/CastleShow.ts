@@ -271,19 +271,25 @@ export class CastleShow {
    * Once a frame, after the cars have moved. `her`: the child the park's own
    * detail follows (`World.update`'s `parkAt`). `others`: every other child on
    * foot in the park, with two players: the doors open for each of them, and
-   * the hall is drawn while any of them is in it or near it. Its track holds
-   * `her` alone.
+   * the hall is drawn while any of them is in it or near it, and the knights
+   * look to one of them in there by herself. Its track holds `her` alone.
    */
   update(dt: number, her: Vector3, pack: Flier | null, others: readonly Readonly<Vector3>[] = NO_OTHERS): void {
     this.doors.update(dt, her, pack, others);
     let anotherIn = false;
     let anotherNear = false;
+    /** The first other child in the hall. */
+    let lone: Readonly<Vector3> | null = null;
     for (let i = 0; i < others.length; i += 1) {
       const other = others[i]!;
-      anotherIn ||= inHall(worldToCastle(other, _inside));
+      if (inHall(worldToCastle(other, _inside))) {
+        anotherIn = true;
+        lone ??= other;
+      }
       anotherNear ||= isInside(other, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5;
     }
-    this.sheIsIn = inHall(worldToCastle(her, _inside)) || anotherIn;
+    const herIn = inHall(worldToCastle(her, _inside));
+    this.sheIsIn = herIn || anotherIn;
     // Over its track, up to the castle's wall, it holds her. In a window there is no room for her over it nor under it, so
     // there, in the trench and coming up at a window from outside, she goes through between its rails, as ever.
     const track = this.ride?.trackInCastle;
@@ -294,7 +300,10 @@ export class CastleShow {
     }
     this.sheIsNear = (isInside(her, HER_REACH) && _inside.y > SHOW_TRENCH_Y - 0.5) || anotherNear;
     this.cars?.update(dt);
-    this.attend(dt, her, pack?.riding === true);
+    // The knight who waves and the lamp that follows are for whoever is in
+    // there: the other child, when `her` is not and is not riding through.
+    const riding = pack?.riding === true;
+    this.attend(dt, !herIn && lone && !riding ? lone : her, riding);
   }
 
   /**
@@ -302,7 +311,7 @@ export class CastleShow {
    * pausing at ({@link KnightStop}), hers alone while she rides; for her in there by herself, the one she
    * is close to. By where they are and nothing else, so it is right at any speed, standing still, and either way along.
    */
-  private attend(dt: number, her: Vector3, riding: boolean): void {
+  private attend(dt: number, her: Readonly<Vector3>, riding: boolean): void {
     const { knights, lights, ride } = this;
     if (!knights || !lights) return;
     this.lit.fill(0);
