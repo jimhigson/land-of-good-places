@@ -137,7 +137,7 @@ const owns = (store: CharacterStore, id: string): boolean => store.get().invento
 
 describe('the crowd, for each child playing', () => {
   it('the crowd steps aside from the second child, as from player one', () => {
-    // Seen red with `stepAside` asking player one alone: "expected [ Player{…} ] to deeply equal [ Player{…}, Player{…} ]" (one asked, not two).
+    // Seen red with `stepAside` asking player one alone: `expect(from).toEqual([one, two])` fails: player one alone was asked.
     // A child put down inside her personal space is put outside it again by her own body before the
     // crowd is next asked, so what is asked is who the crowd steps aside from, each frame.
     apart();
@@ -158,7 +158,7 @@ describe('the crowd, for each child playing', () => {
   });
 
   it('a child of the crowd notices whichever of them is nearest her', () => {
-    // Seen red with `noticedBy` answering player one always: "expected Vector3{…} to be Vector3{…}" (her feet, not player one's).
+    // Seen red with `noticedBy` answering player one always: "expected Vector3{ x: 8.14… } to be Vector3{ x: -7.40… }" (player one's feet, not hers).
     const noticedBy = (at: Vector3): { position: Vector3; stationaryFor: number } =>
       (world.npcs as unknown as { noticedBy(at: Vector3): { position: Vector3; stationaryFor: number } }).noticedBy(at);
     step(1);
@@ -219,7 +219,7 @@ describe('snowballs, for each child playing', () => {
   });
 
   it('the secret is hers who hit a child with one', () => {
-    // Seen red with `discoverSecret(SNOWBALL_SECRET)` into player one's store: "hers: expected false to be true".
+    // Seen red with `discoverSecret(SNOWBALL_SECRET)` into player one's store: "hers: expected undefined to be true".
     const child = world.npcs.children.filter(free)[0]!;
     const snow = world.snowballs as unknown as { landOn(hit: unknown, at: Vector3, way: Vector3, by: unknown): void; hers: unknown[]; whose(feet: unknown): unknown };
     snow.landOn(snow.whose(child.position), child.position.clone(), new Vector3(1, 0, 0), snow.hers[1]);
@@ -230,7 +230,7 @@ describe('snowballs, for each child playing', () => {
 
 describe('pets asked to join, for each child playing', () => {
   it('a wild pet asked by the second child joins her own things, and is gone from the roof for both', () => {
-    // Seen red with `WildPets.ask` inviting into player one's store: "hers: expected false to be true".
+    // Seen red with `WildPets.ask` inviting into player one's store: "hers: expected +0 to be 1".
     const wild = world.building.wildPets;
     const at = wild.bringOut('bunny', 0, 0);
     expect(at, 'a bunny is out on the roof').not.toBeNull();
@@ -247,7 +247,7 @@ describe('pets asked to join, for each child playing', () => {
   });
 
   it('the axolotl is asked by the second child into her own things, and is still there for player one', async () => {
-    // Seen red with `FountainAxolotlHome.ask` reading player one's store: "hers: expected false to be true".
+    // Seen red with `FountainAxolotlHome.ask` asking for player one whoever pressed: "hers: expected false to be true".
     await Promise.all([park.FOUNTAIN_AXOLOTL.load(), park.AXOLOTL_PET_BODY.load()]);
     const { centre } = world.fountain;
     apart();
@@ -276,7 +276,7 @@ describe('the rest of the park, for each child playing', () => {
   });
 
   it('the ball pit\'s secret is hers who kicked the last ball out', () => {
-    // Seen red with `onEmptied` keeping it for player one: "hers: expected false to be true".
+    // Seen red with `onEmptied` keeping it for player one: "hers: expected undefined to be true".
     const pit = (world.building as unknown as { ballPit: { onEmptied: ((by: Actor | null) => void) | null } }).ballPit;
     pit.onEmptied!(second);
     expect(hers.get().collection[park.BALL_PIT_SECRET]?.discovered, 'hers').toBe(true);
