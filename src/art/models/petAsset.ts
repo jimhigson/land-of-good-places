@@ -4,6 +4,7 @@ import { BufferAttribute, BufferGeometry, Mesh, Object3D, type Material } from '
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import petsUrl from '../assets/pets.glb?url';
 import { expandQuantizedPart, readGlbEmpties, readGlbNodeExtras, readGlbParts, type GlbEmpty, type GlbPart } from '../style/glb';
+import { combedLike, type Lie } from '../style/coatShape';
 import { markShared } from '../style/materials';
 
 /**
@@ -115,6 +116,16 @@ export function petMesh(name: string, material: Material): Mesh {
   mesh.name = `pet.${name}`;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  return mesh;
+}
+
+const coats = new Map<string, BufferGeometry>();
+/** Gives `mesh`, one of the meshes here, hair that `lies` so. Each shape once for each `key`: one kind of pet's. */
+export function wearCoat<T extends Mesh>(mesh: T, key: string, lie: Lie): T {
+  const id = `${key}:${mesh.name}`;
+  let coat = coats.get(id);
+  if (!coat) coats.set(id, (coat = markShared(combedLike(mesh.geometry, lie))));
+  mesh.geometry = coat;
   return mesh;
 }
 

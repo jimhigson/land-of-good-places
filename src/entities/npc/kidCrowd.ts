@@ -18,6 +18,8 @@ import { CROWD_HAIR_STYLES, styleUnderHat, type HairStyle } from '../../art/mode
 import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpacks';
 import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
 import { visibleTop } from '../../art/style/measure';
+import { coatMaterial } from '../../art/style/coat';
+import { isCombed } from '../../art/style/coatShape';
 import { cloneMaterial, toonMaterial } from '../../art/style/materials';
 import { ART } from '../../art/style/artPalette';
 import type { Expression } from '../../art/style/faces';
@@ -402,6 +404,8 @@ export class KidCrowd {
     // One material for the entire crowd. Colour comes from `instanceColor`, so
     // white here means "whatever this child was painted".
     const bodyMaterial = toonMaterial(0xffffff);
+    // And one for their hair, which has locks close up.
+    const hairMaterial = coatMaterial(0xffffff);
 
     const faceMaterials: Material[] = [];
     if (faceMesh) {
@@ -460,7 +464,7 @@ export class KidCrowd {
     const shirtMaterial = crowdShirtMaterial();
     this.crowd = new InstancedCrowd(this.prototype, capacity, {
       materialsFor: (source) =>
-        source === faceMesh && faceMaterials.length > 0 ? faceMaterials : source.name === 'torso' ? [shirtMaterial] : source === jetpack ? [source.material as Material] : [bodyMaterial],
+        source === faceMesh && faceMaterials.length > 0 ? faceMaterials : source.name === 'torso' ? [shirtMaterial] : source === jetpack ? [source.material as Material] : [isCombed(source.geometry) ? hairMaterial : bodyMaterial],
       castShadowFor: (source) => options.shadows !== false && casters.has(source),
       receiveShadow: false,
       ...(far ? { farToleranceFor: (source: Mesh) => (chairMeshes.has(source) ? LOD_LOW_TOLERANCE_M : inHead.has(source) && !source.name.startsWith('ear') ? far.head : far.body) } : {}),
@@ -614,7 +618,7 @@ export class KidCrowd {
       const proxy = member.proxies[part];
       if (!proxy || !member.shown[part] || !isUnder(proxy, rig.head)) return;
       const face = part === this.facePartIndex ? this.faceMaterials[eyeVariant * EYE_VARIANT_OFFSET] : undefined;
-      const mesh = new Mesh(source.geometry, face ?? this.portraitMaterial(this.colourFor(part, colours)));
+      const mesh = new Mesh(source.geometry, face ?? this.portraitMaterial(this.colourFor(part, colours), isCombed(source.geometry)));
       mesh.name = source.name;
       mesh.renderOrder = source.renderOrder;
       mesh.matrixAutoUpdate = false;
@@ -624,13 +628,14 @@ export class KidCrowd {
     return portrait;
   }
 
-  private portraitMaterial(colour: number): Material {
-    let material = this.portraitMaterials.get(colour);
+  private portraitMaterial(colour: number, hair: boolean): Material {
+    const key = hair ? -1 - colour : colour;
+    let material = this.portraitMaterials.get(key);
     if (!material) {
-      const tinted = cloneMaterial(this.bodyMaterial);
+      const tinted = hair ? coatMaterial(colour) : cloneMaterial(this.bodyMaterial);
       tinted.color.setHex(colour);
       material = tinted;
-      this.portraitMaterials.set(colour, material);
+      this.portraitMaterials.set(key, material);
     }
     return material;
   }

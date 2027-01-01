@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry } from 'three';
 import { TAU, smoothstep } from '../style/bridge';
+import { locksRound, tressOf, type Cut } from '../style/coatShape';
 
 /**
  * The hair shell — the one organic surface every hairstyle in this game is cut
@@ -119,6 +120,8 @@ export interface HairShellSpec {
   readonly headTilt: number;
   readonly segments: number;
   readonly rings: number;
+  /** How its edges of light are cut, close up (`style/coatShape.ts`). */
+  readonly cut: Cut;
 }
 
 /**
@@ -148,7 +151,11 @@ export const HAIR_SHELL_DEFAULTS = {
   headTilt: 0.17,
   segments: 32,
   rings: 8,
+  cut: 'straight',
 } as const satisfies Omit<HairShellSpec, 'hem'>;
+
+/** How wide a lock of a child's hair is, metres, whatever her style. */
+export const LOCK_WIDE = 0.105;
 
 /** The same surface when her head fills much of the screen (`closeUp`, `core/detail.ts`): round at its outer edge. */
 export const HAIR_SHELL_CLOSE = { segments: 64, rings: 20 } as const;
@@ -302,8 +309,16 @@ export function hairShellSampler(spec: HairShellSpec, skull: number) {
 export function hairShellGeometry(spec: HairShellSpec, skull: number): BufferGeometry {
   const { hem, locks, lockR, lockY, asym, segments, rings } = spec;
   const { radiusAt, at, semiY, thick } = hairShellSampler(spec, skull);
+  // It hangs from the crown: round the head by angle, whatever the shell does behind her, and down over the dome.
+  const equator = spec.shell * skull;
+  const around = locksRound(equator, LOCK_WIDE);
+  const lockWide = (TAU * equator) / around;
+  const which = tressOf(spec.cut, around);
+  const tress: number[] = [];
   const place = (phi: number, y: number, r: number, out: number[]): void => {
     out.push(...at(phi, y, r));
+    const down = y > 0 ? Math.acos(Math.min(1, y / semiY)) * equator : (Math.PI / 2) * equator - y;
+    tress.push(r * Math.sin(phi), down / lockWide, -r * Math.cos(phi), which);
   };
 
   const handover = Math.max(CAP_Y * semiY, ...hem);
@@ -379,6 +394,7 @@ export function hairShellGeometry(spec: HairShellSpec, skull: number): BufferGeo
 
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geometry.setAttribute('tress', new BufferAttribute(new Float32Array(tress), 4));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
@@ -482,6 +498,7 @@ export const HAIR_SHELLS: Record<HairShellName, HairShellSpec> = {
    */
   crop: {
     ...HAIR_SHELL_DEFAULTS,
+    cut: 'short',
     hem: [
       -0.3, -0.29, -0.28, -0.25, -0.21, -0.16, -0.1, -0.02, 0.05, 0.11, 0.13, 0.13, 0.12, 0.11,
       0.13, 0.178, 0.166, 0.14, 0.13,

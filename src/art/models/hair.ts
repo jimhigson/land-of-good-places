@@ -11,10 +11,12 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BALL_MOST, closeUp, roundFor, sphere } from '../../core/detail';
 import { addOutline, solid } from '../style/materials';
+import { comb, type Lie } from '../style/coatShape';
 import { PonytailChain } from './ponytail';
 import {
   HAIR_SHELLS,
   HAIR_SHELL_CLOSE,
+  LOCK_WIDE,
   hairShellGeometry,
   hairShellSampler,
   type HairShellName,
@@ -337,7 +339,7 @@ export function buildHair(options: HairOptions): HairRig {
   // forehead, and a character with no forehead has nowhere to put big eyes.
   add(['ponytail', 'longPonytail'], crown, () => {
     const cap = solid(
-      new Mesh(closeUp(capGeometry(0.455 * H, 40, 10), capGeometry(0.455 * H, 16, 6)), hair),
+      new Mesh(comb(closeUp(capGeometry(0.455 * H, 40, 10), capGeometry(0.455 * H, 16, 6)), { ...lie('straight', 0.455 * H), ...PULLED_BACK }), hair),
     );
     cap.scale.set(1, 1.02, 1);
     cap.position.y = 0.035 * H;
@@ -350,7 +352,7 @@ export function buildHair(options: HairOptions): HairRig {
   add(['ponytail', 'longPonytail'], crown, () =>
     solid(
       new Mesh(
-        round(0.17 * H).scale(1.3, 0.34, 0.48).translate(0, 0.305 * H, 0.29 * H),
+        comb(round(0.17 * H).scale(1.3, 0.34, 0.48).translate(0, 0.305 * H, 0.29 * H), { ...lie('straight', 0.455 * H), ...PULLED_BACK }),
         hair,
       ),
     ),
@@ -358,14 +360,15 @@ export function buildHair(options: HairOptions): HairRig {
 
   // --- bunches ----------------------------------------------------------------
 
+  const bunch = (ball: BufferGeometry): BufferGeometry => comb(ball, lie('straight', 0.17 * H));
   add(['bunches'], crown, () => {
     const bunches = solid(
       fuseRound(hair, (ball) => [
-        ball(0.17 * H)
+        bunch(ball(0.17 * H))
           .scale(0.9, 1.15, 0.9)
           .translate(-0.42 * H, 0.04 * H, -0.12 * H),
         // A whisker bigger on the right. Nothing in this park is plumb.
-        ball(0.17 * H)
+        bunch(ball(0.17 * H))
           .scale(0.94, 1.2, 0.92)
           .translate(0.42 * H, 0.05 * H, -0.12 * H),
       ]),
@@ -389,7 +392,7 @@ export function buildHair(options: HairOptions): HairRig {
 
   add(['ponytail', 'longPonytail'], fall, () => {
     const gather = solid(
-      fuseRound(hair, (ball) => [ball(0.22).scale(1, 0.82, 0.95).translate(0, 0.15, -0.1)]),
+      fuseRound(hair, (ball) => [comb(ball(0.22), lie('straight', 0.22)).scale(1, 0.82, 0.95).translate(0, 0.15, -0.1)]),
     );
     addOutline(gather, OUTLINE_SMALL);
     return gather;
@@ -401,11 +404,14 @@ export function buildHair(options: HairOptions): HairRig {
 
   add(['ponytail'], fall, () => {
     const shortTail = solid(
-      fuseRound(hair, (ball) => [
-        ball(0.17).scale(0.95, 1, 0.95).translate(0, -0.1, -0.06),
-        ball(0.145).scale(0.95, 1.05, 0.95).translate(0, -0.3, -0.1),
-        ball(0.1).scale(1, 1.1, 1).translate(0, -0.46, -0.14),
-      ]),
+      fuseRound(hair, (ball) =>
+        [
+          ball(0.17).scale(0.95, 1, 0.95).translate(0, -0.1, -0.06),
+          ball(0.145).scale(0.95, 1.05, 0.95).translate(0, -0.3, -0.1),
+          ball(0.1).scale(1, 1.1, 1).translate(0, -0.46, -0.14),
+          // One tail of three pieces: its strands go on from each to the next.
+        ].map((piece) => comb(piece, { ...lie('straight', 0.16), from: [0, 0, -0.04], to: [0, -1, -0.22], along: true })),
+      ),
     );
     addOutline(shortTail, OUTLINE_SMALL);
     return shortTail;
@@ -436,7 +442,7 @@ export function buildHair(options: HairOptions): HairRig {
   add(['bowl'], crown, () => {
     const strand = solid(
       new Mesh(
-        round(0.07 * H)
+        comb(round(0.07 * H), lie('short', 0.07 * H))
           .scale(0.8, 1.5, 0.8)
           .translate(0.3 * H, 0.42 * H, -0.26 * H),
         hairDark,
@@ -491,7 +497,7 @@ export function buildHair(options: HairOptions): HairRig {
         const tilt = SPIKE_STAND * Math.atan2(1, -drop);
         const [x, y, z] = surface(azimuth, height);
         spikes.push(
-          new ConeGeometry(radius, length, 8, 1, true)
+          comb(new ConeGeometry(radius, length, 8, 1, true), { ...lie('straight', radius), to: [0, 1, 0], along: true })
             // Cone geometry is centred on its own height, so this drops the
             // base BELOW the surface and puts the tip at +length: a spike is
             // aimed about its buried base, never about its middle.
@@ -552,8 +558,7 @@ export function buildHair(options: HairOptions): HairRig {
         const halfW = MOHICAN_THICK * H;
         const halfZ = MOHICAN_DEPTH * H;
         blades.push(
-          sphere(1, { sides: 6, rings: 4 })
-            .scale(halfW, length / 2, halfZ)
+          comb(sphere(1, { sides: 6, rings: 4 }).scale(halfW, length / 2, halfZ), { ...lie('short', halfZ), to: [0, 1, 0], along: true })
             // Stand the blade out of its own patch of scalp: half of it is
             // buried, so no blade can float however the shell is retuned.
             .translate(0, length / 2 - MOHICAN_BURY * length, 0)
@@ -635,6 +640,11 @@ export function buildHair(options: HairOptions): HairRig {
 }
 
 // ------------------------------------------------------------------ helpers
+
+/** Hair in locks as wide as the shells' are, hanging from the top of a ball `radius` big: and then what is different about it. */
+const lie = (cut: Lie['cut'], radius: number): Lie => ({ cut, radius, wide: LOCK_WIDE, from: [0, 0, 0], to: [0, -1, 0] });
+/** Both ponytails' cap and fringe: back from her forehead to the tie. */
+const PULLED_BACK = { from: [0, 0, 0], to: [0, 0.2, -1] } as const;
 
 /**
  * Merges pre-transformed geometries into one mesh.
@@ -933,7 +943,7 @@ function tuftGeometry(
   lean: number,
 ): BufferGeometry {
   const [x, y, z] = centre;
-  return round(radius)
+  return comb(round(radius), { ...lie('fluffy', radius), to: [0, 0, 1] })
     .scale(0.85, 0.72, 1.5)
     // A modest cant, not a flick: the tuft is 1.5 radii long, so every extra
     // radian here buys height much faster than it buys character.

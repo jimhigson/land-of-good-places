@@ -633,6 +633,12 @@ export class CharacterStore {
     this.notify();
   }
 
+  /** Gives her another hairstyle: for `?hair=`, before her model is built. */
+  setHairStyle(style: HairStyle): void {
+    this.state.player.hairStyle = style;
+    this.notify();
+  }
+
   setMode(mode: GameMode): void {
     if (this.state.mode === mode) return;
     this.state.mode = mode;
