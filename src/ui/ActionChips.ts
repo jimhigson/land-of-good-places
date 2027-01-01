@@ -187,6 +187,19 @@ export class ActionChips implements GameSystem, ManagedLabel {
    * is the whole container. `game/hud/PlayerHalves.ts` says.
    */
   bounds: Readonly<ChipBounds> | null = null;
+  /**
+   * Another child's chips drawn in the same picture (two players, one picture
+   * of both). A thing has one label, so two rows for the same thing would be
+   * one row: while the other child's are up for the thing these are for,
+   * these say they are for her own press of it, and both are drawn.
+   */
+  beside: ActionChips | null = null;
+  /** The thing the chips are up for now, or null while there are none. */
+  get showing(): string | null {
+    return this.wanted ? this.identity.item : null;
+  }
+  /** Where across her picture the chips' home is while she rides, 0 to 1: the middle, unless two children share one picture of a ride and each has her own side. */
+  home = 0.5;
   /** The top-left corner the menu's buttons keep to themselves, CSS px of the whole container: its right and bottom edges. */
   private readonly menuCorner: Corner = { right: 0, bottom: 0 };
   /** {@link menuCorner} as her own picture has it: what of it reaches into {@link bounds}. */
@@ -264,7 +277,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
       return;
     }
 
-    this.identity.item = zone.id;
+    this.identity.item = this.beside?.showing === zone.id ? `${zone.id}#hers` : zone.id;
     this.sync(actions);
     this.wanted = this.place(zone);
     this.apply();
@@ -434,7 +447,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
       // of pixels off the left of the screen, and "over the item" has stopped
       // meaning anything useful. Home is the bottom middle — clear of the Menu
       // button in the opposite corner, and where a thumb already is.
-      x = width / 2;
+      x = width * this.home;
       y = height - EDGE_MARGIN;
     } else {
       const lift = zone.chipLift ?? Math.min(MAX_LIFT, Math.max(MIN_LIFT, 1.1 + zone.pickRadius * 0.3));

@@ -1,8 +1,8 @@
 import { tintMarker } from '../../art/models/tapMarker';
 import { gameStore } from '../../state';
+import type { ActionChips } from '../../ui/ActionChips';
 import { FindArrows } from '../../ui/FindArrows';
 import { Hud } from '../../ui/Hud';
-import type { ManagedLabel } from '../../ui/LabelManager';
 import { ScreenControls, type ControlsExtent } from '../../ui/ScreenControls';
 import { Transitions } from '../../ui/Transitions';
 import type { Highlights } from '../../world/Highlights';
@@ -16,7 +16,6 @@ import { giveWipe, takeWipe } from '../session/sessionWipe';
 import type { GameViews } from '../views/GameViews';
 import { PlayerPanes } from '../views/PlayerPanes';
 import { ViewOnly } from '../views/viewOnly';
-import type { ViewRect } from '../views/ViewLayout';
 import { addViewScope } from '../views/viewScope';
 import { ViewLabels } from './viewLabels';
 
@@ -36,7 +35,7 @@ export interface HalvesHost {
   /** The whole screen's iris: every pane's waits for what it waits for. */
   readonly transitions: Transitions;
   /** Player one's action chips: the page's, over her own picture and kept inside it (`bounds`). */
-  readonly actionChips: ManagedLabel & { bounds: Readonly<ViewRect> | null };
+  readonly actionChips: ActionChips;
   /** Both children aboard one vehicle are one full-screen picture from outside (`session/RideScreens.ts`): each is in it. */
   readonly rideScreens: { readonly shared: unknown };
 }
@@ -229,6 +228,10 @@ export class PlayerHalves {
       const highlights = i === 0 ? this.host.highlights : session.actions?.highlights;
       if (chips) {
         chips.bounds = own ? this.panes.rect(i) : null;
+        // One picture of both on one ride: each child's chips on her own side of it, as her half would be.
+        chips.home = this.host.rideScreens.shared === null ? 0.5 : (i + 0.5) / this.halves.length;
+        // In one picture a second child's chips for the very thing player one's are up for are drawn as well.
+        if (i > 0) chips.beside = own ? null : this.host.actionChips;
         labels.only(chips, own ? i : 0);
       }
       if (highlights) highlights.view = own ? i : undefined;
