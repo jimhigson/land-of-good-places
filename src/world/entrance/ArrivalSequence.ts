@@ -35,6 +35,7 @@ import {
   CAMERA_VIEW_HEIGHT,
   CAMERA_YAW_DEGREES,
   NPC_RADIUS,
+  PLAYER_RADIUS,
 } from '../../core/constants';
 import { cameraOffset } from '../../core/cameraRig';
 import { createBusDriver, type BusDriver } from './busDriver';
@@ -1198,10 +1199,11 @@ function firstBlockedDistance(
   arc: ArcTable,
   upTo: number,
   physics: Physics,
+  radius = NPC_RADIUS,
 ): number {
   for (let walked = 0; ; walked = Math.min(upTo, walked + ROUTE_PROBE_SPACING)) {
     const point = bezier(route.from, route.corner, route.to, tAtDistance(arc, walked));
-    if (!clearButTheEdge(physics, point.x, point.z, NPC_RADIUS + ROUTE_PROBE_SAG)) return walked;
+    if (!clearButTheEdge(physics, point.x, point.z, radius + ROUTE_PROBE_SAG)) return walked;
     if (walked >= upTo) return Infinity;
   }
 }
@@ -1333,6 +1335,28 @@ function bezier(a: Vector2Like, c: Vector2Like, b: Vector2Like, t: number): { x:
 const SCRATCH = new Vector3();
 const SCRATCH_AHEAD = new Vector3();
 const WAY_POSE = newWayOffPose();
+
+/** When the controls are handed over, on the clock that starts with the doors (`kidClock`). */
+const CONTROL_ON_KID_CLOCK = ARRIVAL_CONTROL_AT - ARRIVAL_TIMELINE.rollingIn;
+
+function writePose(pose: RiderPose, x: number, y: number, z: number, facing: number, walking: boolean, gait: number): RiderPose {
+  pose.x = x;
+  pose.y = y;
+  pose.z = z;
+  pose.facing = facing;
+  pose.walking = walking;
+  pose.gait = gait;
+  pose.live = true;
+  return pose;
+}
+
+/** Puts a player where the arrival has her this frame. Nothing, once she has her controls. */
+function applyPose(player: Player, pose: RiderPose): void {
+  if (!pose.live) return;
+  player.ridePosture = pose.walking ? 'walking' : 'seated';
+  if (pose.walking) player.setScriptedWalk(pose.gait);
+  player.setRidePose(pose.x, pose.y, pose.z, pose.facing);
+}
 /** Half the head start, in metres, that puts a child on the door's side before the one across from her. */
 const DOOR_SIDE_FIRST = 0.25;
 /** How far a child has got up before she no longer leans out of anybody's way. */
@@ -1446,6 +1470,53 @@ interface KidWalk {
   released: boolean;
 }
 
+/**
+ * **How far from player one a second child is put down**, metres: at her side
+ * where the way to it is clear, and behind her on her own way in where it is
+ * not. More than two of them are wide, so neither is stood on the other.
+ */
+export const ARRIVAL_SECOND_APART = 1.6;
+
+/** The least of the walk in a second child is left, seconds, however long her way off the bus is. */
+const SECOND_WALKS_AT_LEAST = 2.5;
+
+/**
+ * **The second child aboard, with two players** (Jim, 1 Jan 2027: *"this
+ * disembark animation should show once for both players"*). She rides in the
+ * seat across the gangway from player one's, gets up in the first of the
+ * children's turns ({@link KID_DELAYS}), so she is through the door behind
+ * player one and ahead of everybody else, and is handed her controls in the
+ * same instant player one is, standing {@link ARRIVAL_SECOND_APART} from her.
+ */
+interface SecondRider {
+  readonly player: Player;
+  /** Her way in from the pavement, and how far along it she walks, metres. */
+  route: WalkRoute;
+  arc: ArcTable;
+  walkTo: number;
+  /** Her way off the bus, once the bus stands where it stops. */
+  wayOff: WayOff | null;
+  /** When she gets up, and how long she is getting off, on the clock that starts with the doors. */
+  readonly leavesAt: number;
+  readonly offSeconds: number;
+  /** Where she is on the bus while she is on her feet on it, in its own frame. */
+  aboard: { readonly x: number; readonly z: number } | null;
+  facing: number;
+  /** As {@link ArrivalSequence.playerPose}: computed once a frame, applied twice. */
+  readonly pose: RiderPose;
+}
+
+/** Where the arrival has a player this frame. */
+interface RiderPose {
+  x: number;
+  y: number;
+  z: number;
+  facing: number;
+  walking: boolean;
+  gait: number;
+  live: boolean;
+}
+
 export interface ArrivalOptions {
   /**
    * A bus that already exists — Stage B's journey handing its own bus over at
@@ -1494,6 +1565,10 @@ export class ArrivalSequence {
   private readonly stopFacing: number;
 
   private player: Player | null = null;
+  /** The second child, with two players. */
+  private second: SecondRider | null = null;
+  /** Two are riding: the seat beside player one is the second child's, not her companion's. See {@link forTwo}. */
+  private two = false;
   private phaseIndex = 0;
   private phaseTime = 0;
   private busAt = entranceBusArriveAt();
@@ -1510,7 +1585,7 @@ export class ArrivalSequence {
    * the very end of `World.update` by {@link reassertPlayerPose}. One
    * computation, two applications — never two computations.
    */
-  private readonly playerPose = { x: 0, y: 0, z: 0, facing: 0, walking: false, gait: 0, live: false };
+  private readonly playerPose: RiderPose = { x: 0, y: 0, z: 0, facing: 0, walking: false, gait: 0, live: false };
 
   constructor(options: ArrivalOptions = {}) {
     this.group.name = 'cat-bus-arrival';
@@ -1676,8 +1751,80 @@ export class ArrivalSequence {
   attachPlayer(player: Player): void {
     this.player = player;
     if (this.doneFlag) return;
-    player.beginRide(this.holder);
+    player.beginRide(this.two ? this.fullBusHolder : this.holder);
     this.poseSeated();
+  }
+
+  /**
+   * **Two children are riding in**: said before {@link attachPlayer}, so that
+   * player one boards a bus whose seat beside her is already somebody's.
+   */
+  forTwo(): void {
+    this.two = true;
+  }
+
+  /**
+   * **The second child**, once `Game` has built her: into the seat across the
+   * gangway from player one's, held as player one is, and given back with her.
+   * Nothing, once the arrival is over: she is put down beside player one as on
+   * any other start.
+   */
+  attachSecond(player: Player): void {
+    if (this.doneFlag || this.handedOver || this.second) return;
+    // Not told in time ({@link forTwo}): player one boards again, onto a full bus.
+    if (!this.two && this.player?.rideHolder === this.holder) this.player.beginRide(this.fullBusHolder);
+    this.two = true;
+    const { passengerSeat, companionSeat } = this.bus;
+    // At player one's own pace: as much longer getting off as her way off is.
+    const hers = wayOffBus(passengerSeat.position.x, passengerSeat.position.z).length;
+    const own = wayOffBus(companionSeat.position.x, companionSeat.position.z).length;
+    const leavesAt = KID_DELAYS[0] ?? SHE_GOES_FIRST;
+    const offSeconds = Math.min(
+      (ARRIVAL_TIMELINE.steppingDown * own) / Math.max(0.001, hers),
+      Math.max(ARRIVAL_TIMELINE.steppingDown, CONTROL_ON_KID_CLOCK - leavesAt - SECOND_WALKS_AT_LEAST),
+    );
+    const way = this.secondWayIn();
+    this.second = {
+      player,
+      ...way,
+      wayOff: null,
+      leavesAt,
+      offSeconds,
+      aboard: null,
+      facing: this.stopFacing,
+      pose: { x: 0, y: 0, z: 0, facing: 0, walking: false, gait: 0, live: false },
+    };
+    player.beginRide(this.fullBusHolder);
+    this.seatSecond();
+    // The children wait a turn: she is first of them through the door.
+    this.scheduleKids();
+  }
+
+  /**
+   * **The second child's way in, and where she stops**: beside player one,
+   * through the gate on the line she takes, where a child fits the whole way
+   * (asked of the finished park, as the other children's are:
+   * {@link planAround}); and otherwise player one's own way in, stopped short
+   * behind her.
+   */
+  private secondWayIn(): Pick<SecondRider, 'route' | 'arc' | 'walkTo'> {
+    const { from, to } = this.playerRoute;
+    const physics = this.physics;
+    for (const side of physics ? [-1, 1] : [-1]) {
+      const route = drawWalkRoute(from, { x: to.x + side * ARRIVAL_SECOND_APART, z: to.z }, 0);
+      const arc = buildArcTable(route.from, route.corner, route.to);
+      if (physics && firstBlockedDistance(route, arc, arc.total, physics, PLAYER_RADIUS) !== Infinity) continue;
+      return { route, arc, walkTo: arc.total };
+    }
+    const arc = buildArcTable(from, this.playerRoute.corner, to);
+    return { route: this.playerRoute, arc, walkTo: Math.max(0, arc.total - ARRIVAL_SECOND_APART) };
+  }
+
+  /** Where the second child is standing when she is given her controls, or null with one player. */
+  get secondStandsAt(): { readonly x: number; readonly z: number } | null {
+    const second = this.second;
+    if (!second) return null;
+    return bezier(second.route.from, second.route.corner, second.route.to, tAtDistance(second.arc, second.walkTo));
   }
 
   /**
@@ -1691,6 +1838,18 @@ export class ArrivalSequence {
     // (`CatBusHandle.companionSeat`), while she sits; walking in through the
     // gate it is back in her line behind her.
     companion: { beside: (seat) => this.companionSeatPose(seat) },
+  };
+
+  /**
+   * What holds each of two children riding in together. The seat beside player
+   * one is the second child's, so every seat is somebody's and their pets ride
+   * in their backpacks (`CompanionRide`). Letting either go ends the arrival
+   * for both: neither is left on the bus.
+   */
+  private readonly fullBusHolder: RideHolder = {
+    holding: 'the cat bus',
+    letGo: () => this.finish(),
+    companion: 'in her backpack',
   };
 
   /**
@@ -1809,12 +1968,27 @@ export class ArrivalSequence {
       if (!walk || !slot) continue;
       walk.seat = slot.seat;
       walk.aisleSeconds = slot.distance / NPC_WALK_SPEED;
-      // Never so soon that a shorter way brings her to the door on the heels of the one before.
-      const before = this.kidWalks[index - 1];
-      const doorIsClear = before ? before.leavesAt + before.aisleSeconds + KID_DOORWAY_GAP : 0;
-      walk.leavesAt = Math.max(KID_DELAYS[index] ?? 0, doorIsClear - walk.aisleSeconds);
     }
+    this.scheduleKids();
     this.seatKids();
+  }
+
+  /**
+   * When each child gets up. With a second player aboard the first turn is
+   * hers, and every child's is the one after: there is a turn more than there
+   * are children ({@link KID_DELAYS}), and the bus already waits it out.
+   */
+  private scheduleKids(): void {
+    const second = this.second;
+    const turn = second ? 1 : 0;
+    let doorIsClear = second ? second.leavesAt + second.offSeconds + KID_DOORWAY_GAP : 0;
+    for (let index = 0; index < this.kidWalks.length; index += 1) {
+      const walk = this.kidWalks[index];
+      if (!walk || !walk.seat) continue;
+      // Never so soon that a shorter way brings her to the door on the heels of the one before.
+      walk.leavesAt = Math.max(KID_DELAYS[index + turn] ?? 0, doorIsClear - walk.aisleSeconds);
+      doorIsClear = walk.leavesAt + walk.aisleSeconds + KID_DOORWAY_GAP;
+    }
   }
 
   get phase(): ArrivalPhase {
@@ -1823,6 +1997,15 @@ export class ArrivalSequence {
 
   get finished(): boolean {
     return this.doneFlag;
+  }
+
+  /**
+   * Whether the arrival still has the children: from the first frame until
+   * they are handed their controls inside the gate. The bus goes on unloading
+   * and pulls away after that ({@link finished}), with them already playing.
+   */
+  get holdsPlayers(): boolean {
+    return !this.handedOver && !this.doneFlag;
   }
 
   /**
@@ -1969,9 +2152,11 @@ export class ArrivalSequence {
     // onward — not on the phase's. That is what stops them moving in a line.
     if (this.phaseIndex >= DOORS_OPEN_PHASE) {
       this.kidClock += dt;
+      this.advanceSecond(dt);
       for (let index = 0; index < this.kids.length; index += 1) this.advanceKid(index, dt);
       this.pushApart(dt);
     } else {
+      this.seatSecond();
       this.seatKids();
     }
 
@@ -1986,11 +2171,9 @@ export class ArrivalSequence {
 
   /** See {@link playerPose} — re-applies, never recomputes. */
   reassertPlayerPose(): void {
-    const player = this.player;
-    if (!player || !this.playerPose.live || this.doneFlag) return;
-    player.ridePosture = this.playerPose.walking ? 'walking' : 'seated';
-    if (this.playerPose.walking) player.setScriptedWalk(this.playerPose.gait);
-    player.setRidePose(this.playerPose.x, this.playerPose.y, this.playerPose.z, this.playerPose.facing);
+    if (this.doneFlag) return;
+    if (this.player) applyPose(this.player, this.playerPose);
+    if (this.second) applyPose(this.second.player, this.second.pose);
   }
 
   // --- the phases ---------------------------------------------------------
@@ -2109,6 +2292,7 @@ export class ArrivalSequence {
     this.handOver();
     // Her pose is no longer ours to write — she is driving.
     this.playerPose.live = false;
+    if (this.second) this.second.pose.live = false;
 
     const waitFraction = clamp01(BUS_WAITS_FOR_THE_REST / Math.max(0.001, ARRIVAL_TIMELINE.departing));
     if (t < waitFraction) {
@@ -2170,15 +2354,51 @@ export class ArrivalSequence {
     walking: boolean,
     gait: number,
   ): void {
-    const pose = this.playerPose;
-    pose.x = x;
-    pose.y = y;
-    pose.z = z;
-    pose.facing = facing;
-    pose.walking = walking;
-    pose.gait = gait;
-    pose.live = true;
-    this.reassertPlayerPose();
+    const player = this.player;
+    if (player) applyPose(player, writePose(this.playerPose, x, y, z, facing, walking, gait));
+  }
+
+  /** Sits the second child in her seat, wherever the bus currently is. */
+  private seatSecond(): void {
+    const second = this.second;
+    if (!second) return;
+    const seat = this.bus.companionSeat.getWorldPosition(SCRATCH);
+    applyPose(second.player, writePose(second.pose, seat.x, seat.y, seat.z, this.stopFacing, false, 0));
+  }
+
+  /**
+   * The second child's frame, on the children's clock: in her seat until her
+   * turn, off the bus by the way player one took, then in through the gate to
+   * her own spot, there by the time the controls are handed over.
+   */
+  private advanceSecond(dt: number): void {
+    const second = this.second;
+    if (!second || this.handedOver) return;
+    const moving = this.kidClock - second.leavesAt;
+    if (moving <= 0) {
+      this.seatSecond();
+      return;
+    }
+    if (moving < second.offSeconds) {
+      const way = (second.wayOff ??= this.wayFrom(this.bus.companionSeat, second.route.from));
+      const at = way.length * smoothstep(0, 1, moving / second.offSeconds);
+      const facing = this.standOnWayOff(way, at);
+      second.aboard = at < way.stepAt ? { x: WAY_POSE.at.x, z: WAY_POSE.at.z } : null;
+      second.facing = turnTowards(second.facing, facing, TURN_RATE * 2 * dt);
+      applyPose(second.player, writePose(second.pose, SCRATCH.x, SCRATCH.y, SCRATCH.z, second.facing, true, 2.2));
+      return;
+    }
+    second.aboard = null;
+    const walkSeconds = Math.max(0.001, CONTROL_ON_KID_CLOCK - second.leavesAt - second.offSeconds);
+    const eased = smoothstep(0, 1, clamp01((moving - second.offSeconds) / walkSeconds));
+    const { from, corner, to } = second.route;
+    const here = bezier(from, corner, to, tAtDistance(second.arc, eased * second.walkTo));
+    const ahead = bezier(from, corner, to, tAtDistance(second.arc, Math.min(1, eased + 0.06) * second.walkTo));
+    const dx = ahead.x - here.x;
+    const dz = ahead.z - here.z;
+    const speed = Math.hypot(dx, dz) / 0.06 / walkSeconds;
+    if (dx !== 0 || dz !== 0) second.facing = turnTowards(second.facing, Math.atan2(dx, dz), TURN_RATE * dt);
+    applyPose(second.player, writePose(second.pose, here.x, terrainHeight(here.x, here.z), here.z, second.facing, true, Math.min(3.2, speed)));
   }
 
   /**
@@ -2297,6 +2517,7 @@ export class ArrivalSequence {
   /** Everybody on their feet on the bus now, in its own frame. */
   private *passing(but = -1): Generator<{ readonly x: number; readonly z: number }> {
     if (this.playerAboard) yield this.playerAboard;
+    if (this.second?.aboard) yield this.second.aboard;
     for (let index = 0; index < this.kidWalks.length; index += 1) {
       const walk = this.kidWalks[index]!;
       const moving = this.kidClock - walk.leavesAt;
@@ -2426,14 +2647,25 @@ export class ArrivalSequence {
     if (this.handedOver) return;
     this.handedOver = true;
     markArrived();
-    const player = this.player;
-    if (!player) return;
-    player.endRide({
+    this.player?.endRide({
       x: ENTRANCE_PLAYER_X,
       y: terrainHeight(ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z),
       z: ENTRANCE_PLAYER_Z,
       facing: this.playerFacing,
     });
+    // The second child in the same instant, on her own spot, wherever on the
+    // way to it she was: player one is already standing, so the put-down rule
+    // keeps the two of them apart whatever else has happened.
+    const second = this.second;
+    const stands = this.secondStandsAt;
+    if (!second || !stands) return;
+    second.pose.live = false;
+    // As far from player one as planned: where the put-down rule moved her
+    // (a lamp stands on her spot on some seeds), her own spot moves with her.
+    const one = this.player?.position;
+    const x = stands.x + (one ? one.x - ENTRANCE_PLAYER_X : 0);
+    const z = stands.z + (one ? one.z - ENTRANCE_PLAYER_Z : 0);
+    second.player.endRide({ x, y: terrainHeight(x, z), z, facing: this.playerFacing });
   }
 
   private finish(): void {

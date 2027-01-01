@@ -2001,6 +2001,8 @@ export class World implements GameSystem {
     this.labels.add(player.label);
     player.putDownSpace = this.putDownSpace;
     player.groundSampler = (x, z, y) => this.fountain.groundLevel(x, z, this.building.walkersGround(x, z, y));
+    // Aboard the cat bus with player one, if one is bringing them in.
+    this.entrance.arrival?.attachSecond(player);
   }
 
   /**

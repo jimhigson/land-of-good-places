@@ -1,3 +1,4 @@
+import { playerBadge, setPointerBadge } from '../pointer/cursors';
 import type { SaveSlot } from '../../state/slots';
 import type { CharacterCreationChoice } from '../../state/store';
 import type { SlotEntry } from '../../ui/SlotPicker';
@@ -37,13 +38,11 @@ export interface TwoCharactersHost {
 }
 
 /**
- * What the mouse pointer says on these screens. `mp/w2-cursors` draws the
- * pointers and has `setPointerBadge(words | null)`: when that branch and this
- * one are joined, this is the one place to hand it over
- * (`const pointerBadge: PointerBadge = setPointerBadge`).
+ * What the mouse pointer says on these screens: the drawn pointers carry the
+ * tag of the player the mouse is (`game/pointer/cursors.ts`). The mouse is
+ * only ever player one's.
  */
-type PointerBadge = (words: string | null) => void;
-const pointerBadge: PointerBadge | undefined = undefined;
+const pointerBadge = (words: string | null): void => setPointerBadge(words === null ? null : playerBadge(0));
 
 export function chooseTwoCharacters(host: TwoCharactersHost): void {
   const seats = openSeats(host.setup);
@@ -59,7 +58,7 @@ export function chooseTwoCharacters(host: TwoCharactersHost): void {
     else host.resume(one.slot);
   };
   new TwoPlayerPicker(host.container, host.slots, host.lastPlayed, host.setup, seats, {
-    ...(pointerBadge ? { pointerBadge } : {}),
+    pointerBadge,
     onBack: () => {
       seats.close();
       host.back();

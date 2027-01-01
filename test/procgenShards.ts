@@ -137,6 +137,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/renderView.test.ts',
     'test/multiplayer/playerSessions.test.ts',
     'test/multiplayer/deviceSplit.test.ts',
+    'test/multiplayer/busArrival.test.ts',
     'test/lazy/lazyRooms.test.ts',
     // The castle's door on a real `Building` over the checked-in park: ~4 s.
     'test/lazy/castleDoor.test.ts',

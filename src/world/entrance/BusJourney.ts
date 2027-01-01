@@ -836,7 +836,8 @@ export class BusJourney {
   private panReach = 1;
   private readonly sunrise: RideSunrise;
 
-  constructor(rider: JourneyRider) {
+  /** `second`, with two players: the second child, in the seat across the gangway from player one's. */
+  constructor(rider: JourneyRider, second?: JourneyRider) {
     this.scene.name = 'cat-bus-journey';
     // `near` at 0.2 rather than 0.5 because this camera also goes *inside* the
     // bus, where 0.5 m clips away the nearest row of children entirely.
@@ -867,7 +868,7 @@ export class BusJourney {
     this.driver = createBusDriver();
     this.bus.driverSeat.add(this.driver.root);
 
-    this.seatRiders(rider);
+    this.seatRiders(rider, second);
     // `place` first: `aimTheInsideCamera` converts the seated children's heads
     // out of world space through the bus's own matrix, so the bus has to be
     // somewhere before it can be asked where its passengers' faces are.
@@ -1132,7 +1133,7 @@ export class BusJourney {
    * where `NpcSystem` writes a world coordinate; these are one-off models that
    * belong to nobody else, so they can simply ride along for free.
    */
-  private seatRiders(player: JourneyRider): void {
+  private seatRiders(player: JourneyRider, second?: JourneyRider): void {
     const rng = createRandom(20260807);
     // Hers is the seat nearest the door, so she is the one you see best — and
     // so it is the same seat the arrival will put her in on the other side of
@@ -1143,8 +1144,12 @@ export class BusJourney {
     for (let index = 0; index < CAT_BUS_SEAT_COUNT; index += 1) {
       const seat = seats[index];
       if (!seat) continue;
-      const isPlayer = seat === playerSeat;
-      const look: JourneyRider = isPlayer ? player : rollLook(rng, index);
+      // The second child's is the one beside it, where the arrival seats her too.
+      const isSecond = second !== undefined && seat === this.bus.companionSeat;
+      const isPlayer = seat === playerSeat || isSecond;
+      // Rolled all the same for the seat a second child takes, so the other children are who they always are.
+      const rolled = seat === playerSeat ? player : rollLook(rng, index);
+      const look: JourneyRider = isSecond ? second : rolled;
       const kid = createKid({
         skin: look.skin,
         hair: look.hair,
