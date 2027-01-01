@@ -280,7 +280,7 @@ export class ClawMachine {
   }
 
   /**
-   * **Her dissolve, for a warm-up** (`Game.warmPasses`): her model and her
+   * **Her dissolve, for a warm-up** (`game/render/warmPasses.ts`): her model and her
    * pets', with every material swapped for the fade's clone while `during`
    * runs. Their programs are compiled behind the cover into the room, under
    * its lights, so the close-up's first fade links nothing on a frame she can

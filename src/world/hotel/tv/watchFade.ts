@@ -91,7 +91,7 @@ export class WatchFade {
     }
   }
 
-  /** The dissolve's programs, for a warm-up under the cover into the hotel (`Game.warmPasses`). */
+  /** The dissolve's programs, for a warm-up under the cover into the hotel (`game/render/warmPasses.ts`). */
   variant(): WarmVariant {
     return {
       name: 'hotel-tv-watch-fade',

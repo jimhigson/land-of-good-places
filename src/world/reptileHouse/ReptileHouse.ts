@@ -508,7 +508,7 @@ export class ReptileHouse implements GameSystem {
     this.babyCloseup.attach(this.player, group);
   }
 
-  /** Her dissolve, for the cover's warm-up into the hall (`Game.warmPasses`); only in here, under its lights. */
+  /** Her dissolve, for the cover's warm-up into the hall (`game/render/warmPasses.ts`); only in here, under its lights. */
   herFadeVariant(): WarmVariant | null {
     return this.inside ? this.babyCloseup.herFadeVariant() : null;
   }
