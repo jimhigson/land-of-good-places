@@ -188,6 +188,12 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   bigger or smaller in player 2's view - these should not be real-world
   models but view-dependent labels, so both can show them at their own
   size".
+- Jim, 1 Jan, a bug: "we also only get shadows near player 1 - this is
+  wrong, it should be near whichever player we are rendering for at the
+  time, or really, near the camera's visible area, not dependent on the
+  player at all". So the sun's shadow box is fitted to what each view's
+  camera sees, per view, never to a player's position. `mp/s1-views` owns
+  `DayNight.fitShadowsTo`; check its result against this and follow up.
 - [ ] In flight, one workflow: a seam commit (`mp/s1-seam`), then
   `mp/s1-views` (each half draws and lights its own child's space),
   `mp/s1-doors` then `mp/s1-doors-big` (doors open for the second child),
