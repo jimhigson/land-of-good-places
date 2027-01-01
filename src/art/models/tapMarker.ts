@@ -75,6 +75,9 @@ const BEAM_FOOT_ALPHA = 0.55;
 const STAR_HEIGHT = 2.5;
 const STAR_SIZE = 0.62;
 
+/** How much of the marker's own strength its ring and middle have as a preview of a click. */
+const PREVIEW_FAINT = 0.5;
+
 export class TapMarker {
   readonly root = new Group();
   /** Total height in metres — the beam's — as the asset contract asks. */
@@ -94,9 +97,19 @@ export class TapMarker {
   private strength = 0;
   private spin = 0;
   private running = false;
+  /** See the constructor. */
+  private readonly preview: boolean;
 
-  constructor() {
-    this.root.name = 'tap-marker';
+  /**
+   * `preview`: **where a click would send her, before she clicks** (Jim,
+   * 1 Jan 2027: *"pre-highlight the spot they will walk to under the cursor
+   * on click"*). The same ring on the ground, fainter, and nothing standing
+   * on it: no beam, no star and no sweets, which say "she is going here" and
+   * would be a lighthouse swinging about under a moving mouse.
+   */
+  constructor(preview = false) {
+    this.preview = preview;
+    this.root.name = preview ? 'tap-marker-preview' : 'tap-marker';
     this.root.visible = false;
     // Drawn after the world so it is never lost inside the grass it sits on.
     this.root.renderOrder = 4;
@@ -127,12 +140,15 @@ export class TapMarker {
     this.star.position.y = STAR_HEIGHT;
 
     this.root.add(this.ring, this.disc, this.beam, this.star);
+    this.beam.visible = !preview;
+    this.star.visible = !preview;
 
     // Three little sweets orbiting the ring. Cheap, and they turn a flat target
     // reticle into something that belongs in a sweet-shop park.
     const dotGeometry = new SphereGeometry(0.075, 10, 5);
     for (let i = 0; i < 3; i += 1) {
       const dot = decal(new Mesh(dotGeometry, this.dotMaterial));
+      dot.visible = !preview;
       dot.scale.set(1, 0.8, 1);
       this.dots.push(dot);
       this.root.add(dot);
@@ -235,8 +251,9 @@ export class TapMarker {
   }
 
   private applyStrength(): void {
-    this.ringMaterial.opacity = this.strength * 0.95;
-    this.discMaterial.opacity = this.strength * 0.6;
+    const faint = this.preview ? PREVIEW_FAINT : 1;
+    this.ringMaterial.opacity = this.strength * 0.95 * faint;
+    this.discMaterial.opacity = this.strength * 0.6 * faint;
     this.beamMaterial.opacity = this.strength;
     this.starMaterial.opacity = this.strength;
     this.dotMaterial.opacity = this.strength;

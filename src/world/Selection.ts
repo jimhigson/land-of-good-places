@@ -346,17 +346,54 @@ export class Selection implements GameSystem {
    * nothing, which is the caller's: a place to walk to.
    */
   handleClick(ndcX: number, ndcY: number): boolean {
-    if (this.deps.blocked()) return false;
+    return this.click(this.zoneClicked(ndcX, ndcY));
+  }
+
+  /**
+   * **What a click of the mouse at this place would be on**, or null: the
+   * hover's own pick ({@link pointedAt}), asked now, of a thing with something
+   * to do. Changes nothing. With {@link click}, the two halves of
+   * {@link handleClick}, for whoever has to say what a click would do before
+   * it is made (`game/pointer/clickIntent.ts`).
+   */
+  zoneClicked(ndcX: number, ndcY: number): InteractZone | null {
+    if (this.deps.blocked()) return null;
     this.ndc.set(ndcX, ndcY);
     const zone = this.pointedAt(this.deps.zones());
+    return zone && this.primaryOf(zone) ? zone : null;
+  }
+
+  /** The mouse was clicked on `zone`, or on nothing: {@link handleClick}'s doing. */
+  click(zone: InteractZone | null): boolean {
+    if (this.deps.blocked()) return false;
     if (!this.deps.choosing?.()) this.dropSticky();
     if (!zone) return false;
     return this.use(zone);
   }
 
+  /**
+   * **What the mouse is over this frame**, or null: {@link zoneClicked}'s
+   * answer for where the mouse is, from the one pick a frame the hover makes.
+   * Null too while the mouse is not pointing ({@link pointerIdle}).
+   */
+  get hoveredZone(): InteractZone | null {
+    const zone = this.hovered;
+    return zone && this.primaryOf(zone) ? zone : null;
+  }
+
+  /** The mouse is off the park, or lying where it was left while she uses something else: it points at nothing. */
+  get pointerIdle(): boolean {
+    return this.pointing !== 'park' || this.pointerRests;
+  }
+
+  /** What a click on `zone` does: its first chip's action, or null for a thing with nothing to do. */
+  primaryOf(zone: InteractZone): ZoneAction | null {
+    return primaryOf(actionsOnShow(zone.actions?.() ?? [])) ?? null;
+  }
+
   /** What `zone`'s first chip does, done, and at a stall it is the one that is lit. False if it has none. */
   use(zone: InteractZone): boolean {
-    const action = primaryOf(actionsOnShow(zone.actions?.() ?? []));
+    const action = this.primaryOf(zone);
     if (!action) return false;
     this.pending = null;
     if (this.deps.choosing?.()) this.choose(zone);
@@ -385,11 +422,20 @@ export class Selection implements GameSystem {
    */
   handleTap(ndcX: number, ndcY: number): boolean {
     if (this.deps.blocked()) return false;
+    return this.tap(this.zoneTapped(ndcX, ndcY));
+  }
 
+  /** What a finger's tap at this place would land on, or null. Changes nothing. */
+  zoneTapped(ndcX: number, ndcY: number): InteractZone | null {
+    if (this.deps.blocked()) return null;
     this.ndc.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.ndc, this.camera.camera);
-    const zone = this.pickRay(this.raycaster.ray);
+    return this.pickRay(this.raycaster.ray);
+  }
 
+  /** A finger tapped `zone`, or nothing: {@link handleTap}'s doing. */
+  tap(zone: InteractZone | null): boolean {
+    if (this.deps.blocked()) return false;
     if (!zone) {
       // A tap on open ground is also "never mind that": it puts the selection
       // away, so the chips do not hang about over something she has walked off.
