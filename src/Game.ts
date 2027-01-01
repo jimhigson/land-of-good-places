@@ -1,4 +1,4 @@
-import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
+import { Fog, PerspectiveCamera, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { ShirtShot } from './world/shirtShot';
 import { OverlayPause } from './core/overlayPause';
 import { openDrawShirt } from './drawShirt/openDrawShirt';
@@ -116,7 +116,12 @@ import type { PerfProbe } from './core/perfProbe';
 import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold } from './core/viewWarmup';
 import { ParkRender } from './game/render/ParkRender';
-import { GameViews } from './game/views/GameViews';
+import { GameViews, viewsAsked } from './game/views/GameViews';
+import { newClickIntent, performClick, resolveClick, type ClickDeps } from './game/pointer/clickIntent';
+import { installCursors, MouseCursor } from './game/pointer/cursors';
+import { HoverIntent } from './game/pointer/HoverIntent';
+import { parkClickDeps } from './game/pointer/parkClicks';
+import { pointerViews } from './game/pointer/pointerViews';
 import type { RenderHost } from './game/render/RenderHost';
 import { aloft } from './game/render/viewNotes';
 import { ShaderWarmup } from './boot/shaderWarmup';
@@ -431,6 +436,11 @@ export class Game {
   readonly routes = new RouteScheduler();
   readonly tapNavigator: TapNavigator;
   readonly pointer: PointerControls;
+  /** What a press on the park does, and what it would do (`game/pointer/clickIntent.ts`). */
+  private readonly clicks: ClickDeps;
+  private readonly clicked = newClickIntent();
+  /** The mouse's cursor and the spot a click would walk her to. */
+  readonly hoverIntent: HoverIntent;
   readonly screenControls: ScreenControls;
   readonly miniGames: MiniGameHost;
   readonly shopping: Shopping;
@@ -910,86 +920,24 @@ export class Game {
       return pet ? pet.root.position : null;
     };
 
+    this.clicks = parkClickDeps({
+      world: this.world,
+      player: this.player,
+      camera: this.camera,
+      input: this.input,
+      parade: this.parade,
+      tapNavigator: this.tapNavigator,
+      treeClimbing: () => this.treeClimbing,
+      selection: () => this.selection,
+      tvWatch: () => this.tvWatch,
+      view: () => this.view,
+      ownView: () => this.ownView !== null,
+      ignored: () => this.pressesIgnored(),
+    });
     this.pointer = new PointerControls(canvas, {
-      onTap: (point) => {
-        // A nap ends on her own say-so now, not a timer (issue #279's
-        // follow-up, Jim 24 Aug 2026: *"make them stay in the bed until the
-        // player gets them out … tapping anywhere, clicking anywhere … wakes
-        // them"*). Checked first, the same way the tree's "tap anywhere means
-        // come down" already is below: whatever else the tap might have hit —
-        // a prop to select, a pet to call over, a spot to walk to — is not
-        // what she asked for while she is asleep, so none of it runs.
-        // `Hotel.wakeNap` is a no-op when nobody is actually napping, so this
-        // costs nothing the rest of the time.
-        if (this.world.hotel.isNapping) {
-          this.world.hotel.wakeNap();
-          return;
-        }
-        // A baby snake's close-up: a tap anywhere skips it.
-        if (this.world.reptileHouse.babyCloseup.active) {
-          this.world.reptileHouse.babyCloseup.skip();
-          return;
-        }
-        // Up a tree, a tap anywhere means "come down" — it is not a place to
-        // walk to, and the character cannot walk while riding the climb
-        // anyway (see `Player.riding`).
-        if (this.treeClimbing.playerClimbing) {
-          this.treeClimbing.requestDescend();
-          return;
-        }
-        // On the tortoise, likewise: a tap anywhere means "hop off" (Jim,
-        // 2 October 2026 — jumping or trying to walk anywhere gets her off).
-        if (this.world.reptileHouse.playerOnTortoise) {
-          this.world.reptileHouse.dismountTortoise();
-          return;
-        }
-        // On a story cushion in the Library, the same (#718): a tap anywhere
-        // gets her up — the nap's rule, and the 'Get up' chip says it too.
-        if (this.world.library.playerIsSeated) {
-          this.world.library.standUp();
-          return;
-        }
-        // On the telly sofa, a tap is for the remote in her hand: on one of
-        // its buttons, it presses it; anywhere else it does nothing — its red
-        // button, a step or a hop gets her up, and a tap on the picture should
-        // not throw her off the sofa.
-        if (this.tvWatch) {
-          this.tvWatch.tap(point.ndcX, point.ndcY);
-          return;
-        }
-        // Floating down under a parachute, a tap on the park is where to
-        // steer for — a phone's way of steering, as the stick and the keys are.
-        if (this.world.balloon?.parachuting) {
-          this.parachuteTap.set(point.ndcX, point.ndcY);
-          this.parachuteRay.setFromCamera(this.parachuteTap, this.view);
-          if (this.tapNavigator.pick(this.parachuteRay.ray, this.parachuteAim)) this.world.balloon.steerParachuteTo(this.parachuteAim.x, this.parachuteAim.z);
-          return;
-        }
-        // A click of a mouse does what the mouse is on: she has seen it lit and named.
-        if (point.mouse && this.selection.handleClick(point.ndcX, point.ndcY)) {
-          this.input.takePointerPress();
-          return;
-        }
-        if (this.parade.handleTap(point)) {
-          if (!this.ownView) this.input.takePointerPress(); // a ride's view shows none of these
-          return;
-        }
-        // GAME_DESIGN.md's SELECTION RULE, step 1: a tap that lands on a thing
-        // *selects* it and goes no further. Selection is free — it costs no
-        // walk — and that is exactly what makes a distant thing take two taps
-        // and stops a child doing anything by accident. A tap that hits nothing
-        // falls through to the walk, unchanged since the day it was written.
-        if (!point.mouse && this.selection.handleTap(point.ndcX, point.ndcY)) {
-          this.tapNavigator.aimAt(point); // and where to fly to, if she does
-          if (!this.ownView) this.input.takePointerPress(); // a ride's view shows none of these
-          return;
-        }
-        // A tap on the slide on the castle's roof walks her up its steps to it:
-        // the chute itself runs out past the battlement, where no tap can land.
-        const slideTop = this.world.building.slideTopTapped(point.ndcX, point.ndcY, this.camera.camera);
-        if (slideTop) this.tapNavigator.navigateTo(slideTop.x, slideTop.y, slideTop.z);
-        else this.tapNavigator.handleTap(point);
-      },
+      // What a press does is `game/pointer/clickIntent.ts`'s to say and to do:
+      // the cursor asks it the same question beforehand (`HoverIntent`).
+      onTap: (point) => performClick(this.clicks, point, resolveClick(this.clicks, point, false, this.clicked)),
       // Pinching is the touch equivalent of the +/- keys, expressed in the same
       // units, so it lands in the camera's existing clamped zoom target.
       //
@@ -1067,9 +1015,13 @@ export class Game {
       // about cannot cost more than one ray a frame. `selection` is built
       // further down; the closure only runs once play has started.
       onHover: (point, onto) => {
-        if (point && !mouseLook.looking) this.selection.setCursor(point.ndcX, point.ndcY);
+        // Over another player's picture (past the edge of her own) she points at nothing of hers.
+        const hers = point !== null && Math.abs(point.ndcX) <= 1 && Math.abs(point.ndcY) <= 1;
+        if (hers && !mouseLook.looking) this.selection.setCursor(point.ndcX, point.ndcY);
         else if (this.actionChips.holds(onto)) this.selection.holdCursor();
         else this.selection.clearCursor();
+        // The cursor that says what a click there would do, and the spot she would walk to.
+        this.hoverIntent.hover(mouseLook.looking ? null : point);
         // And the telly remote's buttons, sat watching: they light up under it.
         this.tvWatch?.hover(point);
       },
@@ -1080,7 +1032,9 @@ export class Game {
       // `parkMap` is built further down; the closure only runs once play has
       // started.
       // While the mouse looks round, it points at nothing.
-      ignores: (target) => mouseLook.looking || this.parkMap.holds(target) || this.invites.active || this.selfie !== null,
+      ignores: (target) => this.parkMap.holds(target) || this.pressesIgnored(),
+      // `?views=2`: the mouse is measured in her own picture, and lies outside it over the other.
+      ...(viewsAsked() === 2 ? pointerViews(canvas, () => this.views.layout) : {}),
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts
@@ -1450,6 +1404,16 @@ export class Game {
       hides: ({ origin, direction }, reach, thing) => this.world.physics.hides(origin, direction, reach, thing),
     });
     this.addSystem(this.selection);
+    // After the selection, whose pick of this frame it reads.
+    this.hoverIntent = new HoverIntent({
+      clicks: this.clicks,
+      cursor: new MouseCursor(canvas),
+      idle: () => this.selection.pointerIdle,
+      steering: () => this.input.manualMoveActive,
+    });
+    this.engine.scene.add(this.hoverIntent.group);
+    this.addSystem(this.hoverIntent);
+    installCursors(canvas.id);
 
     // GitHub issue #122: **a single E press routes to the zone the selection
     // currently shows.** Registered immediately after `Selection` so the pick it
@@ -3011,6 +2975,11 @@ export class Game {
    * there, and the "Get off" chip is the only way off. Nothing else becomes
    * selectable by it — a zone has to say `selectableWhileRiding` for that.
    */
+  /** The park is given no presses at all: the mouse is looking round, an invite is up, a photo is being taken. */
+  private pressesIgnored(): boolean {
+    return mouseLook.looking || this.invites.active || this.selfie !== null;
+  }
+
   private selectionBlocked(): boolean {
     return (
       // The owl is showing her the book she recommends (`bookGlance.ts`): mid-script, so her chip would
@@ -4742,10 +4711,6 @@ export class Game {
 
   /** The balloon's camera move under way: `'in'`, her getting in; `'out'`, getting out ({@link advanceBalloonShot}). */
   private balloonShot: 'in' | 'out' | null = null;
-  /** A tap while she floats down under a parachute, turned into the ground point she steers for. */
-  private readonly parachuteTap = new Vector2();
-  private readonly parachuteRay = new Raycaster();
-  private readonly parachuteAim = new Vector3();
   private readonly balloonGlide = new RideGlide();
   /** Seconds into the move home out of her eyes. */
   private balloonOutFor = 0;

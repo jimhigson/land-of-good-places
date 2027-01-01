@@ -862,6 +862,11 @@ export class TapNavigator implements GameSystem {
     this.markerSeconds = 0;
   }
 
+  /** Can a tap on the park move her at all: she is not on a ride, and the game is not walking her somewhere. */
+  get takesTaps(): boolean {
+    return !this.player.riding && !this.handsOff;
+  }
+
   /** True while the character is walking somewhere it was told to, or about to ({@link navigateNear}). */
   get isNavigating(): boolean {
     return this.active || this.near !== null;
