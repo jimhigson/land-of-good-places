@@ -2077,8 +2077,8 @@ export const SUITE_WALL_HEIGHT = 3.0;
  * (`Game.openWardrobe`, `ui/DressUpScene.ts`); "All done!" leaves her there, to
  * walk out.
  *
- * **Her room is the suite's middle bedroom** — the one "Next day" wakes her in
- * (`HotelInterior.wakeTomorrowBehindTheIris`, {@link MIDDLE_BEDROOM_INDEX}).
+ * **Her room is the suite's middle bedroom** ({@link MIDDLE_BEDROOM_INDEX}):
+ * the widest of the three, and the one with floor for most of her pets' beds.
  * The wardrobe stands at the east end of its north wall, its back to the wall
  * and **open to the south**: the camera looks north-west, so a south-facing
  * opening is one it looks straight into, and the doors swung open either side

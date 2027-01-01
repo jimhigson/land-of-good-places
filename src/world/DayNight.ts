@@ -534,11 +534,12 @@ export class DayNight implements GameSystem {
   }
 
   /**
-   * **Tomorrow morning** — the "Next day" button's clock, and the one owner of
-   * what that means: the day count goes up by one, and the time is
-   * `DAY_START_TIME`, the morning a brand-new game begins on. Always the *next*
-   * day, whatever the hour now: a child who presses "Next day" at breakfast
-   * time wakes up on tomorrow's, not on today's again.
+   * **Tomorrow morning** — the one owner of what that means: the day count
+   * goes up by one, and the time is `DAY_START_TIME`, the morning a brand-new
+   * game begins on. Always the *next* day, whatever the hour now: asked at
+   * breakfast time it is tomorrow's morning, not today's again. No child can
+   * ask for it; `Game.whileRainbowFloss` (the `/castle?rainbow=` developer
+   * link) steps the days on with it.
    *
    * Written straight into the store as well as here, so a save taken on the
    * very next frame already has the new day in it.

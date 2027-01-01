@@ -80,7 +80,9 @@ export class Hud {
     // walking into the wardrobe in her hotel bedroom (`Game.openWardrobe`).
 
     // There is no "Next day" pill any more either. Jim, 21 Dec 2026: *"let's
-    // also remove the 'next day' icon from the main menu"*.
+    // also remove the 'next day' icon from the main menu"*; and on 1 Jan 2027
+    // the rest of it went, *"We can remove next day entirely if it is not
+    // possible to reach now"*: nothing in the game skips to tomorrow morning.
 
     this.menu.append(this.moneyPill);
     top.append(this.menu);

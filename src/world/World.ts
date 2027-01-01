@@ -1359,9 +1359,9 @@ export class World implements GameSystem {
     // 4.7 ms frame on the M4 Pro (`docs/perf/undrawn-indoors/`).
     //
     // Two things are not the park's to stop. Wading writes her own speed and
-    // mood (`Fountain.wade`), and is asked wherever she is, so a teleport out
-    // of the water ("Next day", from the fountain) cannot leave her wading in
-    // her suite. And the crowd lives where it lives (`NpcSystem.crowdLiveAt`):
+    // mood (`Fountain.wade`), and is asked wherever she is, so being taken out
+    // of the water any way but on foot cannot leave her wading through a room
+    // indoors. And the crowd lives where it lives (`NpcSystem.crowdLiveAt`):
     // the castle's mall as well as the garden, so the train its children ride
     // and wait for keeps the crowd's hours, not the park's.
     //
@@ -1821,29 +1821,6 @@ export class World implements GameSystem {
       ...bushes.map(({ x, z, radius }) => new Sphere(new Vector3(x, terrainHeight(x, z), z), radius * 1.4)),
       ...foliageOccluders.map(({ x, z, centreY, radius }) => new Sphere(new Vector3(x, centreY, z), radius)),
     ];
-  }
-
-  /**
-   * **"Next day"** — the ☰ menu's way out of anywhere: tomorrow morning, waking
-   * up in her own bed in her suite. The going there and the waking are the
-   * hotel's (`Hotel.wakeTomorrowInSuite`, the one owner); this hands it the two
-   * things only the world can do, behind its iris — the clock (`DayNight`'s
-   * `advanceToNextMorning`) and every other building letting go of being where
-   * she is (`releasePlayer`), so nothing of where she was is left switched on.
-   *
-   * Whatever had her must have let her go first (`Player.letGo`); returns false,
-   * and does nothing, if anything still does, or a change of space is running.
-   */
-  nextDay(): boolean {
-    return this.hotel.wakeTomorrowInSuite(() => {
-      this.dayNight.advanceToNextMorning();
-      this.building.releasePlayer();
-      this.reptileHouse.releasePlayer();
-      this.library.releasePlayer();
-      this.arcade.releasePlayer();
-      this.planetarium.releasePlayer();
-      this.penguinHouse.releasePlayer();
-    });
   }
 
   /**

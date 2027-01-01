@@ -453,8 +453,8 @@ const _restVertex = /* @__PURE__ */ new Vector3();
  * Required by {@link Player.beginRide}, for the reason {@link RideExit} is
  * required by {@link Player.endRide}: a ride that can take a child must be able
  * to say how she gets off, and say it to anybody who asks, not only to its own
- * finish line. The "Next day" button asks — from a ride, a seat, a nap, a
- * cinematic — and so does `check:exits`, which enters and leaves every one.
+ * finish line. `check:exits` asks — of a ride, a seat, a nap, a cinematic —
+ * entering and leaving every one; nothing a child can press does.
  */
 export interface RideHolder {
   /** What has her, in a few words, for a failure message: "the train", "a breakfast chair". */
@@ -1688,8 +1688,9 @@ export class Player implements GameSystem {
   }
 
   /**
-   * **Give her back from whatever has her, now** — the "Next day" button's
-   * first step, and `check:exits`' way off every ride. Asks the holder to let
+   * **Give her back from whatever has her, now** — `check:exits`' way off
+   * every ride, and the other checks' and tests' way to start from her own two
+   * feet; the game itself never calls it. Asks the holder to let
    * go through its own exit; a holder that leaves her riding is a bug, said out
    * loud, and she is put down where she is through {@link endRide}'s own rule
    * rather than left a statue.

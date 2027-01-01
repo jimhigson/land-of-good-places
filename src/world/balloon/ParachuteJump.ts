@@ -498,7 +498,7 @@ export class ParachuteJump {
     this.lying += (lies - this.lying) * (1 - Math.exp(-(lies ? LIES_DOWN_IN : 2 * LIES_DOWN_IN) * dt));
   }
 
-  /** Let go (`Player.letGo`: "Next day", a check): down at once on the nearest spot that will do, her line with her. */
+  /** Let go (`Player.letGo`: a check's way off): down at once on the nearest spot that will do, her line with her. */
   landNow(): void {
     if (this.stage === 'done') return;
     const spot = nearestLanding(this.ask, this.ground.x, this.ground.z, SEARCH_REACH * 2) ?? this.ground;

@@ -2357,11 +2357,13 @@ export class Building implements GameSystem {
   }
 
   /**
-   * **She has been taken somewhere else, behind an iris somebody else is
-   * running** — the "Next day" button, from inside the castle. The castle stops
-   * being where she is: its interior hidden, `inside` false, exactly as walking
-   * out would leave it. It does not teleport her or touch the play bounds; the
-   * space she was taken to owns both. A no-op if she was not in here.
+   * **She has been taken somewhere else, by something that is not the castle's
+   * own door.** The castle stops being where she is: its interior hidden,
+   * `inside` false, exactly as walking out would leave it. It does not teleport
+   * her or touch the play bounds; the space she was taken to owns both. A no-op
+   * if she was not in here. The checks move her between spaces this way
+   * (`check:exits`' `releaseEverywhere`, `check:castle-floors`); nothing in the
+   * game does.
    */
   releasePlayer(): void {
     if (!this.inside) return;

@@ -417,8 +417,8 @@ export class Library implements GameSystem {
   private seatedOn: LibraryPlayerSeat | null = null;
   /**
    * Whoever sits on a story cushion is held by this (`Player.beginRide` takes
-   * a `RideHolder`), and let go by getting up — the "Next day" button's way
-   * off, and `check:exits`'. **A seat, not a ride** (Jim, 19 Oct 2026: her pets
+   * a `RideHolder`), and let go by getting up — `Player.letGo`'s way off,
+   * which is `check:exits`'. **A seat, not a ride** (Jim, 19 Oct 2026: her pets
    * ride along only on a ride): her line stays out at her heels, as at the
    * hotel's breakfast chairs and the castle's banquet.
    */
@@ -1431,10 +1431,11 @@ export class Library implements GameSystem {
   }
 
   /**
-   * **She has been taken somewhere else, behind an iris somebody else is
-   * running** — the "Next day" button, from the reading room. The room stops
-   * being where she is, as walking out would leave it; no teleport and no play
-   * bounds, which the space she was taken to owns.
+   * **She has been taken somewhere else, by something that is not this room's
+   * own door.** The room stops being where she is, as walking out would leave
+   * it; no teleport and no play bounds, which the space she was taken to owns.
+   * The checks move her between spaces this way (`check:exits`'
+   * `releaseEverywhere`, `check:tap-spacing`); nothing in the game does.
    */
   releasePlayer(): void {
     if (!this.inside) return;

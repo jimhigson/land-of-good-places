@@ -322,7 +322,7 @@ export class Planetarium implements GameSystem {
     return planetariumStandSpots().map((spot) => ({ x: PLANETARIUM_ORIGIN_X + spot.x, z: PLANETARIUM_ORIGIN_Z + spot.z }));
   }
 
-  /** Taken somewhere else behind another's iris ("Next day"). */
+  /** Taken somewhere else, not by this room's own door: `check:exits`' move between spaces (its `releaseEverywhere`); nothing in the game does it. */
   releasePlayer(): void {
     if (!this.inside) return;
     this.inside = false;

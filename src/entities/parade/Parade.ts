@@ -706,9 +706,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * of the bed"*: every one of those is what two bodies for one animal looks
    * like from the sofa.
    *
-   * `asleep` puts it straight to sleep in it — `ParadeMember.goToBed`'s own
-   * last phase, for the "Next day" morning.
-   *
    * Returns `false`, and starts nothing, when this uid is not a live member of
    * the line right now — on her shelf, carried in her hands, or a bed built before
    * she owned a matching companion at all. That bed simply stays empty
@@ -721,10 +718,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * narrower, disagreeing copy of it, and was: it silently refused every
    * fresh save's own starter companion, RiPika, who is catalogued `'toy'`.
    */
-  sendPetToBed(uid: string, bed: PetBedSpot, asleep = false): boolean {
+  sendPetToBed(uid: string, bed: PetBedSpot): boolean {
     const member = this.members.find((candidate) => candidate.uid === uid);
     if (!member) return false;
-    member.goToBed(bed, asleep);
+    member.goToBed(bed);
     return true;
   }
 
@@ -1580,7 +1577,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     // and the trail a metre long, after a nap, a ride, a teleport. The trail
     // answers every such place with its oldest crumb, so every companion that
     // far back aimed at the one point and they jammed there, shoving each
-    // other off it (#891: "Next day" in the suite, Keeb-Kerb 7.7 m behind
+    // other off it (#891: up from her bed in the suite, Keeb-Kerb 7.7 m behind
     // her). The line goes on past its end instead, toward where each one
     // stands: it waits its own spacing back from the end (no more than
     // `LINE_END_WAIT`), and comes on as she walks the line out.
@@ -1814,8 +1811,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     // **Its place is past the end of the line formed up behind her** — a
     // cramped spot, a run a metre long: into her backpack, to pop out at its
     // place once she has walked it out, rather than put down round her with
-    // every other such companion (#891: by her bed on a Next day morning,
-    // seven of them walled her in and then jammed each other).
+    // every other such companion (#891: by her bed as she got up, seven of
+    // them walled her in and then jammed each other).
     if (member.offset > this.trail.length) member.waitForItsPlace();
   }
 
