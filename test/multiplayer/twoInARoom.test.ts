@@ -171,7 +171,7 @@ beforeAll(async () => {
     };
   };
 
-  const { arcade, penguinHouse } = world;
+  const { arcade, penguinHouse, planetarium } = world;
   buildings = [
     {
       name: 'the arcade',
@@ -197,12 +197,25 @@ beforeAll(async () => {
       offline: fetching(interiors.PENGUIN_ROOM),
       unfurnish: forget(penguinHouse, 'hall'),
     },
+    {
+      name: 'the planetarium',
+      root: () => planetarium.roomRoot,
+      bands: () => planetarium.doorBands() as [PortalBand, PortalBand],
+      update: (context) => planetarium.update(context),
+      playerIsInside: () => planetarium.playerIsInside,
+      isInside: (player) => planetarium.isInside(player),
+      leaveNow: (then, player) => planetarium.leaveNow(then, player),
+      releasePlayer: () => planetarium.releasePlayer(),
+      offline: fetching(interiors.PLANETARIUM_ROOM),
+      unfurnish: forget(planetarium, 'room'),
+    },
   ];
 
   // Player one as each building is told of her; player two as the park tells
   // them all (`World.attachVisitor`), with hands of her own.
   arcade.attachPlayer(one);
   penguinHouse.attachPlayer(one);
+  planetarium.attachPlayer(one);
   // Not aboard the cat bus: what is asked here is the doors, of a child on her own feet.
   const { arrival } = world.entrance;
   if (arrival) arrival.attachSecond = () => {};
@@ -212,7 +225,7 @@ beforeAll(async () => {
 
 describe('two children and a building\'s doors', () => {
   it('has every converted building on the list, each with a way in and a way out', () => {
-    expect(buildings.map((doors) => doors.name)).toEqual(['the arcade', 'the Penguin House']);
+    expect(buildings.map((doors) => doors.name)).toEqual(['the arcade', 'the Penguin House', 'the planetarium']);
     for (const doors of buildings) expect(doors.bands().length, doors.name).toBe(2);
   });
 
