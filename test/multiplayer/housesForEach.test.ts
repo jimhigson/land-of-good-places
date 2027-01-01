@@ -275,3 +275,58 @@ describe('the planetarium, for either child', () => {
     world.releaseVisitor(two);
   });
 });
+
+describe('the arcade\'s claw machine: first come, first served', () => {
+  const frames = (count: number): void => {
+    for (let i = 0; i < count; i += 1) world.arcade.update(context());
+  };
+
+  beforeAll(async () => {
+    const layout = await import('../../src/world/arcade/layout');
+    await world.arcade.furnish();
+    const { ARCADE_ORIGIN_X, ARCADE_ORIGIN_Z, ARCADE_FLOOR_Y, ARCADE_CLAW_STAND } = layout;
+    putIn(two, ARCADE_ORIGIN_X + ARCADE_CLAW_STAND.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + ARCADE_CLAW_STAND.z);
+    frames(2);
+  }, 60_000);
+
+  it('a second child alone in the arcade plays it with her own controls, and player one is told it is taken', () => {
+    expect(world.arcade.isInside(two), 'control: she is in the arcade').toBe(true);
+    expect(world.arcade.playerIsInside, 'control: player one is not').toBe(false);
+    // Seen red with `interactZones` asking `playerIsInside`: "expected false to be true".
+    expect(press('arcade:claw-machine', second)).toBe(true);
+    const claw = world.arcade.clawMachine!;
+    expect(claw.isPlaying).toBe(true);
+    // Seen red with `start` holding player one: "expected false to be true".
+    expect(two.riding, 'she is at the controls').toBe(true);
+    expect(one.riding, 'player one is not').toBe(false);
+    // Player one walks in and up to it.
+    world.arcade.requestEnter();
+    frames(2);
+    expect(world.arcade.playerIsInside, 'control: player one is in').toBe(true);
+    // Seen red without the taken chip: "expected undefined to be true".
+    expect(actionsOf('arcade:claw-machine-drop', first)[0]?.taken, 'it is taken').toBe(true);
+    expect(press('arcade:claw-machine-drop', first)).toBe(false);
+    expect(actionsOf('arcade:claw-machine-drop', second)[0]?.label, 'she has the Drop chip').toBe('Drop!');
+    // Her stick moves the claw, and not player one's (the frame's input is at rest).
+    const before = { x: claw.game.clawX, z: claw.game.clawZ };
+    herButtons.moveX = 1;
+    frames(30);
+    herButtons.moveX = 0;
+    // Seen red with `steer` reading the frame's input: "expected 0 to be greater than 0.01".
+    expect(Math.hypot(claw.game.clawX - before.x, claw.game.clawZ - before.z), 'the claw has moved').toBeGreaterThan(0.01);
+    // Her way-out key stops it, and then it is player one's.
+    herButtons.cancel = true;
+    frames(1);
+    herButtons.cancel = false;
+    frames(2);
+    expect(claw.isPlaying).toBe(false);
+    expect(two.riding).toBe(false);
+    expect(press('arcade:claw-machine', first), 'player one can play now').toBe(true);
+    expect(one.riding).toBe(true);
+    expect(actionsOf('arcade:claw-machine-drop', second)[0]?.taken, 'and now it is taken for her').toBe(true);
+    claw.stop();
+    expect(one.riding).toBe(false);
+    world.arcade.releasePlayer();
+    world.releaseVisitor(two);
+  });
+});

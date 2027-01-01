@@ -28,6 +28,8 @@ export class ClawHud {
   private pressed: number | null = null;
   private shown = false;
   private said = '';
+  /** Where it was first put: the page's root, player one's. */
+  private readonly home: HTMLElement;
 
   constructor(uiRoot: HTMLElement) {
     this.touch = document.createElement('div');
@@ -51,6 +53,7 @@ export class ClawHud {
     this.touch.addEventListener('pointercancel', lift);
     // A drag on the picture must not scroll or zoom the page underneath.
     this.touch.addEventListener('wheel', (event) => event.preventDefault(), { passive: false });
+    this.home = uiRoot;
     uiRoot.prepend(this.touch);
 
     this.wrap = document.createElement('div');
@@ -78,6 +81,14 @@ export class ClawHud {
   }
 
   /** Where her finger (or the mouse) points the claw: normalised device coordinates. */
+  /** Into `pane`, the half of the child who is playing, or back to the page's root with null. */
+  moveTo(pane: HTMLElement | null): void {
+    const to = pane ?? this.home;
+    if (this.touch.parentElement === to) return;
+    to.prepend(this.touch);
+    to.append(this.wrap);
+  }
+
   onPoint(handler: (ndcX: number, ndcY: number) => void): void {
     this.pointing = handler;
   }
