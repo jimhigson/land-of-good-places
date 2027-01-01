@@ -72,7 +72,7 @@ const UNUSED = '#e01b24';
 const ON_GRASS = '#c800a1';
 const NEW = '#ff9d00';
 
-const NAMES: Readonly<Record<string, string>> = {
+export const NAMES: Readonly<Record<string, string>> = {
   gate: 'Gate', fountain: 'Fountain', building: 'Castle', hotel: 'Hotel', reptileHouse: 'Reptile House', library: 'Library', arcade: 'Arcade', planetarium: 'Planetarium',
   penguinHouse: 'Penguin House', ballPit: 'Ball pit', ferrisWheel: 'Ferris wheel', dodgems: 'Dodgems', waterFight: 'Water fight', fastCoaster: 'Rollercoaster', logFlume: 'Log Flume',
   'stall.spookyHouse': 'Spooky House', 'stall.facePaint': 'Face paint', 'stall.keychain': 'Keychains', 'stall.keebHouse': 'Keeb-Kerb', 'stall.chips': 'Chips', 'station-0': 'Station 1', 'station-1': 'Station 2',

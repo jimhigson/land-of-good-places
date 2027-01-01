@@ -53,7 +53,7 @@ export interface Place {
 const GIVES_WAY = /^(tree|bush|lamp post|fairy light pole|wooden garden wall|wooden wall post|stone garden wall.*)$/;
 const givesWay = (what: string): boolean => GIVES_WAY.test(what);
 
-const far = (a: Spot, b: Spot): number => Math.hypot(a[0] - b[0], a[1] - b[1]); // flat-ok: a map of the park, as the street lattice is
+export const far = (a: Spot, b: Spot): number => Math.hypot(a[0] - b[0], a[1] - b[1]); // flat-ok: a map of the park, as the street lattice is
 
 /** Places nearer each other than this are one place to walk to: a ride's gate and its own counter. */
 const ONE_PLACE = 6;
@@ -154,10 +154,10 @@ export function lineOf(route: RouteDefinition): Spot[] {
   }
   return line;
 }
-const lengthOf = (line: readonly Spot[]): number => line.reduce((sum, p, i) => sum + (i ? far(line[i - 1]!, p) : 0), 0);
+export const lengthOf = (line: readonly Spot[]): number => line.reduce((sum, p, i) => sum + (i ? far(line[i - 1]!, p) : 0), 0);
 
 /** The nearest point of any of these lines, and how far it is. */
-function nearestOn(lines: readonly (readonly Spot[])[], p: Spot): { at: Spot; off: number } {
+export function nearestOn(lines: readonly (readonly Spot[])[], p: Spot): { at: Spot; off: number } {
   let best = { at: p, off: Infinity };
   for (const line of lines) {
     for (let i = 1; i < line.length; i += 1) {
@@ -173,7 +173,7 @@ function nearestOn(lines: readonly (readonly Spot[])[], p: Spot): { at: Spot; of
 }
 
 /** Cut every drawn route where another joins, leaves or crosses it, and count the walks along each piece. */
-function stretchesOf(edges: readonly PathEdge[], held: ReadonlySet<PathEdge>, paths: readonly Traced[]): Stretch[] {
+export function stretchesOf(edges: readonly PathEdge[], held: ReadonlySet<PathEdge>, paths: readonly Traced[], apart = false): Stretch[] {
   const drawn = edges.filter((edge) => edge.paved);
   // Every walk, a point every quarter metre, in cells.
   const cells = new Map<string, { x: number; z: number; walk: number }[]>();
@@ -209,6 +209,16 @@ function stretchesOf(edges: readonly PathEdge[], held: ReadonlySet<PathEdge>, pa
     const cuts = [0];
     for (let i = 1; i < line.length; i += 1) if (company[i] !== company[i - 1]) cuts.push(i);
     cuts.push(line.length - 1);
+    if (apart) {
+      // …and where the walks along it stop or start, for three metres or more.
+      const idle = line.map((p) => walksAt(p, ALONG(edge.route.width)) === 0);
+      for (let i = 1, from = 0; i <= idle.length; i += 1) {
+        if (i < idle.length && idle[i] === idle[from]) continue;
+        if (idle[from] && lengthOf(line.slice(from, i)) >= 3) cuts.push(from, Math.min(line.length - 1, i));
+        from = i;
+      }
+      cuts.sort((p, q) => p - q);
+    }
     for (let c = 1; c < cuts.length; c += 1) {
       const [from, to] = [cuts[c - 1]!, cuts[c]!];
       if (to <= from) continue;
@@ -268,7 +278,7 @@ export function census(view: WalkView, places: readonly Place[], held: ReadonlyS
  * route's own corners, and an end that was cut is taken to the middle line of
  * the path it now ends on.
  */
-function cutRoute(edge: PathEdge, keep: readonly Stretch[], lines: (route: RouteDefinition) => readonly (readonly Spot[])[]): PathEdge[] {
+export function cutRoute(edge: PathEdge, keep: readonly Stretch[], lines: (route: RouteDefinition) => readonly (readonly Spot[])[]): PathEdge[] {
   const line = lineOf(edge.route);
   const along: number[] = [];
   let at = 0;
@@ -413,7 +423,7 @@ function linesWalked(grass: readonly GrassStretch[], m: number): Line[] {
 }
 
 /** The same line with every point that is not a corner out. */
-function straightened(line: readonly Spot[], slack: number): Spot[] {
+export function straightened(line: readonly Spot[], slack: number): Spot[] {
   if (line.length < 3) return [...line];
   const [a, b] = [line[0]!, line[line.length - 1]!];
   let worst = { i: 0, off: 0 };
@@ -494,7 +504,7 @@ function spokes(p: Spot): Spot[][] {
     .sort((a, b) => far(p, a[0]!) - far(p, b[0]!));
 }
 /** Inside an attraction that is open to walk through: no place for a path. */
-const insideOne = (x: number, z: number): boolean => [...PARK_LAYOUT.entries.values()].some((e) => Math.hypot(x - e.x, z - e.z) < e.boundingRadius / 2);
+export const insideOne = (x: number, z: number): boolean => [...PARK_LAYOUT.entries.values()].some((e) => Math.hypot(x - e.x, z - e.z) < e.boundingRadius / 2);
 /** Every leg long enough to read as a street is on a line of the street grid. */
 const onTheGrid = (points: readonly Spot[]): boolean =>
   points.every((p, i) => {
