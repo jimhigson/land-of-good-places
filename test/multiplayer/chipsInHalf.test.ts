@@ -29,7 +29,7 @@ function rig(bounds: { x: number; y: number; width: number; height: number } | n
   camera.updateMatrixWorld();
   camera.updateProjectionMatrix();
   const zone = { id: 'thing', label: 'Thing', x: 0, y: 0, z: 0, chipY: 0, pickRadius: 1, standX: 0, standZ: 0 } as unknown as InteractZone;
-  const actions: ZoneAction[] = [{ id: 'go', label: 'Invite to join' }];
+  const actions: ZoneAction[] = [{ id: 'go', label: 'Invite to join', run: () => undefined }];
   const selection = { selected: zone as InteractZone | null, actions, inReach: false, commit: () => undefined };
   const host = document.createElement('div');
   // Nobody to keep clear of: the row's place is the thing's and the edges' alone.
