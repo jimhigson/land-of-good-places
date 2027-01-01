@@ -20,7 +20,7 @@ import type { ResidentSpec } from '../../entities/npc';
 import { placedEntry } from '../parkLayout';
 import type { InteractZone } from '../interact';
 import type { Actor, ParkPlayers } from '../players';
-import { DOOR_HALF, hotelDoorBands, roomFor, type HotelRoom } from './layout';
+import { BREAKFAST, DOOR_HALF, hotelDoorBands, LOBBY, roomFor, SUITE, type HotelRoom } from './layout';
 import { bandContains, bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { HotelLift } from './HotelLift';
 import type { Shot } from './cinematic';
@@ -160,6 +160,14 @@ export class Hotel implements GameSystem, VisitorHost {
   // A door that failed to open because the interior could not be fetched waits until she steps away: each child's own, `Visitor.doorRefused`.
   /** A save restored her in a hotel room before the interior was here: she is taken in through the door on the first frame. */
   private restorePending = false;
+
+  /**
+   * **A link took player one into this room**, and the other child comes too:
+   * where, and for how many more seconds she is still looked for (a link is
+   * followed at boot, before a second child may have been put in the park).
+   */
+  private linkedTo: HotelRoom | null = null;
+  private linkedFor = 0;
 
   /** The tower's front doors, out in the park. The lobby's pair is the interior's. */
   private outerDoors: SlidingDoorsHandle | null = null;
@@ -746,7 +754,35 @@ export class Hotel implements GameSystem, VisitorHost {
   requestEnterLobby(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterLobby());
+    this.bringTheOthers(LOBBY);
     return true;
+  }
+
+  /**
+   * **A link is for everybody playing**: the child who is not player one is
+   * brought into the same room, by its door or its lift, through her own
+   * iris. Links are a developer's, typed with `players=2` to look at a room
+   * as two: without this she was left out in the park at the gate.
+   */
+  private bringTheOthers(room: HotelRoom): void {
+    this.linkedTo = room;
+    this.linkedFor = 6;
+  }
+
+  private followTheLink(dt: number): void {
+    const room = this.linkedTo;
+    if (!room) return;
+    this.linkedFor -= dt;
+    const visitors = this.occupancy.all;
+    // Once player one is in: the room exists, and beside her is somewhere.
+    if (this.inside) {
+      for (let i = 1; i < visitors.length; i += 1) {
+        const visitor = visitors[i]!;
+        if (visitor.inside || visitor.player.riding || visitor.spaces.isChanging) continue;
+        this.changeIn((interior) => interior.enterBeside(visitor, room), undefined, 'iris', visitor);
+      }
+    }
+    if (this.linkedFor <= 0) this.linkedTo = null;
   }
 
   /** The `/hotel-bathroom` family of deep links — see `HotelInterior.enterBathroomOf`. */
@@ -754,6 +790,7 @@ export class Hotel implements GameSystem, VisitorHost {
     if (!this.canEnter()) return false;
     if (this.interior && !this.interior.hasBathroom(room)) return false;
     this.changeIn((interior) => interior.enterBathroomOf(room));
+    this.bringTheOthers(room ?? BREAKFAST);
     return true;
   }
 
@@ -761,6 +798,7 @@ export class Hotel implements GameSystem, VisitorHost {
   requestEnterBreakfast(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterBreakfastRoom());
+    this.bringTheOthers(BREAKFAST);
     return true;
   }
 
@@ -768,6 +806,7 @@ export class Hotel implements GameSystem, VisitorHost {
   requestEnterCafe(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterCafe());
+    this.bringTheOthers(LOBBY);
     return true;
   }
 
@@ -775,6 +814,7 @@ export class Hotel implements GameSystem, VisitorHost {
   requestEnterSuite(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterSuite());
+    this.bringTheOthers(SUITE);
     return true;
   }
 
@@ -794,6 +834,7 @@ export class Hotel implements GameSystem, VisitorHost {
       interior.enterDressing();
       this.wardrobeSeam?.();
     });
+    this.bringTheOthers(SUITE);
     return true;
   }
 
@@ -801,6 +842,7 @@ export class Hotel implements GameSystem, VisitorHost {
   requestEnterTv(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterTv());
+    this.bringTheOthers(SUITE);
     return true;
   }
 
@@ -808,6 +850,7 @@ export class Hotel implements GameSystem, VisitorHost {
   requestEnterPetWardrobe(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterPetWardrobeFront());
+    this.bringTheOthers(SUITE);
     return true;
   }
 
@@ -815,6 +858,7 @@ export class Hotel implements GameSystem, VisitorHost {
   requestEnterWardrobe(): boolean {
     if (!this.canEnter()) return false;
     this.changeIn((interior) => interior.enterWardrobeFront());
+    this.bringTheOthers(SUITE);
     return true;
   }
 
@@ -897,6 +941,7 @@ export class Hotel implements GameSystem, VisitorHost {
       if (this.doorLineFor <= 0) this.doorBubble.setText(null);
     }
     this.interior?.update(context);
+    if (this.linkedTo) this.followTheLink(dt);
 
     const player = this.player;
     if (!player) return;

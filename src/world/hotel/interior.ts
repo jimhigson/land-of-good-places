@@ -2961,6 +2961,26 @@ export class HotelInterior {
   }
 
   /**
+   * **A link's midpoint for the child who is not player one**: into `room`
+   * where its door or its lift would set her down (`openArea`, a room's
+   * first point), a step to one side if the floor there is clear, so the two
+   * do not arrive in one spot.
+   */
+  enterBeside(visitor: Visitor, room: HotelRoom): void {
+    const landing = this.openArea(room)[0] ?? { x: room.originX, z: room.originZ };
+    let { x, z } = landing;
+    for (const [dx, dz] of [[1.4, 0], [-1.4, 0], [0, 1.4], [0, -1.4]] as const) {
+      if (!this.physics.standsClear(STANDING_BODY, landing.x + dx, STAND_LIFT, landing.z + dz, { people: false })) continue;
+      x = landing.x + dx;
+      z = landing.z + dz;
+      break;
+    }
+    visitor.inside = true;
+    this.hotelRoot.visible = true;
+    visitor.player.teleportTo(x, 0, z, Math.PI);
+  }
+
+  /**
    * The `/hotel-bathroom` deep link's landing, mirroring {@link enterLobby}:
    * binds play bounds to the floor room and stands her at the nook's own
    * "Use" spot, facing the pan — derived from `bathroom`'s own fields
