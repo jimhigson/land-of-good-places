@@ -93,7 +93,7 @@ All of it exists only with two players. With one: no `Together`, no line,
 `/spawn?pos=0,0&seed=5&players=2&p2=keyboard&perf=1`, player two walked off
 with a held key and back:
 
-- 1280x720: joined at the start, zoom 1; zoom 0.99 at 24 m, 0.56 at 45 m;
+- 1280x720: joined at the start, zoom 1, zooming out as she went;
   split at 57 m at zoom 0.43; split finished 0.4 s later, each at zoom 1;
   walking back, joining at 49 m, one picture 0.4 s later at zoom 0.51;
   zoom 1 again when near. Player one's wheel two notches out: zoom 0.68,
