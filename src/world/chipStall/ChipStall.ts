@@ -257,7 +257,8 @@ export class ChipStall implements GameSystem {
   /** `/chips`. */
   requestOpen(): boolean {
     if (!this.player || this.player.riding) return false;
-    this.open();
+    // Player one by name, so its cross goes in her own part of the screen.
+    this.open(this.players?.any ? this.players.first : undefined);
     return true;
   }
 

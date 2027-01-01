@@ -177,7 +177,8 @@ export class Shopping implements GameSystem {
       // One child at a time at a counter: first come, first served (`StallView.serves`).
       if (stall.view.isOpen) return;
       playOpenChime();
-      stall.view.open(by);
+      // Player one by name where nobody is (a link): its cross goes in her own part of the screen.
+      stall.view.open(by ?? (this.world.players.any ? this.world.players.first : undefined));
       return;
     }
     // Every stand in the game — the castle's and the Reptile House's — so a
@@ -219,6 +220,7 @@ export class Shopping implements GameSystem {
       const { player } = all[i]!;
       hers.carried.update(context.dt, context.elapsed);
       hers.carried.setVisible(!player.eating.active && !player.snowArm.taken);
+      hers.screens?.afterWalk();
     }
   }
 

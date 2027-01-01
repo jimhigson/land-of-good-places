@@ -60,10 +60,18 @@ export class OwnScreens {
     this.look(dt);
   }
 
+  /**
+   * Once she has walked this frame (which sizes her name afresh): she knows
+   * who she is, and her name is in the way of what she is choosing.
+   */
+  afterWalk(): void {
+    if (this.stallWas) this.session.player.label.withhold();
+  }
+
   /** Her camera, her line and her chips, for a stall she is looking into. */
   private look(dt: number): void {
     const { session } = this;
-    const { camera, player, parade, input } = session;
+    const { camera, parade, input } = session;
     const stall = stallViewOf(this.world, this.actor);
     const was = this.stallWas;
     if (stall && !was) this.zoomBefore = camera.targetZoom;
@@ -84,8 +92,6 @@ export class OwnScreens {
     if (!stall) return;
     // None of her line between the camera and a counter it is that close to.
     if (stall.looks) parade.group.visible = false;
-    // She knows who she is, and her name is in the way of what she is choosing.
-    player.label.withhold();
     if (stall.looks) {
       const focus = stall.drive(camera, dt, input.keyboardInUse ? 'keys' : input.lastDevice === 'gamepad' ? 'pad' : null);
       if (focus) camera.setFocusOverride(focus);

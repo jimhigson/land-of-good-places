@@ -539,7 +539,8 @@ export class KeychainShop implements GameSystem {
    */
   requestOpen(): boolean {
     if (!this.player || this.player.riding) return false;
-    this.beginView();
+    // Player one by name, so its cross goes in her own part of the screen.
+    this.beginView(this.players?.any ? this.players.first : undefined);
     return true;
   }
 
