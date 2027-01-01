@@ -125,8 +125,9 @@ export class Garden {
     physics.solidPart([surface, kerb, stones], underfoot, 'mesh', 'ground');
   }
 
-  update(at: Vector3): void {
-    this.near?.update(at);
+  /** `metre`: how many of the page's pixels one covers where she is. */
+  update(at: Vector3, metre: number): void {
+    this.near?.update(at, metre);
   }
 }
 

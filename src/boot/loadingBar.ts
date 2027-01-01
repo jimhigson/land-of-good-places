@@ -40,6 +40,8 @@ const endOf = (step: LoadingStep): number => NAMES.slice(0, NAMES.indexOf(step) 
 const DUE = 0.85;
 /** The bar goes on moving for this many times as long. */
 const PATIENCE = 16;
+/** Milliseconds for which the bar goes on as it was going, when it is told something new. */
+const HANDS_OVER_MS = 250;
 /** Milliseconds between two looks at what a step has counted. */
 const COUNT_EVERY = 200;
 
@@ -62,6 +64,9 @@ const bar = (): HTMLElement | null => document.querySelector('#boot-splash .boot
  */
 function filled(fill: HTMLElement): number {
   if (course) return course(performance.now());
+  // The page's own style moves it until now: brought up to this moment first, which is later than the last frame's.
+  const late = performance.now() - Number(document.timeline.currentTime ?? performance.now());
+  for (const first of fill.getAnimations()) first.currentTime = Number(first.currentTime ?? 0) + Math.max(0, late);
   const width = fill.getBoundingClientRect().width;
   const track = fill.parentElement?.getBoundingClientRect();
   return width > 0 && track ? Math.max(0, Math.min(1, (fill.getBoundingClientRect().right - track.left) / width)) : 0;
@@ -85,18 +90,30 @@ function drift(from: number, to: number, due: number): void {
   if (!fill) return;
   const pace = Math.max(due, 50);
   const at = (times: number): number => from + (to - from) * (times <= 1 ? DUE * times : 1 - (1 - DUE) / times);
-  const stops = [0, 1, 1.5, 2, 3, 5, 8, PATIENCE];
-  const frames = stops.map((times) => ({ offset: times / PATIENCE, transform: placed(at(times)) }));
+  const start = performance.now();
+  const was = course;
+  const wasAt = (ms: number): number => Math.min(to, Math.max(from, was?.(start + ms) ?? from));
+  // It goes on as it was for a moment: a page that is busy draws this late, and the one before is drawn until then.
+  const places = [{ ms: 0, full: from }, { ms: HANDS_OVER_MS, full: Math.max(wasAt(HANDS_OVER_MS), at(HANDS_OVER_MS / pace)) }];
+  for (const times of [1, 1.5, 2, 3, 5, 8, PATIENCE]) {
+    const last = places.at(-1)!;
+    if (times * pace > last.ms) places.push({ ms: times * pace, full: Math.max(last.full, at(times)) });
+  }
+  const long = places.at(-1)!.ms;
   const before = animation;
   rest(fill, from);
-  animation = fill.animate(frames, { duration: PATIENCE * pace, fill: 'forwards' });
+  animation = fill.animate(
+    places.map(({ ms, full }) => ({ offset: ms / long, transform: placed(full) })),
+    { duration: long, fill: 'forwards' },
+  );
+  // By the clock, not from when it is first drawn.
+  animation.startTime = start;
   before?.cancel();
-  const start = performance.now();
   course = (now) => {
-    const times = Math.min(PATIENCE, Math.max(0, (now - start) / pace));
-    const next = Math.max(1, stops.findIndex((stop) => stop >= times));
-    const [a, b] = [stops[next - 1]!, stops[next]!];
-    return at(a) + ((at(b) - at(a)) * (times - a)) / (b - a);
+    const ms = Math.min(long, Math.max(0, now - start));
+    const next = Math.max(1, places.findIndex((place) => place.ms >= ms));
+    const [a, b] = [places[next - 1]!, places[next]!];
+    return a.full + ((b.full - a.full) * (ms - a.ms)) / (b.ms - a.ms);
   };
 }
 

@@ -1,10 +1,12 @@
-import { Group, type Object3D, type Skeleton, type SkinnedMesh } from 'three';
+import { Group, type Mesh, type Object3D, type Skeleton, type SkinnedMesh } from 'three';
 import { PALETTE, Rng } from '../style/bridge';
 import { ART } from '../style/artPalette';
 import { visibleBounds, visiblePoints, visibleTop } from '../style/measure';
+import { asCoat, coatMaterial } from '../style/coat';
+import type { Cut, Lie } from '../style/coatShape';
 import { addOutline, addOutlineOf, disposeTree, inkTint, markShared, showMap, toonMaterial } from '../style/materials';
 import { sharedBakedFace } from '../style/sharedFace';
-import { addPetAttachPoints, petEmpty, petMesh, petOutlineGeometry, petPart } from './petAsset';
+import { addPetAttachPoints, petEmpty, petMesh, petOutlineGeometry, petPart, wearCoat } from './petAsset';
 import { paintFaceOnFill, type Expression, type FacePaintOptions } from '../style/faces';
 import { applyWalk, type CreatureHandle } from '../style/asset';
 import { createPuffNotes, createSongScheduler, playPuffMelody } from '../effects/puffSong';
@@ -85,6 +87,10 @@ interface PetRecipe {
    * together (`petOutlineGeometry`).
    */
   readonly facetedEars: boolean;
+  /** How its fur is cut, close up. */
+  readonly coat: Cut;
+  /** Where its tail starts and which way it goes, if that has fur on it. */
+  readonly brush: Pick<Lie, 'from' | 'to' | 'radius' | 'along'> | null;
   readonly displayName: string;
 }
 
@@ -95,6 +101,8 @@ const RECIPES: Readonly<Record<RecipeKind, PetRecipe>> = {
     ear: PALETTE.blossomPink,
     tail: ART.cream,
     facetedEars: false,
+    coat: 'fluffy',
+    brush: { from: [0, 0.115, -0.13], to: [0, 0.3, -1], radius: 0.07 },
     displayName: 'Bunny',
   },
   kitten: {
@@ -103,6 +111,8 @@ const RECIPES: Readonly<Record<RecipeKind, PetRecipe>> = {
     ear: PALETTE.cheek,
     tail: ART.corgiTan,
     facetedEars: true,
+    coat: 'sleek',
+    brush: { from: [0.05, 0, -0.2], to: [0, 1, 0], radius: 0.06, along: true },
     displayName: 'Kitten',
   },
   mouse: {
@@ -111,6 +121,8 @@ const RECIPES: Readonly<Record<RecipeKind, PetRecipe>> = {
     ear: PALETTE.blossomPink,
     tail: PALETTE.blossomPink,
     facetedEars: false,
+    coat: 'sleek',
+    brush: null,
     displayName: 'Mouse',
   },
 };
@@ -145,6 +157,15 @@ export interface PetHandle extends CreatureHandle {
 
 /** The name the family sees today — theirs to rename later. */
 export const PUFF_DISPLAY_NAME = 'Trilla';
+
+/** How the fur lies on each of the shapes they share, in the file's own metres: back and down from between the ears, down the body, up the ears. */
+const LOCK_WIDE = 0.04;
+const PET_FUR = {
+  head: { from: [0, 0, 0], to: [0, -1, -0.4], radius: 0.16, wide: LOCK_WIDE },
+  body: { from: [0, 0.17, 0], to: [0, -1, 0], radius: 0.16, wide: LOCK_WIDE },
+  ears: { from: [0.07, 0, 0], to: [0, 1, 0], radius: 0.06, wide: LOCK_WIDE, along: true, pair: true },
+  curl: { from: [0.03, 0.14, 0], to: [0.2, 1, 0], radius: 0.055, wide: LOCK_WIDE, along: true },
+} as const satisfies Record<string, Omit<Lie, 'cut'>>;
 
 /** One small blob pet. Origin at the paws, facing +Z. */
 /**
@@ -285,17 +306,19 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
   const body = new Group();
   const sizer = petSizer(root, body);
 
-  const furMat = toonMaterial(recipe.fur);
+  const furMat = coatMaterial(recipe.fur);
+  const furry = (mesh: Mesh, lie: Omit<Lie, 'cut'> & { readonly cut?: Cut }): Mesh => wearCoat(mesh, recipe.coat, { cut: recipe.coat, ...lie });
 
-  const torso = petMesh('critter-body', furMat);
+  const torso = furry(petMesh('critter-body', furMat), PET_FUR.body);
   body.add(torso);
   // The belly is cut into the same surface as the fur, edge to edge, so the
   // ink goes round the whole of it: a hull of the fur alone would show its cut
   // edge as a ragged line under her tummy.
   addOutlineOf(torso, petOutlineGeometry('critter-body', 'critter-belly'), CRITTER_OUTLINE.body);
-  body.add(petMesh('critter-belly', toonMaterial(recipe.belly)));
+  body.add(furry(petMesh('critter-belly', coatMaterial(recipe.belly)), PET_FUR.body));
 
-  const tail = petMesh(`${kind}-tail`, toonMaterial(recipe.tail));
+  const tail = petMesh(`${kind}-tail`, recipe.brush ? coatMaterial(recipe.tail) : toonMaterial(recipe.tail));
+  if (recipe.brush) furry(tail, { ...recipe.brush, wide: LOCK_WIDE });
   body.add(tail);
   addOutline(tail, CRITTER_OUTLINE.tail);
 
@@ -304,16 +327,17 @@ function createCritter(kind: RecipeKind, recipe: PetRecipe): PetHandle {
   head.position.copy(petPart('critter-head').position);
   body.add(head);
 
-  const skull = petMesh('critter-head', furMat);
+  const skull = furry(petMesh('critter-head', furMat), PET_FUR.head);
   const face = sharedBakedFace(`pet.${kind}`, recipe.fur, CRITTER_FACE);
   face.applyTo(skull);
+  asCoat(face.material);
   head.add(skull);
   // The face material is white under its texture, so the ink is the fur's.
   addOutline(skull, CRITTER_OUTLINE.head, inkTint(recipe.fur));
 
   // Ears catch shadow but cast none, as the primitive ears did: a thin cupped
   // ear shadowing itself streaks with acne under the soft shadow map.
-  const ears = petMesh(`${kind}-ears`, furMat);
+  const ears = furry(petMesh(`${kind}-ears`, furMat), { ...PET_FUR.ears, cut: 'sleek' });
   const inner = petMesh(`${kind}-ears-inner`, toonMaterial(recipe.ear));
   ears.castShadow = false;
   inner.castShadow = false;
@@ -473,17 +497,18 @@ export function createPuffCreature(options: PuffOptions): CreatureHandle {
   // cheeks, her face baked into its own texture with her tummy under it.
   const ballPlace = petEmpty('puff-ball');
   head.position.copy(ballPlace.position);
-  const ball = petMesh('critter-head', furMat);
+  const ball = wearCoat(petMesh('critter-head', furMat), 'puff', { cut: 'fluffy', ...PET_FUR.head });
   ball.name = 'pet.puff-ball';
   ball.scale.copy(ballPlace.scale);
   const face = sharedBakedFace('pet.puff', PUFF_FUR, PUFF_FACE_PAINT, paintPuffTummy);
   face.applyTo(ball);
+  asCoat(face.material);
   head.add(ball);
   addOutline(ball, PUFF_OUTLINE.ball, inkTint(PUFF_FUR));
   const faceMaterial = face.material;
 
   // The curl of hair on top, hinged at the ball's centre like the head parts.
-  const curl = petMesh('puff-curl', toonMaterial(PUFF_CURL));
+  const curl = wearCoat(petMesh('puff-curl', coatMaterial(PUFF_CURL)), 'puff', { cut: 'straight', ...PET_FUR.curl });
   curl.castShadow = false;
   head.add(curl);
   addOutline(curl, PUFF_OUTLINE.curl);

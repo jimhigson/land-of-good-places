@@ -8,6 +8,8 @@ import {
   type Material,
 } from 'three';
 import { addOutline, solid } from '../style/materials';
+import { comb } from '../style/coatShape';
+import { LOCK_WIDE } from './hairShell';
 
 /**
  * The floor-length ponytail — a springy chain that swings and trails as the
@@ -209,7 +211,18 @@ export class PonytailChain {
       // consecutive segments overlap into one continuous rope rather than a
       // string of visible sausages.
       const mesh = solid(
-        new Mesh(new CapsuleGeometry(radius, Math.max(0.01, this.segmentLength - radius), 3, 10), material),
+        new Mesh(
+          comb(new CapsuleGeometry(radius, Math.max(0.01, this.segmentLength - radius), 3, 10), {
+            cut: 'straight',
+            wide: LOCK_WIDE,
+            radius: RADIUS_TOP,
+            from: [0, 0, 0],
+            to: [0, 1, 0],
+            along: true,
+            start: this.segmentLength * i,
+          }),
+          material,
+        ),
       );
       // Culled like any mesh: each segment is a rigid capsule posed by its own
       // position and quaternion (`place`), never a geometry rewritten, so the

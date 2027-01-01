@@ -2,6 +2,7 @@ import { Box3, Color, Group, type BufferGeometry, Matrix4, Mesh, TorusGeometry, 
 import { smoothstep } from '../../core/mathUtils';
 import { isChristmas } from '../../core/season';
 import { ART } from '../style/artPalette';
+import { coatMaterial } from '../style/coat';
 import { addOutline, decal, markShared, solid, toonMaterial } from '../style/materials';
 import {
   createBakedFace,
@@ -1013,8 +1014,8 @@ export function createKid(options: KidOptions = {}): KidHandle {
   // to the torso's colour again the moment anyone recoloured it.
   const outfitArmsMat = drawn?.sleeves ?? [toonMaterial(outfitArms)];
   for (const sleeve of drawn?.sleeves ?? []) sleeve.color.setHex(outfitArms);
-  const hairMat = toonMaterial(hair);
-  const hairDarkMat = toonMaterial(new Color(hair).multiplyScalar(0.86).getHex());
+  const hairMat = coatMaterial(hair);
+  const hairDarkMat = coatMaterial(new Color(hair).multiplyScalar(0.86).getHex());
   const shoeMat = toonMaterial(shoe);
   const bagMat = toonMaterial(backpackColour);
   const bagDarkMat = toonMaterial(new Color(backpackColour).multiplyScalar(0.82).getHex());

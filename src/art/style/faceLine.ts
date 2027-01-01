@@ -109,7 +109,7 @@ NO_EDGES.needsUpdate = true;
  * already and its shader must be built again.
  */
 export function inkFace(material: Material & { map?: Texture | null }): boolean {
-  if (material.map?.userData[EDGES] === undefined || material.customProgramCacheKey === faceKey) return false;
+  if (material.map?.userData[EDGES] === undefined || material.customProgramCacheKey().startsWith(FACE_KEY)) return false;
   material.onBeforeCompile = function (this: Material & { map?: Texture | null }, shader) {
     // Asked at every draw, so it changes with the expression.
     const shown = (): Texture => (this.map?.userData[EDGES] as Texture | undefined) ?? NO_EDGES;
@@ -167,7 +167,9 @@ export function inkFace(material: Material & { map?: Texture | null }): boolean 
 /** The edges of a painted face, for whoever uploads textures ahead of need (`core/viewWarmup.ts`). */
 export const edgesOfFace = (face: Texture | null | undefined): Texture | null => (face?.userData[EDGES] as Texture | undefined) ?? null;
 
-const faceKey = (): string => 'faceLine';
+/** What the key of a shader that draws the line begins with, whatever else it has been taught since (`coat.ts`). */
+const FACE_KEY = 'faceLine';
+const faceKey = (): string => FACE_KEY;
 
 /** A face gone red: part of every face's shader, so none is built as one does. */
 export interface FaceFlush {

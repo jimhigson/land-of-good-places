@@ -89,6 +89,8 @@ const overLawn = (meshes: Mesh[], x: number, z: number): number | null => {
 let looked = 0;
 let bare = { count: 0, at: '' };
 let off = { by: 0, at: '' };
+/** Under something else she walks on, such as a station's platform: nobody's feet meet the kerb there. */
+let covered = 0;
 let least = { by: Infinity, at: '' };
 let worstTris = 0;
 let last = new Vector3(Infinity, 0, 0);
@@ -96,7 +98,7 @@ for (const { run, s, x, z, outX, outZ } of along(23.1, 1.6)) {
   const [px, pz] = [x + outX * KERB_WIDTH * 0.45, z + outZ * KERB_WIDTH * 0.45];
   if (last.distanceTo(new Vector3(px, 0, pz)) > 8) {
     last = new Vector3(px, 0, pz);
-    for (let i = 0; i < 80; i += 1) near.update(last);
+    for (let i = 0; i < 80; i += 1) near.update(last, 100);
     near.group.updateWorldMatrix(true, true);
     worstTris = Math.max(worstTris, near.group.children.reduce((sum, mesh) => sum + (mesh as Mesh).geometry.index!.count / 3, 0));
   }
@@ -112,11 +114,17 @@ for (const { run, s, x, z, outX, outZ } of along(23.1, 1.6)) {
     continue;
   }
   const stone = Math.max(...tops);
+  const on = physics.groundBelow(px, terrainHeight(px, pz) + 0.5, pz, 1);
+  if (on && physics.infoOf(on.collider)?.what !== 'ground') {
+    covered += 1;
+    continue;
+  }
   const by = Math.abs(groundUnder(physics, px, pz, terrainHeight(px, pz) + 0.5) - terrainHeight(px, pz) - stone);
   if (by > off.by) off = { by, at: place(px, pz) };
   if (stone - bar < least.by) least = { by: stone - bar, at: place(px, pz) };
 }
-console.log(`${metres.toFixed(0)} m of kerb in ${runs.length} runs; looked at ${looked} places: ${bare.count} without a stone, feet within ${(off.by * 100).toFixed(1)} cm of the stones ${off.at}, the stones ${(least.by * 100).toFixed(1)} cm over the bar at least; ${worstTris} triangles of stones round her at most`);
+console.log(`${metres.toFixed(0)} m of kerb in ${runs.length} runs; looked at ${looked} places: ${bare.count} without a stone, ${covered} under something else, feet within ${(off.by * 100).toFixed(1)} cm of the stones ${off.at}, the stones ${(least.by * 100).toFixed(1)} cm over the bar at least; ${worstTris} triangles of stones round her at most`);
+if (covered > looked / 20) problems.push(`${covered} of ${looked} places along the kerb are under something else`);
 if (bare.count > 0) problems.push(`${bare.count} of ${looked} places along the kerb have no stone drawn, one at ${bare.at}`);
 if (off.by > 0.03) problems.push(`feet are ${(off.by * 100).toFixed(1)} cm off the stones at ${off.at}`);
 if (least.by < 0.01) problems.push(`the bar is within ${(least.by * 100).toFixed(1)} cm of a stone's top at ${least.at}`);
@@ -185,7 +193,8 @@ for (const [k, { what, speed }] of kinds.entries()) {
       for (let m = -REACH; m < REACH - 1e-6; m += 0.1) bare += Math.hypot(0.1, terrainHeight(mx + dx * (m + 0.1), mz + dz * (m + 0.1)) - terrainHeight(mx + dx * m, mz + dz * m));
       const share = (((walker.feet.x - mx) * dx + (walker.feet.z - mz) * dz + REACH) * bare) / (2 * REACH) ** 2;
       if (share < mean.share) mean = { share, at: `${place(mx, mz)} at ${degrees}°` };
-      if ((walker.feet.x - mx) * dx + (walker.feet.z - mz) * dz < REACH * 0.7) stopped = { count: stopped.count + 1, at: `${place(mx, mz)} at ${degrees}°` };
+      // Uphill, less of a walk is over the plan: as far as it would have gone with no kerb there.
+      if (share * 2 * REACH < REACH * 1.7) stopped = { count: stopped.count + 1, at: `${place(mx, mz)} at ${degrees}°` };
     }
   }
   console.log(`${what}: ${crossings} crossings, ${stopped.count} did not get over; ${(slowest.share * 100).toFixed(0)}% of the speed at the slowest ${slowest.at}, ${(mean.share * 100).toFixed(0)}% of the same walk with no kerb ${mean.at}, ${(step.by * 100).toFixed(1)} cm up or down in a frame at most ${step.at}, ${airborne.frames} frames off the ground at most ${airborne.at}`);
