@@ -366,7 +366,7 @@ export const SHOP_ITEMS: readonly ShopItem[] = [
 
   // The toy shop's one gadget, and Eleri's own ask: *"add a shop that sells a
   // jet pack, and when you use it your pet gets one too."* Not `carryable` —
-  // it goes straight onto her back on purchase (`GameStore.buy`) rather than
+  // it goes straight onto her back on purchase (`CharacterStore.buy`) rather than
   // into her hands, because a child who has just bought a jet pack wants to
   // fly, and a rocket carried like a shopping bag is nobody's idea of one.
   {
