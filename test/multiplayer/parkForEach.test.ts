@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FrameContext, FramePlayer } from '../../src/core/types';
 import type { NpcCharacter } from '../../src/entities/npc/NpcCharacter';
 import type { WanderDriver } from '../../src/entities/npc/wanderDriver';
@@ -264,6 +264,31 @@ describe('pets asked to join, for each child playing', () => {
     expect(home.interactZones(second)).toEqual([]);
     one.teleport(centre.x - 7, centre.z, 0);
     expect(step(6, () => home.out?.free === true && home.interactZones(world.players.first).length === 1), 'another is there for player one').toBe(true);
+  });
+
+  it('player one, who has hers, is not offered the one that is in the water for the second child', () => {
+    // Seen red with the guard for a named child only (`by && ownsAxolotl(by.store.get())`): "player one's own list: expected [ {…} ] to deeply equal []".
+    const home = world.fountainAxolotl;
+    const { centre } = world.fountain;
+    // The other way round from the test before: player one has hers, the second child none.
+    const mineNow = mine.get();
+    const hersNow = hers.get();
+    const axolotl = hersNow.inventory.find((item) => item.id === park.AXOLOTL_PET.id)!;
+    const spies = [
+      vi.spyOn(mine, 'get').mockReturnValue({ ...mineNow, inventory: [...mineNow.inventory, axolotl] }),
+      vi.spyOn(hers, 'get').mockReturnValue({ ...hersNow, inventory: hersNow.inventory.filter((item) => item !== axolotl) }),
+    ];
+    try {
+      one.teleport(centre.x - 7, centre.z, 0);
+      two.teleport(centre.x + 7, centre.z, 0);
+      expect(step(6, () => home.out?.free === true), 'one is in the water').toBe(true);
+      expect(home.interactZones(second), 'the second child is offered it').toHaveLength(1);
+      // Player one's zones are asked for with nobody named (`World.interactZones()`), and as the first of the list.
+      expect(home.interactZones(), 'player one\'s own list').toEqual([]);
+      expect(home.interactZones(world.players.first), 'player one, named').toEqual([]);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 });
 

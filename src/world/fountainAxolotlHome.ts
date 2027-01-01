@@ -118,11 +118,12 @@ export class FountainAxolotlHome {
   interactZones(by?: Actor): InteractZone[] {
     const swimmer = this.swimmer;
     if (!swimmer?.free) return [];
-    // One who has hers already is not offered another.
-    if (by && ownsAxolotl(by.store.get())) return [];
+    // One who has hers already is not offered another: player one too, when it is in the water for another child.
+    if (ownsAxolotl((by?.store ?? gameStore).get())) return [];
     const { x, y, z } = swimmer.worldOf(this.where);
     // Near is measured from whoever asks; what is remembered of it is player one's, as it was.
-    const from = by ? by.player.position : this.player;
+    // (`this.player` is whoever is nearest the water, so with two playing player one is asked for by herself.)
+    const from = by ? by.player.position : this.players?.shared && this.her ? this.her.position : this.player;
     const kept = by && by.index > 0 ? this.offeredOthers : this.offered;
     const offered = Math.hypot(x - from.x, z - from.z) <= (kept ? INVITE_KEEP_RADIUS : INVITE_OFFER_RADIUS);
     if (by && by.index > 0) this.offeredOthers = offered;

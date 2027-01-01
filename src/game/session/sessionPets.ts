@@ -43,6 +43,8 @@ export class SessionPetMenu implements GameSystem, ControlOwner {
       bringOut: (uid) => session.parade.bringOut(uid),
       mayOpen: () => !gameStore.get().paused && !session.wiping && !session.unseen && !session.screen.controlsTaken,
       store: session.profile.store,
+      // The mouse is player one's: a click is never this child's, so it must fall through to the park.
+      shutByPressElsewhere: session.devices.mouse,
     });
     hud.mountPetMenu(this.menu.root);
   }
