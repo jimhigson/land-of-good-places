@@ -23,11 +23,19 @@ import { gameStore } from '../state';
  * that opened it. Re-deriving closes the *class*: however the flag gets
  * flipped — Escape, a debug camera, some key nobody has written yet — the very
  * next frame reconciles it, so nothing can win an argument with an open
- * overlay. That is the property worth having, and it is why
- * `Shopping.syncPaused` and `FacePaintStall.syncPaused` are shaped this way
- * too; this is those two, lifted out so the behaviour can be tested without a
- * WebGL context. They are deliberately left alone rather than migrated in the
- * same change.
+ * overlay. That is the property worth having. The shop panel (`Shopping`) and
+ * the face-paint picker (`FacePaintStall`) were shaped this way first, each
+ * with its own copy; this is those, lifted out so the behaviour can be tested
+ * without a WebGL context, and they use it now.
+ *
+ * ## The one owner of "whose pause is it?"
+ *
+ * Every overlay that stops the park holds one of these, so the rule in the
+ * next section is written once. The Cute-o-dex, its prize, the what's-new
+ * panel and the library's reader do not re-derive: they call `sync(true)` as
+ * they open and `sync(false)` as they close, which is what each did by hand
+ * before. Moving one of them to every frame is a change to how it behaves, and
+ * is for whoever needs it to make on purpose.
  *
  * ## It only ever unpauses what it paused
  *
@@ -40,7 +48,9 @@ export class OverlayPause {
   private pausedByUs = false;
 
   /**
-   * Call once a frame with "does my overlay own the screen right now?".
+   * Call once a frame with "does my overlay own the screen right now?" — or,
+   * for an overlay that does not re-derive, with `true` as it opens and
+   * `false` as it closes.
    *
    * Safe to call every frame forever: it compares before it writes, so a
    * steady state costs one boolean read and nothing else.

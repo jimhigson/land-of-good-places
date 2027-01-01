@@ -1,5 +1,6 @@
 import { Vector3 } from 'three';
 import type { CreatureHandle } from './art/style/asset';
+import { OverlayPause } from './core/overlayPause';
 import type { FrameContext, GameSystem } from './core/types';
 import { CarriedItem } from './entities/CarriedItem';
 import type { Player } from './entities/Player';
@@ -34,7 +35,7 @@ import { playOpenChime, playPurchaseChime, playSurpriseChime } from './ui/chime'
  *   {@link stallActions}; the park goes on round her.
  * - **the Reptile House's stall and nursery**: the panel (`ui/ShopPanel.ts`),
  *   a list with a button on every row, under which the park is paused
- *   ({@link syncPaused}).
+ *   ({@link panelPause}, every frame in {@link update}).
  *
  * Both are opened by the counter's own chip, through {@link openShopById}.
  * Where a bought thing goes is `gameStore.buy`'s to say, not this class's.
@@ -49,7 +50,15 @@ export class Shopping implements GameSystem {
 
   /** The middle of the counter the open panel is for. */
   private counter: { readonly x: number; readonly z: number } | null = null;
-  private wasPausedByUs = false;
+  /**
+   * Keeps the park's pause a mirror of {@link uiOpen}, checked fresh every
+   * frame rather than threaded through every place that opens or closes a
+   * panel: however `panel.isOpen` got to its current value — the ✕ button,
+   * tap-outside, Esc, a toggle — no close path can forget to unpause. It only
+   * ever un-pauses what it paused itself, so closing a shop never resumes a
+   * park a grown-up had deliberately paused (`core/overlayPause.ts`).
+   */
+  private readonly panelPause = new OverlayPause();
   private readonly invite: (guest: PetGuest) => boolean;
 
   constructor(uiRoot: HTMLElement, player: Player, world: World, invite: (guest: PetGuest) => boolean) {
@@ -111,11 +120,11 @@ export class Shopping implements GameSystem {
 
     this.carried.update(dt, elapsed);
     // Re-derived every frame rather than toggled at the start and end of a
-    // munch, the same way `syncPaused` below re-derives the pause: there is
+    // munch, the same way `panelPause` below re-derives the pause: there is
     // then no path — a swapped item, a finished treat, a disposed system —
     // that can leave her holding an invisible teddy.
     this.carried.setVisible(!this.player.eating.active && !this.player.snowArm.taken);
-    this.syncPaused();
+    this.panelPause.sync(this.uiOpen);
 
     // No "Press E to shop" prompt, and no press handling either. GAME_DESIGN.md's
     // SELECTION RULE puts a "Shop!" chip over the counter, and since issue #122
@@ -344,32 +353,6 @@ export class Shopping implements GameSystem {
     if (this.invite({ spec: specFor(item), price: item.price, handle, from })) return true;
     handle.dispose?.();
     return false;
-  }
-
-  /**
-   * Keeps the park's pause state a mirror of {@link uiOpen}, checked fresh
-   * every frame rather than threaded through every place that opens or closes
-   * a panel. That is what makes it impossible for a close path to forget to
-   * unpause: however `panel.isOpen` got to its current value — the ✕ button,
-   * tap-outside, Esc, a toggle — this is the one and only place that
-   * reconciles it against `gameStore.paused`.
-   *
-   * Pausing is shared with the game's own pause, so this only ever *un*-pauses
-   * something it paused itself — otherwise closing a shop would resume a park a
-   * grown-up had deliberately paused.
-   */
-  private syncPaused(): void {
-    if (this.uiOpen) {
-      if (!gameStore.get().paused) {
-        this.wasPausedByUs = true;
-        gameStore.setPaused(true);
-      }
-      return;
-    }
-    if (this.wasPausedByUs) {
-      this.wasPausedByUs = false;
-      gameStore.setPaused(false);
-    }
   }
 }
 

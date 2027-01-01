@@ -46,9 +46,10 @@ export const SAVE_KEY = 'lgp:save';
 export const PARK_SEED_KEY = 'lgp:parkSeed';
 /**
  * The last-played slot: the one a deep link plays, and the one the picker
- * marks. Written when a slot is chosen, and by every autosave
- * (`state/save.ts`'s `writeSave`), so it always names the slot with the newest
- * save in it.
+ * marks. Written when a slot is chosen, and by every autosave of the page's
+ * own slot (`state/save.ts`'s `writeSave`), so it always names the slot with
+ * the newest save in it. With two children in one park that is player one's:
+ * the second child's slot is written too, but never named here.
  */
 export const ACTIVE_SLOT_KEY = 'lgp:slot';
 /** `sessionStorage`: what the picker asked for, carried across its own reload. */

@@ -41,7 +41,7 @@ export type CharacterKind = (typeof CHARACTER_KINDS)[number];
  * one. The family's rule — *"keeping ice cream in a backpack doesn't really
  * make sense"* — means an edible thing is enjoyed and then gone, so the book
  * remembers that it happened and nothing is kept. See `isEdible` in
- * `state/store.ts` for who decides, and `GameStore.refreshPlacement` for why a
+ * `state/store.ts` for who decides, and `CharacterStore.refreshPlacement` for why a
  * placement with nothing left to derive it from is left alone.
  */
 export const CUTE_PLACEMENTS = ['parade', 'shelf', 'bedroom', 'carried', 'worn', 'eaten'] as const;
@@ -496,8 +496,21 @@ export interface WorldState {
   lightsOn: boolean;
 }
 
-export interface GameState {
-  /** Renameable in the title screen; "RiPika's Park" is the suggested alternative. */
+/**
+ * **What is one character's**, and travels with her into whichever park she
+ * plays in: her look and name, her purse, her things, what she wears and
+ * carries, and her Cute-o-dex. One of these per child (`CharacterStore`), saved
+ * to her own slot.
+ *
+ * What is the park's rather than hers is {@link SessionState}.
+ */
+export interface CharacterState {
+  /**
+   * Renameable in the title screen; "RiPika's Park" is the suggested alternative.
+   *
+   * Here and not in {@link SessionState} because it is written to her own save
+   * file: it is the name of the park her slot plays alone.
+   */
   parkName: string;
   mode: GameMode;
   /** Infinite in normal mode — see `spend()` in the store. */
@@ -513,7 +526,6 @@ export interface GameState {
   splashPoints: number;
   bestSplashPoints: number;
   player: PlayerState;
-  world: WorldState;
   /** Cute-o-dex contents, keyed by `CuteThing.id`. */
   collection: Record<string, CuteThing>;
   /** Everything bought, oldest first. One entry per purchase. */
@@ -548,8 +560,25 @@ export interface GameState {
    * Cute-o-dex shelf, exactly like `wornHatUid`.
    */
   wornKeychainUid: string | null;
+}
+
+/**
+ * **What is the park's, whoever is playing in it**: the clock and whether
+ * everything is standing still. One of these for the page (`ParkSession` in
+ * `state/parkSession.ts`), however many children are in the park, so two
+ * players can never be in two different afternoons.
+ */
+export interface SessionState {
+  world: WorldState;
   /** Set while a menu, shop or cutscene owns the input. */
   paused: boolean;
   /** Developer overlay visibility. */
   debugOverlay: boolean;
 }
+
+/**
+ * Everything a store's `get()` hands back: one character, and the park she is
+ * in. The shape every reader has always had. The {@link SessionState} half is
+ * a view of the one session, not a copy of it: see `CharacterStore`.
+ */
+export interface GameState extends CharacterState, SessionState {}

@@ -21,6 +21,7 @@ import {
   type Object3D,
 } from 'three';
 import { inkPassOf, renderInked } from '../../../core/inkPass';
+import { OverlayPause } from '../../../core/overlayPause';
 import { PALETTE } from '../../../core/palette';
 import { gameStore, type GameState } from '../../../state';
 import { kidLookOf } from '../../../entities/kidLook';
@@ -64,7 +65,7 @@ import { notToon } from '../../../art/style/notToon';
  *
  * Opening it pauses the park the way the pause menu does
  * (`gameStore.setPaused`, and only if nothing else already had — the
- * Cute-o-dex's `pausedByUs` rule), and `Game` hides the HUD's menu while it is
+ * Cute-o-dex's rule, `core/overlayPause.ts`), and `Game` hides the HUD's menu while it is
  * up, exactly as it does while a ride has her (`Hud.setMenuAvailable`). The
  * screen then belongs to the book: tap a page, swipe it, push a stick or a
  * d-pad, or press → / ← to turn it, and one big ✕ leaves it. Escape leaves it
@@ -413,8 +414,8 @@ export class BookReader {
   /** Every page of the open book lays out at this layout's floor — false only for a chapter book on a short screen. */
   private fits = true;
   private open = false;
-  /** True when we are the reason the park is paused — see `CuteODex.pausedByUs`. */
-  private pausedByUs = false;
+  /** The park stands still while a book is open, and whether that pause is ours (`core/overlayPause.ts`). */
+  private readonly pause = new OverlayPause();
   /** Read to the end this opening — `onFinished` fires once per opening. */
   private finishedThisOpening = false;
   /** False after a steer has turned a page, until the stick comes back towards the middle. */
@@ -714,10 +715,7 @@ export class BookReader {
 
     if (!this.open) {
       this.open = true;
-      if (!gameStore.get().paused) {
-        this.pausedByUs = true;
-        gameStore.setPaused(true);
-      }
+      this.pause.sync(true);
     }
     this.root.dataset.open = 'true';
     this.setPageHeight(PAGE_CANVAS_HEIGHT);
@@ -779,10 +777,7 @@ export class BookReader {
     // canvases, and a child walking about the park has no use for them.
     this.artist.clear();
     this.drawings.clear();
-    if (this.pausedByUs) {
-      this.pausedByUs = false;
-      gameStore.setPaused(false);
-    }
+    this.pause.sync(false);
     this.onClosed?.();
   }
 

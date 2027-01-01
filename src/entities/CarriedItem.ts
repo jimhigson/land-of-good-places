@@ -4,7 +4,7 @@ import { disposeTree } from '../art/style/materials';
 import type { AssetHandle } from '../art/style/asset';
 import { dressAsChosen } from '../art/models/petClothes';
 import { shopItem } from '../world/building/shops/catalogue';
-import { gameStore, type GameState } from '../state';
+import { gameStore, type CharacterStore, type GameState } from '../state';
 
 /**
  * Whatever the player is holding.
@@ -40,6 +40,8 @@ export class CarriedItem {
   /** Read live, not captured once — see {@link rebind} and `WornHat`'s own
    *  doc comment on the identical field. */
   private readonly anchor: () => Group;
+  /** Whose things these are: her store. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
   private readonly unsubscribe: () => void;
 
   private handle: AssetHandle | null = null;
@@ -51,16 +53,17 @@ export class CarriedItem {
   private visible = true;
 
   /** `anchor` resolves to the character's current `holdAnchor` — the right hand. */
-  constructor(anchor: () => Group) {
+  constructor(anchor: () => Group, store: CharacterStore = gameStore) {
     this.anchor = anchor;
-    this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
+    this.store = store;
+    this.unsubscribe = store.subscribe((state) => this.sync(state));
   }
 
   /** The player's model was just rebuilt — see `WornHat.rebind`'s doc comment. */
   rebind(): void {
     this.clear();
     this.currentUid = null;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
   }
 
   /** The catalogue id in the player's hands, or null. */
@@ -127,7 +130,7 @@ export class CarriedItem {
       this.currentUid = null;
       item.body?.load().then(
         () => {
-          if (!this.disposed && gameStore.get().carriedUid === uid) this.sync(gameStore.get());
+          if (!this.disposed && this.store.get().carriedUid === uid) this.sync(this.store.get());
         },
         () => undefined,
       );

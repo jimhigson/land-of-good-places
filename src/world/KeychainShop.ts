@@ -599,7 +599,7 @@ export class KeychainShop implements GameSystem {
    * "I want that one" — for an owned keyring this only ever wears it; for an
    * unowned one it collects it first (`gameStore.buy`, price 0) and wears
    * the copy just bought, the same "it's yours, and it's on you" beat a
-   * purchased jet pack gets (`GameStore.buy`'s own `wornJetpackUid` line).
+   * purchased jet pack gets (`CharacterStore.buy`'s own `wornJetpackUid` line).
    */
   private pickKeychain(keyring: RackKeyring): void {
     const state = gameStore.get();

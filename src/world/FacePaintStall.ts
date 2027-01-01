@@ -12,6 +12,7 @@ import {
 import { KeeperFace } from './KeeperFaces';
 import { lazyView } from '../boot/lazyView';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { OverlayPause } from '../core/overlayPause';
 import { PALETTE } from '../core/palette';
 import { STALL_PLACEMENTS, STALL_STANDS_BY_ID } from '../minigames/stallPlacement';
 import {
@@ -195,7 +196,7 @@ export class FacePaintStall implements GameSystem {
    * Deliberately an *absolute* stamp on `FrameContext.elapsed` rather than an
    * accumulator fed by `dt`. This cutscene is the one thing in the park that
    * runs **while the park is paused** — and it is paused by this very object
-   * (`syncPaused`), which means `Game` has already zeroed `frameContext.dt`
+   * ({@link pickerPause}), which means `Game` has already zeroed `frameContext.dt`
    * by the time `update` is called. An accumulator therefore never advances,
    * the cutscene never ends, and the park stays paused forever with no way
    * out. (This was the shipped face-paint freeze.) `elapsed` keeps running at
@@ -204,7 +205,8 @@ export class FacePaintStall implements GameSystem {
    * taking the loop's raw delta; see the comment above its `update` call.
    */
   private paintingStartedAt: number | null = null;
-  private wasPausedByUs = false;
+  /** The park stands still while the picker is up: re-derived from `uiOpen` every frame (`core/overlayPause.ts`). */
+  private readonly pickerPause = new OverlayPause();
 
   private hint: HTMLElement | null = null;
 
@@ -320,7 +322,7 @@ export class FacePaintStall implements GameSystem {
 
     this.updateNpcDecals();
     this.updatePaintingCutscene(elapsed);
-    this.syncPaused();
+    this.pickerPause.sync(this.uiOpen);
 
     const panel = this.panel;
     if (!this.player || !panel) return;
@@ -351,7 +353,7 @@ export class FacePaintStall implements GameSystem {
 
   /** Its picker is up, or only just put away: it wants its frames wherever she is. */
   get painting(): boolean {
-    return this.uiOpen || this.wasPausedByUs;
+    return this.uiOpen || this.pickerPause.holdingPause;
   }
 
   /** Another stall's paint, chosen and put on just as here: the Penguin House's. */
@@ -487,22 +489,6 @@ export class FacePaintStall implements GameSystem {
       _flat.set(face.x, terrainHeight(face.x, face.z) + NPC_HEAD_OFFSET, face.z);
       placeOnSphere(_flat, face.yaw, slot.mesh.position, slot.mesh.quaternion);
       slot.setDesign(face.design);
-    }
-  }
-
-  /** Mirrors `Shopping.syncPaused` — re-derived from `uiOpen` every frame. */
-  private syncPaused(): void {
-    const { uiOpen } = this;
-    if (uiOpen) {
-      if (!gameStore.get().paused) {
-        this.wasPausedByUs = true;
-        gameStore.setPaused(true);
-      }
-      return;
-    }
-    if (this.wasPausedByUs) {
-      this.wasPausedByUs = false;
-      gameStore.setPaused(false);
     }
   }
 
