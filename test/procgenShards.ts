@@ -206,6 +206,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
     'test/store/save-slots.test.ts',
+    // Two children, a store and a save each, and one park's clock between them: under two seconds.
+    'test/store/character-stores.test.ts',
+    'test/store/two-players-save.test.ts',
     // Her glasses' frame and lens colours ride the save, and older saves still load (#1027): milliseconds.
     'test/store/glasses-colours.test.ts',
     'test/library/pageCurl.test.ts',
