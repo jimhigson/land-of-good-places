@@ -1176,7 +1176,25 @@ export class DayNight implements GameSystem {
       (uniforms.uBow as { value: number }).value = sunDirection.y > 0 ? bow.shown : 0;
     }
 
-    // --- place sun and moon on screen ------------------------------------
+    this.skyDiscs.sun.copy(sunDirection);
+    this.skyDiscs.altitude = altitude;
+    this.skyDiscs.colour = look.sun;
+    this.placeSkyDiscs();
+  }
+
+  /** What {@link placeSkyDiscs} places: the sun's direction and height, and its colour for the hour, as last painted. */
+  private readonly skyDiscs = { sun: new Vector3(0, 1, 0), altitude: 0, colour: PALETTE.sunSet as number };
+
+  /**
+   * **The sun and the moon put where this view sees them.** Where a disc is
+   * on the picture depends on the view the sky has just been told of
+   * (`Sky.setView`), so with more than one picture on the screen
+   * (`game/views/`) it is asked again for each, just before that one is
+   * drawn. With one it runs once a frame, from {@link paintSkyQuad}, as ever.
+   */
+  placeSkyDiscs(): void {
+    const uniforms = this.sky.uniforms;
+    const { sun: sunDirection, altitude } = this.skyDiscs;
     // `Sky` owns the mapping from "a bearing and an altitude" to "a spot on
     // the frame", because the star field has to use the same one — see
     // `Sky.setView`. Under the park's orthographic rig it is the same cheat it
@@ -1190,7 +1208,7 @@ export class DayNight implements GameSystem {
     this.sky.directionToScreen(sunAzimuth, altitude, sunPosition);
     (uniforms.uSunColour as { value: Color }).value.setHex(
       // In the east it is rising, and pink from before it is up.
-      sunDirection.y > 0 || sunDirection.x > 0 ? look.sun : PALETTE.sunSet,
+      sunDirection.y > 0 || sunDirection.x > 0 ? this.skyDiscs.colour : PALETTE.sunSet,
     );
     // Below the horizon it fades out, always. The *bearing* fade is the
     // orthographic cheat's own safety rail: with no field of view, a disc more

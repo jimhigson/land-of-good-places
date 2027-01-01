@@ -67,7 +67,7 @@ export interface FoodMaker {
 export interface Foods extends FoodMaker {
   /** What is left of a bowl of yoghurt after `spoonfuls`: `null` once it is empty. */
   yoghurt(spoonfuls: number): BufferGeometry | null;
-  /** One of them, in no scene: `Game.warmPasses` has its shader made as she comes in, not at her first bite. */
+  /** One of them, in no scene: `game/render/warmPasses.ts` has its shader made as she comes in, not at her first bite. */
   readonly sample: Mesh;
 }
 

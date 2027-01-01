@@ -111,8 +111,9 @@ export class RainbowBand {
   private readonly unseen = notToon('unseen', new ShaderMaterial({ visible: false }));
   /** One of an instanced mesh, by itself. */
   private readonly single: Mesh = new Mesh(this.quad, this.unseen);
-  private shape: WebGLRenderTarget | null = null;
-  private near: WebGLRenderTarget | null = null;
+  /** The lit thing's shape and its neighbourhood, one of each for each view of the screen (`pictureView.ts`): each is the size of its view. */
+  private readonly shapes: (WebGLRenderTarget | null)[] = [null];
+  private readonly nears: (WebGLRenderTarget | null)[] = [null];
   private readonly root: Group;
   private idle = 0;
   /** What the colours are fitted to, and how many metres of it a rainbow runs over: settled when it is lit, so that it does not shimmer as the thing moves. */
@@ -156,8 +157,8 @@ export class RainbowBand {
     if (this.idle === KEEP_FRAMES) this.letGo();
   }
 
-  /** Draws the lit things' shape. Between the hidden picture and the screen; `hidden` is what the pass draws that with, and `point` a point of the screen in pixels. */
-  picture(renderer: WebGLRenderer, scene: Scene, camera: Camera, size: Vector2, point: number, deep: Texture, hidden: HiddenMaterial): void {
+  /** Draws the lit things' shape. Between the hidden picture and the screen; `hidden` is what the pass draws that with, `point` a point of the screen in pixels, and `slot` which of the screen's views this is. */
+  picture(renderer: WebGLRenderer, scene: Scene, camera: Camera, size: Vector2, point: number, deep: Texture, hidden: HiddenMaterial, slot = 0): void {
     this.drawn = 0;
     this.triangles = 0;
     if (!this.mesh.visible) return;
@@ -205,7 +206,7 @@ export class RainbowBand {
     );
     if (!first || parts.length === 0 || box.z <= box.x || box.w <= box.y) { box.set(0, 0, 0, 0); return; }
 
-    const [shape, near] = this.sized(size);
+    const [shape, near] = this.sized(size, slot);
     for (const target of [shape, near]) {
       target.scissorTest = true;
       target.scissor.set(box.x, box.y, box.z - box.x, box.w - box.y);
@@ -335,20 +336,24 @@ export class RainbowBand {
     batch?.matrixWorld.copy(object.matrixWorld);
   }
 
-  private sized(size: Vector2): readonly [WebGLRenderTarget, WebGLRenderTarget] {
+  private sized(size: Vector2, slot: number): readonly [WebGLRenderTarget, WebGLRenderTarget] {
     const plain = { magFilter: NearestFilter, generateMipmaps: false, depthBuffer: false } as const;
-    this.shape ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RedFormat });
-    this.near ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RGFormat });
-    for (const target of [this.shape, this.near]) if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
+    const shape = (this.shapes[slot] ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RedFormat }));
+    const near = (this.nears[slot] ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RGFormat }));
+    for (const target of [shape, near]) if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
     this.squares ??= [0, 1].map(() => new WebGLRenderTarget(GRID, GRID, { ...plain, minFilter: NearestFilter, format: RGFormat })) as [WebGLRenderTarget, WebGLRenderTarget];
-    return [this.shape, this.near];
+    return [shape, near];
   }
 
   letGo(): void {
-    this.shape?.dispose();
-    this.near?.dispose();
+    for (const targets of [this.shapes, this.nears]) {
+      for (let slot = 0; slot < targets.length; slot += 1) {
+        targets[slot]?.dispose();
+        targets[slot] = null;
+      }
+    }
     for (const target of this.squares ?? []) target.dispose();
-    this.shape = this.near = this.squares = null;
+    this.squares = null;
     this.showing = null;
   }
 

@@ -1,9 +1,8 @@
-import { Color, Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene, type WebGLRenderer } from 'three';
+import { Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene } from 'three';
 import { ShirtShot } from './world/shirtShot';
 import { OverlayPause } from './core/overlayPause';
 import { openDrawShirt } from './drawShirt/openDrawShirt';
 import { playerLook } from './world/FacePaintStall';
-import { foods } from './entities/food';
 import { doorwayTapTarget } from './entities/doorwayTap';
 import { DEG, lerp, smoothstep } from './core/mathUtils';
 import { FrameStrides } from './entities/frameStrides';
@@ -29,7 +28,6 @@ import {
   CAMERA_ZOOM_STEP,
   IRIS_CLOSE_SECONDS,
   PLAYER_RADIUS,
-  VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
 import type { OpenStallView } from './world/StallView';
@@ -95,8 +93,7 @@ import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
 import { gameStore, selfieTaken, type SelfieBeing, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
-import { inkPassOf, renderInked } from './core/inkPass';
-import { shutIn } from './core/shutIn';
+import { renderInked } from './core/inkPass';
 import { showProblem } from './ui/ProblemScreen';
 import { PARK_SEED_ASKED } from './world/parkManifest';
 import { shopItem } from './world/building/shops/catalogue';
@@ -117,7 +114,11 @@ import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import type { PerfProbe } from './core/perfProbe';
 import { perfRequested, perfTools } from './core/perfTools';
-import { RevealHold, type ViewWarmup } from './core/viewWarmup';
+import { RevealHold } from './core/viewWarmup';
+import { ParkRender } from './game/render/ParkRender';
+import { GameViews } from './game/views/GameViews';
+import type { RenderHost } from './game/render/RenderHost';
+import { aloft } from './game/render/viewNotes';
 import { ShaderWarmup } from './boot/shaderWarmup';
 import { Arrivals } from './core/arrivals';
 import { atOnce, runSlices, type Slices } from './core/slices';
@@ -158,7 +159,6 @@ import { chunkPart } from './world/lazyChunks';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { chooseFarScenery } from './world/farScenery';
 import { playBoundsAt } from './world/spaceBounds';
-import { noteNpcViewCamera } from './entities/npc/simLod';
 import { buildingOccluder } from './world/buildingOccluder';
 import type { AnchorId } from './world/anchors';
 import { iconNameOr } from './core/icons';
@@ -216,8 +216,6 @@ const CRUISER_CLOSE_IN_BY = 0.6;
 const CRUISER_OUT_OF_HER_EYES_SECONDS = 1.2;
 /** Her model is not drawn while the moving view is this near her eyes, metres: it would be inside her head. */
 const CRUISER_HIDE_HER_WITHIN = 0.9;
-/** Under her parachute the haze is pushed all the way out from this high up, metres ({@link Game.aloft}). */
-const PARACHUTE_HAZE_HEIGHT = 20;
 
 /**
  * The hot air balloon's close shot as she gets in and out: half-width and
@@ -270,14 +268,6 @@ const LATE_WORK_MS = 1.5;
 const REVEAL_PRESSES: readonly InteractFreeAction[] = Object.values(GAMEPAD_ACTION_BINDINGS).filter(
   (action): action is InteractFreeAction => action !== 'interact',
 );
-
-/**
- * Metres round her that a cover's warm-up compiles whether or not this
- * frame's camera sees them (`core/viewWarmup.ts`'s `drawnBy`). Every room is
- * its own plate, hundreds of metres from the next, and none is wider than
- * this from wherever she can stand in it, so it is the room she is in.
- */
-const WARM_NEAR_RADIUS = 70;
 
 /**
  * Where a brand-new player starts: **the park edge, at the gate, where the cat
@@ -465,6 +455,11 @@ export class Game {
    * through it.
    */
   readonly revealHold: RevealHold;
+  /** The screen's pictures of the park and where each goes (`game/views/`): one, until there are two players. */
+  readonly views: GameViews;
+  /** What the drawing asks of the game, and the drawing itself (`game/render/`). */
+  private readonly renderHost: RenderHost;
+  private readonly parkRender: ParkRender;
   /**
    * **Every program the park can need, made behind a cover** — the one owner
    * of that (`boot/shaderWarmup.ts`). The bus ride drives it behind the bus
@@ -1608,8 +1603,44 @@ export class Game {
       cameraForward: this.camera.forward,
     };
 
+    // How a frame is drawn, and what it asks of the game to do it
+    // (`game/render/`). The getters are asked each frame: each answer changes
+    // as a ride takes the view, a selfie begins or the culler arrives.
+    this.views = new GameViews(this.engine, this.camera, () => this.ownView);
+    this.renderHost = {
+      engine: this.engine,
+      world: this.world,
+      sky: this.sky,
+      camera: this.camera,
+      miniGames: this.miniGames,
+      bookReader: this.bookReader,
+      parkWarmup: this.parkWarmup,
+      revealHold: this.revealHold,
+      player: this.player,
+      views: this.views,
+      view: () => this.view,
+      rideView: () => this.cameraOverride,
+      photoView: () => this.picturing ?? this.selfie?.view ?? null,
+      pictureTall: () => (this.picturing ? this.pictureTall : null),
+      between: () => this.selfie?.between ?? null,
+      covered: () => this.shirtDrawing !== null,
+      itemCull: () => this.itemCull,
+      // Asked only as a cover's warm-up begins, never in a frame she sees.
+      travelling: () => [
+        this.player.group,
+        this.parade.group,
+        this.heldBalloons.group,
+        this.highlights.group,
+        this.foliageFade.group,
+        this.tapNavigator.markerRoot,
+      ],
+      tvFade: () => this.watchFade().variant(),
+    };
+    this.parkRender = new ParkRender(this.renderHost);
+
     this.engine.onResize((width, height) => {
-      this.camera.resize(width, height);
+      // Her follow camera is fitted to her picture, which is the whole canvas unless it is shared.
+      this.views.resize();
       this.world.train.rideView?.resize(width, height);
       this.world.coaster.rideView?.resize(width, height);
       this.world.railRace.rideView?.resize(width, height);
@@ -1628,7 +1659,7 @@ export class Game {
       // time the map opens or shuts beside her (16 Dec 2026) or the phone
       // turns. Not while a cover is held over a view still warming: none of
       // the canvas shows then, and the hold owns which frames draw.
-      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.drawBetweenBands(this.noteView());
+      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.parkRender.redraw();
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     this.world.balloon?.resize(window.innerWidth, window.innerHeight);
@@ -2415,6 +2446,8 @@ export class Game {
       pixelRatio: renderer.getPixelRatio(),
       adaptiveResolution: this.engine.adaptiveResolution.state(),
       canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+      // The screen's pictures of the park, and what each cost in the last frame that drew more than one (`game/views/`).
+      views: Array.from({ length: this.views.count }, (_, i) => ({ ...this.views.at(i).rect, ...(this.views.split ? this.parkRender.viewCosts[i] : {}) })),
       viewport: [window.innerWidth, window.innerHeight],
       hardwareConcurrency: navigator.hardwareConcurrency,
     };
@@ -4013,6 +4046,8 @@ export class Game {
     // A door's close shot (`throughDoor`) says where the camera is to be
     // before it moves there.
     this.advanceDoorShot(this.frameContext.dt);
+    // `?views=2` shares the screen out unless something has the whole of it.
+    this.views.arrange(this.ownView !== null || this.selfie !== null || this.miniGames.active || this.bookReader.isOpen || this.shirtDrawing !== null);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
     this.camera.update(
@@ -4023,6 +4058,7 @@ export class Game {
       this.player.topHeight,
       this.player.flightHeight,
     );
+    this.views.follow(this.frameContext, this.player.position, this.player.velocity, this.player.framePath, this.player.topHeight, this.player.flightHeight);
     this.advanceSweep(this.frameContext.dt);
     this.advanceTvFade();
     this.advanceCruiserShot(this.frameContext.dt);
@@ -4094,7 +4130,9 @@ export class Game {
     this.updateHud(tick);
     // Every label has said what it wants this frame; now the one owner decides
     // which are drawn — after every system, against the camera about to draw.
-    const view = { camera: this.view, width: this.engine.width, height: this.engine.height };
+    // Her own picture: the whole canvas, unless it is shared (`game/views/`).
+    const { rect } = this.views.at(0);
+    const view = { camera: this.view, width: rect.width, height: rect.height };
     this.player.keepNameInView(view);
     this.world.labels.resolve(view, tick.dt);
     // The owl fades while she is close to the lens that draws this frame, and
@@ -4183,42 +4221,14 @@ export class Game {
     return ready;
   }
 
-  /**
-   * How far the haze is pushed out for `camera` (`DayNight.fitFogTo`): all the
-   * way for a ride's own; not at all for the follow camera, whose view is from
-   * the ground — except while it follows her down under her parachute, when it
-   * is as high as she is and eases back to the ground's own as she lands.
-   */
+  /** How far the haze is pushed out for `camera` (`game/render/viewNotes.ts`). */
   private aloft(camera: PerspectiveCamera): number {
-    if (camera !== this.camera.camera) return 1;
-    return smoothstep(0, PARACHUTE_HAZE_HEIGHT, this.world.balloon?.parachute?.heightNow ?? 0);
+    return aloft(this.renderHost, camera);
   }
 
-  /**
-   * What drawing the park tells the simulation about the camera, before the
-   * draw: only the children this camera can see are drawn (step 4 of
-   * docs/perf/FRAME-DROPS-2026-11.md; `check:crowd-cull`) — the same call picks
-   * each child's level of detail by how much of the picture she fills (step 16;
-   * `core/instancedLod.ts`) — and the children it
-   * cannot see are simulated in fewer, longer steps (step 11;
-   * `entities/npc/simLod.ts`, `check:npc-sim-lod`) — same camera, after the
-   * cull has brought its world matrix up to date. Each railway bridge's level
-   * of detail is chosen the same way (`world/train/bridgeLod.ts`). Its own
-   * method so a `?clock=` step, which draws nothing, tells it too.
-   */
+  /** What drawing the park tells the simulation about the camera (`game/render/viewNotes.ts`). */
   private noteView(): PerspectiveCamera {
-    const camera = this.view;
-    camera.updateWorldMatrix(true, false);
-    this.world.castleShow.shutInFor(camera, this.parkWarmup.ready && !this.miniGames.hidesPark);
-    this.world.fireworks?.seenThrough(camera, this.picturing ? this.pictureTall : this.engine.height);
-    chooseBridgeLevels(this.engine.scene, camera);
-    chooseFarScenery(this.engine.scene, camera);
-    this.world.building.ballPit.chooseFor(camera);
-    this.world.dayNight.fitFogTo(camera, this.aloft(camera));
-    this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
-    cullCrowdsFor(this.engine.scene, camera, this.world.dayNight.keyLight);
-    noteNpcViewCamera(camera);
-    return camera;
+    return this.parkRender.noteView();
   }
 
   private footTaken = 0;
@@ -4858,81 +4868,9 @@ export class Game {
    */
   private arrivalCameraReleased = false;
 
-  /**
-   * This frame's draw, through {@link revealHold}: drawn as ever, unless a
-   * cover is up over a view that is not warm yet, in which case nothing is
-   * drawn and the canvas keeps its last picture under the cover. The scene
-   * and camera handed over are exactly the ones {@link draw} renders the park
-   * with; a curtain game that hides the park has no park view to warm.
-   */
+  /** This frame's draw, or none while a cover is held over a view still warming (`game/render/ParkRender.ts`). */
   private render(): void {
-    const parkDrawn = !this.miniGames.hidesPark;
-    // The crowd is culled for this camera before the hold, so a warm-up
-    // collects exactly the crowd the draw would draw (`noteView`).
-    const camera = parkDrawn ? this.noteView() : (this.view);
-    // A curtain game that hides the park is the view behind its own cover.
-    this.revealHold.frame(parkDrawn ? (warmup) => this.warmPasses(warmup, camera) : (warmup) => this.miniGames.warm(warmup), () => this.drawBetweenBands(camera));
-  }
-
-  /** {@link draw}, only as much of the screen as a selfie's picture has, and black on both sides of it. */
-  private drawBetweenBands(camera: Camera): void {
-    const { renderer, width, height } = this.engine;
-    const between = this.selfie?.between;
-    const across = Math.round(width * (between?.wide ?? 1));
-    const tall = Math.round(height * (between?.tall ?? 1));
-    if (across >= width && tall >= height) return this.draw(camera);
-    renderer.setScissor(Math.round((width - across) / 2), Math.round((height - tall) / 2), across, tall);
-    renderer.setScissorTest(true);
-    try {
-      this.draw(camera);
-    } finally {
-      renderer.setScissorTest(false);
-    }
-  }
-
-  /**
-   * Every pass {@link draw} renders the park in, handed to a warm-up: the
-   * park through `camera`, and the ferris car's second pass on its own layer —
-   * whose lights are not the same set, so neither are its programs.
-   */
-  private warmPasses(warmup: ViewWarmup, camera: Camera): void {
-    // The room she is in, whole, and not just the part this frame's camera
-    // sees: she walks on, the camera follows, and the rest of it is a second
-    // away — see `drawnBy`.
-    const reach = {
-      centre: this.player.position,
-      radius: WARM_NEAR_RADIUS,
-      // What goes wherever she goes, whole: drawn here soon whatever it is
-      // doing now (`drawnBy`).
-      travelling: [
-        this.player.group,
-        this.parade.group,
-        this.heldBalloons.group,
-        this.highlights.group,
-        this.foliageFade.group,
-        this.tapNavigator.markerRoot,
-      ],
-    };
-    warmup.add(this.engine.scene, camera, reach);
-    // What she may eat here, before it is in her hand.
-    const food = foods()?.sample;
-    if (food) warmup.addRoots([food], this.engine.scene, camera);
-    // Her dissolve for the claw machine's close-up (#825): a dithered clone of
-    // every material of hers and her pets', other programs, which would
-    // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
-    const herFade = this.world.arcade.herFadeVariant() ?? this.world.reptileHouse.herFadeVariant();
-    if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
-    // And her dissolve for the suite's telly, under the hotel's lights.
-    if (this.world.hotel.playerIsInside) {
-      const tvFade = this.watchFade().variant();
-      tvFade.during(() => warmup.addRoots(tvFade.roots, this.engine.scene, camera));
-    }
-    // By day and by night: a ride is long enough for one to turn into the other.
-    if (this.world.ferrisWheel.isRiding) for (const lighting of this.world.parkLightings()) lighting.during(() => this.world.ferrisWheel.warm((roots, layer) => {
-      camera.layers.set(layer);
-      warmup.addRoots(roots, this.engine.scene, camera);
-      camera.layers.set(0);
-    }));
+    this.parkRender.render();
   }
 
   /**
@@ -4959,90 +4897,10 @@ export class Game {
     return 0.95 * (0.65 * programs + 0.35 * pictures);
   }
 
+  /** One picture of the park through `camera`, and whatever is over it (`game/render/ParkRender.ts`). */
   private draw(camera: Camera): void {
-    // Covered from edge to edge: the canvas keeps its last picture.
-    if (this.shirtDrawing) return;
-    const renderer = this.engine.renderer;
-    // Not until the warm-up has readied it with the rest of the park.
-    if (this.parkWarmup.ready) this.world.castleShow.showFor(camera);
-    // The suite telly's picture, into its own target, before anything is
-    // drawn to the screen — so it is this frame's picture on the glass.
-    if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);
-    // With the ink line on, clearing waits until its hidden picture is taken
-    // (`InkPass.render`): nothing touches the screen before then. The sky is
-    // drawn after everything solid, where that has left room.
-    const inked = !this.miniGames.hidesPark;
-    if (!inked) {
-      if (renderer.getScissorTest()) clearBlack(renderer);
-      renderer.clear(true, true, true);
-    }
-    // A mini-game paints its own sky, so the park's passes are skipped entirely
-    // while one is on screen — the frame costs no more than it would at home.
-    if (!this.miniGames.hidesPark) {
-      // Mist and rays go over the lines, from the same picture of how far
-      // everything is; what they draw for themselves goes in before the screen.
-      const pass = inkPassOf(renderer);
-      const air = pass !== null && this.world.layAir(!shutIn.nothingOutside);
-      if (pass) pass.keepFar = air;
-      const backdrop = (): void => {
-        this.world.water.beforeScreen(renderer, this.engine.scene, camera);
-        if (pass?.depth) this.world.ferrisWheel.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
-        if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
-        if (inked) {
-          // Behind shut doors it is dark: no sky, and none of the canvas's own colour in a crack.
-          if (renderer.getScissorTest() || shutIn.nothingOutside) clearBlack(renderer);
-          renderer.clear(!shutIn.nothingOutside, true, true);
-        }
-      };
-      const behind = (): void => {
-        if (!shutIn.nothingOutside) this.sky.render(renderer, camera, !this.world.parkAway && this.world.parkDrawn);
-      };
-      // The crowd was culled for `camera` in `render`, before the hold; every
-      // other item is culled here, and put back the moment the pass is drawn.
-      const itemCull = this.itemCull?.enabled ? this.itemCull : null;
-      // The culler watches its hinges' world matrices for movement, so this
-      // frame's are computed first — here rather than inside render, which is
-      // told not to do it twice (`apply` turns the scene's auto-update off
-      // for the pass and `restore` puts it back): the same work, done once.
-      if (itemCull) this.engine.scene.updateMatrixWorld();
-      itemCull?.apply(this.engine.scene, camera, renderer);
-      try {
-        renderInked(renderer, this.engine.scene, camera, backdrop, behind);
-      } finally {
-        this.world.layAir(false);
-        itemCull?.restore();
-      }
-      // The ferris wheel's car, drawn a second time over the finished frame.
-      // The camera is bolted inside it, so nothing outside it should ever be in
-      // front — but the ride flies through twelve-metre cloud puffs, and while
-      // one is passing, parts of it really are nearer than parts of the car.
-      // The depth buffer is right and the picture is wrong. So the car is a
-      // viewmodel: clear the depth and put it back on top, where it still sorts
-      // correctly against itself. See `FerrisWheelRide.drawsCarInFront`.
-      if (this.world.ferrisWheel.drawsCarInFront && this.cameraOverride && camera === this.cameraOverride) {
-        renderer.clearDepth();
-        this.cameraOverride.layers.set(VIEWMODEL_LAYER);
-        renderInked(renderer, this.engine.scene, this.cameraOverride);
-        this.cameraOverride.layers.set(0);
-      }
-    }
-    this.miniGames.render(renderer, this.picturing ?? this.selfie?.view ?? null);
-    // A library book, open over everything else — its own scene and camera,
-    // on a cleared depth buffer, in front of its own dim vignette.
-    this.bookReader.render(renderer);
+    this.parkRender.draw(camera);
   }
-}
-
-/** All of the screen black, whatever part of it is being drawn on. */
-function clearBlack(renderer: WebGLRenderer): void {
-  const within = renderer.getScissorTest();
-  const colour = renderer.getClearColor(new Color());
-  const alpha = renderer.getClearAlpha();
-  renderer.setScissorTest(false);
-  renderer.setClearColor(0x000000, 1);
-  renderer.clear(true, false, false);
-  renderer.setClearColor(colour, alpha);
-  renderer.setScissorTest(within);
 }
 
 /**

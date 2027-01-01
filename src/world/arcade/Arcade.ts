@@ -260,7 +260,7 @@ export class Arcade implements GameSystem {
   }
 
   /**
-   * **Her dissolve, for the cover's warm-up into this room** (`Game.warmPasses`)
+   * **Her dissolve, for the cover's warm-up into this room** (`game/render/warmPasses.ts`)
    * — the claw machine's close-up (`ClawMachine.herFadeVariant`). Only while she
    * is in here: the programs are keyed on the room's lights, so anywhere else
    * they would be the wrong ones.

@@ -119,7 +119,7 @@ interface ClawState {
  * is home: a program linked on a frame she can see blocks it
  * (`core/viewWarmup.ts`), and the close-up's dissolve is made of new ones —
  * her materials' dithered clones (`art/style/modelFade.ts`) — which the cover
- * into the room must have linked already (`Game.warmPasses`). Unwarmed, the
+ * into the room must have linked already (`game/render/warmPasses.ts`). Unwarmed, the
  * first fade linked three, measured at 29 ms (M4 Pro) to 72 ms (the phone
  * stand-in, 4x CPU throttle) in one frame.
  */

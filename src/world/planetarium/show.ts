@@ -29,6 +29,7 @@ import { starCatalogue, STAR_DATA, type StarCatalogue } from '../stars/catalogue
 import { BV_FROM, BV_TO, MAG_FROM, MAG_TO } from '../stars/starPack';
 import { SKY_KEYS } from '../skyLook';
 import { starsToWorld } from '../stars/starTime';
+import { pictureSize } from '../../core/pictureView';
 import { PLANETARIUM_ROOM_RADIUS, PLANETARIUM_WALL_HEIGHT } from './dimensions';
 import { SHOW_FIGURES, type Figure } from './figures';
 import { Sketch, type Spot } from './sketch';
@@ -305,7 +306,8 @@ export class StarShow {
     this.field.name = 'planetarium-stars';
     this.field.frustumCulled = false;
     this.field.onBeforeRender = (renderer: WebGLRenderer) => {
-      pixels.value = renderer.getDrawingBufferSize(_size).y;
+      // As tall as the picture it is drawn in: the canvas, or this view's part of it.
+      pixels.value = pictureSize(renderer, _size).y;
     };
     this.sky.add(this.field);
 

@@ -29,6 +29,7 @@ import { CULLS_ITSELF } from '../cullSquares';
 import { WIND_ALONG } from '../bowColour';
 import { WEATHER_ORDER } from '../../core/inkPass';
 import { air, WISPS } from '../../core/air';
+import { pictureSlot } from '../../core/pictureView';
 import { SCREEN_VERTEX, ScreenPass } from './screenPass';
 
 /**
@@ -313,10 +314,11 @@ export class Mist {
   readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
   private readonly noise: DataTexture;
   private readonly states: WebGLRenderTarget[] = [];
-  private readonly rays: WebGLRenderTarget;
+  /** The sun's rays and the mist at a part of the picture's size: one of each for each view of the screen (`core/pictureView.ts`), each fitted to its own view. */
+  private readonly rays: WebGLRenderTarget[] = [];
   private readonly step: ShaderMaterial;
   private readonly march: ShaderMaterial;
-  private readonly small: WebGLRenderTarget;
+  private readonly small: WebGLRenderTarget[] = [];
   private readonly look: ShaderMaterial;
   private readonly pass: ScreenPass;
   private owed = FIRST_STEPS * FLOW_STEP;
@@ -354,16 +356,15 @@ export class Mist {
         type: HalfFloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping,
       }));
     }
-    this.rays = new WebGLRenderTarget(1, 1, { format: RedFormat, type: UnsignedByteType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
-    this.small = new WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
+    const [rays, small] = this.pictures(0);
     // The same `uMist` as the layer's own.
     const uMist = { value: 0 };
     this.look = pass('mist-small', SMALL_FRAGMENT, { uMist });
     this.pass = new ScreenPass(this.step);
 
     const over = pass('mist', MIST_FRAGMENT, {
-      uRays: { value: this.rays.texture }, uRaySize: { value: new Vector2(1, 1) }, uShade: { value: new Color() }, uLit: { value: new Color() },
-      uSunlight: { value: new Color() }, uMist, uSmall: { value: this.small.texture }, uBeams: { value: 0 },
+      uRays: { value: rays.texture }, uRaySize: { value: new Vector2(1, 1) }, uShade: { value: new Color() }, uLit: { value: new Color() },
+      uSunlight: { value: new Color() }, uMist, uSmall: { value: small.texture }, uBeams: { value: 0 },
     });
     over.setValues({ transparent: true, premultipliedAlpha: true, blending: NormalBlending });
     this.mesh = new Mesh(this.pass.screen, over);
@@ -381,15 +382,25 @@ export class Mist {
       this.made = true;
       const target = renderer.getRenderTarget();
       this.flow(renderer);
-      this.pass.draw(renderer, this.march, this.rays);
-      this.pass.draw(renderer, this.look, this.small);
+      this.pass.draw(renderer, this.march, rays);
+      this.pass.draw(renderer, this.look, small);
       renderer.setRenderTarget(target);
     };
   }
 
+  /** The rays' picture and the mist's for the `slot`th view of the screen, made when first asked for. */
+  private pictures(slot: number): readonly [WebGLRenderTarget, WebGLRenderTarget] {
+    const rays = (this.rays[slot] ??= new WebGLRenderTarget(1, 1, { format: RedFormat, type: UnsignedByteType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
+    const small = (this.small[slot] ??= new WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter }));
+    return [rays, small];
+  }
+
   /** Bytes its pictures hold. */
   get bytes(): number {
-    return CELLS * CELLS * 2 + this.states.length * CELLS * CELLS * 8 + this.rays.width * this.rays.height + this.small.width * this.small.height * 4;
+    let bytes = CELLS * CELLS * 2 + this.states.length * CELLS * CELLS * 8;
+    for (const rays of this.rays) bytes += rays.width * rays.height;
+    for (const small of this.small) bytes += small.width * small.height * 4;
+    return bytes;
   }
 
   /** Whether there is any of it to draw. */
@@ -427,6 +438,10 @@ export class Mist {
   before(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: Texture, light: DirectionalLight): void {
     const target = renderer.getRenderTarget();
     const uniforms = this.uniforms;
+    // This view's own, and what is laid over its picture reads them.
+    const [rays, small] = this.pictures(pictureSlot(renderer));
+    uniforms['uRays']!.value = rays.texture;
+    uniforms['uSmall']!.value = small.texture;
     this.shared.uDepth.value = depth;
     this.shared.uUnproject.value.copy(camera.projectionMatrixInverse);
     this.shared.uEyeWorld.value.copy(camera.matrixWorld);
@@ -435,17 +450,17 @@ export class Mist {
       const times = Math.min(Math.floor(this.owed / FLOW_STEP), MOST_STEPS);
       for (let i = 0; i < times; i += 1) this.flow(renderer);
       this.owed -= times * FLOW_STEP;
-      this.pass.fit(renderer, target, this.small, MIST_SHARE);
-      this.pass.draw(renderer, this.look, this.small);
+      this.pass.fit(renderer, target, small, MIST_SHARE);
+      this.pass.draw(renderer, this.look, small);
     }
     const map = light.shadow.map?.texture;
     if (uniforms['uBeams']!.value > 0.003 && map) {
-      this.pass.fit(renderer, target, this.rays, RAY_SHARE);
-      (uniforms['uRaySize']!.value as Vector2).set(this.rays.width, this.rays.height);
+      this.pass.fit(renderer, target, rays, RAY_SHARE);
+      (uniforms['uRaySize']!.value as Vector2).set(rays.width, rays.height);
       const m = this.march.uniforms;
       m['uShadow']!.value = map;
       (m['uShadowMatrix']!.value as Matrix4).copy(light.shadow.matrix);
-      this.pass.draw(renderer, this.march, this.rays);
+      this.pass.draw(renderer, this.march, rays);
     }
     renderer.setRenderTarget(target);
   }
@@ -463,8 +478,8 @@ export class Mist {
   dispose(): void {
     this.pass.dispose();
     this.noise.dispose();
-    this.rays.dispose();
-    this.small.dispose();
+    for (const rays of this.rays) rays.dispose();
+    for (const small of this.small) small.dispose();
     for (const state of this.states) state.dispose();
     for (const material of [this.step, this.march, this.look, this.mesh.material]) material.dispose();
   }

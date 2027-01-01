@@ -1,0 +1,289 @@
+import type { Camera, PerspectiveCamera } from 'three';
+import { VIEWMODEL_LAYER } from '../../core/constants';
+import { setPictureHeight } from '../../core/detail';
+import { inkPassOf, renderInked } from '../../core/inkPass';
+import { drawing } from '../../core/pictureView';
+import { shutIn } from '../../core/shutIn';
+import type { ViewWarmup } from '../../core/viewWarmup';
+import { skyViewFor } from '../../world/Sky';
+import type { RenderView } from '../views/RenderView';
+import { clearBlack } from './clearBlack';
+import type { RenderHost } from './RenderHost';
+import { noteView, noteViewThrough } from './viewNotes';
+import { warmPasses } from './warmPasses';
+
+/**
+ * **How a frame is drawn**: the order of its passes, and whether it is drawn
+ * at all. Moved out of `Game`, which says when; this says how.
+ *
+ * ## One picture, or one for each player
+ *
+ * With one view (`game/views/GameViews.ts`) the frame is one picture over the
+ * whole canvas, drawn exactly as it always was: {@link render} takes the old
+ * path and nothing below the line "more than one picture" runs.
+ *
+ * With more, each view is drawn in turn, whole, into its own rectangle of the
+ * one canvas ({@link drawViews}). What is the frame's is done once: the hotel
+ * telly's picture, before any view; the mist's flow, which steps by the clock
+ * whichever view asks first; the culler's filing and its watch on the hinges.
+ * Everything else in {@link park} is one view's and is done for each.
+ */
+export class ParkRender {
+  private readonly host: RenderHost;
+  /** A selfie's picture has only the middle of the screen, and it is black beside it ({@link drawBetweenBands}). */
+  private banded = false;
+  /**
+   * What each view of the last frame cost, in draw calls and triangles, by
+   * its index: for `?perf=1`, whose probe is what stops the renderer
+   * forgetting its counts at every pass. Nothing is counted without it, and
+   * nothing with one view, whose cost is the frame's.
+   */
+  readonly viewCosts: { draws: number; triangles: number }[] = [];
+
+  constructor(host: RenderHost) {
+    this.host = host;
+  }
+
+  /** What the draw tells the simulation about the camera it is about to draw through (`viewNotes.ts`). */
+  noteView(): PerspectiveCamera {
+    return noteView(this.host);
+  }
+
+  /**
+   * This frame's draw, through the game's `RevealHold`: drawn as ever, unless
+   * a cover is up over a view that is not warm yet, in which case nothing is
+   * drawn and the canvas keeps its last picture under the cover. The scene
+   * and camera handed over are exactly the ones {@link draw} renders the park
+   * with; a curtain game that hides the park has no park view to warm.
+   */
+  render(): void {
+    const { host } = this;
+    const parkDrawn = !host.miniGames.hidesPark;
+    // More than one picture of the park: each in turn. (A curtain game that
+    // hides the park is one picture of its own, whatever the park's are.)
+    if (parkDrawn && host.views.split) {
+      host.revealHold.frame(this.warmViews, this.drawViews);
+      return;
+    }
+    // The crowd is culled for this camera before the hold, so a warm-up
+    // collects exactly the crowd the draw would draw (`noteView`).
+    const camera = parkDrawn ? this.noteView() : host.view();
+    // A curtain game that hides the park is the view behind its own cover.
+    host.revealHold.frame(parkDrawn ? (warmup) => warmPasses(host, warmup, camera) : (warmup) => host.miniGames.warm(warmup), () => this.drawBetweenBands(camera));
+  }
+
+  /** {@link draw}, only as much of the screen as a selfie's picture has, and black on both sides of it. */
+  drawBetweenBands(camera: Camera): void {
+    const { renderer, width, height } = this.host.engine;
+    const between = this.host.between();
+    const across = Math.round(width * (between?.wide ?? 1));
+    const tall = Math.round(height * (between?.tall ?? 1));
+    if (across >= width && tall >= height) return this.draw(camera);
+    renderer.setScissor(Math.round((width - across) / 2), Math.round((height - tall) / 2), across, tall);
+    renderer.setScissorTest(true);
+    this.banded = true;
+    try {
+      this.draw(camera);
+    } finally {
+      this.banded = false;
+      renderer.setScissorTest(false);
+    }
+  }
+
+  /**
+   * The frame drawn again at once, outside the loop and whatever a cover is
+   * doing: the canvas has just changed size, which cleared it.
+   */
+  redraw(): void {
+    if (this.host.views.split) this.drawViews();
+    else this.drawBetweenBands(this.noteView());
+  }
+
+  /** One picture over the whole canvas through `camera`, and whatever is over it. */
+  draw(camera: Camera): void {
+    // Covered from edge to edge: the canvas keeps its last picture.
+    if (this.host.covered()) return;
+    this.park(camera, true);
+    this.over();
+  }
+
+  // --- more than one picture ------------------------------------------------
+
+  /**
+   * Every view, whole, each in its own rectangle. **Player one's is drawn
+   * last**: what a draw chooses for its camera stays written in the scene
+   * afterwards (who of the crowd is packed, the haze, the sun's shadow box,
+   * what is shut out of a closed room), and the simulation between frames
+   * finds there what it always has, hers.
+   *
+   * A class field, made once: the frame makes no closure to hand the hold.
+   */
+  private readonly drawViews = (): void => {
+    const { host } = this;
+    if (host.covered()) return;
+    const { views } = host;
+    // The telly's picture is the frame's, not a view's: once, into its own
+    // target, and before any view has made its choices. Its park tour makes
+    // choices of its own for its own camera.
+    const { info } = host.engine.renderer;
+    host.world.hotel.renderTv(host.engine.renderer);
+    for (let i = views.count - 1; i >= 0; i -= 1) {
+      const view = views.at(i);
+      const draws = info.render.calls;
+      const triangles = info.render.triangles;
+      this.enter(view);
+      noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null);
+      this.park(view.camera, false, i !== views.count - 1);
+      // Only while something keeps the counts from one pass to the next (`core/perfProbe.ts`).
+      if (!info.autoReset) {
+        const cost = (this.viewCosts[i] ??= { draws: 0, triangles: 0 });
+        cost.draws = info.render.calls - draws;
+        cost.triangles = info.render.triangles - triangles;
+      }
+    }
+    this.leave();
+    this.over();
+  };
+
+  /** Every view's passes, handed to a cover's warm-up: what {@link drawViews} is about to draw. */
+  private readonly warmViews = (warmup: ViewWarmup): void => {
+    const { host } = this;
+    const { views } = host;
+    for (let i = views.count - 1; i >= 0; i -= 1) {
+      const view = views.at(i);
+      this.enter(view);
+      // The crowd this view's camera sees, so the warm-up collects the crowd its draw will draw.
+      noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null);
+      warmPasses(host, warmup, view.camera);
+    }
+    this.leave();
+  };
+
+  /**
+   * Everything that is one view's, set for `view` before anything is chosen
+   * or drawn for it: its part of the canvas, which of each pass's own
+   * pictures it has, how tall the picture is (things are drawn as finely as
+   * they are big in *this* picture, `core/detail.ts`), and the sky as this
+   * view sees it.
+   */
+  private enter(view: RenderView): void {
+    const { host } = this;
+    const { renderer, width, height } = host.engine;
+    drawing.view = view.index;
+    view.aim(renderer, width, height);
+    setPictureHeight(host.views.detailByView ? view.rect.height : height);
+    host.sky.setAspect(view.rect.width / Math.max(1, view.rect.height));
+    this.pointSky(view);
+  }
+
+  /** The whole canvas again, one picture, and the sky as player one sees it: as a frame with one view finds things. */
+  private leave(): void {
+    const { host } = this;
+    const { renderer, width, height, aspect } = host.engine;
+    drawing.view = 0;
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, width, height);
+    setPictureHeight(height);
+    host.sky.setAspect(aspect);
+    this.pointSky(host.views.at(0));
+  }
+
+  /** The sky slides with where this view's camera stands and turns with where it points, and the sun and moon go where it sees them. */
+  private pointSky(view: RenderView): void {
+    const { sky, world } = this.host;
+    const { follow } = view;
+    sky.setParallax(follow.skyAnchor.x, follow.skyAnchor.y, follow.viewHalfHeight);
+    sky.setView(skyViewFor(view.ownCamera, follow.forward));
+    world.dayNight.placeSkyDiscs();
+  }
+
+  // --- one picture ----------------------------------------------------------
+
+  /** What is drawn over the park and over every view of it: a curtain game or its curtain, and an open book. */
+  private over(): void {
+    const { host } = this;
+    host.miniGames.render(host.engine.renderer, host.photoView());
+    // A library book, open over everything else — its own scene and camera,
+    // on a cleared depth buffer, in front of its own dim vignette.
+    host.bookReader.render(host.engine.renderer);
+  }
+
+  /**
+   * One picture of the park through `camera`, into whatever part of the
+   * canvas the renderer is pointed at.
+   *
+   * `telly`: the hotel telly's picture is drawn here too, as it is with one
+   * view. `again`: a view of this frame has been drawn already, so what is
+   * the frame's own is not done twice (`ItemCull.apply`).
+   */
+  private park(camera: Camera, telly: boolean, again = false): void {
+    const { host } = this;
+    const { world, miniGames } = host;
+    const { renderer, scene } = host.engine;
+    // Not until the warm-up has readied it with the rest of the park.
+    if (host.parkWarmup.ready) world.castleShow.showFor(camera);
+    // The suite telly's picture, into its own target, before anything is
+    // drawn to the screen — so it is this frame's picture on the glass.
+    if (telly && !miniGames.hidesPark) world.hotel.renderTv(renderer);
+    // With the ink line on, clearing waits until its hidden picture is taken
+    // (`InkPass.render`): nothing touches the screen before then. The sky is
+    // drawn after everything solid, where that has left room.
+    const inked = !miniGames.hidesPark;
+    if (!inked) {
+      if (this.banded) clearBlack(renderer);
+      renderer.clear(true, true, true);
+    }
+    // A mini-game paints its own sky, so the park's passes are skipped entirely
+    // while one is on screen — the frame costs no more than it would at home.
+    if (!miniGames.hidesPark) {
+      // Mist and rays go over the lines, from the same picture of how far
+      // everything is; what they draw for themselves goes in before the screen.
+      const pass = inkPassOf(renderer);
+      const air = pass !== null && world.layAir(!shutIn.nothingOutside);
+      if (pass) pass.keepFar = air;
+      const backdrop = (): void => {
+        world.water.beforeScreen(renderer, scene, camera);
+        if (pass?.depth) world.ferrisWheel.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
+        if (air && pass.depth) world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
+        if (inked) {
+          // Behind shut doors it is dark: no sky, and none of the canvas's own colour in a crack.
+          if (this.banded || shutIn.nothingOutside) clearBlack(renderer);
+          renderer.clear(!shutIn.nothingOutside, true, true);
+        }
+      };
+      const behind = (): void => {
+        if (!shutIn.nothingOutside) host.sky.render(renderer, camera, !world.parkAway && world.parkDrawn);
+      };
+      // The crowd was culled for `camera` in `render`, before the hold; every
+      // other item is culled here, and put back the moment the pass is drawn.
+      const culler = host.itemCull();
+      const itemCull = culler?.enabled ? culler : null;
+      // The culler watches its hinges' world matrices for movement, so this
+      // frame's are computed first — here rather than inside render, which is
+      // told not to do it twice (`apply` turns the scene's auto-update off
+      // for the pass and `restore` puts it back): the same work, done once.
+      if (itemCull) scene.updateMatrixWorld();
+      itemCull?.apply(scene, camera, renderer, again);
+      try {
+        renderInked(renderer, scene, camera, backdrop, behind);
+      } finally {
+        world.layAir(false);
+        itemCull?.restore();
+      }
+      // The ferris wheel's car, drawn a second time over the finished frame.
+      // The camera is bolted inside it, so nothing outside it should ever be in
+      // front — but the ride flies through twelve-metre cloud puffs, and while
+      // one is passing, parts of it really are nearer than parts of the car.
+      // The depth buffer is right and the picture is wrong. So the car is a
+      // viewmodel: clear the depth and put it back on top, where it still sorts
+      // correctly against itself. See `FerrisWheelRide.drawsCarInFront`.
+      const ride = host.rideView();
+      if (world.ferrisWheel.drawsCarInFront && ride && camera === ride) {
+        renderer.clearDepth();
+        ride.layers.set(VIEWMODEL_LAYER);
+        renderInked(renderer, scene, ride);
+        ride.layers.set(0);
+      }
+    }
+  }
+}
