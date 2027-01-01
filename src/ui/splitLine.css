@@ -1,0 +1,57 @@
+/* The line between two players' halves of the screen (`ui/SplitLine.ts`):
+   two bands side by side, each in the colour of the child whose half it is
+   beside. It grows from the screen's edge as the screen splits and shrinks
+   back to it as the two pictures join, in step with `BLEND_SECONDS`
+   (`game/views/Together.ts`). Made only with two players. */
+
+.split-line {
+  position: absolute;
+  display: flex;
+  pointer-events: none;
+  transition: transform 0.45s ease-in-out;
+}
+
+.split-line[hidden] {
+  display: none;
+}
+
+.split-line[data-eased='false'] {
+  transition: none;
+}
+
+.split-line > i {
+  flex: 1;
+  background: var(--player-0, #fff);
+}
+
+.split-line > i + i {
+  background: var(--player-1, #fff);
+}
+
+/* Side by side: the line runs down the middle, and grows from the top. */
+.split-line[data-axis='columns'] {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 0.1875rem);
+  width: 0.375rem;
+  flex-direction: row;
+  transform-origin: 50% 0;
+}
+
+.split-line[data-axis='columns'][data-shown='false'] {
+  transform: scaleY(0);
+}
+
+/* One above the other: it runs across the middle, and grows from the left. */
+.split-line[data-axis='rows'] {
+  left: 0;
+  right: 0;
+  top: calc(50% - 0.1875rem);
+  height: 0.375rem;
+  flex-direction: column;
+  transform-origin: 0 50%;
+}
+
+.split-line[data-axis='rows'][data-shown='false'] {
+  transform: scaleX(0);
+}

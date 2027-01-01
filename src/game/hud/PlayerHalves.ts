@@ -212,6 +212,7 @@ export class PlayerHalves {
       extent.width = rect.width;
     }
     // Player one's chips keep to her own picture: placed in it, and never over the line into the other child's.
-    this.host.actionChips.bounds = this.panes.shown(0) ? this.panes.rect(0) : null;
+    // In one picture of them both her chips have the whole of it, as with one player.
+    this.host.actionChips.bounds = this.panes.shown(0) && !views.joined ? this.panes.rect(0) : null;
   }
 }
