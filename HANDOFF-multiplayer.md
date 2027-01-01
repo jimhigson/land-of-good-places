@@ -167,11 +167,26 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
 - Measured by the sessions engineer, headless on the M4 Pro, 1280x720 at
   pixel ratio 2: one player 332 draws, 8.4 ms p50; two players 607 draws,
   10.9 ms p50, 14.3 ms p99. Two players miss 8.3 ms here.
-- [ ] In flight: `mp/w2-cursors`; a read-only design run for the next
-  tracks (spaces and light per view, buildings' occupancy, HUD per half,
-  arrows).
-- [ ] Not started: two markers on "Who's playing?", creation in a half,
-  player two's own saved character (she is a guest "Player 2" today).
+- [x] Merged 1 Jan: `mp/w2-cursors` (click intents, drawn cursors, no
+  browser pointer, `setPointerBadge`), `mp/w3-select` (two markers on
+  "Who's playing?", both must choose, creators in halves, player two's own
+  saved character), `mp/w2-bus` (both ride the cat bus, one film). Each has
+  its own handoff. 749 tests pass on the merge.
+- Jim, 1 Jan, later: on foot the screen is **one picture when the two are
+  close**, splitting when they walk apart and joining again (this replaces
+  the earlier default "always split on foot"). And: "give player 1 and 2 a
+  distinct colour to show their destination waypoints, name label, cursors
+  etc in".
+- [ ] In flight, one workflow: a seam commit (`mp/s1-seam`), then
+  `mp/s1-views` (each half draws and lights its own child's space),
+  `mp/s1-doors` then `mp/s1-doors-big` (doors open for the second child),
+  `mp/s1-halves` (HUD and iris per half, player colours, name labels,
+  find-arrows) then `mp/s1-together` (one picture when close). Each is
+  reviewed by running it, then fixed. The plan they follow is the design
+  run's output, kept at
+  `/private/tmp/claude-501/s/436451223254/scratchpad/plan2b.json`.
+- [ ] After that: player two pressing things (lifts, seats, shops, rides),
+  then stages 2 to 5.
 - Test browsers on this Mac go through
   `/private/tmp/claude-501/s/436451223254/scratchpad/look/quiet.mjs` (muted,
   two at a time over all agents). `pnpm run build` rewrites the three park
