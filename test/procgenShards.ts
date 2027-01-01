@@ -117,6 +117,10 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/wheel-zoom.test.ts',
     // A second finger steers while the first holds the jetpack's button: milliseconds.
     'test/input/steer-while-holding.test.ts',
+    // A resting finger does not lose her the tap, and two that move still zoom: milliseconds.
+    'test/input/smart-multi-tap.test.ts',
+    // Each finger belongs to the view it came down in: milliseconds.
+    'test/input/pointer-views.test.ts',
     'test/adaptiveResolution.test.ts',
     // Where two players' pictures go on the one canvas: arithmetic, milliseconds.
     'test/multiplayer/viewLayout.test.ts',

@@ -16,6 +16,7 @@ export { ScriptedSource } from './sources/ScriptedSource';
 export {
   PointerControls,
   type PointerControlsOptions,
+  type PointerView,
   type ScreenPoint,
   type TapPoint,
 } from './PointerControls';

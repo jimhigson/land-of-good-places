@@ -27,15 +27,53 @@
  * **What counts as a tap lives in `tapGesture.ts`, not here** — the park map's
  * canvas and its dimmed backdrop have to answer the same question, and three
  * different answers to it is what shipped Jim's "as soon as I touch the screen
- * the map closes".
+ * the map closes". **When two fingers are a pinch lives in `pinchGesture.ts`**,
+ * for the same reason: a second finger on the glass is not one until it moves,
+ * so a thumb resting on the edge of the picture no longer loses her the tap.
+ * Two that come down together are a pair all the same, and neither looks
+ * around while the other is down: a zoom or taps can come of them, never a pan.
+ *
+ * **Every pointer belongs to one player's view** ({@link PointerView}), the
+ * one it came down in, for as long as it is down. A tap, the double-tap it may
+ * complete, a look-around, a steer and a pinch are each kept by view, so two
+ * children with a finger each on their own half of one screen are two taps and
+ * never a zoom. With one view, the whole canvas, that is one player's pointers
+ * exactly as they always were.
  */
+import { cameDownTogether, pinchBegins, PINCH_REST_PX } from './pinchGesture';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from './tapGesture';
 
-/** A point on the canvas in normalised device coordinates, ready for a camera ray. */
+/**
+ * One player's part of the picture, in client (CSS) pixels: the numbers a
+ * `PointerEvent`'s `clientX`/`clientY` are in.
+ */
+export interface PointerView {
+  /** Whose view it is. Player one is 0. */
+  readonly owner: number;
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/**
+ * A point in one player's view in normalised device coordinates, ready for a
+ * ray through that player's camera.
+ */
 export interface ScreenPoint {
-  /** -1 (left) .. +1 (right). */
+  /**
+   * Whose pointer it is: the player whose view it came down in, and player
+   * one, 0, for the mouse wherever it is. Always 0 on a screen that is not
+   * shared.
+   */
+  readonly owner: number;
+  /**
+   * -1 (left) .. +1 (right) of its owner's view. Past either once a held
+   * finger has been dragged out of the view it came down in, or the mouse is
+   * over somebody else's.
+   */
   readonly ndcX: number;
-  /** -1 (bottom) .. +1 (top). */
+  /** -1 (bottom) .. +1 (top) of its owner's view. */
   readonly ndcY: number;
 }
 
@@ -65,10 +103,24 @@ export interface PointerControlsOptions {
    */
   onHover?(point: ScreenPoint | null, onto?: EventTarget | null): void;
   /**
-   * Fired repeatedly while two fingers spread or close. `delta` is signed, in
-   * the same units as `CAMERA_ZOOM_STEP`, so it can go straight to the camera.
+   * Fired repeatedly while two fingers of one view spread or close. `delta` is
+   * signed, in the same units as `CAMERA_ZOOM_STEP`, so it can go straight to
+   * the camera of `owner`, whose view both came down in.
+   *
+   * Two fingers are a pinch once they have moved and the gap between them has
+   * changed (`pinchGesture.ts`), not from the moment the second touches the
+   * glass. The spread it took to find that out is in the first `delta`, so
+   * two fingers that came down together zoom by as much as they always did,
+   * whichever of them moved first. If one of those two never moves at all it
+   * is a pinch once that one has been down longer than a tap lasts; until
+   * then it may be a tap, and is one if it lifts.
+   *
+   * The one pinch that zooms by less: a finger already looking around, beside
+   * one that had been resting since before it came down, when the resting one
+   * then moves. What it dragged has panned the park and stays panned, and the
+   * zoom starts from where the two are.
    */
-  onPinch(delta: number): void;
+  onPinch(delta: number, owner: number): void;
   /**
    * Fired repeatedly while **one** finger or a held mouse button drags across
    * the park — "drag to look around" (#419). `dxPixels`/`dyPixels` are that
@@ -85,10 +137,17 @@ export interface PointerControlsOptions {
    *
    * Never fires for a pointer that did not start on the canvas (a drag off a
    * HUD button is that button's business), and never during a pinch — two
-   * fingers are a zoom, and the pointer that recognised the pinch is already
-   * disqualified for a different reason.
+   * fingers that move are a zoom, and neither half of one looks around again.
+   *
+   * Nor before one, for two fingers that came down together
+   * (`pinchGesture.ts`'s `cameDownTogether`): a pinch that one finger leads
+   * is a zoom and nothing else, as it always was, and not a pan and then a
+   * zoom. A finger that was on the glass longer than a tap lasts before
+   * this one came down is resting there and changes nothing: this one looks
+   * around beside it, and one already looking when another comes to rest
+   * goes on looking. `owner` is whose view the finger came down in.
    */
-  onLookDrag?(dxPixels: number, dyPixels: number): void;
+  onLookDrag?(dxPixels: number, dyPixels: number, owner: number): void;
   /**
    * Fired for a mouse wheel notch or a trackpad two-finger scroll — the desktop
    * equivalent of {@link onPinch}, and meant to be wired to the exact same
@@ -96,22 +155,29 @@ export interface PointerControlsOptions {
    * range of its own. `notches` is signed and normalised so that `1` is "one
    * ordinary wheel click", regardless of whether the browser reported the raw
    * event in pixels, lines or pages — positive zooms in, matching `onPinch`
-   * (spreading two fingers is also positive).
+   * (spreading two fingers is also positive). `owner` is always 0: the wheel
+   * is the mouse's, and the mouse is player one's.
    */
-  onWheelZoom(notches: number): void;
+  onWheelZoom(notches: number, owner: number): void;
   /**
    * **Steering her while a held button is down** ({@link holds}): where the
    * other finger is on the park, from the moment it comes down and at every
    * move, and `null` when it lifts or becomes half of a pinch. Letting go of
    * the button does not end it: she steers on down. Such a finger is never
    * also a tap, a look-around or, alone, a pinch.
+   *
+   * The button and the finger are one player's: a button held in one view
+   * makes nobody steer in another. `owner` says whose, also when `point` is
+   * `null`. While one finger steers, another on the same view's park is
+   * neither a tap nor a look-around; the first keeps the steering.
    */
-  onSteer?(point: ScreenPoint | null): void;
+  onSteer?(point: ScreenPoint | null, owner: number): void;
   /**
    * True for a button that is held to work it — the hop button, which is also
    * hold-to-fly. A finger on one is that button's and no part of a pinch, so
    * the other hand is free to steer. Any other button still counts towards a
-   * pinch (#282: they float over the park, just where a pinch starts).
+   * pinch if the finger on it goes on to move (#282: they float over the park,
+   * just where a pinch starts).
    */
   holds?(target: EventTarget | null): boolean;
   /** Fired for every press anywhere on the page, before anything else: a finger, a pen or any mouse button. */
@@ -128,6 +194,27 @@ export interface PointerControlsOptions {
    * `startedOnCanvas`). The map does not; it is the other half of the screen.
    */
   ignores?(target: EventTarget | null): boolean;
+  /**
+   * **Whose part of the picture a place is**, on a screen two players share.
+   * `null` is nobody's: a finger that comes down there is not the park's.
+   *
+   * Asked once as each finger comes down, and for the mouse as it moves, so it
+   * has to be cheap: an answer out of rectangles already worked out, never a
+   * read of the page's layout. What it answers with is copied at once and may
+   * be an object the caller writes over for the next call.
+   *
+   * Absent, the whole canvas is player one's, measured once and again when the
+   * window changes size.
+   */
+  viewAt?(clientX: number, clientY: number): PointerView | null;
+  /**
+   * A player's view wherever the pointer is. Read only beside {@link viewAt},
+   * and only for the mouse, which is player one's even over player two's half:
+   * her point is then measured in her own view, and lies outside it.
+   *
+   * Absent, a mouse that is not over player one's own view points at nothing.
+   */
+  viewOf?(owner: number): PointerView | null;
 }
 
 /**
@@ -208,55 +295,141 @@ export function wheelNotches(event: WheelEvent): number {
   return -pixels / WHEEL_NOTCH_PIXELS;
 }
 
-interface ActivePointer extends TapCandidate {
+/**
+ * A pointer on the glass. It is also the view it came down in
+ * ({@link PointerView}), copied: it is that player's for as long as it is
+ * down, wherever it is dragged and whatever the screen is divided into next.
+ */
+interface ActivePointer extends TapCandidate, PointerView {
   x: number;
   y: number;
+  /** A mouse: player one's, and never half of a pinch. */
+  readonly mouse: boolean;
   /**
    * True only if this pointer's very first event actually hit our own
    * canvas — see "Why window, not the canvas" above `attach`. A finger that
    * came down over a HUD button, an action chip, or any other tap target
-   * still counts fully towards recognising and measuring a pinch; it just
-   * can never itself become a tap, a walk, or a hover, and it is
-   * disqualified from the moment it is created rather than only once it
-   * drifts, so a press-and-release on that button can never *also* read as a
-   * tap on whatever is in the park behind it.
+   * still counts towards a pinch, once it and another finger of its view
+   * have moved; it just can never itself become a tap, a walk, or a hover,
+   * and it is disqualified from the moment it is created rather than only
+   * once it drifts, so a press-and-release on that button can never *also*
+   * read as a tap on whatever is in the park behind it.
    */
   readonly startedOnCanvas: boolean;
-  /** Set once a second finger lands, or once the drift budget is spent. */
+  /**
+   * Where it was when the newest finger of its view came down, itself
+   * included: what `pinchGesture.ts` measures "has it moved" and "has the gap
+   * changed" from. Not where it first touched, so a thumb that has crept over
+   * a minute is at rest again for the next finger to land.
+   */
+  restX: number;
+  restY: number;
+  /**
+   * Which landing it was part of. Fingers that came down together
+   * (`pinchGesture.ts`'s `cameDownTogether`) have one number between them:
+   * none of them looks around while another is down, and one that stays put
+   * past a tap's time is what the other's pinch is anchored on. A number and
+   * not a partner, so that three fingers down at once are as much together
+   * as two.
+   */
+  readonly landing: number;
+  /** Set once it can no longer be a tap: the drift budget is spent, it steers, or it is half of a pinch. */
   disqualified: boolean;
   /**
-   * Set once this pointer has drifted past `tapGesture.ts`'s slop while alone
-   * on the canvas: it is a look-around drag from here until it lifts.
+   * Set once this pointer has drifted past `tapGesture.ts`'s slop with no
+   * other finger of its view on the move and none that came down with it
+   * ({@link landing}): it is a look-around drag from here until it lifts, or
+   * until a second finger makes a pinch of it.
    *
-   * Separate from {@link disqualified} because that flag has three causes and
+   * Separate from {@link disqualified} because that flag has several causes and
    * only one of them is a drag — a pointer that started on a HUD button, or one
    * that was drafted into a pinch, is disqualified too, and neither should pan
    * the park.
    */
   looking: boolean;
   /**
-   * Set for good the moment a second finger joins, so lifting one finger of a
-   * pinch cannot leave the other one panning the park. `ParkMap`'s `hadTwo`
-   * guards its own tap against exactly this.
+   * Set for good the moment it becomes half of a pinch, so lifting one finger
+   * of a pinch cannot leave the other one panning the park. `ParkMap`'s
+   * `hadTwo` guards its own tap against exactly this.
    */
   pinched: boolean;
   /** It is steering her ({@link PointerControlsOptions.onSteer}), until it lifts or a pinch takes it. */
   steering: boolean;
 }
 
-export class PointerControls {
-  private readonly pointers = new Map<number, ActivePointer>();
-  /** The fingers on held buttons ({@link PointerControlsOptions.holds}). */
-  private readonly holding = new Set<number>();
-  private pinchDistance = 0;
-  private attached = false;
-
+/**
+ * What one player's pointers are in the middle of. One of these for each view,
+ * so that nothing one child does with her fingers can finish, start or spoil a
+ * gesture of the other's.
+ */
+interface OwnerGestures {
+  /** How many tracked pointers came down in this view and are still down. */
+  touching: number;
+  /** How many fingers are on held buttons in this view ({@link PointerControlsOptions.holds}). */
+  holding: number;
+  /** The one finger that steers her, if one does. The first to start keeps it. */
+  steering: ActivePointer | null;
+  /** The two halves of the pinch that is going on, or `null` for both. */
+  pinchFirst: ActivePointer | null;
+  pinchSecond: ActivePointer | null;
+  /** How far apart those two were at the last report; 0 with no pinch, or one whose fingers are on one spot. */
+  pinchGap: number;
   // Double-tap bookkeeping: remembers only the *previous accepted tap*, never
   // a tap that was itself a double — so three quick taps read as "double,
-  // then single", not a runaway chain of doubles.
-  private lastTapTime = -Infinity;
-  private lastTapX = 0;
-  private lastTapY = 0;
+  // then single", not a runaway chain of doubles. Hers alone: a tap of the
+  // other player's, however close and however soon, is not her second tap.
+  lastTapTime: number;
+  lastTapX: number;
+  lastTapY: number;
+}
+
+function noGestures(): OwnerGestures {
+  return {
+    touching: 0,
+    holding: 0,
+    steering: null,
+    pinchFirst: null,
+    pinchSecond: null,
+    pinchGap: 0,
+    lastTapTime: -Infinity,
+    lastTapX: 0,
+    lastTapY: 0,
+  };
+}
+
+/** How far a finger is from where it was at rest ({@link ActivePointer.restX}). */
+function moved(pointer: ActivePointer): number {
+  return Math.hypot(pointer.x - pointer.restX, pointer.y - pointer.restY);
+}
+
+/** How far apart two fingers are. */
+function gapBetween(first: ActivePointer, second: ActivePointer): number {
+  return Math.hypot(first.x - second.x, first.y - second.y);
+}
+
+export class PointerControls {
+  private readonly pointers = new Map<number, ActivePointer>();
+  /** The fingers on held buttons ({@link PointerControlsOptions.holds}), and whose view each is in. */
+  private readonly holding = new Map<number, number>();
+  /** By owner. Made the first time a pointer comes down in that player's view. */
+  private readonly owners: OwnerGestures[] = [];
+  /** How many landings there have been: the last {@link ActivePointer.landing} given out. */
+  private landings = 0;
+  private attached = false;
+
+  /**
+   * The whole canvas as player one's view: what every pointer is measured in
+   * when nobody says otherwise ({@link PointerControlsOptions.viewAt}).
+   *
+   * Measured when first needed and kept. Asking the page where the canvas is
+   * makes it lay itself out there and then, and this used to ask on every move
+   * of the mouse. The canvas fills the window, so it is measured again on the
+   * two signals the renderer itself resizes on: the window's `resize` and the
+   * canvas's own change of size.
+   */
+  private readonly wholeCanvas = { owner: 0, left: 0, top: 0, width: 0, height: 0 };
+  private canvasMeasured = false;
+  private sizeWatch: ResizeObserver | null = null;
 
   private readonly canvas: HTMLCanvasElement;
   private readonly options: PointerControlsOptions;
@@ -303,6 +476,12 @@ export class PointerControls {
     window.addEventListener('pointermove', this.onPointerMove, true);
     window.addEventListener('pointerup', this.onPointerUp, true);
     window.addEventListener('pointercancel', this.onPointerCancel, true);
+    this.canvasMeasured = false;
+    window.addEventListener('resize', this.remeasure);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.sizeWatch = new ResizeObserver(this.remeasure);
+      this.sizeWatch.observe(this.canvas);
+    }
     this.canvas.addEventListener('pointerleave', this.onPointerLeave);
     this.canvas.addEventListener('dblclick', preventDefault);
     this.canvas.addEventListener('contextmenu', preventDefault);
@@ -334,6 +513,9 @@ export class PointerControls {
     window.removeEventListener('pointermove', this.onPointerMove, true);
     window.removeEventListener('pointerup', this.onPointerUp, true);
     window.removeEventListener('pointercancel', this.onPointerCancel, true);
+    window.removeEventListener('resize', this.remeasure);
+    this.sizeWatch?.disconnect();
+    this.sizeWatch = null;
     this.canvas.removeEventListener('pointerleave', this.onPointerLeave);
     this.canvas.removeEventListener('dblclick', preventDefault);
     this.canvas.removeEventListener('contextmenu', preventDefault);
@@ -343,25 +525,44 @@ export class PointerControls {
     }
     this.pointers.clear();
     this.holding.clear();
+    this.owners.length = 0;
   }
+
+  /**
+   * The canvas has moved or changed size: measure it again before the next
+   * pointer is placed. Called by the window and the canvas themselves; public
+   * for a change to the page that neither of those announces.
+   */
+  readonly remeasure = (): void => {
+    this.canvasMeasured = false;
+  };
 
   // ------------------------------------------------------------- handlers
 
   private readonly onPointerDown = (event: PointerEvent): void => {
     this.options.onPress?.(event.target);
-    if (event.pointerType !== 'mouse') this.options.onHover?.(null);
+    const mouse = event.pointerType === 'mouse';
+    if (!mouse) this.options.onHover?.(null);
     if (this.options.ignores?.(event.target)) return;
     const startedOnCanvas = event.target === this.canvas;
     // A mouse can never pinch — the only thing a mouse pointer could ever
     // become here is a tap — so one that didn't land on the canvas (or used
     // a right/middle button) isn't worth tracking at all, exactly as when
     // this listener lived on the canvas alone.
-    if (event.pointerType === 'mouse' && (event.button !== 0 || !startedOnCanvas)) return;
+    if (mouse && (event.button !== 0 || !startedOnCanvas)) return;
+    // Whose it is, decided here and never again: see `ActivePointer`.
+    const view = mouse ? this.mouseView(event.clientX, event.clientY) : this.viewUnder(event.clientX, event.clientY);
+    if (!view) return;
+    const owner = view.owner;
+    const own = this.gesturesOf(owner);
     if (this.options.holds?.(event.target)) {
-      this.holding.add(event.pointerId);
+      if (!this.holding.has(event.pointerId)) own.holding += 1;
+      this.holding.set(event.pointerId, owner);
       // A finger already on the park, and not yet looking round it, steers from now.
-      const [other] = this.pointers.values();
-      if (other?.startedOnCanvas && this.pointers.size === 1 && !other.looking && !other.pinched) this.steerWith(other);
+      if (own.steering === null) {
+        const finger = this.fingerToSteer(owner);
+        if (finger) this.steerWith(finger, own);
+      }
       return;
     }
     // Pointer capture is a canvas-only trick for keeping a tap's `pointerup`
@@ -371,42 +572,88 @@ export class PointerControls {
     // interference this file must not cause.
     if (startedOnCanvas) capture(this.canvas, event.pointerId, true);
 
-    this.pointers.set(event.pointerId, {
+    // A pointer we never saw lift (its `pointerup` went to another window) is
+    // gone: let it go properly, so it cannot be counted twice.
+    const lost = this.pointers.get(event.pointerId);
+    if (lost) this.release(event.pointerId, lost);
+
+    // Every finger already down in this view is at rest where it is now: what
+    // it and the new one go on to do is measured from here (`pinchGesture.ts`).
+    // And a finger on the park that comes down beside one that could still be
+    // a tap has come down with it: they share a landing.
+    this.landings += 1;
+    let landing = this.landings;
+    if (own.touching > 0) {
+      const onPark = startedOnCanvas && !mouse;
+      for (const other of this.pointers.values()) {
+        if (other.owner !== owner) continue;
+        other.restX = other.x;
+        other.restY = other.y;
+        // `disqualified` is everything else that stops it being a tap: it is
+        // on a button, it steers, it has already dragged or pinched.
+        if (onPark && !other.mouse && !other.disqualified && cameDownTogether(other, other.x, other.y, event.timeStamp)) {
+          landing = other.landing;
+        }
+      }
+    }
+
+    const pointer: ActivePointer = {
       x: event.clientX,
       y: event.clientY,
       // `event.timeStamp`, not `performance.now()` — see `TapCandidate`.
       ...tapCandidate(event.clientX, event.clientY, event.timeStamp),
+      owner,
+      left: view.left,
+      top: view.top,
+      width: view.width,
+      height: view.height,
+      mouse,
       startedOnCanvas,
+      restX: event.clientX,
+      restY: event.clientY,
+      landing,
       // A pointer that didn't start on the canvas can never itself be a tap
       // — see `ActivePointer.startedOnCanvas` — but it still fully counts
-      // towards recognising and measuring a pinch below.
+      // towards recognising and measuring a pinch, if it goes on to move.
       disqualified: !startedOnCanvas,
       looking: false,
       pinched: false,
       steering: false,
-    });
+    };
+    this.pointers.set(event.pointerId, pointer);
+    own.touching += 1;
 
-    // Second finger down: this is a pinch, so neither finger is a tap any more
-    // — nor a look-around drag, for as long as either of them is on the glass.
-    if (this.pointers.size === 2) {
-      for (const pointer of this.pointers.values()) {
-        if (pointer.steering) this.options.onSteer?.(null);
-        pointer.steering = false;
-        pointer.disqualified = true;
-        pointer.looking = false;
-        pointer.pinched = true;
-      }
-      this.pinchDistance = this.currentPinchDistance();
-    } else if (startedOnCanvas && event.pointerType !== 'mouse' && this.holding.size > 0 && this.pointers.size === 1) {
-      this.steerWith(this.pointers.get(event.pointerId)!);
-    }
+    // Nothing more for a second finger to do on contact. It used to make a
+    // pinch of itself and the first there and then, and neither could be a tap
+    // from that moment: a thumb resting on the edge of the picture lost her
+    // every tap she made. Now each is its own tap until it does something else.
+    //
+    // While a button of this view is held, though, a finger on its park steers
+    // her: the first one to, and it keeps the steering until it lifts.
+    if (startedOnCanvas && !mouse && own.holding > 0 && own.steering === null) this.steerWith(pointer, own);
   };
 
-  private steerWith(pointer: ActivePointer): void {
+  /**
+   * The finger already on a view's park that a button, now held, makes steer:
+   * the only one there that is neither looking around nor half of a pinch.
+   * With two to choose from it is nobody; the next to come down steers.
+   */
+  private fingerToSteer(owner: number): ActivePointer | null {
+    let found: ActivePointer | null = null;
+    for (const pointer of this.pointers.values()) {
+      if (pointer.owner !== owner || !pointer.startedOnCanvas || pointer.looking || pointer.pinched) continue;
+      if (found) return null;
+      found = pointer;
+    }
+    return found;
+  }
+
+  private steerWith(pointer: ActivePointer, own: OwnerGestures): void {
     pointer.steering = true;
     pointer.disqualified = true;
-    const point = this.toScreenPoint(pointer.x, pointer.y);
-    if (point) this.options.onSteer?.(point);
+    own.steering = pointer;
+    const point = this.pointIn(this.viewFor(pointer), pointer.owner, pointer.x, pointer.y);
+    if (point) this.options.onSteer?.(point, pointer.owner);
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
@@ -422,25 +669,27 @@ export class PointerControls {
 
     const pointer = this.pointers.get(event.pointerId);
     if (!pointer) return;
+    const own = this.owners[pointer.owner]!;
     const stepX = event.clientX - pointer.x;
     const stepY = event.clientY - pointer.y;
     pointer.x = event.clientX;
     pointer.y = event.clientY;
-    if (pointer.steering) {
-      this.steerWith(pointer);
-      return;
-    }
 
-    // The shared definition, not a local one — see `tapGesture.ts`.
-    if (tapDriftedTooFar(pointer, event.clientX, event.clientY)) {
+    if (pointer.steering) {
+      this.steerWith(pointer, own);
+    } else if (tapDriftedTooFar(pointer, event.clientX, event.clientY)) {
+      // The shared definition, not a local one — see `tapGesture.ts`.
       pointer.disqualified = true;
       // ...and the same instant, and off the same answer, this becomes a
       // look-around drag (#419). One question, asked once: a gesture cannot be
       // both, and cannot be neither.
-      if (pointer.startedOnCanvas && !pointer.pinched && this.pointers.size === 1) {
-        pointer.looking = true;
-      }
+      if (!pointer.looking && this.mayLook(pointer, own)) pointer.looking = true;
     }
+
+    // Two fingers of one view that have both moved, and the gap between them
+    // changed: from here they are a zoom (`pinchGesture.ts`). Asked before the
+    // look-around is reported, so the move that makes a pinch does not also pan.
+    if (own.pinchFirst === null && own.touching > 1 && !pointer.mouse) this.lookForPinch(pointer, own, event.timeStamp);
 
     // Per-step, and reported after the flag is set, so the very move that
     // crossed the slop line already pans. The 18 px spent *reaching* that line
@@ -449,58 +698,160 @@ export class PointerControls {
     // would start every look-around with a lurch. `ParkMap` swallows the same
     // 18 px for the same reason, which is a second sense in which this is the
     // map's gesture and not a new one.
-    if (pointer.looking) this.options.onLookDrag?.(stepX, stepY);
+    if (pointer.looking) this.options.onLookDrag?.(stepX, stepY, pointer.owner);
 
-    if (this.pointers.size === 2 && this.pinchDistance > 0) {
-      const distance = this.currentPinchDistance();
-      if (distance > 0) {
+    if (pointer === own.pinchFirst || pointer === own.pinchSecond) {
+      const gap = gapBetween(own.pinchFirst!, own.pinchSecond!);
+      if (gap > 0 && gap !== own.pinchGap) {
         // Ratio rather than difference: spreading two fingers by a centimetre
         // means far more when they started a centimetre apart.
-        this.options.onPinch((distance / this.pinchDistance - 1) * PINCH_GAIN);
-        this.pinchDistance = distance;
+        if (own.pinchGap > 0) this.options.onPinch((gap / own.pinchGap - 1) * PINCH_GAIN, pointer.owner);
+        own.pinchGap = gap;
       }
     }
   };
 
+  /**
+   * May a pointer that has stopped being a tap look around? Only on the park,
+   * never after a pinch, not while another finger of its view steers her, and
+   * not while another is on the move or came down with it: that pair is a
+   * pinch about to happen, or two fingers dragged side by side, and neither
+   * pans. A finger that was already resting there when this one came down,
+   * and has not moved since, does not count.
+   *
+   * Asked again at every move until the answer is yes, so a finger held back
+   * by the one it came down with looks around from the move after that one
+   * lifts.
+   */
+  private mayLook(pointer: ActivePointer, own: OwnerGestures): boolean {
+    if (!pointer.startedOnCanvas || pointer.pinched || own.steering !== null) return false;
+    if (own.touching === 1) return true;
+    for (const other of this.pointers.values()) {
+      if (other === pointer || other.owner !== pointer.owner) continue;
+      if (other.landing === pointer.landing || moved(other) > PINCH_REST_PX) return false;
+    }
+    return true;
+  }
+
+  /** Has `pointer`, by this move at `now`, become half of a pinch with another finger of its view? */
+  private lookForPinch(pointer: ActivePointer, own: OwnerGestures, now: number): void {
+    const far = moved(pointer);
+    // The half of a pinch that is moving has left its rest: see `pinchBegins`.
+    if (far <= PINCH_REST_PX) return;
+    for (const other of this.pointers.values()) {
+      if (other === pointer || other.owner !== pointer.owner || other.mouse) continue;
+      const gapThen = Math.hypot(pointer.restX - other.restX, pointer.restY - other.restY);
+      // The one it came down with, still there when a tap would have lifted:
+      // the thumb this pinch is anchored on, which need not have moved.
+      const anchored = other.landing === pointer.landing && !completesTap(other, other.x, other.y, now);
+      if (!pinchBegins(far, moved(other), gapThen, gapBetween(pointer, other), anchored)) continue;
+      this.beginPinch(own, pointer, other, gapThen);
+      return;
+    }
+  }
+
+  /**
+   * These two are a pinch from here: neither is a tap any more — nor a
+   * look-around drag, for as long as either of them is on the glass.
+   *
+   * **The zoom is measured from where the two came to rest** (`gapThen`), not
+   * from here, so the spread it took to find out they were pinching is not
+   * lost: a small hand's whole pinch is not much more than that. Unlike a
+   * look-around's first 18 px this can be given back in one go, because the
+   * camera eases towards its zoom and does not jump.
+   *
+   * Not when one of them was looking around, though. The gap it opened has
+   * already been spent panning the park, and zooming by it as well would be
+   * a lurch: that pinch starts from where the fingers are now. Only a finger
+   * beside one that was resting before it came down can have been looking
+   * ({@link mayLook}); two that came down together always zoom from rest.
+   */
+  private beginPinch(own: OwnerGestures, first: ActivePointer, second: ActivePointer, gapThen: number): void {
+    const panned = first.looking || second.looking;
+    this.draft(own, first);
+    this.draft(own, second);
+    own.pinchFirst = first;
+    own.pinchSecond = second;
+    own.pinchGap = panned ? gapBetween(first, second) : gapThen;
+  }
+
+  private draft(own: OwnerGestures, pointer: ActivePointer): void {
+    if (pointer.steering) {
+      pointer.steering = false;
+      own.steering = null;
+      this.options.onSteer?.(null, pointer.owner);
+    }
+    pointer.disqualified = true;
+    pointer.looking = false;
+    pointer.pinched = true;
+  }
+
+  /** A pointer has left the glass, by lifting or by being taken away: what it was part of ends. */
+  private release(pointerId: number, pointer: ActivePointer): OwnerGestures {
+    const own = this.owners[pointer.owner]!;
+    this.pointers.delete(pointerId);
+    own.touching -= 1;
+    if (pointer.steering) {
+      pointer.steering = false;
+      own.steering = null;
+      this.options.onSteer?.(null, pointer.owner);
+    }
+    if (pointer === own.pinchFirst || pointer === own.pinchSecond) {
+      own.pinchFirst = null;
+      own.pinchSecond = null;
+      own.pinchGap = 0;
+    }
+    return own;
+  }
+
+  /** A finger has come off a held button, if it was on one. */
+  private letGo(pointerId: number): void {
+    const owner = this.holding.get(pointerId);
+    if (owner === undefined) return;
+    this.holding.delete(pointerId);
+    this.owners[owner]!.holding -= 1;
+  }
+
   private readonly onPointerUp = (event: PointerEvent): void => {
-    this.holding.delete(event.pointerId);
+    this.letGo(event.pointerId);
     const pointer = this.pointers.get(event.pointerId);
-    this.pointers.delete(event.pointerId);
-    if (pointer?.steering) this.options.onSteer?.(null);
-    if (pointer?.startedOnCanvas) capture(this.canvas, event.pointerId, false);
-    if (this.pointers.size < 2) this.pinchDistance = 0;
-    if (!pointer || pointer.disqualified) return;
+    if (!pointer) return;
+    const own = this.release(event.pointerId, pointer);
+    if (pointer.startedOnCanvas) capture(this.canvas, event.pointerId, false);
+    // While another finger of hers steers, this one was never a tap.
+    if (pointer.disqualified || own.steering !== null) return;
     const now = event.timeStamp;
     // Down and up in the same place, soon enough: `tapGesture.ts`'s one
     // definition of a definite tap, shared with the park map.
     if (!completesTap(pointer, event.clientX, event.clientY, now)) return;
 
-    const at = this.toScreenPoint(event.clientX, event.clientY);
+    const at = this.pointIn(this.viewFor(pointer), pointer.owner, event.clientX, event.clientY);
     if (!at) return;
 
     const doubleTap =
-      now - this.lastTapTime <= DOUBLE_TAP_MAX_MILLISECONDS &&
-      Math.hypot(event.clientX - this.lastTapX, event.clientY - this.lastTapY) <= DOUBLE_TAP_MAX_DRIFT;
+      now - own.lastTapTime <= DOUBLE_TAP_MAX_MILLISECONDS &&
+      Math.hypot(event.clientX - own.lastTapX, event.clientY - own.lastTapY) <= DOUBLE_TAP_MAX_DRIFT;
 
     // A tap that completed a double doesn't itself start a new pair — lifting
     // off and tapping again starts fresh, rather than every third tap chaining
     // into another "double".
-    this.lastTapTime = doubleTap ? -Infinity : now;
-    this.lastTapX = event.clientX;
-    this.lastTapY = event.clientY;
+    own.lastTapTime = doubleTap ? -Infinity : now;
+    own.lastTapX = event.clientX;
+    own.lastTapY = event.clientY;
 
     this.options.onTap({
-      ...at,
+      owner: at.owner,
+      ndcX: at.ndcX,
+      ndcY: at.ndcY,
       doubleTap,
-      mouse: event.pointerType === 'mouse',
+      mouse: pointer.mouse,
     });
   };
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
-    this.holding.delete(event.pointerId);
-    if (this.pointers.get(event.pointerId)?.steering) this.options.onSteer?.(null);
-    this.pointers.delete(event.pointerId);
-    if (this.pointers.size < 2) this.pinchDistance = 0;
+    this.letGo(event.pointerId);
+    const pointer = this.pointers.get(event.pointerId);
+    if (pointer) this.release(event.pointerId, pointer);
   };
 
   /**
@@ -513,7 +864,7 @@ export class PointerControls {
    */
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault();
-    this.options.onWheelZoom(wheelNotches(event));
+    this.options.onWheelZoom(wheelNotches(event), 0);
   };
 
   /** The mouse has gone: over the HUD, out of the window, or off the screen. */
@@ -533,26 +884,77 @@ export class PointerControls {
   private reportHover(event: PointerEvent): void {
     const hover = this.options.onHover;
     if (!hover) return;
-    const at = this.toScreenPoint(event.clientX, event.clientY);
-    if (!at) return;
+    const at = this.pointIn(this.mouseView(event.clientX, event.clientY), 0, event.clientX, event.clientY);
+    if (!at) {
+      // On a shared screen, over somebody else's view: she points at nothing.
+      if (this.options.viewAt) this.reportHoverGone(null);
+      return;
+    }
     this.hoverOnto = undefined;
     hover(at);
   }
 
-  /** A place on the page as one on the canvas; null while the canvas has no size. */
-  private toScreenPoint(clientX: number, clientY: number): ScreenPoint | null {
-    const rect = this.canvas.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    return {
-      ndcX: ((clientX - rect.left) / rect.width) * 2 - 1,
-      ndcY: -((clientY - rect.top) / rect.height) * 2 + 1,
-    };
+  // ---------------------------------------------------------------- views
+
+  private gesturesOf(owner: number): OwnerGestures {
+    let own = this.owners[owner];
+    if (!own) {
+      own = noGestures();
+      this.owners[owner] = own;
+    }
+    return own;
   }
 
-  private currentPinchDistance(): number {
-    const [first, second] = [...this.pointers.values()];
-    if (!first || !second) return 0;
-    return Math.hypot(first.x - second.x, first.y - second.y);
+  /** The view a finger is coming down in; `null` for nobody's, or while the canvas has no size. */
+  private viewUnder(clientX: number, clientY: number): PointerView | null {
+    const viewAt = this.options.viewAt;
+    return viewAt ? viewAt(clientX, clientY) : this.canvasView();
+  }
+
+  /**
+   * The view the mouse is measured in. The mouse is player one's wherever it
+   * is, so on a shared screen that is her view and not the one underneath.
+   */
+  private mouseView(clientX: number, clientY: number): PointerView | null {
+    const { viewAt, viewOf } = this.options;
+    if (!viewAt) return this.canvasView();
+    if (viewOf) return viewOf(0);
+    const under = viewAt(clientX, clientY);
+    return under !== null && under.owner === 0 ? under : null;
+  }
+
+  /**
+   * The view a pointer that is down is measured in: the one it came down in,
+   * as it was then. With no views given that is the whole canvas as it is now,
+   * which is what it always was.
+   */
+  private viewFor(pointer: ActivePointer): PointerView | null {
+    return this.options.viewAt ? pointer : this.canvasView();
+  }
+
+  /** The whole canvas as player one's view; `null` while it has no size. */
+  private canvasView(): PointerView | null {
+    const view = this.wholeCanvas;
+    if (!this.canvasMeasured) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      view.left = rect.left;
+      view.top = rect.top;
+      view.width = rect.width;
+      view.height = rect.height;
+      this.canvasMeasured = true;
+    }
+    return view;
+  }
+
+  /** A place on the page as one in a view, for its owner's camera; `null` with no view to put it in. */
+  private pointIn(view: PointerView | null, owner: number, clientX: number, clientY: number): ScreenPoint | null {
+    if (!view || view.width <= 0 || view.height <= 0) return null;
+    return {
+      owner,
+      ndcX: ((clientX - view.left) / view.width) * 2 - 1,
+      ndcY: -((clientY - view.top) / view.height) * 2 + 1,
+    };
   }
 }
 
