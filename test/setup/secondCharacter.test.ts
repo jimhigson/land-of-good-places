@@ -220,9 +220,9 @@ describe('player two, from the card she chose', () => {
     new all.SaveSystem(WREN_STANDS, hers).flush();
     const saved = JSON.parse(local.getItem('lgp:save:4')!) as SaveFile;
     expect(saved.flags.createdCharacter).toBe(true);
-    expect(saved.game.player.name).toBe('Nia');
-    expect(saved.game.player.outfitColour).toBe(0x7ad9a8);
-    expect(saved.game.inventory.map((item) => item.id)).toEqual(['pet.duck']);
+    expect(saved.game.player?.name).toBe('Nia');
+    expect(saved.game.player?.outfitColour).toBe(0x7ad9a8);
+    expect(saved.game.inventory?.map((item) => item.id)).toEqual(['pet.duck']);
     // Her own park starts at its first morning, not at player one's afternoon.
     expect(saved.game.world).toEqual({ timeOfDay: expect.any(Number), dayCount: 0, lightsOn: false });
     expect(local.getItem('lgp:save'), "player one's bytes are untouched").toBe(REAL_SAVE);
@@ -233,7 +233,7 @@ describe('player two, from the card she chose', () => {
     const next = await playerOneCarriesOn();
     next.resumeSecondCharacter();
     const again = next.secondProfile(VERSION)!;
-    expect(again.store.get().inventory.map((item) => item.uid)).toEqual(saved.game.inventory.map((item) => item.uid));
+    expect(again.store.get().inventory.map((item) => item.uid)).toEqual(saved.game.inventory?.map((item) => item.uid));
   });
 
   it('is nobody when her slot is player one’s, or when another build made her', async () => {
