@@ -1943,6 +1943,18 @@ export class World implements GameSystem {
   }
 
   /**
+   * **A second child, put in the park** (`game/session/secondPlayer.ts`): the
+   * park's ground under her feet, its put-down rule and her name among its
+   * labels. That is all. No building, ride, stall or child of the crowd is
+   * told of her: each still serves player one ({@link attachPlayer}).
+   */
+  attachGuest(player: Player): void {
+    this.labels.add(player.label);
+    player.putDownSpace = this.putDownSpace;
+    player.groundSampler = (x, z, y) => this.fountain.groundLevel(x, z, this.building.walkersGround(x, z, y));
+  }
+
+  /**
    * **Her parade, introduced to the park** — the one call, from `Game` once it
    * has built her line (and from the checks, which build it the same way):
    *

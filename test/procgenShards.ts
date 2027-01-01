@@ -126,6 +126,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/viewLayout.test.ts',
     // A view aimed at its own pixels, and the screen shared out and given back: milliseconds.
     'test/multiplayer/renderView.test.ts',
+    'test/multiplayer/playerSessions.test.ts',
+    'test/multiplayer/deviceSplit.test.ts',
     'test/lazy/lazyRooms.test.ts',
     // The castle's door on a real `Building` over the checked-in park: ~4 s.
     'test/lazy/castleDoor.test.ts',

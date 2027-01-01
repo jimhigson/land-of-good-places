@@ -1,0 +1,100 @@
+import type { Scene } from 'three';
+import { InputSystem, type InputSystemOptions } from '../../core/input';
+import { IsoCamera } from '../../core/IsoCamera';
+import { Player } from '../../entities/Player';
+import type { Physics } from '../../physics/Physics';
+import { guestProfile, type PlayerProfile } from '../../state/profile';
+import { activeSlot, SAVE_SLOTS, type SaveSlot } from '../../state/slots';
+import type { NavGrid } from '../../world/NavGrid';
+import type { RouteScheduler } from '../../world/routeScheduler';
+import type { PlayerDevices } from './deviceSplit';
+import { PlayerSession } from './PlayerSession';
+
+/** How far to her side a second child is put down, metres: clear of her, and of one pet beside her. */
+const BESIDE = 1.6;
+
+/** A second child's shirt until she has chosen a character of her own: not player one's first colour, so two new children are told apart. */
+const GUEST_SHIRT = 0x4fb7e8;
+const GUEST_NAME = 'Player 2';
+
+/** One player's part of the machine, as her controls are made from it. */
+export function controlsOptions(devices: PlayerDevices): Pick<InputSystemOptions, 'keyboard' | 'mouse' | 'gamepad'> {
+  return { keyboard: devices.keyboard, mouse: devices.mouse, gamepad: devices.gamepad };
+}
+
+/** A slot that is not the page's own, for a guest: player one's game is never hers to write. */
+function guestSlot(): SaveSlot {
+  const page = activeSlot();
+  return SAVE_SLOTS.find((slot) => slot !== page) ?? SAVE_SLOTS[1];
+}
+
+/**
+ * A guest with a look of her own and nothing else: no save is read for her
+ * and none is written. Until the start screen lets her pick her saved
+ * character, this is who a second child is.
+ */
+export function defaultGuest(): PlayerProfile {
+  const profile = guestProfile(guestSlot());
+  profile.store.quietly(() => {
+    profile.store.setPlayerName(GUEST_NAME);
+    profile.store.setClothes({ outfitColour: GUEST_SHIRT, outfitArmsColour: GUEST_SHIRT });
+  });
+  return profile;
+}
+
+/** What a second player is made in. */
+export interface SecondPlayerHost {
+  /** Player one's session: she shares its hardware and is put down beside her. */
+  readonly first: PlayerSession;
+  readonly devices: PlayerDevices;
+  readonly physics: Physics;
+  readonly scene: Scene;
+  readonly navGrid: NavGrid;
+  readonly routes: RouteScheduler;
+  readonly visibleCeiling: () => number;
+  /** Puts her in the park: its ground under her, her name among its labels (`World.attachGuest`). */
+  readonly attach: (player: Player) => void;
+  /** Whose she is. {@link defaultGuest} when absent. */
+  readonly profile?: PlayerProfile;
+  /** More ways of asking than her devices: a check's script, a player on another machine. */
+  readonly sources?: InputSystemOptions['sources'];
+}
+
+/**
+ * **A second child, on foot, beside player one**: controls of her own on the
+ * hardware player one's read, a camera of her own, a body of her own, and a
+ * session round them.
+ */
+export function makeSecondPlayer(host: SecondPlayerHost): PlayerSession {
+  const { first } = host;
+  const profile = host.profile ?? defaultGuest();
+  const input = new InputSystem({ devices: first.input.devices, ...controlsOptions(host.devices), ...(host.sources ? { sources: host.sources } : {}) });
+  const camera = new IsoCamera();
+  const player = new Player(host.physics, camera, first.player.position, profile.store);
+  player.group.name = 'player-2';
+  host.scene.add(player.group);
+  host.attach(player);
+  const session = new PlayerSession({
+    index: 1,
+    profile,
+    devices: host.devices,
+    input,
+    camera,
+    player,
+    physics: host.physics,
+    scene: host.scene,
+    navGrid: host.navGrid,
+    routes: host.routes,
+    visibleCeiling: host.visibleCeiling,
+  });
+  standBeside(first, session);
+  return session;
+}
+
+/** Puts `second` down at `first`'s side, facing as she faces, with her camera on her. */
+export function standBeside(first: PlayerSession, second: PlayerSession): void {
+  const { position } = first.player;
+  const { right } = first.camera;
+  second.player.teleportTo(position.x + right.x * BESIDE, position.y, position.z + right.z * BESIDE, first.player.facing);
+  second.camera.snapToPlayer(second.player.position);
+}

@@ -1,0 +1,123 @@
+import type { TapPoint } from '../../core/input';
+import type { FrameContext } from '../../core/types';
+import type { PlayerSession } from './PlayerSession';
+import { outsideOwnView } from './pointerViews';
+import { standBeside } from './secondPlayer';
+
+/**
+ * **The local players, player one first.** One, unless a second has joined.
+ *
+ * The game runs player one's frame itself, where it always did. What a second
+ * player needs at each of those moments is asked here, and each is a loop
+ * over nobody while there is one player.
+ */
+export class PlayerSessions {
+  /** Every local player's session, in the order their controls are read each frame. */
+  readonly all: PlayerSession[];
+
+  constructor(first: PlayerSession) {
+    this.all = [first];
+  }
+
+  /** Player one's. */
+  get first(): PlayerSession {
+    return this.all[0]!;
+  }
+
+  /** Whether more than one child is playing. */
+  get shared(): boolean {
+    return this.all.length > 1;
+  }
+
+  /** The session of player `index`, or null for nobody. */
+  at(index: number): PlayerSession | null {
+    return this.all[index] ?? null;
+  }
+
+  /** A second child joins. Every session's frame lists them all from now on. */
+  join(session: PlayerSession): void {
+    this.all.push(session);
+    for (const one of this.all) one.frame.players = this.all;
+  }
+
+  /**
+   * **How fast the world may run for a tapped journey**: as fast as player
+   * one's navigator asks, while she has the park to herself. With two, a long
+   * tapped walk is a real-time run (Jim, 1 Jan 2027: *"She runs there at
+   * normal speed. Nothing speeds up."*), so nothing is asked of the clock.
+   */
+  journeyTimeScale(): number {
+    return this.shared ? 1 : this.first.tapNavigator.timeScale;
+  }
+
+  /** The other players' controls, straight after player one's. */
+  readOthers(): void {
+    for (let i = 1; i < this.all.length; i += 1) this.all[i]!.readControls();
+  }
+
+  /** The other players' walks for this frame, straight after player one's, on the game's `clock`. */
+  walkOthers(clock: FrameContext, paused: boolean, covered: boolean, realDt: number): void {
+    for (let i = 1; i < this.all.length; i += 1) {
+      const session = this.all[i]!;
+      session.keepTime(clock);
+      session.walk(paused, covered, true, realDt);
+    }
+  }
+
+  /**
+   * The other players' follow cameras, after player one's. `realDt` is the
+   * frame's real length; `looks` is false while the park stands still.
+   */
+  followOthers(realDt: number, looks: boolean): void {
+    for (let i = 1; i < this.all.length; i += 1) {
+      const session = this.all[i]!;
+      session.lookAbout(realDt, looks, looks);
+      session.follow();
+    }
+  }
+
+  /**
+   * A tap that is not player one's to act on, dealt with: another child's is
+   * her own tapped walk, and the mouse over another child's half is nothing
+   * at all. False for player one's own, and always with one player.
+   */
+  takesTap(point: TapPoint): boolean {
+    if (!this.shared) return false;
+    if (point.owner === 0) return outsideOwnView(point);
+    this.at(point.owner)?.tapNavigator.handleTap(point);
+    return true;
+  }
+
+  /** The other players, put down at player one's side: she has just been put somewhere. */
+  standOthersBeside(): void {
+    for (let i = 1; i < this.all.length; i += 1) standBeside(this.first, this.all[i]!);
+  }
+
+  /** What is the other players' own, after the world and the game's systems have moved. */
+  updateOthers(): void {
+    for (let i = 1; i < this.all.length; i += 1) this.all[i]!.updateOwn();
+  }
+
+  /** The other players' balloons, each as her own picture's camera sees them. */
+  holdOthersBalloons(): void {
+    for (let i = 1; i < this.all.length; i += 1) {
+      const session = this.all[i]!;
+      session.holdBalloons(session.view?.camera ?? session.camera.camera);
+    }
+  }
+
+  /** The other players start listening to their devices. */
+  attachOthers(): void {
+    for (let i = 1; i < this.all.length; i += 1) this.all[i]!.input.attach();
+  }
+
+  detachOthers(): void {
+    for (let i = 1; i < this.all.length; i += 1) this.all[i]!.input.detach();
+  }
+
+  /** Every session the game did not make out of its own members. */
+  disposeOthers(): void {
+    for (let i = 1; i < this.all.length; i += 1) this.all[i]!.dispose();
+    this.all.length = 1;
+  }
+}
