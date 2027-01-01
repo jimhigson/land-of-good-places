@@ -125,6 +125,9 @@ const KICK_PICK_RADIUS = 0.9;
 
 const DOOR_REFUSED_LINE = 'The knights are still laying the tables — try again in a moment!';
 
+/** Asked to walk at the lift's doors at least this fast, m/s, a second child is walking into them (`atTheLiftDoorsUpstairs`). */
+const LIFT_WALK_IN = 0.5;
+
 /** How high over the doorstep that line hangs, in metres — over her head. */
 const DOOR_LINE_HEIGHT = 2.6;
 import type { IsoCamera } from '../../core/IsoCamera';
@@ -154,6 +157,7 @@ import {
   CASTLE_DOOR_ARRIVAL_X,
   INTERIOR_DOOR_MAX_X,
   INTERIOR_DOOR_MIN_X,
+  LIFT_AT_THE_DOORS,
   LIFT_OUT_YAW,
   LIFT_STAND_X,
   TOILET_DECK,
@@ -1889,6 +1893,12 @@ export class Building implements GameSystem, VisitorHost {
       this.changeToInterior(visitor, () => this.arriveByAir(visitor));
       return;
     }
+    // A child who is not player one, against the lift's doors on a floor with
+    // no door of its own: down to the mall.
+    if (visitor.index > 0 && visitor.inside && this.atTheLiftDoorsUpstairs(player)) {
+      spaces.changeTo(() => this.downInTheLift(visitor));
+      return;
+    }
     if (visitor.inside && castleFloorAt(player.position.x, player.position.z)?.index === CASTLE_ROOF.index) {
       const face = faceFlownOver(this.roofSpot(player), player.walkAsked, player.isFlying);
       if (face) spaces.changeTo(() => this.leaveByAir(face, visitor));
@@ -1933,6 +1943,37 @@ export class Building implements GameSystem, VisitorHost {
    */
   private enterInterior(visitor: Visitor): void {
     this.stepThroughDoor(CASTLE_MALL, CASTLE_DOOR_ARRIVAL_X, CASTLE_MALL.halfZ - CASTLE_DOOR_ARRIVAL_IN, Math.PI, visitor);
+  }
+
+  /**
+   * **Is she walking into the lift's doors, on the hall or the roof?** On
+   * her feet on the floor against them ({@link LIFT_AT_THE_DOORS}), not
+   * flying over it, and asked to walk on into them (the keys, the stick or a
+   * tap's route, `Player.walkAsked`): a child put down there, or stood there
+   * with her back to them, is not taken anywhere.
+   */
+  private atTheLiftDoorsUpstairs(player: Player): boolean {
+    const { x, y, z } = player.position;
+    if (Math.abs(y - BUILDING_BASE_Y) > 1.6) return false;
+    const asked = player.walkAsked;
+    if (asked.x * Math.sin(LIFT_OUT_YAW) + asked.z * Math.cos(LIFT_OUT_YAW) > -LIFT_WALK_IN) return false;
+    const floor = castleFloorAt(x, z);
+    if (!floor || floor.index === CASTLE_MALL.index) return false;
+    return regionContains(LIFT_AT_THE_DOORS, x - floor.originX, z - floor.originZ);
+  }
+
+  /**
+   * **The lift, for a child who is not player one: down to the mall.** The
+   * lift's call, its panel and its ride keep one child's state, player one's
+   * (`liftRide.ts`), and the mall is the only floor with a door. So a second
+   * child on the hall or the roof (in at the top of the slide, down onto the
+   * roof from the air, or left up there when player one went) would have no
+   * way out at all. Walking up to the lift's doors is hers: her own iris, and
+   * she is in the mall's lift lobby, facing out of it, where the lift sets
+   * player one down. Going up is still the panel's.
+   */
+  private downInTheLift(visitor: Visitor): void {
+    this.stepThroughDoor(CASTLE_MALL, LIFT_STAND_X, LIFT_DOOR_Z, LIFT_OUT_YAW, visitor);
   }
 
   /**

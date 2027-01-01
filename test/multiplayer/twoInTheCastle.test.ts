@@ -40,6 +40,8 @@ interface CastleInside {
   readonly interiorLighting: { readonly group: Group };
   readonly liftRide: { holds: (player: Player) => boolean };
   readonly ride: unknown;
+  /** The band across the top of the giant slide, out in the park. */
+  readonly slideTop: PortalBand & { readonly yaw: number };
   travelTo(floor: CastleFloor, arrived: () => void): void;
 }
 
@@ -53,6 +55,8 @@ let exit: PortalBand;
 let floors: typeof import('../../src/world/building/floors');
 let constants: { PARK_FLY_CEILING: number; INDOOR_FLY_CEILING: number; BUILDING_BASE_Y: number };
 let roofPlatform: { x: number; y: number; z: number };
+/** The lift's doors, floor-local: the strip of floor against them, and a spot well out in front of them. */
+let liftDoors: { x: number; z: number; outInFront: number };
 let spaceAt: (x: number, z: number) => string;
 let elapsed = 0;
 
@@ -99,6 +103,29 @@ function through(player: Player, way: 'in' | 'out'): void {
   if (way === 'in') standAt(player, entrance.centreX, entrance.y, entrance.centreZ);
   else standAt(player, exit.centreX, constants.BUILDING_BASE_Y, exit.centreZ);
   frame();
+}
+
+/** Walks `player` up the giant slide, out in the park, and through its top, and runs the frame that notices. */
+function upThroughTheSlideTop(player: Player): void {
+  const band = inside.slideTop;
+  const upX = -Math.sin(band.yaw);
+  const upZ = -Math.cos(band.yaw);
+  player.position.set(band.centreX, band.y, band.centreZ);
+  player.previousPosition.set(band.centreX - upX * 0.2, band.y, band.centreZ - upZ * 0.2);
+  frame();
+}
+
+/**
+ * Stands `player` against the lift's doors on `floor`, walking into them
+ * (`walking`, m/s along x: the doors are in the west wall) or just stood
+ * there, and runs the frame that notices.
+ */
+function atTheLiftDoors(player: Player, floor: CastleFloor, walking = -3): void {
+  standAt(player, floors.floorX(floor, liftDoors.x), constants.BUILDING_BASE_Y, floors.floorZ(floor, liftDoors.z));
+  const asked = (player as unknown as { desiredVelocity: { set(x: number, y: number, z: number): void } }).desiredVelocity;
+  asked.set(walking, 0, 0);
+  frame();
+  asked.set(0, 0, 0);
 }
 
 /** The floors drawn now, by name. */
@@ -174,6 +201,10 @@ beforeAll(async () => {
     y: layout.BUILDING_BASE_Y + top.y,
     z: floors.floorZ(floors.CASTLE_ROOF, top.z),
   };
+
+  // Against the doors: a body's half-width from the wall, and a little slack.
+  liftDoors = { x: layout.LIFT_WALL_X + coreConstants.PLAYER_RADIUS + 0.05, z: layout.LIFT_DOOR_Z, outInFront: layout.LIFT_STAND_X + 1 };
+  expect(Number.isFinite(liftDoors.x) && Number.isFinite(inside.slideTop.yaw), 'control: the lift has doors and the slide a top').toBe(true);
 
   expect(world.building.furnished, 'control: the castle is furnished, so its door opens at once').toBe(true);
   world.building.attachPlayer(one);
@@ -302,6 +333,64 @@ describe("two children and the castle's doors", () => {
     frame();
     expect(world.building.interiorRoot.visible, 'still drawn for player two').toBe(true);
     expect(drawn()).toEqual([floors.CASTLE_HALL.name]);
+    // Not trapped up there: the lift's doors take her down to the floor with the door.
+    atTheLiftDoors(two, floors.CASTLE_HALL);
+    expect(floorOf(two), 'the lift took her down to the mall').toBe(floors.CASTLE_MALL.name);
+    expect(drawn(), 'and the mall is what is drawn').toEqual([floors.CASTLE_MALL.name]);
+    wait();
+    through(two, 'out');
+    expect(world.building.isInside(two), 'and she walks out of the front door').toBe(false);
+    expect(spaceAt(two.position.x, two.position.z), 'into the park').toBe(spaceAt(0, 0));
+  });
+
+  it('a second child who climbs in at the top of the slide can get down again: the lift takes her to the mall, and the door to the park', () => {
+    reset();
+    const snapped = hands.snapped;
+    upThroughTheSlideTop(two);
+    expect(world.building.isInside(two), 'control: the top of the slide took her in').toBe(true);
+    expect(floorOf(two), 'control: onto the roof garden').toBe(floors.CASTLE_ROOF.name);
+    expect(world.building.playerIsInside, 'control: player one is out in the park').toBe(false);
+    wait();
+
+    // Out in front of the doors is only the lift's lobby: she is not taken for walking past.
+    standAt(two, floors.floorX(floors.CASTLE_ROOF, liftDoors.outInFront), constants.BUILDING_BASE_Y, floors.floorZ(floors.CASTLE_ROOF, liftDoors.z));
+    frame();
+    expect(floorOf(two), 'in front of the lift, not against its doors: still on the roof').toBe(floors.CASTLE_ROOF.name);
+
+    // Stood against the doors, or walking away from them: put down there, she is not carried off.
+    atTheLiftDoors(two, floors.CASTLE_ROOF, 0);
+    expect(floorOf(two), 'stood at the doors and not walking: still on the roof').toBe(floors.CASTLE_ROOF.name);
+    atTheLiftDoors(two, floors.CASTLE_ROOF, 3);
+    expect(floorOf(two), 'walking away from the doors: still on the roof').toBe(floors.CASTLE_ROOF.name);
+
+    atTheLiftDoors(two, floors.CASTLE_ROOF);
+    expect(floorOf(two), 'walking into the doors, the lift takes her down to the mall').toBe(floors.CASTLE_MALL.name);
+    expect(world.building.isInside(two), 'still in the castle').toBe(true);
+    expect(drawn(), 'the mall drawn, and the roof nobody is on is not').toEqual([floors.CASTLE_MALL.name]);
+    expect(hands.snapped, 'her camera was put on her both times').toBe(snapped + 2);
+    const local = two.position.x - floors.CASTLE_MALL.originX;
+    expect(local, "set down in the mall's lift lobby, clear of its doors").toBeGreaterThan(liftDoors.x + 0.4);
+
+    // On the mall the doors take her nowhere: going up is still the panel's, and player one's.
+    wait();
+    atTheLiftDoors(two, floors.CASTLE_MALL);
+    expect(floorOf(two), 'the mall is where the lift leaves her').toBe(floors.CASTLE_MALL.name);
+
+    through(two, 'out');
+    expect(world.building.isInside(two), 'out of the front door').toBe(false);
+    expect(spaceAt(two.position.x, two.position.z), 'in the park').toBe(spaceAt(0, 0));
+    expect(world.building.interiorRoot.visible, 'nobody inside, nothing drawn').toBe(false);
+  });
+
+  it("player one at the lift's doors is not carried by them: her lift is its panel", () => {
+    reset();
+    through(one, 'in');
+    liftTo(floors.CASTLE_ROOF);
+    wait();
+    atTheLiftDoors(one, floors.CASTLE_ROOF);
+    frame();
+    expect(floorOf(one), 'still on the roof').toBe(floors.CASTLE_ROOF.name);
+    expect(drawn()).toEqual([floors.CASTLE_ROOF.name]);
   });
 
   it('gives each child her own flying ceiling, and lights the castle for whoever is under its roof', () => {
@@ -320,7 +409,7 @@ describe("two children and the castle's doors", () => {
     expect(inside.interiorLighting.group.visible, 'and off when she has gone').toBe(false);
   });
 
-  it('leaves the slide and the lift to player one: a second child on the slide\'s platform rides nothing', () => {
+  it("leaves the slide and the lift's panel to player one: a second child on the slide's platform rides nothing", () => {
     reset();
     through(one, 'in');
     liftTo(floors.CASTLE_ROOF);
