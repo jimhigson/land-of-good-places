@@ -25,6 +25,18 @@ export function viewsAsked(search: string = typeof location === 'undefined' ? ''
 }
 
 /**
+ * **`?viewDetail=canvas`: the control for measuring what a smaller picture
+ * saves.** Each view chooses how finely things are drawn by its own height
+ * (`core/detail.ts`), so a half-height picture is drawn coarser. With this,
+ * every view chooses by the whole canvas's height instead, as if it did not
+ * know it was small: the same two pictures, and the difference in triangles
+ * is what the level of detail is worth. A developer's link, like the one above.
+ */
+export function viewDetailByCanvas(search: string = typeof location === 'undefined' ? '' : location.search): boolean {
+  return new URLSearchParams(search).get('viewDetail') === 'canvas';
+}
+
+/**
  * **The screen's pictures, and where each goes** (`ViewLayout.ts` has the
  * arithmetic). The one owner of how many pictures of the park the frame
  * draws: one for one player; two side by side, player one's first.
@@ -42,6 +54,8 @@ export class GameViews {
   private readonly second: IsoCamera | null;
   /** How many pictures the frame draws. */
   count = 1;
+  /** Each view chooses its level of detail by its own height; false only under `?viewDetail=canvas`. */
+  readonly detailByView = !viewDetailByCanvas();
 
   /**
    * `follow` is player one's follow camera, and `own` whatever has her

@@ -32,6 +32,13 @@ export class ParkRender {
   private readonly host: RenderHost;
   /** A selfie's picture has only the middle of the screen, and it is black beside it ({@link drawBetweenBands}). */
   private banded = false;
+  /**
+   * What each view of the last frame cost, in draw calls and triangles, by
+   * its index: for `?perf=1`, whose probe is what stops the renderer
+   * forgetting its counts at every pass. Nothing is counted without it, and
+   * nothing with one view, whose cost is the frame's.
+   */
+  readonly viewCosts: { draws: number; triangles: number }[] = [];
 
   constructor(host: RenderHost) {
     this.host = host;
@@ -118,12 +125,21 @@ export class ParkRender {
     // The telly's picture is the frame's, not a view's: once, into its own
     // target, and before any view has made its choices. Its park tour makes
     // choices of its own for its own camera.
+    const { info } = host.engine.renderer;
     host.world.hotel.renderTv(host.engine.renderer);
     for (let i = views.count - 1; i >= 0; i -= 1) {
       const view = views.at(i);
+      const draws = info.render.calls;
+      const triangles = info.render.triangles;
       this.enter(view);
       noteViewThrough(host, view.camera, view.rect.height, i === 0, view.ownCamera === null);
       this.park(view.camera, false, i !== views.count - 1);
+      // Only while something keeps the counts from one pass to the next (`core/perfProbe.ts`).
+      if (!info.autoReset) {
+        const cost = (this.viewCosts[i] ??= { draws: 0, triangles: 0 });
+        cost.draws = info.render.calls - draws;
+        cost.triangles = info.render.triangles - triangles;
+      }
     }
     this.leave();
     this.over();
@@ -155,7 +171,7 @@ export class ParkRender {
     const { renderer, width, height } = host.engine;
     drawing.view = view.index;
     view.aim(renderer, width, height);
-    setPictureHeight(view.rect.height);
+    setPictureHeight(host.views.detailByView ? view.rect.height : height);
     host.sky.setAspect(view.rect.width / Math.max(1, view.rect.height));
     this.pointSky(view);
   }

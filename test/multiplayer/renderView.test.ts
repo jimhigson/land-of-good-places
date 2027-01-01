@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Engine } from '../../src/core/Engine';
 import type { IsoCamera } from '../../src/core/IsoCamera';
 import type { FrameContext } from '../../src/core/types';
-import { GameViews, viewsAsked } from '../../src/game/views/GameViews';
+import { GameViews, viewDetailByCanvas, viewsAsked } from '../../src/game/views/GameViews';
 import { RenderView } from '../../src/game/views/RenderView';
 import { layoutViews } from '../../src/game/views/ViewLayout';
 
@@ -164,5 +164,12 @@ describe("the screen's views", () => {
     expect(viewsAsked('?views=3')).toBe(1);
     expect(viewsAsked('?views=1')).toBe(1);
     expect(viewsAsked('?view=2')).toBe(1);
+  });
+
+  it('chooses detail by the view unless the control link says by the canvas', () => {
+    expect(viewDetailByCanvas('?views=2&viewDetail=canvas')).toBe(true);
+    expect(viewDetailByCanvas('?views=2')).toBe(false);
+    expect(viewDetailByCanvas('?viewDetail=view')).toBe(false);
+    expect(new GameViews(engine(1280, 720), follow(), () => null, true).detailByView).toBe(true);
   });
 });

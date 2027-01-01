@@ -2446,6 +2446,8 @@ export class Game {
       pixelRatio: renderer.getPixelRatio(),
       adaptiveResolution: this.engine.adaptiveResolution.state(),
       canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+      // The screen's pictures of the park, and what each cost in the last frame that drew more than one (`game/views/`).
+      views: Array.from({ length: this.views.count }, (_, i) => ({ ...this.views.at(i).rect, ...(this.views.split ? this.parkRender.viewCosts[i] : {}) })),
       viewport: [window.innerWidth, window.innerHeight],
       hardwareConcurrency: navigator.hardwareConcurrency,
     };
