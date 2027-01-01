@@ -17,7 +17,7 @@ import { contextAt, digestOfDay, loadDayNight, makeRig, stateOf } from './dayNig
  */
 
 /** The golden of `dayNightGolden.test.ts`: a day in which a rig is asked for and put back after every step must not move it. */
-const GOLDEN = 'd24d7a869131f9321634b601a9d44844cdbc1cdc479a115d9cc1560f2172857a';
+const GOLDEN = 'ddd58a508079cf796c30440ed0f21cf6bd7c066a5260dbbb92303df168ce5fb7';
 
 beforeAll(loadDayNight);
 

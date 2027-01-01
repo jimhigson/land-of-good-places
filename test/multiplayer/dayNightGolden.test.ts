@@ -16,8 +16,15 @@ import { digestOfDay, loadDayNight, makeRig, runDay, STEPS } from './dayNightRig
  * a second player's picture could ask it for another rig (`useRig`, `parkLit`,
  * a centre for `fitShadowsTo`). None of those is used here, so the digest
  * must not move.
+ *
+ * **Recorded again once, on purpose** (1 Jan 2027, `mp/s2-hotel`): a nap's
+ * night sky left the sky's lowest band at the hour's own haze, and a room is
+ * looked down into, so that band was all of it: a pale day behind her bed.
+ * `applyNapNightSky` now writes `uLowest`, `uCloud` and `uFair` as well. With
+ * those three lines taken out the digest was the old one
+ * (`d24d7a869131f932…`), so nothing else in the day moved.
  */
-const GOLDEN = 'd24d7a869131f9321634b601a9d44844cdbc1cdc479a115d9cc1560f2172857a';
+const GOLDEN = 'ddd58a508079cf796c30440ed0f21cf6bd7c066a5260dbbb92303df168ce5fb7';
 
 beforeAll(loadDayNight);
 
