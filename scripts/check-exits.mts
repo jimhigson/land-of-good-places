@@ -3163,6 +3163,8 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/hotel/interior.ts: player.beginRide(holder);': 'places',
   'src/world/hotel/interior.ts: player.endRide(stood); #2': 'places',
   'src/world/hotel/tv/SuiteTv.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/hotel/tv/SuiteTv.ts: player.beginRide(holder);': 'rides',
+  'src/world/hotel/tv/SuiteTv.ts: player.endRide({ x: SUITE.originX + SUITE_TV_SOFA_X + (up === sat ? -SIT_APART : SIT_APART), y: 0, z: SUITE.originZ + STAND_Z, facing: SEATED_FACING });': 'rides',
   'src/world/hotel/tv/SuiteTv.ts: player.teleportTo(SUITE.originX + SUITE_TV_SOFA_X, 0, SUITE.originZ + STAND_Z, SEATED_FACING);': 'rides',
   'src/world/hotel/tv/SuiteTv.ts: player.endRide({ x: SUITE.originX + SUITE_TV_SOFA_X, y: 0, z: SUITE.originZ + STAND_Z, facing: SEATED_FACING });': 'rides',
   'src/world/library/Library.ts: player.endRide({ x: LIBRARY_ORIGIN_X + at.x, y: LIBRARY_FLOOR_Y + top, z: LIBRARY_ORIGIN_Z + at.z });': 'places',

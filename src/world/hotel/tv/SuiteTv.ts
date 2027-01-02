@@ -114,6 +114,9 @@ const SEATED_FACING = Math.PI;
  */
 const SEAT_FORWARD = 0.18;
 
+/** Two children sat side by side: each this far from the sofa's middle, metres. */
+const SIT_APART = 0.72;
+
 /**
  * Her root's height sat on the sofa: her hips (`KID_HIP_HEIGHT` above her
  * root, in the `'listening'` posture) on the cushion. The seat is higher than
@@ -441,6 +444,12 @@ export class SuiteTv {
   /** The child sat watching, when she was named: null for player one by an old call, and while nobody watches. */
   private sat: Actor | null = null;
   private seated = false;
+  /** The other child, sat beside her and watching the same telly (two players). */
+  private beside: Actor | null = null;
+  /** With two players, who player one is: a press of hers names nobody. Null with one player. Set by the hotel. */
+  firstChild: () => Actor | null = () => null;
+  /** Two players: a child has sat down beside the one watching, or got up and left her to it. */
+  onBeside: ((actor: Actor, sat: boolean) => void) | null = null;
   /** The watch is in her own half of a shared screen (`TvInPane`), said by the hotel: her own "back" gets her up. */
   inHerHalf = false;
 
@@ -506,10 +515,22 @@ export class SuiteTv {
 
   private readonly holder: RideHolder = {
     holding: 'the telly sofa',
-    letGo: () => this.standUp(),
+    letGo: () => {
+      const first = this.beside?.player.rideHolder === this.holder ? this.beside.player : this.player;
+      if (first) this.getUp(first);
+    },
     // Her pets walk over and sit in a row in front of the telly to watch it
     // with her (Jim, 20 Dec 2026) — `row`, sent every frame she is sat,
     // as the banquet sends them to their table. Nothing carries anyone.
+    companion: 'not a ride',
+  };
+
+  /** The second child sat down has a holder of her own: letting go of it gets her up and nobody else. */
+  private readonly besideHolder: RideHolder = {
+    holding: 'the telly sofa',
+    letGo: () => {
+      for (const actor of [this.beside, this.sat]) if (actor && actor.player.rideHolder === this.besideHolder) this.getUp(actor.player);
+    },
     companion: 'not a ride',
   };
 
@@ -562,6 +583,11 @@ export class SuiteTv {
     return this.sat;
   }
 
+  /** Whether `player` is sat watching: either child. */
+  isWatching(player: Player): boolean {
+    return this.seated && (this.player === player || this.beside?.player === player);
+  }
+
   /** Nobody is watching any more: the telly is player one's to be asked about again. */
   private vacate(): void {
     this.sat = null;
@@ -599,10 +625,10 @@ export class SuiteTv {
         standRadius: 2.2,
         verb: 'Watch',
         highlight: highlightObject(this.sofaModel),
-        // One telly and one remote: first come, first served. While one child watches, the other is not offered it.
+        // One telly: while one child watches, the other is offered the place beside her, and the same show.
         everyone: true,
         actions: (by) =>
-          this.seated || (by?.player ?? this.first)?.riding
+          (this.seated && (!this.sat || this.beside !== null || (by ?? this.firstChild()) === null)) || (by?.player ?? this.first)?.riding
             ? []
             : [{ id: 'primary', label: 'Watch TV', glyph: 'tv', thing: TV_THING, run: (who) => this.sitDown(false, who ?? by) }],
       },
@@ -614,8 +640,10 @@ export class SuiteTv {
    * screen. `instant` cuts to the view instead of sweeping — for the deep
    * link, which arrives behind an iris.
    */
-  sitDown(instant: boolean, by?: Actor): void {
+  sitDown(instant: boolean, who?: Actor): void {
+    const by = who ?? this.firstChild() ?? undefined;
     const player = by?.player ?? this.first;
+    if (player && by && this.seated) this.sitBeside(by);
     if (!player || player.riding || this.seated) return;
     this.player = player;
     this.sat = by ?? null;
@@ -662,6 +690,56 @@ export class SuiteTv {
     });
   }
 
+  /**
+   * **The other child, on the sofa beside her**: the same telly, the same
+   * show, and the remote is whoever's presses it. The first budges up, and
+   * the one picture of it is for both (`TvInPane`). Each gets up by herself;
+   * the one left goes on watching, with the remote ({@link getUp}).
+   */
+  private sitBeside(by: Actor): void {
+    const { player } = by;
+    if (!this.sat || this.beside || player.riding || this.sat === by) return;
+    this.beside = by;
+    const holder = this.sat.player.rideHolder === this.holder ? this.besideHolder : this.holder;
+    player.beginRide(holder);
+    player.ridePosture = 'watching';
+    this.place();
+    this.onBeside?.(by, true);
+  }
+
+  /** Whoever is sat, each in her place: one in the middle, or two side by side. */
+  private place(): void {
+    const apart = this.beside ? SIT_APART : 0;
+    for (const [player, x] of [[this.player, -apart], [this.beside?.player, apart]] as const) {
+      player?.setRidePose(SUITE.originX + SUITE_TV_SOFA_X + x, SEATED_ROOT_Y, SUITE.originZ + SUITE_TV_SOFA_Z - SEAT_FORWARD, SEATED_FACING);
+    }
+  }
+
+  /** One of two up off the sofa, and the other goes on watching: the remote, the pets' row and the telly are hers. Alone, {@link standUp}. */
+  getUp(player: Player): void {
+    const { beside, sat } = this;
+    if (!beside || !sat) {
+      if (this.player === player) this.standUp();
+      return;
+    }
+    const up = beside.player === player ? beside : sat;
+    if (up.player !== player) return;
+    this.beside = null;
+    if (up === sat) {
+      this.pets()?.callPetsBackFromTable();
+      this.row = [];
+      this.rowFor = '';
+      this.seatedFor = 0;
+      this.sat = beside;
+      this.player = beside.player;
+    }
+    if (player.riding) {
+      player.endRide({ x: SUITE.originX + SUITE_TV_SOFA_X + (up === sat ? -SIT_APART : SIT_APART), y: 0, z: SUITE.originZ + STAND_Z, facing: SEATED_FACING });
+    }
+    this.place();
+    this.onBeside?.(up, false);
+  }
+
   /** The telly and her pets are fitted into the layout's clear box from now on ({@link PICTURE_FILL}), and the remote into its corner. */
   frameIn(layout: TvLayout): void {
     const { clear, remote, picture } = layout;
@@ -683,9 +761,10 @@ export class SuiteTv {
     this.sitDown(true);
   }
 
-  /** Up off the sofa, in front of it, the telly off, the view back to her. A safe no-op when she is not sat. */
+  /** Up off the sofa, in front of it, the telly off, the view back to her. A safe no-op when she is not sat. With two watching, both. */
   standUp(): void {
     if (!this.seated) return;
+    if (this.beside) this.getUp(this.beside.player);
     const player = this.player;
     this.leave();
     if (player?.riding) {
@@ -746,6 +825,9 @@ export class SuiteTv {
    */
   update(dt: number, input: PlayerControls): void {
     if (!this.seated) return;
+    const { beside } = this;
+    if (beside && !beside.player.riding) this.getUp(beside.player);
+    else if (beside && this.player && !this.player.riding) this.getUp(this.player);
     const player = this.player;
     // Something else ended the sit (`Player.letGo`, a change of space).
     if (!player?.riding) {
@@ -754,21 +836,19 @@ export class SuiteTv {
       this.vacate();
       return;
     }
-    const moveX = input.manualMoveActive ? input.moveX : 0;
-    const moveY = input.manualMoveActive ? input.moveY : 0;
-    if (Math.abs(moveX) >= STEER_FIRE && Math.abs(moveX) > Math.abs(moveY)) {
-      this.standUp();
-      return;
+    const hers = this.beside ? this.beside.controls : null;
+    if (this.wantsUp(input)) {
+      this.getUp(player);
+      if (!this.seated || !hers) return;
     }
-    // Her own "back" gets her up too: with two players the game's Escape is not the telly's (it is in her half, not the screen's).
-    if (this.inHerHalf && input.justPressed('cancel')) {
-      this.standUp();
-      return;
-    }
-    this.steer(moveY, dt);
-    if (input.justPressed('jump')) this.pressFocused();
+    if (hers && this.beside && this.wantsUp(hers)) this.getUp(this.beside.player);
+    // Either child's push moves the light on the remote, and either's press works it.
+    const push = input.manualMoveActive ? input.moveY : 0;
+    const other = hers?.manualMoveActive ? hers.moveY : 0;
+    this.steer(Math.abs(other) > Math.abs(push) ? other : push, dt);
+    if (input.justPressed('jump') || hers?.justPressed('jump')) this.pressFocused();
     CHANNELS.forEach((channel, i) => {
-      if (CHANNEL_KEYS[i]?.some((code) => input.keyJustPressed(code))) this.press(channel.id);
+      if (CHANNEL_KEYS[i]?.some((code) => input.keyJustPressed(code) || hers?.keyJustPressed(code))) this.press(channel.id);
     });
     if (!Number.isNaN(this.offIn)) {
       this.offIn -= dt;
@@ -780,7 +860,10 @@ export class SuiteTv {
     const show = this.show(this.channel);
     show.advance(dt);
     // One whole showing, start to end, is a deed (`secret.axolotlFilm`).
-    if (show.takeFinished?.() === true && this.channel === 'axolotls') discoverSecret('secret.axolotlFilm');
+    if (show.takeFinished?.() === true && this.channel === 'axolotls') {
+      discoverSecret('secret.axolotlFilm', this.sat?.store);
+      if (this.beside) discoverSecret('secret.axolotlFilm', this.beside.store);
+    }
     this.sincePicture += dt;
     if (this.warmShows.has(this.channel)) this.glow = Math.min(1, this.glow + dt / WARM_UP_SECONDS);
     this.screenMaterial.uniforms.glow!.value = this.glow;
@@ -796,8 +879,16 @@ export class SuiteTv {
     }
 
     if (this.arrived) this.toCorner = Math.min(1, this.toCorner + dt / REMOTE_TO_CORNER_SECONDS);
-    this.holdRemote(player);
+    // Asked afresh: one of two may have got up this frame, and the remote is the other's.
+    if (this.player) this.holdRemote(this.player);
     this.animateButtons(dt);
+  }
+
+  /** `input`'s child has had enough: a step aside, or, in her own half, her own "back" (the game's Escape is not the telly's there). */
+  private wantsUp(input: PlayerControls): boolean {
+    const moveX = input.manualMoveActive ? input.moveX : 0;
+    const moveY = input.manualMoveActive ? input.moveY : 0;
+    return (Math.abs(moveX) >= STEER_FIRE && Math.abs(moveX) > Math.abs(moveY)) || (this.inHerHalf && input.justPressed('cancel'));
   }
 
   /** Fits her comfy view to the window, either way up — see {@link fit}. */

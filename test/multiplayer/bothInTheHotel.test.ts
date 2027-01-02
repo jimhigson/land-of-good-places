@@ -377,8 +377,8 @@ describe('her pets go to bed with her, in the beds that are free', () => {
   });
 });
 
-describe('the telly is one child\'s at a time, whichever sat down first', () => {
-  it('player two sits and watches with her own controls; player one is free, and not offered it meanwhile', () => {
+describe('the telly, for either child and for both', () => {
+  it('player two sits and watches with her own controls; player one is free, and offered the place beside her', () => {
     seat(false);
     putIn(one, layout.SUITE, 2, 0);
     putIn(two, layout.SUITE, 3, 0);
@@ -389,7 +389,7 @@ describe('the telly is one child\'s at a time, whichever sat down first', () => 
     expect(world.hotel.watchingTv, 'the telly is on').toBe(true);
     expect(two.riding, 'player two is sat').toBe(true);
     expect(one.riding, 'player one is not').toBe(false);
-    expect(zone('hotel-tv-sofa').actions?.() ?? [], 'player one is not offered the sofa meanwhile').toEqual([]);
+    expect(first(zone('hotel-tv-sofa').actions?.()).label, 'player one is offered the place beside her').toBe('Watch TV');
     // Player one's controls are not the remote's: QUIET says nothing, and hers gets her up.
     frames(3);
     expect(world.hotel.watchingTv, 'still watching').toBe(true);
@@ -401,9 +401,35 @@ describe('the telly is one child\'s at a time, whichever sat down first', () => 
     // And then it is player one's to sit at, as ever.
     first(zone('hotel-tv-sofa').actions?.()).run();
     expect(one.riding, 'player one is sat').toBe(true);
-    expect(zone('hotel-tv-sofa', second).actions?.(second) ?? [], 'and player two is not offered it').toEqual([]);
-    world.hotel.stopWatchingTv();
+    // Player two sits down beside her: one telly, the two of them side by side.
+    first(zone('hotel-tv-sofa', second).actions?.(second)).run(second);
+    expect(two.riding && one.riding, 'both are sat').toBe(true);
+    expect(one.position.distanceTo(two.position), 'not in one another').toBeGreaterThan(1.2);
+    expect(zone('hotel-tv-sofa', second).actions?.(second) ?? [], 'nowhere left to sit').toEqual([]);
+    frames(3);
+    // Player two has had enough: up she gets, and player one watches on.
+    presses.sideways = true;
+    frame();
+    presses.sideways = false;
+    // Seen red with her getting up ending the watch for both: "expected false to be true".
+    expect(one.riding && world.hotel.watchingTv, 'player one watches on').toBe(true);
+    expect(two.riding).toBe(false);
+    // And the other way about: player one goes, and the telly and the remote are player two's.
+    first(zone('hotel-tv-sofa', second).actions?.(second)).run(second);
+    one.letGo();
     expect(one.riding).toBe(false);
+    expect(two.riding && world.hotel.watchingTv, 'player two watches on').toBe(true);
+    frames(3);
+    presses.sideways = true;
+    frame();
+    presses.sideways = false;
+    expect(world.hotel.watchingTv || two.riding, 'with her own controls, up she gets, and the telly is off').toBe(false);
+    // Both again, and the telly goes off for both.
+    first(zone('hotel-tv-sofa', second).actions?.(second)).run(second);
+    first(zone('hotel-tv-sofa').actions?.()).run();
+    expect(one.riding && two.riding).toBe(true);
+    world.hotel.stopWatchingTv();
+    expect(one.riding || two.riding || world.hotel.watchingTv).toBe(false);
     seat(true);
   });
 });
