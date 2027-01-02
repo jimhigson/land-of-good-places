@@ -3030,6 +3030,8 @@ if (inPart('ends')) {
  * elsewhere in the file leaves them standing; a changed line must be named again.
  */
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
+  'src/world/balloon/BalloonRide.ts: player?.endRide({ x: at.x, y: at.y, z: at.z, facing: this.site.facing });':
+    "the first child let go in the air while a second flies on (leaveToFriend): this check stands one child in the park; it is the spot putHerDown's driven exit uses, and with two it is driven by test/multiplayer/vehiclesForBoth.test.ts",
   'src/world/rides/passenger.ts: this.by.player.beginRide(next);':
     "the second child in the balloon's basket handed to her own parachute (Passenger.handOn): this check stands one child in the park — the parachute's own landing is driven for the first child, and this one with two by test/multiplayer/vehiclesForBoth.test.ts",
   'src/world/rides/passenger.ts: by.player.beginRide(this.holder);':
@@ -3059,13 +3061,13 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
     "another child up off her story cushion (Library.standUpOther): this check drives one child, and no second child is built in it — the same put-down onto the same cushion top as player one's, which is driven here",
   'src/game/menus/PlayerMenus.ts: fireworks.endRide();':
     "Escape, B or RB from the fireworks by the child watching beside player one (PlayerMenus.parkKeys): built over the game's sessions, so not constructible headless — the show's own endRide, driven here by its letGo",
-  'src/world/balloon/BalloonRide.ts: this.boarding = aboard.board(her, { camera: null, vehicle: this.balloon.root, showsHer: true, end: () => this.endRide() });':
+  'src/world/balloon/BalloonRide.ts: this.boarding = aboard.board(her, { camera: null, vehicle: this.balloon.root, showsHer: true, end: () => this.endRide(), fit: this.fitViews });':
     "not a placement: the balloon's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the put-down it ends in is driven here by the holder's letGo",
-  'src/world/coaster/Coaster.ts: this.boarding = aboard.board(by, { camera: view?.camera ?? null, vehicle: car, showsHer: this.playerStaysVisible, end: () => this.endRide() });':
+  'src/world/coaster/Coaster.ts: this.boarding = aboard.board(by, { camera: view?.camera ?? null, vehicle: car, showsHer: this.playerStaysVisible, end: () => this.endRide(), fit: (shape) => (view?.resize(shape, 1), this.outside?.fit(shape)) });':
     "not a placement: the Sky Cruiser's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the deck put-down it ends in is driven here by Player.letGo",
-  'src/world/thrillRide/ThrillRide.ts: this.boarding = aboard.board(her, { camera: this.shots.camera, vehicle: this.options.trains[this.front]!, showsHer: this.showsHer, end: () => this.endRide(), outside: this.shots.camera });':
+  'src/world/thrillRide/ThrillRide.ts: this.boarding = aboard.board(her, { camera: this.shots.camera, vehicle: this.options.trains[this.front]!, showsHer: this.showsHer, end: () => this.endRide(), outside: this.shots.camera, fit: this.fitShots });':
     "not a placement: a big ride's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the put-down it ends in is driven here by the holder's letGo",
-  'src/world/train/Train.ts: boarding: { camera: view?.camera ?? null, vehicle: this, showsHer: view === null, end: () => this.endRide(by) },':
+  'src/world/train/Train.ts: boarding: { camera: view?.camera ?? null, vehicle: this, showsHer: view === null, end: () => this.endRide(by), fit: (shape) => view?.resize(shape, 1) },':
     "not a placement: the train's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — ParkTrain.endRide is driven here itself (ended between platforms)",
   'src/ui/DressUpScene.ts: player.endRide({ ...spot.out, y: spot.y, facing: spot.facing });':
     "her wardrobe shut without her walk out of it (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down, onto the same spot, that ends the walk out (StepOut), driven by her wardrobe's \"All done!\" case",
