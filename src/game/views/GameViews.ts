@@ -3,12 +3,16 @@ import type { Engine } from '../../core/Engine';
 import { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import type { FramePath } from '../../entities/framePath';
+import { AngledSplit, splitAsked } from './AngledSplit';
+import { straightFlipped } from './angledRule';
 import { RenderView } from './RenderView';
-import { layoutViews, sameRequest, type ViewLayout, type ViewRequest } from './ViewLayout';
+import { layoutViews, sameRequest, splitAxis, type ViewLayout, type ViewRect, type ViewRequest } from './ViewLayout';
 
 const ONE: ViewRequest = { kind: 'one' };
 const TWO: ViewRequest = { kind: 'two' };
+const TWO_FLIPPED: ViewRequest = { kind: 'two', flipped: true };
 const MERGED: ViewRequest = { kind: 'merged' };
+const ANGLED: ViewRequest = { kind: 'angled' };
 
 /** The second picture's zoom under `?views=2`: further out than her own, so the two are plainly different pictures. */
 const SECOND_VIEW_ZOOM = 0.6;
@@ -85,17 +89,68 @@ export class GameViews {
    * gives way to it. `own`: whatever has her picture instead of her follow
    * camera (her own camera claim, `ActorScreen.claimCamera`), or null.
    */
-  addPlayer(follow: IsoCamera, own: () => PerspectiveCamera | null = () => null): RenderView {
+  addPlayer(follow: IsoCamera, own: () => PerspectiveCamera | null = () => null, split: 'straight' | 'angled' = splitAsked()): RenderView {
     const view = new RenderView(1, follow, own);
     this.views.length = 1;
     this.views.push(view);
     this.second = null;
+    this.angle = split === 'angled' ? new AngledSplit() : null;
     this.lay();
     return view;
   }
 
+  /**
+   * **The angled split** (Jim, 1 Jan 2027: the line *"perpendicular to the
+   * direction between the players"*), or null: one player, `?views=2`, or
+   * `?split=straight`. `Together.ts` turns it each frame ({@link turn}).
+   */
+  angle: AngledSplit | null = null;
+
+  /**
+   * **A frame of the angled split's line**, before {@link arrange}: see
+   * `AngledSplit.turn`. `rect` also when something here needs a rectangle
+   * ({@link mapOpen}, {@link panelOpen}, {@link rectWanted}).
+   */
+  turn(wayX: number, wayY: number, known: boolean, rect: boolean, seen: boolean, fixed: boolean, dt: number): void {
+    this.angle?.turn(this.engine.width, this.engine.height, wayX, wayY, known, rect || this.mapOpen || this.panelOpen || this.rectWanted, seen, fixed, dt);
+  }
+
+  /**
+   * **Something of a child's needs her part of the screen to be a
+   * rectangle** and is not one of the others said here ({@link mapOpen},
+   * {@link panelOpen}): a selfie in her own half. The angled line turns
+   * straight while it is. Said every frame by whoever owns those
+   * (`game/menus/PlayerMenus.ts`).
+   */
+  rectWanted = false;
+
+  /** The angled split while the screen is laid out by it: not while the line lies straight, nor in one picture. */
+  get angled(): AngledSplit | null {
+    return this.request.kind === 'angled' ? this.angle : null;
+  }
+
+  /** Whose part of the screen a place is in while the angled split is up, page pixels from the canvas's top-left corner; -1 when it is not (ask the rectangles). */
+  angledOwner(x: number, y: number): number {
+    return this.angle && this.request.kind === 'angled' ? this.angle.ownerAt(x, y) : -1;
+  }
+
+  /** Whether a place in picture `index`, in that picture's own pixels, is in its child's own part of the screen: always, but across the line of an angled split. */
+  holds(index: number, x: number, y: number): boolean {
+    const owner = this.angledOwner(x, y);
+    return owner < 0 || owner === index;
+  }
+
+  /** The layout a straight split would have with these maps open, as the line lies now: for whoever must know where a map is about to go. */
+  straightWith(maps: readonly [boolean, boolean]): ViewLayout {
+    const { width, height } = this.engine;
+    // Still turning straight: on the side it is turning to.
+    return layoutViews(width, height, { kind: 'two', maps, flipped: this.angle !== null && straightFlipped(splitAxis(width, height), this.angle.angle) });
+  }
+
   /** Two pictures as asked for now: a half each, or a half divided again for whoever has her map open. */
   private two: ViewRequest = TWO;
+  /** {@link two} with the halves the other way round, made when it is first wanted. */
+  private twoFlipped: ViewRequest | null = TWO_FLIPPED;
 
   /**
    * Whose map is open, player one's then player two's: her own half is
@@ -106,6 +161,7 @@ export class GameViews {
     const now = this.two.kind === 'two' ? this.two.maps : undefined;
     if ((now?.[0] ?? false) === first && (now?.[1] ?? false) === second) return;
     this.two = first || second ? { kind: 'two', maps: [first, second] } : TWO;
+    this.twoFlipped = first || second ? null : TWO_FLIPPED;
   }
 
   /** A child has her map open: the two are not one picture while she has. */
@@ -181,8 +237,32 @@ export class GameViews {
    * each is one picture for everybody when it does.
    */
   arrange(whole: boolean, joined = false): void {
-    if (this.views.length > 1) this.show(whole ? ONE : joined ? MERGED : this.two);
+    if (this.views.length < 2) return;
+    const { angle } = this;
+    this.show(whole ? ONE : joined ? MERGED : angle && !angle.straight ? ANGLED : angle?.flipped ? this.flippedTwo() : this.two);
+    if (angle && this.request.kind === 'angled') this.frameAngled(angle);
   }
+
+  private flippedTwo(): ViewRequest {
+    const maps = this.two.kind === 'two' ? this.two.maps : undefined;
+    return (this.twoFlipped ??= maps ? { kind: 'two', maps, flipped: true } : TWO_FLIPPED);
+  }
+
+  /** Each picture of an angled screen, this frame: the box it is drawn in, and its child in the middle of her own part. */
+  private frameAngled(angle: AngledSplit): void {
+    const { width, height } = this.engine;
+    angle.place(width, height);
+    if (angle.revision !== this.angledAt) {
+      this.angledAt = angle.revision;
+      this.revision += 1;
+    }
+    for (let i = 0; i < 2; i += 1) {
+      const { middle } = angle.regions[i]!;
+      const weight = angle.weights[i]!;
+      this.views[i]!.follow.homeFrame(((middle.x - width / 2) / (width / 2)) * weight, ((height / 2 - middle.y) / (height / 2)) * weight);
+    }
+  }
+  private angledAt = -1;
 
   /** The second picture's camera follows her as her own does: straight after her own has moved. */
   follow(context: FrameContext, target: Vector3, velocity: Vector3, path: FramePath | undefined, height: number, flightHeight: number): void {
@@ -193,10 +273,26 @@ export class GameViews {
   }
 
   private lay(): void {
-    this.placed = layoutViews(this.engine.width, this.engine.height, this.request);
-    this.parts = this.request.kind === 'merged' ? layoutViews(this.engine.width, this.engine.height, TWO) : this.placed;
+    const { width, height } = this.engine;
+    const { angle } = this;
+    const angled = angle !== null && this.request.kind === 'angled';
+    this.placed = layoutViews(width, height, this.request);
+    if (angled) {
+      // Each child's pane is the rectangle in her own corner: written over as the line turns, so one layout for as long as the screen is angled.
+      angle.place(width, height);
+      const whole: ViewRect = this.placed.views[0]!;
+      this.parts = { views: [angle.regions[0].pane, angle.regions[1].pane], maps: [null, null], split: splitAxis(width, height), screen: whole };
+    } else if (this.request.kind === 'merged') {
+      this.parts = layoutViews(width, height, TWO);
+    } else this.parts = this.placed;
     this.count = this.placed.views.length;
     this.revision += 1;
-    for (let i = 0; i < this.count; i += 1) this.views[i]!.place(this.placed.views[i]!);
+    const times = angled ? AngledSplit.frameTimes(width, height) : 1;
+    for (let i = 0; i < this.views.length; i += 1) {
+      const view = this.views[i]!;
+      if (i < this.count) view.place(this.placed.views[i]!, times);
+      view.clip = angled ? angle.regions[i]!.box : null;
+      if (!angled) view.follow.homeFrame(0, 0);
+    }
   }
 }

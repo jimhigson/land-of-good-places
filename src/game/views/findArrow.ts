@@ -115,6 +115,32 @@ export function edgeSpot(dx: number, dy: number, rect: ViewRect, inset: number, 
 const clampTo = (value: number, most: number): number => Math.min(most, Math.max(-most, value));
 
 /**
+ * {@link edgeSpot} for a child's part of an angled screen
+ * (`angledRule.ts`): where the ray from (`fromX`, `fromY`), the middle of
+ * her part, along (`dx`, `dy`) leaves it, `inset` pixels short: at the line
+ * between the children, or at the edge of a screen `width` by `height`.
+ * `toLine` is how far (`fromX`, `fromY`) is from the line, and (`outX`,
+ * `outY`) the way across it, one long. Page pixels, into `out`.
+ */
+export function regionSpot(dx: number, dy: number, fromX: number, fromY: number, width: number, height: number, toLine: number, outX: number, outY: number, inset: number, out: EdgeSpot): EdgeSpot {
+  const length = Math.hypot(dx, dy);
+  const ux = length > 0 && Number.isFinite(length) ? dx / length : outX;
+  const uy = length > 0 && Number.isFinite(length) ? dy / length : outY;
+  let reach = Infinity;
+  const across = ux * outX + uy * outY;
+  if (across > 1e-9) reach = Math.min(reach, (toLine - inset) / across);
+  if (ux > 1e-9) reach = Math.min(reach, (width - inset - fromX) / ux);
+  else if (ux < -1e-9) reach = Math.min(reach, (fromX - inset) / -ux);
+  if (uy > 1e-9) reach = Math.min(reach, (height - inset - fromY) / uy);
+  else if (uy < -1e-9) reach = Math.min(reach, (fromY - inset) / -uy);
+  reach = Number.isFinite(reach) ? Math.max(0, reach) : 0;
+  out.x = fromX + ux * reach;
+  out.y = fromY + uy * reach;
+  out.angle = Math.atan2(uy, ux);
+  return out;
+}
+
+/**
  * Where `point` is in a picture `width` by `height` pixels drawn through
  * `camera`, into `out` as pixels from the picture's top-left corner. False,
  * with `out` left alone, for a point that is not in front of the eye.

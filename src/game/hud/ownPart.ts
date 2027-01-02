@@ -24,10 +24,11 @@ const WHOLE: OwnInsets = { top: 0, right: 0, bottom: 0, left: 0 };
  * `own` is her picture, `all` every picture drawn. In one picture of them
  * both (`split` false) there is no part that is hers alone: the whole screen.
  */
-export function ownInsets(own: Part, all: readonly Part[], split: boolean): OwnInsets {
+export function ownInsets(own: Part, all: readonly Part[], split: boolean, screen?: Part): OwnInsets {
   if (!split) return WHOLE;
-  let right = 0;
-  let bottom = 0;
+  // `screen`: the whole of it, where the parts do not cover it between them (an angled split's panes).
+  let right = screen ? screen.x + screen.width : 0;
+  let bottom = screen ? screen.y + screen.height : 0;
   for (const part of all) {
     right = Math.max(right, part.x + part.width);
     bottom = Math.max(bottom, part.y + part.height);
@@ -41,6 +42,21 @@ export function ownInsets(own: Part, all: readonly Part[], split: boolean): OwnI
 }
 
 const SIDES = ['top', 'right', 'bottom', 'left'] as const;
+
+/**
+ * Where player one's own purse and buttons go on an angled screen, which are
+ * the page's still: `--own-hud-top`, `-right`, `-bottom`, `-left` on `root`
+ * (style.css's `#ui-root` keeps its rows inside them), so that they are in
+ * the corner of the display her part holds and never over the other
+ * child's. Null: none is set, the straight split and one player, where they
+ * are where they always were.
+ */
+export function setOwnHud(root: HTMLElement, insets: OwnInsets | null): void {
+  for (const side of SIDES) {
+    if (insets) root.style.setProperty(`--own-hud-${side}`, `${insets[side]}px`);
+    else root.style.removeProperty(`--own-hud-${side}`);
+  }
+}
 
 /**
  * Player one's own part of the screen, for what is still the page's and not

@@ -13,6 +13,7 @@ import type { RenderView } from '../views/RenderView';
 import { addViewScope, enterViewScopes, leaveViewScopes } from '../views/viewScope';
 import { pictureSpace, worldScope } from '../views/worldScope';
 import { clearBlack } from './clearBlack';
+import { RegionKeep } from './regionKeep';
 import type { RenderHost } from './RenderHost';
 import { noteView, noteViewThrough } from './viewNotes';
 import { warmPasses } from './warmPasses';
@@ -46,6 +47,9 @@ export class ParkRender {
    * nothing with one view, whose cost is the frame's.
    */
   readonly viewCosts: { draws: number; triangles: number }[] = [];
+
+  /** Two players' angled split: player two's part of the screen, kept while player one's picture is drawn over its own box (`regionKeep.ts`). Made on the first angled frame. */
+  private keep: RegionKeep | null = null;
 
   /** {@link worldScope} has been added: on the first frame of more than one picture, and never with one. */
   private scoped = false;
@@ -247,6 +251,9 @@ export class ParkRender {
     host.world.hotel.renderTv(host.engine.renderer);
     this.scope();
     let othersSeeOut = false;
+    // An angled screen: each picture is drawn over the box round its child's part, and the boxes overlap.
+    const angle = views.angled;
+    const keep = angle ? (this.keep ??= new RegionKeep()) : null;
     // Whatever a picture's draw throws, the scene is left the frame's own: nothing between frames may find a picture's mask.
     try {
       for (let i = views.count - 1; i >= 0; i -= 1) {
@@ -273,7 +280,11 @@ export class ParkRender {
           cost.draws = info.render.calls - draws;
           cost.triangles = info.render.triangles - triangles;
         }
+        // Player two's is kept before player one's is drawn over its own box.
+        if (keep && i === 1) keep.save(host.engine.renderer, view.clipBuffer);
       }
+      // And her own side of the line put back, whatever player one's picture left there.
+      if (keep && angle && views.count > 1) keep.restore(host.engine.renderer, views.at(1).clipBuffer, Math.cos(angle.angle), Math.sin(angle.angle));
     } finally {
       this.throughStandIn = false;
       this.banded = false;

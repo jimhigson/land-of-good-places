@@ -50,6 +50,9 @@ export class PointerViews {
     const views = this.views();
     const x = clientX - this.left;
     const y = clientY - this.top;
+    // An angled screen: by which side of the line it is on. Each picture is laid over the whole screen there.
+    const owner = views.angledOwner(x, y);
+    if (owner >= 0) return x >= 0 && y >= 0 && x < views.at(owner).rect.width && y < views.at(owner).rect.height ? this.answer(owner) : null;
     for (let i = 0; i < views.count; i += 1) {
       const { rect } = views.at(i);
       if (x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height) return this.answer(i);
@@ -68,9 +71,27 @@ export class PointerViews {
   };
 
   /** Player `owner`'s view, wherever the pointer is. While one picture has the whole screen, that one is player one's. */
-  readonly viewOf = (owner: number): PointerView | null => {
-    return owner < this.views().count ? this.answer(owner) : null;
+  readonly viewOf = (owner: number, clientX?: number, clientY?: number): PointerView | null => {
+    const views = this.views();
+    if (owner >= views.count) return null;
+    // On an angled screen her picture is laid over the whole screen, the other child's part too. A place across the
+    // line is measured well outside her view, as a place in the other half of a straight screen is.
+    if (clientX !== undefined && clientY !== undefined) {
+      const under = views.angledOwner(clientX - this.left, clientY - this.top);
+      if (under >= 0 && under !== owner) {
+        const { rect } = views.at(owner);
+        const away = this.away;
+        away.owner = owner;
+        away.left = this.left + rect.x + 4 * rect.width;
+        away.top = this.top + rect.y;
+        away.width = rect.width;
+        away.height = rect.height;
+        return away;
+      }
+    }
+    return this.answer(owner);
   };
+  private readonly away = { owner: 0, left: 0, top: 0, width: 1, height: 1 };
 
   private answer(owner: number): PointerView {
     const { rect } = this.views().at(owner);

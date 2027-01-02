@@ -1,5 +1,6 @@
 import { Vector2, type PerspectiveCamera, type WebGLRenderer } from 'three';
 import type { IsoCamera } from '../../core/IsoCamera';
+import { zoomForScale } from './togetherRule';
 import { bufferRect, type BufferRect, type ViewRect } from './ViewLayout';
 
 const _size = /* @__PURE__ */ new Vector2();
@@ -28,6 +29,16 @@ export class RenderView {
   rect: ViewRect = { x: 0, y: 0, width: 1, height: 1 };
   /** {@link rect} in the drawing buffer's pixels, as of the last {@link aim}. */
   readonly buffer: BufferRect = { x: 0, y: 0, width: 1, height: 1 };
+  /**
+   * The only part of {@link rect} that is drawn on, or null for all of it:
+   * the box round this child's part of an angled screen (`AngledSplit.ts`),
+   * whose picture is laid over the whole screen. Page pixels, as `rect` is.
+   */
+  clip: ViewRect | null = null;
+  /** {@link clip} in the drawing buffer's pixels, as of the last {@link aim}; {@link buffer} with none. */
+  readonly clipBuffer: BufferRect = { x: 0, y: 0, width: 1, height: 1 };
+  /** How many times what its shape alone would show the follow camera shows (`IsoCamera.resize`). */
+  frameTimes = 1;
   private readonly own: () => PerspectiveCamera | null;
 
   /** `own`: whatever has this picture instead of the follow camera, a ride's camera or a photo's, or null. */
@@ -48,9 +59,15 @@ export class RenderView {
   }
 
   /** Puts it at `rect`, and fits its follow camera to that shape. */
-  place(rect: ViewRect): void {
+  place(rect: ViewRect, frameTimes = 1): void {
     this.rect = rect;
-    this.follow.resize(rect.width, rect.height);
+    this.frameTimes = frameTimes;
+    this.follow.resize(rect.width, rect.height, frameTimes);
+  }
+
+  /** The zoom at which this picture's follow camera shows `scale` metres to the pixel. */
+  zoomFor(scale: number): number {
+    return zoomForScale(scale, this.rect.width, this.rect.height) * this.frameTimes;
   }
 
   /**
@@ -72,7 +89,17 @@ export class RenderView {
     const pw = (w + 0.25) / ratio;
     const ph = (h + 0.25) / ratio;
     renderer.setViewport(px, py, pw, ph);
-    renderer.setScissor(px, py, pw, ph);
+    const { clip, clipBuffer } = this;
+    if (clip) {
+      const part = bufferRect(clip, width, height, _size.x, _size.y, clipBuffer);
+      renderer.setScissor((part.x + 0.25) / ratio, (part.y + 0.25) / ratio, (part.width + 0.25) / ratio, (part.height + 0.25) / ratio);
+    } else {
+      clipBuffer.x = x;
+      clipBuffer.y = y;
+      clipBuffer.width = w;
+      clipBuffer.height = h;
+      renderer.setScissor(px, py, pw, ph);
+    }
     renderer.setScissorTest(true);
   }
 }

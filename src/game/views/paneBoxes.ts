@@ -19,8 +19,9 @@ export interface PaneBox {
  */
 export function paneBoxes(layout: ViewLayout): PaneBox[] {
   const { views } = layout;
-  let right = 0;
-  let bottom = 0;
+  // Panes that do not cover the screen between them (an angled split's): its edges are the screen's own.
+  let right = layout.screen ? layout.screen.x + layout.screen.width : 0;
+  let bottom = layout.screen ? layout.screen.y + layout.screen.height : 0;
   for (const rect of views) {
     right = Math.max(right, rect.x + rect.width);
     bottom = Math.max(bottom, rect.y + rect.height);

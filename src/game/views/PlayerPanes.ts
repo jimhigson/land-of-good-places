@@ -5,6 +5,8 @@ import { paneBoxes, type PaneBox } from './paneBoxes';
 import type { ViewRect } from './ViewLayout';
 
 const NOWHERE: ViewRect = { x: 0, y: 0, width: 0, height: 0 };
+/** How long a pane takes to go to another corner of the display, milliseconds: `ui/playerPane.css` moves it in the same time. */
+const HOP_MS = 320;
 
 /**
  * **A pane of the page over each player's own picture**, for what is hers
@@ -63,8 +65,53 @@ export class PlayerPanes {
       dataset.edgeRight = String(box.right);
       dataset.edgeBottom = String(box.bottom);
       dataset.edgeLeft = String(box.left);
+      this.shape(pane, views, index, box.rect);
     }
   }
+
+  /**
+   * On an angled screen (`AngledSplit.ts`) her pane is the rectangle in her
+   * own corner of the display, and her part of the screen is more than
+   * that: what must cover all of her picture (her iris) is told where her
+   * part is, from her pane's own corner (`ui/playerPane.css`).
+   */
+  private shape(pane: HTMLElement, views: GameViews, index: number, rect: ViewRect): void {
+    const angle = views.angled;
+    const { style, dataset } = pane;
+    if (!angle) {
+      if (dataset.angled) {
+        delete dataset.angled;
+        delete dataset.moving;
+        style.removeProperty('--region-left');
+        style.removeProperty('--region-top');
+        style.removeProperty('--region-width');
+        style.removeProperty('--region-height');
+        style.removeProperty('--region-clip');
+      }
+      this.hops = -1;
+      return;
+    }
+    const region = angle.regions[index];
+    if (!region) return;
+    // To another corner of the display: eased there, and only then (while the line turns the pane keeps up with it).
+    if (dataset.angled && this.hops >= 0 && angle.hops !== this.hops) {
+      dataset.moving = 'true';
+      clearTimeout(this.settles[index]);
+      this.settles[index] = setTimeout(() => delete pane.dataset.moving, HOP_MS);
+    }
+    if (index === this.panes.length - 1) this.hops = angle.hops;
+    dataset.angled = 'true';
+    const { box, points, count } = region;
+    style.setProperty('--region-left', `${box.x - rect.x}px`);
+    style.setProperty('--region-top', `${box.y - rect.y}px`);
+    style.setProperty('--region-width', `${box.width}px`);
+    style.setProperty('--region-height', `${box.height}px`);
+    let clip = 'polygon(';
+    for (let i = 0; i < count; i += 1) clip += `${i ? ', ' : ''}${(points[2 * i]! - box.x).toFixed(1)}px ${(points[2 * i + 1]! - box.y).toFixed(1)}px`;
+    style.setProperty('--region-clip', `${clip})`);
+  }
+  private hops = -1;
+  private readonly settles: (ReturnType<typeof setTimeout> | undefined)[] = [];
 
   /** Whether player `index`'s pane is on the screen: not while another picture has the whole of it. */
   shown(index: number): boolean {
@@ -77,6 +124,7 @@ export class PlayerPanes {
   }
 
   dispose(): void {
+    for (const timer of this.settles) clearTimeout(timer);
     for (const pane of this.panes) pane.remove();
   }
 }

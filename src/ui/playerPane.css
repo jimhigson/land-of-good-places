@@ -184,3 +184,37 @@
   width: min(30rem, 94cqw);
   max-height: min(35rem, 82cqh);
 }
+
+/* ---- an angled screen ----------------------------------------------------
+
+   Two players' angled split (`game/views/AngledSplit.ts`): her pane is the
+   rectangle in the corner of the display her part holds, and her part is
+   more than that. Her iris covers all of her part and nothing of the other
+   child's: laid over the box round it and cut to its outline
+   (`PlayerPanes.shape` says where, from the pane's own corner). */
+
+.player-pane[data-angled='true'] {
+  overflow: visible;
+}
+
+.player-pane[data-angled='true'] > .iris {
+  inset: auto;
+  left: var(--region-left, 0px);
+  top: var(--region-top, 0px);
+  width: var(--region-width, 100%);
+  height: var(--region-height, 100%);
+  clip-path: var(--region-clip, none);
+}
+
+/* By the screen, not the pane, which is only a corner of her part. `:where`,
+   so the shut rule (style.css) still wins. */
+.player-pane:where([data-angled='true']) .iris-eye {
+  width: 260vmax;
+  height: 260vmax;
+  box-shadow: 0 0 0 100vmax #4a3a52;
+}
+
+/* To another corner of the display: eased, so it does not jump about. */
+.player-pane[data-moving='true'] {
+  transition: left 0.3s ease, top 0.3s ease, width 0.3s ease, height 0.3s ease;
+}

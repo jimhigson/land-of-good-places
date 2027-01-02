@@ -12,7 +12,6 @@ import { PetMenu } from '../../ui/PetMenu';
 import { queueIconWarm } from '../../ui/thingIcon';
 import { companionThings } from '../../world/PetPrompt';
 import type { GameViews } from '../views/GameViews';
-import { layoutViews } from '../views/ViewLayout';
 import { childMap } from './childMap';
 import type { World } from '../../world/World';
 import type { PlayerSession } from '../session/PlayerSession';
@@ -94,10 +93,11 @@ export class PlayerMenus {
    * to put it.
    */
   mapPane(index: number): MapPane | null {
-    const { views, engine } = this.host;
+    const { views } = this.host;
     const laid = views.layout.split ? views.layout.maps[index] : null;
     if (laid) return laid;
-    return layoutViews(engine.width, engine.height, { kind: 'two', maps: [index === 0 || this.host.parkMap.isOpen, index === 1 || (this.children[0]?.map.isOpen ?? false)] }).maps[index] ?? null;
+    // (On whichever side the angled split's line has turned straight to: `GameViews.straightWith`.)
+    return views.straightWith([index === 0 || this.host.parkMap.isOpen, index === 1 || (this.children[0]?.map.isOpen ?? false)]).maps[index] ?? null;
   }
 
   /** Whether a pointer event is on a second child's map: the park's own taps and pinches leave it alone. */

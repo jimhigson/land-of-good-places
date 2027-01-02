@@ -11,6 +11,9 @@ import type { SplitAxis } from '../game/views/ViewLayout';
  * it when the pictures join; the style sheet does the moving, so nothing is
  * written to the page in a frame in which nothing has changed.
  */
+/** A turn smaller than this is not written to the page, radians: under half a pixel at the end of the longest line. */
+const TURNED = 0.0004;
+
 export class SplitLine {
   private readonly root: HTMLElement;
   private axis: SplitAxis | null = null;
@@ -51,6 +54,34 @@ export class SplitLine {
       root.dataset.shown = String(shown);
     }
   }
+
+  /**
+   * **The line at any angle** (two players' angled split): `angle` is its
+   * normal, radians, the way from player one's side to player two's in the
+   * page's own axes; null for the straight line {@link set}'s axis says.
+   * Free unless it has turned far enough to see.
+   */
+  turn(angle: number | null): void {
+    const { root } = this;
+    if (angle === null) {
+      if (this.angled) {
+        this.angled = false;
+        this.angle = NaN;
+        delete root.dataset.angled;
+        root.style.removeProperty('rotate');
+      }
+      return;
+    }
+    if (!this.angled) {
+      this.angled = true;
+      root.dataset.angled = 'true';
+    }
+    if (Math.abs(angle - this.angle) < TURNED) return;
+    this.angle = angle;
+    root.style.rotate = `${angle.toFixed(4)}rad`;
+  }
+  private angled = false;
+  private angle = NaN;
 
   dispose(): void {
     this.root.remove();

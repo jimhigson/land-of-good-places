@@ -55,3 +55,29 @@
 .split-line[data-axis='rows'][data-shown='false'] {
   transform: scaleX(0);
 }
+
+/* At any angle (`SplitLine.turn`, two players' angled split): through the
+   middle of the screen, turned by `rotate` (written as the line turns) and
+   grown from its middle by `scale`, which is the only one eased. Player
+   one's band is on the left before it is turned, so on her side after. */
+.split-line[data-angled='true'] {
+  inset: auto;
+  left: calc(50% - 0.1875rem);
+  top: calc(50% - 50vw - 50vh);
+  width: 0.375rem;
+  height: calc(100vw + 100vh);
+  flex-direction: row;
+  transform: none;
+  transform-origin: 50% 50%;
+  scale: 1 1;
+  transition: scale 0.45s ease-in-out;
+}
+
+.split-line[data-angled='true'][data-shown='false'] {
+  transform: none;
+  scale: 1 0;
+}
+
+.split-line[data-angled='true'][data-eased='false'] {
+  transition: none;
+}

@@ -22,7 +22,12 @@ export type ViewRequest =
   /** One player, the whole screen. */
   | { readonly kind: 'one' }
   /** Two players, a half each. `maps` says whose map is open: player one's, then player two's. */
-  | { readonly kind: 'two'; readonly maps?: readonly [boolean, boolean] }
+  | { readonly kind: 'two'; readonly maps?: readonly [boolean, boolean]; /** Player one has the second half (the right-hand one, or the lower): the angled split, turned straight from that side (`AngledSplit.ts`). */ readonly flipped?: boolean }
+  /**
+   * Two players, the screen cut by a line at any angle (`angledRule.ts`): each picture is laid over the whole
+   * screen and drawn only where its own child's part is (`AngledSplit.regions`).
+   */
+  | { readonly kind: 'angled' }
   /** Two players in one picture over the whole screen. */
   | { readonly kind: 'merged' };
 
@@ -36,6 +41,8 @@ export interface ViewLayout {
   readonly maps: readonly (ViewRect | null)[];
   /** How the players' parts lie, or null when the screen is not divided. */
   readonly split: SplitAxis | null;
+  /** The whole screen, where {@link views} do not cover it between them (each child's pane on an angled screen). */
+  readonly screen?: ViewRect;
 }
 
 /** The larger axis is the one divided: side by side on a landscape screen and on a square one, one above the other on a portrait one. */
@@ -69,12 +76,14 @@ export function halves(part: ViewRect, axis: SplitAxis): readonly [ViewRect, Vie
  */
 export function layoutViews(width: number, height: number, request: ViewRequest): ViewLayout {
   const whole: ViewRect = { x: 0, y: 0, width: Math.max(1, Math.floor(width)), height: Math.max(1, Math.floor(height)) };
+  if (request.kind === 'angled') return { views: [whole, whole], maps: [null, null], split: splitAxis(whole.width, whole.height) };
   if (request.kind !== 'two') return { views: [whole], maps: [null], split: null };
   const split = splitAxis(whole.width, whole.height);
   const other: SplitAxis = split === 'columns' ? 'rows' : 'columns';
   const views: ViewRect[] = [];
   const maps: (ViewRect | null)[] = [];
-  halves(whole, split).forEach((half, player) => {
+  const [first, second] = halves(whole, split);
+  (request.flipped ? [second, first] : [first, second]).forEach((half, player) => {
     if (request.maps?.[player]) {
       // Her own half again, the other way: her picture first, her map second.
       const [view, map] = halves(half, other);
@@ -92,6 +101,7 @@ export function layoutViews(width: number, height: number, request: ViewRequest)
 export function sameRequest(a: ViewRequest, b: ViewRequest): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind !== 'two' || b.kind !== 'two') return true;
+  if ((a.flipped ?? false) !== (b.flipped ?? false)) return false;
   return (a.maps?.[0] ?? false) === (b.maps?.[0] ?? false) && (a.maps?.[1] ?? false) === (b.maps?.[1] ?? false);
 }
 

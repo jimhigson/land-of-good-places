@@ -6,7 +6,8 @@ import { kidLookOf } from '../entities/kidLook';
 import { TargetFinder, type FindWays } from '../game/session/findTarget';
 import { playerColourCss } from '../game/session/playerColours';
 import type { PlayerSession } from '../game/session/PlayerSession';
-import { edgeSpot, placeInPicture, seenIn, wayOnScreen, type EdgeSpot } from '../game/views/findArrow';
+import { sideOf } from '../game/views/angledRule';
+import { edgeSpot, placeInPicture, regionSpot, seenIn, wayOnScreen, type EdgeSpot } from '../game/views/findArrow';
 import type { GameViews } from '../game/views/GameViews';
 import type { ViewRect } from '../game/views/ViewLayout';
 import { SPACE_GARDEN } from '../world/spaces';
@@ -159,17 +160,37 @@ export class FindArrows {
       // In the picture: gone for the other child (she can be seen), over it for a door.
       // Each way only well past the edge, so that a child walking along it does not make the badge blink.
       const edge = (door ? !badge.over : badge.shown) ? 1 - SEEN_INSIDE : 0;
-      const inside = seenIn(camera, _target, edge, edge);
-      badge.over = inside && door;
       const rect = view.rect;
+      // On an angled screen her picture is laid over the whole of it and her pane is only her corner: in her picture means on her side of the line.
+      const angle = views.angled;
+      const part = angle ? views.panes.views[viewer.index]! : rect;
+      const inside = seenIn(camera, _target, edge, edge) && (!angle || (placeInPicture(camera, _target, rect.width, rect.height, _at) && views.holds(viewer.index, _at.x, _at.y)));
+      badge.over = inside && door;
       if (inside && !door) {
         this.show(badge, false);
         continue;
       }
       _pane.width = rect.width;
       _pane.height = rect.height;
+      // The badge is in her pane: placed from the pane's own corner.
+      const left = rect.x - part.x;
+      const top = rect.y - part.y;
       if (inside && placeInPicture(camera, _target, rect.width, rect.height, _at)) {
-        this.move(badge, clamp(_at.x, badge.inset, rect.width - badge.inset), clamp(_at.y - OVER_DOOR, badge.inset, rect.height - badge.inset), DOWN);
+        this.move(badge, left + clamp(_at.x, badge.inset, rect.width - badge.inset), top + clamp(_at.y - OVER_DOOR, badge.inset, rect.height - badge.inset), DOWN);
+      } else if (angle) {
+        const { position } = viewer.player;
+        _me.set(position.x, position.y + 1, position.z);
+        if (viewer.space === SPACE_GARDEN) upAt(position.x, position.y, position.z, _up);
+        else _up.copy(INDOOR_UP);
+        _right.setFromMatrixColumn(camera.matrixWorld, 0);
+        _upAxis.setFromMatrixColumn(camera.matrixWorld, 1);
+        wayOnScreen(_me, _target, _up, _right, _upAxis, _way);
+        // Where the way to her leaves this child's own part: at the line between them, or the screen's edge.
+        const { middle } = angle.regions[viewer.index]!;
+        const out = viewer.index === 0 ? 1 : -1;
+        const toLine = -out * sideOf(middle.x, middle.y, rect.width, rect.height, angle.angle);
+        regionSpot(_way.x, _way.y, middle.x, middle.y, rect.width, rect.height, toLine, out * Math.cos(angle.angle), out * Math.sin(angle.angle), badge.inset, _spot);
+        this.move(badge, left + _spot.x, top + _spot.y, _spot.angle);
       } else {
         const { position } = viewer.player;
         _me.set(position.x, position.y + 1, position.z);

@@ -21,7 +21,7 @@ import { keepMouseOut } from '../views/paneMouse';
 import { PlayerPanes } from '../views/PlayerPanes';
 import { ViewOnly } from '../views/viewOnly';
 import { addViewScope } from '../views/viewScope';
-import { ownInsets, setOwnPart } from './ownPart';
+import { ownInsets, setOwnHud, setOwnPart } from './ownPart';
 import { ViewLabels } from './viewLabels';
 
 export { resolveLabels } from './viewLabels';
@@ -252,6 +252,7 @@ export class PlayerHalves {
     this.uiRoot.style.removeProperty('--own-corner-top');
     this.uiRoot.style.removeProperty('--own-corner-colour');
     setOwnPart(this.uiRoot, null);
+    setOwnHud(this.uiRoot, null);
     for (const remove of this.removeScopes) remove();
     for (const { session, iris, hud, controls } of this.halves) {
       takeWipe(session);
@@ -305,14 +306,19 @@ export class PlayerHalves {
       this.cornerAt = views.revision;
       // Player one's pause and way out are the page's still: put in the top right corner of her own part of it.
       const own = this.panes.rect(0);
-      let right = 0;
+      // An angled screen's panes do not cover it between them: its right edge is the screen's own.
+      const { screen } = views.panes;
+      let right = screen ? screen.x + screen.width : 0;
       for (const rect of views.panes.views) right = Math.max(right, rect.x + rect.width);
       // In one picture of them both, beside a child with no buttons on the screen, the screen's own corner is free: hers is that.
       const hers = this.panes.shown(0) && !(views.joined && !this.halves.some(({ controls }) => controls?.shown));
       this.uiRoot.style.setProperty('--own-corner-right', `${hers ? Math.max(0, right - own.x - own.width) : 0}px`);
       this.uiRoot.style.setProperty('--own-corner-top', `${hers ? own.y : 0}px`);
       // What takes her presses over the whole page (the stall keeper's talk) keeps to her own picture: a finger in the other half is the other child's.
-      setOwnPart(this.uiRoot, ownInsets(own, views.panes.views, this.panes.shown(0) && !views.joined));
+      const part = ownInsets(own, views.panes.views, this.panes.shown(0) && !views.joined, screen);
+      setOwnPart(this.uiRoot, part);
+      // On an angled screen her purse and her row of buttons go to her own corner of the display with it.
+      setOwnHud(this.uiRoot, screen && this.panes.shown(0) ? part : null);
     }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;

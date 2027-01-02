@@ -585,7 +585,13 @@ export class IsoCamera {
     return altitude;
   }
 
-  resize(width: number, height: number): void {
+  /**
+   * `times`: how many times what its shape alone would show this frame shows
+   * (`frustumBase`). 1 but for a picture laid over more of the screen than
+   * its child has (two players' angled split, `game/views/AngledSplit.ts`).
+   */
+  resize(width: number, height: number, times = 1): void {
+    this.frameTimes = times;
     this.aspect = width / Math.max(1, height);
     this.viewportHeight = Math.max(1, height);
     this.viewportWidth = Math.max(1, width);
@@ -1437,8 +1443,9 @@ export class IsoCamera {
    * checked on and clips somewhere else.
    */
   private frustumBase(): number {
-    return cameraViewHalfHeight(this.aspect);
+    return cameraViewHalfHeight(this.aspect) * this.frameTimes;
   }
+  private frameTimes = 1;
 
   /**
    * **The zoom at which a content box of these half-extents fits the frame** —
@@ -1556,8 +1563,10 @@ export class IsoCamera {
     this.shifted = false;
     this.camera.fov = fov;
     this.camera.aspect = this.aspect;
-    if (this.shiftX === 0 && this.shiftY === 0) this.camera.clearViewOffset();
-    else this.camera.setViewOffset(2 * this.aspect, 2, -this.shiftX * this.aspect, this.shiftY, 2 * this.aspect, 2);
+    const x = this.shiftX + this.homeX;
+    const y = this.shiftY + this.homeY;
+    if (x === 0 && y === 0) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(2 * this.aspect, 2, -x * this.aspect, y, 2 * this.aspect, 2);
     this.camera.updateProjectionMatrix();
   }
 
@@ -1575,6 +1584,22 @@ export class IsoCamera {
   private shiftX = 0;
   private shiftY = 0;
   private shifted = false;
+
+  /**
+   * **Where in the picture she stands**, in half screens right and up of its
+   * middle: for a picture laid over more of the screen than is hers, whose
+   * own part is off to one side (two players' angled split). Beside
+   * {@link shiftFrame}, which a shot still moves as it likes.
+   */
+  homeFrame(x: number, y: number): void {
+    if (x === this.homeX && y === this.homeY) return;
+    this.homeX = x;
+    this.homeY = y;
+    this.shifted = true;
+    this.applyLens();
+  }
+  private homeX = 0;
+  private homeY = 0;
 
   /**
    * How far `to` sits from `from` **along the screen's own right and up axes**,

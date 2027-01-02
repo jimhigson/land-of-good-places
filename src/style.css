@@ -422,8 +422,10 @@ html {
   user-select: none;
   /* Safe-area insets keep the pills clear of the notch and the home bar when
      the game is installed and running full-screen. */
-  padding: calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right))
-    calc(1rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+  /* `--own-hud-*`: two players on an angled screen, where player one's own corner of the display is
+     (`game/hud/ownPart.ts`). Never set with one player. */
+  padding: calc(1rem + env(safe-area-inset-top) + var(--own-hud-top, 0px)) calc(1rem + env(safe-area-inset-right) + var(--own-hud-right, 0px))
+    calc(1rem + env(safe-area-inset-bottom) + var(--own-hud-bottom, 0px)) calc(1rem + env(safe-area-inset-left) + var(--own-hud-left, 0px));
   display: flex;
   flex-direction: column;
   justify-content: space-between;

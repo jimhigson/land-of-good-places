@@ -6,8 +6,9 @@ import { touchAlone } from '../session/deviceSplit';
 import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import type { GameViews } from './GameViews';
+import { TURN_APART } from './angledRule';
 import { splitAxis, type ViewRect } from './ViewLayout';
-import { COMFORT_ZOOM, decide, decideAfresh, eased, fitZoom, metresPerPixel, pictureHalf, sharedZoom, zoomForScale, type TogetherState } from './togetherRule';
+import { COMFORT_ZOOM, decide, decideAfresh, eased, fitZoom, metresPerPixel, pictureHalf, sharedZoom, type TogetherState } from './togetherRule';
 
 /** How long the change between one picture and two takes, seconds. `ui/splitLine.css` moves the line in the same time. */
 export const BLEND_SECONDS = 0.45;
@@ -99,6 +100,9 @@ export class Together {
   private readonly spaces: [string, string] = ['', ''];
   /** The closest zoom at which one picture would hold them both, as of this frame. */
   private fit = 0;
+  /** How far player two is from player one along the screen's own right and up, metres, as of this frame. */
+  private across = 0;
+  private up = 0;
   private readonly subject: SharedSubject = { position: new Vector3(), velocity: new Vector3(), framePath: undefined, topHeight: 0, flightHeight: 0 };
 
   constructor(sessions: PlayerSessions, views: GameViews, screen: { readonly width: number; readonly height: number }, uiRoot: HTMLElement) {
@@ -138,9 +142,13 @@ export class Together {
     // Nor while a child's picture is her own for another reason (`SessionScreen.ownShot`: a stall a second child is looking into, a curtain game in her half). Not `b.camera.claimed`: joining and splitting claim it themselves.
     // Nor while either child has her map open: it is in her own half, divided again.
     // Nor while either has her book open over her own half: the other must not be under it.
+    // Any of those but the first needs her part of the screen to be a rectangle: the angled line turns straight for it.
+    const rect = claimed || a.screen.ownShot || b.screen.ownShot || a.screen.claim !== null || b.screen.claim !== null || a.screen.controlsTaken || b.screen.controlsTaken || views.at(0).ownCamera !== null || views.at(1).ownCamera !== null;
     const apart = this.alwaysSplit || spaceA !== spaceB || claimed || a.screen.ownShot || b.screen.ownShot || a.screen.claim !== null || b.screen.claim !== null || views.mapOpen || views.panelOpen;
     this.measure(a, b);
     const fresh = this.mode === 'whole';
+    // The line between their parts lies across the way from one to the other (Jim, 1 Jan 2027), where that way is worth turning to.
+    views.turn(this.across, -this.up, spaceA === spaceB && Math.hypot(this.across, this.up) > TURN_APART, rect, this.mode === 'split' || this.blend !== NONE, this.alwaysSplit, dt); // flat-ok: metres on the screen's own axes
     if (fresh) {
       if (decideAfresh(rule, this.fit, apart)) this.join(a, b);
       else {
@@ -167,6 +175,7 @@ export class Together {
     const joined = this.mode === 'joined';
     views.arrange(false, joined);
     line.set(splitAxis(this.screen.width, this.screen.height), !joined && this.blend !== JOINING, !fresh);
+    line.turn(views.angle ? views.angle.angle : null);
     return joined ? this.share(a, b) : null;
   }
 
@@ -198,6 +207,8 @@ export class Together {
     _between.copy(to).sub(from);
     const across = _between.dot(a.camera.screenRightAxis);
     const up = _between.dot(a.camera.screenUpAxis);
+    this.across = across;
+    this.up = up;
     pictureHalf(this.screen.width, this.screen.height, _half);
     this.fit = fitZoom(across, up, _half.across, _half.up);
     this.subject.position.copy(from).add(to).multiplyScalar(0.5);
@@ -270,6 +281,7 @@ export class Together {
   private stopJoining(a: PlayerSession, b: PlayerSession): void {
     if (this.blend !== JOINING) return;
     this.blend = NONE;
+    this.weigh(1, 1);
     a.camera.shiftFrame(0, 0);
     b.camera.shiftFrame(0, 0);
     b.camera.clearFocusOverride();
@@ -295,6 +307,7 @@ export class Together {
     this.mode = 'split';
     this.views.arrange(false, false);
     let any = false;
+    this.weigh(1, 1);
     for (let i = 0; i < 2; i += 1) {
       const session = i === 0 ? a : b;
       const { camera } = session;
@@ -312,12 +325,14 @@ export class Together {
         continue;
       }
       // The shared camera's own place and scale, with the frame moved over to this half of its picture.
-      const rect = this.views.at(i).rect;
+      const view = this.views.at(i);
       this.from[i]!.copy(_focus);
-      this.fromZoom[i] = zoomForScale(scale, rect.width, rect.height);
-      const shift = partOf(rect, width, height);
+      this.fromZoom[i] = view.zoomFor(scale);
+      const shift = partOf(view.rect, width, height);
       this.fromShift[i]!.x = shift.x;
       this.fromShift[i]!.y = shift.y;
+      // An angled screen's picture is laid over the whole screen: it starts as the shared one, her own part's middle still to come.
+      if (this.views.angle) this.views.angle.weights[i] = 0;
       this.blends[i] = true;
       any = true;
     }
@@ -346,12 +361,14 @@ export class Together {
       let zoomTo = this.own[i]!;
       if (joining) {
         // To the shared picture's own place and scale, the frame moving over to this half of it.
-        const rect = this.views.at(i).rect;
-        const shift = partOf(rect, width, height);
+        const view = this.views.at(i);
+        const shift = partOf(view.rect, width, height);
         _to.copy(_aim);
-        zoomTo = zoomForScale(scale, rect.width, rect.height);
+        zoomTo = view.zoomFor(scale);
         camera.shiftFrame(shift.x * s, shift.y * s);
+        if (this.views.angle) this.views.angle.weights[i] = 1 - s;
       } else {
+        if (this.views.angle) this.views.angle.weights[i] = s;
         camera.aimFor(session.player.position, _to);
         camera.shiftFrame(this.fromShift[i]!.x * (1 - s), this.fromShift[i]!.y * (1 - s));
       }
@@ -371,6 +388,7 @@ export class Together {
       camera.shiftFrame(0, 0);
       if (!joining) camera.setZoomTarget(this.own[i]!);
     }
+    this.weigh(1, 1);
     this.blend = NONE;
     if (!joining) return;
     this.mode = 'joined';
@@ -397,6 +415,15 @@ export class Together {
     }
     this.blend = NONE;
     this.mode = 'whole';
+    this.weigh(1, 1);
+  }
+
+  /** How far each child's camera has her in the middle of her own part of an angled screen (`AngledSplit.weights`). */
+  private weigh(first: number, second: number): void {
+    const angle = this.views.angle;
+    if (!angle) return;
+    angle.weights[0] = first;
+    angle.weights[1] = second;
   }
 }
 

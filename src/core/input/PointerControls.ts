@@ -215,7 +215,7 @@ export interface PointerControlsOptions {
    *
    * Absent, a mouse that is not over player one's own view points at nothing.
    */
-  viewOf?(owner: number): PointerView | null;
+  viewOf?(owner: number, clientX?: number, clientY?: number): PointerView | null;
   /**
    * **Whose a finger that comes down at a place is**, where that is not simply
    * whose view it is in ({@link viewAt}): a child who plays with a controller
@@ -930,7 +930,8 @@ export class PointerControls {
   private mouseView(clientX: number, clientY: number): PointerView | null {
     const { viewAt, viewOf } = this.options;
     if (!viewAt) return this.canvasView();
-    if (viewOf) return viewOf(0);
+    // Where the pointer is goes with it: a picture may be laid over more of the screen than is hers (an angled split).
+    if (viewOf) return viewOf(0, clientX, clientY);
     const under = viewAt(clientX, clientY);
     return under !== null && under.owner === 0 ? under : null;
   }
