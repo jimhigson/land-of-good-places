@@ -7,6 +7,7 @@ import { ScreenControls, type ControlsExtent } from '../../ui/ScreenControls';
 import { Transitions } from '../../ui/Transitions';
 import type { Highlights } from '../../world/Highlights';
 import { doorToward } from '../../world/doorToward';
+import { stallViewOf } from '../../world/stallViews';
 import type { World } from '../../world/World';
 import type { HoverIntent } from '../pointer/HoverIntent';
 import { fingersAreHers } from '../session/deviceSplit';
@@ -58,6 +59,8 @@ interface Half {
   readonly controls: ScreenControls | null;
   readonly extent: { right: number; bottom: number; width: number };
   input: string;
+  /** What the buttons at the foot of her half take, CSS px, as her pane was last told (`--foot-taken`). */
+  footTaken: number;
 }
 
 /**
@@ -161,7 +164,7 @@ export class PlayerHalves {
       // A second child's own outline and chips (`SessionActions.ts`): her own picture's alone, as player one's are hers.
       if (session.actions) this.only.only(session.actions.highlights.group, index);
 
-      this.halves.push({ session, pane, iris, hud, controls, extent, input: '' });
+      this.halves.push({ session, pane, iris, hud, controls, extent, input: '', footTaken: 0 });
     }
 
     // Player one's alone, and so her own picture's alone: where a click would
@@ -210,8 +213,28 @@ export class PlayerHalves {
         // Asked each frame: she may be given her half of the glass later, from the pause card (`session/otherDevice.ts`).
         controls.fingers = fingersAreHers(session.devices);
         // Nothing to hop while something has her, while the park stands still, behind her own shut iris or under a panel that has her buttons.
-        controls.setVisible(!paused && !session.player.riding && !session.wiping && !session.screen.controlsTaken && this.panes.shown(i));
+        // …but for the one thing it does from a seat: up in the balloon it is her parachute, as player one's is (`Game.updateHud`).
+        const { balloon } = this.host.world;
+        const jumpOut = !paused && (balloon?.mayJump(session.player) ?? false);
+        controls.setVisible(!paused && (!session.player.riding || jumpOut) && !session.wiping && !session.screen.controlsTaken && this.panes.shown(i));
         controls.setJetpackAvailable(session.player.canFlyHere);
+        controls.setParachuteAvailable(jumpOut);
+        if (balloon && (jumpOut || balloon.riderButtonOnScreen)) balloon.riderButtonOnScreen = jumpOut && controls.shown;
+        // Her chips and the words at the foot of her half keep clear of her own buttons there, as player one's do of hers.
+        const chips = session.actions?.chips;
+        if (chips) {
+          // The stall she is looking into herself, if any (`world/stallViews.ts`): its picture leaves the foot for her row.
+          const by = this.host.world.players.at(i);
+          const looks = by ? (stallViewOf(this.host.world, by)?.looks ?? null) : null;
+          chips.footIsTheirs = looks != null;
+          chips.pictureStill = looks?.arrived === true;
+          chips.hopTakes = jumpOut ? controls.hopTakes : 0;
+        }
+        const footTaken = Math.round(Math.max(chips?.footTaken ?? 0, controls.footTaken));
+        if (footTaken !== half.footTaken) {
+          half.footTaken = footTaken;
+          half.pane.style.setProperty('--foot-taken', `${footTaken}px`);
+        }
         // Her way off a ride that has her picture: it presses her own `cancel`, as B and Backspace do.
         const { claim } = session.screen;
         controls.setLeave(claim !== null && claim.vehicle !== undefined && this.panes.shown(i));

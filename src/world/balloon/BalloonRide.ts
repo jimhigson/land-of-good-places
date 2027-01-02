@@ -307,6 +307,13 @@ export class BalloonRide implements GameSystem {
    * from `ScreenControls`, every frame.
    */
   jumpButtonOnScreen = false;
+  /** The same for a child who is not player one, while she is the one in the basket: her own hop button (`game/hud/PlayerHalves.ts` says). */
+  riderButtonOnScreen = false;
+
+  /** May this child jump out now: {@link canJumpOut}, and she is the one in the basket. */
+  mayJump(player: Player): boolean {
+    return this.canJumpOut && this.player === player;
+  }
 
   /** A selfie is being taken: she is seen through her own eyes and no other way until it is over. */
   set eyesOnly(only: boolean) {
@@ -475,8 +482,8 @@ export class BalloonRide implements GameSystem {
       actions: () => {
         if (!this.canJumpOut) return [];
         const change = { id: 'view', label: 'Change view', glyph: 'eye' as const, second: true as const, run: () => this.views.press(this.flying) };
-        // The jump button on the screen is player one's: another child always has the chip.
-        return this.jumpButtonOnScreen && this.firsts ? [change] : [...pressAction('Use parachute', () => this.jumpOut(), 'parachute'), change];
+        // Each child's own jump button, where it is on her screen: then no chip for the same thing.
+        return (this.firsts ? this.jumpButtonOnScreen : this.riderButtonOnScreen) ? [change] : [...pressAction('Use parachute', () => this.jumpOut(), 'parachute'), change];
       },
     };
   }

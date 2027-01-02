@@ -143,7 +143,8 @@ export class PauseCard {
       row.how.innerHTML = keyed
         ? `press <kbd class="use-key"><span class="use-key__kb">Esc</span><span class="use-key__pad use-key__pad--start" aria-hidden="true">${PAUSE_PAD_LABEL}</span></kbd> to carry on`
         : `${way} to carry on`;
-      row.go.hidden = keyed;
+      // Her own button on the card as well, for a child with a mouse or the glass who is told a key: she may press either.
+      row.go.hidden = keyed && !child.devices.mouse && !(this.touch && fingersAreHers(child.devices));
     }
   }
 
