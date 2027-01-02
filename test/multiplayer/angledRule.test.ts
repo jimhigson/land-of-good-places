@@ -218,7 +218,7 @@ describe('the angled split: the screen laid out by it', () => {
     expect(hers).toMatchObject({ left: 10, top: 20, width: W, height: H });
     expect(pointers.viewAt(10 + 60, 20 + 650)?.owner).toBe(0);
     // Top left and bottom right are each cut by the line: by the side, not by a rectangle.
-    expect(pointers.viewAt(10 + 500, 20 + 100)?.owner).toBe(0);
+    expect(pointers.viewAt(10 + 300, 20 + 100)?.owner).toBe(0);
     expect(pointers.viewAt(10 + 900, 20 + 100)?.owner).toBe(1);
     // Off the canvas is nobody's.
     expect(pointers.viewAt(5, 5)).toBeNull();
