@@ -318,7 +318,8 @@ export class PlayerHalves {
       const part = ownInsets(own, views.panes.views, this.panes.shown(0) && !views.joined, screen);
       setOwnPart(this.uiRoot, part);
       // On an angled screen her purse and her row of buttons go to her own corner of the display with it.
-      setOwnHud(this.uiRoot, screen && this.panes.shown(0) ? part : null);
+      const corner = views.angled?.regions[0].corner ?? 0;
+      setOwnHud(this.uiRoot, screen && this.panes.shown(0) ? part : null, corner === 1 || corner === 2, corner >= 2);
     }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;

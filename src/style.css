@@ -431,6 +431,17 @@ html {
   justify-content: space-between;
 }
 
+/* Two players on an angled screen, and player one's own corner of the display is a right-hand or a lower one
+   (`game/hud/ownPart.ts`): her rows keep to that corner. */
+#ui-root[data-own-down='true'] {
+  flex-direction: column-reverse;
+}
+
+#ui-root[data-own-right='true'] > .hud-bar,
+#ui-root[data-own-right='true'] > .hud-row {
+  justify-content: flex-end;
+}
+
 .hud-row {
   display: flex;
   gap: 0.625rem;

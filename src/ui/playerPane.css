@@ -218,3 +218,15 @@
 .player-pane[data-moving='true'] {
   transition: left 0.3s ease, top 0.3s ease, width 0.3s ease, height 0.3s ease;
 }
+
+/* Her purse and her row of buttons in the corner of the display, not the
+   pane's top left, which for a lower or a right-hand corner is the middle
+   of the screen. */
+.player-pane[data-angled='true'][data-corner-down='true'] .pane-hud {
+  flex-direction: column-reverse;
+}
+
+.player-pane[data-angled='true'][data-corner-right='true'] .pane-hud > .hud-bar,
+.player-pane[data-angled='true'][data-corner-right='true'] .pane-hud > .hud-row {
+  justify-content: flex-end;
+}

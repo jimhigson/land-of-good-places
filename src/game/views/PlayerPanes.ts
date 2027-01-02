@@ -1,5 +1,6 @@
 import '../../ui/playerPane.css';
 import { playerColourCss } from '../session/playerColours';
+import { CORNERS } from './angledRule';
 import type { GameViews } from './GameViews';
 import { paneBoxes, type PaneBox } from './paneBoxes';
 import type { ViewRect } from './ViewLayout';
@@ -82,6 +83,8 @@ export class PlayerPanes {
       if (dataset.angled) {
         delete dataset.angled;
         delete dataset.moving;
+        delete dataset.cornerRight;
+        delete dataset.cornerDown;
         style.removeProperty('--region-left');
         style.removeProperty('--region-top');
         style.removeProperty('--region-width');
@@ -101,6 +104,10 @@ export class PlayerPanes {
     }
     if (index === this.panes.length - 1) this.hops = angle.hops;
     dataset.angled = 'true';
+    // Which corner of the display it is in: her purse and her row go to that corner of it (`ui/playerPane.css`).
+    const [across, down] = CORNERS[Math.max(0, region.corner)]!;
+    dataset.cornerRight = String(across === 1);
+    dataset.cornerDown = String(down === 1);
     const { box, points, count } = region;
     style.setProperty('--region-left', `${box.x - rect.x}px`);
     style.setProperty('--region-top', `${box.y - rect.y}px`);
