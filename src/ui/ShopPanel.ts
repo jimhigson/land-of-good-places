@@ -176,6 +176,8 @@ export class ShopPanel {
       isOpen: () => this.open,
       back: () => this.handlers.onClose(),
       start: () => this.rows.find((row) => row.item.available)?.buy ?? null,
+      // A second child's has not the browser's focus to start on: its first button is lit at once, so her first press takes it.
+      ...(on === screens ? {} : { lit: true as const }),
     });
   }
 
@@ -204,8 +206,10 @@ export class ShopPanel {
     // mode, and a grown-up can change the mode between two visits to a shop.
     const words = shopWords();
     this.hint.innerHTML =
-      (content.items.every((item) => item.pet) ? 'Ask one to come with you! · ' : `Press <b>${words.verb}</b> and it is yours — as many as you like! · `) +
-      '<kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>Esc</kbd> close';
+      (content.items.every((item) => item.pet) ? 'Ask one to come with you!' : `Press <b>${words.verb}</b> and it is yours — as many as you like!`) +
+      // Her own device's buttons, and none for a mouse (`useKey.ts`: the nearest `data-input` above says which).
+      '<span class="hint-keys"> · <span class="hint-kb"><kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>Esc</kbd> close</span>' +
+      '<span class="hint-pad">Stick to choose · <kbd>B</kbd> close</span></span>';
 
     this.open = true;
     this.root.dataset.open = 'true';

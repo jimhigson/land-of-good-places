@@ -138,7 +138,7 @@ export class Together {
     // Nor while a child's picture is her own for another reason (`SessionScreen.ownShot`: a stall a second child is looking into, a curtain game in her half). Not `b.camera.claimed`: joining and splitting claim it themselves.
     // Nor while either child has her map open: it is in her own half, divided again.
     // Nor while either has her book open over her own half: the other must not be under it.
-    const apart = this.alwaysSplit || spaceA !== spaceB || claimed || a.screen.ownShot || b.screen.ownShot || a.screen.claim !== null || b.screen.claim !== null || views.mapOpen || views.panelOpen;
+    const apart = this.alwaysSplit || spaceA !== spaceB || claimed || a.screen.ownShot || b.screen.ownShot || a.screen.claim !== null || b.screen.claim !== null || views.mapOpen || views.panelOpen || views.toolOpen;
     this.measure(a, b);
     const fresh = this.mode === 'whole';
     if (fresh) {

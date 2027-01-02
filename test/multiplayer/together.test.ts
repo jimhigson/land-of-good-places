@@ -308,6 +308,26 @@ describe('two children, one picture when close', () => {
   });
 
   /**
+   * `mp/s3-tools`: a shop's list, a book she is reading, the T-shirt she is
+   * drawing. Seen red with `views.toolOpen` left out of `Together.frame`:
+   * "expected 'joined' to be 'splitting'".
+   */
+  it('splits while either child has a tool of hers open (a shop\'s list, a book, her T-shirt), and joins again after', () => {
+    const r = rig();
+    r.run(1.5);
+    expect(r.mode()).toBe('joined');
+    let open = true;
+    r.views.tools.push(() => open);
+    r.frame();
+    expect(r.mode()).toBe('splitting');
+    r.run(HOLD_SECONDS + 2);
+    expect(r.mode()).toBe('split');
+    open = false;
+    r.run(HOLD_SECONDS + BLEND_SECONDS + 0.2);
+    expect(r.mode()).toBe('joined');
+  });
+
+  /**
    * Found by playing it, 1 Jan 2027: player one stepped onto the castle's
    * slide from the roof garden, which takes her to the park behind her iris,
    * her camera with her; player two's half was cut from that picture, 1,285 m

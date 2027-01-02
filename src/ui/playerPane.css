@@ -184,3 +184,16 @@
   width: min(30rem, 94cqw);
   max-height: min(35rem, 82cqh);
 }
+
+/* ---- a shop's list, in her own half (mp/s3-tools) ------------------------ */
+
+/* Sized by her half, not by the window it is half of. */
+.player-pane .shop-panel:not(.picture-choice) > .shop-card {
+  width: min(27.5rem, 94cqw);
+  max-height: min(35rem, 88cqh);
+}
+
+/* Her own face paint hint: over the foot of her own half. */
+.player-pane .facepaint-hint {
+  bottom: calc(6rem + var(--pane-safe-bottom));
+}

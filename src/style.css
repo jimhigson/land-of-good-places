@@ -6885,6 +6885,17 @@ kbd.use-key {
 .use-key__kb {
   display: var(--hint-kb, inline);
 }
+/* A line of words that names keys (a shop's list): the keyboard's, the pad's, or none for a mouse. */
+.hint-keys {
+  display: var(--hint-key, inline);
+}
+.hint-kb {
+  display: var(--hint-kb, inline);
+}
+.hint-pad {
+  display: var(--hint-pad, none);
+  gap: 0.25em;
+}
 .use-key__pad {
   display: var(--hint-pad, none);
   align-items: center;

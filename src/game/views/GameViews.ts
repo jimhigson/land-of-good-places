@@ -122,6 +122,19 @@ export class GameViews {
    */
   panelOpen = false;
 
+  /**
+   * **The same for a tool of hers** (a shop's list, a book she is reading,
+   * the T-shirt she is drawing): each says once how it is asked
+   * (`game/tools/PlayerTools.ts`), and is asked every frame there are two.
+   */
+  readonly tools: (() => boolean)[] = [];
+
+  /** Some child's tool is open over her own half. */
+  get toolOpen(): boolean {
+    for (const open of this.tools) if (open()) return true;
+    return false;
+  }
+
   /** More than one picture is on the screen. */
   get split(): boolean {
     return this.count > 1;

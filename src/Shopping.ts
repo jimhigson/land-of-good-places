@@ -57,6 +57,8 @@ export class Shopping implements GameSystem {
   private readonly player: Player;
   private readonly world: World;
   private readonly panel: ShopPanel;
+  /** Player one's list with two players: in her own half, made the first time she opens one ({@link firstPanel}). */
+  private halfPanel: ShopPanel | null = null;
   private readonly carried: CarriedItem;
 
   /** The middle of the counter the open panel is for. */
@@ -120,9 +122,24 @@ export class Shopping implements GameSystem {
     stall.view.show(false, eating.seconds + (squeezes.includes('spicy') ? RED_SEEN_SECONDS : 0));
   }
 
-  /** True while a shop panel owns the screen. */
+  /** True while a shop panel owns **player one's** screen. */
   get uiOpen(): boolean {
-    return this.panel.isOpen;
+    return this.firstPanel().isOpen;
+  }
+
+  /** Some child's list is up. With two players it is over her own half, so the two are not one picture meanwhile (`game/tools/PlayerTools.ts`). */
+  get listOpen(): boolean {
+    if (this.uiOpen) return true;
+    for (const hers of this.others.values()) if (hers.panel?.isOpen) return true;
+    return false;
+  }
+
+  /** Player one's list: the page's, or with two players the one in her own half, which is not over the other child's. */
+  private firstPanel(make = false): ShopPanel {
+    const screen = this.sessions?.shared ? this.sessions.first.screen : null;
+    if (!screen) return this.panel;
+    if (!this.halfPanel && make) this.halfPanel = new ShopPanel(screen.overlay(), { onBuy: (itemId) => this.buy(itemId), onClose: () => this.closeUi() }, screen.buttons);
+    return this.halfPanel ?? this.panel;
   }
 
   /**
@@ -130,7 +147,7 @@ export class Shopping implements GameSystem {
    * moments of their own, which a selfie does not interrupt.
    */
   get busy(): boolean {
-    return this.world.building.shops.openStallOf()?.busy || (this.uiOpen && this.panel.isRevealing) || this.player.eating.active;
+    return this.world.building.shops.openStallOf()?.busy || (this.uiOpen && this.firstPanel().isRevealing) || this.player.eating.active;
   }
 
   /**
@@ -190,6 +207,7 @@ export class Shopping implements GameSystem {
 
   dispose(): void {
     this.panel.dispose();
+    this.halfPanel?.dispose();
     this.carried.dispose();
     for (const hers of this.others.values()) {
       hers.panel?.dispose();
@@ -247,7 +265,7 @@ export class Shopping implements GameSystem {
 
   /** The list panel `by` buys from: player one's, or a second child's own, made in her part of the screen the first time. */
   private panelOf(by?: Actor, make = false): ShopPanel | null {
-    if (!by || by.index === 0) return this.panel;
+    if (!by || by.index === 0) return this.firstPanel(make);
     const hers = this.hersAt(by.index);
     if (!hers) return null;
     if (!hers.panel && make && by.screen) {

@@ -127,6 +127,7 @@ import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold } from './core/viewWarmup';
 import { ParkRender } from './game/render/ParkRender';
 import { PlayerMenus } from './game/menus/PlayerMenus';
+import { PlayerTools } from './game/tools/PlayerTools';
 import { realPause } from './game/menus/realPause';
 import { SELFIE } from './selfie/selfieChunk';
 import { GameViews, viewsAsked } from './game/views/GameViews';
@@ -493,6 +494,7 @@ export class Game {
   private readonly parkRender: ParkRender;
   /** A second child's own menus and tools, and who paused (`game/menus/PlayerMenus.ts`). Null with one player. */
   private readonly menus: PlayerMenus | null;
+  readonly tools: PlayerTools; // Each child's own tools, in her own half (`game/tools/`).
   private readonly halves: PlayerHalves | null; // What each of two players has to herself on the screen; null with one.
   /**
    * **Every program the park can need, made behind a cover** — the one owner
@@ -1554,6 +1556,7 @@ export class Game {
     this.halves = this.sessions.shared ? new PlayerHalves(this, uiRoot) : null;
     this.together = this.sessions.shared ? new Together(this.sessions, this.views, this.engine, uiRoot) : null;
     this.menus = this.halves ? new PlayerMenus(this, { page: uiRoot, picture: (...how) => this.parkRender.picture(...how), hudOf: (i) => this.halves?.hudOf(i) ?? null }) : null;
+    this.tools = new PlayerTools(this);
 
     this.engine.onResize((width, height) => {
       // Her follow camera is fitted to her picture, which is the whole canvas unless it is shared.

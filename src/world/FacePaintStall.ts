@@ -224,6 +224,8 @@ export class FacePaintStall implements GameSystem {
   private readonly others = new Map<Actor, Hers>();
 
   private hint: HTMLElement | null = null;
+  /** Each child's own hint with two players, in her own part of the screen ({@link hintFor}). Empty with one. */
+  private readonly hints = new Map<Actor, HTMLElement>();
 
   constructor(physics: Physics) {
     this.group.name = 'facePaintStall';
@@ -379,6 +381,13 @@ export class FacePaintStall implements GameSystem {
     const panel = this.panel;
     if (!this.player || !panel) return;
 
+    // With two players the hint is each child's own, in her own part of the screen.
+    if (this.players?.shared) {
+      setHintVisible(this.hint, false);
+      for (const actor of this.players.all) this.hintFor(actor);
+      return;
+    }
+
     const dx = context.playerPosition.x - this.standX;
     const dz = context.playerPosition.z - this.standZ;
     const inRange = Math.hypot(dx, dz) <= REACH;
@@ -390,6 +399,25 @@ export class FacePaintStall implements GameSystem {
     // stall's own chip action (issue #122): a `Math.hypot(...) <= REACH` test
     // sitting beside every other system's own proximity test, all racing for
     // the same key, is exactly how a press landed on the wrong thing.
+  }
+
+  /**
+   * **One child's own hint, with two players**: up in her own part of the
+   * screen while she stands at the stall and nobody's picker or painting has
+   * it, with the paint on her own face in its picture. Made the first time
+   * she comes near.
+   */
+  private hintFor(actor: Actor): void {
+    const { screen, player } = actor;
+    if (!screen) return;
+    const near = Math.hypot(player.position.x - this.standX, player.position.z - this.standZ) <= REACH;
+    let hint = this.hints.get(actor);
+    if (!hint) {
+      if (!near) return;
+      hint = buildHint(screen.overlay(), actor.store);
+      this.hints.set(actor, hint);
+    }
+    setHintVisible(hint, near && !this.inUse && !player.riding, actor.store);
   }
 
   /** Its picker is up, or only just put away: it wants its frames wherever she is. */
@@ -478,6 +506,8 @@ export class FacePaintStall implements GameSystem {
     this.halfPanel?.dispose();
     for (const hers of this.others.values()) hers.panel?.dispose();
     this.hint?.remove();
+    for (const hint of this.hints.values()) hint.remove();
+    this.hints.clear();
     disposeGroup(this.group);
     disposeGroup(this.npcDecalRoot);
   }
@@ -881,13 +911,13 @@ function stallFacePaint(store: CharacterStore = gameStore): IconThing & { readon
   return { kind: 'facePaint', design };
 }
 
-function buildHint(uiRoot: HTMLElement): HTMLElement {
+function buildHint(uiRoot: HTMLElement, store: CharacterStore = gameStore): HTMLElement {
   const hint = document.createElement('div');
   hint.className = 'pill facepaint-hint';
   hint.dataset.show = 'false';
   const words = document.createElement('span');
   words.textContent = 'Tap for face painting!';
-  const paint = stallFacePaint();
+  const paint = stallFacePaint(store);
   // The drawn brush until its picture is made, with the others, before the park is shown.
   const icon = thingIcon(null, 'brush');
   hint.append(icon, words);
@@ -902,12 +932,12 @@ function buildHint(uiRoot: HTMLElement): HTMLElement {
   return hint;
 }
 
-function setHintVisible(hint: HTMLElement | null, visible: boolean): void {
+function setHintVisible(hint: HTMLElement | null, visible: boolean, store: CharacterStore = gameStore): void {
   if (!hint) return;
   // Called every frame: written only when it changes (`ui/dataFlag.ts`).
   if (setDataFlag(hint, 'show', visible ? 'true' : 'false') && visible) {
     // Shown afresh: her paint may have changed since, so the picture is hers.
-    const design = stallFacePaint();
+    const design = stallFacePaint(store);
     const icon = hint.firstElementChild;
     if (icon instanceof HTMLElement && icon.dataset.thing !== design.design) {
       const fresh = thingIcon(design, 'brush');
