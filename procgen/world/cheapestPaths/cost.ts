@@ -44,6 +44,20 @@ const WEDGE_COSTS = 250;
 /** A piece shorter than this between two bends or junctions looks like a mistake: what each counts against a set while it is chosen (not in its total). */
 const SCRAP = 4;
 const SCRAP_COSTS = 40;
+/**
+ * Lawn there must be between two paths' edges, metres. Any nearer, or overlapping, and they are a junction, whether or not
+ * they are joined there (Jim, 2 January 2027: "any two paths that overlap or even pass very close should be considered a junction").
+ */
+const TOUCHING = 0.5;
+const crosses = (a: Spot, b: Spot, c: Spot, d: Spot): boolean => {
+  const side = (p: Spot, q: Spot, o: Spot): number => (q[0] - p[0]) * (o[1] - p[1]) - (q[1] - p[1]) * (o[0] - p[0]);
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+};
+const offLine = (p: Spot, a: Spot, b: Spot): number => {
+  const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dz); // flat-ok: a map of the park
+};
 
 /** What a layout is judged by. */
 export interface Costs {
@@ -99,7 +113,7 @@ interface Knot { readonly at: Spot; readonly stays: boolean }
 interface Link { readonly a: number; readonly b: number; readonly old: boolean }
 /** A set of paths. The places come first, then the plaza's rim, then the ends of the railway crossings; they are always there. */
 export interface Net { readonly knots: readonly Knot[]; readonly links: readonly Link[] }
-export interface Scored { /** Ends of bridges, and places, no path comes to. */ readonly loose: number; readonly total: number; readonly rank: number; readonly wedges: number; readonly metres: number; readonly seconds: number; readonly net: Net; readonly flow: readonly number[]; readonly points: readonly Spot[]; readonly owner: readonly number[]; readonly dist: Float32Array }
+export interface Scored { /** Ends of bridges, and places, no path comes to. */ readonly loose: number; readonly total: number; readonly rank: number; /** Pairs of paths that overlap or nearly do, not joined; and the spots where paths meet. */ readonly touching: number; readonly junctions: number; readonly wedges: number; readonly metres: number; readonly seconds: number; readonly net: Net; readonly flow: readonly number[]; readonly points: readonly Spot[]; readonly owner: readonly number[]; readonly dist: Float32Array }
 
 /** Points round the plaza, then round the ring road outside it. Jim, 1 Jan 2027: "reserve the two circles around the fountain as non-removable fixtures". */
 const ROUND = 24;
@@ -306,6 +320,29 @@ export class Costing {
     for (const k of joined) for (const m of beside[k]!) joined.add(m);
     return this.places.filter((place, k) => wantsPath(place) && !joined.has(k));
   }
+  /** Pairs of links that overlap or pass very close, at their widths, where they are not joined. */
+  private touchingOf(net: Net, flow: readonly number[]): number {
+    const lines = net.links.flatMap(({ a, b }, i) => {
+      if (this.isCrossing(a, b)) return [];
+      const [p, q] = [net.knots[a]!.at, net.knots[b]!.at];
+      const half = (widthFor(flow[i]!, this.costs) + TOUCHING) / 2;
+      return [{ a, b, p, q, half, x0: Math.min(p[0], q[0]) - half, x1: Math.max(p[0], q[0]) + half, z0: Math.min(p[1], q[1]) - half, z1: Math.max(p[1], q[1]) + half }];
+    });
+    // Two that leave either end of a stretch this short are at one junction already.
+    const close = new Set(net.links.filter(({ a, b }) => far(net.knots[a]!.at, net.knots[b]!.at) < MOST).flatMap(({ a, b }) => [`${a},${b}`, `${b},${a}`]));
+    let n = 0;
+    for (let i = 0; i < lines.length; i += 1) for (let j = i + 1; j < lines.length; j += 1) {
+      const [u, v] = [lines[i]!, lines[j]!];
+      if (u.x0 > v.x1 || v.x0 > u.x1 || u.z0 > v.z1 || v.z0 > u.z1 || u.a === v.a || u.a === v.b || u.b === v.a || u.b === v.b) continue;
+      const reach = u.half + v.half;
+      if (!crosses(u.p, u.q, v.p, v.q)) {
+        if (Math.min(offLine(u.p, v.p, v.q), offLine(u.q, v.p, v.q), offLine(v.p, u.p, u.q), offLine(v.q, u.p, u.q)) >= reach) continue;
+        if (close.has(`${u.a},${v.a}`) || close.has(`${u.a},${v.b}`) || close.has(`${u.b},${v.a}`) || close.has(`${u.b},${v.b}`)) continue;
+      }
+      n += 1;
+    }
+    return n;
+  }
   private wedgesOf(net: Net): number {
     const ways = net.knots.map(() => [] as Spot[]);
     for (const { a, b } of net.links) {
@@ -458,10 +495,11 @@ export class Costing {
     const arms = net.knots.map(() => 0);
     for (const { a, b } of net.links) { arms[a]! += 1; arms[b]! += 1; }
     const junctions = net.knots.filter(({ at }, k) => meets(at, arms[k]!)).length;
-    const total = laid + cost / SPEED + junctions * this.costs.junction;
+    const touching = this.touchingOf(net, flow);
+    const total = laid + cost / SPEED + (junctions + touching) * this.costs.junction;
     const wedges = this.wedgesOf(net);
     const loose = this.looseOf(net);
-    return { total, loose, rank: total + wedges * WEDGE_COSTS + scraps * SCRAP_COSTS + loose * LOOSE_COSTS, wedges, metres, seconds, net, flow, points, owner, dist };
+    return { total, loose, rank: total + wedges * WEDGE_COSTS + scraps * SCRAP_COSTS + touching * SCRAP_COSTS + loose * LOOSE_COSTS, touching, junctions, wedges, metres, seconds, net, flow, points, owner, dist };
   }
   /** Metres over open ground from a place. */
   toPlace(t: number, p: Spot): number {
@@ -533,6 +571,22 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     const s = costing.score(neat(net, F));
     if (s.rank < now.rank - (1 - give)) { now = s; return true; }
     return false;
+  };
+  /** A way from the nearest paving to every place that has none. */
+  const joinPlaces = (): void => {
+    for (const place of costing.cutOff(now.net)) {
+      const k = costing.places.indexOf(place);
+      const { knots, links } = now.net;
+      const used = new Set(links.flatMap((l) => [l.a, l.b]));
+      const at = knots[k]!.at;
+      for (const to of knots.map((_, i) => i).filter((i) => i !== k && used.has(i)).sort((i, j) => far(knots[i]!.at, at) - far(knots[j]!.at, at)).slice(0, 40)) {
+        const way = costing.bent(at, knots[to]!.at);
+        if (!way) continue;
+        const more = [...knots];
+        const ids = [k, ...way.slice(1, -1).map((p) => more.push({ at: p, stays: false }) - 1), to];
+        if (attempt({ knots: more, links: [...links, ...ids.slice(1).map((m, i) => ({ a: ids[i]!, b: m, old: false }))] })) break;
+      }
+    }
   };
   /** Every bridge in, and a way on from each end of it to the nearest paving there is room to reach. */
   const joinBridges = (): void => {
@@ -799,7 +853,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     }
     return false;
   };
-  if (now.loose > 0) joinBridges();
+  if (now.loose > 0) { joinBridges(); joinPlaces(); }
   let done = false;
   let pass = 0;
   while (!done && !late()) {
@@ -863,6 +917,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     }
     now = nets.map((net) => costing.score(neat(net, F))).reduce((a, b) => (b.rank < a.rank ? b : a));
   }
+  if (now.loose > 0) { joinBridges(); joinPlaces(); }
   // Last, every whole path, from junction to junction, must be worth having: the other ways may be nearly as good.
   // (Jim, 2 January 2027: "check that removing each path doesn't save more in materials than it costs in time".)
   const costs = (of: Scored): number => of.total + of.loose * LOOSE_COSTS;
