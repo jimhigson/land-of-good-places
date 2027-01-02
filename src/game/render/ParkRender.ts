@@ -52,6 +52,9 @@ export class ParkRender {
   private keep: RegionKeep | null = null;
 
   private readonly part = new Float32Array(4);
+  /** While one picture of an angled screen is drawn: the way across the line to the other child's side, the page's own axes. */
+  private hidden: { x: number; y: number } | null = null;
+  private readonly hiddenWay = { x: 0, y: 0 };
 
   /** {@link worldScope} has been added: on the first frame of more than one picture, and never with one. */
   private scoped = false;
@@ -271,7 +274,15 @@ export class ParkRender {
         if (booth?.hidesPark) host.engine.renderer.clear(true, true, true);
         else {
           this.throughStandIn = this.litApart(i);
+          if (angle) {
+            // Player one's side is against the line's way, player two's along it: each picture shuts the other's.
+            const to = i === 0 ? 1 : -1;
+            this.hiddenWay.x = to * Math.cos(angle.angle);
+            this.hiddenWay.y = to * Math.sin(angle.angle);
+            this.hidden = this.hiddenWay;
+          }
           this.park(view.camera, false, i !== views.count - 1, i);
+          this.hidden = null;
           this.throughStandIn = false;
         }
         this.banded = false;
@@ -289,6 +300,7 @@ export class ParkRender {
       if (keep && angle && views.count > 1) keep.restore(host.engine.renderer, views.at(1).clipBuffer, Math.cos(angle.angle), Math.sin(angle.angle));
     } finally {
       this.throughStandIn = false;
+      this.hidden = null;
       this.banded = false;
       shutIn.othersSeeOut = othersSeeOut;
       this.leave();
@@ -451,6 +463,9 @@ export class ParkRender {
           // Behind shut doors it is dark: no sky, and none of the canvas's own colour in a crack.
           if (this.banded || shutIn.nothingOutside) clearBlack(renderer);
           renderer.clear(!shutIn.nothingOutside, true, true);
+          // An angled screen: the other child's side of the line is shut to this picture (`regionKeep.ts`).
+          const { hidden } = this;
+          if (hidden) this.keep?.hide(renderer, hidden.x, hidden.y);
         }
       };
       const behind = (): void => {

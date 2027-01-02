@@ -47,14 +47,55 @@ export class RegionKeep {
     toneMapped: false,
   });
 
+  /**
+   * Nothing to see: only "as near as can be" written for every pixel on one
+   * side of the line ({@link hide}), so that whatever is drawn there after it
+   * is behind it and is not shaded at all.
+   */
+  private readonly nearest = new ShaderMaterial({
+    uniforms: { line: { value: new Vector4(0, 0, 1, 0) } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, -1.0, 1.0); }',
+    fragmentShader: ['uniform vec4 line;', 'void main() {', '  if (dot(gl_FragCoord.xy - line.xy, line.zw) < 0.0) discard;', '  gl_FragColor = vec4(0.0);', '}'].join('\n'),
+    depthTest: false,
+    depthWrite: true,
+    colorWrite: false,
+    toneMapped: false,
+  });
+  private readonly mesh: Mesh;
+
   constructor() {
     const geometry = new BufferGeometry();
     // One triangle over the whole screen.
     geometry.setAttribute('position', new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     const mesh = new Mesh(geometry, this.material);
     mesh.frustumCulled = false;
+    this.mesh = mesh;
     this.scene.add(mesh);
     this.scene.matrixAutoUpdate = false;
+  }
+
+  /**
+   * **The other child's side of the line, shut to what is about to be
+   * drawn**: straight after the screen is cleared for a picture, everything
+   * on the side the way (`wayX`, `wayY`, the page's own axes) points to is
+   * marked as near as can be. A picture is laid over the whole box round its
+   * child's part, and most of what it would draw outside her part is solid
+   * and lit: behind this it costs nothing. What does not ask how far things
+   * are (the lines, the mist) still draws there, and {@link restore} is what
+   * keeps the other picture whole.
+   */
+  hide(renderer: WebGLRenderer, wayX: number, wayY: number): void {
+    renderer.getDrawingBufferSize(_size);
+    (this.nearest.uniforms['line']!.value as Vector4).set(_size.x / 2, _size.y / 2, wayX, -wayY);
+    const clears = renderer.autoClear;
+    renderer.autoClear = false;
+    this.mesh.material = this.nearest;
+    try {
+      renderer.render(this.scene, this.camera);
+    } finally {
+      this.mesh.material = this.material;
+      renderer.autoClear = clears;
+    }
   }
 
   /** Keeps what is on the screen in `box` (the drawing buffer's pixels). */
@@ -110,5 +151,6 @@ export class RegionKeep {
     this.kept?.dispose();
     this.kept = null;
     this.material.dispose();
+    this.nearest.dispose();
   }
 }
