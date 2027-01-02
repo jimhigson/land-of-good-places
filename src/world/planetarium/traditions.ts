@@ -63,6 +63,9 @@ function beast(sketch: Sketch, at: Spot, size: number, facing: 1 | -1, hide: str
 /** The Pole Star's side up, or the other way, for a people who see it so. */
 const DOWN: NonNullable<Figure['upright']> = () => [[0, 0], [0, -1]];
 
+/** From between the two ends of Cassiopeia's W, towards one of them and down to its foot. */
+const anchor = (star: (name: string) => Spot): ((u: number, v: number) => Spot) => along(between(star('Caph'), star('Segin'), 0.5), star('Segin'), star('Ruchbah'));
+
 const WALES: Tradition = {
   people: 'the people of Wales',
   home: [[50, 59, -5, 1]],
@@ -213,7 +216,10 @@ const INDIA: Tradition = {
       name: 'Mrigashira',
       means: "The Deer's Head",
       fact: "Three little stars, close together, make a deer's head. They are just above Orion's shoulders.",
-      upright: (star) => [between(star('Phi1 Orionis'), star('Phi2 Orionis'), 0.5), star('Meissa')],
+      upright: (star) => {
+        const p = along(between(star('Phi1 Orionis'), star('Phi2 Orionis'), 0.5), star('Phi1 Orionis'), star('Meissa'));
+        return [p(0, 0), p(0, 1)];
+      },
       draw: (sketch, star) => {
         const [one, two, top] = [star('Phi1 Orionis'), star('Phi2 Orionis'), star('Meissa')];
         const p = along(between(one, two, 0.5), one, top);
@@ -264,15 +270,13 @@ const JAPAN: Tradition = {
       means: 'The Anchor Star',
       fact: 'Fishermen saw an anchor here. An anchor holds a boat still, so it cannot float away.',
       upright: (star) => {
-        const p = along(star('Alpha Cassiopeiae'), star('Ruchbah'), between(star('Caph'), star('Gamma Cassiopeiae'), 0.5));
-        return [p(3.4, -6.4), p(3.4, 0)];
+        const p = anchor(star);
+        return [p(0, 1), p(0, 0)];
       },
       draw: (sketch, star) => {
-        const [west, dip, middle, drop, east] = ['Caph', 'Alpha Cassiopeiae', 'Gamma Cassiopeiae', 'Ruchbah', 'Segin'].map(star) as [Spot, Spot, Spot, Spot, Spot];
-        const p = along(dip, drop, middle);
-        const half = Math.hypot(drop[0] - dip[0], drop[1] - dip[1]) / 2;
-        const foot = p(half, -1.8);
-        const ring = between(foot, middle, 2.5);
+        const [west, dip, drop, east] = ['Caph', 'Alpha Cassiopeiae', 'Ruchbah', 'Segin'].map(star) as [Spot, Spot, Spot, Spot];
+        const p = anchor(star);
+        const [foot, ring] = [p(0, 7), p(0, -5)];
         const IRON = '#8c9ab5';
         sketch.limb([foot, ring], 1.5, IRON);
         sketch.limb([west, dip, foot, drop, east], 1.5, IRON);
@@ -280,8 +284,7 @@ const JAPAN: Tradition = {
           const q = along(tip, between(from, tip, 2), foot);
           sketch.shape([q(1.5, 0), q(-1, -1.5), q(-1, 1.5)], IRON, 0.5);
         }
-        const bar = along(between(foot, middle, 1.95), ring, west);
-        sketch.limb([bar(0, -2.8), bar(0, 2.8)], 1.1, DEEP);
+        sketch.limb([p(-2.8, -2.6), p(2.8, -2.6)], 1.1, DEEP);
         sketch.blob(ring, 1.5, 1.5, foot, ORANGE);
         sketch.eye(ring, 0.7);
       },
@@ -435,13 +438,13 @@ const INUIT: Tradition = {
       id: 'bearAndDogs',
       name: 'Nanurjuk',
       means: 'Like a Polar Bear',
-      fact: 'The big red star is a polar bear. The little stars are dogs, standing all around it.',
+      fact: 'The big red star is a polar bear. The little stars are dogs, and they have it cornered.',
       draw: (sketch, star) => {
         const at = star('Aldebaran');
         const p = (u: number, v: number): Spot => [at[0] + u, at[1] - v];
-        bear(sketch, (u, v) => p(u - 6.4 * 0.17, v - 2.8 * 0.17), 0.17, [p(-1, -0.2), p(-1.7, -0.1)], WHITE, SKY);
+        bear(sketch, (u, v) => p(u - 1.15, v - 0.36), 0.13, [p(-0.8, -0.15), p(-1.35, -0.1)], WHITE, SKY);
         for (const [name, facing] of [['Ain', -1], ['Secunda Hyadum', -1], ['Prima Hyadum', -1]] as const) {
-          const head = beast(sketch, star(name), 0.62, facing, DOG, PALE);
+          const head = beast(sketch, star(name), 0.5, facing, DOG, PALE);
           for (const side of [-1, 1]) sketch.limb([head(-0.1 + side * 0.14, 0.2), head(-0.1 + side * 0.18, 0.45)], 0.12, DEEP);
         }
       },

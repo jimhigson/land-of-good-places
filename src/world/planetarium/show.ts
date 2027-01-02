@@ -487,7 +487,7 @@ export class StarShow {
     const half = Math.tan((now.reach + (near ? 0.3 : 1.5)) * DEG2RAD);
     // Clear of the words, and inside the edges.
     const [across, up] = this.aside ? [0.92 * (1 - this.aside), 0.9] : [0.92, 0.68];
-    return clamp(2 * Math.atan(Math.max(half / up, half / across / this.aspect)) * RAD2DEG, near ? 3 : 26, 92);
+    return clamp(2 * Math.atan(Math.max(half / up, half / across / this.aspect)) * RAD2DEG, near ? 3 : now.people ? 14 : 26, 92);
   }
 
   private lookFor(into: Quaternion): void {
