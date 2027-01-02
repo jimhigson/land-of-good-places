@@ -4,7 +4,7 @@ import {
   type BatchedMesh, type Camera, type InstancedMesh, type Material, type Object3D, type PerspectiveCamera, type Scene, type Side, type SkinnedMesh, type WebGLRenderer,
 } from 'three';
 import { notToon } from '../art/style/notToon';
-import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkShownOf, inkSmallest, inkView, laidOf, isShadedOnly, noInkOf } from './inkLook';
+import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkShownOf, inkSmallest, inkView, laidOf, outlineStaysOn, isShadedOnly, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
 import { pictureOrigin, pictureSize, pictureSlot } from './pictureView';
@@ -24,12 +24,20 @@ import { RainbowBand } from './rainbowBand';
  * ({@link WEATHER_ORDER}), then glass, water and labels. {@link InkPass.depth}
  * is how far everything is, and any later full-screen effect may read it:
  * no second drawing of the scene is needed.
+ *
+ * **What is got out of her way keeps its lines** (`outlineStays`). It has a
+ * hidden picture to itself, taken only while there is something in it, so that
+ * she keeps her own lines behind it; its lines are drawn after the glass and
+ * water, where nothing solid stands nearer.
  */
 
 /** Where in the see-through queue the lines go: before everything. */
 const INK_ORDER = -1e9;
 /** The `renderOrder` for the `Group` of a full-screen effect that lies over the lines and under glass and labels. */
 export const WEATHER_ORDER = -1e8;
+
+/** Where the lines of what is got out of her way go: over water and glass, under the rainbow and labels. */
+const GHOST_ORDER = 2;
 
 /** What a drawn thing is, as far as the hidden picture's program cares. */
 const Kind = { Plain: 0, Instanced: 1, Batched: 2, Skinned: 3 } as const;
@@ -58,6 +66,11 @@ export class InkPass {
   private readonly first: Mesh;
   private readonly lines: Mesh;
   private readonly composite = inkMaterial();
+  /** The same again for what is drawn as its outline alone: one for each view, as {@link targets}, made when a view first has such a thing. */
+  private readonly ghosts: (WebGLRenderTarget | null)[] = [null];
+  private readonly ghostComposite = inkMaterial(true);
+  private readonly ghostLines: Mesh;
+  private readonly ghostItems: Item[] = [];
   readonly root = new Group();
   /** The rainbow round whatever is lit, from the same shaders. */
   readonly rainbow = new RainbowBand(this.root);
@@ -75,18 +88,24 @@ export class InkPass {
     const cue = notToon('ink', new ShaderMaterial({ depthTest: false, depthWrite: false, colorWrite: false, vertexShader: 'void main(){ gl_Position = vec4(2.0); }', fragmentShader: 'void main(){ gl_FragColor = vec4(0.0); }' }));
     this.first = new Mesh(nothing, cue);
     this.lines = new Mesh(screen, this.composite);
+    this.ghostLines = new Mesh(screen.clone(), this.ghostComposite);
+    this.ghostLines.name = 'inkPassOutlines';
+    // A group of its own: the pass's is drawn before everything see-through, name tags go over this.
+    const late = new Group();
+    this.ghostLines.renderOrder = GHOST_ORDER;
     this.first.name = 'inkPassCue';
     this.lines.name = 'inkPassLines';
     this.root.name = 'inkPass';
     this.root.renderOrder = INK_ORDER;
-    for (const mesh of [this.first, this.lines]) {
+    for (const mesh of [this.first, this.lines, this.ghostLines]) {
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
       mesh.raycast = () => undefined;
       // The ferris car's second view draws a layer of its own.
       mesh.layers.enableAll();
-      this.root.add(mesh);
+      (mesh === this.ghostLines ? late : this.root).add(mesh);
     }
+    this.root.add(late);
     this.root.userData[CULLS_ITSELF] = 'ink lines: the whole screen, always';
     this.root.visible = false;
     this.first.onBeforeRender = (renderer, view, camera) => { if (camera !== this.armed) return; this.picture(renderer, view as Scene, camera); this.backdrop(); };
@@ -100,7 +119,7 @@ export class InkPass {
   /** The bytes the hidden picture holds. */
   get bytes(): number {
     let bytes = 0;
-    for (const target of this.targets) if (target) bytes += target.width * target.height * 8;
+    for (const target of [...this.targets, ...this.ghosts]) if (target) bytes += target.width * target.height * 8;
     return bytes;
   }
 
@@ -129,7 +148,7 @@ export class InkPass {
     const wanted = new Map<Material, [Mesh, Material]>();
     for (const object of objects) {
       const mesh = object as Mesh;
-      if (!mesh.isMesh || this.root.children.includes(mesh)) continue;
+      if (!mesh.isMesh || mesh === this.ghostLines || this.root.children.includes(mesh)) continue;
       for (const own of [mesh.material].flat() as Material[]) {
         const hidden = this.material(mesh, mesh.geometry, own.side);
         if (!wanted.has(hidden)) wanted.set(hidden, [mesh, hidden]);
@@ -158,7 +177,7 @@ export class InkPass {
     } finally {
       renderer.setRenderTarget(before);
     }
-    compile([this.first, this.lines, this.rainbow.mesh]);
+    compile([this.first, this.lines, this.ghostLines, this.rainbow.mesh]);
     return [...used];
   }
 
@@ -176,6 +195,9 @@ export class InkPass {
     pictureOrigin(renderer, _origin);
     const slot = pictureSlot(renderer);
     const target = this.sized(slot, _size.x, _size.y);
+    const lists = renderer.renderLists.get(scene, 0);
+    this.ghostItems.length = 0;
+    for (const item of lists.transparent as unknown as Item[]) if (outlineStaysOn(item.material) && (item.object as Mesh).isMesh) this.ghostItems.push(item);
     renderer.getClearColor(_clear);
     const alpha = renderer.getClearAlpha();
     target.scissorTest = false;
@@ -200,65 +222,85 @@ export class InkPass {
         renderer.setRenderTarget(target);
       }
     }
-    const list = renderer.renderLists.get(scene, 0).opaque;
-    let drawn = 0;
+    const view: View = { renderer, scene, camera, tall, reach, smallest };
     inkCopies.smallest = this.keepFar ? 0 : smallest;
-    for (const item of list) {
-      const { object, geometry, material, group } = item as unknown as { object: Object3D; geometry: BufferGeometry; material: Material; group: never };
-      if (object === this.first || !(object as Mesh).isMesh || !material.depthWrite || !material.depthTest || !material.colorWrite) continue;
-      object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
-      const kind = kindOf(object);
-      if (!this.keepFar) {
-        if (smallest > 0 && object.userData[COPIES_TOO_SMALL_FOR_INK] === true) continue;
-        const sphere = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere;
-        if (sphere) {
-          const { center, radius } = _sphere.copy(sphere).applyMatrix4(object.modelViewMatrix);
-          const away = -center.z;
-          if (away - radius > reach || (away > radius && radius * tall < smallest * away)) continue;
-        }
-      }
-      object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
-      if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
-      const laid = laidOf(material);
-      const inked = noInkOf(material) === null && laid === null;
-      const draw = this.material(object, geometry, material.side);
-      // A part made of several colours is several parts: a merged mesh carries its parts' colours.
-      draw.uniforms['byColour']!.value = inked && !isShadedOnly(material) && (geometry.getAttribute('color')?.itemSize ?? 0) >= 3 ? 1 : 0;
-      const mixed = inked ? Math.imul(inkPartOf(object), 40503) & 0xffff : 0;
-      // What is laid in the ground must win over it here as it does on the screen.
-      draw.polygonOffset = material.polygonOffset;
-      draw.polygonOffsetFactor = material.polygonOffsetFactor;
-      draw.polygonOffsetUnits = material.polygonOffsetUnits;
-      // A thing fading in says how much of its line is there, in place of half its number (`FADING`).
-      const shown = inked ? inkShownOf(material) : 1;
-      (draw.uniforms['part']!.value as Vector2).set(laid ? LAID[laid] : shown < 1 ? shown : (mixed & 255) / 255, shown < 1 ? 2 - (mixed % 3) / 255 : inked ? (1 + ((mixed >> 8) % 255)) / 255 : 0);
-      draw.uniformsNeedUpdate = true;
-      renderer.renderBufferDirect(camera, scene, geometry, draw, object, group);
-      drawn += 1;
+    let drawn = 0;
+    for (const item of lists.opaque as unknown as Item[]) {
+      const { material } = item;
+      if (!material.depthWrite || !material.depthTest || !material.colorWrite) continue;
+      if (this.hide(item, view)) drawn += 1;
     }
     inkCopies.smallest = 0;
     this.drawn = drawn;
     this.rainbow.picture(renderer, scene, camera, _size, before ? 0 : renderer.getPixelRatio(), target.depthTexture!, (object, geometry, side) => this.material(object, geometry, side), slot);
+    const ghosts = this.ghostItems.length > 0;
+    // This view's own, as the first is: what hides her in one half is not in the other's.
+    let outlines = this.ghosts[slot] ?? null;
+    if (ghosts) {
+      outlines = this.sized(slot, _size.x, _size.y, this.ghosts);
+      outlines.scissor.copy(target.scissor);
+      outlines.scissorTest = target.scissorTest;
+      renderer.setRenderTarget(outlines);
+      renderer.clear(true, true, false);
+      for (const item of this.ghostItems) this.hide(item, view);
+    }
+    this.ghostItems.length = 0;
+    this.ghostLines.geometry.setDrawRange(0, ghosts ? 3 : 0);
     renderer.setClearColor(_clear, alpha);
     renderer.setRenderTarget(before);
 
-    const u = this.composite.uniforms;
-    u['hidden']!.value = target.texture;
-    u['deep']!.value = target.depthTexture;
-    (u['size']!.value as Vector2).copy(_size);
-    (u['range']!.value as Vector2).set(lens.near, lens.far);
+    for (const [{ uniforms: u }, of] of [[this.composite, target], [this.ghostComposite, outlines ?? target]] as const) {
+      u['hidden']!.value = of.texture;
+      u['deep']!.value = of.depthTexture;
+      (u['size']!.value as Vector2).copy(_size);
+      (u['range']!.value as Vector2).set(lens.near, lens.far);
+      (u['mist']!.value as Vector2).set(fog?.near ?? 1e8, fog?.far ?? 1e9);
+      u['reach']!.value = reach;
+    }
+    this.ghostComposite.uniforms['solid']!.value = target.depthTexture;
     inkView.lens.value.set(tall, _size.y / 2);
     inkView.weight.value.set(metres, INK_WEIGHT.least, INK_WEIGHT.most);
-    (u['mist']!.value as Vector2).set(fog?.near ?? 1e8, fog?.far ?? 1e9);
-    u['reach']!.value = reach;
   }
 
-  private sized(slot: number, width: number, height: number): WebGLRenderTarget {
-    let target = this.targets[slot] ?? null;
+  /** Draws one thing into the hidden picture that is set; false if it is too far off or too small to have a line. */
+  private hide({ object, geometry, material, group }: Item, { renderer, scene, camera, tall, reach, smallest }: View): boolean {
+    if (object === this.first || !(object as Mesh).isMesh) return false;
+    object.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, object.matrixWorld);
+    const kind = kindOf(object);
+    if (!this.keepFar) {
+      if (smallest > 0 && object.userData[COPIES_TOO_SMALL_FOR_INK] === true) return false;
+      const sphere = (object as InstancedMesh).boundingSphere ?? geometry.boundingSphere;
+      if (sphere) {
+        const { center, radius } = _sphere.copy(sphere).applyMatrix4(object.modelViewMatrix);
+        const away = -center.z;
+        if (away - radius > reach || (away > radius && radius * tall < smallest * away)) return false;
+      }
+    }
+    object.normalMatrix.getNormalMatrix(object.modelViewMatrix);
+    if (kind === Kind.Batched) object.onBeforeRender(renderer, scene, camera, geometry, material, group);
+    const laid = laidOf(material);
+    const inked = noInkOf(material) === null && laid === null;
+    const draw = this.material(object, geometry, material.side);
+    // A part made of several colours is several parts: a merged mesh carries its parts' colours.
+    draw.uniforms['byColour']!.value = inked && !isShadedOnly(material) && (geometry.getAttribute('color')?.itemSize ?? 0) >= 3 ? 1 : 0;
+    const mixed = inked ? Math.imul(inkPartOf(object), 40503) & 0xffff : 0;
+    // What is laid in the ground must win over it here as it does on the screen.
+    draw.polygonOffset = material.polygonOffset;
+    draw.polygonOffsetFactor = material.polygonOffsetFactor;
+    draw.polygonOffsetUnits = material.polygonOffsetUnits;
+    // A thing fading in says how much of its line is there, in place of half its number (`FADING`).
+    const shown = inked ? inkShownOf(material) : 1;
+    (draw.uniforms['part']!.value as Vector2).set(laid ? LAID[laid] : shown < 1 ? shown : (mixed & 255) / 255, shown < 1 ? 2 - (mixed % 3) / 255 : inked ? (1 + ((mixed >> 8) % 255)) / 255 : 0);
+    draw.uniformsNeedUpdate = true;
+    renderer.renderBufferDirect(camera, scene, geometry, draw, object, group);
+    return true;
+  }
+
+  private sized(slot: number, width: number, height: number, kept: (WebGLRenderTarget | null)[] = this.targets): WebGLRenderTarget {
+    let target = kept[slot] ?? null;
     if (!target) {
-      target = new WebGLRenderTarget(width, height, { minFilter: NearestFilter, magFilter: NearestFilter, generateMipmaps: false });
-      target.depthTexture = new DepthTexture(width, height, UnsignedIntType);
-      this.targets[slot] = target;
+      target = hiddenTarget(width, height);
+      kept[slot] = target;
     } else if (target.width !== width || target.height !== height) target.setSize(width, height);
     return target;
   }
@@ -283,11 +325,13 @@ export class InkPass {
   rest(): void {
     this.rainbow.letGo();
     this.root.removeFromParent();
-    for (let slot = 0; slot < this.targets.length; slot += 1) {
-      const target = this.targets[slot];
-      target?.depthTexture?.dispose();
-      target?.dispose();
-      this.targets[slot] = null;
+    for (const kept of [this.targets, this.ghosts]) {
+      for (let slot = 0; slot < kept.length; slot += 1) {
+        const target = kept[slot];
+        target?.depthTexture?.dispose();
+        target?.dispose();
+        kept[slot] = null;
+      }
     }
   }
 
@@ -296,10 +340,22 @@ export class InkPass {
     this.rainbow.dispose();
     for (const material of this.hidden.values()) material.dispose();
     this.composite.dispose();
+    this.ghostComposite.dispose();
+    this.ghostLines.geometry.dispose();
     this.lines.geometry.dispose();
     this.first.geometry.dispose();
     (this.first.material as Material).dispose();
   }
+}
+
+/** One thing in a renderer's list, and what it is drawn into the hidden picture for. */
+interface Item { readonly object: Object3D; readonly geometry: BufferGeometry; readonly material: Material; readonly group: never }
+interface View { readonly renderer: WebGLRenderer; readonly scene: Scene; readonly camera: Camera; readonly tall: number; readonly reach: number; readonly smallest: number }
+
+function hiddenTarget(width: number, height: number): WebGLRenderTarget {
+  const target = new WebGLRenderTarget(width, height, { minFilter: NearestFilter, magFilter: NearestFilter, generateMipmaps: false });
+  target.depthTexture = new DepthTexture(width, height, UnsignedIntType);
+  return target;
 }
 
 /** A part's second byte is never above 252 of 255 but for a thing fading in, whose first byte is then how much of its line shows. */
@@ -364,23 +420,26 @@ function hiddenMaterial(side: Side, bends = false): ShaderMaterial {
   }));
 }
 
-function inkMaterial(): ShaderMaterial {
+/** Draws the lines of a hidden picture. `ghosts`: of the one of what is drawn as its outline alone, where nothing in the other stands nearer. */
+function inkMaterial(ghosts = false): ShaderMaterial {
   return notToon('ink', new ShaderMaterial({
     transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
     blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
     uniforms: {
       hidden: { value: null }, deep: { value: null }, size: { value: new Vector2() }, range: { value: new Vector2() }, mist: { value: new Vector2() }, reach: { value: 0 },
-      lens: inkView.lens, weight: inkView.weight, ink: { value: new Color(INK_COLOUR) },
+      lens: inkView.lens, weight: inkView.weight, ...(ghosts ? { solid: { value: null } } : {}), ink: { value: new Color(INK_COLOUR) },
     },
     vertexShader: 'varying vec2 at; void main(){ at = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
     fragmentShader: /* glsl */ `
       varying vec2 at;
       uniform sampler2D hidden, deep;
+      ${ghosts ? 'uniform sampler2D solid;' : ''}
       uniform vec2 size, range, mist, lens;
       uniform vec3 weight, ink;
       uniform float reach;
       ${INK_WIDTH_GLSL}
-      float away(vec2 p) { float d = texture2D(deep, p).x; return range.x * range.y / (range.y - d * (range.y - range.x)); }
+      float metres(float d) { return range.x * range.y / (range.y - d * (range.y - range.x)); }
+      float away(vec2 p) { return metres(texture2D(deep, p).x); }
       vec3 facing(vec2 e) {
         e = e * 2.0 - 1.0;
         vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
@@ -413,6 +472,7 @@ function inkMaterial(): ShaderMaterial {
           nearest = min(nearest, zs[k]);
         }
         if (nearest >= reach) discard;
+        ${ghosts ? 'if (metres(texture2D(solid, at).x) < nearest - 0.05) discard;' : ''}
         h0 = texture2D(hidden, at);
         n0 = facing(h0.xy);
         if (h0.w > ${FADING}) shown = h0.z;

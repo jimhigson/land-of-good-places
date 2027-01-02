@@ -101,6 +101,15 @@ export function fadeInk(material: Material, shown: number): void {
 }
 export const inkShownOf = (material: Material): number => (material.userData['inkShown'] as number | undefined) ?? 1;
 
+/**
+ * Says `material` is being got out of her way: its body fades, and its line
+ * stays whole, drawn over whatever is behind it ({@link InkPass}).
+ */
+export function outlineStays(material: Material, on: boolean): void {
+  material.userData['outlineStays'] = on;
+}
+export const outlineStaysOn = (material: Material): boolean => material.userData['outlineStays'] === true;
+
 /** The number by which a thing is told from what it touches: there is a line where two differ. */
 export const inkPartOf = (object: Object3D): number => (object.userData['inkPart'] as number | undefined) ?? object.id;
 
