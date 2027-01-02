@@ -483,10 +483,11 @@ export class StarShow {
   private fovFor(): number {
     const now = this.shown[this.part - 1];
     if (!now) return this.aspect < 1 ? 84 : WIDE.fov;
-    const half = Math.tan((now.reach + 1.5) * DEG2RAD);
+    const near = now.spread < CLUSTER;
+    const half = Math.tan((now.reach + (near ? 0.3 : 1.5)) * DEG2RAD);
     // Clear of the words, and inside the edges.
     const [across, up] = this.aside ? [0.92 * (1 - this.aside), 0.9] : [0.92, 0.68];
-    return clamp(2 * Math.atan(Math.max(half / up, half / across / this.aspect)) * RAD2DEG, now.spread < CLUSTER ? 8 : 26, 92);
+    return clamp(2 * Math.atan(Math.max(half / up, half / across / this.aspect)) * RAD2DEG, near ? 3 : 26, 92);
   }
 
   private lookFor(into: Quaternion): void {
@@ -497,8 +498,11 @@ export class StarShow {
     _up.copy(UP);
     if (now && !this.onItsHead(now)) {
       _want.copy(now.up).applyMatrix3(this.turn);
+      // Too close a look for any ground to be seen, or a people's own figure past its highest in the south: straight up.
+      const upright = now.spread < CLUSTER || (now.people !== null && this.place.latitude < DOWN_UNDER);
+      if (upright) _up.copy(_want);
       let best = -Infinity;
-      for (let turned = 0; turned < 360; turned += 2) {
+      for (let turned = upright ? 360 : 0; turned < 360; turned += 2) {
         _back.set(Math.sin(LEAN) * Math.sin(turned * DEG2RAD), Math.cos(LEAN), Math.sin(LEAN) * Math.cos(turned * DEG2RAD));
         const near = _at.copy(_back).addScaledVector(_to, -_back.dot(_to)).normalize().dot(_want);
         // Never so far over that the ground is above the sky.

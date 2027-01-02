@@ -35,8 +35,9 @@ const ORANGE = '#f0a04b';
 const SIX = ['Taygeta', 'Maia', 'Electra', 'Merope', 'Alcyone', 'Atlas'] as const;
 const SIX_COLOURS = [GOLD, SKY, ORANGE, GREEN, WHITE, LILAC];
 
-/** A round little star with a face. */
-function starFace(sketch: Sketch, at: Spot, size: number, colour: string): void {
+/** A round little star with a face; the real one shines at its top. */
+function starFace(sketch: Sketch, star: Spot, size: number, colour: string): void {
+  const at: Spot = [star[0], star[1] - size * 0.75];
   for (let i = 0; i < 5; i += 1) {
     const turn = Math.PI / 2 + (i * Math.PI * 2) / 5;
     sketch.limb([at, [at[0] + Math.cos(turn) * size * 1.15, at[1] + Math.sin(turn) * size * 1.15]], size * 0.75, colour);
@@ -78,10 +79,11 @@ const WALES: Tradition = {
       draw: (sketch, star) => {
         const p = along(star('Alpha Cassiopeiae'), star('Ruchbah'), between(star('Caph'), star('Gamma Cassiopeiae'), 0.5));
         const [west, dip, middle, drop, east] = ['Caph', 'Alpha Cassiopeiae', 'Gamma Cassiopeiae', 'Ruchbah', 'Segin'].map(star) as [Spot, Spot, Spot, Spot, Spot];
+        const up: Spot = [p(0, 1)[0] - p(0, 0)[0], p(0, 1)[1] - p(0, 0)[1]];
         // The W is the tops of its walls, with a tower at each point.
         sketch.shape([p(-2.6, -6), west, dip, middle, drop, east, p(9.4, -6)], LILAC, 1.2);
         for (const top of [west, middle, east]) {
-          const roof = along(top, p(3.4, 40), p(40, 0));
+          const roof = along(top, [top[0] + up[0], top[1] + up[1]], [top[0] - up[1], top[1] + up[0]]);
           sketch.shape([roof(2.6, 0), roof(-0.3, -1.9), roof(-0.3, 1.9)], RED, 0.4);
         }
         sketch.blob(p(3.4, -5), 1.8, 1.4, p(3.4, 0), DEEP);
@@ -180,12 +182,12 @@ const INDIA: Tradition = {
       fact: 'Seven wise old men, one for each star. Arundhati, the wife of one of them, is a tiny star beside him.',
       draw: (sketch, star) => {
         const ROBES = [ORANGE, WHITE, GOLD, RED, ORANGE, WHITE, GOLD];
-        const wife: Spot = [star('Mizar')[0] + 2.4, star('Mizar')[1] + 1.6];
+        const wife: Spot = [star('Mizar')[0] + 2.2, star('Mizar')[1] + 0.9];
         ['Dubhe', 'Merak', 'Phecda', 'Megrez', 'Alioth', 'Mizar', 'Alkaid'].map(star).forEach((at, i) => {
           const below = (v: number): Spot => [at[0], at[1] + v];
-          sketch.blob(below(-2.5), 1.5, 1.3, below(-9), ROBES[i] as string);
-          sketch.head(at, 1.5, below(-5), BROWN, WHITE);
-          sketch.blob(below(-1.5), 1, 0.62, below(-5), WHITE);
+          sketch.blob(below(-4), 1.5, 1.3, below(-9), ROBES[i] as string);
+          sketch.head(below(-1.6), 1.5, below(-5), BROWN, WHITE);
+          sketch.blob(below(-3.1), 1, 0.62, below(-5), WHITE);
         });
         sketch.head(wife, 0.8, [wife[0], wife[1] - 5], BROWN, HAIR);
       },
@@ -197,7 +199,7 @@ const INDIA: Tradition = {
       fact: 'In Hindu stories they are six mothers. Together they looked after a baby god called Kartikeya.',
       draw: (sketch, star) => {
         SIX.forEach((name, i) => {
-          const at = star(name);
+          const at: Spot = [star(name)[0], star(name)[1] - 0.1];
           const below: Spot = [at[0], at[1] - 1];
           sketch.blob([at[0], at[1] - 0.17], 0.1, 0.13, below, SIX_COLOURS[i] as string);
           sketch.head(at, 0.12, below, BROWN, i % 2 ? RED : ORANGE);
@@ -268,7 +270,8 @@ const JAPAN: Tradition = {
       draw: (sketch, star) => {
         const [west, dip, middle, drop, east] = ['Caph', 'Alpha Cassiopeiae', 'Gamma Cassiopeiae', 'Ruchbah', 'Segin'].map(star) as [Spot, Spot, Spot, Spot, Spot];
         const p = along(dip, drop, middle);
-        const foot = p(3.2, -1.6);
+        const half = Math.hypot(drop[0] - dip[0], drop[1] - dip[1]) / 2;
+        const foot = p(half, -1.8);
         const ring = between(foot, middle, 2.5);
         const IRON = '#8c9ab5';
         sketch.limb([foot, ring], 1.5, IRON);
@@ -290,7 +293,8 @@ const JAPAN: Tradition = {
       fact: 'A little bunch of stars, sitting close together. A giant telescope is named after them.',
       draw: (sketch, star) => {
         const all = SIX.map(star) as Spot[];
-        sketch.shape([[-0.75, 0.1], [-0.4, 0.55], [0.4, 0.55], [0.75, 0.1], [0.45, -0.45], [-0.45, -0.45]], BLUE, 0.3);
+        const middle: Spot = [(Math.min(...all.map(([x]) => x)) + Math.max(...all.map(([x]) => x))) / 2, (Math.min(...all.map(([, y]) => y)) + Math.max(...all.map(([, y]) => y))) / 2 - 0.1];
+        sketch.blob(middle, 0.78, 0.58, [middle[0] + 1, middle[1]], BLUE);
         for (const at of all) starFace(sketch, at, 0.14, GOLD);
       },
     },
@@ -361,7 +365,7 @@ const KAMILAROI: Tradition = {
         const shy: Spot = [star('Atlas')[0] + 0.12, star('Atlas')[1] - 0.14];
         sketch.head(shy, 0.1, [shy[0], shy[1] + 1], BROWN, HAIR);
         SIX.forEach((name, i) => {
-          const at = star(name);
+          const at: Spot = [star(name)[0], star(name)[1] + 0.1];
           sketch.blob([at[0], at[1] + 0.17], 0.1, 0.12, [at[0], at[1] + 1], SIX_COLOURS[i] as string);
           sketch.head(at, 0.12, [at[0], at[1] + 1], BROWN, HAIR);
         });
@@ -377,13 +381,13 @@ const KAMILAROI: Tradition = {
         for (const [i, name] of ['Alnitak', 'Alnilam', 'Mintaka'].entries()) {
           const at = star(name);
           const hand = i === 1 ? -1 : 1;
-          const p = (u: number, v: number): Spot => [at[0] + u * hand, at[1] - v];
+          const p = (u: number, v: number): Spot => [at[0] + u * hand, at[1] + 0.24 - v];
           sketch.limb([p(-0.1, -0.8), p(-0.36, -1.1), p(-0.2, -1.42)], 0.17, BROWN);
           sketch.limb([p(0.1, -0.8), p(0.3, -1.15), p(0.52, -1.3)], 0.17, BROWN);
           sketch.limb([p(-0.12, -0.42), p(-0.46, -0.2), p(-0.44, 0.14)], 0.14, BROWN);
           sketch.limb([p(0.12, -0.42), p(0.46, -0.5), p(0.5, -0.16)], 0.14, BROWN);
           sketch.limb([p(0, -0.42), p(0, -0.78)], 0.38, [GOLD, GREEN, RED][i] as string);
-          sketch.head(at, 0.27, p(0, -1), BROWN, HAIR);
+          sketch.head(p(0, 0), 0.27, p(0, -1), BROWN, HAIR);
         }
       },
     },
@@ -391,7 +395,7 @@ const KAMILAROI: Tradition = {
 };
 
 const LENAPE: Tradition = {
-  people: 'the Lenape, the first people of New York',
+  people: 'the Lenape people of New York',
   home: [[39, 42, -76, -74]],
   figures: [
     {
@@ -435,7 +439,7 @@ const INUIT: Tradition = {
       draw: (sketch, star) => {
         const at = star('Aldebaran');
         const p = (u: number, v: number): Spot => [at[0] + u, at[1] - v];
-        bear(sketch, (u, v) => p((u - 6.4) * 1, v - 2.8), 0.17, [p(-1, -0.2), p(-1.7, -0.1)], WHITE, SKY);
+        bear(sketch, (u, v) => p(u - 6.4 * 0.17, v - 2.8 * 0.17), 0.17, [p(-1, -0.2), p(-1.7, -0.1)], WHITE, SKY);
         for (const [name, facing] of [['Ain', -1], ['Secunda Hyadum', -1], ['Prima Hyadum', -1]] as const) {
           const head = beast(sketch, star(name), 0.62, facing, DOG, PALE);
           for (const side of [-1, 1]) sketch.limb([head(-0.1 + side * 0.14, 0.2), head(-0.1 + side * 0.18, 0.45)], 0.12, DEEP);

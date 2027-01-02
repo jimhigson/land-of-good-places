@@ -23,7 +23,7 @@
     "drum": [["Betelgeuse", "Bellatrix", "Mintaka", "Rigel", "Saiph", "Alnitak", "Betelgeuse"], ["Alnitak", "Alnilam", "Mintaka"]],
     "belt": [["Alnitak"], ["Alnilam"], ["Mintaka"]],
     "sirius": [["Sirius"]],
-    "deerHead": [["Meissa", "Phi1 Orionis", "Phi2 Orionis", "Meissa"]],
+    "deerHead": [["Meissa"], ["Phi1 Orionis"], ["Phi2 Orionis"]],
     "collarBones": [["Capella", "Menkalinan"], ["Castor", "Pollux"]],
     "bearAndDogs": [["Aldebaran"], ["Ain"], ["Secunda Hyadum"], ["Prima Hyadum"]],
     "oldMan": [["Alcyone"], ["Ain", "Secunda Hyadum", "Prima Hyadum", "Aldebaran", "Ain"], ["Aldebaran", "Bellatrix", "Mintaka", "Alnilam", "Alnitak", "Saiph"], ["Bellatrix", "Betelgeuse"]]
