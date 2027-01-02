@@ -3030,6 +3030,37 @@ if (inPart('ends')) {
  * elsewhere in the file leaves them standing; a changed line must be named again.
  */
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
+  // Local two-player (mp/ci-green, 2 Jan 2027): a second child's own placements, and each ride's leave button.
+  'src/game/session/secondPlayer.ts: second.player.teleportTo(spot.x, position.y, spot.z, first.player.facing);':
+    "the second child put down beside player one (PlayerSessions.standBeside): this check drives one child, and no second child is built in it — the same Player.teleportTo, onto a spot beside player one inside the space she stands in",
+  'src/world/entrance/ArrivalSequence.ts: if (!this.two && this.player?.rideHolder === this.holder) this.player.beginRide(this.fullBusHolder);':
+    "player one boarded again onto a full bus, when the second child is attached after the ride began: this check drives one child, and no second child is built in it — the same seat and the same way off as the boarding driven here",
+  'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.fullBusHolder);':
+    "the second child into the seat across the gangway on the cat bus: this check drives one child, and no second child is built in it",
+  'src/world/entrance/ArrivalSequence.ts: second.player.endRide({ x, y: terrainHeight(x, z), z, facing: this.playerFacing });':
+    "the second child put down off the cat bus, as far from player one as planned: this check drives one child, and no second child is built in it — endRide through the put-down rule like player one's, which is driven here",
+  'src/world/fireworks/FireworksShow.ts: other.beginRide(this.holder);':
+    "every other child held for the one fireworks show: this check drives one child, and no second child is built in it — the same holder as player one's, driven here",
+  'src/world/fireworks/FireworksShow.ts: for (const { player: other } of this.others) if (other.rideHolder === this.holder) other.endRide({ x: beside.x, y: beside.y, z: beside.z, facing: beside.facing });':
+    "every other child put down beside player one's stand when the fireworks end: this check drives one child, and no second child is built in it — endRide through the put-down rule like player one's, which is driven here",
+  'src/world/hotel/interior.ts: player.teleportTo(room.originX, 0, room.originZ, Math.PI); #2':
+    "a child other than player one who fell out of a hotel room, put back in its middle (updateDoorsOf): this check drives one child, and no second child is built in it — the same backstop as player one's, the line above it, which is driven here",
+  'src/world/hotel/interior.ts: visitor.player.teleportTo(x, 0, z, Math.PI);':
+    "a deep link's midpoint for the child who is not player one (Hotel.enterBeside): this check drives one child, and no second child is built in it — the same Player.teleportTo, a step aside from where the room's door sets player one down",
+  'src/world/library/Library.ts: player.beginRide(sitter.holder);':
+    "another child down onto a story cushion (Library.sitOther): this check drives one child, and no second child is built in it — player one's sitting, on the same cushions, is driven here",
+  'src/world/library/Library.ts: player.endRide({ x: LIBRARY_ORIGIN_X + at.x, y: LIBRARY_FLOOR_Y + (seat ? libraryCushionSize().top : 0), z: LIBRARY_ORIGIN_Z + at.z });':
+    "another child up off her story cushion (Library.standUpOther): this check drives one child, and no second child is built in it — the same put-down onto the same cushion top as player one's, which is driven here",
+  'src/game/menus/PlayerMenus.ts: fireworks.endRide();':
+    "Escape, B or RB from the fireworks by the child watching beside player one (PlayerMenus.parkKeys): built over the game's sessions, so not constructible headless — the show's own endRide, driven here by its letGo",
+  'src/world/balloon/BalloonRide.ts: this.boarding = aboard.board(her, { camera: null, vehicle: this.balloon.root, showsHer: true, end: () => this.endRide() });':
+    "not a placement: the balloon's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the put-down it ends in is driven here by the holder's letGo",
+  'src/world/coaster/Coaster.ts: this.boarding = aboard.board(by, { camera: view?.camera ?? null, vehicle: car, showsHer: this.playerStaysVisible, end: () => this.endRide() });':
+    "not a placement: the Sky Cruiser's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the deck put-down it ends in is driven here by Player.letGo",
+  'src/world/thrillRide/ThrillRide.ts: this.boarding = aboard.board(her, { camera: this.shots.camera, vehicle: this.options.trains[this.front]!, showsHer: this.showsHer, end: () => this.endRide() });':
+    "not a placement: a big ride's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the put-down it ends in is driven here by the holder's letGo",
+  'src/world/train/Train.ts: boarding: { camera: view?.camera ?? null, vehicle: this, showsHer: view === null, end: () => this.endRide(by) },':
+    "not a placement: the train's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — ParkTrain.endRide is driven here itself (ended between platforms)",
   'src/ui/DressUpScene.ts: player.endRide({ ...spot.out, y: spot.y, facing: spot.facing });':
     "her wardrobe shut without her walk out of it (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down, onto the same spot, that ends the walk out (StepOut), driven by her wardrobe's \"All done!\" case",
   'src/ui/DressUpScene.ts: player.beginRide(this.holder);':
@@ -3088,24 +3119,24 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/TreeClimbing.ts: this.player.beginRide(this.climbHolder);': 'places',
   'src/world/TreeClimbing.ts: if (tree) this.player.endRide(this.footOf(tree));': 'places',
   'src/world/TreeClimbing.ts: this.player.endRide({ x: pose.x, y: pose.y, z: pose.z, facing: pose.facing });': 'rides',
-  'src/world/arcade/Arcade.ts: player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);': 'places',
-  'src/world/arcade/Arcade.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/arcade/Arcade.ts: visitor.player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);': 'places',
+  'src/world/arcade/Arcade.ts: visitor.player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/arcade/clawMachine.ts: player.beginRide(this.holder);': 'places',
   'src/world/arcade/clawMachine.ts: player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: player.facing });': 'places',
   'src/world/balloon/BalloonRide.ts: player.teleportTo(stand.x, stand.y, stand.z, this.site.facing + Math.PI);': 'rides',
   'src/world/balloon/BalloonRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/balloon/BalloonRide.ts: if (this.player?.riding) this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: this.site.facing });': 'rides',
-  'src/world/building/Building.ts: player.beginRide(this.feastHolder);': 'places',
+  'src/world/building/Building.ts: player.beginRide(this.feastHolderOf(visitor));': 'places',
   'src/world/building/Building.ts: player.endRide(': 'places',
   'src/world/building/Building.ts: player.teleportTo(floorX(floor, localX), BUILDING_BASE_Y, floorZ(floor, localZ), facing);': 'places',
-  'src/world/building/Building.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/building/Building.ts: visitor.player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
   'src/world/building/Building.ts: player.beginRide(this.slideHolder);': 'rides',
   'src/world/building/Building.ts: player.endRide(put);': 'rides',
   'src/world/coaster/Coaster.ts: this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: door.facing });': 'rides',
   'src/world/coaster/Coaster.ts: if (spot) this.player.teleportTo(spot.at.x, spot.at.y, spot.at.z, spot.facing);': 'rides',
   'src/world/coaster/Coaster.ts: this.player.beginRide(this.holder);': 'rides',
-  'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.holder);': 'places',
-  'src/world/entrance/ArrivalSequence.ts: player.endRide({': 'places',
+  'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.two ? this.fullBusHolder : this.holder);': 'places',
+  'src/world/entrance/ArrivalSequence.ts: this.player?.endRide({': 'places',
   'src/world/ferrisWheel/FerrisWheelRide.ts: this.player.beginRide(this.holder);': 'rides',
   'src/world/ferrisWheel/FerrisWheelRide.ts: this.player?.endRide({ x, y: terrainHeight(x, z), z, facing });': 'rides',
   'src/world/fireworks/FireworksShow.ts: player.teleportTo(stand.x, stand.y, stand.z, stand.facing);': 'rides',
@@ -3120,14 +3151,14 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/hotel/interior.ts: player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing + Math.PI);': 'rides',
   'src/world/hotel/interior.ts: player.teleportTo(': 'rides',
   'src/world/hotel/interior.ts: player.teleportTo(room.originX + bathroom.standX, 0, room.originZ + bathroom.standZ, facing);': 'rides',
-  'src/world/hotel/interior.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/hotel/interior.ts: visitor.player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
   'src/world/hotel/interior.ts: player.teleportTo(room.originX + landing.x, 0, room.originZ + landing.z, landing.facing);': 'places',
   'src/world/hotel/interior.ts: player.teleportTo( #2': 'places',
-  'src/world/hotel/interior.ts: player.beginRide(this.chairHolder);': 'places',
+  'src/world/hotel/interior.ts: player.beginRide(this.chairHolderOf(stay));': 'places',
   'src/world/hotel/interior.ts: player.endRide({ x: seat.x, y: 0, z: seat.z, facing: chair?.facing ?? player.facing });': 'places',
-  'src/world/hotel/interior.ts: player.beginRide(this.bedHolder);': 'places',
+  'src/world/hotel/interior.ts: player.beginRide(this.bedHolderOf(stay));': 'places',
   'src/world/hotel/interior.ts: player.endRide({ x: bed.x, y: BED_MATTRESS_TOP, z: bed.z + NAP_FEET_Z, facing: 0 });': 'places',
-  "src/world/hotel/interior.ts: player.beginRide({ holding: 'a painting', letGo: () => this.cine.cancel(), companion: 'not a ride' });": 'places',
+  "src/world/hotel/interior.ts: player.beginRide({ holding: 'a painting', letGo: () => stay.cine.cancel(), companion: 'not a ride' });": 'places',
   'src/world/hotel/interior.ts: player.endRide(stand);': 'places',
   'src/world/hotel/interior.ts: player.beginRide(holder);': 'places',
   'src/world/hotel/interior.ts: player.endRide(stood); #2': 'places',
@@ -3137,7 +3168,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/library/Library.ts: player.endRide({ x: LIBRARY_ORIGIN_X + at.x, y: LIBRARY_FLOOR_Y + top, z: LIBRARY_ORIGIN_Z + at.z });': 'places',
   'src/world/library/Library.ts: player.beginRide(this.cushionHolder);': 'places',
   'src/world/library/Library.ts: player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);': 'places',
-  'src/world/library/Library.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/library/Library.ts: visitor.player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI);': 'rides',
   'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI); #2': 'rides',
   'src/world/keebHouse/host.ts: player.teleport(stall.standX, stall.standZ, stall.definition.facing + Math.PI);': 'rides',
@@ -3145,23 +3176,23 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',
   'src/world/lift/Lift.ts: player.endRide(this.letOut(player));': 'rides',
   'src/world/lift/RideLifts.ts: player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(0) + Math.PI);': 'rides',
-  'src/world/penguinHouse/hall.ts: player.beginRide(this.chairHolder);': 'places',
+  'src/world/penguinHouse/hall.ts: player.beginRide(guest.chairHolder);': 'places',
   'src/world/penguinHouse/hall.ts: player.endRide({ x: PENGUIN_ORIGIN_X + at.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + at.z, facing: chair.turn + CAMERA_FACING_YAW });': 'places',
   'src/world/penguinHouse/hall.ts: player.beginRide(this.feeder);': 'rides',
   'src/world/penguinHouse/hall.ts: if (player?.rideHolder === this.feeder) player.endRide({ x: PENGUIN_ORIGIN_X + FEED_SPOT.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + FEED_SPOT.z, facing: (FEED_SPOT.facing * Math.PI) / 180 });': 'rides',
-  'src/world/penguinHouse/PenguinHouse.ts: player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);': 'places',
-  'src/world/penguinHouse/PenguinHouse.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/penguinHouse/PenguinHouse.ts: visitor.player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);': 'places',
+  'src/world/penguinHouse/PenguinHouse.ts: visitor.player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/penguinHouse/iceSlide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/penguinHouse/iceSlide.ts: player.endRide({ x: PENGUIN_ORIGIN_X + there.x, y: PENGUIN_FLOOR_Y - poolDepth(at.x, at.z), z: PENGUIN_ORIGIN_Z + there.z, facing: this.heading() });': 'rides',
-  'src/world/planetarium/Planetarium.ts: player.beginRide(this.seatHolder);': 'places',
-  'src/world/planetarium/Planetarium.ts: if (player?.riding) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });': 'places',
-  'src/world/planetarium/Planetarium.ts: player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);': 'places',
-  'src/world/planetarium/Planetarium.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/planetarium/Planetarium.ts: player.beginRide(watcher.holder);': 'places',
+  'src/world/planetarium/Planetarium.ts: if (player.riding && player.rideHolder === watcher.holder) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });': 'places',
+  'src/world/planetarium/Planetarium.ts: visitor.player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);': 'places',
+  'src/world/planetarium/Planetarium.ts: visitor.player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/railRace/RailRace.ts: this.player.beginRide(this.holder);': 'rides',
   'src/world/railRace/RailRace.ts: this.player.endRide({ x: platformX, y: platformY, z: platformZ, facing });': 'rides',
-  'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(REPTILE_HOUSE_ORIGIN_X + REPTILE_ARRIVAL_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + REPTILE_ARRIVAL_Z, Math.PI);': 'places',
+  'src/world/reptileHouse/ReptileHouse.ts: her.teleportTo(REPTILE_HOUSE_ORIGIN_X + REPTILE_ARRIVAL_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + REPTILE_ARRIVAL_Z, Math.PI);': 'places',
   'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(REPTILE_HOUSE_ORIGIN_X + x, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + z, facing);': 'rides',
-  'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/reptileHouse/ReptileHouse.ts: visitor.player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
   'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(mat.x, this.outsideGround(mat.x, mat.z), mat.z, facing);': 'rides',
   'src/world/reptileHouse/tortoiseRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/reptileHouse/tortoiseRide.ts: player.endRide({': 'places',
