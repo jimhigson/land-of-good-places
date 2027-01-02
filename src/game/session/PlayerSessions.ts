@@ -130,6 +130,8 @@ export class PlayerSessions {
     if (!this.shared) return false;
     if (point.owner === 0) return outsideOwnView(point);
     const session = this.at(point.owner);
+    // Her finger on her side of a picture she is not in (player one's ride has the whole screen): nobody's walk, and not player one's press.
+    if (session?.unseen) return true;
     // Her own press on the park, asked and done as player one's are; a child with no actions of her own only walks.
     if (session?.actions) session.actions.tap(point);
     else session?.tapNavigator.handleTap(point);

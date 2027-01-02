@@ -266,7 +266,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
    * screen and a drag is not for the park.
    */
   walk(paused: boolean, covered: boolean, steering: boolean, realDt: number): void {
-    if (!paused && !covered) this.tapNavigator.steer(steering ? (this.steerPoint ?? this.steerFresh) : null, realDt);
+    // Not by a finger held on a picture she is not in: it is placed in somebody else's.
+    if (!paused && !covered) this.tapNavigator.steer(steering && !this.unseen ? (this.steerPoint ?? this.steerFresh) : null, realDt);
     this.steerFresh = null;
     if (!paused) this.strides.step(this.frame, this.tapNavigator, this.player, this.parade);
   }

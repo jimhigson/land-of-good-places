@@ -155,6 +155,26 @@ export class GameViews {
     return this.parts;
   }
 
+  /**
+   * **Whose side of the screen a place is on**, in canvas pixels, while one
+   * picture has the whole of it and there are two players: the half that
+   * would be hers were it split. -1 where that is not so (one player, or the
+   * screen is shared out already and {@link layout} says whose is whose).
+   * A finger there is still that child's (`session/pointerViews.ts`).
+   */
+  sideAt(x: number, y: number): number {
+    if (this.count !== 1 || this.views.length < 2 || this.second !== null) return -1;
+    const sides = (this.sides ??= layoutViews(this.engine.width, this.engine.height, TWO)).views;
+    for (let i = 0; i < sides.length; i += 1) {
+      const rect = sides[i]!;
+      if (x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height) return i;
+    }
+    return -1;
+  }
+
+  /** The two halves of the screen as it is now, whatever is drawn: made when first asked after a change of size. */
+  private sides: ViewLayout | null = null;
+
   /** The canvas has changed size. */
   resize(): void {
     this.lay();
@@ -193,6 +213,7 @@ export class GameViews {
   }
 
   private lay(): void {
+    this.sides = null;
     this.placed = layoutViews(this.engine.width, this.engine.height, this.request);
     this.parts = this.request.kind === 'merged' ? layoutViews(this.engine.width, this.engine.height, TWO) : this.placed;
     this.count = this.placed.views.length;

@@ -61,8 +61,14 @@ export class PointerViews {
    * Whose a finger that comes down at the place is: the child's whose picture
    * it is in, if any of the glass is hers. Over the half of a child who plays
    * with something else it is nobody's, as the mouse there does nothing.
+   * **While one picture has the whole screen** it goes by the side it lands
+   * on (`GameViews.sideAt`): before, every finger was player one's then.
    */
   readonly fingerAt = (clientX: number, clientY: number): PointerView | null => {
+    // One picture has the whole screen (a ride, a film, the two close together): a finger on another child's side
+    // of it is still hers, if any of the glass is. It is in that one picture, so it is placed in it.
+    const side = this.views().sideAt(clientX - this.left, clientY - this.top);
+    if (side > 0 && this.touches(side)) return this.answer(side, 0);
     const view = this.viewAt(clientX, clientY);
     return view !== null && this.touches(view.owner) ? view : null;
   };
@@ -72,8 +78,9 @@ export class PointerViews {
     return owner < this.views().count ? this.answer(owner) : null;
   };
 
-  private answer(owner: number): PointerView {
-    const { rect } = this.views().at(owner);
+  /** `picture`: the view the place is in, where that is not the owner's own. */
+  private answer(owner: number, picture = owner): PointerView {
+    const { rect } = this.views().at(picture);
     const answer = (this.answers[owner] ??= { owner, left: 0, top: 0, width: 1, height: 1 });
     answer.left = this.left + rect.x;
     answer.top = this.top + rect.y;
