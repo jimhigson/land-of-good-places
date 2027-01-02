@@ -301,7 +301,10 @@ describe('the Rail Race, for either child', () => {
     expect(aboard.of(second)?.camera, "her picture is the race's").toBe(world.railRace.rideView?.camera);
     expect(aboard.of(first)).toBeNull();
     // First come, first served.
-    expect(platform(first), 'not offered to player one meanwhile').toBeUndefined();
+    // mp/s3-vehicles: the other child is told plainly that hers is the next turn, by a chip that presses nothing.
+    // Seen red with the zone left out while it has a child: "she is told: expected undefined to be true".
+    expect(platform(first)?.actions?.(first)[0]?.taken, 'she is told').toBe(true);
+    expect(platform(first)!.actions!(first)[0]!.label).toBe('Your turn next!');
     expect(world.railRace.requestBoard()).toBe(false);
 
     // The level choice is her own stick and her own button: the frame's input is player one's and presses nothing.

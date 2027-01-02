@@ -46,7 +46,7 @@ import {
   type StationPier,
 } from './station';
 import { RAIL_RACE_STATION_FADE_GROUPS, RAIL_RACE_STATION_PLATFORM_NODES } from '../../art/models/railRaceStation';
-import { pressZone, type InteractZone } from '../interact';
+import { pressZone, takenChip, type InteractZone } from '../interact';
 import type { ModelThing } from '../../ui/thingIcon';
 import type { RaceLevel } from './hazards';
 import {
@@ -861,9 +861,14 @@ export class RailRace implements GameSystem {
    * stair that doubles back; it can now (`NavGrid`'s sub-cell stand test).
    */
   interactZones(_by?: Actor): InteractZone[] {
-    // One child at a time: while it has one, it is offered to nobody.
-    if (this.riding || this.phase !== 'waiting') return [];
     const { x, y, z } = this.platform;
+    // One child at a time (the cart is one seat, and the race is one child's to drive): while it has one, the
+    // other, stood on the platform, is told plainly that hers is the next turn. Her chip presses nothing.
+    if (this.riding && this.who.shared) {
+      const told = { id: 'railRace:platform', label: RAIL_RACE_TITLE, x, y, z, pickRadius: PLATFORM_RING_RADIUS, standX: x, standY: y, standZ: z, reachX: x, reachZ: z, standRadius: PLATFORM_STAND_RADIUS };
+      return [{ ...told, everyone: true, actions: () => takenChip('Your turn next!', 'cart') }];
+    }
+    if (this.riding || this.phase !== 'waiting') return [];
     return [
       pressZone(
         {
