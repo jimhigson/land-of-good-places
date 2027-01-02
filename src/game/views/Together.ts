@@ -188,6 +188,9 @@ export class Together {
       zoom: round(this.sessions.first.camera.zoom),
       chosen: this.chosen,
       closest: round(this.closest),
+      // The angled split's line: its normal, radians, and whether it is lying straight for something.
+      angle: this.views.angle ? round(this.views.angle.angle) : null,
+      straight: this.views.angle?.straight ?? null,
     };
   }
 
