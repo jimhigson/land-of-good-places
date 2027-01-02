@@ -53,8 +53,9 @@ export function frameFromOutside(camera: PerspectiveCamera, floor: Readonly<Vect
 }
 
 /** Two in one car: how far round from straight ahead of them the camera keeps, radians: on the wheel and flying, and in space, where what there is to see is ahead of them. */
-const BOTH_ROUND = [1, 2.35] as const;
-const BOTH_OVER = 0.4;
+const BOTH_ROUND = [0.28, 2.1] as const;
+/** …and above level: higher in space, so that it sees over their car to what is ahead of it. */
+const BOTH_OVER = [0.4, 0.62] as const;
 /** How long it takes to come round behind them, and back, seconds. */
 const BOTH_TURN = 6;
 
@@ -70,7 +71,8 @@ export function frameBothFromOutside(camera: PerspectiveCamera, floor: Readonly<
   const round = side * lerp(BOTH_ROUND[0], BOTH_ROUND[1], behind) - clamp(turned, -BY_HAND, BY_HAND);
   aim.copy(floor);
   aim.y += LOOKS_AT;
-  camera.position.set(Math.sin(round) * Math.cos(BOTH_OVER), Math.sin(BOTH_OVER), -Math.cos(round) * Math.cos(BOTH_OVER)).multiplyScalar(AWAY).add(aim);
+  const over = lerp(BOTH_OVER[0], BOTH_OVER[1], behind);
+  camera.position.set(Math.sin(round) * Math.cos(over), Math.sin(over), -Math.cos(round) * Math.cos(over)).multiplyScalar(AWAY).add(aim);
   aim.sub(camera.position).normalize();
   // Only what is about the car and past it: a leg of the wheel or a cloud never comes between.
   if (camera.near !== NEAR[1]) setNear(camera, NEAR[1]);

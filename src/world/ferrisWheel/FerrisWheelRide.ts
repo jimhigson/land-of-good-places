@@ -1,4 +1,4 @@
-import { Group, Quaternion, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera, type Ray, type Texture, type WebGLRenderer } from 'three';
+import { Color, Group, HemisphereLight, Quaternion, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera, type Ray, type Texture, type WebGLRenderer } from 'three';
 import { clamp01, smoothstep } from '../../core/mathUtils';
 import { KID_HEIGHT } from '../../art/models/kidHeight';
 import { RideCamera } from '../../core/RideCamera';
@@ -51,6 +51,11 @@ const WAIT_FOR_THE_OTHER = 12;
 const BESIDE_AT_EXIT = 0.9;
 /** The longest a child after the first is kept in the sky's picture once she is off, frames: her own half's iris shuts well inside it. */
 const HIDE_BY = 180;
+
+/** How much more of the sky's light two children in one car have in space, and how long it takes to come up, seconds. */
+const THEM_LIT = 1.1;
+const THEM_LIT_SECONDS = 2;
+const WHITE = /* @__PURE__ */ new Color(0xffffff);
 
 /** True if she is where she pressed to board, and not on anything else. */
 function stillAtTheKiosk(player: Player | null, pressedAt: Vector3): boolean {
@@ -265,6 +270,9 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
   /** Where the other child stood when she chose, and when the view first left her. */
   private readonly mateFrom = new Vector3();
   private readonly mateStoodAt = new Vector3();
+  /** How far the sky's own light is turned up on two children seen in their car in the dark of space, 0 to 1 ({@link lightThem}). */
+  private litUp = 0;
+  private skyLight: HemisphereLight | null = null;
   /** What each rider's screen is told of it (`rides/aboard.ts`). */
   private readonly seats: { readonly of: Actor; readonly note: Boarding; readonly give: (() => void) | null }[] = [];
   /** What each picture has of the park and its sky. Made when a second child is in the park. */
@@ -582,6 +590,29 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     other.label.withhold();
   }
 
+  /**
+   * Two in one car are seen from outside in space too, where the park's light is nearly out: the sky's own light is
+   * turned up and whitened while they are up there. No light is added (that would rebuild every shader in the
+   * park), and `DayNight` sets this one afresh each frame before the rides move, so there is nothing to put back
+   * (as `flume/faceLight.ts` does for the drop).
+   */
+  private lightThem(dt: number, dark: boolean): void {
+    this.litUp = clamp01(this.litUp + (dark ? dt : -dt) / THEM_LIT_SECONDS);
+    if (this.litUp === 0 || dt <= 0) return;
+    if (!this.skyLight) {
+      let top: Object3D = this.group;
+      while (top.parent) top = top.parent;
+      top.traverse((each) => {
+        if (each instanceof HemisphereLight) this.skyLight ??= each;
+      });
+    }
+    const light = this.skyLight;
+    if (!light) return;
+    light.intensity += THEM_LIT * this.litUp;
+    light.color.lerp(WHITE, 0.8 * this.litUp);
+    light.groundColor.lerp(WHITE, 0.6 * this.litUp);
+  }
+
   /** With two playing, each rider's screen is told what her picture is drawn through (`game/session/RideScreens.ts`). */
   private tellScreens(): void {
     if (!this.share) return;
@@ -877,6 +908,8 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     this.mate = second.by;
     this.mateFrom.copy(theirs.from);
     second.coming = null;
+    // The wheel was turning for her car: it is this one's to bring now.
+    this.share?.broughtFor(second);
     return false;
   }
 
@@ -903,12 +936,14 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     if (!this.held() && !stillAtTheKiosk(this.player, coming.from)) {
       this.coming = null;
       this.mate = null;
+      this.share?.broughtFor(this);
     } else if (coming.sent && !this.world.bringingCar() && !this.walkingIn() && !(this.mate && this.second?.walkingIn())) {
       // The other child is still choosing: a moment longer, in case it is the same kind.
       const { other } = this;
       if (other && !this.mate && other.choosing() && (this.waited += dt) < WAIT_FOR_THE_OTHER) return;
       this.coming = null;
       this.board();
+      this.share?.broughtFor(this);
     }
   }
 
@@ -1059,6 +1094,8 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     this.showPark(enveloped < PARK_HIDDEN_FROM);
 
     this.gondola?.setLampGlow(clamp01((height - 0.25) / 0.4));
+    // Two in one car are seen from outside up there too, where it is dark: the sky's own light is turned up on them.
+    if (this.mate) this.lightThem(dt, height > 0.25);
 
     // Fades the band out above itself and hides it altogether once there is
     // nothing left to see: in space there is no weather, and left alone the

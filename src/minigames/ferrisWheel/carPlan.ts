@@ -40,9 +40,9 @@ export const PLAYER_SEAT_Z = 0.62;
  * Two children in one car (two players who chose the same kind): one sits this far to each side of the middle of
  * the bench, player one on the left, and each one's pet on her own outer side.
  */
-export const SHARED_SEAT_X = 0.3;
+export const SHARED_SEAT_X = 0.42;
 /** …and her pet's side of the bench starts this far from the middle. */
-export const SHARED_PET_FROM = 0.58;
+export const SHARED_PET_FROM = 0.72;
 /** Her own model's feet, over the floor, when she is sat on it. */
 export const PLAYER_FEET_Y = BENCH.top - 0.26;
 /** The pet's side of the bench starts here; and its middle is no further back than this, so that she sees it beside her. */
