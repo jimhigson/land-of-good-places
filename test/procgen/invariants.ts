@@ -11340,21 +11340,20 @@ function drawnBoxGap(a: DrawnBox, b: DrawnBox): number {
 }
 
 /**
- * **Every platform's edge is shut by barriers, and the fence comes in to meet
- * them** (`train/barrier.ts`; Jim, 2 January 2027: *"barriers that open and
- * close to close the trip on the the train tracks"*): between the closed
- * stretches of the railway's fence, along each platform, no gap a child's body
- * fits through once the arms are down.
+ * **A barrier shuts every hole the railway's fence leaves over the rails**
+ * (`train/barrier.ts`; Jim, 2 January 2027): before and after each station,
+ * with the arm down, no gap a child's body fits through between the fence's
+ * two stubs.
  *
- * Measured on what was drawn: each arm from its instance's own matrix — its
- * pivot is the same up or down, and its length its geometry's — and the fence
- * from its rails. `check:rail-barriers` walks the real player at them.
+ * Measured on what was drawn: each arm from its instance's pivot, which is the
+ * same up or down, and its geometry's length; the stubs from the fence's
+ * rails. `check:rail-barriers` walks the real player at them.
  */
-const everyPlatformHasItsBarriers: Invariant = (facts) => {
+const everyHoleOverTheRailsHasItsBarrier: Invariant = (facts) => {
   const { train } = facts.world;
-  const arms = train.group.getObjectByName('station-barrier-arms');
+  const arms = train.group.getObjectByName('rail-barrier-arms');
   const fence = train.group.getObjectByName('rail-fence');
-  if (!(arms instanceof InstancedMesh) || !fence) return ['found no station barriers, or no railway fence, to measure'];
+  if (!(arms instanceof InstancedMesh) || !fence) return ['found no rail barriers, or no railway fence, to measure'];
   const complaints: string[] = [];
   const body = 2 * PLAYER_RADIUS;
   arms.geometry.computeBoundingBox();
@@ -11367,19 +11366,19 @@ const everyPlatformHasItsBarriers: Invariant = (facts) => {
   const railEnds = drawnInstanceBoxes(fence, (mesh) => mesh.geometry.type === 'BoxGeometry').flatMap(({ centre, axes, half }) =>
     [-1, 1].map((end) => centre.clone().addScaledVector(axes[2]!, end * half[2]!)));
   for (const station of train.stations) {
-    for (const platform of station.platforms) {
-      const where = `${platform.name}'s platform at (${platform.standX.toFixed(1)}, ${platform.standZ.toFixed(1)})`;
-      const mine = pivots.filter((p) => platform.covers(p.x, p.z));
-      if (mine.length !== 2) {
-        complaints.push(`${where} has ${mine.length} barrier arms, not two`);
+    for (const end of [-1, 1]) {
+      const at = train.route.pointAt(train.route.wrap(station.distance + end * STATION_GAP), new Vector3());
+      const where = `the line ${end < 0 ? 'into' : 'out of'} ${station.name} at (${at.x.toFixed(1)}, ${at.z.toFixed(1)})`;
+      const from = (p: Vector3): number => Math.hypot(p.x - at.x, p.z - at.z);
+      const mine = pivots.filter((p) => from(p) < 2);
+      const stubs = railEnds.filter((p) => from(p) < 1.6);
+      if (mine.length !== 1 || stubs.length !== 2) {
+        complaints.push(`${where} has ${mine.length} barrier arms and ${stubs.length} fence ends, not one and two`);
         continue;
       }
-      const middle = mine[0]!.distanceTo(mine[1]!) - 2 * long;
-      if (middle >= body) complaints.push(`${where}: its two arms leave ${middle.toFixed(2)} m between their tips, and a child is ${body.toFixed(2)} m across`);
-      for (const pivot of mine) {
-        const gap = Math.min(...railEnds.map((end) => Math.hypot(end.x - pivot.x, end.z - pivot.z)));
-        if (gap >= body) complaints.push(`${where}: the fence ends ${gap.toFixed(2)} m from the arm's pivot, and a child is ${body.toFixed(2)} m across`);
-      }
+      const reach = stubs.map((p) => Math.hypot(p.x - mine[0]!.x, p.z - mine[0]!.z)).sort((a, b) => a - b);
+      const gap = Math.max(reach[0]!, reach[1]! - long);
+      if (gap >= body / 2) complaints.push(`${where}: its arm leaves ${gap.toFixed(2)} m to the fence, and a child is ${body.toFixed(2)} m across`);
     }
   }
   return complaints;
@@ -17613,7 +17612,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['the boundary wall has a gate you can actually walk through', theGateIsAHoleInTheWall],
   ['the boundary wall closes onto the gate, with no way round the arch', theWallClosesOntoTheGate],
   ['the railway fence stands clear of the boundary wall\'s stone', theRailwayFenceStandsClearOfTheWall],
-  ['every platform\'s edge is shut by barriers', everyPlatformHasItsBarriers],
+  ['a barrier shuts every hole the railway\'s fence leaves over the rails', everyHoleOverTheRailsHasItsBarrier],
   ['nothing stands in the gate arch\'s clear span', nothingStandsInTheGateArchSpan],
   ['a child can walk in through the front gate', theWalkInFromTheGateIsWalkable],
   ['a tap on the fountain wades her in, and she can get out', aTapOnTheFountainWadesIn],

@@ -43,9 +43,9 @@ import { PLATFORM_LENGTH, PLATFORM_OFFSET } from './clearance';
  * ground under it, or a child walks into the side of it and stops. 0.34 leaves
  * room for a quarter-metre of hillside.
  */
-export const PLATFORM_HEIGHT = 0.34;
+const PLATFORM_HEIGHT = 0.34;
 
-export const PLATFORM_WIDTH = 2.6;
+const PLATFORM_WIDTH = 2.6;
 
 /**
  * How much of {@link PLATFORM_WIDTH} the painted edge stripe takes.

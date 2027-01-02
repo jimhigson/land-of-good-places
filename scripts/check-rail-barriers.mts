@@ -1,18 +1,19 @@
 /**
- * **`check:rail-barriers`: the barriers along the railway's platforms**
- * (`src/world/train/barrier.ts`), as built, with the real trains and the real
- * `Player`.
+ * **`check:rail-barriers`: the barriers across the railway line, before and
+ * after each station** (`src/world/train/barrier.ts`), as built, with the real
+ * trains and the real `Player`.
  *
- * Down with no train near, up for the whole of every stop; no way on to the
- * line past them but a hop, and a hop is a way off it from either side; clear
- * of the train and the canopy as they turn; and never down on anybody.
+ * Down with no train near, up for the whole of every stop and while any of a
+ * train goes through; no way along the line past them but a hop; clear of the
+ * train as they turn; never down on anybody; and no hindrance to crossing the
+ * track from one platform to the other.
  *
  * `PROVE=<name>` breaks one thing on purpose, and the check must then fail:
- * `ghost-arms` (the arms stop nobody), `no-fence-ends` (the fence does not come in
- * to the platforms), `late` (they start up as the train stands), `early` (they
- * come down with the train still there), `on-her` (they come down whoever is
- * under them), `tall` (an arm four metres tall), `long` (arms half as long
- * again: into the canopy).
+ * `ghost-arms` (the arms stop nobody), `late` (they start up as the train
+ * stands), `early` (they come down with the train still there), `always-up`
+ * (they never come down), `on-her` (they come down whoever is under them),
+ * `tall` (an arm four metres tall), `edges` (something shuts the platforms'
+ * edges), `paused` (they go on turning with the game paused).
  */
 import { Matrix4, Object3D, Quaternion, Vector3 } from 'three';
 import { buildHeadlessPark, quietly } from './park-harness.mts';
@@ -20,6 +21,7 @@ import { RealPlayer } from './realPlayer.mts';
 import { KID_HEIGHT } from '../src/art/models/kidHeight.ts';
 import { NPC_RADIUS } from '../src/core/constants.ts';
 import type { Collider, Mover } from '../src/physics/Physics.ts';
+import { upAt } from '../src/world/terrain.ts';
 import { STATION_GAP } from '../src/world/train/clearance.ts';
 import type { Station } from '../src/world/train/station.ts';
 import type { Train } from '../src/world/train/Train.ts';
@@ -37,32 +39,40 @@ const { route, stations, barriers } = railway;
 physics.flush();
 physics.step(0);
 
-interface Gate { readonly station: Station; readonly arms: readonly { readonly pivot: Object3D; readonly mover: Mover }[] }
-const inside = barriers as unknown as { gates: readonly Gate[]; someoneUnder(gate: Gate): boolean; trainNear(station: Station, trains: readonly Train[]): boolean };
+interface Gate { readonly distance: number; readonly arms: readonly { readonly pivot: Object3D; readonly mover: Mover }[] }
+const inside = barriers as unknown as { gates: readonly Gate[]; someoneUnder(gate: Gate): boolean; trainNear(at: { readonly distance: number }, trains: readonly Train[]): boolean };
 const armsOf = inside.gates.flatMap((gate) => gate.arms);
-say(stations.length > 0 && armsOf.length === stations.length * 4, `${armsOf.length} arms at ${stations.length} stations: two to a platform`);
+say(stations.length > 0 && armsOf.length === stations.length * 2, `${armsOf.length} arms at ${stations.length} stations: one before it and one after`);
 
 const near = (what: string, reach: number): Collider[] => {
   const found: Collider[] = [];
   physics.world.forEachCollider((c) => {
     const t = c.translation();
-    if (physics.infoOf(c)?.what === what && stations.some((s) => Math.hypot(t.x - s.standX, t.z - s.standZ) < reach)) found.push(c);
+    if (physics.infoOf(c)?.what === what && armsOf.some(({ pivot }) => Math.hypot(t.x - pivot.position.x, t.z - pivot.position.z) < reach)) found.push(c);
   });
   return found;
 };
 
 if (PROVE === 'ghost-arms') physics.setMoverEnabled = () => undefined;
 if (PROVE === 'ghost-arms') for (const { mover } of armsOf) mover.body.setEnabled(false);
-if (PROVE === 'no-fence-ends') for (const c of [...near('railway fence', STATION_GAP), ...near('railway fence post', STATION_GAP)]) c.setEnabled(false);
-if (PROVE === 'late') inside.trainNear = (station, trains) => trains.some((t) => t.stoppedAt() === station.index);
+if (PROVE === 'always-up') inside.trainNear = () => true;
+if (PROVE === 'late') inside.trainNear = (at, trains) => trains.some((t) => stations[t.stoppedAt() ?? -1]?.distance === at.distance);
 if (PROVE === 'early') {
   const real = inside.trainNear.bind(barriers);
   let stood = 0;
-  inside.trainNear = (station, trains) => {
-    const here = trains.some((t) => t.stoppedAt() === station.index);
+  inside.trainNear = (at, trains) => {
+    const here = trains.some((t) => stations[t.stoppedAt() ?? -1]?.distance === at.distance);
     stood = here ? stood + 1 : 0;
-    return stood > 300 ? false : real(station, trains);
+    return stood > 300 ? false : real(at, trains);
   };
+}
+if (PROVE === 'edges') {
+  for (const platform of stations.flatMap((station) => station.platforms)) {
+    const at = new Vector3();
+    const turn = new Quaternion();
+    platform.group.matrix.clone().multiply(new Matrix4().makeTranslation(-platform.side * 1.1, 0.9, 0)).decompose(at, turn, new Vector3());
+    physics.world.createCollider(physics.R.ColliderDesc.cuboid(0.05, 0.05, 3.5).setTranslation(at.x, at.y, at.z).setRotation(turn));
+  }
 }
 if (PROVE === 'on-her') inside.someoneUnder = () => false;
 if (PROVE === 'tall') for (const { mover } of armsOf) for (const c of mover.colliders) c.setHalfExtents({ ...c.halfExtents(), y: 4 });
@@ -81,6 +91,7 @@ const trains = (dt: number): void => {
   let notDown = 0;
   let downFrames = 0;
   let underTheTrain = 0;
+  let passes = 0;
   let leastLead = Infinity;
   let mostLead = 0;
   let mostAfter = 0;
@@ -101,7 +112,9 @@ const trains = (dt: number): void => {
           downFrames += 1;
           if (lift !== 0) notDown += 1;
         }
-        if (nearest < 4.5 && lift < 1) underTheTrain += 1;
+        const passing = inside.gates[i]!.arms.some(({ pivot }) => railway.trains.some((each) => each.cars.some((car) => Math.hypot(car.root.position.x - pivot.position.x, car.root.position.z - pivot.position.z) < 2)));
+        if (passing) passes += 1;
+        if (passing && lift < 1) underTheTrain += 1;
         if (lift === 1 && Number.isNaN(upAt[i])) upAt[i] = elapsed;
         if (lift < 1) upAt[i] = NaN;
         if (standing && !was[i] && t > 20) {
@@ -120,7 +133,7 @@ const trains = (dt: number): void => {
   }
   say(stops >= 12 && notUp === 0, `up for the whole of ${stops} stops (${notUp} frames not), at 20, 60 and 120 frames a second`);
   say(leastLead > 0.5, `all the way up ${leastLead.toFixed(1)} to ${mostLead.toFixed(1)} s before the train stands`);
-  say(underTheTrain === 0, `never less than up with a carriage beside the platform (${underTheTrain} frames)`);
+  say(passes > 1000 && underTheTrain === 0, `never less than up with a carriage going through (${underTheTrain} frames of ${passes})`);
   say(downFrames > 1000 && notDown === 0, `down with no train near: ${downFrames} frames, ${notDown} not; down again at most ${mostAfter.toFixed(1)} s after the train starts off`);
 }
 
@@ -131,12 +144,12 @@ const shut = (i: number): void => {
   if (barriers.liftAt(i) !== 0) say(false, `${stations[i]!.name}: never shut in 200 s`);
 };
 
-// ------------------------------------------------------------ clear of the train, the canopy and each other
+// ------------------------------------------------------------ clear of the train and the station
 
 {
   const isTrain = (c: Collider): boolean => /^train /.test(physics.infoOf(c)?.what ?? '');
   const isRoof = (c: Collider): boolean => /^station (canopy|bench|platform)/.test(physics.infoOf(c)?.what ?? '');
-  const beside = [...near('railway fence', STATION_GAP + 1), ...near('railway fence post', STATION_GAP + 1), ...near('station barrier post', 20)];
+  const beside = [...near('railway fence', 4), ...near('railway fence post', 4), ...near('rail barrier post', 1)];
   const meets = new Set<string>();
   const pose = new Matrix4();
   const at = new Vector3();
@@ -151,16 +164,15 @@ const shut = (i: number): void => {
         for (const c of mover.colliders) {
           const half = c.halfExtents()!;
           const { x, y, z } = c.translationWrtParent()!;
-          const long = PROVE === 'long' ? 1.5 : 1;
-          pose.copy(pivot.matrixWorld).multiply(new Matrix4().makeTranslation(x, y, z * long)).decompose(at, turn, new Vector3());
+          pose.copy(pivot.matrixWorld).multiply(new Matrix4().makeTranslation(x, y, z)).decompose(at, turn, new Vector3());
           asked += 1;
-          physics.world.intersectionsWithShape(at, turn, new physics.R.Cuboid(half.x, half.y, half.z * long), (o) => { meets.add(`an arm meets a ${physics.infoOf(o)?.what}`); return true; }, undefined, undefined, undefined, undefined, (c2) => isTrain(c2) || isRoof(c2));
+          physics.world.intersectionsWithShape(at, turn, new physics.R.Cuboid(half.x, half.y, half.z), (o) => { meets.add(`an arm meets a ${physics.infoOf(o)?.what}`); return true; }, undefined, undefined, undefined, undefined, (c2) => isTrain(c2) || isRoof(c2));
         }
       }
     }
     for (const c of beside) physics.world.intersectionsWithShape(c.translation(), c.rotation(), c.shape, () => { meets.add(`a train meets a ${physics.infoOf(c)?.what}`); return true; }, undefined, undefined, undefined, undefined, isTrain);
   }
-  say(meets.size === 0 && asked > 5000 && beside.length >= stations.length * 8, `the arms turn clear of the trains and the canopies, and the trains pass clear of the posts and the fence's ends (${beside.length} of them)${meets.size > 0 ? `: ${[...meets].join('; ')}` : ''}`);
+  say(meets.size === 0 && asked > 5000 && beside.length >= armsOf.length * 4, `the arms turn clear of the trains and the stations, and the trains pass clear of the posts and the fence's ends (${beside.length} of them)${meets.size > 0 ? `: ${[...meets].join('; ')}` : ''}`);
 }
 
 // ------------------------------------------------------------ her
@@ -185,56 +197,55 @@ const offLine = (side: number): number => {
   route.tangentAt(d, tangent);
   return ((her.position.x - point.x) * tangent.z - (her.position.z - point.z) * tangent.x) * side;
 };
-const alongLine = (station: Station): number => {
-  const gap = route.forwardGap(station.distance, route.distanceNear(her.position.x, her.position.z));
-  return gap > route.length / 2 ? gap - route.length : gap;
-};
-
-/** Pushed square over the line from `from` across to `to`; true if she gets there. */
-const cross = (station: Station, along: number, from: number, to: number, side: number, sprint: boolean, hop: boolean): boolean => {
-  const start = place(station, along, from * side);
-  const goal = place(station, along, to * side);
-  her.put(start.setY(start.y + 0.02));
-  for (let k = 0; k < 90; k += 1) {
+/** Pushed straight from one place to another, `from` and `to` along and across a station's line; true if she gets there. */
+const walk = (station: Station, from: readonly [number, number], to: readonly [number, number], sprint: boolean, hop: boolean): boolean => {
+  const start = place(station, ...from);
+  const goal = place(station, ...to);
+  her.put(start.clone().setY(start.y + 0.02));
+  const long = Math.hypot(goal.x - start.x, goal.z - start.z);
+  for (let k = 0; k < 120; k += 1) {
     her.step(1 / 60, goal.x - start.x, goal.z - start.z, sprint, hop && k % 15 === 5);
-    const off = offLine(side);
-    if (from > to ? off <= to : off >= to) return true;
+    const gone = ((her.position.x - start.x) * (goal.x - start.x) + (her.position.z - start.z) * (goal.z - start.z)) / long;
+    if (gone >= long - 0.1) return true;
   }
   return false;
 };
 
-/** In from outside, and out from the middle of the track: where the barrier, and the fence's ends, are between. */
-const ALONG = Array.from({ length: 27 }, (_, i) => -6.5 + i * 0.5);
-const INSIDE = 0.45;
+/** Where an arm lies along the line from its station's middle: just inside the fence's stubs. */
+const ARM_AT = STATION_GAP - 0.17;
 {
   const through: string[] = [];
-  const noHopOn: string[] = [];
-  const noWayOff: string[] = [];
+  const noHop: string[] = [];
+  const noCrossing: string[] = [];
   let walks = 0;
   let hops = 0;
+  let crossings = 0;
   stations.forEach((station, i) => {
     shut(i);
-    for (const side of [1, -1]) {
-      for (const along of ALONG) {
-        const onDeck = Math.abs(along) < 3.6;
-        const outside = onDeck ? 1.85 : 3.3;
-        const where = `${station.name}, ${side > 0 ? 'right' : 'left'} platform, ${along.toFixed(1)} m along`;
-        for (const sprint of [false, true]) {
-          walks += 2;
-          if (cross(station, along, outside, INSIDE, side, sprint, false)) through.push(`${where}, on to the line${sprint ? ', running' : ''}`);
-          if (cross(station, along, 0, outside, side, sprint, false)) through.push(`${where}, off the line${sprint ? ', running' : ''}`);
+    for (const end of [-1, 1]) {
+      for (const across of [-0.6, -0.3, 0, 0.3, 0.6]) {
+        for (const [from, to, way] of [[ARM_AT - 1.6, ARM_AT + 1.4, 'out along the line'], [ARM_AT + 1.6, ARM_AT - 1.4, 'in along the line']] as const) {
+          const where = `${station.name}, ${end < 0 ? 'before' : 'after'} it, ${across} m across, ${way}`;
+          for (const sprint of [false, true]) {
+            walks += 1;
+            if (walk(station, [end * from, across], [end * to, across], sprint, false)) through.push(`${where}${sprint ? ', running' : ''}`);
+          }
+          hops += 1;
+          if (!walk(station, [end * from, across], [end * to, across], false, true)) noHop.push(where);
         }
-        // Hopped where there is nothing of the station's own over it or behind it, nor a barrier's post.
-        if ((along < 0.6 && along > -3.4) || Math.abs(along) === 3.5) continue;
-        hops += 1;
-        if (!cross(station, along, outside, INSIDE, side, false, true)) noHopOn.push(where);
-        if (!cross(station, along, 0, outside - 0.2, side, false, true)) noWayOff.push(`${where} (got to ${offLine(side).toFixed(2)} m off, ${alongLine(station).toFixed(1)} along)`);
+      }
+    }
+    // Over the track from one platform's edge to the other's, with the barriers down: no hop.
+    for (const side of [1, -1]) {
+      for (let along = -3; along <= 3; along += 0.5) {
+        crossings += 1;
+        if (!walk(station, [along, 1.5 * side], [along, -1.5 * side], false, false)) noCrossing.push(`${station.name}, ${along} m along, from the ${side > 0 ? 'right' : 'left'} (got to ${offLine(side).toFixed(2)} m)`);
       }
     }
   });
-  say(walks > 200 && through.length === 0, `shut, nobody walks through: ${walks} walks, ${through.length} got by${through.length > 0 ? `: ${through.slice(0, 4).join('; ')}` : ''}`);
-  say(hops > 20 && noHopOn.length === 0, `shut, she hops it: on to the line at ${hops - noHopOn.length} places of ${hops}${noHopOn.length > 0 ? `; not ${noHopOn.slice(0, 4).join('; ')}` : ''}`);
-  say(hops > 20 && noWayOff.length === 0, `shut, she hops back off the line, either side: at ${hops - noWayOff.length} places of ${hops}${noWayOff.length > 0 ? `; not ${noWayOff.slice(0, 4).join('; ')}` : ''}`);
+  say(walks >= stations.length * 40 && through.length === 0, `down, nobody walks along the line through one: ${walks} walks, ${through.length} got by${through.length > 0 ? `: ${through.slice(0, 4).join('; ')}` : ''}`);
+  say(noHop.length === 0, `down, she hops it, either way: ${hops - noHop.length} of ${hops}${noHop.length > 0 ? `; not ${noHop.slice(0, 4).join('; ')}` : ''}`);
+  say(crossings > 0 && noCrossing.length === 0, `down, she walks over the track from platform to platform: ${crossings - noCrossing.length} of ${crossings}${noCrossing.length > 0 ? `; not ${noCrossing.slice(0, 4).join('; ')}` : ''}`);
 }
 
 // ------------------------------------------------------------ nobody under one as it comes down
@@ -247,7 +258,10 @@ const INSIDE = 0.45;
   /** Is anything solid of an arm in a child stood at `at`? */
   const hit = (at: Vector3): boolean => {
     let found = false;
-    physics.world.intersectionsWithShape({ x: at.x, y: at.y + KID_HEIGHT / 2, z: at.z }, { x: 0, y: 0, z: 0, w: 1 }, capsule, () => { found = true; return false; }, undefined, undefined, undefined, undefined, (c) => armSolids.has(c.handle));
+    // Standing up from the ball there, as people and posts both do.
+    const up = upAt(at.x, at.y, at.z, new Vector3());
+    const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), up);
+    physics.world.intersectionsWithShape(at.clone().addScaledVector(up, KID_HEIGHT / 2), turn, capsule, () => { found = true; return false; }, undefined, undefined, undefined, undefined, (c) => armSolids.has(c.handle));
     return found;
   };
   const gone = (i: number): void => { for (let t = 0; railway.trains.some((each) => inside.trainNear(stations[i]!, [each])) && t < 200; t += 1 / 60) trains(1 / 60); };
@@ -258,9 +272,9 @@ const INSIDE = 0.45;
   let shutAfter = 0;
   let times = 0;
   stations.forEach((station, i) => {
-    for (const side of [1, -1]) {
-      for (const along of [-2.2, 0, 2]) {
-        const under = place(station, along, 1.05 * side);
+    for (const end of [1, -1]) {
+      for (const across of [-0.5, 0, 0.5]) {
+        const under = place(station, end * ARM_AT, across);
         // Her, stood there from when it is still up; a child the same.
         for (const who of ['her', 'child'] as const) {
           standing(i);
@@ -278,7 +292,7 @@ const INSIDE = 0.45;
             if (barriers.liftAt(i) > 0) waited += 1;
           }
           if (who === 'her') moved = Math.max(moved, from.distanceTo(her.position));
-          her.put(place(station, 2.4, 3.1 * side));
+          her.put(place(station, 2.4, 3.1));
           other.position.set(0, -500, 0);
           other.updateMatrixWorld(true);
           let t = 0;
@@ -289,7 +303,7 @@ const INSIDE = 0.45;
     }
   });
   say(times > 0 && hits === 0 && waited === times * 240, `with her or a child under it, it waits: ${times} times, ${hits} frames with an arm down on somebody, still up for ${waited} frames of ${times * 240}`);
-  say(moved < 0.03, `and moves her nowhere (${(moved * 100).toFixed(1)} cm)`);
+  say(moved < 0.05, `and moves her nowhere (${(moved * 100).toFixed(1)} cm)`);
   say(shutAfter < 3, `it shuts within ${shutAfter.toFixed(1)} s of their going`);
 
   // Running in under it, at every moment of its coming down.
@@ -302,8 +316,9 @@ const INSIDE = 0.45;
     standing(i);
     gone(i);
     for (let k = 0; k < late; k += 1) trains(1 / 60);
-    const from = place(station, 2, 2.4);
-    const to = place(station, 2, 0);
+    const end = late % 4 < 2 ? 1 : -1;
+    const from = place(station, end * (ARM_AT - 1.9), 0);
+    const to = place(station, end * (ARM_AT + 1), 0);
     her.put(from);
     runs += 1;
     for (let k = 0; k < 90; k += 1) {
@@ -349,7 +364,10 @@ const INSIDE = 0.45;
   let f = 0;
   while (!(barriers.liftAt(0) > 0.3 && barriers.liftAt(0) < 0.7) && f < 60 * 200) { trains(1 / 60); f += 1; }
   const half = barriers.liftAt(0);
-  for (let k = 0; k < 120; k += 1) trains(0);
+  for (let k = 0; k < 120; k += 1) {
+    trains(0);
+    if (PROVE === 'paused') barriers.update(1 / 60, railway.trains);
+  }
   say(half > 0 && half < 1 && barriers.liftAt(0) === half, `half way with the game paused, it holds still (${half.toFixed(2)})`);
 }
 

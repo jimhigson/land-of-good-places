@@ -10,7 +10,7 @@ import {
 import type { TrainRoute } from './route';
 import { TRACK_CLEARANCE } from './route';
 import type { Bridge } from './bridges';
-import { BETWEEN_PLATFORMS, FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
+import { BETWEEN_PLATFORMS, CAP_OPEN, FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
 import { COPLANAR_SEAM_BAND, PLAYER_RADIUS } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { PALETTE } from '../../core/palette';
@@ -32,7 +32,7 @@ import { noteAnswer, readAnswer } from '../prebuilt/answers';
  * back out (Jim, 19 Oct 2026: *"jumping onto the train tracks sounds ok so
  * long as the train stops if there's someone on the tracks"*); the train
  * stops for her (`ParkTrain`'s `wayAhead`). A gap along every platform, for
- * boarding, which the platform's barriers shut (`barrier.ts`); no gap anywhere else — not even at a crossing, since issue #116
+ * boarding; no gap anywhere else — not even at a crossing, since issue #116
  * (Decision 8) a path crosses on a bridge, and the fence runs on underneath
  * it.
  *
@@ -56,8 +56,6 @@ const RAIL_DEPTH = 0.1;
 /** A rail's drawn width, and a post's drawn top radius: what of each she could put a foot on — not enough. */
 const RAIL_WIDTH = 0.09;
 const POST_TOP_RADIUS = 0.09;
-/** Where the post between a platform's barrier and the closed stretch beyond stands, as a share of the way out. */
-const MIDDLE_POST = 0.65;
 /** Where her middle is, to the side of a rail she has walked up to, metres. */
 const BODY_BESIDE = PLAYER_RADIUS + RAIL_WIDTH / 2;
 // Re-exported so existing importers keep one obvious home for it; the value
@@ -66,8 +64,6 @@ export { STATION_GAP } from './clearance';
 
 interface StationSpan {
   readonly distance: number;
-  /** Each platform: its side of the track, and its two barrier posts' feet on its deck, the near one to the train first (`barrierLine`). */
-  readonly platforms: readonly { readonly side: 1 | -1; readonly posts: readonly [Post, Post] }[];
 }
 
 /** A fence post's foot: where it stands, and the ground under it. */
@@ -500,30 +496,29 @@ export function buildRailFence(
     const deckY = deckSpanForSegment(a, b, half);
     closeTheRoute(physics, a, b, half, deckY === null ? null : deckY - FENCE_SEAM_MARGIN, 'railway corridor (not drawn)');
   };
-  const railBetween = (a: Post, b: Post): Rail => ({
-    x: (a.x + b.x) / 2,
-    z: (a.z + b.z) / 2,
-    y: (a.y + b.y) / 2 + groundOver(a, b) + RAIL_CENTRE,
-    yaw: Math.atan2(b.x - a.x, b.z - a.z),
-    length: Math.hypot(b.x - a.x, b.z - a.z),
-    rise: b.y - a.y, // flat-ok: the y of the vector from foot to foot, for the rail's slope in the world: not a height
-    from: a,
-    to: b,
-  });
   const link = (a: Post, b: Post) => {
-    rails.push(railBetween(a, b));
+    rails.push({
+      x: (a.x + b.x) / 2,
+      z: (a.z + b.z) / 2,
+      y: (a.y + b.y) / 2 + groundOver(a, b) + RAIL_CENTRE,
+      yaw: Math.atan2(b.x - a.x, b.z - a.z),
+      length: Math.hypot(b.x - a.x, b.z - a.z),
+      rise: b.y - a.y, // flat-ok: the y of the vector from foot to foot, for the rail's slope in the world: not a height
+      from: a,
+      to: b,
+    });
   };
   /**
    * A box end cap crosses the track, and the train drives through it four
    * times a lap — so the *visible* rail is two short stubs flanking the rails
-   * with the middle left open, and each stub is solid as it is drawn. The
-   * middle is open to her, as it looks (and so is a way off the line, along
-   * the track to the platform): only the router's closure spans it.
+   * with the middle left open, and each stub is solid as it is drawn. A
+   * barrier shuts the middle while no train is near (`barrier.ts`), which she
+   * hops like the fence; the router's closure spans it always.
    */
   const cap = (a: Post, b: Post) => {
     linkClosure(a, b, FENCE_HALF_THICKNESS);
     const span = Math.hypot(b.x - a.x, b.z - a.z);
-    const stub = Math.max(0, span / 2 - 1.1) / span; // fraction of the way in
+    const stub = Math.max(0, span / 2 - CAP_OPEN) / span; // fraction of the way in
     for (const [from, to] of [
       [a, groundAt(a.x + (b.x - a.x) * stub, a.z + (b.z - a.z) * stub)],
       [b, groundAt(b.x + (a.x - b.x) * stub, b.z + (a.z - b.z) * stub)],
@@ -614,41 +609,15 @@ export function buildRailFence(
   };
   for (const station of stations) stationRun(station);
 
-  // --- 4. from each end of the closed stretches in to the platform there ----
-  // On to the barrier's own post, so that the barrier is the only way through
-  // and there is no walking round its ends on to the line.
-  const closing: { readonly posts: Post[]; readonly rails: Rail[] } = { posts: [], rails: [] };
-  for (const station of stations) {
-    for (const { side, posts: barrierPosts } of station.platforms) {
-      barrierPosts.forEach((to, end) => {
-        const at = beside(route.wrap(station.distance + (end === 0 ? -STATION_GAP : STATION_GAP)), side * FENCE_OFFSET);
-        const from = posts.find((post) => Math.hypot(post.x - at.x, post.z - at.z) < 0.05) ?? at;
-        if (from === at) closing.posts.push(at);
-        // A post between, by the line itself, which may bend there: nearer the
-        // closed stretch's end, out of her step from the platform's deck.
-        const near = route.distanceNear(to.x, to.z);
-        route.pointAt(near, point);
-        const off = Math.hypot(to.x - point.x, to.z - point.z);
-        const run = end === 0 ? -route.forwardGap(route.wrap(station.distance - STATION_GAP), near) : route.forwardGap(near, route.wrap(station.distance + STATION_GAP));
-        const middle = beside(route.wrap(near + run * MIDDLE_POST), side * (off + (FENCE_OFFSET - off) * MIDDLE_POST));
-        closing.posts.push(middle);
-        closing.rails.push(railBetween(from, middle), railBetween(middle, to));
-      });
-    }
-  }
-
   const postGeometry = new CylinderGeometry(POST_TOP_RADIUS, POST_RADIUS, POST_LENGTH, 6);
   const railGeometry = new BoxGeometry(RAIL_WIDTH, RAIL_DEPTH, 1);
   const clear = clearOfTheMasonry(physics, posts, rails, postGeometry, railGeometry);
-  // The runs in to the platforms go away from the wall, where a platform already stands clear of it: never asked.
-  const standing = [...clear.posts, ...closing.posts];
-  const hung = [...clear.rails, ...closing.rails.map((rail): RailPiece => ({ rail, from: 0, to: rail.length }))];
   group.userData['clearOfTheMasonry'] = clear.tally;
 
   const postMaterial = toonMaterial(PALETTE.stonePink);
   const railMaterial = toonMaterial(PALETTE.stonePinkLight);
-  const postMesh = new InstancedMesh(postGeometry, postMaterial, standing.length);
-  const railMesh = new InstancedMesh(railGeometry, railMaterial, hung.length);
+  const postMesh = new InstancedMesh(postGeometry, postMaterial, clear.posts.length);
+  const railMesh = new InstancedMesh(railGeometry, railMaterial, clear.rails.length);
   postMesh.castShadow = false;
   railMesh.castShadow = false;
 
@@ -656,13 +625,13 @@ export function buildRailFence(
   const rotation = new Quaternion();
   const one = new Vector3(1, 1, 1);
   const position = new Vector3();
-  standing.forEach((post, index) => {
+  clear.posts.forEach((post, index) => {
     postPose(post, position, rotation);
     matrix.compose(position, rotation, one);
     postMesh.setMatrixAt(index, matrix);
   });
   const stretch = new Vector3();
-  hung.forEach((piece, index) => {
+  clear.rails.forEach((piece, index) => {
     railPose(piece.rail, (piece.from + piece.to) / 2, position, rotation);
     stretch.set(1, 1, piece.to - piece.from);
     matrix.compose(position, rotation, stretch);

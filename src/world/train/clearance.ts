@@ -348,3 +348,6 @@ export const CROSSING_STATION_CLEARANCE = STATION_GAP + SITE_HALF_WIDTH + 2.0;
  * to *place* a station this close to the loop's chosen crossing.
  */
 export const CROSSING_STATION_STRUCTURE_CLEARANCE = 8;
+
+/** Half the hole the fence leaves over the rails where it turns in across the line, metres from their middle: the train goes through it, and a barrier shuts it. */
+export const CAP_OPEN = 1.1;
