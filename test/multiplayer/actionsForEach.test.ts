@@ -202,6 +202,7 @@ describe('worked example (b): the train stops for every child', () => {
       // Where she stands, as the train asks it (`Player.feetSurfaceAt`).
       player.feetSurfaceAt(stands);
       for (const body of world.train.lookout()) {
+        // flat-ok: the distance between two points in space, one term of three.
         if (Math.hypot(body.x - stands.x, body.y - stands.y, body.z - stands.z) < 1e-6) return true;
       }
       return false;
