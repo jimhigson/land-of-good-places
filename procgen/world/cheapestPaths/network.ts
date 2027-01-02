@@ -6,8 +6,8 @@
  * against a lower bound that no choice of these stretches can beat.
  */
 import { PLAZA } from '../../../src/world/paths';
-import { far, lengthOf, type Place, type Spot } from './lines';
-import { GRASS, LOOSE_COSTS, NO_BRIDGE, RIM, SPEED, layingCosts, onRing, ringPoints, roundRing, slant, walkCosts, type Costing, type Costs, type Net } from './cost';
+import { far, lengthOf, type Place, type Spot, journeys, wantsPath } from './lines';
+import { GRASS, LOOSE_COSTS, NO_BRIDGE, RIM, SPEED, layingCosts, meets, onRing, ringPoints, roundRing, slant, walkCosts, type Costing, type Costs, type Net } from './cost';
 
 /** Lines of the grid of doors nearer than this are one; a door keeps its own way on to it. */
 const ONE_LINE = 3;
@@ -30,6 +30,11 @@ export interface Graph {
   readonly long: Float64Array;
   readonly lay: Float64Array;
   readonly lines: readonly (readonly Spot[])[];
+  /** How many journeys are made from each place to each other, and the places a path must come to. */
+  readonly journeys: Float64Array;
+  readonly wantPaths: readonly number[];
+  /** The junctions on the two circles round the fountain. */
+  readonly byFountain: readonly number[];
   /** What is always there: paving round the fountain, and grass cut across. */
   readonly always: readonly { readonly a: number; readonly b: number; readonly cost: number }[];
   /** Grass from each place to each junction and place, in metres of paving; Infinity if far. */
@@ -274,7 +279,7 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   });
   const mayEnd = kept.map((_, i) => i < P || isRim[i]!);
   for (const k of ringKnots) mayEnd[to.get(k)!] = true;
-  const laidOut = { bridges, mayEnd, spots: kept, places: P, a, b, long: Float64Array.from(edges, (e) => lengthOf(e.line)), lay: Float64Array.from(edges, (e) => paid(e.line)), lines: edges.map((e) => e.line), always, lawn, wedges };
+  const laidOut = { journeys: Float64Array.from(costing.places.flatMap((p) => costing.places.map((q) => journeys(p, q)))), byFountain: kept.flatMap((p, k) => (meets(p, 1) ? [k] : [])), wantPaths: costing.places.flatMap((p, k) => (wantsPath(p) ? [k] : [])), bridges, mayEnd, spots: kept, places: P, a, b, long: Float64Array.from(edges, (e) => lengthOf(e.line)), lay: Float64Array.from(edges, (e) => paid(e.line)), lines: edges.map((e) => e.line), always, lawn, wedges };
   const lone = costing.places.filter((_, i) => at2[i]!.length === 0);
   const reach = new Set([0]);
   const inPlazaRing = new Map<number, number[]>();
@@ -342,6 +347,10 @@ export class Scorer {
   private readonly heapAt: Int32Array;
   private lay = 0;
   wedges = 0;
+  junctions = 0;
+  private readonly arms: Int16Array;
+  private readonly seen: Uint8Array;
+  private readonly todo: Int32Array;
   scores = 0;
   constructor(graph: Graph, costs: Costs) {
     this.graph = graph;
@@ -350,6 +359,9 @@ export class Scorer {
     this.E = graph.a.length;
     this.N = graph.spots.length;
     this.P = graph.places;
+    this.arms = new Int16Array(this.N);
+    this.seen = new Uint8Array(this.N);
+    this.todo = new Int32Array(this.N);
     this.paved = new Uint8Array(this.E);
     const arcs: [number, number, number][][] = graph.spots.map(() => []);
     for (let e = 0; e < this.E; e += 1) { arcs[graph.a[e]!]!.push([graph.b[e]!, e, graph.long[e]!]); arcs[graph.b[e]!]!.push([graph.a[e]!, e, graph.long[e]!]); }
@@ -443,17 +455,36 @@ export class Scorer {
       let best = d[t]!;
       const near = this.lawnNear[t]!;
       for (let n = 0; n < near.length; n += 1) { const i = near[n]!; const c = d[i]! + lawn[t * N + i]!; if (c < best) best = c; }
-      sum += walkCosts(best, this.costs);
+      sum += this.graph.journeys[s * P + t]! * walkCosts(best, this.costs);
     }
     this.sum[s] = sum;
   }
   private all(): void { for (let s = 0; s < this.P; s += 1) this.search(s); }
   /** Seconds in all: laying and walking. */
-  get total(): number { let w = 0; for (let s = 0; s < this.P; s += 1) w += this.sum[s]!; return this.pathCost * this.lay + w / SPEED; }
+  get total(): number { let w = 0; for (let s = 0; s < this.P; s += 1) w += this.sum[s]!; return this.pathCost * this.lay + w / SPEED + this.junctions * this.costs.junction; }
+  /** One path more, or one less, at each end of a stretch. */
+  private turn(e: number, more: 1 | -1): void {
+    for (const k of [this.graph.a[e]!, this.graph.b[e]!]) {
+      const at = this.graph.spots[k]!;
+      const was = meets(at, this.arms[k]!);
+      this.arms[k]! += more;
+      this.junctions += Number(meets(at, this.arms[k]!)) - Number(was);
+    }
+  }
   get rank(): number { return this.total + this.wedges * WEDGE_COSTS + this.loose * LOOSE_COSTS; }
   /** Ends of bridges that no paving joins to anywhere, but over the bridge itself. */
   get loose(): number {
     let n = 0;
+    // From the fountain's circles, along the paving: a place not come to is cut off.
+    const { seen, todo } = this;
+    seen.fill(0);
+    let size = 0;
+    for (const k of this.graph.byFountain) { seen[k] = 1; todo[size] = k; size += 1; }
+    while (size > 0) {
+      const k = todo[(size -= 1)]!;
+      for (let i = this.first[k]!; i < this.first[k + 1]!; i += 1) { const e = this.arcEdge[i]!; const m = this.arcTo[i]!; if (e >= 0 && this.paved[e] && !seen[m]) { seen[m] = 1; todo[size] = m; size += 1; } }
+    }
+    for (const k of this.graph.wantPaths) if (!seen[k]) n += 1;
     for (const e of this.graph.bridges) n += this.paved[e] ? [this.graph.a[e]!, this.graph.b[e]!].filter((end) => !this.joined(end, e)).length : NO_BRIDGE;
     return n;
   }
@@ -469,7 +500,9 @@ export class Scorer {
   set(paved: ArrayLike<number>): void {
     this.lay = 0;
     this.wedges = 0;
-    for (let e = 0; e < this.E; e += 1) { this.paved[e] = paved[e]! ? 1 : 0; if (paved[e]) this.lay += this.graph.lay[e]!; }
+    this.junctions = 0;
+    this.arms.fill(0);
+    for (let e = 0; e < this.E; e += 1) { this.paved[e] = paved[e]! ? 1 : 0; if (paved[e]) { this.lay += this.graph.lay[e]!; this.turn(e, 1); } }
     for (let e = 0; e < this.E; e += 1) if (this.paved[e]) for (const f of this.graph.wedges[e]!) if (f < e && this.paved[f]) this.wedges += 1;
     this.all();
   }
@@ -500,6 +533,7 @@ export class Scorer {
       this.lay += on ? graph.lay[e]! : -graph.lay[e]!;
       for (const f of graph.wedges[e]!) if (paved[f]) this.wedges += on ? 1 : -1;
       paved[e] = on;
+      this.turn(e, on ? 1 : -1);
     }
     for (const s of hit) {
       this.saved.push({ s, d: dist.slice(s * N, (s + 1) * N), back: this.back.slice(s * N, (s + 1) * N), sum: this.sum[s]! });
@@ -508,7 +542,7 @@ export class Scorer {
   }
   undo(): void {
     for (const { s, d, back, sum } of this.saved) { this.dist.set(d, s * this.N); this.back.set(back, s * this.N); this.sum[s] = sum; }
-    for (const e of this.flipped) this.paved[e] = this.paved[e] ? 0 : 1;
+    for (const e of this.flipped) { this.paved[e] = this.paved[e] ? 0 : 1; this.turn(e, this.paved[e] ? 1 : -1); }
     this.lay = this.savedLay;
     this.wedges = this.savedWedges;
   }

@@ -402,7 +402,8 @@ const ACROSS_THE_RAILS = 0.3;
  * cell with points 2.4 m from it, and the screen must answer the point the
  * drawing lays, as `noDrawnPavingInTheRailCorridor` does.
  */
-export function railCorridorAt(x: number, z: number): 'clear' | 'exempt' | 'in' {
+/** `acrossTheRails`: how near the middle of the track a platform's gap stops being one. */
+export function railCorridorAt(x: number, z: number, acrossTheRails = ACROSS_THE_RAILS): 'clear' | 'exempt' | 'in' {
   if (railInfoAt(x, z).dist >= FENCE_OFFSET + RAIL_INFO_CELL_REACH) return 'clear';
   const route = TRAIN_PLAN.route;
   const here = route.distanceNear(x, z);
@@ -416,7 +417,7 @@ export function railCorridorAt(x: number, z: number): 'clear' | 'exempt' | 'in' 
   }
   for (const station of TRAIN_PLAN.stations) {
     const gap = Math.abs(((here - station.distance + route.length * 1.5) % route.length) - route.length / 2);
-    if (gap <= STATION_GAP && off > ACROSS_THE_RAILS) return 'exempt';
+    if (gap <= STATION_GAP && off > acrossTheRails) return 'exempt';
   }
   return 'in';
 }

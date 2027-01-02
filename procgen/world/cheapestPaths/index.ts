@@ -39,7 +39,7 @@ export const PATH_COST = 2;
 /** What a path at 45 degrees costs, to one along x or z: a mild preference, "not banning diagonal, but discouraging them". */
 export const DIAGONAL_COST = 1.6;
 /** What a park's paths are judged by. */
-export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 20, narrow: LEAST / USUAL };
+export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 20, narrow: 0.35, junction: 0 };
 /** The heat, in walks, at which grass is half way to being as easy to walk on as paving. */
 const PULL = 40;
 /** Changes tried from each start, and in tidying. */
@@ -104,6 +104,8 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
   }
   const { best } = improve(costing, start, before ? AGAIN_TRIES : TIDY_TRIES, say);
   if (best.loose > 0) {
+    const [lost] = costing.cutOff(best.net);
+    if (lost) return { unreached: lost.id, x: lost.x, z: lost.z };
     const i = [...costing.crossing].findIndex((bridge) => !best.net.links.some(({ a, b }) => `${Math.min(a, b)},${Math.max(a, b)}` === bridge) || costing.looseEnds(best.net, bridge).length > 0);
     const [x, z] = crossings[i]!.route.points[1]!;
     return { unreached: `bridge-${i}`, x, z };

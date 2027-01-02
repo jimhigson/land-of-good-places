@@ -5,6 +5,7 @@
  *   total = material + congestion + walking, where
  *   material   = pathCost x metres of path x its direction x its width / 2.6, a narrow one for less (`narrow`)
  *   congestion = walks along it x metres / its width, by `busy`
+ *   junctions  = `junction` for every spot where paths meet
  *   walking    = over every pair of places, seconds ^ longWalks, a minute counting as a minute
  *
  * A long walk costs more than its share, so nowhere is left far from everywhere
@@ -22,7 +23,7 @@ import { MAX_LEVEL_GAP, NAV_CELL, WALKER_PRICES } from '../../../src/world/NavGr
 import { PLAZA, type PathEdge } from '../../../src/world/paths';
 import { steepestAlong } from '../../../src/world/gentleGround';
 import { RING_RADIUS } from '../../../src/world/parkLayout';
-import { far, lengthOf, lineOf, pathOf, type Place, type Spot } from './lines';
+import { far, journeys, lengthOf, lineOf, pathOf, wantsPath, type Place, type Spot } from './lines';
 import { searchFrom, type Ground } from './walks';
 
 /** Nobody is slower on grass: they dislike it, and a metre of it counts as this many of paving, as it does when they choose their way. */
@@ -56,6 +57,8 @@ export interface Costs {
   readonly busy: number;
   /** What a metre of the narrowest path's material costs, to one of the usual width: by its width alone it is `LEAST / USUAL`. */
   readonly narrow: number;
+  /** What each junction costs, in seconds: short paths side by side make two apiece, a long one round the edge no more than that. */
+  readonly junction: number;
 }
 /** The usual width, and the least and the most a path may have: two children pass on the least. */
 export const USUAL = 2.6;
@@ -96,13 +99,17 @@ interface Knot { readonly at: Spot; readonly stays: boolean }
 interface Link { readonly a: number; readonly b: number; readonly old: boolean }
 /** A set of paths. The places come first, then the plaza's rim, then the ends of the railway crossings; they are always there. */
 export interface Net { readonly knots: readonly Knot[]; readonly links: readonly Link[] }
-export interface Scored { /** Ends of bridges no path comes to. */ readonly loose: number; readonly total: number; readonly rank: number; readonly wedges: number; readonly metres: number; readonly seconds: number; readonly net: Net; readonly flow: readonly number[]; readonly points: readonly Spot[]; readonly owner: readonly number[]; readonly dist: Float32Array }
+export interface Scored { /** Ends of bridges, and places, no path comes to. */ readonly loose: number; readonly total: number; readonly rank: number; readonly wedges: number; readonly metres: number; readonly seconds: number; readonly net: Net; readonly flow: readonly number[]; readonly points: readonly Spot[]; readonly owner: readonly number[]; readonly dist: Float32Array }
 
 /** Points round the plaza, then round the ring road outside it. Jim, 1 Jan 2027: "reserve the two circles around the fountain as non-removable fixtures". */
 const ROUND = 24;
 const RING = 32;
 export const RIM = ROUND + RING;
 export const onRing = (p: Spot): boolean => Math.abs(far(p, [PLAZA.x, PLAZA.z]) - RING_RADIUS) < 0.15;
+/** On either circle round the fountain. */
+const byFountain = (p: Spot): boolean => onRing(p) || Math.abs(far(p, [PLAZA.x, PLAZA.z]) - PLAZA.radius) < 0.15;
+/** Whether this is a junction, with so many of the chosen paths at it: on either circle round the fountain one is enough, as the circle goes on both ways. */
+export const meets = (p: Spot, arms: number): boolean => arms >= 3 || (arms >= 1 && byFountain(p));
 export const ringPoints = (): Spot[] => Array.from({ length: RING }, (_, i): Spot => [PLAZA.x + Math.cos((i * 2 * Math.PI) / RING) * RING_RADIUS, PLAZA.z + Math.sin((i * 2 * Math.PI) / RING) * RING_RADIUS]);
 /** Metres round the ring from one point of it to another. */
 export const roundRing = (p: Spot, q: Spot): number => 2 * RING_RADIUS * Math.asin(Math.min(1, far(p, q) / 2 / RING_RADIUS));
@@ -289,7 +296,15 @@ export class Costing {
     const there = new Set(net.links.map(({ a, b }) => `${Math.min(a, b)},${Math.max(a, b)}`));
     let n = 0;
     for (const bridge of this.crossing) n += there.has(bridge) ? this.looseEnds(net, bridge).length : NO_BRIDGE;
-    return n;
+    return n + this.cutOff(net).length;
+  }
+  /** The places no paving joins to the fountain's: a path to one from nowhere is none. */
+  cutOff(net: Net): Place[] {
+    const beside = net.knots.map(() => [] as number[]);
+    for (const { a, b } of net.links) { beside[a]!.push(b); beside[b]!.push(a); }
+    const joined = new Set(net.knots.flatMap(({ at }, k) => (beside[k]!.length > 0 && byFountain(at) ? [k] : [])));
+    for (const k of joined) for (const m of beside[k]!) joined.add(m);
+    return this.places.filter((place, k) => wantsPath(place) && !joined.has(k));
   }
   private wedgesOf(net: Net): number {
     const ways = net.knots.map(() => [] as Spot[]);
@@ -420,9 +435,11 @@ export class Costing {
         if (u >= P) for (let t = 0; t < P; t += 1) if (!shut[t]) { const c = best + lawn[t * N + u]!; if (c < d[t]! - 1e-4) nearer(t, c, u); }
       }
       for (let t = s + 1; t < P; t += 1) {
-        walked += d[t]!;
-        cost += walkCosts(d[t]!, this.costs);
-        for (let k = t; k !== s && k >= 0; k = back[k]!) { const b = back[k]!; const l = owner[k]! >= 0 ? owner[k]! : owner[b]! >= 0 ? owner[b]! : -1; if (l >= 0 && (b >= 0)) use.set(l, (use.get(l) ?? 0) + 1); else if (b >= 0) { const e = net.links.findIndex((x) => (x.a === k && x.b === b) || (x.a === b && x.b === k)); if (e >= 0) flow[e] = flow[e]! + 1; } }
+        const share = journeys(this.places[s]!, this.places[t]!);
+        if (share === 0) continue;
+        walked += share * d[t]!;
+        cost += share * walkCosts(d[t]!, this.costs);
+        for (let k = t; k !== s && k >= 0; k = back[k]!) { const b = back[k]!; const l = owner[k]! >= 0 ? owner[k]! : owner[b]! >= 0 ? owner[b]! : -1; if (l >= 0 && (b >= 0)) use.set(l, (use.get(l) ?? 0) + share); else if (b >= 0) { const e = net.links.findIndex((x) => (x.a === k && x.b === b) || (x.a === b && x.b === k)); if (e >= 0) flow[e] = flow[e]! + share; } }
       }
     }
     // Used points of a link, over how many there are, is walks along it.
@@ -438,7 +455,10 @@ export class Costing {
       // One end at least is where the search put it: the last steps to a place are as short as they are.
       if (!crossing && long < SCRAP && Math.max(a, b) >= this.fixed.length && Math.min(a, b) >= P) scraps += 1;
     });
-    const total = laid + cost / SPEED;
+    const arms = net.knots.map(() => 0);
+    for (const { a, b } of net.links) { arms[a]! += 1; arms[b]! += 1; }
+    const junctions = net.knots.filter(({ at }, k) => meets(at, arms[k]!)).length;
+    const total = laid + cost / SPEED + junctions * this.costs.junction;
     const wedges = this.wedgesOf(net);
     const loose = this.looseOf(net);
     return { total, loose, rank: total + wedges * WEDGE_COSTS + scraps * SCRAP_COSTS + loose * LOOSE_COSTS, wedges, metres, seconds, net, flow, points, owner, dist };
@@ -572,7 +592,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
         for (let t = s + 1; t < P; t += 1) {
           const was = of.dist[s * N + t]!;
           const now = near + long + of.dist[t * N + other]!;
-          if (now < was) gain += walkCosts(was, costing.costs) - walkCosts(now, costing.costs);
+          if (now < was) gain += journeys(costing.places[s]!, costing.places[t]!) * (walkCosts(was, costing.costs) - walkCosts(now, costing.costs));
         }
       }
       if (gain > 0) out.push({ a, b, gain });

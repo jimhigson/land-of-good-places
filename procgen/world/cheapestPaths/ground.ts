@@ -92,8 +92,9 @@ export function groundFor(places: readonly Place[], lawns: readonly Lawn[], refu
     if (edge < PLAYER_RADIUS) continue;
     const solid = distanceToBuiltSolids(x, z);
     const plot = Math.min(...plots.map(({ e, doors, inside }) => (inside || doors.some((p) => far([p.x, p.z], [x, z]) < AT_A_DOOR) ? Infinity : distanceToPlotEdge(e, x, z))));
+    // The rails at a station are shut a whole square wide each side, or she would step over them from corner to corner.
     const stone = offBridge(x, z, 0);
-    if (solid < PLAYER_RADIUS || plot < 0 || (stone === null ? railCorridorAt(x, z) === 'in' : stone > 1)) continue;
+    if (solid < PLAYER_RADIUS || plot < 0 || (stone === null ? railCorridorAt(x, z, C) === 'in' : stone > 1)) continue;
     cells.push(cell);
     const roomy = (reach: number): boolean =>
       edge > reach &&

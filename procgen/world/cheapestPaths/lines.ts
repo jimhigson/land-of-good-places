@@ -2,7 +2,18 @@
 import { drawnCurveOf, curvePoints, pathDivisions, type PathEdge, type RouteDefinition } from '../../../src/world/paths';
 
 export type Spot = readonly [number, number];
-export interface Place { readonly id: string; readonly x: number; readonly z: number }
+export interface Place {
+  readonly id: string; readonly x: number; readonly z: number;
+  /** The ride this is the way in or the way out of, where they are two places. */
+  readonly halfOf?: string;
+}
+/**
+ * How many of the journeys between two places are made here: each way counts half. A ride with a way in and a way out
+ * has only the journeys to it at the one and from it at the other (Jim, 2 January 2027), and none between the two.
+ */
+export const journeys = (a: Place, b: Place): number => (a.halfOf !== undefined && a.halfOf === b.halfOf ? 0 : (a.halfOf === undefined ? 1 : 0.5) * (b.halfOf === undefined ? 1 : 0.5));
+/** Whether a path must come to it: to everywhere but the fountain, which stands in its own paving. */
+export const wantsPath = ({ id }: Place): boolean => id !== 'plaza';
 
 export const far = (a: Spot, b: Spot): number => Math.hypot(a[0] - b[0], a[1] - b[1]); // flat-ok: a map of the park
 export const lengthOf = (line: readonly Spot[]): number => line.reduce((sum, p, i) => sum + (i ? far(line[i - 1]!, p) : 0), 0);

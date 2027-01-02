@@ -39,6 +39,8 @@ export interface Arrivals {
 /** From a path's middle to the edge of a lawn it leads to, metres: its lamps stand between. */
 const OFF_A_LAWN = 4;
 
+export const skyrideOut: { at: Spot | null } = { at: null };
+
 export function arrivals(lawns: readonly Lawn[]): Arrivals {
   const nodes: PathNode[] = [];
   const places: Place[] = [];
@@ -94,6 +96,13 @@ export function arrivals(lawns: readonly Lawn[]): Arrivals {
   }
   // Where a ride puts her down is somewhere to walk away from.
   for (const { name, exitX, exitZ } of [COASTER_PLANS.cruiser, RAIL_RACE_PLAN, SLIDE_PLAN]) reach(`exit-${name}`, 'exit', [exitX, exitZ], [[exitX, exitZ]], EXIT_SPUR_WIDTH);
+  // The Skyride is walked to at its way in and away from at its way out.
+  if (skyrideOut.at) {
+    places[places.findIndex(({ id }) => id === 'exit-skyCruiser')] = { id: 'exit-skyCruiser', x: COASTER_PLANS.cruiser.exitX, z: COASTER_PLANS.cruiser.exitZ, halfOf: 'skyCruiser' };
+    const [x, z] = skyrideOut.at;
+    nodes.push({ id: 'out-skyCruiser', kind: 'exit', x, z });
+    places.push({ id: 'out-skyCruiser', x, z, halfOf: 'skyCruiser' });
+  }
   // The balloon's lawn and the picnic's, as far as their edge, on the fountain's side.
   for (const { id, x, z, radius } of lawns) {
     const [dx, dz] = [PLAZA.x - x, PLAZA.z - z];
