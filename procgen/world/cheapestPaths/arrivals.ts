@@ -48,13 +48,15 @@ export function arrivals(lawns: readonly Lawn[]): Arrivals {
   /** A place reached from the first of these spots, by way of the rest. */
   const reach = (id: string, kind: PathNode['kind'], node: Spot, way: readonly Spot[], width: number, name = `spur-${id}`): void => {
     nodes.push({ id, kind, x: node[0], z: node[1] });
-    places.push({ id, x: way[0]![0], z: way[0]![1] });
+    const on = way[1];
+    const d = on ? far(way[0]!, on) : 0;
+    places.push({ id, x: way[0]![0], z: way[0]![1], ...(on && d > 1e-6 ? { onTo: [(on[0] - way[0]![0]) / d, (on[1] - way[0]![1]) / d] as const } : {}) });
     if (way.length > 1) fixed.push(pathOf(name, way, width, 'ring', id));
   };
 
   const gate: Spot = [0, GATE_CORRIDOR_START_Z];
   nodes.push({ id: 'gate', kind: 'gate', x: gate[0], z: gate[1] });
-  places.push({ id: 'gate', x: gate[0], z: gate[1] - GATE_WALK });
+  places.push({ id: 'gate', x: gate[0], z: gate[1] - GATE_WALK, onTo: [0, 1] });
   fixed.push(pathOf('gate-approach', [gate, [gate[0], gate[1] - GATE_WALK]], GATE_APPROACH_WIDTH, 'gate', 'ring'));
   // Nobody stands in the middle of the fountain: on the paving round it, on the gate's side.
   nodes.push({ id: 'plaza', kind: 'plaza', x: PLAZA.x, z: PLAZA.z });

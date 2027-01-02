@@ -6,7 +6,7 @@
  * against a lower bound that no choice of these stretches can beat.
  */
 import { PLAZA } from '../../../src/world/paths';
-import { far, lengthOf, type Place, type Spot, journeys, wantsPath } from './lines';
+import { far, lengthOf, type Place, type Spot, journeys, wantsPath, sharpCosts } from './lines';
 import { GRASS, LOOSE_COSTS, NO_BRIDGE, RIM, SPEED, layingCosts, meets, onRing, ringPoints, roundRing, slant, walkCosts, type Costing, type Costs, type Net } from './cost';
 
 /** Lines of the grid of doors nearer than this are one; a door keeps its own way on to it. */
@@ -39,8 +39,8 @@ export interface Graph {
   readonly always: readonly { readonly a: number; readonly b: number; readonly cost: number }[];
   /** Grass from each place to each junction and place, in metres of paving; Infinity if far. */
   readonly lawn: Float64Array;
-  /** Pairs of stretches that leave a junction as a thin wedge. */
-  readonly wedges: readonly (readonly number[])[];
+  /** Pairs of stretches that leave a junction at a sharp angle, and what each costs; a stretch with itself is its corner with the way in at a door. */
+  readonly wedges: readonly (readonly { readonly f: number; readonly costs: number }[])[];
   /** Places none of them leads to. */
   readonly alone: readonly Place[];
   /** The stretch over each bridge. */
@@ -269,11 +269,11 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   // The two ways must cost the same, or a walk and the walk back would differ.
   for (let p = 0; p < P; p += 1) for (let q = 0; q < p; q += 1) lawn[p * N + q] = lawn[q * N + p] = Math.min(lawn[p * N + q]!, lawn[q * N + p]!);
   // Thin wedges.
-  const wedges: number[][] = edges.map(() => []);
+  const wedges: { f: number; costs: number }[][] = edges.map(() => []);
   const at2: number[][] = kept.map(() => []);
   edges.forEach((_, i) => { at2[a[i]!]!.push(i); at2[b[i]!]!.push(i); });
   const out = (i: number, k: number): Spot => { const l = edges[i]!.line; const [p, q] = a[i] === k ? [l[0]!, l[1]!] : [l[l.length - 1]!, l[l.length - 2]!]; const d = far(p, q) || 1; return [(q[0] - p[0]) / d, (q[1] - p[1]) / d]; };
-  at2.forEach((list, k) => { for (const i of list) for (const j of list) if (i !== j) { const [u, v] = [out(i, k), out(j, k)]; if (u[0] * v[0] + u[1] * v[1] > Math.cos((29 * Math.PI) / 180)) wedges[i]!.push(j); } });
+  at2.forEach((list, k) => { for (const i of list) for (const j of list) { const on = costing.places[k]?.onTo; const v = i !== j ? out(j, k) : on; if (!v) continue; const costs = sharpCosts(out(i, k), v); if (costs > 0) wedges[i]!.push({ f: j, costs }); } });
   const bridges = crossings.map(([p, q]) => {
     const [i, j] = [to.get(node(p)), to.get(node(q))];
     const e = edges.findIndex((_, n) => (a[n] === i && b[n] === j) || (a[n] === j && b[n] === i));
@@ -326,8 +326,6 @@ export function dice(seed: number): () => number {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-
-const WEDGE_COSTS = 250;
 
 /** Scores sets of paved stretches, changing only the walks a change can touch. */
 export class Scorer {
@@ -474,7 +472,7 @@ export class Scorer {
       this.junctions += Number(meets(at, this.arms[k]!)) - Number(was);
     }
   }
-  get rank(): number { return this.total + this.wedges * WEDGE_COSTS + this.loose * LOOSE_COSTS; }
+  get rank(): number { return this.total + this.wedges + this.loose * LOOSE_COSTS; }
   /** Ends of bridges that no paving joins to anywhere, but over the bridge itself. */
   get loose(): number {
     let n = 0;
@@ -509,7 +507,7 @@ export class Scorer {
     this.junctions = 0;
     this.arms.fill(0);
     for (let e = 0; e < this.E; e += 1) { this.paved[e] = paved[e]! ? 1 : 0; if (paved[e]) { this.lay += this.graph.lay[e]!; this.turn(e, 1); } }
-    for (let e = 0; e < this.E; e += 1) if (this.paved[e]) for (const f of this.graph.wedges[e]!) if (f < e && this.paved[f]) this.wedges += 1;
+    for (let e = 0; e < this.E; e += 1) if (this.paved[e]) for (const { f, costs } of this.graph.wedges[e]!) if (f <= e && this.paved[f]) this.wedges += costs;
     this.all();
   }
   private readonly saved: { s: number; d: Float64Array; back: Int32Array; sum: number }[] = [];
@@ -537,7 +535,7 @@ export class Scorer {
     for (const e of edges) {
       const on = paved[e] ? 0 : 1;
       this.lay += on ? graph.lay[e]! : -graph.lay[e]!;
-      for (const f of graph.wedges[e]!) if (paved[f]) this.wedges += on ? 1 : -1;
+      for (const { f, costs } of graph.wedges[e]!) if (f === e || paved[f]) this.wedges += on ? costs : -costs;
       paved[e] = on;
       this.turn(e, on ? 1 : -1);
     }

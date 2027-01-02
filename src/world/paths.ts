@@ -751,8 +751,9 @@ const ROUND_HOUSES = [
  * built park against the colliders themselves, and `pavingKeepsOutOfTheBallPit`
  * the drawn paving against the pit.
  */
-export function distanceToBuiltSolids(x: number, z: number): number {
-  let best = distanceToBoothBodies(x, z);
+/** `booths` false leaves out the stalls, which stand on paving of their own. */
+export function distanceToBuiltSolids(x: number, z: number, booths = true): number {
+  let best = booths ? distanceToBoothBodies(x, z) : Infinity;
   // The boundary wall — except across the gateway, where the wall stops and
   // the gate approach carries the paving out through the arch.
   if (Math.hypot(x - ENTRANCE_GATE_X, z - ENTRANCE_GATE_Z) > ENTRANCE_GATE_HALF_WIDTH + SPUR_PAVED_REACH + 2) {

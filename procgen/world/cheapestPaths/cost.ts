@@ -23,7 +23,7 @@ import { MAX_LEVEL_GAP, NAV_CELL, WALKER_PRICES } from '../../../src/world/NavGr
 import { PLAZA, type PathEdge } from '../../../src/world/paths';
 import { steepestAlong } from '../../../src/world/gentleGround';
 import { RING_RADIUS } from '../../../src/world/parkLayout';
-import { far, journeys, lengthOf, lineOf, pathOf, wantsPath, type Place, type Spot } from './lines';
+import { far, journeys, lengthOf, lineOf, pathOf, wantsPath, type Place, type Spot, sharpCosts } from './lines';
 import { searchFrom, type Ground } from './walks';
 
 /** Nobody is slower on grass: they dislike it, and a metre of it counts as this many of paving, as it does when they choose their way. */
@@ -37,9 +37,6 @@ export const slant = (a: Spot, b: Spot, diagonalCost: number): number => {
   const d2 = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
   return d2 < 1e-6 ? 1 : 1 + ((diagonalCost - 1) * 2 * Math.abs((a[0] - b[0]) * (a[1] - b[1]))) / d2;
 };
-/** Two paths leaving a junction at less than this are a thin wedge: what each counts against a set while they are chosen (not in its total). */
-const WEDGE = Math.cos((29 * Math.PI) / 180);
-const WEDGE_COSTS = 250;
 
 /** A piece shorter than this between two bends or junctions looks like a mistake: what each counts against a set while it is chosen (not in its total). */
 const SCRAP = 4;
@@ -376,8 +373,9 @@ export class Costing {
     for (const { a, b } of net.links) if (at[a] && at[b] && far(net.knots[a]!.at, net.knots[b]!.at) < SCRAP) one[head(a)] = head(b);
     return at.filter((meet, k) => meet && one[k] === k).length;
   }
+  /** What the sharp corners between paths cost, and between a path and the way in at a door ({@link sharpCosts}). */
   private wedgesOf(net: Net): number {
-    const ways = net.knots.map(() => [] as Spot[]);
+    const ways = net.knots.map((_, k): Spot[] => { const on = this.places[k]?.onTo; return on ? [on] : []; });
     for (const { a, b } of net.links) {
       const [p, q] = [net.knots[a]!.at, net.knots[b]!.at];
       const d = far(p, q) || 1;
@@ -385,7 +383,7 @@ export class Costing {
       ways[b]!.push([(p[0] - q[0]) / d, (p[1] - q[1]) / d]);
     }
     let n = 0;
-    for (const w of ways) for (let i = 0; i < w.length; i += 1) for (let j = i + 1; j < w.length; j += 1) if (w[i]![0] * w[j]![0] + w[i]![1] * w[j]![1] > WEDGE) n += 1;
+    for (const w of ways) for (let i = 0; i < w.length; i += 1) for (let j = i + 1; j < w.length; j += 1) n += sharpCosts(w[i]!, w[j]!);
     return n;
   }
 
@@ -538,7 +536,7 @@ export class Costing {
     const total = laid + cost / SPEED + (junctions + touching) * this.costs.junction;
     const wedges = this.wedgesOf(net);
     const loose = this.looseOf(net);
-    return { total, loose, rank: total + wedges * WEDGE_COSTS + scraps * SCRAP_COSTS + touching * SCRAP_COSTS + loose * LOOSE_COSTS, touching, junctions, wedges, metres, seconds, net, flow, lawn: [...overLawn].map(([way, walks]) => ({ a: Math.floor(way / N), b: way % N, walks })), points, owner, dist };
+    return { total, loose, rank: total + wedges + scraps * SCRAP_COSTS + touching * SCRAP_COSTS + loose * LOOSE_COSTS, touching, junctions, wedges, metres, seconds, net, flow, lawn: [...overLawn].map(([way, walks]) => ({ a: Math.floor(way / N), b: way % N, walks })), points, owner, dist };
   }
   /** Metres over open ground from a place. */
   toPlace(t: number, p: Spot): number {
@@ -983,7 +981,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
   };
   // Last, every whole path, from junction to junction, must be worth having: the other ways may be nearly as good.
   // (Jim, 2 January 2027: "check that removing each path doesn't save more in materials than it costs in time".)
-  const costs = (of: Scored): number => of.total + of.loose * LOOSE_COSTS;
+  const costs = (of: Scored): number => of.total + of.wedges + of.loose * LOOSE_COSTS;
   for (let again = true; again; ) {
     paveTheLawn();
     const without = wholePaths(now.net, F).filter((path) => !path.some((i) => costing.isCrossing(now.net.links[i]!.a, now.net.links[i]!.b)))
@@ -994,7 +992,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     say(`  a path not worth having is taken up: ${(now.metres - least.metres).toFixed(0)} m, ${(costs(now) - costs(least)).toFixed(0)} s less in all`);
     now = least;
   }
-  say(`  ${now.wedges} thin wedges; ${from.toFixed(0)} to ${now.total.toFixed(0)}${done ? ', and nothing tried makes it less' : ', as many as it may try'}`);
+  say(`  ${now.wedges.toFixed(0)} s of thin wedges; ${from.toFixed(0)} to ${now.total.toFixed(0)}${done ? ', and nothing tried makes it less' : ', as many as it may try'}`);
   return { best: now, done, tried };
 }
 

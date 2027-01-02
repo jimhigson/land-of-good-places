@@ -6,7 +6,21 @@ export interface Place {
   readonly id: string; readonly x: number; readonly z: number;
   /** The ride this is the way in or the way out of, where they are two places. */
   readonly halfOf?: string;
+  /** Which way she goes on from here to get in, where that is laid already: to a door, a counter, a platform. */
+  readonly onTo?: readonly [number, number];
 }
+/** Two ways out of one spot at less than this angle make a sharp corner, radians. */
+const SHARP = (80 * Math.PI) / 180;
+/**
+ * What the corner between two ways out of one spot costs, each a length of 1, in seconds: nothing from 80 degrees up,
+ * 50 at 60, 150 at 45, 300 at 30. (Jim, 2 January 2027, of the Planetarium's: "we need a high cost on junctions at very
+ * sharp angles, this looks un-natural".)
+ */
+export const sharpCosts = (u: readonly [number, number], v: readonly [number, number]): number => {
+  const angle = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1])));
+  return angle >= SHARP ? 0 : 400 * (SHARP - angle) ** 2;
+};
+
 /**
  * How many of the journeys between two places are made here: each way counts half. A ride with a way in and a way out
  * has only the journeys to it at the one and from it at the other (Jim, 2 January 2027), and none between the two.
