@@ -14,7 +14,8 @@ const owner = /* @__PURE__ */ screens.owner(false);
 
 export function startScreenLoop(): void {
   if (running) return;
-  const input = new InputSystem({ devices: machineDevices });
+  // Nobody has been given a controller yet: every one there is works these screens, not only the one that woke last.
+  const input = new InputSystem({ devices: machineDevices, gamepad: 'any' });
   input.attach();
   let last = performance.now();
   const tick = (now: number): void => {

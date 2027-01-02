@@ -53,7 +53,7 @@ export interface InputSystemOptions {
    * whichever one there is (the last plugged in, as one player has always
    * had), or `false` for none. Absent is `'first'`.
    */
-  readonly gamepad?: number | 'first' | false;
+  readonly gamepad?: number | 'first' | 'any' | false;
   /** More ways of asking, after the hardware: a player on another machine (`RemoteSource`), a check's script (`ScriptedSource`). */
   readonly sources?: readonly ControlSource[];
 }
@@ -261,7 +261,9 @@ export class InputSystem implements PlayerControls, ControlGate, NavigationAssis
 
   /** Which controller is hers: the browser's index for it, `'first'` for whichever there is, or null for none. */
   get padSeat(): number | 'first' | null {
-    return this.pad ? this.pad.which : null;
+    if (!this.pad) return null;
+    // Every controller at once is nobody's seat to watch: the machine's own, as `'first'` is.
+    return this.pad.which === 'any' ? 'first' : this.pad.which;
   }
 
   /** Hers is the controller at `index` from now on (`GamepadSource.rebind`). Nothing, for a player with none. */
