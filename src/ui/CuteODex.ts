@@ -774,6 +774,8 @@ export class CuteODex {
     if (this.root.closest('[inert]')) return;
     // The keyboard is the other child's: her own controls work it (`PlayerMenus`).
     if (!this.keys) return;
+    // Two players, and the park stands still: it is not this book that stopped it, so a key is for carrying on and nothing here.
+    if (this.half && gameStore.get().paused) return;
     // Up front for a look: the use keys use it; any other key puts it back.
     if (this.reveal?.active) {
       event.preventDefault();
