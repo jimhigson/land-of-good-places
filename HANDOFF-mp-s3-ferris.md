@@ -77,3 +77,15 @@ cases in `labelsPerView.test.ts` and `hintWords.test.ts`; each seen red.
   `RideScreens.update`: keep one.
 - `mp/s3-pause` edits `InputSystem.ts`, `mp/s3-leftovers` edits
   `parkClicks.ts` and `rideGlide.ts`; this branch touches neither file.
+
+## Checks, 2 Jan
+
+Green: `tsc`, `typecheck:test`, the six vitest folders (1077 tests),
+`check:cycle-tdz`, `hot-path-churn`, `ride-camera`, `ferris-sights`,
+`ferris-cars`, `gondola-sightline`, `labels`, `orientation`, `text`,
+`look-around`, `chain-coverage`. One player's `/ferris` replayed: unchanged.
+Not measured: frame time with two playing, and a built preview.
+
+Red, in files this branch does not touch, left alone: `check:seed-coverage`
+(`test/collision/downBesideWall.test.ts` is in no shard, so CI never runs it)
+and `check:radial-hop` ("no landing on the top" at 15 degrees).
