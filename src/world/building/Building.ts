@@ -349,6 +349,8 @@ interface ActiveRide {
   screen: ActorScreen | null;
   /** Lets go of {@link screen}'s camera. */
   letGo: (() => void) | null;
+  /** The claim itself: a cut is its camera changed in place. */
+  claim: { camera: PerspectiveCamera; readonly vehicle: object } | null;
   distance: number;
   /** The same, for those behind her: see {@link PETS_KEEP_UP}. */
   behind: number;
@@ -1444,7 +1446,15 @@ export class Building implements GameSystem, VisitorHost {
   }
 
   interactZones(by?: Actor): InteractZone[] {
-    return [...this.wildPets.interactZones(by), ...this.shops.interactZones(by), ...this.buildingZones(by), ...this.ballPitZones(by)];
+    return [...this.wildPets.interactZones(by), ...this.shops.interactZones(by), ...this.buildingZones(by), ...this.ballPitZones(by), ...this.slideWaitZones(by)];
+  }
+
+  /** On the platform at the top of the slide while another child is on it: told plainly that hers is the next turn. It presses nothing; she goes when it is free. */
+  private slideWaitZones(by?: Actor): InteractZone[] {
+    const visitor = this.slideFor && this.visitorFor(by);
+    if (!visitor || visitor === this.slideFor || !this.onSlidePlatform(visitor)) return [];
+    const { x, y, z } = visitor.player.position;
+    return [{ id: 'giant-slide-wait', label: 'Slide', x, y, z, pickRadius: 0.1, standX: x, standY: y, standZ: z, everyone: true, actions: () => takenChip('Your turn next!', 'slide') }];
   }
 
   /**
@@ -2764,15 +2774,14 @@ export class Building implements GameSystem, VisitorHost {
   private checkRideTriggers(visitor: Visitor): void {
     // One child at a time: another on the platform waits, and goes when it is free.
     if (!visitor.inside || this.slideFor) return;
-    const { player } = visitor;
-    const floor = castleFloorAt(player.position.x, player.position.z);
-    if (floor?.index !== CASTLE_ROOF.index) return;
+    if (this.onSlidePlatform(visitor)) this.startGiantSlide(visitor);
+  }
 
-    const localX = player.position.x - floor.originX;
-    const localZ = player.position.z - floor.originZ;
-    if (onStepsPlatform(ROOF_SLIDE_STEPS, localX, localZ, player.position.y - BUILDING_BASE_Y)) {
-      this.startGiantSlide(visitor);
-    }
+  /** Is she on the platform at the top of the slide's steps? */
+  private onSlidePlatform({ inside, player: { position } }: Visitor): boolean {
+    const floor = inside ? castleFloorAt(position.x, position.z) : null;
+    if (floor?.index !== CASTLE_ROOF.index) return false;
+    return onStepsPlatform(ROOF_SLIDE_STEPS, position.x - floor.originX, position.z - floor.originZ, position.y - BUILDING_BASE_Y);
   }
 
   /**
@@ -2883,7 +2892,8 @@ export class Building implements GameSystem, VisitorHost {
     const camera = riding ? this.rideCameraNow : null;
     if (camera) {
       this.fitRideCamerasTo(screen);
-      ride.letGo = screen.claimCamera({ camera, vehicle: this.ginormousSlide });
+      ride.claim = { camera, vehicle: this.ginormousSlide };
+      ride.letGo = screen.claimCamera(ride.claim);
     } else {
       // Her own camera again, on her where she got up.
       actor?.camera?.snapToPlayer(ride.rider.player.position);
@@ -2900,8 +2910,8 @@ export class Building implements GameSystem, VisitorHost {
       this.onRideCameraCut?.(camera);
       return;
     }
-    ride.letGo?.();
-    ride.letGo = screen.claimCamera({ camera, vehicle: this.ginormousSlide });
+    // The same claim through the next camera: a photo she is taking from the slide stands over it, and goes on doing so.
+    if (ride.claim) ride.claim.camera = camera;
   }
 
   /** The window's size, as `Game` last gave it ({@link resizeRideCameras}). */
@@ -2926,7 +2936,7 @@ export class Building implements GameSystem, VisitorHost {
   private startRide(slide: SlideRide, giant: boolean, visitor: Visitor): void {
     const { player } = visitor;
     visitor.controls.cancelWalk();
-    this.ride = { slide, giant, rider: visitor, screen: null, letGo: null, distance: 0, behind: 0 };
+    this.ride = { slide, giant, rider: visitor, screen: null, letGo: null, claim: null, distance: 0, behind: 0 };
     // **Both chase counters describe THIS descent, so this descent starts them
     // at zero.** Their docs said "this descent" while the fields were
     // cumulative for the `Building`'s whole lifetime, so a second ride in one

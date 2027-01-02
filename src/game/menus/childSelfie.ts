@@ -60,7 +60,7 @@ export async function takeChildSelfie(session: PlayerSession, host: ChildSelfieH
   const selfie = new loaded.Selfie({
     player,
     // From a ride's seat the ride goes on, and the lens goes with her (`selfie/rideSeat.ts`): seen from outside, whatever the ride's own view.
-    ...(riding ? { seat: { from: 'outside' as const } } : {}),
+    ...(riding ? { seat: { ...loaded.RIDE_LENSES[riding], from: 'outside' as const } } : {}),
     holding: () => player.rideHolder === holder && !session.wiping,
     makeRoom: (blocks) => world.npcs.makeRoom(blocks),
     companions: () => parade.companions,
@@ -104,10 +104,14 @@ export async function takeChildSelfie(session: PlayerSession, host: ChildSelfieH
 export function seatOf(session: PlayerSession, world: World): RideKind | null {
   const kind = seatKind(session);
   if (!kind) return null;
-  if (kind === 'parachute') return session.screen.claim === null ? kind : null;
+  const claim = session.screen.claim;
+  // Seen all the way by her own camera.
+  if (kind === 'parachute' || kind === 'tortoise') return claim === null ? kind : null;
+  // The castle's slide has her picture by its own claim; down the log flume's fall it is her own camera's.
+  if (kind === 'slide') return kind;
+  if (kind === 'race' && !world.railRace.pastTheLine) return null;
   const actor = world.players.at(session.index);
   const ride = actor ? aboard.of(actor) : null;
-  const claim = session.screen.claim;
   return ride && claim && claim.vehicle === ride.vehicle ? kind : null;
 }
 

@@ -216,7 +216,17 @@ export class RideScreens implements GameSystem {
 }
 
 /** What holds her, by the ride's own word for it, as the selfie names the moving rides. */
-const SEATS: Readonly<Record<string, RideKind>> = { 'the coaster': 'skyride', 'the train': 'train', 'a big ride': 'big', 'the hot air balloon': 'balloon', 'a parachute': 'parachute' };
+const SEATS: Readonly<Record<string, RideKind>> = {
+  'the coaster': 'skyride',
+  'the train': 'train',
+  'a big ride': 'big',
+  'the hot air balloon': 'balloon',
+  'a parachute': 'parachute',
+  'a slide': 'slide',
+  'the log flume’s fall': 'slide',
+  'the tortoise': 'tortoise',
+  'the Rail Race': 'race',
+};
 
 /** Which ride has `session`'s child, for a selfie from her seat; null on her feet, and on one that is not for selfies. */
 export function seatKind(session: PlayerSession): RideKind | null {

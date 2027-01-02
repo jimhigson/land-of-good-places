@@ -1344,9 +1344,9 @@ export class Coaster implements GameSystem {
     if (!car) return false;
     car.seats[1] = 'companion';
     this.friendsCar = car;
-    const outside = (this.outside ??= new TrainOutsideView());
+    const outside = (this.outside ??= this.makeOutsideView());
     const { camera } = outside;
-    outside.update(car.body);
+    outside.update(car.body, car.distance);
     if (this.boarding) this.boarding.outside = camera;
     this.friend = new Passenger(her, {
       holding: this.withPet.holding,
@@ -1371,6 +1371,24 @@ export class Coaster implements GameSystem {
       },
     });
     return true;
+  }
+
+  private makeOutsideView(): TrainOutsideView {
+    const span = this.route.castleSpan;
+    const castle = {
+      walls: CASTLE_WINDOWS.map(({ trackAt }) => trackAt),
+      inside: (at: number) => span !== null && at > span.from && at < span.to,
+    };
+    return new TrainOutsideView(new Group(), castle, (rig, at) => this.placeBody(rig, this.route.wrap(at)));
+  }
+
+  /** The one picture of the two in their train, a frame on. Their names would lie over their faces. */
+  private showBoth(): void {
+    const car = this.friendsCar;
+    if (!car) return;
+    this.outside?.update(car.body, car.distance);
+    this.friend?.player.label.withhold();
+    if (car === this.herCar) this.player?.label.withhold();
   }
 
   /** Is the other child on the entry platform, with the seat behind the one riding still free? Her train waits a little for her. */
@@ -1747,7 +1765,7 @@ export class Coaster implements GameSystem {
       if (!this.stepIn(dt, seat, car)) this.player.setRideFrame(seat, car.body.quaternion, car.yaw);
     }
     this.friend?.carry();
-    if (this.friendsCar) this.outside?.update(this.friendsCar.body);
+    this.showBoth();
     this.stepOut(dt);
   }
 
