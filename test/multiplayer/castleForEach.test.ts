@@ -332,6 +332,10 @@ describe('the roof garden, for each child', () => {
     frames(3);
     expect(one.riding, 'player one waits on the platform').toBe(false);
     expect(inside.ride !== null && inside.ride.rider.player === two, 'it is still player two riding').toBe(true);
+    // mp/s3-vehicles: she is told. Seen red with no `slideWaitZones`: "she is told: expected undefined to be 'Your turn next!'".
+    const told = world.building.interactZones(first).find(({ id }) => id === 'giant-slide-wait')?.actions?.(first)[0];
+    expect(told?.label, 'she is told').toBe('Your turn next!');
+    expect(told?.taken, 'by a chip that presses nothing').toBe(true);
     // Player two is let off at the bottom, as every ride lets a child go.
     two.rideHolder!.letGo();
     expect(two.riding, 'player two is off').toBe(false);

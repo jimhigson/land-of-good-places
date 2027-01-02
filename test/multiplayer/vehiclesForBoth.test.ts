@@ -135,7 +135,8 @@ describe('a big ride (the rollercoaster, the log flume), both children in one tr
     const before = one.position.clone();
     for (let i = 0; i < 60; i += 1) ride.update(frame());
     expect(one.position.distanceTo(before), 'her train still carries her').toBeGreaterThan(0.5);
-    // Her picture is still the ride's, from outside and of her own train. RED_A
+    // Her picture is still the ride's, from outside and of her own train. Seen red with no `watchFriend`:
+    // "they look at her: expected 2.610867585285055 to be less than 0.5".
     expect(aboard.of(first)!.camera, "the ride's shots are hers now").toBe(ride.camera);
     expect(ride.showsHer, 'never through eyes').toBe(true);
     expect(offCentre(ride.camera, one), "the ride's shots go on for her: they look at her").toBeLessThan(0.5);
@@ -170,6 +171,11 @@ describe('the Skyride, both children in one train', () => {
     return until();
   };
 
+  /** Her train waits to be filled from the crowd, and this park has none: it goes without them. */
+  const nobodyToFill = (): void => {
+    (world.coaster as unknown as { riders: { filling: unknown } }).riders.filling = null;
+  };
+
   it('the second to ask sits behind the first in the same train; she gets off and the first rides on', () => {
     // Seen red with `Coaster.requestBoard` refusing while it has a child (no `roomBeside`):
     // "she sits behind her: expected false to be true".
@@ -185,10 +191,15 @@ describe('the Skyride, both children in one train', () => {
     const apart = one.position.distanceTo(two.position);
     expect(apart, 'a seat each').toBeGreaterThan(0.4);
     expect(apart, 'in the same car').toBeLessThan(2.5);
-    // The one picture is the train's own, from outside. RED_B
+    // The one picture is the train's own, from outside. Seen red with no `boarding.outside`:
+    // "a view of both from outside: expected undefined to be truthy";
+    // and with no `showBoth` a frame: "it goes with the train: expected 16.27762568302301 to be less than 6".
     const outside = aboard.of(first)!.outside;
     expect(outside, 'a view of both from outside').toBeTruthy();
     expect(aboard.of(second)!.outside).toBe(outside);
+    const from = one.position.clone();
+    nobodyToFill();
+    expect(run(() => one.position.distanceTo(from) > 20, 120), 'the train goes').toBe(true);
     expect(outside!.position.distanceTo(one.position), 'it goes with the train').toBeLessThan(6);
     aboard.of(second)!.end();
     expect(two.riding, 'she is off').toBe(false);
@@ -209,7 +220,9 @@ describe('the Skyride, both children in one train', () => {
     aboard.of(second)!.end();
     expect(two.riding).toBe(false);
     expect(one.riding, 'she rides on').toBe(true);
-    run(() => false, 3);
+    const from = one.position.clone();
+    nobodyToFill();
+    expect(run(() => one.position.distanceTo(from) > 20, 120), 'the train goes').toBe(true);
     expect(aboard.of(first)!.camera!.position.distanceTo(one.position), 'her picture still goes with the train').toBeLessThan(7);
     expect(run(() => !one.riding, 600), 'put down when her train is home').toBe(true);
     expect(aboard.of(first)).toBeNull();
@@ -256,7 +269,7 @@ describe('the hot air balloon, both children in the basket', () => {
   });
 
   it('the first child ends the flight for herself and the other flies on, and is put down on the deck at the end', () => {
-    // RED_C
+    // Seen red with `letHerOff` putting both down (no `leaveToFriend`): "player one flies on: expected false to be true".
     const balloon = world.balloon;
     if (!balloon) return;
     for (let t = 0; t < 120 && balloon.isRiding; t += DT) balloon.update(frame());
