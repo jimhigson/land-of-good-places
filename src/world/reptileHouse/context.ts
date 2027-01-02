@@ -44,6 +44,12 @@ export interface HallContext {
   greet(exhibitId: string, by?: Actor): void;
   /** A hidden baby was just found: its close-up, `words` over it, and one more towards the "Snake spotter" secret. */
   findBaby(baby: HiddenBaby, words: string, by?: Actor): void;
+  /**
+   * The children in the hall now, player one first: a hidden baby sits out
+   * once any of them has found it. Empty where the hall has no list of
+   * players (a check's), and then player one's save alone is asked.
+   */
+  finders(): readonly Actor[];
   /** Open a shop panel — the stall's, the nursery's — for `by`; player one where nobody is named. */
   openShop(shopId: string, by?: Actor): void;
   /**

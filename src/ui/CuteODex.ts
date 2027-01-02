@@ -892,7 +892,7 @@ export class CuteODex {
       this.cubbies.push({ entry });
       return {
         id: entry.id,
-        label: shownName(entry),
+        label: shownName(entry, this.store, this.flags),
         thing: entry.thing,
         found: entry.found,
         inUse: entry.found && dexInUse(entry.id, state),
@@ -958,7 +958,7 @@ export class CuteODex {
     this.reveal.show(
       {
         thing: entry.thing,
-        name: shownName(entry),
+        name: shownName(entry, this.store, this.flags),
         home: () => this.shelf?.homeRect(id) ?? null,
         use,
         ...(entry.found ? {} : { hint: entry.thing.kind === 'book' ? entry.thing.book.hint : (this.words?.DEX_HINTS[id] ?? '') }),
@@ -1004,7 +1004,7 @@ export class CuteODex {
     words.className = 'dex-tray-words';
     const name = document.createElement('span');
     name.className = 'dex-tray-name';
-    name.textContent = shownName(entry);
+    name.textContent = shownName(entry, this.store, this.flags);
     const where = document.createElement('span');
     where.className = 'dex-tray-where';
     words.append(name, where);
@@ -1137,8 +1137,8 @@ function keepsakeEntries(state: GameState): ShelfEntry[] {
 const named = (entry: ShelfEntry): boolean => entry.named === true;
 
 /** What a thing is called: its name once found (a selfie's always), `???` until then — or how far along a secret is. */
-function shownName(entry: ShelfEntry): string {
-  return entry.found || named(entry) ? entry.name : (secretProgressLabel(entry.id) ?? '???');
+function shownName(entry: ShelfEntry, store: CharacterStore, flags: SaveFlags): string {
+  return entry.found || named(entry) ? entry.name : (secretProgressLabel(entry.id, store, flags) ?? '???');
 }
 
 function flowerName(colour: FlowerColour): string {

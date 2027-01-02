@@ -164,11 +164,18 @@ export const HIDDEN_BABY_COUNT = 5;
  * cute-o-dex for this one, show 1/5, 2/5 etc in place of the "???" if at
  * least one is found"*). `null` means show `???`: nothing started yet, a
  * secret with no count, or one already found (which shows its name).
+ *
+ * `store`, `flags`: whose book is asking, with two players (her own finds,
+ * in her own save). Player one's where none is given.
  */
-export function secretProgressLabel(id: string): string | null {
+export function secretProgressLabel(
+  id: string,
+  store: Pick<typeof gameStore, 'get'> = gameStore,
+  flags: Pick<typeof saveFlags, 'reptileBabiesFound'> = saveFlags,
+): string | null {
   if (id !== 'secret.snakeSpotter') return null;
-  if (gameStore.get().collection[id]?.discovered === true) return null;
-  const found = saveFlags.reptileBabiesFound.size;
+  if (store.get().collection[id]?.discovered === true) return null;
+  const found = flags.reptileBabiesFound.size;
   return found > 0 ? `${Math.min(found, HIDDEN_BABY_COUNT)}/${HIDDEN_BABY_COUNT}` : null;
 }
 

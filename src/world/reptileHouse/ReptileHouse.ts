@@ -310,6 +310,7 @@ export class ReptileHouse implements GameSystem, VisitorHost {
       hearts: (at: LocalPoint, y: number) => this.hearts.puff(at.x, y, at.z, this.rng),
       greet: (id: string, by?: Actor) => this.onGreet(id, by),
       findBaby: (baby, words, by) => this.onBabyFound(baby, words, by),
+      finders: () => this.finders(),
       openShop: (shopId: string, by?: Actor) => this.controls.openShop(shopId, by),
       // Asked each time: `Game` fills the controls in after the park is made.
       shopsForEach: () => this.controls.openShop.length > 1,
@@ -440,6 +441,17 @@ export class ReptileHouse implements GameSystem, VisitorHost {
   }
 
   /** A child in the hall, player one before any other; null for an empty hall. */
+  private readonly inHall: Actor[] = [];
+
+  /** The children in the hall now, player one first (`HallContext.finders`). The one array, filled afresh each time it is asked. */
+  private finders(): readonly Actor[] {
+    const { inHall } = this;
+    inHall.length = 0;
+    const all = this.players?.all;
+    if (all) for (let i = 0; i < all.length; i += 1) if (this.isInside(all[i]!.player)) inHall.push(all[i]!);
+    return inHall;
+  }
+
   private someoneInside(): Visitor | null {
     const visitors = this.occupancy.all;
     for (let i = 0; i < visitors.length; i += 1) if (visitors[i]!.inside) return visitors[i]!;
@@ -1131,7 +1143,8 @@ export class ReptileHouse implements GameSystem, VisitorHost {
     const hers = !by || by.index === 0;
     if (hers && this.playerIsInside && this.babyCloseup.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
     else if (!hers) this.hearts.puff(at.x, at.y + 0.3, at.z, this.rng);
-    if (this.babiesFound >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter', by?.store);
+    // All five in her own save: the secret is hers.
+    if ((this.hall?.exhibits.foundBy(by) ?? 0) >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter', by?.store);
   }
 
   /** Builds the hall's floor if its chunk is here and nobody has yet. */

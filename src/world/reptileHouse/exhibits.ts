@@ -25,7 +25,8 @@ import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact'
 import { livePicture, type IconThing } from '../../ui/thingIcon';
 import { itemsForShop } from '../building/shops/catalogue';
 import type { Actor } from '../players';
-import { saveFlags } from '../../state/flags';
+import { saveFlags, type SaveFlags } from '../../state/flags';
+import { flagsOf } from '../../state/profile';
 import { HIDDEN_BABY_COUNT } from '../../state/secrets';
 import { createBabySnake, type BabySnake } from '../../art/models/babySnake';
 import { createSnake, type SnakeHandle } from '../../art/models/snake';
@@ -226,14 +227,22 @@ export interface HiddenBaby {
   readonly item: string;
 }
 
+/** The save the finds of `by` are kept in: her own (`flagsOf`), player one's where nobody is named. */
+function findsOf(by?: Actor): SaveFlags {
+  return by ? flagsOf(by.store) : saveFlags;
+}
+
 /**
  * Has she found this baby? **The save is the one owner** (`saveFlags`), never a
  * flag on the baby: a find kept only in memory was lost on every reload, so the
  * same baby could be found again and the five never added up (Jim, 24 Dec 2026:
  * *"some of the baby snakes when found don't count"*).
+ *
+ * **Each child's own save** (`by`; player one's where nobody is named): two
+ * children each find all five for themselves, and each book counts its own.
  */
-function isFound(baby: HiddenBaby): boolean {
-  return saveFlags.reptileBabiesFound.has(baby.index);
+function isFound(baby: HiddenBaby, by?: Actor): boolean {
+  return findsOf(by).reptileBabiesFound.has(baby.index);
 }
 
 
@@ -310,7 +319,27 @@ export class Exhibits {
   }
 
   get babiesFound(): number {
-    return this.babies.filter(isFound).length;
+    return this.foundBy();
+  }
+
+  /** How many of the babies `by` has found, in her own save; player one where nobody is named. */
+  foundBy(by?: Actor): number {
+    let found = 0;
+    for (const baby of this.babies) if (isFound(baby, by)) found += 1;
+    return found;
+  }
+
+  /**
+   * Whether a baby is **drawn out**, for good: a child in the hall has found
+   * it. (It is one snake in one room, so it cannot be out in her picture and
+   * tucked away in the other's; the child who has not found it yet still has
+   * her chip, and finds it where it sits.)
+   */
+  private isOut(baby: HiddenBaby): boolean {
+    const here = this.ctx.finders();
+    if (here.length === 0) return isFound(baby);
+    for (let i = 0; i < here.length; i += 1) if (isFound(baby, here[i])) return true;
+    return false;
   }
 
   get exhibitsGreeted(): number {
@@ -324,7 +353,7 @@ export class Exhibits {
       const near = player !== null && Math.hypot(player.x - baby.at.x, player.z - baby.at.z) <= PEEK_RANGE;
       baby.snake.update(dt, elapsed);
       // Out for good once found; until then it bobs up for a look when she is near.
-      const found = isFound(baby);
+      const found = this.isOut(baby);
       if (found) baby.out += (1 - baby.out) * (1 - Math.pow(2, -dt / 0.12));
       else baby.out = near ? Math.abs(Math.sin(elapsed * 2.2)) * 0.25 : 0;
       baby.snake.rise(found ? 1 : 0);
@@ -428,7 +457,7 @@ export class Exhibits {
       // The chip is a picture of the exhibit it outlines (`ui/thingIcon.ts`); a hiding baby is found by the press itself.
       // An exhibit's second chip (the nursery's shop) is a panel: a second child's only where it can be opened for her (`shopsForEach`).
       actions: (by) =>
-        hidden && !isFound(hidden)
+        hidden && !isFound(hidden, by)
           ? [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${hidden.index}`, hidden.snake.root), run: (by) => this.found(hidden, by) }]
           : [{ id: PRIMARY_ACTION, label: copy.chip, glyph: copy.glyph, thing: livePicture(`reptile:${id}`, picture), run: greetAndRun }, ...(extra && (!(by && by.index > 0) || this.ctx.shopsForEach()) ? extra() : [])],
     };
@@ -1457,15 +1486,15 @@ export class Exhibits {
       verb: 'Found you',
       highlight: highlightObject(snake.head),
       everyone: true,
-      actions: () => (isFound(baby) ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${baby.index}`, baby.snake.root), run: (by) => this.found(baby, by) }]),
+      actions: (by) => (isFound(baby, by) ? [] : [{ id: PRIMARY_ACTION, label: FOUND_YOU_CHIP, glyph: 'snake', thing: livePicture(`reptile:baby:${baby.index}`, baby.snake.root), run: (by) => this.found(baby, by) }]),
     });
   }
 
-  /** The babies are the hall's, found once by whichever child spots each: the count is the park's (player one's save keeps it). */
+  /** Each child finds each baby for herself: the find and the count are in her own save (`findsOf`). */
   private found(baby: HiddenBaby, by?: Actor): void {
-    if (isFound(baby)) return;
-    saveFlags.markReptileBabyFound(baby.index);
+    if (isFound(baby, by)) return;
+    findsOf(by).markReptileBabyFound(baby.index);
     // The close-up does the rest: the camera, its hello, and the words over it.
-    this.ctx.findBaby(baby, `${this.babiesFound} of ${HIDDEN_BABY_COUNT} babies found!`, by);
+    this.ctx.findBaby(baby, `${this.foundBy(by)} of ${HIDDEN_BABY_COUNT} babies found!`, by);
   }
 }

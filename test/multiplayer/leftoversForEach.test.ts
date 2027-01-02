@@ -177,3 +177,51 @@ describe('her map', () => {
     expect(childMap.letOut(child() as never, world, () => (out += 1)), 'out in the park there is no door to leave by').toBe(false);
   });
 });
+
+describe('each child\'s own save', () => {
+  let flagsOf: typeof import('../../src/state/profile').flagsOf;
+  let secretProgressLabel: typeof import('../../src/state/secrets').secretProgressLabel;
+  const frames = (count: number): void => {
+    for (let i = 0; i < count; i += 1) world.reptileHouse.update(context());
+  };
+
+  beforeAll(async () => {
+    flagsOf = (await import('../../src/state/profile')).flagsOf;
+    secretProgressLabel = (await import('../../src/state/secrets')).secretProgressLabel;
+    const layout = await import('../../src/world/reptileHouse/layout');
+    await (world.reptileHouse as unknown as { furnish(): Promise<void> }).furnish();
+    const { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z, REPTILE_HOUSE_FLOOR_Y, TORTOISE_RIDE_STAND } = layout;
+    putIn(two, REPTILE_HOUSE_ORIGIN_X + TORTOISE_RIDE_STAND.x, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + TORTOISE_RIDE_STAND.z);
+    frames(2);
+  }, 60_000);
+
+  it('a hidden baby she finds is in her save and her book, and is still to find for player one', () => {
+    expect(world.reptileHouse.isInside(two), 'control: she is in the hall').toBe(true);
+    const babies = zonesFor(world.interactZones(second), second, []).filter((zone) => zone.id.startsWith('reptile:baby:'));
+    expect(babies.length, 'control: the babies that stay put are offered to her').toBeGreaterThanOrEqual(3);
+    const baby = babies[0]!;
+    const index = Number(baby.id.split(':')[2]);
+    expect(baby.actions?.(second).length, 'control: hers to find').toBe(1);
+    baby.actions!(second)[0]!.run(second);
+    // Seen red with the find in `saveFlags`: "expected false to be true".
+    expect(flagsOf(hers).reptileBabiesFound.has(index), 'in her save').toBe(true);
+    expect(flagsOf(mine).reptileBabiesFound.has(index), 'not in player one\'s').toBe(false);
+    expect(baby.actions!(second).length, 'found, for her').toBe(0);
+    // Seen red with one find for both: "expected 0 to be 1".
+    expect(baby.actions!(first).length, 'player one has it still to find').toBe(1);
+    // Her book says how far she is; player one's says nothing yet.
+    expect(secretProgressLabel('secret.snakeSpotter', hers, flagsOf(hers))).toBe('1/5');
+    expect(secretProgressLabel('secret.snakeSpotter')).toBeNull();
+  });
+
+  it('all five in her own save earn her the secret, and not player one', () => {
+    const found = (store: CharacterStore): boolean => store.get().collection['secret.snakeSpotter']?.discovered === true;
+    const exhibits = (world.reptileHouse as unknown as { hall: { exhibits: { babies: { index: number }[]; found(baby: unknown, by?: Actor): void } } }).hall.exhibits;
+    for (const baby of exhibits.babies) exhibits.found(baby, second);
+    expect(flagsOf(hers).reptileBabiesFound.size).toBe(5);
+    expect(found(hers), 'hers').toBe(true);
+    expect(found(mine), 'not player one\'s').toBe(false);
+    expect(flagsOf(mine).reptileBabiesFound.size, 'and none of the finds').toBe(0);
+    world.releaseVisitor(two);
+  });
+});
