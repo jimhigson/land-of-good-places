@@ -41,11 +41,14 @@ State: `[ ]` not started, `[x]` works for both (how it was seen is said),
    round, the spot a child left when she went into a booth
    (`NpcSystem.noticedBy`, `playerInGarden`, `asideFrom` ask `Player.away`).
    Test.
-7. [ ] **Close-up cameras in her half**: a hidden baby snake, the penguin
-   hill, the planetarium's sweep and its "Whose sky?" asked of whoever
-   starts the show, a second child's booth door shot.
-8. [ ] **"Press anywhere" for a second child**: a baby snake's close-up, off
-   the tortoise, up from a story cushion. (Down a tree: done, item 4.)
+7. [~] **Close-up cameras in her half**. Done: a hidden baby snake's, through
+   the camera of the child who found it, in her own half, held and skipped
+   by her own controls (`ReptileHouse.closeupOf`, `session/closeups.ts`;
+   test). Not yet: the penguin hill, the planetarium's sweep and "Whose
+   sky?", a second child's booth door shot.
+8. [x] **"Press anywhere" for a second child**: a baby snake's close-up,
+   off the tortoise, up from a story cushion, down a tree
+   (`parkClicks.ts` asks each of the child whose press it is). Test.
 9. [ ] **Two watching the telly together.**
 10. [ ] **The feast**: a bread chip for a second child, a pets' table each.
 11. [ ] **Pets sliding by themselves** (Penguin House) and **pets at the

@@ -799,6 +799,21 @@ export class Library implements GameSystem, VisitorHost {
     return this.seatedOn !== null && (this.player?.riding ?? false);
   }
 
+  /** `player` is on a story cushion that still has her: whichever child she is. */
+  seatedOf(player: Player): boolean {
+    if (player === this.player) return this.playerIsSeated;
+    const actor = this.players?.of(player);
+    const sitter = actor ? this.sitters.peek(actor) : undefined;
+    return sitter !== undefined && sitter.seatedOn !== null && player.rideHolder === sitter.holder;
+  }
+
+  /** A press of hers, anywhere: up off her own cushion. */
+  standUpOf(player: Player): void {
+    if (player === this.player) return this.standUp();
+    const actor = this.players?.of(player);
+    if (actor) this.standUpOther(actor);
+  }
+
   /** Where she stands outside: the plot's doormat, the one the paths are routed to. */
   get doormat(): { readonly x: number; readonly z: number } {
     return { x: this.deps.plot.entranceX, z: this.deps.plot.entranceZ };

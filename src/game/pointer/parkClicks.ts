@@ -33,14 +33,6 @@ export interface ParkClickParts {
   ownView(): boolean;
   /** The park is given no presses (`PointerControls`' `ignores`, but for where the press landed). */
   ignored(): boolean;
-  /**
-   * These are a child's who is not player one. What a press anywhere means
-   * while something has player one (on the tortoise, on a
-   * story cushion, the telly's remote, under a parachute) is asked of player
-   * one's state alone, so none of it is asked for her: each becomes hers as
-   * its subsystem learns who it is for.
-   */
-  readonly second?: true;
 }
 
 /**
@@ -74,21 +66,20 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
       // Up a tree, a tap anywhere means "come down": it is not a place to walk
       // to, and she cannot walk while riding the climb anyway. Whichever child she is.
       if (parts.treeClimbing().climbingOf(player)) return 'comeDown';
-      if (parts.second) return null;
-      // A baby snake's close-up: a tap anywhere skips it.
-      if (world.reptileHouse.babyCloseup.active) return 'skip';
+      // A baby snake's close-up, in her own picture: a tap anywhere skips it.
+      if (world.reptileHouse.closeupOf(player)) return 'skip';
       // On the tortoise, likewise (Jim, 2 October 2026).
-      if (world.reptileHouse.playerOnTortoise) return 'hopOff';
+      if (world.reptileHouse.onTortoiseOf(player)) return 'hopOff';
       // On a story cushion in the Library, the same (#718).
-      if (world.library.playerIsSeated) return 'standUp';
+      if (world.library.seatedOf(player)) return 'standUp';
       return null;
     },
     doAnywhere: (which) => {
       if (which === 'wake') world.hotel.wakeNap(player);
-      else if (which === 'skip') world.reptileHouse.babyCloseup.skip();
+      else if (which === 'skip') world.reptileHouse.skipCloseup(player);
       else if (which === 'comeDown') parts.treeClimbing().descend(player);
-      else if (which === 'hopOff') world.reptileHouse.dismountTortoise();
-      else world.library.standUp();
+      else if (which === 'hopOff') world.reptileHouse.dismountTortoise(player);
+      else world.library.standUpOf(player);
     },
     // On the telly sofa, a tap is for the remote in her hand: on one of its
     // buttons, it presses it; anywhere else it does nothing, and a tap on the

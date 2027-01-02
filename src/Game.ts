@@ -44,6 +44,7 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
+import { holdForCloseups } from './game/session/closeups';
 import { EVERYTHING, playersChosen, type PlayerDevices } from './game/session/deviceSplit';
 import { secondProfile } from './game/setup/secondCharacter';
 import { alsoPlaying } from './entities/npc/namesPlaying';
@@ -3547,12 +3548,7 @@ export class Game {
     this.warmNavigation();
     // A found baby snake is having its close-up: it has her, and any press
     // sends the camera home (`reptileHouse/babyCloseup.ts`).
-    const babyCloseup = this.world.reptileHouse.babyCloseup.active;
-    if (babyCloseup && !gameStore.get().paused) {
-      this.tapNavigator.cancel();
-      if (this.input.anyPress) this.world.reptileHouse.babyCloseup.skip();
-      this.input.swallow();
-    }
+    const babyCloseup = holdForCloseups(this.sessions, this.world.reptileHouse, gameStore.get().paused);
 
     // "The menu button should only show during normal gameplay. It should hide
     // during attractions" (#404). Re-derived every frame from the ride's own

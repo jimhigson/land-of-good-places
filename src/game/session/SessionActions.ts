@@ -148,7 +148,6 @@ export class SessionActions {
       view: () => host.lens(session),
       ownView: () => screen.claim !== null,
       ignored: () => this.blocked(),
-      second: true,
     });
   }
 

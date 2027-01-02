@@ -562,7 +562,35 @@ export class ReptileHouse implements GameSystem, VisitorHost {
   }
   private players: ParkPlayers | null = null;
   /** Another child's own close-up of an exhibit, through her own camera: made the first time she says hello to one. */
-  private readonly shots = new PerPlayer<{ readonly actor: Actor; camera: ExhibitCamera | null; letGo: (() => void) | null }>((actor) => ({ actor, camera: null, letGo: null }));
+  private readonly shots = new PerPlayer<{ readonly actor: Actor; camera: ExhibitCamera | null; letGo: (() => void) | null; baby: BabyCloseup | null }>((actor) => ({ actor, camera: null, letGo: null, baby: null }));
+
+  /** Another child's own shot of the hall, through her own camera: made the first time something is shown her. */
+  private shotOf(other: Actor): { camera: ExhibitCamera | null; baby: BabyCloseup | null } {
+    const shot = this.shots.of(other);
+    if (other.camera) shot.camera ??= new ExhibitCamera({ hall: this.hallRoot, physics: this.physics, camera: other.camera, seeThrough: this.seeThrough, room: REPTILE_HALL_ROOM });
+    return shot;
+  }
+
+  /** The close-up of a baby `player` found is up in her own picture, and has her: whichever child she is. */
+  closeupOf(player: Player): boolean {
+    return this.closeupFor(player)?.active ?? false;
+  }
+
+  /** A press of hers, anywhere: her own close-up goes home. */
+  skipCloseup(player: Player): void {
+    this.closeupFor(player)?.skip();
+  }
+
+  private closeupFor(player: Player): BabyCloseup | null {
+    if (player === this.player) return this.babyCloseup;
+    const actor = this.players?.of(player);
+    return (actor && this.shots.peek(actor)?.baby) ?? null;
+  }
+
+  /** `player` is the child on the tortoise's shell. */
+  onTortoiseOf(player: Player): boolean {
+    return this.hall?.ride.ridingOf(player) ?? false;
+  }
   /** Player one's half kept her own picture while a shot of hers runs with two playing (never one picture of both, which the shot would take from the other child). */
   private firstLetsGo: (() => void) | null = null;
 
@@ -598,8 +626,9 @@ export class ReptileHouse implements GameSystem, VisitorHost {
     return this.hall?.ride.parked ?? true;
   }
 
-  /** A tap anywhere while she is on the tortoise: off it, walking. */
-  dismountTortoise(): void {
+  /** A tap anywhere while she is on the tortoise: off it, walking. With `player` named, only if the shell is hers. */
+  dismountTortoise(player?: Player): void {
+    if (player && !this.onTortoiseOf(player)) return;
     this.hall?.ride.dismount();
   }
 
@@ -719,7 +748,15 @@ export class ReptileHouse implements GameSystem, VisitorHost {
       if (!shot?.camera || !lens || !controls) continue;
       const inside = this.isInside(actor.player);
       if (!inside && shot.camera.active) shot.camera.cancel();
-      shot.camera.update(dt, controls, actor.player, inside, this.bubbleFor);
+      shot.camera.update(dt, controls, actor.player, inside, shot.baby?.active ? 0 : this.bubbleFor);
+      const baby = shot.baby;
+      if (baby) {
+        const wasClose = baby.baby;
+        if (!inside) baby.end();
+        else baby.update(dt);
+        if (wasClose && !baby.active) this.heartsOver(wasClose);
+        if (baby.active && this.hall) this.hall.exhibits.posing = true;
+      }
       const claim = shot.camera.apply(lens);
       if (claim) lens.setFocusOverride(claim);
       else if (shot.letGo) lens.clearFocusOverride();
@@ -751,10 +788,7 @@ export class ReptileHouse implements GameSystem, VisitorHost {
       const wasClose = closeup.baby;
       closeup.update(dt);
       // Hearts over it from the park's own distance: as big as the baby is, they would hide it close up.
-      if (wasClose && !closeup.active) {
-        const over = wordsOver(wasClose, this.hallRoot);
-        this.hearts.puff(over.x, over.y + 0.3, over.z, this.rng);
-      }
+      if (wasClose && !closeup.active) this.heartsOver(wasClose);
       if (hall) hall.exhibits.posing = closeup.active;
       if (hall) {
         hall.stall.update(dt, elapsed);
@@ -1121,12 +1155,17 @@ export class ReptileHouse implements GameSystem, VisitorHost {
     this.bubbleFor = 1.6 + text.length * 0.07;
   }
 
+  /** Hearts over a baby whose close-up has gone home: from the park's own distance. */
+  private heartsOver(baby: HiddenBaby): void {
+    const over = wordsOver(baby, this.hallRoot);
+    this.hearts.puff(over.x, over.y + 0.3, over.z, this.rng);
+  }
+
   private onGreet(id: string, by?: Actor): void {
     const other = by && by.index > 0 ? by : null;
     if (other) {
       // Her own close-up, through her own camera, in her own half.
-      const shot = this.shots.of(other);
-      if (other.camera) shot.camera ??= new ExhibitCamera({ hall: this.hallRoot, physics: this.physics, camera: other.camera, seeThrough: this.seeThrough, room: REPTILE_HALL_ROOM });
+      const shot = this.shotOf(other);
       if (shot.camera && this.isInside(other.player)) shot.camera.start(id, this.exhibitSubjects(id), this.exhibitCast(id), other.player);
     } else {
       const player = this.player;
@@ -1139,10 +1178,18 @@ export class ReptileHouse implements GameSystem, VisitorHost {
   private onBabyFound(baby: HiddenBaby, words: string, by?: Actor): void {
     const at = wordsOver(baby, this.hallRoot);
     this.say(baby.item, words, at, at.y);
-    // The close-up is player one's camera; another child sees it come out from where she stands.
-    const hers = !by || by.index === 0;
-    if (hers && this.playerIsInside && this.babyCloseup.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
-    else if (!hers) this.hearts.puff(at.x, at.y + 0.3, at.z, this.rng);
+    // The close-up is the camera of the child who found it, in her own picture; the other sees it come out from where she stands.
+    const other = by && by.index > 0 ? by : null;
+    if (!other) {
+      if (this.playerIsInside && this.babyCloseup.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
+    } else {
+      const shot = this.shotOf(other);
+      if (shot.camera) shot.baby ??= new BabyCloseup(shot.camera);
+      // Her body and her pets' line as they are now: either may have been built again since her last find.
+      shot.baby?.attach(other.player, other.parade?.group ?? null);
+      if (shot.baby && this.isInside(other.player) && shot.baby.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
+      else this.hearts.puff(at.x, at.y + 0.3, at.z, this.rng);
+    }
     // All five in her own save: the secret is hers.
     if ((this.hall?.exhibits.foundBy(by) ?? 0) >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter', by?.store);
   }

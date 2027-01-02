@@ -178,6 +178,11 @@ export class TortoiseRide {
     return this.riding && !this.other;
   }
 
+  /** `player` is the child on its shell. */
+  ridingOf(player: Player): boolean {
+    return this.rider === player;
+  }
+
   /** Whoever is on its shell now, or null. */
   private get rider(): Player | null {
     return this.riding ? (this.other?.player ?? this.player) : null;

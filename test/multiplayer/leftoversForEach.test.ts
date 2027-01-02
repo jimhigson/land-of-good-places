@@ -205,8 +205,50 @@ describe('each child\'s own save', () => {
     expect(found(hers), 'hers').toBe(true);
     expect(found(mine), 'not player one\'s').toBe(false);
     expect(flagsOf(mine).reptileBabiesFound.size, 'and none of the finds').toBe(0);
-    world.releaseVisitor(two);
   });
+
+  it('a baby she finds has its close-up through her own camera, and her own press sends it home; a press anywhere gets her off the tortoise', async () => {
+    const { IsoCamera } = await import('../../src/core/IsoCamera');
+    const { holdForCloseups } = await import('../../src/game/session/closeups');
+    const house = world.reptileHouse;
+    const inner = house as unknown as { hall: { exhibits: { babies: unknown[] } }; onBabyFound(baby: unknown, words: string, by?: Actor): void };
+    const lens = new IsoCamera();
+    const bare = { store: hers, controls: herControls, walkTo: () => false } as unknown as ActorParts;
+    world.players.seat(second, { ...bare, camera: lens } as unknown as ActorParts);
+    try {
+      expect(house.isInside(two), 'control: she is in the hall').toBe(true);
+      inner.onBabyFound(inner.hall.exhibits.babies[0], '1 of 5 babies found!', second);
+      // Seen red with the close-up player one's alone: "expected false to be true".
+      expect(house.closeupOf(two), 'hers is up').toBe(true);
+      expect(house.closeupOf(one) || house.babyCloseup.active, 'player one\'s is not').toBe(false);
+      frames(30);
+      expect(house.closeupOf(two), 'control: it holds').toBe(true);
+      // Each child's controls, before anybody walks: hers are the close-up's, and her press sends it home.
+      const heard = { swallowed: 0, cancelled: 0 };
+      const session = (player: Player, anyPress: boolean) => ({ player, input: { anyPress, swallow: () => (heard.swallowed += 1) }, tapNavigator: { cancel: () => (heard.cancelled += 1) } });
+      expect(holdForCloseups({ all: [session(one, true), session(two, false)] } as never, house, false), 'player one\'s is not up').toBe(false);
+      expect(heard, 'her controls and her walk are held, and only hers').toEqual({ swallowed: 1, cancelled: 1 });
+      frames(5);
+      expect(house.closeupOf(two), 'player one\'s press is nothing to it').toBe(true);
+      holdForCloseups({ all: [session(one, false), session(two, true)] } as never, house, false);
+      frames(120);
+      expect(house.closeupOf(two), 'home on her own press').toBe(false);
+
+      // The tortoise: hers to get off by a press anywhere, and not player one's to end.
+      const ride = zonesFor(world.interactZones(second), second, []).find((zone) => zone.id === 'reptile:tortoiseRide');
+      expect(ride, 'control: the tortoise is offered to her').toBeDefined();
+      ride!.actions!(second)[0]!.run(second);
+      expect(two.riding && house.onTortoiseOf(two), 'she is on its shell').toBe(true);
+      expect(house.onTortoiseOf(one) || house.playerOnTortoise).toBe(false);
+      house.dismountTortoise(one);
+      expect(two.riding, 'player one\'s press does not take her off').toBe(true);
+      house.dismountTortoise(two);
+      expect(two.riding, 'her own does').toBe(false);
+    } finally {
+      world.players.seat(second, bare);
+      world.releaseVisitor(two);
+    }
+  }, 60_000);
 
   it('the books she has read are grey in her own picture, and bright in player one\'s', async () => {
     const layout = await import('../../src/world/library/layout');
@@ -240,6 +282,17 @@ describe('each child\'s own save', () => {
     expect(shown, 'the other child\'s picture: grey').toBe(true);
     world.library.booksInPicture(null);
     expect(shown, 'and put back after the last picture').toBe(false);
+
+    // A story cushion: hers to get up from by a press anywhere, and not player one's press.
+    const cushion = zonesFor(world.interactZones(second), second, []).find((zone) => zone.id.startsWith('library-sit:'))!;
+    expect(cushion, 'control: a cushion is offered to her').toBeDefined();
+    cushion.actions!(second)[0]!.run(second);
+    expect(two.riding && world.library.seatedOf(two), 'she is sat on it').toBe(true);
+    expect(world.library.seatedOf(one) || world.library.playerIsSeated).toBe(false);
+    world.library.standUpOf(one);
+    expect(two.riding, 'player one\'s press does not get her up').toBe(true);
+    world.library.standUpOf(two);
+    expect(two.riding || world.library.seatedOf(two), 'her own does').toBe(false);
     world.releaseVisitor(two);
   });
 });
