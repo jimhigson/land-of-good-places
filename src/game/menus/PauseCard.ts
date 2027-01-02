@@ -1,49 +1,160 @@
 import '../../ui/pauseCard.css';
 import { iconSvg } from '../../core/icons';
+import { isTouchDevice } from '../../core/device';
+import type { HintDevice } from '../../ui/useKey';
+import { fingersAreHers, type PlayerDevices } from '../session/deviceSplit';
 import { playerColourCss } from '../session/playerColours';
+import { PAUSE_PAD_LABEL } from './pausePresses';
+
+/** What of a child the card reads: her name, and what she is playing with just now. */
+export interface PausedChild {
+  readonly index: number;
+  readonly devices: PlayerDevices;
+  /** Which of her devices' buttons her hints name; none for a mouse or a finger (`ui/useKey.ts`). */
+  readonly hint: HintDevice;
+  readonly store: { get(): { readonly player: { readonly name: string } } };
+}
+
+/** How one child carries on: by a button of her own, or by the button on the card. */
+export type CarryOnBy = 'keyboard' | 'gamepad' | 'click' | 'tap';
 
 /**
- * **Who stopped the park**, with two players: a card in the middle of the
- * screen, over both halves, in the colour of the child whose pause button it
- * was (Jim, 1 Jan 2027: the real pause *"shows who paused"*). Either child's
- * pause button carries on.
+ * **How this child carries on, in her own device's words.** Her keyboard's
+ * Escape or her pad's RB while that is what she is using; the button on the
+ * card for a mouse ("click") or a finger ("tap"). A pad child whose pad is
+ * not in her hands (asleep, or never woken) is told its button all the same:
+ * it is the only thing she has.
+ */
+export function carryOnBy(child: Pick<PausedChild, 'devices' | 'hint'>, touch: boolean): CarryOnBy {
+  if (child.hint !== 'none') return child.hint;
+  if (child.devices.mouse && !(touch && fingersAreHers(child.devices) && child.devices.gamepad === false && !child.devices.keyboard)) return 'click';
+  if (touch && fingersAreHers(child.devices)) return 'tap';
+  if (child.devices.gamepad !== false) return 'gamepad';
+  return child.devices.keyboard ? 'keyboard' : 'click';
+}
+
+interface Row {
+  readonly root: HTMLElement;
+  readonly name: HTMLElement;
+  readonly how: HTMLElement;
+  readonly go: HTMLButtonElement;
+  shows: string;
+}
+
+/**
+ * **Who stopped the park, and how each child carries on**, with two players:
+ * a card in the middle of the screen, over both halves, trimmed in the colour
+ * of the child whose pause it was (Jim, 1 Jan 2027: the real pause *"shows
+ * who paused"*; 2 Jan: *"how each child carries on, in her own device's
+ * words"*). A line for each child, in her colour: "press Esc", "press RB", or
+ * a button of her own on the card to click or tap.
  *
- * Built only with two players. Written to only when who paused changes.
+ * It lies over the whole page while it is up: nothing under it can be
+ * pressed, so a panel one child has open stays exactly as it was.
+ *
+ * Built only with two players. Written to only when what it says changes.
  */
 export class PauseCard {
   private readonly root = document.createElement('div');
+  private readonly card = document.createElement('div');
   private readonly words = document.createElement('span');
-  private shownFor = '';
+  private readonly rows: Row[] = [];
+  private readonly list = document.createElement('div');
+  private readonly press: (index: number) => void;
+  private readonly touch = isTouchDevice();
+  private shownBy = -1;
 
-  constructor(container: HTMLElement) {
-    this.root.className = 'pause-card';
+  /** `press`: player `index`'s button on the card was pressed (`realPause.press`). */
+  constructor(container: HTMLElement, press: (index: number) => void = () => {}) {
+    this.press = press;
+    this.root.className = 'pause-layer';
     this.root.hidden = true;
-    this.root.setAttribute('role', 'status');
+    this.card.className = 'pause-card';
+    this.card.setAttribute('role', 'status');
+    const head = document.createElement('div');
+    head.className = 'pause-card__who';
     const icon = document.createElement('span');
     icon.className = 'emoji';
     icon.setAttribute('aria-hidden', 'true');
     icon.innerHTML = iconSvg('pause');
-    const text = document.createElement('span');
-    const hint = document.createElement('span');
-    hint.className = 'pause-card__hint';
-    hint.textContent = 'Press pause again to carry on';
-    text.append(this.words, hint);
-    this.root.append(icon, text);
+    head.append(icon, this.words);
+    this.list.className = 'pause-card__ways';
+    this.card.append(head, this.list);
+    this.root.append(this.card);
     container.append(this.root);
   }
 
-  /** Each frame: player `by` (0 is player one) called `name` stopped the park; -1 for nobody. */
-  show(by: number, name: string): void {
-    const now = by < 0 ? '' : `${by}:${name}`;
-    if (now === this.shownFor) return;
-    this.shownFor = now;
-    this.root.hidden = by < 0;
-    if (by < 0) return;
-    this.words.textContent = `${name || `Player ${by + 1}`} paused the park`;
-    this.root.style.setProperty('--pause-colour', playerColourCss(by));
+  /** Whether a press on `target` is on the card or the layer under it: the park's own taps leave it alone. */
+  holds(target: EventTarget | null): boolean {
+    return !this.root.hidden && target instanceof Node && this.root.contains(target);
+  }
+
+  /** Each frame: player `by` (0 is player one) stopped the park, -1 for nobody; `children` are all who are playing. */
+  show(by: number, children: readonly PausedChild[]): void {
+    if (by < 0) {
+      if (this.shownBy < 0) return;
+      this.shownBy = -1;
+      this.root.hidden = true;
+      return;
+    }
+    if (by !== this.shownBy) {
+      this.shownBy = by;
+      this.root.hidden = false;
+      this.card.style.setProperty('--pause-colour', playerColourCss(by));
+    }
+    const who = `${nameOf(children[by], by)} paused the park`;
+    if (this.words.textContent !== who) this.words.textContent = who;
+    for (let i = 0; i < children.length; i += 1) {
+      const child = children[i]!;
+      const row = this.rows[i] ?? this.addRow(child.index);
+      const way = carryOnBy(child, this.touch);
+      const name = nameOf(child, child.index);
+      const shows = `${name}|${way}`;
+      if (shows === row.shows) continue;
+      row.shows = shows;
+      row.name.textContent = name;
+      row.root.dataset.way = way;
+      // The keycap shows its keyboard or its pad face by the row's own device (`style.css`, "The use-it keycap").
+      row.root.dataset.input = way === 'gamepad' ? 'gamepad' : 'keyboard';
+      const keyed = way === 'keyboard' || way === 'gamepad';
+      row.how.innerHTML = keyed
+        ? `press <kbd class="use-key"><span class="use-key__kb">Esc</span><span class="use-key__pad use-key__pad--start" aria-hidden="true">${PAUSE_PAD_LABEL}</span></kbd> to carry on`
+        : `${way} to carry on`;
+      row.go.hidden = keyed;
+    }
   }
 
   dispose(): void {
     this.root.remove();
   }
+
+  private addRow(index: number): Row {
+    const root = document.createElement('div');
+    root.className = 'pause-card__way';
+    root.style.setProperty('--way-colour', playerColourCss(index));
+    const name = document.createElement('span');
+    name.className = 'pause-card__name';
+    const how = document.createElement('span');
+    how.className = 'pause-card__how';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'pause-card__go';
+    go.setAttribute('aria-label', 'Carry on');
+    go.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg('right')}</span>`;
+    // On the way down, as every game button is; and never a tap on the park behind it.
+    go.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.press(index);
+    });
+    root.append(name, how, go);
+    this.list.append(root);
+    const row: Row = { root, name, how, go, shows: '' };
+    this.rows.push(row);
+    return row;
+  }
+}
+
+function nameOf(child: PausedChild | undefined, index: number): string {
+  return child?.store.get().player.name.trim() || `Player ${index + 1}`;
 }

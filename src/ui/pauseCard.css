@@ -1,18 +1,34 @@
-/* Two players: who stopped the park (`game/menus/PauseCard.ts`). Over both
-   halves, in the middle of the screen, trimmed in the colour of the child
-   whose pause button it was. Never built with one player. */
+/* Two players: who stopped the park, and how each child carries on
+   (`game/menus/PauseCard.ts`). The layer lies over the whole page, so
+   nothing under it is pressed while the park stands still; the card is in
+   the middle of it, over both halves, trimmed in the colour of the child
+   whose pause it was. Never built with one player. */
+
+.pause-layer {
+  /* On the page, over the game and a map beside it alike. */
+  position: fixed;
+  inset: 0;
+  z-index: 58;
+  display: grid;
+  place-items: center;
+  padding: calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right)) calc(1rem + env(safe-area-inset-bottom))
+    calc(1rem + env(safe-area-inset-left));
+  pointer-events: auto;
+  background: rgba(74, 58, 82, 0.22);
+  user-select: none;
+  touch-action: none;
+}
+
+.pause-layer[hidden] {
+  display: none;
+}
 
 .pause-card {
-  position: absolute;
-  left: 50%;
-  top: 18%;
-  z-index: 45;
-  transform: translate(-50%, -50%);
   display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  max-width: min(90vw, 36rem);
-  padding: 1rem 1.5rem;
+  flex-direction: column;
+  gap: 0.625rem;
+  max-width: min(100%, 36rem);
+  padding: 1rem 1.5rem 1.125rem;
   font-size: var(--lgp-text-lg);
   font-weight: 800;
   color: var(--lgp-ink);
@@ -20,12 +36,15 @@
   border: 0.3125rem solid var(--pause-colour, #fff);
   border-radius: 1.5rem;
   box-shadow: var(--lgp-shadow);
-  pointer-events: none;
-  user-select: none;
 }
 
-.pause-card[hidden] {
-  display: none;
+.pause-card__who {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  font-size: var(--lgp-text-xl);
+  line-height: 1.15;
 }
 
 .pause-card .emoji {
@@ -34,9 +53,60 @@
   height: 2rem;
 }
 
-.pause-card__hint {
-  display: block;
-  font-size: var(--lgp-text-min);
+.pause-card__ways {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* One child's way to carry on: her name in her own colour, then her own button. */
+.pause-card__way {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 3.5rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.875rem;
+  border-radius: 1rem;
+  background: #fff;
+  border-left: 0.5rem solid var(--way-colour, #fff);
+}
+
+.pause-card__name {
+  flex: none;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pause-card__name::after {
+  content: ':';
+}
+
+.pause-card__how {
+  flex: 1;
   font-weight: 700;
-  opacity: 0.8;
+}
+
+.pause-card__go {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  cursor: var(--cursor-press, pointer);
+  color: var(--lgp-ink);
+  background: var(--lgp-mint);
+  border: 0.25rem solid var(--way-colour, #fff);
+  border-radius: 50%;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+}
+
+.pause-card__go[hidden] {
+  display: none;
+}
+
+.pause-card__go:active {
+  transform: translateY(0.1875rem);
 }

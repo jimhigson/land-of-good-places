@@ -96,6 +96,14 @@ export class ScreenControls {
    */
   fingersPause = false;
   private pauseAllowed = false;
+  /**
+   * **With two players her pause is on the screen whatever she plays with**,
+   * in her own corner, and says her own button for it (O, RB) where she has
+   * one: it is the only pause that is not also a way out, so she has to be
+   * told it. Null with one player. The answer replaces what {@link setPause}
+   * is told: `null` for no button, else whether the park is stopped.
+   */
+  pauseForAll: (() => boolean | null) | null = null;
 
   /** What the button is in the corner of ({@link hopTakes}, {@link footTaken}). */
   private extent: () => ControlsExtent;
@@ -156,7 +164,8 @@ export class ScreenControls {
   /** `null` where the park cannot be paused; else whether it is. For a mouse; and for a finger with two players ({@link fingersPause}). */
   setPause(paused: boolean | null): void {
     this.pauseAllowed = paused !== null;
-    const hers = this.input.mouseInUse || (this.fingersPause && this.touch && this.fingers);
+    if (this.pauseForAll) paused = this.pauseForAll();
+    const hers = this.pauseForAll !== null || this.input.mouseInUse || (this.fingersPause && this.touch && this.fingers);
     const shows = paused === null || !hers ? 'none' : paused ? 'play' : 'pause';
     if (shows === this.pauseShows) return;
     this.pauseShows = shows;
@@ -165,6 +174,12 @@ export class ScreenControls {
     this.pause.setAttribute('aria-label', shows === 'play' ? 'Carry on' : 'Pause');
     const glyph = this.pause.querySelector<HTMLElement>('.screen-glyph');
     if (glyph) glyph.innerHTML = iconSvg(shows === 'play' ? 'right' : 'pause');
+  }
+
+  /** Her own key and pad button for the pause, on the button: shown by her device, and not at all for a mouse or a finger (`ui/useKey.ts`). */
+  namePauseKeys(key: string, pad: string): void {
+    if (this.pause.querySelector('.use-key')) return;
+    this.pause.insertAdjacentHTML('beforeend', `<kbd class="use-key park-pause__key"><span class="use-key__kb">${key}</span><span class="use-key__pad use-key__pad--start" aria-hidden="true">${pad}</span></kbd>`);
   }
 
   /** Whether the park may be paused or carried on just now, as {@link setPause} was last told. */

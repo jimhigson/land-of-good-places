@@ -22,6 +22,8 @@ import type { SessionWipe } from './PlayerSession';
 export class PlayerSessions {
   /** Every local player's session, in the order their controls are read each frame. */
   readonly all: PlayerSession[];
+  /** Straight after every child's controls are read, before anything hears them: each child's own pause (`menus/pausePresses.ts`). Null with one player. */
+  afterRead: (() => void) | null = null;
   /** The park's buildings, as a second child's doors need them. Null until one has joined a park that has them. */
   private park: SessionPark | null = null;
 
@@ -75,6 +77,7 @@ export class PlayerSessions {
   /** The other players' controls, straight after player one's. */
   readOthers(): void {
     for (let i = 1; i < this.all.length; i += 1) this.all[i]!.readControls();
+    this.afterRead?.();
   }
 
   /**

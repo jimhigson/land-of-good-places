@@ -19,6 +19,7 @@ import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import { takeChildSelfie } from './childSelfie';
 import { PauseCard } from './PauseCard';
+import { PausePresses } from './pausePresses';
 import { realPause } from './realPause';
 import { mayPause } from '../session/pauseForAll';
 
@@ -36,6 +37,8 @@ export interface MenusHost {
   readonly screenControls: { readonly pausable: boolean };
   /** The card of what is new, up over everybody in the first moment of a visit: either child's button shuts it. */
   readonly whatsNew: { readonly isOpen: boolean; close(): void };
+  /** Player one's curtain game: Keeb-Kerb pauses itself on the pad's RB, which is then not the park's. */
+  readonly miniGames: { readonly ownsPadStartAndBack: boolean };
 }
 
 /** Any button of a pad but the one that uses a thing: while one of her things is up front in her book, it puts it back (`Game`'s own list, for player one). */
@@ -74,12 +77,20 @@ export class PlayerMenus {
   private readonly host: MenusHost;
   private readonly children: ChildMenus[] = [];
   private readonly pauseCard: PauseCard;
+  /** Each child's own pause, heard before anything else hears her buttons. */
+  private readonly presses: PausePresses;
 
   constructor(host: MenusHost, parts: MenusParts) {
     this.host = host;
-    this.pauseCard = new PauseCard(parts.page);
+    // On the page itself, not in the game's own layer: a child's map is beside that, and the card is over both.
+    this.pauseCard = new PauseCard(document.body, (index) => realPause.press(index));
     const { all } = host.sessions;
     for (let i = 1; i < all.length; i += 1) this.children.push(new ChildMenus(all[i]!, host, parts, () => this.mapPane(i)));
+    this.presses = new PausePresses(all.map((session) => session.input), (index) => index === 0 && host.miniGames.ownsPadStartAndBack);
+    host.sessions.afterRead = () => this.presses.hear();
+    // The real pause puts no child's map away: it is there when the park carries on.
+    host.parkMap.staysThroughPause = true;
+    for (const child of this.children) child.map.staysThroughPause = true;
     // Player one's map is in her own half too from here on, not beside the whole game.
     host.parkMap.inPane(() => this.mapPane(0));
     // And her Cute-o-dex, which no longer stops the park; the keyboard's own keys for it are hers only if the keyboard is.
@@ -103,7 +114,8 @@ export class PlayerMenus {
   /** Whether a pointer event is on a second child's map: the park's own taps and pinches leave it alone. */
   holds(target: EventTarget | null): boolean {
     for (const child of this.children) if (child.map.holds(target)) return true;
-    return false;
+    // Nor a press on the card over the stopped park: it walks nobody.
+    return this.pauseCard.holds(target);
   }
 
   /**
@@ -143,8 +155,7 @@ export class PlayerMenus {
   /** Once a frame, after everything in the park has moved and before it is drawn. */
   update(dt: number): void {
     for (const child of this.children) child.update(dt);
-    const by = realPause.holder;
-    this.pauseCard.show(by, by < 0 ? '' : (this.host.sessions.at(by)?.store.get().player.name ?? ''));
+    this.pauseCard.show(realPause.holder, this.host.sessions.all);
   }
 
   /** How much of picture `index` its child's own selfie has, between the black bands; null for all of it. */
@@ -158,6 +169,8 @@ export class PlayerMenus {
   }
 
   dispose(): void {
+    this.host.sessions.afterRead = null;
+    this.host.parkMap.staysThroughPause = false;
     for (const child of this.children) child.dispose();
     this.pauseCard.dispose();
   }
@@ -417,8 +430,8 @@ export class ChildMenus {
       this.shareUse();
       return;
     }
-    // The real pause. Not from a ride's seat, whose way out that button is, nor where player one's own
-    // could not stop the park either (`session/pauseForAll.ts`): some of her panels hold it still themselves.
-    if (input.justPressed('menu') && !this.session.player.riding && mayPause(this.session, this.host.screenControls.pausable)) realPause.toggle(this.session.index);
+    // Escape where it is the way out of nothing: the real pause. Not from a ride's seat, whose way out it is.
+    // Player one's ride, panel or game is no reason she may not (her own pause is heard first, from anywhere: `pausePresses.ts`).
+    if (input.justPressed('menu') && !this.session.player.riding && mayPause(this.session, realPause.pressable)) realPause.toggle(this.session.index);
   }
 }

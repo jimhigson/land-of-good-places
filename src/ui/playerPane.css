@@ -132,6 +132,22 @@
   right: calc(0.75rem + var(--pane-safe-right));
 }
 
+/* Beside her way off a ride, not under it: both are in her corner while she rides. */
+.leave-x:not([hidden]) ~ .park-pause {
+  margin-right: 4.25rem;
+}
+
+/* Her own button for it, on the pause: O on a keyboard, RB on a pad, and no
+   key at all for a mouse or a finger, which press the button itself. */
+.park-pause__key {
+  position: absolute;
+  left: 50%;
+  bottom: -0.875rem;
+  transform: translateX(-50%);
+  font-size: var(--lgp-text-min);
+  white-space: nowrap;
+}
+
 /* ---- her crosses, clear of the pause button in her corner -----------------
 
    The pause button (`.park-pause`, 3.5rem wide, 0.875rem in) is the only

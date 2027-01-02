@@ -488,6 +488,11 @@ export class InputSystem implements PlayerControls, ControlGate, NavigationAssis
     this.takePointerPress();
   }
 
+  /** This frame's press of `action` was for something: nobody further on hears it. The other presses stand. */
+  takePress(action: InteractFreeAction): void {
+    this.pressed &= ~actionBit(action);
+  }
+
   /**
    * **This frame's presses and pushes mean nothing further**: nobody
    * downstream sees them, `InteractRouter` included. For a moment that has her and reads

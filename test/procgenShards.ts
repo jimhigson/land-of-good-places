@@ -328,6 +328,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
     'test/balloonEye.test.ts',
     'test/world/skyline.test.ts',
+    // mp/s3-pause: each child's own pause, the controllers and the screens before the park. Milliseconds each.
+    'test/multiplayer/pausePresses.test.ts',
   ],
 ];
 

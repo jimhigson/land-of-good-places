@@ -21,6 +21,25 @@ export const realPause = {
   },
 
   /**
+   * **Player `index`'s own pause, which is a pause and nothing else** (with
+   * two players: O on the keyboard, RB on a pad, the button in her corner):
+   * it stops the park wherever she is, or carries on from a pause a pause
+   * button made. Nothing, over a park something else is holding still (a
+   * book, a controller gone to sleep): that is not a pause to carry on from.
+   * True if it did either.
+   */
+  press(index: number): boolean {
+    if (!this.pressable) return false;
+    this.toggle(index);
+    return true;
+  },
+
+  /** Whether a pause button would do anything just now: the park is going, or a pause button stopped it. */
+  get pressable(): boolean {
+    return !gameStore.get().paused || this.holder >= 0;
+  },
+
+  /**
    * **Player `index`'s pause press, in a park a pause button stopped**: it
    * carries on, as the card over it says, and that press is for nothing
    * else. The same button is her way off a ride and out of a game, which are

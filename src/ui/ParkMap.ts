@@ -939,8 +939,16 @@ export class ParkMap implements ControlOwner {
    * she is not playing it.
    */
   private mustShut(): boolean {
-    return gameStore.get().paused || this.deps.blocked();
+    return (gameStore.get().paused && !this.staysThroughPause) || this.deps.blocked();
   }
+
+  /**
+   * With two players the real pause stops both children where they are and
+   * puts nothing away: the child whose map this is may not be the one who
+   * pressed it, and it is there again when the park carries on
+   * (`game/menus/PlayerMenus.ts`). False with one player, as ever.
+   */
+  staysThroughPause = false;
 
   /** Redraws for a new size — but not for the observer's report of the size it was just drawn at. */
   private onResize(): void {

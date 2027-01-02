@@ -11,7 +11,8 @@ import type { World } from '../../world/World';
 import type { HoverIntent } from '../pointer/HoverIntent';
 import { fingersAreHers } from '../session/deviceSplit';
 import { PadsInPlay } from '../session/padsInPlay';
-import { mayPause } from '../session/pauseForAll';
+import { PAUSE_KEY_LABEL, PAUSE_PAD_LABEL } from '../menus/pausePresses';
+import { realPause } from '../menus/realPause';
 import { playerColour, playerColourCss } from '../session/playerColours';
 import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
@@ -127,9 +128,9 @@ export class PlayerHalves {
       const extent = { right: 0, bottom: 0, width: 0 };
       const measure = (): ControlsExtent => extent;
       let controls: ScreenControls | null = null;
-      // Whose corner has a pause button in it: player one's always (the page's, moved to her corner below), another
-      // child's only with the glass. What is opened in her pane keeps its own cross clear of it (`ui/playerPane.css`).
-      pane.dataset.pause = String(first || fingersAreHers(session.devices));
+      // Every child's corner has her pause button in it (player one's is the page's, moved to her corner below).
+      // What is opened in her pane keeps its own cross clear of it (`ui/playerPane.css`).
+      pane.dataset.pause = 'true';
       if (first) host.screenControls.moveHop(pane, measure);
       else {
         // Her own way out of a ride and her own pause, in her own top corner.
@@ -138,6 +139,8 @@ export class PlayerHalves {
         controls.fingers = fingersAreHers(session.devices);
         controls.fingersPause = true;
       }
+      // Her pause, in her own corner whatever she plays with: a pause and nothing else, from anywhere (`menus/pausePresses.ts`).
+      this.givePause(controls ?? host.screenControls, index);
 
       // Her own iris, last: over everything else in her half. It waits for
       // the same warm-up the whole screen's does before it opens. (Until each
@@ -210,11 +213,8 @@ export class PlayerHalves {
         // Her way off a ride that has her picture: it presses her own `cancel`, as B and Backspace do.
         const { claim } = session.screen;
         controls.setLeave(claim !== null && claim.vehicle !== undefined && this.panes.shown(i));
-        // Her pause is everybody's (Jim: *"only the real pause button stops both"*): Escape, her pad's, or the button in her corner.
-        // The button is shown here; the press itself, from any of the three, is heard once, by her own menus
-        // (`menus/PlayerMenus.ts`, `realPause`), which also say on the card who stopped the park.
-        const pausable = mayPause(session, this.host.screenControls.pausable) && this.panes.shown(i);
-        controls.setPause(pausable ? paused : null);
+        // Her pause is everybody's (Jim: *"only the real pause button stops both"*). Whether its button is up is `givePause`'s to say.
+        controls.setPause(null);
       }
       // Which keycaps her own pane shows: her own device's, and none for a mouse (`ui/useKey.ts`).
       const input = session.hint;
@@ -226,6 +226,22 @@ export class PlayerHalves {
     // After each child's own pause: a press that carried the park on is not heard twice.
     this.pads.update();
     this.arrows.update(this.covered);
+  }
+
+  /**
+   * Player `index`'s pause button is the real pause itself, for her, and is
+   * up wherever a pause button would do anything and her corner is on the
+   * screen. Not while the park is stopped: the card over it has each child's
+   * way to carry on, and lies over this.
+   */
+  private givePause(controls: ScreenControls, index: number): void {
+    controls.pauseInstead = () => {
+      realPause.press(index);
+      return true;
+    };
+    controls.namePauseKeys(PAUSE_KEY_LABEL, PAUSE_PAD_LABEL);
+    // Player one's is the page's own: there over one picture of anything, where no pane is.
+    controls.pauseForAll = () => (!gameStore.get().paused && (index === 0 || this.panes.shown(index)) ? false : null);
   }
 
   /** A second child's own row of buttons and purse, or null: player one's are the game's. */
@@ -247,6 +263,7 @@ export class PlayerHalves {
 
   dispose(): void {
     this.host.screenControls.fingersPause = false;
+    this.host.screenControls.pauseForAll = this.host.screenControls.pauseInstead = null;
     this.pads.dispose();
     this.uiRoot.style.removeProperty('--own-corner-right');
     this.uiRoot.style.removeProperty('--own-corner-top');
@@ -307,8 +324,8 @@ export class PlayerHalves {
       const own = this.panes.rect(0);
       let right = 0;
       for (const rect of views.panes.views) right = Math.max(right, rect.x + rect.width);
-      // In one picture of them both, beside a child with no buttons on the screen, the screen's own corner is free: hers is that.
-      const hers = this.panes.shown(0) && !(views.joined && !this.halves.some(({ controls }) => controls?.shown));
+      // Her own side's corner in one picture of them both too: the other child's pause is in the screen's.
+      const hers = this.panes.shown(0);
       this.uiRoot.style.setProperty('--own-corner-right', `${hers ? Math.max(0, right - own.x - own.width) : 0}px`);
       this.uiRoot.style.setProperty('--own-corner-top', `${hers ? own.y : 0}px`);
       // What takes her presses over the whole page (the stall keeper's talk) keeps to her own picture: a finger in the other half is the other child's.
