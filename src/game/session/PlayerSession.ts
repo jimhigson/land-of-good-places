@@ -136,6 +136,8 @@ export class PlayerSession implements FramePlayer, ActorParts {
   actions: SessionActions | null = null;
   /** A child after player one's own scene for asking a pet to join her (`sessionInvites.ts`): hers once she is in the park's list. */
   invites: SessionInvites | null = null;
+  /** A child after player one's own talk with the Space Ferris Wheel's keeper (`ferrisForTwo.ts`), the same way. */
+  talk: { aim(): void; update(frame: FrameContext): void; dispose(): void } | null = null;
   /** Her own part of the screen: where her panels go, her iris, and what has her picture's camera (`SessionScreen.ts`). */
   readonly screen = new SessionScreen(this);
   /** Her picture is not on the screen: something has the whole of it. `hud/PlayerHalves.ts` says; false with one player. */
@@ -290,6 +292,7 @@ export class PlayerSession implements FramePlayer, ActorParts {
     const { player, camera } = this;
     // A pet being asked to join her has her camera: the two of them from the side.
     this.invites?.aim();
+    this.talk?.aim();
     camera.setLookBounds(playBoundsAt(player.position.x, player.position.z));
     camera.update(this.frame, player.position, player.velocity, player.framePath, player.topHeight, player.flightHeight);
   }
@@ -298,6 +301,7 @@ export class PlayerSession implements FramePlayer, ActorParts {
   updateOwn(): void {
     for (const system of this.systems) system.update(this.frame);
     this.invites?.update(this.frame);
+    this.talk?.update(this.frame);
     // After her line, whose pets her use button may be for: what she has selected, her button, her chips, her outline.
     this.actions?.update(this.frame);
   }
@@ -317,6 +321,7 @@ export class PlayerSession implements FramePlayer, ActorParts {
     this.input.detach();
     this.actions?.dispose();
     this.invites?.dispose();
+    this.talk?.dispose();
     for (const system of this.systems) system.dispose?.();
     this.heldBalloons.dispose();
     this.tapNavigator.dispose();

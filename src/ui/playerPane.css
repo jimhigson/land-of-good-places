@@ -127,8 +127,9 @@
   inset: 0;
 }
 
-/* …and the cars' card, in the choosing child's own half: all of her pane, whatever player one's part of the page is. */
-.player-pane .shop-panel.picture-choice {
+/* …and the cars' card and the keeper's talk, in the choosing child's own half: all of her pane, whatever player one's part of the page is. */
+.player-pane .shop-panel.picture-choice,
+.player-pane .keeper-talk {
   inset: 0;
 }
 

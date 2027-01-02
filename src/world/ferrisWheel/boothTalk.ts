@@ -2,7 +2,8 @@ import type { Vector3 } from 'three';
 import type { KeeperHandle } from '../../art/models/keeper';
 import type { InviteStage } from '../petInvite/invites';
 import { PET_INVITE } from '../petInvite/invites';
-import { saveFlags } from '../../state/flags';
+import { saveFlags, type SaveFlags } from '../../state/flags';
+import type { Screens } from '../../core/input/Screens';
 import { FaceLight } from '../flume/faceLight';
 import type { KeeperTalk } from './keeperTalk';
 
@@ -56,6 +57,10 @@ export interface TalkStage extends InviteStage {
   hop(): void;
   /** Something is still covering the park: the picture is not hers to see yet. */
   covered(): boolean;
+  /** Whose controls press "Next" and the way out: her own, for a child after player one (`ActorScreen.buttons`). The page's where none is given. */
+  readonly buttons?: Screens;
+  /** Where it is kept that she has heard it: her own save's, for a child after player one. Player one's where none is given. */
+  readonly flags?: SaveFlags;
 }
 
 /** Puts the cars up, and says when one is chosen or none is wanted. Returns the way to take them down again. */
@@ -107,7 +112,7 @@ export class BoothTalk {
     };
     PET_INVITE.load().then((kit) => {
       this.fetching = false;
-      if (asked === this.asked && !this.stage.player.riding) this.scene = new kit.KeeperTalk(this.stage, ask, this.only ? this.only === 'short' : saveFlags.ferrisTalkHeard);
+      if (asked === this.asked && !this.stage.player.riding) this.scene = new kit.KeeperTalk(this.stage, ask, this.only ? this.only === 'short' : (this.stage.flags ?? saveFlags).ferrisTalkHeard);
       // No talk to be had (the file did not come): the cars, as before.
     }, straight);
   }

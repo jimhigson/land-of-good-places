@@ -448,8 +448,9 @@ export class KeeperTalk {
     }
     if (phase === 'choose') {
       this.hideLayer();
-      if (!saveFlags.ferrisTalkHeard) {
-        saveFlags.markFerrisTalkHeard();
+      const flags = stage.flags ?? saveFlags;
+      if (!flags.ferrisTalkHeard) {
+        flags.markFerrisTalkHeard();
         stage.save();
       }
       this.putCarsAway = this.ask((chose) => this.next(chose ? 'in' : 'home'));
@@ -497,7 +498,7 @@ export class KeeperTalk {
     });
     this.stage.uiRoot.append(layer);
     this.layer = layer;
-    this.leaveScreens = screens.add({
+    this.leaveScreens = (this.stage.buttons ?? screens).add({
       name: 'keeperTalk',
       root: layer,
       isOpen: () => layer.isConnected,

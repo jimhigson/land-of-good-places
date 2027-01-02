@@ -3066,6 +3066,10 @@ const NOT_DRIVEN: Readonly<Record<string, string>> = {
   'src/Game.ts: else this.player.teleportTo(x, y, z, yaw);': '/spawn?pos=x,y,z: Game.enterDebugSpawn — the same Player.teleportTo',
   'src/world/FacePaintStall.ts: this.player.teleport(this.standX, this.standZ, Math.atan2(stallX() - this.standX, stallZ() - this.standZ));':
     "/face-paint: FacePaintStall.requestOpen, reached only from Game's deep-link dispatch (Game is not constructible headless) — the same Player.teleport, onto the stall's own stand spot, the one its chip walks her to",
+  'src/world/ferrisWheel/FerrisWheelRide.ts: this.mate?.player.beginRide(this.holder);':
+    'two players in one car of the Space Ferris Wheel (they chose the same kind): this check has one player; played in a browser with two (HANDOFF-mp-s3-ferris.md) and held by test/multiplayer/ferrisForBoth.test.ts',
+  'src/world/ferrisWheel/FerrisWheelRide.ts: this.mate.player.endRide({ x: mx, y: terrainHeight(mx, mz), z: mz, facing });':
+    "the second child of that car put down beside the wheel's way out, through the put-down rule like the first: two players only, as above",
   'src/world/coaster/Coaster.ts: this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });':
     "the Sky Cruiser on a park with no station (one decided before the station existed): its rider put down at the plan's exit; this park has a station, and its deck's put-down is driven",
   'src/world/balloon/BalloonRide.ts: player.beginRide(jump.holder);':
