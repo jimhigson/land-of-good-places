@@ -81,11 +81,18 @@ export function railwayBed(route: TrainRoute): GroundBed {
   return { id: 'railway', points, closed: true, halfWidth: 2.2, bank: 4, grade: 0.06, firm: true, turn: 1 };
 }
 
+/**
+ * The least a path's bed is level each side of its middle, metres: a slanting path's must take in the ground's lattice
+ * corners either side of its line (`LATTICE_PITCH` over root two apart), or none of the corners under it is beside
+ * another and nothing levels it. A 2 m path climbed 24% where a 2.6 m one climbed 8%.
+ */
+const BED_HALF_LEAST = 1.7;
+
 /** A path's bed, along the line it is drawn on. */
 export function pathBed(route: RouteDefinition): GroundBed {
   const curve = routeCurve(route);
   const points = curvePoints(curve, Math.max(2, Math.ceil(curve.getLength() / BED_STEP))).map(({ x, z }) => ({ x, z }));
   // A closed curve's last point is its first again.
   if (route.closed) points.pop();
-  return { id: route.name, points, closed: route.closed, halfWidth: route.width / 2 + 0.4, bank: 4, grade: 0.085, turn: 2 };
+  return { id: route.name, points, closed: route.closed, halfWidth: Math.max(BED_HALF_LEAST, route.width / 2 + 0.4), bank: 4, grade: 0.085, turn: 2 };
 }

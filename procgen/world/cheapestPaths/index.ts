@@ -39,7 +39,7 @@ export const PATH_COST = 2;
 /** What a path at 45 degrees costs, to one along x or z: a mild preference, "not banning diagonal, but discouraging them". */
 export const DIAGONAL_COST = 1.6;
 /** What a park's paths are judged by. */
-export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 20, narrow: 0.35, junction: 60 };
+export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 20, narrow: 0.25, junction: 60 };
 /** The heat, in walks, at which grass is half way to being as easy to walk on as paving. */
 const PULL = 40;
 /** Changes tried from each start, and in tidying. */
@@ -58,6 +58,11 @@ function ringRoad(): RouteDefinition {
 }
 
 export interface CheapestPaths { readonly net: Net; readonly graph: PathGraph; readonly total: number; readonly metres: number; readonly seconds: number }
+
+let chosen: Net | null = null;
+/** The paths somebody has chosen for this park off a map: the search begins at them, and only betters them. */
+export function beginAt(net: Net): void { chosen = net; }
+export const begunAt = (): Net | null => chosen;
 
 /**
  * The park's paths, or the place no path reaches. Yields between its steps.
