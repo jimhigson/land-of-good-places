@@ -280,6 +280,26 @@ describe('two children, one picture when close', () => {
     expect(r.mode()).toBe('joined');
   });
 
+  // mp/s3-vehicles. Seen red with `arrange(true)` for every whole picture: "a part of it each: expected 1 to be 2".
+  it('aboard one vehicle the two have one picture, and a part of it each for their own buttons; in different ones, or one not riding, no', () => {
+    const r = rig();
+    r.run(1.5);
+    const train = {};
+    r.a.screen.claim = { vehicle: train };
+    r.b.screen.claim = { vehicle: train };
+    r.setWhole(true);
+    r.frame();
+    expect(r.views.count, 'one picture').toBe(1);
+    expect(r.views.panes.views.length, 'a part of it each').toBe(2);
+    r.b.screen.claim = { vehicle: {} };
+    r.frame();
+    expect(r.views.panes.views.length).toBe(1);
+    r.a.screen.claim = {};
+    r.b.screen.claim = {};
+    r.frame();
+    expect(r.views.panes.views.length, 'nor two claims of no vehicle').toBe(1);
+  });
+
   // Seen red (1 Jan 2027) with the claims left out of `apart` in `Together.frame`: "expected 'joined' to be 'splitting'".
   it('splits while either child\'s own picture is claimed by a camera of hers (a ride, a card), and joins again after', () => {
     const r = rig();
