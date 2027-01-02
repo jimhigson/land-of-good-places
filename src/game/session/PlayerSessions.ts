@@ -15,6 +15,8 @@ import type { SessionWipe } from './PlayerSession';
 /** How long a link has to put player one where it is going, seconds; and how long she has stood there before the others are brought. */
 const LINK_WAIT = 12;
 const LINK_SETTLE = 0.5;
+/** Further from her than this, metres, another child has been left behind by the link. */
+const LINK_APART = 6;
 
 /**
  * **The local players, player one first.** One, unless a second has joined.
@@ -31,6 +33,8 @@ export class PlayerSessions {
   /** A link is putting player one somewhere ({@link followFirst}): seconds left to wait for her, and how long she has been there. */
   private linkedFor = 0;
   private thereFor = 0;
+  /** Where player one stood when the link began: she is "there" in the park once she is somewhere else. */
+  private readonly linkedFrom = { x: 0, z: 0 };
 
   constructor(first: PlayerSession) {
     this.all = [first];
@@ -82,13 +86,18 @@ export class PlayerSessions {
   /**
    * **A developer's link is for everybody playing**: it puts player one in a
    * room (`/penguin-house?at=top`, `/library`, `/castle`), through her iris,
-   * and each other child is put down at her side once she is there, in place
-   * of being left at the gate. A building with a way of its own of bringing
-   * the others (the hotel's, by its lift) has done so by then, her iris up.
+   * or somewhere else in the park (`/statue`, `/map?pos=`), and each other
+   * child is put down at her side once she is there, in place of being left
+   * at the gate. A building with a way of its own of bringing the others (the
+   * hotel's, by its lift) has done so by then, her iris up. A link that puts
+   * her on a ride leaves the others where they are: a ride is one child's.
    */
   followFirst(): void {
     this.linkedFor = LINK_WAIT;
     this.thereFor = 0;
+    const { position } = this.first.player;
+    this.linkedFrom.x = position.x;
+    this.linkedFrom.z = position.z;
   }
 
   /** {@link followFirst}, a frame on. */
@@ -96,13 +105,17 @@ export class PlayerSessions {
     this.linkedFor -= realDt;
     const { first } = this;
     const space = first.space;
-    const there = space !== SPACE_GARDEN && !first.wiping && !first.player.riding;
+    const { x, z } = first.player.position;
+    const moved = space !== SPACE_GARDEN || Math.hypot(x - this.linkedFrom.x, z - this.linkedFrom.z) > LINK_APART;
+    const there = moved && !first.wiping && !first.player.riding;
     this.thereFor = there ? this.thereFor + realDt : 0;
     if (this.thereFor < LINK_SETTLE) return;
     this.linkedFor = 0;
     for (let i = 1; i < this.all.length; i += 1) {
       const session = this.all[i]!;
-      if (session.space !== space && !session.wiping && !session.player.riding) standBeside(first, session, this.park);
+      if (session.wiping || session.player.riding) continue;
+      const hers = session.player.position;
+      if (session.space !== space || Math.hypot(hers.x - x, hers.z - z) > LINK_APART) standBeside(first, session, this.park);
     }
   }
 
