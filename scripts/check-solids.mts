@@ -425,6 +425,7 @@ const NOT_ROOF_KINDS: Readonly<Record<string, string>> = {
   [ROOF_GUARD_SOLID]: "the wall over the roof garden's parapet, from the merlons' tops up past anything she can launch herself to: nothing to stand on, and not meant to be",
   'station canopy post': "a post under a station's roof, its top under the roof",
   'picnic basket lid': "the lid of the hamper on the fireworks' picnic blanket, on the grass: it covers a basket, not a place",
+  'the grown-up on the roof garden': "a person standing on the roof garden's floor (`Building.placeGrownUp`), named for where he stands: a body, not a cover over anything",
 };
 /** Is this the solid of an exhibit's habitat — standing on it is standing over the animals? */
 const isEnclosure = (kind: string): boolean => /'s enclosure$/.test(kind);

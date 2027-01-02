@@ -1297,6 +1297,7 @@ export class DayNight implements GameSystem {
   }
 
   /** What {@link placeSkyDiscs} places: the sun's direction and height, and its colour for the hour, as last painted. */
+  // flat-ok: a first value only; it is copied from the sun's own direction before the discs read it.
   private readonly skyDiscs = { sun: new Vector3(0, 1, 0), altitude: 0, colour: PALETTE.sunSet as number };
 
   /**

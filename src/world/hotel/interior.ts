@@ -2774,6 +2774,7 @@ export class HotelInterior {
       this.checkWardrobe(visitor);
     }
     // After the door: one with no iris has already put her out on the doormat.
+    // flat-ok: the hotel's rooms are their own flat space, every floor at or above y 0; this is under all of them.
     if (visitor.inside && !spaces.isChanging && player.position.y < -2) {
       const room = this.roomOf(player) ?? LOBBY;
       player.teleportTo(room.originX, 0, room.originZ, Math.PI);

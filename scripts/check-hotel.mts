@@ -6873,7 +6873,7 @@ const peopleAway = (() => {
           const input = { moveX: dx * trapCamera.right.x + dz * trapCamera.right.z, moveY: dx * trapCamera.forward.x + dz * trapCamera.forward.z, isDown: (key: string) => sprint && key === 'sprint', justPressed: () => false };
           trapClock += 1 / 60;
           trapBody.update({ dt: 1 / 60, elapsed: trapClock, input } as never);
-          if (!dead) doors.update(1 / 60, trapBody.position);
+          if (!dead) doors.update(1 / 60, [trapBody.position]);
           physics.step(1 / 60);
           // As the game does (`Game.openWardrobe`): walked in, she is stood where she is dressed.
           if (walkedIntoWardrobe(trapBody)) {
