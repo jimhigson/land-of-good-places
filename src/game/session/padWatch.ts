@@ -19,6 +19,12 @@
  *   controller nobody has presses a button, which is hers from then on,
  *   whatever its number. One that another waiting child had (by name) is
  *   left for that child.
+ * - **Two of the same make, both gone**, cannot be told apart by name, and
+ *   come back with either number. So neither is handed back by number: the
+ *   card names one child and asks her to press a button on hers
+ *   (`PadsInPlay`), and the controller that is pressed next is that child's,
+ *   whatever its number; then the same for the other. Who is holding what
+ *   is the one thing that does say whose it is.
  *
  * A child whose controller has never been seen (a link gave her a number
  * nothing is at) takes the first spare one to press a button, and nothing
@@ -100,16 +106,19 @@ export class PadWatch {
       }
     }
 
-    // The one she had, back where it was.
+    // The one she had, back where it was. Not while another child is waiting for one of the same name: two of
+    // the same make that went to sleep wake in any order, and the number says nothing of whose is whose.
     for (const seat of seats) {
-      if (!seat.lost || seat.controls.padSeat === 'first') continue;
+      if (!seat.lost || seat.controls.padSeat === 'first' || this.wantedByAnother(seat.id ?? '', seat)) continue;
       const pad = pads.pad(seat.home);
       if (pad && nameOf(pad) === seat.id && !this.taken(seat.home)) this.give(seat, seat.home, seat.id);
     }
-    // Or a spare one that presses a button: hers from now on.
+    // Or a spare one that presses a button: hers from now on. The child the park stopped for first (the one the
+    // card names, and asks to press a button on hers), then the others.
+    for (let pass = 0; pass < 2; pass += 1)
     for (const seat of seats) {
       const which = seat.controls.padSeat;
-      if (which === null || which === 'first') continue;
+      if (which === null || which === 'first' || (pass === 0) !== (seat.lost && seat.missed)) continue;
       const waiting = seat.lost || (seat.id === null && pads.pad(which) === null);
       if (!waiting) continue;
       let pick = NO_PAD;

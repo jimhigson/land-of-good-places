@@ -102,7 +102,7 @@ describe('whose controller is whose', () => {
     expect([one.moveX, two.moveX]).toEqual([1, 0]);
   });
 
-  it('two of the same make come back by number', () => {
+  it('two of the same make that come back with swapped numbers keep their children (mp/s3-pause)', () => {
     const { m, one, two, plug, frame, hub } = rig(['Same', 'Same']);
     const watch = new PadWatch([one, two]);
     frame();
@@ -110,11 +110,38 @@ describe('whose controller is whose', () => {
     m.unplug(0);
     m.unplug(1);
     frame();
-    watch.update(hub);
-    plug(1, 'Same');
+    expect(watch.update(hub), 'the card names player one').toBe(0);
+    // Both wake, each with the other's old number. Nothing is handed back by number: the name says nothing.
+    const wasTwos = plug(0, 'Same');
+    const wasOnes = plug(1, 'Same');
+    wasTwos.axes[0] = 1;
     frame();
     expect(watch.update(hub)).toBe(0);
-    expect(watch.lost(1)).toBe(false);
+    expect([watch.lost(0), watch.lost(1)]).toEqual([true, true]);
+    frame();
+    expect([one.moveX, two.moveX], 'the other child’s, at her old number, walks nobody').toEqual([0, 0]);
+    // The child the card names presses a button on the one in her hands: hers, whatever its number.
+    press(wasOnes, PAD.A);
+    frame();
+    expect(watch.update(hub), 'now the card names player two').toBe(1);
+    expect(one.padSeat).toBe(1);
+    wasOnes.buttons[PAD.A] = { pressed: false, value: 0 };
+    press(wasTwos, PAD.A);
+    frame();
+    expect(watch.update(hub)).toBe(-1);
+    expect([one.padSeat, two.padSeat]).toEqual([1, 0]);
+    frame();
+    expect([one.moveX, two.moveX]).toEqual([0, 1]);
+  });
+
+  it('one of two of the same make that goes, the other staying, is back by its number with nothing pressed', () => {
+    const { m, one, two, plug, frame, hub } = rig(['Same', 'Same']);
+    const watch = new PadWatch([one, two]);
+    frame();
+    watch.update(hub);
+    m.unplug(0);
+    frame();
+    expect(watch.update(hub)).toBe(0);
     plug(0, 'Same');
     frame();
     expect(watch.update(hub)).toBe(-1);
