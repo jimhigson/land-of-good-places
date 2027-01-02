@@ -300,8 +300,9 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private cappedAt = -1;
   /** The top-left corner the menu's buttons keep to themselves, CSS px of the whole container: its right and bottom edges. */
   private readonly menuCorner: Corner = { right: 0, bottom: 0 };
-  /** The same as a size, whichever corner they are in ({@link menuAt}): as far in from the sides of the corner. */
-  private readonly menuSize = { across: 0, down: 0 };
+  /** Where the menu's buttons are on the page, whichever corner they are in ({@link menuAt}), and one of their gaps. */
+  private readonly menuBox = { left: 0, top: 0, right: 0, bottom: 0, gap: 0 };
+  private readonly remeasure: (() => void) | null = null;
   /** {@link menuCorner} as her own picture has it: what of it reaches into {@link bounds}. */
   private readonly corner: Corner = { right: 0, bottom: 0 };
   private readonly menuWatch: ResizeObserver | null = null;
@@ -350,6 +351,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // Measured when it changes size (a button comes or goes, a ride hides it,
     // the screen turns), never in a frame: these are layout reads.
     if (menu && typeof ResizeObserver !== 'undefined') {
+      this.remeasure = () => this.measureMenu(menu, container);
       this.menuWatch = new ResizeObserver(() => {
         this.measureMenu(menu, container);
         // Its words are another size on another screen.
@@ -377,6 +379,11 @@ export class ActionChips implements GameSystem, ManagedLabel {
       this.identity.owner = index;
       this.root.dataset.player = String(index);
     }
+  }
+
+  /** The menu's buttons have gone to another corner of the screen: a size that has not changed says nothing of that. */
+  menuMoved(): void {
+    this.remeasure?.();
   }
 
   /** Where the row is this frame, in the picture's pixels, or null while there is none. */
@@ -578,8 +585,11 @@ export class ActionChips implements GameSystem, ManagedLabel {
     const top = bounds?.y ?? 0;
     const { corner, menuAt, part } = this;
     if (menuAt) {
-      corner.right = this.menuSize.across;
-      corner.bottom = this.menuSize.down;
+      // As far in as they reach from the sides of her picture that meet in that corner.
+      const { menuBox } = this;
+      const any = menuBox.right > 0;
+      corner.right = any ? (menuAt.right ? left + width - menuBox.left : menuBox.right - left) + menuBox.gap : 0;
+      corner.bottom = any ? (menuAt.down ? top + height - menuBox.top : menuBox.bottom - top) + menuBox.gap : 0;
     } else {
       corner.right = Math.max(0, this.menuCorner.right - left);
       corner.bottom = Math.max(0, this.menuCorner.bottom - top);
@@ -790,9 +800,13 @@ export class ActionChips implements GameSystem, ManagedLabel {
       this.menuCorner.right = Math.max(this.menuCorner.right, box.right - from.left + gap);
       this.menuCorner.bottom = Math.max(this.menuCorner.bottom, box.bottom - from.top + gap);
     }
-    // Their own size, two gaps in from the sides of the screen and one beyond them.
-    this.menuSize.across = first < Infinity ? this.menuCorner.right - first + 2 * gap : 0;
-    this.menuSize.down = first < Infinity ? this.menuCorner.bottom - top + 2 * gap : 0;
+    const { menuBox } = this;
+    const any = first < Infinity;
+    menuBox.gap = gap;
+    menuBox.left = any ? first : 0;
+    menuBox.top = any ? top : 0;
+    menuBox.right = any ? this.menuCorner.right - gap : 0;
+    menuBox.bottom = any ? this.menuCorner.bottom - gap : 0;
   }
 
   /**

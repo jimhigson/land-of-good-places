@@ -250,12 +250,15 @@ export function buttonsAcross(width: number, down: boolean): 0 | 1 | 2 | 3 {
 }
 
 /**
- * Whether her hop button goes to the left of her pane and not the right: in
- * the top left corner of a small screen, where the pane's other bottom corner
- * is in the middle of the screen and she is standing in it.
+ * Where her hop button goes, if not the bottom right of her pane: on a small
+ * screen the foot of an upper pane is in the middle of the screen, and she is
+ * standing there. `up`: straight under her pause button. `left`: the other
+ * end of the foot.
  */
-export function hopOnLeft(corner: number, pane: Readonly<Box>): boolean {
-  return corner === 0 && pane.width < 380 && pane.height >= (buttonsAcross(pane.width, false) === 2 ? 280 : 330);
+export function hopPlace(corner: number, pane: Readonly<Box>): 'foot' | 'left' | 'up' {
+  if (corner >= 2) return 'foot';
+  if (buttonsAcross(pane.width, false) < 2) return 'up';
+  return corner === 0 && pane.width < 380 && pane.height >= 280 ? 'left' : 'foot';
 }
 
 // --- the turn ----------------------------------------------------------------

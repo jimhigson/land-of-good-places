@@ -6,7 +6,7 @@ import { outsideOwnView, PointerViews } from '../../src/game/session/pointerView
 import { AngledSplit, splitAsked } from '../../src/game/views/AngledSplit';
 import { regionSpot } from '../../src/game/views/findArrow';
 import { GameViews } from '../../src/game/views/GameViews';
-import { buttonsAcross, choosePane, CORNERS, hopOnLeft, cutRegion, LINE_ROOM, newRegion, ownerAt, paneIn, sideOf, straightNear, TURN_FASTEST, turnToward, wrapAngle } from '../../src/game/views/angledRule';
+import { buttonsAcross, choosePane, CORNERS, hopPlace, cutRegion, LINE_ROOM, newRegion, ownerAt, paneIn, sideOf, straightNear, TURN_FASTEST, turnToward, wrapAngle } from '../../src/game/views/angledRule';
 
 /**
  * **The angled split's arithmetic** (Jim, 1 Jan 2027: the line
@@ -139,12 +139,13 @@ describe('the angled split: her buttons in her pane', () => {
           const wide = columns * PILL + (columns - 1) * gap;
           const rows = Math.ceil(3 / columns);
           const tall = rows * PILL + (rows - 1) * gap;
-          const hopSize = pane.height <= 205 ? 70 : pane.height <= 460 || pane.width <= 260 ? 90 : 110;
+          const hopSize = pane.height <= 205 ? 70 : pane.width <= 260 ? 85 : pane.height <= 460 ? 90 : 110;
+          const place = hopPlace(corner, pane);
           const beside = !right || across === 0 ? 0 : down ? 117.5 : 90;
           const clear = across > 0 ? 0 : 95;
           const row = { x: right ? pane.width - IN - beside - wide : IN, y: down ? pane.height - IN - clear - tall : IN + clear, w: wide, h: tall };
           const pause = { x: pane.width - PAUSE.in - PAUSE.size, y: PAUSE.in, w: PAUSE.size, h: PAUSE.size };
-          const hop = { x: hopOnLeft(corner, pane) ? 17.5 : pane.width - 17.5 - hopSize, y: pane.height - 17.5 - hopSize, w: hopSize, h: hopSize };
+          const hop = { x: place === 'left' ? 17.5 : pane.width - 17.5 - hopSize, y: place === 'up' ? 97.5 : pane.height - 17.5 - hopSize, w: hopSize, h: hopSize };
           for (const [one, other, name] of [[row, pause, 'row, pause'], [row, hop, 'row, hop'], [pause, hop, 'pause, hop']] as const) {
             const x = Math.min(one.x + one.w, other.x + other.w) - Math.max(one.x, other.x);
             const y = Math.min(one.y + one.h, other.y + other.h) - Math.max(one.y, other.y);

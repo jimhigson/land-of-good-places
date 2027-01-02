@@ -275,7 +275,9 @@ export class PlayerHalves {
   }
 
   /** Which corner of her own part player one's purse and buttons are in. */
-  private readonly hudAt = { right: false, down: false };
+  private readonly hudAt = { right: false, down: false, across: 3 };
+  /** How they were when the chips last measured them. */
+  private hudWas = -1;
   private readonly chipParts: ChipPart[] = [];
 
   /** Child `index`'s part of a screen whose line lies at `angle`, as her chips want it. */
@@ -342,7 +344,8 @@ export class PlayerHalves {
       const { hudAt } = this;
       hudAt.right = corner >= 0 ? corner === 1 || corner === 2 : own.x > 0;
       hudAt.down = corner >= 0 ? corner >= 2 : own.y > 0;
-      setOwnHud(this.uiRoot, hud ? part : null, hudAt.right, hudAt.down, buttonsAcross(own.width, hudAt.down));
+      hudAt.across = buttonsAcross(own.width, hudAt.down);
+      setOwnHud(this.uiRoot, hud ? part : null, hudAt.right, hudAt.down, hudAt.across);
     }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;
@@ -365,7 +368,16 @@ export class PlayerHalves {
         const angled = own ? views.angled : null;
         chips.bounds = own ? (angled ? views.at(i).rect : this.panes.rect(i)) : null;
         chips.part = angled ? this.chipPart(i, angled.angle) : null;
-        if (i === 0) chips.menuAt = own && views.angle ? this.hudAt : null;
+        if (i === 0) {
+          const { hudAt } = this;
+          chips.menuAt = own && views.angle ? hudAt : null;
+          // Her buttons go to another corner, or beside her pause button when that comes: the chips keep clear of where they are now.
+          const at = (chips.menuAt ? 1 : 0) + (hudAt.right ? 2 : 0) + (hudAt.down ? 4 : 0) + (hudAt.across << 3) + (this.host.screenControls.pausable ? 32 : 0) + (views.angled ? 64 : 0);
+          if (at !== this.hudWas) {
+            this.hudWas = at;
+            chips.menuMoved();
+          }
+        }
         // One picture of both on one ride: each child's chips on her own side of it, as her half would be.
         chips.rideHome = this.host.rideScreens.shared === null ? 0.5 : (i + 0.5) / this.halves.length;
         // In one picture a second child's chips for the very thing player one's are up for are drawn as well, clear of hers (`ActionChips.share`).

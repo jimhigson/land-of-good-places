@@ -1,6 +1,6 @@
 import '../../ui/playerPane.css';
 import { playerColourCss } from '../session/playerColours';
-import { buttonsAcross, CORNERS, hopOnLeft } from './angledRule';
+import { buttonsAcross, CORNERS, hopPlace } from './angledRule';
 import type { GameViews } from './GameViews';
 import { paneBoxes, type PaneBox } from './paneBoxes';
 import type { ViewRect } from './ViewLayout';
@@ -86,7 +86,7 @@ export class PlayerPanes {
         delete dataset.cornerRight;
         delete dataset.cornerDown;
         delete dataset.across;
-        delete dataset.hopLeft;
+        delete dataset.hop;
         style.removeProperty('--region-left');
         style.removeProperty('--region-top');
         style.removeProperty('--region-width');
@@ -112,7 +112,7 @@ export class PlayerPanes {
     dataset.cornerDown = String(down === 1);
     // And how many of her buttons go side by side there, and which side her hop button is.
     dataset.across = String(buttonsAcross(rect.width, down === 1));
-    dataset.hopLeft = String(hopOnLeft(region.corner, rect));
+    dataset.hop = hopPlace(region.corner, rect);
     const { box, points, count } = region;
     style.setProperty('--region-left', `${box.x - rect.x}px`);
     style.setProperty('--region-top', `${box.y - rect.y}px`);
