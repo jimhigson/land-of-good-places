@@ -266,6 +266,10 @@ describe('the hot air balloon, both children in the basket', () => {
     for (let t = 0; t < 180 && (one.riding || two.riding); t += DT) balloon.update(frame());
     expect(two.riding, 'she is on her feet').toBe(false);
     expect(one.riding, 'player one is on her feet').toBe(false);
+    // Flown home with nobody in it, and offered to either child again.
+    const offered = (by: typeof first): boolean => balloon.interactZones(by).some((zone) => zone.id === 'hotAirBalloon-basket');
+    for (let t = 0; t < 300 && !(offered(first) && offered(second)); t += DT) balloon.update(frame());
+    expect(offered(first) && offered(second), 'the balloon is home for the next flight').toBe(true);
   });
 
   it('the first child ends the flight for herself and the other flies on, and is put down on the deck at the end', () => {
