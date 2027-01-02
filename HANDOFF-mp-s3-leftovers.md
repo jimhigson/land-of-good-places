@@ -12,6 +12,8 @@ warning after item 5, its handoff still saying nothing was started). Main was
 merged in through the integration branch at `6499b184e` (`inkPass`,
 `FoliageFade`'s ink line: both sides kept, it merged clean).
 
+A third engineer took over the same day, from item 7 on.
+
 Five other engineers have the rides (ferris wheel, one vehicle for both),
 the whole-screen tools (book reader, T-shirt drawing, Keeb-Kerb), and pause
 and controllers. This branch has everything else.
@@ -41,26 +43,38 @@ State: `[ ]` not started, `[x]` works for both (how it was seen is said),
    round, the spot a child left when she went into a booth
    (`NpcSystem.noticedBy`, `playerInGarden`, `asideFrom` ask `Player.away`).
    Test.
-7. [~] **Close-up cameras in her half**. Done: a hidden baby snake's, through
-   the camera of the child who found it, in her own half, held and skipped
-   by her own controls (`ReptileHouse.closeupOf`, `session/closeups.ts`;
-   test). Not yet: the penguin hill, the planetarium's sweep and "Whose
-   sky?", a second child's booth door shot.
+7. [x] **Close-up cameras in her half**: a hidden baby snake's
+   (`session/closeups.ts`), the penguin hill, the planetarium's sweep and
+   "Whose sky?" (asked of the child whose show it is, in her half, or over
+   the whole picture when both watch), feeding time's sweep
+   (`players/OwnSweep.ts`), and a second child's booth door shot
+   (`session/doorShot.ts`). Tests: `ownSweep`, `booths`, `leftoversForEach`.
+   The planetarium and feeding time watched in a browser.
 8. [x] **"Press anywhere" for a second child**: a baby snake's close-up,
    off the tortoise, up from a story cushion, down a tree
    (`parkClicks.ts` asks each of the child whose press it is). Test.
-9. [ ] **Two watching the telly together.**
-10. [ ] **The feast**: a bread chip for a second child, a pets' table each.
-11. [ ] **Pets sliding by themselves** (Penguin House) and **pets at the
-    fireworks** for player two.
-12. [ ] **A second child's save restored into a room.**
-13. [ ] **Deep links placing both**: `/penguin-house?at=top&players=2` and
-    the others.
+9. [x] **Two watching the telly together**: side by side on the sofa, one
+   picture of it, the remote either's, each up by herself
+   (`hotel/tv/SuiteTv.ts`, `TvInPane.ts`). Test: `bothInTheHotel`.
+10. [x] **The feast**: all three dishes for a second child, and her hop
+    button gets her up, named on the chip (`ZoneAction.hop`; "Leave
+    breakfast" in the hotel the same). While both eat, each child's pets have
+    their own end of the pets' table, two places each; a pet with no bowl
+    stays in her line. Test: `castleForEach`.
+11. [x] **Pets sliding by themselves** (Penguin House) and **pets at the
+    fireworks** (each child's in front of her own end of the bench). Test:
+    `leftoversForEach`.
+12. [x] **A second child's save restored into a room**: decided, two begin
+    side by side where player one was saved (`HANDOFF-mp-w2-bus.md`), and
+    each building takes a second child in from where she stands. Her own
+    saved place is not used while two play.
+13. [x] **Deep links placing both**: `PlayerSessions.followFirst`.
 
 ## Still player one's
 
-Items 7 to 13 above, until struck. Nothing of items 1 to 6 has been watched
-in a browser yet by this engineer: only the headless tests.
+- The second telly watcher's pets stay in her line, not in the row in front.
+- Player one's close shot walking through a building's door
+  (`throughDoor`) has no twin for a second child: she goes in by her iris.
 
 ## Notes for whoever takes over
 
