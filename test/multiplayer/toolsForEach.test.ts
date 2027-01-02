@@ -3,6 +3,7 @@ import { CharacterStore, gameStore, type CharacterCreationChoice } from '../../s
 import { SaveFlags, saveFlags } from '../../src/state/flags';
 import { awardKeebKerbKeychain, hasKeebKerbKeychain, keebKerbProgress, reachKeebKerbLevel } from '../../src/world/arcade/keebKerbKeychain';
 import type { CuteODex } from '../../src/ui/CuteODex';
+import { openDrawShirt } from '../../src/drawShirt/openDrawShirt';
 import { shopItem } from '../../src/world/building/shops/catalogue';
 
 /** A whole, valid choice, as `test/store/live-look.test.ts` makes one. */
@@ -115,5 +116,24 @@ describe('a prize card in a child\'s own half', () => {
     const hers = await bookUnderPrize(true);
     hers.press();
     expect(hers.closed, 'her own button presses OK').toBe(1);
+  });
+});
+
+/**
+ * **Seen red** (2 Jan 2027): with one "on its way" for both children, "the
+ * second child's too: expected [ 'one' ] to deeply equal [ 'one', 'two' ]".
+ * On the screen: two children who pressed in the same moment, one drawing
+ * screen.
+ */
+describe('two children asking to draw a T-shirt in the same moment', () => {
+  it('each gets hers; one child asking twice gets one', async () => {
+    const asked: string[] = [];
+    // Asked once it has come, and refusing there: no page to build one on.
+    const options = (who: string) => ({ cloth: 0, look: () => ({}) as never, onDone: () => {}, mayOpen: () => (asked.push(who), false) });
+    const [one, two] = [{} as HTMLElement, {} as HTMLElement];
+    await Promise.all([openDrawShirt(one, options('one')), openDrawShirt(two, options('two')), openDrawShirt(one, options('one again'))]);
+    expect(asked, "the second child's too").toEqual(['one', 'two']);
+    await openDrawShirt(one, options('one'));
+    expect(asked, 'and again once it has been').toHaveLength(3);
   });
 });

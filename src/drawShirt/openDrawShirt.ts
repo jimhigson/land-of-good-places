@@ -6,7 +6,8 @@ import type { DrawShirt } from './DrawShirt';
 
 const DRAW_SHIRT = chunkPart<typeof import('./DrawShirt')>('her own T-shirt', 'src/drawShirt/DrawShirt.ts', () => import('./DrawShirt'));
 
-let opening = false;
+/** Where one is on its way: each child's own part of the screen, so two children may ask in the same moment. */
+const opening = new Set<HTMLElement>();
 
 /**
  * Opens the drawing screen over everything in `container`: fetched the first
@@ -26,8 +27,8 @@ export async function openDrawShirt(
     readonly on?: Screens;
   },
 ): Promise<DrawShirt | null> {
-  if (opening) return null;
-  opening = true;
+  if (opening.has(container)) return null;
+  opening.add(container);
   try {
     const { DrawShirt } = await DRAW_SHIRT.load();
     if (options.mayOpen?.() === false) return null;
@@ -50,6 +51,6 @@ export async function openDrawShirt(
     console.warn('The T-shirt drawing would not load', error);
     return null;
   } finally {
-    opening = false;
+    opening.delete(container);
   }
 }
