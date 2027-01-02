@@ -1,8 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CharacterStore, gameStore, type CharacterCreationChoice } from '../../src/state';
 import { SaveFlags, saveFlags } from '../../src/state/flags';
 import { awardKeebKerbKeychain, hasKeebKerbKeychain, keebKerbProgress, reachKeebKerbLevel } from '../../src/world/arcade/keebKerbKeychain';
-import { CuteODex } from '../../src/ui/CuteODex';
+import type { CuteODex } from '../../src/ui/CuteODex';
 import { shopItem } from '../../src/world/building/shops/catalogue';
 
 /** A whole, valid choice, as `test/store/live-look.test.ts` makes one. */
@@ -93,7 +93,11 @@ describe("the Keeb-Kerb cabinet, played by a child who is not player one", () =>
 });
 
 /** What `pressChosen` asks of a Cute-o-dex with one celebration up over it and no page to build one on. */
-function bookUnderPrize(half: boolean): { closed: number; press(): void } {
+async function bookUnderPrize(half: boolean): Promise<{ closed: number; press(): void }> {
+  // The book's own module says what page it is on as it loads (`core/blackBox.ts`).
+  vi.stubGlobal('__APP_VERSION__', 'test');
+  vi.stubGlobal('location', { pathname: '/', search: '' });
+  const { CuteODex } = await import('../../src/ui/CuteODex');
   const seen = { closed: 0, press: (): void => CuteODex.prototype.pressChosen.call(book as unknown as CuteODex) };
   const prize = { isOpen: true, close: () => void (seen.closed += 1) };
   const book = { half, open: false, prizes: new Map([['copy', prize]]), prizeShowing: () => true };
@@ -107,8 +111,8 @@ function bookUnderPrize(half: boolean): { closed: number; press(): void } {
  * Escape shut it.
  */
 describe('a prize card in a child\'s own half', () => {
-  it('is shut by her own button, which has no browser focus to press OK with', () => {
-    const hers = bookUnderPrize(true);
+  it('is shut by her own button, which has no browser focus to press OK with', async () => {
+    const hers = await bookUnderPrize(true);
     hers.press();
     expect(hers.closed, 'her own button presses OK').toBe(1);
   });
