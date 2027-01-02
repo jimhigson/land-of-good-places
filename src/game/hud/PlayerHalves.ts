@@ -205,7 +205,13 @@ export class PlayerHalves {
       if (hud) hud.setGamepadConnected(session.input.gamepadConnected);
       if (controls) {
         // Nothing to hop while something has her, while the park stands still, behind her own shut iris or under a panel that has her buttons.
-        controls.setVisible(!paused && !session.player.riding && !session.wiping && !session.screen.controlsTaken && this.panes.shown(i));
+        // …except up in the hot air balloon, where her hop button is how she jumps out, and wears a parachute to say so (as player one's does).
+        const { balloon } = this.host.world;
+        const jumpOut = !paused && (balloon?.mayJump(session.player) ?? false);
+        controls.setVisible(((!paused && !session.player.riding && !session.screen.controlsTaken) || jumpOut) && !session.wiping && this.panes.shown(i));
+        controls.setParachuteAvailable(jumpOut);
+        if (jumpOut && controls.shown) balloon?.jumpButtons.add(session.player);
+        else balloon?.jumpButtons.delete(session.player);
         controls.setJetpackAvailable(session.player.canFlyHere);
         // Her way off a ride that has her picture: it presses her own `cancel`, as B and Backspace do.
         const { claim } = session.screen;

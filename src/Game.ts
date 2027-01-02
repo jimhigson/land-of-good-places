@@ -4093,7 +4093,7 @@ export class Game {
     // button — is. See {@link screenIsBusy}.
     // …except up in the hot air balloon, where the hop button is how she
     // jumps out (Jim, 21 Dec 2026), and wears a parachute to say so.
-    const jumpOut = (this.world.balloon?.canJumpOut ?? false) && !gameStore.get().paused;
+    const jumpOut = (this.world.balloon?.mayJump(this.player) ?? false) && !gameStore.get().paused;
     this.screenControls.setVisible((!this.screenIsBusy() && !this.world.reptileHouse.babyCloseup.active) || jumpOut);
     this.screenControls.setParachuteAvailable(jumpOut);
     if (this.world.balloon) this.world.balloon.jumpButtonOnScreen = this.screenControls.shown;

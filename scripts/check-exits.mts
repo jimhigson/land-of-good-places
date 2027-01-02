@@ -3030,6 +3030,8 @@ if (inPart('ends')) {
  * elsewhere in the file leaves them standing; a changed line must be named again.
  */
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
+  'src/world/rides/passenger.ts: this.by.player.beginRide(next);':
+    "the second child in the balloon's basket handed to her own parachute (Passenger.handOn): this check stands one child in the park — the parachute's own landing is driven for the first child, and this one with two by test/multiplayer/vehiclesForBoth.test.ts",
   'src/world/rides/passenger.ts: by.player.beginRide(this.holder);':
     "a second child sat in a vehicle the first child's ride is running (Passenger): this check stands one child in the park — driven with two by test/multiplayer/vehiclesForBoth.test.ts",
   'src/world/rides/passenger.ts: if (player.rideHolder === this.holder) player.endRide(this.place.exit());':

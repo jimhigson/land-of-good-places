@@ -99,7 +99,7 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     // Another child's parachute is not hers to steer: her press is a walk as ever.
     parachuting: () => world.balloon?.parachutes(player) === true,
     parachuteSpot: (point, out) => tapNavigator.pick(rayThrough(point, parts.view()), out),
-    steerParachute: (x, z) => world.balloon?.steerParachuteTo(x, z),
+    steerParachute: (x, z) => world.balloon?.steerParachuteTo(x, z, player),
 
     zoneClicked: (point) => parts.selection().zoneClicked(point.ndcX, point.ndcY),
     zoneHovered: () => parts.selection().hoveredZone,

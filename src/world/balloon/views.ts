@@ -137,6 +137,12 @@ export class BalloonViews {
   onCut: (() => void) | null = null;
   view: BalloonView = 'eyes';
   private onlyEyes = false;
+  /**
+   * **Never her own eyes**: two children are in the basket, and the one
+   * picture of both is from outside. Wherever the view would have gone into
+   * her eyes it goes beside the basket ('close') instead.
+   */
+  outsideOnly = false;
   private readonly physics: Physics;
   private rota = 0;
   /** Seconds in this view, and when it is due to change. */
@@ -213,6 +219,7 @@ export class BalloonViews {
   /** A frame, after the balloon has moved and her eyes have been turned. */
   update(dt: number, flying: Flying, eyes: RideCamera, look: LookReading | null): void {
     if (dt <= 0 || this.onlyEyes) return;
+    if (this.outsideOnly && this.view === 'eyes') this.besideInstead();
     this.shown += dt;
     if (this.looking.update(dt, eyes, look)) {
       this.toEyes();
@@ -265,10 +272,21 @@ export class BalloonViews {
   }
 
   private toEyes(): void {
+    if (this.outsideOnly) return this.besideInstead();
     if (this.view === 'eyes') return;
     this.view = 'eyes';
     this.shown = 0;
     this.least = LEAST;
+    this.onCut?.();
+  }
+
+  /** With two in the basket: beside it, where her eyes would have had the view. */
+  private besideInstead(): void {
+    this.least = LEAST;
+    if (this.view === 'close') return;
+    this.view = 'close';
+    this.shown = 0;
+    this.blocked = 0;
     this.onCut?.();
   }
 

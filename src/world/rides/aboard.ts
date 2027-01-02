@@ -39,7 +39,7 @@ export interface Boarding {
    * for the one picture two children in it share. Without one, player one's
    * follow camera is that picture.
    */
-  outside?: PerspectiveCamera;
+  outside?: PerspectiveCamera | undefined;
   /** She is in a seat of a vehicle another child's ride is running (`passenger.ts`): the game is not showing her this ride itself. */
   passenger?: true;
 }

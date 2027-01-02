@@ -199,3 +199,64 @@ describe('the Skyride, both children in one train', () => {
     if (door) expect(Math.hypot(one.position.x - door.x, one.position.z - door.z), 'by the door').toBeLessThan(3);
   });
 });
+
+describe('the hot air balloon, both children in the basket', () => {
+  it('the other child gets in beside the first while she is getting in; each jumps out under her own parachute', () => {
+    // Seen red with `BalloonRide.requestBoard` refusing while it has a child ("if (this.rider) return false"):
+    // "she gets in beside her: expected false to be true".
+    const balloon = world.balloon;
+    expect(balloon, 'park 5 has a balloon').not.toBeNull();
+    if (!balloon) return;
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    expect(balloon.requestBoard({}, first)).toBe(true);
+    expect(balloon.requestBoard({}, second), 'she gets in beside her').toBe(true);
+    expect(one.riding && two.riding).toBe(true);
+    expect(aboard.of(second)!.vehicle, 'the same vehicle: one picture').toBe(aboard.of(first)!.vehicle);
+    expect(one.rideHolder!.companion, 'the place beside her is the other child\'s').toBe('in her backpack');
+    for (let t = 0; t < 120 && !balloon.canJumpOut; t += DT) balloon.update(frame());
+    expect(balloon.canJumpOut, 'high enough to jump').toBe(true);
+    expect(aboard.of(first)!.outside, "the one picture is the ride's own view from outside").toBeDefined();
+    expect(balloon.showsHer, 'never through one child\'s eyes').toBe(true);
+    expect(one.position.distanceTo(two.position), 'a place each in the basket').toBeGreaterThan(0.4);
+    expect(balloon.mayJump(two), 'the second child may jump too').toBe(true);
+    // Her own chip, and her own jump button (the frame's input is player one's and presses nothing).
+    expect(balloon.interactZones(second)[0]?.actions?.(second).map((action) => action.label)).toEqual(['Use parachute']);
+    pressed.add('jump');
+    balloon.update(frame());
+    pressed.clear();
+    expect(balloon.parachutes(two), 'she floats down under her own parachute').toBe(true);
+    expect(balloon.parachutes(one)).toBe(false);
+    expect(one.riding, 'player one is still in the basket').toBe(true);
+    expect(aboard.of(second), 'out of the vehicle: a half each again').toBeNull();
+    // Then the first jumps as well: two parachutes at once.
+    expect(balloon.jumpOut(), 'player one jumps').toBe(true);
+    expect(balloon.parachutes(one)).toBe(true);
+    for (let t = 0; t < 180 && (one.riding || two.riding); t += DT) balloon.update(frame());
+    expect(two.riding, 'she is on her feet').toBe(false);
+    expect(one.riding, 'player one is on her feet').toBe(false);
+  });
+
+  it('the first child ends the flight and both are put down on the deck; nobody is left in the basket', () => {
+    // Seen red without `friend.off()` in `letHerOff`: "she is put down too: expected true to be false".
+    const balloon = world.balloon;
+    if (!balloon) return;
+    for (let t = 0; t < 120 && balloon.isRiding; t += DT) balloon.update(frame());
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    let asked = false;
+    for (let t = 0; t < 200 && !asked; t += DT) {
+      balloon.update(frame());
+      asked = balloon.requestBoard({}, second);
+    }
+    expect(asked, 'the balloon is back for another flight').toBe(true);
+    expect(balloon.requestBoard({}, first), 'player one gets in beside her').toBe(true);
+    for (let t = 0; t < 30; t += DT) balloon.update(frame());
+    expect(one.riding && two.riding, 'both up in it').toBe(true);
+    aboard.of(second)!.end();
+    expect(two.riding).toBe(false);
+    expect(one.riding, 'she is put down too').toBe(false);
+    expect(aboard.of(first)).toBeNull();
+    expect(one.position.distanceTo(two.position), 'not in one spot').toBeGreaterThan(0.8);
+  });
+});

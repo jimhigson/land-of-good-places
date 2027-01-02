@@ -71,6 +71,19 @@ export class Passenger {
     this.by.player.setRideFrame(AT, TURN, facing);
   }
 
+  /**
+   * **Handed straight on to another holder** (out of the balloon's basket
+   * under her own parachute): she is not put down in between, and her seat
+   * here is free.
+   */
+  handOn(next: RideHolder): void {
+    if (!this.on) return;
+    this.on = false;
+    aboard.leave(this.by, this.boarding);
+    this.by.player.beginRide(next);
+    this.place.left?.();
+  }
+
   /** Off, now: put down at the ride's way out. Safe to call twice. */
   off(): void {
     if (!this.on) return;

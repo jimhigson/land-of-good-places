@@ -245,10 +245,11 @@ describe('the hot air balloon, for either child', () => {
     expect(one.riding).toBe(false);
     expect(balloon.isRiding, 'it is not player one who rides').toBe(false);
     expect(aboard.of(second)?.camera ?? null, 'seen getting in by her own camera').toBeNull();
-    // First come, first served.
+    // (Player one in beside her while she gets in: `vehiclesForBoth.test.ts`, branch mp/s3-vehicles.)
+    for (let t = 0; t < 40 && !aboard.of(second)?.camera; t += DT) balloon.update(frame());
+    // Once it flies it is not offered to player one, and she cannot take it.
     expect(balloon.requestBoard({}, first)).toBe(false);
     expect(balloon.interactZones(first)).toEqual([]);
-    for (let t = 0; t < 40 && !aboard.of(second)?.camera; t += DT) balloon.update(frame());
     expect(aboard.of(second)?.camera, 'flying, her picture is the ride\'s').toBe(balloon.viewCamera);
     expect(one.riding).toBe(false);
     aboard.of(second)!.end();
