@@ -65,7 +65,7 @@ The Ainu of Hokkaido have their own sky, so Hokkaido is not in the Japanese area
 
 Nairobi, where the show stands, is a Maasai name and the edge of Maasai country. The Borana and the Swahili coast have star names too.
 
-- **Inkokua**: the Pleiades, six stars that follow one another like cattle; their going and coming tell of the rains. Sources: A. C. Hollis, [The Masai, 1905, p. 275](https://archive.org/details/masaitheirlangua00holl) (read, as 'N-Gokwa); Doris Payne, [Maa lexicon, University of Oregon](https://darkwing.uoregon.edu/~dlpayne/Maa%20Lexicon/categories/c085.htm) (read: months called "when the Pleiades set" and "rise", with this spelling); Adam Ole Mwarabu, a Maasai speaker, [on rain signs](https://www.cbd.int/traditional/nature-culture/Panel2_rainclouds_Adam_Ole_Mwarabu.pdf) (search summary).
+- **Inkokua**: the Pleiades, six stars that follow one another like cattle; their going and coming tell of the rains. Sources: A. C. Hollis, [The Masai, 1905, p. 275](https://archive.org/details/masaitheirlangua00holl) (read, as 'N-Gokwa); Doris Payne, [Maa lexicon, University of Oregon](https://darkwing.uoregon.edu/~dlpayne/Maa%20Lexicon/categories/c085.htm) (read: months called "when the Pleiades set" and "rise", with this spelling); Adam Ole Mwarabu, [on rain signs](https://www.cbd.int/traditional/nature-culture/Panel2_rainclouds_Adam_Ole_Mwarabu.pdf) (search summary).
 - Left out: the old men (Orion's sword) and the widows (his belt), in Hollis alone.
 
 ### Brazil: the Guarani

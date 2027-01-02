@@ -33,6 +33,7 @@ import { PLANETARIUM_ROOM_RADIUS, PLANETARIUM_WALL_HEIGHT } from './dimensions';
 import { SHOW_FIGURES, type Figure } from './figures';
 import { Sketch, type Spot } from './sketch';
 import { SKY_PLACES, skyOver, type SkyPlace } from './skyPlaces';
+import { traditionAt, type PeopleFigure } from './traditions';
 
 const { DEG2RAD, RAD2DEG, smoothstep, clamp } = MathUtils;
 
@@ -45,6 +46,8 @@ const SPHERE = { night: PLANETARIUM_ROOM_RADIUS - 0.06, picture: PLANETARIUM_ROO
 /** What the words on the screen say, for one part of the show. */
 export interface ShowCard {
   readonly title: string;
+  /** What a people's own name means, and whose it is. */
+  readonly whose?: string;
   readonly fact: string;
 }
 
@@ -66,11 +69,16 @@ const LEAN = 60 * DEG2RAD;
  */
 const DOWN_UNDER = -20;
 
+/** Stars all this near their middle, degrees, are looked at closer than any others. */
+const CLUSTER = 1.5;
+
 /** Where the camera points for the opening and the end: towards the equator, and well up. */
 const WIDE = { up: 38, fov: 72 };
 
 interface Shown {
   readonly figure: Figure;
+  /** Whose figure it is, as `the Maasai people of Kenya`; or null, one of today's. */
+  readonly people: string | null;
   readonly stars: readonly Vector3[];
   /** The middle of its stars on the sky, in the star list's own axes, and the picture's right-to-left and up there. */
   readonly middle: Vector3;
@@ -79,6 +87,8 @@ interface Shown {
   readonly sketch: Sketch;
   /** Which way its picture stands up. */
   readonly up: Vector3;
+  /** How far its stars are from their middle, degrees. */
+  readonly spread: number;
   /** The middle of its picture, and how far that reaches, degrees. */
   readonly aim: Vector3;
   readonly reach: number;
@@ -297,7 +307,7 @@ export class StarShow {
     this.root.add(this.sky, this.camera, darkBelow(this.ground));
     const list = starCatalogue();
     if (!list) throw new Error('planetarium: the stars have not loaded; the room asks for them first');
-    this.all = SHOW_FIGURES.map((figure) => this.plan(figure, list));
+    this.all = SHOW_FIGURES.map((figure) => this.plan(figure, list, null));
     this.seenFrom(SKY_PLACES.britain);
 
     this.fieldLight = starMaterial(this.clock);
@@ -323,7 +333,11 @@ export class StarShow {
     this.now = now;
     starsToWorld(meridian, this.turn, place.latitude);
     this.sky.quaternion.setFromRotationMatrix(_m.setFromMatrix3(this.turn));
-    this.shown = this.all.filter((one) => this.heightOf(one.middle) > HIGH_ENOUGH && one.stars.every((star) => this.heightOf(star) > 0));
+    // The people of that place first, and then today's.
+    const list = starCatalogue();
+    const theirs = traditionAt(place);
+    const own = theirs && list ? theirs.figures.map((figure) => this.plan(figure, list, theirs.people)) : [];
+    this.shown = [...own, ...this.all].filter((one) => this.heightOf(one.middle) > HIGH_ENOUGH && one.stars.every((star) => this.heightOf(star) > 0));
   }
 
   /** How many parts there are: the opening, each constellation, and the end. */
@@ -344,11 +358,14 @@ export class StarShow {
     if (this.part === 0) {
       const { from, rough } = this.place;
       const when = this.now ? 'right now' : 'tonight';
-      return { title: this.now ? 'The sky now' : "Tonight's sky", fact: `These are the real stars, ${rough ? 'about' : 'just'} as they look from ${from} ${when}.` };
+      const people = this.shown[0]?.people;
+      const first = people ? ` First, stars from ${people}.` : '';
+      return { title: this.now ? 'The sky now' : "Tonight's sky", fact: `These are the real stars, ${rough ? 'about' : 'just'} as they look from ${from} ${when}.${first}` };
     }
     const now = this.shown[this.part - 1];
     if (!now) return CLOSING;
-    const { name, fact } = now.figure;
+    const { name, fact, means }: PeopleFigure = now.figure;
+    if (now.people) return { title: name, whose: means ? `${means}, from ${now.people}` : `From ${now.people}`, fact };
     return { title: name, fact: this.onItsHead(now) ? `${fact} From here it is upside down!` : fact };
   }
 
@@ -454,7 +471,8 @@ export class StarShow {
 
   /** Down under, and its picture's own up is mostly down: she is shown it so. */
   private onItsHead(one: Shown): boolean {
-    return this.place.latitude < DOWN_UNDER && _at.copy(one.up).applyMatrix3(this.turn).y < -0.5; // flat-ok: a direction in the show's own dome, not a height
+    // A people's own figure is turned for her as they drew it.
+    return !one.people && this.place.latitude < DOWN_UNDER && _at.copy(one.up).applyMatrix3(this.turn).y < -0.5; // flat-ok: a direction in the show's own dome, not a height
   }
 
   private heightOf(place: Vector3): number {
@@ -468,7 +486,7 @@ export class StarShow {
     const half = Math.tan((now.reach + 1.5) * DEG2RAD);
     // Clear of the words, and inside the edges.
     const [across, up] = this.aside ? [0.92 * (1 - this.aside), 0.9] : [0.92, 0.68];
-    return clamp(2 * Math.atan(Math.max(half / up, half / across / this.aspect)) * RAD2DEG, 26, 92);
+    return clamp(2 * Math.atan(Math.max(half / up, half / across / this.aspect)) * RAD2DEG, now.spread < CLUSTER ? 8 : 26, 92);
   }
 
   private lookFor(into: Quaternion): void {
@@ -483,7 +501,8 @@ export class StarShow {
       for (let turned = 0; turned < 360; turned += 2) {
         _back.set(Math.sin(LEAN) * Math.sin(turned * DEG2RAD), Math.cos(LEAN), Math.sin(LEAN) * Math.cos(turned * DEG2RAD));
         const near = _at.copy(_back).addScaledVector(_to, -_back.dot(_to)).normalize().dot(_want);
-        if (near <= best) continue;
+        // Never so far over that the ground is above the sky.
+        if (near <= best || _at.y < -1e-6) continue; // flat-ok: a direction in the show's own dome, not a height
         best = near;
         _up.copy(_back);
       }
@@ -502,7 +521,7 @@ export class StarShow {
 
   // ------------------------------------------------------ the constellations
 
-  private plan(figure: Figure, list: StarCatalogue): Shown {
+  private plan(figure: Figure, list: StarCatalogue, people: string | null): Shown {
     const stars = Object.values(lookUp(figure.id).stars).map((i) => list.place(i));
     const middle = stars.reduce((sum, star) => sum.add(star), new Vector3()).normalize();
     // The middle of the circle that holds them, by nudging towards the furthest.
@@ -534,7 +553,8 @@ export class StarShow {
       look = [look[0] + (at[0] - look[0]) * k, look[1] + (at[1] - look[1]) * k];
     }
     const aim = middle.clone().addScaledVector(east, -look[0] * DEG2RAD).addScaledVector(north, look[1] * DEG2RAD).normalize();
-    return { figure, stars, middle, east, north, sketch, up, aim, reach: sketch.farthest(look).reach, built: null, level: 0 };
+    const spread = Math.max(...stars.map((star) => star.angleTo(middle))) * RAD2DEG;
+    return { figure, people, spread, stars, middle, east, north, sketch, up, aim, reach: sketch.farthest(look).reach, built: null, level: 0 };
   }
 
   private build(index: number): void {

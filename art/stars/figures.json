@@ -1,5 +1,5 @@
 {
-  "about": "The lines of the constellations in the planetarium's show, star to star, by name, or by letter and constellation. The usual modern stick figures.",
+  "about": "The lines of the constellations in the planetarium's show, star to star, by name, or by letter and constellation. The usual modern stick figures; from `pleiades` on, the stars of the traditions' own figures (docs/design/SKY-PEOPLES.md), a star alone where nothing joins them.",
   "figures": {
     "plough": [["Alkaid", "Mizar", "Alioth", "Megrez", "Dubhe", "Merak", "Phecda", "Megrez"]],
     "littleBear": [["Polaris", "Yildun", "Epsilon Ursae Minoris", "Zeta Ursae Minoris", "Kochab", "Pherkad", "Eta Ursae Minoris", "Zeta Ursae Minoris"]],
@@ -18,6 +18,14 @@
     "southernCross": [["Gacrux", "Acrux"], ["Mimosa", "Imai"]],
     "centaur": [["Rigil Kentaurus", "Hadar", "Epsilon Centauri", "Zeta Centauri", "Nu Centauri", "Menkent"], ["Epsilon Centauri", "Muhlifain", "Delta Centauri"], ["Eta Centauri", "Nu Centauri", "Iota Centauri"]],
     "scorpion": [["Acrab", "Dschubba", "Fang"], ["Dschubba", "Alniyat", "Antares", "Paikauhale", "Larawag", "Xamidimura", "Grafias", "Eta Scorpii", "Sargas", "Girtab", "Mula", "Shaula", "Lesath"]],
-    "ship": [["Canopus", "Avior", "Aspidiske", "Theta Carinae", "Miaplacidus", "Canopus"], ["Avior", "Alsephina", "Regor", "Suhail", "Kappa Velorum", "Alsephina"]]
+    "ship": [["Canopus", "Avior", "Aspidiske", "Theta Carinae", "Miaplacidus", "Canopus"], ["Avior", "Alsephina", "Regor", "Suhail", "Kappa Velorum", "Alsephina"]],
+    "pleiades": [["Alcyone"], ["Atlas"], ["Electra"], ["Maia"], ["Merope"], ["Taygeta"]],
+    "drum": [["Betelgeuse", "Bellatrix", "Mintaka", "Rigel", "Saiph", "Alnitak", "Betelgeuse"], ["Alnitak", "Alnilam", "Mintaka"]],
+    "belt": [["Alnitak"], ["Alnilam"], ["Mintaka"]],
+    "sirius": [["Sirius"]],
+    "deerHead": [["Meissa", "Phi1 Orionis", "Phi2 Orionis", "Meissa"]],
+    "collarBones": [["Capella", "Menkalinan"], ["Castor", "Pollux"]],
+    "bearAndDogs": [["Aldebaran"], ["Ain"], ["Secunda Hyadum"], ["Prima Hyadum"]],
+    "oldMan": [["Alcyone"], ["Ain", "Secunda Hyadum", "Prima Hyadum", "Aldebaran", "Ain"], ["Aldebaran", "Bellatrix", "Mintaka", "Alnilam", "Alnitak", "Saiph"], ["Bellatrix", "Betelgeuse"]]
   }
 }

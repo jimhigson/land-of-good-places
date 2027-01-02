@@ -1760,6 +1760,16 @@ kbd {
   font-size: var(--lgp-text-md);
 }
 
+.star-show-card .star-show-whose {
+  margin: 0;
+  color: #cfe3ff;
+  font-weight: 800;
+}
+
+.star-show-whose:empty {
+  display: none;
+}
+
 .star-show-row {
   display: flex;
   justify-content: center;

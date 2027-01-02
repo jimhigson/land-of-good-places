@@ -10,6 +10,7 @@ import { Sketch, along, between, type Spot } from './sketch';
  * Any too low there and then are left out ({@link StarShow}).
  */
 export interface Figure {
+  /** Its stars and lines in the star list. Another people's figure may be the same ones (`traditions.ts`). */
   readonly id: keyof typeof FIGURES;
   readonly name: string;
   readonly fact: string;
@@ -19,26 +20,26 @@ export interface Figure {
   readonly upright?: (star: (name: string) => Spot) => readonly [Spot, Spot];
 }
 
-const BEAR = '#c99a78';
-const PALE = '#f1d3b3';
-const SKIN = '#f3c9a5';
-const DOG = '#e8c07d';
+export const BEAR = '#c99a78';
+export const PALE = '#f1d3b3';
+export const SKIN = '#f3c9a5';
+export const DOG = '#e8c07d';
 const ART_BEAK = '#f0a04b';
-const LINE_CREAM = '#fbf3e4';
+export const LINE_CREAM = '#fbf3e4';
 
 /** Upright, for an animal drawn with its feet towards `v`. */
 const onItsFeet = (at: (u: number, v: number) => Spot): readonly [Spot, Spot] => [at(0, 1), at(0, 0)];
 
 /** Four legs, a round body, a head with ears and a nose: a bear walking along `u`, `v` its feet. */
-function bear(sketch: Sketch, at: (u: number, v: number) => Spot, size: number, tail: readonly Spot[]): void {
+export function bear(sketch: Sketch, at: (u: number, v: number) => Spot, size: number, tail: readonly Spot[], fur = BEAR, muzzle = PALE): void {
   const p = (u: number, v: number): Spot => at(u * size, v * size);
-  sketch.limb(tail, 2.1 * size, BEAR);
-  for (const [top, foot] of [[1, -1], [3.6, 3.4], [10, 11], [12.6, 14.6]] as const) sketch.limb([p(top, 5), p(foot, 12.4)], 3.3 * size, BEAR);
-  sketch.blob(p(6.4, 2.8), 8.8 * size, 5 * size, p(20, 2.8), BEAR);
-  sketch.blob(p(14.6, -3.3), 1.5 * size, 1.5 * size, p(15, -4), BEAR);
-  sketch.blob(p(18, -3.6), 1.5 * size, 1.5 * size, p(19, -4), BEAR);
-  sketch.blob(p(16.6, 0), 4 * size, 3.7 * size, p(20, 0), BEAR);
-  sketch.blob(p(19.6, 1.2), 2.2 * size, 1.6 * size, p(22, 1.6), PALE);
+  sketch.limb(tail, 2.1 * size, fur);
+  for (const [top, foot] of [[1, -1], [3.6, 3.4], [10, 11], [12.6, 14.6]] as const) sketch.limb([p(top, 5), p(foot, 12.4)], 3.3 * size, fur);
+  sketch.blob(p(6.4, 2.8), 8.8 * size, 5 * size, p(20, 2.8), fur);
+  sketch.blob(p(14.6, -3.3), 1.5 * size, 1.5 * size, p(15, -4), fur);
+  sketch.blob(p(18, -3.6), 1.5 * size, 1.5 * size, p(19, -4), fur);
+  sketch.blob(p(16.6, 0), 4 * size, 3.7 * size, p(20, 0), fur);
+  sketch.blob(p(19.6, 1.2), 2.2 * size, 1.6 * size, p(22, 1.6), muzzle);
   sketch.eye(p(17.2, -0.9), 0.48 * size);
   sketch.eye(p(21, 0.7), 0.7 * size);
 }

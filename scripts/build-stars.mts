@@ -9,6 +9,9 @@
  *       curl -fO https://raw.githubusercontent.com/ofrohn/d3-celestial/<COMMIT, below>/data/$f; done
  *     pnpm run stars <folder>
  *
+ * With no folder, only the constellations are written afresh, on the list as it
+ * is packed: each star is the one where `art/stars/by-hand.json` has it.
+ *
  * Kept: the stars down to {@link FAINTEST}, the whole sky round, where
  * they are, how bright and what colour; and, by name, the stars of the show's
  * constellations and their lines (`art/stars/figures.json`).
@@ -32,7 +35,10 @@ const FAINTEST = 5.5;
 
 const at = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const folder = process.argv[2];
-if (!folder) throw new Error('pnpm run stars <folder with the four files from d3-celestial>: see the top of scripts/build-stars.mts');
+if (!folder) {
+  await figuresOnly();
+  process.exit(0);
+}
 const raw = <T,>(file: keyof typeof SHA256): T => {
   const bytes = readFileSync(join(folder, file));
   const sum = createHash('sha256').update(bytes).digest('hex');
@@ -68,11 +74,7 @@ const find = (name: string): number => {
   if (best < 0) throw new Error(`art/stars/figures.json names '${name}', which is not in the list`);
   return best;
 };
-const { figures } = JSON.parse(readFileSync(at('art/stars/figures.json'), 'utf8')) as { figures: Record<string, string[][]> };
-/** Each figure's stars by name, and its lines, as places in the list. */
-const drawn = Object.fromEntries(
-  Object.entries(figures).map(([id, lines]) => [id, { stars: Object.fromEntries([...new Set(lines.flat())].map((name) => [name, find(name)])), lines: lines.map((line) => line.map(find)) }]),
-);
+const drawn = tie(find);
 
 // Our lines beside theirs: every star theirs join up in these constellations that ours leave out, said, not refused.
 const theirs = raw<{ features: { id: string; geometry: { coordinates: [number, number][][] } }[] }>('constellations.lines.json');
@@ -98,3 +100,38 @@ writeFileSync(
   `/*!\n * Written by scripts/build-stars.mts (\`pnpm run stars\`): ${stars.length} stars, cut down from\n * https://github.com/ofrohn/d3-celestial at ${COMMIT}\n *\n${licence.split('\n').map((line) => ` * ${line}`.trimEnd()).join('\n')}\n */\nexport const STARS =\n  '${bytes.toString('base64')}';\n\n/** Each constellation's stars by name, and its lines: places in the list above (\`art/stars/figures.json\`). */\nexport const FIGURES = ${JSON.stringify(drawn)} as const;\n`,
 );
 console.log(`${stars.length} stars, ${bytes.length} bytes`);
+
+/** Each figure's stars by name, and its lines, as places in the list. */
+function tie(find: (name: string) => number): Record<string, { stars: Record<string, number>; lines: number[][] }> {
+  const { figures } = JSON.parse(readFileSync(at('art/stars/figures.json'), 'utf8')) as { figures: Record<string, string[][]> };
+  return Object.fromEntries(
+    Object.entries(figures).map(([id, lines]) => [id, { stars: Object.fromEntries([...new Set(lines.flat())].map((name) => [name, find(name)])), lines: lines.map((line) => line.map(find)) }]),
+  );
+}
+
+/** Everything in `starData.ts` but the constellations stays to the letter. */
+async function figuresOnly(): Promise<void> {
+  const file = at('src/world/stars/starData.ts');
+  const { STARS } = await import('../src/world/stars/starData.ts');
+  const packed = Buffer.from(STARS, 'base64');
+  const rows = (JSON.parse(readFileSync(at('art/stars/by-hand.json'), 'utf8')) as { stars: [string, number, number, number, number][] }).stars;
+  const brightness = (i: number): number => MAG_FROM + ((packed[i * STAR_BYTES + 6] as number) / 255) * (MAG_TO - MAG_FROM);
+  const find = (name: string): number => {
+    const row = rows.find(([known]) => known === name);
+    if (!row) throw new Error(`art/stars/figures.json names '${name}', which art/stars/by-hand.json does not have`);
+    const way = equatorial(row[1], row[2]);
+    const near: number[] = [];
+    for (let i = 0; i < packed.length / STAR_BYTES; i += 1) {
+      const [x, y, z] = [0, 2, 4].map((part) => packed.readInt16LE(i * STAR_BYTES + part) / 32767) as [number, number, number];
+      if (Math.hypot(x - way.x, y - way.y, z - way.z) < (0.05 * Math.PI) / 180) near.push(i);
+    }
+    // A double star is two here: the brighter.
+    const best = near.sort((a, b) => a - b)[0];
+    if (best === undefined || Math.abs(brightness(best) - row[3]) > 0.5) throw new Error(`no star of the list is where '${name}' is, and as bright`);
+    return best;
+  };
+  const text = readFileSync(file, 'utf8');
+  const from = text.indexOf('export const FIGURES = ');
+  writeFileSync(file, `${text.slice(0, from)}export const FIGURES = ${JSON.stringify(tie(find))} as const;\n`);
+  console.log(`${Object.keys(tie(find)).length} constellations on the list as it was`);
+}
