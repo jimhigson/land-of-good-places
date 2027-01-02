@@ -232,12 +232,64 @@ measured beside it today.** Two players split apart were not measured.
 
 `pnpm exec tsc --noEmit`, `pnpm run typecheck:test`, `pnpm exec vitest run
 test/input test/ui test/setup test/multiplayer test/store test/entities`
-(108 files, 1,063 tests), `pnpm run check:cycle-tdz` (the same 5 sites as
+(109 files, 1,068 tests after the QA fixes), `pnpm run check:cycle-tdz` (the same 5 sites as
 the baseline), `pnpm run check:hot-path-churn`, `pnpm run build`.
 **Not run**, by the brief: the full `check`, `check:exits`, `check:hotel`,
 `test:procgen`. Nor any area's own check (`check:labels`, `check:castle`,
 `check:ball-pit`, `check:penguin-house`, ...): each was green on its own
 branch and none was run on the join.
+
+## The QA players' findings, fixed (2 Jan 2027)
+
+Three QA players played `8b502f94d` and confirmed six things (two of them
+the same one). Each was reproduced first on a dev server (4968, seed 5,
+1280x720, `players=2&p2=keyboard`, headless Chromium on Metal), fixed, and
+played again with the same script. Scripts and logs:
+`/private/tmp/claude-501/s/436451223254/scratchpad/fix5/` (`*.before.log`,
+`*.after.log`).
+
+1. **Player two's Escape carried on from player one's pause and ended her
+   ride as well.** Her menus toggled the pause, and later in the same frame
+   `RideScreens.showOther` heard the same press in a park that was running
+   again. `realPause.carryOn(index, input)` is now the one place a press
+   carries on: it swallows the press. Player one's side (`Game.parkControls`)
+   is untouched: the park cannot be paused by a button while she is on a
+   ride that Escape ends (played: player two's Escape does nothing while
+   player one is on the Skyride), so the same fault is not reachable for
+   her. If that rule is ever lifted, her press wants `carryOn` too.
+   Before: Rail Race `riding [false,false]`, phase `waiting`. After:
+   `riding [false,true]`, `racing`; Skyride `riding [false,true]`.
+   Test: `menusForEach.test.ts`, seen red without the swallow.
+2. **Player one's mouse pressed player two's chips** (two findings). Her
+   chips are on the page, not in her pane. `SessionActions` puts
+   `keepMouseOut` (`views/paneMouse.ts`) on her row when she does not hold
+   the mouse, and the row says `data-mouse='out'` for the "no action"
+   pointer (`playerPane.css`). A finger still presses them.
+   Before: "Call the lift" sent player two up; "Pick up snow" took snow for
+   her. After: lift `waiting`, `snowArm.taken [false,false]`.
+3. **A face paint picker did not split the picture.** `FacePaintStall.pickerOpen`
+   (either child's, the park's stall or the Penguin House's) is part of
+   `views.panelOpen` (`PlayerMenus.control`), the book's rule.
+   Before: `views 1` with the picker over x 640 to 1280. After: `views 2`,
+   both ways round; one picture again when it shuts.
+4. **Player two's E chose nothing in her picker after a mouse click in it.**
+   Her key presses the lit button by clicking it (`Screens.press`): a click
+   with no pointer type, which `paneMouse.ts` took for the mouse's once the
+   mouse had pressed anything in her half. It now asks the click's count
+   too (none for a key's), as `ui/mouseIsHers.ts` does. After: a mouse click
+   on a design, then A, E: `tiger`. Not reproduced in the browser before the
+   fix (it was already in when the picker was played); the test in
+   `paneMouse.test.ts` was seen red.
+5. **Her wardrobe's doors shut on the child dressing in it** while the other
+   stood nearer the way-out spot. `WardrobeDoors.update` is handed every
+   child in the suite and opens for any (`wardrobeWanted`);
+   `HotelInterior.nearestToWardrobe` is gone. Before: `open 0` with player
+   one dressing. After: `open 1`, and 0 again when she is done and out.
+   Test: `wardrobeForBoth.test.ts` (in the shards), seen red asking only
+   the nearest child.
+
+One player, same build (`qa2/o1.mjs`): Escape on the Rail Race pauses, again
+carries on, still riding; chips and a flower by E as before.
 
 ## Found at the join, not touched
 
@@ -410,5 +462,5 @@ Struck out: done by another branch, or by a join above (which one is said).
 - [x] Seven merges, each typechecked and tested before the next.
 - [x] The joins above. Played with two players and with one.
 - [ ] Not merged into `claude/magical-meitner-2l7h1y`: the Overseer's.
-- [ ] The three QA players and the fixes for what they confirm (the workflow
-  `two-player-join-areas`).
+- [x] The three QA players, and the fixes for what they confirmed (above).
+  The checks above and `pnpm run build` were run again after them, exit 0.
