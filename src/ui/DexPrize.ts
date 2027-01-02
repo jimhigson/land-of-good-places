@@ -193,7 +193,9 @@ export class DexPrize {
     this.root.dataset.open = 'true';
     if (this.stops) this.pause.sync(true);
     // A child (or a grown-up) can press Enter/Space the instant it appears.
-    this.okButton.focus();
+    if (this.stops) this.okButton.focus();
+    // In a child's own half the page's one focus is not hers to have: lit all the same, and her own button presses it (`CuteODex.pressChosen`).
+    else this.okButton.dataset.padFocus = 'true';
   }
 
   close(): void {

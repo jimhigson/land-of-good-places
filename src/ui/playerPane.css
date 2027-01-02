@@ -193,6 +193,12 @@
   max-height: min(35rem, 88cqh);
 }
 
+/* Her row of buttons would lie over the top of it: put away, as under her book. Player one's row is the page's. */
+.player-pane:has(.shop-panel[data-open='true']:not(.picture-choice)) .hud-bar,
+:has(> .player-pane[data-player='0'] > .shop-panel[data-open='true']:not(.picture-choice)) > .hud-bar {
+  visibility: hidden;
+}
+
 /* Her own face paint hint: over the foot of her own half. */
 .player-pane .facepaint-hint {
   bottom: calc(6rem + var(--pane-safe-bottom));

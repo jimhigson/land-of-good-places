@@ -417,7 +417,14 @@ export class FacePaintStall implements GameSystem {
       hint = buildHint(screen.overlay(), actor.store);
       this.hints.set(actor, hint);
     }
+    const was = hint.dataset.show;
     setHintVisible(hint, near && !this.inUse && !player.riding, actor.store);
+    // Just come up: a child with keys or a controller has nothing to tap, and her chip names her button.
+    const words = hint.lastElementChild;
+    if (words && was !== hint.dataset.show) {
+      const device = screen.overlay().dataset.input;
+      words.textContent = device === 'keyboard' || device === 'gamepad' ? 'Time for face painting!' : 'Tap for face painting!';
+    }
   }
 
   /** Its picker is up, or only just put away: it wants its frames wherever she is. */

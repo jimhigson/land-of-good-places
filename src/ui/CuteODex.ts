@@ -652,8 +652,14 @@ export class CuteODex {
    * E, Enter, Space or A: does the chosen thing's first use — wears the crown,
    * brings the bunny along — or, with nothing chosen yet, chooses the first
    * cubby. A real click on the tray's button, so the tap flash comes with it.
+   * In a child's own half, a celebration up over it is what it presses: OK.
    */
   pressChosen(): void {
+    if (this.half) {
+      for (const prize of this.prizes.values()) {
+        if (prize.isOpen) return prize.close();
+      }
+    }
     if (!this.open || this.prizeShowing()) return;
     if (this.reveal?.active) {
       // Up front for a look: pressing again uses it.

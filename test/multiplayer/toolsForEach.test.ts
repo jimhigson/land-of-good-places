@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CharacterStore, gameStore, type CharacterCreationChoice } from '../../src/state';
 import { SaveFlags, saveFlags } from '../../src/state/flags';
 import { awardKeebKerbKeychain, hasKeebKerbKeychain, keebKerbProgress, reachKeebKerbLevel } from '../../src/world/arcade/keebKerbKeychain';
+import { CuteODex } from '../../src/ui/CuteODex';
 import { shopItem } from '../../src/world/building/shops/catalogue';
 
 /** A whole, valid choice, as `test/store/live-look.test.ts` makes one. */
@@ -88,5 +89,27 @@ describe("the Keeb-Kerb cabinet, played by a child who is not player one", () =>
     expect(hasKeebKerbKeychain(gameStore.get()), "the control: player one's things have none").toBe(false);
     expect(awardKeebKerbKeychain(hers).first, 'a second finish is no second prize').toBe(false);
     expect(keebKerbProgress(hers.get(), new SaveFlags()).finished).toBe(true);
+  });
+});
+
+/** What `pressChosen` asks of a Cute-o-dex with one celebration up over it and no page to build one on. */
+function bookUnderPrize(half: boolean): { closed: number; press(): void } {
+  const seen = { closed: 0, press: (): void => CuteODex.prototype.pressChosen.call(book as unknown as CuteODex) };
+  const prize = { isOpen: true, close: () => void (seen.closed += 1) };
+  const book = { half, open: false, prizes: new Map([['copy', prize]]), prizeShowing: () => true };
+  return seen;
+}
+
+/**
+ * **Seen red** (2 Jan 2027): with the clause in `CuteODex.pressChosen` taken
+ * out, "her own button presses OK: expected +0 to be 1". On the screen: her
+ * controller's A, and her E, did nothing to "You won a keychain!"; only B or
+ * Escape shut it.
+ */
+describe('a prize card in a child\'s own half', () => {
+  it('is shut by her own button, which has no browser focus to press OK with', () => {
+    const hers = bookUnderPrize(true);
+    hers.press();
+    expect(hers.closed, 'her own button presses OK').toBe(1);
   });
 });
