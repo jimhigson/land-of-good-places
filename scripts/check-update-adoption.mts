@@ -591,9 +591,13 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
         for (const name of await caches.keys()) kept += (await (await caches.open(name)).keys()).length;
         return kept;
       });
-    // Its list, less the page itself, which it carries.
-    const files = [...fs.readFileSync(path.join(a.dir, 'sw.js'), 'utf8').matchAll(/["'`]?url["'`]?:\s*["'`]/g)].length - 1;
-    assert(files > 200, `1. the worker's list has ${files} files, so storing all of them was not exercised`);
+    // Its list, less the page itself, which it carries. Every file the build made is in it, by name: a count alone moves
+    // whenever the build's scripts are bundled differently.
+    const listed = new Set([...fs.readFileSync(path.join(a.dir, 'sw.js'), 'utf8').matchAll(/["'`]?url["'`]?:\s*["'`]([^"'`]+)/g)].map(([, name]) => name));
+    const files = listed.size - 1;
+    const made = fs.readdirSync(path.join(a.dir, 'assets'));
+    const unlisted = made.filter((name) => !listed.has(`assets/${name}`));
+    assert(made.length > 0 && listed.has('index.html') && unlisted.length === 0, `1. the worker's list of ${files} files lacks ${unlisted.length} of the build's ${made.length}, so storing all of them was not exercised: ${unlisted.slice(0, 5).join(', ')}`);
     await page.goto(PAGE, { waitUntil: 'commit' });
     assert((await settled(page)) === 'open', '1. a first visit did not open');
     const until = Date.now() + 120_000;
