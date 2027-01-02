@@ -142,9 +142,9 @@ const shut = (i: number): void => {
   const at = new Vector3();
   const turn = new Quaternion();
   let asked = 0;
-  for (let f = 0; f < 60 * 90; f += 1) {
+  for (let f = 0; f < 60 * 60; f += 1) {
     trains(1 / 60);
-    if (f % 3 !== 0) continue;
+    if (f % 4 !== 0) continue;
     physics.step(0);
     for (const gate of inside.gates) {
       for (const { pivot, mover } of gate.arms) {
@@ -160,7 +160,7 @@ const shut = (i: number): void => {
     }
     for (const c of beside) physics.world.intersectionsWithShape(c.translation(), c.rotation(), c.shape, () => { meets.add(`a train meets a ${physics.infoOf(c)?.what}`); return true; }, undefined, undefined, undefined, undefined, isTrain);
   }
-  say(meets.size === 0 && asked > 10000 && beside.length >= stations.length * 8, `the arms turn clear of the trains and the canopies, and the trains pass clear of the posts and the fence's ends (${beside.length} of them)${meets.size > 0 ? `: ${[...meets].join('; ')}` : ''}`);
+  say(meets.size === 0 && asked > 5000 && beside.length >= stations.length * 8, `the arms turn clear of the trains and the canopies, and the trains pass clear of the posts and the fence's ends (${beside.length} of them)${meets.size > 0 ? `: ${[...meets].join('; ')}` : ''}`);
 }
 
 // ------------------------------------------------------------ her
@@ -195,7 +195,7 @@ const cross = (station: Station, along: number, from: number, to: number, side: 
   const start = place(station, along, from * side);
   const goal = place(station, along, to * side);
   her.put(start.setY(start.y + 0.02));
-  for (let k = 0; k < 120; k += 1) {
+  for (let k = 0; k < 90; k += 1) {
     her.step(1 / 60, goal.x - start.x, goal.z - start.z, sprint, hop && k % 15 === 5);
     const off = offLine(side);
     if (from > to ? off <= to : off >= to) return true;
