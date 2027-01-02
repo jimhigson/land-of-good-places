@@ -447,15 +447,15 @@ describe('two children, one picture when close', () => {
     // The frame the screen splits: each child where she was in the one picture.
     const one = r.onScreen(0, r.a.player.position);
     const two = r.onScreen(1, r.b.player.position);
-    expect(Math.hypot(one.x - before.a.x, one.y - before.a.y)).toBeLessThan(8);
-    expect(Math.hypot(two.x - before.b.x, two.y - before.b.y)).toBeLessThan(8);
+    expect(Math.hypot(one.x - before.a.x, one.y - before.a.y)).toBeLessThan(8); // flat-ok: pixels on the screen.
+    expect(Math.hypot(two.x - before.b.x, two.y - before.b.y)).toBeLessThan(8); // flat-ok: pixels on the screen.
     // And no frame of the change moves either far.
     let last = [one, two];
     let most = 0;
     for (let t = 0; t < BLEND_SECONDS + 0.5; t += DT) {
       r.frame();
       const now = [r.onScreen(0, r.a.player.position), r.onScreen(1, r.b.player.position)];
-      for (let i = 0; i < 2; i += 1) most = Math.max(most, Math.hypot(now[i]!.x - last[i]!.x, now[i]!.y - last[i]!.y));
+      for (let i = 0; i < 2; i += 1) most = Math.max(most, Math.hypot(now[i]!.x - last[i]!.x, now[i]!.y - last[i]!.y)); // flat-ok: pixels on the screen.
       last = now;
     }
     expect(r.mode()).toBe('split');
@@ -484,7 +484,7 @@ describe('two children, one picture when close', () => {
     for (let t = 0; t < 1; t += DT) {
       r.frame();
       const now = r.onScreen(1, r.b.player.position);
-      most = Math.max(most, Math.hypot(now.x - last.x, now.y - last.y));
+      most = Math.max(most, Math.hypot(now.x - last.x, now.y - last.y)); // flat-ok: pixels on the screen.
       last = now;
     }
     expect(r.views.angled).toBeNull();
