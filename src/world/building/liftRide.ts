@@ -136,6 +136,13 @@ export interface LiftRideDeps {
   /** Stops any tap-to-move walk in progress before the character boards. */
   cancelWalk(): void;
   player(): Player | null;
+  /**
+   * How far to one side of the middle of the doorway she stands, in the car
+   * and stepping out, metres along the wall. With two playing each child has
+   * a lift of her own through the one doorway: this keeps the two of them out
+   * of the same spot. Left out, the middle.
+   */
+  aside?(): number;
 }
 
 /**
@@ -159,6 +166,11 @@ export class LiftRide extends Lift<CastleFloor> {
   constructor(deps: LiftRideDeps) {
     super('the castle lift', CASTLE_FLOORS, deps);
     this.castle = deps;
+  }
+
+  /** Where along the wall she goes through the doorway and stands: its middle, or her own side of it ({@link LiftRideDeps.aside}). */
+  private get doorZ(): number {
+    return LIFT_DOOR_Z + (this.castle.aside?.() ?? 0);
   }
 
   // ------------------------------------------------ what the alcove shows
@@ -228,8 +240,8 @@ export class LiftRide extends Lift<CastleFloor> {
     const y = player.position.y;
     return {
       from: { x: player.position.x, y, z: player.position.z },
-      via: { x: floorX(floor, LIFT_VIA_X), z: floorZ(floor, LIFT_DOOR_Z) },
-      to: { x: floorX(floor, LIFT_CAR_X), y, z: floorZ(floor, LIFT_DOOR_Z) },
+      via: { x: floorX(floor, LIFT_VIA_X), z: floorZ(floor, this.doorZ) },
+      to: { x: floorX(floor, LIFT_CAR_X), y, z: floorZ(floor, this.doorZ) },
       facing: LIFT_OUT_YAW,
     };
   }
@@ -245,9 +257,9 @@ export class LiftRide extends Lift<CastleFloor> {
   protected override alighting(player: Player, floor: CastleFloor): LiftStep {
     const y = player.position.y;
     return {
-      from: { x: floorX(floor, LIFT_CAR_X), y, z: floorZ(floor, LIFT_DOOR_Z) },
-      via: { x: floorX(floor, LIFT_VIA_X), z: floorZ(floor, LIFT_DOOR_Z) },
-      to: { x: floorX(floor, LIFT_STAND_X), y, z: floorZ(floor, LIFT_DOOR_Z) },
+      from: { x: floorX(floor, LIFT_CAR_X), y, z: floorZ(floor, this.doorZ) },
+      via: { x: floorX(floor, LIFT_VIA_X), z: floorZ(floor, this.doorZ) },
+      to: { x: floorX(floor, LIFT_STAND_X), y, z: floorZ(floor, this.doorZ) },
       facing: LIFT_OUT_YAW,
     };
   }
@@ -268,7 +280,7 @@ export class LiftRide extends Lift<CastleFloor> {
   protected override letOut(player: Player): RideExit {
     const floor = this.castle.currentFloor();
     const { x, y, z } = player.position;
-    return floor ? { x: floorX(floor, LIFT_STAND_X), y, z: floorZ(floor, LIFT_DOOR_Z), facing: LIFT_OUT_YAW } : { x, y, z };
+    return floor ? { x: floorX(floor, LIFT_STAND_X), y, z: floorZ(floor, this.doorZ), facing: LIFT_OUT_YAW } : { x, y, z };
   }
 }
 

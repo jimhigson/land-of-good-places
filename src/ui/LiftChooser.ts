@@ -140,6 +140,13 @@ export class LiftChooser {
     if (state.mode === 'floors' && controls) this.steer(controls.manualMoveActive ? controls.moveY : 0, dt);
   }
 
+  /** Put away: the lift is not hers just now. */
+  hide(): void {
+    if (this.mode === null) return;
+    this.mode = null;
+    this.root.dataset.show = 'false';
+  }
+
   dispose(): void {
     this.root.remove();
   }

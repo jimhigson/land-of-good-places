@@ -44,6 +44,7 @@ import { BallPit } from './BallPit';
 import { registerBallPitForCrowd } from '../../entities/npc/activities/crowdBallPit';
 import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
 import { LiftRide, type FloorInfo, type LiftPanelSource } from './liftRide';
+import { LiftPlate } from '../../ui/liftPlate';
 import { GrownUp } from './GrownUp';
 import { InteriorLighting } from './InteriorLighting';
 import { addRoofGuard, BuildingShell } from './Shell';
@@ -99,6 +100,8 @@ import { createRoofClouds, type RoofClouds } from './roofClouds';
  * for the same job at a round table she sits further back from.
  */
 const FEAST_DISH_REACH = 0.5;
+/** How far each side of the middle of the lift's doorway a child stands when two are playing, metres: the doorway is 3 m wide and a child 1.24 m. */
+const LIFT_SIDE_BY_SIDE = 0.7;
 
 /**
  * How near the front door she must be for the interior's chunk to be fetched
@@ -929,6 +932,8 @@ export class Building implements GameSystem, VisitorHost {
    * A child who is not player one has its buttons as chips over the doors.
    */
   private readonly lifts: LiftRide[] = [];
+  /** Each child after the first's own plate for her lift, by `Visitor.index` (`ui/liftPlate.ts`): made when she first has one to see. */
+  private readonly liftPlates: (LiftPlate | undefined)[] = [];
   /**
    * The lift you can see, one per floor — see the constructor. Indexed by deck,
    * so `activeFloor().index` picks the one whose doors are the live ones.
@@ -1701,6 +1706,8 @@ export class Building implements GameSystem, VisitorHost {
       travelTo: (floor, arrived) => this.travelTo(floor, arrived, who()),
       cancelWalk: () => who()?.controls.cancelWalk(),
       player: () => who()?.player ?? null,
+      // With two playing, a side of the doorway each: two children in the car are not in one spot.
+      aside: () => (this.players?.shared ? ((who()?.index ?? 0) === 0 ? -LIFT_SIDE_BY_SIDE : LIFT_SIDE_BY_SIDE) : 0),
     });
   }
 
@@ -1732,6 +1739,8 @@ export class Building implements GameSystem, VisitorHost {
   private liftFloorsFor(by?: Actor | null): readonly FloorInfo[] | null {
     const visitor = this.visitorFor(by);
     if (!visitor || visitor.index === 0) return null;
+    // Her floors are on her own plate in her pane, where she has one (`ui/liftPlate.ts`).
+    if (this.liftPlates[visitor.index]?.showing) return null;
     const lift = this.lifts[visitor.index];
     return lift?.panelState()?.mode === 'floors' ? lift.floors() : null;
   }
@@ -1870,6 +1879,12 @@ export class Building implements GameSystem, VisitorHost {
 
     const { lifts } = this;
     for (let i = 0; i < lifts.length; i += 1) lifts[i]?.update(dt);
+    // A child after the first has her own plate with her floor choices, in her own pane.
+    for (let i = 1; i < lifts.length; i += 1) {
+      const lift = lifts[i];
+      const visitor = visitors[i];
+      if (lift && visitor) (this.liftPlates[i] ??= new LiftPlate(lift)).update(this.actorOf(visitor), dt);
+    }
     this.updateLiftAlcoves();
     this.trampoline.update(dt);
     this.toilets.update(dt, elapsed, this.toiletOccupied());

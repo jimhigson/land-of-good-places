@@ -241,6 +241,10 @@ describe('the castle lift, for each child', () => {
     panel.call();
     zoneFor(second, `lift-${floors.CASTLE_MALL.index}`)!.actions!(second)[0]!.run(second);
     expect(until(() => one.riding && two.riding), 'both are in the car').toBe(true);
+    // mp/s3-vehicles: two in the car stand in different spots. Seen red with no `aside`
+    // (both at the middle of the doorway): "a spot each in the car: expected 0 to be greater than 1.2".
+    frames(90);
+    expect(one.position.distanceTo(two.position), 'a spot each in the car').toBeGreaterThan(1.2);
     expect(panel.panelState()?.mode).toBe('floors');
     panel.go(floors.CASTLE_HALL.index);
     expect(until(() => !one.riding), 'player one is let out').toBe(true);
